@@ -1,0 +1,2364 @@
+-- Issue #4962 — host campaign email deliverability: the functions.
+--
+--   Settings readers      issue_4962_setting / issue_4962_mode / mkt_deliverability_config_v1
+--   Suppression           private.issue_4962_email_suppressed (THE one helper every send path and,
+--                         after the reach-fix rebase, every audience owner calls),
+--                         mkt_email_deliverable_v1 (the send-time guard), issue_4962_apply_deliverability_signal
+--   Engagement order      mkt_email_engagement_v1 (never reads opens: I-EMAIL-NO-OPEN-SIGNAL)
+--   Pacing                mkt_pacing_grant_v1 (queue, never refuse), mkt_pacing_record_v1 (record-only)
+--   Sending identity      mkt_brand_sending_identity_v1 (D12 two-tier addresses)
+--   Evaluator             mkt_reputation_evaluate_v1 (reputation, tiers, back-off, housekeeping, alerts)
+--   Re-emits              mkt_claim_campaigns (+ hold), mkt_reconcile_email_event (+ suppressed,
+--                         consent table only while suppression is off/shadow),
+--                         mkt_ingest_email_event (+ updates./news. regex, suppression signal)
+--   Alerts outbox         mkt_deliverability_alerts_claim_v1 / mkt_deliverability_alert_done_v1 /
+--                         mkt_deliverability_alert_enqueue_v1
+--   Host RPCs             biz_brand_email_health_v1, biz_campaign_send_progress_v1, biz_brand_email_list_health_v1
+--   Admin RPCs            admin_* (is_admin_user; reasons enforced; every change audited)
+--
+-- With every mode 'off' (the seeds) each re-emitted function behaves exactly as main:
+-- I-DELIVERABILITY-OFF-IS-TODAY.
+
+BEGIN;
+
+-- ---------------------------------------------------------------------------
+-- 0. Settings readers
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.issue_4962_setting(p_key text)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT s.value FROM public.email_deliverability_settings s WHERE s.key = p_key;
+$fn$;
+
+-- A mode setting as text. A missing or non-string value reads 'off' (fail toward today).
+CREATE OR REPLACE FUNCTION public.issue_4962_mode(p_key text)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT COALESCE((
+    SELECT s.value #>> '{}' FROM public.email_deliverability_settings s
+     WHERE s.key = p_key AND jsonb_typeof(s.value) = 'string'), 'off');
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.mkt_deliverability_config_v1()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT jsonb_build_object(
+    'pacing_mode', public.issue_4962_mode('pacing_mode'),
+    'engagement_order_mode', public.issue_4962_mode('engagement_order_mode'),
+    'reputation_mode', public.issue_4962_mode('reputation_mode'),
+    'suppression_mode', public.issue_4962_mode('suppression_mode'),
+    'sending_tiers_mode', public.issue_4962_mode('sending_tiers_mode'),
+    'news_domain_mode', public.issue_4962_mode('news_domain_mode'),
+    'feedback_id_header', COALESCE(public.issue_4962_setting('feedback_id_header') = 'true'::jsonb, false),
+    'link_host', COALESCE(public.issue_4962_setting('link_host') #>> '{}', 'https://usemingla.com/m'));
+$fn$;
+
+-- Validates one setting value by key. Unknown keys are refused by the caller.
+CREATE OR REPLACE FUNCTION public.issue_4962_setting_valid(p_key text, p_value jsonb)
+RETURNS boolean
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  k text;
+BEGIN
+  IF p_value IS NULL THEN RETURN false; END IF;
+  CASE p_key
+    WHEN 'pacing_mode', 'engagement_order_mode', 'suppression_mode', 'sending_tiers_mode' THEN
+      RETURN jsonb_typeof(p_value) = 'string' AND p_value #>> '{}' IN ('off', 'shadow', 'on');
+    WHEN 'reputation_mode' THEN
+      RETURN jsonb_typeof(p_value) = 'string' AND p_value #>> '{}' IN ('off', 'shadow', 'warn_only', 'on');
+    WHEN 'news_domain_mode' THEN
+      RETURN jsonb_typeof(p_value) = 'string' AND p_value #>> '{}' IN ('off', 'on');
+    WHEN 'feedback_id_header' THEN
+      RETURN jsonb_typeof(p_value) = 'boolean';
+    WHEN 'link_host' THEN
+      RETURN jsonb_typeof(p_value) = 'string'
+         AND p_value #>> '{}' IN ('https://usemingla.com/m', 'https://r.campaigns.usemingla.com/m');
+    WHEN 'pacing_brand_daily_floor', 'pacing_event_deadline_hours', 'reputation_window_days',
+         'probation_days', 'evaluator_stale_minutes', 'stuck_paced_hours' THEN
+      RETURN jsonb_typeof(p_value) = 'number' AND (p_value::text)::numeric >= 1
+         AND (p_value::text)::numeric = trunc((p_value::text)::numeric);
+    WHEN 'pacing_ramp_factor' THEN
+      RETURN jsonb_typeof(p_value) = 'number' AND (p_value::text)::numeric BETWEEN 1 AND 10;
+    WHEN 'pacing_cold_share' THEN
+      RETURN jsonb_typeof(p_value) = 'number' AND (p_value::text)::numeric > 0 AND (p_value::text)::numeric <= 1;
+    WHEN 'pacing_baseline_days' THEN
+      RETURN jsonb_typeof(p_value) = 'object'
+         AND jsonb_typeof(p_value->'from') = 'number' AND jsonb_typeof(p_value->'to') = 'number'
+         AND (p_value->>'from')::int >= (p_value->>'to')::int AND (p_value->>'to')::int >= 0
+         AND (p_value->>'from')::int <= 60;
+    WHEN 'pacing_provider_hourly_floor', 'pacing_provider_daily_floor' THEN
+      IF jsonb_typeof(p_value) <> 'object' THEN RETURN false; END IF;
+      FOREACH k IN ARRAY ARRAY['apple', 'gmail', 'yahoo', 'microsoft', 'other'] LOOP
+        IF jsonb_typeof(p_value->k) <> 'number' OR (p_value->>k)::numeric < 1 THEN RETURN false; END IF;
+      END LOOP;
+      RETURN (SELECT count(*) FROM jsonb_object_keys(p_value)) = 5;
+    WHEN 'pacing_domain_daily_floor' THEN
+      IF jsonb_typeof(p_value) <> 'object' THEN RETURN false; END IF;
+      FOREACH k IN ARRAY ARRAY['campaigns.usemingla.com', 'updates.usemingla.com', 'news.usemingla.com'] LOOP
+        IF jsonb_typeof(p_value->k) <> 'number' OR (p_value->>k)::numeric < 1 THEN RETURN false; END IF;
+      END LOOP;
+      RETURN (SELECT count(*) FROM jsonb_object_keys(p_value)) = 3;
+    WHEN 'pacing_backoff' THEN
+      RETURN jsonb_typeof(p_value) = 'object'
+         AND (p_value->>'delayed_events_per_hour')::numeric >= 1
+         AND (p_value->>'factor')::numeric > 0 AND (p_value->>'factor')::numeric < 1
+         AND (p_value->>'min_factor')::numeric > 0 AND (p_value->>'min_factor')::numeric <= 1
+         AND (p_value->>'recover_after_hours')::numeric >= 1
+         AND (p_value->>'general_bounce_share')::numeric > 0
+         AND (p_value->>'general_bounce_min_sends')::numeric >= 1;
+    WHEN 'engagement_windows_days' THEN
+      IF jsonb_typeof(p_value) <> 'object' THEN RETURN false; END IF;
+      FOREACH k IN ARRAY ARRAY['hot_click', 'hot_order', 'hot_rsvp', 'hot_checkin', 'hot_follow',
+                               'warm_any_brand', 'warm_this_brand', 'warm_new_contact'] LOOP
+        IF jsonb_typeof(p_value->k) <> 'number' OR (p_value->>k)::numeric < 1 THEN RETURN false; END IF;
+      END LOOP;
+      RETURN true;
+    WHEN 'reputation_thresholds' THEN
+      IF jsonb_typeof(p_value) <> 'object' OR jsonb_typeof(p_value->'warning_clear_hours') <> 'number' THEN
+        RETURN false;
+      END IF;
+      FOREACH k IN ARRAY ARRAY['bounce', 'complaint', 'unsubscribe', 'fatigue'] LOOP
+        IF jsonb_typeof(p_value->k) <> 'object'
+           OR (p_value->k->>'warn')::numeric <= 0
+           OR (p_value->k->>'hold')::numeric < (p_value->k->>'warn')::numeric
+           OR (p_value->k->>'warn_min_sent')::numeric < 0 OR (p_value->k->>'hold_min_sent')::numeric < 0
+           OR (p_value->k->>'warn_min_events')::numeric < 1 OR (p_value->k->>'hold_min_events')::numeric < 1
+        THEN RETURN false; END IF;
+      END LOOP;
+      RETURN true;
+    WHEN 'soft_bounce_rule' THEN
+      RETURN jsonb_typeof(p_value) = 'object'
+         AND (p_value->>'count')::int >= 2 AND (p_value->>'window_days')::int >= 1
+         AND (p_value->>'min_distinct_days')::int >= 1 AND (p_value->>'pause_days')::int >= 1
+         AND jsonb_typeof(p_value->'subtypes') = 'array';
+    WHEN 'sending_tier_rule' THEN
+      RETURN jsonb_typeof(p_value) = 'object'
+         AND (p_value->>'min_campaigns')::int >= 1 AND (p_value->>'min_days_since_first')::int >= 0
+         AND (p_value->>'min_delivered')::int >= 0 AND (p_value->>'lookback_days')::int >= 1
+         AND (p_value->>'max_bounce_rate')::numeric > 0 AND (p_value->>'max_unsub_rate')::numeric > 0
+         AND (p_value->>'max_complaints')::int >= 0 AND (p_value->>'no_warning_days')::int >= 0
+         AND (p_value->>'probation_exit_max_unsub_rate')::numeric > 0
+         AND (p_value->>'probation_exit_max_bounce_rate')::numeric > 0;
+    WHEN 'updates_pool_alert' THEN
+      RETURN jsonb_typeof(p_value) = 'object'
+         AND (p_value->>'max_bounce_rate')::numeric > 0 AND (p_value->>'max_unsub_rate')::numeric > 0
+         AND (p_value->>'min_sent')::int >= 1;
+    ELSE
+      RETURN false;
+  END CASE;
+EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR invalid_parameter_value THEN
+  RETURN false;
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 1. Suppression: ONE helper. Enforced (p_would_be = false): true only when suppression_mode is
+--    'on' and an active row written or promoted 'on' exists. Would-be (shadow counting): true when
+--    the mode is shadow or on and any active row exists. Mode 'off' → always false (today).
+-- ---------------------------------------------------------------------------
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION private.issue_4962_email_suppressed(
+  p_email text, p_brand_id uuid DEFAULT NULL, p_would_be boolean DEFAULT false)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT CASE
+    WHEN p_email IS NULL OR btrim(p_email) = '' THEN false
+    WHEN public.issue_4962_mode('suppression_mode') = 'on'
+      OR (p_would_be AND public.issue_4962_mode('suppression_mode') = 'shadow') THEN EXISTS (
+        SELECT 1 FROM public.email_deliverability_suppressions s
+         WHERE s.email_normalized = lower(btrim(p_email))
+           AND s.lifted_at IS NULL
+           AND (s.expires_at IS NULL OR s.expires_at > now())
+           AND (s.scope = 'global' OR s.brand_id = p_brand_id)
+           AND (s.mode_at_write = 'on' OR p_would_be))
+    ELSE false
+  END;
+$fn$;
+REVOKE ALL ON FUNCTION private.issue_4962_email_suppressed(text, uuid, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.issue_4962_email_suppressed(text, uuid, boolean) TO service_role;
+
+-- The send-time guard (one check before every send from a campaign domain). Returns only the
+-- blocked addresses (lower-cased): 'undeliverable' (deliverability suppression) or 'opted_out'
+-- (consent: marketing_unsubscribes global / brand / the brand's account, channel_suppressions
+-- marketing|all). Never says 'complaint'. Mode off → no rows (the edge does not call it then).
+CREATE OR REPLACE FUNCTION public.mkt_email_deliverable_v1(p_brand_id uuid, p_emails text[])
+RETURNS TABLE(email text, blocked_reason text)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_mode text := public.issue_4962_mode('suppression_mode');
+  v_account uuid;
+BEGIN
+  IF v_mode = 'off' OR p_emails IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT b.account_id INTO v_account FROM public.brands b WHERE b.id = p_brand_id;
+  RETURN QUERY
+  WITH input AS (
+    SELECT DISTINCT lower(btrim(x)) AS e FROM unnest(p_emails) AS x
+     WHERE x IS NOT NULL AND position('@' IN x) > 1
+  )
+  SELECT i.e,
+         CASE WHEN private.issue_4962_email_suppressed(i.e, p_brand_id, v_mode = 'shadow') THEN 'undeliverable'
+              ELSE 'opted_out' END
+    FROM input i
+   WHERE private.issue_4962_email_suppressed(i.e, p_brand_id, v_mode = 'shadow')
+      OR EXISTS (
+        SELECT 1 FROM public.marketing_unsubscribes u
+         WHERE lower(btrim(u.contact_email)) = i.e
+           AND u.channel IN ('email', 'all')
+           AND (u.scope = 'global'
+             OR (u.scope = 'brand' AND u.brand_id = p_brand_id)
+             OR (u.scope = 'account' AND v_account IS NOT NULL AND u.account_id = v_account)))
+      OR EXISTS (
+        SELECT 1 FROM public.channel_suppressions cs
+         WHERE cs.channel = 'email' AND lower(btrim(cs.contact)) = i.e
+           AND cs.scope IN ('marketing', 'all')
+           AND (cs.brand_id IS NULL OR cs.brand_id = p_brand_id));
+END;
+$fn$;
+
+-- Writes the deliverability suppression an event calls for (hard bounce, complaint, provider
+-- suppressed, repeat soft bounce). For mail From any Mingla promotional domain, matched to a host
+-- message or not. Mode off → nothing (today). Idempotent on the active partial unique index.
+CREATE OR REPLACE FUNCTION public.issue_4962_apply_deliverability_signal(p_svix_id text)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_mode text := public.issue_4962_mode('suppression_mode');
+  v_event public.marketing_email_events%ROWTYPE;
+  v_email text;
+  v_brand uuid;
+  v_reason text;
+  v_type text;
+  v_subtype text;
+  v_rule jsonb := COALESCE(public.issue_4962_setting('soft_bounce_rule'),
+    '{"count":3,"window_days":14,"min_distinct_days":2,"pause_days":30,"subtypes":["MailboxFull","General","Undetermined",null]}');
+  v_counted boolean;
+  v_n integer;
+  v_days integer;
+  v_at timestamptz;
+BEGIN
+  IF v_mode = 'off' THEN RETURN 'off'; END IF;
+  SELECT * INTO v_event FROM public.marketing_email_events WHERE svix_id = p_svix_id;
+  IF NOT FOUND OR v_event.event_type NOT IN ('email.bounced', 'email.complained', 'email.suppressed') THEN
+    RETURN 'none';
+  END IF;
+  IF lower(COALESCE(v_event.payload->'data'->>'from', ''))
+       !~ '(^|<)[^<>@[:space:]]+@(campaigns|updates|news)[.]usemingla[.]com>?[[:space:]]*$' THEN
+    RETURN 'not_campaign_domain';
+  END IF;
+
+  SELECT lower(btrim(m.recipient_email)), c.brand_id INTO v_email, v_brand
+    FROM public.marketing_messages m JOIN public.marketing_campaigns c ON c.id = m.campaign_id
+   WHERE m.id = v_event.message_id;
+  v_email := COALESCE(v_email, public.issue_4962_event_recipient(v_event.payload));
+  IF v_email IS NULL OR position('@' IN v_email) < 2 THEN RETURN 'no_recipient'; END IF;
+  v_at := COALESCE(NULLIF(v_event.payload->>'created_at', '')::timestamptz, v_event.received_at);
+
+  v_type := v_event.payload->'data'->'bounce'->>'type';
+  v_subtype := v_event.payload->'data'->'bounce'->>'subType';
+  IF v_event.event_type = 'email.complained' THEN
+    v_reason := 'complaint';
+  ELSIF v_event.event_type = 'email.suppressed' THEN
+    v_reason := 'provider_suppressed';
+  ELSIF v_type = 'Permanent' THEN
+    v_reason := 'hard_bounce';
+  ELSE
+    -- Transient: only address-level subtypes count (never content problems).
+    v_counted := EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_rule->'subtypes') st
+       WHERE (jsonb_typeof(st) = 'null' AND v_subtype IS NULL)
+          OR (jsonb_typeof(st) = 'string' AND st #>> '{}' = v_subtype));
+    IF NOT v_counted THEN RETURN 'soft_not_counted'; END IF;
+    SELECT count(*), count(DISTINCT (COALESCE(NULLIF(e.payload->>'created_at', '')::timestamptz, e.received_at) AT TIME ZONE 'UTC')::date)
+      INTO v_n, v_days
+      FROM public.marketing_email_events e
+     WHERE e.event_type = 'email.bounced'
+       AND public.issue_4962_event_recipient(e.payload) = v_email
+       AND e.received_at >= v_at - make_interval(days => (v_rule->>'window_days')::int) - interval '1 day'
+       AND COALESCE(NULLIF(e.payload->>'created_at', '')::timestamptz, e.received_at)
+           BETWEEN v_at - make_interval(days => (v_rule->>'window_days')::int) AND v_at
+       AND COALESCE(e.payload->'data'->'bounce'->>'type', '') <> 'Permanent'
+       AND EXISTS (
+         SELECT 1 FROM jsonb_array_elements(v_rule->'subtypes') st
+          WHERE (jsonb_typeof(st) = 'null' AND e.payload->'data'->'bounce'->>'subType' IS NULL)
+             OR (jsonb_typeof(st) = 'string' AND st #>> '{}' = e.payload->'data'->'bounce'->>'subType'));
+    IF v_n < (v_rule->>'count')::int OR v_days < (v_rule->>'min_distinct_days')::int THEN
+      RETURN 'soft_counted';
+    END IF;
+    v_reason := 'soft_bounce_repeat';
+  END IF;
+
+  INSERT INTO public.email_deliverability_suppressions AS s
+    (email_normalized, scope, brand_id, reason, source_svix_id, source_brand_id, expires_at, mode_at_write)
+  VALUES (v_email, 'global', NULL, v_reason, p_svix_id, v_brand,
+          CASE WHEN v_reason = 'soft_bounce_repeat'
+               THEN now() + make_interval(days => (v_rule->>'pause_days')::int) END,
+          CASE WHEN v_mode = 'on' THEN 'on' ELSE 'shadow' END)
+  ON CONFLICT (email_normalized, scope, (COALESCE(brand_id, '00000000-0000-0000-0000-000000000000'::uuid)), reason)
+    WHERE lifted_at IS NULL
+  DO UPDATE SET
+    expires_at = CASE WHEN s.reason = 'soft_bounce_repeat'
+                      THEN GREATEST(s.expires_at, EXCLUDED.expires_at) ELSE s.expires_at END,
+    mode_at_write = CASE WHEN EXCLUDED.mode_at_write = 'on' THEN 'on' ELSE s.mode_at_write END;
+  RETURN v_reason;
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 2. Engaged-first tiers. I-EMAIL-NO-OPEN-SIGNAL: this function never reads opened_at, open_count
+--    or open_tracking_eligible_at (strict-grep gate .github/scripts/strict-grep/issue-4962-email-deliverability.mjs).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mkt_email_engagement_v1(p_brand_id uuid, p_emails text[])
+RETURNS TABLE(email text, provider text, tier text, last_signal_at timestamptz, soft_bounced boolean)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  w jsonb := COALESCE(public.issue_4962_setting('engagement_windows_days'), '{}'::jsonb);
+  v_click interval := make_interval(days => COALESCE((w->>'hot_click')::int, 90));
+  v_order interval := make_interval(days => COALESCE((w->>'hot_order')::int, 365));
+  v_rsvp interval := make_interval(days => COALESCE((w->>'hot_rsvp')::int, 365));
+  v_checkin interval := make_interval(days => COALESCE((w->>'hot_checkin')::int, 365));
+  v_follow interval := make_interval(days => COALESCE((w->>'hot_follow')::int, 90));
+  v_any interval := make_interval(days => COALESCE((w->>'warm_any_brand')::int, 180));
+  v_this interval := make_interval(days => COALESCE((w->>'warm_this_brand')::int, 730));
+  v_new interval := make_interval(days => COALESCE((w->>'warm_new_contact')::int, 30));
+  v_soft interval := make_interval(days => COALESCE((public.issue_4962_setting('soft_bounce_rule')->>'window_days')::int, 14));
+BEGIN
+  IF p_emails IS NULL THEN RETURN; END IF;
+  RETURN QUERY
+  WITH input AS (
+    SELECT DISTINCT lower(btrim(x)) AS e FROM unnest(p_emails) AS x
+     WHERE x IS NOT NULL AND position('@' IN x) > 1
+  ),
+  users AS (
+    SELECT u.id, lower(btrim(u.email)) AS e FROM auth.users u
+     WHERE lower(btrim(u.email)) IN (SELECT i.e FROM input i)
+  ),
+  sig AS (
+    SELECT lower(btrim(m.recipient_email)) AS e, c.brand_id AS b, 'click'::text AS k, m.last_clicked_at AS at
+      FROM public.marketing_messages m JOIN public.marketing_campaigns c ON c.id = m.campaign_id
+     WHERE m.channel = 'email' AND m.recipient_email IS NOT NULL AND m.last_clicked_at IS NOT NULL
+       AND lower(btrim(m.recipient_email)) IN (SELECT i.e FROM input i)
+    UNION ALL
+    SELECT lower(btrim(o.buyer_email)), ev.brand_id, 'order', o.created_at
+      FROM public.orders o JOIN public.events ev ON ev.id = o.event_id
+     WHERE o.buyer_email IS NOT NULL AND o.payment_status = 'paid'
+       AND lower(btrim(o.buyer_email)) IN (SELECT i.e FROM input i)
+    UNION ALL
+    SELECT lower(btrim(t.attendee_email)), ev.brand_id, 'order', t.created_at
+      FROM public.tickets t JOIN public.events ev ON ev.id = t.event_id
+     WHERE t.attendee_email IS NOT NULL AND t.status IN ('valid', 'used')
+       AND lower(btrim(t.attendee_email)) IN (SELECT i.e FROM input i)
+    UNION ALL
+    SELECT lower(btrim(t.attendee_email)), ev.brand_id, 'checkin', t.used_at
+      FROM public.tickets t JOIN public.events ev ON ev.id = t.event_id
+     WHERE t.attendee_email IS NOT NULL AND t.used_at IS NOT NULL
+       AND lower(btrim(t.attendee_email)) IN (SELECT i.e FROM input i)
+    UNION ALL
+    SELECT lower(btrim(r.guest_email)), ev.brand_id, 'rsvp', r.created_at
+      FROM public.event_rsvps r JOIN public.events ev ON ev.id = r.event_id
+     WHERE r.guest_email IS NOT NULL AND r.rsvp_status = 'going'
+       AND lower(btrim(r.guest_email)) IN (SELECT i.e FROM input i)
+    UNION ALL
+    SELECT us.e, ev.brand_id, 'rsvp', r.created_at
+      FROM public.event_rsvps r JOIN public.events ev ON ev.id = r.event_id JOIN users us ON us.id = r.user_id
+     WHERE r.rsvp_status = 'going'
+    UNION ALL
+    SELECT lower(btrim(r.guest_email)), ev.brand_id, 'checkin', r.checked_in_at
+      FROM public.event_rsvps r JOIN public.events ev ON ev.id = r.event_id
+     WHERE r.checked_in_at IS NOT NULL AND r.guest_email IS NOT NULL
+       AND lower(btrim(r.guest_email)) IN (SELECT i.e FROM input i)
+    UNION ALL
+    SELECT us.e, ev.brand_id, 'checkin', r.checked_in_at
+      FROM public.event_rsvps r JOIN public.events ev ON ev.id = r.event_id JOIN users us ON us.id = r.user_id
+     WHERE r.checked_in_at IS NOT NULL
+    UNION ALL
+    SELECT us.e, f.brand_id, 'follow', f.created_at
+      FROM public.brand_follows f JOIN users us ON us.id = f.user_id
+  ),
+  per AS (
+    SELECT i.e,
+      bool_or(s.b = p_brand_id AND (
+           (s.k = 'click' AND s.at >= now() - v_click)
+        OR (s.k = 'order' AND s.at >= now() - v_order)
+        OR (s.k = 'rsvp' AND s.at >= now() - v_rsvp)
+        OR (s.k = 'checkin' AND s.at >= now() - v_checkin)
+        OR (s.k = 'follow' AND s.at >= now() - v_follow))) AS hot,
+      bool_or((s.at >= now() - v_any) OR (s.b = p_brand_id AND s.at >= now() - v_this)) AS warm_signal,
+      max(s.at) FILTER (WHERE s.b = p_brand_id) AS last_this,
+      max(s.at) AS last_any
+      FROM input i LEFT JOIN sig s ON s.e = i.e
+     GROUP BY i.e
+  ),
+  fresh AS (
+    SELECT DISTINCT lower(btrim(cm.normalized_value)) AS e
+      FROM public.brand_person_contact_methods cm
+     WHERE cm.brand_id = p_brand_id AND cm.channel = 'email' AND cm.record_state = 'active'
+       AND cm.created_at >= now() - v_new
+       AND lower(btrim(cm.normalized_value)) IN (SELECT i.e FROM input i)
+  ),
+  soft AS (
+    SELECT DISTINCT public.issue_4962_event_recipient(ev.payload) AS e
+      FROM public.marketing_email_events ev
+     WHERE ev.event_type = 'email.bounced'
+       AND COALESCE(ev.payload->'data'->'bounce'->>'type', '') <> 'Permanent'
+       AND ev.received_at >= now() - v_soft
+       AND public.issue_4962_event_recipient(ev.payload) IN (SELECT i.e FROM input i)
+  )
+  SELECT p.e,
+         public.mkt_email_provider(p.e),
+         CASE
+           WHEN so.e IS NOT NULL THEN 'cold'
+           WHEN COALESCE(p.hot, false) THEN 'hot'
+           WHEN COALESCE(p.warm_signal, false) OR fr.e IS NOT NULL THEN 'warm'
+           ELSE 'cold'
+         END,
+         COALESCE(p.last_this, p.last_any),
+         so.e IS NOT NULL
+    FROM per p
+    LEFT JOIN fresh fr ON fr.e = p.e
+    LEFT JOIN soft so ON so.e = p.e;
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 3. Sending identity (D12). off → campaigns. (today); shadow → campaigns. + shadow_domain;
+--    on → the tier's domain. A brand with no tier row: campaigns. if it sent a host campaign
+--    email before sending_tiers_on_at (or ever, while the mode was never on), else updates.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.issue_4962_tier_domain(p_tier text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT CASE p_tier WHEN 'updates' THEN 'updates.usemingla.com' ELSE 'campaigns.usemingla.com' END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.issue_4962_derived_tier(p_brand_id uuid)
+RETURNS TABLE(tier text, reason text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT CASE WHEN sent THEN 'campaigns' ELSE 'updates' END,
+         CASE WHEN sent THEN 'grandfathered' ELSE 'new_brand' END
+    FROM (
+      SELECT EXISTS (
+        SELECT 1 FROM public.marketing_messages m JOIN public.marketing_campaigns c ON c.id = m.campaign_id
+         WHERE c.brand_id = p_brand_id AND m.channel = 'email' AND m.sent_at IS NOT NULL
+           AND m.sent_at < COALESCE(NULLIF(public.issue_4962_setting('sending_tiers_on_at') #>> '{}', '')::timestamptz,
+                                    'infinity'::timestamptz)) AS sent
+    ) x;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.mkt_brand_sending_identity_v1(p_brand_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_mode text := public.issue_4962_mode('sending_tiers_mode');
+  v_row public.brand_email_sending_tier%ROWTYPE;
+  v_tier text;
+  v_reason text;
+  v_shadow_tier text;
+  v_shadow_reason text;
+BEGIN
+  IF p_brand_id IS NULL THEN
+    RAISE EXCEPTION 'brand_required' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_row FROM public.brand_email_sending_tier WHERE brand_id = p_brand_id;
+  IF FOUND THEN
+    v_tier := v_row.tier; v_reason := v_row.reason;
+    v_shadow_tier := v_row.shadow_tier; v_shadow_reason := v_row.shadow_reason;
+  ELSE
+    SELECT d.tier, d.reason INTO v_tier, v_reason FROM public.issue_4962_derived_tier(p_brand_id) d;
+    v_shadow_tier := v_tier; v_shadow_reason := v_reason;
+  END IF;
+  IF v_mode = 'on' THEN
+    RETURN jsonb_build_object('domain', public.issue_4962_tier_domain(v_tier), 'tier', v_tier,
+      'reason', v_reason, 'mode', 'on');
+  ELSIF v_mode = 'shadow' THEN
+    RETURN jsonb_build_object('domain', 'campaigns.usemingla.com', 'tier', 'campaigns',
+      'reason', v_reason, 'mode', 'shadow',
+      'shadow_domain', public.issue_4962_tier_domain(v_shadow_tier), 'shadow_tier', v_shadow_tier,
+      'shadow_reason', v_shadow_reason);
+  END IF;
+  RETURN jsonb_build_object('domain', 'campaigns.usemingla.com', 'tier', 'campaigns', 'reason', v_reason, 'mode', 'off');
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 4. Pacing. Allowance = max(floor, ceil(ramp × busiest day between `from` and `to` days ago)).
+--    Hourly per provider = max(hourly floor, ceil(daily / 8)) × back-off factor. Brand: daily only
+--    (floor 500; probation → floor, cold excluded). Sending domain: daily ramp (updates./news.
+--    start cold). Cold may use at most pacing_cold_share of a provider-hour, and only after every
+--    hot and warm want in the same call was served. I-PACING-QUEUES-NEVER-REFUSES: nothing here
+--    refuses a send; it answers how many may go now and when the rest has room.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.issue_4962_ramp_allowance(
+  p_floor numeric, p_baseline numeric, p_ramp numeric)
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT GREATEST(ceil(COALESCE(p_floor, 0)), ceil(COALESCE(p_ramp, 1.5) * COALESCE(p_baseline, 0)))::integer;
+$fn$;
+
+-- Busiest single UTC day of the baseline window for a scope (provider, brand or domain).
+CREATE OR REPLACE FUNCTION public.issue_4962_baseline(
+  p_scope text, p_value text, p_day date)
+RETURNS integer
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_days jsonb := COALESCE(public.issue_4962_setting('pacing_baseline_days'), '{"from":7,"to":2}'::jsonb);
+  v_from date := p_day - COALESCE((v_days->>'from')::int, 7);
+  v_to date := p_day - COALESCE((v_days->>'to')::int, 2);
+  v_max integer;
+BEGIN
+  SELECT COALESCE(max(n), 0) INTO v_max FROM (
+    SELECT d.day, sum(d.n) AS n FROM public.email_daily_sent_v1 d
+     WHERE d.day BETWEEN v_from AND v_to
+       AND CASE p_scope
+             WHEN 'provider' THEN d.provider = p_value
+             WHEN 'brand' THEN d.brand_id::text = p_value
+             WHEN 'domain' THEN d.sending_domain = p_value
+             ELSE false END
+     GROUP BY d.day) x;
+  RETURN v_max;
+END;
+$fn$;
+
+-- The first instant of the next UTC hour / day.
+CREATE OR REPLACE FUNCTION public.issue_4962_next_hour(p_at timestamptz)
+RETURNS timestamptz LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $fn$
+  SELECT (date_trunc('hour', p_at AT TIME ZONE 'UTC') + interval '1 hour') AT TIME ZONE 'UTC';
+$fn$;
+CREATE OR REPLACE FUNCTION public.issue_4962_next_day(p_at timestamptz)
+RETURNS timestamptz LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $fn$
+  SELECT (date_trunc('day', p_at AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC';
+$fn$;
+
+-- Earliest start of the campaign's embedded events (after the campaign was created), or null.
+CREATE OR REPLACE FUNCTION public.issue_4962_campaign_event_start(p_campaign_id uuid)
+RETURNS timestamptz
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT min(d.start_at)
+    FROM public.marketing_campaigns c
+    CROSS JOIN LATERAL jsonb_array_elements_text(
+      CASE WHEN jsonb_typeof(c.channel_payload->'embedded_events') = 'array'
+           THEN c.channel_payload->'embedded_events' ELSE '[]'::jsonb END) AS ee(event_id)
+    JOIN public.event_dates d ON d.event_id::text = ee.event_id
+   WHERE c.id = p_campaign_id AND d.start_at > c.created_at;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.mkt_pacing_grant_v1(
+  p_campaign_id uuid,
+  p_brand_id uuid,
+  p_source text,
+  p_wants jsonb,
+  p_sending_domain text DEFAULT 'campaigns.usemingla.com',
+  p_shadow_domain text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_mode text := public.issue_4962_mode('pacing_mode');
+  v_rep_mode text := public.issue_4962_mode('reputation_mode');
+  v_now timestamptz := clock_timestamp();
+  v_hour timestamptz := date_trunc('hour', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+  v_day date := (clock_timestamp() AT TIME ZONE 'UTC')::date;
+  v_held boolean := false;
+  v_event_start timestamptz;
+  v_deadline timestamptz;
+  v_lift_brand boolean := false;
+  v_probation_until timestamptz;
+  v_ramp numeric := COALESCE((public.issue_4962_setting('pacing_ramp_factor')::text)::numeric, 1.5);
+  v_hfloor jsonb := public.issue_4962_setting('pacing_provider_hourly_floor');
+  v_dfloor jsonb := public.issue_4962_setting('pacing_provider_daily_floor');
+  v_domfloor jsonb := public.issue_4962_setting('pacing_domain_daily_floor');
+  v_cold_share numeric := COALESCE((public.issue_4962_setting('pacing_cold_share')::text)::numeric, 0.34);
+  v_brand_floor numeric := COALESCE((public.issue_4962_setting('pacing_brand_daily_floor')::text)::numeric, 500);
+  v_deadline_hours numeric := COALESCE((public.issue_4962_setting('pacing_event_deadline_hours')::text)::numeric, 2);
+  v_row_mode text;
+  v_providers text[] := ARRAY['apple', 'gmail', 'yahoo', 'microsoft', 'other'];
+  v_p text;
+  v_hour_room jsonb := '{}'::jsonb;
+  v_day_room jsonb := '{}'::jsonb;
+  v_cold_room jsonb := '{}'::jsonb;
+  v_hourly integer;
+  v_daily integer;
+  v_factor numeric;
+  v_brand_room integer;
+  v_dom_room integer;
+  v_want jsonb;
+  v_n integer;
+  v_g integer;
+  v_tier text;
+  v_out jsonb := '[]'::jsonb;
+  v_short boolean := false;
+  v_next timestamptz;
+  v_i integer;
+  v_wants jsonb := COALESCE(p_wants, '[]'::jsonb);
+BEGIN
+  IF p_source NOT IN ('host_blast', 'host_unfinished_message') THEN
+    RAISE EXCEPTION 'pacing_source_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF p_sending_domain NOT IN ('campaigns.usemingla.com', 'updates.usemingla.com') THEN
+    RAISE EXCEPTION 'pacing_domain_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF jsonb_typeof(v_wants) <> 'array' THEN
+    RAISE EXCEPTION 'pacing_wants_invalid' USING ERRCODE = '22023';
+  END IF;
+  FOR v_want IN SELECT x FROM jsonb_array_elements(v_wants) x LOOP
+    IF jsonb_typeof(v_want) <> 'object'
+       OR NOT (v_want->>'provider' = ANY (v_providers))
+       OR (v_want ? 'tier' AND jsonb_typeof(v_want->'tier') <> 'null' AND v_want->>'tier' NOT IN ('hot', 'warm', 'cold'))
+       OR jsonb_typeof(v_want->'n') <> 'number' OR (v_want->>'n')::numeric < 0
+       OR (v_want->>'n')::numeric <> trunc((v_want->>'n')::numeric) THEN
+      RAISE EXCEPTION 'pacing_wants_invalid' USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+
+  -- Hold (D3/D5/D8): host promos only, reputation 'on' only, not for an exempted campaign.
+  IF v_rep_mode = 'on' AND p_brand_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = p_brand_id AND r.state = 'held')
+     AND NOT EXISTS (SELECT 1 FROM public.campaign_hold_exemptions x WHERE x.campaign_id = p_campaign_id) THEN
+    v_held := true;
+  END IF;
+  IF v_held THEN
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('provider', x->>'provider', 'tier', x->'tier', 'n', 0,
+             'wanted', (x->>'n')::int, 'next_at', v_now + interval '1 hour')), '[]'::jsonb)
+      INTO v_out FROM jsonb_array_elements(v_wants) x;
+    RETURN jsonb_build_object('mode', v_mode, 'held', true, 'past_event', false, 'granted', v_out,
+      'next_slot_at', v_now + interval '1 hour');
+  END IF;
+
+  IF v_mode = 'off' THEN
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('provider', x->>'provider', 'tier', x->'tier',
+             'n', (x->>'n')::int, 'wanted', (x->>'n')::int)), '[]'::jsonb)
+      INTO v_out FROM jsonb_array_elements(v_wants) x;
+    RETURN jsonb_build_object('mode', 'off', 'held', false, 'past_event', false, 'granted', v_out);
+  END IF;
+
+  -- D4 event deadline: stop 2 h before the earliest embedded event; lift the brand daily
+  -- allowance from 12 h before that deadline (provider hourly allowances still apply).
+  IF p_campaign_id IS NOT NULL THEN
+    v_event_start := public.issue_4962_campaign_event_start(p_campaign_id);
+    IF v_event_start IS NOT NULL THEN
+      v_deadline := v_event_start - make_interval(secs => (v_deadline_hours * 3600)::double precision);
+      v_lift_brand := v_now >= v_deadline - interval '12 hours';
+      IF v_mode = 'on' AND v_now >= v_deadline THEN
+        SELECT COALESCE(jsonb_agg(jsonb_build_object('provider', x->>'provider', 'tier', x->'tier', 'n', 0,
+                 'wanted', (x->>'n')::int)), '[]'::jsonb)
+          INTO v_out FROM jsonb_array_elements(v_wants) x;
+        RETURN jsonb_build_object('mode', v_mode, 'held', false, 'past_event', true, 'granted', v_out,
+          'deadline_at', v_deadline);
+      END IF;
+    END IF;
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtext('email_pacing_v1'));
+  v_row_mode := v_mode; -- usage is read from rows of the same mode (shadow simulates on its own)
+
+  SELECT r.probation_until INTO v_probation_until FROM public.brand_email_reputation r
+   WHERE r.brand_id = p_brand_id AND r.probation_until > v_now;
+
+  -- Provider rooms.
+  FOREACH v_p IN ARRAY v_providers LOOP
+    SELECT COALESCE(b.factor, 1) INTO v_factor FROM public.email_provider_backoff b WHERE b.provider = v_p;
+    v_factor := COALESCE(v_factor, 1);
+    v_daily := public.issue_4962_ramp_allowance((v_dfloor->>v_p)::numeric,
+      public.issue_4962_baseline('provider', v_p, v_day), v_ramp);
+    v_hourly := GREATEST(1, ceil(GREATEST((v_hfloor->>v_p)::numeric, ceil(v_daily / 8.0)) * v_factor))::integer;
+    v_hour_room := v_hour_room || jsonb_build_object(v_p, GREATEST(0, v_hourly - COALESCE((
+      SELECT sum(g.granted) FROM public.email_pacing_grants g
+       WHERE g.hour_bucket = v_hour AND g.provider = v_p AND g.mode = v_row_mode), 0)));
+    v_day_room := v_day_room || jsonb_build_object(v_p, GREATEST(0, v_daily - COALESCE((
+      SELECT sum(g.granted) FROM public.email_pacing_grants g
+       WHERE g.day_bucket = v_day AND g.provider = v_p AND g.mode = v_row_mode), 0)));
+    v_cold_room := v_cold_room || jsonb_build_object(v_p, GREATEST(0, floor(v_cold_share * v_hourly)::integer - COALESCE((
+      SELECT sum(g.granted) FROM public.email_pacing_grants g
+       WHERE g.hour_bucket = v_hour AND g.provider = v_p AND g.mode = v_row_mode AND g.tier = 'cold'), 0)));
+  END LOOP;
+
+  -- Brand room (enforced host sources only; lifted near the event deadline).
+  IF v_lift_brand OR p_brand_id IS NULL THEN
+    v_brand_room := 2147483647;
+  ELSE
+    v_brand_room := GREATEST(0,
+      CASE WHEN v_probation_until IS NOT NULL THEN ceil(v_brand_floor)::integer
+           ELSE public.issue_4962_ramp_allowance(v_brand_floor,
+                  public.issue_4962_baseline('brand', p_brand_id::text, v_day), v_ramp) END
+      - COALESCE((SELECT sum(g.granted) FROM public.email_pacing_grants g
+                   WHERE g.day_bucket = v_day AND g.brand_id = p_brand_id AND g.mode = v_row_mode AND g.enforced), 0));
+  END IF;
+
+  -- Sending-domain room (updates. and news. start cold).
+  v_dom_room := GREATEST(0, public.issue_4962_ramp_allowance((v_domfloor->>p_sending_domain)::numeric,
+      public.issue_4962_baseline('domain', p_sending_domain, v_day), v_ramp)
+    - COALESCE((SELECT sum(g.granted) FROM public.email_pacing_grants g
+                 WHERE g.day_bucket = v_day AND g.sending_domain = p_sending_domain AND g.mode = v_row_mode), 0));
+
+  -- Serve hot/warm/untiered wants in order, then cold.
+  FOR v_i IN 0 .. jsonb_array_length(v_wants) - 1 LOOP
+    v_want := v_wants->v_i;
+    v_tier := NULLIF(v_want->>'tier', '');
+    CONTINUE WHEN v_tier = 'cold';
+    v_p := v_want->>'provider';
+    v_n := (v_want->>'n')::int;
+    v_g := LEAST(v_n, (v_hour_room->>v_p)::int, (v_day_room->>v_p)::int, v_brand_room, v_dom_room);
+    v_hour_room := jsonb_set(v_hour_room, ARRAY[v_p], to_jsonb((v_hour_room->>v_p)::int - v_g));
+    v_day_room := jsonb_set(v_day_room, ARRAY[v_p], to_jsonb((v_day_room->>v_p)::int - v_g));
+    v_brand_room := v_brand_room - v_g;
+    v_dom_room := v_dom_room - v_g;
+    IF v_g < v_n THEN v_short := true; END IF;
+    v_wants := jsonb_set(v_wants, ARRAY[v_i::text], v_want || jsonb_build_object('g', v_g));
+  END LOOP;
+  FOR v_i IN 0 .. jsonb_array_length(v_wants) - 1 LOOP
+    v_want := v_wants->v_i;
+    CONTINUE WHEN COALESCE(v_want->>'tier', '') <> 'cold';
+    v_p := v_want->>'provider';
+    v_n := (v_want->>'n')::int;
+    IF v_short OR v_probation_until IS NOT NULL THEN
+      v_g := 0;
+    ELSE
+      v_g := LEAST(v_n, (v_hour_room->>v_p)::int, (v_day_room->>v_p)::int, (v_cold_room->>v_p)::int,
+                   v_brand_room, v_dom_room);
+    END IF;
+    v_hour_room := jsonb_set(v_hour_room, ARRAY[v_p], to_jsonb((v_hour_room->>v_p)::int - v_g));
+    v_day_room := jsonb_set(v_day_room, ARRAY[v_p], to_jsonb((v_day_room->>v_p)::int - v_g));
+    v_cold_room := jsonb_set(v_cold_room, ARRAY[v_p], to_jsonb((v_cold_room->>v_p)::int - v_g));
+    v_brand_room := v_brand_room - v_g;
+    v_dom_room := v_dom_room - v_g;
+    v_wants := jsonb_set(v_wants, ARRAY[v_i::text], v_want || jsonb_build_object('g', v_g));
+  END LOOP;
+
+  -- Ledger + answer.
+  FOR v_want IN SELECT x FROM jsonb_array_elements(v_wants) x LOOP
+    v_p := v_want->>'provider';
+    v_n := (v_want->>'n')::int;
+    v_g := (v_want->>'g')::int;
+    v_tier := NULLIF(v_want->>'tier', '');
+    IF v_n > 0 THEN
+      INSERT INTO public.email_pacing_grants(granted_at, hour_bucket, day_bucket, campaign_id, brand_id, source,
+        provider, tier, granted, wanted, mode, enforced, sending_domain, shadow_domain)
+      VALUES (v_now, v_hour, v_day, p_campaign_id, p_brand_id, p_source, v_p, v_tier, v_g, v_n, v_row_mode, true,
+        p_sending_domain, p_shadow_domain);
+    END IF;
+    v_next := CASE
+      WHEN v_g >= v_n THEN NULL
+      WHEN v_tier = 'cold' AND v_probation_until IS NOT NULL THEN v_probation_until
+      WHEN v_brand_room <= 0 OR v_dom_room <= 0 OR (v_day_room->>v_p)::int <= 0
+        THEN public.issue_4962_next_day(v_now)
+      ELSE public.issue_4962_next_hour(v_now)
+    END;
+    v_out := v_out || jsonb_build_object('provider', v_p, 'tier', to_jsonb(v_tier),
+      'n', CASE WHEN v_mode = 'on' THEN v_g ELSE v_n END,
+      'would_grant', v_g, 'wanted', v_n,
+      'next_at', CASE WHEN v_mode = 'on' THEN to_jsonb(v_next) ELSE 'null'::jsonb END);
+  END LOOP;
+  RETURN jsonb_build_object('mode', v_mode, 'held', false, 'past_event', false, 'granted', v_out,
+    'deadline_at', v_deadline, 'brand_lifted', v_lift_brand,
+    'probation', v_probation_until IS NOT NULL);
+END;
+$fn$;
+
+-- Record-only (D3): Admin campaigns and automatic checkout reminders are counted, never paced.
+CREATE OR REPLACE FUNCTION public.mkt_pacing_record_v1(
+  p_source text, p_brand_id uuid, p_emails text[],
+  p_sending_domain text DEFAULT 'campaigns.usemingla.com')
+RETURNS integer
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_mode text := public.issue_4962_mode('pacing_mode');
+  v_now timestamptz := clock_timestamp();
+  v_rows integer;
+BEGIN
+  IF p_source NOT IN ('checkout_reminder', 'admin_campaign') THEN
+    RAISE EXCEPTION 'pacing_record_source_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF p_sending_domain NOT IN ('campaigns.usemingla.com', 'updates.usemingla.com', 'news.usemingla.com') THEN
+    RAISE EXCEPTION 'pacing_domain_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF v_mode = 'off' OR p_emails IS NULL OR cardinality(p_emails) = 0 THEN
+    RETURN 0;
+  END IF;
+  INSERT INTO public.email_pacing_grants(granted_at, hour_bucket, day_bucket, brand_id, source, provider,
+    granted, wanted, mode, enforced, sending_domain)
+  SELECT v_now, date_trunc('hour', v_now AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', (v_now AT TIME ZONE 'UTC')::date,
+         p_brand_id, p_source, public.mkt_email_provider(e), count(*)::int, count(*)::int, v_mode, false,
+         p_sending_domain
+    FROM unnest(p_emails) e
+   WHERE e IS NOT NULL
+   GROUP BY public.mkt_email_provider(e);
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows;
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 5. Claim re-emit (body as 20290201004928). New: while reputation_mode='on', a scheduled EMAIL
+--    campaign of a held brand without an exemption is not claimed; it gets held_at instead
+--    (SMS and push are never held: D8). A claimed campaign clears held_at. Mode off → main.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mkt_claim_campaigns(p_limit integer DEFAULT 10,p_campaign_id uuid DEFAULT NULL)
+RETURNS TABLE(id uuid,account_id uuid,brand_id uuid,audience_id uuid,channel text,channel_payload jsonb,name text,scheduled_for timestamptz)
+LANGUAGE plpgsql SET search_path=public,pg_temp AS $function$
+DECLARE
+  -- 10 minutes: ~3x the observed ~196s death point (#2509).
+  v_stale interval := interval '10 minutes';
+  v_hold_on boolean := public.issue_4962_mode('reputation_mode') = 'on';
+BEGIN
+  IF v_hold_on THEN
+    UPDATE public.marketing_campaigns c SET held_at = COALESCE(c.held_at, now())
+     WHERE c.status = 'scheduled' AND c.scheduled_for <= now() AND c.channel = 'email'
+       AND (p_campaign_id IS NULL OR c.id = p_campaign_id)
+       AND EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = c.brand_id AND r.state = 'held')
+       AND NOT EXISTS (SELECT 1 FROM public.campaign_hold_exemptions x WHERE x.campaign_id = c.id)
+       AND c.held_at IS NULL;
+  END IF;
+  -- A reclaimed run's in-flight row may already be with the provider, and only some
+  -- edge versions know to leave it. Fencing it here makes a repeat impossible from
+  -- any edge: at most once per recipient, in the same statement as the claim.
+  RETURN QUERY WITH picked AS MATERIALIZED (
+    SELECT c.id, c.status AS was FROM public.marketing_campaigns c
+    WHERE ((c.status='scheduled' AND c.scheduled_for<=now())
+           OR (c.status='sending' AND c.updated_at<now()-v_stale))
+      AND (p_campaign_id IS NULL OR c.id=p_campaign_id)
+      AND EXISTS(SELECT 1 FROM public.marketing_audiences a WHERE a.id=c.audience_id AND (
+        a.query_definition->>'kind' NOT IN('all_brand_people','manual_group','brand_followers','brand_circle_extended','combined_sources','unfinished_checkouts')
+        OR EXISTS(SELECT 1 FROM public.marketing_book_send_executions e WHERE e.campaign_id=c.id)))
+      AND NOT (v_hold_on AND c.status = 'scheduled' AND c.channel = 'email'
+        AND EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = c.brand_id AND r.state = 'held')
+        AND NOT EXISTS (SELECT 1 FROM public.campaign_hold_exemptions x WHERE x.campaign_id = c.id))
+    ORDER BY c.scheduled_for ASC NULLS LAST LIMIT p_limit FOR UPDATE SKIP LOCKED
+  ), fenced AS (
+    UPDATE public.marketing_messages m SET status='failed',failure_reason='interrupted_send_unconfirmed'
+     WHERE m.campaign_id IN (SELECT p.id FROM picked p WHERE p.was='sending')
+       AND m.status='queued' AND m.provider_message_id IS NULL AND m.channel IN('email','sms')
+    RETURNING 1
+  )
+  UPDATE public.marketing_campaigns mc SET status='sending',updated_at=now(),held_at=NULL
+    FROM picked p WHERE mc.id=p.id
+  RETURNING mc.id,mc.account_id,mc.brand_id,mc.audience_id,mc.channel,mc.channel_payload,mc.name,mc.scheduled_for;
+END;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 6. Reconcile re-emit (body as 20270606002714). New: email.suppressed → message failed
+--    ('provider_suppressed'); the consent-table write for complaints / hard bounces happens only
+--    while suppression_mode is off or shadow (when 'on', email_deliverability_suppressions owns
+--    deliverability truth; historic consent rows stay honoured). delivery_delayed and every other
+--    type keep the message status (rank unchanged).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mkt_reconcile_email_event(p_svix_id text)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO public, pg_temp
+AS $function$
+DECLARE
+  v_event public.marketing_email_events%ROWTYPE;
+  v_msg public.marketing_messages%ROWTYPE;
+  v_rank_current integer;
+  v_rank_new integer;
+  v_new_status text;
+  v_occurred timestamptz;
+BEGIN
+  SELECT * INTO v_event
+    FROM public.marketing_email_events
+   WHERE svix_id = p_svix_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN 'missing';
+  END IF;
+  IF v_event.message_id IS NOT NULL THEN
+    RETURN 'duplicate';
+  END IF;
+
+  UPDATE public.marketing_email_events
+     SET reconcile_attempt_count = reconcile_attempt_count + 1,
+         last_reconcile_attempt_at = now()
+   WHERE svix_id = p_svix_id;
+
+  SELECT * INTO v_msg
+    FROM public.marketing_messages
+   WHERE provider_message_id = v_event.provider_message_id
+   ORDER BY id
+   LIMIT 1
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    IF NOT v_event.is_campaign_event THEN
+      RETURN 'unmatched';
+    END IF;
+    IF v_event.received_at <= now() - interval '5 minutes' THEN
+      RETURN 'campaign_unmatched_stale';
+    END IF;
+    RETURN 'campaign_unmatched';
+  END IF;
+
+  v_occurred := COALESCE(
+    NULLIF(v_event.payload->>'created_at','')::timestamptz,
+    v_event.received_at
+  );
+  v_rank_current := public.mkt_email_status_rank(v_msg.status);
+  v_new_status := CASE v_event.event_type
+    WHEN 'email.delivered' THEN 'delivered'
+    WHEN 'email.opened' THEN 'opened'
+    WHEN 'email.clicked' THEN 'clicked'
+    WHEN 'email.bounced' THEN 'bounced'
+    WHEN 'email.complained' THEN 'complained'
+    WHEN 'email.suppressed' THEN 'failed'
+    ELSE v_msg.status
+  END;
+  v_rank_new := public.mkt_email_status_rank(v_new_status);
+  IF v_event.event_type NOT IN ('email.bounced','email.complained','email.suppressed')
+     AND v_rank_new <= v_rank_current THEN
+    v_new_status := v_msg.status;
+  END IF;
+  -- A suppressed email was never delivered; it never overwrites a later engagement truth.
+  IF v_event.event_type = 'email.suppressed'
+     AND v_msg.status IN ('delivered','opened','clicked','unsubscribed','bounced','complained') THEN
+    v_new_status := v_msg.status;
+  END IF;
+
+  UPDATE public.marketing_messages
+     SET status = v_new_status,
+         delivered_at = CASE
+           WHEN v_event.event_type = 'email.delivered'
+             THEN COALESCE(delivered_at, v_occurred) ELSE delivered_at END,
+         opened_at = CASE
+           WHEN v_event.event_type = 'email.opened'
+             THEN COALESCE(opened_at, v_occurred) ELSE opened_at END,
+         open_count = CASE
+           WHEN v_event.event_type = 'email.opened'
+             THEN open_count + 1 ELSE open_count END,
+         complained_at = CASE
+           WHEN v_event.event_type = 'email.complained'
+             THEN COALESCE(complained_at, v_occurred) ELSE complained_at END,
+         bounce_kind = CASE
+           WHEN v_event.event_type = 'email.bounced'
+             THEN COALESCE(bounce_kind, v_event.payload->'data'->'bounce'->>'type')
+           ELSE bounce_kind END,
+         failure_reason = CASE
+           WHEN v_event.event_type = 'email.bounced'
+             THEN COALESCE(failure_reason, 'resend_bounce:' ||
+               COALESCE(v_event.payload->'data'->'bounce'->>'subType','unknown'))
+           WHEN v_event.event_type = 'email.suppressed' AND v_new_status = 'failed'
+             THEN 'provider_suppressed'
+           ELSE failure_reason END
+   WHERE id = v_msg.id;
+
+  IF (v_event.event_type = 'email.complained'
+      OR (v_event.event_type = 'email.bounced'
+          AND COALESCE(v_event.payload->'data'->'bounce'->>'type','') = 'Permanent'))
+     AND public.issue_4962_mode('suppression_mode') IN ('off', 'shadow')
+  THEN
+    INSERT INTO public.marketing_unsubscribes
+      (contact_email, channel, scope, brand_id, reason, unsubscribed_at)
+    SELECT v_msg.recipient_email, 'email', 'brand', c.brand_id,
+           CASE WHEN v_event.event_type = 'email.complained'
+                THEN 'spam_complaint' ELSE 'hard_bounce' END,
+           v_occurred
+      FROM public.marketing_campaigns c
+     WHERE c.id = v_msg.campaign_id
+       AND v_msg.recipient_email IS NOT NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM public.marketing_unsubscribes u
+          WHERE lower(u.contact_email) = lower(v_msg.recipient_email)
+            AND u.channel = 'email'
+            AND (u.scope = 'global'
+              OR (u.scope = 'brand' AND u.brand_id = c.brand_id))
+       );
+  END IF;
+
+  UPDATE public.marketing_email_events
+     SET message_id = v_msg.id,
+         reconciled_at = now()
+   WHERE svix_id = p_svix_id;
+  RETURN v_new_status;
+END;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 7. Ingest re-emit (body as 20280705004422). New: mail From updates. and news. is campaign
+--    mail too; suppression.* notices are stored only (Admin counts); after reconcile, the
+--    deliverability signal (no-op while suppression_mode is off). A failed signal write fails the
+--    ingest so Resend retries (ingest is idempotent on svix_id): never a silent drop.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mkt_ingest_email_event(
+  p_svix_id text,
+  p_event_type text,
+  p_provider_message_id text,
+  p_payload jsonb
+)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO public, pg_temp
+AS $function$
+DECLARE
+  v_from text := lower(COALESCE(p_payload->'data'->>'from',''));
+  v_result text;
+BEGIN
+  INSERT INTO public.marketing_email_events
+    (svix_id, event_type, provider_message_id, payload, is_campaign_event)
+  VALUES (
+    p_svix_id,
+    p_event_type,
+    p_provider_message_id,
+    p_payload,
+    p_event_type NOT LIKE 'suppression.%'
+      AND v_from ~ '(^|<)[^<>@[:space:]]+@(campaigns|updates|news)[.]usemingla[.]com>?[[:space:]]*$'
+  )
+  ON CONFLICT (svix_id) DO NOTHING;
+
+  IF p_event_type LIKE 'suppression.%' THEN
+    RETURN 'stored';
+  END IF;
+
+  v_result := public.mkt_reconcile_email_event(p_svix_id);
+
+  IF v_result IN ('unmatched', 'campaign_unmatched', 'campaign_unmatched_stale') THEN
+    BEGIN
+      IF public.issue_4419_apply_admin_email_event(p_svix_id) THEN
+        v_result := 'admin_delivery';
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'issue_4419_admin_email_event_link_failed: % (%)', SQLERRM, SQLSTATE;
+    END;
+    IF v_result <> 'admin_delivery' THEN
+      BEGIN
+        IF public.issue_4422_apply_transactional_email_event(p_svix_id) <> 'none' THEN
+          v_result := 'transactional_delivery';
+        END IF;
+      EXCEPTION WHEN OTHERS THEN
+        RAISE WARNING 'issue_4422_transactional_email_event_failed: % (%)', SQLERRM, SQLSTATE;
+      END;
+    END IF;
+  END IF;
+
+  IF p_event_type IN ('email.bounced', 'email.complained', 'email.suppressed') THEN
+    PERFORM public.issue_4962_apply_deliverability_signal(p_svix_id);
+  END IF;
+
+  RETURN v_result;
+END;
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- 8. Reputation metrics, rule state and tier progress (one owner each; Admin reads the same).
+-- ---------------------------------------------------------------------------
+-- Host promo email only (Blasts + Message all: every marketing_campaigns email row), sent in
+-- [p_from, p_to]. Bounce = messages with at least one Permanent or counted Transient bounce event.
+CREATE OR REPLACE FUNCTION public.issue_4962_brand_metrics(p_brand_id uuid, p_from timestamptz, p_to timestamptz)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  WITH rule AS (
+    SELECT COALESCE(public.issue_4962_setting('soft_bounce_rule')->'subtypes',
+                    '["MailboxFull","General","Undetermined",null]'::jsonb) AS subtypes
+  ),
+  m AS (
+    SELECT msg.id, msg.status, msg.complained_at,
+           COALESCE(lower(btrim(msg.recipient_email)), 'ref:' || msg.recipient_ref::text, 'id:' || msg.id::text) AS who,
+           public.mkt_email_provider(msg.recipient_email) AS provider,
+           EXISTS (
+             SELECT 1 FROM public.marketing_email_events e, rule
+              WHERE e.message_id = msg.id AND e.event_type = 'email.bounced'
+                AND (e.payload->'data'->'bounce'->>'type' = 'Permanent'
+                  OR EXISTS (SELECT 1 FROM jsonb_array_elements(rule.subtypes) st
+                              WHERE (jsonb_typeof(st) = 'null' AND e.payload->'data'->'bounce'->>'subType' IS NULL)
+                                 OR (jsonb_typeof(st) = 'string' AND st #>> '{}' = e.payload->'data'->'bounce'->>'subType')))
+           ) AS bounced,
+           EXISTS (SELECT 1 FROM public.marketing_email_events e
+                    WHERE e.message_id = msg.id AND e.event_type = 'email.complained') AS complained_event
+      FROM public.marketing_messages msg
+      JOIN public.marketing_campaigns c ON c.id = msg.campaign_id
+     WHERE c.brand_id = p_brand_id AND msg.channel = 'email'
+       AND msg.sent_at IS NOT NULL AND msg.sent_at >= p_from AND msg.sent_at <= p_to
+  ),
+  agg AS (
+    SELECT count(*)::int AS sent,
+           count(*) FILTER (WHERE provider IN ('yahoo', 'microsoft'))::int AS sent_fbl,
+           count(*) FILTER (WHERE bounced)::int AS bounced,
+           count(*) FILTER (WHERE complained_event OR complained_at IS NOT NULL OR status = 'complained')::int AS complained,
+           count(*) FILTER (WHERE status = 'unsubscribed')::int AS unsubscribed,
+           count(DISTINCT who)::int AS recipients,
+           count(DISTINCT who) FILTER (WHERE status = 'unsubscribed')::int AS unsubscribers
+      FROM m
+  )
+  SELECT jsonb_build_object(
+    'sent', sent, 'sent_fbl', sent_fbl, 'bounced', bounced, 'complained', complained,
+    'unsubscribed', unsubscribed, 'recipients', recipients, 'unsubscribers', unsubscribers,
+    'bounce_rate', CASE WHEN sent > 0 THEN round(bounced::numeric / sent, 6) ELSE 0 END,
+    'complaint_rate', CASE WHEN complained = 0 THEN 0 ELSE round(complained::numeric / GREATEST(sent_fbl, 1), 6) END,
+    'unsubscribe_rate', CASE WHEN sent > 0 THEN round(unsubscribed::numeric / sent, 6) ELSE 0 END,
+    'fatigue_rate', CASE WHEN recipients > 0 THEN round(unsubscribers::numeric / recipients, 6) ELSE 0 END)
+  FROM agg;
+$fn$;
+
+-- The rule's verdict for a metrics object: {state: ok|warning|held, metric}. Worst wins; the
+-- evidence floors stop a tiny list from tripping anything.
+CREATE OR REPLACE FUNCTION public.issue_4962_rule_state(p_metrics jsonb, p_thresholds jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_metric text;
+  v_rate numeric;
+  v_events numeric;
+  v_base numeric;
+  t jsonb;
+  v_warn text;
+BEGIN
+  FOREACH v_metric IN ARRAY ARRAY['bounce', 'complaint', 'unsubscribe', 'fatigue'] LOOP
+    t := p_thresholds->v_metric;
+    CONTINUE WHEN t IS NULL;
+    CASE v_metric
+      WHEN 'bounce' THEN
+        v_rate := (p_metrics->>'bounce_rate')::numeric; v_events := (p_metrics->>'bounced')::numeric;
+        v_base := (p_metrics->>'sent')::numeric;
+      WHEN 'complaint' THEN
+        v_rate := (p_metrics->>'complaint_rate')::numeric; v_events := (p_metrics->>'complained')::numeric;
+        v_base := (p_metrics->>'sent_fbl')::numeric;
+      WHEN 'unsubscribe' THEN
+        v_rate := (p_metrics->>'unsubscribe_rate')::numeric; v_events := (p_metrics->>'unsubscribed')::numeric;
+        v_base := (p_metrics->>'sent')::numeric;
+      ELSE
+        v_rate := (p_metrics->>'fatigue_rate')::numeric; v_events := (p_metrics->>'unsubscribers')::numeric;
+        v_base := (p_metrics->>'recipients')::numeric;
+    END CASE;
+    IF v_rate >= (t->>'hold')::numeric AND v_events >= (t->>'hold_min_events')::numeric
+       AND v_base >= COALESCE((t->>'hold_min_sent')::numeric, 0) THEN
+      RETURN jsonb_build_object('state', 'held', 'metric', v_metric);
+    END IF;
+    IF v_warn IS NULL AND v_rate >= (t->>'warn')::numeric AND v_events >= (t->>'warn_min_events')::numeric
+       AND v_base >= COALESCE((t->>'warn_min_sent')::numeric, 0) THEN
+      v_warn := v_metric;
+    END IF;
+  END LOOP;
+  IF v_warn IS NOT NULL THEN
+    RETURN jsonb_build_object('state', 'warning', 'metric', v_warn);
+  END IF;
+  RETURN jsonb_build_object('state', 'ok', 'metric', NULL);
+END;
+$fn$;
+
+-- Graduation progress against the sending_tier_rule bar (§17.2), counting host promo email sent
+-- since p_since (all history for a new brand; since the lift for probation_extended).
+CREATE OR REPLACE FUNCTION public.issue_4962_tier_progress(
+  p_brand_id uuid, p_since timestamptz, p_now timestamptz, p_shadow boolean DEFAULT false)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  r jsonb := COALESCE(public.issue_4962_setting('sending_tier_rule'), '{}'::jsonb);
+  v_campaigns integer;
+  v_first timestamptz;
+  v_delivered integer;
+  v_recent jsonb;
+  v_days numeric;
+  v_warning_free boolean;
+  v_state text;
+BEGIN
+  SELECT count(DISTINCT m.campaign_id) FILTER (WHERE m.delivered_at IS NOT NULL),
+         min(m.sent_at),
+         count(*) FILTER (WHERE m.delivered_at IS NOT NULL)
+    INTO v_campaigns, v_first, v_delivered
+    FROM public.marketing_messages m JOIN public.marketing_campaigns c ON c.id = m.campaign_id
+   WHERE c.brand_id = p_brand_id AND m.channel = 'email' AND m.sent_at IS NOT NULL
+     AND m.sent_at >= COALESCE(p_since, '-infinity'::timestamptz) AND m.sent_at <= p_now;
+  v_recent := public.issue_4962_brand_metrics(p_brand_id,
+    GREATEST(COALESCE(p_since, '-infinity'::timestamptz), p_now - make_interval(days => COALESCE((r->>'lookback_days')::int, 30))),
+    p_now);
+  v_days := CASE WHEN v_first IS NULL THEN 0 ELSE extract(epoch FROM p_now - v_first) / 86400 END;
+  SELECT CASE WHEN p_shadow THEN rep.shadow_state ELSE rep.state END INTO v_state
+    FROM public.brand_email_reputation rep WHERE rep.brand_id = p_brand_id;
+  v_warning_free := COALESCE(v_state, 'ok') = 'ok' AND NOT EXISTS (
+    SELECT 1 FROM public.brand_email_reputation_events ev
+     WHERE ev.brand_id = p_brand_id AND ev.to_state IN ('warning', 'held')
+       AND ev.at >= p_now - make_interval(days => COALESCE((r->>'no_warning_days')::int, 14))
+       AND ((p_shadow AND ev.mode = 'shadow') OR (NOT p_shadow AND ev.mode <> 'shadow')));
+  RETURN jsonb_build_object(
+    'campaigns', v_campaigns, 'min_campaigns', (r->>'min_campaigns')::int,
+    'days_since_first', floor(v_days)::int, 'min_days_since_first', (r->>'min_days_since_first')::int,
+    'delivered', v_delivered, 'min_delivered', (r->>'min_delivered')::int,
+    'bounce_rate', v_recent->'bounce_rate', 'max_bounce_rate', r->'max_bounce_rate',
+    'unsubscribe_rate', v_recent->'unsubscribe_rate', 'max_unsub_rate', r->'max_unsub_rate',
+    'complaints', v_recent->'complained', 'max_complaints', (r->>'max_complaints')::int,
+    'warning_free', v_warning_free,
+    'met', v_campaigns >= (r->>'min_campaigns')::int
+       AND v_days >= (r->>'min_days_since_first')::numeric
+       AND v_delivered >= (r->>'min_delivered')::int
+       AND (v_recent->>'bounce_rate')::numeric < (r->>'max_bounce_rate')::numeric
+       AND (v_recent->>'unsubscribe_rate')::numeric < (r->>'max_unsub_rate')::numeric
+       AND (v_recent->>'complained')::int <= (r->>'max_complaints')::int
+       AND v_warning_free);
+END;
+$fn$;
+
+-- Alert outbox writer (one row per dedupe key). Used by the evaluator, the admin RPCs and the edge.
+CREATE OR REPLACE FUNCTION public.mkt_deliverability_alert_enqueue_v1(
+  p_kind text, p_dedupe_key text, p_brand_id uuid DEFAULT NULL, p_campaign_id uuid DEFAULT NULL,
+  p_payload jsonb DEFAULT '{}'::jsonb)
+RETURNS boolean
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_rows integer;
+BEGIN
+  INSERT INTO public.email_deliverability_alerts(kind, dedupe_key, brand_id, campaign_id, payload)
+  VALUES (p_kind, p_dedupe_key, p_brand_id, p_campaign_id, COALESCE(p_payload, '{}'::jsonb))
+  ON CONFLICT (dedupe_key) DO NOTHING;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows > 0;
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 9. The evaluator (pg_cron every 5 minutes, migration 20290306034962). Pure SQL, no edge call.
+--    p_now exists for tests and the read-only backtest (BEGIN … ROLLBACK); cron passes nothing.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mkt_reputation_evaluate_v1(p_now timestamptz DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_now timestamptz := COALESCE(p_now, now());
+  v_rep_mode text := public.issue_4962_mode('reputation_mode');
+  v_tier_mode text := public.issue_4962_mode('sending_tiers_mode');
+  v_pacing_mode text := public.issue_4962_mode('pacing_mode');
+  v_window interval := make_interval(days => COALESCE((public.issue_4962_setting('reputation_window_days')::text)::int, 7));
+  v_thresholds jsonb := public.issue_4962_setting('reputation_thresholds');
+  v_clear interval := make_interval(hours => COALESCE((public.issue_4962_setting('reputation_thresholds')->>'warning_clear_hours')::int, 24));
+  v_rule jsonb := COALESCE(public.issue_4962_setting('sending_tier_rule'), '{}'::jsonb);
+  v_backoff jsonb := COALESCE(public.issue_4962_setting('pacing_backoff'), '{}'::jsonb);
+  v_brand uuid;
+  v_rec public.brand_email_reputation%ROWTYPE;
+  v_found boolean;
+  v_start timestamptz;
+  v_metrics jsonb;
+  v_verdict jsonb;
+  v_target text;
+  v_new_state text;
+  v_new_shadow text;
+  v_below timestamptz;
+  v_brands integer := 0;
+  v_transitions integer := 0;
+  v_tier public.brand_email_sending_tier%ROWTYPE;
+  v_cur_tier text;
+  v_cur_reason text;
+  v_next_tier text;
+  v_next_reason text;
+  v_prog jsonb;
+  v_since_lift jsonb;
+  v_shadow boolean;
+  v_tier_moves integer := 0;
+  v_p text;
+  v_delayed integer;
+  v_general integer;
+  v_sends integer;
+  v_factor numeric;
+  v_new_factor numeric;
+  v_recover timestamptz;
+  v_trigger text;
+  v_pool jsonb;
+  v_pool_rule jsonb := COALESCE(public.issue_4962_setting('updates_pool_alert'), '{}'::jsonb);
+  v_camp record;
+BEGIN
+  -- Off everywhere: return at once (the heartbeat still says the job is alive).
+  IF v_rep_mode = 'off' AND v_tier_mode = 'off' AND v_pacing_mode = 'off' THEN
+    INSERT INTO public.email_deliverability_heartbeat(id, evaluated_at, result)
+    VALUES (1, v_now, jsonb_build_object('skipped', 'all_modes_off'))
+    ON CONFLICT (id) DO UPDATE SET evaluated_at = EXCLUDED.evaluated_at, result = EXCLUDED.result;
+    RETURN jsonb_build_object('skipped', 'all_modes_off');
+  END IF;
+
+  -- (a) Reputation.
+  IF v_rep_mode <> 'off' THEN
+    FOR v_brand IN
+      SELECT DISTINCT c.brand_id FROM public.marketing_messages m
+        JOIN public.marketing_campaigns c ON c.id = m.campaign_id
+       WHERE m.channel = 'email' AND m.sent_at >= v_now - v_window AND m.sent_at <= v_now AND c.brand_id IS NOT NULL
+      UNION
+      SELECT r.brand_id FROM public.brand_email_reputation r
+       WHERE r.state <> 'ok' OR r.shadow_state <> 'ok'
+    LOOP
+      v_brands := v_brands + 1;
+      SELECT * INTO v_rec FROM public.brand_email_reputation WHERE brand_id = v_brand FOR UPDATE;
+      v_found := FOUND;
+      v_start := GREATEST(v_now - v_window, COALESCE(CASE WHEN v_found THEN v_rec.last_lifted_at END, '-infinity'::timestamptz));
+      v_metrics := public.issue_4962_brand_metrics(v_brand, v_start, v_now);
+      v_verdict := public.issue_4962_rule_state(v_metrics, v_thresholds);
+      v_new_shadow := v_verdict->>'state';
+      v_new_state := CASE WHEN v_found THEN v_rec.state ELSE 'ok' END;
+      v_below := CASE WHEN v_found THEN v_rec.below_warning_since END;
+      IF v_rep_mode IN ('warn_only', 'on') THEN
+        v_target := v_verdict->>'state';
+        IF v_rep_mode = 'warn_only' AND v_target = 'held' THEN v_target := 'warning'; END IF;
+        IF v_new_state = 'held' THEN
+          NULL; -- sticky: only staff lift a hold
+        ELSIF v_target = 'held' THEN
+          v_new_state := 'held'; v_below := NULL;
+        ELSIF v_target = 'warning' THEN
+          v_new_state := 'warning'; v_below := NULL;
+        ELSIF v_new_state = 'warning' THEN
+          IF v_below IS NULL THEN
+            v_below := v_now;
+          ELSIF v_now - v_below >= v_clear THEN
+            v_new_state := 'ok'; v_below := NULL;
+          END IF;
+        END IF;
+      END IF;
+
+      INSERT INTO public.brand_email_reputation AS r (brand_id, state, shadow_state, trigger_metric, shadow_trigger_metric,
+        window_start, evaluated_at, sent, sent_fbl, bounced, complained, unsubscribed, recipients, unsubscribers,
+        bounce_rate, complaint_rate, unsubscribe_rate, fatigue_rate, held_at, warned_at, below_warning_since)
+      VALUES (v_brand, v_new_state, v_new_shadow,
+        CASE WHEN v_new_state = 'ok' THEN NULL ELSE v_verdict->>'metric' END,
+        v_verdict->>'metric', v_start, v_now,
+        (v_metrics->>'sent')::int, (v_metrics->>'sent_fbl')::int, (v_metrics->>'bounced')::int,
+        (v_metrics->>'complained')::int, (v_metrics->>'unsubscribed')::int, (v_metrics->>'recipients')::int,
+        (v_metrics->>'unsubscribers')::int, (v_metrics->>'bounce_rate')::numeric,
+        (v_metrics->>'complaint_rate')::numeric, (v_metrics->>'unsubscribe_rate')::numeric,
+        (v_metrics->>'fatigue_rate')::numeric,
+        CASE WHEN v_new_state = 'held' THEN v_now END,
+        CASE WHEN v_new_state = 'warning' THEN v_now END, v_below)
+      ON CONFLICT (brand_id) DO UPDATE SET
+        state = EXCLUDED.state,
+        shadow_state = EXCLUDED.shadow_state,
+        trigger_metric = CASE
+          WHEN EXCLUDED.state = 'ok' THEN NULL
+          WHEN EXCLUDED.state = r.state THEN COALESCE(r.trigger_metric, EXCLUDED.trigger_metric)
+          ELSE COALESCE(EXCLUDED.trigger_metric, r.trigger_metric) END,
+        shadow_trigger_metric = EXCLUDED.shadow_trigger_metric,
+        window_start = EXCLUDED.window_start, evaluated_at = EXCLUDED.evaluated_at,
+        sent = EXCLUDED.sent, sent_fbl = EXCLUDED.sent_fbl, bounced = EXCLUDED.bounced,
+        complained = EXCLUDED.complained, unsubscribed = EXCLUDED.unsubscribed,
+        recipients = EXCLUDED.recipients, unsubscribers = EXCLUDED.unsubscribers,
+        bounce_rate = EXCLUDED.bounce_rate, complaint_rate = EXCLUDED.complaint_rate,
+        unsubscribe_rate = EXCLUDED.unsubscribe_rate, fatigue_rate = EXCLUDED.fatigue_rate,
+        held_at = CASE WHEN EXCLUDED.state = 'held' THEN COALESCE(r.held_at, EXCLUDED.held_at) ELSE NULL END,
+        warned_at = CASE WHEN EXCLUDED.state = 'warning' THEN COALESCE(r.warned_at, EXCLUDED.warned_at)
+                         WHEN EXCLUDED.state = 'held' THEN r.warned_at ELSE NULL END,
+        below_warning_since = EXCLUDED.below_warning_since;
+
+      IF v_new_shadow IS DISTINCT FROM (CASE WHEN v_found THEN v_rec.shadow_state ELSE 'ok' END) THEN
+        INSERT INTO public.brand_email_reputation_events(brand_id, at, from_state, to_state, mode, metric, metrics, actor)
+        VALUES (v_brand, v_now, CASE WHEN v_found THEN v_rec.shadow_state ELSE 'ok' END, v_new_shadow, 'shadow',
+                v_verdict->>'metric', v_metrics, 'evaluator');
+      END IF;
+      IF v_new_state IS DISTINCT FROM (CASE WHEN v_found THEN v_rec.state ELSE 'ok' END) THEN
+        v_transitions := v_transitions + 1;
+        INSERT INTO public.brand_email_reputation_events(brand_id, at, from_state, to_state, mode, metric, metrics, actor)
+        VALUES (v_brand, v_now, CASE WHEN v_found THEN v_rec.state ELSE 'ok' END, v_new_state, v_rep_mode,
+                v_verdict->>'metric', v_metrics, 'evaluator');
+        IF v_new_state = 'held' THEN
+          PERFORM public.mkt_deliverability_alert_enqueue_v1('brand_held',
+            'brand_held:' || v_brand || ':' || extract(epoch FROM v_now)::bigint, v_brand, NULL,
+            jsonb_build_object('metric', v_verdict->>'metric', 'metrics', v_metrics));
+        ELSIF v_new_state = 'warning' AND COALESCE((CASE WHEN v_found THEN v_rec.state END), 'ok') = 'ok' THEN
+          PERFORM public.mkt_deliverability_alert_enqueue_v1('brand_warning',
+            'brand_warning:' || v_brand || ':' || extract(epoch FROM v_now)::bigint, v_brand, NULL,
+            jsonb_build_object('metric', v_verdict->>'metric', 'metrics', v_metrics));
+        END IF;
+      END IF;
+    END LOOP;
+  END IF;
+
+  -- (b) Sending tiers (D12). Held brands keep their tier while held.
+  IF v_tier_mode <> 'off' THEN
+    v_shadow := v_tier_mode = 'shadow';
+    -- Every brand that has sent host promo email gets a row (grandfathered or new_brand).
+    INSERT INTO public.brand_email_sending_tier(brand_id, tier, reason, shadow_tier, shadow_reason, since, evaluated_at)
+    SELECT b.brand_id, d.tier, d.reason, d.tier, d.reason, v_now, v_now
+      FROM (SELECT DISTINCT c.brand_id FROM public.marketing_campaigns c
+             WHERE c.channel = 'email' AND c.brand_id IS NOT NULL
+               AND EXISTS (SELECT 1 FROM public.marketing_messages m WHERE m.campaign_id = c.id AND m.sent_at IS NOT NULL)) b
+      CROSS JOIN LATERAL public.issue_4962_derived_tier(b.brand_id) d
+    ON CONFLICT (brand_id) DO NOTHING;
+
+    FOR v_tier IN SELECT * FROM public.brand_email_sending_tier t
+      WHERE (CASE WHEN v_shadow THEN t.shadow_tier ELSE t.tier END) = 'updates'
+        AND (CASE WHEN v_shadow THEN t.shadow_reason ELSE t.reason END) <> 'staff'
+      FOR UPDATE
+    LOOP
+      CONTINUE WHEN EXISTS (SELECT 1 FROM public.brand_email_reputation r
+                             WHERE r.brand_id = v_tier.brand_id
+                               AND (CASE WHEN v_shadow THEN r.shadow_state ELSE r.state END) = 'held');
+      v_cur_tier := CASE WHEN v_shadow THEN v_tier.shadow_tier ELSE v_tier.tier END;
+      v_cur_reason := CASE WHEN v_shadow THEN v_tier.shadow_reason ELSE v_tier.reason END;
+      v_next_tier := v_cur_tier; v_next_reason := v_cur_reason;
+      SELECT * INTO v_rec FROM public.brand_email_reputation WHERE brand_id = v_tier.brand_id;
+      v_found := FOUND;
+      IF v_cur_reason = 'new_brand' THEN
+        v_prog := public.issue_4962_tier_progress(v_tier.brand_id, NULL, v_now, v_shadow);
+        IF (v_prog->>'met')::boolean THEN v_next_tier := 'campaigns'; v_next_reason := 'established'; END IF;
+      ELSIF v_cur_reason = 'probation' THEN
+        IF v_found AND v_rec.probation_until IS NOT NULL AND v_now >= v_rec.probation_until THEN
+          v_since_lift := public.issue_4962_brand_metrics(v_tier.brand_id,
+            COALESCE(v_rec.last_lifted_at, '-infinity'::timestamptz), v_now);
+          IF (v_since_lift->>'unsubscribe_rate')::numeric < COALESCE((v_rule->>'probation_exit_max_unsub_rate')::numeric, 0.005)
+             AND (v_since_lift->>'bounce_rate')::numeric < COALESCE((v_rule->>'probation_exit_max_bounce_rate')::numeric, 0.02)
+             AND (v_since_lift->>'complained')::int = 0
+             AND NOT EXISTS (SELECT 1 FROM public.brand_email_reputation_events ev
+                              WHERE ev.brand_id = v_tier.brand_id AND ev.to_state IN ('warning', 'held')
+                                AND ev.at > COALESCE(v_rec.last_lifted_at, '-infinity'::timestamptz)
+                                AND ((v_shadow AND ev.mode = 'shadow') OR (NOT v_shadow AND ev.mode <> 'shadow'))) THEN
+            IF v_tier.pre_probation_reason = 'new_brand' THEN
+              v_next_tier := 'updates'; v_next_reason := 'new_brand';
+            ELSE
+              v_next_tier := 'campaigns'; v_next_reason := 'established';
+            END IF;
+          ELSE
+            v_next_tier := 'updates'; v_next_reason := 'probation_extended';
+          END IF;
+        END IF;
+      ELSIF v_cur_reason = 'probation_extended' THEN
+        v_prog := public.issue_4962_tier_progress(v_tier.brand_id,
+          CASE WHEN v_found THEN v_rec.last_lifted_at END, v_now, v_shadow);
+        IF (v_prog->>'met')::boolean THEN v_next_tier := 'campaigns'; v_next_reason := 'established'; END IF;
+      END IF;
+
+      IF v_next_tier IS DISTINCT FROM v_cur_tier OR v_next_reason IS DISTINCT FROM v_cur_reason THEN
+        v_tier_moves := v_tier_moves + 1;
+        IF v_shadow THEN
+          UPDATE public.brand_email_sending_tier SET shadow_tier = v_next_tier, shadow_reason = v_next_reason,
+                 evaluated_at = v_now WHERE brand_id = v_tier.brand_id;
+        ELSE
+          UPDATE public.brand_email_sending_tier SET tier = v_next_tier, reason = v_next_reason,
+                 shadow_tier = v_next_tier, shadow_reason = v_next_reason, since = v_now,
+                 graduated_at = CASE WHEN v_next_tier = 'campaigns' THEN v_now ELSE graduated_at END,
+                 pre_probation_reason = CASE WHEN v_next_reason IN ('probation', 'probation_extended')
+                                             THEN pre_probation_reason ELSE NULL END,
+                 evaluated_at = v_now
+           WHERE brand_id = v_tier.brand_id;
+        END IF;
+        INSERT INTO public.brand_email_sending_tier_events(brand_id, at, from_tier, to_tier, from_reason, to_reason,
+          mode, actor, metrics)
+        VALUES (v_tier.brand_id, v_now, v_cur_tier, v_next_tier, v_cur_reason, v_next_reason,
+                CASE WHEN v_shadow THEN 'shadow' ELSE 'on' END, 'evaluator',
+                COALESCE(v_prog, v_since_lift, '{}'::jsonb));
+      ELSE
+        UPDATE public.brand_email_sending_tier SET evaluated_at = v_now WHERE brand_id = v_tier.brand_id;
+      END IF;
+      v_prog := NULL; v_since_lift := NULL;
+    END LOOP;
+
+    -- The new-brand pool going bad (7-day rates across every brand on updates.).
+    SELECT jsonb_build_object('sent', count(*),
+             'bounce_rate', CASE WHEN count(*) > 0 THEN round(count(*) FILTER (WHERE m.bounce_kind IS NOT NULL)::numeric / count(*), 6) ELSE 0 END,
+             'unsub_rate', CASE WHEN count(*) > 0 THEN round(count(*) FILTER (WHERE m.status = 'unsubscribed')::numeric / count(*), 6) ELSE 0 END)
+      INTO v_pool
+      FROM public.marketing_messages m
+     WHERE m.channel = 'email' AND m.tracking_sender_domain = 'updates.usemingla.com'
+       AND m.sent_at >= v_now - interval '7 days' AND m.sent_at <= v_now;
+    IF (v_pool->>'sent')::int >= COALESCE((v_pool_rule->>'min_sent')::int, 100)
+       AND ((v_pool->>'bounce_rate')::numeric > COALESCE((v_pool_rule->>'max_bounce_rate')::numeric, 0.03)
+         OR (v_pool->>'unsub_rate')::numeric > COALESCE((v_pool_rule->>'max_unsub_rate')::numeric, 0.005)) THEN
+      PERFORM public.mkt_deliverability_alert_enqueue_v1('updates_pool_bad',
+        'updates_pool_bad:' || (v_now AT TIME ZONE 'UTC')::date, NULL, NULL, v_pool);
+    END IF;
+  END IF;
+
+  -- (c) Provider back-off (§4.5), only when pacing is shadow or on.
+  IF v_pacing_mode <> 'off' THEN
+    FOREACH v_p IN ARRAY ARRAY['apple', 'gmail', 'yahoo', 'microsoft', 'other'] LOOP
+      SELECT count(*) INTO v_delayed FROM public.marketing_email_events e
+       WHERE e.event_type = 'email.delivery_delayed' AND e.received_at >= v_now - interval '1 hour'
+         AND e.received_at <= v_now
+         AND lower(COALESCE(e.payload->'data'->>'from', '')) ~ '@(campaigns|updates)[.]usemingla[.]com>?[[:space:]]*$'
+         AND public.mkt_email_provider(public.issue_4962_event_recipient(e.payload)) = v_p;
+      SELECT count(*) INTO v_general FROM public.marketing_email_events e
+       WHERE e.event_type = 'email.bounced' AND e.received_at >= v_now - interval '1 hour' AND e.received_at <= v_now
+         AND e.payload->'data'->'bounce'->>'type' = 'Transient'
+         AND e.payload->'data'->'bounce'->>'subType' = 'General'
+         AND lower(COALESCE(e.payload->'data'->>'from', '')) ~ '@(campaigns|updates)[.]usemingla[.]com>?[[:space:]]*$'
+         AND public.mkt_email_provider(public.issue_4962_event_recipient(e.payload)) = v_p;
+      SELECT count(*) INTO v_sends FROM public.marketing_messages m
+       WHERE m.channel = 'email' AND m.sent_at >= v_now - interval '1 hour' AND m.sent_at <= v_now
+         AND public.mkt_email_provider(m.recipient_email) = v_p;
+      SELECT b.factor, b.recover_at INTO v_factor, v_recover FROM public.email_provider_backoff b WHERE b.provider = v_p;
+      v_trigger := NULL;
+      IF v_delayed >= COALESCE((v_backoff->>'delayed_events_per_hour')::int, 5) THEN
+        v_trigger := format('delivery_delayed:%s/h', v_delayed);
+      ELSIF v_sends >= COALESCE((v_backoff->>'general_bounce_min_sends')::int, 50)
+            AND v_general::numeric / v_sends > COALESCE((v_backoff->>'general_bounce_share')::numeric, 0.02) THEN
+        v_trigger := format('transient_general:%s/%s', v_general, v_sends);
+      END IF;
+      IF v_trigger IS NOT NULL THEN
+        v_new_factor := GREATEST(COALESCE((v_backoff->>'min_factor')::numeric, 0.25),
+                                 v_factor * COALESCE((v_backoff->>'factor')::numeric, 0.5));
+        UPDATE public.email_provider_backoff SET factor = v_new_factor, reason = v_trigger, set_at = v_now,
+               recover_at = v_now + make_interval(hours => COALESCE((v_backoff->>'recover_after_hours')::int, 6))
+         WHERE provider = v_p;
+        IF v_new_factor <> v_factor THEN
+          INSERT INTO public.email_provider_backoff_events(provider, from_factor, to_factor, reason, at)
+          VALUES (v_p, v_factor, v_new_factor, v_trigger, v_now);
+        END IF;
+      ELSIF v_factor < 1 AND v_recover IS NOT NULL AND v_now >= v_recover THEN
+        v_new_factor := LEAST(1, v_factor * 2);
+        UPDATE public.email_provider_backoff SET factor = v_new_factor,
+               reason = CASE WHEN v_new_factor < 1 THEN 'recovering' END, set_at = v_now,
+               recover_at = CASE WHEN v_new_factor < 1
+                 THEN v_now + make_interval(hours => COALESCE((v_backoff->>'recover_after_hours')::int, 6)) END
+         WHERE provider = v_p;
+        INSERT INTO public.email_provider_backoff_events(provider, from_factor, to_factor, reason, at)
+        VALUES (v_p, v_factor, v_new_factor, 'recovered', v_now);
+      END IF;
+    END LOOP;
+
+    -- Stuck paced campaigns (> stuck_paced_hours with waiting rows) → ops alert, once a day each.
+    FOR v_camp IN
+      SELECT c.id, c.brand_id FROM public.marketing_campaigns c
+       WHERE c.paced_at IS NOT NULL
+         AND c.paced_at < v_now - make_interval(hours => COALESCE((public.issue_4962_setting('stuck_paced_hours')::text)::int, 72))
+         AND c.status IN ('scheduled', 'sending')
+         AND EXISTS (SELECT 1 FROM public.marketing_messages m WHERE m.campaign_id = c.id AND m.status = 'deferred')
+    LOOP
+      PERFORM public.mkt_deliverability_alert_enqueue_v1('campaign_stuck_paced',
+        'campaign_stuck_paced:' || v_camp.id || ':' || (v_now AT TIME ZONE 'UTC')::date, v_camp.brand_id, v_camp.id, '{}'::jsonb);
+    END LOOP;
+  END IF;
+
+  -- (d) Housekeeping: the ledger keeps 120 days. Soft-bounce pauses expire by expires_at.
+  DELETE FROM public.email_pacing_grants WHERE granted_at < v_now - interval '120 days';
+
+  INSERT INTO public.email_deliverability_heartbeat(id, evaluated_at, result)
+  VALUES (1, v_now, jsonb_build_object('brands', v_brands, 'transitions', v_transitions, 'tier_moves', v_tier_moves))
+  ON CONFLICT (id) DO UPDATE SET evaluated_at = EXCLUDED.evaluated_at, result = EXCLUDED.result;
+  RETURN jsonb_build_object('brands', v_brands, 'transitions', v_transitions, 'tier_moves', v_tier_moves);
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 10. Alerts outbox drain (marketing-send, service role, on each cron call).
+--     Claims up to p_limit unsent alerts (FOR UPDATE SKIP LOCKED, re-claimable after 10 min) and
+--     first enqueues an 'evaluator_stale' alert when the heartbeat is stale while any mode is on.
+--     Host recipients (brand owner + brand admins) only for hold / lift emails (D9).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mkt_deliverability_alerts_claim_v1(p_limit integer DEFAULT 5)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_hb timestamptz;
+  v_out jsonb;
+BEGIN
+  IF public.issue_4962_mode('reputation_mode') <> 'off'
+     OR public.issue_4962_mode('sending_tiers_mode') <> 'off'
+     OR public.issue_4962_mode('pacing_mode') <> 'off' THEN
+    SELECT h.evaluated_at INTO v_hb FROM public.email_deliverability_heartbeat h WHERE h.id = 1;
+    IF v_hb IS NULL OR v_hb < now() - make_interval(mins => COALESCE((public.issue_4962_setting('evaluator_stale_minutes')::text)::int, 60)) THEN
+      PERFORM public.mkt_deliverability_alert_enqueue_v1('evaluator_stale',
+        'evaluator_stale:' || to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24'), NULL, NULL,
+        jsonb_build_object('last_run', v_hb));
+    END IF;
+  END IF;
+
+  WITH picked AS (
+    SELECT a.id FROM public.email_deliverability_alerts a
+     WHERE a.sent_at IS NULL AND a.attempts < 20
+       AND (a.claimed_at IS NULL OR a.claimed_at < now() - interval '10 minutes')
+     ORDER BY a.created_at
+     LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 5), 20))
+     FOR UPDATE SKIP LOCKED
+  ), upd AS (
+    UPDATE public.email_deliverability_alerts a SET claimed_at = now()
+      FROM picked p WHERE a.id = p.id
+    RETURNING a.*
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', u.id, 'kind', u.kind, 'brand_id', u.brand_id, 'campaign_id', u.campaign_id, 'payload', u.payload,
+    'created_at', u.created_at, 'brand_name', b.name,
+    'host_recipients', CASE WHEN u.kind IN ('brand_held', 'brand_lifted') THEN COALESCE((
+      SELECT jsonb_agg(DISTINCT lower(btrim(au.email)))
+        FROM auth.users au
+       WHERE au.email IS NOT NULL AND (
+             au.id = b.account_id
+          OR au.id IN (SELECT tm.user_id FROM public.brand_team_members tm
+                        WHERE tm.brand_id = u.brand_id AND tm.removed_at IS NULL AND tm.accepted_at IS NOT NULL
+                          AND public.biz_role_rank(tm.role) >= public.biz_role_rank('brand_admin')))),
+      '[]'::jsonb) ELSE '[]'::jsonb END) ORDER BY u.created_at), '[]'::jsonb)
+    INTO v_out
+    FROM upd u LEFT JOIN public.brands b ON b.id = u.brand_id;
+  RETURN v_out;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.mkt_deliverability_alert_done_v1(p_id uuid, p_ok boolean, p_error text DEFAULT NULL)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  UPDATE public.email_deliverability_alerts
+     SET sent_at = CASE WHEN p_ok THEN now() ELSE sent_at END,
+         attempts = attempts + 1,
+         claimed_at = CASE WHEN p_ok THEN claimed_at ELSE NULL END,
+         last_error = CASE WHEN p_ok THEN NULL ELSE left(COALESCE(p_error, 'send_failed'), 200) END,
+         payload = CASE WHEN p_ok AND kind IN ('brand_held', 'brand_lifted')
+                        THEN payload || jsonb_build_object('host_notified', true) ELSE payload END
+   WHERE id = p_id;
+  IF p_ok THEN
+    UPDATE public.brand_email_reputation r SET host_notified_at = now()
+      FROM public.email_deliverability_alerts a
+     WHERE a.id = p_id AND a.kind IN ('brand_held', 'brand_lifted') AND r.brand_id = a.brand_id;
+  END IF;
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 11. Host RPCs (authenticated). Counts and states only: never a person, never a complaint flag
+--     (I-HOST-NEVER-SEES-COMPLAINER), never a tier, never another brand's numbers.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.biz_brand_email_health_v1(p_brand_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_rec public.brand_email_reputation%ROWTYPE;
+  v_mode text := public.issue_4962_mode('reputation_mode');
+  v_state text := 'ok';
+  v_metric text;
+BEGIN
+  IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_rec FROM public.brand_email_reputation WHERE brand_id = p_brand_id;
+  IF FOUND AND v_mode IN ('warn_only', 'on') THEN
+    v_state := v_rec.state;
+    v_metric := v_rec.trigger_metric;
+  ELSIF FOUND AND v_rec.state = 'held' THEN
+    -- A hold placed while 'on' stays until staff lift it, whatever the mode is now.
+    v_state := 'held';
+    v_metric := v_rec.trigger_metric;
+  END IF;
+  RETURN jsonb_build_object(
+    'state', v_state,
+    -- The banner variant (bounce | complaint | unsubscribe | fatigue | manual); a kind, never a person.
+    'metric', CASE WHEN v_state = 'ok' THEN NULL ELSE v_metric END,
+    'held_since', CASE WHEN v_state = 'held' THEN v_rec.held_at END,
+    'waiting_campaigns', CASE WHEN v_state = 'held' THEN (
+      SELECT count(*) FROM public.marketing_campaigns c
+       WHERE c.brand_id = p_brand_id AND c.channel = 'email' AND c.status = 'scheduled'
+         AND (c.held_at IS NOT NULL OR c.scheduled_for <= now())) ELSE 0 END);
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.biz_campaign_send_progress_v1(p_campaign_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_c public.marketing_campaigns%ROWTYPE;
+  v_sent integer;
+  v_paced integer;
+  v_held integer;
+  v_past integer;
+  v_other_waiting integer;
+  v_total integer;
+  v_eta timestamptz;
+  v_rate numeric;
+BEGIN
+  SELECT * INTO v_c FROM public.marketing_campaigns WHERE id = p_campaign_id;
+  IF v_uid IS NULL OR NOT FOUND OR NOT COALESCE(public.biz_is_brand_member_for_read(v_c.brand_id, v_uid), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  SELECT count(*) FILTER (WHERE m.status IN ('sent', 'delivered', 'opened', 'clicked', 'unsubscribed', 'bounced', 'complained')),
+         count(*) FILTER (WHERE m.status = 'deferred' AND m.failure_reason = 'paced'),
+         count(*) FILTER (WHERE m.status = 'deferred' AND m.failure_reason = 'held'),
+         count(*) FILTER (WHERE m.status = 'failed' AND m.failure_reason = 'paced_past_event'),
+         count(*) FILTER (WHERE m.status IN ('deferred', 'queued') AND COALESCE(m.failure_reason, '') NOT IN ('paced', 'held'))
+    INTO v_sent, v_paced, v_held, v_past, v_other_waiting
+    FROM public.marketing_messages m
+   WHERE m.campaign_id = p_campaign_id AND m.channel = 'email';
+  v_total := v_sent + v_paced + v_held + v_past + v_other_waiting;
+  -- ETA (approximate, labelled "about"): the remaining paced rows at this campaign's observed
+  -- send rate since it was first paced, never earlier than the next paced slot.
+  IF v_paced > 0 THEN
+    SELECT min(m.next_attempt_at) INTO v_eta FROM public.marketing_messages m
+     WHERE m.campaign_id = p_campaign_id AND m.status = 'deferred' AND m.failure_reason = 'paced';
+    IF v_c.paced_at IS NOT NULL AND now() > v_c.paced_at THEN
+      SELECT count(*)::numeric / GREATEST(extract(epoch FROM now() - v_c.paced_at) / 3600, 1) INTO v_rate
+        FROM public.marketing_messages m
+       WHERE m.campaign_id = p_campaign_id AND m.channel = 'email' AND m.sent_at >= v_c.paced_at;
+    END IF;
+    IF COALESCE(v_rate, 0) > 0 THEN
+      v_eta := GREATEST(COALESCE(v_eta, now()), now() + make_interval(secs => (v_paced / v_rate * 3600)::double precision));
+    END IF;
+  END IF;
+  RETURN jsonb_build_object(
+    'sent', v_sent, 'total', v_total,
+    'waiting_paced', v_paced, 'waiting_held', v_held,
+    'skipped_undeliverable', v_c.deliverability_skipped,
+    'not_sent_event_started', v_past,
+    'paced_at', v_c.paced_at, 'held_at', v_c.held_at,
+    'eta', v_eta);
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.biz_brand_email_list_health_v1(p_brand_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_account uuid;
+  v_undeliverable integer;
+  v_opted integer;
+BEGIN
+  IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  SELECT b.account_id INTO v_account FROM public.brands b WHERE b.id = p_brand_id;
+  WITH mine AS (
+    SELECT DISTINCT lower(btrim(cm.normalized_value)) AS e
+      FROM public.brand_person_contact_methods cm
+      JOIN public.brand_people bp ON bp.id = cm.brand_person_id
+     WHERE cm.brand_id = p_brand_id AND cm.channel = 'email' AND cm.record_state = 'active'
+       AND bp.deleted_at IS NULL
+  ), flags AS (
+    SELECT mine.e,
+           private.issue_4962_email_suppressed(mine.e, p_brand_id, false) AS undeliverable,
+           EXISTS (SELECT 1 FROM public.marketing_unsubscribes u
+                    WHERE lower(btrim(u.contact_email)) = mine.e AND u.channel IN ('email', 'all')
+                      AND (u.scope = 'global' OR (u.scope = 'brand' AND u.brand_id = p_brand_id)
+                        OR (u.scope = 'account' AND u.account_id = v_account)))
+           OR EXISTS (SELECT 1 FROM public.channel_suppressions cs
+                       WHERE cs.channel = 'email' AND lower(btrim(cs.contact)) = mine.e
+                         AND cs.scope IN ('marketing', 'all') AND (cs.brand_id IS NULL OR cs.brand_id = p_brand_id))
+             AS opted
+      FROM mine
+  )
+  SELECT count(*) FILTER (WHERE undeliverable), count(*) FILTER (WHERE opted AND NOT undeliverable)
+    INTO v_undeliverable, v_opted FROM flags;
+  RETURN jsonb_build_object('undeliverable', v_undeliverable, 'opted_out', v_opted);
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 12. Admin RPCs (is_admin_user; every write needs a reason; audited).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.issue_4962_require_admin()
+RETURNS uuid
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  IF auth.uid() IS NULL OR NOT COALESCE(public.is_admin_user(), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  RETURN auth.uid();
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_set_email_deliverability_setting_v1(p_key text, p_value jsonb, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_admin uuid := public.issue_4962_require_admin();
+  v_old jsonb;
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) < 10 THEN
+    RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
+  END IF;
+  SELECT value INTO v_old FROM public.email_deliverability_settings WHERE key = p_key FOR UPDATE;
+  IF NOT FOUND OR p_key = 'sending_tiers_on_at' THEN
+    RAISE EXCEPTION 'setting_unknown' USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.issue_4962_setting_valid(p_key, p_value) THEN
+    RAISE EXCEPTION 'setting_invalid' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.email_deliverability_settings
+     SET value = p_value, updated_at = now(), updated_by = v_admin, change_reason = btrim(p_reason)
+   WHERE key = p_key;
+  -- The grandfather cut-off: written once, the first time sending tiers go on.
+  IF p_key = 'sending_tiers_mode' AND p_value #>> '{}' = 'on'
+     AND (SELECT value FROM public.email_deliverability_settings WHERE key = 'sending_tiers_on_at') = 'null'::jsonb THEN
+    UPDATE public.email_deliverability_settings
+       SET value = to_jsonb(now()), updated_at = now(), updated_by = v_admin, change_reason = btrim(p_reason)
+     WHERE key = 'sending_tiers_on_at';
+  END IF;
+  RETURN jsonb_build_object('key', p_key, 'old', v_old, 'new', p_value);
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_list_email_deliverability_settings_v1()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  PERFORM public.issue_4962_require_admin();
+  RETURN jsonb_build_object(
+    'settings', (SELECT COALESCE(jsonb_agg(jsonb_build_object('key', s.key, 'value', s.value,
+                   'updated_at', s.updated_at, 'updated_by', s.updated_by, 'reason', s.change_reason) ORDER BY s.key), '[]'::jsonb)
+                   FROM public.email_deliverability_settings s),
+    'audit', (SELECT COALESCE(jsonb_agg(x ORDER BY x.changed_at DESC), '[]'::jsonb) FROM (
+                SELECT a.key, a.old_value, a.new_value, a.changed_by, a.reason, a.changed_at
+                  FROM public.email_deliverability_settings_audit a ORDER BY a.changed_at DESC LIMIT 200) x));
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_promote_shadow_suppressions_v1(p_reason text)
+RETURNS integer
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_admin uuid := public.issue_4962_require_admin();
+  v_n integer;
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) < 10 THEN
+    RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
+  END IF;
+  IF public.issue_4962_mode('suppression_mode') <> 'on' THEN
+    RAISE EXCEPTION 'suppression_mode_not_on' USING ERRCODE = '55000';
+  END IF;
+  UPDATE public.email_deliverability_suppressions SET mode_at_write = 'on'
+   WHERE mode_at_write = 'shadow' AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > now());
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  INSERT INTO public.email_deliverability_settings_audit(key, old_value, new_value, changed_by, reason)
+  VALUES ('suppressions_promoted', NULL, jsonb_build_object('promoted', v_n), v_admin, btrim(p_reason));
+  RETURN v_n;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_lift_brand_email_hold_v1(p_brand_id uuid, p_reason text, p_probation boolean DEFAULT true)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_admin uuid := public.issue_4962_require_admin();
+  v_rec public.brand_email_reputation%ROWTYPE;
+  v_until timestamptz;
+  v_tier public.brand_email_sending_tier%ROWTYPE;
+  v_tier_mode text := public.issue_4962_mode('sending_tiers_mode');
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) < 20 THEN
+    RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_rec FROM public.brand_email_reputation WHERE brand_id = p_brand_id FOR UPDATE;
+  IF NOT FOUND OR v_rec.state <> 'held' THEN
+    RAISE EXCEPTION 'brand_not_held' USING ERRCODE = '55000';
+  END IF;
+  v_until := CASE WHEN COALESCE(p_probation, true)
+                  THEN now() + make_interval(days => COALESCE((public.issue_4962_setting('probation_days')::text)::int, 7)) END;
+  UPDATE public.brand_email_reputation
+     SET state = 'ok', trigger_metric = NULL, held_at = NULL, warned_at = NULL, below_warning_since = NULL,
+         last_lifted_at = now(), window_start = now(), probation_until = v_until
+   WHERE brand_id = p_brand_id;
+  INSERT INTO public.brand_email_reputation_events(brand_id, from_state, to_state, mode, metric, metrics, actor, reason)
+  VALUES (p_brand_id, 'held', 'ok', 'staff', v_rec.trigger_metric,
+          jsonb_build_object('probation', COALESCE(p_probation, true), 'probation_until', v_until),
+          v_admin::text, btrim(p_reason));
+  -- Probation moves the brand to updates. (D10 / §17.3), whatever tier it had. A staff tier is staff's.
+  IF v_until IS NOT NULL THEN
+    SELECT * INTO v_tier FROM public.brand_email_sending_tier WHERE brand_id = p_brand_id FOR UPDATE;
+    IF NOT FOUND THEN
+      INSERT INTO public.brand_email_sending_tier(brand_id, tier, reason, shadow_tier, shadow_reason, since, evaluated_at)
+      SELECT p_brand_id, d.tier, d.reason, d.tier, d.reason, now(), now() FROM public.issue_4962_derived_tier(p_brand_id) d
+      RETURNING * INTO v_tier;
+    END IF;
+    IF v_tier.reason <> 'staff' THEN
+      UPDATE public.brand_email_sending_tier
+         SET shadow_tier = 'updates', shadow_reason = 'probation',
+             tier = CASE WHEN v_tier_mode = 'on' THEN 'updates' ELSE tier END,
+             reason = CASE WHEN v_tier_mode = 'on' THEN 'probation' ELSE reason END,
+             since = CASE WHEN v_tier_mode = 'on' THEN now() ELSE since END,
+             pre_probation_reason = CASE
+               WHEN v_tier.reason IN ('probation', 'probation_extended') THEN COALESCE(v_tier.pre_probation_reason, 'established')
+               ELSE v_tier.reason END,
+             evaluated_at = now()
+       WHERE brand_id = p_brand_id;
+      INSERT INTO public.brand_email_sending_tier_events(brand_id, from_tier, to_tier, from_reason, to_reason, mode, actor, reason)
+      VALUES (p_brand_id, v_tier.tier, 'updates', v_tier.reason, 'probation',
+              CASE WHEN v_tier_mode = 'on' THEN 'on' ELSE 'shadow' END, v_admin::text, btrim(p_reason));
+    END IF;
+  END IF;
+  PERFORM public.mkt_deliverability_alert_enqueue_v1('brand_lifted',
+    'brand_lifted:' || p_brand_id || ':' || extract(epoch FROM clock_timestamp())::bigint, p_brand_id, NULL,
+    jsonb_build_object('probation_until', v_until));
+  RETURN jsonb_build_object('brand_id', p_brand_id, 'state', 'ok', 'probation_until', v_until);
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_place_brand_email_hold_v1(p_brand_id uuid, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_admin uuid := public.issue_4962_require_admin();
+  v_from text;
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) < 20 THEN
+    RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.brands b WHERE b.id = p_brand_id) THEN
+    RAISE EXCEPTION 'brand_missing' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT state INTO v_from FROM public.brand_email_reputation WHERE brand_id = p_brand_id FOR UPDATE;
+  IF v_from = 'held' THEN
+    RAISE EXCEPTION 'brand_already_held' USING ERRCODE = '55000';
+  END IF;
+  INSERT INTO public.brand_email_reputation AS r(brand_id, state, shadow_state, trigger_metric, window_start, evaluated_at, held_at)
+  VALUES (p_brand_id, 'held', 'ok', 'manual', now(), now(), now())
+  ON CONFLICT (brand_id) DO UPDATE SET state = 'held', trigger_metric = 'manual', held_at = now(), below_warning_since = NULL;
+  INSERT INTO public.brand_email_reputation_events(brand_id, from_state, to_state, mode, metric, actor, reason)
+  VALUES (p_brand_id, COALESCE(v_from, 'ok'), 'held', 'staff', 'manual', v_admin::text, btrim(p_reason));
+  PERFORM public.mkt_deliverability_alert_enqueue_v1('brand_held',
+    'brand_held:' || p_brand_id || ':' || extract(epoch FROM clock_timestamp())::bigint, p_brand_id, NULL,
+    jsonb_build_object('metric', 'manual'));
+  RETURN jsonb_build_object('brand_id', p_brand_id, 'state', 'held');
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_exempt_campaign_from_hold_v1(p_campaign_id uuid, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_admin uuid := public.issue_4962_require_admin();
+  v_brand uuid;
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) < 20 THEN
+    RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
+  END IF;
+  SELECT brand_id INTO v_brand FROM public.marketing_campaigns WHERE id = p_campaign_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'campaign_missing' USING ERRCODE = 'P0002';
+  END IF;
+  INSERT INTO public.campaign_hold_exemptions(campaign_id, granted_by, reason)
+  VALUES (p_campaign_id, v_admin, btrim(p_reason))
+  ON CONFLICT (campaign_id) DO NOTHING;
+  INSERT INTO public.brand_email_reputation_events(brand_id, from_state, to_state, mode, metric, metrics, actor, reason)
+  SELECT v_brand, r.state, r.state, 'staff', 'manual', jsonb_build_object('exempt_campaign_id', p_campaign_id),
+         v_admin::text, btrim(p_reason)
+    FROM public.brand_email_reputation r WHERE r.brand_id = v_brand;
+  RETURN jsonb_build_object('campaign_id', p_campaign_id, 'exempt', true);
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_set_brand_sending_tier_v1(p_brand_id uuid, p_tier text, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_admin uuid := public.issue_4962_require_admin();
+  v_row public.brand_email_sending_tier%ROWTYPE;
+  v_found boolean;
+  v_derived record;
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) < 20 THEN
+    RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
+  END IF;
+  IF p_tier IS NOT NULL AND p_tier NOT IN ('campaigns', 'updates') THEN
+    RAISE EXCEPTION 'tier_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.brands b WHERE b.id = p_brand_id) THEN
+    RAISE EXCEPTION 'brand_missing' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_row FROM public.brand_email_sending_tier WHERE brand_id = p_brand_id FOR UPDATE;
+  v_found := FOUND;
+  IF p_tier IS NOT NULL THEN
+    INSERT INTO public.brand_email_sending_tier AS t(brand_id, tier, reason, shadow_tier, shadow_reason, since,
+      evaluated_at, staff_set_by, staff_reason)
+    VALUES (p_brand_id, p_tier, 'staff', p_tier, 'staff', now(), now(), v_admin, btrim(p_reason))
+    ON CONFLICT (brand_id) DO UPDATE SET tier = EXCLUDED.tier, reason = 'staff', shadow_tier = EXCLUDED.tier,
+      shadow_reason = 'staff', since = now(), evaluated_at = now(), staff_set_by = v_admin,
+      staff_reason = btrim(p_reason), pre_probation_reason = NULL;
+  ELSE
+    -- null returns the brand to the rules: back to what the rules derive for it.
+    IF NOT v_found OR v_row.reason <> 'staff' THEN
+      RAISE EXCEPTION 'tier_not_staff' USING ERRCODE = '55000';
+    END IF;
+    SELECT * INTO v_derived FROM public.issue_4962_derived_tier(p_brand_id);
+    UPDATE public.brand_email_sending_tier
+       SET tier = v_derived.tier,
+           reason = CASE WHEN v_derived.tier = 'campaigns' THEN 'established' ELSE 'new_brand' END,
+           shadow_tier = v_derived.tier,
+           shadow_reason = CASE WHEN v_derived.tier = 'campaigns' THEN 'established' ELSE 'new_brand' END,
+           since = now(), evaluated_at = now(), staff_set_by = NULL, staff_reason = NULL
+     WHERE brand_id = p_brand_id;
+  END IF;
+  INSERT INTO public.brand_email_sending_tier_events(brand_id, from_tier, to_tier, from_reason, to_reason, mode, actor, reason)
+  SELECT p_brand_id, CASE WHEN v_found THEN v_row.tier END, t.tier, CASE WHEN v_found THEN v_row.reason END, t.reason,
+         'staff', v_admin::text, btrim(p_reason)
+    FROM public.brand_email_sending_tier t WHERE t.brand_id = p_brand_id;
+  RETURN (SELECT jsonb_build_object('brand_id', t.brand_id, 'tier', t.tier, 'reason', t.reason)
+            FROM public.brand_email_sending_tier t WHERE t.brand_id = p_brand_id);
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_list_brand_sending_tiers_v1()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  PERFORM public.issue_4962_require_admin();
+  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'brand_id', t.brand_id, 'brand_name', b.name, 'tier', t.tier, 'reason', t.reason,
+      'shadow_tier', t.shadow_tier, 'shadow_reason', t.shadow_reason, 'since', t.since,
+      'graduated_at', t.graduated_at, 'evaluated_at', t.evaluated_at, 'staff_reason', t.staff_reason)
+      ORDER BY b.name), '[]'::jsonb)
+    FROM public.brand_email_sending_tier t JOIN public.brands b ON b.id = t.brand_id);
+END;
+$fn$;
+
+-- The Email health page in one read: domain panel, brands table, sending addresses, suppression
+-- counts, alerts, heartbeat. Staff only.
+CREATE OR REPLACE FUNCTION public.admin_email_health_overview_v1()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_day date := (now() AT TIME ZONE 'UTC')::date;
+  v_hour timestamptz := date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+  v_ramp numeric := COALESCE((public.issue_4962_setting('pacing_ramp_factor')::text)::numeric, 1.5);
+  v_mode text := public.issue_4962_mode('pacing_mode');
+  v_row_mode text;
+BEGIN
+  PERFORM public.issue_4962_require_admin();
+  v_row_mode := CASE WHEN v_mode = 'off' THEN 'on' ELSE v_mode END;
+  RETURN jsonb_build_object(
+    'config', public.mkt_deliverability_config_v1(),
+    'heartbeat', (SELECT jsonb_build_object('evaluated_at', h.evaluated_at, 'result', h.result,
+                    'stale', h.evaluated_at < now() - make_interval(mins => COALESCE((public.issue_4962_setting('evaluator_stale_minutes')::text)::int, 60)))
+                    FROM public.email_deliverability_heartbeat h WHERE h.id = 1),
+    'providers', (SELECT jsonb_agg(jsonb_build_object(
+        'provider', p.provider,
+        'daily_allowance', public.issue_4962_ramp_allowance((public.issue_4962_setting('pacing_provider_daily_floor')->>p.provider)::numeric,
+                             public.issue_4962_baseline('provider', p.provider, v_day), v_ramp),
+        'used_today', COALESCE((SELECT sum(g.granted) FROM public.email_pacing_grants g
+                                 WHERE g.day_bucket = v_day AND g.provider = p.provider AND g.mode = v_row_mode), 0),
+        'used_this_hour', COALESCE((SELECT sum(g.granted) FROM public.email_pacing_grants g
+                                     WHERE g.hour_bucket = v_hour AND g.provider = p.provider AND g.mode = v_row_mode), 0),
+        'waiting', (SELECT count(*) FROM public.marketing_messages m
+                     WHERE m.status = 'deferred' AND m.failure_reason = 'paced' AND m.channel = 'email'
+                       AND public.mkt_email_provider(m.recipient_email) = p.provider),
+        'backoff_factor', p.factor, 'backoff_reason', p.reason, 'recover_at', p.recover_at) ORDER BY p.provider)
+      FROM public.email_provider_backoff p),
+    'backoff_events', (SELECT COALESCE(jsonb_agg(x ORDER BY x.at DESC), '[]'::jsonb) FROM (
+        SELECT e.provider, e.from_factor, e.to_factor, e.reason, e.at FROM public.email_provider_backoff_events e
+         ORDER BY e.at DESC LIMIT 50) x),
+    'daily_sends_14d', (SELECT COALESCE(jsonb_agg(x ORDER BY x.day), '[]'::jsonb) FROM (
+        SELECT d.day, d.provider, sum(d.n)::int AS n FROM public.email_daily_sent_v1 d
+         WHERE d.day >= v_day - 13 GROUP BY d.day, d.provider) x),
+    'sending_addresses', (SELECT jsonb_agg(jsonb_build_object(
+        'domain', dom.d,
+        'sent_today', COALESCE((SELECT sum(s.sent) FROM public.email_sending_domain_daily_v1 s
+                                 WHERE s.day = v_day AND s.sending_domain = dom.d), 0)
+                      + COALESCE((SELECT sum(g.granted) FROM public.email_pacing_grants g
+                                   WHERE g.day_bucket = v_day AND g.sending_domain = dom.d AND g.mode = 'on' AND NOT g.enforced), 0),
+        'daily_allowance', public.issue_4962_ramp_allowance((public.issue_4962_setting('pacing_domain_daily_floor')->>dom.d)::numeric,
+                             public.issue_4962_baseline('domain', dom.d, v_day), v_ramp),
+        'sent_7d', COALESCE((SELECT sum(s.sent) FROM public.email_sending_domain_daily_v1 s
+                              WHERE s.day > v_day - 7 AND s.sending_domain = dom.d), 0),
+        'bounced_7d', COALESCE((SELECT sum(s.bounced) FROM public.email_sending_domain_daily_v1 s
+                                 WHERE s.day > v_day - 7 AND s.sending_domain = dom.d), 0),
+        'complained_7d', COALESCE((SELECT sum(s.complained) FROM public.email_sending_domain_daily_v1 s
+                                    WHERE s.day > v_day - 7 AND s.sending_domain = dom.d), 0),
+        'unsubscribed_7d', COALESCE((SELECT sum(s.unsubscribed) FROM public.email_sending_domain_daily_v1 s
+                                      WHERE s.day > v_day - 7 AND s.sending_domain = dom.d), 0),
+        'brands_on_tier', CASE dom.d
+          WHEN 'campaigns.usemingla.com' THEN (SELECT count(*) FROM public.brand_email_sending_tier t WHERE t.tier = 'campaigns')
+          WHEN 'updates.usemingla.com' THEN (SELECT count(*) FROM public.brand_email_sending_tier t WHERE t.tier = 'updates')
+          ELSE NULL END))
+      FROM (VALUES ('campaigns.usemingla.com'), ('updates.usemingla.com'), ('news.usemingla.com')) dom(d)),
+    'link_host', public.issue_4962_setting('link_host'),
+    'brands', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'brand_id', r.brand_id, 'brand_name', b.name, 'state', r.state, 'shadow_state', r.shadow_state,
+        'trigger_metric', r.trigger_metric, 'shadow_trigger_metric', r.shadow_trigger_metric,
+        'sent', r.sent, 'bounce_rate', r.bounce_rate, 'complaint_rate', r.complaint_rate,
+        'unsubscribe_rate', r.unsubscribe_rate, 'fatigue_rate', r.fatigue_rate,
+        'held_at', r.held_at, 'probation_until', r.probation_until, 'evaluated_at', r.evaluated_at,
+        'tier', t.tier, 'tier_reason', t.reason, 'shadow_tier', t.shadow_tier,
+        'campaigns_waiting', (SELECT count(*) FROM public.marketing_campaigns c
+                               WHERE c.brand_id = r.brand_id AND c.channel = 'email' AND c.status = 'scheduled'
+                                 AND (c.held_at IS NOT NULL OR c.paced_at IS NOT NULL)))
+        ORDER BY CASE r.state WHEN 'held' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
+                 CASE r.shadow_state WHEN 'held' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
+                 GREATEST(r.unsubscribe_rate, r.bounce_rate, r.fatigue_rate) DESC), '[]'::jsonb)
+      FROM public.brand_email_reputation r JOIN public.brands b ON b.id = r.brand_id
+      LEFT JOIN public.brand_email_sending_tier t ON t.brand_id = r.brand_id),
+    'suppressions', (SELECT jsonb_build_object(
+        'by_reason', COALESCE(jsonb_object_agg(x.reason || ':' || x.mode_at_write, x.n), '{}'::jsonb))
+      FROM (SELECT s.reason, s.mode_at_write, count(*) AS n FROM public.email_deliverability_suppressions s
+             WHERE s.lifted_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > now())
+             GROUP BY 1, 2) x),
+    'provider_suppression_notices_7d', (SELECT count(*) FROM public.marketing_email_events e
+      WHERE e.event_type = 'suppression.added' AND e.received_at > now() - interval '7 days'),
+    'alerts_unsent', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', a.id, 'kind', a.kind, 'brand_id', a.brand_id,
+        'campaign_id', a.campaign_id, 'created_at', a.created_at, 'attempts', a.attempts, 'last_error', a.last_error,
+        'overdue', a.created_at < now() - interval '15 minutes') ORDER BY a.created_at), '[]'::jsonb)
+      FROM public.email_deliverability_alerts a WHERE a.sent_at IS NULL),
+    'stuck_paced', (SELECT COALESCE(jsonb_agg(jsonb_build_object('campaign_id', c.id, 'brand_id', c.brand_id,
+        'paced_at', c.paced_at)), '[]'::jsonb)
+      FROM public.marketing_campaigns c
+     WHERE c.paced_at < now() - make_interval(hours => COALESCE((public.issue_4962_setting('stuck_paced_hours')::text)::int, 72))
+       AND c.status IN ('scheduled', 'sending')),
+    'ledger_rows', (SELECT count(*) FROM public.email_pacing_grants));
+END;
+$fn$;
+
+-- The brand drawer: state, events, campaigns in the window, tier + graduation progress, history.
+CREATE OR REPLACE FUNCTION public.admin_brand_email_health_v1(p_brand_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_rec public.brand_email_reputation%ROWTYPE;
+  v_tier public.brand_email_sending_tier%ROWTYPE;
+  v_since timestamptz;
+BEGIN
+  PERFORM public.issue_4962_require_admin();
+  SELECT * INTO v_rec FROM public.brand_email_reputation WHERE brand_id = p_brand_id;
+  SELECT * INTO v_tier FROM public.brand_email_sending_tier WHERE brand_id = p_brand_id;
+  v_since := CASE WHEN v_tier.reason = 'probation_extended' THEN v_rec.last_lifted_at END;
+  RETURN jsonb_build_object(
+    'brand_id', p_brand_id,
+    'brand_name', (SELECT b.name FROM public.brands b WHERE b.id = p_brand_id),
+    'reputation', to_jsonb(v_rec),
+    'metrics_now', public.issue_4962_brand_metrics(p_brand_id,
+      GREATEST(now() - make_interval(days => COALESCE((public.issue_4962_setting('reputation_window_days')::text)::int, 7)),
+               COALESCE(v_rec.last_lifted_at, '-infinity'::timestamptz)), now()),
+    'events', (SELECT COALESCE(jsonb_agg(x ORDER BY x.at DESC), '[]'::jsonb) FROM (
+        SELECT e.at, e.from_state, e.to_state, e.mode, e.metric, e.metrics, e.actor, e.reason
+          FROM public.brand_email_reputation_events e WHERE e.brand_id = p_brand_id ORDER BY e.at DESC LIMIT 100) x),
+    'campaigns', (SELECT COALESCE(jsonb_agg(x ORDER BY x.first_sent DESC), '[]'::jsonb) FROM (
+        SELECT c.id AS campaign_id, c.name, c.status, c.held_at, c.paced_at, c.sending_domain,
+               min(m.sent_at) AS first_sent, count(*) FILTER (WHERE m.sent_at IS NOT NULL) AS sent,
+               count(*) FILTER (WHERE m.status = 'unsubscribed') AS unsubscribed,
+               count(*) FILTER (WHERE m.bounce_kind IS NOT NULL) AS bounced,
+               count(*) FILTER (WHERE m.complained_at IS NOT NULL OR m.status = 'complained') AS complained,
+               EXISTS (SELECT 1 FROM public.campaign_hold_exemptions x WHERE x.campaign_id = c.id) AS exempt
+          FROM public.marketing_campaigns c LEFT JOIN public.marketing_messages m ON m.campaign_id = c.id AND m.channel = 'email'
+         WHERE c.brand_id = p_brand_id AND c.channel = 'email'
+           AND (c.created_at >= now() - interval '30 days' OR c.status IN ('scheduled', 'sending'))
+         GROUP BY c.id) x),
+    'tier', to_jsonb(v_tier),
+    'graduation', public.issue_4962_tier_progress(p_brand_id, v_since, now(), public.issue_4962_mode('sending_tiers_mode') = 'shadow'),
+    'tier_events', (SELECT COALESCE(jsonb_agg(x ORDER BY x.at DESC), '[]'::jsonb) FROM (
+        SELECT e.at, e.from_tier, e.to_tier, e.from_reason, e.to_reason, e.mode, e.actor, e.reason, e.metrics
+          FROM public.brand_email_sending_tier_events e WHERE e.brand_id = p_brand_id ORDER BY e.at DESC LIMIT 100) x));
+END;
+$fn$;
+
+-- Staff only: an address's suppressions (reason, source brand), active and lifted.
+CREATE OR REPLACE FUNCTION public.admin_email_suppression_lookup_v1(p_email text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  PERFORM public.issue_4962_require_admin();
+  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'id', s.id, 'email', s.email_normalized, 'scope', s.scope, 'brand_id', s.brand_id, 'reason', s.reason,
+      'source_brand_id', s.source_brand_id, 'source_brand_name', b.name, 'created_at', s.created_at,
+      'expires_at', s.expires_at, 'mode_at_write', s.mode_at_write, 'lifted_at', s.lifted_at,
+      'lift_reason', s.lift_reason,
+      'active', s.lifted_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > now()))
+      ORDER BY s.created_at DESC), '[]'::jsonb)
+    FROM public.email_deliverability_suppressions s LEFT JOIN public.brands b ON b.id = s.source_brand_id
+   WHERE s.email_normalized = lower(btrim(p_email)));
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION public.admin_lift_email_suppression_v1(p_suppression_id uuid, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_admin uuid := public.issue_4962_require_admin();
+BEGIN
+  IF p_reason IS NULL OR char_length(btrim(p_reason)) < 10 THEN
+    RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.email_deliverability_suppressions
+     SET lifted_at = now(), lifted_by = v_admin, lift_reason = btrim(p_reason)
+   WHERE id = p_suppression_id AND lifted_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'suppression_not_active' USING ERRCODE = '55000';
+  END IF;
+  RETURN jsonb_build_object('id', p_suppression_id, 'lifted', true);
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 13. Grants. Service role: send path + evaluator. Authenticated: host + admin RPCs (each checks
+--     the caller itself). anon: nothing.
+-- ---------------------------------------------------------------------------
+DO $grants$
+DECLARE
+  f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY[
+    'public.issue_4962_setting(text)', 'public.issue_4962_mode(text)', 'public.mkt_deliverability_config_v1()',
+    'public.issue_4962_setting_valid(text, jsonb)',
+    'public.mkt_email_deliverable_v1(uuid, text[])', 'public.issue_4962_apply_deliverability_signal(text)',
+    'public.mkt_email_engagement_v1(uuid, text[])', 'public.issue_4962_tier_domain(text)',
+    'public.issue_4962_derived_tier(uuid)', 'public.mkt_brand_sending_identity_v1(uuid)',
+    'public.issue_4962_ramp_allowance(numeric, numeric, numeric)', 'public.issue_4962_baseline(text, text, date)',
+    'public.issue_4962_next_hour(timestamptz)', 'public.issue_4962_next_day(timestamptz)',
+    'public.issue_4962_campaign_event_start(uuid)',
+    'public.mkt_pacing_grant_v1(uuid, uuid, text, jsonb, text, text)',
+    'public.mkt_pacing_record_v1(text, uuid, text[], text)',
+    'public.issue_4962_brand_metrics(uuid, timestamptz, timestamptz)', 'public.issue_4962_rule_state(jsonb, jsonb)',
+    'public.issue_4962_tier_progress(uuid, timestamptz, timestamptz, boolean)',
+    'public.mkt_deliverability_alert_enqueue_v1(text, text, uuid, uuid, jsonb)',
+    'public.mkt_reputation_evaluate_v1(timestamptz)',
+    'public.mkt_deliverability_alerts_claim_v1(integer)', 'public.mkt_deliverability_alert_done_v1(uuid, boolean, text)'
+  ] LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
+  END LOOP;
+  FOREACH f IN ARRAY ARRAY[
+    'public.biz_brand_email_health_v1(uuid)', 'public.biz_campaign_send_progress_v1(uuid)',
+    'public.biz_brand_email_list_health_v1(uuid)',
+    'public.issue_4962_require_admin()',
+    'public.admin_set_email_deliverability_setting_v1(text, jsonb, text)',
+    'public.admin_list_email_deliverability_settings_v1()',
+    'public.admin_promote_shadow_suppressions_v1(text)',
+    'public.admin_lift_brand_email_hold_v1(uuid, text, boolean)',
+    'public.admin_place_brand_email_hold_v1(uuid, text)',
+    'public.admin_exempt_campaign_from_hold_v1(uuid, text)',
+    'public.admin_set_brand_sending_tier_v1(uuid, text, text)',
+    'public.admin_list_brand_sending_tiers_v1()',
+    'public.admin_email_health_overview_v1()',
+    'public.admin_brand_email_health_v1(uuid)',
+    'public.admin_email_suppression_lookup_v1(text)',
+    'public.admin_lift_email_suppression_v1(uuid, text)'
+  ] LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated, service_role', f);
+  END LOOP;
+END
+$grants$;
+-- Re-emitted functions keep their existing grants (CREATE OR REPLACE); restated for safety.
+REVOKE ALL ON FUNCTION public.mkt_reconcile_email_event(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mkt_reconcile_email_event(text) TO service_role;
+REVOKE ALL ON FUNCTION public.mkt_ingest_email_event(text, text, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mkt_ingest_email_event(text, text, text, jsonb) TO service_role;
+
+COMMIT;
