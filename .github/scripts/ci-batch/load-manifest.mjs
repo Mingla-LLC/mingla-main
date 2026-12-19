@@ -698,7 +698,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4928 renumber: after Flows #4957 (M51..M59 20290218104847..20290226104847, applied in production) the four #4928 migrations moved from 20290218014928..20290218044928 to 20290227014928..20290227044928 and now follow M59 in the #1857, #1931 and #2117 inventories; same pre-#1931 replay skips; re-sealed.
 // #4928 payout screen guard: issue_4928_payout_screen_reemit_hunks (structural test, sidecar, hunks) registered before the 20290227034928 pg17 suite in the #1931 and #2117 inventories; #3645 honest-states latest-definition check now skips only those guarded #4928 re-emits; re-sealed.
 // #4943 checkout lock modes: migration 20290228004943 registered in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays, which skip the 20280313003281 create_session it re-emits) and its two pg17 suites, their sidecars and the pre-#4943 body fixture in #1931 and #2117; re-sealed.
-export const BOOTSTRAP_SHA256 = "518a3d77bd3304d2ffcd763981bf87f6b120f55b40c27fece4c6fb98e327e551";
+// #4943 brand reach refresh fairness: migration 20290228014943 registered after 20290228004943 in the #1857, #1931 and #2117 inventories (no filtered-replay skip) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+export const BOOTSTRAP_SHA256 = "a9337692affd3025c6923beb4c2b6e827037e937bfec02543edee7ce0313cea6";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

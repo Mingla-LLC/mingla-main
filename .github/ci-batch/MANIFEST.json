@@ -18255,6 +18255,7 @@
         "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql",
         "supabase/migrations/20290227044928_issue_4928_recent_metrics.sql",
         "supabase/migrations/20290228004943_issue_4943_checkout_lock_order.sql",
+        "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20451,6 +20452,7 @@
         "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql",
         "supabase/migrations/20290227044928_issue_4928_recent_metrics.sql",
         "supabase/migrations/20290228004943_issue_4943_checkout_lock_order.sql",
+        "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/fixtures/issue_4943_pre_lock_bodies.sql",
@@ -22863,6 +22865,8 @@
         "supabase/migrations/__tests__/issue_4931_host_notifications.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_checkout_lock_modes.catalog.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_checkout_lock_modes.catalog.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_checkout_lock_order.implementor.pg17.test.sql",
@@ -27053,6 +27057,7 @@
         "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql",
         "supabase/migrations/20290227044928_issue_4928_recent_metrics.sql",
         "supabase/migrations/20290228004943_issue_4943_checkout_lock_order.sql",
+        "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/fixtures/issue_4943_pre_lock_bodies.sql",
@@ -29465,6 +29470,8 @@
         "supabase/migrations/__tests__/issue_4931_host_notifications.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_checkout_lock_modes.catalog.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_checkout_lock_modes.catalog.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_checkout_lock_order.implementor.pg17.test.sql",
@@ -56799,5 +56806,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "afd89a7384803217492389c4247abee9287d7e46d67df43f8d7f983949ad263f"
+  "phase3eContractSha256": "8c92fd569186ac929e24b8d3d4345ace198702bf651267ba9a5cd9ab2d6a858b"
 }
