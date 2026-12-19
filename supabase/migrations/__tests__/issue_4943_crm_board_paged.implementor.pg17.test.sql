@@ -37,6 +37,8 @@ insert into tx_people (who, id, email) values
   ('tao',    '49430000-0000-4000-a2b4-000000000002', 'tao.a24943@test.local'),
   ('nobody', '49430000-0000-4000-a2b4-000000000003', 'nobody.a24943@test.local');
 insert into auth.users (id, email, email_confirmed_at) select id, email, now() from tx_people;
+-- The fixture brands belong to a real creator account: brand writes later in the suite re-check that key.
+insert into public.creator_accounts (id, created_at, updated_at) values ('49430000-0000-4000-a2b4-000000000001', now(), now()) on conflict (id) do nothing;
 insert into public.admin_users (email, role, status, accepted_at) values ('seth.a24943@test.local', 'owner', 'active', now());
 insert into public.admin_team_members (email, role, status, accepted_at) values ('tao.a24943@test.local', 'growth', 'active', now());
 
@@ -175,11 +177,13 @@ declare v_brand uuid := gen_random_uuid(); v_brand2 uuid := gen_random_uuid(); v
 begin
   set local session_replication_role = replica;
   insert into public.brands (id, account_id, name, slug, city, contact_email, contact_phone) values
-    (v_brand, gen_random_uuid(), 'Harmattan Club A24', 'a24943-harmattan-' || left(md5(v_brand::text), 6), 'Lagos', 'harmattan.a24943@test.local', null),
-    (v_brand2, gen_random_uuid(), 'Lantern Room A24', 'a24943-lantern-' || left(md5(v_brand2::text), 6), 'Lagos', 'lantern.a24943@test.local', null);
+    (v_brand, '49430000-0000-4000-a2b4-000000000001', 'Harmattan Club A24', 'a24943-harmattan-' || left(md5(v_brand::text), 6), 'Lagos', 'harmattan.a24943@test.local', null),
+    (v_brand2, '49430000-0000-4000-a2b4-000000000001', 'Lantern Room A24', 'a24943-lantern-' || left(md5(v_brand2::text), 6), 'Lagos', 'lantern.a24943@test.local', null);
   insert into public.place_pool (id, name, lat, lng, city, is_active) values (v_place, 'Ọ̀ṣun Garden A24', 6.45, 3.39, 'Lagos', true);
   set local session_replication_role = origin;
-  perform pg_temp.keep('brand', v_brand); perform pg_temp.keep('brand2', v_brand2); perform pg_temp.keep('place', v_place);
+  -- The Lantern brand is kept as 'brand_lantern', not 'brand2': 'brand2' is the card below, and the shared key
+  -- would hand later steps the card's id as a brand.
+  perform pg_temp.keep('brand', v_brand); perform pg_temp.keep('brand_lantern', v_brand2); perform pg_temp.keep('place', v_place);
 
   -- Tricky Unicode: an NFD-typed accent against the NFC business is the same key, so no line.
   perform pg_temp.card('nfd', 'hosts', E'O\u0323\u0300s\u0323un Bar A24', E'\u1ECC\u0300\u1E63un Bar A24', v_t);
@@ -211,8 +215,10 @@ begin
     values (pg_temp.id('femi'), 'hosts', 'restaurant_bar', true, 'seth.a24943@test.local');
   insert into public.crm_activity (record_id, kind, actor_email, body, occurred_at) values
     (pg_temp.id('femi'), 'note', 'tao.a24943@test.local', repeat('Long note A24 ', 20), v_t - interval '30 minutes'),
-    (pg_temp.id('femi'), 'note', 'tao.a24943@test.local', 'Older note A24', v_t - interval '50 minutes'),
-    (pg_temp.id('tie2'), 'note', null, 'No author A24', v_t - interval '40 minutes');
+    (pg_temp.id('femi'), 'note', 'tao.a24943@test.local', 'Older note A24', v_t - interval '50 minutes');
+  -- A note with no author must come from the system (crm_activity_actor_check).
+  insert into public.crm_activity (record_id, kind, actor_email, via, body, occurred_at) values
+    (pg_temp.id('tie2'), 'note', null, 'system', 'No author A24', v_t - interval '40 minutes');
   insert into public.crm_activity (record_id, kind, actor_email, via, body, occurred_at) values
     (pg_temp.id('tie2'), 'note', 'seth.a24943@test.local', 'data_move', 'Name put back to Tie Card 2 A24', v_t - interval '5 minutes');
   insert into public.crm_activity (record_id, kind, actor_email, channel, direction, occurred_at) values
@@ -250,7 +256,7 @@ begin
   perform pg_temp.chk('LINE', 'removing the place falls back to the typed business', pg_temp.line('branded'), 'Typed Biz A24');
   perform pg_temp.chk('LINE', 'and the other card on that place loses its line to its typed business', pg_temp.line('placed'), 'Kemi Typed A24');
   perform pg_temp.card('hardbrand', 'hosts', 'Hard Brand Card A24', 'Hard Fallback A24', now() - interval '2 hours');
-  update public.crm_records set brand_id = pg_temp.id('brand2') where id = pg_temp.id('hardbrand');
+  update public.crm_records set brand_id = pg_temp.id('brand_lantern') where id = pg_temp.id('hardbrand');
   perform pg_temp.chk('LINE', 'a card on a live brand shows it', pg_temp.line('hardbrand'), 'Lantern Room A24');
   perform pg_temp.chk('LINE', 'no fixture card drifts at the end', pg_temp.line_drift(), 'none');
 end;
@@ -376,7 +382,7 @@ begin
   -- brands and place_pool reach the board through the stored business line.
   set local session_replication_role = replica;
   insert into public.brands (id, account_id, name, slug, city, contact_email, contact_phone) values
-    (v_brand, gen_random_uuid(), 'Harmattan Stamp A24', 'a24943-stamp-' || left(md5(v_brand::text), 6), 'Lagos', 'stamp.a24943@test.local', null);
+    (v_brand, '49430000-0000-4000-a2b4-000000000001', 'Harmattan Stamp A24', 'a24943-stamp-' || left(md5(v_brand::text), 6), 'Lagos', 'stamp.a24943@test.local', null);
   insert into public.place_pool (id, name, lat, lng, city, is_active) values (v_place, 'Lantern Stamp Place A24', 6.45, 3.39, 'Lagos', true);
   set local session_replication_role = origin;
   v_card := pg_temp.card('stampbrand', 'hosts', 'Stamp Brand Card A24', null, now());
@@ -474,8 +480,12 @@ begin
   perform pg_temp.chk('SIBLINGS', 'a call waiting over the ceiling: held',
     concat_ws('|', v->>'may_store', v->>'why_not'), 'false|over_ceiling');
 
-  -- Two cards on one brand are a duplicate pair; touches on one of them.
-  update public.crm_records set brand_id = pg_temp.id('brand2'), updated_at = updated_at where id = pg_temp.id('tie7');
+  -- Two cards sharing an email are a duplicate pair (#4847 M27 pairs on identifiers, accounts or a similar name;
+  -- a shared brand alone no longer pairs); touches on one of them.
+  insert into public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
+  select pg_temp.id(k), 'email', 'same.a24943@test.local', public.crm_ident_key('email', 'same.a24943@test.local'), 'a24943@usemingla.com'
+    from unnest(array['tie6', 'tie7']) k;
+  update public.crm_records set brand_id = pg_temp.id('brand_lantern'), updated_at = updated_at where id = pg_temp.id('tie7');
   insert into public.crm_activity (record_id, kind, actor_email, channel, direction) values
     (pg_temp.id('tie7'), 'touch', 'tao.a24943@test.local', 'whatsapp', 'outbound'),
     (pg_temp.id('tie7'), 'touch', 'tao.a24943@test.local', 'email', 'outbound');

@@ -58,9 +58,10 @@ BEGIN
   END IF;
 
   INSERT INTO public.place_pool (
-    id, google_place_id, name, lat, lng, is_servable
+    id, google_place_id, name, lat, lng, is_servable, stored_photo_urls, thumbs_backfilled_at
   ) VALUES (
-    v_regular, 'issue-4490-regular', 'Issue 4490 regular', 6.4502, 3.4002, true
+    v_regular, 'issue-4490-regular', 'Issue 4490 regular', 6.4502, 3.4002, true,
+    ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490/1.jpg'], now()
   );
 
   SELECT is_servable INTO v_value FROM public.place_pool WHERE id = v_regular;

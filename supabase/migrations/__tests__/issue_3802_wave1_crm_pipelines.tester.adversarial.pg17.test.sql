@@ -379,7 +379,10 @@ declare
     'crm_call_schedule_set',
     -- [TEST-MOD #4847] M47 (audit fixes): find a card by phone, link an email to a card, and confirm a review
     -- row unchanged. Each gates on is_admin_user or crm_ctx; the two M47 helpers stay service-role only.
-    'crm_card_phone_search','crm_email_link','crm_review_confirm_unchanged'];
+    'crm_card_phone_search','crm_email_link','crm_review_confirm_unchanged',
+    -- [TEST-MOD-APPROVED #4943] the Admin CRM board's paged reader and change stamp; each checks crm_ctx() first,
+    -- as crm_board_list does. The six crm_4943_ helpers stay service-role only.
+    'crm_board_page','crm_board_stamp'];
   -- #4130: the Team dashboard reader is a separately guarded aggregate RPC,
   -- with the public, pg_temp path from the approved admin contract.
   c_later_readers constant text[] := array['crm_team_pulse'];
@@ -414,7 +417,7 @@ begin
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'crm\_%';
   -- [TEST-MOD #4847] M25 to M44 add a net 100 more (named in issue_3802_normal_form_followup N-1); M47 adds five.
-  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100, M47 five, M50 one)', v_n::text, '372');
+  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100, M47 five, M50 one; [TEST-MOD-APPROVED #4943] the CRM board paging eight)', v_n::text, '380');
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_client || c_later_readers) and p.prosecdef;
   -- [TEST-MOD #4847] P1 adds crm_record_move_stage's pipeline form beside the four-argument one (both owner rights).
@@ -450,7 +453,10 @@ begin
         -- [TEST-MOD #4847] M41 the next action engine's triggers (crm_zz_next_action_on_*), M43 the round email
         -- after a call (crm_zzz_round_email_note, _later), M30 the Host library's card-gone trigger.
         and tgname not like 'crm\_zz\_next\_action\_on\_%' and tgname not like 'crm\_zzz\_round\_email\_note%'
-        and tgname <> 'host_library_record_gone'), '0');
+        and tgname <> 'host_library_record_gone'
+        -- [TEST-MOD-APPROVED #4943] the stored business line (crm_zz_4943_business_line) and the board change
+        -- stamp's insert-only log (crm_4943_board_rev_*).
+        and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'), '0');
     perform pg_temp.x_ok('XA-1', r.relname || ': no client role holds anything',
       not exists (select 1 from unnest(array['anon','authenticated','authenticator']) ro,
                     unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) pv
@@ -458,13 +464,15 @@ begin
   end loop;
   perform pg_temp.x_eq('XA-1', 'number of crm_ tables',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '43');  -- [TEST-MOD #4847] M50 crm_pressone_contacts  -- [TEST-MOD #4847] M38 crm_email_thread_reads, M41 crm_next_actions, M42 crm_engine_runs and crm_engine_escalations, M43 crm_round_emails and crm_booking_moves  -- [TEST-MOD #4847] M29: crm_person_reviews  -- [TEST-MOD #4847] M27: crm_record_links, crm_duplicate_dismissals  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
+      where n.nspname = 'public' and c.relkind = 'r' and c.relname like 'crm\_%'), '44');  -- [TEST-MOD-APPROVED #4943] crm_4943_board_changes (the board change stamp's insert-only log)  -- [TEST-MOD #4847] M50 crm_pressone_contacts  -- [TEST-MOD #4847] M38 crm_email_thread_reads, M41 crm_next_actions, M42 crm_engine_runs and crm_engine_escalations, M43 crm_round_emails and crm_booking_moves  -- [TEST-MOD #4847] M29: crm_person_reviews  -- [TEST-MOD #4847] M27: crm_record_links, crm_duplicate_dismissals  -- [TEST-MOD #4847] + 19 outreach CRM tables (M1 to M18)  -- #4571 W3: crm_record_watchers; W4: crm_record_demos; W6: merges, email log, sweep runs and actions
   perform pg_temp.x_eq('XA-1', 'no view, sequence or materialised view named crm_',
     (select count(*)::text from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind in ('v','m','S') and c.relname like 'crm\_%'
         -- [TEST-MOD #4847] the identity sequences of five #4847 log tables (bigint GENERATED ALWAYS AS IDENTITY).
         and not (c.relkind = 'S' and c.relname in ('crm_icp_events_id_seq','crm_stage_versions_id_seq','crm_lead_rotation_events_id_seq',
-                                                   'crm_4847_move_items_id_seq','crm_review_events_id_seq'))), '0');
+                                                   'crm_4847_move_items_id_seq','crm_review_events_id_seq',
+                                                   -- [TEST-MOD-APPROVED #4943] the board change log's identity sequence.
+                                                   'crm_4943_board_changes_id_seq'))), '0');
   perform pg_temp.x_eq('XA-1', 'no policy anywhere mentions a crm_ name',
     (select count(*)::text from pg_policy
       where coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '') ~ 'crm_'), '0');
@@ -476,7 +484,9 @@ begin
     perform pg_temp.x_eq('XA-1', 'no other schedule entry calls a crm_ function',
       (select count(*)::text from cron.job j where j.command ~* 'crm_' and j.jobname <> 'crm_reconcile_live'
           and j.jobname <> 'issue_4571_crm_cadence_sweep'
-          and j.jobname <> 'crm_4847_park_returns'), '0');  -- [TEST-MOD #4847] Spec 2/8 M10: the daily park return  -- #4571 W6c: the nightly sweep (its own suite pins it)
+          and j.jobname <> 'crm_4847_park_returns'
+          -- [TEST-MOD-APPROVED #4943] the board change log compaction (its own suite pins it).
+          and j.jobname <> 'issue_4943_crm_board_changes_compact'), '0');  -- [TEST-MOD #4847] Spec 2/8 M10: the daily park return  -- #4571 W6c: the nightly sweep (its own suite pins it)
     perform pg_temp.x_ok('XA-1', 'the schedule owner can run the job',
       (select has_function_privilege(j.username, 'public.crm_reconcile_live(uuid)', 'EXECUTE') from cron.job j where j.jobname = 'crm_reconcile_live'));
   end if;

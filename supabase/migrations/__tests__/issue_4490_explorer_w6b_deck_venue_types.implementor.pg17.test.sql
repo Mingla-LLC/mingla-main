@@ -103,17 +103,17 @@ INSERT INTO public.admin_internal_brands (brand_id, is_internal, reason, marked_
 CREATE TEMP TABLE t4490w6b_fx (k text PRIMARY KEY, venue uuid, place uuid, category text, lat float8,
   servable boolean, photos text[], reviews int, rating numeric) ON COMMIT DROP;
 INSERT INTO t4490w6b_fx VALUES
-  ('bar1', '44948000-0000-4000-b000-000000000001', '44948000-0000-4000-a000-000000000001', 'bar_lounge', 6.459, true, ARRAY['https://x/1.jpg'], 900, 4.1),
-  ('bar2', '44948000-0000-4000-b000-000000000002', '44948000-0000-4000-a000-000000000002', 'bar_lounge', 6.45, true, ARRAY['https://x/2.jpg'], 900, 4.9),
-  ('bar3', '44948000-0000-4000-b000-000000000003', '44948000-0000-4000-a000-000000000003', 'bar_lounge', 6.45, false, ARRAY['https://x/3.jpg'], 2000, 5.0),
+  ('bar1', '44948000-0000-4000-b000-000000000001', '44948000-0000-4000-a000-000000000001', 'bar_lounge', 6.459, true, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w6b/1.jpg'], 900, 4.1),
+  ('bar2', '44948000-0000-4000-b000-000000000002', '44948000-0000-4000-a000-000000000002', 'bar_lounge', 6.45, true, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w6b/2.jpg'], 900, 4.9),
+  ('bar3', '44948000-0000-4000-b000-000000000003', '44948000-0000-4000-a000-000000000003', 'bar_lounge', 6.45, false, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w6b/3.jpg'], 2000, 5.0),
   ('bar4', '44948000-0000-4000-b000-000000000004', '44948000-0000-4000-a000-000000000004', 'bar_lounge', 6.45, true, ARRAY['__backfill_failed__'], 3000, 5.0),
-  ('club60', '44948000-0000-4000-b000-000000000005', '44948000-0000-4000-a000-000000000005', 'club', 6.99, true, ARRAY['https://x/5.jpg'], 100, 4.0),
-  ('cafe1', '44948000-0000-4000-b000-000000000006', '44948000-0000-4000-a000-000000000006', 'cafe', 6.468, true, ARRAY['https://x/6.jpg'], 50, 4.0),
-  ('stay1', '44948000-0000-4000-b000-000000000007', '44948000-0000-4000-a000-000000000007', 'stay', 6.45, true, ARRAY['https://x/7.jpg'], 50, 4.0);
+  ('club60', '44948000-0000-4000-b000-000000000005', '44948000-0000-4000-a000-000000000005', 'club', 6.99, true, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w6b/5.jpg'], 100, 4.0),
+  ('cafe1', '44948000-0000-4000-b000-000000000006', '44948000-0000-4000-a000-000000000006', 'cafe', 6.468, true, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w6b/6.jpg'], 50, 4.0),
+  ('stay1', '44948000-0000-4000-b000-000000000007', '44948000-0000-4000-a000-000000000007', 'stay', 6.45, true, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w6b/7.jpg'], 50, 4.0);
 GRANT SELECT ON t4490w6b_fx TO PUBLIC;
 
-INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, rating)
-SELECT place, 'W6b ' || k, lat, 3.40, true, servable, photos, reviews, rating FROM t4490w6b_fx;
+INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, rating, thumbs_backfilled_at)
+SELECT place, 'W6b ' || k, lat, 3.40, true, servable, photos, reviews, rating, now() FROM t4490w6b_fx;
 INSERT INTO public.venue_listings (id, brand_id, slug, name, lat, lng, city, venue_category, claim_status, country_code, place_pool_id)
 SELECT venue, '44948000-0000-4000-9000-000000000010', 'w6b' || k, 'W6b ' || k, lat, 3.40, 'W6b City', category, 'verified', 'NG', place FROM t4490w6b_fx;
 
@@ -133,11 +133,11 @@ SELECT '44948000-0000-4000-9000-000000000010', venue, true FROM t4490w6b_fx
 ON CONFLICT (venue_id) DO UPDATE SET reservations_enabled = true;
 
 -- P-4: the patched base RPCs return exactly the rows of the inline predicate (signal t4490w6b).
-INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count)
+INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, thumbs_backfilled_at)
 SELECT ('44948000-0000-4000-c000-' || lpad(n::text, 12, '0'))::uuid, 'W6b sig ' || n, 6.45, 3.40,
   (n % 5) <> 0, CASE WHEN n % 7 = 0 THEN NULL WHEN n % 3 = 0 THEN false ELSE true END,
-  CASE n % 4 WHEN 0 THEN NULL WHEN 1 THEN '{}'::text[] WHEN 2 THEN ARRAY['__backfill_failed__'] ELSE ARRAY['https://x/s.jpg'] END,
-  n
+  CASE n % 4 WHEN 0 THEN NULL WHEN 1 THEN '{}'::text[] WHEN 2 THEN ARRAY['__backfill_failed__'] ELSE ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w6b/s.jpg'] END,
+  n, now()
 FROM generate_series(1, 60) n;
 INSERT INTO public.place_scores (place_id, signal_id, score)
 SELECT ('44948000-0000-4000-c000-' || lpad(n::text, 12, '0'))::uuid, 't4490w6b', 100 + (n % 9) FROM generate_series(1, 60) n;

@@ -126,12 +126,13 @@ BEGIN
     (11,'event',ARRAY['rave','festival'],ARRAY['energetic'],ARRAY['house','afrobeats'],ARRAY[t_tom],ARRAY[1500]),
     (12,'event',ARRAY['rave'],ARRAY['chill','intimate'],ARRAY['jazz'],ARRAY[t_wkd],ARRAY[0,2500]),
     (13,'event',ARRAY['club-night','house-party'],ARRAY['energetic','wild'],ARRAY['amapiano'],ARRAY[t_later],ARRAY[150000]),
-    (14,'event',ARRAY['festival'],ARRAY[]::text[],NULL::text[],ARRAY[t_tom,t_later],ARRAY[800]),
+    -- events.party_types and music_genres are NOT NULL: "no tags" is the empty array.
+    (14,'event',ARRAY['festival'],ARRAY[]::text[],ARRAY[]::text[],ARRAY[t_tom,t_later],ARRAY[800]),
     (15,'rsvp',ARRAY['talk'],ARRAY['chill'],ARRAY['jazz'],ARRAY[t_later],ARRAY[0]),
     (16,'event',ARRAY['rave','tasting'],ARRAY['classy'],ARRAY['pop'],ARRAY[t_far],ARRAY[1200]),
     (17,'event',ARRAY['market'],ARRAY['social'],ARRAY['house'],ARRAY[t_wkd,t_later],ARRAY[99999,100000]),
     (18,'event',ARRAY['rave','market'],ARRAY['social','chill'],ARRAY['house','jazz'],ARRAY[t_tom,t_wkd],ARRAY[0]),
-    (19,'event',NULL::text[],ARRAY['energetic'],ARRAY['afrobeats'],ARRAY[t_later],ARRAY[3000])
+    (19,'event',ARRAY[]::text[],ARRAY['energetic'],ARRAY['afrobeats'],ARRAY[t_later],ARRAY[3000])
   ) x(k,typ,pt,vt,mg,dates,prices) LOOP
     INSERT INTO public.events(id,brand_id,created_by,title,slug,event_type,status,visibility,timezone,currency,
         city,published_at,party_types,vibe_tags,music_genres,rsvp_discoverable,created_at,updated_at)
@@ -260,8 +261,8 @@ SELECT public.t4943fp_ok(
 
 -- The rest of the answer (kinds, selected, cityKey) is still the items-based answer.
 SELECT public.t4943fp_ok(
-  (SELECT bool_and((got->'selected'->>'total')::bigint = COALESCE((public.discover_v2_items(kind, ARRAY['T4943F City'], 6.45, 3.40,
-      public.discover_v2_radius_km(kind), 'UTC', filters, 0, 1)->>'total')::bigint, 0))
+  (SELECT bool_and((r.got->'selected'->>'total')::bigint = COALESCE((public.discover_v2_items(c.kind, ARRAY['T4943F City'], 6.45, 3.40,
+      public.discover_v2_radius_km(c.kind), 'UTC', c.filters, 0, 1)->>'total')::bigint, 0))
    FROM t4943fp_result r JOIN t4943fp_case c USING (id) WHERE c.tz = 'UTC')
   AND (SELECT bool_and((got->'kinds'->'events'->>'total')::bigint > 0 AND (got->'kinds'->'experiences'->>'total')::bigint > 0) FROM t4943fp_result),
   'P-3 selected totals and kind totals are unchanged items-based counts');

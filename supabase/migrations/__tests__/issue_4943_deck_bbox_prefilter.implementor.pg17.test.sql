@@ -149,16 +149,18 @@ WITH cloud AS (
 SELECT row_number() OVER (ORDER BY c, lat, lng) AS n, *
 FROM (SELECT * FROM cloud UNION ALL SELECT * FROM ring) x;
 
-INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count)
+INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, thumbs_backfilled_at)
 SELECT ('49430000-0000-4000-b000-' || lpad(to_hex(n), 12, '0'))::uuid, 'T4943BB ' || n, lat, lng,
        (n % 29 <> 0), (n % 11 <> 0),
-       CASE WHEN n % 13 = 0 THEN ARRAY['__backfill_failed__'] ELSE ARRAY['https://example.test/4943bb.jpg'] END,
-       CASE WHEN n % 17 = 0 THEN NULL ELSE 100000 - n END
+       CASE WHEN n % 13 = 0 THEN ARRAY['__backfill_failed__'] ELSE ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4943bb/0.jpg'] END,
+       CASE WHEN n % 17 = 0 THEN NULL ELSE 100000 - n END,
+       now()
 FROM t4943bb_pt;
 
 INSERT INTO public.place_scores (place_id, signal_id, score, contributions)
 SELECT ('49430000-0000-4000-b000-' || lpad(to_hex(n), 12, '0'))::uuid, s.sig,
-       (s.base + ((n * s.k) % 7919))::numeric, '{}'::jsonb
+       -- place_scores.score is checked to 0..200: spread the distinct values over that range.
+       (s.base + ((n * s.k) % 7919))::numeric / 40, '{}'::jsonb
 FROM t4943bb_pt CROSS JOIN (VALUES ('t4943bb_a', 7, 0), ('t4943bb_b', 13, 50)) s(sig, k, base);
 
 INSERT INTO public.place_discovery_price_ranges
@@ -233,7 +235,7 @@ FROM (
   SELECT s.sig, s.fmin, c.lat, c.lng, r.m AS radius, ex.ids AS excl, lim.l AS lim,
          pf.pmin, pf.pmax, pf.cur, pf.snap
   FROM t4943bb_centre c
-  CROSS JOIN (VALUES ('t4943bb_a', 0::numeric), ('t4943bb_b', 0::numeric), ('t4943bb_a', 2500::numeric)) s(sig, fmin)
+  CROSS JOIN (VALUES ('t4943bb_a', 0::numeric), ('t4943bb_b', 0::numeric), ('t4943bb_a', 62.5::numeric)) s(sig, fmin)
   CROSS JOIN (VALUES (500.0::float8), (5000.0), (50000.0), (49999.99), (1000000.0), (20015087.0), (0.0), (-1.0), (NULL)) r(m)
   CROSS JOIN (VALUES ('{}'::uuid[]), (ARRAY['49430000-0000-4000-b000-000000000005'::uuid, '49430000-0000-4000-b000-000000000040'::uuid]), (NULL::uuid[])) ex(ids)
   CROSS JOIN (VALUES (7), (500)) lim(l)
@@ -279,7 +281,8 @@ SELECT public.t4943bb_ok(
   AND (SELECT max(cardinality(old_ids)) FROM t4943bb_result) >= 100
   AND EXISTS (SELECT 1 FROM t4943bb_result r JOIN t4943bb_case k USING (case_id)
               WHERE k.lat = 89.95 AND k.radius = 50000 AND k.lim = 500 AND k.cur IS NULL
-                AND (SELECT count(DISTINCT sign(p.lng - 10)) FROM public.place_pool p WHERE p.id = ANY(r.old_ids)) = 2)
+                -- points exactly on the meridian (sign 0) are on neither side
+                AND (SELECT count(DISTINCT sign(p.lng - 10)) FROM public.place_pool p WHERE p.id = ANY(r.old_ids) AND p.lng <> 10) = 2)
   AND EXISTS (SELECT 1 FROM t4943bb_result r JOIN t4943bb_case k USING (case_id)
               WHERE k.lng = 179.98 AND k.radius = 50000 AND k.lim = 500 AND k.cur IS NULL
                 AND EXISTS (SELECT 1 FROM public.place_pool p WHERE p.id = ANY(r.old_ids) AND p.lng < 0)
