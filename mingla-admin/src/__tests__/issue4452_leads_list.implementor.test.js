@@ -20,7 +20,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { adLine, consentLine, filterFromQuery, leadCardFields, leadRowView, leadsCsv, marketableOf, pipelineFor, querySet, selectionBanner } from "../lib/leadsModel.js";
-import { audienceFor, audienceSummary, leadTargetFromHash, leadsSendError, AUDIENCE_PRESETS } from "../lib/emailAudience.js";
+import { audienceFor, audienceSummary, leadTargetFromHash, leadsSendError } from "../lib/emailAudience.js";
+import { pickerSections } from "../lib/audienceModel.js";
 import { restoreDraftAudience } from "../lib/emailDraftAudience.js";
 import { redirectHash } from "../lib/adminRoutes.js";
 import { NAV_ITEMS } from "../lib/constants.js";
@@ -121,11 +122,14 @@ describe("#4452 L-6 the composer hand-off", () => {
     assert.deepEqual(audienceFor("lead_reply", null, {}, { leadId: LEAD }), { mode: "lead_reply", leadId: LEAD });
     assert.equal(audienceSummary("leads", {}, { will_receive: 7 }), "7 leads");
     assert.equal(audienceSummary("lead_reply", {}, null, null, { name: "Ada" }), "Reply to Ada");
-    assert.equal(AUDIENCE_PRESETS.some((p) => /lead/i.test(p.id)), false, "leads are reached only from the Leads list");
+    // [TEST-MOD-APPROVED #4959] The picker (not the old presets) never offers Leads.
+    const offered = pickerSections({ groups: [], audiences: [], lists: [] }).flatMap((sec) => sec.items.map((i) => i.type));
+    assert.equal(offered.some((type) => /lead/i.test(type)), false, "leads are reached only from the Leads list");
   });
-  it("a restored draft never pre-selects a leads audience (falls back to Hosts)", () => {
+  // [TEST-MOD-APPROVED #4959] §8.10: nothing chosen instead of the old Hosts default.
+  it("a restored draft never pre-selects a leads audience (nothing chosen)", () => {
     for (const mode of ["leads", "lead_reply"]) {
-      assert.deepEqual(restoreDraftAudience({ audienceMode: mode, filters: {} }, {}), { audienceMode: "segment", filters: { userType: "host" } });
+      assert.deepEqual(restoreDraftAudience({ audienceMode: mode, filters: {} }), { selection: null, chips: [], note: null });
     }
   });
   it("the send errors read in plain words", () => {

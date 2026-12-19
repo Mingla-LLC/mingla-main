@@ -434,8 +434,8 @@ describe("E-8 export and duplicate", () => {
     assert.deepEqual(h.model.duplicateDraft(fixture("sent", { campaign: { audience: { mode: "everyone" } } })).audience, { audienceMode: "everyone", filters: {} });
     const composer = read("components/email/EmailComposer.jsx");
     assert.match(composer, /initialDraft = null \}\) \{/);
-    // The composer never applies a duplicated audience directly (#3720 guard).
-    assert.match(composer, /applyComposerState\(composerStateFromDraft\(initialDraft, EMPTY_FILTERS\)\);/);
+    // The composer never applies a duplicated audience directly (#3720 guard; #4959: nothing chosen by default).
+    assert.match(composer, /applyComposerState\(composerStateFromDraft\(initialDraft\)\);/);
   });
 });
 

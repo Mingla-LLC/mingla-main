@@ -22,7 +22,8 @@ import {
   ACTIVATION_PLAYS,
   JOURNEY_TABS,
   PEOPLE_FILTER_KEYS,
-  SAVED_GROUPS_KEY,
+  LEGACY_SAVED_GROUPS_KEY,
+  clearLegacySavedGroups,
   cleanFilter,
   decodeFilter,
   emailHrefFor,
@@ -35,18 +36,15 @@ import {
   peopleAudience,
   peopleFilterFromHash,
   peopleHrefFor,
-  playForFilter,
-  readSavedGroups,
-  startingPoint,
+  readLegacySavedGroups,
   recipientFromHash,
   recipientHrefFor,
-  saveGroup,
   stageLabel,
   stripOptions,
   tabFilter,
   withoutKey,
 } from "../lib/peopleFilter.js";
-import { AUDIENCE_PRESETS, EMPTY_FILTERS, audienceFor, choosePreset, presetIsActive } from "../lib/emailAudience.js";
+import { audienceRequest } from "../lib/audienceModel.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.resolve(SRC, "..", "..");
@@ -175,10 +173,15 @@ describe("#4226 P2: one filter for People and Email", () => {
 });
 
 describe("#4226 P2: Email presets send the same filter as People (parity)", () => {
-  it("every play is a People filter, sent unchanged as the Email audience", () => {
+  // [TEST-MOD-APPROVED #4959] Plays are database rows now (seeded from ACTIVATION_PLAYS, spec 5.6); People's
+  // "Email these N people" still sends the People filter unchanged, so its count equals People's.
+  it("every seeded play's rule is its People filter, and the People hand-off sends that filter unchanged", () => {
+    const seed = fs.readFileSync(path.join(REPO, "supabase/migrations/20290301004959_issue_4959_email_audiences.sql"), "utf8");
     for (const play of ACTIVATION_PLAYS) {
-      assert.deepEqual(audienceFor("plays", null, EMPTY_FILTERS, null, play.filter), { mode: "people", people: cleanFilter(play.filter) }, play.id);
-      assert.deepEqual(audienceFor("people", null, EMPTY_FILTERS, null, play.filter), peopleAudience(play.filter), play.id);
+      const json = JSON.stringify(cleanFilter(play.filter));
+      assert.ok(seed.includes(`'${json}'`), `${play.id} seeded with ${json}`);
+      assert.ok(seed.includes(`'${play.name.replace(/'/g, "''")}'`), `${play.id} seeded by name`);
+      assert.deepEqual(audienceRequest({ type: "people", filter: play.filter }), peopleAudience(play.filter), play.id);
     }
   });
 
@@ -210,40 +213,28 @@ describe("#4226 P2: Email presets send the same filter as People (parity)", () =
     assert.equal(recipientFromHash(recipientHrefFor("ada@example.org")), "ada@example.org");
   });
 
-  it("the composer offers plays and a builder, and Hosts says it includes Both", () => {
-    assert.deepEqual(AUDIENCE_PRESETS.slice(0, 2).map((p) => p.id), ["plays", "people"]);
-    assert.equal(AUDIENCE_PRESETS.find((p) => p.id === "hosts").label, "Hosts (incl. Both)");
-    const plays = AUDIENCE_PRESETS.find((p) => p.id === "plays");
-    const next = choosePreset(plays, EMPTY_FILTERS);
-    assert.equal(next.audienceMode, "plays");
-    assert.equal(presetIsActive(plays, "plays", EMPTY_FILTERS), true);
+  // [TEST-MOD-APPROVED #4959] The preset tabs and the builder are gone (spec §8): one Audience row.
+  it("the composer opens People's hand-off as a People filter audience", () => {
     const composer = read("components/email/EmailComposer.jsx");
-    assert.match(composer, /audienceFor\(audienceMode, selectedRecipient, filters, leadTarget, peopleFilter\)/);
-    assert.match(composer, /<option value="host">Hosts \(incl\. Both\)<\/option>/);
     assert.match(composer, /peopleFilterFromHash\(window\.location\.hash\)/, "Email these people preloads the filter");
-    const picker = read("components/email/PeopleAudiencePicker.jsx");
-    assert.match(picker, /getPeopleFilterCounts\(Object\.fromEntries\(plays\.map\(\(p\) => \[p\.id, p\.filter\]\)\)\)/, "play counts are People counts");
-    assert.match(picker, /Edit filters/);
-    assert.match(picker, /Save as a group/);
-    assert.match(picker, /Nobody has all of these at once/);
+    assert.match(composer, /handOff\.people \? \{ type: "people", filter: handOff\.people \} : null/);
+    assert.match(composer, /<AudienceRow/);
   });
 });
 
 describe("#4226 P2: saved groups, activity, one owner", () => {
-  it("saved groups persist in browser storage, labelled transitional", () => {
+  // [TEST-MOD-APPROVED #4959] Saved groups moved to the team (spec 5.7): the browser store is only read once,
+  // for the "Move to team" banner, and forgotten after every group saved.
+  it("old browser groups are read for the move and then forgotten", () => {
     const store = new Map();
-    const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-    assert.deepEqual(readSavedGroups(storage), []);
-    assert.throws(() => saveGroup(storage, [], { name: "Empty", filter: {} }), /at least one filter/);
-    const next = saveGroup(storage, [], { name: "Lagos hosts", filter: { track: "hosts", city: "Lagos" } });
-    assert.equal(next.length, 1);
-    const again = readSavedGroups(storage);
-    assert.equal(again[0].name, "Lagos hosts");
-    assert.deepEqual(again[0].filter, { track: "hosts", city: "Lagos" });
-    assert.equal(again[0].group, "Your saved groups");
-    assert.deepEqual(readSavedGroups({ getItem: () => "{broken" }), [], "a broken store reads as none");
-    assert.match(read("lib/peopleFilter.js"), /\[TRANSITIONAL\] Saved groups live in this browser/);
-    assert.equal(typeof SAVED_GROUPS_KEY, "string");
+    const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+    assert.deepEqual(readLegacySavedGroups(storage), []);
+    store.set(LEGACY_SAVED_GROUPS_KEY, JSON.stringify([{ id: "saved-1", name: "Lagos hosts", filter: { track: "hosts", city: "Lagos" } }, { name: "Empty", filter: {} }]));
+    assert.deepEqual(readLegacySavedGroups(storage), [{ name: "Lagos hosts", filter: { track: "hosts", city: "Lagos" } }]);
+    assert.deepEqual(readLegacySavedGroups({ getItem: () => "{broken" }), [], "a broken store reads as none");
+    clearLegacySavedGroups(storage);
+    assert.equal(store.has(LEGACY_SAVED_GROUPS_KEY), false);
+    assert.doesNotMatch(read("lib/peopleFilter.js"), /\[TRANSITIONAL\] Saved groups live in this browser/);
   });
 
   it("Activity says when tracking isn't connected, never an empty list", () => {
@@ -268,43 +259,8 @@ describe("#4226 P2: saved groups, activity, one owner", () => {
   });
 });
 
-describe("#4226 rework: starting points, counts that follow the filter, Email button", () => {
-  const saved = { id: "saved-going", name: "Going, Lagos", who: "Going", filter: { track: "explorers", explorer_stage: "going", city: "Lagos" }, message: "" };
-  const plays = [...ACTIVATION_PLAYS, saved];
-
-  it("N3: the card, message and starting point follow the selected filter, not a stale id", () => {
-    // A stale id for the first play while the filter is the saved group's.
-    const current = playForFilter(plays, saved.filter, ACTIVATION_PLAYS[0].id);
-    assert.equal(current.id, "saved-going");
-    assert.equal(playForFilter(plays, ACTIVATION_PLAYS[1].filter, null).id, ACTIVATION_PLAYS[1].id);
-    assert.equal(playForFilter(plays, { track: "hosts", search: "nobody" }, null), null);
-    assert.equal(playForFilter(plays, ACTIVATION_PLAYS[0].filter, "saved-going").id, ACTIVATION_PLAYS[0].id, "an id whose filter is not the current one never wins");
-  });
-
-  it("N3: a saved group's starting point is its own name, never another play's subject", () => {
-    const first = startingPoint(ACTIVATION_PLAYS[0], { subject: "", bodyText: "" });
-    assert.equal(first.subject, ACTIVATION_PLAYS[0].name);
-    // The previous click filled the subject; the next group replaces it.
-    const next = startingPoint(saved, { subject: first.subject, bodyText: first.message || "", lastAutoSubject: first.subject, lastAutoBody: first.message || "" });
-    assert.equal(next.subject, "Going, Lagos");
-    assert.equal(next.message, null, "a saved group has no message of its own, so the body is left alone");
-    // A subject the person wrote is kept.
-    assert.equal(startingPoint(saved, { subject: "My own subject", lastAutoSubject: first.subject }).subject, null);
-    // A play with its own message replaces an auto-filled body but never a written one.
-    const withMsg = ACTIVATION_PLAYS.find((p) => p.message);
-    assert.equal(startingPoint(withMsg, { subject: "", bodyText: "Typed by hand", lastAutoBody: "x" }).message, null);
-    assert.equal(startingPoint(withMsg, { subject: "", bodyText: "x", lastAutoBody: "x" }).message, withMsg.message);
-  });
-
-  it("N3: the Email composer uses them, and the saved group gets a starting point button", () => {
-    const picker = fs.readFileSync(path.join(REPO, "mingla-admin/src/components/email/PeopleAudiencePicker.jsx"), "utf8");
-    const composer = fs.readFileSync(path.join(REPO, "mingla-admin/src/components/email/EmailComposer.jsx"), "utf8");
-    assert.match(picker, /playForFilter\(plays, clean, playId\)/);
-    assert.doesNotMatch(picker, /plays\.find\(\(p\) => p\.id === playId\)/, "no lookup by a possibly stale id");
-    assert.doesNotMatch(picker, /\{current\.message && \(/, "the starting point is offered for every group");
-    assert.match(composer, /startingPoint\(play,/);
-  });
-
+// [TEST-MOD-APPROVED #4959] The starting-point button and the audience pills went with the old picker (spec §8).
+describe("#4226 rework: counts that follow the filter, Email button", () => {
   it("N4/N5: the strip, dropdown counts and Email button follow the search and every filter, and never keep old numbers", () => {
     const page = fs.readFileSync(path.join(REPO, "mingla-admin/src/pages/PeoplePage.jsx"), "utf8");
     assert.match(page, /countsFilterKey = JSON\.stringify\(tabFilter\(tab, \{ strip, filters, search: visible\.search \}\)\)/);
@@ -313,13 +269,6 @@ describe("#4226 rework: starting points, counts that follow the filter, Email bu
     assert.match(catchBlock.slice(0, 300), /setFacets\(null\);\s*setStripCounts\(null\);\s*setEmailReach\(null\);/);
     assert.match(page, /can receive/, "the button says how many can receive");
     assert.match(page, /emails_ok: "yes"/);
-  });
-
-  it("N6: the audience pills do not animate their highlight", () => {
-    const composer = fs.readFileSync(path.join(REPO, "mingla-admin/src/components/email/EmailComposer.jsx"), "utf8");
-    const pill = composer.slice(composer.indexOf("aria-pressed={active}"), composer.indexOf("aria-pressed={active}") + 400);
-    assert.doesNotMatch(pill, /px-3 py-1\.5 text-xs font-semibold transition /);
-    assert.equal(presetIsActiveFor("people"), "people");
   });
 
   it("T-10: a sign-up with no recorded step reads Step not recorded, and the filter option says so", () => {
@@ -335,8 +284,3 @@ describe("#4226 rework: starting points, counts that follow the filter, Email bu
     assert.match(sql, /SELECT u\.created_at AS at, 'signed_up'/);
   });
 });
-
-function presetIsActiveFor(mode) {
-  // The pill is active exactly when the composer's audience mode is its id.
-  return AUDIENCE_PRESETS.find((p) => p.id === mode && presetIsActive(p, mode, {}))?.id;
-}
