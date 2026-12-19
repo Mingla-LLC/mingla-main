@@ -99,7 +99,8 @@ export function meteredText(body, routes) {
 export function previewText(body, route, firstName = SAMPLE_FIRST_NAME) {
   const trimmed = String(body ?? "").trim();
   const named = trimmed.split(FIRST_NAME_TOKEN).join(firstName || "there");
-  return sanitizeGsm7(`${named}\n\n${route === "toll_free" ? STOP_FOOTER : LINK_FOOTER_SHOWN}`);
+  // The footer is added after the fix so the shown link keeps its dots (the real code is 8 letters and digits).
+  return `${sanitizeGsm7(named)}\n\n${route === "toll_free" ? STOP_FOOTER : LINK_FOOTER_SHOWN}`;
 }
 
 const fmtInt = (n) => Number(n || 0).toLocaleString("en-US");
