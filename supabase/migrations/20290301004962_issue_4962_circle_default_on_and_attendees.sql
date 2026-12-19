@@ -27,7 +27,7 @@
 -- reason is read only at send time (public.issue_4962_circle_reasons) so each
 -- message can say why it came.
 --
--- MINGLA-INVARIANT declarations live in
+-- This migration's invariant declarations live in
 -- supabase/migrations/__tests__/issue_4962_circle_default_on.implementor.pg17.test.sql.
 --
 -- Not touched (owned by #4943 / #4964): issue_1777_after_source_change,
