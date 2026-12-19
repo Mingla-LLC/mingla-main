@@ -170,8 +170,9 @@ export function EmailPage() {
         <PageHeader
           title="Email"
           inline={<>
-            <div className="min-w-0 shrink [&_nav]:min-w-0">{tabs}</div>
-            <div className="ml-auto flex shrink-0 items-center whitespace-nowrap">{headerActions}</div>
+            {/* #4959: the tabs never shrink or scroll sideways; the header actions give way instead. */}
+            <div className="shrink-0 [&_.admin-control-scroll]:overflow-visible" data-email-tabs>{tabs}</div>
+            <div className="ml-auto flex min-w-0 items-center justify-end whitespace-nowrap">{headerActions}</div>
           </>}
         />
       ) : (

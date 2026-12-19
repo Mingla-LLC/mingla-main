@@ -7,6 +7,7 @@ import {
   ChevronDown,
   FilePlus,
   FileText,
+  ListChecks,
   Lock,
   Monitor,
   MoreHorizontal,
@@ -1508,15 +1509,15 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     </div>
   ) : (
     <div className="flex min-w-0 flex-nowrap items-center gap-2" data-email-draft-actions>
-      <span className={`min-w-0 max-w-[240px] truncate text-xs text-[var(--color-text-tertiary)] ${headerSlot ? "hidden min-[1280px]:block" : ""}`} aria-live="polite" title={draftStatusText}>{draftStatusText}</span>
-      <Button className="shrink-0" variant="secondary" size="sm" icon={FileText} onClick={() => { setDraftsOpen(true); void refreshDrafts(); }}>
-        Drafts{drafts.length ? <span className="ml-0.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--gray-100)] px-1 text-[11px] tabular-nums">{drafts.length}</span> : null}
+      <span className={`min-w-0 max-w-[240px] truncate text-xs text-[var(--color-text-tertiary)] ${headerSlot ? "hidden min-[1440px]:block" : ""}`} aria-live="polite" title={draftStatusText}>{draftStatusText}</span>
+      <Button className="shrink-0" variant="secondary" size="sm" icon={FileText} title="Drafts" aria-label={`Drafts${drafts.length ? ` (${drafts.length})` : ""}`} onClick={() => { setDraftsOpen(true); void refreshDrafts(); }}>
+        <span className={headerSlot ? "hidden min-[1280px]:inline" : ""}>Drafts</span>{drafts.length ? <span className="ml-0.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--gray-100)] px-1 text-[11px] tabular-nums">{drafts.length}</span> : null}
       </Button>
-      <Button className="shrink-0" variant="secondary" size="sm" icon={Save} onClick={() => void saveDraft({ status: "draft" })} loading={draftSaving} disabled={draftConflict}>
-        {draft && !draftEditable ? "Save as my copy" : "Save draft"}
+      <Button className="shrink-0" variant="secondary" size="sm" icon={Save} title={draft && !draftEditable ? "Save as my copy" : "Save draft"} aria-label={draft && !draftEditable ? "Save as my copy" : "Save draft"} onClick={() => void saveDraft({ status: "draft" })} loading={draftSaving} disabled={draftConflict}>
+        <span className={headerSlot ? "hidden min-[1280px]:inline" : ""}>{draft && !draftEditable ? "Save as my copy" : "Save draft"}</span>
       </Button>
-      <Button className="shrink-0" variant="secondary" size="sm" onClick={() => void saveDraft({ status: "ready_for_review" })} disabled={draftSaving || draftConflict || (draft?.status === "ready_for_review" && !draftDirty)}>
-        Ready for review
+      <Button className="shrink-0" variant="secondary" size="sm" icon={ListChecks} title="Ready for review" aria-label="Ready for review" onClick={() => void saveDraft({ status: "ready_for_review" })} disabled={draftSaving || draftConflict || (draft?.status === "ready_for_review" && !draftDirty)}>
+        <span className={headerSlot ? "hidden min-[1280px]:inline" : ""}>Ready for review</span>
       </Button>
       <span className="relative shrink-0">
         <Button id="email-more-button" variant="ghost" size="sm" icon={MoreHorizontal} aria-label="More" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)} />
