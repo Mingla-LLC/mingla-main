@@ -9,6 +9,7 @@ import recentStorage from "./businessRecentStorage";
 import { enqueueBusinessRecentCacheMutation } from "./businessRecentCacheQueue";
 import type {
   BusinessRecentEntityType,
+  BusinessRecentMetrics,
   BusinessRecentPointer,
 } from "../store/businessRecentStore";
 import {
@@ -135,6 +136,7 @@ interface HydrateResponse {
     status: string | null;
     startsAt: string | null;
     endsAt: string | null;
+    metrics?: unknown;
   }[];
   omitted: { entityType: BusinessRecentEntityType; entityId: string }[];
 }
@@ -329,6 +331,75 @@ export async function listBusinessRecentIndex(
   });
 }
 
+const finiteCount = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : null;
+const capacityOrNull = (value: unknown): number | null => {
+  const n = finiteCount(value);
+  return n !== null && n > 0 ? n : null;
+};
+const currencyOrNull = (value: unknown): string | null =>
+  typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+
+/**
+ * #4928 — parses the server's `metrics` object tolerantly: anything missing,
+ * of the wrong shape or for an item type that has none becomes null, so a bad
+ * value shows no metric line instead of breaking the tile.
+ */
+export const parseBusinessRecentMetrics = (
+  entityType: BusinessRecentEntityType,
+  raw: unknown,
+): BusinessRecentMetrics | null => {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const m = raw as Record<string, unknown>;
+  if (entityType === "event") {
+    const soldCount = finiteCount(m.soldCount);
+    const revenueCents = finiteCount(m.revenueCents);
+    if (soldCount === null || revenueCents === null) return null;
+    return {
+      kind: "event",
+      soldCount,
+      guestListCount: finiteCount(m.guestListCount) ?? 0,
+      capacity: capacityOrNull(m.capacity),
+      revenueCents,
+      currency: currencyOrNull(m.currency),
+    };
+  }
+  if (entityType === "rsvp") {
+    const goingCount = finiteCount(m.goingCount);
+    if (goingCount === null) return null;
+    return {
+      kind: "rsvp",
+      goingCount,
+      rsvpCapacity: capacityOrNull(m.rsvpCapacity),
+    };
+  }
+  if (entityType === "experience") {
+    const spotsSold = finiteCount(m.spotsSold);
+    if (spotsSold === null) return null;
+    return {
+      kind: "experience",
+      spotsSold,
+      revenueCents: finiteCount(m.revenueCents) ?? 0,
+      currency: currencyOrNull(m.currency),
+    };
+  }
+  if (entityType === "trip") {
+    const ticketsSoldCount = finiteCount(m.ticketsSoldCount);
+    if (ticketsSoldCount === null) return null;
+    return {
+      kind: "trip",
+      ticketsSoldCount,
+      revenueCents: finiteCount(m.revenueCents) ?? 0,
+      currency: currencyOrNull(m.currency),
+    };
+  }
+  return null;
+};
+
 export async function hydrateBusinessRecent(
   brandId: string,
   refs: { entityType: BusinessRecentEntityType; entityId: string }[],
@@ -352,8 +423,9 @@ export async function hydrateBusinessRecent(
     throw new Error("Recent hydration returned an invalid response.");
   }
   return {
-    pointers: payload.items.map((item) => ({
+    pointers: payload.items.map(({ metrics, ...item }) => ({
       ...item,
+      metrics: parseBusinessRecentMetrics(item.entityType, metrics),
       destination: businessRecentDestination(item.entityType, item.status),
       operationId: "server",
       pendingSync: false,

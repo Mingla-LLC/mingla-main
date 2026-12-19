@@ -81,9 +81,12 @@ const EVENT_NOUN: Record<EventAudienceShape, string> = {
 /** The Blasts screen card label: GUESTS, BUYERS or PEOPLE. */
 export const eventCardLabel = (shape: EventAudienceShape): string => EVENT_CARD_LABEL[shape];
 
-/** The Blasts screen header: "{n} guests · {m} reachable" ("reachable yet" while #4828 guests are being added). */
+/**
+ * The Blasts screen header: "{n} guests · {m} by email" ("by email so far" while
+ * #4828 guests are being added). #4962 D5: "reachable" became the method.
+ */
 export function eventHeaderCounts(shape: EventAudienceShape, people: number, reachable: number, adding = 0): string {
-  return `${eventAudienceCount(shape, people)} · ${reachable} reachable${adding > 0 ? " yet" : ""}`;
+  return `${eventAudienceCount(shape, people)} · ${reachable} by email${adding > 0 ? " so far" : ""}`;
 }
 
 /** The picker row name: "Guests of {title}" / "Buyers of {title}" / "People at {title}". */

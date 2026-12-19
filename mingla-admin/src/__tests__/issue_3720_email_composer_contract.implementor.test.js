@@ -20,21 +20,26 @@ describe("#3720 exact Admin email composer contract", () => {
     assert.match(COMPOSER, /<aside/);
   });
 
-  it("keeps actionable filters visible and gives every optional filter an All state", () => {
-    for (const label of ["User type", "Country", "Onboarding", "Account status", "Email status", "Language", "Beta tester", "Joined from"]) {
-      assert.match(COMPOSER, new RegExp(label));
+  // [TEST-MOD-APPROVED #4959] The fourteen dropdowns became one Audience row (spec §8.2): the picker, chips,
+  // "+ Add filter" and a one-line count. Everyone is never one click away from a filter.
+  it("has one Audience row with a picker, added filters and a count summary", () => {
+    const row = read("src/components/email/AudienceRow.jsx");
+    const model = read("src/lib/audienceModel.js");
+    assert.match(COMPOSER, /<AudienceRow/);
+    assert.match(row, /\+ Add filter/);
+    assert.match(row, /will receive/);
+    assert.match(row, /\(why\)/);
+    for (const label of ["Country", "Language", "Beta tester", "Joined", "Signed up", "Stopped sign-up at", "Upcoming ticket"]) {
+      assert.match(model, new RegExp(`label: "${label}"`));
     }
-    assert.match(COMPOSER, /Host/);
-    assert.match(COMPOSER, /Explorer/);
-    assert.match(COMPOSER, /All countries/);
-    assert.match(COMPOSER, /All languages/);
-    assert.match(COMPOSER, /Clear all and send to everyone/);
+    assert.doesNotMatch(COMPOSER, /Clear all and send to everyone/);
   });
 
   it("locks identities, personalizes subject/body, and supports safe rich media", () => {
-    // #4419: the labels read lib/adminEmailSender.js (hello@campaigns.usemingla.com), not a hard-coded copy.
-    assert.match(COMPOSER, /\{ADMIN_EMAIL_FROM_LABEL\}/);
-    assert.match(COMPOSER, /\{ADMIN_EMAIL_REPLY_TO\}/);
+    // [TEST-MOD-APPROVED #4959] From is a choice the server builds (§8.6); Mingla is the default and the fallback.
+    assert.match(COMPOSER, /<FromSelect/);
+    assert.match(read("src/components/email/FromSelect.jsx"), /ADMIN_EMAIL_SENDER\.address/);
+    assert.match(read("src/components/email/FromSelect.jsx"), /Replies go to \$\{selected\.reply_to\}/);
     for (const token of ["first_name", "display_name", "username", "country", "language", "joined_date"]) {
       assert.match(COMPOSER, new RegExp(token));
     }

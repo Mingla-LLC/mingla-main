@@ -15,7 +15,9 @@ import {
   PAYOUT_STATE_COPY,
   waitingForBankCents,
   type HostPayoutState,
+  type PayoutMoneyMapDTO,
   type PayoutScreenReleaseDTO,
+  type WaitingSaleGroupDTO,
 } from "../../utils/payoutScreen";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
@@ -107,6 +109,167 @@ const heroTiming = (next: PayoutScreenReleaseDTO): string => {
   return rowTiming(next);
 };
 
+const sameDay = (left: Date, right: Date): boolean =>
+  left.getFullYear() === right.getFullYear() &&
+  left.getMonth() === right.getMonth() &&
+  left.getDate() === right.getDate();
+
+/** #4928 — an expected date at or before today reads "today" until it turns late. */
+const expectedIsToday = (group: WaitingSaleGroupDTO, now: Date): boolean => {
+  const expected = new Date(group.expectedAt);
+  return sameDay(expected, now) || expected.getTime() < now.getTime();
+};
+
+/** #4928 — the waiting row's timing line (copy table, section 1). */
+export const waitingRowTiming = (
+  group: WaitingSaleGroupDTO,
+  noBank: boolean,
+  now: Date = new Date(),
+): string => {
+  if (noBank) return PAYOUT_STATE_COPY.waiting_for_bank.detail;
+  if (group.late) {
+    return `Was expected ${formatDate(group.expectedAt)}. Running late on our side`;
+  }
+  return expectedIsToday(group, now)
+    ? `Expected today, ${formatDate(new Date(Math.max(Date.parse(group.expectedAt), now.getTime())).toISOString())}`
+    : `Expected ${formatDate(group.expectedAt)}`;
+};
+
+/** #4928 — the hero line when the next money is a waiting group. */
+export const waitingHeroTiming = (
+  group: WaitingSaleGroupDTO,
+  now: Date = new Date(),
+): string => {
+  if (group.late) return "Running late on our side. Nothing for you to do";
+  return expectedIsToday(group, now)
+    ? "Expected today, about a day after the sale"
+    : `Expected ${formatDate(group.expectedAt)}`;
+};
+
+const WaitingRow: React.FC<{ group: WaitingSaleGroupDTO; noBank: boolean }> = ({ group, noBank }) => {
+  const pillLabel = group.late ? PAYOUT_STATE_COPY.late_on_us.label : "Waiting";
+  const tone = group.late ? stateTone("late_on_us") : stateTone("scheduled");
+  const amount = `${group.feeKnown ? "" : "About "}${formatCurrency(group.netCents, group.currency, true)}`;
+  return (
+    <View
+      style={styles.payoutRow}
+      accessible
+      accessibilityLabel={`${group.offeringName}, ${pillLabel}, ${amount}`}
+      testID="payout-waiting-row"
+    >
+      <View style={[styles.stateDot, { backgroundColor: tone.bg }]}>
+        <Icon name="clock" size={16} color={tone.fg} />
+      </View>
+      <View style={styles.payoutText}>
+        <Text style={styles.payoutTitle} numberOfLines={1}>{group.offeringName}</Text>
+        <Text style={styles.payoutMeta} numberOfLines={2}>
+          {group.salesCount} {group.salesCount === 1 ? "sale" : "sales"} · sold {formatDate(group.lastSoldAt)}
+        </Text>
+        <Text style={styles.payoutTiming} numberOfLines={2}>{waitingRowTiming(group, noBank)}</Text>
+      </View>
+      <View style={styles.amountCol}>
+        <Text style={styles.amount} numberOfLines={1}>{amount}</Text>
+        <View style={[styles.statePill, { backgroundColor: tone.bg }]}>
+          <Text style={[styles.statePillText, { color: tone.fg }]}>{pillLabel}</Text>
+        </View>
+      </View>
+    </View>
+  );
+};
+
+interface MoneyMapRow {
+  key: string;
+  label: string;
+  cents: number;
+  tint: string;
+  sub?: string;
+}
+
+/** #4928 — the "Where your sales are" rows; rows at 0 are hidden. */
+export const moneyMapRows = (
+  map: PayoutMoneyMapDTO,
+  waiting: ReadonlyArray<WaitingSaleGroupDTO>,
+): MoneyMapRow[] => {
+  const waitingSalesCount = waiting.reduce((sum, group) => sum + group.salesCount, 0);
+  const lastExpected = waiting.reduce<string | null>(
+    (latest, group) => latest === null || Date.parse(group.expectedAt) > Date.parse(latest) ? group.expectedAt : latest,
+    null,
+  );
+  const rows: MoneyMapRow[] = [
+    { key: "paid", label: "Paid to your bank", cents: map.paidToBankCents, tint: color.success },
+    { key: "onItsWay", label: "On its way", cents: map.onItsWayCents, tint: color.info },
+    {
+      key: "waiting",
+      label: "Waiting to be paid out",
+      cents: map.waitingCents,
+      tint: color.info,
+      sub: waitingSalesCount > 0 && lastExpected !== null
+        ? `${waitingSalesCount} ${waitingSalesCount === 1 ? "sale" : "sales"} · expected by ${formatDate(lastExpected)}`
+        : undefined,
+    },
+    { key: "kept", label: "Kept by you", cents: map.keptByYouCents, tint: color.text3, sub: "Cash and venue-collected sales" },
+    { key: "direct", label: "Paid to you directly, before Mingla payouts", cents: map.paidDirectlyCents, tint: color.text3 },
+    { key: "refunded", label: "Refunded to buyers", cents: map.refundedCents, tint: color.text3 },
+    { key: "fee", label: "Mingla’s 4.5%", cents: map.minglaFeeCents, tint: color.warning },
+    { key: "bank", label: "Bank transfer costs", cents: map.bankCostsCents, tint: color.text3 },
+  ];
+  return rows.filter((row) => row.cents > 0);
+};
+
+/** #4928 Decision 7 — Payments stays in one currency and names the others. */
+export const otherCurrencyLine = (
+  lifetime: Record<string, number>,
+  currency: string | null,
+): string | null => {
+  if (currency === null) return null;
+  const others = Object.entries(lifetime)
+    .filter(([code, cents]) => code !== currency.toUpperCase() && cents > 0)
+    .map(([code, cents]) => `${formatCurrency(cents, code, true)} in ${code}`);
+  return others.length === 0 ? null : `Also sold ${others.join(" and ")}. This page shows ${currency.toUpperCase()}.`;
+};
+
+const WhereYourSalesCard: React.FC<{
+  map: PayoutMoneyMapDTO;
+  waiting: ReadonlyArray<WaitingSaleGroupDTO>;
+  otherLine: string | null;
+}> = ({ map, waiting, otherLine }) => {
+  const rows = moneyMapRows(map, waiting);
+  const total = rows.reduce((sum, row) => sum + row.cents, 0);
+  const money = (cents: number): string => formatCurrency(cents, map.currency, true);
+  return (
+    <GlassCard variant="base" padding={space[4]} testID="payout-money-map">
+      <Text style={styles.eyebrow}>WHERE YOUR SALES ARE</Text>
+      <Text style={styles.mapHead}>
+        {map.refundedCents > 0
+          ? `${money(map.lifetimeCents + map.refundedCents)} paid by buyers`
+          : `${money(map.lifetimeCents)} sold`}
+      </Text>
+      <View style={styles.mapBar}>
+        {rows.map((row) => (
+          <View key={row.key} style={{ flex: total > 0 ? row.cents / total : 0, backgroundColor: row.tint }} />
+        ))}
+      </View>
+      {rows.map((row) => (
+        <View key={row.key} style={styles.mapRow}>
+          <View style={[styles.mapSwatch, { backgroundColor: row.tint }]} />
+          <View style={styles.mapLabelCol}>
+            <Text style={styles.mapLabel}>{row.label}</Text>
+            {row.sub !== undefined ? <Text style={styles.mapSub}>{row.sub}</Text> : null}
+          </View>
+          <Text style={styles.mapValue}>{money(row.cents)}</Text>
+        </View>
+      ))}
+      <View style={styles.mapFoot}>
+        <Text style={styles.mapSub}>
+          {map.refundedCents > 0 ? "Your sales after refunds (as on Home)" : "Your sales (as on Home)"}
+        </Text>
+        <Text style={styles.mapLabel}>{money(map.lifetimeCents)}</Text>
+      </View>
+      {otherLine !== null ? <Text style={styles.body}>{otherLine}</Text> : null}
+    </GlassCard>
+  );
+};
+
 const PayoutRow: React.FC<{
   release: PayoutScreenReleaseDTO;
   onPress: () => void;
@@ -179,6 +342,16 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     [data],
   );
   const next = unpaid[0] ?? null;
+  // #4928 — sales paid but not filed into a payout yet, earliest expected first.
+  const waiting = useMemo(
+    () => [...(data?.waitingSales ?? [])]
+      .sort((left, right) => Date.parse(left.expectedAt) - Date.parse(right.expectedAt)),
+    [data],
+  );
+  const waitingTotalCents = waiting.reduce((sum, group) => sum + group.netCents, 0);
+  const lateWaitingCents = waiting
+    .filter((group) => group.late)
+    .reduce((sum, group) => sum + group.netCents, 0);
   const attention = useMemo(() => {
     const priority: HostPayoutState[] = [
       "paused", "waiting_for_bank", "couldnt_send", "needs_you",
@@ -192,13 +365,15 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     );
     if (debt !== undefined) return { kind: "debt" as const, release: debt };
     const late = unpaid.find((release) => release.hostState === "late_on_us");
-    return late === undefined ? null : { kind: "state" as const, release: late };
-  }, [unpaid]);
+    if (late !== undefined) return { kind: "state" as const, release: late };
+    // #4928 Decision 8 — a waiting sale over 48 h unfiled joins the late banner.
+    return waiting.some((group) => group.late) ? { kind: "lateWaiting" as const } : null;
+  }, [unpaid, waiting]);
   const shownAttention = suppressAttention ? null : attention;
   // #3645: the late banner names everything that is late, not one payout.
   const lateTotalCents = unpaid
     .filter((release) => release.hostState === "late_on_us")
-    .reduce((sum, release) => sum + release.netReleaseCents, 0);
+    .reduce((sum, release) => sum + release.netReleaseCents, 0) + lateWaitingCents;
   const currency = data?.currency ?? data?.releases[0]?.currency ?? null;
 
   if (query.isLoading) {
@@ -227,11 +402,24 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   // #4736 — waiting for a bank: ONE number, every waiting payout summed (the
   // same total Home's to-do shows), and no second "Coming to you" figure.
   const waitingForBank = next?.hostState === "waiting_for_bank";
+  // #4928 — with no unpaid payout, the next money is the earliest waiting group.
+  const nextWaiting = next === null ? waiting[0] ?? null : null;
   const heroAmount = next === null
-    ? 0
+    ? nextWaiting?.netCents ?? 0
     : waitingForBank
-      ? waitingForBankCents(data?.releases ?? [])
+      ? waitingForBankCents(data?.releases ?? []) + waitingTotalCents
       : amountFor(next);
+  const hasSuccessfulPayoutForHero = data?.releases.some((release) => release.hostState === "paid") ?? false;
+  const map = data?.moneyMap ?? null;
+  const cashOnly = (data?.releases.length ?? 0) === 0 && waiting.length === 0 &&
+    map !== null && map.keptByYouCents > 0 && map.paidDirectlyCents === 0;
+  const idleHeroLine = cashOnly
+    ? "Nothing to pay out. Cash sales stay with you."
+    : hasSuccessfulPayoutForHero && unpaid.length === 0
+      ? "You’re all paid up. New sales will appear here."
+      : "New sales will appear here.";
+  const otherLine = otherCurrencyLine(data?.lifetimeSalesCents ?? {}, currency);
+  const showMap = map !== null && map.lifetimeCents + map.refundedCents > 0;
   const latestBank = bankAccountLabel ??
     data?.releases.find((release) => release.bankMask !== null)?.bankMask ?? null;
   const hasSuccessfulPayout = data?.releases.some((release) => release.hostState === "paid") ?? false;
@@ -243,19 +431,21 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
     <GlassCard variant="elevated" padding={space[6]} style={styles.hero}>
       <Text style={styles.eyebrow}>{heroLabel}</Text>
       <Text style={styles.heroAmount}>
-        {renderMoney(heroAmount)}
+        {nextWaiting !== null && !nextWaiting.feeKnown ? "About " : ""}{renderMoney(heroAmount)}
       </Text>
       {next !== null ? (
         <Text style={styles.nextDate}>
           {heroTiming(next)}
         </Text>
-      ) : <Text style={styles.body}>New sales will appear here.</Text>}
+      ) : nextWaiting !== null ? (
+        <Text style={styles.nextDate}>{waitingHeroTiming(nextWaiting)}</Text>
+      ) : <Text style={styles.body}>{idleHeroLine}</Text>}
     </GlassCard>
   );
   const kpiTiles = (
     <View style={[styles.kpis, isWideDesktop ? styles.kpisWideTiles : null]}>
       {waitingForBank ? null : (
-        <KpiTile label="Coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Sold, not sent yet" style={styles.kpi} />
+        <KpiTile label="Total coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Next payout included · after fees" style={styles.kpi} />
       )}
       <KpiTile label="Paid this month" value={renderMoney(data?.paidThisMonthCents ?? 0)} sub="Reached your bank" style={styles.kpi} />
     </View>
@@ -266,15 +456,34 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
       <Text style={styles.learnText}>How payouts work</Text>
     </Pressable>
   );
+  const waitingList = waiting.length > 0 ? (
+    <>
+      <View style={styles.headingRow}>
+        <Text style={styles.eyebrow}>WAITING TO BE PAID OUT</Text>
+        <Text style={styles.eyebrow}>{renderMoney(waitingTotalCents)}</Text>
+      </View>
+      <GlassCard variant="base" padding={0}>
+        {waiting.map((group, index) => (
+          <View key={`${group.eventId ?? group.surface}:${group.surface}:${group.currency}:${group.expectedAt}`} style={index > 0 ? styles.divider : null}>
+            <WaitingRow group={group} noBank={waitingForBank} />
+          </View>
+        ))}
+        <Text style={[styles.payoutTiming, styles.waitingFoot]}>Sales join a payout about a day after they’re paid.</Text>
+      </GlassCard>
+    </>
+  ) : null;
   const payoutsList = (
     <>
+      {waitingList}
       <View style={styles.headingRow}>
         <Text style={styles.eyebrow}>PAYOUTS</Text>
       </View>
       {(data?.releases.length ?? 0) === 0 ? (
         <GlassCard variant="base" padding={space[6]}>
           <Text style={styles.title}>No payouts yet</Text>
-          <Text style={styles.body}>Your first payout will be scheduled about a day after a payment.</Text>
+          <Text style={styles.body}>{cashOnly
+            ? "Cash and venue-collected sales stay with you, so they never become a payout."
+            : "Your first payout will be scheduled about a day after a payment."}</Text>
         </GlassCard>
       ) : (
         <GlassCard variant="base" padding={0}>
@@ -323,6 +532,9 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
       ) : null}
     </GlassCard>
   ) : null;
+  const mapCard = showMap && map !== null
+    ? <WhereYourSalesCard map={map} waiting={waiting} otherLine={otherLine} />
+    : null;
   const csvButton = (
     <Button label="Download payouts CSV" onPress={onDownloadPayouts} variant="secondary" size="md" leadingIcon="chart" fullWidth />
   );
@@ -342,12 +554,12 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
         >
           <Text style={styles.alertTitle}>{shownAttention.kind === "debt"
             ? "Refund after an earlier payout"
-            : shownAttention.release.hostState === "late_on_us"
+            : shownAttention.kind === "lateWaiting" || shownAttention.release.hostState === "late_on_us"
               ? "Your payouts are running late"
               : PAYOUT_STATE_COPY[shownAttention.release.hostState].label}</Text>
           <Text style={styles.body}>{shownAttention.kind === "debt"
             ? `${renderMoney(shownAttention.release.permanentDebtWithheldCents + shownAttention.release.temporaryDebtWithheldCents)} will come out of your next payout.`
-            : shownAttention.release.hostState === "late_on_us"
+            : shownAttention.kind === "lateWaiting" || shownAttention.release.hostState === "late_on_us"
               ? `That’s on us, not you. Your ${renderMoney(lateTotalCents)} is safe and we’ll send it as soon as we can. We’ll tell you when it leaves.`
               : PAYOUT_STATE_COPY[shownAttention.release.hostState].detail}</Text>
           {shownAttention.kind === "state" && (shownAttention.release.hostState === "waiting_for_bank" || shownAttention.release.hostState === "couldnt_send") ? (
@@ -359,7 +571,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
           {shownAttention.kind === "state" && shownAttention.release.hostState === "paused" ? (
             <View style={styles.action}><Button label="Contact support" onPress={onContactSupport} variant="secondary" size="md" /></View>
           ) : null}
-          {shownAttention.kind === "state" && shownAttention.release.hostState === "late_on_us" ? (
+          {shownAttention.kind === "lateWaiting" || (shownAttention.kind === "state" && shownAttention.release.hostState === "late_on_us") ? (
             <View style={styles.action}><Button label="Ask about this payout" onPress={onContactSupport} variant="secondary" size="md" /></View>
           ) : null}
         </GlassCard>
@@ -376,6 +588,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
           main={<View style={styles.container}>{payoutsList}</View>}
           aside={
             <View style={styles.container}>
+              {mapCard}
               {bankCard}
               {csvButton}
               {rateLine}
@@ -384,6 +597,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
         />
       ) : (
         <>
+          {mapCard}
           {rateLine}
           {payoutsList}
           {bankCard}
@@ -434,6 +648,16 @@ const styles = StyleSheet.create({
   statePillText: { fontSize: 11, lineHeight: 14, fontWeight: "700" },
   bankActions: { marginTop: space[4], flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space[2] },
   moreButton: { width: 44, height: 44, borderRadius: radius.full, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.controlOutline },
+  waitingFoot: { paddingHorizontal: space[4], paddingBottom: space[4] },
+  mapHead: { marginTop: space[1], fontSize: 20, lineHeight: 26, fontWeight: "700", color: color.text1 },
+  mapBar: { marginTop: space[3], marginBottom: space[2], height: 8, borderRadius: 4, overflow: "hidden", flexDirection: "row", backgroundColor: color.fill.tile },
+  mapRow: { flexDirection: "row", alignItems: "flex-start", gap: space[2], paddingVertical: space[2] },
+  mapSwatch: { width: 10, height: 10, borderRadius: 5, marginTop: 5 },
+  mapLabelCol: { flex: 1, minWidth: 0 },
+  mapLabel: { fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, fontWeight: "600", color: color.text1 },
+  mapSub: { fontSize: type.caption.fontSize, lineHeight: type.caption.lineHeight, color: color.text3 },
+  mapValue: { fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, fontWeight: "600", color: color.text1 },
+  mapFoot: { marginTop: space[2], paddingTop: space[2], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   bankMenu: { marginTop: space[2], alignSelf: "flex-start", borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.card2 },
 });
 

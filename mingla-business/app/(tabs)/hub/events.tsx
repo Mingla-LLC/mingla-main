@@ -36,7 +36,7 @@ import {
   space,
   type,
 } from "../../../src/constants/designSystem";
-import { DESKTOP_HUB_GRID_COLUMNS } from "../../../src/constants/desktopLayout";
+import { useHubGridColumns } from "../../../src/hooks/useHubGridColumns";
 import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { useBrandOfferingCounts } from "../../../src/hooks/useBrandOfferingCounts";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
@@ -65,6 +65,7 @@ import {
 
 import {
   EventListCard,
+  isHubEventCardType,
   type EventCardStatus,
 } from "../../../src/components/event/EventListCard";
 import { DraftSelectBar } from "../../../src/components/offering/DraftSelectBar";
@@ -171,6 +172,7 @@ export default function EventsTab(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { isWideDesktop } = useResponsiveLayout();
+  const hubGrid = useHubGridColumns();
   const currentBrand = useCurrentBrand();
   useServerDraftsForBrand(currentBrand?.id ?? null);
   const businessEventsQuery = useBusinessEventsForBrand(currentBrand?.id ?? null);
@@ -287,19 +289,25 @@ export default function EventsTab(): React.ReactElement {
   const liveEventEntries = useMemo<
     { event: LiveEvent; status: EventCardStatus }[]
   >(() => {
-    return liveEvents.map((e) => ({ event: e, status: deriveCardStatus(e) }));
+    // #4928 — only rows the card can draw (events and RSVPs). An experience
+    // or trip row would render an empty cell and inflate the "All" count.
+    return liveEvents
+      .filter((e) =>
+        isHubEventCardType((e as { event_type?: string }).event_type),
+      )
+      .map((e) => ({ event: e, status: deriveCardStatus(e) }));
   }, [liveEvents]);
 
   const counts = useMemo<Record<EventFilter, number>>(() => {
     const c: Record<EventFilter, number> = {
-      all: liveEvents.length + drafts.length,
+      all: liveEventEntries.length + drafts.length,
       live: liveEventEntries.filter((e) => e.status === "live").length,
       upcoming: liveEventEntries.filter((e) => e.status === "upcoming").length,
       draft: drafts.length,
       past: liveEventEntries.filter((e) => e.status === "past").length,
     };
     return c;
-  }, [liveEvents.length, drafts.length, liveEventEntries]);
+  }, [drafts.length, liveEventEntries]);
 
   // Default filter: Upcoming (Q-9-12); fallback chain.
   const defaultFilter = useMemo<EventFilter>((): EventFilter => {
@@ -876,13 +884,21 @@ export default function EventsTab(): React.ReactElement {
                 Press and hold a draft to select multiple
               </Text>
             ) : null}
-            <View style={[styles.list, isWideDesktop && styles.desktopListGrid]}>
+            <View
+              onLayout={isWideDesktop ? hubGrid.onLayout : undefined}
+              style={[styles.list, isWideDesktop && styles.desktopListGrid]}
+            >
               {filteredItems.map((item) => {
                 const isDraftRow = item.kind === "draft";
                 return (
                   <View
                     key={item.key}
-                    style={isWideDesktop ? styles.desktopListCell : undefined}
+                    testID="hub-events-cell"
+                    style={
+                      isWideDesktop
+                        ? [styles.desktopListCell, { width: hubGrid.cellWidth }]
+                        : undefined
+                    }
                   >
                     <EventListCard
                       event={item.event}
@@ -1257,11 +1273,14 @@ const styles = StyleSheet.create({
   desktopListGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
+    // #4928 — every cell in a row stretches to the tallest card.
+    alignItems: "stretch",
     gap: 0,
     marginHorizontal: -space[1],
   },
   desktopListCell: {
-    width: `${100 / DESKTOP_HUB_GRID_COLUMNS}%`,
+    // #4928 — the card host fills the cell so a row of mixed cards is level.
+    alignItems: "stretch",
     paddingHorizontal: space[1],
     marginBottom: space[2],
   },

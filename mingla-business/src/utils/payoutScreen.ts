@@ -57,14 +57,52 @@ export interface PayoutScreenReleaseDTO {
   items: PayoutSaleDTO[];
 }
 
+/** #4928 — sales paid but not filed into a payout yet, grouped per event x surface x currency. */
+export interface WaitingSaleGroupDTO {
+  eventId: string | null;
+  surface: string;
+  offeringName: string;
+  currency: string;
+  salesCount: number;
+  grossCents: number;
+  refundedCents: number;
+  disputedCents: number;
+  minglaFeeCents: number;
+  netCents: number;
+  firstSoldAt: string;
+  lastSoldAt: string;
+  expectedAt: string;
+  late: boolean;
+  feeKnown: boolean;
+}
+
+/** #4928 — where every sale in the screen currency is (sums to Home's lifetime figure). */
+export interface PayoutMoneyMapDTO {
+  currency: string;
+  paidToBankCents: number;
+  onItsWayCents: number;
+  waitingCents: number;
+  keptByYouCents: number;
+  paidDirectlyCents: number;
+  refundedCents: number;
+  minglaFeeCents: number;
+  bankCostsCents: number;
+  lifetimeCents: number;
+}
+
 export interface BrandPayoutScreenDTO {
   currency: string | null;
   payoutsPaused: boolean;
   lifetimeSalesCents: Record<string, number>;
   salesThisWeekCents: number;
+  /** #4928 — filed-unpaid net plus waiting (unfiled) net, from the server. */
   comingToYouCents: number;
   paidThisMonthCents: number;
   releases: PayoutScreenReleaseDTO[];
+  /** #4928 — optional: the parser always fills them; empty on an older server. */
+  waitingSales?: WaitingSaleGroupDTO[];
+  waitingCents?: number;
+  moneyMap?: PayoutMoneyMapDTO | null;
 }
 
 export interface PayoutWaterfallMath {
@@ -146,6 +184,63 @@ const LEDGER_STATES: ReadonlySet<PayoutReleaseStatus> = new Set([
   "reanchored",
   "failed",
 ]);
+
+const isoOrNull = (value: unknown): string | null => {
+  const text = stringOrNull(value);
+  return text !== null && !Number.isNaN(Date.parse(text)) ? text : null;
+};
+
+/** #4928 — tolerant: a malformed group is dropped, never the screen. */
+export function parseWaitingSales(raw: unknown): WaitingSaleGroupDTO[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((value): WaitingSaleGroupDTO[] => {
+    if (typeof value !== "object" || value === null) return [];
+    const row = value as Record<string, unknown>;
+    const currency = stringOrNull(row.currency);
+    const firstSoldAt = isoOrNull(row.first_sold_at);
+    const lastSoldAt = isoOrNull(row.last_sold_at);
+    const expectedAt = isoOrNull(row.expected_at);
+    if (currency === null || firstSoldAt === null || lastSoldAt === null || expectedAt === null) {
+      return [];
+    }
+    return [{
+      eventId: stringOrNull(row.event_id),
+      surface: stringOrNull(row.surface) ?? "order",
+      offeringName: stringOrNull(row.offering_name) ?? "Ticket sales",
+      currency,
+      salesCount: cents(row.sales_count),
+      grossCents: cents(row.gross_cents),
+      refundedCents: cents(row.refunded_cents),
+      disputedCents: cents(row.disputed_cents),
+      minglaFeeCents: cents(row.mingla_fee_cents),
+      netCents: cents(row.net_cents),
+      firstSoldAt,
+      lastSoldAt,
+      expectedAt,
+      late: row.late === true,
+      feeKnown: row.fee_known !== false,
+    }];
+  });
+}
+
+export function parseMoneyMap(raw: unknown): PayoutMoneyMapDTO | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const row = raw as Record<string, unknown>;
+  const currency = stringOrNull(row.currency);
+  if (currency === null) return null;
+  return {
+    currency,
+    paidToBankCents: cents(row.paid_to_bank_cents),
+    onItsWayCents: cents(row.on_its_way_cents),
+    waitingCents: cents(row.waiting_cents),
+    keptByYouCents: cents(row.kept_by_you_cents),
+    paidDirectlyCents: cents(row.paid_directly_cents),
+    refundedCents: cents(row.refunded_cents),
+    minglaFeeCents: cents(row.mingla_fee_cents),
+    bankCostsCents: cents(row.bank_costs_cents),
+    lifetimeCents: cents(row.lifetime_cents),
+  };
+}
 
 export function parseBrandPayoutScreen(raw: unknown): BrandPayoutScreenDTO | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -231,6 +326,9 @@ export function parseBrandPayoutScreen(raw: unknown): BrandPayoutScreenDTO | nul
     comingToYouCents: cents(input.coming_to_you_cents),
     paidThisMonthCents: cents(input.paid_this_month_cents),
     releases,
+    waitingSales: parseWaitingSales(input.waiting_sales),
+    waitingCents: cents(input.waiting_cents),
+    moneyMap: parseMoneyMap(input.money_map),
   };
 }
 
@@ -285,4 +383,32 @@ export function waitingForBankCents(
   return releases
     .filter((release) => release.hostState === "waiting_for_bank")
     .reduce((sum, release) => sum + release.netReleaseCents, 0);
+}
+
+/**
+ * #4928 — Home's status line when no payout is filed yet but sales are waiting:
+ * "Next payout expected today" / "Next payout expected Sat 19 Dec". Null when
+ * nothing is waiting. A late group reads "Late, on us".
+ */
+export function waitingPayoutStatus(
+  waitingSales: ReadonlyArray<Pick<WaitingSaleGroupDTO, "expectedAt" | "late">>,
+  now: Date = new Date(),
+): string | null {
+  if (waitingSales.length === 0) return null;
+  if (waitingSales.some((group) => group.late)) return "Late, on us";
+  const first = [...waitingSales].sort(
+    (left, right) => Date.parse(left.expectedAt) - Date.parse(right.expectedAt),
+  )[0];
+  const expected = new Date(first.expectedAt);
+  const today = expected.getTime() <= now.getTime() || (
+    expected.getFullYear() === now.getFullYear() &&
+    expected.getMonth() === now.getMonth() &&
+    expected.getDate() === now.getDate()
+  );
+  if (today) return "Next payout expected today";
+  return `Next payout expected ${new Intl.DateTimeFormat("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  }).format(expected)}`;
 }

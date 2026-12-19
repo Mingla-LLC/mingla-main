@@ -63,21 +63,36 @@ function parse(raw) {
   }
 }
 
-/** The audience a draft stores: only what restoreDraftAudience can read back. */
-export function draftAudienceSnapshot({ audienceMode, filters, selectedRecipient }) {
-  return {
-    audienceMode: audienceMode === "person" ? "person" : "segment",
-    filters: filters && typeof filters === "object" ? { ...filters } : {},
-    selectedRecipient: audienceMode === "person" && selectedRecipient ? selectedRecipient : null,
-  };
+/**
+ * The audience a draft stores: only what restoreDraftAudience can read back (#4959 §8.10). A saved audience or list
+ * by its id (restored by id, counted fresh), one person, or People's filter; never Everyone, never a count tick.
+ * The chosen From (from_key) rides along.
+ */
+export function draftAudienceSnapshot({ selection, chips, fromKey }) {
+  const from_key = typeof fromKey === "string" && fromKey ? fromKey : null;
+  if (selection?.type === "saved" || selection?.type === "list") {
+    return {
+      audienceMode: "audience",
+      base: { kind: selection.type, id: selection.id },
+      chips: Array.isArray(chips) ? chips.map((c) => ({ key: c.key, value: c.value })) : [],
+      from_key,
+    };
+  }
+  if (selection?.type === "person" && selection.recipient) {
+    return { audienceMode: "person", selectedRecipient: selection.recipient, from_key };
+  }
+  if (selection?.type === "people" && selection.filter) {
+    return { audienceMode: "people", people: { ...selection.filter }, from_key };
+  }
+  return { audienceMode: "none", from_key };
 }
 
 /** What a save sends: the composer's state as the table stores it. */
-export function draftPayload({ subject, documentValue, audienceMode, filters, selectedRecipient, status }) {
+export function draftPayload({ subject, documentValue, selection, chips, fromKey, status }) {
   return {
     subject: typeof subject === "string" ? subject.slice(0, 300) : "",
     document: Array.isArray(documentValue) ? documentValue : [],
-    audience: draftAudienceSnapshot({ audienceMode, filters, selectedRecipient }),
+    audience: draftAudienceSnapshot({ selection, chips, fromKey }),
     status: DRAFT_STATUSES.includes(status) ? status : "draft",
   };
 }
@@ -88,19 +103,20 @@ export function draftFingerprint(payload) {
 }
 
 /**
- * The composer state a stored draft opens to. The audience goes through
- * restoreDraftAudience, so a draft never pre-selects an Explorer-reaching
- * audience: that always needs a fresh choice and a count review.
+ * The composer state a stored draft opens to. The audience goes through restoreDraftAudience, so a draft never
+ * pre-selects Everyone, a segment or Leads (nothing chosen instead), and a saved audience comes back only by id,
+ * to be counted again.
  */
-export function composerStateFromDraft(draft, defaultFilters) {
+export function composerStateFromDraft(draft) {
   const audience = draft?.audience && typeof draft.audience === "object" ? draft.audience : {};
-  const restored = restoreDraftAudience(audience, defaultFilters);
+  const restored = restoreDraftAudience(audience);
   return {
     subject: typeof draft?.subject === "string" ? draft.subject : "",
     document: Array.isArray(draft?.document) && draft.document.length ? draft.document : null,
-    audienceMode: restored.audienceMode,
-    filters: restored.filters,
-    selectedRecipient: restored.audienceMode === "person" ? audience.selectedRecipient || null : null,
+    selection: restored.selection,
+    chips: restored.chips,
+    note: restored.note,
+    fromKey: typeof audience.from_key === "string" ? audience.from_key : null,
   };
 }
 
@@ -140,14 +156,15 @@ export function markLegacyDraftMigrated(storage) {
   for (const key of LEGACY_EMAIL_DRAFT_KEYS) safeRemove(storage, key);
 }
 
-/** The payload a legacy local draft is saved as. */
+/** The payload a legacy local draft is saved as (its old audience is not carried over: §8.10). */
 export function legacyDraftPayload(saved) {
+  const restored = restoreDraftAudience({ audienceMode: saved.audienceMode, selectedRecipient: saved.selectedRecipient });
   return draftPayload({
     subject: saved.subject,
     documentValue: saved.document,
-    audienceMode: saved.audienceMode,
-    filters: saved.filters,
-    selectedRecipient: saved.selectedRecipient,
+    selection: restored.selection,
+    chips: [],
+    fromKey: null,
     status: "draft",
   });
 }
@@ -165,9 +182,7 @@ export function writeRecoveryCopy(storage, state) {
     revision: Number.isInteger(state.revision) ? state.revision : null,
     subject: state.subject,
     document: state.documentValue,
-    audienceMode: state.audienceMode,
-    filters: state.filters,
-    selectedRecipient: state.selectedRecipient,
+    audience: draftAudienceSnapshot({ selection: state.selection, chips: state.chips, fromKey: state.fromKey }),
   }));
 }
 

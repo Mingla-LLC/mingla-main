@@ -79,9 +79,23 @@ const isLiveEvent = (
 const COVER_W = 76;
 const COVER_H = 92;
 
+/**
+ * #4928 — the ONE rule for which rows the Hub › Events grid can draw. The card
+ * renders only events and RSVPs (an undefined type is a draft or a legacy
+ * event); trips and experiences have their own surfaces. The Hub filters its
+ * rows with this same predicate so no empty cell is ever left in the grid.
+ */
+export const isHubEventCardType = (
+  eventType: string | null | undefined,
+): boolean =>
+  eventType === undefined ||
+  eventType === null ||
+  eventType === "event" ||
+  eventType === "rsvp";
+
 export const EventListCard: React.FC<EventListCardProps> = (props) => {
   const eventType = (props.event as { event_type?: string }).event_type;
-  if (eventType !== undefined && eventType !== "event" && eventType !== "rsvp") {
+  if (!isHubEventCardType(eventType)) {
     return null;
   }
   return <EventListCardBody {...props} />;
@@ -439,6 +453,8 @@ const StatusPill: React.FC<StatusPillProps> = ({
 const styles = StyleSheet.create({
   host: {
     position: "relative",
+    // #4928 — fills its grid cell so a row of cards is one height.
+    flex: 1,
     // META-ORCH-1002 Sub-1 (S6): opaque frosted fill on Android (the translucent
     // rgba(255,255,255,0.04) let the corner ring show); kit-consistent rgba(20,22,26,0.92).
     // iOS keeps the translucent profileBase. All children are positioned inside host

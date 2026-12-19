@@ -50,7 +50,11 @@ import type {
 import { BrandsYouFollowManageSheet } from "./BrandsYouFollowManageSheet";
 // #3682 wave 3 (#1782) — Friends of followers opt-in (default off).
 import { useFriendsReach } from "../../hooks/useFriendsReach";
-import { FRIENDS_REACH_LABEL, friendsReachHint } from "./friendsReachCopy";
+import {
+  FRIENDS_REACH_LABEL,
+  friendsReachHint,
+  shouldShowFriendsReachSwitch,
+} from "./friendsReachCopy";
 
 // Enable LayoutAnimation on Android
 if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -115,6 +119,15 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   // the store build can carry it dark.
   const friendsReach = useFriendsReach(authUserId, visible);
   const friendsReachOn = friendsReach.state?.extendedEnabled === true;
+  const friendsReachIsDefault = friendsReach.state?.isDefault === true;
+  // Event attendance counts only while the server's default-on switch is live.
+  const friendsReachCountsEvents = friendsReach.state?.defaultOn === true;
+  // #4962: on by default, so the off switch is shown whenever it is on (off
+  // always works); turning it on still needs this build's controls to be live.
+  const showFriendsReach = shouldShowFriendsReachSwitch({
+    controlsLive: friendsReach.controlsLive,
+    extendedEnabled: friendsReachOn,
+  });
   const handleToggleFriendsReach = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     void friendsReach.setEnabled(!friendsReachOn).catch(() => {
@@ -868,7 +881,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                 </View>
               </TouchableOpacity>
 
-              {friendsReach.controlsLive ? (
+              {showFriendsReach ? (
                 <>
                   <View style={styles.rowDivider} />
                   <View
@@ -877,12 +890,18 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   >
                     <View style={styles.rowLabelWrap}>
                       <Text style={styles.rowLabel}>{FRIENDS_REACH_LABEL}</Text>
-                      <Text style={styles.rowHint}>{friendsReachHint(friendsReachOn)}</Text>
+                      <Text style={styles.rowHint}>
+                        {friendsReachHint(friendsReachOn, friendsReachIsDefault, friendsReachCountsEvents)}
+                      </Text>
                     </View>
                     {friendsReach.isSaving ? (
                       <ActivityIndicator size="small" color="#eb7825" />
                     ) : (
-                      <Toggle value={friendsReachOn} onToggle={handleToggleFriendsReach} />
+                      <Toggle
+                        value={friendsReachOn}
+                        onToggle={handleToggleFriendsReach}
+                        disabled={!friendsReachOn && !friendsReach.controlsLive}
+                      />
                     )}
                   </View>
                 </>

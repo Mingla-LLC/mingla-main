@@ -63,20 +63,20 @@ describe("#1774 rendered People state machine",()=>{
   test("server 403 atomically clears cached PII, Groups, actions, and an open Book sheet",()=>{
     render(); const seeAll=tree.root.findAllByType("MockButton").find((node:any)=>node.props.label==="See all"); TR.act(()=>seeAll.props.onPress());
     expect(textOf(tree.toJSON())).toMatch(/BOOK SHEET.*Ada/); forcedKind="forbidden"; update(); const output=textOf(tree.toJSON());
-    expect(output).toContain("You don’t have access to People."); expect(output).not.toMatch(/Ada|ada@example|Buyers|BOOK SHEET|Add person|Your book/);
+    expect(output).toContain("You don’t have access to People."); expect(output).not.toMatch(/Ada|ada@example|Buyers|BOOK SHEET|Add person|Your Book/);
   });
 
   test("pending membership and scanner are terminal forbidden while accepted rank20 renders",()=>{
     role={...role,accepted:false,rank:50}; render(); expect(textOf(tree.toJSON())).toContain("You don’t have access");
     role={...role,accepted:true,rank:10}; update(); expect(textOf(tree.toJSON())).toContain("You don’t have access");
-    role={...role,rank:20}; update(); expect(textOf(tree.toJSON())).toMatch(/Your book.*Ada.*Groups.*Buyers/);
+    role={...role,rank:20}; update(); expect(textOf(tree.toJSON())).toMatch(/Your Book.*Ada.*Groups.*Buyers/);
   });
 
   test("role lookup failure clears cached PII and ends in a terminal privacy-safe state",()=>{
     render(); expect(textOf(tree.toJSON())).toMatch(/Ada.*ada@example\.test.*Buyers/);
     role={...role,isError:true}; update(); const output=textOf(tree.toJSON());
     expect(output).toContain("You don’t have access to People.");
-    expect(output).not.toMatch(/Ada|ada@example|Buyers|Your book|People you can reach/);
+    expect(output).not.toMatch(/Ada|ada@example|Buyers|Your Book|People you can reach/);
     expect(tree.root.findAllByType("MockSkeleton")).toHaveLength(0);
   });
 

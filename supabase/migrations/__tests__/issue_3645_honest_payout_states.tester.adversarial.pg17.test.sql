@@ -133,12 +133,13 @@ BEGIN
     ('3645f000-0000-4000-8000-0000000000d2', '3645f000-0000-4000-8000-0000000000b2', 'tx-t2', 'order', 'paystack', 'ngn',
      now() - interval '8 hours' - interval '1 day', now() - interval '8 hours', 750000, 33750, 0, 716250, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
     ('3645f000-0000-4000-8000-0000000000d3', '3645f000-0000-4000-8000-0000000000b2', 'tx-t3', 'order', 'paystack', 'ngn',
-     now() - interval '7 hours' - interval '1 day', now() - interval '7 hours', 1500000, 67500, 0, 1432500, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
+     now() - interval '10 hours' - interval '1 day', now() - interval '10 hours', 1500000, 67500, 0, 1432500, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
     ('3645f000-0000-4000-8000-0000000000d4', '3645f000-0000-4000-8000-0000000000b2', 'tx-t4', 'order', 'paystack', 'ngn',
-     now() - interval '6 hours' - interval '1 day', now() - interval '6 hours', 750000, 33750, 0, 716250, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
-    -- d5 is due only 1 minute ago: a Mingla-side hold is late from due (no 8h window).
+     now() - interval '11 hours' - interval '1 day', now() - interval '11 hours', 750000, 33750, 0, 716250, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
+    -- [TEST-MOD #4928] d3, d4 and d5 are due 8h+ ago: inside 8h a Paystack
+    -- settlement hold is on_its_way (issue_4928_paystack_settlement_window).
     ('3645f000-0000-4000-8000-0000000000d5', '3645f000-0000-4000-8000-0000000000b2', 'tx-t5', 'order', 'paystack', 'ngn',
-     now() - interval '1 minute' - interval '1 day', now() - interval '1 minute', 750000, 33750, 0, 716250, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
+     now() - interval '12 hours' - interval '1 day', now() - interval '12 hours', 750000, 33750, 0, 716250, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
     -- Harmattan Club: one Paystack float hold.
     ('3645f000-0000-4000-8000-0000000000e1', '3645f000-0000-4000-8000-0000000000b3', 'tx-h1', 'order', 'paystack', 'ngn',
      now() - interval '9 days' - interval '1 day', now() - interval '9 days', 20000, 900, 0, 19100, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling'),
@@ -228,7 +229,7 @@ BEGIN
     'T4 Harmattan is its own episode with its own total');
   PERFORM pg_temp.tx_assert(pg_temp.tx_row('3645f000-0000-4000-8000-0000000000b2',
     '3645f000-0000-4000-8000-0000000000d5')->>'host_state' = 'late_on_us',
-    'T4 a float hold due 1 minute ago is already late (no 8h window)');
+    'T4 a float hold due 12 hours ago is late (past the 8h settlement window)');
   PERFORM pg_temp.tx_assert(NOT EXISTS (SELECT 1 FROM public.brand_payout_late_episodes
     WHERE brand_id = '3645f000-0000-4000-8000-0000000000b1'), 'T5 a provider hold inside its window opens no episode');
   PERFORM pg_temp.tx_assert(NOT EXISTS (SELECT 1 FROM public.brand_payout_late_episodes
@@ -341,7 +342,7 @@ BEGIN
     status, error_message
   ) VALUES
     ('3645f000-0000-4000-8000-0000000000d6', '3645f000-0000-4000-8000-0000000000b2', 'tx-t6', 'order', 'paystack', 'ngn',
-     now() - interval '1 second' - interval '1 day', now() - interval '1 second', 100000, 4500, 0, 95500, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling');
+     now() - interval '8 hours' - interval '1 day', now() - interval '8 hours', 100000, 4500, 0, 95500, 0, 'blocked_balance', 'paystack_balance_below_release_ceiling');
   PERFORM public.sync_brand_payout_late_episodes(now());
   SELECT c.episode_id INTO v_second FROM public.claim_brand_payout_late_notices(200) c
    WHERE c.brand_id = '3645f000-0000-4000-8000-0000000000b2';

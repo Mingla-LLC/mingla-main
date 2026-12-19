@@ -17,6 +17,7 @@
 import { useMemo } from "react";
 
 import { useBrandPayoutLedger } from "./useBrandPayoutLedger";
+import { useBrandPayoutScreen } from "./useBrandPayoutScreen";
 import { majorFromMinor } from "../utils/currency";
 import { summariseOfferingPayoutMoney } from "../utils/brandPayoutVisibilityData";
 
@@ -32,21 +33,31 @@ export function useOfferingPayoutMoney(
 ): OfferingPayoutMoneyMajor | null {
   const ledger = useBrandPayoutLedger(brandId);
   const data = ledger.data;
+  // #4928 — this offering's sales not filed into a payout yet (already cached
+  // by Payments and Home; no new query) count as on their way.
+  const screen = useBrandPayoutScreen(brandId);
+  const waitingSales = screen.data?.waitingSales;
   return useMemo(() => {
     if (data === undefined || offeringId === null) return null;
+    const code = cardCurrency?.trim().toLowerCase();
+    if (code === undefined || code.length === 0) return null;
+    const waitingCents = (waitingSales ?? [])
+      .filter((group) => group.eventId === offeringId && group.currency.toLowerCase() === code)
+      .reduce((sum, group) => sum + group.netCents, 0);
     const money = summariseOfferingPayoutMoney(
       data.releases,
       offeringId,
       data.adjustments,
     );
-    if (money === null) return null;
-    const code = cardCurrency?.trim().toLowerCase();
-    if (code === undefined || code.length === 0 || code !== money.currency) {
-      return null;
+    if (money === null) {
+      return waitingCents > 0
+        ? { paidOutMajor: 0, onItsWayMajor: majorFromMinor(waitingCents, code) }
+        : null;
     }
+    if (code !== money.currency) return null;
     return {
       paidOutMajor: majorFromMinor(money.paidCents, money.currency),
-      onItsWayMajor: majorFromMinor(money.onItsWayCents, money.currency),
+      onItsWayMajor: majorFromMinor(money.onItsWayCents + waitingCents, money.currency),
     };
-  }, [data, offeringId, cardCurrency]);
+  }, [data, offeringId, cardCurrency, waitingSales]);
 }

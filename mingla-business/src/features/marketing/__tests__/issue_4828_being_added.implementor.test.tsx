@@ -146,8 +146,8 @@ describe("#4828 the words", () => {
       "No one here can get email yet. Guests who opted out or have no email are left out.",
     );
     expect(eventBlastsCaption({ ...base, reachableEmail: 2, addingCount: 0 })).toBeNull();
-    expect(eventHeaderCounts("guests", 3, 0, 1)).toBe("3 guests · 0 reachable yet");
-    expect(eventHeaderCounts("guests", 3, 1, 0)).toBe("3 guests · 1 reachable");
+    expect(eventHeaderCounts("guests", 3, 0, 1)).toBe("3 guests · 0 by email so far");
+    expect(eventHeaderCounts("guests", 3, 1, 0)).toBe("3 guests · 1 by email");
   });
 
   test("the audience picker and composer read the same notes", () => {

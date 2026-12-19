@@ -113,6 +113,34 @@ export const getEventTicketsScanned = (orders: OrderRecord[]): number => {
   return ticketIds.size;
 };
 
+/**
+ * The Hub card's sold line, as pure text: "6 / 690", "6 sold · 5 guest list /
+ * 690", "6 sold · 40 per night" or "6 sold". Shared with Home > Recent so a
+ * tile reads exactly like its Hub card (#4928).
+ */
+export const formatEventSoldLabel = ({
+  soldCount,
+  guestListCount,
+  finiteCapacity,
+  perNightCapacity = null,
+}: {
+  soldCount: number;
+  guestListCount: number;
+  finiteCapacity: number | null;
+  perNightCapacity?: number | null;
+}): string => {
+  // issue #3827 — "12 sold · 30 guest list / 100" once anyone is on the list.
+  const guestListFragment =
+    guestListCount > 0 ? ` · ${formatCount(guestListCount)} guest list` : "";
+  return finiteCapacity !== null
+    ? guestListCount > 0
+      ? `${formatCount(soldCount)} sold${guestListFragment} / ${formatCount(finiteCapacity)}`
+      : `${formatCount(soldCount)} / ${formatCount(finiteCapacity)}`
+    : perNightCapacity !== null
+      ? `${formatCount(soldCount)} sold${guestListFragment} · ${formatCount(perNightCapacity)} per night`
+      : `${formatCount(soldCount)} sold${guestListFragment}`;
+};
+
 export const buildEventSalesSummary = ({
   eventId,
   tickets,
@@ -165,23 +193,18 @@ export const buildEventSalesSummary = ({
   const readySoldCount = getEventTicketsSold(readyOrders);
   const readyScannedCount = getEventTicketsScanned(readyOrders);
   const readyGuestListCount = guestListTicketCount(readyOrders);
-  // issue #3827 — "12 sold · 30 guest list / 100" once anyone is on the list.
-  const guestListFragment =
-    readyGuestListCount > 0 ? ` · ${formatCount(readyGuestListCount)} guest list` : "";
   const moneySummary = summarizeEventMoney({
     expectedCurrency: displayCurrency,
     orders: readyOrders,
     doorSales: [],
   });
 
-  const soldLabel =
-    finiteCapacity !== null
-      ? readyGuestListCount > 0
-        ? `${formatCount(readySoldCount)} sold${guestListFragment} / ${formatCount(finiteCapacity)}`
-        : `${formatCount(readySoldCount)} / ${formatCount(finiteCapacity)}`
-      : perNightCapacity !== null
-        ? `${formatCount(readySoldCount)} sold${guestListFragment} · ${formatCount(perNightCapacity)} per night`
-        : `${formatCount(readySoldCount)} sold${guestListFragment}`;
+  const soldLabel = formatEventSoldLabel({
+    soldCount: readySoldCount,
+    guestListCount: readyGuestListCount,
+    finiteCapacity,
+    perNightCapacity,
+  });
   const revenueLabel =
     displayCurrency === null
       ? "—"

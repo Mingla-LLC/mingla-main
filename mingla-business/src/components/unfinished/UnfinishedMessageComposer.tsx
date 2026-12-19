@@ -17,7 +17,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { radius, space, type } from "../../constants/designSystem";
-import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
+import { useHostShellTheme, type HostTheme } from "../../hooks/useHostTheme";
 import { useSendUnfinishedMessage, useUnfinishedMessageQuote } from "../../hooks/useUnfinishedMessage";
 import { newUuid } from "../../lib/secureId";
 import {
@@ -75,7 +75,7 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
   brandName,
   onBack,
 }) => {
-  const theme = useHostTheme();
+  const theme = useHostShellTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   // ONE id per compose session: every try and every continuation reuses it (a replay).
   const [clientRequestId] = useState<string>(() => newUuid());
@@ -417,17 +417,19 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
         </ScrollView>
         {stage === "edit" ? (
           <View style={styles.sticky}>
-            <Pressable
-              onPress={review}
-              accessibilityRole="button"
-              accessibilityLabel="Review and send"
-              style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
-              testID="unfinished-composer-review-button"
-            >
-              <Text style={styles.primaryText} numberOfLines={1}>
-                Review and send
-              </Text>
-            </Pressable>
+            <View style={styles.stickyColumn} testID="unfinished-composer-sticky">
+              <Pressable
+                onPress={review}
+                accessibilityRole="button"
+                accessibilityLabel="Review and send"
+                style={({ pressed }) => [styles.primary, pressed && styles.pressed]}
+                testID="unfinished-composer-review-button"
+              >
+                <Text style={styles.primaryText} numberOfLines={1}>
+                  Review and send
+                </Text>
+              </Pressable>
+            </View>
           </View>
         ) : null}
       </KeyboardAvoidingView>
@@ -435,6 +437,15 @@ export const UnfinishedMessageComposer: React.FC<UnfinishedMessageComposerProps>
     </View>
   );
 };
+
+/**
+ * #4928 polish — one column for every step. The header, the scroll content and the sticky bar's
+ * contents share the same max width and left edge on a wide screen, and every action button
+ * (Review and send, Send now, Keep editing, Done) shares one width, centred in that column
+ * (S4 test P3-4); on a phone they all run full width.
+ */
+const COLUMN = { maxWidth: 720, width: "100%", alignSelf: "center" } as const;
+const ACTION = { alignSelf: "center", maxWidth: 480, width: "100%" } as const;
 
 const makeStyles = (theme: HostTheme) =>
   StyleSheet.create({
@@ -446,12 +457,13 @@ const makeStyles = (theme: HostTheme) =>
       gap: space[2],
       paddingHorizontal: space[4],
       paddingVertical: space[3],
+      ...COLUMN,
     },
     back: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     title: { ...type.h2, color: theme.text1, flex: 1 },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: space[4], padding: space[6] },
     centerText: { ...type.body, color: theme.text2, textAlign: "center" },
-    content: { flexGrow: 1, paddingHorizontal: space[4], paddingBottom: space[10], gap: space[4], maxWidth: 720, width: "100%", alignSelf: "center" },
+    content: { flexGrow: 1, paddingHorizontal: space[4], paddingBottom: space[10], gap: space[4], ...COLUMN },
     audience: {
       padding: space[4],
       gap: space[1],
@@ -516,7 +528,7 @@ const makeStyles = (theme: HostTheme) =>
       borderColor: theme.line,
     },
     reviewText: { ...type.body, color: theme.text1 },
-    resultTitle: { ...type.h2, color: theme.text1, marginTop: space[4] },
+    resultTitle: { ...type.h2, color: theme.text1 },
     sticky: {
       paddingHorizontal: space[4],
       paddingTop: space[3],
@@ -525,6 +537,7 @@ const makeStyles = (theme: HostTheme) =>
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.line,
     },
+    stickyColumn: { ...COLUMN },
     primary: {
       height: 52,
       borderRadius: radius.full,
@@ -533,9 +546,7 @@ const makeStyles = (theme: HostTheme) =>
       justifyContent: "center",
       paddingHorizontal: space[5],
       // Centred in the column on a wide screen (S4 test P3-4); full width on a phone.
-      alignSelf: "center",
-      maxWidth: 480,
-      width: "100%",
+      ...ACTION,
     },
     primaryText: { ...type.body, fontWeight: "600", color: theme.primaryText },
     secondaryButton: {
@@ -547,7 +558,8 @@ const makeStyles = (theme: HostTheme) =>
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: space[5],
-      alignSelf: "stretch",
+      // The same width as the primary button beside it, so the Review card's two buttons match.
+      ...ACTION,
     },
     secondaryButtonText: { ...type.body, fontWeight: "600", color: theme.secondaryText },
     pressed: { opacity: 0.85 },

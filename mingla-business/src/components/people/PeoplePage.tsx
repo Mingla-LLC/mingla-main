@@ -511,8 +511,8 @@ export function PeoplePage(): React.ReactElement {
                 ) : undefined}
               />
               <PeopleBlock
-                title="Your book"
-                caption="People who gave your brand their details."
+                title="Your Book"
+                caption="People who bought, RSVP’d or were added by you."
                 count={
                   book.kind === "success" || book.kind === "refreshing"
                     ? contacts(book.bookTotal)

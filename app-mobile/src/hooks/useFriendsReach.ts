@@ -60,6 +60,7 @@ export function useFriendsReach(
         queryClient.setQueryData<FriendsReachState>(key, {
           ...previous,
           extendedEnabled: next,
+          isDefault: false,
         });
       }
       return { previous };

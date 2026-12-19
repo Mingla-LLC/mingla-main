@@ -26,16 +26,13 @@ import {
 } from "../lib/peopleSegments.js";
 import { JOURNEY_TABS, journeyTabFor, tabFilter } from "../lib/peopleFilter.js";
 import {
-  AUDIENCE_PRESETS,
-  EMPTY_FILTERS,
-  audienceFor,
   audienceSummary,
   audienceFilterWords,
-  choosePreset,
   exclusionReasons,
   isRecipientChosen,
-  presetIsActive,
 } from "../lib/emailAudience.js";
+import { audienceRequest } from "../lib/audienceModel.js";
+import { OLD_BUILDER_NOTE } from "../lib/emailDraftAudience.js";
 import { ticketBuyerTiles } from "../lib/dataRoomAnalytics.js";
 import { restoreDraftAudience } from "../lib/emailDraftAudience.js";
 
@@ -109,28 +106,23 @@ describe("#4226 People: the ticket-buyer tab", () => {
 });
 
 describe("#4226 Email: the Ticket buyers audience", () => {
-  it("offers Ticket buyers as an audience that sets the segment", () => {
-    const preset = AUDIENCE_PRESETS.find((p) => p.id === "ticket_buyers");
-    assert.equal(preset.label, "Ticket buyers");
-    const next = choosePreset(preset, EMPTY_FILTERS);
-    assert.equal(next.audienceMode, "segment");
-    assert.equal(next.filters.userType, "ticket_buyers");
-    assert.equal(next.filters.city, "all");
-    assert.equal(presetIsActive(preset, next.audienceMode, next.filters), true);
-    assert.equal(presetIsActive(AUDIENCE_PRESETS[0], next.audienceMode, next.filters), false, "Hosts is not also pressed");
-    assert.deepEqual(audienceFor("segment", null, { ...next.filters, city: "Lagos", appStatus: "ticket_buyer_no_app" }), {
-      mode: "segment",
-      filters: { ...next.filters, city: "Lagos", appStatus: "ticket_buyer_no_app" },
+  // [TEST-MOD-APPROVED #4959] The preset tabs are gone (spec §8): ticket buyers are the built-in play
+  // "Ticket buyers, no account", and the upcoming-ticket group is that play plus "Upcoming ticket" (§13).
+  it("offers Ticket buyers as a built-in play, narrowed by Upcoming ticket", () => {
+    const seed = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20290302004959_issue_4959_email_audiences.sql"), "utf8");
+    assert.match(seed, /'Ticket buyers, no account',[\s\S]*?'\{"track":"no_account_buyers"\}'/);
+    const base = { type: "saved", id: "49590000-0000-4000-b000-000000000009", revision: 1 };
+    assert.deepEqual(audienceRequest(base, [{ key: "upcoming_ticket", value: "yes" }]), {
+      mode: "audience",
+      base: { kind: "saved", id: base.id, revision: 1 },
+      rules: [{ upcoming_ticket: "yes" }],
     });
-    assert.equal(audienceSummary("segment", next.filters, { will_receive: 249 }), "249 ticket buyers");
+    assert.equal(audienceSummary("audience", {}, { will_receive: 249 }), "249 people");
   });
 
   it("addresses one buyer with no account by email", () => {
-    assert.deepEqual(audienceFor("person", { profile_id: null, email: "ada@example.org" }, EMPTY_FILTERS), {
-      mode: "person",
-      email: "ada@example.org",
-    });
-    assert.deepEqual(audienceFor("person", { profile_id: "u1", email: "x@y.z" }, EMPTY_FILTERS), { mode: "person", profileId: "u1" });
+    assert.deepEqual(audienceRequest({ type: "person", recipient: { profile_id: "u1", email: "x@y.z" } }), { mode: "person", profileId: "u1" });
+    assert.deepEqual(audienceRequest({ type: "person", recipient: { profile_id: null, email: "ada@example.org" } }), { mode: "person", email: "ada@example.org" });
     assert.equal(isRecipientChosen({ profile_id: null, email: "ada@example.org" }), true);
     assert.equal(isRecipientChosen(null), false);
   });
@@ -150,21 +142,25 @@ describe("#4226 Email: the Ticket buyers audience", () => {
     );
   });
 
-  it("a saved Ticket buyers draft still restores as Hosts (never pre-selects marketing)", () => {
-    const restored = restoreDraftAudience({ audienceMode: "segment", filters: { ...EMPTY_FILTERS, userType: "ticket_buyers" } }, EMPTY_FILTERS);
-    assert.equal(restored.filters.userType, "host");
+  it("a saved Ticket buyers draft restores with nothing chosen (never pre-selects marketing)", () => {
+    const restored = restoreDraftAudience({ audienceMode: "segment", filters: { userType: "ticket_buyers" } });
+    assert.equal(restored.selection, null);
+    assert.equal(restored.note, OLD_BUILDER_NOTE);
   });
 
+  // [TEST-MOD-APPROVED #4959] The preset tabs and segment grid are gone (spec §8): ticket buyers are the built-in
+  // play and "+ Add filter" (Brand bought from, Upcoming ticket); the reasons live in the (why) popover and review.
   it("the composer renders the audience, the filters and the reasons", () => {
     const composer = read("components/email/EmailComposer.jsx");
-    assert.match(composer, /AUDIENCE_PRESETS\.map/);
-    for (const label of ["App status", "Event city", "Bought tickets", "Brand bought from"]) {
-      assert.match(composer, new RegExp(`label="${label}"`), `filter ${label}`);
-    }
-    assert.match(composer, /<option value="ticket_buyers">Ticket buyers<\/option>/);
-    assert.match(composer, /leftOut\.map/);
+    const row = read("components/email/AudienceRow.jsx");
+    const model = read("lib/audienceModel.js");
+    assert.match(composer, /<AudienceRow/);
+    assert.match(model, /label: "Brand bought from"/);
+    assert.match(model, /label: "Upcoming ticket"/);
+    assert.match(row, /reasons\.map/);
+    assert.match(model, /Didn't agree to marketing/);
     assert.match(composer, /Didn't agree to marketing/);
-    assert.match(composer, /isRecipientChosen\(selectedRecipient\)/);
+    assert.match(composer, /isRecipientChosen\(selection\.recipient\)/);
     assert.doesNotMatch(composer, /!selectedRecipient\?\.profile_id/, "a no-account buyer is a valid choice");
   });
 });

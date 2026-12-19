@@ -15,6 +15,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import {
+  addedAndSelectedBanner,
   applyWizardInvitePeopleEdits,
   EMPTY_WIZARD_INVITE_SOURCES,
   effectiveWizardInviteChannels,
@@ -69,8 +70,7 @@ export const EMPTY_BOOK_TITLE = "Your Book is empty";
 export const EMPTY_BOOK_BODY_PHONE = "Pick people from your phone. They're saved to Your Book and selected here.";
 export const EMPTY_BOOK_BODY_WEB = "Upload a CSV of people you know. They're saved to Your Book and selected here.";
 export const PHONE_CONTACTS_IN_APP = "Phone contacts are in the Mingla Host app.";
-export const addedAndSelectedBanner = (n: number): string =>
-  `${n} ${n === 1 ? "person" : "people"} added to Your Book and selected.`;
+export { addedAndSelectedBanner };
 export { canTextMoreLine, overTextLimit, splitChannelsForTextLimit, textsLeftLine } from "./ContactImportSheet";
 
 /**
@@ -177,8 +177,8 @@ export function followersOutsideBook(
   return summary.counts.followers;
 }
 
-/** #4273 — Friends of followers is live but nobody has opted in yet. */
-export const FRIENDS_OF_FOLLOWERS_EMPTY = "0 so far · grows as guests opt in";
+/** #4273 / #4962 — Friends of followers is live but has nobody in it yet (it is on by default now). */
+export const FRIENDS_OF_FOLLOWERS_EMPTY = "This grows as more people follow you.";
 
 /** Copy shared with the Blast audience picker for the same server state. */
 export const FRIENDS_OF_FOLLOWERS_UNAVAILABLE =
@@ -212,7 +212,7 @@ export function friendsOfFollowersRowAvailability(input: {
   if (input.summary.availability.extended.state === "ready" && input.summary.counts.extended === 0) {
     return { available: false, detail: FRIENDS_OF_FOLLOWERS_EMPTY };
   }
-  return { available: true, detail: "Friends of your followers who chose to hear from brands" };
+  return { available: true, detail: "Their friends, and people who came to your events" };
 }
 
 export function InvitePeopleStep({

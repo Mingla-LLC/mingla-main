@@ -13,6 +13,7 @@ export {
 } from "../utils/businessRecentPointerMerge";
 export type {
   BusinessRecentEntityType,
+  BusinessRecentMetrics,
   BusinessRecentPointer,
 } from "./businessRecentTypes";
 

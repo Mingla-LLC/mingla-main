@@ -27,6 +27,11 @@ import { LoadError } from "../components/ui/LoadError";
 import { EntityListView } from "../components/entity/EntityListView";
 import { PersonDrawer } from "../components/people/PersonDrawer";
 import { PeopleConsolePage } from "./PeopleConsolePage";
+import { PlaySheet } from "../components/email/PlaySheet";
+import { callEdgeFunction } from "../services/adminSendEmailService";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+import { isFullAdmin } from "../lib/access";
 import { getPeopleFacets, getPeopleFilterCounts, listPeopleByFilter } from "../services/peopleService";
 import { personDisplayName } from "../lib/peopleSegments";
 import {
@@ -204,6 +209,11 @@ export function PeoplePage() {
   const [facetsVersion, setFacetsVersion] = useState(0);
   const [visible, setVisible] = useState({ total: null, search: "" });
   const [emailReach, setEmailReach] = useState(null);
+  // #4959 §8.8: "Save as play" (admins) opens the play sheet with this filter as its one rule.
+  const { access } = useAuth();
+  const { addToast } = useToast();
+  const canSavePlay = isFullAdmin(access);
+  const [playSheetOpen, setPlaySheetOpen] = useState(false);
 
   useEffect(() => {
     const sync = () => setRoute(readHash());
@@ -320,6 +330,12 @@ export function PeoplePage() {
         title="People"
         description="Everyone Mingla can reach, by where they are in their journey. Staff and test accounts are left out of every count except their own tab."
         actions={
+          <span className="flex flex-wrap items-center gap-2">
+          {canSavePlay && (
+            <Button variant="secondary" onClick={() => setPlaySheetOpen(true)} disabled={!Object.keys(cleanFilter(emailFilter)).length}>
+              Save as play
+            </Button>
+          )}
           <a
             href={emailHrefFor(emailFilter)}
             aria-disabled={!emailCount}
@@ -332,8 +348,29 @@ export function PeoplePage() {
               ? "Email these people"
               : `Email these ${emailCount.toLocaleString()} ${emailCount === 1 ? "person" : "people"}${emailReach === null ? "" : ` · ${Math.min(emailReach, emailCount).toLocaleString()} can receive`}`}
           </a>
+          </span>
         }
       />
+
+      {playSheetOpen && (
+        <PlaySheet
+          open
+          mode="new"
+          kind="play"
+          prefillChips={Object.entries(cleanFilter(emailFilter)).map(([key, value]) => ({ key, value }))}
+          callEdgeFunction={callEdgeFunction}
+          facets={facets}
+          onClose={() => setPlaySheetOpen(false)}
+          onSaved={() => {
+            setPlaySheetOpen(false);
+            addToast({
+              variant: "success",
+              title: "Saved. It's in the Email picker.",
+              action: { label: "Open Email", onClick: () => { window.location.hash = "#/email"; } },
+            });
+          }}
+        />
+      )}
 
       {countsError && <LoadError title="Couldn't load the people counts" message={countsError} onRetry={loadTabCounts} />}
 

@@ -18,7 +18,8 @@
  *     (trailing; the first change is applied within that window).
  *   - A flush invalidates the account's brand list, each touched brand's
  *     detail with `exact: true` (so the nested readiness reads are NOT
- *     reloaded by an order change) and each touched event's orders. Every
+ *     reloaded by an order change), each touched brand's payout screen
+ *     (#4928 lifetime revenue, `exact: true`) and each touched event's orders. Every
  *     invalidate passes `cancelRefetch: false`, so an in-flight read is never
  *     cancelled and restarted.
  *
@@ -30,6 +31,7 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { brandKeys } from "../hooks/brandKeys";
+import { businessRecentKeys } from "../services/businessRecentKeys";
 import { reportNonFatal } from "../diagnostics/reportNonFatal";
 
 /** At most one flush per this window per account (SC-2). */
@@ -142,6 +144,20 @@ const flush = (entry: FeedEntry): void => {
       // change must not reload the setup checklist (SC-3).
       void qc.invalidateQueries(
         { queryKey: brandKeys.detail(brandId), exact: true },
+        { cancelRefetch: false },
+      );
+      // #4928 — Home's lifetime revenue (brand_get_payout_screen) counts a
+      // sale the moment it is paid, so an order change refreshes it too.
+      void qc.invalidateQueries(
+        { queryKey: brandKeys.payoutScreen(brandId), exact: true },
+        { cancelRefetch: false },
+      );
+    }
+    for (const brandId of brandIds) {
+      // #4928 — Home > Recent tiles carry each item's sales; refresh the
+      // touched brand's pages (prefix match covers every page and cursor).
+      void qc.invalidateQueries(
+        { queryKey: businessRecentKeys.pages(entry.accountId, brandId) },
         { cancelRefetch: false },
       );
     }
