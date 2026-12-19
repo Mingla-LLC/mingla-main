@@ -524,8 +524,8 @@ describe("#3802 P-8: source contracts", () => {
       // crm_record_move_stage sender (one pipeline of a card); the crm_4847_* data moves are named apart.
       "crm_record_move_stage",
       "crm_alert_clear",
-      "crm_board_list",
-      // [TEST-MOD #4943] the board reads in pages and asks for a change stamp between full reads.
+      // [TEST-MOD #4943] the board reads in pages (crm_board_list is no longer called by a screen) and asks for
+      // its change stamp.
       "crm_board_page",
       "crm_board_stamp",
       "crm_call_link",

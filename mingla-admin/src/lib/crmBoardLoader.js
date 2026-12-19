@@ -1,33 +1,39 @@
-// Issue #4943 (A2): the Hosts / Creators board loads in pages and reloads only when something changed.
+// Issue #4943 (A2): the Hosts / Creators board loads in pages and reloads only when the board changed.
 //
-// createBoardLoader({ page, stamp, whole, now }) returns load(pipeline):
-//   - First load, or a full refresh due (every FULL_RELOAD_MS): read crm_board_page in pages of PAGE_SIZE,
-//     following `next`, up to MAX_CARDS, and return the same shape crm_board_list always returned
-//     ({ pipeline, records, total, truncated, today }).
-//   - Otherwise ask crm_board_stamp first. Same stamp as the last load: return the cards already on screen
-//     (the same object, no board read). A new stamp: read the board again.
-//   - After a reload caused by a new stamp, the next call reloads once more ("settle"): the stamp moves the
-//     moment a writer asks for it, a little before its rows are committed, so one more read covers a write
-//     that was still landing.
-//   - crm_board_page not deployed yet (token not_ready): fall back to crm_board_list for that pipeline.
+// createBoardLoader({ page, stamp }) returns load(pipeline):
+//   - First load: read crm_board_page in pages of PAGE_SIZE, following `next`, up to MAX_CARDS, and return the
+//     shape crm_board_list always returned ({ pipeline, records, total, truncated, today }).
+//   - Later loads: ask crm_board_stamp. The stamp changes exactly when a committed write reaches any input of the
+//     board (or the day changes), so the same stamp returns the cards already on screen (the same object, no board
+//     read) and a new stamp reads the board again.
+//   - Each page carries the stamp of its own snapshot. When a write lands between two pages, the pages disagree;
+//     the board is read again from the start until they agree. After MAX_ATTEMPTS the read is refused (error
+//     token board_busy) and nothing is cached, so the next call reads again.
 //
-// Every caller of crm.fetchBoard (Pipeline, Grading, Automations) shares one cache per pipeline, so a stamp
-// that moved reloads once for all of them.
+// Every caller of crm.fetchBoard (Pipeline, Grading, Automations) shares one cache per pipeline.
 
 export const PAGE_SIZE = 500;
 export const MAX_CARDS = 5000;
-export const FULL_RELOAD_MS = 10 * 60_000;
+export const MAX_ATTEMPTS = 3;
 
-export function createBoardLoader({ page, stamp, whole, now = () => Date.now() }) {
-  const cache = new Map(); // pipeline -> { stamp, data, at, settle, paged }
+export class BoardBusyError extends Error {
+  constructor() {
+    super("");
+    this.name = "BoardBusyError";
+    this.token = "board_busy";
+  }
+}
+
+export function createBoardLoader({ page, stamp }) {
+  const cache = new Map(); // pipeline -> { stamp, data }
   const inflight = new Map();
 
-  async function readPaged(pipeline) {
+  async function readOnce(pipeline) {
     const records = [];
-    const seen = new Set();
     let first = null;
+    let consistent = true;
     let after = null;
-    for (let i = 0; i < Math.ceil(MAX_CARDS / PAGE_SIZE) + 1; i += 1) {
+    for (;;) {
       const res = await page({
         p_pipeline: pipeline,
         p_limit: PAGE_SIZE,
@@ -35,42 +41,38 @@ export function createBoardLoader({ page, stamp, whole, now = () => Date.now() }
         p_after_id: after ? after.id : null,
       });
       if (!first) first = res;
-      for (const r of res?.records || []) {
-        // A card edited while the pages were read can move; never show it twice.
-        if (r && !seen.has(r.id) && records.length < MAX_CARDS) { seen.add(r.id); records.push(r); }
+      else if (res.stamp !== first.stamp) { consistent = false; break; }
+      for (const r of res.records) {
+        if (records.length < MAX_CARDS) records.push(r);
       }
-      const next = res?.next;
-      if (!next || !next.id || records.length >= MAX_CARDS) break;
-      after = next;
+      if (!res.next || records.length >= MAX_CARDS) break;
+      after = res.next;
     }
-    const total = Number(first?.total) || records.length;
     return {
-      stamp: first?.stamp ?? null,
-      data: { pipeline, records, total, truncated: total > MAX_CARDS, today: first?.today ?? null },
+      consistent,
+      stamp: first.stamp,
+      data: { pipeline, records, total: first.total, truncated: first.truncated, today: first.today },
     };
   }
 
-  async function reload(pipeline, { settle }) {
-    try {
-      const { stamp: s, data } = await readPaged(pipeline);
-      cache.set(pipeline, { stamp: s, data, at: now(), settle, paged: true });
-      return data;
-    } catch (err) {
-      if (err?.token !== "not_ready") throw err;
-      const data = await whole(pipeline);
-      cache.set(pipeline, { stamp: null, data, at: now(), settle: false, paged: false });
-      return data;
+  async function reload(pipeline) {
+    for (let i = 0; i < MAX_ATTEMPTS; i += 1) {
+      const read = await readOnce(pipeline);
+      if (read.consistent) {
+        cache.set(pipeline, { stamp: read.stamp, data: read.data });
+        return read.data;
+      }
     }
+    cache.delete(pipeline);
+    throw new BoardBusyError();
   }
 
   async function loadOnce(pipeline) {
     const hit = cache.get(pipeline);
-    if (!hit || !hit.paged || hit.settle || now() - hit.at >= FULL_RELOAD_MS || hit.stamp == null) {
-      return reload(pipeline, { settle: false });
-    }
+    if (!hit) return reload(pipeline);
     const current = await stamp();
-    if (current != null && String(current) === String(hit.stamp)) return hit.data;
-    return reload(pipeline, { settle: true });
+    if (current === hit.stamp) return hit.data;
+    return reload(pipeline);
   }
 
   function load(pipeline) {
@@ -81,6 +83,5 @@ export function createBoardLoader({ page, stamp, whole, now = () => Date.now() }
     return p;
   }
 
-  load.forget = (pipeline) => { if (pipeline) cache.delete(pipeline); else cache.clear(); };
   return load;
 }

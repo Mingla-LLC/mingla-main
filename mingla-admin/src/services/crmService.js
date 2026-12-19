@@ -323,13 +323,11 @@ export function configureSweep(mode, reportCardId = null) {
 export function fetchNextUp(scope = "mine", owner = null) {
   return call(() => supabase.rpc("work_next_up", { p_owner: owner, p_scope: scope }));
 }
-// #4943: the board reads in pages (crm_board_page) and, between full reads, asks
+// #4943: the board reads in pages (crm_board_page) and, once loaded, asks
 // crm_board_stamp whether anything changed; unchanged, the cards on screen stay.
-// crm_board_list stays the fallback until the paged read is deployed.
 const loadBoard = createBoardLoader({
   page: (args) => call(() => supabase.rpc("crm_board_page", args)),
   stamp: () => call(() => supabase.rpc("crm_board_stamp")),
-  whole: (pipeline) => call(() => supabase.rpc("crm_board_list", { p_pipeline: pipeline })),
 });
 export function fetchBoard(pipeline) {
   return loadBoard(pipeline);

@@ -737,8 +737,7 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "content_calendar_undo",
       "crm_alert_clear",
       "crm_beta_lead_to_host",
-      "crm_board_list",
-      // [TEST-MOD #4943] the board read in pages and its change stamp (person screens only).
+      // [TEST-MOD #4943] the board read in pages and its change stamp replace crm_board_list on screen (person-only).
       "crm_board_page",
       "crm_board_stamp",
       "crm_cadence_sweep_configure",

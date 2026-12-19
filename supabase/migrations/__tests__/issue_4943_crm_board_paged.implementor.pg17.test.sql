@@ -13,7 +13,9 @@
 --   PARITY    crm_board_list('hosts' / 'creators')->'records' equals the old M47 body run inline, key for key.
 --   PAGES     crm_board_page with limit 3 walks the whole board with ties on updated_at: same ids, same order, no
 --             repeats, last page has next = null; a half cursor is refused.
---   STAMP     unchanged by reads; moves on a card update, an owner insert, an activity insert, a stage move.
+--   STAMP     '<revision>:<today>'; unchanged by reads and by writes outside its inputs; moves on a write to each
+--             input (cards, pipeline rows, owners, ICPs, activity, stages, city name, profile name, brand and place
+--             renames through the business line); every input carries a deferred bump and a truncate bump.
 --   ACCESS    anon cannot call the new readers; a signed-in person without CRM access is refused; the helpers are
 --             the server's only.
 --   SIBLINGS  crm_calls_recordings_due skips the storage sum with nothing waiting and keeps its answer with a call
@@ -323,30 +325,76 @@ end;
 $t$;
 
 -- ───────────────────────────── STAMP ─────────────────────────────
-do $t$
-declare s0 bigint; s1 bigint;
+-- The bump is a deferred constraint trigger (it runs at commit). This suite is one transaction that rolls back,
+-- so it switches the triggers to immediate and clears the once-per-transaction flag before each write.
+set constraints all immediate;
+create function pg_temp.stamp() returns text language sql as $fn$
+  select pg_temp.as_('tao', 'select public.crm_board_stamp()') $fn$;
+-- Runs p_sql as the server and says whether the stamp moved.
+create function pg_temp.moves(p_sql text) returns text
+language plpgsql as $fn$
+declare s0 text; s1 text;
 begin
-  s0 := pg_temp.as_('tao', 'select public.crm_board_stamp()')::bigint;
-  perform pg_temp.as_('tao', $q$select public.crm_board_list('hosts')::text$q$);
-  perform pg_temp.as_('tao', $q$select public.crm_board_page('hosts', 2)::text$q$);
-  perform pg_temp.chk('STAMP', 'reads do not move the stamp', pg_temp.as_('tao', 'select public.crm_board_stamp()'), s0::text);
-  update public.crm_records set next_action = 'Call back A24' where id = pg_temp.id('tie1');
-  s1 := pg_temp.as_('tao', 'select public.crm_board_stamp()')::bigint;
-  perform pg_temp.chk('STAMP', 'a card update moves it', (s1 > s0)::text, 'true');
-  s0 := s1;
-  insert into public.crm_record_owners (record_id, owner_email, added_by) values (pg_temp.id('tie4'), 'tao.a24943@test.local', 'seth.a24943@test.local');
-  s1 := pg_temp.as_('tao', 'select public.crm_board_stamp()')::bigint;
-  perform pg_temp.chk('STAMP', 'an owner added moves it', (s1 > s0)::text, 'true');
-  s0 := s1;
-  insert into public.crm_activity (record_id, kind, actor_email, body) values (pg_temp.id('tie5'), 'note', 'tao.a24943@test.local', 'Stamp note A24');
-  s1 := pg_temp.as_('tao', 'select public.crm_board_stamp()')::bigint;
-  perform pg_temp.chk('STAMP', 'an activity added moves it', (s1 > s0)::text, 'true');
-  s0 := s1;
-  update public.crm_record_pipelines set call_tries = call_tries + 1 where record_id = pg_temp.id('tie6');
-  s1 := pg_temp.as_('tao', 'select public.crm_board_stamp()')::bigint;
-  perform pg_temp.chk('STAMP', 'a pipeline row change moves it', (s1 > s0)::text, 'true');
-  perform pg_temp.chk('STAMP', 'the page reports the same stamp',
-    pg_temp.as_('tao', $q$select public.crm_board_page('hosts', 1)->>'stamp'$q$), s1::text);
+  perform set_config('mingla.crm_4943_board_bumped', '', true);
+  s0 := pg_temp.stamp();
+  execute p_sql;
+  s1 := pg_temp.stamp();
+  perform set_config('mingla.crm_4943_board_bumped', '', true);
+  return case when s0 like 'ERR:%' or s1 like 'ERR:%' then s0 || ' / ' || s1 else (s1 <> s0)::text end;
+end;
+$fn$;
+
+do $t$
+declare v_city uuid := gen_random_uuid(); v_brand uuid := gen_random_uuid(); v_place uuid := gen_random_uuid(); v_card uuid;
+begin
+  perform pg_temp.chk('STAMP', 'the stamp is <revision>:<ops today>',
+    (pg_temp.stamp() ~ ('^[0-9]+:' || public.ops_today(NULL)::text || '$'))::text, 'true');
+  perform pg_temp.chk('STAMP', 'reads do not move it',
+    pg_temp.moves($q$select pg_temp.as_('tao', 'select public.crm_board_list(''hosts'')::text') || pg_temp.as_('tao', 'select public.crm_board_page(''hosts'', 2)::text')$q$), 'false');
+  perform pg_temp.chk('STAMP', 'a write outside the board''s inputs does not move it',
+    pg_temp.moves($q$insert into public.crm_calls (provider, provider_call_id, direction, started_at, answered) values ('pressone', 'a24943-stamp-neg', 'outbound', now(), false)$q$), 'false');
+
+  -- crm_records: every card field, archive and delete.
+  perform pg_temp.chk('STAMP', 'crm_records: a card field', pg_temp.moves(format($q$update public.crm_records set next_action = 'Call back A24' where id = %L$q$, pg_temp.id('tie1'))), 'true');
+  perform pg_temp.chk('STAMP', 'crm_records: a new card', pg_temp.moves($q$select pg_temp.card('stampnew', 'hosts', 'Stamp New A24', null, now())$q$), 'true');
+  perform pg_temp.chk('STAMP', 'crm_records: a card deleted', pg_temp.moves(format($q$update public.crm_records set deleted_at = now(), deleted_by = 'a24943@usemingla.com' where id = %L$q$, pg_temp.id('stampnew'))), 'true');
+  -- crm_record_pipelines, crm_record_owners, crm_record_icps, crm_activity, crm_stages.
+  perform pg_temp.chk('STAMP', 'crm_record_pipelines: a pipeline row', pg_temp.moves(format($q$update public.crm_record_pipelines set call_tries = call_tries + 1 where record_id = %L$q$, pg_temp.id('tie6'))), 'true');
+  perform pg_temp.chk('STAMP', 'crm_record_owners: an owner added', pg_temp.moves(format($q$insert into public.crm_record_owners (record_id, owner_email, added_by) values (%L, 'tao.a24943@test.local', 'seth.a24943@test.local')$q$, pg_temp.id('tie4'))), 'true');
+  perform pg_temp.chk('STAMP', 'crm_record_owners: an owner removed', pg_temp.moves(format($q$delete from public.crm_record_owners where record_id = %L$q$, pg_temp.id('tie4'))), 'true');
+  perform pg_temp.chk('STAMP', 'crm_record_icps: an ICP', pg_temp.moves(format($q$insert into public.crm_record_icps (record_id, pipeline, icp, is_main, added_by) values (%L, 'hosts', 'restaurant_bar', true, 'seth.a24943@test.local')$q$, pg_temp.id('tie5'))), 'true');
+  perform pg_temp.chk('STAMP', 'crm_activity: a note', pg_temp.moves(format($q$insert into public.crm_activity (record_id, kind, actor_email, body) values (%L, 'note', 'tao.a24943@test.local', 'Stamp note A24')$q$, pg_temp.id('tie5'))), 'true');
+  perform pg_temp.chk('STAMP', 'crm_stages: a stage label', pg_temp.moves($q$update public.crm_stages set label = label || '' where pipeline = 'hosts' and id = 'contacted'$q$), 'true');
+  -- seeding_cities: the city and country a card shows; its seeding status is not a board input.
+  perform pg_temp.chk('STAMP', 'seeding_cities: a city added', pg_temp.moves(format($q$insert into public.seeding_cities (id, google_place_id, name, country, country_code, center_lat, center_lng, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng) values (%L, 'a24943-city', 'Stamp City A24', 'Nigeria', 'NG', 6.5, 3.4, 6.4, 3.3, 6.6, 3.5)$q$, v_city)), 'true');
+  update public.crm_records set region_id = v_city where id = pg_temp.id('tie1');
+  perform pg_temp.chk('STAMP', 'seeding_cities: a city renamed', pg_temp.moves(format($q$update public.seeding_cities set name = 'Stamp City Renamed A24' where id = %L$q$, v_city)), 'true');
+  perform pg_temp.chk('STAMP', 'seeding_cities: a status change is not an input', pg_temp.moves(format($q$update public.seeding_cities set updated_at = updated_at + interval '1 second' where id = %L$q$, v_city)), 'false');
+  -- ops_team_profiles: owner and author names.
+  perform pg_temp.chk('STAMP', 'ops_team_profiles: a profile added', pg_temp.moves($q$insert into public.ops_team_profiles (email, display_name, updated_by) values ('tao.a24943@test.local', 'Tao A24', 'seth.a24943@test.local')$q$), 'true');
+  perform pg_temp.chk('STAMP', 'ops_team_profiles: a name changed', pg_temp.moves($q$update public.ops_team_profiles set display_name = 'Taofeek A24' where email = 'tao.a24943@test.local'$q$), 'true');
+  perform pg_temp.chk('STAMP', 'ops_team_profiles: another column is not an input', pg_temp.moves($q$update public.ops_team_profiles set github_login = 'a24943' where email = 'tao.a24943@test.local'$q$), 'false');
+  -- brands and place_pool reach the board through the stored business line.
+  set local session_replication_role = replica;
+  insert into public.brands (id, account_id, name, slug, city, contact_email, contact_phone) values
+    (v_brand, gen_random_uuid(), 'Harmattan Stamp A24', 'a24943-stamp-' || left(md5(v_brand::text), 6), 'Lagos', 'stamp.a24943@test.local', null);
+  insert into public.place_pool (id, name, lat, lng, city, is_active) values (v_place, 'Lantern Stamp Place A24', 6.45, 3.39, 'Lagos', true);
+  set local session_replication_role = origin;
+  v_card := pg_temp.card('stampbrand', 'hosts', 'Stamp Brand Card A24', null, now());
+  update public.crm_records set brand_id = v_brand where id = v_card;
+  perform pg_temp.card('stampplace', 'hosts', 'Stamp Place Card A24', null, now());
+  update public.crm_records set place_id = v_place where id = pg_temp.id('stampplace');
+  perform pg_temp.chk('STAMP', 'brands: a rename moves it (through the business line)', pg_temp.moves(format($q$update public.brands set name = 'Harmattan Stamp Renamed A24' where id = %L$q$, v_brand)), 'true');
+  perform pg_temp.chk('STAMP', 'place_pool: a rename moves it (through the business line)', pg_temp.moves(format($q$update public.place_pool set name = 'Lantern Stamp Renamed A24' where id = %L$q$, v_place)), 'true');
+  perform pg_temp.chk('STAMP', 'the page reports the same stamp as crm_board_stamp',
+    pg_temp.as_('tao', $q$select public.crm_board_page('hosts', 1)->>'stamp'$q$), pg_temp.stamp());
+  perform pg_temp.chk('STAMP', 'every input table has its deferred bump and its truncate bump',
+    (select coalesce(string_agg(t, ',' order by t), 'none') from unnest(array['crm_records', 'crm_record_pipelines', 'crm_record_owners',
+       'crm_record_icps', 'crm_activity', 'crm_stages', 'seeding_cities', 'ops_team_profiles']) t
+      where not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname = 'crm_4943_board_rev_' || t
+                          and g.tgdeferrable and g.tginitdeferred)
+         or not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname = 'crm_4943_board_rev_' || t || '_trunc')),
+    'none');
   perform pg_temp.chk('STAMP', 'board parity still holds after the writes',
     ((pg_temp.as_('tao', $q$select public.crm_board_list('hosts')::text$q$)::jsonb)->'records' = pg_temp.old_board('hosts'))::text, 'true');
 end;
@@ -375,16 +423,17 @@ begin
       where p.pronamespace = 'public'::regnamespace and p.prosecdef
         and (p.proname like 'crm\_4943\_%' or p.proname in ('crm_board_page', 'crm_board_stamp', 'crm_board_list'))
         and not coalesce(array_to_string(p.proconfig, ',') like '%search_path%', false)), 'none');
-  perform pg_temp.chk('ACCESS', 'the sequence answers no client',
-    (has_sequence_privilege('authenticated', 'public.crm_4943_board_rev', 'select') or has_sequence_privilege('anon', 'public.crm_4943_board_rev', 'usage'))::text, 'false');
-  perform pg_temp.chk('ACCESS', 'the only new triggers are the board ones (brand reach triggers untouched)',
-    (select string_agg(t.tgrelid::regclass::text || '.' || t.tgname, ',' order by t.tgrelid::regclass::text, t.tgname) from pg_trigger t
+  perform pg_temp.chk('ACCESS', 'the revision table answers no client',
+    (has_table_privilege('authenticated', 'public.crm_4943_board_rev', 'select') or has_table_privilege('anon', 'public.crm_4943_board_rev', 'select'))::text, 'false');
+  perform pg_temp.chk('ACCESS', 'the new triggers sit only on the board''s inputs, brands and place_pool (brand reach triggers untouched)',
+    (select string_agg(distinct t.tgrelid::regclass::text, ',' order by t.tgrelid::regclass::text) from pg_trigger t
       where not t.tgisinternal and t.tgname like 'crm\_%4943%'),
+    'brands,crm_activity,crm_record_icps,crm_record_owners,crm_record_pipelines,crm_records,crm_stages,ops_team_profiles,place_pool,seeding_cities');
+  perform pg_temp.chk('ACCESS', 'the business line triggers',
+    (select string_agg(t.tgrelid::regclass::text || '.' || t.tgname, ',' order by t.tgrelid::regclass::text, t.tgname) from pg_trigger t
+      where not t.tgisinternal and t.tgname like 'crm\_%4943\_business\_line%'),
     'brands.crm_4943_business_line_brand_del,brands.crm_4943_business_line_brand_upd,'
-    'crm_activity.crm_4943_board_rev_crm_activity,crm_record_icps.crm_4943_board_rev_crm_record_icps,'
-    'crm_record_owners.crm_4943_board_rev_crm_record_owners,crm_record_pipelines.crm_4943_board_rev_crm_record_pipelines,'
-    'crm_records.crm_4943_board_rev_crm_records,crm_records.crm_zz_4943_business_line,crm_stages.crm_4943_board_rev_crm_stages,'
-    'place_pool.crm_4943_business_line_place_del,place_pool.crm_4943_business_line_place_upd');
+    'crm_records.crm_zz_4943_business_line,place_pool.crm_4943_business_line_place_del,place_pool.crm_4943_business_line_place_upd');
 end;
 $t$;
 

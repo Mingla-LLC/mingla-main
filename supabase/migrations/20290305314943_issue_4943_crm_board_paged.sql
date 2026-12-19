@@ -11,25 +11,46 @@
 --   crm_board_page(pipeline, limit, after_updated_at, after_id)
 --        one page (default 500, at most 1,000): {pipeline, records, total, truncated, today, stamp, next}. next is
 --        {updated_at, id} of the page's last card when the page is full, else null.
---   crm_board_stamp()                   a text stamp that moves whenever a board table is written.
---   crm_4943_board_rev (sequence)       bumped by a statement-level trigger on crm_records, crm_record_pipelines,
---        crm_record_owners, crm_record_icps, crm_activity and crm_stages. A sequence never blocks a writer and needs
---        no row lock. nextval runs before the writer commits, so a reader can see a new stamp a moment before the
---        rows; the Admin reloads once more after any change to cover that.
+--   crm_board_stamp()                   '<revision>:<ops today>'. It changes exactly when the board's answer can
+--        change. Every input of the card JSON and its envelope, and what keeps it current:
+--          crm_records (title, business line, links, region, source, due, next action, rule, archive/delete,
+--            updated_at; brand and place renames reach it through 20290305304943)   any row change
+--          crm_record_pipelines (stage, home, grade, score, park, review, tries)   any row change
+--          crm_record_owners (owners)                                              any row change
+--          crm_record_icps (icp, icps)                                             any row change
+--          crm_activity (the preview line)                                         any row change
+--          crm_stages (column, label, legacy, the other pipeline's label)          any row change
+--          seeding_cities (city, country)                                          name / country_code / insert / delete
+--          ops_team_profiles (owner and author names via ops_names_for)            email / display_name / insert / delete
+--          today (ops_today)                                                       part of the stamp itself
+--        Names with no profile come from the email text alone, which lives in the rows above.
+--   crm_4943_board_rev (one row)        the revision. A DEFERRABLE INITIALLY DEFERRED constraint trigger on each input
+--        bumps it once per transaction, at commit, so every transaction takes this row lock last (no lock-order
+--        deadlock) and holds it only for the commit. The revision is ordinary MVCC data: a reader sees it change in the
+--        same snapshot as the rows, so an unchanged stamp means no committed change. TRUNCATE bumps it at once.
 --
 -- All three readers check crm_ctx() (the CRM team permission) first, as crm_board_list always has.
 -- Safe to re-run. Rollback: re-run the crm_board_list body from 20290116104847_issue_4847_m47_audit_fixes.sql; drop
--- crm_board_page, crm_board_stamp, crm_4943_board_rows, crm_4943_board_bump(), the six crm_4943_board_rev_* triggers
--- and the sequence.
+-- crm_board_page, crm_board_stamp, crm_4943_board_rows, crm_4943_board_stamp_value, every crm_4943_board_rev_*
+-- trigger, crm_4943_board_bump() and the crm_4943_board_rev table.
 
-CREATE SEQUENCE IF NOT EXISTS public.crm_4943_board_rev;
-REVOKE ALL ON SEQUENCE public.crm_4943_board_rev FROM PUBLIC, anon, authenticated;
+CREATE TABLE IF NOT EXISTS public.crm_4943_board_rev (
+  id integer PRIMARY KEY CHECK (id = 1),
+  rev bigint NOT NULL DEFAULT 0);
+INSERT INTO public.crm_4943_board_rev (id, rev) VALUES (1, 0) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.crm_4943_board_rev ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.crm_4943_board_rev FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.crm_4943_board_rev TO service_role;
 
+-- Once per transaction (the flag is transaction-local, so a rolled-back savepoint takes it back with the bump).
 CREATE OR REPLACE FUNCTION public.crm_4943_board_bump() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 BEGIN
-  PERFORM nextval('public.crm_4943_board_rev');
+  IF TG_OP = 'TRUNCATE' OR current_setting('mingla.crm_4943_board_bumped', true) IS DISTINCT FROM '1' THEN
+    PERFORM set_config('mingla.crm_4943_board_bumped', '1', true);
+    UPDATE public.crm_4943_board_rev SET rev = rev + 1 WHERE id = 1;
+  END IF;
   RETURN NULL;
 END;
 $$;
@@ -38,13 +59,34 @@ REVOKE ALL ON FUNCTION public.crm_4943_board_bump() FROM PUBLIC, anon, authentic
 DO $do$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['crm_records', 'crm_record_pipelines', 'crm_record_owners', 'crm_record_icps', 'crm_activity', 'crm_stages'] LOOP
+  FOREACH t IN ARRAY ARRAY['crm_records', 'crm_record_pipelines', 'crm_record_owners', 'crm_record_icps', 'crm_activity',
+                           'crm_stages', 'seeding_cities', 'ops_team_profiles'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS crm_4943_board_rev_%1$s ON public.%1$I', t);
-    EXECUTE format('CREATE TRIGGER crm_4943_board_rev_%1$s AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON public.%1$I '
+    EXECUTE format('DROP TRIGGER IF EXISTS crm_4943_board_rev_%1$s_upd ON public.%1$I', t);
+    EXECUTE format('DROP TRIGGER IF EXISTS crm_4943_board_rev_%1$s_trunc ON public.%1$I', t);
+    EXECUTE format('CREATE TRIGGER crm_4943_board_rev_%1$s_trunc AFTER TRUNCATE ON public.%1$I '
                    'FOR EACH STATEMENT EXECUTE FUNCTION public.crm_4943_board_bump()', t);
+  END LOOP;
+  -- The crm_* inputs: any row change.
+  FOREACH t IN ARRAY ARRAY['crm_records', 'crm_record_pipelines', 'crm_record_owners', 'crm_record_icps', 'crm_activity', 'crm_stages'] LOOP
+    EXECUTE format('CREATE CONSTRAINT TRIGGER crm_4943_board_rev_%1$s AFTER INSERT OR UPDATE OR DELETE ON public.%1$I '
+                   'DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump()', t);
   END LOOP;
 END;
 $do$;
+-- seeding_cities and ops_team_profiles: only the columns the board shows (the city seeding status changes often).
+CREATE CONSTRAINT TRIGGER crm_4943_board_rev_seeding_cities AFTER INSERT OR DELETE ON public.seeding_cities
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump();
+CREATE CONSTRAINT TRIGGER crm_4943_board_rev_seeding_cities_upd AFTER UPDATE OF name, country_code ON public.seeding_cities
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD.name IS DISTINCT FROM NEW.name OR OLD.country_code IS DISTINCT FROM NEW.country_code)
+  EXECUTE FUNCTION public.crm_4943_board_bump();
+CREATE CONSTRAINT TRIGGER crm_4943_board_rev_ops_team_profiles AFTER INSERT OR DELETE ON public.ops_team_profiles
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump();
+CREATE CONSTRAINT TRIGGER crm_4943_board_rev_ops_team_profiles_upd AFTER UPDATE OF email, display_name ON public.ops_team_profiles
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD.email IS DISTINCT FROM NEW.email OR OLD.display_name IS DISTINCT FROM NEW.display_name)
+  EXECUTE FUNCTION public.crm_4943_board_bump();
 
 -- The cards, in board order, from a keyset cursor. No permission check here: server-only, callers check crm_ctx().
 CREATE OR REPLACE FUNCTION public.crm_4943_board_rows(p_pipeline text, p_limit integer,
@@ -145,7 +187,7 @@ GRANT EXECUTE ON FUNCTION public.crm_4943_board_rows(text, integer, timestamptz,
 CREATE OR REPLACE FUNCTION public.crm_4943_board_stamp_value() RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
-  SELECT CASE WHEN s.is_called THEN s.last_value::text ELSE '0' END FROM public.crm_4943_board_rev s
+  SELECT r.rev::text || ':' || public.ops_today(NULL)::text FROM public.crm_4943_board_rev r WHERE r.id = 1
 $$;
 REVOKE ALL ON FUNCTION public.crm_4943_board_stamp_value() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_4943_board_stamp_value() TO service_role;
@@ -194,7 +236,7 @@ BEGIN
     RAISE EXCEPTION 'invalid_cursor: Send both after_updated_at and after_id, or neither.' USING ERRCODE = '22023';
   END IF;
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 500), 1), 1000);
-  -- The stamp is read before the rows, so a write that lands while this page reads moves it past what we return.
+  -- STABLE: the stamp and the rows come from the same snapshot.
   v_stamp := public.crm_4943_board_stamp_value();
   SELECT count(*) INTO v_total
     FROM public.crm_record_pipelines x JOIN public.crm_records c ON c.id = x.record_id
