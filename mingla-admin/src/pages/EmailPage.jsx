@@ -34,6 +34,8 @@ import { isFullAdmin } from "../lib/access";
 import { EmailsListView } from "../components/email/campaigns/EmailsListView";
 // #4959 Admin texts: #/email/<id> opens a text's own page for a text (MessageDetailPage falls back to EmailDetailPage).
 import { MessageDetailPage } from "../components/email/campaigns/TextDetailPage";
+// #4959 §5.6: Templates is its own two-pane tab (list | detail).
+import { TemplatesPane } from "../components/email/templates/TemplatesPane";
 // #4383: the admin-send-email client lives in one place (the Overview uses it too).
 import { callEdgeFunction } from "../services/adminSendEmailService";
 // #4959 Admin texts: the Unsubscribes tab's Text list.
@@ -155,6 +157,9 @@ export function EmailPage() {
     <div id="email-header-actions" className="flex shrink-0 items-center justify-end whitespace-nowrap [&_button]:shrink-0" />
   ) : (
     <div className="flex shrink-0 items-center gap-2">
+      {activeSubTab === "templates" && (
+        <Button size="sm" variant="secondary" icon={Plus} onClick={() => { setDuplicate({ key: `new-template-${Date.now()}`, subject: "", document: [], audience: { audienceMode: "none" }, openTemplates: true }); changeView("write"); }}>New template</Button>
+      )}
       <Button size="sm" icon={Pencil} onClick={() => { setDuplicate(null); changeView("write"); }}>Write</Button>
     </div>
   );
@@ -192,13 +197,19 @@ export function EmailPage() {
           </button>
         </div>
       )}
-      {(activeSubTab === "write" || activeSubTab === "templates") && (
+      {activeSubTab === "templates" && (
+        <TemplatesPane
+          onUse={(draft) => { setDuplicate(draft); changeView("write"); }}
+          onWrite={() => { setDuplicate(null); changeView("write"); }}
+        />
+      )}
+      {activeSubTab === "write" && (
         <ComposeSubView
           key={duplicate?.key || "compose"}
           providerConfigured={providerConfigured}
           providerChecked={providerChecked}
           onSessionExpired={onSessionExpired}
-          openTemplateManager={activeSubTab === "templates"}
+          openTemplateManager={Boolean(duplicate?.openTemplates)}
           initialDraft={activeSubTab === "write" ? duplicate : null}
         />
       )}
