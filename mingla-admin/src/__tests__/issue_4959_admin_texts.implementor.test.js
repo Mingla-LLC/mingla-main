@@ -38,6 +38,7 @@ import {
   textConfirmFields,
   textErrorMessage,
   textListCount,
+  textExportRows,
   textListLine,
   textMeter,
   textTicks,
@@ -45,6 +46,7 @@ import {
   unsupportedTokens,
 } from "../lib/textMessage.js";
 import { composerStateFromDraft, draftPayload } from "../lib/emailDrafts.js";
+import { filterTemplates, templateDraft } from "../lib/emailTemplatePane.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "..");
@@ -177,7 +179,7 @@ describe("#4959 T-A6 the screen (SC-1, SC-11, SC-14, SC-15)", () => {
     assert.match(sw, /role="radiogroup"/);
     assert.match(sw, /ArrowRight/);
     assert.match(sw, /\{ id: "email", label: "Email"[\s\S]+\{ id: "text", label: "Text"[\s\S]+\{ id: "both", label: "Both"/);
-    assert.match(composer, /\{usesEmail && \(\s*<div className="relative min-w-\[220px\] flex-1">\s*<label htmlFor="email-subject"/);
+    assert.match(composer, /\{usesEmail && \(\s*<div className="relative min-w-\[160px\] flex-1">\s*<label htmlFor="email-subject"/);
     assert.match(composer, /\{usesText && <SendsAsChip/);
     assert.match(composer, /\{channel === "both" && \(\s*<div className="grid gap-4 lg:grid-cols-\[minmax\(0,1\.4fr\)_minmax\(300px,1fr\)\]">[\s\S]+\{emailEditor\}[\s\S]+\{textEditor\}/);
     assert.match(composer, /const usesText = channel !== "email";/);
@@ -296,5 +298,57 @@ describe("#4959 T-A7 the Emails list and a text's page (SC-12)", () => {
     assert.match(html, /Also sent as email →/);
     assert.match(html, /Mingla: Lagos this weekend Maya\n\nStop: usemingla\.com\/u\/•••••/);
     assert.match(decode(h.detail({ status: "error", error: new Error("email_admin_only") })), /Only admins see sent texts\./);
+  });
+});
+
+describe("#4959 rework: layout, idempotency, Send test, Export, Templates", () => {
+  const composer = read("components/email/EmailComposer.jsx");
+  const page = read("pages/EmailPage.jsx");
+  it("D1: row 2 is one line from 1280; From is a chip whose popover holds the whole FromSelect (Replies go to inside it)", () => {
+    assert.match(composer, /px-4 py-2\.5 xl:flex-nowrap" data-email-row2/);
+    assert.match(composer, /id="email-from-chip"/);
+    assert.match(composer, /className=\{fromOpen \? "absolute left-0 top-full[^"]*" : "hidden"\}>\s*<FromSelect/);
+    assert.doesNotMatch(read("components/email/FromSelect.jsx"), /#4959 rework/, "FromSelect.jsx is untouched");
+  });
+  it("D2: header buttons never shrink; the draft status line hides below 1280", () => {
+    assert.match(page, /id="email-header-actions" className="flex shrink-0 items-center justify-end whitespace-nowrap \[&_button\]:shrink-0"/);
+    assert.match(composer, /\$\{headerSlot \? "hidden min-\[1280px\]:block" : ""\}/);
+    assert.equal((composer.match(/<Button className="shrink-0" variant="secondary" size="sm"/g) || []).length, 3);
+    assert.match(page, /\[&_\[data-page-header=inline\]_h1\]:text-\[28px\]/, "the 28px title");
+  });
+  it("D5: one key per reviewed send goes to create_campaign", () => {
+    assert.match(composer, /setSendKey\(crypto\.randomUUID\(\)\);\s*setReviewOpen\(true\);/);
+    assert.match(composer, /channel,\s*clientKey: sendKey,/);
+  });
+  it("D7: the Emails filter row stays on one line from 1280; the Text filter has its own empty state", () => {
+    const listSrc = read("components/email/campaigns/EmailsListView.jsx");
+    assert.match(listSrc, /xl:flex-nowrap" data-emails-filter-row/);
+    const html = h.list({ status: "ready", rows: [], counts: { all: 0, scheduled: 0, sending: 0, sent: 0, attention: 0, cancelled: 0 }, total: 0, isAdmin: true, channel: "text" });
+    assert.match(html, /No texts yet/);
+    assert.match(html, /Write a text/);
+  });
+  it("+N filters: the first chip shows, the rest collapse", () => {
+    const row = read("components/email/AudienceRow.jsx");
+    assert.match(row, /\+\{items\.length\} \{items\.length === 1 \? "filter" : "filters"\}/);
+    assert.match(row, /const \[first, \.\.\.rest\] = all;/);
+  });
+  it("Templates: two panes; search and channel filter; Use opens Write on the right channel", () => {
+    const list = [{ id: "1", name: "B text", channel: "text", body: "Mingla: hi" }, { id: "2", name: "A email", subject: "Hello", body: "x", body_document: { version: 1, blocks: [{ type: "rich_text", html: "<p>x</p>" }] } }];
+    assert.deepEqual(filterTemplates(list).map((t) => t.id), ["2", "1"]);
+    assert.deepEqual(filterTemplates(list, { channel: "text" }).map((t) => t.id), ["1"]);
+    assert.deepEqual(filterTemplates(list, { query: "hello" }).map((t) => t.id), ["2"]);
+    assert.equal(templateDraft(list[0]).audience.channel, "text");
+    assert.equal(templateDraft(list[0]).audience.text_body, "Mingla: hi");
+    assert.equal(templateDraft(list[1]).document.length, 1);
+    assert.match(page, /\{activeSubTab === "templates" && \(\s*<TemplatesPane/);
+  });
+  it("Export counts and Send test on a text's page", () => {
+    const rows = textExportRows({ campaign: { matched_count: 10 }, delivery: { sent: 8, delivered: 5, not_confirmed: 3, held: 1, failed: 1, opted_out_after: 0, failed_reasons: [{ reason: "route_not_set_up", count: 1 }], by_country: [{ country: "NG", sent: 8, delivered: 5, failed: 1, held: 1 }], cost_actual: [{ currency: "NGN", minor: 4000 }] } });
+    assert.deepEqual(rows.slice(0, 4), [{ measure: "Matched", count: 10 }, { measure: "Sent", count: 8 }, { measure: "Delivered", count: 5 }, { measure: "Not confirmed", count: 3 }]);
+    assert.ok(rows.some((r) => r.measure === "Failed: Network refused (route not set up)" && r.count === 1));
+    assert.ok(rows.some((r) => r.measure === "Nigeria: held" && r.count === 1));
+    const detailSrc = read("components/email/campaigns/TextDetailPage.jsx");
+    assert.match(detailSrc, /action: "text_send_test", campaignId \}/, "no phone number is ever sent from the screen");
+    assert.match(detailSrc, /\{isAdmin && <Button variant="secondary" size="sm" onClick=\{onSendTest\}/);
   });
 });

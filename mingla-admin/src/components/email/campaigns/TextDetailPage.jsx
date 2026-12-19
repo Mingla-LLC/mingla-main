@@ -10,7 +10,8 @@ import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { useToast } from "../../../context/ToastContext";
 import { callEdgeFunction, getTextCampaignDetail } from "../../../services/adminSendEmailService";
-import { countryName, formatMinor, heldWords, previewText, textFailedWords } from "../../../lib/textMessage";
+import { countryName, formatMinor, heldWords, previewText, textErrorMessage, textExportRows, textFailedWords } from "../../../lib/textMessage";
+import { exportCsv } from "../../../lib/exportCsv";
 import { EmailDetailPage } from "./EmailDetailPage";
 import { statePill } from "./campaignModel";
 
@@ -26,7 +27,7 @@ function DeliveryRow({ label, value, tone = "" }) {
 }
 
 /** Presentational: tests render it for each state. */
-export function TextDetailBody({ status, detail, error, onBack, onRetry, onDuplicate, onCancel, busy = false }) {
+export function TextDetailBody({ status, detail, error, onBack, onRetry, onDuplicate, onCancel, onSendTest, onExport, busy = false, testing = false, isAdmin = false }) {
   const back = <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>All emails</Button>;
   if (status === "loading") {
     return (
@@ -60,6 +61,8 @@ export function TextDetailBody({ status, detail, error, onBack, onRetry, onDupli
         <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--color-text-primary)]">{String(c.text_body || "").slice(0, 70)}</h2>
         <span className="flex shrink-0 items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => onDuplicate?.(c)}>Duplicate as new</Button>
+          {isAdmin && <Button variant="secondary" size="sm" onClick={onSendTest} loading={testing}>Send test to me</Button>}
+          <Button variant="secondary" size="sm" onClick={onExport}>Export counts</Button>
           {c.state === "scheduled" && <Button variant="secondary" size="sm" onClick={onCancel} loading={busy}>Cancel</Button>}
         </span>
       </div>
@@ -111,8 +114,9 @@ export function TextDetailBody({ status, detail, error, onBack, onRetry, onDupli
 }
 
 /** The text page's container (loads, refreshes while sending, cancels before it starts). */
-export function TextDetailPage({ campaignId, onBack, onDuplicate, onSessionExpired, onNotText }) {
+export function TextDetailPage({ campaignId, onBack, onDuplicate, onSessionExpired, onNotText, isAdmin = false }) {
   const { addToast } = useToast();
+  const [testing, setTesting] = useState(false);
   const [state, setState] = useState({ status: "loading", detail: null, error: null });
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
@@ -147,9 +151,29 @@ export function TextDetailPage({ campaignId, onBack, onDuplicate, onSessionExpir
       setBusy(false);
     }
   }
+  // Send test to me: the server sends it to this admin's own verified phone only, never a typed number.
+  async function sendTest() {
+    setTesting(true);
+    try {
+      const result = await callEdgeFunction({ action: "text_send_test", campaignId });
+      addToast(result?.sent
+        ? { variant: "success", title: `Test sent to ${result.to}` }
+        : { variant: "info", title: `Test held until daytime for ${result?.to || "your number"}` });
+    } catch (error) {
+      if (error?.name === "SessionExpiredError") onSessionExpired?.();
+      const words = { text_test_phone_missing: "Add and verify a phone number on your Mingla account first.", text_test_country_off: "Texts to your number's country are switched off.", test_send_limit: "You've sent 5 tests this hour. Try again later." };
+      addToast({ variant: "error", title: "Test not sent", description: words[error?.message] || textErrorMessage(error) });
+    } finally {
+      setTesting(false);
+    }
+  }
   return (
     <TextDetailBody
       {...state}
+      isAdmin={isAdmin}
+      testing={testing}
+      onSendTest={() => void sendTest()}
+      onExport={() => state.detail && exportCsv([{ key: "measure", label: "Measure" }, { key: "count", label: "Count" }], textExportRows(state.detail), `text_${campaignId.slice(0, 8)}_counts`)}
       busy={busy}
       onBack={onBack}
       onRetry={() => { setState({ status: "loading", detail: null, error: null }); void load(); }}

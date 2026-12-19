@@ -355,3 +355,21 @@ export function textFailedWords(reason) {
   if (/^twilio_|^termii_/.test(String(reason || ""))) return `Network said: ${String(reason).replace(/^(twilio|termii)_/, "")}`;
   return "Provider error";
 }
+
+/** The rows "Export counts" writes: totals, each failed reason, and each country. */
+export function textExportRows(detail) {
+  const d = detail?.delivery || {};
+  const rows = [
+    ["Matched", detail?.campaign?.matched_count], ["Sent", d.sent], ["Delivered", d.delivered], ["Not confirmed", d.not_confirmed],
+    ["Held", d.held], ["Failed", d.failed], ["Opted out after", d.opted_out_after],
+  ].map(([measure, count]) => ({ measure, count: Number(count || 0) }));
+  for (const r of d.failed_reasons || []) rows.push({ measure: `Failed: ${textFailedWords(r.reason)}`, count: Number(r.count || 0) });
+  for (const c of d.by_country || []) {
+    rows.push({ measure: `${countryName(c.country)}: sent`, count: Number(c.sent || 0) });
+    rows.push({ measure: `${countryName(c.country)}: delivered`, count: Number(c.delivered || 0) });
+    rows.push({ measure: `${countryName(c.country)}: failed`, count: Number(c.failed || 0) });
+    rows.push({ measure: `${countryName(c.country)}: held`, count: Number(c.held || 0) });
+  }
+  for (const x of d.cost_actual || []) rows.push({ measure: `Cost (${x.currency}, minor units)`, count: Number(x.minor || 0) });
+  return rows;
+}
