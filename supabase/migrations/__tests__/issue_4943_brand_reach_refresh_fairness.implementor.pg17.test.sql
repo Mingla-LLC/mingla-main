@@ -24,6 +24,12 @@ BEGIN;
 -- keep their "already exists" notices out of the log.
 SET LOCAL client_min_messages=warning;
 
+-- A suite that deletes a brand with session_replication_role=replica skips the
+-- ON DELETE CASCADE, so a state row the every-minute refresh cron wrote for that
+-- brand can outlive it. t4943_seed updates every state row twice in this
+-- transaction, and the second update re-checks the foreign key of a row this
+-- transaction already wrote, so drop such orphans first (rolled back below).
+DELETE FROM public.brand_reach_refresh_state s WHERE NOT EXISTS(SELECT 1 FROM public.brands b WHERE b.id=s.brand_id);
 INSERT INTO auth.users(id) VALUES('49431000-0000-4000-8000-000000000000');
 INSERT INTO public.creator_accounts(id,email) VALUES('49431000-0000-4000-8000-000000000000','fairness-4943@example.test');
 INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,updated_at)
