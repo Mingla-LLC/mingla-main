@@ -168,8 +168,10 @@ describe("#4347 wave 2 directions", () => {
     });
     expect(directionsTarget({ lat: null, lng: 3.4, label: "x" }).geo).toBeNull();
     const onUnavailable = jest.fn();
-    openPlaceDirections({ lat: 6.4, lng: 3.4, label: "Nok", googlePlaceId: "ChIJ" }, { onUnavailable, preflight: true });
-    expect(openMapsTarget).toHaveBeenCalledWith({ label: "Nok", geo: { lat: 6.4, lng: 3.4 } }, { preflight: true, onUnavailable });
+    // #4969: directions open through the caller's ask-then-open chooser.
+    const openInMaps = jest.fn();
+    openPlaceDirections(openInMaps, { lat: 6.4, lng: 3.4, label: "Nok", googlePlaceId: "ChIJ" }, { onUnavailable, preflight: true });
+    expect(openInMaps).toHaveBeenCalledWith({ label: "Nok", geo: { lat: 6.4, lng: 3.4 } }, { preflight: true, onUnavailable });
   });
 
   test("D-2 a usable Google place id rides to the shared Maps target (#4334 query_place_id)", () => {

@@ -42,7 +42,7 @@ import {
   fetchBrandContactChannels,
   fetchMyExperienceStops,
 } from "../../services/purchasesService";
-import { openMapsTarget } from "../../utils/openMapsTarget";
+import { useOpenInMaps } from "../../hooks/useOpenInMaps";
 import { useExplorerBrandMessage } from "../brandEnquiry/useExplorerBrandMessage";
 // #4261 — links open through Mingla: web pages in the in-app browser,
 // tel: / mailto: to the system (a failure toasts).
@@ -175,6 +175,9 @@ function StopRow({
 }): React.ReactElement {
   const { t } = useTranslation("purchases");
   const openInMingla = useOpenInMingla();
+  // #4969 (item 9) — "Open in maps" asks Apple Maps or Google Maps on iPhone
+  // (it always opened Apple Maps); Android keeps the OS chooser.
+  const openInMaps = useOpenInMaps();
   const view = bookedStopView(booked, stop);
   const name = stop.placeName ?? `Stop ${index + 1}`;
   const startLabel = formatInZone(
@@ -207,7 +210,7 @@ function StopRow({
               accessibilityRole="button"
               accessibilityLabel={`${t("ticket.stops.openInMaps")}: ${name}`}
               onPress={() => {
-                openMapsTarget(
+                openInMaps(
                   {
                     label: stop.address ?? name,
                     geo: stop.lat !== null && stop.lng !== null ? { lat: stop.lat, lng: stop.lng } : null,

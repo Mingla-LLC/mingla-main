@@ -81,9 +81,18 @@ jest.mock("../../ui/BaseBottomSheet", () => ({
 }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const RN = require("react-native") as { Alert: { alert: jest.Mock } };
+const RN = require("react-native") as {
+  Alert: { alert: jest.Mock };
+  Platform: { OS: string };
+  ActionSheetIOS: { showActionSheetWithOptions: jest.Mock };
+};
 const mockAlert = jest.fn();
 (RN.Alert as unknown as { alert: jest.Mock }).alert = mockAlert;
+// #4969 (item 9): on iPhone "Open in maps" asks first, through the system sheet.
+RN.Platform.OS = "ios";
+const mockActionSheet = jest.fn();
+(RN.ActionSheetIOS as unknown as { showActionSheetWithOptions: jest.Mock }).showActionSheetWithOptions =
+  mockActionSheet;
 
 import { ExperienceStopsCard } from "../ExperienceStopsCard";
 import { EXPERIENCE_HOST_SENDS_MEETING_POINT } from "@mingla/offering-rendering/experienceStopAddress";
@@ -173,7 +182,15 @@ describe("#3281 3e — Explorer Your stops", () => {
     expect(text).toContain(EXPERIENCE_HOST_SENDS_MEETING_POINT);
     expect(text).not.toContain(EXPERIENCE_MEETING_POINT_NOT_SENT);
     await press(tree, "experience-stop-1-maps");
+    // #4969: iPhone asks Apple Maps or Google Maps; nothing opens until a pick.
+    expect(mockActionSheet).toHaveBeenCalledTimes(1);
+    expect(mockActionSheet.mock.calls[0][0].options).toEqual(["Apple Maps", "Google Maps", "Cancel"]);
+    expect(mockOpenMaps).not.toHaveBeenCalled();
+    await act(async () => {
+      (mockActionSheet.mock.calls[0][1] as (index: number) => void)(1);
+    });
     expect(mockOpenMaps.mock.calls[0][0]).toEqual({ label: "1376 Tiamiyu Savage St", geo: { lat: 6.43, lng: 3.42 } });
+    expect(mockOpenMaps.mock.calls[0][1].app).toBe("google");
     tree.unmount();
   });
 

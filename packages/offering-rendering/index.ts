@@ -694,10 +694,17 @@ export type {
 // the explorer, the buyer web and the business app cannot drift.
 export {
   useVenueMapsActions,
+  // #4969 — the ask-then-open owner for every "Open in maps" control.
+  useMapsChooser,
+  mapsChoicesFor,
   VenueCopyAddressButton,
   MapsAppChooserDialog,
 } from "./VenueMapsActions";
 export type {
+  UseMapsChooserParams,
+  MapsChooser,
+  MapsChooserDialogState,
+  MapsOpenEffect,
   UseVenueMapsActionsParams,
   VenueMapsActionsState,
   VenueCopyAddressButtonProps,
