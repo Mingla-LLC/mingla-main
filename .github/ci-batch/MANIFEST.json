@@ -22874,6 +22874,10 @@
         "supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4962_circle_default_on.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4962_circle_default_on.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4962_circle_default_on.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4962_circle_default_on.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4962_circle_reach_rework.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4962_circle_reach_rework.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -29473,6 +29477,10 @@
         "supabase/migrations/__tests__/issue_4943_serving_place_cells.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4962_circle_default_on.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4962_circle_default_on.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4962_circle_default_on.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4962_circle_default_on.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4962_circle_reach_rework.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4962_circle_reach_rework.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -56793,5 +56801,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "43180abdd9e0764779445fdec2b158a17e5ee6c259a4de25cbd3267be9dd4a3a"
+  "phase3eContractSha256": "68434a3cc441c06d70e3fad8949a84aaa83df7d91020ff825600e1d2dabcae3e"
 }
