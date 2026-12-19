@@ -697,8 +697,10 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4928 waiting sales and recent metrics: migrations 20290227034928 (Payments counts sales not yet filed) and 20290227044928 (Recent tiles carry Hub metrics) registered after 20290227024928 in the #1857, #1931 and #2117 inventories, skipped by the pre-#1931 replay with 20290227024928, and their pg17 suites and sidecars added to the two #1931 inventories; re-sealed.
 // #4928 renumber: after Flows #4957 (M51..M59 20290218104847..20290226104847, applied in production) the four #4928 migrations moved from 20290218014928..20290218044928 to 20290227014928..20290227044928 and now follow M59 in the #1857, #1931 and #2117 inventories; same pre-#1931 replay skips; re-sealed.
 // #4928 payout screen guard: issue_4928_payout_screen_reemit_hunks (structural test, sidecar, hunks) registered before the 20290227034928 pg17 suite in the #1931 and #2117 inventories; #3645 honest-states latest-definition check now skips only those guarded #4928 re-emits; re-sealed.
+// #4943 checkout lock modes: migration 20290228004943 registered in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays, which skip the 20280313003281 create_session it re-emits) and its two pg17 suites, their sidecars and the pre-#4943 body fixture in #1931 and #2117; re-sealed.
+// #4943 brand reach refresh fairness: migration 20290228014943 registered after 20290228004943 in the #1857, #1931 and #2117 inventories (no filtered-replay skip) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4962 rework: the tester's adversarial suite and the switch-off equivalence and contact-ownership suite (issue_4962_circle_default_on.tester.adversarial, issue_4962_circle_reach_rework.implementor) and their sidecars registered after the #4962 implementor suite in the two #1931 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "701b5f17fa1e7357185912425461eb79520f5b9db6453e7eaef538dcb0a3c140";
+export const BOOTSTRAP_SHA256 = "df040038238e4cd93e90c081da588b600737aafe9913c558579a8a47767daa89";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
