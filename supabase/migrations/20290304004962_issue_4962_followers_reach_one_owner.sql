@@ -444,14 +444,15 @@ GRANT EXECUTE ON FUNCTION public.issue_4273_decided_people(uuid, uuid, jsonb, te
 COMMENT ON FUNCTION public.issue_4273_decided_people(uuid, uuid, jsonb, text) IS
   '#4273: one row per recipient for one email or SMS method. Every recipient the quote would price is judged by issue_4273_send_verdict with the send''s own arguments, so the quote never prices a text the send will refuse; a refusal reads as suppressed with no reason (Seth, 2026-11-06: honest counts over hiding contact-match refusals). #4962: consent_reason says ok, withheld (said no to marketing), no_contact or unsubscribed, for the Blast list.';
 
--- Event roster: the 20290109004828 body plus emailReason / smsReason.
+-- Event roster: the 20290109004828 body plus emailReason / smsReason, judged
+-- from the brand owner (the same for every team member, like the brand roster).
 CREATE OR REPLACE FUNCTION public.biz_marketing_event_roster_v1(p_actor_id uuid, p_brand_id uuid, p_event_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'extensions', 'pg_temp'
 AS $function$
-DECLARE v_sources jsonb; v_title text; v_rows jsonb;
+DECLARE v_sources jsonb; v_title text; v_rows jsonb; v_owner uuid;
 BEGIN
   IF auth.uid() IS DISTINCT FROM p_actor_id
      OR COALESCE(public.biz_brand_effective_rank(p_brand_id, p_actor_id), -1) < public.biz_role_rank('event_manager') THEN
@@ -463,6 +464,9 @@ BEGIN
     RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE = 'P0002';
   END IF;
   v_sources := jsonb_build_array('event:' || p_event_id::text);
+  -- #4962: every team member sees the same lines, judged from the brand owner's
+  -- side (as the brand roster is), never the viewer's own blocks.
+  SELECT b.account_id INTO v_owner FROM public.brands b WHERE b.id = p_brand_id;
 
   WITH ids AS MATERIALIZED (
     SELECT i.* FROM public.issue_4273_combined_identities(p_brand_id, v_sources) i
@@ -473,7 +477,7 @@ BEGIN
         WHEN bool_or(d.consent_reason = 'withheld') THEN 'withheld'
         WHEN bool_or(d.consent_reason = 'unsubscribed') THEN 'unsubscribed'
         ELSE 'no_contact' END AS reason
-      FROM public.issue_4273_decided_people(p_actor_id, p_brand_id, v_sources, 'email') d
+      FROM public.issue_4273_decided_people(v_owner, p_brand_id, v_sources, 'email') d
      GROUP BY d.person_key
   ), sms AS MATERIALIZED (
     SELECT d.person_key, bool_or(d.allowed AND d.normalized_contact IS NOT NULL) AS ok,
@@ -481,7 +485,7 @@ BEGIN
         WHEN bool_or(d.consent_reason = 'withheld') THEN 'withheld'
         WHEN bool_or(d.consent_reason = 'unsubscribed') THEN 'unsubscribed'
         ELSE 'no_contact' END AS reason
-      FROM public.issue_4273_decided_people(p_actor_id, p_brand_id, v_sources, 'sms') d
+      FROM public.issue_4273_decided_people(v_owner, p_brand_id, v_sources, 'sms') d
      GROUP BY d.person_key
   ), people AS MATERIALIZED (
     SELECT i.person_key,
@@ -845,6 +849,21 @@ BEGIN
       (array_agg(i.buyer_phone ORDER BY i.node)
         FILTER (WHERE NULLIF(btrim(i.buyer_phone), '') IS NOT NULL))[1] AS phone
       FROM ids i GROUP BY i.person_key
+  ), ords AS MATERIALIZED (
+    -- This brand's paid and part-refunded orders on live events, each email folded once.
+    SELECT lower(btrim(x.buyer_email)) AS em, x.id, x.total_cents, x.currency, x.created_at,
+      COALESCE(x.confirmed_at, x.created_at) AS at, ev.id AS event_id, ev.title
+      FROM public.orders x
+      JOIN public.events ev ON ev.id = x.event_id AND ev.brand_id = p_brand_id AND ev.deleted_at IS NULL
+     WHERE x.payment_status IN ('paid', 'partial_refund') AND btrim(COALESCE(x.buyer_email, '')) <> ''
+  ), totals AS MATERIALIZED (
+    SELECT p.person_key, count(*)::integer AS order_count, COALESCE(sum(o.total_cents), 0)::bigint AS total_spend_minor,
+      (array_agg(o.currency ORDER BY o.created_at DESC, o.id))[1] AS currency,
+      (array_agg(o.at ORDER BY o.created_at DESC, o.id))[1] AS last_at,
+      (array_agg(o.event_id ORDER BY o.created_at DESC, o.id))[1] AS last_event_id,
+      (array_agg(o.title ORDER BY o.created_at DESC, o.id))[1] AS last_event_name
+      FROM people p CROSS JOIN LATERAL unnest(p.emails) e(em) JOIN ords o USING (em)
+     GROUP BY p.person_key
   ), shaped AS MATERIALIZED (
     SELECT COALESCE(p.emails[1], p.person_key) AS key, COALESCE(p.name, 'Anonymous buyer') AS name,
       p.emails[1] AS email, p.phone,
@@ -852,17 +871,7 @@ BEGIN
       COALESCE(e.allowed, false) AS email_ok, COALESCE(s.allowed, false) AS sms_ok,
       e.consent_reason AS email_reason, s.consent_reason AS sms_reason
       FROM people p
-      JOIN LATERAL (
-        SELECT count(*)::integer AS order_count, COALESCE(sum(x.total_cents), 0)::bigint AS total_spend_minor,
-          (array_agg(x.currency ORDER BY x.created_at DESC, x.id))[1] AS currency,
-          (array_agg(COALESCE(x.confirmed_at, x.created_at) ORDER BY x.created_at DESC, x.id))[1] AS last_at,
-          (array_agg(ev.id ORDER BY x.created_at DESC, x.id))[1] AS last_event_id,
-          (array_agg(ev.title ORDER BY x.created_at DESC, x.id))[1] AS last_event_name
-          FROM public.orders x
-          JOIN public.events ev ON ev.id = x.event_id AND ev.brand_id = p_brand_id AND ev.deleted_at IS NULL
-         WHERE x.payment_status IN ('paid', 'partial_refund')
-           AND lower(btrim(x.buyer_email)) = ANY(p.emails)
-      ) o ON o.order_count > 0
+      JOIN totals o ON o.person_key = p.person_key
       LEFT JOIN reasons e ON e.person_key = p.person_key AND e.channel = 'email'
       LEFT JOIN reasons s ON s.person_key = p.person_key AND s.channel = 'sms'
   )

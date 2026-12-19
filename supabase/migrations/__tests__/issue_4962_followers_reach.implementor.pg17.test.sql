@@ -83,7 +83,7 @@ INSERT INTO public.orders(id, event_id, buyer_email, buyer_phone_e164, buyer_nam
 -- buyer cases the set-based brand roster must decide exactly as
 -- issue_4273_decided_people does.
 -- 20 Ban (banned, in the Book) · 21 Gon (auth-deleted, in the Book) · 22 Tim
--- (marketing manager on the team, blocks Hal) · 23 Hal (buyer account, muted
+-- (event manager on the team, blocks Hal) · 23 Hal (buyer account, muted
 -- follow) · 24 Ike (buyer account the owner blocked) · 25 Kas (another account
 -- holding Kai's email, marketing email off) · 26 Max (buyer account, marketing
 -- email off).
@@ -117,7 +117,7 @@ INSERT INTO public.brand_people(id, brand_id, linked_user_id, display_name, reco
   ('49629000-2000-4000-8000-000000000020', '49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000020', 'Ban Book', 'active'),
   ('49629000-2000-4000-8000-000000000021', '49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000021', 'Gon Book', 'active');
 INSERT INTO public.brand_team_members(brand_id, user_id, role, accepted_at) VALUES
-  ('49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000022', 'marketing_manager', now());
+  ('49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000022', 'event_manager', now());
 INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES
   ('49629000-0000-4000-8000-000000000022', '49629000-0000-4000-8000-000000000023'),
   ('49629000-0000-4000-8000-000000000001', '49629000-0000-4000-8000-000000000024');
@@ -384,6 +384,60 @@ BEGIN
   END IF;
 END;
 $roster$;
+
+-- R-15 The brand roster's order totals are each person's paid and
+-- part-refunded orders on live events, by any of their emails: the count, the
+-- spend, and the newest order's currency, time and event.
+DO $totals$
+DECLARE
+  v_brand uuid := '49629000-0000-4000-8000-000000000010';
+  v_got jsonb; v_want jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000001', true);
+  SELECT jsonb_object_agg(x ->> 'key', jsonb_build_array(x -> 'orderCount', x -> 'totalSpendMinor', x -> 'currency', x -> 'lastAt', x -> 'lastEventId'))
+    INTO v_got FROM jsonb_array_elements(public.biz_marketing_brand_roster_v1(v_brand) -> 'rows') x;
+  WITH people AS (
+    SELECT i.person_key, array_agg(DISTINCT i.buyer_email) FILTER (WHERE i.buyer_email IS NOT NULL) AS emails
+      FROM public.issue_4273_combined_identities(v_brand, '["brand_buyers"]'::jsonb) i
+     WHERE i.subject = 'buyer' GROUP BY i.person_key
+  ), t AS (
+    SELECT p.emails[1] AS key, count(*) AS n, sum(o.total_cents) AS spend,
+      (array_agg(o.currency ORDER BY o.created_at DESC, o.id))[1] AS cur,
+      (array_agg(COALESCE(o.confirmed_at, o.created_at) ORDER BY o.created_at DESC, o.id))[1] AS at,
+      (array_agg(o.event_id ORDER BY o.created_at DESC, o.id))[1] AS ev
+      FROM people p
+      JOIN public.orders o ON lower(btrim(o.buyer_email)) = ANY(p.emails)
+      JOIN public.events e ON e.id = o.event_id AND e.brand_id = v_brand AND e.deleted_at IS NULL
+     WHERE o.payment_status IN ('paid', 'partial_refund')
+     GROUP BY p.person_key, p.emails[1]
+  )
+  SELECT jsonb_object_agg(t.key, jsonb_build_array(t.n, t.spend, t.cur, to_jsonb(t.at), t.ev)) INTO v_want FROM t;
+  IF v_got IS DISTINCT FROM v_want OR (v_got -> 'bo-4962@example.test' ->> 0)::int <> 2
+     OR (v_got -> 'bo-4962@example.test' ->> 1)::int <> 4000 THEN
+    RAISE EXCEPTION 'R-15 FAIL: got % want %', v_got, v_want;
+  END IF;
+END;
+$totals$;
+
+-- R-16 The event roster reads the same for every team member: judged from the
+-- brand owner's side, never the viewer's blocks (Tim blocks Hal).
+DO $event_roster$
+DECLARE
+  v_brand uuid := '49629000-0000-4000-8000-000000000010';
+  v_event uuid := '49629000-1000-4000-8000-000000000001';
+  v_owner_view jsonb; v_tim_view jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000001', true);
+  v_owner_view := public.biz_marketing_event_roster_v1('49629000-0000-4000-8000-000000000001', v_brand, v_event);
+  PERFORM set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000022', true);
+  v_tim_view := public.biz_marketing_event_roster_v1('49629000-0000-4000-8000-000000000022', v_brand, v_event);
+  PERFORM set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000001', true);
+  IF v_owner_view IS DISTINCT FROM v_tim_view
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_owner_view -> 'rows') x WHERE x ->> 'email' = 'hal-4962@example.test') THEN
+    RAISE EXCEPTION 'R-16 FAIL: % vs %', v_owner_view, v_tim_view;
+  END IF;
+END;
+$event_roster$;
 
 -- R-10 Grants: the new reads are for signed-in hosts only; the helpers stay private.
 DO $grants$
