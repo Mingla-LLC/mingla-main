@@ -70,6 +70,7 @@ import {
 } from "../AudiencePickerSheet";
 import { composeImportHref, composeReturnHref, parseBookBefore } from "../../../features/contact-import/composeReturn";
 import { pickerDoneLabel } from "../../../features/marketing/blastSendModel";
+import { ComposerStepWho } from "../ComposerStepWho";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const TestRenderer = require("react-test-renderer") as {
@@ -290,6 +291,30 @@ describe("#4962 the sheet", () => {
     await TestRenderer.act(async () => selectAll.props.onPress());
     expect(byTestId(tree, "audience-picker-select-all").props.accessibilityLabel).toBe("Clear all groups");
     expect(row(tree, "Followers").props.accessibilityState.checked).toBe(true);
+  });
+});
+
+describe("#4962 the composer's audience line", () => {
+  const who = (props: Partial<React.ComponentProps<typeof ComposerStepWho>>) => {
+    let tree: any;
+    TestRenderer.act(() => {
+      tree = TestRenderer.create(
+        <ComposerStepWho audienceName="Your Book + Followers" reachableEmail={null} totalAudience={null} onOpenPicker={jest.fn()} {...props} />,
+      );
+    });
+    mounted.push(tree);
+    return text(tree.toJSON());
+  };
+  it("names the method, never reachable", () => {
+    expect(who({ audienceLine: "48 people · 41 by email" })).toContain("48 people · 41 by email");
+    const fallback = who({ totalAudience: 8, reachableEmail: 6 });
+    expect(fallback).toContain("8 people · 6 by email");
+    expect(fallback).not.toContain("reachable");
+  });
+  it("says Counting… while the total is counted, not a stale number", () => {
+    const out = who({ counting: true, totalAudience: 9, reachableEmail: 8, audienceLine: null });
+    expect(out).toContain("Counting…");
+    expect(out).not.toContain("9 people");
   });
 });
 

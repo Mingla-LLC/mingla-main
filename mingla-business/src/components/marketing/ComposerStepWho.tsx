@@ -48,13 +48,13 @@ export const ComposerStepWho: React.FC<ComposerStepWhoProps> = ({
   const { isWideDesktop } = useResponsiveLayout();
   const isEmpty = audienceName === null;
   // #4962 D5 — "people" is the total; the method says who can get it ("by email").
-  const reachText = audienceLine ?? (
-    totalAudience !== null && reachableEmail !== null
-      ? `${totalAudience} ${totalAudience === 1 ? "person" : "people"} · ${reachableEmail} by email`
-      : counting === true && !isEmpty
-        ? "Counting…"
+  const reachText = counting === true && !isEmpty
+    ? "Counting…"
+    : audienceLine ?? (
+      totalAudience !== null && reachableEmail !== null
+        ? `${totalAudience} ${totalAudience === 1 ? "person" : "people"} · ${reachableEmail} by email`
         : null);
-  const reachCount = totalAudience !== null ? `${totalAudience}` : null;
+  const reachCount = totalAudience !== null && counting !== true ? `${totalAudience}` : null;
   const isCompact = compact === true;
   return (
     <View style={styles.host}>

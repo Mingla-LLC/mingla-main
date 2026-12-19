@@ -2286,7 +2286,10 @@ function BlastComposeScreen(): React.ReactElement {
   const displayedAudienceTotal = audienceFigures.total;
   // #4962 D5 — "48 people · 41 by email · 6 by text": the total and each
   // ticked method's reach, in the method's words.
-  const composerAudienceLine = audienceMethodLine({
+  // While the server combines a wider pick the line says "Counting…"; a failed
+  // combine shows no line (the banner says why), never a stale or summed total.
+  const composerAudienceCounting = usesCombinedLane && combinedPeople === null && audiencePending;
+  const composerAudienceLine = composerAudienceCounting ? null : audienceMethodLine({
     total: sealedAudienceKind === "combined_sources" ? combinedPeople : displayedAudienceTotal,
     channels: sortBlastChannels(sendChannels),
     reach: {
@@ -2294,7 +2297,7 @@ function BlastComposeScreen(): React.ReactElement {
       sms: channel === "sms" ? displayedReachable : smsReachable,
     },
   });
-  const composerAudienceCounting = sealedAudienceKind === "combined_sources" && combinedPeople === null;
+
 
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) router.back();
