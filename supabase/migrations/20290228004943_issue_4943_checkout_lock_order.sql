@@ -24,7 +24,7 @@
 -- errors, SECURITY DEFINER and search_path are unchanged. CREATE OR REPLACE
 -- keeps the existing grants, owners and comments.
 --
--- Rollback: re-apply supabase/migrations/__tests__/fixtures/issue_4943_pre_lock_bodies.sql
+-- Rollback: re-apply supabase/migrations/__tests__/issue_4943_pre_lock_bodies.fixture.sql
 -- (the six bodies exactly as they were before this migration) in a new migration.
 --
 -- invariant issue_4943_checkout_lock_modes: checkout paths lock events FOR NO KEY UPDATE then brands FOR SHARE (order unchanged from #2101 A3.1). They never take FOR UPDATE on events or brands, never UPDATE brands, and never lock brand-before-event. Writers of events/brands keep FOR UPDATE / UPDATE and therefore still conflict.

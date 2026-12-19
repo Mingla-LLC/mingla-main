@@ -9,7 +9,7 @@
 -- 20290228004943 changes the modes to events FOR NO KEY UPDATE and brands
 -- FOR SHARE. This suite runs every scenario twice in real concurrent sessions
 -- (dblink loopback connections):
---   1. with the pre-#4943 bodies (fixtures/issue_4943_pre_lock_bodies.sql), to
+--   1. with the pre-#4943 bodies (issue_4943_pre_lock_bodies.fixture.sql), to
 --      prove each scenario really reproduces the deadlock or the wait, and
 --   2. with the migration's bodies, to prove the deadlock is gone while every
 --      writer that must wait for a checkout still waits.
@@ -615,7 +615,7 @@ $fn$;
 
 -- ── Phase 1: the pre-#4943 bodies. Never stops; results are asserted later. ──
 \set ON_ERROR_STOP off
-\ir fixtures/issue_4943_pre_lock_bodies.sql
+\ir issue_4943_pre_lock_bodies.fixture.sql
 SELECT t4943.scenarios('old');
 SELECT t4943.matrix('old');
 -- ── Phase 2: the #4943 bodies, re-applied from the migration itself. ────────

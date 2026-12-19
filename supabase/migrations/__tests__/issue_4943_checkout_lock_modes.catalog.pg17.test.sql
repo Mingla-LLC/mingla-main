@@ -4,7 +4,7 @@
 -- MINGLA-INVARIANT: I-CHECKOUT-LOCK-MODES | issue #4943 | checkout locks events FOR NO KEY UPDATE then brands FOR SHARE, never FOR UPDATE on either and never brand before event, so foreign-key inserts never wait on a checkout
 -- invariant issue_4943_checkout_lock_modes: checkout paths lock events FOR NO KEY UPDATE then brands FOR SHARE (order unchanged from #2101 A3.1). They never take FOR UPDATE on events or brands, never UPDATE brands, and never lock brand-before-event. Writers of events/brands keep FOR UPDATE / UPDATE and therefore still conflict.
 --
--- FAILS ON REVERT: re-applying supabase/migrations/__tests__/fixtures/issue_4943_pre_lock_bodies.sql
+-- FAILS ON REVERT: re-applying supabase/migrations/__tests__/issue_4943_pre_lock_bodies.fixture.sql
 -- (events FOR UPDATE, brands FOR UPDATE) turns every check below red. The
 -- behavioural proof is issue_4943_checkout_lock_order.implementor.pg17.test.sql.
 
