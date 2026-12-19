@@ -14,7 +14,7 @@
  */
 // MINGLA-INVARIANT: I-ADMIN-TEXT-ROUTE-FROM-SWITCHES | issue #4959 | an Admin text's route comes only from public.sms_country_switches (smsMarketingRouteFromSwitches); a route or sender in the request is ignored. (T-R5 forged route)
 // MINGLA-INVARIANT: I-ADMIN-TEXT-CONSENT-YES | issue #4959 | an Admin text reaches only people whose marketing_consent is 'yes', whatever their app status. (T-R2)
-// MINGLA-INVARIANT: I-ADMIN-TEXT-ADMIN-ONLY-SEND | issue #4959 | create_campaign with channel text or both is refused (403 text_admin_only) for anyone but a full admin; every teammate can still estimate and draft. (T-R5)
+// MINGLA-INVARIANT: I-ADMIN-TEXT-ADMIN-ONLY-SEND | issue #4959 | create_campaign with channel text or both is refused (403 text_admin_only) for anyone but a full admin; every teammate can still count and write one. (T-R5)
 // MINGLA-INVARIANT: I-ADMIN-TEXT-HOLD-NOT-SKIP | issue #4959 | a person outside their country's daytime window is held with held_until set and sent when it opens, never failed or skipped for the hour. (T-R3, T-R6)
 import {
   assert,
