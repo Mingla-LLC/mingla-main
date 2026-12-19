@@ -44,6 +44,7 @@ DECLARE
   v_clears constant timestamptz := '2027-12-23 00:00:00+00';
   v_stripe constant text := 'stripe_available_balance_below_ledger_release';
   v_paystack constant text := 'paystack_balance_below_release_ceiling';
+  v_other constant text := 'bank balance short';
   v_hold text;
 BEGIN
   -- Unconditional rows and their order.
@@ -67,14 +68,18 @@ BEGIN
   FOREACH v_hold IN ARRAY ARRAY['blocked_balance', 'blocked_otp', 'blocked_over_cap',
     'fee_unreconciled', 'blocked_anchor', 'reanchored'] LOOP
     PERFORM pg_temp.t3645_assert(
-      pg_temp.t3645_state(v_hold, v_paystack, v_due, false, v_due - interval '1 second') = 'scheduled',
+      pg_temp.t3645_state(v_hold, v_other, v_due, false, v_due - interval '1 second') = 'scheduled',
       v_hold || ' due-1s is scheduled');
     PERFORM pg_temp.t3645_assert(
-      pg_temp.t3645_state(v_hold, v_paystack, v_due, false, v_due) = 'late_on_us',
+      pg_temp.t3645_state(v_hold, v_other, v_due, false, v_due) = 'late_on_us',
       v_hold || ' at due is late_on_us');
   END LOOP;
   PERFORM pg_temp.t3645_assert(pg_temp.t3645_state('blocked_balance', NULL, v_due, false, v_due) = 'late_on_us', 'blocked_balance with no error is late at due');
-  PERFORM pg_temp.t3645_assert(pg_temp.t3645_state('blocked_balance', v_paystack, v_due, false, v_due, v_clears) = 'late_on_us', 'a clear date never softens a Mingla-side hold');
+  PERFORM pg_temp.t3645_assert(pg_temp.t3645_state('blocked_balance', v_other, v_due, false, v_due, v_clears) = 'late_on_us', 'a clear date never softens a Mingla-side hold');
+  -- [TEST-MOD #4928] the Paystack settlement marker waits for the morning batch:
+  -- on_its_way until due + 8h, then late_on_us; a clear date never extends it.
+  PERFORM pg_temp.t3645_assert(pg_temp.t3645_state('blocked_balance', v_paystack, v_due, false, v_due + interval '8 hours' - interval '1 second') = 'on_its_way', 'Paystack settlement hold due+8h-1s is on_its_way');
+  PERFORM pg_temp.t3645_assert(pg_temp.t3645_state('blocked_balance', v_paystack, v_due, false, v_due + interval '8 hours', v_clears) = 'late_on_us', 'Paystack settlement hold due+8h is late_on_us, clear date or not');
   -- A pending error that is not a bank error is late once due.
   PERFORM pg_temp.t3645_assert(pg_temp.t3645_state('pending', 'stripe network timeout', v_due, false, v_due) = 'late_on_us', 'pending with a non-bank error is late at due');
   PERFORM pg_temp.t3645_assert(pg_temp.t3645_state('pending', 'stripe network timeout', v_due, false, v_due - interval '1 second') = 'scheduled', 'pending with an error before due is scheduled');
@@ -141,10 +146,11 @@ BEGIN
      'issue-3645-honest-stripe-hold', 'order', 'stripe', 'usd',
      now() - interval '3 days', now() - interval '2 days', 4180, 180, 150, 4000, 0,
      'blocked_balance', 'stripe_available_balance_below_ledger_release'),
-    -- Tinoe's Yard shape: Mingla's Paystack float is short, due an hour ago.
+    -- Tinoe's Yard shape: Mingla's Paystack float is short, due 9 hours ago
+    -- ([TEST-MOD #4928] past the 8-hour settlement window).
     ('3645e000-0000-4000-8000-0000000000c2', '3645e000-0000-4000-8000-0000000000b2',
      'issue-3645-honest-paystack-hold', 'order', 'paystack', 'ngn',
-     now() - interval '25 hours', now() - interval '1 hour', 750000, 33750, 21250, 716250, 0,
+     now() - interval '33 hours', now() - interval '9 hours', 750000, 33750, 21250, 716250, 0,
      'blocked_balance', 'paystack_balance_below_release_ceiling'),
     -- A Stripe release blocked for another reason (not the marker).
     ('3645e000-0000-4000-8000-0000000000c3', '3645e000-0000-4000-8000-0000000000b1',
@@ -368,7 +374,7 @@ BEGIN
   SELECT * INTO v_sync FROM public.sync_brand_payout_late_episodes(now());
   PERFORM pg_temp.t3645_assert(v_sync.resolved = 1 AND v_sync.opened = 0, 'E no late payout left resolves the episode');
   -- Late again: a NEW episode and a new notice.
-  UPDATE public.brand_payout_releases SET releasable_at = now() - interval '1 hour', anchor_end_at = now() - interval '25 hours'
+  UPDATE public.brand_payout_releases SET releasable_at = now() - interval '9 hours', anchor_end_at = now() - interval '33 hours'
    WHERE id = '3645e000-0000-4000-8000-0000000000c2';
   SELECT * INTO v_sync FROM public.sync_brand_payout_late_episodes(now());
   PERFORM pg_temp.t3645_assert(v_sync.opened = 1, 'E a later late payout opens a new episode');

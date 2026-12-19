@@ -3727,7 +3727,8 @@
         "mingla-business/src/utils/minglaFeeTaken.ts",
         "mingla-business/src/realtime/ordersFeed.ts",
         "supabase/migrations/20290227024928_issue_4928_lifetime_revenue_live.sql",
-        "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql"
+        "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql",
+        "supabase/migrations/20290228024928_issue_4928_paystack_settlement_window.sql"
       ]
     },
     {

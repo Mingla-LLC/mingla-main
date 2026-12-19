@@ -3,7 +3,8 @@
  * brand_get_payout_screen after #3645's honest payout states
  * (20281208013645). 20290227024928 changes only where lifetime sales are read;
  * 20290227034928 adds the waiting sales and the money map on top of it. Every
- * #3645 change is carried unchanged.
+ * #3645 change is carried unchanged. 20290228024928 re-emits the classifier
+ * payout_screen_host_state with one branch: the Paystack settlement window.
  * issue_4928_payout_screen_reemit_hunks.structural.test.ts proves each body
  * equals its source body with exactly these hunks applied. Edit the hunks
  * here and the migration together.
@@ -16,6 +17,8 @@ export const LIFETIME_LIVE =
   "supabase/migrations/20290227024928_issue_4928_lifetime_revenue_live.sql";
 export const WAITING_SALES =
   "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql";
+export const PAYSTACK_SETTLE_WINDOW =
+  "supabase/migrations/20290228024928_issue_4928_paystack_settlement_window.sql";
 
 /** Functions the #4928 migrations define for the first time. */
 export const PAYOUT_SCREEN_NEW_FUNCTIONS: Record<string, string[]> = {
@@ -49,8 +52,22 @@ const WAITING_HUNKS: Hunk[] = [
   },
 ];
 
-/** In migration order: each source is the previous target. */
+const PAYSTACK_SETTLE_HUNKS: Hunk[] = [
+  {
+    name: "Paystack settlement window (on_its_way until due + 8h)",
+    old: "    -- issue #3645: every other hold is on Mingla's side once it is due.\n",
+    new: "    -- issue #4928: Paystack moves each Lagos day's card sales into the\n    -- transferable balance in one batch at about 03:00-04:30 Lagos the next\n    -- morning, so a payout due before that batch waits for it. It reads\n    -- on_its_way until due + 8 hours, then late_on_us.\n    WHEN p_status = 'blocked_balance'\n      AND p_error_message = 'paystack_balance_below_release_ceiling' THEN\n      CASE WHEN p_as_of >= p_releasable_at + interval '8 hours' THEN 'late_on_us' ELSE 'on_its_way' END\n    -- issue #3645: every other hold is on Mingla's side once it is due.\n",
+  },
+];
+
+/** In migration order per function: each source is that function's previous target. */
 export const PAYOUT_SCREEN_REEMITS: Reemit[] = [
   { fn: "brand_get_payout_screen", source: HONEST_STATES, target: LIFETIME_LIVE, hunks: LIFETIME_HUNKS },
   { fn: "brand_get_payout_screen", source: LIFETIME_LIVE, target: WAITING_SALES, hunks: WAITING_HUNKS },
+  {
+    fn: "payout_screen_host_state",
+    source: HONEST_STATES,
+    target: PAYSTACK_SETTLE_WINDOW,
+    hunks: PAYSTACK_SETTLE_HUNKS,
+  },
 ];
