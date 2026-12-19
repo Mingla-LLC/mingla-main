@@ -41,7 +41,7 @@ import {
   type TextDeps,
 } from "./text.ts";
 import { parseSmsCountrySwitches } from "../_shared/smsCountrySwitches.ts";
-import { observeSmsFetch, type ProviderObservation, recordObservation, takeObservation } from "./providerObserver.ts";
+import { observeCall, observeSmsFetch, type ProviderObservation, recordObservation } from "./providerObserver.ts";
 import type { SmsSendInput } from "../_shared/adapters/smsAdapter.ts";
 
 type Row = Record<string, unknown>;
@@ -526,7 +526,7 @@ function sender(results: Array<Partial<{ status: string; error: string; retryAft
     calls.push(input);
     await input.beforeProviderIo?.();
     const next = results.shift() ?? { status: "sent" };
-    if (next.observed) recordObservation(input.to, next.observed);
+    if (next.observed) recordObservation(next.observed);
     return {
       ok: next.status === "sent",
       status: (next.status ?? "sent") as "sent",
@@ -663,20 +663,35 @@ Deno.test("#4959 T-R9 a send that broke after the request left is never sent aga
   assertEquals(db.tables.admin_text_recipient_deliveries.map((r) => `${r.status}:${r.failed_reason}`), ["failed:outcome_unknown", "failed:outcome_unknown"]);
 });
 
-Deno.test("#4959 T-R10 the fetch observer passes SMS calls through untouched and writes down the answer", async () => {
+Deno.test("#4959 T-R10 the fetch observer passes SMS calls through untouched and writes the answer into that send's own slot", async () => {
   const stub = ((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(new Response('{"message":"Route not configured"}', { status: 400 }))) as typeof fetch;
   const observed = observeSmsFetch(stub);
-  const res = await observed("https://api.ng.termii.com/api/sms/send", { method: "POST", body: JSON.stringify({ to: "+2348030000009", sms: "x" }) });
+  const { result: res, observation } = await observeCall(() => observed("https://api.ng.termii.com/api/sms/send", { method: "POST", body: JSON.stringify({ to: "+2348030000009", sms: "x" }) }));
   assertEquals(res.status, 400);
   assertEquals(await res.text(), '{"message":"Route not configured"}', "the adapter still reads the body");
-  assertEquals(takeObservation("+2348030000009"), { kind: "http", status: 400, body: '{"message":"Route not configured"}' });
-  assertEquals(takeObservation("+2348030000009"), null, "read once");
+  assertEquals(observation, { kind: "http", status: 400, body: '{"message":"Route not configured"}' });
   const twilio = observeSmsFetch(() => Promise.reject(new TypeError("connection reset by peer")));
-  await twilio("https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json", { method: "POST", body: new URLSearchParams({ To: "+12125550123" }) }).catch(() => {});
-  assertEquals(takeObservation("+12125550123"), { kind: "threw", message: "connection reset by peer" });
-  await observed("https://example.org/other", { method: "POST", body: "To=%2B2348030000009" });
-  assertEquals(takeObservation("+2348030000009"), null, "other calls are not observed");
+  const broke = await observeCall(() => twilio("https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json", { method: "POST", body: new URLSearchParams({ To: "+12125550123" }) }).catch(() => null));
+  assertEquals(broke.observation, { kind: "threw", message: "connection reset by peer" });
+  const other = await observeCall(() => observed("https://example.org/other", { method: "POST" }));
+  assertEquals(other.observation, null, "other calls are not observed");
 });
+
+Deno.test("#4959 T-R15 two sends to the same number at the same moment each read their own answer", async () => {
+  // The first call is answered late with a 503, the second at once with a 200: by phone they would swap.
+  const inner = ((_input: RequestInfo | URL, init?: RequestInit) => {
+    const late = String(init?.body).includes("first");
+    return new Promise<Response>((resolve) => setTimeout(() => resolve(late ? new Response("busy", { status: 503 }) : new Response('{"code":"ok"}', { status: 200 })), late ? 30 : 0));
+  }) as typeof fetch;
+  const observed = observeSmsFetch(inner);
+  const call = (tag: string) => observeCall(() => observed("https://api.ng.termii.com/api/sms/send", { method: "POST", body: JSON.stringify({ to: "+2348030000001", sms: tag }) }));
+  const [first, second] = await Promise.all([call("first"), call("second")]);
+  assertEquals(first.observation, { kind: "http", status: 503, body: "busy" });
+  assertEquals(second.observation, { kind: "http", status: 200, body: '{"code":"ok"}' });
+  assertEquals(classifyProviderFailure("provider_unavailable", first.observation).retry, true);
+  assertEquals(classifyProviderFailure("provider_unavailable", second.observation), { retry: false, reason: "outcome_unknown" });
+});
+
 
 // ─── D5: one client key, one campaign ──────────────────────────────────────
 Deno.test("#4959 T-R11 a repeated create with the same key returns the first campaign; no key, no create (D5)", async () => {
@@ -749,7 +764,7 @@ Deno.test("#4959 T-R14 a text test goes only to the sending admin's own verified
   assertEquals(ok?.status, 200);
   assertEquals(out.calls.map((c) => c.to), ["+2348034124412"], "never a number from the request");
   assert(out.calls[0].message.startsWith("[Test] Mingla: hi there"));
-  assertEquals(out.calls[0].optOutLink, "usemingla.com/u/00000000");
+  assertEquals(out.calls[0].optOutLink, "usemingla.com/u/00000000 (sample link in this test)", "the test's link is labelled a sample");
   const limited = await handleTextAction("text_send_test", { campaignId: id }, ctxFor(db, base).ctx);
   assertEquals((limited?.json as Row).error, "test_send_limit");
   const unverified = await handleTextAction("text_send_test", { campaignId: id }, ctxFor(db, { ...base, authPhone: () => Promise.resolve({ phone: "+2348034124412", verified: false }) }).ctx);
@@ -757,4 +772,24 @@ Deno.test("#4959 T-R14 a text test goes only to the sending admin's own verified
   const notAdmin = await handleTextAction("text_send_test", { campaignId: id }, ctxFor(db, base, false).ctx);
   assertEquals(notAdmin?.status, 403);
   assertEquals(out.calls.length, 1);
+});
+
+Deno.test("#4959 T-R16 consent is read once per drain, only for the people about to be texted; a run that only holds reads nothing", async () => {
+  const db = drainDb([
+    { recipient_phone: "+2348030000001" },
+    { recipient_phone: "+12125550123", country: "US", route: "toll_free", optout_code: null },
+    { recipient_phone: "+2348030000003" },
+  ]);
+  db.tables.channel_suppressions.push({ contact: "+2348030000003", channel: "sms", scope: "marketing", reason: "admin_text_link" });
+  const reads: string[][] = [];
+  const readConsent = (_db: unknown, keys: string[]) => { reads.push(keys); return Promise.resolve(new Map(keys.map((k) => [k, "yes"]))); };
+  const out = sender();
+  // 20:00 UTC: 21:00 Lagos (held), 15:00 New York (open).
+  await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, ctxFor(db, { now: () => LAGOS_21, send: out.send, readConsent }).ctx.deps);
+  assertEquals(reads, [["u:2"]], "one read, for the one person texted");
+  assertEquals(out.calls.map((c) => c.to), ["+12125550123"]);
+  const night = drainDb([{ recipient_phone: "+2348030000001" }]);
+  const reads2: string[][] = [];
+  await processClaimedTextCampaign(night, night.tables.admin_email_log[0] as Row & { id: string }, ctxFor(night, { now: () => LAGOS_21, send: out.send, readConsent: (_d: unknown, k: string[]) => { reads2.push(k); return Promise.resolve(new Map()); } }).ctx.deps);
+  assertEquals(reads2, [], "nobody to text, nothing read");
 });

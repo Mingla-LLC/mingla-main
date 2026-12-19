@@ -1,63 +1,49 @@
 // #4959 Admin texts (D3, D4) — what the SMS provider actually answered, seen without changing the adapter.
 //
 // The shared SMS adapter reports every provider trouble as one code (provider_unavailable), whether the request
-// never left, was refused, or may already have been accepted. A retry is only safe for the first two, so this module
-// passes every provider HTTP call straight through and only writes down, per destination number, what came back:
-// the HTTP status and body, or the error the call threw. The text drain reads it once per send (takeObservation).
-// Nothing is changed on the way: the request, the response and any thrown error reach the adapter as they were.
+// never left, was refused, or may already have been accepted. A retry is only safe for the first two, so the drain
+// runs each send inside observeCall(): every provider HTTP call made during that send is passed straight through and
+// its answer (status and body, or the thrown error) is written into that send's own slot. The slot belongs to the
+// call (AsyncLocalStorage), never to a phone number, so two campaigns texting the same number at the same moment in
+// one isolate each read their own answer. Nothing is changed on the way.
+import { AsyncLocalStorage } from "node:async_hooks";
 
 export type ProviderObservation =
   | { kind: "threw"; message: string }
   | { kind: "http"; status: number; body: string };
 
-const seen = new Map<string, ProviderObservation>();
+type Slot = { observation: ProviderObservation | null };
+const slots = new AsyncLocalStorage<Slot>();
 
-/** Tests (and the fetch wrapper below) record what a provider answered for one number. */
-export function recordObservation(phone: string, observation: ProviderObservation): void {
-  seen.set(phone, observation);
+/** Run one send and return what the provider answered during it (null when no provider call was seen). */
+export async function observeCall<T>(fn: () => Promise<T>): Promise<{ result: T; observation: ProviderObservation | null }> {
+  const slot: Slot = { observation: null };
+  const result = await slots.run(slot, fn);
+  return { result, observation: slot.observation };
 }
 
-/** The last answer for this number, read once (a later send never sees a stale one). */
-export function takeObservation(phone: string): ProviderObservation | null {
-  const observation = seen.get(phone) ?? null;
-  seen.delete(phone);
-  return observation;
+/** Write an answer into the current send's slot (the fetch wrapper below, and test fakes). Outside a send: ignored. */
+export function recordObservation(observation: ProviderObservation): void {
+  const slot = slots.getStore();
+  if (slot) slot.observation = observation;
 }
 
-/** Forget any answer for this number before a send starts. */
-export function clearObservation(phone: string): void {
-  seen.delete(phone);
-}
-
-function smsRecipient(url: string, body: unknown): string | null {
-  try {
-    if (/api\.twilio\.com\/.+\/Messages\.json$/.test(url)) {
-      const params = body instanceof URLSearchParams ? body : new URLSearchParams(String(body ?? ""));
-      return params.get("To");
-    }
-    if (/\/api\/sms\/send$/.test(url) && typeof body === "string") {
-      const to = (JSON.parse(body) as { to?: unknown }).to;
-      return typeof to === "string" ? to : null;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+function isSmsProviderCall(url: string): boolean {
+  return /api\.twilio\.com\/.+\/Messages\.json$/.test(url) || /\/api\/sms\/send$/.test(url);
 }
 
 /** A fetch that passes SMS provider calls through to `inner` and records their answer; everything else untouched. */
 export function observeSmsFetch(inner: typeof fetch): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const to = smsRecipient(url, init?.body);
-    if (to === null) return await inner(input, init);
+    if (!isSmsProviderCall(url) || !slots.getStore()) return await inner(input, init);
     try {
       const response = await inner(input, init);
       const body = await response.clone().text().catch(() => "");
-      recordObservation(to, { kind: "http", status: response.status, body: body.slice(0, 2000) });
+      recordObservation({ kind: "http", status: response.status, body: body.slice(0, 2000) });
       return response;
     } catch (error) {
-      recordObservation(to, { kind: "threw", message: error instanceof Error ? error.message : String(error) });
+      recordObservation({ kind: "threw", message: error instanceof Error ? error.message : String(error) });
       throw error;
     }
   }) as typeof fetch;

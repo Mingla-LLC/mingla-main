@@ -35,7 +35,7 @@ import {
   smsMarketingRouteFromSwitches,
 } from "../_shared/smsCountrySwitches.ts";
 import { applyDirectoryFilters } from "./audience.ts";
-import { clearObservation, installSmsFetchObserver, takeObservation } from "./providerObserver.ts";
+import { installSmsFetchObserver, observeCall } from "./providerObserver.ts";
 import {
   type AudienceDefinition,
   campaignState,
@@ -554,15 +554,6 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
   };
   try {
     const suppressions = await loadTextSuppressions(db);
-    // D6: consent is read again right before the batch (a held or scheduled row can wait hours): only a person
-    // whose marketing consent is still 'yes' in People is texted. If it can't be read, nothing in this batch goes.
-    let consentNow: Map<string, string>;
-    try {
-      consentNow = await (deps.readConsent ?? readConsentNow)(db, claimed.map((row) => String(row.person_key ?? "")).filter(Boolean));
-    } catch (error) {
-      console.error("[admin-send-email] text: consent check failed; batch released", error);
-      return { campaign_id: campaign.id, ok: false, retry: true, error: "consent_check_failed" };
-    }
     // People who reached the goal since the campaign was made are skipped right before their batch (as email).
     let goalReached = new Set<string>();
     const goal = deps.campaignGoal(campaign.audience);
@@ -577,35 +568,59 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         return { campaign_id: campaign.id, ok: false, retry: true, error: "goal_check_failed" };
       }
     }
+    // Pass 1: opt-outs, goal, switch and daytime, with no read of People.
+    type Ready = { row: Record<string, unknown>; phone: string; country: string; route: NonNullable<ReturnType<typeof smsMarketingRouteFromSwitches>>; now: Date; personalization: { first_name?: string | null; email?: string | null } };
+    const ready: Ready[] = [];
     for (const row of claimed) {
       if (Date.now() >= deadline) break;
-      settled.add(row.id);
       const phone = String(row.recipient_phone);
       const country = String(row.country);
       const personalization = (row.personalization ?? {}) as { first_name?: string | null; email?: string | null };
       const profileId = typeof row.profile_id === "string" ? row.profile_id : null;
-      if (consentNow.get(String(row.person_key ?? "")) !== "yes") {
-        await updateRow(db, row.id, { status: "skipped_opt_out", failed_reason: "consent_withdrawn" });
-        continue;
-      }
       if (suppressions.phones.has(phone) || (profileId !== null && suppressions.userIds.has(profileId))) {
+        settled.add(row.id);
         await updateRow(db, row.id, { status: "skipped_opt_out", failed_reason: null });
         continue;
       }
       if (personalization.email && goalReached.has(String(personalization.email).toLowerCase())) {
+        settled.add(row.id);
         await updateRow(db, row.id, { status: "skipped_goal", failed_reason: null });
         continue;
       }
       // The route is the switches' answer now, never one sent by the caller (I-ADMIN-TEXT-ROUTE-FROM-SWITCHES).
       const route = smsMarketingRouteFromSwitches(country, switches);
       if (route === null) {
+        settled.add(row.id);
         await updateRow(db, row.id, { status: "skipped_switch_off", failed_reason: "country_switched_off" });
         continue;
       }
       const now = nowOf(deps);
       const heldUntil = heldUntilFor(phone, country, now);
       if (heldUntil !== null) {
+        settled.add(row.id);
         await updateRow(db, row.id, { status: "held", held_until: heldUntil, next_attempt_at: heldUntil, failed_reason: null });
+        continue;
+      }
+      ready.push({ row, phone, country, route, now, personalization });
+    }
+    // D6: consent is read again (a held or scheduled row can wait hours), once per drain run and only for the people
+    // about to be texted: a run that only holds or skips reads nothing. If it can't be read, nobody here is texted;
+    // they go back to pending for the next run.
+    let consentNow = new Map<string, string>();
+    if (ready.length) {
+      try {
+        consentNow = await (deps.readConsent ?? readConsentNow)(db, ready.map((item) => String(item.row.person_key ?? "")).filter(Boolean));
+      } catch (error) {
+        console.error("[admin-send-email] text: consent check failed; batch released", error);
+        return { campaign_id: campaign.id, ok: false, retry: true, error: "consent_check_failed" };
+      }
+    }
+    // Pass 2: send.
+    for (const { row, phone, country, route, now, personalization } of ready) {
+      if (Date.now() >= deadline) break;
+      settled.add(row.id);
+      if (consentNow.get(String(row.person_key ?? "")) !== "yes") {
+        await updateRow(db, row.id, { status: "skipped_opt_out", failed_reason: "consent_withdrawn" });
         continue;
       }
       let code = typeof row.optout_code === "string" && row.optout_code ? row.optout_code : null;
@@ -614,8 +629,7 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         await updateRow(db, row.id, { optout_code: code });
       }
       const attemptsUsed = Number(row.attempts ?? 0) + 1;
-      clearObservation(phone);
-      const result = await send({
+      const { result, observation } = await observeCall(() => send({
         to: phone,
         brandName: "Mingla",
         message: personalizeTextBody(body, personalization.first_name ?? null),
@@ -629,8 +643,8 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         beforeProviderIo: async () => {
           await updateRow(db, row.id, { attempts: attemptsUsed, provider_attempted_at: new Date().toISOString() });
         },
-      });
-      const outcome = textOutcome(result, attemptsUsed, takeObservation(phone));
+      }));
+      const outcome = textOutcome(result, attemptsUsed, observation);
       switch (outcome.kind) {
         case "accepted": {
           const rate = smsRateForPhone(phone, rates, live);
@@ -791,7 +805,8 @@ export async function sendTextTest(ctx: TextActionContext, raw: Record<string, u
     marketingRoute: route,
     messagingServiceSid: marketingServiceSidFor(number.country, switches),
     stopFooterOwnLine: true,
-    ...(routeTakesStop(route) ? {} : { optOutLink: optOutLinkFor(TEST_OPTOUT_CODE) }),
+    // The test's opt-out line is labelled a sample: its code belongs to no delivery.
+    ...(routeTakesStop(route) ? {} : { optOutLink: `${optOutLinkFor(TEST_OPTOUT_CODE)} (sample link in this test)` }),
     now: nowOf(deps),
   });
   if (result.status === "sent") return { sent: true, to: maskPhone(number.phone) };
