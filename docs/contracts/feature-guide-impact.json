@@ -44,7 +44,8 @@
         "mingla-business/src/components/checkout/quoteProviderMinimum.ts",
         "mingla-business/src/components/checkout/TicketProviderMinimumNotice.tsx",
         "mingla-business/src/components/checkout/QuoteFailureNotice.tsx",
-        "mingla-business/src/components/checkout/checkoutConsentGate.ts"
+        "mingla-business/src/components/checkout/checkoutConsentGate.ts",
+        "supabase/migrations/20290228004943_issue_4943_checkout_lock_order.sql"
       ]
     },
     {
@@ -5991,7 +5992,8 @@
         "mingla-business/src/components/people/PersonDetailSections.tsx",
         "mingla-business/src/components/people/PersonDetailView.tsx",
         "mingla-business/src/components/people/PersonMaintenanceFlow.tsx",
-        "supabase/migrations/20290218004943_issue_4943_brand_reach_queue.sql"
+        "supabase/migrations/20290218004943_issue_4943_brand_reach_queue.sql",
+        "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql"
       ]
     },
     {
