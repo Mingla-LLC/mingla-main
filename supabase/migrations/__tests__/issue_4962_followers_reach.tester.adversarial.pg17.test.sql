@@ -172,4 +172,118 @@ END;
 $direct$;
 RESET ROLE;
 
+-- A-09 (retest) The brand Blast list's set-based reasons equal the send's own
+-- decision, row for row, on buyer cases the implementor suite does not hold:
+-- a Book person linked to the buyer account with a withheld email; an order
+-- email in another case with spaces; unsubscribes stored in upper case; a Book
+-- SMS suppression and a withheld Book phone on the buyer's number; a brand SMS
+-- STOP; a phone on an unpaid order that said STOP; another account holding the
+-- buyer's phone that the sender blocked; a follower whose first verified email
+-- unsubscribed; an SMS switch-off for the brand; another account's
+-- account-scope unsubscribe (must not count); a malformed phone; an "all"
+-- unsubscribe on the email. Run as the owner and as a team member with a block.
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email text;
+INSERT INTO auth.users(id)
+SELECT ('49629100-0000-4000-8000-0000000000' || n)::uuid FROM generate_series(12, 16) n;
+INSERT INTO auth.identities(user_id, provider, identity_data, provider_id) VALUES
+  ('49629100-0000-4000-8000-000000000012', 'email', '{"email":"zed-a@example.test"}', 'a4962-12'),
+  ('49629100-0000-4000-8000-000000000015', 'email', '{"email":"aaa-fid@example.test"}', 'a4962-15a'),
+  ('49629100-0000-4000-8000-000000000015', 'email', '{"email":"firstid-a@example.test"}', 'a4962-15b');
+INSERT INTO public.profiles(id, first_name, display_name, username, active, has_completed_onboarding, visibility_mode)
+SELECT ('49629100-0000-4000-8000-0000000000' || n)::uuid, 'R' || n, 'R' || n, 'a4962-r' || n, true, true, 'friends'
+FROM generate_series(12, 15) n;
+INSERT INTO public.verified_phone_identities(user_id, phone_e164) VALUES
+  ('49629100-0000-4000-8000-000000000013', '+12025559002'),
+  ('49629100-0000-4000-8000-000000000014', '+12025559007');
+INSERT INTO public.brand_follows(user_id, brand_id) VALUES
+  ('49629100-0000-4000-8000-000000000013', '49629100-0000-4000-8000-000000000020'),
+  ('49629100-0000-4000-8000-000000000015', '49629100-0000-4000-8000-000000000020');
+INSERT INTO public.brand_follow_channel_prefs(user_id, brand_id, channel, enabled)
+VALUES ('49629100-0000-4000-8000-000000000013', '49629100-0000-4000-8000-000000000020', 'sms', false);
+INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES
+  ('49629100-0000-4000-8000-000000000001', '49629100-0000-4000-8000-000000000014'),
+  ('49629100-0000-4000-8000-000000000010', '49629100-0000-4000-8000-000000000013');
+INSERT INTO public.brand_people(id, brand_id, linked_user_id, display_name, record_status) VALUES
+  ('49629100-2000-4000-8000-000000000001', '49629100-0000-4000-8000-000000000020', '49629100-0000-4000-8000-000000000012', 'Zed Book', 'active'),
+  ('49629100-2000-4000-8000-000000000002', '49629100-0000-4000-8000-000000000020', NULL, 'Sup Book', 'active'),
+  ('49629100-2000-4000-8000-000000000003', '49629100-0000-4000-8000-000000000020', NULL, 'Wph Book', 'active');
+INSERT INTO public.brand_person_contact_methods(brand_id, brand_person_id, channel, normalized_value, provenance_scope, is_exportable, is_primary, record_state, marketing_consent_state) VALUES
+  ('49629100-0000-4000-8000-000000000020', '49629100-2000-4000-8000-000000000001', 'email', 'zed-a@example.test', 'brand_owned', true, true, 'active', 'withheld'),
+  ('49629100-0000-4000-8000-000000000020', '49629100-2000-4000-8000-000000000002', 'phone', '+12025559001', 'brand_owned', true, true, 'active', 'unknown'),
+  ('49629100-0000-4000-8000-000000000020', '49629100-2000-4000-8000-000000000003', 'phone', '+12025559003', 'brand_owned', true, true, 'active', 'withheld');
+INSERT INTO public.brand_person_channel_suppressions(brand_id, brand_person_id, channel, scope, reason, origin_table)
+VALUES ('49629100-0000-4000-8000-000000000020', '49629100-2000-4000-8000-000000000002', 'sms', 'marketing', 'stop_keyword', 'a4962');
+INSERT INTO public.creator_accounts(id, email) VALUES ('49629100-0000-4000-8000-000000000016', 'other-4962a@example.test');
+INSERT INTO public.marketing_unsubscribes(contact_email, contact_phone, channel, scope, brand_id, account_id) VALUES
+  ('mixed-a@example.test', NULL, 'email', 'brand', '49629100-0000-4000-8000-000000000020', NULL),
+  ('UPPER-A@EXAMPLE.TEST', NULL, 'email', 'global', NULL, NULL),
+  (NULL, '+12025559004', 'sms', 'brand', '49629100-0000-4000-8000-000000000020', NULL),
+  ('aaa-fid@example.test', NULL, 'email', 'brand', '49629100-0000-4000-8000-000000000020', NULL),
+  ('acct-a@example.test', NULL, 'email', 'account', NULL, '49629100-0000-4000-8000-000000000016'),
+  ('allch-a@example.test', NULL, 'all', 'global', NULL, NULL);
+INSERT INTO public.channel_suppressions(user_id, contact, channel, scope, reason)
+VALUES (NULL, '+12025559006', 'sms', 'marketing', 'stop_keyword');
+INSERT INTO public.events(id, brand_id, created_by, title, slug, event_type, status, visibility, timezone, theme) VALUES
+  ('49629100-1000-4000-8000-000000000001', '49629100-0000-4000-8000-000000000020', '49629100-0000-4000-8000-000000000001',
+   'Lantern Night', 'a4962-night', 'event', 'scheduled', 'public', 'UTC', '{}'::jsonb);
+ALTER TABLE public.orders DISABLE TRIGGER trg_orders_a4063_owner_and_arm;
+INSERT INTO public.orders(event_id, buyer_email, buyer_phone_e164, buyer_name, buyer_user_id, total_cents, currency, payment_status, source, created_at)
+SELECT '49629100-1000-4000-8000-000000000001', e, ph, 'Buyer ' || n, u, 1000, 'USD', st, 'legacy', now() - (n || ' hours')::interval
+FROM (VALUES
+  (1, 'zed-a@example.test', '+12025559010', '49629100-0000-4000-8000-000000000012'::uuid, 'paid'),
+  (2, '  MiXed-A@Example.TEST ', NULL, NULL, 'paid'),
+  (3, 'upper-a@example.test', NULL, NULL, 'paid'),
+  (4, 'bookph-a@example.test', '+12025559001', NULL, 'paid'),
+  (5, 'follow-a@example.test', '+12025559002', '49629100-0000-4000-8000-000000000013'::uuid, 'paid'),
+  (6, 'withph-a@example.test', '+12025559003', NULL, 'paid'),
+  (7, 'stop-a@example.test', '+12025559004', NULL, 'paid'),
+  (8, 'unpaid-a@example.test', '+12025559005', NULL, 'paid'),
+  (9, 'unpaid-a@example.test', '+12025559006', NULL, 'refunded'),
+  (10, 'holder-a@example.test', '+12025559007', NULL, 'paid'),
+  (11, 'firstid-a@example.test', NULL, '49629100-0000-4000-8000-000000000015'::uuid, 'paid'),
+  (12, 'acct-a@example.test', '+12025559011', NULL, 'paid'),
+  (13, 'badph-a@example.test', '+1 202 555 9008', NULL, 'paid'),
+  (14, 'allch-a@example.test', '+12025559012', NULL, 'paid')
+) v(n, e, ph, u, st);
+ALTER TABLE public.orders ENABLE TRIGGER trg_orders_a4063_owner_and_arm;
+
+DO $same_rule$
+DECLARE
+  v_brand uuid := '49629100-0000-4000-8000-000000000020';
+  v_actor uuid; v_ch text; v_diff jsonb; v_rows integer; v_fast jsonb;
+BEGIN
+  FOREACH v_actor IN ARRAY ARRAY['49629100-0000-4000-8000-000000000001', '49629100-0000-4000-8000-000000000010']::uuid[] LOOP
+  FOREACH v_ch IN ARRAY ARRAY['email', 'sms'] LOOP
+    WITH slow AS (
+      SELECT d.person_key, d.normalized_contact, d.allowed, d.consent_reason
+        FROM public.issue_4273_decided_people(v_actor, v_brand, '["brand_buyers"]'::jsonb, v_ch) d
+    ), fast AS (
+      SELECT r.person_key, r.normalized_contact, r.allowed, r.consent_reason
+        FROM private.issue_4962_buyer_reasons(v_brand, v_actor) r WHERE r.channel = v_ch
+    )
+    SELECT jsonb_build_object(
+      'onlyDecided', (SELECT jsonb_agg(x) FROM (SELECT * FROM slow EXCEPT SELECT * FROM fast) x),
+      'onlyFast', (SELECT jsonb_agg(x) FROM (SELECT * FROM fast EXCEPT SELECT * FROM slow) x)),
+      (SELECT count(*) FROM slow)
+      INTO v_diff, v_rows;
+    IF v_diff ->> 'onlyDecided' IS NOT NULL OR v_diff ->> 'onlyFast' IS NOT NULL OR v_rows < 12 THEN
+      RAISE EXCEPTION 'A-09 FAIL (%, %): % rows, diff %', v_actor, v_ch, v_rows, v_diff;
+    END IF;
+  END LOOP;
+  END LOOP;
+  -- And the cases came out the way the send decides them.
+  SELECT jsonb_object_agg(r.channel || ':' || COALESCE(r.normalized_contact, r.person_key), r.consent_reason)
+    INTO v_fast FROM private.issue_4962_buyer_reasons(v_brand, '49629100-0000-4000-8000-000000000001') r;
+  IF NOT (v_fast @> '{"email:zed-a@example.test":"withheld","email:mixed-a@example.test":"unsubscribed",
+            "email:upper-a@example.test":"unsubscribed","sms:+12025559001":"unsubscribed",
+            "sms:+12025559002":"unsubscribed","email:follow-a@example.test":"ok",
+            "sms:+12025559003":"withheld","sms:+12025559004":"unsubscribed","sms:+12025559005":"unsubscribed",
+            "sms:+12025559007":"unsubscribed","email:holder-a@example.test":"unsubscribed",
+            "email:firstid-a@example.test":"unsubscribed","email:acct-a@example.test":"ok",
+            "sms:+12025559011":"ok","email:allch-a@example.test":"unsubscribed","sms:+12025559012":"unsubscribed"}'::jsonb) THEN
+    RAISE EXCEPTION 'A-09 FAIL: cases %', v_fast;
+  END IF;
+END;
+$same_rule$;
+
 ROLLBACK;
