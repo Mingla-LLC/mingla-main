@@ -24,7 +24,9 @@
 --    queued kick logs a NOTICE with its old job name and request id.
 --    The per-kick COMMIT needs the command to run as a top-level statement,
 --    which is how pg_cron runs it with cron.use_background_workers off (the
---    production setting, 19 Dec 2026).
+--    production setting, 19 Dec 2026). This migration refuses to run unless
+--    that setting is off, and the job itself raises a named error on its
+--    first run if the setting is ever turned on.
 --    marketing-send (orch_0815_b_marketing_send) and the admin email campaign
 --    drain (issue_3720_admin_email_campaign_drain) stay their own jobs on
 --    purpose: campaign sending depends on them and keeps its own monitoring.
@@ -70,6 +72,10 @@ BEGIN
   IF to_regnamespace('cron') IS NULL OR to_regnamespace('net') IS NULL OR to_regnamespace('vault') IS NULL THEN
     RAISE EXCEPTION 'issue_4943_minutely_kickers needs the cron, net and vault schemas';
   END IF;
+  IF current_setting('cron.use_background_workers', true) IS DISTINCT FROM 'off' THEN
+    RAISE EXCEPTION 'issue_4943_minutely_kickers needs cron.use_background_workers = off (each kick COMMITs on its own, which pg_cron allows only for top-level commands); found %',
+      COALESCE(current_setting('cron.use_background_workers', true), '<unset>');
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'supabase_url') THEN
     RAISE NOTICE 'vault secret supabase_url is missing: issue_4943_minutely_kickers will register but its http_post calls will fail until it is seeded';
   END IF;
@@ -88,6 +94,12 @@ DECLARE
   v_id bigint;
   v_failed text[] := ARRAY[]::text[];
 BEGIN
+  -- The per-kick COMMIT below needs pg_cron to run this as a top-level
+  -- statement, which it does only with cron.use_background_workers off.
+  IF current_setting('cron.use_background_workers', true) IS DISTINCT FROM 'off' THEN
+    RAISE EXCEPTION 'issue_4943_minutely_kickers: requires cron.use_background_workers = off (per-kick COMMIT), found %',
+      COALESCE(current_setting('cron.use_background_workers', true), '<unset>');
+  END IF;
   v_url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'supabase_url' LIMIT 1);
   v_key := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'service_role_key' LIMIT 1);
   -- orch_1161_notify_outbox_drain (was its own job)

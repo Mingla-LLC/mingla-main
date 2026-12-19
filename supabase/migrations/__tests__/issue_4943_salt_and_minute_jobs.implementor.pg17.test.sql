@@ -138,6 +138,19 @@ SELECT public.t4943sm_ok(
   AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') NOT LIKE '%/functions/v1/admin-send-email%',
   'KICK-1 one every-minute job carries the eight kicks (named by their old jobs); the eight old jobs are gone');
 
+-- cron.use_background_workers is a server-start setting the suite cannot flip,
+-- so KICK-0 proves the guard is in place both ways: the migration ran (it
+-- raises unless the setting is off) and the job's command checks it first.
+SELECT public.t4943sm_ok(
+  current_setting('cron.use_background_workers', true) = 'off'
+  AND position('IF current_setting(''cron.use_background_workers'', true) IS DISTINCT FROM ''off'' THEN' IN
+        (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers')) > 0
+  AND position('IF current_setting(''cron.use_background_workers'', true) IS DISTINCT FROM ''off'' THEN' IN
+        (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers'))
+      < position('net.http_post' IN (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers'))
+  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') LIKE '%requires cron.use_background_workers = off%',
+  'KICK-0 the job runs only with cron.use_background_workers off: checked by the migration and first thing in every run');
+
 -- Campaign sending keeps its own every-minute jobs (when the replay created them).
 SELECT public.t4943sm_ok(
   NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('orch_0815_b_marketing_send','issue_3720_admin_email_campaign_drain')
