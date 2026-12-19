@@ -1032,8 +1032,10 @@ BEGIN
     RAISE EXCEPTION 'list_name_invalid' USING ERRCODE = '22023';
   END IF;
 
-  CREATE TEMP TABLE IF NOT EXISTS tmp_4959_rows (row_no integer, input_email text, input_phone text,
-    input_first_name text, status text, person_key text, matched_email text) ON COMMIT DROP;
+  IF to_regclass('pg_temp.tmp_4959_rows') IS NULL THEN
+    CREATE TEMP TABLE tmp_4959_rows (row_no integer, input_email text, input_phone text,
+      input_first_name text, status text, person_key text, matched_email text) ON COMMIT DROP;
+  END IF;
   TRUNCATE tmp_4959_rows;
   INSERT INTO tmp_4959_rows SELECT * FROM public.admin_audience_list_match(p_rows);
   SELECT count(*) AS total, count(*) FILTER (WHERE t.status = 'matched') AS matched,
@@ -1113,8 +1115,10 @@ BEGIN
     INTO v_rows
     FROM public.admin_audience_list_members m WHERE m.list_id = p_list_id AND m.revision = v_list.revision;
 
-  CREATE TEMP TABLE IF NOT EXISTS tmp_4959_rows (row_no integer, input_email text, input_phone text,
-    input_first_name text, status text, person_key text, matched_email text) ON COMMIT DROP;
+  IF to_regclass('pg_temp.tmp_4959_rows') IS NULL THEN
+    CREATE TEMP TABLE tmp_4959_rows (row_no integer, input_email text, input_phone text,
+      input_first_name text, status text, person_key text, matched_email text) ON COMMIT DROP;
+  END IF;
   TRUNCATE tmp_4959_rows;
   INSERT INTO tmp_4959_rows SELECT * FROM public.admin_audience_list_match(v_rows);
   SELECT count(*) AS total, count(*) FILTER (WHERE t.status = 'matched') AS matched,
