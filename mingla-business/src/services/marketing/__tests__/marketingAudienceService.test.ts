@@ -25,10 +25,10 @@ jest.mock("../../supabase", () => ({
 import {
   maskEmail,
   maskPhone,
-  resolveBrandBuyers,
   resolveEventBuyers,
   resolveRsvpGuests,
 } from "../marketingAudienceService";
+import { resolveBrandBuyers } from "../brandRosterService";
 import { supabase } from "../../supabase";
 
 type FromMock = jest.Mock;

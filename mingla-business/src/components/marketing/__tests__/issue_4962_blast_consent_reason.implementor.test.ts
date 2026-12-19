@@ -10,7 +10,7 @@ jest.mock("../../../services/supabase", () => ({ supabase: { rpc, from } }));
 
 import { buyerRowConsentLine } from "../BuyerRow";
 import { getEventRoster } from "../../../services/marketing/eventRosterService";
-import { resolveBrandBuyers } from "../../../services/marketing/marketingAudienceService";
+import { resolveBrandBuyers } from "../../../services/marketing/brandRosterService";
 import type { BuyerConsentSummary, BuyerRowData } from "../../../types/marketing";
 
 const BRAND = "49620000-0000-4000-8000-000000000010";

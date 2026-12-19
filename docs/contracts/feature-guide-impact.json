@@ -2147,6 +2147,7 @@
         "mingla-business/src/hooks/marketing/useEventBuyers.ts",
         "mingla-business/src/services/marketing/eventRosterService.ts",
         "mingla-business/src/services/marketing/marketingAudienceService.ts",
+        "mingla-business/src/services/marketing/brandRosterService.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
         "mingla-business/src/components/marketing/ComposerEditTabs.tsx",
         "mingla-business/src/components/marketing/ComposerV2/composerChipHtml.ts",
