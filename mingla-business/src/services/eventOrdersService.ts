@@ -342,7 +342,94 @@ const selectEventOrders = async (
     .order("created_at", { ascending: false });
 };
 
+/**
+ * issue #4943 — the Host order list reads one event's orders through
+ * `biz_event_orders_page`, which checks brand access ONCE and returns the same
+ * rows and embeds this file's select used to (row security re-ran per order,
+ * ticket, line and refund, about 60 times the plain read on a busy event). It
+ * pages newest first on (created_at, id); every page is read so the screens'
+ * totals stay whole. The realtime refetch (#4888 ordersFeed) invalidates
+ * eventOrdersKeys.detail, which lands here, so its coalescing is unchanged.
+ */
+export const EVENT_ORDERS_PAGE_RPC = "biz_event_orders_page";
+/** The server's page cap (the RPC clamps to 200). */
+export const EVENT_ORDERS_PAGE_SIZE = 200;
+/** 250 pages x 200 = 50,000 orders; past that, fail loudly instead of a short list. */
+export const EVENT_ORDERS_MAX_PAGES = 250;
+
+/** True when PostgREST does not know the RPC yet (its migration is not applied). */
+export const eventOrdersRpcMissing = (
+  error: { code?: unknown } | null,
+): boolean => error !== null && error.code === "PGRST202";
+
+/**
+ * Every page of the event's orders, in the PostgREST row shape; `null` when
+ * the RPC does not exist yet (release order: the select below still works).
+ */
+export const readEventOrderRowsByPage = async (
+  eventId: string,
+): Promise<OrderRow[] | null> => {
+  const rows: OrderRow[] = [];
+  let cursor: { createdAt: string; id: string } | null = null;
+  for (let page = 0; page < EVENT_ORDERS_MAX_PAGES; page += 1) {
+    const {
+      data,
+      error,
+    }: { data: unknown; error: { code?: string; message: string } | null } =
+      await supabase.rpc(EVENT_ORDERS_PAGE_RPC, {
+      p_event_id: eventId,
+      p_limit: EVENT_ORDERS_PAGE_SIZE,
+      p_before_created_at: cursor?.createdAt ?? null,
+      p_before_id: cursor?.id ?? null,
+    });
+    if (error) {
+      if (page === 0 && eventOrdersRpcMissing(error)) return null;
+      throw error;
+    }
+    const pageRows: OrderRow[] = ((data ?? []) as ({ order_row?: unknown } | null)[])
+      .map((row) => row?.order_row)
+      .filter((row): row is OrderRow => typeof row === "object" && row !== null);
+    rows.push(...pageRows);
+    if (pageRows.length < EVENT_ORDERS_PAGE_SIZE) return rows;
+    const last: OrderRow = pageRows[pageRows.length - 1];
+    cursor = { createdAt: last.created_at, id: last.id };
+  }
+  throw new Error("event_orders_page_overflow");
+};
+
+const mapOrThrow = (rows: OrderRow[], eventId: string): OrderRecord[] => {
+  try {
+    return mapEventOrderRows(rows);
+  } catch (caught) {
+    if (caught instanceof OrderCurrencyContractError) {
+      reportNonFatal("event-orders.currency-contract", caught, {
+        feature: "event-orders",
+        code: caught.code,
+        eventId,
+      });
+    }
+    throw caught;
+  }
+};
+
 export const fetchEventOrders = async (
+  eventId: string,
+): Promise<OrderRecord[]> => {
+  const paged = await readEventOrderRowsByPage(eventId);
+  if (paged !== null) return mapOrThrow(paged, eventId);
+  reportNonFatal(
+    "event-orders.page-rpc-missing",
+    new Error("biz_event_orders_page missing"),
+    { feature: "event-orders", eventId },
+  );
+  return fetchEventOrdersBySelect(eventId);
+};
+
+/**
+ * The pre-#4943 read (row security per row). Kept only as the release-order
+ * fallback while the RPC's migration is not applied.
+ */
+export const fetchEventOrdersBySelect = async (
   eventId: string,
 ): Promise<OrderRecord[]> => {
   // ORCH-0787: select includes refunds + refund_line_items (joined) for server-truth refund state.
@@ -359,18 +446,7 @@ export const fetchEventOrders = async (
 
   if (error) throw error;
 
-  try {
-    return mapEventOrderRows((data ?? []) as unknown as OrderRow[]);
-  } catch (caught) {
-    if (caught instanceof OrderCurrencyContractError) {
-      reportNonFatal("event-orders.currency-contract", caught, {
-        feature: "event-orders",
-        code: caught.code,
-        eventId,
-      });
-    }
-    throw caught;
-  }
+  return mapOrThrow((data ?? []) as unknown as OrderRow[], eventId);
 };
 
 const validateOrderRowCurrency = (order: OrderRow): void => {

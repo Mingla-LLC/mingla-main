@@ -110,6 +110,45 @@ export function countUnreadRows(rows: unknown): Map<string, number> {
   return counts;
 }
 
+// Issue #4943: the list now asks the server for the counts. The RPC
+// my_unread_counts() applies the same rule as applyUnreadFilters, but only
+// over the signed-in person's own conversations (the read above has no
+// conversation filter, so the database walked every message on Mingla), and
+// returns one { conversation_id, unread_count } row per chat with unread.
+// applyUnreadFilters stays as the release-order fallback: until the RPC's
+// migration is applied, PostgREST answers PGRST202 and the old read runs.
+
+/** RPC name for the server-side unread counts. */
+export const MY_UNREAD_COUNTS_RPC = "my_unread_counts";
+
+/** Reads my_unread_counts() rows into conversation id → unread count. */
+export function parseUnreadCountRows(rows: unknown): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (!Array.isArray(rows)) return counts;
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const { conversation_id: conversationId, unread_count: raw } = row as {
+      conversation_id?: unknown;
+      unread_count?: unknown;
+    };
+    if (typeof conversationId !== "string" || conversationId.length === 0) continue;
+    // bigint can arrive as a number or a numeric string.
+    const count = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
+    if (!Number.isFinite(count) || count <= 0) continue;
+    counts.set(conversationId, (counts.get(conversationId) ?? 0) + Math.floor(count));
+  }
+  return counts;
+}
+
+/** True when PostgREST does not know the RPC yet (its migration is not applied). */
+export function isMissingRpcError(error: unknown): boolean {
+  return (
+    !!error &&
+    typeof error === "object" &&
+    (error as { code?: unknown }).code === "PGRST202"
+  );
+}
+
 // ── Types (structural; ConnectionsPage owns the app-facing types) ─────────
 
 export type ChatListProfile = {

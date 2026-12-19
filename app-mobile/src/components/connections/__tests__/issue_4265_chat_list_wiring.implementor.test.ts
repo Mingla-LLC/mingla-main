@@ -75,7 +75,10 @@ Deno.test("#4265 getConversations: no second profiles read for the list, unread 
     /isNull: \(query, column\) => query\.is\(column, null\),/.test(list) &&
     /eq: \(query, column, value\) => query\.eq\(column, value\),/.test(list), "unread read is the anti-join");
   assert(!/select\('id, conversation_id, message_reads\(user_id\)'\)/.test(list), "the download-every-read embed is gone");
-  assert(/const unreadByConv = countUnreadRows\(unreadResult\.data\);/.test(list), "counted per conversation");
+  // #4943: counted per conversation on the server (my_unread_counts); the anti-join above is
+  // the release-order fallback and is still counted per conversation.
+  assert(/const unreadByConv = unreadResult\.counts;/.test(list) &&
+    /return \{ counts: countUnreadRows\(legacy\.data\), error: legacy\.error \};/.test(list), "counted per conversation");
   assert(/if \(senderIds\.size > 0 && !options\.deferSenderProfiles\) \{/.test(list), "the list can skip the sender read");
   const page = strip(read("components/ConnectionsPage.tsx"));
   assert(/messagingService\.getConversations\(userId, \{ deferSenderProfiles: true \}\)/.test(page), "and the list does");

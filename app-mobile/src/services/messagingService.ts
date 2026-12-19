@@ -10,7 +10,7 @@ import type { ChatLiveChange } from '../utils/chatLiveModel';
 import { idsStillUnread, MARK_READ_CHUNK } from '../utils/threadModel';
 import { markConversationLeft, markConversationRejoined } from '../utils/presenceMembership';
 import { announceBrandGuestLeft } from '../utils/brandGuestLeave';
-import { UNREAD_MESSAGES_SELECT, applyUnreadFilters, countUnreadRows, parseBrandChatActivityRows, type ChatBrandActivity } from '../components/connections/chatListLoad';
+import { MY_UNREAD_COUNTS_RPC, UNREAD_MESSAGES_SELECT, applyUnreadFilters, countUnreadRows, isMissingRpcError, parseBrandChatActivityRows, parseUnreadCountRows, type ChatBrandActivity } from '../components/connections/chatListLoad';
 import { parseBrandChatSummary, type BrandChatSummary } from '../components/chat/brandChatBannerModel';
 import type { NativeContentCardDescriptorV1, PublicShareDetails, ShareDestination, ShareEntityKind, ShareFactsV1, ShareMediaIdentity } from '@mingla/sharing';
 
@@ -1039,18 +1039,30 @@ export class MessagingService {
         .order('created_at', { referencedTable: 'last_message', ascending: false })
         .limit(1, { referencedTable: 'last_message' });
 
-      // Issue #4265: only the messages I have NOT read come back (server-side
-      // anti-join, same unread rule — see chatListLoad.applyUnreadFilters);
-      // this used to download every message anyone else ever sent me.
-      const unreadPromise = applyUnreadFilters(
-        supabase.from('messages').select(UNREAD_MESSAGES_SELECT),
-        userId,
-        {
-          or: (query, filters) => query.or(filters),
-          isNull: (query, column) => query.is(column, null),
-          eq: (query, column, value) => query.eq(column, value),
-        },
-      );
+      // Issue #4943: the server counts unread per conversation over MY chats
+      // only (my_unread_counts, same rule as chatListLoad.applyUnreadFilters).
+      // Until its migration is applied (PGRST202) the #4265 anti-join read
+      // below still runs, so the list never breaks on release order.
+      const unreadPromise = (async (): Promise<{
+        counts: Map<string, number>;
+        error: unknown;
+      }> => {
+        const rpc = await supabase.rpc(MY_UNREAD_COUNTS_RPC);
+        if (!rpc.error) return { counts: parseUnreadCountRows(rpc.data), error: null };
+        if (!isMissingRpcError(rpc.error)) return { counts: new Map(), error: rpc.error };
+        // Issue #4265: only the messages I have NOT read come back (server-side
+        // anti-join); this used to download every message anyone else sent me.
+        const legacy = await applyUnreadFilters(
+          supabase.from('messages').select(UNREAD_MESSAGES_SELECT),
+          userId,
+          {
+            or: (query, filters) => query.or(filters),
+            isNull: (query, column) => query.is(column, null),
+            eq: (query, column, value) => query.eq(column, value),
+          },
+        );
+        return { counts: countUnreadRows(legacy.data), error: legacy.error };
+      })();
 
       const [accessResult, conversationsResult, unreadResult] = await Promise.all([
         accessPromise,
@@ -1091,7 +1103,7 @@ export class MessagingService {
         ]),
       );
 
-      const unreadByConv = countUnreadRows(unreadResult.data);
+      const unreadByConv = unreadResult.counts;
 
       const senderIds = new Set<string>();
       for (const conv of conversationsResult.data || []) {

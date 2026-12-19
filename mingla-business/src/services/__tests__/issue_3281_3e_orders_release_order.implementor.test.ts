@@ -20,6 +20,9 @@ const mockResults: Result[] = [];
 
 jest.mock("../supabase", () => ({
   supabase: {
+    // #4943: the list reads biz_event_orders_page first; these cases cover the
+    // pre-migration select it falls back to when the RPC is not there yet.
+    rpc: () => Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } }),
     from: () => {
       const chain = {
         select: (text: string) => {
