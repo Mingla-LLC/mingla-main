@@ -136,6 +136,68 @@ export function buildSeedMergeUpdate(
   return { ...mergeGoogleUpdate(candidate, adminEditedFields), refresh_failures: 0 };
 }
 
+/**
+ * Issue #4943: keys of Google's place response that are NOT kept in
+ * place_pool.raw_google_data. Each one already has its own column (photos,
+ * reviews, opening_hours), and together they were about 94% of the stored raw
+ * JSON. Nothing reads them from raw_google_data.
+ */
+export const GOOGLE_RAW_DROPPED_KEYS = ["photos", "reviews", "regularOpeningHours"] as const;
+
+/** The raw Google response as stored: a shallow copy without the dropped keys. */
+export function slimGoogleRaw(
+  gPlace: Readonly<Record<string, unknown>> | null | undefined,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(gPlace ?? {}) };
+  for (const key of GOOGLE_RAW_DROPPED_KEYS) delete out[key];
+  return out;
+}
+
+/**
+ * raw_google_data keys written by the business claim and authoring flows. On a
+ * place that carries one, raw_google_data holds the only copy of the archived
+ * Google values (business_claim_diff) or marks the place as business-authored.
+ */
+export const BUSINESS_RAW_MARKER_KEYS = [
+  "business_claim_diff",
+  "source",
+  "not_google_reviewed",
+  "business_authored_inputs_hash",
+] as const;
+
+export interface PlaceOwnershipRow {
+  is_claimed?: boolean | null;
+  claimed_by?: string | null;
+  business_author_brand_id?: string | null;
+  raw_google_data?: unknown;
+}
+
+/** True when a business owns or authored the place. */
+export function isBusinessOwnedPlace(row: Readonly<PlaceOwnershipRow> | null | undefined): boolean {
+  if (!row) return false;
+  if (row.is_claimed === true || row.claimed_by != null || row.business_author_brand_id != null) {
+    return true;
+  }
+  const raw = row.raw_google_data;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    return BUSINESS_RAW_MARKER_KEYS.some((key) => key in (raw as Record<string, unknown>));
+  }
+  return false;
+}
+
+/**
+ * A Google refresh never replaces raw_google_data on a business-owned place:
+ * that value holds the claim archive and authoring markers.
+ */
+export function keepBusinessRaw(
+  update: Readonly<Record<string, unknown>>,
+  existing: Readonly<PlaceOwnershipRow> | null | undefined,
+): Record<string, unknown> {
+  if (!isBusinessOwnedPlace(existing)) return { ...update };
+  const { raw_google_data: _dropped, ...rest } = update;
+  return rest;
+}
+
 /** Index admin markers by google_place_id for one batch of a seed update. */
 export function adminEditsByGooglePlaceId(
   rows: ReadonlyArray<

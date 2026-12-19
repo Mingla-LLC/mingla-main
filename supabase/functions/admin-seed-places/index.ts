@@ -15,6 +15,7 @@ import {
   buildSeedMergeUpdate,
   COVERAGE_PAGE_SIZE,
   loadAllCoverageRows,
+  slimGoogleRaw,
 } from "../_shared/placeGoogleMerge.ts";
 import { derivePoolCategory } from "../_shared/derivePoolCategory.ts";
 import { seedingGoogleApiKey } from "../_shared/seedingGoogleKey.ts";
@@ -338,7 +339,8 @@ function transformGooglePlaceForSeed(
     parking_options: gPlace.parkingOptions ?? null,
     payment_options: gPlace.paymentOptions ?? null,
 
-    raw_google_data: gPlace,
+    // #4943: stored without photos, reviews and regularOpeningHours (each has its own column).
+    raw_google_data: slimGoogleRaw(gPlace),
     fetched_via: "nearby_search",
     // #4276 C7: a new place stays hidden until it has finished. This row is only ever
     // inserted (ignoreDuplicates), and the merge update below is an allowlist without

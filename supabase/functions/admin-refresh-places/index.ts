@@ -2,7 +2,7 @@ import { fetchWithGoogleBackoff } from "../_shared/googleBackoff.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { derivePoolCategory, googleTypesForCategory } from "../_shared/derivePoolCategory.ts";
-import { mergeGoogleUpdate } from "../_shared/placeGoogleMerge.ts";
+import { keepBusinessRaw, mergeGoogleUpdate, slimGoogleRaw } from "../_shared/placeGoogleMerge.ts";
 
 // ── Admin-Triggered Place Refresh Edge Function ─────────────────────────────
 // Processes pending place_refresh entries from admin_backfill_log.
@@ -217,6 +217,17 @@ async function refreshPlace(
       return { success: false, error: `admin marker read failed: ${markerErr.message}` };
     }
 
+    // #4943: a claimed or business-authored place keeps its raw_google_data, which
+    // holds the claim archive. If ownership can't be read, stop rather than risk it.
+    const { data: ownerRow, error: ownerErr } = await supabase
+      .from("place_pool")
+      .select("is_claimed, claimed_by, business_author_brand_id, raw_google_data")
+      .eq("google_place_id", googlePlaceId)
+      .maybeSingle();
+    if (ownerErr) {
+      return { success: false, error: `ownership read failed: ${ownerErr.message}` };
+    }
+
     // ORCH-0550.1: refresh writes every column the seed transform writes.
     // #4276 S3: mergeGoogleUpdate then drops every value Google did not return, so
     // `?? null` below means "absent", and absent never replaces a stored value.
@@ -285,7 +296,8 @@ async function refreshPlace(
         parking_options: gPlace.parkingOptions ?? null,
         payment_options: gPlace.paymentOptions ?? null,
 
-        raw_google_data: gPlace,
+        // #4943: stored without photos, reviews and regularOpeningHours.
+        raw_google_data: slimGoogleRaw(gPlace),
         fetched_via: "detail_refresh",
         last_detail_refresh: new Date().toISOString(),
         refresh_failures: 0,
@@ -294,7 +306,7 @@ async function refreshPlace(
 
     const { error: updateErr } = await supabase
       .from("place_pool")
-      .update(merged)
+      .update(keepBusinessRaw(merged, ownerRow))
       .eq("google_place_id", googlePlaceId);
     if (updateErr) {
       return { success: false, error: `place_pool update failed: ${updateErr.message}` };

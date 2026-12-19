@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { timeoutFetch } from "../_shared/timeoutFetch.ts";
+import { slimGoogleRaw } from "../_shared/placeGoogleMerge.ts";
 
 const GOOGLE_API_KEY = Deno.env.get("GOOGLE_MAPS_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -216,7 +217,8 @@ function transformGooglePlace(gPlace: Record<string, unknown>) {
     parking_options: gPlace.parkingOptions ?? null,
     payment_options: gPlace.paymentOptions ?? null,
 
-    raw_google_data: gPlace,
+    // #4943: stored without photos, reviews and regularOpeningHours (each has its own column).
+    raw_google_data: slimGoogleRaw(gPlace),
     fetched_via: "text_search",
     last_detail_refresh: new Date().toISOString(),
     refresh_failures: 0,
