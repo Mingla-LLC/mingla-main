@@ -38,16 +38,16 @@ values ('a4276400-0000-4000-a000-000000000001', 'gp-city-a4276', 'Funnel City 42
 -- Google. G: servable, AI, review fetch failed. H: held. I: no city.
 insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, city_id, fetched_via,
   pre_photo_bouncer_validated_at, passes_pre_photo_check, pre_photo_bouncer_reason,
-  stored_photo_urls, bouncer_validated_at, is_servable, bouncer_reason)
+  stored_photo_urls, bouncer_validated_at, is_servable, bouncer_reason, thumbs_backfilled_at)
 values
-  ('a4276400-0000-4000-b000-00000000000a', 'gp-a4276-a', 'A', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', null, null, null, null, null, null, null),
-  ('a4276400-0000-4000-b000-00000000000b', 'gp-a4276-b', 'B', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), false, 'B4:no_website;B6:no_hours', null, null, null, null),
-  ('a4276400-0000-4000-b000-00000000000c', 'gp-a4276-c', 'C', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.test/c.jpg'], now(), false, 'B8:no_stored_photos;B1:gas_station'),
-  ('a4276400-0000-4000-b000-00000000000d', 'gp-a4276-d', 'D', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.test/d.jpg'], now(), true, null),
-  ('a4276400-0000-4000-b000-00000000000e', 'gp-a4276-e', 'E', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.test/e.jpg'], now(), true, null),
-  ('a4276400-0000-4000-b000-00000000000f', 'gp-a4276-f', 'F', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.test/f.jpg'], now(), true, null),
-  ('a4276400-0000-4000-b000-000000000010', 'gp-a4276-g', 'G', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.test/g.jpg'], now(), true, null),
-  ('a4276400-0000-4000-b000-000000000011', 'gp-a4276-i', 'I', 1, 1, array['cafe'], 'cafe', true, null, 'nearby_search', null, null, null, null, null, null, null);
+  ('a4276400-0000-4000-b000-00000000000a', 'gp-a4276-a', 'A', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', null, null, null, null, null, null, null, now()),
+  ('a4276400-0000-4000-b000-00000000000b', 'gp-a4276-b', 'B', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), false, 'B4:no_website;B6:no_hours', null, null, null, null, now()),
+  ('a4276400-0000-4000-b000-00000000000c', 'gp-a4276-c', 'C', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276a/c.jpg'], now(), false, 'B8:no_stored_photos;B1:gas_station', now()),
+  ('a4276400-0000-4000-b000-00000000000d', 'gp-a4276-d', 'D', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276a/d.jpg'], now(), true, null, now()),
+  ('a4276400-0000-4000-b000-00000000000e', 'gp-a4276-e', 'E', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276a/e.jpg'], now(), true, null, now()),
+  ('a4276400-0000-4000-b000-00000000000f', 'gp-a4276-f', 'F', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276a/f.jpg'], now(), true, null, now()),
+  ('a4276400-0000-4000-b000-000000000010', 'gp-a4276-g', 'G', 1, 1, array['cafe'], 'cafe', true, 'a4276400-0000-4000-a000-000000000001', 'nearby_search', now(), true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276a/g.jpg'], now(), true, null, now()),
+  ('a4276400-0000-4000-b000-000000000011', 'gp-a4276-i', 'I', 1, 1, array['cafe'], 'cafe', true, null, 'nearby_search', null, null, null, null, null, null, null, now());
 
 -- H is held from the start: its passing verdict is parked.
 insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, city_id, fetched_via, serving_hold, is_servable)

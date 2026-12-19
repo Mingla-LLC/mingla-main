@@ -76,11 +76,11 @@ INSERT INTO t4490w5_fx VALUES
   ('x_pending', '44946000-0000-4000-a000-0000000000b6', '44946000-0000-4000-b000-0000000000b6', '44946000-0000-4000-9000-000000000010', 150, 6.45, 'restaurant', 'pending_review', 10);
 GRANT SELECT ON t4490w5_fx TO PUBLIC;
 
-INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count)
-SELECT place, 'W5 ' || k, lat, 3.40, true, true, ARRAY['https://example.test/w5.jpg'], reviews FROM t4490w5_fx;
-INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count)
+INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, thumbs_backfilled_at)
+SELECT place, 'W5 ' || k, lat, 3.40, true, true, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w5/w5.jpg'], reviews, now() FROM t4490w5_fx;
+INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, thumbs_backfilled_at)
 SELECT ('44946000-0000-4000-c000-' || lpad(n::text, 12, '0'))::uuid, 'W5 organic ' || n, 6.45, 3.40, true, true,
-  ARRAY['https://example.test/w5o.jpg'], 1000
+  ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w5/w5o.jpg'], 1000, now()
 FROM generate_series(1, 510) n;
 INSERT INTO public.place_scores (place_id, signal_id, score)
 SELECT place, 't4490w5', score FROM t4490w5_fx
@@ -248,12 +248,12 @@ SELECT public.t4490w5_ok(
 -- ---------------------------------------------------------------------------
 -- More hosted venues with mixed place quality and a price range, so the grid
 -- exercises the place rule and the price filter.
-INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count)
+INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, thumbs_backfilled_at)
 VALUES
-  ('44946000-0000-4000-a000-0000000000c1', 'W5 not servable', 6.45, 3.40, true, false, ARRAY['https://example.test/c1.jpg'], 5),
-  ('44946000-0000-4000-a000-0000000000c2', 'W5 failed photo', 6.45, 3.40, true, true, ARRAY['__backfill_failed__'], 5),
-  ('44946000-0000-4000-a000-0000000000c3', 'W5 inactive', 6.45, 3.40, false, true, ARRAY['https://example.test/c3.jpg'], 5),
-  ('44946000-0000-4000-a000-0000000000c4', 'W5 no photos', 6.45, 3.40, true, true, NULL, 5);
+  ('44946000-0000-4000-a000-0000000000c1', 'W5 not servable', 6.45, 3.40, true, false, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w5/c1.jpg'], 5, now()),
+  ('44946000-0000-4000-a000-0000000000c2', 'W5 failed photo', 6.45, 3.40, true, true, ARRAY['__backfill_failed__'], 5, now()),
+  ('44946000-0000-4000-a000-0000000000c3', 'W5 inactive', 6.45, 3.40, false, true, ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4490w5/c3.jpg'], 5, now()),
+  ('44946000-0000-4000-a000-0000000000c4', 'W5 no photos', 6.45, 3.40, true, true, NULL, 5, now());
 INSERT INTO public.place_scores (place_id, signal_id, score)
 SELECT p, s, 160 FROM unnest(ARRAY['44946000-0000-4000-a000-0000000000c1', '44946000-0000-4000-a000-0000000000c2',
   '44946000-0000-4000-a000-0000000000c3', '44946000-0000-4000-a000-0000000000c4']::uuid[]) p,

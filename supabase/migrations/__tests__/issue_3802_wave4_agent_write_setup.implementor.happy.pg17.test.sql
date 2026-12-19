@@ -148,7 +148,9 @@ insert into t3802b_4847 values
   ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name'),
   -- [TEST-MOD #4847] M47 (audit fixes): five more, vetted by M47's suite and the XA-1 catalog check.
   ('crm_card_phone_search'),('crm_4847_norm_subject'),('crm_email_link'),('crm_4847_thread_reply_to'),
-  ('crm_review_confirm_unchanged');
+  ('crm_review_confirm_unchanged'),
+  -- [TEST-MOD-APPROVED #4943] the Admin CRM board paging (20290305304943/20290305314943) adds eight crm_ functions: the client readers crm_board_page and crm_board_stamp (crm_ctx-gated, signed-in callers only, like crm_board_list) and six service-role helpers.
+  ('crm_4943_board_bump'),('crm_4943_board_changes_compact'),('crm_4943_board_rows'),('crm_4943_board_stamp_value'),('crm_4943_business_line_refresh'),('crm_4943_business_line_set'),('crm_board_page'),('crm_board_stamp');
 update t3802b_src set sql = replace(sql, 'AND p.proname <> ''crm_team_pulse''',
   'AND p.proname <> ''crm_team_pulse'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t3802b_4847 x)') where k = 'check';
 -- [TEST-MOD #4847] P1 adds crm_record_move_stage(uuid,text,text,text,text,boolean) (a pipeline and the automation
@@ -414,9 +416,9 @@ begin
   -- #4130: the separately guarded Team dashboard aggregate adds exactly one
   -- crm_ reader and does not broaden the agent write surface.
   -- [TEST-MOD #4847] M25 to M44 add a net 100 more crm_ functions, M47 five (named in issue_3802_normal_form_followup N-1).
-  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 372 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 262 with M50)',
+  perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 372 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 262 with M50; [TEST-MOD-APPROVED #4943] the CRM board paging eight)',
     (select count(*) filter (where p.proname like 'team\_agent\_%')::text || '/' || count(*) filter (where p.proname like 'crm\_%')
-       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/372');
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/380');
   perform pg_temp.t3802b_check('B-1', 'no agent function takes a person from its caller',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'team\_agent\_%'

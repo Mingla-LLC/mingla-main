@@ -61,12 +61,16 @@ BEGIN
     ('public.business_patch_event_taxonomy(uuid,text,text[],text[],text[],numeric,numeric,text,text)', '4eaa731aeab4cf795b8abc8080192535', '91a320a72f58cc17f465b94490a6993d'),
     ('public.business_patch_event_taxonomy_with_place(uuid,text,text[],text[],text[],numeric,numeric,text,text,text)', 'bdd3783db3c61393050236dde3e20e1b', '4315878d494dab8ed476eda82cea19d3'),
     ('public.ari_execute_event_operation(uuid,text,jsonb)', '672cbb4224667612226408656dd44f9c', NULL),
-    ('public.discover_v2_facets_exact(text[],double precision,double precision,double precision,text,text,jsonb,text)', 'd49a15ae785441c4e2ed96b29d967e01', '13ac508cc8bcb72638df0b406eee6224')
+    -- [TEST-MOD-APPROVED #4943] 20290305114943 re-emits discover_v2_facets_exact to count every option in
+    -- one grouped pass (its option list moves into v_party, still the 26 slugs); 6697243921c93d7788d7bc9cac0bcc81
+    -- pins that body minus the 11 slugs. Its counts are proven equal to the per-option reads by
+    -- issue_4943_discover_facets_one_pass.implementor.pg17.test.sql.
+    ('public.discover_v2_facets_exact(text[],double precision,double precision,double precision,text,text,jsonb,text)', 'd49a15ae785441c4e2ed96b29d967e01', '13ac508cc8bcb72638df0b406eee6224|6697243921c93d7788d7bc9cac0bcc81')
   ) AS v(sig, prod_md5, after_4490_md5) LOOP
     SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = r.sig::regprocedure;
     PERFORM pg_temp.ok((length(v_src) - length(replace(v_src, v_new_list, ''))) / length(v_new_list) = 1,
       'X-1 ' || r.sig || ' holds the 26-value list exactly once');
-    PERFORM pg_temp.ok(md5(replace(v_src, v_new_list, v_old_list)) IN (r.prod_md5, r.after_4490_md5),
+    PERFORM pg_temp.ok(md5(replace(v_src, v_new_list, v_old_list)) = ANY (ARRAY[r.prod_md5] || string_to_array(r.after_4490_md5, '|')),
       'X-1 ' || r.sig || ' minus the 11 slugs is the production body byte for byte',
       md5(replace(v_src, v_new_list, v_old_list)));
   END LOOP;

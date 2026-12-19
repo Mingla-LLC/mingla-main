@@ -135,8 +135,8 @@ describe("A. place-photo thumbnail helper", () => {
       "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4.jpg",
       "https://maps.googleapis.com/maps/api/place/photo?maxwidth=800&photoreference=abc",
       "https://lh3.googleusercontent.com/places/ABC/0.jpg",
-      // Right file shape, wrong bucket.
-      "https://x.supabase.co/storage/v1/object/public/brand_covers/BRAND/0.jpg",
+      // Right file shape, a bucket we do not thumb (brand_covers IS thumbed since #4943).
+      "https://x.supabase.co/storage/v1/object/public/host-library/BRAND/0.jpg",
       // Right bucket name, but the transformation endpoint, which we must never use.
       "https://x.supabase.co/storage/v1/render/image/public/place-photos/PLACE/0.jpg?width=240",
     ];
@@ -170,18 +170,17 @@ describe("A. place-photo thumbnail helper", () => {
     assert.equal(resolvePlacePhotoThumbSource(null), null);
   });
 
-  test("A-5 THE FALLBACK IS ALWAYS ARMED — coverage is not universal", () => {
-    // ~40 000 places have thumbs; place_pool has 88 367 active rows. A thumb URL
-    // is only ever an optimistic first choice, so the original MUST ride along.
+  test("A-5 (#4943) a bucket photo resolves to its thumb and carries NO second source", () => {
+    // Served places always have their thumbnails (database gate), so there is no original to retry.
     const resolved = resolvePlacePhotoThumbSource(SUPABASE_ORIGINAL);
     assert.ok(resolved, "resolver returned null for a valid place photo");
-    assert.equal(resolved.uri, SUPABASE_THUMB, "should request the thumb first");
-    assert.equal(
-      resolved.fallbackUri,
-      SUPABASE_ORIGINAL,
-      "must fall back to the full-size original if the thumb is missing",
-    );
+    assert.equal(resolved.uri, SUPABASE_THUMB, "should request the thumb");
+    assert.ok(!("fallbackUri" in resolved), "no fallback source may be armed");
     assert.ok(resolved.uri.endsWith(PLACE_PHOTO_THUMB_SUFFIX));
+    assert.equal(
+      getPlacePhotoThumbUrl("https://x.supabase.co/storage/v1/object/public/brand_covers/B/0.png"),
+      "https://x.supabase.co/storage/v1/object/public/brand_covers/B/0_thumb.jpg",
+    );
   });
 
   test("A-6 preserves query strings and fragments", () => {
@@ -189,20 +188,6 @@ describe("A. place-photo thumbnail helper", () => {
       getPlacePhotoThumbUrl(`${SUPABASE_ORIGINAL}?v=2#frag`),
       `${SUPABASE_THUMB}?v=2#frag`,
     );
-  });
-
-  test("A-7 ImageWithFallback consumes fallbackUri as a recoverable retry", () => {
-    const src = read("app-mobile/src/components/figma/ImageWithFallback.tsx");
-    assert.match(src, /fallbackUri\?:\s*string/, "declares the fallbackUri prop");
-    // It must retry BEFORE surfacing the broken-image placeholder, and the
-    // retry must not be reported to the caller as an error.
-    assert.match(
-      src,
-      /if\s*\(\s*canRetryWithFallback\s*&&\s*!usedFallback\s*\)\s*\{[\s\S]*?setUsedFallback\(true\)[\s\S]*?return/,
-      "error handler retries with the fallback before giving up",
-    );
-    // fallbackUri must be destructured out so it never leaks onto native <Image>.
-    assert.match(src, /const\s*\{[^}]*fallbackUri[^}]*\}\s*=\s*props/);
   });
 
   test("A-8 the Likes grid card routes its cover through the helper", () => {
@@ -220,9 +205,8 @@ describe("A. place-photo thumbnail helper", () => {
       /const thumb = resolvePlacePhotoThumbSource\(coverUrl\)/,
       "the grid cover resolves a thumb",
     );
-    // A place with no thumb yet must still fall back to its original.
-    assert.match(card, /thumb\?\.fallbackUri/);
-    assert.match(card, /onError=\{handleImageError\}/);
+    // #4943: thumbnail only, no retry with the original.
+    assert.doesNotMatch(card, /fallbackUri|handleImageError/);
     // And the transformation endpoint must never appear.
     for (const rel of [
       "app-mobile/src/components/activity/SavedTab.tsx",

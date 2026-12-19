@@ -266,11 +266,11 @@ begin
 end $$;
 
 -- ── R-OUTSIDE ───────────────────────────────────────────────────────────────
-insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, city_id, fetched_via)
+insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, city_id, fetched_via, stored_photo_urls, thumbs_backfilled_at)
 values
-  ('42762000-0000-4000-f000-000000000001', 'gp-w2-in', 'In', 1, 1, array['cafe'], 'cafe', true, true, '42762000-0000-4000-a000-000000000001', 'nearby_search'),
-  ('42762000-0000-4000-f000-000000000002', 'gp-w2-out', 'Out', 5, 5, array['cafe'], 'cafe', true, true, '42762000-0000-4000-a000-000000000001', 'nearby_search'),
-  ('42762000-0000-4000-f000-000000000003', 'gp-w2-off', 'Off', 5, 5, array['cafe'], 'cafe', false, false, '42762000-0000-4000-a000-000000000001', 'nearby_search');
+  ('42762000-0000-4000-f000-000000000001', 'gp-w2-in', 'In', 1, 1, array['cafe'], 'cafe', true, true, '42762000-0000-4000-a000-000000000001', 'nearby_search', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276t/1.jpg'], now()),
+  ('42762000-0000-4000-f000-000000000002', 'gp-w2-out', 'Out', 5, 5, array['cafe'], 'cafe', true, true, '42762000-0000-4000-a000-000000000001', 'nearby_search', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276t/2.jpg'], now()),
+  ('42762000-0000-4000-f000-000000000003', 'gp-w2-off', 'Off', 5, 5, array['cafe'], 'cafe', false, false, '42762000-0000-4000-a000-000000000001', 'nearby_search', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276t/3.jpg'], now());
 
 do $$
 declare v jsonb; rec jsonb;

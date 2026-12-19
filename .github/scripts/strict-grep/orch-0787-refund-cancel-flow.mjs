@@ -39,6 +39,7 @@ const stripComments = (source) =>
 // Repo-relative paths of the content files the gate inspects.
 const F = {
   eventOrdersService: "mingla-business/src/services/eventOrdersService.ts",
+  eventOrdersPage: "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql",
   orderDetail: "mingla-business/app/event/[id]/orders/[oid]/index.tsx",
   refundSheet: "mingla-business/src/components/orders/RefundSheet.tsx",
   cancelDialog: "mingla-business/src/components/orders/CancelOrderDialog.tsx",
@@ -80,15 +81,21 @@ function check(files, exists, failures) {
     /if\s*\(\s*status\s*===\s*["']failed["']\s*\)\s*return\s+["']cancelled["']/,
     "ORCH-0787 §8.1.2: statusFromPayment must not map 'failed' → 'cancelled'. ORDER-CANCELLED-VS-FAILED-SEPARATION.",
   );
+  // #4943: fetchEventOrders reads biz_event_orders_page; the joins live in its SQL.
   assertIncludes(
-    F.eventOrdersService,
-    "refunds (",
-    "ORCH-0787: fetchEventOrders must SELECT joined `refunds (...)` from the orders query.",
+    F.eventOrdersPage,
+    "'refunds', coalesce((",
+    "ORCH-0787: the Host order read must return joined refunds from public.refunds.",
+  );
+  assertIncludes(
+    F.eventOrdersPage,
+    "'refund_line_items', coalesce((",
+    "ORCH-0787: the Host order read must return joined refund_line_items for line-level accounting.",
   );
   assertIncludes(
     F.eventOrdersService,
-    "refund_line_items (",
-    "ORCH-0787: fetchEventOrders must SELECT joined `refund_line_items (...)` for line-level accounting.",
+    "supabase.rpc(EVENT_ORDERS_PAGE_RPC",
+    "ORCH-0787: fetchEventOrders must read the server-truth order page.",
   );
 
   // ---- §8.1.3 — order detail page no hardcoded false flags ----
@@ -246,8 +253,11 @@ if (process.argv.includes("--self-test")) {
 
   const goodFiles = {
     [F.eventOrdersService]:
-      'const q = supabase.from("orders").select("*, refunds ( id ), refund_line_items ( id )");\n' +
+      'const r = await supabase.rpc(EVENT_ORDERS_PAGE_RPC, { p_event_id: eventId });\n' +
       'function statusFromPayment(status) { if (status === "failed") return "failed"; }\n',
+    [F.eventOrdersPage]:
+      "'refunds', coalesce((SELECT jsonb_agg(r) FROM public.refunds r WHERE r.order_id = o.id), '[]'::jsonb),\n" +
+      "'refund_line_items', coalesce((SELECT jsonb_agg(l) FROM public.refund_line_items l WHERE l.order_id = o.id), '[]'::jsonb)\n",
     [F.orderDetail]:
       'import { RefundSheet } from "../../../../src/components/orders/RefundSheet";\n' +
       'import { CancelOrderDialog } from "../../../../src/components/orders/CancelOrderDialog";\n' +
@@ -288,6 +298,15 @@ if (process.argv.includes("--self-test")) {
   check(bad1Files, goodExists, f);
   if (f.length === 0) self.push("BAD1 (inline new Stripe/apiVersion in refund-order) not flagged");
 
+  // BAD (#4943): the order page drops its refunds join → the joined-refunds point fires.
+  const badPageFiles = {
+    ...goodFiles,
+    [F.eventOrdersPage]: "'refund_line_items', coalesce((SELECT 1), '[]'::jsonb)\n",
+  };
+  f = [];
+  check(badPageFiles, goodExists, f);
+  if (f.length === 0) self.push("BAD (order page without refunds join) not flagged");
+
   // BAD2 (regression, different angle): re-introduce the 'failed' → 'cancelled'
   // status mapping in eventOrdersService → §8.1.2 fires.
   const bad2Files = {
@@ -305,7 +324,7 @@ if (process.argv.includes("--self-test")) {
     self.forEach((m) => console.error("  - " + m));
     process.exit(1);
   }
-  console.log("ORCH-0787 self-test PASS (3/3 cases).");
+  console.log("ORCH-0787 self-test PASS (4/4 cases).");
   process.exit(0);
 }
 

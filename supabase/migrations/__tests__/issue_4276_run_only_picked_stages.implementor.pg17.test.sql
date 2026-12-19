@@ -118,23 +118,23 @@ end $$;
 --   9 evaluated after the hold, no fetch since            current (R-SAME)
 --  10 evaluated after the hold, reviews fetched since     eligible (R-SAME)
 --  11 (b) has reviews, slice from before the hold, no trial row     held (P-PLAN)
-insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, city_id, fetched_via, is_servable, ai_signal_scores)
+insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, city_id, fetched_via, is_servable, ai_signal_scores, stored_photo_urls, thumbs_backfilled_at)
 values
-  ('a4276600-0000-4000-b000-000000000001', 'gp-plan4276-1', 'Never evaluated', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null),
-  ('a4276600-0000-4000-b000-000000000002', 'gp-plan4276-2', 'Has reviews', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null),
-  ('a4276600-0000-4000-b000-000000000003', 'gp-plan4276-3', 'None on Google', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null),
-  ('a4276600-0000-4000-b000-000000000004', 'gp-plan4276-4', 'Left out', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', false, null),
-  ('a4276600-0000-4000-b000-000000000005', 'gp-plan4276-5', 'Other city', 5, 5, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000002', 'nearby_search', true, null),
-  ('a4276600-0000-4000-b000-000000000006', 'gp-plan4276-6', 'Fetch failed', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null),
+  ('a4276600-0000-4000-b000-000000000001', 'gp-plan4276-1', 'Never evaluated', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/1.jpg'], now()),
+  ('a4276600-0000-4000-b000-000000000002', 'gp-plan4276-2', 'Has reviews', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/2.jpg'], now()),
+  ('a4276600-0000-4000-b000-000000000003', 'gp-plan4276-3', 'None on Google', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/3.jpg'], now()),
+  ('a4276600-0000-4000-b000-000000000004', 'gp-plan4276-4', 'Left out', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', false, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/4.jpg'], now()),
+  ('a4276600-0000-4000-b000-000000000005', 'gp-plan4276-5', 'Other city', 5, 5, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000002', 'nearby_search', true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/5.jpg'], now()),
+  ('a4276600-0000-4000-b000-000000000006', 'gp-plan4276-6', 'Fetch failed', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/6.jpg'], now()),
   ('a4276600-0000-4000-b000-000000000007', 'gp-plan4276-7', 'Backlog slice', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true,
-   jsonb_build_object('sig', jsonb_build_object('score', 50, 'evaluated_at', '2026-09-01T00:00:00Z'))),
-  ('a4276600-0000-4000-b000-000000000008', 'gp-plan4276-8', 'Backlog run', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null),
+   jsonb_build_object('sig', jsonb_build_object('score', 50, 'evaluated_at', '2026-09-01T00:00:00Z')), array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/7.jpg'], now()),
+  ('a4276600-0000-4000-b000-000000000008', 'gp-plan4276-8', 'Backlog run', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true, null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/8.jpg'], now()),
   ('a4276600-0000-4000-b000-000000000009', 'gp-plan4276-9', 'Judged after the hold', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true,
-   jsonb_build_object('sig', jsonb_build_object('score', 60, 'evaluated_at', '2026-11-10T00:00:00Z'))),
+   jsonb_build_object('sig', jsonb_build_object('score', 60, 'evaluated_at', '2026-11-10T00:00:00Z')), array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/9.jpg'], now()),
   ('a4276600-0000-4000-b000-00000000000a', 'gp-plan4276-a', 'Judged, then fetched', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true,
-   jsonb_build_object('sig', jsonb_build_object('score', 60, 'evaluated_at', '2026-11-10T00:00:00Z'))),
+   jsonb_build_object('sig', jsonb_build_object('score', 60, 'evaluated_at', '2026-11-10T00:00:00Z')), array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/10.jpg'], now()),
   ('a4276600-0000-4000-b000-00000000000b', 'gp-plan4276-b', 'Backlog, never trialled', 1, 1, array['cafe'], 'cafe', true, 'a4276600-0000-4000-a000-000000000001', 'nearby_search', true,
-   jsonb_build_object('sig', jsonb_build_object('score', 70, 'evaluated_at', '2026-05-05T00:00:00Z')));
+   jsonb_build_object('sig', jsonb_build_object('score', 70, 'evaluated_at', '2026-05-05T00:00:00Z')), array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276p/11.jpg'], now());
 insert into public.place_external_reviews (place_pool_id, source, source_review_id, review_text, rating)
 values ('a4276600-0000-4000-b000-000000000002', 'serper', 'r-plan4276-2', 'Lovely', 5),
        ('a4276600-0000-4000-b000-00000000000b', 'serper', 'r-plan4276-b', 'Lovely', 5);

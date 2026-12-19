@@ -8067,6 +8067,84 @@
       "paths": [
         "supabase/functions/_shared/teamAgentTools.ts"
       ]
+    },
+    {
+      "capability_key": "discover-dismissed",
+      "paths": [
+        "app-mobile/src/components/DismissedCardsSheet.tsx"
+      ]
+    },
+    {
+      "capability_key": "social-chat",
+      "paths": [
+        "app-mobile/src/components/chat/CardPreview.tsx",
+        "app-mobile/src/components/chat/SavedCardPicker.tsx",
+        "supabase/migrations/20290305214943_issue_4943_my_unread_counts.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-swipe-deck",
+      "paths": [
+        "app-mobile/src/utils/placePhotoThumb.ts",
+        "supabase/migrations/20290305104943_issue_4943_deck_bbox_prefilter.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-place-details",
+      "paths": [
+        "packages/place-photo-thumb/package.json",
+        "packages/place-photo-thumb/src/PlaceThumbImage.tsx",
+        "packages/place-photo-thumb/src/index.ts",
+        "packages/place-photo-thumb/src/usePlacePhotoThumbSource.ts",
+        "supabase/migrations/20290305404943_issue_4943_thumb_gate.sql",
+        "supabase/migrations/20290305414943_issue_4943_thumb_gate_data_fix.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-events",
+      "paths": [
+        "supabase/migrations/20290305114943_issue_4943_discover_facets_one_pass.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-places-cities",
+      "paths": [
+        "mingla-admin/src/components/placePool/PlaceThumbImg.jsx",
+        "supabase/functions/admin-place-search/index.ts",
+        "supabase/migrations/20290305004943_issue_4943_drop_external_reviews_raw.sql",
+        "supabase/migrations/20290305014943_issue_4943_strip_place_raw_google.sql",
+        "supabase/migrations/20290305044943_issue_4943_enable_pg_repack.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-crm",
+      "paths": [
+        "mingla-admin/src/lib/crmBoardLoader.js",
+        "supabase/functions/gmail-sync/index.ts",
+        "supabase/migrations/20290305304943_issue_4943_crm_business_line_stored.sql",
+        "supabase/migrations/20290305314943_issue_4943_crm_board_paged.sql",
+        "supabase/migrations/20290305324943_issue_4943_crm_sibling_reads.sql",
+        "supabase/migrations/20290305504943_issue_4943_gmail_push_single_flight.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-health",
+      "paths": [
+        "supabase/migrations/20290305024943_issue_4943_cron_history_retention.sql",
+        "supabase/migrations/20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql"
+      ]
+    },
+    {
+      "capability_key": "events-door-sales",
+      "paths": [
+        "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql"
+      ]
+    },
+    {
+      "capability_key": "marketing-analytics",
+      "paths": [
+        "supabase/migrations/20290305124943_issue_4943_salt_claim_read_first.sql"
+      ]
     }
   ]
 }

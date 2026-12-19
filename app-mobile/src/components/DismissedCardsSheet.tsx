@@ -3,7 +3,6 @@ import {
   View,
   Text,
   TouchableOpacity,
-  Image,
   StyleSheet,
 } from 'react-native';
 import { BaseBottomSheet } from './ui/BaseBottomSheet';
@@ -15,6 +14,7 @@ import { useLocalePreferences } from '../hooks/useLocalePreferences';
 import { parseAndFormatDistance } from './utils/formatters';
 import { useTranslation } from 'react-i18next';
 import type { CollabDismissalRow } from '../hooks/useSessionDismissedCards';
+import { PlaceThumbImage } from "../../../packages/place-photo-thumb/src/PlaceThumbImage.tsx";
 
 // META-ORCH-0991 Wave B Batch 5: fixed snap translated from the old modal's
 // `maxHeight: screenHeight * 0.8`. Fixed-snap over content-dynamic (Batch-3
@@ -165,8 +165,8 @@ export const DismissedCardsSheet: React.FC<DismissedCardsSheetProps> = ({
                       activeOpacity={0.7}
                       onPress={() => onCardPress(card)}
                     >
-                      <Image
-                        source={{ uri: card.image || card.images?.[0] }}
+                      <PlaceThumbImage
+                        uri={card.image || card.images?.[0]}
                         style={styles.thumbnail}
                       />
                       <View style={styles.infoColumn}>
@@ -243,8 +243,8 @@ export const DismissedCardsSheet: React.FC<DismissedCardsSheetProps> = ({
                     return (
                       <React.Fragment key={`other-${group.experience_id}-${gIndex}`}>
                         <View style={styles.cardRow}>
-                          <Image
-                            source={{ uri: cd.image || cd.images?.[0] }}
+                          <PlaceThumbImage
+                            uri={cd.image || cd.images?.[0]}
                             style={styles.thumbnail}
                           />
                           <View style={styles.infoColumn}>
