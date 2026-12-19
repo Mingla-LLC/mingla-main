@@ -954,9 +954,9 @@ export function phase3dContractDigest(manifest) {
 // #4962 rework: the tester's adversarial suite and the switch-off equivalence and contact-ownership suite (issue_4962_circle_default_on.tester.adversarial, issue_4962_circle_reach_rework.implementor) and their sidecars registered after the #4962 implementor suite in the two #1931 inventories; re-sealed.
 // #4962 CI: migration 20290301004962 skipped by exact filename in the #1931 and #2117 filtered replays (its attendee reader needs tickets.holder_user_id, guest_comp_entries and venue_guest_list_entries from migrations those lanes skip); re-sealed.
 // #4959 CI: migration 20290302004959 registered in the three full-replay inventories and skipped by exact filename in the #1931 and #2117 filtered replays (admin_audience_upcoming reads tickets.holder_user_id, holder_email and attendee_email from migrations those lanes skip), and the same for its PT409 follow-up 20290304004959; re-sealed.
-// #4962 followers reach: migration 20290304004962 registered in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays) and its pg17 suite and sidecar in #1931 and #2117; re-sealed.
-// #4962 tester: the followers-reach adversarial pg17 suite and sidecar registered in #1931 and #2117; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "9b9166852288b0a5419b86c168ed0ad819847bbf9af8fec1fc06908f19799076";
+// #4928 paystack settlement window: migration 20290303004928 (Paystack payouts waiting on the morning settlement read On its way) registered after 20290228014943 in the #1857, #1931 and #2117 inventories (replays standalone, no skip: it CREATE OR REPLACEs the 6-argument payout_screen_host_state that 20281208013645, applied in both filtered replays, defines) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
+// #4962 followers reach: migration 20290304004962 registered in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays) and its implementor and tester pg17 suites and sidecars in #1931 and #2117; re-sealed after merging #4928's 20290303004928.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "df45d6f7bb64881537c49f72678335d14364aa4d7eb5e13e14db7ce004766c14";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
