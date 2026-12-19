@@ -2,8 +2,9 @@
  * #4969 (D10) — the hidden renderer behind renderPdfFirstPage.
  *
  * Mount it once in a chat screen. While mounted it registers itself as the
- * preview runner. When a PDF is sent it loads the vendored pdf.js (a dynamic
- * import, so Host web keeps it out of its first chunk) and renders page 1:
+ * preview runner. When a PDF is sent it loads the pinned pdf.js on first use
+ * (pdfjsLoader.ts: fetched from Host web's static files, SHA-256 checked,
+ * cached on phones; nothing in any bundle) and renders page 1:
  *   * iOS / Android: a 1×1 invisible react-native-webview (already in both
  *     binaries), torn down as soon as it answers;
  *   * web: a hidden srcdoc iframe, removed as soon as it answers.
@@ -22,6 +23,7 @@ import {
   setPdfPreviewRunner,
   type PdfPreviewResult,
 } from "./pdfPreview.ts";
+import { loadPinnedPdfjs } from "./pdfjsLoader.ts";
 
 interface WebViewBridgeProps {
   source: { html: string; baseUrl?: string };
@@ -33,8 +35,10 @@ interface WebViewBridgeProps {
 }
 
 async function loadPreviewHtml(pdfBase64: string): Promise<string> {
-  const vendored = await import("./pdfjs/pdfjsInline.generated.ts");
-  return buildPdfPreviewHtml(vendored.PDFJS_LIB_SOURCE, vendored.PDFJS_WORKER_SOURCE, pdfBase64);
+  // First use fetches the pinned, hash-checked pdf.js (cached on phones); nothing is in the bundle.
+  const sources = await loadPinnedPdfjs();
+  if (sources === null) throw new Error("pdfjs_unavailable");
+  return buildPdfPreviewHtml(sources.lib, sources.worker, pdfBase64);
 }
 
 interface Job {

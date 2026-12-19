@@ -5,9 +5,10 @@
  * thumbnail sibling path). Any failure, a file over 8 MB, or no mounted
  * preview host gives null: the card then shows its type icon, never a fake.
  *
- * pdf.js is vendored as strings (chatFiles/pdfjs/pdfjsInline.generated.ts,
- * built by scripts/build-pdfjs-inline.mjs) and loaded only when a PDF is sent.
- * It never runs in Hermes. Pure JS: no native module, ships over the air.
+ * pdf.js is not in any bundle: the pinned build is fetched on first use from
+ * Host web's static files and checked against its SHA-256 (pdfjsAsset.ts,
+ * pdfjsLoader.ts). It never runs in Hermes. Pure JS: no native module, ships
+ * over the air.
  */
 
 export const PDF_PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
@@ -15,7 +16,7 @@ export const PDF_PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
 export const PDF_PREVIEW_EDGE = 480;
 /** Spec 10b risk: time-box the render; low-end Android sends without a preview. */
 export const PDF_PREVIEW_RENDER_MS = 4000;
-/** Loading the 1.9 MB library into a fresh WebView has its own budget. */
+/** Fetching (first use) and loading the 1.9 MB library has its own budget. */
 export const PDF_PREVIEW_LOAD_MS = 8000;
 
 export interface PdfPreviewResult {

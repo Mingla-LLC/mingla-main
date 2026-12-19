@@ -2,9 +2,10 @@
 /**
  * Issue #4969 (D10) — the PDF first-page preview pieces that run without a
  * device: the page the WebView / iframe loads, the reply parser, the runner
- * registry's refusals, and the vendored pdf.js itself (it loads and reads a
- * real PDF's page count and page-1 size in Deno; the canvas draw needs a
- * WebView and is a device check).
+ * registry's refusals, the pinned-hash check (pure SHA-256, as Hermes has no
+ * crypto.subtle), and the hosted pdf.js itself (Host web's static file loads
+ * and reads a real PDF's page count and page-1 size in Deno; the canvas draw
+ * needs a WebView and is a device check).
  *
  *   deno test --allow-read --no-check packages/offering-rendering/__tests__/issue_4969_pdf_preview.test.ts
  *
@@ -20,7 +21,10 @@ import {
   renderPdfFirstPage,
   setPdfPreviewRunner,
 } from "../chatFiles/pdfPreview.ts";
-import { PDFJS_LIB_SOURCE, PDFJS_VERSION, PDFJS_WORKER_SOURCE } from "../chatFiles/pdfjs/pdfjsInline.generated.ts";
+import { isPinnedPdfjs, PDFJS_LIB, PDFJS_VERSION, PDFJS_WORKER, pdfjsUrl, sha256Hex } from "../chatFiles/pdfjsAsset.ts";
+
+const hosted = (name: string) =>
+  Deno.readFile(new URL(`../../../mingla-business/public/static/pdfjs/${PDFJS_VERSION}/${name}`, import.meta.url));
 
 // A one-page 200x100 PDF, hand-built.
 function tinyPdf(): Uint8Array {
@@ -77,10 +81,26 @@ Deno.test("no host, a throwing host or an oversized PDF means no preview (the se
   setPdfPreviewRunner(null);
 });
 
-Deno.test("the vendored pdf.js loads from a blob and reads a real PDF's first page", async () => {
-  assert(/^\d+\.\d+\.\d+$/.test(PDFJS_VERSION));
-  const lib = await import(URL.createObjectURL(new Blob([PDFJS_LIB_SOURCE], { type: "text/javascript" })));
-  lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([PDFJS_WORKER_SOURCE], { type: "text/javascript" }));
+Deno.test("the pure SHA-256 matches WebCrypto, and only the pinned bytes pass", async () => {
+  for (const sample of [new Uint8Array(0), new TextEncoder().encode("abc"), new Uint8Array(1000).fill(7)]) {
+    const expected = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", sample)), (b) => b.toString(16).padStart(2, "0")).join("");
+    assertEquals(sha256Hex(sample), expected);
+  }
+  const lib = await hosted(PDFJS_LIB.name);
+  assert(isPinnedPdfjs(PDFJS_LIB, lib), "Host web's file is the pinned build");
+  const tampered = lib.slice();
+  tampered[100] ^= 1;
+  assert(!isPinnedPdfjs(PDFJS_LIB, tampered), "one flipped byte is refused");
+  // A missing file on Host web answers with the app's HTML page: refused.
+  assert(!isPinnedPdfjs(PDFJS_LIB, new TextEncoder().encode("<!DOCTYPE html><html></html>")));
+  assertEquals(pdfjsUrl(PDFJS_WORKER), `https://host.usemingla.com/static/pdfjs/${PDFJS_VERSION}/pdf.worker.min.mjs`);
+});
+
+Deno.test("the hosted pdf.js loads from a blob and reads a real PDF's first page", async () => {
+  const libSource = new TextDecoder().decode(await hosted(PDFJS_LIB.name));
+  const workerSource = new TextDecoder().decode(await hosted(PDFJS_WORKER.name));
+  const lib = await import(URL.createObjectURL(new Blob([libSource], { type: "text/javascript" })));
+  lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
   const task = lib.getDocument({ data: tinyPdf(), isEvalSupported: false, enableXfa: false });
   const doc = await task.promise;
   try {
@@ -91,4 +111,11 @@ Deno.test("the vendored pdf.js loads from a blob and reads a real PDF's first pa
   } finally {
     await task.destroy();
   }
+});
+
+Deno.test("no app bundle carries pdf.js: nothing imports a vendored copy or pdfjs-dist", async () => {
+  const pkg = JSON.parse(await Deno.readTextFile(new URL("../../../app-mobile/package.json", import.meta.url)));
+  assert(!("pdfjs-dist" in { ...pkg.dependencies, ...pkg.devDependencies }), "app-mobile does not depend on pdfjs-dist");
+  const host = await Deno.readTextFile(new URL("../chatFiles/PdfPreviewHost.tsx", import.meta.url));
+  assert(host.includes("loadPinnedPdfjs()") && !/pdfjsInline|pdfjs-dist/.test(host));
 });
