@@ -2147,6 +2147,8 @@
         "mingla-business/src/hooks/marketing/useEventBuyers.ts",
         "mingla-business/src/services/marketing/eventRosterService.ts",
         "mingla-business/src/services/marketing/marketingAudienceService.ts",
+        "mingla-business/src/services/marketing/brandRosterService.ts",
+        "mingla-business/src/hooks/marketing/useBrandCustomers.ts",
         "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
         "mingla-business/src/components/marketing/ComposerEditTabs.tsx",
         "mingla-business/src/components/marketing/ComposerV2/composerChipHtml.ts",
@@ -3742,7 +3744,8 @@
         "mingla-business/src/utils/minglaFeeTaken.ts",
         "mingla-business/src/realtime/ordersFeed.ts",
         "supabase/migrations/20290227024928_issue_4928_lifetime_revenue_live.sql",
-        "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql"
+        "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql",
+        "supabase/migrations/20290303004928_issue_4928_paystack_settlement_window.sql"
       ]
     },
     {
@@ -6015,7 +6018,10 @@
         "mingla-business/src/components/people/PeoplePage.tsx",
         "mingla-business/src/features/contact-import/composeReturn.ts",
         "mingla-business/src/features/contact-import/composeImportStash.ts",
-        "mingla-business/src/features/contact-import/composeImportLink.ts"
+        "mingla-business/src/features/contact-import/composeImportLink.ts",
+        "mingla-business/src/hooks/marketing/useBrandFollowersReach.ts",
+        "mingla-business/src/services/marketing/brandFollowersReachService.ts",
+        "supabase/migrations/20290304004962_issue_4962_followers_reach_one_owner.sql"
       ]
     },
     {

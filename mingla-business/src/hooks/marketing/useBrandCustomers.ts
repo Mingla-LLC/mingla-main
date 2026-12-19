@@ -1,7 +1,7 @@
 /**
  * useBrandCustomers — React Query hook for the brand-level Customers tab.
  *
- * Wraps `resolveBrandBuyers(brandId)` from the audience service into a
+ * Wraps `resolveBrandBuyers(brandId)` (brandRosterService, loaded on intent) into a
  * query-key-factory-disciplined hook (Constitution #4 — one query key per
  * entity). Cache stays warm for STALE_TIME_MS so navigating away and back
  * doesn't re-fetch.
@@ -14,10 +14,7 @@ import { useMemo } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { useAuth } from "../../context/AuthContext";
-import {
-  resolveBrandBuyers,
-  type ResolveBuyersResult,
-} from "../../services/marketing/marketingAudienceService";
+import type { ResolveBuyersResult } from "../../services/marketing/marketingAudienceService";
 
 const STALE_TIME_MS = 60 * 1000; // 1 min — audiences "feel live" but server load stays sane
 
@@ -50,6 +47,8 @@ export function useBrandCustomers(
       : brandCustomersKeys.all,
     queryFn: async () => {
       // Type assertion safe: enabled gate above guarantees non-empty string.
+      // #4962: the brand roster loads on intent, off the boot path.
+      const { resolveBrandBuyers } = await import("../../services/marketing/brandRosterService");
       return resolveBrandBuyers(brandId as string);
     },
     enabled,

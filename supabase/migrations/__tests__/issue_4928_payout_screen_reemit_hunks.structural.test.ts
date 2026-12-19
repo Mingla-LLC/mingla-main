@@ -1,6 +1,6 @@
 /**
- * issue #4928 — brand_get_payout_screen re-emits after #3645 honest payout
- * states change it by their authorised hunks only
+ * issue #4928 — brand_get_payout_screen and payout_screen_host_state re-emits
+ * after #3645 honest payout states change them by their authorised hunks only
  * (issue_4928_payout_screen_reemit_hunks.ts).
  *
  *   (a) each source migration holds the latest definition before its target;
@@ -8,7 +8,7 @@
  *       every #3645 honest-payout change is carried unchanged;
  *   (c) each target defines nothing else except its declared new functions,
  *       and those are new (no earlier migration defines them);
- *   (d) the last target is still the latest definition of what it defines,
+ *   (d) each function's last target is still the latest definition of what it defines,
  *       so a later migration cannot silently replace these bodies.
  *
  * FAILS-ON-REVERT: any edit to a re-emitted body beyond its hunks fails (b);
@@ -69,16 +69,19 @@ for (const reemit of PAYOUT_SCREEN_REEMITS) {
   });
 }
 
-Deno.test("#4928 payout screen: the last re-emit is still the latest definition", () => {
-  const last = PAYOUT_SCREEN_REEMITS[PAYOUT_SCREEN_REEMITS.length - 1].target;
-  const mine = [...definitions(Deno.readTextFileSync(last)).keys()];
-  for (const file of files().filter((f) => f > name(last))) {
-    const later = definitions(Deno.readTextFileSync(`${DIR}/${file}`));
-    for (const fn of mine) {
-      assert(
-        !later.has(fn),
-        `${file} redefines ${fn}; declare its hunks against ${name(last)} in its own guard and update this test`,
-      );
+Deno.test("#4928 payout screen: each function's last re-emit is still the latest definition", () => {
+  const lastByFn = new Map<string, string>();
+  for (const r of PAYOUT_SCREEN_REEMITS) lastByFn.set(r.fn, r.target);
+  for (const last of new Set(lastByFn.values())) {
+    const mine = [...definitions(Deno.readTextFileSync(last)).keys()];
+    for (const file of files().filter((f) => f > name(last))) {
+      const later = definitions(Deno.readTextFileSync(`${DIR}/${file}`));
+      for (const fn of mine) {
+        assert(
+          !later.has(fn),
+          `${file} redefines ${fn}; declare its hunks against ${name(last)} in its own guard and update this test`,
+        );
+      }
     }
   }
 });

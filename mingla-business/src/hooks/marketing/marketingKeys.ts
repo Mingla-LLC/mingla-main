@@ -90,6 +90,10 @@ export const marketingKeys = {
       [...marketingKeys.people.all(brandId), "conflicts"] as const,
     circle: (brandId: string, ring: "all" | "follower" | "extended"): readonly unknown[] =>
       [...marketingKeys.people.all(brandId), "circle", ring] as const,
+    // #4962 — everyone who follows, how many get a Blast, how many are in the Book
+    // (biz_brand_followers_reach_v1). Under people.all so a Book change refreshes it.
+    followersReach: (brandId: string): readonly unknown[] =>
+      [...marketingKeys.people.all(brandId), "followers-reach"] as const,
   },
   offeringInvites: {
     all: ["business", "offeringInvitePlan"] as const,
