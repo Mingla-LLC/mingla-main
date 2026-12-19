@@ -129,25 +129,11 @@ export function resolvePlacePhotoThumbSource(
 }
 
 /**
- * Which uri an image should show right now, given whether the thumb already
- * failed to load. Pure so the retry rule is testable without a renderer.
- *
- * The original is tried at most once: after `thumbFailed` is true this keeps
- * returning the fallback, and `shouldRetryWithOriginal` stays false, so a
- * broken original can never loop.
+ * The uri a small image should request: the thumb for a bucket photo, the URL itself otherwise. There is no
+ * second attempt. Thumbnails are made airtight at the source (#4943), so a failed load is a real network error
+ * and shows the normal image error state.
  */
-export function pickPlacePhotoUri(
-  source: PlacePhotoThumbSource | null,
-  thumbFailed: boolean,
-): string | null {
-  if (source === null) return null;
-  return thumbFailed && source.fallbackUri ? source.fallbackUri : source.uri;
-}
-
-/** True only for the first failure of a thumb that has an original to fall back to. */
-export function shouldRetryWithOriginal(
-  source: PlacePhotoThumbSource | null,
-  thumbFailed: boolean,
-): boolean {
-  return source !== null && !thumbFailed && typeof source.fallbackUri === "string";
+export function placePhotoThumbUri(url: string | null | undefined): string | null {
+  const source = resolvePlacePhotoThumbSource(url);
+  return source === null ? null : source.uri;
 }

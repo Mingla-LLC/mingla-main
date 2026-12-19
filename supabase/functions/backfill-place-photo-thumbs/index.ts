@@ -289,6 +289,8 @@ async function runWithConcurrency<T>(tasks: Array<() => Promise<T>>, limit: numb
   return results;
 }
 
+const PLACE_PHOTOS_URL_MARKER = '/storage/v1/object/public/place-photos/';
+
 function buildPhotoJobs(db: SupabaseAdmin, place: PendingPlaceRow): { jobs: PhotoJob[]; invalid: Array<{ url: string; error: string }> } {
   const urls = Array.isArray(place.stored_photo_urls)
     ? place.stored_photo_urls.filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
@@ -296,6 +298,9 @@ function buildPhotoJobs(db: SupabaseAdmin, place: PendingPlaceRow): { jobs: Phot
   const jobs: PhotoJob[] = [];
   const invalid: Array<{ url: string; error: string }> = [];
   for (const url of urls) {
+    // #4943: only place-photos bucket photos get thumbnails. Off-bucket images (Host brand covers,
+    // ticketing images) and the __backfill_failed__ marker are not thumbable and must not fail the place.
+    if (!url.includes(PLACE_PHOTOS_URL_MARKER)) continue;
     const objectPath = extractPlacePhotoObjectPath(url);
     const thumbPath = objectPath ? buildThumbPathFromObjectPath(objectPath) : null;
     if (!objectPath || !thumbPath) {
@@ -394,7 +399,8 @@ export async function resolveCityId(db: SupabaseAdmin, cityName: string): Promis
  * 2026-11-08, 840 places). Held places that passed the final check are eligible too;
  * held places the final check rejected or never judged are not.
  */
-export const PENDING_PLACE_SCOPE = 'is_servable.eq.true,and(serving_hold.eq.true,held_final_check_passed.eq.true)';
+// #4943: places parked by the thumb gate (live, waiting for thumbnails) are eligible too.
+export const PENDING_PLACE_SCOPE = 'is_servable.eq.true,thumbs_serve_pending.eq.true,and(serving_hold.eq.true,held_final_check_passed.eq.true)';
 
 export async function loadPendingPlaces(
   db: SupabaseAdmin,

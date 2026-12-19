@@ -5,8 +5,7 @@ import assert from "node:assert/strict";
 import {
   getPlacePhotoThumbUrl,
   resolvePlacePhotoThumbSource,
-  pickPlacePhotoUri,
-  shouldRetryWithOriginal,
+  placePhotoThumbUri,
 } from "../src/index.ts";
 
 const BASE = "https://abc.supabase.co/storage/v1/object/public/place-photos";
@@ -54,23 +53,13 @@ describe("resolvePlacePhotoThumbSource", () => {
   });
 });
 
-describe("retry-the-original-once rule", () => {
-  const s = resolvePlacePhotoThumbSource(`${BASE}/p/0.jpg`);
-  test("thumb shown first, original after the first failure", () => {
-    assert.equal(pickPlacePhotoUri(s, false), s.uri);
-    assert.equal(pickPlacePhotoUri(s, true), s.fallbackUri);
+describe("placePhotoThumbUri (thumb only, no second attempt)", () => {
+  test("bucket URL gives the thumb", () => {
+    assert.equal(placePhotoThumbUri(`${BASE}/p/0.jpg`), `${BASE}/p/0_thumb.jpg`);
   });
-  test("exactly one retry: a second failure never retries again", () => {
-    assert.equal(shouldRetryWithOriginal(s, false), true);
-    assert.equal(shouldRetryWithOriginal(s, true), false);
-  });
-  test("pass-through sources never retry", () => {
-    const p = resolvePlacePhotoThumbSource("https://x.test/a.jpg");
-    assert.equal(shouldRetryWithOriginal(p, false), false);
-    assert.equal(pickPlacePhotoUri(p, true), "https://x.test/a.jpg");
-  });
-  test("null source", () => {
-    assert.equal(pickPlacePhotoUri(null, true), null);
-    assert.equal(shouldRetryWithOriginal(null, false), false);
+  test("non-bucket URL and marker pass through, no URL gives null", () => {
+    assert.equal(placePhotoThumbUri("https://x.test/a.jpg"), "https://x.test/a.jpg");
+    assert.equal(placePhotoThumbUri("__backfill_failed__"), "__backfill_failed__");
+    assert.equal(placePhotoThumbUri(null), null);
   });
 });

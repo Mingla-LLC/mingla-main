@@ -9,13 +9,12 @@ export type PlaceThumbImageProps = Omit<ImageProps, "source"> & {
 };
 
 /**
- * Small-box place photo: thumb first, the original once if the thumb fails.
+ * Small-box place photo: the thumbnail only. A load error reaches the caller's onError.
  * With no URL it renders an empty View of the same style, so the box keeps its
  * size (callers that have a placeholder keep their own branch). Never use it for hero, detail, lightbox or wide-card imagery.
  */
 export function PlaceThumbImage({
   uri,
-  onError,
   ...rest
 }: PlaceThumbImageProps): React.ReactElement {
   const thumb = usePlacePhotoThumbSource(uri);
@@ -24,9 +23,6 @@ export function PlaceThumbImage({
     <Image
       {...rest}
       source={{ uri: thumb.uri }}
-      onError={(event) => {
-        if (!thumb.onError()) onError?.(event);
-      }}
     />
   );
 }

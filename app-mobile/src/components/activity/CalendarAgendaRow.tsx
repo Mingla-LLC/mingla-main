@@ -60,7 +60,7 @@ export function useAgendaMeta(row: CalendarRow, timeLabel: string): string {
   return parts.join(" · ");
 }
 
-// Thumb first, the original once if the thumb is missing (#4943).
+// Thumbnail only (#4943): thumbnails are guaranteed at the source.
 function AgendaPhoto({ url, frame }: { url: string; frame: object }): React.ReactElement {
   const thumb = usePlacePhotoThumbSource(url);
   return (
@@ -71,9 +71,6 @@ function AgendaPhoto({ url, frame }: { url: string; frame: object }): React.Reac
       cachePolicy="memory-disk"
       transition={L.card.imageFadeMs}
       accessible={false}
-      onError={() => {
-        thumb.onError();
-      }}
     />
   );
 }

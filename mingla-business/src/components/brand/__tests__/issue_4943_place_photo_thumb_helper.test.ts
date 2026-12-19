@@ -3,8 +3,7 @@
 import {
   getPlacePhotoThumbUrl,
   resolvePlacePhotoThumbSource,
-  pickPlacePhotoUri,
-  shouldRetryWithOriginal,
+  placePhotoThumbUri,
 } from "../../../../../packages/place-photo-thumb/src/index.ts";
 
 const BASE = "https://abc.supabase.co/storage/v1/object/public/place-photos";
@@ -52,23 +51,13 @@ describe("resolvePlacePhotoThumbSource", () => {
   });
 });
 
-describe("retry-the-original-once rule", () => {
-  const s = resolvePlacePhotoThumbSource(`${BASE}/p/0.jpg`);
-  it("thumb shown first, original after the first failure", () => {
-    expect(pickPlacePhotoUri(s, false)).toEqual(s.uri);
-    expect(pickPlacePhotoUri(s, true)).toEqual(s.fallbackUri);
+describe("placePhotoThumbUri (thumb only, no second attempt)", () => {
+  it("bucket URL gives the thumb", () => {
+    expect(placePhotoThumbUri(`${BASE}/p/0.jpg`)).toEqual(`${BASE}/p/0_thumb.jpg`);
   });
-  it("exactly one retry: a second failure never retries again", () => {
-    expect(shouldRetryWithOriginal(s, false)).toEqual(true);
-    expect(shouldRetryWithOriginal(s, true)).toEqual(false);
-  });
-  it("pass-through sources never retry", () => {
-    const p = resolvePlacePhotoThumbSource("https://x.test/a.jpg");
-    expect(shouldRetryWithOriginal(p, false)).toEqual(false);
-    expect(pickPlacePhotoUri(p, true)).toEqual("https://x.test/a.jpg");
-  });
-  it("null source", () => {
-    expect(pickPlacePhotoUri(null, true)).toEqual(null);
-    expect(shouldRetryWithOriginal(null, false)).toEqual(false);
+  it("non-bucket URL and marker pass through, no URL gives null", () => {
+    expect(placePhotoThumbUri("https://x.test/a.jpg")).toEqual("https://x.test/a.jpg");
+    expect(placePhotoThumbUri("__backfill_failed__")).toEqual("__backfill_failed__");
+    expect(placePhotoThumbUri(null)).toEqual(null);
   });
 });

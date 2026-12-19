@@ -1,33 +1,10 @@
-import { useCallback, useMemo, useState } from "react";
-import {
-  pickPlacePhotoUri,
-  resolvePlacePhotoThumbSource,
-  shouldRetryWithOriginal,
-} from "./index.ts";
+import { useMemo } from "react";
+import { placePhotoThumbUri } from "./index.ts";
 
 /**
- * Thumb-first source for a small image, with one retry on the original.
- *
- * `uri` is null when there is no usable URL (render a placeholder). Call
- * `onError` from the image's error event: the first failure of a thumb swaps to
- * the original; any later failure returns false so the caller can show its own
- * placeholder. The original is never retried, so there is no loop.
+ * The thumb uri for a small image (null when there is no usable URL). Thumb only: no alternate request on
+ * error, so the caller keeps its normal image error state.
  */
-export function usePlacePhotoThumbSource(url: string | null | undefined): {
-  uri: string | null;
-  /** Returns true when it swapped to the original (the caller has nothing to do). */
-  onError: () => boolean;
-} {
-  const source = useMemo(() => resolvePlacePhotoThumbSource(url), [url]);
-  // Remember WHICH url failed so a recycled row with a new url starts on its thumb.
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const thumbFailed = failedUrl !== null && failedUrl === (url ?? null);
-
-  const onError = useCallback((): boolean => {
-    if (!shouldRetryWithOriginal(source, thumbFailed)) return false;
-    setFailedUrl(url ?? null);
-    return true;
-  }, [source, thumbFailed, url]);
-
-  return { uri: pickPlacePhotoUri(source, thumbFailed), onError };
+export function usePlacePhotoThumbSource(url: string | null | undefined): { uri: string | null } {
+  return useMemo(() => ({ uri: placePhotoThumbUri(url) }), [url]);
 }

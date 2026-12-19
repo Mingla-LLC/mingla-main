@@ -34,15 +34,11 @@ describe("PlaceThumbImage", () => {
     expect(image(r).props.source).toEqual({ uri: `${BASE}/p/0_thumb.jpg` });
   });
 
-  it("on error retries the original once, then reports the next error and stops", () => {
+  it("on error makes NO second request: the source stays the thumb and the caller hears the error", () => {
     const outer = jest.fn();
     const r = mount(<PlaceThumbImage uri={`${BASE}/p/0.jpg`} onError={outer} />);
     act(() => image(r).props.onError({}));
-    expect(image(r).props.source).toEqual({ uri: `${BASE}/p/0.jpg` });
-    expect(outer).not.toHaveBeenCalled();
-    act(() => image(r).props.onError({}));
-    // No third source: still the original, and the caller hears about it.
-    expect(image(r).props.source).toEqual({ uri: `${BASE}/p/0.jpg` });
+    expect(image(r).props.source).toEqual({ uri: `${BASE}/p/0_thumb.jpg` });
     expect(outer).toHaveBeenCalledTimes(1);
   });
 
@@ -55,13 +51,6 @@ describe("PlaceThumbImage", () => {
     expect(outer).toHaveBeenCalledTimes(1);
     const m = mount(<PlaceThumbImage uri="__backfill_failed__" />);
     expect(image(m).props.source).toEqual({ uri: "__backfill_failed__" });
-  });
-
-  it("a recycled row with a new URL starts on its own thumb", () => {
-    const r = mount(<PlaceThumbImage uri={`${BASE}/p/0.jpg`} />);
-    act(() => image(r).props.onError({}));
-    act(() => r.update(<PlaceThumbImage uri={`${BASE}/q/1.jpg`} />));
-    expect(image(r).props.source).toEqual({ uri: `${BASE}/q/1_thumb.jpg` });
   });
 
   it("with no URL keeps the box (empty View) instead of an empty Image", () => {
