@@ -88,20 +88,22 @@ BEGIN
 
   -- Six places in the first city:
   --   1 active, checked, visible, photos
-  --   2 active, checked, visible, no photos
+  --   2 active, checked, visible, photos
   --   3 active, checked, NOT visible (excluded), photos
-  --   4 active, not yet checked, photos
+  --   4 active, not yet checked, no photos
   --   5 active, photo backfill failed (marker only) -> no photos
   --   6 INACTIVE, checked, visible, photos -> counts nowhere
+  -- #4943: a place is only visible with a photo in our storage and its thumbnails ready (the thumb gate),
+  -- so the visible places carry bucket URLs and thumbs_backfilled_at; "visible without photos" cannot exist.
   INSERT INTO public.place_pool(google_place_id, name, lat, lng, city_id, is_active, is_servable,
-                                bouncer_validated_at, stored_photo_urls) VALUES
-    ('w4b-p1', 'P1', 1, 1, v_city, true,  true,  now(), ARRAY['a.jpg']),
-    ('w4b-p2', 'P2', 1, 1, v_city, true,  true,  now(), NULL),
-    ('w4b-p3', 'P3', 1, 1, v_city, true,  false, now(), ARRAY['b.jpg']),
-    ('w4b-p4', 'P4', 1, 1, v_city, true,  NULL,  NULL,  ARRAY['c.jpg']),
-    ('w4b-p5', 'P5', 1, 1, v_city, true,  NULL,  NULL,  ARRAY['__backfill_failed__']),
-    ('w4b-p6', 'P6', 1, 1, v_city, false, true,  now(), ARRAY['d.jpg']),
-    ('w4b-q1', 'Q1', 5, 5, v_city2, true, true,  now(), ARRAY['e.jpg']);
+                                bouncer_validated_at, stored_photo_urls, thumbs_backfilled_at) VALUES
+    ('w4b-p1', 'P1', 1, 1, v_city, true,  true,  now(), ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/w4b/a.jpg'], now()),
+    ('w4b-p2', 'P2', 1, 1, v_city, true,  true,  now(), ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/w4b/f.jpg'], now()),
+    ('w4b-p3', 'P3', 1, 1, v_city, true,  false, now(), ARRAY['b.jpg'], NULL),
+    ('w4b-p4', 'P4', 1, 1, v_city, true,  NULL,  NULL,  NULL, NULL),
+    ('w4b-p5', 'P5', 1, 1, v_city, true,  NULL,  NULL,  ARRAY['__backfill_failed__'], NULL),
+    ('w4b-p6', 'P6', 1, 1, v_city, false, true,  now(), ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/w4b/d.jpg'], now()),
+    ('w4b-q1', 'Q1', 5, 5, v_city2, true, true,  now(), ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/w4b/e.jpg'], now());
 
   REFRESH MATERIALIZED VIEW public.admin_place_pool_mv;
 

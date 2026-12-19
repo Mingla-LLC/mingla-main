@@ -146,7 +146,7 @@ begin
   -- a new or dropped function shows by name. It is the same inventory as
   -- issue_3802_wave1_crm_pipelines W1-12 (c_client || c_internal ||
   -- c_later_readers): 53 before #4571, then W3 seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two.
-  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 262 with M50: 372)',
+  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 262 with M50, #4943 8: 380)',
     (select string_agg(p.oid::regprocedure::text, ' ' order by p.oid::regprocedure::text)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'),
     (select string_agg(x, ' ' order by x) from unnest(array[
@@ -305,11 +305,13 @@ begin
     'crm_card_email_prepare(uuid,text,uuid)',
     -- [TEST-MOD #4847] M47 (audit fixes)
     'crm_card_phone_search(text)', 'crm_email_link(uuid,uuid)', 'crm_review_confirm_unchanged(text,integer)',
-    'crm_4847_norm_subject(text)', 'crm_4847_thread_reply_to(uuid,text)'
+    'crm_4847_norm_subject(text)', 'crm_4847_thread_reply_to(uuid,text)',
+    -- [TEST-MOD-APPROVED #4943] the Admin CRM board paging (20290305304943/20290305314943) adds eight crm_ functions: the client readers crm_board_page and crm_board_stamp (crm_ctx-gated, signed-in callers only, like crm_board_list) and six service-role helpers.
+    'crm_4943_board_bump()', 'crm_4943_board_changes_compact()', 'crm_4943_board_rows(text,integer,timestamp with time zone,uuid)', 'crm_4943_board_stamp_value()', 'crm_4943_business_line_refresh()', 'crm_4943_business_line_set()', 'crm_board_page(text,integer,timestamp with time zone,uuid)', 'crm_board_stamp()'
     ]::text[]) x));
   -- [TEST-MOD #4847] M1 to M23 add 156, M25 to M44 a net 100 more, M47 five (named above).
-  perform pg_temp.t3802c_check('N-1', 'and that is 372 crm_ functions (#4847 adds 262 with M50, TEST-MOD)',
-    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '372');
+  perform pg_temp.t3802c_check('N-1', 'and that is 380 crm_ functions (#4847 adds 262 with M50, TEST-MOD; [TEST-MOD-APPROVED #4943] the CRM board paging eight)',
+    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '380');
   perform pg_temp.t3802c_check('N-1', 'is_admin_user() has the source it had before Wave 4',
     (select md5(prosrc) from pg_proc where oid = 'public.is_admin_user()'::regprocedure), 'dc5465a20a4246c6921be0469e261a8b');
 end;

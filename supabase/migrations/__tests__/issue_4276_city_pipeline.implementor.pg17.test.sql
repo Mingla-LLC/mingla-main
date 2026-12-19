@@ -66,13 +66,13 @@ insert into public.signal_definition_versions (id, signal_id, version_label, con
 values ('42763000-0000-4000-9000-000000000001', 'w3_signal', 'v1', '{}'::jsonb);
 
 -- ── R-HOLD ──────────────────────────────────────────────────────────────────
-insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, serving_hold, city_id, stored_photo_urls, fetched_via, rating, review_count, ai_signal_scores)
+insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, serving_hold, city_id, stored_photo_urls, fetched_via, rating, review_count, ai_signal_scores, thumbs_backfilled_at)
 values
-  ('42763000-0000-4000-b000-000000000001', 'gp-w3-live', 'W3 Live Spot', 1, 1, array['bar'], 'bar', true, true, false, '42763000-0000-4000-a000-000000000001', array['https://x.test/1.jpg'], 'nearby_search', 4.5, 100, null),
-  ('42763000-0000-4000-b000-000000000002', 'gp-w3-held', 'W3 Held Spot', 1, 1, array['bar'], 'bar', true, null, true, '42763000-0000-4000-a000-000000000001', array['https://x.test/2.jpg'], 'nearby_search', 4.5, 100, null),
-  ('42763000-0000-4000-b000-000000000003', 'gp-w3-unjudged', 'W3 Unjudged Spot', 1, 1, array['bar'], 'bar', true, null, true, '42763000-0000-4000-a000-000000000001', array['https://x.test/3.jpg'], 'nearby_search', 4.5, 100, null),
-  ('42763000-0000-4000-b000-000000000004', 'gp-w3-rejected', 'W3 Rejected Spot', 1, 1, array['bar'], 'bar', true, null, true, '42763000-0000-4000-a000-000000000001', array['https://x.test/4.jpg'], 'nearby_search', 4.5, 100, null),
-  ('42763000-0000-4000-b000-000000000005', 'gp-w3-old-null', 'W3 Old Null', 1, 1, array['bar'], 'bar', true, null, false, '42763000-0000-4000-a000-000000000002', null, 'nearby_search', 4.5, 100, null);
+  ('42763000-0000-4000-b000-000000000001', 'gp-w3-live', 'W3 Live Spot', 1, 1, array['bar'], 'bar', true, true, false, '42763000-0000-4000-a000-000000000001', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276/1.jpg'], 'nearby_search', 4.5, 100, null, now()),
+  ('42763000-0000-4000-b000-000000000002', 'gp-w3-held', 'W3 Held Spot', 1, 1, array['bar'], 'bar', true, null, true, '42763000-0000-4000-a000-000000000001', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276/2.jpg'], 'nearby_search', 4.5, 100, null, now()),
+  ('42763000-0000-4000-b000-000000000003', 'gp-w3-unjudged', 'W3 Unjudged Spot', 1, 1, array['bar'], 'bar', true, null, true, '42763000-0000-4000-a000-000000000001', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276/3.jpg'], 'nearby_search', 4.5, 100, null, now()),
+  ('42763000-0000-4000-b000-000000000004', 'gp-w3-rejected', 'W3 Rejected Spot', 1, 1, array['bar'], 'bar', true, null, true, '42763000-0000-4000-a000-000000000001', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276/4.jpg'], 'nearby_search', 4.5, 100, null, now()),
+  ('42763000-0000-4000-b000-000000000005', 'gp-w3-old-null', 'W3 Old Null', 1, 1, array['bar'], 'bar', true, null, false, '42763000-0000-4000-a000-000000000002', null, 'nearby_search', 4.5, 100, null, null);
 
 -- run-bouncer writes the verdict exactly as it always has.
 update public.place_pool set is_servable = true where id = '42763000-0000-4000-b000-000000000002';
@@ -445,9 +445,9 @@ values
   ('42763000-0000-4000-f000-000000000003', '42763000-0000-4000-a000-000000000001', 'W3 A', 'drift_reeval', 1, 1, 'paused', 0.0089, 1, 'v4', 'm', 'review_provider_out_of_credits', now()),
   ('42763000-0000-4000-f000-000000000004', '42763000-0000-4000-a000-000000000002', 'W3 B', 'remainder', null, 100, 'paused', 0.89, 1, 'v4', 'm', 'review_provider_out_of_credits', now());
 
-insert into public.place_pool (id, google_place_id, name, lat, lng, types, is_active, is_servable, city_id, fetched_via, ai_signal_scores)
-values ('42763000-0000-4000-b000-000000000006', 'gp-w3-drift', 'W3 Drift', 1, 1, array['bar'], true, true, '42763000-0000-4000-a000-000000000001', 'nearby_search', '{"w3_signal":{"score_0_to_100":50}}'::jsonb),
-       ('42763000-0000-4000-b000-000000000007', 'gp-w3-gone', 'W3 Gone', 1, 1, array['bar'], true, false, '42763000-0000-4000-a000-000000000001', 'nearby_search', null);
+insert into public.place_pool (id, google_place_id, name, lat, lng, types, is_active, is_servable, city_id, fetched_via, ai_signal_scores, stored_photo_urls, thumbs_backfilled_at)
+values ('42763000-0000-4000-b000-000000000006', 'gp-w3-drift', 'W3 Drift', 1, 1, array['bar'], true, true, '42763000-0000-4000-a000-000000000001', 'nearby_search', '{"w3_signal":{"score_0_to_100":50}}'::jsonb, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276/6.jpg'], now()),
+       ('42763000-0000-4000-b000-000000000007', 'gp-w3-gone', 'W3 Gone', 1, 1, array['bar'], true, false, '42763000-0000-4000-a000-000000000001', 'nearby_search', null, null, null);
 
 do $$
 begin

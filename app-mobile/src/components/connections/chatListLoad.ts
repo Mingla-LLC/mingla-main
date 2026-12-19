@@ -64,48 +64,34 @@ export function shouldRetryChatList(
 
 // ── Unread counts ────────────────────────────────────────────────────────
 //
-// Same rule as before: a message counts as unread for me when someone else
-// (or the system, sender_id NULL) sent it, it is not deleted, and I have no
-// message_reads row for it. The old read downloaded EVERY such message with
-// EVERY read receipt and counted on the phone. This read asks the server for
-// only the messages I have not read (PostgREST anti-join: the embed is
-// filtered to my reads, then `message_reads=is.null` keeps the rows with none),
-// and returns just their conversation ids.
+// Issue #4943: the server counts them. my_unread_counts() returns one
+// { conversation_id, unread_count } row per chat with unread, over the
+// signed-in person's own conversations only, with the same rule the #4265
+// read used: a message counts when someone else (or the system, sender_id
+// NULL) sent it, it is not deleted, and I have no message_reads row for it;
+// and only messages the messages read policies let me see. The old read had
+// no conversation filter, so the database walked every message on Mingla.
+// The rule is proven against the old row-security read in
+// supabase/migrations/__tests__/issue_4943_my_unread_counts.implementor.pg17.test.sql.
 
-/** Select for the unread read: the empty embed exists only for the anti-join. */
-// Typed `string` on purpose: supabase-js parses literal select strings at the
-// type level and does not understand an empty embed (tsc recursion limit).
-export const UNREAD_MESSAGES_SELECT: string = "conversation_id, message_reads()";
+/** RPC name for the server-side unread counts. */
+export const MY_UNREAD_COUNTS_RPC = "my_unread_counts";
 
-/**
- * The three filter calls the unread read needs, passed in by the caller so
- * this module stays free of supabase-js (its filter-builder generics are too
- * deep to match against a structural interface).
- */
-export type UnreadFilterOps<Q> = {
-  or(query: Q, filters: string): Q;
-  isNull(query: Q, column: string): Q;
-  eq(query: Q, column: string, value: string): Q;
-};
-
-/** Applies the unread rule to a `messages` read selected with UNREAD_MESSAGES_SELECT. */
-export function applyUnreadFilters<Q>(query: Q, userId: string, ops: UnreadFilterOps<Q>): Q {
-  let next = ops.or(query, `sender_id.neq.${userId},sender_id.is.null`);
-  next = ops.isNull(next, "deleted_at");
-  // Embedded filter: narrows message_reads to MY reads (never the messages)…
-  next = ops.eq(next, "message_reads.user_id", userId);
-  // …then keeps only messages with none of them (anti-join).
-  return ops.isNull(next, "message_reads");
-}
-
-/** Counts unread rows per conversation. */
-export function countUnreadRows(rows: unknown): Map<string, number> {
+/** Reads my_unread_counts() rows into conversation id → unread count. */
+export function parseUnreadCountRows(rows: unknown): Map<string, number> {
   const counts = new Map<string, number>();
   if (!Array.isArray(rows)) return counts;
   for (const row of rows) {
-    const conversationId = row && typeof row === "object" ? (row as { conversation_id?: unknown }).conversation_id : null;
+    if (!row || typeof row !== "object") continue;
+    const { conversation_id: conversationId, unread_count: raw } = row as {
+      conversation_id?: unknown;
+      unread_count?: unknown;
+    };
     if (typeof conversationId !== "string" || conversationId.length === 0) continue;
-    counts.set(conversationId, (counts.get(conversationId) ?? 0) + 1);
+    // bigint can arrive as a number or a numeric string.
+    const count = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
+    if (!Number.isFinite(count) || count <= 0) continue;
+    counts.set(conversationId, (counts.get(conversationId) ?? 0) + Math.floor(count));
   }
   return counts;
 }

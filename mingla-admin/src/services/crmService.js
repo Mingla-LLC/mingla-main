@@ -12,6 +12,7 @@
 
 import { supabase } from "../lib/supabase";
 import { parseServerError } from "../lib/crmModel";
+import { createBoardLoader } from "../lib/crmBoardLoader";
 
 export class CrmError extends Error {
   constructor({ token, message, detail }) {
@@ -322,8 +323,14 @@ export function configureSweep(mode, reportCardId = null) {
 export function fetchNextUp(scope = "mine", owner = null) {
   return call(() => supabase.rpc("work_next_up", { p_owner: owner, p_scope: scope }));
 }
+// #4943: the board reads in pages (crm_board_page) and, once loaded, asks
+// crm_board_stamp whether anything changed; unchanged, the cards on screen stay.
+const loadBoard = createBoardLoader({
+  page: (args) => call(() => supabase.rpc("crm_board_page", args)),
+  stamp: () => call(() => supabase.rpc("crm_board_stamp")),
+});
 export function fetchBoard(pipeline) {
-  return call(() => supabase.rpc("crm_board_list", { p_pipeline: pipeline }));
+  return loadBoard(pipeline);
 }
 export function previewMove(recordId, pipeline, to) {
   return call(() => supabase.rpc("crm_move_preview", { p_record: recordId, p_pipeline: pipeline, p_to: to }));

@@ -163,7 +163,9 @@ insert into t4847_crm_fns values
   ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name'),
   -- [TEST-MOD #4847] M47 (audit fixes): five more, vetted by M47's suite and the XA-1 catalog check.
   ('crm_card_phone_search'),('crm_4847_norm_subject'),('crm_email_link'),('crm_4847_thread_reply_to'),
-  ('crm_review_confirm_unchanged');
+  ('crm_review_confirm_unchanged'),
+  -- [TEST-MOD-APPROVED #4943] the Admin CRM board paging (20290305304943/20290305314943) adds eight crm_ functions: the client readers crm_board_page and crm_board_stamp (crm_ctx-gated, signed-in callers only, like crm_board_list) and six service-role helpers.
+  ('crm_4943_board_bump'),('crm_4943_board_changes_compact'),('crm_4943_board_rows'),('crm_4943_board_stamp_value'),('crm_4943_business_line_refresh'),('crm_4943_business_line_set'),('crm_board_page'),('crm_board_stamp');
 update t3802h_src set sql = replace(sql, 'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%''',
   'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t4847_crm_fns x)') where k = 'selfcheck';
 update t3802h_src set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p') where k = 'selfcheck';

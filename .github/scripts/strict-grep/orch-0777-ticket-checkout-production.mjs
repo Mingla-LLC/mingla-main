@@ -231,10 +231,11 @@ function check(read, failures) {
     /event_id,\s*brand_id,\s*buyer_email/,
     "eventOrdersService must not select brand_id from the orders table",
   );
+  // #4943: the Host order list reads biz_event_orders_page; the events embed lives in its SQL.
   assertRegex(
-    "mingla-business/src/services/eventOrdersService.ts",
-    /events!?inner?\s*\(\s*brand_id/,
-    "eventOrdersService must source brand_id transitively from events embed",
+    "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql",
+    /'events',\s*jsonb_build_object\('brand_id',\s*v_brand\)/,
+    "the Host order list must source brand_id transitively from the event (events embed)",
   );
   assertNotIncludes(
     "mingla-business/src/services/eventOrdersService.ts",
@@ -298,6 +299,8 @@ if (process.argv.includes("--self-test")) {
       "scan({ p_qr_token_pepper: qrPepper });",
     "mingla-business/src/services/eventOrdersService.ts":
       "supabase.from('orders').select('id, events!inner(brand_id), buyer_email');",
+    "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql":
+      "'events', jsonb_build_object('brand_id', v_brand),",
     "mingla-business/app/event/[id]/index.tsx": "",
     "mingla-business/app/event/[id]/orders/[oid]/index.tsx": "",
     "mingla-business/app/event/[id]/guests/index.tsx": "",
@@ -314,6 +317,10 @@ if (process.argv.includes("--self-test")) {
 
   // GOOD: all contract points satisfied → silent.
   if (run(GOOD).length) self.push("GOOD (all ORCH-0777 production-checkout contract points) wrongly flagged");
+  // BAD (#4943): the order page stops building brand_id from the event → fires.
+  if (run({ ...GOOD, "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql": "'events', '{}'::jsonb," }).length === 0) {
+    self.push("BAD (order page without the events brand_id embed) not flagged");
+  }
 
   // BAD1 (revert-style): useOrderStore re-added to reconciliation.tsx → fires.
   const bad1 = {
@@ -365,7 +372,7 @@ if (process.argv.includes("--self-test")) {
     self.forEach((m) => console.error("  - " + m));
     process.exit(1);
   }
-  console.log("ORCH-0777-TICKET-CHECKOUT-PRODUCTION self-test PASS (5/5 cases).");
+  console.log("ORCH-0777-TICKET-CHECKOUT-PRODUCTION self-test PASS (6/6 cases).");
   process.exit(0);
 }
 

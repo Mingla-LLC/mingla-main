@@ -189,10 +189,10 @@ DECLARE
   v_rows bigint;
   v_req jsonb := '{"p_filter_signal":"t4275x_f","p_filter_min":0,"p_rank_signal":"t4275x_r","p_lat_min":70,"p_lat_max":72,"p_lng_min":-151,"p_lng_max":-149,"p_limit":5}'::jsonb;
 BEGIN
-  INSERT INTO public.place_pool (google_place_id, name, lat, lng, types, primary_type, stored_photo_urls, is_active, is_servable, city, country)
-  VALUES ('t4275x-a', 'A', 71, -150, ARRAY['park'], 'park', ARRAY['https://example.test/a.jpg'], true, true, 'X', 'X') RETURNING id INTO v_a;
-  INSERT INTO public.place_pool (google_place_id, name, lat, lng, types, primary_type, stored_photo_urls, is_active, is_servable, city, country)
-  VALUES ('t4275x-b', 'B', 71, -150, ARRAY['park'], 'park', ARRAY['https://example.test/b.jpg'], true, true, 'X', 'X') RETURNING id INTO v_b;
+  INSERT INTO public.place_pool (google_place_id, name, lat, lng, types, primary_type, stored_photo_urls, is_active, is_servable, city, country, thumbs_backfilled_at)
+  VALUES ('t4275x-a', 'A', 71, -150, ARRAY['park'], 'park', ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4275/a.jpg'], true, true, 'X', 'X', now()) RETURNING id INTO v_a;
+  INSERT INTO public.place_pool (google_place_id, name, lat, lng, types, primary_type, stored_photo_urls, is_active, is_servable, city, country, thumbs_backfilled_at)
+  VALUES ('t4275x-b', 'B', 71, -150, ARRAY['park'], 'park', ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4275/b.jpg'], true, true, 'X', 'X', now()) RETURNING id INTO v_b;
   INSERT INTO public.place_scores (place_id, signal_id, score) VALUES
     (v_a, 't4275x_f', 10), (v_a, 't4275x_r', 20),
     (v_b, 't4275x_f', 10), (v_b, 't4275x_r', 90);

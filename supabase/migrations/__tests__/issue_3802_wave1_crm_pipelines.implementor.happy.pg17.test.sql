@@ -137,6 +137,8 @@ insert into t4847_crm_fns values
   ('crm_card_email_reply_target'),('crm_card_email_thread'),('crm_card_email_thread_read'),
   -- [TEST-MOD #4847 M47] phone search, email linking, the shared subject rule, reply-to and the review bulk confirm.
   ('crm_card_phone_search'),('crm_4847_norm_subject'),('crm_email_link'),('crm_4847_thread_reply_to'),('crm_review_confirm_unchanged'),
+  -- [TEST-MOD-APPROVED #4943] the Admin CRM board paging (20290305304943/20290305314943) adds eight crm_ functions: the client readers crm_board_page and crm_board_stamp (crm_ctx-gated, signed-in callers only, like crm_board_list) and six service-role helpers.
+  ('crm_4943_board_bump'),('crm_4943_board_changes_compact'),('crm_4943_board_rows'),('crm_4943_board_stamp_value'),('crm_4943_business_line_refresh'),('crm_4943_business_line_set'),('crm_board_page'),('crm_board_stamp'),
   ('crm_card_email_threads'),('crm_card_email_html_source'),('crm_email_html_keep'),('crm_call_schedule_cfg'),
   ('crm_engine_at'),('crm_engine_card_close'),('crm_engine_card_people'),('crm_engine_card_title'),
   ('crm_engine_close_reason'),('crm_engine_demo'),('crm_engine_history'),('crm_engine_move'),('crm_engine_paid'),
@@ -1877,6 +1879,15 @@ begin
       'crm_email_link(uuid,uuid)',
       'crm_4847_thread_reply_to(uuid,text)',
       'crm_review_confirm_unchanged(text,integer)',
+      -- [TEST-MOD-APPROVED #4943] the Admin CRM board paging (20290305304943/20290305314943) adds eight crm_ functions: the client readers crm_board_page and crm_board_stamp (crm_ctx-gated, signed-in callers only, like crm_board_list) and six service-role helpers.
+      'crm_4943_board_bump()',
+      'crm_4943_board_changes_compact()',
+      'crm_4943_board_rows(text,integer,timestamp with time zone,uuid)',
+      'crm_4943_board_stamp_value()',
+      'crm_4943_business_line_refresh()',
+      'crm_4943_business_line_set()',
+      'crm_board_page(text,integer,timestamp with time zone,uuid)',
+      'crm_board_stamp()',
       'crm_card_email_reply_target(uuid,uuid)',
       'crm_card_email_thread(uuid)',
       'crm_card_email_thread_read(uuid)',
@@ -2007,7 +2018,10 @@ begin
           -- [TEST-MOD #4847] M41 the next action engine's triggers (crm_zz_next_action_on_*), M43 the round email
           -- after a call (crm_zzz_round_email_note, _later), M30 the Host library's card-gone trigger.
           and tgname not like 'crm\_zz\_next\_action\_on\_%' and tgname not like 'crm\_zzz\_round\_email\_note%'
-          and tgname <> 'host_library_record_gone'), '0');
+          and tgname <> 'host_library_record_gone'
+          -- [TEST-MOD-APPROVED #4943] the stored business line (crm_zz_4943_business_line) and the board change
+          -- stamp's insert-only log (crm_4943_board_rev_*) on crm_records and crm_record_owners.
+          and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'), '0');
   end loop;
 
   -- Who writes each table, by name, in every schema.
@@ -2028,7 +2042,8 @@ begin
       -- (flows_booking_link), Book it for them links the demo (flows_staff_book_link), a tool report makes a card (tool_report_card).
       -- [TEST-MOD #4847] M41/M43 the next action engine moves a card when a booking moves it (crm_engine_move) and a
       -- person can undo that (crm_booking_move_undo); M42 the call schedule sets a card's due day (crm_call_schedule_plan).
-      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_cadence_sweep,public.crm_call_schedule_plan,public.crm_call_undo,public.crm_engine_move,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.flows_card_for_response,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due,public.tool_report_card'),
+      -- [TEST-MOD-APPROVED #4943] crm_4943_business_line_refresh rewrites crm_records.business_line after a brand or place rename.
+      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_4943_business_line_refresh,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_cadence_sweep,public.crm_call_schedule_plan,public.crm_call_undo,public.crm_engine_move,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.flows_card_for_response,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due,public.tool_report_card'),
       ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge,public.flows_card_for_response,public.flows_step'),  -- #4571 W3
       ('crm_record_watchers', 'public.crm_record_merge,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
       ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge,public.flows_booking_link,public.flows_staff_book_link'),  -- #4571 W4
