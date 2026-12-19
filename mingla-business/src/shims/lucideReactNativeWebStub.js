@@ -212,8 +212,6 @@ const USED_ICONS = {
   // Issue #2534 — PublicBrandPage social chip.
   Linkedin: iconOf(require("lucide-react/dist/esm/icons/linkedin.js")),
   List: iconOf(require("lucide-react/dist/esm/icons/list.js")),
-  // Issue #4962 — private-circle lock on the audience picker.
-  Lock: iconOf(require("lucide-react/dist/esm/icons/lock.js")),
   Menu: iconOf(require("lucide-react/dist/esm/icons/menu.js")),
   MessageSquare: iconOf(
     require("lucide-react/dist/esm/icons/message-square.js"),

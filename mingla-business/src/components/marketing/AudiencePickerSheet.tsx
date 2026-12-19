@@ -32,8 +32,9 @@ import {
   Text,
   View,
 } from "react-native";
-import { Check, Lock, Plus } from "lucide-react-native";
+import { Check, Plus } from "lucide-react-native";
 
+import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
 import { Skeleton } from "../ui/Skeleton";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
@@ -1110,7 +1111,8 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
         )}
         <View style={[styles.footer, { borderTopColor: pal.hairline }, isWideDesktop && Platform.OS === "web" ? styles.footerWide : null]}>
           <View style={styles.privacy}>
-            <Lock size={14} color={pal.text2} strokeWidth={2} />
+            {/* #4962 — the app icon set (already in the web boot chunk), not a new lucide glyph (#1501 I-4). */}
+            <Icon name="shield" size={14} color={pal.text2} strokeWidth={2} />
             <Text style={[styles.privacyText, { color: pal.text2 }]}>{PICKER_PRIVACY}</Text>
           </View>
           <Pressable
