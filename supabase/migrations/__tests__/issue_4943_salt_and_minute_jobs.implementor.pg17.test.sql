@@ -1,11 +1,11 @@
 -- #4943 steps A2.5 and A2.6 (20290305124943, 20290305134943): the engagement
 -- salt is read before it is written, the serving tick skips while another tick
--- runs, and the ten every-minute HTTP kicker jobs are one job.
+-- runs, and eight every-minute HTTP kicker jobs are one job.
 -- BEGIN ... ROLLBACK; one extra dblink session holds the tick's lock.
 --
 -- MINGLA-INVARIANT: I-4943-SALT-READ-FIRST | issue #4943 | offering_engagement_claim_salt_at returns the stored salt for (brand, local day) without writing when it exists, inserts the candidate only when missing, and every caller for that day gets the same salt.
 -- MINGLA-INVARIANT: I-4943-CRON-SKIP-IF-RUNNING | issue #4943 | issue_4943_build_serving_tick returns without building while another session holds its advisory lock, so a slow tick is never overlapped by the next minute's tick.
--- MINGLA-INVARIANT: I-4943-ONE-KICKER | issue #4943 | the every-minute HTTP kicks run from the single issue_4943_minutely_kickers job; none of the ten kicker jobs it replaced stays scheduled, and each edge function it posts to is still posted to every minute.
+-- MINGLA-INVARIANT: I-4943-ONE-KICKER | issue #4943 | eight every-minute HTTP kicks run from the single issue_4943_minutely_kickers job, each queued and committed independently; a run in which any kick cannot be queued fails naming it while the others stay queued; marketing-send and the admin email campaign drain keep their own jobs.
 --
 -- FAILS-ON-REVERT: the old salt claim always attempts the INSERT, so SALT-2
 -- raises from the guard trigger. Without the tick guard LOCK-1 sees the tick
@@ -115,55 +115,95 @@ SELECT public.t4943sm_ok(
   'LOCK-3 the lock check comes before any build, and city_pipeline_tick still runs the tick unchanged');
 
 -- ---------------------------------------------------------------------------
--- KICK: one job for the ten HTTP kicks.
+-- KICK: one job for eight HTTP kicks; marketing-send and the admin campaign
+-- drain keep their own jobs.
 -- ---------------------------------------------------------------------------
+CREATE TEMP TABLE t4943sm_kick (job text, path text, timeout_ms int) ON COMMIT DROP;
+INSERT INTO t4943sm_kick VALUES
+  ('orch_1161_notify_outbox_drain','/functions/v1/notify-outbox-drain',30000),
+  ('meta_orch_1270_cover_video_reaper','/functions/v1/event-cover-video-reaper',60000),
+  ('issue_1447_rsvp_delivery_sweep','/functions/v1/rsvp-notify',30000),
+  ('issue_1770_brand_people_export_worker','/functions/v1/brand-people-export-worker',5000),
+  ('issue_1791_venue_order_escalation_sweep','/functions/v1/venue-order-escalation-sweep',30000),
+  ('issue_1780_wizard_invite_dispatch','/functions/v1/offering-invite-dispatch',30000),
+  ('issue_3720_brand_group_drive_provision','/functions/v1/brand-group-files',25000),
+  ('issue_4271_door_pay_code_sweep','/functions/v1/door-pay-code',55000);
+
 SELECT public.t4943sm_ok(
   (SELECT count(*) FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers' AND schedule = '* * * * *' AND active) = 1
-  AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('orch_0815_b_marketing_send','orch_1161_notify_outbox_drain',
-    'meta_orch_1270_cover_video_reaper','issue_1447_rsvp_delivery_sweep','issue_1770_brand_people_export_worker',
-    'issue_1791_venue_order_escalation_sweep','issue_1780_wizard_invite_dispatch','issue_3720_brand_group_drive_provision',
-    'issue_3720_admin_email_campaign_drain','issue_4271_door_pay_code_sweep')),
-  'KICK-1 one every-minute kicker job exists and the ten it replaced are gone');
+  AND NOT EXISTS (SELECT 1 FROM cron.job j JOIN t4943sm_kick k ON k.job = j.jobname)
+  AND (SELECT bool_and(position(k.path || '''' IN j.command) > 0 AND position(k.job IN j.command) > 0) AND count(*) = 8
+       FROM cron.job j CROSS JOIN t4943sm_kick k WHERE j.jobname = 'issue_4943_minutely_kickers')
+  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') NOT LIKE '%/functions/v1/marketing-send%'
+  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') NOT LIKE '%/functions/v1/admin-send-email%',
+  'KICK-1 one every-minute job carries the eight kicks (named by their old jobs); the eight old jobs are gone');
 
+-- Campaign sending keeps its own every-minute jobs (when the replay created them).
 SELECT public.t4943sm_ok(
-  (SELECT bool_and(position(p.path || '''' IN j.command) > 0) AND count(*) = 10
-   FROM cron.job j
-   CROSS JOIN unnest(ARRAY['/functions/v1/marketing-send', '/functions/v1/notify-outbox-drain',
-     '/functions/v1/event-cover-video-reaper', '/functions/v1/rsvp-notify', '/functions/v1/brand-people-export-worker',
-     '/functions/v1/venue-order-escalation-sweep', '/functions/v1/offering-invite-dispatch', '/functions/v1/brand-group-files',
-     '/functions/v1/admin-send-email', '/functions/v1/door-pay-code']) p(path)
-   WHERE j.jobname = 'issue_4943_minutely_kickers')
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') LIKE '%''{"mode":"wizard_worker"}''::jsonb%'
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') LIKE '%''{"action":"provision_pending"}''::jsonb, timeout_milliseconds := 25000%'
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') LIKE '%''{"action":"process_due"}''::jsonb, timeout_milliseconds := 60000%'
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') LIKE '%''{"action":"sweep"}''::jsonb, timeout_milliseconds := 55000%'
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') LIKE '%''x-mingla-internal-service-key'', v_key%'
-  AND (SELECT length(command) - length(replace(command, 'EXCEPTION WHEN OTHERS', '')) FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers')
-      = 10 * length('EXCEPTION WHEN OTHERS'),
-  'KICK-2 the kicker posts to all ten functions with their old bodies and timeouts, each in its own sub-transaction');
+  NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('orch_0815_b_marketing_send','issue_3720_admin_email_campaign_drain')
+              AND (schedule <> '* * * * *' OR NOT active))
+  AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'orch_0815_b_marketing_send' AND command NOT LIKE '%/functions/v1/marketing-send%')
+  AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_3720_admin_email_campaign_drain' AND command NOT LIKE '%/functions/v1/admin-send-email%')
+  AND (SELECT count(*) FROM cron.job WHERE command LIKE '%/functions/v1/marketing-send%') <= 1,
+  'KICK-2 marketing-send and the admin email campaign drain are untouched, separate every-minute jobs');
 
--- Run the job's own command once. With both vault secrets present it queues
--- ten requests; without them it must fail visibly, not succeed silently.
+-- KICK-3: run the job's command the way pg_cron does (a top-level statement in
+-- its own session, here over dblink) with one kick forced to fail. Every
+-- queue insert is recorded by a trigger, so the check does not race the pg_net
+-- worker. The run must fail naming that kick, and the other seven must stay
+-- queued, each with its own timeout.
 DO $run$
 DECLARE
+  v_conn text := format('dbname=%L user=%L host=127.0.0.1 port=%L', current_database(), current_user, current_setting('port'));
   v_cmd text := (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers');
-  v_seeded boolean := EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'supabase_url' AND decrypted_secret IS NOT NULL)
-                  AND EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'service_role_key' AND decrypted_secret IS NOT NULL);
-  v_before bigint := (SELECT count(*) FROM net.http_request_queue);
   v_err text;
+  v_rows jsonb;
 BEGIN
+  PERFORM dblink_connect('t4943sm_k', v_conn);
+  PERFORM dblink_exec('t4943sm_k', $s$
+    CREATE TABLE public.t4943sm_kick_log (url text, timeout_ms int, at timestamptz DEFAULT clock_timestamp());
+    CREATE TABLE public.t4943sm_made_secret (id uuid);
+    INSERT INTO public.t4943sm_made_secret SELECT vault.create_secret('http://t4943sm.invalid', 'supabase_url')
+      WHERE NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'supabase_url');
+    INSERT INTO public.t4943sm_made_secret SELECT vault.create_secret('t4943sm-key', 'service_role_key')
+      WHERE NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'service_role_key');
+    CREATE FUNCTION public.t4943sm_kick_trap() RETURNS trigger LANGUAGE plpgsql AS $f$
+    BEGIN
+      IF NEW.url LIKE '%/functions/v1/rsvp-notify' THEN RAISE EXCEPTION 't4943sm forced failure'; END IF;
+      INSERT INTO public.t4943sm_kick_log(url, timeout_ms) VALUES (NEW.url, NEW.timeout_milliseconds);
+      RETURN NEW;
+    END $f$;
+    CREATE TRIGGER t4943sm_kick_trap BEFORE INSERT ON net.http_request_queue
+      FOR EACH ROW EXECUTE FUNCTION public.t4943sm_kick_trap();
+  $s$);
   BEGIN
-    EXECUTE v_cmd;
+    PERFORM dblink_exec('t4943sm_k', v_cmd);
   EXCEPTION WHEN OTHERS THEN
     v_err := SQLERRM;
   END;
-  IF v_seeded THEN
-    PERFORM public.t4943sm_ok(v_err IS NULL AND (SELECT count(*) FROM net.http_request_queue) - v_before = 10,
-      'KICK-3 with the vault seeded, one run queues exactly ten requests');
-  ELSE
-    PERFORM public.t4943sm_ok(v_err LIKE '%no request could be queued%' AND (SELECT count(*) FROM net.http_request_queue) = v_before,
-      'KICK-3 with the vault unseeded, the run fails visibly and queues nothing');
-  END IF;
+  SELECT t INTO v_rows FROM dblink('t4943sm_k',
+    $q$SELECT COALESCE(jsonb_agg(jsonb_build_object('url', url, 'timeout_ms', timeout_ms)), '[]'::jsonb)::text FROM public.t4943sm_kick_log$q$) AS r(t jsonb);
+  PERFORM dblink_exec('t4943sm_k', $s$
+    DROP TRIGGER t4943sm_kick_trap ON net.http_request_queue;
+    DROP FUNCTION public.t4943sm_kick_trap();
+    DELETE FROM net.http_request_queue q USING public.t4943sm_kick_log l WHERE q.url = l.url AND l.url LIKE 'http://t4943sm.invalid%';
+    DELETE FROM vault.secrets WHERE id IN (SELECT id FROM public.t4943sm_made_secret);
+    DROP TABLE public.t4943sm_kick_log;
+    DROP TABLE public.t4943sm_made_secret;
+  $s$);
+  PERFORM dblink_disconnect('t4943sm_k');
+
+  PERFORM public.t4943sm_ok(
+    v_err LIKE '%1 of 8 kicks not queued%' AND v_err LIKE '%issue_1447_rsvp_delivery_sweep%'
+    AND v_err NOT LIKE '%issue_4271_door_pay_code_sweep%',
+    'KICK-3a a run with one failed kick fails visibly and names exactly that kick: ' || COALESCE(v_err, '<no error>'));
+  PERFORM public.t4943sm_ok(
+    jsonb_array_length(v_rows) = 7
+    AND (SELECT bool_and(EXISTS (SELECT 1 FROM jsonb_array_elements(v_rows) r
+                                 WHERE r->>'url' LIKE '%' || k.path AND (r->>'timeout_ms')::int = k.timeout_ms))
+         FROM t4943sm_kick k WHERE k.job <> 'issue_1447_rsvp_delivery_sweep')
+    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_rows) r WHERE r->>'url' LIKE '%/rsvp-notify'),
+    'KICK-3b the seven other kicks stay queued (committed one by one), each with its own timeout, including those after the failed one');
 END
 $run$;
 
