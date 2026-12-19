@@ -215,3 +215,23 @@ Deno.test("O-1 I-EMAIL-NO-OPEN-SIGNAL: no ranking, gating or pacing code reads a
     assert(!forbidden.test(body), `${fn} reads an open`);
   }
 });
+
+Deno.test("S-2 I-SENDER-DOMAIN-ALLOWLIST strict-grep: no campaign-path source hard-codes a sending subdomain", async () => {
+  // Every From domain comes from CAMPAIGN_SENDER_DOMAINS / NEWS_SENDER_DOMAIN. The one literal left is the
+  // pre-#4959 Admin fallback sender (ADMIN_SENDER), kept so older rows go out as they were reviewed.
+  const allowed = new Set(["admin-send-email/index.ts:hello@campaigns.usemingla.com"]);
+  const hits: string[] = [];
+  for (const dir of ["marketing-send", "unfinished-checkout-remind", "admin-send-email"]) {
+    for await (const entry of Deno.readDir(new URL(`../${dir}/`, import.meta.url))) {
+      if (!entry.isFile || !entry.name.endsWith(".ts") || entry.name.includes(".test.")) continue;
+      const source = (await Deno.readTextFile(new URL(`../${dir}/${entry.name}`, import.meta.url)))
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .split("\n").map((line) => line.replace(/(^|[^:])\/\/.*$/, "$1")).join("\n");
+      for (const m of source.matchAll(/[a-z0-9._%+-]*@(?:[a-z0-9-]+\.)+usemingla\.com/g)) {
+        const key = `${dir}/${entry.name}:${m[0]}`;
+        if (!allowed.has(key)) hits.push(key);
+      }
+    }
+  }
+  assertEquals(hits, []);
+});

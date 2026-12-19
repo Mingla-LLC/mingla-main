@@ -200,7 +200,6 @@ async function run(client: ReturnType<typeof fake>) {
   try {
     const summary = await processClaimedCampaigns(
       client,
-      // deno-lint-ignore no-explicit-any
       [{
         id: CAMPAIGN_ID,
         account_id: BRAND_ID,
@@ -210,7 +209,7 @@ async function run(client: ReturnType<typeof fake>) {
         channel_payload: { kind: "email", subject: "Friday", body_html: '<p>Doors at 9. <a href="https://example.test/e">See</a></p>', body_text: "Doors at 9." },
         name: "Lantern Room Friday",
         scheduled_for: null,
-      }] as any,
+      }] as never,
       { live: true, resendApiKey: "re_test" },
     );
     return { sent, summary };
@@ -492,8 +491,7 @@ Deno.test("D-FEEDBACK Feedback-ID and tags only when the switch is on; idempoten
     // deno-lint-ignore no-explicit-any
   }) as any;
   try {
-    // deno-lint-ignore no-explicit-any
-    await processClaimedCampaigns(c, [{ id: CAMPAIGN_ID, account_id: BRAND_ID, brand_id: BRAND_ID, audience_id: AUDIENCE_ID, channel: "email", channel_payload: { kind: "email", subject: "Friday", body_html: "<p>Hi</p>" }, name: "x", scheduled_for: null }] as any, { live: true, resendApiKey: "re_test" });
+    await processClaimedCampaigns(c, [{ id: CAMPAIGN_ID, account_id: BRAND_ID, brand_id: BRAND_ID, audience_id: AUDIENCE_ID, channel: "email", channel_payload: { kind: "email", subject: "Friday", body_html: "<p>Hi</p>" }, name: "x", scheduled_for: null }] as never, { live: true, resendApiKey: "re_test" });
   } finally {
     globalThis.fetch = realFetch;
   }
