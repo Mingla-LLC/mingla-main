@@ -21,6 +21,12 @@ import {
   sendProgressKind,
   sendingMeta,
   sentFromLine,
+  STOP_CONFIRM,
+  STOP_KEEP,
+  STOP_TITLE,
+  stopDialogBody,
+  stoppedMeta,
+  stoppedMetaA11y,
   warningTitle,
 } from "../deliverabilityCopy";
 import type { CampaignSendProgress } from "../../../services/marketing/emailDeliverabilityService";
@@ -35,8 +41,10 @@ const progress = (over: Partial<CampaignSendProgress> = {}): CampaignSendProgres
   waitingHeld: 0,
   skippedUndeliverable: 12,
   notSentEventStarted: 0,
+  notSentStopped: 0,
   pacedAt: at("10:00"),
   heldAt: null,
+  stoppedAt: null,
   eta: at("16:10"),
   ...over,
 });
@@ -174,5 +182,23 @@ describe("4 · list cleaning: counts, never who", () => {
     expect(OPTED_OUT_LABEL).toBe("Opted out");
     expect(EMAIL_BOUNCED_DETAIL).not.toMatch(/spam|complain/i);
     expect(listHealthExplainer(3)).not.toMatch(/spam|complain/i);
+  });
+});
+
+describe("stop sending (design 2)", () => {
+  it("the dialog: title, real counts, Keep sending / Stop sending", () => {
+    expect([STOP_TITLE, STOP_KEEP, STOP_CONFIRM]).toEqual(["Stop sending?", "Keep sending", "Stop sending"]);
+    expect(stopDialogBody(progress())).toBe("1,240 people already got it. The other 2,560 won't.");
+    expect(stopDialogBody(progress({ sent: 1, total: 3 }))).toBe("1 person already got it. The other 2 won't.");
+    expect(stopDialogBody(null)).toBe("The people who already got it keep it. Nobody else will get it.");
+  });
+  it("a stopped campaign: its own kind, row meta and report status", () => {
+    const stopped = progress({ waitingPaced: 0, notSentStopped: 2560, stoppedAt: at("12:00"), eta: null });
+    expect(sendProgressKind(stopped)).toBe("stopped");
+    expect(stoppedMeta(stopped)).toBe("Stopped · 1,240 of 3,800 sent");
+    expect(stoppedMeta(null, 900)).toBe("Stopped · 900 sent");
+    expect(stoppedMeta(null, 0)).toBe("Stopped");
+    expect(stoppedMetaA11y("Rooftop", stopped)).toBe("Stopped campaign Rooftop, 1,240 of 3,800 sent");
+    expect(reportProgressStatus(stopped, NOW)).toEqual({ headline: "Stopped", detail: "1,240 of 3,800 sent." });
   });
 });

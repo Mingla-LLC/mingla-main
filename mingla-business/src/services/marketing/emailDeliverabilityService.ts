@@ -1,6 +1,7 @@
 /**
  * emailDeliverabilityService — #4962. The Host side of "inbox-safe campaigns":
- * five read-only RPCs, each gated to a brand member by the server. Counts and
+ * six read-only RPCs, each gated to a brand member by the server, and one
+ * write (stop a send that is going out gradually). Counts and
  * states only: never a person, never a complaint flag, never a tier or another
  * brand's numbers (I-HOST-NEVER-SEES-COMPLAINER).
  *
@@ -89,8 +90,12 @@ export interface CampaignSendProgress {
   waitingHeld: number;
   skippedUndeliverable: number;
   notSentEventStarted: number;
+  /** Recipients who were still waiting when the host stopped the send. */
+  notSentStopped: number;
   pacedAt: string | null;
   heldAt: string | null;
+  /** When the host stopped it (null while it is going out or was never stopped). */
+  stoppedAt: string | null;
   eta: string | null;
 }
 
@@ -103,8 +108,10 @@ export function parseCampaignSendProgress(raw: unknown): CampaignSendProgress | 
     waitingHeld: num(raw.waiting_held),
     skippedUndeliverable: num(raw.skipped_undeliverable),
     notSentEventStarted: num(raw.not_sent_event_started),
+    notSentStopped: num(raw.not_sent_stopped),
     pacedAt: strOrNull(raw.paced_at),
     heldAt: strOrNull(raw.held_at),
+    stoppedAt: strOrNull(raw.stopped_at),
     eta: strOrNull(raw.eta),
   };
 }
@@ -114,6 +121,65 @@ export async function getCampaignSendProgress(campaignId: string): Promise<Campa
   const { data, error } = await supabase.rpc("biz_campaign_send_progress_v1", { p_campaign_id: campaignId });
   if (error) throw error;
   return parseCampaignSendProgress(data);
+}
+
+// ---------------------------------------------------------------------------
+// biz_campaign_stop_sending_v1 — the host stops a send going out gradually
+// ---------------------------------------------------------------------------
+
+export interface StopSendingResult {
+  /** Already stopped before this call (a second tap, or a teammate). */
+  already: boolean;
+  sent: number;
+  notSent: number;
+}
+
+export function parseStopSendingResult(raw: unknown): StopSendingResult {
+  if (!isRecord(raw) || raw.stopped !== true) {
+    throw new Error("stopCampaignSending: unexpected answer");
+  }
+  return { already: raw.already === true, sent: num(raw.sent), notSent: num(raw.not_sent) };
+}
+
+/**
+ * Stops the rest of a paced or paused email send. Everyone already sent keeps
+ * it; everyone still waiting is not sent. Idempotent on the server. Throws on
+ * error (the screen says it in words).
+ */
+export async function stopCampaignSending(campaignId: string): Promise<StopSendingResult> {
+  assertUuid(campaignId, "stopCampaignSending.campaign_id");
+  const { data, error } = await supabase.rpc("biz_campaign_stop_sending_v1", { p_campaign_id: campaignId });
+  if (error) throw error;
+  return parseStopSendingResult(data);
+}
+
+// ---------------------------------------------------------------------------
+// biz_brand_sending_address_v1 — the From the brand's next email uses
+// ---------------------------------------------------------------------------
+
+export interface BrandSendingAddress {
+  fromDisplay: string | null;
+  /** e.g. "harmattanclub@campaigns.usemingla.com"; null when the server has none. */
+  fromAddress: string | null;
+}
+
+const ADDRESS_RE = /^[a-z0-9]{1,32}@(?:campaigns|updates)\.usemingla\.com$/;
+
+export function parseBrandSendingAddress(raw: unknown): BrandSendingAddress {
+  if (!isRecord(raw)) return { fromDisplay: null, fromAddress: null };
+  const address = strOrNull(raw.from_address);
+  return {
+    fromDisplay: strOrNull(raw.from_display),
+    // Only a Mingla promo address is ever shown; anything else reads as "unknown".
+    fromAddress: address !== null && ADDRESS_RE.test(address) ? address : null,
+  };
+}
+
+export async function getBrandSendingAddress(brandId: string): Promise<BrandSendingAddress> {
+  assertUuid(brandId, "getBrandSendingAddress.brand_id");
+  const { data, error } = await supabase.rpc("biz_brand_sending_address_v1", { p_brand_id: brandId });
+  if (error) throw error;
+  return parseBrandSendingAddress(data);
 }
 
 // ---------------------------------------------------------------------------
@@ -212,9 +278,10 @@ export async function getEmailPacingEstimate(brandId: string, recipients: number
 export interface CampaignPacingColumns {
   paced_at?: string | null;
   held_at?: string | null;
+  stopped_at?: string | null;
 }
 
-export function pacingColumnsOf(row: object): { pacedAt: string | null; heldAt: string | null } {
+export function pacingColumnsOf(row: object): { pacedAt: string | null; heldAt: string | null; stoppedAt: string | null } {
   const cols = row as CampaignPacingColumns;
-  return { pacedAt: cols.paced_at ?? null, heldAt: cols.held_at ?? null };
+  return { pacedAt: cols.paced_at ?? null, heldAt: cols.held_at ?? null, stoppedAt: cols.stopped_at ?? null };
 }

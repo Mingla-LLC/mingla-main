@@ -390,8 +390,9 @@ export async function listCampaigns(input: {
     .from("marketing_campaigns")
     .select(
       // #4541 R4.3: failure_reason says "Not sent: form closed" on the card.
-      // #4962: paced_at / held_at say it is going out gradually or is paused.
-      "id, account_id, brand_id, audience_id, template_id, name, channel, channel_payload, campaign_group_id, status, scheduled_for, sent_at, recipient_count, failure_reason, paced_at, held_at, created_at, updated_at",
+      // #4962: paced_at / held_at say it is going out gradually or is paused;
+      // stopped_at says the host stopped the rest of it.
+      "id, account_id, brand_id, audience_id, template_id, name, channel, channel_payload, campaign_group_id, status, scheduled_for, sent_at, recipient_count, failure_reason, paced_at, held_at, stopped_at, created_at, updated_at",
     )
     .eq("brand_id", input.brand_id)
     .order("created_at", { ascending: false })

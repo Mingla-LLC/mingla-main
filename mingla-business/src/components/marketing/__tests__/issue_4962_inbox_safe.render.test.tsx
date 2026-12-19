@@ -1,6 +1,7 @@
 // #4962 — inbox-safe campaigns, mounted for real: the pause and warning banners (light and dark), the
 // "Sending · X of Y" row and bar, the big-send block, People counts, the bounced note and the composer's
-// footer caption. Mocked at the boundaries only: the data hooks and the router.
+// footer caption; Cancel → "Stop sending?" on a gradual send and the "Stopped" row; the preview's From
+// address. Mocked at the boundaries only: the data hooks and the router.
 import React from "react";
 import { readFileSync } from "fs";
 import path from "path";
@@ -35,6 +36,7 @@ import { SendProgressBar } from "../deliverability/SendProgressBar";
 import { PacedSendReviewBlock } from "../deliverability/PacedSendReviewBlock";
 import { CampaignCard } from "../CampaignCard";
 import { OverviewMetricCard } from "../OverviewMetricCard";
+import { EmailPreviewPane } from "../EmailPreviewPane";
 import { color } from "../../../constants/designSystem";
 import { HELP_SUPPORT_PERSON_ROUTE } from "../../../constants/supportHostFacing";
 import { DARK_PALETTE, LIGHT_PALETTE } from "../deliverability/deliverabilityPalette";
@@ -173,8 +175,10 @@ describe("2 · honest progress", () => {
     waitingHeld: 0,
     skippedUndeliverable: 12,
     notSentEventStarted: 0,
+    notSentStopped: 0,
     pacedAt: "2026-12-19T10:05:00Z",
     heldAt: null,
+    stoppedAt: null as string | null,
     eta: new Date(Date.now() + 3 * 3600 * 1000).toISOString(),
   };
   const card = (data: MarketingCampaignRow[], extra: Record<string, unknown> = {}) => (
@@ -226,6 +230,44 @@ describe("2 · honest progress", () => {
     mockProgress.current = { ...sendingProgress, waitingPaced: 0, waitingHeld: 2560, heldAt: "2026-12-19T10:05:00Z", eta: null };
     const tree = mount(card(rows({ status: "sending", held_at: "2026-12-19T10:05:00Z" }), { brandHeld: true }));
     expect(text(tree.toJSON())).toContain("Paused · 1,240 of 3,800 sent");
+  });
+
+  it("Cancel on a gradual send asks to stop it (onStop with the row and name)", () => {
+    mockProgress.current = sendingProgress;
+    const onStop = jest.fn();
+    const tree = mount(card(rows({ status: "sending" }), { onStop }));
+    const cancel = find(tree, "campaign-stop-sending")[0];
+    expect(text(cancel).trim()).toBe("Cancel");
+    expect(cancel.props.accessibilityLabel).toBe("Stop sending campaign Rooftop Sessions is back");
+    press(tree, "campaign-stop-sending");
+    expect(onStop).toHaveBeenCalledWith("00000000-0000-4000-8000-0000000000c1", "Rooftop Sessions is back");
+  });
+
+  it("a paused row has the same Cancel", () => {
+    mockProgress.current = { ...sendingProgress, waitingPaced: 0, waitingHeld: 2560, heldAt: "2026-12-19T10:05:00Z", eta: null };
+    const tree = mount(card(rows({ status: "sending", held_at: "2026-12-19T10:05:00Z" }), { brandHeld: true, onStop: jest.fn() }));
+    expect(find(tree, "campaign-stop-sending")).toHaveLength(1);
+  });
+
+  it("a stopped campaign reads Stopped · n of m sent, in the warning colour, with no action", () => {
+    mockProgress.current = { ...sendingProgress, waitingPaced: 0, total: 3800, notSentStopped: 2560, stoppedAt: "2026-12-19T12:00:00Z", eta: null };
+    const tree = mount(card(rows({ status: "cancelled", stopped_at: "2026-12-19T12:00:00Z", recipient_count: 1240, failure_reason: "stopped_by_host" }), { onStop: jest.fn() }));
+    const meta = find(tree, "campaign-meta-stopped")[0];
+    expect(text(meta)).toBe("Stopped · 1,240 of 3,800 sent");
+    expect(meta.props.accessibilityLabel).toBe("Stopped campaign Rooftop Sessions is back, 1,240 of 3,800 sent");
+    const words = text(tree.toJSON());
+    expect(words).not.toMatch(/Cancel|Delete|Cancelled/);
+  });
+
+  it("while a stopped row's counts load (or are a minute old) it still says Stopped, never Sending or Cancelled", () => {
+    const tree = mount(card(rows({ status: "cancelled", stopped_at: "2026-12-19T12:00:00Z", recipient_count: 900 })));
+    expect(text(tree.toJSON())).toContain("Stopped · 900 sent");
+    expect(text(tree.toJSON())).not.toContain("Cancelled");
+    mockProgress.current = sendingProgress;
+    const stale = mount(card(rows({ status: "cancelled", stopped_at: "2026-12-19T12:00:00Z", recipient_count: 900 })));
+    expect(text(stale.toJSON())).toContain("Stopped · 900 sent");
+    expect(text(stale.toJSON())).not.toMatch(/Sending/);
+    expect(find(stale, "campaign-meta-bar")).toHaveLength(0);
   });
 
   it("the bar's fill moves to the share sent", () => {
@@ -311,6 +353,19 @@ describe("D13 · clicks lead the funnel", () => {
   });
 });
 
+describe("the composer preview's From", () => {
+  it("the server's address sits quietly under the brand name; none means the name alone", () => {
+    const withAddress = mount(
+      <EmailPreviewPane subject="Friday" bodyHtml="<p>Doors at 9</p>" brandName="Harmattan Club"
+        fromAddress="harmattanclub@updates.usemingla.com" scrollable={false} />,
+    );
+    expect(text(find(withAddress, "email-preview-from-address")[0])).toBe("<harmattanclub@updates.usemingla.com>");
+    expect(text(withAddress.toJSON())).toContain("Harmattan Club");
+    const without = mount(<EmailPreviewPane subject="Friday" bodyHtml="<p>Doors at 9</p>" brandName="Harmattan Club" scrollable={false} />);
+    expect(find(without, "email-preview-from-address")).toHaveLength(0);
+  });
+});
+
 describe("the wiring is in the shipped files", () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../../..", rel), "utf8");
   it("the composer feeds the footer caption, the pause banner and the review block", () => {
@@ -339,6 +394,18 @@ describe("the wiring is in the shipped files", () => {
     expect(opened).toBeGreaterThan(clicked);
     expect(report).toMatch(/campaign-sent-from/);
     expect(report).not.toMatch(/Opened is an estimate based on a tiny image/);
+  });
+  it("Campaigns asks 'Stop sending?' with Keep sending focused; the composer passes the server's From", () => {
+    const list = read("app/(tabs)/marketing/campaigns/index.tsx");
+    expect(list).toMatch(/onStop=\{handleStop\}/);
+    expect(list).toMatch(/title=\{STOP_TITLE\}/);
+    expect(list).toMatch(/cancelLabel=\{STOP_KEEP\}/);
+    expect(list).toMatch(/confirmLabel=\{STOP_CONFIRM\}/);
+    expect(list).toMatch(/initialFocus="cancel"/);
+    expect(list).toMatch(/stopCampaignSending\(pendingStop\.id\)/);
+    const composer = read("app/(tabs)/marketing/campaigns/compose.tsx");
+    expect(composer).toMatch(/fromAddress=\{sendingAddress\.data\?\.fromAddress \?\? null\}/);
+    expect(read("src/components/marketing/EmailPreviewPane.tsx")).not.toMatch(/@(campaigns|updates)\.usemingla/);
   });
   it("no new Host file reads a tier, an updates address or a complaint flag", () => {
     for (const rel of [

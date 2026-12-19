@@ -1,4 +1,4 @@
-// #4962 — the Host's five deliverability reads: argument names match the migration and every parser is
+// #4962 — the Host's six deliverability reads and the one write (stop sending): argument names match the migration and every parser is
 // defensive (an unknown shape reads as "nothing to say", never a throw).
 import { readFileSync, readdirSync } from "fs";
 import path from "path";
@@ -13,9 +13,13 @@ import {
   getBrandEmailHealth,
   getBrandEmailListHealth,
   getBrandPeopleEmailStatus,
+  getBrandSendingAddress,
   getCampaignSendProgress,
   getEmailPacingEstimate,
   pacingColumnsOf,
+  parseBrandSendingAddress,
+  parseStopSendingResult,
+  stopCampaignSending,
   parseBrandEmailHealth,
   parseBrandEmailListHealth,
   parseCampaignSendProgress,
@@ -45,12 +49,17 @@ describe("the calls match the migration", () => {
     await getBrandEmailListHealth(BRAND);
     await getBrandPeopleEmailStatus(BRAND, [PERSON]);
     await getEmailPacingEstimate(BRAND, 3800);
+    await getBrandSendingAddress(BRAND);
+    mockRpc.mockResolvedValue({ data: { stopped: true, already: false, sent: 2, not_sent: 3 }, error: null });
+    await stopCampaignSending(CAMPAIGN);
     expect(mockRpc.mock.calls.map((c) => c[0])).toEqual([
       "biz_brand_email_health_v1",
       "biz_campaign_send_progress_v1",
       "biz_brand_email_list_health_v1",
       "biz_brand_people_email_status_v1",
       "biz_email_send_pacing_estimate_v1",
+      "biz_brand_sending_address_v1",
+      "biz_campaign_stop_sending_v1",
     ]);
     for (const [name, args] of mockRpc.mock.calls as [string, Record<string, unknown>][]) {
       expect(MIGRATION).toMatch(new RegExp(`FUNCTION public\\.${name}\\(`));
@@ -99,7 +108,9 @@ describe("parsers", () => {
     expect(parseCampaignSendProgress(undefined)).toBeNull();
     expect(
       parseCampaignSendProgress({ sent: 1240, total: 3800, waiting_paced: 2560, waiting_held: 0, skipped_undeliverable: 12, not_sent_event_started: 0, paced_at: "2026-12-19T15:00:00Z", held_at: null, eta: "2026-12-19T21:10:00Z" }),
-    ).toEqual({ sent: 1240, total: 3800, waitingPaced: 2560, waitingHeld: 0, skippedUndeliverable: 12, notSentEventStarted: 0, pacedAt: "2026-12-19T15:00:00Z", heldAt: null, eta: "2026-12-19T21:10:00Z" });
+    ).toEqual({ sent: 1240, total: 3800, waitingPaced: 2560, waitingHeld: 0, skippedUndeliverable: 12, notSentEventStarted: 0, notSentStopped: 0, pacedAt: "2026-12-19T15:00:00Z", heldAt: null, stoppedAt: null, eta: "2026-12-19T21:10:00Z" });
+    expect(parseCampaignSendProgress({ sent: 900, total: 2400, not_sent_stopped: 1500, stopped_at: "2026-12-19T16:00:00Z" }))
+      .toMatchObject({ notSentStopped: 1500, stoppedAt: "2026-12-19T16:00:00Z" });
     expect(parseCampaignSendProgress({ sent: "x" })?.sent).toBe(0);
   });
   it("list health, counts only", () => {
@@ -123,14 +134,32 @@ describe("parsers", () => {
     expect(parseEmailPacingEstimate(null)).toEqual(NOT_PACED);
   });
   it("the list columns", () => {
-    expect(pacingColumnsOf({ paced_at: "x", held_at: null })).toEqual({ pacedAt: "x", heldAt: null });
-    expect(pacingColumnsOf({})).toEqual({ pacedAt: null, heldAt: null });
+    expect(pacingColumnsOf({ paced_at: "x", held_at: null })).toEqual({ pacedAt: "x", heldAt: null, stoppedAt: null });
+    expect(pacingColumnsOf({ stopped_at: "y" })).toEqual({ pacedAt: null, heldAt: null, stoppedAt: "y" });
+    expect(pacingColumnsOf({})).toEqual({ pacedAt: null, heldAt: null, stoppedAt: null });
+  });
+  it("stop sending: the counts, idempotent, and a strange answer is an error (never a silent success)", () => {
+    expect(parseStopSendingResult({ stopped: true, already: true, sent: 900, not_sent: 1500 })).toEqual({ already: true, sent: 900, notSent: 1500 });
+    expect(() => parseStopSendingResult(null)).toThrow(/unexpected answer/);
+    expect(() => parseStopSendingResult({ stopped: false })).toThrow(/unexpected answer/);
+  });
+  it("stop sending refuses a malformed id and throws the server's refusal", async () => {
+    await expect(stopCampaignSending("nope")).rejects.toThrow(/expected UUID/);
+    mockRpc.mockResolvedValue({ data: null, error: new Error("campaign_not_sending") });
+    await expect(stopCampaignSending(CAMPAIGN)).rejects.toThrow("campaign_not_sending");
+  });
+  it("the sending address: only a Mingla promo address is shown", () => {
+    expect(parseBrandSendingAddress({ from_display: "Harmattan Club", from_address: "harmattanclub@updates.usemingla.com" }))
+      .toEqual({ fromDisplay: "Harmattan Club", fromAddress: "harmattanclub@updates.usemingla.com" });
+    expect(parseBrandSendingAddress({ from_display: "X", from_address: "x@evil.example.com" }).fromAddress).toBeNull();
+    expect(parseBrandSendingAddress({ from_address: "x@news.usemingla.com" }).fromAddress).toBeNull();
+    expect(parseBrandSendingAddress(null)).toEqual({ fromDisplay: null, fromAddress: null });
   });
 });
 
 describe("no host surface carries a complaint flag or a tier", () => {
   it("the host RPC bodies never select a tier or a complaint column", () => {
-    for (const name of ["biz_brand_email_health_v1", "biz_campaign_send_progress_v1", "biz_brand_email_list_health_v1", "biz_brand_people_email_status_v1"]) {
+    for (const name of ["biz_brand_email_health_v1", "biz_campaign_send_progress_v1", "biz_brand_email_list_health_v1", "biz_brand_people_email_status_v1", "biz_campaign_stop_sending_v1"]) {
       const start = MIGRATION.indexOf(`FUNCTION public.${name}(`);
       const body = MIGRATION.slice(start, MIGRATION.indexOf("$fn$;", MIGRATION.indexOf("$fn$", start) + 4));
       expect(body).not.toMatch(/sending_tier|'tier'|updates\.usemingla/);

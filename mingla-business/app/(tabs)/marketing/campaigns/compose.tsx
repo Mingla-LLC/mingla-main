@@ -121,7 +121,11 @@ import { ComposerCanvas } from "../../../../src/components/marketing/ComposerV2/
 import { EmailPreviewPane } from "../../../../src/components/marketing/EmailPreviewPane";
 // #4962 — a big send says how it will go out; a paused brand's send waits.
 import { BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
-import { useBrandEmailHealth, useEmailPacingEstimate } from "../../../../src/hooks/marketing/useEmailDeliverability";
+import {
+  useBrandEmailHealth,
+  useBrandSendingAddress,
+  useEmailPacingEstimate,
+} from "../../../../src/hooks/marketing/useEmailDeliverability";
 import {
   HOLD_WAITS_CAPTION,
   pacedFooterCaption,
@@ -481,6 +485,8 @@ function BlastComposeScreen(): React.ReactElement {
   const brandName = currentBrand?.displayName ?? null;
   const brandSlug = currentBrand?.slug ?? null;
   const brandAddress = currentBrand?.address ?? null;
+  // #4962 — the From address the preview shows (the server's, tier-aware).
+  const sendingAddress = useBrandSendingAddress(brandId);
   const importFlag = useFeatureFlag("contact_import_v1"),
     bookFlag = useFeatureFlag("brand_book_blast_v1"),
     manualGroupFlag = useFeatureFlag("manual_contact_groups_v1"),
@@ -2672,6 +2678,7 @@ function BlastComposeScreen(): React.ReactElement {
         variables={previewVariables}
         brandName={brandName}
         brandSlug={brandSlug}
+        fromAddress={sendingAddress.data?.fromAddress ?? null}
         brandHeaderImageUrl={
           currentBrand?.coverMediaType !== "video"
             ? (currentBrand?.coverMediaUrl ?? null)

@@ -31,6 +31,17 @@ import { color, radius, space } from "../../../../src/constants/designSystem";
 import { useCurrentBrand } from "../../../../src/hooks/useCurrentBrand";
 import { useCampaigns } from "../../../../src/hooks/marketing/useCampaigns";
 import { useBrandEmailHealth } from "../../../../src/hooks/marketing/useEmailDeliverability";
+import {
+  getCampaignSendProgress,
+  stopCampaignSending,
+  type CampaignSendProgress,
+} from "../../../../src/services/marketing/emailDeliverabilityService";
+import {
+  STOP_CONFIRM,
+  STOP_KEEP,
+  STOP_TITLE,
+  stopDialogBody,
+} from "../../../../src/features/marketing/deliverabilityCopy";
 import { BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
 import { useResponsiveLayout } from "../../../../src/hooks/useResponsiveLayout";
 import { cancelScheduled } from "../../../../src/services/marketing/marketingCampaignService";
@@ -93,6 +104,47 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
     () => filterCampaignGroups(groupCampaignRows(campaignsQuery.data ?? []), statusFilter),
     [campaignsQuery.data, statusFilter],
   );
+
+  // #4962 — Cancel on a send going out gradually (or paused) asks first:
+  // "Stop sending?" with the real counts, focus on "Keep sending".
+  const [pendingStop, setPendingStop] = useState<{ id: string; progress: CampaignSendProgress | null } | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
+
+  const handleStop = useCallback(async (id: string) => {
+    setStopError(null);
+    let progress: CampaignSendProgress | null = null;
+    try {
+      // Fresh counts for the dialog's words (the row's own read may be a minute old).
+      progress = await getCampaignSendProgress(id);
+    } catch {
+      // The counts are only words in the dialog; it still opens with the plain sentence.
+      progress = null;
+    }
+    setPendingStop({ id, progress });
+  }, []);
+
+  const closeStop = useCallback(() => {
+    if (stopping) return;
+    setPendingStop(null);
+    setStopError(null);
+  }, [stopping]);
+
+  const confirmStop = useCallback(async () => {
+    if (pendingStop === null) return;
+    setStopping(true);
+    setStopError(null);
+    try {
+      await stopCampaignSending(pendingStop.id);
+      setPendingStop(null);
+      // The row turns into "Stopped" from the list itself (stopped_at); its counts follow.
+      await campaignsQuery.refetch();
+    } catch (err) {
+      setStopError(describeUserFacingError(err, { screen: "marketing_campaigns_stop", fallback: "Couldn't stop it. Try again in a moment." }));
+    } finally {
+      setStopping(false);
+    }
+  }, [campaignsQuery, pendingStop]);
 
   // #4273 — Delete asks first: it names the campaign and says it can't be undone.
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; name: string; cancelled: boolean } | null>(null);
@@ -180,6 +232,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
                 onDelete={handleDelete}
                 onOpenReport={handleOpenReport}
                 brandHeld={brandHeld}
+                onStop={handleStop}
               />
             ))}
           </View>
@@ -205,6 +258,25 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
         testID="delete-campaign-confirm"
         confirmTestID="delete-campaign-confirm-button"
         cancelTestID="delete-campaign-cancel-button"
+        destructive
+      />
+      <ConfirmDialog
+        visible={pendingStop !== null}
+        onClose={closeStop}
+        onConfirm={confirmStop}
+        title={STOP_TITLE}
+        description={stopDialogBody(pendingStop?.progress)}
+        variant="simple"
+        confirmLabel={STOP_CONFIRM}
+        cancelLabel={STOP_KEEP}
+        initialFocus="cancel"
+        confirmLoading={stopping}
+        confirmDisabled={stopping}
+        closeDisabled={stopping}
+        errorMessage={stopError}
+        testID="stop-sending-confirm"
+        confirmTestID="stop-sending-confirm-button"
+        cancelTestID="stop-sending-keep-button"
         destructive
       />
     </View>

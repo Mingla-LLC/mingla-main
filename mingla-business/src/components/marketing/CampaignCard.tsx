@@ -10,6 +10,8 @@
  *   - failed / cancelled: caption + [Delete] (#4273 extra b: deletes failed or
  *     cancelled methods; a confirmed send stays on record)
  *   - sending: status caption only
+ *   - #4962 sending gradually / paused (email): progress meta + [Cancel], which
+ *     asks "Stop sending?" (onStop); stopped: "Stopped · {sent} of {total} sent"
  * Tapping the card opens the composer when every method is a draft, else the
  * campaign screen on the blast's first method.
  */
@@ -22,6 +24,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { campaignFailureCopy } from "../../features/marketing/campaignFailureCopy";
 import { pacingColumnsOf } from "../../services/marketing/emailDeliverabilityService";
 import { CampaignSendingMeta } from "./deliverability/CampaignSendingMeta";
+import { STOP_ROW_ACTION, stoppedMeta } from "../../features/marketing/deliverabilityCopy";
 import {
   LIST_METHOD_LABEL,
   type CampaignListGroup,
@@ -44,6 +47,11 @@ export interface CampaignCardProps {
    * reads "Paused · sends when the review is done", not "Scheduled for…".
    */
   brandHeld?: boolean;
+  /**
+   * #4962 — Cancel on an email going out gradually (or paused) asks the
+   * screen to confirm "Stop sending?". Absent: no Cancel on those rows.
+   */
+  onStop?: (id: string, name: string) => void;
 }
 
 // #4420 kit (marketing-campaigns__list): a line icon in a 36 tile, never an
@@ -93,6 +101,7 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
   inList = false,
   divided = false,
   brandHeld = false,
+  onStop,
 }) => {
   const campaign = group.primary;
   const icon: IconName = STATUS_ICON[group.status] ?? "send";
@@ -105,8 +114,8 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
   // no Delete for it (the server refuses it anyway).
   const reachedSomeone = deletable.some((row) => (row.recipient_count ?? 0) > 0);
   // #4962 — an email method going out gradually (or paused) says so, with a
-  // bar, instead of "Scheduled for…". Such a send is past the point where the
-  // server lets it be cancelled, so it carries no Cancel here.
+  // bar, instead of "Scheduled for…". Its Cancel stops the rest of the send
+  // (biz_campaign_stop_sending_v1) after the "Stop sending?" confirm.
   const pacedEmail = group.members.find((row) => {
     if (row.channel !== "email" || (row.status !== "scheduled" && row.status !== "sending")) return false;
     const cols = pacingColumnsOf(row);
@@ -124,18 +133,25 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
   const sendingEmail = pacedEmail ?? dueWhileHeld;
   const heldEmail = sendingEmail !== undefined &&
     (brandHeld || pacingColumnsOf(sendingEmail).heldAt !== null);
+  // #4962 — an email method the host stopped part-way.
+  const stoppedEmail = sendingEmail === undefined
+    ? group.members.find((row) =>
+      row.channel === "email" && row.status === "cancelled" && pacingColumnsOf(row).stoppedAt !== null)
+    : undefined;
   const recipients = single && campaign.recipient_count !== null
     ? ` · ${campaign.recipient_count} recipients`
     : "";
 
   const renderMeta = (): React.ReactElement => {
     const plain = renderPlainMeta();
-    if (sendingEmail === undefined) return plain;
+    const metaRow = sendingEmail ?? stoppedEmail;
+    if (metaRow === undefined) return plain;
     return (
       <CampaignSendingMeta
-        campaignId={sendingEmail.id}
+        campaignId={metaRow.id}
         campaignName={campaign.name}
         held={heldEmail}
+        stopped={metaRow === stoppedEmail}
         fallback={plain}
       />
     );
@@ -188,7 +204,13 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
         );
       }
       case "cancelled":
-        return <Text style={styles.metaText}>Cancelled</Text>;
+        return stoppedEmail !== undefined ? (
+          <Text style={[styles.metaText, styles.failedText]}>
+            {stoppedMeta(null, stoppedEmail.recipient_count ?? null)}
+          </Text>
+        ) : (
+          <Text style={styles.metaText}>Cancelled</Text>
+        );
     }
   };
 
@@ -222,6 +244,27 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
           ]}
         >
           <Text style={styles.actionLabel}>Cancel</Text>
+        </Pressable>
+      );
+    }
+    // #4962 — Cancel on an email going out gradually or paused: stop the rest.
+    if (
+      sendingEmail !== undefined && onStop !== undefined &&
+      (sendingEmail.status === "scheduled" || sendingEmail.status === "sending")
+    ) {
+      const target = sendingEmail;
+      return (
+        <Pressable
+          onPress={() => onStop(target.id, campaign.name)}
+          accessibilityRole="button"
+          accessibilityLabel={`Stop sending campaign ${campaign.name}`}
+          style={({ pressed }) => [
+            styles.actionBtn,
+            pressed ? styles.actionBtnPressed : null,
+          ]}
+          testID="campaign-stop-sending"
+        >
+          <Text style={styles.actionLabel}>{STOP_ROW_ACTION}</Text>
         </Pressable>
       );
     }
@@ -272,9 +315,9 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
     >
       <View style={styles.statusIcon}>
         <Icon
-          name={heldEmail ? "pause" : sendingEmail !== undefined ? "flash" : icon}
+          name={heldEmail || stoppedEmail !== undefined ? "pause" : sendingEmail !== undefined ? "flash" : icon}
           size={18}
-          color={group.status === "failed" || heldEmail ? color.warning : color.text1}
+          color={group.status === "failed" || heldEmail || stoppedEmail !== undefined ? color.warning : color.text1}
         />
       </View>
       <View style={styles.body}>

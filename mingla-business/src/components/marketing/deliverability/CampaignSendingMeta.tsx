@@ -1,7 +1,8 @@
 /**
  * CampaignSendingMeta — #4962. The meta line (and 4 pt bar) of a campaign row
- * whose email goes out gradually or is paused: "Sending · 1,240 of 3,800 · done
- * by about 4:10 PM" instead of the wrong "Scheduled for…". A paced send between
+ * whose email goes out gradually, is paused or was stopped: "Sending · 1,240 of
+ * 3,800 · done by about 4:10 PM" instead of the wrong "Scheduled for…", and
+ * "Stopped · 900 of 2,400 sent" once the host stopped it. A paced send between
  * batches still reads "Sending", never "Scheduled". Mounted only for paced or
  * held campaigns, so a plain campaign never makes the extra read.
  *
@@ -18,6 +19,8 @@ import {
   pausedMetaA11y,
   sendProgressKind,
   sendingMeta,
+  stoppedMeta,
+  stoppedMetaA11y,
 } from "../../../features/marketing/deliverabilityCopy";
 import type { HostScheme } from "../../../hooks/useHostTheme";
 import { useDeliverabilityPalette } from "./deliverabilityPalette";
@@ -28,6 +31,8 @@ export interface CampaignSendingMetaProps {
   campaignName: string;
   /** The brand's emails are on hold (or this campaign was held). */
   held: boolean;
+  /** The host stopped this campaign (stopped_at): until the counts say so too, keep `fallback`. */
+  stopped?: boolean;
   fallback: React.ReactElement;
   /** Injected for tests. */
   nowMs?: number;
@@ -38,6 +43,7 @@ export const CampaignSendingMeta: React.FC<CampaignSendingMetaProps> = ({
   campaignId,
   campaignName,
   held,
+  stopped = false,
   fallback,
   nowMs,
   scheme,
@@ -47,6 +53,18 @@ export const CampaignSendingMeta: React.FC<CampaignSendingMetaProps> = ({
   const kind = sendProgressKind(progress);
   const now = nowMs ?? Date.now();
 
+  if (stopped && kind !== "stopped") return fallback;
+  if (kind === "stopped") {
+    return (
+      <Text
+        style={[styles.meta, { color: palette.warnTitle }]}
+        accessibilityLabel={stoppedMetaA11y(campaignName, progress)}
+        testID="campaign-meta-stopped"
+      >
+        {stoppedMeta(progress)}
+      </Text>
+    );
+  }
   if (kind === "paused" || (held && kind !== "sending" && kind !== "finished")) {
     return (
       <Text

@@ -17,4 +17,6 @@ export const deliverabilityKeys = {
     ["marketing", "deliverability", "people-status", brandId, idsKey] as const,
   pacingEstimate: (brandId: string, recipients: number): readonly unknown[] =>
     ["marketing", "deliverability", "pacing-estimate", brandId, recipients] as const,
+  sendingAddress: (brandId: string): readonly unknown[] =>
+    ["marketing", "deliverability", "sending-address", brandId] as const,
 };

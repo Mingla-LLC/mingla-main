@@ -99,7 +99,7 @@ export function pacedReviewBlock(
 // 2 · Honest progress
 // ---------------------------------------------------------------------------
 
-export type SendProgressKind = "none" | "sending" | "paused" | "finished";
+export type SendProgressKind = "none" | "sending" | "paused" | "finished" | "stopped";
 
 /**
  * What a paced email campaign is doing, from the server's counts.
@@ -107,9 +107,11 @@ export type SendProgressKind = "none" | "sending" | "paused" | "finished";
  *  - paused: the brand's emails are on hold and some are still waiting.
  *  - sending: some were sent and some are still waiting for room.
  *  - finished: it was paced and nothing is waiting any more.
+ *  - stopped: the host stopped it; the ones still waiting were not sent.
  */
 export function sendProgressKind(progress: CampaignSendProgress | null | undefined): SendProgressKind {
   if (progress === null || progress === undefined) return "none";
+  if (progress.stoppedAt !== null) return "stopped";
   if (progress.pacedAt === null && progress.heldAt === null && progress.waitingHeld === 0) return "none";
   if (progress.waitingHeld > 0) return "paused";
   if (progress.waitingPaced > 0) return "sending";
@@ -137,6 +139,32 @@ export function pausedMetaA11y(name: string, progress: CampaignSendProgress | nu
     : `Paused campaign ${name}, ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
 }
 
+/** "Stopped · 900 of 2,400 sent" (list row meta, design 2). `sent` falls back to the row's count. */
+export function stoppedMeta(progress: CampaignSendProgress | null, fallbackSent: number | null = null): string {
+  if (progress === null || progress.total <= 0) {
+    return fallbackSent !== null && fallbackSent > 0 ? `Stopped · ${formatCount(fallbackSent)} sent` : "Stopped";
+  }
+  return `Stopped · ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
+}
+
+export function stoppedMetaA11y(name: string, progress: CampaignSendProgress | null): string {
+  return progress === null || progress.total <= 0
+    ? `Stopped campaign ${name}`
+    : `Stopped campaign ${name}, ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
+}
+
+/** The Stop dialog (design 2): "Stop sending?" with Keep sending (focused) and Stop sending. */
+export const STOP_TITLE = "Stop sending?";
+export const STOP_CONFIRM = "Stop sending";
+export const STOP_KEEP = "Keep sending";
+export const STOP_ROW_ACTION = "Cancel";
+
+export function stopDialogBody(progress: CampaignSendProgress | null | undefined): string {
+  if (progress === null || progress === undefined) return "The people who already got it keep it. Nobody else will get it.";
+  const remaining = Math.max(0, progress.total - progress.sent);
+  return `${formatCount(progress.sent)} ${progress.sent === 1 ? "person" : "people"} already got it. The other ${formatCount(remaining)} won't.`;
+}
+
 export function progressBarA11y(progress: CampaignSendProgress): string {
   return `Sent ${formatCount(progress.sent)} of ${formatCount(progress.total)}`;
 }
@@ -161,6 +189,9 @@ export function reportProgressStatus(
 ): ReportStatus | null {
   const kind = sendProgressKind(progress);
   if (progress === null || progress === undefined || kind === "none") return null;
+  if (kind === "stopped") {
+    return { headline: "Stopped", detail: `${formatCount(progress.sent)} of ${formatCount(progress.total)} sent.` };
+  }
   if (kind === "paused") {
     return {
       headline: "Paused while Mingla reviews your emails",

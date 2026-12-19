@@ -12,6 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../context/AuthContext";
 import {
   getBrandEmailHealth,
+  getBrandSendingAddress,
   getBrandEmailListHealth,
   getBrandPeopleEmailStatus,
   getCampaignSendProgress,
@@ -19,6 +20,7 @@ import {
   PEOPLE_EMAIL_STATUS_MAX,
   type BrandEmailHealth,
   type BrandEmailListHealth,
+  type BrandSendingAddress,
   type CampaignSendProgress,
   type EmailPacingEstimate,
   type PersonEmailStatus,
@@ -124,6 +126,25 @@ export function useEmailPacingEstimate(
     queryFn: () => getEmailPacingEstimate(brandId as string, count),
     enabled,
     staleTime: HEALTH_STALE_MS,
+    retry: false,
+  });
+  return { data: query.data };
+}
+
+/**
+ * The From address the brand's next email goes from (the composer preview).
+ * Quiet on error: the preview then shows the brand name alone, as before.
+ */
+export function useBrandSendingAddress(brandId: string | null | undefined): {
+  data: BrandSendingAddress | undefined;
+} {
+  const { isAuthReady } = useAuth();
+  const enabled = isAuthReady && isId(brandId);
+  const query = useQuery<BrandSendingAddress>({
+    queryKey: enabled ? deliverabilityKeys.sendingAddress(brandId as string) : deliverabilityKeys.all,
+    queryFn: () => getBrandSendingAddress(brandId as string),
+    enabled,
+    staleTime: 5 * 60 * 1000,
     retry: false,
   });
   return { data: query.data };
