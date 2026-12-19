@@ -117,9 +117,10 @@ describe("#4959 T-A3 the review ticks (SC-10)", () => {
   });
   it("the count tick, the cost tick, or both in one sentence", () => {
     assert.equal(textTicks({ ...base, count_tick: true }).label, "I checked the count: send 1,402 texts.");
-    assert.equal(textTicks({ ...base, cost: { usd_minor: 2500, currencies: ["USD"] } }).label, "I checked the cost: about $25.00.");
+    assert.equal(textTicks({ ...base, cost_tick: true, cost: { usd_minor: 2500, currencies: ["USD"] } }).label, "I checked the cost: about $25.00.");
+    assert.equal(textTicks({ ...base, cost: { usd_minor: 9900, currencies: ["USD"] } }).cost, false, "the server's cost_tick decides; the screen never guesses");
     assert.equal(textTicks({ ...base, max_segments: 2 }).cost, true, "2 texts each needs the cost tick");
-    assert.equal(textTicks({ ...base, count_tick: true, cost: { usd_minor: 3000, currencies: ["USD"] } }).label, "I checked: send 1,402 texts, about $30.00.");
+    assert.equal(textTicks({ ...base, count_tick: true, cost_tick: true, cost: { usd_minor: 3000, currencies: ["USD"] } }).label, "I checked: send 1,402 texts, about $30.00.");
   });
   it("what create_campaign receives: the text count (confirmedTextCount for Both) and the reviewed cost", () => {
     const est = { ...base, count_tick: true, cost_tick: true };

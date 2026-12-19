@@ -48,6 +48,7 @@ import {
   costTickNeeded,
   finalTextFor,
   heldUntilFor,
+  NATIONAL_LENGTHS,
   newOptOutCode,
   optOutLinkFor,
   personalizeTextBody,
@@ -799,7 +800,7 @@ export function maskPhone(phone: string): string {
   const e164 = normalizeE164(phone);
   if (!e164) return "•••";
   const country = smsMarketingCountry(e164);
-  const cc = country === "NG" ? "234" : country === "US" || country === "CA" ? "1" : e164.slice(1, e164.length > 12 ? 3 : 2);
+  const cc = (country && NATIONAL_LENGTHS[country]?.cc) || e164.slice(1, e164.length > 12 ? 3 : 2);
   const national = e164.slice(1 + cc.length);
   return `+${cc} ${national.slice(0, 3)} ••• ${national.slice(-4)}`;
 }

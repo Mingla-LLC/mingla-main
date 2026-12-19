@@ -22,7 +22,6 @@ export const LINK_FOOTER = "Stop: usemingla.com/u/xxxxxxxx";
 export const LINK_FOOTER_SHOWN = "Stop: usemingla.com/u/•••••";
 export const TEXT_MAX_SEGMENTS = 3;
 export const TEXT_BODY_MAX = 1000;
-export const COST_TICK_USD_MINOR = 2500;
 export const SAMPLE_FIRST_NAME = "Maya";
 
 /** Same mapping as sanitizeGsm7 in smsAdapter.ts (curly quotes, dashes, ellipsis, odd spaces, bullets). */
@@ -253,8 +252,8 @@ export function countLine(channel, { email, text } = {}) {
 /** Which ticks the review needs (§5.4 item 6): count (Everyone or > 1,000), cost ($25+ or 2+ texts each). */
 export function textTicks(estimate) {
   const count = estimate?.count_tick === true;
-  const cost = estimate?.cost_tick === true || Number(estimate?.max_segments || 0) >= 2 ||
-    Number(estimate?.cost?.usd_minor || 0) >= COST_TICK_USD_MINOR;
+  // The server decides the cost tick ($25 or more, or 2+ texts each: D7, D8); the screen draws what it is told.
+  const cost = estimate?.cost_tick === true || Number(estimate?.max_segments || 0) >= 2;
   if (!count && !cost) return { count, cost, needed: false, label: null };
   const n = fmtInt(estimate?.can_text);
   const label = count && cost
