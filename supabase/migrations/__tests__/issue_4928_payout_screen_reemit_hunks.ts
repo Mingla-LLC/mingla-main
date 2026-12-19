@@ -3,7 +3,7 @@
  * brand_get_payout_screen after #3645's honest payout states
  * (20281208013645). 20290227024928 changes only where lifetime sales are read;
  * 20290227034928 adds the waiting sales and the money map on top of it. Every
- * #3645 change is carried unchanged. 20290228024928 re-emits the classifier
+ * #3645 change is carried unchanged. 20290303004928 re-emits the classifier
  * payout_screen_host_state with one branch: the Paystack settlement window.
  * issue_4928_payout_screen_reemit_hunks.structural.test.ts proves each body
  * equals its source body with exactly these hunks applied. Edit the hunks
@@ -18,7 +18,7 @@ export const LIFETIME_LIVE =
 export const WAITING_SALES =
   "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql";
 export const PAYSTACK_SETTLE_WINDOW =
-  "supabase/migrations/20290228024928_issue_4928_paystack_settlement_window.sql";
+  "supabase/migrations/20290303004928_issue_4928_paystack_settlement_window.sql";
 
 /** Functions the #4928 migrations define for the first time. */
 export const PAYOUT_SCREEN_NEW_FUNCTIONS: Record<string, string[]> = {

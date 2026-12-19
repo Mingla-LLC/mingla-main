@@ -2,7 +2,7 @@
 \set ON_ERROR_STOP on
 
 -- Issue #4928 — Paystack payouts waiting on the morning settlement read On its
--- way, not Late (20290228024928_issue_4928_paystack_settlement_window.sql).
+-- way, not Late (20290303004928_issue_4928_paystack_settlement_window.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin.
 -- Everything is rolled back.
 --
