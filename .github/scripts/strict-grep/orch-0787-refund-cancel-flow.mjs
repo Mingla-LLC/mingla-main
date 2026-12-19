@@ -39,6 +39,7 @@ const stripComments = (source) =>
 // Repo-relative paths of the content files the gate inspects.
 const F = {
   eventOrdersService: "mingla-business/src/services/eventOrdersService.ts",
+  eventOrdersPage: "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql",
   orderDetail: "mingla-business/app/event/[id]/orders/[oid]/index.tsx",
   refundSheet: "mingla-business/src/components/orders/RefundSheet.tsx",
   cancelDialog: "mingla-business/src/components/orders/CancelOrderDialog.tsx",
@@ -80,15 +81,21 @@ function check(files, exists, failures) {
     /if\s*\(\s*status\s*===\s*["']failed["']\s*\)\s*return\s+["']cancelled["']/,
     "ORCH-0787 §8.1.2: statusFromPayment must not map 'failed' → 'cancelled'. ORDER-CANCELLED-VS-FAILED-SEPARATION.",
   );
+  // #4943: fetchEventOrders reads biz_event_orders_page; the joins live in its SQL.
   assertIncludes(
-    F.eventOrdersService,
-    "refunds (",
-    "ORCH-0787: fetchEventOrders must SELECT joined `refunds (...)` from the orders query.",
+    F.eventOrdersPage,
+    "'refunds', coalesce((",
+    "ORCH-0787: the Host order read must return joined refunds from public.refunds.",
+  );
+  assertIncludes(
+    F.eventOrdersPage,
+    "'refund_line_items', coalesce((",
+    "ORCH-0787: the Host order read must return joined refund_line_items for line-level accounting.",
   );
   assertIncludes(
     F.eventOrdersService,
-    "refund_line_items (",
-    "ORCH-0787: fetchEventOrders must SELECT joined `refund_line_items (...)` for line-level accounting.",
+    "supabase.rpc(EVENT_ORDERS_PAGE_RPC",
+    "ORCH-0787: fetchEventOrders must read the server-truth order page.",
   );
 
   // ---- §8.1.3 — order detail page no hardcoded false flags ----

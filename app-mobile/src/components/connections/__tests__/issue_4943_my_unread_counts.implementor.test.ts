@@ -7,23 +7,15 @@
 // supabase/migrations/__tests__/issue_4943_my_unread_counts.implementor.pg17.test.sql.
 //
 // This suite proves the client side:
-//   * parseUnreadCountRows turns RPC rows into the same Map the list used
+//   * parseUnreadCountRows turns RPC rows into the per-chat Map the list uses
 //     (numbers or numeric strings; junk, zero and negative rows dropped);
-//   * the RPC result gives the same per-chat numbers as the old algorithm
-//     (countUnreadRows over the anti-join rows) for the same messages;
-//   * PGRST202 (migration not applied yet) is the ONLY error that falls back;
-//   * getConversations calls the RPC first, falls back only on PGRST202,
-//     throws any other error, and keeps the one Promise.all.
+//   * getConversations reads ONLY the RPC (no messages read, no fallback),
+//     throws its error like any other read, and keeps the one Promise.all.
 //
-// FAILS-ON-REVERT: put the unfiltered messages read back as the only unread
-// read, or fall back on every error, and this suite fails.
+// FAILS-ON-REVERT: put the unfiltered messages read back, or add a fallback
+// read, and this suite fails.
 
-import {
-  MY_UNREAD_COUNTS_RPC,
-  countUnreadRows,
-  isMissingRpcError,
-  parseUnreadCountRows,
-} from "../chatListLoad.ts";
+import { MY_UNREAD_COUNTS_RPC, parseUnreadCountRows } from "../chatListLoad.ts";
 
 const root = new URL("../../../", import.meta.url);
 const read = (path: string) => Deno.readTextFileSync(new URL(path, root));
@@ -52,42 +44,16 @@ Deno.test("#4943 parseUnreadCountRows reads the RPC rows", () => {
   assert(parseUnreadCountRows({}).size === 0, "a non-array is no unread");
 });
 
-Deno.test("#4943 the RPC numbers equal the old per-row count for the same unread messages", () => {
-  // The anti-join returned one row per unread message; the RPC returns one row per chat.
-  const oldRows = [
-    { conversation_id: "a" }, { conversation_id: "a" }, { conversation_id: "b" },
-    { conversation_id: "a" }, { conversation_id: "c" }, { conversation_id: "c" },
-  ];
-  const rpcRows = [
-    { conversation_id: "a", unread_count: 3 },
-    { conversation_id: "b", unread_count: 1 },
-    { conversation_id: "c", unread_count: 2 },
-  ];
-  assert(sorted(parseUnreadCountRows(rpcRows)) === sorted(countUnreadRows(oldRows)), "same counts as before");
-});
-
-Deno.test("#4943 only a missing RPC falls back", () => {
-  assert(isMissingRpcError({ code: "PGRST202", message: "Could not find the function" }), "PGRST202 falls back");
-  assert(!isMissingRpcError({ code: "57014", message: "statement timeout" }), "a timeout is a real error");
-  assert(!isMissingRpcError({ code: "42501" }), "permission denied is a real error");
-  assert(!isMissingRpcError(null) && !isMissingRpcError(undefined) && !isMissingRpcError("PGRST202"), "no error is no fallback");
+Deno.test("#4943 getConversations reads only my_unread_counts", () => {
   assert(MY_UNREAD_COUNTS_RPC === "my_unread_counts", "the RPC name matches the migration");
-});
-
-Deno.test("#4943 getConversations asks the server first and keeps one parallel wave", () => {
   const service = strip(read("services/messagingService.ts"));
   const start = service.indexOf("async getConversations(");
   const list = service.slice(start, service.indexOf("async getMessages(", start));
-  const rpcAt = list.indexOf("supabase.rpc(MY_UNREAD_COUNTS_RPC)");
-  const fallbackAt = list.indexOf("supabase.from('messages').select(UNREAD_MESSAGES_SELECT)");
-  assert(rpcAt > 0, "the unread read is my_unread_counts");
-  assert(fallbackAt > rpcAt, "the old read only runs after the RPC");
-  assert(/if \(!rpc\.error\) return \{ counts: parseUnreadCountRows\(rpc\.data\), error: null \};/.test(list),
-    "the RPC rows are the counts");
-  assert(/if \(!isMissingRpcError\(rpc\.error\)\) return \{ counts: new Map\(\), error: rpc\.error \};/.test(list),
-    "any other RPC error is surfaced, not hidden by the fallback");
-  assert(/if \(unreadResult\.error\) throw unreadResult\.error;/.test(list), "an unread error still fails the read");
-  assert(/const unreadByConv = unreadResult\.counts;/.test(list), "the list uses the counts");
+  assert(/const unreadPromise = supabase\.rpc\(MY_UNREAD_COUNTS_RPC\);/.test(list), "the unread read is my_unread_counts");
+  assert(!/from\('messages'\)/.test(list.slice(list.indexOf("const unreadPromise"))), "no messages read after it (no fallback)");
+  assert(!/PGRST202/.test(list), "no missing-function escape hatch");
+  assert(/if \(unreadResult\.error\) throw unreadResult\.error;/.test(list), "an unread error fails the read");
+  assert(/const unreadByConv = parseUnreadCountRows\(unreadResult\.data\);/.test(list), "the list uses the RPC counts");
   assert(/Promise\.all\(\[\s*accessPromise,\s*conversationsPromise,\s*unreadPromise,\s*\]\)/.test(list),
     "access, conversations and unread still run together");
 });

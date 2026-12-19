@@ -231,118 +231,6 @@ const parseAbsorbedCents = (
 };
 
 /**
- * issue #3281 3e — the meeting point embed. It names a table the 3e migration
- * creates, so it is kept apart: if the web runs before that migration (release
- * order), PostgREST refuses the whole read with PGRST200 and the orders list
- * would not load at all.
- */
-const ORDERS_MEETING_POINT_EMBED = `
-      experience_meeting_points ( meeting_point, sent_at, revision ),`;
-
-/** True when PostgREST does not know the meeting point table yet (PGRST200). */
-export const meetingPointEmbedMissing = (
-  error: { code?: unknown; message?: unknown; details?: unknown } | null,
-): boolean =>
-  error !== null &&
-  error.code === "PGRST200" &&
-  `${String(error.message ?? "")} ${String(error.details ?? "")}`.includes(
-    "experience_meeting_points",
-  );
-
-const ORDERS_SELECT_HEAD = `
-      id,
-      event_id,
-      buyer_email,
-      buyer_name,
-      buyer_phone,
-      buyer_phone_e164,
-      total_cents,
-      list_subtotal_cents,
-      net_subtotal_cents,
-      discount_cents,
-      buyer_fees_cents,
-      tax_cents,
-      buyer_total_cents,
-      currency,
-      payment_method,
-      door_payment_method,
-      stripe_payment_method_type,
-      payment_status,
-      confirmed_at,
-      booked_start_at,`;
-const ORDERS_SELECT_TAIL = `
-      created_at,
-      cancelled_at,
-      cancelled_by,
-      cancellation_reason,
-      refunded_amount_cents,
-      stripe_application_fee_amount_cents,
-      pricing_breakdown,
-      source,
-      comp_reason,
-      comp_party_lead_order_id,
-      ticket_link_id,
-      ticket_link_signup_id,
-      ticket_type_links ( label ),
-      party_lead_name:metadata->>party_lead_name,
-      events!inner ( brand_id ),
-      tickets (
-        id,
-        ticket_type_id,
-        admits_count,
-        status,
-        used_at,
-        ticket_event_dates ( event_date_id )
-      ),
-      order_line_items (
-        id,
-        ticket_type_id,
-        quantity,
-        unit_price_cents,
-        list_unit_price_cents,
-        discount_cents,
-        total_cents,
-        free_with_line_item_id,
-        ticket_types (name, is_free)
-      ),
-      refunds (
-        id,
-        amount_cents,
-        currency,
-        reason,
-        status,
-        processed_at,
-        created_at,
-        stripe_refund_id,
-        application_fee_refunded_cents,
-        application_fee_refund_status,
-        refund_line_items (
-          order_line_item_id,
-          ticket_type_id,
-          quantity,
-          amount_cents
-        )
-      )
-    `;
-
-const selectEventOrders = async (
-  eventId: string,
-  withMeetingPoint: boolean,
-): Promise<{
-  data: unknown;
-  error: { code?: string; message: string; details?: string } | null;
-}> => {
-  const columns: string = `${ORDERS_SELECT_HEAD}${
-    withMeetingPoint ? ORDERS_MEETING_POINT_EMBED : ""
-  }${ORDERS_SELECT_TAIL}`;
-  return supabase
-    .from("orders")
-    .select(columns)
-    .eq("event_id", eventId)
-    .order("created_at", { ascending: false });
-};
-
-/**
  * issue #4943 — the Host order list reads one event's orders through
  * `biz_event_orders_page`, which checks brand access ONCE and returns the same
  * rows and embeds this file's select used to (row security re-ran per order,
@@ -350,6 +238,9 @@ const selectEventOrders = async (
  * pages newest first on (created_at, id); every page is read so the screens'
  * totals stay whole. The realtime refetch (#4888 ordersFeed) invalidates
  * eventOrdersKeys.detail, which lands here, so its coalescing is unchanged.
+ * Columns and embeds (events brand_id, tickets + ticket dates, line items +
+ * ticket types, refunds + refund_line_items, meeting point, link label) are
+ * built in supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql.
  */
 export const EVENT_ORDERS_PAGE_RPC = "biz_event_orders_page";
 /** The server's page cap (the RPC clamps to 200). */
@@ -357,18 +248,13 @@ export const EVENT_ORDERS_PAGE_SIZE = 200;
 /** 250 pages x 200 = 50,000 orders; past that, fail loudly instead of a short list. */
 export const EVENT_ORDERS_MAX_PAGES = 250;
 
-/** True when PostgREST does not know the RPC yet (its migration is not applied). */
-export const eventOrdersRpcMissing = (
-  error: { code?: unknown } | null,
-): boolean => error !== null && error.code === "PGRST202";
-
 /**
- * Every page of the event's orders, in the PostgREST row shape; `null` when
- * the RPC does not exist yet (release order: the select below still works).
+ * Every page of the event's orders, in the row shape mapEventOrderRows reads
+ * (the columns and embeds live in the function's SQL).
  */
 export const readEventOrderRowsByPage = async (
   eventId: string,
-): Promise<OrderRow[] | null> => {
+): Promise<OrderRow[]> => {
   const rows: OrderRow[] = [];
   let cursor: { createdAt: string; id: string } | null = null;
   for (let page = 0; page < EVENT_ORDERS_MAX_PAGES; page += 1) {
@@ -382,10 +268,7 @@ export const readEventOrderRowsByPage = async (
       p_before_created_at: cursor?.createdAt ?? null,
       p_before_id: cursor?.id ?? null,
     });
-    if (error) {
-      if (page === 0 && eventOrdersRpcMissing(error)) return null;
-      throw error;
-    }
+    if (error) throw error;
     const pageRows: OrderRow[] = ((data ?? []) as ({ order_row?: unknown } | null)[])
       .map((row) => row?.order_row)
       .filter((row): row is OrderRow => typeof row === "object" && row !== null);
@@ -414,40 +297,8 @@ const mapOrThrow = (rows: OrderRow[], eventId: string): OrderRecord[] => {
 
 export const fetchEventOrders = async (
   eventId: string,
-): Promise<OrderRecord[]> => {
-  const paged = await readEventOrderRowsByPage(eventId);
-  if (paged !== null) return mapOrThrow(paged, eventId);
-  reportNonFatal(
-    "event-orders.page-rpc-missing",
-    new Error("biz_event_orders_page missing"),
-    { feature: "event-orders", eventId },
-  );
-  return fetchEventOrdersBySelect(eventId);
-};
-
-/**
- * The pre-#4943 read (row security per row). Kept only as the release-order
- * fallback while the RPC's migration is not applied.
- */
-export const fetchEventOrdersBySelect = async (
-  eventId: string,
-): Promise<OrderRecord[]> => {
-  // ORCH-0787: select includes refunds + refund_line_items (joined) for server-truth refund state.
-  // Also pulls orders.cancelled_at + cancellation_reason + refunded_amount_cents cache.
-  let { data, error } = await selectEventOrders(eventId, true);
-  if (meetingPointEmbedMissing(error)) {
-    // Release order: the list still loads, with no meeting points to show.
-    reportNonFatal("event-orders.meeting-point-embed-missing", error, {
-      feature: "event-orders",
-      eventId,
-    });
-    ({ data, error } = await selectEventOrders(eventId, false));
-  }
-
-  if (error) throw error;
-
-  return mapOrThrow((data ?? []) as unknown as OrderRow[], eventId);
-};
+): Promise<OrderRecord[]> =>
+  mapOrThrow(await readEventOrderRowsByPage(eventId), eventId);
 
 const validateOrderRowCurrency = (order: OrderRow): void => {
   const orderCurrency = orderCurrencyOrNull(order.currency);

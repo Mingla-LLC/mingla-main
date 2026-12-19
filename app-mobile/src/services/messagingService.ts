@@ -10,7 +10,7 @@ import type { ChatLiveChange } from '../utils/chatLiveModel';
 import { idsStillUnread, MARK_READ_CHUNK } from '../utils/threadModel';
 import { markConversationLeft, markConversationRejoined } from '../utils/presenceMembership';
 import { announceBrandGuestLeft } from '../utils/brandGuestLeave';
-import { MY_UNREAD_COUNTS_RPC, UNREAD_MESSAGES_SELECT, applyUnreadFilters, countUnreadRows, isMissingRpcError, parseBrandChatActivityRows, parseUnreadCountRows, type ChatBrandActivity } from '../components/connections/chatListLoad';
+import { MY_UNREAD_COUNTS_RPC, parseBrandChatActivityRows, parseUnreadCountRows, type ChatBrandActivity } from '../components/connections/chatListLoad';
 import { parseBrandChatSummary, type BrandChatSummary } from '../components/chat/brandChatBannerModel';
 import type { NativeContentCardDescriptorV1, PublicShareDetails, ShareDestination, ShareEntityKind, ShareFactsV1, ShareMediaIdentity } from '@mingla/sharing';
 
@@ -1040,29 +1040,8 @@ export class MessagingService {
         .limit(1, { referencedTable: 'last_message' });
 
       // Issue #4943: the server counts unread per conversation over MY chats
-      // only (my_unread_counts, same rule as chatListLoad.applyUnreadFilters).
-      // Until its migration is applied (PGRST202) the #4265 anti-join read
-      // below still runs, so the list never breaks on release order.
-      const unreadPromise = (async (): Promise<{
-        counts: Map<string, number>;
-        error: unknown;
-      }> => {
-        const rpc = await supabase.rpc(MY_UNREAD_COUNTS_RPC);
-        if (!rpc.error) return { counts: parseUnreadCountRows(rpc.data), error: null };
-        if (!isMissingRpcError(rpc.error)) return { counts: new Map(), error: rpc.error };
-        // Issue #4265: only the messages I have NOT read come back (server-side
-        // anti-join); this used to download every message anyone else sent me.
-        const legacy = await applyUnreadFilters(
-          supabase.from('messages').select(UNREAD_MESSAGES_SELECT),
-          userId,
-          {
-            or: (query, filters) => query.or(filters),
-            isNull: (query, column) => query.is(column, null),
-            eq: (query, column, value) => query.eq(column, value),
-          },
-        );
-        return { counts: countUnreadRows(legacy.data), error: legacy.error };
-      })();
+      // only (my_unread_counts); the old read walked every message on Mingla.
+      const unreadPromise = supabase.rpc(MY_UNREAD_COUNTS_RPC);
 
       const [accessResult, conversationsResult, unreadResult] = await Promise.all([
         accessPromise,
@@ -1103,7 +1082,7 @@ export class MessagingService {
         ]),
       );
 
-      const unreadByConv = unreadResult.counts;
+      const unreadByConv = parseUnreadCountRows(unreadResult.data);
 
       const senderIds = new Set<string>();
       for (const conv of conversationsResult.data || []) {
@@ -2239,7 +2218,7 @@ export class MessagingService {
         .select('id')
         .eq('conversation_id', conversationId)
         // Issue #4261: system lines have no sender and count as unread
-        // (applyUnreadFilters); a bare neq drops NULL, so they were never read.
+        // (my_unread_counts); a bare neq drops NULL, so they were never read.
         .or(`sender_id.neq.${userId},sender_id.is.null`)
         .is('deleted_at', null);
       if (idsError) throw idsError;

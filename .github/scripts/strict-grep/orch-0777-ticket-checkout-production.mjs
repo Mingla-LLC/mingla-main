@@ -231,10 +231,11 @@ function check(read, failures) {
     /event_id,\s*brand_id,\s*buyer_email/,
     "eventOrdersService must not select brand_id from the orders table",
   );
+  // #4943: the Host order list reads biz_event_orders_page; the events embed lives in its SQL.
   assertRegex(
-    "mingla-business/src/services/eventOrdersService.ts",
-    /events!?inner?\s*\(\s*brand_id/,
-    "eventOrdersService must source brand_id transitively from events embed",
+    "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql",
+    /'events',\s*jsonb_build_object\('brand_id',\s*v_brand\)/,
+    "the Host order list must source brand_id transitively from the event (events embed)",
   );
   assertNotIncludes(
     "mingla-business/src/services/eventOrdersService.ts",

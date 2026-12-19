@@ -8,16 +8,14 @@
  *   PAGES     a full page (200) asks for the next page with the last row's
  *             (created_at, id) as the cursor; a short page stops; every page
  *             is kept in order.
- *   FALLBACK  only PGRST202 on the FIRST page (migration not applied yet)
- *             falls back to the old select; that is reported.
- *   ERRORS    any other error is thrown (no silent empty or short list),
- *             including PGRST202 on a later page.
+ *   ERRORS    every error is thrown, PGRST202 included: there is no fallback
+ *             read (no silent empty, short or mixed list).
  *   OVERFLOW  more than EVENT_ORDERS_MAX_PAGES full pages throws rather than
  *             returning a truncated list.
  *   EMPTY     zero rows (not a member, or no orders) is an empty list.
  *
  * FAILS-ON-REVERT: point fetchEventOrders back at the select (RPC red), drop
- * the cursor (PAGES red), or fall back on every error (ERRORS red).
+ * the cursor (PAGES red), or add a fallback read (ERRORS red).
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
@@ -201,24 +199,7 @@ describe("#4943 the Host order list reads biz_event_orders_page", () => {
     expect(orders).toHaveLength(EVENT_ORDERS_PAGE_SIZE);
   });
 
-  test("FALLBACK: PGRST202 on the first page reads the old select and reports it", async () => {
-    rpcResults.push({
-      data: null,
-      error: { code: "PGRST202", message: "Could not find the function" },
-    });
-    selectResults.push({ data: [orderRow(1)], error: null });
-    const orders = await fetchEventOrders("ev-1");
-    expect(orders).toHaveLength(1);
-    expect(selects).toHaveLength(1);
-    expect(selects[0]).toContain("refund_line_items");
-    expect(mockReport).toHaveBeenCalledWith(
-      "event-orders.page-rpc-missing",
-      expect.any(Error),
-      { feature: "event-orders", eventId: "ev-1" },
-    );
-  });
-
-  test("ERRORS: any other RPC error is thrown, never a silent fallback", async () => {
+  test("ERRORS: an RPC error is thrown", async () => {
     rpcResults.push({
       data: null,
       error: {
@@ -232,18 +213,29 @@ describe("#4943 the Host order list reads biz_event_orders_page", () => {
     expect(selects).toHaveLength(0);
   });
 
-  test("ERRORS: PGRST202 on a later page is thrown (no half list from two sources)", async () => {
-    const first = Array.from({ length: EVENT_ORDERS_PAGE_SIZE }, (_, i) =>
-      orderRow(i + 1),
-    );
-    rpcResults.push(page(first), {
+  test("ERRORS: a missing function (PGRST202) is a normal error, with no fallback read", async () => {
+    rpcResults.push({
       data: null,
-      error: { code: "PGRST202", message: "gone" },
+      error: { code: "PGRST202", message: "Could not find the function" },
     });
     await expect(fetchEventOrders("ev-1")).rejects.toMatchObject({
       code: "PGRST202",
     });
     expect(selects).toHaveLength(0);
+    expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  test("ERRORS: an error on a later page is thrown (no half list)", async () => {
+    const first = Array.from({ length: EVENT_ORDERS_PAGE_SIZE }, (_, i) =>
+      orderRow(i + 1),
+    );
+    rpcResults.push(page(first), {
+      data: null,
+      error: { code: "57014", message: "timeout" },
+    });
+    await expect(fetchEventOrders("ev-1")).rejects.toMatchObject({
+      code: "57014",
+    });
   });
 
   test("OVERFLOW: more full pages than the cap throws instead of truncating", async () => {

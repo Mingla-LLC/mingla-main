@@ -1,82 +1,109 @@
 /* eslint-disable import/first -- supabase must be mocked before importing the service. */
 /**
- * issue #3281 3e rework (tester P2-2, release order) — the orders list still
- * loads when the web runs before the 3e migration has created
- * experience_meeting_points.
+ * issue #3281 3e — the orders list carries each order's meeting point.
  *
- *   FALLBACK  PostgREST refuses the embed (PGRST200 naming the table): the list
- *             is read again without it and loads, with no meeting points.
- *   NORMAL    with the table there, one read carries the embed.
- *   OTHER     any other error is still thrown (no silent empty list).
+ * #4943: the list reads biz_event_orders_page, whose SQL embeds
+ * experience_meeting_points (that migration ships before the function, so the
+ * old "table missing" retry is gone with the old select).
  *
- * FAILS-ON-REVERT: drop the `meetingPointEmbedMissing(error)` retry in
- * fetchEventOrders (FALLBACK red).
+ *   MEETING   an order row with a meeting point maps to order.meetingPoint.
+ *   NONE      a null embed maps to no meeting point.
+ *   ERRORS    any read error is thrown (no silent empty list, no second read).
+ *
+ * FAILS-ON-REVERT: drop meetingPointFromRow from mapEventOrderRows (MEETING red).
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
-type Result = { data: unknown; error: { code?: string; message: string; details?: string } | null };
-const selects: string[] = [];
+type Result = {
+  data: unknown;
+  error: { code?: string; message: string } | null;
+};
+const rpcNames: string[] = [];
 const mockResults: Result[] = [];
 
 jest.mock("../supabase", () => ({
   supabase: {
-    // #4943: the list reads biz_event_orders_page first; these cases cover the
-    // pre-migration select it falls back to when the RPC is not there yet.
-    rpc: () => Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } }),
-    from: () => {
-      const chain = {
-        select: (text: string) => {
-          selects.push(text);
-          return chain;
-        },
-        eq: () => chain,
-        order: () => Promise.resolve(mockResults.shift() ?? { data: [], error: null }),
-      };
-      return chain;
+    rpc: (name: string) => {
+      rpcNames.push(name);
+      return Promise.resolve(mockResults.shift() ?? { data: [], error: null });
     },
   },
 }));
-jest.mock("../../diagnostics/reportNonFatal", () => ({ reportNonFatal: jest.fn() }));
+jest.mock("../../diagnostics/reportNonFatal", () => ({
+  reportNonFatal: jest.fn(),
+}));
 
-import { fetchEventOrders, meetingPointEmbedMissing } from "../eventOrdersService";
+import { fetchEventOrders, type OrderRow } from "../eventOrdersService";
 
-const MISSING: Result = {
-  data: null,
-  error: {
-    code: "PGRST200",
-    message: "Could not find a relationship between 'orders' and 'experience_meeting_points' in the schema cache",
-    details: "Searched for a foreign key relationship between 'orders' and 'experience_meeting_points'",
+const row = (
+  meeting: OrderRow["experience_meeting_points"],
+): { order_row: OrderRow } => ({
+  order_row: {
+    id: "o-1",
+    event_id: "ev-1",
+    buyer_email: "b@mingla.test",
+    buyer_name: "Ada",
+    buyer_phone_e164: "+447700904943",
+    buyer_phone: null,
+    total_cents: 0,
+    currency: null,
+    payment_method: "free",
+    payment_status: "paid",
+    confirmed_at: "2026-12-01T10:00:00+00:00",
+    created_at: "2026-12-01T10:00:00+00:00",
+    cancelled_at: null,
+    cancelled_by: null,
+    cancellation_reason: null,
+    refunded_amount_cents: 0,
+    stripe_application_fee_amount_cents: null,
+    pricing_breakdown: null,
+    experience_meeting_points: meeting,
+    events: { brand_id: "brand-1" },
+    order_line_items: [],
+    refunds: [],
   },
-};
+});
 
-describe("#3281 3e the orders list loads before the meeting point migration", () => {
+describe("#3281 3e the orders list carries the meeting point", () => {
   beforeEach(() => {
-    selects.length = 0;
+    rpcNames.length = 0;
     mockResults.length = 0;
   });
 
-  test("FALLBACK: a missing meeting point table re-reads without it", async () => {
-    mockResults.push(MISSING, { data: [], error: null });
-    await expect(fetchEventOrders("ev-1")).resolves.toEqual([]);
-    expect(selects).toHaveLength(2);
-    expect(selects[0]).toContain("experience_meeting_points ( meeting_point, sent_at, revision )");
-    expect(selects[1]).not.toContain("experience_meeting_points");
-    expect(selects[1]).toContain("refund_line_items");
-    expect(selects[1]).toContain("booked_start_at");
+  test("MEETING: the embedded meeting point maps onto the order", async () => {
+    mockResults.push({
+      data: [
+        row({
+          meeting_point: "North gate",
+          sent_at: "2026-12-03T09:00:00+00:00",
+          revision: 2,
+        }),
+      ],
+      error: null,
+    });
+    const [order] = await fetchEventOrders("ev-1");
+    expect(rpcNames).toEqual(["biz_event_orders_page"]);
+    expect(order?.meetingPoint).toEqual({
+      text: "North gate",
+      sentAt: "2026-12-03T09:00:00+00:00",
+      revision: 2,
+    });
   });
 
-  test("NORMAL: one read carries the embed", async () => {
-    mockResults.push({ data: [], error: null });
-    await expect(fetchEventOrders("ev-1")).resolves.toEqual([]);
-    expect(selects).toHaveLength(1);
-    expect(selects[0]).toContain("experience_meeting_points ( meeting_point, sent_at, revision )");
+  test("NONE: no meeting point embed, no meeting point", async () => {
+    mockResults.push({ data: [row(null)], error: null });
+    const [order] = await fetchEventOrders("ev-1");
+    expect(order?.meetingPoint).toBeUndefined();
   });
 
-  test("OTHER: any other error is thrown", async () => {
-    mockResults.push({ data: null, error: { code: "42501", message: "permission denied" } });
-    await expect(fetchEventOrders("ev-1")).rejects.toMatchObject({ code: "42501" });
-    expect(selects).toHaveLength(1);
-    expect(meetingPointEmbedMissing({ code: "PGRST200", message: "between 'orders' and 'refunds'" })).toBe(false);
-    expect(meetingPointEmbedMissing(null)).toBe(false);
+  test("ERRORS: a read error is thrown, with no second read", async () => {
+    mockResults.push({
+      data: null,
+      error: { code: "42501", message: "permission denied" },
+    });
+    await expect(fetchEventOrders("ev-1")).rejects.toMatchObject({
+      code: "42501",
+    });
+    expect(rpcNames).toHaveLength(1);
   });
 });

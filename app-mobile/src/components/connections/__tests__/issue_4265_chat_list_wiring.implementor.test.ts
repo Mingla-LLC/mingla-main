@@ -10,7 +10,7 @@
 //   * "reload the chats" refetches that one entry;
 //   * the startup AsyncStorage reads no longer run before the list loads;
 //   * getConversations skips its own sender-profiles read for the list and
-//     counts unread from the anti-join read;
+//     takes unread counts from my_unread_counts (#4943);
 //   * useSessionCreationGate keys by user only (no double fetch when the tier
 //     resolves) and refreshes on a real tier change.
 //
@@ -71,14 +71,10 @@ Deno.test("#4265 getConversations: no second profiles read for the list, unread 
   const service = strip(read("services/messagingService.ts"));
   const start = service.indexOf("async getConversations(");
   const list = service.slice(start, service.indexOf("async getMessages(", start));
-  assert(/applyUnreadFilters\(\s*supabase\.from\('messages'\)\.select\(UNREAD_MESSAGES_SELECT\),\s*userId,/.test(list) &&
-    /isNull: \(query, column\) => query\.is\(column, null\),/.test(list) &&
-    /eq: \(query, column, value\) => query\.eq\(column, value\),/.test(list), "unread read is the anti-join");
-  assert(!/select\('id, conversation_id, message_reads\(user_id\)'\)/.test(list), "the download-every-read embed is gone");
-  // #4943: counted per conversation on the server (my_unread_counts); the anti-join above is
-  // the release-order fallback and is still counted per conversation.
-  assert(/const unreadByConv = unreadResult\.counts;/.test(list) &&
-    /return \{ counts: countUnreadRows\(legacy\.data\), error: legacy\.error \};/.test(list), "counted per conversation");
+  // #4943: unread counts are one server call over MY chats, counted per conversation there.
+  assert(/const unreadPromise = supabase\.rpc\(MY_UNREAD_COUNTS_RPC\);/.test(list), "unread read is my_unread_counts");
+  assert(!/from\('messages'\)\.select\('conversation_id/.test(list), "no unfiltered messages read for unread");
+  assert(/const unreadByConv = parseUnreadCountRows\(unreadResult\.data\);/.test(list), "counted per conversation");
   assert(/if \(senderIds\.size > 0 && !options\.deferSenderProfiles\) \{/.test(list), "the list can skip the sender read");
   const page = strip(read("components/ConnectionsPage.tsx"));
   assert(/messagingService\.getConversations\(userId, \{ deferSenderProfiles: true \}\)/.test(page), "and the list does");
