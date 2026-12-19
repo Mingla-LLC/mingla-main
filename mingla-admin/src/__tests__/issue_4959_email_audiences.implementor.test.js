@@ -208,7 +208,7 @@ describe("#4959 T-U2 the audience row", () => {
   });
 
   it("the audience-only keys mirror the migration's admin_audience_filter_check", () => {
-    const sql = fs.readFileSync(path.join(REPO, "supabase/migrations/20290301004959_issue_4959_email_audiences.sql"), "utf8");
+    const sql = fs.readFileSync(path.join(REPO, "supabase/migrations/20290302004959_issue_4959_email_audiences.sql"), "utf8");
     const list = sql.match(/WHERE key IN \(([^)]*)\) LOOP/);
     assert.ok(list);
     assert.deepEqual([...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort(), [...AUDIENCE_ONLY_KEYS].sort());

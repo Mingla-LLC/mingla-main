@@ -492,7 +492,7 @@ export interface ExpandedAudience {
 }
 
 /**
- * #4959 — the five audience-only filter keys (admin_audience_filter_check in migration 20290301004959). They exist
+ * #4959 — the five audience-only filter keys (admin_audience_filter_check in migration 20290302004959). They exist
  * in audiences only, never on the People page.
  */
 export const AUDIENCE_ONLY_KEYS = [

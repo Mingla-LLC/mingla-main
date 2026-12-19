@@ -90,7 +90,7 @@ describe("#4226 Email: host contacts and Everyone", () => {
   // [TEST-MOD-APPROVED #4959] The preset tabs are gone (spec §8): host contacts are the built-in play
   // "Host contacts, never bought", a database row the picker lists under "No Mingla account yet".
   it("offers Host contacts as a built-in play", async () => {
-    const seed = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20290301004959_issue_4959_email_audiences.sql"), "utf8");
+    const seed = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20290302004959_issue_4959_email_audiences.sql"), "utf8");
     assert.match(seed, /'Host contacts, never bought',[\s\S]*?'\{"track":"no_account_contacts"\}'/);
     const sections = pickerSections({
       groups: [{ id: "g3", name: "No Mingla account yet", position: 30 }],

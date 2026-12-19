@@ -20,7 +20,7 @@
 --   T-S11 delivery status skipped_goal is accepted and counted by the delivery summary.
 --   T-S12 list build: a dry run writes nothing; 5,001 pasted rows are refused.
 --
--- FAILS-ON-REVERT: without 20290301004959 the functions and tables do not exist and every check fails.
+-- FAILS-ON-REVERT: without 20290302004959 the functions and tables do not exist and every check fails.
 
 \set ON_ERROR_STOP on
 begin;

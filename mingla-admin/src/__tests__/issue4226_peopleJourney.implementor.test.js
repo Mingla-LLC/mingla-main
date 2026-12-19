@@ -176,7 +176,7 @@ describe("#4226 P2: Email presets send the same filter as People (parity)", () =
   // [TEST-MOD-APPROVED #4959] Plays are database rows now (seeded from ACTIVATION_PLAYS, spec 5.6); People's
   // "Email these N people" still sends the People filter unchanged, so its count equals People's.
   it("every seeded play's rule is its People filter, and the People hand-off sends that filter unchanged", () => {
-    const seed = fs.readFileSync(path.join(REPO, "supabase/migrations/20290301004959_issue_4959_email_audiences.sql"), "utf8");
+    const seed = fs.readFileSync(path.join(REPO, "supabase/migrations/20290302004959_issue_4959_email_audiences.sql"), "utf8");
     for (const play of ACTIVATION_PLAYS) {
       const json = JSON.stringify(cleanFilter(play.filter));
       assert.ok(seed.includes(`'${json}'`), `${play.id} seeded with ${json}`);

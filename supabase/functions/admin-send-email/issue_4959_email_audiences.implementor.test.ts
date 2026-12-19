@@ -192,7 +192,7 @@ Deno.test("T-E1 normalizeAudience accepts an audience; rejects bad ids, revision
 });
 
 Deno.test("T-E1b the audience-only keys mirror admin_audience_filter_check in the migration", async () => {
-  const sql = await Deno.readTextFile(new URL("../../migrations/20290301004959_issue_4959_email_audiences.sql", import.meta.url));
+  const sql = await Deno.readTextFile(new URL("../../migrations/20290302004959_issue_4959_email_audiences.sql", import.meta.url));
   const list = sql.match(/WHERE key IN \(([^)]*)\) LOOP/);
   assert(list, "admin_audience_filter_check names its keys");
   const keys = [...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();

@@ -1,6 +1,6 @@
 // Issue #4959 — plays, saved audiences and lists for the Email composer and People.
 //
-// Every call is an audited RPC from migration 20290301004959 (the tables have no client grants). Reading is open to
+// Every call is an audited RPC from migration 20290302004959 (the tables have no client grants). Reading is open to
 // every teammate who can send email; changing anything is for full admins, and the database refuses anyone else.
 // Counts and the From options come from admin-send-email (the composer calls those through callEdgeFunction).
 // Errors keep the database's code, message and detail so the sheets can tell name_taken and stale_revision apart.

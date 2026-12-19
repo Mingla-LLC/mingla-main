@@ -422,7 +422,7 @@ export function explorerLadder(stage) {
 }
 
 // ── Activation plays (spec D8 + D10) ────────────────────────────────────────
-// #4959: the ten plays now live in the database (admin_audiences, seeded built-in by migration 20290301004959,
+// #4959: the ten plays now live in the database (admin_audiences, seeded built-in by migration 20290302004959,
 // editable by admins). This list stays only as the record the seed was copied from; a test keeps the two equal.
 // Nothing in the app reads it.
 export const ACTIVATION_PLAYS = Object.freeze([

@@ -109,7 +109,7 @@ describe("#4226 Email: the Ticket buyers audience", () => {
   // [TEST-MOD-APPROVED #4959] The preset tabs are gone (spec §8): ticket buyers are the built-in play
   // "Ticket buyers, no account", and the upcoming-ticket group is that play plus "Upcoming ticket" (§13).
   it("offers Ticket buyers as a built-in play, narrowed by Upcoming ticket", () => {
-    const seed = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20290301004959_issue_4959_email_audiences.sql"), "utf8");
+    const seed = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20290302004959_issue_4959_email_audiences.sql"), "utf8");
     assert.match(seed, /'Ticket buyers, no account',[\s\S]*?'\{"track":"no_account_buyers"\}'/);
     const base = { type: "saved", id: "49590000-0000-4000-b000-000000000009", revision: 1 };
     assert.deepEqual(audienceRequest(base, [{ key: "upcoming_ticket", value: "yes" }]), {
