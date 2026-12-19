@@ -31,7 +31,7 @@ import {
   space,
   type,
 } from "../../../src/constants/designSystem";
-import { DESKTOP_HUB_GRID_COLUMNS } from "../../../src/constants/desktopLayout";
+import { useHubGridColumns } from "../../../src/hooks/useHubGridColumns";
 import { GlassCard } from "../../../src/components/ui/GlassCard";
 import { ConfirmDialog } from "../../../src/components/ui/ConfirmDialog";
 import { Toast } from "../../../src/components/ui/Toast";
@@ -105,6 +105,7 @@ export default function HubTripsRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { isWideDesktop } = useResponsiveLayout();
+  const hubGrid = useHubGridColumns();
   const currentBrand = useCurrentBrand();
   const tripsQuery = useTripsByBrand(currentBrand?.id ?? null);
 
@@ -335,13 +336,20 @@ export default function HubTripsRoute(): React.ReactElement {
                 Press and hold a draft to select multiple
               </Text>
             ) : null}
-            <View style={[styles.list, isWideDesktop && styles.desktopListGrid]}>
+            <View
+              onLayout={isWideDesktop ? hubGrid.onLayout : undefined}
+              style={[styles.list, isWideDesktop && styles.desktopListGrid]}
+            >
               {filteredTrips.map((trip) => {
                 const isDraftRow = trip.status === "draft";
                 return (
                   <View
                     key={trip.id}
-                    style={isWideDesktop ? styles.desktopListCell : undefined}
+                    style={
+                      isWideDesktop
+                        ? [styles.desktopListCell, { width: hubGrid.cellWidth }]
+                        : undefined
+                    }
                   >
                     <TripListCard
                       trip={trip}
@@ -555,7 +563,6 @@ const styles = StyleSheet.create({
     marginHorizontal: -space[1],
   },
   desktopListCell: {
-    width: `${100 / DESKTOP_HUB_GRID_COLUMNS}%`,
     paddingHorizontal: space[1],
     marginBottom: space[2],
   },

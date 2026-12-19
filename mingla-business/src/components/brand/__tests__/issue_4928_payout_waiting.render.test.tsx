@@ -52,7 +52,7 @@ jest.mock("../../ui/Button", () => {
 jest.mock("../../ui/KpiTile", () => {
   const R = jest.requireActual("react") as typeof React;
   const RN = jest.requireActual("react-native") as typeof import("react-native");
-  return { KpiTile: (p: { label: string; value: string }) => R.createElement(RN.Text, null, `${p.label}: ${p.value}`) };
+  return { KpiTile: (p: { label: string; value: string; sub?: string }) => R.createElement(RN.Text, null, `${p.label}: ${p.value}${p.sub === undefined ? "" : ` (${p.sub})`}`) };
 });
 jest.mock("../../ui/DesktopCanvas", () => ({ DesktopColumns: () => null }));
 
@@ -157,7 +157,8 @@ describe("#4928 Payments: waiting sales", () => {
     expect(text).toContain("NEXT PAYOUT");
     expect(text).toContain("₦210,100.00");
     expect(text).toContain("Expected today, about a day after the sale");
-    expect(text).toContain("Coming to you: ₦267,400.00");
+    // #4928: the tile says the total already includes the next payout, after fees.
+    expect(text).toContain("Total coming to you: ₦267,400.00 (Next payout included · after fees)");
     expect(text).toContain("WAITING TO BE PAID OUT");
     expect(text).toContain("₦267,400.00");
     expect(text).toContain("2 sales · sold");

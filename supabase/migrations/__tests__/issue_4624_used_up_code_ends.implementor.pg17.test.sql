@@ -458,6 +458,9 @@ DELETE FROM public.ticket_types WHERE event_id='46240000-0000-4000-8200-00000000
 DELETE FROM public.event_dates WHERE event_id='46240000-0000-4000-8200-000000000702';
 DELETE FROM public.events WHERE id='46240000-0000-4000-8200-000000000702';
 DELETE FROM public.stripe_connect_accounts WHERE brand_id='46240000-0000-4000-8100-000000000702';
+-- The brand circle refresh cron can write this brand's reach state while it is
+-- committed; replica mode skips the cascade, so remove it by id too.
+DELETE FROM public.brand_reach_refresh_state WHERE brand_id='46240000-0000-4000-8100-000000000702';
 DELETE FROM public.brands WHERE id='46240000-0000-4000-8100-000000000702';
 DELETE FROM public.creator_accounts WHERE id='46240000-0000-4000-8000-000000000702';
 DELETE FROM auth.users WHERE id='46240000-0000-4000-8000-000000000702';

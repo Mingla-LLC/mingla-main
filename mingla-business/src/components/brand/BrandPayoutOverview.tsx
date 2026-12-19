@@ -445,7 +445,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   const kpiTiles = (
     <View style={[styles.kpis, isWideDesktop ? styles.kpisWideTiles : null]}>
       {waitingForBank ? null : (
-        <KpiTile label="Coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Sold, not sent yet" style={styles.kpi} />
+        <KpiTile label="Total coming to you" value={renderMoney(data?.comingToYouCents ?? 0)} sub="Next payout included · after fees" style={styles.kpi} />
       )}
       <KpiTile label="Paid this month" value={renderMoney(data?.paidThisMonthCents ?? 0)} sub="Reached your bank" style={styles.kpi} />
     </View>

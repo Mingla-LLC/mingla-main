@@ -36,7 +36,7 @@ import {
   space,
   type,
 } from "../../../src/constants/designSystem";
-import { DESKTOP_HUB_GRID_COLUMNS } from "../../../src/constants/desktopLayout";
+import { useHubGridColumns } from "../../../src/hooks/useHubGridColumns";
 import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { useBrandOfferingCounts } from "../../../src/hooks/useBrandOfferingCounts";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
@@ -172,6 +172,7 @@ export default function EventsTab(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { isWideDesktop } = useResponsiveLayout();
+  const hubGrid = useHubGridColumns();
   const currentBrand = useCurrentBrand();
   useServerDraftsForBrand(currentBrand?.id ?? null);
   const businessEventsQuery = useBusinessEventsForBrand(currentBrand?.id ?? null);
@@ -883,14 +884,21 @@ export default function EventsTab(): React.ReactElement {
                 Press and hold a draft to select multiple
               </Text>
             ) : null}
-            <View style={[styles.list, isWideDesktop && styles.desktopListGrid]}>
+            <View
+              onLayout={isWideDesktop ? hubGrid.onLayout : undefined}
+              style={[styles.list, isWideDesktop && styles.desktopListGrid]}
+            >
               {filteredItems.map((item) => {
                 const isDraftRow = item.kind === "draft";
                 return (
                   <View
                     key={item.key}
                     testID="hub-events-cell"
-                    style={isWideDesktop ? styles.desktopListCell : undefined}
+                    style={
+                      isWideDesktop
+                        ? [styles.desktopListCell, { width: hubGrid.cellWidth }]
+                        : undefined
+                    }
                   >
                     <EventListCard
                       event={item.event}
@@ -1271,7 +1279,6 @@ const styles = StyleSheet.create({
     marginHorizontal: -space[1],
   },
   desktopListCell: {
-    width: `${100 / DESKTOP_HUB_GRID_COLUMNS}%`,
     // #4928 — the card host fills the cell so a row of mixed cards is level.
     alignItems: "stretch",
     paddingHorizontal: space[1],
