@@ -130,6 +130,7 @@ import {
   HOLD_WAITS_CAPTION,
   pacedFooterCaption,
   pacedReviewBlock,
+  pacedSentNote,
 } from "../../../../src/features/marketing/deliverabilityCopy";
 // ORCH-1281 — phone-text-bubble preview, branched in for channel === 'sms'.
 import { SmsPreviewPane } from "../../../../src/components/marketing/SmsPreviewPane";
@@ -799,6 +800,11 @@ function BlastComposeScreen(): React.ReactElement {
   // #4656 — what happened to each method, for the sent sheet's rows.
   const [sentChannelResults, setSentChannelResults] = useState<readonly SentChannelResult[]>([]);
   const [isSendNowConfirmation, setIsSendNowConfirmation] = useState(false);
+  // #4972 — a send-now email the server paces: the Sent sheet says it goes out
+  // gradually and when it finishes. Taken from the estimate the host confirmed
+  // against (pacedSentNoteRef), never re-read after the send has used the room.
+  const [sentPacedNote, setSentPacedNote] = useState<string | null>(null);
+  const pacedSentNoteRef = useRef<string | null>(null);
   const [bookDeferredConfirmationCount, setBookDeferredConfirmationCount] =
     useState(0);
   const [bookSkippedConfirmationCount, setBookSkippedConfirmationCount] =
@@ -1406,6 +1412,7 @@ function BlastComposeScreen(): React.ReactElement {
       sanctionedExitRef.current = true;
       setShowReview(false);
       setIsSendNowConfirmation(sendMode === "now");
+      setSentPacedNote(sendMode === "now" && channel === "email" ? pacedSentNoteRef.current : null);
       setBookDeferredConfirmationCount(0);
       setBookSkippedConfirmationCount(0);
       setBookUnpricedConfirmationCount(0);
@@ -1464,6 +1471,11 @@ function BlastComposeScreen(): React.ReactElement {
           setErrorBanner(notes.join(" "));
           if (sent.some((row) => row.ok)) {
             setIsSendNowConfirmation(scheduledFor === null);
+            setSentPacedNote(
+              scheduledFor === null && sent.some((row) => row.ok && row.channel === "email")
+                ? pacedSentNoteRef.current
+                : null,
+            );
             setBookDeferredConfirmationCount(0);
             setBookSkippedConfirmationCount(0);
             setBookDeliveredConfirmationCount(sent.reduce((sum, row) => sum + row.delivered, 0));
@@ -1533,6 +1545,12 @@ function BlastComposeScreen(): React.ReactElement {
               return;
             }
             setIsSendNowConfirmation(result.mode !== "scheduled");
+            setSentPacedNote(
+              result.mode !== "scheduled" &&
+                (channel === "email" || siblingSent.some((row) => row.ok && row.channel === "email"))
+                ? pacedSentNoteRef.current
+                : null,
+            );
             setBookDeferredConfirmationCount(result.deferred);
             setBookSkippedConfirmationCount(result.skippedAfterConfirm);
             setBookDeliveredConfirmationCount(result.delivered);
@@ -2305,10 +2323,19 @@ function BlastComposeScreen(): React.ReactElement {
     ? (channel === "email" ? displayedReachable : (reach?.reachable_email ?? null))
     : null;
   const pacingEstimate = useEmailPacingEstimate(brandId, emailRecipients, sendChannels.has("email"));
+  // #4972 — coming back to the composer (from a picker, another tab) re-reads the
+  // estimate, so a changed allowance or today's used room never shows a stale finish.
+  const refetchPacingEstimate = pacingEstimate.refetch;
+  useEffect(
+    () => navigation.addListener("focus" as never, () => refetchPacingEstimate()),
+    [navigation, refetchPacingEstimate],
+  );
   const composerEmailHealth = useBrandEmailHealth(sendChannels.has("email") ? brandId : null);
   const composerHeld = composerEmailHealth.data?.state === "held";
   const composerNowMs = Date.now();
   const pacedBlock = composerHeld ? null : pacedReviewBlock(pacingEstimate.data, composerNowMs);
+  // #4972 — what the Sent sheet says for this send if it goes now (null: not paced).
+  pacedSentNoteRef.current = composerHeld ? null : pacedSentNote(pacingEstimate.data, composerNowMs);
   // #4962 D5 — "48 people · 41 by email · 6 by text": the total and each
   // ticked method's reach, in the method's words.
   // While the server combines a wider pick the line says "Counting…"; a failed
@@ -2836,6 +2863,14 @@ function BlastComposeScreen(): React.ReactElement {
                   />
                 ) : null}
 
+                {/* #4972 — the pause banner sits in normal flow above the editor and pushes it
+                    down; inside the Send bar it grew upward over the formatting toolbar. */}
+                {composerHeld ? (
+                  <View style={styles.heldBannerSlot} testID="composer-held-banner-slot">
+                    <BrandEmailHealthBanner brandId={brandId} brandName={brandName} compact />
+                  </View>
+                ) : null}
+
                 {sendChannels.has("email") ? (
                   <View
                     style={[
@@ -3025,9 +3060,6 @@ function BlastComposeScreen(): React.ReactElement {
                 blockedReason={blockedReason}
                 submitting={scheduleMutation.isPending}
                 infoCaption={pacedCaptionText}
-                topSlot={composerHeld ? (
-                  <BrandEmailHealthBanner brandId={brandId} brandName={brandName} compact />
-                ) : null}
               />
                 </>
               ) : null}
@@ -3317,6 +3349,7 @@ function BlastComposeScreen(): React.ReactElement {
           deliveredRecipientCount={bookDeliveredConfirmationCount}
           failedRecipientCount={bookFailedConfirmationCount}
           unpricedRecipientCount={bookUnpricedConfirmationCount}
+          pacedNote={sentPacedNote}
           channelResults={sentChannelResults}
           onDismiss={() => {
             setShowSentConfirmation(false);
@@ -3408,6 +3441,8 @@ const styles = StyleSheet.create({
   methodCardsUnderEditor: { flex: 0, flexBasis: "50%", flexShrink: 1 },
   methodCardsInFlow: { flexShrink: 0 },
   editorSlot: { flex: 1, minHeight: 0 },
+  // #4972 — in flow, never shrunk: the editor below gives way, nothing overlaps.
+  heldBannerSlot: { flexShrink: 0, marginBottom: space[2] },
   // #4656 — the email editor while another method's tab is on screen.
   // #4656 — NOT display:none. Under the new architecture a display:none view
   // has its native views torn down, so the email WebView was rebuilt empty and

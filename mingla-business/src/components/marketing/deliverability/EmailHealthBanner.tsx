@@ -100,7 +100,7 @@ export const EmailHealthBanner: React.FC<EmailHealthBannerProps> = ({
             ]}
             testID={`${testID}-contact-support`}
           >
-            <Text style={[styles.buttonLabel, { color: palette.primaryText }]} numberOfLines={1}>
+            <Text style={[styles.buttonLabel, { color: palette.primaryText }]}>
               {HOLD_BUTTON}
             </Text>
           </Pressable>
@@ -147,7 +147,7 @@ export const EmailHealthBanner: React.FC<EmailHealthBannerProps> = ({
           ]}
           testID={`${testID}-how-to-fix`}
         >
-          <Text style={[styles.buttonLabel, { color: palette.warnAction }]} numberOfLines={1}>
+          <Text style={[styles.buttonLabel, { color: palette.warnAction }]}>
             {WARNING_BUTTON}
           </Text>
         </Pressable>
@@ -174,7 +174,9 @@ const styles = StyleSheet.create({
   button: {
     alignSelf: "flex-start",
     minHeight: 40,
+    maxWidth: "100%",
     paddingHorizontal: space[4],
+    paddingVertical: space[1],
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",

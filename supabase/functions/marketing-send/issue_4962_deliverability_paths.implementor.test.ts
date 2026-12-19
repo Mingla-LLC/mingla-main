@@ -173,6 +173,42 @@ Deno.test("M-5 past the event deadline (a paced Message): nothing more is sent, 
   assertEquals(h.waits.map((w) => [w.reason, w.eventStarted]), [["done", 3]], "the campaign report gets the count");
 });
 
+// #4972 — the event has already started (now 2026-12-19T12:00Z): the people whose email would
+// wait are said at once as "not sent: the event had started", never as going out gradually.
+const started = (id: string): UnfinishedRecipient => ({ ...person(id), startsAt: "2026-12-19T10:00:00Z" });
+
+Deno.test("M-8 #4972 paced after the start: the ones that would wait are cut and counted now; nothing waits", async () => {
+  const h = messageAll([started("a"), started("b"), started("c")], () =>
+    Promise.resolve({ blocked: new Map(), allowed: new Set(["a@guest.test"]), stop: null }));
+  const r = await runUnfinishedSend("actor", BODY, h.deps);
+  assertEquals(h.sent.map((s) => s.to), ["a@guest.test"], "the room there is now still goes");
+  assertEquals(r.droppedReasons, { event_started: 2 });
+  assertEquals([r.done, r.emailWaiting, r.emailWaitingCount], [true, undefined, undefined], "never 'goes out gradually'");
+  assertEquals(h.finalized, ["c-email"]);
+  assertEquals(h.waits.map((w) => [w.reason, w.eventStarted]), [["done", 2]], "the campaign report gets the count");
+});
+
+Deno.test("M-9 #4972 paced before the start: the answer says how many are queued", async () => {
+  const h = messageAll([person("a"), person("b"), person("c")], () =>
+    Promise.resolve({ blocked: new Map(), allowed: new Set(["a@guest.test"]), stop: null }));
+  const r = await runUnfinishedSend("actor", BODY, h.deps);
+  assertEquals([r.done, r.emailWaiting, r.emailWaitingCount], [false, "paced", 2]);
+  assertEquals(r.droppedReasons, {});
+});
+
+Deno.test("M-10 #4972 held: every email still to go is counted as saved; after the start they are cut instead", async () => {
+  const held = messageAll([person("a"), person("b"), person("c")], () =>
+    Promise.resolve({ blocked: new Map(), allowed: null, stop: "held" }));
+  const r = await runUnfinishedSend("actor", BODY, held.deps, { pageSize: 2 });
+  assertEquals([r.done, r.emailWaiting, r.emailWaitingCount], [false, "held", 3], "every page is counted");
+  const late = messageAll([started("a"), started("b")], () =>
+    Promise.resolve({ blocked: new Map(), allowed: null, stop: "held" }));
+  const r2 = await runUnfinishedSend("actor", BODY, late.deps);
+  assertEquals([r2.done, r2.emailWaiting, late.finalized], [true, undefined, ["c-email"]]);
+  assertEquals(r2.droppedReasons, { event_started: 2 });
+  assertEquals(late.waits.map((w) => [w.reason, w.eventStarted]), [["done", 2]]);
+});
+
 // R-*: I-MESSAGE-ALL-WAIT-RESUMES — the server resumes a waiting Message (no host client involved).
 function resumeClient(rows: unknown[], claimError: unknown = null) {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];

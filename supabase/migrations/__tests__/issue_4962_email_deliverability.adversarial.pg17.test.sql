@@ -214,6 +214,25 @@ BEGIN
     'H estimate: 600 on a fresh brand goes 500 now, the rest by about tomorrow: ' || v);
   v := pg_temp.as_('hostH', $q$SELECT public.biz_email_send_pacing_estimate_v1('49620000-0000-4000-9100-0000000000b1', 390)::text$q$);
   PERFORM pg_temp.ok((v::jsonb)->>'will_pace' = 'false', 'H estimate: a normal 390-person send is not paced');
+  -- PF: a paced campaign's finish date respects the daily allowance, the same date the composer
+  -- estimate gives for the same count (228 waiting on 100 a day: two more days, never "today").
+  UPDATE public.email_deliverability_settings SET value = '100' WHERE key = 'pacing_brand_daily_floor';
+  INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, paced_at) VALUES
+    ('49620000-0000-4000-9100-0000000000c7', '49620000-0000-4000-9100-000000000002', '49620000-0000-4000-9100-0000000000b1',
+     '49620000-0000-4000-9100-0000000000d1', 'T4962adv paced', 'email', '{"kind":"email","subject":"S","body_html":"B"}', 'sending', now());
+  INSERT INTO public.marketing_messages (campaign_id, recipient_email, channel, status, failure_reason, next_attempt_at)
+  SELECT '49620000-0000-4000-9100-0000000000c7', 'pf' || g || '@t4962adv.test', 'email', 'deferred', 'paced', now() + interval '10 minutes'
+    FROM generate_series(1, 228) g;
+  v := pg_temp.as_('hostH', $q$SELECT public.biz_campaign_send_progress_v1('49620000-0000-4000-9100-0000000000c7')::text$q$);
+  PERFORM pg_temp.ok((v::jsonb)->>'waiting_paced' = '228'
+      AND ((v::jsonb)->>'eta')::timestamptz = public.issue_4962_next_day(now()) + interval '1 day 8 hours',
+    'PF 228 paced on 100 a day finish the day after tomorrow (UTC), not in minutes: ' || v);
+  PERFORM pg_temp.ok(((v::jsonb)->>'eta')::timestamptz = (pg_temp.as_('hostH',
+      $q$SELECT public.biz_email_send_pacing_estimate_v1('49620000-0000-4000-9100-0000000000b1', 228)->>'eta'$q$))::timestamptz,
+    'PF progress and the composer estimate give the same finish for the same count');
+  DELETE FROM public.marketing_messages WHERE campaign_id = '49620000-0000-4000-9100-0000000000c7';
+  DELETE FROM public.marketing_campaigns WHERE id = '49620000-0000-4000-9100-0000000000c7';
+  UPDATE public.email_deliverability_settings SET value = '500' WHERE key = 'pacing_brand_daily_floor';
   UPDATE public.email_deliverability_settings SET value = '"off"' WHERE key = 'pacing_mode';
   -- No biz_* function in the set returns a complaint reason value or a complaint-named key (the banner's
   -- metric kind is the hold's own trigger, never a person or a suppression reason).
@@ -376,6 +395,14 @@ BEGIN
   PERFORM pg_temp.ok((v::jsonb)->>'sent' = '3' AND (v::jsonb)->>'not_sent_stopped' = '4' AND (v::jsonb)->>'total' = '7'
       AND (v::jsonb)->>'waiting_paced' = '0' AND (v::jsonb)->>'stopped_at' IS NOT NULL,
     'ST progress: 3 of 7 sent, 4 not sent because it was stopped: ' || v);
+  -- #4972: the Overview's message rows keep the stopped reason (never masked to not_delivered),
+  -- so a stopped send is left out of Failed.
+  v := pg_temp.as_('hostH', format($q$SELECT count(*)::text FROM public.biz_marketing_campaign_messages_v1(ARRAY[%L]::uuid[]) r
+                                       WHERE r.status = 'failed' AND r.failure_reason = 'stopped_by_host'$q$, c1));
+  PERFORM pg_temp.ok(v = '4', 'ST the Overview rows say stopped_by_host for the 4 stopped: ' || v);
+  PERFORM pg_temp.ok((SELECT prosrc LIKE '%failure_reason = ''stopped_by_host'' THEN m.failure_reason%'
+                        FROM pg_proc WHERE proname = 'biz_marketing_campaign_messages_v1'),
+    'ST the stopped reason passes the contact mask (a circle row keeps it too)');
 
   -- Not running (scheduled): its queued row has no send in flight, so it is stopped too.
   v := pg_temp.as_('hostH', format('SELECT public.biz_campaign_stop_sending_v1(%L)::text', c2));
@@ -510,7 +537,10 @@ BEGIN
        AND p.proname NOT IN ('mkt_claim_campaigns', 'mkt_pacing_grant_v1', 'mkt_reputation_evaluate_v1',
          'issue_4962_tier_progress', 'mkt_deliverability_alert_done_v1', 'biz_brand_email_health_v1',
          'admin_lift_brand_email_hold_v1', 'admin_place_brand_email_hold_v1', 'admin_exempt_campaign_from_hold_v1',
-         'admin_email_health_overview_v1', 'admin_brand_email_health_v1', 'biz_email_send_pacing_estimate_v1',
+         'admin_email_health_overview_v1', 'admin_brand_email_health_v1',
+         -- The brand's daily allowance (probation: the floor), read by the composer estimate and
+         -- the campaign progress finish date.
+         'issue_4962_brand_pacing_finish',
          -- The one enforcement predicate (claim, grant, host state) and the config's
          -- manual_hold_active flag, which only the host promo send path reads.
          'issue_4962_hold_enforced', 'mkt_deliverability_config_v1')),

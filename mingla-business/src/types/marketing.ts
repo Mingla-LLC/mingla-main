@@ -421,7 +421,8 @@ export interface AudienceReachSummary {
 //   sent      = COUNT(messages WHERE status IN ('sent','delivered','clicked','preview_skipped'))
 //   delivered = COUNT(messages WHERE status IN ('delivered','clicked'))
 //   clicked   = COUNT(DISTINCT message_id from marketing_clicks WHERE clicked_at IS NOT NULL)
-//   failed    = COUNT(messages WHERE status IN ('failed','bounced'))
+//   failed    = COUNT(messages WHERE status = 'bounced' OR (status = 'failed' AND failure_reason <> 'stopped_by_host'))
+//               (#4972: a recipient the host stopped is not a failure; Failed % is of sent + failed)
 // All counts windowed to the last 30 days.
 
 export interface MarketingOverviewFunnel {
@@ -454,6 +455,8 @@ export interface MarketingOverviewRecentCampaign {
   scheduled_for: string | null;
   recipient_count: number | null;
   created_at: string;
+  /** #4972 — set when the host stopped the send part-way (reads "Stopped"). */
+  stopped_at: string | null;
 }
 
 export interface MarketingOverviewSnapshot {

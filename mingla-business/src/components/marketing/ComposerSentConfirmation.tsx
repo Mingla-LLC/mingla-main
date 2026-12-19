@@ -67,6 +67,12 @@ export interface ComposerSentConfirmationProps {
   /** #4273 — texts skipped because Mingla can't text that country yet. */
   unpricedRecipientCount?: number;
   /**
+   * #4972 — a send-now email the server paces (deliverabilityCopy.pacedSentNote):
+   * it goes out gradually and says when it should finish, instead of "under a
+   * minute". Null or absent keeps the usual copy.
+   */
+  pacedNote?: string | null;
+  /**
    * #4656 — one entry per method that went out. With two or more, the sheet
    * shows one row per method (Email · Sending now, SMS · Held) instead of one
    * sentence that could only describe the lead method.
@@ -86,6 +92,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
   deliveredRecipientCount = 0,
   failedRecipientCount = 0,
   unpricedRecipientCount = 0,
+  pacedNote = null,
   channelResults = [],
   onDismiss,
   onViewInCampaigns,
@@ -208,7 +215,12 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
           {perChannel ? (
             <View style={styles.rows} testID="composer-sent-rows">
               {channelResults.map((result) => {
-                const row = sentChannelRow(result);
+                const base = sentChannelRow(result);
+                // #4972 — the paced email row says it goes out gradually and when.
+                const row =
+                  result.channel === "email" && pacedNote !== null && base.status === "Sending now"
+                    ? { ...base, status: "Sending gradually", detail: pacedNote }
+                    : base;
                 return (
                   <View
                     key={result.channel}
@@ -243,6 +255,8 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
               ? `${deferredRecipientCount} ${
                   deferredRecipientCount === 1 ? "recipient is" : "recipients are"
                 } held for allowed local messaging hours. Mingla will send automatically when their window opens.`
+              : isSendNow && pacedNote !== null
+              ? pacedNote
               : isSendNow
               ? "Your campaign goes out in under a minute. Refresh Campaigns to watch the status flip to Sent."
               : "We'll fire it off at the time you picked."}

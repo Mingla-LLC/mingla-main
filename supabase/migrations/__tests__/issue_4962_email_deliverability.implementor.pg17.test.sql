@@ -739,6 +739,18 @@ BEGIN
                                WHEN 't4962-r-cam@gmail.com' THEN 'unsubscribed' ELSE 'ok' END)
                         FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email'),
     'R-ON buyer_reasons (the Blast list) counts one reachable email and gives each skip its reason');
+  -- The event roster (Blast to an event's buyers) reads the same reasons: the bounced buyer is
+  -- "Can't receive email" ('undeliverable'), never "no email or phone" ('no_contact').
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  PERFORM pg_temp.ok((SELECT count(*) = 3 AND bool_and(e->>'emailReason' = CASE e->>'email'
+                               WHEN 't4962-r-ann@gmail.com' THEN 'undeliverable'
+                               WHEN 't4962-r-cam@gmail.com' THEN 'unsubscribed' ELSE 'ok' END)
+                        FROM jsonb_array_elements(public.biz_marketing_event_roster_v1(v_owner, v_brand,
+                               '49620000-0000-4000-9000-0000000009f1')->'rows') e),
+    'R-ON event roster: the bounced buyer reads undeliverable, the complainer unsubscribed, the clean one ok');
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
   SELECT jsonb_agg(jsonb_build_array(d.person_key, d.normalized_contact, d.allowed, d.consent_reason) ORDER BY d.normalized_contact) INTO v_dp
     FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d;
   SELECT jsonb_agg(jsonb_build_array(r.person_key, r.normalized_contact, r.allowed, r.consent_reason) ORDER BY r.normalized_contact) INTO v_sr

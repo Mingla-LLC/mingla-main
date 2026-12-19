@@ -18,7 +18,7 @@ jest.mock("../supabase", () => ({
 }));
 
 import { parseUnfinishedMessageResult, sendUnfinishedMessage } from "../unfinishedMessageService";
-import { droppedLines } from "../../components/unfinished/unfinishedMessageCopy";
+import { droppedLines, sentHeadline } from "../../components/unfinished/unfinishedMessageCopy";
 
 const INPUT = {
   clientRequestId: "49620000-0000-4000-8000-0000000000a1",
@@ -44,13 +44,14 @@ afterEach(() => {
 
 describe("#4962 Message all email that waits", () => {
   test("W1 paced: one call, no error, the result says the rest goes out gradually", async () => {
-    invoke.mockResolvedValue({ data: { ...base, done: false, emailWaiting: "paced" }, error: null });
+    invoke.mockResolvedValue({ data: { ...base, done: false, emailWaiting: "paced", emailWaitingCount: 12 }, error: null });
     const result = await sendUnfinishedMessage(INPUT);
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(result.done).toBe(true);
     expect(result.emailWaiting).toBe("paced");
+    expect(result.emailWaitingCount).toBe(12);
     expect(droppedLines(result)).toContain(
-      "The rest of the emails go out gradually to protect inbox placement. Nobody gets it twice.",
+      "12 more emails go out gradually to protect inbox placement. Nobody gets it twice.",
     );
   });
 
@@ -112,5 +113,37 @@ describe("#4962 Message all: texts keep going while the email waits", () => {
   test("W6 the parser keeps moreToSend only when the server says true", () => {
     expect(parseUnfinishedMessageResult({ ...base, done: false, moreToSend: true }).moreToSend).toBe(true);
     expect(parseUnfinishedMessageResult({ ...base, done: false, moreToSend: "yes" }).moreToSend).toBeUndefined();
+  });
+});
+
+// #4972 — the headline never says "Nobody was messaged" when emails were queued or saved; an event
+// that had started says so at once instead of "go out gradually".
+describe("#4972 Message all result headline", () => {
+  const result = (over: Record<string, unknown>) =>
+    parseUnfinishedMessageResult({ ...base, sent: 0, byMethod: { push: 0, email: 0, sms: 0 }, done: true, ...over });
+
+  test("H1 queued by pacing: Emails queued for {n}", () => {
+    const r = result({ done: false, emailWaiting: "paced", emailWaitingCount: 228 });
+    expect(sentHeadline(r)).toBe("Emails queued for 228 people");
+    expect(droppedLines(r)).toContain("The emails go out gradually to protect inbox placement. Nobody gets it twice.");
+    expect(sentHeadline(result({ done: false, emailWaiting: "paced", emailWaitingCount: 1 }))).toBe("Emails queued for 1 person");
+  });
+
+  test("H2 saved while paused: Saved for {n}, sends when the pause lifts", () => {
+    expect(sentHeadline(result({ done: false, emailWaiting: "held", emailWaitingCount: 5 })))
+      .toBe("Saved for 5 people, sends when the pause lifts");
+  });
+
+  test("H3 only truly nothing sent, queued or saved reads Nobody was messaged", () => {
+    expect(sentHeadline(result({}))).toBe("Nobody was messaged");
+    expect(sentHeadline(result({ dropped: 3, droppedReasons: { event_started: 3 } }))).toBe("Nobody was messaged");
+    expect(sentHeadline(result({ sent: 2 }))).toBe("Sent to 2 people");
+  });
+
+  test("H4 the event had started: said at once, never 'go out gradually'", () => {
+    const r = result({ dropped: 228, droppedReasons: { event_started: 228 } });
+    const lines = droppedLines(r);
+    expect(lines).toContain("228 not sent: the event had started.");
+    expect(lines.join(" ")).not.toMatch(/gradually/);
   });
 });

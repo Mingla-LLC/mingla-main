@@ -19,6 +19,7 @@ import type {
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 /** Past this the honest phrase is "over the next day or so", not a clock. */
 const MAX_CLOCK_HOURS = 18;
 
@@ -28,7 +29,7 @@ export function parseIso(value: string | null | undefined): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** "about 40 minutes", "about 3 hours", "over the next day or so". */
+/** "about 40 minutes", "about 3 hours", "about 3 days", "over the next day or so" (no estimate). */
 export function formatPacedDuration(etaIso: string | null, nowMs: number): string {
   const eta = parseIso(etaIso);
   if (eta === null) return "over the next day or so";
@@ -38,7 +39,10 @@ export function formatPacedDuration(etaIso: string | null, nowMs: number): strin
     return `about ${minutes} minutes`;
   }
   const hours = Math.max(1, Math.round(diff / HOUR_MS));
-  if (hours > MAX_CLOCK_HOURS) return "over the next day or so";
+  if (hours > MAX_CLOCK_HOURS) {
+    const days = Math.max(1, Math.round(diff / DAY_MS));
+    return days === 1 ? "about a day" : `about ${days} days`;
+  }
   return `about ${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
@@ -54,13 +58,32 @@ export function formatEtaClock(etaIso: string | null, nowMs: number): string | n
   return `${day}, ${time}`;
 }
 
+/**
+ * When a paced send should finish: "4:10 PM" if that is today, otherwise the day only
+ * ("Mon, Dec 22"): a finish days away is held to a daily allowance, so a clock time would
+ * promise more than the estimate knows. Null when there is no estimate.
+ */
+export function formatEtaFinish(etaIso: string | null, nowMs: number): string | null {
+  const eta = parseIso(etaIso);
+  if (eta === null) return null;
+  const when = new Date(eta);
+  if (when.toDateString() === new Date(nowMs).toDateString()) {
+    return when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  return when.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
 const formatCount = (value: number): string => value.toLocaleString();
 
 // ---------------------------------------------------------------------------
 // 1 · Composer: a big send says how it will go out, once
 // ---------------------------------------------------------------------------
 
-/** The footer caption above the Send row. Null for a small send. */
+/**
+ * The footer caption above the Send row. Null for a small send. It names the same finish as
+ * the Ready to send block (pacedReviewBlock): a send that finishes today reads as a duration,
+ * one that runs into another day names that day.
+ */
 export function pacedFooterCaption(
   estimate: EmailPacingEstimate | null | undefined,
   nowMs: number,
@@ -68,9 +91,22 @@ export function pacedFooterCaption(
 ): string | null {
   if (estimate === null || estimate === undefined || !estimate.willPace) return null;
   const duration = formatPacedDuration(estimate.eta, nowMs);
-  return scheduledFromLabel !== null
-    ? `Big send: goes out over ${duration} from ${scheduledFromLabel}, most engaged guests first.`
-    : `Big send: goes out over ${duration}, most engaged guests first.`;
+  if (scheduledFromLabel !== null) {
+    // The estimate counts from now, so a scheduled send gives how long, not a date.
+    return estimate.eta === null
+      ? `Big send: goes out over the next day or so from ${scheduledFromLabel}, most engaged guests first.`
+      : `Big send: goes out over ${duration} from ${scheduledFromLabel}, most engaged guests first.`;
+  }
+  const finish = formatEtaFinish(estimate.eta, nowMs);
+  if (finish === null) return "Big send: goes out over the next day or so, most engaged guests first.";
+  return finishesToday(estimate.eta, nowMs)
+    ? `Big send: goes out over ${duration}, most engaged guests first.`
+    : `Big send: goes out gradually, finishing by about ${finish}, most engaged guests first.`;
+}
+
+function finishesToday(etaIso: string | null, nowMs: number): boolean {
+  const eta = parseIso(etaIso);
+  return eta !== null && new Date(eta).toDateString() === new Date(nowMs).toDateString();
 }
 
 export interface PacedReviewBlock {
@@ -85,14 +121,30 @@ export function pacedReviewBlock(
   nowMs: number,
 ): PacedReviewBlock | null {
   if (estimate === null || estimate === undefined || !estimate.willPace) return null;
-  const duration = formatPacedDuration(estimate.eta, nowMs);
-  const clock = formatEtaClock(estimate.eta, nowMs);
-  const finish = clock === null ? "" : ` Expected to finish by about ${clock}.`;
+  const finish = formatEtaFinish(estimate.eta, nowMs);
+  const over = finish === null ? "over the next day or so," : `over ${formatPacedDuration(estimate.eta, nowMs)}`;
+  const expected = finish === null ? "" : ` Expected to finish by about ${finish}.`;
   return {
     title: "Big send, sent gradually",
-    body: `This goes out over ${duration} so inboxes keep trusting it. Your most engaged guests get it first.${finish}`,
-    deliveryLabel: clock === null ? "Now, over the next day or so" : `Now, finishing by about ${clock}`,
+    body: `This goes out ${over} so inboxes keep trusting it. Your most engaged guests get it first.${expected}`,
+    deliveryLabel: finish === null ? "Now, over the next day or so" : `Now, finishing by about ${finish}`,
   };
+}
+
+/**
+ * The "Sent" sheet after a send the server will pace: it goes out gradually, and when it
+ * should finish (the composer's estimate). Null for a send that is not paced, which keeps the
+ * sheet's usual "goes out in under a minute".
+ */
+export function pacedSentNote(
+  estimate: EmailPacingEstimate | null | undefined,
+  nowMs: number,
+): string | null {
+  if (estimate === null || estimate === undefined || !estimate.willPace) return null;
+  const finish = formatEtaFinish(estimate.eta, nowMs);
+  return finish === null
+    ? "It goes out gradually over the next day or so, most engaged guests first."
+    : `It goes out gradually, most engaged guests first, finishing by about ${finish}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -118,9 +170,9 @@ export function sendProgressKind(progress: CampaignSendProgress | null | undefin
   return progress.pacedAt !== null ? "finished" : "none";
 }
 
-/** "Sending · 1,240 of 3,800 · done by about 4:10 PM" (list row meta). */
+/** "Sending · 1,240 of 3,800 · done by about 4:10 PM" or "… · done by about Mon, Dec 22" (list row meta). */
 export function sendingMeta(progress: CampaignSendProgress, nowMs: number): string {
-  const clock = formatEtaClock(progress.eta, nowMs);
+  const clock = formatEtaFinish(progress.eta, nowMs);
   const head = `Sending · ${formatCount(progress.sent)} of ${formatCount(progress.total)}`;
   return clock === null
     ? `${head} · the rest over the next day or so`
@@ -139,12 +191,22 @@ export function pausedMetaA11y(name: string, progress: CampaignSendProgress | nu
     : `Paused campaign ${name}, ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
 }
 
+/**
+ * The one word for a cancelled campaign, on every surface (Campaigns list, Overview): a send the
+ * host stopped part-way (stopped_at set) is "Stopped"; one cancelled before it went is "Cancelled".
+ */
+export const STOPPED_LABEL = "Stopped";
+export const CANCELLED_LABEL = "Cancelled";
+export function cancelledCampaignLabel(stoppedAt: string | null | undefined): string {
+  return typeof stoppedAt === "string" && stoppedAt.length > 0 ? STOPPED_LABEL : CANCELLED_LABEL;
+}
+
 /** "Stopped · 900 of 2,400 sent" (list row meta, design 2). `sent` falls back to the row's count. */
 export function stoppedMeta(progress: CampaignSendProgress | null, fallbackSent: number | null = null): string {
   if (progress === null || progress.total <= 0) {
-    return fallbackSent !== null && fallbackSent > 0 ? `Stopped · ${formatCount(fallbackSent)} sent` : "Stopped";
+    return fallbackSent !== null && fallbackSent > 0 ? `${STOPPED_LABEL} · ${formatCount(fallbackSent)} sent` : STOPPED_LABEL;
   }
-  return `Stopped · ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
+  return `${STOPPED_LABEL} · ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
 }
 
 export function stoppedMetaA11y(name: string, progress: CampaignSendProgress | null): string {
@@ -199,7 +261,7 @@ export function reportProgressStatus(
     };
   }
   if (kind === "sending") {
-    const clock = formatEtaClock(progress.eta, nowMs);
+    const clock = formatEtaFinish(progress.eta, nowMs);
     const rest = clock === null ? "the rest over the next day or so" : `the rest by about ${clock}`;
     return {
       headline: "Sending gradually",

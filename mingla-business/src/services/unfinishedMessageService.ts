@@ -151,6 +151,8 @@ export interface UnfinishedMessageResult {
    * the brand). Mingla's server sends the rest on its own; the host does nothing more.
    */
   emailWaiting?: "paced" | "held";
+  /** #4972 — how many people's email waits (queued, or saved while paused). Set with emailWaiting. */
+  emailWaitingCount?: number;
   /**
    * #4962 — the run stopped before trying every part (time ran out): repeat the same request id
    * even when the email waits, so the texts and pushes still go out. Never set on the final result.
@@ -224,7 +226,9 @@ export const parseUnfinishedMessageResult = (data: unknown): UnfinishedMessageRe
     replay: d.replay === true,
     // Older servers answer without `done`: treat that as finished.
     done: d.done !== false,
-    ...(d.emailWaiting === "paced" || d.emailWaiting === "held" ? { emailWaiting: d.emailWaiting } : {}),
+    ...(d.emailWaiting === "paced" || d.emailWaiting === "held"
+      ? { emailWaiting: d.emailWaiting, emailWaitingCount: count(d.emailWaitingCount) }
+      : {}),
     ...(d.moreToSend === true ? { moreToSend: true as const } : {}),
   };
 };

@@ -1869,6 +1869,44 @@ BEGIN
 END;
 $fn$;
 
+-- One owner of "when do N more of this brand's emails finish under its daily allowance": the
+-- room left today, then whole days at the allowance (probation: the floor; otherwise the ramp over
+-- the brand's baseline), each day's share leaving within about 8 hours of the UTC day starting.
+-- eta is null when N fits in today's room. The composer estimate and the campaign progress both
+-- read it, so the two finish dates always agree. Service role only (callers check membership).
+CREATE OR REPLACE FUNCTION public.issue_4962_brand_pacing_finish(p_brand_id uuid, p_count integer)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_day date := (now() AT TIME ZONE 'UTC')::date;
+  v_daily integer;
+  v_used integer;
+  v_room integer;
+  v_days integer;
+  v_probation boolean;
+BEGIN
+  v_probation := EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = p_brand_id AND r.probation_until > now());
+  v_daily := CASE WHEN v_probation
+    THEN ceil(COALESCE((public.issue_4962_setting('pacing_brand_daily_floor')::text)::numeric, 500))::integer
+    ELSE public.issue_4962_ramp_allowance(COALESCE((public.issue_4962_setting('pacing_brand_daily_floor')::text)::numeric, 500),
+           public.issue_4962_baseline('brand', p_brand_id::text, v_day),
+           COALESCE((public.issue_4962_setting('pacing_ramp_factor')::text)::numeric, 1.5)) END;
+  SELECT COALESCE(sum(g.granted), 0) INTO v_used FROM public.email_pacing_grants g
+   WHERE g.day_bucket = v_day AND g.brand_id = p_brand_id AND g.mode = 'on' AND g.enforced;
+  v_room := GREATEST(0, v_daily - v_used);
+  IF COALESCE(p_count, 0) <= v_room THEN
+    RETURN jsonb_build_object('daily', v_daily, 'room', v_room, 'eta', NULL);
+  END IF;
+  v_days := ceil((p_count - v_room)::numeric / GREATEST(v_daily, 1))::integer;
+  RETURN jsonb_build_object('daily', v_daily, 'room', v_room,
+    'eta', public.issue_4962_next_day(now()) + make_interval(days => v_days - 1, hours => 8));
+END;
+$fn$;
+
 CREATE OR REPLACE FUNCTION public.biz_campaign_send_progress_v1(p_campaign_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1887,6 +1925,7 @@ DECLARE
   v_other_waiting integer;
   v_total integer;
   v_eta timestamptz;
+  v_allowance_eta timestamptz;
   v_rate numeric;
 BEGIN
   SELECT * INTO v_c FROM public.marketing_campaigns WHERE id = p_campaign_id;
@@ -1904,7 +1943,9 @@ BEGIN
    WHERE m.campaign_id = p_campaign_id AND m.channel = 'email';
   v_total := v_sent + v_paced + v_held + v_past + COALESCE(v_c.event_started_skipped, 0) + v_stopped + v_other_waiting;
   -- ETA (approximate, labelled "about"): the remaining paced rows at this campaign's observed
-  -- send rate since it was first paced, never earlier than the next paced slot.
+  -- send rate since it was first paced, never earlier than the next paced slot, and never earlier
+  -- than the brand's daily allowance lets them go (issue_4962_brand_pacing_finish, the same owner
+  -- as the composer's estimate: 228 waiting on an allowance of 100 a day finish in days, not hours).
   IF v_paced > 0 THEN
     SELECT min(m.next_attempt_at) INTO v_eta FROM public.marketing_messages m
      WHERE m.campaign_id = p_campaign_id AND m.status = 'deferred' AND m.failure_reason = 'paced';
@@ -1915,6 +1956,10 @@ BEGIN
     END IF;
     IF COALESCE(v_rate, 0) > 0 THEN
       v_eta := GREATEST(COALESCE(v_eta, now()), now() + make_interval(secs => (v_paced / v_rate * 3600)::double precision));
+    END IF;
+    v_allowance_eta := (public.issue_4962_brand_pacing_finish(v_c.brand_id, v_paced)->>'eta')::timestamptz;
+    IF v_allowance_eta IS NOT NULL THEN
+      v_eta := GREATEST(COALESCE(v_eta, v_allowance_eta), v_allowance_eta);
     END IF;
   END IF;
   RETURN jsonb_build_object(
@@ -2028,12 +2073,7 @@ SET search_path = public, pg_temp
 AS $fn$
 DECLARE
   v_uid uuid := auth.uid();
-  v_day date := (now() AT TIME ZONE 'UTC')::date;
-  v_daily integer;
-  v_used integer;
-  v_room integer;
-  v_days integer;
-  v_probation boolean;
+  v_finish jsonb;
 BEGIN
   IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
     RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
@@ -2044,22 +2084,12 @@ BEGIN
   IF public.issue_4962_mode('pacing_mode') <> 'on' THEN
     RETURN jsonb_build_object('will_pace', false, 'sendable_now', p_recipients, 'eta', NULL);
   END IF;
-  v_probation := EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = p_brand_id AND r.probation_until > now());
-  v_daily := CASE WHEN v_probation
-    THEN ceil(COALESCE((public.issue_4962_setting('pacing_brand_daily_floor')::text)::numeric, 500))::integer
-    ELSE public.issue_4962_ramp_allowance(COALESCE((public.issue_4962_setting('pacing_brand_daily_floor')::text)::numeric, 500),
-           public.issue_4962_baseline('brand', p_brand_id::text, v_day),
-           COALESCE((public.issue_4962_setting('pacing_ramp_factor')::text)::numeric, 1.5)) END;
-  SELECT COALESCE(sum(g.granted), 0) INTO v_used FROM public.email_pacing_grants g
-   WHERE g.day_bucket = v_day AND g.brand_id = p_brand_id AND g.mode = 'on' AND g.enforced;
-  v_room := GREATEST(0, v_daily - v_used);
-  IF p_recipients <= v_room THEN
+  v_finish := public.issue_4962_brand_pacing_finish(p_brand_id, p_recipients);
+  IF v_finish->>'eta' IS NULL THEN
     RETURN jsonb_build_object('will_pace', false, 'sendable_now', p_recipients, 'eta', NULL);
   END IF;
-  v_days := ceil((p_recipients - v_room)::numeric / GREATEST(v_daily, 1))::integer;
-  RETURN jsonb_build_object('will_pace', true, 'sendable_now', v_room,
-    -- a day's allowance leaves within about 8 hours of the UTC day starting
-    'eta', public.issue_4962_next_day(now()) + make_interval(days => v_days - 1, hours => 8));
+  RETURN jsonb_build_object('will_pace', true, 'sendable_now', (v_finish->>'room')::integer,
+    'eta', (v_finish->>'eta')::timestamptz);
 END;
 $fn$;
 
@@ -2918,6 +2948,7 @@ BEGIN
     'public.issue_4962_ramp_allowance(numeric, numeric, numeric)', 'public.issue_4962_baseline(text, text, date)',
     'public.issue_4962_next_hour(timestamptz)', 'public.issue_4962_next_day(timestamptz)',
     'public.issue_4962_campaign_event_start(uuid)',
+    'public.issue_4962_brand_pacing_finish(uuid, integer)',
     'public.mkt_pacing_grant_v1(uuid, uuid, text, jsonb, text, text)',
     'public.mkt_pacing_record_v1(text, uuid, text[], text)',
     'public.mkt_pacing_grant_for_emails_v1(uuid, uuid, text, text[], text)',
@@ -3377,5 +3408,161 @@ END;
 $fn$;
 ALTER FUNCTION private.issue_4962_send_reasons(uuid, uuid, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.issue_4962_send_reasons(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- #4972: the event roster (Blast to an event's buyers and guests) reads the same email reasons
+-- as the brand list. Body is 20290304004962's (applied; never edited) plus one branch in each
+-- reason CASE: an address the send's deliverability guard skips reads 'undeliverable' ("Can't
+-- receive email") instead of falling through to 'no_contact' ("no email or phone"). Signature,
+-- grants and return shape unchanged.
+CREATE OR REPLACE FUNCTION public.biz_marketing_event_roster_v1(p_actor_id uuid, p_brand_id uuid, p_event_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_temp'
+AS $function$
+DECLARE v_sources jsonb; v_title text; v_rows jsonb; v_owner uuid;
+BEGIN
+  IF auth.uid() IS DISTINCT FROM p_actor_id
+     OR COALESCE(public.biz_brand_effective_rank(p_brand_id, p_actor_id), -1) < public.biz_role_rank('event_manager') THEN
+    RAISE EXCEPTION 'book_blast_forbidden' USING ERRCODE = '42501';
+  END IF;
+  SELECT e.title INTO v_title FROM public.events e
+   WHERE e.id = p_event_id AND e.brand_id = p_brand_id AND e.deleted_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  v_sources := jsonb_build_array('event:' || p_event_id::text);
+  -- #4962: every team member sees the same lines, judged from the brand owner's
+  -- side (as the brand roster is), never the viewer's own blocks.
+  SELECT b.account_id INTO v_owner FROM public.brands b WHERE b.id = p_brand_id;
+
+  WITH ids AS MATERIALIZED (
+    SELECT i.* FROM public.issue_4273_combined_identities(p_brand_id, v_sources) i
+  ), email AS MATERIALIZED (
+    SELECT d.person_key, bool_or(d.allowed AND d.normalized_contact IS NOT NULL) AS ok,
+      bool_or(NOT d.allowed AND d.normalized_contact IS NOT NULL) AS refused,
+      CASE WHEN bool_or(d.consent_reason = 'ok') THEN 'ok'
+        WHEN bool_or(d.consent_reason = 'withheld') THEN 'withheld'
+        WHEN bool_or(d.consent_reason = 'unsubscribed') THEN 'unsubscribed'
+        WHEN bool_or(d.consent_reason = 'undeliverable') THEN 'undeliverable'
+        ELSE 'no_contact' END AS reason
+      FROM public.issue_4273_decided_people(v_owner, p_brand_id, v_sources, 'email') d
+     GROUP BY d.person_key
+  ), sms AS MATERIALIZED (
+    SELECT d.person_key, bool_or(d.allowed AND d.normalized_contact IS NOT NULL) AS ok,
+      CASE WHEN bool_or(d.consent_reason = 'ok') THEN 'ok'
+        WHEN bool_or(d.consent_reason = 'withheld') THEN 'withheld'
+        WHEN bool_or(d.consent_reason = 'unsubscribed') THEN 'unsubscribed'
+        WHEN bool_or(d.consent_reason = 'undeliverable') THEN 'undeliverable'
+        ELSE 'no_contact' END AS reason
+      FROM public.issue_4273_decided_people(v_owner, p_brand_id, v_sources, 'sms') d
+     GROUP BY d.person_key
+  ), people AS MATERIALIZED (
+    SELECT i.person_key,
+      bool_or(i.subject = 'buyer') AS is_buyer,
+      bool_or(i.subject = 'book') AS is_guest,
+      (array_agg(i.display_name ORDER BY (i.subject = 'book') DESC, i.node)
+        FILTER (WHERE NULLIF(btrim(i.display_name), '') IS NOT NULL))[1] AS name,
+      (array_agg(i.buyer_email ORDER BY i.node) FILTER (WHERE i.buyer_email IS NOT NULL))[1] AS buyer_email,
+      (array_agg(i.brand_person_id ORDER BY i.node) FILTER (WHERE i.brand_person_id IS NOT NULL))[1] AS person_id
+      FROM ids i GROUP BY i.person_key
+  ), shaped AS (
+    SELECT p.person_key AS key, COALESCE(p.name, 'Guest') AS name,
+      CASE WHEN p.is_buyer AND p.is_guest THEN 'both' WHEN p.is_buyer THEN 'buyer' ELSE 'guest' END AS role,
+      COALESCE(p.buyer_email,
+        (SELECT m.normalized_value FROM public.brand_person_contact_methods m
+          WHERE m.brand_person_id = p.person_id AND m.brand_id = p_brand_id
+            AND m.record_state = 'active' AND m.channel = 'email'
+          ORDER BY m.is_primary DESC, m.created_at LIMIT 1)) AS email,
+      (SELECT m.normalized_value FROM public.brand_person_contact_methods m
+        WHERE m.brand_person_id = p.person_id AND m.brand_id = p_brand_id
+          AND m.record_state = 'active' AND m.channel = 'phone'
+        ORDER BY m.is_primary DESC, m.created_at LIMIT 1) AS phone,
+      o.order_count, o.total_spend_minor, o.currency, o.last_purchase_at,
+      (SELECT max(r.created_at) FROM public.event_rsvps r
+         JOIN public.brand_person_source_links l ON l.source_kind = 'event_rsvp' AND l.source_id = r.id
+          AND l.brand_id = p_brand_id AND l.detached_at IS NULL
+        WHERE r.event_id = p_event_id AND l.brand_person_id = p.person_id) AS rsvp_at,
+      COALESCE(e.ok, false) AS email_ok, COALESCE(e.refused, false) AS email_refused,
+      COALESCE(s.ok, false) AS sms_ok, e.reason AS email_reason, s.reason AS sms_reason
+      FROM people p
+      LEFT JOIN email e ON e.person_key = p.person_key
+      LEFT JOIN sms s ON s.person_key = p.person_key
+      LEFT JOIN LATERAL (
+        SELECT count(*)::integer AS order_count, COALESCE(sum(x.total_cents), 0)::bigint AS total_spend_minor,
+          (array_agg(x.currency ORDER BY x.created_at DESC))[1] AS currency,
+          max(COALESCE(x.confirmed_at, x.created_at)) AS last_purchase_at
+          FROM public.orders x
+         WHERE p.is_buyer AND x.event_id = p_event_id AND x.payment_status IN ('paid', 'partial_refund')
+           AND lower(btrim(x.buyer_email)) = p.buyer_email
+      ) o ON true
+    UNION ALL
+    -- Going guests the Book cannot message yet (no live link to an active
+    -- person). #4828: pending only when a real duplicate review is open, adding
+    -- while the Book job still has work queued, otherwise outside the Book.
+    SELECT 'rsvp:' || r.id::text, COALESCE(NULLIF(btrim(r.guest_name), ''), 'Guest'),
+      CASE public.issue_4828_rsvp_book_state(p_brand_id, r.id)
+        WHEN 'review' THEN 'pending' WHEN 'adding' THEN 'adding' ELSE 'outside' END,
+      lower(btrim(r.guest_email)), NULL, NULL, NULL, NULL, NULL, r.created_at, false, false, false, NULL::text, NULL::text
+      FROM public.event_rsvps r
+     WHERE r.event_id = p_event_id AND r.rsvp_status = 'going' AND r.approval_status = 'approved'
+       AND NOT EXISTS (
+         SELECT 1 FROM public.brand_person_source_links l
+           JOIN public.brand_people bp ON bp.id = l.brand_person_id
+          WHERE l.source_kind = 'event_rsvp' AND l.source_id = r.id AND l.brand_id = p_brand_id
+            AND l.detached_at IS NULL AND bp.brand_id = p_brand_id
+            AND bp.record_status = 'active' AND bp.deleted_at IS NULL)
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'key', x.key, 'name', x.name, 'role', x.role, 'email', x.email, 'phone', x.phone,
+    'orderCount', CASE WHEN x.role IN ('buyer', 'both') THEN x.order_count END,
+    'totalSpendMinor', CASE WHEN x.role IN ('buyer', 'both') THEN x.total_spend_minor END,
+    'currency', CASE WHEN x.role IN ('buyer', 'both') THEN x.currency END,
+    'lastAt', CASE WHEN x.role IN ('buyer', 'both') THEN x.last_purchase_at ELSE x.rsvp_at END,
+    'emailOk', x.email_ok, 'emailRefused', x.email_refused, 'smsOk', x.sms_ok,
+    'emailReason', x.email_reason, 'smsReason', x.sms_reason
+  ) ORDER BY CASE WHEN x.role IN ('adding', 'pending', 'outside') THEN 1 ELSE 0 END, x.name, x.key), '[]'::jsonb)
+    INTO v_rows
+  FROM shaped x;
+  RETURN jsonb_build_object('eventTitle', v_title, 'rows', v_rows);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.biz_marketing_event_roster_v1(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.biz_marketing_event_roster_v1(uuid, uuid, uuid) TO authenticated;
+
+-- #4972: the campaign message rows the Host Overview and report count. Body is 20280405004273's
+-- (applied; never edited) plus one pass-through: 'stopped_by_host' (the host stopped the send) is
+-- a campaign-level fact that says nothing about the contact, so it is never masked to
+-- 'not_delivered'. The Overview leaves those rows out of Failed, so a stopped send never reads as
+-- failures. Signature, grants and return shape unchanged (CREATE OR REPLACE).
+CREATE OR REPLACE FUNCTION public.biz_marketing_campaign_messages_v1(
+  p_campaign_ids uuid[], p_since timestamptz DEFAULT NULL, p_from integer DEFAULT 0,
+  p_limit integer DEFAULT 500, p_newest_first boolean DEFAULT false
+) RETURNS TABLE(
+  id uuid, recipient_email text, status text, sent_at timestamptz, click_count integer,
+  failure_reason text, delivered_at timestamptz, opened_at timestamptz,
+  delivery_tracking_eligible_at timestamptz, open_tracking_eligible_at timestamptz
+)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT m.id,
+    CASE WHEN v.ok THEN m.recipient_email END,
+    m.status::text, m.sent_at, m.click_count,
+    CASE WHEN v.ok OR m.failure_reason IS NULL OR m.failure_reason = 'stopped_by_host' THEN m.failure_reason
+         ELSE 'not_delivered' END,
+    m.delivered_at, m.opened_at, m.delivery_tracking_eligible_at, m.open_tracking_eligible_at
+  FROM public.marketing_messages m
+  JOIN public.marketing_campaigns c ON c.id = m.campaign_id
+  CROSS JOIN LATERAL (SELECT public.issue_4273_host_may_read_message_contact(
+    m.campaign_id, m.recipient_phone, m.recipient_email) AS ok) v
+  WHERE m.campaign_id = ANY(p_campaign_ids)
+    AND (c.account_id = auth.uid() OR public.mkt_brand_min_rank(c.brand_id, 'brand_member'))
+    AND (p_since IS NULL OR m.created_at >= p_since)
+  ORDER BY
+    CASE WHEN p_newest_first THEN m.sent_at END DESC NULLS LAST,
+    m.id
+  OFFSET GREATEST(COALESCE(p_from, 0), 0)
+  LIMIT LEAST(GREATEST(COALESCE(p_limit, 500), 1), 500)
+$fn$;
 
 COMMIT;

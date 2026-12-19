@@ -11,6 +11,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, space, type } from "../../constants/designSystem";
 import { Icon, type IconName } from "../ui/Icon";
+import { CANCELLED_LABEL, cancelledCampaignLabel } from "../../features/marketing/deliverabilityCopy";
 import type {
   CampaignStatus,
   MarketingOverviewRecentCampaign,
@@ -28,7 +29,8 @@ const STATUS_VISUAL: Record<CampaignStatus, StatusVisual> = {
   failed: { icon: "close", color: color.warning, label: "Failed" },
   draft: { icon: "edit", color: color.text3, label: "Draft" },
   sending: { icon: "send", color: color.text2, label: "Sending" },
-  cancelled: { icon: "close", color: color.text3, label: "Cancelled" },
+  // #4972: the label comes from cancelledCampaignLabel (Stopped vs Cancelled), as on Campaigns.
+  cancelled: { icon: "close", color: color.text3, label: CANCELLED_LABEL },
 };
 
 function formatRelative(iso: string | null, fallbackIso: string | null): string {
@@ -73,7 +75,9 @@ export const OverviewRecentCampaignRow: React.FC<OverviewRecentCampaignRowProps>
     campaign.status === "scheduled" ? campaign.scheduled_for : campaign.sent_at;
   const relative = formatRelative(dateIso, campaign.created_at);
 
-  const metaSegments: string[] = [visual.label];
+  const statusLabel =
+    campaign.status === "cancelled" ? cancelledCampaignLabel(campaign.stopped_at) : visual.label;
+  const metaSegments: string[] = [statusLabel];
   if (campaign.recipient_count !== null && campaign.recipient_count > 0) {
     metaSegments.push(
       `${campaign.recipient_count} recipient${campaign.recipient_count === 1 ? "" : "s"}`,
@@ -95,12 +99,9 @@ export const OverviewRecentCampaignRow: React.FC<OverviewRecentCampaignRowProps>
           <Icon name={visual.icon} size={18} color={visual.color} />
         </View>
         <View style={styles.textCol}>
-          <Text style={styles.title} numberOfLines={1}>
-            {campaign.name}
-          </Text>
-          <Text style={styles.meta} numberOfLines={1}>
-            {metaText}
-          </Text>
+          {/* #4972: names and meta wrap; nothing is ellipsised. */}
+          <Text style={styles.title}>{campaign.name}</Text>
+          <Text style={styles.meta}>{metaText}</Text>
         </View>
         <Icon name="chevR" size={16} color={color.text3} />
       </Pressable>
@@ -129,6 +130,7 @@ const styles = StyleSheet.create({
   },
   textCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   title: {

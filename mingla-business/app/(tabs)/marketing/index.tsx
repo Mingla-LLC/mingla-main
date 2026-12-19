@@ -32,6 +32,7 @@ import { OverviewRecentCampaignRow } from "../../../src/components/marketing/Ove
 import { color, radius, space, type } from "../../../src/constants/designSystem";
 import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { useMarketingOverview } from "../../../src/hooks/marketing/useMarketingOverview";
+import { failedPercent } from "../../../src/services/marketing/marketingOverviewService";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
 import { BrandEmailHealthBanner } from "../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
 import { OPENS_NOTE, openedA11y } from "../../../src/features/marketing/deliverabilityCopy";
@@ -166,7 +167,8 @@ export default function MarketingOverviewRoute(): React.ReactElement {
       ? (snap.funnel.opened / snap.funnel.trackedDelivered) * 100
       : undefined;
   const clickedPct = sent > 0 ? (snap.funnel.clicked / sent) * 100 : undefined;
-  const failedPct = sent > 0 ? (snap.funnel.failed / sent) * 100 : undefined;
+  // #4972 — of sent + failed (never above 100%); host-stopped rows are not failures.
+  const failedPct = failedPercent(snap.funnel);
 
   const isEmpty =
     snap.campaigns_sent_count === 0 && snap.recent_campaigns.length === 0;

@@ -24,7 +24,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { campaignFailureCopy } from "../../features/marketing/campaignFailureCopy";
 import { pacingColumnsOf } from "../../services/marketing/emailDeliverabilityService";
 import { CampaignSendingMeta } from "./deliverability/CampaignSendingMeta";
-import { STOP_ROW_ACTION, stoppedMeta } from "../../features/marketing/deliverabilityCopy";
+import { CANCELLED_LABEL, STOP_ROW_ACTION, stoppedMeta } from "../../features/marketing/deliverabilityCopy";
 import {
   LIST_METHOD_LABEL,
   type CampaignListGroup,
@@ -209,7 +209,7 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
             {stoppedMeta(null, stoppedEmail.recipient_count ?? null)}
           </Text>
         ) : (
-          <Text style={styles.metaText}>Cancelled</Text>
+          <Text style={styles.metaText}>{CANCELLED_LABEL}</Text>
         );
     }
   };
@@ -321,7 +321,8 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
         />
       </View>
       <View style={styles.body}>
-        <Text style={styles.name} numberOfLines={1}>{campaign.name}</Text>
+        {/* #4972: a long name wraps; nothing is ellipsised. */}
+        <Text style={styles.name}>{campaign.name}</Text>
         {renderMeta()}
         {group.channels.length >= 2 ? (
           <View

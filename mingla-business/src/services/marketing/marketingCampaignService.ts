@@ -380,47 +380,26 @@ export async function deleteDraft(
  * member, so brand + RLS returns exactly the rows this caller may see —
  * and keeping the account filter is precisely what hid teammates' work.
  */
-/** The campaign list's columns before #4962 (a database without its migration yet). */
-const LIST_CAMPAIGN_COLUMNS_BASE =
-  // #4541 R4.3: failure_reason says "Not sent: form closed" on the card.
-  "id, account_id, brand_id, audience_id, template_id, name, channel, channel_payload, campaign_group_id, status, scheduled_for, sent_at, recipient_count, failure_reason, created_at, updated_at";
-/** #4962: paced_at / held_at say it is going out gradually or is paused; stopped_at says the host stopped the rest of it. */
-const LIST_CAMPAIGN_COLUMNS = `${LIST_CAMPAIGN_COLUMNS_BASE}, paced_at, held_at, stopped_at`;
-
-/**
- * #4962 — PostgREST's answer when a selected column does not exist (42703 from Postgres, or
- * PGRST204 from the schema cache): Host web shipped before the deliverability migration.
- */
-export function isMissingColumnError(error: unknown): boolean {
-  if (error === null || typeof error !== "object") return false;
-  const e = error as { code?: unknown; message?: unknown };
-  return e.code === "42703" || e.code === "PGRST204" ||
-    (typeof e.message === "string" && /column .* does not exist/i.test(e.message));
-}
-
 export async function listCampaigns(input: {
   brand_id: string;
   status?: CampaignStatus;
   limit?: number;
 }): Promise<MarketingCampaignRow[]> {
   assertUuid(input.brand_id, "listCampaigns.brand_id");
-  const run = (columns: string) => {
-    let query = supabase
-      .from("marketing_campaigns")
-      .select(columns)
-      .eq("brand_id", input.brand_id)
-      .order("created_at", { ascending: false })
-      .limit(input.limit ?? 100);
-    if (input.status !== undefined) query = query.eq("status", input.status);
-    return query;
-  };
-  let { data, error } = await run(LIST_CAMPAIGN_COLUMNS);
-  if (error && isMissingColumnError(error)) {
-    // The list must never break for every host because web shipped first: read today's columns
-    // (no paced / paused / stopped state until the migration lands) and say so in the log.
-    console.warn("[marketingCampaignService] listCampaigns: deliverability columns missing; reading the base columns");
-    ({ data, error } = await run(LIST_CAMPAIGN_COLUMNS_BASE));
-  }
+  let query = supabase
+    .from("marketing_campaigns")
+    .select(
+      // #4541 R4.3: failure_reason says "Not sent: form closed" on the card.
+      // #4962: paced_at / held_at say it is going out gradually or is paused;
+      // stopped_at says the host stopped the rest of it. The deliverability
+      // migration ships before this code, so these columns always exist.
+      "id, account_id, brand_id, audience_id, template_id, name, channel, channel_payload, campaign_group_id, status, scheduled_for, sent_at, recipient_count, failure_reason, created_at, updated_at, paced_at, held_at, stopped_at",
+    )
+    .eq("brand_id", input.brand_id)
+    .order("created_at", { ascending: false })
+    .limit(input.limit ?? 100);
+  if (input.status !== undefined) query = query.eq("status", input.status);
+  const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as unknown as MarketingCampaignRow[];
 }

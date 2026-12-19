@@ -8,12 +8,14 @@ import {
   WARNING_BODY,
   WARNING_TIPS,
   formatEtaClock,
+  formatEtaFinish,
   formatPacedDuration,
   holdTitle,
   listHealthExplainer,
   listHealthGroupLabel,
   pacedFooterCaption,
   pacedReviewBlock,
+  pacedSentNote,
   pausedMeta,
   progressFraction,
   reportExtraCells,
@@ -50,13 +52,22 @@ const progress = (over: Partial<CampaignSendProgress> = {}): CampaignSendProgres
 });
 
 describe("duration words", () => {
-  it("minutes, hours, then 'the next day or so'", () => {
+  it("minutes, hours, days; 'the next day or so' only without an estimate", () => {
     expect(formatPacedDuration(at("13:40"), NOW)).toBe("about 40 minutes");
     expect(formatPacedDuration(at("13:03"), NOW)).toBe("about 5 minutes");
     expect(formatPacedDuration(at("16:00"), NOW)).toBe("about 3 hours");
     expect(formatPacedDuration(at("14:00"), NOW)).toBe("about 1 hour");
-    expect(formatPacedDuration(at("08:00", "2026-12-20"), NOW)).toBe("over the next day or so");
+    expect(formatPacedDuration(at("08:00", "2026-12-20"), NOW)).toBe("about a day");
+    expect(formatPacedDuration(at("08:00", "2026-12-22"), NOW)).toBe("about 3 days");
     expect(formatPacedDuration(null, NOW)).toBe("over the next day or so");
+  });
+  it("a paced finish is a clock today and a day (no clock) another day", () => {
+    expect(formatEtaFinish(at("16:10"), NOW)).toMatch(/4:10/);
+    const later = formatEtaFinish(at("08:00", "2026-12-22"), NOW);
+    expect(later).toMatch(/Tue/);
+    expect(later).toMatch(/Dec 22|22 Dec/);
+    expect(later).not.toMatch(/:/);
+    expect(formatEtaFinish(null, NOW)).toBeNull();
   });
   it("a clock for today, a date for another day, nothing without an estimate", () => {
     expect(formatEtaClock(at("16:10"), NOW)).toMatch(/4:10/);
@@ -73,6 +84,34 @@ describe("1 · a big send says how it will go out, once", () => {
     expect(pacedFooterCaption({ willPace: false, sendableNow: 214, eta: null }, NOW)).toBeNull();
     expect(pacedFooterCaption(undefined, NOW)).toBeNull();
     expect(pacedFooterCaption(null, NOW)).toBeNull();
+  });
+  it("#4972 a send that runs into another day names the same finish day as the Ready to send block", () => {
+    const long = { willPace: true, sendableNow: 100, eta: at("08:00", "2026-12-22") };
+    const caption = pacedFooterCaption(long, NOW);
+    const block = pacedReviewBlock(long, NOW);
+    expect(caption).toMatch(/^Big send: goes out gradually, finishing by about Tue.*22.*, most engaged guests first\.$/);
+    expect(caption).not.toMatch(/next day or so/);
+    const finish = formatEtaFinish(long.eta, NOW) as string;
+    expect(caption).toContain(finish);
+    expect(block?.deliveryLabel).toBe(`Now, finishing by about ${finish}`);
+    expect(block?.body).toBe(
+      `This goes out over about 3 days so inboxes keep trusting it. Your most engaged guests get it first. Expected to finish by about ${finish}.`,
+    );
+  });
+  it("no estimate never reads 'over over'", () => {
+    const none = { willPace: true, sendableNow: 100, eta: null };
+    expect(pacedFooterCaption(none, NOW)).toBe("Big send: goes out over the next day or so, most engaged guests first.");
+    expect(pacedReviewBlock(none, NOW)?.body).toBe(
+      "This goes out over the next day or so, so inboxes keep trusting it. Your most engaged guests get it first.",
+    );
+  });
+  it("#4972 the Sent sheet says a paced send goes out gradually and when it finishes", () => {
+    const long = { willPace: true, sendableNow: 100, eta: at("08:00", "2026-12-22") };
+    expect(pacedSentNote(long, NOW)).toBe(
+      `It goes out gradually, most engaged guests first, finishing by about ${formatEtaFinish(long.eta, NOW)}.`,
+    );
+    expect(pacedSentNote({ willPace: false, sendableNow: 5, eta: null }, NOW)).toBeNull();
+    expect(pacedSentNote(undefined, NOW)).toBeNull();
   });
   it("a scheduled send names when it starts", () => {
     expect(pacedFooterCaption(paced, NOW, "Fri 10:00 AM")).toBe(
@@ -105,6 +144,10 @@ describe("2 · honest progress", () => {
     expect(line).toMatch(/^Sending · 1,240 of 3,800 · done by about 4:10/);
     expect(line).not.toMatch(/Scheduled/);
     expect(sendingMeta(progress({ eta: null }), NOW)).toBe("Sending · 1,240 of 3,800 · the rest over the next day or so");
+    // #4972: a send held to a daily allowance finishes on another day; never a bare time.
+    const days = sendingMeta(progress({ eta: at("08:00", "2026-12-22") }), NOW);
+    expect(days).toBe(`Sending · 1,240 of 3,800 · done by about ${formatEtaFinish(at("08:00", "2026-12-22"), NOW)}`);
+    expect(days).toMatch(/Tue/);
   });
   it("paused lines", () => {
     expect(pausedMeta(null)).toBe("Paused · sends when the review is done");

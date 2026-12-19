@@ -110,4 +110,18 @@ describe("#4962 the lists carry the reasons", () => {
     expect(rows[0].consent).toMatchObject({ unsubscribed_brand_scope: false, email_reason: "withheld", sms_reason: "no_contact" });
     expect(buyerRowConsentLine(rows[0]).text).toBe("said no to marketing");
   });
+
+  test("#4972 event roster: a bounced buyer reads can't receive email, never no email or phone", async () => {
+    rpc.mockResolvedValueOnce({
+      data: { eventTitle: "Night", rows: [
+        { key: "buyer:b", name: "Ann", role: "buyer", email: "ann@example.test", phone: null, orderCount: 1,
+          totalSpendMinor: 1000, currency: "USD", lastAt: null, emailOk: false, emailRefused: true, smsOk: false,
+          emailReason: "undeliverable", smsReason: "no_contact" },
+      ] },
+      error: null,
+    });
+    const rows = await getEventRoster({ actor_id: BRAND, brand_id: BRAND, event_id: BRAND });
+    expect(rows[0].consent).toMatchObject({ email_reason: "undeliverable", sms_reason: "no_contact" });
+    expect(buyerRowConsentLine(rows[0]).text).toBe("can't receive email");
+  });
 });

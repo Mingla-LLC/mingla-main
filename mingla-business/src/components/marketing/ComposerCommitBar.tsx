@@ -129,8 +129,6 @@ export interface ComposerCommitBarProps {
    * reason always wins. Read as part of the Send button's hint.
    */
   infoCaption?: string | null;
-  /** #4962 — the compact pause banner, rendered above the caption. */
-  topSlot?: React.ReactNode;
 }
 
 export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
@@ -145,7 +143,6 @@ export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
   blockedReason,
   submitting,
   infoCaption = null,
-  topSlot = null,
 }) => {
   const insets = useSafeAreaInsets();
   const { isWideDesktop } = useResponsiveLayout();
@@ -222,8 +219,6 @@ export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
       ) : (
         <View style={styles.topHighlight} pointerEvents="none" />
       )}
-
-      {topSlot !== null && !busy ? <View style={styles.topSlot}>{topSlot}</View> : null}
 
       {caption !== null ? (
         <Text style={styles.caption} testID="composer-commit-bar-caption">
@@ -396,7 +391,6 @@ const styles = StyleSheet.create({
     width: "40%",
     backgroundColor: color.accent,
   },
-  topSlot: { marginBottom: space[2] },
   infoRow: {
     flexDirection: "row",
     alignItems: "center",

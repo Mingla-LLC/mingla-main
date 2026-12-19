@@ -35,6 +35,7 @@ import { PersonEmailStatusNote } from "../deliverability/PersonEmailStatusNote";
 import { SendProgressBar } from "../deliverability/SendProgressBar";
 import { PacedSendReviewBlock } from "../deliverability/PacedSendReviewBlock";
 import { CampaignCard } from "../CampaignCard";
+import { OverviewRecentCampaignRow } from "../OverviewRecentCampaignRow";
 import { OverviewMetricCard } from "../OverviewMetricCard";
 import { EmailPreviewPane } from "../EmailPreviewPane";
 import { color } from "../../../constants/designSystem";
@@ -139,10 +140,12 @@ describe("3 · the warning and the pause", () => {
     expect(words).toContain("Contact support");
   });
 
-  it("every control is one line", () => {
+  it("#4972 a control label is never clamped: it wraps inside the card instead of ellipsising", () => {
     const tree = mount(<EmailHealthBanner health={HELD} brandName="Harmattan Club" onContactSupport={jest.fn()} />);
     const label = tree.root.findAll((n: any) => n.type === "Text" && text(n.props.children) === "Contact support")[0];
-    expect(label.props.numberOfLines).toBe(1);
+    expect(label.props.numberOfLines).toBeUndefined();
+    const button = find(tree, "email-health-banner-contact-support")[0];
+    expect(flat(button.props.style).maxWidth).toBe("100%");
   });
 });
 
@@ -353,6 +356,34 @@ describe("D13 · clicks lead the funnel", () => {
   });
 });
 
+describe("#4972 Overview says Stopped like Campaigns, and nothing is ellipsised", () => {
+  const recent = (over: Record<string, unknown> = {}) => ({
+    id: "00000000-0000-4000-8000-0000000000c9", name: "Rooftop Sessions is back for one more night", status: "cancelled" as const,
+    sent_at: null, scheduled_for: null, recipient_count: 100, created_at: "2026-12-19T10:00:00Z", stopped_at: "2026-12-19T12:00:00Z",
+    ...over,
+  });
+  it("a stopped send reads Stopped; one cancelled before it went reads Cancelled", () => {
+    const stopped = mount(<OverviewRecentCampaignRow campaign={recent()} onPress={jest.fn()} />);
+    expect(text(stopped.toJSON())).toMatch(/Stopped · 100 recipients/);
+    expect(text(stopped.toJSON())).not.toContain("Cancelled");
+    const cancelled = mount(<OverviewRecentCampaignRow campaign={recent({ stopped_at: null })} onPress={jest.fn()} />);
+    expect(text(cancelled.toJSON())).toMatch(/Cancelled · 100 recipients/);
+  });
+  it("no Text in the row or a campaign card is clamped to one line", () => {
+    const row = mount(<OverviewRecentCampaignRow campaign={recent()} onPress={jest.fn()} />);
+    expect(row.root.findAll((n: any) => n.type === "Text" && n.props.numberOfLines !== undefined)).toHaveLength(0);
+  });
+  it("the Overview way cards stack before the title runs out of room; titles and names are never clamped", () => {
+    const src = (rel: string) => readFileSync(path.resolve(__dirname, "..", rel), "utf8");
+    const overview = src("BlastPromotionOverview.tsx");
+    const min = Number(/WAY_CELL_MIN_WIDTH = (\d+)/.exec(overview)?.[1]);
+    expect(min).toBeGreaterThanOrEqual(320);
+    expect(overview).toMatch(/minWidth: WAY_CELL_MIN_WIDTH/);
+    expect(overview).not.toMatch(/styles\.wayTitle\} numberOfLines/);
+    expect(src("CampaignCard.tsx")).not.toMatch(/styles\.name\} numberOfLines/);
+  });
+});
+
 describe("the composer preview's From", () => {
   it("the server's address sits quietly under the brand name; none means the name alone", () => {
     const withAddress = mount(
@@ -372,12 +403,33 @@ describe("the wiring is in the shipped files", () => {
     const composer = read("app/(tabs)/marketing/campaigns/compose.tsx");
     expect(composer).toMatch(/infoCaption=\{pacedCaptionText\}/);
     expect(composer).toMatch(/<BrandEmailHealthBanner[^>]*compact/);
+    // #4972: the pause banner is in normal flow ABOVE the editor (it pushes it down), never inside
+    // the Send bar where it grew over the formatting toolbar.
+    const banner = composer.indexOf('testID="composer-held-banner-slot"');
+    expect(banner).toBeGreaterThan(-1);
+    expect(composer.indexOf("<ComposerV2Editor", banner)).toBeGreaterThan(banner);
+    expect(composer).not.toMatch(/topSlot=/);
+    expect(read("src/components/marketing/ComposerCommitBar.tsx")).not.toMatch(/topSlot/);
+    // #4972: the paced Sent sheet and the estimate's focus refetch are wired.
+    expect(composer).toMatch(/pacedNote=\{sentPacedNote\}/);
+    expect(composer).toMatch(/addListener\("focus" as never, \(\) => refetchPacingEstimate\(\)\)/);
     expect(composer).toMatch(/pacedBlock=\{pacedBlock\}/);
     // Option A (U1): Send is never blocked by the pause.
     expect(composer).not.toMatch(/commitDisabled=\{[^}]*composerHeld/);
     const bar = read("src/components/marketing/ComposerCommitBar.tsx");
     expect(bar).toMatch(/composer-commit-bar-info/);
     expect(bar).toMatch(/infoCaption/);
+  });
+  it("#4972 People: a block's count sits under its title, never beside it", () => {
+    const prim = read("src/components/people/PeoplePrimitives.tsx");
+    const head = prim.slice(prim.indexOf("export function PeopleBlock"), prim.indexOf("export function DependencyStatus"));
+    // The count Text is inside headerCopy (before headerCopy's closing tag), not a sibling of it.
+    const copyStart = head.indexOf("style={styles.headerCopy}");
+    const countAt = head.indexOf("style={styles.count}");
+    const copyEnd = head.indexOf("</View></View>{children}");
+    expect(copyStart).toBeGreaterThan(-1);
+    expect(countAt).toBeGreaterThan(copyStart);
+    expect(copyEnd).toBeGreaterThan(countAt);
   });
   it("Campaigns, Marketing home and People mount their pieces", () => {
     expect(read("app/(tabs)/marketing/campaigns/index.tsx")).toMatch(/<BrandEmailHealthBanner/);

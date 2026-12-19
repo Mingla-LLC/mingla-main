@@ -379,6 +379,12 @@ export interface UnfinishedSendResult {
   /** #4962 — the email campaign is waiting (held for review, or paced) and was not finalized. */
   emailWaiting?: "held" | "paced";
   /**
+   * #4972 — how many people's email waits (queued by pacing, or saved while the brand's emails are
+   * held), so the result can say "Emails queued for 228" instead of "Nobody was messaged". Set
+   * whenever emailWaiting is.
+   */
+  emailWaitingCount?: number;
+  /**
    * #4962 — this run stopped before every part was tried (time budget, or recipients unreadable).
    * The client keeps repeating the same request id while this is true, even when the email waits:
    * only the waiting email is the server's to resume; texts and pushes are not.
@@ -431,6 +437,15 @@ export async function runUnfinishedSend(
     result.dropped += 1;
     result.droppedReasons[reason] = (result.droppedReasons[reason] ?? 0) + 1;
   };
+  const wait = (kind: "held" | "paced", people: number): void => {
+    // A hold outranks pacing in the answer (the host is told it is paused).
+    result.emailWaiting = result.emailWaiting === "held" ? "held" : kind;
+    result.emailWaitingCount = (result.emailWaitingCount ?? 0) + people;
+  };
+  const startedAlready = (person: UnfinishedRecipient): boolean => {
+    const start = person.startsAt === null ? NaN : Date.parse(person.startsAt);
+    return Number.isFinite(start) && start <= deps.now();
+  };
   // Push first, then email, then SMS: the order of the best method. Only campaigns still sending
   // (a replay of a finished group sends nothing and reports its totals).
   const campaigns = [...group.campaigns]
@@ -441,6 +456,11 @@ export async function runUnfinishedSend(
     // #4962 — someone in this campaign waited for pacing: it is continued (by the server), not
     // finalized. The earliest slot any page's grant named is when the cron picks it up again.
     let pacedSomeone = false;
+    let pacedCount = 0;
+    // #4972 — people whose email would wait but whose event has already started: a later send is
+    // no use to them (their Finish booking link never outlives the start), so they are counted
+    // now as "not sent: the event had started", never reported as going out gradually.
+    let startedCut = 0;
     let pacedNextAt: string | null = null;
     const isoIn = (ms: number): string => new Date(deps.now() + ms).toISOString();
     for (;;) {
@@ -501,15 +521,44 @@ export async function runUnfinishedSend(
           if (gate.stop !== null) {
             // Held, or the gate is unreadable: nothing more from this campaign now; it waits and the
             // minute cron resumes it (a hold is checked again hourly, an unreadable gate in 5 min).
+            // Every email person still to go is counted (this page and the rest) for the answer.
+            let waiting = 0;
+            let rest: UnfinishedRecipient[] = page;
+            let more = true;
+            while (more) {
+              for (const person of rest) {
+                after = person.unfinishedId;
+                if (person.channel !== "email" || person.email === null) continue;
+                if (startedAlready(person)) {
+                  // #4972 — a saved email would only go after the start: not sent, said now.
+                  startedCut += 1;
+                  drop("event_started");
+                } else {
+                  waiting += 1;
+                }
+              }
+              more = rest.length >= pageSize && !outOfTime();
+              if (more) {
+                rest = await deps.recipients(campaign.id, after, pageSize).catch(() => []);
+                more = rest.length > 0;
+              }
+            }
+            if (waiting === 0 && !pacedSomeone) {
+              // Everyone left was cut by the event start: nothing waits; close it.
+              await deps.emailWait?.(campaign.id, "done", null, startedCut);
+              await deps.finalize(campaign.id);
+              continue campaignLoop;
+            }
             result.done = false;
-            result.emailWaiting = gate.stop === "held" ? "held" : "paced";
+            // Earlier pages' paced people wait with them (this run ends the campaign here).
+            wait(gate.stop === "held" ? "held" : "paced", waiting + pacedCount);
             await deps.emailWait?.(
               campaign.id,
               gate.stop === "held" ? "held" : "retry",
               gate.stop === "held"
                 ? (gate.nextAt ?? isoIn(UNFINISHED_HELD_RECHECK_MS))
                 : isoIn(UNFINISHED_GATE_RETRY_MS),
-              0,
+              startedCut,
             );
             continue campaignLoop;
           }
@@ -538,9 +587,16 @@ export async function runUnfinishedSend(
             continue;
           }
           if (gate.allowed !== null && !gate.allowed.has(person.email.toLowerCase().trim())) {
+            if (startedAlready(person)) {
+              // #4972 — the event has started: waiting would never reach them. Said at once.
+              startedCut += 1;
+              drop("event_started");
+              continue;
+            }
             // Queue, never refuse: this person waits for a later run (same request id); not in the
             // ledger, so the repeat picks them up.
             pacedSomeone = true;
+            pacedCount += 1;
             continue;
           }
         }
@@ -637,10 +693,12 @@ export async function runUnfinishedSend(
     }
     if (pacedSomeone) {
       result.done = false;
-      result.emailWaiting = result.emailWaiting ?? "paced";
-      await deps.emailWait?.(campaign.id, "paced", pacedNextAt ?? isoIn(UNFINISHED_PACED_FALLBACK_MS), 0);
+      wait("paced", pacedCount);
+      await deps.emailWait?.(campaign.id, "paced", pacedNextAt ?? isoIn(UNFINISHED_PACED_FALLBACK_MS), startedCut);
       continue;
     }
+    // #4972 — the ones the event start cut are recorded on the campaign (its report shows them).
+    if (startedCut > 0) await deps.emailWait?.(campaign.id, "done", null, startedCut);
     // Everyone this campaign can reach was tried: close it.
     await deps.finalize(campaign.id);
   }

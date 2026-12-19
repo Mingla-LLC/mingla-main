@@ -66,9 +66,14 @@ const ACCEPTED: ReadonlySet<string> = new Set([
 // by marketingOverviewService.test.ts. That rule is not part of this issue and
 // widening it here would be scope creep with its own blast radius.
 
+/** #4962 — a waiting recipient the host stopped (biz_campaign_stop_sending_v1). */
+export const STOPPED_BY_HOST = "stopped_by_host";
+
 export interface FunnelRow {
   id?: string;
   status: MessageStatus;
+  /** #4972: 'stopped_by_host' rows were stopped by the host, not failures. */
+  failure_reason?: string | null;
   delivered_at?: string | null;
   opened_at?: string | null;
   delivery_tracking_eligible_at?: string | null;
@@ -105,7 +110,11 @@ export function rollupFunnel(
       trackedDelivered += 1;
       if (row.opened_at != null) opened += 1;
     }
-    if (row.status === "failed" || row.status === "bounced") failed += 1;
+    // #4972: a recipient the host stopped (Stop sending) was never attempted;
+    // it is not a failure, so it is left out of Failed and its denominator.
+    if (row.status === "bounced" || (row.status === "failed" && row.failure_reason !== STOPPED_BY_HOST)) {
+      failed += 1;
+    }
   }
   return {
     sent,
@@ -121,6 +130,17 @@ export function rollupFunnel(
     deliveryHealthy: health.delivery_healthy,
     openHealthy: health.open_healthy,
   };
+}
+
+/**
+ * #4972 — Failed as a share of the emails Mingla tried to send (accepted + failed), so it can
+ * never pass 100%. `sent` counts accepted rows only, and a failed row is never accepted, so
+ * dividing failed by sent read "Failed 228 · 228%" after a stopped send. Undefined when nothing
+ * was attempted.
+ */
+export function failedPercent(funnel: Pick<MarketingOverviewFunnel, "sent" | "failed">): number | undefined {
+  const attempted = funnel.sent + funnel.failed;
+  return attempted > 0 ? (funnel.failed / attempted) * 100 : undefined;
 }
 
 async function loadWindowCampaigns(
@@ -263,7 +283,8 @@ export async function getMarketingOverview(
     supabase
       .from("marketing_campaigns")
       .select(
-        "id, name, status, sent_at, scheduled_for, recipient_count, created_at",
+        // #4972: stopped_at names a host-stopped send "Stopped", as the Campaigns list does.
+        "id, name, status, sent_at, scheduled_for, recipient_count, created_at, stopped_at",
       )
       .eq("brand_id", input.brand_id)
       .order("sent_at", { ascending: false, nullsFirst: false })

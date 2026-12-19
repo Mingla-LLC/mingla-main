@@ -7,6 +7,7 @@
  * exactly as it did before this feature. None of these ever blocks a send.
  */
 
+import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useAuth } from "../../context/AuthContext";
@@ -112,12 +113,19 @@ export function useBrandPeopleEmailStatus(
   return { data: query.data };
 }
 
+/**
+ * The composer's estimate is cheap and its inputs move (today's room shrinks as other sends go,
+ * staff can change the allowance): re-read it on every composer mount, when the app comes back,
+ * and after this long. The recipient count is part of the key, so a new count reads afresh.
+ */
+export const PACING_ESTIMATE_STALE_MS = 15 * 1000;
+
 /** Will a send of this size go out gradually, and about when would it finish. */
 export function useEmailPacingEstimate(
   brandId: string | null | undefined,
   recipients: number | null | undefined,
   active: boolean,
-): { data: EmailPacingEstimate | undefined } {
+): { data: EmailPacingEstimate | undefined; refetch: () => void } {
   const { isAuthReady } = useAuth();
   const count = typeof recipients === "number" && Number.isFinite(recipients) ? Math.max(0, Math.floor(recipients)) : 0;
   const enabled = active && isAuthReady && isId(brandId) && count > 0;
@@ -125,10 +133,16 @@ export function useEmailPacingEstimate(
     queryKey: enabled ? deliverabilityKeys.pacingEstimate(brandId as string, count) : deliverabilityKeys.all,
     queryFn: () => getEmailPacingEstimate(brandId as string, count),
     enabled,
-    staleTime: HEALTH_STALE_MS,
+    staleTime: PACING_ESTIMATE_STALE_MS,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     retry: false,
   });
-  return { data: query.data };
+  const { refetch } = query;
+  const refetchIfEnabled = useCallback(() => {
+    if (enabled) void refetch();
+  }, [enabled, refetch]);
+  return { data: query.data, refetch: refetchIfEnabled };
 }
 
 /**
