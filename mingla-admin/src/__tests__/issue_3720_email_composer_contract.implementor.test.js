@@ -51,7 +51,9 @@ describe("#3720 exact Admin email composer contract", () => {
     assert.match(COMPOSER, /admin-email-assets/);
     assert.match(COMPOSER, /image\/gif/);
     assert.match(COMPOSER, /Add divider/);
-    assert.match(COMPOSER, /overflow-x-auto/);
+    // [TEST-MOD-APPROVED #4959] retest item 5: the toolbar no longer scrolls sideways (it hid Divider and Blog post in
+    // a narrow "Both" column); below 620px the insert tools fold into a More menu, so every tool stays reachable.
+    assert.match(COMPOSER, /@\[620px\]\/emailtools:hidden" data-email-more-tools/);
   });
 
   it("uses the canonical centered Mingla email wordmark in the local preview", () => {

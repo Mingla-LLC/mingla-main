@@ -19,7 +19,7 @@
 //         "blank"). With `fallbacks`, a click on a chip sets the words used when it is blank ({first_name|there}).
 // Ref:   flush(doc) -> the document with the focused block's live HTML.
 import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
-import { AlignLeft, Bold, FileImage, Heading2, Image as ImageIcon, Italic, Link, List, ListOrdered, Lock, Minus, Newspaper, Sparkles, Underline, X } from "lucide-react";
+import { AlignLeft, Bold, FileImage, Heading2, Image as ImageIcon, Italic, Link, List, ListOrdered, Lock, Minus, MoreHorizontal, Newspaper, Sparkles, Underline, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
@@ -46,6 +46,7 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
   const [linkText, setLinkText] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const editorRefs = useRef(new Map());
+  const moreToolsRef = useRef(null);
   const imageInputRef = useRef(null);
   const gifInputRef = useRef(null);
   const linkRangeRef = useRef(null);
@@ -205,7 +206,9 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
   return (
     <>
     <div data-email-body-editor="" className="overflow-hidden rounded-xl border border-[var(--gray-300)] bg-[var(--color-background-primary)] focus-within:border-[var(--color-brand-400)] focus-within:ring-2 focus-within:ring-[var(--color-brand-100)]">
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--gray-200)] bg-[var(--gray-50)] p-2">
+      {/* #4959: a narrow editor (the email column in "Both") never scrolls its toolbar sideways: below 620px the
+          insert tools fold into a More menu, so Image, GIF, Divider and Blog post always stay reachable. */}
+      <div className="@container/emailtools relative flex items-center gap-1 border-b border-[var(--gray-200)] bg-[var(--gray-50)] p-2" data-email-toolbar>
         <button type="button" title="Heading" aria-label="Heading" onClick={() => format("formatBlock", "h2")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)] hover:text-[var(--color-text-primary)]"><Heading2 className="h-4 w-4" /></button>
         <button type="button" title="Paragraph" aria-label="Paragraph" onClick={() => format("formatBlock", "p")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)] hover:text-[var(--color-text-primary)]"><AlignLeft className="h-4 w-4" /></button>
         <button type="button" title="Bold" aria-label="Bold" onClick={() => format("bold")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)] hover:text-[var(--color-text-primary)]"><Bold className="h-4 w-4" /></button>
@@ -215,10 +218,21 @@ export const EmailBodyEditor = forwardRef(function EmailBodyEditor(
         <button type="button" title="Bullet list" aria-label="Bullet list" onClick={() => format("insertUnorderedList")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)] hover:text-[var(--color-text-primary)]"><List className="h-4 w-4" /></button>
         <button type="button" title="Numbered list" aria-label="Numbered list" onClick={() => format("insertOrderedList")} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)] hover:text-[var(--color-text-primary)]"><ListOrdered className="h-4 w-4" /></button>
         <span className="mx-1 h-5 w-px shrink-0 bg-[var(--gray-300)]" />
-        {imageUpload && <button type="button" title="Add image" onClick={() => imageInputRef.current?.click()} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><ImageIcon className="h-4 w-4" /> Image</button>}
-        {imageUpload && <button type="button" title="Add GIF" onClick={() => gifInputRef.current?.click()} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><FileImage className="h-4 w-4" /> GIF</button>}
-        {!noDivider && <button type="button" title="Add divider" onClick={addDivider} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Minus className="h-4 w-4" /> Divider</button>}
-        {onPickBlogPost && <button type="button" title="Add blog post" onClick={() => onPickBlogPost?.("")} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Newspaper className="h-4 w-4" /> Blog post</button>}
+        <span className="hidden items-center gap-1 @[620px]/emailtools:flex">
+          {imageUpload && <button type="button" title="Add image" onClick={() => imageInputRef.current?.click()} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><ImageIcon className="h-4 w-4" /> Image</button>}
+          {imageUpload && <button type="button" title="Add GIF" onClick={() => gifInputRef.current?.click()} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><FileImage className="h-4 w-4" /> GIF</button>}
+          {!noDivider && <button type="button" title="Add divider" onClick={addDivider} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Minus className="h-4 w-4" /> Divider</button>}
+          {onPickBlogPost && <button type="button" title="Add blog post" onClick={() => onPickBlogPost?.("")} className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Newspaper className="h-4 w-4" /> Blog post</button>}
+        </span>
+        <details ref={moreToolsRef} className="relative shrink-0 @[620px]/emailtools:hidden" data-email-more-tools>
+          <summary title="More tools" className="flex h-8 cursor-pointer list-none items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><MoreHorizontal className="h-4 w-4" /> More</summary>
+          <div role="menu" className="absolute left-0 top-full z-30 mt-1 flex w-44 flex-col rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg" onClick={() => { if (moreToolsRef.current) moreToolsRef.current.open = false; }}>
+            {imageUpload && <button type="button" title="Add image" onClick={() => imageInputRef.current?.click()} role="menuitem" className="flex h-8 w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><ImageIcon className="h-4 w-4" /> Image</button>}
+            {imageUpload && <button type="button" title="Add GIF" onClick={() => gifInputRef.current?.click()} role="menuitem" className="flex h-8 w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><FileImage className="h-4 w-4" /> GIF</button>}
+            {!noDivider && <button type="button" title="Add divider" onClick={addDivider} role="menuitem" className="flex h-8 w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Minus className="h-4 w-4" /> Divider</button>}
+            {onPickBlogPost && <button type="button" title="Add blog post" onClick={() => onPickBlogPost?.("")} role="menuitem" className="flex h-8 w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-background-primary)]"><Newspaper className="h-4 w-4" /> Blog post</button>}
+          </div>
+        </details>
         {uploading && <Spinner size="xs" />}
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => upload(event)} />
         <input ref={gifInputRef} type="file" accept="image/gif" hidden onChange={(event) => upload(event)} />
