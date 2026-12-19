@@ -212,7 +212,7 @@ export function friendsOfFollowersRowAvailability(input: {
   if (input.summary.availability.extended.state === "ready" && input.summary.counts.extended === 0) {
     return { available: false, detail: FRIENDS_OF_FOLLOWERS_EMPTY };
   }
-  return { available: true, detail: "Their friends and people they go out with" };
+  return { available: true, detail: "Their friends, and people who came to your events" };
 }
 
 export function InvitePeopleStep({

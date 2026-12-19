@@ -12,7 +12,16 @@ const route = fs.readFileSync(path.join(root, "mingla-business/app/(tabs)/people
 describe("#4764 the import screen has a way back", () => {
   it("renders a back TopBar", () => {
     expect(route).toContain('import { TopBar } from "../../../src/components/ui/TopBar";');
-    expect(route).toMatch(/<TopBar leftKind="back" onBack=\{returnToPeople\} rightSlot=\{null\} \/>/);
+    expect(route).toMatch(/<TopBar leftKind="back" onBack=\{goBack\} rightSlot=\{null\} \/>/);
+  });
+  it("the back control is People unless the import was opened from the campaign composer (#4962)", () => {
+    expect(route).toContain('const fromCompose = returnTo === "compose";');
+    expect(route).toContain("const goBack = fromCompose ? returnToCompose : returnToPeople;");
+    expect(route).toMatch(/const returnToCompose = React\.useCallback\(\(\): void => \{\s*replacingRef\.current = true;\s*router\.replace\(composeHref as never\);/);
+    // The system back gesture and the wrong-brand message take the same way out.
+    expect(route).toMatch(/if \(replacingRef\.current\) return;\s*event\.preventDefault\(\);\s*goBack\(\);/);
+    expect(route).toMatch(/<Text style=\{s\.empty\} onPress=\{goBack\}/);
+    expect(route).not.toMatch(/onBack=\{returnToPeople\}/);
   });
   it("the back control returns to People through the guarded replace", () => {
     expect(route).toMatch(/const returnToPeople = React\.useCallback\(\(\): void => \{\s*replacingRef\.current = true;\s*router\.replace\("\/\(tabs\)\/marketing\/people" as never\);/);

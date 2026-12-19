@@ -34,25 +34,30 @@ export default function ContactImportRoute(): React.ReactElement {
   const composeHref = composeReturnHref(first(params.draft), first(params.bookBefore));
   const returnToPeople = React.useCallback((): void => {
     replacingRef.current = true;
-    if (fromCompose) router.replace(composeHref as never);
-    else router.replace("/(tabs)/marketing/people" as never);
-  }, [composeHref, fromCompose, router]);
+    router.replace("/(tabs)/marketing/people" as never);
+  }, [router]);
+  // #4962 — opened from the composer, every way out goes back to the campaign.
+  const returnToCompose = React.useCallback((): void => {
+    replacingRef.current = true;
+    router.replace(composeHref as never);
+  }, [composeHref, router]);
+  const goBack = fromCompose ? returnToCompose : returnToPeople;
   React.useEffect(() => {
     const unsubscribe = navigation.addListener(
       "beforeRemove" as never,
       ((event: { preventDefault: () => void }) => {
         if (replacingRef.current) return;
         event.preventDefault();
-        returnToPeople();
+        goBack();
       }) as never,
     );
     return unsubscribe;
-  }, [navigation, returnToPeople]);
+  }, [navigation, goBack]);
   return (
     <SafeScreen edges={["top"]} style={s.host}>
       {/* #4764: the only way out on iOS. The flow's own importing guard still
           intercepts this while an import is running. */}
-      <TopBar leftKind="back" onBack={returnToPeople} rightSlot={null} />
+      <TopBar leftKind="back" onBack={goBack} rightSlot={null} />
       {brand && validRoute ? (
         <RetryableLazyErrorBoundary
           loader={loadContactImportFlow}
@@ -60,12 +65,12 @@ export default function ContactImportRoute(): React.ReactElement {
           loadingLabel="Opening contact import…"
           componentProps={{
             brandId: brand.id,
-            onViewBook: returnToPeople,
+            onViewBook: goBack,
             ...(fromCompose ? { viewBookLabel: "Back to your campaign" } : {}),
           }}
         />
       ) : (
-        <Text style={s.empty} onPress={returnToPeople} accessibilityRole="button">{fromCompose ? "This import belongs to another brand. Go back to your campaign and try again." : "This import belongs to another brand. Return to People and try again."}</Text>
+        <Text style={s.empty} onPress={goBack} accessibilityRole="button">{fromCompose ? "This import belongs to another brand. Go back to your campaign and try again." : "This import belongs to another brand. Return to People and try again."}</Text>
       )}
     </SafeScreen>
   );

@@ -256,7 +256,7 @@ export function circleRow(input: {
   const name = input.ring === "followers" ? "Followers" : "Friends of your followers";
   const normalLine = input.ring === "followers"
     ? `Follow ${input.brandName ?? "your brand"} on Mingla`
-    : "Their friends and people they go out with";
+    : "Their friends, and people who came to your events";
   const s = input.state;
   const reason = s?.reasonCode ?? null;
   if (s === undefined || s.state === "loading") {

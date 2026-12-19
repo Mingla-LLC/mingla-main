@@ -71,7 +71,11 @@ import {
 import { composeImportHref, composeReturnHref, parseBookBefore } from "../../../features/contact-import/composeReturn";
 import { pickerDoneLabel } from "../../../features/marketing/blastSendModel";
 import { ComposerStepWho } from "../ComposerStepWho";
-import { stashComposeForImport, takeComposeImportStash } from "../../../features/contact-import/composeImportStash";
+import {
+  __forgetInMemoryComposeStashesForTest,
+  stashComposeForImport,
+  takeComposeImportStash,
+} from "../../../features/contact-import/composeImportStash";
 import fs from "fs";
 import path from "path";
 
@@ -149,7 +153,7 @@ describe("#4962 circle rows, pure", () => {
   it("Friends of your followers is a normal group with people in it", () => {
     expect(circleRow({ ...base, ring: "extended", state: READY.extended })).toEqual({
       name: "Friends of your followers",
-      line: "Their friends and people they go out with",
+      line: "Their friends, and people who came to your events",
       slot: { kind: "count", people: 40 },
       pickable: true,
     });
@@ -184,7 +188,7 @@ describe("#4962 the sheet", () => {
   it("shows Friends of your followers with its count and lets the host tick it", async () => {
     const tree = await mount();
     expect(row(tree, "Friends of your followers").props.accessibilityLabel)
-      .toBe("Friends of your followers, 40 people. Their friends and people they go out with.");
+      .toBe("Friends of your followers, 40 people. Their friends, and people who came to your events.");
     await TestRenderer.act(async () => row(tree, "Friends of your followers").props.onPress());
     expect(row(tree, "Friends of your followers").props.accessibilityState.checked).toBe(true);
   });
@@ -353,6 +357,37 @@ describe("#4962 typed text survives Import a file without a draft", () => {
       sendChannels: ["email", "sms"],
     });
     expect(takeComposeImportStash("brand-1")).toBeNull();
+  });
+
+  it("a web reload on the import page keeps the typed text (this tab's session storage)", () => {
+    const store = new Map<string, string>();
+    const fake = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    const g = globalThis as { sessionStorage?: unknown };
+    const before = g.sessionStorage;
+    g.sessionStorage = fake;
+    try {
+      stashComposeForImport("brand-1", {
+        subject: "Friday at Harmattan", body: "<p>Doors at 9.</p>", smsBody: null, pushBody: "Doors at 9", sendChannels: ["email", "push"],
+      });
+      __forgetInMemoryComposeStashesForTest(); // the reload
+      expect(takeComposeImportStash("brand-2")).toBeNull();
+      expect(takeComposeImportStash("brand-1")).toEqual({
+        subject: "Friday at Harmattan", body: "<p>Doors at 9.</p>", smsBody: null, pushBody: "Doors at 9", sendChannels: ["email", "push"],
+      });
+      expect(store.size).toBe(0);
+      expect(takeComposeImportStash("brand-1")).toBeNull();
+      // A tampered or foreign value is ignored, never restored.
+      store.set("mingla.composeImportStash.brand-1", JSON.stringify({ subject: 1, body: "x", smsBody: null, pushBody: null, sendChannels: [] }));
+      expect(takeComposeImportStash("brand-1")).toBeNull();
+      store.set("mingla.composeImportStash.brand-1", JSON.stringify({ subject: "", body: "x", smsBody: null, pushBody: null, sendChannels: ["fax"] }));
+      expect(takeComposeImportStash("brand-1")).toBeNull();
+    } finally {
+      g.sessionStorage = before;
+    }
   });
 
   it("the composer stashes before opening the import and restores on the way back", () => {
