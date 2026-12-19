@@ -15,9 +15,41 @@ export function isBrandReachType(type: string): boolean {
   return BRAND_REACH_TYPES.has(type);
 }
 
+function plain(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+/**
+ * #4962 — why someone is in a brand's wider circle. Must match
+ * circleReasonLine in supabase/functions/_shared/brandReachMessages.ts.
+ */
+export function circleReasonLine(
+  circleReason: unknown,
+  brand: string,
+  eventTitle?: unknown,
+): string {
+  const title = plain(eventTitle, 90);
+  if (circleReason === "attended_brand_event") {
+    return title ? `You went to ${title} by ${brand}.` : `You went to an event by ${brand}.`;
+  }
+  if (circleReason === "friend_follows") return `A friend of yours follows ${brand}.`;
+  if (circleReason === "friend_of_friend_follows") return `A friend of a friend follows ${brand}.`;
+  if (circleReason === "went_with_follower") {
+    return `You went to an event with someone who follows ${brand}.`;
+  }
+  return `A friend, or an event you went to, connects you to ${brand}.`;
+}
+
 /** Must match supabase/functions/_shared/brandReachMessages.ts exactly. */
-export function brandReachReasonLine(reason: unknown, brand: string): string {
-  if (reason === "extended") return `A friend of yours follows ${brand}.`;
+export function brandReachReasonLine(
+  reason: unknown,
+  brand: string,
+  circleReason?: unknown,
+  eventTitle?: unknown,
+): string {
+  if (reason === "extended") return circleReasonLine(circleReason, brand, eventTitle);
   if (reason === "book") return `You're on ${brand}'s guest list.`;
   return `You follow ${brand}.`;
 }
@@ -48,8 +80,11 @@ export function brandReachRowCopy(
   if (code === null || brand.length === 0) {
     return { body, reason: null, reasonCode: null };
   }
-  const reason = brandReachReasonLine(code, brand);
   const trimmed = body.trim();
+  // #4962: rows written before the wider-circle reasons end with the old line.
+  const current = brandReachReasonLine(code, brand, data.circle_reason, data.circle_event_title);
+  const legacy = code === "extended" ? `A friend of yours follows ${brand}.` : current;
+  const reason = trimmed.endsWith(current) ? current : legacy;
   // The body already carries the reason the server rendered; if it does not
   // end with exactly this line (brand name was trimmed server side), keep the
   // body as written rather than show the reason twice.

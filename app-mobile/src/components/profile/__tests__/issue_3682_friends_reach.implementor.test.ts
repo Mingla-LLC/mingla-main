@@ -5,13 +5,16 @@
 // keep-on-tap rule or the reason split makes these fail.
 import { parseFriendsReach } from "../../../services/friendsReachModel.ts";
 import {
+  FRIENDS_REACH_LABEL,
   friendsReachHint,
   shouldShowBrandFriendsReachRow,
+  shouldShowFriendsReachSwitch,
   stopThroughFriendsConfirm,
 } from "../friendsReachCopy.ts";
 import {
   brandReachReasonLine,
   brandReachRowCopy,
+  circleReasonLine,
   isBrandReachType,
 } from "../../notifications/brandReachNotification.ts";
 
@@ -65,6 +68,16 @@ Deno.test("#3682 service writes through the three RPCs and throws on error", asy
 
 Deno.test("#3682 honest copy and gating", async () => {
   assert(friendsReachHint(true).includes("only your name and photo"), "what a brand sees");
+  // #4962 — on by default, and it says so; the switch stays reachable while on.
+  assertEq(FRIENDS_REACH_LABEL, "Brands can reach you through people you know", "label");
+  assert(friendsReachHint(true, true).startsWith("On unless you turn it off."), "default-on copy");
+  assert(friendsReachHint(true, false).startsWith("On."), "chosen-on copy");
+  assert(shouldShowFriendsReachSwitch({ controlsLive: false, extendedEnabled: true }), "off switch always reachable while on");
+  assert(!shouldShowFriendsReachSwitch({ controlsLive: false, extendedEnabled: false }), "no dead on switch");
+  const fresh = parseFriendsReach({ controlsLive: true, extendedEnabled: true, isDefault: true, defaultOn: true, exits: [] });
+  assert(fresh.isDefault && fresh.defaultOn && fresh.extendedEnabled, "default read");
+  const legacy = parseFriendsReach({ controlsLive: true, extendedEnabled: false, exits: [] });
+  assert(!legacy.isDefault && !legacy.defaultOn, "older server reads as a choice, off");
   assert(friendsReachHint(true).includes("never your email, phone or which friend"), "never contacts or graph");
   assert(friendsReachHint(false).startsWith("Off."), "off copy");
   assert(stopThroughFriendsConfirm("Harmattan").body.includes("You'll unfollow Harmattan"), "confirm says it unfollows");
@@ -77,7 +90,9 @@ Deno.test("#3682 honest copy and gating", async () => {
   assert(shouldShowBrandFriendsReachRow({ ...base, extendedEnabled: false, stopped: true }), "undo stays reachable");
 
   const settings = await read("../AccountSettings.tsx");
-  assert(/friendsReach\.controlsLive \? \(/.test(settings), "settings row gated on controls");
+  // #4962: the settings switch shows whenever it can be used (off always works).
+  assert(settings.includes("shouldShowFriendsReachSwitch({"), "settings row gated on controls or on");
+  assert(settings.includes("disabled={!friendsReachOn && !friendsReach.controlsLive}"), "turning on needs live controls");
   assert(settings.includes('testID="settings-friends-reach-row"'), "settings row present");
   const sheet = await read("../BrandFollowOverflowSheet.tsx");
   assert(/friendsReach\.controlsLive \? \(/.test(sheet), "Following-menu row gated on controls");
@@ -92,13 +107,32 @@ Deno.test("#3682 honest copy and gating", async () => {
 Deno.test("#3682 received brand invites read with the true reason", async () => {
   const server = await read("../../../../../supabase/functions/_shared/brandReachMessages.ts");
   for (const [code, line] of [
-    ["extended", "A friend of yours follows ${brand}."],
+    ["extended", "A friend, or an event you went to, connects you to ${brand}."],
     ["book", "You're on ${brand}'s guest list."],
     ["follower", "You follow ${brand}."],
   ]) {
     assert(server.includes(line), `server copy drifted: ${line}`);
     assertEq(brandReachReasonLine(code, "X"), line.replace("${brand}", "X"), `client copy ${code}`);
   }
+  // #4962 — the specific wider-circle reasons match the server word for word.
+  for (const [code, line] of [
+    ["attended_brand_event", "You went to ${title} by ${brand}."],
+    ["friend_follows", "A friend of yours follows ${brand}."],
+    ["friend_of_friend_follows", "A friend of a friend follows ${brand}."],
+    ["went_with_follower", "You went to an event with someone who follows ${brand}."],
+  ]) {
+    assert(server.includes(line), `server circle copy drifted: ${line}`);
+    assertEq(circleReasonLine(code, "X", "Night"), line.replace("${brand}", "X").replace("${title}", "Night"),
+      `client circle copy ${code}`);
+  }
+  assertEq(
+    brandReachRowCopy("Doors at 9. You went to Night by Harmattan.", {
+      reason: "extended", circle_reason: "attended_brand_event", circle_event_title: "Night",
+      brand_name: "Harmattan",
+    }),
+    { body: "Doors at 9.", reason: "You went to Night by Harmattan.", reasonCode: "extended" },
+    "specific split",
+  );
   assertEq(
     brandReachRowCopy("You're invited to Rooftop. A friend of yours follows Harmattan.", {
       reason: "extended",

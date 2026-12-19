@@ -145,19 +145,21 @@ DECLARE v_f bigint; v_e bigint; v_page jsonb; v_second jsonb; v_extended jsonb; 
 BEGIN
   SELECT count(*) FILTER(WHERE ring='follower'),count(*) FILTER(WHERE ring='extended') INTO v_f,v_e
   FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','all',NULL);
-  IF v_f<>100 OR v_e<>6 THEN RAISE EXCEPTION 'H-DB-1/2 resolver/path/disjoint/Book precedence drift: %, %',v_f,v_e; END IF;
+  -- #4962: 7, not 6 — 'Different Event' (…0f) bought a valid ticket to this
+  -- brand's own event, so they are in its circle as an attendee.
+  IF v_f<>100 OR v_e<>7 THEN RAISE EXCEPTION 'H-DB-1/2 resolver/path/disjoint/Book precedence drift: %, %',v_f,v_e; END IF;
   IF EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE reason_code<>'extended_circle') THEN RAISE EXCEPTION 'H-DB-2 anonymous reason drift'; END IF;
   IF EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id='17770000-0000-4000-8000-000000000007') THEN RAISE EXCEPTION 'H-DB-2 missing Ring-3 choice leaked'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id IN ('17770000-0000-4000-8000-000000000003','17770000-0000-4000-8000-000000000004','17770000-0000-4000-8000-000000000006')) THEN RAISE EXCEPTION 'H-DB-2 direct/close/friend-of-friend path missing'; END IF;
 
   v_page:=public.get_brand_circle_reach('17770000-0000-4000-8000-000000000010','all',NULL,50);
-  IF v_page->>'state'<>'ready' OR (v_page#>>'{counts,total}')::int<>106 OR jsonb_array_length(v_page->'rows')<>50 OR v_page->'nextCursor' IS NULL THEN RAISE EXCEPTION 'H-DB-3 page/count contract drift: %',v_page; END IF;
+  IF v_page->>'state'<>'ready' OR (v_page#>>'{counts,total}')::int<>107 OR jsonb_array_length(v_page->'rows')<>50 OR v_page->'nextCursor' IS NULL THEN RAISE EXCEPTION 'H-DB-3 page/count contract drift: %',v_page; END IF;
   IF EXISTS(SELECT 1 FROM jsonb_array_elements(v_page->'rows') x WHERE (SELECT array_agg(key ORDER BY key) FROM jsonb_object_keys(x) key)<>ARRAY['avatarUrl','displayName','memberId','reasonCode','reasonLabel','ring']::text[]) THEN RAISE EXCEPTION 'H-DB-3 row keys widened'; END IF;
   v_cursor:=v_page->'nextCursor';
   v_second:=public.get_brand_circle_reach('17770000-0000-4000-8000-000000000010','all',v_cursor,50);
   IF jsonb_array_length(v_second->'rows')<>50 THEN RAISE EXCEPTION 'H-DB-3 deterministic second page drift'; END IF;
   v_extended:=public.get_brand_circle_reach('17770000-0000-4000-8000-000000000010','extended',NULL,50);
-  IF jsonb_array_length(v_extended->'rows')<>6 OR EXISTS(SELECT 1 FROM jsonb_array_elements(v_extended->'rows') x WHERE x->>'reasonLabel'<>'In your extended circle.') THEN RAISE EXCEPTION 'H-DB-2 ring-specific anonymous list drift: %',v_extended; END IF;
+  IF jsonb_array_length(v_extended->'rows')<>7 OR EXISTS(SELECT 1 FROM jsonb_array_elements(v_extended->'rows') x WHERE x->>'reasonLabel'<>'In your extended circle.') THEN RAISE EXCEPTION 'H-DB-2 ring-specific anonymous list drift: %',v_extended; END IF;
 
   SELECT snapshot_version INTO v_snapshot FROM public.brand_reach_refresh_state WHERE brand_id='17770000-0000-4000-8000-000000000010';
   SELECT member_id INTO v_member FROM public.brand_reach_members WHERE brand_id='17770000-0000-4000-8000-000000000010' AND user_id='17770000-0000-4000-8000-000000000002';
@@ -190,7 +192,9 @@ DO $paid_matrix$
 DECLARE v_status text;
 BEGIN
   IF NOT EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id IN ('17770000-0000-4000-8000-000000000009','17770000-0000-4000-8000-00000000000a','17770000-0000-4000-8000-000000000012')) THEN RAISE EXCEPTION 'A6 paid/partial-refund/ended-used path missing'; END IF;
-  IF EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id IN ('17770000-0000-4000-8000-00000000000b','17770000-0000-4000-8000-00000000000c','17770000-0000-4000-8000-00000000000d','17770000-0000-4000-8000-00000000000e','17770000-0000-4000-8000-00000000000f')) THEN RAISE EXCEPTION 'A6 denied paid matrix leaked'; END IF;
+  IF EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id IN ('17770000-0000-4000-8000-00000000000b','17770000-0000-4000-8000-00000000000c','17770000-0000-4000-8000-00000000000d','17770000-0000-4000-8000-00000000000e')) THEN RAISE EXCEPTION 'A6 denied paid matrix leaked'; END IF;
+  -- #4962: …0f holds a valid ticket to this brand's other event (an attendee).
+  IF NOT EXISTS(SELECT 1 FROM public.issue_4962_circle_reasons('17770000-0000-4000-8000-000000000010',ARRAY['17770000-0000-4000-8000-00000000000f'::uuid]) WHERE reason='attended_brand_event') THEN RAISE EXCEPTION 'A6 brand attendee missing'; END IF;
   IF (SELECT count(*) FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id='17770000-0000-4000-8000-000000000009')<>1 THEN RAISE EXCEPTION 'A6 duplicate orders duplicated membership'; END IF;
 
   UPDATE public.tickets SET status='transferred' WHERE id='17770000-2100-4000-8000-000000000005';
@@ -236,7 +240,9 @@ BEGIN
   UPDATE public.orders SET buyer_user_id=NULL WHERE id='17770000-2000-4000-8000-000000000003';
   IF EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id='17770000-0000-4000-8000-000000000009') THEN RAISE EXCEPTION 'A6 buyer identity unlink leaked'; END IF;
   UPDATE public.orders SET buyer_user_id='17770000-0000-4000-8000-000000000009' WHERE id IN ('17770000-2000-4000-8000-000000000002','17770000-2000-4000-8000-000000000003');
-  IF EXISTS(SELECT 1 FROM public.issue_1777_resolve_brand_circle_members('17770000-0000-4000-8000-000000000010','extended',NULL) WHERE user_id='17770000-0000-4000-8000-00000000000f') THEN RAISE EXCEPTION 'A6 different event joined identities'; END IF;
+  -- #4962: …0f is in the circle as an attendee of the brand's own event; the
+  -- paid co-attendance link still never joins two different events.
+  IF EXISTS(SELECT 1 FROM public.issue_4962_circle_reasons('17770000-0000-4000-8000-000000000010',ARRAY['17770000-0000-4000-8000-00000000000f'::uuid]) WHERE reason<>'attended_brand_event') THEN RAISE EXCEPTION 'A6 different event joined identities'; END IF;
 END;
 $paid_matrix$;
 
