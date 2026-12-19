@@ -929,6 +929,7 @@ export default function ConsumerExperienceDetailScreen({
     setSelectedBookedEndAt(null);
     setSelectedPartySize(null);
     setSelectedQuantity(1);
+    // sheet-handoff-ok: the date picker and the cart are both inline BaseBottomSheets (no native window to wait for)
     setOccurrencePickerVisible(false);
     setCartVisible(true);
   }, []);
@@ -973,6 +974,7 @@ export default function ConsumerExperienceDetailScreen({
           partySize: sel.partySize,
         }),
       );
+      // sheet-handoff-ok: the reserve picker and the cart are both inline BaseBottomSheets (no native window to wait for)
       setReservePickerVisible(false);
       setCartVisible(true);
     },

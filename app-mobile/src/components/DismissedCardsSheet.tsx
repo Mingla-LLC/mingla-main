@@ -24,6 +24,8 @@ const SNAP_POINTS = ['80%'] as const;
 interface DismissedCardsSheetProps {
   visible: boolean;
   onClose: () => void;
+  /** #4969: fires when the sheet's native window is really gone (iPhone). */
+  onNativeDismiss?: () => void;
   dismissedCards: Recommendation[];
   sessionSwipedCards: Recommendation[];
   /**
@@ -62,6 +64,7 @@ interface OtherParticipantDismissal {
 export const DismissedCardsSheet: React.FC<DismissedCardsSheetProps> = ({
   visible,
   onClose,
+  onNativeDismiss,
   dismissedCards,
   sessionSwipedCards,
   collabDismissedRows = [],
@@ -128,6 +131,7 @@ export const DismissedCardsSheet: React.FC<DismissedCardsSheetProps> = ({
     <BaseBottomSheet
       visible={visible}
       onClose={onClose}
+      onNativeDismiss={onNativeDismiss}
       snapPoints={SNAP_POINTS as unknown as string[]}
       wrapInRNModal
       accessibilityLabel={t('modals:dismissed_cards.cards_viewed', { count: allCards.length })}

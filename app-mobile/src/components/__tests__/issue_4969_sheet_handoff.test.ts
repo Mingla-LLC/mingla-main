@@ -10,9 +10,8 @@
  * in ConnectionsPage, or the report-after-menu pair in EnquiryThreadScreen, raises a violation
  * (those files are not in KNOWN_UNFIXED).
  *
- * KNOWN_UNFIXED is a RATCHET, not a licence: close-then-open sites that existed before #4969 and
- * are outside its sweep list. A file may never exceed its count; fixing one lowers it. They are
- * recorded on #4969 for a follow-up and each fix goes through `useCloseThen` (src/hooks).
+ * KNOWN_UNFIXED is empty: no file may hold a close-then-open site. Fix new ones with `useCloseThen`
+ * (src/hooks) or, for several windows at once, `runAfterClosingWindowsGone`.
  */
 import path from "path";
 
@@ -23,17 +22,8 @@ const checker = require("../../../../scripts/sheet-handoff-check.cjs") as {
   MAX_MARKERS_PER_APP: number;
 };
 
-const KNOWN_UNFIXED: Record<string, number> = {
-  "src/components/ConnectionsPage.tsx": 3,
-  "src/components/SwipeableCards.tsx": 1,
-  "src/components/activity/CalendarTab.tsx": 3,
-  "src/components/activity/SavedTab.tsx": 1,
-  "src/components/brandEnquiry/ExplorerBrandMessageHost.tsx": 1,
-  "src/screens/ConsumerBrandProfileScreen.tsx": 1,
-  "src/screens/Experience/ConsumerExperienceDetailScreen.tsx": 2,
-  "app/creator/gig/[gigId].tsx": 1,
-  "app/index.tsx": 4,
-};
+// Wave 1b: every pre-existing Explorer site is fixed (useCloseThen / runAfterClosingWindowsGone), so the ratchet is empty.
+const KNOWN_UNFIXED: Record<string, number> = {};
 
 const WINDOWS = `
 const P = () => {

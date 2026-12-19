@@ -27,6 +27,7 @@ import { useAppStore } from "../store/appStore";
 import { runAfterClosingWindowsGone } from "../store/nativeSurfaceStore";
 import { messagingService, DirectMessage, MentionEntry, CardTagEntry, MESSAGE_PAGE_SIZE, type UnsendError } from "../services/messagingService";
 import { brandGuestMediaFor } from "../utils/brandGuestMedia";
+import { readGifRef, GIF_MESSAGE_CONTENT, type GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { openChatRowTurnedUnread, sendFailureFeedback, toggleReactionRows, unsentStateOf } from "../utils/threadModel";
 import {
   mergeMessages,
@@ -51,6 +52,7 @@ import {
   cancelChatMediaUpload,
   prepareChatMedia,
   uploadChatMedia,
+  requestChatFileCheck,
 } from "../services/chatMediaUploadService";
 import type { PickedChatMedia } from "../utils/chatMedia";
 import {
@@ -643,6 +645,9 @@ function ConnectionsPageRefactored({
   const [showNewMessageSheet, setShowNewMessageSheet] = useState(false);
   // #4969: the next window (create group, paywall, add friend) opens only once this sheet's window has really gone.
   const newMessageHandoff = useCloseThen();
+  // #4969: report sheet -> result alert, friends sheet -> friend actions sheet.
+  const reportHandoff = useCloseThen();
+  const friendsHandoff = useCloseThen();
   const [chatActionsTarget, setChatActionsTarget] = useState<ChatListItemConversation | null>(null);
   const [showArchivedList, setShowArchivedList] = useState(false);
   const [friendsModalTab, setFriendsModalTab] = useState<FriendsModalTab>("friend-list");
@@ -1575,6 +1580,9 @@ function ConnectionsPageRefactored({
       fileUrl: msg.file_url,
       fileName: msg.file_name,
       fileSize: msg.file_size?.toString(),
+      // #4969: a GIF's reference (read safely) and a file's server check.
+      gif: readGifRef(msg.gif) ?? undefined,
+      fileCheckStatus: msg.file_check_status ?? null,
       cardPayload: msg.card_payload,  // ORCH-0667
       mentions: msg.mentions,
       cardTags: msg.card_tags,
@@ -2702,7 +2710,10 @@ function ConnectionsPageRefactored({
             const known = existing.some((msg) =>
               msg.id === transformed.id || (!!transformed.clientId && msg.clientId === transformed.clientId)
             );
-            if (!known) return prev;
+            // #4969: a file reaches others only once the server marks it ok
+            // (I-4969-CHAT-FILE-CHECKED), as this UPDATE: it is added then.
+            const fileJustChecked = transformed.type === "file" && transformed.fileCheckStatus === "ok" && !transformed.isMe;
+            if (!known && !fileJustChecked) return prev;
             return { ...prev, [conversationId]: mergeMessages(existing, [transformed]) };
           });
         },
@@ -2850,7 +2861,8 @@ function ConnectionsPageRefactored({
         pending.type !== "text" &&
         pending.type !== "image" &&
         pending.type !== "video" &&
-        pending.type !== "file"
+        pending.type !== "file" &&
+        pending.type !== "gif"
       ) {
         throw new Error(`Unsupported message type for send: ${pending.type}`);
       }
@@ -2916,8 +2928,8 @@ function ConnectionsPageRefactored({
       const parsedFileSize = current.fileSize ? Number(current.fileSize) : undefined;
 
       // #4459: a brand Guest chat sends through the server RPC (the server
-      // stamps guest / brand and decides who is pushed). #4931 D7: photos,
-      // videos and GIFs go too; files and view once never do.
+      // stamps guest / brand and decides who is pushed). #4931 D7: photos and
+      // videos go too; #4969: files and GIPHY GIFs as well; view once never.
       const guestChat = isBrandGuestsConversation(conversationId);
       const guestMedia = guestChat ? brandGuestMediaFor(current) : null;
       if (guestChat && current.type !== "text" && guestMedia === null) {
@@ -2925,7 +2937,7 @@ function ConnectionsPageRefactored({
         showToast({ message: t('chat:brandChatTextOnly'), type: "error" });
         return;
       }
-      const { message: sentMessage, error: sendError } = guestChat
+      const { message: sentRow, error: sendError } = guestChat
         ? await messagingService.sendBrandGuestMessage(
             conversationId,
             user.id,
@@ -2952,7 +2964,7 @@ function ConnectionsPageRefactored({
           conversationId,
           user.id,
           current.content,
-          current.type as "text" | "image" | "video" | "file",
+          current.type as "text" | "image" | "video" | "file" | "gif",
           current.fileUrl,
           current.fileName,
           parsedFileSize !== undefined && Number.isFinite(parsedFileSize) ? parsedFileSize : undefined,
@@ -2970,9 +2982,14 @@ function ConnectionsPageRefactored({
             // Issue #4261: a deck-match comment (carried on the bubble so a retry
             // keeps it). A reply to a plan card names no plan: the server derives it.
             planId: current.replyToId ? null : current.planId ?? null,
+            // #4969: a GIF's reference; a file tells nobody until it is checked.
+            gif: current.type === "gif" ? current.gif ?? null : null,
+            skipNotifications: current.type === "file",
           },
         );
 
+      // `let`: #4969 swaps in the checked copy of a file before it is broadcast.
+      let sentMessage = sentRow;
       // #4459: a refused Guest chat send over the rate limit is not "Not sent":
       // the bubble goes and the words go back into the composer, under the
       // amber countdown.
@@ -3020,6 +3037,23 @@ function ConnectionsPageRefactored({
 
       // Add real ID to broadcast seen set so postgres_changes backup won't dupe
       broadcastSeenIds.current.add(sentMessage.id);
+
+      // #4969 I-4969-CHAT-FILE-CHECKED: a file goes to others only after the
+      // server has read its first bytes. Until then nothing is broadcast or
+      // pushed; a call that fails leaves it to the server's 2-minute retry.
+      if (sentMessage.message_type === "file" && sentMessage.file_check_status === "pending") {
+        const status = await requestChatFileCheck(sentMessage.id);
+        if (status === "pending") return;
+        const checked = { ...sentMessage, file_check_status: status };
+        writeConversationMessages(conversationId, [transformMessage(checked, user.id)]);
+        if (status === "refused") {
+          showToast({ message: t("chat:fileRefused"), type: "error" });
+          return;
+        }
+        if (guestChat) messagingService.notifyBrandGuestMessage(conversationId, user.id, sentMessage.id);
+        else messagingService.notifyMessageSent(conversationId, user.id, checked, mentionEntries);
+        sentMessage = checked;
+      }
 
       // Broadcast to other participants (instant delivery <500ms)
       // NOTE: This depends on MessageInterface's useBroadcastReceiver having
@@ -3354,6 +3388,36 @@ function ConnectionsPageRefactored({
   // its upload progress, then uploaded and sent in order. A caption rides on
   // the first item; with view once it is sent as its own text message instead,
   // so the words never sit on an item that disappears.
+  // #4969: a GIF from the attach sheet's GIF step, sent at once by reference
+  // (I-4969-GIF-BY-REFERENCE: nothing uploaded, no daily allowance used).
+  const handleSendGif = async (gif: GifRef, replyToId?: string) => {
+    if (!activeChat || !user?.id) return;
+    const isNewChat = !currentConversationId;
+    const conversationId = await ensureChatConversation();
+    if (!conversationId || isActiveChatBlocked()) return;
+    const clientId = createClientMessageId();
+    const message: Message = {
+      id: `${LOCAL_MESSAGE_ID_PREFIX}${clientId}`,
+      clientId,
+      senderId: user.id,
+      senderName: "Me",
+      content: GIF_MESSAGE_CONTENT,
+      timestamp: new Date().toISOString(),
+      type: "gif",
+      gif,
+      isMe: true,
+      unread: false,
+      replyToId,
+      mentions: [],
+      cardTags: [],
+      marketingCampaignId: null,
+    };
+    postOptimisticMessage(conversationId, message);
+    await deliverMessage(conversationId, message);
+    if (isNewChat) fetchConversations(user.id);
+    else refreshListIfMissing(conversationId);
+  };
+
   const handleSendMedia = async (
     items: PickedChatMedia[],
     caption: string,
@@ -3597,28 +3661,41 @@ function ConnectionsPageRefactored({
       // the server keeps its own copy (the phone no longer writes the text).
       const reportedMessage = reportMessageRef.current;
       const result = await reportService.submitReport(userId, reason as ReportReason, details, reportedMessage?.id ?? null);
-      setShowReportModal(false);
-      setSelectedUserToReport(null);
-      if (result.success) {
-        if (!reportSettledRef.current) {
-          Alert.alert(
-            t('connections:report_submitted_title'),
-            t('connections:report_submitted_body'),
-            [{ text: t('common:ok') }]
-          );
-        }
-        onReportUser?.(selectedUserToReport, true);
-        settleReport(true);
-      } else {
-        Alert.alert(t('connections:report_failed_title'), result.error || t('connections:report_failed_body'), [{ text: t('common:ok') }]);
-        settleReport(false);
-      }
+      // #4969: the result alert opens from the report sheet's own dismissal.
+      reportHandoff.closeThen(
+        () => {
+          setShowReportModal(false);
+          setSelectedUserToReport(null);
+        },
+        () => {
+          if (result.success) {
+            if (!reportSettledRef.current) {
+              Alert.alert(
+                t('connections:report_submitted_title'),
+                t('connections:report_submitted_body'),
+                [{ text: t('common:ok') }]
+              );
+            }
+            onReportUser?.(selectedUserToReport, true);
+            settleReport(true);
+          } else {
+            Alert.alert(t('connections:report_failed_title'), result.error || t('connections:report_failed_body'), [{ text: t('common:ok') }]);
+            settleReport(false);
+          }
+        },
+      );
     } catch (e) {
       console.error("Error submitting report:", e);
-      setShowReportModal(false);
-      setSelectedUserToReport(null);
-      Alert.alert(t('common:error'), t('connections:unexpected_error'), [{ text: t('common:ok') }]);
-      settleReport(false);
+      reportHandoff.closeThen(
+        () => {
+          setShowReportModal(false);
+          setSelectedUserToReport(null);
+        },
+        () => {
+          Alert.alert(t('common:error'), t('connections:unexpected_error'), [{ text: t('common:ok') }]);
+          settleReport(false);
+        },
+      );
     }
   };
 
@@ -4129,6 +4206,9 @@ function ConnectionsPageRefactored({
           onBack={handleBackFromMessage}
           onSendMessage={handleSendMessage}
           messages={messages}
+          onSendGif={(gif, replyToId) => {
+            void handleSendGif(gif, replyToId);
+          }}
           onSendMedia={(items, caption, viewOnce, replyToId) => {
             void handleSendMedia(items, caption, viewOnce, replyToId);
           }}
@@ -4333,6 +4413,7 @@ function ConnectionsPageRefactored({
       <BaseBottomSheet
         visible={showFriendsModal && !anyFriendsChildOpen}
         onClose={handleFriendsModalClose}
+        onNativeDismiss={friendsHandoff.onNativeDismiss}
         snapPoints={FRIENDS_MODAL_SNAP as unknown as string[]}
         wrapInRNModal
         theme="dark"
@@ -4448,8 +4529,11 @@ function ConnectionsPageRefactored({
                 // FriendActionsSheet after the dismiss settles. Presenting it in the
                 // same tick the friends modal dismisses freezes iOS (present-during-
                 // dismiss). The shared sheet owns every friend action (single owner).
-                setShowFriendsModal(false);
-                setTimeout(() => { setActionsFriend(friend); setActionsSheetVisible(true); }, 450);
+                // #4969: opens from the friends sheet's own dismissal (no timer).
+                friendsHandoff.closeThen(
+                  () => setShowFriendsModal(false),
+                  () => { setActionsFriend(friend); setActionsSheetVisible(true); },
+                );
               }}
               blockedCount={blockedUsers.length}
               onOpenBlocked={() => setShowBlockedView(true)}
@@ -4511,6 +4595,7 @@ function ConnectionsPageRefactored({
 
       <ReportUserModal
         isOpen={showReportModal}
+        onNativeDismiss={reportHandoff.onNativeDismiss}
         onClose={() => {
           setShowReportModal(false);
           setSelectedUserToReport(null);

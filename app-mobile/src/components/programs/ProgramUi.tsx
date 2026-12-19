@@ -321,8 +321,8 @@ export function SelectField({ label, value, placeholder, onPress, error, icon = 
  * `subheader` (e.g. a search field) stays fixed under the title while the list
  * below it scrolls above the keyboard.
  */
-export function ProgramSheet({ visible, onClose, title, children, footer, subheader, snapPoints = ['70%'], busy = false }: {
-  visible: boolean; onClose: () => void; title: string; children: React.ReactNode; footer?: React.ReactNode; subheader?: React.ReactNode; snapPoints?: (string | number)[]; busy?: boolean;
+export function ProgramSheet({ visible, onClose, title, children, footer, subheader, snapPoints = ['70%'], busy = false, onNativeDismiss }: {
+  visible: boolean; onClose: () => void; onNativeDismiss?: () => void; title: string; children: React.ReactNode; footer?: React.ReactNode; subheader?: React.ReactNode; snapPoints?: (string | number)[]; busy?: boolean;
 }): React.ReactElement {
   const insets = useSafeAreaInsets();
   const header = <View>
@@ -335,6 +335,7 @@ export function ProgramSheet({ visible, onClose, title, children, footer, subhea
   return <BaseBottomSheet
     visible={visible}
     onClose={onClose}
+    onNativeDismiss={onNativeDismiss}
     theme="dark"
     snapPoints={snapPoints}
     topInset={sheetTopInset(insets.top)}
