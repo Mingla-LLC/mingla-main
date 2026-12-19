@@ -19,7 +19,8 @@ jest.mock("../../ui/useShareNetworkState", () => ({ useShareNetworkState: () => 
 jest.mock("../../../features/phone-contacts/canUsePhoneContacts", () => ({ useCanUsePhoneContacts: () => false }));
 jest.mock("../../../features/phone-contacts/LazyPhoneContactsFlow", () => ({ LazyPhoneContactsFlow: () => null }));
 jest.mock("../../../services/marketing/marketingCombinedAudienceService", () => ({
-  getCombinedAudienceSummary: jest.fn(async () => ({ peopleCount: 0, sources: [], followersTotal: null, followersAlsoInBook: null })),
+  // #4962: the Followers row reads followersTotal (one owner with the send), never the circle count.
+  getCombinedAudienceSummary: jest.fn(async () => ({ peopleCount: 0, sources: [], followersTotal: 42, followersAlsoInBook: 0 })),
 }));
 
 const ordersEq = jest.fn(async () => ({

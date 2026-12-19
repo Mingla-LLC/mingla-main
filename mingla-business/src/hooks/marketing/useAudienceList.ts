@@ -17,7 +17,6 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useAuth } from "../../context/AuthContext";
 import {
   listAudiencesForBrand,
-  resolveBrandBuyers,
   resolveEventAudienceReach,
 } from "../../services/marketing/marketingAudienceService";
 import type {
@@ -95,10 +94,13 @@ export function useAudienceList(
       const results = await Promise.allSettled(
         entries.map((e) => {
           if (e.kind === "brand_buyers") {
-            return resolveBrandBuyers(e.brand_id).then((r) => ({
-              key: e.client_key,
-              summary: r.reach,
-            }));
+            // #4962: the brand roster loads on intent, off the boot path.
+            return import("../../services/marketing/brandRosterService")
+              .then(({ resolveBrandBuyers }) => resolveBrandBuyers(e.brand_id))
+              .then((r) => ({
+                key: e.client_key,
+                summary: r.reach,
+              }));
           }
           if (e.event_id === null) {
             throw new Error(`event_buyers entry missing event_id: ${e.client_key}`);

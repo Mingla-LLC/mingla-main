@@ -25,10 +25,10 @@ jest.mock("../../supabase", () => ({
 import {
   maskEmail,
   maskPhone,
-  resolveBrandBuyers,
   resolveEventBuyers,
   resolveRsvpGuests,
 } from "../marketingAudienceService";
+import { resolveBrandBuyers } from "../brandRosterService";
 import { supabase } from "../../supabase";
 
 type FromMock = jest.Mock;
@@ -140,83 +140,49 @@ describe("marketingAudienceService — mask helpers", () => {
   });
 });
 
-describe("marketingAudienceService — resolveBrandBuyers (T-01)", () => {
-  it("aggregates orders into one BuyerRowData per unique email", async () => {
-    setupSupabaseMock({
-      orders: [
-        buildOrder({ id: "ord_1", buyer_email: "alex@example.com", total_cents: 5000 }),
-        buildOrder({ id: "ord_2", buyer_email: "alex@example.com", total_cents: 3500 }),
-        buildOrder({ id: "ord_3", buyer_email: "maya@example.com", total_cents: 2500 }),
-      ],
-      unsubs: [],
-    });
+describe("marketingAudienceService — resolveBrandBuyers (T-01, #4962 server roster)", () => {
+  const rpcMock = supabase.rpc as unknown as jest.Mock;
+  const serverRow = (patch: Record<string, unknown>) => ({
+    key: "alex@example.com", name: "Alex M.", email: "alex@example.com", phone: "+15555550001",
+    orderCount: 2, totalSpendMinor: 8500, currency: "USD", lastAt: "2026-04-20T18:00:00Z",
+    lastEventId: "00000000-0000-0000-0000-0000000000b1", lastEventName: "Sunset Rooftop",
+    emailOk: true, smsOk: true, emailReason: "ok", smsReason: "ok", ...patch,
+  });
+
+  it("maps one server row per person (orders and spend aggregated by the server)", async () => {
+    rpcMock.mockResolvedValueOnce({ data: { rows: [serverRow({}), serverRow({ key: "maya@example.com", email: "maya@example.com", orderCount: 1, totalSpendMinor: 2500 })] }, error: null });
     const result = await resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1");
+    expect(rpcMock).toHaveBeenCalledWith("biz_marketing_brand_roster_v1", { p_brand_id: "00000000-0000-0000-0000-0000000000a1" });
     expect(result.rows).toHaveLength(2);
     const alex = result.rows.find((r) => r.contact_key === "alex@example.com");
-    expect(alex).toBeDefined();
     expect(alex?.order_count).toBe(2);
     expect(alex?.total_spend_minor).toBe(8500);
     expect(alex?.masked_email).toBe("ale**@example.com");
   });
 
-  it("sets reach.total = unique buyer count and reachable_email = unsuppressed count", async () => {
-    setupSupabaseMock({
-      orders: [
-        buildOrder({ buyer_email: "a@x.com" }),
-        buildOrder({ buyer_email: "b@x.com" }),
-      ],
-      unsubs: [],
-    });
+  it("reach counts come from the server verdict (T-03 / T-04)", async () => {
+    rpcMock.mockResolvedValueOnce({ data: { rows: [
+      serverRow({}),
+      serverRow({ key: "b@x.com", email: "b@x.com", emailOk: false, smsOk: false, emailReason: "unsubscribed", smsReason: "unsubscribed" }),
+    ] }, error: null });
     const result = await resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1");
-    expect(result.reach.total).toBe(2);
-    expect(result.reach.reachable_email).toBe(2);
-  });
-
-  it("skips orders with empty/null buyer_email (anonymous buyers excluded from marketing audience)", async () => {
-    setupSupabaseMock({
-      orders: [
-        buildOrder({ buyer_email: null }),
-        buildOrder({ buyer_email: "" }),
-        buildOrder({ buyer_email: "real@x.com" }),
-      ],
-      unsubs: [],
-    });
-    const result = await resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1");
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]?.contact_key).toBe("real@x.com");
+    expect(result.reach).toEqual({ total: 2, reachable_email: 1, reachable_sms: 1 });
+    expect(result.rows[1]?.consent.unsubscribed_brand_scope).toBe(true);
   });
 
   it("throws on Supabase error (caller translates to error state)", async () => {
-    setupSupabaseMock({
-      orders: [],
-      unsubs: [],
-      ordersError: new Error("rls_denied"),
-    });
+    rpcMock.mockResolvedValueOnce({ data: null, error: new Error("rls_denied") });
     await expect(resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1")).rejects.toThrow("rls_denied");
   });
 
-  it("throws when brandId is empty", async () => {
-    setupSupabaseMock({ orders: [], unsubs: [] });
-    await expect(resolveBrandBuyers("")).rejects.toThrow(
-      /brandId is required/i,
-    );
+  it("throws on a malformed body", async () => {
+    rpcMock.mockResolvedValueOnce({ data: { nope: true }, error: null });
+    await expect(resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1")).rejects.toThrow("BRAND_ROSTER_INVALID_RESPONSE");
   });
 
-  // P1-2 fix (ORCH-0815-A2-B 2026-05-12) — PostgREST filter-injection guard.
-  it("throws when brandId is not a valid UUID (PostgREST filter-injection guard)", async () => {
-    setupSupabaseMock({ orders: [], unsubs: [] });
-    // A pathological brand id containing PostgREST filter separators
-    // would corrupt the `.or()` filter string. Guard rejects it before
-    // the query is built.
-    await expect(
-      resolveBrandBuyers("abc),scope.eq.global,(brand_id.eq.something"),
-    ).rejects.toThrow(/UUID/);
-    // Plain non-UUID string also rejected.
+  it("throws when brandId is empty or not a UUID", async () => {
+    await expect(resolveBrandBuyers("")).rejects.toThrow(/brandId is required/i);
     await expect(resolveBrandBuyers("brand_A")).rejects.toThrow(/UUID/);
-    // Valid UUID format passes the guard (mock returns empty data).
-    await expect(
-      resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1"),
-    ).resolves.toBeDefined();
   });
 });
 
@@ -251,6 +217,8 @@ describe("marketingAudienceService — resolveEventBuyers (T-02)", () => {
 });
 
 describe("marketingAudienceService — consent filtering (T-03 + T-04)", () => {
+  // #4962: the brand list reads the server verdict; the client aggregator
+  // these pin is still the event resolver's.
   it("(T-04) unsubscribed buyer is still in rows but reachable_email excludes them", async () => {
     setupSupabaseMock({
       orders: [
@@ -266,7 +234,7 @@ describe("marketingAudienceService — consent filtering (T-03 + T-04)", () => {
         },
       ],
     });
-    const result = await resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1");
+    const result = await resolveEventBuyers("00000000-0000-0000-0000-0000000000b1");
     expect(result.rows).toHaveLength(2);
     expect(result.reach.total).toBe(2);
     expect(result.reach.reachable_email).toBe(1);
@@ -288,7 +256,7 @@ describe("marketingAudienceService — consent filtering (T-03 + T-04)", () => {
         },
       ],
     });
-    const result = await resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1");
+    const result = await resolveEventBuyers("00000000-0000-0000-0000-0000000000b1");
     const alex = result.rows[0];
     expect(alex?.consent.email_marketing_ok).toBe(false);
     expect(alex?.consent.sms_marketing_ok).toBe(false);
@@ -308,7 +276,7 @@ describe("marketingAudienceService — consent filtering (T-03 + T-04)", () => {
         },
       ],
     });
-    const result = await resolveBrandBuyers("00000000-0000-0000-0000-0000000000a1");
+    const result = await resolveEventBuyers("00000000-0000-0000-0000-0000000000b1");
     expect(result.rows[0]?.consent.email_marketing_ok).toBe(false);
   });
 });
