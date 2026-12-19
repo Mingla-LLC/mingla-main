@@ -1,12 +1,15 @@
 import { CalendarInput } from "@mingla/calendar-web";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
 import {
   CalendarClock,
   ChevronDown,
   FilePlus,
   FileText,
+  Lock,
   Monitor,
+  MoreHorizontal,
   Save,
   Send,
   Smartphone,
@@ -61,6 +64,26 @@ import { AddFilterMenu } from "./AddFilterMenu";
 import { PlaySheet } from "./PlaySheet";
 import { ListSheet } from "./ListSheet";
 import { FromSelect } from "./FromSelect";
+// #4959 Admin texts: the channel switch, the text editor and preview, who texts go out as, the text count line.
+import { ChannelSwitch } from "./ChannelSwitch";
+import { SendsAsChip } from "./SendsAsChip";
+import { TextEditor, TextMeter } from "./TextEditor";
+import { TextPreview } from "./TextPreview";
+import { TextCountLine } from "./TextReachPopover";
+import {
+  costLine,
+  countryName,
+  heldWords,
+  previewText,
+  startsWithBrand,
+  textBlocker,
+  textConfirmFields,
+  textErrorMessage,
+  textLeftOutLines,
+  textTicks,
+  unsupportedTokens,
+  usdTotal,
+} from "../../lib/textMessage";
 import {
   DRAFT_STATUS_LABELS,
   canEditDraft,
@@ -218,6 +241,57 @@ function LocalEmailPreview({ subject, documentValue, sender }) {
 // #4419: `initialDraft` (a draft-shaped { subject, document, audience }) opens a
 // new email prefilled from a sent one ("Duplicate as new"). Its audience is
 // read through composerStateFromDraft like any draft. Nothing else changes.
+/** #4959 §5.4 — the text part of the review: counts, cost, senders, the text as Maya, when, and the one tick. */
+function TextReview({ estimate, body, scheduled, ticked, onTick, audienceLabel }) {
+  const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+  const lines = textLeftOutLines(estimate);
+  const ticks = textTicks(estimate);
+  const held = (estimate?.by_country || []).filter((c) => Number(c.held) > 0);
+  const firstRoute = estimate?.by_country?.[0]?.route || "termii";
+  return (
+    <div className="space-y-3" data-text-review>
+      <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--gray-200)] bg-[var(--gray-50)] p-4 sm:grid-cols-3">
+        <div><p className="text-xs text-[var(--color-text-tertiary)]">Matched</p><p className="mt-1 font-semibold">{fmt(estimate?.matched)}</p></div>
+        <div><p className="text-xs text-[var(--color-text-tertiary)]">Can be texted</p><p className="mt-1 font-semibold">{fmt(estimate?.can_text)}</p></div>
+        <div><p className="text-xs text-[var(--color-text-tertiary)]">Held until daytime</p><p className="mt-1 font-semibold text-[var(--color-warning-700)]">{fmt(estimate?.held)}</p></div>
+        {lines.map((line) => (
+          <div key={line.key}><p className="text-xs text-[var(--color-text-tertiary)]">{line.label}</p><p className="mt-1 font-semibold">{fmt(line.count)}</p></div>
+        ))}
+        <div className="col-span-2 sm:col-span-3"><p className="text-xs text-[var(--color-text-tertiary)]">Audience</p><p className="mt-1 font-medium">{audienceLabel}</p></div>
+      </div>
+      <div>
+        <p className="text-xs text-[var(--color-text-tertiary)]">Cost</p>
+        <p className="font-medium">{costLine(estimate?.cost)} · about {usdTotal(estimate?.cost)} in all</p>
+        <p className="text-xs text-[var(--color-text-tertiary)]">Prices from the SMS price book, {estimate?.cost?.quoted_at ? new Date(estimate.cost.quoted_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "today"}. {Number(estimate?.max_segments || 1) > 1 ? `${estimate.max_segments} texts each.` : "1 text each."}</p>
+      </div>
+      <div>
+        <p className="text-xs text-[var(--color-text-tertiary)]">Sends as</p>
+        {(estimate?.sends_as || []).map((row) => (
+          <p key={row.country} className="text-[13px]">{countryName(row.country)} · “{row.sender}” via {row.via} · {row.opt_out === "stop" ? "Reply STOP" : "opt-out link"} · {fmt(row.people)}</p>
+        ))}
+      </div>
+      <div>
+        <p className="text-xs text-[var(--color-text-tertiary)]">The text, as Maya</p>
+        <div className="mt-1 max-w-[78%] whitespace-pre-wrap break-words rounded-[18px] bg-[var(--gray-100)] px-3 py-2 text-[15px] leading-[1.35]">{previewText(body, firstRoute)}</div>
+      </div>
+      <div>
+        <p className="text-xs text-[var(--color-text-tertiary)]">When</p>
+        <p className="font-medium">
+          {scheduled || "Now"}
+          {!scheduled && held.length ? `; ${fmt(estimate?.held)} ${Number(estimate?.held) === 1 ? "person is" : "people are"} held and go ${held.map((c) => heldWords(c)).filter(Boolean).join(", ")}` : ""}
+          {scheduled ? ". Anyone outside their daytime then is held and sent when it opens." : ""}
+        </p>
+      </div>
+      {ticks.needed && (
+        <label className="flex items-start gap-2.5 text-sm" data-text-tick>
+          <input type="checkbox" className="mt-0.5 h-[18px] w-[18px]" checked={ticked} onChange={(e) => onTick(e.target.checked)} />
+          <span>{ticks.label}</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
 export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionExpired, openTemplateManager = false, editingCampaign = null, onEditingDone = null, initialDraft = null }) {
   const { addToast } = useToast();
   const { access, session } = useAuth();
@@ -298,10 +372,24 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const [pendingTemplateDeleteId, setPendingTemplateDeleteId] = useState("");
   const [blogPickerBlockId, setBlogPickerBlockId] = useState(null);
   const [unavailableBlogPostIds, setUnavailableBlogPostIds] = useState(() => new Set());
+  // #4959 Admin texts (spec §5.3): Email / Text / Both, the text, and its server estimate (text_estimate).
+  const [channel, setChannel] = useState("email");
+  const [textBody, setTextBody] = useState("");
+  const [textOnlyWithoutEmail, setTextOnlyWithoutEmail] = useState(false);
+  const [textEstimate, setTextEstimate] = useState(null);
+  const [textEstimating, setTextEstimating] = useState(false);
+  const [textEstimateError, setTextEstimateError] = useState(null);
+  const [textAttempt, setTextAttempt] = useState(0);
+  const [textTicked, setTextTicked] = useState(false);
+  const [previewTab, setPreviewTab] = useState("email");
+  const [headerSlot, setHeaderSlot] = useState(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const subjectRef = useRef(null);
   const bodyEditorRef = useRef(null);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const leadsMode = leadTarget?.mode === "leads" || leadTarget?.mode === "lead_reply";
+  const usesText = channel !== "email";
+  const usesEmail = channel !== "text";
   // What admin-send-email receives: a Leads audience (#4452), else the chosen audience with its added filters.
   const audience = useMemo(
     () => (leadsMode ? audienceFor(leadTarget.mode, null, null, leadTarget) : audienceRequest(selection, chips)),
@@ -341,10 +429,12 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     chips,
     fromKey,
     status: draft?.status || "draft",
-  }), [chips, documentValue, draft?.status, fromKey, selection, subject]);
+    channel,
+    textBody,
+  }), [channel, chips, documentValue, draft?.status, fromKey, selection, subject, textBody]);
   const currentFingerprint = useMemo(() => draftFingerprint(currentPayload), [currentPayload]);
   const draftDirty = savedFingerprint !== currentFingerprint &&
-    (draft !== null || hasDraftContent({ subject, document: documentValue }));
+    (draft !== null || hasDraftContent({ subject, document: documentValue, audience: { text_body: textBody } }));
   const draftEditable = canEditDraft(draft, { userId: myUserId, isAdmin }) === true;
 
   // #4959 §8.10: a restored audience comes back only through composerStateFromDraft: nothing chosen, one person,
@@ -357,6 +447,10 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     setCountTicked(false);
     setSubject(state.subject || "");
     setDocumentValue(state.document?.length ? state.document : defaultDocument());
+    // #4959: a text or "Both" draft opens on its channel with its text.
+    setChannel(state.channel || "email");
+    setTextBody(state.textBody || "");
+    setTextTicked(false);
   }, []);
 
   // Open a stored draft in the composer. Its fingerprint is what "saved" means.
@@ -373,6 +467,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       chips: state.chips,
       fromKey: state.fromKey || "mingla",
       status: row.status,
+      channel: state.channel || "email",
+      textBody: state.textBody || "",
     })));
   }, [applyComposerState]);
 
@@ -461,10 +557,12 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         selection,
         chips,
         fromKey,
+        channel,
+        textBody,
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [chips, documentValue, draft?.id, draft?.revision, draftDirty, editingCampaign, fromKey, selection, subject]);
+  }, [channel, chips, documentValue, draft?.id, draft?.revision, draftDirty, editingCampaign, fromKey, selection, subject, textBody]);
 
   const saveDraft = useCallback(async ({ status, asCopy = false, quiet = false } = {}) => {
     if (draftSavingRef.current) return null;
@@ -517,6 +615,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     setDraftError(null);
     setSubject("");
     setDocumentValue(defaultDocument());
+    setTextBody("");
+    setTextTicked(false);
     setLeadTarget(null);
     setSelection(null);
     setChips([]);
@@ -581,7 +681,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     let cancelled = false;
     Promise.all([
       callEdgeFunction({ action: "metadata" }).catch(() => ({ countries: [], languages: [], cities: [], brands: [] })),
-      supabase.from("email_templates").select("id,name,subject,body,body_document").order("name"),
+      // #4959: "*" so a template's channel (email or text) comes too once the column exists.
+      supabase.from("email_templates").select("*").order("name"),
     ]).then(([meta, templateResult]) => {
       if (cancelled) return;
       if (!meta?._noProvider) {
@@ -754,6 +855,63 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audienceKey, callEdgeFunction, estimateAttempt, onSessionExpired]);
 
+  // #4959 Admin texts: the text count (who can be texted, left out, held, cost), 600 ms after the last change to
+  // the audience or the words. Until the text starts with "Mingla:" the count runs on "Mingla:" alone (the reach is
+  // the same; the meter and cost wait for real words). Texts never go to Leads or one person.
+  const textOff = leadsMode || selection?.type === "person";
+  const textBodyReady = startsWithBrand(textBody) && unsupportedTokens(textBody).length === 0 && textBody.trim().length <= 1000;
+  const textBodyForCount = textBodyReady ? textBody.trim() : "Mingla:";
+  useEffect(() => {
+    if (!usesText) return undefined;
+    let cancelled = false;
+    const waiting = !audience || textOff || ((selection?.type === "saved" || selection?.type === "list") && !selection.revision);
+    const timer = setTimeout(() => {
+      setTextEstimateError(null);
+      if (waiting) {
+        setTextEstimate(null);
+        setTextEstimating(false);
+        return;
+      }
+      setTextEstimating(true);
+      callEdgeFunction({
+        action: "text_estimate",
+        audience,
+        textBody: textBodyForCount,
+        channel,
+        textOnlyWithoutEmail: channel === "both" && textOnlyWithoutEmail,
+      })
+        .then((result) => { if (!cancelled) setTextEstimate(result); })
+        .catch((error) => {
+          if (error?.name === "SessionExpiredError") onSessionExpired?.();
+          if (cancelled) return;
+          setTextEstimate(null);
+          if (error?.message === "audience_changed") {
+            void audienceChanged();
+            return;
+          }
+          setTextEstimateError(error);
+        })
+        .finally(() => { if (!cancelled) setTextEstimating(false); });
+    }, 600);
+    return () => { cancelled = true; clearTimeout(timer); };
+    // audienceKey stands for `audience` (a new object each render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audienceKey, callEdgeFunction, channel, onSessionExpired, textAttempt, textBodyForCount, textOff, textOnlyWithoutEmail, usesText]);
+
+  // #4959 §5.2: the draft actions sit on the page's header row (EmailPage's slot); elsewhere they stay on the card.
+  useEffect(() => {
+    if (editingCampaign) return undefined;
+    const timer = setTimeout(() => setHeaderSlot(document.getElementById("email-header-actions")), 0);
+    return () => clearTimeout(timer);
+  }, [editingCampaign]);
+
+  function changeChannel(next) {
+    setChannel(next);
+    setCountTicked(false);
+    setTextTicked(false);
+    setPreviewTab(next === "text" ? "text" : "email");
+  }
+
   // Someone changed the chosen play, audience or list: read it again, say so, count again, clear the tick.
   async function audienceChanged() {
     const data = await loadAudiences();
@@ -851,6 +1009,12 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   function loadTemplate(templateId) {
     const template = templates.find((item) => item.id === templateId);
     if (!template) return;
+    // #4959 D14: a text template fills the text.
+    if (template.channel === "text") {
+      setTextBody(String(template.body || ""));
+      setTextTicked(false);
+      return;
+    }
     setSubject(template.subject || "");
     const templateBlocks = Array.isArray(template.body_document)
       ? template.body_document
@@ -871,22 +1035,25 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       addToast({ variant: "error", title: "Add a template name" });
       return;
     }
-    if (!subject.trim() || !plainTextFromDocument(documentValue).trim()) {
-      addToast({ variant: "error", title: "Add a subject and email body first" });
+    const textTemplate = channel === "text";
+    if (textTemplate ? !textBody.trim() : (!subject.trim() || !plainTextFromDocument(documentValue).trim())) {
+      addToast({ variant: "error", title: textTemplate ? "Write the text first" : "Add a subject and email body first" });
       return;
     }
     setTemplateSaving(true);
-    const payload = {
-      name: templateName.trim(),
-      subject: subject.trim(),
-      body: plainTextFromDocument(documentValue),
-      body_document: { version: 1, blocks: documentValue },
-    };
+    const payload = textTemplate
+      ? { name: templateName.trim(), subject: "", body: textBody.trim(), body_document: null, channel: "text" }
+      : {
+        name: templateName.trim(),
+        subject: subject.trim(),
+        body: plainTextFromDocument(documentValue),
+        body_document: { version: 1, blocks: documentValue },
+      };
     try {
       const query = editingTemplateId
         ? supabase.from("email_templates").update(payload).eq("id", editingTemplateId)
         : supabase.from("email_templates").insert(payload);
-      const { data, error } = await query.select("id,name,subject,body,body_document").single();
+      const { data, error } = await query.select("*").single();
       if (error) throw error;
       setTemplates((current) => [...current.filter((item) => item.id !== data.id), data].sort((a, b) => a.name.localeCompare(b.name)));
       setEditingTemplateId(data.id);
@@ -936,7 +1103,45 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     return null;
   }
 
+  /** #4959: why a text can't go to review yet (D3: only full admins send texts), or null. */
+  function textReviewError(now) {
+    if (!isAdmin) return "Only full admins send texts. Save it and mark it Ready for review.";
+    if (!selection) return "Choose an audience";
+    if (textOff) return "Texts go to audiences, plays, lists and People filters only.";
+    if (scheduleMode === "later" && (!scheduledLocal || new Date(scheduledLocal).getTime() <= now)) return "Choose a future send time";
+    return textBlocker(textBody, textBodyReady ? textEstimate : null, { estimateError: textEstimateError });
+  }
+
+  /** The review counts what will really go: a fresh text_estimate for these exact words. */
+  async function refreshTextEstimate() {
+    try {
+      const fresh = await callEdgeFunction({ action: "text_estimate", audience, textBody: textBody.trim(), channel, textOnlyWithoutEmail: channel === "both" && textOnlyWithoutEmail });
+      setTextEstimate(fresh);
+      const blocker = textBlocker(textBody, fresh);
+      if (blocker) {
+        addToast({ variant: "error", title: blocker });
+        return null;
+      }
+      return fresh;
+    } catch (error) {
+      if (error?.name === "SessionExpiredError") onSessionExpired?.();
+      else addToast({ variant: "error", title: textErrorMessage(error) });
+      return null;
+    }
+  }
+
   async function openReview(now) {
+    if (channel === "text") {
+      const error = textReviewError(now);
+      if (error) {
+        addToast({ variant: "error", title: error });
+        return;
+      }
+      if (!(await refreshTextEstimate())) return;
+      setTextTicked(false);
+      setReviewOpen(true);
+      return;
+    }
     let candidateDocument = bodyEditorRef.current?.flush(documentValue) ?? documentValue;
     let unavailableIds = unavailableBlogPostIds;
     const ids = [...new Set(candidateDocument.filter((block) => block.type === "blog_post").map((block) => block.postId))];
@@ -963,7 +1168,16 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       await saveScheduledEdits(candidateDocument);
       return;
     }
+    if (channel === "both") {
+      const textError = textReviewError(now);
+      if (textError) {
+        addToast({ variant: "error", title: textError });
+        return;
+      }
+      if (!(await refreshTextEstimate())) return;
+    }
     setCountTicked(false);
+    setTextTicked(false);
     setReviewOpen(true);
   }
 
@@ -988,7 +1202,85 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     }
   }
 
+  /** #4959: create a text (or the email and the text: "Both"). The server re-counts and checks both ticks. */
+  async function confirmText() {
+    setSending(true);
+    try {
+      const result = await callEdgeFunction({
+        action: "create_campaign",
+        channel,
+        audience,
+        textBody: textBody.trim(),
+        textOnlyWithoutEmail: channel === "both" && textOnlyWithoutEmail,
+        scheduledFor: scheduleMode === "later" ? new Date(scheduledLocal).toISOString() : null,
+        timezone,
+        ...textConfirmFields(textEstimate, textTicked, channel),
+        ...(channel === "both" ? {
+          subject: subject.trim(),
+          document: documentValue,
+          fromKey,
+          confirmedCount: tickNeeded ? Number(estimate?.will_receive) : undefined,
+        } : {}),
+      });
+      const campaign = result.campaign || {};
+      const held = Number(campaign.held || 0);
+      addToast({
+        variant: "success",
+        title: channel === "both"
+          ? (scheduleMode === "later" ? "Email and text scheduled" : "Email and text on their way")
+          : (scheduleMode === "later" ? "Text scheduled" : "Texts on their way"),
+        description: `${Number(campaign.recipient_count || 0).toLocaleString()} texts${held ? `; ${held.toLocaleString()} held until daytime` : ""}.`,
+      });
+      setReviewOpen(false);
+      setSubject("");
+      setDocumentValue(defaultDocument());
+      setTextBody("");
+      setSelection(null);
+      setChips([]);
+      setAudienceNote(null);
+      setCountTicked(false);
+      setTextTicked(false);
+      setScheduleMode("now");
+      setScheduledLocal("");
+      const sentDraft = draft;
+      setDraft(null);
+      setSavedFingerprint(null);
+      clearRecoveryCopy(browserStorage());
+      if (sentDraft && draftEditable) {
+        deleteEmailDraft(sentDraft.id)
+          .then(() => setDrafts((current) => current.filter((item) => item.id !== sentDraft.id)))
+          .catch((error) => addToast({ variant: "error", title: "Sent, but its draft is still listed", description: draftErrorMessage(error) }));
+      }
+    } catch (error) {
+      if (error?.name === "SessionExpiredError") onSessionExpired?.();
+      else if (["count_changed", "count_confirmation_required", "cost_changed", "cost_confirmation_required"].includes(error?.message)) {
+        // The count or the cost moved since review: count again, untick, say the new numbers.
+        setTextTicked(false);
+        setCountTicked(false);
+        try {
+          const fresh = await callEdgeFunction({ action: "text_estimate", audience, textBody: textBody.trim(), channel, textOnlyWithoutEmail: channel === "both" && textOnlyWithoutEmail });
+          setTextEstimate(fresh);
+          addToast({ variant: "error", title: `The count changed to ${Number(fresh?.can_text || 0).toLocaleString()} (${usdTotal(fresh?.cost)}). Check it again.` });
+        } catch {
+          setTextAttempt((n) => n + 1);
+          addToast({ variant: "error", title: "The count changed. Check it again." });
+        }
+      } else if (error?.message === "audience_changed") {
+        await audienceChanged();
+        addToast({ variant: "error", title: "This audience changed. Check the count and tick again." });
+      } else {
+        addToast({ variant: "error", title: "The text was not sent", description: textErrorMessage(error) });
+      }
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function confirmCampaign() {
+    if (channel !== "email") {
+      await confirmText();
+      return;
+    }
     setSending(true);
     try {
       const result = await callEdgeFunction({
@@ -1174,72 +1466,105 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     }
   }
 
+  const textLockedForMe = usesText && !isAdmin;
+  const textRoutes = (textEstimate?.by_country || []).map((c) => c.route);
+  const channelTemplates = templates.filter((t) => (t.channel || "email") === (channel === "text" ? "text" : "email"));
+  const draftStatusText = draftSaving
+    ? "Saving…"
+    : draft
+      ? `${draftAuthorLabel(draft, myEmail) === "You" ? "Your draft" : `${draftAuthorLabel(draft, myEmail)}'s draft`} · ${draftDirty ? "Unsaved changes" : `Saved ${formatRelativeTime(draft.updated_at)}`}${draftEditable ? "" : " · Read only for you"}`
+      : draftDirty
+        ? "Not saved yet"
+        : "Drafts are shared with your team.";
+  // #4959 §5.2: the draft actions. On the Email page they sit on the header row; anywhere else, on the card.
+  const draftActions = editingCampaign ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <Badge variant="info">Editing a scheduled email</Badge>
+      <Button variant="secondary" size="sm" onClick={() => onEditingDone?.(false)} disabled={savingEdits}>Stop editing</Button>
+    </div>
+  ) : (
+    <div className="flex min-w-0 flex-nowrap items-center gap-2" data-email-draft-actions>
+      <span className="min-w-0 truncate text-xs text-[var(--color-text-tertiary)]" aria-live="polite" title={draftStatusText}>{draftStatusText}</span>
+      <Button variant="secondary" size="sm" icon={FileText} onClick={() => { setDraftsOpen(true); void refreshDrafts(); }}>
+        Drafts{drafts.length ? <span className="ml-0.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--gray-100)] px-1 text-[11px] tabular-nums">{drafts.length}</span> : null}
+      </Button>
+      <Button variant="secondary" size="sm" icon={Save} onClick={() => void saveDraft({ status: "draft" })} loading={draftSaving} disabled={draftConflict}>
+        {draft && !draftEditable ? "Save as my copy" : "Save draft"}
+      </Button>
+      <Button variant="secondary" size="sm" onClick={() => void saveDraft({ status: "ready_for_review" })} disabled={draftSaving || draftConflict || (draft?.status === "ready_for_review" && !draftDirty)}>
+        Ready for review
+      </Button>
+      <span className="relative">
+        <Button id="email-more-button" variant="ghost" size="sm" icon={MoreHorizontal} aria-label="More" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)} />
+        {moreOpen && (
+          <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-48 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg" onMouseLeave={() => setMoreOpen(false)}>
+            <button type="button" role="menuitem" disabled={draftSaving} onClick={() => { setMoreOpen(false); void leaveCurrentEmail(startNewEmail); }} className="flex h-8 w-full items-center gap-2 whitespace-nowrap rounded-lg px-2 text-left text-[13px] hover:bg-[var(--gray-50)]">
+              <FilePlus className="h-3.5 w-3.5" aria-hidden="true" />New email
+            </button>
+            <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setEditingTemplateId(""); setTemplateName(""); setPendingTemplateDeleteId(""); setTemplateManagerOpen(true); }} className="flex h-8 w-full items-center gap-2 whitespace-nowrap rounded-lg px-2 text-left text-[13px] hover:bg-[var(--gray-50)]">
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />Manage templates
+            </button>
+          </div>
+        )}
+      </span>
+    </div>
+  );
+
+  // #4452 §5.7: the body editor is shared with the forms automation step.
+  const emailEditor = (
+    <EmailBodyEditor
+      ref={bodyEditorRef}
+      value={documentValue}
+      onChange={setDocumentValue}
+      tokens={TOKENS}
+      imageUpload={uploadAsset}
+      uploading={uploading}
+      onPickBlogPost={setBlogPickerBlockId}
+      unavailableBlogPostIds={unavailableBlogPostIds}
+      emptyDocument={defaultDocument}
+    />
+  );
+  const textEditor = (
+    <TextEditor
+      value={textBody}
+      onChange={(next) => { setTextBody(next); setTextTicked(false); }}
+      estimate={textBodyReady ? textEstimate : null}
+      estimating={textEstimating}
+      pricesError={/^cost_unavailable/.test(textEstimateError?.message || "")}
+    />
+  );
+  const showTextPreview = channel === "text" || (channel === "both" && previewTab === "text");
+
   return (
-    <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(340px,0.9fr)]">
-      <section className="min-w-0 overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)]">
-        {!providerConfigured && (
-          <div role="alert" className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
-            Preview is available, but sending is disabled until the Resend provider is configured.
+    <div className="grid min-h-0 min-w-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.8fr)]" data-email-write={channel}>
+      {headerSlot ? createPortal(draftActions, headerSlot) : (
+        <div className="xl:col-span-2" data-email-draft-bar>{draftActions}</div>
+      )}
+      <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)]" data-email-composer>
+        {!providerConfigured && usesEmail && (
+          <div role="alert" className="shrink-0 border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-900">
+            Preview is available, but sending email is disabled until the Resend provider is configured.
+          </div>
+        )}
+        {(draftConflict || draftError) && (
+          <div role="alert" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+            <p>{draftError || "Someone saved this draft after you opened it. Load their version, or save yours as a copy."}</p>
+            {draftConflict && (
+              <div className="mt-1.5 flex flex-wrap gap-3">
+                <button type="button" className="font-semibold underline" onClick={() => void reloadLatestDraft()}>Load their version</button>
+                <button type="button" className="font-semibold underline" onClick={() => void saveDraft({ asCopy: true })}>Save mine as a copy</button>
+              </div>
+            )}
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--gray-200)] px-4 py-3 sm:px-5" data-email-draft-bar>
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
-              <span className="truncate">{draft ? (draft.subject || "Untitled draft") : "New email"}</span>
-              {draft ? <Badge variant={draft.status === "ready_for_review" ? "info" : "default"}>{DRAFT_STATUS_LABELS[draft.status] || "Draft"}</Badge> : null}
-            </p>
-            <p className="text-xs text-[var(--color-text-tertiary)]" aria-live="polite">
-              {draftSaving
-                ? "Saving…"
-                : draft
-                  ? `${draftAuthorLabel(draft, myEmail) === "You" ? "Your draft" : `${draftAuthorLabel(draft, myEmail)}'s draft`} · ${draftDirty ? "Unsaved changes" : `Saved ${formatRelativeTime(draft.updated_at)}`}${draftEditable ? "" : " · Read only for you"}`
-                  : draftDirty
-                    ? "Not saved yet. Save it to share it with your team."
-                    : "Drafts are shared with your team."}
-            </p>
-          </div>
-          {editingCampaign ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="info">Editing a scheduled email</Badge>
-              <Button variant="secondary" size="sm" onClick={() => onEditingDone?.(false)} disabled={savingEdits}>Stop editing</Button>
-            </div>
-          ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" icon={FileText} onClick={() => { setDraftsOpen(true); void refreshDrafts(); }}>
-              Drafts{drafts.length ? ` (${drafts.length})` : ""}
-            </Button>
-            <Button variant="secondary" size="sm" icon={FilePlus} onClick={() => void leaveCurrentEmail(startNewEmail)} disabled={draftSaving}>
-              New email
-            </Button>
-            <Button variant="secondary" size="sm" icon={Save} onClick={() => void saveDraft({ status: "draft" })} loading={draftSaving} disabled={draftConflict}>
-              {draft && !draftEditable ? "Save as my copy" : "Save draft"}
-            </Button>
-            <Button size="sm" onClick={() => void saveDraft({ status: "ready_for_review" })} disabled={draftSaving || draftConflict || (draft?.status === "ready_for_review" && !draftDirty)}>
-              Ready for review
-            </Button>
-          </div>
-          )}
-          {(draftConflict || draftError) && (
-            <div role="alert" className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              <p>{draftError || "Someone saved this draft after you opened it. Load their version, or save yours as a copy."}</p>
-              {draftConflict && (
-                <div className="mt-2 flex flex-wrap gap-3">
-                  <button type="button" className="font-semibold underline" onClick={() => void reloadLatestDraft()}>Load their version</button>
-                  <button type="button" className="font-semibold underline" onClick={() => void saveDraft({ asCopy: true })}>Save mine as a copy</button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
         {editingCampaign ? (
-          <div className="border-b border-[var(--gray-200)] px-4 py-4 sm:px-5" data-email-editing-audience>
+          <div className="shrink-0 border-b border-[var(--gray-200)] px-4 py-3" data-email-editing-audience>
             <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">Audience</h2>
             <p className="text-xs text-[var(--color-text-secondary)]">The audience was counted when this email was scheduled and stays the same. To change who gets it, cancel it and write a new email.</p>
           </div>
         ) : (
-        <div className="border-b border-[var(--gray-200)] px-4 py-3.5 sm:px-5" data-email-audience>
+        <div className="shrink-0 border-b border-[var(--gray-200)] px-4 py-2.5" data-email-audience>
           {isAdmin && legacyGroups.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
               <span>This browser has {legacyGroups.length} saved {legacyGroups.length === 1 ? "group" : "groups"}. Move them to the team so everyone can use them.</span>
@@ -1272,6 +1597,17 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
             </div>
           ) : (
             <AudienceRow
+              showLabel={false}
+              summaryOverride={usesText ? (
+                <TextCountLine
+                  channel={channel}
+                  estimate={textEstimate}
+                  emailEstimate={estimate}
+                  loading={textEstimating || (channel === "both" && estimating)}
+                  error={textEstimateError}
+                  onRetry={() => setTextAttempt((n) => n + 1)}
+                />
+              ) : null}
               selection={selection}
               buttonLabel={selectionName}
               buttonCount={buttonCount}
@@ -1327,7 +1663,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
             />
           )}
           {audienceNote && <p className="mt-2 text-xs text-amber-700" role="status">{audienceNote}</p>}
-          {!leadsMode && !estimating && selection?.type === "everyone" && byGroup.length > 0 && (
+          {usesEmail && !leadsMode && !estimating && selection?.type === "everyone" && byGroup.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-text-tertiary)]" aria-label="Will receive, by group">
               {byGroup.map((group) => <span key={group.key}>{group.label}: <strong className="tabular-nums text-[var(--color-text-secondary)]">{group.count.toLocaleString()}</strong></span>)}
             </div>
@@ -1336,105 +1672,132 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
 
         )}
 
-        <div className="space-y-4 p-4 sm:p-5">
-          {/* #4959 §8.6: the From choice; a scheduled email being edited keeps the sender it was scheduled with. */}
+        {/* #4959 §5.3 row 2: how and what. The channel, then the From and Subject (email) or who texts go out as. */}
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--gray-200)] px-4 py-2.5" data-email-row2>
           {!editingCampaign && (
-            <FromSelect
-              callEdgeFunction={callEdgeFunction}
-              value={fromKey}
-              onChange={setFromKey}
-              onOption={setFromOption}
-              onSessionExpired={onSessionExpired}
-            />
+            <ChannelSwitch value={channel} onChange={changeChannel} disabledIds={textOff ? ["text", "both"] : []} />
           )}
-
-          <div>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label htmlFor="email-subject" className="text-sm font-medium text-[var(--color-text-primary)]">Subject</label>
-              <details className="relative"><summary className="cursor-pointer list-none rounded-md border border-[var(--gray-200)] px-2 py-1 text-[11px] font-semibold text-[var(--color-text-secondary)]">Insert ▾</summary><div className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg">{TOKENS.map((token) => <button key={token.value} type="button" onClick={() => insertToken(token.value)} className="block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--gray-50)]">{token.label}</button>)}</div></details>
+          {/* #4959 §8.6: the From choice; a scheduled email being edited keeps the sender it was scheduled with. */}
+          {usesEmail && !editingCampaign && (
+            <div className="min-w-0 max-w-full">
+              <FromSelect
+                callEdgeFunction={callEdgeFunction}
+                value={fromKey}
+                onChange={setFromKey}
+                onOption={setFromOption}
+                onSessionExpired={onSessionExpired}
+              />
             </div>
-            <input id="email-subject" ref={subjectRef} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="A clear, personal subject line" className="h-10 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]" />
+          )}
+          {usesEmail && (
+            <div className="relative min-w-[220px] flex-1">
+              <label htmlFor="email-subject" className="sr-only">Subject</label>
+              <input id="email-subject" ref={subjectRef} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="A clear, personal subject line" className="h-9 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] pl-3 pr-10 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]" />
+              <details className="absolute right-1 top-1"><summary title="Insert a name or detail" aria-label="Insert a name or detail" className="grid h-7 w-7 cursor-pointer list-none place-items-center rounded-md text-[13px] font-semibold text-[var(--color-text-tertiary)] hover:bg-[var(--gray-100)]">{"{ }"}</summary><div className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg">{TOKENS.map((token) => <button key={token.value} type="button" onClick={() => insertToken(token.value)} className="block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--gray-50)]">{token.label}</button>)}</div></details>
+            </div>
+          )}
+          {usesText && <SendsAsChip rows={textEstimate?.sends_as || []} compact={channel === "both"} />}
+          {channel === "text" && <span className="ml-auto"><TextMeter body={textBody} routes={textRoutes} compact /></span>}
+          {channel === "both" && (
+            <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+              <input type="checkbox" className="h-4 w-4" checked={textOnlyWithoutEmail} onChange={(e) => { setTextOnlyWithoutEmail(e.target.checked); setTextTicked(false); }} />
+              Text only people without email
+            </label>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-4" data-email-body-pane>
+          {channel === "email" && emailEditor}
+          {channel === "text" && textEditor}
+          {channel === "both" && (
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,1fr)]">
+              <div className="min-w-0"><p className="mb-2 text-xs font-semibold text-[var(--color-text-tertiary)]">Email</p>{emailEditor}</div>
+              <div className="min-w-0"><p className="mb-2 text-xs font-semibold text-[var(--color-text-tertiary)]">Text</p>{textEditor}</div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--gray-200)] px-4 py-2.5" data-email-footer>
+          <div className="flex items-center gap-2">
+            <label className="sr-only" htmlFor="email-template-select">Template</label>
+            <select id="email-template-select" value="" onChange={(event) => loadTemplate(event.target.value)} className="h-8 max-w-[200px] rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-2 text-xs text-[var(--color-text-primary)]">
+              <option value="">{channel === "text" ? "Text template…" : "Template…"}</option>
+              {channelTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTemplateId("");
+                setTemplateName("");
+                setPendingTemplateDeleteId("");
+                setTemplateManagerOpen(true);
+              }}
+              className="h-8 whitespace-nowrap rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-secondary)] hover:border-[var(--color-brand-300)] hover:text-[var(--color-brand-700)]"
+            >
+              Manage
+            </button>
           </div>
-
-          {/* #4452 §5.7: the body editor is shared with the forms automation step. */}
-          <EmailBodyEditor
-            ref={bodyEditorRef}
-            value={documentValue}
-            onChange={setDocumentValue}
-            tokens={TOKENS}
-            imageUpload={uploadAsset}
-            uploading={uploading}
-            onPickBlogPost={setBlogPickerBlockId}
-            unavailableBlogPostIds={unavailableBlogPostIds}
-            emptyDocument={defaultDocument}
-          />
-
-          <div className="grid gap-3 border-t border-[var(--gray-200)] pt-4 md:grid-cols-[minmax(210px,0.75fr)_minmax(220px,1fr)_auto] md:items-end">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-              <FilterSelect label="Template" value="" onChange={loadTemplate}>
-                <option value="">Choose template…</option>
-                {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
-              </FilterSelect>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingTemplateId("");
-                  setTemplateName("");
-                  setPendingTemplateDeleteId("");
-                  setTemplateManagerOpen(true);
-                }}
-                className="h-9 rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-secondary)] hover:border-[var(--color-brand-300)] hover:text-[var(--color-brand-700)]"
-              >
-                Manage
-              </button>
-            </div>
-            {editingCampaign ? (
-              <Button icon={Save} onClick={() => openReview(Date.now())} loading={savingEdits} disabled={!providerConfigured || savingEdits}>
-                Save changes
-              </Button>
-            ) : (<>
-            <div>
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-tertiary)]">Delivery</span>
-              <div className="flex min-h-9 flex-wrap items-center gap-2">
-                <button type="button" aria-pressed={scheduleMode === "now"} onClick={() => setScheduleMode("now")} className={`h-9 rounded-lg border px-3 text-xs font-semibold ${scheduleMode === "now" ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-300)]"}`}>Send now</button>
-                <button type="button" aria-pressed={scheduleMode === "later"} onClick={() => setScheduleMode("later")} className={`h-9 rounded-lg border px-3 text-xs font-semibold ${scheduleMode === "later" ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-300)]"}`}>Schedule</button>
-                {scheduleMode === "later" && <CalendarInput mode="datetime" value={scheduledLocal} onChange={(event) => setScheduledLocal(event.target.value)} className="h-9 min-w-[195px] rounded-lg border border-[var(--gray-300)] px-2 text-xs" />}
-              </div>
-              <p className="mt-1 text-[11px] text-[var(--color-text-tertiary)]">{timezone}</p>
-            </div>
-            <Button icon={scheduleMode === "later" ? CalendarClock : Send} onClick={() => openReview(Date.now())} disabled={!providerConfigured || sending}>
-              Review {scheduleMode === "later" ? "schedule" : "send"}
+          {editingCampaign ? (
+            <Button className="ml-auto" icon={Save} onClick={() => openReview(Date.now())} loading={savingEdits} disabled={!providerConfigured || savingEdits}>
+              Save changes
             </Button>
-            </>)}
-          </div>
+          ) : (<>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" aria-pressed={scheduleMode === "now"} onClick={() => setScheduleMode("now")} className={`h-8 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold ${scheduleMode === "now" ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-300)]"}`}>Send now</button>
+              <button type="button" aria-pressed={scheduleMode === "later"} onClick={() => setScheduleMode("later")} className={`h-8 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold ${scheduleMode === "later" ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-300)]"}`}>Schedule</button>
+              {scheduleMode === "later" && <CalendarInput mode="datetime" value={scheduledLocal} onChange={(event) => setScheduledLocal(event.target.value)} className="h-8 w-[200px] rounded-lg border border-[var(--gray-300)] px-2 text-xs" />}
+              <span className="text-[11px] text-[var(--color-text-tertiary)]">{timezone}</span>
+            </div>
+            <span className="ml-auto" title={textLockedForMe ? "Only full admins send texts" : undefined}>
+              <Button icon={textLockedForMe ? Lock : scheduleMode === "later" ? CalendarClock : Send} onClick={() => openReview(Date.now())} disabled={(usesEmail && !providerConfigured) || sending || textLockedForMe} aria-label={textLockedForMe ? "Only full admins send texts" : undefined}>
+                Review {scheduleMode === "later" ? "schedule" : "send"}
+              </Button>
+            </span>
+          </>)}
         </div>
       </section>
 
-      <aside className="min-w-0 self-start overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)] xl:sticky xl:top-4">
-        <div className="flex items-center justify-between border-b border-[var(--gray-200)] px-4 py-3">
-          <div>
+      <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)]" data-email-preview>
+        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--gray-200)] px-4">
+          <div className="min-w-0">
             <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Live preview</h2>
-            <p className="text-[11px] text-[var(--color-text-tertiary)]">Personalized as Maya · exact email shell</p>
+            <p className="truncate text-[11px] text-[var(--color-text-tertiary)]">{showTextPreview ? "Text preview · as Maya" : "Personalized as Maya · exact email shell"}</p>
           </div>
-          <div className="flex rounded-lg bg-[var(--gray-100)] p-1">
-            <button type="button" aria-label="Desktop preview" aria-pressed={previewMode === "desktop"} onClick={() => setPreviewMode("desktop")} className={`rounded-md p-1.5 ${previewMode === "desktop" ? "bg-[var(--color-background-primary)] text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-tertiary)]"}`}><Monitor className="h-4 w-4" /></button>
-            <button type="button" aria-label="Mobile preview" aria-pressed={previewMode === "mobile"} onClick={() => setPreviewMode("mobile")} className={`rounded-md p-1.5 ${previewMode === "mobile" ? "bg-[var(--color-background-primary)] text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-tertiary)]"}`}><Smartphone className="h-4 w-4" /></button>
+          {channel === "both" ? (
+            <div className="flex rounded-lg bg-[var(--gray-100)] p-1" role="group" aria-label="Preview">
+              {["email", "text"].map((tab) => (
+                <button key={tab} type="button" aria-pressed={previewTab === tab} onClick={() => setPreviewTab(tab)} className={`h-7 whitespace-nowrap rounded-md px-2.5 text-xs ${previewTab === tab ? "bg-[var(--color-background-primary)] font-semibold text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-tertiary)]"}`}>{tab === "email" ? "Email" : "Text"}</button>
+              ))}
+            </div>
+          ) : channel === "email" ? (
+            <div className="flex rounded-lg bg-[var(--gray-100)] p-1">
+              <button type="button" aria-label="Desktop preview" aria-pressed={previewMode === "desktop"} onClick={() => setPreviewMode("desktop")} className={`rounded-md p-1.5 ${previewMode === "desktop" ? "bg-[var(--color-background-primary)] text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-tertiary)]"}`}><Monitor className="h-4 w-4" /></button>
+              <button type="button" aria-label="Mobile preview" aria-pressed={previewMode === "mobile"} onClick={() => setPreviewMode("mobile")} className={`rounded-md p-1.5 ${previewMode === "mobile" ? "bg-[var(--color-background-primary)] text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-tertiary)]"}`}><Smartphone className="h-4 w-4" /></button>
+            </div>
+          ) : null}
+        </div>
+        {showTextPreview ? (
+          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--gray-50)] p-4">
+            <TextPreview body={textBody} estimate={textEstimate} />
           </div>
-        </div>
-        <div className="border-b border-[var(--gray-200)] px-4 py-3 text-xs">
-          <p className="truncate text-[var(--color-text-tertiary)]">To: <span className="font-medium text-[var(--color-text-primary)]">{audienceLabel}</span></p>
-          <p className="truncate text-[var(--color-text-tertiary)]">Subject: <span className="font-medium text-[var(--color-text-primary)]">{replacePreviewTokens(subject) || "No subject yet"}</span></p>
-        </div>
-        <div className="relative flex min-h-[560px] justify-center overflow-auto bg-[var(--gray-100)] p-3">
-          {previewLoading && <div className="absolute right-4 top-4 z-10 rounded-full bg-white p-2 shadow"><Spinner size="xs" /></div>}
-          <div className={`overflow-hidden rounded-xl bg-white transition-all ${previewMode === "mobile" ? "w-[320px]" : "w-full"}`}>
-            {serverPreview ? (
-              <iframe title="Rendered email preview" sandbox="allow-popups" srcDoc={serverPreview} className="h-[720px] w-full border-0 bg-white" />
-            ) : (
-              <LocalEmailPreview subject={subject} documentValue={documentValue} sender={fromOption} />
-            )}
-          </div>
-        </div>
+        ) : (
+          <>
+            <div className="shrink-0 border-b border-[var(--gray-200)] px-4 py-2 text-xs">
+              <p className="truncate text-[var(--color-text-tertiary)]">To: <span className="font-medium text-[var(--color-text-primary)]">{audienceLabel}</span></p>
+              <p className="truncate text-[var(--color-text-tertiary)]">Subject: <span className="font-medium text-[var(--color-text-primary)]">{replacePreviewTokens(subject) || "No subject yet"}</span></p>
+            </div>
+            <div className="relative flex min-h-[260px] flex-1 justify-center overflow-auto bg-[var(--gray-100)] p-3">
+              {previewLoading && <div className="absolute right-4 top-4 z-10 rounded-full bg-white p-2 shadow"><Spinner size="xs" /></div>}
+              <div className={`overflow-hidden rounded-xl bg-white transition-all ${previewMode === "mobile" ? "w-[320px]" : "w-full"}`}>
+                {serverPreview ? (
+                  <iframe title="Rendered email preview" sandbox="allow-popups" srcDoc={serverPreview} className="h-[720px] w-full border-0 bg-white" />
+                ) : (
+                  <LocalEmailPreview subject={subject} documentValue={documentValue} sender={fromOption} />
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </aside>
 
       <EmailBlogPostPicker
@@ -1616,9 +1979,17 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         </ModalFooter>
       </Modal>
 
-      <Modal open={reviewOpen} onClose={() => !sending && setReviewOpen(false)} title={scheduleMode === "later" ? "Review scheduled email" : "Review email before sending"} size="md">
+      <Modal
+        open={reviewOpen}
+        onClose={() => !sending && setReviewOpen(false)}
+        title={channel === "both" ? "Review email and text" : channel === "text" ? (scheduleMode === "later" ? "Review scheduled text" : "Review text before sending") : scheduleMode === "later" ? "Review scheduled email" : "Review email before sending"}
+        size="md"
+      >
         <ModalBody>
-          <div className="space-y-4 text-sm">
+          <div className="max-h-[85dvh] space-y-4 overflow-y-auto text-sm">
+            {usesText && <TextReview estimate={textEstimate} body={textBody} scheduled={scheduleMode === "later" ? `${new Date(scheduledLocal).toLocaleString()} (${timezone})` : null} ticked={textTicked} onTick={setTextTicked} audienceLabel={selection ? selectionName : "Choose audience"} />}
+            {usesEmail && <>
+            {channel === "both" && <h3 className="border-t border-[var(--gray-200)] pt-3 text-[13px] font-semibold text-[var(--color-text-primary)]">Email</h3>}
             <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--gray-200)] bg-[var(--gray-50)] p-4 sm:grid-cols-3">
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Matched</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{estimate?.matched.toLocaleString()}</p></div>
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Recipients</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{estimate?.will_receive.toLocaleString()} eligible</p></div>
@@ -1645,11 +2016,23 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
               </label>
             )}
             <p className="text-xs text-[var(--color-text-secondary)]">Every matching recipient is snapshotted before delivery. The worker retries temporary failures without creating duplicate provider sends.</p>
+            </>}
           </div>
         </ModalBody>
         <ModalFooter>
           <Button variant="secondary" onClick={() => setReviewOpen(false)} disabled={sending}>Go back</Button>
-          <Button icon={scheduleMode === "later" ? CalendarClock : Send} onClick={confirmCampaign} loading={sending} disabled={tickNeeded && !countTicked}>{scheduleMode === "later" ? "Schedule email" : "Queue email"}</Button>
+          <Button
+            icon={scheduleMode === "later" ? CalendarClock : Send}
+            onClick={confirmCampaign}
+            loading={sending}
+            disabled={(usesEmail && tickNeeded && !countTicked) || (usesText && (textTicks(textEstimate).needed && !textTicked)) || textLockedForMe}
+          >
+            {channel === "both"
+              ? (scheduleMode === "later" ? "Schedule both" : "Send both")
+              : channel === "text"
+                ? (scheduleMode === "later" ? "Schedule texts" : "Send texts")
+                : (scheduleMode === "later" ? "Schedule email" : "Queue email")}
+          </Button>
         </ModalFooter>
       </Modal>
 

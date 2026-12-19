@@ -15,7 +15,9 @@ describe("#3720 exact Admin email composer contract", () => {
     assert.match(PAGE, /<EmailComposer/);
     assert.doesNotMatch(PAGE, /VITE_ADMIN_EMAIL_COMPOSER/);
     assert.doesNotMatch(PAGE, /<LegacyComposeSubView/);
-    assert.match(COMPOSER, /xl:grid-cols-\[minmax\(0,1\.8fr\)_minmax\(340px,0\.9fr\)\]/);
+    // [TEST-MOD-APPROVED #4959] Admin texts spec §5.1 sets the two columns to minmax(0,1.7fr) | minmax(320px,0.8fr)
+    // so the composer and preview fit one viewport at 1440 and 1512 wide; still exactly two primary panels.
+    assert.match(COMPOSER, /xl:grid-cols-\[minmax\(0,1\.7fr\)_minmax\(320px,0\.8fr\)\]/);
     assert.match(COMPOSER, /<section/);
     assert.match(COMPOSER, /<aside/);
   });

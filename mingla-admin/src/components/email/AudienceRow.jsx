@@ -62,12 +62,17 @@ export function AudienceRow({
   selection, buttonLabel, buttonCount, fixedChips = [], chips = [], names = {}, canAddFilters,
   estimate, estimating, estimateError, onRetry, onRemoveChip, onRemoveLastChip,
   renderPicker, renderAddFilter, pickerOpen, setPickerOpen, addOpen, setAddOpen, personChip, onRemovePerson,
+  // #4959 Admin texts: the composer's row 1 drops the "Audience" label (the picker says "Choose audience") and,
+  // for Text or Both, shows the text count line in place of the email summary.
+  showLabel = true, summaryOverride = null,
 }) {
   const [whyOpen, setWhyOpen] = useState(false);
   const state = summaryState({ selection, estimate, loading: estimating, error: estimateError, chips });
   const full = chips.length >= MAX_ADDED_FILTERS;
 
-  const summary = (
+  const summary = summaryOverride ? (
+    <span className="flex min-h-[30px] flex-wrap items-center gap-1.5 min-[640px]:ml-auto min-[640px]:whitespace-nowrap max-[640px]:w-full" data-audience-summary="text">{summaryOverride}</span>
+  ) : (
     <span className="flex min-h-[30px] flex-wrap items-center gap-1.5 text-[13px] text-[var(--color-text-secondary)] min-[640px]:ml-auto min-[640px]:whitespace-nowrap max-[640px]:w-full" aria-live="polite" data-audience-summary={state.kind}>
       {state.kind === "none" && <span>{state.text}</span>}
       {state.kind === "loading" && (
@@ -103,7 +108,7 @@ export function AudienceRow({
 
   return (
     <div className="relative flex flex-wrap items-center gap-1.5" data-audience-row>
-      <span className="mr-1 text-[13px] font-semibold text-[var(--color-text-primary)]">Audience</span>
+      {showLabel && <span className="mr-1 text-[13px] font-semibold text-[var(--color-text-primary)]">Audience</span>}
       {personChip ? (
         <span className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-[10px] border-[1.5px] border-[var(--color-text-primary)] px-3 text-sm">
           <span className="truncate" title={personChip.title}>{personChip.text}</span>
