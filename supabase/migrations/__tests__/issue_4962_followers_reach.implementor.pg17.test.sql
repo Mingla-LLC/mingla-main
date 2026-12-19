@@ -156,6 +156,43 @@ INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope, brand_i
   ('jo-4962@example.test', 'all', 'global', NULL, NULL),
   ('pat-4962@example.test', 'email', 'account', NULL, '49629000-0000-4000-8000-000000000001');
 
+-- ── P2 (Seth, 19 Dec 2026): a second brand whose followers test "refused on
+-- every method". 30 Bok (blocked the owner) · 31 Glo (unsubscribed from
+-- everything) · 32 Non (no email, no phone, no device) · 33 Smo (SMS said
+-- STOP, email fine) · 34 Pus (no email or phone, an app that reported a device).
+INSERT INTO public.brands(id, account_id, name, slug, default_currency, created_at, updated_at) VALUES
+  ('49629000-0000-4000-8000-000000000011', '49629000-0000-4000-8000-000000000001',
+   'Lantern Room 4962r', 'issue-4962r-lantern', 'USD', now(), now());
+INSERT INTO auth.users(id) VALUES
+  ('49629000-0000-4000-8000-000000000030'), ('49629000-0000-4000-8000-000000000031'),
+  ('49629000-0000-4000-8000-000000000032'), ('49629000-0000-4000-8000-000000000033'),
+  ('49629000-0000-4000-8000-000000000034');
+INSERT INTO auth.identities(user_id, provider, identity_data, provider_id) VALUES
+  ('49629000-0000-4000-8000-000000000030', 'email', '{"email":"bok-4962@example.test"}', '49629000-0000-4000-8000-000000000030'),
+  ('49629000-0000-4000-8000-000000000031', 'email', '{"email":"glo-4962@example.test"}', '49629000-0000-4000-8000-000000000031'),
+  ('49629000-0000-4000-8000-000000000033', 'email', '{"email":"smo-4962@example.test"}', '49629000-0000-4000-8000-000000000033');
+INSERT INTO public.verified_phone_identities(user_id, phone_e164) VALUES
+  ('49629000-0000-4000-8000-000000000033', '+12025550801');
+INSERT INTO public.channel_suppressions(user_id, contact, channel, scope, reason) VALUES
+  (NULL, '+12025550801', 'sms', 'marketing', 'stop_keyword');
+INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope) VALUES
+  ('glo-4962@example.test', 'all', 'global');
+INSERT INTO public.profiles(id, first_name, display_name, username, active, has_completed_onboarding, visibility_mode)
+SELECT u.id::uuid, n, n, 'r4962-' || lower(n), true, true, 'friends'
+  FROM (VALUES ('49629000-0000-4000-8000-000000000030', 'Bok'), ('49629000-0000-4000-8000-000000000031', 'Glo'),
+               ('49629000-0000-4000-8000-000000000032', 'Non'), ('49629000-0000-4000-8000-000000000033', 'Smo'),
+               ('49629000-0000-4000-8000-000000000034', 'Pus')) u(id, n);
+INSERT INTO public.brand_follows(user_id, brand_id)
+SELECT u::uuid, '49629000-0000-4000-8000-000000000011' FROM unnest(ARRAY[
+  '49629000-0000-4000-8000-000000000030', '49629000-0000-4000-8000-000000000031',
+  '49629000-0000-4000-8000-000000000032', '49629000-0000-4000-8000-000000000033',
+  '49629000-0000-4000-8000-000000000034']) u;
+INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES
+  ('49629000-0000-4000-8000-000000000030', '49629000-0000-4000-8000-000000000001');
+INSERT INTO public.brand_form_push_capable(user_id, platform, app_version, screen_version, last_seen_at) VALUES
+  ('49629000-0000-4000-8000-000000000034', 'ios', '1.3.1', 1, now());
+SELECT public.issue_1777_refresh_brand_reach('49629000-0000-4000-8000-000000000011', 'follower');
+
 SELECT public.issue_1777_refresh_brand_reach('49629000-0000-4000-8000-000000000010', 'follower');
 SELECT set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000001', true);
 
@@ -438,6 +475,77 @@ BEGIN
   END IF;
 END;
 $event_roster$;
+
+-- R-17 "get your Blasts" leaves out followers the send refuses on every
+-- method: Bok (blocked the sender), Glo (unsubscribed from everything) and Non
+-- (no contact, no device) are out; Smo (SMS refused, email fine) and Pus (push
+-- with a device) stay. Both surfaces agree.
+DO $refused$
+DECLARE
+  v_brand uuid := '49629000-0000-4000-8000-000000000011';
+  v_owner uuid := '49629000-0000-4000-8000-000000000001';
+  v_reach jsonb; v_summary jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  IF (SELECT count(DISTINCT i.user_id) FROM public.issue_4273_combined_identities(v_brand, '["followers"]'::jsonb) i) <> 5 THEN
+    RAISE EXCEPTION 'R-17 FAIL: follower set';
+  END IF;
+  v_reach := public.biz_brand_followers_reach_v1(v_brand);
+  v_summary := public.biz_marketing_combined_audience_summary_v1(v_owner, v_brand, '[]'::jsonb);
+  IF (v_reach ->> 'reachable')::int <> 2 OR (v_reach ->> 'in_book')::int <> 0
+     OR (v_summary ->> 'followersTotal')::int <> 2 OR (v_summary ->> 'followersAlsoInBook')::int <> 0
+     OR (v_reach ->> 'followers')::int <> 5 THEN
+    RAISE EXCEPTION 'R-17 FAIL: % / %', v_reach, v_summary;
+  END IF;
+  -- Smo: refused on SMS, allowed on email.
+  IF NOT EXISTS (SELECT 1 FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'sms') d
+                  WHERE d.user_id = '49629000-0000-4000-8000-000000000033' AND NOT d.allowed)
+     OR NOT EXISTS (SELECT 1 FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'email') d
+                     WHERE d.user_id = '49629000-0000-4000-8000-000000000033' AND d.allowed) THEN
+    RAISE EXCEPTION 'R-17 FAIL: Smo';
+  END IF;
+END;
+$refused$;
+
+-- R-18 One rule: for followers, the set-based reasons equal decided_people
+-- (email and SMS), and the set-based push rule equals
+-- issue_3682_campaign_push_reason for every follower the sender has not
+-- blocked, on both brands.
+DO $same_follower_rule$
+DECLARE
+  v_owner uuid := '49629000-0000-4000-8000-000000000001';
+  v_brand uuid; v_ch text; v_diff jsonb;
+BEGIN
+  FOREACH v_brand IN ARRAY ARRAY['49629000-0000-4000-8000-000000000010'::uuid, '49629000-0000-4000-8000-000000000011'::uuid] LOOP
+    FOREACH v_ch IN ARRAY ARRAY['email', 'sms'] LOOP
+      WITH a AS (
+        SELECT d.person_key, d.user_id, d.normalized_contact, d.allowed, d.consent_reason
+          FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, v_ch) d
+      ), b AS (
+        SELECT r.person_key, r.user_id, r.normalized_contact, r.allowed, r.consent_reason
+          FROM private.issue_4962_send_reasons(v_brand, v_owner, 'followers') r WHERE r.channel = v_ch AND r.kept
+      )
+      SELECT jsonb_build_object('onlyDecided', (SELECT jsonb_agg(x) FROM (SELECT * FROM a EXCEPT SELECT * FROM b) x),
+                                'onlyFast', (SELECT jsonb_agg(x) FROM (SELECT * FROM b EXCEPT SELECT * FROM a) x))
+        INTO v_diff;
+      IF v_diff ->> 'onlyDecided' IS NOT NULL OR v_diff ->> 'onlyFast' IS NOT NULL THEN
+        RAISE EXCEPTION 'R-18 FAIL (%, %): %', v_brand, v_ch, v_diff;
+      END IF;
+    END LOOP;
+    WITH followers AS (
+      SELECT DISTINCT i.user_id FROM public.issue_4273_combined_identities(v_brand, '["followers"]'::jsonb) i
+       WHERE NOT EXISTS (SELECT 1 FROM public.blocked_users bu WHERE
+         (bu.blocker_id = v_owner AND bu.blocked_id = i.user_id) OR (bu.blocker_id = i.user_id AND bu.blocked_id = v_owner))
+    )
+    SELECT jsonb_agg(f.user_id) INTO v_diff FROM followers f
+     WHERE (public.issue_3682_campaign_push_reason(v_brand, f.user_id, 'follower') = 'allowed')
+        IS DISTINCT FROM EXISTS (SELECT 1 FROM private.issue_4962_follower_pushable(v_brand, v_owner) p WHERE p.user_id = f.user_id);
+    IF v_diff IS NOT NULL THEN
+      RAISE EXCEPTION 'R-18 FAIL push (%): %', v_brand, v_diff;
+    END IF;
+  END LOOP;
+END;
+$same_follower_rule$;
 
 -- R-10 Grants: the new reads are for signed-in hosts only; the helpers stay private.
 DO $grants$

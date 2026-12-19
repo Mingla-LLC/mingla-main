@@ -10,6 +10,9 @@
 --      biz_brand_followers_reach_v1 both read it. Both are NULL while the
 --      follower snapshot is refreshing (the picker and the People page show
 --      their refreshing state then, never a number the send would not match).
+--      Seth (19 Dec 2026): the count leaves out followers the send refuses on
+--      every method the brand can use (see private.issue_4962_followers_reach
+--      for what counts as a method someone could get).
 --   B. issue_4273_decided_people gains consent_reason per method:
 --      'ok' | 'withheld' | 'no_contact' | 'unsubscribed', read from the same
 --      verdict the send uses. The event roster carries it (emailReason,
@@ -241,29 +244,86 @@ SELECT c.person_key, r.node, r.source_key, r.subject, r.brand_person_id, r.user_
 FROM raw r JOIN components c ON c.node = r.node$function$;
 
 -- ── A: the one follower count ───────────────────────────────────────────────
--- reachable: distinct people a Blast to Followers seals. in_book: how many of
--- them are also in the Book (the People page lists only the others). Both NULL
--- while the follower snapshot is not ready.
+-- reachable: the people a Blast to Followers seals and can reach on at least
+-- one method the brand can use. A method counts when the send would deliver
+-- it: email or SMS allowed by the send's own decision (and switched on for
+-- followers), or push allowed with a device the app has reported. Followers the
+-- send refuses on every method (blocked, unsubscribed from everything, no usable
+-- email or phone and no device) are left out. in_book: how many of the counted
+-- are also in the Book. Both NULL while the follower snapshot is not ready.
+-- Push for followers, for the whole set: issue_3682_campaign_push_reason
+-- (reason 'follower') = 'allowed' for a follower the sender has not blocked,
+-- as the push quote decides it (pinned equal by the implementor pg17 suite).
+-- has_device: the app reported itself (brand_form_push_capable) in the last 45
+-- days. The push provider holds the real device list; this is the only device
+-- record in the database, so a follower whose app never reported is not
+-- counted as reachable by push.
+CREATE OR REPLACE FUNCTION private.issue_4962_follower_pushable(p_brand_id uuid, p_actor_id uuid)
+RETURNS TABLE(user_id uuid, has_device boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT bf.user_id,
+    EXISTS (SELECT 1 FROM public.brand_form_push_capable d
+             WHERE d.user_id = bf.user_id AND d.last_seen_at > now() - interval '45 days')
+    FROM public.brand_follows bf
+   WHERE bf.brand_id = p_brand_id
+     AND (bf.muted_until IS NULL OR bf.muted_until <= now())
+     AND EXISTS (SELECT 1 FROM public.notification_categories n WHERE n.key = 'brand_campaign_push'
+                  AND n.active IS TRUE AND 'push' = ANY(n.default_channels))
+     AND NOT EXISTS (SELECT 1 FROM public.notification_channel_prefs np
+                      WHERE np.user_id = bf.user_id AND np.category_key = 'brand_campaign_push'
+                        AND np.channel = 'push' AND np.enabled = false)
+     AND NOT EXISTS (SELECT 1 FROM public.brand_follow_channel_prefs fp
+                      WHERE fp.user_id = bf.user_id AND fp.brand_id = p_brand_id
+                        AND fp.channel = 'push' AND fp.enabled IS NOT TRUE)
+     AND NOT EXISTS (SELECT 1 FROM public.brand_circle_exits x
+                      WHERE x.brand_id = p_brand_id AND x.user_id = bf.user_id
+                        AND (x.visibility_exited_at IS NOT NULL OR x.delivery_exited_at IS NOT NULL))
+     AND NOT EXISTS (SELECT 1 FROM public.blocked_users bu
+                      WHERE (bu.blocker_id = p_actor_id AND bu.blocked_id = bf.user_id)
+                         OR (bu.blocker_id = bf.user_id AND bu.blocked_id = p_actor_id))
+$fn$;
+ALTER FUNCTION private.issue_4962_follower_pushable(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.issue_4962_follower_pushable(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION private.issue_4962_followers_reach(p_brand_id uuid)
 RETURNS TABLE(reachable integer, in_book integer)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp
 AS $fn$
+DECLARE v_owner uuid; v_email_on boolean; v_sms_on boolean; v_push_on boolean;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.issue_1777_brand_reach_scope_status(p_brand_id, 'follower') s
                   WHERE s.scope_state = 'ready') THEN
     RETURN QUERY SELECT NULL::integer, NULL::integer;
     RETURN;
   END IF;
+  SELECT b.account_id INTO v_owner FROM public.brands b WHERE b.id = p_brand_id;
+  -- The methods a Blast to Followers can use for this brand right now: the
+  -- same switches the combined send and the push lane check.
+  v_email_on := public.issue_1995_flags_enabled() AND public.issue_1778_ring_channel_enabled('brand_followers', 'email');
+  v_sms_on := public.issue_1995_flags_enabled() AND public.issue_1778_ring_channel_enabled('brand_followers', 'sms');
+  v_push_on := COALESCE((SELECT count(*) = 1 AND bool_and(f.is_enabled) FROM public.feature_flags f
+                          WHERE f.flag_key = 'brand_circle_followers_v1'), false);
   RETURN QUERY
-  WITH sealed AS MATERIALIZED (
-    -- One row per person a Blast to Followers seals.
-    SELECT DISTINCT i.user_id
-      FROM public.issue_4273_combined_identities(p_brand_id, '["followers"]'::jsonb) i
-     WHERE i.user_id IS NOT NULL
+  WITH decided AS MATERIALIZED (
+    -- Every follower a Blast to Followers seals, with the send's own decision
+    -- per method, judged from the brand owner (private.issue_4962_send_reasons,
+    -- pinned equal to issue_4273_decided_people by the implementor pg17 suite).
+    -- Before the one-row-per-address step, so a follower sharing an address
+    -- still counts. A follower blocked with the sender has no row: refused on
+    -- every method.
+    SELECT r.user_id, r.channel, r.allowed
+      FROM private.issue_4962_send_reasons(p_brand_id, v_owner, 'followers') r
+     WHERE r.user_id IS NOT NULL
+  ), pushable AS MATERIALIZED (
+    SELECT pu.user_id FROM private.issue_4962_follower_pushable(p_brand_id, v_owner) pu
+     WHERE v_push_on AND pu.has_device
   ), counted AS MATERIALIZED (
-    -- The people "get your Blasts" counts. A set-based rule that leaves out
-    -- people the send refuses on every method would be an anti-join here.
-    SELECT s.user_id FROM sealed s
+    -- #4962 (Seth, 19 Dec 2026): "get your Blasts" leaves out followers the
+    -- send refuses on every method the brand can use.
+    SELECT DISTINCT d.user_id FROM decided d
+     WHERE (d.allowed AND ((d.channel = 'email' AND v_email_on) OR (d.channel = 'sms' AND v_sms_on)))
+        OR d.user_id IN (SELECT p.user_id FROM pushable p)
   )
   SELECT count(*)::integer,
     count(*) FILTER (WHERE EXISTS (
@@ -573,12 +633,16 @@ GRANT EXECUTE ON FUNCTION public.biz_marketing_event_roster_v1(uuid, uuid, uuid)
 -- (person_key, normalized_contact, allowed, consent_reason) for both methods;
 -- the implementor pg17 suite asserts that equality on every fixture case, so
 -- decided_people stays the owner of the rule and this is its fast reader.
-CREATE OR REPLACE FUNCTION private.issue_4962_buyer_reasons(p_brand_id uuid, p_actor_id uuid)
-RETURNS TABLE(person_key text, channel text, normalized_contact text, allowed boolean, consent_reason text)
+CREATE OR REPLACE FUNCTION private.issue_4962_send_reasons(p_brand_id uuid, p_actor_id uuid, p_source text)
+RETURNS TABLE(person_key text, user_id uuid, channel text, normalized_contact text, allowed boolean,
+  consent_reason text, kept boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, extensions, pg_temp
 AS $fn$
 DECLARE v_idents text;
 BEGIN
+  IF p_source IS NULL OR p_source NOT IN ('brand_buyers', 'followers') THEN
+    RAISE EXCEPTION 'issue_4962_send_reasons_source' USING ERRCODE = '22023';
+  END IF;
   -- verified_account_identifiers, for every account at once. GoTrue's
   -- identities table is read only where it exists (it does not in the CI image),
   -- exactly as verified_account_identifiers and issue_4273_accounts_holding do.
@@ -611,9 +675,9 @@ BEGIN
   ), brand AS MATERIALIZED (
     SELECT b.account_id FROM public.brands b WHERE b.id = $1
   ), ids AS MATERIALIZED (
-    SELECT DISTINCT ON (i.node) i.person_key, i.node, i.user_id, i.buyer_email, i.buyer_phone
-      FROM public.issue_4273_combined_identities($1, '["brand_buyers"]'::jsonb) i
-     WHERE i.subject = 'buyer'
+    SELECT DISTINCT ON (i.node) i.person_key, i.node, i.subject, i.user_id, i.buyer_email, i.buyer_phone
+      FROM public.issue_4273_combined_identities($1, jsonb_build_array($3)) i
+     WHERE i.subject IN ('buyer', 'circle')
      ORDER BY i.node, i.source_key
   ), brand_orders AS MATERIALIZED (
     SELECT lower(btrim(o.buyer_email)) AS email, o.buyer_user_id,
@@ -649,12 +713,6 @@ BEGIN
      WHERE p.category_key = 'marketing_blast' AND p.enabled = false
   ), addr_bad AS MATERIALIZED (
     SELECT u.ch, u.v FROM unsub u UNION SELECT s.ch, s.v FROM supp s
-  ), rows0 AS MATERIALIZED (
-    SELECT i.person_key, i.node, i.user_id AS uid, i.buyer_email AS email, c.ch, c.ch_method, c.cat_ok,
-      CASE c.ch WHEN 'email' THEN NULLIF(lower(btrim(i.buyer_email)), '')
-        ELSE CASE WHEN btrim(COALESCE(i.buyer_phone, '')) ~ '^\+[1-9][0-9]{6,14}$' THEN btrim(i.buyer_phone) END
-      END AS contact
-      FROM ids i CROSS JOIN chans c
   ), known AS MATERIALIZED (
     SELECT i.node, i.user_id AS uid FROM ids i WHERE i.user_id IS NOT NULL
     UNION
@@ -662,6 +720,20 @@ BEGIN
      WHERE o.buyer_user_id IS NOT NULL
   ), known_idents AS MATERIALIZED (
     SELECT DISTINCT d.user_id, d.kind, d.value FROM idents d WHERE d.user_id IN (SELECT k.uid FROM known k)
+  ), circle_contact AS MATERIALIZED (
+    -- issue_1778_circle_authorized_contact: an account's first verified address per method.
+    SELECT d.user_id, d.kind, min(d.value) AS v FROM known_idents d GROUP BY d.user_id, d.kind
+  ), exits AS MATERIALIZED (
+    SELECT DISTINCT x.user_id FROM public.brand_circle_exits x
+     WHERE x.brand_id = $1 AND (x.visibility_exited_at IS NOT NULL OR x.delivery_exited_at IS NOT NULL)
+  ), rows0 AS MATERIALIZED (
+    SELECT i.person_key, i.node, i.subject, i.user_id AS uid, i.buyer_email AS email, c.ch, c.ch_method, c.cat_ok,
+      CASE WHEN i.subject = 'circle' THEN cc.v
+        WHEN c.ch = 'email' THEN NULLIF(lower(btrim(i.buyer_email)), '')
+        ELSE CASE WHEN btrim(COALESCE(i.buyer_phone, '')) ~ '^\+[1-9][0-9]{6,14}$' THEN btrim(i.buyer_phone) END
+      END AS contact
+      FROM ids i CROSS JOIN chans c
+      LEFT JOIN circle_contact cc ON i.subject = 'circle' AND cc.user_id = i.user_id AND cc.kind = c.ch_method
   ), node_contacts AS MATERIALIZED (
     -- issue_4273_send_verdict's contact list for a buyer.
     SELECT DISTINCT x.node, x.cc, x.cv, lower(btrim(x.cv)) AS cv_folded, lower(x.cv) AS cv_lower FROM (
@@ -719,9 +791,16 @@ BEGIN
     SELECT r.*,
       r.contact IS NOT NULL AND r.cat_ok
         AND NOT EXISTS (SELECT 1 FROM addr_bad a WHERE a.ch = r.ch AND a.v = lower(r.contact))
-        AND NOT EXISTS (SELECT 1 FROM email_unsub eu WHERE eu.ch = r.ch AND eu.e = r.email)
-        AND NOT (r.ch = 'sms' AND EXISTS (
-          SELECT 1 FROM bad_order_phones bo WHERE bo.email = r.email AND bo.phone <> r.contact))
+        AND CASE WHEN r.subject = 'circle' THEN
+          -- issue_1778_circle_authorized_contact: left the circle, or can_send for the account.
+          NOT EXISTS (SELECT 1 FROM exits x WHERE x.user_id = r.uid)
+          AND NOT EXISTS (SELECT 1 FROM user_bad ub WHERE ub.uid = r.uid AND ub.ch = r.ch)
+        ELSE
+          -- issue_4273_buyer_contact_decision.
+          NOT EXISTS (SELECT 1 FROM email_unsub eu WHERE eu.ch = r.ch AND eu.e = r.email)
+          AND NOT (r.ch = 'sms' AND EXISTS (
+            SELECT 1 FROM bad_order_phones bo WHERE bo.email = r.email AND bo.phone <> r.contact))
+        END
         AS contact_ok,
       NOT EXISTS (SELECT 1 FROM fg_bad f WHERE f.uid = r.uid AND f.ch = r.ch) AS follow_ok,
       r.uid IS NOT NULL AND EXISTS (SELECT 1 FROM blocked b WHERE b.uid = r.uid) AS is_blocked
@@ -800,19 +879,32 @@ BEGIN
       AS final_allowed
       FROM recipients r
   )
-  SELECT DISTINCT ON (v.ch, CASE WHEN v.contact IS NOT NULL THEN 'a:' || lower(v.contact) ELSE 'n:' || v.node END)
-    v.person_key, v.ch, v.contact, v.final_allowed,
+  SELECT v.person_key, v.uid, v.ch, v.contact, v.final_allowed,
     CASE
       WHEN v.final_allowed THEN 'ok'
       WHEN v.contact IS NULL THEN 'no_contact'
       WHEN EXISTS (SELECT 1 FROM withheld_book w WHERE w.ch = v.ch AND w.v = v.contact) THEN 'withheld'
       ELSE 'unsubscribed'
-    END
+    END,
+    -- decided_people keeps one row per address (the refused one first); the
+    -- others are the same address reached through another person.
+    row_number() OVER (PARTITION BY v.ch, CASE WHEN v.contact IS NOT NULL THEN 'a:' || lower(v.contact) ELSE 'n:' || v.node END
+                       ORDER BY v.final_allowed, v.node) = 1
     FROM verdicts v
-   ORDER BY v.ch, CASE WHEN v.contact IS NOT NULL THEN 'a:' || lower(v.contact) ELSE 'n:' || v.node END,
-     v.final_allowed, v.node
-  $q$, v_idents) USING p_brand_id, p_actor_id;
+  $q$, v_idents) USING p_brand_id, p_actor_id, p_source;
 END;
+$fn$;
+ALTER FUNCTION private.issue_4962_send_reasons(uuid, uuid, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.issue_4962_send_reasons(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+
+-- The brand Blast list's rows: exactly decided_people's for 'brand_buyers'.
+CREATE OR REPLACE FUNCTION private.issue_4962_buyer_reasons(p_brand_id uuid, p_actor_id uuid)
+RETURNS TABLE(person_key text, channel text, normalized_contact text, allowed boolean, consent_reason text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+  SELECT r.person_key, r.channel, r.normalized_contact, r.allowed, r.consent_reason
+    FROM private.issue_4962_send_reasons(p_brand_id, p_actor_id, 'brand_buyers') r
+   WHERE r.kept
 $fn$;
 ALTER FUNCTION private.issue_4962_buyer_reasons(uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.issue_4962_buyer_reasons(uuid, uuid) FROM PUBLIC, anon, authenticated;
@@ -905,6 +997,8 @@ BEGIN
   FOREACH v_fn IN ARRAY ARRAY[
     'private.issue_4962_followers_reach(uuid)'::regprocedure,
     'private.issue_4962_buyer_reasons(uuid,uuid)'::regprocedure,
+    'private.issue_4962_send_reasons(uuid,uuid,text)'::regprocedure,
+    'private.issue_4962_follower_pushable(uuid,uuid)'::regprocedure,
     'public.issue_4273_decided_people(uuid,uuid,jsonb,text)'::regprocedure
   ] LOOP
     IF has_function_privilege('anon', v_fn, 'EXECUTE') OR has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN

@@ -77,11 +77,14 @@ BEGIN
     RAISE EXCEPTION 'A-01 FAIL: follower set %', v_set;
   END IF;
 
-  -- A-02 The count is that set, on both surfaces.
+  -- A-02 The count, on both surfaces, is the followers the send can reach on
+  -- some method (Seth, 19 Dec 2026): Ada and Nox. Una (unsubscribed), Bea
+  -- (blocked), Mut (email off, no phone) and Dex (stopped deliveries) are
+  -- refused on every method and none has a device.
   v_reach := public.biz_brand_followers_reach_v1(v_brand);
   v_summary := public.biz_marketing_combined_audience_summary_v1(v_owner, v_brand, '[]'::jsonb);
-  IF (v_reach ->> 'reachable')::int <> 6 OR (v_reach ->> 'in_book')::int <> 0
-     OR (v_summary ->> 'followersTotal')::int <> 6 THEN
+  IF (v_reach ->> 'reachable')::int <> 2 OR (v_reach ->> 'in_book')::int <> 0
+     OR (v_summary ->> 'followersTotal')::int <> 2 THEN
     RAISE EXCEPTION 'A-02 FAIL: % / %', v_reach, v_summary;
   END IF;
 
@@ -108,11 +111,12 @@ BEGIN
     RAISE EXCEPTION 'A-04 FAIL: %', (SELECT jsonb_agg(d) FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'sms') d);
   END IF;
 
-  -- A-05 The gap the People header does not show: "get your Blasts" counts the
-  -- follower set (6), email reaches 2 of them. Recorded so a change is seen.
-  RAISE NOTICE 'A-05 reachable=% email_sendable=% sms_sendable=%',
-    v_reach ->> 'reachable', cardinality(v_email_ok),
-    (SELECT count(*) FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'sms') d WHERE d.allowed);
+  -- A-05 No gap left: "get your Blasts" (2) is the followers email (2) or SMS
+  -- (1, Nox, also on email) reaches.
+  IF (v_reach ->> 'reachable')::int <> 2 OR cardinality(v_email_ok) <> 2
+     OR (SELECT count(*) FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'sms') d WHERE d.allowed) <> 1 THEN
+    RAISE EXCEPTION 'A-05 FAIL: reachable % email % ', v_reach, v_email_ok;
+  END IF;
 
   -- A-06 A scanner on the team cannot read the follower reach (marketing
   -- manager and up); the brand roster is a brand-member read, like orders.
