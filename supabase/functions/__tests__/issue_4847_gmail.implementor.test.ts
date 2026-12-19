@@ -144,11 +144,16 @@ function gdeps(calls: { name: string; args: Record<string, unknown> }[]) {
     now: () => NOW * 1000,
     rpc: (name: string, args: Record<string, unknown>) => {
       calls.push({ name, args });
-      if (name === "gmail_sync_mailboxes") {
+      // #4943: a push claims the mailbox's sync lease (one call) instead of listing every mailbox, and reports the
+      // pass with gmail_push_finish instead of gmail_sync_state_set.
+      if (name === "gmail_push_claim") {
         return Promise.resolve({
-          data: [{ mailbox: "kemi@usemingla.com", history_id: "100" }],
+          data: { state: "run", token: "00000000-0000-4000-8000-000000000001", history_id: "100" },
           error: null,
         });
+      }
+      if (name === "gmail_push_finish") {
+        return Promise.resolve({ data: { state: "done", pending: false }, error: null });
       }
       if (name === "gmail_ingest_message") {
         return Promise.resolve({ data: { logged: 1 }, error: null });
@@ -162,7 +167,8 @@ function gdeps(calls: { name: string; args: Record<string, unknown> }[]) {
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              history: [{ messagesAdded: [{ message: { id: "g1" } }] }],
+              history: [{ id: "101", messagesAdded: [{ message: { id: "g1" } }] }],
+              historyId: "105",
             }),
           ),
         );
@@ -199,10 +205,11 @@ Deno.test("a push reads the new message, hands it to the database and moves the 
     >).from,
     "tunde@lantern-p6.test",
   );
-  assertEquals(
-    calls.find((c) => c.name === "gmail_sync_state_set")!.args.p_patch,
-    { history_id: "101" },
-  );
+  // #4943: the history id saved is the last history record the pass read (not the notification's own id, which
+  // an old redelivered notification could carry backwards), and only through gmail_push_finish.
+  const fin = calls.find((c) => c.name === "gmail_push_finish")!.args;
+  assertEquals([fin.p_history_id, fin.p_error, fin.p_more], ["101", null, false]);
+  assertEquals(calls.some((c) => c.name === "gmail_sync_state_set" || c.name === "gmail_sync_mailboxes"), false);
 });
 
 Deno.test("a push with a wrong OIDC audience is refused with 401 and nothing is read", async () => {

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/__tests__/issue_4943_gmail_push_single_flight.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4943-50-gmail-push-single-flight",
+  "profile": "deno-2-unit"
+}
