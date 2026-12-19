@@ -23,6 +23,7 @@
  * Every native module used here (expo-image-manipulator, expo-file-system) is
  * already in the shipped 1.1.x binary; nothing new is added, so this is OTA-safe.
  */
+import { PDF_PREVIEW_MAX_BYTES, renderPdfFirstPage } from '@mingla/offering-rendering/chatFiles/pdfPreview';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import {
@@ -253,10 +254,27 @@ export function videoPosterFor(uri: string): Promise<LocalThumbnail> {
   return poster;
 }
 
-/** Wave 7: the thumbnail for an ordinary photo or video (null for view once and files). */
+/** Wave 7: the thumbnail for an ordinary photo or video, #4969 a PDF's first page (null otherwise). */
 export async function makeChatThumbnail(item: PreparedChatMedia, viewOnce: boolean): Promise<LocalThumbnail | null> {
   if (!shouldMakeThumbnail(item.kind, viewOnce, item.mimeType)) return null;
+  if (item.kind === 'file') return await makePdfThumbnail(item);
   return item.kind === 'video' ? await videoPosterFor(item.uri) : await makePhotoThumbnail(item);
+}
+
+/**
+ * #4969 (D10): page 1 of a PDF as a JPEG, rendered by pdf.js in the chat's
+ * hidden PdfPreviewHost. Null (no preview, the icon card) when the file is
+ * over 8 MB, no host is mounted, or the render fails or runs out of time.
+ */
+async function makePdfThumbnail(item: PreparedChatMedia): Promise<LocalThumbnail | null> {
+  if (typeof item.fileSize === 'number' && item.fileSize > PDF_PREVIEW_MAX_BYTES) return null;
+  const FileSystem = await import('expo-file-system/legacy');
+  const pdf = await FileSystem.readAsStringAsync(item.uri, { encoding: FileSystem.EncodingType.Base64 });
+  const preview = await renderPdfFirstPage(pdf);
+  if (!preview) return null;
+  const uri = `${FileSystem.cacheDirectory ?? ''}pdf-preview-${Date.now()}.jpg`;
+  await FileSystem.writeAsStringAsync(uri, preview.jpegBase64, { encoding: FileSystem.EncodingType.Base64 });
+  return { uri, width: preview.width, height: preview.height };
 }
 
 /**

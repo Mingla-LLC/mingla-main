@@ -64,6 +64,7 @@ import {
 import { publicGiphyKey } from "../../services/giphyEventCoverService";
 import { CHAT_DOCUMENT_MIME_TYPES } from "@mingla/offering-rendering/chatFiles";
 import { GifPickerPanel } from "@mingla/offering-rendering/gif/GifPickerPanel";
+import { PdfPreviewHost } from "@mingla/offering-rendering/chatFiles/PdfPreviewHost";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { GUEST_CHAT_DOCUMENT_ACCEPT, GUEST_CHAT_MEDIA_PALETTE } from "./guestChatMediaPalette";
 import type { BrandGroupPickedFile } from "../../services/brandGroupFilesService";
@@ -978,6 +979,9 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   );
 
   const attachSheet = (
+    <>
+    {/* #4969 (D10): renders a sent PDF's first page (hidden; only while one is being sent). */}
+    <PdfPreviewHost />
     <Sheet {...attach.sheetProps} snapPoint={attachStep === "gif" ? 0.72 : "half"} testID="brand-guests-attach-sheet">
       {attachStep === "gif" ? (
         <View style={styles.gifStep}>
@@ -1029,6 +1033,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         </View>
       )}
     </Sheet>
+    </>
   );
 
   // #4420: inside the brand's thread the thread owns the header and switcher.

@@ -19,6 +19,8 @@
  */
 import { CHAT_DOCUMENT_EXTENSIONS, chatDocumentMime } from "@mingla/offering-rendering/chatFiles";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { PDF_PREVIEW_MAX_BYTES, renderPdfFirstPage } from "@mingla/offering-rendering/chatFiles/pdfPreview";
+import { Platform } from "react-native";
 
 import { newUuid } from "../lib/secureId";
 import { supabase } from "./supabase";
@@ -134,7 +136,8 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
   if (quota.usedBytes + (args.file.size ?? 0) > quota.limitBytes) {
     throw new GuestChatMediaError("daily_limit", guestChatMediaErrorCopy("daily_limit"));
   }
-  const path = guestChatMediaPath(args.conversationId, newUuid(), mime);
+  const objectId = newUuid();
+  const path = guestChatMediaPath(args.conversationId, objectId, mime);
   const body = await readBody(args.file);
   const { error: uploadError } = await supabase.storage
     .from(GUEST_CHAT_MEDIA_BUCKET)
@@ -143,12 +146,17 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
     const daily = /chat_media_daily_limit/.test(uploadError.message ?? "");
     throw new GuestChatMediaError(daily ? "daily_limit" : "upload_failed", guestChatMediaErrorCopy(daily ? "daily_limit" : "upload_failed"));
   }
+  // #4969 (D10): a PDF's first page as its preview (the thumbnail sibling path).
+  const thumbPath = mime === "application/pdf"
+    ? await uploadPdfPreview(args.conversationId, objectId, args.file, body)
+    : null;
   const { data, error } = await supabase.rpc("issue_4459_send_brand_guest_message", {
     p_conversation_id: args.conversationId,
     p_content: (args.caption ?? "").trim(),
     p_reply_to_id: args.replyToId ?? null,
     p_message_type: kind,
     p_file_path: path,
+    p_thumb_path: thumbPath,
     p_mime: mime,
     p_file_size: args.file.size,
     p_width: kind === "file" ? null : args.width ?? null,
@@ -166,6 +174,60 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
   // stays pending; the server's 2-minute retry checks it anyway.
   if (kind === "file") await requestGuestChatFileCheck(messageId);
   return messageId;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * #4969 (D10): renders page 1 of a PDF (the chat's PdfPreviewHost) and uploads
+ * it as `<conversation>/<id>_thumb.jpg`. Null when there is no preview (over
+ * 8 MB, no host, a failed or slow render, a refused upload): the card shows
+ * its type icon instead, never a fake.
+ */
+async function uploadPdfPreview(
+  conversationId: string,
+  objectId: string,
+  file: BrandGroupPickedFile,
+  body: Blob | ArrayBuffer,
+): Promise<string | null> {
+  try {
+    if (file.size !== null && file.size > PDF_PREVIEW_MAX_BYTES) return null;
+    let pdfBase64: string;
+    if (Platform.OS === "web" || body instanceof ArrayBuffer) {
+      const buffer = body instanceof ArrayBuffer ? body : await body.arrayBuffer();
+      pdfBase64 = bytesToBase64(new Uint8Array(buffer));
+    } else {
+      const FileSystem = await import("expo-file-system/legacy");
+      pdfBase64 = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.Base64 });
+    }
+    const preview = await renderPdfFirstPage(pdfBase64);
+    if (preview === null) return null;
+    const thumbPath = `${conversationId}/${objectId.toLowerCase()}_thumb.jpg`;
+    const { error } = await supabase.storage
+      .from(GUEST_CHAT_MEDIA_BUCKET)
+      .upload(thumbPath, base64ToBytes(preview.jpegBase64).buffer as ArrayBuffer, { contentType: "image/jpeg", upsert: false });
+    if (error) {
+      console.warn("[groupChatMediaService] PDF preview upload refused; sending without one", error);
+      return null;
+    }
+    return thumbPath;
+  } catch (error) {
+    console.warn("[groupChatMediaService] PDF preview failed; sending without one", error);
+    return null;
+  }
 }
 
 export type GuestChatFileCheckStatus = "pending" | "ok" | "refused";

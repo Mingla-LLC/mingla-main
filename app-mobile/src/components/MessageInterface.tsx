@@ -87,6 +87,7 @@ interface SessionParticipantRow {
 }
 import { ChatMediaSheet } from "./chat/ChatMediaSheet";
 import { ChatAttachSheet } from "./chat/ChatAttachSheet";
+import { PdfPreviewHost } from "@mingla/offering-rendering/chatFiles/PdfPreviewHost";
 import { explorerGiphyKey } from "./chat/giphyKey";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { CHAT_DOCUMENT_MIME_TYPES, chatDocumentMime } from "@mingla/offering-rendering/chatFiles";
@@ -4001,6 +4002,8 @@ function MessageInterfaceInner({
           open. OS `adjustPan` sees the
           focused input is already visible above the keyboard and does NOT pan
           the window, so the header stays at its original position. */}
+      {/* #4969 (D10): renders a sent PDF's first page (hidden; only while one is being sent). */}
+      <PdfPreviewHost />
       {/* Issue #4114 Wave 3: a tap anywhere outside closes the attach menu. */}
       {showComposer && showAttachmentMenu ? (
         <TouchableOpacity

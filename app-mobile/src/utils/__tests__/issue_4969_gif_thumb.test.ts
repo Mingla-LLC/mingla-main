@@ -22,7 +22,10 @@ Deno.test("a GIF is never thumbnailed; a JPEG or a video still is", () => {
   eq(shouldMakeThumbnail("image", false, "image/jpeg"), true, "jpeg");
   eq(shouldMakeThumbnail("video", false, "video/mp4"), true, "video");
   eq(shouldMakeThumbnail("image", true, "image/jpeg"), false, "view once");
-  eq(shouldMakeThumbnail("file", false, "application/pdf"), false, "file");
+  // D10: a PDF gets its first-page preview; other documents and view once get none.
+  eq(shouldMakeThumbnail("file", false, "application/pdf"), true, "pdf preview");
+  eq(shouldMakeThumbnail("file", false, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), false, "docx");
+  eq(shouldMakeThumbnail("file", true, "application/pdf"), false, "pdf, view once");
 });
 
 Deno.test("zip and audio are no longer chat attachments; documents are", () => {

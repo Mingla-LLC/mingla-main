@@ -266,12 +266,15 @@ export function thumbResize(
 }
 
 /**
- * Wave 7: a thumbnail is made for ordinary photos and videos only, never view
- * once or files. #4969: never for a GIF either: the bubble shows the GIF
+ * Wave 7: a thumbnail is made for ordinary photos and videos, never view
+ * once. #4969: a PDF's first page too (D10), and never for a GIF: the bubble shows the GIF
  * itself (a JPEG of its first frame froze every GIF in Explorer).
  */
 export function shouldMakeThumbnail(kind: ChatMediaKind, viewOnce: boolean, mimeType?: string | null): boolean {
-  if ((mimeType ?? '').toLowerCase() === 'image/gif') return false;
+  const mime = (mimeType ?? '').toLowerCase();
+  if (mime === 'image/gif') return false;
+  // #4969 (D10): a PDF gets its first page as the preview; other documents get none.
+  if (kind === 'file') return !viewOnce && mime === 'application/pdf';
   return !viewOnce && (kind === 'image' || kind === 'video');
 }
 
