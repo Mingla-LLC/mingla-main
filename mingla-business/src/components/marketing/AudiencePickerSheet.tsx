@@ -38,17 +38,8 @@ import { Sheet } from "../ui/Sheet";
 import { Skeleton } from "../ui/Skeleton";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
 import { useShareNetworkState } from "../ui/useShareNetworkState";
-import {
-  TILE_FILE_ACTION,
-  TILE_FILE_BODY,
-  TILE_FILE_TITLE,
-  TILE_PHONE_ACTION,
-  TILE_PHONE_BODY,
-  TILE_PHONE_TITLE,
-} from "../people/EmptyBookContactsTile";
 import { LazyPhoneContactsFlow } from "../../features/phone-contacts/LazyPhoneContactsFlow";
 import { useCanUsePhoneContacts } from "../../features/phone-contacts/canUsePhoneContacts";
-import { addedAndSelectedBanner } from "../../features/invites/inviteSelectionModel";
 import { supabase } from "../../services/supabase";
 import { getOrCreateMarketingBookAudience } from "../../services/marketing/marketingCampaignService";
 import { getCombinedAudienceSummary } from "../../services/marketing/marketingCombinedAudienceService";
@@ -57,7 +48,6 @@ import { listEventInviteeAudiences } from "../../services/marketing/eventInvitee
 import { inviteeAudienceOptions } from "../../features/marketing/inviteesAudience";
 import {
   eventAudienceShape,
-  eventPickerLine,
   eventRowMeta,
   eventRowName,
   pendingReviewNote,
@@ -194,6 +184,34 @@ interface ExistingAudienceRow {
 }
 
 /** #4962 — the sheet's words (copy deck on the design page). */
+/**
+ * #4962 — the empty-Book tile's words (EmptyBookContactsTile) and the invite
+ * step's "added and selected" line (inviteSelectionModel), kept here rather
+ * than imported: a module the composer shares with People or the invite step
+ * lands in the eager web chunk. issue_4962_who_gets_this pins them equal.
+ */
+export const PICKER_IMPORT_COPY = {
+  phoneTitle: "Bring in your phone contacts",
+  phoneBody: "Invite people you already know to your events.",
+  phoneAction: "Add from my contacts",
+  fileTitle: "Bring in your contacts",
+  fileBody: "Upload a CSV of people you know.",
+  fileAction: "Import a file",
+} as const;
+export const pickerAddedBanner = (n: number): string =>
+  `${n} ${n === 1 ? "person" : "people"} added to Your Book and selected.`;
+
+/**
+ * #4962 — the row line under an event's name. Here, not in eventAudienceCopy
+ * (which the eager web chunk carries), because only this sheet says it.
+ */
+const EVENT_PICKER_LINE: Record<EventAudienceShape, string> = {
+  guests: "Event guests",
+  buyers: "Bought tickets",
+  people: "Bought or RSVP\u2019d",
+};
+export const eventPickerLine = (shape: EventAudienceShape): string => EVENT_PICKER_LINE[shape];
+
 export const PICKER_TITLE = "Who gets this?";
 export const PICKER_SUBTITLE = "Tick as many as you like. Nobody gets it twice.";
 export const PICKER_PRIVACY = "You see names and totals. Contact details stay private.";
@@ -819,7 +837,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
     useToastStore.getState().upsert({
       id,
       kind: "success",
-      message: addedAndSelectedBanner(n),
+      message: pickerAddedBanner(n),
       onDismiss: () => useToastStore.getState().remove(id),
     });
   }
@@ -928,7 +946,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   const doneDisabled = blocked || peopleCount.state === "none" || peopleCount.state === "counting";
   const recounting = peopleCount.state === "counting" && typeof peopleCount.last === "number";
   const doneText = blocked ? "Pick at least one group" : pickerDoneLabel(peopleCount);
-  const importLabel = importVia === "phone" ? TILE_PHONE_ACTION : TILE_FILE_ACTION;
+  const importLabel = importVia === "phone" ? PICKER_IMPORT_COPY.phoneAction : PICKER_IMPORT_COPY.fileAction;
 
   const renderRow = (row: PickerRow): React.ReactElement => {
     const on = row.pickable && picked.has(row.key);
@@ -970,9 +988,9 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
 
   const renderBookEmptyCard = (): React.ReactElement => (
     <View key="book-empty" testID="audience-book-empty" style={[styles.emptyCard, { backgroundColor: pal.row, borderColor: pal.rowLine }]}>
-      <Text style={[styles.rowName, { color: pal.text1 }]}>{importVia === "phone" ? TILE_PHONE_TITLE : TILE_FILE_TITLE}</Text>
+      <Text style={[styles.rowName, { color: pal.text1 }]}>{importVia === "phone" ? PICKER_IMPORT_COPY.phoneTitle : PICKER_IMPORT_COPY.fileTitle}</Text>
       <Text style={[styles.rowLine, { color: pal.text2 }]}>
-        {importVia === "phone" ? TILE_PHONE_BODY : importVia === "file" ? TILE_FILE_BODY : "No one yet. Add people on the People tab."}
+        {importVia === "phone" ? PICKER_IMPORT_COPY.phoneBody : importVia === "file" ? PICKER_IMPORT_COPY.fileBody : "No one yet. Add people on the People tab."}
       </Text>
       {importVia !== null ? (
         <BigButton

@@ -99,14 +99,6 @@ export function eventRowMeta(shape: EventAudienceShape, people: number): string 
   return `${eventAudienceCount(shape, people)} · ${EVENT_ROW_SUBTITLE[shape]}`;
 }
 
-/** #4962 — the "Who gets this?" row line under an event's name. */
-const EVENT_PICKER_LINE: Record<EventAudienceShape, string> = {
-  guests: "Event guests",
-  buyers: "Bought tickets",
-  people: "Bought or RSVP\u2019d",
-};
-export const eventPickerLine = (shape: EventAudienceShape): string => EVENT_PICKER_LINE[shape];
-
 /** What the picker row means, spoken by screen readers. */
 export const eventRowMeaning = (shape: EventAudienceShape): string => EVENT_ROW_MEANING[shape];
 

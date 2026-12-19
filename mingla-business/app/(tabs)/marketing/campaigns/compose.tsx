@@ -108,7 +108,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { Toast } from "../../../../src/components/ui/Toast";
 import { ComposerHeader } from "../../../../src/components/marketing/ComposerHeader";
 import { ComposerStepWho } from "../../../../src/components/marketing/ComposerStepWho";
-import { composeImportHref, parseBookBefore } from "../../../../src/features/contact-import/composeReturn";
+import { composeImportHref, parseBookBefore } from "../../../../src/features/contact-import/composeImportLink";
 // ComposerStepWhen removed from layout in F.9. #2262 folded Send-now and
 // Schedule into ONE commit with a mode chip (both always terminated in the same
 // review sheet). Keep the SendMode type import.

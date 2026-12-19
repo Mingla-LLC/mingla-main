@@ -68,7 +68,8 @@ import {
   methodBlockedLine,
   type CircleAudiencePickerState,
 } from "../AudiencePickerSheet";
-import { composeImportHref, composeReturnHref, parseBookBefore } from "../../../features/contact-import/composeReturn";
+import { composeImportHref, parseBookBefore } from "../../../features/contact-import/composeImportLink";
+import { composeReturnHref } from "../../../features/contact-import/composeReturn";
 import { pickerDoneLabel } from "../../../features/marketing/blastSendModel";
 import { ComposerStepWho } from "../ComposerStepWho";
 import {
@@ -76,6 +77,16 @@ import {
   stashComposeForImport,
   takeComposeImportStash,
 } from "../../../features/contact-import/composeImportStash";
+import {
+  TILE_FILE_ACTION,
+  TILE_FILE_BODY,
+  TILE_FILE_TITLE,
+  TILE_PHONE_ACTION,
+  TILE_PHONE_BODY,
+  TILE_PHONE_TITLE,
+} from "../../people/EmptyBookContactsTile";
+import { addedAndSelectedBanner } from "../../../features/invites/inviteSelectionModel";
+import { PICKER_IMPORT_COPY, pickerAddedBanner } from "../AudiencePickerSheet";
 import fs from "fs";
 import path from "path";
 
@@ -404,5 +415,25 @@ describe("#4962 the sheet matches the composer's theme", () => {
     const sheet = fs.readFileSync(path.join(__dirname, "../AudiencePickerSheet.tsx"), "utf8");
     expect(sheet).toContain("const theme = useHostShellTheme();");
     expect(sheet).not.toMatch(/useHostTheme\(\)/);
+  });
+});
+
+describe("#4962 the picker's import words stay the empty-Book tile's words", () => {
+  it("matches EmptyBookContactsTile and the invite step's banner", () => {
+    expect(PICKER_IMPORT_COPY).toEqual({
+      phoneTitle: TILE_PHONE_TITLE,
+      phoneBody: TILE_PHONE_BODY,
+      phoneAction: TILE_PHONE_ACTION,
+      fileTitle: TILE_FILE_TITLE,
+      fileBody: TILE_FILE_BODY,
+      fileAction: TILE_FILE_ACTION,
+    });
+    for (const n of [0, 1, 2, 40]) expect(pickerAddedBanner(n)).toBe(addedAndSelectedBanner(n));
+  });
+
+  it("the composer's chunk imports neither module (they would land in the eager web chunk)", () => {
+    const src = fs.readFileSync(path.join(__dirname, "..", "AudiencePickerSheet.tsx"), "utf8");
+    expect(src).not.toMatch(/from "\.\.\/people\/EmptyBookContactsTile"/);
+    expect(src).not.toMatch(/from "\.\.\/\.\.\/features\/invites\/inviteSelectionModel"/);
   });
 });
