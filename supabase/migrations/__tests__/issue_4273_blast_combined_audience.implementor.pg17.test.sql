@@ -140,8 +140,11 @@ BEGIN
   -- Ann, Cara, Mia, Gia (Book) + Ben (follower) + Dan, Eve, Fay (buyers) = 8.
   v_summary := public.biz_marketing_combined_audience_summary_v1(v_owner, v_brand, v_all);
   IF (v_summary ->> 'peopleCount')::int <> 8
-     OR (v_summary ->> 'followersTotal')::int <> 3
-     OR (v_summary ->> 'followersAlsoInBook')::int <> 2
+     -- #4962 (Seth, 19 Dec 2026): followersTotal counts followers the send can
+     -- reach on some method. Ben (verified phone) is reachable by SMS; Ann has
+     -- no verified address or device, and Mia muted the brand.
+     OR (v_summary ->> 'followersTotal')::int <> 1
+     OR (v_summary ->> 'followersAlsoInBook')::int <> 0
      OR v_summary::text ~ '@|\+1202' THEN
     RAISE EXCEPTION 'C-03 FAIL: %', v_summary;
   END IF;

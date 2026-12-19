@@ -4,8 +4,8 @@
  * Resolves discriminated-union audience queries (I-PROPOSED-BP) into
  * `BuyerRowData` lists for two surfaces:
  *
- *   - resolveBrandBuyers(brandId)   →  every distinct buyer of any event
- *                                       under that brand (paid + partial_refund)
+ *   - resolveBrandBuyers lives in brandRosterService.ts (#4962: the server
+ *                                       roster, loaded on intent, off the boot path)
  *   - resolveEventBuyers(eventId)   →  every distinct buyer of one specific event
  *
  * Both functions:
@@ -35,6 +35,7 @@ import type {
   BuyerConsentSummary,
   BuyerRowData,
   MarketingChannel,
+  MarketingConsentReason,
 } from "../../types/marketing";
 
 // ---------------------------------------------------------------------------
@@ -115,55 +116,11 @@ function phoneKeysOf(raw: string | null | undefined): string[] {
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Resolve "all buyers of a brand" audience. */
-export async function resolveBrandBuyers(
-  brandId: string,
-): Promise<ResolveBuyersResult> {
-  if (!brandId) {
-    throw new Error("resolveBrandBuyers: brandId is required");
-  }
-  assertUuid(brandId, "resolveBrandBuyers.brandId");
-
-  // Step 1 — pull every paid/partial_refund order whose event belongs to this brand.
-  // events!inner enforces the join filter.
-  const { data, error } = await supabase
-    .from("orders")
-    .select(
-      `
-        id,
-        event_id,
-        buyer_email,
-        buyer_name,
-        buyer_phone,
-        buyer_phone_e164,
-        total_cents,
-        currency,
-        payment_status,
-        confirmed_at,
-        created_at,
-        events!inner ( id, title, brand_id )
-      `,
-    )
-    .in("payment_status", ["paid", "partial_refund"])
-    .eq("events.brand_id", brandId)
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-
-  const orders = (data ?? []) as unknown as OrderRowForAudience[];
-
-  // Step 2 — pull all unsubscribes that could affect this brand
-  // (global + this brand's scope). Phase A only checks email channel.
-  const { data: unsubData, error: unsubError } = await supabase
-    .from("marketing_unsubscribes")
-    .select("contact_email, contact_phone, channel, scope, brand_id")
-    .or(`scope.eq.global,and(scope.eq.brand,brand_id.eq.${brandId})`);
-
-  if (unsubError) throw unsubError;
-
-  const unsubs = (unsubData ?? []) as unknown as UnsubRow[];
-
-  return aggregateBuyers(orders, unsubs, brandId);
+/** #4962 — the server's per-method reason; anything else reads as not decided. */
+export function toConsentReason(value: unknown): MarketingConsentReason | undefined {
+  return value === "ok" || value === "withheld" || value === "no_contact" || value === "unsubscribed"
+    ? value
+    : undefined;
 }
 
 /** Resolve "all buyers of a single event" audience. */
