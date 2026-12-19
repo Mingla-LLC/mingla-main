@@ -37,7 +37,6 @@ LANGUAGE sql
 IMMUTABLE
 PARALLEL SAFE
 AS $function$
-  -- MINGLA-INVARIANT: I-4943-DECK-BOX | issue #4943 | the deck's lat/lng box always contains every point the haversine radius test keeps (spherical cap bounds, outward margin, +/-inf at poles, antimeridian and half-globe radii), so adding it never changes the deck's rows.
   SELECT CASE
     WHEN p_radius_m IS NULL THEN NULL
     WHEN b.rad >= pg_catalog.pi() / 2.0 THEN

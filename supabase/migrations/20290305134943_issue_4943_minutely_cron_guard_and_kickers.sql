@@ -34,8 +34,6 @@
 -- brand_reach_dirty_queue triggers, and every job that does more than queue a
 -- request.
 --
--- MINGLA-INVARIANT: I-4943-CRON-SKIP-IF-RUNNING | issue #4943 | issue_4943_build_serving_tick returns without building while another session holds its advisory lock, so a slow tick is never overlapped by the next minute's tick.
--- MINGLA-INVARIANT: I-4943-ONE-KICKER | issue #4943 | eight every-minute HTTP kicks run from the single issue_4943_minutely_kickers job, each queued and committed independently; a run in which any kick cannot be queued fails naming it while the others stay queued; marketing-send and the admin email campaign drain keep their own jobs.
 
 CREATE OR REPLACE FUNCTION public.issue_4943_build_serving_tick()
  RETURNS void

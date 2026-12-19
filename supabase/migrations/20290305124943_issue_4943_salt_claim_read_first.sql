@@ -10,7 +10,6 @@
 -- returned salt, the validation and the first-writer-wins rule are unchanged
 -- (two first views still race through ON CONFLICT and both read the winner).
 --
--- MINGLA-INVARIANT: I-4943-SALT-READ-FIRST | issue #4943 | offering_engagement_claim_salt_at returns the stored salt for (brand, local day) without writing when it exists, inserts the candidate only when missing, and every caller for that day gets the same salt.
 
 CREATE OR REPLACE FUNCTION public.offering_engagement_claim_salt_at(p_brand_id uuid, p_candidate text, p_now timestamp with time zone)
  RETURNS text

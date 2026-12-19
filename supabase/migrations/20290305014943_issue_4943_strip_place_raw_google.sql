@@ -17,7 +17,6 @@
 -- from psql (CALL outside a transaction block), which commits after every batch
 -- of 2000 rows, in primary-key order. It is idempotent: a re-run finds nothing.
 --
--- MINGLA-INVARIANT: I-4943-RAW-GOOGLE-SLIM | issue #4943 | the raw_google_data strip never changes a business-owned place (is_claimed, claimed_by, business_author_brand_id, or a business_claim_diff / source / not_google_reviewed / business_authored_inputs_hash key)
 
 -- The strip must not bump place_pool.updated_at: public_search_source_facts
 -- reports it as a venue's sourceUpdatedAt, so a bump would mark search documents

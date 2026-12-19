@@ -9,7 +9,6 @@
 -- (issue_1777_brand_reach_refresh) always keeps at least 3 days (72 h), even if
 -- the general retention is lowered further later.
 --
--- MINGLA-INVARIANT: I-4943-CRON-HISTORY | issue #4943 | cron run history is purged to 3 days by job issue_1647_cron_log_retention, and the issue_1777_brand_reach_refresh job's history always keeps at least 72 hours
 
 CREATE OR REPLACE FUNCTION public.issue_1647_purge_cron_run_details(
   p_retain_days integer DEFAULT 3,

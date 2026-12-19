@@ -26,7 +26,6 @@
 -- unchanged (they keep their existing reads). Same signature; grants are kept
 -- by CREATE OR REPLACE.
 --
--- MINGLA-INVARIANT: I-4943-FACETS-PARITY | issue #4943 | every Events and Experiences facet count from the one-pass discover_v2_facets_exact equals the per-option discover_v2_option_count answer (no-filter possible count and filters-minus-own-group count) for the same request.
 
 CREATE OR REPLACE FUNCTION public.discover_v2_facets_exact(p_city_names text[], p_lat double precision, p_lng double precision, p_radius_km double precision, p_tz text, p_kind text, p_filters jsonb, p_currency text)
  RETURNS jsonb

@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4943-CRON-HISTORY | issue #4943 | cron run history is purged to 3 days by job issue_1647_cron_log_retention, and the issue_1777_brand_reach_refresh job's history always keeps at least 72 hours
 \set ON_ERROR_STOP on
 -- #4943 trim (20290305004943 .. 20290305044943), on the fully replayed schema.
 -- Everything is rolled back.
