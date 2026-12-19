@@ -6001,7 +6001,8 @@
         "mingla-business/app/(tabs)/people/import.tsx",
         "mingla-business/src/components/people/PeoplePage.tsx",
         "mingla-business/src/features/contact-import/composeReturn.ts",
-        "mingla-business/src/features/contact-import/composeImportStash.ts"
+        "mingla-business/src/features/contact-import/composeImportStash.ts",
+        "mingla-business/src/features/contact-import/composeImportLink.ts"
       ]
     },
     {
