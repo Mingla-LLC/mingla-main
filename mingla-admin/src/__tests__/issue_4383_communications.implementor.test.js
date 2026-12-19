@@ -66,6 +66,7 @@ const COMMUNICATIONS = [
   ["push", "Push", "Send"],
   ["announcements", "Announcements", "BellRing"],
   ["email", "Email", "Mail"],
+  ["email-health", "Email health", "ShieldCheck"], // [TEST-MOD #4962] sender health, holds, sending addresses
   ["blog", "Blog", "Newspaper"],
   ["links", "Links page", "Link"],
   // #4452 §7.2: Brand groups left Community for its own screen.
@@ -83,7 +84,7 @@ describe("C-1 the Communications menu group", () => {
     const group = NAV_GROUPS.find((g) => g.label === "Communications");
     assert.deepEqual(group.items.map((item) => [item.id, item.label, item.icon]), COMMUNICATIONS);
     // #4255 W4 took Notifications out of the menu (Messages is in the top bar): 33 + 7.
-    assert.equal(NAV_ITEMS.length, 41, "[TEST-MOD #4847 S4] Forms is Flows; - Grading, - Booking (Flows tabs now); [TEST-MOD #4928] + Checkout recovery; [TEST-MOD #4847] - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations; [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
+    assert.equal(NAV_ITEMS.length, 42, "[TEST-MOD #4962] + Email health; [TEST-MOD #4847 S4] Forms is Flows; - Grading, - Booking (Flows tabs now); [TEST-MOD #4928] + Checkout recovery; [TEST-MOD #4847] - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations; [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
   });
 
   it("each screen is a page App draws, and its icon is registered", () => {

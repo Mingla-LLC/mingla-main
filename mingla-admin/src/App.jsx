@@ -43,6 +43,7 @@ import { AnnouncementsPage } from "./pages/communications/AnnouncementsPage";
 // #4420 — the Feature guide's own screen (the Roadmap screen is retired).
 import { FeatureGuidePage } from "./pages/communications/FeatureGuidePage";
 import { EmailPage } from "./pages/EmailPage";
+import { EmailHealthPage } from "./pages/EmailHealthPage";
 import { BlogPage } from "./pages/communications/BlogPage";
 import { LinksPage } from "./pages/communications/LinksPage";
 import { BrandGroupsPage } from "./pages/communications/BrandGroupsPage";
@@ -136,6 +137,8 @@ const PAGES = {
   announcements: AnnouncementsPage,
   "feature-guide": FeatureGuidePage,
   email: EmailPage,
+  // #4962: sender health, holds and sending addresses.
+  "email-health": EmailHealthPage,
   blog: BlogPage,
   links: LinksPage,
   // #4452 §7.2: Brand groups left Community for its own screen.

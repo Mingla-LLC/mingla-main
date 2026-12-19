@@ -53,6 +53,8 @@ import {
   MapPinCheck,
   // #4928 S6: Checkout recovery.
   ShoppingCart,
+  // #4962: Email health.
+  ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -133,6 +135,7 @@ const ICON_MAP = {
   FileText,
   LayoutTemplate,
   MapPinCheck,
+  ShieldCheck,
 };
 
 // Two letters for the footer avatar, from the sign-in email: "seth.ogieva@…"

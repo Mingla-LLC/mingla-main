@@ -1,6 +1,8 @@
 // Issue #4959 §8.6 — who the email is from. The options come from admin-send-email (from_options), which builds
-// them for this person and refuses anything else on send; the screen never adds one. Every option sends from
-// campaigns.usemingla.com; "Replies go to" shows the server's Reply-To as it is.
+// them for this person and refuses anything else on send; the screen never adds one. #4962 (Q3): the address
+// shown is the one the server returns, campaigns.usemingla.com or news.usemingla.com once the news switch is
+// on, so nothing here is fixed to either; "Replies go to" shows the server's Reply-To as it is. The Mingla-only
+// fallback below mirrors the server's default (lib/adminEmailSender.js) for when the options cannot load.
 import { useEffect, useState } from "react";
 import { ADMIN_EMAIL_REPLY_TO, ADMIN_EMAIL_SENDER } from "../../lib/adminEmailSender";
 
