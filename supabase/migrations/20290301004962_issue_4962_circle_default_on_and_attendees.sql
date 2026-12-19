@@ -619,10 +619,12 @@ BEGIN
       END IF;
       SELECT COALESCE(array_agg(id), '{}') INTO v_brands FROM public.brands WHERE deleted_at IS NULL;
       -- Turning the default off drops everyone without an explicit "on" now.
-      DELETE FROM public.brand_reach_members rm
-       WHERE rm.ring = 'extended'
-         AND NOT EXISTS (SELECT 1 FROM public.brand_circle_preferences p
-                          WHERE p.user_id = rm.user_id AND p.extended_brand_reach_enabled IS TRUE);
+      IF COALESCE((v_new->>'is_enabled')::boolean, false) IS NOT TRUE THEN
+        DELETE FROM public.brand_reach_members rm
+         WHERE rm.ring = 'extended'
+           AND NOT EXISTS (SELECT 1 FROM public.brand_circle_preferences p
+                            WHERE p.user_id = rm.user_id AND p.extended_brand_reach_enabled IS TRUE);
+      END IF;
     ELSIF TG_TABLE_NAME = 'verified_phone_identities' THEN
       v_users := ARRAY_REMOVE(ARRAY[NULLIF(v_old->>'user_id','')::uuid, NULLIF(v_new->>'user_id','')::uuid], NULL);
       v_brands := private.issue_4962_attendee_brands(v_users);
