@@ -10,7 +10,9 @@
 --   T4  cron job issue_1647_cron_log_retention runs the purge with (3, 25000)
 --   T5  the purge deletes other jobs' history past the retention, and the
 --       brand reach refresh job keeps at least 72 h even at retention 1
---   T6  the three leftover backup tables are gone; pg_repack is enabled when available
+--   T6  pg_repack is enabled when available. (The three leftover backup tables are NOT dropped here: each
+--       has a place_pool_id column, so dropping them moves the #2099 pending-venue dependency seal and
+--       would switch off the pending venue identity correction until a reviewed repin ships.)
 -- FAILS-ON-REVERT: without the migrations T1, T3-T6 raise (column present, functions
 -- missing, cron command still (14, 25000), job 80 history purged at retention 1).
 BEGIN;
@@ -190,11 +192,6 @@ $t5$;
 -- T6
 DO $t6$
 BEGIN
-  IF to_regclass('public._archive_orch_0734_signal_anchors') IS NOT NULL
-     OR to_regclass('public._orch_0588_dead_cards_backup') IS NOT NULL
-     OR to_regclass('public._orch_0588_dead_stops_backup') IS NOT NULL THEN
-    RAISE EXCEPTION 'T6: a leftover backup table still exists';
-  END IF;
   IF EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_repack')
      AND NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_repack') THEN
     RAISE EXCEPTION 'T6: pg_repack is available but not enabled';

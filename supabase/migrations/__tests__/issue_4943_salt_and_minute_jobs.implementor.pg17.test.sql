@@ -34,8 +34,12 @@ INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,up
   ('49430000-0000-4000-5a00-000000000003','49430000-0000-4000-5a00-000000000001','T4943SM gone','t4943sm-gone','USD',now(),now());
 UPDATE public.brands SET deleted_at = now() WHERE id = '49430000-0000-4000-5a00-000000000003';
 
+-- The claim and the row count are two statements: a count in the claim's own statement reads that
+-- statement's snapshot, taken before the claim inserted.
+CREATE TEMP TABLE t4943sm_claim ON COMMIT DROP AS
+  SELECT public.offering_engagement_claim_salt_at('49430000-0000-4000-5a00-000000000002', repeat('a', 64), now()) AS salt;
 SELECT public.t4943sm_ok(
-  public.offering_engagement_claim_salt_at('49430000-0000-4000-5a00-000000000002', repeat('a', 64), now()) = repeat('a', 64)
+  (SELECT salt FROM t4943sm_claim) = repeat('a', 64)
   AND (SELECT count(*) FROM public.offering_engagement_salts WHERE brand_id = '49430000-0000-4000-5a00-000000000002') = 1,
   'SALT-1 the first claim of the day stores and returns its candidate');
 
@@ -57,8 +61,10 @@ SELECT public.t4943sm_ok(
   'SALT-2 later claims that day read the stored salt without attempting a write, and get the same salt');
 DROP TRIGGER t4943sm_no_insert ON public.offering_engagement_salts;
 
+CREATE TEMP TABLE t4943sm_claim3 ON COMMIT DROP AS
+  SELECT public.offering_engagement_claim_salt_at('49430000-0000-4000-5a00-000000000002', repeat('d', 64), now() + interval '2 days') AS salt;
 SELECT public.t4943sm_ok(
-  public.offering_engagement_claim_salt_at('49430000-0000-4000-5a00-000000000002', repeat('d', 64), now() + interval '2 days') = repeat('d', 64)
+  (SELECT salt FROM t4943sm_claim3) = repeat('d', 64)
   AND (SELECT count(*) FROM public.offering_engagement_salts WHERE brand_id = '49430000-0000-4000-5a00-000000000002') = 2,
   'SALT-3 a new local day with no row inserts the new candidate');
 SELECT public.t4943sm_ok(
@@ -87,7 +93,8 @@ DECLARE
 BEGIN
   PERFORM dblink_connect('t4943sm_b', v_conn);
   PERFORM dblink_exec('t4943sm_b', 'BEGIN');
-  PERFORM dblink_exec('t4943sm_b', $q$SELECT pg_advisory_xact_lock(hashtextextended('issue_4943:build_serving_tick', 0))$q$);
+  -- dblink_exec refuses a statement that returns rows, so the lock is taken through dblink().
+  PERFORM * FROM dblink('t4943sm_b', $q$SELECT pg_advisory_xact_lock(hashtextextended('issue_4943:build_serving_tick', 0))::text$q$) AS t(x text);
   SELECT count(*) INTO v_other FROM pg_locks l
   WHERE l.locktype = 'advisory' AND l.granted AND l.pid <> pg_backend_pid()
     AND l.objid = (hashtextextended('issue_4943:build_serving_tick', 0) & 4294967295)::bigint::oid;

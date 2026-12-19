@@ -18,7 +18,8 @@ BEGIN
   RAISE NOTICE 'PASS  %', p_label;
 END $a$;
 
-INSERT INTO storage.buckets (id, name, public) VALUES ('place-photos', 'place-photos', true) ON CONFLICT (id) DO NOTHING;
+-- The bare replay's storage.buckets has no "public" column (the storage service adds it); id and name are enough here.
+INSERT INTO storage.buckets (id, name) VALUES ('place-photos', 'place-photos') ON CONFLICT (id) DO NOTHING;
 
 CREATE FUNCTION pg_temp.mk(p_id uuid, p_servable boolean, p_urls text[], p_flag timestamptz) RETURNS void LANGUAGE sql AS $a$
   INSERT INTO public.place_pool (id, google_place_id, name, address, lat, lng, city, review_count,

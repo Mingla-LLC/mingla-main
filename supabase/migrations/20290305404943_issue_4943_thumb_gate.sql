@@ -109,6 +109,9 @@ $fn$;
 COMMENT ON FUNCTION public.issue_4943_tg_place_pool_thumb_gate() IS
   '#4943 thumb gate. See migration 20290305404943. Parks a place instead of rejecting the write.';
 
+-- A trigger function needs no EXECUTE grant to fire; nobody calls it directly.
+REVOKE ALL ON FUNCTION public.issue_4943_tg_place_pool_thumb_gate() FROM PUBLIC, anon, authenticated;
+
 DROP TRIGGER IF EXISTS place_pool_thumb_gate_servable ON public.place_pool;
 CREATE TRIGGER place_pool_thumb_gate_servable
   BEFORE INSERT OR UPDATE OF is_servable ON public.place_pool

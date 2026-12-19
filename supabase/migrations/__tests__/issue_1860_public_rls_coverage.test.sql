@@ -106,19 +106,22 @@ END $t$;
 -- `_archive_orch_0898_board_messages_pre_migration` is created by the chain and
 -- never dropped by it, so a fresh replay HAS it; production does not, because it
 -- was removed outside the chain. It is checked when present, which is why the
--- floor is 8 and not 9 (#4943 dropped three of the original twelve).
+-- floor is 11 and not 12.
 -- ---------------------------------------------------------------------------
 DO $t$
 DECLARE v_tbl text; v_checked int := 0; v_rls boolean; v_forced boolean; v_pol int;
 BEGIN
   FOREACH v_tbl IN ARRAY ARRAY[
     '_archive_orch_0700_doomed_columns',
+    '_archive_orch_0734_signal_anchors',
     '_archive_orch_0898_board_messages_pre_migration',
     '_backup_friends',
     '_backup_messages',
     '_backup_profiles',
     '_backup_user_sessions',
     '_deprecated_profiles_is_admin_backup',
+    '_orch_0588_dead_cards_backup',
+    '_orch_0588_dead_stops_backup',
     'seed_map_presence',
     'used_trial_phones'
   ] LOOP
@@ -158,11 +161,9 @@ BEGIN
     v_checked := v_checked + 1;
   END LOOP;
 
-  -- #4943 (20290305034943) dropped _archive_orch_0734_signal_anchors and both
-  -- _orch_0588_* backups, so they left this list and the floor went from 11 to 8.
-  IF v_checked < 8 THEN
+  IF v_checked < 11 THEN
     RAISE EXCEPTION
-      'issue_1860 T-03 VACUITY: only % of the #1860 tables exist to be checked (floor 8)',
+      'issue_1860 T-03 VACUITY: only % of the #1860 tables exist to be checked (floor 11)',
       v_checked;
   END IF;
   RAISE NOTICE 'issue_1860 T-03/T-04: % tables checked', v_checked;

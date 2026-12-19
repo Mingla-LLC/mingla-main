@@ -195,9 +195,9 @@ BEGIN
   INSERT INTO t4261p_ids VALUES ('session', v_session), ('crew', public.resolve_session_conversation(v_session));
 
   -- Place pool.
-  INSERT INTO public.place_pool(google_place_id, name, address, city, lat, lng, is_active, is_servable, stored_photo_urls)
+  INSERT INTO public.place_pool(google_place_id, name, address, city, lat, lng, is_active, is_servable, stored_photo_urls, thumbs_backfilled_at)
     VALUES ('t4261p-skyline', 'Skyline Terrace T4261', '1 Marina Rd, Lagos', 'Lagos', 6.45, 3.39, true, true,
-            ARRAY['https://example.test/skyline.jpg'])
+            ARRAY['https://example.supabase.co/storage/v1/object/public/place-photos/t4261/skyline.jpg'], now())
     RETURNING id INTO v_id;
   INSERT INTO t4261p_ids VALUES ('pool_skyline', v_id);
   INSERT INTO public.place_pool(google_place_id, name, address, city, lat, lng, is_active, is_servable)
@@ -285,7 +285,7 @@ BEGIN
 
   SELECT * INTO v_plan FROM public.chat_plans WHERE id = pg_temp.t4261p_val('plan_a')::uuid;
   IF v_plan.place_name <> 'Skyline Terrace T4261' OR v_plan.place_address <> '1 Marina Rd, Lagos'
-     OR v_plan.place_lat <> 6.45 OR v_plan.place_photo_url <> 'https://example.test/skyline.jpg'
+     OR v_plan.place_lat <> 6.45 OR v_plan.place_photo_url <> 'https://example.supabase.co/storage/v1/object/public/place-photos/t4261/skyline.jpg'
      OR v_plan.status <> 'deciding' OR v_plan.when_mode <> 'poll' OR v_plan.note <> 'Bring cash'
      OR v_plan.title <> 'Rooftop drinks' OR v_plan.source <> 'chat' THEN
     RAISE EXCEPTION 'P-01a: pool values come from place_pool (got %)', row_to_json(v_plan);

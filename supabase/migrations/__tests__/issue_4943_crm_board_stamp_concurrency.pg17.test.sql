@@ -16,8 +16,9 @@ INSERT INTO public.crm_records (id, pipeline, name, stage, created_by, updated_b
 
 DO $concurrency$
 DECLARE
-  v_conn text := format('dbname=%L user=%L host=%L port=%L', current_database(), current_user,
-                        current_setting('unix_socket_directories'), current_setting('port'));
+  -- TCP loopback: the image trusts 127.0.0.1, while its unix socket asks supabase_admin for a password.
+  v_conn text := format('dbname=%L user=%L host=127.0.0.1 port=%L', current_database(), current_user,
+                        current_setting('port'));
   s0 text; s1 text; s2 text; v_b text;
 BEGIN
   s0 := public.crm_4943_board_stamp_value();
