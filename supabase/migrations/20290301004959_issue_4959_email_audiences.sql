@@ -542,8 +542,11 @@ REVOKE ALL ON FUNCTION public.admin_audience_resolve(jsonb, text[]) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION public.admin_audience_resolve(jsonb, text[]) TO service_role;
 
 -- Many counts in one read of the People rows: {"<key>": expanded definition} -> {"<key>": {matched, goal_reached}}.
+-- The People rows are read once into a temporary table; each definition is then counted in its own statement, so
+-- memory stays that of one audience however many the picker shows (one query over every definition at once was
+-- killed for memory on a 7,500-person local stack). VOLATILE only because it creates that temporary table.
 CREATE FUNCTION public.admin_audience_match_counts(p_defs jsonb) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = public, pg_temp
 SET enable_nestloop = off
 AS $$
@@ -551,9 +554,16 @@ DECLARE
   v_defs jsonb := '{}'::jsonb;
   v_key text;
   v_val jsonb;
+  v_def jsonb;
+  v_has_lists boolean;
   v_users uuid[] := '{}'::uuid[];
   v_emails text[] := '{}'::text[];
-  v_out jsonb;
+  v_n bigint;
+  v_g bigint;
+  v_rule jsonb;
+  v_goal jsonb;
+  v_mask integer;
+  v_out jsonb := '{}'::jsonb;
 BEGIN
   IF COALESCE(auth.role(), '') <> 'service_role' THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
   IF p_defs IS NULL OR jsonb_typeof(p_defs) <> 'object' THEN RAISE EXCEPTION 'audience_definition_invalid:shape'; END IF;
@@ -561,52 +571,86 @@ BEGIN
   FOR v_key, v_val IN SELECT key, value FROM jsonb_each(p_defs) LOOP
     v_defs := v_defs || jsonb_build_object(v_key, public.admin_audience_expanded_check(v_val));
   END LOOP;
+  IF v_defs = '{}'::jsonb THEN RETURN v_out; END IF;
   IF public.admin_audience_uses_upcoming(v_defs) THEN
     SELECT u.users, u.emails INTO v_users, v_emails FROM public.admin_audience_upcoming() u;
   END IF;
-  WITH j AS MATERIALIZED (
-    SELECT x AS r, x.person_key AS pk, lower(btrim(x.email)) AS em FROM public.admin_people_journey_rows() x
-  ),
-  d AS (
-    SELECT e.key, e.value AS def, jsonb_array_length(e.value -> 'lists') > 0 AS has_lists FROM jsonb_each(v_defs) e
-  ),
-  refs AS (
-    SELECT d.key, 'inc'::text AS kind, l.id, l.revision
-      FROM d CROSS JOIN LATERAL jsonb_to_recordset(d.def -> 'lists') l(id uuid, revision integer)
-    UNION ALL
-    SELECT d.key, 'exc', l.id, l.revision
-      FROM d CROSS JOIN LATERAL jsonb_to_recordset(d.def -> 'exclude_lists') l(id uuid, revision integer)
-  ),
-  mem AS (
-    SELECT DISTINCT rf.key, rf.kind, m.person_key AS mk, lower(btrim(m.matched_email)) AS me
-      FROM refs rf
-      JOIN public.admin_audience_list_members m ON m.list_id = rf.id AND m.revision = rf.revision AND m.status = 'matched'
-  ),
-  keys AS (
-    SELECT mm.key, mm.kind, mm.mk AS pk FROM mem mm WHERE EXISTS (SELECT 1 FROM j WHERE j.pk = mm.mk)
-    UNION
-    SELECT mm.key, mm.kind, j.pk FROM mem mm JOIN j ON j.em = mm.me
-     WHERE mm.me IS NOT NULL AND NOT EXISTS (SELECT 1 FROM j j2 WHERE j2.pk = mm.mk)
-  ),
-  cand AS (
-    SELECT d.key, d.def, d.has_lists, j.r, j.pk FROM d JOIN j ON NOT d.has_lists
-    UNION ALL
-    SELECT d.key, d.def, d.has_lists, j.r, j.pk
-      FROM d JOIN keys k ON k.key = d.key AND k.kind = 'inc' JOIN j ON j.pk = k.pk
-  ),
-  ok AS (
-    SELECT c.key, c.pk, public.admin_audience_row_goal(c.r, c.def -> 'goal', v_users, v_emails) AS g
-      FROM cand c
-     WHERE NOT EXISTS (SELECT 1 FROM keys k WHERE k.key = c.key AND k.kind = 'exc' AND k.pk = c.pk)
-       AND public.admin_audience_row_ok(c.r, c.def -> 'rules', c.has_lists, v_users, v_emails)
-  ),
-  agg AS (
-    SELECT ok.key, count(*) AS n, count(*) FILTER (WHERE ok.g) AS g FROM ok GROUP BY ok.key
-  )
-  SELECT COALESCE(jsonb_object_agg(d.key, jsonb_build_object('matched', COALESCE(a.n, 0), 'goal_reached', COALESCE(a.g, 0))),
-                  '{}'::jsonb)
-    INTO v_out
-    FROM d LEFT JOIN agg a ON a.key = d.key;
+
+  IF to_regclass('pg_temp.tmp_4959_people') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_people; END IF;
+  CREATE TEMP TABLE tmp_4959_people ON COMMIT DROP AS
+    SELECT x AS r, x.person_key AS pk, lower(btrim(x.email)) AS em FROM public.admin_people_journey_rows() x;
+  CREATE INDEX ON tmp_4959_people (pk);
+  CREATE INDEX ON tmp_4959_people (em);
+  ANALYZE tmp_4959_people;
+
+  IF to_regclass('pg_temp.tmp_4959_cand') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_cand; END IF;
+  CREATE TEMP TABLE tmp_4959_cand (pk text PRIMARY KEY) ON COMMIT DROP;
+
+  FOR v_key, v_def IN SELECT key, value FROM jsonb_each(v_defs) LOOP
+    v_has_lists := jsonb_array_length(v_def -> 'lists') > 0;
+    TRUNCATE tmp_4959_cand;
+    -- Who the lists hold (or everyone), less the exclude lists. A list person whose key changed (e: -> u:) is
+    -- found again by email, as in admin_audience_resolve.
+    WITH mem AS (
+      SELECT DISTINCT l.kind, m.person_key AS mk, lower(btrim(m.matched_email)) AS me
+        FROM (SELECT 'inc'::text AS kind, x.id, x.revision FROM jsonb_to_recordset(v_def -> 'lists') x(id uuid, revision integer)
+              UNION ALL
+              SELECT 'exc', x.id, x.revision FROM jsonb_to_recordset(v_def -> 'exclude_lists') x(id uuid, revision integer)) l
+        JOIN public.admin_audience_list_members m ON m.list_id = l.id AND m.revision = l.revision AND m.status = 'matched'
+    ),
+    keys AS (
+      SELECT mm.kind, mm.mk AS pk FROM mem mm WHERE EXISTS (SELECT 1 FROM tmp_4959_people t WHERE t.pk = mm.mk)
+      UNION
+      SELECT mm.kind, t.pk FROM mem mm JOIN tmp_4959_people t ON t.em = mm.me
+       WHERE mm.me IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tmp_4959_people t2 WHERE t2.pk = mm.mk)
+    )
+    INSERT INTO tmp_4959_cand (pk)
+    SELECT t.pk FROM tmp_4959_people t
+     WHERE (NOT v_has_lists OR EXISTS (SELECT 1 FROM keys k WHERE k.kind = 'inc' AND k.pk = t.pk))
+       AND NOT EXISTS (SELECT 1 FROM keys k WHERE k.kind = 'exc' AND k.pk = t.pk)
+    ON CONFLICT (pk) DO NOTHING;
+    -- Each rule narrows the set. Its keys are read once into plain values, so the People test inlines
+    -- (admin_people_row_fails_p, the same predicate People counts with) instead of a call per person.
+    FOR v_rule IN SELECT value FROM jsonb_array_elements(v_def -> 'rules') LOOP
+      v_mask := CASE WHEN v_has_lists AND public.admin_people_fv(v_rule, 'track') IS NULL THEN ~1 ELSE ~0 END;
+      DELETE FROM tmp_4959_cand c
+       USING tmp_4959_people t
+       WHERE t.pk = c.pk
+         AND ((((public.admin_people_row_fails_p(t.r,
+                  public.admin_people_fv(v_rule, 'track'), public.admin_people_fv(v_rule, 'explorer_stage'),
+                  public.admin_people_fv(v_rule, 'host_next_step'), public.admin_people_fv(v_rule, 'stopped_step'),
+                  public.admin_people_fv(v_rule, 'source'), public.admin_people_fv(v_rule, 'activity_status'),
+                  public.admin_people_fv(v_rule, 'country'), public.admin_people_fv(v_rule, 'city'),
+                  public.admin_people_fv(v_rule, 'payout_country'), public.admin_people_fv(v_rule, 'bank_connected'),
+                  public.admin_people_fv(v_rule, 'joined_window'), public.admin_people_fv(v_rule, 'joined_from'),
+                  public.admin_people_fv(v_rule, 'joined_to'), public.admin_people_fv(v_rule, 'brand_id'),
+                  public.admin_people_fv(v_rule, 'emails_ok'))
+                | public.admin_people_row_search_fails(t.r, public.admin_people_fv(v_rule, 'search'))) & v_mask) <> 0)
+              OR public.admin_audience_row_extra_fails(t.r, v_rule, v_users, v_emails));
+    END LOOP;
+    SELECT count(*) INTO v_n FROM tmp_4959_cand;
+    v_g := 0;
+    v_goal := v_def -> 'goal';
+    IF v_n > 0 AND NOT public.admin_audience_filter_is_empty(v_goal) THEN
+      v_mask := CASE WHEN public.admin_people_fv(v_goal, 'track') IS NULL THEN ~1 ELSE ~0 END;
+      SELECT count(*) INTO v_g
+        FROM tmp_4959_cand c JOIN tmp_4959_people t ON t.pk = c.pk
+       WHERE (((public.admin_people_row_fails_p(t.r,
+                 public.admin_people_fv(v_goal, 'track'), public.admin_people_fv(v_goal, 'explorer_stage'),
+                 public.admin_people_fv(v_goal, 'host_next_step'), public.admin_people_fv(v_goal, 'stopped_step'),
+                 public.admin_people_fv(v_goal, 'source'), public.admin_people_fv(v_goal, 'activity_status'),
+                 public.admin_people_fv(v_goal, 'country'), public.admin_people_fv(v_goal, 'city'),
+                 public.admin_people_fv(v_goal, 'payout_country'), public.admin_people_fv(v_goal, 'bank_connected'),
+                 public.admin_people_fv(v_goal, 'joined_window'), public.admin_people_fv(v_goal, 'joined_from'),
+                 public.admin_people_fv(v_goal, 'joined_to'), public.admin_people_fv(v_goal, 'brand_id'),
+                 public.admin_people_fv(v_goal, 'emails_ok'))
+               | public.admin_people_row_search_fails(t.r, public.admin_people_fv(v_goal, 'search'))) & v_mask) = 0)
+         AND NOT public.admin_audience_row_extra_fails(t.r, v_goal, v_users, v_emails);
+    END IF;
+    v_out := v_out || jsonb_build_object(v_key, jsonb_build_object('matched', v_n, 'goal_reached', v_g));
+  END LOOP;
+  IF to_regclass('pg_temp.tmp_4959_cand') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_cand; END IF;
+  IF to_regclass('pg_temp.tmp_4959_people') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_people; END IF;
   RETURN v_out;
 END;
 $$;

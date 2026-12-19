@@ -472,6 +472,25 @@ begin
 end;
 $t$;
 
+-- ───────────────────────────── T-S8b counts equal resolve ─────────────────────────────
+do $t$
+declare v_defs jsonb; v_counts jsonb; v_key text; v_def jsonb; v_resolved text;
+begin
+  select jsonb_object_agg(a.id, jsonb_build_object('rules', a.definition -> 'rules'))
+    into v_defs from public.admin_audiences a where a.built_in;
+  v_defs := v_defs
+    || '{"exp_goal": {"rules": [{"track": "explorers"}], "goal": {"language": "fr"}}}'::jsonb
+    || '{"up": {"rules": [{"track": "no_account_buyers", "upcoming_ticket": "yes"}]}}'::jsonb
+    || '{"stop": {"rules": [{"track": "signing_up"}, {"stopped_at": "phone"}]}}'::jsonb;
+  v_counts := pg_temp.svc(format($q$select public.admin_audience_match_counts(%L::jsonb)::text$q$, v_defs))::jsonb;
+  for v_key, v_def in select key, value from jsonb_each(v_defs) loop
+    v_resolved := pg_temp.svc(format($q$select count(*) || '/' || count(*) filter (where goal_reached) from public.admin_audience_resolve(%L::jsonb)$q$, v_def));
+    perform pg_temp.chk('T-S8', 'counts equal resolve for ' || v_key,
+      (v_counts -> v_key ->> 'matched') || '/' || (v_counts -> v_key ->> 'goal_reached'), v_resolved);
+  end loop;
+end;
+$t$;
+
 -- ───────────────────────────── T-S11 delivery status ─────────────────────────────
 do $t$
 declare v_campaign uuid;
