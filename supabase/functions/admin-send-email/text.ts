@@ -54,6 +54,7 @@ import {
   optOutLinkFor,
   personalizeTextBody,
   routeTakesStop,
+  validTextNumber,
   sendsAsRows,
   TEXT_MAX_SEGMENTS,
   type TextPersonRow,
@@ -101,6 +102,8 @@ export interface TextDeps {
   newCode?: () => string;
   /** D6: person_key → marketing_consent now (tests inject; production reads People). */
   readConsent?: (db: Db, personKeys: string[]) => Promise<Map<string, string>>;
+  /** Send test: the caller's own phone and whether it is verified (tests inject; production reads Auth). */
+  authPhone?: (db: Db, userId: string) => Promise<{ phone: string | null; verified: boolean }>;
 }
 
 export interface TextActionContext {
@@ -123,7 +126,8 @@ export class TextError extends Error {
 /** The HTTP status for a text action's error. */
 export function textErrorStatus(message: string): number {
   if (/^text_admin_only$|^email_admin_only$/.test(message)) return 403;
-  if (/_failed(:|$)/.test(message)) return 500;
+  if (/^test_send_limit$/.test(message)) return 429;
+  if (/_failed(:|$)/.test(message) && !/^text_test_failed$/.test(message)) return 500;
   if (/^(audience_changed|count_changed|cost_changed)$/.test(message)) return 409;
   if (/^cost_unavailable|^sms_switches_unavailable$/.test(message)) return 503;
   if (/required|invalid|unsupported|too_long|not_found|no_eligible|not_a_text|text_|audience_/.test(message)) return 400;
@@ -733,6 +737,68 @@ export async function processDueTextCampaign(db: Db, deps: TextDeps) {
   return await processClaimedTextCampaign(db, campaign as TextCampaignRow, deps);
 }
 
+// ─── Send test to me (§5.5): the sending admin's own verified phone only ─────
+
+export const TEXT_TEST_LIMIT_PER_HOUR = 5;
+/** An opt-out code no delivery has: the test's link opens "This link isn't valid", never someone's opt-out. */
+const TEST_OPTOUT_CODE = "00000000";
+
+async function authPhoneNow(db: Db, userId: string): Promise<{ phone: string | null; verified: boolean }> {
+  const { data, error } = await db.auth.admin.getUserById(userId);
+  if (error) throw new Error(`text_test_phone_read_failed:${error.message}`);
+  const user = data?.user ?? {};
+  const raw = typeof user.phone === "string" && user.phone ? (user.phone.startsWith("+") ? user.phone : `+${user.phone}`) : null;
+  return { phone: raw, verified: Boolean(user.phone_confirmed_at) };
+}
+
+/**
+ * One test of a text campaign, to the person asking (full admins), at their own verified phone, through the same
+ * adapter and route as a real send, marked [Test]. It shares the hourly test limit with email tests (the same
+ * reserve row), and nothing is written to the campaign's ledger.
+ */
+export async function sendTextTest(ctx: TextActionContext, raw: Record<string, unknown>) {
+  const { supabase: db, deps } = ctx;
+  if (!(await deps.isAdminCaller(ctx.userClient))) throw new TextError("text_admin_only");
+  const id = typeof raw.campaignId === "string" ? raw.campaignId.trim() : "";
+  if (!UUID.test(id)) throw new Error("campaign_id_invalid");
+  const { data: row, error } = await db.from("admin_email_log").select("id,channel,text_body").eq("id", id).maybeSingle();
+  if (error) throw new Error(`campaign_read_failed:${error.message}`);
+  if (!row) throw new Error("campaign_not_found");
+  if (row.channel !== "text") throw new Error("not_a_text");
+  const mine = await (deps.authPhone ?? authPhoneNow)(db, ctx.user.id);
+  if (!mine.phone || !mine.verified) throw new TextError("text_test_phone_missing");
+  const number = validTextNumber(mine.phone);
+  if (!number.ok) throw new TextError("text_test_phone_missing");
+  const switches = await switchesOf(deps, db);
+  const route = smsMarketingRouteFromSwitches(number.country, switches);
+  if (route === null) throw new TextError("text_test_country_off", { country: number.country });
+  const { data: reservation, error: reserveError } = await db.rpc("issue_4419_admin_email_test_send_reserve", {
+    p_actor: ctx.user.id,
+    p_actor_email: ctx.user.email,
+    p_campaign: id,
+    p_limit: TEXT_TEST_LIMIT_PER_HOUR,
+    p_from_snapshot: false,
+  });
+  if (reserveError) throw new Error(`test_send_count_failed:${reserveError.message}`);
+  if (!reservation) throw new TextError("test_send_limit");
+  if (!deps.send) installSmsFetchObserver();
+  const send = deps.send ?? ((input: SmsSendInput) => smsAdapter.send(input));
+  const result = await send({
+    to: number.phone,
+    brandName: "Mingla",
+    message: `[Test] ${personalizeTextBody(String(row.text_body ?? ""), null)}`,
+    messageType: "marketing",
+    marketingRoute: route,
+    messagingServiceSid: marketingServiceSidFor(number.country, switches),
+    stopFooterOwnLine: true,
+    ...(routeTakesStop(route) ? {} : { optOutLink: optOutLinkFor(TEST_OPTOUT_CODE) }),
+    now: nowOf(deps),
+  });
+  if (result.status === "sent") return { sent: true, to: maskPhone(number.phone) };
+  if (result.status === "deferred") return { sent: false, held_until: result.retryAfter ?? null, to: maskPhone(number.phone) };
+  throw new TextError(`text_test_failed`, { reason: result.error ?? result.status });
+}
+
 // ─── Emails tab: list, detail, opt-outs ─────────────────────────────────────
 
 const LIST_FILTERS = new Set(["all", "scheduled", "sending", "sent", "attention", "cancelled"]);
@@ -926,7 +992,7 @@ export async function handleTextAction(
   ctx: TextActionContext,
 ): Promise<{ status: number; json: unknown } | null> {
   const isTextCreate = action === "create_campaign" && (body.channel === "text" || body.channel === "both");
-  const known = isTextCreate || ["text_estimate", "list_messages", "text_campaign_detail", "text_optouts"].includes(action) ||
+  const known = isTextCreate || ["text_estimate", "list_messages", "text_campaign_detail", "text_optouts", "text_send_test"].includes(action) ||
     action === "update_scheduled_campaign";
   if (!known) return null;
   try {
@@ -943,6 +1009,7 @@ export async function handleTextAction(
     if (isTextCreate) {
       return { status: 201, json: { campaign: await createTextCampaign(ctx, body) } };
     }
+    if (action === "text_send_test") return { status: 200, json: await sendTextTest(ctx, body) };
     const isAdmin = await ctx.deps.isAdminCaller(ctx.userClient);
     if (action === "list_messages") return { status: 200, json: await listMessages(ctx.supabase, body, { isAdmin }) };
     if (action === "text_campaign_detail") return { status: 200, json: await textCampaignDetail(ctx.supabase, body, { isAdmin }) };

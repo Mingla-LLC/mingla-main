@@ -14,6 +14,7 @@
 --   T-X8  summary: counts by status, failed reasons, by country, actual cost per currency; accepted reads not confirmed.
 --   T-X9  the Emails list: channel filter, text counts, email rows unchanged, a text draft (Both, half made) hidden.
 --   T-X10 channel_suppressions takes reason admin_text_link; email_templates.channel defaults to email.
+--   T-X11 one client key, one campaign: a create replayed with the same key returns the first campaign (D5).
 --
 -- FAILS-ON-REVERT: without 20290307004959 the table and functions do not exist and every check fails; dropping the
 -- admin_text_once_per_number constraint fails T-X3.
@@ -362,6 +363,27 @@ begin
     insert into public.email_templates (name, subject, body, channel) values ('T4959X bad', '', 'b', 'push');
     perform pg_temp.chk('T-X10', 'a template channel is email or text', 'accepted', 'refused');
   exception when check_violation then perform pg_temp.chk('T-X10', 'a template channel is email or text', 'refused', 'refused'); end;
+end;
+$t$;
+
+-- ───────────────────────────── T-X11 client key (D5) ─────────────────────────────
+do $t$
+declare v_a jsonb; v_b jsonb; v_c text;
+begin
+  v_a := pg_temp.svc($q$select public.admin_text_campaign_create('{"text_body":"Mingla: key","text_max_segments":1,"text_encoding":"gsm7","client_key":"c0ffee00-4959-0000-0000-000000000001"}'::jsonb, '[{"person_key":"u:k1","recipient_phone":"+12125550141","country":"US","route":"toll_free"}]'::jsonb)::text$q$)::jsonb;
+  v_b := pg_temp.svc($q$select public.admin_text_campaign_create('{"text_body":"Mingla: key","text_max_segments":1,"text_encoding":"gsm7","client_key":"c0ffee00-4959-0000-0000-000000000001"}'::jsonb, '[{"person_key":"u:k1","recipient_phone":"+12125550141","country":"US","route":"toll_free"},{"person_key":"u:k2","recipient_phone":"+12125550142","country":"US","route":"toll_free"}]'::jsonb)::text$q$)::jsonb;
+  perform pg_temp.chk('T-X11', 'the replay returns the first campaign', v_b ->> 'id', v_a ->> 'id');
+  perform pg_temp.chk('T-X11', 'the replay says so', v_b ->> 'replayed', 'true');
+  perform pg_temp.chk('T-X11', 'one campaign row for the key',
+    (select count(*)::text from public.admin_email_log where client_key = 'c0ffee00-4959-0000-0000-000000000001'), '1');
+  perform pg_temp.chk('T-X11', 'the replay adds no recipient',
+    (select count(*)::text from public.admin_text_recipient_deliveries where campaign_id = (v_a ->> 'id')::uuid), '1');
+  begin
+    update public.admin_email_log set client_key = 'c0ffee00-4959-0000-0000-000000000001' where id = (select id from tx_ids where k = 'c1');
+    perform pg_temp.chk('T-X11', 'a key is unique', 'accepted', 'refused');
+  exception when unique_violation then perform pg_temp.chk('T-X11', 'a key is unique', 'refused', 'refused'); end;
+  v_c := pg_temp.svc($q$select public.admin_text_campaign_create('{"text_body":"Mingla: key","text_max_segments":1,"text_encoding":"gsm7","client_key":"bad key!"}'::jsonb, '[{"person_key":"u:k3","recipient_phone":"+12125550143","country":"US","route":"toll_free"}]'::jsonb)::text$q$);
+  perform pg_temp.chk('T-X11', 'a malformed key is refused', left(v_c, 9), 'ERR:23514');
 end;
 $t$;
 

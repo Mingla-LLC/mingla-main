@@ -734,3 +734,27 @@ Deno.test("#4959 T-R13 if consent can't be read, nothing in the batch is texted"
   assertEquals(out.calls.length, 0);
   assertEquals(db.tables.admin_text_recipient_deliveries[0].status, "pending", "released for the next run");
 });
+
+// ─── Send test to me (spec §5.5) ────────────────────────────────────────────
+Deno.test("#4959 T-R14 a text test goes only to the sending admin's own verified phone, marked [Test], within the hourly limit", async () => {
+  const id = "49590000-0000-4000-a000-0000000000f7";
+  let reserved = 0;
+  const db = fakeDb({
+    tables: { admin_email_log: [{ id, channel: "text", text_body: BODY }] },
+    rpc: { issue_4419_admin_email_test_send_reserve: () => (++reserved <= 1 ? "reservation-1" : null) },
+  });
+  const out = sender();
+  const base = { send: out.send, authPhone: () => Promise.resolve({ phone: "+2348034124412", verified: true }) };
+  const ok = await handleTextAction("text_send_test", { campaignId: id, to: "+12125550123" }, ctxFor(db, base).ctx);
+  assertEquals(ok?.status, 200);
+  assertEquals(out.calls.map((c) => c.to), ["+2348034124412"], "never a number from the request");
+  assert(out.calls[0].message.startsWith("[Test] Mingla: hi there"));
+  assertEquals(out.calls[0].optOutLink, "usemingla.com/u/00000000");
+  const limited = await handleTextAction("text_send_test", { campaignId: id }, ctxFor(db, base).ctx);
+  assertEquals((limited?.json as Row).error, "test_send_limit");
+  const unverified = await handleTextAction("text_send_test", { campaignId: id }, ctxFor(db, { ...base, authPhone: () => Promise.resolve({ phone: "+2348034124412", verified: false }) }).ctx);
+  assertEquals((unverified?.json as Row).error, "text_test_phone_missing");
+  const notAdmin = await handleTextAction("text_send_test", { campaignId: id }, ctxFor(db, base, false).ctx);
+  assertEquals(notAdmin?.status, 403);
+  assertEquals(out.calls.length, 1);
+});
