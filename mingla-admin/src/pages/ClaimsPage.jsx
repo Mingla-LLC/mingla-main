@@ -39,6 +39,7 @@ import { formatDateTime } from "../lib/formatters";
 import { announceVenueClaimsChange } from "../lib/venueClaimsWaiting";
 import { PageHeader } from "../components/ui/PageHeader";
 import { claimMapsUri } from "../lib/claimsMapsLink";
+import { PlaceThumbImg } from "../components/placePool/PlaceThumbImg";
 
 import { VENUE_CATEGORY_LABELS as CAT_LABELS, venueCategoryLabel } from "../lib/venueCategoryLabels";
 
@@ -824,7 +825,7 @@ export function ClaimsPage() {
                         className="aspect-square overflow-hidden rounded-lg border border-white/10 bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
                         aria-label={`Open photo ${i + 1}`}
                       >
-                        <img
+                        <PlaceThumbImg
                           src={url}
                           alt={`Venue photo ${i + 1}`}
                           loading="lazy"
