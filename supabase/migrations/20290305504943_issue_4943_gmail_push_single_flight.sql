@@ -21,13 +21,17 @@
 --                               pass, clears it and keeps the lease ('again': the caller runs exactly one more
 --                               pass). Otherwise it releases the lease. A notification that arrives during a
 --                               pass therefore always gets one more pass, and two passes never run at once.
+--   Gmail 404 (history id expired): a catch-up reads every message since the last successful push sync
+--   (messages.list after:<epoch>, paged over as many passes as it takes, ingest is idempotent); the history id
+--   moves to Gmail's current one only when the last page is read. The gap is kept on the row (push_gap_*) and
+--   shown by gmail_sync_admin. With no last success it starts at the connect time, at most 30 days back (logged).
 --   A pass that dies (timeout, crash) leaves its lease to expire after 5 minutes with push_pending still set;
 --   the */5 scheduled run claims every pending mailbox, so nothing waits on another notification.
 --   gmail_sync_admin shows a push failure in last_error (the Automations › Health line) so it is never hidden
 --   by the recent pass clearing last_error.
 --
 -- Safe to re-run: ADD COLUMN IF NOT EXISTS, CREATE OR REPLACE.
--- Rollback: DROP FUNCTION gmail_push_claim(text), gmail_push_finish(text,uuid,text,text,boolean); restore
+-- Rollback: DROP FUNCTION gmail_push_claim(text), gmail_push_finish(text,uuid,text,text,boolean,jsonb); restore
 --   gmail_sync_admin from 20290114144847; DROP the push_* columns.
 
 BEGIN;
@@ -39,7 +43,16 @@ ALTER TABLE public.gmail_sync_state
   ADD COLUMN IF NOT EXISTS push_failures integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS push_retry_at timestamptz,
   ADD COLUMN IF NOT EXISTS push_error text,
-  ADD COLUMN IF NOT EXISTS push_ok_at timestamptz;
+  ADD COLUMN IF NOT EXISTS push_ok_at timestamptz,
+  -- A catch-up in progress after Gmail expired the history id: every message after since, the next page, and the
+  -- history id the mailbox moves to only when the last page is read.
+  ADD COLUMN IF NOT EXISTS push_catchup_since timestamptz,
+  ADD COLUMN IF NOT EXISTS push_catchup_cursor text,
+  ADD COLUMN IF NOT EXISTS push_catchup_history text,
+  -- The last gap: where it started, how long it was, when the catch-up closed it (NULL while it runs).
+  ADD COLUMN IF NOT EXISTS push_gap_since timestamptz,
+  ADD COLUMN IF NOT EXISTS push_gap_seconds bigint,
+  ADD COLUMN IF NOT EXISTS push_gap_closed_at timestamptz;
 
 DO $c$
 BEGIN
@@ -50,6 +63,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'gmail_sync_state_push_lease_pair') THEN
     ALTER TABLE public.gmail_sync_state ADD CONSTRAINT gmail_sync_state_push_lease_pair
       CHECK ((push_lease_token IS NULL) = (push_lease_until IS NULL));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'gmail_sync_state_push_catchup_pair') THEN
+    ALTER TABLE public.gmail_sync_state ADD CONSTRAINT gmail_sync_state_push_catchup_pair
+      CHECK ((push_catchup_since IS NULL) = (push_catchup_history IS NULL)
+             AND (push_catchup_history IS NULL OR push_catchup_history ~ '^[0-9]{1,30}$'));
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'gmail_sync_state_push_failures_nonneg') THEN
     ALTER TABLE public.gmail_sync_state ADD CONSTRAINT gmail_sync_state_push_failures_nonneg
@@ -83,14 +101,20 @@ BEGIN
   UPDATE public.gmail_sync_state g
      SET push_lease_token = v_token, push_lease_until = now() + interval '5 minutes', push_pending = false
    WHERE g.mailbox = v_box;
-  RETURN jsonb_build_object('state', 'run', 'token', v_token, 'history_id', s.history_id);
+  RETURN jsonb_build_object('state', 'run', 'token', v_token, 'history_id', s.history_id,
+    'push_ok_at', s.push_ok_at, 'backfill_done_at', s.backfill_done_at, 'backfill_from', s.backfill_from,
+    'catchup_since', s.push_catchup_since, 'catchup_cursor', s.push_catchup_cursor,
+    'catchup_history', s.push_catchup_history, 'gap_seconds', s.push_gap_seconds);
 END;
 $$;
 
 -- The end of one pass. p_history_id: the history id the pass covered (digits, or NULL when it learned nothing);
 -- p_error: NULL on success; p_more: the pass stopped at its time budget with history left to read.
+-- p_catchup: NULL leaves the catch-up as it is; {since, cursor, history, gap_s, done:false} stores progress (the
+-- history id does not move while a catch-up runs); {..., done:true} ends it and records the closed gap.
+DROP FUNCTION IF EXISTS public.gmail_push_finish(text, uuid, text, text, boolean);
 CREATE OR REPLACE FUNCTION public.gmail_push_finish(p_mailbox text, p_token uuid, p_history_id text, p_error text,
-                                                    p_more boolean DEFAULT false) RETURNS jsonb
+                                                    p_more boolean DEFAULT false, p_catchup jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
@@ -98,6 +122,9 @@ DECLARE
   s public.gmail_sync_state;
   v_hist text;
   v_fail integer;
+  v_c_since timestamptz;
+  v_c_hist text;
+  v_c_done boolean;
 BEGIN
   IF p_token IS NULL THEN RAISE EXCEPTION 'invalid_token' USING ERRCODE = '22023'; END IF;
   IF p_history_id IS NOT NULL AND p_history_id !~ '^[0-9]{1,30}$' THEN
@@ -108,6 +135,29 @@ BEGIN
     -- The lease was lost (expired and taken by another pass). This pass writes nothing.
     RETURN jsonb_build_object('state', 'lost');
   END IF;
+  IF p_catchup IS NOT NULL THEN
+    IF jsonb_typeof(p_catchup) <> 'object' OR NOT (p_catchup ? 'since' AND p_catchup ? 'history' AND p_catchup ? 'done')
+       OR COALESCE(p_catchup->>'history', '') !~ '^[0-9]{1,30}$' THEN
+      RAISE EXCEPTION 'invalid_catchup' USING ERRCODE = '22023';
+    END IF;
+    v_c_since := (p_catchup->>'since')::timestamptz;
+    v_c_hist := p_catchup->>'history';
+    v_c_done := (p_catchup->>'done')::boolean;
+    IF v_c_done THEN
+      -- The catch-up read every page: the mailbox moves to the id Gmail gave when it started, and the gap is closed.
+      UPDATE public.gmail_sync_state g SET push_catchup_since = NULL, push_catchup_cursor = NULL, push_catchup_history = NULL,
+        push_gap_since = v_c_since, push_gap_seconds = COALESCE((p_catchup->>'gap_s')::bigint, 0), push_gap_closed_at = now()
+       WHERE g.mailbox = v_box RETURNING * INTO s;
+      p_history_id := CASE WHEN p_history_id IS NULL OR p_history_id::numeric < v_c_hist::numeric THEN v_c_hist ELSE p_history_id END;
+    ELSE
+      UPDATE public.gmail_sync_state g SET push_catchup_since = v_c_since, push_catchup_cursor = NULLIF(p_catchup->>'cursor', ''),
+        push_catchup_history = v_c_hist, push_gap_since = v_c_since,
+        push_gap_seconds = COALESCE((p_catchup->>'gap_s')::bigint, 0), push_gap_closed_at = NULL
+       WHERE g.mailbox = v_box RETURNING * INTO s;
+    END IF;
+  END IF;
+  -- While a catch-up runs the history id stays where it is: it moves only when the catch-up is done.
+  IF s.push_catchup_history IS NOT NULL THEN p_history_id := NULL; END IF;
   -- The history id only moves forward.
   v_hist := CASE
     WHEN p_history_id IS NULL THEN s.history_id
@@ -176,6 +226,8 @@ BEGIN
                                          || COALESCE('; ' || g.last_error, ''), 300)
                                ELSE g.last_error END,
             'push_ok_at', g.push_ok_at, 'push_failures', g.push_failures,
+            'push_gap_since', g.push_gap_since, 'push_gap_seconds', g.push_gap_seconds,
+            'push_gap_closed_at', g.push_gap_closed_at, 'push_catchup_running', g.push_catchup_history IS NOT NULL,
             'watch_expires_at', g.watch_expires_at)) ORDER BY g.mailbox)
     FROM public.gmail_sync_state g), '[]'::jsonb);
 END;
@@ -184,7 +236,7 @@ $$;
 DO $g$
 DECLARE f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['public.gmail_push_claim(text)', 'public.gmail_push_finish(text,uuid,text,text,boolean)'] LOOP
+  FOREACH f IN ARRAY ARRAY['public.gmail_push_claim(text)', 'public.gmail_push_finish(text,uuid,text,text,boolean,jsonb)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
   END LOOP;

@@ -361,6 +361,13 @@ export type PushClaim = {
   token?: string;
   history_id?: string | null;
   retry_at?: string | null;
+  push_ok_at?: string | null;
+  backfill_done_at?: string | null;
+  backfill_from?: string | null;
+  catchup_since?: string | null;
+  catchup_cursor?: string | null;
+  catchup_history?: string | null;
+  gap_seconds?: number | null;
 };
 
 /** #4943: one push pass stops starting new history pages after this long; the rest is left pending. */
@@ -372,27 +379,96 @@ const bigger = (a: string | null, b: string): string =>
   a === null || BigInt(b) > BigInt(a) ? b : a;
 
 /**
+ * #4943: a catch-up in progress after Gmail expired a mailbox's history id. Every message after `since` is read
+ * (messages.list q=after:<epoch>, paged; ingest is idempotent) and only when the last page is read does the
+ * mailbox's history id move to `history` (Gmail's current id when the catch-up started).
+ */
+export type Catchup = { since: string; cursor: string | null; history: string; gap_s: number; done?: boolean };
+/** #4943: with no last successful push sync, the catch-up starts at the mailbox's connect time, at most this far back. */
+export const CATCHUP_UNKNOWN_MAX_DAYS = 30;
+/** #4943: the catch-up starts this long before the last success, so a message at the boundary is not missed. */
+export const CATCHUP_MARGIN_MS = 3_600_000;
+
+export type PassResult = {
+  history: string | null;
+  more: boolean;
+  logged: number;
+  // Absent: the stored catch-up is unchanged. done false: progress to store. done true: finished (gap recorded).
+  catchup?: Catchup;
+};
+
+/** Where a catch-up starts: the last successful push sync, else the connect time (bounded, logged). */
+export function catchupSince(
+  claim: PushClaim,
+  nowMs: number,
+  log: (l: string) => void,
+): string {
+  if (claim.push_ok_at) return new Date(Date.parse(claim.push_ok_at) - CATCHUP_MARGIN_MS).toISOString();
+  const floor = nowMs - CATCHUP_UNKNOWN_MAX_DAYS * 86_400_000;
+  const connected = claim.backfill_done_at ?? claim.backfill_from ?? null;
+  const at = connected ? Date.parse(connected) - CATCHUP_MARGIN_MS : NaN;
+  if (!Number.isFinite(at) || at < floor) {
+    log(`[gmail-sync] push: no last success; catch-up limited to ${CATCHUP_UNKNOWN_MAX_DAYS} days`);
+    return new Date(floor).toISOString();
+  }
+  return new Date(at).toISOString();
+}
+
+/** Reads catch-up pages until done or the deadline. The history id is handed over only when every page is read. */
+async function catchupPass(
+  deps: GmailDeps,
+  token: string,
+  mailbox: string,
+  c: Catchup,
+  deadline: number,
+): Promise<PassResult> {
+  const base = `${GMAIL}/${encodeURIComponent(mailbox)}`;
+  let cursor = c.cursor;
+  let logged = 0;
+  for (;;) {
+    const q = new URLSearchParams({ q: `after:${Math.floor(Date.parse(c.since) / 1000)}`, maxResults: "100" });
+    if (cursor) q.set("pageToken", cursor);
+    const list = await gget(deps, token, `${base}/messages?${q}`) as { messages?: { id: string }[]; nextPageToken?: string };
+    logged += await ingestIds(deps, token, mailbox, [...new Set((list.messages ?? []).map((m) => m.id))]);
+    cursor = list.nextPageToken ?? null;
+    if (!cursor) return { history: c.history, more: false, logged, catchup: { ...c, cursor: null, done: true } };
+    if ((deps.now?.() ?? Date.now()) >= deadline) {
+      return { history: null, more: true, logged, catchup: { ...c, cursor, done: false } };
+    }
+  }
+}
+
+/**
  * #4943: one pass over a mailbox's Gmail history from `start`. Returns the history id it covered and whether it
- * stopped at the time budget with pages left. With no start (a mailbox never watched) or an expired one (Gmail 404),
- * it takes the mailbox's current history id and reads the recent window (newer_than:2d), which the 5-minute scheduled
- * run also reads, so nothing between is skipped. Any other Gmail error is thrown.
+ * stopped at the time budget with pages left. A catch-up in progress is continued first. With no start (a mailbox
+ * never watched) it takes Gmail's current history id and reads the recent window. When Gmail has expired the start
+ * (404), it starts a catch-up of every message since the last successful sync (see Catchup). Any other Gmail error
+ * is thrown.
  */
 export async function historyPass(
   deps: GmailDeps,
   token: string,
   mailbox: string,
+  claim: PushClaim,
   start: string | null,
+  catchup: Catchup | null,
   deadline: number,
-): Promise<{ history: string | null; more: boolean; logged: number; reset: boolean }> {
+): Promise<PassResult> {
   const base = `${GMAIL}/${encodeURIComponent(mailbox)}`;
-  const restart = async () => {
+  const log = deps.log ?? console.log;
+  const nowMs = deps.now?.() ?? Date.now();
+  if (catchup) return await catchupPass(deps, token, mailbox, catchup, deadline);
+  const current = async () => {
     const profile = await gget(deps, token, `${base}/profile`) as { historyId?: string | number };
-    const current = String(profile.historyId ?? "");
-    if (!/^[0-9]{1,30}$/.test(current)) throw new Error("gmail profile: no history id");
-    const logged = await recentPass(deps, token, mailbox);
-    return { history: current, more: false, logged, reset: true };
+    const id = String(profile.historyId ?? "");
+    if (!/^[0-9]{1,30}$/.test(id)) throw new Error("gmail profile: no history id");
+    return id;
   };
-  if (!start || !/^[0-9]{1,30}$/.test(start)) return await restart();
+  if (!start || !/^[0-9]{1,30}$/.test(start)) {
+    const id = await current();
+    const logged = await recentPass(deps, token, mailbox);
+    return { history: id, more: false, logged };
+  }
   let covered: string | null = null;
   let logged = 0;
   let page: string | null = null;
@@ -413,8 +489,15 @@ export async function historyPass(
     } catch (e) {
       // Gmail answers 404 when startHistoryId is older than the history it keeps.
       if ((e as { status?: number }).status === 404 && page === null) {
-        (deps.log ?? console.log)("[gmail-sync] push: history id expired; restarted from the current one");
-        return await restart();
+        const since = catchupSince(claim, nowMs, log);
+        const c: Catchup = {
+          since,
+          cursor: null,
+          history: await current(),
+          gap_s: Math.max(0, Math.round((nowMs - Date.parse(since)) / 1000)),
+        };
+        log(`[gmail-sync] push: history id expired; catching up every message since ${since} (${c.gap_s} s)`);
+        return await catchupPass(deps, token, mailbox, c, deadline);
       }
       throw e;
     }
@@ -429,9 +512,9 @@ export async function historyPass(
       // Nothing new since start: everything up to Gmail's current id is covered.
       covered = String(h.historyId);
     }
-    if (page && (deps.now?.() ?? Date.now()) >= deadline) return { history: covered, more: true, logged, reset: false };
+    if (page && (deps.now?.() ?? Date.now()) >= deadline) return { history: covered, more: true, logged };
   } while (page);
-  return { history: covered, more: false, logged, reset: false };
+  return { history: covered, more: false, logged };
 }
 
 /**
@@ -443,12 +526,15 @@ export async function runPush(
   deps: GmailDeps,
   mailbox: string,
   leaseToken: string,
-  startHistory: string | null,
+  claim: PushClaim,
 ): Promise<{ passes: number; logged: number; error?: string; retry_at?: string | null; finish_failed?: boolean }> {
   const log = deps.log ?? ((l: string) => console.log(l));
   const now = () => deps.now?.() ?? Date.now();
   const deadline = now() + PUSH_PASS_BUDGET_MS;
-  let start = startHistory, passes = 0, logged = 0;
+  let start = claim.history_id ?? null, passes = 0, logged = 0;
+  let catchup: Catchup | null = claim.catchup_history && claim.catchup_since
+    ? { since: claim.catchup_since, cursor: claim.catchup_cursor ?? null, history: claim.catchup_history, gap_s: claim.gap_seconds ?? 0 }
+    : null;
   let gtoken: string | null = null, tokenError: string | null = null;
   try {
     gtoken = await deps.token(mailbox);
@@ -458,11 +544,11 @@ export async function runPush(
   }
   for (;;) {
     passes++;
-    let res: { history: string | null; more: boolean; logged: number } | null = null;
+    let res: PassResult | null = null;
     let error = tokenError;
     if (!error && gtoken) {
       try {
-        res = await historyPass(deps, gtoken, mailbox, start, deadline);
+        res = await historyPass(deps, gtoken, mailbox, claim, start, catchup, deadline);
         logged += res.logged;
       } catch (e) {
         error = errText(e);
@@ -474,6 +560,7 @@ export async function runPush(
       p_history_id: res?.history ?? null,
       p_error: error,
       p_more: !error && (res?.more === true || now() >= deadline),
+      p_catchup: res?.catchup ?? null,
     });
     if (fin.error) {
       log(`[gmail-sync] push: finish failed: ${String(fin.error.message ?? "").slice(0, 120)}`);
@@ -484,6 +571,7 @@ export async function runPush(
       log(`[gmail-sync] push failed for a mailbox (${f.failures ?? "?"} in a row, retry at ${f.retry_at ?? "?"}): ${error}`);
       return { passes, logged, error: error === "keys_missing" ? "keys_missing" : error, retry_at: f.retry_at ?? null };
     }
+    if (res?.catchup) catchup = res.catchup.done ? null : res.catchup;
     if (f.state === "again") {
       start = f.history_id ?? res?.history ?? start;
       continue;
@@ -509,7 +597,7 @@ export async function sweepPush(
     const c = (claim.data ?? {}) as PushClaim;
     if (c.state !== "run" || !c.token) continue;
     claimed++;
-    const r = await runPush(deps, b.mailbox, c.token, c.history_id ?? null);
+    const r = await runPush(deps, b.mailbox, c.token, c);
     if (r.error || r.finish_failed) failed++;
   }
   return { claimed, failed };
@@ -592,12 +680,12 @@ export async function handleGmail(
     if (deps.background) {
       // Answer Pub/Sub inside its acknowledgement deadline; the pass's outcome is kept on the mailbox either way
       // (a lease that is never finished expires and the scheduled run takes the mailbox over).
-      deps.background(runPush(deps, mailbox, c.token, c.history_id ?? null).catch((e) => {
+      deps.background(runPush(deps, mailbox, c.token, c).catch((e) => {
         log(`[gmail-sync] push: background pass threw: ${errText(e)}`);
       }));
       return json(200, { ok: true, running: true });
     }
-    const r = await runPush(deps, mailbox, c.token, c.history_id ?? null);
+    const r = await runPush(deps, mailbox, c.token, c);
     if (r.finish_failed) {
       // The lease stays until it expires; the scheduled run then takes the mailbox over. Pub/Sub may retry too.
       return json(503, { ok: false, code: "finish_failed", message: "Could not save the sync result." });

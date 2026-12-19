@@ -188,7 +188,7 @@ begin
   exception when check_violation then null;
   end;
   foreach f in array array['public.gmail_push_claim(text)'::regprocedure,
-                           'public.gmail_push_finish(text,uuid,text,text,boolean)'::regprocedure] loop
+                           'public.gmail_push_finish(text,uuid,text,text,boolean,jsonb)'::regprocedure] loop
     if not exists (select 1 from pg_proc where oid = f and prosecdef and proconfig = array['search_path=""']) then
       raise exception 'S7 FAIL: % is not SECURITY DEFINER with an empty search_path', f;
     end if;
@@ -205,6 +205,44 @@ begin
   end if;
 end
 $s7$;
+
+-- S8: a catch-up after Gmail expired the history id. While it runs the history id does not move (even if a pass
+-- offers one); when its last page is read the id moves to the catch-up's id and the gap is recorded and closed.
+do $s8$
+declare r jsonb; t uuid; s public.gmail_sync_state; v_since timestamptz := now() - interval '10 days';
+begin
+  update public.gmail_sync_state set push_pending = false, push_lease_token = null, push_lease_until = null,
+    push_retry_at = null where mailbox = 'g4943-a@usemingla.com';
+  r := public.gmail_push_claim('g4943-a@usemingla.com');
+  t := (r->>'token')::uuid;
+  if r->>'push_ok_at' is null or (r ? 'catchup_history') is false then raise exception 'S8 FAIL: claim lacks catch-up fields: %', r; end if;
+  r := public.gmail_push_finish('g4943-a@usemingla.com', t, '950', null, true,
+         jsonb_build_object('since', v_since, 'cursor', 'p1', 'history', '900', 'gap_s', 864000, 'done', false));
+  select * into s from public.gmail_sync_state where mailbox = 'g4943-a@usemingla.com';
+  if s.history_id <> '180' then raise exception 'S8 FAIL: history moved to % during the catch-up', s.history_id; end if;
+  if s.push_catchup_history <> '900' or s.push_catchup_cursor <> 'p1' or s.push_catchup_since <> v_since
+     or s.push_gap_seconds <> 864000 or s.push_gap_closed_at is not null or not s.push_pending then
+    raise exception 'S8 FAIL: catch-up progress not stored';
+  end if;
+  r := public.gmail_push_claim('g4943-a@usemingla.com');
+  if r->>'catchup_cursor' <> 'p1' or r->>'catchup_history' <> '900' then raise exception 'S8 FAIL: claim does not resume: %', r; end if;
+  t := (r->>'token')::uuid;
+  r := public.gmail_push_finish('g4943-a@usemingla.com', t, null, null, false,
+         jsonb_build_object('since', v_since, 'cursor', null, 'history', '900', 'gap_s', 864000, 'done', true));
+  select * into s from public.gmail_sync_state where mailbox = 'g4943-a@usemingla.com';
+  if s.history_id <> '900' or s.push_catchup_history is not null or s.push_catchup_cursor is not null
+     or s.push_gap_closed_at is distinct from now() or s.push_gap_since <> v_since then
+    raise exception 'S8 FAIL: done catch-up: history %, closed %', s.history_id, s.push_gap_closed_at;
+  end if;
+  begin
+    r := public.gmail_push_claim('g4943-a@usemingla.com');
+    perform public.gmail_push_finish('g4943-a@usemingla.com', (r->>'token')::uuid, null, null, false, '{"since":"2029-01-01"}'::jsonb);
+    raise exception 'S8 FAIL: an incomplete catch-up was accepted';
+  exception when others then
+    if sqlerrm <> 'invalid_catchup' then raise; end if;
+  end;
+end
+$s8$;
 
 rollback;
 select 'issue_4943_gmail_push_single_flight: PASS' as result;

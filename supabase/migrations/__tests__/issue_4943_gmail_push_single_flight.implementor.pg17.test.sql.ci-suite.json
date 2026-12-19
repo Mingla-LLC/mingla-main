@@ -3,7 +3,7 @@
   "kind": "suite",
   "path": "supabase/migrations/__tests__/issue_4943_gmail_push_single_flight.implementor.pg17.test.sql",
   "lane": "migrations",
-  "orderKey": "issue-4943-20-gmail-push-single-flight",
+  "orderKey": "issue-4943-50-gmail-push-single-flight",
   "profile": "psql-pg17-post-replay",
   "database": {
     "database": "postgres",

@@ -8,7 +8,14 @@
 // FAILS-ON-REVERT: the old push path calls gmail_sync_mailboxes / gmail_sync_state_set on every notification, runs
 // a full sync for each of them, and answers 500 on a Gmail error, so every count and status below changes.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { bytesToB64url, handleGmail, HISTORY_PAGE_SIZE, PUSH_PASS_BUDGET_MS } from "../gmail-sync/handler.ts";
+import {
+  bytesToB64url,
+  CATCHUP_MARGIN_MS,
+  CATCHUP_UNKNOWN_MAX_DAYS,
+  handleGmail,
+  HISTORY_PAGE_SIZE,
+  PUSH_PASS_BUDGET_MS,
+} from "../gmail-sync/handler.ts";
 
 const enc = new TextEncoder();
 const kp = await crypto.subtle.generateKey(
@@ -63,6 +70,13 @@ type Row = {
   push_retry_at: number | null;
   push_error: string | null;
   backfill_done_at: string | null;
+  push_ok_at: string | null;
+  catchup_since: string | null;
+  catchup_cursor: string | null;
+  catchup_history: string | null;
+  gap_since: string | null;
+  gap_seconds: number | null;
+  gap_closed: boolean;
 };
 
 /** The database fake: gmail_push_claim and gmail_push_finish, as the migration writes them. */
@@ -75,12 +89,15 @@ function world(opts: {
   settingsError?: boolean;
   profileHistory?: string;
   clock?: { t: number };
+  pushOkAt?: string;
+  catchupPages?: number; // messages.list after:<epoch> pages Gmail has
 }) {
   const clock = opts.clock ?? { t: NOW * 1000 };
   const row: Row = {
     mailbox: BOX, enabled: true, history_id: opts.history === undefined ? "100" : opts.history, push_pending: false,
     push_lease_token: null, push_lease_until: null, push_failures: 0, push_retry_at: null, push_error: null,
-    backfill_done_at: "2029-01-01T00:00:00Z",
+    backfill_done_at: "2029-01-01T00:00:00Z", push_ok_at: opts.pushOkAt ?? null, catchup_since: null,
+    catchup_cursor: null, catchup_history: null, gap_since: null, gap_seconds: null, gap_closed: false,
   };
   const records = opts.records ?? [];
   const calls: { name: string; args: Record<string, unknown> }[] = [];
@@ -107,11 +124,31 @@ function world(opts: {
       row.push_lease_token = `00000000-0000-4000-8000-${String(leases).padStart(12, "0")}`;
       row.push_lease_until = now + LEASE;
       row.push_pending = false;
-      return Promise.resolve({ data: { state: "run", token: row.push_lease_token, history_id: row.history_id }, error: null });
+      return Promise.resolve({
+        data: {
+          state: "run", token: row.push_lease_token, history_id: row.history_id, push_ok_at: row.push_ok_at,
+          backfill_done_at: row.backfill_done_at, backfill_from: null, catchup_since: row.catchup_since,
+          catchup_cursor: row.catchup_cursor, catchup_history: row.catchup_history, gap_seconds: row.gap_seconds,
+        },
+        error: null,
+      });
     }
     if (name === "gmail_push_finish") {
       if (args.p_token !== row.push_lease_token) return Promise.resolve({ data: { state: "lost" }, error: null });
-      const h = args.p_history_id as string | null;
+      let h = args.p_history_id as string | null;
+      const c = args.p_catchup as { since: string; cursor: string | null; history: string; gap_s: number; done: boolean } | null;
+      if (c) {
+        row.gap_since = c.since;
+        row.gap_seconds = c.gap_s;
+        row.gap_closed = c.done;
+        if (c.done) {
+          row.catchup_since = row.catchup_cursor = row.catchup_history = null;
+          if (h === null || BigInt(h) < BigInt(c.history)) h = c.history;
+        } else {
+          [row.catchup_since, row.catchup_cursor, row.catchup_history] = [c.since, c.cursor, c.history];
+        }
+      }
+      if (row.catchup_history !== null) h = null;
       if (h !== null && (row.history_id === null || BigInt(h) > BigInt(row.history_id))) row.history_id = h;
       if (args.p_error !== null) {
         row.push_failures++;
@@ -128,6 +165,7 @@ function world(opts: {
       row.push_failures = 0;
       row.push_error = null;
       row.push_retry_at = null;
+      row.push_ok_at = new Date(now).toISOString();
       if (row.push_pending && !args.p_more) {
         row.push_pending = false;
         row.push_lease_until = now + LEASE;
@@ -168,7 +206,18 @@ function world(opts: {
       }
     }
     if (u.endsWith("/profile")) return new Response(JSON.stringify({ historyId: opts.profileHistory ?? "900" }));
-    if (u.includes("/messages?")) return new Response(JSON.stringify({ messages: [{ id: "recent1" }] }));
+    if (u.includes("/messages?")) {
+      const q = new URL(u).searchParams;
+      if ((q.get("q") ?? "").startsWith("after:")) {
+        const page = Number(q.get("pageToken") ?? "0");
+        const more = page + 1 < (opts.catchupPages ?? 1);
+        return new Response(JSON.stringify({
+          messages: [{ id: `c${page}a` }, { id: `c${page}b` }],
+          ...(more ? { nextPageToken: String(page + 1) } : {}),
+        }));
+      }
+      return new Response(JSON.stringify({ messages: [{ id: "recent1" }] }));
+    }
     const id = decodeURIComponent(u.split("/messages/")[1].split("?")[0]);
     return new Response(JSON.stringify(msg(id)));
   }) as typeof fetch;
@@ -323,14 +372,60 @@ Deno.test("a pass that died (lease never finished) is taken over by the schedule
   assertEquals([w.row.push_lease_token, w.row.history_id], [null, "101"]);
 });
 
-Deno.test("an expired history id (Gmail 404) restarts from the mailbox's current id with the recent window, not an endless 500", async () => {
-  const w = world({ gmailStatus: 404, profileHistory: "900" });
+Deno.test("Gmail 404 with the last success 10 days ago: every page since then is read, then the history id moves", async () => {
+  const tenDaysAgo = new Date(NOW * 1000 - 10 * 86_400_000).toISOString();
+  const w = world({ gmailStatus: 404, profileHistory: "900", pushOkAt: tenDaysAgo, catchupPages: 4 });
   const res = await handleGmail(push(101), w.deps);
   assertEquals(res.status, 200);
-  assert(w.urls.some((u) => u.endsWith("/profile")));
-  assert(w.urls.some((u) => u.includes("/messages?") && new URL(u).searchParams.get("q") === "newer_than:2d"));
-  assertEquals([w.row.history_id, w.row.push_error, w.row.push_failures], ["900", null, 0]);
+  const lists = w.urls.filter((u) => u.includes("/messages?")).map((u) => new URL(u).searchParams);
+  const after = Math.floor((Date.parse(tenDaysAgo) - CATCHUP_MARGIN_MS) / 1000);
+  assertEquals(lists.map((q) => q.get("q")), Array(4).fill(`after:${after}`));
+  assertEquals(lists.map((q) => q.get("pageToken")), [null, "1", "2", "3"]);
+  const ingested = w.calls.filter((c) => c.name === "gmail_ingest_message").map((c) => (c.args.p_msg as { gmail_id: string }).gmail_id);
+  assertEquals(ingested, ["c0a", "c0b", "c1a", "c1b", "c2a", "c2b", "c3a", "c3b"]);
+  assertEquals([w.row.history_id, w.row.push_error, w.row.catchup_history], ["900", null, null]);
+  assertEquals([w.row.gap_seconds, w.row.gap_closed], [10 * 86_400 + CATCHUP_MARGIN_MS / 1000, true]);
   assert(w.logs.some((l) => l.includes("history id expired")));
+});
+
+Deno.test("a catch-up longer than one pass keeps the old history id until its last page, then moves it", async () => {
+  const tenDaysAgo = new Date(NOW * 1000 - 10 * 86_400_000).toISOString();
+  const clock = { t: NOW * 1000 };
+  const w = world({ gmailStatus: 404, profileHistory: "900", pushOkAt: tenDaysAgo, catchupPages: 3, clock });
+  const realFetch = w.deps.fetcher;
+  w.deps.fetcher = (async (u: string | URL | Request, i?: RequestInit) => {
+    if ((new URL(String(u)).searchParams.get("q") ?? "").startsWith("after:")) clock.t += PUSH_PASS_BUDGET_MS;
+    return await realFetch(u, i);
+  }) as typeof fetch;
+  await handleGmail(push(101), w.deps);
+  // Budget spent after page 1: progress stored, the history id has NOT moved.
+  assertEquals([w.row.history_id, w.row.catchup_history, w.row.catchup_cursor, w.row.push_pending], ["100", "900", "1", true]);
+  assertEquals(w.row.gap_closed, false);
+  // The scheduled run continues from the stored page (no new 404 needed), page by page.
+  await handleGmail(cron("recent"), w.deps);
+  assertEquals([w.row.history_id, w.row.catchup_cursor], ["100", "2"]);
+  await handleGmail(cron("recent"), w.deps);
+  assertEquals([w.row.history_id, w.row.catchup_history, w.row.gap_closed], ["900", null, true]);
+  const pages = w.urls.filter((u) => (new URL(u).searchParams.get("q") ?? "").startsWith("after:"))
+    .map((u) => new URL(u).searchParams.get("pageToken"));
+  assertEquals(pages, [null, "1", "2"]);
+});
+
+Deno.test("Gmail 404 with no last success: the catch-up starts at the connect time, limited to 30 days and logged", async () => {
+  const w = world({ gmailStatus: 404, profileHistory: "900" });
+  w.row.backfill_done_at = new Date(NOW * 1000 - 90 * 86_400_000).toISOString();
+  await handleGmail(push(101), w.deps);
+  const q = w.urls.map((u) => new URL(u).searchParams.get("q")).find((x) => x?.startsWith("after:"));
+  assertEquals(q, `after:${Math.floor((NOW * 1000 - CATCHUP_UNKNOWN_MAX_DAYS * 86_400_000) / 1000)}`);
+  assert(w.logs.some((l) => l.includes(`limited to ${CATCHUP_UNKNOWN_MAX_DAYS} days`)));
+  assertEquals(w.row.history_id, "900");
+  // Connected 5 days ago: that is where it starts, no limit needed.
+  const w2 = world({ gmailStatus: 404, profileHistory: "900" });
+  w2.row.backfill_done_at = new Date(NOW * 1000 - 5 * 86_400_000).toISOString();
+  await handleGmail(push(101), w2.deps);
+  const q2 = w2.urls.map((u) => new URL(u).searchParams.get("q")).find((x) => x?.startsWith("after:"));
+  assertEquals(q2, `after:${Math.floor((NOW * 1000 - 5 * 86_400_000 - CATCHUP_MARGIN_MS) / 1000)}`);
+  assertEquals(w2.logs.some((l) => l.includes("limited to")), false);
 });
 
 Deno.test("a long history stops at the time budget, saves what it covered, and leaves the rest pending", async () => {
