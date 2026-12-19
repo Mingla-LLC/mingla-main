@@ -2060,6 +2060,8 @@ export async function getCampaignDetail(
       from: senderFor(row),
       // #4959: where replies go (the campaign's own Reply-To; ADMIN_REPLY_TO for older rows).
       reply_to: campaignSender(row).replyTo,
+      // #4959: the sender chosen, so "Duplicate as new" keeps it (the composer re-checks it is still offered).
+      from_key: typeof row.from_key === "string" ? row.from_key : null,
       to_label: toLabelFor(row, ctx.isAdmin),
       recipient_type: row.recipient_type,
       audience,

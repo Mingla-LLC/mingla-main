@@ -69,6 +69,21 @@ function segmentLabel(seg) {
   return "Custom";
 }
 
+/** #4959: the name of the audience a campaign used, with "(archived)" when the detail page says so. */
+export function audienceName(row) {
+  const label = row?.audience_label;
+  const name = (label && typeof label.name === "string" && label.name) || (typeof row?.audience?.name === "string" && row.audience.name) || "Saved audience";
+  return label?.archived ? `${name} (archived)` : name;
+}
+
+/** #4959: "Audience: <name> (revision N)" for the detail page, or null when the campaign used no saved audience. */
+export function audienceRevisionLine(campaign) {
+  const label = campaign?.audience_label;
+  if (!label || !label.name) return null;
+  const revision = Number(label.revision) > 0 ? ` (revision ${Number(label.revision)})` : "";
+  return `Audience: ${label.name}${revision}${label.archived ? " (archived)" : ""}`;
+}
+
 /** Who an email is for, in the composer's words (#4226). Never a bulk address. */
 export function campaignAudienceLabel(row) {
   const audience = row?.audience;
@@ -76,6 +91,9 @@ export function campaignAudienceLabel(row) {
     return row?.to_label ? `One person · ${row.to_label}` : "One person";
   }
   if (audience?.mode === "everyone") return "Everyone";
+  // #4959: a play, saved audience or list, by its name (today's name on the detail page, else the one stored).
+  if (audience?.mode === "audience") return audienceName(row);
+  if (audience?.mode === "people") return "People filter";
   if (audience?.mode === "segment") {
     const active = audienceFilterWords(audience.filters);
     return active.length ? active.join(" · ") : "All Host & Explorer users";
@@ -441,6 +459,21 @@ export function engagementView(detail) {
 export function duplicateDraft(detail) {
   const c = detail?.campaign || {};
   const audience = c.audience && typeof c.audience === "object" ? c.audience : null;
+  const fromKey = typeof c.from_key === "string" && c.from_key ? c.from_key : null;
+  // #4959: a play, saved audience or list comes back by id with its added filters and its From; the composer
+  // looks it up fresh (archived: nothing chosen, with a one-line note) and counts it again.
+  const base = audience?.mode === "audience" && audience.base && typeof audience.base === "object" ? audience.base : null;
+  if (base && (base.kind === "saved" || base.kind === "list") && typeof base.id === "string") {
+    const chips = (Array.isArray(audience.rules) ? audience.rules : [])
+      .flatMap((rule) => (rule && typeof rule === "object" ? Object.entries(rule) : []))
+      .map(([key, value]) => ({ key, value: String(value) }));
+    return {
+      key: `${c.id}:${Date.now()}`,
+      subject: typeof c.subject === "string" ? c.subject : "",
+      document: Array.isArray(c.document) ? c.document : [],
+      audience: { audienceMode: "audience", base: { kind: base.kind, id: base.id }, chips, from_key: fromKey },
+    };
+  }
   return {
     key: `${c.id}:${Date.now()}`,
     subject: typeof c.subject === "string" ? c.subject : "",
@@ -448,6 +481,7 @@ export function duplicateDraft(detail) {
     audience: {
       audienceMode: audience?.mode === "segment" ? "segment" : audience?.mode === "person" ? "person" : "everyone",
       filters: audience?.mode === "segment" && audience.filters && typeof audience.filters === "object" ? audience.filters : {},
+      from_key: fromKey,
     },
   };
 }

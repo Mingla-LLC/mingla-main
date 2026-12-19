@@ -19,13 +19,15 @@ import { EmailViewBanner } from "./EmailViewBanner";
 import { EmailViewer } from "./EmailViewer";
 import { DeliveryCard } from "./DeliveryCard";
 import { ChangeTimeDialog, ConfirmCancel, EmailActionButtons, SendTestDialog } from "./EmailActions";
-import { campaignAudienceLabel, duplicateDraft, exportRows, startSendingPoll, statePill, zonedTime } from "./campaignModel";
+import { audienceRevisionLine, campaignAudienceLabel, duplicateDraft, exportRows, startSendingPoll, statePill, zonedTime } from "./campaignModel";
 
 function AudienceCard({ detail }) {
   const c = detail.campaign;
   const audience = campaignAudienceLabel({ ...c, recipient_type: c.recipient_type });
+  const revisionLine = audienceRevisionLine(c);
   const rows = [
     ["Who", audience],
+    ...(revisionLine ? [["Audience", revisionLine.replace(/^Audience: /, "")]] : []),
     [c.scheduled_for ? "Time zone" : "When", c.scheduled_for ? c.timezone || "UTC" : "Right away"],
     [c.state === "scheduled" ? "Scheduled by" : "Sent by", c.created_by_name || "Not recorded"],
   ];

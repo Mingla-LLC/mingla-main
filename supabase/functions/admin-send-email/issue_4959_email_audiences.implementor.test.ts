@@ -568,6 +568,7 @@ Deno.test("T-E10b the detail page names the audience and its revision and counts
   const detail = await getCampaignDetail(db as never, { campaignId: CAMPAIGN }, { isAdmin: true });
   assertEquals(detail.campaign.audience_label, { kind: "saved", name: "Code never arrived (Dec)", revision: 3, archived: true });
   assertEquals(detail.campaign.reply_to, "info@usemingla.com");
+  assertEquals(detail.campaign.from_key, "creators", "Duplicate as new keeps the From");
   assertEquals(detail.counts.goal_reached, 1);
   assertEquals(detail.counts.unsubscribed, 1);
 });

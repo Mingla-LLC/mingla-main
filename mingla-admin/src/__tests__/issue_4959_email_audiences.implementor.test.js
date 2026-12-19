@@ -45,6 +45,7 @@ import {
 } from "../lib/audienceModel.js";
 import { ARCHIVED_NOTE, OLD_BUILDER_NOTE, resolveRestoredSelection, restoreDraftAudience } from "../lib/emailDraftAudience.js";
 import { composerStateFromDraft, draftPayload } from "../lib/emailDrafts.js";
+import { audienceRevisionLine, campaignAudienceLabel, duplicateDraft } from "../components/email/campaigns/campaignModel.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.resolve(SRC, "..", "..");
@@ -256,5 +257,41 @@ describe("#4959 T-U3 drafts", () => {
     const payload = draftPayload({ subject: "s", documentValue: [], selection: { type: "saved", id: AUD, revision: 4, name: "X" }, chips: [{ key: "country", value: "NG" }], fromKey: "own", status: "draft" });
     assert.deepEqual(payload.audience, { audienceMode: "audience", base: { kind: "saved", id: AUD }, chips: [{ key: "country", value: "NG" }], from_key: "own" });
     assert.deepEqual(draftPayload({ selection: { type: "everyone" } }).audience, { audienceMode: "none", from_key: null });
+  });
+});
+
+describe("#4959 the Emails list, the detail page and Duplicate as new", () => {
+  const stored = { mode: "audience", base: { kind: "saved", id: AUD, revision: 3 }, rules: [{ country: "NG" }, { language: "en" }], name: "Code never arrived (Dec)" };
+
+  it("the list and the detail page name the audience (today's name on the detail page, archived said so)", () => {
+    assert.equal(campaignAudienceLabel({ recipient_type: "bulk", audience: stored }), "Code never arrived (Dec)");
+    assert.equal(campaignAudienceLabel({ recipient_type: "bulk", audience: stored, audience_label: { name: "Code never arrived", revision: 3, archived: true } }), "Code never arrived (archived)");
+    assert.equal(campaignAudienceLabel({ recipient_type: "bulk", audience: { mode: "audience" } }), "Saved audience");
+    assert.equal(campaignAudienceLabel({ recipient_type: "bulk", audience: { mode: "people", people: { track: "hosts" } } }), "People filter");
+    assert.equal(campaignAudienceLabel({ recipient_type: "bulk", audience: { mode: "everyone" } }), "Everyone");
+  });
+
+  it("the detail page draws Audience: <name> (revision N)", () => {
+    assert.equal(audienceRevisionLine({ audience_label: { kind: "saved", name: "Code never arrived (Dec)", revision: 3, archived: false } }), "Audience: Code never arrived (Dec) (revision 3)");
+    assert.equal(audienceRevisionLine({ audience_label: { kind: "list", name: "Lagos guests", revision: 2, archived: true } }), "Audience: Lagos guests (revision 2) (archived)");
+    assert.equal(audienceRevisionLine({ audience_label: null }), null);
+    const page = read("components/email/campaigns/EmailDetailPage.jsx");
+    assert.match(page, /const revisionLine = audienceRevisionLine\(c\);/);
+    assert.match(page, /\["Audience", revisionLine/);
+  });
+
+  it("Duplicate as new keeps the audience, its added filters and the From; archived opens with nothing chosen", () => {
+    const draft = duplicateDraft({ campaign: { id: "c1", subject: "S", document: [], audience: stored, from_key: "creators" } });
+    assert.deepEqual(draft.audience, { audienceMode: "audience", base: { kind: "saved", id: AUD }, chips: [{ key: "country", value: "NG" }, { key: "language", value: "en" }], from_key: "creators" });
+    const state = composerStateFromDraft(draft);
+    assert.deepEqual(state.selection, { type: "saved", id: AUD });
+    assert.equal(state.fromKey, "creators");
+    assert.deepEqual(state.chips, [{ key: "country", value: "NG" }, { key: "language", value: "en" }]);
+    assert.deepEqual(resolveRestoredSelection(state.selection, { audiences: [{ id: AUD, kind: "play", name: "X", revision: 5 }], lists: [] }).selection,
+      { type: "saved", id: AUD, revision: 5, name: "X", kind: "play" });
+    assert.deepEqual(resolveRestoredSelection(state.selection, { audiences: [{ id: AUD, revision: 5, archived_at: "2026-12-19" }], lists: [] }), { selection: null, note: ARCHIVED_NOTE });
+    assert.equal(ARCHIVED_NOTE.includes("\n"), false, "a one-line notice");
+    const list = duplicateDraft({ campaign: { id: "c2", audience: { mode: "audience", base: { kind: "list", id: LIST, revision: 2 }, rules: [] } } });
+    assert.deepEqual(composerStateFromDraft(list).selection, { type: "list", id: LIST });
   });
 });

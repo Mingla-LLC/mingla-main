@@ -430,8 +430,9 @@ describe("E-8 export and duplicate", () => {
     const d = h.model.duplicateDraft(STATES.sent);
     assert.equal(d.subject, STATES.sent.campaign.subject);
     assert.deepEqual(d.document, STATES.sent.campaign.document);
-    assert.deepEqual(d.audience, { audienceMode: "segment", filters: { city: "Lagos" } });
-    assert.deepEqual(h.model.duplicateDraft(fixture("sent", { campaign: { audience: { mode: "everyone" } } })).audience, { audienceMode: "everyone", filters: {} });
+    // [TEST-MOD-APPROVED #4959] the draft also carries the campaign's From (null on older campaigns).
+    assert.deepEqual(d.audience, { audienceMode: "segment", filters: { city: "Lagos" }, from_key: null });
+    assert.deepEqual(h.model.duplicateDraft(fixture("sent", { campaign: { audience: { mode: "everyone" } } })).audience, { audienceMode: "everyone", filters: {}, from_key: null });
     const composer = read("components/email/EmailComposer.jsx");
     assert.match(composer, /initialDraft = null \}\) \{/);
     // The composer never applies a duplicated audience directly (#3720 guard; #4959: nothing chosen by default).
