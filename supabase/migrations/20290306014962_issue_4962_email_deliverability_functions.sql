@@ -812,6 +812,47 @@ BEGIN
 END;
 $fn$;
 
+-- The grant for a list of addresses (host "Message all", which has no tiers): groups them by
+-- provider (the SQL classifier stays the one owner), asks mkt_pacing_grant_v1, and answers which
+-- addresses (lower-cased, in the given order) may go now.
+CREATE OR REPLACE FUNCTION public.mkt_pacing_grant_for_emails_v1(
+  p_campaign_id uuid, p_brand_id uuid, p_source text, p_emails text[],
+  p_sending_domain text DEFAULT 'campaigns.usemingla.com')
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_wants jsonb;
+  v_answer jsonb;
+  v_left jsonb := '{}'::jsonb;
+  v_allowed jsonb := '[]'::jsonb;
+  v_e text;
+  v_p text;
+BEGIN
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('provider', x.p, 'tier', NULL, 'n', x.n) ORDER BY x.first_pos), '[]'::jsonb)
+    INTO v_wants
+    FROM (SELECT public.mkt_email_provider(u.e) AS p, count(*)::int AS n, min(u.ord) AS first_pos
+            FROM unnest(COALESCE(p_emails, ARRAY[]::text[])) WITH ORDINALITY AS u(e, ord)
+           WHERE u.e IS NOT NULL GROUP BY 1) x;
+  v_answer := public.mkt_pacing_grant_v1(p_campaign_id, p_brand_id, p_source, v_wants, p_sending_domain, NULL);
+  SELECT COALESCE(jsonb_object_agg(g->>'provider', (g->>'n')::int), '{}'::jsonb) INTO v_left
+    FROM jsonb_array_elements(v_answer->'granted') g;
+  FOREACH v_e IN ARRAY COALESCE(p_emails, ARRAY[]::text[]) LOOP
+    CONTINUE WHEN v_e IS NULL;
+    v_p := public.mkt_email_provider(v_e);
+    IF COALESCE((v_left->>v_p)::int, 0) > 0 THEN
+      v_allowed := v_allowed || to_jsonb(lower(btrim(v_e)));
+      v_left := jsonb_set(v_left, ARRAY[v_p], to_jsonb((v_left->>v_p)::int - 1));
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('mode', v_answer->'mode', 'held', COALESCE((v_answer->>'held')::boolean, false),
+    'past_event', COALESCE((v_answer->>'past_event')::boolean, false), 'allowed', v_allowed);
+END;
+$fn$;
+
 -- Record-only (D3): Admin campaigns and automatic checkout reminders are counted, never paced.
 CREATE OR REPLACE FUNCTION public.mkt_pacing_record_v1(
   p_source text, p_brand_id uuid, p_emails text[],
@@ -846,6 +887,35 @@ BEGIN
    GROUP BY public.mkt_email_provider(e);
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   RETURN v_rows;
+END;
+$fn$;
+
+-- The send path's notes on its campaign: how many recipients the send-time guard skipped
+-- (the largest count seen across passes: each pass re-examines the same remaining audience),
+-- when pacing first held a recipient back (paced_at, set once), and the sending domain pinned on
+-- the first pass (kept for the whole campaign). Returns the pinned domain.
+CREATE OR REPLACE FUNCTION public.mkt_campaign_deliverability_note_v1(
+  p_campaign_id uuid, p_skipped integer DEFAULT NULL, p_paced boolean DEFAULT false,
+  p_sending_domain text DEFAULT NULL)
+RETURNS text
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_domain text;
+BEGIN
+  IF p_sending_domain IS NOT NULL AND p_sending_domain NOT IN ('campaigns.usemingla.com', 'updates.usemingla.com') THEN
+    RAISE EXCEPTION 'campaign_sender_domain_not_allowed' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.marketing_campaigns
+     SET deliverability_skipped = GREATEST(deliverability_skipped, COALESCE(p_skipped, 0)),
+         paced_at = CASE WHEN COALESCE(p_paced, false) THEN COALESCE(paced_at, now()) ELSE paced_at END,
+         sending_domain = COALESCE(sending_domain, p_sending_domain)
+   WHERE id = p_campaign_id
+  RETURNING sending_domain INTO v_domain;
+  RETURN v_domain;
 END;
 $fn$;
 
@@ -2324,6 +2394,8 @@ BEGIN
     'public.issue_4962_campaign_event_start(uuid)',
     'public.mkt_pacing_grant_v1(uuid, uuid, text, jsonb, text, text)',
     'public.mkt_pacing_record_v1(text, uuid, text[], text)',
+    'public.mkt_pacing_grant_for_emails_v1(uuid, uuid, text, text[], text)',
+    'public.mkt_campaign_deliverability_note_v1(uuid, integer, boolean, text)',
     'public.issue_4962_brand_metrics(uuid, timestamptz, timestamptz)', 'public.issue_4962_rule_state(jsonb, jsonb)',
     'public.issue_4962_tier_progress(uuid, timestamptz, timestamptz, boolean)',
     'public.mkt_deliverability_alert_enqueue_v1(text, text, uuid, uuid, jsonb)',

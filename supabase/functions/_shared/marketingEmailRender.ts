@@ -123,6 +123,12 @@ export interface RenderMarketingEmailInput {
    * unsubscribe line. Plain text in, escaped here.
    */
   reach_reason?: { why: string; stop: string; unsubscribe: string } | null;
+  /**
+   * #4962 (D12) — the click-link host from the `link_host` setting, passed in by the caller so the
+   * renderer stays pure. Only the two Mingla hosts are honoured; anything else (or nothing) keeps
+   * today's `https://usemingla.com/m`. A MINGLA_TRACKING_LINK_ORIGIN override still wins (non-prod).
+   */
+  tracking_link_origin?: string | null;
 }
 
 export interface RenderMarketingEmailResult {
@@ -236,7 +242,7 @@ export function renderMarketingEmail(
   // without DNS rewrite. Operators who set up a clean `m.usemingla.com` or
   // `host.usemingla.com/m/*` rewrite pointing at the marketing-track-
   // click function can override via the MINGLA_TRACKING_LINK_ORIGIN env.
-  const trackingOrigin = getTrackingLinkOrigin();
+  const trackingOrigin = getTrackingLinkOrigin(input.tracking_link_origin);
   const links: RenderedLink[] = [];
   const withTrackingLinks = withImages.replace(
     HREF_RE,
@@ -544,11 +550,14 @@ function renderEventCardFull(
  * step: changing this origin without the matching rewrite breaks every link.
  */
 const BRANDED_TRACKING_LINK_ORIGIN = "https://usemingla.com/m";
-function getTrackingLinkOrigin(): string {
+/** #4962 (D12) — the promo link host (served by mingla-marketing: only /m/*). */
+export const PROMO_TRACKING_LINK_ORIGIN = "https://r.campaigns.usemingla.com/m";
+function getTrackingLinkOrigin(setting?: string | null): string {
   const override = Deno.env.get("MINGLA_TRACKING_LINK_ORIGIN");
   if (override !== undefined && override.trim().length > 0) {
     return override.replace(/\/+$/, "");
   }
+  if (setting === PROMO_TRACKING_LINK_ORIGIN) return PROMO_TRACKING_LINK_ORIGIN;
   return BRANDED_TRACKING_LINK_ORIGIN;
 }
 

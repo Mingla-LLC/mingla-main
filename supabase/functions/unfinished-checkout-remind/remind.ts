@@ -208,13 +208,15 @@ export function buildReminderEmail(input: {
   token: string;
   unsubscribeToken: string;
   webOrigin: string;
+  /** #4962 (Q6) — the brand's sending domain (reminders follow its tier); campaigns. by default. */
+  sendingDomain?: string;
 }): BuiltReminder {
   const { ctx } = input;
   const sender = brandCampaignSender({
     name: ctx.brandName,
     slug: ctx.brandSlug,
     contactEmail: ctx.brandContactEmail,
-  });
+  }, input.sendingDomain);
   const discount = ctx.kind === "reminder_2" ? ctx.discount : null;
   const finishUrl = `${input.webOrigin.replace(/\/+$/, "")}/checkout/${ctx.eventId}?resume=${input.token}${
     discount ? `&code=${encodeURIComponent(discount.code)}` : ""
@@ -270,6 +272,17 @@ export interface RemindDeps {
     idempotencyKey: string;
   }): Promise<{ ok: true } | { ok: false; error: string }>;
   hasProviderKey(): boolean;
+  /**
+   * #4962 — deliverability (absent: today's behaviour). Reminders are counted, never paced or held
+   * (D3); they pass the same send-time guard and follow the brand's sending tier (Q6).
+   */
+  deliverability?: {
+    /** 'undeliverable' | 'opted_out' | null. Throws when the guard cannot be read. */
+    blocked(brandId: string, email: string): Promise<"undeliverable" | "opted_out" | null>;
+    domain(brandId: string): Promise<string>;
+    /** Record-only pacing count. A failure is logged by the caller, never blocks a send. */
+    record(brandId: string, email: string, domain: string): Promise<void>;
+  };
   webOrigin: string;
   now(): Date;
   randomToken(): string;
@@ -305,10 +318,30 @@ export async function runRemind(req: Request, deps: RemindDeps): Promise<Respons
         counts.deferred += 1;
         continue;
       }
+      // #4962 — the send-time guard, then the brand's sending domain.
+      let sendingDomain: string | undefined;
+      if (deps.deliverability !== undefined) {
+        let blocked: "undeliverable" | "opted_out" | null;
+        try {
+          blocked = await deps.deliverability.blocked(ctx.brandId, ctx.email ?? "");
+        } catch {
+          // Never sent unchecked: it waits 5 minutes and is tried again.
+          deps.log("[unfinished-checkout-remind] suppression_check_failed");
+          await deps.mark(ctx.messageId, "scheduled", null, new Date(now.getTime() + 5 * 60_000).toISOString());
+          counts.deferred += 1;
+          continue;
+        }
+        if (blocked !== null) {
+          await deps.mark(ctx.messageId, "skipped_rule", blocked);
+          counts.skipped += 1;
+          continue;
+        }
+        sendingDomain = await deps.deliverability.domain(ctx.brandId);
+      }
       const token = deps.randomToken();
       const tokenHash = await deps.sha256Hex(token);
       const unsubscribeToken = await deps.signUnsubscribe(ctx.email ?? "", ctx.brandId, ctx.messageId);
-      let email = buildReminderEmail({ ctx, token, unsubscribeToken, webOrigin: deps.webOrigin });
+      let email = buildReminderEmail({ ctx, token, unsubscribeToken, webOrigin: deps.webOrigin, sendingDomain });
       let began = await deps.beginSend(ctx.messageId, tokenHash, resumeExpiresAt(ctx, now), email.discountId);
       if (!began && email.discountId !== null) {
         // The code may have stopped applying since the claim (discounts switched off, code paused):
@@ -318,6 +351,7 @@ export async function runRemind(req: Request, deps: RemindDeps): Promise<Respons
           token,
           unsubscribeToken,
           webOrigin: deps.webOrigin,
+          sendingDomain,
         });
         began = await deps.beginSend(ctx.messageId, tokenHash, resumeExpiresAt(ctx, now), null);
       }
@@ -340,6 +374,13 @@ export async function runRemind(req: Request, deps: RemindDeps): Promise<Respons
       });
       if (result.ok) {
         counts.sent += 1;
+        if (deps.deliverability !== undefined) {
+          try {
+            await deps.deliverability.record(ctx.brandId, ctx.email ?? "", sendingDomain ?? "campaigns.usemingla.com");
+          } catch {
+            deps.log("[unfinished-checkout-remind] pacing_record_failed");
+          }
+        }
       } else {
         await deps.mark(ctx.messageId, "failed", result.error);
         counts.failed += 1;

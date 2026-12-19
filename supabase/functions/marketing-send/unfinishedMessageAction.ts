@@ -5,6 +5,14 @@
 // closed), push through notifyV2 like every campaign push. No new secret, no new env var.
 import { jsonResponse, serviceClient, userClient } from "../_shared/ticketCheckout.ts";
 import { brandCampaignSender } from "../_shared/email/brandCampaignSender.ts";
+import {
+  type DeliverabilityConfig,
+  loadBlocked,
+  loadDeliverabilityConfig,
+  pacingGateActive,
+  resolveSendingDomain,
+} from "./deliverability.ts";
+import type { UnfinishedEmailGate } from "./unfinishedMessage.ts";
 import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
 import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
 import { smsMarketingCountry } from "../_shared/e164Country.ts";
@@ -68,6 +76,17 @@ export async function handleUnfinishedSendAction(
     SUPABASE_URL: Deno.env.get("SUPABASE_URL"),
   };
   let switches: Awaited<ReturnType<typeof loadSmsCountrySwitches>> | undefined;
+  // #4962 — the deliverability modes, read once per request (unreadable reads all-off: today).
+  let dlv: DeliverabilityConfig | undefined;
+  const config = async (): Promise<DeliverabilityConfig> => {
+    if (dlv === undefined) {
+      const read = await loadDeliverabilityConfig(supabase);
+      if (read.error !== null) console.error("[marketing-send:unfinished] deliverability_config_unreadable");
+      dlv = read.config;
+    }
+    return dlv;
+  };
+  const domains = new Map<string, string>();
   // deno-lint-ignore no-explicit-any
   let dispatchV2: ((c: any, i: any) => Promise<any>) | undefined;
   const deps: UnfinishedDeps = {
@@ -215,7 +234,48 @@ export async function handleUnfinishedSendAction(
       if (zones === null || zones.length === 0) return true;
       return isWithinSmsWindow(phone, countryCode, now);
     },
-    sender: (brand) => brandCampaignSender(brand),
+    sender: (brand, domain) => brandCampaignSender(brand, domain),
+    // #4962 (D12) — Message all follows the brand's tier (campaigns. while sending tiers are off).
+    async senderDomain(brandId, campaignId) {
+      const cached = domains.get(campaignId);
+      if (cached !== undefined) return cached;
+      const c = await config();
+      const resolved = await resolveSendingDomain(supabase, campaignId, brandId, c.sending_tiers_mode);
+      domains.set(campaignId, resolved.domain);
+      return resolved.domain;
+    },
+    // #4962 (D3) — Message all is guarded, paced and holdable like a Blast. A guard read failure
+    // throws (the runner then waits: nothing is sent unchecked).
+    async emailGate(campaignId, brandId, emails): Promise<UnfinishedEmailGate> {
+      const c = await config();
+      const gate: UnfinishedEmailGate = { blocked: new Map(), allowed: null, stop: null };
+      if (c.suppression_mode !== "off") {
+        const blocked = await loadBlocked(supabase, brandId, emails);
+        if (c.suppression_mode === "on") gate.blocked = blocked;
+        else console.warn(JSON.stringify({ event: "deliverability_guard_shadow", campaign_id: campaignId, would_skip: blocked.size }));
+      }
+      if (pacingGateActive(c)) {
+        const domain = domains.get(campaignId) ??
+          (await resolveSendingDomain(supabase, campaignId, brandId, c.sending_tiers_mode)).domain;
+        domains.set(campaignId, domain);
+        const kept = emails.filter((e) => !gate.blocked.has(e));
+        const { data, error } = await supabase.rpc("mkt_pacing_grant_for_emails_v1", {
+          p_campaign_id: campaignId,
+          p_brand_id: brandId,
+          p_source: "host_unfinished_message",
+          p_emails: kept,
+          p_sending_domain: domain,
+        });
+        if (error) throw new Error("pacing_grant_failed");
+        const answer = (data ?? {}) as { mode?: unknown; held?: unknown; past_event?: unknown; allowed?: unknown };
+        if (answer.held === true) return { ...gate, stop: "held" };
+        if (answer.past_event === true) return { ...gate, stop: "past_event" };
+        if (answer.mode === "on") {
+          gate.allowed = new Set(Array.isArray(answer.allowed) ? answer.allowed.filter((e): e is string => typeof e === "string") : []);
+        }
+      }
+      return gate;
+    },
     live: options.live,
     webOrigin: origin(Deno.env.get("BUSINESS_WEB_ORIGIN"), PRODUCTION_BUSINESS_WEB_ORIGIN),
     unsubscribeOrigin: origin(Deno.env.get("MINGLA_UNSUBSCRIBE_LINK_ORIGIN"), "https://usemingla.com/unsubscribe"),

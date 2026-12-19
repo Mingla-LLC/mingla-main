@@ -14,7 +14,10 @@ Deno.test("#2714 eligibility is committed atomically with the provider id", () =
       "provider_message_id: providerMessageId",
       "delivery_tracking_eligible_at: eligibleAt",
       "open_tracking_eligible_at: eligibleAt",
-      'tracking_sender_domain: "campaigns.usemingla.com"',
+      // #4962 (D12) — the domain actually sent from (campaigns. by default; the SQL CHECK allows
+      // only Mingla's three promotional domains).
+      "tracking_sender_domain: senderDomain",
+      "senderDomain: string = CAMPAIGN_SENDER_DOMAIN",
     ]
   ) assert(source.includes(contract), `missing ${contract}`);
 
