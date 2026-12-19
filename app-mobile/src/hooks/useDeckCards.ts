@@ -24,9 +24,21 @@ import { normalizeDateTime } from '../utils/cardConverters';
 import {
   buildDeckSnapshotRecord,
   DECK_LAST_SNAPSHOT_KEY,
+  dropEndedDeckCards,
   fetchDeckKeepingSnapshot,
   isRestoredDeckSnapshot,
 } from '../utils/deckSnapshot';
+
+/**
+ * #4969 — persisted / cached deck data (React Query persister, placeholder
+ * data, a restored snapshot) is read through the same ended verdict the
+ * server applies, so a deck page cached yesterday never serves a card that has
+ * ended since (I-4969-ONE-ENDED-RULE). Same object back when nothing ended.
+ */
+function selectCurrentDeck(data: DeckResponse): DeckResponse {
+  const cards = dropEndedDeckCards(data.cards, Date.now());
+  return cards === data.cards ? data : { ...data, cards, total: cards.length };
+}
 
 // Stable empty arrays to prevent new references on every render
 const EMPTY_CARDS: Recommendation[] = [];
@@ -135,6 +147,7 @@ export {
   DECK_LAST_SNAPSHOT_KEY,
   deckSwipeStateStorageKeys,
   dismissedCardsStorageKey,
+  dropEndedDeckCards,
   isRestoredDeckSnapshot,
   mergeFreshDeckBehindSnapshot,
   restoreDeckSnapshotController,
@@ -449,6 +462,7 @@ export function useDeckCards(params: UseDeckCardsParams): UseDeckCardsResult {
     enabled: isEnabled,
     retry: 1,
     placeholderData: (previousData) => previousData,
+    select: selectCurrentDeck,
   });
 
   const cards = query.data?.cards ?? EMPTY_CARDS;

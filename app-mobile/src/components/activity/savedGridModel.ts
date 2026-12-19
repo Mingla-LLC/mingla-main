@@ -1,11 +1,17 @@
 /**
  * Issue #4265 — the Likes saved grid's pure decisions.
  *
- * Everything here is deliberately import-free so the Deno regression suite
+ * Everything here is deliberately import-light (one relative `.ts` import of
+ * the shared ended verdict) so the Deno regression suite
  * (`__tests__/issue_4265_likes_grid.implementor.test.ts`) can load it without a
  * bundler. Anything that needs the app (opening-hours parsing, i18n, the
  * scheduling validators) is passed in by the caller.
  */
+
+import {
+  isOfferingEnded,
+  type OfferingCurrencyFacts,
+} from "../../../../packages/offering-rendering/offeringCurrency.ts";
 
 /** Two columns: 16pt page edges, 12pt between columns, 20pt between rows. */
 export const SAVED_GRID_COLUMNS = 2;
@@ -40,61 +46,23 @@ export function resolveSavedPrimaryAction(input: SavedPrimaryActionInput): Saved
   return "schedule";
 }
 
-/** No end time is published for most events, so a start this old counts as over. */
-export const SAVED_EVENT_ASSUMED_LENGTH_MS = 6 * 60 * 60 * 1000;
-
-function parseIsoMs(value: unknown): number | null {
-  if (typeof value !== "string" || value.trim().length === 0) return null;
-  const ms = new Date(value).getTime();
-  return Number.isFinite(ms) ? ms : null;
-}
-
-function dateWindowEndMs(start: unknown, end: unknown): number | null {
-  const endMs = parseIsoMs(end);
-  if (endMs !== null) return endMs;
-  const startMs = parseIsoMs(start);
-  return startMs === null ? null : startMs + SAVED_EVENT_ASSUMED_LENGTH_MS;
-}
-
 /**
  * True only when EVERY date the saved card knows about is provably in the past.
  *
- * The card's master date is its FIRST date, so a recurring or multi-date
- * experience whose first date passed is still on sale: the decision uses the
- * latest of the master date, the server's next date (`nextStartAtUtc`, which the
- * chat list and Discover cards prefer) and every upcoming occurrence. A
- * recurring experience can always grow another date, so it is never called
- * ended from a saved snapshot. A card with no date at all is never "ended"
- * (Constitution #9: missing is hidden, not guessed).
+ * #4969 — a one-line call to the shared verdict (I-4969-ONE-ENDED-RULE):
+ * END of the latest of the master date, the server's next date and every
+ * upcoming occurrence (start + 6 h when no end is published); a recurring
+ * card read from this snapshot is never ended from dates alone; a card with
+ * no date at all is never "ended" (Constitution #9: missing is hidden, not
+ * guessed). Likes, Calendar filters, the deck and the experience page all
+ * agree because they all ask this one rule.
  */
 export function isSavedEventEnded(card: unknown, nowMs: number): boolean {
-  if (!card || typeof card !== "object") return false;
-  const c = card as {
-    masterDateUtc?: unknown;
-    masterEndAtUtc?: unknown;
-    nextStartAtUtc?: unknown;
-    nextEndAtUtc?: unknown;
-    upcomingOccurrences?: unknown;
-    isRecurring?: unknown;
-  };
-  if (c.isRecurring === true) return false;
-  const windows: Array<number | null> = [
-    dateWindowEndMs(c.masterDateUtc, c.masterEndAtUtc),
-    dateWindowEndMs(c.nextStartAtUtc, c.nextEndAtUtc),
-  ];
-  if (Array.isArray(c.upcomingOccurrences)) {
-    for (const occ of c.upcomingOccurrences) {
-      if (occ && typeof occ === "object") {
-        const o = occ as { startAt?: unknown; endAt?: unknown };
-        windows.push(dateWindowEndMs(o.startAt, o.endAt));
-      }
-    }
-  }
-  let latest: number | null = null;
-  for (const w of windows) {
-    if (w !== null && (latest === null || w > latest)) latest = w;
-  }
-  return latest !== null && latest < nowMs;
+  return (
+    !!card &&
+    typeof card === "object" &&
+    isOfferingEnded(card as OfferingCurrencyFacts, nowMs, "snapshot")
+  );
 }
 
 interface SavedTicketShape {
