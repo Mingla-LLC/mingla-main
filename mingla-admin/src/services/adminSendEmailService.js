@@ -83,6 +83,19 @@ export function listCampaigns({ filter = "all", query = "", page = 0 } = {}) {
   return callEdgeFunction({ action: "list_campaigns", filter, query, page });
 }
 
+// #4959 Admin texts: the Emails tab with its All · Email · Text filter, one text's page, and the Text opt-outs.
+export function listMessages({ filter = "all", query = "", page = 0, channel = "all" } = {}) {
+  return callEdgeFunction({ action: "list_messages", filter, query, page, channel });
+}
+
+export function getTextCampaignDetail(campaignId) {
+  return callEdgeFunction({ action: "text_campaign_detail", campaignId });
+}
+
+export function listTextOptOuts({ page = 0, query = "" } = {}) {
+  return callEdgeFunction({ action: "text_optouts", page, query });
+}
+
 export function getCampaignDetail(campaignId) {
   return callEdgeFunction({ action: "get_campaign_detail", campaignId });
 }

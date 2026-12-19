@@ -103,7 +103,7 @@ ALTER TABLE public.place_pool ENABLE TRIGGER place_pool_thumb_gate_servable;
 UPDATE public.place_pool SET stored_photo_urls = ARRAY[pg_temp.u('g10/0.jpg')], thumbs_backfilled_at = now() WHERE id = '49430000-0000-4000-8000-000000000010';
 SELECT pg_temp.ok((SELECT is_servable AND thumbs_backfilled_at IS NOT NULL AND array_length(stored_photo_urls, 1) = 1 FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000010'), 'G8 dead URL dropped with the flag keeps the place live');
 
--- K1-K4 the reclaim isolates a photo that kills the edge function (20290306004943).
+-- K1-K4 the reclaim isolates a photo that kills the edge function (20290308004943).
 -- Steps (a)/(b) queue net requests and need the vault key: make it if missing and drop every queued
 -- request with a trap trigger (all rolled back with the transaction).
 INSERT INTO auth.users(id) VALUES ('49432000-0000-4000-8000-000000000000');

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4959",
+  "suite": {
+    "id": "issue-4959-admin-texts",
+    "class": "admin-node20-install",
+    "originPaths": [
+      "mingla-admin/src/**",
+      "supabase/functions/__tests__/fixtures/issue4273_sms_segment_cases.json"
+    ],
+    "steps": [
+      {
+        "name": "Admin texts: the meter against the shared segment table, ticks, counts, drafts, the screen, the text row and page",
+        "cwd": "mingla-admin",
+        "run": "node --test src/__tests__/issue_4959_admin_texts.implementor.test.js",
+        "commandId": "assert:issue-4959-admin-texts:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test src/__tests__/issue_4959_admin_texts.implementor.test.js"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4959",
+    "runtime": {
+      "name": "node",
+      "version": "20"
+    },
+    "setupProfile": "admin-node20-install",
+    "cwd": "mingla-admin",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-admin/src/__tests__/issue_4959_admin_texts.implementor.test.js"
+    ],
+    "externalReferenceFiles": [
+      "supabase/functions/__tests__/fixtures/issue4273_sms_segment_cases.json"
+    ],
+    "requiredContext": "CI batch: admin-node20-install",
+    "timingSeconds": {
+      "p50": 2,
+      "p95": 4,
+      "evidence": "Local targeted run 2026-12-19"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 60
+  }
+}

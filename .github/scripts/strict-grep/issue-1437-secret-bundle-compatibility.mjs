@@ -36,6 +36,9 @@ const paths = {
 };
 
 const EXPECTED_DELIVERY_RUNTIME_CLOSURE = [
+  // #4959 Admin texts: admin-send-email sends Admin's marketing texts through the shared SMS adapter, which reads
+  // the delivery bundle's US / NG master switches. No new secret; the function keeps verify_jwt = true.
+  ["admin-send-email", true],
   ["attendance-claim-backfill", false],
   // #4711: brand-paystack-onboard left the closure. Adding a bank always runs
   // the idempotent hold-cutover stamp, so it no longer reads the Paystack
@@ -230,7 +233,7 @@ function closureViolations(repoRoot) {
   const expectedNames = EXPECTED_DELIVERY_RUNTIME_CLOSURE.map(([name]) => name);
   const result = deriveDeliveryRuntimeClosure(trackedProductionFunctionFiles(repoRoot));
   const failures = compareClosure(result, expectedNames);
-  if (result.derived.length !== 18 || expectedNames.length !== 18) {
+  if (result.derived.length !== 19 || expectedNames.length !== 19) {
     failures.push(
       `runtime_closure:locked_count_mismatch:derived_${result.derived.length}:expected_${expectedNames.length}`,
     );

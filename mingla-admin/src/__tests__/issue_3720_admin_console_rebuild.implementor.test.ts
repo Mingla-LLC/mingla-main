@@ -43,7 +43,9 @@ Deno.test("#3720 Admin Community and Support rebuild stays complete", async () =
   // issue_3720_email_draft_audience. Explorers are still a named group that can only be picked on purpose.
   assertNotMatch(composer, /userType: "host"/);
   assertMatch(composer, /label: "Explorers"/);
-  assertMatch(composer, /Insert ▾/);
+  // [TEST-MOD-APPROVED #4959] Admin texts spec §5.3 row 2: the subject's "Insert ▾" menu became the { } button inside
+  // the Subject field, titled "Insert a name or detail"; it opens the same token menu.
+  assertMatch(composer, /title="Insert a name or detail"/);
   assertMatch(team, /Support<\/th>[\s\S]+Last active/); // [TEST-MOD #4677] the Support column in Team and roles
   assertNotMatch(team, />\{row[.]user_id\}</);
   assertMatch(guide, /Apply evidence packet/);

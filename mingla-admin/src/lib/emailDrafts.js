@@ -88,11 +88,21 @@ export function draftAudienceSnapshot({ selection, chips, fromKey }) {
 }
 
 /** What a save sends: the composer's state as the table stores it. */
-export function draftPayload({ subject, documentValue, selection, chips, fromKey, status }) {
+export function draftPayload({ subject, documentValue, selection, chips, fromKey, status, channel = "email", textBody = "" }) {
+  const audience = draftAudienceSnapshot({ selection, chips, fromKey });
+  // #4959 Admin texts: a text or "Both" draft keeps its channel and its text beside the audience (the table's
+  // audience column is a free object); an email draft is stored exactly as before.
+  const text = typeof textBody === "string" ? textBody.slice(0, 1000) : "";
+  if (channel === "text" || channel === "both") {
+    audience.channel = channel;
+    audience.text_body = text;
+  } else if (text.trim()) {
+    audience.text_body = text;
+  }
   return {
     subject: typeof subject === "string" ? subject.slice(0, 300) : "",
     document: Array.isArray(documentValue) ? documentValue : [],
-    audience: draftAudienceSnapshot({ selection, chips, fromKey }),
+    audience,
     status: DRAFT_STATUSES.includes(status) ? status : "draft",
   };
 }
@@ -117,6 +127,9 @@ export function composerStateFromDraft(draft) {
     chips: restored.chips,
     note: restored.note,
     fromKey: typeof audience.from_key === "string" ? audience.from_key : null,
+    // #4959: the channel and the text of a text or "Both" draft (email when absent).
+    channel: audience.channel === "text" || audience.channel === "both" ? audience.channel : "email",
+    textBody: typeof audience.text_body === "string" ? audience.text_body : "",
   };
 }
 
@@ -124,6 +137,8 @@ export function composerStateFromDraft(draft) {
 export function hasDraftContent(saved) {
   if (!saved || typeof saved !== "object") return false;
   if (typeof saved.subject === "string" && saved.subject.trim()) return true;
+  // #4959: a text draft holds its words in the audience object.
+  if (typeof saved.audience?.text_body === "string" && saved.audience.text_body.trim()) return true;
   const blocks = Array.isArray(saved.document) ? saved.document : [];
   return blocks.some((block) => {
     if (!block || typeof block !== "object") return false;
@@ -182,7 +197,7 @@ export function writeRecoveryCopy(storage, state) {
     revision: Number.isInteger(state.revision) ? state.revision : null,
     subject: state.subject,
     document: state.documentValue,
-    audience: draftAudienceSnapshot({ selection: state.selection, chips: state.chips, fromKey: state.fromKey }),
+    audience: draftPayload({ selection: state.selection, chips: state.chips, fromKey: state.fromKey, channel: state.channel, textBody: state.textBody }).audience,
   }));
 }
 
