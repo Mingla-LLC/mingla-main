@@ -152,8 +152,15 @@ describe("ORCH-0777 organizer order visibility repair", () => {
     expect(ordersService).not.toMatch(/brand_id:\s*string\s*\|\s*null/);
   });
 
-  it("sources brandId transitively from events embed", () => {
-    expect(ordersService).toMatch(/events!?inner?\s*\(\s*brand_id/);
+  it("sources brandId transitively from the event (the #4943 orders page builds events.brand_id)", () => {
+    // #4943: the list reads public.host_event_orders_page, which returns each order with
+    // 'events' = { brand_id } taken from the order's event, so the client mapping is unchanged.
+    const ordersPageSql = fs.readFileSync(
+      path.resolve(__dirname, "../../../../supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql"),
+      "utf8",
+    );
+    expect(ordersPageSql).toMatch(/SELECT e\.brand_id INTO v_brand/);
+    expect(ordersPageSql).toMatch(/'events',\s*jsonb_build_object\('brand_id',\s*v_brand\)/);
     expect(ordersService).toMatch(/order\.events\?\.brand_id\s*\?\?\s*""/);
   });
 });
