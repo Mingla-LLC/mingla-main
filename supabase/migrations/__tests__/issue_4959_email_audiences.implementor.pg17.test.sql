@@ -398,7 +398,7 @@ begin
   perform pg_temp.chk('T-S5', 'rebuild makes revision 2 and reports the change',
     format('%s %s +%s -%s', v_out -> 'list' ->> 'revision', v_out ->> 'matched', v_out ->> 'added', v_out ->> 'removed'), '2 3 +1 -1');
   perform pg_temp.lk('T-S5', 'a stale rebuild is refused',
-    pg_temp.as_('ada', format('select public.admin_audience_list_rebuild(%L, 1)::text', v_list)), 'ERR:40001:stale_revision%');
+    pg_temp.as_('ada', format('select public.admin_audience_list_rebuild(%L, 1)::text', v_list)), 'ERR:PT409:stale_revision%');
   perform pg_temp.chk('T-S5', 'revision 1 members are kept',
     (select count(*)::text from public.admin_audience_list_members where list_id = v_list and revision = 1), '8');
 end;
@@ -430,7 +430,7 @@ begin
              'definition', jsonb_build_object('lists', jsonb_build_array(v_list)), 'goal', jsonb_build_object('signed_up', 'yes')));
   perform pg_temp.chk('T-S2', 'edit makes revision 2', (v_out::jsonb ->> 'revision'), '2');
   perform pg_temp.lk('T-S2', 'a save against revision 1 is stale and names who changed it',
-    pg_temp.save('ada', v_id, 1, '{"name":"Mine","definition":{"rules":[{"track":"hosts"}]}}'), 'ERR:40001:stale_revision%');
+    pg_temp.save('ada', v_id, 1, '{"name":"Mine","definition":{"rules":[{"track":"hosts"}]}}'), 'ERR:PT409:stale_revision%');
   perform pg_temp.lk('T-S2', 'archiving a list in use is refused with the audience name',
     pg_temp.as_('ada', format('select public.admin_audience_list_archive(%L, true)::text', v_list)), 'ERR:22023:list_in_use: Lantern Room reminder%');
   v_out := pg_temp.as_('ada', format('select public.admin_audience_archive(%L, 2, true)::text', v_id));

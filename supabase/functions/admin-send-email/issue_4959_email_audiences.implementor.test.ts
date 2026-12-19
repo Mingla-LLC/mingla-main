@@ -1,17 +1,11 @@
 /**
  * #4959 — Admin email audiences: plays, saved audiences and lists (mode "audience"), the From choice, the count
  * tick and the goal checked again before each batch.
- *
- * MINGLA-INVARIANT: I-4959-LIST-NEVER-WIDENS | issue #4959 | a play, saved audience or list never sends to someone
- *   the consent, opt-out or staff/test rules leave out (no-account and never-finished-sign-up people need consent
- *   'yes'), nor to a list row that matched nobody in People. (T-E4)
- * MINGLA-INVARIANT: I-4959-COUNT-TICK | issue #4959 | Everyone, or more than 1,000 people, is created only when
- *   confirmedCount equals the server's own will_receive. (T-E5)
- * MINGLA-INVARIANT: I-4959-GOAL-AT-SEND | issue #4959 | a person who matches the campaign's goal before their batch
- *   is skipped (skipped_goal) and never sent; if the goal can't be read, that batch sends nothing. (T-E6)
- * MINGLA-INVARIANT: I-4959-CAMPAIGN-DOMAIN | issue #4959 | every campaign From is <local>@campaigns.usemingla.com,
- *   chosen from the server-built list for the caller, and re-checked before each batch. (T-E7, T-E8)
  */
+// MINGLA-INVARIANT: I-4959-SEND-CONSENT | issue #4959 | A play, saved audience or list never sends to someone the consent, opt-out or staff/test rules leave out (no-account and never-finished-sign-up people need consent 'yes'), nor to a list row that matched nobody in People. (T-E4)
+// MINGLA-INVARIANT: I-4959-COUNT-TICK | issue #4959 | Everyone, or more than 1,000 people, is created only when confirmedCount equals the server's own will_receive. (T-E5)
+// MINGLA-INVARIANT: I-4959-GOAL-AT-SEND | issue #4959 | A person who matches the campaign's goal before their batch is skipped (skipped_goal) and never sent; if the goal can't be read, that batch sends nothing. (T-E6)
+// MINGLA-INVARIANT: I-4959-CAMPAIGN-DOMAIN | issue #4959 | Every campaign From is <local>@campaigns.usemingla.com, chosen from the server-built list for the caller, and re-checked before each batch. (T-E7, T-E8)
 import {
   assert,
   assertEquals,

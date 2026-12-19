@@ -1,7 +1,7 @@
 import { assertEquals, assertMatch, assertNotMatch } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { ARCHIVED_NOTE, OLD_BUILDER_NOTE, resolveRestoredSelection, restoreDraftAudience } from "../lib/emailDraftAudience.js";
 
-// MINGLA-INVARIANT: I-3720-EMAIL-DRAFT-HOST-DEFAULT | issue #3720, #4959 | Restoring saved Admin email work never pre-selects Everyone, a segment or a Leads audience; it opens with nothing chosen and keeps the saved content. A saved audience or list comes back only by id and is counted again (no count tick carried over).
+// MINGLA-INVARIANT: I-3720-EMAIL-DRAFT-HOST-DEFAULT | issue #3720 | Restoring saved Admin email work never pre-selects Everyone, a segment or a Leads audience; it opens with nothing chosen and keeps the saved content (#4959). A saved audience or list comes back only by id and is counted again (no count tick carried over).
 // [TEST-MOD-APPROVED #4959] spec §8.10 replaced the Hosts default with "nothing chosen" (a stricter form of the same rule).
 
 const AUD = "49590000-0000-4000-b000-000000000001";

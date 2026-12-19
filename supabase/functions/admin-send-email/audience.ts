@@ -222,7 +222,7 @@ export function requiresMarketingConsent(
   // #4959 (Seth, 18 Dec, Q3): a play, saved audience or list (mode "audience") needs a recorded 'yes' from people
   // who never finished sign-up as well as from people with no account. A list never weakens consent: its people go
   // through this same rule. Other modes keep the rule below unchanged.
-  // Invariant I-4959-LIST-NEVER-WIDENS (declared in issue_4959_email_audiences.implementor.test.ts).
+  // Invariants I-4959-LIST-NEVER-WIDENS (declared in the #4959 pg17 test) and I-4959-SEND-CONSENT (declared in issue_4959_email_audiences.implementor.test.ts).
   if (audience.mode === "audience") {
     return AUDIENCE_CONSENT_STATUSES.includes(String(row.app_status ?? ""));
   }
