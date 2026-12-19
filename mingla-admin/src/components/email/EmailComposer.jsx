@@ -384,6 +384,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const [previewTab, setPreviewTab] = useState("email");
   const [headerSlot, setHeaderSlot] = useState(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  // #4959 §5.1: below 1280 wide the preview is a drawer opened from the footer.
+  const [previewOpen, setPreviewOpen] = useState(false);
   const subjectRef = useRef(null);
   const bodyEditorRef = useRef(null);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -1536,7 +1538,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const showTextPreview = channel === "text" || (channel === "both" && previewTab === "text");
 
   return (
-    <div className="grid min-h-0 min-w-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.8fr)]" data-email-write={channel}>
+    <div className={`grid min-h-0 min-w-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.8fr)] ${headerSlot ? "grid-rows-[minmax(0,1fr)]" : "grid-rows-[auto_minmax(0,1fr)]"}`} data-email-write={channel}>
       {headerSlot ? createPortal(draftActions, headerSlot) : (
         <div className="xl:col-span-2" data-email-draft-bar>{draftActions}</div>
       )}
@@ -1748,6 +1750,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
               {scheduleMode === "later" && <CalendarInput mode="datetime" value={scheduledLocal} onChange={(event) => setScheduledLocal(event.target.value)} className="h-8 w-[200px] rounded-lg border border-[var(--gray-300)] px-2 text-xs" />}
               <span className="text-[11px] text-[var(--color-text-tertiary)]">{timezone}</span>
             </div>
+            <Button className="xl:hidden" variant="secondary" size="sm" icon={Monitor} aria-expanded={previewOpen} onClick={() => setPreviewOpen((v) => !v)}>Preview</Button>
             <span className="ml-auto" title={textLockedForMe ? "Only full admins send texts" : undefined}>
               <Button icon={textLockedForMe ? Lock : scheduleMode === "later" ? CalendarClock : Send} onClick={() => openReview(Date.now())} disabled={(usesEmail && !providerConfigured) || sending || textLockedForMe} aria-label={textLockedForMe ? "Only full admins send texts" : undefined}>
                 Review {scheduleMode === "later" ? "schedule" : "send"}
@@ -1757,9 +1760,10 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         </div>
       </section>
 
-      <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)]" data-email-preview>
+      <aside className={`min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] shadow-[var(--shadow-sm)] xl:flex ${previewOpen ? "max-xl:fixed max-xl:inset-y-3 max-xl:right-3 max-xl:z-50 max-xl:flex max-xl:w-[420px] max-xl:max-w-[calc(100vw-24px)] max-xl:shadow-xl" : "max-xl:hidden"}`} data-email-preview>
         <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--gray-200)] px-4">
           <div className="min-w-0">
+            {previewOpen && <button type="button" onClick={() => setPreviewOpen(false)} className="mb-0.5 whitespace-nowrap text-xs font-semibold text-[var(--color-text-secondary)] underline xl:hidden">Close preview</button>}
             <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Live preview</h2>
             <p className="truncate text-[11px] text-[var(--color-text-tertiary)]">{showTextPreview ? "Text preview · as Maya" : "Personalized as Maya · exact email shell"}</p>
           </div>
@@ -1922,7 +1926,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
                   placeholder="e.g. Monthly product update"
                 />
                 <Button onClick={saveTemplate} loading={templateSaving}>
-                  {editingTemplateId ? "Update with current email" : "Save current email"}
+                  {editingTemplateId ? (channel === "text" ? "Update with current text" : "Update with current email") : (channel === "text" ? "Save current text" : "Save current email")}
                 </Button>
               </div>
               {editingTemplateId && (
@@ -1934,7 +1938,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
                   Save as a new template instead
                 </button>
               )}
-              <p className="mt-2 text-xs text-[var(--color-text-tertiary)]">Saves the current subject, formatting, links, images, GIFs, and dividers.</p>
+              <p className="mt-2 text-xs text-[var(--color-text-tertiary)]">{channel === "text" ? "Saves the current text as a text template." : "Saves the current subject, formatting, links, images, GIFs, and dividers."}</p>
             </div>
 
             <div>
@@ -1947,8 +1951,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
                     <div key={template.id} className="rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-3 py-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-[var(--color-text-primary)]">{template.name}</p>
-                          <p className="mt-0.5 truncate text-xs text-[var(--color-text-secondary)]">{template.subject || "No subject"}</p>
+                          <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]"><span className="truncate">{template.name}</span><Badge variant={template.channel === "text" ? "info" : "default"}>{template.channel === "text" ? "Text" : "Email"}</Badge></p>
+                          <p className="mt-0.5 truncate text-xs text-[var(--color-text-secondary)]">{template.channel === "text" ? String(template.body || "").slice(0, 70) : template.subject || "No subject"}</p>
                         </div>
                         {pendingTemplateDeleteId !== template.id && (
                           <div className="flex shrink-0 items-center gap-2">

@@ -32,9 +32,10 @@ import {
 import { isFullAdmin } from "../lib/access";
 // #4419: one Emails tab (list + a full page per email) replaces Scheduled and Sent.
 import { EmailsListView } from "../components/email/campaigns/EmailsListView";
-import { EmailDetailPage } from "../components/email/campaigns/EmailDetailPage";
+// #4959 Admin texts: #/email/<id> opens a text's own page for a text (MessageDetailPage falls back to EmailDetailPage).
+import { MessageDetailPage } from "../components/email/campaigns/TextDetailPage";
 // #4383: the admin-send-email client lives in one place (the Overview uses it too).
-import { callEdgeFunction } from "../services/adminSendEmailService";
+import { callEdgeFunction, listTextOptOuts } from "../services/adminSendEmailService";
 import { fetchAdminProfileContactsById } from "../services/adminProfileContactsService";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -56,6 +57,24 @@ const SEGMENT_TYPES = [
 const DAILY_EMAIL_LIMIT = 100;
 
 // ─── Main Page ──────────────────────────────────────────────────────────────
+
+/**
+ * #4959 §5.1 (D15): at 1024 wide and 600 tall or more the Email page is one fixed screen (data-fit-view, as Work and
+ * Messages): the page never scrolls; the editor, preview, lists and tables scroll inside their own panes. Smaller
+ * screens keep the page scroll.
+ */
+function useFitsOneScreen() {
+  const query = "(min-width: 1024px) and (min-height: 600px)";
+  const [fits, setFits] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const list = window.matchMedia(query);
+    const onChange = () => setFits(list.matches);
+    list.addEventListener?.("change", onChange);
+    return () => list.removeEventListener?.("change", onChange);
+  }, []);
+  return fits;
+}
 
 // #4383 — Communications › Email, its own screen (#/email). Every teammate
 // opens it (lib/access.js PAGE_ADDITIONAL_AREAS.email), exactly as the old
@@ -93,6 +112,7 @@ export function EmailPage() {
   const [duplicate, setDuplicate] = useState(null);
   const [providerConfigured, setProviderConfigured] = useState(true);
   const [providerChecked, setProviderChecked] = useState(false);
+  const fits = useFitsOneScreen();
   const [sessionExpired, setSessionExpired] = useState(false);
   const mountedRef = useRef(true);
   const onSessionExpired = useCallback(() => setSessionExpired(true), []);
@@ -126,16 +146,35 @@ export function EmailPage() {
     return () => { cancelled = true; };
   }, []);
 
+  const tabs = <Tabs tabs={subTabs} activeTab={activeSubTab} onChange={(id) => { if (id === "write") setDuplicate(null); changeView(id); }} />;
+  // #4959 §5.2: one 48px row: the title, the tabs, and the tab's actions (Write: the draft actions, drawn there by
+  // the composer through #email-header-actions; the one primary action stays in the composer's footer).
+  const headerActions = activeSubTab === "write" ? (
+    <div id="email-header-actions" className="flex min-w-0 items-center justify-end" />
+  ) : (
+    <div className="flex shrink-0 items-center gap-2">
+      <Button size="sm" icon={Pencil} onClick={() => { setDuplicate(null); changeView("write"); }}>Write</Button>
+    </div>
+  );
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Email"
-        description="Write, schedule and track emails to hosts, creators and Locals."
-        actions={activeSubTab === "write" ? null : (
-          <Button icon={Pencil} onClick={() => { setDuplicate(null); changeView("write"); }}>Write email</Button>
-        )}
-        tabs={<Tabs tabs={subTabs} activeTab={activeSubTab} onChange={(id) => { if (id === "write") setDuplicate(null); changeView(id); }} />}
-      />
+    <div className="flex min-h-0 flex-1 flex-col gap-6" data-email-page="" data-fit-view={fits ? "" : undefined}>
+      {fits ? (
+        <PageHeader
+          title="Email"
+          inline={<>
+            <div className="min-w-0 shrink [&_nav]:min-w-0">{tabs}</div>
+            <div className="ml-auto flex min-w-0 items-center">{headerActions}</div>
+          </>}
+        />
+      ) : (
+        <PageHeader
+          title="Email"
+          description="Write, schedule and track emails and texts to hosts, creators and Locals."
+          actions={headerActions}
+          tabs={tabs}
+        />
+      )}
       {sessionExpired && (
         <div
           role="alert"
@@ -162,7 +201,7 @@ export function EmailPage() {
         />
       )}
       {activeSubTab === "emails" && address.detailId && (
-        <EmailDetailPage
+        <MessageDetailPage
           key={address.detailId}
           campaignId={address.detailId}
           isAdmin={isAdmin}
@@ -187,7 +226,7 @@ export function EmailPage() {
           onSessionExpired={onSessionExpired}
         />
       )}
-      {activeSubTab === "unsubscribes" && <PreferencesSubView />}
+      {activeSubTab === "unsubscribes" && <UnsubscribesSubView />}
     </div>
   );
 }
@@ -777,6 +816,93 @@ function LegacyComposeSubView({ providerConfigured, providerChecked, onSessionEx
   );
 }
 
+// ─── Unsubscribes: Email | Text (#4959 §5.7) ─────────────────────────────────
+
+function UnsubscribesSubView() {
+  const [channel, setChannel] = useState("email");
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4" data-unsubscribes={channel}>
+      <div className="flex shrink-0 items-center gap-3">
+        <span className="inline-grid h-8 grid-cols-2 rounded-[9px] bg-[var(--gray-100)] p-0.5" role="group" aria-label="Channel">
+          {[["email", "Email"], ["text", "Text"]].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={channel === id} onClick={() => setChannel(id)} className={`h-7 whitespace-nowrap rounded-[7px] px-3 text-xs ${channel === id ? "bg-[var(--color-background-primary)] font-semibold text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]" : "text-[var(--color-text-secondary)]"}`}>{label}</button>
+          ))}
+        </span>
+      </div>
+      {channel === "email" ? <PreferencesSubView /> : <TextOptOutsSubView />}
+    </div>
+  );
+}
+
+const TEXT_OPTOUT_COLUMNS = [
+  {
+    key: "name",
+    label: "Person",
+    render: (val, row) => (
+      <div>
+        <p className="font-medium text-[var(--color-text-primary)]">{val || "Not in People"}</p>
+        <p className="text-xs tabular-nums text-[var(--color-text-tertiary)]">{row.number || "—"}</p>
+      </div>
+    ),
+  },
+  { key: "country", label: "Country", render: (val) => val || "—" },
+  { key: "how", label: "How" },
+  { key: "scope", label: "Scope" },
+  { key: "when", label: "When", render: (val) => formatRelativeTime(val) },
+];
+
+/** #4959 §5.7: who opted out of texts (read-only in v1). */
+function TextOptOutsSubView() {
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const [state, setState] = useState({ status: "loading", rows: [], total: 0, optedOut: 0, error: null });
+  const load = useCallback(async () => {
+    setState((s) => ({ ...s, status: "loading" }));
+    try {
+      const result = await listTextOptOuts({ page, query });
+      setState({ status: "ready", rows: result.rows || [], total: Number(result.total || 0), optedOut: Number(result.opted_out || 0), error: null });
+    } catch (error) {
+      setState({ status: "error", rows: [], total: 0, optedOut: 0, error });
+    }
+  }, [page, query]);
+  useEffect(() => {
+    const timer = setTimeout(() => void load(), 300);
+    return () => clearTimeout(timer);
+  }, [load]);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4" data-text-optouts>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+        <SearchInput value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} onClear={() => setQuery("")} placeholder="Search by number..." className="flex-1 max-w-md" />
+        <span className="text-sm text-[var(--color-text-secondary)]"><strong className="text-[var(--color-text-primary)]">{state.optedOut.toLocaleString()}</strong> opted out of texts</span>
+      </div>
+      {state.status === "error" ? (
+        <AlertCard variant="error" title="Couldn't load text opt-outs">
+          <Button variant="secondary" size="sm" onClick={() => void load()}>Try again</Button>
+        </AlertCard>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <DataTable
+            columns={TEXT_OPTOUT_COLUMNS}
+            rows={state.rows}
+            loading={state.status === "loading"}
+            emptyIcon={Users}
+            emptyMessage={query ? "No matching numbers" : "Nobody has opted out of texts"}
+            striped
+            pagination={state.total > 50 ? {
+              page,
+              pageSize: 50,
+              total: state.total,
+              from: page * 50 + 1,
+              to: Math.min((page + 1) * 50, state.total),
+              onChange: setPage,
+            } : undefined}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Preferences ────────────────────────────────────────────────────────────
 
 const PREFS_PAGE_SIZE = 50;
@@ -891,8 +1017,8 @@ function PreferencesSubView() {
   ];
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-4 text-sm text-[var(--color-text-secondary)]">
+    <div className="flex min-h-0 flex-1 flex-col gap-5">
+      <div className="flex shrink-0 items-center gap-4 text-sm text-[var(--color-text-secondary)]">
         <span>Total users with preferences: <strong className="text-[var(--color-text-primary)]">{totalCount}</strong></span>
         <span>·</span>
         <span>
@@ -901,7 +1027,7 @@ function PreferencesSubView() {
         </span>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-4">
         <SearchInput
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -912,6 +1038,7 @@ function PreferencesSubView() {
         <Toggle label="Show only opted-out" checked={filterOptedOut} onChange={setFilterOptedOut} />
       </div>
 
+      <div className="min-h-0 flex-1 overflow-y-auto" data-unsubscribes-table>
       <DataTable
         columns={columns}
         rows={prefs}
@@ -928,6 +1055,7 @@ function PreferencesSubView() {
           onChange: setPage,
         } : undefined}
       />
+      </div>
     </div>
   );
 }
