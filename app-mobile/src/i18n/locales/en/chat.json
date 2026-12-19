@@ -664,5 +664,7 @@
   "fileTypeNotAllowedBody": "Chats take PDF, Word, Excel, PowerPoint, text and CSV files.",
   "fileSaved": "Saved",
   "fileActionFailed": "Couldn't open that file. Try again.",
-  "fileRefused": "This file couldn't be sent. Only PDF, Word, Excel, PowerPoint, text and CSV files can go in chats."
+  "fileRefused": "This file couldn't be sent. Only PDF, Word, Excel, PowerPoint, text and CSV files can go in chats.",
+  "attachHelper": "Up to 10 photos or videos, or one file up to 25 MB",
+  "attachHelperNoFiles": "Up to 10 photos or videos"
 }

@@ -136,14 +136,15 @@ export function ChatAttachSheet({
   // View once applies to photos and videos only.
   const viewOnceAvailable = allowViewOnce && !hasFile;
 
+  // #4969 design C: one row of tiles, Photos · Camera · GIF · File.
   const rows: Array<{ key: string; icon: string; color: string; title: string; onPress: () => void; disabled: boolean }> = [
-    { key: "camera", icon: "camera", color: "#f97316", title: t("chat:attachCamera"), onPress: onCamera, disabled: full || picking },
     { key: "library", icon: "images", color: "#3b82f6", title: t("chat:attachLibrary"), onPress: onLibrary, disabled: full || picking },
-    // A file can't be view once, so File is off while the switch is on.
-    // #4969: a GIF sends on its own (by reference), so it waits for an empty tray.
+    { key: "camera", icon: "camera", color: "#f97316", title: t("chat:attachCamera"), onPress: onCamera, disabled: full || picking },
+    // A GIF sends on its own (by reference), so it waits for an empty tray.
     ...(gifAvailable
       ? [{ key: "gif", icon: "sparkles", color: "#a855f7", title: "GIF", onPress: () => setStep("gif"), disabled: picking || items.length > 0 || viewOnce }]
       : []),
+    // A file can't be view once, so File is off while the switch is on.
     ...(allowFiles
       ? [{ key: "file", icon: "document-text", color: "#10b981", title: t("chat:attachFile"), onPress: onFile, disabled: full || picking || viewOnce }]
       : []),
@@ -226,25 +227,28 @@ export function ChatAttachSheet({
       ) : null}
       {(onAddPlan || onPickFromDeck) && items.length === 0 ? <View style={styles.divider} /> : null}
 
-      {rows.map((row) => (
-        <TouchableOpacity
-          key={row.key}
-          onPress={row.onPress}
-          disabled={row.disabled}
-          style={[styles.row, row.disabled && styles.rowDisabled]}
-          accessibilityRole="button"
-          accessibilityLabel={row.title}
-          accessibilityState={{ disabled: row.disabled }}
-          testID={`chat-attach-${row.key}`}
-        >
-          <View style={styles.rowIcon}>
-            <Icon name={row.icon} size={16} color={row.color} />
-          </View>
-          <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>{row.title}</Text>
-          </View>
-        </TouchableOpacity>
-      ))}
+      <View style={styles.tileRow}>
+        {rows.map((row) => (
+          <TouchableOpacity
+            key={row.key}
+            onPress={row.onPress}
+            disabled={row.disabled}
+            style={[styles.tile, row.disabled && styles.rowDisabled]}
+            accessibilityRole="button"
+            accessibilityLabel={row.title}
+            accessibilityState={{ disabled: row.disabled }}
+            testID={`chat-attach-${row.key}`}
+          >
+            <View style={styles.tileIcon}>
+              <Icon name={row.icon} size={20} color={row.color} />
+            </View>
+            <Text style={styles.tileLabel} numberOfLines={1}>{row.title}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <Text style={styles.helper} numberOfLines={2}>
+        {allowFiles ? t("chat:attachHelper") : t("chat:attachHelperNoFiles")}
+      </Text>
 
       {allowViewOnce ? <View style={styles.divider} /> : null}
 
@@ -291,6 +295,44 @@ export function ChatAttachSheet({
 }
 
 const styles = StyleSheet.create({
+  // #4969 design C: tile 84 high, radius 16, 36 icon well radius 12, label 13/600, gap 10.
+  tileRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 4,
+    paddingTop: 4,
+  },
+  tile: {
+    flex: 1,
+    height: 84,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: chatTokens.strip,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: chatTokens.hairline,
+  },
+  tileIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: chatTokens.surfaceRaised,
+  },
+  tileLabel: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: chatTokens.textPrimary,
+  },
+  helper: {
+    fontSize: 12,
+    color: chatTokens.textSoft,
+    paddingHorizontal: 6,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
   gifStep: {
     height: GIF_STEP_HEIGHT,
     paddingHorizontal: 12,

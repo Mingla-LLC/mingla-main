@@ -66,9 +66,14 @@ import { useKeyboardHeight } from "../../src/wrappers/useKeyboardHeight";
 import {
   listBrandGroupMessages,
   markBrandGroupRead,
+  sendBrandGroupGif,
   sendBrandGroupMessage,
   type BrandGroupMessage,
 } from "../../src/services/brandGroupsService";
+import { publicGiphyKey } from "../../src/services/giphyEventCoverService";
+import { GifMessage } from "@mingla/offering-rendering/gif/GifMessage";
+import { readGifRef, type GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { GUEST_CHAT_MEDIA_PALETTE } from "../../src/components/groupChat/guestChatMediaPalette";
 import { listBrandGroupMembers, listBrandGroupMentionCandidates } from "../../src/services/brandGroupRosterService";
 import { supabase } from "../../src/services/supabase";
 import { fileMeta } from "../../src/services/brandGroupFileMetaService";
@@ -560,6 +565,8 @@ function BrandGroupThreadScreen({
   const [selectedMentions, setSelectedMentions] = useState<SelectedBrandGroupMention[]>([]);
   const [sending, setSending] = useState(false);
   const [replyTo, setReplyTo] = useState<BrandGroupMessage | null>(null);
+  // #4969: the build's GIPHY key (no key hides GIF in the attach sheet).
+  const giphyKey = useMemo(() => publicGiphyKey(), []);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [muteBusy, setMuteBusy] = useState(false);
   const [toast, setToast] = useState<{ visible: boolean; message: string; kind: ToastKind }>({
@@ -924,6 +931,18 @@ function BrandGroupThreadScreen({
     }
   }
 
+  // #4969 (SC-1.4): a GIF from the shared picker, sent by GIPHY reference.
+  async function sendGif(gif: GifRef): Promise<void> {
+    if (!conversationId) return;
+    try {
+      await sendBrandGroupGif({ conversationId, gif, replyToId: replyTo?.id ?? null, actorMode });
+      setReplyTo(null);
+      await refresh();
+    } catch (cause) {
+      showAlert("GIF not sent", describeUserFacingError(cause, { screen: "brand_group_thread", fallback: "Try again." }));
+    }
+  }
+
   async function toggleMute(): Promise<void> {
     if (!conversationId || !group || muteBusy) return;
     const muted = !group.muted;
@@ -1169,6 +1188,7 @@ function BrandGroupThreadScreen({
       : null;
     const mediaItem = message.file_id ? viewerItemMap.get(message.file_id) : undefined;
     const isMedia = mediaItem?.kind === "image" || mediaItem?.kind === "video";
+    const gif = message.message_type === "gif" ? readGifRef(message.gif) : null;
     return (
       <BrandGroupMessageRow
         message={message}
@@ -1186,7 +1206,10 @@ function BrandGroupThreadScreen({
         onReply={() => startReply(message)}
         onHeart={() => live.toggleReaction(message.id, BRAND_GROUP_HEART)}
         onToggleReaction={(emoji) => live.toggleReaction(message.id, emoji)}
-        renderBody={(openMenu) => message.file_id && message.file_name && message.file_mime ? (
+        renderBody={(openMenu) => gif ? (
+          // #4969: a GIF by GIPHY reference (its text is the "GIF" fallback).
+          <GifMessage gif={gif} palette={GUEST_CHAT_MEDIA_PALETTE} maxWidth={280} onLongPress={openMenu} testID={`brand-group-gif-${message.id}`} />
+        ) : message.file_id && message.file_name && message.file_mime ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isMedia ? t(mediaItem?.kind === "video" ? "chat.video_bubble_a11y" : "chat.photo_bubble_a11y", { name: message.file_name, duration: formatMediaDuration(mediaItem?.durationMs) ?? "" }) : `Open ${message.file_name}`}
@@ -1697,6 +1720,8 @@ function BrandGroupThreadScreen({
           actorMode={actorMode}
           onClose={() => setFilePickerVisible(false)}
           onQueued={queueUploads}
+          gifApiKey={giphyKey}
+          onPickGif={(gif) => void sendGif(gif)}
         />
       ) : null}
       {filePreview}

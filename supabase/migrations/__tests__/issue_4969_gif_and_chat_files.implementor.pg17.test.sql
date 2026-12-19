@@ -389,4 +389,42 @@ BEGIN
   PERFORM pg_temp.ok('F-OLD-MEDIA the 13-argument photo call still works: ' || v::text, v->>'message_type' = 'image');
 END $f$;
 
+-- ── Brand group GIFs (M1 section 5) ─────────────────────────────────────────
+DO $bg$
+DECLARE v_conv uuid; v_id uuid; v jsonb; v_list text; v_state text;
+BEGIN
+  SELECT c.id INTO v_conv FROM public.conversations c
+   WHERE c.brand_id = pg_temp.u('b1') AND c.linked_entity_type = 'brand' LIMIT 1;
+  IF v_conv IS NULL THEN
+    RAISE NOTICE 'SKIP BG-* no brand group conversation in this replay';
+    RETURN;
+  END IF;
+  v := pg_temp.rpc_as('b1_owner', format(
+    'SELECT to_jsonb(public.issue_4969_send_brand_group_gif(%L, %L::jsonb))', v_conv, pg_temp.gif()::text));
+  v_id := (v #>> '{}')::uuid;
+  PERFORM pg_temp.ok('BG-SEND a brand team member posts a GIF by reference: ' || v::text,
+    (SELECT message_type = 'gif' AND content = 'GIF' AND gif = pg_temp.gif() AND file_url IS NULL
+       FROM public.messages WHERE id = v_id));
+  v_list := pg_temp.read_as('b1_owner', format(
+    'SELECT string_agg(x.gif::text, '','') FROM public.issue_3720_list_brand_group_messages(%L) x WHERE x.id = %L', v_conv, v_id));
+  PERFORM pg_temp.ok('BG-LIST the list returns the reference', position('abc123XYZ' IN v_list) > 0);
+  v := pg_temp.rpc_as('b1_owner', format(
+    'SELECT to_jsonb(public.issue_4969_send_brand_group_gif(%L, %L::jsonb))', v_conv, pg_temp.gif('https://evil.example.com/a.gif')::text));
+  PERFORM pg_temp.ok('BG-NOT-GIPHY a url off GIPHY is refused: ' || v::text, v::text LIKE '%22023%');
+  v := pg_temp.rpc_as('zed', format(
+    'SELECT to_jsonb(public.issue_4969_send_brand_group_gif(%L, %L::jsonb))', v_conv, pg_temp.gif()::text));
+  PERFORM pg_temp.ok('BG-OUTSIDER someone outside the brand is refused: ' || v::text, v::text LIKE '%42501%');
+END $bg$;
+
+-- ── Team chat GIF shape (M1 section 4) ──────────────────────────────────────
+DO $tm$
+BEGIN
+  PERFORM pg_temp.ok('TM-SHAPE team_messages refuses a GIF that is not a GIPHY reference or not worded GIF',
+    (SELECT pg_get_constraintdef(oid) LIKE '%issue_4969_gif_ref_is_valid%' AND pg_get_constraintdef(oid) LIKE '%''GIF''%'
+       FROM pg_constraint WHERE conname = 'team_messages_gif_shape'));
+  PERFORM pg_temp.ok('TM-RPC team_post_gif exists for signed-in members only',
+    has_function_privilege('authenticated', 'public.team_post_gif(uuid, jsonb, uuid, text)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.team_post_gif(uuid, jsonb, uuid, text)', 'EXECUTE'));
+END $tm$;
+
 ROLLBACK;
