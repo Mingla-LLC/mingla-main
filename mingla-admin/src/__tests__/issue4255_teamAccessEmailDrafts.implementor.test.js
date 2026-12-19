@@ -141,28 +141,29 @@ describe("C — shared drafts", () => {
     assert.equal(legacyDraftToMigrate(memoryStorage({ [EMAIL_DRAFT_KEY]: JSON.stringify(blank) })), null);
   });
 
+  // [TEST-MOD-APPROVED #4959] §8.10: a restored draft opens with nothing chosen (stricter than the Hosts default).
   it("restoring a draft never pre-selects an Explorer audience", () => {
-    const state = composerStateFromDraft({ subject: "s", document: legacy.document, audience: { audienceMode: "segment", filters: { userType: "explorer" } } }, DEFAULTS);
-    assert.equal(state.audienceMode, "segment");
-    assert.equal(state.filters.userType, "host");
-    const everyone = composerStateFromDraft({ audience: { audienceMode: "everyone" } }, DEFAULTS);
-    assert.equal(everyone.filters.userType, "host");
+    const state = composerStateFromDraft({ subject: "s", document: legacy.document, audience: { audienceMode: "segment", filters: { userType: "explorer" } } });
+    assert.equal(state.selection, null);
+    assert.match(state.note, /old audience builder/);
+    const everyone = composerStateFromDraft({ audience: { audienceMode: "everyone" } });
+    assert.equal(everyone.selection, null);
     assert.equal(everyone.document, null);
   });
 
   it("the payload keeps only what restore can read back, and the fingerprint ignores status", () => {
-    const base = { subject: "s", documentValue: legacy.document, audienceMode: "person", filters: DEFAULTS, selectedRecipient: { profile_id: "p1" } };
+    const base = { subject: "s", documentValue: legacy.document, selection: { type: "person", recipient: { profile_id: "p1" } }, chips: [], fromKey: "mingla" };
     const a = draftPayload({ ...base, status: "draft" });
     const b = draftPayload({ ...base, status: "ready_for_review" });
     assert.deepEqual(a.audience.selectedRecipient, { profile_id: "p1" });
-    assert.equal(draftPayload({ ...base, audienceMode: "segment" }).audience.selectedRecipient, null);
+    assert.deepEqual(draftPayload({ ...base, selection: { type: "everyone" } }).audience, { audienceMode: "none", from_key: "mingla" });
     assert.equal(draftPayload({ ...base, status: "sent" }).status, "draft");
     assert.equal(draftFingerprint(a), draftFingerprint(b));
   });
 
   it("the recovery copy survives a reload, and sign-out removes it but keeps an unmoved old draft", () => {
     const storage = memoryStorage({ [EMAIL_DRAFT_KEY]: JSON.stringify(legacy) });
-    writeRecoveryCopy(storage, { draftId: "d1", revision: 3, subject: "Unsaved", documentValue: legacy.document, audienceMode: "segment", filters: DEFAULTS, selectedRecipient: null });
+    writeRecoveryCopy(storage, { draftId: "d1", revision: 3, subject: "Unsaved", documentValue: legacy.document, selection: null, chips: [], fromKey: "mingla" });
     const copy = readRecoveryCopy(storage);
     assert.equal(copy.draftId, "d1");
     assert.equal(copy.revision, 3);

@@ -2002,7 +2002,20 @@
         "mingla-marketing/public/brand/mingla-logo-pill.png",
         "mingla-admin/src/components/email/PeopleAudiencePicker.jsx",
         "mingla-admin/src/lib/peopleFilter.js",
-        "supabase/migrations/20281118024226_issue_4226_people_journey.sql"
+        "supabase/migrations/20281118024226_issue_4226_people_journey.sql",
+        "mingla-admin/src/components/email/AddFilterMenu.jsx",
+        "mingla-admin/src/components/email/AudiencePicker.jsx",
+        "mingla-admin/src/components/email/AudienceRow.jsx",
+        "mingla-admin/src/components/email/FromSelect.jsx",
+        "mingla-admin/src/components/email/ListSheet.jsx",
+        "mingla-admin/src/components/email/PlaySheet.jsx",
+        "mingla-admin/src/lib/audienceListParse.js",
+        "mingla-admin/src/lib/audienceModel.js",
+        "mingla-admin/src/lib/emailDraftAudience.js",
+        "mingla-admin/src/services/audienceService.js",
+        "supabase/functions/admin-send-email/senderChoice.ts",
+        "supabase/migrations/20290302004959_issue_4959_email_audiences.sql",
+        "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql"
       ]
     },
     {
