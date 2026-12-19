@@ -22899,6 +22899,8 @@
         "supabase/migrations/__tests__/issue_4962_circle_reach_rework.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4962_followers_reach.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4962_followers_reach.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4962_followers_reach.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4962_followers_reach.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -29518,6 +29520,8 @@
         "supabase/migrations/__tests__/issue_4962_circle_reach_rework.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4962_followers_reach.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4962_followers_reach.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4962_followers_reach.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4962_followers_reach.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -56838,5 +56842,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "752ed7db684c1aace5f9182392c22b1d0ee67cdfaa1e4f0e31bda880856bf10f"
+  "phase3eContractSha256": "9b9166852288b0a5419b86c168ed0ad819847bbf9af8fec1fc06908f19799076"
 }

@@ -955,7 +955,8 @@ export function phase3dContractDigest(manifest) {
 // #4962 CI: migration 20290301004962 skipped by exact filename in the #1931 and #2117 filtered replays (its attendee reader needs tickets.holder_user_id, guest_comp_entries and venue_guest_list_entries from migrations those lanes skip); re-sealed.
 // #4959 CI: migration 20290302004959 registered in the three full-replay inventories and skipped by exact filename in the #1931 and #2117 filtered replays (admin_audience_upcoming reads tickets.holder_user_id, holder_email and attendee_email from migrations those lanes skip), and the same for its PT409 follow-up 20290304004959; re-sealed.
 // #4962 followers reach: migration 20290304004962 registered in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays) and its pg17 suite and sidecar in #1931 and #2117; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "752ed7db684c1aace5f9182392c22b1d0ee67cdfaa1e4f0e31bda880856bf10f";
+// #4962 tester: the followers-reach adversarial pg17 suite and sidecar registered in #1931 and #2117; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "9b9166852288b0a5419b86c168ed0ad819847bbf9af8fec1fc06908f19799076";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
