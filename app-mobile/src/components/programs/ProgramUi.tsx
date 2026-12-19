@@ -31,6 +31,9 @@ import { ScrollView as SmartScrollView } from '../../wrappers/SmartScrollView';
 import { useKeyboardIsVisible } from '../../wrappers/useKeyboardIsVisible';
 import { programBackNav, runProgramNav } from './programNav';
 import { glass } from '../../constants/designSystem';
+import { usePullToRefresh } from '../../hooks/usePullToRefresh';
+
+const noRefresh = (): Promise<void> => Promise.resolve();
 
 export const PROGRAM_COLORS = {
   canvas: glass.profile.screenBg,
@@ -80,8 +83,12 @@ type ScreenProps = {
   footer?: React.ReactNode;
   right?: React.ReactNode;
   onBack?: () => void;
-  refreshing?: boolean;
-  onRefresh?: () => void;
+  /**
+   * #4969: pull to refresh. Return the refresh's promise; the screen shows the
+   * spinner only from the pull until it settles (no `refreshing` prop — a
+   * background refetch never drives the spinner).
+   */
+  onRefresh?: () => Promise<unknown>;
   contentStyle?: StyleProp<ViewStyle>;
   /** #4445: lets a form scroll to its first error (see useScrollToFirstError). */
   scrollRef?: React.Ref<ScrollView>;
@@ -105,9 +112,12 @@ type ScreenProps = {
  * field. The footer stays mounted and is only hidden while typing, so the scroll
  * frame never changes size while the keyboard moves.
  */
-export function ProgramScreen({ title, children, footer, right, onBack, refreshing, onRefresh, contentStyle, scrollRef, keyboardBottomOffset }: ScreenProps): React.ReactElement {
+export function ProgramScreen({ title, children, footer, right, onBack, onRefresh, contentStyle, scrollRef, keyboardBottomOffset }: ScreenProps): React.ReactElement {
   const insets = useSafeAreaInsets();
   const typing = useKeyboardIsVisible();
+  // #4969 (I-4969-PULL-ONLY-SPINNER): the spinner shows only for the user's
+  // pull, until `onRefresh`'s promise settles; background refetches never.
+  const pull = usePullToRefresh(onRefresh ?? noRefresh);
   return <View style={[styles.safe, { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }]}>
     <Stack.Screen options={{ headerShown: false }} />
     <ProgramHeader title={title} right={right} onBack={onBack} />
@@ -121,7 +131,7 @@ export function ProgramScreen({ title, children, footer, right, onBack, refreshi
       automaticallyAdjustKeyboardInsets={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="interactive"
-      refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={C.accent} /> : undefined}
+      refreshControl={onRefresh ? <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={C.accent} /> : undefined}
     >
       {children}
     </SmartScrollView>

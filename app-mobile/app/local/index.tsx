@@ -35,12 +35,12 @@ export default function LocalScreen(): React.ReactElement {
   if (landing.isError || !landing.data) return <ProgramScreen title="Mingla Local"><ProgramLoadError text={programErrorText(landing.error)} onRetry={refresh} /></ProgramScreen>;
   const latest = landing.data.applications[0];
   // #4445: an ended seat gets its own home, before any agreement or month step.
-  if (localSeatEnded(landing.data.local)) return <LocalEnded landing={landing.data} home={home.data ?? null} refreshing={landing.isFetching} onRefresh={refresh} />;
+  if (localSeatEnded(landing.data.local)) return <LocalEnded landing={landing.data} home={home.data ?? null} onRefresh={refresh} />;
   if (latest?.status === 'agreement_pending' || (landing.data.local && !landing.data.local.agreement_signed_at)) {
-    return <LocalAgreementSign landing={landing.data} refreshing={landing.isFetching} onRefresh={refresh} />;
+    return <LocalAgreementSign landing={landing.data} onRefresh={refresh} />;
   }
-  if (landing.data.local && home.data) return <LocalMonthHome landing={landing.data} home={home.data} refreshing={home.isFetching} onRefresh={refresh} />;
-  if (latest && latest.status !== 'accepted') return <ApplicationStatus landing={landing.data} refreshing={landing.isFetching} onRefresh={refresh} />;
+  if (landing.data.local && home.data) return <LocalMonthHome landing={landing.data} home={home.data} onRefresh={refresh} />;
+  if (latest && latest.status !== 'accepted') return <ApplicationStatus landing={landing.data} onRefresh={refresh} />;
   return <ApplyForm landing={landing.data} onApplied={refresh} />;
 }
 
@@ -125,7 +125,7 @@ function ApplyForm({ landing, onApplied }: { landing: LocalLanding; onApplied: (
 
 // ── Application status ─────────────────────────────────────────────────────
 
-function ApplicationStatus({ landing, refreshing, onRefresh }: { landing: LocalLanding; refreshing: boolean; onRefresh: () => void }): React.ReactElement {
+function ApplicationStatus({ landing, onRefresh }: { landing: LocalLanding; onRefresh: () => Promise<void> }): React.ReactElement {
   const app = landing.applications[0];
   const copy = APPLICATION_COPY[app.status] ?? APPLICATION_COPY.submitted;
   const reviewing = app.status === 'submitted' || app.status === 'shortlisted';
@@ -135,7 +135,7 @@ function ApplicationStatus({ landing, refreshing, onRefresh }: { landing: LocalL
     { title: 'Sign the Local agreement', sub: null, done: false },
     { title: 'Pick your first place', sub: 'You get 7 days to pick once your seat starts', done: false },
   ];
-  return <ProgramScreen title="Mingla Local" refreshing={refreshing} onRefresh={onRefresh}>
+  return <ProgramScreen title="Mingla Local" onRefresh={onRefresh}>
     <ProgramCard tone={app.status === 'rejected' ? 'base' : 'highlight'}>
       <ProgramPill label={copy.pill} tone={app.status === 'rejected' ? 'neutral' : app.status === 'waitlisted' ? 'warning' : 'accent'} />
       <Text style={s.title}>{copy.title}</Text>
@@ -148,7 +148,7 @@ function ApplicationStatus({ landing, refreshing, onRefresh }: { landing: LocalL
 
 // ── Applicant agreement ──────────────────────────────────────────────────
 
-function LocalAgreementSign({ landing, refreshing, onRefresh }: { landing: LocalLanding; refreshing: boolean; onRefresh: () => void }): React.ReactElement {
+function LocalAgreementSign({ landing, onRefresh }: { landing: LocalLanding; onRefresh: () => Promise<void> }): React.ReactElement {
   const application = landing.applications.find((item) => item.status === 'agreement_pending')
     ?? landing.applications.find((item) => item.status === 'accepted' && item.city_id === landing.local?.city_id)
     ?? landing.applications[0];
@@ -167,7 +167,7 @@ function LocalAgreementSign({ landing, refreshing, onRefresh }: { landing: Local
     setBusy(true); setError(null);
     try {
       await localProgramService.signAgreement(application.id, agreement.version, signatureName);
-      onRefresh();
+      void onRefresh();
     } catch (cause) {
       setError(programErrorText(cause));
     } finally {
@@ -175,7 +175,7 @@ function LocalAgreementSign({ landing, refreshing, onRefresh }: { landing: Local
     }
   };
 
-  return <ProgramScreen title="Sign your Local agreement" refreshing={refreshing} onRefresh={onRefresh}
+  return <ProgramScreen title="Sign your Local agreement" onRefresh={onRefresh}
     footer={<ProgramButton label="Sign and activate my seat" busy={busy} disabled={!canSign} onPress={() => void sign()} />}>
     <ProgramCard tone="highlight">
       <ProgramPill label="Seat reserved" tone="accent" />
@@ -203,7 +203,7 @@ function LocalAgreementSign({ landing, refreshing, onRefresh }: { landing: Local
 
 // ── Month home ─────────────────────────────────────────────────────────────
 
-function LocalMonthHome({ landing, home, refreshing, onRefresh }: { landing: LocalLanding; home: LocalHome; refreshing: boolean; onRefresh: () => void | Promise<void> }): React.ReactElement {
+function LocalMonthHome({ landing, home, onRefresh }: { landing: LocalLanding; home: LocalHome; onRefresh: () => Promise<void> }): React.ReactElement {
   const router = useRouter();
   const now = new Date();
   const thisMonth = toDayString(new Date(now.getFullYear(), now.getMonth(), 1));
@@ -228,7 +228,7 @@ function LocalMonthHome({ landing, home, refreshing, onRefresh }: { landing: Loc
   const pickWords = pickWindowWords(home.pick_window, home.local.since, now);
   const payWords = current?.payout_amount_minor && current.payout_currency ? formatMoney(current.payout_amount_minor, current.payout_currency) : rate ? formatMoney(rate.minor, rate.currency) : null;
 
-  return <ProgramScreen title={`Mingla Local · ${home.local.city}`} refreshing={refreshing} onRefresh={onRefresh}>
+  return <ProgramScreen title={`Mingla Local · ${home.local.city}`} onRefresh={onRefresh}>
     <View style={s.wrap}>{months.map((m) => <Chip key={m.month} label={formatMonth(m.month, m.month === selected ? 'long' : 'short')} selected={m.month === selected} onPress={() => setSelected(m.month)} />)}</View>
 
     {selected === thisMonth ? <>
@@ -284,12 +284,12 @@ function HistoryAndPay({ months, placeName }: { months: LocalMonth[]; placeName:
 }
 
 /** #4445: the seat has ended. No month card, no Pick, no visit: just what happened and the money. */
-function LocalEnded({ landing, home, refreshing, onRefresh }: { landing: LocalLanding; home: LocalHome | null; refreshing: boolean; onRefresh: () => void | Promise<void> }): React.ReactElement {
+function LocalEnded({ landing, home, onRefresh }: { landing: LocalLanding; home: LocalHome | null; onRefresh: () => Promise<void> }): React.ReactElement {
   const months = home?.months ?? [];
   const placeIds = months.map((m) => m.place_id);
   const names = useQuery({ queryKey: localKeys.placeNames(placeIds), queryFn: () => localProgramService.placeNames(placeIds.filter((id): id is string => Boolean(id))), enabled: placeNamesQueryEnabled(placeIds) });
   const placeName = (m: LocalMonth | null): string => (m?.place_name ?? (m?.place_id ? names.data?.[m.place_id] : null)) || 'Your place';
-  return <ProgramScreen title={`Mingla Local · ${landing.local?.city ?? ''}`} refreshing={refreshing} onRefresh={onRefresh}>
+  return <ProgramScreen title={`Mingla Local · ${landing.local?.city ?? ''}`} onRefresh={onRefresh}>
     <ProgramCard tone="highlight">
       <ProgramPill label={ENDED_COPY.pill} tone="neutral" />
       <Text style={s.title}>{ENDED_COPY.title}</Text>

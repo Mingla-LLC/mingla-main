@@ -1,5 +1,6 @@
 // orch-strict-grep-allow safearea-on-fullscreen-routes — route applies insets directly
 /** Issue #4522 — signed-in Explorer balance screen, inert behind its env flag. */
+import { usePullToRefresh } from "../../src/hooks/usePullToRefresh";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -124,6 +125,8 @@ export default function TripBalanceRoute(): React.ReactElement {
   const network = useNetworkMonitor();
   const online = network.isConnected && network.isInternetReachable;
   const query = useTripBalance(orderId, FEATURE_FLAG_TRIP_BALANCE);
+  // #4969 (I-4969-PULL-ONLY-SPINNER): the spinner only for the user's pull.
+  const pull = usePullToRefresh(() => query.refetch());
   const { initPaymentSheet, presentPaymentSheet, isPaymentSheetSupported } =
     useStripePaymentSheet();
   const [choice, setChoice] = useState<TripBalanceChoice>("next");
@@ -461,8 +464,8 @@ export default function TripBalanceRoute(): React.ReactElement {
         }]}
         refreshControl={
           <RefreshControl
-            refreshing={query.isRefetching}
-            onRefresh={() => void query.refetch()}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor="#eb7825"
           />
         }

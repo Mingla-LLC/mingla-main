@@ -6,6 +6,7 @@
  * feedback".
  */
 import React, { useCallback } from 'react';
+import { usePullToRefresh } from '../../hooks/usePullToRefresh';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +29,8 @@ export function HelpSupportScreen(): React.ReactElement {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const tickets = useMySupportTickets();
+  // #4969 (I-4969-PULL-ONLY-SPINNER): the spinner only for the user's pull.
+  const pull = usePullToRefresh(() => tickets.refetch());
 
   const goBack = useCallback((): void => {
     if (router.canGoBack()) router.back();
@@ -73,8 +76,8 @@ export function HelpSupportScreen(): React.ReactElement {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 32 }]}
         refreshControl={
           <RefreshControl
-            refreshing={tickets.isRefetching}
-            onRefresh={() => void tickets.refetch()}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor="#ffffff"
           />
         }
