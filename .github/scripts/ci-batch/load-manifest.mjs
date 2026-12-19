@@ -702,7 +702,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4962 rework: the tester's adversarial suite and the switch-off equivalence and contact-ownership suite (issue_4962_circle_default_on.tester.adversarial, issue_4962_circle_reach_rework.implementor) and their sidecars registered after the #4962 implementor suite in the two #1931 inventories; re-sealed.
 // #4962 CI: migration 20290301004962 skipped by exact filename in the #1931 and #2117 filtered replays (its attendee reader needs tickets.holder_user_id, guest_comp_entries and venue_guest_list_entries from migrations those lanes skip); re-sealed.
 // #4959 CI: migration 20290302004959 registered in the three full-replay inventories and skipped by exact filename in the #1931 and #2117 filtered replays (admin_audience_upcoming reads tickets.holder_user_id, holder_email and attendee_email from migrations those lanes skip), and the same for its PT409 follow-up 20290304004959; re-sealed.
-export const BOOTSTRAP_SHA256 = "687b4edd767aa1d84ee65d37d9b77e60444209b17afaf1a437e4bf400c227053";
+// #4928 paystack settlement window: migration 20290303004928 (renamed from 20290228024928 to sort after production's 20290302004959) registered after 20290228014943 in the #1857, #1931 and #2117 inventories (no filtered-replay skip; 20281208013645 applies in both filtered replays) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+export const BOOTSTRAP_SHA256 = "d9e2d350fcd09e4a376704afaeb21af46630fb82ff0495ea5e00727f1ca92eb2";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -18258,6 +18258,7 @@
         "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql",
         "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql",
         "supabase/migrations/20290302004959_issue_4959_email_audiences.sql",
+        "supabase/migrations/20290303004928_issue_4928_paystack_settlement_window.sql",
         "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
@@ -20458,6 +20459,7 @@
         "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql",
         "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql",
         "supabase/migrations/20290302004959_issue_4959_email_audiences.sql",
+        "supabase/migrations/20290303004928_issue_4928_paystack_settlement_window.sql",
         "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -22846,6 +22848,8 @@
         "supabase/migrations/__tests__/issue_4928_payout_screen_reemit_hunks.ts",
         "supabase/migrations/__tests__/issue_4928_payout_waiting_sales.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_payout_waiting_sales.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4928_paystack_settlement_window.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4928_paystack_settlement_window.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_recent_metrics.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_recent_metrics.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_ad_start.implementor.pg17.test.sql",
@@ -27074,6 +27078,7 @@
         "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql",
         "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql",
         "supabase/migrations/20290302004959_issue_4959_email_audiences.sql",
+        "supabase/migrations/20290303004928_issue_4928_paystack_settlement_window.sql",
         "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
@@ -29462,6 +29467,8 @@
         "supabase/migrations/__tests__/issue_4928_payout_screen_reemit_hunks.ts",
         "supabase/migrations/__tests__/issue_4928_payout_waiting_sales.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_payout_waiting_sales.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4928_paystack_settlement_window.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4928_paystack_settlement_window.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_recent_metrics.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4928_recent_metrics.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_unfinished_ad_start.implementor.pg17.test.sql",
@@ -56831,5 +56838,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "0e6c6f37c078a262ca05ce89e40cc41fed6989d6b61e7010488e1158a9c081ba"
+  "phase3eContractSha256": "26b4b904c4774bad455faacca49d007c6cea3026fafe4dd4b4ba1a48f8eb1add"
 }
