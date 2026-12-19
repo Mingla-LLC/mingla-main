@@ -31,8 +31,8 @@ Deno.test("#3682 invite email: reason directly under the invite, button opens it
   assertEquals(cta, {
     label: "See the invite",
     url: base.event_url,
-    note:
-      'To stop these, turn off "Brands can reach you through people you know" in Mingla, under Settings, Privacy.',
+    // #4962: true on every Explorer version (the switch's label changed).
+    note: "To stop brands reaching you this way, use the switch in Mingla under Settings, Privacy.",
   });
   const follower = brandReachEmailCta("brand_offering_invite", { ...base, reason: "follower" });
   assertEquals(

@@ -71,6 +71,12 @@ export interface BrandReachRowCopy {
  * a known reason code (older rows, malformed data) shows the body unchanged
  * and no reason line: missing is hidden, never invented.
  */
+/**
+ * #4962 — a wider-circle push ends with how to stop. Must match
+ * CIRCLE_PUSH_STOP_LINE in supabase/functions/_shared/brandReachMessages.ts.
+ */
+export const CIRCLE_PUSH_STOP_LINE = "Turn these off in Settings, Privacy.";
+
 export function brandReachRowCopy(
   body: string,
   data: Record<string, unknown>,
@@ -80,7 +86,12 @@ export function brandReachRowCopy(
   if (code === null || brand.length === 0) {
     return { body, reason: null, reasonCode: null };
   }
-  const trimmed = body.trim();
+  const full = body.trim();
+  // The stop line stays with the reason, under the message.
+  const stop = code === "extended" && full.endsWith(` ${CIRCLE_PUSH_STOP_LINE}`)
+    ? CIRCLE_PUSH_STOP_LINE
+    : null;
+  const trimmed = stop === null ? full : full.slice(0, full.length - stop.length).trim();
   // #4962: rows written before the wider-circle reasons end with the old line.
   const current = brandReachReasonLine(code, brand, data.circle_reason, data.circle_event_title);
   const legacy = code === "extended" ? `A friend of yours follows ${brand}.` : current;
@@ -92,5 +103,5 @@ export function brandReachRowCopy(
     return { body, reason: null, reasonCode: null };
   }
   const message = trimmed.slice(0, trimmed.length - reason.length).trim();
-  return { body: message, reason, reasonCode: code };
+  return { body: message, reason: stop === null ? reason : `${reason} ${stop}`, reasonCode: code };
 }

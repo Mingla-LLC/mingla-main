@@ -3,7 +3,11 @@
 //
 // W-1 each server link reads as a true, plain reason (and the general line is
 //     true for every kind of link).
-// W-2 a campaign push carries the specific reason from the worklist.
+// W-2 a campaign push carries the specific reason from the worklist, and a
+//     wider-circle push ends with how to stop.
+// W-5 the stop words never quote the Explorer switch's label, which changed
+//     with #4962, so they are true before and after the Explorer update; the
+//     inbox and push data keep the specific reason (notifyV2 allowlist).
 // W-3 a Blast email to a wider-circle person has the why + stop lines above
 //     the one-click Unsubscribe (HTML escaped, and in the text part); other
 //     emails are unchanged.
@@ -69,15 +73,23 @@ Deno.test("W-2 a campaign push names the specific reason", () => {
       eventTitle: "Rooftop Night",
     }),
   );
-  assertEquals(attended.push.body, "Doors at 9. You went to Rooftop Night by Harmattan Club.");
+  assertEquals(
+    attended.push.body,
+    "Doors at 9. You went to Rooftop Night by Harmattan Club. Turn these off in Settings, Privacy.",
+  );
   const general = renderBrandReachMessage(
     BRAND_CAMPAIGN_PUSH_CATEGORY,
     campaignPushPayload(list, "Doors at 9.", "extended", "c1"),
   );
   assertEquals(
     general.push.body,
-    "Doors at 9. A friend, or an event you went to, connects you to Harmattan Club.",
+    "Doors at 9. A friend, or an event you went to, connects you to Harmattan Club. Turn these off in Settings, Privacy.",
   );
+  const followerPush = renderBrandReachMessage(
+    BRAND_CAMPAIGN_PUSH_CATEGORY,
+    campaignPushPayload(list, "Doors at 9.", "follower", "c1"),
+  );
+  assertEquals(followerPush.push.body, "Doors at 9. You follow Harmattan Club.");
   // A follower's push never carries a circle reason, even if one is passed.
   const follower = campaignPushPayload(list, "Doors at 9.", "follower", "c1", {
     reason: "friend_follows",
@@ -100,7 +112,21 @@ Deno.test("W-3 a wider-circle Blast email says why and how to stop", () => {
     withWhy.html,
     "Why you got this: You went to Rooftop &quot;Roof&quot; by Harmattan &amp; Co.",
   );
-  assertStringIncludes(withWhy.html, "Brands can reach you through people you know");
+  assertStringIncludes(
+    withWhy.html,
+    "To stop brands reaching you this way, use the switch in Mingla under Settings, Privacy.",
+  );
+  // One click, no app: the email's own signed unsubscribe link, untracked.
+  assertStringIncludes(
+    withWhy.html,
+    '<a href="https://usemingla.com/unsubscribe/tok.sig" style="color:#',
+  );
+  assertStringIncludes(withWhy.html, ">Unsubscribe from Harmattan &amp; Co in one click</a>.");
+  assert(!withWhy.links.some((l) => l.destination_url.includes("/unsubscribe/")), "never tracked");
+  assertStringIncludes(
+    withWhy.text,
+    "Unsubscribe from Harmattan & Co in one click: https://usemingla.com/unsubscribe/tok.sig",
+  );
   assert(
     withWhy.html.indexOf("Why you got this") < withWhy.html.indexOf(">Unsubscribe<"),
     "the why line sits above the one-click unsubscribe",
@@ -157,4 +183,22 @@ Deno.test("W-4 a wider-circle text is quoted with the same why line it is sent w
   );
   assertEquals(byRing.get("follower"), plainSegments);
   assertEquals(byRing.get("extended"), circleSegments);
+});
+
+Deno.test("W-5 stop words are true on every Explorer version; the reason survives the data allowlist", () => {
+  const reason = circleEmailReason(BRAND, "friend_follows");
+  for (const words of [reason.stop, reason.why, reason.unsubscribe]) {
+    assert(!words.includes("Brands can reach you through people you know"), words);
+    assert(!words.includes("Invites through friends"), words);
+  }
+  // notifyV2 needs runtime secrets at import, so its allowlist is read as text.
+  const notify = Deno.readTextFileSync(new URL("../_shared/notifyV2.ts", import.meta.url));
+  for (const category of [BRAND_CAMPAIGN_PUSH_CATEGORY, "brand_offering_invite"]) {
+    const start = notify.indexOf(`    ${category}: [`);
+    assert(start > 0, `${category} allowlist`);
+    const entry = notify.slice(start, notify.indexOf("]", start));
+    assertStringIncludes(entry, '"circle_reason"');
+    assertStringIncludes(entry, '"circle_event_title"');
+    assert(!entry.includes('"body"') && !entry.includes('"brand_name"'), entry);
+  }
 });

@@ -92,9 +92,16 @@ export function brandReachManageLine(reason: unknown, brand: string): string {
     : `You can mute ${brand} or switch off its emails from its page in Mingla.`;
 }
 
-/** #4962 — how to stop wider-circle messages (Explorer: Settings, Privacy). */
+/**
+ * #4962 — how to stop wider-circle messages. Worded to be true on every
+ * Explorer version: each one has this switch under Settings, Privacy, but its
+ * label changed with #4962, so the line never quotes the label.
+ */
 export const CIRCLE_REACH_STOP_LINE =
-  'To stop these, turn off "Brands can reach you through people you know" in Mingla, under Settings, Privacy.';
+  "To stop brands reaching you this way, use the switch in Mingla under Settings, Privacy.";
+
+/** #4962 — the short stop line at the end of a wider-circle push. */
+export const CIRCLE_PUSH_STOP_LINE = "Turn these off in Settings, Privacy.";
 
 /**
  * #3682 wave 3 (#1781) — the invite email's button. The reason line sits
@@ -116,6 +123,11 @@ export function brandReachEmailCta(
   };
 }
 
+/** A wider-circle push also says how to stop; other pushes are unchanged. */
+function withPushStop(text: string, reason: unknown): string {
+  return reason === "extended" ? `${text} ${CIRCLE_PUSH_STOP_LINE}` : text;
+}
+
 export function renderBrandReachMessage(
   category: string,
   payload: Record<string, unknown>,
@@ -135,7 +147,7 @@ export function renderBrandReachMessage(
     // note closes the body so the guest always learns how to stop these.
     const link = inviteLink(payload);
     return {
-      push: { title: brand, body: `${invite} ${why}` },
+      push: { title: brand, body: withPushStop(`${invite} ${why}`, payload.reason) },
       email: {
         subject: title
           ? `${brand} invited you to ${title}`
@@ -153,27 +165,35 @@ export function renderBrandReachMessage(
   // #4273 — the email subject feeds the push title when the host wrote one.
   const pushTitle = plain(payload.title, 80) || brand;
   return {
-    push: { title: pushTitle, body: `${body} ${why}` },
+    push: { title: pushTitle, body: withPushStop(`${body} ${why}`, payload.reason) },
     email: { subject: brand, body: `${body}\n\n${why}` },
     sms: "",
   };
 }
 
 /**
- * #4962 — the why/stop pair under a Blast email sent to someone in the
- * brand's wider circle. The one-click "Unsubscribe" below it stops this
- * brand's emails; the setting stops every brand reaching them this way.
+ * #4962 — the why/stop lines under a Blast email sent to someone in the
+ * brand's wider circle. The renderer turns `unsubscribe` into a one-click link
+ * on the email's own signed unsubscribe URL (no app needed); the setting stops
+ * every brand reaching them this way.
  */
+export interface CircleEmailReason {
+  why: string;
+  stop: string;
+  /** Link text for the email's signed one-click unsubscribe URL. */
+  unsubscribe: string;
+}
+
 export function circleEmailReason(
   brandName: unknown,
   circleReason?: unknown,
   eventTitle?: unknown,
-): { why: string; stop: string } {
+): CircleEmailReason {
   const brand = plain(brandName, 80) || "this brand";
   return {
     why: `Why you got this: ${circleReasonLine(circleReason, brand, eventTitle)}`,
-    stop:
-      'Don\'t want these? Unsubscribe below, or turn off "Brands can reach you through people you know" in Mingla, under Settings, Privacy.',
+    stop: CIRCLE_REACH_STOP_LINE,
+    unsubscribe: `Unsubscribe from ${brand} in one click`,
   };
 }
 

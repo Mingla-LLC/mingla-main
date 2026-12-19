@@ -120,6 +120,8 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   const friendsReach = useFriendsReach(authUserId, visible);
   const friendsReachOn = friendsReach.state?.extendedEnabled === true;
   const friendsReachIsDefault = friendsReach.state?.isDefault === true;
+  // Event attendance counts only while the server's default-on switch is live.
+  const friendsReachCountsEvents = friendsReach.state?.defaultOn === true;
   // #4962: on by default, so the off switch is shown whenever it is on (off
   // always works); turning it on still needs this build's controls to be live.
   const showFriendsReach = shouldShowFriendsReachSwitch({
@@ -889,7 +891,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                     <View style={styles.rowLabelWrap}>
                       <Text style={styles.rowLabel}>{FRIENDS_REACH_LABEL}</Text>
                       <Text style={styles.rowHint}>
-                        {friendsReachHint(friendsReachOn, friendsReachIsDefault)}
+                        {friendsReachHint(friendsReachOn, friendsReachIsDefault, friendsReachCountsEvents)}
                       </Text>
                     </View>
                     {friendsReach.isSaving ? (

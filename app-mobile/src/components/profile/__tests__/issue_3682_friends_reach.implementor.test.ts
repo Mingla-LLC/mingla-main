@@ -14,6 +14,7 @@ import {
 import {
   brandReachReasonLine,
   brandReachRowCopy,
+  CIRCLE_PUSH_STOP_LINE,
   circleReasonLine,
   isBrandReachType,
 } from "../../notifications/brandReachNotification.ts";
@@ -67,6 +68,7 @@ Deno.test("#3682 service writes through the three RPCs and throws on error", asy
 });
 
 Deno.test("#3682 honest copy and gating", async () => {
+  const settings0 = await read("../AccountSettings.tsx");
   assert(friendsReachHint(true).includes("only your name and photo"), "what a brand sees");
   // #4962 — on by default, and it says so; the switch stays reachable while on.
   assertEq(FRIENDS_REACH_LABEL, "Brands can reach you through people you know", "label");
@@ -78,7 +80,18 @@ Deno.test("#3682 honest copy and gating", async () => {
   assert(fresh.isDefault && fresh.defaultOn && fresh.extendedEnabled, "default read");
   const legacy = parseFriendsReach({ controlsLive: true, extendedEnabled: false, exits: [] });
   assert(!legacy.isDefault && !legacy.defaultOn, "older server reads as a choice, off");
-  assert(friendsReachHint(true).includes("never your email, phone or which friend"), "never contacts or graph");
+  assert(friendsReachHint(true).includes("never your email, phone or who connects you"), "never contacts or graph");
+  // #4962 — the hint names every link the switch covers, and attendance only
+  // while the server counts it (defaultOn).
+  for (const hint of [friendsReachHint(true, true, true), friendsReachHint(true, false, false)]) {
+    for (const link of ["your friends", "their friends", "people you went to an event with"]) {
+      assert(hint.includes(link), `hint covers ${link}: ${hint}`);
+    }
+  }
+  assert(friendsReachHint(true, true, true).includes("Brands whose events you went to"), "attendance named when counted");
+  assert(!friendsReachHint(true, true, false).includes("events you went to"), "attendance not claimed before the server counts it");
+  assert(settings0.includes("friendsReachHint(friendsReachOn, friendsReachIsDefault, friendsReachCountsEvents)"), "settings passes the server switch");
+  assert(settings0.includes("friendsReach.state?.defaultOn === true"), "events clause follows the server's defaultOn");
   assert(friendsReachHint(false).startsWith("Off."), "off copy");
   assert(stopThroughFriendsConfirm("Harmattan").body.includes("You'll unfollow Harmattan"), "confirm says it unfollows");
   const base = { userId: "u1", isFollowing: false, controlsLive: true, extendedEnabled: true, stopped: false };
@@ -140,6 +153,27 @@ Deno.test("#3682 received brand invites read with the true reason", async () => 
     }),
     { body: "You're invited to Rooftop.", reason: "A friend of yours follows Harmattan.", reasonCode: "extended" },
     "split",
+  );
+  // #4962 — a wider-circle push ends with how to stop; the row keeps it with the reason.
+  assert(server.includes(`export const CIRCLE_PUSH_STOP_LINE = "${CIRCLE_PUSH_STOP_LINE}";`), "stop line drifted from the server");
+  assertEq(
+    brandReachRowCopy(`Doors at 9. You went to Night by Harmattan. ${CIRCLE_PUSH_STOP_LINE}`, {
+      reason: "extended", circle_reason: "attended_brand_event", circle_event_title: "Night",
+      brand_name: "Harmattan",
+    }),
+    {
+      body: "Doors at 9.",
+      reason: `You went to Night by Harmattan. ${CIRCLE_PUSH_STOP_LINE}`,
+      reasonCode: "extended",
+    },
+    "stop line stays under the message",
+  );
+  assertEq(
+    brandReachRowCopy(`Doors at 9. You follow Harmattan. ${CIRCLE_PUSH_STOP_LINE}`, {
+      reason: "follower", brand_name: "Harmattan",
+    }).reason,
+    null,
+    "a follower row never borrows the circle stop line",
   );
   assertEq(brandReachRowCopy("Hello.", { reason: "friend_of_maya", brand_name: "H" }).reason, null,
     "unknown reason codes are never shown");
