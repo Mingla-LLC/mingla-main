@@ -2028,7 +2028,10 @@
         "supabase/functions/_shared/adminTextDeliveryStatus.ts",
         "supabase/functions/admin-send-email/text.ts",
         "supabase/functions/admin-send-email/textRules.ts",
-        "supabase/migrations/20290307004959_issue_4959_admin_texts.sql"
+        "supabase/migrations/20290307004959_issue_4959_admin_texts.sql",
+        "mingla-admin/src/components/email/templates/TemplatesPane.jsx",
+        "mingla-admin/src/lib/emailTemplatePane.js",
+        "supabase/functions/admin-send-email/providerObserver.ts"
       ]
     },
     {
