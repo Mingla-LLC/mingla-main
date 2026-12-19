@@ -30,6 +30,11 @@ import {
   tierMoveLabel,
   tierMoveTarget,
   tierReason,
+  TREND_METRICS,
+  trendDayLabel,
+  trendMetricFor,
+  trendPoints,
+  trendSummary,
 } from "../../lib/emailHealth";
 import {
   exemptCampaignFromHold,
@@ -223,6 +228,58 @@ function useAction() {
   return { busy, result, run, clear: () => setResult(null) };
 }
 
+// The 7-day trend for one rate, with the warn and hold lines (design: brand detail). The text label
+// says the crossing days, so the chart is never the only place the answer lives.
+export function TrendChart({ trend, lines, initialMetric }) {
+  const [metricId, setMetricId] = useState(initialMetric);
+  const metric = TREND_METRICS.find((m) => m.id === metricId) || TREND_METRICS[0];
+  const line = lines[metric.id] || { warn: null, hold: null };
+  const points = trendPoints(trend, metric.id);
+  const summary = trendSummary(points, line, metric.label);
+  if (points.length === 0) return null;
+  const finite = (v) => v !== null && v !== undefined && Number.isFinite(Number(v));
+  const top = Math.max(finite(line.hold) ? Number(line.hold) * 1.25 : 0, ...points.map((p) => p.rate || 0), 0.0001) * 1.1;
+  const y = (rate) => 118 - (rate / top) * 108;
+  const x = (i) => 40 + i * (360 / Math.max(points.length - 1, 1));
+  const drawn = points.map((p, i) => ({ ...p, x: x(i), y: p.rate === null ? null : y(p.rate) }));
+  const path = drawn.filter((p) => p.y !== null).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  return (
+    <div className="grid gap-2" data-trend={metric.id}>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm font-semibold">7-day trend · {metric.label.toLowerCase()} rate per day</p>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Rate shown">
+          {TREND_METRICS.map((m) => (
+            <Button key={m.id} size="sm" variant={m.id === metric.id ? "secondary" : "ghost"} aria-pressed={m.id === metric.id}
+              onClick={() => setMetricId(m.id)}>{m.label}</Button>
+          ))}
+        </div>
+      </div>
+      <svg viewBox="0 0 420 140" width="100%" role="img" aria-label={summary} className="block max-w-[520px]" data-trend-chart>
+        {finite(line.warn) && Number(line.warn) <= top ? (
+          <g>
+            <line x1="30" x2="410" y1={y(Number(line.warn))} y2={y(Number(line.warn))} style={{ stroke: "var(--a-stop-ink)" }} strokeDasharray="4 4" />
+            <text x="34" y={y(Number(line.warn)) - 4} fontSize="10" style={{ fill: "var(--a-stop-ink)" }}>warn {pct(line.warn, metric.digits)}</text>
+          </g>
+        ) : null}
+        {finite(line.hold) && Number(line.hold) <= top ? (
+          <g>
+            <line x1="30" x2="410" y1={y(Number(line.hold))} y2={y(Number(line.hold))} style={{ stroke: "var(--a-err-ink)" }} strokeDasharray="4 4" />
+            <text x="34" y={y(Number(line.hold)) - 4} fontSize="10" style={{ fill: "var(--a-err-ink)" }}>hold {pct(line.hold, metric.digits)}</text>
+          </g>
+        ) : null}
+        {path.length > 0 ? <polyline fill="none" strokeWidth="2.5" strokeLinejoin="round" style={{ stroke: "var(--a-text)" }} points={path} /> : null}
+        <g style={{ fill: "var(--a-text)" }}>
+          {drawn.filter((p) => p.y !== null).map((p) => <circle key={p.day} cx={p.x} cy={p.y} r="3"><title>{`${trendDayLabel(p.day)}: ${pct(p.rate, metric.digits)} of ${p.sent.toLocaleString()} sent`}</title></circle>)}
+        </g>
+        <g fontSize="10" style={{ fill: "var(--a-muted)" }} textAnchor="middle">
+          {drawn.map((p, i) => <text key={p.day} x={p.x} y="134">{i === 0 ? trendDayLabel(p.day) : trendDayLabel(p.day).replace(/^[A-Za-z]+ /, "")}</text>)}
+        </g>
+      </svg>
+      <p className="text-xs text-[var(--color-text-tertiary)]" data-trend-summary>{summary}. Days with no sends have no point.</p>
+    </div>
+  );
+}
+
 export function BrandDetail({ brandId, row, lines, onChanged }) {
   const [openedAt] = useState(() => Date.now());
   const [detail, setDetail] = useState(null);
@@ -341,6 +398,11 @@ export function BrandDetail({ brandId, row, lines, onChanged }) {
           </div>
           <p className="text-xs text-[var(--color-text-tertiary)]">{Number(metrics.sent || 0).toLocaleString()} sent in the window. Warn and hold lines are the host rules; rates under their minimum evidence do not trip them.</p>
         </div>
+
+        {/* 7-day trend */}
+        {Array.isArray(detail?.trend) && detail.trend.length > 0 ? (
+          <TrendChart key={brandId} trend={detail.trend} lines={lines} initialMetric={trendMetricFor(rep.trigger_metric)} />
+        ) : null}
 
         {/* Recent campaigns */}
         <div className="grid gap-2" data-campaigns>

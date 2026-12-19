@@ -8,6 +8,7 @@
 //   A-5  settings: Off, Shadow, On (Health holds also has Warn only); news. is Off or On
 //   A-6  the page: wired to the menu, the one header, every RPC the migration defines, each write sends a reason
 //   A-7  FromSelect shows the server's address (news. or campaigns.), nothing fixed
+//   A-8  the 7-day trend: one point per day from the server, the tripped metric first, crossing-day label
 //
 // Run: node --test src/__tests__/issue_4962_email_health.implementor.test.js
 import { describe, it } from "node:test";
@@ -38,6 +39,11 @@ import {
   tierMoveLabel,
   tierMoveTarget,
   tierReason,
+  TREND_METRICS,
+  trendDayLabel,
+  trendMetricFor,
+  trendPoints,
+  trendSummary,
 } from "../lib/emailHealth.js";
 import { NAV_GROUPS } from "../lib/constants.js";
 
@@ -224,5 +230,41 @@ describe("A-7 the Admin From picker shows the server's address", () => {
     assert.match(source, /selected\.from_email/);
     assert.equal(/@news\.usemingla\.com/.test(source), false);
     assert.match(read("lib/adminEmailSender.js"), /hello@campaigns\.usemingla\.com/);
+  });
+});
+
+describe("A-8 the 7-day trend", () => {
+  const day = (d, sent, unsub) => ({ day: d, sent, unsubscribe_rate: unsub, bounce_rate: 0.01, complaint_rate: 0, fatigue_rate: 0 });
+  const trend = [
+    day("2026-12-13", 400, 0.002), day("2026-12-14", 0, 0), day("2026-12-15", 380, 0.004),
+    day("2026-12-16", 410, 0.007), day("2026-12-17", 390, 0.013), day("2026-12-18", 420, 0.011), day("2026-12-19", 120, 0.006),
+  ];
+  const line = { warn: 0.005, hold: 0.01 };
+  it("one point per server day; a day with no sends has no rate (never a fake 0%)", () => {
+    const points = trendPoints(trend, "unsubscribe");
+    assert.equal(points.length, 7);
+    assert.deepEqual(points[1], { day: "2026-12-14", sent: 0, rate: null });
+    assert.equal(points[4].rate, 0.013);
+    assert.deepEqual(trendPoints(null, "unsubscribe"), []);
+  });
+  it("opens on the metric that tripped the brand, else unsubscribe", () => {
+    assert.equal(trendMetricFor("bounce"), "bounce");
+    assert.equal(trendMetricFor("complaint"), "complaint");
+    assert.equal(trendMetricFor("manual"), "unsubscribe");
+    assert.equal(trendMetricFor(null), "unsubscribe");
+    assert.deepEqual(TREND_METRICS.map((m) => m.key), ["unsubscribe_rate", "fatigue_rate", "bounce_rate", "complaint_rate"]);
+  });
+  it("the text label names the crossing days (the chart is never the only place the answer lives)", () => {
+    const points = trendPoints(trend, "unsubscribe");
+    assert.equal(trendSummary(points, line, "Unsubscribe"), "Unsubscribe rate over 7 days, crossing the warn line on Dec 16 and the hold line on Dec 17");
+    assert.equal(trendSummary(trendPoints(trend, "bounce"), { warn: 0.03, hold: 0.07 }, "Bounce"), "Bounce rate over 7 days, under the warn line every day");
+    assert.equal(trendSummary(trendPoints([day("2026-12-19", 0, 0)], "unsubscribe"), line, "Unsubscribe"), "Unsubscribe rate over 7 days: no sends");
+    assert.equal(trendDayLabel("2026-12-01"), "Dec 1");
+  });
+  it("the drawer reads the server's trend and thresholds (admin_brand_email_health_v1)", () => {
+    assert.match(MIGRATION, /'trend', \(SELECT COALESCE\(jsonb_agg\(jsonb_build_object\('day', g\.d::date\)/);
+    const ui = read("components/emailHealth/EmailHealthSections.jsx");
+    assert.match(ui, /<TrendChart key=\{brandId\} trend=\{detail\.trend\}/);
+    assert.match(ui, /role="img" aria-label=\{summary\}/);
   });
 });

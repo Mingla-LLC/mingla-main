@@ -172,6 +172,54 @@ export function thresholdLines(settings) {
   return { bounce: line("bounce"), complaint: line("complaint"), unsubscribe: line("unsubscribe"), fatigue: line("fatigue") };
 }
 
+// ── 7-day trend (brand detail) ───────────────────────────────────────────────
+
+export const TREND_METRICS = Object.freeze([
+  { id: "unsubscribe", label: "Unsubscribe", key: "unsubscribe_rate", digits: 1 },
+  { id: "fatigue", label: "Fatigue", key: "fatigue_rate", digits: 1 },
+  { id: "bounce", label: "Bounce", key: "bounce_rate", digits: 1 },
+  { id: "complaint", label: "Spam", key: "complaint_rate", digits: 2 },
+]);
+
+/** The metric the chart opens on: the one that tripped the brand, else unsubscribe. */
+export function trendMetricFor(triggerMetric) {
+  return TREND_METRICS.some((m) => m.id === triggerMetric) ? triggerMetric : "unsubscribe";
+}
+
+/** [{day, rate, sent}] oldest first from the server's trend; a day with no sends has rate null. */
+export function trendPoints(trend, metricId) {
+  const metric = TREND_METRICS.find((m) => m.id === metricId) || TREND_METRICS[0];
+  return (Array.isArray(trend) ? trend : []).map((d) => {
+    const sent = Number(d && d.sent) || 0;
+    const rate = Number(d && d[metric.key]);
+    return { day: String((d && d.day) || ""), sent, rate: sent > 0 && Number.isFinite(rate) ? rate : null };
+  });
+}
+
+/** "Dec 16" from "2026-12-16" (UTC day, no time zone shift). */
+export function trendDayLabel(day) {
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(ms)) return day;
+  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/** The chart's text label: which day the rate first crossed the warn and the hold line. */
+export function trendSummary(points, line, label) {
+  const first = (limit) => {
+    if (limit === null || limit === undefined || !Number.isFinite(Number(limit))) return null;
+    const hit = points.find((p) => p.rate !== null && p.rate >= Number(limit));
+    return hit ? trendDayLabel(hit.day) : null;
+  };
+  const warn = first(line && line.warn);
+  const hold = first(line && line.hold);
+  const head = `${label} rate over 7 days`;
+  if (points.every((p) => p.rate === null)) return `${head}: no sends`;
+  if (warn === null) return `${head}, under the warn line every day`;
+  return hold === null
+    ? `${head}, crossing the warn line on ${warn}`
+    : `${head}, crossing the warn line on ${warn} and the hold line on ${hold}`;
+}
+
 // ── Sending addresses ─────────────────────────────────────────────────────────
 
 export const ADDRESS_USED_FOR = Object.freeze({
