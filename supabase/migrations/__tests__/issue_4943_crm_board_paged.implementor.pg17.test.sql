@@ -15,7 +15,7 @@
 --             repeats, last page has next = null; a half cursor is refused.
 --   STAMP     '<revision>:<today>'; unchanged by reads and by writes outside its inputs; moves on a write to each
 --             input (cards, pipeline rows, owners, ICPs, activity, stages, city name, profile name, brand and place
---             renames through the business line); every input carries a deferred bump and a truncate bump.
+--             renames through the business line); every input carries a bump and a truncate bump; compaction keeps the stamp.
 --   ACCESS    anon cannot call the new readers; a signed-in person without CRM access is refused; the helpers are
 --             the server's only.
 --   SIBLINGS  crm_calls_recordings_due skips the storage sum with nothing waiting and keeps its answer with a call
@@ -325,9 +325,8 @@ end;
 $t$;
 
 -- ───────────────────────────── STAMP ─────────────────────────────
--- The bump is a deferred constraint trigger (it runs at commit). This suite is one transaction that rolls back,
--- so it switches the triggers to immediate and clears the once-per-transaction flag before each write.
-set constraints all immediate;
+-- The log takes one row per writing transaction. This suite is one transaction, so it clears the
+-- once-per-transaction flag before each write. (Two real concurrent writers: issue_4943_crm_board_stamp_concurrency.)
 create function pg_temp.stamp() returns text language sql as $fn$
   select pg_temp.as_('tao', 'select public.crm_board_stamp()') $fn$;
 -- Runs p_sql as the server and says whether the stamp moved.
@@ -345,7 +344,7 @@ end;
 $fn$;
 
 do $t$
-declare v_city uuid := gen_random_uuid(); v_brand uuid := gen_random_uuid(); v_place uuid := gen_random_uuid(); v_card uuid;
+declare v_city uuid := gen_random_uuid(); v_brand uuid := gen_random_uuid(); v_place uuid := gen_random_uuid(); v_card uuid; v_n bigint;
 begin
   perform pg_temp.chk('STAMP', 'the stamp is <revision>:<ops today>',
     (pg_temp.stamp() ~ ('^[0-9]+:' || public.ops_today(NULL)::text || '$'))::text, 'true');
@@ -388,13 +387,25 @@ begin
   perform pg_temp.chk('STAMP', 'place_pool: a rename moves it (through the business line)', pg_temp.moves(format($q$update public.place_pool set name = 'Lantern Stamp Renamed A24' where id = %L$q$, v_place)), 'true');
   perform pg_temp.chk('STAMP', 'the page reports the same stamp as crm_board_stamp',
     pg_temp.as_('tao', $q$select public.crm_board_page('hosts', 1)->>'stamp'$q$), pg_temp.stamp());
-  perform pg_temp.chk('STAMP', 'every input table has its deferred bump and its truncate bump',
+  perform pg_temp.chk('STAMP', 'every input table has its (immediate) bump and its truncate bump',
     (select coalesce(string_agg(t, ',' order by t), 'none') from unnest(array['crm_records', 'crm_record_pipelines', 'crm_record_owners',
        'crm_record_icps', 'crm_activity', 'crm_stages', 'seeding_cities', 'ops_team_profiles']) t
       where not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname = 'crm_4943_board_rev_' || t
-                          and g.tgdeferrable and g.tginitdeferred)
+                          and not g.tgdeferrable)
          or not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname = 'crm_4943_board_rev_' || t || '_trunc')),
     'none');
+  perform set_config('mingla.crm_4943_board_bumped', '', true);
+  v_n := (select count(*) from public.crm_4943_board_changes);
+  update public.crm_records set next_action = 'Many rows A24' where name like 'Tie Card % A24';
+  insert into public.crm_activity (record_id, kind, actor_email, body)
+    select id, 'note', 'tao.a24943@test.local', 'Many rows A24' from public.crm_records where name like 'Tie Card % A24';
+  perform pg_temp.chk('STAMP', 'one writing transaction adds one log row, however many rows it writes',
+    ((select count(*) from public.crm_4943_board_changes) - v_n)::text, '1');
+  update public.crm_4943_board_changes set at = now() - interval '2 hours';
+  perform pg_temp.chk('STAMP', 'compaction folds old rows and keeps the stamp exactly',
+    pg_temp.moves('select public.crm_4943_board_changes_compact()'), 'false');
+  perform pg_temp.chk('STAMP', 'after compaction the log is one row',
+    (select count(*)::text from public.crm_4943_board_changes), '1');
   perform pg_temp.chk('STAMP', 'board parity still holds after the writes',
     ((pg_temp.as_('tao', $q$select public.crm_board_list('hosts')::text$q$)::jsonb)->'records' = pg_temp.old_board('hosts'))::text, 'true');
 end;
@@ -423,8 +434,8 @@ begin
       where p.pronamespace = 'public'::regnamespace and p.prosecdef
         and (p.proname like 'crm\_4943\_%' or p.proname in ('crm_board_page', 'crm_board_stamp', 'crm_board_list'))
         and not coalesce(array_to_string(p.proconfig, ',') like '%search_path%', false)), 'none');
-  perform pg_temp.chk('ACCESS', 'the revision table answers no client',
-    (has_table_privilege('authenticated', 'public.crm_4943_board_rev', 'select') or has_table_privilege('anon', 'public.crm_4943_board_rev', 'select'))::text, 'false');
+  perform pg_temp.chk('ACCESS', 'the change log answers no client',
+    (has_table_privilege('authenticated', 'public.crm_4943_board_changes', 'select') or has_table_privilege('anon', 'public.crm_4943_board_changes', 'select'))::text, 'false');
   perform pg_temp.chk('ACCESS', 'the new triggers sit only on the board''s inputs, brands and place_pool (brand reach triggers untouched)',
     (select string_agg(distinct t.tgrelid::regclass::text, ',' order by t.tgrelid::regclass::text) from pg_trigger t
       where not t.tgisinternal and t.tgname like 'crm\_%4943%'),

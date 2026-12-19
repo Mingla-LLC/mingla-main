@@ -24,37 +24,58 @@
 --          ops_team_profiles (owner and author names via ops_names_for)            email / display_name / insert / delete
 --          today (ops_today)                                                       part of the stamp itself
 --        Names with no profile come from the email text alone, which lives in the rows above.
---   crm_4943_board_rev (one row)        the revision. A DEFERRABLE INITIALLY DEFERRED constraint trigger on each input
---        bumps it once per transaction, at commit, so every transaction takes this row lock last (no lock-order
---        deadlock) and holds it only for the commit. The revision is ordinary MVCC data: a reader sees it change in the
---        same snapshot as the rows, so an unchanged stamp means no committed change. TRUNCATE bumps it at once.
+--   crm_4943_board_changes            an insert-only log: a trigger on each input adds ONE row per writing
+--        transaction (weight 1). Inserts never wait on each other, so writers never serialise on the stamp. The
+--        revision is sum(weight) over the rows visible in the reader's snapshot: every committed writer adds exactly 1,
+--        whenever it commits, so a writer that started early and commits late still moves the stamp (a max(id) would
+--        miss it). crm_4943_board_changes_compact() (hourly, pg_cron) folds rows older than an hour into one row
+--        carrying their summed weight, in one transaction, so the sum never changes and the log stays small.
 --
 -- All three readers check crm_ctx() (the CRM team permission) first, as crm_board_list always has.
 -- Safe to re-run. Rollback: re-run the crm_board_list body from 20290116104847_issue_4847_m47_audit_fixes.sql; drop
 -- crm_board_page, crm_board_stamp, crm_4943_board_rows, crm_4943_board_stamp_value, every crm_4943_board_rev_*
--- trigger, crm_4943_board_bump() and the crm_4943_board_rev table.
+-- trigger, crm_4943_board_bump(), crm_4943_board_changes_compact(), the cron job issue_4943_crm_board_changes_compact
+-- and the crm_4943_board_changes table.
 
-CREATE TABLE IF NOT EXISTS public.crm_4943_board_rev (
-  id integer PRIMARY KEY CHECK (id = 1),
-  rev bigint NOT NULL DEFAULT 0);
-INSERT INTO public.crm_4943_board_rev (id, rev) VALUES (1, 0) ON CONFLICT (id) DO NOTHING;
-ALTER TABLE public.crm_4943_board_rev ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.crm_4943_board_rev FROM PUBLIC, anon, authenticated;
-GRANT ALL ON public.crm_4943_board_rev TO service_role;
+CREATE TABLE IF NOT EXISTS public.crm_4943_board_changes (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  weight bigint NOT NULL DEFAULT 1 CHECK (weight >= 1),
+  at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE public.crm_4943_board_changes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.crm_4943_board_changes FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.crm_4943_board_changes TO service_role;
 
--- Once per transaction (the flag is transaction-local, so a rolled-back savepoint takes it back with the bump).
+-- One log row per writing transaction (the flag is transaction-local; a rolled-back savepoint takes back both).
 CREATE OR REPLACE FUNCTION public.crm_4943_board_bump() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 BEGIN
-  IF TG_OP = 'TRUNCATE' OR current_setting('mingla.crm_4943_board_bumped', true) IS DISTINCT FROM '1' THEN
+  IF current_setting('mingla.crm_4943_board_bumped', true) IS DISTINCT FROM '1' THEN
     PERFORM set_config('mingla.crm_4943_board_bumped', '1', true);
-    UPDATE public.crm_4943_board_rev SET rev = rev + 1 WHERE id = 1;
+    INSERT INTO public.crm_4943_board_changes DEFAULT VALUES;
   END IF;
   RETURN NULL;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.crm_4943_board_bump() FROM PUBLIC, anon, authenticated;
+
+-- Folds old log rows into one, keeping sum(weight) exactly; one runner at a time.
+CREATE OR REPLACE FUNCTION public.crm_4943_board_changes_compact() RETURNS bigint
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE v_weight bigint;
+BEGIN
+  IF NOT pg_try_advisory_xact_lock(hashtext('crm_4943_board_changes_compact')) THEN RETURN 0; END IF;
+  WITH gone AS (DELETE FROM public.crm_4943_board_changes WHERE at < now() - interval '1 hour' RETURNING weight)
+  SELECT sum(weight) INTO v_weight FROM gone;
+  IF v_weight IS NOT NULL THEN
+    INSERT INTO public.crm_4943_board_changes (weight, at) VALUES (v_weight, '-infinity');
+  END IF;
+  RETURN COALESCE(v_weight, 0);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.crm_4943_board_changes_compact() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_4943_board_changes_compact() TO service_role;
 
 DO $do$
 DECLARE t text;
@@ -69,24 +90,34 @@ BEGIN
   END LOOP;
   -- The crm_* inputs: any row change.
   FOREACH t IN ARRAY ARRAY['crm_records', 'crm_record_pipelines', 'crm_record_owners', 'crm_record_icps', 'crm_activity', 'crm_stages'] LOOP
-    EXECUTE format('CREATE CONSTRAINT TRIGGER crm_4943_board_rev_%1$s AFTER INSERT OR UPDATE OR DELETE ON public.%1$I '
-                   'DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump()', t);
+    EXECUTE format('CREATE TRIGGER crm_4943_board_rev_%1$s AFTER INSERT OR UPDATE OR DELETE ON public.%1$I '
+                   'FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump()', t);
   END LOOP;
 END;
 $do$;
 -- seeding_cities and ops_team_profiles: only the columns the board shows (the city seeding status changes often).
-CREATE CONSTRAINT TRIGGER crm_4943_board_rev_seeding_cities AFTER INSERT OR DELETE ON public.seeding_cities
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump();
-CREATE CONSTRAINT TRIGGER crm_4943_board_rev_seeding_cities_upd AFTER UPDATE OF name, country_code ON public.seeding_cities
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
-  WHEN (OLD.name IS DISTINCT FROM NEW.name OR OLD.country_code IS DISTINCT FROM NEW.country_code)
+CREATE TRIGGER crm_4943_board_rev_seeding_cities AFTER INSERT OR DELETE ON public.seeding_cities
+  FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump();
+CREATE TRIGGER crm_4943_board_rev_seeding_cities_upd AFTER UPDATE OF name, country_code ON public.seeding_cities
+  FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name OR OLD.country_code IS DISTINCT FROM NEW.country_code)
   EXECUTE FUNCTION public.crm_4943_board_bump();
-CREATE CONSTRAINT TRIGGER crm_4943_board_rev_ops_team_profiles AFTER INSERT OR DELETE ON public.ops_team_profiles
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump();
-CREATE CONSTRAINT TRIGGER crm_4943_board_rev_ops_team_profiles_upd AFTER UPDATE OF email, display_name ON public.ops_team_profiles
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
-  WHEN (OLD.email IS DISTINCT FROM NEW.email OR OLD.display_name IS DISTINCT FROM NEW.display_name)
+CREATE TRIGGER crm_4943_board_rev_ops_team_profiles AFTER INSERT OR DELETE ON public.ops_team_profiles
+  FOR EACH ROW EXECUTE FUNCTION public.crm_4943_board_bump();
+CREATE TRIGGER crm_4943_board_rev_ops_team_profiles_upd AFTER UPDATE OF email, display_name ON public.ops_team_profiles
+  FOR EACH ROW WHEN (OLD.email IS DISTINCT FROM NEW.email OR OLD.display_name IS DISTINCT FROM NEW.display_name)
   EXECUTE FUNCTION public.crm_4943_board_bump();
+
+DO $cron$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'cron') THEN RETURN; END IF;
+  -- Jobs are scheduled only from the database pg_cron reads (a copied test database skips them).
+  IF current_database() <> COALESCE(current_setting('cron.database_name', true), 'postgres') THEN RETURN; END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4943_crm_board_changes_compact') THEN
+    PERFORM cron.unschedule('issue_4943_crm_board_changes_compact');
+  END IF;
+  PERFORM cron.schedule('issue_4943_crm_board_changes_compact', '17 * * * *', 'SELECT public.crm_4943_board_changes_compact()');
+END;
+$cron$;
 
 -- The cards, in board order, from a keyset cursor. No permission check here: server-only, callers check crm_ctx().
 CREATE OR REPLACE FUNCTION public.crm_4943_board_rows(p_pipeline text, p_limit integer,
@@ -187,7 +218,7 @@ GRANT EXECUTE ON FUNCTION public.crm_4943_board_rows(text, integer, timestamptz,
 CREATE OR REPLACE FUNCTION public.crm_4943_board_stamp_value() RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
-  SELECT r.rev::text || ':' || public.ops_today(NULL)::text FROM public.crm_4943_board_rev r WHERE r.id = 1
+  SELECT COALESCE(sum(c.weight), 0)::text || ':' || public.ops_today(NULL)::text FROM public.crm_4943_board_changes c
 $$;
 REVOKE ALL ON FUNCTION public.crm_4943_board_stamp_value() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crm_4943_board_stamp_value() TO service_role;
