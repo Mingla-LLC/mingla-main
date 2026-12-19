@@ -1,31 +1,30 @@
 /**
- * AudiencePickerSheet — sub-sheet that lists pickable audiences and reports
- * the operator's choice back via onSelect.
+ * AudiencePickerSheet — the Blast composer's "Who gets this?" sheet (#4962).
  *
- * Phase B sources audiences from REAL buyer data (not from
- * `marketing_audiences`, which is initially empty for any brand and only
- * fills lazily when the operator navigates via Brand/Event Blasts CTAs).
+ * Multi-pick (the composer's `multiSelect`): three plain sections, each row a
+ * tick, a name, one plain line and a count. "Your audience" (Your Book,
+ * Followers, Friends of your followers), "Saved groups", "Past events".
+ * Overlaps are handled once ("Nobody gets it twice"): Done shows the server's
+ * de-duplicated total, never a sum of rows. Contact details never show: names
+ * and totals only.
  *
- * What the picker shows:
- *   - "All buyers of {brand}" — always shown when the brand has ≥1 paid order
- *   - one row per event with a paid buyer or a going RSVP guest (#4596):
- *     "Guests of {event}", "Buyers of {event}" or "People at {event}", with the
- *     server's de-duplicated count (biz_marketing_event_audiences_v1)
+ * Your Book can be filled from here (#4962 D12–D14): "Add from my contacts"
+ * opens the phone-contacts flow on top of this sheet (rendered INSIDE it, the
+ * sub-sheet rule); "Import a file" hands off to the composer, which saves the
+ * draft and opens the CSV import, then reopens this sheet with `importReturn`.
+ * People an import adds are ticked and a toast says so.
  *
- * On select:
- *   - If a `marketing_audiences` row already exists for the chosen kind +
- *     target_id, return its id directly.
- *   - Otherwise return existing_audience_id=null and let the parent
- *     (`compose.tsx`) lazy-seed via ensureBrandBuyersAudience /
- *     ensureEventBuyersAudience.
+ * Single pick (feature off) keeps the legacy list unchanged.
  *
  * MUST be rendered INSIDE the parent composer KAV — never as a Fragment
- * sibling. The composer route does this. See
- * `feedback_rn_sub_sheet_must_render_inside_parent.md`.
+ * sibling. See `feedback_rn_sub_sheet_must_render_inside_parent.md`.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Animated,
   Platform,
   Pressable,
   ScrollView,
@@ -33,17 +32,23 @@ import {
   Text,
   View,
 } from "react-native";
-import {
-  BookOpen,
-  Check,
-  Network,
-  Radio,
-  ShoppingBag,
-  UsersRound,
-} from "lucide-react-native";
+import { Check, Lock, Plus } from "lucide-react-native";
 
 import { Sheet } from "../ui/Sheet";
 import { Skeleton } from "../ui/Skeleton";
+import { nextToastEntryId, useToastStore } from "../ui/toastStore";
+import { useShareNetworkState } from "../ui/useShareNetworkState";
+import {
+  TILE_FILE_ACTION,
+  TILE_FILE_BODY,
+  TILE_FILE_TITLE,
+  TILE_PHONE_ACTION,
+  TILE_PHONE_BODY,
+  TILE_PHONE_TITLE,
+} from "../people/EmptyBookContactsTile";
+import { LazyPhoneContactsFlow } from "../../features/phone-contacts/LazyPhoneContactsFlow";
+import { useCanUsePhoneContacts } from "../../features/phone-contacts/canUsePhoneContacts";
+import { addedAndSelectedBanner } from "../../features/invites/inviteSelectionModel";
 import { supabase } from "../../services/supabase";
 import { getOrCreateMarketingBookAudience } from "../../services/marketing/marketingCampaignService";
 import { getCombinedAudienceSummary } from "../../services/marketing/marketingCombinedAudienceService";
@@ -52,18 +57,23 @@ import { listEventInviteeAudiences } from "../../services/marketing/eventInvitee
 import { inviteeAudienceOptions } from "../../features/marketing/inviteesAudience";
 import {
   eventAudienceShape,
-  eventRowMeaning,
+  eventPickerLine,
   eventRowMeta,
   eventRowName,
   pendingReviewNote,
   addingNote,
   type EventAudienceShape,
-  followerRowStatus,
   pickerDoneLabel,
   sourceKeyForOption,
+  type BlastChannel,
   type PickerCountState,
 } from "../../features/marketing/blastSendModel";
 import { color, radius, space, type } from "../../constants/designSystem";
+import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
+import { useReducedMotionNative } from "../../hooks/useReducedMotionNative";
+import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
+import type { BrandCircleAvailabilityReason } from "../../types/brandCircleReach";
+import { HapticFeedback } from "../../utils/hapticFeedback";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 
 export type AudienceOptionKind =
@@ -83,15 +93,13 @@ export interface AudienceOption {
   /** Discriminator + target. The composer ensures a marketing_audiences row exists with this shape. */
   kind: AudienceOptionKind;
   target_id: string;
-  /** Buyer count (paid + partial_refund) — surfaces honesty to the operator. */
+  /** People in the group (buyers for the legacy buyer rows). */
   buyer_count: number;
   /** If a marketing_audiences row already exists for this kind+target, its id; else null. */
   existing_audience_id: string | null;
   disabled?: boolean;
   status_label?: string;
-  privacy_label?: string;
-  show_count?: boolean;
-  /** #4273 — replaces the count line, e.g. "1 follower · also in Your Book". */
+  /** Legacy single-pick meta line, e.g. "3 buyers · Event buyers". */
   count_label?: string;
   /**
    * #4596 — an event row's server facts. `buyer_count` holds peopleCount (the
@@ -109,19 +117,23 @@ export interface AudienceOption {
   };
 }
 
+/** Why a circle group has no fresh count. "request_failed" = the read itself failed. */
+export type CircleReasonCode = BrandCircleAvailabilityReason | "request_failed";
+
+export interface CircleAudienceRingState {
+  count: number | null;
+  state: "loading" | "ready" | "unavailable";
+  /** A ticked method can reach this group. */
+  enabled: boolean;
+  /** Legacy free-text reason (kept for callers that still pass one). */
+  reason?: string | null;
+  /** #4962 — the server's reason, so the row can say "Counting" or offer Try again. */
+  reasonCode?: CircleReasonCode | null;
+}
+
 export interface CircleAudiencePickerState {
-  followers: {
-    count: number | null;
-    state: "loading" | "ready" | "unavailable";
-    enabled: boolean;
-    reason?: string | null;
-  };
-  extended: {
-    count: number | null;
-    state: "loading" | "ready" | "unavailable";
-    enabled: boolean;
-    reason?: string | null;
-  };
+  followers: CircleAudienceRingState;
+  extended: CircleAudienceRingState;
 }
 
 export interface AudiencePickerSheetProps {
@@ -150,6 +162,21 @@ export interface AudiencePickerSheetProps {
    * source below event_manager (see canPickEventAudience). Absent = shown.
    */
   eventAudiencesAllowed?: boolean;
+  /** #4962 — the ticked "Send by" methods, so a group a method cannot reach says which. */
+  sendChannels?: readonly BlastChannel[];
+  /** #4962 — this host may add people to Your Book (People's import gate). */
+  canImport?: boolean;
+  /**
+   * #4962 — "Import a file": the composer saves the draft and opens the CSV
+   * import. Gets Your Book's count now, so the sheet can tell what was added.
+   */
+  onImportFile?: (bookCountBefore: number | null) => void;
+  /** #4962 — reopened after a file import: Your Book's count before it. */
+  importReturn?: { bookBefore: number | null } | null;
+  /** #4962 — called once `importReturn` has been read. */
+  onImportReturnHandled?: () => void;
+  /** #4962 — "Go to People" on the nobody-to-send-to card. */
+  onGoToPeople?: () => void;
 }
 
 interface OrderJoinRow {
@@ -166,6 +193,148 @@ interface ExistingAudienceRow {
   };
 }
 
+/** #4962 — the sheet's words (copy deck on the design page). */
+export const PICKER_TITLE = "Who gets this?";
+export const PICKER_SUBTITLE = "Tick as many as you like. Nobody gets it twice.";
+export const PICKER_PRIVACY = "You see names and totals. Contact details stay private.";
+export const PICKER_LOAD_ERROR = "Couldn’t load your groups. Check your connection and try again.";
+export const PICKER_OFFLINE = "You’re offline. Connect to load your groups.";
+export const PICKER_EMPTY_TITLE = "No one to send to yet";
+export const PICKER_EMPTY_BODY = "Add people to Your Book, or share your brand page so people can follow you.";
+export const ROW_COUNT_FAILED = "Couldn’t count right now";
+export const ROW_COUNTING = "Counting. Ready in a few minutes.";
+const SECTION_TITLE = { audience: "Your audience", groups: "Saved groups", events: "Past events" } as const;
+
+type SectionId = keyof typeof SECTION_TITLE;
+
+/** How a row's count slot reads. */
+type CountSlot =
+  | { kind: "count"; people: number }
+  | { kind: "spinner" }
+  | { kind: "retry"; onRetry: () => void }
+  | { kind: "none" };
+
+/** One row of the multi-pick sheet: what it says and whether it can be ticked. */
+export interface PickerRow {
+  key: string;
+  section: SectionId;
+  name: string;
+  line: string;
+  slot: CountSlot;
+  /** The option handed back on Done; null for a row that cannot be picked at all. */
+  option: AudienceOption | null;
+  pickable: boolean;
+}
+
+const peopleText = (n: number): string => (n === 1 ? "1 person" : `${n.toLocaleString("en-GB")} people`);
+
+const METHOD_NOUN: Record<BlastChannel, string> = { email: "emails", sms: "texts", push: "app messages" };
+const METHOD_PICK: Record<BlastChannel, string> = { email: "Email", sms: "Text", push: "Push" };
+
+/** "Can't get texts yet. Pick Email or Push." for a group a ticked method cannot reach. */
+export function methodBlockedLine(channels: readonly BlastChannel[]): string {
+  if (channels.length !== 1) return "Can’t get these methods yet.";
+  const [only] = channels;
+  const others = (["email", "sms", "push"] as const).filter((c) => c !== only).map((c) => METHOD_PICK[c]);
+  return `Can’t get ${METHOD_NOUN[only]} yet. Pick ${others.join(" or ")}.`;
+}
+
+/**
+ * #4962 — the circle rows' state, pure. Followers count is everyone who follows
+ * (the server's follower total, falling back to the reach count); Friends of
+ * your followers is the extended circle, which is on by default now.
+ */
+export function circleRow(input: {
+  ring: "followers" | "extended";
+  state: CircleAudienceRingState | undefined;
+  followersTotal: number | null;
+  followersZero: boolean;
+  brandName: string | null;
+  channels: readonly BlastChannel[];
+  onRetry?: () => void;
+}): Omit<PickerRow, "key" | "section" | "option"> {
+  const name = input.ring === "followers" ? "Followers" : "Friends of your followers";
+  const normalLine = input.ring === "followers"
+    ? `Follow ${input.brandName ?? "your brand"} on Mingla`
+    : "Their friends and people they go out with";
+  const s = input.state;
+  const reason = s?.reasonCode ?? null;
+  if (s === undefined || s.state === "loading") {
+    return { name, line: normalLine, slot: { kind: "spinner" }, pickable: false };
+  }
+  if (s.state === "unavailable") {
+    if (reason === "refresh_pending" || reason === "freshness_expired") {
+      return { name, line: ROW_COUNTING, slot: { kind: "spinner" }, pickable: false };
+    }
+    if (reason === "rollout_disabled" || reason === "controls_not_live") {
+      return { name, line: "Not available yet", slot: { kind: "none" }, pickable: false };
+    }
+    return {
+      name,
+      line: ROW_COUNT_FAILED,
+      slot: input.onRetry ? { kind: "retry", onRetry: input.onRetry } : { kind: "none" },
+      pickable: false,
+    };
+  }
+  const count = input.ring === "followers"
+    ? Math.max(input.followersTotal ?? 0, s.count ?? 0)
+    : (s.count ?? 0);
+  if (count === 0) {
+    const line = input.ring === "followers"
+      ? "No followers yet"
+      : input.followersZero ? "Starts when people follow you" : "This grows as more people follow you";
+    return { name, line, slot: { kind: "count", people: 0 }, pickable: false };
+  }
+  if (!s.enabled) {
+    return { name, line: methodBlockedLine(input.channels), slot: { kind: "count", people: count }, pickable: false };
+  }
+  return { name, line: normalLine, slot: { kind: "count", people: count }, pickable: true };
+}
+
+/** Sheet colours for the Host theme (#4962 handoff §4): dark is today's app, light is paperUi. */
+function sheetPalette(theme: HostTheme) {
+  const android = Platform.OS === "android";
+  if (theme.scheme === "light") {
+    return {
+      panel: color.paperUi.canvas as string | undefined,
+      row: color.paperUi.card,
+      rowLine: color.paperUi.line,
+      rowOn: color.paperUi.card,
+      rowOnLine: color.paperUi.text1,
+      text1: color.paperUi.text1,
+      text2: color.paperUi.text2,
+      text3: color.paperUi.text3,
+      outline: color.paperUi.text3,
+      tickOn: color.paperUi.text1,
+      tickMark: color.paperUi.card,
+      primary: color.paperUi.text1,
+      onPrimary: color.paperUi.card,
+      quiet: color.paperUi.card,
+      hairline: color.paperUi.line,
+      errorFill: color.paperUi.dangerFill,
+    };
+  }
+  return {
+    panel: undefined as string | undefined,
+    row: android ? color.card : color.fill.inset,
+    rowLine: android ? color.lineStrong : color.line,
+    rowOn: android ? color.card : color.fill.tabOn,
+    rowOnLine: color.paper,
+    text1: color.text1,
+    text2: color.text2,
+    text3: color.text3,
+    outline: color.controlOutline,
+    tickOn: color.paper,
+    tickMark: color.textOnSelected,
+    primary: color.paper,
+    onPrimary: color.ink,
+    quiet: android ? color.card : color.fill.inset,
+    hairline: color.line,
+    errorFill: color.errorTint,
+  };
+}
+type SheetPalette = ReturnType<typeof sheetPalette>;
+
 export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   visible,
   brandId,
@@ -181,40 +350,55 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   onRetryCircleReach,
   multiSelect,
   eventAudiencesAllowed,
+  sendChannels,
+  canImport,
+  onImportFile,
+  importReturn,
+  onImportReturnHandled,
+  onGoToPeople,
 }) => {
   const isMulti = multiSelect !== undefined;
+  const theme = useHostTheme();
+  const pal = useMemo(() => sheetPalette(theme), [theme]);
+  const online = useShareNetworkState();
+  const phoneContacts = useCanUsePhoneContacts();
+  const reduceMotion = useReducedMotionNative();
+  const { isWideDesktop } = useResponsiveLayout();
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const [peopleCount, setPeopleCount] = useState<PickerCountState>({ state: "none" });
-  const [followerTruth, setFollowerTruth] = useState<{
-    total: number | null;
-    alsoInBook: number | null;
-  }>({ total: null, alsoInBook: null });
+  const lastCount = useRef<number | null>(null);
+  const [followersTotal, setFollowersTotal] = useState<number | null>(null);
   const multiKeys = multiSelect?.selectedKeys;
+  const [reloadKey, setReloadKey] = useState(0);
+  const softReload = useRef(false);
+  const [contactsOpen, setContactsOpen] = useState(false);
+  const [bookTotal, setBookTotal] = useState<number | null>(null);
 
   // A fresh pick each time the sheet opens, from what the composer holds.
   useEffect(() => {
-    if (visible && multiKeys !== undefined) setPicked(new Set(multiKeys));
+    if (visible && multiKeys !== undefined) {
+      setPicked(new Set(multiKeys));
+      lastCount.current = null;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open
   }, [visible]);
 
-  // The follower truth behind "{n} followers · also in Your Book".
+  // Everyone who follows the brand (the Followers row's count), Book people included.
   useEffect(() => {
     if (!visible || !isMulti || brandId === null || actorId == null) return;
     let cancelled = false;
     void getCombinedAudienceSummary({ actor_id: actorId, brand_id: brandId, sources: [] })
       .then((summary) => {
-        if (!cancelled) {
-          setFollowerTruth({ total: summary.followersTotal, alsoInBook: summary.followersAlsoInBook });
-        }
+        if (!cancelled) setFollowersTotal(summary.followersTotal);
       })
       .catch(() => {
-        // The row keeps today's reach line; the review still shows server totals.
-        if (!cancelled) setFollowerTruth({ total: null, alsoInBook: null });
+        // The row keeps the circle's own count; Done still asks the server.
+        if (!cancelled) setFollowersTotal(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, isMulti, brandId, actorId]);
+  }, [visible, isMulti, brandId, actorId, reloadKey]);
 
   const [options, setOptions] = useState<AudienceOption[] | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -224,7 +408,9 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   useEffect(() => {
     if (!visible || brandId === null) return;
     let cancelled = false;
-    setIsLoading(true);
+    const soft = softReload.current;
+    softReload.current = false;
+    if (!soft) setIsLoading(true);
     setErrorMessage(null);
     (async () => {
       try {
@@ -240,20 +426,15 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
             });
             setBookError(null);
           } catch {
-            setBookError(
-              "Your Book is unavailable. Retry to load its people count.",
-            );
+            setBookError(ROW_COUNT_FAILED);
           }
         }
         // #4596 — every event's audience comes from the server's one owner:
         // paid buyers plus going RSVP guests, de-duplicated.
-        // Signed out (no actor) there is no host to ask for; the composer
-        // always passes one.
         const eventAudiences = actorId == null || eventAudiencesAllowed === false
           ? []
           : await listEventAudiences({ actor_id: actorId, brand_id: brandId });
-        // 1) Pull paid orders for this brand (the brand rollup row only).
-        //    Same join shape as the audience service uses — RLS-gated.
+        // Paid orders for this brand (the brand rollup row only). RLS-gated.
         const { data: orderData, error: orderErr } = await supabase
           .from("orders")
           .select("event_id, events!inner ( id, title, brand_id )")
@@ -261,9 +442,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
           .eq("events.brand_id", brandId);
         if (orderErr) throw orderErr;
 
-        // 2) Pull any pre-existing marketing_audiences rows for this brand
-        //    so we can attach existing_audience_id to options the operator
-        //    has used before.
+        // Pre-existing marketing_audiences rows, to reuse their ids.
         const { data: existingAudiences, error: audErr } = await supabase
           .from("marketing_audiences")
           .select("id, query_definition")
@@ -275,35 +454,22 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
         const orders = (orderData ?? []) as unknown as OrderJoinRow[];
         const audiences = (existingAudiences ??
           []) as unknown as ExistingAudienceRow[];
-
-        // Aggregate: total brand buyers (the rollup row's count).
         const brandBuyerCount = orders.length;
 
-        // Look up existing audience ids by kind+target.
         let existingBrandAudienceId: string | null = null;
         const existingEventAudienceIds = new Map<string, string>();
-        for (const a of audiences) {
-          if (
-            a.query_definition.kind === "brand_buyers" &&
-            a.query_definition.brand_id === brandId
-          ) {
-            existingBrandAudienceId = a.id;
-          } else if (
-            a.query_definition.kind === "event_buyers" &&
-            typeof a.query_definition.event_id === "string"
-          ) {
-            existingEventAudienceIds.set(a.query_definition.event_id, a.id);
-          }
-        }
-
         const existingCircleAudienceIds = new Map<string, string>();
         for (const a of audiences) {
-          if (
-            (a.query_definition.kind === "brand_followers" ||
-              a.query_definition.kind === "brand_circle_extended") &&
+          const kind = a.query_definition.kind;
+          if (kind === "brand_buyers" && a.query_definition.brand_id === brandId) {
+            existingBrandAudienceId = a.id;
+          } else if (kind === "event_buyers" && typeof a.query_definition.event_id === "string") {
+            existingEventAudienceIds.set(a.query_definition.event_id, a.id);
+          } else if (
+            (kind === "brand_followers" || kind === "brand_circle_extended") &&
             a.query_definition.brand_id === brandId
           ) {
-            existingCircleAudienceIds.set(a.query_definition.kind, a.id);
+            existingCircleAudienceIds.set(kind, a.id);
           }
         }
 
@@ -320,49 +486,24 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
                   existing_audience_id: book.audienceId,
                 },
               ];
+        setBookTotal(book?.activeBookTotal ?? null);
         if (circleAudienceEnabled === true) {
-          const followerReady = circleReach?.followers.state === "ready";
-          const extendedReady = circleReach?.extended.state === "ready";
           built.push(
             {
               key: `followers:${brandId}`,
               name: "Followers",
               kind: "brand_followers",
               target_id: brandId,
-              buyer_count: circleReach?.followers.count ?? 0,
-              existing_audience_id:
-                existingCircleAudienceIds.get("brand_followers") ?? null,
-              disabled:
-                !followerReady || circleReach?.followers.enabled !== true ||
-                (circleReach?.followers.count ?? 0) === 0,
-              // Set from the follower truth when the row renders (#4273).
-              status_label: followerReady
-                ? (circleReach?.followers.count ?? 0) === 0
-                  ? "No followers yet"
-                  : circleReach?.followers.enabled === true
-                    ? undefined
-                  : "Messaging is not available for this channel yet."
-                : circleReach?.followers.reason ?? "Checking current reach…",
-              privacy_label: "Names only",
-              show_count: followerReady,
+              buyer_count: 0,
+              existing_audience_id: existingCircleAudienceIds.get("brand_followers") ?? null,
             },
             {
               key: `extended:${brandId}`,
-              name: "Friends of followers",
+              name: "Friends of your followers",
               kind: "brand_circle_extended",
               target_id: brandId,
-              buyer_count: circleReach?.extended.count ?? 0,
-              existing_audience_id:
-                existingCircleAudienceIds.get("brand_circle_extended") ?? null,
-              disabled: !extendedReady || circleReach?.extended.enabled !== true,
-              status_label: extendedReady
-                ? circleReach?.extended.enabled === true
-                  ? undefined
-                  : "Messaging is not available for this channel yet."
-                : circleReach?.extended.reason ??
-                  "Not available until people can control extended brand reach in Mingla.",
-              privacy_label: "Consent controlled",
-              show_count: extendedReady,
+              buyer_count: 0,
+              existing_audience_id: existingCircleAudienceIds.get("brand_circle_extended") ?? null,
             },
           );
         }
@@ -375,7 +516,6 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
           existing_audience_id: group.groupId,
         })));
 
-        // Brand-buyers option (only when the brand has ≥1 paid order).
         if (brandBuyerCount > 0) {
           built.push({
             key: `brand:${brandId}`,
@@ -426,9 +566,8 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
         });
 
         // #4764 C6 — "Invited to {event}" rows (combined lane only). They are
-        // extra rows, never the picker itself: a server without the reader
-        // yet, a refusal, or a throw before the call even starts leaves them
-        // out and the rest of the picker still shows. Logged, not hidden.
+        // extra rows, never the picker itself: a refusal or a throw leaves
+        // them out and the rest of the picker still shows. Logged, not hidden.
         let inviteeOptions: AudienceOption[] = [];
         if (actorId != null && eventAudiencesAllowed !== false && bookBlastEnabled === true) {
           try {
@@ -464,59 +603,115 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
     bookBlastEnabled,
     manualGroupsEnabled,
     circleAudienceEnabled,
-    circleReach,
     eventAudiencesAllowed,
+    reloadKey,
   ]);
 
-  /**
-   * #4273 — a row's final state in the tick-box sheet. The server's follower
-   * truth turns "No followers yet" into "{n} followers · also in Your Book", and
-   * an empty group says why it is empty instead of offering a tick that adds no one.
-   */
-  const withEmptyStates = (option: AudienceOption): AudienceOption => {
-    if (!isMulti) return option;
-    if (option.kind === "brand_followers") {
-      const truth = circleReach?.followers.state === "ready" && circleReach.followers.enabled
-        ? followerRowStatus({
-            reachCount: option.buyer_count,
-            followersTotal: followerTruth.total,
-            followersAlsoInBook: followerTruth.alsoInBook,
-          })
-        : null;
-      return truth === null
-        ? option
-        : { ...option, count_label: truth.countLabel, status_label: undefined, disabled: !truth.pickable };
-    }
-    if (option.kind === "brand_circle_extended") {
-      return circleReach?.extended.state === "ready" && circleReach.extended.enabled && option.buyer_count === 0
-        ? { ...option, disabled: true, count_label: "0 so far · grows as guests opt in", status_label: undefined }
-        : option;
-    }
-    if (option.kind === "manual_group" && option.buyer_count === 0) {
-      return { ...option, disabled: true, status_label: "No one in this group yet" };
-    }
-    if (option.kind === "all_brand_people" && option.buyer_count === 0) {
-      return { ...option, disabled: true };
-    }
-    // #4596 — an event whose going guests all wait on a duplicate check adds
-    // no one yet; the row says why instead of offering an empty tick.
-    if (option.kind === "event_buyers" && option.buyer_count === 0) {
-      return { ...option, disabled: true };
-    }
-    return option;
+  const retryAll = (): void => {
+    onRetryCircleReach?.();
+    setReloadKey((key) => key + 1);
   };
 
-  // #4273 — a tick on a row that has since gone unavailable (a group emptied, reach
-  // went stale) is not picked: it adds no one to the count and is not handed back.
-  // It stays in `picked`, so the row is ticked again if it comes back.
-  const liveOptions = (options ?? [])
-    .map(withEmptyStates)
-    .filter((option) => option.disabled !== true);
-  const liveKeys = new Set(liveOptions.map(sourceKeyForOption));
+  // ── Multi-pick rows ────────────────────────────────────────────────────────
+  const channels = sendChannels ?? ["email"];
+  const followersZero = circleReach?.followers.state === "ready" &&
+    Math.max(followersTotal ?? 0, circleReach.followers.count ?? 0) === 0;
+  const rows: PickerRow[] = useMemo(() => {
+    if (!isMulti) return [];
+    const list = options ?? [];
+    const out: PickerRow[] = [];
+    const bookOption = list.find((o) => o.kind === "all_brand_people");
+    if (bookBlastEnabled === true && (bookOption !== undefined || bookError !== null)) {
+      if (bookOption === undefined) {
+        out.push({
+          key: "book",
+          section: "audience",
+          name: "Your Book",
+          line: ROW_COUNT_FAILED,
+          slot: { kind: "retry", onRetry: () => { softReload.current = true; setReloadKey((k) => k + 1); } },
+          option: null,
+          pickable: false,
+        });
+      } else {
+        const n = bookOption.buyer_count;
+        out.push({
+          key: "book",
+          section: "audience",
+          name: "Your Book",
+          line: n === 0 ? "No one yet. Add people on the People tab." : "Bought, RSVP’d or added by you",
+          slot: { kind: "count", people: n },
+          option: bookOption,
+          pickable: n > 0,
+        });
+      }
+    }
+    for (const ring of ["followers", "extended"] as const) {
+      const option = list.find((o) => o.kind === (ring === "followers" ? "brand_followers" : "brand_circle_extended"));
+      if (option === undefined) continue;
+      const shaped = circleRow({
+        ring,
+        state: circleReach?.[ring],
+        followersTotal,
+        followersZero,
+        brandName,
+        channels,
+        onRetry: onRetryCircleReach,
+      });
+      const count = shaped.slot.kind === "count" ? shaped.slot.people : 0;
+      out.push({
+        key: ring,
+        section: "audience",
+        ...shaped,
+        option: { ...option, buyer_count: count },
+      });
+    }
+    const groups = list.filter((o) => o.kind === "manual_group").sort((a, b) => a.name.localeCompare(b.name));
+    for (const option of groups) {
+      out.push({
+        key: sourceKeyForOption(option),
+        section: "groups",
+        name: option.name,
+        line: option.buyer_count === 0 ? "No one in this group yet" : "Saved group",
+        slot: { kind: "count", people: option.buyer_count },
+        option,
+        pickable: option.buyer_count > 0,
+      });
+    }
+    const pastEvents = [
+      ...list.filter((o) => o.kind === "event_buyers"),
+      ...list.filter((o) => o.kind === "event_invitees"),
+      ...list.filter((o) => o.kind === "brand_buyers"),
+    ];
+    for (const option of pastEvents) {
+      const base = option.kind === "brand_buyers"
+        ? "Everyone who has bought"
+        : option.kind === "event_invitees"
+          ? "Invited by you · This event only"
+          : option.event !== undefined ? eventPickerLine(option.event.shape) : "Bought tickets";
+      // #4828 — "{n} new guests are still being added." stays on the row.
+      const line = option.status_label ? `${base}. ${option.status_label}` : base;
+      out.push({
+        key: sourceKeyForOption(option),
+        section: "events",
+        name: option.name,
+        line,
+        slot: { kind: "count", people: option.buyer_count },
+        option,
+        pickable: option.buyer_count > 0,
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- channels stands for sendChannels
+  }, [isMulti, options, bookBlastEnabled, bookError, circleReach, followersTotal, followersZero, brandName, (sendChannels ?? []).join("|"), onRetryCircleReach]);
+
+  // #4273 — a tick on a row that has since gone unavailable is not picked: it adds
+  // no one to the count and is not handed back. It stays in `picked`, so the row
+  // is ticked again if it comes back.
+  const liveRows = rows.filter((row) => row.pickable && row.option !== null);
+  const liveKeys = new Set(liveRows.map((row) => row.key));
   const livePicked = [...picked].filter((key) => liveKeys.has(key));
-  // A row still checking its reach may yet come back: the count waits for it.
-  const pickedRowLoading = (picked.has("followers") && circleReach?.followers.state === "loading") ||
-    (picked.has("extended") && circleReach?.extended.state === "loading");
+  // A picked row still counting may yet come back: the count waits for it.
+  const pickedRowLoading = rows.some((row) => picked.has(row.key) && row.slot.kind === "spinner");
   const countWaiting = options === null || isLoading || pickedRowLoading;
 
   // "Done · {n} people" is the server's de-duplicated total, never a sum of rows.
@@ -524,7 +719,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   useEffect(() => {
     if (!visible || !isMulti) return;
     if (countWaiting) {
-      setPeopleCount({ state: picked.size === 0 ? "none" : "counting" });
+      setPeopleCount(picked.size === 0 ? { state: "none" } : { state: "counting", last: lastCount.current });
       return;
     }
     if (livePicked.length === 0) {
@@ -536,11 +731,13 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
       return;
     }
     let cancelled = false;
-    setPeopleCount({ state: "counting" });
+    setPeopleCount({ state: "counting", last: lastCount.current });
     const timer = setTimeout(() => {
       void getCombinedAudienceSummary({ actor_id: actorId, brand_id: brandId, sources: livePicked })
         .then((summary) => {
-          if (!cancelled) setPeopleCount({ state: "ready", people: summary.peopleCount });
+          if (cancelled) return;
+          lastCount.current = summary.peopleCount;
+          setPeopleCount({ state: "ready", people: summary.peopleCount });
         })
         .catch(() => {
           if (!cancelled) setPeopleCount({ state: "unavailable" });
@@ -553,7 +750,36 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- pickedKey stands for livePicked
   }, [visible, isMulti, pickedKey, brandId, actorId, countWaiting]);
 
+  // The settled total is announced once it lands (Android reads the live region).
+  const announced = useRef(0);
+  useEffect(() => {
+    if (!visible || peopleCount.state !== "ready" || Platform.OS !== "ios") return;
+    const now = Date.now();
+    if (now - announced.current < 1000) return;
+    announced.current = now;
+    AccessibilityInfo.announceForAccessibility(pickerDoneLabel(peopleCount));
+  }, [visible, peopleCount]);
+
+  // #4962 — back from a file import: tick Your Book for the people it added.
+  const importHandled = useRef(false);
+  useEffect(() => {
+    if (!visible || importReturn == null) {
+      importHandled.current = false;
+      return;
+    }
+    if (importHandled.current || isLoading || options === null || bookTotal === null) return;
+    importHandled.current = true;
+    const added = importReturn.bookBefore === null ? 0 : bookTotal - importReturn.bookBefore;
+    if (added > 0) {
+      setPicked((current) => new Set([...current, "book"]));
+      showAddedToast(added);
+    }
+    onImportReturnHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the reload settles
+  }, [visible, importReturn, isLoading, options, bookTotal]);
+
   const togglePicked = (key: string): void => {
+    if (Platform.OS !== "web") HapticFeedback.buttonPress();
     setPicked((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
@@ -562,61 +788,95 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
     });
   };
 
-  const renderOption = (rawOption: AudienceOption): React.ReactElement => {
-    const option = withEmptyStates(rawOption);
-    const optionKey = sourceKeyForOption(option);
-    const isSelected = isMulti
-      ? picked.has(optionKey) && option.disabled !== true
-      : option.existing_audience_id !== null && option.existing_audience_id === selectedAudienceId;
-    const peopleAudience = option.kind === "manual_group" || option.kind === "all_brand_people" || option.kind === "brand_followers" || option.kind === "brand_circle_extended";
-    const Icon = option.kind === "all_brand_people"
-      ? BookOpen
-      : option.kind === "brand_followers"
-        ? Radio
-        : option.kind === "brand_circle_extended"
-          ? Network
-          : option.kind === "manual_group"
-            ? UsersRound
-            : ShoppingBag;
-    const audienceMeaning = option.kind === "all_brand_people"
-      ? "Owned by your brand"
-      : option.kind === "brand_followers" || option.kind === "brand_circle_extended"
-        ? "Mingla reach"
-        : option.kind === "manual_group"
-          ? "Saved group"
-          : option.event !== undefined
-            ? eventRowMeaning(option.event.shape)
-            : "Automatic buyer group";
-    const countLabel = option.count_label ?? `${option.buyer_count} ${peopleAudience ? (option.buyer_count === 1 ? "person" : "people") : (option.buyer_count === 1 ? "buyer" : "buyers")}`;
-    const showCount = option.show_count !== false;
-    const spokenMeta = [showCount || option.count_label !== undefined ? countLabel : null, option.status_label]
-      .filter(Boolean)
-      .join(". ");
-    return <Pressable key={option.key} disabled={option.disabled} onPress={() => {
-        if (isMulti) { togglePicked(optionKey); return; }
-        onSelect(option); onClose();
-      }} accessibilityRole={isMulti ? "checkbox" : "button"}
-      accessibilityLabel={`Pick audience ${option.name}. ${spokenMeta}. ${audienceMeaning}.${option.privacy_label ? ` ${option.privacy_label}.` : ""}${option.disabled ? " Unavailable." : ""}`}
-      accessibilityState={isMulti
-        ? { checked: isSelected, disabled: option.disabled === true }
-        : { selected: isSelected, disabled: option.disabled === true }} style={({ pressed }) => [styles.row, isSelected ? styles.rowSelected : null, option.disabled ? styles.rowDisabled : null, pressed ? styles.rowPressed : null]}>
-      {isMulti ? <TickBox on={isSelected} /> : null}
-      <View style={styles.rowIcon}><Icon size={20} color={color.text1} strokeWidth={2} /></View>
-      <View style={styles.rowCopy}>
-        <View style={styles.rowTitleLine}>
-          <Text style={styles.rowName} numberOfLines={1}>{option.name}</Text>
-          {option.privacy_label ? <Text style={styles.privacyPill}>{option.privacy_label}</Text> : null}
-        </View>
-        {showCount || option.count_label !== undefined ? (
-          <Text style={styles.rowMeta}>{option.kind === "all_brand_people" && option.buyer_count === 0 ? "No saved people yet" : countLabel}</Text>
-        ) : null}
-        {option.status_label ? <Text style={styles.rowStatus}>{option.status_label}</Text> : null}
-      </View>
-      {isSelected && !isMulti ? <Check size={20} color={color.text1} strokeWidth={2.5} /> : null}
-    </Pressable>;
+  const allPicked = liveRows.length > 0 && liveRows.every((row) => picked.has(row.key));
+  const toggleAll = (): void => {
+    if (Platform.OS !== "web") HapticFeedback.buttonPress();
+    setPicked(allPicked ? new Set() : new Set(liveRows.map((row) => row.key)));
+  };
+  const handleDone = (): void => {
+    if (multiSelect === undefined) return;
+    multiSelect.onDone(
+      liveRows.filter((row) => picked.has(row.key)).map((row) => row.option as AudienceOption),
+    );
+    onClose();
   };
 
-  const renderLegacyOption = (option: AudienceOption): React.ReactElement => {
+  // ── Import into Your Book ─────────────────────────────────────────────────
+  const fileImport = onImportFile !== undefined;
+  const importVia: "phone" | "file" | null = canImport !== true
+    ? null
+    : phoneContacts ? "phone" : fileImport ? "file" : null;
+  const startImport = (): void => {
+    if (importVia === "phone") setContactsOpen(true);
+    else if (importVia === "file") onImportFile?.(bookTotal);
+  };
+  function showAddedToast(n: number): void {
+    const id = nextToastEntryId();
+    useToastStore.getState().upsert({
+      id,
+      kind: "success",
+      message: addedAndSelectedBanner(n),
+      onDismiss: () => useToastStore.getState().remove(id),
+    });
+  }
+  const onContactsAdded = (result: { brandPersonIds: string[] }): void => {
+    setContactsOpen(false);
+    const n = result.brandPersonIds.length;
+    if (n === 0) return;
+    setPicked((current) => new Set([...current, "book"]));
+    softReload.current = true;
+    setReloadKey((key) => key + 1);
+    showAddedToast(n);
+  };
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  // SC-13 deliberately does not render the intermediate rework copy
+  // "Choose Your Book or an Automatic buyer group." while the feature is OFF;
+  // OFF preserves the exact origin/main copy and row semantics below.
+  if (!isMulti) {
+    return (
+      <Sheet visible={visible} onClose={onClose} snapPoint="half">
+        <View style={styles.host}>
+          <Text style={styles.title}>Pick an audience</Text>
+          <Text style={styles.subtitle}>
+            {manualGroupsEnabled === true
+              ? "Choose Your Book, a Manual group, or an Automatic buyer group."
+              : "Your Book shows active saved people; buyer lists come from paid orders."}
+          </Text>
+          {isLoading ? (
+            <View accessibilityLabel="Loading audiences" style={styles.skeletonList}>
+              {[0, 1, 2, 3].map((key) => (
+                <Skeleton key={key} width="100%" height={64} radius="lg" />
+              ))}
+            </View>
+          ) : errorMessage !== null ? (
+            <Text style={styles.errorText}>{errorMessage}</Text>
+          ) : options === null || options.length === 0 ? (
+            <View style={styles.emptyHost}>
+              <Text style={styles.emptyText}>
+                No audiences yet. Add people to Your Book or receive a paid order.
+              </Text>
+            </View>
+          ) : (
+            <ScrollView style={[styles.list, styles.legacyList]} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+              {manualGroupsEnabled === true ? [
+                { title: "Your Book", data: options.filter((option) => option.kind === "all_brand_people") },
+                { title: "Manual groups", data: options.filter((option) => option.kind === "manual_group") },
+                { title: "Automatic groups", data: options.filter((option) => option.kind === "brand_buyers" || option.kind === "event_buyers" || option.kind === "event_invitees") },
+              ].map((section) => (
+                <View key={section.title} style={styles.section}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>
+                  {section.data.length === 0 ? <Text style={styles.sectionEmpty}>None yet</Text> : section.data.map(renderLegacyOption)}
+                </View>
+              )) : options.map(renderLegacyOption)}
+            </ScrollView>
+          )}
+        </View>
+      </Sheet>
+    );
+  }
+
+  function renderLegacyOption(option: AudienceOption): React.ReactElement {
     const isSelected =
       option.existing_audience_id !== null &&
       option.existing_audience_id === selectedAudienceId;
@@ -653,176 +913,411 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
         ) : null}
       </Pressable>
     );
-  };
+  }
 
-  // #4273 — "Select all" means every group that has people.
-  const selectableOptions = liveOptions;
-  const allPicked = selectableOptions.length > 0 &&
-    selectableOptions.every((option) => picked.has(sourceKeyForOption(option)));
-  const toggleAll = (): void => {
-    setPicked(allPicked ? new Set() : new Set(selectableOptions.map(sourceKeyForOption)));
-  };
-  const handleDone = (): void => {
-    if (multiSelect === undefined) return;
-    multiSelect.onDone(
-      liveOptions.filter((option) => picked.has(sourceKeyForOption(option))),
+  // A soft reload (after an import) keeps the rows on screen; only a full load shows skeletons.
+  const loadingAll = isLoading;
+  const wholeError = !isLoading && errorMessage !== null;
+  const nobody = !isLoading && !wholeError && options !== null &&
+    rows.every((row) => row.slot.kind === "count" && row.slot.people === 0);
+  const blocked = loadingAll || wholeError || nobody;
+  const doneDisabled = blocked || peopleCount.state === "none" || peopleCount.state === "counting";
+  const recounting = peopleCount.state === "counting" && typeof peopleCount.last === "number";
+  const doneText = blocked ? "Pick at least one group" : pickerDoneLabel(peopleCount);
+  const importLabel = importVia === "phone" ? TILE_PHONE_ACTION : TILE_FILE_ACTION;
+
+  const renderRow = (row: PickerRow): React.ReactElement => {
+    const on = row.pickable && picked.has(row.key);
+    const countText = row.slot.kind === "count" ? peopleText(row.slot.people) : row.slot.kind === "spinner" ? "counting" : "";
+    const label = `${row.name}${countText ? `, ${countText}` : ""}. ${row.line}.`;
+    return (
+      <Pressable
+        key={row.key}
+        disabled={!row.pickable}
+        onPress={() => togglePicked(row.key)}
+        accessibilityRole="checkbox"
+        accessibilityLabel={label}
+        accessibilityState={{ checked: on, disabled: !row.pickable }}
+        testID={`audience-row-${row.key}`}
+        style={({ pressed }) => [
+          styles.row,
+          { backgroundColor: on ? pal.rowOn : pal.row, borderColor: on ? pal.rowOnLine : pal.rowLine },
+          on ? styles.rowOn : null,
+          pressed && row.pickable ? styles.rowPressed : null,
+        ]}
+      >
+        <TickBox on={on} disabled={!row.pickable} pal={pal} reduceMotion={reduceMotion} />
+        <View style={[styles.rowCopy, !row.pickable ? styles.dim : null]}>
+          <Text style={[styles.rowName, { color: pal.text1 }]} numberOfLines={2}>{row.name}</Text>
+          <Text style={[styles.rowLine, { color: pal.text2 }]} numberOfLines={2}>{row.line}</Text>
+        </View>
+        <View style={styles.countSlot}>
+          {row.slot.kind === "count" ? (
+            <Text style={[styles.count, { color: row.pickable ? pal.text1 : pal.text2 }]}>{peopleText(row.slot.people)}</Text>
+          ) : row.slot.kind === "spinner" ? (
+            <ActivityIndicator size="small" color={pal.text2} accessibilityLabel={`Counting ${row.name}`} />
+          ) : row.slot.kind === "retry" ? (
+            <SmallButton label="Try again" pal={pal} onPress={row.slot.onRetry} accessibilityLabel={`Try again for ${row.name}`} />
+          ) : null}
+        </View>
+      </Pressable>
     );
-    onClose();
   };
-  const doneDisabled = peopleCount.state === "none" || peopleCount.state === "counting";
 
-  // SC-13 deliberately does not render the intermediate rework copy
-  // "Choose Your Book or an Automatic buyer group." while the feature is OFF;
-  // OFF preserves the exact origin/main copy and row semantics below.
+  const renderBookEmptyCard = (): React.ReactElement => (
+    <View key="book-empty" testID="audience-book-empty" style={[styles.emptyCard, { backgroundColor: pal.row, borderColor: pal.rowLine }]}>
+      <Text style={[styles.rowName, { color: pal.text1 }]}>{importVia === "phone" ? TILE_PHONE_TITLE : TILE_FILE_TITLE}</Text>
+      <Text style={[styles.rowLine, { color: pal.text2 }]}>
+        {importVia === "phone" ? TILE_PHONE_BODY : importVia === "file" ? TILE_FILE_BODY : "No one yet. Add people on the People tab."}
+      </Text>
+      {importVia !== null ? (
+        <BigButton
+          label={importLabel}
+          pal={pal}
+          primary={importVia === "phone"}
+          onPress={startImport}
+          accessibilityLabel={`${importLabel} to Your Book`}
+          testID="audience-import-entry"
+        />
+      ) : null}
+    </View>
+  );
+
+  const sections = (Object.keys(SECTION_TITLE) as SectionId[]).map((section) => {
+    const data = rows.filter((row) => row.section === section);
+    if (data.length === 0) return null;
+    return (
+      <View key={section} style={styles.section}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: pal.text2 }]}>{SECTION_TITLE[section]}</Text>
+        <View style={styles.rows}>
+          {data.map((row) => {
+            if (row.key !== "book") return renderRow(row);
+            const empty = row.slot.kind === "count" && row.slot.people === 0;
+            if (empty && importVia !== null) return renderBookEmptyCard();
+            return (
+              <React.Fragment key="book">
+                {renderRow(row)}
+                {!empty && importVia !== null ? (
+                  <SmallButton
+                    label={importLabel}
+                    pal={pal}
+                    icon
+                    onPress={startImport}
+                    accessibilityLabel={`${importLabel} to Your Book`}
+                    testID="audience-import-entry"
+                    style={styles.importUnder}
+                  />
+                ) : null}
+              </React.Fragment>
+            );
+          })}
+        </View>
+      </View>
+    );
+  });
 
   return (
-    // #4273 — tick boxes need room: half a phone left the rows about 110pt.
-    <Sheet visible={visible} onClose={onClose} snapPoint={isMulti ? "full" : "half"}>
-      <View style={styles.host}>
-        <Text style={styles.title}>{circleAudienceEnabled === true ? "Choose who gets this" : "Pick an audience"}</Text>
-        <Text style={styles.subtitle}>
-          {circleAudienceEnabled === true
-            ? "Choose from your brand’s Book, its Mingla reach, or a saved group. Private contact details stay private."
-            : manualGroupsEnabled === true
-            ? "Choose Your Book, a Manual group, or an Automatic buyer group."
-            : "Your Book shows active saved people; buyer lists come from paid orders."}
-        </Text>
-        {bookError !== null ? (
-          <Text accessibilityRole="alert" style={styles.errorText}>
-            {bookError}
-          </Text>
-        ) : null}
-        {isLoading ? (
-          <View accessibilityLabel="Loading audiences" style={styles.skeletonList}>
-            {[0, 1, 2, 3].map((key) => (
-              <Skeleton key={key} width="100%" height={64} radius="lg" />
+    // #4273 — tick boxes need room: the full snap.
+    <Sheet visible={visible} onClose={onClose} snapPoint="full" panelBackground={pal.panel}>
+      <View style={styles.multiHost}>
+        <View style={styles.header}>
+          <View style={styles.headerCopy}>
+            <Text accessibilityRole="header" style={[styles.title, { color: pal.text1 }]}>{PICKER_TITLE}</Text>
+            {wholeError || nobody ? null : (
+              <Text style={[styles.subtitle, { color: pal.text2 }]} numberOfLines={2}>{PICKER_SUBTITLE}</Text>
+            )}
+          </View>
+          <SmallButton
+            label={allPicked ? "Clear all" : "Select all"}
+            pal={pal}
+            disabled={blocked || liveRows.length === 0}
+            onPress={toggleAll}
+            accessibilityLabel={allPicked ? "Clear all groups" : "Select all groups"}
+            testID="audience-picker-select-all"
+          />
+          {Platform.OS === "web" && isWideDesktop ? (
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={({ pressed }) => [styles.closeButton, { borderColor: pal.rowLine }, pressed ? styles.rowPressed : null]}
+            >
+              <Text style={[styles.closeGlyph, { color: pal.text1 }]}>×</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {loadingAll ? (
+          <View accessibilityLabel="Loading groups" style={styles.listPad}>
+            {[0, 1].map((block) => (
+              <View key={block} style={styles.section}>
+                <Skeleton width="40%" height={16} radius="sm" />
+                <View style={styles.rows}>
+                  {[0, 1, 2].map((key) => <Skeleton key={key} width="100%" height={64} radius="lg" />)}
+                </View>
+              </View>
             ))}
           </View>
-        ) : errorMessage !== null ? (
-          <Text style={styles.errorText}>{errorMessage}</Text>
-        ) : options === null || options.length === 0 ? (
-          <View style={styles.emptyHost}>
-            <Text style={styles.emptyText}>
-              No audiences yet. Add people to Your Book or receive a paid order.
-            </Text>
+        ) : wholeError ? (
+          <View style={styles.listPad}>
+            <View accessibilityRole="alert" style={[styles.errorBand, { backgroundColor: pal.errorFill }]}>
+              <Text style={[styles.errorBandText, { color: pal.text1 }]}>{online ? PICKER_LOAD_ERROR : PICKER_OFFLINE}</Text>
+              <SmallButton label="Try again" pal={pal} onPress={retryAll} />
+            </View>
+          </View>
+        ) : nobody ? (
+          <View style={styles.listPad}>
+            <View testID="audience-picker-nobody" style={[styles.emptyCard, styles.nobodyCard, { backgroundColor: pal.row, borderColor: pal.rowLine }]}>
+              <Text style={[styles.emptyTitle, { color: pal.text1 }]}>{PICKER_EMPTY_TITLE}</Text>
+              <Text style={[styles.rowLine, styles.centerText, { color: pal.text2 }]}>{PICKER_EMPTY_BODY}</Text>
+              {importVia !== null ? (
+                <BigButton label={importLabel} pal={pal} primary onPress={startImport} accessibilityLabel={`${importLabel} to Your Book`} testID="audience-import-entry" />
+              ) : null}
+              {onGoToPeople !== undefined ? (
+                <BigButton label="Go to People" pal={pal} ghost onPress={() => { onClose(); onGoToPeople(); }} />
+              ) : null}
+            </View>
           </View>
         ) : (
           <ScrollView
             style={styles.list}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={styles.listPad}
             keyboardShouldPersistTaps="handled"
           >
-            {isMulti ? (
-              <Pressable
-                onPress={toggleAll}
-                disabled={selectableOptions.length === 0}
-                accessibilityRole="checkbox"
-                accessibilityLabel="Select all. Every group that has people."
-                accessibilityState={{ checked: allPicked, disabled: selectableOptions.length === 0 }}
-                testID="audience-picker-select-all"
-                style={({ pressed }) => [styles.row, allPicked ? styles.rowSelected : null, pressed ? styles.rowPressed : null]}
-              >
-                <TickBox on={allPicked} />
-                <View style={styles.rowCopy}>
-                  <Text style={styles.rowName}>Select all</Text>
-                  <Text style={styles.rowMeta}>Every group that has people</Text>
-                </View>
-              </Pressable>
-            ) : null}
-            {circleAudienceEnabled === true ? [
-              { title: "Your brand", data: options.filter((option) => option.kind === "all_brand_people") },
-              { title: "Mingla reach", data: options.filter((option) => option.kind === "brand_followers" || option.kind === "brand_circle_extended") },
-              { title: "Groups", data: options.filter((option) => option.kind === "manual_group") },
-              { title: "Automatic", data: options.filter((option) => option.kind === "brand_buyers" || option.kind === "event_buyers" || option.kind === "event_invitees") },
-            ].map((section) => (
-              <View key={section.title} style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>
-                {section.data.length === 0 ? <Text style={styles.sectionEmpty}>None yet</Text> : section.data.map(renderOption)}
-                {section.title === "Mingla reach" &&
-                    circleReach?.followers.state === "unavailable" &&
-                    onRetryCircleReach !== undefined ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Retry follower reach"
-                    onPress={onRetryCircleReach}
-                    style={({ pressed }) => [styles.retryButton, pressed ? styles.rowPressed : null]}
-                  >
-                    <Text style={styles.retryLabel}>Retry</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            )) : manualGroupsEnabled === true ? [
-              { title: "Your Book", data: options.filter((option) => option.kind === "all_brand_people") },
-              { title: "Manual groups", data: options.filter((option) => option.kind === "manual_group") },
-              { title: "Automatic groups", data: options.filter((option) => option.kind === "brand_buyers" || option.kind === "event_buyers" || option.kind === "event_invitees") },
-            ].map((section) => (
-              <View key={section.title} style={styles.section}>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>{section.title}</Text>
-                {section.data.length === 0 ? <Text style={styles.sectionEmpty}>None yet</Text> : section.data.map(renderOption)}
-              </View>
-            )) : options.map(renderLegacyOption)}
+            {sections}
           </ScrollView>
         )}
-        {circleAudienceEnabled === true ? (
-          <Text style={styles.privacyNote}>
-            Mingla keeps follower contact details hidden. You see names and reach totals only.
-          </Text>
-        ) : null}
-        {isMulti ? (
+        <View style={[styles.footer, { borderTopColor: pal.hairline }, isWideDesktop && Platform.OS === "web" ? styles.footerWide : null]}>
+          <View style={styles.privacy}>
+            <Lock size={14} color={pal.text2} strokeWidth={2} />
+            <Text style={[styles.privacyText, { color: pal.text2 }]}>{PICKER_PRIVACY}</Text>
+          </View>
           <Pressable
             onPress={handleDone}
             disabled={doneDisabled}
             accessibilityRole="button"
-            accessibilityLabel={pickerDoneLabel(peopleCount)}
+            accessibilityLabel={doneText}
             accessibilityState={{ disabled: doneDisabled }}
+            accessibilityLiveRegion="polite"
             testID="audience-picker-done"
             style={({ pressed }) => [
               styles.doneButton,
-              doneDisabled ? styles.doneButtonDisabled : null,
+              isWideDesktop && Platform.OS === "web" ? styles.doneWide : null,
+              doneDisabled && !recounting
+                ? { backgroundColor: pal.quiet, borderWidth: StyleSheet.hairlineWidth, borderColor: pal.hairline }
+                : { backgroundColor: pal.primary },
+              recounting ? styles.doneWaiting : null,
               pressed && !doneDisabled ? styles.rowPressed : null,
             ]}
           >
-            <Text style={[styles.doneLabel, doneDisabled ? styles.doneLabelDisabled : null]}>
-              {pickerDoneLabel(peopleCount)}
+            <Text numberOfLines={1} style={[styles.doneLabel, { color: doneDisabled && !recounting ? pal.text3 : pal.onPrimary }]}>
+              {doneText}
             </Text>
           </Pressable>
+        </View>
+        {brandId !== null && brandName !== null && importVia === "phone" ? (
+          <LazyPhoneContactsFlow
+            visible={contactsOpen}
+            brandId={brandId}
+            brandName={brandName}
+            mode="book"
+            event={null}
+            onClose={() => setContactsOpen(false)}
+            onAdded={onContactsAdded}
+            onImportFile={fileImport ? () => { setContactsOpen(false); onImportFile?.(bookTotal); } : undefined}
+          />
         ) : null}
       </View>
     </Sheet>
   );
 };
 
-const TickBox: React.FC<{ on: boolean }> = ({ on }) => (
-  <View style={[styles.tickBox, on ? styles.tickBoxOn : null]}>
-    {on ? <Check size={14} color={color.ink} strokeWidth={3} /> : null}
-  </View>
+/** The tick: 22pt box; on = filled with a check. Scales in on tap (reduced motion: instant). */
+const TickBox: React.FC<{ on: boolean; disabled: boolean; pal: SheetPalette; reduceMotion: boolean }> = ({ on, disabled, pal, reduceMotion }) => {
+  const scale = useRef(new Animated.Value(1)).current;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (reduceMotion) return;
+    scale.setValue(0.9);
+    Animated.spring(scale, { toValue: 1, useNativeDriver: Platform.OS !== "web", speed: 30, bounciness: 8 }).start();
+  }, [on, reduceMotion, scale]);
+  return (
+    <Animated.View
+      style={[
+        styles.tickBox,
+        { borderColor: on ? pal.tickOn : pal.outline, backgroundColor: on ? pal.tickOn : "transparent", transform: [{ scale }] },
+        disabled ? styles.tickDisabled : null,
+      ]}
+    >
+      {on ? <Check size={14} color={pal.tickMark} strokeWidth={3} /> : null}
+    </Animated.View>
+  );
+};
+
+/** A one-line pill: Select all, Try again, the import entry. 36 tall, 44 target. */
+const SmallButton: React.FC<{
+  label: string;
+  pal: SheetPalette;
+  onPress: () => void;
+  disabled?: boolean;
+  icon?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+  style?: object;
+}> = ({ label, pal, onPress, disabled, icon, accessibilityLabel, testID, style }) => (
+  <Pressable
+    onPress={onPress}
+    disabled={disabled === true}
+    hitSlop={4}
+    accessibilityRole="button"
+    accessibilityLabel={accessibilityLabel ?? label}
+    accessibilityState={{ disabled: disabled === true }}
+    testID={testID}
+    style={({ pressed }) => [
+      styles.smallButton,
+      { borderColor: pal.outline },
+      disabled === true ? styles.dim : null,
+      pressed && disabled !== true ? styles.rowPressed : null,
+      style,
+    ]}
+  >
+    {icon ? <Plus size={16} color={pal.text1} strokeWidth={2} /> : null}
+    <Text numberOfLines={1} style={[styles.smallLabel, { color: pal.text1 }]}>{label}</Text>
+  </Pressable>
+);
+
+/** A full-width 48pt button: primary fill, outlined, or ghost. */
+const BigButton: React.FC<{
+  label: string;
+  pal: SheetPalette;
+  onPress: () => void;
+  primary?: boolean;
+  ghost?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+}> = ({ label, pal, onPress, primary, ghost, accessibilityLabel, testID }) => (
+  <Pressable
+    onPress={onPress}
+    accessibilityRole="button"
+    accessibilityLabel={accessibilityLabel ?? label}
+    testID={testID}
+    style={({ pressed }) => [
+      styles.bigButton,
+      primary
+        ? { backgroundColor: pal.primary }
+        : ghost
+          ? null
+          : { borderWidth: 1, borderColor: pal.outline },
+      pressed ? styles.rowPressed : null,
+    ]}
+  >
+    <Text numberOfLines={1} style={[styles.bigLabel, { color: primary ? pal.onPrimary : pal.text1 }]}>{label}</Text>
+  </Pressable>
 );
 
 const styles = StyleSheet.create({
+  // ── multi-pick (#4962) ──
+  multiHost: {
+    flex: 1,
+    width: "100%",
+    // Foldables open / tablets: the content column caps at 560 and centres.
+    maxWidth: Platform.OS === "web" ? undefined : 560,
+    alignSelf: "center",
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space[3],
+    paddingTop: space[3],
+    paddingHorizontal: space[4],
+  },
+  headerCopy: { flex: 1, gap: space[1] },
+  listPad: { paddingTop: space[4], paddingHorizontal: space[4], paddingBottom: space[2] },
+  rows: { gap: space[2] },
+  rowOn: { borderWidth: 1 },
+  dim: { opacity: 0.55 },
+  rowLine: { ...type.small },
+  countSlot: { flexShrink: 0, alignItems: "flex-end", justifyContent: "center", minWidth: 24 },
+  count: { ...type.row, fontVariant: ["tabular-nums"], textAlign: "right" },
   tickBox: {
     width: 22,
     height: 22,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: color.lineStrong,
     alignItems: "center",
     justifyContent: "center",
   },
-  tickBoxOn: { borderColor: color.paper, backgroundColor: color.paper },
+  tickDisabled: { borderStyle: "dashed", opacity: 0.5 },
+  smallButton: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  smallLabel: { ...type.btnSm },
+  importUnder: { alignSelf: "flex-start", marginTop: -2, marginBottom: space[1] },
+  bigButton: {
+    minHeight: 48,
+    alignSelf: "stretch",
+    borderRadius: radius.full,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: space[4],
+  },
+  bigLabel: { ...type.btn },
+  emptyCard: {
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: space[4],
+    gap: 6,
+  },
+  nobodyCard: { alignItems: "center", gap: space[2] },
+  emptyTitle: { ...type.row },
+  centerText: { textAlign: "center" },
+  errorBand: {
+    borderRadius: radius.md,
+    paddingVertical: space[3],
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  errorBandText: { ...type.small, flex: 1 },
+  closeButton: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  closeGlyph: { ...type.row },
+  footer: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: space[3],
+    paddingHorizontal: space[4],
+    paddingBottom: space[3],
+    gap: 10,
+  },
+  footerWide: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  privacy: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
+  privacyText: { ...type.caption, flexShrink: 1 },
   doneButton: {
     minHeight: 52,
     borderRadius: radius.full,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: color.accent,
+    paddingHorizontal: space[4],
   },
-  doneButtonDisabled: {
-    backgroundColor: Platform.OS === "android" ? color.card : color.fill.inset,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.line,
-  },
-  doneLabel: { ...type.body, color: color.ink, fontWeight: "700" },
-  doneLabelDisabled: { color: color.text3 },
+  doneWide: { minHeight: 44, minWidth: 220 },
+  doneWaiting: { opacity: 0.6 },
+  doneLabel: { ...type.btn },
+  // ── shared / legacy single pick ──
   host: {
     flex: 1,
     padding: space[4],
@@ -858,8 +1353,8 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
-    marginTop: space[2],
   },
+  legacyList: { marginTop: space[2] },
   listContent: {
     gap: space[1],
     paddingBottom: space[6],
@@ -872,13 +1367,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: space[4],
-    paddingVertical: space[2],
+    paddingVertical: space[3],
     borderRadius: radius.lg,
     overflow: "hidden",
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: Platform.OS === "android" ? color.lineStrong : color.line,
     backgroundColor: Platform.OS === "android" ? color.card : color.fill.inset,
-    gap: space[2],
+    gap: space[3],
   },
   rowSelected: {
     borderColor: color.paper,
@@ -887,21 +1382,10 @@ const styles = StyleSheet.create({
   rowPressed: {
     opacity: 0.85,
   },
-  rowDisabled: { opacity: 0.52 },
-  rowIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: Platform.OS === "android" ? color.card : color.fill.tile,
-  },
-  rowCopy: { flex: 1, gap: 3 },
-  rowTitleLine: { flexDirection: "row", alignItems: "center", gap: space[1] },
+  rowCopy: { flex: 1, gap: 2 },
   rowName: {
-    ...type.body,
+    ...type.row,
     color: color.text1,
-    fontWeight: "600",
   },
   rowMeta: {
     ...type.small,
@@ -911,29 +1395,4 @@ const styles = StyleSheet.create({
     ...type.small,
     color: color.text3,
   },
-  privacyPill: {
-    ...type.label,
-    color: color.text2,
-    borderRadius: radius.full,
-    paddingHorizontal: space[1],
-    paddingVertical: 2,
-    overflow: "hidden",
-    backgroundColor: color.fill.tile,
-  },
-  privacyNote: {
-    ...type.small,
-    color: color.text3,
-    paddingHorizontal: space[1],
-    paddingBottom: space[2],
-  },
-  retryButton: {
-    minHeight: 44,
-    alignSelf: "flex-start",
-    justifyContent: "center",
-    paddingHorizontal: space[4],
-    borderRadius: radius.full,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.lineStrong,
-  },
-  retryLabel: { ...type.small, color: color.text1, fontWeight: "700" },
 });

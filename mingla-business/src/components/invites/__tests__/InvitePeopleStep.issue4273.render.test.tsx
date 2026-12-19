@@ -290,7 +290,7 @@ describe("#4273 empty and explained rows", () => {
     const text = treeText(renderer.toJSON());
     expect(text).toContain("All 1 follower · also in Your Book");
     expect(text).toContain(FRIENDS_OF_FOLLOWERS_EMPTY);
-    expect(FRIENDS_OF_FOLLOWERS_EMPTY).toBe("0 so far · grows as guests opt in");
+    expect(FRIENDS_OF_FOLLOWERS_EMPTY).toBe("This grows as more people follow you.");
     const friends = byTestId(renderer, "invite-source-friends-of-followers");
     expect(friends.props.disabled).toBe(true);
   });

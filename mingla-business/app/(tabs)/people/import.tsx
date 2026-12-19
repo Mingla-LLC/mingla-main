@@ -6,6 +6,7 @@ import { TopBar } from "../../../src/components/ui/TopBar";
 import { RetryableLazyErrorBoundary } from "../../../src/components/ui/RetryableLazyBoundary";
 import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { color, type, space } from "../../../src/constants/designSystem";
+import { composeReturnHref } from "../../../src/features/contact-import/composeReturn";
 
 const loadContactImportFlow = async () => {
   const module = await import("../../../src/features/contact-import/ContactImportFlow");
@@ -17,14 +18,25 @@ export default function ContactImportRoute(): React.ReactElement {
   const router = useRouter();
   const navigation = useNavigation();
   const replacingRef = React.useRef(false);
-  const params = useLocalSearchParams<{ returnTo?: string | string[]; brandId?: string | string[] }>();
-  const routeBrandId = Array.isArray(params.brandId) ? params.brandId[0] : params.brandId;
-  const returnTo = Array.isArray(params.returnTo) ? params.returnTo[0] : params.returnTo;
-  const validRoute = returnTo === "marketingPeople" && typeof routeBrandId === "string" && brand?.id === routeBrandId;
+  const params = useLocalSearchParams<{
+    returnTo?: string | string[];
+    brandId?: string | string[];
+    draft?: string | string[];
+    bookBefore?: string | string[];
+  }>();
+  const first = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);
+  const routeBrandId = first(params.brandId);
+  const returnTo = first(params.returnTo);
+  // #4962 — opened from the campaign composer's "Who gets this?" sheet.
+  const fromCompose = returnTo === "compose";
+  const validRoute = (returnTo === "marketingPeople" || fromCompose) &&
+    typeof routeBrandId === "string" && brand?.id === routeBrandId;
+  const composeHref = composeReturnHref(first(params.draft), first(params.bookBefore));
   const returnToPeople = React.useCallback((): void => {
     replacingRef.current = true;
-    router.replace("/(tabs)/marketing/people" as never);
-  }, [router]);
+    if (fromCompose) router.replace(composeHref as never);
+    else router.replace("/(tabs)/marketing/people" as never);
+  }, [composeHref, fromCompose, router]);
   React.useEffect(() => {
     const unsubscribe = navigation.addListener(
       "beforeRemove" as never,
@@ -46,10 +58,14 @@ export default function ContactImportRoute(): React.ReactElement {
           loader={loadContactImportFlow}
           accessibilityLiveRegion="polite"
           loadingLabel="Opening contact import…"
-          componentProps={{ brandId: brand.id, onViewBook: returnToPeople }}
+          componentProps={{
+            brandId: brand.id,
+            onViewBook: returnToPeople,
+            ...(fromCompose ? { viewBookLabel: "Back to your campaign" } : {}),
+          }}
         />
       ) : (
-        <Text style={s.empty} onPress={returnToPeople} accessibilityRole="button">This import belongs to another brand. Return to People and try again.</Text>
+        <Text style={s.empty} onPress={returnToPeople} accessibilityRole="button">{fromCompose ? "This import belongs to another brand. Go back to your campaign and try again." : "This import belongs to another brand. Return to People and try again."}</Text>
       )}
     </SafeScreen>
   );

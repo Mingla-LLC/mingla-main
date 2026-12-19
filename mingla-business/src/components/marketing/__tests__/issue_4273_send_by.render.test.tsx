@@ -187,14 +187,15 @@ describe("#4273 review", () => {
           { key: "followers", name: "Followers", detail: audienceSourceDetail({ key: "followers", count: 1, alsoInBookCount: 1 }) },
         ]}
         sendingBy={[
-          { key: "email", label: "Email", reachLabel: "3 reachable", costLabel: "Free", allowanceLabel: "997 of 1000 emails left this month" },
-          { key: "push", label: "Push", reachLabel: "3 reachable", costLabel: "Free", allowanceLabel: "Unlimited" },
+          { key: "email", label: "Email", reachLabel: "3 by email", costLabel: "Free", allowanceLabel: "997 of 1000 emails left this month" },
+          { key: "push", label: "Push", reachLabel: "3 on the app", costLabel: "Free", allowanceLabel: "Unlimited" },
         ]}
         extraPushPreview="Live band from 8pm."
       />,
     );
     const text = treeText(renderer.toJSON());
-    expect(text).toContain("Your Book · 3 people  |  Followers · 1 person, also in Your Book");
+    expect(text).toContain("Your Book · 3 people  |  Followers · 1 person");
+    expect(text).not.toContain("also in Your Book");
     expect(text).toContain("SELECTED POOL");
     expect(text).toContain("SENDING BY");
     expect(text).not.toContain("ALSO SENDING BY");
@@ -215,7 +216,7 @@ describe("#4273 review", () => {
         weekBlastWarning
         smsInfoNote
         nextWindowLabel="Nov 6, 8:00 AM"
-        sendingBy={[{ key: "sms", label: "SMS", reachLabel: "3 reachable", costLabel: "USD 0.10 estimated" }]}
+        sendingBy={[{ key: "sms", label: "SMS", reachLabel: "3 by text", costLabel: "USD 0.10 estimated" }]}
       />,
     );
     const text = treeText(renderer.toJSON());
@@ -242,7 +243,7 @@ describe("#4273 review", () => {
         audienceName="Your Book"
         recipientCount={2}
         estimatedCostLabel={smsCostLabel(quote, "total")}
-        sendingBy={[{ key: "sms", label: "SMS", reachLabel: "2 reachable", costLabel: smsCostLabel(quote, "row") }]}
+        sendingBy={[{ key: "sms", label: "SMS", reachLabel: "2 by text", costLabel: smsCostLabel(quote, "row") }]}
       />,
     );
     const text = treeText(renderer.toJSON());

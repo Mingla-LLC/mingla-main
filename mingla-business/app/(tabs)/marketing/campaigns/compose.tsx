@@ -108,6 +108,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { Toast } from "../../../../src/components/ui/Toast";
 import { ComposerHeader } from "../../../../src/components/marketing/ComposerHeader";
 import { ComposerStepWho } from "../../../../src/components/marketing/ComposerStepWho";
+import { composeImportHref, parseBookBefore } from "../../../../src/features/contact-import/composeReturn";
 // ComposerStepWhen removed from layout in F.9. #2262 folded Send-now and
 // Schedule into ONE commit with a mode chip (both always terminated in the same
 // review sheet). Keep the SendMode type import.
@@ -198,8 +199,9 @@ import { ComposerPreviewTabs } from "../../../../src/components/marketing/Compos
 import { ComposerMethodRow } from "../../../../src/components/marketing/ComposerMethodRow";
 import {
   audienceButtonName,
+  audienceMethodLine,
   audienceSourceDetail,
-  combinedCountCaption,
+  methodReachLabel,
   COMBINED_ZERO_REACH_COPY,
   canPickEventAudience,
   eventAudienceShape,
@@ -444,6 +446,9 @@ function BlastComposeScreen(): React.ReactElement {
     audience?: string;
     draft?: string;
     template?: string;
+    /** #4962 — back from a CSV import started on the "Who gets this?" sheet. */
+    openAudience?: string;
+    bookBefore?: string;
   }>();
   // Memoize so the pre-fill useEffect's dep array doesn't re-trigger on every
   // render — parseAudienceParam returns a new object literal each call.
@@ -716,21 +721,8 @@ function BlastComposeScreen(): React.ReactElement {
     return () => clearTimeout(timer);
   }, [circleReachLoad.page, loadCircleReach, showAudiencePicker]);
   const circlePickerState = useMemo<CircleAudiencePickerState>(() => {
-    const reasonLabel = (reason: string | null | undefined, extended: boolean) => {
-      if (reason === "controls_not_live" || extended) {
-        return "Not available until people can control extended brand reach in Mingla.";
-      }
-      if (reason === "rollout_disabled") return "Followers are not available yet.";
-      if (reason === "refresh_failed" || reason === "authority_unavailable") {
-        return extended
-          ? "Not available until people can control extended brand reach in Mingla."
-          : "Followers are taking a minute. Try again.";
-      }
-      if (reason === "freshness_expired" || reason === "refresh_pending") {
-        return "Refreshing current reach…";
-      }
-      return "Current reach is unavailable.";
-    };
+    // #4962 — the picker words each state itself ("Counting…", Try again); it
+    // needs the server's reason, or "request_failed" when the read failed.
     const page = circleReachLoad.page;
     const followerAvailability = page?.availability.followers;
     const extendedAvailability = page?.availability.extended;
@@ -738,6 +730,13 @@ function BlastComposeScreen(): React.ReactElement {
       hasFreshCircleAvailability(followerAvailability);
     const extendedReady = page?.state !== "unavailable" &&
       hasFreshCircleAvailability(extendedAvailability);
+    const reasonCode = (
+      availability: typeof followerAvailability,
+    ): CircleAudiencePickerState["followers"]["reasonCode"] => {
+      if (page === null) return "request_failed";
+      if (availability?.state === "ready") return "freshness_expired";
+      return availability?.reason ?? "request_failed";
+    };
     return {
       followers: {
         count: followerReady ? (page?.counts.followers ?? 0) : null,
@@ -747,10 +746,7 @@ function BlastComposeScreen(): React.ReactElement {
             ? "loading" as const
             : "unavailable" as const,
         enabled: followerDeliveryFlag.data === true,
-        reason: reasonLabel(
-          followerAvailability?.reason,
-          false,
-        ),
+        reasonCode: followerReady ? null : reasonCode(followerAvailability),
       },
       extended: {
         count: extendedReady ? (page?.counts.extended ?? 0) : null,
@@ -760,10 +756,7 @@ function BlastComposeScreen(): React.ReactElement {
             ? "loading" as const
             : "unavailable" as const,
         enabled: extendedDeliveryFlag.data === true,
-        reason: reasonLabel(
-          extendedAvailability?.reason,
-          true,
-        ),
+        reasonCode: extendedReady ? null : reasonCode(extendedAvailability),
       },
     };
   }, [
@@ -1046,6 +1039,8 @@ function BlastComposeScreen(): React.ReactElement {
     };
   }, [templateId, draftId]);
 
+  // #4962 — the picker reopens after an import only once the draft's picks are back.
+  const [draftHydrated, setDraftHydrated] = useState(draftId === null);
   // Hydrate draft from ?draft=[id].
   useEffect(() => {
     if (draftId === null) return;
@@ -1163,6 +1158,8 @@ function BlastComposeScreen(): React.ReactElement {
               : "Couldn't load draft — start fresh below.",
           );
         }
+      } finally {
+        if (!cancelled) setDraftHydrated(true);
       }
     })();
     return () => {
@@ -2286,10 +2283,18 @@ function BlastComposeScreen(): React.ReactElement {
     laneReachable: channelReachable,
   });
   const displayedReachable = audienceFigures.reachable;
-  const composerAudienceCaption = sealedAudienceKind === "combined_sources"
-    ? combinedCountCaption(combinedPeople)
-    : null;
   const displayedAudienceTotal = audienceFigures.total;
+  // #4962 D5 — "48 people · 41 by email · 6 by text": the total and each
+  // ticked method's reach, in the method's words.
+  const composerAudienceLine = audienceMethodLine({
+    total: sealedAudienceKind === "combined_sources" ? combinedPeople : displayedAudienceTotal,
+    channels: sortBlastChannels(sendChannels),
+    reach: {
+      email: channel === "email" ? displayedReachable : (reach?.reachable_email ?? null),
+      sms: channel === "sms" ? displayedReachable : smsReachable,
+    },
+  });
+  const composerAudienceCounting = sealedAudienceKind === "combined_sources" && combinedPeople === null;
 
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) router.back();
@@ -2356,6 +2361,31 @@ function BlastComposeScreen(): React.ReactElement {
     },
     [accountId, brandId],
   );
+
+  // #4962 — import contacts from the "Who gets this?" sheet. Phones run the
+  // contacts flow inside the sheet; "Import a file" saves the draft first, opens
+  // the CSV import, and the import's "Back to your campaign" reopens this sheet.
+  const canImportContacts = bookBlastEnabled && roleResolved && currentBrandRole.accepted &&
+    currentBrandRole.rank >= 20 && bookOnline;
+  const handleImportFile = useCallback(async (bookBefore: number | null): Promise<void> => {
+    if (brandId === null) return;
+    const saved = await flushDraft();
+    // A refused save names itself in the banner; the host stays here.
+    if (saveRefusedRef.current) return;
+    setShowAudiencePicker(false);
+    sanctionedExitRef.current = true;
+    router.push(composeImportHref(brandId, saved ?? campaignId, bookBefore) as never);
+  }, [brandId, campaignId, flushDraft, router]);
+  const reopenAfterImport = params.openAudience === "1";
+  const [importReturn, setImportReturn] = useState<{ bookBefore: number | null } | null>(
+    () => (reopenAfterImport ? { bookBefore: parseBookBefore(params.bookBefore) } : null),
+  );
+  const reopenedRef = useRef(false);
+  useEffect(() => {
+    if (!reopenAfterImport || reopenedRef.current || !draftHydrated) return;
+    reopenedRef.current = true;
+    setShowAudiencePicker(true);
+  }, [draftHydrated, reopenAfterImport]);
 
   // #4273 — "Done" in the picker: one group keeps its own lane (handled above),
   // several become one combined audience through the lane decision.
@@ -2704,7 +2734,8 @@ function BlastComposeScreen(): React.ReactElement {
                       onOpenPicker={() => setShowAudiencePicker(true)}
                       disabled={brandId === null}
                       compact={isShort}
-                      combinedCaption={composerAudienceCaption}
+                      audienceLine={composerAudienceLine}
+                      counting={composerAudienceCounting}
                     />
                   </View>
 
@@ -2977,14 +3008,22 @@ function BlastComposeScreen(): React.ReactElement {
           onRetryCircleReach={() => {
             void loadCircleReach();
           }}
+          sendChannels={sortBlastChannels(sendChannels)}
+          canImport={canImportContacts}
+          onImportFile={(bookBefore) => {
+            void handleImportFile(bookBefore);
+          }}
+          importReturn={importReturn}
+          onImportReturnHandled={() => setImportReturn(null)}
+          onGoToPeople={() => router.push("/(tabs)/marketing/people" as never)}
         />
         <ComposerReviewSheet
           visible={showReview}
           audienceName={audienceName}
           audienceReason={sealedAudienceKind === "brand_followers"
-            ? "They follow your brand · Names only"
+            ? "They follow your brand"
             : sealedAudienceKind === "brand_circle_extended"
-              ? "They opted into extended brand reach · Consent controlled"
+              ? "Friends of your followers"
               : undefined}
           recipientCount={displayedReachable}
           audienceGroups={groupFigures?.audienceSources.map((source) => ({
@@ -3026,7 +3065,7 @@ function BlastComposeScreen(): React.ReactElement {
                   label: CHANNEL_LABEL[kind],
                   reachLabel: (kind === channel ? bookPreviewMutation.isPending : siblingsPending) && quote === null
                     ? "Checking reach…"
-                    : quote === null ? "Reach unavailable" : `${quote.reachableCount} reachable`,
+                    : quote === null ? "Reach unavailable" : methodReachLabel(kind, quote.reachableCount),
                   costLabel: kind === "push" || quote?.costKind === "not_metered"
                     ? "Free"
                     : quote === null

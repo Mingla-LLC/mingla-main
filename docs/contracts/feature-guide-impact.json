@@ -5995,7 +5995,10 @@
         "mingla-business/src/components/people/PersonDetailView.tsx",
         "mingla-business/src/components/people/PersonMaintenanceFlow.tsx",
         "supabase/migrations/20290218004943_issue_4943_brand_reach_queue.sql",
-        "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql"
+        "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql",
+        "mingla-business/app/(tabs)/people/import.tsx",
+        "mingla-business/src/components/people/PeoplePage.tsx",
+        "mingla-business/src/features/contact-import/composeReturn.ts"
       ]
     },
     {

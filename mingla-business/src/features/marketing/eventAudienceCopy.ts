@@ -81,9 +81,12 @@ const EVENT_NOUN: Record<EventAudienceShape, string> = {
 /** The Blasts screen card label: GUESTS, BUYERS or PEOPLE. */
 export const eventCardLabel = (shape: EventAudienceShape): string => EVENT_CARD_LABEL[shape];
 
-/** The Blasts screen header: "{n} guests · {m} reachable" ("reachable yet" while #4828 guests are being added). */
+/**
+ * The Blasts screen header: "{n} guests · {m} by email" ("by email so far" while
+ * #4828 guests are being added). #4962 D5: "reachable" became the method.
+ */
 export function eventHeaderCounts(shape: EventAudienceShape, people: number, reachable: number, adding = 0): string {
-  return `${eventAudienceCount(shape, people)} · ${reachable} reachable${adding > 0 ? " yet" : ""}`;
+  return `${eventAudienceCount(shape, people)} · ${reachable} by email${adding > 0 ? " so far" : ""}`;
 }
 
 /** The picker row name: "Guests of {title}" / "Buyers of {title}" / "People at {title}". */
@@ -95,6 +98,14 @@ export function eventRowName(shape: EventAudienceShape, title: string | null): s
 export function eventRowMeta(shape: EventAudienceShape, people: number): string {
   return `${eventAudienceCount(shape, people)} · ${EVENT_ROW_SUBTITLE[shape]}`;
 }
+
+/** #4962 — the "Who gets this?" row line under an event's name. */
+const EVENT_PICKER_LINE: Record<EventAudienceShape, string> = {
+  guests: "Event guests",
+  buyers: "Bought tickets",
+  people: "Bought or RSVP\u2019d",
+};
+export const eventPickerLine = (shape: EventAudienceShape): string => EVENT_PICKER_LINE[shape];
 
 /** What the picker row means, spoken by screen readers. */
 export const eventRowMeaning = (shape: EventAudienceShape): string => EVENT_ROW_MEANING[shape];

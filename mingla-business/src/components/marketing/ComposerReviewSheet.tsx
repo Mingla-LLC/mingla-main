@@ -172,8 +172,9 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
           ) : null}
           {recipientCount !== null && selectedCount === undefined ? (
             <Text style={styles.metaText}>
-              {recipientCount} reachable{" "}
-              {recipientCount === 1 ? "person" : "people"}
+              {/* #4962 D5 — the method, never "reachable". */}
+              {recipientCount} {recipientCount === 1 ? "person" : "people"}{" "}
+              {channelKind === "sms" ? "by text" : channelKind === "push" ? "on the app" : "by email"}
             </Text>
           ) : null}
           {estimatedCostLabel !== undefined && selectedCount === undefined ? (
