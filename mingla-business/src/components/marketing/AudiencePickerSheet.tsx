@@ -222,6 +222,9 @@ export const PICKER_EMPTY_TITLE = "No one to send to yet";
 export const PICKER_EMPTY_BODY = "Add people to Your Book, or share your brand page so people can follow you.";
 export const ROW_COUNT_FAILED = "Couldn’t count right now";
 export const ROW_COUNTING = "Counting. Ready in a few minutes.";
+/** #4962 — while the Followers count is still being made: ask again every 5 s, at most 12 times (1 minute). */
+export const FOLLOWERS_COUNT_RETRY_MS = 5_000;
+export const FOLLOWERS_COUNT_MAX_ATTEMPTS = 12;
 const SECTION_TITLE = { audience: "Your audience", groups: "Saved groups", events: "Past events" } as const;
 
 type SectionId = keyof typeof SECTION_TITLE;
@@ -423,25 +426,38 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   }, [visible]);
 
   // Everyone who follows the brand (the Followers row's count), Book people included.
+  // #4962: while the server is still counting (followersTotal null: the follower
+  // snapshot is refreshing) the sheet asks again every few seconds, a bounded
+  // number of times; then the row says it couldn't count and offers a retry.
   useEffect(() => {
     if (!visible || !isMulti || brandId === null || actorId == null) return;
     let cancelled = false;
-    void getCombinedAudienceSummary({ actor_id: actorId, brand_id: brandId, sources: [] })
-      .then((summary) => {
-        if (!cancelled) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const read = (attempt: number): void => {
+      void getCombinedAudienceSummary({ actor_id: actorId, brand_id: brandId, sources: [] })
+        .then((summary) => {
+          if (cancelled) return;
           setFollowersTotal(summary.followersTotal);
-          setFollowersFailed(false);
-        }
-      })
-      .catch(() => {
-        // #4962: the row says it couldn't count and offers a retry.
-        if (!cancelled) {
+          if (summary.followersTotal !== null) {
+            setFollowersFailed(false);
+          } else if (attempt < FOLLOWERS_COUNT_MAX_ATTEMPTS) {
+            timer = setTimeout(() => read(attempt + 1), FOLLOWERS_COUNT_RETRY_MS);
+          } else {
+            setFollowersFailed(true);
+          }
+        })
+        .catch(() => {
+          // The row says it couldn't count and offers a retry.
+          if (cancelled) return;
           setFollowersTotal(null);
           setFollowersFailed(true);
-        }
-      });
+        });
+    };
+    setFollowersFailed(false);
+    read(1);
     return () => {
       cancelled = true;
+      if (timer !== null) clearTimeout(timer);
     };
   }, [visible, isMulti, brandId, actorId, reloadKey]);
 

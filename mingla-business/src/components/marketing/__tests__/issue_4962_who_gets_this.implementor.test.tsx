@@ -274,6 +274,20 @@ describe("#4962 the sheet", () => {
     expect(handled).toHaveBeenCalledTimes(1);
   });
 
+  it("#4962 rework: a Followers count still being made is asked for again, then shown", async () => {
+    mockFollowersTotal = null;
+    const tree = await mount();
+    expect(text(tree.toJSON())).toContain("Counting. Ready in a few minutes.");
+    const firstReads = mockSummary.mock.calls.filter(([input]) => input.sources.length === 0).length;
+    mockFollowersTotal = 7;
+    await TestRenderer.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5_300));
+    });
+    expect(mockSummary.mock.calls.filter(([input]) => input.sources.length === 0).length).toBeGreaterThan(firstReads);
+    const followers = row(tree, "Followers");
+    expect(followers.props.accessibilityLabel).toContain("7");
+  }, 15_000);
+
   it("nobody to send to yet: one card with the next steps", async () => {
     mockBookTotal = 0;
     mockFollowersTotal = 0;

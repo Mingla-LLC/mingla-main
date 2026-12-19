@@ -11,7 +11,8 @@ export function useBrandFollowersReach(brandId: string | null, active = true) {
   const { isAuthReady, user } = useAuth();
   const enabled = active && isAuthReady && !!user?.id && !!brandId;
   return useQuery<BrandFollowersReach>({
-    queryKey: brandId ? marketingKeys.people.followersReach(brandId) : marketingKeys.all,
+    // A brand-scoped key even while disabled (no brand yet), never a shared root key.
+    queryKey: marketingKeys.people.followersReach(brandId ?? ""),
     queryFn: async () =>
       (await import("../../services/marketing/brandFollowersReachService")).getBrandFollowersReach(brandId as string),
     enabled,

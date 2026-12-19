@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS auth.identities(
   user_id uuid NOT NULL, provider text NOT NULL, identity_data jsonb NOT NULL,
   provider_id text NOT NULL);
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS banned_until timestamptz;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 
 -- 01 owner · 02 Ada (follower, signed up) · 03 Wes (web follower who never
 -- finished Explorer sign-up: no Book row, no device, an email sign-in only)
@@ -76,6 +78,83 @@ INSERT INTO public.orders(id, event_id, buyer_email, buyer_phone_e164, buyer_nam
   ('49629000-1100-4000-8000-000000000003', '49629000-1000-4000-8000-000000000001', 'uma-4962@example.test', NULL, 'Uma Buyer', 1000, 'USD', 'paid', 'legacy', now() - interval '3 days'),
   ('49629000-1100-4000-8000-000000000004', '49629000-1000-4000-8000-000000000001', 'bo-4962@example.test', '+12025550444', 'Bo Buyer', 1500, 'USD', 'paid', 'legacy', now() - interval '2 days'),
   ('49629000-1100-4000-8000-000000000005', '49629000-1000-4000-8000-000000000001', 'BO-4962@example.test', '+12025550444', 'Bo Buyer', 2500, 'USD', 'paid', 'legacy', now() - interval '1 day');
+
+-- ── Rework (tester FAIL): Book followers who are banned or deleted, and the
+-- buyer cases the set-based brand roster must decide exactly as
+-- issue_4273_decided_people does.
+-- 20 Ban (banned, in the Book) · 21 Gon (auth-deleted, in the Book) · 22 Tim
+-- (marketing manager on the team, blocks Hal) · 23 Hal (buyer account, muted
+-- follow) · 24 Ike (buyer account the owner blocked) · 25 Kas (another account
+-- holding Kai's email, marketing email off) · 26 Max (buyer account, marketing
+-- email off).
+INSERT INTO auth.users(id, banned_until, deleted_at) VALUES
+  ('49629000-0000-4000-8000-000000000020', now() + interval '30 days', NULL),
+  ('49629000-0000-4000-8000-000000000021', NULL, now() - interval '1 day'),
+  ('49629000-0000-4000-8000-000000000022', NULL, NULL),
+  ('49629000-0000-4000-8000-000000000023', NULL, NULL),
+  ('49629000-0000-4000-8000-000000000024', NULL, NULL),
+  ('49629000-0000-4000-8000-000000000025', NULL, NULL),
+  ('49629000-0000-4000-8000-000000000026', NULL, NULL);
+INSERT INTO auth.identities(user_id, provider, identity_data, provider_id) VALUES
+  ('49629000-0000-4000-8000-000000000020', 'email', '{"email":"ban-4962@example.test"}', '49629000-0000-4000-8000-000000000020'),
+  ('49629000-0000-4000-8000-000000000021', 'email', '{"email":"gon-4962@example.test"}', '49629000-0000-4000-8000-000000000021'),
+  ('49629000-0000-4000-8000-000000000025', 'email', '{"email":"kai-4962@example.test"}', '49629000-0000-4000-8000-000000000025'),
+  ('49629000-0000-4000-8000-000000000023', 'email', '{"email":"hal-4962@example.test"}', '49629000-0000-4000-8000-000000000023'),
+  ('49629000-0000-4000-8000-000000000024', 'email', '{"email":"ike-4962@example.test"}', '49629000-0000-4000-8000-000000000024'),
+  ('49629000-0000-4000-8000-000000000026', 'email', '{"email":"max-4962@example.test"}', '49629000-0000-4000-8000-000000000026');
+INSERT INTO public.profiles(id, first_name, display_name, username, active, has_completed_onboarding, visibility_mode) VALUES
+  ('49629000-0000-4000-8000-000000000020', 'Ban', 'Ban', 'r4962-ban', true, true, 'friends'),
+  ('49629000-0000-4000-8000-000000000021', 'Gon', 'Gon', 'r4962-gon', true, true, 'friends'),
+  ('49629000-0000-4000-8000-000000000023', 'Hal', 'Hal', 'r4962-hal', true, true, 'private'),
+  ('49629000-0000-4000-8000-000000000024', 'Ike', 'Ike', 'r4962-ike', true, true, 'friends'),
+  ('49629000-0000-4000-8000-000000000025', 'Kas', 'Kas', 'r4962-kas', true, true, 'friends'),
+  ('49629000-0000-4000-8000-000000000026', 'Max', 'Max', 'r4962-max', true, true, 'friends');
+INSERT INTO public.brand_follows(user_id, brand_id, muted_until) VALUES
+  ('49629000-0000-4000-8000-000000000020', '49629000-0000-4000-8000-000000000010', NULL),
+  ('49629000-0000-4000-8000-000000000021', '49629000-0000-4000-8000-000000000010', NULL),
+  ('49629000-0000-4000-8000-000000000023', '49629000-0000-4000-8000-000000000010', 'infinity');
+INSERT INTO public.brand_people(id, brand_id, linked_user_id, display_name, record_status) VALUES
+  ('49629000-2000-4000-8000-000000000020', '49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000020', 'Ban Book', 'active'),
+  ('49629000-2000-4000-8000-000000000021', '49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000021', 'Gon Book', 'active');
+INSERT INTO public.brand_team_members(brand_id, user_id, role, accepted_at) VALUES
+  ('49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000022', 'marketing_manager', now());
+INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES
+  ('49629000-0000-4000-8000-000000000022', '49629000-0000-4000-8000-000000000023'),
+  ('49629000-0000-4000-8000-000000000001', '49629000-0000-4000-8000-000000000024');
+INSERT INTO public.notification_channel_prefs(user_id, category_key, channel, enabled) VALUES
+  ('49629000-0000-4000-8000-000000000025', 'marketing_blast', 'email', false),
+  ('49629000-0000-4000-8000-000000000026', 'marketing_blast', 'email', false);
+INSERT INTO public.events(id, brand_id, created_by, title, slug, event_type, status, visibility, timezone, theme, deleted_at) VALUES
+  ('49629000-1000-4000-8000-000000000002', '49629000-0000-4000-8000-000000000010', '49629000-0000-4000-8000-000000000001',
+   'Deleted Night', 'r4962-deleted', 'event', 'scheduled', 'public', 'UTC', '{}'::jsonb, now());
+-- Gus (phone said STOP) · Hal (muted follow) · Ike (blocked by the owner) · Jo
+-- (unsubscribed everywhere) · Kai (another account holding the email said no)
+-- · Lu (an older phone said STOP) · Max (marketing email off) · Ned and Nia
+-- (one phone, two emails) · Pat (unsubscribed from the owner's account) · Old
+-- (only bought for a deleted event).
+-- The account-ownership proof (#4063) is not under test: the buyer accounts
+-- here stand in for accounts that proved these emails.
+ALTER TABLE public.orders DISABLE TRIGGER trg_orders_a4063_owner_and_arm;
+INSERT INTO public.orders(id, event_id, buyer_email, buyer_phone_e164, buyer_name, buyer_user_id, total_cents, currency, payment_status, source, created_at) VALUES
+  ('49629000-1100-4000-8000-000000000011', '49629000-1000-4000-8000-000000000001', 'gus-4962@example.test', '+12025550501', 'Gus Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-000000000012', '49629000-1000-4000-8000-000000000001', 'hal-4962@example.test', NULL, 'Hal Buyer', '49629000-0000-4000-8000-000000000023', 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-000000000013', '49629000-1000-4000-8000-000000000001', 'ike-4962@example.test', NULL, 'Ike Buyer', '49629000-0000-4000-8000-000000000024', 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-000000000014', '49629000-1000-4000-8000-000000000001', 'jo-4962@example.test', '+12025550502', 'Jo Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-000000000015', '49629000-1000-4000-8000-000000000001', 'kai-4962@example.test', NULL, 'Kai Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-000000000016', '49629000-1000-4000-8000-000000000001', 'lu-4962@example.test', '+12025550601', 'Lu Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '6 days'),
+  ('49629000-1100-4000-8000-000000000017', '49629000-1000-4000-8000-000000000001', 'lu-4962@example.test', '+12025550602', 'Lu Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-000000000018', '49629000-1000-4000-8000-000000000001', 'max-4962@example.test', NULL, 'Max Buyer', '49629000-0000-4000-8000-000000000026', 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-000000000019', '49629000-1000-4000-8000-000000000001', 'ned-4962@example.test', '+12025550701', 'Ned Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-00000000001a', '49629000-1000-4000-8000-000000000001', 'nia-4962@example.test', '+12025550701', 'Nia Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-00000000001b', '49629000-1000-4000-8000-000000000001', 'pat-4962@example.test', NULL, 'Pat Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days'),
+  ('49629000-1100-4000-8000-00000000001c', '49629000-1000-4000-8000-000000000002', 'old-4962@example.test', NULL, 'Old Buyer', NULL, 1000, 'USD', 'paid', 'legacy', now() - interval '5 days');
+ALTER TABLE public.orders ENABLE TRIGGER trg_orders_a4063_owner_and_arm;
+INSERT INTO public.channel_suppressions(user_id, contact, channel, scope, reason) VALUES
+  (NULL, '+12025550501', 'sms', 'marketing', 'stop_keyword'),
+  (NULL, '+12025550601', 'sms', 'marketing', 'stop_keyword');
+INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope, brand_id, account_id) VALUES
+  ('jo-4962@example.test', 'all', 'global', NULL, NULL),
+  ('pat-4962@example.test', 'email', 'account', NULL, '49629000-0000-4000-8000-000000000001');
 
 SELECT public.issue_1777_refresh_brand_reach('49629000-0000-4000-8000-000000000010', 'follower');
 SELECT set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000001', true);
@@ -173,7 +252,7 @@ BEGIN
   -- R-07 The brand Blast list reads the send verdict: Bo once (two orders),
   -- Wil said no in the Book, Uma unsubscribed; nobody here has a usable phone but Bo.
   v_roster := public.biz_marketing_brand_roster_v1(v_brand);
-  IF jsonb_array_length(v_roster -> 'rows') <> 4 THEN
+  IF jsonb_array_length(v_roster -> 'rows') < 4 THEN
     RAISE EXCEPTION 'R-07 FAIL: rows %', v_roster;
   END IF;
   SELECT x INTO v_row FROM jsonb_array_elements(v_roster -> 'rows') x WHERE x ->> 'key' = 'bo-4962@example.test';
@@ -213,6 +292,99 @@ BEGIN
 END;
 $cases$;
 
+-- R-12 Banned and auth-deleted Book followers are neither counted nor sent to
+-- (one eligibility rule for the snapshot and the in-Book branch).
+DO $banned$
+DECLARE
+  v_brand uuid := '49629000-0000-4000-8000-000000000010';
+  v_owner uuid := '49629000-0000-4000-8000-000000000001';
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.issue_4273_combined_identities(v_brand, '["followers"]'::jsonb) i
+              WHERE i.user_id IN ('49629000-0000-4000-8000-000000000020', '49629000-0000-4000-8000-000000000021')) THEN
+    RAISE EXCEPTION 'R-12 FAIL: banned or deleted Book follower in the follower set';
+  END IF;
+  IF (public.biz_brand_followers_reach_v1(v_brand) ->> 'reachable')::int <> 3
+     OR (public.biz_brand_followers_reach_v1(v_brand) ->> 'in_book')::int <> 1 THEN
+    RAISE EXCEPTION 'R-12 FAIL: count %', public.biz_brand_followers_reach_v1(v_brand);
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'email') d
+              WHERE d.normalized_contact IN ('ban-4962@example.test', 'gon-4962@example.test')) THEN
+    RAISE EXCEPTION 'R-12 FAIL: banned or deleted Book follower decided for email';
+  END IF;
+END;
+$banned$;
+
+-- R-13 The set-based roster rule equals decided_people, row for row, on every
+-- buyer case, for both methods; and the fixture covers every reason.
+DO $same_rule$
+DECLARE
+  v_brand uuid := '49629000-0000-4000-8000-000000000010';
+  v_owner uuid := '49629000-0000-4000-8000-000000000001';
+  v_ch text; v_diff jsonb; v_rows integer; v_actor uuid;
+BEGIN
+  -- Both sides: the owner, and a team member who blocks one buyer (Tim blocks Hal).
+  FOREACH v_actor IN ARRAY ARRAY[v_owner, '49629000-0000-4000-8000-000000000022'::uuid] LOOP
+  FOREACH v_ch IN ARRAY ARRAY['email', 'sms'] LOOP
+    WITH owner_rule AS (
+      SELECT d.person_key, d.normalized_contact, d.allowed, d.consent_reason
+        FROM public.issue_4273_decided_people(v_actor, v_brand, '["brand_buyers"]'::jsonb, v_ch) d
+    ), fast AS (
+      SELECT r.person_key, r.normalized_contact, r.allowed, r.consent_reason
+        FROM private.issue_4962_buyer_reasons(v_brand, v_actor) r WHERE r.channel = v_ch
+    )
+    SELECT jsonb_build_object(
+      'onlyDecided', (SELECT jsonb_agg(x) FROM (SELECT * FROM owner_rule EXCEPT SELECT * FROM fast) x),
+      'onlyFast', (SELECT jsonb_agg(x) FROM (SELECT * FROM fast EXCEPT SELECT * FROM owner_rule) x)),
+      (SELECT count(*) FROM owner_rule)
+      INTO v_diff, v_rows;
+    IF v_diff ->> 'onlyDecided' IS NOT NULL OR v_diff ->> 'onlyFast' IS NOT NULL OR v_rows < 10 THEN
+      RAISE EXCEPTION 'R-13 FAIL (%, %): % rows, diff %', v_actor, v_ch, v_rows, v_diff;
+    END IF;
+  END LOOP;
+  END LOOP;
+  IF (SELECT count(DISTINCT r.consent_reason) FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r) <> 4
+     OR EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r
+                 WHERE r.normalized_contact IN ('ike-4962@example.test')) THEN
+    RAISE EXCEPTION 'R-13 FAIL: coverage %', (SELECT jsonb_agg(r) FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r);
+  END IF;
+  -- The cases decided the way the send does.
+  IF NOT EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'sms' AND r.normalized_contact = '+12025550501' AND r.consent_reason = 'unsubscribed')
+     OR NOT EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'sms' AND r.normalized_contact = '+12025550602' AND NOT r.allowed)
+     OR NOT EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email' AND r.normalized_contact = 'kai-4962@example.test' AND NOT r.allowed)
+     OR NOT EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email' AND r.normalized_contact = 'max-4962@example.test' AND NOT r.allowed)
+     OR NOT EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email' AND r.normalized_contact = 'pat-4962@example.test' AND NOT r.allowed)
+     OR NOT EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email' AND r.normalized_contact = 'hal-4962@example.test' AND NOT r.allowed)
+     OR NOT EXISTS (SELECT 1 FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email' AND r.normalized_contact = 'gus-4962@example.test' AND r.allowed) THEN
+    RAISE EXCEPTION 'R-13 FAIL: cases %', (SELECT jsonb_agg(r) FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r);
+  END IF;
+END;
+$same_rule$;
+
+-- R-14 The brand roster: buyers of deleted events are left out (orders RLS
+-- hides them), and every team member sees the same lines (the brand owner's
+-- side, never the viewer's blocks).
+DO $roster$
+DECLARE
+  v_brand uuid := '49629000-0000-4000-8000-000000000010';
+  v_owner_view jsonb; v_tim_view jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000001', true);
+  v_owner_view := public.biz_marketing_brand_roster_v1(v_brand);
+  PERFORM set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000022', true);
+  v_tim_view := public.biz_marketing_brand_roster_v1(v_brand);
+  PERFORM set_config('request.jwt.claim.sub', '49629000-0000-4000-8000-000000000001', true);
+  IF v_owner_view IS DISTINCT FROM v_tim_view THEN
+    RAISE EXCEPTION 'R-14 FAIL: lines depend on the viewer % vs %', v_owner_view, v_tim_view;
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_owner_view -> 'rows') x WHERE x ->> 'email' = 'old-4962@example.test') THEN
+    RAISE EXCEPTION 'R-14 FAIL: buyer of a deleted event listed';
+  END IF;
+  IF NOT (v_owner_view -> 'rows' @> '[{"email":"hal-4962@example.test","emailOk":false}]'::jsonb) THEN
+    RAISE EXCEPTION 'R-14 FAIL: Hal %', v_owner_view;
+  END IF;
+END;
+$roster$;
+
 -- R-10 Grants: the new reads are for signed-in hosts only; the helpers stay private.
 DO $grants$
 BEGIN
@@ -221,6 +393,7 @@ BEGIN
      OR NOT has_function_privilege('authenticated', 'public.biz_brand_followers_reach_v1(uuid)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.biz_marketing_brand_roster_v1(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'private.issue_4962_followers_reach(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'private.issue_4962_buyer_reasons(uuid,uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.issue_4273_decided_people(uuid,uuid,jsonb,text)', 'EXECUTE')
      OR NOT has_function_privilege('service_role', 'public.issue_4273_decided_people(uuid,uuid,jsonb,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'R-10 FAIL: grants';
