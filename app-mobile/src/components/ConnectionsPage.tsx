@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { useCoachMark } from "../hooks/useCoachMark";
+import { useCloseThen } from "../hooks/useCloseThen";
 import {
   Text,
   View,
@@ -640,6 +641,8 @@ function ConnectionsPageRefactored({
   // long-press actions target, and the full archived list.
   const [chatFilter, setChatFilter] = useState<ChatFilter>("all");
   const [showNewMessageSheet, setShowNewMessageSheet] = useState(false);
+  // #4969: the next window (create group, paywall, add friend) opens only once this sheet's window has really gone.
+  const newMessageHandoff = useCloseThen();
   const [chatActionsTarget, setChatActionsTarget] = useState<ChatListItemConversation | null>(null);
   const [showArchivedList, setShowArchivedList] = useState(false);
   const [friendsModalTab, setFriendsModalTab] = useState<FriendsModalTab>("friend-list");
@@ -4537,7 +4540,7 @@ function ConnectionsPageRefactored({
       {/* Issue #4114 (D15): the pencil's New message sheet replaces the + chooser. */}
       <NewMessageSheet
         visible={showNewMessageSheet}
-        onClose={() => setShowNewMessageSheet(false)}
+        onClose={() => { newMessageHandoff.cancel(); setShowNewMessageSheet(false); }}
         friends={dbFriends}
         loadingFriends={friendsLoading}
         currentUserId={currentUserId}
@@ -4547,19 +4550,17 @@ function ConnectionsPageRefactored({
           void handlePickFriend(friend);
         }}
         createGroupChatDisabled={!canCreateSession && !isUnlimited}
+        onNativeDismiss={newMessageHandoff.onNativeDismiss}
         onNewGroup={() => {
-          setShowNewMessageSheet(false);
-          requestAnimationFrame(() => setShowCreateGroupChatSheet(true));
+          newMessageHandoff.closeThen(() => setShowNewMessageSheet(false), () => setShowCreateGroupChatSheet(true));
         }}
         onNewGroupPaywall={() => {
-          setShowNewMessageSheet(false);
           setPaywallFeature('session_creation');
-          requestAnimationFrame(() => setShowPaywall(true));
+          newMessageHandoff.closeThen(() => setShowNewMessageSheet(false), () => setShowPaywall(true));
         }}
         onAddFriend={() => {
           // Issue #4114 Wave 2b: the one Add a friend flow (add = pair).
-          setShowNewMessageSheet(false);
-          requestAnimationFrame(() => openAddFriendSheet());
+          newMessageHandoff.closeThen(() => setShowNewMessageSheet(false), () => openAddFriendSheet());
         }}
       />
 

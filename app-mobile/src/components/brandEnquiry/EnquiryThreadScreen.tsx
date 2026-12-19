@@ -16,6 +16,7 @@
  *                 conversation_id (the Wave C pattern)
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCloseThen } from "../../hooks/useCloseThen";
 import {
   ActivityIndicator,
   Modal,
@@ -73,6 +74,7 @@ export function EnquiryThreadScreen({ enquiryId }: { enquiryId: string }): React
   const report = useEnquiryReport(userId, enquiryId);
   const [draft, setDraft] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuHandoff = useCloseThen();
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState<ReportReason | null>(null);
   const scrollRef = useRef<ScrollView>(null);
@@ -326,13 +328,13 @@ export function EnquiryThreadScreen({ enquiryId }: { enquiryId: string }): React
         {tooLong ? <Text style={styles.composerError}>{t("enquiry:composer_too_long")}</Text> : null}
       </KeyboardAwareView>
 
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)} onDismiss={menuHandoff.onNativeDismiss}>
         <Pressable style={styles.scrim} onPress={() => setMenuOpen(false)} accessibilityRole="button" accessibilityLabel={t("enquiry:report_cancel")}>
           <View style={[styles.menu, { marginTop: insets.top + 56 }]}>
             <Pressable
               onPress={() => {
-                setMenuOpen(false);
-                setReportOpen(true);
+                // #4969: the report window opens only once the menu's window has gone (iOS shows one at a time).
+                menuHandoff.closeThen(() => setMenuOpen(false), () => setReportOpen(true));
               }}
               accessibilityRole="button"
               style={styles.menuItem}

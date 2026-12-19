@@ -143,9 +143,11 @@ test('A-T5 Consumer and Business reject same-turn duplicate native Share and kee
   // [TEST-MOD-APPROVED #3988] Business now gates the effective share target:
   // prepared media still waits for readiness, while a validated canonical
   // fallback can share immediately after a retryable preparation failure.
-  assert.match(businessShare, /if \(!shareTarget \|\| busy \|\| !shareReady\) return/);
-  assert.match(business, /const shareReady = Boolean\(shareTarget && \(fallback \|\| prepared\?\.media === null \|\| readiness === 'ready'\)\)/);
-  assert.doesNotMatch(business.slice(business.indexOf('const copy ='), business.indexOf('const facts =')), /readiness !== 'ready'/);
+  // [TEST-MOD-APPROVED #4969] #4969: Share is never held on a readiness check; the target is the full link from frame one.
+  assert.match(businessShare, /if \(!shareTarget \|\| busy\) return/);
+  // [TEST-MOD-APPROVED #4969] no shareReady gate: Share is live on the full link from frame one.
+  assert.match(business, /const refused = failure !== null/);
+  assert.doesNotMatch(business.slice(business.indexOf('const copy ='), business.indexOf('const status = previewCopy.status')), /readiness !== 'ready'/);
 });
 
 test('A-T6 lifecycle state has a private owner-only relation, never participant-readable columns', () => {

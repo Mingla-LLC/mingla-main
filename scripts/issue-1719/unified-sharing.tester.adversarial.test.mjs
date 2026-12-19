@@ -284,14 +284,11 @@ test('TA7 accessibility, theme, contrast, touch targets, and small-screen reacha
   assert.match(consumer, /closeTarget:\{width:44,height:44/);
   assert.match(consumer, /accessibilityRole="button"/);
   assert.doesNotMatch(consumer, /#[Ff]{3,6}[^\n]*backgroundColor:'#EB7825'/);
+  // [TEST-MOD-APPROVED #4969] #4969: Host Share is a fixed compact sheet (header 64, poster 40x48, 44 close target).
   for (const source of [business]) {
-    assert.match(source, /useWindowDimensions\(\)/);
-    assert.match(source, /fontScale < 1\.4/);
-    assert.match(source, /summary:\{minHeight:92/);
-    assert.match(source, /poster(?:Wrap)?:\{width:64,height:72/);
-    assert.match(source, /header:\{minHeight:60/);
-    // [TEST-MOD-APPROVED #4420] Business aligns the close glyph to the 16 gutter (right:-13).
-    assert.match(source, /closeTarget:\{position:'absolute',right:(?:8|-13),width:44,height:44/);
+    assert.match(source, /header: \{ height: 64/);
+    assert.match(source, /poster: \{ width: 40, height: 48/);
+    assert.match(source, /closeTarget: \{ width: 44, height: 44/);
     assert.match(source, /accessibilityRole="button"/);
     assert.match(source, /accessibilityLabel=/);
     assert.doesNotMatch(source, /#[Ff]{3,6}[^\n]*backgroundColor:'#EB7825'/);
@@ -306,13 +303,15 @@ test('TA7 accessibility, theme, contrast, touch targets, and small-screen reacha
   assert.match(consumer, /accessibilityLiveRegion="polite"/);
   assert.match(consumer, /snapPoints=\{snapPoints\}/);
   assert.doesNotMatch(consumer, /snapPoints=\{\['90%'\]\}/);
-  assert.match(business, /container:\{width:'100%',maxWidth:480[^}]*paddingHorizontal:16/);
+  // [TEST-MOD-APPROVED #4969] compact Host Share gutter is 20.
+  assert.match(business, /container: \{ width: '100%', maxWidth: 480[^}]*paddingHorizontal: 20/);
   assert.match(business, /role=\{Platform\.OS === 'web' \? 'dialog'/);
   assert.match(business, /aria-modal=\{Platform\.OS === 'web' \? true/);
   assert.match(business, /event\.key === 'Escape' && !busyRef\.current/);
   assert.match(business, /invokingControl\?\.focus\?\.\(\)/);
   // [TEST-MOD-APPROVED #4420] the panel theme comes from tokens (sheet material / Paper).
-  assert.match(business, /const panelBackground = dark \? materials\.sheet\.solidFill : color\.paper;/);
+  // [TEST-MOD-APPROVED #4969] the one Sheet lives in the eager shell and passes the panel fill inline.
+  assert.match(business, /panelBackground=\{dark \? materials\.sheet\.solidFill : color\.paper\}/);
 
   for (const [foreground,background,floor] of [
     ['#111827','#F9FAFB',4.5], ['#6B7280','#F9FAFB',4.5],

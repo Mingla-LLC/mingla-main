@@ -2407,11 +2407,13 @@ function MessageInterfaceInner({
   // a 1:1 chat the one shared action menu.
   const handleHeaderMorePress = () => {
     if (isTripEventGroupChat) {
+      // sheet-handoff-ok: the 1:1 more menu is not rendered in a group chat (visible={!isGroupChat && ...}), so no window is closing
       setShowMoreOptionsMenu(false);
       setShowEventAudienceSheet(true);
       return;
     }
     if (isGroupChat) {
+      // sheet-handoff-ok: the 1:1 more menu is not rendered in a group chat (visible={!isGroupChat && ...}), so no window is closing
       setShowMoreOptionsMenu(false);
       setGroupInfoStartsOnAdd(false);
       setShowGroupInfo(true);
