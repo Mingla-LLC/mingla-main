@@ -47,6 +47,7 @@ import {
 } from "../lib/textMessage.js";
 import { composerStateFromDraft, draftPayload } from "../lib/emailDrafts.js";
 import { filterTemplates, templateDraft } from "../lib/emailTemplatePane.js";
+import { clearSendKey, sendKeyFor, sendKeySlot } from "../lib/textSendKey.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.resolve(HERE, "..");
@@ -317,7 +318,8 @@ describe("#4959 rework: layout, idempotency, Send test, Export, Templates", () =
     assert.match(page, /\[&_\[data-page-header=inline\]_h1\]:text-\[28px\]/, "the 28px title");
   });
   it("D5: one key per reviewed send goes to create_campaign", () => {
-    assert.match(composer, /setSendKey\(crypto\.randomUUID\(\)\);\s*setReviewOpen\(true\);/);
+    assert.match(composer, /setSendKey\(sendKeyFor\(sessionStore\(\), draft\?\.id, sendKeyMessage\(\), \(\) => crypto\.randomUUID\(\)\)\);\s*setReviewOpen\(true\);/);
+    assert.match(composer, /clearSendKey\(sessionStore\(\), draft\?\.id, sendKeyMessage\(\)\);/);
     assert.match(composer, /channel,\s*clientKey: sendKey,/);
   });
   it("D7: the Emails filter row stays on one line from 1280; the Text filter has its own empty state", () => {
@@ -350,5 +352,25 @@ describe("#4959 rework: layout, idempotency, Send test, Export, Templates", () =
     const detailSrc = read("components/email/campaigns/TextDetailPage.jsx");
     assert.match(detailSrc, /action: "text_send_test", campaignId \}/, "no phone number is ever sent from the screen");
     assert.match(detailSrc, /\{isAdmin && <Button variant="secondary" size="sm" onClick=\{onSendTest\}/);
+  });
+});
+
+describe("#4959 retest item 3: the send key survives a reload, per draft and message, and clears after a create", () => {
+  const store = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
+  it("a reload and resubmit of the same message reuses the key; another message or draft gets its own; a create clears it", () => {
+    const session = store();
+    let n = 0;
+    const make = () => `00000000-0000-4000-8000-00000000000${++n}`;
+    const msg = { channel: "text", textBody: "Mingla: hi", audience: { mode: "everyone" } };
+    const first = sendKeyFor(session, "draft-1", msg, make);
+    // The page reloads: a new composer reads the same tab's sessionStorage.
+    assert.equal(sendKeyFor(session, "draft-1", { ...msg }, make), first);
+    assert.notEqual(sendKeyFor(session, "draft-1", { ...msg, textBody: "Mingla: other" }, make), first, "a changed message never reuses the key");
+    assert.notEqual(sendKeyFor(session, "draft-2", msg, make), first, "another draft never reuses it");
+    assert.ok(sendKeySlot("draft-1", msg).startsWith("mingla_admin_text_send_key:draft-1:"));
+    clearSendKey(session, "draft-1", msg);
+    assert.notEqual(sendKeyFor(session, "draft-1", msg, make), first, "after a successful create the next send is new");
+    const broken = { getItem: () => { throw new Error("no storage"); }, setItem: () => { throw new Error("no storage"); } };
+    assert.match(sendKeyFor(broken, null, msg, make), /^0{8}-/, "no storage still gives a key");
   });
 });

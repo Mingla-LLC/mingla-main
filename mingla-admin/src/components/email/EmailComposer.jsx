@@ -66,6 +66,7 @@ import { ListSheet } from "./ListSheet";
 import { FromSelect } from "./FromSelect";
 // #4959 Admin texts: the channel switch, the text editor and preview, who texts go out as, the text count line.
 import { ChannelSwitch } from "./ChannelSwitch";
+import { clearSendKey, sendKeyFor } from "../../lib/textSendKey";
 import { SendsAsChip } from "./SendsAsChip";
 import { TextEditor, TextMeter } from "./TextEditor";
 import { TextPreview } from "./TextPreview";
@@ -1140,6 +1141,15 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     }
   }
 
+  // #4959: the reviewed message the send key belongs to (kept in sessionStorage per draft, so a reload and resubmit
+  // returns the first campaign).
+  function sendKeyMessage() {
+    return { channel, textBody: textBody.trim(), audience, scheduleMode, scheduledLocal, subject: channel === "both" ? subject.trim() : "" };
+  }
+  function sessionStore() {
+    try { return globalThis.sessionStorage ?? null; } catch { return null; }
+  }
+
   async function openReview(now) {
     if (channel === "text") {
       const error = textReviewError(now);
@@ -1149,7 +1159,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       }
       if (!(await refreshTextEstimate())) return;
       setTextTicked(false);
-      setSendKey(crypto.randomUUID());
+      setSendKey(sendKeyFor(sessionStore(), draft?.id, sendKeyMessage(), () => crypto.randomUUID()));
       setReviewOpen(true);
       return;
     }
@@ -1189,7 +1199,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     }
     setCountTicked(false);
     setTextTicked(false);
-    setSendKey(crypto.randomUUID());
+    setSendKey(sendKeyFor(sessionStore(), draft?.id, sendKeyMessage(), () => crypto.randomUUID()));
     setReviewOpen(true);
   }
 
@@ -1236,6 +1246,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         } : {}),
       });
       const campaign = result.campaign || {};
+      clearSendKey(sessionStore(), draft?.id, sendKeyMessage());
       const held = Number(campaign.held || 0);
       addToast({
         variant: "success",
