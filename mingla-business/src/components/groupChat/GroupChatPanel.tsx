@@ -56,11 +56,16 @@ import {
 } from "../../services/groupChatService";
 import {
   GuestChatMediaError,
-  giphyGifAsPickedFile,
   guestChatMediaErrorCopy,
   guestChatMediaKind,
+  sendGuestChatGif,
   sendGuestChatMedia,
 } from "../../services/groupChatMediaService";
+import { publicGiphyKey } from "../../services/giphyEventCoverService";
+import { CHAT_DOCUMENT_MIME_TYPES } from "@mingla/offering-rendering/chatFiles";
+import { GifPickerPanel } from "@mingla/offering-rendering/gif/GifPickerPanel";
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { GUEST_CHAT_DOCUMENT_ACCEPT, GUEST_CHAT_MEDIA_PALETTE } from "./guestChatMediaPalette";
 import type { BrandGroupPickedFile } from "../../services/brandGroupFilesService";
 import { pickBrandGroupFiles } from "../messages/brandGroupFilePicker";
 import { BrandGroupFilePermissionError } from "../messages/brandGroupFilePickerShared";
@@ -69,7 +74,6 @@ import { BrandGroupBubbleGestures } from "../messages/BrandGroupBubbleGestures";
 import { BRAND_GROUP_REACTION_EMOJI } from "../../utils/brandGroupReactions";
 import { guestTypingLine, useGuestChatTyping } from "../../hooks/useGuestChatTyping";
 import { useSheetHandoff } from "../ui/useSheetHandoff";
-import { GuestChatGifSheet } from "./GuestChatGifSheet";
 import {
   activeMentionQuery,
   insertMention,
@@ -196,7 +200,13 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   const [mentions, setMentions] = useState<GuestMention[]>([]);
   // #4969: close-then-open goes through the sheet's own onDismissed (iOS shows one native window at a time).
   const attach = useSheetHandoff();
-  const gifSheet = useSheetHandoff();
+  // #4969: GIF is step 2 inside the attach sheet itself (one window; design C).
+  const [attachStep, setAttachStep] = useState<"menu" | "gif">("menu");
+  const giphyKey = useMemo(() => publicGiphyKey(), []);
+  const openAttach = (): void => {
+    setAttachStep("menu");
+    attach.open();
+  };
   const [mediaSending, setMediaSending] = useState(0);
   const [seenBy, setSeenBy] = useState<number | null>(null);
   // #4420: Jump to latest (the inverted list's newest end is offset 0).
@@ -332,14 +342,15 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   };
 
   // D7: photos (shrunk first), videos and GIFs, one at a time, as the brand.
+  // #4969: documents too (checked by the server before guests see them).
   const sendMediaFilesNow = async (files: BrandGroupPickedFile[]): Promise<void> => {
     if (conversationId === null) return;
-    const accepted = files.filter((file) => guestChatMediaKind(file.mimeType) !== null);
+    const accepted = files.filter((file) => guestChatMediaKind(file.mimeType, file.name) !== null);
     if (accepted.length < files.length) showAlert("Some files weren't added", guestChatMediaErrorCopy("unsupported_type"));
     for (const file of accepted) {
       setMediaSending((n) => n + 1);
       try {
-        const ready = guestChatMediaKind(file.mimeType) === "image" && file.mimeType !== "image/gif"
+        const ready = guestChatMediaKind(file.mimeType, file.name) === "image" && file.mimeType !== "image/gif"
           ? await shrinkBrandGroupPickedFile(file)
           : file;
         await sendGuestChatMedia({ conversationId, file: ready, replyToId: replyTo?.id ?? null });
@@ -377,9 +388,54 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
     ]);
   };
 
-  const pickFrom = async (source: "photos" | "camera"): Promise<void> => {
+  // #4969: a GIF goes by reference (I-4969-GIF-BY-REFERENCE: nothing uploaded).
+  const sendGifNow = async (gif: GifRef): Promise<void> => {
+    if (conversationId === null) return;
+    setMediaSending((n) => n + 1);
     try {
-      const picked = await pickBrandGroupFiles(source, 10, {});
+      await sendGuestChatGif({ conversationId, gif, replyToId: replyTo?.id ?? null });
+      setReplyTo(null);
+    } catch (err) {
+      showAlert(
+        "Couldn't send that GIF",
+        err instanceof GuestChatMediaError ? guestChatMediaErrorCopy(err.code) : describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." }),
+      );
+    } finally {
+      setMediaSending((n) => n - 1);
+    }
+    await chat.refresh();
+  };
+
+  // In Broadcast a GIF asks the same confirm as text and media (a native alert,
+  // raised only after the attach sheet has gone: see the GIF step's onPick).
+  const sendGif = (gif: GifRef): void => {
+    if (conversationId === null) return;
+    if (!guestMediaSendNeedsConfirm(broadcastOnly, sendConfirmed)) {
+      void sendGifNow(gif);
+      return;
+    }
+    const copy = guestConfirmCopy(t, guestCount, brandName, broadcastOnly);
+    showAlert(copy.title, copy.description, [
+      { text: copy.cancelLabel, style: "cancel" },
+      {
+        text: copy.confirmLabel,
+        onPress: () => {
+          if (thread) thread.onSendConfirmed();
+          else setLocalConfirmed(true);
+          void sendGifNow(gif);
+        },
+      },
+    ]);
+  };
+
+  const pickFrom = async (source: "photos" | "camera" | "files"): Promise<void> => {
+    try {
+      // #4969: File picks documents only (the one chat list); photos and camera are unchanged.
+      const picked = await pickBrandGroupFiles(
+        source,
+        source === "files" ? 1 : 10,
+        source === "files" ? { documentMimes: CHAT_DOCUMENT_MIME_TYPES, accept: GUEST_CHAT_DOCUMENT_ACCEPT } : {},
+      );
       if (picked.length > 0) await sendMediaFiles(picked);
     } catch (err) {
       if (err instanceof BrandGroupFilePermissionError) {
@@ -593,7 +649,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
                 <Text style={styles.replyBarTitle} numberOfLines={1}>
                   {`Replying to ${replyTo.sender_kind === "brand" ? brandName : replyTo.sender_display_name_snapshot || "a guest"}`}
                 </Text>
-                <Text style={styles.replyBarText} numberOfLines={1}>{replyTo.content || (groupChatMediaKind(replyTo) !== "none" ? "Photo or video" : "")}</Text>
+                <Text style={styles.replyBarText} numberOfLines={1}>{replyTo.content || (groupChatMediaKind(replyTo) === "file" ? replyTo.file_name ?? "File" : groupChatMediaKind(replyTo) !== "none" ? "Photo or video" : "")}</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={() => setReplyTo(null)} style={styles.replyBarClose} hitSlop={8} testID="brand-guests-reply-cancel">
                 <Icon name="close" size={16} color={color.text2} />
@@ -621,7 +677,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add a photo, video or GIF"
-              onPress={attach.open}
+              onPress={openAttach}
               disabled={conversationId === null}
               style={styles.attach}
               testID="brand-guests-attach"
@@ -716,7 +772,8 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
           // #4114 Wave 6: Explorer photos and videos are private-bucket
           // paths (signed in GroupChatMessageMedia); view once is never shown.
           const hasImage = groupChatMediaKind(message) !== "none";
-          const hasCaption = message.content.length > 0;
+          // #4969: a GIF's text is the "GIF" fallback for old apps; the GIF itself shows instead.
+          const hasCaption = message.content.length > 0 && message.message_type !== "gif";
           const quoted = message.reply_to_id ? sortedMessages.find((m) => m.id === message.reply_to_id) ?? null : null;
           const pills = reactions.get(message.id) ?? [];
           return (
@@ -921,8 +978,20 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   );
 
   const attachSheet = (
-    <>
-      <Sheet {...attach.sheetProps} snapPoint="half" testID="brand-guests-attach-sheet">
+    <Sheet {...attach.sheetProps} snapPoint={attachStep === "gif" ? 0.72 : "half"} testID="brand-guests-attach-sheet">
+      {attachStep === "gif" ? (
+        <View style={styles.gifStep}>
+          <GifPickerPanel
+            apiKey={giphyKey}
+            palette={GUEST_CHAT_MEDIA_PALETTE}
+            onBack={() => setAttachStep("menu")}
+            onClose={attach.close}
+            // The sheet closes first; the send (and Broadcast's confirm) waits for it to be gone.
+            onPick={(gif) => attach.closeThen(() => sendGif(gif))}
+            testID="brand-guests-gif-picker"
+          />
+        </View>
+      ) : (
         <View style={styles.sheetBody}>
           <Pressable accessibilityRole="button" accessibilityLabel="Photos and videos" style={styles.sheetRow} onPress={() => attach.closeThen(() => void pickFrom("photos"))} testID="brand-guests-attach-photos">
             <Icon name="grid" size={20} color={color.text1} />
@@ -934,30 +1003,32 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
               <Text style={styles.sheetRowText}>Camera</Text>
             </Pressable>
           ) : null}
+          {giphyKey !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="GIF"
+              style={styles.sheetRow}
+              onPress={() => setAttachStep("gif")}
+              testID="brand-guests-attach-gif"
+            >
+              <Icon name="sparkle" size={20} color={color.text1} />
+              <Text style={styles.sheetRowText}>GIF</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="GIF"
+            accessibilityLabel="File"
             style={styles.sheetRow}
-            onPress={() => attach.closeThen(gifSheet.open)}
-            testID="brand-guests-attach-gif"
+            onPress={() => attach.closeThen(() => void pickFrom("files"))}
+            testID="brand-guests-attach-file"
           >
-            <Icon name="sparkle" size={20} color={color.text1} />
-            <Text style={styles.sheetRowText}>GIF</Text>
+            <Icon name="notebook" size={20} color={color.text1} />
+            <Text style={styles.sheetRowText}>File</Text>
           </Pressable>
+          <Text style={styles.sheetHelper}>Up to 10 photos or videos, or one file up to 25 MB</Text>
         </View>
-      </Sheet>
-      <GuestChatGifSheet
-        {...gifSheet.sheetProps}
-        onPick={(gif) => {
-          // The Broadcast confirm is a native alert: it must wait for the GIF sheet to be gone.
-          gifSheet.closeThen(() => {
-            void giphyGifAsPickedFile(gif.mediaUrl, gif.id)
-              .then((file) => sendMediaFiles([file]))
-              .catch((err: unknown) => showAlert("Couldn't send that GIF", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." })));
-          });
-        }}
-      />
-    </>
+      )}
+    </Sheet>
   );
 
   // #4420: inside the brand's thread the thread owns the header and switcher.
@@ -1103,6 +1174,8 @@ const styles = StyleSheet.create({
   sheetRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: space[3], paddingHorizontal: space[3] },
   sheetRowText: { flexShrink: 1, fontSize: 16, color: color.text1 },
   sheetRowDanger: { color: color.errorText },
+  sheetHelper: { fontSize: 13, color: color.text3, paddingHorizontal: space[3], paddingTop: space[2] },
+  gifStep: { flex: 1, minHeight: 0, paddingHorizontal: space[4], paddingBottom: space[2] },
   messagesGuests: { backgroundColor: color.canvas },
   emptyGuests: { alignItems: "center", gap: space[2], paddingHorizontal: space[6], paddingVertical: space[7] },
   emptyIcon: { width: 64, height: 64, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.lineStrong, backgroundColor: color.fill.status },

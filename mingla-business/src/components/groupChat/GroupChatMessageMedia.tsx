@@ -5,9 +5,19 @@
  * here (cached per path) before it is shown. A public URL from older messages
  * and host uploads is shown as it is. A view-once photo or video is never
  * shown: the host sees "View once photo" (only the sender may read the file).
+ *
+ * #4969: every chat picture draws through expo-image (GIFs move on Android
+ * too); a GIF by GIPHY reference draws as the shared GifMessage; a document
+ * as the shared FileMessageCard (Open / Share / Save; "Checking file…" for
+ * the sender until the server has read it).
  */
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image } from "expo-image";
+import { GifMessage } from "@mingla/offering-rendering/gif/GifMessage";
+import { readGifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { FileMessageCard } from "@mingla/offering-rendering/chatFiles/FileMessageCard";
+import { chatDocumentMime, chatFileCardState } from "@mingla/offering-rendering/chatFiles";
 
 import { color, radius, space } from "../../constants/designSystem";
 import { supabase } from "../../services/supabase";
@@ -21,6 +31,8 @@ import {
 import { registerSignOutCleanup } from "../../utils/signOutCleanups";
 import { Icon } from "../ui/Icon";
 import { OfferingPhotoViewer } from "../media/LazyOfferingPhotoViewer";
+import { GUEST_CHAT_MEDIA_PALETTE } from "./guestChatMediaPalette";
+import { openGuestChatFile, saveGuestChatFile, shareGuestChatFile, GuestChatFileActionError } from "../../services/guestChatFileActions";
 
 // Lives here (only the event chat panel imports it) so the signing code stays
 // out of the shared groupChatService chunk.
@@ -36,7 +48,12 @@ const resolveGroupChatMediaUrl = media.resolve;
 const peekGroupChatMediaUrl = media.peek;
 
 interface GroupChatMessageMediaProps {
-  message: GroupChatMediaMessage & { file_name: string | null };
+  message: GroupChatMediaMessage & {
+    file_name: string | null;
+    file_size?: number | null;
+    thumb_path?: string | null;
+    file_check_status?: "pending" | "ok" | "refused" | null;
+  };
   mine: boolean;
   /** #4931: long-press on the photo or video still opens the message sheet. */
   onLongPress?: () => void;
@@ -45,6 +62,12 @@ interface GroupChatMessageMediaProps {
 export const GroupChatMessageMedia: React.FC<GroupChatMessageMediaProps> = ({ message, mine, onLongPress }) => {
   const kind = groupChatMediaKind(message);
   const needsUrl = kind === "image" || kind === "video";
+  // #4969: a file's first-page preview (signed like a photo), and the card's action error.
+  const previewPath = kind === "file" && message.file_check_status !== "pending" && message.file_check_status !== "refused"
+    ? message.thumb_path ?? null
+    : null;
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [fileActionFailed, setFileActionFailed] = useState(false);
   const [url, setUrl] = useState<string | null>(() => (needsUrl ? peekGroupChatMediaUrl(message.file_url) : null));
   const [failed, setFailed] = useState(false);
   // A video that would not open says so inline (no silent failure) and stays tappable.
@@ -79,7 +102,72 @@ export const GroupChatMessageMedia: React.FC<GroupChatMessageMediaProps> = ({ me
     };
   }, [message.file_url, needsUrl]);
 
+  useEffect(() => {
+    if (!previewPath) return;
+    let active = true;
+    resolveGroupChatMediaUrl(previewPath)
+      .then((resolved) => {
+        if (active) setPreviewUrl(resolved);
+      })
+      .catch((error: unknown) => {
+        // No preview is shown (the icon card stays); never a fake one.
+        console.warn("[GroupChatMessageMedia] could not get a link for a file preview", error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [previewPath]);
+
   if (kind === "none") return null;
+
+  if (kind === "gif") {
+    const gif = readGifRef(message.gif);
+    if (gif === null) return null;
+    return <GifMessage gif={gif} palette={GUEST_CHAT_MEDIA_PALETTE} maxWidth={280} onLongPress={onLongPress} testID="group-chat-gif" />;
+  }
+
+  if (kind === "file") {
+    const fileName = message.file_name ?? "File";
+    const mimeType = chatDocumentMime(null, fileName);
+    const act = (action: "open" | "share" | "save"): void => {
+      setFileActionFailed(false);
+      resolveGroupChatMediaUrl(message.file_url)
+        .then(async (fresh) => {
+          if (!fresh) throw new Error("no_file_url");
+          if (action === "open") await openGuestChatFile(fresh);
+          else if (action === "share") await shareGuestChatFile(fresh, fileName);
+          else await saveGuestChatFile(fresh, fileName, mimeType);
+        })
+        .catch((error: unknown) => {
+          if (error instanceof GuestChatFileActionError && error.code === "save_cancelled") return;
+          console.warn(`[GroupChatMessageMedia] file ${action} failed`, error);
+          setFileActionFailed(true);
+        });
+    };
+    return (
+      <View>
+        <FileMessageCard
+          fileName={fileName}
+          sizeBytes={message.file_size ?? null}
+          mimeType={mimeType}
+          previewUri={previewUrl}
+          state={chatFileCardState({ checkStatus: message.file_check_status ?? null })}
+          mine={mine}
+          palette={GUEST_CHAT_MEDIA_PALETTE}
+          onOpen={() => act("open")}
+          onShare={() => act("share")}
+          onSave={() => act("save")}
+          onLongPress={onLongPress}
+          testID="group-chat-file"
+        />
+        {fileActionFailed ? (
+          <Text style={styles.fileError} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            Couldn't open that file. Try again.
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
 
   if (kind === "view_once_photo" || kind === "view_once_video") {
     const label = kind === "view_once_video" ? "View once video" : "View once photo";
@@ -150,7 +238,8 @@ export const GroupChatMessageMedia: React.FC<GroupChatMessageMediaProps> = ({ me
         <Image
           source={{ uri: url }}
           style={styles.image}
-          resizeMode="cover"
+          contentFit="cover"
+          autoplay
           accessibilityLabel={message.file_name ?? "Attached image"}
         />
       </Pressable>
@@ -190,5 +279,10 @@ const styles = StyleSheet.create({
   },
   noticeTextMine: {
     color: color.textStrong,
+  },
+  fileError: {
+    marginTop: space[1],
+    fontSize: 13,
+    color: color.errorText,
   },
 });

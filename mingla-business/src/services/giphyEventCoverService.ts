@@ -62,7 +62,8 @@ const envValue = (name: GiphyKeyName): string | null => {
     : null;
 };
 
-const publicGiphyKey = (): string | null =>
+/** #4969: also read by the chat GIF picker (Guest chat), one key for both. */
+export const publicGiphyKey = (): string | null =>
   envValue("EXPO_PUBLIC_GIPHY_API_KEY") ?? envValue("EXPO_PUBLIC_GIPHY_KEY");
 
 const asUrl = (value: unknown): string | null =>

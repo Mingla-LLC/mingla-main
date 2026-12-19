@@ -466,6 +466,11 @@ module.exports = {
     // ESM build cannot run under node. A manual mock that renders a `BlurView`
     // host element; a suite's own jest.mock("expo-blur") still wins.
     "^expo-blur$": "<rootDir>/__manual_mocks__/expo-blur.js",
+    // #4969 — chat pictures, GIFs and file previews (here and in
+    // packages/offering-rendering) draw through expo-image, whose ESM build
+    // cannot run under node. A manual mock that renders an `Image` host
+    // element; a suite's own jest.mock("expo-image") still wins.
+    "^expo-image$": "<rootDir>/__manual_mocks__/expo-image.js",
     // #4420 — every Sheet / Modal / ConfirmDialog window now mounts the
     // non-modal ToastHost, which wraps its layer in GestureHandlerRootView, so
     // any suite rendering one loads react-native-gesture-handler. Its package

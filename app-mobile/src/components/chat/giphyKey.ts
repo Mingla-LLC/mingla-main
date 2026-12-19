@@ -10,7 +10,7 @@ import Constants from 'expo-constants';
 export function explorerGiphyKey(): string | null {
   const extra = Constants.expoConfig?.extra as Record<string, unknown> | undefined;
   const fromExtra = extra?.EXPO_PUBLIC_GIPHY_API_KEY;
-  // Static member access so babel-preset-expo inlines it (never process.env[name]).
+  // Static member access so babel-preset-expo inlines it (never a computed env key).
   const value = typeof fromExtra === 'string' ? fromExtra : process.env.EXPO_PUBLIC_GIPHY_API_KEY;
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }

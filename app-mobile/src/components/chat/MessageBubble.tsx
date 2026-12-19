@@ -626,6 +626,12 @@ function MessageBubbleImpl({
   isOffline,
 }: MessageBubbleProps) {
   const { t } = useTranslation(['chat', 'common']);
+  // #4969: a checked file's first-page preview, signed like a photo thumbnail (idle when it has none).
+  const filePreview = useChatMediaUrl(
+    message.type === 'file' && message.fileCheckStatus !== 'pending' && message.fileCheckStatus !== 'refused'
+      ? message.thumbPath
+      : undefined,
+  );
 
   // ORCH-0898: system-message render branch — messages with no sender (ORCH-0899
   // "Plan another outing" round-start announcements, etc.) render as a centered muted
@@ -839,6 +845,7 @@ function MessageBubbleImpl({
           {/* #4969: the premium file card (type tile, name, size, Open / Share / Save, check states). */}
           {message.type === 'file' && (
             <FileMessageCard
+              previewUri={filePreview.url}
               fileName={message.fileName || t('chat:document')}
               sizeBytes={message.fileSize ? Number(message.fileSize) : null}
               state={chatFileCardState({
