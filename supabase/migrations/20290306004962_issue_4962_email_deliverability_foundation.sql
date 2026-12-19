@@ -17,6 +17,9 @@
 -- Hosts and Admin read only through the SECURITY DEFINER RPCs in 20290306014962.
 
 BEGIN;
+-- Fail fast (55P03) rather than queue behind a long send or webhook transaction (and queue the
+-- app's readers behind this file's locks); the file is idempotent, so re-run it a minute later.
+SET LOCAL lock_timeout = '5s';
 
 -- ---------------------------------------------------------------------------
 -- 1. Settings (one row per key) + append-only audit
@@ -347,7 +350,15 @@ ALTER TABLE public.marketing_campaigns
   ADD COLUMN IF NOT EXISTS paced_at timestamptz NULL,
   ADD COLUMN IF NOT EXISTS held_at timestamptz NULL,
   ADD COLUMN IF NOT EXISTS deliverability_skipped integer NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS sending_domain text NULL;
+  ADD COLUMN IF NOT EXISTS sending_domain text NULL,
+  -- A host stopped a paced or partly sent campaign (biz_campaign_stop_sending_v1): the campaign is
+  -- 'cancelled' with failure_reason 'stopped_by_host', and stays so (trigger in 20290306014962).
+  ADD COLUMN IF NOT EXISTS stopped_at timestamptz NULL,
+  ADD COLUMN IF NOT EXISTS stopped_by uuid NULL;
+-- marketing_campaigns holds HOST campaigns only (Blasts, Message all). Mingla's own Admin campaigns
+-- live in admin_email_campaigns and never write this column, so news.usemingla.com (Admin only, Q3)
+-- is deliberately NOT allowed here; the webhook's campaign-mail match (campaigns|updates|news) and
+-- the pacing ledger / tracking CHECKs include news. because they also see Admin mail.
 ALTER TABLE public.marketing_campaigns DROP CONSTRAINT IF EXISTS marketing_campaigns_sending_domain_allowlist;
 ALTER TABLE public.marketing_campaigns ADD CONSTRAINT marketing_campaigns_sending_domain_allowlist
   CHECK (sending_domain IS NULL OR sending_domain IN ('campaigns.usemingla.com', 'updates.usemingla.com'));
@@ -367,22 +378,30 @@ ALTER TABLE public.marketing_messages ADD CONSTRAINT marketing_messages_tracking
   (delivery_tracking_eligible_at IS NOT NULL
     AND tracking_sender_domain IN ('campaigns.usemingla.com', 'updates.usemingla.com', 'news.usemingla.com'))
 ) NOT VALID;
--- Validated separately (SHARE UPDATE EXCLUSIVE): sends keep writing while existing rows are checked.
+-- Validated in this transaction (the ADD's lock is held until COMMIT, so the campaign worker and
+-- the webhook wait for the scan of marketing_messages; no checkout table is touched).
 ALTER TABLE public.marketing_messages VALIDATE CONSTRAINT marketing_messages_tracking_eligibility_truth;
 
 -- ---------------------------------------------------------------------------
 -- 10. Indexes the engagement order and the evaluator read (expression indexes on lower(email))
+--
+-- NOTHING here is built on a checkout table (orders, tickets, event_rsvps). A plain CREATE INDEX
+-- holds a SHARE lock that blocks every INSERT/UPDATE on its table for the whole build, and this
+-- file runs in one transaction, so CONCURRENTLY is not available (it refuses a transaction block,
+-- and the production apply path, a Management API / SQL editor query, sends a file as one
+-- multi-statement query, which is itself an implicit transaction). The only reader that would use
+-- a lower(email) index on those tables is mkt_email_engagement_v1, called once per paced email
+-- pass with the pass's whole candidate list. Measured on a local pg17 replay with 250k orders,
+-- 400k tickets and 80k RSVPs (well above production): 2.41 s for 3,800 addresses and 2.26 s for 25
+-- without these indexes, 2.33 s and 2.22 s with them, so they buy nothing. The evaluator (every
+-- 5 minutes) reads only marketing_messages / marketing_email_events, which keep theirs.
+-- The two marketing_messages indexes and the two marketing_email_events ones block only the
+-- campaign worker and the webhook (Resend retries on a 5xx) for the build, never a checkout.
 -- ---------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS issue_4962_mm_email_lower
   ON public.marketing_messages (lower(btrim(recipient_email))) WHERE channel = 'email' AND recipient_email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS issue_4962_mm_email_sent_at
   ON public.marketing_messages (sent_at) WHERE channel = 'email' AND sent_at IS NOT NULL;
-CREATE INDEX IF NOT EXISTS issue_4962_orders_buyer_email_lower
-  ON public.orders (lower(btrim(buyer_email))) WHERE buyer_email IS NOT NULL;
-CREATE INDEX IF NOT EXISTS issue_4962_rsvps_guest_email_lower
-  ON public.event_rsvps (lower(btrim(guest_email))) WHERE guest_email IS NOT NULL;
-CREATE INDEX IF NOT EXISTS issue_4962_tickets_attendee_email_lower
-  ON public.tickets (lower(btrim(attendee_email))) WHERE attendee_email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS issue_4962_events_bounce_recipient
   ON public.marketing_email_events (public.issue_4962_event_recipient(payload), received_at)
   WHERE event_type = 'email.bounced';

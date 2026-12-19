@@ -1842,6 +1842,7 @@ DECLARE
   v_paced integer;
   v_held integer;
   v_past integer;
+  v_stopped integer;
   v_other_waiting integer;
   v_total integer;
   v_eta timestamptz;
@@ -1855,11 +1856,12 @@ BEGIN
          count(*) FILTER (WHERE m.status = 'deferred' AND m.failure_reason = 'paced'),
          count(*) FILTER (WHERE m.status = 'deferred' AND m.failure_reason = 'held'),
          count(*) FILTER (WHERE m.status = 'failed' AND m.failure_reason = 'paced_past_event'),
+         count(*) FILTER (WHERE m.status = 'failed' AND m.failure_reason = 'stopped_by_host'),
          count(*) FILTER (WHERE m.status IN ('deferred', 'queued') AND COALESCE(m.failure_reason, '') NOT IN ('paced', 'held'))
-    INTO v_sent, v_paced, v_held, v_past, v_other_waiting
+    INTO v_sent, v_paced, v_held, v_past, v_stopped, v_other_waiting
     FROM public.marketing_messages m
    WHERE m.campaign_id = p_campaign_id AND m.channel = 'email';
-  v_total := v_sent + v_paced + v_held + v_past + v_other_waiting;
+  v_total := v_sent + v_paced + v_held + v_past + v_stopped + v_other_waiting;
   -- ETA (approximate, labelled "about"): the remaining paced rows at this campaign's observed
   -- send rate since it was first paced, never earlier than the next paced slot.
   IF v_paced > 0 THEN
@@ -1879,6 +1881,7 @@ BEGIN
     'waiting_paced', v_paced, 'waiting_held', v_held,
     'skipped_undeliverable', v_c.deliverability_skipped,
     'not_sent_event_started', v_past,
+    'not_sent_stopped', v_stopped, 'stopped_at', v_c.stopped_at,
     'paced_at', v_c.paced_at, 'held_at', v_c.held_at,
     'eta', v_eta);
 END;
@@ -2450,6 +2453,15 @@ BEGIN
          WHERE c.brand_id = p_brand_id AND c.channel = 'email'
            AND (c.created_at >= now() - interval '30 days' OR c.status IN ('scheduled', 'sending'))
          GROUP BY c.id) x),
+    -- The 7-day trend (Admin brand detail): one metrics object per UTC day, oldest first, today
+    -- last (so far). Same owner as the evaluator's numbers (issue_4962_brand_metrics).
+    'trend', (SELECT COALESCE(jsonb_agg(jsonb_build_object('day', g.d::date)
+                 || public.issue_4962_brand_metrics(p_brand_id, g.d AT TIME ZONE 'UTC',
+                      (g.d + interval '1 day') AT TIME ZONE 'UTC' - interval '1 microsecond')
+                 ORDER BY g.d), '[]'::jsonb)
+        FROM generate_series(date_trunc('day', now() AT TIME ZONE 'UTC') - interval '6 days',
+                             date_trunc('day', now() AT TIME ZONE 'UTC'), interval '1 day') AS g(d)),
+    'thresholds', public.issue_4962_setting('reputation_thresholds'),
     'tier', to_jsonb(v_tier),
     'graduation', public.issue_4962_tier_progress(p_brand_id, v_since, now(), public.issue_4962_mode('sending_tiers_mode') = 'shadow'),
     'tier_events', (SELECT COALESCE(jsonb_agg(x ORDER BY x.at DESC), '[]'::jsonb) FROM (
@@ -2504,6 +2516,240 @@ END;
 $fn$;
 
 -- ---------------------------------------------------------------------------
+-- 12a. Stop sending (host). A host stops a paced or partly sent email campaign: the campaign
+--      becomes 'cancelled' (failure_reason 'stopped_by_host', stopped_at / stopped_by set) and every
+--      recipient still waiting is 'failed' / 'stopped_by_host'. Nobody already sent is touched.
+--      Safe against a worker mid-pass, by two triggers (one owner each):
+--        - a stopped campaign stays stopped: every later write keeps its status, reason, stop
+--          stamps and schedule (the worker's finalize, budget re-park and failure writes included;
+--          recipient_count and updated_at still move, so the count stays true);
+--        - no recipient of a stopped campaign is queued again: a 'queued' write raises
+--          campaign_stopped (the worker ends its loop on it), and a 'deferred' write is turned into
+--          'failed' / 'stopped_by_host'.
+--      A row already 'queued' with no provider id may be with the provider at this moment, so a
+--      live pass keeps it (the worker records what the provider says); a campaign that is not
+--      running (scheduled, or a 'sending' row quiet past the 10-minute reclaim) has no such row in
+--      flight, so its queued rows are stopped too. Idempotent: a second stop answers already=true.
+-- MINGLA-INVARIANT: I-STOPPED-CAMPAIGN-STAYS-STOPPED | issue #4962 | after biz_campaign_stop_sending_v1 no write puts the campaign back to scheduled/sending/sent and no recipient of it is queued again (pg17 suite block X).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.issue_4962_stopped_campaign_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  NEW.status := OLD.status;
+  NEW.failure_reason := OLD.failure_reason;
+  NEW.stopped_at := OLD.stopped_at;
+  NEW.stopped_by := OLD.stopped_by;
+  NEW.scheduled_for := OLD.scheduled_for;
+  NEW.held_at := OLD.held_at;
+  RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.issue_4962_stopped_campaign_guard() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS issue_4962_stopped_campaign_stays_stopped ON public.marketing_campaigns;
+CREATE TRIGGER issue_4962_stopped_campaign_stays_stopped
+  BEFORE UPDATE ON public.marketing_campaigns
+  FOR EACH ROW WHEN (OLD.stopped_at IS NOT NULL)
+  EXECUTE FUNCTION public.issue_4962_stopped_campaign_guard();
+
+CREATE OR REPLACE FUNCTION public.issue_4962_stopped_message_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.marketing_campaigns c
+                  WHERE c.id = NEW.campaign_id AND c.stopped_at IS NOT NULL) THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.status = 'queued' THEN
+    RAISE EXCEPTION 'campaign_stopped' USING ERRCODE = '55000';
+  END IF;
+  NEW.status := 'failed';
+  NEW.failure_reason := 'stopped_by_host';
+  NEW.next_attempt_at := NULL;
+  RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.issue_4962_stopped_message_guard() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS issue_4962_stopped_campaign_no_requeue ON public.marketing_messages;
+CREATE TRIGGER issue_4962_stopped_campaign_no_requeue
+  BEFORE INSERT OR UPDATE OF status ON public.marketing_messages
+  FOR EACH ROW WHEN (NEW.status IN ('queued', 'deferred'))
+  EXECUTE FUNCTION public.issue_4962_stopped_message_guard();
+
+CREATE OR REPLACE FUNCTION public.biz_campaign_stop_sending_v1(p_campaign_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_c public.marketing_campaigns%ROWTYPE;
+  v_live boolean;
+  v_stopped integer := 0;
+  v_sent integer;
+BEGIN
+  IF v_uid IS NULL OR p_campaign_id IS NULL THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  -- The campaign row lock serialises this with the claim (FOR UPDATE SKIP LOCKED) and a second stop.
+  SELECT * INTO v_c FROM public.marketing_campaigns WHERE id = p_campaign_id FOR UPDATE;
+  -- The same people who may cancel a scheduled send (marketing_campaigns_update): its author or
+  -- an event manager and up. Anyone else (or a missing campaign) gets the same answer.
+  IF NOT FOUND OR NOT (v_c.account_id = v_uid
+      OR COALESCE(public.biz_brand_effective_rank(v_c.brand_id, v_uid), 0) >= public.biz_role_rank('event_manager')) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  IF v_c.stopped_at IS NULL THEN
+    -- Email only (SMS and push are never paced or held). A host "Message all" stops the same way:
+    -- its next claim is refused by the no-requeue trigger, so nobody else is sent.
+    IF v_c.channel <> 'email' THEN
+      RAISE EXCEPTION 'stop_not_supported' USING ERRCODE = '22023';
+    END IF;
+    IF v_c.status NOT IN ('scheduled', 'sending') THEN
+      RAISE EXCEPTION 'campaign_not_sending' USING ERRCODE = '55000';
+    END IF;
+    v_live := v_c.status = 'sending' AND v_c.updated_at >= now() - interval '10 minutes';
+    UPDATE public.marketing_campaigns
+       SET status = 'cancelled', failure_reason = 'stopped_by_host',
+           stopped_at = now(), stopped_by = v_uid, updated_at = now()
+     WHERE id = p_campaign_id;
+    UPDATE public.marketing_messages
+       SET status = 'failed', failure_reason = 'stopped_by_host', next_attempt_at = NULL
+     WHERE campaign_id = p_campaign_id AND channel = 'email'
+       AND (status = 'deferred' OR (NOT v_live AND status = 'queued' AND provider_message_id IS NULL));
+    GET DIAGNOSTICS v_stopped = ROW_COUNT;
+  END IF;
+  SELECT count(*) FILTER (WHERE m.status IN ('sent', 'delivered', 'opened', 'clicked', 'unsubscribed', 'bounced', 'complained'))
+    INTO v_sent FROM public.marketing_messages m
+   WHERE m.campaign_id = p_campaign_id AND m.channel = 'email';
+  UPDATE public.marketing_campaigns SET recipient_count = v_sent WHERE id = p_campaign_id;
+  RETURN jsonb_build_object(
+    'stopped', true, 'already', v_c.stopped_at IS NOT NULL, 'sent', v_sent,
+    'not_sent', (SELECT count(*) FROM public.marketing_messages m
+                  WHERE m.campaign_id = p_campaign_id AND m.channel = 'email'
+                    AND m.status = 'failed' AND m.failure_reason = 'stopped_by_host'),
+    'stopped_now', v_stopped);
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 12b. Host "Message all" (#4928) and brand reputation. Its marketing_messages rows carry no
+--      contact on purpose (D6-B: the host never sees one), so they now carry Resend's email id
+--      instead: finish stores it, the webhook's reconcile links bounces and complaints to the row
+--      by it (mkt_reconcile_email_event), and issue_4962_brand_metrics counts them. An unsubscribe
+--      from such an email reaches its row through the signed ledger id (marketing-unsubscribe).
+--      Body otherwise as 20290201004928; the old 3-argument form is replaced (a named-argument
+--      call without the id still resolves to this one).
+-- ---------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS public.unfinished_checkout_message_finish(uuid, boolean, text);
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_message_finish(
+  p_ledger_id uuid, p_ok boolean, p_reason text DEFAULT NULL, p_provider_message_id text DEFAULT NULL)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  m public.unfinished_checkout_messages%ROWTYPE;
+BEGIN
+  SELECT * INTO m FROM public.unfinished_checkout_messages
+   WHERE id = p_ledger_id AND kind = 'host_message' AND state = 'sent' FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF p_ok THEN
+    UPDATE public.marketing_messages
+       SET status = 'sent', sent_at = now(),
+           provider_message_id = COALESCE(provider_message_id, NULLIF(btrim(p_provider_message_id), ''))
+     WHERE campaign_id = m.campaign_id AND recipient_ref = m.unfinished_id AND status = 'queued';
+    RETURN true;
+  END IF;
+  UPDATE public.unfinished_checkout_messages
+     SET state = 'failed', sent_at = NULL, resume_token_hash = NULL,
+         skip_reason = left(COALESCE(p_reason, 'provider_failed'), 60)
+   WHERE id = m.id;
+  UPDATE public.marketing_messages
+     SET status = 'failed', failure_reason = left(COALESCE(p_reason, 'provider_failed'), 60)
+   WHERE campaign_id = m.campaign_id AND recipient_ref = m.unfinished_id;
+  -- The skipped reminder comes back only while the person is still waiting and unpaid: a record
+  -- that paid or closed meanwhile keeps it skipped (S4 test P3-3).
+  UPDATE public.unfinished_checkout_messages x
+     SET state = 'scheduled', skip_reason = NULL
+    FROM public.unfinished_checkouts u
+   WHERE x.unfinished_id = m.unfinished_id AND x.state = 'skipped_host_message'
+     AND x.skip_reason = 'host_message:' || m.id::text
+     AND u.id = x.unfinished_id AND u.status = 'unfinished'
+     AND public.unfinished_checkout_paid_order_for(u.id) IS NULL;
+  RETURN true;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_message_finish(uuid, boolean, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_message_finish(uuid, boolean, text, text) TO service_role;
+
+-- An unsubscribe from a "Message all" email (token campaign 'unfinished-message:<ledger id>',
+-- signed): its own message row reads 'unsubscribed', exactly like a Blast row. Service role only.
+CREATE OR REPLACE FUNCTION public.mkt_unfinished_message_unsubscribed_v1(p_ledger_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_rows integer;
+BEGIN
+  UPDATE public.marketing_messages mm
+     SET status = 'unsubscribed'
+    FROM public.unfinished_checkout_messages x
+   WHERE x.id = p_ledger_id AND x.kind = 'host_message'
+     AND mm.campaign_id = x.campaign_id AND mm.recipient_ref = x.unfinished_id AND mm.channel = 'email'
+     AND mm.sent_at IS NOT NULL AND mm.status <> 'unsubscribed';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows;
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
+-- 12c. The From address a brand's NEXT email campaign uses (the composer's preview). Brand
+--      members only; the address and the display name, never the tier, its reason or the mode.
+--      Same local part as brandCampaignSender's campaignSenderLocalPart (slug, else name:
+--      lower-cased, a-z0-9 only, at most 32 characters); the domain is the identity's.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.biz_brand_sending_address_v1(p_brand_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_name text;
+  v_local text;
+  v_domain text;
+BEGIN
+  IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  SELECT COALESCE(b.name, 'Mingla brand'),
+         left(regexp_replace(lower(btrim(COALESCE(NULLIF(b.slug, ''), b.name, ''))), '[^a-z0-9]+', '', 'g'), 32)
+    INTO v_name, v_local
+    FROM public.brands b WHERE b.id = p_brand_id;
+  v_domain := public.mkt_brand_sending_identity_v1(p_brand_id)->>'domain';
+  IF v_domain IS NULL OR v_domain NOT IN ('campaigns.usemingla.com', 'updates.usemingla.com') THEN
+    v_domain := 'campaigns.usemingla.com';
+  END IF;
+  RETURN jsonb_build_object(
+    'from_display', v_name,
+    'from_address', CASE WHEN COALESCE(v_local, '') = '' THEN NULL ELSE v_local || '@' || v_domain END);
+END;
+$fn$;
+
+-- ---------------------------------------------------------------------------
 -- 13. Grants. Service role: send path + evaluator. Authenticated: host + admin RPCs (each checks
 --     the caller itself). anon: nothing.
 -- ---------------------------------------------------------------------------
@@ -2529,7 +2775,8 @@ BEGIN
     'public.issue_4962_tier_progress(uuid, timestamptz, timestamptz, boolean)',
     'public.mkt_deliverability_alert_enqueue_v1(text, text, uuid, uuid, jsonb)',
     'public.mkt_reputation_evaluate_v1(timestamptz)',
-    'public.mkt_deliverability_alerts_claim_v1(integer)', 'public.mkt_deliverability_alert_done_v1(uuid, boolean, text)'
+    'public.mkt_deliverability_alerts_claim_v1(integer)', 'public.mkt_deliverability_alert_done_v1(uuid, boolean, text)',
+    'public.mkt_unfinished_message_unsubscribed_v1(uuid)'
   ] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);
@@ -2539,6 +2786,7 @@ BEGIN
     'public.biz_brand_email_list_health_v1(uuid)',
     'public.biz_brand_people_email_status_v1(uuid, uuid[])',
     'public.biz_email_send_pacing_estimate_v1(uuid, integer)',
+    'public.biz_campaign_stop_sending_v1(uuid)', 'public.biz_brand_sending_address_v1(uuid)',
     'public.issue_4962_require_admin()',
     'public.admin_set_email_deliverability_setting_v1(text, jsonb, text)',
     'public.admin_list_email_deliverability_settings_v1()',

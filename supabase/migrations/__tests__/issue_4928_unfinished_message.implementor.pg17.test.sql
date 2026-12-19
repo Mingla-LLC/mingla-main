@@ -186,7 +186,7 @@ BEGIN
       'public.unfinished_checkout_message_replay(uuid, uuid, uuid, uuid)',
       'public.biz_marketing_unfinished_send_audience_v1(uuid, uuid, integer)',
       'public.unfinished_checkout_message_begin(uuid, uuid, text)',
-      'public.unfinished_checkout_message_finish(uuid, boolean, text)', 'public.unfinished_checkout_message_finalize(uuid)',
+      'public.unfinished_checkout_message_finish(uuid, boolean, text, text)', 'public.unfinished_checkout_message_finalize(uuid)',
       'public.unfinished_checkout_message_group_totals(uuid)',
       'public.unfinished_checkout_reach(uuid)', 'public.unfinished_checkout_best_method(uuid, text[])',
       'public.unfinished_checkout_waiting_pool(uuid, uuid[])', 'public.unfinished_checkout_message_pool(uuid, uuid[])',
