@@ -87,6 +87,11 @@ interface SessionParticipantRow {
 }
 import { ChatMediaSheet } from "./chat/ChatMediaSheet";
 import { ChatAttachSheet } from "./chat/ChatAttachSheet";
+import { explorerGiphyKey } from "./chat/giphyKey";
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { CHAT_DOCUMENT_MIME_TYPES, chatDocumentMime } from "@mingla/offering-rendering/chatFiles";
+import { ChatFileActionError, openChatFile, saveChatFile, shareChatFile } from "../services/chatFileActions";
+import { useNetworkMonitor } from "../services/networkMonitor";
 import { InAppBrowserProvider, useOpenInMingla } from "./InAppBrowserProvider";
 import { mapsWebUrl } from "../utils/inAppLink";
 import { copyAddressText } from "../utils/copyAddressText";
@@ -281,8 +286,12 @@ interface Message {
   senderName: string;
   content: string;
   timestamp: string;
-  type: "text" | "image" | "video" | "file" | "card" | "system" | "plan";
+  type: "text" | "image" | "video" | "file" | "card" | "system" | "plan" | "gif";
   fileUrl?: string;
+  /** #4969: a GIF's GIPHY reference (type "gif"; never a stored file). */
+  gif?: GifRef;
+  /** #4969: the server's check of a file ("pending" until chat-file-verify reads it). */
+  fileCheckStatus?: "pending" | "ok" | "refused" | null;
   fileName?: string;
   fileSize?: string;
   cardPayload?: CardPayload;  // ORCH-0667
@@ -452,6 +461,8 @@ interface MessageInterfaceProps {
    * chat media service.
    */
   onSendMedia?: (items: PickedChatMedia[], caption: string, viewOnce: boolean, replyToId?: string) => void;
+  /** #4969: send a GIF by GIPHY reference (the attach sheet's GIF step). */
+  onSendGif?: (gif: GifRef, replyToId?: string) => void;
   /** Whether the chat composer exposes its attachment control. */
   allowAttachments?: boolean;
   /** Managed program threads keep photo/video replies durable for Admin review. */
@@ -580,6 +591,7 @@ function MessageInterfaceInner({
   onSendMessage,
   messages,
   onSendMedia,
+  onSendGif,
   allowAttachments = true,
   allowViewOnce = true,
   allowFiles = true,
@@ -753,6 +765,10 @@ function MessageInterfaceInner({
   const attachmentsAllowed = brandGuestAttachmentsAllowed(allowAttachments, brandGuest);
   const viewOnceAllowed = brandGuestViewOnceAllowed(allowViewOnce, brandGuest);
   const filesAllowed = brandGuestFilesAllowed(allowFiles, brandGuest);
+  // #4969 (D1): the build's GIPHY key; no key hides GIF. Read once per mount.
+  const giphyApiKey = useMemo(() => explorerGiphyKey(), []);
+  // #4969: the file card disables Open, Share and Save while offline.
+  const networkState = useNetworkMonitor();
   const audienceIsTrip = isTripChat;
   const audienceTitle = eventAudienceTitle;
   const audienceSubtitle = eventAudienceSubtitle;
@@ -1598,17 +1614,24 @@ function MessageInterfaceInner({
   const handlePickFile = async () => {
     try {
       setIsPickingMedia(true);
-      // No `type`: the picker's default is every file type.
+      // #4969: documents only (PDF, Word, Excel, PowerPoint, text, CSV).
       const result = await DocumentPicker.getDocumentAsync({
         copyToCacheDirectory: true,
         multiple: false,
+        type: [...CHAT_DOCUMENT_MIME_TYPES],
       });
       if (result.canceled || !result.assets?.length) return;
+      // Some pickers ignore `type`: anything off the list is refused before upload.
+      const accepted = result.assets.filter((asset) => chatDocumentMime(asset.mimeType, asset.name) !== null);
+      if (accepted.length < result.assets.length) {
+        Alert.alert(t('chat:fileTypeNotAllowedTitle'), t('chat:fileTypeNotAllowedBody'));
+      }
+      if (accepted.length === 0) return;
       addPickedMedia(
-        result.assets.map((asset) => ({
+        accepted.map((asset) => ({
           uri: asset.uri,
           kind: "file" as const,
-          mimeType: asset.mimeType ?? null,
+          mimeType: chatDocumentMime(asset.mimeType, asset.name),
           fileName: asset.name ?? null,
           fileSize: asset.size ?? null,
         })),
@@ -1644,6 +1667,15 @@ function MessageInterfaceInner({
         HapticFeedback.light();
       },
     });
+  };
+
+  // #4969: a picked GIF sends at once, by reference (no upload, no daily allowance).
+  const handleSendGif = (gif: GifRef) => {
+    if (!onSendGif) return;
+    onSendGif(gif, replyingTo?.messageId);
+    setShowAttachmentMenu(false);
+    setReplyingTo(null);
+    HapticFeedback.light();
   };
 
   const closeMediaViewers = () => {
@@ -1699,6 +1731,25 @@ function MessageInterfaceInner({
     } catch (error) {
       console.error("Error opening document:", error);
       Alert.alert(t('social:error'), t('chat:errorOpenDocumentGeneric'));
+    }
+  };
+
+  /** #4969: Share and Save on a file card (a fresh signed link each time). */
+  const handleFileAction = async (message: Message, action: "open" | "share" | "save") => {
+    try {
+      const url = await resolveChatMediaUrl(message.fileUrl);
+      if (!url) throw new Error("no_document_url");
+      const args = { url, fileName: message.fileName || t('chat:document'), mimeType: chatDocumentMime(null, message.fileName) };
+      if (action === "open") await openChatFile({ ...args, openInApp: (link) => browser.openDocument(link) });
+      else if (action === "share") await shareChatFile(args);
+      else {
+        const outcome = await saveChatFile(args);
+        if (outcome === "saved") showNotification(t('chat:fileSaved'), '', 'success');
+      }
+    } catch (error) {
+      if (error instanceof ChatFileActionError && error.code === "save_cancelled") return;
+      console.error(`Error on file ${action}:`, error);
+      showNotification(t('chat:fileActionFailed'), '', 'error');
     }
   };
 
@@ -2553,6 +2604,9 @@ function MessageInterfaceInner({
           fileUrl: message.fileUrl,
           fileName: message.fileName,
           fileSize: message.fileSize,
+          // #4969: a GIF's reference and a file's server check.
+          gif: message.gif,
+          fileCheckStatus: message.fileCheckStatus ?? null,
           cardPayload: message.cardPayload,  // ORCH-0667
           mentions: message.mentions,
           cardTags: message.cardTags,
@@ -2856,8 +2910,8 @@ function MessageInterfaceInner({
 
   // Issue #4114 Wave 4: a tap opens the media (lightbox, player, document, or
   // the one look at a view-once item); any other bubble toggles its time.
-  const mediaHandlersRef = useRef({ handleOpenImage, handleOpenAlbum, handleOpenVideo, handleViewDocument, handleOpenViewOnce });
-  mediaHandlersRef.current = { handleOpenImage, handleOpenAlbum, handleOpenVideo, handleViewDocument, handleOpenViewOnce };
+  const mediaHandlersRef = useRef({ handleOpenImage, handleOpenAlbum, handleOpenVideo, handleViewDocument, handleOpenViewOnce, handleFileAction });
+  mediaHandlersRef.current = { handleOpenImage, handleOpenAlbum, handleOpenVideo, handleViewDocument, handleOpenViewOnce, handleFileAction };
   const handleBubblePress = useCallback((row: ThreadRow, albumIndex?: number) => {
     const message = row.message;
     const local = message.id.startsWith("temp-");
@@ -2884,8 +2938,10 @@ function MessageInterfaceInner({
       void mediaHandlersRef.current.handleOpenVideo(local ? message.localMedia?.uri ?? message.fileUrl : message.fileUrl);
       return;
     }
-    if (message.type === "file" && message.fileUrl && !local) {
-      void mediaHandlersRef.current.handleViewDocument(message.fileUrl);
+    // #4969: a file opens only once the server has checked it (pending and refused stay shut).
+    if (message.type === "file" && message.fileUrl && !local
+        && message.fileCheckStatus !== "pending" && message.fileCheckStatus !== "refused") {
+      void mediaHandlersRef.current.handleFileAction(message, "open");
       return;
     }
     // Issue #4114: an older "Plan locked in" / "Scheduled for" row opens its plan's card.
@@ -3329,6 +3385,11 @@ function MessageInterfaceInner({
               mentionCandidates={mentionCandidates}
               onLinkPress={handleLinkPress}
               onLinkLongPress={handleLinkLongPress}
+              onFileOpen={item.message.type === "file" ? () => handleBubblePress(item) : undefined}
+              onFileShare={item.message.type === "file" ? () => void mediaHandlersRef.current.handleFileAction(item.message, "share") : undefined}
+              onFileSave={item.message.type === "file" ? () => void mediaHandlersRef.current.handleFileAction(item.message, "save") : undefined}
+              onMediaLongPress={item.message.type === "file" || item.message.type === "gif" ? () => handleBubbleLongPress(item) : undefined}
+              isOffline={!networkState.isConnected}
             />
           </TouchableOpacity>
         </DoubleTapHeart>
@@ -3342,6 +3403,7 @@ function MessageInterfaceInner({
     dmCollabBusy,
     dmCollabFriendName,
     dmCollabSession,
+    networkState.isConnected,
     handleBubbleLongPress,
     handleBubblePress,
     handleCardBubbleTap,
@@ -3980,6 +4042,8 @@ function MessageInterfaceInner({
               setPendingMedia((prev) => prev.filter((_, i) => i !== index));
             }}
             onSend={handleSendPickedMedia}
+            gifApiKey={onSendGif ? giphyApiKey : null}
+            onPickGif={handleSendGif}
             onAddPlan={planConversationId ? () => {
               setShowAttachmentMenu(false);
               setShowPlanForm(true);

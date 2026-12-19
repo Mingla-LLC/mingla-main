@@ -4,6 +4,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { blockService } from './blockService';
 import { getDisplayName } from '../utils/getDisplayName';
 import type { MediaViewRow } from '../utils/chatMedia';
+import type { GifRef } from '../../../packages/offering-rendering/gif/gifRef.ts';
 import type { PlanQuoteSnapshot } from '../types/chatPlans';
 import { conversationChannelKey, conversationRealtimeFilter } from '../utils/conversationSubscription';
 import type { ChatLiveChange } from '../utils/chatLiveModel';
@@ -218,7 +219,7 @@ export interface DirectMessage {
   conversation_id: string;
   sender_id: string | null;
   content: string;
-  message_type: 'text' | 'image' | 'video' | 'file' | 'card' | 'system' | 'plan';
+  message_type: 'text' | 'image' | 'video' | 'file' | 'card' | 'system' | 'plan' | 'gif';
   file_url?: string;
   file_name?: string;
   file_size?: number;
@@ -272,8 +273,15 @@ export interface DirectMessage {
   view_once?: boolean;
   /** Issue #4114 Wave 4: the view-once file was deleted (everyone opened it, or 14 days passed). */
   view_once_purged_at?: string | null;
-  /** Issue #4114 Wave 7: the 480px thumbnail's storage path (ordinary photos and videos). */
+  /** Issue #4114 Wave 7: the 480px thumbnail's storage path (ordinary photos and videos; #4969: a PDF's first page). */
   thumb_path?: string | null;
+  /** #4969: a GIF's GIPHY reference (message_type 'gif'; never a stored file). */
+  gif?: GifRef | null;
+  /**
+   * #4969 I-4969-CHAT-FILE-CHECKED: a file is 'pending' until the server reads
+   * its first bytes; others never receive it until 'ok'. NULL on older files.
+   */
+  file_check_status?: 'pending' | 'ok' | 'refused' | null;
   /** Issue #4114 Wave 7: a video's length, and the media's dimensions for the card shape. */
   media_duration_ms?: number | null;
   media_width?: number | null;
@@ -1469,7 +1477,7 @@ export class MessagingService {
     conversationId: string,
     senderId: string,
     content: string,
-    messageType: 'text' | 'image' | 'video' | 'file' | 'card' = 'text',
+    messageType: 'text' | 'image' | 'video' | 'file' | 'card' | 'gif' = 'text',
     fileUrl?: string,
     fileName?: string,
     fileSize?: number,
@@ -1491,6 +1499,13 @@ export class MessagingService {
        * to a plan card needs nothing here (the trigger derives it).
        */
       planId?: string | null;
+      /** #4969: a GIF's GIPHY reference (message_type 'gif'). */
+      gif?: GifRef | null;
+      /**
+       * #4969: a file's recipients are not told until the server has checked
+       * it (the caller notifies through notifyMessageSent once it is ok).
+       */
+      skipNotifications?: boolean;
     } = {},
   ): Promise<{ message: DirectMessage | null; error: string | null }> {
     try {
@@ -1515,6 +1530,8 @@ export class MessagingService {
           // Issue #4114 Wave 4: only sent when true, so ordinary sends never name the column.
           ...(options.viewOnce === true ? { view_once: true } : {}),
           ...(options.planId ? { plan_id: options.planId } : {}),
+          // #4969 I-4969-GIF-BY-REFERENCE: only the reference is stored.
+          ...(messageType === 'gif' && options.gif ? { gif: options.gif } : {}),
           ...mediaFactsForInsert(options),
         })
         .select()
@@ -1562,18 +1579,46 @@ export class MessagingService {
       // notifies: the first attempt may have died before its push went out. Every
       // push carries the message id and notify-message keys DM pushes on it, so
       // a retry never sends a second push for the same message.
-      this.sendPartitionedMessageNotifications(
-        conversationId,
-        senderId,
-        enrichedMessage,
-        validatedMentions,
-      ).catch(err => console.error('Error sending notifications:', err));
+      if (options.skipNotifications !== true) {
+        this.notifyMessageSent(conversationId, senderId, enrichedMessage, validatedMentions);
+      }
 
       return { message: enrichedMessage, error: null };
     } catch (error: any) {
       console.error('Error sending message:', error);
       return { message: null, error: error.message };
     }
+  }
+
+  /**
+   * Tells a sent message's recipients (non-blocking). #4969: a file calls this
+   * only after chat-file-verify marked it ok, so nobody is pushed about a file
+   * they cannot see yet.
+   */
+  notifyMessageSent(
+    conversationId: string,
+    senderId: string,
+    message: DirectMessage,
+    mentions: MentionEntry[] = [],
+  ): void {
+    this.sendPartitionedMessageNotifications(
+      conversationId,
+      senderId,
+      message,
+      mentions,
+    ).catch(err => console.error('Error sending notifications:', err));
+  }
+
+  /** #4969: the brand Guest chat push for a message (a file only once it is ok). */
+  notifyBrandGuestMessage(conversationId: string, senderId: string, messageId: string): void {
+    supabase.functions.invoke('notify-message', {
+      body: {
+        type: 'message',
+        senderId,
+        conversationId,
+        messageId,
+      },
+    }).catch((err) => console.warn('[messagingService] brand guest notify failed', err));
   }
 
   /**
@@ -1849,14 +1894,8 @@ export class MessagingService {
       if (error) return { message: null, error: brandGuestSendError(error) };
       if (!data) return { message: null, error: 'failed' };
       const enriched = await this.enrichMessage(data, senderId);
-      supabase.functions.invoke('notify-message', {
-        body: {
-          type: 'message',
-          senderId,
-          conversationId,
-          messageId: enriched.id,
-        },
-      }).catch((err) => console.warn('[messagingService] brand guest notify failed', err));
+      // #4969: a file is announced only once the server has checked it.
+      if (media?.type !== 'file') this.notifyBrandGuestMessage(conversationId, senderId, enriched.id);
       return { message: enriched, error: null };
     } catch (error: any) {
       console.error('Error sending brand guest message:', error);
@@ -2591,6 +2630,8 @@ export class MessagingService {
         messagePreview = '🎥 Video';
       } else if (message.message_type === 'file') {
         messagePreview = `📄 ${message.file_name || 'Document'}`;
+      } else if (message.message_type === 'gif') {
+        messagePreview = 'GIF';
       } else if (message.message_type === 'card') {
         messagePreview = `🔖 ${message.card_payload?.title || 'Shared experience'}`;
       } else if (messagePreview.length > 50) {

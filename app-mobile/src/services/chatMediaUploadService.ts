@@ -255,7 +255,7 @@ export function videoPosterFor(uri: string): Promise<LocalThumbnail> {
 
 /** Wave 7: the thumbnail for an ordinary photo or video (null for view once and files). */
 export async function makeChatThumbnail(item: PreparedChatMedia, viewOnce: boolean): Promise<LocalThumbnail | null> {
-  if (!shouldMakeThumbnail(item.kind, viewOnce)) return null;
+  if (!shouldMakeThumbnail(item.kind, viewOnce, item.mimeType)) return null;
   return item.kind === 'video' ? await videoPosterFor(item.uri) : await makePhotoThumbnail(item);
 }
 
@@ -376,7 +376,7 @@ async function uploadChatThumbnail(args: {
   FileSystem: typeof import('expo-file-system/legacy');
 }): Promise<string | null> {
   const { conversationId, clientId, item, viewOnce, accessToken, FileSystem } = args;
-  if (!shouldMakeThumbnail(item.kind, viewOnce)) return null;
+  if (!shouldMakeThumbnail(item.kind, viewOnce, item.mimeType)) return null;
   try {
     const thumb = await makeChatThumbnail(item, viewOnce);
     if (!thumb) return null;
@@ -460,4 +460,22 @@ export async function openViewOnceMedia(messageId: string): Promise<ViewOnceOpen
     messageType: data.message_type === 'video' ? 'video' : 'image',
     viewedAt: data.viewed_at ?? null,
   };
+}
+
+export type ChatFileCheckStatus = 'pending' | 'ok' | 'refused';
+
+/**
+ * #4969: ask the server to check a just-sent file (chat-file-verify). Until it
+ * is `ok`, nobody but the sender sees it (I-4969-CHAT-FILE-CHECKED). A failed
+ * call is `pending`: the server's 2-minute retry checks it anyway.
+ */
+export async function requestChatFileCheck(messageId: string): Promise<ChatFileCheckStatus> {
+  const { data, error } = await supabase.functions.invoke<{ status?: string }>('chat-file-verify', {
+    body: { messageId },
+  });
+  if (error) {
+    console.warn('[chatMediaUpload] chat-file-verify failed; the server retry will check it', error);
+    return 'pending';
+  }
+  return data?.status === 'ok' || data?.status === 'refused' ? data.status : 'pending';
 }

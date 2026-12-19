@@ -6,9 +6,14 @@
  * items with remove buttons, and Send with a count. Picking itself lives in
  * MessageInterface (permissions go through utils/mediaLibraryPermission there);
  * this component only draws and reports taps.
+ *
+ * #4969: GIF is a second step inside this same panel (the shared GIPHY picker,
+ * no second window). A picked GIF sends at once by reference and the panel
+ * closes. With no GIPHY key in this build the GIF row is hidden.
  */
 import React, { useEffect, useState } from "react";
 import {
+  Dimensions,
   ActivityIndicator,
   Image,
   ScrollView,
@@ -23,6 +28,9 @@ import { Icon } from "../ui/Icon";
 import { chatTokens } from "../../constants/chatTokens";
 import { MAX_CHAT_MEDIA_ITEMS, type PickedChatMedia } from "../../utils/chatMedia";
 import { videoPosterFor } from "../../services/chatMediaUploadService";
+import { GifPickerPanel } from "@mingla/offering-rendering/gif/GifPickerPanel";
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { CHAT_MEDIA_PALETTE } from "./chatMediaPalette";
 
 interface ChatAttachSheetProps {
   items: readonly PickedChatMedia[];
@@ -44,7 +52,13 @@ interface ChatAttachSheetProps {
   onAddPlan?: () => void;
   /** Issue #4261: collab chats get "Pick from the deck" (opens the swipe deck). */
   onPickFromDeck?: () => void;
+  /** #4969: the build's GIPHY key (null hides GIF) and what to do with a picked GIF. */
+  gifApiKey?: string | null;
+  onPickGif?: (gif: GifRef) => void;
 }
+
+/** #4969: the GIF step's height (design C: the sheet grows to about 72% of the screen). */
+const GIF_STEP_HEIGHT = Math.round(Dimensions.get("window").height * 0.55);
 
 /**
  * Issue #4114 QA run 2: a picked video shows its poster frame (the same Wave 7
@@ -111,8 +125,12 @@ export function ChatAttachSheet({
   onSend,
   onAddPlan,
   onPickFromDeck,
+  gifApiKey,
+  onPickGif,
 }: ChatAttachSheetProps): React.ReactElement {
   const { t } = useTranslation(["chat"]);
+  const [step, setStep] = useState<"menu" | "gif">("menu");
+  const gifAvailable = Boolean(gifApiKey && onPickGif);
   const full = items.length >= MAX_CHAT_MEDIA_ITEMS;
   const hasFile = items.some((item) => item.kind === "file");
   // View once applies to photos and videos only.
@@ -122,10 +140,31 @@ export function ChatAttachSheet({
     { key: "camera", icon: "camera", color: "#f97316", title: t("chat:attachCamera"), onPress: onCamera, disabled: full || picking },
     { key: "library", icon: "images", color: "#3b82f6", title: t("chat:attachLibrary"), onPress: onLibrary, disabled: full || picking },
     // A file can't be view once, so File is off while the switch is on.
+    // #4969: a GIF sends on its own (by reference), so it waits for an empty tray.
+    ...(gifAvailable
+      ? [{ key: "gif", icon: "sparkles", color: "#a855f7", title: "GIF", onPress: () => setStep("gif"), disabled: picking || items.length > 0 || viewOnce }]
+      : []),
     ...(allowFiles
       ? [{ key: "file", icon: "document-text", color: "#10b981", title: t("chat:attachFile"), onPress: onFile, disabled: full || picking || viewOnce }]
       : []),
   ];
+
+  if (step === "gif" && gifAvailable && onPickGif) {
+    return (
+      <View style={[styles.sheet, styles.gifStep]} testID="chat-attach-sheet">
+        <GifPickerPanel
+          apiKey={gifApiKey}
+          palette={CHAT_MEDIA_PALETTE}
+          onBack={() => setStep("menu")}
+          onPick={(gif) => {
+            setStep("menu");
+            onPickGif(gif);
+          }}
+          testID="chat-gif-picker"
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.sheet} testID="chat-attach-sheet">
@@ -252,6 +291,10 @@ export function ChatAttachSheet({
 }
 
 const styles = StyleSheet.create({
+  gifStep: {
+    height: GIF_STEP_HEIGHT,
+    paddingHorizontal: 12,
+  },
   sheet: {
     marginBottom: 6,
     backgroundColor: chatTokens.surface,

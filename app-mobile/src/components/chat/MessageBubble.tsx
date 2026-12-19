@@ -26,6 +26,11 @@ import {
   mediaCardSize,
 } from '../../utils/chatMediaLayout';
 import { useChatMediaUrl } from './useChatMediaUrl';
+import { GifMessage } from '@mingla/offering-rendering/gif/GifMessage';
+import type { GifRef } from '@mingla/offering-rendering/gif/gifRef';
+import { FileMessageCard } from '@mingla/offering-rendering/chatFiles/FileMessageCard';
+import { chatFileCardState } from '@mingla/offering-rendering/chatFiles';
+import { CHAT_MEDIA_PALETTE, isStoredGifFile } from './chatMediaPalette';
 import {
   tokenizeMessageText,
   type MentionCandidate,
@@ -39,8 +44,12 @@ interface MessageData {
   senderName?: string;
   content: string;
   timestamp: string;
-  type: 'text' | 'image' | 'video' | 'file' | 'card';
+  type: 'text' | 'image' | 'video' | 'file' | 'card' | 'gif';
   fileUrl?: string;
+  /** #4969: a GIF's GIPHY reference (type 'gif'). */
+  gif?: GifRef;
+  /** #4969: the server's check of a file (I-4969-CHAT-FILE-CHECKED). */
+  fileCheckStatus?: 'pending' | 'ok' | 'refused' | null;
   fileName?: string;
   fileSize?: string;
   cardPayload?: CardPayload;  // ORCH-0667
@@ -147,6 +156,13 @@ interface MessageBubbleProps {
   onLinkPress?: (url: string) => void;
   /** Issue #4114 QA run 2: a link was long-pressed (copies it). */
   onLinkLongPress?: (url: string) => void;
+  /** #4969: the file card's Open / Share / Save, and a long-press on a GIF or file card. */
+  onFileOpen?: () => void;
+  onFileShare?: () => void;
+  onFileSave?: () => void;
+  onMediaLongPress?: () => void;
+  /** #4969: the phone is offline (the file card disables Open, Share and Save). */
+  isOffline?: boolean;
 }
 
 const NO_MENTION_CANDIDATES: readonly MentionCandidate[] = [];
@@ -247,7 +263,8 @@ function MediaCardBody({
               style={{ width: tileSize, height: tileSize }}
             >
               <ChatMediaThumb
-                source={item.localUri ?? item.thumbPath ?? item.fileUrl}
+                // #4969: a stored GIF shows itself (an older GIF's JPEG thumb would freeze it).
+                source={item.localUri ?? (isStoredGifFile(item.fileUrl) ? item.fileUrl : item.thumbPath ?? item.fileUrl)}
                 style={{ width: tileSize, height: tileSize }}
               />
               {tile.overflow > 0 ? (
@@ -292,7 +309,11 @@ function MediaCardBody({
     );
   } else {
     media = (
-      <ChatMediaThumb source={message.localUri ?? message.thumbPath ?? message.fileUrl} style={frame} />
+      <ChatMediaThumb
+        // #4969: a stored GIF shows itself (an older GIF's JPEG thumb would freeze it).
+        source={message.localUri ?? (isStoredGifFile(message.fileName ?? message.fileUrl) ? message.fileUrl : message.thumbPath ?? message.fileUrl)}
+        style={frame}
+      />
     );
   }
 
@@ -339,13 +360,6 @@ function UploadOverlay({ progress, onCancel }: { progress: number; onCancel?: ()
       </View>
     </View>
   );
-}
-
-function formatFileSizeLabel(size: string | undefined): string {
-  const bytes = size ? Number(size) : NaN;
-  if (!Number.isFinite(bytes) || bytes <= 0) return '';
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function formatOpenedTime(iso: string | null): string {
@@ -605,6 +619,11 @@ function MessageBubbleImpl({
   mentionCandidates,
   onLinkPress,
   onLinkLongPress,
+  onFileOpen,
+  onFileShare,
+  onFileSave,
+  onMediaLongPress,
+  isOffline,
 }: MessageBubbleProps) {
   const { t } = useTranslation(['chat', 'common']);
 
@@ -661,6 +680,8 @@ function MessageBubbleImpl({
       ? albumCardSize(SCREEN_WIDTH, message.album.length)
       : mediaCardSize({ screenWidth: SCREEN_WIDTH, mediaWidth: message.mediaWidth, mediaHeight: message.mediaHeight });
   const caption = isMediaCard && message.content && message.content !== message.fileName ? message.content : '';
+  // #4969: a GIF and a file card draw their own frame (no bubble fill).
+  const isOwnCard = message.type === 'gif' || message.type === 'file';
   const spacing = [
     bottomGap !== undefined ? { marginBottom: bottomGap } : isGroupEnd ? styles.spacingGroupEnd : styles.spacingGroupContinue,
     topGap ? { marginTop: topGap } : null,
@@ -693,7 +714,7 @@ function MessageBubbleImpl({
             styles.bubble,
             isMe ? styles.bubbleSent : styles.bubbleReceived,
             hostChipLabel && !isMe ? styles.bubbleBrand : null,
-            cardSize ? [styles.mediaCard, { width: cardSize.width }] : borderRadius,
+            cardSize ? [styles.mediaCard, { width: cardSize.width }] : isOwnCard ? styles.ownCard : borderRadius,
             isFailed && styles.bubbleFailed,
             !isDelivered && !isFailed && styles.bubbleSending,
           ]}
@@ -807,30 +828,36 @@ function MessageBubbleImpl({
             </Text>
           ) : null}
 
+          {/* #4969: a GIF by GIPHY reference, moving (expo-image). */}
+          {message.type === 'gif' && message.gif ? (
+            <GifMessage gif={message.gif} palette={CHAT_MEDIA_PALETTE} maxWidth={240} onLongPress={onMediaLongPress} testID={`chat-gif-${message.id}`} />
+          ) : null}
+          {message.type === 'gif' && !message.gif ? (
+            <Text style={[styles.messageText, isMe ? styles.textSent : styles.textReceived]}>GIF</Text>
+          ) : null}
+
+          {/* #4969: the premium file card (type tile, name, size, Open / Share / Save, check states). */}
           {message.type === 'file' && (
-            <View style={styles.fileContainer}>
-              <Icon name="document-text" size={16} color={isMe ? 'white' : receivedBubbleTokens.icon} />
-              <View style={styles.fileInfo}>
-                <Text style={[styles.fileName, isMe ? styles.textSent : styles.textReceived]} numberOfLines={1}>
-                  {message.fileName || t('chat:document')}
-                </Text>
-                <Text style={[styles.fileSize, isMe ? styles.fileSizeSent : styles.fileSizeReceived]}>
-                  {message.uploadProgress !== undefined
-                    ? `${Math.round(message.uploadProgress * 100)}%`
-                    : formatFileSizeLabel(message.fileSize) || t('chat:unknownSize')}
-                </Text>
-              </View>
-              {message.uploadProgress !== undefined && onCancelUpload ? (
-                <TouchableOpacity
-                  onPress={onCancelUpload}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('chat:a11yCancelUpload')}
-                >
-                  <Icon name="close" size={14} color={isMe ? 'white' : receivedBubbleTokens.textSecondary} />
-                </TouchableOpacity>
-              ) : null}
-            </View>
+            <FileMessageCard
+              fileName={message.fileName || t('chat:document')}
+              sizeBytes={message.fileSize ? Number(message.fileSize) : null}
+              state={chatFileCardState({
+                uploading: message.uploadProgress !== undefined,
+                progress: message.uploadProgress,
+                failed: message.failed === true,
+                checkStatus: message.fileCheckStatus ?? null,
+                online: isOffline !== true,
+              })}
+              mine={isMe}
+              palette={CHAT_MEDIA_PALETTE}
+              onOpen={onFileOpen}
+              onShare={onFileShare}
+              onSave={onFileSave}
+              onRetry={onRetry}
+              onCancel={message.uploadProgress !== undefined ? onCancelUpload : undefined}
+              onLongPress={onMediaLongPress}
+              testID={`chat-file-${message.id}`}
+            />
           )}
 
           {/* ORCH-0667: shared saved-card bubble */}
@@ -1277,6 +1304,12 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   // Issue #4114 Wave 7: media cards.
+  // #4969: GIF and file cards carry their own frame.
+  ownCard: {
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    backgroundColor: 'transparent',
+  },
   mediaCard: {
     paddingHorizontal: 0,
     paddingVertical: 0,
@@ -1364,29 +1397,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
-  },
-  fileContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  fileInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-  fileName: {
-    fontSize: 14,
-    fontWeight: fontWeights.medium,
-  },
-  fileSize: {
-    fontSize: 12,
-    marginTop: 1,
-  },
-  fileSizeSent: {
-    color: 'rgba(255,255,255,0.7)',
-  },
-  fileSizeReceived: {
-    color: receivedBubbleTokens.textSecondary,
   },
   // Issue #4114 Wave 4: media states, upload progress and view once.
   mediaPending: {

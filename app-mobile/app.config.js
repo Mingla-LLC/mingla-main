@@ -92,6 +92,34 @@ const stripePublishableKeyConfigValue = () => {
   return fromEnv && fromEnv.length > 0 ? fromEnv : null;
 };
 
+// #4969 (D1) — the public GIPHY key for chat GIFs, emitted into `extra` the way
+// Host does it (mingla-business/app.config.js, ORCH-1116 / ORCH-1127): a
+// DYNAMIC process.env read is not inlined in Hermes standalone/OTA builds, so
+// `extra` is the runtime path (read by src/components/chat/giphyKey.ts). GIPHY
+// cannot be edge-proxied (its terms), so the key ships in the client; it is a
+// public app setting, not a Supabase secret. Release-bound profiles fail the
+// build without it; local/dev builds warn and hide the GIF row. No key literal
+// is committed: the value lives in the EAS environment.
+/** @returns {string | null} */
+const giphyKeyConfigValue = () => {
+  const fromEnv = process.env.EXPO_PUBLIC_GIPHY_API_KEY ?? process.env.EXPO_PUBLIC_GIPHY_KEY;
+  const easProfile = process.env.EAS_BUILD_PROFILE;
+  const isReleaseBound =
+    easProfile !== undefined && RELEASE_BOUND_EAS_PROFILES.includes(easProfile);
+  if (isReleaseBound && (fromEnv === undefined || fromEnv.length === 0)) {
+    throw new Error(
+      `EXPO_PUBLIC_GIPHY_API_KEY is required for the ${easProfile} EAS_BUILD_PROFILE build (chat GIFs). Provision it in the matching EAS environment. [#4969]`,
+    );
+  }
+  if (fromEnv === undefined || fromEnv.length === 0) {
+    console.warn(
+      "[app.config] EXPO_PUBLIC_GIPHY_API_KEY is not set — chat GIFs are hidden in this build. Set it in .env for local GIF browsing.",
+    );
+    return null;
+  }
+  return fromEnv;
+};
+
 // #2107 B1 — the critical-update counter. A committed integer in
 // update-critical-index.json, emitted into `extra.criticalIndex` so EVERY store
 // build and EVERY OTA carries it (OTA manifests expose it as
@@ -189,6 +217,8 @@ module.exports = ({ config }) => ({
     // SECRET HYGIENE: only the public phc_* key ever ships; the phx_* personal/
     // MCP key MUST NEVER appear here. Absent at runtime → postHogService no-ops.
     EXPO_PUBLIC_POSTHOG_KEY: process.env.EXPO_PUBLIC_POSTHOG_KEY ?? null,
+    // #4969 (D1): chat GIFs (see giphyKeyConfigValue above).
+    EXPO_PUBLIC_GIPHY_API_KEY: giphyKeyConfigValue(),
     // US region — dispatch-locked. Default to the US host literal so the host is
     // always present even if the env is unset.
     EXPO_PUBLIC_POSTHOG_HOST:
