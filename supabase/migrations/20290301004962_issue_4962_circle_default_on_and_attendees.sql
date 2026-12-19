@@ -204,10 +204,10 @@ $fn$;
 -- wrapper only gathers candidate (account, contact) pairs from every place the
 -- predicate reads (claim contacts, verified phones, GoTrue identities) and
 -- keeps a pair only when the predicate says yes, so a wide candidate list can
--- never admit more than the predicate does. With p_user_ids: what those
--- accounts own. With p_user_ids NULL: who owns p_emails (lower-cased) and
--- p_phones (E.164 keys). auth.identities is read only where it exists (the CI
--- image has none); the predicate fails closed there on its own.
+-- never admit more than the predicate does. p_user_ids narrows to those
+-- accounts; p_emails (lower-cased) / p_phones (E.164 keys) narrow to those
+-- contacts; give either or both. auth.identities is read only where it exists
+-- (the CI image has none); the predicate fails closed there on its own.
 CREATE OR REPLACE FUNCTION private.issue_4962_owned_contacts(
   p_user_ids uuid[], p_emails text[] DEFAULT NULL, p_phones text[] DEFAULT NULL
 ) RETURNS TABLE(user_id uuid, channel text, contact text)
@@ -215,6 +215,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
 AS $fn$
 DECLARE
   v_by_user boolean := p_user_ids IS NOT NULL;
+  v_by_contact boolean := p_emails IS NOT NULL OR p_phones IS NOT NULL;
   v_emails text[] := ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(p_emails, '{}'::text[])) x WHERE x IS NOT NULL AND x <> '');
   v_phones text[] := ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(p_phones, '{}'::text[])) x WHERE x IS NOT NULL AND x <> '');
   v_phone_expr text := CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
@@ -222,30 +223,38 @@ DECLARE
     THEN 'COALESCE(i.identity_data->>''phone'', u.phone)' ELSE 'i.identity_data->>''phone''' END;
   v_sql text;
 BEGIN
+  IF NOT v_by_user AND NOT v_by_contact THEN RETURN; END IF;
   IF v_by_user AND cardinality(p_user_ids) = 0 THEN RETURN; END IF;
-  IF NOT v_by_user AND cardinality(v_emails) = 0 AND cardinality(v_phones) = 0 THEN RETURN; END IF;
+  IF v_by_contact AND cardinality(v_emails) = 0 AND cardinality(v_phones) = 0 THEN RETURN; END IF;
+  -- Each source is filtered by the accounts and/or the contacts asked about.
   v_sql := format($q$
     SELECT c.user_id, c.channel, c.value FROM public.account_claim_contacts c
-     WHERE c.revoked_at IS NULL AND %s
+     WHERE c.revoked_at IS NULL AND %s AND %s
     UNION ALL
-    SELECT v.user_id, 'phone', v.phone_e164 FROM public.verified_phone_identities v WHERE %s
+    SELECT v.user_id, 'phone', v.phone_e164 FROM public.verified_phone_identities v WHERE %s AND %s
   $q$,
-    CASE WHEN v_by_user THEN 'c.user_id = ANY($1)'
-         ELSE '((c.channel = ''email'' AND c.value = ANY($2)) OR (c.channel = ''phone'' AND c.value = ANY($3)))' END,
-    CASE WHEN v_by_user THEN 'v.user_id = ANY($1)' ELSE 'v.phone_e164 = ANY($3)' END);
+    CASE WHEN v_by_user THEN 'c.user_id = ANY($1)' ELSE 'true' END,
+    CASE WHEN v_by_contact
+      THEN '((c.channel = ''email'' AND c.value = ANY($2)) OR (c.channel = ''phone'' AND c.value = ANY($3)))'
+      ELSE 'true' END,
+    CASE WHEN v_by_user THEN 'v.user_id = ANY($1)' ELSE 'true' END,
+    CASE WHEN v_by_contact THEN 'v.phone_e164 = ANY($3)' ELSE 'true' END);
   IF to_regclass('auth.identities') IS NOT NULL THEN
     v_sql := v_sql || format($q$
     UNION ALL
-    SELECT i.user_id, 'email', lower(btrim(i.identity_data->>'email')) FROM auth.identities i WHERE %s
+    SELECT i.user_id, 'email', lower(btrim(i.identity_data->>'email')) FROM auth.identities i WHERE %s AND %s
     UNION ALL
     SELECT i.user_id, 'phone', public.issue_4273_phone_key(%s)
       FROM auth.identities i JOIN auth.users u ON u.id = i.user_id
-     WHERE i.provider = 'phone' AND %s
+     WHERE i.provider = 'phone' AND %s AND %s
     $q$,
-      CASE WHEN v_by_user THEN 'i.user_id = ANY($1)' ELSE 'lower(btrim(i.identity_data->>''email'')) = ANY($2)' END,
+      CASE WHEN v_by_user THEN 'i.user_id = ANY($1)' ELSE 'true' END,
+      CASE WHEN v_by_contact THEN 'lower(btrim(i.identity_data->>''email'')) = ANY($2)' ELSE 'true' END,
       v_phone_expr,
-      CASE WHEN v_by_user THEN 'i.user_id = ANY($1)' ELSE format('public.issue_4273_phone_key(%s) = ANY($3)', v_phone_expr) END);
+      CASE WHEN v_by_user THEN 'i.user_id = ANY($1)' ELSE 'true' END,
+      CASE WHEN v_by_contact THEN format('public.issue_4273_phone_key(%s) = ANY($3)', v_phone_expr) ELSE 'true' END);
   END IF;
+  -- The decision is the canonical predicate's alone.
   RETURN QUERY EXECUTE
     'SELECT DISTINCT k.user_id, k.channel, k.contact FROM (' || v_sql || ') k(user_id, channel, contact)
       WHERE k.user_id IS NOT NULL AND k.contact IS NOT NULL AND k.contact <> ''''
@@ -271,8 +280,8 @@ AS $fn$
     SELECT o.user_id, o.channel, o.contact
       FROM private.issue_4962_owned_contacts(
         p_candidates,
-        CASE WHEN p_candidates IS NULL THEN ARRAY(SELECT DISTINCT a.contact FROM a WHERE a.channel = 'email') END,
-        CASE WHEN p_candidates IS NULL THEN ARRAY(SELECT DISTINCT a.contact FROM a WHERE a.channel = 'phone') END) o
+        ARRAY(SELECT DISTINCT a.contact FROM a WHERE a.channel = 'email'),
+        ARRAY(SELECT DISTINCT a.contact FROM a WHERE a.channel = 'phone')) o
      WHERE EXISTS (SELECT 1 FROM a WHERE a.channel IS NOT NULL)
   )
   SELECT a.user_id, a.event_id, a.recency FROM a
