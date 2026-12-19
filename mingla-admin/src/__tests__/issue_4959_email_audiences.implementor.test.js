@@ -45,7 +45,8 @@ import {
 } from "../lib/audienceModel.js";
 import { ARCHIVED_NOTE, OLD_BUILDER_NOTE, resolveRestoredSelection, restoreDraftAudience } from "../lib/emailDraftAudience.js";
 import { composerStateFromDraft, draftPayload } from "../lib/emailDrafts.js";
-import { audienceRevisionLine, campaignAudienceLabel, duplicateDraft } from "../components/email/campaigns/campaignModel.js";
+import { audienceRevisionLine, campaignAudienceLabel, duplicateDraft, funnelRows } from "../components/email/campaigns/campaignModel.js";
+import { whenWords } from "../lib/audienceModel.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.resolve(SRC, "..", "..");
@@ -293,5 +294,70 @@ describe("#4959 the Emails list, the detail page and Duplicate as new", () => {
     assert.equal(ARCHIVED_NOTE.includes("\n"), false, "a one-line notice");
     const list = duplicateDraft({ campaign: { id: "c2", audience: { mode: "audience", base: { kind: "list", id: LIST, revision: 2 }, rules: [] } } });
     assert.deepEqual(composerStateFromDraft(list).selection, { type: "list", id: LIST });
+  });
+});
+
+describe("#4959 tester fixes", () => {
+  it("P1: the picker (380 px) and the filter menu (300 px) have their own width, inside the screen, full width under 640 px", () => {
+    const picker = read("components/email/AudiencePicker.jsx");
+    const menu = read("components/email/AddFilterMenu.jsx");
+    assert.match(picker, /aria-label="Choose audience"\s+className="[^"]*\bw-\[380px\] max-w-\[calc\(100vw-2rem\)\][^"]*max-\[640px\]:w-auto/);
+    assert.match(menu, /aria-label="Add filter"\s+className="[^"]*\bw-\[300px\] max-w-\[calc\(100vw-2rem\)\][^"]*max-\[640px\]:w-auto/);
+    for (const source of [picker, menu]) assert.doesNotMatch(source.match(/role="dialog"[\s\S]*?className="([^"]*)"/)[1], /\bw-full\b/, "never the trigger's width");
+  });
+
+  it("P2: the (why) popover wraps on its own width, shows its numbers, and is full width under 640 px", () => {
+    const row = read("components/email/AudienceRow.jsx");
+    const popover = row.match(/aria-label="Who is left out" className="([^"]*)"/)[1];
+    assert.match(popover, /whitespace-normal/);
+    assert.match(popover, /w-\[320px\]/);
+    assert.match(popover, /max-\[640px\]:left-0 max-\[640px\]:right-0 max-\[640px\]:w-auto/);
+    assert.match(row, /<b className="shrink-0 tabular-nums">\{fmt\(r\.count\)\}<\/b>/);
+    assert.match(row, /<span className="relative max-\[640px\]:static">/);
+  });
+
+  it("P2: the detail funnel has Reached the goal, and matched less every reason equals sent", () => {
+    const counts = { matched: 20, internal: 1, no_consent: 2, unsubscribed: 3, no_contact: 1, duplicate: 1, goal_reached: 4, to_send: 8, accepted: 8, failed: 0, pending: 0 };
+    const rows = funnelRows({ campaign: { state: "sent" }, counts });
+    const goal = rows.find((r) => r.label === "Reached the goal");
+    assert.deepEqual(goal, { label: "Reached the goal", value: "4", kind: "minus" });
+    const total = rows.findIndex((r) => r.kind === "total");
+    const minus = rows.slice(1, total).reduce((sum, r) => sum + Number(r.value.replace(/,/g, "")), 0);
+    assert.equal(Number(rows[0].value) - minus, Number(rows[total].value));
+    assert.equal(funnelRows({ campaign: { state: "sent" }, counts: { ...counts, goal_reached: 0 } }).some((r) => r.label === "Reached the goal"), false, "older emails unchanged");
+  });
+
+  it("P3: one number everywhere in the picker (matched less the goal), counts reloaded after a list is saved", () => {
+    const composer = read("components/email/EmailComposer.jsx");
+    assert.match(composer, /setEveryoneCount\(Number\(result\?\.matched \?\? 0\)\)/);
+    assert.doesNotMatch(composer, /buttonCount = [^\n]*will_receive/);
+    assert.match(composer, /List saved: [\s\S]{0,200}await loadAudiences\(\);\s*loadCounts\(\);/);
+  });
+
+  it("P3: the preview follows the chosen From", () => {
+    const composer = read("components/email/EmailComposer.jsx");
+    assert.match(composer, /action: "preview", subject, document: documentValue, fromKey/);
+    assert.match(composer, /<LocalEmailPreview subject=\{subject\} documentValue=\{documentValue\} sender=\{fromOption\} \/>/);
+    assert.match(composer, /sender\?\.from_email \|\| ADMIN_EMAIL_SENDER\.address/);
+    const fn = fs.readFileSync(path.join(REPO, "supabase/functions/admin-send-email/index.ts"), "utf8");
+    assert.match(fn, /renderCampaignEmail\(subject, resolvedBlog\.document, sample, undefined, previewSender\)/);
+  });
+
+  it("P3: Upload CSV can go back to choose another file", () => {
+    const sheet = read("components/email/ListSheet.jsx");
+    assert.equal((sheet.match(/onClick=\{chooseAnother\}/g) || []).length, 2, "after the map and after the check");
+    assert.match(sheet, /function chooseAnother\(\) \{[\s\S]*?setParsed\(null\);[\s\S]*?setChecked\(null\);/);
+  });
+
+  it("P3: toasts are cleared on sign-out", () => {
+    const toast = read("context/ToastContext.jsx");
+    assert.match(toast, /onSignOut\(\(\) => \{[\s\S]*?setToasts\(\[\]\);/);
+  });
+
+  it("P4: a relative time inside a sentence is lower case", () => {
+    assert.equal(whenWords("Just now"), "just now");
+    assert.equal(whenWords("5m ago"), "5m ago");
+    assert.match(read("components/email/EmailComposer.jsx"), /whenWords\(formatRelativeTime\(/);
+    assert.match(read("components/email/PlaySheet.jsx"), /whenWords\(formatRelativeTime\(/);
   });
 });

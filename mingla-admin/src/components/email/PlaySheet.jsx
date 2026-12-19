@@ -15,6 +15,7 @@ import {
   definitionFromSheet,
   sheetChipsFrom,
   staleDetail,
+  whenWords,
 } from "../../lib/audienceModel";
 import { audienceHistory, listAudiences, restoreAudience, saveAudience, savePlayGroup } from "../../services/audienceService";
 import { formatRelativeTime } from "../../lib/formatters";
@@ -206,7 +207,7 @@ export function PlaySheet({ open, mode, kind = "play", item = null, prefillChips
           <>
             {stale && (
               <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                <p>Someone changed this play after you opened it.{stale.updated_by_name ? ` (${stale.updated_by_name}${stale.updated_at ? `, ${formatRelativeTime(stale.updated_at)}` : ""})` : ""}</p>
+                <p>Someone changed this play after you opened it.{stale.updated_by_name ? ` (${stale.updated_by_name}${stale.updated_at ? `, ${whenWords(formatRelativeTime(stale.updated_at))}` : ""})` : ""}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button type="button" onClick={() => void loadTheirs()} className="whitespace-nowrap rounded-lg border border-amber-300 px-2.5 py-1 text-xs font-semibold">Load theirs</button>
                   <button type="button" onClick={() => void save({ asNew: true })} className="whitespace-nowrap rounded-lg border border-amber-300 px-2.5 py-1 text-xs font-semibold">Save as new</button>

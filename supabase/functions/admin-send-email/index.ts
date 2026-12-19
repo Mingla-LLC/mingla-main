@@ -988,8 +988,9 @@ export async function createCampaign(
       segment_filter: audience.mode === "segment" ? audience.filters : null,
       audience: storedAudience,
       recipient_count: snapshot.deliveries.length,
-      // #4959: people who reached the goal were matched and left out for that reason.
+      // #4959: people who reached the goal were matched and left out for that reason (counted on their own).
       matched_count: snapshot.matched + goalReached,
+      goal_reached_count: goalReached,
       skipped_count: snapshot.skippedOptOut,
       no_contact_count: snapshot.noContact,
       duplicate_count: snapshot.duplicate,
@@ -1820,7 +1821,7 @@ async function listEngagement(
 }
 
 const DETAIL_COLUMNS =
-  "id,subject,body,body_document,status,from_key,from_name,from_email,reply_to,audience_id,audience_revision,list_revisions,recipient_type,recipient_email,segment_filter,audience,recipient_count,sent_count,failed_count,skipped_count,matched_count,no_contact_count,duplicate_count,no_consent_count,internal_excluded_count,sent_by,created_at,scheduled_for,timezone,started_at,completed_at,processing_started_at,last_error,cancelled_by,rendered_subject,rendered_preheader,rendered_html,rendered_text,rendered_at";
+  "id,subject,body,body_document,status,from_key,from_name,from_email,reply_to,goal_reached_count,audience_id,audience_revision,list_revisions,recipient_type,recipient_email,segment_filter,audience,recipient_count,sent_count,failed_count,skipped_count,matched_count,no_contact_count,duplicate_count,no_consent_count,internal_excluded_count,sent_by,created_at,scheduled_for,timezone,started_at,completed_at,processing_started_at,last_error,cancelled_by,rendered_subject,rendered_preheader,rendered_html,rendered_text,rendered_at";
 
 type DetailRow = Record<string, unknown>;
 
@@ -2090,9 +2091,11 @@ export async function getCampaignDetail(
       matched: Number(row.matched_count ?? 0),
       internal: Number(row.internal_excluded_count ?? 0),
       no_consent: Number(row.no_consent_count ?? 0),
-      // #4959: skipped_count also holds people skipped at send for reaching the goal; shown apart.
+      // #4959: skipped_count also holds people skipped at send for reaching the goal; shown apart. Reached the
+      // goal = left out at create (goal_reached_count) + skipped before their batch (skipped_goal), so
+      // matched − every reason = to_send exactly.
       unsubscribed: Math.max(unsubscribed - Number(summary.skipped_goal ?? 0), 0),
-      goal_reached: Number(summary.skipped_goal ?? 0),
+      goal_reached: Number(row.goal_reached_count ?? 0) + Number(summary.skipped_goal ?? 0),
       no_contact: Number(row.no_contact_count ?? 0),
       duplicate: Number(row.duplicate_count ?? 0),
       to_send: Math.max(recipientCount - unsubscribed, 0),
@@ -2589,7 +2592,13 @@ export async function handler(req: Request) {
           ? body.sampleProfile
           : {}),
       } as RecipientProfile;
-      const rendered = renderCampaignEmail(subject, resolvedBlog.document, sample);
+      // #4959: the preview goes out from the chosen sender (one of this person's options; else Mingla).
+      let previewSender: SenderIdentity = ADMIN_SENDER;
+      if (typeof body.fromKey === "string" && body.fromKey && body.fromKey !== DEFAULT_SENDER_KEY) {
+        const option = (await loadSenderOptions(userSupabase, user.email ?? null)).find((o) => o.key === body.fromKey);
+        if (option) previewSender = { name: option.from_name, address: option.from_email };
+      }
+      const rendered = renderCampaignEmail(subject, resolvedBlog.document, sample, undefined, previewSender);
       return jsonResponse({
         html: rendered.html,
         text: rendered.text,

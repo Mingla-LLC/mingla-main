@@ -51,6 +51,7 @@ import {
   listRowLines,
   needsCountTick,
   pickerCount,
+  whenWords,
 } from "../../lib/audienceModel";
 import { resolveRestoredSelection } from "../../lib/emailDraftAudience";
 import { archiveAudience, archiveList, listAudiences, rebuildList, saveAudience } from "../../services/audienceService";
@@ -161,7 +162,7 @@ function FilterSelect({ label, value, onChange, children }) {
   );
 }
 
-function LocalEmailPreview({ subject, documentValue }) {
+function LocalEmailPreview({ subject, documentValue, sender }) {
   return (
     <div className="min-h-full bg-[#f4f1ed] px-3 py-5 sm:px-5">
       <div className="mx-auto max-w-[600px] overflow-hidden rounded-2xl border border-[#e7dfd6] bg-white shadow-sm">
@@ -201,7 +202,8 @@ function LocalEmailPreview({ subject, documentValue }) {
         </div>
         <div className="border-t border-[#efe9e2] px-6 py-5 text-xs leading-5 text-[#756e68]">
           <p>You’re receiving this email from Mingla.</p>
-          <p><a className="underline" href="#unsubscribe">Unsubscribe</a> · Mingla, {ADMIN_EMAIL_SENDER.address}</p>
+          {/* #4959: the footer follows the chosen From (Mingla until one is chosen). */}
+          <p><a className="underline" href="#unsubscribe">Unsubscribe</a> · {sender?.from_name || ADMIN_EMAIL_SENDER.name}, {sender?.from_email || ADMIN_EMAIL_SENDER.address}</p>
         </div>
       </div>
     </div>
@@ -669,13 +671,23 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     const timer = setTimeout(loadCounts, 0);
     if (everyoneCount === null) {
       callEdgeFunction({ action: "estimate", audience: { mode: "everyone" } })
-        .then((result) => { if (!cancelled && !result?._noProvider) setEveryoneCount(Number(result?.will_receive ?? 0)); })
+        // The picker shows how many each audience matches (as every other item); will-receive is the summary's.
+        .then((result) => { if (!cancelled && !result?._noProvider) setEveryoneCount(Number(result?.matched ?? 0)); })
         .catch(() => { if (!cancelled) setEveryoneCount(undefined); });
     }
     return () => { cancelled = true; clearTimeout(timer); };
     // Counted when the picker opens; Everyone once per composer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickerOpen]);
+
+  // A chosen play, audience or list shows the picker's number on its button, so the counts load for it too
+  // (a restored draft, a sheet that just saved one) even before the picker is opened.
+  const needsCounts = (selection?.type === "saved" || selection?.type === "list") && counts === null && !countsError;
+  useEffect(() => {
+    if (!needsCounts) return undefined;
+    const timer = setTimeout(loadCounts, 0);
+    return () => clearTimeout(timer);
+  }, [loadCounts, needsCounts]);
 
   // People's facet counts for "+ Add filter" (admins: the facet function is admin-only; others get values only).
   useEffect(() => {
@@ -756,7 +768,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       return;
     }
     const who = fresh.updated_by_name || fresh.built_by_name || "Someone";
-    const when = formatRelativeTime(fresh.updated_at || fresh.built_at);
+    const when = whenWords(formatRelativeTime(fresh.updated_at || fresh.built_at));
     setAudienceNote(`${who} changed this ${selection.type === "list" ? "list" : fresh.kind === "play" ? "play" : "audience"} ${when}. Counts are updated.`);
     setSelection({ ...selection, revision: fresh.revision, name: fresh.name });
   }
@@ -765,7 +777,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     let cancelled = false;
     const timer = setTimeout(() => {
       setPreviewLoading(true);
-      callEdgeFunction({ action: "preview", subject, document: documentValue })
+      callEdgeFunction({ action: "preview", subject, document: documentValue, fromKey })
         .then((result) => {
           if (!cancelled && result?.html) setServerPreview(result.html);
         })
@@ -775,7 +787,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         .finally(() => { if (!cancelled) setPreviewLoading(false); });
     }, 500);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [callEdgeFunction, documentValue, subject]);
+  }, [callEdgeFunction, documentValue, fromKey, subject]);
 
   // #4452 §5.7: the body's block edits, formatting, links and body tokens live in
   // EmailBodyEditor; the subject keeps its own token menu here.
@@ -1064,8 +1076,9 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   if (selection?.type === "everyone") {
     buttonCount = everyoneCount === null ? "…" : everyoneCount === undefined ? "—" : Number(everyoneCount).toLocaleString();
   } else if (selection?.type === "saved" || selection?.type === "list") {
+    // The picker's own number (matched, less those who reached the goal), never will-receive.
     const counted = pickerCount(counts, selection.id);
-    buttonCount = counted !== null ? counted.toLocaleString() : estimating || !estimate ? "…" : Number(estimate.will_receive).toLocaleString();
+    buttonCount = counted !== null ? counted.toLocaleString() : countsError ? "—" : "…";
   }
   const audienceLabel = leadsMode
     ? audienceSummary(leadTarget.mode, {}, estimate, null, leadTarget)
@@ -1418,7 +1431,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
             {serverPreview ? (
               <iframe title="Rendered email preview" sandbox="allow-popups" srcDoc={serverPreview} className="h-[720px] w-full border-0 bg-white" />
             ) : (
-              <LocalEmailPreview subject={subject} documentValue={documentValue} />
+              <LocalEmailPreview subject={subject} documentValue={documentValue} sender={fromOption} />
             )}
           </div>
         </div>
@@ -1671,6 +1684,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
           setSheet(null);
           addToast({ variant: "success", title: `List saved: ${Number(list?.matched || 0).toLocaleString()} matched` });
           await loadAudiences();
+          loadCounts();
           setCountTicked(false);
           setChips([]);
           setAudienceNote(null);

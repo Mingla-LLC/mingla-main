@@ -20,7 +20,7 @@ export function AddFilterMenu({ facets, languages, usedKeys = [], lists = null, 
       ref={panelRef}
       role="dialog"
       aria-label="Add filter"
-      className="absolute left-0 top-full z-30 mt-2 flex max-h-[70vh] w-full max-w-[340px] flex-col rounded-2xl border border-[var(--color-text-primary)] bg-[var(--color-background-primary)] shadow-xl max-[640px]:max-w-none"
+      className="absolute left-0 top-full z-30 mt-2 flex max-h-[70vh] w-[300px] max-w-[calc(100vw-2rem)] flex-col whitespace-normal rounded-2xl border border-[var(--color-text-primary)] bg-[var(--color-background-primary)] shadow-xl max-[640px]:right-0 max-[640px]:w-auto max-[640px]:max-w-none"
     >
       <div className="p-3 pb-1">
         <input

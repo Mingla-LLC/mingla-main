@@ -300,6 +300,12 @@ export function audienceErrorMessage(error) {
   return error?.message || "Something went wrong. Try again.";
 }
 
+/** A relative time inside a sentence: "changed this play just now", never "Just now". */
+export function whenWords(relative) {
+  const text = String(relative || "");
+  return text === "Just now" ? "just now" : text;
+}
+
 /** The stale-revision detail (who changed it, when) a save error carries, or null. */
 export function staleDetail(error) {
   try {

@@ -368,6 +368,7 @@ Deno.test("T-E5b createCampaign refuses Everyone without the tick and stores sen
   assertEquals((row.audience as Row).mode, "audience");
   assertEquals(((row.audience as Row).expanded as Row).goal, { signed_up: "yes" });
   assertEquals(row.matched_count, 2);
+  assertEquals(row.goal_reached_count, 1, "left out at create for reaching the goal, counted on its own");
   // A sender the caller isn't offered is refused before anything is written.
   const before = adb.tables.admin_email_log.length;
   await assertRejects(
@@ -555,6 +556,7 @@ Deno.test("T-E10 the send, the saved copy, the detail page and a test send use t
 Deno.test("T-E10b the detail page names the audience and its revision and counts goal skips apart", async () => {
   const campaign = sendingCampaign({
     status: "completed", audience_id: SAVED, audience_revision: 3, list_revisions: { [LIST]: 2 }, recipient_count: 5, skipped_count: 2,
+    matched_count: 8, internal_excluded_count: 1, no_consent_count: 0, no_contact_count: 0, duplicate_count: 0, goal_reached_count: 2,
     rendered_at: "2026-12-18T10:00:00Z", rendered_subject: "S", rendered_html: "<p>x</p>", rendered_text: "x", rendered_preheader: "",
   });
   const db = fakeDb({
@@ -569,8 +571,10 @@ Deno.test("T-E10b the detail page names the audience and its revision and counts
   assertEquals(detail.campaign.audience_label, { kind: "saved", name: "Code never arrived (Dec)", revision: 3, archived: true });
   assertEquals(detail.campaign.reply_to, "info@usemingla.com");
   assertEquals(detail.campaign.from_key, "creators", "Duplicate as new keeps the From");
-  assertEquals(detail.counts.goal_reached, 1);
+  assertEquals(detail.counts.goal_reached, 3, "2 at create + 1 skipped at send");
   assertEquals(detail.counts.unsubscribed, 1);
+  const c = detail.counts;
+  assertEquals(c.matched - c.internal - c.no_consent - c.unsubscribed - c.no_contact - c.duplicate - c.goal_reached, c.to_send, "the funnel adds up");
 });
 
 Deno.test("T-E3c the play sheet's live line counts an unsaved definition with its lists at their current revisions", () => {

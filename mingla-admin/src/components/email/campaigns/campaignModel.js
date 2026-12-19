@@ -381,6 +381,8 @@ export function funnelRows(detail) {
     { label: "Unsubscribed", value: n.unsubscribed, kind: "minus" },
     { label: "No valid email", value: n.no_contact, kind: "minus" },
     { label: "Duplicate address", value: n.duplicate, kind: "minus" },
+    // #4959: left out when the campaign was made, or skipped before their batch, for reaching the play's goal.
+    ...(Number(n.goal_reached) > 0 ? [{ label: "Reached the goal", value: n.goal_reached, kind: "minus" }] : []),
     { label: c.state === "scheduled" ? "Will be sent to" : c.state === "cancelled" ? "Would have been sent to" : "Sent to", value: n.to_send, kind: "total" },
   ];
   if (c.state === "sent" || c.state === "partial" || c.state === "sending") {

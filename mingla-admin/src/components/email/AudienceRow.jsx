@@ -39,12 +39,12 @@ function WhyPopover({ estimate, onClose }) {
   const lines = listRowLines(estimate);
   const leftOut = reasons.reduce((sum, r) => sum + r.count, 0);
   return (
-    <div ref={ref} role="dialog" aria-label="Who is left out" className="absolute right-0 top-full z-30 mt-2 grid w-[320px] max-w-[calc(100vw-2rem)] gap-1.5 rounded-2xl border border-[var(--color-text-primary)] bg-[var(--color-background-primary)] p-3.5 text-sm shadow-xl max-[640px]:left-0 max-[640px]:right-auto max-[640px]:w-full">
-      <div className="flex justify-between"><span>Matched</span><b>{fmt(estimate?.matched)}</b></div>
+    <div ref={ref} role="dialog" aria-label="Who is left out" className="absolute right-0 top-full z-30 mt-2 grid w-[320px] max-w-[calc(100vw-2rem)] gap-1.5 whitespace-normal rounded-2xl border border-[var(--color-text-primary)] bg-[var(--color-background-primary)] p-3.5 text-left text-sm font-normal text-[var(--color-text-primary)] shadow-xl max-[640px]:left-0 max-[640px]:right-0 max-[640px]:w-auto max-[640px]:max-w-none" data-why-popover>
+      <div className="flex justify-between gap-3"><span className="min-w-0">Matched</span><b className="shrink-0 tabular-nums">{fmt(estimate?.matched)}</b></div>
       <div className="border-t border-[var(--gray-200)]" />
       <b>{fmt(leftOut)} left out</b>
-      {reasons.map((r) => <div key={r.key} className="flex justify-between"><span>{r.label}</span><b>{fmt(r.count)}</b></div>)}
-      {lines.map((l) => <div key={l.key} className="flex justify-between text-[var(--color-text-secondary)]"><span>{l.label}: {fmt(l.count)}</span><span>never sent</span></div>)}
+      {reasons.map((r) => <div key={r.key} className="flex justify-between gap-3"><span className="min-w-0">{r.label}</span><b className="shrink-0 tabular-nums">{fmt(r.count)}</b></div>)}
+      {lines.map((l) => <div key={l.key} className="flex justify-between gap-3 text-[var(--color-text-secondary)]"><span className="min-w-0">{l.label}: <b className="tabular-nums">{fmt(l.count)}</b></span><span className="shrink-0">never sent</span></div>)}
       <p className="text-xs text-[var(--color-text-tertiary)]">These are rules Mingla always applies. They are not filters.</p>
     </div>
   );
@@ -92,7 +92,7 @@ export function AudienceRow({
         </>
       )}
       {state.kind === "working" && (
-        <span className="relative">
+        <span className="relative max-[640px]:static">
           <b className="text-[var(--color-text-primary)]">{fmt(state.willReceive)}</b> will receive · <b className="text-[var(--color-text-primary)]">{fmt(state.leftOut)}</b> left out{" "}
           <button id={WHY_BUTTON_ID} type="button" onClick={() => setWhyOpen((v) => !v)} aria-expanded={whyOpen} className="text-[var(--color-text-primary)] underline">(why)</button>
           {whyOpen && <WhyPopover estimate={estimate} onClose={() => setWhyOpen(false)} />}

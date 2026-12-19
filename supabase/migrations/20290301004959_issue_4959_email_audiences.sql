@@ -40,7 +40,7 @@
 --   re-run issue_4419_admin_email_delivery_summary from 20280703004419 (without skipped_goal);
 --   DROP FUNCTION every admin_audience_* / admin_play_group_save function created below;
 --   ALTER TABLE public.admin_email_log DROP COLUMN audience_id, DROP COLUMN audience_revision,
---     DROP COLUMN list_revisions, DROP COLUMN from_key, DROP COLUMN reply_to;
+--     DROP COLUMN list_revisions, DROP COLUMN from_key, DROP COLUMN reply_to, DROP COLUMN goal_reached_count;
 --   DROP TABLE admin_audience_list_members, admin_audience_lists, admin_audience_revisions, admin_audiences,
 --     admin_play_groups.
 
@@ -142,7 +142,10 @@ ALTER TABLE public.admin_email_log
   ADD COLUMN audience_revision integer NULL,
   ADD COLUMN list_revisions jsonb NULL,
   ADD COLUMN from_key text NULL,
-  ADD COLUMN reply_to text NULL;
+  ADD COLUMN reply_to text NULL,
+  ADD COLUMN goal_reached_count integer NOT NULL DEFAULT 0;
+COMMENT ON COLUMN public.admin_email_log.goal_reached_count IS
+  '#4959: people the audience matched who had already reached its goal when the campaign was created (left out). People who reach it later are skipped at send as delivery status skipped_goal.';
 COMMENT ON COLUMN public.admin_email_log.list_revisions IS '#4959: {"<list id>": <revision>} for every list the audience read.';
 COMMENT ON COLUMN public.admin_email_log.from_key IS '#4959: the sender option chosen (mingla, creators, locals, hosts, seth, own, shared:<address>).';
 

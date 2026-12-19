@@ -98,6 +98,18 @@ export function ListSheet({ open, mode, onClose, onSaved }) {
     setMapping(autoMapColumns(result.header));
   }
 
+  /** Back to the drop zone with nothing chosen (after the map or the checked rows). */
+  function chooseAnother() {
+    setFile(null);
+    setParsed(null);
+    setMapping([]);
+    setChecked(null);
+    setShowUnmatched(false);
+    setFileError(null);
+    setError(null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
   async function check() {
     if (!rows?.length) return;
     setChecking(true);
@@ -168,7 +180,10 @@ export function ListSheet({ open, mode, onClose, onSaved }) {
           </>
         ) : !checked ? (
           <>
-            <p className="text-sm"><b>{file?.name}</b> · {fmt(parsed.rows.length)} rows</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 text-sm"><b className="break-all">{file?.name}</b> · {fmt(parsed.rows.length)} rows</p>
+              <button type="button" onClick={chooseAnother} className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold hover:bg-[var(--gray-100)]">Choose another file</button>
+            </div>
             {csv?.error && <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{listParseMessage(csv.error)}</div>}
             <table className="w-full border-collapse text-[13px]">
               <thead><tr><td className="py-1 text-[var(--color-text-tertiary)]">Column in file</td><td className="py-1 text-[var(--color-text-tertiary)]">Use as</td></tr></thead>
@@ -204,7 +219,12 @@ export function ListSheet({ open, mode, onClose, onSaved }) {
 
         {checked && (
           <>
-            {mode === "csv" && <p className="text-sm"><b>{file?.name}</b></p>}
+            {mode === "csv" && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="min-w-0 text-sm"><b className="break-all">{file?.name}</b></p>
+                <button type="button" onClick={chooseAnother} className="whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold hover:bg-[var(--gray-100)]">Choose another file</button>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
               {mode === "csv" && <Tag>{fmt(checked.rows_total)} rows</Tag>}
               <Tag tone="good">{fmt(checked.matched)} {mode === "csv" ? "matched to People" : "matched"}</Tag>
