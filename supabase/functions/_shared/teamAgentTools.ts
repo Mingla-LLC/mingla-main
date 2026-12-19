@@ -1489,6 +1489,9 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   automations_list: { excluded: "the Automations page read; automations are built by people (#4847 P4)" },
   crm_alert_clear: { excluded: "a person clears a Next up item; agents log what happened instead (#4847 P4)" },
   crm_board_list: { excluded: "the Pipeline board read; agents read cards through find_records (#4847 P4)" },
+  // #4943: the same board read in pages, and its change stamp.
+  crm_board_page: { excluded: "the Pipeline board read in pages; agents read cards through find_records" },
+  crm_board_stamp: { excluded: "the Pipeline board's change check; agents read cards through find_records" },
   crm_calls_list: { excluded: "the Calls queue screen; agents read due cards through find_records and my_day (#4847 P4)" },
   crm_demo_set_outcome: { excluded: "a person who took the demo sets its outcome (#4847 P4)" },
   // #4847 M41-M42: the next-action engine. Agents see a card's next action through get_record and their work
