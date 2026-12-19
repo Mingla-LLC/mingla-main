@@ -290,4 +290,68 @@ BEGIN
 END;
 $same_rule$;
 
+-- A-10 (retest 2) "get your Blasts" is exactly the followers the send reaches
+-- on some method. New followers: Two (first verified email unsubscribed, a
+-- second verified email fine), Eon (email switched off for this brand, a
+-- verified phone), Mof (marketing email off, a verified phone). The counted set
+-- equals the union of decided_people's allowed email and SMS followers and the
+-- push-able followers, and the follower reasons equal decided_people row for row.
+INSERT INTO auth.users(id)
+SELECT ('49629100-0000-4000-8000-0000000000' || n)::uuid FROM generate_series(30, 32) n;
+INSERT INTO public.profiles(id, first_name, display_name, username, active, has_completed_onboarding, visibility_mode)
+SELECT ('49629100-0000-4000-8000-0000000000' || n)::uuid, 'F' || n, 'F' || n, 'a4962-f' || n, true, false, 'friends'
+FROM generate_series(30, 32) n;
+INSERT INTO auth.identities(user_id, provider, identity_data, provider_id) VALUES
+  ('49629100-0000-4000-8000-000000000030', 'email', '{"email":"a-two@example.test"}', 'a4962-30a'),
+  ('49629100-0000-4000-8000-000000000030', 'email', '{"email":"b-two@example.test"}', 'a4962-30b'),
+  ('49629100-0000-4000-8000-000000000031', 'email', '{"email":"eon@example.test"}', 'a4962-31'),
+  ('49629100-0000-4000-8000-000000000032', 'email', '{"email":"mof@example.test"}', 'a4962-32');
+INSERT INTO public.verified_phone_identities(user_id, phone_e164) VALUES
+  ('49629100-0000-4000-8000-000000000031', '+12025559031'),
+  ('49629100-0000-4000-8000-000000000032', '+12025559032');
+INSERT INTO public.brand_follows(user_id, brand_id)
+SELECT ('49629100-0000-4000-8000-0000000000' || n)::uuid, '49629100-0000-4000-8000-000000000020' FROM generate_series(30, 32) n;
+INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope, brand_id)
+VALUES ('a-two@example.test', 'email', 'brand', '49629100-0000-4000-8000-000000000020');
+INSERT INTO public.brand_follow_channel_prefs(user_id, brand_id, channel, enabled)
+VALUES ('49629100-0000-4000-8000-000000000031', '49629100-0000-4000-8000-000000000020', 'email', false);
+INSERT INTO public.notification_channel_prefs(user_id, category_key, channel, enabled)
+VALUES ('49629100-0000-4000-8000-000000000032', 'marketing_blast', 'email', false);
+SELECT public.issue_1777_refresh_brand_reach('49629100-0000-4000-8000-000000000020', 'follower');
+
+DO $count_is_send$
+DECLARE
+  v_brand uuid := '49629100-0000-4000-8000-000000000020';
+  v_owner uuid := '49629100-0000-4000-8000-000000000001';
+  v_counted integer; v_send uuid[]; v_ch text; v_diff jsonb;
+BEGIN
+  SELECT array_agg(DISTINCT u ORDER BY u) INTO v_send FROM (
+    SELECT d.user_id AS u FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'email') d WHERE d.allowed
+    UNION SELECT d.user_id FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, 'sms') d WHERE d.allowed
+    UNION SELECT p.user_id FROM private.issue_4962_follower_pushable(v_brand, v_owner) p WHERE p.has_device
+      AND p.user_id IN (SELECT i.user_id FROM public.issue_4273_combined_identities(v_brand, '["followers"]'::jsonb) i)) x;
+  SELECT f.reachable INTO v_counted FROM private.issue_4962_followers_reach(v_brand) f;
+  IF v_counted IS DISTINCT FROM cardinality(v_send)
+     OR NOT ('49629100-0000-4000-8000-000000000031' = ANY(v_send) AND '49629100-0000-4000-8000-000000000032' = ANY(v_send))
+     OR '49629100-0000-4000-8000-000000000030' = ANY(v_send) THEN
+    RAISE EXCEPTION 'A-10 FAIL: counted % vs send %', v_counted, v_send;
+  END IF;
+  FOREACH v_ch IN ARRAY ARRAY['email', 'sms'] LOOP
+    WITH slow AS (
+      SELECT d.user_id, d.normalized_contact, d.allowed, d.consent_reason
+        FROM public.issue_4273_decided_people(v_owner, v_brand, '["followers"]'::jsonb, v_ch) d
+    ), fast AS (
+      SELECT r.user_id, r.normalized_contact, r.allowed, r.consent_reason
+        FROM private.issue_4962_send_reasons(v_brand, v_owner, 'followers') r WHERE r.channel = v_ch AND r.kept
+    )
+    SELECT jsonb_build_object(
+      'onlyDecided', (SELECT jsonb_agg(x) FROM (SELECT * FROM slow EXCEPT SELECT * FROM fast) x),
+      'onlyFast', (SELECT jsonb_agg(x) FROM (SELECT * FROM fast EXCEPT SELECT * FROM slow) x)) INTO v_diff;
+    IF v_diff ->> 'onlyDecided' IS NOT NULL OR v_diff ->> 'onlyFast' IS NOT NULL THEN
+      RAISE EXCEPTION 'A-10 FAIL (%): %', v_ch, v_diff;
+    END IF;
+  END LOOP;
+END;
+$count_is_send$;
+
 ROLLBACK;
