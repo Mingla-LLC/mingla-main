@@ -24,6 +24,8 @@ SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.email_pacing_grants WHERE mod
 UPDATE public.email_deliverability_settings SET value = '"on"'::jsonb WHERE key = 'pacing_mode';
 UPDATE public.email_deliverability_settings SET value = '"off"'::jsonb WHERE key = 'reputation_mode';
 
+-- A suite-owned database has no dblink until a suite asks for it (as the #4928 M-15 race does).
+CREATE EXTENSION IF NOT EXISTS dblink;
 \getenv race_pw PGPASSWORD
 SELECT dblink_connect('race_a', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'race_pw'));
 SELECT dblink_connect('race_b', format('dbname=%L user=%L password=%L host=127.0.0.1', current_database(), current_user, :'race_pw'));

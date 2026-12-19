@@ -8062,6 +8062,45 @@
       "paths": [
         "supabase/functions/_shared/teamAgentTools.ts"
       ]
+    },
+    {
+      "capability_key": "marketing-campaigns",
+      "paths": [
+        "mingla-business/src/components/marketing/deliverability/BrandEmailHealthBanner.tsx",
+        "mingla-business/src/components/marketing/deliverability/CampaignSendingMeta.tsx",
+        "mingla-business/src/components/marketing/deliverability/EmailHealthBanner.tsx",
+        "mingla-business/src/components/marketing/deliverability/PacedSendReviewBlock.tsx",
+        "mingla-business/src/components/marketing/deliverability/SendProgressBar.tsx",
+        "mingla-business/src/components/marketing/deliverability/deliverabilityPalette.ts",
+        "mingla-business/src/components/marketing/deliverability/useReduceMotion.ts",
+        "mingla-business/src/features/marketing/deliverabilityCopy.ts",
+        "mingla-business/src/features/marketing/notDeliveredReasonCopy.ts",
+        "mingla-business/src/hooks/marketing/deliverabilityKeys.ts",
+        "mingla-business/src/hooks/marketing/useEmailDeliverability.ts",
+        "mingla-business/src/services/marketing/emailDeliverabilityService.ts",
+        "supabase/functions/marketing-send/deliverability.ts",
+        "supabase/functions/resend-webhook/index.ts",
+        "supabase/migrations/20290306004962_issue_4962_email_deliverability_foundation.sql",
+        "supabase/migrations/20290306014962_issue_4962_email_deliverability_functions.sql",
+        "supabase/migrations/20290306024962_issue_4962_email_deliverability_backfill.sql",
+        "supabase/migrations/20290306034962_issue_4962_email_deliverability_cron.sql"
+      ]
+    },
+    {
+      "capability_key": "marketing-people",
+      "paths": [
+        "mingla-business/src/components/marketing/deliverability/PeopleEmailHealthCard.tsx",
+        "mingla-business/src/components/marketing/deliverability/PersonEmailStatusNote.tsx"
+      ]
+    },
+    {
+      "capability_key": "staff-email",
+      "paths": [
+        "mingla-admin/src/components/emailHealth/EmailHealthSections.jsx",
+        "mingla-admin/src/lib/emailHealth.js",
+        "mingla-admin/src/pages/EmailHealthPage.jsx",
+        "mingla-admin/src/services/emailHealthService.js"
+      ]
     }
   ]
 }

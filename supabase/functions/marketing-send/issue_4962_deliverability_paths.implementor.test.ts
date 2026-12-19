@@ -2,7 +2,7 @@
 // holdable: D3), the alert outbox drain (D9: email on hold and lift only), the two-tier sender
 // allowlist (D12) and the open-signal guard (I-EMAIL-NO-OPEN-SIGNAL). Demo brand: Harmattan Club.
 //
-// MINGLA-INVARIANT: I-EMAIL-NO-OPEN-SIGNAL | issue #4962 | nothing that ranks, gates or paces email reads an open (opened_at, open_count, open_tracking_eligible_at): deliverability.ts and the SQL engagement / pacing / reputation functions (O-1; strict-grep gate .github/scripts/strict-grep/issue-4962-email-deliverability.mjs).
+// MINGLA-INVARIANT: I-EMAIL-NO-OPEN-SIGNAL | issue #4962 | nothing that ranks, gates or paces email reads an open (opened_at, open_count, open_tracking_eligible_at): deliverability.ts and the SQL engagement / pacing / reputation functions (O-1, below).
 // MINGLA-INVARIANT: I-SENDER-DOMAIN-ALLOWLIST | issue #4962 | every campaign-path From domain is campaigns.usemingla.com or updates.usemingla.com (CAMPAIGN_SENDER_DOMAINS), or news.usemingla.com for Admin campaigns; anything else throws campaign_sender_domain_not_allowed (S-1).
 import { assert, assertEquals, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -10,9 +10,10 @@ import {
   CAMPAIGN_SENDER_DOMAINS,
   NEWS_SENDER_DOMAIN,
 } from "../_shared/email/brandCampaignSender.ts";
-import { drainDeliverabilityAlerts, hostAlertEmail } from "./deliverability.ts";
+import { drainDeliverabilityAlerts, guardBlocked, hostAlertEmail, pacingEnforcing, parseDeliverabilityConfig } from "./deliverability.ts";
 import { handleEmailOptOut, messageAllLedgerId } from "../marketing-unsubscribe/emailOptOut.ts";
 import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
+import { resumeWaitingUnfinishedMessages } from "./unfinishedMessageAction.ts";
 import {
   parseUnfinishedSendBody,
   runUnfinishedSend,
@@ -46,11 +47,16 @@ function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => 
   const finished: Array<{ ledgerId: string; ok: boolean; providerId: string | null | undefined }> = [];
   const finalized: string[] = [];
   const ledger = new Set<string>();
+  const waits: Array<{ campaignId: string; reason: string; nextAt: string | null; eventStarted: number }> = [];
+  const actors: string[] = [];
   const deps: UnfinishedDeps = {
-    prepare: () => Promise.resolve({
+    prepare: (actor) => {
+      actors.push(actor);
+      return Promise.resolve({
       replay: false, groupId: REQ,
       campaigns: [{ id: "c-email", channel: "email", status: "sending", payload: { subject: "Your seats for {event}", body_text: "Hi {first_name}. {finish_link}" } }],
-    }),
+      });
+    },
     recipients: (_c, after, limit) =>
       Promise.resolve(people.filter((p) => !ledger.has(p.unfinishedId) && (after === null || p.unfinishedId > after)).slice(0, limit)),
     begin: (_c, id) => {
@@ -78,6 +84,10 @@ function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => 
     sender: (brand, d) => brandCampaignSender(brand, d),
     ...(domain === undefined ? {} : { senderDomain: () => Promise.resolve(domain) }),
     ...(gate === undefined ? {} : { emailGate: (_c: string, _b: string, emails: string[]) => gate(emails) }),
+    emailWait: (campaignId, reason, nextAt, eventStarted) => {
+      waits.push({ campaignId, reason, nextAt, eventStarted });
+      return Promise.resolve();
+    },
     live: true,
     webOrigin: "https://host.usemingla.com",
     unsubscribeOrigin: "https://usemingla.com/unsubscribe",
@@ -86,7 +96,7 @@ function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => 
     now: () => Date.parse("2026-12-19T12:00:00Z"),
     log: () => {},
   };
-  return { deps, sent, finalized, ledger, finished };
+  return { deps, sent, finalized, ledger, finished, waits, actors };
 }
 
 Deno.test("M-1 no gate (absent dep): Message all is unchanged", async () => {
@@ -119,6 +129,8 @@ Deno.test("M-3 paced: only allowed addresses go; the campaign waits (not finaliz
   assertEquals([first.done, first.emailWaiting], [false, "paced"]);
   assertEquals(h.finalized, [], "a paced campaign is not closed");
   assert(!h.ledger.has("b"), "the waiting person is not in the ledger, so the repeat picks them up");
+  assertEquals(h.waits.map((w) => [w.reason, w.nextAt]), [["paced", "2026-12-19T13:00:00.000Z"]],
+    "the wait is recorded on the server (the cron resumes it), at the fallback hour when no slot was named");
   allowed = new Set(["b@guest.test"]);
   const second = await runUnfinishedSend("actor", BODY, h.deps);
   assertEquals(h.sent.map((s) => s.to), ["a@guest.test", "b@guest.test"]);
@@ -129,15 +141,94 @@ Deno.test("M-4 held: nothing sent, the campaign waits; a gate failure waits too 
   const held = messageAll([person("a")], () => Promise.resolve({ blocked: new Map(), allowed: null, stop: "held" }));
   const r = await runUnfinishedSend("actor", BODY, held.deps);
   assertEquals([held.sent.length, r.done, r.emailWaiting, held.finalized.length], [0, false, "held", 0]);
+  assertEquals(held.waits.map((w) => [w.reason, w.nextAt]), [["held", "2026-12-19T13:00:00.000Z"]]);
   const broken = messageAll([person("a")], () => Promise.reject(new Error("guard down")));
   const r2 = await runUnfinishedSend("actor", BODY, broken.deps);
   assertEquals([broken.sent.length, r2.done, r2.emailWaiting, broken.finalized.length], [0, false, "paced", 0]);
+  assertEquals(broken.waits.map((w) => [w.reason, w.nextAt]), [["retry", "2026-12-19T12:05:00.000Z"]]);
 });
 
-Deno.test("M-5 past the event deadline: nothing more is sent and the campaign closes", async () => {
-  const h = messageAll([person("a")], () => Promise.resolve({ blocked: new Map(), allowed: null, stop: "past_event" }));
-  const r = await runUnfinishedSend("actor", BODY, h.deps);
+Deno.test("M-3b a grant-named slot is when the cron resumes it", async () => {
+  const h = messageAll([person("a"), person("b")], () =>
+    Promise.resolve({ blocked: new Map(), allowed: new Set(["a@guest.test"]), stop: null, nextAt: "2026-12-19T14:00:00.000Z" }));
+  await runUnfinishedSend("actor", BODY, h.deps);
+  assertEquals(h.waits.map((w) => [w.reason, w.nextAt]), [["paced", "2026-12-19T14:00:00.000Z"]]);
+});
+
+Deno.test("M-5 past the event deadline (a paced Message): nothing more is sent, everyone cut is counted by name, then it closes", async () => {
+  const h = messageAll([person("a"), person("b"), person("c")], () =>
+    Promise.resolve({ blocked: new Map(), allowed: null, stop: "past_event" }));
+  const r = await runUnfinishedSend("actor", BODY, h.deps, { pageSize: 2 });
   assertEquals([h.sent.length, r.done, h.finalized], [0, true, ["c-email"]]);
+  assertEquals(r.droppedReasons, { event_started: 3 }, "every page is counted, not only the first");
+  assertEquals(h.waits.map((w) => [w.reason, w.eventStarted]), [["done", 3]], "the campaign report gets the count");
+});
+
+// R-*: I-MESSAGE-ALL-WAIT-RESUMES — the server resumes a waiting Message (no host client involved).
+function resumeClient(rows: unknown[], claimError: unknown = null) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  return {
+    calls,
+    rpc(name: string, args: Record<string, unknown>) {
+      calls.push({ name, args });
+      return Promise.resolve(name === "mkt_unfinished_resume_claim_v1" ? { data: claimError ? null : rows, error: claimError } : { data: null, error: null });
+    },
+  };
+}
+const ROW = {
+  campaign_id: "c-email", group_id: REQ, account_id: "host-1", event_id: EVENT, unfinished_ids: null,
+  subject: "Your seats for {event}", body: "Hi {first_name}. {finish_link}",
+};
+
+Deno.test("R-1 the cron resumes a paced Message as its own host with the same request id; the rest go and it closes", async () => {
+  const h = messageAll([person("a"), person("b")], () => Promise.resolve({ blocked: new Map(), allowed: null, stop: null }));
+  h.ledger.add("a"); // a went on the first run
+  const client = resumeClient([ROW]);
+  const out = await resumeWaitingUnfinishedMessages(client, h.deps);
+  assertEquals(out, { claimed: 1, resumed: 1, closed: 0 });
+  assertEquals(h.actors, ["host-1"]);
+  assertEquals(h.sent.map((s) => s.to), ["b@guest.test"], "only the one still waiting; nobody twice");
+  assertEquals(h.finalized, ["c-email"]);
+});
+
+Deno.test("R-2 still no room: it waits again (recorded), not finalized, never an error", async () => {
+  const h = messageAll([person("a")], () =>
+    Promise.resolve({ blocked: new Map(), allowed: new Set<string>(), stop: null, nextAt: "2026-12-20T00:00:00.000Z" }));
+  const out = await resumeWaitingUnfinishedMessages(resumeClient([ROW]), h.deps);
+  assertEquals(out.resumed, 1);
+  assertEquals(h.sent.length, 0);
+  assertEquals(h.finalized, []);
+  assertEquals(h.waits.map((w) => [w.reason, w.nextAt]), [["paced", "2026-12-20T00:00:00.000Z"]]);
+});
+
+Deno.test("R-3 the host lost the right to send (42501): closed with what went out; any other failure retries", async () => {
+  const lost = messageAll([person("a")]);
+  lost.deps.prepare = () => Promise.reject(Object.assign(new Error("prepare:42501"), { code: "42501" }));
+  const out = await resumeWaitingUnfinishedMessages(resumeClient([ROW]), lost.deps);
+  assertEquals(out.closed, 1);
+  assertEquals(lost.waits.map((w) => w.reason), ["done"]);
+  assertEquals(lost.finalized, ["c-email"]);
+  const flaky = messageAll([person("a")]);
+  flaky.deps.prepare = () => Promise.reject(new Error("network"));
+  await resumeWaitingUnfinishedMessages(resumeClient([ROW]), flaky.deps);
+  assertEquals(flaky.waits.map((w) => [w.reason, w.nextAt]), [["retry", "2026-12-19T12:05:00.000Z"]]);
+  assertEquals(flaky.finalized, []);
+});
+
+Deno.test("R-4 out of time with people left: the next minute continues it; a claim failure throws (logged by the cron)", async () => {
+  const h = messageAll([person("a"), person("b")], () => Promise.resolve({ blocked: new Map(), allowed: null, stop: null }));
+  let t = Date.parse("2026-12-19T12:00:00Z");
+  h.deps.now = () => (t += 15_000);
+  await resumeWaitingUnfinishedMessages(resumeClient([ROW]), h.deps, { budgetMs: 40_000 });
+  assert(h.waits.some((w) => w.reason === "retry"), "out of time records a retry for the next minute");
+  assertEquals(h.finalized, []);
+  let threw = false;
+  try {
+    await resumeWaitingUnfinishedMessages(resumeClient([], { message: "down" }), messageAll([]).deps);
+  } catch {
+    threw = true;
+  }
+  assert(threw);
 });
 
 Deno.test("M-6 Message all follows the brand's tier (updates.)", async () => {
@@ -285,4 +376,19 @@ Deno.test("U-1 an unsubscribe from a Message all email marks its own row through
   assertEquals(res.status, 200);
   assertEquals(rpcs, [{ name: "mkt_unfinished_message_unsubscribed_v1", args: { p_ledger_id: LEDGER } }]);
   assertEquals(updates, [], "no update by a campaign id that is not a uuid");
+});
+
+Deno.test("SH-G the shared guard (Blasts, Message all, reminders, Admin): shadow never changes a send on a read error; on defers", async () => {
+  const down = { rpc: () => Promise.resolve({ data: null, error: { message: "down" } }) };
+  const shadow = await guardBlocked(down, "shadow", BRAND, ["a@guest.test"], "test");
+  assertEquals([shadow.failed, shadow.blocked.size], [false, 0]);
+  const on = await guardBlocked(down, "on", BRAND, ["a@guest.test"], "test");
+  assertEquals([on.failed, on.blocked.size], [true, 0]);
+  let asked = false;
+  const off = await guardBlocked({ rpc: () => { asked = true; return Promise.resolve({ data: [], error: null }); } }, "off", BRAND, ["a@guest.test"], "test");
+  assertEquals([off.failed, asked], [false, false], "off reads nothing");
+  // Only an enforcing mode (or a staff hold) lets a grant error hold anyone back.
+  assertEquals(pacingEnforcing(parseDeliverabilityConfig({ pacing_mode: "shadow", reputation_mode: "shadow" })), false);
+  assertEquals(pacingEnforcing(parseDeliverabilityConfig({ pacing_mode: "on" })), true);
+  assertEquals(pacingEnforcing(parseDeliverabilityConfig({ manual_hold_active: true })), true);
 });

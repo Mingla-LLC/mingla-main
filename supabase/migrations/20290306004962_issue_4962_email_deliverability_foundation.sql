@@ -324,7 +324,8 @@ CREATE TABLE IF NOT EXISTS public.email_deliverability_alerts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   kind text NOT NULL CHECK (kind IN (
     'brand_warning', 'brand_held', 'brand_lifted', 'evaluator_stale', 'campaign_stuck_paced',
-    'pacing_grant_failed', 'identity_read_failed', 'updates_pool_bad', 'tracking_readback_failed')),
+    'pacing_grant_failed', 'identity_read_failed', 'updates_pool_bad', 'tracking_readback_failed',
+    'suppression_check_failed')),
   dedupe_key text NOT NULL UNIQUE,
   brand_id uuid NULL REFERENCES public.brands(id) ON DELETE CASCADE,
   campaign_id uuid NULL,
@@ -354,7 +355,13 @@ ALTER TABLE public.marketing_campaigns
   -- A host stopped a paced or partly sent campaign (biz_campaign_stop_sending_v1): the campaign is
   -- 'cancelled' with failure_reason 'stopped_by_host', and stays so (trigger in 20290306014962).
   ADD COLUMN IF NOT EXISTS stopped_at timestamptz NULL,
-  ADD COLUMN IF NOT EXISTS stopped_by uuid NULL;
+  ADD COLUMN IF NOT EXISTS stopped_by uuid NULL,
+  -- Host "Message all" (#4928) email that waits for pacing or a hold: when the minute cron picks
+  -- it up again (mkt_unfinished_resume_claim_v1). NULL = not waiting. Blasts never use it.
+  ADD COLUMN IF NOT EXISTS email_resume_at timestamptz NULL,
+  -- Message all recipients not sent because the event was about to start (D4). Blasts count
+  -- their marketing_messages rows ('failed' / 'paced_past_event') instead.
+  ADD COLUMN IF NOT EXISTS event_started_skipped integer NOT NULL DEFAULT 0;
 -- marketing_campaigns holds HOST campaigns only (Blasts, Message all). Mingla's own Admin campaigns
 -- live in admin_email_campaigns and never write this column, so news.usemingla.com (Admin only, Q3)
 -- is deliberately NOT allowed here; the webhook's campaign-mail match (campaigns|updates|news) and
@@ -365,6 +372,9 @@ ALTER TABLE public.marketing_campaigns ADD CONSTRAINT marketing_campaigns_sendin
 ALTER TABLE public.marketing_campaigns DROP CONSTRAINT IF EXISTS marketing_campaigns_deliverability_skipped_nonneg;
 ALTER TABLE public.marketing_campaigns ADD CONSTRAINT marketing_campaigns_deliverability_skipped_nonneg
   CHECK (deliverability_skipped >= 0);
+ALTER TABLE public.marketing_campaigns DROP CONSTRAINT IF EXISTS marketing_campaigns_event_started_skipped_nonneg;
+ALTER TABLE public.marketing_campaigns ADD CONSTRAINT marketing_campaigns_event_started_skipped_nonneg
+  CHECK (event_started_skipped >= 0);
 
 -- I-SENDER-DOMAIN-ALLOWLIST (SQL half): only the three Mingla promotional domains, each with a
 -- `links.` tracking record, can carry tracking eligibility. An explicit list, never a pattern.

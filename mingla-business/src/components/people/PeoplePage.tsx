@@ -267,7 +267,7 @@ export function PeoplePage(): React.ReactElement {
   // the whole list come from PeopleEmailHealthCard). The server answers for at
   // most 1,000 people per call.
   const emailStatusIds = React.useMemo(
-    () => Array.from(new Set([...book.rows.slice(0, 3), ...(bookOpen ? sheetBook.rows : [])].map((row) => row.personId))),
+    () => [...new Set([...book.rows.slice(0, 3), ...(bookOpen ? sheetBook.rows : [])].map((row) => row.personId))],
     [book.rows, bookOpen, sheetBook.rows],
   );
   const emailStatus = useBrandPeopleEmailStatus(brand?.id ?? null, emailStatusIds).data;

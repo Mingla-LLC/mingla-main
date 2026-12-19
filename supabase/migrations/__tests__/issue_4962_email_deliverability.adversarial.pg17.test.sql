@@ -510,7 +510,10 @@ BEGIN
        AND p.proname NOT IN ('mkt_claim_campaigns', 'mkt_pacing_grant_v1', 'mkt_reputation_evaluate_v1',
          'issue_4962_tier_progress', 'mkt_deliverability_alert_done_v1', 'biz_brand_email_health_v1',
          'admin_lift_brand_email_hold_v1', 'admin_place_brand_email_hold_v1', 'admin_exempt_campaign_from_hold_v1',
-         'admin_email_health_overview_v1', 'admin_brand_email_health_v1', 'biz_email_send_pacing_estimate_v1')),
+         'admin_email_health_overview_v1', 'admin_brand_email_health_v1', 'biz_email_send_pacing_estimate_v1',
+         -- The one enforcement predicate (claim, grant, host state) and the config's
+         -- manual_hold_active flag, which only the host promo send path reads.
+         'issue_4962_hold_enforced', 'mkt_deliverability_config_v1')),
     'X only the claim, the grant, the evaluator and the host/admin read and write RPCs read the hold');
 END $x$;
 

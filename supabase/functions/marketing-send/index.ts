@@ -29,7 +29,11 @@
 import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logError } from "../_shared/structuredLog.ts";
-import { handleUnfinishedSendAction } from "./unfinishedMessageAction.ts";
+import {
+  handleUnfinishedSendAction,
+  resumeWaitingUnfinishedMessages,
+  unfinishedDeps,
+} from "./unfinishedMessageAction.ts";
 import {
   jsonResponse,
   serviceClient,
@@ -74,19 +78,21 @@ import {
 } from "../_shared/email/brandCampaignSender.ts";
 import {
   ChunkPacer,
+  GRANT_FAILURE_RETRY_MS,
   deliverabilityGateActive,
   drainDeliverabilityAlerts,
   enqueueDeliverabilityAlert,
   type EngagementRow,
   feedbackHeaders,
+  guardBlocked,
   hourKey,
   isCampaignStoppedError,
-  loadBlocked,
   loadDeliverabilityConfig,
   loadEngagement,
   orderByEngagement,
   pacingGateActive,
   type ParkTarget,
+  pacingEnforcing,
   parkRecipients,
   type Provider,
   resolveSendingDomain,
@@ -930,6 +936,17 @@ export async function handleMarketingSendRequest(
       await drainDeliverabilityAlerts(supabase, deliverabilityAlertSenders());
     } catch (error) {
       logError("marketing-send deliverability alerts", error, { fn: "marketing-send" });
+    }
+    // #4962 (D3) — host "Message all" email that waited for pacing or a hold is resumed here, on
+    // the server (never left to the host's client). Best-effort and time-boxed: a failure is
+    // logged and retried next minute; Blasts below keep their own budget.
+    try {
+      await resumeWaitingUnfinishedMessages(
+        supabase,
+        unfinishedDeps(supabase, { live: LIVE, resendApiKey: RESEND_API_KEY }),
+      );
+    } catch (error) {
+      logError("marketing-send unfinished resume", error, { fn: "marketing-send" });
     }
   }
 
@@ -2303,9 +2320,13 @@ async function sendEmail(
     const candidateEmails = Array.from(
       new Set(candidates.map((c) => (c.raw_email as string).toLowerCase().trim())),
     );
+    let guardFailed = false;
     if (dlv.suppression_mode !== "off") {
-      // Throws suppression_check_failed on a read failure: the campaign fails whole, never unchecked.
-      const blocked = await loadBlocked(supabase, campaign.brand_id, candidateEmails);
+      // A read failure: shadow sends as main (named log); on defers everyone 5 minutes with the
+      // named reason and alerts ops (never sends unchecked, never fails the whole campaign).
+      const guard = await guardBlocked(supabase, dlv.suppression_mode, campaign.brand_id, candidateEmails, campaign.id);
+      guardFailed = guard.failed;
+      const blocked = guard.blocked;
       const hit = candidates.filter((c) => blocked.has((c.raw_email as string).toLowerCase().trim()));
       if ([...blocked.values()].includes("opted_out")) {
         // An upstream audience owner missed a consent row: visible, never an address in the log.
@@ -2336,8 +2357,33 @@ async function sendEmail(
         }));
       }
     }
+    if (guardFailed) {
+      await parkRecipients(
+        supabase,
+        campaign.id,
+        candidates.map((c) => ({
+          email: c.raw_email as string,
+          priorId: reusable.get((c.raw_email as string).toLowerCase())?.id ?? null,
+        })),
+        {
+          status: "deferred",
+          reason: "suppression_check_failed",
+          nextAt: new Date(Date.now() + GRANT_FAILURE_RETRY_MS).toISOString(),
+        },
+      );
+      deferredCount += candidates.length;
+      logError("suppression_check_failed", "guard_unreadable", { fn: "marketing-send", campaign_id: campaign.id });
+      await enqueueDeliverabilityAlert(
+        supabase,
+        "suppression_check_failed",
+        `suppression_check_failed:${campaign.id}:${hourKey(Date.now())}`,
+        campaign.brand_id,
+        campaign.id,
+      );
+      candidates = [];
+    }
     let tiers = new Map<string, EngagementRow>();
-    if (dlv.engagement_order_mode !== "off" || pacingGateActive(dlv)) {
+    if (!guardFailed && (dlv.engagement_order_mode !== "off" || pacingGateActive(dlv))) {
       try {
         tiers = await loadEngagement(supabase, campaign.brand_id, candidateEmails);
       } catch (error) {
@@ -2368,6 +2414,7 @@ async function sendEmail(
         source: "host_blast",
         sendingDomain: brandSender.domain,
         shadowDomain: sendingIdentity.shadowDomain,
+        enforcing: pacingEnforcing(dlv),
       });
     }
   }

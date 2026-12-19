@@ -193,6 +193,11 @@ const palette = {
     line: "rgba(17, 17, 16, 0.16)",
     dangerFill: "#fdf0ef",
     successFill: "#e8f3ec",
+    // #4962: the email pause banner's opaque fill, the send progress track and
+    // the quiet stat tile on paper.
+    holdFill: "#fbf1e4",
+    track: "rgba(17, 17, 16, 0.10)",
+    tile: "rgba(17, 17, 16, 0.05)",
   },
   // react-native-keyboard-controller toolbar (system appearance).
   keyboardToolbar: {
@@ -318,6 +323,8 @@ export const color = {
     rowHover: palette.w["035"],
     inset: palette.w["045"],
     tile: palette.w["06"],
+    // #4962: the send progress bar's empty track.
+    progressTrack: palette.w["10"],
     status: palette.w["06"],
     quietHover: palette.w["06"],
     quiet: palette.transparent,

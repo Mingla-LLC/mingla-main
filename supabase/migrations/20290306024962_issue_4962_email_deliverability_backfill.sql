@@ -13,6 +13,8 @@
 --    campaigns. / 'grandfathered' (shadow the same). No existing host's From changes, ever, from this.
 
 BEGIN;
+-- Fail fast rather than queue behind a long reader (as the foundation file).
+SET LOCAL lock_timeout = '5s';
 
 DO $backfill$
 DECLARE

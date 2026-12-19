@@ -14,8 +14,9 @@ export const CAMPAIGN_FALLBACK_REPLY_TO = "support@usemingla.com";
 // campaigns.; new brands and brands on probation after a hold from updates. Mingla's own Admin
 // campaigns go from news. when news_domain_mode is on. Nothing is rotated, per blast or per host.
 // INVARIANT I-SENDER-DOMAIN-ALLOWLIST: every campaign-path From domain comes from
-// CAMPAIGN_SENDER_DOMAINS or NEWS_SENDER_DOMAIN (strict-grep gate
-// .github/scripts/strict-grep/issue-4962-email-deliverability.mjs; SQL CHECKs refuse any other value).
+// CAMPAIGN_SENDER_DOMAINS or NEWS_SENDER_DOMAIN (Deno suite
+// marketing-send/issue_4962_deliverability_paths.implementor.test.ts S-1 and S-2; SQL CHECKs refuse
+// any other value).
 export const UPDATES_SENDER_DOMAIN = "updates.usemingla.com";
 export const CAMPAIGN_SENDER_DOMAINS = [CAMPAIGN_SENDER_DOMAIN, UPDATES_SENDER_DOMAIN] as const;
 export type CampaignSenderDomain = typeof CAMPAIGN_SENDER_DOMAINS[number];

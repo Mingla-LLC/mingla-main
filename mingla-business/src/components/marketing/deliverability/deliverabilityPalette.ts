@@ -4,9 +4,9 @@
  * Dark values are `color.*`; light values are `color.paperUi` / `color.onPaper`
  * (#4764). Warning is yellow, never red: it is advice, not an error. The pause
  * banner uses an opaque fill in dark (and on Android), per
- * ANDROID_GLASS_USES_OPAQUE_FALLBACK. No new colour tokens except the two
- * design-named ones (`holdFillLight`, `trackLight`), kept here until the
- * design system gains them.
+ * ANDROID_GLASS_USES_OPAQUE_FALLBACK. Every value is a designSystem token
+ * (I-HOST-CHROME-TOKENS-ONLY); the hold fill, track and tile on paper live in
+ * `color.paperUi`, the dark track in `color.fill.progressTrack`.
  */
 import { Platform } from "react-native";
 
@@ -36,9 +36,6 @@ export interface DeliverabilityPalette {
   tileFill: string;
 }
 
-const HOLD_FILL_LIGHT = "#fbf1e4";
-const TRACK_LIGHT = "rgba(17, 17, 16, 0.10)";
-
 export const DARK_PALETTE: DeliverabilityPalette = {
   scheme: "dark",
   text1: color.text1,
@@ -55,7 +52,7 @@ export const DARK_PALETTE: DeliverabilityPalette = {
   holdFill: color.solidTint.warning,
   primaryFill: color.paper,
   primaryText: color.ink,
-  progressTrack: "rgba(255, 255, 255, 0.10)",
+  progressTrack: color.fill.progressTrack,
   progressFill: color.text1,
   tileFill: color.fill.tile,
 };
@@ -73,12 +70,12 @@ export const LIGHT_PALETTE: DeliverabilityPalette = {
   warnTitle: color.onPaper.warningTitle,
   warnText: color.onPaper.warningText,
   warnAction: color.onPaper.warningAction,
-  holdFill: HOLD_FILL_LIGHT,
+  holdFill: color.paperUi.holdFill,
   primaryFill: color.paperUi.text1,
   primaryText: color.paperUi.card,
-  progressTrack: TRACK_LIGHT,
+  progressTrack: color.paperUi.track,
   progressFill: color.paperUi.text1,
-  tileFill: "rgba(17, 17, 16, 0.05)",
+  tileFill: color.paperUi.tile,
 };
 
 export const paletteFor = (scheme: HostScheme): DeliverabilityPalette =>

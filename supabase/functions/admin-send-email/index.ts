@@ -51,7 +51,12 @@ import {
   handleCardSend,
 } from "./cardSend.ts";
 import { makeGmailApi, type SenderChoices } from "./gmailSend.ts";
-import { loadBlocked, loadDeliverabilityConfig } from "../marketing-send/deliverability.ts";
+import {
+  enqueueDeliverabilityAlert,
+  guardBlocked,
+  hourKey,
+  loadDeliverabilityConfig,
+} from "../marketing-send/deliverability.ts";
 import {
   CAMPAIGN_SENDER_DOMAIN,
   isCampaignSenderDomain,
@@ -1488,17 +1493,24 @@ export async function processClaimedCampaign(
   const dlv = (await loadDeliverabilityConfig(supabase)).config;
   let undeliverable = new Set<string>();
   if (dlv.suppression_mode !== "off" && claimedForGoal.length) {
-    try {
-      const blocked = await loadBlocked(
+    // Shadow never changes a send: a read failure there sends as main (named log). On: the batch is
+    // released for the next run (never sent unchecked) and ops are alerted once an hour.
+    const guard = await guardBlocked(
+      supabase,
+      dlv.suppression_mode,
+      ADMIN_BLAST_BRAND_ID,
+      claimedForGoal.map((d) => String(d.recipient_email ?? "").toLowerCase().trim()).filter(Boolean),
+      "admin_campaign",
+    );
+    if (guard.failed) {
+      console.error("[admin-send-email] suppression check failed; batch released");
+      await enqueueDeliverabilityAlert(
         supabase,
-        ADMIN_BLAST_BRAND_ID,
-        claimedForGoal.map((d) => String(d.recipient_email ?? "").toLowerCase().trim()).filter(Boolean),
+        "suppression_check_failed",
+        `suppression_check_failed:admin:${hourKey(Date.now())}`,
+        null,
+        null,
       );
-      const hits = new Set([...blocked.entries()].filter(([, r]) => r === "undeliverable").map(([e]) => e));
-      if (dlv.suppression_mode === "on") undeliverable = hits;
-      else if (hits.size > 0) console.warn(JSON.stringify({ event: "deliverability_guard_shadow", source: "admin_campaign", would_skip: hits.size }));
-    } catch (error) {
-      console.error("[admin-send-email] suppression check failed; batch released", error);
       for (const d of claimedForGoal) {
         await supabase.from("admin_email_recipient_deliveries").update({
           status: "pending",
@@ -1509,6 +1521,9 @@ export async function processClaimedCampaign(
       await supabase.from("admin_email_log").update({ status: "queued", processing_started_at: null }).eq("id", campaign.id);
       return { ok: false, retry: true, error: "suppression_check_failed" };
     }
+    const hits = new Set([...guard.blocked.entries()].filter(([, r]) => r === "undeliverable").map(([e]) => e));
+    if (dlv.suppression_mode === "on") undeliverable = hits;
+    else if (hits.size > 0) console.warn(JSON.stringify({ event: "deliverability_guard_shadow", source: "admin_campaign", would_skip: hits.size }));
   }
   const acceptedEmails: string[] = [];
 

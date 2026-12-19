@@ -74,6 +74,15 @@ export const droppedLines = (result: UnfinishedMessageResult): string[] => {
   if (allowance > 0) lines.push(`${allowance} not sent: this month's allowance is used up.`);
   const unreachable = n("not_reachable");
   if (unreachable > 0) lines.push(`${unreachable} can't be reached any more.`);
+  const cantReceive = n("undeliverable", "opted_out");
+  if (cantReceive > 0) lines.push(`${cantReceive} skipped: can't receive email.`);
+  const eventStarted = n("event_started");
+  if (eventStarted > 0) lines.push(`${eventStarted} not sent: the event had started.`);
+  if (result.emailWaiting === "paced") {
+    lines.push("The rest of the emails go out gradually to protect inbox placement. Nobody gets it twice.");
+  } else if (result.emailWaiting === "held") {
+    lines.push("The emails are saved and will send once the pause is lifted.");
+  }
   const other = n("flag_off", "campaign_closed", "claim_failed");
   if (other > 0) lines.push(`${other} couldn't be sent. Try again.`);
   if (result.failed > 0) lines.push(`${result.failed} didn't go through.`);

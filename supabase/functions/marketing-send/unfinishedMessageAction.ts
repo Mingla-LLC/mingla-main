@@ -7,8 +7,11 @@ import { jsonResponse, serviceClient, userClient } from "../_shared/ticketChecko
 import { brandCampaignSender } from "../_shared/email/brandCampaignSender.ts";
 import {
   type DeliverabilityConfig,
-  loadBlocked,
+  enqueueDeliverabilityAlert,
+  guardBlocked,
+  hourKey,
   loadDeliverabilityConfig,
+  pacingEnforcing,
   pacingGateActive,
   resolveSendingDomain,
 } from "./deliverability.ts";
@@ -32,7 +35,9 @@ import {
   runUnfinishedSend,
   type UnfinishedClaim,
   type UnfinishedDeps,
+  UNFINISHED_GATE_RETRY_MS,
   type UnfinishedRecipient,
+  type UnfinishedSendBody,
 } from "./unfinishedMessage.ts";
 
 async function sha256Hex(input: string): Promise<string> {
@@ -69,8 +74,20 @@ export async function handleUnfinishedSendAction(
   if (body === null) return jsonResponse({ error: "UNFINISHED_MESSAGE_INVALID" }, 400);
   const { data: actor } = await userClient(req).auth.getUser();
   if (actor.user === null) return jsonResponse({ error: "UNFINISHED_MESSAGE_FORBIDDEN" }, 403);
-  // deno-lint-ignore no-explicit-any
-  const supabase: any = serviceClient();
+  const deps = unfinishedDeps(serviceClient(), options);
+  try {
+    const result = await runUnfinishedSend(actor.user.id, body, deps);
+    return jsonResponse(result);
+  } catch (error) {
+    const answer = unfinishedPrepareError((error as { code?: string }).code);
+    if (answer.status === 500) console.error("[marketing-send:unfinished] send_failed", String(error));
+    return jsonResponse({ error: answer.error }, answer.status);
+  }
+}
+
+/** The real dependencies of one Message run (the host's request, or the server's resume). */
+// deno-lint-ignore no-explicit-any
+export function unfinishedDeps(supabase: any, options: { live: boolean; resendApiKey: string }): UnfinishedDeps {
   const env: Record<string, string | undefined> = {
     LOCAL_RESEND_API_URL: Deno.env.get("LOCAL_RESEND_API_URL"),
     SUPABASE_URL: Deno.env.get("SUPABASE_URL"),
@@ -254,30 +271,72 @@ export async function handleUnfinishedSendAction(
       domains.set(campaignId, resolved.domain);
       return resolved.domain;
     },
-    // #4962 (D3) — Message all is guarded, paced and holdable like a Blast. A guard read failure
-    // throws (the runner then waits: nothing is sent unchecked).
+    // #4962 (D3) — Message all is guarded, paced and holdable like a Blast. Shadow never changes a
+    // send: a guard or grant read failure there sends as main (named log). Enforcing (on, or a
+    // staff hold): a read failure throws, so the runner waits 5 minutes and the cron retries it.
     async emailGate(campaignId, brandId, emails): Promise<UnfinishedEmailGate> {
       const c = await config();
-      const gate: UnfinishedEmailGate = { blocked: new Map(), allowed: null, stop: null };
+      const gate: UnfinishedEmailGate = { blocked: new Map(), allowed: null, stop: null, nextAt: null };
       if (c.suppression_mode !== "off") {
-        const blocked = await loadBlocked(supabase, brandId, emails);
-        if (c.suppression_mode === "on") gate.blocked = blocked;
-        else console.warn(JSON.stringify({ event: "deliverability_guard_shadow", campaign_id: campaignId, would_skip: blocked.size }));
+        const guard = await guardBlocked(supabase, c.suppression_mode, brandId, emails, campaignId);
+        if (guard.failed) {
+          await enqueueDeliverabilityAlert(
+            supabase,
+            "suppression_check_failed",
+            `suppression_check_failed:${campaignId}:${hourKey(Date.now())}`,
+            brandId,
+            campaignId,
+          );
+          throw new Error("suppression_check_failed");
+        }
+        if (c.suppression_mode === "on") gate.blocked = guard.blocked;
+        else if (guard.blocked.size > 0) {
+          console.warn(JSON.stringify({ event: "deliverability_guard_shadow", campaign_id: campaignId, would_skip: guard.blocked.size }));
+        }
       }
       if (pacingGateActive(c)) {
         const domain = domains.get(campaignId) ??
           (await resolveSendingDomain(supabase, campaignId, brandId, c.sending_tiers_mode)).domain;
         domains.set(campaignId, domain);
         const kept = emails.filter((e) => !gate.blocked.has(e));
-        const { data, error } = await supabase.rpc("mkt_pacing_grant_for_emails_v1", {
-          p_campaign_id: campaignId,
-          p_brand_id: brandId,
-          p_source: "host_unfinished_message",
-          p_emails: kept,
-          p_sending_domain: domain,
-        });
-        if (error) throw new Error("pacing_grant_failed");
-        const answer = (data ?? {}) as { mode?: unknown; held?: unknown; past_event?: unknown; allowed?: unknown };
+        let data: unknown = null;
+        let failed = false;
+        try {
+          const answer = await supabase.rpc("mkt_pacing_grant_for_emails_v1", {
+            p_campaign_id: campaignId,
+            p_brand_id: brandId,
+            p_source: "host_unfinished_message",
+            p_emails: kept,
+            p_sending_domain: domain,
+          });
+          if (answer.error) failed = true;
+          data = answer.data;
+        } catch {
+          failed = true;
+        }
+        if (failed) {
+          if (!pacingEnforcing(c)) {
+            console.error(JSON.stringify({ event: "pacing_grant_failed_shadow", campaign_id: campaignId }));
+            return gate;
+          }
+          console.error(JSON.stringify({ event: "pacing_grant_failed", campaign_id: campaignId }));
+          await enqueueDeliverabilityAlert(
+            supabase,
+            "pacing_grant_failed",
+            `pacing_grant_failed:${campaignId}:${hourKey(Date.now())}`,
+            brandId,
+            campaignId,
+          );
+          throw new Error("pacing_grant_failed");
+        }
+        const answer = (data ?? {}) as {
+          mode?: unknown;
+          held?: unknown;
+          past_event?: unknown;
+          allowed?: unknown;
+          next_at?: unknown;
+        };
+        gate.nextAt = typeof answer.next_at === "string" ? answer.next_at : null;
         if (answer.held === true) return { ...gate, stop: "held" };
         if (answer.past_event === true) return { ...gate, stop: "past_event" };
         if (answer.mode === "on") {
@@ -285,6 +344,19 @@ export async function handleUnfinishedSendAction(
         }
       }
       return gate;
+    },
+    async emailWait(campaignId, reason, nextAt, eventStarted) {
+      try {
+        const { error } = await supabase.rpc("mkt_unfinished_email_wait_v1", {
+          p_campaign_id: campaignId,
+          p_reason: reason,
+          p_next_at: nextAt,
+          p_event_started: eventStarted,
+        });
+        if (error) console.error("[marketing-send:unfinished] email_wait_failed", error.message);
+      } catch (error) {
+        console.error("[marketing-send:unfinished] email_wait_failed", String(error));
+      }
     },
     live: options.live,
     webOrigin: origin(Deno.env.get("BUSINESS_WEB_ORIGIN"), PRODUCTION_BUSINESS_WEB_ORIGIN),
@@ -294,12 +366,79 @@ export async function handleUnfinishedSendAction(
     now: () => Date.now(),
     log: (message) => console.warn(message),
   };
-  try {
-    const result = await runUnfinishedSend(actor.user.id, body, deps);
-    return jsonResponse(result);
-  } catch (error) {
-    const answer = unfinishedPrepareError((error as { code?: string }).code);
-    if (answer.status === 500) console.error("[marketing-send:unfinished] send_failed", String(error));
-    return jsonResponse({ error: answer.error }, answer.status);
+  return deps;
+}
+
+/** One waiting Message the minute cron claimed (mkt_unfinished_resume_claim_v1). */
+export interface UnfinishedResumeRow {
+  campaign_id: string;
+  group_id: string;
+  account_id: string;
+  event_id: string | null;
+  unfinished_ids: string[] | null;
+  subject: string | null;
+  body: string | null;
+}
+
+/** The server's share of one cron minute for waiting Messages (Blasts keep their own budget). */
+export const UNFINISHED_RESUME_BUDGET_MS = 20_000;
+
+/**
+ * #4962 (D3) — the server path that resumes host "Message all" email held back by pacing or a hold:
+ * the marketing-send minute cron claims due Messages and runs each again as its own host with the
+ * same request id (the ledger means nobody gets it twice). Out of time with people left: the next
+ * minute continues it. The host lost the right to send, or checkout recovery is off: it closes.
+ */
+export async function resumeWaitingUnfinishedMessages(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  deps: UnfinishedDeps,
+  options: { limit?: number; budgetMs?: number } = {},
+): Promise<{ claimed: number; resumed: number; closed: number }> {
+  const { data, error } = await supabase.rpc("mkt_unfinished_resume_claim_v1", { p_limit: options.limit ?? 2 });
+  if (error) throw new Error("unfinished_resume_claim_failed");
+  const rows = (Array.isArray(data) ? data : []) as UnfinishedResumeRow[];
+  let resumed = 0;
+  let closed = 0;
+  const started = deps.now();
+  const budget = options.budgetMs ?? UNFINISHED_RESUME_BUDGET_MS;
+  for (const row of rows) {
+    const left = budget - (deps.now() - started);
+    if (row.event_id === null || row.subject === null || row.body === null || left <= 0) {
+      // Not runnable now: try again next minute (never dropped).
+      await deps.emailWait?.(row.campaign_id, "retry", new Date(deps.now() + 60_000).toISOString(), 0);
+      continue;
+    }
+    const body: UnfinishedSendBody = {
+      event_id: row.event_id,
+      client_request_id: row.group_id,
+      unfinished_ids: row.unfinished_ids,
+      methods: { email: { subject: row.subject, body: row.body } },
+    };
+    try {
+      const result = await runUnfinishedSend(row.account_id, body, deps, { budgetMs: left });
+      resumed += 1;
+      if (!result.done && result.emailWaiting === undefined) {
+        await deps.emailWait?.(row.campaign_id, "retry", new Date(deps.now() + 60_000).toISOString(), 0);
+      }
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "42501" || code === "55000" || code === "22023" || code === "P0002") {
+        // The host can no longer send this, or recovery is off: close it with what went out.
+        console.error(`[marketing-send:unfinished] resume_closed ${row.campaign_id} ${code}`);
+        await deps.emailWait?.(row.campaign_id, "done", null, 0);
+        await deps.finalize(row.campaign_id);
+        closed += 1;
+      } else {
+        console.error(`[marketing-send:unfinished] resume_failed ${row.campaign_id} ${String(error)}`);
+        await deps.emailWait?.(
+          row.campaign_id,
+          "retry",
+          new Date(deps.now() + UNFINISHED_GATE_RETRY_MS).toISOString(),
+          0,
+        );
+      }
+    }
   }
+  return { claimed: rows.length, resumed, closed };
 }

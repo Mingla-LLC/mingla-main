@@ -348,14 +348,124 @@ BEGIN
   INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, created_at)
   VALUES ('49620000-0000-4000-9000-0000000000e4', '49620000-0000-4000-9000-0000000000a2', '49620000-0000-4000-9000-0000000000b2', '49620000-0000-4000-9000-0000000000d2',
           'T4962 event promo', 'email', '{"kind":"email","subject":"S","body_html":"B","embedded_events":["49620000-0000-4000-9000-0000000000f1"]}', 'sending', now() - interval '1 day');
+  -- D4 applies only to a PACED send: a campaign that was never paced (it fits the room) goes in full.
   r := public.mkt_pacing_grant_v1('49620000-0000-4000-9000-0000000000e4', '49620000-0000-4000-9000-0000000000b2', 'host_blast', '[{"provider":"gmail","tier":null,"n":5}]');
-  PERFORM pg_temp.ok((r->>'past_event')::boolean AND (r->'granted'->0->>'n')::int = 0, 'P-EVENT within 2 h of the event nothing more is granted');
+  PERFORM pg_temp.ok(NOT (r->>'past_event')::boolean AND (r->'granted'->0->>'n')::int = 5,
+    'P-EVENT-UNPACED a send that was never paced is not cut by the event deadline (doors-open email 90 min before)');
+  UPDATE public.marketing_campaigns SET paced_at = now() - interval '3 hours' WHERE id = '49620000-0000-4000-9000-0000000000e4';
+  r := public.mkt_pacing_grant_v1('49620000-0000-4000-9000-0000000000e4', '49620000-0000-4000-9000-0000000000b2', 'host_blast', '[{"provider":"gmail","tier":null,"n":5}]');
+  PERFORM pg_temp.ok((r->>'past_event')::boolean AND (r->'granted'->0->>'n')::int = 0, 'P-EVENT within 2 h of the event a paced send grants nothing more');
   UPDATE public.event_dates SET start_at = now() + interval '10 hours', end_at = now() + interval '12 hours'
    WHERE event_id = '49620000-0000-4000-9000-0000000000f1';
   r := public.mkt_pacing_grant_v1('49620000-0000-4000-9000-0000000000e4', '49620000-0000-4000-9000-0000000000b2', 'host_blast', '[{"provider":"gmail","tier":null,"n":550}]');
   PERFORM pg_temp.ok((r->>'brand_lifted')::boolean AND (r->'granted'->0->>'n')::int = 550,
     'P-EVENT within 12 h of the deadline the brand daily limit is lifted (provider hour still applies)');
 END $h$;
+
+-- ── HM: a staff hold is enforced in every mode; an automatic hold only while 'on' ───────────
+--     (I-EMAIL-HOLD-ENFORCED-IS-SHOWN: the host's state equals what claim and grant enforce)
+DO $hm$
+DECLARE
+  r jsonb;
+  v_claimed uuid[];
+  v_lantern constant uuid := '49620000-0000-4000-9000-0000000000b2';
+BEGIN
+  DELETE FROM public.brand_email_reputation WHERE brand_id = v_lantern;
+  INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, scheduled_for)
+  VALUES ('49620000-0000-4000-9000-0000000000e7', '49620000-0000-4000-9000-0000000000a2', v_lantern, '49620000-0000-4000-9000-0000000000d2',
+          'T4962 manual hold email', 'email', '{"kind":"email","subject":"S","body_html":"B"}', 'scheduled', now() - interval '1 minute');
+  FOREACH r IN ARRAY ARRAY['"off"'::jsonb, '"shadow"'::jsonb, '"warn_only"'::jsonb] LOOP
+    PERFORM pg_temp.mode('reputation_mode', r #>> '{}');
+    PERFORM pg_temp.mode('pacing_mode', 'off');
+    -- Automatic hold left over: not enforced, not shown.
+    DELETE FROM public.brand_email_reputation WHERE brand_id = v_lantern;
+    INSERT INTO public.brand_email_reputation (brand_id, state, shadow_state, trigger_metric, window_start, evaluated_at, held_at)
+    VALUES (v_lantern, 'held', 'held', 'unsubscribe', now(), now(), now());
+    PERFORM pg_temp.ok(NOT public.issue_4962_hold_enforced(v_lantern), 'HM-AUTO ' || (r #>> '{}') || ': an automatic hold is not enforced');
+    PERFORM pg_temp.ok(NOT (public.mkt_pacing_grant_v1(NULL, v_lantern, 'host_blast', '[{"provider":"gmail","tier":null,"n":3}]')->>'held')::boolean,
+      'HM-AUTO ' || (r #>> '{}') || ': the grant does not hold it');
+    PERFORM set_config('request.jwt.claim.sub', '49620000-0000-4000-9000-0000000000a2', true);
+    PERFORM set_config('request.jwt.claims', '{"sub":"49620000-0000-4000-9000-0000000000a2","role":"authenticated"}', true);
+    PERFORM pg_temp.ok(public.biz_brand_email_health_v1(v_lantern)->>'state' <> 'held',
+      'HM-AUTO ' || (r #>> '{}') || ': the host is not told "paused" for a hold that is not enforced');
+    -- Staff hold: enforced and shown in every mode.
+    UPDATE public.brand_email_reputation SET trigger_metric = 'manual' WHERE brand_id = v_lantern;
+    PERFORM pg_temp.ok(public.issue_4962_hold_enforced(v_lantern), 'HM-MANUAL ' || (r #>> '{}') || ': a staff hold is enforced');
+    PERFORM pg_temp.ok((public.mkt_pacing_grant_v1(NULL, v_lantern, 'host_blast', '[{"provider":"gmail","tier":null,"n":3}]')->>'held')::boolean,
+      'HM-MANUAL ' || (r #>> '{}') || ': the grant holds it (pacing off too)');
+    PERFORM pg_temp.ok((public.mkt_deliverability_config_v1()->>'manual_hold_active')::boolean,
+      'HM-MANUAL ' || (r #>> '{}') || ': the config tells the send path to ask the grant');
+    SELECT array_agg(c.id) INTO v_claimed FROM public.mkt_claim_campaigns(10, '49620000-0000-4000-9000-0000000000e7') c;
+    PERFORM pg_temp.ok(v_claimed IS NULL AND (SELECT held_at IS NOT NULL FROM public.marketing_campaigns WHERE id = '49620000-0000-4000-9000-0000000000e7'),
+      'HM-MANUAL ' || (r #>> '{}') || ': the claim does not take it and stamps held_at');
+    PERFORM pg_temp.ok(public.biz_brand_email_health_v1(v_lantern)->>'state' = 'held'
+      AND (public.biz_brand_email_health_v1(v_lantern)->>'waiting_campaigns')::int >= 1,
+      'HM-MANUAL ' || (r #>> '{}') || ': the host is told "paused" with the waiting campaign');
+    UPDATE public.marketing_campaigns SET held_at = NULL WHERE id = '49620000-0000-4000-9000-0000000000e7';
+  END LOOP;
+  -- No staff hold anywhere: the config says so (the send path then asks nothing new).
+  DELETE FROM public.brand_email_reputation WHERE trigger_metric = 'manual';
+  PERFORM pg_temp.ok(NOT (public.mkt_deliverability_config_v1()->>'manual_hold_active')::boolean, 'HM-NONE no staff hold, no extra ask');
+  DELETE FROM public.brand_email_reputation WHERE brand_id = v_lantern;
+  DELETE FROM public.marketing_campaigns WHERE id = '49620000-0000-4000-9000-0000000000e7';
+  PERFORM pg_temp.mode('reputation_mode', 'off');
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+END $hm$;
+
+-- ── MR: a waiting Message all is resumed by the server, never closed while it waits ──────────
+--     (I-MESSAGE-ALL-WAIT-RESUMES)
+DO $mr$
+DECLARE
+  v_row record;
+  v_n integer;
+  v_aud uuid := '49620000-0000-4000-9000-0000000000d9';
+  v_msg uuid := '49620000-0000-4000-9000-0000000000e8';
+  v_blast uuid := '49620000-0000-4000-9000-0000000000e9';
+BEGIN
+  INSERT INTO public.marketing_audiences (id, account_id, brand_id, name, query_definition, is_system_generated)
+  VALUES (v_aud, '49620000-0000-4000-9000-0000000000a2', '49620000-0000-4000-9000-0000000000b2', 'Unfinished checkouts · T4962',
+          '{"kind":"unfinished_checkouts","brand_id":"49620000-0000-4000-9000-0000000000b2","event_id":"49620000-0000-4000-9000-0000000000f1","unfinished_ids":null}', true);
+  INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, campaign_group_id, updated_at)
+  VALUES (v_msg, '49620000-0000-4000-9000-0000000000a2', '49620000-0000-4000-9000-0000000000b2', v_aud, 'Unfinished checkouts · T4962', 'email',
+          '{"kind":"email","subject":"Your seats","body_html":"Hi","body_text":"Hi"}', 'sending', v_msg, now() - interval '1 hour'),
+         (v_blast, '49620000-0000-4000-9000-0000000000a2', '49620000-0000-4000-9000-0000000000b2', '49620000-0000-4000-9000-0000000000d2', 'T4962 blast', 'email',
+          '{"kind":"email","subject":"S","body_html":"B"}', 'sending', NULL, now());
+  PERFORM pg_temp.ok(public.mkt_unfinished_email_wait_v1(v_msg, 'paced', now() + interval '1 hour', 0), 'MR-WAIT a waiting Message is recorded');
+  PERFORM pg_temp.ok(NOT public.mkt_unfinished_email_wait_v1(v_blast, 'paced', now() + interval '1 hour', 0), 'MR-WAIT never on a Blast');
+  PERFORM pg_temp.ok((SELECT paced_at IS NOT NULL AND email_resume_at > now() FROM public.marketing_campaigns WHERE id = v_msg), 'MR-WAIT paced_at and the resume time are set');
+  -- The "left part way" finalize (prepare's sweep) never closes a waiting Message.
+  PERFORM pg_temp.ok(public.unfinished_checkout_message_finalize(v_msg) = 'sending', 'MR-KEEP finalize answers sending for a waiting Message');
+  PERFORM pg_temp.ok((SELECT status FROM public.marketing_campaigns WHERE id = v_msg) = 'sending', 'MR-KEEP a waiting Message is not finalized');
+  SELECT count(*) INTO v_n FROM public.mkt_unfinished_resume_claim_v1(5);
+  PERFORM pg_temp.ok(v_n = 0, 'MR-CLAIM not before its time');
+  UPDATE public.marketing_campaigns SET email_resume_at = now() - interval '1 second' WHERE id = v_msg;
+  SELECT * INTO v_row FROM public.mkt_unfinished_resume_claim_v1(5);
+  PERFORM pg_temp.ok(v_row.campaign_id = v_msg AND v_row.group_id = v_msg AND v_row.account_id = '49620000-0000-4000-9000-0000000000a2'
+    AND v_row.event_id = '49620000-0000-4000-9000-0000000000f1' AND v_row.subject = 'Your seats' AND v_row.body = 'Hi',
+    'MR-CLAIM a due Message is claimed with its host, request id, event and words');
+  PERFORM pg_temp.ok((SELECT email_resume_at IS NULL FROM public.marketing_campaigns WHERE id = v_msg), 'MR-CLAIM the claim clears the wait (claimed once)');
+  SELECT count(*) INTO v_n FROM public.mkt_unfinished_resume_claim_v1(5);
+  PERFORM pg_temp.ok(v_n = 0, 'MR-CLAIM a claimed Message is not claimed twice');
+  -- D4 cut on the resumed pass: counted on the campaign, shown by the report.
+  PERFORM public.mkt_unfinished_email_wait_v1(v_msg, 'done', NULL, 4);
+  PERFORM set_config('request.jwt.claim.sub', '49620000-0000-4000-9000-0000000000a2', true);
+  PERFORM set_config('request.jwt.claims', '{"sub":"49620000-0000-4000-9000-0000000000a2","role":"authenticated"}', true);
+  PERFORM pg_temp.ok((public.biz_campaign_send_progress_v1(v_msg)->>'not_sent_event_started')::int = 4,
+    'MR-D4 the host sees how many the event deadline cut');
+  PERFORM pg_temp.ok(public.unfinished_checkout_message_finalize(v_msg) IN ('sent', 'failed', 'cancelled'), 'MR-CLOSE once nothing waits it closes as before');
+  PERFORM pg_temp.ok((SELECT status FROM public.marketing_campaigns WHERE id = v_msg) <> 'sending', 'MR-CLOSE the campaign is no longer sending');
+  BEGIN
+    PERFORM public.mkt_unfinished_email_wait_v1(v_msg, 'soon', now(), 0);
+    PERFORM pg_temp.ok(false, 'MR-REASON an unknown reason must be refused');
+  EXCEPTION WHEN invalid_parameter_value THEN
+    PERFORM pg_temp.ok(true, 'MR-REASON an unknown reason is refused');
+  END;
+  DELETE FROM public.marketing_campaigns WHERE id IN (v_msg, v_blast);
+  DELETE FROM public.marketing_audiences WHERE id = v_aud;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+END $mr$;
 
 -- ── E: evaluator (the December pattern) ─────────────────────────────────────
 DO $e$

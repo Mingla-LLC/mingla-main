@@ -4,13 +4,17 @@
 //
 //   loadDeliverabilityConfig  the modes (a read failure reads all-off: today's behaviour)
 //   loadBlocked               the send-time guard (a read failure THROWS suppression_check_failed)
+//   guardBlocked              loadBlocked by mode: shadow/off never change a send on a read failure
 //   loadEngagement            hot / warm / cold per address (never from opens)
 //   orderByEngagement         hot → warm → cold, soft-bounced last, newest signal first, stable
 //   ChunkPacer                asks mkt_pacing_grant_v1 for every 25 recipients and says which go now
 //   feedbackHeaders           Feedback-ID + Resend tags (only when feedback_id_header is on)
 //
-// INVARIANT I-EMAIL-NO-OPEN-SIGNAL: nothing here reads an open (strict-grep gate
-// .github/scripts/strict-grep/issue-4962-email-deliverability.mjs).
+// INVARIANT I-EMAIL-NO-OPEN-SIGNAL: nothing here reads an open (Deno suite
+// issue_4962_deliverability.implementor.test.ts block O-1, and the pg17 suites' engagement block).
+// INVARIANT I-DELIVERABILITY-SHADOW-NEVER-CHANGES: in shadow (or off) a guard or grant read failure
+// sends exactly as main and logs a named error; only an enforcing mode defers (never fails) on it
+// (Deno suite issue_4962_deliverability_paths.implementor.test.ts block SH).
 // INVARIANT I-DELIVERABILITY-OFF-IS-TODAY: with every mode off, sendEmail makes no new RPC beyond
 // the one config read, writes nothing new and sends byte-identical requests (Deno parity suite
 // issue_4962_deliverability.implementor.test.ts).
@@ -29,6 +33,8 @@ export interface DeliverabilityConfig {
   news_domain_mode: "off" | "on";
   feedback_id_header: boolean;
   link_host: string;
+  /** A staff (manual) hold exists somewhere: enforced in every mode, so the send path asks the grant. */
+  manual_hold_active: boolean;
 }
 
 export const DEFAULT_LINK_HOST = "https://usemingla.com/m";
@@ -43,6 +49,7 @@ export const CONFIG_OFF: DeliverabilityConfig = Object.freeze({
   news_domain_mode: "off",
   feedback_id_header: false,
   link_host: DEFAULT_LINK_HOST,
+  manual_hold_active: false,
 }) as DeliverabilityConfig;
 
 /** Recipients per grant request (spec §4.3 step 4). */
@@ -83,18 +90,27 @@ export function parseDeliverabilityConfig(raw: unknown): DeliverabilityConfig {
     news_domain_mode: r.news_domain_mode === "on" ? "on" : "off",
     feedback_id_header: r.feedback_id_header === true,
     link_host: link,
+    manual_hold_active: r.manual_hold_active === true,
   };
 }
 
 /** True when the send path has anything to ask before its loop. */
 export function deliverabilityGateActive(c: DeliverabilityConfig): boolean {
   return c.pacing_mode !== "off" || c.engagement_order_mode !== "off" ||
-    c.suppression_mode !== "off" || c.reputation_mode === "on";
+    c.suppression_mode !== "off" || c.reputation_mode === "on" || c.manual_hold_active;
 }
 
 /** True when the send path must ask the grant RPC (pacing, or a hold to honour mid-send). */
 export function pacingGateActive(c: DeliverabilityConfig): boolean {
-  return c.pacing_mode !== "off" || c.reputation_mode === "on";
+  return c.pacing_mode !== "off" || c.reputation_mode === "on" || c.manual_hold_active;
+}
+
+/**
+ * True when the grant's answer can hold a recipient back (pacing on, or a hold that is enforced).
+ * Otherwise the grant only records (shadow), so a grant read failure must send as main.
+ */
+export function pacingEnforcing(c: DeliverabilityConfig): boolean {
+  return c.pacing_mode === "on" || c.reputation_mode === "on" || c.manual_hold_active;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -117,6 +133,31 @@ export async function loadDeliverabilityConfig(
 }
 
 export type BlockedReason = "undeliverable" | "opted_out";
+
+/**
+ * The send-time guard by mode. `on`: a read failure answers `failed: true` (the caller defers with
+ * the named reason `suppression_check_failed` and alerts; never sends unchecked, never fails the
+ * whole send). `shadow`: a read failure is logged by name and answers nothing blocked, so the send
+ * goes exactly as main. `off`: nothing is read.
+ */
+export async function guardBlocked(
+  supabase: Client,
+  suppressionMode: Mode,
+  brandId: string,
+  emails: string[],
+  context: string,
+): Promise<{ blocked: Map<string, BlockedReason>; failed: boolean }> {
+  if (suppressionMode === "off" || emails.length === 0) return { blocked: new Map(), failed: false };
+  try {
+    return { blocked: await loadBlocked(supabase, brandId, emails), failed: false };
+  } catch {
+    console.error(JSON.stringify({
+      event: suppressionMode === "on" ? "suppression_check_failed" : "suppression_check_failed_shadow",
+      context,
+    }));
+    return { blocked: new Map(), failed: suppressionMode === "on" };
+  }
+}
 
 /**
  * The send-time guard (spec §6.4). Returns lower-cased blocked addresses. A read failure throws
@@ -303,6 +344,11 @@ export interface PacerOptions {
   source: "host_blast" | "host_unfinished_message";
   sendingDomain: string;
   shadowDomain: string | null;
+  /**
+   * The grant can hold someone back (pacingEnforcing). When false (shadow only) a grant read
+   * failure sends the chunk as main and is logged as `pacing_grant_failed_shadow`. Default true.
+   */
+  enforcing?: boolean;
   now?: () => number;
   chunkSize?: number;
 }
@@ -320,6 +366,8 @@ export class ChunkPacer {
   private chunkVerdict: PaceVerdict | null = null;
   grantCalls = 0;
   grantFailures = 0;
+  /** Grant read failures in shadow: the chunk was sent as main. */
+  shadowGrantFailures = 0;
 
   constructor(opts: PacerOptions) {
     this.opts = opts;
@@ -373,6 +421,13 @@ export class ChunkPacer {
       if (error) throw new Error("pacing_grant_failed");
       answer = parseGrantAnswer(data);
     } catch {
+      if (this.opts.enforcing === false) {
+        // Shadow never changes a real send: the chunk goes as main would send it.
+        this.shadowGrantFailures += 1;
+        console.error(JSON.stringify({ event: "pacing_grant_failed_shadow", campaign_id: this.opts.campaignId }));
+        this.chunkVerdict = { kind: "send" };
+        return;
+      }
       this.grantFailures += 1;
       this.chunkVerdict = {
         kind: "grant_failed",
@@ -397,7 +452,7 @@ export class ChunkPacer {
 
   /** True when the last chunk could send nobody: the rest of this pass can wait in one write. */
   lastChunkGrantedNothing(): boolean {
-    if (this.chunkVerdict !== null) return true;
+    if (this.chunkVerdict !== null) return this.chunkVerdict.kind !== "send";
     for (const n of this.remaining.values()) if (n > 0) return false;
     return true;
   }
@@ -439,7 +494,7 @@ export function hourKey(nowMs: number): string {
 /** Enqueue an outbox alert (deduped by key). A failed enqueue is logged, never thrown. */
 export async function enqueueDeliverabilityAlert(
   supabase: Client,
-  kind: "pacing_grant_failed" | "identity_read_failed" | "tracking_readback_failed",
+  kind: "pacing_grant_failed" | "identity_read_failed" | "tracking_readback_failed" | "suppression_check_failed",
   dedupeKey: string,
   brandId: string | null,
   campaignId: string | null,
@@ -536,7 +591,11 @@ export async function parkRecipients(
   supabase: Client,
   campaignId: string,
   targets: readonly ParkTarget[],
-  outcome: { status: "deferred" | "failed"; reason: "paced" | "held" | "paced_past_event"; nextAt: string | null },
+  outcome: {
+    status: "deferred" | "failed";
+    reason: "paced" | "held" | "paced_past_event" | "suppression_check_failed";
+    nextAt: string | null;
+  },
 ): Promise<void> {
   if (targets.length === 0) return;
   const patch = { status: outcome.status, failure_reason: outcome.reason, next_attempt_at: outcome.nextAt };
@@ -611,6 +670,7 @@ const OPS_SUBJECTS: Record<string, string> = {
   identity_read_failed: "Email health: the sending address could not be read",
   updates_pool_bad: "Email health: the new-host address is going bad",
   tracking_readback_failed: "Email health: a sent email's tracking record did not save",
+  suppression_check_failed: "Email health: the send-time list check could not be read (sends are waiting)",
 };
 
 /**

@@ -128,7 +128,11 @@ export type UnfinishedDropReason =
   | "recently_messaged"
   | "not_reachable"
   | "quiet_hours"
-  | "claim_failed";
+  | "claim_failed"
+  // #4962 — the send-time list check (bounced / opted out) and the event deadline (D4).
+  | "undeliverable"
+  | "opted_out"
+  | "event_started";
 
 export interface UnfinishedMessageResult {
   /** The whole send so far (every run): people reached, sends that failed, by method. */
@@ -142,6 +146,11 @@ export interface UnfinishedMessageResult {
   replay: boolean;
   /** False only when the send stopped part way (see sendUnfinishedMessage). */
   done: boolean;
+  /**
+   * #4962 — the email part waits (paced to protect inbox placement, or held while Mingla reviews
+   * the brand). Mingla's server sends the rest on its own; the host does nothing more.
+   */
+  emailWaiting?: "paced" | "held";
 }
 
 /** Every way the send can be refused; each one has its own words in the composer. */
@@ -184,6 +193,9 @@ const DROP_REASONS: readonly UnfinishedDropReason[] = [
   "not_reachable",
   "quiet_hours",
   "claim_failed",
+  "undeliverable",
+  "opted_out",
+  "event_started",
 ];
 
 export const parseUnfinishedMessageResult = (data: unknown): UnfinishedMessageResult => {
@@ -207,6 +219,7 @@ export const parseUnfinishedMessageResult = (data: unknown): UnfinishedMessageRe
     replay: d.replay === true,
     // Older servers answer without `done`: treat that as finished.
     done: d.done !== false,
+    ...(d.emailWaiting === "paced" || d.emailWaiting === "held" ? { emailWaiting: d.emailWaiting } : {}),
   };
 };
 
@@ -279,6 +292,9 @@ export const sendUnfinishedMessage = async (
     }
     last = result;
     if (result.done) return merged(result, true);
+    // #4962 — the email waits for pacing or a hold: the server resumes it (no more runs from here,
+    // never an error). Everything else that could go out now already did.
+    if (result.emailWaiting !== undefined) return { ...merged(result, true), emailWaiting: result.emailWaiting };
   }
   throw new UnfinishedMessageError(
     "UNFINISHED_MESSAGE_INCOMPLETE",

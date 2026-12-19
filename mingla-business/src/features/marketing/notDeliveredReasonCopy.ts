@@ -55,6 +55,8 @@ export const NOT_DELIVERED_SYSTEM_CODES: readonly string[] = [
   "resend_network_unknown",
   "resend_success_response_invalid",
   "resend_unknown_error",
+  // #4962: the send-time list check could not be read; the email waits and is retried.
+  "suppression_check_failed",
 ];
 
 /** Someone the host only knows as a follower: no name, and never a reason. */

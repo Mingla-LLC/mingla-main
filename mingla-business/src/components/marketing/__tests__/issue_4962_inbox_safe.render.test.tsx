@@ -356,12 +356,12 @@ describe("D13 · clicks lead the funnel", () => {
 describe("the composer preview's From", () => {
   it("the server's address sits quietly under the brand name; none means the name alone", () => {
     const withAddress = mount(
-      <EmailPreviewPane subject="Friday" bodyHtml="<p>Doors at 9</p>" brandName="Harmattan Club"
+      <EmailPreviewPane subject="Friday" bodyHtml="<p>Doors at 9</p>" brandName="Harmattan Club" variables={{}}
         fromAddress="harmattanclub@updates.usemingla.com" scrollable={false} />,
     );
     expect(text(find(withAddress, "email-preview-from-address")[0])).toBe("<harmattanclub@updates.usemingla.com>");
     expect(text(withAddress.toJSON())).toContain("Harmattan Club");
-    const without = mount(<EmailPreviewPane subject="Friday" bodyHtml="<p>Doors at 9</p>" brandName="Harmattan Club" scrollable={false} />);
+    const without = mount(<EmailPreviewPane subject="Friday" bodyHtml="<p>Doors at 9</p>" brandName="Harmattan Club" variables={{}} scrollable={false} />);
     expect(find(without, "email-preview-from-address")).toHaveLength(0);
   });
 });

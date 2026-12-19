@@ -6,9 +6,12 @@
 // MINGLA-INVARIANT: I-DELIVERABILITY-OFF-IS-TODAY | issue #4962 | with every deliverability mode off, sendEmail asks no new rule (only the one config read), writes nothing new and sends the same request bodies as main (D-OFF).
 // MINGLA-INVARIANT: I-PACING-QUEUES-NEVER-REFUSES | issue #4962 | pacing only defers (deferred/paced, or failed/paced_past_event at the event deadline); an ungranted recipient is never sent (D-PACE, D-GRANT-FAIL).
 //
+// MINGLA-INVARIANT: I-DELIVERABILITY-SHADOW-NEVER-CHANGES | issue #4962 | in shadow (or off) a guard or grant read failure sends exactly as main (same recipients, nothing deferred or failed) and logs a named error; only an enforcing mode defers on it, never failing the whole campaign (SH-*).
+//
 // FAILS-ON-REVERT: dropping the pacer from the loop fails D-PACE; sending on a grant error fails
 // D-GRANT-FAIL; removing "complained" from RESUME_TERMINAL_STATUSES fails D-COMPLAINED; dropping
-// the guard fails D-GUARD-ON; adding Feedback-ID unconditionally fails D-OFF.
+// the guard fails D-GUARD-ON; adding Feedback-ID unconditionally fails D-OFF; deferring in shadow
+// fails SH-GUARD / SH-GRANT; failing the campaign on a guard error fails D-GUARD-FAIL.
 import {
   assert,
   assertEquals,
@@ -37,6 +40,7 @@ const OFF = {
   news_domain_mode: "off",
   feedback_id_header: false,
   link_host: "https://usemingla.com/m",
+  manual_hold_active: false,
 };
 
 interface Op {
@@ -477,17 +481,97 @@ Deno.test("D-GUARD-SHADOW suppression shadow: counts only, everyone is sent, not
   assert(!rpcNames(c).includes("mkt_campaign_deliverability_note_v1"));
 });
 
-Deno.test("D-GUARD-FAIL a guard read failure fails the campaign whole (suppression_check_failed), nothing sent", async () => {
+Deno.test("D-GUARD-FAIL suppression on: a guard read failure defers everyone 5 minutes by name and alerts; the campaign is not failed", async () => {
+  const before = Date.now();
   const c = fake({
     emails: EMAILS,
     config: { suppression_mode: "on" },
     rpcs: { mkt_email_deliverable_v1: () => ({ data: null, error: { message: "down" } }) },
   });
   const { sent } = await run(c);
-  assertEquals(sent.length, 0);
-  const fail = c.ops.find((o) => o.table === "marketing_campaigns" && o.op === "update" &&
+  assertEquals(sent.length, 0, "never sent unchecked");
+  const parked = messageInserts(c);
+  assertEquals(parked.map((r) => r.recipient_email).sort(), [...EMAILS].sort());
+  for (const r of parked) {
+    assertEquals(r.status, "deferred");
+    assertEquals(r.failure_reason, "suppression_check_failed");
+    assert(Date.parse(String(r.next_attempt_at)) >= before + 4 * 60 * 1000);
+  }
+  const failed = c.ops.find((o) => o.table === "marketing_campaigns" && o.op === "update" &&
     (o.values as Record<string, unknown>).status === "failed");
-  assertEquals((fail?.values as Record<string, unknown>).failure_reason, "suppression_check_failed");
+  assertEquals(failed, undefined, "the whole campaign is never failed for a read error");
+  const alert = c.rpcCalls.filter((r) => r.name === "mkt_deliverability_alert_enqueue_v1");
+  assertEquals(alert.length, 1);
+  assertEquals(alert[0].args.p_kind, "suppression_check_failed");
+});
+
+/** Today's sends for the same audience with every mode off (the main baseline for SH-*). */
+async function mainBaseline() {
+  const c = fake({ emails: EMAILS });
+  const { sent } = await run(c);
+  return { sent: sent.map((s) => (s.body.to as string[])[0]), inserts: messageInserts(c).map((r) => r.status) };
+}
+
+Deno.test("SH-GUARD suppression shadow + a guard read error: sends exactly as main, nothing deferred or failed", async () => {
+  const main = await mainBaseline();
+  const c = fake({
+    emails: EMAILS,
+    config: { suppression_mode: "shadow" },
+    rpcs: { mkt_email_deliverable_v1: () => ({ data: null, error: { message: "down" } }) },
+  });
+  const { sent } = await run(c);
+  assertEquals(sent.map((s) => (s.body.to as string[])[0]), main.sent);
+  assertEquals(messageInserts(c).map((r) => r.status), main.inserts);
+  assert(!c.ops.some((o) => o.table === "marketing_campaigns" && o.op === "update" &&
+    (o.values as Record<string, unknown>).status === "failed"));
+  assert(!rpcNames(c).includes("mkt_deliverability_alert_enqueue_v1"));
+});
+
+Deno.test("SH-GRANT pacing shadow + a grant read error: sends exactly as main, nothing paced", async () => {
+  const main = await mainBaseline();
+  const c = fake({
+    emails: EMAILS,
+    config: { pacing_mode: "shadow" },
+    rpcs: { mkt_pacing_grant_v1: () => ({ data: null, error: { message: "boom" } }) },
+  });
+  const { sent } = await run(c);
+  assertEquals(sent.map((s) => (s.body.to as string[])[0]), main.sent);
+  assert(messageInserts(c).every((r) => r.status !== "deferred"));
+  assert(!rpcNames(c).includes("mkt_campaign_deliverability_note_v1"), "paced_at never stamped");
+  assert(!rpcNames(c).includes("mkt_deliverability_alert_enqueue_v1"));
+});
+
+Deno.test("SH-ALL every mode shadow + every read erroring: still exactly main", async () => {
+  const main = await mainBaseline();
+  const err = () => ({ data: null, error: { message: "down" } });
+  const c = fake({
+    emails: EMAILS,
+    config: { pacing_mode: "shadow", engagement_order_mode: "shadow", suppression_mode: "shadow", reputation_mode: "shadow" },
+    rpcs: { mkt_email_deliverable_v1: err, mkt_pacing_grant_v1: err, mkt_email_engagement_v1: err },
+  });
+  const { sent } = await run(c);
+  assertEquals(sent.map((s) => (s.body.to as string[])[0]), main.sent);
+  assertEquals(messageInserts(c).map((r) => r.status), main.inserts);
+});
+
+Deno.test("HM-EDGE a staff hold is honoured with every mode off: the grant is asked and held recipients wait", async () => {
+  const c = fake({
+    emails: EMAILS,
+    config: { manual_hold_active: true },
+    rpcs: {
+      mkt_pacing_grant_v1: () => ({
+        data: { mode: "off", held: true, past_event: false, granted: [] },
+        error: null,
+      }),
+    },
+  });
+  const { sent } = await run(c);
+  assertEquals(sent.length, 0);
+  assert(messageInserts(c).every((r) => r.status === "deferred" && r.failure_reason === "held"));
+  // With no staff hold anywhere the same all-off config asks nothing (D-OFF covers the rest).
+  const off = fake({ emails: EMAILS });
+  await run(off);
+  assert(!rpcNames(off).includes("mkt_pacing_grant_v1"));
 });
 
 Deno.test("D-FEEDBACK Feedback-ID and tags only when the switch is on; idempotency key unchanged", async () => {

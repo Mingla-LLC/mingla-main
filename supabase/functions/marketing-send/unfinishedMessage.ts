@@ -125,7 +125,9 @@ export type UnfinishedSkipReason =
   | "claim_failed"
   // #4962 — the send-time guard: the address bounced / was suppressed, or opted out.
   | "undeliverable"
-  | "opted_out";
+  | "opted_out"
+  // #4962 (D4) — a paced Message reached its event's start (2 h before): not sent.
+  | "event_started";
 
 export type UnfinishedClaim =
   | { ledgerId: string; messageId: string | null }
@@ -148,7 +150,14 @@ export interface UnfinishedEmailGate {
   /** Lower-cased addresses that may go now; null = no pacing limit. */
   allowed: Set<string> | null;
   stop: null | "held" | "past_event" | "gate_failed";
+  /** When the ones held back may try again (ISO), when the grant named it. */
+  nextAt?: string | null;
 }
+
+/** #4962 — how long a Message waits when its gate could not be read, or its hold is re-checked. */
+export const UNFINISHED_GATE_RETRY_MS = 5 * 60 * 1000;
+export const UNFINISHED_HELD_RECHECK_MS = 60 * 60 * 1000;
+export const UNFINISHED_PACED_FALLBACK_MS = 60 * 60 * 1000;
 
 export interface UnfinishedDeps {
   prepare(actorId: string, body: UnfinishedSendBody): Promise<PreparedGroup>;
@@ -192,6 +201,17 @@ export interface UnfinishedDeps {
   senderDomain?(brandId: string, campaignId: string): Promise<string>;
   /** #4962 — the page's email gate (absent: no gate, today's behaviour). */
   emailGate?(campaignId: string, brandId: string, emails: string[]): Promise<UnfinishedEmailGate>;
+  /**
+   * #4962 — records that this Message's email waits (the minute cron resumes it at `nextAt`:
+   * mkt_unfinished_email_wait_v1), or with 'done' that nothing waits, plus how many the event
+   * deadline cut (D4). A failure is logged by the implementation, never thrown.
+   */
+  emailWait?(
+    campaignId: string,
+    reason: "paced" | "held" | "retry" | "done",
+    nextAt: string | null,
+    eventStarted: number,
+  ): Promise<void>;
   live: boolean;
   webOrigin: string;
   unsubscribeOrigin: string;
@@ -412,8 +432,11 @@ export async function runUnfinishedSend(
     .sort((a, b) => UNFINISHED_METHOD_ORDER.indexOf(a.channel) - UNFINISHED_METHOD_ORDER.indexOf(b.channel));
   campaignLoop: for (const campaign of campaigns) {
     let after: string | null = null;
-    // #4962 — someone in this campaign waited for pacing: it is continued, not finalized.
+    // #4962 — someone in this campaign waited for pacing: it is continued (by the server), not
+    // finalized. The earliest slot any page's grant named is when the cron picks it up again.
     let pacedSomeone = false;
+    let pacedNextAt: string | null = null;
+    const isoIn = (ms: number): string => new Date(deps.now() + ms).toISOString();
     for (;;) {
       if (outOfTime()) {
         result.done = false;
@@ -445,14 +468,46 @@ export async function runUnfinishedSend(
             gate = { blocked: new Map(), allowed: new Set(), stop: "gate_failed" };
           }
           if (gate.stop === "past_event") {
-            // D4: the event is about to start; nobody else is sent this. The campaign closes.
+            // D4: a paced Message reached the event deadline; nobody else is sent this. Everyone
+            // it had not reached is counted by name (the host sees it), then the campaign closes.
+            let cut = 0;
+            let rest: UnfinishedRecipient[] = page;
+            let more = true;
+            while (more) {
+              for (const person of rest) {
+                after = person.unfinishedId;
+                if (person.channel === "email" && person.email !== null) {
+                  cut += 1;
+                  drop("event_started");
+                }
+              }
+              more = rest.length >= pageSize && !outOfTime();
+              if (more) {
+                rest = await deps.recipients(campaign.id, after, pageSize).catch(() => []);
+                more = rest.length > 0;
+              }
+            }
+            await deps.emailWait?.(campaign.id, "done", null, cut);
             break;
           }
           if (gate.stop !== null) {
-            // Held, or the gate is unreadable: nothing more from this campaign now; it waits.
+            // Held, or the gate is unreadable: nothing more from this campaign now; it waits and the
+            // minute cron resumes it (a hold is checked again hourly, an unreadable gate in 5 min).
             result.done = false;
             result.emailWaiting = gate.stop === "held" ? "held" : "paced";
+            await deps.emailWait?.(
+              campaign.id,
+              gate.stop === "held" ? "held" : "retry",
+              gate.stop === "held"
+                ? (gate.nextAt ?? isoIn(UNFINISHED_HELD_RECHECK_MS))
+                : isoIn(UNFINISHED_GATE_RETRY_MS),
+              0,
+            );
             continue campaignLoop;
+          }
+          if (gate.allowed !== null && typeof gate.nextAt === "string" &&
+            (pacedNextAt === null || gate.nextAt < pacedNextAt)) {
+            pacedNextAt = gate.nextAt;
           }
         }
       }
@@ -574,6 +629,7 @@ export async function runUnfinishedSend(
     if (pacedSomeone) {
       result.done = false;
       result.emailWaiting = result.emailWaiting ?? "paced";
+      await deps.emailWait?.(campaign.id, "paced", pacedNextAt ?? isoIn(UNFINISHED_PACED_FALLBACK_MS), 0);
       continue;
     }
     // Everyone this campaign can reach was tried: close it.

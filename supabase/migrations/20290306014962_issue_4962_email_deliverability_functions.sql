@@ -20,6 +20,8 @@
 -- I-DELIVERABILITY-OFF-IS-TODAY.
 
 BEGIN;
+-- Fail fast instead of queueing every campaign read behind a long reader (as the foundation file).
+SET LOCAL lock_timeout = '5s';
 
 -- ---------------------------------------------------------------------------
 -- 0. Settings readers
@@ -62,7 +64,26 @@ AS $fn$
     'sending_tiers_mode', public.issue_4962_mode('sending_tiers_mode'),
     'news_domain_mode', public.issue_4962_mode('news_domain_mode'),
     'feedback_id_header', COALESCE(public.issue_4962_setting('feedback_id_header') = 'true'::jsonb, false),
-    'link_host', COALESCE(public.issue_4962_setting('link_host') #>> '{}', 'https://usemingla.com/m'));
+    'link_host', COALESCE(public.issue_4962_setting('link_host') #>> '{}', 'https://usemingla.com/m'),
+    -- A staff hold is enforced in every mode (an explicit human action); the send path asks the
+    -- grant only while one exists, so with no manual hold all-off stays exactly today.
+    'manual_hold_active', EXISTS (SELECT 1 FROM public.brand_email_reputation r
+                                   WHERE r.state = 'held' AND r.trigger_metric = 'manual'));
+$fn$;
+
+-- MINGLA-INVARIANT: I-EMAIL-HOLD-ENFORCED-IS-SHOWN | issue #4962 | a brand's email hold is enforced
+-- (claim, grant) exactly when the host is told it is paused: a staff (manual) hold in every mode, an
+-- automatic hold only while reputation_mode is 'on' (pg17 suite blocks HM).
+CREATE OR REPLACE FUNCTION public.issue_4962_hold_enforced(p_brand_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.brand_email_reputation r
+                  WHERE r.brand_id = p_brand_id AND r.state = 'held'
+                    AND (r.trigger_metric = 'manual' OR public.issue_4962_mode('reputation_mode') = 'on'));
 $fn$;
 
 -- Validates one setting value by key. Unknown keys are refused by the caller.
@@ -366,7 +387,7 @@ $fn$;
 
 -- ---------------------------------------------------------------------------
 -- 2. Engaged-first tiers. I-EMAIL-NO-OPEN-SIGNAL: this function never reads opened_at, open_count
---    or open_tracking_eligible_at (strict-grep gate .github/scripts/strict-grep/issue-4962-email-deliverability.mjs).
+--    or open_tracking_eligible_at (Deno suite marketing-send/issue_4962_deliverability_paths.implementor.test.ts O-1).
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.mkt_email_engagement_v1(p_brand_id uuid, p_emails text[])
 RETURNS TABLE(email text, provider text, tier text, last_signal_at timestamptz, soft_bounced boolean)
@@ -699,9 +720,10 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- Hold (D3/D5/D8): host promos only, reputation 'on' only, not for an exempted campaign.
-  IF v_rep_mode = 'on' AND p_brand_id IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = p_brand_id AND r.state = 'held')
+  -- Hold (D3/D5/D8): host promos only, not for an exempted campaign; an automatic hold only while
+  -- reputation is 'on', a staff (manual) hold in every mode (issue_4962_hold_enforced).
+  IF p_brand_id IS NOT NULL
+     AND public.issue_4962_hold_enforced(p_brand_id)
      AND NOT EXISTS (SELECT 1 FROM public.campaign_hold_exemptions x WHERE x.campaign_id = p_campaign_id) THEN
     v_held := true;
   END IF;
@@ -720,14 +742,18 @@ BEGIN
     RETURN jsonb_build_object('mode', 'off', 'held', false, 'past_event', false, 'granted', v_out);
   END IF;
 
-  -- D4 event deadline: stop 2 h before the earliest embedded event; lift the brand daily
-  -- allowance from 12 h before that deadline (provider hourly allowances still apply).
+  -- D4 event deadline: a PACED send stops 2 h before the earliest embedded event; the brand daily
+  -- allowance is lifted from 12 h before that deadline (provider hourly allowances still apply).
   IF p_campaign_id IS NOT NULL THEN
     v_event_start := public.issue_4962_campaign_event_start(p_campaign_id);
     IF v_event_start IS NOT NULL THEN
       v_deadline := v_event_start - make_interval(secs => (v_deadline_hours * 3600)::double precision);
       v_lift_brand := v_now >= v_deadline - interval '12 hours';
-      IF v_mode = 'on' AND v_now >= v_deadline THEN
+      -- Only recipients a paced send has not yet reached are cut: a campaign that was never paced
+      -- (it fit the room) is sent in full however close the event is.
+      IF v_mode = 'on' AND v_now >= v_deadline
+         AND EXISTS (SELECT 1 FROM public.marketing_campaigns pc
+                      WHERE pc.id = p_campaign_id AND pc.paced_at IS NOT NULL) THEN
         SELECT COALESCE(jsonb_agg(jsonb_build_object('provider', x->>'provider', 'tier', x->'tier', 'n', 0,
                  'wanted', (x->>'n')::int)), '[]'::jsonb)
           INTO v_out FROM jsonb_array_elements(v_wants) x;
@@ -880,7 +906,11 @@ BEGIN
     END IF;
   END LOOP;
   RETURN jsonb_build_object('mode', v_answer->'mode', 'held', COALESCE((v_answer->>'held')::boolean, false),
-    'past_event', COALESCE((v_answer->>'past_event')::boolean, false), 'allowed', v_allowed);
+    'past_event', COALESCE((v_answer->>'past_event')::boolean, false), 'allowed', v_allowed,
+    -- When the ones not allowed now may try again (the earliest slot the grant named).
+    'next_at', COALESCE(v_answer->'next_slot_at',
+      (SELECT to_jsonb(min((g->>'next_at')::timestamptz)) FROM jsonb_array_elements(v_answer->'granted') g
+        WHERE jsonb_typeof(g->'next_at') = 'string')));
 END;
 $fn$;
 
@@ -951,9 +981,10 @@ END;
 $fn$;
 
 -- ---------------------------------------------------------------------------
--- 5. Claim re-emit (body as 20290201004928). New: while reputation_mode='on', a scheduled EMAIL
---    campaign of a held brand without an exemption is not claimed; it gets held_at instead
---    (SMS and push are never held: D8). A claimed campaign clears held_at. Mode off → main.
+-- 5. Claim re-emit (body as 20290201004928). New: a scheduled EMAIL campaign of a brand whose hold
+--    is enforced (a staff hold in every mode; an automatic hold while reputation_mode='on') and
+--    without an exemption is not claimed; it gets held_at instead (SMS and push are never held:
+--    D8). A claimed campaign clears held_at. All off and no staff hold → main.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.mkt_claim_campaigns(p_limit integer DEFAULT 10,p_campaign_id uuid DEFAULT NULL)
 RETURNS TABLE(id uuid,account_id uuid,brand_id uuid,audience_id uuid,channel text,channel_payload jsonb,name text,scheduled_for timestamptz)
@@ -962,12 +993,15 @@ DECLARE
   -- 10 minutes: ~3x the observed ~196s death point (#2509).
   v_stale interval := interval '10 minutes';
   v_hold_on boolean := public.issue_4962_mode('reputation_mode') = 'on';
+  -- A staff (manual) hold is enforced in every mode; automatic holds only while 'on'.
+  v_any_hold boolean := v_hold_on OR EXISTS (SELECT 1 FROM public.brand_email_reputation r
+                                              WHERE r.state = 'held' AND r.trigger_metric = 'manual');
 BEGIN
-  IF v_hold_on THEN
+  IF v_any_hold THEN
     UPDATE public.marketing_campaigns c SET held_at = COALESCE(c.held_at, now())
      WHERE c.status = 'scheduled' AND c.scheduled_for <= now() AND c.channel = 'email'
        AND (p_campaign_id IS NULL OR c.id = p_campaign_id)
-       AND EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = c.brand_id AND r.state = 'held')
+       AND public.issue_4962_hold_enforced(c.brand_id)
        AND NOT EXISTS (SELECT 1 FROM public.campaign_hold_exemptions x WHERE x.campaign_id = c.id)
        AND c.held_at IS NULL;
   END IF;
@@ -982,8 +1016,8 @@ BEGIN
       AND EXISTS(SELECT 1 FROM public.marketing_audiences a WHERE a.id=c.audience_id AND (
         a.query_definition->>'kind' NOT IN('all_brand_people','manual_group','brand_followers','brand_circle_extended','combined_sources','unfinished_checkouts')
         OR EXISTS(SELECT 1 FROM public.marketing_book_send_executions e WHERE e.campaign_id=c.id)))
-      AND NOT (v_hold_on AND c.status = 'scheduled' AND c.channel = 'email'
-        AND EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = c.brand_id AND r.state = 'held')
+      AND NOT (v_any_hold AND c.status = 'scheduled' AND c.channel = 'email'
+        AND public.issue_4962_hold_enforced(c.brand_id)
         AND NOT EXISTS (SELECT 1 FROM public.campaign_hold_exemptions x WHERE x.campaign_id = c.id))
     ORDER BY c.scheduled_for ASC NULLS LAST LIMIT p_limit FOR UPDATE SKIP LOCKED
   ), fenced AS (
@@ -1808,12 +1842,14 @@ BEGIN
     RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
   END IF;
   SELECT * INTO v_rec FROM public.brand_email_reputation WHERE brand_id = p_brand_id;
-  IF FOUND AND v_mode IN ('warn_only', 'on') THEN
-    v_state := v_rec.state;
-    v_metric := v_rec.trigger_metric;
-  ELSIF FOUND AND v_rec.state = 'held' THEN
-    -- A hold placed while 'on' stays until staff lift it, whatever the mode is now.
+  -- The host is told exactly what is enforced (I-EMAIL-HOLD-ENFORCED-IS-SHOWN): a staff hold in
+  -- every mode; an automatic hold or warning only while reputation is 'warn_only' / 'on'. An
+  -- automatic hold left over after the mode went back to shadow/off is not enforced, so not shown.
+  IF FOUND AND public.issue_4962_hold_enforced(p_brand_id) THEN
     v_state := 'held';
+    v_metric := v_rec.trigger_metric;
+  ELSIF FOUND AND v_mode IN ('warn_only', 'on') AND v_rec.state <> 'held' THEN
+    v_state := v_rec.state;
     v_metric := v_rec.trigger_metric;
   END IF;
   RETURN jsonb_build_object(
@@ -1861,7 +1897,7 @@ BEGIN
     INTO v_sent, v_paced, v_held, v_past, v_stopped, v_other_waiting
     FROM public.marketing_messages m
    WHERE m.campaign_id = p_campaign_id AND m.channel = 'email';
-  v_total := v_sent + v_paced + v_held + v_past + v_stopped + v_other_waiting;
+  v_total := v_sent + v_paced + v_held + v_past + COALESCE(v_c.event_started_skipped, 0) + v_stopped + v_other_waiting;
   -- ETA (approximate, labelled "about"): the remaining paced rows at this campaign's observed
   -- send rate since it was first paced, never earlier than the next paced slot.
   IF v_paced > 0 THEN
@@ -1880,7 +1916,7 @@ BEGIN
     'sent', v_sent, 'total', v_total,
     'waiting_paced', v_paced, 'waiting_held', v_held,
     'skipped_undeliverable', v_c.deliverability_skipped,
-    'not_sent_event_started', v_past,
+    'not_sent_event_started', v_past + COALESCE(v_c.event_started_skipped, 0),
     'not_sent_stopped', v_stopped, 'stopped_at', v_c.stopped_at,
     'paced_at', v_c.paced_at, 'held_at', v_c.held_at,
     'eta', v_eta);
@@ -2549,8 +2585,12 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.issue_4962_stopped_campaign_guard() FROM PUBLIC, anon, authenticated;
 
-DROP TRIGGER IF EXISTS issue_4962_stopped_campaign_stays_stopped ON public.marketing_campaigns;
-CREATE TRIGGER issue_4962_stopped_campaign_stays_stopped
+-- Both triggers are (re)created under ONE lock statement taken in a fixed order (campaigns, then
+-- messages) and in SHARE ROW EXCLUSIVE mode, which CREATE OR REPLACE TRIGGER needs: readers are
+-- never blocked (no ACCESS EXCLUSIVE, so no DROP TRIGGER), and the apply never holds one table
+-- while it waits for the other. With lock_timeout 5s a busy writer makes the apply fail and retry.
+LOCK TABLE public.marketing_campaigns, public.marketing_messages IN SHARE ROW EXCLUSIVE MODE;
+CREATE OR REPLACE TRIGGER issue_4962_stopped_campaign_stays_stopped
   BEFORE UPDATE ON public.marketing_campaigns
   FOR EACH ROW WHEN (OLD.stopped_at IS NOT NULL)
   EXECUTE FUNCTION public.issue_4962_stopped_campaign_guard();
@@ -2577,8 +2617,7 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.issue_4962_stopped_message_guard() FROM PUBLIC, anon, authenticated;
 
-DROP TRIGGER IF EXISTS issue_4962_stopped_campaign_no_requeue ON public.marketing_messages;
-CREATE TRIGGER issue_4962_stopped_campaign_no_requeue
+CREATE OR REPLACE TRIGGER issue_4962_stopped_campaign_no_requeue
   BEFORE INSERT OR UPDATE OF status ON public.marketing_messages
   FOR EACH ROW WHEN (NEW.status IN ('queued', 'deferred'))
   EXECUTE FUNCTION public.issue_4962_stopped_message_guard();
@@ -2750,6 +2789,114 @@ END;
 $fn$;
 
 -- ---------------------------------------------------------------------------
+-- 12d. Host "Message all" email that waits (D3: paced and holdable) is resumed by the server.
+--      The send path records the wait on the campaign (email_resume_at = when to try again;
+--      paced_at / held_at stamped), and the marketing-send minute cron claims due ones and runs the
+--      same Message again (the original host, the same request id: nobody gets it twice). A
+--      waiting Message is never closed by the "left part way" finalize. D4 cuts are counted on
+--      the campaign (event_started_skipped) so the campaign report shows them.
+-- MINGLA-INVARIANT: I-MESSAGE-ALL-WAIT-RESUMES | issue #4962 | a Message all email recipient held back by pacing or a hold is sent by a later server pass (mkt_unfinished_resume_claim_v1 from the marketing-send cron), never dropped and never left to the host's client (pg17 suite block MR, Deno suite R-*).
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.mkt_unfinished_email_wait_v1(
+  p_campaign_id uuid, p_reason text, p_next_at timestamptz, p_event_started integer DEFAULT 0)
+RETURNS boolean
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_rows integer;
+BEGIN
+  IF p_reason IS NULL OR p_reason NOT IN ('paced', 'held', 'retry', 'done') THEN
+    RAISE EXCEPTION 'unfinished_wait_reason_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF p_reason <> 'done' AND p_next_at IS NULL THEN
+    RAISE EXCEPTION 'unfinished_wait_next_required' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.marketing_campaigns c
+     SET email_resume_at = CASE WHEN p_reason = 'done' THEN NULL ELSE p_next_at END,
+         paced_at = CASE WHEN p_reason = 'paced' THEN COALESCE(c.paced_at, now()) ELSE c.paced_at END,
+         held_at = CASE WHEN p_reason = 'held' THEN COALESCE(c.held_at, now())
+                        WHEN p_reason = 'paced' THEN NULL ELSE c.held_at END,
+         event_started_skipped = GREATEST(c.event_started_skipped, COALESCE(p_event_started, 0)),
+         updated_at = now()
+    FROM public.marketing_audiences a
+   WHERE c.id = p_campaign_id AND c.channel = 'email' AND c.status = 'sending'
+     AND a.id = c.audience_id AND a.query_definition->>'kind' = 'unfinished_checkouts';
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RETURN v_rows > 0;
+END;
+$fn$;
+
+-- The due ones, oldest first, claimed (SKIP LOCKED) so two cron calls never run the same Message.
+-- The claim clears email_resume_at: the run that follows either finishes the Message (finalize),
+-- waits again (mkt_unfinished_email_wait_v1) or, out of time, asks for the next minute ('retry').
+CREATE OR REPLACE FUNCTION public.mkt_unfinished_resume_claim_v1(p_limit integer DEFAULT 2)
+RETURNS TABLE(campaign_id uuid, group_id uuid, account_id uuid, event_id uuid, unfinished_ids uuid[],
+              subject text, body text)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  RETURN QUERY WITH due AS MATERIALIZED (
+    SELECT c.id FROM public.marketing_campaigns c
+      JOIN public.marketing_audiences a ON a.id = c.audience_id
+     WHERE c.channel = 'email' AND c.status = 'sending' AND c.email_resume_at IS NOT NULL
+       AND c.email_resume_at <= now() AND a.query_definition->>'kind' = 'unfinished_checkouts'
+     ORDER BY c.email_resume_at
+     LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 2), 10))
+     FOR UPDATE OF c SKIP LOCKED
+  )
+  UPDATE public.marketing_campaigns mc SET email_resume_at = NULL, updated_at = now()
+    FROM due d, public.marketing_audiences a
+   WHERE mc.id = d.id AND a.id = mc.audience_id
+  RETURNING mc.id, COALESCE(mc.campaign_group_id, mc.id), mc.account_id,
+            NULLIF(a.query_definition->>'event_id', '')::uuid,
+            CASE WHEN jsonb_typeof(a.query_definition->'unfinished_ids') = 'array'
+                      AND jsonb_array_length(a.query_definition->'unfinished_ids') > 0
+                 THEN ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(a.query_definition->'unfinished_ids') x)
+                 ELSE NULL END,
+            mc.channel_payload->>'subject', mc.channel_payload->>'body_text';
+END;
+$fn$;
+
+-- Finalize re-emit (body as 20290201004928). New: a Message waiting for pacing or a hold
+-- (email_resume_at set) is not closed (the "left part way" sweep in prepare calls this); the
+-- server resume clears email_resume_at before its run, so its own finalize closes it as before.
+CREATE OR REPLACE FUNCTION public.unfinished_checkout_message_finalize(p_campaign_id uuid)
+RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+DECLARE
+  v_sent integer;
+  v_tried integer;
+  v_status text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.marketing_campaigns c
+              WHERE c.id = p_campaign_id AND c.status = 'sending' AND c.email_resume_at IS NOT NULL) THEN
+    RETURN 'sending';
+  END IF;
+  SELECT count(*) FILTER (WHERE state = 'sent'), count(*)
+    INTO v_sent, v_tried
+    FROM public.unfinished_checkout_messages
+   WHERE campaign_id = p_campaign_id AND kind = 'host_message';
+  v_status := CASE WHEN v_sent > 0 THEN 'sent' WHEN v_tried > 0 THEN 'failed' ELSE 'cancelled' END;
+  UPDATE public.marketing_campaigns
+     SET status = v_status, recipient_count = v_sent,
+         sent_at = CASE WHEN v_sent > 0 THEN now() ELSE sent_at END,
+         failure_reason = CASE v_status WHEN 'sent' THEN NULL WHEN 'failed' THEN 'all_sends_failed'
+                                        ELSE 'no_one_to_message' END,
+         updated_at = now()
+   WHERE id = p_campaign_id AND status = 'sending';
+  RETURN v_status;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.unfinished_checkout_message_finalize(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.unfinished_checkout_message_finalize(uuid) TO service_role;
+
+-- ---------------------------------------------------------------------------
 -- 13. Grants. Service role: send path + evaluator. Authenticated: host + admin RPCs (each checks
 --     the caller itself). anon: nothing.
 -- ---------------------------------------------------------------------------
@@ -2776,7 +2923,10 @@ BEGIN
     'public.mkt_deliverability_alert_enqueue_v1(text, text, uuid, uuid, jsonb)',
     'public.mkt_reputation_evaluate_v1(timestamptz)',
     'public.mkt_deliverability_alerts_claim_v1(integer)', 'public.mkt_deliverability_alert_done_v1(uuid, boolean, text)',
-    'public.mkt_unfinished_message_unsubscribed_v1(uuid)'
+    'public.mkt_unfinished_message_unsubscribed_v1(uuid)',
+    'public.issue_4962_hold_enforced(uuid)',
+    'public.mkt_unfinished_email_wait_v1(uuid, text, timestamptz, integer)',
+    'public.mkt_unfinished_resume_claim_v1(integer)'
   ] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', f);

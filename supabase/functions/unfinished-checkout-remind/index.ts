@@ -18,7 +18,9 @@ import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../_shared/businessWebOrigin.ts"
 import { type ReminderContext, runRemind } from "./remind.ts";
 import {
   type DeliverabilityConfig,
-  loadBlocked,
+  enqueueDeliverabilityAlert,
+  guardBlocked,
+  hourKey,
   loadDeliverabilityConfig,
 } from "../marketing-send/deliverability.ts";
 
@@ -123,8 +125,20 @@ export async function handler(req: Request): Promise<Response> {
       async blocked(brandId, email) {
         const c = await config();
         if (c.suppression_mode === "off" || email.length === 0) return null;
-        const hits = await loadBlocked(supabase, brandId, [email.toLowerCase().trim()]);
-        const reason = hits.get(email.toLowerCase().trim()) ?? null;
+        // Shadow never changes a reminder: a read failure there sends as main (named log). On: it
+        // throws, so the reminder waits 5 minutes (remind.ts) and ops are alerted once an hour.
+        const guard = await guardBlocked(supabase, c.suppression_mode, brandId, [email.toLowerCase().trim()], "checkout_reminder");
+        if (guard.failed) {
+          await enqueueDeliverabilityAlert(
+            supabase,
+            "suppression_check_failed",
+            `suppression_check_failed:checkout_reminder:${hourKey(Date.now())}`,
+            brandId,
+            null,
+          );
+          throw new Error("suppression_check_failed");
+        }
+        const reason = guard.blocked.get(email.toLowerCase().trim()) ?? null;
         if (c.suppression_mode === "shadow") {
           if (reason !== null) console.warn(JSON.stringify({ event: "deliverability_guard_shadow", source: "checkout_reminder" }));
           return null;
