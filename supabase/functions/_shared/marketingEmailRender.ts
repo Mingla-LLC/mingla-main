@@ -117,6 +117,12 @@ export interface RenderMarketingEmailInput {
    * It is added after link tracking, so it never goes through /m/ (C3).
    */
   embedded_form?: { name: string; url_marker: string };
+  /**
+   * #4962 — a person reached through the brand's wider circle (a friend, or an
+   * event they went to) is told why, and how to stop, right above the
+   * unsubscribe line. Plain text in, escaped here.
+   */
+  reach_reason?: { why: string; stop: string; unsubscribe: string } | null;
 }
 
 export interface RenderMarketingEmailResult {
@@ -258,10 +264,14 @@ export function renderMarketingEmail(
   // signed token verbatim).
   // #4226: the "why you're receiving this" line is the shell's single
   // footer line (FOOTER_DISCLAIMER), not a per-reason sentence here.
-  const unsubFooter = renderUnsubscribeFooter(
-    input.unsubscribe_url,
-    input.brand_name,
-  );
+  const reachReason = input.reach_reason ?? null;
+  const unsubFooter = (reachReason === null
+    ? ""
+    : renderReachReasonHtml(reachReason, input.unsubscribe_url)) +
+    renderUnsubscribeFooter(
+      input.unsubscribe_url,
+      input.brand_name,
+    );
   // Step 4c — #4541 R4.3 the form button (per-recipient link, never tracked).
   let formButton = "";
   if (input.embedded_form !== undefined) {
@@ -301,7 +311,11 @@ export function renderMarketingEmail(
     .replace(/<\/(p|div|tr|h[1-6]|li|blockquote)>/gi, "\n\n")
     .replace(/<[^>]+>/g, "")
     .replace(/\n{3,}/g, "\n\n")
-    .trim() + `\n\nUnsubscribe: ${input.unsubscribe_url}`;
+    .trim() +
+    (reachReason === null
+      ? ""
+      : `\n\n${reachReason.why} ${reachReason.stop}\n${reachReason.unsubscribe}: ${input.unsubscribe_url}`) +
+    `\n\nUnsubscribe: ${input.unsubscribe_url}`;
   if (followUrl.length > 0) {
     text += `\n\nFollow ${input.brand_name}: ${followUrl}`;
   }
@@ -536,6 +550,21 @@ function getTrackingLinkOrigin(): string {
     return override.replace(/\/+$/, "");
   }
   return BRANDED_TRACKING_LINK_ORIGIN;
+}
+
+/**
+ * #4962 — why this person got the email, and how to stop it: the setting, and
+ * a one-click unsubscribe on the email's own signed link (never tracked, like
+ * the footer's).
+ */
+export function renderReachReasonHtml(
+  reason: { why: string; stop: string; unsubscribe: string },
+  unsubscribeUrl: string,
+): string {
+  return `<p style="margin:32px 0 0 0;font-size:12px;line-height:1.5;color:${BRAND_MUTED};">
+    ${escapeHtml(reason.why)} ${escapeHtml(reason.stop)}
+    <a href="${escapeHtml(unsubscribeUrl)}" style="color:${BRAND_MUTED};text-decoration:underline;">${escapeHtml(reason.unsubscribe)}</a>.
+  </p>`;
 }
 
 function renderUnsubscribeFooter(

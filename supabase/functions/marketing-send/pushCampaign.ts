@@ -164,6 +164,9 @@ interface PushWorklist {
     messageId: string;
     userId: string;
     reason: "follower" | "extended" | "book";
+    /** #4962 — why a friend of a follower is in the circle (server link). */
+    circleReason?: string | null;
+    circleEventTitle?: string | null;
   }>;
 }
 
@@ -196,8 +199,17 @@ export function campaignPushPayload(
   body: string,
   reason: "follower" | "extended" | "book",
   campaignId: string,
+  circle?: { reason?: string | null; eventTitle?: string | null },
 ): Record<string, unknown> {
   return {
+    ...(reason === "extended" && typeof circle?.reason === "string"
+      ? {
+        circle_reason: circle.reason,
+        ...(typeof circle.eventTitle === "string"
+          ? { circle_event_title: circle.eventTitle }
+          : {}),
+      }
+      : {}),
     brand_name: list.brandName ?? "Mingla",
     body,
     ...(typeof list.title === "string" && list.title.trim().length > 0
@@ -281,7 +293,10 @@ export async function sendPushCampaign(
       const result = await dispatch(supabase as MinimalClient, {
         user_id: item.userId,
         category_key: BRAND_CAMPAIGN_PUSH_CATEGORY,
-        payload: campaignPushPayload(list, body, item.reason, campaign.id),
+        payload: campaignPushPayload(list, body, item.reason, campaign.id, {
+          reason: item.circleReason,
+          eventTitle: item.circleEventTitle,
+        }),
         deep_link: formId !== null && await blastFormPushEligible(supabase, item.userId)
           ? blastFormPushDeepLink(formId, campaign.id)
           : link,

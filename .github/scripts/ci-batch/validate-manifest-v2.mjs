@@ -951,7 +951,9 @@ export function phase3dContractDigest(manifest) {
 // #4928 payout screen guard: issue_4928_payout_screen_reemit_hunks (structural test, sidecar, hunks) registered before the 20290227034928 pg17 suite in the #1931 and #2117 inventories; #3645 honest-states latest-definition check now skips only those guarded #4928 re-emits; re-sealed.
 // #4943 checkout lock modes: migration 20290228004943 registered in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays) and its two pg17 suites, their sidecars and the pre-#4943 body fixture in #1931 and #2117; re-sealed.
 // #4943 brand reach refresh fairness: migration 20290228014943 registered after 20290228004943 in the #1857, #1931 and #2117 inventories (replays standalone, no skip) and its pg17 suite and sidecar in the #1931 and #2117 ones
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "b3d181da99be3794bbf43da6688b1d57e38e947ade332e2fdf82b68fbbbb0051";
+// #4962 rework: the tester's adversarial suite and the switch-off equivalence and contact-ownership suite (issue_4962_circle_default_on.tester.adversarial, issue_4962_circle_reach_rework.implementor) and their sidecars registered after the #4962 implementor suite in the two #1931 inventories; re-sealed.
+// #4962 CI: migration 20290301004962 skipped by exact filename in the #1931 and #2117 filtered replays (its attendee reader needs tickets.holder_user_id, guest_comp_entries and venue_guest_list_entries from migrations those lanes skip); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "73abf3f7c953982bdd78b449fc8bfe6441b110ff755f274e2bfb7fb5b75159c1";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

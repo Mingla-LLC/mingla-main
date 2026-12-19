@@ -90,6 +90,7 @@ const hydrateCompletionRows = async (
 export function ContactImportFlow({
   brandId,
   onViewBook,
+  viewBookLabel = "View Your Book",
   onReview,
   context = "book",
   onCompleted,
@@ -97,6 +98,8 @@ export function ContactImportFlow({
 }: {
   brandId: string;
   onViewBook: () => void;
+  /** #4962 — opened from the campaign composer: "Back to your campaign". */
+  viewBookLabel?: string;
   onReview?: () => void;
   context?: "book" | "manual_group";
   onCompleted?: (result: ContactImportResult) => void;
@@ -673,7 +676,7 @@ export function ContactImportFlow({
             )}
             {error && <Text style={s.err}>{error}</Text>}
             <Button
-              label="View Your Book"
+              label={viewBookLabel}
               size="lg"
               fullWidth
               onPress={onViewBook}

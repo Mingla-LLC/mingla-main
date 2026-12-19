@@ -99,6 +99,12 @@ export interface ResolvedContact {
   last_purchase_at: string | null;
   email_marketing_ok: boolean;
   sms_marketing_ok: boolean;
+  /**
+   * #4962 — why the audience picked this person ('friend_of_follower' = the
+   * brand's wider circle, whose contact_key is the account id). Optional:
+   * older audience functions do not send it.
+   */
+  receive_reason?: string | null;
   offering_invite?: {
     attempt_id: string;
     invite_id: string;

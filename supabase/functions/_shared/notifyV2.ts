@@ -244,8 +244,17 @@ const CONSUMER_PROVIDER_SAFE_KEYS: Readonly<Record<string, readonly string[]>> =
     venue_membership_ended: ["subscription_id", "venue_id"],
     // #3682 wave 2 — Explorer routes these to the brand / offering page from
     // the public slugs; the receive reason is not personal data.
-    brand_offering_invite: ["brand_slug", "event_slug", "reason"],
-    brand_campaign_push: ["brand_slug", "event_slug", "reason", "campaign_id"],
+    // #4962 — the wider-circle link and the brand's own event title, so the
+    // row keeps its specific reason line (no person, contact or graph detail).
+    brand_offering_invite: ["brand_slug", "event_slug", "reason", "circle_reason", "circle_event_title"],
+    brand_campaign_push: [
+      "brand_slug",
+      "event_slug",
+      "reason",
+      "campaign_id",
+      "circle_reason",
+      "circle_event_title",
+    ],
   };
 
 // #3281 3e — payload fields that only the email may carry. The host's own words

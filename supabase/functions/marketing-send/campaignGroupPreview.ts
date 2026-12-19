@@ -34,6 +34,8 @@ export interface GroupRows {
 export interface QuoteBrand {
   followBrand: { name: string; slug: string } | null;
   costCurrency: string | null;
+  /** #4962 — the brand name a wider-circle text's why line names (SMS only). */
+  circleBrandName?: string | null;
 }
 
 export interface GroupPreviewDeps {
@@ -139,6 +141,7 @@ export async function buildCampaignGroupPreview(
         const quote = await buildMarketingBookQuote(envelope, now, {
           followBrand: brand.followBrand,
           costCurrency: brand.costCurrency,
+          circleWhyBrand: brand.circleBrandName ?? null,
           ...(deps.fx === undefined ? {} : { fx: deps.fx }),
           ...(deps.smsRates === undefined ? {} : { smsRates: deps.smsRates }),
           ...(deps.smsCountryLive === undefined
