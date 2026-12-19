@@ -91,8 +91,10 @@ const mockAlert = jest.fn();
 // #4969 (item 9): on iPhone "Open in maps" asks first, through the system sheet.
 RN.Platform.OS = "ios";
 const mockActionSheet = jest.fn();
-(RN.ActionSheetIOS as unknown as { showActionSheetWithOptions: jest.Mock }).showActionSheetWithOptions =
-  mockActionSheet;
+// react-native-web (this config's react-native) has no ActionSheetIOS, so install one.
+(RN as unknown as { ActionSheetIOS: { showActionSheetWithOptions: jest.Mock } }).ActionSheetIOS = {
+  showActionSheetWithOptions: mockActionSheet,
+};
 
 import { ExperienceStopsCard } from "../ExperienceStopsCard";
 import { EXPERIENCE_HOST_SENDS_MEETING_POINT } from "@mingla/offering-rendering/experienceStopAddress";
