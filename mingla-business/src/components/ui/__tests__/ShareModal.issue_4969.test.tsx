@@ -52,6 +52,7 @@ jest.mock('../../../utils/sharePublicUrl', () => ({
   sharePublicUrl: (...args: unknown[]) => (sharePublicUrl as (...a: unknown[]) => unknown)(...args),
   copyPublicUrl: (...args: unknown[]) => (copyPublicUrl as (...a: unknown[]) => unknown)(...args),
 }));
+jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
 jest.mock('../useShareNetworkState', () => ({ useShareNetworkState: () => true }), { virtual: true });
 jest.mock('../Sheet', () => ({
   Sheet: (props: { children: React.ReactNode }): React.ReactElement => React.createElement('Sheet', props, props.children),
@@ -63,6 +64,8 @@ const TestRenderer = require('react-test-renderer') as {
   create: (element: React.ReactElement) => Tree;
   act: (callback: () => Promise<void> | void) => Promise<void>;
 };
+// A sync act commits the render at once (React 19 defers an async act's tree until it settles).
+const actSync = (callback: () => void): void => { void (TestRenderer.act as unknown as (cb: () => void) => unknown)(callback); };
 const { SHARE_SHEET_HEIGHT, SHARE_QR_EXTRA } = require('../shareSheetLayout') as typeof import('../shareSheetLayout');
 const { clearPreparedShares } = require('../shareSessionCache') as typeof import('../shareSessionCache');
 const { ShareBody } = require('../ShareModalContent') as typeof import('../ShareModalContent');
@@ -91,16 +94,15 @@ afterEach(async () => {
 
 const sheets = (): Node[] => tree!.root.findAll((n) => n.type === 'Sheet');
 const button = (label: string): Node => tree!.root.findAll((n) => n.type === 'Pressable' && n.props.accessibilityLabel === label)[0];
+const copyButton = (): Node => button('Copy link') ?? button('Link copied');
 const allText = (): string => textOf(tree!.root as unknown as Node);
 
 test('S1 + S2 one Sheet and one fixed height through suspense, loading, ready and failure', async () => {
-  await TestRenderer.act(async () => {
-    tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true }));
-    // The lazy body is still suspended: the one Sheet is already up, with its footprint.
-    expect(sheets()).toHaveLength(1);
-    expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT);
-    await flush();
-  });
+  actSync(() => { tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true })); });
+  // The lazy body is still suspended: the one Sheet is already up, with its footprint.
+  expect(sheets()).toHaveLength(1);
+  expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT);
+  await TestRenderer.act(async () => { await flush(); });
   expect(sheets()).toHaveLength(1);
   expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT);
   await TestRenderer.act(async () => { resolvePrepare?.(PREPARED); await flush(); });
@@ -146,7 +148,7 @@ test('S4 + S5 Copy works on frame one with the full link, then with the short li
   await TestRenderer.act(async () => { resolvePrepare?.(PREPARED); await flush(); });
   expect(allText()).toContain('usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F');
   expect(allText()).toContain('Short link ready');
-  await TestRenderer.act(async () => { await (button('Copy link').props.onPress as () => Promise<void>)(); await flush(); });
+  await TestRenderer.act(async () => { await (copyButton().props.onPress as () => Promise<void>)(); await flush(); });
   expect(copyPublicUrl).toHaveBeenLastCalledWith(PREPARED.url);
 });
 
@@ -157,12 +159,9 @@ test('S6 reopening the same item shows the short link on the first frame with no
   });
   await TestRenderer.act(async () => { resolvePrepare?.(PREPARED); await flush(); });
   await TestRenderer.act(() => { tree?.unmount(); });
-  let secondFrameText = '';
-  await TestRenderer.act(async () => {
-    tree = TestRenderer.create(React.createElement(ShareBody, { ...base, visible: true }));
-    secondFrameText = allText();
-    await flush();
-  });
+  actSync(() => { tree = TestRenderer.create(React.createElement(ShareBody, { ...base, visible: true })); });
+  const secondFrameText = allText();
+  await TestRenderer.act(async () => { await flush(); });
   expect(secondFrameText).toContain('usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F');
   expect(prepareBusinessContentShare).toHaveBeenCalledTimes(1);
 });

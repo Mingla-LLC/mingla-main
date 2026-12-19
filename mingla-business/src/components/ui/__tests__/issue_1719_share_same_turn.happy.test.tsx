@@ -81,8 +81,9 @@ test('two Share presses in one turn start one platform-share call', async () => 
   sharePublicUrl.mockImplementation(() => new Promise<void>((resolve) => { releaseShare = resolve; }));
 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { ShareModal } = require('../ShareModalContent') as {
-    ShareModal: React.FC<Record<string, unknown>>;
+  // [TEST-MOD-APPROVED #4969] the one Sheet moved to the eager shell; the body owns the Share guard.
+  const { ShareBody: ShareModal } = require('../ShareModalContent') as {
+    ShareBody: React.FC<Record<string, unknown>>;
   };
   let tree: Tree | undefined;
   await TestRenderer.act(async () => {
