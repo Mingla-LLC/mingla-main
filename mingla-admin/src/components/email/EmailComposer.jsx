@@ -901,11 +901,12 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   }, [audienceKey, callEdgeFunction, channel, onSessionExpired, textAttempt, textBodyForCount, textOff, textOnlyWithoutEmail, usesText]);
 
   // #4959 §5.2: the draft actions sit on the page's header row (EmailPage's slot); elsewhere they stay on the card.
+  // The slot comes and goes with the tab (Write has it, Templates does not), so it is looked up again each time.
   useEffect(() => {
     if (editingCampaign) return undefined;
     const timer = setTimeout(() => setHeaderSlot(document.getElementById("email-header-actions")), 0);
     return () => clearTimeout(timer);
-  }, [editingCampaign]);
+  }, [editingCampaign, openTemplateManager]);
 
   function changeChannel(next) {
     setChannel(next);
