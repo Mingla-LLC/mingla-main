@@ -1174,13 +1174,16 @@ $function$;
 -- ---------------------------------------------------------------------------
 -- Host promo email only (Blasts + Message all: every marketing_campaigns email row), sent in
 -- [p_from, p_to]. Bounce = messages with at least one Permanent or counted Transient bounce event.
+-- plpgsql (not sql) so its body is checked when it runs, not when the migration replays.
 CREATE OR REPLACE FUNCTION public.issue_4962_brand_metrics(p_brand_id uuid, p_from timestamptz, p_to timestamptz)
 RETURNS jsonb
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $fn$
+BEGIN
+  RETURN (
   WITH rule AS (
     SELECT COALESCE(public.issue_4962_setting('soft_bounce_rule')->'subtypes',
                     '["MailboxFull","General","Undetermined",null]'::jsonb) AS subtypes
@@ -1221,7 +1224,8 @@ AS $fn$
     'complaint_rate', CASE WHEN complained = 0 THEN 0 ELSE round(complained::numeric / GREATEST(sent_fbl, 1), 6) END,
     'unsubscribe_rate', CASE WHEN sent > 0 THEN round(unsubscribed::numeric / sent, 6) ELSE 0 END,
     'fatigue_rate', CASE WHEN recipients > 0 THEN round(unsubscribers::numeric / recipients, 6) ELSE 0 END)
-  FROM agg;
+  FROM agg);
+END;
 $fn$;
 
 -- The rule's verdict for a metrics object: {state: ok|warning|held, metric}. Worst wins; the

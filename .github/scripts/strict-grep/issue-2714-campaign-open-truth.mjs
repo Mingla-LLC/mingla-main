@@ -171,14 +171,17 @@ function check(sources, migrationEntries, migrationSha) {
     "@campaigns.usemingla.com",
     "delivery_tracking_eligible_at: eligibleAt",
     "open_tracking_eligible_at: eligibleAt",
-    'tracking_sender_domain: "campaigns.usemingla.com"',
+    // #4962 (D12): the domain actually sent from, defaulting to campaigns. (the SQL CHECK allows
+    // only Mingla's three promotional domains).
+    "tracking_sender_domain: senderDomain",
+    "senderDomain: string = CAMPAIGN_SENDER_DOMAIN",
     "id,status,provider_message_id,sent_at,delivery_tracking_eligible_at,open_tracking_eligible_at,tracking_sender_domain",
     "publicEmailAcceptedStatus(row.status)",
     "row.provider_message_id === providerMessageId",
     "row.sent_at !== null",
     "row.delivery_tracking_eligible_at !== null",
     "row.open_tracking_eligible_at !== null",
-    'row.tracking_sender_domain === "campaigns.usemingla.com"',
+    "row.tracking_sender_domain === senderDomain",
   ]);
   requireAbsent("campaign-sender-no-apex", sources.send, [
     "`${fromDisplay} <${fromLocal}@usemingla.com>`",
