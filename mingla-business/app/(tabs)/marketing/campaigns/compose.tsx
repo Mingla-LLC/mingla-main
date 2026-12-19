@@ -194,7 +194,8 @@ import {
   pushBodyIssue,
   type PushAudienceReason,
 } from "../../../../src/components/marketing/PushComposeCard";
-import { useAutoFilledText } from "../../../../src/features/marketing/useAutoFilledText";
+import { EDITED_LABEL, useAutoFilledText } from "../../../../src/features/marketing/useAutoFilledText";
+import { stashComposeForImport, takeComposeImportStash } from "../../../../src/features/contact-import/composeImportStash";
 import { ComposerPreviewTabs } from "../../../../src/components/marketing/ComposerPreviewTabs";
 import { ComposerMethodRow } from "../../../../src/components/marketing/ComposerMethodRow";
 import {
@@ -2375,15 +2376,41 @@ function BlastComposeScreen(): React.ReactElement {
     const saved = await flushDraft();
     // A refused save names itself in the banner; the host stays here.
     if (saveRefusedRef.current) return;
+    const draft = saved ?? campaignId;
+    // No draft yet (a draft needs an audience): hold what was typed so the
+    // composer the import returns to gets it back. Never silently dropped.
+    if (draft === null) {
+      stashComposeForImport(brandId, {
+        subject,
+        body,
+        smsBody: smsMessage.label === EDITED_LABEL ? smsMessage.text : null,
+        pushBody: pushMessage.label === EDITED_LABEL ? pushMessage.text : null,
+        sendChannels: sortBlastChannels(sendChannels),
+      });
+    }
     setShowAudiencePicker(false);
     sanctionedExitRef.current = true;
-    router.push(composeImportHref(brandId, saved ?? campaignId, bookBefore) as never);
-  }, [brandId, campaignId, flushDraft, router]);
+    router.push(composeImportHref(brandId, draft, bookBefore) as never);
+  }, [body, brandId, campaignId, flushDraft, pushMessage.label, pushMessage.text, router, sendChannels, smsMessage.label, smsMessage.text, subject]);
   const reopenAfterImport = params.openAudience === "1";
   const [importReturn, setImportReturn] = useState<{ bookBefore: number | null } | null>(
     () => (reopenAfterImport ? { bookBefore: parseBookBefore(params.bookBefore) } : null),
   );
   const reopenedRef = useRef(false);
+  // Back from an import that had no draft: restore what the host typed.
+  const restoredStashRef = useRef(false);
+  useEffect(() => {
+    if (!reopenAfterImport || draftId !== null || brandId === null || restoredStashRef.current) return;
+    restoredStashRef.current = true;
+    const stash = takeComposeImportStash(brandId);
+    if (stash === null) return;
+    setSubject(stash.subject);
+    setBody(stash.body);
+    if (stash.smsBody !== null) setSmsBody(stash.smsBody);
+    if (stash.pushBody !== null) setPushBody(stash.pushBody);
+    if (stash.sendChannels.length > 0) setSendChannels(new Set(stash.sendChannels));
+    if (stash.subject.length > 0 || stash.body.length > 0) setIsDirty(true);
+  }, [brandId, draftId, reopenAfterImport, setPushBody, setSmsBody]);
   useEffect(() => {
     if (!reopenAfterImport || reopenedRef.current || !draftHydrated) return;
     reopenedRef.current = true;

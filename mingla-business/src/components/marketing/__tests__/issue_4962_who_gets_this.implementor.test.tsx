@@ -71,6 +71,9 @@ import {
 import { composeImportHref, composeReturnHref, parseBookBefore } from "../../../features/contact-import/composeReturn";
 import { pickerDoneLabel } from "../../../features/marketing/blastSendModel";
 import { ComposerStepWho } from "../ComposerStepWho";
+import { stashComposeForImport, takeComposeImportStash } from "../../../features/contact-import/composeImportStash";
+import fs from "fs";
+import path from "path";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const TestRenderer = require("react-test-renderer") as {
@@ -329,5 +332,42 @@ describe("#4962 the CSV import round trip", () => {
     expect(parseBookBefore(["3"])).toBe(3);
     expect(parseBookBefore("-1")).toBeNull();
     expect(parseBookBefore(undefined)).toBeNull();
+  });
+});
+
+describe("#4962 typed text survives Import a file without a draft", () => {
+  it("the stash hands back exactly what was typed, once, for that brand only", () => {
+    stashComposeForImport("brand-1", {
+      subject: "Friday at Harmattan",
+      body: "<p>Doors at 9.</p>",
+      smsBody: "Doors at 9. Reply STOP to opt out",
+      pushBody: null,
+      sendChannels: ["email", "sms"],
+    });
+    expect(takeComposeImportStash("brand-2")).toBeNull();
+    expect(takeComposeImportStash("brand-1")).toEqual({
+      subject: "Friday at Harmattan",
+      body: "<p>Doors at 9.</p>",
+      smsBody: "Doors at 9. Reply STOP to opt out",
+      pushBody: null,
+      sendChannels: ["email", "sms"],
+    });
+    expect(takeComposeImportStash("brand-1")).toBeNull();
+  });
+
+  it("the composer stashes before opening the import and restores on the way back", () => {
+    const compose = fs.readFileSync(path.join(__dirname, "../../../../app/(tabs)/marketing/campaigns/compose.tsx"), "utf8");
+    const handler = compose.slice(compose.indexOf("const handleImportFile"), compose.indexOf("const reopenAfterImport"));
+    expect(handler.indexOf("stashComposeForImport(brandId")).toBeGreaterThan(-1);
+    expect(handler.indexOf("stashComposeForImport(brandId")).toBeLessThan(handler.indexOf("router.push(composeImportHref"));
+    expect(compose).toMatch(/takeComposeImportStash\(brandId\)[\s\S]*?setSubject\(stash\.subject\)[\s\S]*?setBody\(stash\.body\)/);
+  });
+});
+
+describe("#4962 the sheet matches the composer's theme", () => {
+  it("uses the Host shell theme (dark until the composer has its light phase)", () => {
+    const sheet = fs.readFileSync(path.join(__dirname, "../AudiencePickerSheet.tsx"), "utf8");
+    expect(sheet).toContain("const theme = useHostShellTheme();");
+    expect(sheet).not.toMatch(/useHostTheme\(\)/);
   });
 });

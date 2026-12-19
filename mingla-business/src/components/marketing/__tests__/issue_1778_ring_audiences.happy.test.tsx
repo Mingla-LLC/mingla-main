@@ -283,14 +283,15 @@ describe("#1778 Business Circle audience contract", () => {
     expect(output).toContain("They follow your brand");
     expect(output).not.toContain("Names only");
     expect(output).toMatch(/SELECTED POOL.*42/);
-    expect(output).toMatch(/REACHABLE NOW.*37/);
+    expect(output).toMatch(/BY EMAIL.*37/);
+    expect(output).not.toMatch(/reachable/i);
     expect(output).toMatch(/SKIPPED.*5/);
     expect(output).toMatch(/ESTIMATED COST.*Provider cost not metered/);
     expect(output).toContain(
       "The price and reach below are locked to this preview. Nothing sends until you tap Send now.",
     );
     expect(output).toContain(
-      "Suppressed and unavailable people are skipped automatically. You are charged only for reachable recipients.",
+      "Suppressed and unavailable people are skipped automatically. You are charged only for people who get it.",
     );
     expect(output).toContain(
       "Preview refreshed just now · Valid for 5 minutes",

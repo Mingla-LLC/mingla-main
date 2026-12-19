@@ -69,7 +69,7 @@ import {
   type PickerCountState,
 } from "../../features/marketing/blastSendModel";
 import { color, radius, space, type } from "../../constants/designSystem";
-import { useHostTheme, type HostTheme } from "../../hooks/useHostTheme";
+import { useHostShellTheme, type HostTheme } from "../../hooks/useHostTheme";
 import { useReducedMotionNative } from "../../hooks/useReducedMotionNative";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import type { BrandCircleAvailabilityReason } from "../../types/brandCircleReach";
@@ -358,7 +358,11 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   onGoToPeople,
 }) => {
   const isMulti = multiSelect !== undefined;
-  const theme = useHostTheme();
+  // #4962 — the composer behind this sheet has not had its light/dark phase, so it
+  // paints dark on every platform; the sheet matches it (useHostShellTheme) rather
+  // than turning paper-white over a dark page. Swap to the device-following hook when the
+  // composer gets its phase: the light palette below is ready.
+  const theme = useHostShellTheme();
   const pal = useMemo(() => sheetPalette(theme), [theme]);
   const online = useShareNetworkState();
   const phoneContacts = useCanUsePhoneContacts();

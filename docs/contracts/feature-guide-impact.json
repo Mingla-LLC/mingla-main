@@ -5998,7 +5998,8 @@
         "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql",
         "mingla-business/app/(tabs)/people/import.tsx",
         "mingla-business/src/components/people/PeoplePage.tsx",
-        "mingla-business/src/features/contact-import/composeReturn.ts"
+        "mingla-business/src/features/contact-import/composeReturn.ts",
+        "mingla-business/src/features/contact-import/composeImportStash.ts"
       ]
     },
     {
