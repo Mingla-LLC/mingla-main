@@ -9,6 +9,7 @@ const from = jest.fn();
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc, from } }));
 
 import { buyerRowConsentLine } from "../BuyerRow";
+import { toConsentReason } from "../../../services/marketing/marketingAudienceService";
 import { getEventRoster } from "../../../services/marketing/eventRosterService";
 import { resolveBrandBuyers } from "../../../services/marketing/brandRosterService";
 import type { BuyerConsentSummary, BuyerRowData } from "../../../types/marketing";
@@ -36,6 +37,14 @@ describe("#4962 buyerRowConsentLine reads the server's reason", () => {
   test("no usable contact says so", () => {
     expect(buyerRowConsentLine(row({ email_reason: "no_contact", sms_reason: "no_contact" })))
       .toEqual({ text: "no email or phone", tone: "muted" });
+  });
+  test("#4972 a suppressed address says it can't receive email", () => {
+    expect(buyerRowConsentLine(row({ email_reason: "undeliverable", sms_reason: "no_contact" })))
+      .toEqual({ text: "can't receive email", tone: "muted" });
+  });
+  test("#4972 the service keeps the undeliverable reason", () => {
+    expect(toConsentReason("undeliverable")).toBe("undeliverable");
+    expect(toConsentReason("complaint")).toBeUndefined();
   });
   test("unsubscribed lines are unchanged", () => {
     expect(buyerRowConsentLine(row({ unsubscribed_brand_scope: true, email_reason: "unsubscribed" })))

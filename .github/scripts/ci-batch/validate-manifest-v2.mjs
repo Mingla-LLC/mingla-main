@@ -960,7 +960,8 @@ export function phase3dContractDigest(manifest) {
 // #4962 rework: the inbox-safe render test joins suite issue-873 expectedFiles and the tester pacing-grant race pg17 suite and sidecar join the #1931 and #2117 inventories; re-sealed.
 // #4962 CI: migration 20290306014962 skipped by exact filename in the #1931 filtered replay (section 12b re-emits #4928 functions whose tables that lane skips); re-sealed.
 // #4962 merge of main after #4970: phase3e contract re-locked over the merged MANIFEST.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "96aa76311153da5b1a52e1c4022de188ab001852769e3ca4a4bf08ae4c2da69a";
+// #4972 reach parity: 20290306014962 also skipped by exact filename in the #2117 filtered replay (section 13 re-emits issue_4273_decided_people, whose callees that lane skips); phase3e contract re-locked.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "a61f2cfb88ff7450bfde007a0fd8951d266e6c61411e6518aa202071d78f84b4";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

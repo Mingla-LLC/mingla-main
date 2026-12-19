@@ -708,7 +708,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4962 rework: the inbox-safe render test joins suite issue-873 expectedFiles (jest.issue1780.render.cjs testMatch) and the tester's pacing-grant race pg17 suite and sidecar join the #1931 and #2117 inventories; re-sealed.
 // #4962 CI: migration 20290306014962 skipped by exact filename in the #1931 filtered replay (its section 12b re-emits the #4928 unfinished-checkout message functions, which need the 20290201004928 tables that lane skips); re-sealed.
 // #4962 merge of main after #4970: kept main's 20290304004962 rows, its pg17 suites and its #1931/#2117 filtered-replay skips beside the deliverability rows and the 20290306014962 #1931 skip; expectedFiles re-sorted; re-sealed.
-export const BOOTSTRAP_SHA256 = "a298003dd90ed2e35c479fa63e77d946eda89339e13b5380ffd63686413a8bcc";
+// #4972 reach parity: migration 20290306014962 skipped by exact filename in the #2117 filtered replay too (section 13 re-emits issue_4273_decided_people and private.issue_4962_send_reasons, first defined in 20290304004962, which that lane skips); re-sealed.
+export const BOOTSTRAP_SHA256 = "ec9ac7002cc0016e96a0607aed15849a20f52c80ebe79a183c6714ed4901b38d";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

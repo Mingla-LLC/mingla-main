@@ -680,4 +680,97 @@ BEGIN
     'T-PIN skipped keeps the largest count across passes; paced_at set once');
 END $t$;
 
+
+-- ── R  #4972 reach parity: the Blast reasons and the reach count skip what the send skips ──
+-- Lantern-Room-shaped fixture brand with three buyers: ann (hard bounce, Mingla-wide), cam
+-- (complaint, Mingla-wide), dee (clean). suppression_mode on: ann and cam are not allowed;
+-- ann reads 'undeliverable', cam reads 'unsubscribed' (I-HOST-NEVER-SEES-COMPLAINER).
+-- shadow and off: every row is exactly what it is with no suppression rows at all.
+-- FAILS-ON-REVERT: restoring 20290304004962's bodies fails R-ON (ann and cam allowed).
+INSERT INTO auth.users (id, email, created_at) VALUES ('49620000-0000-4000-9000-0000000009a1', 't4962-owner-r@mingla-fixture.org', now());
+INSERT INTO public.creator_accounts (id, email, created_at) VALUES ('49620000-0000-4000-9000-0000000009a1', 't4962-owner-r@mingla-fixture.org', now());
+INSERT INTO public.brands (id, account_id, name, slug, default_currency, payout_country, city, created_at) VALUES
+  ('49620000-0000-4000-9000-0000000009b1', '49620000-0000-4000-9000-0000000009a1', 'Lantern Room', 't4962-lantern-reach', 'GBP', 'GB', 'London', now() - interval '90 days');
+INSERT INTO public.events (id, brand_id, created_by, title, slug, event_type, status, visibility, timezone, theme) VALUES
+  ('49620000-0000-4000-9000-0000000009f1', '49620000-0000-4000-9000-0000000009b1', '49620000-0000-4000-9000-0000000009a1',
+   'Lantern Night', 't4962-lantern-night', 'event', 'scheduled', 'public', 'UTC', '{}'::jsonb);
+INSERT INTO public.orders (id, event_id, buyer_email, buyer_phone_e164, buyer_name, total_cents, currency, payment_status, source, created_at) VALUES
+  ('49620000-0000-4000-9000-0000000009c1', '49620000-0000-4000-9000-0000000009f1', 't4962-r-ann@gmail.com', NULL, 'Ann', 1000, 'GBP', 'paid', 'legacy', now() - interval '3 days'),
+  ('49620000-0000-4000-9000-0000000009c2', '49620000-0000-4000-9000-0000000009f1', 't4962-r-cam@gmail.com', NULL, 'Cam', 1000, 'GBP', 'paid', 'legacy', now() - interval '3 days'),
+  ('49620000-0000-4000-9000-0000000009c3', '49620000-0000-4000-9000-0000000009f1', 't4962-r-dee@gmail.com', NULL, 'Dee', 1000, 'GBP', 'paid', 'legacy', now() - interval '3 days');
+
+DO $r$
+DECLARE
+  v_brand uuid := '49620000-0000-4000-9000-0000000009b1';
+  v_owner uuid := '49620000-0000-4000-9000-0000000009a1';
+  v_base_dp jsonb; v_base_sr jsonb; v_dp jsonb; v_sr jsonb; v_mode text;
+BEGIN
+  -- Baseline: no suppression rows for these addresses (any mode reads the same).
+  PERFORM pg_temp.mode('suppression_mode', 'on');
+  SELECT jsonb_agg(to_jsonb(d) ORDER BY d.normalized_contact) INTO v_base_dp
+    FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d;
+  SELECT jsonb_agg(to_jsonb(r) ORDER BY r.channel, r.normalized_contact) INTO v_base_sr
+    FROM private.issue_4962_send_reasons(v_brand, v_owner, 'brand_buyers') r;
+  PERFORM pg_temp.ok(jsonb_array_length(v_base_dp) = 3
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_base_dp) e WHERE NOT (e->>'allowed')::boolean OR e->>'consent_reason' <> 'ok'),
+    'R-BASE three clean buyers are allowed and ok before any suppression');
+
+  INSERT INTO public.email_deliverability_suppressions (email_normalized, scope, reason, mode_at_write, source_brand_id) VALUES
+    ('t4962-r-ann@gmail.com', 'global', 'hard_bounce', 'on', '49620000-0000-4000-9000-0000000000b1'),
+    ('t4962-r-cam@gmail.com', 'global', 'complaint', 'on', '49620000-0000-4000-9000-0000000000b1');
+
+  -- on: what the send skips is not reachable, and says why.
+  PERFORM pg_temp.mode('suppression_mode', 'on');
+  PERFORM pg_temp.ok((SELECT NOT d.allowed AND d.consent_reason = 'undeliverable' AND d.reason = 'suppressed'
+                        FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d
+                       WHERE d.normalized_contact = 't4962-r-ann@gmail.com'),
+    'R-ON decided_people: a hard-bounced address is not allowed and reads undeliverable');
+  PERFORM pg_temp.ok((SELECT NOT d.allowed AND d.consent_reason = 'unsubscribed'
+                        FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d
+                       WHERE d.normalized_contact = 't4962-r-cam@gmail.com'),
+    'R-ON decided_people: a complainer is not allowed and reads unsubscribed (never complaint)');
+  PERFORM pg_temp.ok((SELECT d.allowed AND d.consent_reason = 'ok'
+                        FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d
+                       WHERE d.normalized_contact = 't4962-r-dee@gmail.com'),
+    'R-ON decided_people: a clean address is untouched');
+  PERFORM pg_temp.ok((SELECT count(*) FILTER (WHERE r.allowed) = 1
+                         AND bool_and(r.consent_reason = CASE r.normalized_contact
+                               WHEN 't4962-r-ann@gmail.com' THEN 'undeliverable'
+                               WHEN 't4962-r-cam@gmail.com' THEN 'unsubscribed' ELSE 'ok' END)
+                        FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email'),
+    'R-ON buyer_reasons (the Blast list) counts one reachable email and gives each skip its reason');
+  SELECT jsonb_agg(jsonb_build_array(d.person_key, d.normalized_contact, d.allowed, d.consent_reason) ORDER BY d.normalized_contact) INTO v_dp
+    FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d;
+  SELECT jsonb_agg(jsonb_build_array(r.person_key, r.normalized_contact, r.allowed, r.consent_reason) ORDER BY r.normalized_contact) INTO v_sr
+    FROM private.issue_4962_buyer_reasons(v_brand, v_owner) r WHERE r.channel = 'email';
+  PERFORM pg_temp.ok(v_dp = v_sr, 'R-ON the set-based reader still equals decided_people row for row');
+  PERFORM pg_temp.ok((SELECT count(*) FROM private.issue_4962_send_reasons(v_brand, v_owner, 'brand_buyers') r
+                       WHERE r.channel = 'sms' AND r.consent_reason = 'undeliverable') = 0,
+    'R-ON an email suppression never touches the SMS method');
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.mkt_email_deliverable_v1(v_brand,
+                        ARRAY['t4962-r-ann@gmail.com', 't4962-r-cam@gmail.com', 't4962-r-dee@gmail.com'])) = 2,
+    'R-ON the send guard skips exactly the two addresses the reach count excludes');
+
+  -- shadow and off: byte-for-byte the baseline.
+  FOREACH v_mode IN ARRAY ARRAY['shadow', 'off'] LOOP
+    PERFORM pg_temp.mode('suppression_mode', v_mode);
+    SELECT jsonb_agg(to_jsonb(d) ORDER BY d.normalized_contact) INTO v_dp
+      FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d;
+    SELECT jsonb_agg(to_jsonb(r) ORDER BY r.channel, r.normalized_contact) INTO v_sr
+      FROM private.issue_4962_send_reasons(v_brand, v_owner, 'brand_buyers') r;
+    PERFORM pg_temp.ok(v_dp = v_base_dp, format('R-%s decided_people is unchanged by suppression rows', upper(v_mode)));
+    PERFORM pg_temp.ok(v_sr = v_base_sr, format('R-%s send_reasons is unchanged by suppression rows', upper(v_mode)));
+  END LOOP;
+
+  -- A lifted suppression is reachable again in 'on'.
+  UPDATE public.email_deliverability_suppressions SET lifted_at = now(), lift_reason = 'mailbox fixed by the guest'
+   WHERE email_normalized = 't4962-r-ann@gmail.com';
+  PERFORM pg_temp.mode('suppression_mode', 'on');
+  PERFORM pg_temp.ok((SELECT d.allowed AND d.consent_reason = 'ok'
+                        FROM public.issue_4273_decided_people(v_owner, v_brand, '["brand_buyers"]'::jsonb, 'email') d
+                       WHERE d.normalized_contact = 't4962-r-ann@gmail.com'),
+    'R-LIFT a lifted suppression is reachable again');
+  PERFORM pg_temp.mode('suppression_mode', 'off');
+END $r$;
+
 ROLLBACK;

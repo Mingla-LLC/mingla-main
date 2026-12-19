@@ -107,6 +107,10 @@ export function buyerRowConsentLine(buyer: BuyerRowData): { text: string; tone: 
   const reasons = [buyer.consent.email_reason, buyer.consent.sms_reason].filter(
     (reason): reason is NonNullable<typeof reason> => reason !== undefined,
   );
+  // #4972 — the address bounced before, so the send skips it.
+  if (!buyer.consent.sms_marketing_ok && buyer.consent.email_reason === "undeliverable") {
+    return { text: "can't receive email", tone: "muted" };
+  }
   if (!buyer.consent.sms_marketing_ok && reasons.includes("withheld")) {
     return { text: "said no to marketing", tone: "muted" };
   }

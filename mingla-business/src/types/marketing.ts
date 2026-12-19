@@ -355,9 +355,10 @@ export type UnsubscribeChannel = MarketingChannel | "all";
 
 /**
  * #4962 — why one method can or cannot reach a person, from the send's own
- * verdict (issue_4273_decided_people.consent_reason).
+ * verdict (issue_4273_decided_people.consent_reason). #4972: "undeliverable" means the
+ * address bounced before and the send skips it ("can't receive email").
  */
-export type MarketingConsentReason = "ok" | "withheld" | "no_contact" | "unsubscribed";
+export type MarketingConsentReason = "ok" | "withheld" | "no_contact" | "unsubscribed" | "undeliverable";
 
 export interface BuyerConsentSummary {
   email_marketing_ok: boolean;

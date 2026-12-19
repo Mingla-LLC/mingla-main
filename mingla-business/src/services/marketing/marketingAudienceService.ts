@@ -118,7 +118,8 @@ function phoneKeysOf(raw: string | null | undefined): string[] {
 
 /** #4962 — the server's per-method reason; anything else reads as not decided. */
 export function toConsentReason(value: unknown): MarketingConsentReason | undefined {
-  return value === "ok" || value === "withheld" || value === "no_contact" || value === "unsubscribed"
+  return value === "ok" || value === "withheld" || value === "no_contact" || value === "unsubscribed" ||
+    value === "undeliverable"
     ? value
     : undefined;
 }
