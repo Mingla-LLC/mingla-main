@@ -241,8 +241,11 @@ export async function invokeWithRefresh() { return { data: null, error: null }; 
 import { renderToStaticMarkup } from "react-dom/server";
 import { EmailsListBody } from "../components/email/campaigns/EmailsListView.jsx";
 import { TextDetailBody } from "../components/email/campaigns/TextDetailPage.jsx";
+import { EmailBodyEditor } from "../components/email/EmailBodyEditor.jsx";
+import { ToastProvider } from "../context/ToastContext.jsx";
 export function list(props) { return renderToStaticMarkup(<EmailsListBody now={Date.parse("2026-12-19T12:00:00Z")} onFilter={() => {}} onQuery={() => {}} onRetry={() => {}} onOpen={() => {}} onWrite={() => {}} onPage={() => {}} {...props} />); }
 export function detail(props) { return renderToStaticMarkup(<TextDetailBody onBack={() => {}} onRetry={() => {}} {...props} />); }
+export function editor(props) { return renderToStaticMarkup(<ToastProvider><EmailBodyEditor value={[]} onChange={() => {}} tokens={[]} emptyDocument={() => []} {...props} /></ToastProvider>); }
 `;
   const out = await esbuild.build({
     stdin: { contents, resolveDir: HERE, sourcefile: "issue4959.harness.jsx", loader: "jsx" },
@@ -311,9 +314,9 @@ describe("#4959 rework: layout, idempotency, Send test, Export, Templates", () =
     assert.match(composer, /className=\{fromOpen \? "absolute left-0 top-full[^"]*" : "hidden"\}>\s*<FromSelect/);
     assert.doesNotMatch(read("components/email/FromSelect.jsx"), /#4959 rework/, "FromSelect.jsx is untouched");
   });
-  it("D2: header buttons never shrink; the draft status line hides below 1280", () => {
+  it("D2: header buttons never shrink; the draft status line hides below 1440", () => {
     assert.match(page, /id="email-header-actions" className="flex shrink-0 items-center justify-end whitespace-nowrap \[&_button\]:shrink-0"/);
-    assert.match(composer, /\$\{headerSlot \? "hidden min-\[1280px\]:block" : ""\}/);
+    assert.match(composer, /\$\{headerSlot \? "hidden min-\[1440px\]:block" : ""\}/);
     assert.equal((composer.match(/<Button className="shrink-0" variant="secondary" size="sm"/g) || []).length, 3);
     assert.match(page, /\[&_\[data-page-header=inline\]_h1\]:text-\[28px\]/, "the 28px title");
   });
@@ -372,5 +375,30 @@ describe("#4959 retest item 3: the send key survives a reload, per draft and mes
     assert.notEqual(sendKeyFor(session, "draft-1", msg, make), first, "after a successful create the next send is new");
     const broken = { getItem: () => { throw new Error("no storage"); }, setItem: () => { throw new Error("no storage"); } };
     assert.match(sendKeyFor(broken, null, msg, make), /^0{8}-/, "no storage still gives a key");
+  });
+});
+
+describe("#4959 retest items 1, 4, 5 (layout)", () => {
+  it("1: the tabs never shrink or scroll; header labels collapse to icons with tooltips below 1280, whole when shown", () => {
+    const page = read("pages/EmailPage.jsx");
+    const composer = read("components/email/EmailComposer.jsx");
+    assert.match(page, /<div className="shrink-0 \[&_\.admin-control-scroll\]:overflow-visible" data-email-tabs>\{tabs\}<\/div>/);
+    assert.doesNotMatch(page, /min-w-0 shrink \[&_nav\]:min-w-0/);
+    for (const label of ["Drafts", "Ready for review"]) assert.match(composer, new RegExp(`title="${label}" aria-label=`));
+    assert.equal((composer.match(/<span className=\{headerSlot \? "hidden min-\[1280px\]:inline" : ""\}>/g) || []).length, 3, "three labels hide whole below 1280, never cut");
+  });
+  it("4: the count line keeps one line; the words truncate with the full sentence as the tooltip; (why) stays whole", () => {
+    const row = read("components/email/AudienceRow.jsx");
+    const text = read("components/email/TextReachPopover.jsx");
+    assert.match(row, /min-\[1280px\]:flex-nowrap \[&>\*:not\(\[data-audience-summary\]\)\]:shrink-0" data-audience-row/);
+    assert.match(row, /<span className="min-w-0 truncate" title=\{`\$\{fmt\(state\.willReceive\)\} will receive · \$\{fmt\(state\.leftOut\)\} left out`\}>/);
+    assert.match(text, /<span className="min-w-0 truncate" title=\{\[line\.main, line\.extra, line\.held\]/);
+    assert.match(text, /className="shrink-0 whitespace-nowrap text-\[var\(--color-text-primary\)\] underline">\(why\)/);
+  });
+  it("5: the toolbar never scrolls sideways; every insert tool is also in the More menu", () => {
+    const html = h.editor({ imageUpload: () => {}, onPickBlogPost: () => {} });
+    assert.doesNotMatch(html, /overflow-x-auto/);
+    const menu = html.slice(html.indexOf("data-email-more-tools"));
+    for (const tool of ["Add image", "Add GIF", "Add divider", "Add blog post"]) assert.match(menu, new RegExp(`title="${tool}"`), tool);
   });
 });
