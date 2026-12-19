@@ -3,7 +3,11 @@
 // ?mode=push    Gmail's Pub/Sub push. The bearer is a Google-signed OIDC token: RS256 against
 //               Google's keys, issuer accounts.google.com, audience = ops_settings.gmail.push_audience,
 //               email = ops_settings.gmail.push_service_account (verified). Anything else: 401.
-//               Then history.list from the mailbox's history id; each new message is read
+//               #4943: then gmail_push_claim (one database call). Only the request that takes the mailbox's
+//               lease syncs; a notification during a sync, or during the back-off after a failure, only marks
+//               the mailbox pending and is acknowledged. The lease holder runs one more pass when pending was set
+//               meanwhile. Failures are kept on the mailbox (push_error, back-off) and retried by the scheduled
+//               run, never by Pub/Sub redelivery. The pass reads history.list from the mailbox's history id; each new message is read
 //               (metadata, the plain body and, #4847 M39, the cleaned HTML) and handed to gmail_ingest_message, which keeps only
 //               mail to or from an address on a card, and stops or pauses the card's sequences on a
 //               reply. Attachments are not kept (Q-5 open), only their names.
@@ -182,6 +186,7 @@ export function autoReplyHeaders(headers: Map<string, string>): Record<string, s
 
 export interface GmailDeps {
   isCron: (authorization: string | null) => Promise<boolean>;
+  /** ops_settings.gmail. Throws when it cannot be read (never answers {} for an error). */
   settings: () => Promise<
     {
       push_audience?: string | null;
@@ -197,6 +202,11 @@ export interface GmailDeps {
    * without it attachments stay names only, as before.
    */
   putObject?: (bucket: string, path: string, bytes: Uint8Array, mime: string) => Promise<boolean>;
+  /**
+   * #4943: keeps a push pass running after the response (EdgeRuntime.waitUntil). Without it the pass runs before
+   * the response, and the status says how it went.
+   */
+  background?: (p: Promise<unknown>) => void;
   fetcher?: typeof fetch;
   now?: () => number;
   log?: (line: string) => void;
@@ -210,7 +220,7 @@ async function gget(
   const res = await fetchWithTimeout(deps.fetcher ?? fetch, url, {
     headers: { authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Error(`gmail ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`gmail ${res.status}`), { status: res.status });
   return await res.json();
 }
 
@@ -301,6 +311,25 @@ export const RECENT_QUERY = "newer_than:2d";
 export const RECENT_MAX_PAGES = 2;
 
 /** #4847 M47: read the last two days of each mailbox; each mailbox's own result is kept on its sync state. */
+/** The recent window of one mailbox (newer_than:2d, at most RECENT_MAX_PAGES pages). Throws on any Gmail error. */
+async function recentPass(deps: GmailDeps, token: string, mailbox: string): Promise<number> {
+  let logged = 0;
+  let page: string | null = null;
+  let pages = 0;
+  do {
+    const q = new URLSearchParams({ q: RECENT_QUERY, maxResults: "100" });
+    if (page) q.set("pageToken", page);
+    const list = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages?${q}`) as {
+      messages?: { id: string }[];
+      nextPageToken?: string;
+    };
+    logged += await ingestIds(deps, token, mailbox, [...new Set((list.messages ?? []).map((m) => m.id))]);
+    page = list.nextPageToken ?? null;
+    pages++;
+  } while (page && pages < RECENT_MAX_PAGES);
+  return logged;
+}
+
 export async function syncRecent(
   deps: GmailDeps,
   mailboxes: string[],
@@ -310,19 +339,7 @@ export async function syncRecent(
     const token = await deps.token(mailbox);
     if (!token) return { mailboxes: done, logged, failed, keys_missing: true };
     try {
-      let page: string | null = null;
-      let pages = 0;
-      do {
-        const q = new URLSearchParams({ q: RECENT_QUERY, maxResults: "100" });
-        if (page) q.set("pageToken", page);
-        const list = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages?${q}`) as {
-          messages?: { id: string }[];
-          nextPageToken?: string;
-        };
-        logged += await ingestIds(deps, token, mailbox, [...new Set((list.messages ?? []).map((m) => m.id))]);
-        page = list.nextPageToken ?? null;
-        pages++;
-      } while (page && pages < RECENT_MAX_PAGES);
+      logged += await recentPass(deps, token, mailbox);
       await deps.rpc("gmail_sync_state_set", { p_mailbox: mailbox, p_patch: {} }); // last_ok_at = now, last_error cleared
       done++;
     } catch (e) {
@@ -334,6 +351,168 @@ export async function syncRecent(
     }
   }
   return { mailboxes: done, logged, failed, keys_missing: false };
+}
+
+const errText = (e: unknown): string => String((e as Error)?.message ?? e).slice(0, 200);
+
+/** #4943: gmail_push_claim's answer. */
+export type PushClaim = {
+  state?: "off" | "queued" | "backoff" | "run";
+  token?: string;
+  history_id?: string | null;
+  retry_at?: string | null;
+};
+
+/** #4943: one push pass stops starting new history pages after this long; the rest is left pending. */
+export const PUSH_PASS_BUDGET_MS = 60_000;
+/** #4943: history records per page (each new message is one Gmail read and one ingest call). */
+export const HISTORY_PAGE_SIZE = 50;
+
+const bigger = (a: string | null, b: string): string =>
+  a === null || BigInt(b) > BigInt(a) ? b : a;
+
+/**
+ * #4943: one pass over a mailbox's Gmail history from `start`. Returns the history id it covered and whether it
+ * stopped at the time budget with pages left. With no start (a mailbox never watched) or an expired one (Gmail 404),
+ * it takes the mailbox's current history id and reads the recent window (newer_than:2d), which the 5-minute scheduled
+ * run also reads, so nothing between is skipped. Any other Gmail error is thrown.
+ */
+export async function historyPass(
+  deps: GmailDeps,
+  token: string,
+  mailbox: string,
+  start: string | null,
+  deadline: number,
+): Promise<{ history: string | null; more: boolean; logged: number; reset: boolean }> {
+  const base = `${GMAIL}/${encodeURIComponent(mailbox)}`;
+  const restart = async () => {
+    const profile = await gget(deps, token, `${base}/profile`) as { historyId?: string | number };
+    const current = String(profile.historyId ?? "");
+    if (!/^[0-9]{1,30}$/.test(current)) throw new Error("gmail profile: no history id");
+    const logged = await recentPass(deps, token, mailbox);
+    return { history: current, more: false, logged, reset: true };
+  };
+  if (!start || !/^[0-9]{1,30}$/.test(start)) return await restart();
+  let covered: string | null = null;
+  let logged = 0;
+  let page: string | null = null;
+  do {
+    const q = new URLSearchParams({
+      startHistoryId: start,
+      historyTypes: "messageAdded",
+      maxResults: String(HISTORY_PAGE_SIZE),
+    });
+    if (page) q.set("pageToken", page);
+    let h: {
+      history?: { id?: string; messagesAdded?: { message: { id: string } }[] }[];
+      historyId?: string;
+      nextPageToken?: string;
+    };
+    try {
+      h = await gget(deps, token, `${base}/history?${q}`) as typeof h;
+    } catch (e) {
+      // Gmail answers 404 when startHistoryId is older than the history it keeps.
+      if ((e as { status?: number }).status === 404 && page === null) {
+        (deps.log ?? console.log)("[gmail-sync] push: history id expired; restarted from the current one");
+        return await restart();
+      }
+      throw e;
+    }
+    const records = h.history ?? [];
+    const ids = records.flatMap((x) => (x.messagesAdded ?? []).map((a) => a.message.id));
+    logged += await ingestIds(deps, token, mailbox, [...new Set(ids)]);
+    for (const r of records) {
+      if (r.id && /^[0-9]{1,30}$/.test(String(r.id))) covered = bigger(covered, String(r.id));
+    }
+    page = h.nextPageToken ?? null;
+    if (!page && covered === null && h.historyId && /^[0-9]{1,30}$/.test(String(h.historyId))) {
+      // Nothing new since start: everything up to Gmail's current id is covered.
+      covered = String(h.historyId);
+    }
+    if (page && (deps.now?.() ?? Date.now()) >= deadline) return { history: covered, more: true, logged, reset: false };
+  } while (page);
+  return { history: covered, more: false, logged, reset: false };
+}
+
+/**
+ * #4943: the lease holder's loop. Runs one pass, reports it with gmail_push_finish, and runs exactly one more pass
+ * when a notification arrived meanwhile ('again'). A Gmail failure is recorded (push_error, backoff, still pending)
+ * and returned; it is never thrown to Pub/Sub.
+ */
+export async function runPush(
+  deps: GmailDeps,
+  mailbox: string,
+  leaseToken: string,
+  startHistory: string | null,
+): Promise<{ passes: number; logged: number; error?: string; retry_at?: string | null; finish_failed?: boolean }> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const now = () => deps.now?.() ?? Date.now();
+  const deadline = now() + PUSH_PASS_BUDGET_MS;
+  let start = startHistory, passes = 0, logged = 0;
+  let gtoken: string | null = null, tokenError: string | null = null;
+  try {
+    gtoken = await deps.token(mailbox);
+    if (!gtoken) tokenError = "keys_missing";
+  } catch (e) {
+    tokenError = `token: ${errText(e)}`;
+  }
+  for (;;) {
+    passes++;
+    let res: { history: string | null; more: boolean; logged: number } | null = null;
+    let error = tokenError;
+    if (!error && gtoken) {
+      try {
+        res = await historyPass(deps, gtoken, mailbox, start, deadline);
+        logged += res.logged;
+      } catch (e) {
+        error = errText(e);
+      }
+    }
+    const fin = await deps.rpc("gmail_push_finish", {
+      p_mailbox: mailbox,
+      p_token: leaseToken,
+      p_history_id: res?.history ?? null,
+      p_error: error,
+      p_more: !error && (res?.more === true || now() >= deadline),
+    });
+    if (fin.error) {
+      log(`[gmail-sync] push: finish failed: ${String(fin.error.message ?? "").slice(0, 120)}`);
+      return { passes, logged, finish_failed: true };
+    }
+    const f = (fin.data ?? {}) as { state?: string; history_id?: string | null; retry_at?: string | null; failures?: number };
+    if (error) {
+      log(`[gmail-sync] push failed for a mailbox (${f.failures ?? "?"} in a row, retry at ${f.retry_at ?? "?"}): ${error}`);
+      return { passes, logged, error: error === "keys_missing" ? "keys_missing" : error, retry_at: f.retry_at ?? null };
+    }
+    if (f.state === "again") {
+      start = f.history_id ?? res?.history ?? start;
+      continue;
+    }
+    if (f.state === "lost") log("[gmail-sync] push: lease lost before the pass finished; its result was not saved");
+    return { passes, logged };
+  }
+}
+
+/** #4943: the scheduled run takes over every mailbox with push work owed (pending, or a pass that died). */
+export async function sweepPush(
+  deps: GmailDeps,
+  boxes: { mailbox: string; push_pending?: boolean | null; push_lease_token?: string | null }[],
+): Promise<{ claimed: number; failed: number }> {
+  let claimed = 0, failed = 0;
+  for (const b of boxes.filter((x) => x.push_pending === true || !!x.push_lease_token)) {
+    const claim = await deps.rpc("gmail_push_claim", { p_mailbox: b.mailbox });
+    if (claim.error) {
+      failed++;
+      (deps.log ?? console.log)(`[gmail-sync] sweep: claim failed: ${String(claim.error.message ?? "").slice(0, 120)}`);
+      continue;
+    }
+    const c = (claim.data ?? {}) as PushClaim;
+    if (c.state !== "run" || !c.token) continue;
+    claimed++;
+    const r = await runPush(deps, b.mailbox, c.token, c.history_id ?? null);
+    if (r.error || r.finish_failed) failed++;
+  }
+  return { claimed, failed };
 }
 
 export async function handleGmail(
@@ -348,7 +527,15 @@ export async function handleGmail(
   const auth = req.headers.get("authorization") ?? "";
 
   if (mode === "push") {
-    const s = await deps.settings();
+    // #4943: settings are read once per invocation (index.ts caches them per isolate). A failed read is a real
+    // failure (503, logged), never mistaken for "not set up".
+    let s: Awaited<ReturnType<GmailDeps["settings"]>>;
+    try {
+      s = await deps.settings();
+    } catch (e) {
+      log(`[gmail-sync] push: settings unreadable: ${errText(e)}`);
+      return json(503, { ok: false, code: "settings_unavailable", message: "Gmail settings could not be read." });
+    }
     if (!s.push_audience || !s.push_service_account) {
       return json(503, {
         ok: false,
@@ -386,59 +573,41 @@ export async function handleGmail(
       });
     }
     const mailbox = String(note.emailAddress ?? "").toLowerCase();
-    const boxes = (await deps.rpc("gmail_sync_mailboxes", {})).data as {
-      mailbox: string;
-      history_id: string | null;
-    }[] ?? [];
-    const box = boxes.find((b) => b.mailbox === mailbox);
-    if (!box) return json(200, { ok: true, ignored: "mailbox_off" }); // ack so Pub/Sub stops retrying
-    const token = await deps.token(mailbox);
-    if (!token) return workspaceKeyMissing();
-    try {
-      let logged = 0;
-      if (box.history_id) {
-        let page: string | null = null;
-        do {
-          const q = new URLSearchParams({
-            startHistoryId: box.history_id,
-            historyTypes: "messageAdded",
-          });
-          if (page) q.set("pageToken", page);
-          const h = await gget(
-            deps,
-            token,
-            `${GMAIL}/${encodeURIComponent(mailbox)}/history?${q}`,
-          ) as {
-            history?: { messagesAdded?: { message: { id: string } }[] }[];
-            nextPageToken?: string;
-          };
-          const ids = (h.history ?? []).flatMap((x) =>
-            (x.messagesAdded ?? []).map((a) => a.message.id)
-          );
-          logged += await ingestIds(deps, token, mailbox, [...new Set(ids)]);
-          page = h.nextPageToken ?? null;
-        } while (page);
-      }
-      await deps.rpc("gmail_sync_state_set", {
-        p_mailbox: mailbox,
-        p_patch: { history_id: String(note.historyId ?? box.history_id ?? "") },
-      });
-      return json(200, { ok: true, logged });
-    } catch (e) {
-      const msg = String((e as Error).message ?? e).slice(0, 200);
-      await deps.rpc("gmail_sync_state_set", {
-        p_mailbox: mailbox,
-        p_patch: { error: msg },
-      });
-      log(`[gmail-sync] push failed for a mailbox: ${msg}`);
-      return json(500, {
-        ok: false,
-        code: "sync_failed",
-        message: "Sync failed; Pub/Sub will retry.",
-      });
+    // #4943: one database call records the notification. Either this request takes the mailbox's sync lease, or
+    // the mailbox is marked pending for the pass already running (or for the scheduled retry after a failure).
+    // Both are durable, so the notification is acknowledged (2xx) and Pub/Sub never delivers it again.
+    const claim = await deps.rpc("gmail_push_claim", { p_mailbox: mailbox });
+    if (claim.error) {
+      log(`[gmail-sync] push: claim failed: ${String(claim.error.message ?? "").slice(0, 120)}`);
+      return json(503, { ok: false, code: "claim_failed", message: "Could not record the notification; Pub/Sub will retry." });
     }
+    const c = (claim.data ?? {}) as PushClaim;
+    if (c.state === "off") return json(200, { ok: true, ignored: "mailbox_off" });
+    if (c.state === "queued") return json(200, { ok: true, queued: true });
+    if (c.state === "backoff") return json(200, { ok: true, queued: true, retry_at: c.retry_at ?? null });
+    if (c.state !== "run" || !c.token) {
+      log(`[gmail-sync] push: unexpected claim answer: ${JSON.stringify(c).slice(0, 120)}`);
+      return json(503, { ok: false, code: "claim_failed", message: "Could not record the notification; Pub/Sub will retry." });
+    }
+    if (deps.background) {
+      // Answer Pub/Sub inside its acknowledgement deadline; the pass's outcome is kept on the mailbox either way
+      // (a lease that is never finished expires and the scheduled run takes the mailbox over).
+      deps.background(runPush(deps, mailbox, c.token, c.history_id ?? null).catch((e) => {
+        log(`[gmail-sync] push: background pass threw: ${errText(e)}`);
+      }));
+      return json(200, { ok: true, running: true });
+    }
+    const r = await runPush(deps, mailbox, c.token, c.history_id ?? null);
+    if (r.finish_failed) {
+      // The lease stays until it expires; the scheduled run then takes the mailbox over. Pub/Sub may retry too.
+      return json(503, { ok: false, code: "finish_failed", message: "Could not save the sync result." });
+    }
+    if (r.error) {
+      // Recorded on the mailbox (push_error, retry time); the scheduled run retries it. Acknowledged on purpose.
+      return json(202, { ok: false, code: r.error === "keys_missing" ? "keys_missing" : "sync_failed", retry_at: r.retry_at ?? null });
+    }
+    return json(200, { ok: true, logged: r.logged, passes: r.passes });
   }
-
   if (!(await deps.isCron(auth))) {
     return json(401, {
       ok: false,
@@ -451,9 +620,18 @@ export async function handleGmail(
     backfill_from: string | null;
     backfill_cursor: string | null;
     backfill_done_at: string | null;
+    history_id?: string | null;
+    push_pending?: boolean | null;
+    push_lease_token?: string | null;
   }[] ?? [];
   if (mode === "renew") {
-    const s = await deps.settings();
+    let s: Awaited<ReturnType<GmailDeps["settings"]>>;
+    try {
+      s = await deps.settings();
+    } catch (e) {
+      log(`[gmail-sync] renew: settings unreadable: ${errText(e)}`);
+      return json(503, { ok: false, code: "settings_unavailable", message: "Gmail settings could not be read." });
+    }
     if (!s.topic) {
       return json(503, {
         ok: false,
@@ -492,7 +670,9 @@ export async function handleGmail(
       await deps.rpc("gmail_sync_state_set", {
         p_mailbox: b.mailbox,
         p_patch: {
-          ...(w.historyId ? { history_id: String(w.historyId) } : {}),
+          // #4943: only a mailbox with no history id takes the watch's. Moving an existing one forward here would
+          // skip history the push pass has not read yet.
+          ...(w.historyId && !b.history_id ? { history_id: String(w.historyId) } : {}),
           watch_expires_at: w.expiration
             ? new Date(Number(w.expiration)).toISOString()
             : null,
@@ -505,7 +685,8 @@ export async function handleGmail(
   if (mode === "recent") {
     const r = await syncRecent(deps, boxes.map((b) => b.mailbox));
     if (r.keys_missing) return workspaceKeyMissing();
-    return json(200, { ok: true, ...r });
+    const push = await sweepPush(deps, boxes);
+    return json(200, { ok: true, ...r, push });
   }
   if (mode === "backfill") {
     let pages = 0, logged = 0;
@@ -547,7 +728,8 @@ export async function handleGmail(
         });
       }
     }
-    return json(200, { ok: true, pages, logged, recent });
+    const push = await sweepPush(deps, boxes);
+    return json(200, { ok: true, pages, logged, recent, push });
   }
   return json(400, {
     ok: false,

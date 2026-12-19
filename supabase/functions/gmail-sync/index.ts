@@ -11,6 +11,10 @@ import { delegatedToken, GOOGLE_CERTS, handleGmail } from "./handler.ts";
 let certs: { at: number; keys: (JsonWebKey & { kid?: string })[] } | null =
   null;
 const tokens = new Map<string, { at: number; token: string }>();
+const SETTINGS_TTL_MS = 60_000;
+const edgeRuntime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+const waitUntil = typeof edgeRuntime?.waitUntil === "function" ? edgeRuntime.waitUntil.bind(edgeRuntime) : null;
+let settingsCache: { at: number; value: Record<string, string | null> } | null = null;
 
 export async function handler(req: Request): Promise<Response> {
   const service = createClient(
@@ -22,12 +26,18 @@ export async function handler(req: Request): Promise<Response> {
   );
   return await handleGmail(req, {
     isCron: (a) => isAuthorizedCronCaller(a),
+    // #4943: ops_settings.gmail is read at most once a minute per isolate, and a failed read throws (the handler
+    // answers 503 settings_unavailable) instead of looking like "not set up". Only a successful read is cached.
     settings: async () => {
-      const { data } = await service.from("ops_settings").select("value").eq(
+      if (settingsCache && Date.now() - settingsCache.at < SETTINGS_TTL_MS) return settingsCache.value;
+      const { data, error } = await service.from("ops_settings").select("value").eq(
         "key",
         "gmail",
       ).maybeSingle();
-      return (data?.value ?? {}) as Record<string, string | null>;
+      if (error) throw new Error(`ops_settings: ${String(error.message ?? "").slice(0, 120)}`);
+      const value = (data?.value ?? {}) as Record<string, string | null>;
+      settingsCache = { at: Date.now(), value };
+      return value;
     },
     jwks: async () => {
       if (!certs || Date.now() - certs.at > 3_600_000) {
@@ -42,6 +52,8 @@ export async function handler(req: Request): Promise<Response> {
       return { keys: certs.keys };
     },
     rpc: async (name, args) => await service.rpc(name, args),
+    // #4943: Pub/Sub's acknowledgement deadline is short; on the edge runtime the pass continues after the 200.
+    background: waitUntil ? (p) => waitUntil(p) : undefined,
     // #4847 B2: a reply attachment on a card with an open setup request goes into the host library (To sort).
     putObject: async (bucket, path, bytes, mime) => {
       const { error } = await service.storage.from(bucket).upload(path, bytes, { contentType: mime, upsert: false });
