@@ -386,6 +386,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const [moreOpen, setMoreOpen] = useState(false);
   // #4959 §5.1: below 1280 wide the preview is a drawer opened from the footer.
   const [previewOpen, setPreviewOpen] = useState(false);
+  // #4959 D5: one key per reviewed text send; a double click or a retried request returns the same campaign.
+  const [sendKey, setSendKey] = useState(null);
   const subjectRef = useRef(null);
   const bodyEditorRef = useRef(null);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -1142,6 +1144,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       }
       if (!(await refreshTextEstimate())) return;
       setTextTicked(false);
+      setSendKey(crypto.randomUUID());
       setReviewOpen(true);
       return;
     }
@@ -1181,6 +1184,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     }
     setCountTicked(false);
     setTextTicked(false);
+    setSendKey(crypto.randomUUID());
     setReviewOpen(true);
   }
 
@@ -1212,6 +1216,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       const result = await callEdgeFunction({
         action: "create_campaign",
         channel,
+        clientKey: sendKey,
         audience,
         textBody: textBody.trim(),
         textOnlyWithoutEmail: channel === "both" && textOnlyWithoutEmail,

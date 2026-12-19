@@ -50,7 +50,8 @@ ALTER TABLE public.admin_email_log
   ADD COLUMN IF NOT EXISTS text_encoding text NULL,
   ADD COLUMN IF NOT EXISTS pair_id uuid NULL,
   ADD COLUMN IF NOT EXISTS cost_estimate jsonb NULL,
-  ADD COLUMN IF NOT EXISTS held_count integer NOT NULL DEFAULT 0;
+  ADD COLUMN IF NOT EXISTS held_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS client_key text NULL;
 
 ALTER TABLE public.admin_email_log DROP CONSTRAINT IF EXISTS admin_email_log_channel_check;
 ALTER TABLE public.admin_email_log ADD CONSTRAINT admin_email_log_channel_check
@@ -70,6 +71,11 @@ ALTER TABLE public.admin_email_log DROP CONSTRAINT IF EXISTS admin_email_log_cos
 ALTER TABLE public.admin_email_log ADD CONSTRAINT admin_email_log_cost_estimate_check
   CHECK (cost_estimate IS NULL OR jsonb_typeof(cost_estimate) = 'object');
 
+ALTER TABLE public.admin_email_log DROP CONSTRAINT IF EXISTS admin_email_log_client_key_check;
+ALTER TABLE public.admin_email_log ADD CONSTRAINT admin_email_log_client_key_check
+  CHECK (client_key IS NULL OR client_key ~ '^[A-Za-z0-9-]{8,100}$');
+-- One campaign per client key (D5): a repeated create returns the first campaign.
+CREATE UNIQUE INDEX IF NOT EXISTS admin_email_log_client_key_unique ON public.admin_email_log (client_key) WHERE client_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_admin_email_log_pair ON public.admin_email_log (pair_id) WHERE pair_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_admin_email_log_channel_due ON public.admin_email_log (channel, status, scheduled_for, created_at);
 
@@ -79,6 +85,8 @@ COMMENT ON COLUMN public.admin_email_log.text_body IS
   '#4959: the text as reviewed, without the opt-out line (added per person at send). Starts with "Mingla:".';
 COMMENT ON COLUMN public.admin_email_log.pair_id IS
   '#4959: shared by the email and the text created together ("Both").';
+COMMENT ON COLUMN public.admin_email_log.client_key IS
+  '#4959: the composer''s key for one reviewed send; a replayed create with the same key returns this campaign.';
 COMMENT ON COLUMN public.admin_email_log.cost_estimate IS
   '#4959: the reviewed estimate {"subtotals":[{"currency","minor"}],"usd_minor","quoted_at"}.';
 
@@ -269,7 +277,17 @@ DECLARE
   v_count integer;
   v_held integer;
   v_status text := COALESCE(p_campaign ->> 'status', 'queued');
+  v_key text := NULLIF(p_campaign ->> 'client_key', '');
+  v_existing public.admin_email_log;
 BEGIN
+  -- D5: the same client key twice is the same campaign (a double click, a retried request): return the first.
+  IF v_key IS NOT NULL THEN
+    SELECT * INTO v_existing FROM public.admin_email_log WHERE client_key = v_key;
+    IF FOUND THEN
+      RETURN jsonb_build_object('id', v_existing.id, 'status', v_existing.status, 'recipient_count', v_existing.recipient_count,
+                                'held', v_existing.held_count, 'pair_id', v_existing.pair_id, 'replayed', true);
+    END IF;
+  END IF;
   IF p_campaign IS NULL OR jsonb_typeof(p_campaign) <> 'object' THEN
     RAISE EXCEPTION 'text_campaign_invalid' USING ERRCODE = '22023';
   END IF;
@@ -284,7 +302,8 @@ BEGIN
     channel, subject, body, text_body, text_max_segments, text_encoding, pair_id, cost_estimate,
     recipient_type, segment_filter, audience, audience_id, audience_revision, list_revisions,
     recipient_count, matched_count, goal_reached_count, skipped_count, no_contact_count, duplicate_count,
-    no_consent_count, internal_excluded_count, held_count, status, scheduled_for, timezone, sent_by, from_name, from_email
+    no_consent_count, internal_excluded_count, held_count, status, scheduled_for, timezone, sent_by, from_name, from_email,
+    client_key
   ) VALUES (
     'text',
     left(COALESCE(p_campaign ->> 'text_body', ''), 70),
@@ -314,7 +333,8 @@ BEGIN
     COALESCE(NULLIF(p_campaign ->> 'timezone', ''), 'UTC'),
     NULLIF(p_campaign ->> 'sent_by', '')::uuid,
     'Mingla',
-    NULL
+    NULL,
+    v_key
   )
   RETURNING id INTO v_id;
 
@@ -340,7 +360,18 @@ BEGIN
   SELECT count(*) INTO v_held FROM public.admin_text_recipient_deliveries WHERE campaign_id = v_id AND status = 'held';
   UPDATE public.admin_email_log SET held_count = v_held WHERE id = v_id;
 
-  RETURN jsonb_build_object('id', v_id, 'status', v_status, 'recipient_count', v_count, 'held', v_held);
+  RETURN jsonb_build_object('id', v_id, 'status', v_status, 'recipient_count', v_count, 'held', v_held,
+                            'pair_id', NULLIF(p_campaign ->> 'pair_id', ''), 'replayed', false);
+EXCEPTION WHEN unique_violation THEN
+  -- Two requests with one key at the same moment: the loser rolls back and gets the winner's campaign.
+  IF v_key IS NOT NULL THEN
+    SELECT * INTO v_existing FROM public.admin_email_log WHERE client_key = v_key;
+    IF FOUND THEN
+      RETURN jsonb_build_object('id', v_existing.id, 'status', v_existing.status, 'recipient_count', v_existing.recipient_count,
+                                'held', v_existing.held_count, 'pair_id', v_existing.pair_id, 'replayed', true);
+    END IF;
+  END IF;
+  RAISE;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.admin_text_campaign_create(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
