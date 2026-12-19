@@ -7,7 +7,8 @@
 --   B. 4 places where one original photo cannot be decoded (no thumb can exist): that URL leaves
 --      stored_photo_urls (the file stays in storage) and the ready flag is set, because every remaining
 --      bucket photo has its thumb (checked below).
---   C. Place e53a17e8 (20 Host brand-cover images, not in the bucket) is NOT changed: see the issue.
+--   C. Place e53a17e8 (20 Host brand-cover images) is NOT changed: brand_covers images are thumbed by the
+--      function now, and the monitor lists the place until they are.
 
 CREATE TABLE IF NOT EXISTS public.issue_4943_thumb_fix_log (
   place_id   uuid NOT NULL,
@@ -25,7 +26,7 @@ WITH a AS (
     FROM public.place_pool p
    WHERE p.is_servable
      AND NOT EXISTS (SELECT 1 FROM unnest(COALESCE(p.stored_photo_urls, '{}'::text[])) u
-                      WHERE btrim(u) <> '' AND u <> '__backfill_failed__')
+                      WHERE u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%')
 ), logged AS (
   INSERT INTO public.issue_4943_thumb_fix_log (place_id, action, old_servable, old_urls)
   SELECT id, 'unserve_no_real_photo', is_servable, stored_photo_urls FROM a RETURNING place_id

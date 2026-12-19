@@ -18,6 +18,11 @@ describe("getPlacePhotoThumbUrl", () => {
   it("query string and fragment are preserved", () => {
     expect(getPlacePhotoThumbUrl(`${BASE}/p/1.jpg?v=3#x`)).toEqual(`${BASE}/p/1_thumb.jpg?v=3#x`);
   });
+  it("brand_covers images are thumbed the same way", () => {
+    expect(
+      getPlacePhotoThumbUrl("https://abc.supabase.co/storage/v1/object/public/brand_covers/b1/gallery/x.png?v=1"),
+    ).toEqual("https://abc.supabase.co/storage/v1/object/public/brand_covers/b1/gallery/x_thumb.jpg?v=1");
+  });
   it("non-bucket URLs are left alone", () => {
     expect(getPlacePhotoThumbUrl("https://images.unsplash.com/photo-1.jpg")).toEqual(null);
     expect(getPlacePhotoThumbUrl("https://places.googleapis.com/v1/x/media")).toEqual(null);
@@ -39,7 +44,7 @@ describe("getPlacePhotoThumbUrl", () => {
 describe("resolvePlacePhotoThumbSource", () => {
   it("bucket URL: thumb first, original as the single fallback", () => {
     const s = resolvePlacePhotoThumbSource(`${BASE}/p/0.jpg`);
-    expect(s).toEqual({ uri: `${BASE}/p/0_thumb.jpg`, fallbackUri: `${BASE}/p/0.jpg` });
+    expect(s).toEqual({ uri: `${BASE}/p/0_thumb.jpg` });
   });
   it("non-bucket URL and marker pass through with no fallback", () => {
     expect(resolvePlacePhotoThumbSource("https://x.test/a.jpg")).toEqual({ uri: "https://x.test/a.jpg" });

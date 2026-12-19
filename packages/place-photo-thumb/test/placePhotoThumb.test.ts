@@ -20,6 +20,12 @@ describe("getPlacePhotoThumbUrl", () => {
   test("query string and fragment are preserved", () => {
     assert.equal(getPlacePhotoThumbUrl(`${BASE}/p/1.jpg?v=3#x`), `${BASE}/p/1_thumb.jpg?v=3#x`);
   });
+  test("brand_covers images are thumbed the same way", () => {
+    assert.equal(
+      getPlacePhotoThumbUrl("https://abc.supabase.co/storage/v1/object/public/brand_covers/b1/gallery/x.png?v=1"),
+      "https://abc.supabase.co/storage/v1/object/public/brand_covers/b1/gallery/x_thumb.jpg?v=1",
+    );
+  });
   test("non-bucket URLs are left alone", () => {
     assert.equal(getPlacePhotoThumbUrl("https://images.unsplash.com/photo-1.jpg"), null);
     assert.equal(getPlacePhotoThumbUrl("https://places.googleapis.com/v1/x/media"), null);
@@ -41,7 +47,7 @@ describe("getPlacePhotoThumbUrl", () => {
 describe("resolvePlacePhotoThumbSource", () => {
   test("bucket URL: thumb first, original as the single fallback", () => {
     const s = resolvePlacePhotoThumbSource(`${BASE}/p/0.jpg`);
-    assert.deepEqual(s, { uri: `${BASE}/p/0_thumb.jpg`, fallbackUri: `${BASE}/p/0.jpg` });
+    assert.deepEqual(s, { uri: `${BASE}/p/0_thumb.jpg` });
   });
   test("non-bucket URL and marker pass through with no fallback", () => {
     assert.deepEqual(resolvePlacePhotoThumbSource("https://x.test/a.jpg"), { uri: "https://x.test/a.jpg" });

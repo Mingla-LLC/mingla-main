@@ -249,7 +249,7 @@ export function PlaceGallery({
   );
 }
 
-/** A thumbnail: the existing `_thumb.jpg` first (never an image transform), then the original. */
+/** A thumbnail: the existing `_thumb.jpg` first (never an image transform), only. */
 function GalleryThumb({
   uri,
   isVideo,
@@ -264,8 +264,7 @@ function GalleryThumb({
   onPress: () => void;
 }): React.ReactElement {
   const source = React.useMemo(() => (isVideo ? null : resolvePlacePhotoThumbSource(uri)), [isVideo, uri]);
-  const [useOriginal, setUseOriginal] = React.useState(false);
-  const shown = source === null ? null : useOriginal ? source.fallbackUri ?? source.uri : source.uri;
+  const shown = source === null ? null : source.uri;
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -280,9 +279,6 @@ function GalleryThumb({
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           cachePolicy="disk"
-          onError={() => {
-            if (!useOriginal && source?.fallbackUri) setUseOriginal(true);
-          }}
         />
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.thumbVideo]} />

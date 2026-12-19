@@ -20,12 +20,8 @@
  *      production saved cards point off-bucket, and a naive `.jpg` ->
  *      `_thumb.jpg` swap would render broken images for every one of them.
  *
- *   2. Coverage is NOT universal (~40 000 places have thumbs; `place_pool` has
- *      88 367 active rows). A thumb URL is therefore only ever an OPTIMISTIC
- *      first choice — callers MUST keep the original as a fallback. That is
- *      what `resolvePlacePhotoThumbSource` returns and what
- *      `ImageWithFallback`'s `fallbackUri` prop consumes. A silently broken
- *      image is a worse regression than a slow one.
+ *   2. (#4943) Coverage IS universal for anything served: the database gate keeps a place
+ *      un-served until every bucket photo has its thumb, so there is no second request.
  *
  *   3. This must NOT use Supabase's `/render/image/` transformation endpoint.
  *      That is a billed add-on whose included quota is 100 origin images per
@@ -41,6 +37,11 @@
 
 /** The only URL shape this module will ever rewrite. */
 export const PLACE_PHOTOS_PUBLIC_PREFIX = "/storage/v1/object/public/place-photos/";
+
+/** #4943: Host brand images in `brand_covers` are thumbed the same way, beside the original. */
+export const BRAND_COVERS_PUBLIC_PREFIX = "/storage/v1/object/public/brand_covers/";
+
+const THUMBED_PREFIXES = [PLACE_PHOTOS_PUBLIC_PREFIX, BRAND_COVERS_PUBLIC_PREFIX];
 
 /** Suffix the backfill writer appends in place of the original extension. */
 export const PLACE_PHOTO_THUMB_SUFFIX = "_thumb.jpg";
@@ -60,11 +61,12 @@ export function getPlacePhotoThumbUrl(url: string | null | undefined): string | 
   const trimmed = url.trim();
   if (trimmed.length === 0) return null;
 
-  const prefixIndex = trimmed.indexOf(PLACE_PHOTOS_PUBLIC_PREFIX);
-  if (prefixIndex < 0) return null;
+  const prefix = THUMBED_PREFIXES.find((p) => trimmed.indexOf(p) >= 0);
+  if (prefix === undefined) return null;
+  const prefixIndex = trimmed.indexOf(prefix);
 
-  const head = trimmed.slice(0, prefixIndex + PLACE_PHOTOS_PUBLIC_PREFIX.length);
-  const remainder = trimmed.slice(prefixIndex + PLACE_PHOTOS_PUBLIC_PREFIX.length);
+  const head = trimmed.slice(0, prefixIndex + prefix.length);
+  const remainder = trimmed.slice(prefixIndex + prefix.length);
 
   // Split off ?query / #fragment so they survive the rewrite untouched.
   const queryIndex = remainder.search(/[?#]/);
@@ -93,13 +95,11 @@ export function getPlacePhotoThumbUrl(url: string | null | undefined): string | 
 /**
  * What a small (thumbnail-sized) image should actually request.
  *
- * `uri` is what to try first; `fallbackUri` is what to retry with if `uri`
- * fails to load. `fallbackUri` is only present when `uri` is a derived thumb,
+ * `uri` is the only request made. It is the derived thumb for our bucket photos,
  * so a pass-through URL never pays for a second attempt.
  */
 export interface PlacePhotoThumbSource {
   uri: string;
-  fallbackUri?: string;
 }
 
 /**
@@ -125,7 +125,7 @@ export function resolvePlacePhotoThumbSource(
     return { uri: trimmed };
   }
 
-  return { uri: thumbUrl, fallbackUri: trimmed };
+  return { uri: thumbUrl };
 }
 
 /**

@@ -3,7 +3,6 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { Image, decode } from "https://deno.land/x/imagescript@1.2.17/mod.ts";
 import { checkStorageHeadroom } from '../_shared/storageHeadroomGuard.ts';
 
-const BUCKET = 'place-photos';
 // ORCH-1044: shrink the default batch so a freshly-created run's batches are
 // small (≤ ~20 photos worst-case at MAX_PHOTOS=5, typically far fewer after the
 // thumbExists HEAD skips). The CPU_WALL_GUARD_MS guard below makes even a legacy
@@ -110,6 +109,21 @@ export function extractPlacePhotoObjectPath(url: string): string | null {
   return suffix.length > 0 ? suffix : null;
 }
 
+// #4943: our own public buckets whose images get a `_thumb.jpg` beside them. Anything else is not thumbed.
+const THUMB_BUCKETS = ['place-photos', 'brand_covers'] as const;
+
+export function extractThumbableObject(url: string): { bucket: string; objectPath: string } | null {
+  if (typeof url !== 'string' || url.trim().length === 0) return null;
+  for (const bucket of THUMB_BUCKETS) {
+    const prefix = `/storage/v1/object/public/${bucket}/`;
+    const idx = url.indexOf(prefix);
+    if (idx < 0) continue;
+    const suffix = url.slice(idx + prefix.length).split('?')[0];
+    return suffix.length > 0 ? { bucket, objectPath: suffix } : null;
+  }
+  return null;
+}
+
 export function buildThumbPathFromObjectPath(objectPath: string): string | null {
   const cleaned = objectPath.split('?')[0];
   const lastSlash = cleaned.lastIndexOf('/');
@@ -161,6 +175,7 @@ async function encodeThumb(bytes: Uint8Array): Promise<Uint8Array> {
 interface PhotoJob {
   placeId: string;
   url: string;
+  bucket: string;
   objectPath: string;
   thumbPath: string;
   thumbPublicUrl: string;
@@ -255,7 +270,7 @@ async function runPhotoJob(db: SupabaseAdmin, job: PhotoJob): Promise<PhotoOutco
     const originalBytes = await fetchOriginalBytes(normalizeObjectPublicUrl(job.url));
     const thumbBytes = await encodeThumb(originalBytes);
     const { error: uploadError } = await db.storage
-      .from(BUCKET)
+      .from(job.bucket)
       .upload(job.thumbPath, thumbBytes, {
         contentType: 'image/jpeg',
         upsert: true,
@@ -289,8 +304,6 @@ async function runWithConcurrency<T>(tasks: Array<() => Promise<T>>, limit: numb
   return results;
 }
 
-const PLACE_PHOTOS_URL_MARKER = '/storage/v1/object/public/place-photos/';
-
 function buildPhotoJobs(db: SupabaseAdmin, place: PendingPlaceRow): { jobs: PhotoJob[]; invalid: Array<{ url: string; error: string }> } {
   const urls = Array.isArray(place.stored_photo_urls)
     ? place.stored_photo_urls.filter((url): url is string => typeof url === 'string' && url.trim().length > 0)
@@ -298,22 +311,23 @@ function buildPhotoJobs(db: SupabaseAdmin, place: PendingPlaceRow): { jobs: Phot
   const jobs: PhotoJob[] = [];
   const invalid: Array<{ url: string; error: string }> = [];
   for (const url of urls) {
-    // #4943: only place-photos bucket photos get thumbnails. Off-bucket images (Host brand covers,
-    // ticketing images) and the __backfill_failed__ marker are not thumbable and must not fail the place.
-    if (!url.includes(PLACE_PHOTOS_URL_MARKER)) continue;
-    const objectPath = extractPlacePhotoObjectPath(url);
+    // #4943: our own buckets (place-photos, brand_covers) get thumbnails. The failure marker and URLs that are
+    // not our storage are skipped here; the database gate keeps such places from being served.
+    const found = extractThumbableObject(url);
+    if (!found && !url.includes('/storage/v1/object/public/')) continue;
+    const objectPath = found ? found.objectPath : null;
     const thumbPath = objectPath ? buildThumbPathFromObjectPath(objectPath) : null;
     if (!objectPath || !thumbPath) {
       invalid.push({ url, error: 'invalid_place_photo_url' });
       continue;
     }
-    const { data: thumbUrlData } = db.storage.from(BUCKET).getPublicUrl(thumbPath);
+    const { data: thumbUrlData } = db.storage.from(found!.bucket).getPublicUrl(thumbPath);
     const thumbPublicUrl = thumbUrlData?.publicUrl;
     if (!thumbPublicUrl) {
       invalid.push({ url, error: 'thumb_public_url_missing' });
       continue;
     }
-    jobs.push({ placeId: place.id, url, objectPath, thumbPath, thumbPublicUrl });
+    jobs.push({ placeId: place.id, url, bucket: found!.bucket, objectPath, thumbPath, thumbPublicUrl });
   }
   return { jobs, invalid };
 }

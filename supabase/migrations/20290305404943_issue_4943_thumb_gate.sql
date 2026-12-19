@@ -1,8 +1,8 @@
 -- #4943 thumbnails are airtight at the source.
 --
 -- WHAT THIS DOES
---   1. A place cannot be served (is_servable = true) without a real photo (empty or the
---      __backfill_failed__ marker is not a photo).
+--   1. A place cannot be served (is_servable = true) without a photo in our storage, or with a URL outside it
+--      (empty, the __backfill_failed__ marker and foreign URLs do not count).
 --   2. A place whose photos live in the place-photos bucket is only served once its thumbnails are
 --      flagged ready (thumbs_backfilled_at). Instead of rejecting a write, the gate parks the place:
 --      is_servable goes false and thumbs_serve_pending goes true. The thumbnail job still finds it
@@ -18,7 +18,8 @@
 -- "was live, waiting for thumbs", so the trigger can restore it. An explicit is_servable = false write
 -- clears that intent, so an admin or the bouncer switching a place off is never undone.
 --
--- Off-bucket photos (Host brand covers, ticketing images) are not thumbed and do not hold a place back.
+-- Our own image buckets (place-photos, brand_covers) are thumbed and gate serving. A place with a URL outside our
+-- storage, or with no photo in it, cannot be served (production had none of those besides the 25 marker-only places).
 -- NOT touched: the #4964 checkout locks, the #4955 brand_reach_dirty_queue triggers, Image Transformations.
 
 ALTER TABLE public.place_pool
@@ -35,16 +36,16 @@ SET search_path TO 'public'
 AS $fn$
 DECLARE
   v_mode      text := TG_ARGV[0];  -- 'servable' (is_servable written) | 'photos' (photos or flag written)
-  v_has_real  boolean;
+  v_has_real  boolean;  -- at least one photo in OUR storage, and no URL that is not ours (the marker is ignored)
   v_needs     boolean;
   v_bucket_changed boolean := false;
 BEGIN
-  v_has_real := EXISTS (
-    SELECT 1 FROM unnest(COALESCE(NEW.stored_photo_urls, '{}'::text[])) u
-     WHERE btrim(u) <> '' AND u <> '__backfill_failed__');
   v_needs := EXISTS (
     SELECT 1 FROM unnest(COALESCE(NEW.stored_photo_urls, '{}'::text[])) u
-     WHERE u LIKE '%/storage/v1/object/public/place-photos/%');
+     WHERE (u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%'));
+  v_has_real := v_needs AND NOT EXISTS (
+    SELECT 1 FROM unnest(COALESCE(NEW.stored_photo_urls, '{}'::text[])) u
+     WHERE btrim(u) <> '' AND u <> '__backfill_failed__' AND NOT (u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%'));
 
   IF v_mode = 'servable' THEN
     -- is_servable was written explicitly: that is a fresh decision, so any parked intent is dropped.
@@ -71,10 +72,10 @@ BEGIN
   IF NEW.stored_photo_urls IS DISTINCT FROM OLD.stored_photo_urls THEN
     v_bucket_changed :=
       (SELECT array_agg(u ORDER BY u) FROM unnest(COALESCE(NEW.stored_photo_urls, '{}'::text[])) u
-        WHERE u LIKE '%/storage/v1/object/public/place-photos/%')
+        WHERE (u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%'))
       IS DISTINCT FROM
       (SELECT array_agg(u ORDER BY u) FROM unnest(COALESCE(OLD.stored_photo_urls, '{}'::text[])) u
-        WHERE u LIKE '%/storage/v1/object/public/place-photos/%');
+        WHERE (u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%'));
   END IF;
 
   -- (3) real change to the bucket photos: thumbnails must be redone. The job's own flag write is left alone.
@@ -127,27 +128,29 @@ LANGUAGE sql
 STABLE
 SET search_path TO 'public'
 AS $fn$
-  SELECT p.id, 'no_real_photo', NULL::text
+  -- every served place: at least one photo in our storage and no URL outside it
+  SELECT p.id, 'no_photo_in_our_storage_or_foreign_url', NULL::text
     FROM public.place_pool p
    WHERE p.is_servable
-     AND NOT EXISTS (SELECT 1 FROM unnest(COALESCE(p.stored_photo_urls, '{}'::text[])) u
-                      WHERE btrim(u) <> '' AND u <> '__backfill_failed__')
+     AND (NOT EXISTS (SELECT 1 FROM unnest(COALESCE(p.stored_photo_urls, '{}'::text[])) u WHERE (u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%'))
+          OR EXISTS (SELECT 1 FROM unnest(COALESCE(p.stored_photo_urls, '{}'::text[])) u
+                      WHERE btrim(u) <> '' AND u <> '__backfill_failed__' AND NOT (u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%')))
   UNION ALL
   SELECT p.id, 'thumbs_not_flagged_ready', NULL::text
     FROM public.place_pool p
    WHERE p.is_servable AND p.thumbs_backfilled_at IS NULL
-     AND EXISTS (SELECT 1 FROM unnest(COALESCE(p.stored_photo_urls, '{}'::text[])) u
-                  WHERE u LIKE '%/storage/v1/object/public/place-photos/%')
+     AND EXISTS (SELECT 1 FROM unnest(COALESCE(p.stored_photo_urls, '{}'::text[])) u WHERE (u LIKE '%/storage/v1/object/public/place-photos/%' OR u LIKE '%/storage/v1/object/public/brand_covers/%'))
   UNION ALL
   SELECT p.id, 'thumb_object_missing', u.url
     FROM public.place_pool p
     CROSS JOIN LATERAL unnest(COALESCE(p.stored_photo_urls, '{}'::text[])) AS u(url)
-   WHERE p.is_servable
-     AND u.url LIKE '%/storage/v1/object/public/place-photos/%'
+    CROSS JOIN LATERAL (SELECT substring(u.url FROM '/storage/v1/object/public/(place-photos|brand_covers)/') AS bucket,
+                               substring(u.url FROM '/storage/v1/object/public/(?:place-photos|brand_covers)/([^?#]+)') AS path) o
+   WHERE p.is_servable AND o.bucket IS NOT NULL
      AND NOT EXISTS (
-       SELECT 1 FROM storage.objects o
-        WHERE o.bucket_id = 'place-photos'
-          AND o.name = regexp_replace(substring(u.url FROM '/place-photos/([^?#]+)'), '\.[^./]+$', '') || '_thumb.jpg');
+       SELECT 1 FROM storage.objects so
+        WHERE so.bucket_id = o.bucket
+          AND so.name = regexp_replace(o.path, '\.[^./]+$', '') || '_thumb.jpg');
 $fn$;
 
 REVOKE ALL ON FUNCTION public.issue_4943_servable_thumb_gaps() FROM PUBLIC, anon, authenticated;

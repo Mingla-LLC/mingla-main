@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 -- #4943 thumbnails are airtight at the source. PostgreSQL 17 proof, after the full migration replay.
 --
--- G1  a place cannot be made servable with no real photo (empty list or the failure marker)
+-- G1  a place cannot be made servable with no photo in our storage (empty list or the failure marker)
 -- G2  a place with bucket photos and no ready flag is parked (not servable, thumbs_serve_pending), not rejected
 -- G3  the job's flag write turns it live again
 -- G4  replacing the bucket photos of a live place clears the flag, parks it, and the flag restores it
@@ -52,11 +52,18 @@ SELECT pg_temp.ok((SELECT is_servable FROM public.place_pool WHERE id = '4943000
 UPDATE public.place_pool SET stored_photo_urls = ARRAY[pg_temp.u('g3/1.jpg'), pg_temp.u('g3/0.jpg')] WHERE id = '49430000-0000-4000-8000-000000000003';
 SELECT pg_temp.ok((SELECT is_servable AND thumbs_backfilled_at IS NOT NULL FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000003'), 'G4 reordering the same photos changes nothing');
 
--- G5 off-bucket only change
-SELECT pg_temp.mk('49430000-0000-4000-8000-000000000005', true, ARRAY['https://x.supabase.co/storage/v1/object/public/brand_covers/a.jpg'], NULL);
-SELECT pg_temp.ok((SELECT is_servable FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000005'), 'G5 off-bucket photos do not hold a place back');
-UPDATE public.place_pool SET stored_photo_urls = ARRAY['https://x.supabase.co/storage/v1/object/public/brand_covers/b.jpg'] WHERE id = '49430000-0000-4000-8000-000000000005';
-SELECT pg_temp.ok((SELECT is_servable AND NOT thumbs_serve_pending FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000005'), 'G5 off-bucket photo change leaves the place live');
+-- G5 brand_covers images are thumbed and gate serving like place-photos; foreign URLs cannot be served
+SELECT pg_temp.mk('49430000-0000-4000-8000-000000000005', false, ARRAY['https://x.supabase.co/storage/v1/object/public/brand_covers/a.jpg'], NULL);
+UPDATE public.place_pool SET is_servable = true WHERE id = '49430000-0000-4000-8000-000000000005';
+SELECT pg_temp.ok((SELECT NOT is_servable AND thumbs_serve_pending FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000005'), 'G5 brand_covers photo parks the place until thumbed');
+UPDATE public.place_pool SET thumbs_backfilled_at = now() WHERE id = '49430000-0000-4000-8000-000000000005';
+SELECT pg_temp.ok((SELECT is_servable FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000005'), 'G5 flag restores a brand_covers place');
+SELECT pg_temp.mk('49430000-0000-4000-8000-000000000011', false, ARRAY['https://images.unsplash.com/a.jpg'], now());
+UPDATE public.place_pool SET is_servable = true WHERE id = '49430000-0000-4000-8000-000000000011';
+SELECT pg_temp.ok((SELECT NOT is_servable AND NOT thumbs_serve_pending FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000011'), 'G5 a foreign URL cannot be served');
+SELECT pg_temp.mk('49430000-0000-4000-8000-000000000012', false, ARRAY[pg_temp.u('g12/0.jpg'), 'https://images.unsplash.com/a.jpg'], now());
+UPDATE public.place_pool SET is_servable = true WHERE id = '49430000-0000-4000-8000-000000000012';
+SELECT pg_temp.ok((SELECT NOT is_servable FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000012'), 'G5 a foreign URL beside a bucket photo also blocks serving');
 
 -- G6 explicit off is never undone
 SELECT pg_temp.mk('49430000-0000-4000-8000-000000000006', false, ARRAY[pg_temp.u('g6/0.jpg')], NULL);
@@ -66,7 +73,7 @@ UPDATE public.place_pool SET thumbs_backfilled_at = now() WHERE id = '49430000-0
 SELECT pg_temp.ok((SELECT NOT is_servable AND NOT thumbs_serve_pending FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000006'), 'G6 an explicit off stays off');
 
 -- G7 monitor
-INSERT INTO storage.objects (bucket_id, name) VALUES ('place-photos', 'g3/0_thumb.jpg'), ('place-photos', 'g3/1_thumb.jpg');
+INSERT INTO storage.objects (bucket_id, name) VALUES ('place-photos', 'g3/0_thumb.jpg'), ('place-photos', 'g3/1_thumb.jpg'), ('brand_covers', 'a_thumb.jpg');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.issue_4943_servable_thumb_gaps() WHERE place_id::text LIKE '49430000-%'), 'G7 healthy places are not listed');
 SELECT pg_temp.mk('49430000-0000-4000-8000-000000000007', true, ARRAY[pg_temp.u('g7/0.jpg')], now());
 SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.issue_4943_servable_thumb_gaps() WHERE place_id = '49430000-0000-4000-8000-000000000007' AND reason = 'thumb_object_missing'), 'G7 missing thumb object is listed');
@@ -77,7 +84,7 @@ ALTER TABLE public.place_pool DISABLE TRIGGER place_pool_thumb_gate_servable;
 SELECT pg_temp.mk('49430000-0000-4000-8000-000000000008', true, ARRAY['__backfill_failed__'], NULL);
 SELECT pg_temp.mk('49430000-0000-4000-8000-000000000009', true, ARRAY[pg_temp.u('g9/0.jpg')], NULL);
 ALTER TABLE public.place_pool ENABLE TRIGGER place_pool_thumb_gate_servable;
-SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.issue_4943_servable_thumb_gaps() WHERE place_id = '49430000-0000-4000-8000-000000000008' AND reason = 'no_real_photo'), 'G7 servable without a real photo is listed');
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.issue_4943_servable_thumb_gaps() WHERE place_id = '49430000-0000-4000-8000-000000000008' AND reason = 'no_photo_in_our_storage_or_foreign_url'), 'G7 servable without a real photo is listed');
 SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.issue_4943_servable_thumb_gaps() WHERE place_id = '49430000-0000-4000-8000-000000000009' AND reason = 'thumbs_not_flagged_ready'), 'G7 servable with no ready flag is listed');
 
 -- G8 dropping a dead URL and flagging in one statement
