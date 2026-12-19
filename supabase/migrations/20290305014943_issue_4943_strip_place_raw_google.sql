@@ -19,6 +19,31 @@
 --
 -- MINGLA-INVARIANT: I-4943-RAW-GOOGLE-SLIM | issue #4943 | the raw_google_data strip never changes a business-owned place (is_claimed, claimed_by, business_author_brand_id, or a business_claim_diff / source / not_google_reviewed / business_authored_inputs_hash key)
 
+-- The strip must not bump place_pool.updated_at: public_search_source_facts
+-- reports it as a venue's sourceUpdatedAt, so a bump would mark search documents
+-- changed when nothing a reader sees has changed. The place_pool trigger keeps its
+-- name and behaviour, but skips the bump while the transaction-local setting
+-- mingla.issue_4943_raw_strip is 'on' (set only inside the strip batch below).
+CREATE OR REPLACE FUNCTION public.issue_4943_place_pool_touch_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $function$
+BEGIN
+  IF coalesce(current_setting('mingla.issue_4943_raw_strip', true), '') = 'on' THEN
+    RETURN NEW;
+  END IF;
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_4943_place_pool_touch_updated_at() FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE TRIGGER update_place_pool_updated_at
+  BEFORE UPDATE ON public.place_pool
+  FOR EACH ROW EXECUTE FUNCTION public.issue_4943_place_pool_touch_updated_at();
+
 CREATE OR REPLACE FUNCTION public.issue_4943_place_raw_is_protected(
   p_is_claimed boolean,
   p_claimed_by uuid,
@@ -67,6 +92,7 @@ BEGIN
 
   SELECT s.id INTO v_last FROM issue_4943_strip_page s ORDER BY s.id DESC LIMIT 1;
 
+  PERFORM set_config('mingla.issue_4943_raw_strip', 'on', true);
   UPDATE public.place_pool p
      SET raw_google_data = p.raw_google_data - 'photos' - 'reviews' - 'regularOpeningHours'
     FROM issue_4943_strip_page s
@@ -76,6 +102,7 @@ BEGIN
      AND NOT public.issue_4943_place_raw_is_protected(
            p.is_claimed, p.claimed_by, p.business_author_brand_id, p.raw_google_data);
   GET DIAGNOSTICS v_stripped = ROW_COUNT;
+  PERFORM set_config('mingla.issue_4943_raw_strip', 'off', true);
 
   DROP TABLE IF EXISTS issue_4943_strip_page;
   RETURN QUERY SELECT v_last, v_scanned, v_stripped;

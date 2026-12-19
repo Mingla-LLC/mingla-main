@@ -140,7 +140,8 @@ Deno.test("coverage counts every row, past any cap, including a server cap below
 Deno.test("every Google update path goes through the merge", () => {
   const seed = Deno.readTextFileSync(new URL("../../admin-seed-places/index.ts", import.meta.url));
   assertEquals(
-    seed.match(/\.update\(buildSeedMergeUpdate\(row, adminEdits\.get\(row\.google_place_id\)\)\)/g)?.length,
+    // #4943 wraps the merge in keepBusinessRaw so a business-owned place keeps its raw.
+    seed.match(/buildSeedMergeUpdate\(row, adminEdits\.get\(row\.google_place_id\)\),/g)?.length,
     1,
     "the run and the retry path share one search, which must merge",
   );

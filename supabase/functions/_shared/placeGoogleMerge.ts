@@ -198,6 +198,43 @@ export function keepBusinessRaw(
   return rest;
 }
 
+/** Columns to read when deciding whether existing places are business-owned. */
+export const PLACE_OWNERSHIP_SELECT =
+  "google_place_id, is_claimed, claimed_by, business_author_brand_id, raw_google_data";
+
+/** google_place_ids of the business-owned places among `rows`. */
+export function businessOwnedGooglePlaceIds(
+  rows: ReadonlyArray<PlaceOwnershipRow & { google_place_id: string }> | null | undefined,
+): Set<string> {
+  const out = new Set<string>();
+  for (const row of rows ?? []) {
+    if (isBusinessOwnedPlace(row)) out.add(row.google_place_id);
+  }
+  return out;
+}
+
+/**
+ * Split upsert rows so a business-owned place is written without raw_google_data.
+ * The two groups must be upserted separately: a bulk upsert fills a key missing
+ * from one row with NULL, which would erase the stored value.
+ */
+export function splitUpsertByOwnership<T extends { google_place_id?: unknown }>(
+  rows: readonly T[],
+  ownedGooglePlaceIds: ReadonlySet<string>,
+): { plain: T[]; owned: Record<string, unknown>[] } {
+  const plain: T[] = [];
+  const owned: Record<string, unknown>[] = [];
+  for (const row of rows) {
+    if (ownedGooglePlaceIds.has(String(row.google_place_id))) {
+      const { raw_google_data: _dropped, ...rest } = row as Record<string, unknown>;
+      owned.push(rest);
+    } else {
+      plain.push(row);
+    }
+  }
+  return { plain, owned };
+}
+
 /** Index admin markers by google_place_id for one batch of a seed update. */
 export function adminEditsByGooglePlaceId(
   rows: ReadonlyArray<

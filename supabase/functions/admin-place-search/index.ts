@@ -1,7 +1,12 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { timeoutFetch } from "../_shared/timeoutFetch.ts";
-import { slimGoogleRaw } from "../_shared/placeGoogleMerge.ts";
+import {
+  businessOwnedGooglePlaceIds,
+  PLACE_OWNERSHIP_SELECT,
+  slimGoogleRaw,
+  splitUpsertByOwnership,
+} from "../_shared/placeGoogleMerge.ts";
 
 const GOOGLE_API_KEY = Deno.env.get("GOOGLE_MAPS_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -339,13 +344,28 @@ async function handlePush(body: any) {
     return row;
   });
 
-  const { data, error } = await supabase
+  // #4943: a claimed or business-authored place keeps its raw_google_data (it holds
+  // the claim archive). If ownership can't be read, stop rather than risk it.
+  const { data: ownerRows, error: ownerErr } = await supabase
     .from("place_pool")
-    .upsert(rows, { onConflict: "google_place_id", ignoreDuplicates: false })
-    .select("google_place_id");
+    .select(PLACE_OWNERSHIP_SELECT)
+    .in("google_place_id", rows.map((r: { google_place_id: string }) => r.google_place_id));
+  if (ownerErr) {
+    throw new Error(`ownership read failed: ${ownerErr.message}`);
+  }
+  const { plain, owned } = splitUpsertByOwnership(rows, businessOwnedGooglePlaceIds(ownerRows));
 
-  if (error) {
-    throw new Error(`Supabase upsert error: ${error.message}`);
+  const data: { google_place_id: string }[] = [];
+  for (const group of [plain, owned]) {
+    if (group.length === 0) continue;
+    const { data: written, error } = await supabase
+      .from("place_pool")
+      .upsert(group, { onConflict: "google_place_id", ignoreDuplicates: false })
+      .select("google_place_id");
+    if (error) {
+      throw new Error(`Supabase upsert error: ${error.message}`);
+    }
+    data.push(...(written ?? []));
   }
 
   return {

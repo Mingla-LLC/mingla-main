@@ -14,7 +14,10 @@ import {
   adminEditsByGooglePlaceId,
   buildSeedMergeUpdate,
   COVERAGE_PAGE_SIZE,
+  businessOwnedGooglePlaceIds,
+  keepBusinessRaw,
   loadAllCoverageRows,
+  PLACE_OWNERSHIP_SELECT,
   slimGoogleRaw,
 } from "../_shared/placeGoogleMerge.ts";
 import { derivePoolCategory } from "../_shared/derivePoolCategory.ts";
@@ -953,6 +956,15 @@ async function executeBatchSearch(
             throw new Error(`admin marker read failed: ${markerErr.message}`);
           }
           const adminEdits = adminEditsByGooglePlaceId(markerRows);
+          // #4943: a claimed or business-authored place keeps its raw_google_data.
+          const { data: ownerRows, error: ownerErr } = await supabase
+            .from("place_pool")
+            .select(PLACE_OWNERSHIP_SELECT)
+            .in("google_place_id", updateBatch.map((r) => r.google_place_id));
+          if (ownerErr) {
+            throw new Error(`ownership read failed: ${ownerErr.message}`);
+          }
+          const ownedIds = businessOwnedGooglePlaceIds(ownerRows);
           const results = await Promise.all(
             updateBatch.map((row) =>
               supabase
@@ -961,7 +973,10 @@ async function executeBatchSearch(
                 // are an allowlist, which also keeps photo_aesthetic_data
                 // (I-PHOTO-AESTHETIC-DATA-SOLE-OWNER) and photo_collage_url + fingerprint
                 // (I-COLLAGE-SOLE-OWNER) out of a re-seed.
-                .update(buildSeedMergeUpdate(row, adminEdits.get(row.google_place_id)))
+                .update(keepBusinessRaw(
+                  buildSeedMergeUpdate(row, adminEdits.get(row.google_place_id)),
+                  ownedIds.has(row.google_place_id) ? { is_claimed: true } : null,
+                ))
                 .eq("google_place_id", row.google_place_id)
                 .select("google_place_id")
             )

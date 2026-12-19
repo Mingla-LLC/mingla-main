@@ -4,7 +4,8 @@
 --   T1  place_external_reviews.raw is gone
 --   T2  the raw_google_data strip removes photos, reviews and regularOpeningHours
 --       from ordinary places, keeps every other key, and leaves claimed and
---       business-authored places byte-for-byte unchanged; a re-run strips nothing
+--       business-authored places byte-for-byte unchanged; a re-run strips nothing;
+--       the strip does not bump updated_at, an ordinary update still does
 --   T3  the strip tools are not callable by anon or authenticated
 --   T4  cron job issue_1647_cron_log_retention runs the purge with (3, 25000)
 --   T5  the purge deletes other jobs' history past the retention, and the
@@ -40,6 +41,12 @@ INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_claimed, raw_go
   '{"business_claim_diff":{"archived_google":{"name":"Old"}},"reviews":[{"r":1}]}'),
  ('49432000-0000-4000-8000-000000000005', 'T4943 only photos', 1, 1, true, false,
   '{"photos":[{"name":"p"}]}');
+
+-- Pin a known old updated_at without the trigger (insert path has no bump).
+CREATE TEMP TABLE t4943_ids ON COMMIT DROP AS SELECT id FROM public.place_pool WHERE name LIKE 'T4943 %';
+ALTER TABLE public.place_pool DISABLE TRIGGER update_place_pool_updated_at;
+UPDATE public.place_pool SET updated_at = '2020-01-01 00:00:00+00' WHERE id IN (SELECT id FROM t4943_ids);
+ALTER TABLE public.place_pool ENABLE TRIGGER update_place_pool_updated_at;
 
 CREATE TEMP TABLE t4943_before ON COMMIT DROP AS
 SELECT id, raw_google_data FROM public.place_pool WHERE name LIKE 'T4943 %';
@@ -84,6 +91,20 @@ BEGIN
         AND raw_google_data ?| ARRAY['photos','reviews','regularOpeningHours']
         AND NOT public.issue_4943_place_raw_is_protected(is_claimed, claimed_by, business_author_brand_id, raw_google_data)) <> 0 THEN
     RAISE EXCEPTION 'T2: an unprotected place still carries a stripped key';
+  END IF;
+
+  -- the strip does not bump updated_at, and leaves the setting off afterwards
+  IF EXISTS (SELECT 1 FROM public.place_pool WHERE id IN (SELECT id FROM t4943_ids)
+             AND updated_at <> '2020-01-01 00:00:00+00') THEN
+    RAISE EXCEPTION 'T2: the strip bumped place_pool.updated_at';
+  END IF;
+  IF coalesce(current_setting('mingla.issue_4943_raw_strip', true), '') = 'on' THEN
+    RAISE EXCEPTION 'T2: the strip left mingla.issue_4943_raw_strip on';
+  END IF;
+  UPDATE public.place_pool SET name = 'T4943 plain renamed' WHERE id = '49432000-0000-4000-8000-000000000001';
+  IF (SELECT updated_at FROM public.place_pool WHERE id = '49432000-0000-4000-8000-000000000001')
+     = '2020-01-01 00:00:00+00' THEN
+    RAISE EXCEPTION 'T2: an ordinary update no longer bumps updated_at';
   END IF;
 
   v_after := NULL;

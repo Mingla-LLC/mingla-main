@@ -12,6 +12,8 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   buildSeedMergeUpdate,
+  businessOwnedGooglePlaceIds,
+  splitUpsertByOwnership,
   GOOGLE_RAW_DROPPED_KEYS,
   isBusinessOwnedPlace,
   keepBusinessRaw,
@@ -93,4 +95,32 @@ Deno.test("every Google writer stores the slim raw, and refresh guards business-
   assert(refresh.includes(".update(keepBusinessRaw(merged, ownerRow))"));
   assertEquals(refresh.includes(".update(merged)"), false, "refresh can overwrite a claimed place's raw again");
   assert(refresh.includes('.select("is_claimed, claimed_by, business_author_brand_id, raw_google_data")'));
+});
+
+Deno.test("place search push: business-owned places are upserted without raw_google_data", () => {
+  const owned = businessOwnedGooglePlaceIds([
+    { google_place_id: "claimed", is_claimed: true },
+    { google_place_id: "authored", raw_google_data: { business_authored_inputs_hash: "h" } },
+    { google_place_id: "plain", is_claimed: false, raw_google_data: { types: [] } },
+  ]);
+  assertEquals([...owned].sort(), ["authored", "claimed"]);
+  const rows = ["claimed", "authored", "plain", "new"].map((id) => ({
+    google_place_id: id, name: id, raw_google_data: slimGoogleRaw(gPlace),
+  }));
+  const { plain, owned: ownedRows } = splitUpsertByOwnership(rows, owned);
+  assertEquals(plain.map((r) => r.google_place_id), ["plain", "new"]);
+  assertEquals(ownedRows.map((r) => r.google_place_id), ["claimed", "authored"]);
+  for (const r of ownedRows) assertEquals("raw_google_data" in r, false);
+  for (const r of plain) assertEquals(r.raw_google_data, slimGoogleRaw(gPlace));
+});
+
+Deno.test("seed and place-search source: the ownership guard is wired in", () => {
+  const seed = Deno.readTextFileSync(new URL("../../admin-seed-places/index.ts", import.meta.url));
+  assert(seed.includes(".select(PLACE_OWNERSHIP_SELECT)"));
+  assert(/\.update\(keepBusinessRaw\(\s*buildSeedMergeUpdate\(row, adminEdits\.get\(row\.google_place_id\)\),\s*ownedIds\.has\(row\.google_place_id\)/.test(seed),
+    "the re-seed update can overwrite a business-owned place's raw again");
+  const search = Deno.readTextFileSync(new URL("../../admin-place-search/index.ts", import.meta.url));
+  assert(search.includes(".select(PLACE_OWNERSHIP_SELECT)"));
+  assert(search.includes("splitUpsertByOwnership(rows, businessOwnedGooglePlaceIds(ownerRows))"));
+  assertEquals(/\.upsert\(rows,/.test(search), false, "place search upserts every row with its raw again");
 });
