@@ -173,14 +173,14 @@ BEGIN
   INSERT INTO t4261p_ids VALUES ('session', v_session), ('crew', public.resolve_session_conversation(v_session));
 
   -- Place pool.
-  INSERT INTO public.place_pool(google_place_id, name, address, city, lat, lng, is_active, is_servable, stored_photo_urls)
+  INSERT INTO public.place_pool(google_place_id, name, address, city, lat, lng, is_active, is_servable, stored_photo_urls, thumbs_backfilled_at)
     VALUES ('t4261d-skyline', 'Skyline Terrace T4261', '1 Marina Rd, Lagos', 'Lagos', 6.45, 3.39, true, true,
-            ARRAY['https://example.test/skyline.jpg'])
+            ARRAY['https://example.supabase.co/storage/v1/object/public/place-photos/t4261/skyline.jpg'], now())
     RETURNING id INTO v_id;
   INSERT INTO t4261p_ids VALUES ('pool_skyline', v_id);
-  INSERT INTO public.place_pool(google_place_id, name, address, city, lat, lng, is_active, is_servable, stored_photo_urls)
+  INSERT INTO public.place_pool(google_place_id, name, address, city, lat, lng, is_active, is_servable, stored_photo_urls, thumbs_backfilled_at)
     VALUES ('t4261d-lagoon', 'Lagoon Lounge T4261', '9 Ozumba Mbadiwe, Lagos', 'Lagos', 6.43, 3.42, true, true,
-            ARRAY['https://example.test/lagoon.jpg'])
+            ARRAY['https://example.supabase.co/storage/v1/object/public/place-photos/t4261/lagoon.jpg'], now())
     RETURNING id INTO v_id;
   INSERT INTO t4261p_ids VALUES ('pool_lagoon', v_id);
 END $fixture$;
@@ -294,7 +294,7 @@ BEGIN
     RAISE EXCEPTION 'PL-08: typed address + link (got %)', row_to_json(v_plan);
   END IF;
   SELECT * INTO v_plan FROM public.chat_plans WHERE id = pg_temp.t4261p_val('plan_pool')::uuid;
-  IF v_plan.place_name <> 'Skyline Terrace T4261' OR v_plan.place_photo_url <> 'https://example.test/skyline.jpg'
+  IF v_plan.place_name <> 'Skyline Terrace T4261' OR v_plan.place_photo_url <> 'https://example.supabase.co/storage/v1/object/public/place-photos/t4261/skyline.jpg'
      OR v_plan.link_url IS NOT NULL THEN
     RAISE EXCEPTION 'PL-08: pool values come from place_pool (got %)', row_to_json(v_plan);
   END IF;
@@ -338,7 +338,7 @@ BEGIN
   SELECT * INTO v_orig FROM public.chat_plan_place_options WHERE plan_id = v_plan AND is_original;
   IF NOT FOUND OR v_orig.place_pool_id <> pg_temp.t4261p_id('pool_skyline') OR v_orig.kind <> 'place'
      OR v_orig.added_by <> pg_temp.t4261p_id('seth') OR v_orig.identity_key <> 'pool:' || pg_temp.t4261p_id('pool_skyline')
-     OR v_orig.place_photo_url <> 'https://example.test/skyline.jpg' THEN
+     OR v_orig.place_photo_url <> 'https://example.supabase.co/storage/v1/object/public/place-photos/t4261/skyline.jpg' THEN
     RAISE EXCEPTION 'PL-01: the plan''s own place is seeded as the original (got %)', row_to_json(v_orig);
   END IF;
   INSERT INTO t4261p_vals VALUES ('opt_skyline', v_orig.id::text);
@@ -347,7 +347,7 @@ BEGIN
     RAISE EXCEPTION 'PL-01: the original carries the creator''s vote only';
   END IF;
   SELECT * INTO v_new FROM public.chat_plan_place_options WHERE id = (r ->> 'optionId')::uuid;
-  IF v_new.place_name <> 'Lagoon Lounge T4261' OR v_new.place_photo_url <> 'https://example.test/lagoon.jpg'
+  IF v_new.place_name <> 'Lagoon Lounge T4261' OR v_new.place_photo_url <> 'https://example.supabase.co/storage/v1/object/public/place-photos/t4261/lagoon.jpg'
      OR v_new.is_original OR v_new.added_by <> pg_temp.t4261p_id('ada') OR v_new.plan_id <> v_plan THEN
     RAISE EXCEPTION 'PL-01: the suggested pool place takes place_pool values (got %)', row_to_json(v_new);
   END IF;
@@ -650,7 +650,7 @@ BEGIN
   SELECT x INTO r FROM jsonb_array_elements(v_list -> 'plans') x WHERE x ->> 'id' = pg_temp.t4261p_val('plan_pool');
   IF jsonb_array_length(r -> 'places') <> 6 OR NOT (r -> 'places' -> 0 ->> 'isOriginal')::boolean
      OR r -> 'places' -> 0 ->> 'poolId' <> pg_temp.t4261p_id('pool_skyline')::text
-     OR r -> 'places' -> 0 ->> 'photoUrl' <> 'https://example.test/skyline.jpg'
+     OR r -> 'places' -> 0 ->> 'photoUrl' <> 'https://example.supabase.co/storage/v1/object/public/place-photos/t4261/skyline.jpg'
      OR r -> 'places' -> 0 -> 'link' <> 'null'::jsonb
      OR r -> 'link' <> 'null'::jsonb THEN
     RAISE EXCEPTION 'PL-10: places on the pool plan, original first (got %)', r -> 'places';
@@ -953,12 +953,12 @@ BEGIN
   RESET ROLE;
   SELECT * INTO v_plan FROM public.chat_plans WHERE id = v_c;
   IF v_plan.status <> 'scheduled' OR v_plan.duration_minutes <> 90 OR v_plan.place_pool_id <> pg_temp.t4261p_id('pool_lagoon')
-     OR v_plan.place_name <> 'Lagoon Lounge T4261' OR v_plan.place_photo_url <> 'https://example.test/lagoon.jpg'
+     OR v_plan.place_name <> 'Lagoon Lounge T4261' OR v_plan.place_photo_url <> 'https://example.supabase.co/storage/v1/object/public/place-photos/t4261/lagoon.jpg'
      OR v_plan.link_url IS NOT NULL THEN
     RAISE EXCEPTION 'PL-07b: NULL locks the leading place (got %)', row_to_json(v_plan);
   END IF;
   IF (SELECT card_data ->> 'image' FROM public.calendar_entries WHERE chat_plan_id = v_c AND user_id = pg_temp.t4261p_id('seth'))
-     <> 'https://example.test/lagoon.jpg' THEN
+     <> 'https://example.supabase.co/storage/v1/object/public/place-photos/t4261/lagoon.jpg' THEN
     RAISE EXCEPTION 'PL-07b: the calendar entry has the leader''s photo';
   END IF;
 

@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Icon } from '../ui/Icon';
 import { colors } from '../../constants/designSystem';
+import { PlaceThumbImage } from "../../../../packages/place-photo-thumb/src/PlaceThumbImage.tsx";
 
 interface CardPreviewProps {
   title: string;
@@ -25,7 +26,7 @@ export function CardPreview({
   return (
     <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.85}>
       {imageUrl ? (
-        <Image source={{ uri: imageUrl }} style={styles.image} resizeMode="cover" />
+        <PlaceThumbImage uri={imageUrl} style={styles.image} resizeMode="cover" />
       ) : (
         <View style={[styles.image, styles.imagePlaceholder]}>
           <Icon name="image-outline" size={24} color={colors.gray[300]} />

@@ -36,10 +36,10 @@ BEGIN
     ) AS t(tag, filter_score, rank_score, place_types, place_primary, active)
   LOOP
     INSERT INTO public.place_pool (google_place_id, name, lat, lng, types, primary_type, stored_photo_urls, photos,
-                                   is_active, is_servable, city, country, ai_signal_scores)
+                                   is_active, is_servable, city, country, ai_signal_scores, thumbs_backfilled_at)
     VALUES ('t4275b-' || v_row.tag, 'T4275 ' || v_row.tag, 71.5, -150.5, v_row.place_types, v_row.place_primary,
-            ARRAY['https://example.test/' || v_row.tag || '.jpg'], '[{"big":"payload"}]'::jsonb,
-            true, true, 'T4275 City', 'T4275 Country', '{"t4275_rank":{"reasoning":"why"}}'::jsonb)
+            ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4275/' || v_row.tag || '.jpg'], '[{"big":"payload"}]'::jsonb,
+            true, true, 'T4275 City', 'T4275 Country', '{"t4275_rank":{"reasoning":"why"}}'::jsonb, now())
     RETURNING id INTO v_id;
     INSERT INTO t4275b_ids VALUES (v_row.tag, v_id);
     INSERT INTO public.place_scores (place_id, signal_id, score) VALUES

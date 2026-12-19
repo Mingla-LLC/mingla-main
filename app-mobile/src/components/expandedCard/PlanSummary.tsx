@@ -209,8 +209,7 @@ function RouteStop({
   const { t } = useTranslation(['cards']);
   const pop = useRouteStopStyle(delayMs, reducedMotion);
   const thumb = React.useMemo(() => (stop.photo ? resolvePlacePhotoThumbSource(stop.photo) : null), [stop.photo]);
-  const [useOriginal, setUseOriginal] = React.useState(false);
-  const uri = thumb === null ? null : useOriginal ? thumb.fallbackUri ?? thumb.uri : thumb.uri;
+  const uri = thumb === null ? null : thumb.uri;
   return (
     // The press target is a plain view and is tappable from the first frame;
     // only its contents animate, so the draw never blocks a tap.
@@ -234,9 +233,6 @@ function RouteStop({
               style={StyleSheet.absoluteFill}
               contentFit="cover"
               cachePolicy="disk"
-              onError={() => {
-                if (!useOriginal && thumb?.fallbackUri) setUseOriginal(true);
-              }}
             />
           ) : null}
           {stop.ordinal !== null ? (

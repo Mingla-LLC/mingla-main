@@ -49,10 +49,11 @@ Deno.test("#4435 P0 KEEP chatListKeys shape", () => {
   equals(chatListKeys.list("u1"), ["chatList", "list", "u1"], "list(userId)");
 });
 
-Deno.test("#4435 P0 KEEP unread anti-join select is unchanged", () => {
+Deno.test("#4435 P0 KEEP unread counts come from the server", () => {
+  // #4943: the anti-join read became one RPC over the caller's own chats.
   const service = read("src/services/messagingService.ts");
-  assert(service.includes("supabase.from('messages').select(UNREAD_MESSAGES_SELECT)"), "unread query uses UNREAD_MESSAGES_SELECT");
-  assert(/applyUnreadFilters\(/.test(service), "unread filters applied server-side");
+  assert(service.includes("supabase.rpc(MY_UNREAD_COUNTS_RPC)"), "unread counts read with my_unread_counts");
+  assert(service.includes("parseUnreadCountRows(unreadResult.data)"), "counted per conversation");
 });
 
 Deno.test("#4435 P0 KEEP pin, mark unread, mute and archive actions are wired", () => {

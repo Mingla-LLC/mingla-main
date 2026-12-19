@@ -56,6 +56,7 @@ import {
 import { PageHeader } from "../components/ui/PageHeader";
 import { resolveColor, tokenColor } from "../lib/cssTokens";
 import { PlaceScoreOverride } from "../components/placePool/PlaceScoreOverride";
+import { PlaceThumbImg } from "../components/placePool/PlaceThumbImg";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -410,7 +411,7 @@ function PlaceDetailModal({ place, open, onClose, onSave }) {
             {photos.length > 0 ? (
               <div className="flex gap-2 overflow-x-auto pb-2">
                 {photos.map((url, i) => (
-                  <img key={i} src={url} alt="" className="w-32 h-32 rounded-lg object-cover shrink-0 cursor-pointer hover:opacity-80 transition-opacity"
+                  <PlaceThumbImg key={i} src={url} alt="" className="w-32 h-32 rounded-lg object-cover shrink-0 cursor-pointer hover:opacity-80 transition-opacity"
                     onClick={() => setExpandedPhoto(url)} />
                 ))}
               </div>

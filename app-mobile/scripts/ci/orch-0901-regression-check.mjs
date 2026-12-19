@@ -48,14 +48,11 @@ const check = (name, pass, detail) => {
 
 const svcSrc = read("app-mobile/src/services/messagingService.ts");
 const pageSrc = read("app-mobile/src/components/ConnectionsPage.tsx");
-// Issue #4265: the unread filters and the 10 s timeout moved into the pure
-// Chats-list loader (Deno-tested); getConversations calls applyUnreadFilters.
+// Issue #4943: unread counts are one server call, my_unread_counts(); its SQL
+// holds the unread rule that used to be built from PostgREST filters here.
+const UNREAD_SQL_PATH = "supabase/migrations/20290305214943_issue_4943_my_unread_counts.sql";
+const unreadSql = read(UNREAD_SQL_PATH);
 const loadSrc = read("app-mobile/src/components/connections/chatListLoad.ts");
-const unreadFiltersBody = (() => {
-  if (!loadSrc) return null;
-  const m = loadSrc.match(/export\s+function\s+applyUnreadFilters[\s\S]*?\n\}/);
-  return m ? m[0] : null;
-})();
 
 // Extract the getConversations function body (from declaration through closing brace at
 // the same depth). Capture is the public method on the MessagingService class.
@@ -148,13 +145,13 @@ check(
 // ─── T-05 (SC-08): NULL-sender unread fix (Finding #2 from INVESTIGATION_ORCH-0901) ─
 
 check(
-  "T-05 [FAILS-ON-REVERT KEY] Unread-count predicate uses .or('sender_id.neq.<X>,sender_id.is.null')" +
-    " — defeats the .neq() nullable-column footgun documented in feedback_supabase_neq_null.md",
+  "T-05 [FAILS-ON-REVERT KEY] Unread counts treat a NULL sender as someone else" +
+    " (my_unread_counts: `sender_id IS DISTINCT FROM` the caller), and getConversations reads that RPC",
   body !== null &&
-    /applyUnreadFilters\(/.test(body) &&
-    unreadFiltersBody !== null &&
-    /ops\.or\(\s*query\s*,\s*`sender_id\.neq\.\$\{userId\}\s*,\s*sender_id\.is\.null`\s*\)/.test(unreadFiltersBody) &&
-    /or:\s*\(query,\s*filters\)\s*=>\s*query\.or\(filters\)/.test(body),
+    /supabase\.rpc\(MY_UNREAD_COUNTS_RPC\)/.test(body) &&
+    unreadSql !== null &&
+    /AND m\.sender_id IS DISTINCT FROM v_uid/.test(unreadSql) &&
+    !/m\.sender_id\s*<>/.test(unreadSql),
   "The legacy `.neq('sender_id', userId)` filter silently dropped NULL-sender rows because" +
     " NULL != 'value' evaluates to NULL (falsy) in SQL. Today no production NULL-sender messages exist," +
     " but ORCH-0898 [Consumer collab session → Friends-tab group chat] explicitly plans round-start system" +

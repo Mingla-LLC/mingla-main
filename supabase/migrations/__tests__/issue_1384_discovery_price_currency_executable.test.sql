@@ -698,28 +698,28 @@ DECLARE
   v_s2_rates jsonb;
 BEGIN
   INSERT INTO public.place_pool (
-    name, lat, lng, types, stored_photo_urls, is_active, is_servable
+    name, lat, lng, types, stored_photo_urls, thumbs_backfilled_at, is_active, is_servable
   ) VALUES (
     'Issue 1384 R13 expensive', 6.45, 3.47, ARRAY['restaurant'],
-    ARRAY['https://example.test/r13-expensive.jpg'], true, true
+    ARRAY['https://example.test/storage/v1/object/public/place-photos/r13-expensive/0.jpg'], now(), true, true
   ) RETURNING id INTO v_expensive;
   INSERT INTO public.place_pool (
-    name, lat, lng, types, stored_photo_urls, is_active, is_servable
+    name, lat, lng, types, stored_photo_urls, thumbs_backfilled_at, is_active, is_servable
   ) VALUES (
     'Issue 1384 R13 S1 first', 6.45, 3.47, ARRAY['restaurant'],
-    ARRAY['https://example.test/r13-s1-first.jpg'], true, true
+    ARRAY['https://example.test/storage/v1/object/public/place-photos/r13-s1-first/0.jpg'], now(), true, true
   ) RETURNING id INTO v_s1_first;
   INSERT INTO public.place_pool (
-    name, lat, lng, types, stored_photo_urls, is_active, is_servable
+    name, lat, lng, types, stored_photo_urls, thumbs_backfilled_at, is_active, is_servable
   ) VALUES (
     'Issue 1384 R13 S1 second', 6.45, 3.47, ARRAY['restaurant'],
-    ARRAY['https://example.test/r13-s1-second.jpg'], true, true
+    ARRAY['https://example.test/storage/v1/object/public/place-photos/r13-s1-second/0.jpg'], now(), true, true
   ) RETURNING id INTO v_s1_second;
   INSERT INTO public.place_pool (
-    name, lat, lng, types, stored_photo_urls, is_active, is_servable
+    name, lat, lng, types, stored_photo_urls, thumbs_backfilled_at, is_active, is_servable
   ) VALUES (
     'Issue 1384 R13 S2 first', 6.45, 3.47, ARRAY['restaurant'],
-    ARRAY['https://example.test/r13-s2-first.jpg'], true, true
+    ARRAY['https://example.test/storage/v1/object/public/place-photos/r13-s2-first/0.jpg'], now(), true, true
   ) RETURNING id INTO v_s2_first;
 
   INSERT INTO public.place_scores (place_id, signal_id, score)

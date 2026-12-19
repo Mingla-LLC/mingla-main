@@ -140,7 +140,13 @@ DECLARE v_src text; r record;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.discover_v2_facets_exact(text[],double precision,double precision,double precision,text,text,jsonb,text)'::regprocedure;
-  v_src := substr(v_src, strpos(v_src, '(''partyType'''), 900);
+  -- [TEST-MOD-APPROVED #4943] 20290305114943 (one-pass facet counts) declares the list once as v_party and
+  -- reads it from there; the list itself (26 slugs) is unchanged.
+  IF strpos(v_src, 'v_party text[]:=ARRAY[') > 0 THEN
+    v_src := substr(v_src, strpos(v_src, 'v_party text[]:=ARRAY['), 900);
+  ELSE
+    v_src := substr(v_src, strpos(v_src, '(''partyType'''), 900);
+  END IF;
   v_src := substr(v_src, strpos(v_src, 'ARRAY['));
   v_src := substr(v_src, 1, strpos(v_src, ']::text[]'));
   FOR r IN SELECT slug FROM i4572e_canon LOOP

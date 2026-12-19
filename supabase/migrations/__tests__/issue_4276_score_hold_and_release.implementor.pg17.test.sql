@@ -46,15 +46,15 @@ begin
   insert into public.admin_users (id, email, role, status) values (v_admin, 'hold-a42765@local.test', 'admin', 'active');
 
   -- Held places: their passing verdict is parked by the trigger.
-  insert into public.place_pool (id, google_place_id, name, lat, lng, city_id, is_active, serving_hold, is_servable, types, primary_type, ai_signal_scores)
+  insert into public.place_pool (id, google_place_id, name, lat, lng, city_id, is_active, serving_hold, is_servable, types, primary_type, ai_signal_scores, stored_photo_urls, thumbs_backfilled_at)
   values
     (v_new, 'gp-a42765-new', 'New', 1, 1, v_city, true, true, true, array['bar'], 'bar',
-      '{"drinks": {"score_0_to_100": 80, "evaluated_at": "2026-11-20T00:00:00Z"}}'),
+      '{"drinks": {"score_0_to_100": 80, "evaluated_at": "2026-11-20T00:00:00Z"}}', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4943/0.jpg'], now()),
     (v_old, 'gp-a42765-old', 'Old', 1, 1, v_city, true, true, true, array['bar'], 'bar',
-      '{"drinks": {"score_0_to_100": 80, "evaluated_at": "2026-11-20T00:00:00Z"}, "romantic": {"score_0_to_100": 10, "evaluated_at": "2026-09-01T00:00:00Z"}}'),
+      '{"drinks": {"score_0_to_100": 80, "evaluated_at": "2026-11-20T00:00:00Z"}, "romantic": {"score_0_to_100": 10, "evaluated_at": "2026-09-01T00:00:00Z"}}', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4943/0.jpg'], now()),
     (v_nodate, 'gp-a42765-nodate', 'No date', 1, 1, v_city, true, true, true, array['bar'], 'bar',
-      '{"drinks": {"score_0_to_100": 80}}'),
-    (v_rej, 'gp-a42765-rej', 'Rejected', 1, 1, v_city, true, true, false, array['bar'], 'bar', null);
+      '{"drinks": {"score_0_to_100": 80}}', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4943/0.jpg'], now()),
+    (v_rej, 'gp-a42765-rej', 'Rejected', 1, 1, v_city, true, true, false, array['bar'], 'bar', null, array['https://x.supabase.co/storage/v1/object/public/place-photos/t4943/0.jpg'], now());
 
   insert into public.city_pipeline_runs (id, city_id, spend_limit_usd, started_by, status) values (v_run, v_city, 10, v_admin, 'running');
 

@@ -10,7 +10,7 @@ import type { ChatLiveChange } from '../utils/chatLiveModel';
 import { idsStillUnread, MARK_READ_CHUNK } from '../utils/threadModel';
 import { markConversationLeft, markConversationRejoined } from '../utils/presenceMembership';
 import { announceBrandGuestLeft } from '../utils/brandGuestLeave';
-import { UNREAD_MESSAGES_SELECT, applyUnreadFilters, countUnreadRows, parseBrandChatActivityRows, type ChatBrandActivity } from '../components/connections/chatListLoad';
+import { MY_UNREAD_COUNTS_RPC, parseBrandChatActivityRows, parseUnreadCountRows, type ChatBrandActivity } from '../components/connections/chatListLoad';
 import { parseBrandChatSummary, type BrandChatSummary } from '../components/chat/brandChatBannerModel';
 import type { NativeContentCardDescriptorV1, PublicShareDetails, ShareDestination, ShareEntityKind, ShareFactsV1, ShareMediaIdentity } from '@mingla/sharing';
 
@@ -1039,18 +1039,9 @@ export class MessagingService {
         .order('created_at', { referencedTable: 'last_message', ascending: false })
         .limit(1, { referencedTable: 'last_message' });
 
-      // Issue #4265: only the messages I have NOT read come back (server-side
-      // anti-join, same unread rule — see chatListLoad.applyUnreadFilters);
-      // this used to download every message anyone else ever sent me.
-      const unreadPromise = applyUnreadFilters(
-        supabase.from('messages').select(UNREAD_MESSAGES_SELECT),
-        userId,
-        {
-          or: (query, filters) => query.or(filters),
-          isNull: (query, column) => query.is(column, null),
-          eq: (query, column, value) => query.eq(column, value),
-        },
-      );
+      // Issue #4943: the server counts unread per conversation over MY chats
+      // only (my_unread_counts); the old read walked every message on Mingla.
+      const unreadPromise = supabase.rpc(MY_UNREAD_COUNTS_RPC);
 
       const [accessResult, conversationsResult, unreadResult] = await Promise.all([
         accessPromise,
@@ -1091,7 +1082,7 @@ export class MessagingService {
         ]),
       );
 
-      const unreadByConv = countUnreadRows(unreadResult.data);
+      const unreadByConv = parseUnreadCountRows(unreadResult.data);
 
       const senderIds = new Set<string>();
       for (const conv of conversationsResult.data || []) {
@@ -2227,7 +2218,7 @@ export class MessagingService {
         .select('id')
         .eq('conversation_id', conversationId)
         // Issue #4261: system lines have no sender and count as unread
-        // (applyUnreadFilters); a bare neq drops NULL, so they were never read.
+        // (my_unread_counts); a bare neq drops NULL, so they were never read.
         .or(`sender_id.neq.${userId},sender_id.is.null`)
         .is('deleted_at', null);
       if (idsError) throw idsError;
