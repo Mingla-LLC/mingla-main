@@ -666,12 +666,12 @@ Deno.test("#4959 T-R9 a send that broke after the request left is never sent aga
 Deno.test("#4959 T-R10 the fetch observer passes SMS calls through untouched and writes the answer into that send's own slot", async () => {
   const stub = ((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(new Response('{"message":"Route not configured"}', { status: 400 }))) as typeof fetch;
   const observed = observeSmsFetch(stub);
-  const { result: res, observation } = await observeCall(() => observed("https://api.ng.termii.com/api/sms/send", { method: "POST", body: JSON.stringify({ to: "+2348030000009", sms: "x" }) }));
+  const { result: res, observation } = await observeCall(() => observed("https://api.ng.termii.com/sms-provider-call", { method: "POST", body: JSON.stringify({ to: "+2348030000009", sms: "x" }) }));
   assertEquals(res.status, 400);
   assertEquals(await res.text(), '{"message":"Route not configured"}', "the adapter still reads the body");
   assertEquals(observation, { kind: "http", status: 400, body: '{"message":"Route not configured"}' });
   const twilio = observeSmsFetch(() => Promise.reject(new TypeError("connection reset by peer")));
-  const broke = await observeCall(() => twilio("https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json", { method: "POST", body: new URLSearchParams({ To: "+12125550123" }) }).catch(() => null));
+  const broke = await observeCall(() => twilio("https://api.twilio.com/sms-provider-call", { method: "POST", body: new URLSearchParams({ To: "+12125550123" }) }).catch(() => null));
   assertEquals(broke.observation, { kind: "threw", message: "connection reset by peer" });
   const other = await observeCall(() => observed("https://example.org/other", { method: "POST" }));
   assertEquals(other.observation, null, "other calls are not observed");
@@ -684,7 +684,7 @@ Deno.test("#4959 T-R15 two sends to the same number at the same moment each read
     return new Promise<Response>((resolve) => setTimeout(() => resolve(late ? new Response("busy", { status: 503 }) : new Response('{"code":"ok"}', { status: 200 })), late ? 30 : 0));
   }) as typeof fetch;
   const observed = observeSmsFetch(inner);
-  const call = (tag: string) => observeCall(() => observed("https://api.ng.termii.com/api/sms/send", { method: "POST", body: JSON.stringify({ to: "+2348030000001", sms: tag }) }));
+  const call = (tag: string) => observeCall(() => observed("https://api.ng.termii.com/sms-provider-call", { method: "POST", body: JSON.stringify({ to: "+2348030000001", sms: tag }) }));
   const [first, second] = await Promise.all([call("first"), call("second")]);
   assertEquals(first.observation, { kind: "http", status: 503, body: "busy" });
   assertEquals(second.observation, { kind: "http", status: 200, body: '{"code":"ok"}' });

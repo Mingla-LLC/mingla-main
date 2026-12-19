@@ -28,8 +28,18 @@ export function recordObservation(observation: ProviderObservation): void {
   if (slot) slot.observation = observation;
 }
 
+/**
+ * An SMS provider call, told by its host: Twilio's API host, or a Termii host (the adapter's configured
+ * TERMII_BASE_URL is a Termii host). Only the SMS adapter calls these hosts from this function.
+ */
 function isSmsProviderCall(url: string): boolean {
-  return /api\.twilio\.com\/.+\/Messages\.json$/.test(url) || /\/api\/sms\/send$/.test(url);
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === "api.twilio.com" || host.includes("termii");
 }
 
 /** A fetch that passes SMS provider calls through to `inner` and records their answer; everything else untouched. */
