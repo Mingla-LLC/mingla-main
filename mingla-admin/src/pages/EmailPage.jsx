@@ -152,7 +152,7 @@ export function EmailPage() {
   // #4959 §5.2: one 48px row: the title, the tabs, and the tab's actions (Write: the draft actions, drawn there by
   // the composer through #email-header-actions; the one primary action stays in the composer's footer).
   const headerActions = activeSubTab === "write" ? (
-    <div id="email-header-actions" className="flex min-w-0 items-center justify-end" />
+    <div id="email-header-actions" className="flex shrink-0 items-center justify-end whitespace-nowrap [&_button]:shrink-0" />
   ) : (
     <div className="flex shrink-0 items-center gap-2">
       <Button size="sm" icon={Pencil} onClick={() => { setDuplicate(null); changeView("write"); }}>Write</Button>
@@ -160,13 +160,13 @@ export function EmailPage() {
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-6" data-email-page="" data-fit-view={fits ? "" : undefined}>
+    <div className="flex min-h-0 flex-1 flex-col gap-6 [&_[data-page-header=inline]_h1]:text-[28px]" data-email-page="" data-fit-view={fits ? "" : undefined}>
       {fits ? (
         <PageHeader
           title="Email"
           inline={<>
             <div className="min-w-0 shrink [&_nav]:min-w-0">{tabs}</div>
-            <div className="ml-auto flex min-w-0 items-center">{headerActions}</div>
+            <div className="ml-auto flex shrink-0 items-center whitespace-nowrap">{headerActions}</div>
           </>}
         />
       ) : (
@@ -223,7 +223,11 @@ export function EmailPage() {
           isAdmin={isAdmin}
           initialFilter={address.filter}
           onOpen={(id) => { window.location.hash = emailDetailHash(id); }}
-          onWrite={() => changeView("write")}
+          onWrite={(channel) => {
+            // #4959 D7: "Write a text" opens Write on Text.
+            setDuplicate(channel === "text" ? { key: `new-text-${Date.now()}`, subject: "", document: [], audience: { audienceMode: "none", channel: "text", text_body: "" } } : null);
+            changeView("write");
+          }}
           onFilterChange={(filter) => window.history.replaceState(null, "", emailViewHash("emails", filter))}
           onSessionExpired={onSessionExpired}
         />

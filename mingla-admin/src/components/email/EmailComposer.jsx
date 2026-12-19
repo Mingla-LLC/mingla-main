@@ -59,7 +59,7 @@ import {
 import { resolveRestoredSelection } from "../../lib/emailDraftAudience";
 import { archiveAudience, archiveList, listAudiences, rebuildList, saveAudience } from "../../services/audienceService";
 import { AudienceRow } from "./AudienceRow";
-import { AudiencePicker } from "./AudiencePicker";
+import { AudiencePicker, useDismiss } from "./AudiencePicker";
 import { AddFilterMenu } from "./AddFilterMenu";
 import { PlaySheet } from "./PlaySheet";
 import { ListSheet } from "./ListSheet";
@@ -388,6 +388,11 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const [previewOpen, setPreviewOpen] = useState(false);
   // #4959 D5: one key per reviewed text send; a double click or a retried request returns the same campaign.
   const [sendKey, setSendKey] = useState(null);
+  // #4959 D1: the From choice is a chip on row 2; its popover holds the full FromSelect (kept mounted, so the sender
+  // options load and the chosen sender is known even while the popover is closed).
+  const [fromOpen, setFromOpen] = useState(false);
+  const fromPopoverRef = useRef(null);
+  useDismiss(fromOpen, () => setFromOpen(false), fromPopoverRef, "email-from-chip");
   const subjectRef = useRef(null);
   const bodyEditorRef = useRef(null);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -1492,17 +1497,17 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     </div>
   ) : (
     <div className="flex min-w-0 flex-nowrap items-center gap-2" data-email-draft-actions>
-      <span className="min-w-0 truncate text-xs text-[var(--color-text-tertiary)]" aria-live="polite" title={draftStatusText}>{draftStatusText}</span>
-      <Button variant="secondary" size="sm" icon={FileText} onClick={() => { setDraftsOpen(true); void refreshDrafts(); }}>
+      <span className={`min-w-0 max-w-[240px] truncate text-xs text-[var(--color-text-tertiary)] ${headerSlot ? "hidden min-[1280px]:block" : ""}`} aria-live="polite" title={draftStatusText}>{draftStatusText}</span>
+      <Button className="shrink-0" variant="secondary" size="sm" icon={FileText} onClick={() => { setDraftsOpen(true); void refreshDrafts(); }}>
         Drafts{drafts.length ? <span className="ml-0.5 inline-grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--gray-100)] px-1 text-[11px] tabular-nums">{drafts.length}</span> : null}
       </Button>
-      <Button variant="secondary" size="sm" icon={Save} onClick={() => void saveDraft({ status: "draft" })} loading={draftSaving} disabled={draftConflict}>
+      <Button className="shrink-0" variant="secondary" size="sm" icon={Save} onClick={() => void saveDraft({ status: "draft" })} loading={draftSaving} disabled={draftConflict}>
         {draft && !draftEditable ? "Save as my copy" : "Save draft"}
       </Button>
-      <Button variant="secondary" size="sm" onClick={() => void saveDraft({ status: "ready_for_review" })} disabled={draftSaving || draftConflict || (draft?.status === "ready_for_review" && !draftDirty)}>
+      <Button className="shrink-0" variant="secondary" size="sm" onClick={() => void saveDraft({ status: "ready_for_review" })} disabled={draftSaving || draftConflict || (draft?.status === "ready_for_review" && !draftDirty)}>
         Ready for review
       </Button>
-      <span className="relative">
+      <span className="relative shrink-0">
         <Button id="email-more-button" variant="ghost" size="sm" icon={MoreHorizontal} aria-label="More" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)} />
         {moreOpen && (
           <div role="menu" className="absolute right-0 top-full z-40 mt-1 w-48 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg" onMouseLeave={() => setMoreOpen(false)}>
@@ -1681,24 +1686,38 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         )}
 
         {/* #4959 §5.3 row 2: how and what. The channel, then the From and Subject (email) or who texts go out as. */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--gray-200)] px-4 py-2.5" data-email-row2>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--gray-200)] px-4 py-2.5 xl:flex-nowrap" data-email-row2>
           {!editingCampaign && (
             <ChannelSwitch value={channel} onChange={changeChannel} disabledIds={textOff ? ["text", "both"] : []} />
           )}
           {/* #4959 §8.6: the From choice; a scheduled email being edited keeps the sender it was scheduled with. */}
           {usesEmail && !editingCampaign && (
-            <div className="min-w-0 max-w-full">
-              <FromSelect
-                callEdgeFunction={callEdgeFunction}
-                value={fromKey}
-                onChange={setFromKey}
-                onOption={setFromOption}
-                onSessionExpired={onSessionExpired}
-              />
-            </div>
+            <span className="relative shrink-0" data-from-chip>
+              <button
+                id="email-from-chip"
+                type="button"
+                aria-haspopup="dialog"
+                aria-expanded={fromOpen}
+                onClick={() => setFromOpen((v) => !v)}
+                title={fromOption ? `${fromOption.from_name} <${fromOption.from_email}>` : undefined}
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-xs text-[var(--color-text-secondary)] hover:border-[var(--color-text-primary)]"
+              >
+                From <b className="max-w-[120px] truncate font-semibold text-[var(--color-text-primary)]">{fromOption?.from_name || ADMIN_EMAIL_SENDER.name}</b>
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <div ref={fromPopoverRef} role="dialog" aria-label="Who the email is from" className={fromOpen ? "absolute left-0 top-full z-30 mt-2 w-[min(560px,calc(100vw-2rem))] rounded-2xl border border-[var(--color-text-primary)] bg-[var(--color-background-primary)] p-3.5 shadow-xl" : "hidden"}>
+                <FromSelect
+                  callEdgeFunction={callEdgeFunction}
+                  value={fromKey}
+                  onChange={setFromKey}
+                  onOption={setFromOption}
+                  onSessionExpired={onSessionExpired}
+                />
+              </div>
+            </span>
           )}
           {usesEmail && (
-            <div className="relative min-w-[220px] flex-1">
+            <div className="relative min-w-[160px] flex-1">
               <label htmlFor="email-subject" className="sr-only">Subject</label>
               <input id="email-subject" ref={subjectRef} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="A clear, personal subject line" className="h-9 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] pl-3 pr-10 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]" />
               <details className="absolute right-1 top-1"><summary title="Insert a name or detail" aria-label="Insert a name or detail" className="grid h-7 w-7 cursor-pointer list-none place-items-center rounded-md text-[13px] font-semibold text-[var(--color-text-tertiary)] hover:bg-[var(--gray-100)]">{"{ }"}</summary><div className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg">{TOKENS.map((token) => <button key={token.value} type="button" onClick={() => insertToken(token.value)} className="block w-full rounded px-2 py-1.5 text-left text-xs hover:bg-[var(--gray-50)]">{token.label}</button>)}</div></details>
@@ -1706,12 +1725,6 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
           )}
           {usesText && <SendsAsChip rows={textEstimate?.sends_as || []} compact={channel === "both"} />}
           {channel === "text" && <span className="ml-auto"><TextMeter body={textBody} routes={textRoutes} compact /></span>}
-          {channel === "both" && (
-            <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
-              <input type="checkbox" className="h-4 w-4" checked={textOnlyWithoutEmail} onChange={(e) => { setTextOnlyWithoutEmail(e.target.checked); setTextTicked(false); }} />
-              Text only people without email
-            </label>
-          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4" data-email-body-pane>
@@ -1720,7 +1733,16 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
           {channel === "both" && (
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,1fr)]">
               <div className="min-w-0"><p className="mb-2 text-xs font-semibold text-[var(--color-text-tertiary)]">Email</p>{emailEditor}</div>
-              <div className="min-w-0"><p className="mb-2 text-xs font-semibold text-[var(--color-text-tertiary)]">Text</p>{textEditor}</div>
+              <div className="min-w-0">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[var(--color-text-tertiary)]">Text</p>
+                  <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+                    <input type="checkbox" className="h-4 w-4" checked={textOnlyWithoutEmail} onChange={(e) => { setTextOnlyWithoutEmail(e.target.checked); setTextTicked(false); }} />
+                    Text only people without email
+                  </label>
+                </div>
+                {textEditor}
+              </div>
             </div>
           )}
         </div>

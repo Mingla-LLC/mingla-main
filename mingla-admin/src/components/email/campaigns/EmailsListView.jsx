@@ -106,11 +106,16 @@ export function EmailsListBody({
     );
   } else if (!rows.length) {
     body = Number(counts.all) === 0 && !query
-      ? (
+      ? (channel === "text" ? (
+        // #4959 D7: the Text filter's own empty state.
+        <StateBox icon={MessageSquare} title="No texts yet" text="Every text you send or schedule shows up here, with who got it and who is held.">
+          <Button icon={Pencil} onClick={() => onWrite?.("text")}>Write a text</Button>
+        </StateBox>
+      ) : (
         <StateBox icon={Mail} title="No emails yet" text="Everything you send or schedule shows up here, with the exact copy people got.">
           <Button icon={Pencil} onClick={onWrite}>Write an email</Button>
         </StateBox>
-      )
+      ))
       : (
         <StateBox icon={Search} title="Nothing matches" text={`No emails in this filter${query ? ` for “${query}”` : ""}.`}>
           <Button variant="secondary" onClick={() => { onQuery?.(""); onFilter?.("all"); }}>Show all emails</Button>
@@ -155,15 +160,15 @@ export function EmailsListBody({
   const lastPage = Math.max(Math.ceil(Number(total || 0) / pageSize) - 1, 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-emails-list>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter emails">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 xl:flex-nowrap" data-emails-filter-row>
+        <div className="flex flex-wrap gap-1.5 xl:flex-nowrap" role="group" aria-label="Filter emails">
           {chips.map((chip) => (
             <button
               key={chip.id}
               type="button"
               aria-pressed={filter === chip.id}
               onClick={() => onFilter?.(chip.id)}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium ${filter === chip.id ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-200)] bg-[var(--color-background-primary)] text-[var(--color-text-secondary)] hover:border-[var(--gray-300)]"}`}
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[13px] font-medium ${filter === chip.id ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]" : "border-[var(--gray-200)] bg-[var(--color-background-primary)] text-[var(--color-text-secondary)] hover:border-[var(--gray-300)]"}`}
             >
               {chip.label}
               <span className={`rounded-full px-1.5 text-[11px] tabular-nums ${chip.id === "attention" && Number(counts.attention) > 0 ? "bg-[var(--color-error-50)] text-[var(--color-error-700)]" : "bg-[var(--gray-100)] text-[var(--color-text-tertiary)]"}`}>
@@ -172,13 +177,13 @@ export function EmailsListBody({
             </button>
           ))}
         </div>
-        <span className="flex flex-wrap items-center gap-2">
-        <span className="inline-grid h-8 grid-cols-3 rounded-[9px] bg-[var(--gray-100)] p-0.5" role="group" aria-label="Channel">
+        <span className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
+        <span className="inline-grid h-8 shrink-0 grid-cols-3 rounded-[9px] bg-[var(--gray-100)] p-0.5" role="group" aria-label="Channel">
           {[["all", "All"], ["email", "Email"], ["text", "Text"]].map(([id, label]) => (
             <button key={id} type="button" aria-pressed={channel === id} onClick={() => onChannel?.(id)} className={`h-7 whitespace-nowrap rounded-[7px] px-2.5 text-xs ${channel === id ? "bg-[var(--color-background-primary)] font-semibold text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]" : "text-[var(--color-text-secondary)]"}`}>{label}</button>
           ))}
         </span>
-        <label className="flex min-h-9 min-w-0 flex-[0_1_260px] items-center gap-2 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-3 text-[var(--color-text-tertiary)] max-[720px]:flex-[1_1_100%]">
+        <label className="flex min-h-9 min-w-[140px] flex-[0_1_220px] items-center gap-2 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] px-3 text-[var(--color-text-tertiary)] max-[720px]:flex-[1_1_100%]">
           <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
           <input
             type="search"
