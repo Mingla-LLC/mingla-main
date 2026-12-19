@@ -74,3 +74,7 @@ BEGIN
   RETURN jsonb_build_object('pipeline', p_pipeline, 'pairs', v_rows, 'total', v_total, 'truncated', v_total > 200);
 END;
 $function$;
+
+-- Grants stated explicitly (unchanged in production): signed-in staff (checked inside) and the server.
+REVOKE ALL ON FUNCTION public.crm_duplicate_pairs(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.crm_duplicate_pairs(text) TO authenticated, service_role;

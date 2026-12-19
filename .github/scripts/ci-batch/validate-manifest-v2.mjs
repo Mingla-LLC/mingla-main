@@ -954,7 +954,8 @@ export function phase3dContractDigest(manifest) {
 // #4962 rework: the tester's adversarial suite and the switch-off equivalence and contact-ownership suite (issue_4962_circle_default_on.tester.adversarial, issue_4962_circle_reach_rework.implementor) and their sidecars registered after the #4962 implementor suite in the two #1931 inventories; re-sealed.
 // #4962 CI: migration 20290301004962 skipped by exact filename in the #1931 and #2117 filtered replays (its attendee reader needs tickets.holder_user_id, guest_comp_entries and venue_guest_list_entries from migrations those lanes skip); re-sealed.
 // #4959 CI: migration 20290302004959 registered in the three full-replay inventories and skipped by exact filename in the #1931 and #2117 filtered replays (admin_audience_upcoming reads tickets.holder_user_id, holder_email and attendee_email from migrations those lanes skip), and the same for its PT409 follow-up 20290304004959; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "0e6c6f37c078a262ca05ce89e40cc41fed6989d6b61e7010488e1158a9c081ba";
+// #4943 step A: fifteen migrations 20290305004943..20290305504943 registered in the three full-replay inventories with their pg17 suites and sidecars; the deck box prefilter, stored CRM business line, paged CRM board and Gmail push single flight skipped by exact filename in the #1931 and #2117 filtered replays (each reads objects from migrations those lanes skip); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "88de7eb8d9e58606fb7f29b0b1e23176ef942d055a972109bc9be12ecbbdd18a";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

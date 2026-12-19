@@ -331,3 +331,7 @@ BEGIN
     'stays',jsonb_build_object('enabled',v_stays_enabled));
 END;
 $function$;
+
+-- Grants stated explicitly (unchanged in production): only the server calls this reader.
+REVOKE ALL ON FUNCTION public.discover_v2_facets_exact(text[], double precision, double precision, double precision, text, text, jsonb, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.discover_v2_facets_exact(text[], double precision, double precision, double precision, text, text, jsonb, text) TO service_role;
