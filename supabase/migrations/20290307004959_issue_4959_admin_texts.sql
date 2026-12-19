@@ -16,6 +16,10 @@
 --      (issue_4419_admin_email_list) learns the channel filter, the channel and the text counts.
 --   5. channel_suppressions accepts reason 'admin_text_link' (the opt-out link in an Admin text).
 --   6. email_templates gains channel, so Templates holds text templates too (D14).
+--   7. site_reserved_segments() is re-emitted with the new reserved first segment "u": the Admin text opt-out page
+--      lives at usemingla.com/u/<code> (mingla-marketing app/u/[code]), so no staff-made site page may start with
+--      /u. The list equals mingla-marketing/lib/site-pages/reserved-paths.json (I-4636-NO-ADDRESS-COLLISION).
+--      Production has no site_custom_pages path under /u today, so nothing already saved collides.
 --
 -- #4134: no function here raises SQLSTATE 40001.
 --
@@ -580,5 +584,17 @@ ALTER TABLE public.email_templates ADD COLUMN IF NOT EXISTS channel text NOT NUL
 ALTER TABLE public.email_templates DROP CONSTRAINT IF EXISTS email_templates_channel_check;
 ALTER TABLE public.email_templates ADD CONSTRAINT email_templates_channel_check CHECK (channel IN ('email', 'text'));
 COMMENT ON COLUMN public.email_templates.channel IS '#4959 D14: email or text template; a text template keeps its words in body.';
+
+--------------------------------------------------------------------------------
+-- 8. The opt-out page's first segment "u" is reserved for staff-made site pages (#4636 rule).
+--------------------------------------------------------------------------------
+-- I-4636-NO-ADDRESS-COLLISION: this list equals mingla-marketing/lib/site-pages/reserved-paths.json,
+-- which scripts/issue-4636-reserved-paths.mjs builds from the coded routes (20281208004636's body, list regenerated).
+CREATE OR REPLACE FUNCTION public.site_reserved_segments() RETURNS text[]
+LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $reserved$ SELECT ARRAY(SELECT jsonb_array_elements_text($json${"segments":["_next","about","admin","api","apple-icon","apply","assets","auth","blog","board","brand","business","c","careers","careers-not-found","chat","cities","claim","creator-agreement","creators","delete-account","download","edit","event-preview","explorer","favicon","feed","fonts","going-out","help","home","home-page-cards","host","icon","index","indexnow-key.txt","intent-preview","internal","invite","links","local-agreement","locals","login","logout","m","manifest","marketing","new","og","opengraph-image","orders","organiser-terms","organisers","p","page","pages","preview","privacy-policy","product-proof","r","robots","rss","s","schedule","search","share","signature","signature.html","site-manifest","site-manifest.json","site-preview","sitemap","sms-terms","static","support","terms-of-service","tools","trip-preview","twitter-image","u","unsubscribe","venue-preview","well-known"]}$json$::jsonb->'segments')) $reserved$;
+COMMENT ON FUNCTION public.site_reserved_segments() IS '#4636: first address segments the site already answers (copy of mingla-marketing/lib/site-pages/reserved-paths.json; I-4636-NO-ADDRESS-COLLISION). #4959 adds u (the text opt-out page).';
+REVOKE ALL ON FUNCTION public.site_reserved_segments() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.site_reserved_segments() TO authenticated, service_role;
 
 COMMIT;
