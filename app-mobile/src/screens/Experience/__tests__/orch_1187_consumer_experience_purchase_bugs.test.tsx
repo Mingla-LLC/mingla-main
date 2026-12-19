@@ -82,9 +82,9 @@ ok(
 
 // ── FIX-4(a): ended occurrences are filtered (endAt > now) ──
 ok(
+  // #4969: the filter is the shared END-based rule (isOccurrenceBookable).
   "FIX-4(a) ended occurrences (endAt <= now) are filtered before the reserve picker",
-  /new Date\(o\.endAt\)\.getTime\(\)/.test(screenCode) &&
-    /end\s*>\s*now/.test(screenCode),
+  /raw\.filter\(\(o\) => isOccurrenceBookable\(o, endingClockMs\)\)/.test(screenCode),
   "mirrors the server's event_dates end_at filter so the cart never submits a passed slot",
 );
 

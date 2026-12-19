@@ -83,9 +83,11 @@ ok(
 
 // ── adaptive Reserve (ORCH-1072 ported) + byte-identical checkout ──
 ok(
-  "SC-3 adaptive beginBooking: >1 → picker; ===1 auto-select; 0 → cart",
+  // #4969: zero bookable dates never opens the cart (it used to open with no date).
+  "SC-3 adaptive beginBooking: >1 → picker; one → auto-select; 0 → never the cart",
   /bookableOccurrences\.length > 1/.test(screenCode) &&
-    /bookableOccurrences\.length === 1/.test(screenCode) &&
+    /bookableOccurrences\.length === 0/.test(screenCode) &&
+    /setSelectedEventDateId\(bookableOccurrences\[0\]\.eventDateId\)/.test(screenCode) &&
     /setOccurrencePickerVisible\(true\)/.test(screenCode),
 );
 ok(

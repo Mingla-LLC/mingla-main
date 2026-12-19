@@ -157,6 +157,7 @@ import {
   isOccurrenceBookable,
   isOfferingEnded,
   nextOfferingEndDelayMs,
+  offeringAcquisitionState,
   type OfferingCurrencyFacts,
 } from "@mingla/offering-rendering/offeringCurrency";
 
@@ -478,12 +479,17 @@ const ResolvedExperiencePage: React.FC<{
       title: experience.title,
       kind: "experience" as const,
       startsAt: null,
-      when:
-        experience.status === "ended" || experience.status === "cancelled"
-          ? ("past" as const)
-          : ("upcoming" as const),
+      // #4969: past from the shared verdict (dates' END + status).
+      when: ((): "past" | "upcoming" => {
+        const kind = offeringAcquisitionState(
+          experienceCurrencyFacts(experience),
+          Date.now(),
+          "fresh",
+        ).kind;
+        return kind === "ended" || kind === "cancelled" ? "past" : "upcoming";
+      })(),
     }),
-    [experience.id, experience.status, experience.title],
+    [experience],
   );
   const surface = useMemo(() => resolveOfferingSurface(theme), [theme]);
   const followerCountQuery = useBrandFollowerCount(brand.id);
