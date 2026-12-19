@@ -52,6 +52,15 @@ export const GRANT_FAILURE_RETRY_MS = 5 * 60 * 1000;
 /** How long a held recipient waits before the hold is checked again (spec §4.3 step 6). */
 export const HELD_RECHECK_MS = 60 * 60 * 1000;
 
+/**
+ * The host stopped the campaign (biz_campaign_stop_sending_v1): the database refuses to queue any
+ * more of its recipients with `campaign_stopped` (SQLSTATE 55000). The send loop ends on it.
+ */
+export function isCampaignStoppedError(error: { message?: unknown; code?: unknown } | null | undefined): boolean {
+  return error !== null && error !== undefined && typeof error.message === "string" &&
+    error.message.includes("campaign_stopped");
+}
+
 function mode(value: unknown): Mode {
   return value === "shadow" || value === "on" ? value : "off";
 }

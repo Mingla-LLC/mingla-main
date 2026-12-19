@@ -18,6 +18,7 @@ import { processClaimedCampaigns } from "./index.ts";
 import {
   ChunkPacer,
   feedbackHeaders,
+  isCampaignStoppedError,
   orderByEngagement,
   parseDeliverabilityConfig,
   wantsFor,
@@ -72,8 +73,11 @@ function fake(input: {
   rpcs?: Record<string, Rpc>;
   priorRows?: Array<{ id: string; recipient_email: string; status: string; attempt_count: number }>;
   pinnedDomain?: string | null;
+  /** The n-th (1-based) marketing_messages insert answers this error (e.g. campaign_stopped). */
+  messageInsertError?: (n: number) => { message: string; code?: string } | null;
 }) {
   const ops: Op[] = [];
+  let messageInsertCount = 0;
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const rpcs: Record<string, Rpc> = {
     mkt_deliverability_config_v1: () => ({ data: { ...OFF, ...(input.config ?? {}) }, error: null }),
@@ -92,11 +96,18 @@ function fake(input: {
         recorded = true;
       }
     };
-    const result = (): { data: unknown; error: null } => {
+    let answer: { data: unknown; error: unknown } | null = null;
+    const result = (): { data: unknown; error: unknown } => {
+      if (answer !== null) return answer;
       if (op.op === "select" && table === "marketing_messages") {
-        return { data: input.priorRows ?? [], error: null };
+        answer = { data: input.priorRows ?? [], error: null };
+      } else if (op.op === "insert" && table === "marketing_messages" && input.messageInsertError !== undefined) {
+        messageInsertCount += 1;
+        answer = { data: null, error: input.messageInsertError(messageInsertCount) };
+      } else {
+        answer = { data: null, error: null };
       }
-      return { data: null, error: null };
+      return answer;
     };
     // deno-lint-ignore no-explicit-any
     const chain: any = {
@@ -598,4 +609,19 @@ Deno.test("D-PACER chunks of 25, wants grouped in first-seen order", async () =>
   });
   for (let i = 0; i < plan.length; i += 1) assertEquals((await pacer.admit(plan, i)).kind, "send");
   assertEquals(calls, [25, 25, 10]);
+});
+
+Deno.test("D-STOP the host stopped it mid-pass: the loop ends on campaign_stopped, nothing more is sent, no re-park", async () => {
+  const c = fake({
+    emails: EMAILS,
+    messageInsertError: (n) => n >= 2 ? { message: "campaign_stopped", code: "55000" } : null,
+  });
+  const { sent, summary } = await run(c);
+  assertEquals(sent.map((s) => (s.body.to as string[])[0]), ["ada@gmail.com"], "only the one queued before the stop");
+  assertEquals(summary.failed, 0, "a stop is not a failed campaign");
+  const campaignWrites = c.ops.filter((o) => o.table === "marketing_campaigns" && o.op === "update")
+    .map((o) => o.values as Record<string, unknown>);
+  assert(!campaignWrites.some((v) => v.status === "scheduled" || v.status === "failed"), "never re-parked or failed");
+  assert(rpcNames(c).includes("mkt_finalize_campaign"), "the count is still finalized (the trigger keeps it stopped)");
+  assert(isCampaignStoppedError({ message: "campaign_stopped" }) && !isCampaignStoppedError({ message: "duplicate key" }));
 });

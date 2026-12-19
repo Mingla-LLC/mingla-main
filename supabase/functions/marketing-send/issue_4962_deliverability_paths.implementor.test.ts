@@ -11,6 +11,8 @@ import {
   NEWS_SENDER_DOMAIN,
 } from "../_shared/email/brandCampaignSender.ts";
 import { drainDeliverabilityAlerts, hostAlertEmail } from "./deliverability.ts";
+import { handleEmailOptOut, messageAllLedgerId } from "../marketing-unsubscribe/emailOptOut.ts";
+import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
 import {
   parseUnfinishedSendBody,
   runUnfinishedSend,
@@ -41,6 +43,7 @@ const BODY = parseUnfinishedSendBody({
 
 function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => Promise<UnfinishedEmailGate>, domain?: string) {
   const sent: Array<{ to: string; from: string }> = [];
+  const finished: Array<{ ledgerId: string; ok: boolean; providerId: string | null | undefined }> = [];
   const finalized: string[] = [];
   const ledger = new Set<string>();
   const deps: UnfinishedDeps = {
@@ -54,7 +57,10 @@ function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => 
       ledger.add(id);
       return Promise.resolve({ ledgerId: `l-${id}`, messageId: `m-${id}` });
     },
-    finish: () => Promise.resolve(),
+    finish: (ledgerId, ok, _reason, providerId) => {
+      finished.push({ ledgerId, ok, providerId });
+      return Promise.resolve();
+    },
     finalize: (id) => {
       finalized.push(id);
       return Promise.resolve("sent");
@@ -64,7 +70,7 @@ function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => 
     signUnsubscribe: () => Promise.resolve("u"),
     sendEmail: (input) => {
       sent.push({ to: input.to, from: input.from });
-      return Promise.resolve({ ok: true });
+      return Promise.resolve({ ok: true, providerId: `re_${input.to}` });
     },
     sendSms: () => Promise.resolve({ ok: true }),
     sendPush: () => Promise.resolve({ ok: true }),
@@ -80,7 +86,7 @@ function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => 
     now: () => Date.parse("2026-12-19T12:00:00Z"),
     log: () => {},
   };
-  return { deps, sent, finalized, ledger };
+  return { deps, sent, finalized, ledger, finished };
 }
 
 Deno.test("M-1 no gate (absent dep): Message all is unchanged", async () => {
@@ -234,4 +240,49 @@ Deno.test("S-2 I-SENDER-DOMAIN-ALLOWLIST strict-grep: no campaign-path source ha
     }
   }
   assertEquals(hits, []);
+});
+
+Deno.test("M-7 Message all keeps Resend's email id on the row, so its bounces and complaints reach the brand", async () => {
+  const h = messageAll([person("a"), person("b")]);
+  await runUnfinishedSend("actor", BODY, h.deps);
+  assertEquals(h.finished, [
+    { ledgerId: "l-a", ok: true, providerId: "re_a@guest.test" },
+    { ledgerId: "l-b", ok: true, providerId: "re_b@guest.test" },
+  ]);
+});
+
+Deno.test("U-1 an unsubscribe from a Message all email marks its own row through the signed ledger id", async () => {
+  Deno.env.set("UNSUBSCRIBE_TOKEN_SECRET", "issue-4962-test-secret-not-a-real-key-0123456789");
+  const LEDGER = "49620000-0000-4000-8000-00000000a001";
+  assertEquals(messageAllLedgerId(`unfinished-message:${LEDGER}`), LEDGER);
+  assertEquals(messageAllLedgerId("unfinished-message:l-a"), null, "only a uuid ledger id");
+  assertEquals(messageAllLedgerId(EVENT), null, "a Blast campaign id is not a ledger id");
+  const rpcs: Array<{ name: string; args: unknown }> = [];
+  const updates: unknown[] = [];
+  const admin = {
+    rpc: (name: string, args: unknown) => {
+      rpcs.push({ name, args });
+      return Promise.resolve({ data: 1, error: null });
+    },
+    from: (table: string) => {
+      // deno-lint-ignore no-explicit-any
+      const chain: any = {
+        insert: () => chain, select: () => chain, eq: () => chain,
+        update: (v: unknown) => {
+          updates.push({ table, v });
+          return chain;
+        },
+        maybeSingle: () => Promise.resolve({ data: { name: "Harmattan Club" }, error: null }),
+        then: (r: (v: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(r),
+      };
+      return chain;
+    },
+  };
+  const token = await signUnsubscribeToken({
+    campaign_id: `unfinished-message:${LEDGER}`, recipient_email: "a@guest.test", brand_id: BRAND,
+  });
+  const res = await handleEmailOptOut(new Request(`https://usemingla.com/unsubscribe/${token}`, { method: "POST" }), admin, token);
+  assertEquals(res.status, 200);
+  assertEquals(rpcs, [{ name: "mkt_unfinished_message_unsubscribed_v1", args: { p_ledger_id: LEDGER } }]);
+  assertEquals(updates, [], "no update by a campaign id that is not a uuid");
 });

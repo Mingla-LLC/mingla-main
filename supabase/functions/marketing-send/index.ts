@@ -80,6 +80,7 @@ import {
   type EngagementRow,
   feedbackHeaders,
   hourKey,
+  isCampaignStoppedError,
   loadBlocked,
   loadDeliverabilityConfig,
   loadEngagement,
@@ -2388,6 +2389,7 @@ async function sendEmail(
   const runStartedAt = Date.now();
   let heartbeatCountdown = HEARTBEAT_EVERY;
   let budgetExhausted = false;
+  let stoppedByHost = false;
 
   for (const [rowIndex, contact] of sendRows.entries()) {
     if (
@@ -2540,6 +2542,12 @@ async function sendEmail(
           status: "queued",
         });
       if (insMsgErr) {
+        // #4962 — the host stopped this campaign mid-pass: nobody else is queued (the database
+        // refuses it), so the pass ends here and the campaign stays stopped.
+        if (isCampaignStoppedError(insMsgErr)) {
+          stoppedByHost = true;
+          break;
+        }
         throw new Error(`message_insert:${insMsgErr.message}`);
       }
     } else {
@@ -2547,7 +2555,13 @@ async function sendEmail(
         .from("marketing_messages")
         .update({ status: "queued", next_attempt_at: null })
         .eq("id", messageId);
-      if (reErr) throw new Error(`message_resume:${reErr.message}`);
+      if (reErr) {
+        if (isCampaignStoppedError(reErr)) {
+          stoppedByHost = true;
+          break;
+        }
+        throw new Error(`message_resume:${reErr.message}`);
+      }
     }
 
     // INSERT marketing_clicks rows (one per rewritten href). On a resume the
@@ -2701,7 +2715,7 @@ async function sendEmail(
   // a campaign with deferred recipients to `scheduled` with the earliest
   // `next_attempt_at`; a budget stop needs the same treatment WITHOUT waiting
   // on a provider clock, so it goes back on the very next cron minute.
-  if (budgetExhausted) {
+  if (budgetExhausted && !stoppedByHost) {
     await supabase
       .from("marketing_campaigns")
       .update({

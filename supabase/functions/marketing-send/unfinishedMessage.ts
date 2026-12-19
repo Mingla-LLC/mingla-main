@@ -105,7 +105,11 @@ export function groupMethods(group: PreparedGroup): UnfinishedMethodsInput {
   return out;
 }
 
-export type ProviderAnswer = { ok: true } | { ok: false; error: string };
+/**
+ * #4962 — `providerId` is Resend's email id (email only). The person's message row carries no contact
+ * (D6-B), so this id is what lets a bounce, complaint or unsubscribe reach the brand's reputation.
+ */
+export type ProviderAnswer = { ok: true; providerId?: string | null } | { ok: false; error: string };
 
 /** Why a person resolved for a campaign was not sent this run. */
 export type UnfinishedSkipReason =
@@ -152,7 +156,7 @@ export interface UnfinishedDeps {
   recipients(campaignId: string, after: string | null, limit: number): Promise<UnfinishedRecipient[]>;
   /** tokenHash is null for push (no Finish booking link). */
   begin(campaignId: string, unfinishedId: string, tokenHash: string | null): Promise<UnfinishedClaim>;
-  finish(ledgerId: string, ok: boolean, reason: string | null): Promise<void>;
+  finish(ledgerId: string, ok: boolean, reason: string | null, providerMessageId?: string | null): Promise<void>;
   finalize(campaignId: string): Promise<string>;
   groupTotals(groupId: string): Promise<GroupTotals>;
   /** A short link (link_kind 'finish') to the Finish booking URL, tied to the message row. */
@@ -558,7 +562,12 @@ export async function runUnfinishedSend(
           deps.log(`[marketing-send:unfinished] provider_threw ${String(error)}`);
           answer = { ok: false, error: "provider_failed" };
         }
-        await deps.finish(claim.ledgerId, answer.ok, answer.ok ? null : answer.error);
+        await deps.finish(
+          claim.ledgerId,
+          answer.ok,
+          answer.ok ? null : answer.error,
+          answer.ok ? answer.providerId ?? null : null,
+        );
       }
       if (page.length < pageSize) break;
     }

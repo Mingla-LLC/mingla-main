@@ -123,12 +123,19 @@ export async function handleUnfinishedSendAction(
       if (error) throw new Error("begin_failed");
       return (data ?? { skipped: "claim_failed" }) as UnfinishedClaim;
     },
-    async finish(ledgerId, ok, reason) {
-      const { error } = await supabase.rpc("unfinished_checkout_message_finish", {
-        p_ledger_id: ledgerId,
-        p_ok: ok,
-        p_reason: reason,
-      });
+    async finish(ledgerId, ok, reason, providerMessageId) {
+      const args: Record<string, unknown> = { p_ledger_id: ledgerId, p_ok: ok, p_reason: reason };
+      // #4962 — Resend's id links the row to its bounces, complaints and unsubscribes.
+      if (typeof providerMessageId === "string" && providerMessageId.length > 0) {
+        args.p_provider_message_id = providerMessageId;
+      }
+      let { error } = await supabase.rpc("unfinished_checkout_message_finish", args);
+      // A database without the 4-argument form yet (edge deployed before the migration): record the
+      // send without the id rather than leave the row queued.
+      if (error && error.code === "PGRST202" && "p_provider_message_id" in args) {
+        delete args.p_provider_message_id;
+        ({ error } = await supabase.rpc("unfinished_checkout_message_finish", args));
+      }
       if (error) console.error("[marketing-send:unfinished] finish_failed", error.message);
     },
     async finalize(campaignId) {
@@ -188,7 +195,10 @@ export async function handleUnfinishedSendAction(
             },
           }),
         });
-        return res.ok ? { ok: true } : { ok: false, error: `provider_${res.status}` };
+        if (!res.ok) return { ok: false, error: `provider_${res.status}` };
+        // #4962 — keep Resend's email id (a body that cannot be read still counts as sent).
+        const body = await res.json().catch(() => null) as { id?: unknown } | null;
+        return { ok: true, providerId: typeof body?.id === "string" && body.id.length > 0 ? body.id : null };
       } catch {
         return { ok: false, error: "provider_unavailable" };
       }
