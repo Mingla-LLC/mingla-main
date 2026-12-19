@@ -6016,7 +6016,10 @@
         "mingla-business/src/components/people/PeoplePage.tsx",
         "mingla-business/src/features/contact-import/composeReturn.ts",
         "mingla-business/src/features/contact-import/composeImportStash.ts",
-        "mingla-business/src/features/contact-import/composeImportLink.ts"
+        "mingla-business/src/features/contact-import/composeImportLink.ts",
+        "mingla-business/src/hooks/marketing/useBrandFollowersReach.ts",
+        "mingla-business/src/services/marketing/brandFollowersReachService.ts",
+        "supabase/migrations/20290304004962_issue_4962_followers_reach_one_owner.sql"
       ]
     },
     {
