@@ -497,6 +497,26 @@ begin
 end;
 $t$;
 
+-- ───────────────────────────── CRON ─────────────────────────────
+-- The hourly compaction job exists with its intended schedule and command (the migration schedules it only in the
+-- database pg_cron reads, so the check applies only there).
+do $t$
+begin
+  if to_regclass('cron.job') is not null
+     and current_database() = coalesce(current_setting('cron.database_name', true), 'postgres') then
+    perform pg_temp.chk('CRON', 'the compaction job is scheduled once',
+      (select count(*)::text from cron.job where jobname = 'issue_4943_crm_board_changes_compact'), '1');
+    perform pg_temp.chk('CRON', 'the compaction job runs at minute 17 of every hour',
+      (select schedule from cron.job where jobname = 'issue_4943_crm_board_changes_compact'), '17 * * * *');
+    perform pg_temp.chk('CRON', 'the compaction job calls the compaction function',
+      (select command from cron.job where jobname = 'issue_4943_crm_board_changes_compact'),
+      'SELECT public.crm_4943_board_changes_compact()');
+  else
+    raise notice 'CRON: pg_cron not scheduled in this database; cron job not checked';
+  end if;
+end;
+$t$;
+
 -- ───────────────────────────── VERDICT ─────────────────────────────
 do $t$
 declare v_fail integer; v_n integer;
