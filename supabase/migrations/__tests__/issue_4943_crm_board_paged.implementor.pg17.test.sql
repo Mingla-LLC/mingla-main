@@ -180,13 +180,13 @@ begin
   perform pg_temp.keep('brand', v_brand); perform pg_temp.keep('brand2', v_brand2); perform pg_temp.keep('place', v_place);
 
   -- Tricky Unicode: an NFD-typed accent against the NFC business is the same key, so no line.
-  perform pg_temp.card('nfd', 'hosts', E'Ọ̀ṣun Bar A24', E'Ọ̀ṣun Bar A24', v_t);
+  perform pg_temp.card('nfd', 'hosts', E'O\u0323\u0300s\u0323un Bar A24', E'\u1ECC\u0300\u1E63un Bar A24', v_t);
   -- A zero-width space inside the business is ignored by the key: no line.
-  perform pg_temp.card('zwsp', 'hosts', 'Lantern Rooftop A24', E'Lantern​ Rooftop A24', v_t);
+  perform pg_temp.card('zwsp', 'hosts', 'Lantern Rooftop A24', E'Lantern\u200B Rooftop A24', v_t);
   -- Different business: the line is the business, accents kept as typed.
   perform pg_temp.card('femi', 'hosts', 'Femi Adeyemi A24', 'Café Ọ̀ṣun A24', v_t - interval '1 minute');
   -- Business that is only combining marks plus emoji (key falls back to the visible text).
-  perform pg_temp.card('emoji', 'hosts', 'Ada Emoji A24', E'́́ 🎉🎉', v_t - interval '2 minutes');
+  perform pg_temp.card('emoji', 'hosts', 'Ada Emoji A24', E'\u0301\u0301 \U0001F389\U0001F389', v_t - interval '2 minutes');
   -- Linked to a brand and a place: the brand wins; then the place.
   perform pg_temp.card('branded', 'hosts', 'Tunde Brand A24', 'Typed Biz A24', v_t - interval '3 minutes');
   update public.crm_records set brand_id = v_brand, place_id = v_place where id = pg_temp.id('branded');
