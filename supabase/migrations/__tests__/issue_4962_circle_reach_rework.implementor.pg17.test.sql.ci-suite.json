@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4962_circle_reach_rework.implementor.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4962-circle-reach-rework-pg-implementor",
+  "profile": "psql-pg17-post-replay",
+  "database": { "database": "postgres", "user": "supabase_admin", "reset": "suite-owned" }
+}

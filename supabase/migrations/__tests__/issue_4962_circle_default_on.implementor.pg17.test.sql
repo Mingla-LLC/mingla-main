@@ -155,8 +155,10 @@ BEGIN
 END;
 $d2$;
 
--- D-03 A later account with the same verified email or phone joins, and the
--- brand is marked dirty when that account appears or proves the phone.
+-- D-03 A later account joins only through a contact it owns by
+-- public.account_owns_contact (#4063); a confirmed sign-up address alone is not
+-- that proof. The brand is marked dirty when the account proves the email or
+-- the phone.
 DELETE FROM public.brand_reach_dirty_queue;
 INSERT INTO auth.users(id, email, email_confirmed_at)
 VALUES ('49620000-0000-4000-8000-00000000000a', 'later-4962@example.test', now()),
@@ -169,11 +171,24 @@ INSERT INTO public.profiles(id, first_name, display_name, username, active, has_
 INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_email, payment_status, source)
 VALUES ('49620000-2000-4000-8000-000000000004', '49620000-1000-4000-8000-000000000001', NULL,
   'unproved-4962@example.test', 'paid', 'manual_import');
+DO $d3_before$
+BEGIN
+  IF '49620000-0000-4000-8000-00000000000a' = ANY(pg_temp.ext_ids()) THEN
+    RAISE EXCEPTION 'D-03 FAIL: a sign-up address the account never proved joined a brand circle';
+  END IF;
+END;
+$d3_before$;
+DELETE FROM public.brand_reach_dirty_queue;
+INSERT INTO public.account_claim_contacts(user_id, channel, value, verified_via)
+VALUES ('49620000-0000-4000-8000-00000000000a', 'email', 'later-4962@example.test', 'email_code');
 DO $d3$
 BEGIN
+  IF NOT public.account_owns_contact('49620000-0000-4000-8000-00000000000a', 'later-4962@example.test', NULL) THEN
+    RAISE EXCEPTION 'D-03 FAIL: fixture does not satisfy the canonical ownership rule';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.brand_reach_dirty_queue
                   WHERE brand_id = '49620000-0000-4000-8000-000000000010' AND scope IN ('extended', 'both')) THEN
-    RAISE EXCEPTION 'D-03 FAIL: a new account that proved an attendee email did not mark the brand dirty';
+    RAISE EXCEPTION 'D-03 FAIL: proving an attendee email did not mark the brand dirty';
   END IF;
   IF NOT ('49620000-0000-4000-8000-00000000000a' = ANY(pg_temp.ext_ids())) THEN
     RAISE EXCEPTION 'D-03 FAIL: verified email attendee missing: %', pg_temp.ext_ids();
@@ -187,10 +202,19 @@ BEGIN
 END;
 $d3$;
 DELETE FROM public.brand_reach_dirty_queue;
+-- 0b is already materialized in the other brand's circle: proving a phone only
+-- adds, so that row stays.
+INSERT INTO public.brand_reach_members(brand_id, generation_id, user_id, ring, ring_order, display_name, reason_code)
+VALUES ('49620000-0000-4000-8000-000000000011', gen_random_uuid(), '49620000-0000-4000-8000-00000000000b', 'extended', 3, 'P0b', 'extended_circle');
 INSERT INTO public.verified_phone_identities(user_id, phone_e164)
 VALUES ('49620000-0000-4000-8000-00000000000b', '+15555550962');
 DO $d3b$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.brand_reach_members
+                  WHERE brand_id = '49620000-0000-4000-8000-000000000011'
+                    AND user_id = '49620000-0000-4000-8000-00000000000b') THEN
+    RAISE EXCEPTION 'D-03 FAIL: proving a phone dropped the person from another brand''s circle';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.brand_reach_dirty_queue
                   WHERE brand_id = '49620000-0000-4000-8000-000000000010' AND scope IN ('extended', 'both')) THEN
     RAISE EXCEPTION 'D-03 FAIL: proving an attendee phone did not mark the brand dirty';
@@ -254,6 +278,8 @@ BEGIN
     ('49620000-0000-4000-8000-000000000017', 'Cancelled', 'Cancelled', 'issue4962-17', true, true, 'friends');
   INSERT INTO public.verified_phone_identities(user_id, phone_e164)
   VALUES ('49620000-0000-4000-8000-000000000015', '+15555550963');
+  INSERT INTO public.account_claim_contacts(user_id, channel, value, verified_via)
+  VALUES ('49620000-0000-4000-8000-000000000016', 'email', 'comp-4962@example.test', 'email_code');
   INSERT INTO public.reservations(id, brand_id, venue_id, reserved_for, party_size, status, consumer_user_id)
   VALUES ('49620000-4000-4000-8000-000000000001', '49620000-0000-4000-8000-000000000010',
     '49620000-4100-4000-8000-000000000001', now(), 2, 'completed', '49620000-0000-4000-8000-000000000014'),
@@ -349,6 +375,30 @@ BEGIN
 END;
 $d8$;
 UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'brand_circle_extended_default_on_v1';
+
+-- D-10 Losing a proved phone takes the person out at once, and every brand
+-- whose row went is marked dirty so the refresh restores the circles they
+-- still belong to (the #4943 queue, never a direct refresh).
+DELETE FROM public.brand_reach_dirty_queue;
+DELETE FROM public.brand_reach_members WHERE user_id = '49620000-0000-4000-8000-00000000000b';
+INSERT INTO public.brand_reach_members(brand_id, generation_id, user_id, ring, ring_order, display_name, reason_code)
+VALUES ('49620000-0000-4000-8000-000000000011', gen_random_uuid(), '49620000-0000-4000-8000-00000000000b', 'extended', 3, 'P0b', 'extended_circle');
+DELETE FROM public.verified_phone_identities WHERE user_id = '49620000-0000-4000-8000-00000000000b';
+DO $d10$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.brand_reach_members WHERE user_id = '49620000-0000-4000-8000-00000000000b') THEN
+    RAISE EXCEPTION 'D-10 FAIL: a lost phone left materialized rows';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.brand_reach_dirty_queue
+                  WHERE brand_id = '49620000-0000-4000-8000-000000000011' AND scope IN ('extended', 'both')) THEN
+    RAISE EXCEPTION 'D-10 FAIL: a brand that lost a row was not marked dirty';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.brand_reach_dirty_queue
+                  WHERE brand_id = '49620000-0000-4000-8000-000000000010' AND scope IN ('extended', 'both')) THEN
+    RAISE EXCEPTION 'D-10 FAIL: the attendee brand of the lost phone was not marked dirty';
+  END IF;
+END;
+$d10$;
 
 -- D-09 Scale: a brand with 200 followers who all went to one 1,500-buyer
 -- event. The whole graph is 300,000 paths. A per-person check and a 300-person

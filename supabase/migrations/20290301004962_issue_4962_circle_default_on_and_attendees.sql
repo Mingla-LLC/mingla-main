@@ -13,9 +13,11 @@
 --   3. Everyone who attends the brand's own events is in its circle: ticket
 --      buyers, RSVPs (and their named guests), bookings, guest-list entries and
 --      comps. Someone with no account yet joins automatically once an account
---      proves the same email or phone (a verified identity). An explicit off,
---      a per-brand exit and blocks still win; a follower or Book person stays in
---      their own group.
+--      owns the same email or phone, decided only by public.account_owns_contact
+--      (#4063, the one ownership rule). An explicit off, a per-brand exit and
+--      blocks still win; a follower or Book person stays in their own group.
+--      This link ships behind the same switch: with
+--      brand_circle_extended_default_on_v1 off, the circle is exactly #1777's.
 --   4. Per-recipient checks no longer rebuild the whole friend graph: the
 --      resolver drives from the candidate list when one is given, and the push
 --      worklist and the combined Blast audience resolve once per send.
@@ -197,124 +199,158 @@ AS $fn$
    WHERE r.account IS NULL AND r.phone IS NOT NULL
 $fn$;
 
--- The accounts behind that attendance: named accounts, plus accounts that
--- proved the same email or phone. With p_candidates, only those accounts.
--- The GoTrue arm is read only where auth.identities exists (the CI image has
--- none), the same fail-closed idiom as verified_account_identifiers.
-CREATE OR REPLACE FUNCTION private.issue_4962_brand_attendee_accounts(
-  p_brand_id uuid, p_candidates uuid[] DEFAULT NULL
-) RETURNS TABLE(user_id uuid, event_id uuid, recency timestamptz)
+-- ── Which contacts an account owns: the #4063 rule, never a copy of it ─────
+-- public.account_owns_contact is the single ownership predicate (#4063). This
+-- wrapper only gathers candidate (account, contact) pairs from every place the
+-- predicate reads (claim contacts, verified phones, GoTrue identities) and
+-- keeps a pair only when the predicate says yes, so a wide candidate list can
+-- never admit more than the predicate does. With p_user_ids: what those
+-- accounts own. With p_user_ids NULL: who owns p_emails (lower-cased) and
+-- p_phones (E.164 keys). auth.identities is read only where it exists (the CI
+-- image has none); the predicate fails closed there on its own.
+CREATE OR REPLACE FUNCTION private.issue_4962_owned_contacts(
+  p_user_ids uuid[], p_emails text[] DEFAULT NULL, p_phones text[] DEFAULT NULL
+) RETURNS TABLE(user_id uuid, channel text, contact text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
 AS $fn$
 DECLARE
-  v_has_identities boolean := to_regclass('auth.identities') IS NOT NULL;
-  v_has_user_phone boolean := EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
-    WHERE a.attrelid = to_regclass('auth.users') AND a.attname = 'phone' AND a.attnum > 0 AND NOT a.attisdropped);
-  v_has_confirmed boolean := EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
-    WHERE a.attrelid = to_regclass('auth.users') AND a.attname = 'email_confirmed_at' AND a.attnum > 0 AND NOT a.attisdropped);
+  v_by_user boolean := p_user_ids IS NOT NULL;
+  v_emails text[] := ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(p_emails, '{}'::text[])) x WHERE x IS NOT NULL AND x <> '');
+  v_phones text[] := ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(p_phones, '{}'::text[])) x WHERE x IS NOT NULL AND x <> '');
+  v_phone_expr text := CASE WHEN EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+      WHERE a.attrelid = to_regclass('auth.users') AND a.attname = 'phone' AND a.attnum > 0 AND NOT a.attisdropped)
+    THEN 'COALESCE(i.identity_data->>''phone'', u.phone)' ELSE 'i.identity_data->>''phone''' END;
   v_sql text;
 BEGIN
-  IF p_candidates IS NOT NULL AND cardinality(p_candidates) = 0 THEN
-    RETURN;
-  END IF;
-  v_sql := $q$
-    WITH a AS MATERIALIZED (SELECT * FROM private.issue_4962_brand_attendance($1))
-    SELECT a.user_id, a.event_id, a.recency FROM a
-     WHERE a.user_id IS NOT NULL AND ($2::uuid[] IS NULL OR a.user_id = ANY($2))
+  IF v_by_user AND cardinality(p_user_ids) = 0 THEN RETURN; END IF;
+  IF NOT v_by_user AND cardinality(v_emails) = 0 AND cardinality(v_phones) = 0 THEN RETURN; END IF;
+  v_sql := format($q$
+    SELECT c.user_id, c.channel, c.value FROM public.account_claim_contacts c
+     WHERE c.revoked_at IS NULL AND %s
     UNION ALL
-    SELECT v.user_id, a.event_id, a.recency
-      FROM a JOIN public.verified_phone_identities v ON v.phone_e164 = a.contact
-     WHERE a.channel = 'phone' AND ($2::uuid[] IS NULL OR v.user_id = ANY($2))
-  $q$;
-  IF v_has_confirmed THEN
-    v_sql := v_sql || $q$
-    UNION ALL
-    SELECT u.id, a.event_id, a.recency
-      FROM a JOIN auth.users u ON lower(btrim(u.email)) = a.contact
-     WHERE a.channel = 'email' AND u.email_confirmed_at IS NOT NULL
-       AND ($2::uuid[] IS NULL OR u.id = ANY($2))
-    $q$;
-  END IF;
-  IF v_has_identities THEN
-    v_sql := v_sql || $q$
-    UNION ALL
-    SELECT i.user_id, a.event_id, a.recency
-      FROM a JOIN auth.identities i ON lower(btrim(i.identity_data->>'email')) = a.contact
-     WHERE a.channel = 'email'
-       AND (i.provider = 'email' OR lower(COALESCE(i.identity_data->>'email_verified', '')) IN ('true', 't'))
-       AND ($2::uuid[] IS NULL OR i.user_id = ANY($2))
-    $q$;
+    SELECT v.user_id, 'phone', v.phone_e164 FROM public.verified_phone_identities v WHERE %s
+  $q$,
+    CASE WHEN v_by_user THEN 'c.user_id = ANY($1)'
+         ELSE '((c.channel = ''email'' AND c.value = ANY($2)) OR (c.channel = ''phone'' AND c.value = ANY($3)))' END,
+    CASE WHEN v_by_user THEN 'v.user_id = ANY($1)' ELSE 'v.phone_e164 = ANY($3)' END);
+  IF to_regclass('auth.identities') IS NOT NULL THEN
     v_sql := v_sql || format($q$
     UNION ALL
-    SELECT i.user_id, a.event_id, a.recency
-      FROM a JOIN auth.identities i ON i.provider = 'phone'
-      JOIN auth.users u ON u.id = i.user_id
-     WHERE a.channel = 'phone'
-       AND public.issue_4273_phone_key(%s) = a.contact
-       AND ($2::uuid[] IS NULL OR i.user_id = ANY($2))
-    $q$, CASE WHEN v_has_user_phone THEN $e$COALESCE(i.identity_data->>'phone', u.phone)$e$
-              ELSE $e$i.identity_data->>'phone'$e$ END);
+    SELECT i.user_id, 'email', lower(btrim(i.identity_data->>'email')) FROM auth.identities i WHERE %s
+    UNION ALL
+    SELECT i.user_id, 'phone', public.issue_4273_phone_key(%s)
+      FROM auth.identities i JOIN auth.users u ON u.id = i.user_id
+     WHERE i.provider = 'phone' AND %s
+    $q$,
+      CASE WHEN v_by_user THEN 'i.user_id = ANY($1)' ELSE 'lower(btrim(i.identity_data->>''email'')) = ANY($2)' END,
+      v_phone_expr,
+      CASE WHEN v_by_user THEN 'i.user_id = ANY($1)' ELSE format('public.issue_4273_phone_key(%s) = ANY($3)', v_phone_expr) END);
   END IF;
-  RETURN QUERY EXECUTE v_sql USING p_brand_id, p_candidates;
+  RETURN QUERY EXECUTE
+    'SELECT DISTINCT k.user_id, k.channel, k.contact FROM (' || v_sql || ') k(user_id, channel, contact)
+      WHERE k.user_id IS NOT NULL AND k.contact IS NOT NULL AND k.contact <> ''''
+        AND public.account_owns_contact(k.user_id,
+              CASE WHEN k.channel = ''email'' THEN k.contact END,
+              CASE WHEN k.channel = ''phone'' THEN k.contact END)'
+    USING p_user_ids, v_emails, v_phones;
 END;
 $fn$;
 
--- The brands whose own events these accounts attended (named, or by a
--- verified email or phone). Used to mark the right brands dirty.
+-- The accounts behind that attendance: named accounts, plus accounts that own
+-- the same email or phone (issue_4962_owned_contacts, i.e. account_owns_contact).
+-- With p_candidates, only those accounts.
+CREATE OR REPLACE FUNCTION private.issue_4962_brand_attendee_accounts(
+  p_brand_id uuid, p_candidates uuid[] DEFAULT NULL
+) RETURNS TABLE(user_id uuid, event_id uuid, recency timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $fn$
+  WITH a AS MATERIALIZED (
+    SELECT * FROM private.issue_4962_brand_attendance(p_brand_id)
+     WHERE p_candidates IS NULL OR cardinality(p_candidates) > 0
+  ), owned AS MATERIALIZED (
+    SELECT o.user_id, o.channel, o.contact
+      FROM private.issue_4962_owned_contacts(
+        p_candidates,
+        CASE WHEN p_candidates IS NULL THEN ARRAY(SELECT DISTINCT a.contact FROM a WHERE a.channel = 'email') END,
+        CASE WHEN p_candidates IS NULL THEN ARRAY(SELECT DISTINCT a.contact FROM a WHERE a.channel = 'phone') END) o
+     WHERE EXISTS (SELECT 1 FROM a WHERE a.channel IS NOT NULL)
+  )
+  SELECT a.user_id, a.event_id, a.recency FROM a
+   WHERE a.user_id IS NOT NULL AND (p_candidates IS NULL OR a.user_id = ANY(p_candidates))
+  UNION ALL
+  SELECT o.user_id, a.event_id, a.recency
+    FROM a JOIN owned o ON o.channel = a.channel AND o.contact = a.contact
+$fn$;
+
+-- The brands whose own events hold attendance under these contacts (a row
+-- with no account). Used only to mark brands dirty.
+CREATE OR REPLACE FUNCTION private.issue_4962_contact_brands(p_emails text[], p_phones text[])
+RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog
+AS $fn$
+  WITH em AS (SELECT ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(p_emails, '{}'::text[])) x WHERE x IS NOT NULL AND x <> '') AS v),
+       ph AS (SELECT ARRAY(SELECT DISTINCT x FROM unnest(COALESCE(p_phones, '{}'::text[])) x WHERE x IS NOT NULL AND x <> '') AS v)
+  SELECT COALESCE(array_agg(DISTINCT b.brand_id) FILTER (WHERE b.brand_id IS NOT NULL), '{}'::uuid[]) FROM (
+    SELECT e.brand_id FROM em, ph, public.orders o JOIN public.events e ON e.id = o.event_id
+     WHERE o.buyer_user_id IS NULL AND (lower(btrim(o.buyer_email)) = ANY(em.v)
+        OR public.issue_4273_phone_key(COALESCE(o.buyer_phone_e164, o.buyer_phone)) = ANY(ph.v))
+    UNION SELECT e.brand_id FROM em, ph, public.tickets t JOIN public.events e ON e.id = t.event_id
+     WHERE t.holder_user_id IS NULL AND (lower(btrim(t.holder_email)) = ANY(em.v)
+        OR public.issue_4273_phone_key(t.holder_phone_e164) = ANY(ph.v))
+    UNION SELECT e.brand_id FROM em, ph, public.event_rsvps r JOIN public.events e ON e.id = r.event_id
+     WHERE r.user_id IS NULL AND (lower(btrim(r.guest_email)) = ANY(em.v) OR public.issue_4273_phone_key(r.guest_phone) = ANY(ph.v))
+    UNION SELECT e.brand_id FROM em, ph, public.event_rsvp_guests g JOIN public.event_rsvps r ON r.id = g.rsvp_id
+      JOIN public.events e ON e.id = r.event_id
+     WHERE g.matched_user_id IS NULL AND (lower(btrim(g.email)) = ANY(em.v) OR public.issue_4273_phone_key(g.phone) = ANY(ph.v))
+    UNION SELECT v.brand_id FROM em, ph, public.reservations v
+     WHERE v.consumer_user_id IS NULL AND (lower(btrim(v.guest_email)) = ANY(em.v)
+        OR public.issue_4273_phone_key(v.guest_phone_e164) = ANY(ph.v))
+    UNION SELECT l.brand_id FROM ph, public.venue_guest_list_entries l
+     WHERE l.status = 'on_list' AND public.issue_4273_phone_key(l.phone_e164) = ANY(ph.v)
+    UNION SELECT c.brand_id FROM em, public.guest_comp_entries c
+     WHERE c.status IN ('active', 'checked_in') AND lower(btrim(c.guest_email_norm)) = ANY(em.v)
+  ) b
+  WHERE cardinality((SELECT v FROM em)) > 0 OR cardinality((SELECT v FROM ph)) > 0
+$fn$;
+
+-- The brands whose own events these accounts attended (named, or under a
+-- contact the account owns by account_owns_contact). Used to mark the right
+-- brands dirty.
 CREATE OR REPLACE FUNCTION private.issue_4962_attendee_brands(p_user_ids uuid[])
 RETURNS uuid[]
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog
 AS $fn$
 DECLARE
   v_users uuid[] := ARRAY(SELECT DISTINCT u FROM unnest(COALESCE(p_user_ids, '{}'::uuid[])) u WHERE u IS NOT NULL);
-  v_emails text[] := '{}'; v_phones text[] := '{}'; v_brands uuid[];
+  v_emails text[]; v_phones text[]; v_brands uuid[];
 BEGIN
   IF cardinality(v_users) = 0 THEN RETURN '{}'::uuid[]; END IF;
-  SELECT COALESCE(array_agg(DISTINCT v.phone_e164), '{}') INTO v_phones
-    FROM public.verified_phone_identities v WHERE v.user_id = ANY(v_users);
-  IF EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid = to_regclass('auth.users')
-              AND a.attname = 'email_confirmed_at' AND a.attnum > 0 AND NOT a.attisdropped) THEN
-    EXECUTE $q$SELECT COALESCE(array_agg(DISTINCT lower(btrim(u.email))) FILTER (WHERE btrim(COALESCE(u.email, '')) <> ''), '{}')
-                 FROM auth.users u WHERE u.id = ANY($1) AND u.email_confirmed_at IS NOT NULL$q$
-      INTO v_emails USING v_users;
-  END IF;
-  IF to_regclass('auth.identities') IS NOT NULL THEN
-    EXECUTE $q$SELECT COALESCE(array_agg(DISTINCT lower(btrim(i.identity_data->>'email'))), '{}')
-                 FROM auth.identities i WHERE i.user_id = ANY($1)
-                  AND btrim(COALESCE(i.identity_data->>'email', '')) <> ''
-                  AND (i.provider = 'email' OR lower(COALESCE(i.identity_data->>'email_verified', '')) IN ('true', 't'))$q$
-      INTO v_emails USING v_users;
-    v_emails := ARRAY(SELECT DISTINCT x FROM unnest(v_emails) x);
-  END IF;
+  SELECT COALESCE(array_agg(DISTINCT o.contact) FILTER (WHERE o.channel = 'email'), '{}'),
+         COALESCE(array_agg(DISTINCT o.contact) FILTER (WHERE o.channel = 'phone'), '{}')
+    INTO v_emails, v_phones
+    FROM private.issue_4962_owned_contacts(v_users) o;
   SELECT COALESCE(array_agg(DISTINCT b.brand_id), '{}') INTO v_brands FROM (
     SELECT e.brand_id FROM public.orders o JOIN public.events e ON e.id = o.event_id
      WHERE o.buyer_user_id = ANY(v_users)
-    UNION SELECT e.brand_id FROM public.orders o JOIN public.events e ON e.id = o.event_id
-     WHERE o.buyer_user_id IS NULL AND (lower(btrim(o.buyer_email)) = ANY(v_emails) OR o.buyer_phone_e164 = ANY(v_phones))
     UNION SELECT e.brand_id FROM public.tickets t JOIN public.events e ON e.id = t.event_id
      WHERE t.holder_user_id = ANY(v_users)
-        OR (t.holder_user_id IS NULL AND (lower(btrim(t.holder_email)) = ANY(v_emails) OR t.holder_phone_e164 = ANY(v_phones)))
     UNION SELECT e.brand_id FROM public.event_rsvps r JOIN public.events e ON e.id = r.event_id
      WHERE r.user_id = ANY(v_users)
-        OR (r.user_id IS NULL AND (lower(btrim(r.guest_email)) = ANY(v_emails) OR public.issue_4273_phone_key(r.guest_phone) = ANY(v_phones)))
     UNION SELECT e.brand_id FROM public.event_rsvp_guests g JOIN public.event_rsvps r ON r.id = g.rsvp_id
       JOIN public.events e ON e.id = r.event_id
      WHERE g.matched_user_id = ANY(v_users)
-        OR (g.matched_user_id IS NULL AND (lower(btrim(g.email)) = ANY(v_emails) OR public.issue_4273_phone_key(g.phone) = ANY(v_phones)))
     UNION SELECT v.brand_id FROM public.reservations v
      WHERE v.consumer_user_id = ANY(v_users)
-        OR (v.consumer_user_id IS NULL AND (lower(btrim(v.guest_email)) = ANY(v_emails) OR v.guest_phone_e164 = ANY(v_phones)))
-    UNION SELECT l.brand_id FROM public.venue_guest_list_entries l
-     WHERE l.status = 'on_list' AND public.issue_4273_phone_key(l.phone_e164) = ANY(v_phones)
-    UNION SELECT c.brand_id FROM public.guest_comp_entries c
-     WHERE c.status IN ('active', 'checked_in') AND lower(btrim(c.guest_email_norm)) = ANY(v_emails)
+    UNION SELECT unnest(private.issue_4962_contact_brands(v_emails, v_phones))
   ) b WHERE b.brand_id IS NOT NULL;
   RETURN v_brands;
 END;
 $fn$;
 
 -- ── Every link into a brand's extended circle, best link per person ────────
--- tier 0 = went to the brand's own event; 1 = paired with a follower;
+-- tier 0 = went to the brand's own event (only while
+-- brand_circle_extended_default_on_v1 is on: with it off the circle is
+-- exactly #1777's); 1 = paired with a follower;
 -- 2 = friends with a follower; 3 = friend of a friend; 4 = went to the same
 -- paid event as a follower. Roots are the brand's eligible followers and Book
 -- people. Without candidates the whole circle is built (refresh); with
@@ -328,10 +364,19 @@ AS $fn$
 DECLARE
   v_paths text;
   v_sql text;
+  v_default_on boolean := private.issue_4962_extended_default_on();
+  v_tier0 text;
 BEGIN
   IF p_candidates IS NOT NULL AND cardinality(p_candidates) = 0 THEN
     RETURN;
   END IF;
+  v_tier0 := CASE WHEN v_default_on THEN
+      'SELECT NULL::uuid AS root_id, a.user_id AS target_id, 0 AS tier, a.recency, a.event_id
+         FROM private.issue_4962_brand_attendee_accounts($1, $2) a'
+    ELSE
+      'SELECT NULL::uuid AS root_id, NULL::uuid AS target_id, 0 AS tier, NULL::timestamptz AS recency, NULL::uuid AS event_id
+        WHERE false'
+    END;
   -- Roots are the brand's followers and Book people; their eligibility (and
   -- exits) is checked below only for the roots a path actually uses.
 
@@ -366,8 +411,7 @@ BEGIN
        GROUP BY o.buyer_user_id, o.event_id
     ),
     paths AS MATERIALIZED (
-      SELECT NULL::uuid AS root_id, a.user_id AS target_id, 0 AS tier, a.recency, a.event_id
-        FROM private.issue_4962_brand_attendee_accounts($1, NULL) a
+      $q$ || v_tier0 || $q$
       UNION ALL
       SELECT r.user_id, p.user_b_id, 1, p.created_at, NULL::uuid
         FROM roots r JOIN public.pairings p ON p.user_a_id = r.user_id
@@ -437,8 +481,7 @@ BEGIN
        GROUP BY o.buyer_user_id, o.event_id
     ),
     paths AS MATERIALIZED (
-      SELECT NULL::uuid AS root_id, a.user_id AS target_id, 0 AS tier, a.recency, a.event_id
-        FROM private.issue_4962_brand_attendee_accounts($1, $2) a
+      $q$ || v_tier0 || $q$
       UNION ALL
       SELECT r.user_id, p.user_b_id, 1, p.created_at, NULL::uuid
         FROM cands c JOIN public.pairings p ON p.user_b_id = c.user_id
@@ -494,8 +537,7 @@ BEGIN
              AND bx.user_id = ep.target_id AND bx.visibility_exited_at IS NOT NULL)
      ORDER BY ep.target_id, ep.tier, ep.recency DESC NULLS LAST, ep.root_id NULLS FIRST
   $q$;
-  RETURN QUERY EXECUTE v_sql USING p_brand_id, p_candidates,
-    private.issue_4962_extended_default_on();
+  RETURN QUERY EXECUTE v_sql USING p_brand_id, p_candidates, v_default_on;
 END;
 $fn$;
 
@@ -556,9 +598,10 @@ REVOKE ALL ON FUNCTION public.issue_4962_circle_reasons(uuid, uuid[]) FROM PUBLI
 GRANT EXECUTE ON FUNCTION public.issue_4962_circle_reasons(uuid, uuid[]) TO service_role;
 
 -- ── Impacted brands: + brands whose own events the users attended ──────────
--- The 20270626001777 body, plus attendee_brands (named or verified contact),
--- so a new account that proves an attendee's email or phone (a profiles or
--- verified_phone_identities change) marks those brands dirty.
+-- The 20270626001777 body, plus attendee_brands (named, or a contact the
+-- account owns by account_owns_contact), so a profiles change marks those
+-- brands dirty. Proofs themselves (verified_phone_identities,
+-- account_claim_contacts) mark them through issue_4962_attendance_source_change.
 CREATE OR REPLACE FUNCTION public.issue_1777_impacted_brands(p_user_ids uuid[],p_brand_ids uuid[],p_event_ids uuid[])
 RETURNS uuid[]
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -610,7 +653,8 @@ AS $fn$
 DECLARE
   v_old jsonb := CASE WHEN TG_OP = 'INSERT' THEN '{}'::jsonb ELSE to_jsonb(OLD) END;
   v_new jsonb := CASE WHEN TG_OP = 'DELETE' THEN '{}'::jsonb ELSE to_jsonb(NEW) END;
-  v_brands uuid[] := '{}'; v_users uuid[] := '{}';
+  v_brands uuid[] := '{}'; v_users uuid[] := '{}'; v_emails text[] := '{}'; v_phones text[] := '{}';
+  v_dropped uuid[];
 BEGIN
   BEGIN
     IF TG_TABLE_NAME = 'feature_flags' THEN
@@ -625,14 +669,31 @@ BEGIN
            AND NOT EXISTS (SELECT 1 FROM public.brand_circle_preferences p
                             WHERE p.user_id = rm.user_id AND p.extended_brand_reach_enabled IS TRUE);
       END IF;
-    ELSIF TG_TABLE_NAME = 'verified_phone_identities' THEN
+    ELSIF TG_TABLE_NAME IN ('verified_phone_identities', 'account_claim_contacts') THEN
+      -- A proved contact (account_owns_contact reads both tables) can add or
+      -- remove the person's attendance at brands' own events.
       v_users := ARRAY_REMOVE(ARRAY[NULLIF(v_old->>'user_id','')::uuid, NULLIF(v_new->>'user_id','')::uuid], NULL);
-      v_brands := private.issue_4962_attendee_brands(v_users);
-      SELECT v_brands || COALESCE(array_agg(DISTINCT e.brand_id), '{}') INTO v_brands
-        FROM public.orders o JOIN public.events e ON e.id = o.event_id
-       WHERE o.buyer_user_id IS NULL
-         AND o.buyer_phone_e164 IN (v_old->>'phone_e164', v_new->>'phone_e164');
-      DELETE FROM public.brand_reach_members rm WHERE rm.user_id = ANY(v_users) AND rm.ring = 'extended';
+      IF TG_TABLE_NAME = 'verified_phone_identities' THEN
+        v_phones := ARRAY_REMOVE(ARRAY[v_old->>'phone_e164', v_new->>'phone_e164'], NULL);
+      ELSE
+        v_emails := ARRAY_REMOVE(ARRAY[CASE WHEN v_old->>'channel' = 'email' THEN v_old->>'value' END,
+                                       CASE WHEN v_new->>'channel' = 'email' THEN v_new->>'value' END], NULL);
+        v_phones := ARRAY_REMOVE(ARRAY[CASE WHEN v_old->>'channel' = 'phone' THEN v_old->>'value' END,
+                                       CASE WHEN v_new->>'channel' = 'phone' THEN v_new->>'value' END], NULL);
+      END IF;
+      v_brands := private.issue_4962_attendee_brands(v_users)
+        || private.issue_4962_contact_brands(v_emails, v_phones);
+      -- Gaining a proof only adds. Losing or changing one may take the person
+      -- out of a brand at once; every brand whose row goes is marked dirty
+      -- too, so the refresh puts back each circle they still belong to.
+      IF TG_OP <> 'INSERT' THEN
+        WITH gone AS (
+          DELETE FROM public.brand_reach_members rm
+           WHERE rm.user_id = ANY(v_users) AND rm.ring = 'extended'
+          RETURNING rm.brand_id
+        ) SELECT COALESCE(array_agg(DISTINCT gone.brand_id), '{}') INTO v_dropped FROM gone;
+        v_brands := v_brands || v_dropped;
+      END IF;
     ELSIF TG_TABLE_NAME = 'event_rsvps' THEN
       SELECT COALESCE(array_agg(DISTINCT e.brand_id), '{}') INTO v_brands FROM public.events e
        WHERE e.id IN (NULLIF(v_old->>'event_id','')::uuid, NULLIF(v_new->>'event_id','')::uuid);
@@ -693,6 +754,10 @@ DROP TRIGGER IF EXISTS issue_4962_verified_phone_source ON public.verified_phone
 CREATE TRIGGER issue_4962_verified_phone_source
 AFTER INSERT OR DELETE OR UPDATE OF user_id, phone_e164
 ON public.verified_phone_identities FOR EACH ROW EXECUTE FUNCTION public.issue_4962_attendance_source_change();
+DROP TRIGGER IF EXISTS issue_4962_claim_contact_source ON public.account_claim_contacts;
+CREATE TRIGGER issue_4962_claim_contact_source
+AFTER INSERT OR DELETE OR UPDATE OF user_id, channel, value, revoked_at
+ON public.account_claim_contacts FOR EACH ROW EXECUTE FUNCTION public.issue_4962_attendance_source_change();
 DROP TRIGGER IF EXISTS issue_4962_default_on_flag_source ON public.feature_flags;
 CREATE TRIGGER issue_4962_default_on_flag_source
 AFTER INSERT OR DELETE OR UPDATE OF is_enabled
@@ -1158,6 +1223,8 @@ ALTER FUNCTION private.issue_4962_eligible(uuid[]) OWNER TO postgres;
 ALTER FUNCTION private.issue_4962_brand_attendance(uuid) OWNER TO postgres;
 ALTER FUNCTION private.issue_4962_brand_attendee_accounts(uuid, uuid[]) OWNER TO postgres;
 ALTER FUNCTION private.issue_4962_attendee_brands(uuid[]) OWNER TO postgres;
+ALTER FUNCTION private.issue_4962_owned_contacts(uuid[], text[], text[]) OWNER TO postgres;
+ALTER FUNCTION private.issue_4962_contact_brands(text[], text[]) OWNER TO postgres;
 ALTER FUNCTION private.issue_4962_extended_links(uuid, uuid[]) OWNER TO postgres;
 ALTER FUNCTION public.issue_4962_circle_reasons(uuid, uuid[]) OWNER TO postgres;
 ALTER FUNCTION public.issue_4962_attendance_source_change() OWNER TO postgres;
@@ -1165,7 +1232,8 @@ ALTER FUNCTION public.issue_4962_campaign_push_reason(uuid, uuid, text, boolean)
 REVOKE ALL ON FUNCTION private.issue_4962_extended_default_on(), private.issue_4962_reach_allowed(uuid),
   private.issue_4962_eligible(uuid[]), private.issue_4962_brand_attendance(uuid),
   private.issue_4962_brand_attendee_accounts(uuid, uuid[]), private.issue_4962_attendee_brands(uuid[]),
-  private.issue_4962_extended_links(uuid, uuid[])
+  private.issue_4962_extended_links(uuid, uuid[]),
+  private.issue_4962_owned_contacts(uuid[], text[], text[]), private.issue_4962_contact_brands(text[], text[])
   FROM PUBLIC, anon, authenticated;
 
 DO $catalog$
@@ -1177,7 +1245,9 @@ BEGIN
     'public.issue_4962_circle_reasons(uuid,uuid[])'::regprocedure,
     'public.issue_4962_campaign_push_reason(uuid,uuid,text,boolean)'::regprocedure,
     'private.issue_4962_extended_links(uuid,uuid[])'::regprocedure,
-    'private.issue_4962_brand_attendee_accounts(uuid,uuid[])'::regprocedure
+    'private.issue_4962_brand_attendee_accounts(uuid,uuid[])'::regprocedure,
+    'private.issue_4962_owned_contacts(uuid[],text[],text[])'::regprocedure,
+    'private.issue_4962_contact_brands(text[],text[])'::regprocedure
   ] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_fn AND prosecdef AND pg_get_userbyid(proowner) = 'postgres') THEN
       RAISE EXCEPTION 'issue_4962_function_security:%', v_fn;
@@ -1191,7 +1261,7 @@ BEGIN
     RAISE EXCEPTION 'issue_4962_source_trigger_count_changed';
   END IF;
   IF (SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-       WHERE NOT t.tgisinternal AND p.proname = 'issue_4962_attendance_source_change') <> 8 THEN
+       WHERE NOT t.tgisinternal AND p.proname = 'issue_4962_attendance_source_change') <> 9 THEN
     RAISE EXCEPTION 'issue_4962_attendance_trigger_count';
   END IF;
 END;
