@@ -1,0 +1,354 @@
+// #4962 — inbox-safe campaigns, mounted for real: the pause and warning banners (light and dark), the
+// "Sending · X of Y" row and bar, the big-send block, People counts, the bounced note and the composer's
+// footer caption. Mocked at the boundaries only: the data hooks and the router.
+import React from "react";
+import { readFileSync } from "fs";
+import path from "path";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const TestRenderer = require("react-test-renderer");
+const { act } = TestRenderer;
+
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock("../../../services/supabase", () => ({ supabase: {} }));
+
+const mockHealth = { current: undefined as unknown };
+const mockProgress = { current: undefined as unknown };
+const mockListHealth = { current: undefined as unknown };
+const mockStatus = { current: undefined as unknown };
+jest.mock("../../../hooks/marketing/useEmailDeliverability", () => ({
+  useBrandEmailHealth: () => ({ data: mockHealth.current, hasResolved: true }),
+  useCampaignSendProgress: () => ({ data: mockProgress.current, hasResolved: true }),
+  useBrandEmailListHealth: () => ({ data: mockListHealth.current, hasResolved: true }),
+  useBrandPeopleEmailStatus: () => ({ data: mockStatus.current }),
+}));
+jest.mock("../../../hooks/useCurrentBrand", () => ({ useCurrentBrand: () => ({ id: "00000000-0000-4000-8000-0000000000b1" }) }));
+
+import { BrandEmailHealthBanner } from "../deliverability/BrandEmailHealthBanner";
+import { EmailHealthBanner } from "../deliverability/EmailHealthBanner";
+import { PeopleEmailHealthCard } from "../deliverability/PeopleEmailHealthCard";
+import { PersonEmailStatusNote } from "../deliverability/PersonEmailStatusNote";
+import { SendProgressBar } from "../deliverability/SendProgressBar";
+import { PacedSendReviewBlock } from "../deliverability/PacedSendReviewBlock";
+import { CampaignCard } from "../CampaignCard";
+import { OverviewMetricCard } from "../OverviewMetricCard";
+import { color } from "../../../constants/designSystem";
+import { HELP_SUPPORT_PERSON_ROUTE } from "../../../constants/supportHostFacing";
+import { DARK_PALETTE, LIGHT_PALETTE } from "../deliverability/deliverabilityPalette";
+import { groupCampaignRows } from "../../../features/marketing/campaignListGroups";
+import type { MarketingCampaignRow } from "../../../types/marketing";
+
+const text = (node: any): string => {
+  if (node === null || node === undefined) return "";
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(text).join(" ");
+  return typeof node === "object" ? text(node.children ?? []) : "";
+};
+const mounted: any[] = [];
+function mount(node: React.ReactElement): any {
+  let tree: any;
+  act(() => {
+    tree = TestRenderer.create(node);
+  });
+  mounted.push(tree);
+  return tree;
+}
+const find = (tree: any, testID: string) => tree.root.findAll((n: any) => n.props?.testID === testID && typeof n.type === "string");
+const press = (tree: any, testID: string): void => {
+  const target = tree.root.findAll((n: any) => n.props?.testID === testID && typeof n.props.onPress === "function")[0];
+  act(() => target.props.onPress());
+};
+const flat = (style: unknown): Record<string, any> => Object.assign({}, ...[style].flat(5).filter(Boolean));
+
+beforeEach(() => {
+  mockPush.mockReset();
+  mockHealth.current = undefined;
+  mockProgress.current = undefined;
+  mockListHealth.current = undefined;
+  mockStatus.current = undefined;
+});
+afterEach(() => {
+  while (mounted.length > 0) act(() => mounted.pop().unmount());
+});
+
+const BRAND = "00000000-0000-4000-8000-0000000000b1";
+const HELD = { state: "held", metric: "unsubscribe", heldSince: "2026-12-18T14:05:00Z", waitingCampaigns: 2 } as const;
+const WARN = { state: "warning", metric: "unsubscribe", heldSince: null, waitingCampaigns: 0 } as const;
+
+describe("3 · the warning and the pause", () => {
+  it("nothing for a healthy brand", () => {
+    const tree = mount(<BrandEmailHealthBanner brandId={BRAND} brandName="Harmattan Club" />);
+    expect(tree.toJSON()).toBeNull();
+    mockHealth.current = { state: "ok", metric: null, heldSince: null, waitingCampaigns: 0 };
+    const again = mount(<BrandEmailHealthBanner brandId={BRAND} brandName="Harmattan Club" />);
+    expect(again.toJSON()).toBeNull();
+  });
+
+  it.each([["dark"], ["light"]] as const)("the warning, %s: calm, tips expand in place, no support button", (scheme) => {
+    const tree = mount(<EmailHealthBanner health={WARN} brandName="Harmattan Club" onContactSupport={jest.fn()} scheme={scheme} />);
+    const words = text(tree.toJSON());
+    expect(words).toContain("Your recent emails are getting more unsubscribes than usual.");
+    expect(words).toContain("Sending fewer, more relevant emails helps them land in inboxes.");
+    expect(words).toContain("How to fix it");
+    expect(words).not.toContain("Contact support");
+    expect(words).not.toContain("Send less often");
+    const button = find(tree, "email-health-banner-how-to-fix")[0];
+    expect(button.props.accessibilityState).toEqual({ expanded: false });
+    press(tree, "email-health-banner-how-to-fix");
+    const open = text(tree.toJSON());
+    expect(open).toContain("Send less often to the same guests. One promo a week is plenty.");
+    expect(open).toContain("Only add people who asked to hear from you.");
+    expect(find(tree, "email-health-banner-how-to-fix")[0].props.accessibilityState).toEqual({ expanded: true });
+    const palette = scheme === "light" ? LIGHT_PALETTE : DARK_PALETTE;
+    const card = find(tree, "email-health-banner-warning")[0];
+    expect(flat(card.props.style).backgroundColor).toBe(palette.warnFill);
+  });
+
+  it("the warning names the metric that tripped", () => {
+    const bounce = mount(<EmailHealthBanner health={{ ...WARN, metric: "bounce" }} brandName={null} onContactSupport={jest.fn()} />);
+    expect(text(bounce.toJSON())).toContain("more bounces than usual");
+    const spam = mount(<EmailHealthBanner health={{ ...WARN, metric: "complaint" }} brandName={null} onContactSupport={jest.fn()} />);
+    expect(text(spam.toJSON())).toContain("a few spam reports");
+  });
+
+  it.each([["dark"], ["light"]] as const)("the pause, %s: names the brand, reassures, Contact support opens Messages", (scheme) => {
+    mockHealth.current = HELD;
+    const tree = mount(<BrandEmailHealthBanner brandId={BRAND} brandName="Harmattan Club" scheme={scheme} />);
+    const words = text(tree.toJSON());
+    expect(words).toContain("Email campaigns are paused while Mingla reviews Harmattan Club.");
+    expect(words).toContain("Too many people unsubscribed from, or couldn't receive, your recent emails.");
+    expect(words).toContain("Ticket emails, texts and push still go out.");
+    expect(words).toContain("Contact support");
+    expect(words).not.toMatch(/@|support@/);
+    press(tree, "email-health-banner-contact-support");
+    expect(mockPush).toHaveBeenCalledWith(HELP_SUPPORT_PERSON_ROUTE);
+    const card = find(tree, "email-health-banner-held")[0];
+    expect(flat(card.props.style).backgroundColor).toBe((scheme === "light" ? LIGHT_PALETTE : DARK_PALETTE).holdFill);
+  });
+
+  it("the composer's compact pause drops the reason paragraph and keeps the button", () => {
+    const tree = mount(<EmailHealthBanner health={HELD} brandName="Harmattan Club" onContactSupport={jest.fn()} compact />);
+    const words = text(tree.toJSON());
+    expect(words).not.toContain("Too many people unsubscribed");
+    expect(words).toContain("Ticket emails, texts and push still go out.");
+    expect(words).toContain("Contact support");
+  });
+
+  it("every control is one line", () => {
+    const tree = mount(<EmailHealthBanner health={HELD} brandName="Harmattan Club" onContactSupport={jest.fn()} />);
+    const label = tree.root.findAll((n: any) => n.type === "Text" && text(n.props.children) === "Contact support")[0];
+    expect(label.props.numberOfLines).toBe(1);
+  });
+});
+
+describe("2 · honest progress", () => {
+  const rows = (over: Partial<MarketingCampaignRow> & Record<string, unknown> = {}): MarketingCampaignRow[] => [
+    {
+      id: "00000000-0000-4000-8000-0000000000c1",
+      account_id: "a",
+      brand_id: BRAND,
+      audience_id: "x",
+      template_id: null,
+      name: "Rooftop Sessions is back",
+      channel: "email",
+      channel_payload: {},
+      status: "scheduled",
+      scheduled_for: "2026-12-19T10:00:00Z",
+      sent_at: null,
+      recipient_count: 3800,
+      created_at: "2026-12-19T09:00:00Z",
+      updated_at: "2026-12-19T09:00:00Z",
+      paced_at: "2026-12-19T10:05:00Z",
+      held_at: null,
+      ...over,
+    } as unknown as MarketingCampaignRow,
+  ];
+  const sendingProgress = {
+    sent: 1240,
+    total: 3800,
+    waitingPaced: 2560,
+    waitingHeld: 0,
+    skippedUndeliverable: 12,
+    notSentEventStarted: 0,
+    pacedAt: "2026-12-19T10:05:00Z",
+    heldAt: null,
+    eta: new Date(Date.now() + 3 * 3600 * 1000).toISOString(),
+  };
+  const card = (data: MarketingCampaignRow[], extra: Record<string, unknown> = {}) => (
+    <CampaignCard
+      group={groupCampaignRows(data)[0]}
+      onResume={jest.fn()}
+      onCancel={jest.fn()}
+      onDelete={jest.fn()}
+      onOpenReport={jest.fn()}
+      {...extra}
+    />
+  );
+
+  it("a partly sent paced campaign says Sending, with a bar, never 'Scheduled for'", () => {
+    mockProgress.current = sendingProgress;
+    const tree = mount(card(rows()));
+    const words = text(tree.toJSON());
+    expect(words).toMatch(/Sending · 1,240 of 3,800 · done by about /);
+    expect(words).not.toMatch(/Scheduled for/);
+    expect(words).not.toContain("Cancel");
+    const bar = find(tree, "campaign-meta-bar")[0];
+    expect(bar.props.accessibilityRole).toBe("progressbar");
+    expect(bar.props.accessibilityLabel).toBe("Sent 1,240 of 3,800");
+    expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 3800, now: 1240 });
+  });
+
+  it("while the count loads the row keeps its ordinary line", () => {
+    const tree = mount(card(rows()));
+    expect(text(tree.toJSON())).toMatch(/Scheduled for/);
+  });
+
+  it("a plain scheduled campaign is unchanged: Scheduled for, and Cancel", () => {
+    const tree = mount(card(rows({ paced_at: null })));
+    expect(text(tree.toJSON())).toMatch(/Scheduled for/);
+    expect(text(tree.toJSON())).toContain("Cancel");
+    expect(find(tree, "campaign-meta-bar")).toHaveLength(0);
+  });
+
+  it("a paused brand's due campaign reads Paused, with the review words", () => {
+    mockProgress.current = { ...sendingProgress, sent: 0, waitingPaced: 0, waitingHeld: 3800, pacedAt: null, heldAt: "2026-12-19T10:05:00Z", eta: null };
+    const tree = mount(card(rows({ paced_at: null, held_at: "2026-12-19T10:05:00Z" }), { brandHeld: true }));
+    expect(text(tree.toJSON())).toContain("Paused · sends when the review is done");
+    expect(text(tree.toJSON())).not.toMatch(/Scheduled for/);
+    const meta = find(tree, "campaign-meta-paused")[0];
+    expect(meta.props.accessibilityLabel).toBe("Paused campaign Rooftop Sessions is back, sends when the review is done");
+  });
+
+  it("a campaign stopped partway reads Paused · n of m sent", () => {
+    mockProgress.current = { ...sendingProgress, waitingPaced: 0, waitingHeld: 2560, heldAt: "2026-12-19T10:05:00Z", eta: null };
+    const tree = mount(card(rows({ status: "sending", held_at: "2026-12-19T10:05:00Z" }), { brandHeld: true }));
+    expect(text(tree.toJSON())).toContain("Paused · 1,240 of 3,800 sent");
+  });
+
+  it("the bar's fill moves to the share sent", () => {
+    const tree = mount(<SendProgressBar progress={sendingProgress} height={6} />);
+    expect(flat(find(tree, "send-progress-bar")[0].props.style).height).toBe(6);
+    expect(find(tree, "send-progress-bar-fill")).toHaveLength(1);
+  });
+});
+
+describe("1 · big send block", () => {
+  it("title, body, a decorative strip hidden from screen readers", () => {
+    const tree = mount(
+      <PacedSendReviewBlock
+        block={{
+          title: "Big send, sent gradually",
+          body: "This goes out over about 3 hours so inboxes keep trusting it. Your most engaged guests get it first. Expected to finish by about 4:10 PM.",
+          deliveryLabel: "Now, finishing by about 4:10 PM",
+        }}
+        scheme="light"
+      />,
+    );
+    const words = text(tree.toJSON());
+    expect(words).toContain("Big send, sent gradually");
+    expect(words).toContain("Your most engaged guests get it first.");
+    const strip = find(tree, "paced-review-strip")[0];
+    expect(strip.props.accessibilityElementsHidden).toBe(true);
+    expect(strip.props.importantForAccessibility).toBe("no-hide-descendants");
+    expect(strip.children).toHaveLength(3);
+    expect(words).not.toMatch(/\d+ people/);
+  });
+});
+
+describe("4 · People: counts, never who", () => {
+  it("two cells and the bounced line", () => {
+    mockListHealth.current = { undeliverable: 12, optedOut: 31 };
+    const tree = mount(<PeopleEmailHealthCard brandId={BRAND} />);
+    const words = text(tree.toJSON());
+    expect(words).toContain("Can't receive email");
+    expect(words).toContain("12");
+    expect(words).toContain("Opted out of email");
+    expect(words).toContain("31");
+    expect(words).toContain("12 addresses bounced, so Mingla stops emailing them automatically.");
+    expect(find(tree, "people-email-health")[0].props.accessibilityLabel).toBe("Email list: 12 can't receive email, 31 opted out");
+  });
+  it("hidden when both counts are 0 and when nothing has loaded", () => {
+    mockListHealth.current = { undeliverable: 0, optedOut: 0 };
+    expect(mount(<PeopleEmailHealthCard brandId={BRAND} />).toJSON()).toBeNull();
+    mockListHealth.current = undefined;
+    expect(mount(<PeopleEmailHealthCard brandId={BRAND} />).toJSON()).toBeNull();
+  });
+  it("only opted out: no bounced line", () => {
+    mockListHealth.current = { undeliverable: 0, optedOut: 4 };
+    const tree = mount(<PeopleEmailHealthCard brandId={BRAND} scheme="light" />);
+    expect(find(tree, "people-email-health-note")).toHaveLength(0);
+  });
+  it("a bounced person shows Email bounced and how to fix it; an opted-out one only the label", () => {
+    const person = "00000000-0000-4000-8000-0000000000a1";
+    mockStatus.current = { [person]: "bounced" };
+    const bounced = mount(<PersonEmailStatusNote personId={person} />);
+    expect(text(bounced.toJSON())).toContain("Email bounced");
+    expect(text(bounced.toJSON())).toContain("If it was a typo, update the address and email works again.");
+    mockStatus.current = { [person]: "opted_out" };
+    const out = mount(<PersonEmailStatusNote personId={person} />);
+    expect(text(out.toJSON())).toBe("Opted out");
+    mockStatus.current = {};
+    expect(mount(<PersonEmailStatusNote personId={person} />).toJSON()).toBeNull();
+  });
+});
+
+describe("D13 · clicks lead the funnel", () => {
+  it("the hero cell and the quiet Opened row", () => {
+    const hero = mount(<OverviewMetricCard label="CLICKED" value={1310} percent={11} emphasis="hero" />);
+    const heroHost = hero.root.findAll((n: any) => n.props?.accessible === true && typeof n.type === "string")[0];
+    expect(flat(heroHost.props.style).borderColor).toBe(color.lineStrong);
+    expect(text(hero.toJSON())).toContain("11%");
+    const quiet = mount(<OverviewMetricCard label="OPENED (ESTIMATE)" value={6020} emphasis="quiet" helper="Opens are an estimate." />);
+    const words = text(quiet.toJSON());
+    expect(words).toContain("OPENED (ESTIMATE)");
+    expect(words).toContain("Opens are an estimate.");
+    const host = quiet.root.findAll((n: any) => n.props?.accessible === true && typeof n.type === "string")[0];
+    expect(flat(host.props.style).borderStyle).toBe("dashed");
+    expect(flat(host.props.style).backgroundColor).toBe("transparent");
+  });
+});
+
+describe("the wiring is in the shipped files", () => {
+  const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../../..", rel), "utf8");
+  it("the composer feeds the footer caption, the pause banner and the review block", () => {
+    const composer = read("app/(tabs)/marketing/campaigns/compose.tsx");
+    expect(composer).toMatch(/infoCaption=\{pacedCaptionText\}/);
+    expect(composer).toMatch(/<BrandEmailHealthBanner[^>]*compact/);
+    expect(composer).toMatch(/pacedBlock=\{pacedBlock\}/);
+    // Option A (U1): Send is never blocked by the pause.
+    expect(composer).not.toMatch(/commitDisabled=\{[^}]*composerHeld/);
+    const bar = read("src/components/marketing/ComposerCommitBar.tsx");
+    expect(bar).toMatch(/composer-commit-bar-info/);
+    expect(bar).toMatch(/infoCaption/);
+  });
+  it("Campaigns, Marketing home and People mount their pieces", () => {
+    expect(read("app/(tabs)/marketing/campaigns/index.tsx")).toMatch(/<BrandEmailHealthBanner/);
+    expect(read("app/(tabs)/marketing/index.tsx")).toMatch(/<BrandEmailHealthBanner/);
+    expect(read("src/components/people/PeoplePage.tsx")).toMatch(/<PeopleEmailHealthCard/);
+  });
+  it("the report leads with clicks and ends with the Apple note and Sent from", () => {
+    const report = read("app/(tabs)/marketing/campaigns/[id].tsx");
+    const clicked = report.indexOf('label="Clicked a link"');
+    const delivered = report.indexOf('label="Delivered"');
+    const opened = report.indexOf("label={OPENED_ESTIMATE_LABEL}");
+    expect(delivered).toBeGreaterThan(-1);
+    expect(clicked).toBeGreaterThan(delivered);
+    expect(opened).toBeGreaterThan(clicked);
+    expect(report).toMatch(/campaign-sent-from/);
+    expect(report).not.toMatch(/Opened is an estimate based on a tiny image/);
+  });
+  it("no new Host file reads a tier, an updates address or a complaint flag", () => {
+    for (const rel of [
+      "src/components/marketing/deliverability/EmailHealthBanner.tsx",
+      "src/components/marketing/deliverability/PeopleEmailHealthCard.tsx",
+      "src/features/marketing/deliverabilityCopy.ts",
+      "src/services/marketing/emailDeliverabilityService.ts",
+    ]) {
+      const source = read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      expect(source).not.toMatch(/sending_tier|updates\.usemingla|campaigns\.usemingla|probation|complained_at/i);
+    }
+  });
+});

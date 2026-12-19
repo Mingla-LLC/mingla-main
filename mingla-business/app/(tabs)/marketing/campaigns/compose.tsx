@@ -119,6 +119,14 @@ import {
 } from "../../../../src/components/marketing/ComposerCommitBar";
 import { ComposerCanvas } from "../../../../src/components/marketing/ComposerV2/ComposerCanvas";
 import { EmailPreviewPane } from "../../../../src/components/marketing/EmailPreviewPane";
+// #4962 — a big send says how it will go out; a paused brand's send waits.
+import { BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
+import { useBrandEmailHealth, useEmailPacingEstimate } from "../../../../src/hooks/marketing/useEmailDeliverability";
+import {
+  HOLD_WAITS_CAPTION,
+  pacedFooterCaption,
+  pacedReviewBlock,
+} from "../../../../src/features/marketing/deliverabilityCopy";
 // ORCH-1281 — phone-text-bubble preview, branched in for channel === 'sms'.
 import { SmsPreviewPane } from "../../../../src/components/marketing/SmsPreviewPane";
 import { SchedulePickerSheet } from "../../../../src/components/marketing/ComposerV2/SchedulePickerSheet";
@@ -2285,6 +2293,16 @@ function BlastComposeScreen(): React.ReactElement {
   });
   const displayedReachable = audienceFigures.reachable;
   const displayedAudienceTotal = audienceFigures.total;
+  // #4962 — the email people this send reaches decides whether it will go out
+  // gradually. A small send (or pacing off) returns nothing and looks as before.
+  const emailRecipients = sendChannels.has("email")
+    ? (channel === "email" ? displayedReachable : (reach?.reachable_email ?? null))
+    : null;
+  const pacingEstimate = useEmailPacingEstimate(brandId, emailRecipients, sendChannels.has("email"));
+  const composerEmailHealth = useBrandEmailHealth(sendChannels.has("email") ? brandId : null);
+  const composerHeld = composerEmailHealth.data?.state === "held";
+  const composerNowMs = Date.now();
+  const pacedBlock = composerHeld ? null : pacedReviewBlock(pacingEstimate.data, composerNowMs);
   // #4962 D5 — "48 people · 41 by email · 6 by text": the total and each
   // ticked method's reach, in the method's words.
   // While the server combines a wider pick the line says "Counting…"; a failed
@@ -2502,6 +2520,9 @@ function BlastComposeScreen(): React.ReactElement {
           minute: "2-digit",
         })
       : null;
+  const pacedCaptionText = composerHeld
+    ? HOLD_WAITS_CAPTION
+    : pacedFooterCaption(pacingEstimate.data, composerNowMs, sendMode === "schedule" ? scheduledChipLabel : null);
   const scheduledLongLabel =
     sendMode === "schedule" && scheduledForIso.length > 0
       ? new Date(scheduledForIso).toLocaleString(undefined, {
@@ -2996,6 +3017,10 @@ function BlastComposeScreen(): React.ReactElement {
                 commitDisabled={coreFooterDisabled}
                 blockedReason={blockedReason}
                 submitting={scheduleMutation.isPending}
+                infoCaption={pacedCaptionText}
+                topSlot={composerHeld ? (
+                  <BrandEmailHealthBanner brandId={brandId} brandName={brandName} compact />
+                ) : null}
               />
                 </>
               ) : null}
@@ -3056,6 +3081,7 @@ function BlastComposeScreen(): React.ReactElement {
               ? "Friends of your followers"
               : undefined}
           recipientCount={displayedReachable}
+          pacedBlock={pacedBlock}
           audienceGroups={groupFigures?.audienceSources.map((source) => ({
             key: source.key,
             name: source.name,

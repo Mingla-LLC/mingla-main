@@ -121,6 +121,16 @@ export interface ComposerCommitBarProps {
   blockedReason?: string | null;
   /** True while the mutation is in flight (post-confirmation). */
   submitting?: boolean;
+  /**
+   * #4962 — an informational line above the row when nothing blocks the send:
+   * "Big send: goes out over about 3 hours, most engaged guests first." or,
+   * while the brand's email is paused, "This will send once the pause is
+   * lifted." Send stays enabled (Option A, U1: the campaign waits). A blocked
+   * reason always wins. Read as part of the Send button's hint.
+   */
+  infoCaption?: string | null;
+  /** #4962 — the compact pause banner, rendered above the caption. */
+  topSlot?: React.ReactNode;
 }
 
 export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
@@ -134,6 +144,8 @@ export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
   commitDisabled,
   blockedReason,
   submitting,
+  infoCaption = null,
+  topSlot = null,
 }) => {
   const insets = useSafeAreaInsets();
   const { isWideDesktop } = useResponsiveLayout();
@@ -172,6 +184,10 @@ export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
       ? blockedReason
       : null;
 
+  const info = caption === null && !busy && typeof infoCaption === "string" && infoCaption.length > 0
+    ? infoCaption
+    : null;
+
   return (
     <View
       style={[
@@ -207,10 +223,21 @@ export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
         <View style={styles.topHighlight} pointerEvents="none" />
       )}
 
+      {topSlot !== null && !busy ? <View style={styles.topSlot}>{topSlot}</View> : null}
+
       {caption !== null ? (
         <Text style={styles.caption} testID="composer-commit-bar-caption">
           {caption}
         </Text>
+      ) : null}
+
+      {info !== null ? (
+        <View style={styles.infoRow} testID="composer-commit-bar-info">
+          <Icon name="clock" size={16} color={color.text2} />
+          <Text style={styles.infoText} testID="composer-commit-bar-info-text">
+            {info}
+          </Text>
+        </View>
       ) : null}
 
       <View style={styles.row}>
@@ -285,7 +312,9 @@ export const ComposerCommitBar: React.FC<ComposerCommitBarProps> = ({
           accessibilityLabel={busy ? (scheduled ? "Scheduling" : "Sending") : primaryLabel}
           accessibilityHint={
             caption ??
-            (scheduled
+            (info !== null
+              ? `${scheduled ? "Opens a review before scheduling." : "Opens a review before sending."} ${info}`
+              : scheduled
               ? "Opens a review before scheduling."
               : "Opens a review before sending.")
           }
@@ -367,6 +396,14 @@ const styles = StyleSheet.create({
     width: "40%",
     backgroundColor: color.accent,
   },
+  topSlot: { marginBottom: space[2] },
+  infoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[1] + 2,
+    marginBottom: space[2],
+  },
+  infoText: { ...type.small, color: color.text2, flex: 1, minWidth: 0 },
   caption: {
     ...type.caption,
     color: color.text3,

@@ -152,7 +152,7 @@ function checkOverviewNoRevenue(source) {
 // Check 3: Overview route does NOT render 'Opened' as a funnel-card label
 // ---------------------------------------------------------------------------
 function checkOverviewNoOpened(source) {
-  // `label="OPENED"` is the ONE permitted form and is checked for its guard
+  // `label="OPENED (ESTIMATE)"` is the ONE permitted form and is checked for its guard
   // below. Any other spelling is an ungated card slipped in by another route.
   if (
     source.includes('label="Opened"') ||
@@ -161,19 +161,19 @@ function checkOverviewNoOpened(source) {
   ) {
     fail(
       "C3: overview-opened-needs-coverage",
-      `${OVERVIEW_ROUTE} renders a bare 'Opened' label — it must be the guarded OPENED card`,
+      `${OVERVIEW_ROUTE} renders a bare 'Opened' label — it must be the guarded OPENED (ESTIMATE) card`,
     );
-  } else if (!source.includes('label="OPENED"')) {
+  } else if (!source.includes('label="OPENED (ESTIMATE)"')) {
     // Vacuity guard. If the card were renamed or removed this check would pass
     // by matching nothing, and the protection below would silently evaporate.
     fail(
       "C3: overview-opened-needs-coverage",
-      `${OVERVIEW_ROUTE} has no OPENED card at all — #2510 shipped one; did it get dropped?`,
+      `${OVERVIEW_ROUTE} has no OPENED (ESTIMATE) card at all — #2510 shipped one; did it get dropped?`,
     );
   } else if (
-    !/label="OPENED"[\s\S]{0,300}hasOpenCoverage \? snap\.funnel\.opened : null/
+    !/label="OPENED \(ESTIMATE\)"[\s\S]{0,300}hasOpenCoverage \? snap\.funnel\.opened : null/
       .test(source) ||
-    !/label="OPENED"[\s\S]{0,420}hasOpenCoverage \? openedPct : undefined/
+    !/label="OPENED \(ESTIMATE\)"[\s\S]{0,420}hasOpenCoverage \? openedPct : undefined/
       .test(source)
   ) {
     fail(

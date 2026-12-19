@@ -2,6 +2,7 @@ import React from "react";
 import { AccessibilityInfo, Linking, StyleSheet } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { PersonDetailView } from "../../../src/components/people/PersonDetailView";
+import { PersonEmailStatusNote } from "../../../src/components/marketing/deliverability/PersonEmailStatusNote";
 import { SafeScreen } from "../../../src/components/ui/SafeScreen";
 import { TopBar } from "../../../src/components/ui/TopBar";
 import { useShareNetworkState } from "../../../src/components/ui/useShareNetworkState";
@@ -221,6 +222,7 @@ function MaintenanceDetailExperience({
     <>
       <PersonDetailView
         person={detail}
+        topNote={<PersonEmailStatusNote personId={detail.personId} />}
         loading={false}
         error={null}
         status={routeStatus}

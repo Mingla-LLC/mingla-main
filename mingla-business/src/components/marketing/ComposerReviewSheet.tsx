@@ -11,6 +11,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { Sheet } from "../ui/Sheet";
 import { color, radius, space, type } from "../../constants/designSystem";
 import { formatSmsSendWindows } from "../../utils/marketing/smsSendWindow";
+import type { PacedReviewBlock } from "../../features/marketing/deliverabilityCopy";
+import { PacedSendReviewBlock } from "./deliverability/PacedSendReviewBlock";
 
 export interface ComposerReviewSheetProps {
   visible: boolean;
@@ -80,6 +82,12 @@ export interface ComposerReviewSheetProps {
    * their country yet (already worded). Absent when nobody was.
    */
   unpricedNote?: string;
+  /**
+   * #4962 — "Big send, sent gradually". Present only when the server's estimate
+   * says this send will not fit today's room; absent for every small send, which
+   * looks exactly as before.
+   */
+  pacedBlock?: PacedReviewBlock | null;
 }
 
 export interface ReviewChannelRow {
@@ -130,6 +138,7 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
   sendingBy,
   audienceGroups,
   unpricedNote,
+  pacedBlock = null,
 }) => {
   const showWeekWarning = weekBlastWarning === true;
   const ctaLabel = isSendNow ? "Send now" : "Schedule";
@@ -338,8 +347,11 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
           <Text style={styles.label}>
             {isSendNow ? "DELIVERY" : "SCHEDULED FOR"}
           </Text>
-          <Text style={styles.value}>{scheduledLabel}</Text>
+          <Text style={styles.value}>
+            {isSendNow && pacedBlock !== null ? pacedBlock.deliveryLabel : scheduledLabel}
+          </Text>
         </View>
+        {pacedBlock !== null ? <PacedSendReviewBlock block={pacedBlock} /> : null}
         {showSmsInfoNote ? (
           <View style={styles.infoSection}>
             <Text style={styles.infoTitle}>How SMS timing works</Text>

@@ -19,6 +19,11 @@ import {
 import { color, materials, radius, space, type } from "../../constants/designSystem";
 
 export type OverviewMetricTone = "default" | "warning";
+/**
+ * #4962 (D13): clicks lead. `hero` is the headline cell (a stronger border,
+ * a bigger value); `quiet` is the dashed estimate row (Opened), full width.
+ */
+export type OverviewMetricEmphasis = "default" | "hero" | "quiet";
 export type MetricMeasurementState = "measured" | "notMeasured" | "degraded";
 
 export interface OverviewMetricCardProps {
@@ -38,6 +43,7 @@ export interface OverviewMetricCardProps {
   measurementState?: MetricMeasurementState;
   helper?: string;
   accessibilityLabel?: string;
+  emphasis?: OverviewMetricEmphasis;
 }
 
 export const OverviewMetricCard: React.FC<OverviewMetricCardProps> = ({
@@ -49,6 +55,7 @@ export const OverviewMetricCard: React.FC<OverviewMetricCardProps> = ({
   measurementState = value === null ? "notMeasured" : "measured",
   helper,
   accessibilityLabel,
+  emphasis = "default",
 }) => {
   const { width, fontScale } = useWindowDimensions();
   const useOneColumn = fontScale >= 1.6 || width - space[4] * 2 < 320;
@@ -69,6 +76,8 @@ export const OverviewMetricCard: React.FC<OverviewMetricCardProps> = ({
         styles.host,
         Platform.OS === "android" ? styles.hostAndroid : null,
         useOneColumn ? styles.hostOneColumn : null,
+        emphasis === "hero" ? styles.hostHero : null,
+        emphasis === "quiet" ? styles.hostQuiet : null,
       ]}
       testID={testID}
       accessible
@@ -83,7 +92,16 @@ export const OverviewMetricCard: React.FC<OverviewMetricCardProps> = ({
     >
       <Text style={styles.label}>{label}</Text>
       <View style={styles.valueRow}>
-        <Text style={[styles.value, { color: valueColor }]}>{shownValue}</Text>
+        <Text
+          style={[
+            styles.value,
+            emphasis === "hero" ? styles.valueHero : null,
+            emphasis === "quiet" ? styles.valueQuiet : null,
+            { color: emphasis === "quiet" && !applyWarning ? color.text2 : valueColor },
+          ]}
+        >
+          {shownValue}
+        </Text>
         {pctLabel !== null ? (
           <Text style={[styles.percent, { color: percentColor }]}>
             {pctLabel}
@@ -117,6 +135,23 @@ const styles = StyleSheet.create({
   },
   hostOneColumn: {
     flexBasis: "100%",
+  },
+  hostHero: {
+    flexGrow: 1.3,
+    borderColor: color.lineStrong,
+  },
+  hostQuiet: {
+    flexBasis: "100%",
+    backgroundColor: "transparent",
+    borderStyle: "dashed",
+    borderColor: color.lineStrong,
+  },
+  valueHero: {
+    ...type.title,
+  },
+  valueQuiet: {
+    ...type.body,
+    fontWeight: "600",
   },
   label: {
     ...type.label,

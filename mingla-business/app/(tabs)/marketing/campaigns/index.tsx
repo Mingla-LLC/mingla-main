@@ -30,6 +30,8 @@ import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { color, radius, space } from "../../../../src/constants/designSystem";
 import { useCurrentBrand } from "../../../../src/hooks/useCurrentBrand";
 import { useCampaigns } from "../../../../src/hooks/marketing/useCampaigns";
+import { useBrandEmailHealth } from "../../../../src/hooks/marketing/useEmailDeliverability";
+import { BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
 import { useResponsiveLayout } from "../../../../src/hooks/useResponsiveLayout";
 import { cancelScheduled } from "../../../../src/services/marketing/marketingCampaignService";
 import { deleteCampaign } from "../../../../src/services/marketing/campaignDeleteService";
@@ -58,6 +60,10 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
   // #4273 — every status is fetched; the filter applies after grouping, so a
   // blast with a sent email and a failed SMS shows under Sent and Failed.
   const campaignsQuery = useCampaigns({ brand_id: brandId });
+  // #4962 — a calm warning or the pause banner above the list; a paused brand's
+  // due email campaigns read "Paused · sends when the review is done".
+  const emailHealth = useBrandEmailHealth(brandId);
+  const brandHeld = emailHealth.data?.state === "held";
 
   const handleResume = useCallback((id: string) => {
     router.push(`/marketing/campaigns/compose?draft=${id}` as never);
@@ -158,6 +164,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          <BrandEmailHealthBanner brandId={brandId} brandName={currentBrand?.displayName ?? null} />
           <CampaignFilterPills active={filter} onChange={setFilter} />
           {/* #4420 kit (marketing-campaigns__list): one list card with a
               row per blast and hairlines between, on phone and desktop. */}
@@ -172,6 +179,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
                 onCancel={handleCancel}
                 onDelete={handleDelete}
                 onOpenReport={handleOpenReport}
+                brandHeld={brandHeld}
               />
             ))}
           </View>

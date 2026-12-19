@@ -50,6 +50,8 @@ import type {
 } from "../../types/people";
 import { ConflictReviewSheet, ConflictReviewStrip } from "./ConflictReviewSheet";
 import { CircleReachBlock } from "./CircleReachBlock";
+import { PeopleEmailHealthCard } from "../marketing/deliverability/PeopleEmailHealthCard";
+import { useBrandPeopleEmailStatus } from "../../hooks/marketing/useEmailDeliverability";
 import { CircleReachSheet } from "./CircleReachSheet";
 import type { BrandCircleRing } from "../../types/brandCircleReach";
 import {
@@ -261,6 +263,14 @@ export function PeoplePage(): React.ReactElement {
   const circleExtended = useBrandCircleReach(brand?.id??null,"extended",roleResolved,role.accepted,role.rank,online);
   const [circleOpen,setCircleOpen]=React.useState<BrandCircleRing|null>(null);
   const [bookOpen, setBookOpen] = React.useState(false);
+  // #4962 — "Email bounced" / "Opted out" on the people on screen (counts of
+  // the whole list come from PeopleEmailHealthCard). The server answers for at
+  // most 1,000 people per call.
+  const emailStatusIds = React.useMemo(
+    () => Array.from(new Set([...book.rows.slice(0, 3), ...(bookOpen ? sheetBook.rows : [])].map((row) => row.personId))),
+    [book.rows, bookOpen, sheetBook.rows],
+  );
+  const emailStatus = useBrandPeopleEmailStatus(brand?.id ?? null, emailStatusIds).data;
   const [groupsOpen, setGroupsOpen] = React.useState(false);
   const [createGroupOpen, setCreateGroupOpen] = React.useState(false);
   const [addOpen, setAddOpen] = React.useState(false);
@@ -521,6 +531,7 @@ export function PeoplePage(): React.ReactElement {
                 elevated
                 testID="people-book-block"
               >
+                <PeopleEmailHealthCard brandId={brand?.id ?? null} />
                 <ConflictReviewStrip
                   kind={conflicts.kind}
                   openCount={conflicts.openCount}
@@ -586,6 +597,7 @@ export function PeoplePage(): React.ReactElement {
                         key={person.personId}
                         person={person}
                         onPress={() => openPerson(person)}
+                        emailStatus={emailStatus?.[person.personId]}
                       />
                     ))}
                   </View>
@@ -759,6 +771,7 @@ export function PeoplePage(): React.ReactElement {
         query={sheetBook}
         onSelect={openPerson}
         onSearch={searchBook}
+        emailStatusById={emailStatus}
       />
       <GroupsSheet
         visible={groupsOpen}

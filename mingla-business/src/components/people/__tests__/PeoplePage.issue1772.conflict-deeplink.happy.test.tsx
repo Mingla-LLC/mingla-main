@@ -11,6 +11,11 @@ let conflictState: {
   rows: { createdAt: string }[];
 };
 
+// [TEST-MOD #4962] People also reads the email-list counts and per-person labels; none here.
+jest.mock("../../../hooks/marketing/useEmailDeliverability", () => ({
+  useBrandEmailListHealth: () => ({ data: undefined, hasResolved: true }),
+  useBrandPeopleEmailStatus: () => ({ data: undefined }),
+}));
 jest.mock("expo-router", () => ({
   useRouter: () => router,
   useLocalSearchParams: () => routeParams,

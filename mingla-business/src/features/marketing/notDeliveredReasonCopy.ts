@@ -18,6 +18,8 @@ export const NOT_DELIVERED_REASON_COPY: Readonly<Record<string, string>> = {
   invalid_recipient: "Their phone number doesn't look right.",
   country_unresolved: "Their phone number doesn't look right.",
   recipient_opted_out: "They've turned off texts from you.",
+  // #4962: a gradual send reached this guest after the event had started.
+  paced_past_event: "The event had already started, so this email wasn't sent.",
   no_device: "They don't have the Mingla app, so push couldn't reach them.",
   can_send_denied: "They've muted notifications from you.",
   "resend_bounce:MailboxFull": "Their inbox is full. Email didn't land.",

@@ -20,6 +20,11 @@ const mockCapturePeople = jest.fn();
 const mockRefetch = jest.fn(async () => undefined);
 const mockFetchNextPage = jest.fn(async () => undefined);
 
+// [TEST-MOD #4962] People also reads the email-list counts and per-person labels; none here.
+jest.mock("../../../hooks/marketing/useEmailDeliverability", () => ({
+  useBrandEmailListHealth: () => ({ data: undefined, hasResolved: true }),
+  useBrandPeopleEmailStatus: () => ({ data: undefined }),
+}));
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("../../../context/AuthContext", () => ({
   useAuth: () => ({ isAuthReady: true, user: { id: "user-1" } }),

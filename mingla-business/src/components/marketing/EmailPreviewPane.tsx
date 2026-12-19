@@ -121,7 +121,9 @@ export const EmailPreviewPane: React.FC<EmailPreviewPaneProps> = ({
       : null;
 
   // #4273 extra (c) — the From line the guest's inbox shows is the brand name
-  // alone (marketing-send: `${brandName} <slug@campaigns.usemingla.com>`).
+  // alone. #4962: the address behind it (campaigns. or updates.) is chosen by
+  // the server per brand and is not readable before the send, so the preview
+  // never prints a domain; the report's "Sent from" line shows the real one.
   const fromLine = fromLabel ?? brandName ?? "Your brand";
   const content = (
     <>

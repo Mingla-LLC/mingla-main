@@ -45,6 +45,8 @@ module.exports = {
     "**/__tests__/issue_4273_sent_report.render.test.tsx",
     // #4892: "Didn't get it" on the campaign screen (SMS, push, email; both themes).
     "**/__tests__/issue_4892_not_delivered.render.test.tsx",
+    // #4962: inbox-safe campaigns: the warning and pause, honest progress, People counts, clicks-first.
+    "**/__tests__/issue_4962_inbox_safe.render.test.tsx",
   ],
   transformIgnorePatterns: [
     "node_modules/(?!(jest-)?react-native|@react-native|@react-native-community|expo|@expo)",

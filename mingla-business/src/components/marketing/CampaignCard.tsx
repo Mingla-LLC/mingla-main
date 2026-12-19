@@ -20,6 +20,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { color, radius, space, type } from "../../constants/designSystem";
 import { Icon, type IconName } from "../ui/Icon";
 import { campaignFailureCopy } from "../../features/marketing/campaignFailureCopy";
+import { pacingColumnsOf } from "../../services/marketing/emailDeliverabilityService";
+import { CampaignSendingMeta } from "./deliverability/CampaignSendingMeta";
 import {
   LIST_METHOD_LABEL,
   type CampaignListGroup,
@@ -37,6 +39,11 @@ export interface CampaignCardProps {
   onDelete: (ids: string[]) => void;
   /** Navigate to the campaign screen (Sub-ORCH-0815-C-1, #4273). */
   onOpenReport: (id: string) => void;
+  /**
+   * #4962 — the brand's email campaigns are paused. A due email campaign then
+   * reads "Paused · sends when the review is done", not "Scheduled for…".
+   */
+  brandHeld?: boolean;
 }
 
 // #4420 kit (marketing-campaigns__list): a line icon in a 36 tile, never an
@@ -85,6 +92,7 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
   onOpenReport,
   inList = false,
   divided = false,
+  brandHeld = false,
 }) => {
   const campaign = group.primary;
   const icon: IconName = STATUS_ICON[group.status] ?? "send";
@@ -96,11 +104,44 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
   // #4273 — a send the server counted as reaching people stays on record:
   // no Delete for it (the server refuses it anyway).
   const reachedSomeone = deletable.some((row) => (row.recipient_count ?? 0) > 0);
+  // #4962 — an email method going out gradually (or paused) says so, with a
+  // bar, instead of "Scheduled for…". Such a send is past the point where the
+  // server lets it be cancelled, so it carries no Cancel here.
+  const pacedEmail = group.members.find((row) => {
+    if (row.channel !== "email" || (row.status !== "scheduled" && row.status !== "sending")) return false;
+    const cols = pacingColumnsOf(row);
+    return cols.pacedAt !== null || cols.heldAt !== null;
+  });
+  const dueWhileHeld = brandHeld
+    ? group.members.find(
+        (row) =>
+          row.channel === "email" &&
+          row.status === "scheduled" &&
+          row.scheduled_for !== null &&
+          new Date(row.scheduled_for).getTime() <= Date.now(),
+      )
+    : undefined;
+  const sendingEmail = pacedEmail ?? dueWhileHeld;
+  const heldEmail = sendingEmail !== undefined &&
+    (brandHeld || pacingColumnsOf(sendingEmail).heldAt !== null);
   const recipients = single && campaign.recipient_count !== null
     ? ` · ${campaign.recipient_count} recipients`
     : "";
 
   const renderMeta = (): React.ReactElement => {
+    const plain = renderPlainMeta();
+    if (sendingEmail === undefined) return plain;
+    return (
+      <CampaignSendingMeta
+        campaignId={sendingEmail.id}
+        campaignName={campaign.name}
+        held={heldEmail}
+        fallback={plain}
+      />
+    );
+  };
+
+  const renderPlainMeta = (): React.ReactElement => {
     switch (group.status) {
       case "scheduled":
         return (
@@ -168,7 +209,7 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
       );
     }
     // A blast with several scheduled methods is cancelled from its screen.
-    if (group.status === "scheduled" && scheduled.length === 1) {
+    if (group.status === "scheduled" && scheduled.length === 1 && sendingEmail === undefined) {
       const target = scheduled[0];
       return (
         <Pressable
@@ -230,7 +271,11 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
       ]}
     >
       <View style={styles.statusIcon}>
-        <Icon name={icon} size={18} color={group.status === "failed" ? color.warning : color.text1} />
+        <Icon
+          name={heldEmail ? "pause" : sendingEmail !== undefined ? "flash" : icon}
+          size={18}
+          color={group.status === "failed" || heldEmail ? color.warning : color.text1}
+        />
       </View>
       <View style={styles.body}>
         <Text style={styles.name} numberOfLines={1}>{campaign.name}</Text>
