@@ -4,7 +4,6 @@
 
 import React from "react";
 import {
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,6 +13,7 @@ import {
 
 
 import { color, space, type, radius } from "../../constants/designSystem";
+import { PlaceThumbImage } from "../../../../packages/place-photo-thumb/src/PlaceThumbImage.tsx";
 export interface VenuePhotoGalleryProps {
   photoUrls: string[];
 }
@@ -32,9 +32,9 @@ export const VenuePhotoGallery: React.FC<VenuePhotoGalleryProps> = ({
         contentContainerStyle={styles.row}
       >
         {photoUrls.map((uri) => (
-          <Image
+          <PlaceThumbImage
             key={uri}
-            source={{ uri }}
+            uri={uri}
             style={styles.thumb}
             accessibilityLabel="Venue photo"
           />

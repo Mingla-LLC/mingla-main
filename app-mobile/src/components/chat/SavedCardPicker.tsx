@@ -6,10 +6,11 @@
  * submitting at a time.
  */
 import React from "react";
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../ui/Icon";
 import { chatTokens } from "../../constants/chatTokens";
+import { PlaceThumbImage } from "../../../../packages/place-photo-thumb/src/PlaceThumbImage.tsx";
 
 export interface SavedCardPickerItem {
   id: string;
@@ -90,7 +91,7 @@ export function SavedCardPicker({
                   accessibilityState={{ busy: isSubmitting, disabled: isSubmitting || isOtherSubmitting }}
                 >
                   {card.image ? (
-                    <Image source={{ uri: card.image }} style={styles.thumb} />
+                    <PlaceThumbImage uri={card.image} style={styles.thumb} />
                   ) : (
                     <View style={[styles.thumb, styles.thumbPlaceholder]}>
                       <Icon name="bookmark" size={20} color={chatTokens.textMuted} />

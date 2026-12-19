@@ -251,74 +251,26 @@ describe("Issue #1636 T-1 — the reader agrees with the WRITER on real producti
   });
 });
 
-describe("Issue #1636 T-2 — the retry is armed only where a second request could succeed", () => {
-  test("T-2.1 the one off-bucket production URL carries NO fallback at all", () => {
+describe("Issue #1636 T-2 (#4943) — thumbnail only, never a second request", () => {
+  test("T-2.1 the off-bucket production URL passes through with no fallback", () => {
     const resolved = resolvePlacePhotoThumbSource(TICKETMASTER_URL);
-    assert.equal(resolved.uri, TICKETMASTER_URL, "the foreign host must be requested verbatim");
-    assert.equal(
-      resolved.fallbackUri,
-      undefined,
-      "a foreign host was given a fallback: every off-bucket card would pay a second, " +
-        "guaranteed-failing request before it could render",
-    );
-    assert.ok(
-      !Object.prototype.hasOwnProperty.call(resolved, "fallbackUri"),
-      "fallbackUri must be ABSENT, not present-and-undefined — ImageWithFallback keys its retry off it",
-    );
+    assert.deepEqual(resolved, { uri: TICKETMASTER_URL });
   });
 
-  test("T-2.2 a rewritten Supabase URL always carries the ORIGINAL as its fallback", () => {
+  test("T-2.2 a rewritten Supabase URL is the thumb and carries no fallback", () => {
     for (const objectPath of PRODUCTION_OBJECT_PATHS) {
       const original = `${SUPABASE_PUBLIC_BASE}${objectPath}`;
       const resolved = resolvePlacePhotoThumbSource(original);
       assert.notEqual(resolved.uri, original, `${objectPath} was not rewritten to its thumb`);
-      assert.equal(
-        resolved.fallbackUri,
-        original,
-        `${objectPath} lost its fallback — an uncovered place would render a hole instead of its photo. ` +
-          "Coverage is ~40 000 of 88 367 active places; this retry is the only thing standing between " +
-          "an uncovered place and a broken image tile.",
-      );
+      assert.ok(!("fallbackUri" in resolved), `${objectPath} armed a fallback`);
     }
   });
 
-  test("T-2.3 an already-thumbed URL is passed through and NOT re-armed", () => {
-    // Re-arming would mean a fallback pointing at the same object, i.e. a
-    // pointless second request, and re-deriving would produce `0_thumb_thumb`.
+  test("T-2.3 an already-thumbed URL is passed through and NOT re-derived", () => {
     const thumb = `${SUPABASE_PUBLIC_BASE}ChIJ_____-xdwokRYU3uKKhvETI/0_thumb.jpg`;
     const resolved = resolvePlacePhotoThumbSource(thumb);
-    assert.equal(resolved.uri, thumb);
-    assert.equal(resolved.fallbackUri, undefined);
+    assert.deepEqual(resolved, { uri: thumb });
     assert.equal(getPlacePhotoThumbUrl(thumb), null);
-  });
-
-  test("T-2.4 ImageWithFallback refuses a fallback that points where the primary already points", () => {
-    // The component is .tsx and cannot be imported by the type-stripping
-    // runner, so this pins the guard expression itself. Without it a
-    // pass-through URL would retry itself forever-ish (one wasted request per
-    // card) instead of failing straight to the placeholder.
-    const src = read("app-mobile/src/components/figma/ImageWithFallback.tsx");
-    assert.match(
-      src,
-      /fallbackUri\s*!==\s*primaryUri/,
-      "ImageWithFallback lost its self-pointing-fallback guard",
-    );
-    assert.match(
-      src,
-      /if\s*\(canRetryWithFallback\s*&&\s*!usedFallback\)/,
-      "ImageWithFallback lost its ONE-shot retry guard — a permanently failing image could loop",
-    );
-    // The first, recoverable failure must NOT be reported to the caller: from
-    // the caller's point of view nothing has failed yet.
-    const handler = src.slice(src.indexOf("const handleError"), src.indexOf("const resolvedSource"));
-    const retryReturn = handler.indexOf("return");
-    const onErrorCall = handler.indexOf("props.onError()");
-    assert.ok(retryReturn !== -1 && onErrorCall !== -1);
-    assert.ok(
-      retryReturn < onErrorCall,
-      "handleError reports onError before it takes the recoverable retry — the caller would see a " +
-        "failure for an image that is about to load fine",
-    );
   });
 });
 
@@ -338,11 +290,7 @@ describe("Issue #1636 T-3 — a 384 px asset is for an 80 pt row and nowhere els
     );
     const callSites = stripComments(card).match(/resolvePlacePhotoThumbSource\(/g) ?? [];
     assert.equal(callSites.length, 1, `expected the helper once, at the cover, found ${callSites.length}`);
-    assert.match(
-      card,
-      /thumb\?\.fallbackUri/,
-      "the card derives a thumb but never uses the fallback — an uncovered place renders a hole",
-    );
+    assert.doesNotMatch(card, /fallbackUri/, "#4943: thumbnail only, no retry with the original");
   });
 
   test("T-3.2 no full-bleed / hero surface requests the 384 px thumb", () => {

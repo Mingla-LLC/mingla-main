@@ -201,15 +201,14 @@ export function DeckTextColumn({
 
 /**
  * One stop thumbnail. Small images use the existing `_thumb.jpg` objects (never
- * Supabase image transforms — the spend cap is armed); a missing thumb falls
- * back to the original once, then to the neutral fill.
+ * Supabase image transforms — the spend cap is armed). Thumbnail only; a real
+ * load error shows the neutral fill.
  */
 function StackThumb({ uri, overlap }: { uri: string; overlap: boolean }): React.ReactElement {
   const source = React.useMemo(() => resolvePlacePhotoThumbSource(uri), [uri]);
-  const [stage, setStage] = React.useState<'thumb' | 'original' | 'failed'>('thumb');
-  React.useEffect(() => setStage('thumb'), [uri]);
-  const current =
-    source === null ? null : stage === 'thumb' ? source.uri : stage === 'original' ? source.fallbackUri ?? null : null;
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => setFailed(false), [uri]);
+  const current = source === null || failed ? null : source.uri;
   const style = [styles.stackThumb, overlap ? styles.stackThumbOverlap : null];
   if (current === null) return <View style={[style, styles.stackThumbEmpty]} />;
   return (
@@ -218,7 +217,7 @@ function StackThumb({ uri, overlap }: { uri: string; overlap: boolean }): React.
       style={style}
       contentFit="cover"
       cachePolicy="disk"
-      onError={() => setStage((prev) => (prev === 'thumb' && source?.fallbackUri ? 'original' : 'failed'))}
+      onError={() => setFailed(true)}
     />
   );
 }

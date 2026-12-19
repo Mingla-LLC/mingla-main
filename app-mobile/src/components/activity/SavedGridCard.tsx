@@ -11,7 +11,7 @@
  * `rowHandlers` in SavedTab), so a schedule / removal / filter change only
  * re-renders the cards it actually touches.
  */
-import React, { useCallback, useState } from "react";
+import React, { useCallback } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -229,15 +229,10 @@ function SavedGridCardImpl({
   const isEnded = primaryAction === "findSimilar";
 
   // The design asks for the existing 384 px `_thumb.jpg` here (Supabase image
-  // transformations are barred by the spend-cap hold). A place with no thumb
-  // yet falls back to its original on the first load error.
+  // transformations are barred by the spend-cap hold). Served places always have it (#4943).
   const coverUrl = savedGridCoverUrl(card, isBrandExperience);
   const thumb = resolvePlacePhotoThumbSource(coverUrl);
-  const [useFallback, setUseFallback] = useState(false);
-  const imageUri = useFallback && thumb?.fallbackUri ? thumb.fallbackUri : (thumb?.uri ?? coverUrl);
-  const handleImageError = useCallback(() => {
-    if (thumb?.fallbackUri) setUseFallback(true);
-  }, [thumb?.fallbackUri]);
+  const imageUri = thumb?.uri ?? coverUrl;
 
   const kind = savedGridKindLabel(card, { t, isCurated, isBrandExperience });
   const facts = buildSavedGridFacts(card, { t, isCurated, isBrandExperience, isEnded, currencyCode });
@@ -316,7 +311,6 @@ function SavedGridCardImpl({
               cachePolicy="memory-disk"
               recyclingKey={card.id}
               transition={reduceMotion ? 0 : L.card.imageFadeMs}
-              onError={handleImageError}
               accessible={false}
             />
           ) : null}
