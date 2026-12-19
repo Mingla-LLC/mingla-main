@@ -91,9 +91,9 @@ export function AudienceRow({
   const full = chips.length >= MAX_ADDED_FILTERS;
 
   const summary = summaryOverride ? (
-    <span className="flex min-h-[30px] flex-wrap items-center gap-1.5 min-[640px]:ml-auto min-[640px]:whitespace-nowrap max-[640px]:w-full" data-audience-summary="text">{summaryOverride}</span>
+    <span className="flex min-h-[30px] min-w-0 flex-wrap items-center gap-1.5 min-[640px]:ml-auto min-[640px]:whitespace-nowrap min-[1280px]:flex-nowrap max-[640px]:w-full" data-audience-summary="text">{summaryOverride}</span>
   ) : (
-    <span className="flex min-h-[30px] flex-wrap items-center gap-1.5 text-[13px] text-[var(--color-text-secondary)] min-[640px]:ml-auto min-[640px]:whitespace-nowrap max-[640px]:w-full" aria-live="polite" data-audience-summary={state.kind}>
+    <span className="flex min-h-[30px] min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-[var(--color-text-secondary)] min-[640px]:ml-auto min-[640px]:whitespace-nowrap min-[1280px]:flex-nowrap max-[640px]:w-full" aria-live="polite" data-audience-summary={state.kind}>
       {state.kind === "none" && <span>{state.text}</span>}
       {state.kind === "loading" && (
         <>
@@ -117,9 +117,10 @@ export function AudienceRow({
         </>
       )}
       {state.kind === "working" && (
-        <span className="relative max-[640px]:static">
-          <b className="text-[var(--color-text-primary)]">{fmt(state.willReceive)}</b> will receive · <b className="text-[var(--color-text-primary)]">{fmt(state.leftOut)}</b> left out{" "}
-          <button id={WHY_BUTTON_ID} type="button" onClick={() => setWhyOpen((v) => !v)} aria-expanded={whyOpen} className="text-[var(--color-text-primary)] underline">(why)</button>
+        <span className="relative flex min-w-0 items-center gap-1 max-[640px]:static">
+          {/* #4959: one line; the words truncate, the full sentence is the tooltip, (why) stays reachable. */}
+          <span className="min-w-0 truncate" title={`${fmt(state.willReceive)} will receive · ${fmt(state.leftOut)} left out`}><b className="text-[var(--color-text-primary)]">{fmt(state.willReceive)}</b> will receive · <b className="text-[var(--color-text-primary)]">{fmt(state.leftOut)}</b> left out</span>
+          <button id={WHY_BUTTON_ID} type="button" onClick={() => setWhyOpen((v) => !v)} aria-expanded={whyOpen} className="shrink-0 whitespace-nowrap text-[var(--color-text-primary)] underline">(why)</button>
           {whyOpen && <WhyPopover estimate={estimate} onClose={() => setWhyOpen(false)} />}
         </span>
       )}
@@ -127,7 +128,7 @@ export function AudienceRow({
   );
 
   return (
-    <div className="relative flex flex-wrap items-center gap-1.5" data-audience-row>
+    <div className="relative flex flex-wrap items-center gap-1.5 min-[1280px]:flex-nowrap [&>*:not([data-audience-summary])]:shrink-0" data-audience-row>
       {showLabel && <span className="mr-1 text-[13px] font-semibold text-[var(--color-text-primary)]">Audience</span>}
       {personChip ? (
         <span className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-[10px] border-[1.5px] border-[var(--color-text-primary)] px-3 text-sm">

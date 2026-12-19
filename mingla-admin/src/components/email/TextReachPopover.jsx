@@ -69,11 +69,14 @@ export function TextCountLine({ estimate, loading, error, onRetry, emailEstimate
   const line = countLine(channel, { email: emailEstimate, text: estimate });
   if (!line) return <span className="text-[13px] text-[var(--color-text-tertiary)]">Pick an audience to count.</span>;
   return (
-    <span className="relative flex items-center gap-1.5 whitespace-nowrap text-[13px] text-[var(--color-text-secondary)]" aria-live="polite" data-text-count>
-      <b className="font-semibold text-[var(--color-text-primary)]">{line.main}</b>
-      {line.extra && <span>· {line.extra}</span>}
-      <button id={WHY_ID} type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="text-[var(--color-text-primary)] underline">(why)</button>
-      {line.held && <span className="text-[var(--color-warning-700)]">· {line.held}</span>}
+    <span className="relative flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[13px] text-[var(--color-text-secondary)]" aria-live="polite" data-text-count>
+      {/* #4959: one line; the words truncate with the full sentence as the tooltip; (why) and held stay whole. */}
+      <span className="min-w-0 truncate" title={[line.main, line.extra, line.held].filter(Boolean).join(" · ")}>
+        <b className="font-semibold text-[var(--color-text-primary)]">{line.main}</b>
+        {line.extra && <span> · {line.extra}</span>}
+      </span>
+      <button id={WHY_ID} type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="shrink-0 whitespace-nowrap text-[var(--color-text-primary)] underline">(why)</button>
+      {line.held && <span className="shrink-0 text-[var(--color-warning-700)]">· {line.held}</span>}
       {open && <TextWhy estimate={estimate} onClose={() => setOpen(false)} />}
     </span>
   );
