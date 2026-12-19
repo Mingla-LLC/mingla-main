@@ -103,6 +103,16 @@ export function buyerRowConsentLine(buyer: BuyerRowData): { text: string; tone: 
   if (buyer.consent.unsubscribed_brand_scope) {
     return { text: "unsubscribed", tone: "muted" };
   }
+  // #4962 — the server says why nobody can be marketed to here.
+  const reasons = [buyer.consent.email_reason, buyer.consent.sms_reason].filter(
+    (reason): reason is NonNullable<typeof reason> => reason !== undefined,
+  );
+  if (!buyer.consent.sms_marketing_ok && reasons.includes("withheld")) {
+    return { text: "said no to marketing", tone: "muted" };
+  }
+  if (!buyer.consent.sms_marketing_ok && reasons.length > 0 && reasons.every((reason) => reason === "no_contact")) {
+    return { text: "no email or phone", tone: "muted" };
+  }
   return { text: "transactional only", tone: "muted" };
 }
 
