@@ -5,7 +5,8 @@
  * `BuyerRowData` lists for two surfaces:
  *
  *   - resolveBrandBuyers(brandId)   →  every distinct buyer of any event
- *                                       under that brand (paid + partial_refund)
+ *                                       under that brand, from the server roster
+ *                                       (#4962: consent is the send's verdict)
  *   - resolveEventBuyers(eventId)   →  every distinct buyer of one specific event
  *
  * Both functions:
@@ -35,6 +36,7 @@ import type {
   BuyerConsentSummary,
   BuyerRowData,
   MarketingChannel,
+  MarketingConsentReason,
 } from "../../types/marketing";
 
 // ---------------------------------------------------------------------------
@@ -115,7 +117,54 @@ function phoneKeysOf(raw: string | null | undefined): string[] {
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Resolve "all buyers of a brand" audience. */
+/** #4962 — the server's per-method reason; anything else reads as not decided. */
+export function toConsentReason(value: unknown): MarketingConsentReason | undefined {
+  return value === "ok" || value === "withheld" || value === "no_contact" || value === "unsubscribed"
+    ? value
+    : undefined;
+}
+
+const rosterCount = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : 0;
+
+/** #4962 — one brand roster row (biz_marketing_brand_roster_v1) as a BuyerRow. */
+export function brandRosterRowToBuyer(row: Record<string, unknown>): BuyerRowData {
+  const email = typeof row.email === "string" ? row.email : null;
+  const phone = typeof row.phone === "string" ? row.phone : null;
+  const emailReason = toConsentReason(row.emailReason);
+  const smsReason = toConsentReason(row.smsReason);
+  return {
+    contact_key: String(row.key),
+    display_name: typeof row.name === "string" ? row.name : "Anonymous buyer",
+    masked_email: maskEmail(email),
+    raw_email: email,
+    masked_phone: maskPhone(phone),
+    raw_phone: phone,
+    order_count: rosterCount(row.orderCount),
+    total_spend_minor: rosterCount(row.totalSpendMinor),
+    total_spend_currency: typeof row.currency === "string" ? row.currency : "USD",
+    last_event_id: typeof row.lastEventId === "string" ? row.lastEventId : null,
+    last_event_name: typeof row.lastEventName === "string" ? row.lastEventName : null,
+    last_purchase_at: typeof row.lastAt === "string" ? row.lastAt : null,
+    consent: {
+      email_marketing_ok: row.emailOk === true,
+      sms_marketing_ok: row.smsOk === true,
+      unsubscribed_brand_scope: emailReason === "unsubscribed" || smsReason === "unsubscribed",
+      unsubscribed_global_scope: false,
+      ...(emailReason !== undefined ? { email_reason: emailReason } : {}),
+      ...(smsReason !== undefined ? { sms_reason: smsReason } : {}),
+    },
+  };
+}
+
+/**
+ * Resolve "all buyers of a brand" audience.
+ *
+ * #4962 — one row per person from the server (biz_marketing_brand_roster_v1),
+ * with the send's own consent decision per method. The client no longer
+ * computes consent from orders and unsubscribes: the header's reachable count
+ * and each row's line come from the same verdict the send uses.
+ */
 export async function resolveBrandBuyers(
   brandId: string,
 ): Promise<ResolveBuyersResult> {
@@ -123,47 +172,21 @@ export async function resolveBrandBuyers(
     throw new Error("resolveBrandBuyers: brandId is required");
   }
   assertUuid(brandId, "resolveBrandBuyers.brandId");
-
-  // Step 1 — pull every paid/partial_refund order whose event belongs to this brand.
-  // events!inner enforces the join filter.
-  const { data, error } = await supabase
-    .from("orders")
-    .select(
-      `
-        id,
-        event_id,
-        buyer_email,
-        buyer_name,
-        buyer_phone,
-        buyer_phone_e164,
-        total_cents,
-        currency,
-        payment_status,
-        confirmed_at,
-        created_at,
-        events!inner ( id, title, brand_id )
-      `,
-    )
-    .in("payment_status", ["paid", "partial_refund"])
-    .eq("events.brand_id", brandId)
-    .order("created_at", { ascending: false });
-
+  const { data, error } = await supabase.rpc("biz_marketing_brand_roster_v1", {
+    p_brand_id: brandId,
+  });
   if (error) throw error;
-
-  const orders = (data ?? []) as unknown as OrderRowForAudience[];
-
-  // Step 2 — pull all unsubscribes that could affect this brand
-  // (global + this brand's scope). Phase A only checks email channel.
-  const { data: unsubData, error: unsubError } = await supabase
-    .from("marketing_unsubscribes")
-    .select("contact_email, contact_phone, channel, scope, brand_id")
-    .or(`scope.eq.global,and(scope.eq.brand,brand_id.eq.${brandId})`);
-
-  if (unsubError) throw unsubError;
-
-  const unsubs = (unsubData ?? []) as unknown as UnsubRow[];
-
-  return aggregateBuyers(orders, unsubs, brandId);
+  const body = data as { rows?: unknown } | null;
+  if (body === null || !Array.isArray(body.rows)) throw new Error("BRAND_ROSTER_INVALID_RESPONSE");
+  const rows = (body.rows as Record<string, unknown>[]).map(brandRosterRowToBuyer);
+  return {
+    rows,
+    reach: {
+      total: rows.length,
+      reachable_email: rows.filter((row) => row.consent.email_marketing_ok).length,
+      reachable_sms: rows.filter((row) => row.consent.sms_marketing_ok).length,
+    },
+  };
 }
 
 /** Resolve "all buyers of a single event" audience. */

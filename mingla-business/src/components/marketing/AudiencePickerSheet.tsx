@@ -259,14 +259,18 @@ export function methodBlockedLine(channels: readonly BlastChannel[]): string {
 }
 
 /**
- * #4962 — the circle rows' state, pure. Followers count is everyone who follows
- * (the server's follower total, falling back to the reach count); Friends of
+ * #4962 — the circle rows' state, pure. Followers count is the people a Blast
+ * to Followers reaches: the server's followersTotal, one owner with the send
+ * (private.issue_4962_followers_reach), Book followers included. Friends of
  * your followers is the extended circle, which is on by default now.
  */
 export function circleRow(input: {
   ring: "followers" | "extended";
   state: CircleAudienceRingState | undefined;
   followersTotal: number | null;
+  /** The followers count could not be read; the row offers a retry. */
+  followersFailed?: boolean;
+  onRetryCount?: () => void;
   followersZero: boolean;
   brandName: string | null;
   channels: readonly BlastChannel[];
@@ -295,9 +299,20 @@ export function circleRow(input: {
       pickable: false,
     };
   }
-  const count = input.ring === "followers"
-    ? Math.max(input.followersTotal ?? 0, s.count ?? 0)
-    : (s.count ?? 0);
+  if (input.ring === "followers" && input.followersTotal === null) {
+    // The one count is still loading or could not be read: never show a
+    // number the send would not match.
+    if (input.followersFailed === true) {
+      return {
+        name,
+        line: ROW_COUNT_FAILED,
+        slot: input.onRetryCount ? { kind: "retry", onRetry: input.onRetryCount } : { kind: "none" },
+        pickable: false,
+      };
+    }
+    return { name, line: ROW_COUNTING, slot: { kind: "spinner" }, pickable: false };
+  }
+  const count = input.ring === "followers" ? (input.followersTotal ?? 0) : (s.count ?? 0);
   if (count === 0) {
     const line = input.ring === "followers"
       ? "No followers yet"
@@ -391,6 +406,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
   const [peopleCount, setPeopleCount] = useState<PickerCountState>({ state: "none" });
   const lastCount = useRef<number | null>(null);
   const [followersTotal, setFollowersTotal] = useState<number | null>(null);
+  const [followersFailed, setFollowersFailed] = useState(false);
   const multiKeys = multiSelect?.selectedKeys;
   const [reloadKey, setReloadKey] = useState(0);
   const softReload = useRef(false);
@@ -412,11 +428,17 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
     let cancelled = false;
     void getCombinedAudienceSummary({ actor_id: actorId, brand_id: brandId, sources: [] })
       .then((summary) => {
-        if (!cancelled) setFollowersTotal(summary.followersTotal);
+        if (!cancelled) {
+          setFollowersTotal(summary.followersTotal);
+          setFollowersFailed(false);
+        }
       })
       .catch(() => {
-        // The row keeps the circle's own count; Done still asks the server.
-        if (!cancelled) setFollowersTotal(null);
+        // #4962: the row says it couldn't count and offers a retry.
+        if (!cancelled) {
+          setFollowersTotal(null);
+          setFollowersFailed(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -637,8 +659,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
 
   // ── Multi-pick rows ────────────────────────────────────────────────────────
   const channels = sendChannels ?? ["email"];
-  const followersZero = circleReach?.followers.state === "ready" &&
-    Math.max(followersTotal ?? 0, circleReach.followers.count ?? 0) === 0;
+  const followersZero = circleReach?.followers.state === "ready" && followersTotal === 0;
   const rows: PickerRow[] = useMemo(() => {
     if (!isMulti) return [];
     const list = options ?? [];
@@ -675,6 +696,8 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
         ring,
         state: circleReach?.[ring],
         followersTotal,
+        followersFailed,
+        onRetryCount: () => { softReload.current = true; setReloadKey((k) => k + 1); },
         followersZero,
         brandName,
         channels,
@@ -725,7 +748,7 @@ export const AudiencePickerSheet: React.FC<AudiencePickerSheetProps> = ({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- channels stands for sendChannels
-  }, [isMulti, options, bookBlastEnabled, bookError, circleReach, followersTotal, followersZero, brandName, (sendChannels ?? []).join("|"), onRetryCircleReach]);
+  }, [isMulti, options, bookBlastEnabled, bookError, circleReach, followersTotal, followersFailed, followersZero, brandName, (sendChannels ?? []).join("|"), onRetryCircleReach]);
 
   // #4273 — a tick on a row that has since gone unavailable is not picked: it adds
   // no one to the count and is not handed back. It stays in `picked`, so the row

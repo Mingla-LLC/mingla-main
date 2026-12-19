@@ -5,7 +5,7 @@
  */
 
 import { supabase } from "../supabase";
-import { maskEmail, maskPhone } from "./marketingAudienceService";
+import { maskEmail, maskPhone, toConsentReason } from "./marketingAudienceService";
 import type { BuyerRowData } from "../../types/marketing";
 
 const UUID_RE =
@@ -53,6 +53,8 @@ export async function getEventRoster(input: {
         : "guest";
     const email = typeof row.email === "string" ? row.email : null;
     const phone = typeof row.phone === "string" ? row.phone : null;
+    const emailReason = toConsentReason(row.emailReason);
+    const smsReason = toConsentReason(row.smsReason);
     return {
       contact_key: String(row.key),
       display_name: typeof row.name === "string" ? row.name : "Guest",
@@ -69,10 +71,15 @@ export async function getEventRoster(input: {
       consent: {
         email_marketing_ok: row.emailOk === true,
         sms_marketing_ok: row.smsOk === true,
-        unsubscribed_brand_scope: row.emailRefused === true,
+        // #4962: "unsubscribed" only when the send says so; a withheld
+        // permission is its own line ("said no to marketing").
+        unsubscribed_brand_scope:
+          emailReason !== undefined ? emailReason === "unsubscribed" : row.emailRefused === true,
         unsubscribed_global_scope: false,
         pending_review: role === "pending",
         being_added: role === "adding",
+        ...(emailReason !== undefined ? { email_reason: emailReason } : {}),
+        ...(smsReason !== undefined ? { sms_reason: smsReason } : {}),
       },
       audience_role: role,
     };

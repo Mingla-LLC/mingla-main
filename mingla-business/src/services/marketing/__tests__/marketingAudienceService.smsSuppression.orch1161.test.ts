@@ -10,6 +10,10 @@
  * reachable_sms again → this test FAILS.
  *
  * We mock the supabase client so the resolver runs without a live DB.
+ *
+ * #4962: the brand list now reads the server roster (biz_marketing_brand_roster_v1,
+ * where issue_4273_address_denied applies phone unsubscribes), so this pin runs
+ * through resolveEventBuyers, which still uses the client aggregator.
  */
 
 const orderRows = [
@@ -70,11 +74,11 @@ jest.mock("../../supabase", () => {
   };
 });
 
-import { resolveBrandBuyers } from "../marketingAudienceService";
+import { resolveEventBuyers } from "../marketingAudienceService";
 
 describe("marketingAudienceService — SMS phone suppression (ORCH-1161 Sub-B)", () => {
   it("excludes a phone-unsubscribed buyer from reachable_sms", async () => {
-    const result = await resolveBrandBuyers("22222222-2222-2222-2222-222222222222");
+    const result = await resolveEventBuyers("33333333-3333-3333-3333-333333333333");
     // Two buyers, both with email → reachable_email = 2.
     expect(result.reach.total).toBe(2);
     expect(result.reach.reachable_email).toBe(2);

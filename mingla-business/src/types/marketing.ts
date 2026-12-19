@@ -353,6 +353,12 @@ export type UnsubscribeChannel = MarketingChannel | "all";
 // Buyer-row shape (shared by Brand Customers + Event Buyers + audience detail)
 // ---------------------------------------------------------------------------
 
+/**
+ * #4962 — why one method can or cannot reach a person, from the send's own
+ * verdict (issue_4273_decided_people.consent_reason).
+ */
+export type MarketingConsentReason = "ok" | "withheld" | "no_contact" | "unsubscribed";
+
 export interface BuyerConsentSummary {
   email_marketing_ok: boolean;
   sms_marketing_ok: boolean;
@@ -362,6 +368,10 @@ export interface BuyerConsentSummary {
   pending_review?: boolean;
   /** #4828 — a going guest the Book job is still adding (ready in a few minutes). */
   being_added?: boolean;
+  /** #4962 — the server's reason for email; absent on rows the server did not decide. */
+  email_reason?: MarketingConsentReason;
+  /** #4962 — the server's reason for SMS; absent on rows the server did not decide. */
+  sms_reason?: MarketingConsentReason;
 }
 
 /**

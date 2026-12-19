@@ -66,6 +66,8 @@ import {
   AudiencePickerSheet,
   circleRow,
   methodBlockedLine,
+  ROW_COUNTING,
+  ROW_COUNT_FAILED,
   type CircleAudiencePickerState,
 } from "../AudiencePickerSheet";
 import { composeImportHref, parseBookBefore } from "../../../features/contact-import/composeImportLink";
@@ -180,7 +182,8 @@ describe("#4962 circle rows, pure", () => {
     expect(shaped.slot).toEqual({ kind: "retry", onRetry });
   });
   it("zero followers explains both follower rows", () => {
-    expect(circleRow({ ...base, ring: "followers", state: { count: 0, state: "ready", enabled: true } }).line).toBe("No followers yet");
+    // #4962 (one owner): the Followers row reads followersTotal only.
+    expect(circleRow({ ...base, followersTotal: 0, ring: "followers", state: { count: 0, state: "ready", enabled: true } }).line).toBe("No followers yet");
     expect(circleRow({ ...base, followersZero: true, ring: "extended", state: { count: 0, state: "ready", enabled: true } }).line)
       .toBe("Starts when people follow you");
   });
@@ -435,5 +438,30 @@ describe("#4962 the picker's import words stay the empty-Book tile's words", () 
     const src = fs.readFileSync(path.join(__dirname, "..", "AudiencePickerSheet.tsx"), "utf8");
     expect(src).not.toMatch(/from "\.\.\/people\/EmptyBookContactsTile"/);
     expect(src).not.toMatch(/from "\.\.\/\.\.\/features\/invites\/inviteSelectionModel"/);
+  });
+});
+
+// #4962 (reach count fix) — the Followers row is the one server count
+// (followersTotal, private.issue_4962_followers_reach); no Math.max patch-up.
+describe("#4962 the picker's Followers row is the one server count", () => {
+  const base = { brandName: "Harmattan Club", channels: ["email"] as const, followersZero: false };
+  const ready = { count: 1, state: "ready" as const, enabled: true };
+  test("shows followersTotal even when the snapshot count (non-Book followers) is smaller", () => {
+    expect(circleRow({ ...base, ring: "followers", state: ready, followersTotal: 3 }).slot).toEqual({ kind: "count", people: 3 });
+  });
+  test("never patches with the circle count: a smaller total wins", () => {
+    expect(circleRow({ ...base, ring: "followers", state: { ...ready, count: 9 }, followersTotal: 3 }).slot)
+      .toEqual({ kind: "count", people: 3 });
+  });
+  test("still counting, or failed with a retry, when the total is missing", () => {
+    expect(circleRow({ ...base, ring: "followers", state: ready, followersTotal: null }))
+      .toMatchObject({ line: ROW_COUNTING, slot: { kind: "spinner" }, pickable: false });
+    const onRetryCount = jest.fn();
+    const failed = circleRow({ ...base, ring: "followers", state: ready, followersTotal: null, followersFailed: true, onRetryCount });
+    expect(failed).toMatchObject({ line: ROW_COUNT_FAILED, slot: { kind: "retry" }, pickable: false });
+  });
+  test("Friends of your followers keeps its own count", () => {
+    expect(circleRow({ ...base, ring: "extended", state: { ...ready, count: 40 }, followersTotal: 3 }).slot)
+      .toEqual({ kind: "count", people: 40 });
   });
 });

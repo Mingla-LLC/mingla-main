@@ -11,10 +11,15 @@
  * This file pins: (1) the audience queries carry NO source filter (no
  * `.neq('source','comp')`), (2) a comp guest becomes a reachable row,
  * (3) an unsubscribed comp guest is not counted as reachable.
+ *
+ * #4962: the brand audience is the server roster (biz_marketing_brand_roster_v1
+ * over issue_4273_combined_identities 'brand_buyers', which has no source
+ * filter). The client cannot filter by source at all; the event audience
+ * below still runs the client aggregator and keeps the pins.
  */
 
 jest.mock("../../supabase", () => ({
-  supabase: { from: jest.fn() },
+  supabase: { from: jest.fn(), rpc: jest.fn() },
 }));
 
 import { describe, expect, test } from "@jest/globals";
@@ -68,18 +73,23 @@ function mockTables(orders: unknown[], unsubs: unknown[]): void {
 }
 
 describe("issue #3827 Q9 — guest-list guests are in brand marketing audiences", () => {
-  test("brand audience: a comp guest is a reachable row like a buyer; no source filter", async () => {
-    mockTables(
-      [
-        order({}),
-        order({ id: "comp_1", buyer_email: "ana@example.com", buyer_name: "Ana Bello", total_cents: 0 }),
-      ],
-      [],
-    );
+  test("brand audience: the server roster, no client query that could filter by source", async () => {
+    (supabase.from as jest.Mock).mockReset();
+    (supabase.rpc as jest.Mock).mockResolvedValueOnce({
+      data: { rows: [
+        { key: "ana@example.com", name: "Ana Bello", email: "ana@example.com", phone: null, orderCount: 1,
+          totalSpendMinor: 0, currency: "GBP", lastAt: "2026-10-20T10:00:00Z", lastEventId: EVENT,
+          lastEventName: "Rooftop", emailOk: true, smsOk: false, emailReason: "ok", smsReason: "no_contact" },
+        { key: "buyer@example.com", name: "Paid Buyer", email: "buyer@example.com", phone: null, orderCount: 1,
+          totalSpendMinor: 2000, currency: "GBP", lastAt: "2026-10-20T10:00:00Z", lastEventId: EVENT,
+          lastEventName: "Rooftop", emailOk: true, smsOk: false, emailReason: "ok", smsReason: "no_contact" },
+      ] },
+      error: null,
+    });
     const result = await resolveBrandBuyers(BRAND);
     expect(result.rows.map((r) => r.contact_key).sort()).toEqual(["ana@example.com", "buyer@example.com"]);
     expect(result.reach.reachable_email).toBe(2);
-    expect(calls.some((c) => c.includes("source"))).toBe(false);
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 
   test("event audience includes comp guests too", async () => {
@@ -94,7 +104,7 @@ describe("issue #3827 Q9 — guest-list guests are in brand marketing audiences"
       [order({ id: "comp_1", buyer_email: "ana@example.com", total_cents: 0 })],
       [{ contact_email: "ana@example.com", contact_phone: null, channel: "email", scope: "brand", brand_id: BRAND }],
     );
-    const result = await resolveBrandBuyers(BRAND);
+    const result = await resolveEventBuyers(EVENT);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0].consent.email_marketing_ok).toBe(false);
     expect(result.reach.reachable_email).toBe(0);
@@ -102,7 +112,7 @@ describe("issue #3827 Q9 — guest-list guests are in brand marketing audiences"
 
   test("a name-only comp guest (no email) is never a marketing contact", async () => {
     mockTables([order({ id: "comp_2", buyer_email: null, buyer_name: "Door Only", total_cents: 0 })], []);
-    const result = await resolveBrandBuyers(BRAND);
+    const result = await resolveEventBuyers(EVENT);
     expect(result.rows).toHaveLength(0);
   });
 });
