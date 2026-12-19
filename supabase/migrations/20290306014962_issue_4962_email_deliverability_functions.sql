@@ -198,6 +198,37 @@ $fn$;
 REVOKE ALL ON FUNCTION private.issue_4962_email_suppressed(text, uuid, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.issue_4962_email_suppressed(text, uuid, boolean) TO service_role;
 
+-- The most serious active deliverability reason for an address (same mode rules as the helper
+-- above): hard_bounce, provider_suppressed, soft_bounce_repeat, complaint, or null. Internal only:
+-- host-facing readers map 'complaint' to opted out (I-HOST-NEVER-SEES-COMPLAINER).
+CREATE OR REPLACE FUNCTION private.issue_4962_email_suppression_reason(
+  p_email text, p_brand_id uuid DEFAULT NULL, p_would_be boolean DEFAULT false)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_mode text := public.issue_4962_mode('suppression_mode');
+BEGIN
+  IF p_email IS NULL OR btrim(p_email) = '' OR NOT (v_mode = 'on' OR (p_would_be AND v_mode = 'shadow')) THEN
+    RETURN NULL;
+  END IF;
+  RETURN (
+    SELECT s.reason FROM public.email_deliverability_suppressions s
+     WHERE s.email_normalized = lower(btrim(p_email))
+       AND s.lifted_at IS NULL
+       AND (s.expires_at IS NULL OR s.expires_at > now())
+       AND (s.scope = 'global' OR s.brand_id = p_brand_id)
+       AND (s.mode_at_write = 'on' OR p_would_be)
+     ORDER BY array_position(ARRAY['hard_bounce', 'provider_suppressed', 'soft_bounce_repeat', 'complaint'], s.reason)
+     LIMIT 1);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION private.issue_4962_email_suppression_reason(text, uuid, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.issue_4962_email_suppression_reason(text, uuid, boolean) TO service_role;
+
 -- The send-time guard (one check before every send from a campaign domain). Returns only the
 -- blocked addresses (lower-cased): 'undeliverable' (deliverability suppression) or 'opted_out'
 -- (consent: marketing_unsubscribes global / brand / the brand's account, channel_suppressions
@@ -1853,6 +1884,50 @@ BEGIN
 END;
 $fn$;
 
+-- One owner of a brand's people's email status (counts and per-person labels read it):
+-- 'bounced' (hard bounce, provider suppressed, paused for repeat soft bounces) or 'opted_out'
+-- (consent rows, or a spam complaint: a complainer reads exactly like an unsubscriber). Only the
+-- brand's own people; service role only (the host RPCs below check membership first).
+CREATE OR REPLACE FUNCTION public.issue_4962_people_email_status(p_brand_id uuid, p_person_ids uuid[] DEFAULT NULL)
+RETURNS TABLE(brand_person_id uuid, status text)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_account uuid;
+BEGIN
+  SELECT b.account_id INTO v_account FROM public.brands b WHERE b.id = p_brand_id;
+  RETURN QUERY
+  WITH mine AS (
+    SELECT DISTINCT cm.brand_person_id AS pid, lower(btrim(cm.normalized_value)) AS e
+      FROM public.brand_person_contact_methods cm
+      JOIN public.brand_people bp ON bp.id = cm.brand_person_id
+     WHERE cm.brand_id = p_brand_id AND cm.channel = 'email' AND cm.record_state = 'active'
+       AND bp.deleted_at IS NULL
+       AND (p_person_ids IS NULL OR cm.brand_person_id = ANY (p_person_ids))
+  ), flags AS (
+    SELECT mine.pid, private.issue_4962_email_suppression_reason(mine.e, p_brand_id, false) AS reason,
+           EXISTS (SELECT 1 FROM public.marketing_unsubscribes u
+                    WHERE lower(btrim(u.contact_email)) = mine.e AND u.channel IN ('email', 'all')
+                      AND (u.scope = 'global' OR (u.scope = 'brand' AND u.brand_id = p_brand_id)
+                        OR (u.scope = 'account' AND u.account_id = v_account)))
+           OR EXISTS (SELECT 1 FROM public.channel_suppressions cs
+                       WHERE cs.channel = 'email' AND lower(btrim(cs.contact)) = mine.e
+                         AND cs.scope IN ('marketing', 'all') AND (cs.brand_id IS NULL OR cs.brand_id = p_brand_id))
+             AS consent_off
+      FROM mine
+  )
+  SELECT f.pid,
+         CASE WHEN bool_or(f.reason IN ('hard_bounce', 'provider_suppressed', 'soft_bounce_repeat')) THEN 'bounced'
+              ELSE 'opted_out' END
+    FROM flags f
+   GROUP BY f.pid
+  HAVING bool_or(f.reason IS NOT NULL OR f.consent_off);
+END;
+$fn$;
+
 CREATE OR REPLACE FUNCTION public.biz_brand_email_list_health_v1(p_brand_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1862,36 +1937,85 @@ SET search_path = public, pg_temp
 AS $fn$
 DECLARE
   v_uid uuid := auth.uid();
-  v_account uuid;
-  v_undeliverable integer;
-  v_opted integer;
 BEGIN
   IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
     RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
   END IF;
-  SELECT b.account_id INTO v_account FROM public.brands b WHERE b.id = p_brand_id;
-  WITH mine AS (
-    SELECT DISTINCT lower(btrim(cm.normalized_value)) AS e
-      FROM public.brand_person_contact_methods cm
-      JOIN public.brand_people bp ON bp.id = cm.brand_person_id
-     WHERE cm.brand_id = p_brand_id AND cm.channel = 'email' AND cm.record_state = 'active'
-       AND bp.deleted_at IS NULL
-  ), flags AS (
-    SELECT mine.e,
-           private.issue_4962_email_suppressed(mine.e, p_brand_id, false) AS undeliverable,
-           EXISTS (SELECT 1 FROM public.marketing_unsubscribes u
-                    WHERE lower(btrim(u.contact_email)) = mine.e AND u.channel IN ('email', 'all')
-                      AND (u.scope = 'global' OR (u.scope = 'brand' AND u.brand_id = p_brand_id)
-                        OR (u.scope = 'account' AND u.account_id = v_account)))
-           OR EXISTS (SELECT 1 FROM public.channel_suppressions cs
-                       WHERE cs.channel = 'email' AND lower(btrim(cs.contact)) = mine.e
-                         AND cs.scope IN ('marketing', 'all') AND (cs.brand_id IS NULL OR cs.brand_id = p_brand_id))
-             AS opted
-      FROM mine
-  )
-  SELECT count(*) FILTER (WHERE undeliverable), count(*) FILTER (WHERE opted AND NOT undeliverable)
-    INTO v_undeliverable, v_opted FROM flags;
-  RETURN jsonb_build_object('undeliverable', v_undeliverable, 'opted_out', v_opted);
+  -- "Can't receive email: {n}" and "Opted out of email: {m}" (people, this brand's own only).
+  RETURN (SELECT jsonb_build_object(
+      'undeliverable', count(*) FILTER (WHERE s.status = 'bounced'),
+      'opted_out', count(*) FILTER (WHERE s.status = 'opted_out'))
+    FROM public.issue_4962_people_email_status(p_brand_id, NULL) s);
+END;
+$fn$;
+
+-- Per-person labels for the People list: 'bounced' ("Email bounced", so the host can fix a typo) or
+-- 'opted_out' (the existing label; complainers included). At most 1,000 people per call.
+CREATE OR REPLACE FUNCTION public.biz_brand_people_email_status_v1(p_brand_id uuid, p_brand_person_ids uuid[])
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  IF p_brand_person_ids IS NULL OR cardinality(p_brand_person_ids) > 1000 THEN
+    RAISE EXCEPTION 'people_list_invalid' USING ERRCODE = '22023';
+  END IF;
+  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('brand_person_id', s.brand_person_id, 'status', s.status)), '[]'::jsonb)
+            FROM public.issue_4962_people_email_status(p_brand_id, p_brand_person_ids) s);
+END;
+$fn$;
+
+-- The composer's note (spec §4.7): will a send of p_recipients to this brand's people go out
+-- gradually today, and about when would it finish. Brand allowance only (the provider split is
+-- not known before the send); labelled "about". Pacing not 'on' → never paced.
+CREATE OR REPLACE FUNCTION public.biz_email_send_pacing_estimate_v1(p_brand_id uuid, p_recipients integer)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_day date := (now() AT TIME ZONE 'UTC')::date;
+  v_daily integer;
+  v_used integer;
+  v_room integer;
+  v_days integer;
+  v_probation boolean;
+BEGIN
+  IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  IF p_recipients IS NULL OR p_recipients < 0 THEN
+    RAISE EXCEPTION 'recipients_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF public.issue_4962_mode('pacing_mode') <> 'on' THEN
+    RETURN jsonb_build_object('will_pace', false, 'sendable_now', p_recipients, 'eta', NULL);
+  END IF;
+  v_probation := EXISTS (SELECT 1 FROM public.brand_email_reputation r WHERE r.brand_id = p_brand_id AND r.probation_until > now());
+  v_daily := CASE WHEN v_probation
+    THEN ceil(COALESCE((public.issue_4962_setting('pacing_brand_daily_floor')::text)::numeric, 500))::integer
+    ELSE public.issue_4962_ramp_allowance(COALESCE((public.issue_4962_setting('pacing_brand_daily_floor')::text)::numeric, 500),
+           public.issue_4962_baseline('brand', p_brand_id::text, v_day),
+           COALESCE((public.issue_4962_setting('pacing_ramp_factor')::text)::numeric, 1.5)) END;
+  SELECT COALESCE(sum(g.granted), 0) INTO v_used FROM public.email_pacing_grants g
+   WHERE g.day_bucket = v_day AND g.brand_id = p_brand_id AND g.mode = 'on' AND g.enforced;
+  v_room := GREATEST(0, v_daily - v_used);
+  IF p_recipients <= v_room THEN
+    RETURN jsonb_build_object('will_pace', false, 'sendable_now', p_recipients, 'eta', NULL);
+  END IF;
+  v_days := ceil((p_recipients - v_room)::numeric / GREATEST(v_daily, 1))::integer;
+  RETURN jsonb_build_object('will_pace', true, 'sendable_now', v_room,
+    -- a day's allowance leaves within about 8 hours of the UTC day starting
+    'eta', public.issue_4962_next_day(now()) + make_interval(days => v_days - 1, hours => 8));
 END;
 $fn$;
 
@@ -2399,6 +2523,7 @@ BEGIN
     'public.mkt_pacing_grant_v1(uuid, uuid, text, jsonb, text, text)',
     'public.mkt_pacing_record_v1(text, uuid, text[], text)',
     'public.mkt_pacing_grant_for_emails_v1(uuid, uuid, text, text[], text)',
+    'public.issue_4962_people_email_status(uuid, uuid[])',
     'public.mkt_campaign_deliverability_note_v1(uuid, integer, boolean, text)',
     'public.issue_4962_brand_metrics(uuid, timestamptz, timestamptz)', 'public.issue_4962_rule_state(jsonb, jsonb)',
     'public.issue_4962_tier_progress(uuid, timestamptz, timestamptz, boolean)',
@@ -2412,6 +2537,8 @@ BEGIN
   FOREACH f IN ARRAY ARRAY[
     'public.biz_brand_email_health_v1(uuid)', 'public.biz_campaign_send_progress_v1(uuid)',
     'public.biz_brand_email_list_health_v1(uuid)',
+    'public.biz_brand_people_email_status_v1(uuid, uuid[])',
+    'public.biz_email_send_pacing_estimate_v1(uuid, integer)',
     'public.issue_4962_require_admin()',
     'public.admin_set_email_deliverability_setting_v1(text, jsonb, text)',
     'public.admin_list_email_deliverability_settings_v1()',

@@ -101,7 +101,8 @@ BEGIN
          'mkt_brand_sending_identity_v1', 'mkt_pacing_grant_v1', 'mkt_pacing_grant_for_emails_v1', 'mkt_pacing_record_v1',
          'mkt_campaign_deliverability_note_v1', 'mkt_reputation_evaluate_v1', 'mkt_deliverability_alerts_claim_v1',
          'mkt_deliverability_alert_done_v1', 'mkt_deliverability_alert_enqueue_v1',
-         'biz_brand_email_health_v1', 'biz_campaign_send_progress_v1', 'biz_brand_email_list_health_v1')
+         'biz_brand_email_health_v1', 'biz_campaign_send_progress_v1', 'biz_brand_email_list_health_v1',
+         'biz_brand_people_email_status_v1', 'biz_email_send_pacing_estimate_v1')
          OR p.proname LIKE 'admin\_%email\_%' AND p.proname LIKE '%\_v1' AND p.proname NOT LIKE 'admin\_email\_audience%')
   LOOP
     PERFORM pg_temp.ok(NOT has_function_privilege('anon', f, 'EXECUTE'), 'R anon cannot execute ' || f::text);
@@ -175,10 +176,46 @@ BEGIN
   v := pg_temp.as_('hostH', $q$SELECT public.biz_brand_email_list_health_v1('49620000-0000-4000-9100-0000000000b1')::text$q$);
   PERFORM pg_temp.ok((v::jsonb) ?& ARRAY['undeliverable', 'opted_out'] AND (SELECT count(*) FROM jsonb_object_keys(v::jsonb)) = 2,
     'H list health is two counts only');
+  -- Per-person labels: a hard bounce reads 'bounced'; a spam complaint reads exactly like an opt-out.
+  INSERT INTO public.brand_people (id, brand_id, display_name) VALUES
+    ('49620000-0000-4000-9100-0000000000e1', '49620000-0000-4000-9100-0000000000b1', 'Bounced Guest'),
+    ('49620000-0000-4000-9100-0000000000e2', '49620000-0000-4000-9100-0000000000b1', 'Complaining Guest'),
+    ('49620000-0000-4000-9100-0000000000e3', '49620000-0000-4000-9100-0000000000b1', 'Happy Guest'),
+    ('49620000-0000-4000-9100-0000000000e4', '49620000-0000-4000-9100-0000000000b2', 'Other Brand Guest');
+  INSERT INTO public.brand_person_contact_methods (brand_id, brand_person_id, channel, normalized_value, provenance_scope, is_exportable, is_primary) VALUES
+    ('49620000-0000-4000-9100-0000000000b1', '49620000-0000-4000-9100-0000000000e1', 'email', 'gone@t4962adv.test', 'brand_owned', true, true),
+    ('49620000-0000-4000-9100-0000000000b1', '49620000-0000-4000-9100-0000000000e2', 'email', 'angry@t4962adv.test', 'brand_owned', true, true),
+    ('49620000-0000-4000-9100-0000000000b1', '49620000-0000-4000-9100-0000000000e3', 'email', 'happy@t4962adv.test', 'brand_owned', true, true),
+    ('49620000-0000-4000-9100-0000000000b2', '49620000-0000-4000-9100-0000000000e4', 'email', 'gone2@t4962adv.test', 'brand_owned', true, true);
+  INSERT INTO public.email_deliverability_suppressions (email_normalized, scope, reason, mode_at_write) VALUES
+    ('gone@t4962adv.test', 'global', 'hard_bounce', 'on'), ('angry@t4962adv.test', 'global', 'complaint', 'on'),
+    ('gone2@t4962adv.test', 'global', 'hard_bounce', 'on');
+  v := pg_temp.as_('hostH', $q$SELECT public.biz_brand_email_list_health_v1('49620000-0000-4000-9100-0000000000b1')::text$q$);
+  PERFORM pg_temp.ok(v::jsonb = '{"undeliverable": 1, "opted_out": 1}'::jsonb,
+    'H list health: 1 can''t receive (bounce), 1 opted out (the complainer), never the other brand''s people: ' || v);
+  v := pg_temp.as_('hostH', $q$SELECT public.biz_brand_people_email_status_v1('49620000-0000-4000-9100-0000000000b1',
+        ARRAY['49620000-0000-4000-9100-0000000000e1','49620000-0000-4000-9100-0000000000e2','49620000-0000-4000-9100-0000000000e3','49620000-0000-4000-9100-0000000000e4']::uuid[])::text$q$);
+  PERFORM pg_temp.ok(v::jsonb @> '[{"brand_person_id":"49620000-0000-4000-9100-0000000000e1","status":"bounced"},{"brand_person_id":"49620000-0000-4000-9100-0000000000e2","status":"opted_out"}]'::jsonb
+      AND jsonb_array_length(v::jsonb) = 2,
+    'H per person: bounced reads Email bounced, the complainer reads opted out, others nothing (even if asked): ' || v);
+  PERFORM pg_temp.ok(v NOT LIKE '%complain%', 'H the per-person answer never says complaint');
+  PERFORM pg_temp.ok(pg_temp.as_('hostL', $q$SELECT public.biz_brand_people_email_status_v1('49620000-0000-4000-9100-0000000000b1', ARRAY[]::uuid[])::text$q$) LIKE 'ERR:42501%',
+    'H another brand cannot read the labels');
+  -- The composer estimate: off → never paced; on → a 600-person send on a fresh brand paces (500 now).
+  v := pg_temp.as_('hostH', $q$SELECT public.biz_email_send_pacing_estimate_v1('49620000-0000-4000-9100-0000000000b1', 600)::text$q$);
+  PERFORM pg_temp.ok((v::jsonb)->>'will_pace' = 'false', 'H estimate: pacing not on, never paced');
+  UPDATE public.email_deliverability_settings SET value = '"on"' WHERE key = 'pacing_mode';
+  v := pg_temp.as_('hostH', $q$SELECT public.biz_email_send_pacing_estimate_v1('49620000-0000-4000-9100-0000000000b1', 600)::text$q$);
+  PERFORM pg_temp.ok((v::jsonb)->>'will_pace' = 'true' AND (v::jsonb)->>'sendable_now' = '500' AND (v::jsonb)->>'eta' IS NOT NULL,
+    'H estimate: 600 on a fresh brand goes 500 now, the rest by about tomorrow: ' || v);
+  v := pg_temp.as_('hostH', $q$SELECT public.biz_email_send_pacing_estimate_v1('49620000-0000-4000-9100-0000000000b1', 390)::text$q$);
+  PERFORM pg_temp.ok((v::jsonb)->>'will_pace' = 'false', 'H estimate: a normal 390-person send is not paced');
+  UPDATE public.email_deliverability_settings SET value = '"off"' WHERE key = 'pacing_mode';
   -- No biz_* function in the set returns a complaint reason value or a complaint-named key (the banner's
   -- metric kind is the hold's own trigger, never a person or a suppression reason).
   PERFORM pg_temp.ok(NOT EXISTS (
-    SELECT 1 FROM pg_proc WHERE proname IN ('biz_brand_email_health_v1', 'biz_campaign_send_progress_v1', 'biz_brand_email_list_health_v1')
+    SELECT 1 FROM pg_proc WHERE proname IN ('biz_brand_email_health_v1', 'biz_campaign_send_progress_v1', 'biz_brand_email_list_health_v1',
+                                            'biz_brand_people_email_status_v1', 'biz_email_send_pacing_estimate_v1')
        AND (prosrc ~ '''complaint''' OR prosrc ~ '''complain[a-z_]*'',')),
     'H no host RPC can return a complaint reason or key');
 END $h$;
@@ -261,7 +298,7 @@ BEGIN
        AND p.proname NOT IN ('mkt_claim_campaigns', 'mkt_pacing_grant_v1', 'mkt_reputation_evaluate_v1',
          'issue_4962_tier_progress', 'mkt_deliverability_alert_done_v1', 'biz_brand_email_health_v1',
          'admin_lift_brand_email_hold_v1', 'admin_place_brand_email_hold_v1', 'admin_exempt_campaign_from_hold_v1',
-         'admin_email_health_overview_v1', 'admin_brand_email_health_v1')),
+         'admin_email_health_overview_v1', 'admin_brand_email_health_v1', 'biz_email_send_pacing_estimate_v1')),
     'X only the claim, the grant, the evaluator and the host/admin read and write RPCs read the hold');
 END $x$;
 
