@@ -124,9 +124,17 @@ export interface AudienceDefinition {
    * #4226 Phase 2: "people" — the People page's filter (admin_people_filter),
    * so Email's matched count equals the People count for the same filter.
    */
-  mode: "everyone" | "segment" | "person" | "leads" | "lead_reply" | "people";
+  mode: "everyone" | "segment" | "person" | "leads" | "lead_reply" | "people" | "audience";
   /** #4226 Phase 2: the shared People filter (mode "people"). */
   people?: Record<string, string>;
+  /**
+   * #4959: a saved audience or play (kind "saved") or a list (kind "list") at the revision the composer counted,
+   * plus up to 5 filters added in the composer. The server expands it (never trusted from the client).
+   */
+  base?: AudienceBase;
+  rules?: Record<string, string>[];
+  /** #4959: set by the server only, after expandAudience; normalizeAudience never reads it from a request. */
+  expanded?: ExpandedAudience;
   profileId?: string;
   /** #4452: the Leads list selection (admin_lead_selection_create). */
   selectionId?: string;
@@ -467,6 +475,76 @@ export function normalizePeopleFilter(input: unknown): Record<string, string> {
   return out;
 }
 
+// ─── #4959: saved audiences, plays and lists ───────────────────────────────
+
+export interface AudienceBase {
+  kind: "saved" | "list";
+  id: string;
+  revision: number;
+}
+
+/** What admin_audience_resolve reads: list revisions, every rule (stored + added), the goal. */
+export interface ExpandedAudience {
+  lists: Array<{ id: string; revision: number }>;
+  exclude_lists: Array<{ id: string; revision: number }>;
+  rules: Record<string, string>[];
+  goal: Record<string, string> | null;
+}
+
+/**
+ * #4959 — the five audience-only filter keys (admin_audience_filter_check in migration 20290301004959). They exist
+ * in audiences only, never on the People page.
+ */
+export const AUDIENCE_ONLY_KEYS = [
+  "signed_up",
+  "stopped_at",
+  "upcoming_ticket",
+  "language",
+  "beta",
+] as const;
+
+export const AUDIENCE_FILTER_KEYS = [...PEOPLE_FILTER_KEYS, ...AUDIENCE_ONLY_KEYS] as const;
+
+/** Up to 5 filters a composer adds on top of an audience. */
+export const MAX_AUDIENCE_RULES = 5;
+
+const ANY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** One audience filter: the People keys plus the five audience keys; the database checks every value again. */
+export function normalizeAudienceFilter(input: unknown): Record<string, string> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("audience_filter_invalid:rule");
+  }
+  const entries = Object.entries(input as Record<string, unknown>);
+  if (entries.length > AUDIENCE_FILTER_KEYS.length) throw new Error("audience_filter_invalid:rule");
+  const out: Record<string, string> = {};
+  for (const [key, value] of entries) {
+    if (!(AUDIENCE_FILTER_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`audience_filter_invalid:${key}`);
+    }
+    if (value === null || value === undefined) continue;
+    if (typeof value !== "string" && typeof value !== "number") {
+      throw new Error(`audience_filter_invalid:${key}`);
+    }
+    const text = String(value).trim();
+    if (!text || text === "all") continue;
+    if (text.length > 200) throw new Error(`audience_filter_invalid:${key}`);
+    out[key] = text;
+  }
+  return out;
+}
+
+function normalizeAudienceBase(input: unknown): AudienceBase {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("audience_base_invalid");
+  const raw = input as Record<string, unknown>;
+  const kind = raw.kind === "saved" || raw.kind === "list" ? raw.kind : null;
+  const id = typeof raw.id === "string" ? raw.id.trim().toLowerCase() : "";
+  const revision = typeof raw.revision === "number" ? raw.revision : Number.NaN;
+  if (!kind || !ANY_UUID.test(id)) throw new Error("audience_base_invalid");
+  if (!Number.isInteger(revision) || revision < 1 || revision > 1e9) throw new Error("audience_revision_invalid");
+  return { kind, id, revision };
+}
+
 export function normalizeAudience(input: unknown): AudienceDefinition {
   if (!input || typeof input !== "object") {
     throw new Error("audience_mode_invalid");
@@ -503,6 +581,16 @@ export function normalizeAudience(input: unknown): AudienceDefinition {
   }
   if (raw.mode === "people") {
     return { mode: "people", people: normalizePeopleFilter(raw.people) };
+  }
+  // #4959: a saved audience, play or list, at the revision the composer counted, plus added filters.
+  if (raw.mode === "audience") {
+    const base = normalizeAudienceBase(raw.base);
+    const rawRules = raw.rules === undefined || raw.rules === null ? [] : raw.rules;
+    if (!Array.isArray(rawRules) || rawRules.length > MAX_AUDIENCE_RULES) {
+      throw new Error("audience_filter_invalid:rules");
+    }
+    const rules = rawRules.map(normalizeAudienceFilter).filter((rule) => Object.keys(rule).length > 0);
+    return { mode: "audience", base, rules };
   }
   if (raw.mode !== "segment") throw new Error("audience_mode_invalid");
   const source = raw.filters && typeof raw.filters === "object"
