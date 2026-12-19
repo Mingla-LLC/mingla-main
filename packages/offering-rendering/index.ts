@@ -692,6 +692,8 @@ export type {
 // issue #2508 [maps-app-chooser] — the shared "which map app?" chooser and the
 // copy-address button. ONE implementation for every public offering surface, so
 // the explorer, the buyer web and the business app cannot drift.
+// #4969 (design E) — the shared ended look (pill + hero veil).
+export { OfferingEndedPill, OfferingEndedHeroVeil } from "./OfferingEndedState";
 export {
   useVenueMapsActions,
   // #4969 — the ask-then-open owner for every "Open in maps" control.

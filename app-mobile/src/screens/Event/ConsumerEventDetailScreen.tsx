@@ -133,6 +133,8 @@ import { claimedGuestPassFor } from "../../utils/rsvpGuestPassState";
 import { useOwnRsvpReply } from "../../hooks/useOwnRsvpReply";
 // #4969 — the ONE ended verdict (I-4969-ONE-ENDED-RULE), by deep specifier.
 import { offeringAcquisitionState } from "@mingla/offering-rendering/offeringCurrency";
+import { OfferingEndedHeroVeil } from "@mingla/offering-rendering/OfferingEndedState";
+import { checkoutRefusalMessage } from "../../components/expandedCard/cartAcquisitionRefusal";
 import type { EventAcquisitionState } from "@mingla/offering-rendering/eventAcquisitionLifecycle";
 import {
   explorerRsvpAcquisitionRecheckMs,
@@ -1592,7 +1594,11 @@ export default function ConsumerEventDetailScreen({
         // Silent: user dismissed PaymentSheet.
       } else {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        toastManager.show(result.message, "error");
+        // #4969: a refused DATE (ended / date gone) says so, not "Payment failed".
+        toastManager.show(
+          checkoutRefusalMessage(result.outcome === "failed" ? result.token : null, result.message),
+          "error",
+        );
         // issue #3281 — an extra sold out after the quote; re-quote so the cart
         // shows which. Only on that refusal: a closed payment page keeps its
         // own hold, and a fresh quote would count it against the guest.
@@ -2485,6 +2491,10 @@ export default function ConsumerEventDetailScreen({
           ) : (
             coverMediaNode
           )}
+          {/* #4969 (design E): an ended event's hero is greyed and dimmed. */}
+          {(isRsvp ? rsvpPublicEvent : publicEventForBody).acquisitionState?.kind === "ended" ? (
+            <OfferingEndedHeroVeil />
+          ) : null}
           <View style={styles.coverScrim} pointerEvents="none" />
         </View>
 

@@ -93,14 +93,17 @@ import {
   nextOfferingEndDelayMs,
   offeringAcquisitionState,
   offeringTerminalEndAtUtc,
+  offeringTerminalWindow,
   type OfferingCurrencyFacts,
 } from "@mingla/offering-rendering/offeringCurrency";
+import { OfferingEndedHeroVeil } from "@mingla/offering-rendering/OfferingEndedState";
 import {
   eventAcquisitionNoticeCopy,
   type EventAcquisitionState,
 } from "@mingla/offering-rendering/eventAcquisitionLifecycle";
 import { ExperienceEndedBar } from "./ExperienceEndedBar";
 import { openFindSimilarExperiences } from "./findSimilarExperiences";
+import { checkoutRefusalMessage } from "../../components/expandedCard/cartAcquisitionRefusal";
 import { color2FromColumn } from "@mingla/offering-rendering/themeResolver";
 
 import { Icon } from "../../components/ui/Icon";
@@ -729,6 +732,34 @@ export default function ConsumerExperienceDetailScreen({
       return null;
     }
   }, [isEnded, currencyFacts, i18n.language, freshDetail?.timezone, seed?.timezone]);
+  // #4969 (design E) — the ended date row: "Fri 18 Dec · 8:45 – 9:45 PM" (last date).
+  const endedWhenLine: string | null = useMemo(() => {
+    if (!isEnded || currencyFacts === null) return null;
+    const window = offeringTerminalWindow(currencyFacts.facts);
+    if (window === null) return null;
+    const timeZone = freshDetail?.timezone ?? seed?.timezone ?? undefined;
+    try {
+      const day = new Intl.DateTimeFormat(i18n.language, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        timeZone,
+      }).format(new Date(window.endAtUtc));
+      const time = new Intl.DateTimeFormat(i18n.language, {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone,
+      });
+      const startMs = Date.parse(window.startAtUtc);
+      const endMs = Date.parse(window.endAtUtc);
+      const end = time.format(new Date(endMs));
+      return endMs - startMs > 60_000
+        ? `${day} · ${time.format(new Date(startMs))} – ${end}`
+        : `${day} · ${end}`;
+    } catch {
+      return null;
+    }
+  }, [isEnded, currencyFacts, i18n.language, freshDetail?.timezone, seed?.timezone]);
 
   const occurrences: ExperienceOccurrence[] = useMemo(() => {
     const fresh: ConsumerExperienceOccurrence[] | null =
@@ -1099,8 +1130,13 @@ export default function ConsumerExperienceDetailScreen({
           } else {
             setOccurrencePickerVisible(true);
           }
+        } else if (result.token === "event_no_active_dates") {
+          // #4969: every date has ended since the page opened. Say so (not
+          // "Payment failed") and re-read, so the page flips to its ended state.
+          toastManager.show(checkoutRefusalMessage(result.token, result.message), "warning");
+          freshDetailQuery.refetch();
         } else {
-          toastManager.show(result.message, "error");
+          toastManager.show(checkoutRefusalMessage(result.token, result.message), "error");
         }
       }
       return result;
@@ -1649,7 +1685,10 @@ export default function ConsumerExperienceDetailScreen({
   // "More from <brand>"), never Reserve or a price.
   // Plain function: this runs after the seed===null early return (no hooks here).
   const handleFindSimilar = (): void => {
-    openFindSimilarExperiences({ close: onBack });
+    openFindSimilarExperiences({
+      intents: freshDetail?.intents ?? seed?.experienceIntents ?? [],
+      close: onBack,
+    });
   };
   const endedBar = (variant: "docked" | "floating"): ReactElement => (
     <ExperienceEndedBar
@@ -1740,6 +1779,8 @@ export default function ConsumerExperienceDetailScreen({
           ) : (
             coverMediaNode
           )}
+          {/* #4969 (design E): an ended experience's hero is greyed and dimmed. */}
+          {isEnded ? <OfferingEndedHeroVeil /> : null}
           <View style={styles.coverScrim} pointerEvents="none" />
         </View>
 
@@ -1814,6 +1855,7 @@ export default function ConsumerExperienceDetailScreen({
               variant="phone"
               formatStopTime={(iso: string | null) => formatStartTime(iso)}
               stateBanner={stateBannerNode}
+              endedWhenLine={endedWhenLine}
               dockedReserve={dockedReserve}
               // ORCH-1339 — cross-entity social proof (server-gated payload).
               // #1708 — Right now: weather, travel and busyness for this location.

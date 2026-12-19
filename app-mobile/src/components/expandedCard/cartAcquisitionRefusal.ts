@@ -19,3 +19,15 @@ export const CART_ACQUISITION_REFUSAL_COPY: Record<CartAcquisitionRefusal, strin
   ended: "This has ended.",
   date_gone: "That date isn't available any more. Pick another.",
 };
+
+/**
+ * #4969 — the same backstop at the CHECKOUT step (the payment request itself
+ * refused the date). Every buyer-facing checkout refusal carries the #2188
+ * money clause. Any other refusal keeps the flow's own mapped message.
+ */
+export function checkoutRefusalMessage(token: string | null | undefined, fallback: string): string {
+  const refusal = cartAcquisitionRefusal(token);
+  return refusal === null
+    ? fallback
+    : `${CART_ACQUISITION_REFUSAL_COPY[refusal]} You have not been charged.`;
+}

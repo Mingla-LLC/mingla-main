@@ -255,3 +255,16 @@ export const offeringTerminalEndAtUtc = (
   }
   return latest === null ? null : new Date(latest).toISOString();
 };
+
+/** The latest known active date as { startAtUtc, endAtUtc } (the ended row's line), or null. */
+export const offeringTerminalWindow = (
+  facts: OfferingCurrencyFacts,
+): { startAtUtc: string; endAtUtc: string } | null => {
+  let latest: Window | null = null;
+  for (const w of knownWindows(facts)) {
+    if (latest === null || w.endMs > latest.endMs) latest = w;
+  }
+  return latest === null
+    ? null
+    : { startAtUtc: new Date(latest.startMs).toISOString(), endAtUtc: new Date(latest.endMs).toISOString() };
+};

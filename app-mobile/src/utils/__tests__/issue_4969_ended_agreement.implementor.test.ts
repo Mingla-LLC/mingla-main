@@ -32,7 +32,11 @@ import {
   restoreDeckSnapshotController,
 } from "../deckSnapshot.ts";
 import { isSavedEventEnded } from "../../components/activity/savedGridModel.ts";
-import { cartAcquisitionRefusal } from "../../components/expandedCard/cartAcquisitionRefusal.ts";
+import {
+  cartAcquisitionRefusal,
+  checkoutRefusalMessage,
+} from "../../components/expandedCard/cartAcquisitionRefusal.ts";
+import { similarExperienceFilters } from "../../screens/Experience/similarExperienceFilters.ts";
 
 const START = "2026-12-19T01:45:00Z";
 const END = "2026-12-19T02:45:00Z";
@@ -194,4 +198,45 @@ Deno.test("#4969 experience page: ended never offers Reserve, the cart never ope
   // The old "zero bookable -> cart with no date" branch is gone.
   assert(!/setSelectedEventDateId\(null\);\s*\}\s*setCartVisible\(true\)/.test(src));
   assert(/if \(bookableOccurrences\.length === 0\) \{[\s\S]{0,400}return;\s*\}\s*setSelectedEventDateId\(bookableOccurrences\[0\]\.eventDateId\);\s*setCartVisible\(true\)/.test(src));
+});
+
+Deno.test("#4969 checkout step: a refused date says so, with the money clause", () => {
+  assertEquals(checkoutRefusalMessage("event_no_active_dates", "Payment failed."), "This has ended. You have not been charged.");
+  assertEquals(
+    checkoutRefusalMessage("occurrence_not_available", "Payment failed."),
+    "That date isn't available any more. Pick another. You have not been charged.",
+  );
+  assertEquals(checkoutRefusalMessage("card_declined", "Your card was declined."), "Your card was declined.");
+  const experience = read("../../screens/Experience/ConsumerExperienceDetailScreen.tsx");
+  assert(/result\.token === "event_no_active_dates"[\s\S]{0,400}freshDetailQuery\.refetch\(\)/.test(experience));
+  const event = read("../../screens/Event/ConsumerEventDetailScreen.tsx");
+  assert(event.includes("checkoutRefusalMessage(result.outcome === \"failed\" ? result.token : null, result.message)"));
+});
+
+Deno.test("#4969 Find similar opens Experiences filtered to the same category (D3)", () => {
+  assertEquals(similarExperienceFilters(["romantic", "nightlife", "first-date", "romantic"]), {
+    kind: "experiences",
+    f: { goodFor: ["first-date", "romantic"] },
+  });
+  assertEquals(similarExperienceFilters([]), { kind: "experiences", f: {} });
+  assertEquals(similarExperienceFilters(undefined), { kind: "experiences", f: {} });
+  const screen = read("../../screens/Experience/ConsumerExperienceDetailScreen.tsx");
+  assert(screen.includes("intents: freshDetail?.intents ?? seed?.experienceIntents ?? []"));
+  const discover = read("../../components/DiscoverScreen.tsx");
+  assert(/if \(pendingFilters === null\) return;[\s\S]{0,300}setSelectedKind\(next\.kind\);[\s\S]{0,200}setAppliedFilters\(next\);/.test(discover));
+});
+
+Deno.test("#4969 design E: greyed hero + Ended pill on the date row (experience and event)", () => {
+  const experience = read("../../screens/Experience/ConsumerExperienceDetailScreen.tsx");
+  assert(experience.includes("{isEnded ? <OfferingEndedHeroVeil /> : null}"));
+  assert(experience.includes("endedWhenLine={endedWhenLine}"));
+  const event = read("../../screens/Event/ConsumerEventDetailScreen.tsx");
+  assert(/acquisitionState\?\.kind === "ended" \? \(\s*<OfferingEndedHeroVeil \/>/.test(event));
+  const eventBody = read("../../../../packages/offering-rendering/EventOfferingBody.tsx");
+  assert(eventBody.includes('acquisitionState.kind === "ended" ? <OfferingEndedPill palette={palette} /> : undefined'));
+  const expBody = read("../../../../packages/offering-rendering/ExperienceOfferingBody.tsx");
+  assert(/endedWhenLine !== null \?[\s\S]{0,900}<OfferingEndedPill palette=\{palette\} \/>/.test(expBody));
+  const veil = read("../../../../packages/offering-rendering/OfferingEndedState.tsx");
+  assert(veil.includes('mixBlendMode: "saturation", opacity: 0.55'));
+  assert(veil.includes('backgroundColor: "rgba(0,0,0,0.2)"'));
 });
