@@ -6,7 +6,8 @@
     "id": "issue-4959-admin-texts",
     "class": "admin-node20-install",
     "originPaths": [
-      "mingla-admin/src/**"
+      "mingla-admin/src/**",
+      "supabase/functions/__tests__/fixtures/issue4273_sms_segment_cases.json"
     ],
     "steps": [
       {

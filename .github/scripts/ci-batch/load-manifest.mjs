@@ -704,7 +704,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4959 CI: migration 20290302004959 registered in the three full-replay inventories and skipped by exact filename in the #1931 and #2117 filtered replays (admin_audience_upcoming reads tickets.holder_user_id, holder_email and attendee_email from migrations those lanes skip), and the same for its PT409 follow-up 20290304004959; re-sealed.
 // #4928 paystack settlement window: migration 20290303004928 (renamed from 20290228024928 to sort after production's 20290302004959) registered after 20290228014943 in the #1857, #1931 and #2117 inventories (no filtered-replay skip; 20281208013645 applies in both filtered replays) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4962 followers reach: migration 20290304004962 registered after 20290304004959 in the #1857, #1931 and #2117 inventories (skipped by exact filename in the #1931 and #2117 filtered replays: it re-emits issue_4273_decided_people and private.issue_4962_eligible, which need migrations those lanes skip) and its implementor and tester pg17 suites and sidecars in the #1931 and #2117 ones; re-sealed after merging #4928's 20290303004928.
-export const BOOTSTRAP_SHA256 = "24067ce56fc0a885b6aacec32cbb8d3e03a197a02649c5ad13e5d8e79e9a76ea";
+// #4959 Admin texts: migration 20290307004959 registered after 20290304004962 in the #1857, #1931 and #2117 inventories and skipped by exact filename in the #1931 and #2117 filtered replays (it alters admin_email_log and re-creates the #3720 claim and the #4419 list read); its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
+export const BOOTSTRAP_SHA256 = "1302be4cc8c2a3f28c88aee32568bd3cc94dafeae2c1ceb0f72925d8c667bfe0";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

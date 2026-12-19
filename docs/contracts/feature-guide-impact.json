@@ -2015,7 +2015,20 @@
         "mingla-admin/src/services/audienceService.js",
         "supabase/functions/admin-send-email/senderChoice.ts",
         "supabase/migrations/20290302004959_issue_4959_email_audiences.sql",
-        "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql"
+        "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql",
+        "mingla-admin/src/components/email/ChannelSwitch.jsx",
+        "mingla-admin/src/components/email/SendsAsChip.jsx",
+        "mingla-admin/src/components/email/TextEditor.jsx",
+        "mingla-admin/src/components/email/TextPreview.jsx",
+        "mingla-admin/src/components/email/TextReachPopover.jsx",
+        "mingla-admin/src/components/email/campaigns/TextDetailPage.jsx",
+        "mingla-admin/src/lib/textMessage.js",
+        "mingla-marketing/app/u/[code]/TextOptOutButton.tsx",
+        "mingla-marketing/app/u/[code]/page.tsx",
+        "supabase/functions/_shared/adminTextDeliveryStatus.ts",
+        "supabase/functions/admin-send-email/text.ts",
+        "supabase/functions/admin-send-email/textRules.ts",
+        "supabase/migrations/20290307004959_issue_4959_admin_texts.sql"
       ]
     },
     {
