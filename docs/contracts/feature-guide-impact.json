@@ -2031,7 +2031,11 @@
         "supabase/migrations/20290307004959_issue_4959_admin_texts.sql",
         "mingla-admin/src/components/email/templates/TemplatesPane.jsx",
         "mingla-admin/src/lib/emailTemplatePane.js",
-        "supabase/functions/admin-send-email/providerObserver.ts"
+        "supabase/functions/admin-send-email/providerObserver.ts",
+        "mingla-admin/src/lib/textSendKey.js",
+        "supabase/functions/admin-send-email/function-policy.issue-4959.patch.json",
+        "supabase/functions/termii-delivery-status/index.ts",
+        "supabase/functions/twilio-message-status/index.ts"
       ]
     },
     {
@@ -5248,7 +5252,10 @@
         "mingla-marketing/app/unsubscribe/email/[token]/EmailOptOutButton.tsx",
         "supabase/functions/marketing-unsubscribe/emailOptOut.ts",
         "supabase/functions/marketing-unsubscribe/index.ts",
-        "supabase/functions/self-serve-unsubscribe/index.ts"
+        "supabase/functions/self-serve-unsubscribe/index.ts",
+        "mingla-marketing/lib/analytics-private-routes.ts",
+        "mingla-marketing/lib/site-pages/registry.json",
+        "supabase/functions/self-serve-unsubscribe/suppress.ts"
       ]
     },
     {
