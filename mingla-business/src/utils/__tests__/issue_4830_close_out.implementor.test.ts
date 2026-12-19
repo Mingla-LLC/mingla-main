@@ -97,8 +97,14 @@ describe("#4830 one payment-method label", () => {
   });
 
   test("the orders read selects the instrument column", () => {
-    const src = readFileSync(resolve(__dirname, "../../services/eventOrdersService.ts"), "utf8");
-    expect(src).toMatch(/door_payment_method,\s*stripe_payment_method_type,\s*payment_status,/);
+    // #4943: the columns live in the biz_event_orders_page SQL.
+    const src = readFileSync(
+      resolve(__dirname, "../../../../supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql"),
+      "utf8",
+    );
+    expect(src).toMatch(
+      /'door_payment_method', o\.door_payment_method,\s*'stripe_payment_method_type', o\.stripe_payment_method_type,\s*'payment_status', o\.payment_status,/,
+    );
   });
 
   test("order detail and guest detail use the shared label", () => {

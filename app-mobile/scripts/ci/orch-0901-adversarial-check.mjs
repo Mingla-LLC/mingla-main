@@ -246,8 +246,8 @@ check(
     // Verify: `const conversationsPromise = supabase.from(...)` — NOT `const ... = await supabase.from(...)`
     const q1NotAwaited = /const\s+conversationsPromise\s*=\s*supabase\s*\.\s*from\(/.test(code) &&
                          !/const\s+conversationsPromise\s*=\s*await\s+supabase/.test(code);
-    // Issue #4265: Q2 is built by applyUnreadFilters(supabase.from(...)) — still not awaited.
-    const q2NotAwaited = /const\s+unreadPromise\s*=\s*(?:applyUnreadFilters\(\s*)?supabase\s*\.\s*from\(/.test(code) &&
+    // Issue #4943: Q2 is the my_unread_counts RPC — still not awaited.
+    const q2NotAwaited = /const\s+unreadPromise\s*=\s*supabase\s*\.\s*rpc\(\s*MY_UNREAD_COUNTS_RPC\s*\)/.test(code) &&
                          !/const\s+unreadPromise\s*=\s*await\b/.test(code);
     const promiseAllPresent =
       /Promise\.all\s*\(\s*\[\s*accessPromise\s*,\s*conversationsPromise\s*,\s*unreadPromise\s*,?\s*\]\s*\)/.test(code);
@@ -324,15 +324,13 @@ check(
   body !== null && (() => {
     const code = stripComments(body);
     // Pattern: const isReadByMe = reads.some((r) => r.user_id === userId); if (!isReadByMe) { unreadByConv.set(...) }
-    // Issue #4265: "read by me" is now decided by the server (anti-join on my
-    // message_reads rows) in chatListLoad.applyUnreadFilters, and only unread
-    // rows are counted. Revert-guard: the embed must be filtered to MY reads
-    // and then required to be empty, and the counts must come from that read.
-    const load = read("app-mobile/src/components/connections/chatListLoad.ts") ?? "";
-    const filters = (load.match(/export\s+function\s+applyUnreadFilters[\s\S]*?\n\}/) ?? [""])[0];
-    return /ops\.eq\(\s*next\s*,\s*["']message_reads\.user_id["']\s*,\s*userId\s*\)/.test(filters) &&
-      /ops\.isNull\(\s*next\s*,\s*["']message_reads["']\s*\)/.test(filters) &&
-      /unreadByConv\s*=\s*countUnreadRows\(\s*unreadResult\.data\s*\)/.test(code);
+    // Issue #4943: "read by me" is decided in my_unread_counts(): a message
+    // counts only when there is no message_reads row of the CALLER for it,
+    // and the list counts come straight from that RPC.
+    const sql = read("supabase/migrations/20290305214943_issue_4943_my_unread_counts.sql") ?? "";
+    return /FROM public\.message_reads r\s+WHERE r\.message_id = m\.id AND r\.user_id = v_uid/.test(sql) &&
+      /AND NOT EXISTS \(\s*SELECT 1 FROM public\.message_reads r/.test(sql) &&
+      /unreadByConv\s*=\s*parseUnreadCountRows\(\s*unreadResult\.data\s*\)/.test(code);
   })(),
   "Happy-path checks the `.or(sender_id.neq.<X>,sender_id.is.null)` Postgrest predicate exists. This adversarial" +
     " attacks the LOGIC LAYER ABOVE the predicate: the TypeScript code that builds unreadByConv must explicitly" +
@@ -393,17 +391,10 @@ check(
     " count toward unread",
   body !== null && (() => {
     const code = stripComments(body);
-    // Find the unreadPromise block and verify deleted_at filter. Issue #4265:
-    // the filters live in chatListLoad.applyUnreadFilters, which Q2 calls.
-    if (/const\s+unreadPromise\s*=\s*applyUnreadFilters\(/.test(code)) {
-      const load = read("app-mobile/src/components/connections/chatListLoad.ts") ?? "";
-      const filters = (load.match(/export\s+function\s+applyUnreadFilters[\s\S]*?\n\}/) ?? [""])[0];
-      return /ops\.isNull\(\s*next\s*,\s*['"`]deleted_at['"`]\s*\)/.test(filters) &&
-        /isNull:\s*\(query,\s*column\)\s*=>\s*query\.is\(column,\s*null\)/.test(code);
-    }
-    const unreadBlock = code.match(/const\s+unreadPromise\s*=\s*supabase[\s\S]*?(?:;|\n\n)/);
-    if (!unreadBlock) return false;
-    return /\.\s*is\(\s*['"`]deleted_at['"`]\s*,\s*null\s*\)/.test(unreadBlock[0]);
+    // Issue #4943: Q2 is my_unread_counts(); its SQL skips deleted messages.
+    if (!/const\s+unreadPromise\s*=\s*supabase\s*\.\s*rpc\(\s*MY_UNREAD_COUNTS_RPC\s*\)/.test(code)) return false;
+    const sql = read("supabase/migrations/20290305214943_issue_4943_my_unread_counts.sql") ?? "";
+    return /WHERE m\.deleted_at IS NULL/.test(sql);
   })(),
   "Q2 unread helper must filter `.is('deleted_at', null)` so soft-deleted messages don't inflate unread counts." +
     " The legacy code's per-conversation unread query had this filter at line 566 (`.is('deleted_at', null)`)." +
