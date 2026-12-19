@@ -26,8 +26,13 @@ export interface ComposerStepWhoProps {
    * never a step in this ladder — it is the last thing standing.
    */
   compact?: boolean;
-  /** #4273 — several groups: "3 people · each counted once" (the server's total). */
-  combinedCaption?: string | null;
+  /**
+   * #4962 D5 — the audience line under the button: "48 people · 41 by email"
+   * (audienceMethodLine). Wins over the reachableEmail fallback.
+   */
+  audienceLine?: string | null;
+  /** #4962 — the combined total is still being counted: "Counting…". */
+  counting?: boolean;
 }
 
 export const ComposerStepWho: React.FC<ComposerStepWhoProps> = ({
@@ -37,16 +42,19 @@ export const ComposerStepWho: React.FC<ComposerStepWhoProps> = ({
   onOpenPicker,
   disabled,
   compact,
-  combinedCaption,
+  audienceLine,
+  counting,
 }) => {
   const { isWideDesktop } = useResponsiveLayout();
   const isEmpty = audienceName === null;
-  const reachText = combinedCaption ?? (
-    totalAudience !== null && reachableEmail !== null
-      // #4720 — the review sheet's word: "people" is the total, "reachable" who can get it.
-      ? `${totalAudience} people · ${reachableEmail} reachable`
-      : null);
-  const reachCount = totalAudience !== null ? `${totalAudience}` : null;
+  // #4962 D5 — "people" is the total; the method says who can get it ("by email").
+  const reachText = counting === true && !isEmpty
+    ? "Counting…"
+    : audienceLine ?? (
+      totalAudience !== null && reachableEmail !== null
+        ? `${totalAudience} ${totalAudience === 1 ? "person" : "people"} · ${reachableEmail} by email`
+        : null);
+  const reachCount = totalAudience !== null && counting !== true ? `${totalAudience}` : null;
   const isCompact = compact === true;
   return (
     <View style={styles.host}>

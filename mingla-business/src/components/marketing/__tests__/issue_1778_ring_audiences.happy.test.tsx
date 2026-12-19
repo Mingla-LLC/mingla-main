@@ -13,15 +13,14 @@ jest.mock("../../ui/Sheet", () => ({
 jest.mock("../../ui/Skeleton", () => ({ Skeleton: () => null }));
 jest.mock("lucide-react-native", () => {
   const icon = () => null;
-  return {
-    BookOpen: icon,
-    Check: icon,
-    Network: icon,
-    Radio: icon,
-    ShoppingBag: icon,
-    UsersRound: icon,
-  };
+  return { Check: icon, Lock: icon, Plus: icon };
 });
+jest.mock("../../ui/useShareNetworkState", () => ({ useShareNetworkState: () => true }));
+jest.mock("../../../features/phone-contacts/canUsePhoneContacts", () => ({ useCanUsePhoneContacts: () => false }));
+jest.mock("../../../features/phone-contacts/LazyPhoneContactsFlow", () => ({ LazyPhoneContactsFlow: () => null }));
+jest.mock("../../../services/marketing/marketingCombinedAudienceService", () => ({
+  getCombinedAudienceSummary: jest.fn(async () => ({ peopleCount: 0, sources: [], followersTotal: null, followersAlsoInBook: null })),
+}));
 
 const ordersEq = jest.fn(async () => ({
   data: [
@@ -138,6 +137,17 @@ describe("#1778 Business Circle audience contract", () => {
     expect(parseAudienceParam(`brand_followers:${id}`)).toBeNull();
   });
 
+  // [TEST-MOD #4962] The circle groups live in the tick-box sheet ("Who gets
+  // this?"); its words replaced "Mingla reach", "Names only" and "Consent controlled".
+  const multi = { selectedKeys: [] as string[], onDone: jest.fn() };
+  const spoken = (tree: any, name: string) =>
+    tree.root.findAll(
+      (node: any) =>
+        node.props.accessibilityRole === "checkbox" &&
+        typeof node.props.accessibilityLabel === "string" &&
+        (node.props.accessibilityLabel.startsWith(`${name},`) || node.props.accessibilityLabel.startsWith(`${name}.`)),
+    )[0];
+
   test("renders the accepted hierarchy without exposing contact details", async () => {
     let tree: any;
     await TestRenderer.act(async () => {
@@ -153,40 +163,27 @@ describe("#1778 Business Circle audience contract", () => {
           bookBlastEnabled
           manualGroupsEnabled
           circleAudienceEnabled
+          multiSelect={multi}
           circleReach={{
             followers: { count: 42, state: "ready", enabled: true },
-            extended: {
-              count: 31,
-              state: "unavailable",
-              enabled: false,
-              reason:
-                "Not available until people can control extended brand reach in Mingla.",
-            },
+            extended: { count: null, state: "unavailable", enabled: false, reasonCode: "controls_not_live" },
           }}
         />,
       );
-      await Promise.resolve();
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
 
     const output = renderedText(tree.toJSON()).replace(/\s+/g, " ");
-    expect(output).toContain("Choose who gets this");
-    expect(output).toMatch(/Your brand.*Your Book.*Mingla reach.*Followers/);
-    expect(output).toMatch(/Followers.*Names only.*42 people/);
-    expect(output).toMatch(/Friends of followers.*Consent controlled.*Not available until people can control extended brand reach/);
-    expect(output).toMatch(/Groups.*VIP regulars.*Automatic.*All buyers of Mingla Test/);
-    expect(output).toContain(
-      "Mingla keeps follower contact details hidden. You see names and reach totals only.",
-    );
+    expect(output).toContain("Who gets this?");
+    expect(output).toMatch(/Your audience.*Your Book.*Followers.*Follow Mingla Test on Mingla.*42 people/);
+    expect(output).toMatch(/Friends of your followers.*Not available yet/);
+    expect(output).toMatch(/Saved groups.*VIP regulars.*Past events.*All buyers of Mingla Test/);
+    expect(output).toContain("You see names and totals. Contact details stay private.");
+    expect(output).not.toMatch(/Mingla reach|Names only|Consent controlled/);
     expect(output).not.toMatch(/[+][0-9]{8,}|@example[.]test/);
 
-    const extended = tree.root.findAll(
-      (node: any) =>
-        typeof node.props.accessibilityLabel === "string" &&
-        node.props.accessibilityLabel.startsWith("Pick audience Friends of followers."),
-    )[0];
-    expect(extended.props.accessibilityState).toEqual({
-      selected: false,
+    expect(spoken(tree, "Friends of your followers").props.accessibilityState).toEqual({
+      checked: false,
       disabled: true,
     });
   });
@@ -206,38 +203,29 @@ describe("#1778 Business Circle audience contract", () => {
           onSelect={jest.fn()}
           bookBlastEnabled
           circleAudienceEnabled
+          multiSelect={multi}
           onRetryCircleReach={retry}
           circleReach={{
-            followers: {
-              count: null,
-              state: "unavailable",
-              enabled: true,
-              reason: "Followers are taking a minute. Try again.",
-            },
-            extended: {
-              count: null,
-              state: "unavailable",
-              enabled: false,
-              reason:
-                "Not available until people can control extended brand reach in Mingla.",
-            },
+            followers: { count: null, state: "unavailable", enabled: true, reasonCode: "refresh_failed" },
+            extended: { count: null, state: "unavailable", enabled: true, reasonCode: "refresh_pending" },
           }}
         />,
       );
-      await Promise.resolve();
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
     const output = renderedText(tree.toJSON()).replace(/\s+/g, " ");
-    expect(output).toContain("Followers are taking a minute. Try again.");
+    expect(output).toContain("Couldn’t count right now");
+    expect(output).toContain("Counting. Ready in a few minutes.");
+    expect(spoken(tree, "Followers").props.accessibilityState.disabled).toBe(true);
     const retryButton = tree.root.findAll(
-      (node: any) => node.props.accessibilityLabel === "Retry follower reach",
+      (node: any) => node.props.accessibilityLabel === "Try again for Followers" && node.props.onPress,
     )[0];
     expect(retryButton).toBeDefined();
     TestRenderer.act(() => retryButton.props.onPress());
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps the truthful Followers count visible while channel delivery is disabled", async () => {
+  test("keeps the truthful Followers count visible while the method cannot reach them", async () => {
     let tree: any;
     await TestRenderer.act(async () => {
       tree = TestRenderer.create(
@@ -251,25 +239,18 @@ describe("#1778 Business Circle audience contract", () => {
           onSelect={jest.fn()}
           bookBlastEnabled
           circleAudienceEnabled
+          multiSelect={multi}
+          sendChannels={["sms"]}
           circleReach={{
             followers: { count: 42, state: "ready", enabled: false },
-            extended: {
-              count: null,
-              state: "unavailable",
-              enabled: false,
-              reason:
-                "Not available until people can control extended brand reach in Mingla.",
-            },
+            extended: { count: null, state: "unavailable", enabled: false, reasonCode: "controls_not_live" },
           }}
         />,
       );
-      await Promise.resolve();
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
     const output = renderedText(tree.toJSON()).replace(/\s+/g, " ");
-    expect(output).toMatch(
-      /Followers.*Names only.*42 people.*Messaging is not available for this channel yet/,
-    );
+    expect(output).toMatch(/Followers.*Can’t get texts yet\. Pick Email or Push\..*42 people/);
   });
 
   test("review shows the four accepted aggregate metrics", () => {
@@ -292,23 +273,25 @@ describe("#1778 Business Circle audience contract", () => {
           unavailableCount={2}
           estimatedCostLabel="Provider cost not metered"
           quoteExpiresAt="2026-09-02T21:05:00.000Z"
-          audienceReason="They follow your brand · Names only"
+          audienceReason="They follow your brand"
           disabledReason={null}
         />,
       );
     });
     const output = renderedText(tree.toJSON()).replace(/\s+/g, " ");
     expect(output).toContain("Ready to send");
-    expect(output).toContain("They follow your brand · Names only");
+    expect(output).toContain("They follow your brand");
+    expect(output).not.toContain("Names only");
     expect(output).toMatch(/SELECTED POOL.*42/);
-    expect(output).toMatch(/REACHABLE NOW.*37/);
+    expect(output).toMatch(/BY EMAIL.*37/);
+    expect(output).not.toMatch(/reachable/i);
     expect(output).toMatch(/SKIPPED.*5/);
     expect(output).toMatch(/ESTIMATED COST.*Provider cost not metered/);
     expect(output).toContain(
       "The price and reach below are locked to this preview. Nothing sends until you tap Send now.",
     );
     expect(output).toContain(
-      "Suppressed and unavailable people are skipped automatically. You are charged only for reachable recipients.",
+      "Suppressed and unavailable people are skipped automatically. You are charged only for people who get it.",
     );
     expect(output).toContain(
       "Preview refreshed just now · Valid for 5 minutes",

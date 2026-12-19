@@ -2,10 +2,9 @@
 // MINGLA-INVARIANT: I-4273-PREFILL-NEVER-RAW-OR-COSTLIER | issue #4273 | Text auto-filled from an email into SMS or push carries no HTML, event card or unsupported {token}, and auto-filled SMS fits one segment with its STOP footer.
 import {
   audienceButtonName,
+  audienceMethodLine,
   audienceSourceDetail,
-  combinedCountCaption,
   emailBodyToPlainText,
-  followerRowStatus,
   leadBlastChannel,
   needsCombinedLane,
   pickerDoneLabel,
@@ -109,6 +108,21 @@ describe("#4273 which lane", () => {
   });
 });
 
+describe("#4962 composer line", () => {
+  it("names the total and each method's reach in the method's words", () => {
+    expect(audienceMethodLine({ total: 48, channels: ["email"], reach: { email: 41 } })).toBe("48 people · 41 by email");
+    expect(audienceMethodLine({ total: 9, channels: ["sms", "email"], reach: { email: 8, sms: 6 } }))
+      .toBe("9 people · 8 by email · 6 by text");
+    expect(audienceMethodLine({ total: 3, channels: ["push"], reach: {} })).toBe("3 people");
+    expect(audienceMethodLine({ total: 1, channels: ["email"], reach: { email: null } })).toBe("1 person");
+    expect(audienceMethodLine({ total: null, channels: ["email"], reach: { email: 4 } })).toBeNull();
+  });
+  it("never says reachable or each counted once", () => {
+    const line = audienceMethodLine({ total: 9, channels: ["email", "sms", "push"], reach: { email: 8, sms: 6 } }) ?? "";
+    expect(line).not.toMatch(/reachable|each counted once/);
+  });
+});
+
 describe("#4273 wording", () => {
   it("the Done button shows the server's total, never a sum", () => {
     expect(pickerDoneLabel({ state: "ready", people: 3 })).toBe("Done · 3 people");
@@ -116,19 +130,16 @@ describe("#4273 wording", () => {
     expect(pickerDoneLabel({ state: "none" })).toBe("Pick at least one group");
     expect(pickerDoneLabel({ state: "unavailable" })).toBe("Done");
   });
-  it("a follower who is in the Book is named, not hidden as no followers", () => {
-    expect(followerRowStatus({ reachCount: 0, followersTotal: 1, followersAlsoInBook: 1 })?.countLabel)
-      .toBe("1 follower · also in Your Book");
-    expect(followerRowStatus({ reachCount: 2, followersTotal: 3, followersAlsoInBook: 1 })?.countLabel)
-      .toBe("3 followers · 1 also in Your Book");
-    expect(followerRowStatus({ reachCount: 0, followersTotal: 0, followersAlsoInBook: 0 })).toBeNull();
+  it("#4962: a recount keeps the last number instead of flickering to Counting…", () => {
+    expect(pickerDoneLabel({ state: "counting", last: 48 })).toBe("Done · 48 people");
+    expect(pickerDoneLabel({ state: "counting", last: null })).toBe("Counting…");
+    expect(pickerDoneLabel({ state: "counting" })).toBe("Counting…");
   });
   it("names several groups with one count", () => {
     expect(audienceButtonName(["Your Book", "Followers"])).toBe("Your Book + Followers");
     expect(audienceButtonName(["A", "B", "C", "D", "E"])).toBe("A + B + 3 more");
-    expect(combinedCountCaption(3)).toBe("3 people · each counted once");
     expect(audienceSourceDetail({ key: "followers", count: 1, alsoInBookCount: 1 }))
-      .toBe("1 person, also in Your Book");
+      .toBe("1 person");
     expect(audienceSourceDetail({ key: "book", count: 3, alsoInBookCount: 3 })).toBe("3 people");
   });
 });

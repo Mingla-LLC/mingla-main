@@ -172,8 +172,9 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
           ) : null}
           {recipientCount !== null && selectedCount === undefined ? (
             <Text style={styles.metaText}>
-              {recipientCount} reachable{" "}
-              {recipientCount === 1 ? "person" : "people"}
+              {/* #4962 D5 — the method, never "reachable". */}
+              {recipientCount} {recipientCount === 1 ? "person" : "people"}{" "}
+              {channelKind === "sms" ? "by text" : channelKind === "push" ? "on the app" : "by email"}
             </Text>
           ) : null}
           {estimatedCostLabel !== undefined && selectedCount === undefined ? (
@@ -186,7 +187,10 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
                 <Text style={styles.metricValue}>{selectedCount}</Text>
               </View>
               <View style={styles.metricCard}>
-                <Text style={styles.metricLabel}>REACHABLE NOW</Text>
+                {/* #4962 D5 — the method's count, never "reachable". */}
+                <Text style={styles.metricLabel}>
+                  {channelKind === "sms" ? "BY TEXT" : channelKind === "push" ? "ON THE APP" : "BY EMAIL"}
+                </Text>
                 <Text style={styles.metricValue}>{recipientCount ?? "—"}</Text>
               </View>
               <View style={styles.metricCard}>
@@ -220,7 +224,7 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
           ) : null}
           {selectedCount !== undefined ? (
             <Text style={styles.billingNote}>
-              Suppressed and unavailable people are skipped automatically. You are charged only for reachable recipients.
+              Suppressed and unavailable people are skipped automatically. You are charged only for people who get it.
             </Text>
           ) : null}
           {showWeekWarning ? (

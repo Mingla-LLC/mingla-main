@@ -2,7 +2,12 @@
 -- brand's circle, and admin weekly blasts counted per campaign group.
 -- Runs on the fully applied migration chain.
 --
--- MINGLA-INVARIANT: I-3682-FRIENDS-REACH-OPT-IN | issue #3682 | Nobody is reached as a friend of a follower unless they switched it on from a build whose controls switch is live; leaving a brand's circle sticks until the guest follows again or allows it.
+-- I-3682-FRIENDS-REACH-OPT-IN is superseded by I-4962-FRIENDS-REACH-DEFAULT-ON
+-- (declared in issue_4962_circle_default_on.implementor.pg17.test.sql, Seth's
+-- decision on #4962). With brand_circle_extended_default_on_v1 off (its seeded
+-- state, as here) the opt-in behaviour below still holds; turning OFF is now
+-- always accepted, turning ON still needs a live controls switch.
+-- MINGLA-INVARIANT: I-3682-CIRCLE-EXIT-STICKS | issue #3682 | Leaving a brand's circle sticks until the guest follows again or allows it.
 \set ON_ERROR_STOP on
 BEGIN;
 

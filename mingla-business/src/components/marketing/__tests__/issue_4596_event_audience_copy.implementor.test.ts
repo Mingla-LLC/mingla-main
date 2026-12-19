@@ -29,9 +29,9 @@ describe("#4596 which noun an event audience uses", () => {
     expect(eventCardLabel("guests")).toBe("GUESTS");
     expect(eventCardLabel("buyers")).toBe("BUYERS");
     expect(eventCardLabel("people")).toBe("PEOPLE");
-    expect(eventHeaderCounts("guests", 34, 31)).toBe("34 guests · 31 reachable");
-    expect(eventHeaderCounts("buyers", 1, 1)).toBe("1 buyer · 1 reachable");
-    expect(eventHeaderCounts("people", 1, 0)).toBe("1 person · 0 reachable");
+    expect(eventHeaderCounts("guests", 34, 31)).toBe("34 guests · 31 by email");
+    expect(eventHeaderCounts("buyers", 1, 1)).toBe("1 buyer · 1 by email");
+    expect(eventHeaderCounts("people", 1, 0)).toBe("1 person · 0 by email");
     expect(eventAudienceCount("people", 58)).toBe("58 people");
     expect(eventRowName("guests", "Friday Rooftop Social")).toBe("Guests of Friday Rooftop Social");
     expect(eventRowName("buyers", "Lagos Jazz Night")).toBe("Buyers of Lagos Jazz Night");

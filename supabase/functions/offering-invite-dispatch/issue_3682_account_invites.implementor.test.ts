@@ -229,7 +229,10 @@ Deno.test("#3682 account invites name the brand and the true reason", () => {
   if (
     follower.push.title !== "Harmattan Club" ||
     !follower.push.body.includes("You follow Harmattan Club.") ||
-    !friend.push.body.includes("A friend of yours follows Harmattan Club.")
+    !friend.push.body.includes("A friend, or an event you went to, connects you to Harmattan Club.") ||
+    // #4962: a wider-circle push also says how to stop; a follower's does not.
+    !friend.push.body.endsWith(" Turn these off in Settings, Privacy.") ||
+    follower.push.body.includes("Settings, Privacy")
   ) throw new Error(JSON.stringify({ follower, friend }));
   if (accountInviteLink({ brandName: null, brandSlug: "bad slug", eventTitle: null, eventSlug: null }) !== null) {
     throw new Error("an invalid slug produced a link");

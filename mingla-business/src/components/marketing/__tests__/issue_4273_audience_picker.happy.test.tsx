@@ -9,8 +9,11 @@ jest.mock("../../ui/Sheet", () => ({
 jest.mock("../../ui/Skeleton", () => ({ Skeleton: () => null }));
 jest.mock("lucide-react-native", () => {
   const icon = () => null;
-  return { BookOpen: icon, Check: icon, Network: icon, Radio: icon, ShoppingBag: icon, UsersRound: icon };
+  return { Check: icon, Lock: icon, Plus: icon };
 });
+jest.mock("../../ui/useShareNetworkState", () => ({ useShareNetworkState: () => true }));
+jest.mock("../../../features/phone-contacts/canUsePhoneContacts", () => ({ useCanUsePhoneContacts: () => false }));
+jest.mock("../../../features/phone-contacts/LazyPhoneContactsFlow", () => ({ LazyPhoneContactsFlow: () => null }));
 
 const mockFrom = jest.fn((table: string) => ({
   select: () =>
@@ -115,11 +118,13 @@ async function mount(onDone: (options: AudienceOption[]) => void, onClose = jest
   mounted.push(tree);
   return tree;
 }
+// #4962 — a row's spoken label is "{name}, {count}. {line}."
 const row = (tree: any, name: string) =>
   tree.root.findAll(
     (node: any) =>
+      node.props.accessibilityRole === "checkbox" &&
       typeof node.props.accessibilityLabel === "string" &&
-      node.props.accessibilityLabel.startsWith(`Pick audience ${name}`) &&
+      (node.props.accessibilityLabel.startsWith(`${name},`) || node.props.accessibilityLabel.startsWith(`${name}.`)) &&
       node.props.onPress,
   )[0];
 const done = (tree: any) => tree.root.findByProps({ testID: "audience-picker-done", accessibilityRole: "button" });
@@ -137,29 +142,31 @@ describe("#4596 fix pass 2 event rows follow the server's rank rule", () => {
 describe("#4273 audience picker", () => {
   beforeEach(() => mockSummary.mockClear());
 
-  it("keeps the sheet, sections, badges and privacy line, with tick boxes", async () => {
+  it("#4962: three plain sections, one privacy line, no retired words", async () => {
     const tree = await mount(jest.fn());
     const out = text(tree.toJSON()).replace(/\s+/g, " ");
-    expect(out).toContain("Choose who gets this");
-    expect(out).toMatch(/Your brand.*Your Book.*Mingla reach.*Followers.*Groups.*VIP.*Automatic.*All buyers of Harmattan/);
-    expect(out).toContain("Names only");
-    expect(out).toContain("Consent controlled");
-    expect(out).toContain("Mingla keeps follower contact details hidden. You see names and reach totals only.");
+    expect(out).toContain("Who gets this?");
+    expect(out).toContain("Tick as many as you like. Nobody gets it twice.");
+    expect(out).toMatch(/Your audience.*Your Book.*Followers.*Friends of your followers.*Saved groups.*Empty group.*VIP.*Past events.*Buyers of Highlife.*All buyers of Harmattan/);
+    expect(out).toContain("You see names and totals. Contact details stay private.");
+    expect(out).not.toMatch(/Mingla reach|Names only|Consent controlled|also in Your Book|reachable|Choose who gets this/);
     expect(row(tree, "Your Book").props.accessibilityRole).toBe("checkbox");
   });
 
-  it('"No followers yet" becomes the true line when the follower is in the Book', async () => {
-    const out = text((await mount(jest.fn())).toJSON());
-    expect(out).toContain("1 follower · also in Your Book");
+  it("a follower who is also in the Book still counts on the Followers row", async () => {
+    const tree = await mount(jest.fn());
+    const out = text(tree.toJSON());
+    expect(row(tree, "Followers").props.accessibilityLabel).toBe("Followers, 1 person. Follow Harmattan on Mingla.");
+    expect(row(tree, "Followers").props.accessibilityState.disabled).toBe(false);
     expect(out).not.toContain("No followers yet");
   });
 
   it("empty groups say why they are empty and cannot be ticked", async () => {
     const tree = await mount(jest.fn());
     const out = text(tree.toJSON());
-    expect(out).toContain("0 so far · grows as guests opt in");
+    expect(out).toContain("This grows as more people follow you");
     expect(out).toContain("No one in this group yet");
-    expect(row(tree, "Friends of followers").props.accessibilityState.disabled).toBe(true);
+    expect(row(tree, "Friends of your followers").props.accessibilityState.disabled).toBe(true);
     expect(row(tree, "Empty group").props.accessibilityState.disabled).toBe(true);
   });
 
@@ -189,13 +196,14 @@ describe("#4273 audience picker", () => {
     const onDone = jest.fn();
     const tree = await mount(onDone);
     await TestRenderer.act(async () => {
-      tree.root.findByProps({ testID: "audience-picker-select-all", accessibilityRole: "checkbox" }).props.onPress();
+      tree.root.findByProps({ testID: "audience-picker-select-all", accessibilityRole: "button" }).props.onPress();
     });
     await TestRenderer.act(async () => { await settle(); });
     await TestRenderer.act(async () => done(tree).props.onPress());
     expect(onDone.mock.calls[0][0].map((option: AudienceOption) => option.name)).toEqual([
-      "Your Book", "Followers", "VIP", "All buyers of Harmattan", "Buyers of Highlife",
+      "Your Book", "Followers", "VIP", "Buyers of Highlife", "All buyers of Harmattan",
     ]);
+    expect(text(tree.toJSON())).toContain("Clear all");
   });
 
   it("a failed count never falls back to a sum; the host can still go on", async () => {
@@ -211,9 +219,10 @@ describe("#4273 audience picker", () => {
     const onDone = jest.fn();
     const tree = await mount(onDone, jest.fn(), ["followers", "group:g1"], {
       ...REACH,
-      followers: { count: 2, state: "unavailable", enabled: true, reason: "Refreshing" },
+      followers: { count: 2, state: "unavailable", enabled: true, reasonCode: "refresh_failed" },
     });
     expect(row(tree, "Followers").props.accessibilityState.checked).toBe(false);
+    expect(row(tree, "Followers").props.accessibilityLabel).toBe("Followers. Couldn’t count right now.");
     const counted = mockSummary.mock.calls.map(([input]) => input.sources).filter((keys) => keys.length > 0);
     expect(counted.at(-1)).toEqual(["group:g1"]);
     await TestRenderer.act(async () => done(tree).props.onPress());

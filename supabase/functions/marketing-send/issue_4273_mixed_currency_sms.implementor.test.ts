@@ -347,14 +347,15 @@ Deno.test("#4273 one brand read gives the Follow line and the cost currency", as
       db({ name: "Harmattan", slug: "harmattan", pricing_currency: "ngn", default_currency: "USD" }),
       smsFollow,
     ),
-    { followBrand: { name: "Harmattan", slug: "harmattan" }, costCurrency: "NGN" },
+    // #4962 — the same read names the brand for a wider-circle text's why line.
+    { followBrand: { name: "Harmattan", slug: "harmattan" }, costCurrency: "NGN", circleBrandName: "Harmattan" },
   );
   assertEquals(
     await resolveQuoteBrand(
       db({ name: "B", slug: "", pricing_currency: null, default_currency: "GBP" }),
       MIXED_SMS,
     ),
-    { followBrand: null, costCurrency: "GBP" },
+    { followBrand: null, costCurrency: "GBP", circleBrandName: "B" },
   );
   assertEquals(await resolveQuoteBrand(db(null), EMAIL), {
     followBrand: null,
