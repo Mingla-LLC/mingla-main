@@ -957,7 +957,8 @@ export function phase3dContractDigest(manifest) {
 // #4928 paystack settlement window: migration 20290303004928 (Paystack payouts waiting on the morning settlement read On its way) registered after 20290228014943 in the #1857, #1931 and #2117 inventories (replays standalone, no skip: it CREATE OR REPLACEs the 6-argument payout_screen_host_state that 20281208013645, applied in both filtered replays, defines) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
 // #4962 deliverability: migrations 20290306004962/014962/024962/034962 registered after 20290304004959 in the #1857, #1931 and #2117 inventories (replay standalone in both filtered replays, no skip: every SQL-language body reads only columns those chains carry) and the two pg17 suites and their sidecars in the #1931 and #2117 ones; re-sealed.
 // #4962 rework: the inbox-safe render test joins suite issue-873 expectedFiles and the tester pacing-grant race pg17 suite and sidecar join the #1931 and #2117 inventories; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "67330a878fa9773c5e559e8acd0426c4ce37c30a8b765ab9fb22b62ef1517b05";
+// #4962 CI: migration 20290306014962 skipped by exact filename in the #1931 filtered replay (section 12b re-emits #4928 functions whose tables that lane skips); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "5ab38ca8d1cccd6ff72263e8b052fd9af11d303c4357deef0ad042257cb219ca";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

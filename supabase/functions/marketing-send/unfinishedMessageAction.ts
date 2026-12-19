@@ -294,7 +294,7 @@ export function unfinishedDeps(supabase: any, options: { live: boolean; resendAp
           console.warn(JSON.stringify({ event: "deliverability_guard_shadow", campaign_id: campaignId, would_skip: guard.blocked.size }));
         }
       }
-      if (pacingGateActive(c)) {
+      if (pacingGateActive(c, brandId)) {
         const domain = domains.get(campaignId) ??
           (await resolveSendingDomain(supabase, campaignId, brandId, c.sending_tiers_mode)).domain;
         domains.set(campaignId, domain);
@@ -315,7 +315,7 @@ export function unfinishedDeps(supabase: any, options: { live: boolean; resendAp
           failed = true;
         }
         if (failed) {
-          if (!pacingEnforcing(c)) {
+          if (!pacingEnforcing(c, brandId)) {
             console.error(JSON.stringify({ event: "pacing_grant_failed_shadow", campaign_id: campaignId }));
             return gate;
           }

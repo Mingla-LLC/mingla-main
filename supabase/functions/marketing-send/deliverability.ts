@@ -35,6 +35,11 @@ export interface DeliverabilityConfig {
   link_host: string;
   /** A staff (manual) hold exists somewhere: enforced in every mode, so the send path asks the grant. */
   manual_hold_active: boolean;
+  /**
+   * The brands that carry a staff hold (lower-case ids). null when the server did not say (an
+   * older database): then manual_hold_active applies to every brand, the cautious reading.
+   */
+  manual_hold_brand_ids: string[] | null;
 }
 
 export const DEFAULT_LINK_HOST = "https://usemingla.com/m";
@@ -50,6 +55,7 @@ export const CONFIG_OFF: DeliverabilityConfig = Object.freeze({
   feedback_id_header: false,
   link_host: DEFAULT_LINK_HOST,
   manual_hold_active: false,
+  manual_hold_brand_ids: [],
 }) as DeliverabilityConfig;
 
 /** Recipients per grant request (spec §4.3 step 4). */
@@ -91,26 +97,41 @@ export function parseDeliverabilityConfig(raw: unknown): DeliverabilityConfig {
     feedback_id_header: r.feedback_id_header === true,
     link_host: link,
     manual_hold_active: r.manual_hold_active === true,
+    manual_hold_brand_ids: Array.isArray(r.manual_hold_brand_ids)
+      ? r.manual_hold_brand_ids.filter((v): v is string => typeof v === "string").map((v) => v.toLowerCase())
+      : r.manual_hold_active === true
+      ? null
+      : [],
   };
 }
 
+/**
+ * True when a staff hold applies to this send: the brand is one the server named. Without a brand
+ * (or when the server named none) any staff hold anywhere counts, as before.
+ */
+export function manualHoldApplies(c: DeliverabilityConfig, brandId?: string | null): boolean {
+  if (!c.manual_hold_active) return false;
+  if (brandId === undefined || brandId === null || c.manual_hold_brand_ids === null) return true;
+  return c.manual_hold_brand_ids.includes(brandId.toLowerCase());
+}
+
 /** True when the send path has anything to ask before its loop. */
-export function deliverabilityGateActive(c: DeliverabilityConfig): boolean {
+export function deliverabilityGateActive(c: DeliverabilityConfig, brandId?: string | null): boolean {
   return c.pacing_mode !== "off" || c.engagement_order_mode !== "off" ||
-    c.suppression_mode !== "off" || c.reputation_mode === "on" || c.manual_hold_active;
+    c.suppression_mode !== "off" || c.reputation_mode === "on" || manualHoldApplies(c, brandId);
 }
 
 /** True when the send path must ask the grant RPC (pacing, or a hold to honour mid-send). */
-export function pacingGateActive(c: DeliverabilityConfig): boolean {
-  return c.pacing_mode !== "off" || c.reputation_mode === "on" || c.manual_hold_active;
+export function pacingGateActive(c: DeliverabilityConfig, brandId?: string | null): boolean {
+  return c.pacing_mode !== "off" || c.reputation_mode === "on" || manualHoldApplies(c, brandId);
 }
 
 /**
  * True when the grant's answer can hold a recipient back (pacing on, or a hold that is enforced).
  * Otherwise the grant only records (shadow), so a grant read failure must send as main.
  */
-export function pacingEnforcing(c: DeliverabilityConfig): boolean {
-  return c.pacing_mode === "on" || c.reputation_mode === "on" || c.manual_hold_active;
+export function pacingEnforcing(c: DeliverabilityConfig, brandId?: string | null): boolean {
+  return c.pacing_mode === "on" || c.reputation_mode === "on" || manualHoldApplies(c, brandId);
 }
 
 // deno-lint-ignore no-explicit-any

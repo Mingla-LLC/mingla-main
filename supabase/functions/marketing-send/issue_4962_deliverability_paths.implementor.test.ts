@@ -10,7 +10,16 @@ import {
   CAMPAIGN_SENDER_DOMAINS,
   NEWS_SENDER_DOMAIN,
 } from "../_shared/email/brandCampaignSender.ts";
-import { drainDeliverabilityAlerts, guardBlocked, hostAlertEmail, pacingEnforcing, parseDeliverabilityConfig } from "./deliverability.ts";
+import {
+  ChunkPacer,
+  deliverabilityGateActive,
+  drainDeliverabilityAlerts,
+  guardBlocked,
+  hostAlertEmail,
+  pacingEnforcing,
+  pacingGateActive,
+  parseDeliverabilityConfig,
+} from "./deliverability.ts";
 import { handleEmailOptOut, messageAllLedgerId } from "../marketing-unsubscribe/emailOptOut.ts";
 import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
 import { resumeWaitingUnfinishedMessages } from "./unfinishedMessageAction.ts";
@@ -391,4 +400,121 @@ Deno.test("SH-G the shared guard (Blasts, Message all, reminders, Admin): shadow
   assertEquals(pacingEnforcing(parseDeliverabilityConfig({ pacing_mode: "shadow", reputation_mode: "shadow" })), false);
   assertEquals(pacingEnforcing(parseDeliverabilityConfig({ pacing_mode: "on" })), true);
   assertEquals(pacingEnforcing(parseDeliverabilityConfig({ manual_hold_active: true })), true);
+});
+
+// #4962 retest P2 — Message all with an email that waits (held) and a text list longer than one
+// run's time budget. The server says moreToSend while texts are left; a client that repeats the
+// same request id while moreToSend (unfinishedMessageService) sends every text exactly once and
+// stops on the waiting email. FAILS ON REVERT: without moreToSend the first answer (done:false,
+// emailWaiting) ends the loop with 18 of 60 texts sent and the text campaign left open.
+Deno.test("P-MIXED held email + 60 texts over several runs: 60/60 texts once, text part finalized, email left waiting", async () => {
+  const mixed = (id: string, channel: "email" | "sms"): UnfinishedRecipient => ({
+    ...person(id), channel,
+    email: channel === "email" ? `${id}@guest.test` : null,
+    phone: channel === "sms" ? `+23480000${id.slice(1).padStart(5, "0")}` : null,
+  });
+  const people = [mixed("e1", "email"), ...Array.from({ length: 60 }, (_, i) => mixed(`s${String(i).padStart(3, "0")}`, "sms"))];
+  const ledger = new Set<string>();
+  const texts: string[] = [];
+  const emails: string[] = [];
+  const finalized: string[] = [];
+  const waits: string[] = [];
+  let t = Date.parse("2026-12-19T12:00:00Z");
+  const deps: UnfinishedDeps = {
+    prepare: () => Promise.resolve({
+      replay: ledger.size > 0, groupId: REQ,
+      campaigns: [
+        { id: "c-email", channel: "email", status: "sending", payload: { subject: "Your seats for {event}", body_text: "Hi {first_name}. {finish_link}" } },
+        { id: "c-sms", channel: "sms", status: finalized.includes("c-sms") ? "sent" : "sending", payload: { body: "Seats for {event}: {finish_link}" } },
+      ],
+    }),
+    recipients: (c, after, limit) =>
+      Promise.resolve(people.filter((p) =>
+        p.channel === (c === "c-email" ? "email" : "sms") && !ledger.has(p.unfinishedId) &&
+        (after === null || p.unfinishedId > after)
+      ).slice(0, limit)),
+    begin: (_c, id) => {
+      if (ledger.has(id)) return Promise.resolve({ skipped: "recently_messaged" as const });
+      ledger.add(id);
+      return Promise.resolve({ ledgerId: `l-${id}`, messageId: `m-${id}` });
+    },
+    finish: () => Promise.resolve(),
+    finalize: (id) => {
+      finalized.push(id);
+      return Promise.resolve("sent");
+    },
+    groupTotals: () => Promise.resolve({ sent: texts.length + emails.length, failed: 0, byMethod: { push: 0, email: emails.length, sms: texts.length } }),
+    shortLink: () => Promise.resolve("https://usemingla.com/m/x"),
+    signUnsubscribe: () => Promise.resolve("u"),
+    sendEmail: (input) => {
+      emails.push(input.to);
+      return Promise.resolve({ ok: true, providerId: `re_${input.to}` });
+    },
+    sendSms: (input) => {
+      texts.push(input.to);
+      return Promise.resolve({ ok: true });
+    },
+    sendPush: () => Promise.resolve({ ok: true }),
+    smsWindowOpen: () => true,
+    sender: (brand, d) => brandCampaignSender(brand, d),
+    emailGate: () => Promise.resolve({ blocked: new Map(), allowed: null, stop: "held" }),
+    emailWait: (campaignId) => {
+      waits.push(campaignId);
+      return Promise.resolve();
+    },
+    live: true,
+    webOrigin: "https://host.usemingla.com",
+    unsubscribeOrigin: "https://usemingla.com/unsubscribe",
+    randomToken: () => "t".repeat(43),
+    sha256Hex: () => Promise.resolve("a".repeat(64)),
+    // Every clock read is one second later: one 40 s run reaches only part of the texts.
+    now: () => (t += 1_000),
+    log: () => {},
+  };
+  const body = parseUnfinishedSendBody({
+    client_request_id: REQ, event_id: EVENT, unfinished_ids: null,
+    methods: {
+      email: { subject: "Your seats for {event}", body: "Hi {first_name}. {finish_link}" },
+      sms: { body: "Seats for {event}: {finish_link}" },
+    },
+  })!;
+  const first = await runUnfinishedSend("host-1", body, deps, { budgetMs: 40_000 });
+  assertEquals([first.done, first.emailWaiting, first.moreToSend], [false, "held", true]);
+  assert(texts.length > 0 && texts.length < 60, `one run sends only part of the texts (${texts.length})`);
+  // The client's loop: repeat while the server says there is more than the waiting email.
+  let runs = 1;
+  let last = first;
+  while (!last.done && (last.emailWaiting === undefined || last.moreToSend === true) && runs < 25) {
+    last = await runUnfinishedSend("host-1", body, deps, { budgetMs: 40_000 });
+    runs += 1;
+  }
+  assert(runs > 1, "the client repeated");
+  assertEquals([last.done, last.emailWaiting, last.moreToSend], [false, "held", undefined]);
+  assertEquals(texts.length, 60, "every text went");
+  assertEquals(new Set(texts).size, 60, "nobody got a text twice");
+  assertEquals(emails.length, 0, "the held email sent nothing");
+  assert(finalized.includes("c-sms") && !finalized.includes("c-email"), "texts closed, email left for the server");
+  assert(waits.every((c) => c === "c-email"));
+});
+
+// #4962 retest P3 — a staff hold is enforced for the held brand only: another brand's shadow/off
+// send keeps sending as main on a grant read error. FAILS ON REVERT: with the global
+// manual_hold_active, the unrelated brand's pacer is enforcing and defers 5 minutes.
+Deno.test("P-HOLD-SCOPE a staff hold on one brand never makes another brand's send enforcing", async () => {
+  const HELD = "49620000-0000-4000-8000-0000000000B7";
+  const OTHER = "49620000-0000-4000-8000-0000000000b9";
+  const cfg = parseDeliverabilityConfig({ pacing_mode: "shadow", manual_hold_active: true, manual_hold_brand_ids: [HELD] });
+  assertEquals(pacingEnforcing(cfg, OTHER), false, "un-held brand: shadow stays shadow");
+  assertEquals(pacingEnforcing(cfg, HELD.toLowerCase()), true, "held brand: the hold is enforced");
+  const off = parseDeliverabilityConfig({ manual_hold_active: true, manual_hold_brand_ids: [HELD] });
+  assertEquals([pacingGateActive(off, OTHER), deliverabilityGateActive(off, OTHER)], [false, false], "all-off is exactly main for other brands");
+  assertEquals([pacingGateActive(off, HELD), deliverabilityGateActive(off, HELD)], [true, true]);
+  // An older database that does not name the brands: any staff hold counts (cautious, as before).
+  assertEquals(pacingEnforcing(parseDeliverabilityConfig({ manual_hold_active: true }), OTHER), true);
+  const pacer = new ChunkPacer({
+    supabase: { rpc: () => Promise.resolve({ data: null, error: { message: "down" } }) } as never,
+    campaignId: "c-other", brandId: OTHER, source: "host_blast",
+    sendingDomain: "campaigns.usemingla.com", shadowDomain: null, enforcing: pacingEnforcing(cfg, OTHER),
+  });
+  assertEquals((await pacer.admit([{ provider: "gmail", tier: null }], 0)).kind, "send", "the un-held brand sends as main");
 });

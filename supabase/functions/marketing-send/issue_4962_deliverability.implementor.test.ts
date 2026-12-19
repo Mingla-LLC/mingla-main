@@ -41,6 +41,7 @@ const OFF = {
   feedback_id_header: false,
   link_host: "https://usemingla.com/m",
   manual_hold_active: false,
+  manual_hold_brand_ids: [],
 };
 
 interface Op {
@@ -557,7 +558,7 @@ Deno.test("SH-ALL every mode shadow + every read erroring: still exactly main", 
 Deno.test("HM-EDGE a staff hold is honoured with every mode off: the grant is asked and held recipients wait", async () => {
   const c = fake({
     emails: EMAILS,
-    config: { manual_hold_active: true },
+    config: { manual_hold_active: true, manual_hold_brand_ids: [BRAND_ID] },
     rpcs: {
       mkt_pacing_grant_v1: () => ({
         data: { mode: "off", held: true, past_event: false, granted: [] },
@@ -571,7 +572,13 @@ Deno.test("HM-EDGE a staff hold is honoured with every mode off: the grant is as
   // With no staff hold anywhere the same all-off config asks nothing (D-OFF covers the rest).
   const off = fake({ emails: EMAILS });
   await run(off);
-  assert(!rpcNames(off).includes("mkt_pacing_grant_v1"));
+  assert(!rpcNames(off).includes("mkt_pacing_grant_v1"));  // #4962 retest P3: a staff hold on ANOTHER brand leaves this brand's all-off send exactly main.
+  const other = fake({
+    emails: EMAILS,
+    config: { manual_hold_active: true, manual_hold_brand_ids: ["49620000-0000-4000-8000-0000000000b9"] },
+  });
+  assertEquals((await run(other)).sent.length, 3);
+  assert(!rpcNames(other).includes("mkt_pacing_grant_v1"));
 });
 
 Deno.test("D-FEEDBACK Feedback-ID and tags only when the switch is on; idempotency key unchanged", async () => {

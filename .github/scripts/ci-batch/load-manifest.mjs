@@ -705,7 +705,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4928 paystack settlement window: migration 20290303004928 (renamed from 20290228024928 to sort after production's 20290302004959) registered after 20290228014943 in the #1857, #1931 and #2117 inventories (no filtered-replay skip; 20281208013645 applies in both filtered replays) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4962 deliverability: migrations 20290306004962/014962/024962/034962 registered after 20290304004959 in the #1857, #1931 and #2117 inventories (no filtered-replay skip) and the two pg17 suites and their sidecars in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4962 rework: the inbox-safe render test joins suite issue-873 expectedFiles (jest.issue1780.render.cjs testMatch) and the tester's pacing-grant race pg17 suite and sidecar join the #1931 and #2117 inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "fdb092e278727ab0990ff1e480763da3335ddcfeea3f742c1436fd6f0cce85dc";
+// #4962 CI: migration 20290306014962 skipped by exact filename in the #1931 filtered replay (its section 12b re-emits the #4928 unfinished-checkout message functions, which need the 20290201004928 tables that lane skips); re-sealed.
+export const BOOTSTRAP_SHA256 = "6cc20a610b6d53c963e2d5e39f64157bab3c7a0fdb83a0d984633163736909c2";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

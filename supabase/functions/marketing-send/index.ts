@@ -2311,7 +2311,7 @@ async function sendEmail(
   let sendRows: ResolvedContact[] = resolved.rows;
   let pacePlan: Array<{ provider: Provider; tier: Tier | null }> | null = null;
   let pacer: ChunkPacer | null = null;
-  if (deliverabilityGateActive(dlv)) {
+  if (deliverabilityGateActive(dlv, campaign.brand_id)) {
     let candidates = resolved.rows.filter((c) =>
       c.email_marketing_ok && c.raw_email !== null &&
       !alreadyHandled.has(c.raw_email.toLowerCase()) &&
@@ -2383,7 +2383,7 @@ async function sendEmail(
       candidates = [];
     }
     let tiers = new Map<string, EngagementRow>();
-    if (!guardFailed && (dlv.engagement_order_mode !== "off" || pacingGateActive(dlv))) {
+    if (!guardFailed && (dlv.engagement_order_mode !== "off" || pacingGateActive(dlv, campaign.brand_id))) {
       try {
         tiers = await loadEngagement(supabase, campaign.brand_id, candidateEmails);
       } catch (error) {
@@ -2399,7 +2399,7 @@ async function sendEmail(
       console.warn(JSON.stringify({ event: "engagement_order_shadow", campaign_id: campaign.id, ...counts }));
     }
     sendRows = candidates;
-    if (pacingGateActive(dlv)) {
+    if (pacingGateActive(dlv, campaign.brand_id)) {
       // Tiers reach the grant only when the order really is engaged-first (or nothing is enforced).
       const passTiers = dlv.engagement_order_mode === "on" ||
         (dlv.engagement_order_mode === "shadow" && dlv.pacing_mode !== "on");
@@ -2414,7 +2414,7 @@ async function sendEmail(
         source: "host_blast",
         sendingDomain: brandSender.domain,
         shadowDomain: sendingIdentity.shadowDomain,
-        enforcing: pacingEnforcing(dlv),
+        enforcing: pacingEnforcing(dlv, campaign.brand_id),
       });
     }
   }

@@ -68,7 +68,12 @@ AS $fn$
     -- A staff hold is enforced in every mode (an explicit human action); the send path asks the
     -- grant only while one exists, so with no manual hold all-off stays exactly today.
     'manual_hold_active', EXISTS (SELECT 1 FROM public.brand_email_reputation r
-                                   WHERE r.state = 'held' AND r.trigger_metric = 'manual'));
+                                   WHERE r.state = 'held' AND r.trigger_metric = 'manual'),
+    -- Which brands carry that staff hold: the send path enforces it for those brands only, so a
+    -- hold on one brand never changes another brand's off/shadow send.
+    'manual_hold_brand_ids', COALESCE((SELECT jsonb_agg(r.brand_id ORDER BY r.brand_id)
+                                         FROM public.brand_email_reputation r
+                                        WHERE r.state = 'held' AND r.trigger_metric = 'manual'), '[]'::jsonb));
 $fn$;
 
 -- MINGLA-INVARIANT: I-EMAIL-HOLD-ENFORCED-IS-SHOWN | issue #4962 | a brand's email hold is enforced

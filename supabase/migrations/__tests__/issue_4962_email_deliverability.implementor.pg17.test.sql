@@ -395,6 +395,8 @@ BEGIN
       'HM-MANUAL ' || (r #>> '{}') || ': the grant holds it (pacing off too)');
     PERFORM pg_temp.ok((public.mkt_deliverability_config_v1()->>'manual_hold_active')::boolean,
       'HM-MANUAL ' || (r #>> '{}') || ': the config tells the send path to ask the grant');
+    PERFORM pg_temp.ok(public.mkt_deliverability_config_v1()->'manual_hold_brand_ids' = jsonb_build_array(v_lantern),
+      'HM-MANUAL ' || (r #>> '{}') || ': the config names only the held brand (no other brand is enforced)');
     SELECT array_agg(c.id) INTO v_claimed FROM public.mkt_claim_campaigns(10, '49620000-0000-4000-9000-0000000000e7') c;
     PERFORM pg_temp.ok(v_claimed IS NULL AND (SELECT held_at IS NOT NULL FROM public.marketing_campaigns WHERE id = '49620000-0000-4000-9000-0000000000e7'),
       'HM-MANUAL ' || (r #>> '{}') || ': the claim does not take it and stamps held_at');
@@ -406,6 +408,7 @@ BEGIN
   -- No staff hold anywhere: the config says so (the send path then asks nothing new).
   DELETE FROM public.brand_email_reputation WHERE trigger_metric = 'manual';
   PERFORM pg_temp.ok(NOT (public.mkt_deliverability_config_v1()->>'manual_hold_active')::boolean, 'HM-NONE no staff hold, no extra ask');
+  PERFORM pg_temp.ok(public.mkt_deliverability_config_v1()->'manual_hold_brand_ids' = '[]'::jsonb, 'HM-NONE no held brand named');
   DELETE FROM public.brand_email_reputation WHERE brand_id = v_lantern;
   DELETE FROM public.marketing_campaigns WHERE id = '49620000-0000-4000-9000-0000000000e7';
   PERFORM pg_temp.mode('reputation_mode', 'off');

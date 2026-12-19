@@ -89,3 +89,28 @@ describe("#4962 Message all email that waits", () => {
     expect(parseUnfinishedMessageResult({ ...base, done: false, emailWaiting: "soon" }).emailWaiting).toBeUndefined();
   });
 });
+
+// #4962 retest P2 — the email waits but the texts ran out of the run's time: the client keeps
+// repeating the same request id until nothing but the waiting email is left, then stops.
+// FAILS ON REVERT: with the old "stop on any emailWaiting" the first answer ends it (1 call).
+describe("#4962 Message all: texts keep going while the email waits", () => {
+  test("W5 held email + texts out of time: repeats while moreToSend, then stops on the waiting email", async () => {
+    invoke
+      .mockResolvedValueOnce({ data: { ...base, sent: 18, done: false, emailWaiting: "held", moreToSend: true }, error: null })
+      .mockResolvedValueOnce({ data: { ...base, sent: 40, done: false, emailWaiting: "held", moreToSend: true }, error: null })
+      .mockResolvedValueOnce({ data: { ...base, sent: 60, done: false, emailWaiting: "held" }, error: null });
+    const result = await sendUnfinishedMessage(INPUT);
+    expect(invoke).toHaveBeenCalledTimes(3);
+    const ids = invoke.mock.calls.map((c) => c[1].body.client_request_id);
+    expect(new Set(ids).size).toBe(1);
+    expect(result.sent).toBe(60);
+    expect(result.done).toBe(true);
+    expect(result.emailWaiting).toBe("held");
+    expect(result.moreToSend).toBeUndefined();
+  });
+
+  test("W6 the parser keeps moreToSend only when the server says true", () => {
+    expect(parseUnfinishedMessageResult({ ...base, done: false, moreToSend: true }).moreToSend).toBe(true);
+    expect(parseUnfinishedMessageResult({ ...base, done: false, moreToSend: "yes" }).moreToSend).toBeUndefined();
+  });
+});

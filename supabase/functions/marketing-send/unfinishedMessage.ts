@@ -378,6 +378,12 @@ export interface UnfinishedSendResult {
   previewSkipped: number;
   /** #4962 — the email campaign is waiting (held for review, or paced) and was not finalized. */
   emailWaiting?: "held" | "paced";
+  /**
+   * #4962 — this run stopped before every part was tried (time budget, or recipients unreadable).
+   * The client keeps repeating the same request id while this is true, even when the email waits:
+   * only the waiting email is the server's to resume; texts and pushes are not.
+   */
+  moreToSend?: true;
 }
 
 /** SMS quiet hours (pending Seth): the reminders' 22:00-08:00 rule, plus the country's window. */
@@ -440,6 +446,7 @@ export async function runUnfinishedSend(
     for (;;) {
       if (outOfTime()) {
         result.done = false;
+        result.moreToSend = true;
         break campaignLoop;
       }
       let page: UnfinishedRecipient[];
@@ -449,6 +456,7 @@ export async function runUnfinishedSend(
         // Not finalized: the campaign stays sending and the client's repeat continues it.
         deps.log(`[marketing-send:unfinished] recipients_failed ${campaign.id} ${String(error)}`);
         result.done = false;
+        result.moreToSend = true;
         break campaignLoop;
       }
       if (page.length === 0) break;
@@ -514,6 +522,7 @@ export async function runUnfinishedSend(
       for (const person of page) {
         if (outOfTime()) {
           result.done = false;
+          result.moreToSend = true;
           break campaignLoop;
         }
         after = person.unfinishedId;
