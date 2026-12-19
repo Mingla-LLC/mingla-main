@@ -33,6 +33,9 @@ import type {
 } from "../../types/marketing";
 import { STOPPED_BY_HOST } from "./marketingOverviewService";
 
+/** #4972 — failed rows Mingla never tried to send; each is counted in its own report cell. */
+export const NOT_ATTEMPTED_REASONS: ReadonlySet<string> = new Set([STOPPED_BY_HOST, "paced_past_event"]);
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -252,8 +255,9 @@ export async function getCampaignReport(
     opened,
     trackedDelivered: trackedDeliveredRows.length,
     preview_skipped: counts.preview_skipped ?? 0,
-    // #4972: recipients the host stopped were never attempted; not "Failed to send".
-    failed: messages.filter((m) => m.status === "failed" && m.failure_reason !== STOPPED_BY_HOST).length,
+    // #4972: recipients the host stopped were never attempted, and ones the event cut-off held
+    // back show only in "Not sent, event started": neither is "Failed to send".
+    failed: messages.filter((m) => m.status === "failed" && !NOT_ATTEMPTED_REASONS.has(m.failure_reason ?? "")).length,
     bounced: counts.bounced ?? 0,
     complained: counts.complained ?? 0,
     unsubscribed: counts.unsubscribed ?? 0,

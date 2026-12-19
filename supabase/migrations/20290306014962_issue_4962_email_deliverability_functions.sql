@@ -3533,8 +3533,9 @@ GRANT EXECUTE ON FUNCTION public.biz_marketing_event_roster_v1(uuid, uuid, uuid)
 -- #4972: the campaign message rows the Host Overview and report count. Body is 20280405004273's
 -- (applied; never edited) plus one pass-through: 'stopped_by_host' (the host stopped the send) is
 -- a campaign-level fact that says nothing about the contact, so it is never masked to
--- 'not_delivered'. The Overview leaves those rows out of Failed, so a stopped send never reads as
--- failures. Signature, grants and return shape unchanged (CREATE OR REPLACE).
+-- 'not_delivered', and neither is 'paced_past_event' (the event-start cut-off). The Overview and
+-- report leave stopped rows out of Failed; the report counts cut-off rows only in "Not sent, event
+-- started", never also in "Failed to send". Signature, grants and return shape unchanged (CREATE OR REPLACE).
 CREATE OR REPLACE FUNCTION public.biz_marketing_campaign_messages_v1(
   p_campaign_ids uuid[], p_since timestamptz DEFAULT NULL, p_from integer DEFAULT 0,
   p_limit integer DEFAULT 500, p_newest_first boolean DEFAULT false
@@ -3548,7 +3549,7 @@ AS $fn$
   SELECT m.id,
     CASE WHEN v.ok THEN m.recipient_email END,
     m.status::text, m.sent_at, m.click_count,
-    CASE WHEN v.ok OR m.failure_reason IS NULL OR m.failure_reason = 'stopped_by_host' THEN m.failure_reason
+    CASE WHEN v.ok OR m.failure_reason IS NULL OR m.failure_reason IN ('stopped_by_host', 'paced_past_event') THEN m.failure_reason
          ELSE 'not_delivered' END,
     m.delivered_at, m.opened_at, m.delivery_tracking_eligible_at, m.open_tracking_eligible_at
   FROM public.marketing_messages m

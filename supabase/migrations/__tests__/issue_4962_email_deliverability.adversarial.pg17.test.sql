@@ -400,9 +400,9 @@ BEGIN
   v := pg_temp.as_('hostH', format($q$SELECT count(*)::text FROM public.biz_marketing_campaign_messages_v1(ARRAY[%L]::uuid[]) r
                                        WHERE r.status = 'failed' AND r.failure_reason = 'stopped_by_host'$q$, c1));
   PERFORM pg_temp.ok(v = '4', 'ST the Overview rows say stopped_by_host for the 4 stopped: ' || v);
-  PERFORM pg_temp.ok((SELECT prosrc LIKE '%failure_reason = ''stopped_by_host'' THEN m.failure_reason%'
+  PERFORM pg_temp.ok((SELECT prosrc LIKE '%failure_reason IN (''stopped_by_host'', ''paced_past_event'') THEN m.failure_reason%'
                         FROM pg_proc WHERE proname = 'biz_marketing_campaign_messages_v1'),
-    'ST the stopped reason passes the contact mask (a circle row keeps it too)');
+    'ST the stopped and event cut-off reasons pass the contact mask (a circle row keeps them too)');
 
   -- Not running (scheduled): its queued row has no send in flight, so it is stopped too.
   v := pg_temp.as_('hostH', format('SELECT public.biz_campaign_stop_sending_v1(%L)::text', c2));
