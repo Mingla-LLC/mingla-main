@@ -18,7 +18,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { DESKTOP_HUB_GRID_COLUMNS } from "../../constants/desktopLayout";
+import { useHubGridColumns } from "../../hooks/useHubGridColumns";
 import {
   radius as radiusTokens,
   color,
@@ -53,6 +53,7 @@ export function VenueCardList({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isWideDesktop } = useResponsiveLayout();
+  const hubGrid = useHubGridColumns();
 
   const listingsQuery = useVenueListings(brandId);
   const pipelinesQuery = useBrandPipelineStates(brandId);
@@ -162,11 +163,18 @@ export function VenueCardList({
         showsVerticalScrollIndicator={false}
         testID={testID ?? "venue-card-list"}
       >
-        <View style={isWideDesktop ? styles.desktopListGrid : styles.list}>
+        <View
+        onLayout={isWideDesktop ? hubGrid.onLayout : undefined}
+        style={isWideDesktop ? styles.desktopListGrid : styles.list}
+      >
           {Array.from({ length: count }, (_, i) => (
             <View
               key={i}
-              style={isWideDesktop ? styles.desktopListCell : undefined}
+              style={
+                      isWideDesktop
+                        ? [styles.desktopListCell, { width: hubGrid.cellWidth }]
+                        : undefined
+                    }
             >
               <View style={styles.skeletonVenue}>
                 <View style={styles.skeletonCard}>
@@ -279,7 +287,10 @@ export function VenueCardList({
           <Text style={styles.addPillLabel}>Add venue</Text>
         </Pressable>
       </View>
-      <View style={isWideDesktop ? styles.desktopListGrid : styles.list}>
+      <View
+        onLayout={isWideDesktop ? hubGrid.onLayout : undefined}
+        style={isWideDesktop ? styles.desktopListGrid : styles.list}
+      >
         {venues.map((venue) => {
           const status = listingStatusView({
             hasVenue: true,
@@ -296,7 +307,11 @@ export function VenueCardList({
           return (
             <View
               key={venue.id}
-              style={isWideDesktop ? styles.desktopListCell : undefined}
+              style={
+                      isWideDesktop
+                        ? [styles.desktopListCell, { width: hubGrid.cellWidth }]
+                        : undefined
+                    }
             >
               <VenueListCard
                 venue={venue}
@@ -468,7 +483,6 @@ const styles = StyleSheet.create({
     marginHorizontal: -space[1],
   },
   desktopListCell: {
-    width: `${100 / DESKTOP_HUB_GRID_COLUMNS}%`,
     paddingHorizontal: space[1],
     marginBottom: space[2],
     alignSelf: "stretch",
