@@ -4,6 +4,8 @@ import {
   serviceClient,
   ticketCorsHeaders,
 } from "../_shared/ticketCheckout.ts";
+// #4959 Admin texts: the status also reaches admin_text_recipient_deliveries (additive).
+import { applyAdminTextReport, twilioAdminTextReport } from "../_shared/adminTextDeliveryStatus.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: ticketCorsHeaders });
@@ -146,6 +148,13 @@ serve(async (req) => {
       }
     }
   }
+
+  // #4959 Admin texts: an Admin text with this SID becomes delivered or failed; 21610 (STOP) also suppresses the
+  // number for marketing texts. Additive; nothing above changes.
+  await applyAdminTextReport(
+    supabase,
+    twilioAdminTextReport(messageSid, status, String(payload.ErrorCode ?? "").trim(), payload.ErrorMessage ?? null),
+  );
 
   return jsonResponse({ ok: true });
 });

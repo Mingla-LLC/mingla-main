@@ -50,6 +50,8 @@ export interface SuppressInput {
   phone: string | null;
   /** The user's choice: marketing-only, or all messages. */
   scope: SuppressionScope;
+  /** #4959: the opt-out link in an Admin text records 'admin_text_link'; everything else 'unsubscribe'. */
+  reason?: "unsubscribe" | "admin_text_link";
 }
 
 export interface SuppressResult {
@@ -100,7 +102,7 @@ export async function writeSuppressions(
       contact,
       channel,
       scope: input.scope, // 'marketing' | 'all' — both CHECK-valid
-      reason: "unsubscribe", // CHECK-valid
+      reason: input.reason ?? "unsubscribe", // CHECK-valid (admin_text_link: migration 20290307004959)
       brand_id: null, // global
     });
     if (isUniqueViolation(error)) {
