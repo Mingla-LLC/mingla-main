@@ -35,7 +35,9 @@ import { EmailsListView } from "../components/email/campaigns/EmailsListView";
 // #4959 Admin texts: #/email/<id> opens a text's own page for a text (MessageDetailPage falls back to EmailDetailPage).
 import { MessageDetailPage } from "../components/email/campaigns/TextDetailPage";
 // #4383: the admin-send-email client lives in one place (the Overview uses it too).
-import { callEdgeFunction, listTextOptOuts } from "../services/adminSendEmailService";
+import { callEdgeFunction } from "../services/adminSendEmailService";
+// #4959 Admin texts: the Unsubscribes tab's Text list.
+import { listTextOptOuts } from "../services/adminSendEmailService";
 import { fetchAdminProfileContactsById } from "../services/adminProfileContactsService";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
