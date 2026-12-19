@@ -401,9 +401,39 @@ export type TextOutcome =
   | { kind: "retry"; reason: string }
   | { kind: "failed"; reason: string; suppress: boolean };
 
+/**
+ * D3 / D4 — what a provider failure means, from what the provider answered (providerObserver.ts). A retry is
+ * allowed only when the provider clearly did not take the text: a connection that never opened, or an HTTP 429 /
+ * 5xx answer. Anything where it may have accepted (a call that broke after the request left, a 200 with no message
+ * id, an answer we never saw) is outcome_unknown and final, so a number is never texted twice. A 4xx is a refusal
+ * that would repeat: final, as route_not_set_up when Termii says the route is not configured, else provider_refused.
+ */
+export function classifyProviderFailure(
+  error: string,
+  observation: { kind: "threw"; message: string } | { kind: "http"; status: number; body: string } | null,
+): { retry: boolean; reason: string } {
+  if (error === "provider_protocol_error") return { retry: false, reason: "outcome_unknown" };
+  if (error === "provider_config_missing") return { retry: false, reason: "provider_config_missing" };
+  if (error !== "provider_unavailable") return { retry: false, reason: error };
+  if (observation === null) return { retry: false, reason: "outcome_unknown" };
+  if (observation.kind === "threw") {
+    return /connection refused|econnrefused|dns error|failed to lookup|name or service not known|no such host/i.test(observation.message)
+      ? { retry: true, reason: "provider_unreachable" }
+      : { retry: false, reason: "outcome_unknown" };
+  }
+  const { status, body } = observation;
+  if (status >= 200 && status < 300) return { retry: false, reason: "outcome_unknown" };
+  if (/route/i.test(body) && /not (been )?(configured|set ?up|activated|available)|inactive/i.test(body)) {
+    return { retry: false, reason: "route_not_set_up" };
+  }
+  if (status === 429 || status >= 500) return { retry: true, reason: `provider_http_${status}` };
+  return { retry: false, reason: "provider_refused" };
+}
+
 export function textOutcome(
   result: { status: string; providerMessageId?: string | null; segments?: number; provider?: string | null; error?: string; retryAfter?: string },
   attemptsUsed: number,
+  observation: { kind: "threw"; message: string } | { kind: "http"; status: number; body: string } | null = null,
 ): TextOutcome {
   switch (result.status) {
     case "sent":
@@ -415,9 +445,10 @@ export function textOutcome(
     case "failed": {
       const error = result.error ?? "provider_unavailable";
       if (error === "recipient_opted_out") return { kind: "failed", reason: error, suppress: true };
-      if (error === "invalid_recipient" || error === "provider_protocol_error") return { kind: "failed", reason: error, suppress: false };
-      // provider_unavailable / provider_config_missing: try again, at most 3 tries in all.
-      return attemptsUsed >= 3 ? { kind: "failed", reason: error, suppress: false } : { kind: "retry", reason: error };
+      if (error === "invalid_recipient") return { kind: "failed", reason: error, suppress: false };
+      const verdict = classifyProviderFailure(error, observation);
+      // A clear refusal is tried again, at most 3 tries in all; everything else is final.
+      return verdict.retry && attemptsUsed < 3 ? { kind: "retry", reason: verdict.reason } : { kind: "failed", reason: verdict.reason, suppress: false };
     }
     default:
       return { kind: "failed", reason: `unknown_status:${result.status}`, suppress: false };

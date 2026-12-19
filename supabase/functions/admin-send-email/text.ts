@@ -35,6 +35,7 @@ import {
   smsMarketingRouteFromSwitches,
 } from "../_shared/smsCountrySwitches.ts";
 import { applyDirectoryFilters } from "./audience.ts";
+import { clearObservation, installSmsFetchObserver, takeObservation } from "./providerObserver.ts";
 import {
   type AudienceDefinition,
   campaignState,
@@ -465,6 +466,7 @@ type TextCampaignRow = Record<string, unknown> & { id: string; text_body?: strin
 export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignRow, deps: TextDeps) {
   const started = Date.now();
   const deadline = started + TEXT_DRAIN_BUDGET_MS;
+  if (!deps.send) installSmsFetchObserver();
   const send = deps.send ?? ((input: SmsSendInput) => smsAdapter.send(input));
   const body = typeof campaign.text_body === "string" ? campaign.text_body : "";
   if (!body) {
@@ -548,6 +550,7 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         await updateRow(db, row.id, { optout_code: code });
       }
       const attemptsUsed = Number(row.attempts ?? 0) + 1;
+      clearObservation(phone);
       const result = await send({
         to: phone,
         brandName: "Mingla",
@@ -563,7 +566,7 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
           await updateRow(db, row.id, { attempts: attemptsUsed, provider_attempted_at: new Date().toISOString() });
         },
       });
-      const outcome = textOutcome(result, attemptsUsed);
+      const outcome = textOutcome(result, attemptsUsed, takeObservation(phone));
       switch (outcome.kind) {
         case "accepted": {
           const rate = smsRateForPhone(phone, rates, live);

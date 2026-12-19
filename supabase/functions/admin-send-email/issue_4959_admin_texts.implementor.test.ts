@@ -21,6 +21,7 @@ import {
   assertEquals,
 } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import {
+  classifyProviderFailure,
   costConfirmationError,
   costTickNeeded,
   finalTextFor,
@@ -40,6 +41,7 @@ import {
   type TextDeps,
 } from "./text.ts";
 import { parseSmsCountrySwitches } from "../_shared/smsCountrySwitches.ts";
+import { observeSmsFetch, type ProviderObservation, recordObservation, takeObservation } from "./providerObserver.ts";
 import type { SmsSendInput } from "../_shared/adapters/smsAdapter.ts";
 
 type Row = Record<string, unknown>;
@@ -329,8 +331,9 @@ Deno.test("#4959 T-R4 adapter outcomes branch on status, never on ok; retries st
   assertEquals(textOutcome({ status: "sent", providerMessageId: "m1", segments: 1, provider: "termii" }, 1).kind, "accepted");
   assertEquals(textOutcome({ status: "deferred", retryAfter: "2026-12-20T07:00:00.000Z", error: "ng_operator_embargo" }, 1), { kind: "held", until: "2026-12-20T07:00:00.000Z", reason: "ng_operator_embargo" });
   assertEquals(textOutcome({ status: "skipped", error: "provider_kill_switch_off" }, 1).kind, "skipped_switch_off");
-  assertEquals(textOutcome({ status: "failed", error: "provider_unavailable" }, 1).kind, "retry");
-  assertEquals(textOutcome({ status: "failed", error: "provider_unavailable" }, 3), { kind: "failed", reason: "provider_unavailable", suppress: false });
+  const refused503: ProviderObservation = { kind: "http", status: 503, body: "busy" };
+  assertEquals(textOutcome({ status: "failed", error: "provider_unavailable" }, 1, refused503).kind, "retry");
+  assertEquals(textOutcome({ status: "failed", error: "provider_unavailable" }, 3, refused503), { kind: "failed", reason: "provider_http_503", suppress: false });
   assertEquals(textOutcome({ status: "failed", error: "invalid_recipient" }, 1), { kind: "failed", reason: "invalid_recipient", suppress: false });
   assertEquals(textOutcome({ status: "failed", error: "recipient_opted_out" }, 1), { kind: "failed", reason: "recipient_opted_out", suppress: true });
 });
@@ -513,12 +516,13 @@ function drainDb(deliveries: Row[], campaign: Row = {}) {
   return db;
 }
 
-function sender(results: Array<Partial<{ status: string; error: string; retryAfter: string }>> = []) {
+function sender(results: Array<Partial<{ status: string; error: string; retryAfter: string; observed: ProviderObservation }>> = []) {
   const calls: SmsSendInput[] = [];
   const send = async (input: SmsSendInput) => {
     calls.push(input);
     await input.beforeProviderIo?.();
     const next = results.shift() ?? { status: "sent" };
+    if (next.observed) recordObservation(input.to, next.observed);
     return {
       ok: next.status === "sent",
       status: (next.status ?? "sent") as "sent",
@@ -575,7 +579,7 @@ Deno.test("#4959 T-R6 an MTN night deferral is held; retries stop at 3; a STOP f
   const db = drainDb([{ recipient_phone: "+2348030000001" }, { recipient_phone: "+2348030000002" }, { recipient_phone: "+2348030000003" }]);
   const out = sender([
     { status: "deferred", error: "ng_operator_embargo", retryAfter: "2026-12-20T07:00:00.000Z" },
-    { status: "failed", error: "provider_unavailable" },
+    { status: "failed", error: "provider_unavailable", observed: { kind: "http", status: 503, body: "Service Unavailable" } },
     { status: "failed", error: "recipient_opted_out" },
   ]);
   const deps = ctxFor(db, { send: out.send }).ctx.deps;
@@ -589,9 +593,9 @@ Deno.test("#4959 T-R6 an MTN night deferral is held; retries stop at 3; a STOP f
   b.attempts = 2;
   b.next_attempt_at = "2026-12-19T00:00:00Z";
   b.status = "retrying";
-  const out2 = sender([{ status: "failed", error: "provider_unavailable" }]);
+  const out2 = sender([{ status: "failed", error: "provider_unavailable", observed: { kind: "http", status: 503, body: "Service Unavailable" } }]);
   await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, ctxFor(db, { send: out2.send }).ctx.deps);
-  assertEquals([b.status, b.failed_reason], ["failed", "provider_unavailable"]);
+  assertEquals([b.status, b.failed_reason], ["failed", "provider_http_503"]);
 });
 
 Deno.test("#4959 T-R6 an opt-out or a switched-off country after review is honoured at send (SC-3, SC-13)", async () => {
@@ -611,4 +615,61 @@ Deno.test("#4959 T-R6 unreadable switches send nothing", async () => {
   const result = await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, ctxFor(db, { send: out.send, loadSwitches: () => Promise.resolve(null) }).ctx.deps);
   assertEquals((result as Row).error, "sms_switches_unavailable");
   assertEquals(out.calls.length, 0);
+});
+
+// ─── D3 / D4: a retry can never send a second text ─────────────────────────
+Deno.test("#4959 T-R7 only a clear refusal is retried; anything the provider may have taken is final outcome_unknown (D3)", () => {
+  const u = "provider_unavailable";
+  // Clear refusals before acceptance: retried.
+  assertEquals(classifyProviderFailure(u, { kind: "threw", message: "error sending request: Connection refused (os error 61)" }).retry, true);
+  assertEquals(classifyProviderFailure(u, { kind: "http", status: 503, body: "busy" }).retry, true);
+  assertEquals(classifyProviderFailure(u, { kind: "http", status: 429, body: "slow down" }).retry, true);
+  // The provider may have accepted: final, never retried.
+  assertEquals(classifyProviderFailure(u, { kind: "threw", message: "connection reset by peer" }), { retry: false, reason: "outcome_unknown" });
+  assertEquals(classifyProviderFailure(u, { kind: "threw", message: "The signal has been aborted" }), { retry: false, reason: "outcome_unknown" });
+  assertEquals(classifyProviderFailure(u, { kind: "http", status: 200, body: '{"code":"ok","balance":10}' }), { retry: false, reason: "outcome_unknown" }, "a Termii 200 with no message_id");
+  assertEquals(classifyProviderFailure(u, null), { retry: false, reason: "outcome_unknown" }, "an answer never seen");
+  assertEquals(classifyProviderFailure("provider_protocol_error", null), { retry: false, reason: "outcome_unknown" }, "a 2xx with no id");
+  // A refusal that would repeat: final.
+  assertEquals(classifyProviderFailure(u, { kind: "http", status: 400, body: '{"message":"Insufficient balance"}' }), { retry: false, reason: "provider_refused" });
+});
+
+Deno.test("#4959 T-R8 a Termii route refusal is final route_not_set_up, never tried 3 times (D4)", async () => {
+  assertEquals(classifyProviderFailure("provider_unavailable", { kind: "http", status: 400, body: '{"code":400,"message":"Route not configured for this network"}' }), { retry: false, reason: "route_not_set_up" });
+  const db = drainDb([{ recipient_phone: "+2348030000001" }]);
+  const out = sender([{ status: "failed", error: "provider_unavailable", observed: { kind: "http", status: 400, body: '{"message":"Route not configured"}' } }]);
+  const deps = ctxFor(db, { send: out.send }).ctx.deps;
+  for (let run = 0; run < 3; run += 1) await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, deps);
+  assertEquals(out.calls.length, 1);
+  assertEquals(db.tables.admin_text_recipient_deliveries[0].failed_reason, "route_not_set_up");
+});
+
+Deno.test("#4959 T-R9 a send that broke after the request left is never sent again (D3, SC-7)", async () => {
+  const db = drainDb([{ recipient_phone: "+2348030000001" }, { recipient_phone: "+2348030000002" }]);
+  const out = sender([
+    { status: "failed", error: "provider_unavailable", observed: { kind: "threw", message: "connection reset by peer" } },
+    { status: "failed", error: "provider_unavailable", observed: { kind: "http", status: 200, body: '{"code":"ok"}' } },
+  ]);
+  const deps = ctxFor(db, { send: out.send }).ctx.deps;
+  for (let run = 0; run < 4; run += 1) {
+    for (const r of db.tables.admin_text_recipient_deliveries) r.next_attempt_at = "2026-12-19T00:00:00Z";
+    await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, deps);
+  }
+  assertEquals(out.calls.map((c) => c.to), ["+2348030000001", "+2348030000002"], "each number handed over once");
+  assertEquals(db.tables.admin_text_recipient_deliveries.map((r) => `${r.status}:${r.failed_reason}`), ["failed:outcome_unknown", "failed:outcome_unknown"]);
+});
+
+Deno.test("#4959 T-R10 the fetch observer passes SMS calls through untouched and writes down the answer", async () => {
+  const stub = ((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(new Response('{"message":"Route not configured"}', { status: 400 }))) as typeof fetch;
+  const observed = observeSmsFetch(stub);
+  const res = await observed("https://api.ng.termii.com/api/sms/send", { method: "POST", body: JSON.stringify({ to: "+2348030000009", sms: "x" }) });
+  assertEquals(res.status, 400);
+  assertEquals(await res.text(), '{"message":"Route not configured"}', "the adapter still reads the body");
+  assertEquals(takeObservation("+2348030000009"), { kind: "http", status: 400, body: '{"message":"Route not configured"}' });
+  assertEquals(takeObservation("+2348030000009"), null, "read once");
+  const twilio = observeSmsFetch(() => Promise.reject(new TypeError("connection reset by peer")));
+  await twilio("https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json", { method: "POST", body: new URLSearchParams({ To: "+12125550123" }) }).catch(() => {});
+  assertEquals(takeObservation("+12125550123"), { kind: "threw", message: "connection reset by peer" });
+  await observed("https://example.org/other", { method: "POST", body: "To=%2B2348030000009" });
+  assertEquals(takeObservation("+2348030000009"), null, "other calls are not observed");
 });
