@@ -17,7 +17,9 @@
 // MINGLA-INVARIANT: I-4969-CHAT-FILE-CHECKED | issue #4969 | chat-file-verify marks a chat file ok only when its first bytes match its declared document type (PDF, legacy Office, OOXML with the matching part, clean UTF-8 text/CSV) and its size is 1 byte..25 MB; anything else is refused and its object deleted; read errors and timeouts leave it pending
 // FAILS-ON-REVERT: make sniffChatDocument return "ok" for OOXML without the
 // part check and OOXML-NO-PART fails; drop the sender check in the handler and
-// H-NOT-SENDER fails; treat a download error as refused and H-DOWNLOAD-ERROR fails.
+// H-NOT-SENDER fails; treat a download error as refused and H-DOWNLOAD-ERROR fails;
+// go back to `%PDF-` anywhere in the first KB and the PDF test fails; drop the
+// last-try refusal and H-SWEEP-LAST-TRY fails; drop announceChecked and H-OK fails.
 
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
@@ -67,9 +69,14 @@ Deno.test("the edge function's list is the one chat document list", () => {
   assert(!CHAT_DOCUMENT_MIME_TYPES.includes("application/zip"));
 });
 
-Deno.test("PDF: %PDF- near the start passes; a renamed program is refused", () => {
+Deno.test("PDF: %PDF- at byte 0 passes; anything before it, or a renamed program, is refused", () => {
   assertEquals(sniffChatDocument(bytes("%PDF-1.7\n%âãÏÓ\n1 0 obj"), PDF), "ok");
-  assertEquals(sniffChatDocument(bytes("\n\n  %PDF-1.4 junk before the header"), PDF), "ok");
+  // Rework 1 (P2-4): the signature must be at byte 0, like OLE and zip. The spec names
+  // "PDF signature" with no allowance, so whitespace, a BOM or HTML before it is refused.
+  assertEquals(sniffChatDocument(bytes("\n\n  %PDF-1.4 junk before the header"), PDF), "refused");
+  assertEquals(sniffChatDocument(new Uint8Array([0xef, 0xbb, 0xbf, ...bytes("%PDF-1.7")]), PDF), "refused");
+  assertEquals(sniffChatDocument(bytes("<html><body>%PDF-1.4<script>x()</script>"), PDF), "refused");
+  assertEquals(sniffChatDocument(bytes("%PDF"), PDF), "refused");
   assertEquals(sniffChatDocument(EXE, PDF), "refused");
   assertEquals(sniffChatDocument(bytes("<html><script>alert(1)</script>"), PDF), "refused");
 });
@@ -141,7 +148,8 @@ interface World {
   statusWrites: Array<{ id: string; status: string }>;
   removed: string[][];
   pendingList: ChatFileMessage[];
-  listedOlderThan: string | null;
+  claimedLimit: number | null;
+  announced: string[];
 }
 
 function world(over: Partial<World> = {}): World {
@@ -155,7 +163,8 @@ function world(over: Partial<World> = {}): World {
     statusWrites: [],
     removed: [],
     pendingList: [],
-    listedOlderThan: null,
+    claimedLimit: null,
+    announced: [],
     ...over,
   };
 }
@@ -166,8 +175,8 @@ function deps(w: World): ChatFileVerifyDeps {
     isCronCaller: (authorization) => Promise.resolve(authorization === "Bearer cron"),
     loadMessage: (id) => Promise.resolve({ data: id === w.message.id ? w.message : null, error: null }),
     isBrandPostAuthor: (_id, userId) => Promise.resolve({ data: w.authors.has(userId), error: null }),
-    listPending: (olderThan) => {
-      w.listedOlderThan = olderThan;
+    claimPending: (limit) => {
+      w.claimedLimit = limit;
       return Promise.resolve({ data: w.pendingList, error: null });
     },
     download: () => {
@@ -181,6 +190,10 @@ function deps(w: World): ChatFileVerifyDeps {
     },
     removeObjects: (paths) => {
       w.removed.push(paths);
+      return Promise.resolve({ data: true, error: null });
+    },
+    announceChecked: (id) => {
+      w.announced.push(id);
       return Promise.resolve({ data: true, error: null });
     },
     now: () => Date.parse("2026-12-19T12:00:00Z"),
@@ -203,6 +216,8 @@ Deno.test("H-OK the sender's real PDF is marked ok and nothing is deleted", asyn
   assertEquals(await res.json(), { status: "ok" });
   assertEquals(w.statusWrites, [{ id: MSG, status: "ok" }]);
   assertEquals(w.removed, []);
+  // Rework 1 (P2-3): the writer that flipped it to ok announces it, once.
+  assertEquals(w.announced, [MSG]);
 });
 
 Deno.test("H-REFUSED a program renamed .pdf is refused and its object and preview deleted", async () => {
@@ -211,6 +226,7 @@ Deno.test("H-REFUSED a program renamed .pdf is refused and its object and previe
   assertEquals(await res.json(), { status: "refused" });
   assertEquals(w.statusWrites, [{ id: MSG, status: "refused" }]);
   assertEquals(w.removed, [[FILE, THUMB]]);
+  assertEquals(w.announced, [], "a refused file is never announced");
 });
 
 Deno.test("H-DOWNLOAD-ERROR and H-TIMEOUT leave the file pending with nothing written", async () => {
@@ -260,12 +276,59 @@ Deno.test("H-PATH a file outside its chat's folder is refused without a read", a
   assertEquals(await res.json(), { status: "refused" });
 });
 
-Deno.test("H-SWEEP runs only for the cron caller and re-checks files pending over 60 s", async () => {
+Deno.test("H-SWEEP runs only for the cron caller and re-checks the batch it claimed", async () => {
   const w = world();
   w.pendingList = [w.message, { ...w.message, id: "66666666-6666-4666-8666-666666666666" }];
   const forbidden = await createChatFileVerifyHandler(deps(w))(post({ action: "sweep" }, SENDER));
   assertEquals(forbidden.status, 403);
+  assertEquals(w.claimedLimit, null, "a refused caller claims nothing");
   const res = await createChatFileVerifyHandler(deps(w))(post({ action: "sweep" }, "cron"));
   assertEquals(await res.json(), { checked: 2, pending: 0, ok: 2, refused: 0 });
-  assertEquals(w.listedOlderThan, "2026-12-19T11:59:00.000Z");
+  assertEquals(w.claimedLimit, 25);
+  // Rework 1 (P2-3): a file the retry marks ok is announced like an immediate one.
+  assertEquals(w.announced, [MSG, "66666666-6666-4666-8666-666666666666"]);
+});
+
+Deno.test("H-SWEEP-LAST-TRY an unreadable file is refused on its last claimed try, kept before it", async () => {
+  const created = "2026-12-19T11:50:00Z";
+  for (const object of ["error", "slow"] as const) {
+    const early = world({ object });
+    early.pendingList = [{ ...early.message, created_at: created, file_check_attempts: 4 }];
+    const kept = await createChatFileVerifyHandler(deps(early))(post({ action: "sweep" }, "cron"));
+    assertEquals(await kept.json(), { checked: 1, pending: 1, ok: 0, refused: 0 }, object);
+    assertEquals(early.statusWrites, [], object);
+
+    const last = world({ object });
+    last.pendingList = [{ ...last.message, created_at: created, file_check_attempts: 5 }];
+    const refused = await createChatFileVerifyHandler(deps(last))(post({ action: "sweep" }, "cron"));
+    assertEquals(await refused.json(), { checked: 1, pending: 0, ok: 0, refused: 1 }, object);
+    assertEquals(last.statusWrites, [{ id: MSG, status: "refused" }], object);
+    assertEquals(last.removed, [[FILE, THUMB]], object);
+    assertEquals(last.announced, [], object);
+  }
+  // An hour pending is the last try whatever the count.
+  const old = world({ object: "error" });
+  old.pendingList = [{ ...old.message, created_at: "2026-12-19T10:59:59Z", file_check_attempts: 1 }];
+  const aged = await createChatFileVerifyHandler(deps(old))(post({ action: "sweep" }, "cron"));
+  assertEquals(await aged.json(), { checked: 1, pending: 0, ok: 0, refused: 1 });
+});
+
+Deno.test("H-SENDER-NEVER-FINAL the sender's own call never refuses an unreadable file", async () => {
+  const w = world({ object: "error" });
+  w.message = { ...w.message, created_at: "2026-12-19T09:00:00Z", file_check_attempts: 9 };
+  const res = await createChatFileVerifyHandler(deps(w))(post({ messageId: MSG }));
+  assertEquals(await res.json(), { status: "pending" });
+  assertEquals(w.statusWrites, []);
+});
+
+Deno.test("H-ANNOUNCE-ONCE a row another writer already settled is not announced again", async () => {
+  const w = world();
+  const d = deps(w);
+  d.setStatus = (id, status) => {
+    w.statusWrites.push({ id, status });
+    return Promise.resolve({ data: false, error: null });
+  };
+  const res = await createChatFileVerifyHandler(d)(post({ messageId: MSG }));
+  assertEquals(await res.json(), { status: "ok" });
+  assertEquals(w.announced, []);
 });

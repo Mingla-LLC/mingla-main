@@ -11,7 +11,7 @@ export const GUEST_CHAT_MEDIA_PALETTE: ChatMediaPalette = {
   surface: color.card2,
   control: color.fill.inset,
   line: color.line,
-  accent: color.accentLine,
+  highlight: color.accentLine,
   error: color.errorText,
 };
 

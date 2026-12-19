@@ -42,7 +42,10 @@ Deno.test("#4430 D-9: the server's stale_contract_state text keeps its code and 
 Deno.test("#4430 D-9: the screen clears red errors on a state change and on pull-to-refresh, and shows the stale copy neutrally", () => {
   const screen = read("app-mobile/app/creator/contract/[contractId].tsx");
   assert(/useEffect\(\(\) => \{ setErrors\(\{\}\); \}, \[liveState\]\)/.test(screen), "errors clear when the contract state changes");
-  assert(/const pull = \(\): void => \{ setErrors\(\{\}\); setStale\(null\)/.test(screen), "pull-to-refresh clears errors and the notice");
+  // [TEST-MOD-APPROVED #4969] spec item 8 (spinner only on a pull): the pull handler now
+  // returns refresh()'s promise so usePullToRefresh can hold the spinner for exactly that
+  // pull. It still clears the errors and the notice first, which is what #4430 guards.
+  assert(/const pull = \(\): Promise<void> => \{ setErrors\(\{\}\); setStale\(null\); return refresh\(\); \};/.test(screen), "pull-to-refresh clears errors and the notice");
   assert(!/onRefresh=\{\(\) => void refresh\(\)\}/.test(screen), "both screens pull through the clearing handler");
   assert(/stale && stale\.state === state \? <ProgramNotice text=\{stale\.text\} \/>/.test(screen), "the stale notice is info-toned and tied to the state it was shown for");
   assert(screen.includes("staleOutcome(refused.code, refused.detail, step)"), "act decides through the pure helper");

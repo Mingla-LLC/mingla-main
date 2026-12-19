@@ -4,7 +4,8 @@
 // it is `ok`, nobody but its sender reads the row or the stored file
 // (I-4969-CHAT-FILE-CHECKED). This module reads the stored object's first
 // bytes and decides:
-//   * PDF          `%PDF-` within the first 1024 bytes;
+//   * PDF          `%PDF-` at byte 0 (nothing before it: a polyglot that
+//                  hides the marker after other bytes is refused);
 //   * Word/Excel/PowerPoint (legacy)  the compound-file signature D0 CF 11 E0 A1 B1 1A E1;
 //   * Word/Excel/PowerPoint (OOXML)   a zip whose directory lists
 //                  `[Content_Types].xml` and the matching part folder
@@ -13,7 +14,16 @@
 //   * size         1 byte .. the bucket's 25 MB.
 // `ok` or `refused` is written by the server only; a refused object (and its
 // preview) is deleted. A read error or timeout leaves the file `pending` so
-// the 2-minute cron retry picks it up. The response carries only the status.
+// the 2-minute cron retry picks it up, but only a bounded number of times:
+// the retry CLAIMS its batch (issue_4969_claim_pending_file_checks: never-tried
+// files first, newest first, at most two per sender, each attempt counted), and
+// a file that still cannot be read on its MAX_CHECK_ATTEMPTS-th try, or once
+// it is MAX_PENDING_AGE_MS old, is refused for good. So rows whose object is
+// missing cannot hold the queue and starve newer files.
+// When a file turns `ok` (on the sender's call or the retry), its recipients
+// are told exactly once, by the one writer that flipped it: announceChecked
+// hands it to notify-message, which sends the same chat broadcast and push a
+// just-sent message gets. The response carries only the status.
 //
 // Pure: storage and database calls come in through ChatFileVerifyDeps so the
 // tests drive the real handler with fakes.
@@ -23,6 +33,12 @@ export const CHAT_FILE_MAX_BYTES = 26_214_400;
 export const SNIFF_TEXT_BYTES = 8 * 1024;
 export const SWEEP_BATCH_LIMIT = 25;
 export const SWEEP_MIN_AGE_SECONDS = 60;
+/** A claimed file is not claimed again for this long (one 2-minute cron tick, minus slack). */
+export const SWEEP_RETRY_AFTER_SECONDS = 100;
+/** The retry's last try: a file still unreadable now is refused for good. */
+export const MAX_CHECK_ATTEMPTS = 5;
+/** A file pending this long is refused on its next unreadable try, whatever its count. */
+export const MAX_PENDING_AGE_MS = 60 * 60 * 1000;
 export const DOWNLOAD_TIMEOUT_MS = 20_000;
 
 /** Keep in step with CHAT_DOCUMENT_MIME_TYPES (packages/offering-rendering/chatFiles.ts). */
@@ -49,6 +65,9 @@ const LEGACY_OFFICE = new Set([
   "application/vnd.ms-powerpoint",
 ]);
 const OLE_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+/** `%PDF-` */
+const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46, 0x2d];
+const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOWER_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 /** `<conversation>/<uuid>.<ext>` (never once/): the only file paths chats store. */
@@ -129,15 +148,15 @@ export function sniffChatDocument(bytes: Uint8Array, declaredMime: string | null
   if (!CHAT_DOCUMENT_MIME_TYPES.includes(mime)) return "refused";
   if (bytes.length < 1 || bytes.length > CHAT_FILE_MAX_BYTES) return "refused";
   if (mime === "application/pdf") {
-    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
-    return head.includes("%PDF-") ? "ok" : "refused";
+    // The signature at byte 0, like every other family here (OLE, zip).
+    return startsWith(bytes, PDF_SIGNATURE) ? "ok" : "refused";
   }
   if (LEGACY_OFFICE.has(mime)) {
     return startsWith(bytes, OLE_SIGNATURE) ? "ok" : "refused";
   }
   const part = OOXML_PART[mime];
   if (part !== undefined) {
-    if (!startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return "refused";
+    if (!startsWith(bytes, ZIP_SIGNATURE)) return "refused";
     const names = zipEntryNames(bytes);
     if (names === null) return "refused";
     const hasTypes = names.includes("[Content_Types].xml");
@@ -159,6 +178,9 @@ export interface ChatFileMessage {
   thumb_path: string | null;
   file_check_status: FileCheckStatus | null;
   deleted_at: string | null;
+  /** Set on rows the retry claimed: when the file was sent, and tries so far (this one included). */
+  created_at?: string | null;
+  file_check_attempts?: number | null;
 }
 
 export interface Result<T> {
@@ -179,11 +201,23 @@ export interface ChatFileVerifyDeps {
   loadMessage(messageId: string): Promise<Result<ChatFileMessage>>;
   /** A brand Guest chat post's team author (brand_guest_post_authors). */
   isBrandPostAuthor(messageId: string, userId: string): Promise<Result<boolean>>;
-  listPending(olderThanIso: string, limit: number): Promise<Result<ChatFileMessage[]>>;
+  /**
+   * The retry's batch (issue_4969_claim_pending_file_checks): pending, not
+   * deleted, older than SWEEP_MIN_AGE_SECONDS, not claimed in the last
+   * SWEEP_RETRY_AFTER_SECONDS; never-tried first, then newest first; at most
+   * two per sender; each returned row's attempt count already includes this try.
+   */
+  claimPending(limit: number): Promise<Result<ChatFileMessage[]>>;
   download(path: string): Promise<Result<StoredObject>>;
   /** Writes ok/refused only while the row is still pending; false when it no longer was. */
   setStatus(messageId: string, status: "ok" | "refused"): Promise<Result<boolean>>;
   removeObjects(paths: string[]): Promise<Result<true>>;
+  /**
+   * Tell a just-checked file's recipients (notify-message `file_checked`: the
+   * chat broadcast and the push a new message gets). Called once, by the
+   * writer whose setStatus flipped the row to ok.
+   */
+  announceChecked(messageId: string): Promise<Result<true>>;
   now(): number;
   timeoutMs?: number;
 }
@@ -212,8 +246,28 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Checks one pending file and records the verdict. Errors and timeouts stay pending. */
-export async function verifyOne(deps: ChatFileVerifyDeps, message: ChatFileMessage): Promise<FileCheckStatus> {
+/**
+ * The retry's last chance for this row: its claimed try count reached
+ * MAX_CHECK_ATTEMPTS, or it has been pending for MAX_PENDING_AGE_MS. Only a
+ * claimed row (the retry) can be final; the sender's own call never is.
+ */
+export function isFinalAttempt(message: ChatFileMessage, nowMs: number): boolean {
+  const attempts = message.file_check_attempts ?? 0;
+  if (attempts >= MAX_CHECK_ATTEMPTS) return true;
+  const created = message.created_at ? Date.parse(message.created_at) : NaN;
+  return Number.isFinite(created) && nowMs - created >= MAX_PENDING_AGE_MS;
+}
+
+/**
+ * Checks one pending file and records the verdict. Errors and timeouts stay
+ * pending, unless `final` (the retry's last try), when an unreadable file is
+ * refused for good.
+ */
+export async function verifyOne(
+  deps: ChatFileVerifyDeps,
+  message: ChatFileMessage,
+  options: { final?: boolean } = {},
+): Promise<FileCheckStatus> {
   if (message.message_type !== "file") return "ok";
   if (message.file_check_status !== "pending") return message.file_check_status ?? "ok";
   const path = message.file_url ?? "";
@@ -225,23 +279,31 @@ export async function verifyOne(deps: ChatFileVerifyDeps, message: ChatFileMessa
     try {
       stored = await withTimeout(deps.download(path), deps.timeoutMs ?? DOWNLOAD_TIMEOUT_MS);
     } catch (error) {
-      console.error("[chat-file-verify] download threw; left pending", message.id, error);
-      return "pending";
+      console.error("[chat-file-verify] download threw", message.id, error);
+      stored = { data: null, error: "download_threw" };
     }
-    if (stored === "timeout") {
-      console.warn("[chat-file-verify] download timed out; left pending", message.id);
-      return "pending";
+    if (stored === "timeout" || stored.error || !stored.data) {
+      const why = stored === "timeout" ? "timeout" : stored.error ?? "no_data";
+      if (options.final !== true) {
+        console.warn("[chat-file-verify] could not read the file; left pending", message.id, why);
+        return "pending";
+      }
+      // The retry's last try: a file nobody could read is never shown to anyone.
+      console.warn("[chat-file-verify] still unreadable on the last try; refused", message.id, why);
+      verdict = "refused";
+    } else {
+      verdict = sniffChatDocument(stored.data.bytes, stored.data.mimeType);
     }
-    if (stored.error || !stored.data) {
-      console.warn("[chat-file-verify] download failed; left pending", message.id, stored.error);
-      return "pending";
-    }
-    verdict = sniffChatDocument(stored.data.bytes, stored.data.mimeType);
   }
   const written = await deps.setStatus(message.id, verdict);
   if (written.error) {
     console.error("[chat-file-verify] status write failed; left pending", message.id, written.error);
     return "pending";
+  }
+  if (verdict === "ok" && written.data === true) {
+    // Only the writer that flipped the row announces it, so recipients hear once.
+    const announced = await deps.announceChecked(message.id);
+    if (announced.error) console.error("[chat-file-verify] checked file not announced", message.id, announced.error);
   }
   if (verdict === "refused" && written.data === true) {
     const paths = [path, message.thumb_path].filter(
@@ -256,12 +318,11 @@ export async function verifyOne(deps: ChatFileVerifyDeps, message: ChatFileMessa
 }
 
 export async function sweep(deps: ChatFileVerifyDeps): Promise<Response> {
-  const olderThan = new Date(deps.now() - SWEEP_MIN_AGE_SECONDS * 1000).toISOString();
-  const pending = await deps.listPending(olderThan, SWEEP_BATCH_LIMIT);
+  const pending = await deps.claimPending(SWEEP_BATCH_LIMIT);
   if (pending.error || !pending.data) return json({ error: "list_failed" }, 500);
   const counts: Record<FileCheckStatus, number> = { pending: 0, ok: 0, refused: 0 };
   for (const message of pending.data) {
-    counts[await verifyOne(deps, message)] += 1;
+    counts[await verifyOne(deps, message, { final: isFinalAttempt(message, deps.now()) })] += 1;
   }
   return json({ checked: pending.data.length, ...counts });
 }

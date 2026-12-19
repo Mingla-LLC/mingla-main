@@ -1501,11 +1501,6 @@ export class MessagingService {
       planId?: string | null;
       /** #4969: a GIF's GIPHY reference (message_type 'gif'). */
       gif?: GifRef | null;
-      /**
-       * #4969: a file's recipients are not told until the server has checked
-       * it (the caller notifies through notifyMessageSent once it is ok).
-       */
-      skipNotifications?: boolean;
     } = {},
   ): Promise<{ message: DirectMessage | null; error: string | null }> {
     try {
@@ -1579,8 +1574,16 @@ export class MessagingService {
       // notifies: the first attempt may have died before its push went out. Every
       // push carries the message id and notify-message keys DM pushes on it, so
       // a retry never sends a second push for the same message.
-      if (options.skipNotifications !== true) {
-        this.notifyMessageSent(conversationId, senderId, enrichedMessage, validatedMentions);
+      // #4969 I-4969-CHECKED-FILE-ANNOUNCED: a file is hidden from everyone
+      // else until the server checks it, so it is announced (push and
+      // broadcast) by the server when it turns ok, never here.
+      if (messageType !== 'file') {
+        this.sendPartitionedMessageNotifications(
+          conversationId,
+          senderId,
+          enrichedMessage,
+          validatedMentions,
+        ).catch(err => console.error('Error sending notifications:', err));
       }
 
       return { message: enrichedMessage, error: null };
@@ -1588,37 +1591,6 @@ export class MessagingService {
       console.error('Error sending message:', error);
       return { message: null, error: error.message };
     }
-  }
-
-  /**
-   * Tells a sent message's recipients (non-blocking). #4969: a file calls this
-   * only after chat-file-verify marked it ok, so nobody is pushed about a file
-   * they cannot see yet.
-   */
-  notifyMessageSent(
-    conversationId: string,
-    senderId: string,
-    message: DirectMessage,
-    mentions: MentionEntry[] = [],
-  ): void {
-    this.sendPartitionedMessageNotifications(
-      conversationId,
-      senderId,
-      message,
-      mentions,
-    ).catch(err => console.error('Error sending notifications:', err));
-  }
-
-  /** #4969: the brand Guest chat push for a message (a file only once it is ok). */
-  notifyBrandGuestMessage(conversationId: string, senderId: string, messageId: string): void {
-    supabase.functions.invoke('notify-message', {
-      body: {
-        type: 'message',
-        senderId,
-        conversationId,
-        messageId,
-      },
-    }).catch((err) => console.warn('[messagingService] brand guest notify failed', err));
   }
 
   /**
@@ -1894,8 +1866,18 @@ export class MessagingService {
       if (error) return { message: null, error: brandGuestSendError(error) };
       if (!data) return { message: null, error: 'failed' };
       const enriched = await this.enrichMessage(data, senderId);
-      // #4969: a file is announced only once the server has checked it.
-      if (media?.type !== 'file') this.notifyBrandGuestMessage(conversationId, senderId, enriched.id);
+      // #4969 I-4969-CHECKED-FILE-ANNOUNCED: a file is announced by the
+      // server when its check turns ok, never here.
+      if (media?.type !== 'file') {
+        supabase.functions.invoke('notify-message', {
+          body: {
+            type: 'message',
+            senderId,
+            conversationId,
+            messageId: enriched.id,
+          },
+        }).catch((err) => console.warn('[messagingService] brand guest notify failed', err));
+      }
       return { message: enriched, error: null };
     } catch (error: any) {
       console.error('Error sending brand guest message:', error);

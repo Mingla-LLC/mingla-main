@@ -14,8 +14,12 @@ export interface ChatMediaPalette {
   control: string;
   /** Hairline borders. */
   line: string;
-  /** The app's accent (progress, my card's rim). */
-  accent: string;
+  /**
+   * The chat's own highlight (upload progress, my file card's rim): a chat
+   * token, never a brand theme accent (those draw through the gradient
+   * helpers, issue #1023), so it is not called `accent`.
+   */
+  highlight: string;
   /** Error text and rims. */
   error: string;
 }

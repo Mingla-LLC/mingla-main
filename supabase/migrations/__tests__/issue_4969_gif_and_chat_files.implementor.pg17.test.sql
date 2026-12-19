@@ -12,7 +12,9 @@
 -- messages_file_checked_for_others and F-HIDDEN fails; remove the #4969
 -- block in issue_4114_can_read_chat_attachment and F-STORAGE-HIDDEN fails;
 -- remove the insert trigger and F-PENDING fails; put 'application/zip' back
--- in issue_4969_is_chat_document_mime and F-ZIP fails.
+-- in issue_4969_is_chat_document_mime and F-ZIP fails; claim the retry batch
+-- oldest-first with no per-sender cap and F-CLAIM-FAIR fails; drop the
+-- bookkeeping columns from the guard and F-CLAIM-CLIENT-* fail.
 
 BEGIN;
 
@@ -426,5 +428,83 @@ BEGIN
     has_function_privilege('authenticated', 'public.team_post_gif(uuid, jsonb, uuid, text)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.team_post_gif(uuid, jsonb, uuid, text)', 'EXECUTE'));
 END $tm$;
+
+-- ── The retry's claim (Rework 1, P2-2) ──────────────────────────────────────
+-- Rows whose object never existed must not hold the queue: the claim takes
+-- never-tried rows first, newest first, at most two per sender, counts a try
+-- on each claim, skips deleted and too-young rows, and only the server may
+-- touch its bookkeeping.
+DO $claim$
+DECLARE v jsonb; v_conv uuid := pg_temp.chat('b1'); v_ben uuid; v_ana uuid; v_young uuid; v_gone uuid;
+  v_first uuid[]; v_second uuid[]; v_third uuid[]; v_team_newest uuid[]; v_state text; v_n integer;
+BEGIN
+  PERFORM pg_temp.as_server();
+  -- Ben's file: the OLDEST pending row of all (an old app version's file).
+  v := pg_temp.send_file('ben', v_conv, pg_temp.obj(v_conv, 'ben', 'pdf', 'application/pdf'), 'application/pdf', 'Old.pdf');
+  v_ben := (v->>'id')::uuid;
+  -- Ana's file, then one she unsends (deleted), then a just-sent one (too young).
+  v := pg_temp.send_file('ana', v_conv, pg_temp.obj(v_conv, 'ana', 'pdf', 'application/pdf'), 'application/pdf', 'A.pdf');
+  v_ana := (v->>'id')::uuid;
+  v := pg_temp.send_file('ana', v_conv, pg_temp.obj(v_conv, 'ana', 'pdf', 'application/pdf'), 'application/pdf', 'Gone.pdf');
+  v_gone := (v->>'id')::uuid;
+  PERFORM pg_temp.as_server();
+  UPDATE public.messages SET deleted_at = now() WHERE id = v_gone;
+
+  -- Every pending row is made old enough; the team's ten files (no sender_id,
+  -- one "sender": the chat) are newer than Ben's and Ana's.
+  UPDATE public.messages SET created_at = now() - interval '30 minutes' WHERE id = v_ben;
+  UPDATE public.messages SET created_at = now() - interval '20 minutes' WHERE id IN (v_ana, v_gone);
+  UPDATE public.messages m SET created_at = now() - interval '10 minutes' + (x.n * interval '1 second')
+    FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) AS n FROM public.messages
+           WHERE conversation_id = v_conv AND file_check_status = 'pending' AND sender_id IS NULL) x
+   WHERE m.id = x.id;
+  SELECT array_agg(id ORDER BY created_at DESC) INTO v_team_newest FROM (
+    SELECT id, created_at FROM public.messages
+     WHERE conversation_id = v_conv AND file_check_status = 'pending' AND sender_id IS NULL
+     ORDER BY created_at DESC LIMIT 2) t;
+  v := pg_temp.send_file('ana', v_conv, pg_temp.obj(v_conv, 'ana', 'pdf', 'application/pdf'), 'application/pdf', 'Young.pdf');
+  v_young := (v->>'id')::uuid;
+  PERFORM pg_temp.as_server();
+  SELECT count(*) INTO v_n FROM public.messages WHERE conversation_id = v_conv AND file_check_status = 'pending' AND sender_id IS NULL;
+  PERFORM pg_temp.ok('F-CLAIM-SETUP the team has more pending files than one run takes (' || v_n || ')', v_n >= 3);
+
+  SELECT array_agg(c.id) INTO v_first FROM public.issue_4969_claim_pending_file_checks(25, 60, 100) c;
+  PERFORM pg_temp.ok('F-CLAIM-FAIR one sender (the team) gets two slots, the newest; Ben''s oldest file and Ana''s still get theirs',
+    cardinality(v_first) = 4 AND v_ben = ANY (v_first) AND v_ana = ANY (v_first)
+    AND v_first @> v_team_newest);
+  PERFORM pg_temp.ok('F-CLAIM-SKIPS deleted and too-young files are never claimed',
+    NOT (v_gone = ANY (v_first)) AND NOT (v_young = ANY (v_first)));
+  PERFORM pg_temp.ok('F-CLAIM-COUNTS each claim counts one try and stamps the claim',
+    (SELECT bool_and(file_check_attempts = 1 AND file_check_claimed_at IS NOT NULL) FROM public.messages WHERE id = ANY (v_first))
+    AND (SELECT file_check_attempts = 0 FROM public.messages WHERE id = v_young));
+
+  SELECT array_agg(c.id) INTO v_second FROM public.issue_4969_claim_pending_file_checks(25, 60, 100) c;
+  PERFORM pg_temp.ok('F-CLAIM-ROTATES a run right after does not re-claim; it takes the next two team files',
+    cardinality(v_second) = 2 AND NOT (v_second && v_first));
+
+  -- Two cron ticks later (now() is fixed inside this transaction, so the
+  -- earlier claims are moved back instead): re-tries are due again.
+  UPDATE public.messages SET file_check_claimed_at = file_check_claimed_at - interval '5 minutes'
+   WHERE conversation_id = v_conv AND file_check_claimed_at IS NOT NULL;
+  SELECT array_agg(c.id) INTO v_third FROM public.issue_4969_claim_pending_file_checks(25, 60, 100) c;
+  PERFORM pg_temp.ok('F-CLAIM-NEVER-TRIED-FIRST once re-tries are due, the team''s two slots still go to never-tried files; Ben and Ana are re-tried',
+    (SELECT count(*) = 2 AND bool_and(file_check_attempts = 1) FROM public.messages
+      WHERE id = ANY (v_third) AND sender_id IS NULL)
+    AND NOT (v_third && v_team_newest)
+    AND (SELECT bool_and(file_check_attempts = 2) FROM public.messages WHERE id IN (v_ben, v_ana))
+    AND v_ben = ANY (v_third) AND v_ana = ANY (v_third));
+
+  -- Only the server touches the bookkeeping.
+  v_state := pg_temp.try_as('ana', format('UPDATE public.messages SET file_check_claimed_at = NULL WHERE id = %L', v_ana));
+  PERFORM pg_temp.ok('F-CLAIM-CLIENT-RESET the sender cannot clear her file''s claim: ' || v_state,
+    v_state <> 'ok' AND (SELECT file_check_claimed_at IS NOT NULL FROM public.messages WHERE id = v_ana));
+  v_state := pg_temp.try_as('ana', format('UPDATE public.messages SET file_check_attempts = 0 WHERE id = %L', v_ana));
+  PERFORM pg_temp.ok('F-CLAIM-CLIENT-COUNT nor reset its try count: ' || v_state,
+    v_state <> 'ok' AND (SELECT file_check_attempts = 2 FROM public.messages WHERE id = v_ana));
+  PERFORM pg_temp.ok('F-CLAIM-GRANTS only the service role may claim',
+    has_function_privilege('service_role', 'public.issue_4969_claim_pending_file_checks(integer, integer, integer)', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.issue_4969_claim_pending_file_checks(integer, integer, integer)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.issue_4969_claim_pending_file_checks(integer, integer, integer)', 'EXECUTE'));
+END $claim$;
 
 ROLLBACK;

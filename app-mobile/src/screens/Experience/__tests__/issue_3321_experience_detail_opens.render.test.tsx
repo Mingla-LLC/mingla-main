@@ -300,6 +300,11 @@ jest.mock("../../../contexts/RecommendationsContext", () => ({
 }));
 jest.mock("../../../constants/designSystem", () => ({
   glass: { bottomSheet: { snapPoints: ["50%", "90%"] } },
+  // #4969: the screen now mounts ExperienceEndedBar, whose styles read these
+  // tokens at module load (values match designSystem; only what the bar uses).
+  spacing: { sm: 8, md: 16 },
+  radius: { xl: 24 },
+  colors: { accent: "#eb7825" },
 }));
 jest.mock("../../../utils/hueFromId", () => ({ hueFromId: () => 20 }));
 // #4347 — the screen now formats the converted price through formatters, whose

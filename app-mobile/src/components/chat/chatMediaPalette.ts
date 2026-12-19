@@ -12,7 +12,7 @@ export const CHAT_MEDIA_PALETTE: ChatMediaPalette = {
   surface: chatTokens.surfaceRaised,
   control: chatTokens.strip,
   line: chatTokens.hairline,
-  accent: chatTokens.accentBorder,
+  highlight: chatTokens.accentBorder,
   error: chatTokens.danger,
 };
 

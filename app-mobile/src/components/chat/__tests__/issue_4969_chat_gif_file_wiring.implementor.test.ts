@@ -52,18 +52,21 @@ Deno.test("GIF is a step inside the attach panel (shared picker), hidden without
   ok(/isReleaseBound && \(fromEnv === undefined \|\| fromEnv\.length === 0\)[\s\S]*EXPO_PUBLIC_GIPHY_API_KEY is required/.test(config), "release guard");
 });
 
-Deno.test("a file is broadcast and pushed only after chat-file-verify says ok", async () => {
+Deno.test("a file is broadcast and pushed only after chat-file-verify says ok (by the server)", async () => {
   const page = await read("../../ConnectionsPage.tsx");
-  const gate = page.indexOf('if (sentMessage.message_type === "file" && sentMessage.file_check_status === "pending") {');
+  const gate = page.indexOf('if (sentMessage.message_type === "file") {');
   const broadcast = page.indexOf('event: "new_message"');
   ok(gate > 0 && broadcast > gate, "the check runs before the broadcast");
   const block = page.slice(gate, broadcast);
   ok(block.includes("await requestChatFileCheck(sentMessage.id)"), "asks the server");
-  ok(block.includes('if (status === "pending") return;') && block.includes('if (status === "refused") {'), "no broadcast while pending or refused");
-  ok(page.includes("skipNotifications: current.type === \"file\""), "no push at insert");
+  // Rework 1 (P2-3): the server announces a file when it turns ok (notify-message
+  // file_checked, from chat-file-verify), whoever checked it; the app never does.
+  ok(block.includes('if (status === "pending") return;') && block.includes('if (status === "refused") showToast('), "the verdict reaches the sender's bubble");
+  ok(/\n        return;\n      }\n/.test(block), "a file never reaches the app's broadcast");
   ok(page.includes('const fileJustChecked = transformed.type === "file" && transformed.fileCheckStatus === "ok" && !transformed.isMe;'), "arrives live once ok");
   const service = await read("../../../services/messagingService.ts");
-  ok(service.includes("if (media?.type !== 'file') this.notifyBrandGuestMessage("), "guest chat push waits too");
+  ok(service.includes("if (messageType !== 'file') {") && service.includes("if (media?.type !== 'file') {"), "no app push for a file (DM or Guest chat)");
+  ok(!/notifyMessageSent|notifyBrandGuestMessage|skipNotifications/.test(service + page), "no second announce path");
 });
 
 Deno.test("the lightbox animates a GIF through expo-image", async () => {

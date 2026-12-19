@@ -107,7 +107,7 @@ export function FileMessageCard({
       disabled={!(state.kind === "ready" && onOpen) && onLongPress === undefined}
       style={[
         styles.card,
-        { backgroundColor: palette.surface, borderColor: problem ? palette.error : mine ? palette.accent : palette.line },
+        { backgroundColor: palette.surface, borderColor: problem ? palette.error : mine ? palette.highlight : palette.line },
       ]}
       testID={testID}
     >
@@ -137,7 +137,7 @@ export function FileMessageCard({
       {state.kind === "uploading" ? (
         <>
           <View style={[styles.track, { backgroundColor: palette.control }]}>
-            <View style={[styles.fill, { width: `${Math.round(state.progress * 100)}%`, backgroundColor: palette.accent }]} />
+            <View style={[styles.fill, { width: `${Math.round(state.progress * 100)}%`, backgroundColor: palette.highlight }]} />
           </View>
           {onCancel ? (
             <View style={styles.actions}>

@@ -2937,7 +2937,7 @@ function ConnectionsPageRefactored({
         showToast({ message: t('chat:brandChatTextOnly'), type: "error" });
         return;
       }
-      const { message: sentRow, error: sendError } = guestChat
+      const { message: sentMessage, error: sendError } = guestChat
         ? await messagingService.sendBrandGuestMessage(
             conversationId,
             user.id,
@@ -2982,14 +2982,11 @@ function ConnectionsPageRefactored({
             // Issue #4261: a deck-match comment (carried on the bubble so a retry
             // keeps it). A reply to a plan card names no plan: the server derives it.
             planId: current.replyToId ? null : current.planId ?? null,
-            // #4969: a GIF's reference; a file tells nobody until it is checked.
+            // #4969: a GIF's reference.
             gif: current.type === "gif" ? current.gif ?? null : null,
-            skipNotifications: current.type === "file",
           },
         );
 
-      // `let`: #4969 swaps in the checked copy of a file before it is broadcast.
-      let sentMessage = sentRow;
       // #4459: a refused Guest chat send over the rate limit is not "Not sent":
       // the bubble goes and the words go back into the composer, under the
       // amber countdown.
@@ -3038,21 +3035,19 @@ function ConnectionsPageRefactored({
       // Add real ID to broadcast seen set so postgres_changes backup won't dupe
       broadcastSeenIds.current.add(sentMessage.id);
 
-      // #4969 I-4969-CHAT-FILE-CHECKED: a file goes to others only after the
-      // server has read its first bytes. Until then nothing is broadcast or
-      // pushed; a call that fails leaves it to the server's 2-minute retry.
-      if (sentMessage.message_type === "file" && sentMessage.file_check_status === "pending") {
-        const status = await requestChatFileCheck(sentMessage.id);
-        if (status === "pending") return;
-        const checked = { ...sentMessage, file_check_status: status };
-        writeConversationMessages(conversationId, [transformMessage(checked, user.id)]);
-        if (status === "refused") {
-          showToast({ message: t("chat:fileRefused"), type: "error" });
-          return;
+      // #4969 I-4969-CHAT-FILE-CHECKED / I-4969-CHECKED-FILE-ANNOUNCED: a file
+      // goes to others only after the server has read its first bytes, and the
+      // server announces it (broadcast and push) when it turns ok, whether
+      // this call or its 2-minute retry checked it. Here the sender only sees
+      // the verdict on her own bubble.
+      if (sentMessage.message_type === "file") {
+        if (sentMessage.file_check_status === "pending") {
+          const status = await requestChatFileCheck(sentMessage.id);
+          if (status === "pending") return;
+          writeConversationMessages(conversationId, [transformMessage({ ...sentMessage, file_check_status: status }, user.id)]);
+          if (status === "refused") showToast({ message: t("chat:fileRefused"), type: "error" });
         }
-        if (guestChat) messagingService.notifyBrandGuestMessage(conversationId, user.id, sentMessage.id);
-        else messagingService.notifyMessageSent(conversationId, user.id, checked, mentionEntries);
-        sentMessage = checked;
+        return;
       }
 
       // Broadcast to other participants (instant delivery <500ms)

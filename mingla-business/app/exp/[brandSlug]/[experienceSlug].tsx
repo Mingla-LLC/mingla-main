@@ -545,19 +545,6 @@ const ResolvedExperiencePage: React.FC<{
 
   // adaptive reservation state
   const [pickerVisible, setPickerVisible] = useState<boolean>(false);
-  // #4453 milestone 5 — a website link naming a date (and slot) opens the
-  // picker ONCE with that occurrence chosen, so the hand-off lands pre-filled.
-  const sitePrefillDate = useMemo(
-    () => matchExperienceDate(experience.dates, sitePrefill, experience.timezone),
-    [experience.dates, experience.timezone, sitePrefill],
-  );
-  const sitePrefillOpened = useRef(false);
-  useEffect(() => {
-    if (sitePrefillOpened.current || !sitePrefillDate) return;
-    sitePrefillOpened.current = true;
-    setPickerVisible(true);
-  }, [sitePrefillDate]);
-
   // #4969: END-based through the shared adapter; re-checked when the last
   // date ends while the page is open.
   const [endingClockMs, setEndingClockMs] = useState<number>(() => Date.now());
@@ -566,13 +553,40 @@ const ResolvedExperiencePage: React.FC<{
     [experience],
   );
   const isEnded = isOfferingEnded(currencyFacts, endingClockMs, "fresh");
+  // #4969 (P3-1): the dates the page may offer are the ones that have not
+  // ENDED (isOccurrenceBookable, the same verdict as Explorer and the server),
+  // so an open-daily experience never lists a past day as a tappable date.
+  // Every reader below (date strip, inline picker, Reserve sheet, website
+  // prefill, straight-to-cart) takes this list, never experience.dates.
+  const currentDates = useMemo(
+    () => experience.dates.filter((d) => isOccurrenceBookable(d, endingClockMs)),
+    [experience.dates, endingClockMs],
+  );
+  // Each date as its own facts, so the clock ticks at the END of every date
+  // shown (a day drops off the strip the moment it ends), not only the last.
+  const dateEndFacts = useMemo<OfferingCurrencyFacts[]>(
+    () => experience.dates.map((d) => ({ occurrences: [{ id: d.id, startAt: d.startAt, endAt: d.endAt }] })),
+    [experience.dates],
+  );
   useEffect(() => {
     if (isEnded) return;
-    const delay = nextOfferingEndDelayMs([currencyFacts], Date.now());
+    const delay = nextOfferingEndDelayMs(dateEndFacts, Date.now());
     if (delay === null) return;
     const timer = setTimeout(() => setEndingClockMs(Date.now()), delay + 50);
     return () => clearTimeout(timer);
-  }, [currencyFacts, isEnded]);
+  }, [dateEndFacts, isEnded, endingClockMs]);
+  // #4453 milestone 5 — a website link naming a date (and slot) opens the
+  // picker ONCE with that occurrence chosen, so the hand-off lands pre-filled.
+  const sitePrefillDate = useMemo(
+    () => matchExperienceDate(currentDates, sitePrefill, experience.timezone),
+    [currentDates, experience.timezone, sitePrefill],
+  );
+  const sitePrefillOpened = useRef(false);
+  useEffect(() => {
+    if (sitePrefillOpened.current || !sitePrefillDate) return;
+    sitePrefillOpened.current = true;
+    setPickerVisible(true);
+  }, [sitePrefillDate]);
   const ticket = experience.ticket;
   const isSoldOut =
     ticket !== null &&
@@ -583,8 +597,8 @@ const ResolvedExperiencePage: React.FC<{
 
   const openDaily = isOpenDaily(experience);
   const bookable = useMemo(
-    () => bookableDates(experience.dates, endingClockMs),
-    [experience.dates, endingClockMs],
+    () => bookableDates(currentDates, endingClockMs),
+    [currentDates, endingClockMs],
   );
   // The picker opens when there's >1 bookable occurrence OR it's open-daily;
   // exactly 1 / 0 → straight to cart (auto-select the single occurrence).
@@ -723,7 +737,7 @@ const ResolvedExperiencePage: React.FC<{
   // the sheet: useExperienceReserveState). The glass bar reads its selection.
   const inlineReserve = useExperienceReserveState({
     mode: reserveMode,
-    dates: experience.dates,
+    dates: currentDates,
     timezone: experience.timezone,
     eventRemaining: ticket?.ticketsRemaining ?? null,
     unitAllInCents: expDisplayCents,
@@ -1065,7 +1079,7 @@ const ResolvedExperiencePage: React.FC<{
       <ExperienceInlinePicker
         state={inlineReserve}
         mode={reserveMode}
-        dates={experience.dates}
+        dates={currentDates}
         timezone={experience.timezone}
         palette={palette}
         theme={theme}
@@ -1248,7 +1262,7 @@ const ResolvedExperiencePage: React.FC<{
         mode={reserveMode}
         initialDateId={sitePrefillDate?.id ?? null}
         initialParty={sitePrefill.guests}
-        dates={experience.dates}
+        dates={currentDates}
         timezone={experience.timezone}
         palette={palette}
         fontFamily={boldFamily}

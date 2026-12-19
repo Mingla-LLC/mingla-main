@@ -305,8 +305,18 @@ export function useVenueMapsActions(
   const offersChoice = canOpenMaps && choices.length > 1;
   const canCopy = copyText !== null && onCopyAddress !== undefined;
   const chooserVisible = chooser.chooserVisible;
-  const chooseApp = chooser.chooseApp;
   const dismissChooser = chooser.dismissChooser;
+  // #4334 contract: picking an app opens THIS page's target, whether or not a
+  // request came first (a caller may show the dialog itself). The target is
+  // the same already-gated one requestOpenMaps would have asked about.
+  const chooseApp = React.useCallback(
+    (app: MapsAppId): void => {
+      dismissChooser();
+      if (target === null || onOpenMaps === undefined) return;
+      onOpenMaps(target, app);
+    },
+    [dismissChooser, onOpenMaps, target],
+  );
   const requestOpen = chooser.requestOpen;
 
   const requestOpenMaps = React.useCallback((): void => {

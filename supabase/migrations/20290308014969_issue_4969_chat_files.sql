@@ -25,6 +25,13 @@
 --   6. pg_cron 'chat-file-verify-retry' every 2 minutes re-checks files still
 --      pending after 60 seconds (old app versions and dropped calls), with the
 --      vault service_role_key like every other cron here. No new secret.
+--      The retry CLAIMS its batch (issue_4969_claim_pending_file_checks,
+--      service role only): never-tried files first, then newest first, at most
+--      two per sender a run, and each claim counts a try
+--      (messages.file_check_attempts, file_check_claimed_at; server-owned like
+--      the status). The function refuses a file still unreadable on its fifth
+--      try or after an hour, so rows with no stored object cannot hold the
+--      queue and newer files are always reached (Rework 1, P2-2).
 --
 -- Read-only probe (run against the target before apply; aggregates only):
 --
@@ -42,8 +49,8 @@
 --
 -- Rollback (a new forward migration): restore the 13-argument RPC body from
 -- 20290125004931, the storage read and shape bodies from 20280721004456, drop
--- messages_file_checked_for_others, the two triggers, the column and the cron
--- job, and restore the bucket list of 20271230034114.
+-- messages_file_checked_for_others, the two triggers, the claim function, the
+-- three columns and the cron job, and restore the bucket list of 20271230034114.
 
 -- ── 1. The document list and the bucket ─────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.issue_4969_is_chat_document_mime(p_mime text)
@@ -103,6 +110,15 @@ ALTER TABLE public.messages ADD CONSTRAINT messages_file_check_status_check
 COMMENT ON COLUMN public.messages.file_check_status IS
   '#4969 I-4969-CHAT-FILE-CHECKED: a file message is pending until chat-file-verify reads its first bytes (ok or refused). NULL on messages from before #4969 and on every other type.';
 
+-- The retry's bookkeeping (Rework 1, P2-2): how many times the retry has
+-- claimed a pending file, and when it last did. Server-owned like the status.
+ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS file_check_attempts smallint NOT NULL DEFAULT 0;
+ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS file_check_claimed_at timestamptz NULL;
+COMMENT ON COLUMN public.messages.file_check_attempts IS
+  '#4969: times the chat-file-verify retry claimed this pending file (issue_4969_claim_pending_file_checks). Server-owned.';
+COMMENT ON COLUMN public.messages.file_check_claimed_at IS
+  '#4969: when the chat-file-verify retry last claimed this pending file. Server-owned.';
+
 CREATE INDEX IF NOT EXISTS messages_file_check_pending_idx
   ON public.messages (created_at)
   WHERE file_check_status = 'pending';
@@ -124,9 +140,18 @@ BEGIN
     ELSIF v_client THEN
       NEW.file_check_status := NULL;
     END IF;
+    -- The retry's bookkeeping starts clean whatever a client sent.
+    IF v_client THEN
+      NEW.file_check_attempts := 0;
+      NEW.file_check_claimed_at := NULL;
+    END IF;
     RETURN NEW;
   END IF;
-  IF v_client AND NEW.file_check_status IS DISTINCT FROM OLD.file_check_status THEN
+  IF v_client AND (
+       NEW.file_check_status IS DISTINCT FROM OLD.file_check_status
+    OR NEW.file_check_attempts IS DISTINCT FROM OLD.file_check_attempts
+    OR NEW.file_check_claimed_at IS DISTINCT FROM OLD.file_check_claimed_at
+  ) THEN
     RAISE EXCEPTION 'file_check_is_server_owned' USING ERRCODE = '23514';
   END IF;
   RETURN NEW;
@@ -140,8 +165,68 @@ CREATE TRIGGER issue_4969_file_check_status_insert
   FOR EACH ROW EXECUTE FUNCTION public.issue_4969_file_check_status_guard();
 DROP TRIGGER IF EXISTS issue_4969_file_check_status_update ON public.messages;
 CREATE TRIGGER issue_4969_file_check_status_update
-  BEFORE UPDATE OF file_check_status ON public.messages
+  BEFORE UPDATE OF file_check_status, file_check_attempts, file_check_claimed_at ON public.messages
   FOR EACH ROW EXECUTE FUNCTION public.issue_4969_file_check_status_guard();
+
+-- The retry's batch, claimed in one statement (Rework 1, P2-2). Pending, not
+-- deleted, older than p_min_age_seconds, not claimed in the last
+-- p_retry_after_seconds; never-tried rows first, then newest first; at most
+-- two per sender (a brand post counts by its chat), so one sender's rows can
+-- never fill a run; each claimed row's try count goes up by one. The caller
+-- (chat-file-verify) refuses a file still unreadable on its fifth try.
+CREATE OR REPLACE FUNCTION public.issue_4969_claim_pending_file_checks(
+  p_limit integer,
+  p_min_age_seconds integer,
+  p_retry_after_seconds integer
+)
+RETURNS TABLE (
+  id uuid,
+  conversation_id uuid,
+  sender_id uuid,
+  message_type text,
+  file_url text,
+  thumb_path text,
+  file_check_status text,
+  deleted_at timestamptz,
+  created_at timestamptz,
+  file_check_attempts smallint
+)
+LANGUAGE sql
+VOLATILE
+SET search_path = public, pg_temp
+AS $function$
+  WITH eligible AS (
+    SELECT m.id, m.created_at, m.file_check_claimed_at,
+           row_number() OVER (
+             PARTITION BY COALESCE(m.sender_id, m.conversation_id)
+             ORDER BY m.file_check_claimed_at ASC NULLS FIRST, m.created_at DESC, m.id
+           ) AS per_sender
+      FROM public.messages m
+     WHERE m.file_check_status = 'pending'
+       AND m.deleted_at IS NULL
+       AND m.created_at < now() - make_interval(secs => GREATEST(p_min_age_seconds, 0))
+       AND (m.file_check_claimed_at IS NULL
+            OR m.file_check_claimed_at < now() - make_interval(secs => GREATEST(p_retry_after_seconds, 0)))
+  ), picked AS (
+    SELECT e.id
+      FROM eligible e
+     WHERE e.per_sender <= 2
+     ORDER BY e.file_check_claimed_at ASC NULLS FIRST, e.created_at DESC, e.id
+     LIMIT LEAST(GREATEST(p_limit, 0), 100)
+  )
+  UPDATE public.messages m
+     SET file_check_attempts = LEAST(m.file_check_attempts + 1, 32767),
+         file_check_claimed_at = now()
+    FROM picked
+   WHERE m.id = picked.id
+     AND m.file_check_status = 'pending'
+  RETURNING m.id, m.conversation_id, m.sender_id, m.message_type::text, m.file_url::text, m.thumb_path::text,
+            m.file_check_status::text, m.deleted_at, m.created_at, m.file_check_attempts;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_4969_claim_pending_file_checks(integer, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4969_claim_pending_file_checks(integer, integer, integer) TO service_role;
+COMMENT ON FUNCTION public.issue_4969_claim_pending_file_checks(integer, integer, integer) IS
+  '#4969 chat-file-verify retry batch: never-tried first, newest first, at most two per sender, one try counted per claim. Service role only.';
 
 -- ── 3. I-4969-CHAT-FILE-CHECKED: unchecked files are the sender's alone ────
 -- A brand Guest chat post has no sender_id (#4459); its team author is kept

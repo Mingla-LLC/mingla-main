@@ -12,6 +12,10 @@
  *     writes the file there.
  * Every failure throws; the card turns it into "Couldn't open that file.
  * Try again." (no silent failure).
+ *
+ * #1615: every Share.share here hands over a chat document (the file or its
+ * signed link), never Mingla content, so each call carries the gate's
+ * `SHARE-NON-CONTENT:file-export` classification on the line above it.
  */
 import { Platform, Share } from "react-native";
 
@@ -61,6 +65,7 @@ export async function openGuestChatFile(url: string): Promise<void> {
     await WebBrowser.openBrowserAsync(url);
     return;
   }
+  // SHARE-NON-CONTENT:file-export
   await Share.share({ message: url, url });
 }
 
@@ -76,9 +81,11 @@ export async function shareGuestChatFile(url: string, fileName: string): Promise
   }
   if (Platform.OS === "ios") {
     const local = await downloadToCache(url, fileName);
+    // SHARE-NON-CONTENT:file-export
     await Share.share({ url: local, title: fileName });
     return;
   }
+  // SHARE-NON-CONTENT:file-export
   await Share.share({ message: url, title: fileName });
 }
 
@@ -89,6 +96,7 @@ export async function saveGuestChatFile(url: string, fileName: string, mimeType:
   }
   const local = await downloadToCache(url, fileName);
   if (Platform.OS === "ios") {
+    // SHARE-NON-CONTENT:file-export
     await Share.share({ url: local, title: fileName });
     return "shared";
   }
