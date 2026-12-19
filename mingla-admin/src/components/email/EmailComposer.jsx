@@ -10,7 +10,6 @@ import {
   Save,
   Send,
   Smartphone,
-  Users,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import minglaEmailWordmark from "../../../../packages/brand-assets/mingla-wordmark-email.png";
@@ -24,29 +23,43 @@ import { Badge } from "../ui/Badge";
 import { isFullAdmin } from "../../lib/access";
 import { formatRelativeTime } from "../../lib/formatters";
 import { EmailBlogPostPicker } from "./EmailBlogPostPicker";
-import { ADMIN_EMAIL_FROM_LABEL, ADMIN_EMAIL_REPLY_TO, ADMIN_EMAIL_SENDER } from "../../lib/adminEmailSender";
+import { ADMIN_EMAIL_SENDER } from "../../lib/adminEmailSender";
 import { EmailBodyEditor } from "./EmailBodyEditor";
 import { BlogPostSnapshot } from "./BlogPostSnapshot";
 import { escapeHtml, sanitizeLocalRichText } from "./richText";
 import {
-  APP_STATUS_OPTIONS,
-  AUDIENCE_PRESETS,
-  SOURCE_OPTIONS,
-  groupBreakdown,
-  EMPTY_FILTERS,
   audienceFor,
   audienceSummary,
-  choosePreset,
-  exclusionReasons,
-  isPeopleMode,
+  groupBreakdown,
   isRecipientChosen,
   leadTargetFromHash,
   leadsSendError,
-  presetIsActive,
 } from "../../lib/emailAudience";
 import { getLead } from "../../services/leadsService";
-import { PeopleAudiencePicker } from "./PeopleAudiencePicker";
-import { ACTIVATION_PLAYS, peopleFilterFromHash, recipientFromHash, startingPoint } from "../../lib/peopleFilter";
+import { getPeopleFacets } from "../../services/peopleService";
+import {
+  clearLegacySavedGroups,
+  filterChips,
+  peopleFilterFromHash,
+  readLegacySavedGroups,
+  recipientFromHash,
+} from "../../lib/peopleFilter";
+import {
+  audienceErrorMessage,
+  audienceRequest,
+  definitionChips,
+  listRowLines,
+  needsCountTick,
+  pickerCount,
+} from "../../lib/audienceModel";
+import { resolveRestoredSelection } from "../../lib/emailDraftAudience";
+import { archiveAudience, archiveList, listAudiences, rebuildList, saveAudience } from "../../services/audienceService";
+import { AudienceRow } from "./AudienceRow";
+import { AudiencePicker } from "./AudiencePicker";
+import { AddFilterMenu } from "./AddFilterMenu";
+import { PlaySheet } from "./PlaySheet";
+import { ListSheet } from "./ListSheet";
+import { FromSelect } from "./FromSelect";
 import {
   DRAFT_STATUS_LABELS,
   canEditDraft,
@@ -225,24 +238,45 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   // #4452 A1.5: #/email?leads=<selection> or ?lead=<lead> opens a leads audience.
   const [leadTarget, setLeadTarget] = useState(() => (editingCampaign || initialDraft ? null : leadTargetFromHash(typeof window !== "undefined" ? window.location.hash : "")));
   const [leadError, setLeadError] = useState(null);
-  // #4226 Phase 2: #/email?people=<filter> (People's "Email these people")
-  // opens the builder with that filter; #/email?recipient=<email> ("Email this
-  // person") opens One person with the search filled in.
+  // #4959 §8.9: #/email?people=<filter> (People's "Email these N people") opens with that filter (mode people,
+  // so the count equals People); #/email?recipient=<email> ("Email this person") opens with that person locked in.
   const [handOff] = useState(() => {
     if (editingCampaign || initialDraft || typeof window === "undefined") return { people: null, recipient: null };
     return { people: peopleFilterFromHash(window.location.hash), recipient: recipientFromHash(window.location.hash) };
   });
-  const [audienceMode, setAudienceMode] = useState(() => leadTarget?.mode || (handOff.people ? "people" : handOff.recipient ? "person" : "segment"));
-  const [peopleFilter, setPeopleFilter] = useState(() => handOff.people || {});
-  const [playId, setPlayId] = useState(null);
-  const [recipientQuery, setRecipientQuery] = useState(() => handOff.recipient || "");
-  const [recipientMatches, setRecipientMatches] = useState([]);
-  const [selectedRecipient, setSelectedRecipient] = useState(null);
-  const [recipientSearching, setRecipientSearching] = useState(false);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  // #4959 §8.10: nothing is chosen by default ("Choose audience").
+  const [selection, setSelection] = useState(() => (handOff.people ? { type: "people", filter: handOff.people } : null));
+  const [chips, setChips] = useState([]);
+  const [audienceNote, setAudienceNote] = useState(null);
+  const [audiences, setAudiences] = useState(null);
+  const [audiencesLoading, setAudiencesLoading] = useState(false);
+  const [audiencesError, setAudiencesError] = useState(null);
+  const [counts, setCounts] = useState(null);
+  const [countsError, setCountsError] = useState(false);
+  const [everyoneCount, setEveryoneCount] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [facets, setFacets] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [fromKey, setFromKey] = useState("mingla");
+  const [fromOption, setFromOption] = useState(null);
+  const [countTicked, setCountTicked] = useState(false);
+  const [legacyGroups, setLegacyGroups] = useState(() => {
+    try {
+      if (globalThis.sessionStorage?.getItem("mingla_admin_groups_banner_hidden")) return [];
+    } catch {
+      // No session storage: show the banner.
+    }
+    return readLegacySavedGroups(browserStorage());
+  });
+  const [movingGroups, setMovingGroups] = useState(false);
   const [metadata, setMetadata] = useState({ countries: [], languages: [], cities: [], brands: [] });
   const [estimate, setEstimate] = useState(null);
   const [estimating, setEstimating] = useState(false);
+  const [estimateError, setEstimateError] = useState(false);
+  const [estimateAttempt, setEstimateAttempt] = useState(0);
   const [subject, setSubject] = useState(() => editingCampaign?.subject ?? "");
   const [documentValue, setDocumentValue] = useState(() => (Array.isArray(editingCampaign?.document) && editingCampaign.document.length ? editingCampaign.document : defaultDocument()));
   const [savingEdits, setSavingEdits] = useState(false);
@@ -265,9 +299,11 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const subjectRef = useRef(null);
   const bodyEditorRef = useRef(null);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const leadsMode = leadTarget?.mode === "leads" || leadTarget?.mode === "lead_reply";
+  // What admin-send-email receives: a Leads audience (#4452), else the chosen audience with its added filters.
   const audience = useMemo(
-    () => audienceFor(audienceMode, selectedRecipient, filters, leadTarget, peopleFilter),
-    [audienceMode, selectedRecipient, filters, leadTarget, peopleFilter],
+    () => (leadsMode ? audienceFor(leadTarget.mode, null, null, leadTarget) : audienceRequest(selection, chips)),
+    [chips, leadTarget, leadsMode, selection],
   );
   const blogPostIdsKey = useMemo(() => [...new Set(documentValue.filter((block) => block.type === "blog_post").map((block) => block.postId))].sort().join(","), [documentValue]);
 
@@ -282,14 +318,12 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     return () => { cancelled = true; };
   }, [replyLeadId]);
 
-  /** Change audience: a leads audience clears back to Hosts. */
+  /** Change audience: a leads audience clears to "Choose audience". */
   const clearLeadAudience = useCallback(() => {
     setLeadTarget(null);
     setLeadError(null);
-    const hosts = AUDIENCE_PRESETS.find((p) => p.id === "hosts");
-    const next = choosePreset(hosts, EMPTY_FILTERS);
-    setAudienceMode(next.audienceMode);
-    setFilters(next.filters);
+    setSelection(null);
+    setChips([]);
   }, []);
 
   useEffect(() => {
@@ -298,70 +332,34 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     return () => clearTimeout(timer);
   }, [openTemplateManager]);
 
-  // #4226 Phase 2: a play or a built group sets the People filter.
-  const choosePeopleFilter = useCallback((next, nextPlayId) => {
-    setPeopleFilter(next || {});
-    setPlayId(nextPlayId || null);
-  }, []);
-  const editPlayFilters = useCallback((next) => {
-    setPeopleFilter(next || {});
-    setPlayId(null);
-    setAudienceMode("people");
-  }, []);
-  // The group's own name and message. What this button filled in for the
-  // previous group is replaced; what the person typed is kept.
-  const autoStarter = useRef({ subject: "", body: "" });
-  const applyPlayMessage = useCallback((play) => {
-    const plainText = (block) => String(block.html || "").replace(/<[^>]*>/g, "").trim();
-    // "" = nothing written yet; the one text block's text; or a marker for
-    // anything richer (images, buttons, several blocks), which is never replaced.
-    const onlyText = documentValue.every((block) => block.type === "rich_text");
-    const bodyText = !onlyText ? "[custom body]" : documentValue.map(plainText).join("");
-    const next = startingPoint(play, {
-      subject,
-      bodyText,
-      lastAutoSubject: autoStarter.current.subject,
-      lastAutoBody: autoStarter.current.body,
-    });
-    if (next.subject !== null) {
-      setSubject(next.subject);
-      autoStarter.current.subject = next.subject;
-    }
-    if (next.message !== null) {
-      setDocumentValue([{ id: blockId(), type: "rich_text", html: `<p>${escapeHtml(next.message)}</p>` }]);
-      autoStarter.current.body = next.message;
-    }
-  }, [documentValue, subject]);
-
-  const setFilter = useCallback((key, value) => {
-    setFilters((current) => ({ ...current, [key]: value }));
-  }, []);
-
   const currentPayload = useMemo(() => draftPayload({
     subject,
     documentValue,
-    audienceMode,
-    filters,
-    selectedRecipient,
+    selection,
+    chips,
+    fromKey,
     status: draft?.status || "draft",
-  }), [audienceMode, documentValue, draft?.status, filters, selectedRecipient, subject]);
+  }), [chips, documentValue, draft?.status, fromKey, selection, subject]);
   const currentFingerprint = useMemo(() => draftFingerprint(currentPayload), [currentPayload]);
   const draftDirty = savedFingerprint !== currentFingerprint &&
     (draft !== null || hasDraftContent({ subject, document: documentValue }));
   const draftEditable = canEditDraft(draft, { userId: myUserId, isAdmin }) === true;
 
+  // #4959 §8.10: a restored audience comes back only through composerStateFromDraft: nothing chosen, one person,
+  // People's filter, or a saved audience / list by id (counted again; no tick carried over).
   const applyComposerState = useCallback((state) => {
-    setAudienceMode(state.audienceMode);
-    setFilters(state.filters);
-    setSelectedRecipient(state.audienceMode === "person" ? state.selectedRecipient : null);
-    setRecipientQuery("");
+    setSelection(state.selection || null);
+    setChips(Array.isArray(state.chips) ? state.chips : []);
+    setAudienceNote(state.note || null);
+    setFromKey(state.fromKey || "mingla");
+    setCountTicked(false);
     setSubject(state.subject || "");
     setDocumentValue(state.document?.length ? state.document : defaultDocument());
   }, []);
 
   // Open a stored draft in the composer. Its fingerprint is what "saved" means.
   const openDraft = useCallback((row) => {
-    const state = composerStateFromDraft(row, EMPTY_FILTERS);
+    const state = composerStateFromDraft(row);
     applyComposerState(state);
     setDraft(row);
     setDraftConflict(false);
@@ -369,9 +367,9 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     setSavedFingerprint(draftFingerprint(draftPayload({
       subject: state.subject,
       documentValue: state.document?.length ? state.document : defaultDocument(),
-      audienceMode: state.audienceMode,
-      filters: state.filters,
-      selectedRecipient: state.selectedRecipient,
+      selection: state.selection,
+      chips: state.chips,
+      fromKey: state.fromKey || "mingla",
       status: row.status,
     })));
   }, [applyComposerState]);
@@ -398,7 +396,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       // #4419: "Duplicate as new" opens with the sent email's words. Its
       // audience goes through the same host-default guard as every draft.
       if (initialDraft && !editingCampaign) {
-        applyComposerState(composerStateFromDraft(initialDraft, EMPTY_FILTERS));
+        applyComposerState(composerStateFromDraft(initialDraft));
         if (!cancelled) await refreshDrafts();
         return;
       }
@@ -414,13 +412,13 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         } catch (error) {
           if (cancelled) return;
           // Nothing is lost: the local copy stays and opens as before.
-          applyComposerState(composerStateFromDraft(legacy, EMPTY_FILTERS));
+          applyComposerState(composerStateFromDraft(legacy));
           addToast({ variant: "error", title: "Your saved draft couldn't be shared yet", description: draftErrorMessage(error) });
         }
       } else {
         const recovery = readRecoveryCopy(storage);
         if (recovery) {
-          applyComposerState(composerStateFromDraft(recovery, EMPTY_FILTERS));
+          applyComposerState(composerStateFromDraft(recovery));
           if (recovery.draftId) {
             try {
               const row = await getEmailDraft(recovery.draftId);
@@ -458,13 +456,13 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         revision: draft?.revision,
         subject,
         documentValue,
-        audienceMode,
-        filters,
-        selectedRecipient,
+        selection,
+        chips,
+        fromKey,
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [audienceMode, documentValue, draft?.id, draft?.revision, draftDirty, editingCampaign, filters, selectedRecipient, subject]);
+  }, [chips, documentValue, draft?.id, draft?.revision, draftDirty, editingCampaign, fromKey, selection, subject]);
 
   const saveDraft = useCallback(async ({ status, asCopy = false, quiet = false } = {}) => {
     if (draftSavingRef.current) return null;
@@ -517,13 +515,12 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     setDraftError(null);
     setSubject("");
     setDocumentValue(defaultDocument());
-    setAudienceMode("segment");
     setLeadTarget(null);
-    setFilters(EMPTY_FILTERS);
-    setPeopleFilter({});
-    setPlayId(null);
-    setSelectedRecipient(null);
-    setRecipientQuery("");
+    setSelection(null);
+    setChips([]);
+    setAudienceNote(null);
+    setFromKey("mingla");
+    setCountTicked(false);
     setScheduleMode("now");
     setScheduledLocal("");
     clearRecoveryCopy(browserStorage());
@@ -618,36 +615,99 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     // loaded, added or swapped set of blog references.
   }, [blogPostIdsKey, callEdgeFunction, onSessionExpired]);
 
+  // #4959 §8.9: "Email this person" (#/email?recipient=<email>) locks that person in as the audience, through the
+  // existing search_recipients match (it says when they can't be emailed, and why).
   useEffect(() => {
+    if (!handOff.recipient) return undefined;
     let cancelled = false;
-    if (audienceMode !== "person" || selectedRecipient || recipientQuery.trim().length < 2) {
-      const timer = setTimeout(() => {
-        if (!cancelled) {
-          setRecipientMatches([]);
-          setRecipientSearching(false);
-        }
-      }, 0);
-      return () => { cancelled = true; clearTimeout(timer); };
-    }
-    const timer = setTimeout(() => {
-      setRecipientSearching(true);
-      callEdgeFunction({ action: "search_recipients", term: recipientQuery.trim() })
-        .then((result) => {
-          if (!cancelled) setRecipientMatches(result.recipients || []);
-        })
-        .catch((error) => {
-          if (error?.name === "SessionExpiredError") onSessionExpired?.();
-          if (!cancelled) setRecipientMatches([]);
-        })
-        .finally(() => { if (!cancelled) setRecipientSearching(false); });
-    }, 250);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [audienceMode, callEdgeFunction, onSessionExpired, recipientQuery, selectedRecipient]);
+    callEdgeFunction({ action: "search_recipients", term: handOff.recipient })
+      .then((result) => {
+        if (cancelled) return;
+        const wanted = handOff.recipient.toLowerCase();
+        const found = (result.recipients || []).find((r) => String(r.email || "").toLowerCase() === wanted) || (result.recipients || [])[0];
+        if (found) setSelection({ type: "person", recipient: found });
+        else setAudienceNote("That person isn't in People. Choose an audience.");
+      })
+      .catch((error) => { if (error?.name === "SessionExpiredError") onSessionExpired?.(); });
+    return () => { cancelled = true; };
+  }, [callEdgeFunction, handOff.recipient, onSessionExpired]);
 
+  // #4959: plays, saved audiences and lists (read by every teammate).
+  const loadAudiences = useCallback(async () => {
+    setAudiencesLoading(true);
+    setAudiencesError(null);
+    try {
+      const data = await listAudiences({ includeArchived: isAdmin });
+      setAudiences(data);
+      return data;
+    } catch (error) {
+      setAudiencesError(error.message || "Couldn't load audiences.");
+      return null;
+    } finally {
+      setAudiencesLoading(false);
+    }
+  }, [isAdmin]);
+  useEffect(() => {
+    if (editingCampaign) return undefined;
+    const timer = setTimeout(() => { void loadAudiences(); }, 0);
+    return () => clearTimeout(timer);
+  }, [editingCampaign, loadAudiences]);
+
+  // The picker's numbers: one audience_counts call, and Everyone's count, each time the picker opens.
+  const loadCounts = useCallback(() => {
+    setCountsError(false);
+    callEdgeFunction({ action: "audience_counts" })
+      .then((result) => setCounts(result?.counts || {}))
+      .catch((error) => {
+        if (error?.name === "SessionExpiredError") onSessionExpired?.();
+        setCountsError(true);
+      });
+  }, [callEdgeFunction, onSessionExpired]);
+  useEffect(() => {
+    if (!pickerOpen) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(loadCounts, 0);
+    if (everyoneCount === null) {
+      callEdgeFunction({ action: "estimate", audience: { mode: "everyone" } })
+        .then((result) => { if (!cancelled && !result?._noProvider) setEveryoneCount(Number(result?.will_receive ?? 0)); })
+        .catch(() => { if (!cancelled) setEveryoneCount(undefined); });
+    }
+    return () => { cancelled = true; clearTimeout(timer); };
+    // Counted when the picker opens; Everyone once per composer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickerOpen]);
+
+  // People's facet counts for "+ Add filter" (admins: the facet function is admin-only; others get values only).
+  useEffect(() => {
+    if (!isAdmin || facets || (!addOpen && !sheet)) return undefined;
+    let cancelled = false;
+    getPeopleFacets({}).then((result) => { if (!cancelled) setFacets(result.facets || {}); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [addOpen, facets, isAdmin, sheet]);
+
+  // A draft's saved audience or list comes back by id: look it up among today's live ones (archived: a note).
+  useEffect(() => {
+    if (!audiences || !selection || (selection.type !== "saved" && selection.type !== "list") || selection.revision) return undefined;
+    const timer = setTimeout(() => {
+      const resolved = resolveRestoredSelection(selection, audiences);
+      setSelection(resolved.selection);
+      if (resolved.note) {
+        setAudienceNote(resolved.note);
+        setChips([]);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [audiences, selection]);
+
+  // The one count for the row: 400 ms after the last change; a newer change cancels the older answer.
+  const audienceKey = JSON.stringify(audience);
   useEffect(() => {
     let cancelled = false;
+    const waiting = !audience || ((selection?.type === "saved" || selection?.type === "list") && !selection.revision)
+      || (selection?.type === "person" && !isRecipientChosen(selection.recipient));
     const timer = setTimeout(() => {
-      if (audienceMode === "person" && !isRecipientChosen(selectedRecipient)) {
+      setEstimateError(false);
+      if (waiting) {
         setEstimate(null);
         setEstimating(false);
         return;
@@ -659,16 +719,47 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         })
         .catch((error) => {
           if (error?.name === "SessionExpiredError") onSessionExpired?.();
-          if (!cancelled) {
-            setEstimate(null);
-            const leads = leadsSendError(error);
-            if (leads) setLeadError(leads);
+          if (cancelled) return;
+          setEstimate(null);
+          if (error?.message === "audience_changed") {
+            void audienceChanged();
+            return;
           }
+          if (error?.message === "audience_not_found") {
+            setSelection(null);
+            setChips([]);
+            setAudienceNote("This draft's audience was archived. Pick another.");
+            return;
+          }
+          const leads = leadsSendError(error);
+          if (leads) setLeadError(leads);
+          else setEstimateError(true);
         })
         .finally(() => { if (!cancelled) setEstimating(false); });
-    }, 350);
+    }, 400);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [audience, audienceMode, callEdgeFunction, onSessionExpired, selectedRecipient]);
+    // audienceKey stands for `audience` (a new object each render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audienceKey, callEdgeFunction, estimateAttempt, onSessionExpired]);
+
+  // Someone changed the chosen play, audience or list: read it again, say so, count again, clear the tick.
+  async function audienceChanged() {
+    const data = await loadAudiences();
+    if (!data || !selection) return;
+    const pool = selection.type === "list" ? data.lists : data.audiences;
+    const fresh = (pool || []).find((item) => item.id === selection.id && !item.archived_at);
+    setCountTicked(false);
+    if (!fresh) {
+      setSelection(null);
+      setChips([]);
+      setAudienceNote("This draft's audience was archived. Pick another.");
+      return;
+    }
+    const who = fresh.updated_by_name || fresh.built_by_name || "Someone";
+    const when = formatRelativeTime(fresh.updated_at || fresh.built_at);
+    setAudienceNote(`${who} changed this ${selection.type === "list" ? "list" : fresh.kind === "play" ? "play" : "audience"} ${when}. Counts are updated.`);
+    setSelection({ ...selection, revision: fresh.revision, name: fresh.name });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -826,7 +917,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     if (candidateDocument.some((block) => block.type === "image" && !block.alt.trim())) return "Add alt text to every image or GIF";
     // #4383: a scheduled email's audience and time are fixed while its words are edited.
     if (editingCampaign) return null;
-    if (audienceMode === "person" && !isRecipientChosen(selectedRecipient)) return "Choose an eligible Mingla recipient";
+    if (!leadsMode && !selection) return "Choose an audience";
+    if (selection?.type === "person" && (!isRecipientChosen(selection.recipient) || selection.recipient.eligible === false)) return "This person can't get this email";
     if (scheduleMode === "later" && (!scheduledLocal || new Date(scheduledLocal).getTime() <= now)) return "Choose a future send time";
     if (!estimate || estimate.will_receive < 1) return "This audience has no eligible recipients";
     return null;
@@ -859,6 +951,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       await saveScheduledEdits(candidateDocument);
       return;
     }
+    setCountTicked(false);
     setReviewOpen(true);
   }
 
@@ -893,6 +986,9 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         document: documentValue,
         scheduledFor: scheduleMode === "later" ? new Date(scheduledLocal).toISOString() : null,
         timezone,
+        // #4959: the server checks both against its own list and its own count.
+        fromKey,
+        confirmedCount: tickNeeded ? Number(estimate?.will_receive) : undefined,
       });
       const campaign = result.campaign;
       addToast({
@@ -903,11 +999,11 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       setReviewOpen(false);
       setSubject("");
       setDocumentValue(defaultDocument());
-      setAudienceMode("segment");
       setLeadTarget(null);
-      setFilters(EMPTY_FILTERS);
-      setSelectedRecipient(null);
-      setRecipientQuery("");
+      setSelection(null);
+      setChips([]);
+      setAudienceNote(null);
+      setCountTicked(false);
       setScheduleMode("now");
       setScheduledLocal("");
       // #4255: a sent email leaves the shared drafts (when we may remove it).
@@ -922,16 +1018,148 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       }
     } catch (error) {
       if (error?.name === "SessionExpiredError") onSessionExpired?.();
-      else addToast({ variant: "error", title: "Campaign was not queued", description: leadsSendError(error)?.message || error.message });
+      else if (error?.message === "count_changed" || error?.message === "count_confirmation_required") {
+        // The count moved since review: count again, untick, say the new number.
+        setCountTicked(false);
+        try {
+          const fresh = await callEdgeFunction({ action: "estimate", audience });
+          setEstimate(fresh);
+          addToast({ variant: "error", title: `The count changed to ${Number(fresh?.will_receive || 0).toLocaleString()}. Check it and tick again.` });
+        } catch {
+          setEstimateAttempt((n) => n + 1);
+          addToast({ variant: "error", title: "The count changed. Check it and tick again." });
+        }
+      } else if (error?.message === "audience_changed") {
+        await audienceChanged();
+        addToast({ variant: "error", title: "This audience changed. Check the count and tick again." });
+      } else {
+        addToast({ variant: "error", title: "Campaign was not queued", description: leadsSendError(error)?.message || audienceErrorMessage(error) });
+      }
     } finally {
       setSending(false);
     }
   }
 
-  const audienceLabel = audienceSummary(audienceMode, filters, estimate, selectedRecipient, leadTarget);
-  const leadsMode = audienceMode === "leads" || audienceMode === "lead_reply";
-  const leftOut = exclusionReasons(estimate);
+  const tickNeeded = needsCountTick(selection, estimate?.will_receive);
   const byGroup = groupBreakdown(estimate);
+  const listNames = useMemo(() => Object.fromEntries((audiences?.lists || []).map((l) => [l.id, l.name])), [audiences]);
+  const chipNames = useMemo(() => ({
+    language: Object.fromEntries((metadata.languages || []).map((l) => [l.value, l.label])),
+    brand_id: Object.fromEntries((metadata.brands || []).map((b) => [b.value, b.label])),
+  }), [metadata]);
+  const selectedItem = useMemo(() => {
+    if (selection?.type === "saved") return (audiences?.audiences || []).find((a) => a.id === selection.id) || null;
+    if (selection?.type === "list") return (audiences?.lists || []).find((l) => l.id === selection.id) || null;
+    return null;
+  }, [audiences, selection]);
+  const selectionName = selection?.type === "everyone" ? "Everyone"
+    : selection?.type === "people" ? "People filter"
+      : selection?.name || selectedItem?.name || (selection ? "…" : "Choose audience");
+  const fixedChips = selection?.type === "saved"
+    ? definitionChips(selectedItem, { listNames, names: chipNames })
+    : selection?.type === "list" ? [{ key: "list", field: "List", value: selectedItem?.name || selection.name || "A list" }]
+      : selection?.type === "people" ? filterChips(selection.filter).map((c) => ({ key: c.key, field: c.label.split(": ")[0], value: c.label.split(": ").slice(1).join(": ") }))
+        : [];
+  let buttonCount = null;
+  if (selection?.type === "everyone") {
+    buttonCount = everyoneCount === null ? "…" : everyoneCount === undefined ? "—" : Number(everyoneCount).toLocaleString();
+  } else if (selection?.type === "saved" || selection?.type === "list") {
+    const counted = pickerCount(counts, selection.id);
+    buttonCount = counted !== null ? counted.toLocaleString() : estimating || !estimate ? "…" : Number(estimate.will_receive).toLocaleString();
+  }
+  const audienceLabel = leadsMode
+    ? audienceSummary(leadTarget.mode, {}, estimate, null, leadTarget)
+    : selection?.type === "person" ? (selection.recipient?.display_name || "One person")
+      : selection ? `${selectionName}${estimate ? ` (${Number(estimate.will_receive).toLocaleString()})` : ""}` : "Choose audience";
+  const personChip = selection?.type === "person" ? {
+    text: `To ${selection.recipient?.display_name || "this person"} · ${selection.recipient?.email || ""}`,
+    title: `${selection.recipient?.display_name || ""} ${selection.recipient?.email || ""}`,
+    exclusion: selection.recipient?.eligible === false ? selection.recipient.exclusion : null,
+  } : null;
+
+  function pickAudience(item) {
+    setPickerOpen(false);
+    setChips([]);
+    setAudienceNote(null);
+    setCountTicked(false);
+    if (item.type === "everyone") setSelection({ type: "everyone" });
+    else setSelection({ type: item.type, id: item.id, revision: item.item.revision, name: item.name, kind: item.kind });
+  }
+
+  async function pickerAction(action, item) {
+    setPickerOpen(false);
+    if (action === "edit" || action === "duplicate" || action === "history") {
+      setSheet({ kind: "play", mode: action, sheetKind: item.kind === "audience" ? "audience" : "play", item: item.item });
+    } else {
+      setConfirmAction({ action, item });
+    }
+  }
+
+  async function runConfirm() {
+    if (!confirmAction) return;
+    const { action, item } = confirmAction;
+    setConfirmBusy(true);
+    try {
+      if (action === "rebuild") {
+        const result = await rebuildList({ id: item.id, expectedRevision: item.item.revision });
+        addToast({ variant: "success", title: `Rebuilt: ${Number(result.matched).toLocaleString()} matched (+${result.added}, −${result.removed})` });
+      } else if (item.type === "list") {
+        await archiveList({ id: item.id, archived: true });
+        addToast({ variant: "success", title: "List archived" });
+      } else {
+        await archiveAudience({ id: item.id, expectedRevision: item.item.revision, archived: true });
+        addToast({ variant: "success", title: "Archived" });
+      }
+      if (selection?.id === item.id && action !== "rebuild") setSelection(null);
+      const data = await loadAudiences();
+      if (action === "rebuild" && selection?.id === item.id && data) {
+        const fresh = (data.lists || []).find((l) => l.id === item.id);
+        if (fresh) setSelection({ ...selection, revision: fresh.revision });
+      }
+      setConfirmAction(null);
+    } catch (error) {
+      addToast({ variant: "error", title: action === "rebuild" ? "Couldn't rebuild" : "Couldn't archive", description: audienceErrorMessage(error) });
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
+
+  async function restoreArchived(item) {
+    try {
+      if (item.type === "list") await archiveList({ id: item.id, archived: false });
+      else await archiveAudience({ id: item.id, expectedRevision: item.item.revision, archived: false });
+      addToast({ variant: "success", title: `Restored “${item.name}”` });
+      await loadAudiences();
+    } catch (error) {
+      addToast({ variant: "error", title: "Couldn't restore", description: audienceErrorMessage(error) });
+    }
+  }
+
+  // §5.7: move this browser's old saved groups to the team (admins). The key is forgotten only once every group saved.
+  async function moveGroupsToTeam() {
+    setMovingGroups(true);
+    let moved = 0;
+    try {
+      for (const group of legacyGroups) {
+        const payload = { kind: "audience", name: group.name, source: "migrate", definition: { v: 1, lists: [], exclude_lists: [], rules: [group.filter] } };
+        try {
+          await saveAudience({ payload });
+        } catch (error) {
+          if (!/name_taken/.test(`${error.code} ${error.message}`)) throw error;
+          await saveAudience({ payload: { ...payload, name: `${group.name.slice(0, 76)} (2)` } });
+        }
+        moved += 1;
+      }
+      clearLegacySavedGroups(browserStorage());
+      setLegacyGroups([]);
+      addToast({ variant: "success", title: `Moved ${moved} saved ${moved === 1 ? "group" : "groups"} to the team` });
+      await loadAudiences();
+    } catch (error) {
+      addToast({ variant: "error", title: "Couldn't move every group", description: `${moved} moved. ${audienceErrorMessage(error)}` });
+    } finally {
+      setMovingGroups(false);
+    }
+  }
 
   return (
     <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(340px,0.9fr)]">
@@ -998,47 +1226,28 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
             <p className="text-xs text-[var(--color-text-secondary)]">The audience was counted when this email was scheduled and stays the same. To change who gets it, cancel it and write a new email.</p>
           </div>
         ) : (
-        <div className="border-b border-[var(--gray-200)] px-4 py-4 sm:px-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">Audience</h2>
-              <p className="text-xs text-[var(--color-text-tertiary)]">Hosts are the default. Explorer, ticket-buyer, host-contact and Everyone sends always require an explicit choice and count review. People without a Mingla account only get marketing email if they agreed to it (a host's import counts as agreement).</p>
+        <div className="border-b border-[var(--gray-200)] px-4 py-3.5 sm:px-5" data-email-audience>
+          {isAdmin && legacyGroups.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100" role="status">
+              <span>This browser has {legacyGroups.length} saved {legacyGroups.length === 1 ? "group" : "groups"}. Move them to the team so everyone can use them.</span>
+              <span className="flex items-center gap-2">
+                <Button size="sm" onClick={() => void moveGroupsToTeam()} loading={movingGroups}>Move to team</Button>
+                <Button size="sm" variant="secondary" onClick={() => {
+                  try { globalThis.sessionStorage?.setItem("mingla_admin_groups_banner_hidden", "1"); } catch { /* no session storage */ }
+                  setLegacyGroups([]);
+                }}>Not now</Button>
+              </span>
             </div>
-            {leadsMode ? null : (
-            <div className="flex flex-wrap rounded-lg bg-[var(--gray-100)] p-1">
-              {AUDIENCE_PRESETS.map((preset) => {
-                const active = presetIsActive(preset, audienceMode, filters);
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      const next = choosePreset(preset, filters);
-                      setAudienceMode(next.audienceMode);
-                      if (next.filters !== filters) setFilters(next.filters);
-                      // #4226 Phase 2: plays open on a play, never on "everyone".
-                      if (preset.id === "plays" && !playId) choosePeopleFilter(ACTIVATION_PLAYS[0].filter, ACTIVATION_PLAYS[0].id);
-                    }}
-                    className={`rounded-md px-3 py-1.5 text-xs font-semibold ${active ? "bg-[var(--color-background-primary)] text-[var(--color-text-primary)] shadow-sm" : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"}`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-            )}
-          </div>
-
-          {leadsMode && (
-            <div className="flex flex-col gap-2" data-leads-audience={audienceMode}>
+          )}
+          {leadsMode ? (
+            <div className="flex flex-col gap-2" data-leads-audience={leadTarget.mode}>
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--gray-200)] bg-[var(--gray-50)] px-3 py-2.5 text-sm">
                 <span className="font-semibold text-[var(--color-text-primary)]">
-                  {audienceMode === "leads" ? `${estimate?.matched ?? "…"} leads from Leads` : `Reply to ${leadTarget?.name || "this lead"}`}
+                  {leadTarget.mode === "leads" ? `${estimate?.matched ?? "…"} leads from Leads` : `Reply to ${leadTarget?.name || "this lead"}`}
                 </span>
-                <button type="button" onClick={clearLeadAudience} className="text-xs font-semibold text-[var(--color-brand-700)] hover:underline">Change audience</button>
+                <button type="button" onClick={clearLeadAudience} className="whitespace-nowrap text-xs font-semibold text-[var(--color-brand-700)] hover:underline">Change audience</button>
               </div>
-              {audienceMode === "lead_reply" && (
+              {leadTarget.mode === "lead_reply" && (
                 <p className="text-xs text-[var(--color-text-secondary)]">One-to-one reply. It goes even without marketing consent; don't use it for promotions.</p>
               )}
               {leadError && (
@@ -1048,149 +1257,65 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
                 </p>
               )}
             </div>
-          )}
-
-          {isPeopleMode(audienceMode) && (
-            <PeopleAudiencePicker
-              mode={audienceMode}
-              filter={peopleFilter}
-              playId={playId}
-              onChoose={choosePeopleFilter}
-              onEditFilters={editPlayFilters}
-              onUseMessage={applyPlayMessage}
+          ) : (
+            <AudienceRow
+              selection={selection}
+              buttonLabel={selectionName}
+              buttonCount={buttonCount}
+              fixedChips={fixedChips}
+              chips={chips}
+              names={chipNames}
+              canAddFilters={selection?.type === "saved" || selection?.type === "list"}
+              estimate={estimate}
+              estimating={estimating}
+              estimateError={estimateError}
+              onRetry={() => setEstimateAttempt((n) => n + 1)}
+              onRemoveChip={(i) => { setCountTicked(false); setChips(chips.filter((_, j) => j !== i)); }}
+              onRemoveLastChip={() => { setCountTicked(false); setChips(chips.slice(0, -1)); }}
+              pickerOpen={pickerOpen}
+              setPickerOpen={setPickerOpen}
+              addOpen={addOpen}
+              setAddOpen={setAddOpen}
+              personChip={personChip}
+              onRemovePerson={() => { setSelection(null); setAudienceNote(null); }}
+              renderPicker={({ close, triggerId }) => (
+                <AudiencePicker
+                  data={audiences}
+                  loading={audiencesLoading}
+                  loadError={audiencesError}
+                  onRetry={() => void loadAudiences()}
+                  counts={counts}
+                  countsError={countsError}
+                  everyoneCount={everyoneCount}
+                  isAdmin={isAdmin}
+                  selectedId={selection?.id || (selection?.type === "everyone" ? "everyone" : null)}
+                  onPick={pickAudience}
+                  onAction={(action, item) => void pickerAction(action, item)}
+                  onFooter={(which) => {
+                    close();
+                    if (which === "new_play") setSheet({ kind: "play", mode: "new", sheetKind: "play", item: null });
+                    else setSheet({ kind: "list", listMode: which === "csv" ? "csv" : "paste" });
+                  }}
+                  onRestore={(item) => void restoreArchived(item)}
+                  onClose={close}
+                  triggerId={triggerId}
+                />
+              )}
+              renderAddFilter={({ close, triggerId }) => (
+                <AddFilterMenu
+                  facets={facets}
+                  languages={metadata.languages}
+                  usedKeys={chips.map((c) => c.key)}
+                  onPick={(chip) => { setCountTicked(false); setChips([...chips, chip]); close(); }}
+                  onClose={close}
+                  triggerId={triggerId}
+                />
+              )}
             />
           )}
-          {audienceMode === "everyone" && (
-            <div className="flex items-center gap-2 rounded-lg border border-[var(--gray-200)] bg-[var(--gray-50)] px-3 py-2.5 text-sm text-[var(--color-text-secondary)]">
-              <Users className="h-4 w-4 text-[var(--color-brand-500)]" />
-              Everyone on the People list: app users, people who didn't finish sign-up, ticket buyers and host contacts. Unsubscribed, suppressed, staff and test addresses, and people without an account who didn't agree to marketing, are always left out.
-            </div>
-          )}
-          {audienceMode === "person" && (
-            <div className="relative">
-              <label htmlFor="email-recipient-search" className="mb-1 block text-xs font-semibold text-[var(--color-text-secondary)]">Mingla recipient</label>
-              {selectedRecipient ? (
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--gray-300)] bg-[var(--gray-50)] px-3 py-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[var(--color-text-primary)]">{selectedRecipient.display_name}</p>
-                    <p className="truncate text-xs text-[var(--color-text-secondary)]">{selectedRecipient.email || selectedRecipient.exclusion} · {selectedRecipient.account_type} · {selectedRecipient.country}</p>
-                  </div>
-                  <button type="button" onClick={() => { setSelectedRecipient(null); setRecipientQuery(""); }} className="shrink-0 text-xs font-semibold text-[var(--color-brand-700)] hover:underline">Change</button>
-                </div>
-              ) : (
-                <>
-                  <input
-                    id="email-recipient-search"
-                    value={recipientQuery}
-                    onChange={(event) => setRecipientQuery(event.target.value)}
-                    placeholder="Search a Mingla member or ticket buyer by name or email"
-                    autoComplete="off"
-                    className="h-10 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]"
-                  />
-                  {(recipientSearching || recipientMatches.length > 0) && (
-                    <div className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-1 shadow-lg">
-                      {recipientSearching ? (
-                        <div className="flex items-center gap-2 px-3 py-3 text-xs text-[var(--color-text-secondary)]"><Spinner size="xs" /> Searching Mingla members…</div>
-                      ) : recipientMatches.map((person) => (
-                        <button
-                          key={person.profile_id || person.email}
-                          type="button"
-                          onClick={() => { setSelectedRecipient(person); setRecipientQuery(person.display_name); setRecipientMatches([]); }}
-                          disabled={!person.eligible}
-                          className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left hover:bg-[var(--gray-50)] disabled:cursor-not-allowed disabled:opacity-55"
-                        >
-                          <span className="min-w-0"><span className="block truncate text-sm font-medium text-[var(--color-text-primary)]">{person.display_name} <span className="font-normal text-[var(--color-text-tertiary)]">{person.username}</span></span><span className="block truncate text-xs text-[var(--color-text-secondary)]">{person.email || person.exclusion} · {person.account_type} · {person.country}</span></span>
-                          <span className={`shrink-0 text-[11px] font-semibold ${person.eligible ? "text-emerald-700" : "text-amber-700"}`}>{person.eligible ? "Eligible" : person.exclusion}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-          {audienceMode === "segment" && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-                <FilterSelect label="User type" value={filters.userType} onChange={(value) => setFilter("userType", value)}>
-                  <option value="all">All</option><option value="host">Hosts (incl. Both)</option><option value="explorer">Explorers (incl. Both)</option><option value="ticket_buyers">Ticket buyers</option><option value="host_contacts">Host contacts</option>
-                </FilterSelect>
-                <FilterSelect label="Source" value={filters.source} onChange={(value) => setFilter("source", value)}>
-                  <option value="all">All</option>
-                  {SOURCE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </FilterSelect>
-                <FilterSelect label="App status" value={filters.appStatus} onChange={(value) => setFilter("appStatus", value)}>
-                  <option value="all">All</option>
-                  {APP_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </FilterSelect>
-                <FilterSelect label="Event city" value={filters.city} onChange={(value) => setFilter("city", value)}>
-                  <option value="all">All cities</option>
-                  {metadata.cities.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </FilterSelect>
-                <FilterSelect label="Bought tickets" value={filters.boughtTickets} onChange={(value) => setFilter("boughtTickets", value)}>
-                  <option value="all">All</option><option value="yes">Yes</option><option value="no">No</option>
-                </FilterSelect>
-                <FilterSelect label="Brand bought from" value={filters.brandId} onChange={(value) => setFilter("brandId", value)}>
-                  <option value="all">All brands</option>
-                  {metadata.brands.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </FilterSelect>
-                <FilterSelect label="Country" value={filters.country} onChange={(value) => setFilter("country", value)}>
-                  <option value="all">All countries</option>
-                  {metadata.countries.map((option) => {
-                    const value = typeof option === "string" ? option : option.value;
-                    const label = typeof option === "string" ? option : option.label;
-                    return <option key={value} value={value}>{label}{label !== value ? ` (${value})` : ""}</option>;
-                  })}
-                </FilterSelect>
-                <FilterSelect label="Onboarding" value={filters.onboarding} onChange={(value) => setFilter("onboarding", value)}>
-                  <option value="all">All</option><option value="completed">Completed</option><option value="incomplete">Incomplete</option>
-                </FilterSelect>
-                <FilterSelect label="Account status" value={filters.accountStatus} onChange={(value) => setFilter("accountStatus", value)}>
-                  <option value="all">All</option><option value="active">Active</option><option value="inactive">Inactive</option>
-                </FilterSelect>
-                <FilterSelect label="Email status" value={filters.emailStatus} onChange={(value) => setFilter("emailStatus", value)}>
-                  <option value="all">All</option><option value="verified">Verified</option><option value="unverified">Unverified</option>
-                </FilterSelect>
-                <FilterSelect label="Language" value={filters.language} onChange={(value) => setFilter("language", value)}>
-                  <option value="all">All languages</option>
-                  {metadata.languages.map((option) => {
-                    const value = typeof option === "string" ? option : option.value;
-                    const label = typeof option === "string" ? option : option.label;
-                    return <option key={value} value={value}>{label}</option>;
-                  })}
-                </FilterSelect>
-                <FilterSelect label="Beta tester" value={filters.beta} onChange={(value) => setFilter("beta", value)}>
-                  <option value="all">All</option><option value="beta">Beta only</option><option value="non_beta">Not beta</option>
-                </FilterSelect>
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label htmlFor="email-joined-from" className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-tertiary)]">Joined from</label>
-                    <button type="button" onClick={() => setFilter("joinedFrom", "")} className={`text-[10px] font-semibold ${filters.joinedFrom ? "text-[var(--color-brand-700)] hover:underline" : "text-[var(--color-text-tertiary)]"}`}>All</button>
-                  </div>
-                  <CalendarInput id="email-joined-from" mode="date" value={filters.joinedFrom} onChange={(event) => setFilter("joinedFrom", event.target.value)} className="h-9 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-2 text-xs text-[var(--color-text-primary)]" />
-                </div>
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label htmlFor="email-joined-through" className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-tertiary)]">Joined through</label>
-                    <button type="button" onClick={() => setFilter("joinedTo", "")} className={`text-[10px] font-semibold ${filters.joinedTo ? "text-[var(--color-brand-700)] hover:underline" : "text-[var(--color-text-tertiary)]"}`}>All</button>
-                  </div>
-                  <CalendarInput id="email-joined-through" mode="date" value={filters.joinedTo} onChange={(event) => setFilter("joinedTo", event.target.value)} className="h-9 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-2 text-xs text-[var(--color-text-primary)]" />
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-3 text-xs">
-                <span className="text-[var(--color-text-secondary)]">Filters combine with AND.</span>
-                <button type="button" onClick={() => { setFilters(EMPTY_FILTERS); setAudienceMode("everyone"); }} className="font-semibold text-[var(--color-brand-600)] hover:underline">Clear all and send to everyone</button>
-              </div>
-            </div>
-          )}
-
-          <div className="mt-3 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--color-text-secondary)]" aria-live="polite">
-            {estimating ? <><Spinner size="xs" /> Counting eligible recipients…</> : estimate ? (
-              <><strong className="text-[var(--color-text-primary)]">{estimate.matched.toLocaleString()}</strong> matched · <strong className="text-[var(--color-text-primary)]">{estimate.will_receive.toLocaleString()}</strong> will receive{leftOut.map((reason) => <span key={reason.key}> · {reason.count.toLocaleString()} {reason.label}</span>)}</>
-            ) : <span>Recipient count appears here.</span>}
-          </div>
-          {!estimating && byGroup.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-text-tertiary)]" aria-label="Will receive, by group">
+          {audienceNote && <p className="mt-2 text-xs text-amber-700" role="status">{audienceNote}</p>}
+          {!leadsMode && !estimating && selection?.type === "everyone" && byGroup.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-text-tertiary)]" aria-label="Will receive, by group">
               {byGroup.map((group) => <span key={group.key}>{group.label}: <strong className="tabular-nums text-[var(--color-text-secondary)]">{group.count.toLocaleString()}</strong></span>)}
             </div>
           )}
@@ -1199,16 +1324,16 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
         )}
 
         <div className="space-y-4 p-4 sm:p-5">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg border border-[var(--gray-200)] bg-[var(--gray-50)] px-3 py-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-tertiary)]">From</p>
-              <p className="mt-0.5 text-sm font-medium text-[var(--color-text-primary)]">{ADMIN_EMAIL_FROM_LABEL}</p>
-            </div>
-            <div className="rounded-lg border border-[var(--gray-200)] bg-[var(--gray-50)] px-3 py-2.5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-tertiary)]">Replies</p>
-              <p className="mt-0.5 text-sm font-medium text-[var(--color-text-primary)]">{ADMIN_EMAIL_REPLY_TO}</p>
-            </div>
-          </div>
+          {/* #4959 §8.6: the From choice; a scheduled email being edited keeps the sender it was scheduled with. */}
+          {!editingCampaign && (
+            <FromSelect
+              callEdgeFunction={callEdgeFunction}
+              value={fromKey}
+              onChange={setFromKey}
+              onOption={setFromOption}
+              onSessionExpired={onSessionExpired}
+            />
+          )}
 
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -1489,17 +1614,87 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Duplicate email</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{estimate?.duplicate.toLocaleString()}</p></div>
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Didn't agree to marketing</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.no_consent || 0).toLocaleString()}</p></div>
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Staff and test</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.internal || 0).toLocaleString()}</p></div>
+              <div><p className="text-xs text-[var(--color-text-tertiary)]">Reached the goal</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.goal_reached || 0).toLocaleString()}</p></div>
+              {listRowLines(estimate).map((line) => (
+                <div key={line.key}><p className="text-xs text-[var(--color-text-tertiary)]">{line.label} (never sent)</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{line.count.toLocaleString()}</p></div>
+              ))}
               <div className="col-span-2 sm:col-span-3"><p className="text-xs text-[var(--color-text-tertiary)]">Audience</p><p className="mt-1 font-medium text-[var(--color-text-primary)]">{audienceLabel}</p></div>
               <div className="col-span-2 sm:col-span-3"><p className="text-xs text-[var(--color-text-tertiary)]">When</p><p className="mt-1 font-medium text-[var(--color-text-primary)]">{scheduleMode === "later" ? `${new Date(scheduledLocal).toLocaleString()} (${timezone})` : "As soon as the delivery worker claims it"}</p></div>
             </div>
-            <div><p className="text-xs text-[var(--color-text-tertiary)]">From</p><p className="font-medium">{ADMIN_EMAIL_FROM_LABEL} · replies to {ADMIN_EMAIL_REPLY_TO}</p></div>
+            <div><p className="text-xs text-[var(--color-text-tertiary)]">From</p><p className="font-medium">{fromOption ? `${fromOption.from_name} <${fromOption.from_email}>` : `${ADMIN_EMAIL_SENDER.name} <${ADMIN_EMAIL_SENDER.address}>`} · replies to {fromOption?.reply_to || "noreply@usemingla.com"}</p></div>
             <div><p className="text-xs text-[var(--color-text-tertiary)]">Subject</p><p className="font-medium">{subject}</p></div>
+            {audienceNote && <p className="text-xs text-amber-700" role="status">{audienceNote}</p>}
+            {/* #4959 (Seth decision 2): Everyone, or over 1,000 people, needs the exact count ticked; the server checks it. */}
+            {tickNeeded && (
+              <label className="flex items-start gap-2.5 text-sm text-[var(--color-text-primary)]" data-count-tick>
+                <input type="checkbox" className="mt-0.5 h-[18px] w-[18px]" checked={countTicked} onChange={(e) => setCountTicked(e.target.checked)} />
+                <span>I checked the count: send to <b>{Number(estimate?.will_receive || 0).toLocaleString()}</b> people.</span>
+              </label>
+            )}
             <p className="text-xs text-[var(--color-text-secondary)]">Every matching recipient is snapshotted before delivery. The worker retries temporary failures without creating duplicate provider sends.</p>
           </div>
         </ModalBody>
         <ModalFooter>
           <Button variant="secondary" onClick={() => setReviewOpen(false)} disabled={sending}>Go back</Button>
-          <Button icon={scheduleMode === "later" ? CalendarClock : Send} onClick={confirmCampaign} loading={sending}>{scheduleMode === "later" ? "Schedule email" : "Queue email"}</Button>
+          <Button icon={scheduleMode === "later" ? CalendarClock : Send} onClick={confirmCampaign} loading={sending} disabled={tickNeeded && !countTicked}>{scheduleMode === "later" ? "Schedule email" : "Queue email"}</Button>
+        </ModalFooter>
+      </Modal>
+
+      {/* #4959 §8.4, §8.5: the play / audience sheet and the list sheet. */}
+      {sheet?.kind === "play" && <PlaySheet
+        open
+        mode={sheet?.mode || "new"}
+        kind={sheet?.sheetKind || "play"}
+        item={sheet?.item || null}
+        data={audiences}
+        callEdgeFunction={callEdgeFunction}
+        facets={facets}
+        languages={metadata.languages}
+        onClose={() => setSheet(null)}
+        onChanged={(theirs) => setSheet((current) => (current ? { ...current, item: theirs } : current))}
+        onSaved={async (row, { restored } = {}) => {
+          setSheet(null);
+          addToast({ variant: "success", title: restored ? "Restored as a new revision" : row.kind === "play" ? "Play saved" : "Audience saved" });
+          await loadAudiences();
+          loadCounts();
+          setCountTicked(false);
+          setChips([]);
+          setAudienceNote(null);
+          setSelection({ type: "saved", id: row.id, revision: row.revision, name: row.name, kind: row.kind });
+        }}
+      />}
+      {sheet?.kind === "list" && <ListSheet
+        open
+        mode={sheet?.listMode || "paste"}
+        onClose={() => setSheet(null)}
+        onSaved={async (list) => {
+          setSheet(null);
+          addToast({ variant: "success", title: `List saved: ${Number(list?.matched || 0).toLocaleString()} matched` });
+          await loadAudiences();
+          setCountTicked(false);
+          setChips([]);
+          setAudienceNote(null);
+          if (list?.id) setSelection({ type: "list", id: list.id, revision: list.revision, name: list.name, kind: "list" });
+        }}
+      />}
+      <Modal
+        open={confirmAction !== null}
+        onClose={() => !confirmBusy && setConfirmAction(null)}
+        title={confirmAction?.action === "rebuild" ? "Rebuild list" : "Archive"}
+        size="sm"
+      >
+        <ModalBody>
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            {confirmAction?.action === "rebuild"
+              ? `Rebuild “${confirmAction?.item.name}”? It re-matches the same rows against People today. Emails already sent are not affected.`
+              : `Archive “${confirmAction?.item.name}”? It leaves the picker. You can restore it from Archived.`}
+          </p>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="secondary" onClick={() => setConfirmAction(null)} disabled={confirmBusy}>Cancel</Button>
+          <Button variant={confirmAction?.action === "rebuild" ? "primary" : "danger"} onClick={() => void runConfirm()} loading={confirmBusy}>
+            {confirmAction?.action === "rebuild" ? "Rebuild" : "Archive"}
+          </Button>
         </ModalFooter>
       </Modal>
     </div>

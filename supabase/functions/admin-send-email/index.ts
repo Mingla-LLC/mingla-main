@@ -28,6 +28,7 @@ import {
   fallbackPersonalization,
   legacyBodyDocument,
   normalizeAudience,
+  normalizeAudienceFilter,
   normalizedValidEmail,
   personalizeDocument,
   maskEmail,
@@ -475,7 +476,7 @@ async function listRowStats(
  * #4959 §6.3 — the picker's numbers: { "<id>": { matched, goal_reached } } for every live audience and list, in
  * one admin_audience_match_counts call (one read of People).
  */
-export async function audienceCounts(supabase: ServiceClient) {
+export async function audienceCounts(supabase: ServiceClient, draft?: unknown) {
   const [audiencesRead, listsRead] = await Promise.all([
     supabase.from("admin_audiences").select("id,definition,goal").is("archived_at", null),
     supabase.from("admin_audience_lists").select("id,revision").is("archived_at", null),
@@ -499,6 +500,10 @@ export async function audienceCounts(supabase: ServiceClient) {
     if (!def.lists.length && !def.rules.length) continue;
     defs[row.id] = def;
   }
+  // #4959 §8.4: the play sheet's live line counts the definition being edited (key "draft"). Its filters are
+  // checked like any audience's; its lists are read at their current revisions.
+  const draftDef = draftDefinition(draft, lists);
+  if (draftDef) defs.draft = draftDef;
   const keys = Object.keys(defs);
   const counts: Record<string, { matched: number; goal_reached: number }> = {};
   for (let i = 0; i < keys.length; i += 80) {
@@ -508,6 +513,22 @@ export async function audienceCounts(supabase: ServiceClient) {
     Object.assign(counts, (data ?? {}) as typeof counts);
   }
   return { counts };
+}
+
+/** The sheet's unsaved { definition, goal } as an expanded definition, or null when it has nothing in it. */
+export function draftDefinition(draft: unknown, liveLists: Map<string, number>): ExpandedAudience | null {
+  if (!draft || typeof draft !== "object" || Array.isArray(draft)) return null;
+  const raw = draft as { definition?: { lists?: unknown; exclude_lists?: unknown; rules?: unknown }; goal?: unknown };
+  const ids = (value: unknown) =>
+    (Array.isArray(value) ? value : []).slice(0, 20).map((id) => String(id).toLowerCase()).filter((id) => liveLists.has(id));
+  const rawRules = Array.isArray(raw.definition?.rules) ? raw.definition?.rules as unknown[] : [];
+  if (rawRules.length > 5) throw new Error("audience_definition_invalid:rules");
+  const rules = rawRules.map(normalizeAudienceFilter).filter((rule) => Object.keys(rule).length > 0);
+  const goal = raw.goal && typeof raw.goal === "object" ? normalizeAudienceFilter(raw.goal) : {};
+  const lists = ids(raw.definition?.lists).map((id) => ({ id, revision: liveLists.get(id) as number }));
+  const excludeLists = ids(raw.definition?.exclude_lists).map((id) => ({ id, revision: liveLists.get(id) as number }));
+  if (!lists.length && !rules.length) return null;
+  return { lists, exclude_lists: excludeLists, rules, goal: Object.keys(goal).length ? goal : null };
 }
 
 // ─── #4959: sender choice ───────────────────────────────────────────────────
@@ -2501,7 +2522,7 @@ export async function handler(req: Request) {
 
     // #4959: the picker's counts, and who this person may send from.
     if (action === "audience_counts") {
-      return jsonResponse(await audienceCounts(supabase));
+      return jsonResponse(await audienceCounts(supabase, body.draft));
     }
     if (action === "from_options") {
       const options = await loadSenderOptions(userSupabase, user.email ?? null);

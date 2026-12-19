@@ -34,6 +34,7 @@ const {
   campaignGoal,
   campaignSender,
   createCampaign,
+  draftDefinition,
   errorStatus,
   estimateAudience,
   expandAudience,
@@ -569,4 +570,16 @@ Deno.test("T-E10b the detail page names the audience and its revision and counts
   assertEquals(detail.campaign.reply_to, "info@usemingla.com");
   assertEquals(detail.counts.goal_reached, 1);
   assertEquals(detail.counts.unsubscribed, 1);
+});
+
+Deno.test("T-E3c the play sheet's live line counts an unsaved definition with its lists at their current revisions", () => {
+  const live = new Map([[LIST, 2]]);
+  assertEquals(
+    draftDefinition({ definition: { lists: [LIST, LIST2], exclude_lists: [], rules: [{ track: "signing_up", stopped_at: "otp" }] }, goal: { signed_up: "yes" } }, live),
+    { lists: [{ id: LIST, revision: 2 }], exclude_lists: [], rules: [{ track: "signing_up", stopped_at: "otp" }], goal: { signed_up: "yes" } },
+  );
+  assertEquals(draftDefinition({ definition: { rules: [] } }, live), null, "nothing in it: no count");
+  assertEquals(draftDefinition(null, live), null);
+  assertThrows(() => draftDefinition({ definition: { rules: [{ colour: "red" }] } }, live), Error, "audience_filter_invalid:colour");
+  assertThrows(() => draftDefinition({ definition: { rules: Array(6).fill({ track: "hosts" }) } }, live), Error, "audience_definition_invalid:rules");
 });

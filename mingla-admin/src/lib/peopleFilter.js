@@ -278,33 +278,6 @@ export function sameFilter(a, b) {
   return kx.length === Object.keys(y).length && kx.every((k) => x[k] === y[k]);
 }
 
-/**
- * The play (or saved group) the current filter is. The chosen id wins when its
- * filter is still the current one; otherwise the first play with this exact
- * filter; otherwise none. So the highlighted card, the suggested message and
- * the starting point always belong to the audience that is really selected.
- */
-export function playForFilter(plays, filter, playId = null) {
-  const list = Array.isArray(plays) ? plays : [];
-  const chosen = playId ? list.find((p) => p.id === playId) : null;
-  if (chosen && sameFilter(chosen.filter, filter)) return chosen;
-  return list.find((p) => sameFilter(p.filter, filter)) || null;
-}
-
-/**
- * What "Use as a starting point" puts in the draft: the group's own name as the
- * subject and its own message as the body. A subject or body the person wrote
- * is kept; one this button filled in for a previous group is replaced.
- */
-export function startingPoint(play, { subject = "", bodyText = "", lastAutoSubject = "", lastAutoBody = "" } = {}) {
-  const subjectFree = !String(subject).trim() || subject === lastAutoSubject;
-  const bodyFree = !String(bodyText).trim() || bodyText === lastAutoBody;
-  return {
-    subject: subjectFree ? play.name : null,
-    message: bodyFree && play.message ? play.message : null,
-  };
-}
-
 /** Strip buttons from facets, in the tab's order, zeros kept visible but inert. */
 export function stripOptions(tab, facets, counts) {
   if (!tab.strip) return [];
@@ -449,8 +422,9 @@ export function explorerLadder(stage) {
 }
 
 // ── Activation plays (spec D8 + D10) ────────────────────────────────────────
-// Each play is a saved People filter. Email counts it with the same function
-// People uses; "Edit filters" opens it in the builder.
+// #4959: the ten plays now live in the database (admin_audiences, seeded built-in by migration 20290301004959,
+// editable by admins). This list stays only as the record the seed was copied from; a test keeps the two equal.
+// Nothing in the app reads it.
 export const ACTIVATION_PLAYS = Object.freeze([
   Object.freeze({ id: "stuck", group: "Explorers", name: "Stuck in sign-up", who: "Made an account but stopped during onboarding.", goal: "Onboarded",
     filter: Object.freeze({ track: "signing_up" }),
@@ -483,8 +457,6 @@ export const ACTIVATION_PLAYS = Object.freeze([
     filter: Object.freeze({ track: "no_account_contacts" }),
     message: "Here's what's coming up from hosts in your city. Grab a spot before it sells out." }),
 ]);
-
-export const PLAY_GROUPS = Object.freeze(["Explorers", "Hosts", "No Mingla account yet"]);
 
 /** The audience admin-send-email receives for a People filter. */
 export function peopleAudience(filter) {
@@ -544,38 +516,30 @@ export function peopleHrefFor(filter) {
   return `#/people?tab=${tab.id}&f=${encodeFilter(clean)}`;
 }
 
-// ── Saved groups ────────────────────────────────────────────────────────────
-// [TRANSITIONAL] Saved groups live in this browser (localStorage) until a
-// server table for saved audiences exists — exit: a shared, audited
-// admin_email_saved_groups table read by Email. No server storage for
-// audiences exists today (email_templates holds message bodies only).
-export const SAVED_GROUPS_KEY = "mingla_admin_people_groups_v1";
+// ── Saved groups (moved to the team, #4959 §5.7) ────────────────────────────
+// Before #4959 a saved group lived in one browser (localStorage). The composer offers a full admin a one-time
+// "Move to team" that saves each as a shared audience and then forgets the key. This is the only reader left.
+export const LEGACY_SAVED_GROUPS_KEY = "mingla_admin_people_groups_v1";
 
-export function readSavedGroups(storage) {
+/** The groups this browser still holds: [{ name, filter }]. Broken or missing storage reads as none. */
+export function readLegacySavedGroups(storage) {
   try {
-    const raw = storage?.getItem(SAVED_GROUPS_KEY);
+    const raw = storage?.getItem(LEGACY_SAVED_GROUPS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
-      ? parsed.filter((g) => g && typeof g.id === "string" && typeof g.name === "string").map((g) => ({
-        id: g.id, name: g.name, who: String(g.who || ""), filter: cleanFilter(g.filter), group: "Your saved groups", goal: "Your call", message: "",
-      }))
+      ? parsed.filter((g) => g && typeof g.name === "string" && Object.keys(cleanFilter(g.filter)).length)
+        .map((g) => ({ name: g.name.trim().slice(0, 80) || "Saved group", filter: cleanFilter(g.filter) }))
       : [];
   } catch {
     return [];
   }
 }
 
-/** Save a group; returns the new list. Throws when the browser refuses. */
-export function saveGroup(storage, groups, { name, filter }) {
-  const clean = cleanFilter(filter);
-  if (!Object.keys(clean).length) throw new Error("Add at least one filter before saving a group.");
-  const entry = {
-    id: `saved-${Date.now().toString(36)}`,
-    name: String(name || "").trim() || `Saved group ${groups.length + 1}`,
-    who: filterChips(clean).map((c) => c.label).join(" · "),
-    filter: clean,
-  };
-  const next = [...groups, { ...entry, group: "Your saved groups", goal: "Your call", message: "" }];
-  storage.setItem(SAVED_GROUPS_KEY, JSON.stringify(next.map(({ id, name: n, who, filter: f }) => ({ id, name: n, who, filter: f }))));
-  return next;
+/** Forget the browser's groups (only after every one was saved to the team). */
+export function clearLegacySavedGroups(storage) {
+  try {
+    storage?.removeItem(LEGACY_SAVED_GROUPS_KEY);
+  } catch {
+    // Storage can be unavailable (private window); nothing to remove then.
+  }
 }
