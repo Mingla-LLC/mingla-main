@@ -1,0 +1,168 @@
+// MINGLA-INVARIANT: I-4969-SHEET-HANDOFF | issue #4969 | the share sheet is ONE native window from the first frame, a fixed small height, with the link the screen already has live on frame one
+/**
+ * #4969 Items 2 + 5 — Host Share: no freeze, compact and instant.
+ *
+ *   S1  a suspending body renders inside exactly ONE Sheet, during suspense and after
+ *   S2  the Sheet height is the same fixed pixel snap before, during and after prepare, and after a failure;
+ *       only the QR changes it
+ *   S3  the Sheet stays mounted (visible=false) when closed, so it gets its dismiss and onDismissed
+ *   S4  frame one: Copy and Share are enabled on the `url` prop before the short link exists
+ *   S5  the short link swaps in place when prepare returns; Copy then copies the short link
+ *   S6  reopening the same item: short link on the first frame, prepare called once
+ *
+ * FAILS ON REVERT: the old shell rendered a placeholder Sheet as the Suspense fallback (two Sheets), an
+ * `onLayout` re-snap (0.55 -> fitted) and held Share until a readiness round trip came back.
+ */
+/* eslint-disable @typescript-eslint/no-require-imports, import/first */
+import React from 'react';
+import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const PREPARED = {
+  shortCode: 'Aa0Bb1Cc2Dd3Ee4F',
+  version: 1,
+  url: 'https://usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F',
+  shortShareUrl: 'https://usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F',
+  canonicalShareUrl: null,
+  message: 'Yonder',
+  shareMessage: 'Yonder\n\nhttps://usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F',
+  destination: null,
+  s4Url: null,
+  title: 'Yonder Coffee',
+  media: null,
+  facts: { kind: 'place', status: null },
+};
+let resolvePrepare: ((value: typeof PREPARED) => void) | null = null;
+let failPrepare: ((reason: unknown) => void) | null = null;
+const prepareBusinessContentShare = jest.fn(() => new Promise<typeof PREPARED>((resolve, reject) => { resolvePrepare = resolve; failPrepare = reject; }));
+const sharePublicUrl = jest.fn(async () => undefined);
+const copyPublicUrl = jest.fn(async () => undefined);
+
+jest.mock('../../../services/contentShareAdapter', () => ({
+  prepareBusinessContentShare: (...args: unknown[]) => (prepareBusinessContentShare as (...a: unknown[]) => unknown)(...args),
+  trackBusinessShareEvent: () => undefined,
+  selectCompactPreviewFacts: () => [],
+  shareKindLabel: () => 'Place',
+  statusLabel: () => '',
+  adoptBusinessShareVersion: (value: unknown) => value,
+  checkContentShareReadinessDetailed: async () => ({ state: 'ready', version: null }),
+}));
+jest.mock('../../../utils/sharePublicUrl', () => ({
+  sharePublicUrl: (...args: unknown[]) => (sharePublicUrl as (...a: unknown[]) => unknown)(...args),
+  copyPublicUrl: (...args: unknown[]) => (copyPublicUrl as (...a: unknown[]) => unknown)(...args),
+}));
+jest.mock('../useShareNetworkState', () => ({ useShareNetworkState: () => true }), { virtual: true });
+jest.mock('../Sheet', () => ({
+  Sheet: (props: { children: React.ReactNode }): React.ReactElement => React.createElement('Sheet', props, props.children),
+}));
+
+type Node = { type: unknown; props: Record<string, unknown>; children: Array<Node | string>; findAll: (p: (n: Node) => boolean) => Node[] };
+type Tree = { root: Node; unmount: () => void };
+const TestRenderer = require('react-test-renderer') as {
+  create: (element: React.ReactElement) => Tree;
+  act: (callback: () => Promise<void> | void) => Promise<void>;
+};
+const { SHARE_SHEET_HEIGHT, SHARE_QR_EXTRA } = require('../shareSheetLayout') as typeof import('../shareSheetLayout');
+const { clearPreparedShares } = require('../shareSessionCache') as typeof import('../shareSessionCache');
+const { ShareBody } = require('../ShareModalContent') as typeof import('../ShareModalContent');
+const { ShareModal } = require('../ShareModal') as typeof import('../ShareModal');
+
+const flush = async (): Promise<void> => {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await Promise.resolve();
+};
+const textOf = (n: Node | string): string => (typeof n === 'string' ? n : n.children.map(textOf).join(''));
+const base = { onClose: () => undefined, url: 'https://host.usemingla.com/b/yonder', title: 'Yonder Coffee', contentKind: 'place' as const };
+
+let tree: Tree | undefined;
+beforeEach(() => {
+  clearPreparedShares();
+  prepareBusinessContentShare.mockClear();
+  sharePublicUrl.mockClear();
+  copyPublicUrl.mockClear();
+  resolvePrepare = null;
+  failPrepare = null;
+});
+afterEach(async () => {
+  if (tree) await TestRenderer.act(() => { tree?.unmount(); });
+  tree = undefined;
+});
+
+const sheets = (): Node[] => tree!.root.findAll((n) => n.type === 'Sheet');
+const button = (label: string): Node => tree!.root.findAll((n) => n.type === 'Pressable' && n.props.accessibilityLabel === label)[0];
+const allText = (): string => textOf(tree!.root as unknown as Node);
+
+test('S1 + S2 one Sheet and one fixed height through suspense, loading, ready and failure', async () => {
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true }));
+    // The lazy body is still suspended: the one Sheet is already up, with its footprint.
+    expect(sheets()).toHaveLength(1);
+    expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT);
+    await flush();
+  });
+  expect(sheets()).toHaveLength(1);
+  expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT);
+  await TestRenderer.act(async () => { resolvePrepare?.(PREPARED); await flush(); });
+  expect(sheets()).toHaveLength(1);
+  expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT);
+  // Only the QR changes the height.
+  await TestRenderer.act(async () => { (button('Show QR').props.onPress as () => void)(); await flush(); });
+  expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT + SHARE_QR_EXTRA);
+});
+
+test('S2 a failed prepare does not change the height', async () => {
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true }));
+    await flush();
+  });
+  await TestRenderer.act(async () => { failPrepare?.(Object.assign(new Error('x'), { reason: 'network' })); await flush(); });
+  expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_HEIGHT);
+  expect(allText()).toContain("Couldn't make a short link. Sharing the full link.");
+  expect(button('Copy link').props.disabled).toBe(false);
+});
+
+test('S3 the Sheet stays mounted when closed', async () => {
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: false }));
+    await flush();
+  });
+  expect(sheets()).toHaveLength(1);
+  expect(sheets()[0].props.visible).toBe(false);
+  expect(prepareBusinessContentShare).not.toHaveBeenCalled();
+});
+
+test('S4 + S5 Copy works on frame one with the full link, then with the short link', async () => {
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareBody, { ...base, visible: true }));
+    await flush();
+  });
+  expect(button('Copy link').props.disabled).toBe(false);
+  expect(button('Share elsewhere')?.props.disabled ?? false).toBe(false);
+  expect(allText()).toContain('host.usemingla.com/b/yonder');
+  expect(allText()).toContain('Making a short link');
+  await TestRenderer.act(async () => { await (button('Copy link').props.onPress as () => Promise<void>)(); await flush(); });
+  expect(copyPublicUrl).toHaveBeenLastCalledWith('https://host.usemingla.com/b/yonder');
+  await TestRenderer.act(async () => { resolvePrepare?.(PREPARED); await flush(); });
+  expect(allText()).toContain('usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F');
+  expect(allText()).toContain('Short link ready');
+  await TestRenderer.act(async () => { await (button('Copy link').props.onPress as () => Promise<void>)(); await flush(); });
+  expect(copyPublicUrl).toHaveBeenLastCalledWith(PREPARED.url);
+});
+
+test('S6 reopening the same item shows the short link on the first frame with no second prepare', async () => {
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareBody, { ...base, visible: true }));
+    await flush();
+  });
+  await TestRenderer.act(async () => { resolvePrepare?.(PREPARED); await flush(); });
+  await TestRenderer.act(() => { tree?.unmount(); });
+  let secondFrameText = '';
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareBody, { ...base, visible: true }));
+    secondFrameText = allText();
+    await flush();
+  });
+  expect(secondFrameText).toContain('usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F');
+  expect(prepareBusinessContentShare).toHaveBeenCalledTimes(1);
+});

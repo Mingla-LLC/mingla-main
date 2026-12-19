@@ -68,6 +68,7 @@ import { shrinkBrandGroupPickedFile } from "../messages/brandGroupImageShrink";
 import { BrandGroupBubbleGestures } from "../messages/BrandGroupBubbleGestures";
 import { BRAND_GROUP_REACTION_EMOJI } from "../../utils/brandGroupReactions";
 import { guestTypingLine, useGuestChatTyping } from "../../hooks/useGuestChatTyping";
+import { useSheetHandoff } from "../ui/useSheetHandoff";
 import { GuestChatGifSheet } from "./GuestChatGifSheet";
 import {
   activeMentionQuery,
@@ -193,8 +194,9 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   const [reactions, setReactions] = useState<Map<string, GuestChatReaction[]>>(new Map());
   const [reactionsNonce, setReactionsNonce] = useState(0);
   const [mentions, setMentions] = useState<GuestMention[]>([]);
-  const [attachOpen, setAttachOpen] = useState(false);
-  const [gifOpen, setGifOpen] = useState(false);
+  // #4969: close-then-open goes through the sheet's own onDismissed (iOS shows one native window at a time).
+  const attach = useSheetHandoff();
+  const gifSheet = useSheetHandoff();
   const [mediaSending, setMediaSending] = useState(0);
   const [seenBy, setSeenBy] = useState<number | null>(null);
   // #4420: Jump to latest (the inverted list's newest end is offset 0).
@@ -376,7 +378,6 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   };
 
   const pickFrom = async (source: "photos" | "camera"): Promise<void> => {
-    setAttachOpen(false);
     try {
       const picked = await pickBrandGroupFiles(source, 10, {});
       if (picked.length > 0) await sendMediaFiles(picked);
@@ -620,7 +621,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add a photo, video or GIF"
-              onPress={() => setAttachOpen(true)}
+              onPress={attach.open}
               disabled={conversationId === null}
               style={styles.attach}
               testID="brand-guests-attach"
@@ -921,14 +922,14 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
 
   const attachSheet = (
     <>
-      <Sheet visible={attachOpen} onClose={() => setAttachOpen(false)} snapPoint="half" testID="brand-guests-attach-sheet">
+      <Sheet {...attach.sheetProps} snapPoint="half" testID="brand-guests-attach-sheet">
         <View style={styles.sheetBody}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Photos and videos" style={styles.sheetRow} onPress={() => void pickFrom("photos")} testID="brand-guests-attach-photos">
+          <Pressable accessibilityRole="button" accessibilityLabel="Photos and videos" style={styles.sheetRow} onPress={() => attach.closeThen(() => void pickFrom("photos"))} testID="brand-guests-attach-photos">
             <Icon name="grid" size={20} color={color.text1} />
             <Text style={styles.sheetRowText}>Photos</Text>
           </Pressable>
           {Platform.OS !== "web" ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Camera" style={styles.sheetRow} onPress={() => void pickFrom("camera")} testID="brand-guests-attach-camera">
+            <Pressable accessibilityRole="button" accessibilityLabel="Camera" style={styles.sheetRow} onPress={() => attach.closeThen(() => void pickFrom("camera"))} testID="brand-guests-attach-camera">
               <Icon name="scan" size={20} color={color.text1} />
               <Text style={styles.sheetRowText}>Camera</Text>
             </Pressable>
@@ -937,10 +938,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
             accessibilityRole="button"
             accessibilityLabel="GIF"
             style={styles.sheetRow}
-            onPress={() => {
-              setAttachOpen(false);
-              setGifOpen(true);
-            }}
+            onPress={() => attach.closeThen(gifSheet.open)}
             testID="brand-guests-attach-gif"
           >
             <Icon name="sparkle" size={20} color={color.text1} />
@@ -949,13 +947,14 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         </View>
       </Sheet>
       <GuestChatGifSheet
-        visible={gifOpen}
-        onClose={() => setGifOpen(false)}
+        {...gifSheet.sheetProps}
         onPick={(gif) => {
-          setGifOpen(false);
-          void giphyGifAsPickedFile(gif.mediaUrl, gif.id)
-            .then((file) => sendMediaFiles([file]))
-            .catch((err: unknown) => showAlert("Couldn't send that GIF", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." })));
+          // The Broadcast confirm is a native alert: it must wait for the GIF sheet to be gone.
+          gifSheet.closeThen(() => {
+            void giphyGifAsPickedFile(gif.mediaUrl, gif.id)
+              .then((file) => sendMediaFiles([file]))
+              .catch((err: unknown) => showAlert("Couldn't send that GIF", describeUserFacingError(err, { screen: "group_chat_panel", fallback: "Try again." })));
+          });
         }}
       />
     </>

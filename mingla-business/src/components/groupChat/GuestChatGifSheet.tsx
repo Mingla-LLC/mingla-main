@@ -13,10 +13,13 @@ import { Sheet } from "../ui/Sheet";
 export function GuestChatGifSheet({
   visible,
   onClose,
+  onDismissed,
   onPick,
 }: {
   visible: boolean;
   onClose: () => void;
+  /** #4969: fires once the sheet has really gone (see useSheetHandoff). */
+  onDismissed?: () => void;
   onPick: (gif: GiphyCoverSearchResult) => void;
 }): React.ReactElement {
   const [query, setQuery] = useState("");
@@ -39,7 +42,7 @@ export function GuestChatGifSheet({
   };
 
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint="full" testID="brand-guests-gif-sheet">
+    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} snapPoint="full" testID="brand-guests-gif-sheet">
       <View style={styles.body}>
         <Text style={styles.title}>GIFs</Text>
         <View style={styles.searchRow}>

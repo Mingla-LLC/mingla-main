@@ -49,6 +49,8 @@ import { TopBar } from "../../src/components/ui/TopBar";
 import { LazyPushOffBanner } from "../../src/components/notifications/LazyPushOffBanner";
 // RecentRow is Home's rendering boundary for Recent covers and owns the shared
 // video-capable EventCoverMedia presentation; Home must not reimplement it.
+import { RECENT_TILE_HEIGHT } from "../../src/constants/desktopLayout";
+import { useHubGridColumns } from "../../src/hooks/useHubGridColumns";
 import { RecentRow } from "../../src/components/home/RecentRow";
 import { RecentFullScreen } from "../../src/components/home/RecentFullScreen";
 import { RecentStatePanel } from "../../src/components/home/RecentStatePanel";
@@ -247,6 +249,8 @@ export default function HomeTab(): React.ReactElement {
   const router = useRouter();
   const params = useLocalSearchParams<{ recent?: string; toast?: string }>();
   const { isWideDesktop } = useResponsiveLayout();
+  // #4969: Recent uses the Hub's column rule (min 320 px per tile, max 4), not a fixed 25%.
+  const recentGrid = useHubGridColumns();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const currentBrand = useCurrentBrand();
@@ -1108,16 +1112,18 @@ export default function HomeTab(): React.ReactElement {
                 )}
                 <View
                   testID="home-desktop-recent-grid"
+                  onLayout={recentGrid.onLayout}
                   style={[styles.desktopUpcomingList, styles.desktopEventsGrid]}
                 >
                   {renderRecentState()}
                   {recent.rows.slice(0, 10).map((row) => (
                     <View
                       key={`${row.entityType}:${row.entityId}`}
-                      style={styles.desktopEventCell}
+                      style={[styles.desktopEventCell, { width: recentGrid.cellWidth }]}
                     >
                       <RecentRow
                         row={row}
+                        fixedHeight
                         onPress={() => handleOpenRecent(row)}
                       />
                     </View>
@@ -1532,7 +1538,7 @@ const styles = StyleSheet.create({
     paddingBottom: space[4],
   },
   recentSkeleton: {
-    minHeight: 84,
+    height: RECENT_TILE_HEIGHT,
     borderRadius: radiusTokens.lg,
     backgroundColor: color.fill.inset,
     borderWidth: 1,
@@ -1555,7 +1561,6 @@ const styles = StyleSheet.create({
     paddingBottom: space[6],
   },
   desktopEventCell: {
-    width: "25%",
     paddingHorizontal: space[1],
     marginBottom: space[2],
   },
