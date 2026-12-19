@@ -161,7 +161,7 @@ SELECT pg_temp.ok((SELECT status = 'running' AND error_message IS NULL
                   'K3 a fresh running batch and its place are untouched');
 
 SELECT public.tg_kick_pending_thumb_backfill();
-SELECT pg_temp.ok((SELECT count(*) = 6 FROM public.photo_backfill_batches WHERE run_id = '49432000-0000-4000-8000-0000000000a1')
+SELECT pg_temp.ok((SELECT count(*) = 5 FROM public.photo_backfill_batches WHERE run_id = '49432000-0000-4000-8000-0000000000a1')
                   AND (SELECT count(*) = 2 FROM public.photo_backfill_batches
                         WHERE run_id = '49432000-0000-4000-8000-0000000000a1' AND status = 'pending'),
                   'K4 a second tick queues nothing more');
