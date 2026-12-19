@@ -34,7 +34,9 @@
 // reports that as marketing_consent 'unsubscribed'), and no marketing consent
 // where consent applies: people with no account (ticket buyers and host
 // contacts) and anyone reached through the Ticket buyers or Host contacts
-// audience need consent 'yes'. Accounts keep their existing rule.
+// audience need consent 'yes'. Accounts keep their existing rule, except in
+// a #4959 play, saved audience or list, where people who never finished
+// sign-up need 'yes' too.
 import type { AudienceDefinition, RecipientProfile } from "./model.ts";
 
 export const DIRECTORY_COLUMNS = [
@@ -217,8 +219,18 @@ export function requiresMarketingConsent(
     (audience.filters?.userType === "ticket_buyers" ||
       audience.filters?.userType === "host_contacts")
   ) return true;
+  // #4959 (Seth, 18 Dec, Q3): a play, saved audience or list (mode "audience") needs a recorded 'yes' from people
+  // who never finished sign-up as well as from people with no account. A list never weakens consent: its people go
+  // through this same rule. Other modes keep the rule below unchanged.
+  // Invariants I-4959-LIST-NEVER-WIDENS (declared in the #4959 pg17 test) and I-4959-SEND-CONSENT (declared in issue_4959_email_audiences.implementor.test.ts).
+  if (audience.mode === "audience") {
+    return AUDIENCE_CONSENT_STATUSES.includes(String(row.app_status ?? ""));
+  }
   return NO_ACCOUNT_STATUSES.includes(String(row.app_status ?? ""));
 }
+
+/** #4959 Q3: who needs consent 'yes' in an audience send: no account, or sign-up never finished. */
+export const AUDIENCE_CONSENT_STATUSES = [...NO_ACCOUNT_STATUSES, "incomplete"];
 
 /** One directory row as the recipient shape the composer personalises. */
 export function directoryRowToRecipient(row: DirectoryRow): RecipientProfile {
