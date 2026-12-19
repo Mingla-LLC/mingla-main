@@ -2,12 +2,31 @@
 // place so every surface says the same true thing: a brand sees a name and a
 // photo, never contact details, and never which friend connects you (#876).
 
-export const FRIENDS_REACH_LABEL = "Invites through friends";
+// #4962: brands now reach people through friends and events by default; the
+// switch is a clear way to turn that off, and says what it covers.
+export const FRIENDS_REACH_LABEL = "Brands can reach you through people you know";
 
-export function friendsReachHint(enabled: boolean): string {
+// It names every link the switch covers (#4962): a friend (or paired person),
+// a friend of a friend, or someone you went to the same event with who follows
+// the brand; and, once the server's default-on switch is live, the brand's own
+// events you went to. `eventsCount` is the server's `defaultOn`, so the words
+// never claim more than the server does.
+export function friendsReachHint(enabled: boolean, isDefault = false, eventsCount = false): string {
+  const prefix = isDefault ? "On unless you turn it off." : "On.";
+  const who = eventsCount
+    ? "Brands whose events you went to, and brands followed by your friends, their friends or people you went to an event with, can"
+    : "Brands followed by your friends, their friends or people you went to an event with can";
   return enabled
-    ? "Brands your friends follow can invite you. They see only your name and photo, never your email, phone or which friend connects you."
+    ? `${prefix} ${who} send you invites and updates. They see only your name and photo, never your email, phone or who connects you.`
     : "Off. Brands reach you only if you follow them or you're on their guest list.";
+}
+
+/** #4962 — the switch is shown whenever it can be used: off always works. */
+export function shouldShowFriendsReachSwitch(input: {
+  controlsLive: boolean;
+  extendedEnabled: boolean;
+}): boolean {
+  return input.controlsLive || input.extendedEnabled;
 }
 
 export const STOP_THROUGH_FRIENDS_ROW = "Stop invites through friends";
