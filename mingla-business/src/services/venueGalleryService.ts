@@ -33,6 +33,8 @@ import {
 } from "./venueGalleryDeviceMedia";
 import { generateBrandAvatarPathToken } from "../utils/brandAvatarRules";
 import { extractBrandCoverStoragePath } from "../utils/brandCoverRules";
+import { uploadBrandCoverThumb } from "./brandCoverThumbUpload";
+import { brandCoverThumbPath } from "./brandCoverThumbRules";
 
 export const VENUE_GALLERY_BUCKET = "brand_covers";
 // Must match brand_covers.file_size_limit. Keeping this client-side guard at
@@ -173,6 +175,20 @@ export async function uploadGalleryPhoto(
       "Couldn't upload photo. Try again.",
     );
   }
+  // #4943 — a gallery photo can be served as a place photo, so its thumbnail is made
+  // here on the device and stored beside it. No thumbnail, no photo: the original is
+  // removed and the pick fails on screen.
+  if (folder === "gallery") {
+    try {
+      await uploadBrandCoverThumb(VENUE_GALLERY_BUCKET, path, asset.uri);
+    } catch {
+      await supabase.storage.from(VENUE_GALLERY_BUCKET).remove([path]).catch(() => {});
+      throw new VenueGalleryError(
+        "thumb_failed",
+        "We couldn't prepare that photo. Try a different one.",
+      );
+    }
+  }
   const { data } = supabase.storage
     .from(VENUE_GALLERY_BUCKET)
     .getPublicUrl(path);
@@ -190,6 +206,9 @@ export async function removeGalleryStorageObjects(
     ...new Set(
       urls
         .map((url) => extractBrandCoverStoragePath(url))
+        .filter((path): path is string => path !== null)
+        // #4943 — the device-made thumbnail goes with its photo.
+        .flatMap((path) => [path, brandCoverThumbPath(path)])
         .filter((path): path is string => path !== null),
     ),
   ];
