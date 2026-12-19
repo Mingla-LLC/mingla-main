@@ -24,13 +24,15 @@ Deno.test("#3682 invite email: reason directly under the invite, button opens it
   assertEquals(friend.email.subject, "Harmattan Club invited you to Rooftop Night");
   assertEquals(
     friend.email.body,
-    "You're invited to Rooftop Night.\n\nA friend of yours follows Harmattan Club.",
+    // #4962: without a specific link the reason stays true for every kind.
+    "You're invited to Rooftop Night.\n\nA friend, or an event you went to, connects you to Harmattan Club.",
   );
   const cta = brandReachEmailCta("brand_offering_invite", { ...base, reason: "extended" });
   assertEquals(cta, {
     label: "See the invite",
     url: base.event_url,
-    note: "You can switch off invites through friends in Mingla settings, under Privacy.",
+    // #4962: true on every Explorer version (the switch's label changed).
+    note: "To stop brands reaching you this way, use the switch in Mingla under Settings, Privacy.",
   });
   const follower = brandReachEmailCta("brand_offering_invite", { ...base, reason: "follower" });
   assertEquals(

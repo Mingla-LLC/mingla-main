@@ -930,7 +930,9 @@
         "supabase/migrations/20280401013682_issue_3682_quiet_auto_follow_backfill.sql",
         "supabase/migrations/20280401023682_issue_3682_friends_of_followers_audience_names.sql",
         "supabase/migrations/20280401053682_issue_3682_friends_reach_controls.sql",
-        "supabase/migrations/20280401063682_issue_3682_friends_reach_send_time_switch.sql"
+        "supabase/migrations/20280401063682_issue_3682_friends_reach_send_time_switch.sql",
+        "app-mobile/src/components/profile/AccountSettings.tsx",
+        "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql"
       ]
     },
     {
@@ -2000,7 +2002,20 @@
         "mingla-marketing/public/brand/mingla-logo-pill.png",
         "mingla-admin/src/components/email/PeopleAudiencePicker.jsx",
         "mingla-admin/src/lib/peopleFilter.js",
-        "supabase/migrations/20281118024226_issue_4226_people_journey.sql"
+        "supabase/migrations/20281118024226_issue_4226_people_journey.sql",
+        "mingla-admin/src/components/email/AddFilterMenu.jsx",
+        "mingla-admin/src/components/email/AudiencePicker.jsx",
+        "mingla-admin/src/components/email/AudienceRow.jsx",
+        "mingla-admin/src/components/email/FromSelect.jsx",
+        "mingla-admin/src/components/email/ListSheet.jsx",
+        "mingla-admin/src/components/email/PlaySheet.jsx",
+        "mingla-admin/src/lib/audienceListParse.js",
+        "mingla-admin/src/lib/audienceModel.js",
+        "mingla-admin/src/lib/emailDraftAudience.js",
+        "mingla-admin/src/services/audienceService.js",
+        "supabase/functions/admin-send-email/senderChoice.ts",
+        "supabase/migrations/20290302004959_issue_4959_email_audiences.sql",
+        "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql"
       ]
     },
     {
@@ -5995,7 +6010,13 @@
         "mingla-business/src/components/people/PersonDetailView.tsx",
         "mingla-business/src/components/people/PersonMaintenanceFlow.tsx",
         "supabase/migrations/20290218004943_issue_4943_brand_reach_queue.sql",
-        "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql"
+        "supabase/migrations/20290228014943_issue_4943_brand_reach_refresh_fairness.sql",
+        "supabase/migrations/20290301004962_issue_4962_circle_default_on_and_attendees.sql",
+        "mingla-business/app/(tabs)/people/import.tsx",
+        "mingla-business/src/components/people/PeoplePage.tsx",
+        "mingla-business/src/features/contact-import/composeReturn.ts",
+        "mingla-business/src/features/contact-import/composeImportStash.ts",
+        "mingla-business/src/features/contact-import/composeImportLink.ts"
       ]
     },
     {

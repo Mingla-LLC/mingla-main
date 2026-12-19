@@ -1,53 +1,9 @@
-// Issue #4226 — the Email composer's audience words and shapes. Pure module:
-// no React, no Supabase; a node test runs it.
+// Issue #4226, #4452, #4959 — the Email audience words that outlive the old builder. Pure module: no React, no
+// Supabase; a node test runs it.
 //
-// The edge function (admin-send-email) decides who matches, reading the same
-// people list as the People page (admin_people_directory). This file only
-// builds the request and names the answer in plain English.
-//
-// "Everyone" (Seth, 2026-11-02) is every person on that list: explorers,
-// hosts, both, didn't finish sign-up, ticket buyers with no app and host
-// contacts with no app. Only the rules leave anyone out (unsubscribed or
-// suppressed, no consent where it applies, staff and test, no email,
-// duplicates), and the estimate counts each reason and each group.
-
-import { peopleAudience } from "./peopleFilter.js";
-
-/** Every segment filter, at its "All" value. Hosts is the default audience. */
-export const EMPTY_FILTERS = Object.freeze({
-  userType: "host",
-  appStatus: "all",
-  source: "all",
-  city: "all",
-  boughtTickets: "all",
-  brandId: "all",
-  country: "all",
-  onboarding: "all",
-  accountStatus: "all",
-  emailStatus: "all",
-  language: "all",
-  beta: "all",
-  joinedFrom: "",
-  joinedTo: "",
-});
-
-/**
- * The quick audience buttons, in order. Each segment preset sets userType.
- * #4226 Phase 2: "Activation plays" and "Build a group" send the People
- * filter (mode "people"); Hosts and Explorers say they include Both, the same
- * words People uses.
- */
-export const AUDIENCE_PRESETS = Object.freeze([
-  Object.freeze({ id: "plays", label: "Activation plays" }),
-  Object.freeze({ id: "people", label: "Build a group" }),
-  Object.freeze({ id: "hosts", label: "Hosts (incl. Both)", userType: "host" }),
-  Object.freeze({ id: "person", label: "One person" }),
-  Object.freeze({ id: "segment", label: "Segment" }),
-  Object.freeze({ id: "explorers", label: "Explorers (incl. Both)", userType: "explorer" }),
-  Object.freeze({ id: "ticket_buyers", label: "Ticket buyers", userType: "ticket_buyers" }),
-  Object.freeze({ id: "host_contacts", label: "Host contacts", userType: "host_contacts" }),
-  Object.freeze({ id: "everyone", label: "Everyone" }),
-]);
+// #4959 replaced the preset tabs and the segment grid with one Audience row (lib/audienceModel.js). What stays
+// here: the Leads hand-off (#4452), the words for audiences stored on older campaigns (history), and the
+// Everyone breakdown by group.
 
 export const APP_STATUS_OPTIONS = Object.freeze([
   Object.freeze({ value: "explorer", label: "Explorer" }),
@@ -74,42 +30,19 @@ export const EVERYONE_GROUPS = Object.freeze([
   Object.freeze({ key: "host_contact_no_app", label: "Host contacts, no app" }),
 ]);
 
-/** Is this preset the one showing? */
-export function presetIsActive(preset, audienceMode, filters) {
-  if (preset.userType) return audienceMode === "segment" && filters?.userType === preset.userType;
-  return audienceMode === preset.id;
-}
-
-/** What choosing a preset does: the next mode and filters. */
-export function choosePreset(preset, filters) {
-  if (preset.userType) return { audienceMode: "segment", filters: { ...EMPTY_FILTERS, userType: preset.userType } };
-  return { audienceMode: preset.id, filters };
-}
-
 /** A chosen person: an account (profile_id) or a ticket buyer with no account (email). */
 export function isRecipientChosen(recipient) {
   return Boolean(recipient?.profile_id || recipient?.email);
 }
 
-/** #4226 Phase 2: the composer modes that send the People filter. */
-export function isPeopleMode(mode) {
-  return mode === "plays" || mode === "people";
-}
-
-/** The audience the edge function receives. */
-export function audienceFor(mode, selectedRecipient, filters, leadTarget = null, peopleFilter = null) {
-  // #4226 Phase 2: a play or a built group is the People filter itself.
-  if (isPeopleMode(mode)) return peopleAudience(peopleFilter || {});
-  // #4452 A1.5: a Leads list selection, or a one-to-one reply to one lead.
+/**
+ * #4452 A1.5: the Leads audience the edge function receives (a Leads list selection, or a one-to-one reply).
+ * Every other audience is built by lib/audienceModel.js (audienceRequest).
+ */
+export function audienceFor(mode, _selectedRecipient, _filters, leadTarget = null) {
   if (mode === "leads") return { mode, selectionId: leadTarget?.selectionId || "" };
   if (mode === "lead_reply") return { mode, leadId: leadTarget?.leadId || "" };
-  if (mode === "person") {
-    if (selectedRecipient?.profile_id) return { mode, profileId: selectedRecipient.profile_id };
-    if (selectedRecipient?.email) return { mode, email: selectedRecipient.email };
-    return { mode, profileId: "" };
-  }
-  if (mode === "everyone") return { mode, filters: {} };
-  return { mode, filters };
+  return null;
 }
 
 const n = (value) => Number(value) || 0;
@@ -145,7 +78,7 @@ export function audienceSummary(audienceMode, filters, estimate, selectedRecipie
   }
   if (audienceMode === "person") return selectedRecipient?.display_name || "One person";
   const count = estimate?.will_receive ?? "—";
-  if (isPeopleMode(audienceMode)) return `${count} people`;
+  if (audienceMode === "people" || audienceMode === "audience") return `${count} people`;
   if (filters?.userType === "host") return `${count} Hosts`;
   if (filters?.userType === "explorer") return `${count} Explorer users`;
   if (filters?.userType === "ticket_buyers") return `${count} ticket buyers`;
@@ -181,7 +114,7 @@ const LEAD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 /**
  * #4452 A1.5 — the Leads hand-off in the address: `#/email?leads=<selection>`
  * opens a Leads list send, `#/email?lead=<lead>` a one-to-one reply. Leads are
- * reached only from the Leads list (AUDIENCE_PRESETS is unchanged), and a
+ * reached only from the Leads list (never from the audience picker), and a
  * restored draft never pre-selects one (lib/emailDraftAudience.js).
  */
 export function leadTargetFromHash(hash) {

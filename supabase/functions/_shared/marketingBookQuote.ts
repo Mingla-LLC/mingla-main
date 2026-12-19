@@ -1,5 +1,6 @@
 import { composeSmsBody, computeSegments } from "./adapters/smsAdapter.ts";
 import { smsBlastBodyWithFollow } from "./marketingBlastFollow.ts";
+import { circleSmsWhyLine } from "./brandReachMessages.ts";
 import {
   BLAST_FORM_SAMPLE_URL,
   blastFormSmsLine,
@@ -206,6 +207,12 @@ export async function buildMarketingBookQuote(
     mmsRates?: MmsRateV1[];
     /** #4656 — this project's Supabase URL, for the photo allowlist. */
     projectUrl?: string | null;
+    /**
+     * #4962 — the brand name a wider-circle text's "why" line names. Every
+     * candidate in the extended ring is measured with that line (the send
+     * appends exactly it). Absent: no candidate carries it.
+     */
+    circleWhyBrand?: string | null;
   } = {},
 ) {
   now = new Date(Math.floor(now.getTime() / 1000) * 1000);
@@ -283,6 +290,15 @@ export async function buildMarketingBookQuote(
     const segmentsWithLink = computeSegments(
       marketingBookSmsWireBody(textBody, origin, true, formLine),
     );
+    const circleWhy = typeof options.circleWhyBrand === "string"
+      ? circleSmsWhyLine(options.circleWhyBrand)
+      : "";
+    const circleSegmentsWithStop = computeSegments(
+      marketingBookSmsWireBody(textBody, origin, false, formLine + circleWhy),
+    );
+    const circleSegmentsWithLink = computeSegments(
+      marketingBookSmsWireBody(textBody, origin, true, formLine + circleWhy),
+    );
     const mmsRates = options.mmsRates ?? [];
     const liveForPhotos = options.smsCountryLive ?? (() => false);
     const inputs = deliverable.map((candidate) => {
@@ -305,8 +321,8 @@ export async function buildMarketingBookQuote(
         segments: candidate.encoding === "mms"
           ? 1
           : smsNeedsOptOutLink(candidate.normalizedContact)
-          ? segmentsWithLink
-          : segmentsWithStop,
+          ? (candidate.ring === "extended" ? circleSegmentsWithLink : segmentsWithLink)
+          : (candidate.ring === "extended" ? circleSegmentsWithStop : segmentsWithStop),
         target: candidate,
       };
     });

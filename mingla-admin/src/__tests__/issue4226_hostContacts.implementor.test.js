@@ -25,18 +25,15 @@ import {
 import { journeyTabFor, tabFilter } from "../lib/peopleFilter.js";
 import {
   APP_STATUS_OPTIONS,
-  AUDIENCE_PRESETS,
-  EMPTY_FILTERS,
   EVERYONE_GROUPS,
   SOURCE_OPTIONS,
-  audienceFor,
   audienceFilterWords,
   audienceSummary,
-  choosePreset,
   exclusionReasons,
   groupBreakdown,
-  presetIsActive,
 } from "../lib/emailAudience.js";
+import { audienceRequest, pickerSections } from "../lib/audienceModel.js";
+import { OLD_BUILDER_NOTE } from "../lib/emailDraftAudience.js";
 import { hostContactTiles } from "../lib/dataRoomAnalytics.js";
 import { restoreDraftAudience } from "../lib/emailDraftAudience.js";
 
@@ -90,21 +87,23 @@ describe("#4226 People: the host-contact tab", () => {
 });
 
 describe("#4226 Email: host contacts and Everyone", () => {
-  it("offers Host contacts as an audience that sets the segment", () => {
-    const preset = AUDIENCE_PRESETS.find((p) => p.id === "host_contacts");
-    assert.equal(preset.label, "Host contacts");
-    const next = choosePreset(preset, EMPTY_FILTERS);
-    assert.equal(next.audienceMode, "segment");
-    assert.equal(next.filters.userType, "host_contacts");
-    assert.equal(next.filters.source, "all");
-    assert.equal(presetIsActive(preset, next.audienceMode, next.filters), true);
-    assert.equal(audienceSummary("segment", next.filters, { will_receive: 270 }), "270 host contacts");
+  // [TEST-MOD-APPROVED #4959] The preset tabs are gone (spec §8): host contacts are the built-in play
+  // "Host contacts, never bought", a database row the picker lists under "No Mingla account yet".
+  it("offers Host contacts as a built-in play", async () => {
+    const seed = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20290302004959_issue_4959_email_audiences.sql"), "utf8");
+    assert.match(seed, /'Host contacts, never bought',[\s\S]*?'\{"track":"no_account_contacts"\}'/);
+    const sections = pickerSections({
+      groups: [{ id: "g3", name: "No Mingla account yet", position: 30 }],
+      audiences: [{ id: "p10", kind: "play", name: "Host contacts, never bought", group_id: "g3", built_in: true, revision: 1 }],
+      lists: [],
+    });
+    assert.deepEqual(sections.map((sec) => sec.title), ["Plays · No Mingla account yet", ""]);
+    assert.equal(audienceSummary("audience", {}, { will_receive: 270 }), "270 people");
   });
 
   it("adds the 'Host contact, no app' status and the Source filter", () => {
     assert.ok(APP_STATUS_OPTIONS.some((o) => o.value === "host_contact_no_app" && o.label === "Host contact, no app"));
     assert.deepEqual(SOURCE_OPTIONS.map((o) => [o.value, o.label]), [["ticket_buyer", "Ticket buyer"], ["host_contact", "Host contact"]]);
-    assert.deepEqual(audienceFor("segment", null, { ...EMPTY_FILTERS, userType: "all", source: "host_contact" }).filters.source, "host_contact");
     assert.deepEqual(
       audienceFilterWords({ userType: "host_contacts", appStatus: "host_contact_no_app", source: "host_contact" }),
       ["host contacts", "Host contact, no app", "source: host contact"],
@@ -112,7 +111,7 @@ describe("#4226 Email: host contacts and Everyone", () => {
   });
 
   it("Everyone is the whole list and is broken down by every group", () => {
-    assert.deepEqual(audienceFor("everyone", null, EMPTY_FILTERS), { mode: "everyone", filters: {} });
+    assert.deepEqual(audienceRequest({ type: "everyone" }), { mode: "everyone" });
     assert.deepEqual(EVERYONE_GROUPS.map((g) => g.key), [
       "explorer", "host", "both", "incomplete", "ticket_buyer_no_app", "host_contact_no_app",
     ]);
@@ -122,7 +121,7 @@ describe("#4226 Email: host contacts and Everyone", () => {
       "Ticket buyers, no app: 247", "Host contacts, no app: 0",
     ], "a missing group shows as 0, never disappears");
     assert.deepEqual(groupBreakdown(null), []);
-    assert.equal(audienceSummary("everyone", EMPTY_FILTERS, { will_receive: 690 }), "Everyone (690)");
+    assert.equal(audienceSummary("everyone", {}, { will_receive: 690 }), "Everyone (690)");
     assert.doesNotMatch(read("lib/emailAudience.js"), /Everyone with a Mingla app/, "no old 'app users only' Everyone");
     assert.deepEqual(
       exclusionReasons({ opted_out: 3, no_consent: 20, internal: 37, no_contact: 1, duplicate: 2 }).map((r) => r.key),
@@ -130,20 +129,19 @@ describe("#4226 Email: host contacts and Everyone", () => {
     );
   });
 
-  it("the composer renders the preset, the filters, the Everyone words and the breakdown", () => {
+  // [TEST-MOD-APPROVED #4959] The segment grid is gone; Everyone keeps its breakdown by group.
+  it("the composer keeps the Everyone breakdown by group", () => {
     const composer = read("components/email/EmailComposer.jsx");
-    assert.match(composer, /<option value="host_contacts">Host contacts<\/option>/);
-    assert.match(composer, /label="Source"/);
-    assert.match(composer, /SOURCE_OPTIONS\.map/);
     assert.match(composer, /const byGroup = groupBreakdown\(estimate\);/);
     assert.match(composer, /byGroup\.map/);
-    assert.match(composer, /Everyone on the People list: app users, people who didn't finish sign-up, ticket buyers and host contacts\./);
+    assert.match(composer, /selection\?\.type === "everyone" && byGroup\.length > 0/);
     assert.doesNotMatch(composer, /Everyone with the Host or Explorer app/);
   });
 
-  it("a saved Host contacts draft still restores as Hosts (never pre-selects marketing)", () => {
-    const restored = restoreDraftAudience({ audienceMode: "segment", filters: { ...EMPTY_FILTERS, userType: "host_contacts" } }, EMPTY_FILTERS);
-    assert.equal(restored.filters.userType, "host");
+  it("a saved Host contacts draft restores with nothing chosen (never pre-selects marketing)", () => {
+    const restored = restoreDraftAudience({ audienceMode: "segment", filters: { userType: "host_contacts" } });
+    assert.equal(restored.selection, null);
+    assert.equal(restored.note, OLD_BUILDER_NOTE);
   });
 });
 

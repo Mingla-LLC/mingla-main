@@ -14,6 +14,10 @@ export type StoppedBrand = {
 export type FriendsReachState = {
   controlsLive: boolean;
   extendedEnabled: boolean;
+  /** #4962 — true when the guest never chose: the server default applies. */
+  isDefault: boolean;
+  /** #4962 — the server default for people who never chose (on = reachable). */
+  defaultOn: boolean;
   decidedAt: string | null;
   stoppedBrands: StoppedBrand[];
 };
@@ -47,6 +51,9 @@ export function parseFriendsReach(data: unknown): FriendsReachState {
   return {
     controlsLive: raw.controlsLive === true,
     extendedEnabled: raw.extendedEnabled === true,
+    // Older servers send neither key: they were opt-in, so "chose" and "off".
+    isDefault: raw.isDefault === true,
+    defaultOn: raw.defaultOn === true,
     decidedAt: asString(raw.decidedAt),
     stoppedBrands,
   };

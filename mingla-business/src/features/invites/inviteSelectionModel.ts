@@ -238,3 +238,7 @@ export function parseWizardInviteChannels(value: unknown): WizardInviteChannel[]
       !value.every(isChannel) || new Set(value).size !== value.length) return "malformed";
   return sortChannels(value);
 }
+
+/** #4764 / #4962 — after contacts land in Your Book and are ticked (invite step and Blast picker). */
+export const addedAndSelectedBanner = (n: number): string =>
+  `${n} ${n === 1 ? "person" : "people"} added to Your Book and selected.`;

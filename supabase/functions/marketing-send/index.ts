@@ -47,6 +47,11 @@ import {
 } from "../_shared/marketingAudienceBrandGate.ts";
 import { isUndeliverableEmailDomain } from "../_shared/undeliverableEmail.ts";
 import {
+  circleEmailReason,
+  circleSmsWhyLine,
+  isCircleReceiveReason,
+} from "../_shared/brandReachMessages.ts";
+import {
   buildMarketingBookQuote,
   parseBookQuotedAt,
   publicMarketingBookQuote,
@@ -721,6 +726,7 @@ export async function handleMarketingSendRequest(
     const quoteOptions = {
       followBrand: quoteBrand.followBrand,
       costCurrency: quoteBrand.costCurrency,
+      circleWhyBrand: quoteBrand.circleBrandName,
       fx: dbSmsFxConverter(supabase),
       // #4273 item 10 — the live prices (public.sms_country_prices) and the
       // country switches (public.sms_country_switches). Either unreadable →
@@ -1318,16 +1324,18 @@ export async function resolveQuoteBrand(
     ? rawCurrency.trim().toUpperCase()
     : "";
   const costCurrency = /^[A-Z]{3}$/.test(upper) ? upper : null;
+  // #4962 — the send names the brand exactly as brands.name (or "Mingla brand").
+  const circleBrandName = typeof data.name === "string" ? data.name : "Mingla brand";
   if (candidateEnvelope.content?.include_follow_cta !== true) {
-    return { followBrand: null, costCurrency };
+    return { followBrand: null, costCurrency, circleBrandName };
   }
   const slug = typeof data.slug === "string" ? data.slug.trim() : "";
   // No public slug ⇒ Follow URL cannot be formed; omit (same as dispatch).
-  if (slug.length === 0) return { followBrand: null, costCurrency };
+  if (slug.length === 0) return { followBrand: null, costCurrency, circleBrandName };
   const name = typeof data.name === "string" && data.name.trim().length > 0
     ? data.name.trim()
     : "Mingla brand";
-  return { followBrand: { name, slug }, costCurrency };
+  return { followBrand: { name, slug }, costCurrency, circleBrandName };
 }
 
 /**
@@ -2163,6 +2171,12 @@ async function sendEmail(
   let previewSkipped = 0;
   let sent = 0;
   let deferredCount = 0;
+  // #4962 — one read of why each wider-circle person is in it.
+  const circleReasons = await loadCircleReasons(
+    supabase,
+    campaign.brand_id,
+    resolved.rows,
+  );
 
   // #2509 — RESUME. A campaign that ran out of wall clock, or whose isolate
   // was killed, comes back through the claim predicate. Without this it would
@@ -2268,6 +2282,13 @@ async function sendEmail(
       brand_name: brandName,
       brand_header_image_url: brandHeaderImageUrl,
       brand_follow_url: brandFollowUrl,
+      reach_reason: isCircleReceiveReason(contact.receive_reason)
+        ? circleEmailReason(
+          brandName,
+          circleReasons.get(contact.contact_key)?.reason,
+          circleReasons.get(contact.contact_key)?.event_title,
+        )
+        : null,
       offering_invite_url_marker: inviteContext === null
         ? undefined
         : OFFERING_LINK_MARKER,
@@ -2505,6 +2526,8 @@ interface SmsContact {
   /** #4541 R4.3: the audience's contact key and name (the form link's recipient). */
   contact_key?: string;
   display_name?: string;
+  /** #4962 — 'friend_of_follower' adds the fixed wider-circle why line. */
+  receive_reason?: string | null;
 }
 
 // Region derivation (for quiet-hours + kill-switch routing) comes from the
@@ -3103,8 +3126,12 @@ async function sendSms(
         : `${resolveMarketingTrackingOrigin()}/${optOutTrackingId}`;
       // #4541 R4.10: the form link counted at its real length.
       // #4656 — a picture text is one message whatever its length.
+      // #4962 — a wider-circle text says why (same fixed line the quote measured).
+      const circleWhy = isCircleReceiveReason(contact.receive_reason)
+        ? circleSmsWhyLine(brandName)
+        : "";
       const segments = photoInside ? 1 : computeSegments(
-        composeSmsBody(segmentBody + formSampleLine, true, optOutLink),
+        composeSmsBody(segmentBody + formSampleLine + circleWhy, true, optOutLink),
       );
 
       // UPSERT the queued row (∅→queued or deferred→queued). onConflict clears
@@ -3200,6 +3227,7 @@ async function sendSms(
           label: contact.display_name ?? null,
         }));
       }
+      providerMessage += circleWhy;
 
       // Live path — #4273: the route comes from the country switches
       // snapshot (the one rule). A country with no route reaches the adapter
@@ -3988,4 +4016,46 @@ export function isResendOk(value: unknown): value is { id: string } {
 
 function isResendErr(value: unknown): value is { message?: string } {
   return typeof value === "object" && value !== null;
+}
+
+/**
+ * #4962 — the wider-circle reason for each person in this send, in one call.
+ * A failed read never blocks a send: the email then carries the general
+ * reason line, which is true for every kind of link.
+ */
+async function loadCircleReasons(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  brandId: string | null,
+  rows: ResolvedContact[],
+): Promise<Map<string, { reason: string; event_title: string | null }>> {
+  const out = new Map<string, { reason: string; event_title: string | null }>();
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const ids = Array.from(
+    new Set(
+      rows.filter((row) =>
+        isCircleReceiveReason(row.receive_reason) && uuid.test(row.contact_key)
+      ).map((row) => row.contact_key),
+    ),
+  );
+  if (brandId === null || ids.length === 0) return out;
+  const { data, error } = await supabase.rpc("issue_4962_circle_reasons", {
+    p_brand_id: brandId,
+    p_user_ids: ids,
+  });
+  if (error) {
+    console.error(
+      `[#4962] circle_reasons_unavailable brand=${brandId}: ${error.message ?? "failed"}`,
+    );
+    return out;
+  }
+  for (const row of (data ?? []) as Array<{ user_id?: unknown; reason?: unknown; event_title?: unknown }>) {
+    if (typeof row.user_id === "string" && typeof row.reason === "string") {
+      out.set(row.user_id, {
+        reason: row.reason,
+        event_title: typeof row.event_title === "string" ? row.event_title : null,
+      });
+    }
+  }
+  return out;
 }

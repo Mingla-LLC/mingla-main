@@ -39,8 +39,10 @@ Deno.test("#3720 Admin Community and Support rebuild stays complete", async () =
   // [TEST-MOD #4677] Support is drawn in the shared Work panels (a Drawer docked by PanelStack at 440px), not a bespoke 440px aside.
   assertMatch(support, /<Drawer open onClose=\{onClose\} title="Support requests" bare>/);
   assertMatch(email, /emailViewsFor\(access\)/);
-  assertMatch(composer, /userType: "host"/);
-  assertMatch(composer, /Explorer users/);
+  // [TEST-MOD-APPROVED #4959] spec §8.10 replaced the Hosts default with "nothing chosen"; the stricter rule is proved in
+  // issue_3720_email_draft_audience. Explorers are still a named group that can only be picked on purpose.
+  assertNotMatch(composer, /userType: "host"/);
+  assertMatch(composer, /label: "Explorers"/);
   assertMatch(composer, /Insert ▾/);
   assertMatch(team, /Support<\/th>[\s\S]+Last active/); // [TEST-MOD #4677] the Support column in Team and roles
   assertNotMatch(team, />\{row[.]user_id\}</);

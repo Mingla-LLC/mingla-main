@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
 import { pageOfHash, toastsForPage } from "../lib/toastPage";
+import { onSignOut } from "../lib/signOutCleanup";
 
 const ToastContext = createContext(null);
 
@@ -25,6 +26,13 @@ export function ToastProvider({ children }) {
       Object.values(timersRef.current).forEach(clearTimeout);
     };
   }, []);
+
+  // #4959 (rule 6, logout clears everything): no toast outlives the person who saw it.
+  useEffect(() => onSignOut(() => {
+    Object.values(timersRef.current).forEach(clearTimeout);
+    timersRef.current = {};
+    setToasts([]);
+  }), []);
 
   // #4571 rework: an error toast belongs to its page; another page drops it.
   useEffect(() => {

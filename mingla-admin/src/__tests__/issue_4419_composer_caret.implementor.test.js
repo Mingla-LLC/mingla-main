@@ -73,11 +73,14 @@ describe("#4419 composer body typing", () => {
     assert.match(block, /syncEditableHtml\(nodeRef\.current, html\)/);
   });
 
+  // [TEST-MOD-APPROVED #4959] From is chosen (FromSelect, options from the server); its Mingla default and the
+  // footer still read the one shared constant, equal to the function's.
   it("C-4 From, Replies and the footer read one shared constant that equals the function's", () => {
     const composer = read("src/components/email/EmailComposer.jsx");
+    const from = read("src/components/email/FromSelect.jsx");
     assert.doesNotMatch(composer, /hello@usemingla\.com/);
-    assert.equal((composer.match(/\{ADMIN_EMAIL_FROM_LABEL\}/g) || []).length, 2, "From box and send review");
-    assert.equal((composer.match(/\{ADMIN_EMAIL_REPLY_TO\}/g) || []).length, 2, "Replies box and send review");
+    assert.match(from, /from_email: ADMIN_EMAIL_SENDER\.address/);
+    assert.match(from, /reply_to: ADMIN_EMAIL_REPLY_TO/);
     assert.match(composer, /\{ADMIN_EMAIL_SENDER\.address\}/);
     const fn = fs.readFileSync(path.join(ROOT, "..", "supabase/functions/admin-send-email/index.ts"), "utf8");
     const sender = fn.match(/export const ADMIN_SENDER[^=]*=\s*\{\s*name:\s*"([^"]+)",\s*address:\s*"([^"]+)"/);

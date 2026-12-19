@@ -19,13 +19,16 @@ import {
 } from "../_shared/email/blogPostBlock.ts";
 import {
   assertSupportedPersonalization,
+  type AudienceBase,
   type AudienceDefinition,
+  type ExpandedAudience,
   campaignFailureCode,
   campaignState,
   documentPlainText,
   fallbackPersonalization,
   legacyBodyDocument,
   normalizeAudience,
+  normalizeAudienceFilter,
   normalizedValidEmail,
   personalizeDocument,
   maskEmail,
@@ -49,6 +52,15 @@ import {
 } from "./cardSend.ts";
 import { makeGmailApi, type SenderChoices } from "./gmailSend.ts";
 import { parseDriveCredentialBundle } from "../brand-group-files/drive.ts";
+import {
+  type CampaignSenderOption,
+  campaignSenderOptions,
+  DEFAULT_SENDER_KEY,
+  MANAGE_SENDERS_HREF,
+  resolveCampaignSender,
+  senderNeedsFacts,
+  senderStillAllowed,
+} from "./senderChoice.ts";
 import {
   applyDirectoryFilters,
   appStatusLabel,
@@ -166,6 +178,35 @@ interface CampaignRecord {
   started_at?: string | null;
   /** #4452: the stored audience; a lead reply honours only a full opt-out. */
   audience?: unknown;
+  /** #4959: the sender chosen and reviewed (null on campaigns made before #4959: ADMIN_SENDER). */
+  from_key?: string | null;
+  from_name?: string | null;
+  from_email?: string | null;
+  reply_to?: string | null;
+  sent_by?: string | null;
+}
+
+/** #4959: the sender a campaign row goes out from: what it stored, else (older rows) ADMIN_SENDER. */
+export function campaignSender(row: { from_key?: unknown; from_name?: unknown; from_email?: unknown; reply_to?: unknown }): {
+  sender: SenderIdentity;
+  replyTo: string;
+} {
+  const email = typeof row.from_email === "string" ? row.from_email.trim() : "";
+  const stored = typeof row.from_key === "string" && row.from_key && email;
+  if (!stored) return { sender: ADMIN_SENDER, replyTo: ADMIN_REPLY_TO };
+  const name = typeof row.from_name === "string" && row.from_name.trim() ? row.from_name.trim() : ADMIN_SENDER.name;
+  const replyTo = typeof row.reply_to === "string" && row.reply_to.trim() ? row.reply_to.trim() : ADMIN_REPLY_TO;
+  return { sender: { name, address: email }, replyTo };
+}
+
+/** #4959: an error whose response carries extra fields (audience_changed, count_changed). */
+export class DetailedError extends Error {
+  details: Record<string, unknown>;
+  constructor(message: string, details: Record<string, unknown>) {
+    super(message);
+    this.name = "DetailedError";
+    this.details = details;
+  }
 }
 
 /**
@@ -267,13 +308,19 @@ export async function loadDirectoryRows(
   for (let offset = 0;; offset += RECIPIENT_PAGE_SIZE) {
     // #4226 Phase 2: a People filter reads the one shared filter function.
     const peopleFilter = audience?.mode === "people";
-    let query = (peopleFilter
+    // #4959: a play, saved audience or list reads admin_audience_resolve with the server-expanded definition
+    // (same columns, order and paging), each row flagged goal_reached.
+    const audienceMode = audience?.mode === "audience";
+    if (audienceMode && !audience?.expanded) throw new Error("audience_not_expanded");
+    let query = (audienceMode
+      ? supabase.rpc("admin_audience_resolve", { p_def: audience?.expanded })
+      : peopleFilter
       ? supabase.rpc("admin_people_filter", { p_filters: audience?.people ?? {} })
       : supabase.rpc("admin_people_directory"))
-      .select(DIRECTORY_COLUMNS)
+      .select(audienceMode ? `${DIRECTORY_COLUMNS},goal_reached` : DIRECTORY_COLUMNS)
       .order("person_key", { ascending: true })
       .range(offset, offset + RECIPIENT_PAGE_SIZE - 1);
-    if (audience && !peopleFilter) query = applyDirectoryFilters(query, audience);
+    if (audience && !peopleFilter && !audienceMode) query = applyDirectoryFilters(query, audience);
     const { data, error } = await query;
     if (error) throw new Error(`audience_query_failed:${error.message}`);
     const page = (data ?? []) as DirectoryRow[];
@@ -290,14 +337,291 @@ async function loadAudienceProfiles(
   supabase: ServiceClient,
   audience: AudienceDefinition,
   leads?: LeadsContext,
-): Promise<RecipientProfile[]> {
+): Promise<{ recipients: RecipientProfile[]; goalReached: number }> {
   if (isLeadsAudience(audience)) {
     if (!leads) throw new Error("leads_access_denied");
-    return await loadLeadRecipients(supabase, audience, leads.actorId, leads.caller);
+    return { recipients: await loadLeadRecipients(supabase, audience, leads.actorId, leads.caller), goalReached: 0 };
   }
-  return (await loadDirectoryRows(supabase, audience)).map(
-    directoryRowToRecipient,
+  const rows = await loadDirectoryRows(supabase, audience);
+  // #4959: people who already reached the goal are left out before the snapshot and counted by that reason.
+  const kept = rows.filter((row) => (row as { goal_reached?: unknown }).goal_reached !== true);
+  return { recipients: kept.map(directoryRowToRecipient), goalReached: rows.length - kept.length };
+}
+
+// ─── #4959: saved audiences, plays and lists ─────────────────────────────────
+
+type AudienceListRow = { id: string; name?: string | null; revision: number; archived_at?: string | null };
+type SavedRow = {
+  id: string;
+  kind: string;
+  name: string;
+  revision: number;
+  archived_at?: string | null;
+  updated_by?: string | null;
+  updated_at?: string | null;
+  definition?: { lists?: string[]; exclude_lists?: string[]; rules?: Record<string, string>[] } | null;
+  goal?: Record<string, string> | null;
+};
+
+export interface Expansion {
+  expanded: ExpandedAudience;
+  audienceId: string | null;
+  audienceRevision: number | null;
+  listRevisions: Record<string, number>;
+  name: string;
+}
+
+async function readLists(supabase: ServiceClient, ids: string[]): Promise<Map<string, AudienceListRow>> {
+  const out = new Map<string, AudienceListRow>();
+  if (!ids.length) return out;
+  const { data, error } = await supabase.from("admin_audience_lists").select("id,name,revision,archived_at").in("id", ids);
+  if (error) throw new Error(`audience_read_failed:${error.message}`);
+  for (const row of (data ?? []) as AudienceListRow[]) out.set(String(row.id), row);
+  return out;
+}
+
+/**
+ * #4959 §6.1 — turn the composer's { base, rules } into what the database resolves, reading the saved audience or
+ * list with the service client. A revision that is no longer current is audience_changed (409), so a count and a
+ * send never use different audiences.
+ */
+export async function expandAudience(supabase: ServiceClient, audience: AudienceDefinition): Promise<Expansion> {
+  const base = audience.base as AudienceBase;
+  const added = audience.rules ?? [];
+  if (base.kind === "list") {
+    const lists = await readLists(supabase, [base.id]);
+    const list = lists.get(base.id);
+    if (!list || list.archived_at) throw new Error("audience_not_found");
+    if (Number(list.revision) !== base.revision) {
+      throw new DetailedError("audience_changed", { current_revision: Number(list.revision), kind: "list" });
+    }
+    return {
+      expanded: { lists: [{ id: base.id, revision: base.revision }], exclude_lists: [], rules: added, goal: null },
+      audienceId: null,
+      audienceRevision: null,
+      listRevisions: { [base.id]: base.revision },
+      name: String(list.name ?? "List"),
+    };
+  }
+  const { data, error } = await supabase.from("admin_audiences")
+    .select("id,kind,name,revision,archived_at,updated_by,updated_at,definition,goal")
+    .eq("id", base.id)
+    .maybeSingle();
+  if (error) throw new Error(`audience_read_failed:${error.message}`);
+  const saved = data as SavedRow | null;
+  if (!saved || saved.archived_at) throw new Error("audience_not_found");
+  if (Number(saved.revision) !== base.revision) {
+    throw new DetailedError("audience_changed", {
+      current_revision: Number(saved.revision),
+      updated_by: saved.updated_by ?? null,
+      updated_at: saved.updated_at ?? null,
+      kind: saved.kind,
+    });
+  }
+  const includeIds = (saved.definition?.lists ?? []).map(String);
+  const excludeIds = (saved.definition?.exclude_lists ?? []).map(String);
+  const lists = await readLists(supabase, [...new Set([...includeIds, ...excludeIds])]);
+  const at = (id: string) => {
+    const list = lists.get(id);
+    if (!list || list.archived_at) throw new Error("audience_definition_invalid:list_archived");
+    return { id, revision: Number(list.revision) };
+  };
+  const expanded: ExpandedAudience = {
+    lists: includeIds.map(at),
+    exclude_lists: excludeIds.map(at),
+    rules: [...(saved.definition?.rules ?? []), ...added],
+    goal: saved.goal && Object.keys(saved.goal).length ? saved.goal : null,
+  };
+  const listRevisions: Record<string, number> = {};
+  for (const ref of [...expanded.lists, ...expanded.exclude_lists]) listRevisions[ref.id] = ref.revision;
+  return {
+    expanded,
+    audienceId: saved.id,
+    audienceRevision: Number(saved.revision),
+    listRevisions,
+    name: saved.name,
+  };
+}
+
+/** The audience with its server expansion attached (mode "audience" only; others pass through). */
+async function withExpansion(
+  supabase: ServiceClient,
+  audience: AudienceDefinition,
+): Promise<{ audience: AudienceDefinition; expansion: Expansion | null }> {
+  if (audience.mode !== "audience") return { audience, expansion: null };
+  const expansion = await expandAudience(supabase, audience);
+  return { audience: { ...audience, expanded: expansion.expanded }, expansion };
+}
+
+/** #4959: list rows never sent (not in People, invalid) for the included lists. */
+async function listRowStats(
+  supabase: ServiceClient,
+  expansion: Expansion | null,
+): Promise<{ notInPeople: number; invalidRows: number }> {
+  const included = expansion?.expanded.lists ?? [];
+  if (!included.length) return { notInPeople: 0, invalidRows: 0 };
+  const revisions = Object.fromEntries(included.map((ref) => [ref.id, ref.revision]));
+  const { data, error } = await supabase.rpc("admin_audience_list_stats", { p_list_revisions: revisions });
+  if (error) throw new Error(`audience_list_stats_failed:${error.message}`);
+  let notInPeople = 0;
+  let invalidRows = 0;
+  for (const value of Object.values((data ?? {}) as Record<string, { not_found?: number; invalid?: number }>)) {
+    notInPeople += Number(value?.not_found ?? 0);
+    invalidRows += Number(value?.invalid ?? 0);
+  }
+  return { notInPeople, invalidRows };
+}
+
+/**
+ * #4959 §6.3 — the picker's numbers: { "<id>": { matched, goal_reached } } for every live audience and list, in
+ * one admin_audience_match_counts call (one read of People).
+ */
+export async function audienceCounts(supabase: ServiceClient, draft?: unknown) {
+  const [audiencesRead, listsRead] = await Promise.all([
+    supabase.from("admin_audiences").select("id,definition,goal").is("archived_at", null),
+    supabase.from("admin_audience_lists").select("id,revision").is("archived_at", null),
+  ]);
+  if (audiencesRead.error) throw new Error(`audience_read_failed:${audiencesRead.error.message}`);
+  if (listsRead.error) throw new Error(`audience_read_failed:${listsRead.error.message}`);
+  const lists = new Map(((listsRead.data ?? []) as AudienceListRow[]).map((row) => [String(row.id), Number(row.revision)]));
+  const defs: Record<string, ExpandedAudience> = {};
+  for (const list of lists.entries()) {
+    defs[list[0]] = { lists: [{ id: list[0], revision: list[1] }], exclude_lists: [], rules: [], goal: null };
+  }
+  for (const row of (audiencesRead.data ?? []) as SavedRow[]) {
+    const refs = (ids: string[] | undefined) =>
+      (ids ?? []).filter((id) => lists.has(id)).map((id) => ({ id, revision: lists.get(id) as number }));
+    const def: ExpandedAudience = {
+      lists: refs(row.definition?.lists),
+      exclude_lists: refs(row.definition?.exclude_lists),
+      rules: row.definition?.rules ?? [],
+      goal: row.goal && Object.keys(row.goal).length ? row.goal : null,
+    };
+    if (!def.lists.length && !def.rules.length) continue;
+    defs[row.id] = def;
+  }
+  // #4959 §8.4: the play sheet's live line counts the definition being edited (key "draft"). Its filters are
+  // checked like any audience's; its lists are read at their current revisions.
+  const draftDef = draftDefinition(draft, lists);
+  if (draftDef) defs.draft = draftDef;
+  const keys = Object.keys(defs);
+  const counts: Record<string, { matched: number; goal_reached: number }> = {};
+  for (let i = 0; i < keys.length; i += 80) {
+    const chunk = Object.fromEntries(keys.slice(i, i + 80).map((key) => [key, defs[key]]));
+    const { data, error } = await supabase.rpc("admin_audience_match_counts", { p_defs: chunk });
+    if (error) throw new Error(`audience_counts_failed:${error.message}`);
+    Object.assign(counts, (data ?? {}) as typeof counts);
+  }
+  return { counts };
+}
+
+/** The sheet's unsaved { definition, goal } as an expanded definition, or null when it has nothing in it. */
+export function draftDefinition(draft: unknown, liveLists: Map<string, number>): ExpandedAudience | null {
+  if (!draft || typeof draft !== "object" || Array.isArray(draft)) return null;
+  const raw = draft as { definition?: { lists?: unknown; exclude_lists?: unknown; rules?: unknown }; goal?: unknown };
+  const ids = (value: unknown) =>
+    (Array.isArray(value) ? value : []).slice(0, 20).map((id) => String(id).toLowerCase()).filter((id) => liveLists.has(id));
+  const rawRules = Array.isArray(raw.definition?.rules) ? raw.definition?.rules as unknown[] : [];
+  if (rawRules.length > 5) throw new Error("audience_definition_invalid:rules");
+  const rules = rawRules.map(normalizeAudienceFilter).filter((rule) => Object.keys(rule).length > 0);
+  const goal = raw.goal && typeof raw.goal === "object" ? normalizeAudienceFilter(raw.goal) : {};
+  const lists = ids(raw.definition?.lists).map((id) => ({ id, revision: liveLists.get(id) as number }));
+  const excludeLists = ids(raw.definition?.exclude_lists).map((id) => ({ id, revision: liveLists.get(id) as number }));
+  if (!lists.length && !rules.length) return null;
+  return { lists, exclude_lists: excludeLists, rules, goal: Object.keys(goal).length ? goal : null };
+}
+
+// ─── #4959: sender choice ───────────────────────────────────────────────────
+
+/** The caller's sender options (§9.2). Own/shared read as the caller; a refusal leaves the five named ones. */
+export async function loadSenderOptions(
+  caller: { rpc: (fn: string) => PromiseLike<{ data: unknown; error: { message?: string } | null }> } | null,
+  callerEmail: string | null,
+): Promise<CampaignSenderOption[]> {
+  let choices: SenderChoices | null = null;
+  if (caller) {
+    try {
+      const { data, error } = await caller.rpc("outreach_email_senders");
+      if (error) console.error("[admin-send-email] sender options: own and shared unavailable", error.message);
+      else choices = data as SenderChoices;
+    } catch (error) {
+      console.error("[admin-send-email] sender options: own and shared unavailable", error);
+    }
+  }
+  return campaignSenderOptions({ callerEmail, choices });
+}
+
+/** §9.3 facts about the campaign's creator: their address and the shared addresses still switched on. */
+async function senderFacts(supabase: ServiceClient, sentBy: string | null | undefined) {
+  let senderEmail: string | null = null;
+  if (sentBy && UUID_PATTERN.test(sentBy)) {
+    const { data, error } = await supabase.auth.admin.getUserById(sentBy);
+    if (error) throw new Error(`sender_check_failed:${error.message}`);
+    senderEmail = data?.user?.email ?? null;
+  }
+  const { data: shared, error: sharedError } = await supabase.from("outreach_email_senders").select("address,enabled");
+  if (sharedError) throw new Error(`sender_check_failed:${sharedError.message}`);
+  const enabledShared = new Set(
+    ((shared ?? []) as Array<{ address?: string; enabled?: boolean }>)
+      .filter((row) => row.enabled === true && typeof row.address === "string")
+      .map((row) => String(row.address).trim().toLowerCase()),
   );
+  return { senderEmail, enabledShared };
+}
+
+/** Is the campaign's stored sender still allowed for its creator? Reads only when the key needs it. */
+export async function campaignSenderAllowed(supabase: ServiceClient, campaign: CampaignRecord): Promise<boolean> {
+  if (!senderNeedsFacts(campaign.from_key)) {
+    return senderStillAllowed(campaign, { senderEmail: null, enabledShared: new Set() });
+  }
+  return senderStillAllowed(campaign, await senderFacts(supabase, campaign.sent_by));
+}
+
+/** I-4959-COUNT-TICK: Everyone, or more than 1,000 people, needs the exact count ticked in review. */
+export const COUNT_TICK_THRESHOLD = 1000;
+export function assertCountConfirmed(audience: AudienceDefinition, willReceive: number, confirmed: unknown) {
+  if (audience.mode !== "everyone" && willReceive <= COUNT_TICK_THRESHOLD) return;
+  if (confirmed === undefined || confirmed === null || confirmed === "") {
+    throw new DetailedError("count_confirmation_required", { will_receive: willReceive });
+  }
+  if (typeof confirmed !== "number" || !Number.isInteger(confirmed) || confirmed !== willReceive) {
+    throw new DetailedError("count_changed", { will_receive: willReceive });
+  }
+}
+
+/** The estimate (counts by reason, by group, and for #4959 goal and list rows) for one audience. */
+export async function estimateAudience(
+  supabase: ServiceClient,
+  requested: AudienceDefinition,
+  leads: LeadsContext,
+) {
+  const { audience, expansion } = await withExpansion(supabase, requested);
+  await assertLeadsAccess(leads.caller, audience);
+  const { recipients, goalReached } = await loadAudienceProfiles(supabase, audience, leads);
+  const suppressed = await loadSuppressedEmails(supabase, { allOnly: audience.mode === "lead_reply" });
+  const snapshot = snapshotFor(recipients, suppressed, audience);
+  const listStats = await listRowStats(supabase, expansion);
+  return {
+    // #4959: matched counts everyone the audience reached, goal reached included (they are a left-out reason).
+    goal_reached: goalReached,
+    not_in_people: listStats.notInPeople,
+    invalid_rows: listStats.invalidRows,
+    audience_revision: expansion?.audienceRevision ?? null,
+    list_revisions: expansion?.listRevisions ?? null,
+    audience_name: expansion?.name ?? null,
+    matched: snapshot.matched + goalReached,
+    total: snapshot.matched + goalReached,
+    opted_out: snapshot.skippedOptOut,
+    no_contact: snapshot.noContact,
+    duplicate: snapshot.duplicate,
+    // #4226: left out, by reason.
+    no_consent: snapshot.noConsent,
+    internal: snapshot.internalExcluded,
+    will_receive: snapshot.willReceive,
+    // #4226: who will receive, by group (explorer, host, both,
+    // incomplete, ticket_buyer_no_app, host_contact_no_app).
+    groups: snapshot.byGroup,
+  };
 }
 
 /** #4452 A1.5: both leads modes need leads_can_view as the caller, else 403. */
@@ -405,6 +729,7 @@ export function renderCampaignEmail(
   resolvedDocument: EmailContentBlock[],
   profile: RecipientProfile,
   to?: string,
+  sender: SenderIdentity = ADMIN_SENDER,
 ) {
   const rendered = renderTransactionalEmail({
     variant: "admin_compose",
@@ -418,7 +743,7 @@ export function renderCampaignEmail(
       paragraphs: [],
       document: personalizeDocument(resolvedDocument, profile),
     },
-    sender: ADMIN_SENDER,
+    sender,
   });
   return {
     subject: rendered.subject,
@@ -438,6 +763,9 @@ async function sendViaResend(input: {
   profile: RecipientProfile;
   /** pacing.now() value after which this run may not wait or start sends. */
   deadline?: number;
+  /** #4959: the campaign's own sender and Reply-To (default: ADMIN_SENDER / ADMIN_REPLY_TO). */
+  sender?: SenderIdentity;
+  replyTo?: string;
 }): Promise<{
   ok: boolean;
   id?: string;
@@ -447,12 +775,14 @@ async function sendViaResend(input: {
   retryAfterSeconds?: number | null;
 }> {
   try {
-    assertNotResendSandbox(ADMIN_SENDER);
+    const sender = input.sender ?? ADMIN_SENDER;
+    assertNotResendSandbox(sender);
     const rendered = renderCampaignEmail(
       input.subject,
       input.document,
       input.profile,
       input.to,
+      sender,
     );
     const marketingHeaders = await buildUnsubscribeHeaders(
       input.campaignId,
@@ -460,7 +790,7 @@ async function sendViaResend(input: {
     );
     const payload = JSON.stringify({
       from: formatSenderHeader(rendered.from),
-      reply_to: ADMIN_REPLY_TO,
+      reply_to: input.replyTo ?? ADMIN_REPLY_TO,
       to: [input.to],
       subject: rendered.subject,
       html: rendered.html,
@@ -570,13 +900,20 @@ export async function createCampaign(
   userId: string,
   raw: Record<string, unknown>,
   leads?: LeadsContext & { actorEmail?: string | null },
+  /** #4959: the caller's sender options (from loadSenderOptions); absent: the named team senders only. */
+  senderOptions?: CampaignSenderOption[],
 ) {
   if (!RESEND_API_KEY) throw new Error("NO_PROVIDER");
   if (!raw.audience || typeof raw.audience !== "object") {
     throw new Error("audience_required");
   }
   const { subject, storedDocument, plainBody } = await prepareCampaignContent(supabase, raw);
-  const audience = normalizeAudience(raw.audience);
+  const { audience, expansion } = await withExpansion(supabase, normalizeAudience(raw.audience));
+  // #4959 §9: the From is one of the server's options for this caller, or nothing is created.
+  const sender = resolveCampaignSender(
+    raw.fromKey,
+    senderOptions ?? campaignSenderOptions({ callerEmail: null, choices: null }),
+  );
   const scheduledFor = typeof raw.scheduledFor === "string" && raw.scheduledFor
     ? new Date(raw.scheduledFor)
     : null;
@@ -596,7 +933,7 @@ export async function createCampaign(
     if (!leads) throw new Error("leads_access_denied");
     await assertLeadsAccess(leads.caller, audience);
   }
-  const recipients = await loadAudienceProfiles(supabase, audience, leads);
+  const { recipients, goalReached } = await loadAudienceProfiles(supabase, audience, leads);
   const suppressed = await loadSuppressedEmails(supabase, { allOnly: audience.mode === "lead_reply" });
   const snapshot = snapshotFor(recipients, suppressed, audience);
   if (audience.mode === "lead_reply" && snapshot.skippedOptOut > 0) {
@@ -605,7 +942,14 @@ export async function createCampaign(
   if (snapshot.willReceive < 1) {
     throw new Error("audience_has_no_eligible_recipients");
   }
+  // #4959 (Seth decision 2): Everyone, or over 1,000 people, needs the exact count ticked in review; the server
+  // checks the tick against its own count. Every mode, old ones included.
+  assertCountConfirmed(audience, snapshot.willReceive, raw.confirmedCount);
   let storedAudience: Record<string, unknown> = audience as unknown as Record<string, unknown>;
+  if (audience.mode === "audience" && expansion) {
+    // The expanded definition is stored, so the send path and the detail page never re-read a later revision.
+    storedAudience = { mode: "audience", base: audience.base, rules: audience.rules ?? [], expanded: expansion.expanded, name: expansion.name };
+  }
   if (isLeadsAudience(audience)) {
     const limit = leadsLimitError(audience, {
       willReceive: snapshot.willReceive,
@@ -630,8 +974,13 @@ export async function createCampaign(
       subject,
       body: plainBody,
       body_document: versionedDocument(storedDocument),
-      from_name: ADMIN_SENDER.name,
-      from_email: ADMIN_SENDER.address,
+      from_key: sender.key,
+      from_name: sender.from_name,
+      from_email: sender.from_email,
+      reply_to: sender.reply_to,
+      audience_id: expansion?.audienceId ?? null,
+      audience_revision: expansion?.audienceRevision ?? null,
+      list_revisions: expansion ? expansion.listRevisions : null,
       recipient_type: oneToOne ? "individual" : "bulk",
       recipient_email: oneToOne
         ? snapshot.deliveries[0]?.recipient_email ?? null
@@ -639,7 +988,9 @@ export async function createCampaign(
       segment_filter: audience.mode === "segment" ? audience.filters : null,
       audience: storedAudience,
       recipient_count: snapshot.deliveries.length,
-      matched_count: snapshot.matched,
+      // #4959: people who reached the goal were matched and left out for that reason (counted on their own).
+      matched_count: snapshot.matched + goalReached,
+      goal_reached_count: goalReached,
       skipped_count: snapshot.skippedOptOut,
       no_contact_count: snapshot.noContact,
       duplicate_count: snapshot.duplicate,
@@ -692,13 +1043,15 @@ export async function createCampaign(
   }
   return {
     ...campaign,
-    matched: snapshot.matched,
+    matched: snapshot.matched + goalReached,
     will_receive: snapshot.willReceive,
     skipped_opt_out: snapshot.skippedOptOut,
     no_contact: snapshot.noContact,
     duplicate: snapshot.duplicate,
     no_consent: snapshot.noConsent,
     internal: snapshot.internalExcluded,
+    goal_reached: goalReached,
+    from_key: sender.key,
   };
 }
 
@@ -880,7 +1233,8 @@ async function frozenCampaignDocument(
   resolved: EmailContentBlock[],
 ): Promise<EmailContentBlock[]> {
   if (!campaign.rendered_at) {
-    const copy = renderCampaignEmail(campaign.subject, resolved, SAMPLE_RECIPIENT);
+    const { sender } = campaignSender(campaign);
+    const copy = renderCampaignEmail(campaign.subject, resolved, SAMPLE_RECIPIENT, undefined, sender);
     const { error } = await supabase.from("admin_email_log").update({
       rendered_subject: copy.subject,
       rendered_preheader: copy.preheader,
@@ -889,9 +1243,9 @@ async function frozenCampaignDocument(
       rendered_document: versionedDocument(resolved),
       render_sample: { ...SAMPLE_RECIPIENT },
       rendered_at: new Date().toISOString(),
-      // #4419 (tester P3-5): the row names the sender this copy goes out from.
-      from_name: ADMIN_SENDER.name,
-      from_email: ADMIN_SENDER.address,
+      // #4419 (tester P3-5): the row names the sender this copy goes out from (#4959: its own, chosen sender).
+      from_name: sender.name,
+      from_email: sender.address,
     }).eq("id", campaign.id).is("rendered_at", null);
     if (error) throw new SnapshotError(`email_snapshot_failed:${error.message}`, false);
   }
@@ -955,10 +1309,50 @@ async function endUnreadableCopy(
   return { ok: false, error: message };
 }
 
+/** #4959: the goal a stored audience campaign carries, or null. */
+export function campaignGoal(stored: unknown): Record<string, string> | null {
+  const audience = stored as { mode?: unknown; expanded?: { goal?: unknown } } | null | undefined;
+  if (audience?.mode !== "audience") return null;
+  const goal = audience.expanded?.goal;
+  return goal && typeof goal === "object" && !Array.isArray(goal) && Object.keys(goal).length
+    ? goal as Record<string, string>
+    : null;
+}
+
+/** #4959: which of these addresses belong to people who now match the goal. Throws when it can't tell. */
+export async function goalReachedAmong(
+  supabase: ServiceClient,
+  goal: Record<string, string>,
+  emails: string[],
+): Promise<Set<string>> {
+  const { data, error } = await supabase.rpc("admin_audience_resolve", {
+    p_def: { lists: [], exclude_lists: [], rules: [goal], goal: null },
+    p_emails: emails,
+  }).select("email");
+  if (error) throw new Error(`goal_check_failed:${error.message}`);
+  return new Set(
+    ((data ?? []) as Array<{ email?: string | null }>)
+      .map((row) => String(row.email ?? "").toLowerCase().trim())
+      .filter(Boolean),
+  );
+}
+
 export async function processClaimedCampaign(
   supabase: ServiceClient,
   campaign: CampaignRecord,
 ) {
+  // #4959 §6.6 / §9.3: the sender this campaign was reviewed with must still be allowed for its creator. If not,
+  // nothing is sent and the campaign fails; it never falls back to another sender. (I-4959-CAMPAIGN-DOMAIN)
+  if (!(await campaignSenderAllowed(supabase, campaign))) {
+    await supabase.from("admin_email_log").update({
+      status: "failed",
+      last_error: "sender_no_longer_allowed",
+      completed_at: new Date().toISOString(),
+      processing_started_at: null,
+    }).eq("id", campaign.id);
+    return { ok: false, error: "sender_no_longer_allowed" };
+  }
+  const { sender: campaignFrom, replyTo: campaignReplyTo } = campaignSender(campaign);
   const references = validateDocument(
     campaign.body_document ?? legacyBodyDocument(campaign.body),
   );
@@ -1037,6 +1431,32 @@ export async function processClaimedCampaign(
   }
   // #4452: re-read right before each batch; a lead reply honours only a full opt-out.
   const liveSuppressed = await loadSuppressedEmails(supabase, { allOnly: (campaign.audience as { mode?: unknown } | null | undefined)?.mode === "lead_reply" });
+  // #4959 (Seth decision 7): people who reached the goal since the campaign was created are skipped right before
+  // their batch. If the goal can't be read, this batch is not sent (fail closed): it is released for the next run.
+  // Invariant I-4959-GOAL-AT-SEND (declared in issue_4959_email_audiences.implementor.test.ts).
+  let goalReachedEmails = new Set<string>();
+  const claimedForGoal = (deliveries ?? []) as Array<Record<string, unknown>>;
+  const storedGoal = campaignGoal(campaign.audience);
+  if (storedGoal && claimedForGoal.length) {
+    try {
+      goalReachedEmails = await goalReachedAmong(
+        supabase,
+        storedGoal,
+        claimedForGoal.map((d) => String(d.recipient_email ?? "").toLowerCase().trim()).filter(Boolean),
+      );
+    } catch (error) {
+      console.error("[admin-send-email] goal check failed; batch released", error);
+      for (const d of claimedForGoal) {
+        await supabase.from("admin_email_recipient_deliveries").update({
+          status: "pending",
+          attempts: Math.max(Number(d.attempts ?? 1) - 1, 0),
+          updated_at: new Date().toISOString(),
+        }).eq("id", d.id);
+      }
+      await supabase.from("admin_email_log").update({ status: "queued", processing_started_at: null }).eq("id", campaign.id);
+      return { ok: false, retry: true, error: "goal_check_failed" };
+    }
+  }
 
   // One send at a time, each waiting for its slot (paceSend), so the whole
   // drain stays under the share of Resend's rate limit Admin email may use.
@@ -1070,6 +1490,14 @@ export async function processClaimedCampaign(
         }).eq("id", delivery.id);
         continue;
       }
+      if (goalReachedEmails.has(recipientEmail)) {
+        await supabase.from("admin_email_recipient_deliveries").update({
+          status: "skipped_goal",
+          last_error: null,
+          updated_at: new Date().toISOString(),
+        }).eq("id", delivery.id);
+        continue;
+      }
       const result = await sendViaResend({
         deliveryId: String(delivery.id),
         campaignId: String(campaign.id),
@@ -1078,6 +1506,8 @@ export async function processClaimedCampaign(
         document,
         profile: delivery.personalization as RecipientProfile,
         deadline,
+        sender: campaignFrom,
+        replyTo: campaignReplyTo,
       });
       if (result.ok) {
         await supabase.from("admin_email_recipient_deliveries").update({
@@ -1127,7 +1557,7 @@ export async function processClaimedCampaign(
   const [accepted, failed, skipped, unfinished] = await Promise.all([
     countStatuses(["accepted"]),
     countStatuses(["failed"]),
-    countStatuses(["skipped_opt_out"]),
+    countStatuses(["skipped_opt_out", "skipped_goal"]),
     countStatuses(["pending", "sending", "retrying"]),
   ]);
 
@@ -1391,7 +1821,7 @@ async function listEngagement(
 }
 
 const DETAIL_COLUMNS =
-  "id,subject,body,body_document,status,from_name,from_email,recipient_type,recipient_email,segment_filter,audience,recipient_count,sent_count,failed_count,skipped_count,matched_count,no_contact_count,duplicate_count,no_consent_count,internal_excluded_count,sent_by,created_at,scheduled_for,timezone,started_at,completed_at,processing_started_at,last_error,cancelled_by,rendered_subject,rendered_preheader,rendered_html,rendered_text,rendered_at";
+  "id,subject,body,body_document,status,from_key,from_name,from_email,reply_to,goal_reached_count,audience_id,audience_revision,list_revisions,recipient_type,recipient_email,segment_filter,audience,recipient_count,sent_count,failed_count,skipped_count,matched_count,no_contact_count,duplicate_count,no_consent_count,internal_excluded_count,sent_by,created_at,scheduled_for,timezone,started_at,completed_at,processing_started_at,last_error,cancelled_by,rendered_subject,rendered_preheader,rendered_html,rendered_text,rendered_at";
 
 type DetailRow = Record<string, unknown>;
 
@@ -1472,6 +1902,8 @@ export async function campaignView(supabase: ServiceClient, row: DetailRow) {
     String(row.subject ?? ""),
     document,
     SAMPLE_RECIPIENT,
+    undefined,
+    campaignSender(row).sender,
   );
   return {
     kind,
@@ -1490,23 +1922,25 @@ type DeliverySummary = {
   failed: number;
   pending: number;
   skipped_late: number;
+  skipped_goal: number;
   by_reason: Array<{ code: string; count: number }>;
   raw: string | null;
 };
 
 /**
- * #4419 (tester P3-5): who an email is (or was) from. One that hasn't
- * started goes out from today's Admin sender, whatever was stored when it
- * was scheduled; one that went out says what the row recorded (the saved
- * copy writes the sender it used).
+ * #4419 (tester P3-5) / #4959: who an email is (or was) from: the sender the row stored whenever it stored one
+ * (#4959 campaigns choose theirs); ADMIN_SENDER only for older rows with nothing stored.
  */
 export function senderFor(row: DetailRow): { name: string; email: string } {
-  if (!row.rendered_at && !row.started_at) {
+  const email = typeof row.from_email === "string" ? row.from_email.trim() : "";
+  if (!email) return { name: ADMIN_SENDER.name, email: ADMIN_SENDER.address };
+  // A pre-#4959 row that has not started yet goes out from today's Admin sender (#4419 rule).
+  if (!row.from_key && !row.rendered_at && !row.started_at) {
     return { name: ADMIN_SENDER.name, email: ADMIN_SENDER.address };
   }
   return {
     name: typeof row.from_name === "string" && row.from_name ? row.from_name : ADMIN_SENDER.name,
-    email: typeof row.from_email === "string" && row.from_email ? row.from_email : ADMIN_SENDER.address,
+    email,
   };
 }
 
@@ -1518,6 +1952,27 @@ function sourceDocument(row: DetailRow): EmailContentBlock[] {
   } catch {
     return legacyBodyDocument(String(row.body ?? ""));
   }
+}
+
+/** #4959: the saved audience or list a campaign used, by its name today. Null for other audiences. */
+async function audienceLabelFor(supabase: ServiceClient, row: DetailRow) {
+  const stored = row.audience as { mode?: unknown; base?: { kind?: unknown; id?: unknown } } | null;
+  if (stored?.mode !== "audience") return null;
+  const id = typeof row.audience_id === "string" ? row.audience_id : typeof stored.base?.id === "string" ? stored.base.id : null;
+  if (!id) return null;
+  const isList = stored.base?.kind === "list";
+  const { data, error } = await supabase.from(isList ? "admin_audience_lists" : "admin_audiences")
+    .select("name,archived_at").eq("id", id).maybeSingle();
+  if (error) {
+    console.error("[admin-send-email] audience label read failed", error.message);
+    return null;
+  }
+  const revision = isList
+    ? Number((row.list_revisions as Record<string, number> | null)?.[id] ?? 0) || null
+    : Number(row.audience_revision ?? 0) || null;
+  return data
+    ? { kind: isList ? "list" : "saved", name: (data as { name: string }).name, revision, archived: Boolean((data as { archived_at?: string | null }).archived_at) }
+    : null;
 }
 
 /** #4419 — one email's whole page: state, timeline facts, the frame, counts, failures. */
@@ -1586,6 +2041,7 @@ export async function getCampaignDetail(
       : summary.raw ?? null)?.slice(0, 300) ?? null,
     by_reason: byReason,
   };
+  const audienceLabel = await audienceLabelFor(supabase, row);
   const audience = row.audience && typeof row.audience === "object"
     ? (ctx.isAdmin
       ? row.audience
@@ -1603,9 +2059,15 @@ export async function getCampaignDetail(
       state_label: label,
       raw_status: row.status,
       from: senderFor(row),
+      // #4959: where replies go (the campaign's own Reply-To; ADMIN_REPLY_TO for older rows).
+      reply_to: campaignSender(row).replyTo,
+      // #4959: the sender chosen, so "Duplicate as new" keeps it (the composer re-checks it is still offered).
+      from_key: typeof row.from_key === "string" ? row.from_key : null,
       to_label: toLabelFor(row, ctx.isAdmin),
       recipient_type: row.recipient_type,
       audience,
+      // #4959: "Audience: <name> (revision 3)", the name read now, "(archived)" when it is.
+      audience_label: audienceLabel,
       segment_filter: row.segment_filter ?? null,
       created_at: row.created_at,
       created_by_name: nameOf(row.sent_by),
@@ -1629,7 +2091,11 @@ export async function getCampaignDetail(
       matched: Number(row.matched_count ?? 0),
       internal: Number(row.internal_excluded_count ?? 0),
       no_consent: Number(row.no_consent_count ?? 0),
-      unsubscribed,
+      // #4959: skipped_count also holds people skipped at send for reaching the goal; shown apart. Reached the
+      // goal = left out at create (goal_reached_count) + skipped before their batch (skipped_goal), so
+      // matched − every reason = to_send exactly.
+      unsubscribed: Math.max(unsubscribed - Number(summary.skipped_goal ?? 0), 0),
+      goal_reached: Number(row.goal_reached_count ?? 0) + Number(summary.skipped_goal ?? 0),
       no_contact: Number(row.no_contact_count ?? 0),
       duplicate: Number(row.duplicate_count ?? 0),
       to_send: Math.max(recipientCount - unsubscribed, 0),
@@ -1674,12 +2140,17 @@ export async function sendCampaignTest(
   if (!to) throw new Error("test_send_address_missing");
   const { data, error } = await supabase
     .from("admin_email_log")
-    .select("id,status,started_at,subject,body,body_document,rendered_at,rendered_document")
+    .select("id,status,started_at,subject,body,body_document,rendered_at,rendered_document,from_key,from_name,from_email,reply_to,sent_by")
     .eq("id", campaignId)
     .maybeSingle();
   if (error) throw new Error(`campaign_read_failed:${error.message}`);
   if (!data) throw new Error("campaign_not_found");
   const row = data as DetailRow;
+  // #4959: a test goes from the campaign's own sender, if that sender is still allowed for its creator.
+  if (!(await campaignSenderAllowed(supabase, row as unknown as CampaignRecord))) {
+    throw new Error("sender_no_longer_allowed");
+  }
+  const { sender: testSender, replyTo: testReplyTo } = campaignSender(row);
   const { state } = campaignState({
     status: String(row.status ?? ""),
     started_at: (row.started_at as string | null) ?? null,
@@ -1706,8 +2177,8 @@ export async function sendCampaignTest(
   const profile: RecipientProfile = person
     ? { ...directoryRowToRecipient(person as DirectoryRow), email: to }
     : { email: to, first_name: SAMPLE_RECIPIENT.first_name };
-  const copy = renderCampaignEmail(String(row.subject ?? ""), document, profile, to);
-  assertNotResendSandbox(ADMIN_SENDER);
+  const copy = renderCampaignEmail(String(row.subject ?? ""), document, profile, to, testSender);
+  assertNotResendSandbox(testSender);
   // The hourly limit is checked and the audit row written in ONE database
   // step (per-person lock), before anything is sent: parallel clicks cannot
   // pass the limit, and if the row can't be written nothing is sent.
@@ -1735,7 +2206,7 @@ export async function sendCampaignTest(
     },
     body: JSON.stringify({
       from: formatSenderHeader(copy.from),
-      reply_to: ADMIN_REPLY_TO,
+      reply_to: testReplyTo,
       to: [to],
       subject: `[Test] ${copy.subject}`,
       html: copy.html,
@@ -2045,27 +2516,22 @@ export async function handler(req: Request) {
         const unsupported = assertSupportedSegment(segment);
         if (unsupported) return jsonResponse({ error: unsupported }, 400);
       }
-      const audience = segment
-        ? legacySegmentAudience(segment)
-        : normalizeAudience(body.audience);
-      await assertLeadsAccess(userSupabase, audience);
-      const recipients = await loadAudienceProfiles(supabase, audience, { actorId: user.id, caller: userSupabase });
-      const suppressed = await loadSuppressedEmails(supabase, { allOnly: audience.mode === "lead_reply" });
-      const snapshot = snapshotFor(recipients, suppressed, audience);
-      return jsonResponse({
-        matched: snapshot.matched,
-        total: snapshot.matched,
-        opted_out: snapshot.skippedOptOut,
-        no_contact: snapshot.noContact,
-        duplicate: snapshot.duplicate,
-        // #4226: left out, by reason.
-        no_consent: snapshot.noConsent,
-        internal: snapshot.internalExcluded,
-        will_receive: snapshot.willReceive,
-        // #4226: who will receive, by group (explorer, host, both,
-        // incomplete, ticket_buyer_no_app, host_contact_no_app).
-        groups: snapshot.byGroup,
-      });
+      return jsonResponse(
+        await estimateAudience(
+          supabase,
+          segment ? legacySegmentAudience(segment) : normalizeAudience(body.audience),
+          { actorId: user.id, caller: userSupabase },
+        ),
+      );
+    }
+
+    // #4959: the picker's counts, and who this person may send from.
+    if (action === "audience_counts") {
+      return jsonResponse(await audienceCounts(supabase, body.draft));
+    }
+    if (action === "from_options") {
+      const options = await loadSenderOptions(userSupabase, user.email ?? null);
+      return jsonResponse({ options, default: DEFAULT_SENDER_KEY, manage_href: MANAGE_SENDERS_HREF });
     }
 
     if (action === "blog_posts") {
@@ -2126,7 +2592,13 @@ export async function handler(req: Request) {
           ? body.sampleProfile
           : {}),
       } as RecipientProfile;
-      const rendered = renderCampaignEmail(subject, resolvedBlog.document, sample);
+      // #4959: the preview goes out from the chosen sender (one of this person's options; else Mingla).
+      let previewSender: SenderIdentity = ADMIN_SENDER;
+      if (typeof body.fromKey === "string" && body.fromKey && body.fromKey !== DEFAULT_SENDER_KEY) {
+        const option = (await loadSenderOptions(userSupabase, user.email ?? null)).find((o) => o.key === body.fromKey);
+        if (option) previewSender = { name: option.from_name, address: option.from_email };
+      }
+      const rendered = renderCampaignEmail(subject, resolvedBlog.document, sample, undefined, previewSender);
       return jsonResponse({
         html: rendered.html,
         text: rendered.text,
@@ -2137,7 +2609,13 @@ export async function handler(req: Request) {
 
     if (action === "create_campaign") {
       return jsonResponse({
-        campaign: await createCampaign(supabase, user.id, body, { actorId: user.id, caller: userSupabase, actorEmail: user.email ?? null }),
+        campaign: await createCampaign(
+          supabase,
+          user.id,
+          body,
+          { actorId: user.id, caller: userSupabase, actorEmail: user.email ?? null },
+          await loadSenderOptions(userSupabase, user.email ?? null),
+        ),
       }, 201);
     }
 
@@ -2227,7 +2705,8 @@ export async function handler(req: Request) {
     return jsonResponse({ error: `Unknown action: ${action}` }, 400);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return jsonResponse({ error: message }, errorStatus(error));
+    const details = error instanceof DetailedError ? error.details : {};
+    return jsonResponse({ ...details, error: message }, errorStatus(error));
   }
 }
 
@@ -2238,6 +2717,11 @@ export function errorStatus(error: unknown): number {
     ? 503
     : /email_admin_only|leads_access_denied/.test(message)
     ? 403
+    // #4959: the audience or the count changed since review.
+    : /^(audience_changed|count_changed)$/.test(message)
+    ? 409
+    : /count_confirmation_required|audience_not_found|audience_definition_invalid|audience_empty|from_not_allowed|sender_no_longer_allowed|invalid_filter/.test(message)
+    ? 400
     // #4452 A1.5: the leads limits and the full opt-out on a reply.
     : /leads_send_limit|lead_reply_limit/.test(message)
     ? 429

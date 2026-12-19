@@ -165,7 +165,7 @@ export function sendByUnavailable(rules: SendByRules): Partial<Record<BlastChann
       reasons[channel] = "this isn't switched on for Followers yet";
     }
     if (rules.sourceKeys.includes("extended") && rules.extendedEnabled?.[channel] === false) {
-      reasons[channel] = "this isn't switched on for Friends of followers yet";
+      reasons[channel] = "this isn't switched on for Friends of your followers yet";
     }
     if (!rules.combinedAllowed && !rules.sealedAudience && channel !== rules.lead) {
       reasons[channel] = PUSH_AUDIENCE_LIMIT;
@@ -270,14 +270,45 @@ export function audienceButtonName(names: readonly string[]): string | null {
 
 const people = (count: number): string => (count === 1 ? "1 person" : `${count} people`);
 
-/** The button's caption: the server's combined total, never a sum of rows. */
-export function combinedCountCaption(count: number | null): string | null {
-  return count === null ? null : `${people(count)} · each counted once`;
+/** #4962 D5 — how many each method reaches, in the method's own words. */
+const METHOD_REACH_WORD: Record<BlastChannel, string> = {
+  email: "by email",
+  sms: "by text",
+  push: "on the app",
+};
+export function methodReachLabel(channel: BlastChannel, count: number): string {
+  return `${count} ${METHOD_REACH_WORD[channel]}`;
 }
 
+/**
+ * #4962 D5 — the composer's audience line: "48 people · 41 by email", with each
+ * ticked method's reach ("· 6 by text"). Push reaches everyone on the app, so a
+ * push-only send is just "3 people". A method whose reach is still unknown is
+ * left out rather than guessed. Null until the total is known.
+ */
+export function audienceMethodLine(input: {
+  total: number | null;
+  channels: readonly BlastChannel[];
+  reach: Partial<Record<BlastChannel, number | null>>;
+}): string | null {
+  if (input.total === null) return null;
+  const parts = [people(input.total)];
+  for (const channel of sortBlastChannels(input.channels)) {
+    if (channel === "push") continue;
+    const count = input.reach[channel];
+    if (typeof count === "number") parts.push(methodReachLabel(channel, count));
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * The picker's Done count. While the server recounts, the last number stays
+ * (#4962: dimmed, never a flicker to "Counting…"); `last` is null before the
+ * first answer.
+ */
 export type PickerCountState =
   | { state: "none" }
-  | { state: "counting" }
+  | { state: "counting"; last?: number | null }
   | { state: "ready"; people: number }
   | { state: "unavailable" };
 
@@ -286,7 +317,7 @@ export function pickerDoneLabel(count: PickerCountState): string {
     case "none":
       return "Pick at least one group";
     case "counting":
-      return "Counting…";
+      return typeof count.last === "number" ? `Done · ${people(count.last)}` : "Counting…";
     case "ready":
       return `Done · ${people(count.people)}`;
     case "unavailable":
@@ -299,34 +330,16 @@ export function pickerDoneLabel(count: PickerCountState): string {
   }
 }
 
-export function followerRowStatus(input: {
-  reachCount: number;
-  followersTotal: number | null;
-  followersAlsoInBook: number | null;
-}): { countLabel: string; pickable: boolean } | null {
-  const total = input.followersTotal;
-  const also = input.followersAlsoInBook;
-  if (total === null || also === null || also === 0) return null;
-  const noun = total === 1 ? "follower" : "followers";
-  return {
-    countLabel: also === total
-      ? `${total} ${noun} · also in Your Book`
-      : `${total} ${noun} · ${also} also in Your Book`,
-    pickable: true,
-  };
-}
-
-/** AUDIENCE block detail for one group, from the server's totals. */
+/**
+ * AUDIENCE block detail for one group, from the server's totals. #4962: the
+ * overlap is said once ("Nobody gets it twice"), so no "also in Your Book".
+ */
 export function audienceSourceDetail(source: {
   key: string;
   count: number;
-  alsoInBookCount: number;
+  alsoInBookCount?: number;
 }): string {
-  if (source.key === "book" || source.alsoInBookCount === 0) return people(source.count);
-  if (source.alsoInBookCount === source.count) {
-    return `${people(source.count)}, also in Your Book`;
-  }
-  return `${people(source.count)}, ${source.alsoInBookCount} also in Your Book`;
+  return people(source.count);
 }
 
 // ── Pre-fill: one message, written once ─────────────────────────────────────
