@@ -18,6 +18,8 @@ import {
   serviceClient,
   ticketCorsHeaders,
 } from "../_shared/ticketCheckout.ts";
+// #4959 Admin texts: the report also reaches admin_text_recipient_deliveries (additive).
+import { applyAdminTextReport, termiiAdminTextReport } from "../_shared/adminTextDeliveryStatus.ts";
 
 // Statuses Termii reports (case-insensitive). DELIVERED / "Message Sent" =
 // success; the rest are terminal failures, and the DND/opt-out/rejected family
@@ -183,6 +185,10 @@ export async function handleTermiiStatus(req: Request): Promise<Response> {
       );
     }
   }
+
+  // #4959 Admin texts: an Admin text with this message id becomes delivered or failed. Only DELIVERED is a delivery
+  // (a "Message Sent" leaves it accepted: Admin reads "Not confirmed"). Additive; nothing above changes.
+  await applyAdminTextReport(supabase, termiiAdminTextReport(messageId, status));
 
   // DND / opt-out / rejected → write a channel_suppressions row using the SAME
   // scope/reason convention twilio-inbound-sms uses for STOP (scope='all',

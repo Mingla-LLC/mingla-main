@@ -73,6 +73,8 @@ import {
   loadLeadRecipients,
   requiresMarketingConsent,
 } from "./audience.ts";
+// #4959 Admin texts: every text action lives in ./text.ts; this file only dispatches to it.
+import { handleTextAction, processDueTextCampaign, type TextDeps } from "./text.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -2355,6 +2357,32 @@ export async function isActiveTeammate(
   }
 }
 
+/** #4959 Admin texts: what ./text.ts borrows from this file (nothing is copied). */
+function textDeps(
+  supabase: ServiceClient,
+  userSupabase: ServiceClient | null,
+  user: { id: string; email: string | null } | null,
+): TextDeps {
+  return {
+    expandAudience,
+    assertCountConfirmed,
+    isAdminCaller,
+    goalReachedAmong,
+    campaignGoal,
+    scheduleBackground,
+    createEmailCampaign: async (raw) => {
+      if (!userSupabase || !user) throw new Error("email_create_unavailable");
+      return await createCampaign(
+        supabase,
+        user.id,
+        raw,
+        { actorId: user.id, caller: userSupabase, actorEmail: user.email },
+        await loadSenderOptions(userSupabase, user.email),
+      );
+    },
+  };
+}
+
 export async function handler(req: Request) {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -2374,7 +2402,16 @@ export async function handler(req: Request) {
     const action = String(body.action ?? "");
 
     if (action === "process_due" && token === SUPABASE_SERVICE_ROLE_KEY) {
-      return jsonResponse(await processDueCampaign(supabase));
+      const emailRun = await processDueCampaign(supabase);
+      // #4959 Admin texts: the same run then drains one text campaign (the email drain never claims a text).
+      let textRun: unknown;
+      try {
+        textRun = await processDueTextCampaign(supabase, textDeps(supabase, null, null));
+      } catch (error) {
+        console.error("[admin-send-email] text drain failed", error);
+        textRun = { error: error instanceof Error ? error.message : String(error) };
+      }
+      return jsonResponse({ ...emailRun, text: textRun });
     }
 
     const { data: { user }, error: authError } = await supabase.auth.getUser(
@@ -2387,6 +2424,16 @@ export async function handler(req: Request) {
     if (!(await isActiveTeammate(userSupabase))) {
       return jsonResponse({ error: "Forbidden: team access required" }, 403);
     }
+
+    // #4959 Admin texts: text_estimate, create_campaign with channel text or both, list_messages,
+    // text_campaign_detail, text_optouts, and refusing a words edit of a scheduled text (./text.ts).
+    const textResult = await handleTextAction(action, body, {
+      supabase,
+      userClient: userSupabase,
+      user: { id: user.id, email: user.email ?? null },
+      deps: textDeps(supabase, userSupabase, { id: user.id, email: user.email ?? null }),
+    });
+    if (textResult) return jsonResponse(textResult.json, textResult.status);
 
     // #4847 E6: an email from a card, sent through Gmail as a Mingla mailbox and tracked (cardSend.ts);
     // card_preview renders exactly that email for the screen.

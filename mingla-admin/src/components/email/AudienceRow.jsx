@@ -29,6 +29,26 @@ function Chip({ field, value, onRemove, muted = false }) {
 }
 
 export const PICKER_BUTTON_ID = "email-audience-picker-button";
+const MORE_FILTERS_ID = "email-more-filters-button";
+
+/** #4959 §5.3 row 1: every chip after the first collapses into "+N filters"; its popover lists them, each removable. */
+function MoreFilters({ items }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useDismiss(open, () => setOpen(false), ref, MORE_FILTERS_ID);
+  return (
+    <span className="relative shrink-0" data-more-filters={items.length}>
+      <button id={MORE_FILTERS_ID} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="min-h-[30px] whitespace-nowrap rounded-full border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-2.5 text-[12.5px] font-semibold text-[var(--color-text-primary)]">
+        +{items.length} {items.length === 1 ? "filter" : "filters"}
+      </button>
+      {open && (
+        <div ref={ref} role="dialog" aria-label="More filters" className="absolute left-0 top-full z-30 mt-2 flex w-[300px] max-w-[calc(100vw-2rem)] flex-col items-start gap-1.5 rounded-2xl border border-[var(--color-text-primary)] bg-[var(--color-background-primary)] p-3 shadow-xl">
+          {items.map((item) => <Chip key={item.key} field={item.field} value={item.value} muted={item.muted} onRemove={item.onRemove} />)}
+        </div>
+      )}
+    </span>
+  );
+}
 export const ADD_FILTER_BUTTON_ID = "email-add-filter-button";
 const WHY_BUTTON_ID = "email-audience-why-button";
 
@@ -62,13 +82,18 @@ export function AudienceRow({
   selection, buttonLabel, buttonCount, fixedChips = [], chips = [], names = {}, canAddFilters,
   estimate, estimating, estimateError, onRetry, onRemoveChip, onRemoveLastChip,
   renderPicker, renderAddFilter, pickerOpen, setPickerOpen, addOpen, setAddOpen, personChip, onRemovePerson,
+  // #4959 Admin texts: the composer's row 1 drops the "Audience" label (the picker says "Choose audience") and,
+  // for Text or Both, shows the text count line in place of the email summary.
+  showLabel = true, summaryOverride = null,
 }) {
   const [whyOpen, setWhyOpen] = useState(false);
   const state = summaryState({ selection, estimate, loading: estimating, error: estimateError, chips });
   const full = chips.length >= MAX_ADDED_FILTERS;
 
-  const summary = (
-    <span className="flex min-h-[30px] flex-wrap items-center gap-1.5 text-[13px] text-[var(--color-text-secondary)] min-[640px]:ml-auto min-[640px]:whitespace-nowrap max-[640px]:w-full" aria-live="polite" data-audience-summary={state.kind}>
+  const summary = summaryOverride ? (
+    <span className="flex min-h-[30px] min-w-0 flex-wrap items-center gap-1.5 min-[640px]:ml-auto min-[640px]:whitespace-nowrap min-[1280px]:flex-nowrap max-[640px]:w-full" data-audience-summary="text">{summaryOverride}</span>
+  ) : (
+    <span className="flex min-h-[30px] min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-[var(--color-text-secondary)] min-[640px]:ml-auto min-[640px]:whitespace-nowrap min-[1280px]:flex-nowrap max-[640px]:w-full" aria-live="polite" data-audience-summary={state.kind}>
       {state.kind === "none" && <span>{state.text}</span>}
       {state.kind === "loading" && (
         <>
@@ -92,9 +117,10 @@ export function AudienceRow({
         </>
       )}
       {state.kind === "working" && (
-        <span className="relative max-[640px]:static">
-          <b className="text-[var(--color-text-primary)]">{fmt(state.willReceive)}</b> will receive · <b className="text-[var(--color-text-primary)]">{fmt(state.leftOut)}</b> left out{" "}
-          <button id={WHY_BUTTON_ID} type="button" onClick={() => setWhyOpen((v) => !v)} aria-expanded={whyOpen} className="text-[var(--color-text-primary)] underline">(why)</button>
+        <span className="relative flex min-w-0 items-center gap-1 max-[640px]:static">
+          {/* #4959: one line; the words truncate, the full sentence is the tooltip, (why) stays reachable. */}
+          <span className="min-w-0 truncate" title={`${fmt(state.willReceive)} will receive · ${fmt(state.leftOut)} left out`}><b className="text-[var(--color-text-primary)]">{fmt(state.willReceive)}</b> will receive · <b className="text-[var(--color-text-primary)]">{fmt(state.leftOut)}</b> left out</span>
+          <button id={WHY_BUTTON_ID} type="button" onClick={() => setWhyOpen((v) => !v)} aria-expanded={whyOpen} className="shrink-0 whitespace-nowrap text-[var(--color-text-primary)] underline">(why)</button>
           {whyOpen && <WhyPopover estimate={estimate} onClose={() => setWhyOpen(false)} />}
         </span>
       )}
@@ -102,8 +128,8 @@ export function AudienceRow({
   );
 
   return (
-    <div className="relative flex flex-wrap items-center gap-1.5" data-audience-row>
-      <span className="mr-1 text-[13px] font-semibold text-[var(--color-text-primary)]">Audience</span>
+    <div className="relative flex flex-wrap items-center gap-1.5 min-[1280px]:flex-nowrap [&>*:not([data-audience-summary])]:shrink-0" data-audience-row>
+      {showLabel && <span className="mr-1 text-[13px] font-semibold text-[var(--color-text-primary)]">Audience</span>}
       {personChip ? (
         <span className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-[10px] border-[1.5px] border-[var(--color-text-primary)] px-3 text-sm">
           <span className="truncate" title={personChip.title}>{personChip.text}</span>
@@ -128,11 +154,23 @@ export function AudienceRow({
           {pickerOpen && renderPicker({ close: () => setPickerOpen(false), triggerId: PICKER_BUTTON_ID })}
         </span>
       )}
-      {fixedChips.map((chip) => <Chip key={`fixed:${chip.key}`} field={chip.field} value={chip.value} muted />)}
-      {chips.map((chip, i) => {
-        const label = chipFor(chip.key, chip.value, { names });
-        return <Chip key={`added:${chip.key}:${i}`} field={label.field} value={label.value} onRemove={() => onRemoveChip(i)} />;
-      })}
+      {(() => {
+        const all = [
+          ...fixedChips.map((chip) => ({ key: `fixed:${chip.key}`, field: chip.field, value: chip.value, muted: true, onRemove: null })),
+          ...chips.map((chip, i) => {
+            const label = chipFor(chip.key, chip.value, { names });
+            return { key: `added:${chip.key}:${i}`, field: label.field, value: label.value, muted: false, onRemove: () => onRemoveChip(i) };
+          }),
+        ];
+        if (!all.length) return null;
+        const [first, ...rest] = all;
+        return (
+          <>
+            <Chip key={first.key} field={first.field} value={first.value} muted={first.muted} onRemove={first.onRemove} />
+            {rest.length > 0 && <MoreFilters items={rest} />}
+          </>
+        );
+      })()}
       {!personChip && (
         <span className="relative max-[640px]:static">
           <button

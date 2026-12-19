@@ -162,7 +162,10 @@ describe("E-1 addresses", () => {
   });
   it("the page routes the list and the detail; the old Scheduled and Sent views are gone", () => {
     const page = read("pages/EmailPage.jsx");
-    assert.match(page, /activeSubTab === "emails" && address\.detailId && \(\s*<EmailDetailPage/);
+    // [TEST-MOD-APPROVED #4959] Admin texts: #/email/<id> opens MessageDetailPage, which shows a text's own page for a
+    // text and falls back to this same EmailDetailPage for an email (spec §5.5).
+    assert.match(page, /activeSubTab === "emails" && address\.detailId && \(\s*<MessageDetailPage/);
+    assert.match(read("components/email/campaigns/TextDetailPage.jsx"), /if \(kind === "email"\) return <EmailDetailPage \{\.\.\.props\} \/>;/);
     assert.match(page, /activeSubTab === "emails" && !address\.detailId && \(\s*<EmailsListView/);
     assert.doesNotMatch(page, /function ScheduledSubView|function HistorySubView|catch \{\s*\/\/ Table may not exist\s*\}\s*\}, \[\]\);\s*useEffect\(\(\) => \{ fetchHistory/);
     assert.doesNotMatch(page, /from\("admin_email_log"\)\s*\.select\("\*"/, "the page never reads the whole campaign table");
