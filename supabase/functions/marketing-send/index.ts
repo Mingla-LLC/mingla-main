@@ -721,7 +721,7 @@ export async function handleMarketingSendRequest(
         );
         if (existing !== null) {
           return jsonResponse(
-            existingBookSendResponse(existing),
+            await withHeldReplayState(supabase, existingBookSendResponse(existing)),
           );
         }
       } catch (error) {
@@ -880,7 +880,7 @@ export async function handleMarketingSendRequest(
         );
         if (existing === null) throw new Error("book_blast_preview_stale");
         return jsonResponse(
-          existingBookSendResponse(existing),
+          await withHeldReplayState(supabase, existingBookSendResponse(existing)),
         );
       } catch (error) {
         return bookRpcErrorResponse(error, "biz_marketing_book_existing_result_v1");
@@ -907,6 +907,21 @@ export async function handleMarketingSendRequest(
         { live: LIVE, resendApiKey: RESEND_API_KEY },
       )
       : null;
+    // #4972 — the claim left this send-now campaign where it was (the brand's email is paused,
+    // or another pass already has it). Nothing was dispatched, so there are no counts to report:
+    // say what really happened instead of a "complete" send with an arithmetic skipped figure.
+    if (directDispatch !== null && directDispatch.processed === 0) {
+      let unclaimed: UnclaimedSendNowState;
+      try {
+        unclaimed = await unclaimedSendNowState(supabase, body.campaign_id);
+      } catch (error) {
+        return bookRpcErrorResponse(error, "send_now_state");
+      }
+      return jsonResponse({
+        ...(confirmed.data as Record<string, unknown>),
+        resultState: unclaimed,
+      });
+    }
     if (directDispatch !== null) {
       const accounted = directDispatch.delivered + directDispatch.deferred +
         directDispatch.recipient_failed + directDispatch.preview_skipped;
@@ -1977,6 +1992,47 @@ export async function combinedHiddenSkips(
     return Number.MAX_SAFE_INTEGER;
   }
   return data;
+}
+
+/**
+ * #4972 — what a confirmed send-now campaign is doing when the direct claim did not pick it up.
+ * "held": the claim left it scheduled with held_at set because the brand's email is paused (it
+ * waits exactly like a scheduled campaign and goes on the first claim after the pause is lifted
+ * or staff let it go). "in_progress": another pass already claimed it. An unreadable row throws:
+ * the host is never told a state nobody checked.
+ */
+export type UnclaimedSendNowState = "held" | "in_progress";
+
+export async function unclaimedSendNowState(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  campaignId: string,
+): Promise<UnclaimedSendNowState> {
+  const { data, error } = await supabase
+    .from("marketing_campaigns")
+    .select("status, held_at")
+    .eq("id", campaignId)
+    .maybeSingle();
+  if (error) throw new Error(`send_now_state:${error.message}`);
+  if (data === null) throw new Error("send_now_state:campaign_missing");
+  const row = data as { status: string; held_at: string | null };
+  return row.status === "scheduled" && typeof row.held_at === "string" ? "held" : "in_progress";
+}
+
+/**
+ * #4972 — a replayed send-now confirm of a campaign that is waiting on the brand's pause answers
+ * "held" (the same answer the first confirm gave), never "in_progress".
+ */
+export async function withHeldReplayState(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  response: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (response.resultState !== "in_progress" || typeof response.campaignId !== "string") {
+    return response;
+  }
+  const state = await unclaimedSendNowState(supabase, response.campaignId);
+  return state === "held" ? { ...response, resultState: "held" } : response;
 }
 
 export function hostVisibleSkipped(

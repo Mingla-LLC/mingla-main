@@ -356,6 +356,11 @@ export const HOLD_REASSURE = "Ticket emails, texts and push still go out.";
 export const HOLD_BUTTON = "Contact support";
 /** Composer, Option A (U1): Send stays and the campaign waits. */
 export const HOLD_WAITS_CAPTION = "This will send once the pause is lifted.";
+/** #4972 — the Sent sheet after Send while paused: the campaign is saved and waits. */
+export const HOLD_SAVED_TITLE = "Saved.";
+export const HOLD_SAVED_BODY = "It sends once the pause is lifted.";
+/** #4972 — one method's row on the Sent sheet when it is waiting on the pause. */
+export const HOLD_SAVED_ROW_STATUS = "Paused";
 
 // ---------------------------------------------------------------------------
 // 4 · List cleaning: counts, never who

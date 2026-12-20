@@ -52,6 +52,7 @@ import {
   type SentChannelResult,
 } from "../../services/marketing/campaignSendCopy";
 import { CHANNEL_LABEL } from "./ChannelTabs";
+import { HOLD_SAVED_BODY, HOLD_SAVED_TITLE } from "../../features/marketing/deliverabilityCopy";
 
 export interface ComposerSentConfirmationProps {
   visible: boolean;
@@ -73,6 +74,11 @@ export interface ComposerSentConfirmationProps {
    */
   pacedNote?: string | null;
   /**
+   * #4972 — the send was saved while the brand's email is paused: it waits like a scheduled
+   * send and goes out once the pause is lifted (deliverabilityCopy.HOLD_SAVED_*).
+   */
+  held?: boolean;
+  /**
    * #4656 — one entry per method that went out. With two or more, the sheet
    * shows one row per method (Email · Sending now, SMS · Held) instead of one
    * sentence that could only describe the lead method.
@@ -93,6 +99,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
   failedRecipientCount = 0,
   unpricedRecipientCount = 0,
   pacedNote = null,
+  held = false,
   channelResults = [],
   onDismiss,
   onViewInCampaigns,
@@ -126,7 +133,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       // Defensive: also announce the success for screen-reader users.
       AccessibilityInfo.announceForAccessibility(
-        isSendNow ? "Campaign sent" : "Campaign scheduled",
+        held ? "Campaign saved" : isSendNow ? "Campaign sent" : "Campaign scheduled",
       );
     }
 
@@ -163,6 +170,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
     visible,
     reducedMotion,
     isSendNow,
+    held,
     iconScale,
     iconOpacity,
     pulseScale,
@@ -204,6 +212,8 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
           <Text style={styles.title} testID="composer-sent-title">
             {perChannel
               ? sentGroupTitle(channelResults)
+              : held
+              ? HOLD_SAVED_TITLE
               : isSendNow && failedRecipientCount > 0
               ? "Partly sent."
               : isSendNow && deferredRecipientCount > 0
@@ -248,8 +258,10 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
               })}
             </View>
           ) : (
-          <Text style={styles.body}>
-            {isSendNow && failedRecipientCount > 0
+          <Text style={styles.body} testID="composer-sent-body">
+            {held
+              ? HOLD_SAVED_BODY
+              : isSendNow && failedRecipientCount > 0
               ? partialSendLine(deliveredRecipientCount, failedRecipientCount)
               : isSendNow && deferredRecipientCount > 0
               ? `${deferredRecipientCount} ${

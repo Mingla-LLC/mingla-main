@@ -14,6 +14,7 @@
 --      shadow; small-list floor; bounce warning; warning clears after 24 h; lift resets the window
 --   C  claim: a held brand's email campaign waits (held_at); its SMS goes; an exemption goes
 --   T  sending tiers: identity by mode, new brand, graduation bar, probation exit, staff override
+--   BK #4972 Book quote skips what the send skips; a held send-now waits, then sends its sealed audience
 --
 -- FAILS-ON-REVERT: without 20290308014962 every block fails (functions missing); restoring main's
 -- reconcile fails S-ON (no global suppression); restoring main's claim fails C-HELD.
@@ -784,5 +785,125 @@ BEGIN
     'R-LIFT a lifted suppression is reachable again');
   PERFORM pg_temp.mode('suppression_mode', 'off');
 END $r$;
+
+-- ── BK  #4972 a Book Blast: the quote skips what the send skips; a held send-now waits and,
+--     once released (staff let it go, or the hold is lifted), sends to its sealed audience minus
+--     anyone suppressed since. It never comes back empty just because time passed.
+-- Fixture brand with three Book people: bo (hard bounce before the quote), cy and di (clean).
+-- FAILS-ON-REVERT: restoring 20270507002395's biz_marketing_book_quote_candidates fails BK-QUOTE
+-- (bo allowed while the send would skip him).
+INSERT INTO auth.users (id, email, created_at) VALUES ('49720000-0000-4000-9000-0000000001a1', 't4972-owner-bk@mingla-fixture.org', now());
+INSERT INTO public.creator_accounts (id, email, created_at) VALUES ('49720000-0000-4000-9000-0000000001a1', 't4972-owner-bk@mingla-fixture.org', now());
+INSERT INTO public.brands (id, account_id, name, slug, default_currency, payout_country, city, created_at) VALUES
+  ('49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001a1', 'Harmattan Club', 't4972-harmattan-book', 'NGN', 'NG', 'Lagos', now() - interval '90 days');
+INSERT INTO public.brand_people (id, brand_id, display_name) VALUES
+  ('49720000-0000-4000-9000-0000000001c1', '49720000-0000-4000-9000-0000000001b1', 'Bo'),
+  ('49720000-0000-4000-9000-0000000001c2', '49720000-0000-4000-9000-0000000001b1', 'Cy'),
+  ('49720000-0000-4000-9000-0000000001c3', '49720000-0000-4000-9000-0000000001b1', 'Di');
+INSERT INTO public.brand_person_contact_methods (brand_id, brand_person_id, channel, normalized_value, provenance_scope, is_exportable, is_primary, record_state) VALUES
+  ('49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001c1', 'email', 't4972-bk-bo@gmail.com', 'brand_owned', true, true, 'active'),
+  ('49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001c2', 'email', 't4972-bk-cy@gmail.com', 'brand_owned', true, true, 'active'),
+  ('49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001c3', 'email', 't4972-bk-di@gmail.com', 'brand_owned', true, true, 'active');
+INSERT INTO public.marketing_audiences (id, account_id, brand_id, name, query_definition, is_system_generated) VALUES
+  ('49720000-0000-4000-9000-0000000001d1', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', 'Your Book',
+   '{"kind":"all_brand_people","brand_id":"49720000-0000-4000-9000-0000000001b1"}', true);
+INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status) VALUES
+  ('49720000-0000-4000-9000-0000000001e1', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
+   'T4972 held Book (let go)', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'draft'),
+  ('49720000-0000-4000-9000-0000000001e2', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
+   'T4972 held Book (lifted)', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'draft');
+INSERT INTO public.email_deliverability_suppressions (email_normalized, scope, reason, mode_at_write, source_brand_id) VALUES
+  ('t4972-bk-bo@gmail.com', 'global', 'hard_bounce', 'on', '49620000-0000-4000-9000-0000000000b1');
+UPDATE public.feature_flags SET is_enabled = true WHERE flag_key IN ('contact_import_v1', 'brand_book_blast_v1');
+
+DO $bk$
+DECLARE
+  v_owner uuid := '49720000-0000-4000-9000-0000000001a1';
+  v_brand uuid := '49720000-0000-4000-9000-0000000001b1';
+  v_campaigns uuid[] := ARRAY['49720000-0000-4000-9000-0000000001e1', '49720000-0000-4000-9000-0000000001e2']::uuid[];
+  v_campaign uuid;
+  v_candidates jsonb; v_snapshot jsonb; v_confirmed jsonb; v_audience jsonb;
+  v_claimed uuid[];
+  i integer;
+BEGIN
+  -- BK-QUOTE: with suppression on, the Book quote counts the send's guard (one owner).
+  PERFORM pg_temp.mode('suppression_mode', 'off');
+  v_candidates := public.biz_marketing_book_quote_candidates(v_owner, v_campaigns[1]);
+  PERFORM pg_temp.ok((SELECT bool_and((x->>'allowed')::boolean) FROM jsonb_array_elements(v_candidates->'candidates') x),
+    'BK-OFF suppression off: every Book contact is allowed, exactly as before');
+  PERFORM pg_temp.mode('suppression_mode', 'on');
+  v_candidates := public.biz_marketing_book_quote_candidates(v_owner, v_campaigns[1]);
+  PERFORM pg_temp.ok((SELECT count(*) FILTER (WHERE (x->>'allowed')::boolean) = 2
+                         AND bool_and(CASE WHEN x->>'normalizedContact' = 't4972-bk-bo@gmail.com'
+                                           THEN NOT (x->>'allowed')::boolean AND x->>'safeReasonCode' = 'suppressed'
+                                           ELSE (x->>'allowed')::boolean AND x->>'safeReasonCode' = 'allowed' END)
+                        FROM jsonb_array_elements(v_candidates->'candidates') x),
+    'BK-QUOTE suppression on: the hard-bounced contact is skipped (suppressed), the other two are reachable');
+
+  PERFORM pg_temp.mode('reputation_mode', 'on');
+  INSERT INTO public.brand_email_reputation (brand_id, state, shadow_state, trigger_metric, window_start, evaluated_at, held_at)
+  VALUES (v_brand, 'held', 'held', 'complaint', now(), now(), now());
+
+  FOR i IN 1..2 LOOP
+    v_campaign := v_campaigns[i];
+    -- Confirm Send now (p_scheduled_for NULL) while the brand is held: the seal matches the quote.
+    v_candidates := public.biz_marketing_book_quote_candidates(v_owner, v_campaign);
+    v_snapshot := v_candidates || jsonb_build_object(
+      'quoteVersion', 1, 'quoteHash', repeat(i::text, 64),
+      'contentHash', 'cdbb30f189c5bb93e074ebbbd4f851f1a66f350d006c1e2fdfa6acc2d6376536',
+      'quotedAt', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'reachableCount', 2, 'suppressedCount', 1, 'unavailableCount', 0, 'smsSegments', 0,
+      'estimatedCostMinor', NULL, 'currency', NULL, 'costKind', 'not_metered', 'rateIds', '[]'::jsonb, 'sourceReferences', '[]'::jsonb,
+      'candidates', (SELECT jsonb_agg(x || jsonb_build_object('segments', 0, 'allocatedCostMinor', NULL, 'rateId', NULL, 'sourceReference', NULL))
+                       FROM jsonb_array_elements(v_candidates->'candidates') x));
+    v_confirmed := public.biz_confirm_marketing_book_send_v1(v_owner, v_campaign, gen_random_uuid(), v_snapshot, NULL);
+    PERFORM pg_temp.ok(v_confirmed->>'executionId' IS NOT NULL, format('BK-CONFIRM %s the held send-now is sealed', i));
+    PERFORM pg_temp.ok((SELECT count(*) FILTER (WHERE t.outcome = 'queued') = 2 AND count(*) FILTER (WHERE t.outcome = 'suppressed') = 1
+                          FROM public.marketing_book_send_targets t JOIN public.marketing_book_send_executions e ON e.id = t.execution_id
+                         WHERE e.campaign_id = v_campaign),
+      format('BK-CONFIRM %s the seal is two queued and the bounced one suppressed', i));
+
+    -- The direct claim (send now) leaves it scheduled with held_at: this is what the edge reads as "held".
+    SELECT array_agg(c.id) INTO v_claimed FROM public.mkt_claim_campaigns(10, v_campaign) c;
+    PERFORM pg_temp.ok(v_claimed IS NULL AND (SELECT status = 'scheduled' AND held_at IS NOT NULL FROM public.marketing_campaigns WHERE id = v_campaign),
+      format('BK-HELD %s the held send-now is not claimed and carries held_at', i));
+  END LOOP;
+
+  -- Time passes (two days: far past the 5-minute quote window) and Di bounces in the meantime.
+  ALTER TABLE public.marketing_book_send_executions DISABLE TRIGGER USER;
+  UPDATE public.marketing_book_send_executions SET quoted_at = quoted_at - interval '2 days', scheduled_for = scheduled_for - interval '2 days'
+   WHERE campaign_id = ANY(v_campaigns);
+  ALTER TABLE public.marketing_book_send_executions ENABLE TRIGGER USER;
+  UPDATE public.marketing_campaigns SET scheduled_for = scheduled_for - interval '2 days', held_at = held_at - interval '2 days'
+   WHERE id = ANY(v_campaigns);
+  INSERT INTO public.email_deliverability_suppressions (email_normalized, scope, reason, mode_at_write, source_brand_id, expires_at) VALUES
+    ('t4972-bk-di@gmail.com', 'global', 'soft_bounce_repeat', 'on', '49620000-0000-4000-9000-0000000000b1', now() + interval '30 days');
+
+  -- Released by staff ("Let this one go"): the next claim takes it.
+  INSERT INTO public.campaign_hold_exemptions (campaign_id, granted_by, reason)
+  VALUES (v_campaigns[1], '49620000-0000-4000-9000-0000000000a2', 'A venue change notice to every Book contact');
+  SELECT array_agg(c.id) INTO v_claimed FROM public.mkt_claim_campaigns(10, NULL) c WHERE c.id = ANY(v_campaigns);
+  PERFORM pg_temp.ok(v_claimed = ARRAY[v_campaigns[1]], 'BK-LETGO the let-go campaign is claimed; the other one still waits');
+  -- Released by lifting the hold: the next claim takes the other one.
+  UPDATE public.brand_email_reputation SET state = 'ok', last_lifted_at = now() WHERE brand_id = v_brand;
+  SELECT array_agg(c.id) INTO v_claimed FROM public.mkt_claim_campaigns(10, NULL) c WHERE c.id = ANY(v_campaigns);
+  PERFORM pg_temp.ok(v_claimed = ARRAY[v_campaigns[2]], 'BK-LIFT once lifted the waiting campaign is claimed');
+
+  FOREACH v_campaign IN ARRAY v_campaigns LOOP
+    -- The sealed audience the send resolves (the same owner the cron and the direct send call).
+    v_audience := public.biz_marketing_book_send_audience(v_campaign);
+    PERFORM pg_temp.ok((SELECT array_agg(r->>'raw_email' ORDER BY r->>'raw_email') FROM jsonb_array_elements(v_audience->'rows') r)
+                         = ARRAY['t4972-bk-cy@gmail.com', 't4972-bk-di@gmail.com']
+                       AND (SELECT bool_and((r->>'email_marketing_ok')::boolean) FROM jsonb_array_elements(v_audience->'rows') r),
+      'BK-SEALED two days later the released campaign still resolves its two sealed recipients (never empty)');
+    -- The send's guard then skips only the one suppressed since: one person still gets it.
+    PERFORM pg_temp.ok((SELECT array_agg(g.email) FROM public.mkt_email_deliverable_v1(v_brand,
+                          ARRAY['t4972-bk-cy@gmail.com', 't4972-bk-di@gmail.com']) g) = ARRAY['t4972-bk-di@gmail.com'],
+      'BK-SINCE the guard skips only the contact suppressed since the seal; Cy is sent');
+  END LOOP;
+
+  PERFORM pg_temp.mode('suppression_mode', 'off');
+  PERFORM pg_temp.mode('reputation_mode', 'off');
+END $bk$;
 
 ROLLBACK;

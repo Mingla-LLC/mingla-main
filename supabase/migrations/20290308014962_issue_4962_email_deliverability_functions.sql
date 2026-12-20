@@ -3566,4 +3566,39 @@ AS $fn$
   LIMIT LEAST(GREATEST(COALESCE(p_limit, 500), 1), 500)
 $fn$;
 
+-- #4972 (I): the Book / Manual group quote counts the send's deliverability guard. Body is
+-- 20270507002395's (applied; never edited) plus one suppression term: while suppression_mode is
+-- 'on', an email address the send skips (private.issue_4962_email_suppression_reason, the guard's
+-- owner) is not allowed and reads 'suppressed', so the review sheet's Skipped count, the sealed
+-- targets and the send agree. Off or shadow (and every SMS quote): output identical to 2395.
+-- The confirm rebuilds this same list, so a quote and its seal can never disagree.
+CREATE OR REPLACE FUNCTION public.biz_marketing_book_quote_candidates(p_actor_id uuid,p_campaign_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $f$
+DECLARE v_campaign public.marketing_campaigns%ROWTYPE; v_audience public.marketing_audiences%ROWTYPE; v_rows jsonb; v_selected integer; v_manual boolean;
+BEGIN
+ SELECT * INTO v_campaign FROM public.marketing_campaigns WHERE id=p_campaign_id; IF NOT FOUND THEN RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE='P0002'; END IF;
+ SELECT * INTO v_audience FROM public.marketing_audiences WHERE id=v_campaign.audience_id AND brand_id=v_campaign.brand_id; IF NOT FOUND THEN RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE='P0002'; END IF;
+ v_manual:=v_audience.query_definition='{"kind":"manual_group"}'::jsonb;
+ IF NOT public.issue_1995_flags_enabled() OR (v_manual AND NOT public.issue_2395_feature_enabled()) THEN RAISE EXCEPTION 'book_blast_flag_disabled' USING ERRCODE='55000'; END IF;
+ IF v_campaign.status<>'draft' OR v_campaign.channel NOT IN('email','sms')
+  OR (v_manual AND public.biz_brand_effective_rank(v_campaign.brand_id,p_actor_id)<public.biz_role_rank('marketing_manager'))
+  OR (NOT v_manual AND public.biz_brand_effective_rank(v_campaign.brand_id,p_actor_id)<public.biz_role_rank('event_manager')) THEN RAISE EXCEPTION 'book_blast_forbidden' USING ERRCODE='42501'; END IF;
+ IF v_manual AND v_audience.deleted_at IS NOT NULL THEN RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE='P0002'; END IF;
+ IF NOT v_manual AND NOT(v_audience.is_system_generated AND v_audience.query_definition=jsonb_build_object('kind','all_brand_people','brand_id',v_campaign.brand_id::text)) THEN RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE='P0002'; END IF;
+ SELECT count(*) INTO v_selected FROM public.brand_people p WHERE p.brand_id=v_campaign.brand_id AND p.record_status='active' AND (NOT v_manual OR EXISTS(SELECT 1 FROM public.marketing_manual_group_memberships m WHERE m.audience_id=v_audience.id AND m.brand_person_id=p.id AND m.state='active'));
+ SELECT COALESCE(jsonb_agg(jsonb_build_object('brandPersonId',p.id,'contactMethodId',a.contact_method_id,'normalizedContact',a.normalized_contact,
+   'allowed',COALESCE(a.allowed,false) AND g.reason IS NULL,
+   'safeReasonCode',CASE WHEN a.contact_method_id IS NULL THEN 'channel_unavailable' WHEN COALESCE(a.allowed,false) AND g.reason IS NOT NULL THEN 'suppressed' ELSE a.reason END,
+   'audienceVersion',v_audience.membership_version) ORDER BY p.id),'[]') INTO v_rows
+ FROM public.brand_people p
+ LEFT JOIN LATERAL public.biz_brand_person_authorized_contact_v2(v_campaign.brand_id,p.id,v_campaign.channel,'marketing_blast') a ON true
+ -- #4972: the send's deliverability guard, for email only (NULL unless suppression_mode is 'on').
+ LEFT JOIN LATERAL (SELECT CASE WHEN v_campaign.channel='email' AND a.normalized_contact IS NOT NULL
+   THEN private.issue_4962_email_suppression_reason(a.normalized_contact, v_campaign.brand_id, false) END AS reason) g ON true
+ WHERE p.brand_id=v_campaign.brand_id AND p.record_status='active' AND (NOT v_manual OR EXISTS(SELECT 1 FROM public.marketing_manual_group_memberships m WHERE m.audience_id=v_audience.id AND m.brand_person_id=p.id AND m.state='active'));
+ RETURN jsonb_build_object('brandId',v_campaign.brand_id,'channel',v_campaign.channel,'selectedCount',v_selected,'content',v_campaign.channel_payload,'candidates',v_rows,'audienceId',v_audience.id,'audienceKind',v_audience.query_definition->>'kind','audienceVersion',v_audience.membership_version,'audienceName',v_audience.name);
+END $f$;
+REVOKE ALL ON FUNCTION public.biz_marketing_book_quote_candidates(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.biz_marketing_book_quote_candidates(uuid,uuid) TO service_role;
+
 COMMIT;

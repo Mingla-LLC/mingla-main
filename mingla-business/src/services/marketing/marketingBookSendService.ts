@@ -196,6 +196,17 @@ export async function confirmMarketingBook(input: {
       skippedAfterConfirm: 0,
     };
   }
+  // #4972 — the brand's email is paused: the campaign is saved and waits, exactly like a
+  // scheduled one, and goes out once the pause is lifted. Nothing was dispatched, so no counts.
+  if (resultState === "held") {
+    return {
+      mode: "held",
+      delivered: 0,
+      deferred: 0,
+      failed: 0,
+      skippedAfterConfirm: 0,
+    };
+  }
   if (resultState === "in_progress") {
     return {
       mode: "in_progress",
@@ -266,7 +277,8 @@ export async function confirmMarketingBook(input: {
 }
 
 export interface ConfirmMarketingBookResult {
-  mode: "sent" | "deferred" | "scheduled" | "in_progress" | "partial";
+  /** #4972 — "held": saved while the brand's email is paused; it sends once the pause is lifted. */
+  mode: "sent" | "deferred" | "scheduled" | "held" | "in_progress" | "partial";
   delivered: number;
   deferred: number;
   /** #3682 — recipients the provider turned down in a send-now. */

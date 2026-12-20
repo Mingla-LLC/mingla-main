@@ -804,6 +804,8 @@ function BlastComposeScreen(): React.ReactElement {
   // gradually and when it finishes. Taken from the estimate the host confirmed
   // against (pacedSentNoteRef), never re-read after the send has used the room.
   const [sentPacedNote, setSentPacedNote] = useState<string | null>(null);
+  // #4972 — the send was saved while the brand's email is paused (it waits for the pause to lift).
+  const [sentHeld, setSentHeld] = useState(false);
   const pacedSentNoteRef = useRef<string | null>(null);
   const [bookDeferredConfirmationCount, setBookDeferredConfirmationCount] =
     useState(0);
@@ -1411,6 +1413,7 @@ function BlastComposeScreen(): React.ReactElement {
     onSuccess: () => {
       sanctionedExitRef.current = true;
       setShowReview(false);
+      setSentHeld(false);
       setIsSendNowConfirmation(sendMode === "now");
       setSentPacedNote(sendMode === "now" && channel === "email" ? pacedSentNoteRef.current : null);
       setBookDeferredConfirmationCount(0);
@@ -1470,7 +1473,9 @@ function BlastComposeScreen(): React.ReactElement {
           ];
           setErrorBanner(notes.join(" "));
           if (sent.some((row) => row.ok)) {
-            setIsSendNowConfirmation(scheduledFor === null);
+            const allHeld = sent.filter((row) => row.ok).every((row) => row.held === true);
+            setSentHeld(allHeld);
+            setIsSendNowConfirmation(scheduledFor === null && !allHeld);
             setSentPacedNote(
               scheduledFor === null && sent.some((row) => row.ok && row.channel === "email")
                 ? pacedSentNoteRef.current
@@ -1544,9 +1549,12 @@ function BlastComposeScreen(): React.ReactElement {
               );
               return;
             }
-            setIsSendNowConfirmation(result.mode !== "scheduled");
+            // #4972 — saved while the brand's email is paused: it waits like a scheduled send
+            // and the sheet says it goes out once the pause is lifted.
+            setSentHeld(result.mode === "held");
+            setIsSendNowConfirmation(result.mode !== "scheduled" && result.mode !== "held");
             setSentPacedNote(
-              result.mode !== "scheduled" &&
+              result.mode !== "scheduled" && result.mode !== "held" &&
                 (channel === "email" || siblingSent.some((row) => row.ok && row.channel === "email"))
                 ? pacedSentNoteRef.current
                 : null,
@@ -1563,6 +1571,7 @@ function BlastComposeScreen(): React.ReactElement {
                 deferred: result.deferred,
                 failed: result.failed,
                 scheduled: result.mode === "scheduled",
+                held: result.mode === "held",
               },
               ...sentRowsFromSiblings(siblingSent),
             ]);
@@ -3350,6 +3359,7 @@ function BlastComposeScreen(): React.ReactElement {
           failedRecipientCount={bookFailedConfirmationCount}
           unpricedRecipientCount={bookUnpricedConfirmationCount}
           pacedNote={sentPacedNote}
+          held={sentHeld}
           channelResults={sentChannelResults}
           onDismiss={() => {
             setShowSentConfirmation(false);
@@ -3377,6 +3387,7 @@ function sentRowsFromSiblings(sent: readonly SiblingSendResult[]): SentChannelRe
       deferred: row.deferred ?? 0,
       failed: row.failed,
       scheduled: row.scheduled === true,
+      held: row.held === true,
     }));
 }
 
