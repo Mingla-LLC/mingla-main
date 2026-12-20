@@ -25,10 +25,22 @@ Deno.test("A-1 the About shape", () => {
   assertEquals(parseAbout({ icp: "event_organizer", answers: {}, region_id: null })?.region_id, null, "Somewhere else unlocks");
 });
 
-Deno.test("A-2 an unlock without About is refused before anything is saved", async () => {
-  const r = await post(handler, { run_id: RUN, email: "host@example.test" });
-  assertEquals(r.status, 400);
-  assertEquals(r.body.error, "about_incomplete");
+Deno.test("A-2 an unlock without About is refused before anything is saved; an unknown run is still the #1734 404", async () => {
+  const stub = installStub({
+    toolLeads: [{ id: RUN, tool: "events", lane: "web", status: "report_ready", report: { ok: true }, input: { name: "Lantern Room", city: "Lagos" }, report_token: null, email: null }],
+  });
+  try {
+    const r = await post(handler, { run_id: RUN, email: "host@example.test" });
+    assertEquals(r.status, 400);
+    assertEquals(r.body.error, "about_incomplete");
+    const row = stub.state.toolLeads.find((x) => x.id === RUN)!;
+    assertEquals(row.email, null, "no email captured");
+    assertEquals(row.report_token, null, "no token minted");
+    const unknown = await post(handler, { run_id: "6d6d6d6d-1111-4222-8333-444444444444", email: "host@example.test" });
+    assertEquals(unknown.status, 404, "the run lookup comes first");
+  } finally {
+    stub.restore();
+  }
 });
 
 Deno.test("A-3 the server's missing list is passed on", () => {

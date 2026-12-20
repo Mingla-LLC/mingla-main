@@ -339,9 +339,6 @@ export async function handler(req: Request): Promise<Response> {
   if (fields.length > 0) {
     return json({ error: "validation", fields }, 400);
   }
-  // #4847 M60 (G-3): the full report unlocks only after "About your business".
-  const about = parseAbout(body.about);
-  if (!about) return json({ error: "about_incomplete", missing: ["icp", "city"] }, 400);
   // Origin of the report link in the email — validated to usemingla/vercel only.
   const reportBase = validateToolsOrigin(body.origin) ?? "https://usemingla.com";
 
@@ -383,6 +380,11 @@ export async function handler(req: Request): Promise<Response> {
     if (!gateable || report === null || typeof report !== "object") {
       return json({ error: "report_not_ready" }, 409);
     }
+
+    // #4847 M60 (G-3): the full report unlocks only after "About your business". Checked after the run lookup, so an
+    // unknown or app-lane run still gets the #1734 404 and a run with no report still gets its 409.
+    const about = parseAbout(body.about);
+    if (!about) return json({ error: "about_incomplete", missing: ["icp", "city"] }, 400);
 
     // ── Per-email cap (8 reports / 24h / tool) — the "scoped by email" guard.
     //    Counts existing runs this email already gated for THIS tool. The
