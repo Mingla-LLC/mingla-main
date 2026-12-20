@@ -240,7 +240,7 @@ export const PAGE_COPY = Object.freeze({
     "New sign-ups counts every new account, hosts who have not opened Explorer included.",
     "Activated stays at 0 until the Explorer release that records it is on phones.",
     "Card views are deck cards swiped (places and curated cards). Event views are in the By event table.",
-    "Saves count cards saved in the period that are still saved.",
+    "Saves count cards a person saved for themselves in the period and still has saved. Saves a group confirms on a shared board are not counted yet.",
     "Sign-ups by event are not shown: nothing records which event a sign-up came from.",
   ]),
   noEvents: "No event had views, saves, RSVPs or tickets in this period.",

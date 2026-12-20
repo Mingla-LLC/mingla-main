@@ -35,7 +35,11 @@
 --                 seen_deck or saved, one row per card: stop rows left out);
 --                 place and curated cards only, event cards are not recorded
 --     viewers     people who swiped at least one
---     saves       cards saved in the period and still saved (saved_card)
+--     saves       cards a person saved for themselves in the period and still
+--                 has saved (saved_card). Saves a group confirms on a shared
+--                 board (board_saved_cards) are not counted: one board save
+--                 belongs to the group, and how to credit it to a person and
+--                 a city is a product decision still open on #4912
 --     savers      people with at least one
 --     rsvps       "going" RSVPs made in the period, not denied by the host
 --     tickets     tickets made in the period on paid or partly refunded
@@ -50,7 +54,8 @@
 --     appImpressions  times the card was shown in Explorer
 --     saves, rsvps, tickets as above, for this event. RSVPs and tickets
 --                     include guests with no account; staff, test and seed
---                     accounts are left out here too
+--                     accounts are left out here too, and so is a guest
+--                     whose email is theirs or matches the test email rule
 --     cityId, city    the live city holding the event's city point
 --                     (events.city_geo), by the same rule as people; with no
 --                     point, the one live city of the same name; else no
@@ -140,6 +145,7 @@ DECLARE
   v_day_from date;
   v_real   uuid[];   -- real people
   v_out    uuid[];   -- staff, test and seed accounts: counted nowhere
+  v_out_emails text[]; -- their email addresses, for RSVPs and tickets made without signing in
   v_city   jsonb;
   v_events jsonb;
   v_event_count integer;
@@ -147,7 +153,9 @@ BEGIN
   IF p_days IS NULL OR p_days NOT IN (7, 30, 90) THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
   END IF;
-  v_from := v_to - make_interval(days => p_days);
+  -- Whole UTC days: subtracted on the UTC clock, so a session time zone with
+  -- daylight saving inside the period cannot move the start by an hour.
+  v_from := ((v_to AT TIME ZONE 'UTC') - make_interval(days => p_days)) AT TIME ZONE 'UTC';
   v_day_to := (v_to AT TIME ZONE 'UTC')::date;
   v_day_from := (v_from AT TIME ZONE 'UTC')::date;
 
@@ -158,6 +166,11 @@ BEGIN
     FROM public.admin_people_classified() c;
   SELECT v_out || COALESCE(array_agg(p.id), ARRAY[]::uuid[]) INTO v_out
     FROM public.profiles p WHERE COALESCE(p.is_seed, false);
+  SELECT COALESCE(array_agg(DISTINCT x.email), ARRAY[]::text[]) INTO v_out_emails
+    FROM (SELECT NULLIF(lower(btrim(p.email)), '') AS email FROM public.profiles p WHERE p.id = ANY (v_out)
+          UNION ALL
+          SELECT NULLIF(lower(btrim(u.email)), '') FROM auth.users u WHERE u.id = ANY (v_out)) x
+   WHERE x.email IS NOT NULL;
 
   ------------------------------------------------------------------------------
   -- By city.
@@ -299,12 +312,18 @@ BEGIN
      GROUP BY sc.experience_id
   ),
   rs AS (
-    -- Guests with no account count; staff, test and seed accounts do not.
+    -- Guests with no account count; staff, test and seed accounts do not, and
+    -- neither does a guest whose email is one of theirs or matches the staff
+    -- and test email rule (admin_internal_email_rule, the People rule).
     SELECT r.event_id, count(*) AS rsvps
       FROM public.event_rsvps r
      WHERE r.created_at >= v_from AND r.created_at < v_to
        AND r.rsvp_status = 'going' AND r.approval_status <> 'denied'
-       AND (r.user_id IS NULL OR r.user_id <> ALL (v_out))
+       AND CASE
+             WHEN r.user_id IS NOT NULL THEN r.user_id <> ALL (v_out)
+             ELSE NOT (lower(btrim(COALESCE(r.guest_email, ''))) = ANY (v_out_emails)
+                       OR public.admin_internal_email_rule(r.guest_email))
+           END
      GROUP BY r.event_id
   ),
   tk AS (
@@ -313,8 +332,14 @@ BEGIN
       JOIN public.orders o ON o.id = t.order_id AND o.payment_status IN ('paid', 'partial_refund')
      WHERE t.created_at >= v_from AND t.created_at < v_to
        AND t.status IN ('valid', 'used', 'transferred')
-       AND (COALESCE(t.holder_user_id, o.buyer_user_id) IS NULL
-            OR COALESCE(t.holder_user_id, o.buyer_user_id) <> ALL (v_out))
+       AND CASE
+             WHEN COALESCE(t.holder_user_id, o.buyer_user_id) IS NOT NULL
+               THEN COALESCE(t.holder_user_id, o.buyer_user_id) <> ALL (v_out)
+             ELSE NOT (lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), NULLIF(btrim(t.attendee_email), ''), o.buyer_email, '')))
+                         = ANY (v_out_emails)
+                       OR public.admin_internal_email_rule(
+                            COALESCE(NULLIF(btrim(t.holder_email), ''), NULLIF(btrim(t.attendee_email), ''), o.buyer_email)))
+           END
      GROUP BY t.event_id
   ),
   live_name AS (

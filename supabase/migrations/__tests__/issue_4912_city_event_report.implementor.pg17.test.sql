@@ -48,12 +48,14 @@
 --   C-6  a live city with nothing is listed with zeros; cities come most
 --        sign-ups first; totals equal the cities plus elsewhere plus
 --        unknown, for every number
---   C-7  the answer is the same under a non-UTC session time zone
+--   C-7  the answer is the same under session time zones east and west of
+--        UTC, and a period is whole UTC days across a daylight-saving change
 --   E-1  event views sum every source and day in the period (first and last
 --        day in, the days either side out), impressions apart; a venue row
 --        with the same id is ignored; trips and experiences count
 --   E-2  event saves (the end edge out), RSVPs and tickets (guests with no
---        account included, staff and test accounts not); an event with only
+--        account included; staff and test accounts, and guests whose email
+--        is theirs or matches the test email rule, not); an event with only
 --        impressions, only a save or only a ticket is listed; a deleted
 --        event and an event with nothing are absent; the city is the live
 --        city holding the event's city point, else the one live city of
@@ -301,6 +303,10 @@ BEGIN
   PERFORM pg_temp.rsvp('c3', 'ev2', 'going', 'approved', pg_temp.t('7 days'));  -- exactly the start: in
   PERFORM pg_temp.rsvp('test', 'ev2', 'going', 'approved', pg_temp.t('1 day')); -- a test account
   PERFORM pg_temp.rsvp('seed', 'ev2', 'going', 'approved', pg_temp.t('1 day')); -- a seed account
+  -- Not signed in, but staff or test all the same: a test-rule email, and a flagged account's email.
+  INSERT INTO public.event_rsvps(event_id, user_id, guest_name, guest_email, guest_phone, rsvp_status, approval_status, created_at)
+  VALUES (pg_temp.u('ev2'), NULL, 'Tester', 'QA.Test2@r4912-guest.com', '+447700900124', 'going', 'approved', pg_temp.t('1 day')),
+         (pg_temp.u('ev2'), NULL, 'Flag', ' FLAG@r4912-people.com ', '+447700900125', 'going', 'approved', pg_temp.t('1 day'));
 
   -- Tickets.
   INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_email, buyer_name, buyer_phone_e164, payment_status, total_cents, currency) VALUES
@@ -309,7 +315,9 @@ BEGIN
     (pg_temp.u('o_guest'), pg_temp.u('ev1'), NULL, 'guest@r4912-guest.com', 'Guest', '+447700900602', 'paid', 1000, 'NGN'),
     (pg_temp.u('o_part'), pg_temp.u('ev1'), pg_temp.u('a2'), 'a2@r4912-people.com', 'A Two', '+447700900603', 'partial_refund', 1000, 'NGN'),
     (pg_temp.u('o_test'), pg_temp.u('ev1'), pg_temp.u('test'), 'tester@example.com', 'Tester', '+447700900604', 'paid', 1000, 'NGN'),
-    (pg_temp.u('o_only'), pg_temp.u('ev9'), NULL, 'only@r4912-guest.com', 'Only', '+447700900605', 'paid', 1000, 'NGN');
+    (pg_temp.u('o_only'), pg_temp.u('ev9'), NULL, 'only@r4912-guest.com', 'Only', '+447700900605', 'paid', 1000, 'NGN'),
+    (pg_temp.u('o_qa'), pg_temp.u('ev1'), NULL, 'qa.test1@r4912-guest.com', 'QA', '+447700900607', 'paid', 1000, 'NGN'),
+    (pg_temp.u('o_flag'), pg_temp.u('ev1'), NULL, 'flag@r4912-people.com', 'Flag', '+447700900608', 'paid', 1000, 'NGN');
   PERFORM pg_temp.ticket('t_valid', 'o_paid', 'ev1', 'valid', pg_temp.t('1 day'));
   PERFORM pg_temp.ticket('t_used', 'o_paid', 'ev1', 'used', pg_temp.t('7 days'));          -- exactly the start: in
   PERFORM pg_temp.ticket('t_moved', 'o_paid', 'ev1', 'transferred', pg_temp.t('1 day'), 'o1'); -- o1 holds it
@@ -324,6 +332,8 @@ BEGIN
   PERFORM pg_temp.ticket('t_test', 'o_test', 'ev1', 'valid', pg_temp.t('1 day'));          -- a test account's ticket
   PERFORM pg_temp.ticket('t_test_held', 'o_guest', 'ev1', 'transferred', pg_temp.t('1 day'), 'test'); -- held by a test account
   PERFORM pg_temp.ticket('t_only', 'o_only', 'ev9', 'valid', pg_temp.t('1 day'));          -- ev9's only number
+  PERFORM pg_temp.ticket('t_qa', 'o_qa', 'ev1', 'valid', pg_temp.t('1 day'));              -- a guest checkout with a test-rule email
+  PERFORM pg_temp.ticket('t_flag', 'o_flag', 'ev1', 'valid', pg_temp.t('1 day'));          -- a guest checkout with a flagged account's email
   PERFORM pg_temp.ticket('t_gift', 'o_test', 'ev1', 'transferred', pg_temp.t('1 day'), 'a1'); -- bought by a test account, held by a1
 
   -- Event views (anonymous daily counts).
@@ -530,7 +540,7 @@ END $c$;
 
 -------------------------------------------------------------------------------
 DO $c7$
-DECLARE v_utc jsonb := (SELECT x.doc FROM r4912_now x); v_other jsonb; v_zone text;
+DECLARE v_utc jsonb := (SELECT x.doc FROM r4912_now x); v_other jsonb; v_zone text; v_days integer;
 BEGIN
   -- East and west of UTC: the local date is ahead of, then behind, the UTC date.
   FOREACH v_zone IN ARRAY ARRAY['Pacific/Auckland', 'America/Los_Angeles', 'Pacific/Honolulu'] LOOP
@@ -541,6 +551,15 @@ BEGIN
       AND (v_other ->> 'to')::timestamptz = (v_utc ->> 'to')::timestamptz
       AND (v_other ->> 'from')::timestamptz = (v_utc ->> 'from')::timestamptz,
       'C-7 the answer is the same under session time zone ' || v_zone);
+    -- 90 days back crosses a daylight-saving change in Auckland and Los Angeles.
+    FOREACH v_days IN ARRAY ARRAY[30, 90] LOOP
+      PERFORM set_config('TimeZone', v_zone, true);
+      v_other := public.explorer_report_compute(v_days);
+      PERFORM set_config('TimeZone', 'UTC', true);
+      PERFORM pg_temp.ok((v_other ->> 'from')::timestamptz = pg_temp.t(make_interval(hours => 24 * v_days))
+        AND (v_other ->> 'to')::timestamptz = pg_temp.t('0 days'),
+        'C-7 the ' || v_days || ' day period is whole UTC days under ' || v_zone || ', daylight saving or not');
+    END LOOP;
   END LOOP;
 END $c7$;
 
@@ -574,8 +593,8 @@ BEGIN
   PERFORM pg_temp.eq(pg_temp.n(e2, 'views'), 0::bigint, 'E-1 a venue row with the same id is not this event''s views');
   PERFORM pg_temp.eq(pg_temp.n(e5, 'views'), 7::bigint, 'E-1 a trip''s views count');
   PERFORM pg_temp.eq(pg_temp.n(e1, 'saves'), 2::bigint, 'E-2 event saves: a1 and a2; internal people and the end-edge save out');
-  PERFORM pg_temp.eq(pg_temp.n(e2, 'rsvps'), 4::bigint, 'E-2 event RSVPs: three people (one at the start edge) and one guest with no account; denied, test and seed accounts out');
-  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 6::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s, the kept ticket of a partly refunded order, and one a real person holds though a test account bought it; a test account''s own and held tickets out');
+  PERFORM pg_temp.eq(pg_temp.n(e2, 'rsvps'), 4::bigint, 'E-2 event RSVPs: three people (one at the start edge) and one guest with no account; denied, test and seed accounts, and guests with a staff or test email, out');
+  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 6::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s, the kept ticket of a partly refunded order, and one a real person holds though a test account bought it; a test account''s own and held tickets, and guest checkouts with a staff or test email, out');
   PERFORM pg_temp.ok(e1 ->> 'city' = 'Zedville4912' AND e1 ->> 'cityId' = pg_temp.u('ca')::text,
     'E-2 with no city point, the event''s city text maps to the one live city of that name, whatever its case and spaces');
   PERFORM pg_temp.eq(e2 ->> 'city', 'Somewhere Else', 'E-2 a city that is not live keeps the event''s own text');
