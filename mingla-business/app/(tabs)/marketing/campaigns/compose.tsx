@@ -243,6 +243,7 @@ import {
 } from "../../../../src/features/marketing/blastSendModel";
 import {
   composerAudienceFigures,
+  circleEmailEstimate,
   composerEmailRecipients,
   previewGreetingFirstName,
   resolveParamForPickedKeys,
@@ -317,6 +318,7 @@ import {
   useConfirmBookBlast,
 } from "../../../../src/hooks/marketing/useBookBlastPreview";
 import { useBrandPeople } from "../../../../src/hooks/marketing/useBrandPeople";
+import { useBrandFollowersReach } from "../../../../src/hooks/marketing/useBrandFollowersReach";
 import { useAuth } from "../../../../src/context/AuthContext";
 import { useResponsiveLayout } from "../../../../src/hooks/useResponsiveLayout";
 import { useShareNetworkState } from "../../../../src/components/ui/useShareNetworkState";
@@ -2258,43 +2260,19 @@ function BlastComposeScreen(): React.ReactElement {
   const smsReachable = pickedSmsReach?.state === "ready"
     ? pickedSmsReach.count
     : (reach?.reachable_sms ?? null);
-  // #4972 (A) — the email people a pick reaches, for the gradual-send estimate before the review's
-  // quote exists. A single buyer or event lane carries its own reach; every other pick (Followers,
-  // Friends of followers, the Book, saved groups, any mix) has none on the client, so the server
-  // counts it with the same owner the People page's "get your Blasts" and the send use.
-  const [pickedEmailReach, setPickedEmailReach] = useState<{ key: string; count: number } | null>(null);
-  const emailReachKey = bookBlastEnabled && sendChannels.has("email") && pickedKeys.length > 0 &&
-      pickedResolveParam === null
-    ? pickedKeys.slice().sort().join("|")
-    : null;
-  useEffect(() => {
-    if (emailReachKey === null || accountId === null || brandId === null) {
-      setPickedEmailReach(null);
-      return;
-    }
-    let cancelled = false;
-    setPickedEmailReach(null);
-    void getCombinedAudienceReach({
-      actor_id: accountId,
-      brand_id: brandId,
-      sources: pickedKeys,
-      channel: "email",
-    })
-      .then((count) => {
-        if (!cancelled) setPickedEmailReach({ key: emailReachKey, count });
-      })
-      .catch(() => {
-        // No estimate until the review's quote: the server paces the send either way.
-        if (!cancelled) setPickedEmailReach(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- emailReachKey stands for pickedKeys
-  }, [accountId, brandId, emailReachKey]);
-  const pickedEmailReachable = pickedEmailReach !== null && pickedEmailReach.key === emailReachKey
-    ? pickedEmailReach.count
-    : null;
+  // #4972 (A) — the email people a Followers or Friends of followers pick reaches, for the
+  // gradual-send estimate before the review's quote exists. Only the fast circle counts the screen
+  // already shows (People's "get your Blasts", the picker's ring count): never the per-person
+  // combined reach, which runs a send verdict per recipient and times out on a large brand.
+  // The Book and saved groups wait for the review's quote (their only cheap count is the quote).
+  const followersPicked = sealedAudienceKind === "brand_followers";
+  const followersReach = useBrandFollowersReach(brandId, followersPicked && sendChannels.has("email"));
+  const [extendedPickCount, setExtendedPickCount] = useState<number | null>(null);
+  const pickedEmailReachable = circleEmailEstimate({
+    sealedAudienceKind,
+    followersReachable: followersReach.data?.reachable ?? null,
+    extendedCount: extendedPickCount,
+  });
   const smsReachCaption = smsReachable !== null
     ? undefined
     : pickedKeys.length === 0
@@ -2426,6 +2404,8 @@ function BlastComposeScreen(): React.ReactElement {
           ? option.kind
           : null;
       setSealedAudienceKind(nextSealedKind);
+      // #4972 (A) — the picker's own ring count, kept for the gradual-send estimate after it closes.
+      setExtendedPickCount(option.kind === "brand_circle_extended" ? circlePickerState.extended.count : null);
       setIsBookAudience(option.kind === "all_brand_people" || option.kind === "manual_group");
       if (option.kind === "brand_followers" || option.kind === "brand_circle_extended") {
         setIsBookAudience(true);
@@ -2467,7 +2447,7 @@ function BlastComposeScreen(): React.ReactElement {
         );
       }
     },
-    [accountId, brandId],
+    [accountId, brandId, circlePickerState.extended.count],
   );
 
   // #4962 — import contacts from the "Who gets this?" sheet. Phones run the
