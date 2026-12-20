@@ -3,10 +3,13 @@
  * going out" to the response.
  *
  * Before any provider is called, ONE database decision
- * (public.reserve_otp_send) checks the destination country is enabled and not
- * paused, and that the account is under its daily caps (6 codes, 3 numbers per
- * 24 hours by default, every channel counted together), and records the
- * request in public.otp_send_ledger. Only then does a provider send: Mingla's
+ * (public.reserve_otp_send) checks the destination country is enabled (the
+ * manual kill switch) and that the account is under its daily caps (10 codes,
+ * 3 numbers per 24 hours by default, every channel counted together), and
+ * records the request in public.otp_send_ledger. Volume across accounts never
+ * refuses anyone (Seth, 20 Dec: never lock out real users at a busy event);
+ * it only raises a spike alert, at most once an hour per country and once an
+ * hour overall. Only then does a provider send: Mingla's
  * own code on Termii for a Nigerian text, else Twilio Verify. The ledger row
  * is then settled 'sent' or 'failed' with the provider that answered; a
  * failed send never counts toward a cap. One reservation covers the Termii try
@@ -41,11 +44,13 @@ export const REVIEWER_TEST_PHONE = '+12015550199'
 
 export type OtpProvider = 'twilio_verify' | 'termii_own'
 
+/** A spike alert the database decided to raise with this reservation. */
+export type SendSpikeAlert = 'country' | 'global' | 'bookkeeping_failed'
+
 export type ReserveDecision =
-  | { kind: 'allowed'; id: string }
+  | { kind: 'allowed'; id: string; alerts: SendSpikeAlert[] }
   | { kind: 'rate_limited_account' }
   | { kind: 'country_blocked' }
-  | { kind: 'country_paused'; newlyPaused: boolean }
   /** The database could not decide: nothing may be sent. */
   | { kind: 'error' }
 
@@ -55,6 +60,13 @@ export type DeliveryResponse = {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const SPIKE_ALERTS: readonly SendSpikeAlert[] = ['country', 'global', 'bookkeeping_failed']
+
+/** The alerts list is advisory: anything unreadable is ignored, never a refusal. */
+function readAlerts(raw: unknown): SendSpikeAlert[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter((a): a is SendSpikeAlert => (SPIKE_ALERTS as readonly unknown[]).includes(a))
+}
 
 /** Reads reserve_otp_send's answer. Anything unexpected is an error. Never throws. */
 export async function reserveOtpSend(
@@ -75,17 +87,17 @@ export async function reserveOtpSend(
       console.error(`[send-otp] reserve_otp_send failed: ${error.message}`)
       return { kind: 'error' }
     }
-    const row = (data ?? null) as { result?: unknown; id?: unknown; newly_paused?: unknown } | null
+    const row = (data ?? null) as { result?: unknown; id?: unknown; alerts?: unknown } | null
     switch (row?.result) {
       case 'allowed':
-        if (typeof row.id === 'string' && UUID_RE.test(row.id)) return { kind: 'allowed', id: row.id }
+        if (typeof row.id === 'string' && UUID_RE.test(row.id)) {
+          return { kind: 'allowed', id: row.id, alerts: readAlerts(row.alerts) }
+        }
         break
       case 'rate_limited_account':
         return { kind: 'rate_limited_account' }
       case 'country_blocked':
         return { kind: 'country_blocked' }
-      case 'country_paused':
-        return { kind: 'country_paused', newlyPaused: row.newly_paused === true }
     }
     console.error('[send-otp] reserve_otp_send returned an unreadable answer')
     return { kind: 'error' }
@@ -124,8 +136,11 @@ export type DeliverOtpDeps = {
   /** The Twilio Verify request, bound to this number and channel. */
   sendTwilioVerify: () => Promise<Response>
   reportSendFailure: (failure: SendFailure, channel: OtpChannel) => void
-  /** Called once per spike pause (when the database newly paused the country). */
-  reportCountryPaused: (country: string) => void
+  /**
+   * Raises a spike alert the database decided on (at most once an hour per
+   * country / overall). Alert only: the code is sent regardless.
+   */
+  reportSendSpike: (alert: SendSpikeAlert, country: string) => void
 }
 
 async function readProviderBody(response: Response): Promise<unknown> {
@@ -161,10 +176,6 @@ export async function deliverOtpCode(
     case 'country_blocked':
       console.warn(`[send-otp] refused: country not enabled country=${country ?? 'unknown'} channel=${channel}`)
       return { status: 400, body: { error: COUNTRY_BLOCKED_TEXT, code: 'invalid_number' } }
-    case 'country_paused':
-      console.warn(`[send-otp] refused: country paused country=${country} channel=${channel}`)
-      if (decision.newlyPaused && country !== null) deps.reportCountryPaused(country)
-      return { status: 429, body: { error: RATE_LIMITED_TEXT, code: 'rate_limited' } }
     case 'rate_limited_account':
       console.warn(`[send-otp] refused: account daily cap country=${country} channel=${channel}`)
       return { status: 429, body: { error: DAILY_LIMIT_TEXT, code: 'rate_limited' } }
@@ -176,6 +187,14 @@ export async function deliverOtpCode(
     }
   }
   const reservation = decision.id
+  // Alert only. A reporter that throws must never stop the code going out.
+  for (const alert of decision.alerts) {
+    try {
+      if (country !== null) deps.reportSendSpike(alert, country)
+    } catch (err) {
+      console.error('[send-otp] spike alert report threw:', err instanceof Error ? err.name : typeof err)
+    }
+  }
 
   // #4569: a Nigerian text may go out as Mingla's own code on Termii. Any
   // Termii trouble falls through to Twilio Verify on the same reservation.

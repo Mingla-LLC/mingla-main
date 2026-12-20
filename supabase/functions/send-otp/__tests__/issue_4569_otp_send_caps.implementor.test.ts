@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4569-OTP-SEND-CAPS | issue #4569 | send-otp reserves every sign-in code via reserve_otp_send before any provider call and settles it sent or failed after; a reserve error sends nothing (500); a country not enabled (from the number, NANP split by area code) never reaches a provider (400 invalid_number); account caps and a paused country are 429 rate_limited, the pause alerting once; the review number skips all of it; a Termii fall-through is one count.
+// MINGLA-INVARIANT: I-4569-OTP-SEND-CAPS | issue #4569 | send-otp reserves every sign-in code via reserve_otp_send before any provider call and settles it sent or failed after; a reserve error sends nothing (500); a country not enabled (from the number, NANP split by area code) never reaches a provider (400 invalid_number); only the account cap (10 codes, 3 numbers) refuses for volume (429 rate_limited); cross-account spikes only alert, once an hour; the review number skips all of it; a Termii fall-through is one count.
 /**
  * issue #4569 — sign-in code send caps (SMS-pumping protection).
  *
@@ -11,8 +11,8 @@
  * FAILS-ON-REVERT: calling a provider before reserving, ignoring the
  * reservation answer, never settling a failed send (so it keeps counting),
  * settling a Termii fall-through twice, resolving a Caribbean +1 number as
- * US, alerting on every paused request, or sending when the RPC errors fails
- * named rows. Fictional numbers only; nothing here reaches the network.
+ * US, refusing anyone for other accounts' volume, letting an alert reporter
+ * stop a send, or sending when the RPC errors fails named rows. Fictional numbers only; nothing here reaches the network.
  */
 import {
   assert,
@@ -57,10 +57,14 @@ type Row = {
 class FakeDb {
   rows: Row[] = [];
   calls: string[] = [];
-  paused = new Map<string, number>();
+  lastAlert = new Map<string, number>();
   now = 1_000_000_000;
-  settings = { codes: 6, numbers: 3, windowMs: 24 * 3600_000, spike: 40, spikeMs: 15 * 60_000, pauseMs: 3600_000 };
+  settings = {
+    codes: 10, numbers: 3, windowMs: 24 * 3600_000,
+    country: 40, countryMs: 15 * 60_000, global: 150, globalMs: 3600_000, cooldownMs: 3600_000,
+  };
   failNext: "error" | "throw" | "garbage" | null = null;
+  alertsBroken = false;
   seq = 0;
 
   rpc = (fn: string, args: Record<string, unknown>) => {
@@ -87,20 +91,27 @@ class FakeDb {
   reserve(a: Record<string, unknown>): Record<string, unknown> {
     const user = a.p_user_id as string, phone = a.p_phone as string, country = a.p_country as string;
     if (!ENABLED.has(country)) return { result: "country_blocked" };
-    if ((this.paused.get(country) ?? 0) > this.now) return { result: "country_paused", newly_paused: false };
     const mine = this.rows.filter((r) => r.user === user && r.outcome !== "failed" && r.at > this.now - this.settings.windowMs);
     const numbers = new Set(mine.map((r) => r.phone));
     if (mine.length >= this.settings.codes || (!numbers.has(phone) && numbers.size >= this.settings.numbers)) {
       return { result: "rate_limited_account" };
     }
-    const spike = this.rows.filter((r) => r.country === country && r.outcome !== "failed" && r.at > this.now - this.settings.spikeMs);
-    if (spike.length >= this.settings.spike) {
-      this.paused.set(country, this.now + this.settings.pauseMs);
-      return { result: "country_paused", newly_paused: true };
-    }
     const id = `45690000-0000-4000-a000-${String(++this.seq).padStart(12, "0")}`;
     this.rows.push({ id, user, phone, country, channel: a.p_channel as string, outcome: "pending", provider: null, at: this.now });
-    return { result: "allowed", id };
+    if (this.alertsBroken) return { result: "allowed", id, alerts: ["bookkeeping_failed"] };
+    const alerts: string[] = [];
+    const live = (ms: number) => this.rows.filter((r) => r.outcome !== "failed" && r.at > this.now - ms);
+    const fire = (scope: string) => {
+      const last = this.lastAlert.get(scope);
+      if (last !== undefined && last > this.now - this.settings.cooldownMs) return false;
+      this.lastAlert.set(scope, this.now);
+      return true;
+    };
+    if (live(this.settings.countryMs).filter((r) => r.country === country).length > this.settings.country && fire(`country:${country}`)) {
+      alerts.push("country");
+    }
+    if (live(this.settings.globalMs).length > this.settings.global && fire("global")) alerts.push("global");
+    return { result: "allowed", id, alerts };
   }
 
   counted(user: string): number {
@@ -109,6 +120,7 @@ class FakeDb {
 }
 
 type Probe = { termii: number; twilio: number; alerts: string[]; failures: number };
+let throwingReporter = false;
 
 function setup(opts: {
   termii?: NgSmsOwnCodeOutcome;
@@ -129,8 +141,9 @@ function setup(opts: {
     reportSendFailure: () => {
       probe.failures++;
     },
-    reportCountryPaused: (country) => {
-      probe.alerts.push(country);
+    reportSendSpike: (alert, country) => {
+      probe.alerts.push(alert === "country" ? `country:${country}` : alert);
+      if (throwingReporter) throw new Error("reporter down");
     },
   };
   return { db, probe, deps };
@@ -211,26 +224,26 @@ Deno.test("C-03 a NANP number outside US/CA never passes as US", () => {
 
 // ── The edge path ──────────────────────────────────────────────────────────
 
-Deno.test("E-01 the 7th code in 24 h is refused 429 'Too many attempts today'", async () => {
+Deno.test("E-01 the 11th code in 24 h is refused 429 'Too many attempts today'", async () => {
   const { db, probe, deps } = setup();
-  for (let i = 0; i < 6; i++) assertEquals((await send(deps, US)).status, 200, `code ${i + 1}`);
-  const seventh = await send(deps, US);
-  assertEquals(seventh.status, 429);
-  assertEquals(seventh.body, { error: DAILY_LIMIT_TEXT, code: "rate_limited" });
+  for (let i = 0; i < 10; i++) assertEquals((await send(deps, US)).status, 200, `code ${i + 1}`);
+  const eleventh = await send(deps, US);
+  assertEquals(eleventh.status, 429);
+  assertEquals(eleventh.body, { error: DAILY_LIMIT_TEXT, code: "rate_limited" });
   assertEquals(DAILY_LIMIT_TEXT, "Too many attempts today. Try again tomorrow.");
-  assertEquals(probe.twilio, 6, "the 7th never reached a provider");
-  assertEquals(db.rows.filter((r) => r.outcome === "sent").length, 6);
+  assertEquals(probe.twilio, 10, "the 11th never reached a provider");
+  assertEquals(db.rows.filter((r) => r.outcome === "sent").length, 10);
 });
 
-Deno.test("E-02 every channel counts toward one cap: 3 texts + 2 calls + 1 WhatsApp, then any 7th refused", async () => {
-  for (const seventh of ["sms", "call", "whatsapp"] as const) {
+Deno.test("E-02 every channel counts toward one cap: 5 texts + 3 calls + 2 WhatsApp, then any 11th refused", async () => {
+  for (const eleventh of ["sms", "call", "whatsapp"] as const) {
     const { probe, deps } = setup();
-    for (const channel of ["sms", "sms", "sms", "call", "call", "whatsapp"] as const) {
+    for (const channel of ["sms", "sms", "sms", "sms", "sms", "call", "call", "call", "whatsapp", "whatsapp"] as const) {
       assertEquals((await send(deps, US, channel)).status, 200, channel);
     }
-    const r = await send(deps, US, seventh);
-    assertEquals([r.status, r.body.code], [429, "rate_limited"], seventh);
-    assertEquals(probe.twilio, 6);
+    const r = await send(deps, US, eleventh);
+    assertEquals([r.status, r.body.code], [429, "rate_limited"], eleventh);
+    assertEquals(probe.twilio, 10);
   }
 });
 
@@ -292,27 +305,59 @@ Deno.test("E-07 a NANP non-US area code (Jamaica +1 876) is blocked like any oth
   assertEquals(probe.twilio, 0);
 });
 
-Deno.test("E-08 spike: the 41st code to one country in 15 min pauses it; alert once; refused 429", async () => {
+Deno.test("E-08 country spike is ALERT ONLY: the 41st code in 15 min still sends; one alert per country per hour", async () => {
   const { db, probe, deps } = setup();
-  for (let i = 0; i < 40; i++) {
-    const user = `45690000-0000-4000-c000-${String(i).padStart(12, "0")}`;
-    assertEquals((await send(deps, GB, "sms", user)).status, 200, `code ${i + 1}`);
+  const user = (i: number) => `45690000-0000-4000-c000-${String(i).padStart(12, "0")}`;
+  for (let i = 0; i < 40; i++) assertEquals((await send(deps, GB, "sms", user(i))).status, 200, `code ${i + 1}`);
+  assertEquals(probe.alerts, [], "40 codes is not a spike");
+  for (let i = 40; i < 60; i++) {
+    assertEquals((await send(deps, GB, i % 2 ? "call" : "sms", user(i))).status, 200, `code ${i + 1} still sends`);
   }
-  const trip = await send(deps, GB, "sms", OTHER);
-  assertEquals(trip.status, 429);
-  assertEquals(trip.body, { error: RATE_LIMITED_TEXT, code: "rate_limited" });
-  assertEquals(probe.alerts, ["GB"]);
-  for (let i = 0; i < 3; i++) {
-    const again = await send(deps, GB, "call", OTHER);
-    assertEquals([again.status, again.body.code], [429, "rate_limited"]);
+  assertEquals(probe.alerts, ["country:GB"], "one alert for the hour, not one per code");
+  assertEquals(probe.twilio, 60, "nothing was refused");
+  // Another country spiking alerts on its own.
+  for (let i = 0; i < 41; i++) await send(deps, "+33612340000", "sms", user(100 + i));
+  assertEquals(probe.alerts, ["country:GB", "country:FR"]);
+  // An hour later, still spiking: one more alert for GB.
+  db.now += 3600_000;
+  for (let i = 0; i < 41; i++) await send(deps, GB, "sms", user(200 + i));
+  assertEquals(probe.alerts.filter((a) => a === "country:GB").length, 2);
+  assertEquals(probe.twilio, 142, "every code in the test sent");
+});
+
+Deno.test("E-08b global spike is ALERT ONLY: more than 150 codes in an hour alerts once; every code sends", async () => {
+  const { db, probe, deps } = setup();
+  const user = (i: number) => `45690000-0000-4000-d000-${String(i).padStart(12, "0")}`;
+  const phones = [US, GB, NG, "+33612340000", "+4915112345678"];
+  // 30 per country per 15 minutes: no country alert, only the hourly total grows.
+  for (let i = 0; i < 151; i++) {
+    if (i > 0 && i % 50 === 0) db.now += 16 * 60_000;
+    assertEquals((await send(deps, phones[i % phones.length], "sms", user(i))).status, 200, `code ${i + 1}`);
   }
-  assertEquals(probe.alerts, ["GB"], "the alert fired once for the pause");
-  assertEquals(probe.twilio, 40);
-  // Other countries are untouched by GB's pause.
-  assertEquals((await send(deps, US, "sms", OTHER)).status, 200);
-  // After the hour the country sends again.
-  db.now += 3600_000 + 1;
-  assertEquals((await send(deps, GB, "sms", OTHER)).status, 200);
+  assertEquals(probe.alerts, ["global"], "the 151st code in the hour raises the global alert");
+  for (let i = 151; i < 170; i++) await send(deps, US, "sms", user(i));
+  assertEquals(probe.alerts.filter((a) => a === "global").length, 1, "once an hour");
+  assertEquals(probe.twilio, 170);
+});
+
+Deno.test("E-08c alert bookkeeping failing, or a reporter that throws, still sends the code", async () => {
+  const broken = setup();
+  broken.db.alertsBroken = true;
+  const r = await send(broken.deps, GB);
+  assertEquals(r.status, 200);
+  assertEquals(broken.probe.twilio, 1);
+  assertEquals(broken.probe.alerts, ["bookkeeping_failed"]);
+  throwingReporter = true;
+  try {
+    const t = setup();
+    for (let i = 0; i < 41; i++) {
+      assertEquals((await send(t.deps, GB, "sms", `45690000-0000-4000-e000-${String(i).padStart(12, "0")}`)).status, 200);
+    }
+    assertEquals(t.probe.alerts, ["country:GB"]);
+    assertEquals(t.probe.twilio, 41);
+  } finally {
+    throwingReporter = false;
+  }
 });
 
 for (const mode of ["error", "throw", "garbage"] as const) {
@@ -364,7 +409,7 @@ Deno.test("E-12 Termii sends: settled sent as termii_own; Termii's own hourly li
 
 Deno.test("E-13 the window rolls: codes older than 24 h no longer count", async () => {
   const { db, deps } = setup();
-  for (let i = 0; i < 6; i++) await send(deps, US);
+  for (let i = 0; i < 10; i++) await send(deps, US);
   assertEquals((await send(deps, US)).status, 429);
   db.now += 24 * 3600_000 + 1;
   assertEquals((await send(deps, US)).status, 200);

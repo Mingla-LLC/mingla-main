@@ -11,7 +11,7 @@ import { normalizeOtpPhone } from '../_shared/otpPhone.ts'
 import { SEND_FAILED_TEXT, type SendFailure } from './classifySendFailure.ts'
 import { resolveDefaultOtpChannel } from './otpDefaultChannel.ts'
 import { trySendNgSmsOwnCode } from './ngSmsOwnCode.ts'
-import { deliverOtpCode, REVIEWER_TEST_PHONE } from './deliverOtp.ts'
+import { deliverOtpCode, REVIEWER_TEST_PHONE, type SendSpikeAlert } from './deliverOtp.ts'
 import { termiiOtpConfigFromEnv, type TermiiOtpFailureReason } from '../_shared/termiiOtpSms.ts'
 
 const corsHeaders = {
@@ -81,16 +81,20 @@ function reportTermiiOtpFailure(reason: TermiiOtpFailureReason, httpStatus: numb
   if (runtime?.waitUntil) runtime.waitUntil(report)
 }
 
-// #4569: a spike of sign-in sends to one country paused it. Loud, once per
-// pause (the database reports newly_paused to one request only). The report
-// carries the country only.
-function reportCountryPaused(country: string): void {
-  console.error(`[send-otp] country paused after a code spike country=${country} ALERT=otp_country_spike`)
+// #4569: sign-in send spike alerts. ALERT ONLY: nothing is refused for them.
+// The database decides each at most once an hour (per country / overall).
+// The report carries the country only.
+function reportSendSpike(alert: SendSpikeAlert, country: string): void {
+  const tag = alert === 'country' ? 'otp_country_spike'
+    : alert === 'global' ? 'otp_global_spike'
+    : 'otp_spike_bookkeeping_failed'
+  const scope = alert === 'country' ? ` country=${country}` : ''
+  console.error(`[send-otp] sign-in send spike${scope} ALERT=${tag}`)
   const report = captureEdgeExceptionAsync(
-    new Error(`send-otp country spike ${country}`),
+    new Error(`send-otp ${tag}${alert === 'country' ? ` ${country}` : ''}`),
     {
       fn: 'send-otp',
-      tags: { country, alert: 'otp_country_spike' },
+      tags: { alert: tag, ...(alert === 'country' ? { country } : {}) },
     },
   )
   const runtime = (globalThis as {
@@ -254,8 +258,8 @@ serve(async (req) => {
       : requested
 
     // #4569: from here a code really goes out. deliverOtpCode reserves it
-    // first (country allowlist, spike pause, the account's daily caps — every
-    // channel counted together) and sends nothing if the reservation fails.
+    // first (country kill switch, the account's daily caps — every channel
+    // counted together; cross-account spikes only alert) and sends nothing if the reservation fails.
     // Mingla's own Nigerian text code on Termii is tried first; any Termii
     // trouble falls through to Twilio Verify on the same reservation.
     const delivered = await deliverOtpCode({ userId: user.id, phone, channel }, {
@@ -286,7 +290,7 @@ serve(async (req) => {
         )
       },
       reportSendFailure,
-      reportCountryPaused,
+      reportSendSpike,
     })
     return new Response(JSON.stringify(delivered.body), {
       status: delivered.status,

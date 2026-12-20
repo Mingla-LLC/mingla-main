@@ -153,7 +153,7 @@ Deno.test("D-07 send-otp: the Termii try sits after the channel is resolved and 
   const reviewer = src.indexOf("if (phone === REVIEWER_TEST_PHONE)");
   assert(reviewer > 0 && reviewer < termii);
   // The report carries no number, code or user id.
-  const reporter = src.slice(src.indexOf("function reportTermiiOtpFailure"), src.indexOf("function reportCountryPaused"));
+  const reporter = src.slice(src.indexOf("function reportTermiiOtpFailure"), src.indexOf("function reportSendSpike"));
   assertFalse(/phone|user\.id|code\b/.test(reporter.replace(/termii own code/g, "")), reporter);
 });
 

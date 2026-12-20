@@ -132,7 +132,7 @@ function deps(
       return opts.twilio ? opts.twilio() : Promise.resolve(new Response(JSON.stringify({ status: "pending" }), { status: 201 }));
     },
     reportSendFailure: () => {},
-    reportCountryPaused: () => {},
+    reportSendSpike: () => {},
   };
   return { d, calls };
 }
