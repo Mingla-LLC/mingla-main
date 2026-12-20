@@ -26,6 +26,7 @@ import { Section, present } from "./SpineParts";
 import { SPINE, STOP_ROW } from "./spineTokens";
 import { PLAN_MOTION } from "./motionTokens";
 import { stopMetaText } from "./expandedCardFacts";
+import { PlaceThumbImage } from "../../../../packages/place-photo-thumb/src/PlaceThumbImage.tsx";
 
 export interface StopListStop {
   readonly key: string;
@@ -142,7 +143,7 @@ function StopRow({
       >
         <View style={styles.thumbWrap}>
           {present(stop.imageUrl) ? (
-            <Image source={{ uri: stop.imageUrl }} style={styles.thumb} resizeMode="cover" />
+            <PlaceThumbImage uri={stop.imageUrl} style={styles.thumb} resizeMode="cover" />
           ) : (
             <View style={styles.thumb} />
           )}

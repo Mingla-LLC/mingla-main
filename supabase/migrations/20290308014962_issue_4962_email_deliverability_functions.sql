@@ -1425,7 +1425,7 @@ END;
 $fn$;
 
 -- ---------------------------------------------------------------------------
--- 9. The evaluator (pg_cron every 5 minutes, migration 20290306034962). Pure SQL, no edge call.
+-- 9. The evaluator (pg_cron every 5 minutes, migration 20290308034962). Pure SQL, no edge call.
 --    p_now exists for tests and the read-only backtest (BEGIN … ROLLBACK); cron passes nothing.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.mkt_reputation_evaluate_v1(p_now timestamptz DEFAULT NULL)

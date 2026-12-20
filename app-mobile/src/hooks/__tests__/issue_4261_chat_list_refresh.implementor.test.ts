@@ -15,7 +15,6 @@
 // openChatRowTurnedUnread fire on open, and the matching case below fails.
 import { chatListKeys } from "../queryKeys.ts";
 import { openChatRowTurnedUnread } from "../../utils/threadModel.ts";
-import { applyUnreadFilters } from "../../components/connections/chatListLoad.ts";
 
 const SRC = new URL("../../", import.meta.url);
 const read = (p: string) => Deno.readTextFile(new URL(p, SRC));
@@ -122,14 +121,12 @@ Deno.test("#4261 H own action (adversarial): only that transition qualifies", ()
   assert(!openChatRowTurnedUnread(row("c1", 1), row("c1", 0)), "row cleared");
 });
 
-Deno.test("#4261 H own action (adversarial): the unread rule still counts system lines for everyone", () => {
-  const calls: string[] = [];
-  applyUnreadFilters("q", "me", {
-    or: (q, filters) => (calls.push(`or:${filters}`), q),
-    isNull: (q, column) => (calls.push(`isNull:${column}`), q),
-    eq: (q, column, value) => (calls.push(`eq:${column}=${value}`), q),
-  });
-  assert(calls.includes("or:sender_id.neq.me,sender_id.is.null"), `another member still sees the line: ${calls}`);
+Deno.test("#4261 H own action (adversarial): the unread rule still counts system lines for everyone", async () => {
+  // #4943: the rule lives in my_unread_counts(); IS DISTINCT FROM counts a NULL sender.
+  const sql = await Deno.readTextFile(new URL(
+    "../../../../supabase/migrations/20290305214943_issue_4943_my_unread_counts.sql", import.meta.url));
+  assert(sql.includes("AND m.sender_id IS DISTINCT FROM v_uid"), "another member still sees the line");
+  assert(!/m\.sender_id\s*<>/.test(sql), "a bare <> would drop NULL senders");
 });
 
 Deno.test("#4261 H own action: mark-read covers system lines and only the chat it was given", async () => {

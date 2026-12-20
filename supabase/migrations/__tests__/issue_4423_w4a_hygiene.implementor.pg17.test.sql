@@ -69,9 +69,10 @@ $t$;
 select pg_temp.chk('CRON', 'the place pool refresh runs with work_mem 64MB and keeps its limits',
   (select array_to_string(array(select x from unnest(proconfig) x order by x), ';') from pg_proc where oid = 'public.cron_refresh_admin_place_pool_mv()'::regprocedure),
   'lock_timeout=15min;search_path=public;statement_timeout=15min;work_mem=64MB');
-select pg_temp.chk('CRON', 'the cron.job_run_details purge (issue_1647_cron_log_retention) is scheduled every 20 minutes with a 14-day window',
+-- #4943 (20290305024943) shortened the window from 14 days to 3 (the brand reach refresh job keeps 72 h).
+select pg_temp.chk('CRON', 'the cron.job_run_details purge (issue_1647_cron_log_retention) is scheduled every 20 minutes with a 3-day window',
   (select schedule || '|' || command from cron.job where jobname = 'issue_1647_cron_log_retention'),
-  '*/20 * * * *|SELECT public.issue_1647_purge_cron_run_details(14, 25000)');
+  '*/20 * * * *|SELECT public.issue_1647_purge_cron_run_details(3, 25000)');
 do $t$
 declare v_first bigint; v_second bigint; v_job bigint := (select jobid from cron.job where jobname = 'issue_1647_cron_log_retention');
 begin

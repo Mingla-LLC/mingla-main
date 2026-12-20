@@ -18,6 +18,7 @@ import { glass, ANDROID_GLASS_USES_OPAQUE_FALLBACK } from "../../constants/desig
 import type { AgendaTag, UnifiedRow } from "./calendarAgendaModel";
 import type { CalendarAgendaSources } from "./calendarAgendaTypes";
 import { ReservationRefundStatus } from "./ReservationRefundStatus";
+import { usePlacePhotoThumbSource } from "../../../../packages/place-photo-thumb/src/usePlacePhotoThumbSource.ts";
 
 const L = glass.likes;
 const C = L.calendar;
@@ -59,6 +60,21 @@ export function useAgendaMeta(row: CalendarRow, timeLabel: string): string {
   return parts.join(" · ");
 }
 
+// Thumbnail only (#4943): thumbnails are guaranteed at the source.
+function AgendaPhoto({ url, frame }: { url: string; frame: object }): React.ReactElement {
+  const thumb = usePlacePhotoThumbSource(url);
+  return (
+    <ExpoImage
+      source={{ uri: thumb.uri ?? url }}
+      style={[styles.thumb, frame]}
+      contentFit="cover"
+      cachePolicy="memory-disk"
+      transition={L.card.imageFadeMs}
+      accessible={false}
+    />
+  );
+}
+
 function AgendaThumb({ row, size }: { row: CalendarRow; size: number }): React.ReactElement {
   const frame = { width: size, height: size, borderRadius: size === C.rowPhoto ? C.rowPhotoRadius : 10 };
   if (row.imageUrl && (row.mediaType === "video" || row.mediaType === "gif")) {
@@ -78,16 +94,7 @@ function AgendaThumb({ row, size }: { row: CalendarRow; size: number }): React.R
     );
   }
   if (row.imageUrl) {
-    return (
-      <ExpoImage
-        source={{ uri: row.imageUrl }}
-        style={[styles.thumb, frame]}
-        contentFit="cover"
-        cachePolicy="memory-disk"
-        transition={L.card.imageFadeMs}
-        accessible={false}
-      />
-    );
+    return <AgendaPhoto url={row.imageUrl} frame={frame} />;
   }
   return (
     <View style={[styles.thumb, styles.thumbFallback, frame]}>

@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4959",
+  "suite": {
+    "id": "issue-4959-text-optout-page",
+    "class": "node22-noinstall",
+    "originPaths": [
+      "mingla-marketing/lib/__tests__/issue-4959-text-optout-page.implementor.test.mjs",
+      "mingla-marketing/app/u/**",
+      "mingla-marketing/lib/analytics-private-routes.ts",
+      "mingla-marketing/lib/site-pages/registry.json",
+      "mingla-marketing/scripts/issue-4452-site-manifest.check.mjs"
+    ],
+    "steps": [
+      {
+        "name": "Marketing: the Admin text opt-out page /u/<code> (click-only POST, analytics-private, listed)",
+        "cwd": "mingla-marketing",
+        "run": "node --test lib/__tests__/issue-4959-text-optout-page.implementor.test.mjs",
+        "commandId": "assert:issue-4959-text-optout-page:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test lib/__tests__/issue-4959-text-optout-page.implementor.test.mjs"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4959",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "node22-noinstall",
+    "cwd": "mingla-marketing",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-marketing/lib/__tests__/issue-4959-text-optout-page.implementor.test.mjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: node22-noinstall",
+    "timingSeconds": {
+      "p50": 1,
+      "p95": 2,
+      "evidence": "Local targeted run 2026-12-19"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 60
+  }
+}

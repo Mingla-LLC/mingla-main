@@ -215,8 +215,12 @@ describe("#3281 3e — meeting point service", () => {
     expect(meetingPointFromRow([row])).toEqual({ text: "Gate 2", sentAt: "2026-12-13T17:40:00Z", revision: 2 });
     expect(meetingPointFromRow(null)).toBeNull();
     expect(meetingPointFromRow([])).toBeNull();
-    const source = fs.readFileSync(path.resolve(__dirname, "../../../services/eventOrdersService.ts"), "utf8");
-    expect(source).toContain("experience_meeting_points ( meeting_point, sent_at, revision )");
+    // #4943: the orders list reads public.host_event_orders_page, which builds the same embed server-side.
+    const source = fs.readFileSync(
+      path.resolve(__dirname, "../../../../../supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql"),
+      "utf8",
+    );
+    expect(source).toMatch(/'experience_meeting_points',\s*\(\s*SELECT jsonb_build_object\(\s*'meeting_point', mp\.meeting_point,\s*'sent_at', mp\.sent_at,\s*'revision', mp\.revision/);
   });
 
   test("ROUTE: the reminder opens the order, with or without its deep link", () => {

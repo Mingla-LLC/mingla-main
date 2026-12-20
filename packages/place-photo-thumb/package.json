@@ -1,0 +1,10 @@
+{
+  "name": "@mingla/place-photo-thumb",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "node --experimental-strip-types --test test/placePhotoThumb.test.ts" },
+  "license": "UNLICENSED",
+  "description": "The single derivation of a place-photos thumbnail URL from a stored photo URL, plus the retry-the-original-once rule. index.ts is pure TypeScript with no framework imports; usePlacePhotoThumbSource.ts and PlaceThumbImage.tsx are the React and React Native wrappers."
+}

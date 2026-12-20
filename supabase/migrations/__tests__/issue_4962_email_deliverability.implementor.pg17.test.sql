@@ -2,7 +2,7 @@
 -- MINGLA-INVARIANT: I-DELIVERABILITY-OFF-IS-TODAY | issue #4962 | with every mode off: no suppression row is written, complaints and hard bounces still write the brand consent row, the grant writes no ledger row, the claim takes held brands' campaigns, the identity is campaigns. (S-OFF, P-OFF, C-OFF, T-OFF).
 \set ON_ERROR_STOP on
 
--- Issue #4962 — host campaign email deliverability (20290306004962 … 20290306034962).
+-- Issue #4962 — host campaign email deliverability (20290308004962 … 20290308034962).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- Demo brands: Harmattan Club (the December-shaped fixture) and Lantern Room.
 --
@@ -15,7 +15,7 @@
 --   C  claim: a held brand's email campaign waits (held_at); its SMS goes; an exemption goes
 --   T  sending tiers: identity by mode, new brand, graduation bar, probation exit, staff override
 --
--- FAILS-ON-REVERT: without 20290306014962 every block fails (functions missing); restoring main's
+-- FAILS-ON-REVERT: without 20290308014962 every block fails (functions missing); restoring main's
 -- reconcile fails S-ON (no global suppression); restoring main's claim fails C-HELD.
 
 BEGIN;

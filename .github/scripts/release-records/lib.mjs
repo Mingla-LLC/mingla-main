@@ -335,6 +335,8 @@ export const PACKAGE_CONSUMERS = {
   "offering-rendering": ["mingla-business"],
   "payments-native": ["mingla-business"],
   "phone-input": ["mingla-business"],
+  // #4943 — the place photo thumbnail helper (Admin place pool and Host brand gallery; the Explorer app imports it too).
+  "place-photo-thumb": ["mingla-admin", "mingla-business"],
   "scripts": [],
   "search-measurement": ["mingla-business", "mingla-marketing"],
   "sharing": ["mingla-business"],

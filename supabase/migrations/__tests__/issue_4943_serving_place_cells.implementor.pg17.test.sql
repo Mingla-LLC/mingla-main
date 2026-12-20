@@ -37,10 +37,11 @@ SELECT c.city, i,
        c.cur, c.unit
 FROM t4943_city c CROSS JOIN generate_series(1, 90) AS i;
 
-INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count)
+INSERT INTO public.place_pool (id, name, lat, lng, is_active, is_servable, stored_photo_urls, review_count, thumbs_backfilled_at)
 SELECT id, 'T4943 ' || city || i, lat, lng, true, (i % 11 <> 0),
-       CASE WHEN i % 13 = 0 THEN ARRAY['__backfill_failed__'] ELSE ARRAY['https://example.test/4943.jpg'] END,
-       CASE WHEN i % 17 = 0 THEN NULL ELSE 1000 + i * 3 END
+       CASE WHEN i % 13 = 0 THEN ARRAY['__backfill_failed__'] ELSE ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4943/4943.jpg'] END,
+       CASE WHEN i % 17 = 0 THEN NULL ELSE 1000 + i * 3 END,
+       now()
 FROM t4943_place;
 
 INSERT INTO public.place_scores (place_id, signal_id, score, contributions)
@@ -328,7 +329,11 @@ SELECT public.t4943_ok(
 
 -- C. Scheduling (I-4943-A4).
 SELECT public.t4943_ok(
-  NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname LIKE 'issue_4943%' AND schedule = '* * * * *')
+  -- issue_4943_minutely_kickers (20290305134943) is not a new slot: it replaces eight existing every-minute
+  -- HTTP kick jobs with one, and never calls the serving builder.
+  NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname LIKE 'issue_4943%' AND schedule = '* * * * *'
+              AND jobname <> 'issue_4943_minutely_kickers')
+  AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers' AND command LIKE '%issue_4943_build_serving%')
   AND (SELECT count(*) FROM cron.job WHERE command LIKE '%issue_4943_build_serving%') = 1
   AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'city_pipeline_tick'
               AND command LIKE 'SELECT public.tg_kick_city_pipeline()%; SELECT public.issue_4943_build_serving_tick();'),
@@ -340,6 +345,9 @@ SELECT public.t4943_ok((SELECT updated_at FROM public.serving_state WHERE key = 
 SAVEPOINT c3;
 SELECT public.issue_4943_enqueue_place_cells('t4943_a', 35.78, -78.64);
 ALTER FUNCTION public.issue_4943_build_place_cell(text, text) RENAME TO t4943_moved_away;
+-- pg_cron's own city_pipeline_tick runs every minute in the replay database; wait out any tick it is running
+-- (the tick's try-lock is re-entrant for this session) so this tick cannot skip.
+SELECT pg_advisory_xact_lock(hashtextextended('issue_4943:build_serving_tick', 0));
 SELECT public.issue_4943_build_serving_tick();
 SELECT public.t4943_ok((SELECT value ->> 'sqlstate' FROM public.serving_state WHERE key = 'places_last_error') IS NOT NULL,
   'C-3 a builder failure inside the tick is recorded and does not raise into the host job');

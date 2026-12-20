@@ -45,12 +45,12 @@ insert into tr_pl values
   ('nocity', '42760000-0000-4000-b000-000000000002'),
   ('active', '42760000-0000-4000-b000-000000000003');
 
-insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, city_id, business_status, ai_signal_scores, fetched_via)
+insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, city_id, business_status, ai_signal_scores, fetched_via, stored_photo_urls, thumbs_backfilled_at)
 select id, 'gp-4276-' || who, 'Place ' || who, 1, 1, array['cafe'], 'cafe', true, true,
        case who when 'nocity' then null
                 when 'active' then '42760000-0000-4000-a000-000000000002'::uuid
                 else '42760000-0000-4000-a000-000000000001'::uuid end,
-       'OPERATIONAL', '{}'::jsonb, 'nearby_search'
+       'OPERATIONAL', '{}'::jsonb, 'nearby_search', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276d/' || who || '.jpg'], now()
 from tr_pl;
 
 -- ── R-MODES ─────────────────────────────────────────────────────────────────
@@ -205,10 +205,10 @@ insert into tr_q values
   ('pre_hold',       '42760000-0000-4000-c000-000000000007', 'drinks', false, '2026-06-01', false, null),
   ('old_slice',      '42760000-0000-4000-c000-000000000008', 'drinks', false, '2026-11-10', true,  4);
 
-insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, city_id, ai_signal_scores, fetched_via)
+insert into public.place_pool (id, google_place_id, name, lat, lng, types, primary_type, is_active, is_servable, city_id, ai_signal_scores, fetched_via, stored_photo_urls, thumbs_backfilled_at)
 select id, 'gp-4276q-' || who, who, 1, 1, array['cafe'], 'cafe', true, true, '42760000-0000-4000-a000-000000000001',
        jsonb_build_object(sig, jsonb_build_object('score_0_to_100', 50, 'inappropriate_for', veto, 'reasoning', 'r', 'evaluated_at', ev, 'prompt_version', 'v4', 'model', 'm')),
-       'nearby_search'
+       'nearby_search', array['https://x.supabase.co/storage/v1/object/public/place-photos/t4276d/' || who || '.jpg'], now()
 from tr_q;
 
 -- A signal the scorer would refuse could only ever sit in the queue.

@@ -7,27 +7,21 @@
 //     with the conversations read, not after it;
 //   * ONE profiles read covers participants, last-message senders and
 //     inviters (a second read only for session people it missed);
-//   * unread counts are the same numbers the old download-everything
-//     algorithm produced, from a read that returns only unread rows;
+//   * unread counts come from the server (#4943 my_unread_counts);
 //   * local writes (realtime message, optimistic send, archive) land in the
 //     query cache; with nothing loaded yet they are dropped, never invented;
 //   * the cache entry is per user: persisted for that user, removed on
 //     logout / account switch.
 //
-// FAILS-ON-REVERT: drop the `ops.eq(next, "message_reads.user_id", userId)`
-// embed filter (or the `message_reads` is-null anti-join) from applyUnreadFilters and the unread
-// equivalence test fails; move `deps.fetchPendingInvites(userId)` after the
+// FAILS-ON-REVERT: move `deps.fetchPendingInvites(userId)` after the
 // conversations await and the parallel test fails; make chatListViewState
 // show the skeleton while fetching with data (`loading: query.isFetching`) and
 // the cached-first test fails.
 
 import {
   CHAT_LIST_STALE_TIME_MS,
-  UNREAD_MESSAGES_SELECT,
-  applyUnreadFilters,
   archivedConversationIds,
   chatListViewState,
-  countUnreadRows,
   loadChatList,
   updateChatListConversations,
 } from "../chatListLoad.ts";
@@ -47,98 +41,13 @@ const ME = "42650000-0000-4000-8000-000000000001";
 const AMY = "42650000-0000-4000-8000-000000000002";
 const BEN = "42650000-0000-4000-8000-000000000003";
 const CAL = "42650000-0000-4000-8000-000000000004";
-const DEE = "42650000-0000-4000-8000-000000000005";
 
-// ── Unread equivalence ──────────────────────────────────────────────────
-
-type FixtureMessage = { id: string; conversation_id: string; sender_id: string | null; deleted_at: string | null; reads: string[] };
-
-const MESSAGES: FixtureMessage[] = [
-  // c1: two unread from Amy, one Amy message I read, one I sent, one deleted.
-  { id: "m1", conversation_id: "c1", sender_id: AMY, deleted_at: null, reads: [] },
-  { id: "m2", conversation_id: "c1", sender_id: AMY, deleted_at: null, reads: [BEN] },
-  { id: "m3", conversation_id: "c1", sender_id: AMY, deleted_at: null, reads: [ME] },
-  { id: "m4", conversation_id: "c1", sender_id: ME, deleted_at: null, reads: [] },
-  { id: "m5", conversation_id: "c1", sender_id: AMY, deleted_at: "2026-11-01T00:00:00Z", reads: [] },
-  // c2: a system message (sender NULL) unread, another read by me and others.
-  { id: "m6", conversation_id: "c2", sender_id: null, deleted_at: null, reads: [] },
-  { id: "m7", conversation_id: "c2", sender_id: BEN, deleted_at: null, reads: [BEN, ME, CAL] },
-  // c3: everything read.
-  { id: "m8", conversation_id: "c3", sender_id: CAL, deleted_at: null, reads: [ME] },
-  // c4: read only by other people — still unread for me.
-  { id: "m9", conversation_id: "c4", sender_id: CAL, deleted_at: null, reads: [AMY, BEN] },
-  { id: "m10", conversation_id: "c4", sender_id: DEE, deleted_at: null, reads: [CAL] },
-];
-
-/** The algorithm getConversations used before #4265 (download all, count on the phone). */
-function legacyUnreadCounts(messages: FixtureMessage[], userId: string): Map<string, number> {
-  // Server side of the old read: .or(sender_id.neq.me,sender_id.is.null).is(deleted_at, null), every read embedded.
-  const rows = messages
-    .filter((m) => (m.sender_id === null || m.sender_id !== userId) && m.deleted_at === null)
-    .map((m) => ({ id: m.id, conversation_id: m.conversation_id, message_reads: m.reads.map((user_id) => ({ user_id })) }));
-  const unreadByConv = new Map<string, number>();
-  for (const msg of rows) {
-    const isReadByMe = msg.message_reads.some((r) => r.user_id === userId);
-    if (!isReadByMe) unreadByConv.set(msg.conversation_id, (unreadByConv.get(msg.conversation_id) || 0) + 1);
-  }
-  return unreadByConv;
-}
-
-const FAKE_OPS = {
-  or: (q, filters: string) => q.or(filters),
-  isNull: (q, column: string) => q.is(column, null),
-  eq: (q, column: string, value: string) => q.eq(column, value),
-};
-
-/** A PostgREST-semantics stand-in for the filters applyUnreadFilters sends. */
-function fakeMessagesQuery(messages: FixtureMessage[]) {
-  const calls: Array<[string, ...unknown[]]> = [];
-  const query = {
-    calls,
-    or(filters: string) { calls.push(["or", filters]); return query; },
-    is(column: string, value: null) { calls.push(["is", column, value]); return query; },
-    eq(column: string, value: string) { calls.push(["eq", column, value]); return query; },
-    run(): Array<{ conversation_id: string }> {
-      let rows = messages.map((m) => ({ ...m, embed: m.reads.slice() }));
-      for (const [op, a, b] of calls) {
-        if (op === "or") {
-          const match = /^sender_id\.neq\.([^,]+),sender_id\.is\.null$/.exec(String(a));
-          assert(match, `unexpected or filter ${a}`);
-          // SQL: sender_id <> X OR sender_id IS NULL
-          rows = rows.filter((r) => r.sender_id === null || r.sender_id !== match[1]);
-        } else if (op === "is" && a === "deleted_at") {
-          rows = rows.filter((r) => r.deleted_at === null);
-        } else if (op === "eq" && a === "message_reads.user_id") {
-          // Embedded filter: narrows the embedded rows, never the parent.
-          rows = rows.map((r) => ({ ...r, embed: r.embed.filter((userId) => userId === b) }));
-        } else if (op === "is" && a === "message_reads") {
-          // Null filter on the embed (anti-join): keep parents whose filtered embed is empty.
-          rows = rows.filter((r) => r.embed.length === 0);
-        } else {
-          throw new Error(`unexpected filter ${op} ${a}`);
-        }
-      }
-      return rows.map((r) => ({ conversation_id: r.conversation_id }));
-    },
-  };
-  return query;
-}
-
-Deno.test("#4265 unread counts are the same numbers as the old algorithm, from unread rows only", () => {
-  for (const viewer of [ME, AMY, CAL]) {
-    const query = fakeMessagesQuery(MESSAGES);
-    const rows = applyUnreadFilters(query, viewer, FAKE_OPS).run();
-    const legacy = legacyUnreadCounts(MESSAGES, viewer);
-    eq([...countUnreadRows(rows)].sort(), [...legacy].sort(), `same per-chat unread for ${viewer}`);
-    const legacyTotal = [...legacy.values()].reduce((sum, n) => sum + n, 0);
-    eq(rows.length, legacyTotal, "only unread rows come back (nothing to count away)");
-  }
-  eq([...countUnreadRows(applyUnreadFilters(fakeMessagesQuery(MESSAGES), ME, FAKE_OPS).run())].sort(),
-    [["c1", 2], ["c2", 1], ["c4", 2]], "fixture numbers for me");
-  assert(UNREAD_MESSAGES_SELECT === "conversation_id, message_reads()", "the read returns only conversation ids");
-  eq([...countUnreadRows([{ conversation_id: null }, { conversation_id: "x" }, "junk"])], [["x", 1]], "null ids and junk rows are skipped");
-  eq([...countUnreadRows(null)], [], "no rows, no counts");
-});
+// ── Unread counts ──────────────────────────────────────────────────────
+// Issue #4943: unread counts come from the server (my_unread_counts). The
+// rule this suite used to check on the client (sender not me or NULL, not
+// deleted, no read of mine) is proven against the old row-security read in
+// supabase/migrations/__tests__/issue_4943_my_unread_counts.implementor.pg17.test.sql,
+// and the client parsing in issue_4943_my_unread_counts.implementor.test.ts.
 
 // ── Load waves ──────────────────────────────────────────────────────────
 

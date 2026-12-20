@@ -109,16 +109,16 @@ DECLARE
   v_row record;
 BEGIN
   INSERT INTO public.place_pool (
-    name, lat, lng, types, stored_photo_urls, is_active, is_servable
+    name, lat, lng, types, stored_photo_urls, thumbs_backfilled_at, is_active, is_servable
   ) VALUES (
     'Issue 1384 expensive first', 6.45, 3.47, ARRAY['restaurant'],
-    ARRAY['https://example.test/expensive.jpg'], true, true
+    ARRAY['https://example.test/storage/v1/object/public/place-photos/expensive/0.jpg'], now(), true, true
   ) RETURNING id INTO v_expensive;
   INSERT INTO public.place_pool (
-    name, lat, lng, types, stored_photo_urls, is_active, is_servable
+    name, lat, lng, types, stored_photo_urls, thumbs_backfilled_at, is_active, is_servable
   ) VALUES (
     'Issue 1384 matching second', 6.45, 3.47, ARRAY['restaurant'],
-    ARRAY['https://example.test/matching.jpg'], true, true
+    ARRAY['https://example.test/storage/v1/object/public/place-photos/matching/0.jpg'], now(), true, true
   ) RETURNING id INTO v_matching;
 
   INSERT INTO public.place_scores (place_id, signal_id, score)

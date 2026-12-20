@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "kind": "edge-function-policy-patch",
+  "ownerIssue": "#4959",
+  "target": {
+    "kind": "function",
+    "name": "admin-send-email"
+  },
+  "basePolicySha256": "f6070485711a75d9e6d020b07fd2c760593164a313312fa55499de6c1682cdf1",
+  "operations": [
+    {
+      "op": "add_env_name",
+      "classification": "required_top_level",
+      "name": "TERMII_API_KEY",
+      "expectedAbsent": true
+    },
+    {
+      "op": "add_env_name",
+      "classification": "required_top_level",
+      "name": "TERMII_SENDER_ID",
+      "expectedAbsent": true
+    },
+    {
+      "op": "add_env_name",
+      "classification": "required_top_level",
+      "name": "TWILIO_ACCOUNT_SID",
+      "expectedAbsent": true
+    },
+    {
+      "op": "add_env_name",
+      "classification": "required_top_level",
+      "name": "TWILIO_AUTH_TOKEN",
+      "expectedAbsent": true
+    },
+    {
+      "op": "add_env_name",
+      "classification": "required_top_level",
+      "name": "TWILIO_MESSAGING_SERVICE_SID",
+      "expectedAbsent": true
+    },
+    {
+      "op": "add_env_name",
+      "classification": "required_top_level",
+      "name": "TWILIO_STATUS_CALLBACK_SECRET",
+      "expectedAbsent": true
+    }
+  ],
+  "resultPolicySha256": "1a223f2c1899fc21946c30ca6903c205df037497132d8aaf55339589b094a04e",
+  "reason": "#4959 Admin texts: Admin's marketing texts go out through the shared SMS adapter (Termii for Nigeria, the Twilio toll-free number and marketing service elsewhere), which reads the same existing Termii and Twilio env names marketing-send and send-venue-sms already require. No new secret."
+}

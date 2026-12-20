@@ -162,7 +162,8 @@ function makeRecordingBuilder(resolveData: unknown) {
 }
 
 // #4276: the servable filter became an OR with held places that passed the final check.
-const PENDING_SCOPE = "is_servable.eq.true,and(serving_hold.eq.true,held_final_check_passed.eq.true)";
+// #4943: parked-for-thumbnails places are in scope too.
+const PENDING_SCOPE = "is_servable.eq.true,thumbs_serve_pending.eq.true,and(serving_hold.eq.true,held_final_check_passed.eq.true)";
 
 Deno.test("T-02 loadPendingPlaces always filters servable-or-held-passed and adds city_id when scoped", async () => {
   const recorders: Array<{ eqCalls: Array<{ column: string; value: unknown }>; orCalls: string[] }> = [];
