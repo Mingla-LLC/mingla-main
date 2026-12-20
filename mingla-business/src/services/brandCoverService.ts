@@ -146,17 +146,16 @@ export const uploadBrandCover = async (
   // into its photos), so its thumbnail is made on the device and stored beside it.
   // No thumbnail, no cover: the original is removed and the upload fails on screen.
   // Loaded at use so business web's boot chunk stays as it was (#3318).
+  // One import site for the thumbnail module keeps the boot loader stub small.
+  const thumbs = () => import("./brandCoverThumbUpload");
   try {
-    const { uploadBrandCoverThumb } = await import("./brandCoverThumbUpload");
-    await uploadBrandCoverThumb(BRAND_COVERS_BUCKET, storagePath, input.uri);
-  } catch (failure) {
+    await (await thumbs()).uploadBrandCoverThumb(BRAND_COVERS_BUCKET, storagePath, input.uri);
+  } catch {
     await supabase.storage.from(BRAND_COVERS_BUCKET).remove([storagePath]).catch(() => {});
-    const thumbError = new BrandCoverError(
+    throw new BrandCoverError(
       "upload_failed",
       "We couldn't prepare that photo. Try a different one.",
     );
-    (thumbError as BrandCoverError & { cause?: unknown }).cause = failure;
-    throw thumbError;
   }
 
   const { data } = supabase.storage
@@ -172,11 +171,8 @@ export const uploadBrandCover = async (
   );
   if (previousPath !== null && previousPath !== storagePath) {
     try {
-      const { brandCoverThumbPath } = await import("./brandCoverThumbRules");
-      const previousThumb = brandCoverThumbPath(previousPath);
-      await supabase.storage
-        .from(BRAND_COVERS_BUCKET)
-        .remove(previousThumb === null ? [previousPath] : [previousPath, previousThumb]);
+      const { withThumbPaths } = await thumbs();
+      await supabase.storage.from(BRAND_COVERS_BUCKET).remove(withThumbPaths([previousPath]));
     } catch {
       // ignore — orphan cleanup is non-blocking
     }

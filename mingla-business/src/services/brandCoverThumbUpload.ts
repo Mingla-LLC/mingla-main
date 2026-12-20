@@ -27,3 +27,14 @@ export async function uploadBrandCoverThumb(
   }
   return thumbPath;
 }
+
+/** The given storage paths plus each one's thumbnail path, for cleanup. */
+export function withThumbPaths(paths: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const path of paths) {
+    out.push(path);
+    const thumb = brandCoverThumbPath(path);
+    if (thumb !== null) out.push(thumb);
+  }
+  return out;
+}
