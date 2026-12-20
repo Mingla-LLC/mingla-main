@@ -108,3 +108,11 @@ export const RATE_LIMITED_TEXT = 'Too many attempts. Try again later.'
 export const INVALID_NUMBER_TEXT = 'Check that number — something looks off.'
 export const CHANNEL_UNAVAILABLE_TEXT =
   "We can't text this number. Update Mingla to get your code by phone call."
+// #4569 send caps. Both ride existing codes the installed apps already handle
+// (they show `error` for both), so no app change is needed:
+//   - the account's daily cap is 'rate_limited' (429);
+//   - a country Mingla does not send codes to is 'invalid_number' (400): final,
+//     never retried, and unlike 'channel_unavailable' it offers no call
+//     fallback that would be refused too.
+export const DAILY_LIMIT_TEXT = 'Too many codes today. Try again tomorrow.'
+export const COUNTRY_BLOCKED_TEXT = "We can't send codes to numbers in this country yet."

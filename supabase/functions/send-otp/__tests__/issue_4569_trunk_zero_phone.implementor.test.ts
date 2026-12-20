@@ -65,6 +65,10 @@ for (const fn of ["send-otp", "verify-otp"]) {
     assertEquals(src.split("rawPhone").length - 1, 2);
     assertFalse(src.includes("E164_REGEX"));
     assert(src.indexOf("'Invalid phone number format'") > normalize);
-    assert(src.indexOf("REVIEWER_TEST_PHONE = '+12015550199'") > normalize);
+    // #4569 send caps: send-otp imports the constant from deliverOtp.ts.
+    const reviewer = fn === "send-otp"
+      ? "if (phone === REVIEWER_TEST_PHONE)"
+      : "REVIEWER_TEST_PHONE = '+12015550199'";
+    assert(src.indexOf(reviewer) > normalize);
   });
 }

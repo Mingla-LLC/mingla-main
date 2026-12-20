@@ -8,17 +8,10 @@ import {
 } from '../_shared/phoneIdentityOwnership.ts'
 import { captureEdgeExceptionAsync } from '../_shared/sentryEdge.ts'
 import { normalizeOtpPhone } from '../_shared/otpPhone.ts'
-import {
-  alternativesAfter,
-  CHANNEL_UNAVAILABLE_TEXT,
-  classifySendFailure,
-  INVALID_NUMBER_TEXT,
-  RATE_LIMITED_TEXT,
-  SEND_FAILED_TEXT,
-  type SendFailure,
-} from './classifySendFailure.ts'
+import { SEND_FAILED_TEXT, type SendFailure } from './classifySendFailure.ts'
 import { resolveDefaultOtpChannel } from './otpDefaultChannel.ts'
 import { trySendNgSmsOwnCode } from './ngSmsOwnCode.ts'
+import { deliverOtpCode, REVIEWER_TEST_PHONE } from './deliverOtp.ts'
 import { termiiOtpConfigFromEnv, type TermiiOtpFailureReason } from '../_shared/termiiOtpSms.ts'
 
 const corsHeaders = {
@@ -88,12 +81,22 @@ function reportTermiiOtpFailure(reason: TermiiOtpFailureReason, httpStatus: numb
   if (runtime?.waitUntil) runtime.waitUntil(report)
 }
 
-async function readProviderBody(response: Response): Promise<unknown> {
-  try {
-    return JSON.parse(await response.text())
-  } catch {
-    return null
-  }
+// #4569: a spike of sign-in sends to one country paused it. Loud, once per
+// pause (the database reports newly_paused to one request only). The report
+// carries the country only.
+function reportCountryPaused(country: string): void {
+  console.error(`[send-otp] country paused after a code spike country=${country} ALERT=otp_country_spike`)
+  const report = captureEdgeExceptionAsync(
+    new Error(`send-otp country spike ${country}`),
+    {
+      fn: 'send-otp',
+      tags: { country, alert: 'otp_country_spike' },
+    },
+  )
+  const runtime = (globalThis as {
+    EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void }
+  }).EdgeRuntime
+  if (runtime?.waitUntil) runtime.waitUntil(report)
 }
 
 serve(async (req) => {
@@ -139,7 +142,6 @@ serve(async (req) => {
     // number we skip the real Twilio SMS so a store reviewer can clear the
     // mandatory phone-verification onboarding step (verify-otp accepts a fixed
     // code for the same number). No effect on any real phone number.
-    const REVIEWER_TEST_PHONE = '+12015550199'
     if (phone === REVIEWER_TEST_PHONE) {
       return new Response(JSON.stringify({ success: true, status: 'pending', channel: 'sms' }), {
         status: 200,
@@ -251,88 +253,43 @@ serve(async (req) => {
       )
       : requested
 
-    // #4569: a Nigerian text goes out as Mingla's own code on Termii's DND
-    // route once public.otp_termii_sms_settings is enabled. Any Termii trouble
-    // falls through to Twilio Verify below, unchanged.
-    const ngOwnCode = await trySendNgSmsOwnCode(channel, user.id, phone, {
+    // #4569: from here a code really goes out. deliverOtpCode reserves it
+    // first (country allowlist, spike pause, the account's daily caps — every
+    // channel counted together) and sends nothing if the reservation fails.
+    // Mingla's own Nigerian text code on Termii is tried first; any Termii
+    // trouble falls through to Twilio Verify on the same reservation.
+    const delivered = await deliverOtpCode({ userId: user.id, phone, channel }, {
       client: serviceClient,
-      readSettings: () => serviceClient
-        .from('otp_termii_sms_settings')
-        .select('sender_id, channel, enabled')
-        .eq('id', true)
-        .maybeSingle(),
-      config: termiiOtpConfigFromEnv(),
-    }, reportTermiiOtpFailure)
-    if (ngOwnCode === 'sent') {
-      return new Response(JSON.stringify({ success: true, status: 'pending', channel }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-    if (ngOwnCode === 'rate_limited') {
-      return new Response(JSON.stringify({ error: RATE_LIMITED_TEXT, code: 'rate_limited' }), {
-        status: 429,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const accountSid = Deno.env.get('TWILIO_ACCOUNT_SID')!
-    const authToken = Deno.env.get('TWILIO_AUTH_TOKEN')!
-    const serviceSid = Deno.env.get('TWILIO_VERIFY_SERVICE_SID')!
-
-    const twilioResponse = await fetch(
-      `https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`,
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': 'Basic ' + btoa(`${accountSid}:${authToken}`),
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams({ To: phone, Channel: channel }),
-      }
-    )
-
-    const twilioData = await readProviderBody(twilioResponse)
-
-    if (!twilioResponse.ok) {
-      const failure = classifySendFailure(twilioResponse.status, twilioData)
-      reportSendFailure(failure, channel)
-      switch (failure.code) {
-        case 'rate_limited':
-          return new Response(JSON.stringify({ error: RATE_LIMITED_TEXT, code: 'rate_limited' }), {
-            status: 429,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          })
-        case 'invalid_number':
-          return new Response(JSON.stringify({ error: INVALID_NUMBER_TEXT, code: 'invalid_number' }), {
-            status: 400,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          })
-        case 'channel_unavailable':
-          return new Response(JSON.stringify({
-            error: CHANNEL_UNAVAILABLE_TEXT,
-            code: 'channel_unavailable',
-            channel,
-            alternatives: alternativesAfter(channel, phone),
-          }), {
-            status: 422,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          })
-        case 'send_failed':
-          return new Response(JSON.stringify({ error: SEND_FAILED_TEXT, code: 'send_failed' }), {
-            status: 500,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          })
-        default: {
-          const unreachable: never = failure.code
-          return unreachable
-        }
-      }
-    }
-
-    const sentStatus = (twilioData as { status?: unknown } | null)?.status
-    return new Response(JSON.stringify({ success: true, status: sentStatus, channel }), {
-      status: 200,
+      tryNgOwnCode: () => trySendNgSmsOwnCode(channel, user.id, phone, {
+        client: serviceClient,
+        readSettings: () => serviceClient
+          .from('otp_termii_sms_settings')
+          .select('sender_id, channel, enabled')
+          .eq('id', true)
+          .maybeSingle(),
+        config: termiiOtpConfigFromEnv(),
+      }, reportTermiiOtpFailure),
+      sendTwilioVerify: () => {
+        const accountSid = Deno.env.get('TWILIO_ACCOUNT_SID')!
+        const authToken = Deno.env.get('TWILIO_AUTH_TOKEN')!
+        const serviceSid = Deno.env.get('TWILIO_VERIFY_SERVICE_SID')!
+        return fetch(
+          `https://verify.twilio.com/v2/Services/${serviceSid}/Verifications`,
+          {
+            method: 'POST',
+            headers: {
+              'Authorization': 'Basic ' + btoa(`${accountSid}:${authToken}`),
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({ To: phone, Channel: channel }),
+          }
+        )
+      },
+      reportSendFailure,
+      reportCountryPaused,
+    })
+    return new Response(JSON.stringify(delivered.body), {
+      status: delivered.status,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (err) {
