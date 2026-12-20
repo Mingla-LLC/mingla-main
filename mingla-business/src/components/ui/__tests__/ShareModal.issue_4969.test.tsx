@@ -54,6 +54,10 @@ jest.mock('../../../utils/sharePublicUrl', () => ({
 }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
 jest.mock('../useShareNetworkState', () => ({ useShareNetworkState: () => true }), { virtual: true });
+let mockBottomInset = 34;
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: mockBottomInset }),
+}));
 jest.mock('../Sheet', () => ({
   Sheet: (props: { children: React.ReactNode }): React.ReactElement => React.createElement('Sheet', props, props.children),
 }));
@@ -66,7 +70,7 @@ const TestRenderer = require('react-test-renderer') as {
 };
 // A sync act commits the render at once (React 19 defers an async act's tree until it settles).
 const actSync = (callback: () => void): void => { void (TestRenderer.act as unknown as (cb: () => void) => unknown)(callback); };
-const { SHARE_SHEET_HEIGHT, SHARE_QR_EXTRA } = require('../shareSheetLayout') as typeof import('../shareSheetLayout');
+const { SHARE_SHEET_HEIGHT, SHARE_SHEET_BASE, SHARE_QR_EXTRA, shareSheetSnap } = require('../shareSheetLayout') as typeof import('../shareSheetLayout');
 const { clearPreparedShares } = require('../shareSessionCache') as typeof import('../shareSessionCache');
 const { ShareBody } = require('../ShareModalContent') as typeof import('../ShareModalContent');
 const { ShareModal } = require('../ShareModal') as typeof import('../ShareModal');
@@ -164,4 +168,25 @@ test('S6 reopening the same item shows the short link on the first frame with no
   await TestRenderer.act(async () => { await flush(); });
   expect(secondFrameText).toContain('usemingla.com/s/Aa0Bb1Cc2Dd3Ee4F');
   expect(prepareBusinessContentShare).toHaveBeenCalledTimes(1);
+});
+
+test('S7 the snap adds the REAL bottom safe area: 48dp Android 3-button nav is not under the status line', async () => {
+  expect(SHARE_SHEET_HEIGHT).toBe(272); // iPhone (34dp) is unchanged
+  expect(shareSheetSnap(false, 34)).toBe(272);
+  expect(shareSheetSnap(false, 48)).toBe(SHARE_SHEET_BASE + 48);
+  expect(shareSheetSnap(true, 48)).toBe(SHARE_SHEET_BASE + 48 + SHARE_QR_EXTRA);
+  expect(shareSheetSnap(false, 0)).toBe(SHARE_SHEET_BASE);
+  const { Platform } = require('react-native') as { Platform: { OS: string } };
+  const originalOS = Platform.OS;
+  // Web keeps today's 272 (no system bar there); native uses the real inset.
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+  actSync(() => { tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true })); });
+  expect(sheets()[0].props.snapPoint).toBe(272);
+  tree?.unmount();
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  mockBottomInset = 48;
+  actSync(() => { tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true })); });
+  expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_BASE + 48);
+  mockBottomInset = 34;
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
 });

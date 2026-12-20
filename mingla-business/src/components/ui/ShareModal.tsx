@@ -1,9 +1,10 @@
 import React, { Suspense } from 'react';
-import { ActivityIndicator, StyleSheet, View, useColorScheme } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View, useColorScheme } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, materials } from '../../constants/designSystem';
 import { Sheet } from './Sheet';
 import type { ShareModalProps } from './ShareModalContent';
-import { SHARE_SHEET_HEIGHT, shareSheetSnap } from './shareSheetLayout';
+import { SHARE_HOME_AREA_REF, SHARE_SHEET_HEIGHT, shareSheetSnap } from './shareSheetLayout';
 
 export type { ShareModalProps } from './ShareModalContent';
 
@@ -96,6 +97,9 @@ const LazyShareBody = React.lazy(async () => {
 
 export const ShareModal: React.FC<ShareModalProps> = (props) => {
   const dark = useColorScheme() === 'dark';
+  const insets = useSafeAreaInsets();
+  // Web has no system bar (inset 0) and keeps today's card height; native adds the real bottom safe area.
+  const bottomInset = Platform.OS === 'web' ? SHARE_HOME_AREA_REF : insets.bottom;
   const [busy, setBusy] = React.useState(false);
   const [qrOpen, setQrOpen] = React.useState(false);
   React.useEffect(() => {
@@ -111,7 +115,7 @@ export const ShareModal: React.FC<ShareModalProps> = (props) => {
     <Sheet
       visible={props.visible}
       onClose={busy ? () => undefined : props.onClose}
-      snapPoint={shareSheetSnap(qrOpen)}
+      snapPoint={shareSheetSnap(qrOpen, bottomInset)}
       panelBackground={dark ? materials.sheet.solidFill : color.paper}
     >
       <Suspense fallback={<View accessibilityLabel={`Share ${props.title}`} style={styles.loading}><ActivityIndicator accessibilityLabel="Preparing share" /></View>}>
@@ -131,6 +135,6 @@ export const ShareModal: React.FC<ShareModalProps> = (props) => {
 };
 
 const styles = StyleSheet.create({
-  // Same fixed footprint as the real body, so the window never changes size.
+  // Same fixed footprint as the real body (content only; the sheet's padding adds the real inset).
   loading: { height: SHARE_SHEET_HEIGHT - 60, alignItems: 'center', justifyContent: 'center' },
 });
