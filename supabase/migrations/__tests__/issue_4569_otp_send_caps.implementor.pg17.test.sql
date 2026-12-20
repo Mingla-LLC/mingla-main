@@ -2,7 +2,7 @@
 -- send caps. Part 1 runs inside BEGIN ... ROLLBACK; part 2 (two real sessions
 -- through dblink) commits its own fixtures and removes them at the end.
 --
--- MINGLA-INVARIANT: I-4569-OTP-SEND-CAPS-DB | issue #4569 | public.reserve_otp_send is the one decision before any sign-in code goes to a provider: a country not enabled in otp_send_countries is 'country_blocked'; a paused country is 'country_paused'; per account within account_window (24 h) at most max_codes_per_account (6) counted codes and max_numbers_per_account (3) distinct numbers, else 'rate_limited_account'; more than country_spike_threshold (40) counted codes to one country within country_spike_window (15 min) pauses it for country_pause_duration (1 h) and reports newly_paused once; 'failed' rows never count; it holds advisory locks per account then per country so two sessions cannot both take a last slot; settle_otp_send moves pending to sent/failed once; tables and functions are service-role only.
+-- MINGLA-INVARIANT: I-4569-OTP-SEND-CAPS-DB | issue #4569 | reserve_otp_send decides before any sign-in code is sent: country not enabled is country_blocked; a paused country is country_paused; per account per 24 h at most 6 counted codes and 3 numbers (settings row), else rate_limited_account; over 40 codes to a country in 15 min pauses it 1 h, newly_paused once; failed rows never count; account then country advisory locks stop races; service role only.
 --
 -- FAILS-ON-REVERT: without 20290309004569 every block fails (nothing exists).
 -- Counting failed rows turns R-5 red; dropping the distinct-number rule turns
