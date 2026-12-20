@@ -7,6 +7,7 @@ jest.mock("../supabase", () => ({
     storage: {
       from: () => ({
         upload: mockUpload,
+        remove: jest.fn(async () => ({ error: null })),
         getPublicUrl: mockGetPublicUrl,
       }),
     },
@@ -14,6 +15,10 @@ jest.mock("../supabase", () => ({
 }));
 jest.mock("../brandAvatarFileReader", () => ({
   readBrandAvatarFileBytes: mockReadBytes,
+}));
+// #4943 — a gallery photo now uploads its device-made thumbnail too.
+jest.mock("../brandCoverThumb", () => ({
+  makeBrandCoverThumbBytes: jest.fn(async () => new Uint8Array([7])),
 }));
 jest.mock("../venueGalleryDeviceMedia", () => ({
   launchGalleryImagePicker: jest.fn(),

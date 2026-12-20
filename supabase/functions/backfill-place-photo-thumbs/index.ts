@@ -12,6 +12,11 @@ const DEFAULT_BATCH_SIZE = 4;
 const MAX_BATCH_SIZE = 100;
 const THUMB_SIZE = 384;
 const THUMB_JPEG_QUALITY = 80;
+// #4943: the largest original this function will decode. Google place photos stay under it (largest
+// seen in 60 days: 1.92 MB); a 3–4 MB phone photo blew the 2 s CPU budget (HTTP 546) and looped. Above the cap the photo is
+// a permanent failure with a clear reason instead of a killed invocation. Host uploads make their
+// own thumbnail on the device, so they never reach this decoder.
+export const MAX_EDGE_DECODE_BYTES = 2_000_000;
 // ORCH-1043: serial INTER_*_DELAY sleeps removed — the PARALLEL_N semaphore +
 // the server-driven budget loop replace the browser-paced throttle. A tiny
 // inter-photo yield is unnecessary at PARALLEL_N=6 (storage upload rate is far
@@ -215,6 +220,8 @@ export function classifyThumbFailure(error: string): 'permanent' | 'transient' {
   // Explicit non-image / decode failures — the bytes will not become a thumb.
   if (e.includes('decoded_non_image')) return 'permanent';
   if (e.includes('unsupported image') || e.includes('unsupported format')) return 'permanent';
+  // #4943: too heavy for the edge decoder; retrying cannot change that.
+  if (e.includes('original_too_large_for_edge')) return 'permanent';
 
   // `original_fetch_failed_<status>` — the status decides.
   const m = e.match(/original_fetch_failed_(\d{3})/);
@@ -268,6 +275,9 @@ async function runPhotoJob(db: SupabaseAdmin, job: PhotoJob): Promise<PhotoOutco
       return { placeId: job.placeId, status: 'present' };
     }
     const originalBytes = await fetchOriginalBytes(normalizeObjectPublicUrl(job.url));
+    if (originalBytes.byteLength > MAX_EDGE_DECODE_BYTES) {
+      throw new Error(`original_too_large_for_edge_${originalBytes.byteLength}`);
+    }
     const thumbBytes = await encodeThumb(originalBytes);
     const { error: uploadError } = await db.storage
       .from(job.bucket)

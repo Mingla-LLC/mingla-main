@@ -7697,7 +7697,12 @@
     {
       "capability_key": "venues-claim-or-add",
       "paths": [
-        "mingla-business/src/services/venueGalleryService.ts"
+        "mingla-business/src/services/venueGalleryService.ts",
+        "mingla-business/src/services/brandCoverService.ts",
+        "mingla-business/src/services/brandCoverThumb.native.ts",
+        "mingla-business/src/services/brandCoverThumb.ts",
+        "mingla-business/src/services/brandCoverThumbRules.ts",
+        "mingla-business/src/services/brandCoverThumbUpload.ts"
       ]
     },
     {
@@ -8136,7 +8141,8 @@
         "supabase/functions/admin-place-search/index.ts",
         "supabase/migrations/20290305004943_issue_4943_drop_external_reviews_raw.sql",
         "supabase/migrations/20290305014943_issue_4943_strip_place_raw_google.sql",
-        "supabase/migrations/20290305044943_issue_4943_enable_pg_repack.sql"
+        "supabase/migrations/20290305044943_issue_4943_enable_pg_repack.sql",
+        "supabase/migrations/20290308004943_issue_4943_thumb_reclaim_isolates_killer.sql"
       ]
     },
     {

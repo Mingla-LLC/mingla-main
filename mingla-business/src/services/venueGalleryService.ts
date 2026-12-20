@@ -34,6 +34,9 @@ import {
 import { generateBrandAvatarPathToken } from "../utils/brandAvatarRules";
 import { extractBrandCoverStoragePath } from "../utils/brandCoverRules";
 
+// #4943 — the one import site for the thumbnail module (kept out of the boot chunk).
+const thumbModule = () => import("./brandCoverThumbUpload");
+
 export const VENUE_GALLERY_BUCKET = "brand_covers";
 // Must match brand_covers.file_size_limit. Keeping this client-side guard at
 // the exact bucket boundary prevents a file the app accepts from failing only
@@ -173,6 +176,21 @@ export async function uploadGalleryPhoto(
       "Couldn't upload photo. Try again.",
     );
   }
+  // #4943 — a gallery photo can be served as a place photo, so its thumbnail is made
+  // here on the device and stored beside it. No thumbnail, no photo: the original is
+  // removed and the pick fails on screen.
+  if (folder === "gallery") {
+    try {
+      // Loaded on intent so the image tools stay out of the startup bundle.
+      await (await thumbModule()).uploadBrandCoverThumb(VENUE_GALLERY_BUCKET, path, asset.uri);
+    } catch {
+      await supabase.storage.from(VENUE_GALLERY_BUCKET).remove([path]).catch(() => {});
+      throw new VenueGalleryError(
+        "thumb_failed",
+        "We couldn't prepare that photo. Try a different one.",
+      );
+    }
+  }
   const { data } = supabase.storage
     .from(VENUE_GALLERY_BUCKET)
     .getPublicUrl(path);
@@ -186,15 +204,13 @@ export async function uploadGalleryPhoto(
 export async function removeGalleryStorageObjects(
   urls: readonly string[],
 ): Promise<void> {
-  const paths = [
-    ...new Set(
-      urls
-        .map((url) => extractBrandCoverStoragePath(url))
-        .filter((path): path is string => path !== null),
-    ),
-  ];
-  if (paths.length === 0) return;
+  const originals = urls
+    .map((url) => extractBrandCoverStoragePath(url))
+    .filter((path): path is string => path !== null);
+  if (originals.length === 0) return;
   try {
+    // #4943 — the device-made thumbnail goes with its photo.
+    const paths = [...new Set((await thumbModule()).withThumbPaths(originals))];
     await supabase.storage.from(VENUE_GALLERY_BUCKET).remove(paths);
   } catch {
     // orphan cleanup is non-blocking
