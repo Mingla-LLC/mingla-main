@@ -760,6 +760,10 @@ export function reviewUndoBatch(batch, since, expected, reason) {
 export function moveDemoCards(dryRun) {
   return call(() => supabase.rpc("crm_4847_move_demo_cards", { p_dry_run: dryRun }));
 }
+/** #4847 M60: link past responses to the cards that hold their details (never makes a card). Admins. */
+export function catchUpCardLinks(dryRun) {
+  return call(() => supabase.rpc("card_links_catch_up", { p_batch: 500, p_dry_run: dryRun }));
+}
 export function fetchMoveRuns() {
   return call(() => supabase.rpc("crm_4847_move_runs"));
 }

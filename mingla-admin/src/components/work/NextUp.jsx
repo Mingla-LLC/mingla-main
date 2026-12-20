@@ -9,6 +9,7 @@
 // A row that just closed by itself fades out with "Closed: call logged" for 4 seconds.
 // Team › Overdue is the stand-up view: grouped by person, most overdue first, with Talk through
 // (one row at a time, big) and the three real answers: Do it, Push to… (asks why), Hand to….
+import { listNav, openListRow } from "../../lib/listNav";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mail, MessageCircle } from "lucide-react";
 import { useNextUp, announceNextUpChange } from "../../hooks/useNextUp";
@@ -278,10 +279,13 @@ export function NextUpView({ me }) {
   }, [closed]);
   const fading = closedRows(closed, Date.now(), 4_000, seen.current);
 
-  const openItem = (item) => {
-    if (item.kind === "work_card") ws.open({ kind: "card", id: item.card_id });
-    else ws.open({ kind: item.pipeline === "creators" ? "creator" : "host", id: item.record_id });
-  };
+  // #4847 M60: every box is a list; an item opens bound to it (the shared Previous / Next strip).
+  const itemRow = (item) => (item.kind === "work_card" ? { kind: "card", id: item.card_id } : { kind: item.pipeline === "creators" ? "creator" : "host", id: item.record_id });
+  const boxOf = (item) => (boxes.find((b) => (b.items || []).includes(item)) || {}).id || "all";
+  const openItem = (item) => openListRow(`nextup:${boxOf(item)}`, itemRow(item), ws.open);
+  useEffect(() => {
+    for (const b of boxes) listNav.publish(`nextup:${b.id || "all"}`, { key: `${b.id}`, rows: (b.items || []).filter((it) => it.card_id || it.record_id).map(itemRow), label: b.label || b.title || "Next up" });
+  }, [boxes]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = () => { read.refetch({ quiet: true }); announceNextUpChange(); };
   const onVerb = async (item, verb) => {
     if (verb === "pick_up") {

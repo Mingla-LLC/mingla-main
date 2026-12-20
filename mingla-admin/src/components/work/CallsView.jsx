@@ -7,7 +7,8 @@
 // unverified, S32.6); the row then shows Set outcome until one is logged.
 // Filters: Owner and Country. Sheets: Add from place pool and Bring back Lost,
 // each confirming the exact number it will add.
-import { useMemo, useState } from "react";
+import { listNav, openListRow } from "../../lib/listNav";
+import { useEffect, useMemo, useState } from "react";
 import { useHashQuery } from "../../hooks/useHashQuery";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
@@ -113,7 +114,10 @@ export function CallsView({ me }) {
   const sections = read.data?.sections || [];
   const week = read.data?.week;
   const rows = sections.flatMap((s) => s.items);
-  const open = (r) => ws.open({ kind: r.pipeline === "creators" ? "creator" : "host", id: r.record_id });
+  // #4847 M60: the calls list steps with the shared Previous / Next strip.
+  const callRow = (r) => ({ kind: r.pipeline === "creators" ? "creator" : "host", id: r.record_id, label: r.name });
+  const open = (r) => openListRow("calls", callRow(r), ws.open);
+  useEffect(() => { listNav.publish("calls", { key: `${scope}|${owner || ""}|${country || ""}`, rows: rows.map(callRow), label: "Calls" }); }, [read.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const call = async (r) => {
     if (r.phone) {
       try { await navigator.clipboard.writeText(r.phone); } catch { /* copying is a help, the dialer still opens */ }

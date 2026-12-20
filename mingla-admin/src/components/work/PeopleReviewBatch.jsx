@@ -2,6 +2,7 @@
 // person in "Who you talk to" to that person (the old title is now its business), and listed the cards whose
 // contact named nobody. A person confirms each card, or fixes it: types the person's name, or marks the card
 // "contact not known yet" (titled by its business). Confirm a whole page at once.
+import { listNav, openListRow } from "../../lib/listNav";
 import { useState } from "react";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
@@ -110,7 +111,7 @@ export function PeopleReviewBatch({ query, go, batchNav }) {
           ) : rows.map((r) => (
             <div key={r.record_id} data-people-row={r.record_id} className="flex min-w-0 flex-col gap-2 border-t border-[var(--a-line)] p-2.5">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <button type="button" onClick={() => ws.open({ kind: "host", id: r.record_id })} className={`flex min-h-11 min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
+                <button type="button" onClick={() => openListRow(`people-review:${PEOPLE_BATCH}`, { kind: "host", id: r.record_id }, ws.open)} className={`flex min-h-11 min-w-0 flex-1 flex-col items-start text-left ${FOCUS}`}>
                   <PersonName row={r} nameClassName="text-[14px] font-semibold text-[var(--a-ink)]" businessClassName="text-[14px] font-normal text-[var(--a-text2)]" />
                   <span className="break-words text-[12.5px] text-[var(--a-text2)]">{peopleRowWords(r)}{r.stage_label ? ` · ${r.stage_label}` : ""}</span>
                 </button>
