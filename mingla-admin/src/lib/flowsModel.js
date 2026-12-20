@@ -879,3 +879,15 @@ export function cardsWord(n) {
   const k = Number.isFinite(n) ? n : 0;
   return `${k} card${k === 1 ? "" : "s"}`;
 }
+
+/**
+ * #4847 M60 (Seth, 19 Dec): the countries a grader can pick are the countries of the one city list (crm_region_choices,
+ * live cities first), in that order, then "Somewhere else". Never a fixed Nigeria / United States pair.
+ */
+export function countryChoices(cities) {
+  const seen = [];
+  for (const c of Array.isArray(cities) ? cities : []) if (c?.country && !seen.includes(c.country)) seen.push(c.country);
+  let names = null;
+  try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
+  return [...seen.map((code) => ({ value: code, label: names?.of(code) || code })), { value: "elsewhere", label: "Somewhere else" }];
+}

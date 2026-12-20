@@ -242,3 +242,14 @@ describe("#4847 M60 L-3 Previous / Next on every list", () => {
     assert.match(read("components/entity/EntityListView.jsx"), /useEffect\(\(\) => \{ onRowsChange\?\.\(rows\); \}, \[rows, onRowsChange\]\);/);
   });
 });
+
+describe("#4847 M60 one city list (Seth, 19 Dec)", () => {
+  it("the Grade block's countries are the city list's own, in its order, then Somewhere else; never a fixed NG / US pair", async () => {
+    const { countryChoices } = await import("../lib/flowsModel.js");
+    const got = countryChoices([{ id: "1", name: "London", country: "GB" }, { id: "2", name: "Lagos", country: "NG" }, { id: "3", name: "Paris", country: "FR" }, { id: "4", name: "Uyo", country: "NG" }]);
+    assert.deepEqual(got.map((c) => c.value), ["GB", "NG", "FR", "elsewhere"]);
+    assert.equal(got[0].label, "United Kingdom");
+    assert.doesNotMatch(read("components/flows/ResponsePanel.jsx"), /label: "United States"/);
+    assert.match(read("../../mingla-marketing/app/tools/_preview/PreviewGate.tsx"), /countryChoices\(about\.cities\)/);
+  });
+});

@@ -26,6 +26,7 @@
 --   S-13 Beta retired: the functions are gone, the summaries carry no beta key, the history table stays
 --   S-14 Grants: the table and the maker are closed; the Admin RPCs refuse without the area
 --   S-15 flows_responses_list labels each source; needs_grading counts only needs_grading
+--   S-16 one city list: the City step and the Grade block offer exactly crm_config regions; London and draft-city leads grade
 --   S-9 also proves G-5: a Programme member's grading is pre-filled only where the profile states it (package turnaround)
 --
 -- FAILS-ON-REVERT: on the chain without M60 the suite fails at once (card_links missing).
@@ -459,6 +460,49 @@ BEGIN
   PERFORM pg_temp.as_user(NULL);
   PERFORM pg_temp.chk('S-15 commit check passes', pg_temp.made_graded_now(), 'ok');
   PERFORM pg_temp.d0('S-15');
+
+  -- S-16 one city list (Seth, 19 Dec): every city a lead is graded from is the pipeline's own region list.
+  INSERT INTO public.seeding_cities (google_place_id, name, country, country_code, center_lat, center_lng, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng, is_live_for_consumers)
+  VALUES ('m60-london', 'London', 'United Kingdom', 'GB', 51.5, -0.1, 51.4, -0.2, 51.6, 0.0, true),
+         ('m60-uyo', 'Uyo', 'Nigeria', 'NG', 5.0, 7.9, 4.9, 7.8, 5.1, 8.0, false);
+  -- The City step reads the list live (answers_from regions), so cities added after publishing are offered at once.
+  PERFORM pg_temp.as_user(v_admin);
+  PERFORM pg_temp.chk('S-16 crm_config regions are the one list', (public.crm_config()->'regions' = public.crm_region_choices())::text, 'true');
+  PERFORM pg_temp.chk('S-16 the City step offers exactly the regions, in their order, then Somewhere else',
+    (SELECT jsonb_agg(a->>'key' ORDER BY o) FROM public.form_versions v, public.forms f,
+            jsonb_array_elements(public.flows_public_definition(v.definition, f.audience)->'steps') st,
+            jsonb_array_elements(st->'questions'->0->'answers') WITH ORDINALITY t(a, o)
+      WHERE f.key = 'book-a-call-website' AND v.id = public.flows_live_version(f.id) AND st->>'id' = 'city')::text,
+    ((SELECT jsonb_agg(rr->>'id' ORDER BY o) FROM jsonb_array_elements(public.crm_config()->'regions') WITH ORDINALITY t(rr, o)) || '["elsewhere"]'::jsonb)::text);
+  v_k := gen_random_uuid();
+  v_s := pg_temp.about('book-a-call-website', v_k, 'amara@m60.example.org', 'Amara London');
+  PERFORM pg_temp.chk('S-16 the Grade block offers exactly the regions, in their order',
+    (SELECT jsonb_agg(c->>'id' ORDER BY o) FROM jsonb_array_elements(public.flows_response_detail(v_s, 'form_submissions')->'grading'->'city'->'choices') WITH ORDINALITY t(c, o))::text,
+    (SELECT jsonb_agg(rr->>'id' ORDER BY o) FROM jsonb_array_elements(public.crm_config()->'regions') WITH ORDINALITY t(rr, o))::text);
+  PERFORM pg_temp.as_user(NULL);
+  PERFORM pg_temp.step('book-a-call-website', v_k, 'what_you_run', '{"icp":"events"}');
+  PERFORM pg_temp.step('book-a-call-website', v_k, 'q_event_organizer', v_eo);
+  PERFORM pg_temp.step('book-a-call-website', v_k, 'city', jsonb_build_object('city', (SELECT id FROM public.seeding_cities WHERE google_place_id = 'm60-london')));
+  PERFORM pg_temp.chk('S-16 a London lead with every answer is a graded card in London',
+    (SELECT concat_ws('|', l.state, (c.region_id = (SELECT id FROM public.seeding_cities WHERE google_place_id = 'm60-london'))::text, (x.grade IS NOT NULL)::text)
+       FROM public.card_links l JOIN public.crm_records c ON c.id = l.record_id JOIN public.crm_record_pipelines x ON x.record_id = c.id AND x.pipeline = 'hosts'
+      WHERE l.source_table = 'form_submissions' AND l.source_id = v_s), 'on_card|true|true');
+  PERFORM pg_temp.as_user(v_admin);
+  PERFORM pg_temp.chk('S-16 its City answer reads as the city, from the list', (SELECT l->>'answer' FROM jsonb_array_elements(public.flows_response_detail(v_s, 'form_submissions')->'answer_lines') l
+     WHERE l->>'question' = 'City'), 'London, United Kingdom');
+  PERFORM pg_temp.as_user(NULL);
+  v_k := gen_random_uuid();
+  v_s := pg_temp.about('book-a-call-website', v_k, 'ime@m60.example.org', 'Ime Uyo');
+  PERFORM pg_temp.step('book-a-call-website', v_k, 'what_you_run', '{"icp":"events"}');
+  PERFORM pg_temp.step('book-a-call-website', v_k, 'q_event_organizer', v_eo);
+  PERFORM pg_temp.step('book-a-call-website', v_k, 'city', jsonb_build_object('city', (SELECT id FROM public.seeding_cities WHERE google_place_id = 'm60-uyo')));
+  PERFORM pg_temp.chk('S-16 a lead in a draft city (Uyo) grades too',
+    (SELECT concat_ws('|', l.state, (c.region_id = (SELECT id FROM public.seeding_cities WHERE google_place_id = 'm60-uyo'))::text)
+       FROM public.card_links l JOIN public.crm_records c ON c.id = l.record_id WHERE l.source_table = 'form_submissions' AND l.source_id = v_s), 'on_card|true');
+  PERFORM pg_temp.chk('S-16 no city list filters by country', (SELECT count(*)::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public' AND p.proname IN ('flows_region_answers','lead_grading_json','tool_about_questions','crm_region_choices','crm_region_city_choices')
+       AND strpos(p.prosrc, 'country_code IN (''NG''') > 0), '0');
+  PERFORM pg_temp.d0('S-16');
 END
 $t$;
 

@@ -74,7 +74,14 @@ export function previewHeadline(tool: PreviewTool, p: ToolPreview): [string, str
   return rec === null || rec <= 0 ? null : [money(rec, text(get(p, ['currency']))), 'a seat, your fair price']
 }
 
-const COUNTRIES: Array<[string, string]> = [['NG', 'Nigeria'], ['US', 'United States'], ['elsewhere', 'Somewhere else']]
+/** #4847 M60 (Seth, 19 Dec): the countries of the one city list the server sent (live first), then "Somewhere else". */
+export function countryChoices(cities: Array<{ country: string }>): Array<[string, string]> {
+  const seen: string[] = []
+  for (const c of cities) if (c?.country && !seen.includes(c.country)) seen.push(c.country)
+  let names: Intl.DisplayNames | null = null
+  try { names = new Intl.DisplayNames(['en'], { type: 'region' }) } catch { names = null }
+  return [...seen.map((code): [string, string] => [code, names?.of(code) ?? code]), ['elsewhere', 'Somewhere else']]
+}
 
 /** What is still missing in the About step (an ICP, each question, a country and, outside "Somewhere else", a city). */
 export function aboutMissing(about: ToolAbout | null, icp: string, answers: Record<string, string>, country: string, city: string): string[] {
@@ -181,7 +188,7 @@ export function PreviewGate({ tool, preview, runId, onReset, resetLabel }: { too
                   <label className="fk-label" htmlFor="pg-country">Country</label>
                   <select id="pg-country" className="fk-input" value={country} onChange={(e) => { setCountry(e.target.value); setCity('') }}>
                     <option value="">Pick one</option>
-                    {COUNTRIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    {countryChoices(about.cities).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 </div>
                 {country && country !== 'elsewhere' ? (

@@ -204,6 +204,236 @@ INSERT INTO public.crm_icp_doors (door, value, pipeline, icp, updated_by)
 VALUES ('booking_icp', 'pricing', 'hosts', 'experience_host', 'system')
 ON CONFLICT DO NOTHING;
 
+-- #4847 M60 (Seth, 19 Dec): one city list for everything that asks where a lead is (the pipeline's region picker, the
+-- City step, the Grade block, the free-tool About step): every seeding city, live first, then by name. No country
+-- filter: a London or Paris lead is graded like a Lagos one. NG/US stays only for owner rotation and the band wording.
+-- MINGLA-INVARIANT: I-4847-ONE-CITY-LIST | issue #4847 | every city list a lead is graded from is crm_region_choices(), identical to crm_config regions.
+CREATE OR REPLACE FUNCTION public.crm_region_choices() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
+  SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'country_code', c.country_code,
+                                                        'is_live', c.is_live_for_consumers)
+                                     ORDER BY c.is_live_for_consumers DESC, c.name, c.id)
+                     FROM public.seeding_cities c), '[]'::jsonb)
+$fn$;
+REVOKE ALL ON FUNCTION public.crm_region_choices() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_region_choices() TO service_role;
+
+-- crm_config: copied from its latest body (20270831003802_issue_3802_wave4_agent_write_setup.sql); #4847 M60: its
+-- regions are crm_region_choices().
+CREATE OR REPLACE FUNCTION public.crm_config() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v     record;
+  v_voc jsonb;
+BEGIN
+  SELECT * INTO v FROM public.crm_ctx();
+  v_voc := public.crm_vocab();
+  RETURN jsonb_build_object(
+    'me', jsonb_build_object(
+      'email', v.actor_email,
+      'display_name', public.crm_display_name(v.actor_email),
+      'role', public.admin_team_role(),
+      'can_delete', public.is_admin_user(),
+      'can_add_region', public.is_admin_user()),
+    'pipelines', jsonb_build_object(
+      'hosts', public.crm_pipeline_def('hosts'),
+      'creators', public.crm_pipeline_def('creators')),
+    'channels', v_voc->'channels',
+    'sources', v_voc->'sources',
+    'reply_classes', v_voc->'reply_classes',
+    'agreements', v_voc->'agreements',
+    'regions', public.crm_region_choices(),
+    'team', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object('email', d.email, 'display_name', public.crm_display_name(d.email),
+                                          'role', d.role, 'status', d.status)
+                       ORDER BY (d.role = 'owner') DESC, d.email)
+      FROM public.admin_team_directory() d), '[]'::jsonb),
+    'limits', jsonb_build_object('bulk_max', 50));
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.crm_config() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_config() TO authenticated, service_role;
+
+-- The same list in the {id, name, country} shape the Grade block and the About step read.
+CREATE OR REPLACE FUNCTION public.crm_region_city_choices() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', r->>'id', 'name', r->>'name', 'country', r->>'country_code') ORDER BY o), '[]'::jsonb)
+    FROM jsonb_array_elements(public.crm_region_choices()) WITH ORDINALITY t(r, o)
+$fn$;
+REVOKE ALL ON FUNCTION public.crm_region_city_choices() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.crm_region_city_choices() TO service_role;
+
+-- The City question's answers: the one city list (crm_region_choices, in its order) as "Name, Country", then Somewhere
+-- else (G-6: a country only, so the lead waits in Needs grading).
+CREATE OR REPLACE FUNCTION public.flows_region_answers() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
+  SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('key', r->>'id', 'label', (r->>'name') || COALESCE(', ' || sc.country, '')) ORDER BY o)
+                     FROM jsonb_array_elements(public.crm_region_choices()) WITH ORDINALITY t(r, o)
+                     JOIN public.seeding_cities sc ON sc.id = (r->>'id')::uuid), '[]'::jsonb)
+         || '[{"key": "elsewhere", "label": "Somewhere else"}]'::jsonb
+$fn$;
+-- A plain question as it is offered now: a City question (answers_from = regions) takes the current city list.
+CREATE OR REPLACE FUNCTION public.flows_live_question(p_q jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
+  SELECT CASE WHEN p_q->>'answers_from' = 'regions' THEN p_q || jsonb_build_object('answers', public.flows_region_answers()) ELSE p_q END
+$fn$;
+REVOKE ALL ON FUNCTION public.flows_region_answers(), public.flows_live_question(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.flows_region_answers(), public.flows_live_question(jsonb) TO service_role;
+
+-- flows_public_definition: copied from its latest body (20290224104847_issue_4847_m57_flows_field_shape.sql); #4847 M60:
+-- the City question is served from the one city list.
+CREATE OR REPLACE FUNCTION public.flows_public_definition(p_def jsonb, p_audience text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT jsonb_build_object(
+    'schema', 'flow/1',
+    'steps', COALESCE((SELECT jsonb_agg(
+      jsonb_strip_nulls(jsonb_build_object('id', s->>'id', 'type', s->>'type', 'next', s->'next', 'title', s->'title', 'lead', s->'lead'))
+      || CASE s->>'type'
+        WHEN 'details' THEN jsonb_strip_nulls(jsonb_build_object(
+          'send', s->'send', 'prefill', s->'prefill', 'save_as_they_type', s->'save_as_they_type',
+          'form_fields', CASE WHEN jsonb_typeof(s->'form_fields') = 'array' THEN
+                           public.site_public_form(jsonb_build_object('v', 1, 'audience', p_audience, 'fields', s->'form_fields'))->'fields' END,
+          'fields', (SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('key', n.k, 'label', n.label, 'required', n.req)) ORDER BY n.o)
+                       FROM (SELECT DISTINCT ON (r.k) r.k, r.label, r.req, r.o
+                               FROM (SELECT CASE WHEN raw.k0 = 'brand' THEN 'business' ELSE raw.k0 END AS k,
+                                            CASE WHEN jsonb_typeof(t.fl) = 'object' THEN t.fl->'label' END AS label,
+                                            CASE WHEN jsonb_typeof(t.fl) = 'object' THEN t.fl->'required'
+                                                 ELSE to_jsonb(raw.k0 IN ('whatsapp','email','name')) END AS req,
+                                            t.o
+                                       FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s->'fields') = 'array' THEN s->'fields' ELSE '[]'::jsonb END)
+                                              WITH ORDINALITY AS t(fl, o),
+                                            LATERAL (SELECT CASE jsonb_typeof(t.fl) WHEN 'string' THEN t.fl #>> '{}' WHEN 'object' THEN t.fl->>'key' END AS k0) raw) r
+                              WHERE r.k IN ('whatsapp','email','name','business','city','social')
+                              ORDER BY r.k, r.o) n)))
+        WHEN 'questions' THEN CASE WHEN s->>'mode' = 'graded' THEN jsonb_strip_nulls(jsonb_build_object(
+            'mode', 'graded', 'question_set_id', s->'question_set_id', 'question_set_version', s->'question_set_version',
+            'one_per_screen', s->'one_per_screen',
+            'questions', public.flows_public_questions(s->>'question_set_id', s->>'question_set_version'),
+            'icp', (SELECT r.icp FROM public.grading_rubrics r WHERE r.id::text = s->>'question_set_id'),
+            'books_as', (SELECT i.books_as FROM public.grading_rubrics r JOIN public.crm_icps i ON i.pipeline = r.pipeline AND i.id = r.icp
+                          WHERE r.id::text = s->>'question_set_id')))
+          ELSE jsonb_build_object('mode', 'plain', 'questions', COALESCE((
+            SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('key', q->>'key', 'wording', COALESCE(q->'wording', q->'label'),
+                     'type', q->'type', 'required', q->'required',
+                     'answers', (SELECT jsonb_agg(jsonb_build_object('key', a->>'key', 'label', a->>'label'))
+                                   FROM jsonb_array_elements(CASE WHEN jsonb_typeof(q->'answers') = 'array' THEN q->'answers' ELSE '[]'::jsonb END) a))))
+              -- #4847 M60: a City question (answers_from regions) offers the one city list as it is now.
+              FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s->'questions') = 'array' THEN s->'questions' ELSE '[]'::jsonb END) q0,
+                   LATERAL (SELECT public.flows_live_question(q0) AS q) lq), '[]'::jsonb)) END
+        WHEN 'booking' THEN jsonb_strip_nulls(jsonb_build_object(
+          'calendar_key', s->'calendar_key', 'setup_label', s->'setup_label', 'books_as', s->'books_as',
+          'watch', CASE WHEN jsonb_typeof(s->'watch') = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
+                     'src', s->'watch'->'src', 'poster', s->'watch'->'poster', 'caption', s->'watch'->'caption')) END))
+        WHEN 'page' THEN jsonb_build_object('blocks', COALESCE((
+          SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('type', b->>'type', 'text', b->'text', 'em', b->'em', 'items', b->'items',
+                   'src', b->'src', 'poster', b->'poster', 'caption', b->'caption', 'label', b->'label',
+                   'to', CASE WHEN jsonb_typeof(b->'to') = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
+                           'next', b->'to'->'next', 'link', b->'to'->'link', 'handoff', b->'to'->'handoff')) END)))
+            FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s->'blocks') = 'array' THEN s->'blocks' ELSE '[]'::jsonb END) b
+           WHERE b->>'type' IN ('heading','text','video','list','button')), '[]'::jsonb))
+        WHEN 'handoff' THEN jsonb_strip_nulls(jsonb_build_object('target', s->'target', 'label', s->'label', 'link', s->'link'))
+        ELSE '{}'::jsonb END                                       -- route: its id and type only (Route runs on the server)
+      ORDER BY o) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_def->'steps') = 'array' THEN p_def->'steps' ELSE '[]'::jsonb END)
+                       WITH ORDINALITY t(s, o)), '[]'::jsonb),
+    'design', CASE WHEN jsonb_typeof(p_def->'design') = 'object' THEN p_def->'design' ELSE '{}'::jsonb END,
+    'entry_points', COALESCE((SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', e->>'id', 'kind', e->>'kind', 'slug', e->'slug',
+                      'version', CASE WHEN jsonb_typeof(e->'version') = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
+                         'head', e->'version'->'head', 'em', e->'version'->'em', 'photo_url', e->'version'->'photo_url',
+                         'reasons', e->'version'->'reasons', 'lead', e->'version'->'lead')) END)))
+                      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_def->'entry_points') = 'array' THEN p_def->'entry_points' ELSE '[]'::jsonb END) e),
+                    '[]'::jsonb),
+    'tracking', '{}'::jsonb,
+    'audience', p_audience)
+$$;
+
+-- flows_answer_lines: copied from its latest body (20290220104847_issue_4847_m53_flows_admin_reads.sql); #4847 M60: the
+-- City answer reads as the city's name from the one city list.
+CREATE OR REPLACE FUNCTION public.flows_answer_lines(p_version uuid, p_answers jsonb) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_def jsonb; v_s jsonb; v_a jsonb; v_q jsonb; v_qs jsonb; v_val jsonb; v_out jsonb := '[]'::jsonb; v_seen text[] := '{}';
+  v_k text; v_e record;
+  c_details constant jsonb := '{"business": "Business or brand", "city": "City", "social": "Social"}';
+BEGIN
+  IF jsonb_typeof(p_answers) IS DISTINCT FROM 'object' THEN RETURN '[]'::jsonb; END IF;
+  SELECT v.definition INTO v_def FROM public.form_versions v WHERE v.id = p_version;
+  FOR v_s IN SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_def->'steps') = 'array' THEN v_def->'steps' ELSE '[]'::jsonb END) LOOP
+    v_a := p_answers->(v_s->>'id');
+    CONTINUE WHEN jsonb_typeof(v_a) IS DISTINCT FROM 'object';
+    v_seen := v_seen || (v_s->>'id');
+    IF v_s->>'type' = 'questions' THEN
+      v_qs := NULL;
+      IF v_s->>'mode' = 'graded' THEN
+        BEGIN
+          v_qs := public.flows_public_questions(v_s->>'question_set_id', v_s->>'question_set_version');
+        EXCEPTION WHEN OTHERS THEN v_qs := NULL;
+        END;
+      ELSE
+        -- #4847 M60: a City question reads the one city list, so every city has its name.
+        v_qs := (SELECT jsonb_agg(public.flows_live_question(q)) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_s->'questions') = 'array' THEN v_s->'questions' ELSE '[]'::jsonb END) q);
+      END IF;
+      FOR v_q IN SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_qs) = 'array' THEN v_qs ELSE '[]'::jsonb END) LOOP
+        v_val := v_a->(v_q->>'key');
+        CONTINUE WHEN v_val IS NULL OR jsonb_typeof(v_val) = 'null';
+        v_out := v_out || jsonb_build_object('question', COALESCE(NULLIF(v_q->>'wording', ''), v_q->>'key'),
+          'answer', (SELECT string_agg(COALESCE((SELECT o->>'label' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_q->'answers') = 'array' THEN v_q->'answers' ELSE '[]'::jsonb END) o
+                                                  WHERE o->>'key' = x.k LIMIT 1), x.k), ', ' ORDER BY x.n)
+                       FROM (SELECT t.k, t.n FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(v_val) = 'array' THEN v_val ELSE jsonb_build_array(v_val) END)
+                               WITH ORDINALITY t(k, n)) x));
+        v_a := v_a - (v_q->>'key');
+      END LOOP;
+      -- Retest P2-B: "What do you run?" in words, never "icp: events".
+      IF jsonb_typeof(v_a->'icp') = 'string' THEN
+        v_out := v_out || jsonb_build_object('question', 'What do you run?', 'answer', public.flows_icp_word(v_a->>'icp', v_s->'choices'));
+        v_a := v_a - 'icp';
+      END IF;
+    ELSIF v_s->>'type' = 'details' AND jsonb_typeof(v_s->'form_fields') = 'array' THEN
+      FOR v_q IN SELECT value FROM jsonb_array_elements(v_s->'form_fields') LOOP
+        v_val := v_a->(v_q->>'key');
+        CONTINUE WHEN v_val IS NULL OR jsonb_typeof(v_val) = 'null' OR v_q->>'type' IN ('name', 'email', 'phone');
+        v_out := v_out || jsonb_build_object('question', COALESCE(NULLIF(v_q->>'label', ''), v_q->>'key'),
+          'answer', CASE WHEN jsonb_typeof(v_val) = 'array' THEN (SELECT string_agg(t, ', ') FROM jsonb_array_elements_text(v_val) t)
+                         WHEN jsonb_typeof(v_val) = 'string' THEN v_val #>> '{}' ELSE v_val::text END);
+        v_a := v_a - (v_q->>'key');
+      END LOOP;
+    ELSIF v_s->>'type' = 'details' THEN
+      FOR v_k IN SELECT jsonb_object_keys(c_details) LOOP
+        v_val := v_a->v_k;
+        CONTINUE WHEN v_val IS NULL OR jsonb_typeof(v_val) = 'null';
+        v_out := v_out || jsonb_build_object('question', c_details->>v_k,
+          'answer', CASE WHEN jsonb_typeof(v_val) = 'string' THEN v_val #>> '{}'
+                         WHEN jsonb_typeof(v_val) = 'object' THEN (SELECT string_agg(t.value, ' ') FROM jsonb_each_text(v_val) t)
+                         ELSE v_val::text END);
+      END LOOP;
+      v_a := '{}'::jsonb;   -- name, email and phone are shown as the contact
+    END IF;
+    -- What the version does not describe: its own key, as plain text.
+    FOR v_e IN SELECT key, value FROM jsonb_each(v_a) LOOP
+      CONTINUE WHEN jsonb_typeof(v_e.value) IN ('null', 'object');
+      v_out := v_out || jsonb_build_object('question', CASE v_e.key WHEN 'icp' THEN 'What do you run?' ELSE replace(v_e.key, '_', ' ') END,
+        'answer', CASE WHEN jsonb_typeof(v_e.value) = 'array' THEN (SELECT string_agg(t, ', ') FROM jsonb_array_elements_text(v_e.value) t)
+                       WHEN v_e.key = 'icp' THEN public.flows_icp_word(v_e.value #>> '{}', NULL)
+                       ELSE v_e.value #>> '{}' END);
+    END LOOP;
+  END LOOP;
+  -- Steps the version does not have (an answer kept from an older version): plain text under the answer's own key.
+  FOR v_e IN SELECT key, value FROM jsonb_each(p_answers) WHERE NOT (key = ANY (v_seen)) LOOP
+    IF jsonb_typeof(v_e.value) = 'object' THEN
+      v_out := v_out || COALESCE((SELECT jsonb_agg(jsonb_build_object('question', CASE i.key WHEN 'icp' THEN 'What do you run?' ELSE replace(i.key, '_', ' ') END,
+                                                                       'answer', CASE i.key WHEN 'icp' THEN public.flows_icp_word(i.value, NULL) ELSE i.value END))
+                                    FROM jsonb_each_text(v_e.value) i WHERE i.value IS NOT NULL AND i.value !~ '^[\[{]'), '[]'::jsonb);
+    ELSIF jsonb_typeof(v_e.value) <> 'null' THEN
+      v_out := v_out || jsonb_build_object('question', CASE v_e.key WHEN 'icp' THEN 'What do you run?' ELSE replace(v_e.key, '_', ' ') END,
+                                           'answer', CASE v_e.key WHEN 'icp' THEN public.flows_icp_word(v_e.value #>> '{}', NULL) ELSE v_e.value #>> '{}' END);
+    END IF;
+  END LOOP;
+  RETURN v_out;
+END;
+$fn$;
+
 -- ---------------------------------------------------------------------------
 -- 3. Small helpers
 -- ---------------------------------------------------------------------------
@@ -3609,8 +3839,7 @@ BEGIN
                               WHERE i.retired_at IS NULL AND i.pipeline = ANY (v_pipes)), '[]'::jsonb),
     'questions', COALESCE(v_q, '[]'::jsonb),
     'city', jsonb_build_object('region_id', g->>'region_id', 'country', g->>'country',
-      'choices', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', sc.id, 'name', sc.name, 'country', sc.country_code) ORDER BY sc.country_code, sc.name)
-                             FROM public.seeding_cities sc WHERE sc.country_code IN ('NG', 'US')), '[]'::jsonb)),
+      'choices', public.crm_region_city_choices()),
     'missing', g->'missing', 'complete', g->'complete', 'grade_preview', g->>'grade_preview');
 END;
 $fn$;
@@ -4035,8 +4264,7 @@ BEGIN
         FROM jsonb_array_elements(public.grading_4847_version_json(v_rv)->'questions') q), '[]'::jsonb) END,
     'prefill', CASE WHEN v_icp IS NOT DISTINCT FROM v_pre->>'icp' THEN COALESCE(v_pre->'answers', '{}'::jsonb) ELSE '{}'::jsonb END,
     'city', v_city_id, 'country', COALESCE(v_country, v_pre->>'country'),
-    'cities', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', sc.id, 'name', sc.name, 'country', sc.country_code) ORDER BY sc.country_code, sc.name)
-                          FROM public.seeding_cities sc WHERE sc.country_code IN ('NG', 'US')), '[]'::jsonb));
+    'cities', public.crm_region_city_choices());
 END;
 $fn$;
 
@@ -4164,12 +4392,11 @@ BEGIN
      WHERE r.pipeline = 'hosts' AND r.icp = 'community_host';
     SELECT r.id, rv.version::text INTO v_po, v_pov FROM public.grading_rubrics r JOIN public.grading_rubric_versions rv ON rv.id = r.live_version_id
      WHERE r.pipeline = 'hosts' AND r.icp = 'partner_org';
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('key', sc.id::text, 'label', sc.name || ', ' || CASE sc.country_code WHEN 'NG' THEN 'Nigeria' ELSE 'United States' END)
-                              ORDER BY sc.country_code, sc.name), '[]'::jsonb)
-      INTO v_cities FROM public.seeding_cities sc WHERE sc.country_code IN ('NG', 'US');
+    -- The one city list, read live (answers_from regions); the answers stored here are today's list for editors only.
+    v_cities := public.flows_region_answers();
     v_city_step := jsonb_build_object('id', 'city', 'type', 'questions', 'mode', 'plain', 'next', 'route_grade', 'title', 'Where are you based?',
       'questions', jsonb_build_array(jsonb_build_object('key', 'city', 'type', 'single', 'wording', 'City', 'required', true,
-        'answers', v_cities || jsonb_build_array(jsonb_build_object('key', 'elsewhere', 'label', 'Somewhere else')))));
+        'answers_from', 'regions', 'answers', v_cities)));
     v_steps := '[]'::jsonb;
     FOR v_new IN SELECT st FROM jsonb_array_elements(v_def->'steps') st LOOP
       IF v_new->>'type' = 'details' THEN

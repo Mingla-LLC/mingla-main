@@ -19,7 +19,7 @@ import { Select } from "../ui/Input";
 import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDateTime } from "../../lib/formatters";
-import { entryWord, parseResponsePanelId, responseAnswerLines, responsePathWords, responseStateWord, responseStepWord, responseWho } from "../../lib/flowsModel";
+import { countryChoices, entryWord, parseResponsePanelId, responseAnswerLines, responsePathWords, responseStateWord, responseStepWord, responseWho } from "../../lib/flowsModel";
 import { gradeResponse, getResponse, linkResponseCard, makeResponseCard, unlinkResponseCard } from "../../services/flowsService";
 import { formsErrorWords } from "../../services/formsService";
 import { newRequestKey } from "../../services/crmService";
@@ -29,7 +29,6 @@ import { BookingLine } from "../leads/BookingLine";
 const LINK = "inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--color-text-primary)] underline-offset-2 hover:underline";
 const H4 = "mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]";
 const FROM_WORDS = Object.freeze({ answers: "From their answers", tool: "From the tool", profile: "From their profile" });
-const COUNTRIES = [{ value: "NG", label: "Nigeria" }, { value: "US", label: "United States" }, { value: "elsewhere", label: "Somewhere else" }];
 
 /** "{name} · {Hosts|Creators} · {stage} · {owner or Up for grabs} · Grade {A–D}". */
 export function cardChipWords(card) {
@@ -243,7 +242,7 @@ function GradeBlock({ r, source, id, busy, run, onSaved, onMade }) {
         </div>
       ))}
       <div className="grid gap-2 sm:grid-cols-2">
-        <Select label="Country" value={pick.country} disabled={!!busy} placeholder="Pick one" options={COUNTRIES}
+        <Select label="Country" value={pick.country} disabled={!!busy} placeholder="Pick one" options={countryChoices(g.city?.choices)}
           onChange={(e) => setPick((p) => ({ ...p, country: e.target.value, regionId: "" }))} />
         <Select label="City" value={pick.regionId} disabled={!!busy || !pick.country || pick.country === "elsewhere"} placeholder={pick.country === "elsewhere" ? "Somewhere else" : "Pick one"}
           error={missingShown && shownMissing.includes("city") ? "Still needed" : undefined}
