@@ -87,7 +87,8 @@ begin
   select value into former_row from jsonb_array_elements(answer->'by_person') where value->>'email' = 'issue3802d-former@test.local';
   perform pg_temp.t3802d_check('top-level shape stays exact',
     (select array_agg(key order by key) from jsonb_object_keys(answer) key) =
-    array['beta_leads_new','by_person','due','me','month_start','stages','targets','today','week_start'], answer::text);
+    -- [TEST-MOD #4847] M60: beta_leads_new is gone with the beta programme.
+    array['by_person','due','me','month_start','stages','targets','today','week_start'], answer::text);
   perform pg_temp.t3802d_check('aggregate totals stay unchanged',
     owner_row->>'touches' = '6' and owner_row->>'stage_moves' = '3' and owner_row->>'added' = '4', owner_row::text);
   perform pg_temp.t3802d_check('touch buckets count only approved via values', owner_row->'touches_by' = '{"person":2,"claude":1,"codex":1}'::jsonb, owner_row::text);
