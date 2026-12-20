@@ -12,6 +12,7 @@ import {
 } from "./paystackSourceRefundStop.ts";
 import { enqueueSourceRefundNotifications } from "./sourceRefundNotifications.ts";
 import { resolvePaymentOperationFlagValue } from "./secretBundle.ts";
+import { isStripeChargeId } from "./stripeChargeId.ts";
 
 export type SourceRefundState =
   | "queued"
@@ -472,7 +473,7 @@ async function proveStripeApplicationFee(
     operation.original_application_fee_cents === null
   ) return null;
   const stripe = stripeTicketRefund();
-  let chargeId = operation.provider_payment_reference.startsWith("ch_")
+  let chargeId = isStripeChargeId(operation.provider_payment_reference)
     ? operation.provider_payment_reference
     : "";
   if (!chargeId && operation.provider_payment_reference.startsWith("pi_")) {
@@ -487,7 +488,7 @@ async function proveStripeApplicationFee(
       ? intent.latest_charge
       : String(intent.latest_charge?.id ?? "");
   }
-  if (!chargeId.startsWith("ch_")) return null;
+  if (!isStripeChargeId(chargeId)) return null;
   // orch-strict-grep-allow stripe-no-idempotency-key — read-only identity proof; Stripe retrievals do not accept idempotency keys
   // @ts-ignore Stripe's Deno SDK types are runtime provided.
   const charge = await stripe.charges.retrieve(
@@ -607,7 +608,7 @@ export async function runSourceRefundOperation(
       if (operation.source_type === "ticket_checkout_session") {
         if (
           !operation.provider_payment_reference.startsWith("pi_") ||
-          !operation.stripe_charge_id?.startsWith("ch_")
+          !isStripeChargeId(operation.stripe_charge_id)
         ) {
           await record(
             client,
