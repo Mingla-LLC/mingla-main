@@ -10,7 +10,8 @@
 //   ER-2  the By city table: the columns, each city, "Outside live cities",
 //         "No location yet" and "Everyone", each row with its own numbers; a
 //         count the server did not send is "—", a zero is "0"; two cities
-//         with one name show their country and are chosen apart (by id)
+//         with one name show their country and are chosen apart (by id); a
+//         city with no id cannot be chosen
 //   ER-3  the By event table: the columns, each cell its own number, the
 //         kind's words, the city filter by id (never by name), the empty
 //         words with and without a city and when the list is capped
@@ -161,6 +162,14 @@ describe("#4912 ER-2 the By city table", () => {
     assert.match(html, /aria-label="Show only events in Raleigh"/);
     const src = readSrc("pages/ExplorerReportPage.jsx");
     assert.match(src, /onClick=\{\(\) => onSelect\(on \? "" : r\.cityId\)\}/, "clicking the chosen city clears the choice");
+  });
+  it("a city the server sent without an id cannot be chosen and is never marked", () => {
+    const data = { cities: [{ city: "Nameless", signups: 3 }, { cityId: "c1", city: "Lagos", signups: 1 }] };
+    const html = h.cities({ data, selected: "" });
+    assert.equal((html.match(/<button/g) || []).length, 1, "only the city with an id has a button");
+    assert.doesNotMatch(html, /aria-pressed="true"/, "an empty choice marks no row, the one without an id included");
+    assert.doesNotMatch(html, /aria-selected="true"/);
+    assert.match(html, /Nameless/);
   });
 });
 

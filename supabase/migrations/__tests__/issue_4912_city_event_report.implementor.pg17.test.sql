@@ -10,8 +10,8 @@
 --   G-1  objects: the read is SECURITY DEFINER with a pinned search_path,
 --        executable by authenticated and not anon or PUBLIC; compute, refresh
 --        and the city helper by neither; no browser role can read or write
---        the table; the read's source names no activity table; the daily job
---        runs the writer at 10:35 UTC
+--        the table; the read's source names no activity table; three
+--        daily jobs run the writer, one period each, from 10:35 UTC
 --   G-2  staff only: a non-staff person, a revoked staff member and anon get
 --        42501; active staff are answered
 --   G-3  p_days other than 7, 30, 90 (and NULL) is 22023; no stored row is
@@ -21,7 +21,8 @@
 --   G-4  refresh writes one row per period, replaces today's row and its
 --        time on a second run, and drops rows older than 35 days (35 kept,
 --        36 gone); one period failing leaves the other two written and its
---        last row in place; every period failing is an error
+--        last row in place, whatever the error; every period failing is an
+--        error; one period can be written on its own (what each job runs)
 --   P-1  the city rule's shared vectors: explorer_live_city_for_point gives
 --        the answer check-launch-city's resolveLaunchCity gives (the Deno
 --        suite issue_4912_launch_city_parity runs the same vectors)
@@ -121,8 +122,11 @@ $$ SELECT (p ->> p_key)::bigint $$;
 
 BEGIN;
 
--- Hold off the live daily job for this transaction (the replay stack runs
--- production's pg_cron), as the Data room suite does for its table.
+-- Hold off the live daily jobs for this transaction (the replay stack runs
+-- production's pg_cron), as the Data room suite does for its table. The
+-- writer's own advisory lock is taken first, in the writer's order, so a job
+-- that fires now waits for this transaction instead of deadlocking with it.
+SELECT pg_advisory_xact_lock(hashtext('issue_4912_explorer_report_snapshot'));
 LOCK TABLE public.explorer_report_snapshot IN SHARE ROW EXCLUSIVE MODE;
 
 -- The shared buckets before the fixture exists.
@@ -320,6 +324,7 @@ BEGIN
   PERFORM pg_temp.ticket('t_test', 'o_test', 'ev1', 'valid', pg_temp.t('1 day'));          -- a test account's ticket
   PERFORM pg_temp.ticket('t_test_held', 'o_guest', 'ev1', 'transferred', pg_temp.t('1 day'), 'test'); -- held by a test account
   PERFORM pg_temp.ticket('t_only', 'o_only', 'ev9', 'valid', pg_temp.t('1 day'));          -- ev9's only number
+  PERFORM pg_temp.ticket('t_gift', 'o_test', 'ev1', 'transferred', pg_temp.t('1 day'), 'a1'); -- bought by a test account, held by a1
 
   -- Event views (anonymous daily counts).
   INSERT INTO public.offering_engagement_daily(brand_id, entity_type, entity_id, day, source, page_views, app_opens, app_impressions)
@@ -425,13 +430,13 @@ BEGIN
   PERFORM pg_temp.ok(
     NOT has_function_privilege('authenticated', 'public.explorer_report_compute(integer)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.explorer_report_compute(integer)', 'EXECUTE')
-    AND NOT has_function_privilege('authenticated', 'public.explorer_report_refresh()', 'EXECUTE')
-    AND NOT has_function_privilege('anon', 'public.explorer_report_refresh()', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.explorer_report_refresh(integer)', 'EXECUTE')
+    AND NOT has_function_privilege('anon', 'public.explorer_report_refresh(integer)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.explorer_live_city_for_point(double precision, double precision)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.explorer_live_city_for_point(double precision, double precision)', 'EXECUTE')
-    AND has_function_privilege('service_role', 'public.explorer_report_refresh()', 'EXECUTE'),
+    AND has_function_privilege('service_role', 'public.explorer_report_refresh(integer)', 'EXECUTE'),
     'G-1 compute, refresh and the city helper are closed to the browser; service_role may refresh');
-  PERFORM pg_temp.ok((SELECT p.prosecdef FROM pg_proc p WHERE p.oid = 'public.explorer_report_refresh()'::regprocedure),
+  PERFORM pg_temp.ok((SELECT p.prosecdef FROM pg_proc p WHERE p.oid = 'public.explorer_report_refresh(integer)'::regprocedure),
     'G-1 the writer is SECURITY DEFINER (the cron role need not own the tables)');
   PERFORM pg_temp.ok(
     NOT has_table_privilege('authenticated', 'public.explorer_report_snapshot', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
@@ -441,10 +446,13 @@ BEGIN
   PERFORM pg_temp.ok(f.prosrc !~* 'explorer_report_compute|engagement_metrics|saved_card|event_rsvps|tickets|profiles|offering_engagement',
     'G-1 the read computes nothing: it names no activity table and not the computation');
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
-    PERFORM pg_temp.eq((SELECT j.schedule FROM cron.job j WHERE j.jobname = 'issue_4912_explorer_report_snapshot'),
-      '35 10 * * *'::text, 'G-1 the daily job runs at 10:35 UTC, after the last day has ended for every host');
-    PERFORM pg_temp.ok((SELECT j.command ~ 'public\.explorer_report_refresh\(\)' FROM cron.job j
-                         WHERE j.jobname = 'issue_4912_explorer_report_snapshot'), 'G-1 the daily job runs the writer');
+    PERFORM pg_temp.eq(
+      (SELECT array_agg(j.jobname || ' @ ' || j.schedule || ' : ' || j.command ORDER BY j.jobname)
+         FROM cron.job j WHERE j.jobname LIKE 'issue\_4912\_explorer\_report\_snapshot%'),
+      ARRAY['issue_4912_explorer_report_snapshot_30 @ 40 10 * * * : SELECT public.explorer_report_refresh(30);',
+            'issue_4912_explorer_report_snapshot_7 @ 35 10 * * * : SELECT public.explorer_report_refresh(7);',
+            'issue_4912_explorer_report_snapshot_90 @ 45 10 * * * : SELECT public.explorer_report_refresh(90);'],
+      'G-1 three daily jobs, one period each, from 10:35 UTC (after the last day has ended for every host)');
   ELSE
     RAISE NOTICE 'SKIP: G-1 pg_cron is not installed here; the migration schedules nothing without it';
   END IF;
@@ -492,8 +500,8 @@ BEGIN
   PERFORM pg_temp.eq(pg_temp.n(a, 'rsvps'), 2::bigint, 'C-4 A RSVPs: going approved and going pending; denied, not going and waitlisted out');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'rsvps'), 1::bigint, 'C-4 B RSVPs: a going made exactly at the start counts; a maybe and an end-edge going do not');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'saves'), 1::bigint, 'C-4 B saves: o1''s save in the period; the end-edge save is out');
-  PERFORM pg_temp.eq(pg_temp.n(a, 'tickets'), 3::bigint,
-    'C-4 A tickets: valid and used for the buyer, and the kept ticket of a partly refunded order; void, refunded, refund pending, unpaid and the end edge out');
+  PERFORM pg_temp.eq(pg_temp.n(a, 'tickets'), 4::bigint,
+    'C-4 A tickets: valid and used for the buyer, the kept ticket of a partly refunded order, and a ticket a1 holds that a test account bought; void, refunded, refund pending, unpaid and the end edge out');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'tickets'), 1::bigint, 'C-4 B tickets: the transferred ticket counts once, for its holder');
 
   -- C-6: zeros and totals.
@@ -522,14 +530,18 @@ END $c$;
 
 -------------------------------------------------------------------------------
 DO $c7$
-DECLARE v_utc jsonb := (SELECT x.doc FROM r4912_now x); v_akl jsonb;
+DECLARE v_utc jsonb := (SELECT x.doc FROM r4912_now x); v_other jsonb; v_zone text;
 BEGIN
-  SET LOCAL TIME ZONE 'Pacific/Auckland';
-  v_akl := public.explorer_report_compute(7);
-  SET LOCAL TIME ZONE 'UTC';
-  PERFORM pg_temp.ok((v_akl - 'from' - 'to') = (v_utc - 'from' - 'to')
-    AND (v_akl ->> 'to')::timestamptz = (v_utc ->> 'to')::timestamptz,
-    'C-7 the answer is the same under a non-UTC session time zone');
+  -- East and west of UTC: the local date is ahead of, then behind, the UTC date.
+  FOREACH v_zone IN ARRAY ARRAY['Pacific/Auckland', 'America/Los_Angeles', 'Pacific/Honolulu'] LOOP
+    PERFORM set_config('TimeZone', v_zone, true);
+    v_other := public.explorer_report_compute(7);
+    PERFORM set_config('TimeZone', 'UTC', true);
+    PERFORM pg_temp.ok((v_other - 'from' - 'to') = (v_utc - 'from' - 'to')
+      AND (v_other ->> 'to')::timestamptz = (v_utc ->> 'to')::timestamptz
+      AND (v_other ->> 'from')::timestamptz = (v_utc ->> 'from')::timestamptz,
+      'C-7 the answer is the same under session time zone ' || v_zone);
+  END LOOP;
 END $c7$;
 
 -------------------------------------------------------------------------------
@@ -563,7 +575,7 @@ BEGIN
   PERFORM pg_temp.eq(pg_temp.n(e5, 'views'), 7::bigint, 'E-1 a trip''s views count');
   PERFORM pg_temp.eq(pg_temp.n(e1, 'saves'), 2::bigint, 'E-2 event saves: a1 and a2; internal people and the end-edge save out');
   PERFORM pg_temp.eq(pg_temp.n(e2, 'rsvps'), 4::bigint, 'E-2 event RSVPs: three people (one at the start edge) and one guest with no account; denied, test and seed accounts out');
-  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 5::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s and the kept ticket of a partly refunded order; a test account''s own and held tickets out');
+  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 6::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s, the kept ticket of a partly refunded order, and one a real person holds though a test account bought it; a test account''s own and held tickets out');
   PERFORM pg_temp.ok(e1 ->> 'city' = 'Zedville4912' AND e1 ->> 'cityId' = pg_temp.u('ca')::text,
     'E-2 with no city point, the event''s city text maps to the one live city of that name, whatever its case and spaces');
   PERFORM pg_temp.eq(e2 ->> 'city', 'Somewhere Else', 'E-2 a city that is not live keeps the event''s own text');
@@ -627,6 +639,9 @@ BEGIN
   SELECT o INTO v_pos_first FROM jsonb_array_elements(j -> 'events') WITH ORDINALITY x(e, o) WHERE e ->> 'eventId' = pg_temp.u(v_first)::text;
   SELECT o INTO v_pos_second FROM jsonb_array_elements(j -> 'events') WITH ORDINALITY x(e, o) WHERE e ->> 'eventId' = pg_temp.u(v_second)::text;
   PERFORM pg_temp.ok(v_pos_first = 1 AND v_pos_second = 2, 'E-3 equal views are ordered by tickets, then the rest: the tie with a ticket is first');
+  PERFORM pg_temp.ok(pg_temp.ev(j, 'extra') IS NULL AND pg_temp.ev(j, 'ev2') IS NOT NULL AND pg_temp.ev(j, 'ev7') IS NOT NULL
+    AND pg_temp.ev(j, 'ev8') IS NOT NULL AND pg_temp.ev(j, 'ev9') IS NOT NULL,
+    'E-3 the one cut is the event with least to show (one impression); events with no views but RSVPs, a save, a ticket or more impressions stay');
 END $e3$;
 
 -------------------------------------------------------------------------------
@@ -721,7 +736,8 @@ CREATE FUNCTION public.explorer_report_compute(p_days integer) RETURNS jsonb
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $swap$
 BEGIN
   IF p_days::text = ANY (string_to_array(current_setting('r4912.fail', true), ',')) THEN
-    RAISE EXCEPTION 'r4912 forced failure for % days', p_days;
+    -- A real runtime error (22012), not a RAISE: the writer must hold any error to its period.
+    RETURN jsonb_build_object('n', 1 / (p_days - p_days));
   END IF;
   RETURN public.explorer_report_compute_real(p_days);
 END $swap$;
@@ -750,6 +766,20 @@ BEGIN
     PERFORM pg_temp.ok(SQLERRM = 'explorer_report_refresh_failed', 'G-4 every period failing is an error, so the job shows as failed (' || SQLERRM || ')');
   END;
   RESET client_min_messages;
+
+  -- One period at a time (what each daily job runs).
+  PERFORM set_config('r4912.fail', '', true);
+  UPDATE public.explorer_report_snapshot SET payload = '{"marker":"untouched"}' WHERE snapshot_date = v_today;
+  PERFORM pg_temp.eq(public.explorer_report_refresh(30), 1, 'G-4 a single period can be written on its own');
+  PERFORM pg_temp.eq((SELECT array_agg(s.period_days::integer ORDER BY s.period_days) FROM public.explorer_report_snapshot s
+                       WHERE s.snapshot_date = v_today AND s.payload = '{"marker":"untouched"}'::jsonb), ARRAY[7, 90],
+    'G-4 ... and only that period''s row changes');
+  BEGIN
+    PERFORM public.explorer_report_refresh(8);
+    RAISE EXCEPTION 'FAIL: G-4 the writer accepted 8 days';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    RAISE NOTICE 'PASS: G-4 the writer refuses a period it does not store';
+  END;
 END $iso$;
 
 ROLLBACK;

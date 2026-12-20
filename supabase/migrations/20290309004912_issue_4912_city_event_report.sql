@@ -59,15 +59,16 @@
 --   Sign-ups by event are not here: nothing records which event a sign-up
 --   came from.
 --
--- Objects: one table (aggregates only, no person), four functions, one daily
--- job. Every function is plpgsql, so nothing is bound at CREATE time and a
+-- Objects: one table (aggregates only, no person), four functions, three
+-- daily jobs (one per period). Every function is plpgsql, so nothing is bound at CREATE time and a
 -- replay that skips an earlier migration still loads this file.
 -- Re-runnable: IF NOT EXISTS, CREATE OR REPLACE, and the job is replaced.
 --
 -- After applying, run once so the page has numbers before the next job:
 --   SELECT public.explorer_report_refresh();
--- If that is cancelled by a statement timeout, leave it: the 10:35 UTC job
--- writes the first report, and until then the page says so.
+-- If that is cancelled by a statement timeout, run one period at a time
+-- (explorer_report_refresh(7), then 30, then 90) or leave it: the daily jobs
+-- write the first report, and until then the page says so.
 --
 -- Invariant (declared in the pg17 test): I-4912-EXPLORER-REPORT-SNAPSHOT.
 
@@ -84,7 +85,7 @@ CREATE TABLE IF NOT EXISTS public.explorer_report_snapshot (
   PRIMARY KEY (snapshot_date, period_days)
 );
 COMMENT ON TABLE public.explorer_report_snapshot IS
-  'Issue #4912: Explorer numbers by city and by event, one row per UTC day and period (7, 30, 90 days), written daily by explorer_report_refresh(). Aggregates only. Read through admin_explorer_report.';
+  'Issue #4912: Explorer numbers by city and by event, one row per UTC day and period (7, 30, 90 days), written daily by explorer_report_refresh. Aggregates only. Read through admin_explorer_report.';
 
 -- No policies: nobody reads or writes this table from the browser.
 ALTER TABLE public.explorer_report_snapshot ENABLE ROW LEVEL SECURITY;
@@ -370,13 +371,18 @@ BEGIN
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_report_compute(integer) IS
-  'Issue #4912: computes Explorer numbers by city and by event for the last 7, 30 or 90 full UTC days. Private and slow by design: only explorer_report_refresh() runs it, once a day.';
+  'Issue #4912: computes Explorer numbers by city and by event for the last 7, 30 or 90 full UTC days. Private and slow by design: only explorer_report_refresh runs it, once a day per period.';
 REVOKE ALL ON FUNCTION public.explorer_report_compute(integer) FROM PUBLIC, anon, authenticated;
 
 --------------------------------------------------------------------------------
 -- 4. The daily writer.
 --------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.explorer_report_refresh()
+-- One period (7, 30 or 90), or all three when p_days is NULL. The daily jobs
+-- each write one period, so a period that fails or runs out of time (a
+-- statement timeout cancels the whole statement) cannot take the others with
+-- it. The all-three form is for a run by hand.
+DROP FUNCTION IF EXISTS public.explorer_report_refresh();
+CREATE OR REPLACE FUNCTION public.explorer_report_refresh(p_days integer DEFAULT NULL)
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -387,10 +393,13 @@ DECLARE
   v_days integer;
   v_n integer := 0;
 BEGIN
+  IF p_days IS NOT NULL AND p_days NOT IN (7, 30, 90) THEN
+    RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
+  END IF;
   -- One writer at a time; a second run the same day replaces the rows.
   PERFORM pg_advisory_xact_lock(hashtext('issue_4912_explorer_report_snapshot'));
-  FOREACH v_days IN ARRAY ARRAY[7, 30, 90] LOOP
-    -- Each period on its own: one that fails leaves the other two written, and
+  FOREACH v_days IN ARRAY (CASE WHEN p_days IS NULL THEN ARRAY[7, 30, 90] ELSE ARRAY[p_days] END) LOOP
+    -- Each period on its own: one that raises leaves the others written, and
     -- its last good row in place (the read marks an old row as out of date).
     BEGIN
       INSERT INTO public.explorer_report_snapshot (snapshot_date, period_days, payload, computed_at)
@@ -411,10 +420,10 @@ BEGIN
   RETURN v_n;
 END;
 $fn$;
-COMMENT ON FUNCTION public.explorer_report_refresh() IS
-  'Issue #4912: writes today''s (UTC) Explorer report snapshot, one row per period. Idempotent: a re-run replaces that day''s rows. Run daily by pg_cron job issue_4912_explorer_report_snapshot.';
-REVOKE ALL ON FUNCTION public.explorer_report_refresh() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.explorer_report_refresh() TO service_role;
+COMMENT ON FUNCTION public.explorer_report_refresh(integer) IS
+  'Issue #4912: writes today''s (UTC) Explorer report snapshot for one period (7, 30, 90), or all three when NULL. Idempotent: a re-run replaces that day''s rows. Run daily, one period per pg_cron job (issue_4912_explorer_report_snapshot_7 / _30 / _90).';
+REVOKE ALL ON FUNCTION public.explorer_report_refresh(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.explorer_report_refresh(integer) TO service_role;
 
 --------------------------------------------------------------------------------
 -- 5. The Admin read: the gate, then the latest stored row. Nothing else.
@@ -454,23 +463,30 @@ REVOKE ALL ON FUNCTION public.admin_explorer_report(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_explorer_report(integer) TO authenticated, service_role;
 
 --------------------------------------------------------------------------------
--- 6. The daily job, 10:35 UTC. Not midnight: an event's views are counted by
---    the host's local day, and the period's last day ends at 10:00 UTC for a
---    host ten hours west of UTC. By 10:35 that day is closed for every host,
---    so views cover the same days as the other numbers. Re-running this
---    migration replaces the job.
+-- 6. The daily jobs: 10:35, 10:40 and 10:45 UTC, one period each, so each has
+--    its own statement and its own time limit. Not midnight: an event's views
+--    are counted by the host's local day, and the period's last day ends at
+--    10:00 UTC for a host ten hours west of UTC. By 10:35 that day is closed
+--    for every host, so views cover the same days as the other numbers.
+--    Re-running this migration replaces the jobs.
 --------------------------------------------------------------------------------
 DO $cron$
+DECLARE
+  v_job record;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
     RAISE NOTICE 'Issue #4912: pg_cron unavailable; the Explorer report snapshot is not scheduled.';
     RETURN;
   END IF;
-  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4912_explorer_report_snapshot') THEN
-    PERFORM cron.unschedule('issue_4912_explorer_report_snapshot');
-  END IF;
-  PERFORM cron.schedule('issue_4912_explorer_report_snapshot', '35 10 * * *',
-    $job$SELECT public.explorer_report_refresh();$job$);
+  FOR v_job IN SELECT j.jobname FROM cron.job j WHERE j.jobname LIKE 'issue\_4912\_explorer\_report\_snapshot%' LOOP
+    PERFORM cron.unschedule(v_job.jobname);
+  END LOOP;
+  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_7', '35 10 * * *',
+    $job$SELECT public.explorer_report_refresh(7);$job$);
+  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_30', '40 10 * * *',
+    $job$SELECT public.explorer_report_refresh(30);$job$);
+  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_90', '45 10 * * *',
+    $job$SELECT public.explorer_report_refresh(90);$job$);
 END
 $cron$;
 
