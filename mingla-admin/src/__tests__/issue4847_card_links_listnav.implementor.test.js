@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4847-LISTNAV-EVERY-LIST | issue #4847 | each list that opens a panel or pane (Work board, Support, Email, WhatsApp, Alerts, Calendar week, People, Brands, Gigs, Posts to check, Disputes, Places, Checkout recovery) publishes its rows to lib/listNav in its order and opens its panel bound to that list, so Previous / Next steps it.
 // MINGLA-INVARIANT: I-4847-LISTNAV-NEXT-BELOW | issue #4847 | after an action takes the current row out of a list, Next goes to the row below it (else the one above).
 // MINGLA-INVARIANT: I-4847-LISTNAV-ONE-STRIP | issue #4847 | Drawer is the single render point of the Previous / Next strip; no list draws its own.
 // Issue #4847 M60 (spec 6): the response panel's card states and Grade block, Flows › Responses as the one lead list,
@@ -202,9 +203,6 @@ describe("#4847 M60 B-1 / N-1", () => {
 });
 
 // #4847 M60 (spec 6.4) item 4: every list that opens a panel publishes its rows and shows the one strip.
-// MINGLA-INVARIANT: I-4847-LISTNAV-EVERY-LIST | issue #4847 | each list that opens a panel or pane (Work board, Support,
-// Email, WhatsApp, Alerts, Calendar week, People, Brands, Gigs, Posts to check, Disputes, Places, Checkout recovery)
-// publishes its rows to lib/listNav in its order and opens its panel bound to that list, so Previous / Next steps it.
 describe("#4847 M60 L-3 Previous / Next on every list", () => {
   const LISTS = [
     ["pages/WorkBoardPage.jsx", "work-board", /openListRow\("work-board", \{ kind: "card", id \}, workspace\.open\)/],
