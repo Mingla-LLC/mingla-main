@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4847-TOOL-ABOUT-BEFORE-REPORT | issue #4847 | every free tool asks "About your business" before the full report and sends it with the unlock.
+// MINGLA-INVARIANT: I-4847-TOOL-ABOUT-STEP-ON-EVERY-TOOL | issue #4847 | every free tool page renders the About your business step before the email and sends it with the unlock.
 // #4847 M60 (G-3, spec 7.1): the four tools share one gate (app/tools/_preview/PreviewGate.tsx), so each renders the
 // About step and sends `about`. The server checks completeness again (growth-tools-gate, tool_about_save).
 //   T-1  the gate loads the step ({action:'about'}) and renders it before the email: ICP, the questions, country, city
