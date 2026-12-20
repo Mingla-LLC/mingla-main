@@ -893,8 +893,10 @@ BEGIN
 END;
 $fn$;
 REVOKE ALL ON FUNCTION public.card_made_graded_check() FROM PUBLIC, anon, authenticated;
+-- Only product-source rows queue the check (a card added with no source or another source queues nothing).
 CREATE CONSTRAINT TRIGGER card_made_graded_check AFTER INSERT ON public.crm_records DEFERRABLE INITIALLY DEFERRED
-  FOR EACH ROW EXECUTE FUNCTION public.card_made_graded_check();
+  FOR EACH ROW WHEN (NEW.source IN ('flow','website','ad','free_tool','unfinished_form','qr','inbound','scheduler','booking','creator_program'))
+  EXECUTE FUNCTION public.card_made_graded_check();
 
 -- ---------------------------------------------------------------------------
 -- 7. The one product maker (spec 4.6)
@@ -3413,9 +3415,14 @@ CREATE FUNCTION public.flows_response_detail(p_response uuid, p_source text DEFA
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
 DECLARE
   r public.flow_responses; d public.lead_responses; v_src text; v_name text; v_grade text; v_ad jsonb; v_pipe text; v_tl jsonb;
-  v_state text; v_dnb boolean; v_bk text; v_out jsonb;
+  v_state text; v_dnb boolean; v_bk text; v_out jsonb; v_sub uuid;
 BEGIN
   PERFORM public.flows_read_gate();
+  -- A booking made inside a flow response opens as that response.
+  IF p_source = 'book_call_leads' THEN
+    SELECT k.form_submission_id INTO v_sub FROM public.book_call_leads k WHERE k.id = p_response;
+    IF v_sub IS NOT NULL THEN RETURN public.flows_response_detail(v_sub, 'form_submissions'); END IF;
+  END IF;
   v_src := public.lead_response_source(p_response, p_source);
   IF v_src IS NULL THEN RAISE EXCEPTION 'response_not_found' USING ERRCODE = 'P0002'; END IF;
   IF v_src IN ('form_submissions', 'form_sessions') THEN
