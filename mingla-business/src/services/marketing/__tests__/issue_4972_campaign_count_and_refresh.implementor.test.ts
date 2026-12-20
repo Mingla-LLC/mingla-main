@@ -11,28 +11,36 @@ import path from "path";
 jest.mock("../../supabase", () => ({ supabase: {} }));
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true }) }));
 
-import { campaignHasSent } from "../marketingOverviewService";
+import { campaignHasSent, pickRecentCampaigns } from "../marketingOverviewService";
 import { CAMPAIGNS_LIVE_REFETCH_MS, campaignsLiveRefetchInterval } from "../../../hooks/marketing/useCampaigns";
 import type { MarketingCampaignRow } from "../../../types/marketing";
 
-describe("#4972 C — a campaign that sent at least one email counts", () => {
-  it("finished, paced-and-going, and stopped-after-100 count; nothing-sent does not", () => {
-    expect(campaignHasSent({ status: "sent", sent_at: "2026-12-19T10:00:00Z", recipient_count: 3 })).toBe(true);
-    expect(campaignHasSent({ status: "cancelled", sent_at: null, recipient_count: 100 })).toBe(true);
-    expect(campaignHasSent({ status: "scheduled", sent_at: null, recipient_count: 100 })).toBe(true);
-    expect(campaignHasSent({ status: "sending", sent_at: null, recipient_count: 1 })).toBe(true);
-    expect(campaignHasSent({ status: "cancelled", sent_at: null, recipient_count: 0 })).toBe(false);
-    expect(campaignHasSent({ status: "scheduled", sent_at: null, recipient_count: null })).toBe(false);
-    expect(campaignHasSent({ status: "failed", sent_at: null, recipient_count: 0 })).toBe(false);
-    expect(campaignHasSent({ status: "draft", sent_at: null, recipient_count: null })).toBe(false);
+describe("#4972 C — a campaign that sent at least one message counts, whatever its status", () => {
+  const activity = new Map([["paced", "2026-12-20T10:00:00Z"], ["stopped", "2026-12-19T12:00:00Z"]]);
+  it("a paced send parked scheduled after 100 went counts; one that sent nothing does not", () => {
+    expect(campaignHasSent({ id: "done", status: "sent", sent_at: "2026-12-19T10:00:00Z" }, activity)).toBe(true);
+    expect(campaignHasSent({ id: "paced", status: "scheduled", sent_at: null }, activity)).toBe(true);
+    expect(campaignHasSent({ id: "stopped", status: "cancelled", sent_at: null }, activity)).toBe(true);
+    expect(campaignHasSent({ id: "none", status: "scheduled", sent_at: null }, activity)).toBe(false);
+    expect(campaignHasSent({ id: "failed", status: "failed", sent_at: null }, activity)).toBe(false);
   });
-  it("the Overview row (brand_promotion_overview) uses the same rule", () => {
+  it("Recent lists the paced one by its last send, ahead of older sends and drafts", () => {
+    const rows = [
+      { id: "old", sent_at: "2026-12-10T10:00:00Z", created_at: "2026-12-10T09:00:00Z" },
+      { id: "draft", sent_at: null, created_at: "2026-12-18T09:00:00Z" },
+      { id: "paced", sent_at: null, created_at: "2026-12-15T09:00:00Z" },
+      { id: "paced", sent_at: null, created_at: "2026-12-15T09:00:00Z" },
+    ];
+    expect(pickRecentCampaigns(rows, activity, 3).map((r) => r.id)).toEqual(["paced", "draft", "old"]);
+  });
+  it("the Overview row (brand_promotion_overview) and the headline read the same rule", () => {
     const migration = readFileSync(
       path.join(__dirname, "../../../../../supabase/migrations/20290308014962_issue_4962_email_deliverability_functions.sql"),
       "utf8",
     );
     const body = migration.slice(migration.indexOf("CREATE OR REPLACE FUNCTION public.brand_promotion_overview"));
-    expect(body).toContain("OR (mc.status IN ('sending','scheduled','cancelled') AND COALESCE(mc.recipient_count,0)>0)");
+    expect(body).toContain("'sent',count(*) FILTER (WHERE mc.status='sent' OR a.last_sent_at IS NOT NULL)");
+    expect(migration).toContain("CREATE OR REPLACE FUNCTION public.biz_marketing_campaign_send_activity_v1");
   });
 });
 

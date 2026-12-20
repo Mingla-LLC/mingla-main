@@ -529,3 +529,41 @@ describe("#4972 a waiting Message all, the event-start cut-off and the campaign 
     expect(text(overview.toJSON())).not.toContain("Cancelled");
   });
 });
+
+describe("#4972 round 5: Overview says what Campaigns says; a held paced Blast reads paused", () => {
+  const paced = (over: Record<string, unknown> = {}) => ({
+    id: "00000000-0000-4000-8000-0000000000e5", name: "Buyers of Rooftop Sessions", status: "scheduled" as const,
+    sent_at: null, scheduled_for: "2026-12-20T10:00:00Z", recipient_count: 0, created_at: "2026-12-20T09:00:00Z",
+    stopped_at: null, channel: "email", paced_at: "2026-12-20T10:05:00Z", held_at: null, ...over,
+  });
+  const progress = (over: Record<string, unknown> = {}) => ({
+    sent: 100, total: 328, waitingPaced: 228, waitingHeld: 0, skippedUndeliverable: 0, notSentEventStarted: 0,
+    notSentStopped: 0, pacedAt: "2026-12-20T10:05:00Z", heldAt: null, stoppedAt: null,
+    eta: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(), ...over,
+  });
+  it("a released paced send reads Sending · 100 of 328 on Overview, never Scheduled", () => {
+    mockProgress.current = progress();
+    const words = text(mount(<OverviewRecentCampaignRow campaign={paced()} onPress={jest.fn()} />).toJSON());
+    expect(words).toMatch(/Sending · 100 of 328/);
+    expect(words).not.toContain("Scheduled");
+  });
+  it("while the brand is held it reads Paused · 100 of 328 sent · sends when the review is done (Overview and Campaigns)", () => {
+    mockProgress.current = progress();
+    const overview = text(mount(<OverviewRecentCampaignRow campaign={paced()} onPress={jest.fn()} brandHeld />).toJSON());
+    expect(overview).toContain("Paused · 100 of 328 sent · sends when the review is done");
+    const card = text(mount(
+      <CampaignCard group={groupCampaignRows([{ ...paced(), account_id: "a", brand_id: BRAND, audience_id: "x", template_id: null,
+        channel_payload: {}, updated_at: "2026-12-20T09:00:00Z" } as unknown as MarketingCampaignRow])[0]}
+        onResume={jest.fn()} onCancel={jest.fn()} onDelete={jest.fn()} onOpenReport={jest.fn()} brandHeld />,
+    ).toJSON());
+    expect(card).toContain("Paused · 100 of 328 sent · sends when the review is done");
+    expect(card).not.toMatch(/done by about/);
+  });
+  it("a send that reached nobody reads the Campaigns words on Overview, never a bare Failed", () => {
+    mockProgress.current = undefined;
+    const words = text(mount(<OverviewRecentCampaignRow
+      campaign={paced({ status: "failed", paced_at: null, failure_reason: "no_recipients" })} onPress={jest.fn()} />).toJSON());
+    expect(words).toContain("Not sent: no one in this audience could receive it.");
+    expect(words).not.toMatch(/^Failed/);
+  });
+});

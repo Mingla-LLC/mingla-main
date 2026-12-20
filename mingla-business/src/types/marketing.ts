@@ -459,6 +459,12 @@ export interface MarketingOverviewRecentCampaign {
   stopped_at: string | null;
   /** #4972 — people a "Message all" did not message because the event had started. */
   event_started_skipped?: number | null;
+  /** #4972 — the fields the shared row status (campaignRowStatus) reads, as on Campaigns. */
+  channel?: string | null;
+  failure_reason?: string | null;
+  paced_at?: string | null;
+  held_at?: string | null;
+  email_resume_at?: string | null;
 }
 
 export interface MarketingOverviewSnapshot {

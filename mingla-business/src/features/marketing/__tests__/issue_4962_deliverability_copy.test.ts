@@ -152,7 +152,7 @@ describe("2 · honest progress", () => {
   it("paused lines", () => {
     expect(pausedMeta(null)).toBe("Paused · sends when the review is done");
     expect(pausedMeta(progress({ sent: 0 }))).toBe("Paused · sends when the review is done");
-    expect(pausedMeta(progress())).toBe("Paused · 1,240 of 3,800 sent");
+    expect(pausedMeta(progress())).toBe("Paused · 1,240 of 3,800 sent · sends when the review is done");
   });
   it("the bar is a fraction of what is sent", () => {
     expect(progressFraction(progress())).toBeCloseTo(0.326, 2);

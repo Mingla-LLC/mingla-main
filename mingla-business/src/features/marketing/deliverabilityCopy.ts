@@ -186,16 +186,19 @@ export function sendingMeta(progress: CampaignSendProgress, nowMs: number): stri
  */
 export const SENDING_GRADUALLY_META = "Sending gradually";
 
-/** "Paused · sends when the review is done" / "Paused · 1,240 of 3,800 sent" (list row meta). */
+/**
+ * "Paused · sends when the review is done" / "Paused · 1,240 of 3,800 sent · sends when the review
+ * is done" (list row meta; #4972: the rest always says when it goes).
+ */
 export function pausedMeta(progress: CampaignSendProgress | null): string {
   if (progress === null || progress.sent === 0) return "Paused · sends when the review is done";
-  return `Paused · ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
+  return `Paused · ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent · sends when the review is done`;
 }
 
 export function pausedMetaA11y(name: string, progress: CampaignSendProgress | null): string {
   return progress === null || progress.sent === 0
     ? `Paused campaign ${name}, sends when the review is done`
-    : `Paused campaign ${name}, ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
+    : `Paused campaign ${name}, ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent, the rest sends when the review is done`;
 }
 
 /**

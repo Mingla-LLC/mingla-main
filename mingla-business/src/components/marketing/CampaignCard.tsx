@@ -21,14 +21,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, radius, space, type } from "../../constants/designSystem";
 import { Icon, type IconName } from "../ui/Icon";
-import { campaignFailureCopy } from "../../features/marketing/campaignFailureCopy";
-import { pacingColumnsOf, type CampaignPacingColumns } from "../../services/marketing/emailDeliverabilityService";
+import { campaignStatusWords, emailProgressRow } from "../../features/marketing/campaignRowStatus";
 import { CampaignSendingMeta } from "./deliverability/CampaignSendingMeta";
 import {
   SENDING_GRADUALLY_META,
-  cancelledCampaignLabel,
   STOP_ROW_ACTION,
-  pausedMeta,
   stoppedMeta,
 } from "../../features/marketing/deliverabilityCopy";
 import {
@@ -119,36 +116,14 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
   // #4273 — a send the server counted as reaching people stays on record:
   // no Delete for it (the server refuses it anyway).
   const reachedSomeone = deletable.some((row) => (row.recipient_count ?? 0) > 0);
-  // #4962 — an email method going out gradually (or paused) says so, with a
-  // bar, instead of "Scheduled for…". Its Cancel stops the rest of the send
-  // (biz_campaign_stop_sending_v1) after the "Stop sending?" confirm.
-  const pacedEmail = group.members.find((row) => {
-    if (row.channel !== "email" || (row.status !== "scheduled" && row.status !== "sending")) return false;
-    const cols = pacingColumnsOf(row);
-    return cols.pacedAt !== null || cols.heldAt !== null;
-  });
-  const dueWhileHeld = brandHeld
-    ? group.members.find(
-        (row) =>
-          row.channel === "email" &&
-          row.status === "scheduled" &&
-          row.scheduled_for !== null &&
-          new Date(row.scheduled_for).getTime() <= Date.now(),
-      )
-    : undefined;
-  const sendingEmail = pacedEmail ?? dueWhileHeld;
-  const heldEmail = sendingEmail !== undefined &&
-    (brandHeld || pacingColumnsOf(sendingEmail).heldAt !== null);
-  // #4962 — an email method the host stopped part-way.
-  const stoppedEmail = sendingEmail === undefined
-    ? group.members.find((row) =>
-      row.channel === "email" && row.status === "cancelled" && pacingColumnsOf(row).stoppedAt !== null)
-    : undefined;
-  // #4972 — a "Message all" waiting between passes (still sending, next pass time set): its row
-  // says it is going out gradually or paused, never "Sending now…".
-  const waitingMessageAll = group.members.find(
-    (row) => row.channel === "email" && row.status === "sending" && pacingColumnsOf(row).resumeAt !== null,
-  );
+  // #4962 / #4972 — an email method going out gradually (or paused) says so, with a bar, instead of
+  // "Scheduled for…"; one the host stopped part-way says Stopped. One owner (campaignRowStatus) with
+  // Overview's Recent campaigns. Its Cancel stops the rest of the send (biz_campaign_stop_sending_v1)
+  // after the "Stop sending?" confirm.
+  const progressRow = emailProgressRow(group.members, brandHeld);
+  const sendingEmail = progressRow !== null && !progressRow.stopped ? progressRow.row : undefined;
+  const heldEmail = progressRow !== null && !progressRow.stopped && progressRow.held;
+  const stoppedEmail = progressRow?.stopped === true ? progressRow.row : undefined;
   const recipients = single && campaign.recipient_count !== null
     ? ` · ${campaign.recipient_count} recipients`
     : "";
@@ -184,15 +159,18 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
             {recipients}
           </Text>
         );
-      case "sending":
-        if (waitingMessageAll !== undefined) {
-          return brandHeld || pacingColumnsOf(waitingMessageAll).heldAt !== null ? (
-            <Text style={styles.metaText} testID="campaign-meta-waiting-paused">{pausedMeta(null)}</Text>
-          ) : (
-            <Text style={styles.metaText} testID="campaign-meta-waiting-gradual">{SENDING_GRADUALLY_META}</Text>
-          );
-        }
-        return <Text style={styles.metaText}>Sending now…</Text>;
+      case "sending": {
+        const words = campaignStatusWords(campaign, brandHeld) ?? "Sending now…";
+        return (
+          <Text
+            style={styles.metaText}
+            testID={words === SENDING_GRADUALLY_META ? "campaign-meta-waiting-gradual"
+              : words.startsWith("Paused") ? "campaign-meta-waiting-paused" : undefined}
+          >
+            {words}
+          </Text>
+        );
+      }
       case "draft":
         return (
           <Text style={styles.metaText}>Saved {timeAgo(campaign.updated_at)}</Text>
@@ -207,10 +185,8 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
           );
         }
         // #4596: any other reason on record is said in words, never as a code.
-        const reasonCopy = campaignFailureCopy(
-          group.members.find((row) => row.status === "failed" && (row.failure_reason ?? null) !== null)
-            ?.failure_reason,
-        );
+        const failedRow = group.members.find((row) => row.status === "failed" && (row.failure_reason ?? null) !== null);
+        const reasonCopy = failedRow === undefined ? null : campaignStatusWords(failedRow, brandHeld);
         return reasonCopy !== null ? (
           <Text style={[styles.metaText, styles.failedText]} testID="campaign-not-sent-reason">
             {reasonCopy}
@@ -227,9 +203,7 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
             {stoppedMeta(null, stoppedEmail.recipient_count ?? null)}
           </Text>
         ) : (
-          <Text style={styles.metaText}>
-            {cancelledCampaignLabel(null, (campaign as CampaignPacingColumns).event_started_skipped)}
-          </Text>
+          <Text style={styles.metaText}>{campaignStatusWords(campaign, brandHeld)}</Text>
         );
     }
   };

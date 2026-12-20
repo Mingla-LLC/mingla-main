@@ -65,7 +65,9 @@ export const CampaignSendingMeta: React.FC<CampaignSendingMetaProps> = ({
       </Text>
     );
   }
-  if (kind === "paused" || (held && kind !== "sending" && kind !== "finished")) {
+  // #4972 — while the brand is held, a paced send waiting for its next slot is paused too: its
+  // rest goes once the pause is lifted, not "done by about …".
+  if (kind === "paused" || (held && kind !== "finished")) {
     return (
       <Text
         style={[styles.meta, { color: palette.warnTitle }]}

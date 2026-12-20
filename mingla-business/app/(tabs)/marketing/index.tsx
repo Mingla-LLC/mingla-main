@@ -35,6 +35,7 @@ import { useMarketingOverview } from "../../../src/hooks/marketing/useMarketingO
 import { failedPercent } from "../../../src/services/marketing/marketingOverviewService";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
 import { BrandEmailHealthBanner } from "../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
+import { useBrandEmailHealth } from "../../../src/hooks/marketing/useEmailDeliverability";
 import { OPENS_NOTE, openedA11y } from "../../../src/features/marketing/deliverabilityCopy";
 
 // #3872 round 2 — the promotion section loads through the Creator and
@@ -52,6 +53,8 @@ export default function MarketingOverviewRoute(): React.ReactElement {
   const currentBrand = useCurrentBrand();
   const { isWideDesktop } = useResponsiveLayout();
   const overviewQuery = useMarketingOverview(currentBrand?.id ?? null);
+  // #4972 — Recent campaigns read Paused while the brand's email is paused, as Campaigns does.
+  const brandHeld = useBrandEmailHealth(currentBrand?.id ?? null).data?.state === "held";
   const params = useLocalSearchParams<{
     listingKind?: string | string[];
     listingId?: string | string[];
@@ -190,7 +193,7 @@ export default function MarketingOverviewRoute(): React.ReactElement {
                 <Text style={styles.sectionLabel}>RECENT CAMPAIGNS</Text>
                 <View style={styles.recentList}>
                   {snap.recent_campaigns.map((c, idx) => (
-                    <OverviewRecentCampaignRow key={c.id} campaign={c} onPress={handleOpenCampaign} isLast={idx === snap.recent_campaigns.length - 1} />
+                    <OverviewRecentCampaignRow key={c.id} campaign={c} onPress={handleOpenCampaign} isLast={idx === snap.recent_campaigns.length - 1} brandHeld={brandHeld} />
                   ))}
                 </View>
               </>
