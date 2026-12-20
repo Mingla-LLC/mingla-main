@@ -496,16 +496,20 @@ GRANT EXECUTE ON FUNCTION public.admin_explorer_report(integer) TO authenticated
 --    Re-running this migration replaces the jobs.
 --------------------------------------------------------------------------------
 DO $cron$
-DECLARE
-  v_job record;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
     RAISE NOTICE 'Issue #4912: pg_cron unavailable; the Explorer report snapshot is not scheduled.';
     RETURN;
   END IF;
-  FOR v_job IN SELECT j.jobname FROM cron.job j WHERE j.jobname LIKE 'issue\_4912\_explorer\_report\_snapshot%' LOOP
-    PERFORM cron.unschedule(v_job.jobname);
-  END LOOP;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4912_explorer_report_snapshot_7') THEN
+    PERFORM cron.unschedule('issue_4912_explorer_report_snapshot_7');
+  END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4912_explorer_report_snapshot_30') THEN
+    PERFORM cron.unschedule('issue_4912_explorer_report_snapshot_30');
+  END IF;
+  IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4912_explorer_report_snapshot_90') THEN
+    PERFORM cron.unschedule('issue_4912_explorer_report_snapshot_90');
+  END IF;
   PERFORM cron.schedule('issue_4912_explorer_report_snapshot_7', '35 10 * * *',
     $job$SELECT public.explorer_report_refresh(7);$job$);
   PERFORM cron.schedule('issue_4912_explorer_report_snapshot_30', '40 10 * * *',
