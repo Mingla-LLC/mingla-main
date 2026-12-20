@@ -12,14 +12,18 @@ import {
   ADDRESS_USED_FOR,
   MODE_SETTINGS,
   addressRampLabel,
+  auditEventText,
   brandStatus,
   currentMode,
   emailHealthErrorMessage,
+  exemptFormHelp,
   graduationRows,
   isEmailLike,
   metricWords,
   modeLabel,
   pct,
+  probationDetail,
+  probationLabel,
   rateTone,
   reasonCounter,
   reasonOk,
@@ -280,7 +284,9 @@ export function TrendChart({ trend, lines, initialMetric }) {
   );
 }
 
-export function BrandDetail({ brandId, row, lines, onChanged }) {
+// #4972 (L): `version` changes on every page load (the Refresh button, a write anywhere on the page),
+// and the detail reads its brand again then, so a campaign held since it opened shows without a reload.
+export function BrandDetail({ brandId, row, lines, probationRules, version = 0, onChanged }) {
   const [openedAt] = useState(() => Date.now());
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState(null);
@@ -300,10 +306,11 @@ export function BrandDetail({ brandId, row, lines, onChanged }) {
       if (mounted.current) setLoading(false);
     }
   }, [brandId]);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open, like the other admin pages
-  useEffect(() => { load(); }, [load]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- load on open and on every page load
+  useEffect(() => { load(); }, [load, version]);
 
-  const afterWrite = useCallback(async () => { await load(); await onChanged(); }, [load, onChanged]);
+  // The page reload bumps `version`, which reads this brand again (one read, not two).
+  const afterWrite = useCallback(async () => { await onChanged(); }, [onChanged]);
 
   const [liftReason, setLiftReason] = useState("");
   const [probation, setProbation] = useState(true);
@@ -330,6 +337,7 @@ export function BrandDetail({ brandId, row, lines, onChanged }) {
   const tierWords = tierReason(tierRow?.reason);
   const progressRows = tierRow && (tierRow.reason === "new_brand" || tierRow.reason === "probation_extended") ? graduationRows(detail?.graduation) : [];
   const tierEvents = Array.isArray(detail?.tier_events) ? detail.tier_events : [];
+  const campaignNames = Object.fromEntries(campaigns.map((c) => [c.campaign_id, c.name]));
 
   const rateRows = [
     { id: "unsubscribe", label: "Unsubscribe", rate: metrics.unsubscribe_rate, line: lines.unsubscribe, digits: 1 },
@@ -437,7 +445,7 @@ export function BrandDetail({ brandId, row, lines, onChanged }) {
           {exemptFor ? (
             <div className="grid gap-2 rounded-xl border border-[var(--a-line)] p-3" data-exempt-form>
               <ReasonField id={`exempt-reason-${brandId}`} kind="exemptCampaign" value={exemptReason} onChange={setExemptReason}
-                help="One campaign goes out while the brand stays held. Saved to the audit list." />
+                help={exemptFormHelp(campaigns.find((c) => c.campaign_id === exemptFor)?.name)} />
               <div className="flex items-center gap-2">
                 <Button size="sm" disabled={exempt.busy || !reasonOk("exemptCampaign", exemptReason)}
                   onClick={async () => { if (await exempt.run(() => exemptCampaignFromHold(exemptFor, exemptReason.trim()), "That campaign will go out.")) { setExemptFor(null); afterWrite(); } }}>
@@ -459,8 +467,8 @@ export function BrandDetail({ brandId, row, lines, onChanged }) {
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={probation} onChange={(event) => setProbation(event.target.checked)} className="mt-1" />
                 <span>
-                  <span className="font-medium">Probation for 7 days</span>
-                  <span className="block text-xs text-[var(--color-text-tertiary)]">Daily limit stays at 500 and guests with no recent interest are skipped. Untick only if you are sure.</span>
+                  <span className="font-medium">{probationLabel(probationRules)}</span>
+                  <span className="block text-xs text-[var(--color-text-tertiary)]">{probationDetail(probationRules)}</span>
                 </span>
               </label>
               <div>
@@ -492,7 +500,7 @@ export function BrandDetail({ brandId, row, lines, onChanged }) {
           <p className="text-sm font-semibold">Audit</p>
           {events.length === 0 && tierEvents.length === 0 ? <p className="text-sm text-[var(--color-text-secondary)]">Nothing recorded yet.</p> : (
             <ul className="grid gap-1 text-sm">
-              {[...events.map((e) => ({ at: e.at, text: `${e.mode === "staff" ? "Staff" : e.mode === "shadow" ? "Shadow" : "Evaluator"}: ${e.from_state} → ${e.to_state}${e.metric ? ` (${metricWords(e.metric)})` : ""}${e.reason ? ` · ${e.reason}` : ""}` })),
+              {[...events.map((e) => ({ at: e.at, text: auditEventText(e, campaignNames) })),
                 ...tierEvents.map((e) => ({ at: e.at, text: `Sending address: ${e.from_tier || "—"} → ${e.to_tier}${e.reason ? ` · ${e.reason}` : ""}` }))]
                 .sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 30).map((e, i) => (
                   <li key={`${e.at}-${i}`} className="flex gap-3"><span className="w-36 shrink-0 text-xs text-[var(--color-text-tertiary)]">{formatDateTime(e.at)}</span><span>{e.text}</span></li>

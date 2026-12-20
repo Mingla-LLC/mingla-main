@@ -172,6 +172,51 @@ export function thresholdLines(settings) {
   return { bounce: line("bounce"), complaint: line("complaint"), unsubscribe: line("unsubscribe"), fatigue: line("fatigue") };
 }
 
+// ── #4972 probation, the let-go form and the audit list (brand detail) ───────
+
+function settingNumber(settings, key) {
+  const rows = Array.isArray(settings) ? settings : [];
+  const hit = rows.find((row) => row && row.key === key);
+  const n = hit ? Number(hit.value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** The probation the server applies on a lift: its length (probation_days) and the brand's daily
+ *  allowance while on it (pacing_brand_daily_floor), read from the settings, never typed here. */
+export function probationTerms(settings) {
+  return { days: settingNumber(settings, "probation_days"), dailyLimit: settingNumber(settings, "pacing_brand_daily_floor") };
+}
+
+export function probationLabel(terms) {
+  return terms?.days ? `Probation for ${terms.days} ${terms.days === 1 ? "day" : "days"}` : "Probation";
+}
+
+export function probationDetail(terms) {
+  const limit = terms?.dailyLimit
+    ? `Daily limit stays at ${terms.dailyLimit.toLocaleString("en-US")}`
+    : "Daily limit stays at the lowest setting";
+  return `${limit} and guests with no recent interest are skipped. Untick only if you are sure.`;
+}
+
+/** The let-go form names the campaign it is for. */
+export function exemptFormHelp(campaignName) {
+  const name = typeof campaignName === "string" && campaignName.trim().length > 0 ? `"${campaignName.trim()}"` : "This campaign";
+  return `${name} goes out while the brand stays held. Saved to the audit list.`;
+}
+
+/** One audit line. A let-go row says which campaign went (by the name the server recorded, or the
+ *  campaign list's), never "held → held". */
+export function auditEventText(e, campaignNames = {}) {
+  const who = e.mode === "staff" ? "Staff" : e.mode === "shadow" ? "Shadow" : "Evaluator";
+  const reason = e.reason ? ` · ${e.reason}` : "";
+  const exemptId = e.metrics && typeof e.metrics === "object" ? e.metrics.exempt_campaign_id : null;
+  if (exemptId) {
+    const name = e.metrics.exempt_campaign_name || campaignNames[exemptId] || null;
+    return `${who}: let ${name ? `"${name}"` : "one campaign"} go while the brand stays held${reason}`;
+  }
+  return `${who}: ${e.from_state} → ${e.to_state}${e.metric ? ` (${metricWords(e.metric)})` : ""}${reason}`;
+}
+
 // ── 7-day trend (brand detail) ───────────────────────────────────────────────
 
 export const TREND_METRICS = Object.freeze([

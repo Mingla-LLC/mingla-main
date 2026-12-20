@@ -15,6 +15,7 @@
 --   C  claim: a held brand's email campaign waits (held_at); its SMS goes; an exemption goes
 --   T  sending tiers: identity by mode, new brand, graduation bar, probation exit, staff override
 --   BK #4972 Book quote skips what the send skips; a held send-now waits, then sends its sealed audience
+--   OV #4972 Overview counts a campaign that sent at least one email
 --
 -- FAILS-ON-REVERT: without 20290308014962 every block fails (functions missing); restoring main's
 -- reconcile fails S-ON (no global suppression); restoring main's claim fails C-HELD.
@@ -905,5 +906,25 @@ BEGIN
   PERFORM pg_temp.mode('suppression_mode', 'off');
   PERFORM pg_temp.mode('reputation_mode', 'off');
 END $bk$;
+
+-- ── OV  #4972 Blast › Overview counts a campaign that sent at least one email ────────────────
+-- A paced send the host stopped after 100 went counts; one cancelled before it went does not.
+-- FAILS-ON-REVERT: restoring 20280102003872's count (status 'sent' only) reads 0 here.
+INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, recipient_count, stopped_at) VALUES
+  ('49720000-0000-4000-9000-0000000001e3', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
+   'T4972 stopped after 100', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'cancelled', 100, now()),
+  ('49720000-0000-4000-9000-0000000001e4', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
+   'T4972 cancelled before it went', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'cancelled', 0, NULL);
+DO $ov$
+DECLARE v jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '49720000-0000-4000-9000-0000000001a1', true);
+  PERFORM set_config('request.jwt.claims', '{"sub":"49720000-0000-4000-9000-0000000001a1","role":"authenticated"}', true);
+  v := public.brand_promotion_overview('49720000-0000-4000-9000-0000000001b1');
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM pg_temp.ok((v->'campaigns'->>'sent')::int = 1 AND v->'campaigns'->>'last_sent_at' IS NOT NULL,
+    'OV the stopped-after-100 campaign counts as sent (with a date); the one cancelled before it went does not: ' || (v->'campaigns')::text);
+END $ov$;
 
 ROLLBACK;

@@ -179,6 +179,13 @@ export function sendingMeta(progress: CampaignSendProgress, nowMs: number): stri
     : `${head} · done by about ${clock}`;
 }
 
+/**
+ * #4972 — a "Message all" waiting between passes has no per-person counts on the list (its
+ * people are on the checkout ledger), so its row says what it is doing: going out gradually, or
+ * paused (pausedMeta(null)). Never "Sending now…" while it waits.
+ */
+export const SENDING_GRADUALLY_META = "Sending gradually";
+
 /** "Paused · sends when the review is done" / "Paused · 1,240 of 3,800 sent" (list row meta). */
 export function pausedMeta(progress: CampaignSendProgress | null): string {
   if (progress === null || progress.sent === 0) return "Paused · sends when the review is done";
@@ -197,8 +204,17 @@ export function pausedMetaA11y(name: string, progress: CampaignSendProgress | nu
  */
 export const STOPPED_LABEL = "Stopped";
 export const CANCELLED_LABEL = "Cancelled";
-export function cancelledCampaignLabel(stoppedAt: string | null | undefined): string {
-  return typeof stoppedAt === "string" && stoppedAt.length > 0 ? STOPPED_LABEL : CANCELLED_LABEL;
+/**
+ * #4972 (B) — a "Message all" the event-start cut-off ended before anyone got it was not cancelled
+ * by the host: it reads "Not sent: the event had started", the words its report uses.
+ */
+export const EVENT_STARTED_LABEL = "Not sent: the event had started";
+export function cancelledCampaignLabel(
+  stoppedAt: string | null | undefined,
+  eventStartedSkipped: number | null | undefined = 0,
+): string {
+  if (typeof stoppedAt === "string" && stoppedAt.length > 0) return STOPPED_LABEL;
+  return (eventStartedSkipped ?? 0) > 0 ? EVENT_STARTED_LABEL : CANCELLED_LABEL;
 }
 
 /** "Stopped · 900 of 2,400 sent" (list row meta, design 2). `sent` falls back to the row's count. */

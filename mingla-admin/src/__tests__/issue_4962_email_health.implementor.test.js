@@ -9,6 +9,8 @@
 //   A-6  the page: wired to the menu, the one header, every RPC the migration defines, each write sends a reason
 //   A-7  FromSelect shows the server's address (news. or campaigns.), nothing fixed
 //   A-8  the 7-day trend: one point per day from the server, the tripped metric first, crossing-day label
+//   A-9  #4972: the let-go audit row and form name the campaign; the probation words come from the
+//        settings; the brand detail reads again on every page load
 //
 // Run: node --test src/__tests__/issue_4962_email_health.implementor.test.js
 import { describe, it } from "node:test";
@@ -21,14 +23,19 @@ import {
   MODE_SETTINGS,
   REASON_MIN,
   addressRampLabel,
+  auditEventText,
   brandStatus,
   currentMode,
   emailHealthErrorMessage,
+  exemptFormHelp,
   graduationRows,
   isEmailLike,
   metricWords,
   modeLabel,
   pct,
+  probationDetail,
+  probationLabel,
+  probationTerms,
   rateTone,
   reasonCounter,
   reasonOk,
@@ -214,7 +221,8 @@ describe("A-6 the page", () => {
     }
     assert.match(SECTIONS, /liftBrandEmailHold\(brandId, liftReason\.trim\(\), probation\)/);
     assert.match(SECTIONS, /useState\(true\)/, "probation is ticked by default");
-    assert.match(SECTIONS, /Probation for 7 days/);
+    // #4972: the probation words come from the settings (probationLabel / probationDetail, A-9).
+    assert.match(SECTIONS, /\{probationLabel\(probationRules\)\}/);
     assert.match(SECTIONS, /aria-live="polite"/, "the counter is read out");
   });
   it("never names a guest", () => {
@@ -268,3 +276,44 @@ describe("A-8 the 7-day trend", () => {
     assert.match(ui, /role="img" aria-label=\{summary\}/);
   });
 });
+
+describe("A-9 #4972 let go, probation and a fresh brand detail", () => {
+  it("the let-go audit row names the campaign, never held → held", () => {
+    const e = { mode: "staff", from_state: "held", to_state: "held", metric: "manual", reason: "Venue change notice to every holder",
+      metrics: { exempt_campaign_id: "c1", exempt_campaign_name: "Held test blast" } };
+    assert.equal(auditEventText(e), 'Staff: let "Held test blast" go while the brand stays held · Venue change notice to every holder');
+    const older = { ...e, metrics: { exempt_campaign_id: "c1" } };
+    assert.equal(auditEventText(older, { c1: "Held test blast" }), 'Staff: let "Held test blast" go while the brand stays held · Venue change notice to every holder');
+    assert.equal(auditEventText(older), "Staff: let one campaign go while the brand stays held · Venue change notice to every holder");
+    assert.equal(auditEventText({ mode: "staff", from_state: "held", to_state: "ok", metric: null, reason: null }), "Staff: held → ok");
+  });
+  it("the let-go form names the campaign it is for", () => {
+    assert.equal(exemptFormHelp("Held test blast"), '"Held test blast" goes out while the brand stays held. Saved to the audit list.');
+    const ui = read("components/emailHealth/EmailHealthSections.jsx");
+    assert.match(ui, /help=\{exemptFormHelp\(campaigns\.find\(\(c\) => c\.campaign_id === exemptFor\)\?\.name\)\}/);
+    assert.doesNotMatch(ui, /help="One campaign goes out while the brand stays held/);
+    assert.match(MIGRATION, /jsonb_build_object\('exempt_campaign_id', p_campaign_id, 'exempt_campaign_name', v_name\)/);
+  });
+  it("probation reads the real settings, never a typed 500 or 7", () => {
+    const terms = probationTerms([{ key: "probation_days", value: 7 }, { key: "pacing_brand_daily_floor", value: 100 }]);
+    assert.deepEqual(terms, { days: 7, dailyLimit: 100 });
+    assert.equal(probationLabel(terms), "Probation for 7 days");
+    assert.equal(probationDetail(terms), "Daily limit stays at 100 and guests with no recent interest are skipped. Untick only if you are sure.");
+    assert.equal(probationDetail(probationTerms([{ key: "pacing_brand_daily_floor", value: 1500 }])).startsWith("Daily limit stays at 1,500 "), true);
+    const ui = read("components/emailHealth/EmailHealthSections.jsx");
+    assert.doesNotMatch(ui, /Daily limit stays at 500/);
+    assert.doesNotMatch(ui, /Probation for 7 days/);
+  });
+  it("the brand detail reads its brand again whenever the page loads (Refresh, any write)", () => {
+    const ui = read("components/emailHealth/EmailHealthSections.jsx");
+    const page = read("pages/EmailHealthPage.jsx");
+    assert.match(ui, /useEffect\(\(\) => \{ load\(\); \}, \[load, version\]\);/);
+    assert.match(page, /setVersion\(\(v\) => v \+ 1\);/);
+    assert.match(page, /version=\{version\}/);
+    assert.match(page, /probationRules=\{probation\}/);
+  });
+  it("Waiting counts a waiting Message all (still sending, resume time set)", () => {
+    assert.match(MIGRATION, /OR \(c\.status = 'sending' AND c\.email_resume_at IS NOT NULL\)/);
+  });
+});
+

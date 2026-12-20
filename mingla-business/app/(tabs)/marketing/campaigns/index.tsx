@@ -19,7 +19,7 @@ import {
   View,
 } from "react-native";
 import { showAlert } from "../../../../src/components/ui/showAlert";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import { CampaignCard } from "../../../../src/components/marketing/CampaignCard";
 import {
@@ -71,6 +71,14 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
   // #4273 — every status is fetched; the filter applies after grouping, so a
   // blast with a sent email and a failed SMS shows under Sent and Failed.
   const campaignsQuery = useCampaigns({ brand_id: brandId });
+  // #4972 (E) — coming back to Campaigns re-reads the list (a send claimed meanwhile shows as
+  // Sending); while anything is scheduled or sending, the hook also re-reads every 20 s.
+  const refetchCampaigns = campaignsQuery.refetch;
+  useFocusEffect(
+    useCallback(() => {
+      void refetchCampaigns();
+    }, [refetchCampaigns]),
+  );
   // #4962 — a calm warning or the pause banner above the list; a paused brand's
   // due email campaigns read "Paused · sends when the review is done".
   const emailHealth = useBrandEmailHealth(brandId);

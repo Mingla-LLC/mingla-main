@@ -143,6 +143,17 @@ export function failedPercent(funnel: Pick<MarketingOverviewFunnel, "sent" | "fa
   return attempted > 0 ? (funnel.failed / attempted) * 100 : undefined;
 }
 
+/**
+ * #4972 (C) — a campaign that sent at least one email counts as sent: a finished send, and a
+ * paced send still going (or one the host stopped part-way) that reached people. The same rule
+ * as brand_promotion_overview's Campaigns row, so the headline never reads 0 beside "Sent 100".
+ */
+export function campaignHasSent(c: { status: string; sent_at: string | null; recipient_count: number | null }): boolean {
+  if (c.status === "sent") return c.sent_at !== null;
+  return (c.status === "sending" || c.status === "scheduled" || c.status === "cancelled") &&
+    (c.recipient_count ?? 0) > 0;
+}
+
 async function loadWindowCampaigns(
   brandId: string,
   windowStartIso: string,
@@ -151,6 +162,7 @@ async function loadWindowCampaigns(
     id: string;
     status: string;
     sent_at: string | null;
+    recipient_count: number | null;
     created_at: string;
   }>
 > {
@@ -158,13 +170,14 @@ async function loadWindowCampaigns(
     id: string;
     status: string;
     sent_at: string | null;
+    recipient_count: number | null;
     created_at: string;
   }> = [];
   for (let from = 0; ; from += METRIC_PAGE_SIZE) {
     const { data, error } = await withTimeout(
       supabase
         .from("marketing_campaigns")
-        .select("id, status, sent_at, created_at")
+        .select("id, status, sent_at, recipient_count, created_at")
         .eq("brand_id", brandId)
         .gte("created_at", windowStartIso)
         .order("id", { ascending: true })
@@ -272,9 +285,7 @@ export async function getMarketingOverview(
     windowStartIso,
   );
 
-  const campaignsSentCount = windowCampaigns.filter(
-    (c) => c.status === "sent" && c.sent_at !== null,
-  ).length;
+  const campaignsSentCount = windowCampaigns.filter(campaignHasSent).length;
   const windowCampaignIds = windowCampaigns.map((c) => c.id);
 
   // Query 2 — recent 3 campaigns (broader: not windowed; the operator wants
@@ -284,7 +295,8 @@ export async function getMarketingOverview(
       .from("marketing_campaigns")
       .select(
         // #4972: stopped_at names a host-stopped send "Stopped", as the Campaigns list does.
-        "id, name, status, sent_at, scheduled_for, recipient_count, created_at, stopped_at",
+        // #4972: event_started_skipped names a Message all the event start ended "Not sent: the event had started".
+        "id, name, status, sent_at, scheduled_for, recipient_count, created_at, stopped_at, event_started_skipped",
       )
       .eq("brand_id", input.brand_id)
       .order("sent_at", { ascending: false, nullsFirst: false })

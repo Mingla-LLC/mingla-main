@@ -471,3 +471,61 @@ describe("the wiring is in the shipped files", () => {
     }
   });
 });
+
+describe("#4972 a waiting Message all, the event-start cut-off and the campaign count", () => {
+  const messageAll = (over: Record<string, unknown> = {}): MarketingCampaignRow[] => [
+    {
+      id: "00000000-0000-4000-8000-0000000000d7", account_id: "a", brand_id: BRAND, audience_id: "x", template_id: null,
+      name: "Unfinished checkouts · Lagos Lights", channel: "email", channel_payload: {}, status: "sending",
+      scheduled_for: null, sent_at: null, recipient_count: 0, created_at: "2026-12-19T09:00:00Z", updated_at: "2026-12-19T09:00:00Z",
+      paced_at: "2026-12-19T10:05:00Z", held_at: null, email_resume_at: "2026-12-19T11:00:00Z", ...over,
+    } as unknown as MarketingCampaignRow,
+  ];
+  // A Message all's people are on the checkout ledger, so its progress has no per-person counts.
+  const noCounts = (over: Record<string, unknown> = {}) => ({
+    sent: 0, total: 0, waitingPaced: 0, waitingHeld: 0, skippedUndeliverable: 0, notSentEventStarted: 0, notSentStopped: 0,
+    pacedAt: "2026-12-19T10:05:00Z", heldAt: null, stoppedAt: null, eta: null, ...over,
+  });
+  const card = (data: MarketingCampaignRow[], extra: Record<string, unknown> = {}) => (
+    <CampaignCard group={groupCampaignRows(data)[0]} onResume={jest.fn()} onCancel={jest.fn()} onDelete={jest.fn()}
+      onOpenReport={jest.fn()} {...extra} />
+  );
+
+  it("G: paced and waiting reads Sending gradually, never Sending now…", () => {
+    mockProgress.current = noCounts();
+    const words = text(mount(card(messageAll())).toJSON());
+    expect(words).toContain("Sending gradually");
+    expect(words).not.toContain("Sending now");
+  });
+  it("G: held (the brand is paused, or the Message all waits on the hold) reads Paused", () => {
+    mockProgress.current = noCounts({ heldAt: "2026-12-19T10:30:00Z" });
+    const held = text(mount(card(messageAll({ held_at: "2026-12-19T10:30:00Z", paced_at: null }))).toJSON());
+    expect(held).toContain("Paused · sends when the review is done");
+    expect(held).not.toContain("Sending now");
+    mockProgress.current = noCounts();
+    const brandHeld = text(mount(card(messageAll(), { brandHeld: true })).toJSON());
+    expect(brandHeld).toContain("Paused · sends when the review is done");
+    expect(brandHeld).not.toContain("Sending now");
+  });
+  it("G: a Message all mid-pass (no resume time) still says Sending now…", () => {
+    mockProgress.current = noCounts();
+    expect(text(mount(card(messageAll({ email_resume_at: null }))).toJSON())).toContain("Sending now");
+  });
+  it("B: a Message all the event start ended reads Not sent: the event had started, on Campaigns and Overview", () => {
+    mockProgress.current = undefined;
+    const cut = messageAll({ status: "cancelled", paced_at: null, email_resume_at: null, event_started_skipped: 12 });
+    const words = text(mount(card(cut)).toJSON());
+    expect(words).toContain("Not sent: the event had started");
+    expect(words).not.toContain("Cancelled");
+    const overview = mount(
+      <OverviewRecentCampaignRow
+        campaign={{ id: "00000000-0000-4000-8000-0000000000d8", name: "Unfinished checkouts · Night Market", status: "cancelled",
+          sent_at: null, scheduled_for: null, recipient_count: 0, created_at: "2026-12-19T10:00:00Z", stopped_at: null,
+          event_started_skipped: 12 }}
+        onPress={jest.fn()}
+      />,
+    );
+    expect(text(overview.toJSON())).toContain("Not sent: the event had started");
+    expect(text(overview.toJSON())).not.toContain("Cancelled");
+  });
+});

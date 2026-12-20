@@ -12,6 +12,18 @@ import type { CampaignStatus, MarketingCampaignRow } from "../../types/marketing
 import { useAuth } from "../../context/AuthContext";
 
 const STALE_TIME_MS = 30 * 1000;
+/**
+ * #4972 (E) — while any campaign is scheduled or sending, the list re-reads every 20 s, so a row
+ * the send job just claimed flips from "Scheduled for …" to Sending (and a finished one to Sent)
+ * without a reload. Nothing pending: no polling.
+ */
+export const CAMPAIGNS_LIVE_REFETCH_MS = 20 * 1000;
+
+export function campaignsLiveRefetchInterval(rows: readonly MarketingCampaignRow[] | undefined): number | false {
+  return (rows ?? []).some((row) => row.status === "scheduled" || row.status === "sending")
+    ? CAMPAIGNS_LIVE_REFETCH_MS
+    : false;
+}
 
 export interface UseCampaignsState {
   data: MarketingCampaignRow[] | undefined;
@@ -46,6 +58,9 @@ export function useCampaigns(input: {
       }),
     enabled,
     staleTime: STALE_TIME_MS,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: (q) => campaignsLiveRefetchInterval(q.state.data),
   });
 
   return useMemo(

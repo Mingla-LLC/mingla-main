@@ -457,6 +457,8 @@ export interface MarketingOverviewRecentCampaign {
   created_at: string;
   /** #4972 — set when the host stopped the send part-way (reads "Stopped"). */
   stopped_at: string | null;
+  /** #4972 — people a "Message all" did not message because the event had started. */
+  event_started_skipped?: number | null;
 }
 
 export interface MarketingOverviewSnapshot {

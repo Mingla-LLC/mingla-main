@@ -134,9 +134,9 @@ describe("parsers", () => {
     expect(parseEmailPacingEstimate(null)).toEqual(NOT_PACED);
   });
   it("the list columns", () => {
-    expect(pacingColumnsOf({ paced_at: "x", held_at: null })).toEqual({ pacedAt: "x", heldAt: null, stoppedAt: null });
-    expect(pacingColumnsOf({ stopped_at: "y" })).toEqual({ pacedAt: null, heldAt: null, stoppedAt: "y" });
-    expect(pacingColumnsOf({})).toEqual({ pacedAt: null, heldAt: null, stoppedAt: null });
+    expect(pacingColumnsOf({ paced_at: "x", held_at: null })).toEqual({ pacedAt: "x", heldAt: null, stoppedAt: null, resumeAt: null });
+    expect(pacingColumnsOf({ stopped_at: "y" })).toEqual({ pacedAt: null, heldAt: null, stoppedAt: "y", resumeAt: null });
+    expect(pacingColumnsOf({})).toEqual({ pacedAt: null, heldAt: null, stoppedAt: null, resumeAt: null });
   });
   it("stop sending: the counts, idempotent, and a strange answer is an error (never a silent success)", () => {
     expect(parseStopSendingResult({ stopped: true, already: true, sent: 900, not_sent: 1500 })).toEqual({ already: true, sent: 900, notSent: 1500 });

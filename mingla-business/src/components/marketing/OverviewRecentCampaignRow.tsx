@@ -76,7 +76,9 @@ export const OverviewRecentCampaignRow: React.FC<OverviewRecentCampaignRowProps>
   const relative = formatRelative(dateIso, campaign.created_at);
 
   const statusLabel =
-    campaign.status === "cancelled" ? cancelledCampaignLabel(campaign.stopped_at) : visual.label;
+    campaign.status === "cancelled"
+      ? cancelledCampaignLabel(campaign.stopped_at, campaign.event_started_skipped)
+      : visual.label;
   const metaSegments: string[] = [statusLabel];
   if (campaign.recipient_count !== null && campaign.recipient_count > 0) {
     metaSegments.push(

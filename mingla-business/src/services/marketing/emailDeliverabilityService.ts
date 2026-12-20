@@ -279,9 +279,23 @@ export interface CampaignPacingColumns {
   paced_at?: string | null;
   held_at?: string | null;
   stopped_at?: string | null;
+  /** #4972 — a "Message all" waiting between passes (paced or held) has its next pass time here. */
+  email_resume_at?: string | null;
+  /** #4972 — people a "Message all" did not message because the event had started. */
+  event_started_skipped?: number | null;
 }
 
-export function pacingColumnsOf(row: object): { pacedAt: string | null; heldAt: string | null; stoppedAt: string | null } {
+export function pacingColumnsOf(row: object): {
+  pacedAt: string | null;
+  heldAt: string | null;
+  stoppedAt: string | null;
+  resumeAt: string | null;
+} {
   const cols = row as CampaignPacingColumns;
-  return { pacedAt: cols.paced_at ?? null, heldAt: cols.held_at ?? null, stoppedAt: cols.stopped_at ?? null };
+  return {
+    pacedAt: cols.paced_at ?? null,
+    heldAt: cols.held_at ?? null,
+    stoppedAt: cols.stopped_at ?? null,
+    resumeAt: cols.email_resume_at ?? null,
+  };
 }

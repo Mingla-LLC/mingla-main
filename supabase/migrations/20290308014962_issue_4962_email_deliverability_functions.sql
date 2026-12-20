@@ -2296,11 +2296,12 @@ AS $fn$
 DECLARE
   v_admin uuid := public.issue_4962_require_admin();
   v_brand uuid;
+  v_name text;
 BEGIN
   IF p_reason IS NULL OR char_length(btrim(p_reason)) < 20 THEN
     RAISE EXCEPTION 'reason_required' USING ERRCODE = '22023';
   END IF;
-  SELECT brand_id INTO v_brand FROM public.marketing_campaigns WHERE id = p_campaign_id;
+  SELECT brand_id, name INTO v_brand, v_name FROM public.marketing_campaigns WHERE id = p_campaign_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'campaign_missing' USING ERRCODE = 'P0002';
   END IF;
@@ -2308,7 +2309,9 @@ BEGIN
   VALUES (p_campaign_id, v_admin, btrim(p_reason))
   ON CONFLICT (campaign_id) DO NOTHING;
   INSERT INTO public.brand_email_reputation_events(brand_id, from_state, to_state, mode, metric, metrics, actor, reason)
-  SELECT v_brand, r.state, r.state, 'staff', 'manual', jsonb_build_object('exempt_campaign_id', p_campaign_id),
+  -- #4972: the audit row names the campaign that was let go (Admin reads it as "let <name> go").
+  SELECT v_brand, r.state, r.state, 'staff', 'manual',
+         jsonb_build_object('exempt_campaign_id', p_campaign_id, 'exempt_campaign_name', v_name),
          v_admin::text, btrim(p_reason)
     FROM public.brand_email_reputation r WHERE r.brand_id = v_brand;
   RETURN jsonb_build_object('campaign_id', p_campaign_id, 'exempt', true);
@@ -2458,9 +2461,12 @@ BEGIN
         'unsubscribe_rate', r.unsubscribe_rate, 'fatigue_rate', r.fatigue_rate,
         'held_at', r.held_at, 'probation_until', r.probation_until, 'evaluated_at', r.evaluated_at,
         'tier', t.tier, 'tier_reason', t.reason, 'shadow_tier', t.shadow_tier,
+        -- #4972: a waiting Blast is parked 'scheduled'; a waiting Message all stays 'sending' with
+        -- email_resume_at set (paced or held). Both are waiting.
         'campaigns_waiting', (SELECT count(*) FROM public.marketing_campaigns c
-                               WHERE c.brand_id = r.brand_id AND c.channel = 'email' AND c.status = 'scheduled'
-                                 AND (c.held_at IS NOT NULL OR c.paced_at IS NOT NULL)))
+                               WHERE c.brand_id = r.brand_id AND c.channel = 'email'
+                                 AND ((c.status = 'scheduled' AND (c.held_at IS NOT NULL OR c.paced_at IS NOT NULL))
+                                      OR (c.status = 'sending' AND c.email_resume_at IS NOT NULL))))
         ORDER BY CASE r.state WHEN 'held' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
                  CASE r.shadow_state WHEN 'held' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
                  GREATEST(r.unsubscribe_rate, r.bounce_rate, r.fatigue_rate) DESC), '[]'::jsonb)
@@ -3600,5 +3606,177 @@ BEGIN
 END $f$;
 REVOKE ALL ON FUNCTION public.biz_marketing_book_quote_candidates(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.biz_marketing_book_quote_candidates(uuid,uuid) TO service_role;
+
+-- #4972 (C): Blast › Overview's "Campaigns" row counts a campaign that sent at least one email
+-- (a paced send still going, or one the host stopped after 100 went), not only status 'sent', so
+-- it never reads "None sent yet" beside "Sent 100". Body is 20280102003872's (applied; never
+-- edited) with that one count changed. Signature and grants unchanged (CREATE OR REPLACE).
+CREATE OR REPLACE FUNCTION public.brand_promotion_overview(p_brand_id uuid,p_listing_kind text DEFAULT NULL,p_listing_id uuid DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=public,pg_temp AS $fn$
+DECLARE
+  v_actor uuid:=auth.uid(); v_kind text; v_id uuid; v_slug text; v_listing jsonb; v_listings jsonb; v_currency text; v_authority jsonb;
+  v_sold bigint; v_tickets bigint; v_clicks bigint; v_spent bigint; v_campaigns jsonb; v_ads jsonb; v_creators jsonb; v_referrals jsonb;
+  v_hired_out constant text[]:=ARRAY['offered','declined','expired','cancelled','resolved_refund'];
+  v_ad_live constant text[]:=ARRAY['live','partially_live'];
+  v_ad_draft constant text[]:=ARRAY['draft','validating','ready_for_funding','funding_pending','funded_held','staff_review_required','staff_approved',
+    'changes_requested','creating_paused_objects','platform_review','scheduled','partially_ready','creation_failed_retryable'];
+BEGIN
+  IF v_actor IS NULL THEN RAISE EXCEPTION 'authentication_required' USING ERRCODE='28000'; END IF;
+  IF p_brand_id IS NULL OR NOT public.biz_is_brand_member_for_read(p_brand_id,v_actor) THEN
+    RAISE EXCEPTION 'permission_denied' USING ERRCODE='42501';
+  END IF;
+
+  IF p_listing_kind IS NOT NULL OR p_listing_id IS NOT NULL THEN
+    v_kind:=lower(btrim(coalesce(p_listing_kind,''))); v_id:=p_listing_id;
+    IF v_kind NOT IN ('event','venue') THEN RETURN jsonb_build_object('ok',false,'error','listing_required','field','listing_kind'); END IF;
+    IF v_id IS NULL THEN RETURN jsonb_build_object('ok',false,'error','listing_required','field','listing_id'); END IF;
+    IF v_kind='event' THEN
+      SELECT jsonb_build_object('kind','event','id',e.id,'title',e.title,
+               'starts_at',(SELECT min(d.start_at) FROM public.event_dates d WHERE d.event_id=e.id)),e.slug
+        INTO v_listing,v_slug
+        FROM public.events e WHERE e.id=v_id AND e.brand_id=p_brand_id AND e.deleted_at IS NULL;
+    ELSE
+      SELECT jsonb_build_object('kind','venue','id',vl.id,'title',vl.name,'starts_at',NULL),vl.slug
+        INTO v_listing,v_slug
+        FROM public.venue_listings vl WHERE vl.id=v_id AND vl.brand_id=p_brand_id;
+    END IF;
+    IF v_listing IS NULL THEN RETURN jsonb_build_object('ok',false,'error','listing_not_found','field','listing_id'); END IF;
+  END IF;
+
+  -- Published listings the host can promote, newest first.
+  SELECT coalesce(jsonb_agg(l.j ORDER BY l.sort_at DESC,l.id),'[]'::jsonb) INTO v_listings FROM (
+    SELECT e.id,coalesce(e.published_at,e.created_at) AS sort_at,
+      jsonb_build_object('kind','event','id',e.id,'title',e.title,'starts_at',(SELECT min(d.start_at) FROM public.event_dates d WHERE d.event_id=e.id)) AS j
+    FROM public.events e
+    WHERE e.brand_id=p_brand_id AND e.deleted_at IS NULL AND e.published_at IS NOT NULL AND e.status IN ('scheduled','live')
+    UNION ALL
+    SELECT vl.id,vl.created_at,jsonb_build_object('kind','venue','id',vl.id,'title',vl.name,'starts_at',NULL)
+    FROM public.venue_listings vl WHERE vl.brand_id=p_brand_id AND vl.claim_status='verified'
+  ) l;
+
+  v_authority:=public.ad_brand_currency_authority(p_brand_id);
+  v_currency:=CASE WHEN (v_authority->>'resolved')::boolean AND coalesce(v_authority->>'currency','') ~ '^[A-Z]{3}$' THEN v_authority->>'currency' END;
+  IF v_currency IS NULL THEN
+    SELECT CASE WHEN upper(btrim(coalesce(b.default_currency::text,''))) ~ '^[A-Z]{3}$' THEN upper(btrim(b.default_currency::text)) END
+      INTO v_currency FROM public.brands b WHERE b.id=p_brand_id;
+  END IF;
+  v_currency:=coalesce(v_currency,'USD');
+
+  -- Attributed sales.
+  WITH att AS (
+    SELECT a.order_kind,a.order_id,a.eligible_minor,
+      CASE WHEN a.order_kind='ticket' THEN o.event_id END AS event_id,
+      CASE WHEN a.order_kind='venue_order' THEN vo.venue_id END AS venue_id,
+      upper(btrim(coalesce(o.currency::text,vo.currency,''))) AS currency,
+      coalesce(o.payment_status,vo.payment_status) AS payment_status
+    FROM public.order_attributions a
+    LEFT JOIN public.orders o ON a.order_kind='ticket' AND o.id=a.order_id
+    LEFT JOIN public.venue_orders vo ON a.order_kind='venue_order' AND vo.id=a.order_id
+    WHERE a.brand_id=p_brand_id AND a.rejected_reason IS NULL AND a.source<>'none'
+  ), scoped AS (
+    SELECT * FROM att
+    WHERE coalesce(payment_status,'paid') NOT IN ('refunded','cancelled','failed')
+      AND (v_kind IS NULL OR (v_kind='event' AND event_id=v_id) OR (v_kind='venue' AND venue_id=v_id))
+  )
+  SELECT coalesce(sum(eligible_minor) FILTER (WHERE currency=v_currency),0),
+    coalesce((SELECT count(*) FROM public.tickets t WHERE t.order_id IN (SELECT s.order_id FROM scoped s WHERE s.order_kind='ticket')
+      AND t.status IN ('valid','used','transferred')),0)
+  INTO v_sold,v_tickets FROM scoped;
+
+  SELECT count(*) INTO v_clicks FROM public.attribution_touches t
+   WHERE t.brand_id=p_brand_id AND (v_kind IS NULL OR (t.listing_kind=v_kind AND t.listing_id=v_id));
+
+  -- Spend: creator fees (captured charges and top-ups, net of refunds).
+  SELECT coalesce(sum(m.amount),0) INTO v_spent FROM (
+    SELECT h.amount_minor-h.refunded_minor AS amount
+    FROM public.gig_contracts c JOIN public.gigs g ON g.id=c.gig_id
+    JOIN public.gig_holds h ON h.contract_id=c.id AND h.status IN ('captured','released','partially_refunded')
+    WHERE c.brand_id=p_brand_id AND upper(h.currency)=v_currency
+      AND (v_kind IS NULL OR (g.listing_kind=v_kind AND g.listing_id=v_id))
+    UNION ALL
+    SELECT a.amount_minor-a.refunded_minor
+    FROM public.gig_contracts c JOIN public.gigs g ON g.id=c.gig_id
+    JOIN public.gig_hold_adjustments a ON a.contract_id=c.id AND a.kind='topup' AND a.status IN ('captured','released','partially_refunded')
+    WHERE c.brand_id=p_brand_id AND upper(a.currency)=v_currency
+      AND (v_kind IS NULL OR (g.listing_kind=v_kind AND g.listing_id=v_id))
+    UNION ALL
+    -- Referral rewards owed or paid on this brand's orders.
+    SELECT greatest(s.gross_minor-s.reversed_minor,0)
+    FROM public.payee_shares s
+    LEFT JOIN public.orders o ON s.order_kind='ticket' AND o.id=s.order_id
+    LEFT JOIN public.venue_orders vo ON s.order_kind='venue_order' AND vo.id=s.order_id
+    WHERE s.brand_id=p_brand_id AND s.payee_kind='referral' AND s.status NOT IN ('reversed','unclaimed_expired') AND upper(s.currency)=v_currency
+      AND (v_kind IS NULL OR (v_kind='event' AND o.event_id=v_id) OR (v_kind='venue' AND vo.venue_id=v_id))
+    UNION ALL
+    -- Ad spend synced from the ad platforms.
+    SELECT sd.spend_cents
+    FROM public.ad_campaigns ac JOIN public.ad_spend_daily sd ON sd.campaign_id=ac.id
+    WHERE ac.brand_id=p_brand_id AND upper(coalesce(sd.currency,''))=v_currency
+      AND (v_kind IS NULL OR (v_kind='event' AND ac.dest_event_id=v_id) OR (v_kind='venue' AND ac.dest_venue_id=v_id))
+  ) m;
+
+  -- Campaigns: a listing is in a campaign when the message embeds it
+  -- (the {{event:<id>}} card carries the listing id).
+  -- #4972: a campaign that sent at least one email counts as sent: a finished send, and a paced
+  -- send still going (or one the host stopped part-way) that reached people (recipient_count, the
+  -- finalize's count of rows the provider took). Same rule as the Overview headline.
+  SELECT jsonb_build_object(
+      'sent',count(*) FILTER (WHERE mc.status='sent'
+                                 OR (mc.status IN ('sending','scheduled','cancelled') AND COALESCE(mc.recipient_count,0)>0)),
+      'last_sent_at',max(COALESCE(mc.sent_at,mc.stopped_at,mc.updated_at)) FILTER (WHERE mc.status='sent'
+                                 OR (mc.status IN ('sending','scheduled','cancelled') AND COALESCE(mc.recipient_count,0)>0)))
+    INTO v_campaigns
+    FROM public.marketing_campaigns mc
+   WHERE mc.brand_id=p_brand_id AND (v_kind IS NULL OR position(v_id::text IN mc.channel_payload::text)>0);
+
+  -- Ads: the host's ad plans; a listing plan's destination ends in its slug.
+  SELECT jsonb_build_object(
+      'live',count(*) FILTER (WHERE ap.state=ANY(v_ad_live)),
+      'draft',count(*) FILTER (WHERE ap.state=ANY(v_ad_draft)),
+      'needs_setup',NOT coalesce((v_authority->>'resolved')::boolean,false)
+        OR EXISTS(SELECT 1 FROM public.ad_credit_wallets w WHERE w.brand_id=p_brand_id
+                  AND (w.currency_status<>'aligned' OR w.currency IS DISTINCT FROM v_authority->>'currency')))
+    INTO v_ads
+    FROM public.ad_plans ap
+   WHERE ap.owner_kind='host' AND ap.brand_id=p_brand_id
+     AND (v_kind IS NULL OR (v_slug IS NOT NULL AND split_part(ap.destination_key,':',3)=v_slug
+          AND split_part(ap.destination_key,':',1)=ANY(CASE WHEN v_kind='event' THEN ARRAY['event','rsvp','trip','experience'] ELSE ARRAY['venue','reservation'] END)));
+
+  SELECT jsonb_build_object(
+      'gigs_live',(SELECT count(*) FROM public.gigs g WHERE g.brand_id=p_brand_id AND g.status='open'
+         AND (v_kind IS NULL OR (g.listing_kind=v_kind AND g.listing_id=v_id))),
+      'interested',(SELECT count(*) FROM public.gig_interest i JOIN public.gigs g ON g.id=i.gig_id
+         WHERE g.brand_id=p_brand_id AND i.status IN ('sent','shortlisted') AND g.status='open'
+           AND NOT public.issue_3872_creator_hired_on_gig(g.id,i.creator_account_id)
+           AND (v_kind IS NULL OR (g.listing_kind=v_kind AND g.listing_id=v_id))),
+      'hired',(SELECT count(*) FROM public.gig_contracts c JOIN public.gigs g ON g.id=c.gig_id
+         WHERE c.brand_id=p_brand_id AND NOT (c.state=ANY(v_hired_out))
+           AND (v_kind IS NULL OR (g.listing_kind=v_kind AND g.listing_id=v_id))),
+      'paid',(SELECT count(*) FROM public.gig_contracts c JOIN public.gigs g ON g.id=c.gig_id
+         WHERE c.brand_id=p_brand_id AND public.issue_3872_contract_money_state(c.id)='paid'
+           AND (v_kind IS NULL OR (g.listing_kind=v_kind AND g.listing_id=v_id)))
+    ) INTO v_creators;
+
+  WITH live_offers AS (
+    SELECT ro.id FROM public.referral_offers ro
+     WHERE ro.brand_id=p_brand_id AND ro.status='active' AND ro.deleted_at IS NULL
+       AND ro.starts_at<=now() AND (ro.ends_at IS NULL OR ro.ends_at>now())
+       AND (v_kind IS NULL OR ro.scope_kind='brand'
+            OR EXISTS(SELECT 1 FROM public.referral_offer_listings rl WHERE rl.offer_id=ro.id AND rl.listing_kind=v_kind AND rl.listing_id=v_id))
+  )
+  SELECT jsonb_build_object(
+      'offers_live',(SELECT count(*) FROM live_offers),
+      'promoters',(SELECT count(DISTINCT coalesce(m.user_id::text,m.email_norm,m.id::text)) FROM public.referral_members m
+         WHERE m.offer_id IN (SELECT id FROM live_offers) AND m.role='promoter' AND m.status='active'))
+    INTO v_referrals;
+
+  RETURN jsonb_build_object(
+    'ok',true,'listings',v_listings,'listing',v_listing,'currency',v_currency,
+    'sold_minor',v_sold,'tickets',v_tickets,'clicks',v_clicks,'spent_minor',v_spent,
+    'campaigns',v_campaigns,'ads',v_ads,'creators',v_creators,'referrals',v_referrals);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.brand_promotion_overview(uuid,text,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.brand_promotion_overview(uuid,text,uuid) TO authenticated,service_role;
 
 COMMIT;

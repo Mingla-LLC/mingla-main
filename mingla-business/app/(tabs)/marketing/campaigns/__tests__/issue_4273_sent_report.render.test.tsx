@@ -23,6 +23,8 @@ const mockRouteId = { current: "42730000-0000-4000-8000-0000000000c2" };
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => ({ id: mockRouteId.current }),
+  // #4972 (E): the Campaigns list re-reads on screen focus; the test screen is always focused.
+  useFocusEffect: () => undefined,
 }));
 jest.mock("../../../../../src/services/supabase", () => ({ supabase: {} }));
 // The screen reaches the panes through the composer route's chunk; the test

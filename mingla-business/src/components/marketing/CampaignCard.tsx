@@ -22,9 +22,15 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { color, radius, space, type } from "../../constants/designSystem";
 import { Icon, type IconName } from "../ui/Icon";
 import { campaignFailureCopy } from "../../features/marketing/campaignFailureCopy";
-import { pacingColumnsOf } from "../../services/marketing/emailDeliverabilityService";
+import { pacingColumnsOf, type CampaignPacingColumns } from "../../services/marketing/emailDeliverabilityService";
 import { CampaignSendingMeta } from "./deliverability/CampaignSendingMeta";
-import { CANCELLED_LABEL, STOP_ROW_ACTION, stoppedMeta } from "../../features/marketing/deliverabilityCopy";
+import {
+  SENDING_GRADUALLY_META,
+  cancelledCampaignLabel,
+  STOP_ROW_ACTION,
+  pausedMeta,
+  stoppedMeta,
+} from "../../features/marketing/deliverabilityCopy";
 import {
   LIST_METHOD_LABEL,
   type CampaignListGroup,
@@ -138,6 +144,11 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
     ? group.members.find((row) =>
       row.channel === "email" && row.status === "cancelled" && pacingColumnsOf(row).stoppedAt !== null)
     : undefined;
+  // #4972 — a "Message all" waiting between passes (still sending, next pass time set): its row
+  // says it is going out gradually or paused, never "Sending now…".
+  const waitingMessageAll = group.members.find(
+    (row) => row.channel === "email" && row.status === "sending" && pacingColumnsOf(row).resumeAt !== null,
+  );
   const recipients = single && campaign.recipient_count !== null
     ? ` · ${campaign.recipient_count} recipients`
     : "";
@@ -174,6 +185,13 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
           </Text>
         );
       case "sending":
+        if (waitingMessageAll !== undefined) {
+          return brandHeld || pacingColumnsOf(waitingMessageAll).heldAt !== null ? (
+            <Text style={styles.metaText} testID="campaign-meta-waiting-paused">{pausedMeta(null)}</Text>
+          ) : (
+            <Text style={styles.metaText} testID="campaign-meta-waiting-gradual">{SENDING_GRADUALLY_META}</Text>
+          );
+        }
         return <Text style={styles.metaText}>Sending now…</Text>;
       case "draft":
         return (
@@ -209,7 +227,9 @@ export const CampaignCard: React.FC<CampaignCardProps> = ({
             {stoppedMeta(null, stoppedEmail.recipient_count ?? null)}
           </Text>
         ) : (
-          <Text style={styles.metaText}>{CANCELLED_LABEL}</Text>
+          <Text style={styles.metaText}>
+            {cancelledCampaignLabel(null, (campaign as CampaignPacingColumns).event_started_skipped)}
+          </Text>
         );
     }
   };

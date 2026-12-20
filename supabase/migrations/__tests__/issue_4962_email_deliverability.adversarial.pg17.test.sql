@@ -275,6 +275,11 @@ BEGIN
     'L a manual hold');
   v := pg_temp.as_('staff', $q$SELECT public.admin_exempt_campaign_from_hold_v1('49620000-0000-4000-9100-0000000000c1', 'Venue change notice to every ticket holder')::text$q$);
   PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.campaign_hold_exemptions WHERE campaign_id = '49620000-0000-4000-9100-0000000000c1'), 'L one campaign exempted');
+  -- #4972 (K): the audit row names the campaign that was let go.
+  PERFORM pg_temp.ok((SELECT e.metrics->>'exempt_campaign_name' = 'T4962adv' FROM public.brand_email_reputation_events e
+                       WHERE e.brand_id = '49620000-0000-4000-9100-0000000000b1'
+                         AND e.metrics->>'exempt_campaign_id' = '49620000-0000-4000-9100-0000000000c1'),
+    'L the let-go audit row carries the campaign''s name');
   PERFORM pg_temp.ok(pg_temp.as_('staff', $q$SELECT public.admin_set_brand_sending_tier_v1('49620000-0000-4000-9100-0000000000b2', 'news', 'Moving this brand somewhere odd')::text$q$) LIKE 'ERR:22023%tier_invalid%',
     'L a tier other than campaigns / updates is refused');
   v := pg_temp.as_('staff', $q$SELECT public.admin_set_brand_sending_tier_v1('49620000-0000-4000-9100-0000000000b2', 'updates', 'Grandfathered brand behaving badly, moving')::text$q$);
@@ -288,8 +293,19 @@ BEGIN
   PERFORM pg_temp.ok((v::jsonb) ?& ARRAY['reputation', 'events', 'campaigns', 'tier', 'graduation', 'tier_events'], 'L the drawer has every section');
   PERFORM pg_temp.ok(pg_temp.as_('hostH', $q$SELECT public.admin_email_suppression_lookup_v1('a@t4962adv.test')::text$q$) LIKE 'ERR:42501%',
     'L a host cannot look an address up');
+  -- #4972 (J): Waiting counts a held Blast parked 'scheduled' and a Message all still 'sending' that
+  -- waits on its resume time (paced or held); a Message all that is not waiting is not counted.
+  INSERT INTO public.marketing_audiences (id, account_id, brand_id, name, query_definition) VALUES
+    ('49620000-0000-4000-9100-0000000000d2', '49620000-0000-4000-9100-000000000003', '49620000-0000-4000-9100-0000000000b2', 'T4962adv L', '{"kind":"brand_buyers","brand_id":"49620000-0000-4000-9100-0000000000b2"}');
+  INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, scheduled_for, held_at, paced_at, email_resume_at) VALUES
+    ('49620000-0000-4000-9100-0000000000c7', '49620000-0000-4000-9100-000000000003', '49620000-0000-4000-9100-0000000000b2', '49620000-0000-4000-9100-0000000000d2', 'T4962adv held blast', 'email', '{"kind":"email","subject":"S","body_html":"B"}', 'scheduled', now() - interval '1 minute', now(), NULL, NULL),
+    ('49620000-0000-4000-9100-0000000000c8', '49620000-0000-4000-9100-000000000003', '49620000-0000-4000-9100-0000000000b2', '49620000-0000-4000-9100-0000000000d2', 'T4962adv paced message all', 'email', '{"kind":"email","subject":"S","body_html":"B"}', 'sending', NULL, NULL, now(), now() + interval '1 hour'),
+    ('49620000-0000-4000-9100-0000000000c9', '49620000-0000-4000-9100-000000000003', '49620000-0000-4000-9100-0000000000b2', '49620000-0000-4000-9100-0000000000d2', 'T4962adv running', 'email', '{"kind":"email","subject":"S","body_html":"B"}', 'sending', NULL, NULL, NULL, NULL);
   v := pg_temp.as_('staff', $q$SELECT public.admin_email_health_overview_v1()::text$q$);
   PERFORM pg_temp.ok((v::jsonb) ?& ARRAY['providers', 'brands', 'sending_addresses', 'suppressions', 'alerts_unsent', 'heartbeat'], 'L the overview has every panel');
+  PERFORM pg_temp.ok((SELECT (b->>'campaigns_waiting')::int = 2 FROM jsonb_array_elements((v::jsonb)->'brands') b
+                       WHERE b->>'brand_id' = '49620000-0000-4000-9100-0000000000b2'),
+    'L Waiting counts the held Blast and the waiting Message all, not the one sending now');
 END $l$;
 
 -- ── O: alert outbox ─────────────────────────────────────────────────────────
