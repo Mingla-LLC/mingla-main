@@ -1,8 +1,9 @@
-// #4571 W4 — Demos to link (Admin › Leads, #/inbound; design tab 4). Every
+// #4571 W4, #4847 M60 — Demos to link (Flows › Responses, source Book a call; it was on the retired Leads list). Every
 // booked demo ends up on the right host card: a booking made from a card's own
 // scheduler link links itself; the rest are listed here with Mingla's best
 // guess (the viewer's own call first, then email, phone and venue name) and a
-// person decides: Confirm, Pick another host, Create host card or Not a host.
+// person decides: Confirm, Pick another host, Make a card or Not a host. Make a card opens the booking's response
+// panel at its Grade block (C-2): a card is made only graded, through the server's one maker.
 // Also listed: host cards at Demo booked with no linked demo (moved by hand
 // before the rule) and cards whose demo was cancelled. No email or phone is
 // ever shown (the server never sends one).
@@ -17,8 +18,9 @@ import { RecordPicker } from "../ops/RecordPicker";
 import { localWhen } from "../../lib/opsModel";
 import { errorWords } from "../../lib/crmModel";
 import { buildCrmHash } from "../../lib/crmUrl";
-import { demoCreateRecord, demoInbox, demoLink, demoNotAHost } from "../../services/crmService";
-import { inboxView, reasonWords, wantsDemosToLink } from "./demoLinkModel";
+import { demoInbox, demoLink, demoNotAHost } from "../../services/crmService";
+import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
+import { inboxView, reasonWords, wantsDemosToLink } from "../leads/demoLinkModel";
 
 const HOST_KIND = [{ value: "host", label: "Host" }];
 const BOX = "flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-4";
@@ -60,9 +62,9 @@ function BookingRow({ b, busy, onAct }) {
           <Button key={s.record_id} variant="secondary" size="sm" className="min-h-11" disabled={off} title={reasonWords(s)}
             onClick={() => onAct("confirm", b, s.record_id)}>{s.name}</Button>
         ))}
-        {!first && <Button size="sm" className="min-h-11" disabled={off} onClick={() => onAct("create", b)}>Create host card</Button>}
+        {!first && <Button size="sm" className="min-h-11" disabled={off} onClick={() => onAct("create", b)}>Make a card</Button>}
         <Button variant="ghost" size="sm" className="min-h-11" disabled={off} aria-expanded={picking} onClick={() => setPicking((p) => !p)}>Pick another host</Button>
-        {first && <Button variant="ghost" size="sm" className="min-h-11" disabled={off} onClick={() => onAct("create", b)}>Create host card</Button>}
+        {first && <Button variant="ghost" size="sm" className="min-h-11" disabled={off} onClick={() => onAct("create", b)}>Make a card</Button>}
         <Button variant="ghost" size="sm" className="min-h-11" disabled={off} onClick={() => onAct("not_a_host", b)}>Not a host</Button>
       </div>
       {picking && (
@@ -75,6 +77,7 @@ function BookingRow({ b, busy, onAct }) {
 
 export function DemosToLink() {
   const { addToast } = useToast();
+  const panels = useWorkspacePanels();
   const [state, setState] = useState({ status: "loading", data: null, error: null });
   const [busy, setBusy] = useState("");
   const gen = useRef(0);
@@ -98,16 +101,16 @@ export function DemosToLink() {
   useEffect(() => { void load(); }, [load]);
 
   const act = useCallback(async (what, b, recordId) => {
+    if (what === "create") {
+      // C-2: the booking's response panel, where it is graded first; the server makes the card.
+      panels.open({ kind: "response", id: `book_call_leads:${b.booking_id}` });
+      return;
+    }
     setBusy(b.booking_id);
     try {
       if (what === "confirm" || what === "pick") {
         const res = await demoLink(b.booking_id, recordId, what === "pick" ? "picked" : "confirmed_suggestion");
         addToast({ variant: "success", title: `Linked to ${res?.record?.name || "the card"}. It can move to Demo booked now.` });
-      } else if (what === "create") {
-        const res = await demoCreateRecord(b.booking_id);
-        addToast({ variant: "success", title: res?.status === "linked_existing"
-          ? `${res?.record?.name || "That host"} already had a card, so the demo is linked there.`
-          : `Made a host card for ${res?.record?.name || "them"} and linked the demo.` });
       } else {
         await demoNotAHost(b.booking_id);
         addToast({ variant: "success", title: "Marked as not a host. It is off this list." });
@@ -118,7 +121,7 @@ export function DemosToLink() {
     } finally {
       setBusy("");
     }
-  }, [addToast, load]);
+  }, [addToast, load, panels]);
 
   if (state.status === "loading") {
     return <section aria-label="Demos to link" className={BOX}><Skeleton className="h-6 w-48" /><Skeleton className="h-16 w-full" /></section>;

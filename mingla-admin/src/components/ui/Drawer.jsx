@@ -1,6 +1,7 @@
 import { useContext, useEffect, useId, useRef } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { PanelSlotContext } from "./PanelStack";
+import { ListNavContext, ListNavStrip } from "./ListNavStrip";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -195,14 +196,18 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
           </button>
         </div>
         )}
+        {/* #4847 M60: the one Previous / Next strip, when this panel was opened from a list. */}
+        <ListNavStrip />
         {/* A drawer opened from inside a panel is an ordinary drawer again. */}
         <PanelSlotContext.Provider value={null}>
+          <ListNavContext.Provider value={null}>
           <div className={bare ? "relative flex min-h-0 flex-1 flex-col overflow-hidden" : "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
           {footer && (
             <div ref={footerRef} className="shrink-0 border-t border-[var(--gray-200)] px-4 py-3 sm:px-5">
               {footer}
             </div>
           )}
+          </ListNavContext.Provider>
         </PanelSlotContext.Provider>
       </aside>
     );
@@ -256,12 +261,15 @@ export function Drawer({ open, onClose, title, header, footer, suspended = false
           </button>
         </div>
         )}
+        <ListNavStrip />
+        <ListNavContext.Provider value={null}>
         <div className={bare ? "relative flex min-h-0 flex-1 flex-col overflow-hidden" : "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-5"}>{children}</div>
         {footer && (
           <div ref={footerRef} className="shrink-0 border-t border-[var(--gray-200)] px-4 py-3 sm:px-5">
             {footer}
           </div>
         )}
+        </ListNavContext.Provider>
       </aside>
     </div>
   );

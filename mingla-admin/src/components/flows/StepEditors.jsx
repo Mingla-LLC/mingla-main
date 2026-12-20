@@ -11,7 +11,7 @@ import { Button } from "../ui/Button";
 import { Input, Select } from "../ui/Input";
 import { LimitedText, Panel, ToggleRow } from "../forms/formsUi";
 import {
-  detailKeys, toggleDetailField, movedFormFields, CONDITION_KINDS, HANDOFF_TARGETS, ROUTE_ACTIONS, addAction, addPath, movePath, patchPath, removePath, routePaths, stepLabel,
+  CARD_CHOICES, defaultCard, detailKeys, toggleDetailField, movedFormFields, CONDITION_KINDS, HANDOFF_TARGETS, ROUTE_ACTIONS, addAction, addPath, movePath, patchPath, removePath, routePaths, stepLabel,
 } from "../../lib/flowsModel";
 
 const FIELD_CHOICES = [
@@ -75,8 +75,13 @@ export function DetailsEditor({ step, onPatch, canEdit, audience }) {
           <ToggleRow title="Contact first" hint="WhatsApp and email come before any question." checked={step.contact_first !== false} onChange={(v) => onPatch({ contact_first: v })} disabled={!canEdit} />
           <ToggleRow title="Prefill from a link" hint="A person who arrives from an outreach link sees their details masked, with Not you?" checked={step.prefill !== false} onChange={(v) => onPatch({ prefill: v })} disabled={!canEdit} />
           <ToggleRow title="Save as they type" hint="Keeps what they have given if they leave. They show under Unfinished." checked={step.save_as_you_type !== false} onChange={(v) => onPatch({ save_as_you_type: v })} disabled={!canEdit} />
-          <ToggleRow title="Make or match a card" hint="Finds their card by WhatsApp or email first, otherwise makes one at New lead." checked={step.make_or_match_card !== false} onChange={(v) => onPatch({ make_or_match_card: v })} disabled={!canEdit} />
         </div>
+      </Panel>
+      {/* #4847 M60: the only card setting. The old "Make or match a card" switch was read by nothing (a dead tap). */}
+      <Panel title="Cards">
+        <Select label="Cards" value={audience === "local" ? "none" : (step.card || defaultCard(audience))} disabled={!canEdit || audience === "local"}
+          data-cards-select="" onChange={(e) => onPatch({ card: e.target.value, make_or_match_card: undefined })} options={CARD_CHOICES}
+          helper="Cards are made only when the lead is fully graded. Links by WhatsApp, email or handle first. Never by name." />
       </Panel>
       <Panel title="Lead label">
         <Select label="Label on the lead" value={step.lead_label || ""} disabled={!canEdit} onChange={(e) => onPatch({ lead_label: e.target.value || null })}

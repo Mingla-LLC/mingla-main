@@ -200,10 +200,21 @@ export function nextStepId(draft, type) {
   return `${base}_${n}`;
 }
 
+/** #4847 M60: About you's "Cards" choices. Cards are made only fully graded, and link by WhatsApp, email or handle first. */
+export const CARD_CHOICES = Object.freeze([
+  { value: "hosts", label: "Make a Hosts card" },
+  { value: "creators", label: "Make a Creators card" },
+  { value: "none", label: "Keep the response only" },
+]);
+export function defaultCard(audience) {
+  return audience === "creator" ? "creators" : audience === "local" ? "none" : "hosts";
+}
+
 export function blankStep(draft, type) {
   const id = nextStepId(draft, type);
   switch (type) {
-    case "details": return { id, type, fields: normalizeDetailFields(["name", "whatsapp", "email"]), contact_first: true, prefill: true, save_as_you_type: true, make_or_match_card: true, lead_label: null };
+    // #4847 M60: the only card setting is "Cards" (hosts | creators | none); a Locals flow keeps none.
+    case "details": return { id, type, fields: normalizeDetailFields(["name", "whatsapp", "email"]), contact_first: true, prefill: true, save_as_you_type: true, card: defaultCard(draft?.audience), lead_label: null };
     case "questions": return { id, type, mode: "graded", question_set_id: null, question_set_version: null, one_per_screen: true, show_score: false };
     case "route": return { id, type, paths: [{ id: "path_otherwise", otherwise: true, next: null, actions: [] }] };
     case "booking": return { id, type, calendar_key: null, carry_over: { name: true, phone: true, email: true, answers: true } };
@@ -419,9 +430,39 @@ export const RESPONSE_STATUS = Object.freeze([
   { id: "all", label: "All" },
   { id: "finished", label: "Finished" },
   { id: "unfinished", label: "Unfinished" },
-  { id: "no_card", label: "No card yet" },
+  { id: "needs_grading", label: "Needs grading" },
+  { id: "two_match", label: "Two cards match" },
   { id: "phone_only", label: "Phone only" },
 ]);
+/** #4847 M60: the doors that are not flows (Flows › Responses' Source filter). */
+export const RESPONSE_DOORS = Object.freeze([
+  { value: "free_tools", label: "Free tools" },
+  { value: "book_call", label: "Book a call" },
+  { value: "explorer_app", label: "Explorer app sign-ups" },
+  { value: "creator_program", label: "Creator Programme" },
+]);
+const DOOR_KEYS = new Set(RESPONSE_DOORS.map((d) => d.value));
+/** #4847 M60: what a response's Card column says. */
+export function cardWord(r) {
+  const state = r?.card_state || (r?.crm_record_id ? "on_card" : null);
+  if (state === "on_card") return r?.card?.name || "On a card";
+  if (state === "needs_grading") return "Needs grading";
+  if (state === "two_match") return "Two cards match";
+  if (state === "test") return "Test";
+  if (state === "no_details") return "No details";
+  return "Response only";
+}
+/** #4847 M60: the panel id of a response: "<source>:<id>" (an old plain id still opens). */
+export function responsePanelId(r) {
+  const id = String(r?.response_id || r?.id || "");
+  return r?.source ? `${r.source}:${id}` : id;
+}
+/** "<source>:<id>" or "<id>" -> { source, id }. */
+export function parseResponsePanelId(value) {
+  const v = String(value || "");
+  const at = v.lastIndexOf(":");
+  return at > 0 ? { source: v.slice(0, at), id: v.slice(at + 1) } : { source: null, id: v };
+}
 // #4847 retest P2-A: a response that stopped partway reads "Unfinished", the word of its filter chip.
 export const RESPONSE_STATE_WORDS = Object.freeze({ finished: "Finished", in_progress: "Still going", stopped: "Unfinished", expired: "Unfinished" });
 
@@ -440,16 +481,20 @@ export function partwayResponses(rows) {
 
 export function responseFiltersFromParams(params) {
   const q = params instanceof URLSearchParams ? params : new URLSearchParams(params || "");
-  const status = RESPONSE_STATUS.some((s) => s.id === q.get("status")) ? q.get("status") : "all";
+  // #4847 M60: the old "No card yet" chip reads Needs grading.
+  const raw = q.get("status") === "no_card" ? "needs_grading" : q.get("status");
+  const status = RESPONSE_STATUS.some((s) => s.id === raw) ? raw : "all";
   const grade = ["A", "B", "C"].includes(q.get("grade")) ? q.get("grade") : "";
-  return { status, flow: q.get("flow") || "", grade, entry: q.get("entry") || "", from: q.get("from") || "", to: q.get("to") || "" };
+  const src = q.get("source") || q.get("flow") || "";
+  const source = DOOR_KEYS.has(src) || new RegExp(`^${UUID}$`, "i").test(src) ? src : "";
+  return { status, source, flow: source, grade, entry: q.get("entry") || "", from: q.get("from") || "", to: q.get("to") || "", focus: q.get("focus") || "" };
 }
 
 /** The p_filters the RPC takes. Empty values are left out. */
 export function responsesQuery(f) {
   const out = {};
   if (f.status && f.status !== "all") out.status = f.status;
-  if (f.flow) out.form_id = f.flow;
+  if (f.source || f.flow) out.source = f.source || f.flow;
   if (f.grade) out.grade = f.grade;
   if (f.entry) out.entry_point = f.entry;
   if (f.from) out.from = f.from;
@@ -460,7 +505,7 @@ export function responsesQuery(f) {
 export function responsesParams(f) {
   const q = {};
   if (f.status && f.status !== "all") q.status = f.status;
-  if (f.flow) q.flow = f.flow;
+  if (f.source || f.flow) q.source = f.source || f.flow;
   if (f.grade) q.grade = f.grade;
   if (f.entry) q.entry = f.entry;
   if (f.from) q.from = f.from;
@@ -731,7 +776,8 @@ export function workLinkRedirectHash(hash) {
     if (!existing.includes(value)) existing.push(value);
     out.set("panels", existing.join(","));
   } else {
-    out.set("filter", "needs_linking");
+    // #4847 M60: Demos to link lives on Flows › Responses (the Leads list is retired).
+    return "#/flows?tab=responses&source=book_call&focus=demos-to-link";
   }
   return `#/work-board?${out.toString()}`;
 }
