@@ -4,7 +4,7 @@
 -- inactive jobs, and each cron HTTP call's response is attributed to its job.
 -- Runs after the full chain; BEGIN ... ROLLBACK.
 --
--- MINGLA-INVARIANT: I-4943-B1-CRON-REGISTRY | issue #4943 | every cron.job name is in public.ops_cron_registry with the same schedule and active flag, and every live registry row has its job (issue_4943_cron_registry_drift() is empty); on a stack without Vault rows only the pinned Vault-gated jobs may be absent.
+-- MINGLA-INVARIANT: I-4943-B1-CRON-REGISTRY | issue #4943 | every cron.job name is in public.ops_cron_registry with the same schedule and on/off state, and every registry row marked live has its job (issue_4943_cron_registry_drift() is empty); on a stack without Vault rows only the pinned Vault-gated jobs may be absent.
 -- MINGLA-INVARIANT: I-4943-B1-CRON-ADOPTED | issue #4943 | the 11 jobs adopted from production (8 legacy, gig timers, Gmail backfill and renew) exist after a rebuild from migrations with production's schedule and byte-identical command (md5 read from production 2026-12-20).
 -- MINGLA-INVARIANT: I-4943-B1-REMINDERS-OFF | issue #4943 | notify-calendar-reminder-hourly is gone; notify-calendar-reminder-tomorrow/today/feedback exist INACTIVE and send reminderType tomorrow/today/feedback.
 -- MINGLA-INVARIANT: I-4943-B1-RESPONSE-ATTRIBUTED | issue #4943 | every net.http_request_queue insert made from a pg_cron session is recorded with its backend pid (other sessions are not recorded); issue_4943_cron_response_health attributes it to the cron run on that pid and counts >=400 / timeout responses in a trailing streak; recording never blocks the request and waits at most 100 ms for a lock.
