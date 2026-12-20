@@ -3028,6 +3028,23 @@ BEGIN
                             'attached', v_attached, 'failed', v_failed, 'deleted', v_deleted);
 END;
 $function$;
+-- ops_plan_tools (#4794 phase 1, latest): a Work plan step names a connector tool or person. #4847 M60 takes out
+-- list_beta_leads with the tool (the beta programme is retired); the rest is unchanged.
+CREATE OR REPLACE FUNCTION public.ops_plan_tools()
+ RETURNS text[]
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$ SELECT ARRAY[
+  'get_started','my_day','find_records','get_record','check_names','find_mingla_link','check_contactable',
+  'team_summary','add_records','upsert_record','update_records','move_stage','set_owners',
+  'log_activity','record_reply',
+  'list_content','add_content','update_content','assign_content','comment_content','move_content',
+  'log_emails',
+  'read_log','claim','release','plan_work','add_work','start_work','update_work','close_work','push_back',
+  'list_work','my_work','list_calendar','runway_report','set_expected_event',
+  'person']::text[] $function$;
+
 -- team_agent_call: copied from its latest body; #4847 M60 retires the list_beta_leads tool (the beta programme is retired).
 CREATE OR REPLACE FUNCTION public.team_agent_call(p_key_hash text, p_tool text, p_args jsonb, p_client text)
  RETURNS jsonb
