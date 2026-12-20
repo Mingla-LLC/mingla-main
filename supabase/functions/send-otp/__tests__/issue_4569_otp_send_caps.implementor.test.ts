@@ -211,13 +211,13 @@ Deno.test("C-03 a NANP number outside US/CA never passes as US", () => {
 
 // ── The edge path ──────────────────────────────────────────────────────────
 
-Deno.test("E-01 the 7th code in 24 h is refused 429 'Too many codes today'", async () => {
+Deno.test("E-01 the 7th code in 24 h is refused 429 'Too many attempts today'", async () => {
   const { db, probe, deps } = setup();
   for (let i = 0; i < 6; i++) assertEquals((await send(deps, US)).status, 200, `code ${i + 1}`);
   const seventh = await send(deps, US);
   assertEquals(seventh.status, 429);
   assertEquals(seventh.body, { error: DAILY_LIMIT_TEXT, code: "rate_limited" });
-  assertEquals(DAILY_LIMIT_TEXT, "Too many codes today. Try again tomorrow.");
+  assertEquals(DAILY_LIMIT_TEXT, "Too many attempts today. Try again tomorrow.");
   assertEquals(probe.twilio, 6, "the 7th never reached a provider");
   assertEquals(db.rows.filter((r) => r.outcome === "sent").length, 6);
 });
@@ -385,4 +385,11 @@ Deno.test("E-14 send-otp: already_verified answers before delivery; the provider
   assert(reserve > 0);
   assert(reserve < lib.indexOf("await deps.tryNgOwnCode()"));
   assert(reserve < lib.indexOf("await deps.sendTwilioVerify()"));
+});
+
+Deno.test("E-15 the daily-cap text keeps the substring OnboardingFlow matches to hide the channel options", () => {
+  assert(DAILY_LIMIT_TEXT.includes("Too many attempts"));
+  assert(RATE_LIMITED_TEXT.includes("Too many attempts"));
+  const app = Deno.readTextFileSync(new URL("../../../../app-mobile/src/components/OnboardingFlow.tsx", import.meta.url));
+  assert(app.includes("result.error?.includes('Too many attempts')"));
 });

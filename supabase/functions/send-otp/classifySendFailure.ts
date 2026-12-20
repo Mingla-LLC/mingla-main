@@ -114,5 +114,6 @@ export const CHANNEL_UNAVAILABLE_TEXT =
 //   - a country Mingla does not send codes to is 'invalid_number' (400): final,
 //     never retried, and unlike 'channel_unavailable' it offers no call
 //     fallback that would be refused too.
-export const DAILY_LIMIT_TEXT = 'Too many codes today. Try again tomorrow.'
+// Contains 'Too many attempts' so OnboardingFlow's matcher hides the channel options.
+export const DAILY_LIMIT_TEXT = 'Too many attempts today. Try again tomorrow.'
 export const COUNTRY_BLOCKED_TEXT = "We can't send codes to numbers in this country yet."
