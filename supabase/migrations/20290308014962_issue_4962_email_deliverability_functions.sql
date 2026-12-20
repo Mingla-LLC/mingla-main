@@ -3006,6 +3006,258 @@ GRANT EXECUTE ON FUNCTION public.mkt_ingest_email_event(text, text, text, jsonb)
 
 
 -- ---------------------------------------------------------------------------
+-- 12b. #4972 combined-audience speed. issue_4273_send_verdict ran once per recipient (with
+--      accounts_holding and verified_account_identifiers scanning GoTrue's identities table for
+--      every contact), so a 3,000-person combined audience ran far past the 8 s statement limit.
+--      issue_4972_send_verdicts gives the same verdict for a whole set in one pass; the single-
+--      person function stays for one-row callers. Rules, refusals and reason codes are unchanged
+--      (pg17 suite issue_4972_combined_audience_speed proves it row for row against the old body).
+--      Plus indexes for the exact expressions the per-row helpers still read.
+-- ---------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS marketing_unsubscribes_4972_lower_email_idx
+  ON public.marketing_unsubscribes (lower(contact_email));
+CREATE INDEX IF NOT EXISTS channel_suppressions_4972_lower_contact_idx
+  ON public.channel_suppressions (lower(contact));
+CREATE INDEX IF NOT EXISTS channel_suppressions_4972_contact_idx
+  ON public.channel_suppressions (contact);
+CREATE INDEX IF NOT EXISTS channel_suppressions_4972_user_idx
+  ON public.channel_suppressions (user_id) WHERE user_id IS NOT NULL;
+
+-- issue_4273_send_verdict for a whole recipient set in one pass.
+-- Input p_rows: [{k, address, brand_person_id, user_id, buyer_email}] (the per-row arguments).
+-- Output: one row per input k, verdict 'identity_blocked' | 'contact_match_blocked' | 'send',
+-- exactly what issue_4273_send_verdict(p_actor_id, p_brand_id, p_channel, address,
+-- brand_person_id, user_id, buyer_email) returns for that row.
+CREATE OR REPLACE FUNCTION public.issue_4972_send_verdicts(
+  p_actor_id uuid, p_brand_id uuid, p_channel text, p_rows jsonb)
+RETURNS TABLE(k text, verdict text)
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $fn$
+DECLARE
+  v_idents text;
+  v_id_holders text;
+BEGIN
+  -- verified_account_identifiers, for every account at once (same arms, same filters).
+  v_idents := $i$
+    SELECT v.user_id, 'phone'::text AS kind, v.phone_e164 AS value
+      FROM public.verified_phone_identities v
+     WHERE v.phone_e164 ~ '^\+[1-9][0-9]{1,14}$'
+  $i$;
+  -- issue_4273_accounts_holding's GoTrue arm (verified email identities, blank included).
+  v_id_holders := $h$ SELECT NULL::uuid AS user_id, NULL::text AS v WHERE false $h$;
+  IF to_regclass('auth.identities') IS NOT NULL THEN
+    v_idents := v_idents || $i$
+    UNION
+    SELECT i.user_id, 'email'::text, lower(btrim(i.identity_data->>'email'))
+      FROM auth.identities i
+     WHERE btrim(coalesce(i.identity_data->>'email', '')) <> ''
+       AND (i.provider = 'email' OR lower(coalesce(i.identity_data->>'email_verified', '')) IN ('true', 't'))
+    UNION
+    SELECT i.user_id, 'phone'::text,
+           '+' || regexp_replace(coalesce(i.identity_data->>'phone', u.phone), '[^0-9]', '', 'g')
+      FROM auth.identities i JOIN auth.users u ON u.id = i.user_id
+     WHERE i.provider = 'phone'
+       AND coalesce(i.identity_data->>'phone', u.phone) ~ '^[+]?[1-9][0-9]{1,14}$'
+    $i$;
+    v_id_holders := $h$
+      SELECT i.user_id, lower(btrim(i.identity_data->>'email')) AS v
+        FROM auth.identities i
+       WHERE i.provider = 'email' OR lower(coalesce(i.identity_data->>'email_verified', '')) IN ('true', 't')
+    $h$;
+  END IF;
+
+  RETURN QUERY EXECUTE format($q$
+  WITH inp AS MATERIALIZED (
+    SELECT x->>'k' AS k, x->>'address' AS address,
+           NULLIF(x->>'brand_person_id', '')::uuid AS bpid, NULLIF(x->>'user_id', '')::uuid AS uid,
+           x->>'buyer_email' AS buyer_email
+      FROM jsonb_array_elements(COALESCE($4, '[]'::jsonb)) x
+  ), meth AS MATERIALIZED (
+    SELECT CASE $3 WHEN 'sms' THEN 'phone' ELSE 'email' END AS m
+  ), brand AS MATERIALIZED (
+    SELECT b.account_id FROM public.brands b WHERE b.id = $2
+  ), cat AS MATERIALIZED (
+    -- can_send('marketing_blast'): the category gate and the suppression scope it reads.
+    SELECT (n.key IS NOT NULL AND n.active IS TRUE AND ($3 = ANY(n.default_channels)) IS NOT FALSE) AS ok,
+           CASE WHEN n.is_transactional THEN 'transactional' ELSE 'marketing' END AS scope
+      FROM (SELECT 1) one LEFT JOIN public.notification_categories n ON n.key = 'marketing_blast'
+  ), bo AS MATERIALIZED (
+    SELECT lower(btrim(o.buyer_email)) AS e, o.buyer_user_id, o.buyer_phone_e164 AS ph
+      FROM public.orders o JOIN public.events e ON e.id = o.event_id
+     WHERE e.brand_id = $2 AND o.buyer_email IS NOT NULL
+       AND lower(btrim(o.buyer_email)) IN (SELECT i.buyer_email FROM inp i WHERE i.buyer_email IS NOT NULL)
+  ), known AS MATERIALIZED (
+    SELECT DISTINCT z.k, z.uid FROM (
+      SELECT i.k, i.uid FROM inp i WHERE i.uid IS NOT NULL
+      UNION ALL
+      SELECT i.k, bp.linked_user_id FROM inp i JOIN public.brand_people bp ON bp.id = i.bpid
+       WHERE bp.linked_user_id IS NOT NULL
+      UNION ALL
+      SELECT i.k, o.buyer_user_id FROM inp i JOIN bo o ON o.e = i.buyer_email
+       WHERE o.buyer_user_id IS NOT NULL
+    ) z
+  ), idents AS MATERIALIZED (%1$s
+  ), kidents AS MATERIALIZED (
+    SELECT DISTINCT d.user_id, d.kind, d.value FROM idents d WHERE d.user_id IN (SELECT kn.uid FROM known kn)
+  ), contacts AS MATERIALIZED (
+    -- issue_4273_send_verdict's contact list ("c|v", read back with split_part).
+    SELECT DISTINCT z.k, z.c, split_part(z.v, '|', 1) AS v FROM (
+      SELECT i.k, $3 AS c, i.address AS v FROM inp i
+      UNION ALL
+      SELECT i.k, CASE m.channel WHEN 'phone' THEN 'sms' ELSE 'email' END, m.normalized_value
+        FROM inp i JOIN public.brand_person_contact_methods m
+          ON m.brand_person_id = i.bpid AND m.brand_id = $2
+       WHERE m.record_state = 'active' AND m.channel IN ('phone', 'email')
+      UNION ALL
+      SELECT i.k, 'email', i.buyer_email FROM inp i WHERE i.buyer_email IS NOT NULL
+      UNION ALL
+      SELECT i.k, 'sms', btrim(o.ph) FROM inp i JOIN bo o ON o.e = i.buyer_email
+       WHERE btrim(COALESCE(o.ph, '')) <> ''
+      UNION ALL
+      SELECT kn.k, CASE d.kind WHEN 'phone' THEN 'sms' ELSE 'email' END, d.value
+        FROM known kn JOIN kidents d ON d.user_id = kn.uid WHERE d.kind IN ('phone', 'email')
+    ) z WHERE z.v IS NOT NULL
+  ), email_contacts AS MATERIALIZED (
+    SELECT DISTINCT c.k, lower(btrim(c.v)) AS e FROM contacts c WHERE c.c <> 'sms'
+  ), email_users AS MATERIALIZED (
+    -- issue_4273_accounts_holding's auth.users arm: the account's email is a verified identity.
+    SELECT u.id, u.email::text AS e FROM auth.users u
+     WHERE u.email IN (SELECT ec.e FROM email_contacts ec)
+  ), verified_email_users AS MATERIALIZED (
+    SELECT eu.id, eu.e FROM email_users eu
+     WHERE (eu.id, eu.e) IN (SELECT d.user_id, d.value FROM idents d WHERE d.kind = 'email')
+  ), id_holders AS MATERIALIZED (%2$s
+  ), holders AS MATERIALIZED (
+    -- issue_4273_accounts_holding, plus Book people with the contact.
+    SELECT DISTINCT z.k, z.uid FROM (
+      SELECT c.k, v.user_id AS uid FROM contacts c JOIN public.verified_phone_identities v ON v.phone_e164 = c.v
+       WHERE c.c = 'sms'
+      UNION ALL
+      SELECT ec.k, vu.id FROM email_contacts ec JOIN verified_email_users vu ON vu.e = ec.e
+      UNION ALL
+      SELECT ec.k, h.user_id FROM email_contacts ec JOIN id_holders h ON h.v = ec.e
+      UNION ALL
+      SELECT c.k, bp.linked_user_id FROM contacts c
+        JOIN public.brand_person_contact_methods m ON m.brand_id = $2 AND m.record_state = 'active'
+         AND m.channel = CASE c.c WHEN 'sms' THEN 'phone' ELSE 'email' END AND m.normalized_value = c.v
+        JOIN public.brand_people bp ON bp.id = m.brand_person_id
+    ) z WHERE z.uid IS NOT NULL
+  ), matched AS MATERIALIZED (
+    SELECT h.k, h.uid FROM holders h
+     WHERE NOT EXISTS (SELECT 1 FROM known kn WHERE kn.k = h.k AND kn.uid = h.uid)
+  ), users AS MATERIALIZED (
+    SELECT kn.uid FROM known kn UNION SELECT mt.uid FROM matched mt
+  ), uidents AS MATERIALIZED (
+    SELECT DISTINCT d.user_id, d.kind, d.value FROM idents d WHERE d.user_id IN (SELECT u.uid FROM users u)
+  ), addrs AS MATERIALIZED (
+    SELECT c.v FROM contacts c WHERE c.c = $3
+    UNION
+    SELECT d.value FROM uidents d, meth WHERE d.kind = meth.m AND d.user_id IN (SELECT mt.uid FROM matched mt)
+  ), addr_bad AS MATERIALIZED (
+    -- issue_4273_address_denied, the parts that read the address (and can_send's category gate).
+    SELECT a.v FROM addrs a, cat
+     WHERE NOT cat.ok
+        OR EXISTS (SELECT 1 FROM public.marketing_unsubscribes u
+                    WHERE u.channel IN ($3, 'all')
+                      AND (($3 = 'email' AND lower(u.contact_email) = lower(a.v))
+                           OR ($3 = 'sms' AND u.contact_phone = a.v))
+                      AND (u.scope = 'global' OR (u.scope = 'brand' AND u.brand_id = $2)
+                           OR (u.scope = 'account' AND u.account_id = (SELECT b.account_id FROM brand b))))
+        OR EXISTS (SELECT 1 FROM public.channel_suppressions s
+                    WHERE s.channel = $3 AND s.scope IN ('marketing', 'all') AND lower(s.contact) = lower(a.v))
+        OR ($3 IN ('email', 'sms') AND EXISTS (
+              SELECT 1 FROM public.channel_suppressions s
+               WHERE s.channel = $3 AND s.scope IN (cat.scope, 'all')
+                 AND (s.contact = lower(a.v) OR s.contact = a.v)))
+  ), user_bad AS MATERIALIZED (
+    -- issue_4273_address_denied, the parts that read the account (suppression, can_send).
+    SELECT u.uid FROM users u, cat
+     WHERE EXISTS (SELECT 1 FROM public.channel_suppressions s
+                    WHERE s.channel = $3 AND s.scope IN ('marketing', 'all') AND s.user_id = u.uid)
+        OR EXISTS (SELECT 1 FROM public.notification_channel_prefs p
+                    WHERE p.user_id = u.uid AND p.category_key = 'marketing_blast' AND p.channel = $3
+                      AND p.enabled = false)
+        OR ($3 IN ('email', 'sms') AND EXISTS (
+              SELECT 1 FROM public.channel_suppressions s
+               WHERE s.channel = $3 AND s.scope IN (cat.scope, 'all') AND s.user_id = u.uid))
+  ), first_ident AS MATERIALIZED (
+    SELECT d.user_id, min(d.value) AS v FROM uidents d, meth WHERE d.kind = meth.m GROUP BY d.user_id
+  ), fg_bad AS MATERIALIZED (
+    -- issue_4273_follow_gate_ok is false: follows this brand and biz_brand_follow_channel_ok is false.
+    SELECT bf.user_id AS uid FROM public.brand_follows bf
+     WHERE bf.brand_id = $2 AND bf.user_id IN (SELECT u.uid FROM users u)
+       AND ($3 IS NULL OR $3 NOT IN ('push', 'email', 'sms')
+         OR (bf.muted_until IS NOT NULL AND bf.muted_until > now())
+         OR EXISTS (SELECT 1 FROM public.brand_follow_channel_prefs p
+                     WHERE p.user_id = bf.user_id AND p.brand_id = $2 AND p.channel = $3
+                       AND p.enabled IS NOT TRUE)
+         OR ($3 IN ('email', 'sms') AND EXISTS (
+               SELECT 1 FROM first_ident fi JOIN public.marketing_unsubscribes u
+                 ON u.channel IN ($3, 'all')
+                AND (($3 = 'email' AND lower(u.contact_email) = lower(fi.v))
+                     OR ($3 = 'sms' AND u.contact_phone = fi.v))
+                AND (u.scope = 'global' OR (u.scope = 'brand' AND u.brand_id = $2)
+                     OR (u.scope = 'account' AND u.account_id = (SELECT b.account_id FROM brand b)))
+               WHERE fi.user_id = bf.user_id)))
+  ), blocked AS MATERIALIZED (
+    SELECT DISTINCT CASE WHEN b.blocker_id = $1 THEN b.blocked_id ELSE b.blocker_id END AS uid
+      FROM public.blocked_users b WHERE b.blocker_id = $1 OR b.blocked_id = $1
+  ), refused_user AS MATERIALIZED (
+    SELECT b.uid FROM blocked b UNION SELECT f.uid FROM fg_bad f
+  ), method_contact AS MATERIALIZED (
+    SELECT DISTINCT c.k FROM contacts c WHERE c.c = $3
+  ), identity_blocked AS MATERIALIZED (
+    -- Known identities refused (blocked, follow gate, account), the Book row withheld or
+    -- suppressed, or one of the contacts on this method denied.
+    SELECT kn.k FROM known kn JOIN refused_user r ON r.uid = kn.uid
+    UNION
+    SELECT i.k FROM inp i JOIN public.brand_person_contact_methods m
+        ON m.brand_person_id = i.bpid AND m.brand_id = $2 AND m.record_state = 'active'
+       AND m.marketing_consent_state = 'withheld'
+      JOIN meth ON m.channel = meth.m
+    UNION
+    SELECT i.k FROM inp i JOIN public.brand_person_channel_suppressions s
+        ON s.brand_person_id = i.bpid AND s.channel = $3 AND s.lifted_at IS NULL AND s.scope IN ('marketing', 'all')
+    UNION
+    SELECT c.k FROM contacts c JOIN addr_bad a ON a.v = c.v WHERE c.c = $3
+    UNION
+    SELECT kn.k FROM known kn JOIN user_bad ub ON ub.uid = kn.uid JOIN method_contact mc ON mc.k = kn.k
+  ), method_holders AS MATERIALIZED (
+    SELECT DISTINCT d.user_id FROM uidents d, meth WHERE d.kind = meth.m
+  ), bad_book AS MATERIALIZED (
+    SELECT DISTINCT m.normalized_value AS v FROM public.brand_person_contact_methods m, meth
+     WHERE m.brand_id = $2 AND m.channel = meth.m AND m.record_state = 'active'
+       AND m.normalized_value IN (SELECT i.address FROM inp i)
+       AND (m.marketing_consent_state = 'withheld' OR EXISTS (
+         SELECT 1 FROM public.brand_person_channel_suppressions s
+          WHERE s.brand_person_id = m.brand_person_id AND s.channel = $3
+            AND s.lifted_at IS NULL AND s.scope IN ('marketing', 'all')))
+  ), match_blocked AS MATERIALIZED (
+    -- Another account holding one of the contacts is refused, or the address is withheld or
+    -- suppressed on any Book row of this brand.
+    SELECT mt.k FROM matched mt JOIN refused_user r ON r.uid = mt.uid
+    UNION
+    SELECT mt.k FROM matched mt JOIN uidents d ON d.user_id = mt.uid JOIN meth ON d.kind = meth.m
+      JOIN addr_bad a ON a.v = d.value
+    UNION
+    SELECT mt.k FROM matched mt JOIN user_bad ub ON ub.uid = mt.uid JOIN method_holders mh ON mh.user_id = mt.uid
+    UNION
+    SELECT i.k FROM inp i JOIN bad_book b ON b.v = i.address
+  )
+  SELECT i.k,
+    CASE WHEN i.k IN (SELECT ib.k FROM identity_blocked ib) THEN 'identity_blocked'
+         WHEN i.k IN (SELECT mb.k FROM match_blocked mb) THEN 'contact_match_blocked'
+         ELSE 'send' END
+    FROM inp i
+  $q$, v_idents, v_id_holders) USING p_actor_id, p_brand_id, p_channel, p_rows;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.issue_4972_send_verdicts(uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4972_send_verdicts(uuid, uuid, text, jsonb) TO service_role;
+
+-- ---------------------------------------------------------------------------
 -- 13. #4972 reach parity with the send's deliverability guard. Bodies are 20290304004962's
 --     (applied; never edited) plus one suppression term each: while suppression_mode is 'on',
 --     an email address the send skips (private.issue_4962_email_suppression_reason, enforced
@@ -3081,21 +3333,26 @@ AS $function$
                AND public.issue_4962_mode('suppression_mode') = 'on') r
       CROSS JOIN LATERAL (SELECT private.issue_4962_email_suppression_reason(r.normalized_contact, p_brand_id, false) AS reason) x
      WHERE x.reason IS NOT NULL
+  ), verdict_set AS MATERIALIZED (
+    -- #4972: the send's own verdict for every recipient the quote would price, in one pass
+    -- (issue_4972_send_verdicts = issue_4273_send_verdict row for row, same arguments).
+    SELECT v.k, v.verdict FROM public.issue_4972_send_verdicts(p_actor_id, p_brand_id, p_channel,
+      (SELECT jsonb_agg(jsonb_build_object('k', r.node, 'address', r.normalized_contact,
+                 'brand_person_id', CASE WHEN r.subject = 'book' THEN r.brand_person_id END,
+                 'user_id', r.user_id,
+                 'buyer_email', CASE WHEN r.subject = 'buyer' THEN r.buyer_email END))
+         FROM recipients r WHERE r.pre_allowed)) v
   ), verdicts AS MATERIALIZED (
     -- #4273 (Seth, 2026-11-06: honest counts over hiding contact-match
     -- refusals): the send's own verdict, with the send's own arguments, for
     -- every recipient the quote would price. Refused reads as an ordinary
     -- suppression; no reason says a contact matched.
     SELECT r.*,
-      r.pre_allowed AND public.issue_4273_send_verdict(
-        p_actor_id, p_brand_id, p_channel, r.normalized_contact,
-        CASE WHEN r.subject = 'book' THEN r.brand_person_id END,
-        r.user_id,
-        CASE WHEN r.subject = 'buyer' THEN r.buyer_email END) = 'send'
+      r.pre_allowed AND vs.verdict IS NOT DISTINCT FROM 'send'
         AND NOT EXISTS (SELECT 1 FROM undeliverable u WHERE u.normalized_contact = r.normalized_contact)
         AS final_allowed,
       (SELECT u.reason FROM undeliverable u WHERE u.normalized_contact = r.normalized_contact) AS undeliverable_reason
-      FROM recipients r
+      FROM recipients r LEFT JOIN verdict_set vs ON vs.k = r.node
   )
   SELECT DISTINCT ON (
     CASE WHEN r.normalized_contact IS NOT NULL
@@ -3133,7 +3390,7 @@ ALTER FUNCTION public.issue_4273_decided_people(uuid, uuid, jsonb, text) OWNER T
 REVOKE ALL ON FUNCTION public.issue_4273_decided_people(uuid, uuid, jsonb, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4273_decided_people(uuid, uuid, jsonb, text) TO service_role;
 COMMENT ON FUNCTION public.issue_4273_decided_people(uuid, uuid, jsonb, text) IS
-  '#4273: one row per recipient for one email or SMS method. Every recipient the quote would price is judged by issue_4273_send_verdict with the send''s own arguments, so the quote never prices a text the send will refuse; a refusal reads as suppressed with no reason (Seth, 2026-11-06: honest counts over hiding contact-match refusals). #4962: consent_reason says ok, withheld (said no to marketing), no_contact or unsubscribed, for the Blast list. #4972: with suppression_mode on, an email address the send''s deliverability guard skips is not allowed and reads undeliverable (a complaint reads unsubscribed).';
+  '#4273: one row per recipient for one email or SMS method. Every recipient the quote would price is judged by issue_4273_send_verdict''s rules with the send''s own arguments (#4972: in one pass, issue_4972_send_verdicts), so the quote never prices a text the send will refuse; a refusal reads as suppressed with no reason (Seth, 2026-11-06: honest counts over hiding contact-match refusals). #4962: consent_reason says ok, withheld (said no to marketing), no_contact or unsubscribed, for the Blast list. #4972: with suppression_mode on, an email address the send''s deliverability guard skips is not allowed and reads undeliverable (a complaint reads unsubscribed).';
 
 
 CREATE OR REPLACE FUNCTION private.issue_4962_send_reasons(p_brand_id uuid, p_actor_id uuid, p_source text)
@@ -3833,5 +4090,226 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION public.brand_promotion_overview(uuid,text,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.brand_promotion_overview(uuid,text,uuid) TO authenticated,service_role;
+
+-- #4972 combined-audience speed: the two send-time resolvers judge their people in one pass
+-- (issue_4972_send_verdicts) instead of one issue_4273_send_verdict call each. Bodies are
+-- 20290301004962's (biz_marketing_combined_send_audience_v1) and 20281205004596's
+-- (biz_marketing_event_send_audience_v1), applied and never edited, with only the verdict step
+-- changed. Signatures, grants and output unchanged (CREATE OR REPLACE).
+CREATE OR REPLACE FUNCTION public.biz_marketing_combined_send_audience_v1(p_campaign_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_temp'
+AS $function$
+DECLARE v_campaign public.marketing_campaigns%ROWTYPE; v_actor uuid; v_execution uuid; v_rows jsonb;
+BEGIN
+  SELECT * INTO v_campaign FROM public.marketing_campaigns WHERE id = p_campaign_id;
+  SELECT e.id, e.actor_id INTO v_execution, v_actor FROM public.marketing_book_send_executions e WHERE e.campaign_id = p_campaign_id;
+  IF v_campaign.id IS NULL OR v_actor IS NULL THEN
+    RAISE EXCEPTION 'book_blast_unconfirmed' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.marketing_combined_send_skips s WHERE s.execution_id = v_execution;
+
+  WITH sealed AS MATERIALIZED (
+    SELECT t.* FROM public.marketing_book_send_targets t
+     WHERE t.execution_id = v_execution AND t.outcome = 'queued'
+  ), circle_live AS MATERIALIZED (
+    -- #4962: one resolve for every sealed friend of a follower in this send.
+    SELECT r.user_id FROM public.issue_1777_resolve_brand_circle_members(
+      v_campaign.brand_id, 'extended',
+      ARRAY(SELECT DISTINCT s.recipient_user_id FROM sealed s
+             WHERE s.ring = 'extended' AND s.recipient_user_id IS NOT NULL)) r
+  ), buyers AS MATERIALIZED (
+    SELECT DISTINCT ON (lower(btrim(o.buyer_email)))
+      encode(extensions.digest(convert_to(lower(btrim(o.buyer_email)), 'UTF8'), 'sha256'), 'hex') AS buyer_key,
+      lower(btrim(o.buyer_email)) AS email, o.buyer_name, o.buyer_user_id,
+      o.event_id, e.title AS event_title
+      FROM public.orders o JOIN public.events e ON e.id = o.event_id
+     WHERE e.brand_id = v_campaign.brand_id AND o.payment_status IN ('paid', 'partial_refund')
+       AND btrim(COALESCE(o.buyer_email, '')) <> ''
+       AND EXISTS (SELECT 1 FROM sealed s WHERE s.buyer_contact_key IS NOT NULL)
+     ORDER BY lower(btrim(o.buyer_email)), o.created_at DESC, o.id
+  ), resolved AS MATERIALIZED (
+    SELECT t.id AS target_id, 0 AS subject_rank, t.brand_person_id::text AS contact_key, p.display_name AS name,
+      a.normalized_contact, NULL::uuid AS event_id, NULL::text AS event_title, 'added'::text AS receive_reason,
+      t.brand_person_id, p.linked_user_id AS user_id, NULL::text AS buyer_email
+      FROM sealed t
+      JOIN public.brand_people p ON p.id = t.brand_person_id
+      LEFT JOIN LATERAL (
+        SELECT c.normalized_contact FROM public.biz_brand_person_authorized_contact_v2(
+          v_campaign.brand_id, t.brand_person_id, t.channel, 'marketing_blast') c
+         WHERE c.contact_method_id = t.contact_method_id AND c.allowed
+           AND t.contact_value_digest = encode(extensions.digest(convert_to(c.normalized_contact, 'UTF8'), 'sha256'), 'hex')
+      ) a ON true
+     WHERE t.brand_person_id IS NOT NULL
+    UNION ALL
+    SELECT t.id, 1, t.recipient_user_id::text, COALESCE(NULLIF(btrim(pr.display_name), ''), NULLIF(btrim(pr.first_name), ''), 'Mingla member'),
+      a.normalized_contact, NULL, NULL,
+      CASE t.ring WHEN 'follower' THEN 'follows' ELSE 'friend_of_follower' END,
+      NULL, t.recipient_user_id, NULL
+      FROM sealed t
+      LEFT JOIN public.profiles pr ON pr.id = t.recipient_user_id AND pr.active IS TRUE AND pr.explorer_deleted_at IS NULL
+      LEFT JOIN LATERAL (
+        SELECT c.normalized_contact FROM public.issue_1778_circle_authorized_contact(
+          v_campaign.brand_id, t.recipient_user_id, t.channel) c
+         WHERE c.allowed AND pr.id IS NOT NULL
+           AND t.contact_value_digest = encode(extensions.digest(convert_to(c.normalized_contact, 'UTF8'), 'sha256'), 'hex')
+           AND public.issue_1995_flags_enabled()
+           AND public.issue_1778_ring_channel_enabled(
+             CASE t.ring WHEN 'follower' THEN 'brand_followers' ELSE 'brand_circle_extended' END, t.channel)
+           AND (
+             (t.ring = 'follower' AND EXISTS (SELECT 1 FROM public.brand_follows bf
+                WHERE bf.brand_id = v_campaign.brand_id AND bf.user_id = t.recipient_user_id))
+             OR (t.ring = 'extended' AND private.issue_3682_extended_reach_live() AND EXISTS (
+               SELECT 1 FROM circle_live cl WHERE cl.user_id = t.recipient_user_id))
+           )
+      ) a ON true
+     WHERE t.recipient_user_id IS NOT NULL
+    UNION ALL
+    -- The sealed phone is the one on the orders whose digest matches, so seal and
+    -- send cannot disagree. If that order is gone, this is a recorded skip.
+    SELECT t.id, 2, t.buyer_contact_key, b.buyer_name, d.normalized_contact, b.event_id, b.event_title, 'bought',
+      NULL, b.buyer_user_id, b.email
+      FROM sealed t
+      LEFT JOIN buyers b ON b.buyer_key = t.buyer_contact_key
+      LEFT JOIN LATERAL (
+        SELECT c.normalized_contact FROM public.issue_4273_buyer_contact_decision(
+          v_campaign.brand_id, b.email,
+          (SELECT btrim(o.buyer_phone_e164) FROM public.orders o JOIN public.events e ON e.id = o.event_id
+            WHERE t.channel = 'sms' AND e.brand_id = v_campaign.brand_id
+              AND o.payment_status IN ('paid', 'partial_refund')
+              AND lower(btrim(o.buyer_email)) = b.email
+              AND btrim(COALESCE(o.buyer_phone_e164, '')) <> ''
+              AND t.contact_value_digest = encode(extensions.digest(convert_to(btrim(o.buyer_phone_e164), 'UTF8'), 'sha256'), 'hex')
+            LIMIT 1),
+          t.channel) c
+         WHERE c.allowed
+           AND t.contact_value_digest = encode(extensions.digest(convert_to(c.normalized_contact, 'UTF8'), 'sha256'), 'hex')
+      ) d ON b.buyer_key IS NOT NULL
+     WHERE t.buyer_contact_key IS NOT NULL
+  ), verdict_set AS MATERIALIZED (
+    -- #4972: issue_4273_send_verdict for every resolved target in one pass (same arguments).
+    SELECT v.k, v.verdict FROM public.issue_4972_send_verdicts(v_actor, v_campaign.brand_id, v_campaign.channel,
+      (SELECT jsonb_agg(jsonb_build_object('k', r.target_id, 'address', r.normalized_contact,
+                 'brand_person_id', r.brand_person_id, 'user_id', r.user_id, 'buyer_email', r.buyer_email))
+         FROM resolved r WHERE r.normalized_contact IS NOT NULL)) v
+  ), judged AS MATERIALIZED (
+    SELECT r.*,
+      CASE WHEN r.normalized_contact IS NULL THEN 'no_longer_eligible'
+        ELSE vs.verdict END AS verdict
+    FROM resolved r LEFT JOIN verdict_set vs ON vs.k = r.target_id::text
+  ), ranked AS MATERIALIZED (
+    SELECT j.*, CASE WHEN j.verdict = 'send' THEN
+        row_number() OVER (PARTITION BY j.verdict, lower(j.normalized_contact) ORDER BY j.subject_rank, j.target_id)
+      END AS address_rank
+    FROM judged j
+  ), recorded AS (
+    INSERT INTO public.marketing_combined_send_skips(execution_id, target_id, reason, host_visible)
+    SELECT v_execution, x.target_id,
+      CASE WHEN x.verdict = 'send' THEN 'address_duplicate' ELSE x.verdict END,
+      x.verdict IN ('no_longer_eligible', 'identity_blocked')
+    FROM ranked x WHERE x.verdict <> 'send' OR x.address_rank > 1
+    RETURNING 1
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'contact_key', x.contact_key,
+    'display_name', COALESCE(NULLIF(btrim(x.name), ''), 'there'),
+    'first_name', COALESCE(NULLIF(split_part(btrim(COALESCE(x.name, '')), ' ', 1), ''), 'there'),
+    'raw_email', CASE WHEN v_campaign.channel = 'email' THEN x.normalized_contact END,
+    'raw_phone', CASE WHEN v_campaign.channel = 'sms' THEN x.normalized_contact END,
+    'order_count', 0, 'total_spend_minor', 0, 'total_spend_currency', 'USD',
+    'last_event_id', x.event_id, 'last_event_name', x.event_title, 'last_purchase_at', NULL,
+    'email_marketing_ok', v_campaign.channel = 'email',
+    'sms_marketing_ok', v_campaign.channel = 'sms',
+    'receive_reason', x.receive_reason
+  ) ORDER BY x.contact_key), '[]'::jsonb) INTO v_rows
+  FROM ranked x WHERE x.verdict = 'send' AND x.address_rank = 1;
+
+  RETURN jsonb_build_object('rows', v_rows, 'brand_id', v_campaign.brand_id, 'reach', jsonb_build_object(
+    'total', jsonb_array_length(v_rows),
+    'reachable_email', CASE WHEN v_campaign.channel = 'email' THEN jsonb_array_length(v_rows) ELSE 0 END,
+    'reachable_sms', CASE WHEN v_campaign.channel = 'sms' THEN jsonb_array_length(v_rows) ELSE 0 END));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.biz_marketing_event_send_audience_v1(p_campaign_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions', 'pg_temp'
+AS $function$
+DECLARE
+  v_campaign public.marketing_campaigns%ROWTYPE; v_definition jsonb; v_event_id uuid;
+  v_event_brand uuid; v_event_title text; v_sources jsonb; v_rows jsonb;
+BEGIN
+  SELECT * INTO v_campaign FROM public.marketing_campaigns WHERE id = p_campaign_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE = 'P0002'; END IF;
+  SELECT a.query_definition INTO v_definition FROM public.marketing_audiences a
+   WHERE a.id = v_campaign.audience_id AND a.deleted_at IS NULL;
+  IF v_definition IS NULL OR v_definition ->> 'kind' IS DISTINCT FROM 'event_buyers'
+     OR COALESCE(v_definition ->> 'event_id', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  v_event_id := (v_definition ->> 'event_id')::uuid;
+  SELECT e.brand_id, e.title INTO v_event_brand, v_event_title FROM public.events e WHERE e.id = v_event_id;
+  IF v_event_brand IS NULL OR v_event_brand IS DISTINCT FROM v_campaign.brand_id THEN
+    RAISE EXCEPTION 'audience_brand_mismatch' USING ERRCODE = '42501';
+  END IF;
+  IF v_campaign.channel NOT IN ('email', 'sms') THEN
+    RAISE EXCEPTION 'book_blast_audience_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  v_sources := jsonb_build_array('event:' || v_event_id::text);
+
+  WITH ids AS MATERIALIZED (
+    SELECT i.* FROM public.issue_4273_combined_identities(v_event_brand, v_sources) i
+  ), decided AS MATERIALIZED (
+    SELECT d.* FROM public.issue_4273_decided_people(v_campaign.account_id, v_event_brand, v_sources, v_campaign.channel) d
+     WHERE d.allowed AND d.normalized_contact IS NOT NULL
+  ), named AS MATERIALIZED (
+    SELECT d.*,
+      (SELECT i.display_name FROM ids i
+        WHERE i.person_key = d.person_key AND i.subject = d.subject
+          AND (i.brand_person_id = d.brand_person_id OR i.buyer_key = d.buyer_key)
+        ORDER BY i.node LIMIT 1) AS name,
+      (SELECT i.buyer_email FROM ids i
+        WHERE d.subject = 'buyer' AND i.buyer_key = d.buyer_key LIMIT 1) AS buyer_email
+    FROM decided d
+  ), numbered AS MATERIALIZED (
+    SELECT n.*, row_number() OVER ()::text AS verdict_key FROM named n
+  ), verdict_set AS MATERIALIZED (
+    -- #4972: issue_4273_send_verdict for every decided person in one pass (same arguments).
+    SELECT v.k, v.verdict FROM public.issue_4972_send_verdicts(v_campaign.account_id, v_event_brand, v_campaign.channel,
+      (SELECT jsonb_agg(jsonb_build_object('k', n.verdict_key, 'address', n.normalized_contact,
+                 'brand_person_id', n.brand_person_id, 'user_id', n.user_id, 'buyer_email', n.buyer_email))
+         FROM numbered n)) v
+  ), judged AS MATERIALIZED (
+    SELECT n.*, vs.verdict FROM numbered n LEFT JOIN verdict_set vs ON vs.k = n.verdict_key
+  ), sendable AS MATERIALIZED (
+    SELECT DISTINCT ON (lower(j.normalized_contact)) j.*
+      FROM judged j WHERE j.verdict = 'send'
+     ORDER BY lower(j.normalized_contact), CASE j.subject WHEN 'book' THEN 0 ELSE 1 END, j.person_key
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'contact_key', COALESCE(s.brand_person_id::text, s.buyer_key, s.person_key),
+    'display_name', COALESCE(NULLIF(btrim(s.name), ''), 'there'),
+    'first_name', COALESCE(NULLIF(split_part(btrim(COALESCE(s.name, '')), ' ', 1), ''), 'there'),
+    'raw_email', CASE WHEN v_campaign.channel = 'email' THEN s.normalized_contact END,
+    'raw_phone', CASE WHEN v_campaign.channel = 'sms' THEN s.normalized_contact END,
+    'order_count', 0, 'total_spend_minor', 0, 'total_spend_currency', 'USD',
+    'last_event_id', v_event_id, 'last_event_name', v_event_title, 'last_purchase_at', NULL,
+    'email_marketing_ok', v_campaign.channel = 'email',
+    'sms_marketing_ok', v_campaign.channel = 'sms',
+    'receive_reason', CASE s.subject WHEN 'book' THEN 'rsvp' ELSE 'bought' END
+  ) ORDER BY COALESCE(s.brand_person_id::text, s.buyer_key, s.person_key)), '[]'::jsonb) INTO v_rows
+  FROM sendable s;
+
+  RETURN jsonb_build_object('rows', v_rows, 'brand_id', v_event_brand, 'reach', jsonb_build_object(
+    'total', jsonb_array_length(v_rows),
+    'reachable_email', CASE WHEN v_campaign.channel = 'email' THEN jsonb_array_length(v_rows) ELSE 0 END,
+    'reachable_sms', CASE WHEN v_campaign.channel = 'sms' THEN jsonb_array_length(v_rows) ELSE 0 END));
+END;
+$function$;
 
 COMMIT;
