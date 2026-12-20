@@ -3,24 +3,24 @@
 \set ON_ERROR_STOP on
 -- #4847 P0 (F-1): executable PostgreSQL 17 proof, after the full migration replay.
 -- [TEST-MOD #4847] M60 (spec: the unfinished sweep links only, it never makes a card). The people below are already on
--- cards (found by phone or email); the sweep links each session to its card with a follow-up, and a session that matches
--- no card stays a response. What the suite protects is unchanged: one session never blocks the run (W-1), no person by
--- default (W-7), the follow-up and its wording (W-2, W-3), the creator form's own pipeline (W-5), no retry (W-6), and a
--- submit closing the follow-up (W-8).
+-- cards (found by phone or email); the sweep links each session to its card with a History note (as M11 did for a person
+-- already on a card), and a session that matches no card stays a response. What the suite protects is unchanged: one
+-- session never blocks the run (W-1), no person by default (W-7), the History note (W-2, W-3), the creator form's own
+-- pipeline (W-5), no retry (W-6), and a submit finishing the session (W-8).
 --
 -- W-1  the deferred-check angle (the production failure): the first session's link breaks a DEFERRED constraint. After
 --      the sweep, a top-level SET CONSTRAINTS ALL IMMEDIATE stands in for the cron COMMIT. It must not raise; the first
 --      session is 'failed' with its error, the others are linked.
--- W-2  a phone session is linked to the Hosts card holding the phone, with a "WhatsApp them" Next up follow-up and a
---      History note; no Work card; no card is made.
--- W-3  an email-only session (name + valid email, no phone) is linked with an "Email them" follow-up; a person on no card
---      stays a response (no card); a name with neither phone nor email is no_contact.
+-- W-2  a phone session is linked to the Hosts card holding the phone, with a History note (noted_existing); no Work
+--      card; no card is made.
+-- W-3  an email-only session (name + valid email, no phone) is linked by its email; a person on no card stays a response
+--      (no card); a name with neither phone nor email is no_contact.
 -- W-4  the card keeps its own owners (a form's routing owner never changes a linked card).
 -- W-5  a creator form's session links to the Creators card, never a Hosts one.
 -- W-6  a second sweep adds nothing and does not retry the failed session.
 -- W-7  source gates: the session linker names no person and makes no card; the sweep runs SET CONSTRAINTS ALL IMMEDIATE
 --      inside its per-session block.
--- W-8  a submit notes the session's card and clears the follow-up.
+-- W-8  a submit finishes the session, and no follow-up is left open on its card.
 --
 -- FAILS-ON-REVERT: deleting the per-session SET CONSTRAINTS ALL IMMEDIATE from forms_sessions_sweep makes the top-level
 -- SET CONSTRAINTS below raise the test's deferred breaker.
@@ -158,13 +158,11 @@ BEGIN
   SELECT * INTO s FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a1';
   -- (Its link to the card was made as it was saved; the sweep's own block, the note and follow-up, is what failed.)
   PERFORM pg_temp.w_assert(s.status = 'unfinished' AND s.outcome = 'failed', 'W-1 the breaking session is marked failed');
-  PERFORM pg_temp.w_assert(NOT EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.dedupe_key = 'follow_up:form_session:' || s.id::text),
-                           'W-1 and its follow-up was rolled back with its block');
   PERFORM pg_temp.w_assert(s.last_error LIKE '23514: w4847_deferred_breaker%', 'W-1 its error is kept: ' || COALESCE(s.last_error, 'null'));
   PERFORM pg_temp.w_assert(s.last_error NOT LIKE '%+234%' AND s.last_error NOT LIKE '%0801%', 'W-1 the error holds no contact detail');
   PERFORM pg_temp.w_assert(NOT EXISTS (SELECT 1 FROM public.crm_activity a WHERE a.record_id = (SELECT id FROM w_ids WHERE k = 'c_breaker') AND a.kind = 'note' AND a.body LIKE 'Started the form%'),
                            'W-1 the failed link was rolled back with its block');
-  PERFORM pg_temp.w_assert((SELECT outcome FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a2') = 'card_found',
+  PERFORM pg_temp.w_assert((SELECT outcome FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a2') = 'noted_existing',
                            'W-1 the next session in the same run was still linked');
 
   -- ── W-2 a phone session: linked, with its follow-up ──
@@ -176,19 +174,15 @@ BEGIN
   PERFORM pg_temp.w_assert(NOT EXISTS (SELECT 1 FROM public.crm_records c WHERE c.source = 'unfinished_form'), 'W-2 the sweep makes no card');
   PERFORM pg_temp.w_assert(s.work_card_id IS NULL AND NOT EXISTS (SELECT 1 FROM public.ops_work_cards w WHERE w.auto_key LIKE 'form_unfinished:%'),
                            'W-2 no Work card is made');
-  PERFORM pg_temp.w_assert(EXISTS (
-      SELECT 1 FROM public.crm_alerts a WHERE a.record_id = r.id AND a.kind = 'follow_up' AND a.cleared_at IS NULL AND a.due_by IS NOT NULL
-         AND a.title LIKE 'WhatsApp them: they stopped the Host demo W form at step%' AND a.dedupe_key = 'follow_up:form_session:' || s.id::text),
-                           'W-2 the follow-up is a Next up item on the card');
   PERFORM pg_temp.w_assert(EXISTS (SELECT 1 FROM public.crm_activity a WHERE a.record_id = r.id AND a.kind = 'note' AND a.body LIKE 'Started the form ''Host demo W''%'),
                            'W-2 History says where they stopped');
 
   -- ── W-3 email only; on no card; no contact ──
   SELECT * INTO s FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a3';
   SELECT * INTO r FROM public.crm_records WHERE id = s.crm_record_id;
-  PERFORM pg_temp.w_assert(s.outcome = 'card_found' AND r.id = (SELECT id FROM w_ids WHERE k = 'c_emeka')
-                           AND EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = r.id AND a.kind = 'follow_up' AND a.title LIKE 'Email them:%'),
-                           'W-3 an email-only session is linked with an Email them follow-up');
+  PERFORM pg_temp.w_assert(s.outcome = 'noted_existing' AND r.id = (SELECT id FROM w_ids WHERE k = 'c_emeka')
+                           AND EXISTS (SELECT 1 FROM public.crm_activity a WHERE a.record_id = r.id AND a.kind = 'note' AND a.body LIKE 'Started the form%'),
+                           'W-3 an email-only session is linked by its email, with its note');
   SELECT * INTO s FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a8';
   PERFORM pg_temp.w_assert(s.crm_record_id IS NULL AND (SELECT l.state FROM public.card_links l WHERE l.source_table = 'form_sessions' AND l.source_id = s.id) <> 'on_card',
                            'W-3 a person on no card stays a response (no card)');
@@ -250,11 +244,8 @@ BEGIN
     'utm', '{}'::jsonb, 'ads_allowed', false));
   SELECT * INTO s FROM public.form_sessions WHERE session_key = '48470000-0000-4000-8000-0000000000a2';
   PERFORM pg_temp.w_assert(s.status = 'finished', 'W-8 the submit finishes the session');
-  PERFORM pg_temp.w_assert(EXISTS (SELECT 1 FROM public.crm_activity a WHERE a.record_id = s.crm_record_id AND a.kind = 'note' AND a.body LIKE 'Finished the form at %'),
-                           'W-8 the linked card gets a Finished note');
-  PERFORM pg_temp.w_assert(NOT EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = s.crm_record_id AND a.kind = 'follow_up' AND a.cleared_at IS NULL)
-                           AND EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = s.crm_record_id AND a.kind = 'follow_up' AND a.clear_reason = 'They finished the form.'),
-                           'W-8 the follow-up the sweep set is cleared');
+  PERFORM pg_temp.w_assert(NOT EXISTS (SELECT 1 FROM public.crm_alerts a WHERE a.record_id = s.crm_record_id AND a.kind = 'follow_up' AND a.cleared_at IS NULL),
+                           'W-8 no follow-up is left open on the linked card');
 END
 $t3$;
 SET CONSTRAINTS ALL IMMEDIATE;

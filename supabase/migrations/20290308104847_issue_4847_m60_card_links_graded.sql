@@ -2129,18 +2129,19 @@ BEGIN
   SELECT * INTO c FROM public.crm_records r WHERE r.id = v_rec;
   v_pipe := CASE WHEN f.audience = 'creator' THEN 'creators' ELSE 'hosts' END;
   v_flow := f.kind = 'flow' AND public.flows_is_flow_version(s.form_version_id);
+  -- The two rules as before: a form's session on a card it already had is a History note only (M11 'noted_existing');
+  -- a flow's session raises a follow-up on the response's card (M52 'card_found').
   IF NOT v_flow THEN
     INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at)
     VALUES (v_rec, 'note', 'forms@usemingla.com', left('form-' || f.key, 40),
             left(format('Started the form ''%s'' on %s and stopped at %s of %s.', f.name, s.page_path, s.answered_count, s.field_count), 4000),
             now(), now());
+    UPDATE public.form_sessions SET outcome = 'noted_existing', last_error = NULL WHERE id = s.id;
+    RETURN v_rec;
   END IF;
   IF c.contact_rule IS NULL THEN
     PERFORM public.crm_4847_alert_raise(v_rec, v_pipe, 'follow_up',
-              left(CASE WHEN v_flow THEN format('Follow up: stopped at step %s of %s', COALESCE(public.flows_step_number(s.form_version_id, s.step_reached), 1), f.name)
-                        -- The M10 wording a form's follow-up has always had: how to reach them, then where they stopped.
-                        WHEN s.phone_e164 IS NOT NULL THEN format('WhatsApp them: they stopped the %s form at step %s of %s', f.name, s.answered_count, s.field_count)
-                        ELSE format('Email them: they stopped the %s form at step %s of %s', f.name, s.answered_count, s.field_count) END, 200),
+              left(format('Follow up: stopped at step %s of %s', COALESCE(public.flows_step_number(s.form_version_id, s.step_reached), 1), f.name), 200),
               now() + interval '2 hours', 'follow_up:form_session:' || s.id::text, jsonb_build_object('form_key', f.key, 'form_session_id', s.id));
   END IF;
   UPDATE public.form_sessions SET outcome = 'card_found', last_error = NULL WHERE id = s.id;
