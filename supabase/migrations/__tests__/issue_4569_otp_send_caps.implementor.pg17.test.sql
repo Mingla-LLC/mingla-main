@@ -9,7 +9,8 @@
 -- R-4 red; dropping the account lock turns R-11a red (both sessions take the
 -- 10th slot); any refusal for cross-account volume turns R-8 red; an alert on
 -- every code instead of once an hour turns R-8 / R-11b red; alert bookkeeping
--- that can fail the send turns R-8h red; deleting rows with the account turns
+-- that can fail the send turns R-8h red; a cancel or unbounded lock wait in
+-- the alert block that fails the send turns R-14 red; deleting rows with the account turns
 -- R-12 red; no purge turns R-13 red; a grant to anon or authenticated turns
 -- R-2 red.
 \set ON_ERROR_STOP on
@@ -455,5 +456,64 @@ BEGIN
 END;
 $race$;
 
+-- R-14 nothing in the alert block can fail the send. Another session holds
+-- the LU alert row while this one crosses the LU threshold:
+--   a) a statement timeout fires INSIDE the alert block (query_canceled);
+--   b) no timeout: the bounded 2-second lock wait gives up (lock_not_available).
+-- Both answer 'allowed' with bookkeeping_failed and keep the ledger row.
+INSERT INTO public.otp_send_ledger (user_id, phone, country, channel)
+SELECT ('45692000-0000-4000-a000-' || lpad((n % 40 + 2)::text, 12, '0'))::uuid, '+3526211' || lpad(n::text, 5, '0'), 'LU', 'sms'
+  FROM generate_series(1, 40) AS n;
+INSERT INTO public.otp_send_alerts (scope, last_alert_at) VALUES ('country:LU', now() - interval '2 hours')
+ON CONFLICT (scope) DO UPDATE SET last_alert_at = EXCLUDED.last_alert_at;
+CREATE TEMP TABLE t4569c_r14 (label text, r jsonb, took interval);
+
+SELECT dblink_connect('t4569c_x', format('dbname=%L user=%L host=%L port=%L', current_database(), current_user,
+                      current_setting('unix_socket_directories'), current_setting('port')));
+SELECT dblink_send_query('t4569c_x', $q$
+  SELECT count(*)::int FROM (SELECT scope FROM public.otp_send_alerts WHERE scope = 'country:LU' FOR UPDATE) s, pg_sleep(3)
+$q$);
+SELECT pg_sleep(0.3);
+SET statement_timeout = '700ms';
+INSERT INTO t4569c_r14
+SELECT 'timeout', public.reserve_otp_send('45692000-0000-4000-a000-000000000045', '+352621199901', 'LU', 'sms'), clock_timestamp() - now();
+RESET statement_timeout;
+SELECT * FROM dblink_get_result('t4569c_x') AS t(n int);
+SELECT * FROM dblink_get_result('t4569c_x') AS t(n int);
+
+SELECT dblink_send_query('t4569c_x', $q$
+  SELECT count(*)::int FROM (SELECT scope FROM public.otp_send_alerts WHERE scope = 'country:LU' FOR UPDATE) s, pg_sleep(3.5)
+$q$);
+SELECT pg_sleep(0.3);
+INSERT INTO t4569c_r14
+SELECT 'lock_wait', public.reserve_otp_send('45692000-0000-4000-a000-000000000045', '+352621199901', 'LU', 'call'), clock_timestamp() - now();
+SELECT * FROM dblink_get_result('t4569c_x') AS t(n int);
+SELECT * FROM dblink_get_result('t4569c_x') AS t(n int);
+SELECT dblink_disconnect('t4569c_x');
+
+DO $r14$
+DECLARE v record;
+BEGIN
+  FOR v IN SELECT * FROM t4569c_r14 ORDER BY label LOOP
+    IF v.r->>'result' <> 'allowed' OR v.r->'alerts' <> '["bookkeeping_failed"]'::jsonb THEN
+      RAISE EXCEPTION 'T4569C FAIL: R-14 % answered %', v.label, v.r;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.otp_send_ledger WHERE id = (v.r->>'id')::uuid AND country = 'LU') THEN
+      RAISE EXCEPTION 'T4569C FAIL: R-14 % lost its ledger row', v.label;
+    END IF;
+    RAISE NOTICE 'PASS  R-14 % inside the alert block: allowed, bookkeeping_failed, ledger row kept (took %)', v.label, v.took;
+  END LOOP;
+  IF (SELECT count(*) FROM t4569c_r14) <> 2 THEN RAISE EXCEPTION 'T4569C FAIL: R-14 expected two answers'; END IF;
+  IF (SELECT took FROM t4569c_r14 WHERE label = 'lock_wait') > interval '3 seconds' THEN
+    RAISE EXCEPTION 'T4569C FAIL: R-14 the alert lock wait was not bounded';
+  END IF;
+  IF current_setting('lock_timeout') <> '0' THEN
+    RAISE EXCEPTION 'T4569C FAIL: R-14 the 2-second lock_timeout leaked out of the call (%)', current_setting('lock_timeout');
+  END IF;
+END;
+$r14$;
+DELETE FROM public.otp_send_ledger WHERE country = 'LU' AND phone LIKE '+352621%';
+DELETE FROM public.otp_send_alerts WHERE scope = 'country:LU';
+
 SELECT pg_temp.t4569c_cleanup();
-\echo 'issue #4569 sign-in code send caps passed (R-1 .. R-13)'
+\echo 'issue #4569 sign-in code send caps passed (R-1 .. R-14)'

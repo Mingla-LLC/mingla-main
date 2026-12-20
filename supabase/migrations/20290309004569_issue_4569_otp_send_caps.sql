@@ -157,6 +157,7 @@ DECLARE
   v_id uuid;
   v_count integer;
   v_alerts text[] := ARRAY[]::text[];
+  v_lock_timeout text;
 BEGIN
   IF p_user_id IS NULL
      OR p_phone IS NULL OR p_phone !~ '^\+[1-9][0-9]{1,14}$'
@@ -199,10 +200,14 @@ BEGIN
 
   -- Spike alerts: ALERT ONLY, never a refusal. Counted codes include this one.
   -- The upsert's WHERE makes the once-per-cooldown decision atomic (a racing
-  -- request waits on the row and then sees the new time). Any error here is
-  -- swallowed (the subtransaction rolls back only the alert bookkeeping) and
-  -- the code is still allowed.
+  -- request waits on the row and then sees the new time). Nothing in this
+  -- block can fail the send: a lock wait is bounded to 2 seconds, and every
+  -- error, including a cancel or statement timeout (query_canceled, which
+  -- OTHERS does not cover), rolls back only the alert bookkeeping; the ledger
+  -- row and the 'allowed' answer stand.
+  v_lock_timeout := current_setting('lock_timeout');
   BEGIN
+    PERFORM set_config('lock_timeout', '2s', true);
     SELECT count(*) INTO v_count
       FROM public.otp_send_ledger
      WHERE country = p_country AND outcome <> 'failed'
@@ -226,10 +231,11 @@ BEGIN
         WHERE a.last_alert_at <= now() - v_settings.alert_cooldown;
       IF FOUND THEN v_alerts := v_alerts || 'global'::text; END IF;
     END IF;
-  EXCEPTION WHEN OTHERS THEN
+  EXCEPTION WHEN OTHERS OR query_canceled THEN
     RAISE WARNING 'reserve_otp_send: spike alert bookkeeping failed (%): send continues', SQLSTATE;
     v_alerts := ARRAY['bookkeeping_failed']::text[];
   END;
+  PERFORM set_config('lock_timeout', v_lock_timeout, true);
 
   RETURN jsonb_build_object('result', 'allowed', 'id', v_id, 'alerts', to_jsonb(v_alerts));
 END;
