@@ -1170,6 +1170,14 @@ BEGIN
                               'candidates', v_res->'candidates');
   END IF;
   v_g := public.lead_grade_check(p_table, p_id);
+  -- G-3: a free tool's card is made only once "About your business" is saved (tool_about_save). An older tool page sends
+  -- only the email; the response waits as needs_grading, its report link asks About, and the UPDATE OF about makes the
+  -- card. A matched card is still linked above. A person grading the response by hand decides for themselves.
+  IF p_table = 'tool_leads' AND NOT COALESCE(p_by_hand, false)
+     AND (SELECT x.about IS NULL FROM public.tool_leads x WHERE x.id = p_id) THEN
+    v_g := v_g || jsonb_build_object('complete', false,
+      'missing', CASE WHEN COALESCE(v_g->'missing', '[]'::jsonb) ? 'about' THEN v_g->'missing' ELSE COALESCE(v_g->'missing', '[]'::jsonb) || '["about"]'::jsonb END);
+  END IF;
   IF NOT COALESCE((v_g->>'complete')::boolean, false) THEN
     v_state := CASE WHEN v_rule->>'makes' IS NOT NULL AND NOT COALESCE((v_res->>'pre_cutover')::boolean, false) THEN 'needs_grading' ELSE 'response_only' END;
     PERFORM public.card_link_write(p_table, p_id, v_res || jsonb_build_object('state', v_state,
@@ -2395,7 +2403,7 @@ END;
 $fn$;
 
 -- tool_report_card (M58), rewired: the report makes a graded Hosts card through card_make_graded (the "About your
--- business" answers, G-3), or links to the card that holds the email or phone. A matched card keeps the history-line-only
+-- business" answers, G-3), or links to the card that holds the email or phone. card_make_graded makes the card only once About is saved (G-3). A matched card keeps the history-line-only
 -- behaviour; Do not contact and Warm intro only cards get that line only.
 CREATE OR REPLACE FUNCTION public.tool_report_card(p_tool_lead uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $fn$

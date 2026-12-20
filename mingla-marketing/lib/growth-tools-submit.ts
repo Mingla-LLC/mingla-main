@@ -326,7 +326,24 @@ export async function submitGrowthToolsGate(
   return { ok: true }
 }
 
-/** Token-gated full report (from the emailed link): {run_id, token} → {report}. */
+/** #4847 M60 (G-3): the About step from the report link (the emailed token), for a report whose page sent no About. */
+export async function fetchReportAbout(run_id: string, token: string, icp?: string): Promise<{ ok: true; about: ToolAbout } | { ok: false; error: GrowthToolsError }> {
+  const result = await postGrowthTools('growth-tools-report', { action: 'about', run_id, token, ...(icp ? { icp } : {}) })
+  if (!result.ok) return result
+  const b = result.body as Partial<ToolAbout> | null
+  if (!b || !Array.isArray(b.questions) || !Array.isArray(b.icp_choices) || !Array.isArray(b.cities)) return { ok: false, error: 'server' }
+  return { ok: true, about: { icp: b.icp ?? null, icp_choices: b.icp_choices, questions: b.questions, prefill: b.prefill ?? {}, city: b.city ?? null, country: b.country ?? null, cities: b.cities } }
+}
+
+/** #4847 M60 (G-3): saves About from the report link; the server checks it and only then opens the report. */
+export async function saveReportAbout(run_id: string, token: string, about: ToolAboutAnswers): Promise<{ ok: true } | { ok: false; missing: string[] }> {
+  const result = await postGrowthTools('growth-tools-report', { action: 'about_save', run_id, token, about })
+  if (result.ok) return { ok: true }
+  const body = result.body as { missing?: unknown } | undefined
+  return { ok: false, missing: Array.isArray(body?.missing) ? body.missing.filter((x): x is string => typeof x === 'string') : [] }
+}
+
+/** Token-gated full report (from the emailed link): {run_id, token} → {report}. #4847 M60: `about_required` until About is saved. */
 export async function fetchFullReport(
   run_id: string,
   token: string,

@@ -1,7 +1,8 @@
-// MINGLA-INVARIANT: I-4847-TOOL-ABOUT-BEFORE-REPORT | issue #4847 | a free tool's full report unlocks only with "About your business" (ICP, the questions, a city or Somewhere else); an incomplete About is refused with what is missing.
-// #4847 M60 (G-3, spec 7.1): growth-tools-gate's About step.
+// #4847 M60 (G-3, spec 7.1): growth-tools-gate's About step. The full report itself is held until About is saved by
+// growth-tools-report (I-4847-TOOL-ABOUT-BEFORE-REPORT, declared in growth-tools-report/issue_4847_about_report.implementor.test.ts).
 //   A-1  the About shape: an ICP and a city choice are required; "Somewhere else" (region_id null) is allowed
-//   A-2  an unlock without an About is refused (400 about_incomplete) before anything is saved
+//   A-2  an email without About (an older page) is still captured and its link mailed; a wrong About is refused
+//        (400 about_incomplete) before anything is saved; an unknown run is still the #1734 404
 //   A-3  the server's missing list (tool_about_save DETAIL) is passed on
 //   A-4  the About step answers {action:"about"} and refuses a bad run id
 //   A-5  an unlock with an About saves it through tool_about_save before the email (the stub records the call)
@@ -13,6 +14,7 @@ import { aboutMissing, handler, parseAbout } from "./index.ts";
 
 const RUN = "4b4b4b4b-1111-4222-8333-444444444444";
 const CITY = "5c5c5c5c-1111-4222-8333-444444444444";
+const RUN2 = "4b4b4b4b-1111-4222-8333-555555555555";
 
 Deno.test("A-1 the About shape", () => {
   assertEquals(parseAbout(null), null);
@@ -25,17 +27,28 @@ Deno.test("A-1 the About shape", () => {
   assertEquals(parseAbout({ icp: "event_organizer", answers: {}, region_id: null })?.region_id, null, "Somewhere else unlocks");
 });
 
-Deno.test("A-2 an unlock without About is refused before anything is saved; an unknown run is still the #1734 404", async () => {
+Deno.test("A-2 an older page (no About) still gets its link; a wrong About is refused before anything is saved; an unknown run is the #1734 404", async () => {
   const stub = installStub({
-    toolLeads: [{ id: RUN, tool: "events", lane: "web", status: "report_ready", report: { ok: true }, input: { name: "Lantern Room", city: "Lagos" }, report_token: null, email: null }],
+    toolLeads: [
+      { id: RUN, tool: "events", lane: "web", status: "report_ready", report: { ok: true }, input: { name: "Lantern Room", city: "Lagos" }, report_token: null, email: null },
+      { id: RUN2, tool: "events", lane: "web", status: "report_ready", report: { ok: true }, input: { name: "Lantern Room", city: "Lagos" }, report_token: null, email: null },
+    ],
   });
   try {
-    const r = await post(handler, { run_id: RUN, email: "host@example.test" });
-    assertEquals(r.status, 400);
-    assertEquals(r.body.error, "about_incomplete");
+    const old = await post(handler, { run_id: RUN, email: "host@example.test" });
+    assertEquals(old.status, 200, "an older page without About still unlocks the email step");
     const row = stub.state.toolLeads.find((x) => x.id === RUN)!;
-    assertEquals(row.email, null, "no email captured");
-    assertEquals(row.report_token, null, "no token minted");
+    assertEquals(row.email, "host@example.test", "the email is captured");
+    assert(typeof row.report_token === "string" && (row.report_token as string).length >= 32, "the link token is minted");
+    assert(stub.state.resendSends.some((s) => Array.isArray(s.to) && s.to[0] === "host@example.test"), "the link is mailed");
+
+    const bad = await post(handler, { run_id: RUN2, email: "host2@example.test", about: { icp: "event_organizer", answers: {} } });
+    assertEquals(bad.status, 400);
+    assertEquals(bad.body.error, "about_incomplete");
+    const row2 = stub.state.toolLeads.find((x) => x.id === RUN2)!;
+    assertEquals(row2.email, null, "no email captured");
+    assertEquals(row2.report_token, null, "no token minted");
+
     const unknown = await post(handler, { run_id: "6d6d6d6d-1111-4222-8333-444444444444", email: "host@example.test" });
     assertEquals(unknown.status, 404, "the run lookup comes first");
   } finally {

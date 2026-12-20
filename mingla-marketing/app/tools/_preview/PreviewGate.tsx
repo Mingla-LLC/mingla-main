@@ -6,12 +6,14 @@
 // step (with the optional, unticked tips box, Q-A1-2). The full report opens
 // from the emailed link. #4452 §6.1: drawn as the left card of the paper tool
 // page (design renderTools, result stage).
-// #4847 M60 (G-3): "About your business" comes before the email: the host type (pre-selected), only the questions the
-// tool did not answer (its pre-fills show as editable chips) and the city. The full report unlocks after it;
-// "Somewhere else" still unlocks it.
-import { useEffect, useMemo, useState } from 'react'
+// #4847 M60 (G-3): "About your business" comes before the email (app/tools/_template/AboutFields.tsx): the host type
+// (pre-selected), only the questions the tool did not answer (its pre-fills show as editable chips) and the city. The
+// full report unlocks after it; "Somewhere else" still unlocks it. A page that sent no About (older than this one) is
+// asked on the report page instead (ReportAboutStep); the server never returns the full report without it.
+import { useState } from 'react'
 import { captureMarketing } from '@/components/marketing/marketing-capture'
-import { fetchToolAbout, submitGrowthToolsGate, type ToolAbout, type ToolPreview } from '@/lib/growth-tools-submit'
+import { fetchToolAbout, submitGrowthToolsGate, type ToolPreview } from '@/lib/growth-tools-submit'
+import { AboutFieldset, useToolAbout } from '../_template/AboutFields'
 
 export type PreviewTool = 'venues' | 'events' | 'trips' | 'experiences'
 
@@ -74,52 +76,12 @@ export function previewHeadline(tool: PreviewTool, p: ToolPreview): [string, str
   return rec === null || rec <= 0 ? null : [money(rec, text(get(p, ['currency']))), 'a seat, your fair price']
 }
 
-/** #4847 M60 (Seth, 19 Dec): the countries of the one city list the server sent (live first), then "Somewhere else". */
-export function countryChoices(cities: Array<{ country: string }>): Array<[string, string]> {
-  const seen: string[] = []
-  for (const c of cities) if (c?.country && !seen.includes(c.country)) seen.push(c.country)
-  let names: Intl.DisplayNames | null = null
-  try { names = new Intl.DisplayNames(['en'], { type: 'region' }) } catch { names = null }
-  return [...seen.map((code): [string, string] => [code, names?.of(code) ?? code]), ['elsewhere', 'Somewhere else']]
-}
-
-/** What is still missing in the About step (an ICP, each question, a country and, outside "Somewhere else", a city). */
-export function aboutMissing(about: ToolAbout | null, icp: string, answers: Record<string, string>, country: string, city: string): string[] {
-  if (!about) return ['about']
-  const out: string[] = []
-  if (!icp) out.push('icp')
-  for (const q of about.questions) if (!answers[q.key]) out.push(q.key)
-  if (!country) out.push('country')
-  else if (country !== 'elsewhere' && !city) out.push('city')
-  return out
-}
-
 export function PreviewGate({ tool, preview, runId, onReset, resetLabel }: { tool: PreviewTool; preview: ToolPreview; runId: string; onReset: () => void; resetLabel: string }) {
   const [email, setEmail] = useState('')
   const [tips, setTips] = useState(false)
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error' | 'incomplete'>('idle')
-  const [about, setAbout] = useState<ToolAbout | null>(null)
-  const [aboutError, setAboutError] = useState(false)
-  const [icp, setIcp] = useState('')
-  const [answers, setAnswers] = useState<Record<string, string>>({})
-  const [country, setCountry] = useState('')
-  const [city, setCity] = useState('')
-  const load = (nextIcp?: string) => {
-    setAboutError(false)
-    void fetchToolAbout(runId, nextIcp).then((r) => {
-      if (!r.ok) { setAboutError(true); return }
-      setAbout(r.about)
-      setIcp(r.about.icp ?? '')
-      setAnswers(r.about.prefill ?? {})
-      if (!nextIcp) {
-        setCountry(r.about.city ? (r.about.cities.find((c) => c.id === r.about.city)?.country ?? '') : (r.about.country ?? ''))
-        setCity(r.about.city ?? '')
-      }
-    })
-  }
-  useEffect(() => { load() }, [runId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const missing = useMemo(() => aboutMissing(about, icp, answers, country, city), [about, icp, answers, country, city])
-  const cities = (about?.cities ?? []).filter((c) => c.country === country)
+  const about = useToolAbout((nextIcp) => fetchToolAbout(runId, nextIcp), runId)
+  const missing = about.missing
   const { title, facts, unpriced } = previewFacts(tool, preview)
   const headline = previewHeadline(tool, preview)
   const fix = text(get(preview, ['first_fix', 'title']))
@@ -154,55 +116,10 @@ export function PreviewGate({ tool, preview, runId, onReset, resetLabel }: { too
           if (missing.length > 0) { setState('incomplete'); return }
           setState('sending')
           captureMarketing('tool_gate_email_submitted', { tool, run_id: runId })
-          const r = await submitGrowthToolsGate(runId, email.trim(), undefined, tips, {
-            icp, answers, country: country && country !== 'elsewhere' ? country : null, region_id: country === 'elsewhere' ? null : city || null,
-          })
+          const r = await submitGrowthToolsGate(runId, email.trim(), undefined, tips, about.value)
           setState(r.ok ? 'sent' : 'error')
         }}>
-          <fieldset data-tool-about="" style={{ display: 'grid', gap: 12, border: 0, padding: 0, margin: 0 }}>
-            <legend className="tp-mono" style={{ marginBottom: 4 }}>About your business</legend>
-            <p className="fk-help" style={{ margin: 0 }}>Three quick answers and your full report is yours.</p>
-            {aboutError ? (
-              <p role="alert" className="fk-error">We couldn&rsquo;t load these questions. <button type="button" className="tp-link" onClick={() => load()}>Try again</button></p>
-            ) : !about ? (
-              <p className="fk-help" aria-busy="true">Loading…</p>
-            ) : (
-              <>
-                <div className="fk-field">
-                  <label className="fk-label" htmlFor="pg-icp">What do you run?</label>
-                  <select id="pg-icp" className="fk-input" value={icp} onChange={(e) => { setIcp(e.target.value); load(e.target.value) }}>
-                    <option value="">Pick one</option>
-                    {about.icp_choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-                  </select>
-                </div>
-                {about.questions.map((q) => (
-                  <div className="fk-field" key={q.key} data-about-question={q.key}>
-                    <label className="fk-label" htmlFor={`pg-q-${q.key}`}>{q.wording}{about.prefill[q.key] ? <span className="tp-mono" style={{ marginLeft: 8 }}>From your report</span> : null}</label>
-                    <select id={`pg-q-${q.key}`} className="fk-input" value={answers[q.key] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.key]: e.target.value }))}>
-                      <option value="">Pick one</option>
-                      {q.answers.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
-                    </select>
-                  </div>
-                ))}
-                <div className="fk-field">
-                  <label className="fk-label" htmlFor="pg-country">Country</label>
-                  <select id="pg-country" className="fk-input" value={country} onChange={(e) => { setCountry(e.target.value); setCity('') }}>
-                    <option value="">Pick one</option>
-                    {countryChoices(about.cities).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-                {country && country !== 'elsewhere' ? (
-                  <div className="fk-field">
-                    <label className="fk-label" htmlFor="pg-city">City</label>
-                    <select id="pg-city" className="fk-input" value={city} onChange={(e) => setCity(e.target.value)}>
-                      <option value="">Pick one</option>
-                      {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                  </div>
-                ) : null}
-              </>
-            )}
-          </fieldset>
+          <AboutFieldset s={about} idPrefix="pg" />
           <div className="fk-field">
             <label className="fk-label" htmlFor="pg-email">{fix ? 'Where should we send the rest of your fixes?' : 'Where should we send your full report?'}</label>
             <input id="pg-email" className="fk-input" type="email" required autoComplete="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} />

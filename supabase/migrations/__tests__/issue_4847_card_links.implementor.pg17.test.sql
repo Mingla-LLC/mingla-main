@@ -16,7 +16,7 @@
 --   S-5  G-1 guard: an ungraded product card is refused at commit (card_not_graded); an outreach card passes
 --   S-6  G-2: a paid-host-demo form becomes a graded flow (guard passes, preset, use_flow); community_host and partner_org grade
 --   S-7  Tools: no About -> needs_grading; tool_about_save -> graded card; pricing -> experience_host; a card is matched,
---        untouched; a repeat report makes no second card
+--        untouched; a repeat report makes no second card; G-3: graded but no About -> no card until About is saved
 --   S-8  ONLY-FORMS-TOOLS-PROGRAM-MAKE-CARDS: bookings, Explorer sign-ups and sessions never make a card; creators-call links only
 --   S-9  Programme: a join with grading missing -> needs_grading and listed; graded in the panel -> a Creators card; a member
 --        already on a card is linked only
@@ -305,6 +305,18 @@ BEGIN
   SELECT count(*) INTO v_cards FROM public.crm_records;
   INSERT INTO public.tool_leads (tool, input, report, status, lane, email) VALUES ('events', '{"name":"Lantern Room","city":"Lagos","capacity":400}', '{"ok":true}', 'gated_email', 'web', 'lantern@m60.example.org') RETURNING id INTO v_t2;
   PERFORM pg_temp.chk('S-7 a repeat report makes no second card', ((SELECT count(*) FROM public.crm_records) - v_cards)::text || '|' || pg_temp.state('tool_leads', v_t2), '0|on_card');
+  -- G-3 (an older page sends only the email): even with every answer graded, the tool's own path makes no card until
+  -- About is saved; saving About makes it.
+  SELECT count(*) INTO v_cards FROM public.crm_records;
+  INSERT INTO public.tool_leads (tool, input, report, status, lane, email) VALUES ('events', '{"name":"Old Page Hall","city":"Lagos"}', '{"ok":true}', 'gated_email', 'web', 'oldpage@m60.example.org') RETURNING id INTO v_t2;
+  PERFORM pg_temp.as_user(v_admin);
+  PERFORM public.flows_response_grade('tool_leads', v_t2, 'event_organizer', '{"eo_size":"a","eo_freq":"b","eo_tool":"a","next":"a","dec":"b"}'::jsonb, v_lagos);
+  PERFORM pg_temp.as_user(NULL);
+  UPDATE public.tool_leads SET input = input || '{"capacity":300}'::jsonb WHERE id = v_t2;   -- the trigger runs the tool's path again
+  PERFORM pg_temp.chk('S-7 G-3 no About: graded or not, the tool makes no card (About is missing)', concat_ws('|', pg_temp.state('tool_leads', v_t2),
+    ((SELECT count(*) FROM public.crm_records) - v_cards)::text, (SELECT ('about' = ANY (missing))::text FROM public.card_links WHERE source_table = 'tool_leads' AND source_id = v_t2)), 'needs_grading|0|true');
+  PERFORM public.tool_about_save(v_t2, jsonb_build_object('icp', 'event_organizer', 'answers', '{"eo_size":"a","eo_freq":"b","eo_tool":"a","next":"a","dec":"b"}'::jsonb, 'region_id', v_lagos));
+  PERFORM pg_temp.chk('S-7 G-3 About saved: the card is made, graded', concat_ws('|', pg_temp.state('tool_leads', v_t2), ((SELECT count(*) FROM public.crm_records) - v_cards)::text), 'on_card|1');
   PERFORM pg_temp.chk('S-7 commit check passes', pg_temp.made_graded_now(), 'ok');
   PERFORM pg_temp.d0('S-7');
 

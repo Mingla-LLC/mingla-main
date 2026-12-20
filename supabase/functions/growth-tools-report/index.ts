@@ -6,7 +6,13 @@
 // does — so the full feature is shown only to people whose email we own.
 //
 // POST {run_id, token} → 200 {report}
+//   → 409 {error:"about_required"} while "About your business" is not saved (#4847 M60, G-3)
 //   → 400 {error:"validation"} | 403 {error:"forbidden"} | 404 {error:"not_found"}
+// #4847 M60 (G-3): the full report is never returned without About. With the emailed token:
+//   POST {action:"about", run_id, token, icp?} → 200 {icp, icp_choices, questions, prefill, city, country, cities}
+//   POST {action:"about_save", run_id, token, about} → 200 {report} once tool_about_save accepts it
+//     → 400 {error:"about_incomplete", missing}
+// The follow-on ({action:"follow_on"}) is also refused with 409 about_required until About is saved.
 //   → 500 {error:"server"} · OPTIONS → 200 "ok" + CORS
 //
 // ISSUE-1734 [shared platform] — SECOND, AUTHENTICATED branch for the Business
@@ -38,6 +44,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { aboutQuestions, saveAbout } from "../_shared/toolAbout.ts";
 // ISSUE-1734 — the SINGLE shared app-lane auth module (P-6).
 import {
   authenticateAppLane,
@@ -482,7 +489,7 @@ export async function handler(req: Request): Promise<Response> {
 
     const { data: lead, error } = await supabase
       .from("tool_leads")
-      .select("report, report_token")
+      .select("report, report_token, about")
       .eq("id", runId as string)
       .maybeSingle();
     if (error) {
@@ -500,6 +507,23 @@ export async function handler(req: Request): Promise<Response> {
     }
     if (report === null || typeof report !== "object") {
       return json({ error: "not_found" }, 404);
+    }
+    // #4847 M60 (G-3, I-4847-TOOL-ABOUT-BEFORE-REPORT): "About your business" before the full report. The step and
+    // its save are asked with the emailed token; nothing of the report leaves until tool_leads.about is saved.
+    if (body.action === "about") {
+      const r = await aboutQuestions(supabase, runId as string, body.icp, "growth-tools-report");
+      return json(r.body, r.status);
+    }
+    const about = (lead as { about?: unknown }).about;
+    if (body.action === "about_save") {
+      if (about === null || about === undefined) {
+        const saved = await saveAbout(supabase, runId as string, body.about, "growth-tools-report");
+        if (!saved.ok) return json(saved.body, saved.status);
+      }
+      return json({ report });
+    }
+    if (about === null || about === undefined || typeof about !== "object") {
+      return json({ error: "about_required" }, 409);
     }
     // #4847 S10: the follow-on from this tool, only after the emailed token is checked (the email is the person's).
     if (body.action === "follow_on") {
