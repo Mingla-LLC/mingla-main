@@ -15,7 +15,8 @@
 --   C  claim: a held brand's email campaign waits (held_at); its SMS goes; an exemption goes
 --   T  sending tiers: identity by mode, new brand, graduation bar, probation exit, staff override
 --   BK #4972 Book quote skips what the send skips; a held send-now waits, then sends its sealed audience
---   OV #4972 Overview counts a campaign that sent at least one email
+--   OV #4972 Overview counts a campaign that sent at least one message
+--   RD #4972 the Book quote skips reserved domains, as the send does
 --
 -- FAILS-ON-REVERT: without 20290308014962 every block fails (functions missing); restoring main's
 -- reconcile fails S-ON (no global suppression); restoring main's claim fails C-HELD.
@@ -907,24 +908,62 @@ BEGIN
   PERFORM pg_temp.mode('reputation_mode', 'off');
 END $bk$;
 
--- ── OV  #4972 Blast › Overview counts a campaign that sent at least one email ────────────────
--- A paced send the host stopped after 100 went counts; one cancelled before it went does not.
+-- ── OV  #4972 Blast › Overview counts a campaign that sent at least one message ──────────────
+-- Whatever its status now: a paced send parked 'scheduled' between slots after 100 went, and one
+-- the host stopped part-way, count; one cancelled before it went does not.
 -- FAILS-ON-REVERT: restoring 20280102003872's count (status 'sent' only) reads 0 here.
-INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, recipient_count, stopped_at) VALUES
+INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status, recipient_count, stopped_at, paced_at, scheduled_for) VALUES
   ('49720000-0000-4000-9000-0000000001e3', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
-   'T4972 stopped after 100', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'cancelled', 100, now()),
+   'T4972 stopped part-way', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'cancelled', 1, now(), now(), NULL),
   ('49720000-0000-4000-9000-0000000001e4', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
-   'T4972 cancelled before it went', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'cancelled', 0, NULL);
+   'T4972 cancelled before it went', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'cancelled', 0, NULL, NULL, NULL),
+  ('49720000-0000-4000-9000-0000000001e5', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
+   'T4972 paced, between slots', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'scheduled', NULL, NULL, now(), now() + interval '1 hour');
+INSERT INTO public.marketing_messages (campaign_id, recipient_email, channel, status, sent_at) VALUES
+  ('49720000-0000-4000-9000-0000000001e3', 't4972-ov-1@gmail.com', 'email', 'delivered', now()),
+  ('49720000-0000-4000-9000-0000000001e5', 't4972-ov-2@gmail.com', 'email', 'delivered', now()),
+  ('49720000-0000-4000-9000-0000000001e5', 't4972-ov-3@gmail.com', 'email', 'deferred', NULL);
 DO $ov$
-DECLARE v jsonb;
+DECLARE v jsonb; v_ids uuid[];
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', '49720000-0000-4000-9000-0000000001a1', true);
   PERFORM set_config('request.jwt.claims', '{"sub":"49720000-0000-4000-9000-0000000001a1","role":"authenticated"}', true);
   v := public.brand_promotion_overview('49720000-0000-4000-9000-0000000001b1');
+  SELECT array_agg(a.campaign_id ORDER BY a.campaign_id) INTO v_ids
+    FROM public.biz_marketing_campaign_send_activity_v1('49720000-0000-4000-9000-0000000001b1', now() - interval '30 days') a;
   PERFORM set_config('request.jwt.claim.sub', '', true);
   PERFORM set_config('request.jwt.claims', '', true);
-  PERFORM pg_temp.ok((v->'campaigns'->>'sent')::int = 1 AND v->'campaigns'->>'last_sent_at' IS NOT NULL,
-    'OV the stopped-after-100 campaign counts as sent (with a date); the one cancelled before it went does not: ' || (v->'campaigns')::text);
+  PERFORM pg_temp.ok((v->'campaigns'->>'sent')::int = 2 AND v->'campaigns'->>'last_sent_at' IS NOT NULL,
+    'OV the paced-between-slots and stopped campaigns count as sent; the one cancelled before it went does not: ' || (v->'campaigns')::text);
+  PERFORM pg_temp.ok(v_ids = ARRAY['49720000-0000-4000-9000-0000000001e3', '49720000-0000-4000-9000-0000000001e5']::uuid[],
+    'OV send activity names exactly the campaigns that sent a message');
 END $ov$;
+
+-- ── RD  #4972 (P4) the Book quote skips the reserved domains the send skips, in every mode ─────
+-- FAILS-ON-REVERT: without issue_4972_undeliverable_email_domain in the Book quote, the .test
+-- contact is "by email" while the send skips it with no row (a release then fails no_recipients).
+INSERT INTO public.brand_people (id, brand_id, display_name) VALUES
+  ('49720000-0000-4000-9000-0000000001c4', '49720000-0000-4000-9000-0000000001b1', 'Ed');
+INSERT INTO public.brand_person_contact_methods (brand_id, brand_person_id, channel, normalized_value, provenance_scope, is_exportable, is_primary, record_state) VALUES
+  ('49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001c4', 'email', 'ed@book4972.test', 'brand_owned', true, true, 'active');
+INSERT INTO public.marketing_campaigns (id, account_id, brand_id, audience_id, name, channel, channel_payload, status) VALUES
+  ('49720000-0000-4000-9000-0000000001e6', '49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001b1', '49720000-0000-4000-9000-0000000001d1',
+   'T4972 reserved domain', 'email', '{"kind":"email","subject":"Hello","body_html":"Hi","body_text":"Hi"}', 'draft');
+DO $rd$
+DECLARE v jsonb; v_mode text;
+BEGIN
+  PERFORM pg_temp.ok(public.issue_4972_undeliverable_email_domain('a@b.example.com') AND public.issue_4972_undeliverable_email_domain('a@x.test')
+      AND public.issue_4972_undeliverable_email_domain('a@com') AND public.issue_4972_undeliverable_email_domain('nope')
+      AND NOT public.issue_4972_undeliverable_email_domain('a@gmail.com') AND NOT public.issue_4972_undeliverable_email_domain('a@testing.com'),
+    'RD the SQL rule matches the send''s (reserved, suffix, bare TLD, no @; real domains pass)');
+  FOREACH v_mode IN ARRAY ARRAY['off', 'on'] LOOP
+    PERFORM pg_temp.mode('suppression_mode', v_mode);
+    v := public.biz_marketing_book_quote_candidates('49720000-0000-4000-9000-0000000001a1', '49720000-0000-4000-9000-0000000001e6');
+    PERFORM pg_temp.ok((SELECT NOT (x->>'allowed')::boolean AND x->>'safeReasonCode' = 'suppressed'
+                          FROM jsonb_array_elements(v->'candidates') x WHERE x->>'normalizedContact' = 'ed@book4972.test'),
+      format('RD suppression %s: the .test contact is skipped by the Book quote', v_mode));
+  END LOOP;
+  PERFORM pg_temp.mode('suppression_mode', 'off');
+END $rd$;
 
 ROLLBACK;

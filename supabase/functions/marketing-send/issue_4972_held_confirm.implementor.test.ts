@@ -100,3 +100,27 @@ Deno.test("#4972 H: the confirm path answers an unclaimed send-now before any sk
   assert(branch.includes("resultState: unclaimed"), "it answers held or in_progress");
   assert(!branch.includes("dispatch:"), "it reports no dispatch counts");
 });
+
+// #4972 (P4) — the Book quote skips the reserved domains the send skips. The SQL mirror
+// (issue_4972_undeliverable_email_domain) must list exactly undeliverableEmail.ts's domains.
+Deno.test("#4972 P4: the SQL reserved-domain rule lists exactly the send's domains", async () => {
+  const ts = await Deno.readTextFile(new URL("../_shared/undeliverableEmail.ts", import.meta.url));
+  const list = (name: string, source: string): string[] => {
+    const block = new RegExp(`${name} = (?:new Set\\()?\\[([\\s\\S]*?)\\]`).exec(source)?.[1] ?? "";
+    return [...block.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+  };
+  const exact = list("RESERVED_EXACT", ts);
+  const suffixes = list("RESERVED_SUFFIXES", ts);
+  assert(exact.length > 0 && suffixes.length > 0, "the send's lists were read");
+  const dir = new URL("../../migrations/", import.meta.url);
+  let sql = "";
+  for await (const entry of Deno.readDir(dir)) {
+    if (/^20290308014962_.*\.sql$/.test(entry.name)) sql = await Deno.readTextFile(new URL(entry.name, dir));
+  }
+  const body = sql.slice(sql.indexOf("FUNCTION public.issue_4972_undeliverable_email_domain"));
+  const arrays = [...body.slice(0, body.indexOf("$fn$;")).matchAll(/ARRAY\[([^\]]+)\]/g)]
+    .map((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).sort());
+  assertEquals(arrays[0], exact);
+  assertEquals(arrays[1], suffixes);
+  assert(body.includes("position('.' IN d.domain) = 0"), "a bare TLD is undeliverable, as in the send");
+});

@@ -3572,11 +3572,39 @@ AS $fn$
   LIMIT LEAST(GREATEST(COALESCE(p_limit, 500), 1), 500)
 $fn$;
 
+-- #4972 (P4): the send never emails a reserved or obviously undeliverable domain
+-- (supabase/functions/_shared/undeliverableEmail.ts isUndeliverableEmailDomain, RFC 2606 /
+-- special-use names) and writes no row for it. This is the same rule in SQL so the Book quote
+-- skips what the send skips. The two lists are pinned equal by
+-- supabase/functions/marketing-send/issue_4972_held_confirm.implementor.test.ts (drift check).
+CREATE OR REPLACE FUNCTION public.issue_4972_undeliverable_email_domain(p_email text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public, pg_temp
+AS $fn$
+  WITH d AS (
+    SELECT CASE WHEN position('@' IN t.e) > 1 AND right(t.e, 1) <> '@'
+                THEN substr(t.e, length(t.e) - position('@' IN reverse(t.e)) + 2) END AS domain
+      FROM (SELECT lower(btrim(COALESCE(p_email, ''))) AS e) t
+  )
+  SELECT d.domain IS NULL
+      OR d.domain = ANY (ARRAY['example.com', 'example.org', 'example.net', 'example.edu', 'invalid', 'localhost', 'test', 'local'])
+      OR EXISTS (SELECT 1 FROM unnest(ARRAY['.example.com', '.example.org', '.example.net', '.example.edu', '.invalid', '.localhost', '.test', '.local']) x
+                  WHERE right(d.domain, length(x)) = x)
+      OR position('.' IN d.domain) = 0
+    FROM d
+$fn$;
+REVOKE ALL ON FUNCTION public.issue_4972_undeliverable_email_domain(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_4972_undeliverable_email_domain(text) TO service_role;
+
 -- #4972 (I): the Book / Manual group quote counts the send's deliverability guard. Body is
 -- 20270507002395's (applied; never edited) plus one suppression term: while suppression_mode is
 -- 'on', an email address the send skips (private.issue_4962_email_suppression_reason, the guard's
 -- owner) is not allowed and reads 'suppressed', so the review sheet's Skipped count, the sealed
--- targets and the send agree. Off or shadow (and every SMS quote): output identical to 2395.
+-- targets and the send agree. P4: an address on a reserved domain (issue_4972_undeliverable_email_domain,
+-- the send's isUndeliverableEmailDomain) is skipped the same way in every mode. Otherwise (and for
+-- every SMS quote) output identical to 2395.
 -- The confirm rebuilds this same list, so a quote and its seal can never disagree.
 CREATE OR REPLACE FUNCTION public.biz_marketing_book_quote_candidates(p_actor_id uuid,p_campaign_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=public,pg_temp AS $f$
@@ -3598,14 +3626,41 @@ BEGIN
    'audienceVersion',v_audience.membership_version) ORDER BY p.id),'[]') INTO v_rows
  FROM public.brand_people p
  LEFT JOIN LATERAL public.biz_brand_person_authorized_contact_v2(v_campaign.brand_id,p.id,v_campaign.channel,'marketing_blast') a ON true
- -- #4972: the send's deliverability guard, for email only (NULL unless suppression_mode is 'on').
- LEFT JOIN LATERAL (SELECT CASE WHEN v_campaign.channel='email' AND a.normalized_contact IS NOT NULL
-   THEN private.issue_4962_email_suppression_reason(a.normalized_contact, v_campaign.brand_id, false) END AS reason) g ON true
+ -- #4972: what the send skips, for email only: a reserved / undeliverable domain (always; the send
+ -- never emails one) and the deliverability guard (NULL unless suppression_mode is 'on').
+ LEFT JOIN LATERAL (SELECT CASE WHEN v_campaign.channel='email' AND a.normalized_contact IS NOT NULL THEN
+   CASE WHEN public.issue_4972_undeliverable_email_domain(a.normalized_contact) THEN 'undeliverable_domain'
+        ELSE private.issue_4962_email_suppression_reason(a.normalized_contact, v_campaign.brand_id, false) END
+   END AS reason) g ON true
  WHERE p.brand_id=v_campaign.brand_id AND p.record_status='active' AND (NOT v_manual OR EXISTS(SELECT 1 FROM public.marketing_manual_group_memberships m WHERE m.audience_id=v_audience.id AND m.brand_person_id=p.id AND m.state='active'));
  RETURN jsonb_build_object('brandId',v_campaign.brand_id,'channel',v_campaign.channel,'selectedCount',v_selected,'content',v_campaign.channel_payload,'candidates',v_rows,'audienceId',v_audience.id,'audienceKind',v_audience.query_definition->>'kind','audienceVersion',v_audience.membership_version,'audienceName',v_audience.name);
 END $f$;
 REVOKE ALL ON FUNCTION public.biz_marketing_book_quote_candidates(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.biz_marketing_book_quote_candidates(uuid,uuid) TO service_role;
+
+-- #4972 (C): the campaigns of a brand that sent at least one message since p_since, whatever their
+-- status now, with when they last sent. Blast Overview's "Campaigns sent" headline and its Recent
+-- campaigns read it (a paced send parked 'scheduled' between slots has no campaign sent_at yet).
+CREATE OR REPLACE FUNCTION public.biz_marketing_campaign_send_activity_v1(p_brand_id uuid, p_since timestamptz)
+RETURNS TABLE(campaign_id uuid, last_sent_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $fn$
+DECLARE v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL OR p_brand_id IS NULL OR NOT COALESCE(public.biz_is_brand_member_for_read(p_brand_id, v_uid), false) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+    SELECT c.id, a.last_sent_at
+      FROM public.marketing_campaigns c
+      CROSS JOIN LATERAL (SELECT max(m.sent_at) AS last_sent_at FROM public.marketing_messages m
+                           WHERE m.campaign_id = c.id AND m.sent_at IS NOT NULL) a
+     WHERE c.brand_id = p_brand_id AND c.created_at >= COALESCE(p_since, '-infinity'::timestamptz)
+       AND a.last_sent_at IS NOT NULL;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.biz_marketing_campaign_send_activity_v1(uuid, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.biz_marketing_campaign_send_activity_v1(uuid, timestamptz) TO authenticated, service_role;
 
 -- #4972 (C): Blast › Overview's "Campaigns" row counts a campaign that sent at least one email
 -- (a paced send still going, or one the host stopped after 100 went), not only status 'sent', so
@@ -3717,16 +3772,16 @@ BEGIN
 
   -- Campaigns: a listing is in a campaign when the message embeds it
   -- (the {{event:<id>}} card carries the listing id).
-  -- #4972: a campaign that sent at least one email counts as sent: a finished send, and a paced
-  -- send still going (or one the host stopped part-way) that reached people (recipient_count, the
-  -- finalize's count of rows the provider took). Same rule as the Overview headline.
+  -- #4972: a campaign that sent at least one message counts as sent, whatever its status now (a
+  -- paced send parked 'scheduled' between slots, one still sending, one the host stopped part-way).
+  -- Same rule as the Overview headline (biz_marketing_campaign_send_activity_v1).
   SELECT jsonb_build_object(
-      'sent',count(*) FILTER (WHERE mc.status='sent'
-                                 OR (mc.status IN ('sending','scheduled','cancelled') AND COALESCE(mc.recipient_count,0)>0)),
-      'last_sent_at',max(COALESCE(mc.sent_at,mc.stopped_at,mc.updated_at)) FILTER (WHERE mc.status='sent'
-                                 OR (mc.status IN ('sending','scheduled','cancelled') AND COALESCE(mc.recipient_count,0)>0)))
+      'sent',count(*) FILTER (WHERE mc.status='sent' OR a.last_sent_at IS NOT NULL),
+      'last_sent_at',max(COALESCE(a.last_sent_at,mc.sent_at)) FILTER (WHERE mc.status='sent' OR a.last_sent_at IS NOT NULL))
     INTO v_campaigns
     FROM public.marketing_campaigns mc
+    LEFT JOIN LATERAL (SELECT max(m.sent_at) AS last_sent_at FROM public.marketing_messages m
+                        WHERE m.campaign_id=mc.id AND m.sent_at IS NOT NULL) a ON true
    WHERE mc.brand_id=p_brand_id AND (v_kind IS NULL OR position(v_id::text IN mc.channel_payload::text)>0);
 
   -- Ads: the host's ad plans; a listing plan's destination ends in its slug.
