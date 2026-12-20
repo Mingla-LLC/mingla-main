@@ -552,7 +552,6 @@ test("#3802 S-11: the keys cannot be listed, made or ended through the connector
       ["my_day", {}],
       ["team_summary", {}],
       ["find_records", { pipeline: "hosts" }],
-      ["list_beta_leads", {}],
     ] as const
   ) {
     all += (await call(s.keys["admin.claude"], name, args)).body;

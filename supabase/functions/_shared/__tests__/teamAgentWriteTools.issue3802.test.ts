@@ -97,23 +97,23 @@ Deno.test("#3802 W-1: twenty-three tools, each group together, each saying what 
     "check_names",
     "find_mingla_link",
     "check_contactable",
-    "list_beta_leads",
     "team_summary",
     ...NEW_TOOLS.slice(1),
     ...CONTENT_TOOLS,
   ]);
   // [TEST-MOD-APPROVED #3802] Four approved draft tools extended the catalog.
   // #4571 W6b: log_emails made 27. [TEST-MOD #4794] the draft tools retire: 23.
-  assertEquals(TEAM_AGENT_TOOLS.length, 23);
+  // [TEST-MOD #4847] M60: list_beta_leads retires with the beta programme: 22.
+  assertEquals(TEAM_AGENT_TOOLS.length, 22);
   assertEquals(
     TEAM_AGENT_TOOLS.filter((t) => t.writes).map((t) => t.name),
     WRITES,
   );
-  assertEquals(toolsForRole("growth").length, 22);
+  assertEquals(toolsForRole("growth").length, 21);
   // #4255 (D3): a Founding partner holds a full-admin seat, so it is offered the admin tool too.
-  assertEquals(toolsForRole("partner").length, 23);
-  assertEquals(toolsForRole("admin").length, 23);
-  assertEquals(toolsForRole("owner").length, 23);
+  assertEquals(toolsForRole("partner").length, 22);
+  assertEquals(toolsForRole("admin").length, 22);
+  assertEquals(toolsForRole("owner").length, 22);
   assertEquals(
     toolsForRole("growth").map((t) => t.name),
     toolsForRole("owner").map((t) => t.name).filter((n) =>
@@ -719,6 +719,8 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       // #4130: the Team dashboard's numbers are read by people; agents use team_summary.
       // [TEST-MOD #4794] the team_draft_* screen functions are retired.
       // [TEST-MOD #4847 M27] many brands and places on a card, and "not a duplicate" (person-only).
+      // [TEST-MOD #4847] M60: the beta and booking card makers are retired; the link-only catch-up is a person's.
+      "card_links_catch_up",
       "admin_email_inbox",
       "admin_email_thread",
       "automation_card_run_act",
@@ -736,7 +738,6 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "content_calendar_duplicate_check",
       "content_calendar_undo",
       "crm_alert_clear",
-      "crm_beta_lead_to_host",
       // [TEST-MOD #4943] the board read in pages and its change stamp replace crm_board_list on screen (person-only).
       "crm_board_page",
       "crm_board_stamp",
@@ -754,7 +755,6 @@ Deno.test("#3802 W-5: every function a screen calls has an agent tool, or a writ
       "crm_card_email_thread_read",  // [TEST-MOD #4847 M38/M41/M42] people-only screens: email threads, next actions, call schedule, conversion
       "crm_card_email_threads",  // [TEST-MOD #4847 M38/M41/M42] people-only screens: email threads, next actions, call schedule, conversion
       "crm_conversion",  // [TEST-MOD #4847 M38/M41/M42] people-only screens: email threads, next actions, call schedule, conversion
-      "crm_demo_create_record",
       "crm_demo_inbox",
       "crm_demo_inbox_count",
       "crm_demo_link",
@@ -922,8 +922,17 @@ Deno.test("#3802 W-6: the manifest and the gateway's list in this migration are 
     const names = (body: string) => [...(new RegExp(`${key} constant text\\[\\] := ARRAY\\[([^\\]]+)\\]`).exec(body)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     assertEquals(names(p1Gateway), names(w6bGateway).filter((n) => !DRAFT_TOOLS.includes(n)), key);
   }
+  // [TEST-MOD #4847] M60 (20290308104847_issue_4847_m60_card_links_graded.sql) is the newest gateway body: the #4794 list without list_beta_leads (the beta
+  // programme is retired), and no branch for it.
+  const m60File = Deno.readTextFileSync(new URL("../../../migrations/20290308104847_issue_4847_m60_card_links_graded.sql", import.meta.url));
+  const m60Gateway = m60File.slice(m60File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call("), m60File.indexOf("\n$function$", m60File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call(")));
+  assert(m60Gateway.length > 1000, "the #4847 M60 gateway body was found");
+  for (const key of ["c_tools", "c_writes"]) {
+    const names = (body: string) => [...(new RegExp(`${key} constant text\\[\\] := ARRAY\\[([^\\]]+)\\]`).exec(body)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    assertEquals(names(m60Gateway), names(p1Gateway).filter((n) => n !== "list_beta_leads"), key);
+  }
   assertEquals(
-    [...(/c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(p1Gateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
+    [...(/c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(m60Gateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
       [...(/c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(
         contentGateway[0],
       )?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
@@ -935,7 +944,7 @@ Deno.test("#3802 W-6: the manifest and the gateway's list in this migration are 
   );
   assert(writes);
   assertEquals(
-    [...(/c_writes constant text\[\] := ARRAY\[([^\]]+)\]/.exec(p1Gateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
+    [...(/c_writes constant text\[\] := ARRAY\[([^\]]+)\]/.exec(m60Gateway)?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).concat(
       [...(/c_writes constant text\[\] := ARRAY\[([^\]]+)\]/.exec(
         contentGateway[0],
       )?.[1] || "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),

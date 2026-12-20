@@ -731,7 +731,6 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
     "check_names",
     "find_mingla_link",
     "check_contactable",
-    "list_beta_leads",
     "add_records",
     "upsert_record",
     "update_records",
@@ -758,7 +757,6 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
     "check_names",
     "find_mingla_link",
     "check_contactable",
-    "list_beta_leads",
     "team_summary",
     "add_records",
     "upsert_record",
@@ -798,7 +796,6 @@ Deno.test("#3802 U-5: tools/list by role, and what a listing carries", async () 
         check_names: true,
         find_mingla_link: true,
         check_contactable: true,
-        list_beta_leads: true,
         team_summary: true,
         add_records: false,
         upsert_record: false,
@@ -1718,13 +1715,22 @@ Deno.test("#3802 U-11: the tools here and the gateway's list are the same list, 
   const DRAFT_TOOLS = ["save_drafts", "update_draft", "list_drafts", "withdraw_drafts"];
   assertEquals([...p1List[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
     [...w6bList[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((n) => !DRAFT_TOOLS.includes(n)));
-  const inGateway = [...p1List[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+  // [TEST-MOD #4847] M60 (20290308104847_issue_4847_m60_card_links_graded.sql) is the newest gateway body: the #4794 list without list_beta_leads (the beta
+  // programme is retired), and no branch for it.
+  const m60File = Deno.readTextFileSync(new URL("../../../migrations/20290308104847_issue_4847_m60_card_links_graded.sql", import.meta.url));
+  const m60Gateway = m60File.slice(m60File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call("), m60File.indexOf("\n$function$", m60File.indexOf("CREATE OR REPLACE FUNCTION public.team_agent_call(")));
+  assert(m60Gateway.length > 1000, "the #4847 M60 gateway body was found");
+  const m60List = /c_tools constant text\[\] := ARRAY\[([^\]]+)\]/.exec(m60Gateway);
+  assert(m60List, "the M60 gateway's tool list was found");
+  assertEquals([...m60List[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
+    [...p1List[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((n) => n !== "list_beta_leads"));
+  const inGateway = [...m60List[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
     .concat(
       [...contentList[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]),
     );
   assertEquals(inGateway, TEAM_AGENT_TOOLS.map((t) => t.name));
   const branches = [
-    ...p1Gateway.matchAll(/^\s+WHEN ((?:'[a-z_]+'(?:, )?)+) THEN$/gm),
+    ...m60Gateway.matchAll(/^\s+WHEN ((?:'[a-z_]+'(?:, )?)+) THEN$/gm),
     ...CONTENT_MIGRATION.matchAll(/^\s+WHEN ((?:'[a-z_]+'(?:, )?)+) THEN$/gm),
   ].flatMap((m) => [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]));
   assertEquals([...branches].sort(), [...inGateway].sort());

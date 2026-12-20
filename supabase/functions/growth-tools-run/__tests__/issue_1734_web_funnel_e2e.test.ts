@@ -67,6 +67,8 @@ Deno.test("T-W1 — anonymous run → gate → email → token → report, statu
       run_id: runId,
       email: "lead@example.com",
       origin: "https://usemingla.com",
+      // #4847 M60: the unlock carries "About your business" (checked by tool_about_save on the server).
+      about: { icp: "restaurant_bar", answers: {}, country: "NG", region_id: null },
     });
     assertEquals(gate.status, 200);
     assertEquals(gate.body.ok, true);

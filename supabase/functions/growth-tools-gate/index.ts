@@ -16,8 +16,16 @@
 // An email send failure returns 502 {error:"email_failed"} and the row STAYS
 // 'gated_email' (the lead is captured; the send can be retried).
 //
+// #4847 M60 (G-3): "About your business" before the report. POST {action:"about", run_id, icp?} returns the step
+// ({icp, icp_choices, questions, prefill, city, country, cities}, from tool_about_questions). The unlock body is
+// {run_id, email, about:{icp, answers, country, region_id}}; tool_about_save checks it (400 about_incomplete with what
+// is missing) and stores tool_leads.about, and the tool_report_card trigger makes or links the graded card.
+// "Somewhere else" (region_id null) unlocks the report; the response then waits as Needs grading.
+//
 // HTTP contract:
-//   POST {run_id, email} → 200 {ok:true}
+//   POST {action:"about", run_id, icp?} → 200 {icp, icp_choices, questions, prefill, city, country, cities}
+//   POST {run_id, email, about} → 200 {ok:true}
+//   → 400 {error:"about_incomplete", missing:string[]}
 //   → 400 {error:"validation", fields?:string[]} | {error:"invalid_json"}
 //   → 404 {error:"not_found"}
 //   → 405 {error:"method_not_allowed"}
@@ -252,6 +260,52 @@ export async function recordToolGateLead(
   }, deps);
 }
 
+/** #4847 M60: the About step's answers as the gate sends them on, or null when the shape is wrong. */
+export function parseAbout(v: unknown): { icp: string; answers: Record<string, string>; country: string | null; region_id: string | null } | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const a = v as Record<string, unknown>;
+  if (typeof a.icp !== "string" || !/^[a-z][a-z0-9_]{1,39}$/.test(a.icp)) return null;
+  const answers: Record<string, string> = {};
+  if (a.answers !== undefined) {
+    if (!a.answers || typeof a.answers !== "object" || Array.isArray(a.answers)) return null;
+    for (const [k, val] of Object.entries(a.answers as Record<string, unknown>)) {
+      if (!/^[a-z][a-z0-9_]{1,39}$/.test(k) || typeof val !== "string" || !/^[a-z]{1,8}$/.test(val)) return null;
+      answers[k] = val;
+    }
+  }
+  if (!("region_id" in a)) return null;
+  const region = a.region_id === null || a.region_id === "" ? null : a.region_id;
+  if (region !== null && !isUuid(region)) return null;
+  const country = typeof a.country === "string" && /^[A-Z]{2}$/.test(a.country) ? a.country : null;
+  return { icp: a.icp, answers, country, region_id: region as string | null };
+}
+
+/** The missing list from tool_about_save's 22023 about_incomplete (its DETAIL is a JSON array). */
+export function aboutMissing(detail: unknown): string[] {
+  try {
+    const parsed = JSON.parse(typeof detail === "string" ? detail : "[]");
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+async function aboutStep(body: Record<string, unknown>): Promise<Response> {
+  if (!isUuid(body.run_id)) return json({ error: "validation", fields: ["run_id"] }, 400);
+  const icp = typeof body.icp === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(body.icp) ? body.icp : null;
+  const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+  const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!SUPABASE_URL || !SERVICE_KEY) return json({ error: "server" }, 500);
+  const supabase = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await supabase.rpc("tool_about_questions", { p_tool_lead: body.run_id, p_icp: icp });
+  if (error) {
+    if (error.code === "P0002") return json({ error: "not_found" }, 404);
+    console.error("[growth-tools-gate] about questions failed", error.message);
+    return json({ error: "server" }, 500);
+  }
+  return json(data);
+}
+
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -271,6 +325,8 @@ export async function handler(req: Request): Promise<Response> {
     unknown
   >;
 
+  if (body.action === "about") return await aboutStep(body);
+
   const fields: string[] = [];
   const runId = body.run_id;
   const email = typeof body.email === "string"
@@ -283,6 +339,9 @@ export async function handler(req: Request): Promise<Response> {
   if (fields.length > 0) {
     return json({ error: "validation", fields }, 400);
   }
+  // #4847 M60 (G-3): the full report unlocks only after "About your business".
+  const about = parseAbout(body.about);
+  if (!about) return json({ error: "about_incomplete", missing: ["icp", "city"] }, 400);
   // Origin of the report link in the email — validated to usemingla/vercel only.
   const reportBase = validateToolsOrigin(body.origin) ?? "https://usemingla.com";
 
@@ -342,6 +401,16 @@ export async function handler(req: Request): Promise<Response> {
       if (!capErr && (count ?? 0) >= 10) {
         return json({ error: "rate_limited" }, 429);
       }
+    }
+
+    // ── #4847 M60: save About your business (the server checks every question is answered).
+    const { error: aboutErr } = await supabase.rpc("tool_about_save", { p_tool_lead: runId, p_about: about });
+    if (aboutErr) {
+      if (aboutErr.code === "22023" && /about_incomplete/.test(aboutErr.message || "")) {
+        return json({ error: "about_incomplete", missing: aboutMissing(aboutErr.details) }, 400);
+      }
+      console.error("[growth-tools-gate] about save failed", aboutErr.message);
+      return json({ error: "server" }, 500);
     }
 
     // ── Capture the email + mint a report-access token. Entering an email does
