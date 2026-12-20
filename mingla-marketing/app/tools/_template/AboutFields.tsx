@@ -5,6 +5,9 @@
 // (pre-selected), only the questions the tool did not answer (its pre-fills show as "From your report") and the city.
 // "Somewhere else" still unlocks the report. The server checks it again (tool_about_save).
 import { useEffect, useMemo, useState } from 'react'
+// The fields' own styles (the tool tokens and the form fields), so every page that shows them draws them the same.
+import './tools.css'
+import '@/components/forms/forms.css'
 import type { GrowthToolsError } from '@/lib/growth-tools-transport'
 import type { ToolAbout, ToolAboutAnswers } from '@/lib/growth-tools-submit'
 

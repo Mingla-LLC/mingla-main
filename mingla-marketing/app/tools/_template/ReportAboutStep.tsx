@@ -12,7 +12,10 @@ export function ReportAboutStep({ runId, token, onDone }: { runId: string; token
   const about = useToolAbout((nextIcp) => fetchReportAbout(runId, token, nextIcp), `${runId}:${token}`)
   const [state, setState] = useState<'idle' | 'saving' | 'incomplete' | 'error'>('idle')
   return (
-    <div className="tp-card" data-report-about="" style={{ maxWidth: 560, margin: '24px auto' }}>
+    // The report page sits outside the tool page's .tp scope, so the step carries it: the --tp-* tokens (the filled
+    // "Show my full report" button reads --tp-ink) and the paper background.
+    <div className="tp" data-report-about-scope="" style={{ background: 'transparent', paddingTop: 24 }}>
+    <div className="tp-card" data-report-about="" style={{ maxWidth: 560, margin: '0 auto' }}>
       <h2>One step <em>before your report.</em></h2>
       <form style={{ display: 'grid', gap: 14 }} onSubmit={async (e) => {
         e.preventDefault()
@@ -29,6 +32,7 @@ export function ReportAboutStep({ runId, token, onDone }: { runId: string; token
         {state === 'incomplete' ? <p role="alert" className="fk-error">Answer the questions above to see your report.</p> : null}
         {state === 'error' ? <p role="alert" className="fk-error">We couldn&rsquo;t save that. Try again.</p> : null}
       </form>
+    </div>
     </div>
   )
 }

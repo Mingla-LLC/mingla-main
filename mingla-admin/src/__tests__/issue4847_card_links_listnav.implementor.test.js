@@ -250,7 +250,9 @@ describe("#4847 M60 one city list (Seth, 19 Dec)", () => {
     assert.deepEqual(got.map((c) => c.value), ["GB", "NG", "FR", "elsewhere"]);
     assert.equal(got[0].label, "United Kingdom");
     assert.doesNotMatch(read("components/flows/ResponsePanel.jsx"), /label: "United States"/);
-    assert.match(read("../../mingla-marketing/app/tools/_preview/PreviewGate.tsx"), /countryChoices\(about\.cities\)/);
+    // The free tools' About step (gate and report page) draws its countries from the same server city list.
+    assert.match(read("../../mingla-marketing/app/tools/_template/AboutFields.tsx"), /countryChoices\(s\.about\.cities\)/);
+    assert.match(read("../../mingla-marketing/app/tools/_preview/PreviewGate.tsx"), /<AboutFieldset s=\{about\} idPrefix="pg" \/>/);
   });
 });
 

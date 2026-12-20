@@ -24,10 +24,11 @@
 // link then asks About before it shows the full report (growth-tools-report), and the card waits for About.
 // "Somewhere else" (region_id null) unlocks the report; the response then waits as Needs grading.
 //
-// DEPLOY ORDER (#4847 M60): marketing first (its report pages answer about_required with the About step, and its
-// tool pages send about, which the current gate ignores), then the migration, then this function and
-// growth-tools-report. A page opened before the marketing deploy still works: it sends only the email and gets its
-// link, and the report link asks About.
+// RELEASE ORDER (#4847 M60): apply M60 in production and read the migration ledger to confirm it; then merge at
+// once with [deploy] in the title (this function, growth-tools-report, marketing and Admin all ship on merge); confirm
+// the Vercel deployments are READY and both functions are deployed; then run the card-link catch-up. Keep the gap
+// between the migration and the merge short. A tool page opened before the release still works: it sends only the
+// email and gets its link, and the report link asks About before the full report.
 //
 // HTTP contract:
 //   POST {action:"about", run_id, icp?} → 200 {icp, icp_choices, questions, prefill, city, country, cities}

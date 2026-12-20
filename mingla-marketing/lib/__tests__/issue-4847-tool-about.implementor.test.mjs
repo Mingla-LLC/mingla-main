@@ -50,6 +50,10 @@ describe('#4847 M60 free tools: About your business', () => {
     assert.match(step, /if \(about\.missing\.length > 0\) \{ setState\('incomplete'\); return \}/)
     assert.match(step, /const r = await saveReportAbout\(runId, token, about\.value\)\n\s+if \(r\.ok\) \{ onDone\(\); return \}/)
     assert.match(step, /Answer the questions above to see your report\./)
+    // The step carries the tool scope (.tp) so the --tp-* tokens resolve: a filled, readable "Show my full report".
+    assert.match(step, /<div className="tp" data-report-about-scope=""/)
+    assert.ok(step.indexOf('className="tp"') < step.indexOf('className="tp-go"'), 'the button sits inside the token scope')
+    assert.match(read('app/tools/_template/AboutFields.tsx'), /import '\.\/tools\.css'\nimport '@\/components\/forms\/forms\.css'/)
     for (const f of ['app/tools/events/report/EventReportPageClient.tsx', 'app/tools/pricing/report/PricingReportPageClient.tsx', 'app/tools/trips/report/TripReportPageClient.tsx', 'app/tools/venues/report/ReportPageClient.tsx']) {
       const c = read(f)
       assert.match(c, /res\.error === 'about_required' \? \{ phase: 'about' \}/, f)
