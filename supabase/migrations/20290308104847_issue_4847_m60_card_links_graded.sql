@@ -2550,7 +2550,7 @@ DECLARE
   v_actor text; v_since timestamptz := public.card_links_since(); r record; cur public.card_links; v_res jsonb; v_run uuid;
   v_n jsonb := jsonb_build_object('seen', 0, 'on_card', 0, 'newly_linked', 0, 'relinked', 0, 'unlinked', 0, 'two_match', 0,
                                   'response_only', 0, 'needs_grading', 0, 'test', 0, 'no_details', 0, 'mirrors_fixed', 0);
-  v_state text; v_pre boolean; v_before text; v_rem integer; v_mirror boolean; v_action text;
+  v_state text; v_pre boolean; v_before text; v_rem integer; v_mirror boolean; v_action text; v_prior uuid;
 BEGIN
   -- Who may run it: the service role, the database's own jobs (no request at all), or a signed-in admin. Any call
   -- that came through the API as a person is checked by that person (auth.uid()), as the other data moves are.
@@ -2583,15 +2583,15 @@ BEGIN
     v_state := v_res->>'state';
     IF v_pre AND v_state = 'needs_grading' THEN v_state := 'response_only'; END IF;
     v_res := v_res || jsonb_build_object('state', v_state, 'pre_cutover', v_pre);
+    -- The prior link: the link row's card, or (before a row's first check) the card its own mirror held from the old paths.
+    v_prior := COALESCE(cur.record_id, CASE r.source_table
+      WHEN 'form_submissions' THEN (SELECT s.crm_record_id FROM public.form_submissions s WHERE s.id = r.source_id)
+      WHEN 'form_sessions' THEN (SELECT s.crm_record_id FROM public.form_sessions s WHERE s.id = r.source_id)
+      WHEN 'tool_leads' THEN (SELECT d.crm_record_id FROM public.tool_report_cards d WHERE d.tool_lead_id = r.source_id) END);
     v_action := CASE
-      WHEN v_state = 'on_card' AND cur.record_id IS NULL THEN 'newly_linked'
-      WHEN v_state = 'on_card' AND cur.record_id IS DISTINCT FROM (v_res->>'record_id')::uuid THEN 'relinked'
-      WHEN v_state <> 'on_card' AND cur.record_id IS NOT NULL THEN 'unlinked' END;
-    -- A form response that was already on a card through the old paths counts as on_card, not newly linked.
-    IF v_action = 'newly_linked' AND r.source_table = 'form_submissions'
-       AND EXISTS (SELECT 1 FROM public.form_submissions s WHERE s.id = r.source_id AND s.crm_record_id = (v_res->>'record_id')::uuid) THEN
-      v_action := NULL;
-    END IF;
+      WHEN v_state = 'on_card' AND v_prior IS NULL THEN 'newly_linked'
+      WHEN v_state = 'on_card' AND v_prior IS DISTINCT FROM (v_res->>'record_id')::uuid THEN 'relinked'
+      WHEN v_state <> 'on_card' AND v_prior IS NOT NULL THEN 'unlinked' END;
     v_n := jsonb_set(v_n, ARRAY[v_state], to_jsonb(COALESCE((v_n->>v_state)::integer, 0) + 1));
     IF v_action IS NOT NULL THEN v_n := jsonb_set(v_n, ARRAY[v_action], to_jsonb((v_n->>v_action)::integer + 1)); END IF;
     v_mirror := (r.source_table = 'form_submissions' AND EXISTS (SELECT 1 FROM public.form_submissions s WHERE s.id = r.source_id
@@ -2605,8 +2605,8 @@ BEGIN
       IF v_action IS NOT NULL OR v_state = 'two_match' THEN
         INSERT INTO public.crm_4847_move_items (run_id, action, record_id, source_table, source_id, prior_record_id, prior_state, before)
         VALUES (v_run, CASE WHEN v_state = 'two_match' THEN 'two_match' WHEN v_state = 'on_card' THEN 'link_set' ELSE 'link_cleared' END,
-                (v_res->>'record_id')::uuid, r.source_table, r.source_id, cur.record_id, v_before,
-                jsonb_build_object('state', v_before, 'record_id', cur.record_id));
+                (v_res->>'record_id')::uuid, r.source_table, r.source_id, v_prior, v_before,
+                jsonb_build_object('state', v_before, 'record_id', v_prior));
       END IF;
     END IF;
   END LOOP;
