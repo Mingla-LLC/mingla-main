@@ -369,7 +369,12 @@ LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
              WHERE jsonb_typeof(e.value) <> 'object'
             UNION ALL
             SELECT i.key, i.value FROM jsonb_each(CASE WHEN jsonb_typeof(p_answers) = 'object' THEN p_answers ELSE '{}'::jsonb END) e,
-                   jsonb_each(e.value) i WHERE jsonb_typeof(e.value) = 'object') x), '{}'::jsonb)
+                   jsonb_each(e.value) i WHERE jsonb_typeof(e.value) = 'object' AND i.key <> 'answers'
+            UNION ALL
+            -- A form's qualifier field ({icp, answers: {...}}): its answers are graded answers too.
+            SELECT a.key, a.value FROM jsonb_each(CASE WHEN jsonb_typeof(p_answers) = 'object' THEN p_answers ELSE '{}'::jsonb END) e,
+                   jsonb_each(e.value->'answers') a
+             WHERE jsonb_typeof(e.value) = 'object' AND jsonb_typeof(e.value->'answers') = 'object') x), '{}'::jsonb)
 $$;
 
 -- The facts a link is made from (spec 4.7 step 1): {found, email, phone, handles[], is_test, created_at, name,
@@ -2392,6 +2397,90 @@ DROP FUNCTION IF EXISTS public.admin_form_session_link_record(uuid, uuid);
 -- The retired Leads list's two by-hand lead links (a lead's card is now the card_links mirror, I-4847-CARD-LINK-ONE-WRITER).
 DROP FUNCTION IF EXISTS public.admin_lead_link_crm(uuid, uuid);
 DROP FUNCTION IF EXISTS public.crm_4847_lead_link(uuid, uuid, text);
+
+-- flows_s6_form_to_flow: copied from its latest body (20290223104847_issue_4847_m56_flows_migrate_forms.sql); #4847 M60:
+-- the moved flow's About you names its Cards setting, so the M60 publish guard takes it.
+CREATE OR REPLACE FUNCTION public.flows_s6_form_to_flow(p_def jsonb, p_audience text, p_template text, p_slug text) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE SET search_path = ''
+AS $fn$
+DECLARE
+  v_blk jsonb := '[]'::jsonb; v_fields jsonb; v_after jsonb; v_end jsonb; v_url text; v_ep jsonb := '[]'::jsonb;
+  v_rule text := 'up_for_grabs'; v_email text; v_owner jsonb;
+BEGIN
+  IF jsonb_typeof(p_def) IS DISTINCT FROM 'object' OR p_def->>'schema' = 'flow/1' THEN
+    RETURN jsonb_build_object('flow', NULL, 'blockers', jsonb_build_array('not_a_form'));
+  END IF;
+  v_fields := p_def->'fields';
+  IF jsonb_typeof(v_fields) IS DISTINCT FROM 'array' OR jsonb_array_length(v_fields) = 0 THEN
+    v_blk := v_blk || to_jsonb('no_fields'::text);
+    v_fields := '[]'::jsonb;
+  END IF;
+  -- It grades inside the form: a move needs its own graded Questions step and Route, checked side by side first.
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_fields) f WHERE f->>'type' = 'qualifier') THEN
+    v_blk := v_blk || to_jsonb('grades_inside_the_form'::text);
+  END IF;
+  -- About you makes a response only with an email (gap 11): an optional email would turn people away.
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_fields) f WHERE f->>'type' = 'email' AND f->'required' = 'true'::jsonb) THEN
+    v_blk := v_blk || to_jsonb('email_not_required'::text);
+  END IF;
+  -- Who owns a new card: one person, or up for grabs. A named rotation of several people has no flow setting.
+  v_owner := p_def->'routing'->'owner';
+  IF v_owner->>'mode' = 'round_robin' THEN
+    v_blk := v_blk || to_jsonb('owner_rotation_of_named_people'::text);
+  ELSIF v_owner->>'mode' = 'person' THEN
+    IF jsonb_typeof(v_owner->'emails') = 'array' AND jsonb_array_length(v_owner->'emails') = 1
+       AND lower(btrim(v_owner->'emails'->>0)) ~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' THEN
+      v_rule := 'person'; v_email := lower(btrim(v_owner->'emails'->>0));
+    ELSE
+      v_blk := v_blk || to_jsonb('owner_several_people'::text);
+    END IF;
+  END IF;
+  -- Locals have no pipeline in Flows (S2): a Locals form that made a card would lose it.
+  IF p_audience = 'local' AND p_def->'routing'->'card'->'on' = 'true'::jsonb THEN
+    v_blk := v_blk || to_jsonb('locals_card_has_no_pipeline'::text);
+  END IF;
+  -- The form's own ending.
+  v_after := p_def->'after_submit';
+  IF v_after->>'action' = 'book_call' THEN
+    v_end := jsonb_strip_nulls(jsonb_build_object('id', 'book_call', 'type', 'booking', 'calendar_key', v_after->>'scheduler_key',
+               'books_as', CASE WHEN v_after->'booking_defaults'->>'icp' IN ('events','trips','experiences','restaurants','hotels','art','play','other')
+                                THEN v_after->'booking_defaults'->>'icp' END));
+  ELSIF v_after->>'action' = 'link' THEN
+    v_url := btrim(COALESCE(v_after->>'url', ''));
+    IF v_url ~ '^/[A-Za-z0-9]' THEN v_url := 'https://usemingla.com' || v_url; END IF;
+    IF v_url !~ '^https://[^[:space:]]{3,}$' OR length(v_url) > 500 THEN
+      v_blk := v_blk || to_jsonb('link_not_https'::text);
+      v_url := NULL;
+    END IF;
+    v_end := jsonb_strip_nulls(jsonb_build_object('id', 'after_link', 'type', 'handoff', 'target', 'link', 'link', v_url));
+  ELSE
+    -- Thank you: an empty page, which the page shows as the form's own success screen.
+    v_end := jsonb_build_object('id', 'thank_you', 'type', 'page', 'blocks', '[]'::jsonb);
+  END IF;
+  IF p_def->'own_page'->'on' = 'true'::jsonb AND COALESCE(p_slug, '') ~ '^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$' THEN
+    v_ep := v_ep || jsonb_build_object('id', 'own_page', 'kind', 'own_page', 'slug', p_slug);
+  END IF;
+  IF p_template = 'tool' THEN
+    v_ep := v_ep || jsonb_build_object('id', 'tool_report', 'kind', 'tool_report');
+  END IF;
+  RETURN jsonb_build_object(
+    'flow', jsonb_strip_nulls(jsonb_build_object(
+      'schema', 'flow/1',
+      'steps', jsonb_build_array(
+        -- #4847 M60: About you names its Cards setting (a published flow must): the form's own card switch, by audience.
+        jsonb_strip_nulls(jsonb_build_object('id', 'about_you', 'type', 'details', 'form_fields', v_fields,
+          'card', CASE WHEN p_def->'routing'->'card'->'on' = 'true'::jsonb AND p_audience IN ('host','creator')
+                       THEN CASE p_audience WHEN 'creator' THEN 'creators' ELSE 'hosts' END ELSE 'none' END,
+          'save_as_they_type', CASE WHEN p_def->'capture'->'unfinished' = 'true'::jsonb THEN true END, 'next', v_end->>'id')),
+        v_end),
+      'design', CASE WHEN jsonb_typeof(p_def->'design') = 'object' THEN p_def->'design' ELSE '{}'::jsonb END,
+      'own_page', CASE WHEN jsonb_typeof(p_def->'own_page') = 'object' THEN p_def->'own_page' END,
+      'entry_points', v_ep,
+      'tracking', jsonb_strip_nulls(jsonb_build_object('lead_on', p_def->'ads'->'lead_on', 'goal', p_def->'ads'->'goal')),
+      'moved_from', jsonb_build_object('kind', 'form', 'template', p_template))),
+    'blockers', v_blk, 'owner_rule', v_rule, 'owner_email', v_email);
+END;
+$fn$;
 -- forms_sessions_sweep: copied from its latest body (20290223104847_issue_4847_m56_flows_migrate_forms.sql); #4847 M60: it links, never makes.
 CREATE OR REPLACE FUNCTION public.forms_sessions_sweep()
  RETURNS jsonb
