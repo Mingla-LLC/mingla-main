@@ -244,6 +244,7 @@
   "programTeamSubtitle": "Official Mingla program team",
   "attachCamera": "Camera",
   "attachLibrary": "Photos and videos",
+  "attachLibraryTile": "Photos",
   "attachFile": "File",
   "attachSend": "Send {{count}}",
   "a11yRemoveAttachment": "Remove",

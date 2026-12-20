@@ -87,6 +87,10 @@ interface SessionParticipantRow {
 }
 import { ChatMediaSheet } from "./chat/ChatMediaSheet";
 import { ChatAttachSheet } from "./chat/ChatAttachSheet";
+
+/** #4969: the chat header's height under the status bar, and the composer capsule plus the sheet's gap. */
+const CHAT_HEADER_ALLOWANCE = 64;
+const ATTACH_CAPSULE_ALLOWANCE = 72;
 import { PdfPreviewHost } from "@mingla/offering-rendering/chatFiles/PdfPreviewHost";
 import { explorerGiphyKey } from "./chat/giphyKey";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
@@ -2410,6 +2414,14 @@ function MessageInterfaceInner({
     androidSafeAreaBottom: safeInsets.bottom,
     androidWindowShrinkAmount: windowShrinkAmount,
   });
+  // #4969: the room for the attach sheet's GIF step: the window below the status
+  // bar and the chat header, minus the composer's own lift and capsule. The GIF
+  // step clamps to this so its header and search field stay on screen when the
+  // keyboard is open (it used to keep a fixed 55% and ride up under the status bar).
+  const attachSheetAvailableHeight = Math.max(
+    0,
+    currentWindowHeight - safeInsets.top - CHAT_HEADER_ALLOWANCE - finalInputBottom - ATTACH_CAPSULE_ALLOWANCE,
+  );
   // #4459: a brand Guest chat in announcements-only mode works the same way
   // (only the brand posts; Explorer never opens its own brand's Guest chat).
   const isBroadcastOnlyConsumerChannel = (isTripEventGroupChat || isBrandChannel) && friend.isBroadcastOnly === true;
@@ -4047,6 +4059,7 @@ function MessageInterfaceInner({
             onSend={handleSendPickedMedia}
             gifApiKey={onSendGif ? giphyApiKey : null}
             onPickGif={handleSendGif}
+            availableHeight={attachSheetAvailableHeight}
             onAddPlan={planConversationId ? () => {
               setShowAttachmentMenu(false);
               setShowPlanForm(true);

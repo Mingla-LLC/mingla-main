@@ -13,7 +13,6 @@
  */
 import React, { useEffect, useState } from "react";
 import {
-  Dimensions,
   ActivityIndicator,
   Image,
   ScrollView,
@@ -22,6 +21,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../ui/Icon";
@@ -31,6 +31,7 @@ import { videoPosterFor } from "../../services/chatMediaUploadService";
 import { GifPickerPanel } from "@mingla/offering-rendering/gif/GifPickerPanel";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { CHAT_MEDIA_PALETTE } from "./chatMediaPalette";
+import { gifStepHeight } from "./gifStepHeight";
 
 interface ChatAttachSheetProps {
   items: readonly PickedChatMedia[];
@@ -55,10 +56,13 @@ interface ChatAttachSheetProps {
   /** #4969: the build's GIPHY key (null hides GIF) and what to do with a picked GIF. */
   gifApiKey?: string | null;
   onPickGif?: (gif: GifRef) => void;
+  /**
+   * #4969: the room between the chat header and the composer right now (the
+   * keyboard already taken out). The GIF step never grows past it, so its
+   * header, back button and search field stay on screen with the keyboard open.
+   */
+  availableHeight?: number;
 }
-
-/** #4969: the GIF step's height (design C: the sheet grows to about 72% of the screen). */
-const GIF_STEP_HEIGHT = Math.round(Dimensions.get("window").height * 0.55);
 
 /**
  * Issue #4114 QA run 2: a picked video shows its poster frame (the same Wave 7
@@ -127,8 +131,10 @@ export function ChatAttachSheet({
   onPickFromDeck,
   gifApiKey,
   onPickGif,
+  availableHeight,
 }: ChatAttachSheetProps): React.ReactElement {
   const { t } = useTranslation(["chat"]);
+  const { height: windowHeight } = useWindowDimensions();
   const [step, setStep] = useState<"menu" | "gif">("menu");
   const gifAvailable = Boolean(gifApiKey && onPickGif);
   const full = items.length >= MAX_CHAT_MEDIA_ITEMS;
@@ -137,8 +143,8 @@ export function ChatAttachSheet({
   const viewOnceAvailable = allowViewOnce && !hasFile;
 
   // #4969 design C: one row of tiles, Photos · Camera · GIF · File.
-  const rows: Array<{ key: string; icon: string; color: string; title: string; onPress: () => void; disabled: boolean }> = [
-    { key: "library", icon: "images", color: "#3b82f6", title: t("chat:attachLibrary"), onPress: onLibrary, disabled: full || picking },
+  const rows: Array<{ key: string; icon: string; color: string; title: string; a11y?: string; onPress: () => void; disabled: boolean }> = [
+    { key: "library", icon: "images", color: "#3b82f6", title: t("chat:attachLibraryTile"), a11y: t("chat:attachLibrary"), onPress: onLibrary, disabled: full || picking },
     { key: "camera", icon: "camera", color: "#f97316", title: t("chat:attachCamera"), onPress: onCamera, disabled: full || picking },
     // A GIF sends on its own (by reference), so it waits for an empty tray.
     ...(gifAvailable
@@ -152,7 +158,7 @@ export function ChatAttachSheet({
 
   if (step === "gif" && gifAvailable && onPickGif) {
     return (
-      <View style={[styles.sheet, styles.gifStep]} testID="chat-attach-sheet">
+      <View style={[styles.sheet, styles.gifStep, { height: gifStepHeight(windowHeight, availableHeight) }]} testID="chat-attach-sheet">
         <GifPickerPanel
           apiKey={gifApiKey}
           palette={CHAT_MEDIA_PALETTE}
@@ -235,14 +241,15 @@ export function ChatAttachSheet({
             disabled={row.disabled}
             style={[styles.tile, row.disabled && styles.rowDisabled]}
             accessibilityRole="button"
-            accessibilityLabel={row.title}
+            accessibilityLabel={row.a11y ?? row.title}
             accessibilityState={{ disabled: row.disabled }}
             testID={`chat-attach-${row.key}`}
           >
             <View style={styles.tileIcon}>
               <Icon name={row.icon} size={20} color={row.color} />
             </View>
-            <Text style={styles.tileLabel} numberOfLines={1}>{row.title}</Text>
+            {/* No numberOfLines: a long label (large font, other languages) wraps, never "…". */}
+            <Text style={styles.tileLabel} testID={`chat-attach-${row.key}-label`}>{row.title}</Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -304,7 +311,9 @@ const styles = StyleSheet.create({
   },
   tile: {
     flex: 1,
-    height: 84,
+    minHeight: 84,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
@@ -322,6 +331,7 @@ const styles = StyleSheet.create({
     backgroundColor: chatTokens.surfaceRaised,
   },
   tileLabel: {
+    textAlign: "center",
     fontSize: 13,
     fontWeight: "600",
     color: chatTokens.textPrimary,
@@ -334,7 +344,6 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   gifStep: {
-    height: GIF_STEP_HEIGHT,
     paddingHorizontal: 12,
   },
   sheet: {
