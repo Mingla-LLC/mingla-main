@@ -7,7 +7,7 @@
 // takes the current row out of the list (markDone), Next goes to the row below it.
 //
 // Pure store plus two hooks; no Supabase. It replaces Work › Review's reviewQueueNav (#4847, 16 Dec).
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 const EMPTY_LIST = Object.freeze({ id: "", key: "", rows: [], label: "", page: 0, pages: 1, open: null, nextPage: null });
 let lists = {};
@@ -115,6 +115,19 @@ export function useListNavFor(panelKey) {
 export function useLastViewed(id) {
   useSyncExternalStore(subscribe, snap, snap);
   return listNav.lastViewed(id);
+}
+
+/**
+ * Publish a page's list (rows of { kind, id, label }) whenever its rows or key change. A page with its own drawer
+ * then wraps the drawer in <ListNavProvider listId current go>; a page that opens workspace panels opens rows with
+ * openListRow. The dependency is the rows' own keys and labels, so a fresh array of the same rows publishes nothing.
+ */
+export function usePublishList(id, { key = "", rows = [], label = "" } = {}) {
+  const sig = (Array.isArray(rows) ? rows : []).map((r) => `${rowKey(r)}\u0001${r?.label || ""}`).join("\u0002");
+  useEffect(() => {
+    listNav.publish(id, { key, rows, label });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` stands for `rows`
+  }, [id, key, label, sig]);
 }
 
 /** Test hook: forget everything. */

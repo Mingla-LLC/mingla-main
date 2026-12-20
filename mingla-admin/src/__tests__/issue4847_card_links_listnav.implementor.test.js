@@ -200,3 +200,47 @@ describe("#4847 M60 B-1 / N-1", () => {
     assert.match(read("pages/WorkReviewPage.jsx"), /listNav\.publish\(REVIEW_LIST,/);
   });
 });
+
+// #4847 M60 (spec 6.4) item 4: every list that opens a panel publishes its rows and shows the one strip.
+// MINGLA-INVARIANT: I-4847-LISTNAV-EVERY-LIST | issue #4847 | each list that opens a panel or pane (Work board, Support,
+// Email, WhatsApp, Alerts, Calendar week, People, Brands, Gigs, Posts to check, Disputes, Places, Checkout recovery)
+// publishes its rows to lib/listNav in its order and opens its panel bound to that list, so Previous / Next steps it.
+describe("#4847 M60 L-3 Previous / Next on every list", () => {
+  const LISTS = [
+    ["pages/WorkBoardPage.jsx", "work-board", /openListRow\("work-board", \{ kind: "card", id \}, workspace\.open\)/],
+    ["pages/WorkBoardPage.jsx", "support", /<ListNavProvider listId="support" current=\{`request:\$\{side\.id\}`\}/],
+    ["components/messages/EmailInbox.jsx", "email-inbox", /<ListNavProvider listId="email-inbox"/],
+    ["components/messages/WhatsAppInbox.jsx", "whatsapp-inbox", /<ListNavProvider listId="whatsapp-inbox"/],
+    ["components/messages/AlertsInbox.jsx", "alerts", /<ListNavProvider listId="alerts"/],
+    ["pages/ContentCalendarPage.jsx", "calendar-week", /<ListNavProvider listId="calendar-week"/],
+    ["pages/PeoplePage.jsx", "people", /<ListNavProvider listId="people"/],
+    ["pages/BrandsPage.jsx", "brands", /<ListNavProvider listId="brands"/],
+    ["pages/ProgramGigsPage.jsx", "gigs", /<ListNavProvider listId="gigs"/],
+    ["pages/ProgramGigsPage.jsx", "post-checks", /<ListNavProvider listId="post-checks"/],
+    ["pages/ProgramDisputesPage.jsx", "disputes", /<ListNavProvider listId="disputes"/],
+    ["pages/PlacePoolManagementPage.jsx", "places", /<ListNavProvider listId="places"/],
+    ["pages/CheckoutRecoveryPage.jsx", "checkout-recovery", /<ListNavProvider listId="checkout-recovery"/],
+  ];
+  for (const [file, id, opens] of LISTS) {
+    it(`${id}: published in its order and opened bound to it (${file})`, () => {
+      const src = read(file);
+      assert.match(src, new RegExp(`usePublishList\\("${id}"`), `${file} publishes ${id}`);
+      assert.match(src, opens, `${file} opens ${id}'s rows bound to the list`);
+    });
+  }
+  it("an inline pane draws the strip itself; a drawer gets it from Drawer", () => {
+    for (const f of ["components/messages/EmailInbox.jsx", "components/messages/WhatsAppInbox.jsx", "components/messages/AlertsInbox.jsx", "pages/ProgramDisputesPage.jsx", "pages/PlacePoolManagementPage.jsx"]) {
+      assert.match(read(f), /<ListNavStrip \/>/, f);
+    }
+    for (const f of ["pages/PeoplePage.jsx", "pages/BrandsPage.jsx", "pages/ProgramGigsPage.jsx", "pages/CheckoutRecoveryPage.jsx"]) {
+      assert.doesNotMatch(read(f), /<ListNavStrip \/>/, `${f} relies on Drawer's one strip`);
+    }
+  });
+  it("after Done on an alert the row below opens (I-4847-LISTNAV-NEXT-BELOW)", () => {
+    const src = read("components/messages/AlertsInbox.jsx");
+    assert.match(src, /const after = nextAfterGone\(listNav\.list\("alerts"\)\.rows, key\);\s*listNav\.markDone\("alerts", key\);/);
+  });
+  it("EntityListView hands its rows to the page", () => {
+    assert.match(read("components/entity/EntityListView.jsx"), /useEffect\(\(\) => \{ onRowsChange\?\.\(rows\); \}, \[rows, onRowsChange\]\);/);
+  });
+});

@@ -18,6 +18,8 @@ import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../context/ToastContext";
 import { useServerRead } from "../hooks/useServerRead";
 import { timeAgo } from "../lib/formatters";
+import { ListNavProvider } from "../components/ui/ListNavStrip";
+import { lastViewedProps, listNav, rowKey, useLastViewed, usePublishList } from "../lib/listNav";
 import {
   PAGE_COPY, PERIODS, STATUS_WORDS, STAT_LABELS, TABLE_COLUMNS, cartWords, outcomeBadge, recoveredWords,
   rowRecoveredWords, stepWords, switchQuestion, trafficWords, workCardHref,
@@ -43,7 +45,7 @@ export function RecoveryStats({ stats }) {
   );
 }
 
-export function RecoveryTable({ rows, onOpen, flagOn }) {
+export function RecoveryTable({ rows, onOpen, flagOn, lastKey = "" }) {
   if (!rows || rows.length === 0) {
     return (
       <div className="px-4 py-10 text-center" data-recovery-empty="">
@@ -60,7 +62,7 @@ export function RecoveryTable({ rows, onOpen, flagOn }) {
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.eventId} data-recovery-row={r.eventId} className="border-b border-[var(--a-line)] last:border-0">
+            <tr key={r.eventId} data-recovery-row={r.eventId} className="border-b border-[var(--a-line)] last:border-0" {...lastViewedProps(lastKey, { kind: "recovery", id: r.eventId })}>
               <td className="px-4 py-3.5">
                 <button type="button" onClick={() => onOpen(r)} className="text-left hover:underline"
                   aria-label={`Open the people who left ${r.eventTitle || "this event"}`}>
@@ -196,10 +198,16 @@ export function CheckoutRecoveryPage() {
   const [brandId, setBrandId] = useState("");
   const [country, setCountry] = useState("");
   const [open, setOpen] = useState(null);
+  const lastKey = useLastViewed("checkout-recovery");
+  const openRow = (r) => { if (!r) return; listNav.viewed("checkout-recovery", rowKey({ kind: "recovery", id: r.eventId })); setOpen(r); };
   const [asking, setAsking] = useState(null);
   const load = useCallback(() => fetchCheckoutRecoverySummary({ days, brandId, country }), [days, brandId, country]);
   const state = useServerRead(load);
   const data = state.data;
+  usePublishList("checkout-recovery", {
+    key: `${days}|${brandId}|${country}`, label: "Checkout recovery",
+    rows: (data?.rows || []).map((r) => ({ kind: "recovery", id: r.eventId, label: r.eventTitle || r.brandName || "" })),
+  });
   const brandOptions = useMemo(
     () => [{ value: "", label: "All hosts" }, ...(data?.brands || []).map((b) => ({ value: b.id, label: b.name }))],
     [data]
@@ -244,11 +252,16 @@ export function CheckoutRecoveryPage() {
         ) : state.status === "error" && !data ? (
           <LoadError message={checkoutRecoveryErrorWords(state.error)} onRetry={state.retry} className="m-4" />
         ) : (
-          <RecoveryTable rows={data?.rows || []} flagOn={data?.flagOn} onOpen={setOpen} />
+          <RecoveryTable rows={data?.rows || []} flagOn={data?.flagOn} onOpen={openRow} lastKey={lastKey} />
         )}
       </section>
 
-      {open ? <PeopleDrawer row={open} onClose={() => setOpen(null)} /> : null}
+      {open ? (
+        // #4847 M60 (spec 6.4): Previous / Next through the events in the table's order.
+        <ListNavProvider listId="checkout-recovery" current={`recovery:${open.eventId}`} go={(row) => openRow((data?.rows || []).find((r) => r.eventId === row.id))}>
+          <PeopleDrawer row={open} onClose={() => setOpen(null)} />
+        </ListNavProvider>
+      ) : null}
       {asking ? (
         <SwitchDialog next={asking.next} onClose={() => setAsking(null)} onDone={() => { setAsking(null); state.retry(); }} />
       ) : null}

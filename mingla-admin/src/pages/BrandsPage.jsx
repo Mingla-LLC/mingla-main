@@ -25,6 +25,8 @@ import { LoadError } from "../components/ui/LoadError";
 import { StatTileSkeleton } from "../components/crm/home/StatTile";
 import { EntityListView } from "../components/entity/EntityListView";
 import { BrandDrawer } from "../components/brands/BrandDrawer";
+import { ListNavProvider } from "../components/ui/ListNavStrip";
+import { listNav, usePublishList } from "../lib/listNav";
 import { HostedPageContext } from "../components/layout/hostedPageContext";
 import { BrandsConsolePage } from "./BrandsConsolePage";
 import { BrandSitesPage } from "./BrandSitesPage";
@@ -249,6 +251,11 @@ export function BrandsPage() {
     [showFee]
   );
 
+  // #4847 M60 (spec 6.4): Previous / Next through the brands on the page, in the list's order.
+  const [pageRows, setPageRows] = useState([]);
+  usePublishList("brands", { key: "brands", label: "Brands", rows: pageRows.map((r) => ({ kind: "brand", id: r.id, label: r.name || "" })) });
+  const openBrand = (row) => { if (!row) return; listNav.viewed("brands", `brand:${row.id}`); setOpenRow(row); setBrandInHash(row.id); };
+
   const tool = brandToolFor(route.tab);
   if (route.view === "record" && route.brandId) return <BrandsConsolePage />;
   if (tool) return <BrandTool tool={tool} tab={route.tab} />;
@@ -286,25 +293,25 @@ export function BrandsPage() {
         serverSort
         searchPlaceholder="Brand, city, owner or email"
         filters={FILTERS}
-        onRowClick={(row) => {
-          setOpenRow(row);
-          setBrandInHash(row.id);
-        }}
+        onRowClick={openBrand}
+        onRowsChange={setPageRows}
         csv={CSV}
         emptyMessage="No brands match. Brands hosts create in the Business app appear here."
         emptyIcon={Building2}
       />
 
-      <BrandDrawer
-        key={route.brandId || "none"}
-        brandId={route.brandId}
-        row={openRow && openRow.id === route.brandId ? openRow : null}
-        onClose={() => setBrandInHash(null)}
-        onChanged={() => {
-          loadSummary();
-          setListVersion((v) => v + 1);
-        }}
-      />
+      <ListNavProvider listId="brands" current={route.brandId ? `brand:${route.brandId}` : ""} go={(row) => openBrand(pageRows.find((r) => r.id === row.id))}>
+        <BrandDrawer
+          key={route.brandId || "none"}
+          brandId={route.brandId}
+          row={openRow && openRow.id === route.brandId ? openRow : null}
+          onClose={() => setBrandInHash(null)}
+          onChanged={() => {
+            loadSummary();
+            setListVersion((v) => v + 1);
+          }}
+        />
+      </ListNavProvider>
     </div>
   );
 }

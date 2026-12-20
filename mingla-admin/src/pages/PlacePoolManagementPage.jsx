@@ -57,6 +57,8 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { resolveColor, tokenColor } from "../lib/cssTokens";
 import { PlaceScoreOverride } from "../components/placePool/PlaceScoreOverride";
 import { PlaceThumbImg } from "../components/placePool/PlaceThumbImg";
+import { ListNavProvider, ListNavStrip } from "../components/ui/ListNavStrip";
+import { listNav, usePublishList } from "../lib/listNav";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -1142,6 +1144,9 @@ function BrowseTab({ scope, onRefresh, cities = [], onScopeChange, view = "list"
   const [filters, setFilters] = useState({ category: "", status: "active", photoStatus: "", priceTier: "", priceLevel: "", minRating: "", servableStatus: "", nameSearch: "", missing: "" });
   const [detailPlace, setDetailPlace] = useState(null);
   const PAGE_SIZE = 20;
+  // #4847 M60 (spec 6.4): Previous / Next through the places on this page, in the table's order, in the side panel.
+  usePublishList("places", { key: `${JSON.stringify(filters)}|${page}`, label: "Places", rows: places.map((p) => ({ kind: "place", id: p.id, label: p.name || "" })) });
+  const pickPlace = (p) => { if (!p) return; listNav.viewed("places", `place:${p.id}`); setPicked(p); };
 
   const fetchPlaces = useCallback(async () => {
     setLoading(true);
@@ -1194,7 +1199,7 @@ function BrowseTab({ scope, onRefresh, cities = [], onScopeChange, view = "list"
 
   const columns = [
     { key: "name", label: "Place", render: (_, r) => (
-      <button type="button" aria-pressed={picked?.id === r.id} className="flex min-h-11 cursor-pointer flex-col items-start justify-center text-left" onClick={() => setPicked(r)}>
+      <button type="button" aria-pressed={picked?.id === r.id} className="flex min-h-11 cursor-pointer flex-col items-start justify-center text-left" onClick={() => pickPlace(r)}>
         <b className="text-[13px] font-semibold text-[var(--color-text-primary)] hover:underline">{r.name}</b>
         <span className="text-[11px] text-[var(--color-text-tertiary)]">{placeTypeLabel(r)}</span>
       </button>
@@ -1332,7 +1337,9 @@ function BrowseTab({ scope, onRefresh, cities = [], onScopeChange, view = "list"
               rowClassName={(r) => (picked?.id === r.id ? "bg-[var(--color-brand-50)]" : "")}
               pagination={{ page, pageSize: PAGE_SIZE, total, from: total ? page * PAGE_SIZE + 1 : 0, to: Math.min((page + 1) * PAGE_SIZE, total), onChange: setPage }} />
           </div>
-          <PlaceSidePanel place={picked} onEdit={() => setDetailPlace(picked)} onClose={() => setPicked(null)} />
+          <ListNavProvider listId="places" current={picked ? `place:${picked.id}` : ""} go={(row) => pickPlace(places.find((p) => p.id === row.id))}>
+            <PlaceSidePanel place={picked} onEdit={() => setDetailPlace(picked)} onClose={() => setPicked(null)} />
+          </ListNavProvider>
         </div>
       )}
 
@@ -1357,6 +1364,7 @@ export function PlaceSidePanel({ place, onEdit, onClose }) {
         <p className="text-sm leading-5 text-[var(--color-text-secondary)]">Pick a place to see where it stands, and to change it.</p>
       ) : (
         <>
+          <div className="-mx-5 -mt-5 overflow-hidden rounded-t-xl empty:hidden"><ListNavStrip /></div>
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h3 className="break-words text-[15px] font-semibold text-[var(--color-text-primary)]">{place.name}</h3>
