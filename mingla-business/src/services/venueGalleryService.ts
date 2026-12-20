@@ -33,8 +33,6 @@ import {
 } from "./venueGalleryDeviceMedia";
 import { generateBrandAvatarPathToken } from "../utils/brandAvatarRules";
 import { extractBrandCoverStoragePath } from "../utils/brandCoverRules";
-import { uploadBrandCoverThumb } from "./brandCoverThumbUpload";
-import { brandCoverThumbPath } from "./brandCoverThumbRules";
 
 export const VENUE_GALLERY_BUCKET = "brand_covers";
 // Must match brand_covers.file_size_limit. Keeping this client-side guard at
@@ -180,6 +178,8 @@ export async function uploadGalleryPhoto(
   // removed and the pick fails on screen.
   if (folder === "gallery") {
     try {
+      // Loaded on intent so the image tools stay out of the startup bundle.
+      const { uploadBrandCoverThumb } = await import("./brandCoverThumbUpload");
       await uploadBrandCoverThumb(VENUE_GALLERY_BUCKET, path, asset.uri);
     } catch {
       await supabase.storage.from(VENUE_GALLERY_BUCKET).remove([path]).catch(() => {});
@@ -202,6 +202,7 @@ export async function uploadGalleryPhoto(
 export async function removeGalleryStorageObjects(
   urls: readonly string[],
 ): Promise<void> {
+  const { brandCoverThumbPath } = await import("./brandCoverThumbRules");
   const paths = [
     ...new Set(
       urls
