@@ -24,7 +24,7 @@
 --   S-11 Catch-up: dry run writes nothing; real run links, never makes; pre-cutover -> response_only; a second run links none;
 --        a by-hand link is untouched
 --   S-12 Kill switch off: rechecks stop (drift > 0); on + catch-up -> 0; the Programme trigger still runs
---   S-13 Beta retired: the functions are gone, the summaries carry no beta key, the history table stays
+--   S-13 Beta retired: the functions are gone, the summaries carry no beta key, the history table stays, no plan step names list_beta_leads
 --   S-14 Grants: the table and the maker are closed; the Admin RPCs refuse without the area
 --   S-15 flows_responses_list labels each source; needs_grading counts only needs_grading
 --   S-16 one city list: the City step and the Grade block offer exactly crm_config regions; London and draft-city leads grade
@@ -438,6 +438,7 @@ BEGIN
     to_regprocedure('public.admin_beta_leads_list()'), to_regprocedure('public.crm_4847_match_leads(boolean)'), to_regprocedure('public.crm_demo_create_record(uuid)'),
     to_regprocedure('public.admin_form_session_link_record(uuid,uuid)')), '');
   PERFORM pg_temp.chk('S-13 the history table stays', (to_regclass('public.beta_access_leads') IS NOT NULL)::text, 'true');
+  PERFORM pg_temp.chk('S-13 a Work plan step cannot name the retired tool', (public.ops_plan_tools() @> ARRAY['list_beta_leads'])::text || '|' || (public.ops_plan_tools() @> ARRAY['team_summary','person'])::text, 'false|true');
   PERFORM pg_temp.as_user(v_admin);
   PERFORM pg_temp.chk('S-13 Home and Team carry no beta key', concat_ws('|', (public.crm_home_summary(NULL) ? 'beta_leads_new')::text, (public.crm_team_summary(NULL) ? 'beta_leads_new')::text,
     ((public.crm_team_pulse(now() - interval '7 days', now())->'now') ? 'beta_leads')::text), 'false|false|false');
