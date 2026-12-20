@@ -46,14 +46,16 @@ jest.mock('../../../services/contentShareAdapter', () => ({
   shareKindLabel: () => 'Place',
   statusLabel: () => '',
   adoptBusinessShareVersion: (value: unknown) => value,
-  checkContentShareReadinessDetailed: async () => ({ state: 'ready', version: null }),
+  checkContentShareReadinessDetailed: (...args: unknown[]) => { mockReadinessCalls(...args); return Promise.resolve({ state: 'ready', version: null }); },
 }));
 jest.mock('../../../utils/sharePublicUrl', () => ({
   sharePublicUrl: (...args: unknown[]) => (sharePublicUrl as (...a: unknown[]) => unknown)(...args),
   copyPublicUrl: (...args: unknown[]) => (copyPublicUrl as (...a: unknown[]) => unknown)(...args),
 }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
-jest.mock('../useShareNetworkState', () => ({ useShareNetworkState: () => true }), { virtual: true });
+const mockReadinessCalls = jest.fn();
+let mockOnline = true;
+jest.mock('../useShareNetworkState', () => ({ useShareNetworkState: () => mockOnline }), { virtual: true });
 let mockBottomInset = 34;
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: mockBottomInset }),
@@ -63,7 +65,7 @@ jest.mock('../Sheet', () => ({
 }));
 
 type Node = { type: unknown; props: Record<string, unknown>; children: Array<Node | string>; findAll: (p: (n: Node) => boolean) => Node[] };
-type Tree = { root: Node; unmount: () => void };
+type Tree = { root: Node; unmount: () => void; update?: (element: React.ReactElement) => void };
 const TestRenderer = require('react-test-renderer') as {
   create: (element: React.ReactElement) => Tree;
   act: (callback: () => Promise<void> | void) => Promise<void>;
@@ -189,4 +191,23 @@ test('S7 the snap adds the REAL bottom safe area: 48dp Android 3-button nav is n
   expect(sheets()[0].props.snapPoint).toBe(SHARE_SHEET_BASE + 48);
   mockBottomInset = 34;
   Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+});
+
+test('S8 offline -> online re-runs the readiness check and leaves the offline copy', async () => {
+  mockOnline = false;
+  const media = { posterUrl: 'https://x/p.jpg' };
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true }));
+    await flush();
+  });
+  await TestRenderer.act(async () => { resolvePrepare?.({ ...PREPARED, media } as unknown as typeof PREPARED); await flush(); });
+  expect(allText()).toContain('Connect to finish preparing the preview.');
+  mockReadinessCalls.mockClear();
+  mockOnline = true;
+  await TestRenderer.act(async () => {
+    tree!.update?.(React.createElement(ShareModal, { ...base, visible: true }));
+    await flush();
+  });
+  expect(mockReadinessCalls).toHaveBeenCalled();
+  expect(allText()).not.toContain('Connect to finish preparing the preview.');
 });

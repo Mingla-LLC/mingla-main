@@ -210,7 +210,9 @@ export const ShareBody: React.FC<ShareBodyProps> = ({ visible, onClose, url, tit
   useEffect(() => {
     onlineRef.current = isOnline;
     if (!isOnline && prepared?.media && readiness !== 'ready') setReadiness('offline');
-  }, [isOnline, prepared?.media, readiness]);
+    // Back online after an 'offline' verdict: re-check now (verifyReadiness leaves 'offline' at once, so no loop).
+    else if (isOnline && prepared?.media && readiness === 'offline') verifyReadiness(true);
+  }, [isOnline, prepared?.media, readiness, verifyReadiness]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !visible) return;
