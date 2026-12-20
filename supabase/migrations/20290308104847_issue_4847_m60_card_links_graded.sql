@@ -2138,7 +2138,9 @@ BEGIN
   IF c.contact_rule IS NULL THEN
     PERFORM public.crm_4847_alert_raise(v_rec, v_pipe, 'follow_up',
               left(CASE WHEN v_flow THEN format('Follow up: stopped at step %s of %s', COALESCE(public.flows_step_number(s.form_version_id, s.step_reached), 1), f.name)
-                        ELSE format('Follow up: they stopped the %s form at step %s of %s', f.name, s.answered_count, s.field_count) END, 200),
+                        -- The M10 wording a form's follow-up has always had: how to reach them, then where they stopped.
+                        WHEN s.phone_e164 IS NOT NULL THEN format('WhatsApp them: they stopped the %s form at step %s of %s', f.name, s.answered_count, s.field_count)
+                        ELSE format('Email them: they stopped the %s form at step %s of %s', f.name, s.answered_count, s.field_count) END, 200),
               now() + interval '2 hours', 'follow_up:form_session:' || s.id::text, jsonb_build_object('form_key', f.key, 'form_session_id', s.id));
   END IF;
   UPDATE public.form_sessions SET outcome = 'card_found', last_error = NULL WHERE id = s.id;
@@ -2481,6 +2483,46 @@ BEGIN
     'blockers', v_blk, 'owner_rule', v_rule, 'owner_email', v_email);
 END;
 $fn$;
+
+-- forms_session_finish: copied from its latest body (20290114074847_issue_4847_m10_alerts_next_up_history.sql); #4847 M60:
+-- a session the sweep linked (card_found) has its follow-up cleared when the form is finished.
+CREATE OR REPLACE FUNCTION public.forms_session_finish(p_key uuid, p_submission_id uuid) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_sub public.form_submissions;
+  v_n integer := 0;
+  r record;
+  v_body text := format('Finished the form at %s UTC.', to_char(now() AT TIME ZONE 'UTC', 'FMDD Mon YYYY HH24:MI'));
+BEGIN
+  SELECT * INTO v_sub FROM public.form_submissions s WHERE s.id = p_submission_id;
+  IF NOT FOUND THEN RETURN 0; END IF;
+  FOR r IN
+    UPDATE public.form_sessions s SET
+      status = 'finished', submission_id = v_sub.id, finished_at = now(), last_activity_at = now(),
+      came_back = s.came_back OR s.status = 'unfinished' OR s.session_key <> p_key
+     WHERE s.form_id = v_sub.form_id AND s.status IN ('open','unfinished','expired')
+       AND (s.session_key = p_key
+            OR (s.created_at > now() - interval '7 days'
+                AND ((v_sub.phone_e164 IS NOT NULL AND s.phone_e164 = v_sub.phone_e164) OR s.email = v_sub.email)))
+    RETURNING s.id, s.work_card_id, s.crm_record_id, s.outcome
+  LOOP
+    v_n := v_n + 1;
+    IF r.work_card_id IS NOT NULL THEN
+      PERFORM public.forms_session_close_card(r.work_card_id, v_body);
+    END IF;
+    -- #4847 M60: the sweep links a session to its card ('card_found') and raises its follow-up there, so a finished
+    -- form clears it on a linked card too.
+    IF r.crm_record_id IS NOT NULL AND r.outcome IN ('card_made', 'card_found') THEN
+      INSERT INTO public.crm_activity (record_id, kind, actor_email, via, body, occurred_at, created_at)
+      VALUES (r.crm_record_id, 'note', 'forms@usemingla.com', 'system', v_body, now(), now());
+      UPDATE public.crm_alerts a SET cleared_at = clock_timestamp(), cleared_by = 'system', clear_reason = 'They finished the form.'
+       WHERE a.dedupe_key = 'follow_up:form_session:' || r.id::text AND a.cleared_at IS NULL;   -- #4847 M10
+    END IF;
+  END LOOP;
+  RETURN v_n;
+END;
+$$;
 -- forms_sessions_sweep: copied from its latest body (20290223104847_issue_4847_m56_flows_migrate_forms.sql); #4847 M60: it links, never makes.
 CREATE OR REPLACE FUNCTION public.forms_sessions_sweep()
  RETURNS jsonb
