@@ -959,7 +959,8 @@ export function phase3dContractDigest(manifest) {
 // #4943 step A: fifteen migrations 20290305004943..20290305504943 registered in the three full-replay inventories with their pg17 suites and sidecars; the deck box prefilter, stored CRM business line, paged CRM board, Gmail push single flight and thumbnail gate skipped by exact filename in the #1931 and #2117 filtered replays (each reads objects from migrations those lanes skip); re-sealed after merging origin/main 426eeb275b (#4928 20290303004928 and #4962 20290304004962 kept before the #4943 step A rows).
 // #4959 Admin texts: migration 20290307004959 registered after 20290304004962 in the #1857, #1931 and #2117 inventories and skipped by exact filename in the #1931 and #2117 filtered replays (it alters admin_email_log and re-creates the #3720 claim and the #4419 list read); its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
 // #4959 merge of origin/main (#4943): both registrations kept (the #4943 step A migrations and suites, then 20290307004959 and its suite); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "c84a46ceb53e3dd47386e5e5e3764948df9e36527e957f55fabc6719ad6b8c5a";
+// #4943 step B (2026-12-19): migration 20290308004943_issue_4943_thumb_reclaim_isolates_killer (renamed from 20290306004943 to sort after 20290307004959) registered after 20290307004959 in the three full-replay inventories (no filtered-lane skip: it only replaces the plpgsql tg_kick_pending_thumb_backfill); its K1-K4 cases live in the registered issue_4943_thumb_gate pg17 suite, and the pipeline host-thumbs deno suite has its own sidecar.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "a1d8174f2ba5375c7ce5dc8bd6f7b8cd8c025a62628429ce1734689bf9dbe4b4";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

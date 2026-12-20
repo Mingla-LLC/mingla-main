@@ -707,7 +707,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 step A: fifteen migrations 20290305004943..20290305504943 registered in the three full-replay inventories with their pg17 suites and sidecars; the deck box prefilter, stored CRM business line, paged CRM board, Gmail push single flight and thumbnail gate skipped by exact filename in the #1931 and #2117 filtered replays; re-sealed after merging origin/main 426eeb275b (#4928 20290303004928 and #4962 20290304004962 kept before the #4943 step A rows).
 // #4959 Admin texts: migration 20290307004959 registered after 20290304004962 in the #1857, #1931 and #2117 inventories and skipped by exact filename in the #1931 and #2117 filtered replays (it alters admin_email_log and re-creates the #3720 claim and the #4419 list read); its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
 // #4959 merge of origin/main (#4943): both registrations kept (the #4943 step A migrations and suites, then 20290307004959 and its suite); re-sealed.
-export const BOOTSTRAP_SHA256 = "29237c6471322fbb6327150b9d13fbcc9443b8b48279ff44bcf385ef564ed1ef";
+// #4943 step B (2026-12-19): migration 20290308004943_issue_4943_thumb_reclaim_isolates_killer (renamed from 20290306004943 to sort after 20290307004959) registered after 20290307004959 in the three full-replay inventories (no filtered-lane skip: it only replaces the plpgsql tg_kick_pending_thumb_backfill); its K1-K4 cases live in the registered issue_4943_thumb_gate pg17 suite, and the pipeline host-thumbs deno suite has its own sidecar.
+export const BOOTSTRAP_SHA256 = "567b16987cd536b188ec45ea278fa4bf4a16664693e3f192e3156c650579456d";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
