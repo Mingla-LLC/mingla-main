@@ -62,7 +62,7 @@ const stripComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^
 
 const HOME = read("pages/RoleHomePage.jsx");
 const TEAM = read("pages/TeamDashboardPage.jsx");
-const BETA = read("pages/BetaLeadsPage.jsx");
+const BETA = ""; // [TEST-MOD #4847] M60: the Beta leads page is retired with the beta programme.
 const ADMIN_PAGE = read("pages/AdminPage.jsx");
 const ACCEPT = read("components/InviteAcceptScreen.jsx");
 const DRAWER = read("components/crm/RecordPanel.jsx");
@@ -257,7 +257,7 @@ describe("#3802 M-4: addresses", () => {
     assert.equal(buildBetaSearch(null), "");
   });
   it("the pages build these addresses with the helpers, never by hand", () => {
-    for (const [name, src] of [["RoleHomePage", HOME], ["TeamDashboardPage", TEAM], ["BetaLeadsPage", BETA], ...HOME_FILES.map((f, i) => [f, HOME_PARTS[i]])]) {
+    for (const [name, src] of [["RoleHomePage", HOME], ["TeamDashboardPage", TEAM], ...HOME_FILES.map((f, i) => [f, HOME_PARTS[i]])]) {
       const code = stripComments(src);
       assert.ok(!/["'`]#\/(hosts|creators)\?/.test(code), `${name} writes a board address by hand`);
       assert.ok(!/card=\$\{/.test(code), `${name} writes a card address by hand`);
@@ -414,7 +414,7 @@ describe("#3802 M-8: source contracts for the homes", () => {
     }
   });
   it("the homes, the Team dashboard and Beta leads never import the database client", () => {
-    for (const [name, src] of [["RoleHomePage", HOME], ["TeamDashboardPage", TEAM], ["BetaLeadsPage", BETA], ["useCrmSummary", SUMMARY], ...HOME_FILES.map((f, i) => [f, HOME_PARTS[i]])]) {
+    for (const [name, src] of [["RoleHomePage", HOME], ["TeamDashboardPage", TEAM], ["useCrmSummary", SUMMARY], ...HOME_FILES.map((f, i) => [f, HOME_PARTS[i]])]) {
       assert.ok(!/lib\/supabase/.test(src), `${name} imports the database client`);
       assert.ok(!/supabase\./.test(stripComments(src)), `${name} uses the database client`);
     }

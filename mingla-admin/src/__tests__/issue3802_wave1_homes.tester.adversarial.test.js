@@ -663,7 +663,7 @@ describe("#3802 TA-9: no raw database error reaches the screen for the new calls
 
   it("a function that is not there yet is 'not switched on', which every new page has its own words for", () => {
     assert.equal(parseServerError({ code: "PGRST202", message: "Could not find the function" }).token, "not_ready");
-    for (const rel of ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx", "pages/BetaLeadsPage.jsx"]) {
+    for (const rel of ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx"]) {
       const text = read(rel);
       assert.match(text, /error\.token === "not_ready" \? NOT_READY_WORDS/, rel);
       assert.match(text, /error\.token === "forbidden"/, rel);

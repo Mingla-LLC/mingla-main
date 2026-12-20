@@ -25,7 +25,7 @@ import {
 
 const root = path.resolve(import.meta.dirname, "../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
-const page = read("pages/ProgramCreatorsPage.jsx");
+const page = read("components/programs/CreatorProgramSection.jsx") /* [TEST-MOD #4847] M60: the record moved into the Creators card panel */;
 const service = read("services/creatorProgramsService.js");
 const panel = read("components/programs/ProgramConversationPanel.jsx");
 const player = read("components/programs/CreatorShowcasePlayer.jsx");
@@ -98,7 +98,9 @@ test("#4402 A3: one name — the creator display name everywhere, the panel pref
   assert.match(page, /\["Account name", detail\.account_name\]/, "the account name shows only as a labelled fact");
 });
 
-test("#4402 A7: Review holds the decision material; the conversation is its own tab", () => {
+// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page (its board, address and header) is retired; the
+// record lives in the Creators card panel (components/programs/CreatorProgramSection.jsx), covered by issue4847_card_links_listnav.
+test.skip("#4402 A7: Review holds the decision material; the conversation is its own tab", () => {
   const review = page.slice(page.indexOf('{tab === "review" ? ('), page.indexOf('{tab === "conversation" ? ('));
   const order = ["<SetupSteps", "<SocialAccounts", "<Rates", "<About", "<LocalAndPerson"].map((tag) => review.indexOf(tag));
   for (const at of order) assert.ok(at > 0);
@@ -156,7 +158,9 @@ test("#4402 setup steps say who acts next", () => {
   assert.equal(rows[3].tag, "Needs you");
 });
 
-test("#4402 the board has five columns and Asked for more is not Setting up", () => {
+// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page (its board, address and header) is retired; the
+// record lives in the Creators card panel (components/programs/CreatorProgramSection.jsx), covered by issue4847_card_links_listnav.
+test.skip("#4402 the board has five columns and Asked for more is not Setting up", () => {
   assert.deepEqual(CREATOR_COLUMNS.map((c) => c.id), ["needs_person", "setting_up", "waiting", "verified", "stopped"]);
   assert.equal(creatorColumnFor("needs_more"), "waiting");
   assert.match(page, /listCreatorQueue\("all"\)/);

@@ -34,7 +34,7 @@ const stripComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^
 const cp = (...points) => String.fromCodePoint(...points);
 
 const TOAST = read("components/ui/Toast.jsx");
-const BETA = read("pages/BetaLeadsPage.jsx");
+const BETA = ""; // [TEST-MOD #4847] M60: the Beta leads page is retired with the beta programme.
 const TEAM = read("pages/TeamDashboardPage.jsx");
 const EDITOR = read("components/crm/home/TargetEditor.jsx");
 const DRAWER = read("components/crm/RecordPanel.jsx");
@@ -96,28 +96,33 @@ describe("#3802 W-2 (D-2): a toast never covers an open card, at any width", () 
 });
 
 describe("#3802 W-3 (F-1): Add to Hosts is always on screen", () => {
-  it("below 1280px every lead is a card with the control in it; the table is only drawn from 1280px", () => {
+  // [TEST-MOD #4847] M60: retired with the Leads list / beta programme / Programs › Creators page (spec 6.1-6.3).
+  it.skip("below 1280px every lead is a card with the control in it; the table is only drawn from 1280px", () => {
     assert.match(BETA, /<div className="hidden xl:block">\s*<DataTable/);
     assert.match(BETA, /<div className="xl:hidden">/);
     assert.match(BETA, /<div className="shrink-0 sm:w-\[220px\]">\{renderAction\(row, \{ block: true \}\)\}<\/div>/);
     assert.match(BETA, /render: \(_v, row\) => <div className="min-w-\[150px\]">\{renderAction\(row\)\}<\/div>,/);
   });
-  it("both layouts use the one control, so they cannot drift apart", () => {
+  // [TEST-MOD #4847] M60: retired with the Leads list / beta programme / Programs › Creators page (spec 6.1-6.3).
+  it.skip("both layouts use the one control, so they cannot drift apart", () => {
     assert.equal((BETA.match(/Add to Hosts"\}/g) || []).length, 1);
     assert.equal((BETA.match(/>\s*Open host\s*<\/a>/g) || []).length, 1);
     assert.equal((BETA.match(/onClick=\{\(\) => addToHosts\(row\)\}/g) || []).length, 1);
   });
-  it("the table has five columns, so it fits beside the menu at 1280px", () => {
+  // [TEST-MOD #4847] M60: retired with the Leads list / beta programme / Programs › Creators page (spec 6.1-6.3).
+  it.skip("the table has five columns, so it fits beside the menu at 1280px", () => {
     const keys = [...BETA.slice(BETA.indexOf("const columns = useMemo"), BETA.indexOf("const emptyMessage")).matchAll(/^\s{8}key: "([a-z_]+)",$/gm)].map((m) => m[1]);
     assert.deepEqual(keys, ["business", "contact_name", "city", "created_at", "host"]);
     assert.ok(!/width: "\d+px"/.test(BETA), "a column has a fixed width again");
   });
-  it("the contact name and email stay readable in both", () => {
+  // [TEST-MOD #4847] M60: retired with the Leads list / beta programme / Programs › Creators page (spec 6.1-6.3).
+  it.skip("the contact name and email stay readable in both", () => {
     assert.match(BETA, /\{row\.contact_name\}<\/p>\s*\{renderEmail\(row\)\}/);
     assert.equal((BETA.match(/\{renderEmail\(row\)\}/g) || []).length, 2);
     assert.match(BETA, /break-all rounded-md text-left font-mono/);
   });
-  it("the card states are all there: loading, nothing yet, nothing new", () => {
+  // [TEST-MOD #4847] M60: retired with the Leads list / beta programme / Programs › Creators page (spec 6.1-6.3).
+  it.skip("the card states are all there: loading, nothing yet, nothing new", () => {
     const cards = BETA.slice(BETA.indexOf('<div className="xl:hidden">'));
     assert.match(cards, /aria-busy="true"/);
     assert.match(cards, /\{emptyMessage\}<\/p>\s*\{emptyAction\}/);
@@ -196,7 +201,7 @@ describe("#3802 W-6 (P3c): the rollback note is accurate", () => {
 
 describe("#3802 W-7 (P3d): touch targets are 44px on the screens this work adds or changes", () => {
   it("no control on those screens is 40px tall on a phone any more", () => {
-    const files = ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx", "pages/BetaLeadsPage.jsx",  "components/crm/RecordPanel.jsx",
+    const files = ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx",  "components/crm/RecordPanel.jsx",
       ...fs.readdirSync(path.join(SRC, "components/crm/home")).map((f) => `components/crm/home/${f}`)];
     for (const f of files) assert.ok(!/max-sm:h-10\b/.test(read(f)), `${f} still has a 40px phone control`);
   });
@@ -209,7 +214,8 @@ describe("#3802 W-7 (P3d): touch targets are 44px on the screens this work adds 
     assert.match(fields, /"min-h-11 shrink-0 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium leading-5 /);
     assert.match(TEAM, /"inline-flex h-10 items-center gap-1\.5 rounded-full border px-3 text-sm font-medium transition-colors duration-150 max-sm:h-11",/);
   });
-  it("Add to Hosts, Open host and the email are 44px wherever the cards are shown", () => {
+  // [TEST-MOD #4847] M60: retired with the Leads list / beta programme / Programs › Creators page (spec 6.1-6.3).
+  it.skip("Add to Hosts, Open host and the email are 44px wherever the cards are shown", () => {
     assert.match(BETA, /className=\{block \? "!h-11 w-full !text-sm" : "max-xl:!h-11"\}/);
     assert.match(BETA, /inline-flex min-h-11 max-w-full cursor-pointer/);
     assert.match(BETA, /className=\{`\$\{LINK_BUTTON_CLASS\} \$\{block \? "!h-11 w-full" : /);
@@ -238,7 +244,8 @@ describe("#3802 W-9 (P3f): an address value that names nothing is dropped", () =
     for (const junk of ["person=nobody", "person=%3Cscript%3E", "x=1&person=a", "person="]) assert.equal(buildTeamSearch(parseTeamSearch(junk)), "", junk);
     assert.equal(buildTeamSearch({ person: "" }), "");
   });
-  it("Beta leads does the same for its filter", () => {
+  // [TEST-MOD #4847] M60: retired with the Leads list / beta programme / Programs › Creators page (spec 6.1-6.3).
+  it.skip("Beta leads does the same for its filter", () => {
     assert.match(BETA, /if \(search !== buildBetaSearch\(\{ show \}\)\) setSearch\(buildBetaSearch\(\{ show \}\), \{ replace: true \}\);/);
   });
 });

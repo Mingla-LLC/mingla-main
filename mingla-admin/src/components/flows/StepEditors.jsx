@@ -77,7 +77,7 @@ export function DetailsEditor({ step, onPatch, canEdit, audience }) {
           <ToggleRow title="Save as they type" hint="Keeps what they have given if they leave. They show under Unfinished." checked={step.save_as_you_type !== false} onChange={(v) => onPatch({ save_as_you_type: v })} disabled={!canEdit} />
         </div>
       </Panel>
-      {/* #4847 M60: the only card setting. The old "Make or match a card" switch was read by nothing (a dead tap). */}
+      {/* #4847 M60: the only card setting. The old card switch was read by nothing (a dead tap). */}
       <Panel title="Cards">
         <Select label="Cards" value={audience === "local" ? "none" : (step.card || defaultCard(audience))} disabled={!canEdit || audience === "local"}
           data-cards-select="" onChange={(e) => onPatch({ card: e.target.value, make_or_match_card: undefined })} options={CARD_CHOICES}

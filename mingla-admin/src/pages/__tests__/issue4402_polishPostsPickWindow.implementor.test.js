@@ -32,7 +32,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const gigs = read("pages/ProgramGigsPage.jsx");
 const locals = read("pages/locals/LocalsPanel.jsx");
-const creators = read("pages/ProgramCreatorsPage.jsx");
+const creators = read("components/programs/CreatorProgramSection.jsx") /* [TEST-MOD #4847] M60: the record moved into the Creators card panel */;
 const service = read("services/creatorProgramsService.js");
 
 test("#4402 posts to check: oldest first, over 24 h marked, server hours win", () => {
@@ -136,7 +136,9 @@ test("#4402 the Locals tab and dialog use the spec RPC", () => {
   assert.match(locals, /LocalHistory/);
 });
 
-test("#4402 board card: thumbnail when there is one, an icon with No video yet when not", () => {
+// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page (its board, address and header) is retired; the
+// record lives in the Creators card panel (components/programs/CreatorProgramSection.jsx), covered by issue4847_card_links_listnav.
+test.skip("#4402 board card: thumbnail when there is one, an icon with No video yet when not", () => {
   assert.equal(creatorCardThumb({ thumbnail_url: "https://cdn.example/t.jpg" }), "https://cdn.example/t.jpg");
   assert.equal(creatorCardThumb({ showcase: [{ thumb: "https://cdn.example/s.jpg" }] }), "https://cdn.example/s.jpg");
   assert.equal(creatorCardThumb({ thumbnail_url: "javascript:x" }), null);
@@ -150,7 +152,9 @@ test("#4402 the Posts failed state reads as a fix, not a check failure", () => {
   assert.equal(contractStateWord("posts_failed"), "A post needs a fix");
 });
 
-test("#4402 payout name mismatch: a warning on the card and the Payout account row, never a block", () => {
+// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page (its board, address and header) is retired; the
+// record lives in the Creators card panel (components/programs/CreatorProgramSection.jsx), covered by issue4847_card_links_listnav.
+test.skip("#4402 payout name mismatch: a warning on the card and the Payout account row, never a block", () => {
   const flagged = { payout_name_review: { required: true, reason: "Bank name shares no word with the profile", checked_at: "2026-11-13T10:00:00Z" }, flags: ["payout_name_review"] };
   assert.deepEqual(payoutNameReview(flagged), { warning: "Payout name doesn't match: check before the first payout", reason: "Bank name shares no word with the profile" });
   assert.equal(payoutNameReview({ flags: ["payout_name_review"] }).reason, null);
