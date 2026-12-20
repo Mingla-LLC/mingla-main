@@ -908,6 +908,7 @@ DECLARE
   v_res jsonb; v_rule jsonb; v_g jsonb; v_facts jsonb; v_pipe text; v_fields jsonb; v_made jsonb; v_rec uuid; v_owner text;
   v_name text; v_source text; v_idents jsonb := '[]'::jsonb; v_country text; f public.forms; s public.form_submissions;
   t public.tool_leads; v_detail jsonb; v_prev text; v_grade text; v_state text; v_def jsonb; v_pick jsonb;
+  v_biz_note text;
 BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('card_make:' || p_table || ':' || p_id::text, 0));
   v_res := public.card_link_resolve(p_table, p_id, p_door);
@@ -976,6 +977,14 @@ BEGIN
   v_made := public.crm_record_create_core(v_pipe, v_fields, p_actor, p_via);
   IF v_made->>'status' = 'duplicate' AND v_made->>'reason' = 'name' THEN
     -- A name clash is a second person, never a match (I-4847-CARD-LINK-NO-NAME): a twin with the hidden mark.
+    -- M52 kept: when a card already has this name AND this business, the business is left off the twin and History says why.
+    IF v_fields ? 'business_name' AND EXISTS (SELECT 1 FROM public.crm_records o
+         WHERE o.pipeline = v_pipe AND o.deleted_at IS NULL AND o.name_key = public.crm_name_key(v_fields->>'name')
+           AND COALESCE(o.business_key, '') = COALESCE(public.crm_name_key(v_fields->>'business_name'), '')) THEN
+      v_biz_note := format('Said their business is %s. Another card already has this name with that business, so it was not added here: it may be the same person.',
+                           v_fields->>'business_name');
+      v_fields := v_fields - 'business_name';
+    END IF;
     v_made := public.crm_record_create_core(v_pipe, v_fields || jsonb_build_object('name_twin', true), p_actor, p_via);
   END IF;
   IF v_made->>'status' = 'duplicate' AND v_made->>'reason' = 'identifier' THEN
@@ -989,6 +998,9 @@ BEGIN
     RAISE EXCEPTION 'card_make_graded: the pipeline did not take the card (%)', COALESCE(v_made->>'status', 'no answer') USING ERRCODE = 'P0001';
   END IF;
   v_rec := (v_made->'record'->>'id')::uuid;
+  IF v_biz_note IS NOT NULL THEN
+    PERFORM public.flows_note(v_rec, v_pipe, CASE WHEN p_table = 'form_submissions' THEN f.key ELSE replace(p_table, '_', '-') END, left(v_biz_note, 4000));
+  END IF;
   UPDATE public.crm_records SET source_detail = v_detail WHERE id = v_rec AND source_detail IS NULL AND v_detail IS NOT NULL;
   PERFORM public.crm_4847_record_icp_set_core(v_rec, v_pipe, ARRAY[v_g->>'icp'], v_g->>'icp', p_actor);
   PERFORM public.crm_4847_answers_save_core(v_rec, v_pipe, v_g->'answers', CASE WHEN p_by_hand THEN 'panel' ELSE 'form' END, NULL, p_actor, p_via);
@@ -1075,6 +1087,9 @@ $$;
 CREATE FUNCTION public.card_link_src_trg() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
 BEGIN
+  -- A new response is linked by its own maker straight after the insert (flows_step, forms_route_submission), which
+  -- also applies the returning-person rules; a recheck here would link it first and skip them.
+  IF TG_TABLE_NAME = 'form_submissions' AND TG_OP = 'INSERT' THEN RETURN NULL; END IF;
   BEGIN
     PERFORM public.card_link_recheck(TG_TABLE_NAME, NEW.id);
     IF TG_TABLE_NAME = 'book_call_leads' THEN
@@ -1925,6 +1940,7 @@ DECLARE
   s public.form_submissions; f public.forms; c public.crm_records; x public.crm_record_pipelines;
   v_pipe text; v_rec uuid; v_prev uuid; v_action text; v_first text; v_res jsonb; v_rule jsonb; v_pipes text[];
   v_label text; v_stage_pos integer; v_live_pos integer; v_ok boolean; v_due timestamptz := now() + interval '2 hours'; v_business text;
+  v_park jsonb;
 BEGIN
   SELECT * INTO s FROM public.form_submissions WHERE id = p_submission FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'response_not_found' USING ERRCODE = 'P0002'; END IF;
@@ -1942,7 +1958,18 @@ BEGIN
   SELECT * INTO c FROM public.crm_records r WHERE r.id = v_rec;
   v_pipe := COALESCE(v_rule->>'makes', CASE WHEN c.pipeline = ANY (v_pipes) THEN c.pipeline ELSE v_pipes[1] END);
   IF COALESCE((v_res->>'made')::boolean, false) THEN
-    PERFORM public.flows_note(v_rec, v_pipe, f.key, format('Came through the flow ''%s'' (%s), fully graded.', f.name, public.flows_entry_word(s.entry_point)));
+    PERFORM public.flows_note(v_rec, v_pipe, f.key, format('Came through the flow ''%s'' (%s).', f.name, public.flows_entry_word(s.entry_point)));
+    -- M52 Q2 kept: a card's first grade C from a flow parks it by the question set's C rule (made before Demo booked).
+    SELECT * INTO x FROM public.crm_record_pipelines p WHERE p.record_id = v_rec AND p.pipeline = v_pipe;
+    IF x.grade = 'C' AND x.parked_until IS NULL THEN
+      SELECT rv.grade_actions->'C'->'park' INTO v_park FROM public.grading_rubric_versions rv WHERE rv.id = x.rubric_version_id;
+      IF jsonb_typeof(v_park) IS DISTINCT FROM 'object' THEN v_park := public.grading_4847_default_actions(v_pipe)->'C'->'park'; END IF;
+      IF jsonb_typeof(v_park) = 'object' THEN
+        -- [TRANSITIONAL] "or their next paid date if sooner" waits on the paid-date source, as in M52. Exit: crm_4847_park_core reads it.
+        PERFORM public.crm_4847_park_core(v_rec, v_pipe, public.ops_today(NULL) + COALESCE((v_park->>'days')::integer, 90),
+          left(format('Grade C from the flow ''%s''', f.name), 300), 'flows@usemingla.com', left('flow-' || f.key, 40));
+      END IF;
+    END IF;
     UPDATE public.form_submissions SET routing_status = 'routed', updated_at = now() WHERE id = s.id;
     RETURN jsonb_build_object('record_id', v_rec, 'action', 'made', 'pipeline', v_pipe);
   END IF;
