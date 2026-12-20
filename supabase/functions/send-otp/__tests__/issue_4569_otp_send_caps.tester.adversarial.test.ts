@@ -187,3 +187,25 @@ Deno.test("T-09 a number with no resolvable country never reaches the database",
   assertEquals(res.body.code, "invalid_number");
   assertEquals(calls.rpc.length + calls.termii + calls.twilio, 0);
 });
+
+Deno.test("T-10 spike alerts never refuse: a throwing reporter or garbage alerts list still sends", async () => {
+  for (const alerts of [["country", "global"], ["bookkeeping_failed"], "country", [42, null, "pause"], undefined]) {
+    const { d, calls } = deps({ data: { result: "allowed", id: ID, alerts }, error: null });
+    let reported = 0;
+    d.reportSendSpike = () => {
+      reported++;
+      throw new Error("sentry down");
+    };
+    const res = await deliverOtpCode(input, d);
+    assertEquals(res.status, 200, JSON.stringify(alerts));
+    assertEquals(calls.twilio, 1);
+    assertEquals(reported, Array.isArray(alerts) ? alerts.filter((a) => typeof a === "string" && a !== "pause").length : 0);
+  }
+});
+
+Deno.test("T-11 a retired 'country_paused' answer is not a refusal path: it reads as an error and sends nothing", async () => {
+  const { d, calls } = deps({ data: { result: "country_paused", newly_paused: true }, error: null });
+  const res = await deliverOtpCode(input, d);
+  assertEquals(res.status, 500);
+  assertEquals(calls.termii + calls.twilio, 0);
+});
