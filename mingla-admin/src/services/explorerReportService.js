@@ -25,7 +25,7 @@ export async function fetchExplorerReport(days = 7) {
 export function explorerReportErrorWords(error) {
   const msg = String(error?.message || "");
   const code = String(error?.code || "");
-  if (code === "P0002" || /no_snapshot/.test(msg)) return "The first report is prepared tonight, just after midnight UTC. Come back tomorrow.";
+  if (code === "P0002" || /no_snapshot/.test(msg)) return "The first report is being prepared. It is made once a day, at 10:35 UTC.";
   if (code === "42501" || /not_authorized|permission denied/.test(msg)) return "Only Mingla admins can open this report.";
   if (code === "PGRST202" || code === "42883" || /could not find the function|does not exist/i.test(msg)) {
     return "This report is not switched on yet. It needs its database update first.";

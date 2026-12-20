@@ -1,11 +1,13 @@
 -- Issue #4912, bundle B: Admin can read Explorer's numbers by city and by event
 -- (Work card 63330: "views, saves, 'I'm going' and sign-ups by city and event").
 --
--- Why a nightly snapshot and not a live read: a signed-in call to /rpc/admin_*
+-- Why a stored report and not a live read: a signed-in call to /rpc/admin_*
 -- is cancelled after 3 s (#4423, pgrst_pre_request), and this report scans
 -- people and activity tables that have no window index. So, like the Data room
--- (#4130), a nightly job computes the report and the Admin read only returns
--- the stored row. The read never touches the activity tables.
+-- (#4130), a daily job computes the report and the Admin read only returns
+-- the stored row. The read never touches the activity tables. Unlike the Data
+-- room it has no live fallback (that is the read this design avoids): with no
+-- row yet it answers no_snapshot, and a row older than 36 hours is marked stale.
 --
 -- Why the database and not PostHog: the city-carrying PostHog events (#4913)
 -- reach phones only with a release, and these tables already hold the answer
@@ -15,18 +17,17 @@
 --   The period is the last 7, 30 or 90 full UTC days, ending at the most
 --   recent midnight UTC. A row at the start is in; a row at the end is out.
 --   People are real people: admin_people_classified() without 'internal'
---   (no staff, test or seed accounts), the Data room's rule.
+--   (no staff, test or seed accounts), the Data room's rule. Every real
+--   account counts, a host who never opened Explorer included.
 --
 --   BY CITY (the person's city, never the event's):
 --     A person's point is the city they chose (preferences.custom_lat/lng,
 --     written by onboarding's picker and by a city ad link) when they turned
 --     GPS off; else their last approximate location
 --     (user_map_settings.approximate_lat/lng); else a chosen point if any.
---     Their city is the live city (seeding_cities.is_live_for_consumers) whose
---     bounds hold that point, nearest centre first when bounds overlap: the
---     rule of check-launch-city's resolveLaunchCity, which Explorer and
---     #4913's PostHog `city` use. A point outside every live city is
---     "elsewhere"; no point at all is "unknown".
+--     Their city is explorer_live_city_for_point(point): the live city whose
+--     bounds hold it, nearest centre first. A point outside every live city
+--     is "elsewhere"; no point at all is "unknown".
 --     signups     people whose account was made in the period
 --     onboarded   of those, who finished onboarding
 --     activated   of those, who have person_journey.activated_at (#4913)
@@ -37,30 +38,36 @@
 --     saves       cards saved in the period and still saved (saved_card)
 --     savers      people with at least one
 --     rsvps       "going" RSVPs made in the period, not denied by the host
---     tickets     tickets on paid orders made in the period that are still
---                 valid, used or transferred, counted for the holder, else
---                 the buyer
+--     tickets     tickets made in the period on paid or partly refunded
+--                 orders that are still valid, used or transferred, counted
+--                 for the holder, else the buyer
 --
 --   BY EVENT (events, RSVP events, experiences and trips; deleted ones out):
 --     views           page views on the web plus opens in Explorer, from the
---                     anonymous daily counts (offering_engagement_daily);
---                     their day is the host's local day
+--                     anonymous daily counts (offering_engagement_daily).
+--                     Their day is the host's local day, which is why the job
+--                     runs at 10:35 UTC (see the job, below)
 --     appImpressions  times the card was shown in Explorer
---     saves, rsvps, tickets as above, for this event (RSVPs and tickets
---                     include guests with no account)
---     city            the live city of the same name when exactly one has it,
---                     else the event's own city text
+--     saves, rsvps, tickets as above, for this event. RSVPs and tickets
+--                     include guests with no account; staff, test and seed
+--                     accounts are left out here too
+--     cityId, city    the live city holding the event's city point
+--                     (events.city_geo), by the same rule as people; with no
+--                     point, the one live city of the same name; else no
+--                     cityId and the event's own city text
 --   Only events with a number above zero are listed, at most 500.
 --   Sign-ups by event are not here: nothing records which event a sign-up
 --   came from.
 --
--- Objects: one table (aggregates only, no person), three functions, one
--- nightly job. Every function is plpgsql, so nothing is bound at CREATE time
--- and a replay that skips an earlier migration still loads this file.
+-- Objects: one table (aggregates only, no person), four functions, one daily
+-- job. Every function is plpgsql, so nothing is bound at CREATE time and a
+-- replay that skips an earlier migration still loads this file.
 -- Re-runnable: IF NOT EXISTS, CREATE OR REPLACE, and the job is replaced.
 --
--- After applying, run once so the page has numbers before tonight's job:
+-- After applying, run once so the page has numbers before the next job:
 --   SELECT public.explorer_report_refresh();
+-- If that is cancelled by a statement timeout, leave it: the 10:35 UTC job
+-- writes the first report, and until then the page says so.
 --
 -- Invariant (declared in the pg17 test): I-4912-EXPLORER-REPORT-SNAPSHOT.
 
@@ -77,7 +84,7 @@ CREATE TABLE IF NOT EXISTS public.explorer_report_snapshot (
   PRIMARY KEY (snapshot_date, period_days)
 );
 COMMENT ON TABLE public.explorer_report_snapshot IS
-  'Issue #4912: Explorer numbers by city and by event, one row per UTC day and period (7, 30, 90 days), written nightly by explorer_report_refresh(). Aggregates only. Read through admin_explorer_report.';
+  'Issue #4912: Explorer numbers by city and by event, one row per UTC day and period (7, 30, 90 days), written daily by explorer_report_refresh(). Aggregates only. Read through admin_explorer_report.';
 
 -- No policies: nobody reads or writes this table from the browser.
 ALTER TABLE public.explorer_report_snapshot ENABLE ROW LEVEL SECURITY;
@@ -85,7 +92,40 @@ REVOKE ALL ON TABLE public.explorer_report_snapshot FROM PUBLIC, anon, authentic
 GRANT ALL ON TABLE public.explorer_report_snapshot TO service_role;
 
 --------------------------------------------------------------------------------
--- 2. The computation (private; run by the nightly writer only).
+-- 2. Which live city holds a point. ONE rule, shared with Explorer:
+--    check-launch-city's resolveLaunchCity (supabase/functions/check-launch-city/
+--    index.ts): live cities only, bounds inclusive, nearest centre first, then
+--    the lower id. The two are held together by shared vectors
+--    (__tests__/issue_4912_launch_city_parity.structural.test.ts).
+--------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.explorer_live_city_for_point(p_lat double precision, p_lng double precision)
+RETURNS uuid
+LANGUAGE plpgsql STABLE
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_id uuid;
+BEGIN
+  IF p_lat IS NULL OR p_lng IS NULL THEN
+    RETURN NULL;
+  END IF;
+  SELECT c.id INTO v_id
+    FROM public.seeding_cities c
+   WHERE c.is_live_for_consumers
+     AND c.bbox_sw_lat <= p_lat AND c.bbox_ne_lat >= p_lat
+     AND c.bbox_sw_lng <= p_lng AND c.bbox_ne_lng >= p_lng
+   ORDER BY (c.center_lat - p_lat) * (c.center_lat - p_lat)
+          + (c.center_lng - p_lng) * (c.center_lng - p_lng), c.id
+   LIMIT 1;
+  RETURN v_id;
+END;
+$fn$;
+COMMENT ON FUNCTION public.explorer_live_city_for_point(double precision, double precision) IS
+  'Issue #4912: the live city (seeding_cities.is_live_for_consumers) whose bounds hold the point, nearest centre first, then the lower id; NULL when none. The same rule as check-launch-city''s resolveLaunchCity.';
+REVOKE ALL ON FUNCTION public.explorer_live_city_for_point(double precision, double precision) FROM PUBLIC, anon, authenticated;
+
+--------------------------------------------------------------------------------
+-- 3. The computation (private; run by the writer only).
 --------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.explorer_report_compute(p_days integer)
 RETURNS jsonb
@@ -97,6 +137,8 @@ DECLARE
   v_from   timestamptz;
   v_day_to date;
   v_day_from date;
+  v_real   uuid[];   -- real people
+  v_out    uuid[];   -- staff, test and seed accounts: counted nowhere
   v_city   jsonb;
   v_events jsonb;
   v_event_count integer;
@@ -108,20 +150,26 @@ BEGIN
   v_day_to := (v_to AT TIME ZONE 'UTC')::date;
   v_day_from := (v_from AT TIME ZONE 'UTC')::date;
 
+  -- Who is real: classified once, used by both halves.
+  SELECT COALESCE(array_agg(c.user_id) FILTER (WHERE c.segment <> 'internal'), ARRAY[]::uuid[]),
+         COALESCE(array_agg(c.user_id) FILTER (WHERE c.segment = 'internal'), ARRAY[]::uuid[])
+    INTO v_real, v_out
+    FROM public.admin_people_classified() c;
+  SELECT v_out || COALESCE(array_agg(p.id), ARRAY[]::uuid[]) INTO v_out
+    FROM public.profiles p WHERE COALESCE(p.is_seed, false);
+
   ------------------------------------------------------------------------------
   -- By city.
   ------------------------------------------------------------------------------
   WITH live AS MATERIALIZED (
-    SELECT c.id, c.name, c.country, c.center_lat, c.center_lng,
-           c.bbox_sw_lat, c.bbox_sw_lng, c.bbox_ne_lat, c.bbox_ne_lng
+    SELECT c.id, c.name, c.country
       FROM public.seeding_cities c
      WHERE c.is_live_for_consumers
   ),
   real AS MATERIALIZED (
     SELECT p.id, p.created_at, COALESCE(p.has_completed_onboarding, false) AS onboarded
-      FROM public.admin_people_classified() c
-      JOIN public.profiles p ON p.id = c.user_id
-     WHERE c.segment <> 'internal'
+      FROM unnest(v_real) AS r(id)
+      JOIN public.profiles p ON p.id = r.id
   ),
   pointed AS (
     SELECT r.id, r.created_at, r.onboarded, pt.lat, pt.lng
@@ -145,14 +193,7 @@ BEGIN
     SELECT pt.id, pt.created_at, pt.onboarded,
            CASE
              WHEN pt.lat IS NULL THEN 'unknown'
-             ELSE COALESCE((
-               SELECT l.id::text
-                 FROM live l
-                WHERE l.bbox_sw_lat <= pt.lat AND l.bbox_ne_lat >= pt.lat
-                  AND l.bbox_sw_lng <= pt.lng AND l.bbox_ne_lng >= pt.lng
-                ORDER BY (l.center_lat - pt.lat) * (l.center_lat - pt.lat)
-                       + (l.center_lng - pt.lng) * (l.center_lng - pt.lng), l.id
-                LIMIT 1), 'elsewhere')
+             ELSE COALESCE(public.explorer_live_city_for_point(pt.lat, pt.lng)::text, 'elsewhere')
            END AS bucket
       FROM pointed pt
   ),
@@ -193,7 +234,7 @@ BEGIN
   tk AS (
     SELECT pe.bucket, count(*) AS tickets
       FROM public.tickets t
-      JOIN public.orders o ON o.id = t.order_id AND o.payment_status = 'paid'
+      JOIN public.orders o ON o.id = t.order_id AND o.payment_status IN ('paid', 'partial_refund')
       JOIN person pe ON pe.id = COALESCE(t.holder_user_id, o.buyer_user_id)
      WHERE t.created_at >= v_from AND t.created_at < v_to
        AND t.status IN ('valid', 'used', 'transferred')
@@ -238,7 +279,7 @@ BEGIN
   -- By event.
   ------------------------------------------------------------------------------
   WITH real AS MATERIALIZED (
-    SELECT c.user_id AS id FROM public.admin_people_classified() c WHERE c.segment <> 'internal'
+    SELECT r.id FROM unnest(v_real) AS r(id)
   ),
   vw AS (
     SELECT d.entity_id AS event_id,
@@ -257,35 +298,36 @@ BEGIN
      GROUP BY sc.experience_id
   ),
   rs AS (
+    -- Guests with no account count; staff, test and seed accounts do not.
     SELECT r.event_id, count(*) AS rsvps
       FROM public.event_rsvps r
      WHERE r.created_at >= v_from AND r.created_at < v_to
        AND r.rsvp_status = 'going' AND r.approval_status <> 'denied'
+       AND (r.user_id IS NULL OR r.user_id <> ALL (v_out))
      GROUP BY r.event_id
   ),
   tk AS (
     SELECT t.event_id, count(*) AS tickets
       FROM public.tickets t
-      JOIN public.orders o ON o.id = t.order_id AND o.payment_status = 'paid'
+      JOIN public.orders o ON o.id = t.order_id AND o.payment_status IN ('paid', 'partial_refund')
      WHERE t.created_at >= v_from AND t.created_at < v_to
        AND t.status IN ('valid', 'used', 'transferred')
+       AND (COALESCE(t.holder_user_id, o.buyer_user_id) IS NULL
+            OR COALESCE(t.holder_user_id, o.buyer_user_id) <> ALL (v_out))
      GROUP BY t.event_id
   ),
   live_name AS (
-    SELECT lower(btrim(c.name)) AS k, min(c.name) AS name
+    SELECT lower(btrim(c.name)) AS k, min(c.id::text)::uuid AS id
       FROM public.seeding_cities c
      WHERE c.is_live_for_consumers
      GROUP BY lower(btrim(c.name))
     HAVING count(*) = 1
   ),
-  ev AS (
-    SELECT e.id, e.title, e.event_type, b.name AS brand_name,
-           COALESCE(ln.name, NULLIF(btrim(e.city), '')) AS city,
+  active AS (
+    SELECT e.id, e.title, e.event_type, e.brand_id, e.city, e.city_geo,
            COALESCE(vw.views, 0) AS views, COALESCE(vw.app_impressions, 0) AS app_impressions,
            COALESCE(sv.saves, 0) AS saves, COALESCE(rs.rsvps, 0) AS rsvps, COALESCE(tk.tickets, 0) AS tickets
       FROM public.events e
-      LEFT JOIN public.brands b ON b.id = e.brand_id
-      LEFT JOIN live_name ln ON ln.k = lower(btrim(e.city))
       LEFT JOIN vw ON vw.event_id = e.id
       LEFT JOIN sv ON sv.experience_id = e.id::text
       LEFT JOIN rs ON rs.event_id = e.id
@@ -295,18 +337,32 @@ BEGIN
             OR COALESCE(rs.rsvps, 0) > 0 OR COALESCE(tk.tickets, 0) > 0)
   ),
   top AS (
-    SELECT * FROM ev
+    SELECT * FROM active
      ORDER BY views DESC, tickets DESC, rsvps DESC, saves DESC, app_impressions DESC, id
      LIMIT 500
+  ),
+  placed AS (
+    -- The event's live city: by its city point under the same bounds rule as
+    -- people; with no point, by name when exactly one live city has that name.
+    SELECT t.*,
+           COALESCE(
+             CASE WHEN t.city_geo IS NOT NULL
+                  THEN public.explorer_live_city_for_point(public.ST_Y(t.city_geo), public.ST_X(t.city_geo)) END,
+             CASE WHEN t.city_geo IS NULL THEN ln.id END) AS city_id
+      FROM top t
+      LEFT JOIN live_name ln ON ln.k = lower(btrim(t.city))
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-             'eventId', t.id, 'title', t.title, 'brandName', t.brand_name, 'eventType', t.event_type,
-             'city', t.city, 'views', t.views, 'appImpressions', t.app_impressions,
+             'eventId', t.id, 'title', t.title, 'brandName', b.name, 'eventType', t.event_type,
+             'cityId', t.city_id, 'city', COALESCE(c.name, NULLIF(btrim(t.city), '')),
+             'views', t.views, 'appImpressions', t.app_impressions,
              'saves', t.saves, 'rsvps', t.rsvps, 'tickets', t.tickets)
            ORDER BY t.views DESC, t.tickets DESC, t.rsvps DESC, t.saves DESC, t.app_impressions DESC, t.id), '[]'::jsonb),
-         (SELECT count(*) FROM ev)
+         (SELECT count(*) FROM active)
     INTO v_events, v_event_count
-    FROM top t;
+    FROM placed t
+    LEFT JOIN public.brands b ON b.id = t.brand_id
+    LEFT JOIN public.seeding_cities c ON c.id = t.city_id;
 
   RETURN v_city || jsonb_build_object(
     'from', v_from, 'to', v_to, 'periodDays', p_days,
@@ -314,11 +370,11 @@ BEGIN
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_report_compute(integer) IS
-  'Issue #4912: computes Explorer numbers by city and by event for the last 7, 30 or 90 full UTC days. Private and slow by design: only explorer_report_refresh() runs it, nightly.';
+  'Issue #4912: computes Explorer numbers by city and by event for the last 7, 30 or 90 full UTC days. Private and slow by design: only explorer_report_refresh() runs it, once a day.';
 REVOKE ALL ON FUNCTION public.explorer_report_compute(integer) FROM PUBLIC, anon, authenticated;
 
 --------------------------------------------------------------------------------
--- 3. The nightly writer.
+-- 4. The daily writer.
 --------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.explorer_report_refresh()
 RETURNS integer
@@ -334,24 +390,35 @@ BEGIN
   -- One writer at a time; a second run the same day replaces the rows.
   PERFORM pg_advisory_xact_lock(hashtext('issue_4912_explorer_report_snapshot'));
   FOREACH v_days IN ARRAY ARRAY[7, 30, 90] LOOP
-    INSERT INTO public.explorer_report_snapshot (snapshot_date, period_days, payload, computed_at)
-    VALUES (v_date, v_days, public.explorer_report_compute(v_days), now())
-    ON CONFLICT (snapshot_date, period_days) DO UPDATE
-      SET payload = EXCLUDED.payload, computed_at = EXCLUDED.computed_at;
-    v_n := v_n + 1;
+    -- Each period on its own: one that fails leaves the other two written, and
+    -- its last good row in place (the read marks an old row as out of date).
+    BEGIN
+      INSERT INTO public.explorer_report_snapshot (snapshot_date, period_days, payload, computed_at)
+      VALUES (v_date, v_days, public.explorer_report_compute(v_days), clock_timestamp())
+      ON CONFLICT (snapshot_date, period_days) DO UPDATE
+        SET payload = EXCLUDED.payload, computed_at = EXCLUDED.computed_at;
+      v_n := v_n + 1;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'Issue #4912: the % day Explorer report was not written: % (%)', v_days, SQLERRM, SQLSTATE;
+    END;
   END LOOP;
   -- The page reads the latest day only; five weeks are kept for comparison.
   DELETE FROM public.explorer_report_snapshot WHERE snapshot_date < v_date - 35;
+  -- Nothing written is a failed run, so the cron health page shows it.
+  IF v_n = 0 THEN
+    RAISE EXCEPTION 'explorer_report_refresh_failed';
+  END IF;
   RETURN v_n;
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_report_refresh() IS
-  'Issue #4912: writes today''s (UTC) Explorer report snapshot, one row per period. Idempotent: a re-run replaces that day''s rows. Run nightly by pg_cron job issue_4912_explorer_report_snapshot.';
+  'Issue #4912: writes today''s (UTC) Explorer report snapshot, one row per period. Idempotent: a re-run replaces that day''s rows. Run daily by pg_cron job issue_4912_explorer_report_snapshot.';
 REVOKE ALL ON FUNCTION public.explorer_report_refresh() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_report_refresh() TO service_role;
 
 --------------------------------------------------------------------------------
--- 4. The Admin read: the gate, then the latest stored row. Nothing else.
+-- 5. The Admin read: the gate, then the latest stored row. Nothing else.
+--    `stale` is true when that row is more than 36 hours old (a missed run).
 --------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.admin_explorer_report(p_days integer DEFAULT 7)
 RETURNS jsonb
@@ -377,17 +444,21 @@ BEGIN
   END IF;
   RETURN jsonb_build_object(
     'periodDays', v_row.period_days, 'snapshotDate', v_row.snapshot_date,
-    'asOf', v_row.computed_at, 'data', v_row.payload);
+    'asOf', v_row.computed_at, 'stale', v_row.computed_at < now() - interval '36 hours',
+    'data', v_row.payload);
 END;
 $fn$;
 COMMENT ON FUNCTION public.admin_explorer_report(integer) IS
-  'Issue #4912: Admin''s Explorer report (by city and by event) for 7, 30 or 90 days: the latest nightly snapshot. Staff only (is_admin_user). Aggregates only.';
+  'Issue #4912: Admin''s Explorer report (by city and by event) for 7, 30 or 90 days: the latest stored report, with stale = true when it is more than 36 hours old. Staff only (is_admin_user). Aggregates only.';
 REVOKE ALL ON FUNCTION public.admin_explorer_report(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_explorer_report(integer) TO authenticated, service_role;
 
 --------------------------------------------------------------------------------
--- 5. The nightly job (00:35 UTC, after the Data room's 00:20). Re-running this
---    migration replaces it.
+-- 6. The daily job, 10:35 UTC. Not midnight: an event's views are counted by
+--    the host's local day, and the period's last day ends at 10:00 UTC for a
+--    host ten hours west of UTC. By 10:35 that day is closed for every host,
+--    so views cover the same days as the other numbers. Re-running this
+--    migration replaces the job.
 --------------------------------------------------------------------------------
 DO $cron$
 BEGIN
@@ -398,7 +469,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4912_explorer_report_snapshot') THEN
     PERFORM cron.unschedule('issue_4912_explorer_report_snapshot');
   END IF;
-  PERFORM cron.schedule('issue_4912_explorer_report_snapshot', '35 0 * * *',
+  PERFORM cron.schedule('issue_4912_explorer_report_snapshot', '35 10 * * *',
     $job$SELECT public.explorer_report_refresh();$job$);
 END
 $cron$;
