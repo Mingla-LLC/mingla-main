@@ -78,7 +78,10 @@ ON CONFLICT (country) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.otp_send_ledger (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  -- SET NULL, not CASCADE: deleting an account must not erase its sends, or
+  -- create-send-delete would dodge the country spike count. The row then
+  -- holds only the number, its country, channel, provider and times.
+  user_id uuid REFERENCES auth.users (id) ON DELETE SET NULL,
   phone text NOT NULL CHECK (phone ~ '^\+[1-9][0-9]{1,14}$'),
   country text NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
   channel text NOT NULL CHECK (channel IN ('sms', 'whatsapp', 'call')),
@@ -97,7 +100,7 @@ CREATE INDEX IF NOT EXISTS otp_send_ledger_country_idx
   ON public.otp_send_ledger (country, created_at DESC);
 
 COMMENT ON TABLE public.otp_send_ledger IS
-  '#4569: one row per sign-in code request that went to a provider (Twilio Verify or Mingla''s own code on Termii), any channel. pending counts toward the limits (fail closed); failed never does. Service role only.';
+  '#4569: one row per sign-in code request that went to a provider (Twilio Verify or Mingla''s own code on Termii), any channel. pending counts toward the limits (fail closed); failed never does. user_id is set NULL when the account is deleted; the row stays for the country spike count. Personal data: the phone number only. Service role only.';
 
 ALTER TABLE public.otp_send_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.otp_send_countries ENABLE ROW LEVEL SECURITY;
@@ -231,6 +234,9 @@ COMMIT;
 --   UPDATE public.otp_send_settings SET max_codes_per_account = 8, updated_at = now();
 --   UPDATE public.otp_send_countries SET enabled = true, updated_at = now() WHERE country = 'XX';
 --   (a new country also needs its calling code in supabase/functions/_shared/otpCountry.ts)
+-- Retention (note only, nothing scheduled): the limits read at most the last
+-- 24 hours, so rows older than that are history. A purge, if ever wanted, is
+--   DELETE FROM public.otp_send_ledger WHERE created_at < now() - interval '30 days';
 -- Lift a spike pause early:
 --   UPDATE public.otp_send_countries SET paused_until = NULL, updated_at = now() WHERE country = 'XX';
 -- Down path (documented only, never executed here; revert send-otp first):

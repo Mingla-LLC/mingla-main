@@ -2,7 +2,7 @@
 -- send caps. Part 1 runs inside BEGIN ... ROLLBACK; part 2 (two real sessions
 -- through dblink) commits its own fixtures and removes them at the end.
 --
--- MINGLA-INVARIANT: I-4569-OTP-SEND-CAPS-DB | issue #4569 | reserve_otp_send decides before any sign-in code is sent: country not enabled is country_blocked; a paused country is country_paused; per account per 24 h at most 6 counted codes and 3 numbers (settings row), else rate_limited_account; over 40 codes to a country in 15 min pauses it 1 h, newly_paused once; failed rows never count; account then country advisory locks stop races; service role only.
+-- MINGLA-INVARIANT: I-4569-OTP-SEND-CAPS-DB | issue #4569 | reserve_otp_send decides before any sign-in code is sent: country not enabled is country_blocked; a paused country is country_paused; per account per 24 h at most 6 counted codes and 3 numbers (settings row), else rate_limited_account; over 40 codes to a country in 15 min pauses it 1 h, newly_paused once; failed rows never count; account then country advisory locks stop races; deleting an account keeps its rows; service role only.
 --
 -- FAILS-ON-REVERT: without 20290309004569 every block fails (nothing exists).
 -- Counting failed rows turns R-5 red; dropping the distinct-number rule turns
@@ -226,6 +226,30 @@ BEGIN
     PERFORM public.settle_otp_send((v->>'id')::uuid, 'failed', 'twilio_verify');
   END LOOP;
   PERFORM public.t4569c_ok(public.t4569c_reserve(52, '+4915112999999', 'DE')->>'result' = 'allowed', 'R-8g failed codes do not count toward a spike');
+END $$;
+
+-- R-12 deleting an account keeps its rows in the country 15-minute count
+-- (create, send, delete must not dodge the spike brake); only the number and
+-- its country remain as personal data.
+DO $$
+DECLARE v jsonb; i integer;
+BEGIN
+  FOR i IN 11..50 LOOP
+    v := public.t4569c_reserve(i, '+3531234' || lpad(i::text, 5, '0'), 'IE');
+    PERFORM public.t4569c_ok(v->>'result' = 'allowed', 'R-12 IE code from account ' || i);
+  END LOOP;
+  DELETE FROM auth.users WHERE id IN (SELECT public.t4569c_user(n) FROM generate_series(11, 50) AS n);
+  PERFORM public.t4569c_ok((SELECT count(*) = 40 FROM public.otp_send_ledger WHERE country = 'IE' AND user_id IS NULL), 'R-12a rows kept with user_id NULL');
+  v := public.t4569c_reserve(57, '+353123499999', 'IE');
+  PERFORM public.t4569c_ok(v->>'result' = 'country_paused' AND (v->>'newly_paused')::boolean, 'R-12b deleted accounts still trip the IE spike');
+  PERFORM public.t4569c_ok((
+    SELECT array_agg(column_name::text ORDER BY column_name) FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'otp_send_ledger'
+  ) = ARRAY['channel','country','created_at','id','outcome','phone','provider','settled_at','user_id'], 'R-12c ledger columns: no personal data beyond the number and country');
+  PERFORM public.t4569c_ok((
+    SELECT confdeltype = 'n' FROM pg_constraint
+     WHERE conrelid = 'public.otp_send_ledger'::regclass AND contype = 'f'
+  ), 'R-12d user_id is ON DELETE SET NULL');
 END $$;
 
 -- R-9 every number is editable without a deploy.
