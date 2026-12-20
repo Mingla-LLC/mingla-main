@@ -8174,6 +8174,15 @@
       "paths": [
         "supabase/migrations/20290305124943_issue_4943_salt_claim_read_first.sql"
       ]
+    },
+    {
+      "capability_key": "staff-data-room",
+      "paths": [
+        "mingla-admin/src/lib/explorerReportModel.js",
+        "mingla-admin/src/pages/ExplorerReportPage.jsx",
+        "mingla-admin/src/services/explorerReportService.js",
+        "supabase/migrations/20290309004912_issue_4912_city_event_report.sql"
+      ]
     }
   ]
 }

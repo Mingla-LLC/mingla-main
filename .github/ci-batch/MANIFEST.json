@@ -18279,6 +18279,7 @@
         "supabase/migrations/20290305504943_issue_4943_gmail_push_single_flight.sql",
         "supabase/migrations/20290307004959_issue_4959_admin_texts.sql",
         "supabase/migrations/20290308004943_issue_4943_thumb_reclaim_isolates_killer.sql",
+        "supabase/migrations/20290309004912_issue_4912_city_event_report.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20499,6 +20500,7 @@
         "supabase/migrations/20290305504943_issue_4943_gmail_push_single_flight.sql",
         "supabase/migrations/20290307004959_issue_4959_admin_texts.sql",
         "supabase/migrations/20290308004943_issue_4943_thumb_reclaim_isolates_killer.sql",
+        "supabase/migrations/20290309004912_issue_4912_city_event_report.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -22875,6 +22877,8 @@
         "supabase/migrations/__tests__/issue_4894_guest_chat_staff_hidden.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4894_guest_chat_staff_hidden.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4894_guest_chat_staff_hidden.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4912_city_event_report.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4912_city_event_report.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4912_explorer_activation.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4912_explorer_activation.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_admin_unsubscribed_matches_host.implementor.pg17.test.sql",
@@ -27163,6 +27167,7 @@
         "supabase/migrations/20290305504943_issue_4943_gmail_push_single_flight.sql",
         "supabase/migrations/20290307004959_issue_4959_admin_texts.sql",
         "supabase/migrations/20290308004943_issue_4943_thumb_reclaim_isolates_killer.sql",
+        "supabase/migrations/20290309004912_issue_4912_city_event_report.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -29539,6 +29544,8 @@
         "supabase/migrations/__tests__/issue_4894_guest_chat_staff_hidden.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4894_guest_chat_staff_hidden.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4894_guest_chat_staff_hidden.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4912_city_event_report.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4912_city_event_report.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4912_explorer_activation.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4912_explorer_activation.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4928_admin_unsubscribed_matches_host.implementor.pg17.test.sql",
@@ -56947,5 +56954,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "a1d8174f2ba5375c7ce5dc8bd6f7b8cd8c025a62628429ce1734689bf9dbe4b4"
+  "phase3eContractSha256": "3603eb66f6270de84f137419ddcdca8dd9046a0a5211c80180a8fddfaaa3ffe0"
 }

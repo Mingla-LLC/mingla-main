@@ -209,6 +209,9 @@ export const NAV_GROUPS = [
     label: "Explorer app",
     items: [
       { id: "placepool",                 label: "Place pool",         icon: "Map" },
+      // #4912: views, saves, "I'm going" and sign-ups by city and by event. Staff only
+      // (the admin_console default in lib/access.js; the server checks is_admin_user again).
+      { id: "explorer-report",           label: "City and event report", icon: "ChartColumn" },
     ],
   },
   {
