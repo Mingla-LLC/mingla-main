@@ -960,7 +960,8 @@ export function phase3dContractDigest(manifest) {
 // #4959 Admin texts: migration 20290307004959 registered after 20290304004962 in the #1857, #1931 and #2117 inventories and skipped by exact filename in the #1931 and #2117 filtered replays (it alters admin_email_log and re-creates the #3720 claim and the #4419 list read); its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
 // #4959 merge of origin/main (#4943): both registrations kept (the #4943 step A migrations and suites, then 20290307004959 and its suite); re-sealed.
 // #4943 step B (2026-12-19): migration 20290308004943_issue_4943_thumb_reclaim_isolates_killer (renamed from 20290306004943 to sort after 20290307004959) registered after 20290307004959 in the three full-replay inventories (no filtered-lane skip: it only replaces the plpgsql tg_kick_pending_thumb_backfill); its K1-K4 cases live in the registered issue_4943_thumb_gate pg17 suite, and the pipeline host-thumbs deno suite has its own sidecar.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "a1d8174f2ba5375c7ce5dc8bd6f7b8cd8c025a62628429ce1734689bf9dbe4b4";
+// #4569 sign-in code send caps: migration 20290309004569 (otp_send_settings, otp_send_countries, otp_send_ledger, reserve_otp_send, settle_otp_send; needs only auth.users) registered after 20290308004943 in the #1857, #1931 and #2117 inventories (no filtered-lane skip) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "bc57e3520cf447c13e5fef9a407bc9dfacd87868ab40d1c29d36e2937f413823";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

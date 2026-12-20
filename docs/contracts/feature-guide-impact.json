@@ -6828,7 +6828,10 @@
         "supabase/functions/_shared/termiiOtpSms.ts",
         "supabase/functions/send-otp/function-policy.issue-4569.patch.json",
         "supabase/functions/send-otp/ngSmsOwnCode.ts",
-        "supabase/migrations/20290218004569_issue_4569_ng_sms_own_codes.sql"
+        "supabase/migrations/20290218004569_issue_4569_ng_sms_own_codes.sql",
+        "supabase/functions/_shared/otpCountry.ts",
+        "supabase/functions/send-otp/deliverOtp.ts",
+        "supabase/migrations/20290309004569_issue_4569_otp_send_caps.sql"
       ]
     },
     {
