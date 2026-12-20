@@ -26,6 +26,7 @@
 --   S-13 Beta retired: the functions are gone, the summaries carry no beta key, the history table stays
 --   S-14 Grants: the table and the maker are closed; the Admin RPCs refuse without the area
 --   S-15 flows_responses_list labels each source; needs_grading counts only needs_grading
+--   S-9 also proves G-5: a Programme member's grading is pre-filled only where the profile states it (package turnaround)
 --
 -- FAILS-ON-REVERT: on the chain without M60 the suite fails at once (card_links missing).
 BEGIN;
@@ -316,6 +317,11 @@ BEGIN
     pg_temp.state('form_sessions', v_s), ((SELECT count(*) FROM public.crm_records) - v_cards)::text), 'response_only|response_only|response_only|0');
   PERFORM public.forms_session_make_card(v_s);
   PERFORM pg_temp.chk('S-8 the session link step makes none either', ((SELECT count(*) FROM public.crm_records) - v_cards)::text, '0');
+  -- The booking's line (#4339) is in its response's detail, as the retired Leads drawer showed it.
+  PERFORM pg_temp.as_user(v_admin);
+  PERFORM pg_temp.chk('S-8 a booking opens with its call and status',
+    (SELECT concat_ws('|', (d->'booking'->>'call_at' IS NOT NULL)::text, d->'booking'->>'status') FROM public.flows_response_detail(v_b, 'book_call_leads') d), 'true|booked');
+  PERFORM pg_temp.as_user(NULL);
   v_c := pg_temp.card('creators', 'Chi Creator', 'chi@m60.example.org');
   v_k := gen_random_uuid();
   v_s := pg_temp.about('creators-call', v_k, 'chi@m60.example.org', 'Chi Creator');
@@ -333,6 +339,15 @@ BEGIN
   SELECT count(*) INTO v_cards FROM public.crm_records;
   INSERT INTO public.creator_profiles (creator_account_id, display_name, home_city_id) VALUES (v_cr1, 'Ada Creates', v_lagos);
   PERFORM pg_temp.chk('S-9 a join with grading missing: needs grading, no card', pg_temp.state('creator_profiles', v_cr1) || '|' || ((SELECT count(*) FROM public.crm_records) - v_cards)::text, 'needs_grading|0');
+  -- G-5: the profile pre-fills only what it states. With no package there is nothing to pre-fill; a package with a
+  -- 5-day turnaround pre-fills Turnaround (4 to 7 days, from the profile); the rest stays for a person.
+  PERFORM pg_temp.chk('S-9 G-5 no package: nothing pre-filled, every answer missing',
+    (SELECT concat_ws('|', g->>'icp', COALESCE(g->'answers'->>'ug_turn', '-'), jsonb_array_length(g->'missing')::text) FROM public.lead_grade_check('creator_profiles', v_cr1) g), 'ugc_one_off|-|5');
+  INSERT INTO public.creator_packages (creator_account_id, format_key, platforms, price_minor, currency, turnaround_days)
+  VALUES (v_cr1, 'first_timer_reaction', ARRAY['instagram'], 5000000, 'NGN', 5), (v_cr1, 'night_out_30', ARRAY['tiktok'], 6000000, 'NGN', 9);
+  PERFORM pg_temp.chk('S-9 G-5 the quickest active package pre-fills Turnaround from the profile; the rest stays to grade',
+    (SELECT concat_ws('|', g->'answers'->>'ug_turn', g->'from'->>'ug_turn', (g->'missing')::text, (g->>'region_id' = v_lagos::text)::text) FROM public.lead_grade_check('creator_profiles', v_cr1) g),
+    'b|profile|["ug_port", "cr_fit", "cr_avail", "cr_rate"]|true');
   PERFORM pg_temp.as_user(v_admin);
   PERFORM pg_temp.chk('S-9 listed under New in the programme', (SELECT count(*)::text FROM jsonb_array_elements(public.creator_program_unlinked()) e WHERE (e->>'creator_id')::uuid = v_cr1), '1');
   PERFORM public.flows_response_grade('creator_profiles', v_cr1, 'ugc_one_off', '{"ug_port":"a","ug_turn":"a","cr_fit":"a","cr_avail":"a","cr_rate":"a"}'::jsonb, v_lagos);

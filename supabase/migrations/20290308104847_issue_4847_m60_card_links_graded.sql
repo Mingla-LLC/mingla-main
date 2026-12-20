@@ -650,6 +650,13 @@ BEGIN
         FROM jsonb_each(COALESCE(v_pre->'answers', '{}'::jsonb)) e;
       v_cand := v_cand || COALESCE((SELECT jsonb_object_agg(e.key, jsonb_build_array(e.value, 'answers'))
                                       FROM jsonb_each(CASE WHEN jsonb_typeof(t.about->'answers') = 'object' THEN t.about->'answers' ELSE '{}'::jsonb END) e), '{}'::jsonb);
+    ELSIF p_table = 'creator_profiles' THEN
+      -- G-5: pre-filled only where the profile states it. The member's packages state their turnaround (the quickest
+      -- active package); portfolio, posting fit, availability and rate are a person's judgement and stay to be graded.
+      SELECT CASE WHEN min(k.turnaround_days) <= 3 THEN 'a' WHEN min(k.turnaround_days) <= 7 THEN 'b' ELSE 'c' END INTO v_val
+        FROM public.creator_packages k WHERE k.creator_account_id = p_id AND k.active HAVING count(*) > 0;
+      IF v_val IS NOT NULL THEN v_cand := jsonb_build_object('ug_turn', jsonb_build_array(v_val, 'profile')); END IF;
+      v_val := NULL;
     END IF;
     v_cand := v_cand || COALESCE((SELECT jsonb_object_agg(e.key, jsonb_build_array(e.value, 'person')) FROM jsonb_each(COALESCE(cur.answers, '{}'::jsonb)) e), '{}'::jsonb);
     -- Only keys of the question set's live version with a valid answer key (m52 rule).
@@ -3781,7 +3788,14 @@ BEGIN
       'timeline', jsonb_build_array(jsonb_build_object('at', d.created_at, 'what', 'Came in')), 'did_not_book', false);
   END IF;
   RETURN v_out || COALESCE(public.lead_card_json(v_src, p_response), '{}'::jsonb)
-               || jsonb_build_object('crm_record_id', (SELECT l.record_id FROM public.card_links l WHERE l.source_table = v_src AND l.source_id = p_response));
+               || jsonb_build_object('crm_record_id', (SELECT l.record_id FROM public.card_links l WHERE l.source_table = v_src AND l.source_id = p_response),
+                    -- The booking's line, as the retired Leads drawer showed it (#4339): the call, its status, city, social, website.
+                    'booking', (SELECT jsonb_build_object('audience', k.audience, 'icp', k.icp, 'city', k.city, 'call_at', k.call_at,
+                                         'original_call_at', k.original_call_at, 'status_changed_at', k.status_changed_at,
+                                         'status', k.status, 'social_url', k.social_url, 'website', k.website, 'meet_url', k.meet_url)
+                                  FROM public.book_call_leads k
+                                 WHERE (v_src = 'book_call_leads' AND k.id = p_response) OR (v_src = 'form_submissions' AND k.form_submission_id = p_response)
+                                 ORDER BY k.created_at DESC LIMIT 1));
 END;
 $fn$;
 
