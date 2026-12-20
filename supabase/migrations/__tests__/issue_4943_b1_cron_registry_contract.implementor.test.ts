@@ -88,6 +88,7 @@ Deno.test("B1-C4 the 12 unowned jobs are owned now, and the reminders start swit
   }
   assert(!contract.jobs.some((x) => x.jobname === "notify-calendar-reminder-hourly"), "the broken hourly job is gone");
   const code = (m1 + m2).replace(/--.*$/gm, "");
-  assert(!/decrypted_secret\s*[^\sF]/.test(code.replace(/decrypted_secret FROM vault\.decrypted_secrets/g, "")), "secrets only by Vault name");
+  const vaultReads = code.replace(/decrypted_secret(\s|\\n)+from(\s|\\n)+vault\.decrypted_secrets/gi, "");
+  assert(!/decrypted_secret/i.test(vaultReads), "secrets only by Vault name");
   assert(!/\bEXECUTE\s+(?!FUNCTION|ON)/i.test(code), "no dynamic SQL");
 });

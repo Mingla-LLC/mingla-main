@@ -18,12 +18,17 @@
 --    live but unregistered, registered but missing, or on a different schedule
 --    or active flag than registered.
 -- 3. public.ops_cron_http_requests (UNLOGGED, no WAL) + an AFTER INSERT trigger
---    on net.http_request_queue that records (request id, backend pid, url).
+--    on net.http_request_queue that records (request id, backend pid, url) for
+--    calls made from a pg_cron session (application_name 'pg_cron'; app and
+--    trigger traffic is not recorded, so no bulk write ever pays for it).
 --    No cron command changes: the pid ties a request to the cron run that made
 --    it (cron.job_run_details.job_pid; pg_cron runs each job on its own
 --    connection), so attribution needs no wrapper around any job body. The
---    trigger never blocks a request: if recording fails it warns and lets the
---    request through.
+--    trigger never blocks a request: it waits at most 100 ms for a lock on the
+--    tracking table, and if recording fails it warns and lets the request through.
+--    Its exception block is one subtransaction per recorded call; cron jobs make
+--    at most a handful of calls per transaction (8 for the minutely kickers), far
+--    under the 64-subtransaction cache.
 -- 4. public.issue_4943_cron_response_health(p_window_hours): per job and target,
 --    requests, responses, bad responses (>=400, <200, timed out, transport
 --    error), the trailing streak of bad responses and the last error. The
@@ -31,12 +36,15 @@
 -- 5. Retention: issue_1647_purge_cron_run_details (job issue_1647_cron_log_retention,
 --    every 20 min) also deletes tracked requests older than 24 hours. No new job.
 --
--- SAFE TO APPLY: no job is scheduled, unscheduled or changed here.
--- Rollback: DROP TRIGGER issue_4943_track_cron_http ON net.http_request_queue;
---   DROP FUNCTION public.issue_4943_cron_response_health(integer),
---   public.issue_4943_cron_registry_drift(), public.issue_4943_track_cron_http_request();
+-- SAFE TO APPLY (and to re-apply): no job is scheduled, unscheduled or changed
+-- here. The trigger is CREATE OR REPLACE: on production `postgres` holds the
+-- TRIGGER privilege on net.http_request_queue but does not own it, so DROP
+-- TRIGGER would fail with "must be owner".
+-- Rollback (as postgres on production):
+--   DROP FUNCTION public.issue_4943_track_cron_http_request() CASCADE;  -- drops the trigger with it
+--   DROP FUNCTION public.issue_4943_cron_response_health(integer), public.issue_4943_cron_registry_drift();
 --   DROP TABLE public.ops_cron_http_requests, public.ops_cron_registry;
---   and re-apply 20290305024943's purge function body.
+--   then re-apply 20290305024943's purge function body.
 
 -- ── 1. Registry ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.ops_cron_registry (
@@ -228,7 +236,7 @@ CREATE UNLOGGED TABLE IF NOT EXISTS public.ops_cron_http_requests (
 CREATE INDEX IF NOT EXISTS ops_cron_http_requests_at_idx ON public.ops_cron_http_requests (at);
 
 COMMENT ON TABLE public.ops_cron_http_requests IS
-  'Issue #4943 B1. One row per net.http_request_queue insert: request id, backend pid, url. UNLOGGED (no WAL; '
+  'Issue #4943 B1. One row per net.http_request_queue insert from a pg_cron session: request id, backend pid, url. UNLOGGED (no WAL; '
   'lost on crash, which only blanks the health window). Kept 24 h by issue_1647_purge_cron_run_details.';
 
 ALTER TABLE public.ops_cron_http_requests ENABLE ROW LEVEL SECURITY;
@@ -240,8 +248,12 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
+SET lock_timeout = '100ms'
 AS $function$
 BEGIN
+  IF current_setting('application_name', true) IS DISTINCT FROM 'pg_cron' THEN
+    RETURN NEW;  -- only cron-launched calls are tracked
+  END IF;
   BEGIN
     INSERT INTO public.ops_cron_http_requests (request_id, pid, url)
     VALUES (NEW.id, pg_backend_pid(), left(NEW.url, 500))
@@ -260,8 +272,7 @@ REVOKE ALL ON FUNCTION public.issue_4943_track_cron_http_request() FROM anon;
 REVOKE ALL ON FUNCTION public.issue_4943_track_cron_http_request() FROM authenticated;
 
 -- pg_net is installed by earlier migrations on every stack (production, CI replays).
-DROP TRIGGER IF EXISTS issue_4943_track_cron_http ON net.http_request_queue;
-CREATE TRIGGER issue_4943_track_cron_http
+CREATE OR REPLACE TRIGGER issue_4943_track_cron_http
   AFTER INSERT ON net.http_request_queue
   FOR EACH ROW EXECUTE FUNCTION public.issue_4943_track_cron_http_request();
 
@@ -286,22 +297,26 @@ STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $function$
-  WITH req AS (
-    SELECT r.request_id, r.at,
-           regexp_replace(coalesce(r.url, ''), '^https?://[^/]+', '') AS target,
-           run.jobname
+  -- Runs in the window are read ONCE and hash-joined on pid (cron.job_run_details
+  -- has no job_pid index; a per-request lookup scanned it once per request).
+  WITH rq AS (
+    SELECT r.request_id, r.pid, r.at, regexp_replace(coalesce(r.url, ''), '^https?://[^/]+', '') AS target
     FROM public.ops_cron_http_requests r
-    LEFT JOIN LATERAL (
-      SELECT j.jobname::text AS jobname
-      FROM cron.job_run_details d
-      JOIN cron.job j ON j.jobid = d.jobid
-      WHERE d.job_pid = r.pid
-        AND d.start_time <= r.at + interval '5 seconds'
-        AND coalesce(d.end_time, now()) >= r.at - interval '5 seconds'
-      ORDER BY d.start_time DESC
-      LIMIT 1
-    ) run ON true
     WHERE r.at > now() - make_interval(hours => GREATEST(p_window_hours, 1))
+  ),
+  runs AS (
+    SELECT d.job_pid, d.jobid, d.start_time, coalesce(d.end_time, now()) AS end_time
+    FROM cron.job_run_details d
+    WHERE d.start_time > now() - make_interval(hours => GREATEST(p_window_hours, 1)) - interval '1 hour'
+  ),
+  att AS (
+    SELECT DISTINCT ON (q.request_id) q.request_id, j.jobname::text AS jobname
+    FROM rq q JOIN runs u ON u.job_pid = q.pid AND u.start_time <= q.at + interval '5 seconds' AND u.end_time >= q.at - interval '5 seconds'
+    JOIN cron.job j ON j.jobid = u.jobid
+    ORDER BY q.request_id, u.start_time DESC
+  ),
+  req AS (
+    SELECT q.request_id, q.at, q.target, a.jobname FROM rq q LEFT JOIN att a USING (request_id)
   ),
   joined AS (
     SELECT coalesce(q.jobname, 'non-cron') AS jobname,

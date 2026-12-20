@@ -7,7 +7,8 @@
 -- MINGLA-INVARIANT: I-4943-B1-CRON-REGISTRY | issue #4943 | every cron.job name is in public.ops_cron_registry with the same schedule and active flag, and every live registry row has its job (issue_4943_cron_registry_drift() is empty); on a stack without Vault rows only the pinned Vault-gated jobs may be absent.
 -- MINGLA-INVARIANT: I-4943-B1-CRON-ADOPTED | issue #4943 | the 11 jobs adopted from production (8 legacy, gig timers, Gmail backfill and renew) exist after a rebuild from migrations with production's schedule and byte-identical command (md5 read from production 2026-12-20).
 -- MINGLA-INVARIANT: I-4943-B1-REMINDERS-OFF | issue #4943 | notify-calendar-reminder-hourly is gone; notify-calendar-reminder-tomorrow/today/feedback exist INACTIVE and send reminderType tomorrow/today/feedback.
--- MINGLA-INVARIANT: I-4943-B1-RESPONSE-ATTRIBUTED | issue #4943 | every net.http_request_queue insert is recorded with its backend pid; issue_4943_cron_response_health attributes it to the cron run on that pid and counts >=400 responses in a trailing streak; recording never blocks the request.
+-- MINGLA-INVARIANT: I-4943-B1-RESPONSE-ATTRIBUTED | issue #4943 | every net.http_request_queue insert made from a pg_cron session is recorded with its backend pid (other sessions are not recorded); issue_4943_cron_response_health attributes it to the cron run on that pid and counts >=400 / timeout responses in a trailing streak; recording never blocks the request and waits at most 100 ms for a lock.
+-- MINGLA-INVARIANT: I-4943-B1-PUSH-RECONCILE-TIMEOUT | issue #4943 | issue_4549_host_push_reconcile calls host-push-reconcile with timeout_milliseconds 55000 and an otherwise unchanged command.
 --
 -- FAILS-ON-REVERT: without 20290309214943 ADOPT-1 finds none of the 11 jobs and
 -- REM-1 finds the reminder jobs missing; without 20290309204943 the registry,
@@ -106,7 +107,24 @@ SELECT public.t4943b1_ok(
          AND j.command LIKE '%"reminderType": "' || split_part(j.jobname, '-', 4) || '"%') = 3,
   'REM-1 hourly job gone; tomorrow/today/feedback exist INACTIVE, each sending its own reminderType');
 
+-- ── Host push reconcile timeout ────────────────────────────────────────────
+SELECT public.t4943b1_ok(
+  NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4549_host_push_reconcile')
+  OR (SELECT md5(command) = '11fb80ef5afc42fb8d5d265391a2ef0a' AND command LIKE '%timeout_milliseconds := 55000%' AND schedule = '*/30 * * * *'
+        FROM cron.job WHERE jobname = 'issue_4549_host_push_reconcile'),
+  'PUSH-1 host push reconcile waits up to 55000 ms, schedule unchanged');
+
 -- ── Response attribution ───────────────────────────────────────────────────
+-- Only pg_cron sessions are recorded: a call from this psql session first.
+INSERT INTO net.http_request_queue(method, url, headers, body, timeout_milliseconds)
+VALUES ('POST', 'http://127.0.0.1:9/functions/v1/t4943b1-app-call', '{}'::jsonb, NULL, 1000);
+SELECT public.t4943b1_ok(
+  NOT EXISTS (SELECT 1 FROM public.ops_cron_http_requests WHERE url LIKE '%t4943b1-app-call'),
+  'RESP-0 a call from a non-cron session is not recorded');
+SET LOCAL application_name = 'pg_cron';
+SELECT public.t4943b1_ok(
+  (SELECT p.proconfig @> ARRAY['lock_timeout=100ms'] FROM pg_proc p WHERE p.oid = 'public.issue_4943_track_cron_http_request()'::regprocedure),
+  'RESP-0b the recorder waits at most 100 ms for a lock');
 -- A cron run on THIS backend (as pg_cron records it), two requests that get 400,
 -- then one request from a session with no cron run.
 INSERT INTO cron.job_run_details(jobid, job_pid, database, username, command, status, start_time)

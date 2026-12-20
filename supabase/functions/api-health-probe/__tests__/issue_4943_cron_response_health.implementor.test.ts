@@ -1,6 +1,6 @@
 // Issue #4943 B1 — the pg_cron tile reads what each job's HTTP call got back.
 //
-// MINGLA-INVARIANT: I-4943-B1-CRON-RESPONSE-HEALTH | issue #4943 | a scheduled job whose HTTP call gets two bad responses in a row (>=400, timed out, transport error) turns the pg_cron tile DOWN and is named in the alert; a failed or empty response-health read and any registry drift are DOWN, never healthy.
+// MINGLA-INVARIANT: I-4943-B1-CRON-RESPONSE-HEALTH | issue #4943 | a scheduled job whose HTTP call gets two bad responses in a row (>=400, timed out, transport error) turns the pg_cron tile DOWN and is named in the alert; a job whose calls got no response at all for 15 minutes (stalled pg_net worker), a failed or empty response-health read and any registry drift are DOWN, never healthy.
 //
 // The real shape: notify-calendar-reminder-hourly answered 400 every hour from
 // March to December 2026 while cron.job_run_details said "succeeded".
@@ -100,4 +100,23 @@ Deno.test("B1-H6 all good stays healthy, and a non-cron failure does not page", 
   const combined = combineCronVerdicts(evaluateCronJobHealth([greenRun]), v);
   assertEquals(combined.status, "healthy");
   assertEquals((combined.detail.failing as unknown[]).length, 0);
+});
+
+Deno.test("B1-H7 calls with no response at all (stalled pg_net worker) are DOWN once 15 minutes old", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  const silent = resp({ responded: 0, bad: 0, consecutive_bad: 0, last_status: null, last_at: "2026-12-20T11:40:00Z" });
+  const v = evaluateCronResponseHealth([silent], null, [], null, now);
+  assertEquals(v.status, "down");
+  assert(String(v.detail.summary).includes("no response"), String(v.detail.summary));
+  // a call still in flight (5 minutes old) is not yet an alarm
+  const fresh = resp({ responded: 0, bad: 0, consecutive_bad: 0, last_status: null, last_at: "2026-12-20T11:55:00Z" });
+  assertEquals(evaluateCronResponseHealth([fresh], null, [], null, now).status, "healthy");
+});
+
+Deno.test("B1-H8 a pg_net timeout row (status null, counted bad by the SQL read) pages after two", () => {
+  const v = evaluateCronResponseHealth(
+    [resp({ jobname: "issue_4549_host_push_reconcile", consecutive_bad: 2, bad: 2, last_status: null, last_error: "Timeout of 5000 ms reached" })],
+    null, [], null,
+  );
+  assertEquals(v.status, "down");
 });

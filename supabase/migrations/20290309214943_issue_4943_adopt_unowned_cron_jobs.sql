@@ -27,6 +27,13 @@
 --      UPDATE public.ops_cron_registry SET active = true WHERE jobname = '<name>';
 --    Re-applying never changes an existing reminder job (so it never switches
 --    one back off).
+-- 4. issue_4549_host_push_reconcile (*/30) calls net.http_post with no
+--    timeout_milliseconds, so pg_net's 5000 ms default cuts every run off
+--    ("Timeout of 5000 ms reached"). It gets timeout_milliseconds := 55000, the
+--    value the other heavy jobs use; nothing else in its command changes. Guarded
+--    by md5: production's text (ad7ef023…) -> rewritten; already rewritten
+--    (11fb80ef…) -> nothing; anything else -> this migration stops and names it;
+--    absent (stack without Vault rows) -> nothing.
 -- 3. The registry follows: the hourly job's row goes, the three new rows come in.
 --
 -- Rollback: unschedule the three reminder jobs, delete their registry rows,
@@ -98,6 +105,36 @@ BEGIN
   END LOOP;
 END;
 $issue_4943_adopt$;
+
+DO $issue_4943_push_timeout$
+DECLARE
+  v_jobid bigint;
+  v_md5 text;
+  c_old_md5 constant text := 'ad7ef023bbe47f14fd774ac8600f2bb1';
+  c_new_md5 constant text := '11fb80ef5afc42fb8d5d265391a2ef0a';
+  c_new constant text := E'\n  select net.http_post(\n    url := (select decrypted_secret from vault.decrypted_secrets\n             where name = \'supabase_url\' limit 1)\n           || \'/functions/v1/host-push-reconcile\',\n    headers := jsonb_build_object(\n      \'Content-Type\',\'application/json\',\n      \'Authorization\',\'Bearer \' || (select decrypted_secret\n                                      from vault.decrypted_secrets\n                                     where name = \'service_role_key\' limit 1)),\n    body := \'{}\'::jsonb,\n    timeout_milliseconds := 55000);\n  ';
+BEGIN
+  IF to_regclass('cron.job') IS NULL THEN
+    RAISE NOTICE 'issue_4943: pg_cron is not installed; host push reconcile timeout not changed';
+    RETURN;
+  END IF;
+  IF md5(c_new) <> c_new_md5 THEN
+    RAISE EXCEPTION 'issue_4943: host push reconcile replacement text does not match its md5';
+  END IF;
+  SELECT j.jobid, md5(j.command) INTO v_jobid, v_md5 FROM cron.job j
+  WHERE j.jobname = 'issue_4549_host_push_reconcile' ORDER BY j.jobid LIMIT 1;
+  IF v_jobid IS NULL THEN
+    RAISE NOTICE 'issue_4943: issue_4549_host_push_reconcile not found; nothing to change';
+  ELSIF v_md5 = c_new_md5 THEN
+    NULL;  -- already has its timeout
+  ELSIF v_md5 = c_old_md5 THEN
+    PERFORM cron.alter_job(job_id := v_jobid, command := c_new);
+    RAISE NOTICE 'issue_4943: issue_4549_host_push_reconcile now waits up to 55000 ms';
+  ELSE
+    RAISE EXCEPTION 'issue_4943: issue_4549_host_push_reconcile has an unexpected command (md5 %); not changing it', v_md5;
+  END IF;
+END;
+$issue_4943_push_timeout$;
 
 DELETE FROM public.ops_cron_registry WHERE jobname = 'notify-calendar-reminder-hourly';
 

@@ -1123,6 +1123,8 @@ export interface CronRegistryDriftRow {
 
 /** Bad responses in a row (per job and target) at which a job is DOWN. */
 export const CRON_RESPONSE_DOWN_STREAK = 2;
+/** A job whose calls got NO response at all is DOWN once its latest call is this old (pg_net worker stalled). */
+export const CRON_NO_RESPONSE_MINUTES = 15;
 
 type Verdict = { status: HealthStatus; detail: Record<string, unknown> };
 
@@ -1138,6 +1140,7 @@ export function evaluateCronResponseHealth(
   responseError: string | null,
   drift: CronRegistryDriftRow[] | null | undefined,
   driftError: string | null,
+  now: Date = new Date(),
 ): Verdict {
   const problems: string[] = [];
   const failing: Array<Record<string, unknown>> = [];
@@ -1164,15 +1167,23 @@ export function evaluateCronResponseHealth(
         last_status: r.last_status,
         last_error: r.last_error,
       };
-      if (streak >= CRON_RESPONSE_DOWN_STREAK) failing.push(row);
+      const lastAtMs = r.last_at ? Date.parse(r.last_at) : NaN;
+      const silentFor = Number.isFinite(lastAtMs) ? (now.getTime() - lastAtMs) / 60000 : Infinity;
+      if (Number(r.requests ?? 0) > 0 && Number(r.responded ?? 0) === 0 && silentFor >= CRON_NO_RESPONSE_MINUTES) {
+        // Calls went out and nothing came back: the pg_net worker is stalled or dead.
+        failing.push({ ...row, no_response: true, requests: r.requests });
+      } else if (streak >= CRON_RESPONSE_DOWN_STREAK) failing.push(row);
       else if (streak >= 1) degraded.push(row);
     }
     if (failing.length > 0) {
       status = "down";
+      const silent = failing.filter((f) => f.no_response === true);
       problems.push(
-        failing.length === 1
+        silent.length === failing.length && silent.length > 0
+          ? `${silent.length} scheduled job(s) sent HTTP calls that got no response at all (${silent.map((f) => f.job).join(", ")}); the pg_net worker may be stalled`
+          : failing.length === 1
           ? `${failing[0].job} got ${failing[0].consecutive_bad_responses} bad responses in a row (last HTTP ${failing[0].last_status ?? "none"})`
-          : `${failing.length} scheduled jobs got bad responses in a row (${failing.map((f) => f.job).join(", ")})`,
+          : `${failing.length} scheduled jobs got bad or no responses (${failing.map((f) => f.job).join(", ")})`,
       );
     } else if (degraded.length > 0 && status === "healthy") {
       status = "degraded";
