@@ -861,6 +861,11 @@ test("#3802 H-7: forty malformed requests are each refused in plain words, with 
     ["check_names", { pipeline: "hosts", names: [7] }],
     ["find_mingla_link", { kind: "user", query: "ab" }],
     ["find_mingla_link", { kind: "brand", query: "a" }],
+    // [TEST-MOD #4847] M60 retires list_beta_leads, which took its two cases with it; these keep the bar at forty
+    // against tools that remain.
+    ["find_records", { pipeline: "hosts", limit: -1 }],
+    ["check_names", { pipeline: "hosts", names: ["ok", 7] }],
+    ["get_record", { id: s.ids.alpha, activity_limit: -1 }],
   ];
   assert.ok(bad.length >= 40);
   const INTERNAL =
