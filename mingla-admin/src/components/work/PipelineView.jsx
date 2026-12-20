@@ -40,7 +40,7 @@ import { AddRecordForm } from "../crm/AddRecordForm";
 import { useCrmPipeline, useOnline } from "../../hooks/useCrmPipeline";
 import { PersonName } from "../crm/PersonName";
 import { personBusinessLine, proofIntro } from "../../lib/personCardModel";
-import { CREATOR_COLUMNS, creatorColumnFor, verificationWord } from "../../lib/creatorPrograms";
+import { CREATOR_COLUMNS, creatorCardThumb, creatorColumnFor, payoutNameReview, verificationWord } from "../../lib/creatorPrograms";
 import { creatorProgramOnBoard, creatorProgramUnlinked } from "../../services/flowsService";
 import { lastViewedProps, listNav, openListRow, useLastViewed } from "../../lib/listNav";
 
@@ -377,19 +377,29 @@ function ProgramNewColumn({ members, read, onOpen, lastKey }) {
         {read.loading && !read.data ? <LateSkeleton rows={2} label="Loading the Programme" />
           : read.error && !read.data ? <ScreenError title="Couldn’t load the Programme" error={read.error} onRetry={() => read.refetch()} />
           : members.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">Every member is on a card.</p>
-          : members.map((m) => (
+          : members.map((m) => {
+            // #4402 kept from the retired Creators board: the showcase thumbnail (or No video yet) and the payout-name warning.
+            const thumb = creatorCardThumb(m);
+            const nameReview = payoutNameReview(m);
+            return (
             <article key={m.creator_id} data-program-member={m.creator_id} {...lastViewedProps(lastKey, { kind: "program-creator", id: m.creator_id })}
               className="min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]">
               <button type="button" onClick={() => onOpen(m)} aria-label={`Open ${m.display_name}`} className={`flex w-full min-w-0 flex-col items-start gap-1.5 rounded-[9px] p-2.5 text-left ${FOCUS}`}>
-                <span className="w-full min-w-0 break-words text-[14px] font-semibold leading-snug text-[var(--a-ink)]">{m.display_name}</span>
+                <span className="flex w-full min-w-0 items-start gap-2">
+                  {thumb ? <img src={thumb} alt="" loading="lazy" className="h-12 w-9 shrink-0 rounded-md bg-[var(--gray-200)] object-cover" />
+                    : <span aria-hidden="true" title="No video yet" className="flex h-12 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--gray-100)] text-center text-[8px] leading-tight text-[var(--color-text-tertiary)]">No video yet</span>}
+                  <span className="min-w-0 flex-1 break-words text-[14px] font-semibold leading-snug text-[var(--a-ink)]">{m.display_name}</span>
+                </span>
                 <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
                   <Chip tone="info">Programme · {(CREATOR_COLUMNS.find((c) => c.id === creatorColumnFor(m.verification)) || {}).label || verificationWord(m.verification)}</Chip>
                   {m.city && <Chip>{m.city}</Chip>}
                   {Array.isArray(m.missing) && m.missing.length > 0 && <Chip tone="due">{m.missing.length} to grade</Chip>}
                 </span>
+                {nameReview && <span data-payout-name-review=""><Chip tone="due">{nameReview.warning}</Chip></span>}
               </button>
             </article>
-          ))}
+            );
+          })}
       </div>
     </section>
   );

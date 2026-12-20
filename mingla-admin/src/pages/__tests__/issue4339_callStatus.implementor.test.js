@@ -147,8 +147,9 @@ describe("#4339 CST-4: Inbound leads shows each booking's status", () => {
     // #4452 A1.8: a booking's status shows in the Leads drawer's history. The booking line
     // moved from LeadDrawer.jsx into components/leads/BookingLine.jsx (the drawer renders it
     // per event), and it now adds when the status changed after the label.
-    const drawer = strip(read("components/leads/LeadDrawer.jsx"));
-    assert.match(drawer, /\{e\.booking && <BookingLine booking=\{e\.booking\} \/>\}/);
+    // [TEST-MOD #4847] M60: the Leads drawer is retired; the booking line is in the response panel (flows_response_detail.booking).
+    const drawer = strip(read("components/flows/ResponsePanel.jsx"));
+    assert.match(drawer, /\{r\.booking && <BookingLine booking=\{r\.booking\} \/>\}/);
     const line = strip(read("components/leads/BookingLine.jsx"));
     assert.match(line, /const status = callStatus\(booking\.status\);/);
     assert.match(line, /<span data-booking-status=\{status\}>\s*\{CALL_STATUS_LABELS\[status\]\}/);

@@ -95,6 +95,7 @@ import { getCalendarRunway } from "../services/dashboardService";
 import { runwayAction, runwayCardItem, runwayPostTitle, testAnchorIds, visibleRunwayRows } from "../lib/calendarRunway";
 import * as ops from "../services/opsService";
 import { PLAIN_STATES, STATE_LEGEND, dayLong, opsErrorWords, parseEventParam, stateName, todayIso } from "../lib/opsModel";
+import { DEMOS_TO_LINK_HREF } from "../components/leads/demoLinkModel";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 const WORDS = "break-normal [overflow-wrap:normal] hyphens-none";
@@ -652,7 +653,7 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
           {/* 8. Links */}
           <dl className="flex min-w-0 flex-col gap-2">
             {row("Host card", v.record ? <a href={`#/hosts?card=${encodeURIComponent(v.record.id)}`} className={link} data-call-record="">{v.record.name}</a>
-              : v.needsLinking ? <a href="#/inbound" className={link} data-call-needs-linking="">Needs linking: review in Demos to link</a> : null)}
+              : v.needsLinking ? <a href={DEMOS_TO_LINK_HREF} className={link} data-call-needs-linking="">Needs linking: review in Demos to link</a> : null)}
           </dl>
           <div className="flex min-w-0 flex-wrap gap-2">
             <a href={v.leadHash} data-call-lead="" className={PANEL_ACTION}>Open lead</a>

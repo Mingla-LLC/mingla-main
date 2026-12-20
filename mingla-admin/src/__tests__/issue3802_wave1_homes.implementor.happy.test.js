@@ -25,11 +25,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  BETA_CONVERT_STATUSES,
-  betaConvertMessage,
-  betaLeadButton,
-  betaSuggestionLine,
-  betaTypeLabel,
   dueTotals,
   errorCopy,
   errorWords,
@@ -43,10 +38,8 @@ import {
   weekRows,
 } from "../lib/crmModel.js";
 import {
-  buildBetaSearch,
   buildCrmHash,
   buildTeamSearch,
-  parseBetaSearch,
   parseCrmHash,
   parseTeamSearch,
   targetSliceHash,
@@ -62,7 +55,8 @@ const stripComments = (code) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^
 
 const HOME = read("pages/RoleHomePage.jsx");
 const TEAM = read("pages/TeamDashboardPage.jsx");
-const BETA = ""; // [TEST-MOD #4847] M60: the Beta leads page is retired with the beta programme.
+// [TEST-MOD #4847] M60: the Beta leads page, its search, its Add to Hosts helpers and its server functions are retired with
+// the beta programme (spec 7); the cases that only checked them are gone, the rest stand.
 const ADMIN_PAGE = read("pages/AdminPage.jsx");
 const ACCEPT = read("components/InviteAcceptScreen.jsx");
 const DRAWER = read("components/crm/RecordPanel.jsx");
@@ -248,14 +242,6 @@ describe("#3802 M-4: addresses", () => {
     assert.deepEqual(parseTeamSearch(undefined), { person: "" });
     assert.equal(buildTeamSearch({ person: "not an address" }), "");
   });
-  it("the Beta leads filter is New or nothing", () => {
-    assert.deepEqual(parseBetaSearch("show=new"), { show: "new" });
-    for (const other of ["", "show=all", "show=NEW", "show=new%20", "show=1", "new", null, 42]) assert.deepEqual(parseBetaSearch(other), { show: "all" }, String(other));
-    assert.equal(buildBetaSearch({ show: "new" }), "show=new");
-    assert.equal(buildBetaSearch({ show: "all" }), "");
-    assert.equal(buildBetaSearch({ show: "anything" }), "");
-    assert.equal(buildBetaSearch(null), "");
-  });
   it("the pages build these addresses with the helpers, never by hand", () => {
     for (const [name, src] of [["RoleHomePage", HOME], ["TeamDashboardPage", TEAM], ...HOME_FILES.map((f, i) => [f, HOME_PARTS[i]])]) {
       const code = stripComments(src);
@@ -286,79 +272,21 @@ describe("#3802 M-5: who may open Home, the Team dashboard and Beta leads", () =
     assert.deepEqual(resolveRoute("team-dashboard", growth, PAGE_IDS), { pageId: "home", denied: true, requestedId: "team-dashboard" });
     assert.deepEqual(resolveRoute("team-dashboard", admin, PAGE_IDS), { pageId: "team-dashboard", denied: false, requestedId: "team-dashboard" });
   });
-  it("Beta leads follows its own area, for all four roles, and is closed without it", () => {
-    assert.equal(AREA.BETA_LEADS, "beta_leads");
-    assert.equal(areaForPage("beta-leads"), "beta_leads");
-    for (const a of [owner, admin, growth, partner]) assert.equal(canOpenPage(a, "beta-leads"), true, a.role);
-    assert.equal(canOpenPage({ ...partner, areas: ["role_home", "crm"] }, "beta-leads"), false);
-    assert.equal(canOpenPage({ ...admin, areas: ["admin_console", "crm"] }, "beta-leads"), false, "the area decides, not the admin console");
-    assert.equal(canOpenPage({ ...growth, status: "invited" }, "beta-leads"), false);
+  it("Beta leads is retired: the page id opens nothing of its own", () => {
+    assert.ok(!PAGE_IDS.includes("beta-leads"));
+    assert.equal(Object.hasOwn(PAGE_AREA_OVERRIDES, "beta-leads"), false);
   });
   it("a page nobody listed is still owner and admin only", () => {
     assert.equal(areaForPage("a-page-added-tomorrow"), AREA.ADMIN_CONSOLE);
     assert.equal(canOpenPage(growth, "a-page-added-tomorrow"), false);
     // [TEST-MOD-APPROVED #3980] two new crm-area pages.
-    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "automations", "beta-leads", "content-calendar", "creators", "drafts", "grading", "guide", "home", "hosts", "work-board", "work-review", "work-settings"] /* [TEST-MOD #4847] + Grading, Automations, Work settings, Review (crm) */);
+    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "automations", "content-calendar", "creators", "drafts", "grading", "guide", "home", "hosts", "work-board", "work-review", "work-settings"] /* [TEST-MOD #4847] + Grading, Automations, Work settings, Review (crm) */);
   });
   it("the Team dashboard is in the Team group for owner and admin only", () => {
     const ids = (a) => visibleNavGroups(NAV_GROUPS, a).flatMap((g) => g.items).map((i) => i.id);
     assert.ok(ids(owner).includes("team-dashboard") && ids(admin).includes("team-dashboard"));
     assert.ok(!ids(growth).includes("team-dashboard") && !ids(partner).includes("team-dashboard"));
     assert.match(APP, /"team-dashboard": TeamDashboardPage,/);
-  });
-});
-
-describe("#3802 M-6: every answer to Add to Hosts has words", () => {
-  const rec = { record: { id: "h1", name: "Suya Spot" } };
-  it("the four statuses the server can answer with are the four the screen knows", () => {
-    const answered = [...new Set([...MIGRATION.matchAll(/jsonb_build_object\('status', '([a-z]+)'/g)].map((m) => m[1]))].sort();
-    assert.deepEqual(answered, [...BETA_CONVERT_STATUSES].sort());
-  });
-  it("created: what was carried over, or what is left to pick, for every mapping answer", () => {
-    assert.deepEqual(betaConvertMessage({ status: "created", ...rec, icp_note: "set", region_note: "set", city: "Lagos" }), {
-      variant: "success", title: "Suya Spot added to Hosts", description: "ICP and region carried over. You are the owner.",
-    });
-    assert.equal(betaConvertMessage({ status: "created", ...rec, icp_note: "several", region_note: "set" }).description, "They chose several types, so pick the ICP on the card.");
-    assert.equal(betaConvertMessage({ status: "created", ...rec, icp_note: "none", region_note: "set" }).description, "Their type has no matching ICP, so pick one on the card.");
-    assert.equal(betaConvertMessage({ status: "created", ...rec, icp_note: "set", region_note: "not_launch_city", city: "Atlantis" }).description, "'Atlantis' isn't a Launch City, so the region is empty. Pick one on the card.");
-    assert.equal(betaConvertMessage({ status: "created", ...rec, icp_note: "set", region_note: "ambiguous", city: "Springfield" }).description, "More than one Launch City is called 'Springfield'. Pick the region on the card.");
-    assert.equal(
-      betaConvertMessage({ status: "created", ...rec, icp_note: "several", region_note: "not_launch_city", city: "Atlantis" }).description,
-      "They chose several types, so pick the ICP on the card. 'Atlantis' isn't a Launch City, so the region is empty. Pick one on the card."
-    );
-  });
-  it("exists, linked and duplicate each say what happened", () => {
-    assert.deepEqual(betaConvertMessage({ status: "exists", ...rec }), { variant: "info", title: "Suya Spot is already in Hosts", description: "Someone added it first." });
-    assert.deepEqual(betaConvertMessage({ status: "linked", ...rec }), { variant: "info", title: "Suya Spot was already in Hosts", description: "This lead is now linked to it." });
-    assert.deepEqual(betaConvertMessage({ status: "duplicate", ...rec }), { variant: "info", title: "Suya Spot is already in Hosts", description: "A host with this name exists. Open it instead." });
-  });
-  it("an answer this screen does not know is an error in plain words, never blank", () => {
-    for (const odd of [null, undefined, {}, { status: "surprise" }]) {
-      const m = betaConvertMessage(odd, "The Lead");
-      assert.equal(m.variant, "error");
-      assert.equal(m.title, "That didn't go through. Try again.");
-    }
-    assert.equal(betaConvertMessage({ status: "exists" }, "The Lead").title, "The Lead is already in Hosts");
-  });
-  it("a row shows Add to Hosts until a host exists, and says what will be carried over", () => {
-    assert.equal(betaLeadButton({ host: null }), "add");
-    assert.equal(betaLeadButton({}), "add");
-    assert.equal(betaLeadButton({ host: { id: "" } }), "add");
-    assert.equal(betaLeadButton({ host: { id: "h1", linked: false } }), "open");
-    const dot = cp(0xb7);
-    assert.equal(betaSuggestionLine({ suggested: { icp_note: "set", icp_label: "Restaurant or bar", region_note: "set", region_name: "Lagos" } }), `As Restaurant or bar ${dot} Lagos`);
-    assert.equal(betaSuggestionLine({ suggested: { icp_note: "several", region_note: "not_launch_city" } }), `ICP to pick on the card ${dot} Region to pick on the card`);
-    assert.equal(betaSuggestionLine({}), `ICP to pick on the card ${dot} Region to pick on the card`);
-    assert.equal(betaTypeLabel("cafe_bar"), "Caf" + cp(0xe9) + " / Bar");
-    assert.equal(betaTypeLabel("something_new"), "something_new");
-  });
-  it("the button cannot send twice, and every outcome confirms", () => {
-    assert.match(BETA, /if \(addingRef\.current\.has\(lead\.id\)\) return;/);
-    assert.match(BETA, /disabled=\{!online \|\| adding\.has\(row\.id\)\}/);
-    assert.match(BETA, /label: "Open host"/);
-    assert.match(BETA, /title: "That lead is no longer here\."/);
-    assert.match(BETA, /No new leads\. Every lead is already in Hosts\./);
-    assert.match(BETA, /Showing the newest 1,000\./);
   });
 });
 
@@ -398,39 +326,37 @@ describe("#3802 M-7: every new refusal reaches the screen as a sentence", () => 
     }
     assert.equal(ACTION_LABELS["crm.target_set"], "Set a monthly target");
     assert.equal(ACTION_LABELS["crm.target_remove"], "Removed a monthly target");
-    assert.equal(ACTION_LABELS["crm.beta_lead_convert"], "Added a beta lead to Hosts");
-    assert.equal(ACTION_LABELS["crm.beta_lead_link"], "Linked a beta lead to a host");
   });
 });
 
 describe("#3802 M-8: source contracts for the homes", () => {
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
   const files = walk(SRC).filter((f) => !f.includes(`${path.sep}__tests__${path.sep}`) && /\.(js|jsx)$/.test(f));
-  it("only crmService.js calls a crm_ server function, and it calls the five new ones", () => {
+  it("only crmService.js calls a crm_ server function, and it calls the three that remain (beta retired, #4847 M60)", () => {
     const callers = files.filter((f) => /rpc\(\s*["'`]crm_/.test(fs.readFileSync(f, "utf8")));
     assert.deepEqual(callers.map((f) => path.relative(SRC, f)), [path.join("services", "crmService.js")]);
-    for (const fn of ["crm_home_summary", "crm_team_summary", "crm_target_set", "crm_beta_leads_list", "crm_beta_lead_to_host"]) {
+    for (const fn of ["crm_home_summary", "crm_team_summary", "crm_target_set"]) {
       assert.ok(SERVICE.includes(`rpc("${fn}"`), fn);
     }
+    for (const fn of ["crm_beta_leads_list", "crm_beta_lead_to_host"]) assert.ok(!SERVICE.includes(`rpc("${fn}"`), fn);
   });
-  it("the homes, the Team dashboard and Beta leads never import the database client", () => {
+  it("the homes and the Team dashboard never import the database client", () => {
     for (const [name, src] of [["RoleHomePage", HOME], ["TeamDashboardPage", TEAM], ["useCrmSummary", SUMMARY], ...HOME_FILES.map((f, i) => [f, HOME_PARTS[i]])]) {
       assert.ok(!/lib\/supabase/.test(src), `${name} imports the database client`);
       assert.ok(!/supabase\./.test(stripComments(src)), `${name} uses the database client`);
     }
-    assert.ok(!BETA.includes("admin_beta_leads_list"));
   });
   it("every number on a home comes from the summary hook; none is written in the page", () => {
     assert.match(HOME, /const summary = useCrmSummary\("home"\);/);
     assert.match(TEAM, /const summary = useCrmSummary\("team"\);/);
-    assert.match(BETA, /const summary = useCrmSummary\("betaLeads"\);/);
     // #4130: the Team dashboard's numbers are one row of server-counted tiles
     // (crm_team_pulse and friends, shaped in lib/teamPulse.js), not StatTiles.
     assert.match(TEAM, /const tiles = pulseTiles\(\{\s*pulse: pulse\.data,/);
     assert.match(TEAM, /\{tiles\.map\(\(t\) => <Kpi key=\{t\.key\} tile=\{t\} \/>\)\}/);
     for (const [name, src] of [["RoleHomePage", HOME]]) {
       const tiles = [...src.matchAll(/<StatTile\b[\s\S]*?\/>/g)].map((m) => m[0]);
-      assert.ok(tiles.length >= 3, `${name} has its tiles`);
+      // [TEST-MOD #4847] M60: the New beta leads tile is retired with the beta programme; two tiles remain.
+      assert.ok(tiles.length >= 2, `${name} has its tiles`);
       for (const t of tiles) assert.ok(/value=\{[a-zA-Z]/.test(t) && !/value=\{\d/.test(t) && !/value="/.test(t), `${name} has a tile with a typed number: ${t}`);
     }
     for (const part of HOME_PARTS) assert.ok(!/Math\.random|Example|example figures|placeholder numbers/i.test(stripComments(part).replace(/placeholder="[^"]*"/g, "")));
@@ -443,8 +369,8 @@ describe("#3802 M-8: source contracts for the homes", () => {
     assert.ok(!/localStorage|sessionStorage|indexedDB|document\.cookie|zustand|createContext\(/.test(stripComments(SUMMARY)));
     assert.match(KEYS, /home: \(email\) => summaryKey\("home", email\),/);
     assert.match(KEYS, /team: \(email\) => summaryKey\("team", email\),/);
-    assert.match(KEYS, /betaLeads: \(email\) => summaryKey\("beta-leads", email\),/);
-    for (const k of ["crmKeys.home", "crmKeys.team", "crmKeys.betaLeads"]) assert.ok(SUMMARY.includes(k), `${k} is not used`);
+    for (const k of ["crmKeys.home", "crmKeys.team"]) assert.ok(SUMMARY.includes(k), `${k} is not used`);
+    assert.ok(!KEYS.includes("betaLeads") && !SUMMARY.includes("crmKeys.betaLeads"), "the beta key is retired");
   });
   it("nothing from a still-later wave is on a home", () => {
     const banned = /\b(mention|mentions|posts due|content calendar|support ticket|tickets|data room|getting started|replies waiting)\b/i;

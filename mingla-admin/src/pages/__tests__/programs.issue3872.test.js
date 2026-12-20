@@ -42,16 +42,16 @@ test("Gigs and Disputes sit in Outreach; Creators and Mingla Locals open in Work
   assert.equal(fs.existsSync(path.join(root, "pages/GigQueuePage.jsx")), false);
 });
 
-// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page (its board, address and header) is retired; the
-// record lives in the Creators card panel (components/programs/CreatorProgramSection.jsx), covered by issue4847_card_links_listnav.
-test.skip("Creators: pipeline from admin_creator_queue, decisions through admin_creator_decide, ok:false is a failure", () => {
+// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page is retired; the queue feeds the Creators board's "New in
+// the programme" column and Programme filter (Work › Pipeline), and the decisions are made in the record's panel.
+test("Creators: pipeline from admin_creator_queue, decisions through admin_creator_decide, ok:false is a failure", () => {
   assert.match(service, /rpc\(name, params\)/);
   assert.match(service, /"admin_creator_queue", \{ p_status: status \}/);
   assert.match(service, /write\("admin_creator_decide", \{\s*p_creator_id: creatorId,\s*p_decision: decision,\s*p_note:/);
   assert.match(service, /data\.ok === false\) throw new ProgramWriteError/);
   // #4402: five columns (Asked for more has its own) and a full-page record.
   for (const words of ["Needs a person", "Setting up", "Waiting on creator", "Verified", "Declined or suspended"]) assert.match(read("lib/creatorPrograms.js"), new RegExp(`label: "${words}"`));
-  assert.match(creators, /CREATOR_COLUMNS/);
+  assert.match(read("components/work/PipelineView.jsx"), /CREATOR_COLUMNS/);
   assert.match(creators, /aria-label="Setup checks"/);
   assert.match(creators, /title="History"/);
   assert.match(creators, /decisionNoteError\(kind, reason\)/, "a missing reason blocks Decline or Suspend before any call");

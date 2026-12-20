@@ -98,17 +98,20 @@ test("#4402 A3: one name — the creator display name everywhere, the panel pref
   assert.match(page, /\["Account name", detail\.account_name\]/, "the account name shows only as a labelled fact");
 });
 
-// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page (its board, address and header) is retired; the
-// record lives in the Creators card panel (components/programs/CreatorProgramSection.jsx), covered by issue4847_card_links_listnav.
-test.skip("#4402 A7: Review holds the decision material; the conversation is its own tab", () => {
+// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page is retired; the same record is the Creators card's panel
+// (components/programs/CreatorProgramSection.jsx, opened as a program-creator panel), with the same three tabs.
+test("#4402 A7: Review holds the decision material; the conversation is its own tab", () => {
   const review = page.slice(page.indexOf('{tab === "review" ? ('), page.indexOf('{tab === "conversation" ? ('));
   const order = ["<SetupSteps", "<SocialAccounts", "<Rates", "<About", "<LocalAndPerson"].map((tag) => review.indexOf(tag));
   for (const at of order) assert.ok(at > 0);
   assert.deepEqual([...order].sort((a, b) => a - b), order, "Setup steps, Social accounts, Rates, About, then Local and person");
   assert.doesNotMatch(review, /ProgramConversationPanel/);
   assert.match(page, /\{ id: "review", label: "Review" \},\s*\{ id: "conversation", label: "Conversation" \},\s*\{ id: "history", label: "History" \}/);
-  assert.match(page, /#\/program-creators/);
-  assert.match(page, /params\.get\("creatorId"\)/, "the record is a full page with its own address");
+  // The record has its own address: the program-creator panel, kept in the address like every panel.
+  const panelSrc = read("components/programs/ProgramCreatorPanel.jsx");
+  assert.match(panelSrc, /<CreatorProgramSection creatorId=\{creatorId\}/);
+  assert.match(read("components/panels/SidePanel.jsx"), /program-creator/);
+  assert.ok(!fs.existsSync(path.join(root, "pages/ProgramCreatorsPage.jsx")));
 });
 
 test("#4402 handle decisions: one handle at a time, reject needs a reason, approve records a band", () => {
@@ -158,12 +161,14 @@ test("#4402 setup steps say who acts next", () => {
   assert.equal(rows[3].tag, "Needs you");
 });
 
-// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators page (its board, address and header) is retired; the
-// record lives in the Creators card panel (components/programs/CreatorProgramSection.jsx), covered by issue4847_card_links_listnav.
-test.skip("#4402 the board has five columns and Asked for more is not Setting up", () => {
+// [TEST-MOD #4847] M60 (spec 6.3): one Creators board in Work › Pipeline; the programme's five columns are its
+// Programme filter, and Asked for more still sits in Waiting on creator.
+test("#4402 the board has five columns and Asked for more is not Setting up", () => {
   assert.deepEqual(CREATOR_COLUMNS.map((c) => c.id), ["needs_person", "setting_up", "waiting", "verified", "stopped"]);
   assert.equal(creatorColumnFor("needs_more"), "waiting");
-  assert.match(page, /listCreatorQueue\("all"\)/);
+  const board = read("components/work/PipelineView.jsx");
+  assert.match(board, /export const PROGRAM_FILTERS = Object\.freeze\(\[\{ id: "any", label: "Any" \}, \.\.\.CREATOR_COLUMNS\.map/);
+  assert.match(board, /creatorProgramOnBoard\(\)/);
 });
 
 test("#4402 the showcase player uses admin-signed playback, no download, no autoplay, every state", () => {

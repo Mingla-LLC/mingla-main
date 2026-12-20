@@ -27,7 +27,7 @@ export function ResultsTab({ form, def = null }) {
       <div className="flex flex-wrap items-center gap-2">
         <Seg label="Period" value={range} onChange={setRange} options={RESULT_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
         <span className="flex-1" />
-        <a href={`#/inbound?form=${form.id}`} className="inline-flex items-center gap-1 text-sm font-medium text-[var(--a-chip-ink)] hover:underline">Open in Leads <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
+        <a href={`#/flows?tab=responses&source=${encodeURIComponent(form.id)}`} className="inline-flex items-center gap-1 text-sm font-medium text-[var(--a-chip-ink)] hover:underline">Open in Responses <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
       </div>
       {status === "loading" ? <Skeleton height={300} rounded="16px" /> : status === "error" ? <LoadError message={formsErrorWords(error)} onRetry={retry} /> : (
         <>

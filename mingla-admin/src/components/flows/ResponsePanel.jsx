@@ -24,6 +24,7 @@ import { gradeResponse, getResponse, linkResponseCard, makeResponseCard, unlinkR
 import { formsErrorWords } from "../../services/formsService";
 import { newRequestKey } from "../../services/crmService";
 import { CardPicker } from "../messages/CardPicker";
+import { BookingLine } from "../leads/BookingLine";
 
 const LINK = "inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--color-text-primary)] underline-offset-2 hover:underline";
 const H4 = "mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]";
@@ -147,6 +148,14 @@ export function ResponsePanel({ responseId, onOpenSide = null }) {
           </div>
         )}
       </section>
+
+      {r.booking && (
+        <section aria-label="Booking">
+          <h4 className={H4}>Booking</h4>
+          {/* #4339's booking line, kept from the retired Leads drawer: the call, its status, city, social, website. */}
+          {r.booking && <BookingLine booking={r.booking} />}
+        </section>
+      )}
 
       <section aria-label="Answers">
         <h4 className={H4}>Answers</h4>
