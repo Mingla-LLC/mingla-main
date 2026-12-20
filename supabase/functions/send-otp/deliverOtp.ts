@@ -62,6 +62,25 @@ export type DeliveryResponse = {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const SPIKE_ALERTS: readonly SendSpikeAlert[] = ['country', 'global', 'bookkeeping_failed']
 
+/**
+ * A broken alerts table would answer 'bookkeeping_failed' on every code. That
+ * alert is reported at most once an hour per edge instance, so it cannot
+ * flood Sentry. Country and global alerts are already deduped in the database.
+ */
+export const BOOKKEEPING_ALERT_EVERY_MS = 60 * 60 * 1000
+let lastBookkeepingAlertAt: number | null = null
+
+export function shouldReportBookkeepingFailure(now: number): boolean {
+  if (lastBookkeepingAlertAt !== null && now - lastBookkeepingAlertAt < BOOKKEEPING_ALERT_EVERY_MS) return false
+  lastBookkeepingAlertAt = now
+  return true
+}
+
+/** Tests only: forget the last bookkeeping alert. */
+export function resetBookkeepingAlertDedupe(): void {
+  lastBookkeepingAlertAt = null
+}
+
 /** The alerts list is advisory: anything unreadable is ignored, never a refusal. */
 function readAlerts(raw: unknown): SendSpikeAlert[] {
   if (!Array.isArray(raw)) return []
@@ -141,6 +160,8 @@ export type DeliverOtpDeps = {
    * country / overall). Alert only: the code is sent regardless.
    */
   reportSendSpike: (alert: SendSpikeAlert, country: string) => void
+  /** Clock for the bookkeeping-alert dedupe (tests). Defaults to Date.now. */
+  now?: () => number
 }
 
 async function readProviderBody(response: Response): Promise<unknown> {
@@ -190,7 +211,9 @@ export async function deliverOtpCode(
   // Alert only. A reporter that throws must never stop the code going out.
   for (const alert of decision.alerts) {
     try {
-      if (country !== null) deps.reportSendSpike(alert, country)
+      if (country === null) continue
+      if (alert === 'bookkeeping_failed' && !shouldReportBookkeepingFailure((deps.now ?? Date.now)())) continue
+      deps.reportSendSpike(alert, country)
     } catch (err) {
       console.error('[send-otp] spike alert report threw:', err instanceof Error ? err.name : typeof err)
     }

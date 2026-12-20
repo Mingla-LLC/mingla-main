@@ -20,8 +20,10 @@ import {
   assertFalse,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  BOOKKEEPING_ALERT_EVERY_MS,
   deliverOtpCode,
   type DeliverOtpDeps,
+  resetBookkeepingAlertDedupe,
   REVIEWER_TEST_PHONE,
 } from "../deliverOtp.ts";
 import {
@@ -341,6 +343,7 @@ Deno.test("E-08b global spike is ALERT ONLY: more than 150 codes in an hour aler
 });
 
 Deno.test("E-08c alert bookkeeping failing, or a reporter that throws, still sends the code", async () => {
+  resetBookkeepingAlertDedupe();
   const broken = setup();
   broken.db.alertsBroken = true;
   const r = await send(broken.deps, GB);
@@ -437,4 +440,24 @@ Deno.test("E-15 the daily-cap text keeps the substring OnboardingFlow matches to
   assert(RATE_LIMITED_TEXT.includes("Too many attempts"));
   const app = Deno.readTextFileSync(new URL("../../../../app-mobile/src/components/OnboardingFlow.tsx", import.meta.url));
   assert(app.includes("result.error?.includes('Too many attempts')"));
+});
+
+Deno.test("E-16 a broken alerts table reports bookkeeping_failed at most once an hour per instance; every code still sends", async () => {
+  resetBookkeepingAlertDedupe();
+  const { db, probe, deps } = setup();
+  db.alertsBroken = true;
+  let clock = 5_000_000;
+  deps.now = () => clock;
+  for (let i = 0; i < 50; i++) {
+    const r = await send(deps, GB, "sms", `45690000-0000-4000-f000-${String(i).padStart(12, "0")}`);
+    assertEquals(r.status, 200, `code ${i + 1}`);
+    clock += 60_000;
+  }
+  assertEquals(probe.twilio, 50);
+  assertEquals(probe.alerts, ["bookkeeping_failed"], "50 codes over 50 minutes: one report");
+  clock += BOOKKEEPING_ALERT_EVERY_MS;
+  await send(deps, GB, "sms", "45690000-0000-4000-f000-000000009999");
+  assertEquals(probe.alerts, ["bookkeeping_failed", "bookkeeping_failed"], "again after the hour");
+  // Country and global alerts are deduped in the database, not by this gate.
+  resetBookkeepingAlertDedupe();
 });
