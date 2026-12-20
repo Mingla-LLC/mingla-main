@@ -243,6 +243,7 @@ import {
 } from "../../../../src/features/marketing/blastSendModel";
 import {
   composerAudienceFigures,
+  composerEmailRecipients,
   previewGreetingFirstName,
   resolveParamForPickedKeys,
 } from "../../../../src/features/marketing/composerAudience";
@@ -2257,6 +2258,43 @@ function BlastComposeScreen(): React.ReactElement {
   const smsReachable = pickedSmsReach?.state === "ready"
     ? pickedSmsReach.count
     : (reach?.reachable_sms ?? null);
+  // #4972 (A) — the email people a pick reaches, for the gradual-send estimate before the review's
+  // quote exists. A single buyer or event lane carries its own reach; every other pick (Followers,
+  // Friends of followers, the Book, saved groups, any mix) has none on the client, so the server
+  // counts it with the same owner the People page's "get your Blasts" and the send use.
+  const [pickedEmailReach, setPickedEmailReach] = useState<{ key: string; count: number } | null>(null);
+  const emailReachKey = bookBlastEnabled && sendChannels.has("email") && pickedKeys.length > 0 &&
+      pickedResolveParam === null
+    ? pickedKeys.slice().sort().join("|")
+    : null;
+  useEffect(() => {
+    if (emailReachKey === null || accountId === null || brandId === null) {
+      setPickedEmailReach(null);
+      return;
+    }
+    let cancelled = false;
+    setPickedEmailReach(null);
+    void getCombinedAudienceReach({
+      actor_id: accountId,
+      brand_id: brandId,
+      sources: pickedKeys,
+      channel: "email",
+    })
+      .then((count) => {
+        if (!cancelled) setPickedEmailReach({ key: emailReachKey, count });
+      })
+      .catch(() => {
+        // No estimate until the review's quote: the server paces the send either way.
+        if (!cancelled) setPickedEmailReach(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- emailReachKey stands for pickedKeys
+  }, [accountId, brandId, emailReachKey]);
+  const pickedEmailReachable = pickedEmailReach !== null && pickedEmailReach.key === emailReachKey
+    ? pickedEmailReach.count
+    : null;
   const smsReachCaption = smsReachable !== null
     ? undefined
     : pickedKeys.length === 0
@@ -2328,9 +2366,15 @@ function BlastComposeScreen(): React.ReactElement {
   const displayedAudienceTotal = audienceFigures.total;
   // #4962 — the email people this send reaches decides whether it will go out
   // gradually. A small send (or pacing off) returns nothing and looks as before.
-  const emailRecipients = sendChannels.has("email")
-    ? (channel === "email" ? displayedReachable : (reach?.reachable_email ?? null))
-    : null;
+  // #4972 (A) — the sealed quote wins once the review has one; before it, the server's email reach
+  // for the pick (pickedEmailReachable) so a Followers or Book Blast says "Big send" up front too.
+  const emailRecipients = composerEmailRecipients({
+    emailTicked: sendChannels.has("email"),
+    leadIsEmail: channel === "email",
+    displayedReachable,
+    laneReachableEmail: reach?.reachable_email ?? null,
+    pickedEmailReachable,
+  });
   const pacingEstimate = useEmailPacingEstimate(brandId, emailRecipients, sendChannels.has("email"));
   // #4972 — coming back to the composer (from a picker, another tab) re-reads the
   // estimate, so a changed allowance or today's used room never shows a stale finish.
