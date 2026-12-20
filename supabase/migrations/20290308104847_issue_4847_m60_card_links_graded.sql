@@ -2552,7 +2552,12 @@ DECLARE
                                   'response_only', 0, 'needs_grading', 0, 'test', 0, 'no_details', 0, 'mirrors_fixed', 0);
   v_state text; v_pre boolean; v_before text; v_rem integer; v_mirror boolean; v_action text;
 BEGIN
-  IF auth.role() IS DISTINCT FROM 'service_role' AND current_user NOT IN ('postgres', 'supabase_admin', 'service_role') THEN
+  -- Who may run it: the service role, the database's own jobs (no request at all), or a signed-in admin. Any call
+  -- that came through the API as a person is checked by that person (auth.uid()), as the other data moves are.
+  IF auth.role() = 'service_role' THEN
+    v_actor := NULL;
+  ELSIF auth.uid() IS NOT NULL OR session_user = 'authenticator' OR auth.role() IN ('authenticated', 'anon') THEN
+    IF auth.uid() IS NULL THEN RAISE EXCEPTION 'not_allowed' USING ERRCODE = '42501'; END IF;
     v_actor := public.crm_4847_move_admin();
   END IF;
   v_actor := COALESCE(v_actor, 'system@usemingla.com');
