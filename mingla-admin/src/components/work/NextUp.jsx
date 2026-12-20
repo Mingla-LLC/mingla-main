@@ -283,9 +283,12 @@ export function NextUpView({ me }) {
   const itemRow = (item) => (item.kind === "work_card" ? { kind: "card", id: item.card_id } : { kind: item.pipeline === "creators" ? "creator" : "host", id: item.record_id });
   const boxOf = (item) => (boxes.find((b) => (b.items || []).includes(item)) || {}).id || "all";
   const openItem = (item) => openListRow(`nextup:${boxOf(item)}`, itemRow(item), ws.open);
+  // Leads waiting is its own list: a card opened from it steps through it, never through a box that holds the same card.
+  const openWaiting = (item) => openListRow("nextup:waiting", itemRow(item), ws.open);
   useEffect(() => {
     for (const b of boxes) listNav.publish(`nextup:${b.id || "all"}`, { key: `${b.id}`, rows: (b.items || []).filter((it) => it.card_id || it.record_id).map(itemRow), label: b.label || b.title || "Next up" });
-  }, [boxes]); // eslint-disable-line react-hooks/exhaustive-deps
+    listNav.publish("nextup:waiting", { key: "waiting", rows: waitingItems.filter((it) => it.card_id || it.record_id).map(itemRow), label: "Leads waiting" });
+  }, [boxes, waitingItems.map((it) => it.alert_id || it.record_id || it.card_id).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = () => { read.refetch({ quiet: true }); announceNextUpChange(); };
   const onVerb = async (item, verb) => {
     if (verb === "pick_up") {
@@ -355,7 +358,7 @@ export function NextUpView({ me }) {
           {waitingItems.length > 0 && (
             <div className="min-[1200px]:col-span-2" data-leads-waiting="">
               <Box id="next-leads-waiting" title="Leads waiting" count={waitingItems.length}>
-                {waitingItems.map((item, i) => <Row key={`${item.alert_id}:${i}`} item={item} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />)}
+                {waitingItems.map((item, i) => <Row key={`${item.alert_id}:${i}`} item={item} now={now} zone={zone} onOpen={openWaiting} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />)}
               </Box>
             </div>
           )}

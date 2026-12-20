@@ -21,6 +21,7 @@ import { buildCrmHash } from "../../lib/crmUrl";
 import { demoInbox, demoLink, demoNotAHost } from "../../services/crmService";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { inboxView, reasonWords, wantsDemosToLink } from "../leads/demoLinkModel";
+import { askOpenAtGrade } from "../../lib/flowsModel";
 
 const HOST_KIND = [{ value: "host", label: "Host" }];
 const BOX = "flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-4";
@@ -103,6 +104,7 @@ export function DemosToLink() {
   const act = useCallback(async (what, b, recordId) => {
     if (what === "create") {
       // C-2: the booking's response panel, where it is graded first; the server makes the card.
+      askOpenAtGrade(`book_call_leads:${b.booking_id}`);
       panels.open({ kind: "response", id: `book_call_leads:${b.booking_id}` });
       return;
     }

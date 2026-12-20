@@ -19,7 +19,7 @@ import { Select } from "../ui/Input";
 import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDateTime } from "../../lib/formatters";
-import { countryChoices, entryWord, parseResponsePanelId, responseAnswerLines, responsePathWords, responseStateWord, responseStepWord, responseWho } from "../../lib/flowsModel";
+import { countryChoices, entryWord, takeOpenAtGrade, parseResponsePanelId, responseAnswerLines, responsePathWords, responseStateWord, responseStepWord, responseWho } from "../../lib/flowsModel";
 import { gradeResponse, getResponse, linkResponseCard, makeResponseCard, unlinkResponseCard } from "../../services/flowsService";
 import { formsErrorWords } from "../../services/formsService";
 import { newRequestKey } from "../../services/crmService";
@@ -28,6 +28,13 @@ import { BookingLine } from "../leads/BookingLine";
 
 const LINK = "inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--color-text-primary)] underline-offset-2 hover:underline";
 const H4 = "mb-1 text-[12.5px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]";
+/** How the response came to be on its card, in words: made from it, picked by a person, or the same email, phone, handle or link. */
+export function cardLinkWords(r) {
+  if (r?.matched_on === "made") return "Made from this response.";
+  if (r?.by_hand) return "Linked by hand.";
+  if (r?.matched_on) return `Same ${r.matched_on === "door" ? "link" : r.matched_on}.`;
+  return "Made from this response.";
+}
 const FROM_WORDS = Object.freeze({ answers: "From their answers", tool: "From the tool", profile: "From their profile" });
 
 /** "{name} · {Hosts|Creators} · {stage} · {owner or Up for grabs} · Grade {A–D}". */
@@ -54,7 +61,7 @@ export function ResponsePanel({ responseId, onOpenSide = null }) {
   const read = useServerRead(load);
   const [busy, setBusy] = useState("");
   const [picking, setPicking] = useState(false);
-  const [grading, setGrading] = useState(false);
+  const [grading, setGrading] = useState(() => takeOpenAtGrade(responseId));
   const r = read.data;
 
   if (read.status === "loading") return <div data-response-loading=""><Skeleton height={280} rounded="16px" /></div>;
@@ -107,7 +114,7 @@ export function ResponsePanel({ responseId, onOpenSide = null }) {
         {state === "on_card" && r.card && (
           <div data-card-chip={r.card.id} className="flex min-w-0 flex-col gap-2 rounded-xl border-[1.5px] border-[var(--a-rule)] p-3">
             <p className="break-words text-sm font-semibold text-[var(--color-text-primary)]">{cardChipWords(r.card)}</p>
-            <p className="text-[12px] text-[var(--color-text-tertiary)]">{r.by_hand ? "Linked by hand." : r.matched_on ? `Same ${r.matched_on === "door" ? "link" : r.matched_on}.` : "Made from this response."}</p>
+            <p className="text-[12px] text-[var(--color-text-tertiary)]">{cardLinkWords(r)}</p>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={LINK} onClick={() => openCard(r.card)}><ExternalLink aria-hidden="true" className="h-4 w-4" /> Open card</button>
               <Button size="sm" variant="secondary" loading={busy === "unlink"} disabled={!!busy} onClick={unlink}>Not their card</Button>

@@ -82,7 +82,7 @@ CREATE TABLE public.card_links (
   candidates    uuid[] NOT NULL DEFAULT '{}',
   by_hand       boolean NOT NULL DEFAULT false,
   linked_by     text,
-  matched_on    text CHECK (matched_on IS NULL OR matched_on IN ('email','phone','handle','door','hand')),
+  matched_on    text CHECK (matched_on IS NULL OR matched_on IN ('email','phone','handle','door','hand','made')),
   icp           text,
   grade         text CHECK (grade IS NULL OR grade IN ('A','B','C')),
   answers       jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(answers) = 'object'),
@@ -852,6 +852,10 @@ BEGIN
     IF v_icp IS NOT NULL THEN v_icp_from := 'tool'; END IF;
   ELSIF p_table = 'creator_profiles' THEN
     v_icp := 'ugc_one_off'; v_icp_from := 'profile';
+  ELSIF p_table = 'book_call_leads' THEN
+    -- A booking's own "what do you run" (book_call_leads.icp) through the booking door, as the scheduler reads it.
+    SELECT public.crm_4571_booking_icp(k.icp) INTO v_icp FROM public.book_call_leads k WHERE k.id = p_id;
+    IF v_icp IS NOT NULL THEN v_icp_from := 'answers'; END IF;
   END IF;
   IF v_icp IS NOT NULL AND v_pipe IS NULL THEN
     SELECT i.pipeline INTO v_pipe FROM public.crm_icps i WHERE i.id = v_icp AND i.retired_at IS NULL ORDER BY i.pipeline LIMIT 1;
@@ -971,6 +975,9 @@ BEGIN
   SELECT COALESCE(array_agg(x), '{}') INTO v_pipes FROM jsonb_array_elements_text(COALESCE(p_res->'link_pipes', '[]'::jsonb)) x;
   IF v_state <> 'on_card' THEN v_rec := NULL; END IF;
   v_by_hand := v_state = 'on_card' AND (COALESCE(p_by_hand, false) OR COALESCE((p_res->>'by_hand')::boolean, false));
+  -- A card made from this response keeps saying so ('made') for as long as the response stays on that card.
+  IF p_reason = 'made' THEN v_matched := 'made';
+  ELSIF v_state = 'on_card' AND cur.matched_on = 'made' AND cur.record_id = v_rec THEN v_matched := 'made'; END IF;
   IF v_by_hand AND v_matched IS NULL THEN v_matched := 'hand'; END IF;
   v_pre := COALESCE((p_res->>'pre_cutover')::boolean, cur.pre_cutover, false);
   v_changed := cur.source_id IS NULL OR cur.state IS DISTINCT FROM v_state OR cur.record_id IS DISTINCT FROM v_rec
@@ -4015,7 +4022,11 @@ BEGIN
       'response_id', d.response_id, 'source', v_src, 'response_kind', d.response_kind, 'flow_name', public.lead_source_label(d.source_key),
       'source_label', public.lead_source_label(d.source_key), 'state', 'finished', 'came_back', false, 'name', d.name, 'email', d.email,
       'phone_e164', d.phone_e164, 'lead_label', d.lead_label, 'grade', NULL, 'answers', COALESCE(d.answers, '{}'::jsonb),
-      'answer_lines', COALESCE((SELECT jsonb_agg(jsonb_build_object('question', initcap(replace(e.key, '_', ' ')), 'answer', e.value #>> '{}'))
+      'answer_lines', COALESCE((SELECT jsonb_agg(jsonb_build_object('question', initcap(replace(e.key, '_', ' ')),
+                                    -- A date-time answer (a booking's call) reads as a date and time, never a raw timestamp.
+                                    'answer', CASE WHEN e.value #>> '{}' ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}'
+                                                   THEN to_char((e.value #>> '{}')::timestamptz AT TIME ZONE 'UTC', 'FMDD Mon YYYY, HH24:MI "UTC"')
+                                                   ELSE e.value #>> '{}' END))
                                   FROM jsonb_each(CASE WHEN jsonb_typeof(d.answers) = 'object' THEN d.answers ELSE '{}'::jsonb END) e
                                  WHERE jsonb_typeof(e.value) IN ('string','number')), '[]'::jsonb),
       'path_words', '[]'::jsonb, 'crm_record_id', d.crm_record_id, 'created_at', d.created_at, 'last_activity_at', d.last_activity_at,

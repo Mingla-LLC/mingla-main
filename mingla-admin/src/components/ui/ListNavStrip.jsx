@@ -13,6 +13,15 @@ export function ListNavProvider({ listId, current, go, children }) {
   return <ListNavContext.Provider value={{ listId, current, go }}>{children}</ListNavContext.Provider>;
 }
 
+// The panel a person last worked in. When an action in it removes the focused button (Link, Not their card), focus
+// falls back to the page; J / K still belong to that panel until focus moves somewhere else.
+let lastPanel = null;
+if (typeof document !== "undefined") {
+  document.addEventListener("focusin", (e) => {
+    const t = e.target;
+    if (t && t !== document.body && t.closest) lastPanel = t.closest("[data-workspace-panel], [role='dialog']");
+  });
+}
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--a-acc)] focus-visible:ring-offset-2";
 const IGNORE = "input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='listbox'], [role='menu'], [role='combobox'], [data-popover-button][aria-expanded='true']";
 
@@ -42,7 +51,8 @@ function Strip({ list, current, go }) {
       if (!["j", "k", "J", "K", "ArrowDown", "ArrowUp"].includes(e.key)) return;
       const root = ref.current?.closest("[data-workspace-panel], [role='dialog']");
       const active = document.activeElement;
-      if (!root || !(root === active || root.contains(active))) return;
+      const fellBack = !active || active === document.body;
+      if (!root || !(root === active || root.contains(active) || (fellBack && lastPanel === root && root.isConnected))) return;
       if (active && active !== root && active.closest(IGNORE)) return;
       if (document.querySelector('[aria-modal="true"]') && !root.matches('[aria-modal="true"]')) return;
       const down = e.key === "j" || e.key === "J" || e.key === "ArrowDown";

@@ -253,3 +253,27 @@ describe("#4847 M60 one city list (Seth, 19 Dec)", () => {
     assert.match(read("../../mingla-marketing/app/tools/_preview/PreviewGate.tsx"), /countryChoices\(about\.cities\)/);
   });
 });
+
+describe("#4847 M60 rework (tester P3)", () => {
+  it("a card made from the response says so; a pick says by hand; a match names its key", async () => {
+    const strip = read("components/flows/ResponsePanel.jsx");
+    assert.match(strip, /if \(r\?\.matched_on === "made"\) return "Made from this response\.";\s*if \(r\?\.by_hand\) return "Linked by hand\.";/);
+  });
+  it("Leads waiting is its own list in Next up", () => {
+    const src = read("components/work/NextUp.jsx");
+    assert.match(src, /const openWaiting = \(item\) => openListRow\("nextup:waiting", itemRow\(item\), ws\.open\);/);
+    assert.match(src, /onOpen=\{openWaiting\}/);
+  });
+  it("J / K stay with the panel when an action removes the focused button", () => {
+    const strip = read("components/ui/ListNavStrip.jsx");
+    assert.match(strip, /fellBack && lastPanel === root && root\.isConnected/);
+  });
+  it("Make a card on a booking opens its response at the Grade block, once", async () => {
+    const { askOpenAtGrade, takeOpenAtGrade } = await import("../lib/flowsModel.js");
+    askOpenAtGrade("book_call_leads:b1");
+    assert.equal(takeOpenAtGrade("book_call_leads:b1"), true);
+    assert.equal(takeOpenAtGrade("book_call_leads:b1"), false);
+    assert.match(read("components/flows/DemosToLink.jsx"), /askOpenAtGrade\(`book_call_leads:\$\{b\.booking_id\}`\);\s*panels\.open/);
+    assert.match(read("components/flows/ResponsePanel.jsx"), /useState\(\(\) => takeOpenAtGrade\(responseId\)\)/);
+  });
+});

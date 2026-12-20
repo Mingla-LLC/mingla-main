@@ -891,3 +891,9 @@ export function countryChoices(cities) {
   try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
   return [...seen.map((code) => ({ value: code, label: names?.of(code) || code })), { value: "elsewhere", label: "Somewhere else" }];
 }
+
+// #4847 M60 (C-2): "Make a card" on a booking opens its response at the Grade block. The opener asks once; the panel
+// takes the ask when it first draws (a later reopen starts closed).
+const openAtGrade = new Set();
+export function askOpenAtGrade(panelId) { if (panelId) openAtGrade.add(String(panelId)); }
+export function takeOpenAtGrade(panelId) { return openAtGrade.delete(String(panelId || "")); }

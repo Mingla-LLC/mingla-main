@@ -323,6 +323,8 @@ BEGIN
   PERFORM pg_temp.as_user(v_admin);
   PERFORM pg_temp.chk('S-8 a booking opens with its call and status',
     (SELECT concat_ws('|', (d->'booking'->>'call_at' IS NOT NULL)::text, d->'booking'->>'status') FROM public.flows_response_detail(v_b, 'book_call_leads') d), 'true|booked');
+  PERFORM pg_temp.chk('S-8 its own "what do you run" pre-fills the ICP (booking door)',
+    (SELECT d->'grading'->>'icp' FROM public.flows_response_detail(v_b, 'book_call_leads') d), 'event_organizer');
   PERFORM pg_temp.as_user(NULL);
   v_c := pg_temp.card('creators', 'Chi Creator', 'chi@m60.example.org');
   v_k := gen_random_uuid();
@@ -356,6 +358,7 @@ BEGIN
   PERFORM pg_temp.chk('S-9 grading saved makes no card', ((SELECT count(*) FROM public.crm_records) - v_cards)::text, '0');
   r := public.flows_response_make_card('creator_profiles', v_cr1, gen_random_uuid());
   PERFORM pg_temp.as_user(NULL);
+  PERFORM pg_temp.chk('S-9 the link says the card was made from this response', (SELECT matched_on FROM public.card_links WHERE source_table = 'creator_profiles' AND source_id = v_cr1), 'made');
   PERFORM pg_temp.chk('S-9 Make the card: a graded Creators card, source creator_program, mirrored', (SELECT concat_ws('|', c.pipeline, c.source, i.icp, (x.grade IS NOT NULL)::text, (m.record_id = c.id)::text)
      FROM public.crm_records c JOIN public.crm_record_icps i ON i.record_id = c.id AND i.is_main JOIN public.crm_record_pipelines x ON x.record_id = c.id AND x.pipeline = 'creators'
      JOIN public.creator_program_cards m ON m.creator_account_id = v_cr1 WHERE c.id = (r->>'record_id')::uuid), 'creators|creator_program|ugc_one_off|true|true');
