@@ -779,7 +779,8 @@ BEGIN
       WHEN v_state = 'test' THEN 'test'
       WHEN cur.record_id IS NOT NULL THEN 'unlinked'
       ELSE v_old_action END;
-    UPDATE public.form_submissions s SET crm_record_id = v_mirror, card_action = v_action, updated_at = now()
+    -- updated_at is the visitor's own last step (Responses reads "still going" from it); a card link is not one.
+    UPDATE public.form_submissions s SET crm_record_id = v_mirror, card_action = v_action
      WHERE s.id = p_id AND (s.crm_record_id IS DISTINCT FROM v_mirror OR s.card_action IS DISTINCT FROM v_action);
     UPDATE public.form_sessions x SET crm_record_id = v_mirror WHERE x.submission_id = p_id AND x.crm_record_id IS DISTINCT FROM v_mirror;
   ELSIF p_table = 'form_sessions' THEN
@@ -977,8 +978,9 @@ BEGIN
   v_made := public.crm_record_create_core(v_pipe, v_fields, p_actor, p_via);
   IF v_made->>'status' = 'duplicate' AND v_made->>'reason' = 'name' THEN
     -- A name clash is a second person, never a match (I-4847-CARD-LINK-NO-NAME): a twin with the hidden mark.
-    -- M52 kept: when a card already has this name AND this business, the business is left off the twin and History says why.
-    IF v_fields ? 'business_name' AND EXISTS (SELECT 1 FROM public.crm_records o
+    -- M52 kept (flows): when a card already has this name AND this business, the business is left off a flow's twin and
+    -- History says why. A tool report's twin keeps its business, as tool_report_card did (the twin mark keeps it unique).
+    IF p_table = 'form_submissions' AND v_fields ? 'business_name' AND EXISTS (SELECT 1 FROM public.crm_records o
          WHERE o.pipeline = v_pipe AND o.deleted_at IS NULL AND o.name_key = public.crm_name_key(v_fields->>'name')
            AND COALESCE(o.business_key, '') = COALESCE(public.crm_name_key(v_fields->>'business_name'), '')) THEN
       v_biz_note := format('Said their business is %s. Another card already has this name with that business, so it was not added here: it may be the same person.',
@@ -999,7 +1001,7 @@ BEGIN
   END IF;
   v_rec := (v_made->'record'->>'id')::uuid;
   IF v_biz_note IS NOT NULL THEN
-    PERFORM public.flows_note(v_rec, v_pipe, CASE WHEN p_table = 'form_submissions' THEN f.key ELSE replace(p_table, '_', '-') END, left(v_biz_note, 4000));
+    PERFORM public.flows_note(v_rec, v_pipe, f.key, left(v_biz_note, 4000));
   END IF;
   UPDATE public.crm_records SET source_detail = v_detail WHERE id = v_rec AND source_detail IS NULL AND v_detail IS NOT NULL;
   PERFORM public.crm_4847_record_icp_set_core(v_rec, v_pipe, ARRAY[v_g->>'icp'], v_g->>'icp', p_actor);
@@ -1087,9 +1089,11 @@ $$;
 CREATE FUNCTION public.card_link_src_trg() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $fn$
 BEGIN
-  -- A new response is linked by its own maker straight after the insert (flows_step, forms_route_submission), which
-  -- also applies the returning-person rules; a recheck here would link it first and skip them.
-  IF TG_TABLE_NAME = 'form_submissions' AND TG_OP = 'INSERT' THEN RETURN NULL; END IF;
+  -- A response flows_step inserts is linked by its own maker straight after (flows_card_for_response), which also
+  -- applies the returning-person rules; a recheck here would link it first and skip them. Every other insert links here.
+  IF TG_TABLE_NAME = 'form_submissions' AND TG_OP = 'INSERT' AND current_setting('mingla.card_link_maker_follows', true) = 'on' THEN
+    RETURN NULL;
+  END IF;
   BEGIN
     PERFORM public.card_link_recheck(TG_TABLE_NAME, NEW.id);
     IF TG_TABLE_NAME = 'book_call_leads' THEN
@@ -1342,6 +1346,8 @@ BEGIN
       END IF;
     END IF;
     IF NOT v_had THEN
+      -- The maker (flows_card_for_response) links this response straight after, with the returning-person rules.
+      PERFORM set_config('mingla.card_link_maker_follows', 'on', true);
       INSERT INTO public.form_submissions (
         form_id, form_version_id, lead_label, idempotency_key, email, name, phone_e164, phone_country, answers, time_zone,
         page_path, placement, utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id, click_source, referrer_host,
@@ -1358,6 +1364,7 @@ BEGIN
         v_consent, CASE WHEN v_consent THEN left(COALESCE(NULLIF(p->>'consent_text', ''), 'Yes'), 300) END, CASE WHEN v_consent THEN now() END,
         v_test, v_entry, v_path, v_step->>'id', v_detail)
       RETURNING * INTO s;
+      PERFORM set_config('mingla.card_link_maker_follows', '', true);
       v_new := true;
     ELSE
       UPDATE public.form_submissions x SET
@@ -1399,6 +1406,7 @@ BEGIN
       v_email := (SELECT i.value_key FROM public.crm_record_identifiers i WHERE i.record_id = v_tc.id AND i.kind = 'email'
                    ORDER BY i.created_at, i.id LIMIT 1);
       IF v_email ~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' THEN
+        PERFORM set_config('mingla.card_link_maker_follows', 'on', true);
         INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, name, answers, page_path,
                                              placement, ads_allowed, is_test, entry_point, path, step_reached, source_detail)
         VALUES (f.id, v_ver.id, f.audience, v_key, v_email,
@@ -1409,6 +1417,7 @@ BEGIN
                 'form_page', COALESCE(p->'ads_allowed' = 'true'::jsonb, false), v_test, COALESCE(v_entry, 'outreach_link'),
                 v_path, v_step->>'id', v_detail)
         RETURNING * INTO s;
+        PERFORM set_config('mingla.card_link_maker_follows', '', true);
         v_had := true; v_new := true;
         IF NOT s.is_test THEN
           BEGIN

@@ -65,7 +65,7 @@ BEGIN
   INSERT INTO public.admin_team_members (email, role, status, accepted_at) VALUES
     ('m53-web@mingla-fixture.org', 'website', 'active', now()), ('m53-growth@mingla-fixture.org', 'growth', 'active', now());
 
-  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done"},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[{"id":"own","kind":"own_page","slug":"m53-hosts"}],"tracking":{}}'::jsonb;
+  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","card":"hosts","next":"done"},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[{"id":"own","kind":"own_page","slug":"m53-hosts"}],"tracking":{}}'::jsonb;
   INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
   VALUES ('m53-hosts', 'M53 Host flow', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
@@ -112,7 +112,8 @@ BEGIN
   PERFORM pg_temp.chk('R-1 three real responses, no test row', r->>'total', '3');
   PERFORM pg_temp.chk('R-1 counts: unfinished', r->'counts'->>'unfinished', '1');
   PERFORM pg_temp.chk('R-1 counts: finished', r->'counts'->>'finished', '2');
-  PERFORM pg_temp.chk('R-1 counts: no card yet', r->'counts'->>'no_card', '2');
+  -- [TEST-MOD #4847] M60: the "No card yet" chip is now "Needs grading" (spec 5.1); the two responses with no card wait there.
+  PERFORM pg_temp.chk('R-1 counts: needs grading (no card yet)', r->'counts'->>'needs_grading', '2');
   PERFORM pg_temp.chk('R-1 counts: phone only', r->'counts'->>'phone_only', '1');
   r := public.flows_responses_list(jsonb_build_object('form_id', v_flow, 'status', 'unfinished'));
   PERFORM pg_temp.chk('R-1 unfinished filter', r->>'total', '1');
@@ -180,7 +181,7 @@ BEGIN
    WHERE rb.pipeline = 'hosts' ORDER BY rb.icp LIMIT 1;
   v_def := jsonb_build_object('schema', 'flow/1', 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb, 'tracking', '{}'::jsonb,
     'steps', jsonb_build_array(
-      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'qs'),
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'card', 'hosts', 'next', 'qs'),
       jsonb_build_object('id', 'qs', 'type', 'questions', 'mode', 'graded', 'question_set_id', v_rid, 'question_set_version', v_rver, 'next', 'route'),
       jsonb_build_object('id', 'route', 'type', 'route', 'paths', jsonb_build_array(
         jsonb_build_object('id', 'a', 'next', 'book', 'conditions', jsonb_build_array(jsonb_build_object('kind', 'grade', 'in', '["A"]'::jsonb))),
@@ -227,7 +228,7 @@ BEGIN
   v_q := public.flows_public_questions(v_rid, v_rver)->0;
   v_def := jsonb_build_object('schema', 'flow/1', 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb, 'tracking', '{}'::jsonb,
     'steps', jsonb_build_array(
-      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'what_you_run', 'fields', '[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]'::jsonb),
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'card', 'hosts', 'next', 'what_you_run', 'fields', '[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]'::jsonb),
       jsonb_build_object('id', 'what_you_run', 'type', 'questions', 'mode', 'plain', 'next', 'qs',
         'questions', '[{"key":"icp","wording":"What do you run?","type":"single","answers":[{"key":"events","label":"Events"},{"key":"trips","label":"Trips"}]}]'::jsonb),
       jsonb_build_object('id', 'qs', 'type', 'questions', 'mode', 'graded', 'question_set_id', v_rid, 'question_set_version', v_rver, 'next', 'book'),
@@ -285,7 +286,7 @@ DECLARE
 BEGIN
   v_def := jsonb_build_object('schema', 'flow/1', 'design', '{}'::jsonb, 'entry_points', '[]'::jsonb, 'tracking', '{}'::jsonb,
     'steps', jsonb_build_array(
-      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'q_event_organizer', 'fields', '[{"key":"email"},{"key":"name"}]'::jsonb),
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'card', 'hosts', 'next', 'q_event_organizer', 'fields', '[{"key":"email"},{"key":"name"}]'::jsonb),
       jsonb_build_object('id', 'q_event_organizer', 'type', 'questions', 'mode', 'plain', 'title', 'A few quick taps', 'next', 'book',
         'choices', '[{"icp":"events","label":"Events and parties","questions":[]}]'::jsonb,
         'questions', '[{"key":"size","wording":"How many guests?","type":"single","answers":[{"key":"s","label":"Under 50"}]}]'::jsonb),
