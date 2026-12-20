@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-4847-ONE-CITY-LIST | issue #4847 | every city list a lead is graded from is crm_region_choices(), identical to crm_config regions.
 -- MINGLA-INVARIANT: I-4847-CARD-LINK-ONE-WRITER | issue #4847 | form_submissions/form_sessions/leads.crm_record_id, tool_report_cards.crm_record_id and creator_program_cards change only inside card_link_write.
 -- MINGLA-INVARIANT: I-4847-CARD-LINK-LIVE | issue #4847 | a response is not linked only while no live, unarchived card in its link pipelines holds its email, phone or handle (card_links_drift() = 0).
 -- MINGLA-INVARIANT: I-4847-CARD-LINK-NO-AUTOPICK | issue #4847 | two or more matching cards give two_match; only a person picks.

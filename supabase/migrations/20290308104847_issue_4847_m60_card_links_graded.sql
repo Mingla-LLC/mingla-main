@@ -207,7 +207,7 @@ ON CONFLICT DO NOTHING;
 -- #4847 M60 (Seth, 19 Dec): one city list for everything that asks where a lead is (the pipeline's region picker, the
 -- City step, the Grade block, the free-tool About step): every seeding city, live first, then by name. No country
 -- filter: a London or Paris lead is graded like a Lagos one. NG/US stays only for owner rotation and the band wording.
--- MINGLA-INVARIANT: I-4847-ONE-CITY-LIST | issue #4847 | every city list a lead is graded from is crm_region_choices(), identical to crm_config regions.
+-- (Invariant I-4847-ONE-CITY-LIST is declared beside its test, issue_4847_card_links S-16.)
 CREATE OR REPLACE FUNCTION public.crm_region_choices() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $fn$
   SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'country_code', c.country_code,
