@@ -11,6 +11,8 @@
 //        exactly what it saves, so the count is People's (the server side is P-05b / P-12 in the pg17 suite).
 //   O-6  No request rebuilds everyone: Refresh only asks (the page looks again until fresh); the person panel
 //        rebuilds that one person; the list finish rebuilds only the list's people.
+//   O-7  (found in the browser, 21 Dec) An upload's "continue to send" opens Email with THAT list as the audience;
+//        nothing in People's rows, chips or filter options is ever cut off ("Came in via" shows an upload on two lines).
 //
 // Run: node --test src/__tests__/issue4847_people_one_screen.implementor.test.js (from mingla-admin). Hermetic.
 import { describe, it } from "node:test";
@@ -27,9 +29,11 @@ import {
   csvRow,
   decodeFilter,
   emailHrefFor,
+  emailListHrefFor,
   emailStatusLabel,
   flipFilterValue,
   filterChips,
+  listFromHash,
   panelTabsFor,
   peopleFilterFromHash,
   peopleHash,
@@ -39,6 +43,7 @@ import {
   viewForFilter,
   whoFromTrack,
   whoOfRow,
+  viaLines,
 } from "../lib/peopleFilter.js";
 import { isOwner } from "../lib/access.js";
 import { actionsFor } from "../components/email/campaigns/campaignModel.js";
@@ -230,5 +235,41 @@ describe("O-6 no request rebuilds everyone", () => {
     assert.match(body("admin_audience_list_finish"), /admin_people_cache_refresh_keys\(/);
     assert.doesNotMatch(body("admin_audience_list_finish"), /admin_people_cache_refresh\(\)/);
     assert.match(body("admin_audience_resolve"), /FROM public\.admin_people_full_live\(/, "a send reads live rows");
+  });
+});
+
+describe("O-7 an upload continues to its own list; nothing in People is cut off", () => {
+  const LIST = "9d031314-c713-4f5a-aa7d-628b58e6c743";
+  it("\"Add … and continue to send\" opens Email with the list as the audience (list rules), not a People filter", () => {
+    assert.equal(emailListHrefFor({ id: LIST, revision: 1 }), `#/email?compose=1&list=${LIST}&revision=1`);
+    assert.deepEqual(listFromHash(`#/email?compose=1&list=${LIST}&revision=1`), { id: LIST, revision: 1 });
+    assert.deepEqual(listFromHash(`#/email?compose=1&list=${LIST}`), { id: LIST, revision: null });
+    assert.equal(listFromHash("#/email?compose=1&list=not-a-list"), null);
+    assert.equal(emailListHrefFor({ id: "nope" }), "#/email?compose=1");
+    const page = read("pages/PeoplePage.jsx");
+    assert.match(page, /window\.location\.hash = emailListHrefFor\(list\)/);
+    assert.doesNotMatch(page, /setFilter\(\{ upload: \[list\.id\] \}\)/, "never lands on a People upload filter (consent rules there)");
+    const composer = read("components/email/EmailComposer.jsx");
+    assert.match(composer, /handOff\.list\s*\? \{ type: "list", id: handOff\.list\.id, revision: handOff\.list\.revision/);
+    assert.match(composer, /That list isn't available any more\. Pick an audience\./, "a gone list says so, never a silent wrong audience");
+  });
+
+  it("People's rows, chips and filter options keep their whole text: no truncate, ellipsis or max width", () => {
+    const page = read("pages/PeoplePage.jsx");
+    for (const clip of [/\btruncate\b/, /text-ellipsis/, /line-clamp/, /max-w-\[/]) {
+      assert.doesNotMatch(page, clip, `People must not clip text (${clip})`);
+    }
+    // The list scrolls sideways instead (the page itself never scrolls).
+    assert.match(page, /className=\{`relative min-h-0 flex-1 overflow-auto[^`]*`\} aria-busy=\{loading\} data-people-list=""/);
+  });
+
+  it("Came in via shows an upload on two lines: list and date, then who uploaded it; every word kept", () => {
+    assert.deepEqual(viaLines("Upload · Lagos hosts (CSV) · E2e · 19 Dec"),
+      { first: "Upload · Lagos hosts (CSV) · 19 Dec", second: "Uploaded by E2e" });
+    assert.deepEqual(viaLines("Upload · Lagos · Abuja (CSV) · Seth · 3 Jan 2025"),
+      { first: "Upload · Lagos · Abuja (CSV) · 3 Jan 2025", second: "Uploaded by Seth" });
+    assert.deepEqual(viaLines("Upload · Hosts · 19 Dec"), { first: "Upload · Hosts · 19 Dec", second: "" });
+    assert.deepEqual(viaLines("Website form · Host signup"), { first: "Website form · Host signup", second: "" });
+    assert.deepEqual(viaLines(null), { first: "", second: "" });
   });
 });

@@ -41,7 +41,9 @@ import {
   cleanFilter,
   csvRow,
   emailHrefFor,
+  emailListHrefFor,
   emailStatusLabel,
+  viaLines,
   filterValues,
   optionLabel,
   peopleHash,
@@ -130,7 +132,7 @@ function FilterPopover({ chip, filter, facets, anchor, onChoose, onClose }) {
             {options.map((o) => (
               <label key={o.value} className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 hover:bg-[var(--a-soft)]">
                 <input type="checkbox" className="h-4 w-4 accent-[var(--color-brand-500)]" checked={chosen.includes(o.value)} onChange={() => onChoose(key, o.value)} />
-                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                <span className="min-w-0 flex-1 break-words py-1.5">{o.label}</span>
                 <span className="tabular-nums text-[var(--color-text-tertiary)]">{o.count.toLocaleString()}</span>
               </label>
             ))}
@@ -212,6 +214,20 @@ function SaveViewModal({ open, filter, onClose, onSaved }) {
         <Button type="submit" form="people-save-view" loading={saving} disabled={!name.trim()}>Save view</Button>
       </ModalFooter>
     </Modal>
+  );
+}
+
+// Nothing in a row is ever cut off (no "…", no clipped letters): cells keep their whole text and the list scrolls
+// sideways when it is wider than the screen. "Came in via" shows an upload's list and date on the first line and who
+// uploaded it on the second, so the column stays short without hiding anything.
+function ViaCell({ label }) {
+  const { first, second } = viaLines(label);
+  if (!first) return "—";
+  return (
+    <>
+      <span className="block">{first}</span>
+      {second && <span className="block text-[13px] text-[var(--color-text-tertiary)]">{second}</span>}
+    </>
   );
 }
 
@@ -452,8 +468,8 @@ export function PeoplePage() {
             <span key={chip} className="inline-flex shrink-0 items-center">
               <button type="button" aria-haspopup="dialog" aria-expanded={open?.chip === chip} data-people-chip={chip}
                 onClick={(e) => setOpen(open?.chip === chip ? null : { chip, anchor: e.currentTarget })}
-                className={`inline-flex h-[34px] max-w-[260px] items-center gap-1.5 whitespace-nowrap px-3 text-sm ${set ? "rounded-l-full border border-r-0 border-[var(--color-brand-500)] bg-[var(--color-brand-50)] font-medium text-[var(--color-brand-700)]" : "rounded-full border border-dashed border-[var(--gray-300)] text-[var(--color-text-secondary)]"}`}>
-                <span className="truncate">{chipLabel(chip, values)}</span>
+                className={`inline-flex h-[34px] items-center gap-1.5 whitespace-nowrap px-3 text-sm ${set ? "rounded-l-full border border-r-0 border-[var(--color-brand-500)] bg-[var(--color-brand-50)] font-medium text-[var(--color-brand-700)]" : "rounded-full border border-dashed border-[var(--gray-300)] text-[var(--color-text-secondary)]"}`}>
+                <span>{chipLabel(chip, values)}</span>
                 {!set && <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
               </button>
               {set && (
@@ -516,15 +532,15 @@ export function PeoplePage() {
                     onClick={() => openPerson(row.person_key)}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPerson(row.person_key); } }}
                     className={`cursor-pointer ${selected ? "[&>td]:bg-[var(--color-brand-50)]" : "hover:[&>td]:bg-[var(--a-soft)]"}`}>
-                    <td className={`${TD} max-w-[260px]`}>
-                      <span className="block truncate font-medium text-[var(--color-text-primary)]">{personDisplayName(row)}</span>
-                      <span className="block truncate text-[13px] text-[var(--color-text-tertiary)]">{row.email || (row.phone_e164 ? "No email · phone only" : "No email")}</span>
+                    <td className={TD} data-people-cell="person">
+                      <span className="block font-medium text-[var(--color-text-primary)]">{personDisplayName(row)}</span>
+                      <span className="block text-[13px] text-[var(--color-text-tertiary)]">{row.email || (row.phone_e164 ? "No email · phone only" : "No email")}</span>
                     </td>
                     <td className={TD}><Badge variant={row.is_internal ? "default" : WHO_BADGE[row.app_status] || "default"}>{whoOfRow(row) || "—"}</Badge></td>
-                    <td className={`${TD} max-w-[220px] truncate text-[var(--color-text-secondary)]`}>{stageLabel(row) || "—"}</td>
-                    <td className={`${TD} max-w-[280px] truncate text-[var(--color-text-secondary)]`} title={row.via_label || ""}>{row.via_label || "—"}</td>
-                    <td className={`${TD} max-w-[180px] truncate text-[var(--color-text-secondary)]`}>{row.city || row.country ? placeLabel(row) : "—"}</td>
-                    <td className={`${TD} max-w-[200px] truncate text-[var(--color-text-secondary)]`}>{row.card_value && row.card_value !== "none" ? row.card_label : "—"}</td>
+                    <td className={`${TD} text-[var(--color-text-secondary)]`}>{stageLabel(row) || "—"}</td>
+                    <td className={`${TD} text-[var(--color-text-secondary)]`} data-people-cell="via"><ViaCell label={row.via_label} /></td>
+                    <td className={`${TD} text-[var(--color-text-secondary)]`}>{row.city || row.country ? placeLabel(row) : "—"}</td>
+                    <td className={`${TD} text-[var(--color-text-secondary)]`}>{row.card_value && row.card_value !== "none" ? row.card_label : "—"}</td>
                     <td className={TD}><EmailCell status={row.email_status} /></td>
                     <td className={`${TD} text-[var(--color-text-secondary)]`}>{activityLabel(row) || (row.user_id ? "Never active" : "—")}</td>
                   </tr>
@@ -564,7 +580,9 @@ export function PeoplePage() {
               description: Number(list?.added) > 0 ? `${Number(list.added).toLocaleString()} new people added to People.` : undefined,
             });
             // The list sheet already refreshed People when it finished (admin_audience_list_finish).
-            if (list?.id) setFilter({ upload: [list.id] });
+            // #4959: "… and continue to send" opens Email with THIS list as the audience (list rules, so the count
+            // equals the review's "will receive"), never a People filter.
+            if (list?.id) window.location.hash = emailListHrefFor(list);
             else setVersion((v) => v + 1);
           }} />
       )}

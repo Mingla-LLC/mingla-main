@@ -220,7 +220,10 @@ describe("#4226 P2: Email presets send the same filter as People (parity)", () =
   // [TEST-MOD-APPROVED #4959] The preset tabs and the builder are gone (spec §8): one Audience row.
   it("the composer opens People's hand-off as a People filter audience", () => {
     const composer = read("components/email/EmailComposer.jsx");
-    assert.match(composer, /peopleFilterFromHash\(window\.location\.hash\)/, "Email these people preloads the filter");
+    assert.match(composer, /peopleFilterFromHash\(hash\)/, "Email these people preloads the filter");
+    // #4959: an upload's "continue to send" hands over the list itself (list audience), never a People filter.
+    assert.match(composer, /listFromHash\(hash\)/);
+    assert.match(composer, /handOff\.list\s*\? \{ type: "list", id: handOff\.list\.id/);
     assert.match(composer, /handOff\.people \? \{ type: "people", filter: handOff\.people \} : null/);
     assert.match(composer, /<AudienceRow/);
   });

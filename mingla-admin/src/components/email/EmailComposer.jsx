@@ -44,6 +44,7 @@ import { getPeopleFacets } from "../../services/peopleService";
 import {
   clearLegacySavedGroups,
   filterChips,
+  listFromHash,
   peopleFilterFromHash,
   readLegacySavedGroups,
   recipientFromHash,
@@ -317,13 +318,18 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const [leadTarget, setLeadTarget] = useState(() => (editingCampaign || initialDraft ? null : leadTargetFromHash(typeof window !== "undefined" ? window.location.hash : "")));
   const [leadError, setLeadError] = useState(null);
   // #4959 §8.9: #/email?people=<filter> (People's "Email these N people") opens with that filter (mode people,
-  // so the count equals People); #/email?recipient=<email> ("Email this person") opens with that person locked in.
+  // so the count equals People); #/email?recipient=<email> ("Email this person") opens with that person locked in;
+  // #/email?list=<id>&revision=<n> (People's upload, "Add … and continue to send") opens with THAT list as the
+  // audience, so list rules apply and the count equals the upload review's "will receive".
   const [handOff] = useState(() => {
-    if (editingCampaign || initialDraft || typeof window === "undefined") return { people: null, recipient: null };
-    return { people: peopleFilterFromHash(window.location.hash), recipient: recipientFromHash(window.location.hash) };
+    if (editingCampaign || initialDraft || typeof window === "undefined") return { people: null, recipient: null, list: null };
+    const hash = window.location.hash;
+    return { people: peopleFilterFromHash(hash), recipient: recipientFromHash(hash), list: listFromHash(hash) };
   });
   // #4959 §8.10: nothing is chosen by default ("Choose audience").
-  const [selection, setSelection] = useState(() => (handOff.people ? { type: "people", filter: handOff.people } : null));
+  const [selection, setSelection] = useState(() => (handOff.list
+    ? { type: "list", id: handOff.list.id, revision: handOff.list.revision, name: "", kind: "list" }
+    : handOff.people ? { type: "people", filter: handOff.people } : null));
   const [chips, setChips] = useState([]);
   const [audienceNote, setAudienceNote] = useState(null);
   // #4959: a list whose new people are still being added (progress { done, total }), and its error.
@@ -769,6 +775,25 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     const timer = setTimeout(() => { void loadAudiences(); }, 0);
     return () => clearTimeout(timer);
   }, [editingCampaign, loadAudiences]);
+
+  // A list handed over in the address takes its name and current revision once the lists load; a list that is
+  // gone or archived clears the choice and says so (never a silent wrong audience).
+  useEffect(() => {
+    if (!handOff.list || !audiences) return;
+    if (selection?.type !== "list" || selection.id !== handOff.list.id || selection.name) return;
+    const found = (audiences.lists || []).find((l) => l.id === handOff.list.id && !l.archived_at);
+    const timer = setTimeout(() => {
+      if (!found) {
+        setSelection(null);
+        setAudienceNote("That list isn't available any more. Pick an audience.");
+        return;
+      }
+      setSelection((current) => (current?.type === "list" && current.id === found.id
+        ? { ...current, revision: found.revision, name: found.name }
+        : current));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [audiences, handOff.list, selection]);
 
   // The picker's numbers: one audience_counts call, and Everyone's count, each time the picker opens.
   const loadCounts = useCallback(() => {

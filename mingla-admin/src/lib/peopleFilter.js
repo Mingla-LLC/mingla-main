@@ -81,6 +81,23 @@ export const EMAIL_STATUS_LABELS = Object.freeze({
   no_consent: "Didn't agree to marketing",
 });
 
+/**
+ * "Came in via" in two lines, so nothing is cut off and the column stays short. An upload's label from the server is
+ * "Upload · <list> · <uploader> · <date>": the first line is "Upload · <list> · <date>", the second "Uploaded by
+ * <uploader>". Every other label is one line. All of the label's text is shown either way.
+ */
+const SHORT_DATE_RE = /^\d{1,2} [A-Z][a-z]{2}( \d{4})?$/;
+export function viaLines(label) {
+  const text = String(label || "").trim();
+  if (!text) return { first: "", second: "" };
+  const parts = text.split(" · ");
+  if (parts[0] !== "Upload" || parts.length < 3) return { first: text, second: "" };
+  const date = SHORT_DATE_RE.test(parts[parts.length - 1]) ? parts.pop() : null;
+  const uploader = parts.length >= 3 ? parts.pop() : null;
+  const first = [...parts, ...(date ? [date] : [])].join(" · ");
+  return { first, second: uploader ? `Uploaded by ${uploader}` : "" };
+}
+
 export function emailStatusLabel(value) {
   return (typeof value === "string" && Object.hasOwn(EMAIL_STATUS_LABELS, value) && EMAIL_STATUS_LABELS[value]) || "";
 }
@@ -568,6 +585,8 @@ export function decodeFilter(value) {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** "Email these N people": the composer, with this filter preloaded. */
 export function emailHrefFor(filter) {
   return `#/email?compose=1&people=${encodeFilter(filter)}`;
@@ -576,6 +595,29 @@ export function emailHrefFor(filter) {
 /** "Email this person": the composer's One person search, prefilled. */
 export function recipientHrefFor(email) {
   return `#/email?compose=1&recipient=${encodeURIComponent(String(email || "").trim())}`;
+}
+
+/**
+ * #4959: "Add … and continue to send" after an upload: the composer with THAT list as the audience (a list audience,
+ * so list rules apply and its count equals the upload review's "will receive").
+ */
+export function emailListHrefFor(list) {
+  const id = String(list?.id || "");
+  if (!UUID_RE.test(id)) return "#/email?compose=1";
+  const revision = Number(list?.revision);
+  return `#/email?compose=1&list=${id}${Number.isInteger(revision) && revision > 0 ? `&revision=${revision}` : ""}`;
+}
+
+/** The list an Email address carries (#/email?list=<id>&revision=<n>): { id, revision } or null. */
+export function listFromHash(hash) {
+  const raw = typeof hash === "string" ? hash : "";
+  const at = raw.indexOf("?");
+  if (at < 0) return null;
+  const params = new URLSearchParams(raw.slice(at + 1));
+  const id = (params.get("list") || "").trim().toLowerCase();
+  if (!UUID_RE.test(id)) return null;
+  const revision = Number(params.get("revision"));
+  return { id, revision: Number.isInteger(revision) && revision > 0 ? revision : null };
 }
 
 /** The recipient an Email address carries (#/email?recipient=...). */
