@@ -697,6 +697,15 @@
       "status": "live"
     },
     {
+      "jobname": "issue_4847_card_links_audit",
+      "schedule": "50 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290308104847_issue_4847_m60_card_links_graded.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_4847_flows_anonymous_purge",
       "schedule": "23 3 * * *",
       "active": true,
