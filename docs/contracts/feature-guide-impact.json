@@ -8160,7 +8160,10 @@
       "capability_key": "staff-health",
       "paths": [
         "supabase/migrations/20290305024943_issue_4943_cron_history_retention.sql",
-        "supabase/migrations/20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql"
+        "supabase/migrations/20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql",
+        "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
+        "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+        "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql"
       ]
     },
     {

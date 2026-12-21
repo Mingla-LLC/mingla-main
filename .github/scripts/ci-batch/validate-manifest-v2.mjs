@@ -961,7 +961,10 @@ export function phase3dContractDigest(manifest) {
 // #4959 merge of origin/main (#4943): both registrations kept (the #4943 step A migrations and suites, then 20290307004959 and its suite); re-sealed.
 // #4943 step B (2026-12-19): migration 20290308004943_issue_4943_thumb_reclaim_isolates_killer (renamed from 20290306004943 to sort after 20290307004959) registered after 20290307004959 in the three full-replay inventories (no filtered-lane skip: it only replaces the plpgsql tg_kick_pending_thumb_backfill); its K1-K4 cases live in the registered issue_4943_thumb_gate pg17 suite, and the pipeline host-thumbs deno suite has its own sidecar.
 // #4847 M60 card links (2026-12-20): migration 20290308104847_issue_4847_m60_card_links_graded registered after 20290308004943 in the #1857, #1931 and #2117 inventories with its card_links pg17 suites and sidecars in the #1931 and #2117 ones, and skipped by exact filename in the #1931 and #2117 filtered replays (it reads creator_profiles, forms, flows and CRM tables those lanes skip); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "a36a79d61a8f183c2d879cbbc853165c6bbafd3bec32ecaa2213d653a53b49d5";
+// #4943 step B slice B1 (2026-12-20): migrations 20290309204943_issue_4943_cron_registry_and_response_health and 20290309214943_issue_4943_adopt_unowned_cron_jobs registered after 20290308004943 in the three full-replay inventories (no filtered-lane skip: they create their own tables and functions, re-create the #1647 purge function and guard on pg_cron/pg_net/Vault); the issue_4943_b1_cron_registry pg17 suite, the registry contract deno suite and their sidecars in the #1931 and #2117 ones; re-sealed.
+// #4943 B1 rework 1: the tester adversarial suite issue_4943_b1_cron_response_health.tester_adversarial and its sidecar registered after the B1 contract suite in the #1931 and #2117 inventories; re-sealed.
+// #4943 B1 follow-up: 20290309224943 registered after 20290309214943; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "b8361694e900ff1020592207dbbb833d561e2a9f08a03fec36ab7c0ea25716c9";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

@@ -1,0 +1,1087 @@
+{
+  "version": 1,
+  "issue": 4943,
+  "description": "Every production pg_cron job by name: schedule, whether it should be active, class (A housekeeping, B wake-up kick, C time-based clock, D observer), money flag, and the migration that owns it. status 'pending' = its migration is written but not yet on main/applied. The pg17 suite issue_4943_b1_cron_registry and the registry drift check compare this list with cron.job.",
+  "jobs": [
+    {
+      "jobname": "brand-site-domains-sweep",
+      "schedule": "23 */6 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280119082829_issue_2829_custom_domains.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "brand-site-plan-reminders",
+      "schedule": "37 14 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280119182829_issue_2829_plan_reminders.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "city_pipeline_tick",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20290211004943_issue_4943_serving_place_cells.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "cleanup-old-notifications",
+      "schedule": "0 3 * * 0",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "cleanup-stale-leaderboard-presence",
+      "schedule": "0 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "compute-engagement-scores-weekly",
+      "schedule": "0 6 * * 1",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "crm_4847_park_returns",
+      "schedule": "15 5 * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290114164847_issue_4847_m16_upload_history_runs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "crm_reconcile_live",
+      "schedule": "6,16,26,36,46,56 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "expire-tag-along-requests",
+      "schedule": "0 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "forms-sessions-sweep",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290114164847_issue_4847_m16_upload_history_runs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "host_library_reconcile",
+      "schedule": "40 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290115094847_issue_4847_m30_host_library.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue-0873-guest-roster-change-retention",
+      "schedule": "17 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270319000873_issue_0873_guest_status_roster.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue-3313-topup-recurring-events",
+      "schedule": "15 9 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270702003313_issue_3313_recurring_event_occurrences.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1171_payout_release_dark_sweep",
+      "schedule": "*/30 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20270110000001_issue_1171_dark_payout_ledger.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1179_cancel_refund_fanout_backstop",
+      "schedule": "2,12,22,32,42,52 * * * *",
+      "active": true,
+      "class": "B",
+      "money": true,
+      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1221_admin_refund_snapshot_cleanup",
+      "schedule": "3,8,13,18,23,28,33,38,43,48,53,58 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1221_attention_cleanup",
+      "schedule": "3,8,13,18,23,28,33,38,43,48,53,58 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1221_guest_token_scrub",
+      "schedule": "3,8,13,18,23,28,33,38,43,48,53,58 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1221_source_refund_backstop",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "B",
+      "money": true,
+      "owner_migration": "20270131001221_issue_1221_source_refund_control_plane.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1389_stay_reservation_sweep",
+      "schedule": "2,7,12,17,22,27,32,37,42,47,52,57 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1397_fx_refresh_daily",
+      "schedule": "15 1 * * *",
+      "active": true,
+      "class": "A",
+      "money": true,
+      "owner_migration": "20270130001397_issue_1397_fx_refresh_eol_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1421_venue_organic_retention",
+      "schedule": "17 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270202001421_issue_1421_venue_organic_engagement.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1647_api_health_retention",
+      "schedule": "40 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270222001648_issue_1647_cron_health_and_retention.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1647_cron_log_retention",
+      "schedule": "*/20 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290305024943_issue_4943_cron_history_retention.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1647_net_response_compact",
+      "schedule": "30 4 * * 0",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270222001648_issue_1647_cron_health_and_retention.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1647_photo_backfill_batch_retention",
+      "schedule": "50 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270222001648_issue_1647_cron_health_and_retention.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_1777_brand_reach_refresh",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290305024943_issue_4943_cron_history_retention.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_2168_checkout_revocation_sweep",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "B",
+      "money": true,
+      "owner_migration": "20270419002169_issue_2168_revocation_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_2168_revocation_attention_escalation",
+      "schedule": "0 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20270419002169_issue_2168_revocation_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_2218_sms_delivery_reconcile",
+      "schedule": "3,18,33,48 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_2290_brand_person_ingest_worker",
+      "schedule": "4,9,14,19,24,29,34,39,44,49,54,59 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_2491_counter_shadow_observer",
+      "schedule": "9,24,39,54 * * * *",
+      "active": true,
+      "class": "D",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_2725_competitor_intel_worker",
+      "schedule": "12,27,42,57 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_2947_queue_admission_driver",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20271105012947_issue_2947_queue_monitor.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3197_public_search_converged",
+      "schedule": "4,14,24,34,44,54 * * * *",
+      "active": true,
+      "class": "D",
+      "money": false,
+      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3197_public_search_reconcile",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20270706003197_issue_3197_public_search_auto_promotion.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3200_stripe_kyc_stall_reminder",
+      "schedule": "15 10 * * *",
+      "active": true,
+      "class": "A",
+      "money": true,
+      "owner_migration": "20270623003200_issue_3200_kyc_stall_reminder_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3355_ari_flow_runs_expire_idle",
+      "schedule": "17 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280702013355_issue_3355_flow_runs_park_and_expire.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3355_ari_gap_weekly_digest",
+      "schedule": "10 7 * * 1",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280702073355_issue_3355_ari_gap_logging.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3429_ari_attachment_cleanup",
+      "schedule": "17 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270712003429_issue_3429_ari_chat_context.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3697_ad_audience_sync_daily",
+      "schedule": "47 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20271213043697_issue_3697_audiences.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3697_ad_conversion_retry_hourly",
+      "schedule": "37 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20271213023697_issue_3697_conversion_retry.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3697_ad_spend_sync_hourly",
+      "schedule": "15 * * * *",
+      "active": true,
+      "class": "A",
+      "money": true,
+      "owner_migration": "20270815003697_issue_3697_wave2_spend_cap.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3697_archive_expired_ad_creatives",
+      "schedule": "17 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20271213033697_issue_3697_stage_reporting_and_creative_tags.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3720_admin_email_campaign_drain",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20271021003720_issue_3720_admin_email_campaigns.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3720_product_avengers_reconcile",
+      "schedule": "4,9,14,19,24,29,34,39,44,49,54,59 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3872_creator_media_reaper",
+      "schedule": "0 */6 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20271224003872_issue_3872_r3_foundation.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3872_discount_maintenance",
+      "schedule": "3,18,33,48 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3872_payee_payout_sweep",
+      "schedule": "*/30 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20280707424430_issue_4430_gig_money_and_notices.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_3988_support_overdue_sweep",
+      "schedule": "6,21,36,51 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4037_offering_engagement_retention",
+      "schedule": "23 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20271210004037_issue_4037_host_traffic_analytics.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4073_city_watch_scan",
+      "schedule": "8,18,28,38,48,58 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4111_enquiry_auto_resolve",
+      "schedule": "17 3 * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20271222004111_issue_4111_enquiry_notifications_and_subscribe.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4111_enquiry_guest_digest",
+      "schedule": "2,7,12,17,22,27,32,37,42,47,52,57 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4111_enquiry_nudge",
+      "schedule": "6,21,36,51 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4114_chat_media_cleanup",
+      "schedule": "41 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20271230034114_issue_4114_chat_media.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4130_analytics_daily_snapshot",
+      "schedule": "20 0 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280116004130_issue_4130_data_room_analytics.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4238_ad_list_audience_removals_hourly",
+      "schedule": "17 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280318004238_issue_4238_ad_list_audiences.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4255_due_digest",
+      "schedule": "0 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280624054255_issue_4255_team_rework.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4271_door_tap_unfinished_sweep",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20280404004271_issue_4271_door_pay.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4273_sms_price_refresh",
+      "schedule": "17 6 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280522004273_issue_4273_sms_unpriced_country_skips.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4339_book_call_calendar_sync",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280520004339_issue_4339_book_a_call_leads.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4382_support_attachment_cleanup",
+      "schedule": "41 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280613014382_issue_4382_support_attachments_and_send.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4383_communications_due",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280608004383_issue_4383_communications_scheduling.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4402_gig_payment_reconcile",
+      "schedule": "*/15 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20280702204402_issue_4402_gig_payment_capture.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4402_gig_timers",
+      "schedule": "7-59/15 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4423_db_health_probe",
+      "schedule": "2-59/5 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280707114423_issue_4423_w3_db_health_probe.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4452_forms_automation_sender",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280712024452_issue_4452_automations.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4452_forms_retention",
+      "schedule": "17 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20281122004541_issue_4541_forms_fixes.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4473_shared_holder_expiry",
+      "schedule": "23 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280806004473_issue_4473_shared_holder_sync_and_expiry.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4490_membership_billing",
+      "schedule": "17 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20281203194490_issue_4490_p6_memberships.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4490_offer_sweep",
+      "schedule": "*/15 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20281203144490_issue_4490_p3_packages_deposits.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4549_host_push_reconcile",
+      "schedule": "*/30 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20281124004549_issue_4549_host_push_device_health.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4571_crm_cadence_sweep",
+      "schedule": "0 20 * * 1-5",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290226104847_issue_4847_m59_call_schedule_guard.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4574_sites_recovery_watch",
+      "schedule": "4-59/15 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20281128004574_issue_4574_sites_backup_budget_and_alerts.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4640_booking_lifecycle",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20281206024640_issue_4640_host_demo_conversion.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_call_ai",
+      "schedule": "2-59/5 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20290123004847_issue_4847_m49_call_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_card_links_audit",
+      "schedule": "50 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290308104847_issue_4847_m60_card_links_graded.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_flows_anonymous_purge",
+      "schedule": "23 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290219104847_issue_4847_m52_flows_server_rules.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_flows_unfinished",
+      "schedule": "*/10 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290219104847_issue_4847_m52_flows_server_rules.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_gmail_backfill",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_gmail_renew",
+      "schedule": "20 4 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_outreach_runner",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290114164847_issue_4847_m16_upload_history_runs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_pressone_contacts",
+      "schedule": "17 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290123014847_issue_4847_m50_pressone_contacts.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_recording_retry",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290123004847_issue_4847_m49_call_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4943_crm_board_changes_compact",
+      "schedule": "17 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290305314943_issue_4943_crm_board_paged.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4943_minutely_kickers",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "B",
+      "money": true,
+      "owner_migration": "20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4943_nightly_full_enqueue",
+      "schedule": "23 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290211004943_issue_4943_serving_place_cells.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4962_email_deliverability_evaluator",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290308034962_issue_4962_email_deliverability_cron.sql",
+      "status": "pending"
+    },
+    {
+      "jobname": "keep-functions-warm",
+      "schedule": "1,6,11,16,21,26,31,36,41,46,51,56 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "kick_pending_thumb_backfill",
+      "schedule": "1,11,21,31,41,51 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "kick_pending_trial_runs",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20260506000001_orch_0737_async_trial_runs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "leads-reconcile",
+      "schedule": "20 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280712044452_issue_4452_leads.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "meta_orch_1009_sub_d_ai_score_rescore_sweep",
+      "schedule": "*/15 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20260808000000_meta_orch_1009_sub_d_refresh_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "meta_orch_1009_sub_e_expire_agent_pending_actions",
+      "schedule": "9,24,39,54 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "mingla_connector_housekeeping",
+      "schedule": "29 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280425004294_issue_4294_mingla_connector.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "notify-birthday-reminder-daily",
+      "schedule": "0 9 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "notify-calendar-reminder-feedback",
+      "schedule": "0 20 * * *",
+      "active": false,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "notify-calendar-reminder-today",
+      "schedule": "0 8 * * *",
+      "active": false,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "notify-calendar-reminder-tomorrow",
+      "schedule": "0 18 * * *",
+      "active": false,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "notify-holiday-reminder-daily",
+      "schedule": "0 9 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "notify-lifecycle-daily",
+      "schedule": "0 10 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "ops_reconcile",
+      "schedule": "7,17,27,37,47,57 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch-0869-process-scheduled-installments",
+      "schedule": "0 */6 * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20260610000001_tr3_cron_use_vault_secrets.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch-0875-process-booking-deadlines",
+      "schedule": "0 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20270608002891_issue_2891_cron_secret_names.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch-1153-topup-recurring-experiences",
+      "schedule": "0 9 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20261009000002_orch_1153_recurrence_topup_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_0558_match_telemetry_purge",
+      "schedule": "0 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_0788_notification_retry_sweeper",
+      "schedule": "1,6,11,16,21,26,31,36,41,46,51,56 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_0815_b_marketing_send",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20260603000000_orch_0815_b_marketing_send_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_1161_notify_reminders",
+      "schedule": "1,6,11,16,21,26,31,36,41,46,51,56 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_1187_reconcile_stuck_checkouts",
+      "schedule": "*/15 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20261116000000_orch_1187_reconcile_stuck_checkouts_cron.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_1201_api_health_probe",
+      "schedule": "0 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20261120000000_orch_1201_api_health_hub.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_1203_rsvp_qr_backfill",
+      "schedule": "12,27,42,57 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "orch_1331_partner_paystack_split_retry",
+      "schedule": "*/30 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20261228000000_orch_1331_partner_paystack_rail.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "places-coordinate-refresh-daily",
+      "schedule": "20 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20280521004334_issue_4334_google_places.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "purge_ad_attribution_touches_90d",
+      "schedule": "17 4 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20270813003697_issue_3697_wave0_attribution_consent_harden.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "refresh_admin_place_pool_mv",
+      "schedule": "3,33 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20280419014276_issue_4276_mv_refresh_slot_comma_minutes.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "team_agent_housekeeping",
+      "schedule": "17 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20271016003802_issue_3802_wave4_drafts.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "unfinished-checkouts-remind",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20290201004928_issue_4928_unfinished_checkouts.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "unfinished-checkouts-sweep",
+      "schedule": "*/5 * * * *",
+      "active": true,
+      "class": "C",
+      "money": true,
+      "owner_migration": "20290201004928_issue_4928_unfinished_checkouts.sql",
+      "status": "live"
+    }
+  ]
+}

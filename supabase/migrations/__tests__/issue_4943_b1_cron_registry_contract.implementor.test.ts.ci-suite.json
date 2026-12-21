@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4943_b1_cron_registry_contract.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4943-b1-cron-registry-contract-implementor",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}
