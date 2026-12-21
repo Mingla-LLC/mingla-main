@@ -64,7 +64,8 @@ describe("issue #3281 — roster row pills", () => {
     expect(guestRosterExportReadyMessage(3)).toBe("Guest export ready. 3 guests are not in the file.");
     const root = path.resolve(__dirname, "../../..");
     const route = fs.readFileSync(path.join(root, "app/event/[id]/guests/index.tsx"), "utf8");
-    expect(route).toMatch(/showToast\(guestRosterExportReadyMessage\(status\.omittedPersonCount\)\)/);
+    // The count now arrives through waitForGuestRosterExport (#3281 bundle 4).
+    expect(route).toMatch(/showToast\(guestRosterExportReadyMessage\(result\.omittedPersonCount\)\)/);
     expect(route).toMatch(/dayId: input\.dayId,/);
   });
 
