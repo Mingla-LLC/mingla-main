@@ -22,13 +22,19 @@
 --         runs at 03:13, the registry has no drift for either.
 --   B5-10 the race: a write made while an open run holds the pending row (a
 --         second session over dblink) appends its own row instead of being
---         absorbed by a claim that read older state; a run skips a row a
---         writer still holds.
+--         absorbed by a claim that read older state; and the starvation case:
+--         while a sale transaction stays open on an entity, the run still takes
+--         that entity's committed row in one run, without waiting, and the
+--         open sale's own row appears when it commits.
 --   B5-11 shadow noise: a full-reconcile back-off (readiness_incomplete) counts
 --         as raced and a page moved by a write committed during the run counts
 --         as moving; neither counts as a disagreement.
 --   B5-12 shadow health: a page whose full reconcile keeps erroring stays
 --         queued with its first age, and job 85's monitor names it.
+--   B5-13 sustained sales: a page that races (its source moves under the write)
+--         is fresh work, not an old one: job 85 stays quiet about it while
+--         naming a poisoned page beside it; 15 raced runs in a row do page; the
+--         first run it converges takes it off the queue.
 --
 -- MINGLA-INVARIANT: I-4943-B5-SEARCH-DIRTY-COVERS-READERS | issue #4943 | every table read by public_search_source_facts, public_search_source_is_search_ready and the #3197 candidate query carries a public search dirty trigger; the minute job decides only queued or time-due entities, and while the switch is off the unchanged full reconcile still writes every minute.
 --
@@ -212,10 +218,10 @@ SELECT pg_temp.ok(
 -- ---------------------------------------------------------------------------
 -- B5-4 edit -> dirty -> live refresh; the full reconcile then agrees (no-op)
 -- ---------------------------------------------------------------------------
-ALTER TABLE public.events DISABLE TRIGGER trg_events_updated_at;
-UPDATE public.events SET description = 'A ticketed show, edited, with enough detail to pass every #2986 content rule.',
-       updated_at = clock_timestamp() WHERE id = pg_temp.event(1);
-ALTER TABLE public.events ENABLE TRIGGER trg_events_updated_at;
+-- (updated_at is stamped now(), an hour after the fixture's: the token moves.
+-- No ALTER TABLE here: B5-10's second session must not wait on a table lock.)
+UPDATE public.events SET description = 'A ticketed show, edited, with enough detail to pass every #2986 content rule.'
+ WHERE id = pg_temp.event(1);
 SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.public_search_dirty WHERE kind = 'event' AND entity_id = pg_temp.event(1)),
   'B5-4a editing the event queues it');
 SELECT pg_temp.ok((pg_temp.anon('/e/i4943b5one/show-1'))->>'state' = 'stale',
@@ -403,23 +409,44 @@ BEGIN
   PERFORM pg_temp.ok((SELECT count(*) FROM public.public_search_dirty WHERE entity_id = v_e) = 1,
     'B5-10b an edit with no run open merges into the one pending row');
 
-  -- A run skips a row a writer still holds, and leaves it for the next run.
-  SELECT t.x INTO v_y FROM dblink('t4943b5_w', format(
-    'INSERT INTO public.public_search_dirty(kind, entity_id) VALUES (%L, %L) RETURNING id',
-    'event', '49435000-0000-4000-8000-00000000ffff')) AS t(x bigint);
+  -- Starvation: a sale transaction stays open on an entity while a run goes.
+  -- A committed account (other sessions cannot see this suite's fixtures)
+  -- with a committed pending row, then an open write on it in session r.
+  PERFORM dblink_exec('t4943b5_w', $w$
+    DELETE FROM public.creator_accounts WHERE id = '49435000-0000-4000-8000-00000000fff1';
+    DELETE FROM auth.users WHERE id = '49435000-0000-4000-8000-00000000fff1';
+    INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,created_at,updated_at) VALUES
+      ('49435000-0000-4000-8000-00000000fff1','00000000-0000-0000-0000-000000000000','authenticated',
+       'authenticated','b5-starve-i4943@example.test','x',now(),now());
+    INSERT INTO public.creator_accounts(id) VALUES ('49435000-0000-4000-8000-00000000fff1');$w$);
+  SELECT t.x INTO v_y FROM dblink('t4943b5_w',
+    'INSERT INTO public.public_search_dirty(kind, entity_id) VALUES (''account'', ''49435000-0000-4000-8000-00000000fff1'') RETURNING id')
+    AS t(x bigint);
   PERFORM dblink_exec('t4943b5_r', 'BEGIN');
-  PERFORM * FROM dblink('t4943b5_r', format(
-    'SELECT id::text FROM public.public_search_dirty WHERE id = %s FOR KEY SHARE', v_y)) AS t(x text);
-  -- A run that waited for the writer would hang here (the writer is this
+  PERFORM dblink_exec('t4943b5_r',
+    'UPDATE public.creator_accounts SET deleted_at = now() WHERE id = ''49435000-0000-4000-8000-00000000fff1''');
+  -- A run that waited for the open write would hang here (the writer is this
   -- suite's other session); the timeout turns that into a failure.
   PERFORM set_config('lock_timeout', '3s', true);
   PERFORM public.issue_3197_reconcile_public_search_dirty();
   PERFORM set_config('lock_timeout', '0', true);
-  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.public_search_dirty WHERE id = v_y)
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.public_search_dirty WHERE id = v_y)
       AND NOT EXISTS (SELECT 1 FROM public.public_search_dirty WHERE entity_id = v_e),
-    'B5-10c a run takes the free rows and skips the one a writer still holds');
-  PERFORM dblink_exec('t4943b5_r', 'ROLLBACK');
-  PERFORM dblink_exec('t4943b5_w', format('DELETE FROM public.public_search_dirty WHERE id = %s', v_y));
+    'B5-10c with a write open on the entity, the run still takes its committed row in one run, without waiting');
+  PERFORM dblink_exec('t4943b5_r', 'COMMIT');
+  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.public_search_dirty
+                              WHERE entity_id = '49435000-0000-4000-8000-00000000fff1'
+                                AND queued_at > clock_timestamp() - interval '1 minute'),
+    'B5-10d the open write''s own row appears when it commits, with a fresh age (no edit lost, no churned age)');
+  -- Clean up what the other sessions committed. The row this suite's run took
+  -- stays locked by it (and comes back at ROLLBACK as an inert row for a
+  -- deleted account, taken by the next run), so it is skipped, not waited on.
+  PERFORM dblink_exec('t4943b5_w', $w$
+    DELETE FROM public.public_search_dirty WHERE id IN (
+      SELECT id FROM public.public_search_dirty
+       WHERE entity_id = '49435000-0000-4000-8000-00000000fff1' FOR UPDATE SKIP LOCKED);
+    DELETE FROM public.creator_accounts WHERE id = '49435000-0000-4000-8000-00000000fff1';
+    DELETE FROM auth.users WHERE id = '49435000-0000-4000-8000-00000000fff1';$w$);
   PERFORM dblink_disconnect('t4943b5_r');
   PERFORM dblink_disconnect('t4943b5_w');
 END
@@ -521,6 +548,72 @@ END
 $b512$;
 DROP TRIGGER t4943b5_poison7 ON public.public_search_documents;
 DROP FUNCTION public.t4943b5_poison7();
+
+-- ---------------------------------------------------------------------------
+-- B5-13 sustained sales: raced pages are fresh work; poisoned pages still page
+-- ---------------------------------------------------------------------------
+DELETE FROM public.public_search_dirty;
+SELECT pg_temp.fixture(8, 'i4943b5eight', now() - interval '1 day');
+CREATE FUNCTION public.t4943b5_raced8() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN RAISE EXCEPTION 'public_search_readiness_incomplete' USING ERRCODE = '22023'; END
+$f$;
+CREATE TRIGGER t4943b5_raced8 BEFORE INSERT ON public.public_search_documents
+  FOR EACH ROW WHEN (NEW.entity_id = '49435000-0000-4000-8000-000000000801')
+  EXECUTE FUNCTION public.t4943b5_raced8();
+CREATE FUNCTION public.t4943b5_poison7b() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN RAISE EXCEPTION 't4943b5_poisoned_write_7b' USING ERRCODE = 'P0001'; END
+$f$;
+CREATE TRIGGER t4943b5_poison7b BEFORE INSERT OR UPDATE ON public.public_search_documents
+  FOR EACH ROW WHEN (NEW.entity_id = '49435000-0000-4000-8000-000000000701')
+  EXECUTE FUNCTION public.t4943b5_poison7b();
+INSERT INTO public.public_search_dirty(kind, entity_id) VALUES ('event', pg_temp.event(7));
+UPDATE public.public_search_dirty SET queued_at = now() - interval '9 minutes';
+INSERT INTO b5_run VALUES ('sustained1', public.issue_3197_reconcile_public_search_dirty());
+DO $b513a$
+DECLARE v_raised text;
+BEGIN
+  PERFORM pg_temp.ok(
+    EXISTS (SELECT 1 FROM public.public_search_dirty
+             WHERE entity_id = pg_temp.event(8) AND queued_at = now() AND raced_streak = 1)
+    AND EXISTS (SELECT 1 FROM public.public_search_dirty
+                 WHERE entity_id = pg_temp.event(7) AND queued_at = now() - interval '9 minutes'),
+    'B5-13a the raced page is queued as fresh work (streak 1); the erroring page keeps its first age');
+  BEGIN
+    PERFORM public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes');
+  EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(position('/e/i4943b5seven/show-7' IN v_raised) > 0
+    AND position('/e/i4943b5eight/show-8' IN COALESCE(v_raised, '')) = 0,
+    'B5-13b job 85 names the poisoned page and not the selling one: ' || COALESCE(v_raised, '<no raise>'));
+END
+$b513a$;
+DROP TRIGGER t4943b5_poison7b ON public.public_search_documents;
+DROP FUNCTION public.t4943b5_poison7b();
+DELETE FROM public.public_search_dirty WHERE entity_id = pg_temp.event(7);
+SELECT pg_temp.ok((public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes')->>'converged')::boolean,
+  'B5-13c with only the selling page queued, job 85 stays green');
+UPDATE public.public_search_dirty SET raced_streak = 14 WHERE entity_id = pg_temp.event(8);
+INSERT INTO b5_run VALUES ('sustained2', public.issue_3197_reconcile_public_search_dirty());
+DO $b513d$
+DECLARE v_raised text;
+BEGIN
+  BEGIN
+    PERFORM public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes');
+  EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(position('issue_3197_public_search_diverged' IN v_raised) = 1
+    AND position('/e/i4943b5eight/show-8' IN v_raised) > 0,
+    'B5-13d fifteen raced runs in a row do page: ' || COALESCE(v_raised, '<no raise>'));
+END
+$b513d$;
+DROP TRIGGER t4943b5_raced8 ON public.public_search_documents;
+DROP FUNCTION public.t4943b5_raced8();
+INSERT INTO b5_run VALUES ('sustained3', public.issue_3197_reconcile_public_search_dirty());
+SELECT pg_temp.ok(
+  NOT EXISTS (SELECT 1 FROM public.public_search_dirty WHERE entity_id = pg_temp.event(8))
+  AND EXISTS (SELECT 1 FROM public.public_search_documents WHERE canonical_path = '/e/i4943b5eight/show-8')
+  AND (public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes')->>'converged')::boolean,
+  'B5-13e the first run it converges takes it off the queue and job 85 is green');
 
 SELECT 'ISSUE-4943 B5 public search dirty suite PASS' AS result;
 

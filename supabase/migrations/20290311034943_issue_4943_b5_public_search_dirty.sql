@@ -46,21 +46,31 @@
 --    hour). issue_4943_public_search_shadow_verdict(days) sums them.
 --    LIVE (admin_config 'issue_4943_public_search_dirty_live' = JSON true): it
 --    writes the scoped set only.
---    In BOTH modes an entity whose reconcile errors or races (the scoped write
---    when live, the full reconcile in shadow) goes back on the queue carrying
---    the age it was first queued with, so a page that keeps failing ages past
---    the monitor's limit and job 85 names it.
+--    In BOTH modes an entity whose reconcile ERRORS (the scoped write when live,
+--    the full reconcile in shadow) goes back on the queue carrying the age it
+--    was first queued with, so a page that keeps failing ages past the
+--    monitor's limit and job 85 names it. An entity that RACED (its source moved
+--    under the write, as under sustained sales) goes back as fresh work with a
+--    raced streak: a page that converges on any run drops off the queue, and
+--    only a streak of 15 consecutive raced runs pages. Queue age therefore
+--    measures time since the entity was last processed successfully.
 --    The compare keeps two kinds of noise out of the disagreement count:
 --    `raced` (the full reconcile backed off with public_search_readiness_incomplete)
 --    and `moving` (the page's source changed by a write that committed during
 --    the run; that write is already queued for the next run).
 --
---    CLAIMING THE QUEUE. A run claims rows with FOR UPDATE SKIP LOCKED and
---    deletes only the rows it claimed. A trigger dedupes against a pending row
---    only if it can take FOR KEY SHARE SKIP LOCKED on it: a row an open run has
---    claimed is locked, so the writer appends a new row instead of merging its
---    edit into a claim that read older state. A row a writer holds is skipped
---    by the run until that writer commits. Neither side ever waits.
+--    THE QUEUE HANDOFF. A writer's queue row is its own: the trigger appends one
+--    row per (transaction, entity) and never reads, locks or merges into another
+--    transaction's row. The row becomes visible exactly when the writer's edit
+--    commits, so no run can take it before the edit it stands for is readable,
+--    and no edit is ever absorbed by a run that read older state. Nothing on the
+--    queue is ever locked by a writer, so a run takes every committed row with a
+--    plain DELETE ... RETURNING (no SKIP LOCKED, nothing to starve on) and
+--    collapses duplicates per entity. Writers never wait on a run (an insert
+--    with no unique key takes no row lock anyone else holds), and a run never
+--    waits on a writer. Repeated writes in one transaction (50 updates of one
+--    tier) keep one row: the trigger remembers its last row in a
+--    transaction-local setting and re-checks that row still exists.
 -- 4. Nightly full sweep, job issue_3197_public_search_full_sweep at 03:13 UTC:
 --    the unchanged full reconcile, waiting for the minute job's lock, counting
 --    every page it changes as a correction the minute job missed. 03:33 was the
@@ -117,7 +127,9 @@ CREATE TABLE public.public_search_dirty (
   queued_at timestamptz NOT NULL DEFAULT now(),
   -- true when queued by a write the reconcile run itself made (its own document
   -- deletes); the shadow compare does not read those as concurrent writes.
-  by_run boolean NOT NULL DEFAULT false
+  by_run boolean NOT NULL DEFAULT false,
+  -- consecutive runs in which this entity raced (source moved under the write)
+  raced_streak integer NOT NULL DEFAULT 0
 );
 CREATE INDEX public_search_dirty_entity_idx ON public.public_search_dirty (entity_id, kind);
 CREATE INDEX public_search_dirty_queued_at_idx ON public.public_search_dirty (queued_at);
@@ -183,6 +195,8 @@ DECLARE
   v_kind text;
   v_ids uuid[];
   v_id uuid;
+  v_last text;
+  v_row_id bigint;
 BEGIN
   -- Each table's fields are read only in its own branch (PL/pgSQL resolves a
   -- record field when the expression runs, whichever CASE arm is taken).
@@ -214,27 +228,28 @@ BEGIN
     IF TG_OP <> 'INSERT' THEN v_ids := COALESCE(v_ids, ARRAY[]::uuid[]) || OLD.id; END IF;
   END IF;
 
-  -- Dedupe only against a pending row this writer can share-lock. A row an open
-  -- reconcile run has claimed (FOR UPDATE, then DELETE) is skipped, so the
-  -- write is appended and the next run sees it. Never waits.
+  -- One row per (transaction, entity): never read, lock or merge into another
+  -- transaction's row (see THE QUEUE HANDOFF). Within this transaction, skip
+  -- only when the last row it queued is for the same entity and still exists.
   FOREACH v_id IN ARRAY COALESCE(v_ids, ARRAY[]::uuid[]) LOOP
     CONTINUE WHEN v_id IS NULL;
-    PERFORM 1 FROM public.public_search_dirty q
-      WHERE q.entity_id = v_id AND q.kind = v_kind
-      LIMIT 1
-      FOR KEY SHARE SKIP LOCKED;
-    IF NOT FOUND THEN
-      INSERT INTO public.public_search_dirty (kind, entity_id, by_run)
-      VALUES (v_kind, v_id, COALESCE(current_setting('issue_4943.in_search_reconcile', true), '') = 'on');
+    v_last := COALESCE(current_setting('issue_4943.search_dirty_last', true), '');
+    IF v_last <> '' AND split_part(v_last, '|', 1) = v_kind AND split_part(v_last, '|', 2) = v_id::text
+       AND EXISTS (SELECT 1 FROM public.public_search_dirty q WHERE q.id = split_part(v_last, '|', 3)::bigint) THEN
+      CONTINUE;
     END IF;
+    INSERT INTO public.public_search_dirty (kind, entity_id, by_run)
+    VALUES (v_kind, v_id, COALESCE(current_setting('issue_4943.in_search_reconcile', true), '') = 'on')
+    RETURNING id INTO v_row_id;
+    PERFORM set_config('issue_4943.search_dirty_last', v_kind || '|' || v_id::text || '|' || v_row_id::text, true);
   END LOOP;
   RETURN NULL;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.issue_4943_public_search_mark_dirty() FROM PUBLIC, anon, authenticated;
 COMMENT ON FUNCTION public.issue_4943_public_search_mark_dirty() IS
-  'Issue #4943 B5. AFTER row trigger body: appends (kind, entity_id) to public_search_dirty unless a pending row for it '
-  'can be share-locked (a row claimed by an open reconcile run is locked and never absorbs a newer write). '
+  'Issue #4943 B5. AFTER row trigger body: appends one (kind, entity_id) row per transaction and entity to '
+  'public_search_dirty; never reads, locks or merges into another transaction''s row, so no edit is absorbed by a run. '
   'TG_ARGV[0]: brand | account | event | event_child (event_id) | venue | place (venue listings on that place) | '
   'document (operator writes to public_search_documents).';
 
@@ -611,7 +626,9 @@ DECLARE
   v_samples jsonb := '[]'::jsonb;
   v_requeued int := 0;
   v_ages jsonb := '{}'::jsonb;
+  v_streaks jsonb := '{}'::jsonb;
   v_failed jsonb := '[]'::jsonb;
+  v_errored jsonb := '[]'::jsonb;
   v_raced_ids jsonb := '[]'::jsonb;
   v_raced_paths jsonb := '[]'::jsonb;
   v_entity text;
@@ -630,14 +647,10 @@ BEGIN
   -- Queue rows written by this run's own writes are marked by_run.
   PERFORM set_config('issue_4943.in_search_reconcile', 'on', true);
 
-  -- 1. Claim the queue: lock the rows no writer holds (SKIP LOCKED), delete
-  --    exactly those by id. A row a writer is still holding stays for the next
-  --    run; a write made after this claim appends its own row (see the trigger).
-  WITH claimed AS (
-    SELECT q.id FROM public.public_search_dirty q ORDER BY q.id FOR UPDATE SKIP LOCKED
-  ), taken AS (
-    DELETE FROM public.public_search_dirty d USING claimed c WHERE d.id = c.id
-    RETURNING d.kind, d.entity_id, d.queued_at
+  -- 1. Take every committed queue row (no writer ever holds a lock on one).
+  --    Rows committed after this statement's snapshot stay for the next run.
+  WITH taken AS (
+    DELETE FROM public.public_search_dirty RETURNING kind, entity_id, queued_at, raced_streak
   )
   SELECT count(*)::int,
          min(t.queued_at),
@@ -647,8 +660,11 @@ BEGIN
          COALESCE(array_agg(DISTINCT t.entity_id) FILTER (WHERE t.kind = 'venue'), ARRAY[]::uuid[]),
          COALESCE((SELECT jsonb_object_agg(a.e, a.q)
                      FROM (SELECT t2.entity_id::text AS e, min(t2.queued_at) AS q FROM taken t2 GROUP BY 1) a),
+                  '{}'::jsonb),
+         COALESCE((SELECT jsonb_object_agg(a.e, a.n)
+                     FROM (SELECT t3.entity_id::text AS e, max(t3.raced_streak) AS n FROM taken t3 GROUP BY 1) a),
                   '{}'::jsonb)
-    INTO v_queued, v_oldest, v_brands, v_accounts, v_events, v_venues, v_ages
+    INTO v_queued, v_oldest, v_brands, v_accounts, v_events, v_venues, v_ages, v_streaks
     FROM taken t;
 
   -- 2. Time-based work (Class C keeps a clock): master dates that ended and
@@ -704,7 +720,10 @@ BEGIN
     -- LIVE: write the scoped set only. Nothing queued and nothing due: no scan.
     IF cardinality(v_entities) > 0 THEN
       v_scoped := public.issue_3197_reconcile_public_search_scoped(v_entities, v_paths, true);
-      v_failed := COALESCE(v_scoped->'failed', '[]'::jsonb);
+      SELECT COALESCE(jsonb_agg(DISTINCT x->>'entityId') FILTER (WHERE x->>'entityId' IS NOT NULL), '[]'::jsonb)
+        INTO v_errored FROM jsonb_array_elements(COALESCE(v_scoped->'errors', '[]'::jsonb)) x;
+      SELECT COALESCE(jsonb_agg(DISTINCT x->>'entityId') FILTER (WHERE x->>'entityId' IS NOT NULL), '[]'::jsonb)
+        INTO v_failed FROM jsonb_array_elements(COALESCE(v_scoped->'raced', '[]'::jsonb)) x;
     ELSE
       v_scoped := public.issue_3197_reconcile_public_search_scoped(ARRAY[]::uuid[], ARRAY[]::text[], true);
     END IF;
@@ -715,10 +734,11 @@ BEGIN
     v_before := public.issue_4943_public_search_snapshot();
     v_full := public.issue_3197_reconcile_public_search();
     v_after := public.issue_4943_public_search_snapshot();
-    -- What the full reconcile could not finish: errors and raced back-offs.
+    -- What the full reconcile could not finish: errors, and raced back-offs.
     SELECT COALESCE(jsonb_agg(DISTINCT x->>'entityId') FILTER (WHERE x->>'entityId' IS NOT NULL), '[]'::jsonb)
-      INTO v_failed
-      FROM jsonb_array_elements(COALESCE(v_full->'errors', '[]'::jsonb) || COALESCE(v_full->'raced', '[]'::jsonb)) x;
+      INTO v_errored FROM jsonb_array_elements(COALESCE(v_full->'errors', '[]'::jsonb)) x;
+    SELECT COALESCE(jsonb_agg(DISTINCT x->>'entityId') FILTER (WHERE x->>'entityId' IS NOT NULL), '[]'::jsonb)
+      INTO v_failed FROM jsonb_array_elements(COALESCE(v_full->'raced', '[]'::jsonb)) x;
     SELECT COALESCE(jsonb_agg(DISTINCT x->>'entityId') FILTER (WHERE x->>'entityId' IS NOT NULL), '[]'::jsonb),
            COALESCE(jsonb_agg(DISTINCT x->>'path') FILTER (WHERE x->>'path' IS NOT NULL), '[]'::jsonb)
       INTO v_raced_ids, v_raced_paths
@@ -777,16 +797,24 @@ BEGIN
                      ELSE sh.samples || EXCLUDED.samples END;
   END IF;
 
-  -- Both modes: an entity whose reconcile errored or raced goes back on the
-  -- queue with the age it was first queued with (now, if it was not queued),
-  -- so a page that keeps failing ages past the limit and job 85 names it.
-  INSERT INTO public.public_search_dirty (kind, entity_id, queued_at)
+  -- Both modes, back on the queue: an entity whose reconcile ERRORED keeps the
+  -- age it was first queued with (now, if it was not queued), so a page that
+  -- keeps failing ages past the limit and job 85 names it. An entity that only
+  -- RACED is fresh work with its raced streak + 1: it pages only after 15
+  -- consecutive raced runs, and drops off the queue the first run it converges.
+  INSERT INTO public.public_search_dirty (kind, entity_id, queued_at, raced_streak)
   SELECT CASE WHEN EXISTS (SELECT 1 FROM public.events e WHERE e.id = f.id) THEN 'event'
               WHEN EXISTS (SELECT 1 FROM public.brands b WHERE b.id = f.id) THEN 'brand'
               WHEN EXISTS (SELECT 1 FROM public.venue_listings v WHERE v.id = f.id) THEN 'venue'
               ELSE 'event' END,
-         f.id, COALESCE((v_ages->>f.id::text)::timestamptz, v_now)
-    FROM (SELECT DISTINCT x::uuid AS id FROM jsonb_array_elements_text(v_failed) x) f;
+         f.id,
+         CASE WHEN f.errored THEN COALESCE((v_ages->>f.id::text)::timestamptz, v_now) ELSE v_now END,
+         CASE WHEN f.errored THEN 0 ELSE COALESCE((v_streaks->>f.id::text)::int, 0) + 1 END
+    FROM (SELECT x.id, bool_or(x.errored) AS errored
+            FROM (SELECT e::uuid AS id, true AS errored FROM jsonb_array_elements_text(v_errored) e
+                  UNION ALL
+                  SELECT r::uuid, false FROM jsonb_array_elements_text(v_failed) r) x
+           GROUP BY x.id) f;
   GET DIAGNOSTICS v_requeued = ROW_COUNT;
   PERFORM set_config('issue_4943.in_search_reconcile', 'off', true);
 
@@ -931,13 +959,17 @@ BEGIN
     RAISE EXCEPTION 'issue_3197_public_search_reconciler_stalled: last run %', v_state.last_dirty_run_at;
   END IF;
 
-  -- Nothing waits in the queue longer than the limit.
+  -- Nothing waits in the queue longer than the limit (age = time since the
+  -- entity was last processed successfully; an erroring page keeps its first
+  -- age), and no page has raced 15 runs in a row.
   SELECT min(q.queued_at) INTO v_oldest FROM public.public_search_dirty q;
-  IF v_oldest IS NOT NULL AND v_oldest < now() - v_age THEN
+  IF (v_oldest IS NOT NULL AND v_oldest < now() - v_age)
+     OR EXISTS (SELECT 1 FROM public.public_search_dirty q WHERE q.raced_streak >= 15) THEN
     SELECT COALESCE(jsonb_agg(x ORDER BY x->>'queuedAt'), '[]'::jsonb) INTO v_stuck
       FROM (
         SELECT jsonb_build_object(
                  'kind', q.kind, 'entityId', q.entity_id, 'queuedAt', min(q.queued_at),
+                 'racedStreak', max(q.raced_streak),
                  'path', COALESCE(
                    (SELECT CASE e.event_type WHEN 'event' THEN '/e/' WHEN 'rsvp' THEN '/e/'
                              WHEN 'trip' THEN '/t/' WHEN 'experience' THEN '/exp/' END || b.slug || '/' || e.slug
@@ -946,7 +978,7 @@ BEGIN
                       FROM public.venue_listings v JOIN public.brands b ON b.id = v.brand_id WHERE v.id = q.entity_id),
                    (SELECT '/b/' || b.slug FROM public.brands b WHERE b.id = q.entity_id))) AS x
           FROM public.public_search_dirty q
-         WHERE q.queued_at < now() - v_age
+         WHERE q.queued_at < now() - v_age OR q.raced_streak >= 15
          GROUP BY q.kind, q.entity_id
          LIMIT 50
       ) s;
