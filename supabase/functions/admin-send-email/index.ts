@@ -27,6 +27,7 @@ import {
   documentPlainText,
   fallbackPersonalization,
   legacyBodyDocument,
+  type FilterObject,
   normalizeAudience,
   normalizeAudienceFilter,
   normalizedValidEmail,
@@ -361,8 +362,8 @@ type SavedRow = {
   archived_at?: string | null;
   updated_by?: string | null;
   updated_at?: string | null;
-  definition?: { lists?: string[]; exclude_lists?: string[]; rules?: Record<string, string>[] } | null;
-  goal?: Record<string, string> | null;
+  definition?: { lists?: string[]; exclude_lists?: string[]; rules?: FilterObject[] } | null;
+  goal?: FilterObject | null;
 };
 
 export interface Expansion {
@@ -1379,19 +1380,19 @@ async function endUnreadableCopy(
 }
 
 /** #4959: the goal a stored audience campaign carries, or null. */
-export function campaignGoal(stored: unknown): Record<string, string> | null {
+export function campaignGoal(stored: unknown): FilterObject | null {
   const audience = stored as { mode?: unknown; expanded?: { goal?: unknown } } | null | undefined;
   if (audience?.mode !== "audience") return null;
   const goal = audience.expanded?.goal;
   return goal && typeof goal === "object" && !Array.isArray(goal) && Object.keys(goal).length
-    ? goal as Record<string, string>
+    ? goal as FilterObject
     : null;
 }
 
 /** #4959: which of these addresses belong to people who now match the goal. Throws when it can't tell. */
 export async function goalReachedAmong(
   supabase: ServiceClient,
-  goal: Record<string, string>,
+  goal: FilterObject,
   emails: string[],
 ): Promise<Set<string>> {
   const { data, error } = await supabase.rpc("admin_audience_resolve", {

@@ -18,7 +18,9 @@ Deno.env.set("RESEND_API_KEY", "re_test_issue_4226");
 Deno.env.set("UNSUBSCRIBE_TOKEN_SECRET", "issue-4226-unsubscribe-secret-long-enough-for-tests");
 
 const { loadDirectoryRows } = await import("./index.ts");
-const { normalizeAudience, normalizePeopleFilter, PEOPLE_FILTER_KEYS, snapshotAudience } = await import("./model.ts");
+const { normalizeAudience, normalizePeopleFilter, PEOPLE_FILTER_KEYS, PEOPLE_MULTI_KEYS, snapshotAudience } = await import(
+  "./model.ts"
+);
 const { applyDirectoryFilters, directoryRowToRecipient, requiresMarketingConsent } = await import("./audience.ts");
 
 type Call = { fn: string; args?: Record<string, unknown>; ops: Array<[string, unknown[]]> };
@@ -86,14 +88,29 @@ Deno.test("P-01 a people audience normalises to the shared filter keys only", ()
   assertThrows(() => normalizePeopleFilter({ search: "x".repeat(201) }), Error, "audience_filter_invalid:search");
 });
 
-Deno.test("P-02 the JS key list mirrors admin_people_filter_check", async () => {
+Deno.test("P-02 the JS key lists mirror admin_people_filter_check (keys, and which take several values)", async () => {
+  // #4847: the latest admin_people_filter_check (20290312104847) adds who / via / upload / card and multi values.
   const sql = await Deno.readTextFile(
-    new URL("../../migrations/20281118024226_issue_4226_people_journey.sql", import.meta.url),
+    new URL("../../migrations/20290312104847_issue_4847_people_one_screen.sql", import.meta.url),
   );
-  const list = sql.match(/ELSIF v_key NOT IN \(([^)]*)\)/);
+  const list = sql.match(/IF v_key NOT IN \(([^)]*)\)/);
   assert(list, "admin_people_filter_check lists its keys");
   const keys = [...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
   assertEquals([...PEOPLE_FILTER_KEYS].sort(), keys);
+  const multi = sql.match(/v_multi constant text\[\] := ARRAY\[([^\]]*)\]/);
+  assert(multi, "admin_people_filter_check lists its multi-value keys");
+  assertEquals([...PEOPLE_MULTI_KEYS].sort(), [...multi[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort());
+});
+
+Deno.test("P-02b a multi-value People filter keeps its arrays as People saved them; a list on a single key is refused", () => {
+  assertEquals(
+    normalizePeopleFilter({ who: ["lead", " buyer ", "lead", ""], via: ["upload"], card: "hosts:contacted", track: "all" }),
+    { who: ["lead", "buyer"], via: ["upload"], card: "hosts:contacted" },
+  );
+  assertEquals(normalizePeopleFilter({ who: [] }), {});
+  assertThrows(() => normalizePeopleFilter({ search: ["a", "b"] }), Error, "audience_filter_invalid:search");
+  assertThrows(() => normalizePeopleFilter({ who: [{ x: 1 }] }), Error, "audience_filter_invalid:who");
+  assertThrows(() => normalizePeopleFilter({ who: Array.from({ length: 61 }, (_, i) => `v${i}`) }), Error, "audience_filter_invalid:who");
 });
 
 Deno.test("P-03 a people audience reads admin_people_filter with the filter, never the legacy filters", async () => {

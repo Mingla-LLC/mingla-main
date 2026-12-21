@@ -189,6 +189,20 @@ Deno.test("T-E1 normalizeAudience accepts an audience; rejects bad ids, revision
   assertEquals(fromClient.expanded, undefined);
 });
 
+Deno.test("T-E1c a view saved from People keeps its multi-value arrays in Email's play counts and sends (#4847)", () => {
+  const view = { who: ["lead", "buyer"], via: ["upload", "form"], emails_ok: ["no"], card: ["hosts:contacted", "none"] };
+  assertEquals(
+    normalizeAudience({ mode: "audience", base: { kind: "saved", id: SAVED, revision: 2 }, rules: [view, { signed_up: "no" }] }).rules,
+    [view, { signed_up: "no" }],
+  );
+  assertEquals(normalizeAudience({ mode: "people", people: view }), { mode: "people", people: view });
+  assertThrows(
+    () => normalizeAudience({ mode: "audience", base: { kind: "saved", id: SAVED, revision: 2 }, rules: [{ signed_up: ["no"] }] }),
+    Error,
+    "audience_filter_invalid:signed_up",
+  );
+});
+
 Deno.test("T-E1b the audience-only keys mirror admin_audience_filter_check in the migration", async () => {
   const sql = await Deno.readTextFile(new URL("../../migrations/20290302004959_issue_4959_email_audiences.sql", import.meta.url));
   const list = sql.match(/WHERE key IN \(([^)]*)\) LOOP/);

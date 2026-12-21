@@ -14,6 +14,7 @@ import {
   HOST_STEP_LABELS,
   PEOPLE_FILTER_KEYS,
   TRACK_LABELS,
+  cleanFilter,
   optionLabel,
   peopleAudience,
 } from "./peopleFilter.js";
@@ -59,8 +60,9 @@ export const AUDIENCE_FIELD_LABELS = Object.freeze({
   beta: "Beta tester",
 });
 
-/** The plain words for one value. */
+/** The plain words for one value (a multi-value chip: each value's words, joined). */
 export function audienceValueLabel(key, value, names = {}) {
+  if (Array.isArray(value)) return value.map((v) => audienceValueLabel(key, v, names)).join(", ");
   const text = value === null || value === undefined ? "" : String(value);
   switch (key) {
     case "signed_up":
@@ -93,10 +95,13 @@ export function chipFor(key, value, { as = "rule", names = {} } = {}) {
 
 /** A filter object's keys that narrow (no empty, "all" or unknown keys). */
 export function cleanAudienceFilter(filter) {
-  const out = {};
+  // The People keys clean exactly as People does (cleanFilter): a multi-value key keeps its array, the shape
+  // admin_people_filter_check accepts, so a view saved from People opens and saves unchanged here. The five
+  // audience-only keys take one value.
+  const out = { ...cleanFilter(filter) };
   if (!filter || typeof filter !== "object") return out;
-  for (const key of AUDIENCE_FILTER_KEYS) {
-    const raw = filter[key];
+  for (const key of AUDIENCE_ONLY_KEYS) {
+    const raw = Array.isArray(filter[key]) ? filter[key][0] : filter[key];
     if (raw === null || raw === undefined) continue;
     const value = String(raw).trim();
     if (!value || value === "all") continue;

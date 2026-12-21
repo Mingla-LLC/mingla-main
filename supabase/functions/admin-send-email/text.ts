@@ -40,6 +40,7 @@ import {
   type AudienceDefinition,
   campaignState,
   type ExpandedAudience,
+  type FilterObject,
   normalizeAudience,
   normalizedValidEmail,
   subjectSearchPattern,
@@ -90,8 +91,8 @@ export interface TextDeps {
   assertCountConfirmed: (audience: AudienceDefinition, willReceive: number, confirmed: unknown) => void;
   isAdminCaller: (userClient: Db) => Promise<boolean>;
   createEmailCampaign: (raw: Record<string, unknown>) => Promise<{ id: string; will_receive?: number; status?: string }>;
-  goalReachedAmong: (db: Db, goal: Record<string, string>, emails: string[]) => Promise<Set<string>>;
-  campaignGoal: (stored: unknown) => Record<string, string> | null;
+  goalReachedAmong: (db: Db, goal: FilterObject, emails: string[]) => Promise<Set<string>>;
+  campaignGoal: (stored: unknown) => FilterObject | null;
   scheduleBackground: (promise: Promise<unknown>) => void;
   /** Tests inject these; production uses the real ones. */
   send?: (input: SmsSendInput) => Promise<SmsAdapterResult>;
