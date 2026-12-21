@@ -797,7 +797,7 @@
     },
     {
       "jobname": "issue_4912_explorer_save_nudge",
-      "schedule": "20 * * * *",
+      "schedule": "*/10 * * * *",
       "active": true,
       "class": "C",
       "money": false,

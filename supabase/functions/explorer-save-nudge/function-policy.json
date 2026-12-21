@@ -3,7 +3,7 @@
   "kind": "edge-function-policy",
   "name": "explorer-save-nudge",
   "verify_jwt": true,
-  "gateway_reason": "Service-role-only nudge sender (#4912): pg_cron posts hourly with the vault service_role_key and the bearer is compared to SUPABASE_SERVICE_ROLE_KEY in code. Sends nothing while the explorer_save_nudge flag is off, except to the test accounts listed in Admin.",
+  "gateway_reason": "Service-role-only nudge sender (#4912): pg_cron posts every 10 minutes with the vault service_role_key and the bearer is compared to SUPABASE_SERVICE_ROLE_KEY in code. Sends nothing while the explorer_save_nudge flag is off, except to the test accounts listed in Admin.",
   "env": {
     "migration_fallback_top_level": [],
     "optional_top_level": [

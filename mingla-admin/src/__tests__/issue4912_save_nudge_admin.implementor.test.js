@@ -20,8 +20,10 @@
 //         no-everyone-else warnings; test accounts listed, or the empty words
 //   SN-6  the service: the right functions and arguments, a refusal or an
 //         empty answer is thrown, and every refusal has words
-//   SN-7  the page itself: one read; a save or a test-account change reads
-//         again; a form is rebuilt when its copy is saved again
+//   SN-7  what Save, Add and Remove do: the typed boxes are sent, a refused
+//         draft is not, a server refusal shows its reason and never "Saved",
+//         each write names its own city and message, and the page is read
+//         again after a write the server took
 //
 // Run: node --test src/__tests__/issue4912_save_nudge_admin.implementor.test.js (from mingla-admin).
 import { before, describe, it } from "node:test";
@@ -243,6 +245,8 @@ describe("#4912 SN-5 the page's states", () => {
     assert.deepEqual(M.warnings(DATA), []);
     assert.deepEqual(M.warnings({ ...DATA, copy: [] }), [M.PAGE_COPY.noCopy]);
     assert.deepEqual(M.warnings({ ...DATA, copy: [COPY("c1", 24, "x")] }), [M.PAGE_COPY.noDefault]);
+    assert.deepEqual(M.warnings({ ...DATA, copy: [COPY("c1", 24, "x"), COPY("c1", 72, "y")] }), [M.PAGE_COPY.noDefault],
+      "a city with both messages is not the copy for everyone else");
     assert.deepEqual(M.warnings({ ...DATA, copy: [COPY(null, 24, "x")] }), [M.PAGE_COPY.noDefault], "one of the two messages is missing");
     const html = h.view({ state: ready({ ...DATA, copy: [] }) });
     assert.equal((html.match(/data-nudge-warning/g) || []).length, 1);
@@ -314,19 +318,64 @@ describe("#4912 SN-6 the service", () => {
   });
 });
 
-describe("#4912 SN-7 the page itself", () => {
-  const src = () => readSrc("pages/ExplorerSaveNudgePage.jsx");
-  it("reads once, and reads again after a save or a test-account change", () => {
-    const s = src();
-    assert.match(s, /const load = useCallback\(\(\) => fetchExplorerSaveNudge\(\), \[\]\);/);
-    assert.match(s, /await saveExplorerSaveNudgeCopy\(cityId, step, draft\);\n\s+retry\(\);/);
-    assert.match(s, /await setExplorerSaveNudgeTestAccount\(email, on\);\n\s+retry\(\);/);
-    assert.match(s, /<NudgeView state=\{state\} onSaveCopy=\{saveCopy\} onSetTestAccount=\{setTestAccount\} \/>/);
+describe("#4912 SN-7 what Save, Add and Remove do", () => {
+  const words = (e) => `WORDS:${e?.message}`;
+  const full = { pushTitle: "a", pushBody: "b", emailSubject: "c", emailBody: "d" };
+  it("Save sends the boxes as typed and says Saved; four empty boxes say Removed", async () => {
+    const sent = [];
+    const typed = { ...full, emailBody: "typed just now" };
+    assert.deepEqual(await M.submitDraft(typed, async (d) => { sent.push(d); }, words), { kind: "saved", words: "Saved." });
+    assert.deepEqual(sent, [typed], "the typed boxes, not the saved copy");
+    assert.deepEqual(await M.submitDraft(M.draftFor(null), async (d) => { sent.push(d); }, words), { kind: "saved", words: "Removed." });
+    assert.equal(sent.length, 2);
   });
-  it("a form saves its own city and message, and is rebuilt when its copy is saved again", () => {
-    const s = src();
+  it("a refused draft never reaches the server", async () => {
+    let called = 0;
+    const r = await M.submitDraft({ ...full, pushTitle: "" }, async () => { called += 1; }, words);
+    assert.equal(r.kind, "error");
+    assert.match(r.words, /Fill in all four boxes/);
+    const long = await M.submitDraft({ ...full, pushBody: "x".repeat(181) }, async () => { called += 1; }, words);
+    assert.equal(long.words, "Push text is 1 character over 180.");
+    assert.equal(called, 0);
+  });
+  it("a save the server refused shows why, never Saved", async () => {
+    const r = await M.submitDraft(full, async () => { throw new Error("copy_too_long"); }, words);
+    assert.deepEqual(r, { kind: "error", words: "WORDS:copy_too_long" });
+  });
+  it("Add and Remove send the trimmed email with the right switch", async () => {
+    const sent = [];
+    const onSet = async (email, on) => { sent.push([email, on]); };
+    assert.deepEqual(await M.changeTestAccount("  a@b.co ", true, onSet, words), { kind: "saved", words: "Added." });
+    assert.deepEqual(await M.changeTestAccount("a@b.co", false, onSet, words), { kind: "saved", words: "Removed." });
+    assert.deepEqual(sent, [["a@b.co", true], ["a@b.co", false]]);
+    assert.equal((await M.changeTestAccount("   ", true, onSet, words)).kind, "error");
+    assert.equal(sent.length, 2, "an empty email is not sent");
+    assert.deepEqual(await M.changeTestAccount("x@y.z", true, async () => { throw new Error("no_account"); }, words),
+      { kind: "error", words: "WORDS:no_account" });
+  });
+  it("each write goes to its own city and message, then the page is read again; a refusal does not re-read", async () => {
+    const log = [];
+    const a = M.pageActions({
+      saveCopy: async (...args) => { log.push(["copy", ...args]); },
+      setTestAccount: async (...args) => { log.push(["test", ...args]); },
+      retry: () => { log.push(["retry"]); },
+    });
+    await a.onSaveCopy("c1", 72, full);
+    await a.onSetTestAccount("a@b.co", true);
+    assert.deepEqual(log, [["copy", "c1", 72, full], ["retry"], ["test", "a@b.co", true], ["retry"]]);
+    const bad = M.pageActions({ saveCopy: async () => { throw new Error("x"); }, setTestAccount: async () => { throw new Error("y"); }, retry: () => { log.push(["retry"]); } });
+    await assert.rejects(bad.onSaveCopy(null, 24, full));
+    await assert.rejects(bad.onSetTestAccount("a@b.co", false));
+    assert.equal(log.length, 4, "nothing was re-read after a refusal");
+  });
+  it("the page is wired to those: one read, the real service calls, each form its own city and message", () => {
+    const s = readSrc("pages/ExplorerSaveNudgePage.jsx");
+    assert.match(s, /const load = useCallback\(\(\) => fetchExplorerSaveNudge\(\), \[\]\);/);
+    assert.match(s, /pageActions\(\{ saveCopy: saveExplorerSaveNudgeCopy, setTestAccount: setExplorerSaveNudgeTestAccount, retry \}\)/);
+    assert.match(s, /setStatus\(await submitDraft\(draft, onSave, explorerSaveNudgeErrorWords\)\);/);
+    assert.match(s, /await changeTestAccount\(address, on, onSet, explorerSaveNudgeErrorWords\)/);
     assert.match(s, /onSave=\{\(draft\) => onSaveCopy\(g\.cityId, s\.step, draft\)\}/);
-    assert.match(s, /key=\{`\$\{g\.key\}:\$\{s\.step\}:\$\{s\.copy\?\.updatedAt \|\| "none"\}`\}/);
-    assert.match(s, /if \(!check\.ok\) \{ setStatus\(\{ kind: "error", words: check\.error \}\); return; \}/, "a refused draft never reaches the server");
+    assert.match(s, /onClick=\{\(\) => run\(t\.email, false\)\}/);
+    assert.match(s, /run\(email, true\)/);
   });
 });

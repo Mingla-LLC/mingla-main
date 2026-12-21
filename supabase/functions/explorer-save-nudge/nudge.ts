@@ -1,19 +1,21 @@
 // #4912 bundle C — explorer-save-nudge: the logic, effect-free apart from injected deps.
 //
-// Every hour (pg_cron, service bearer only) it claims the explorers who are due a nudge
+// Every 10 minutes (pg_cron, service bearer only) it claims the explorers who are due a nudge
 // (explorer_save_nudge_claim_due decides who: signed up 24 or 72 hours ago, daytime where they
 // are, nothing saved, copy exists, switch on or a test account) and, for each one, in order:
 //   1. reads again that the nudge is still right to send (the switch, the account, no save);
 //   2. when push is allowed: writes the inbox row, then sends ONE push. Accepted: done.
 //      OneSignal says the person has no push subscription: go to step 3. Any other answer
-//      never becomes an email: it is tried again next hour, or closed as failed when the
-//      request itself is wrong. An unknown outcome also bars the row from email for good,
-//      so one step never produces two messages;
+//      never becomes an email: it is tried again 30 minutes later, or closed as failed when
+//      the request itself is wrong. An unknown outcome also bars the row from email for good;
 //   3. email, only when push is switched off or there is no subscription, and only when the
-//      address may be emailed: the copy in the Mingla frame, one button, one-click unsubscribe;
+//      address may be emailed: the copy in the Mingla frame, one button, one-click unsubscribe.
+//      Before the email is tried the row is barred from push for good. So one step never
+//      produces two messages, whichever way a send's outcome is lost;
 //   4. neither possible: closed as skipped (no_channel).
-// A run stops claiming work after 20 seconds and hands the rest back for the next hour, so the
-// job answers inside pg_net's 30 second limit.
+// A run stops starting work after 20 seconds and hands the rest back for the next run, so the
+// job answers inside pg_net's 30 second limit. A run in which people were claimed, nobody was
+// reached and something failed answers 502, so the scheduled-job health read shows it.
 
 import { escapeHtml } from "../_shared/email/escape.ts";
 import { renderHeadline, renderPrimaryButton, renderShell } from "../_shared/email/shell.ts";
@@ -51,6 +53,8 @@ export interface NudgeDeps {
     channel: "push" | "email" | null,
     reason: string | null,
   ): Promise<void>;
+  /** Bars the claimed row from push for good. False when the row is no longer claimed. */
+  emailOnly(userId: string, step: NudgeStep): Promise<boolean>;
   /** The in-app inbox row (notify-dispatch, push skipped). ok = the call was answered. */
   writeInbox(input: InboxInput): Promise<{ ok: boolean; notificationId: string | null }>;
   sendPush(input: PushInput): Promise<PushResult>;
@@ -88,6 +92,7 @@ export interface EmailInput {
   html: string;
   text: string;
   unsubscribeUrl: string;
+  oneClickUrl: string;
   idempotencyKey: string;
 }
 
@@ -98,9 +103,14 @@ export const RUN_BUDGET_MS = 20_000;
 // Mingla's own marketing email goes from the campaigns domain (#4419, as admin-send-email).
 export const NUDGE_FROM = "Mingla <hello@campaigns.usemingla.com>";
 export const NUDGE_REPLY_TO = "noreply@usemingla.com";
-// The no-brand unsubscribe token: the sentinel admin-send-email signs with, global scope.
-export const NUDGE_UNSUBSCRIBE_BRAND_ID = "00000000-0000-4000-8000-372000000002";
-export const UNSUBSCRIBE_LINK_ORIGIN = "https://usemingla.com/unsubscribe";
+// Mingla's own (no brand) unsubscribe, the one form follow-ups use (#4452): the link opens
+// usemingla.com/unsubscribe, the mail client's one-click posts to the API route, and both end in
+// self-serve-unsubscribe, which stops all Mingla marketing email to the address. A token with no
+// brand must carry a `form:` campaign id (marketingTokens.ts); this one names the nudge.
+export const SITE = "https://usemingla.com";
+export function unsubscribeCampaignId(step: NudgeStep): string {
+  return `form:explorer-save-nudge-${step}`;
+}
 export const FOOTER_ADDRESS = "700 Corporate Center Dr, Raleigh, NC 27607, USA"; // as followByEmailBodies.ts
 export const SUPPORT_EMAIL = "support@usemingla.com";
 const NINETY_DAYS_S = 90 * 24 * 60 * 60;
@@ -126,7 +136,8 @@ export async function pushIdempotencyKey(
 ): Promise<string> {
   const h = await sha256Hex(inboxKey(row));
   const variant = ((parseInt(h[16], 16) & 0x3) | 0x8).toString(16);
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  // Labelled version 4, like the database UUIDs every other caller passes.
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 /** The unsubscribe token's expiry: fixed per person and step, so a retried email is byte-identical. */
@@ -140,10 +151,12 @@ export interface BuiltNudgeEmail {
   html: string;
   text: string;
   unsubscribeUrl: string;
+  oneClickUrl: string;
 }
 
 export function buildNudgeEmail(row: NudgeRow, unsubscribeToken: string): BuiltNudgeEmail {
-  const unsubscribeUrl = `${UNSUBSCRIBE_LINK_ORIGIN}/${unsubscribeToken}?scope=global`;
+  const unsubscribeUrl = `${SITE}/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`;
+  const oneClickUrl = `${SITE}/api/unsubscribe/one-click?token=${encodeURIComponent(unsubscribeToken)}`;
   const paragraphs = row.emailBody.replace(/\r\n?/g, "\n").split(/\n{2,}/)
     .map((p) => p.trim()).filter((p) => p.length > 0);
   const bodyHtml = [
@@ -167,7 +180,7 @@ export function buildNudgeEmail(row: NudgeRow, unsubscribeToken: string): BuiltN
     `${APP_CTA_LABEL}: ${MINGLA_APP_LINK_URL}`,
     `Unsubscribe: ${unsubscribeUrl}`,
   ].join("\n\n");
-  return { subject: row.emailSubject, html, text, unsubscribeUrl };
+  return { subject: row.emailSubject, html, text, unsubscribeUrl, oneClickUrl };
 }
 
 export interface NudgeCounts {
@@ -179,18 +192,30 @@ export interface NudgeCounts {
   failed: number;
 }
 
+/** An email answer that will be the same however often it is tried (a bad address, a refused key). */
+export function emailRefusedForGood(status: number | undefined): boolean {
+  return status !== undefined && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-type Outcome = "push" | "email" | "skipped" | "retried" | "failed";
+/** `trouble` marks an outcome that came from something going wrong, not from a rule. */
+interface Outcome {
+  kind: "push" | "email" | "skipped" | "retried" | "failed";
+  trouble?: boolean;
+}
 
 async function sendEmailLeg(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
   if (!row.emailAllowed || !row.email) {
     await deps.mark(row.userId, row.step, "skipped", null, "no_channel");
-    return "skipped";
+    return { kind: "skipped" };
   }
-  const token = await deps.signUnsubscribe(row.email, `explorer-save-nudge:${row.step}`, unsubscribeExp(row));
+  // From here this step is email only: if this run dies or the answer is lost, a later run
+  // must not add a push to an email that may have arrived.
+  if (!(await deps.emailOnly(row.userId, row.step))) return { kind: "skipped" };
+  const token = await deps.signUnsubscribe(row.email, unsubscribeCampaignId(row.step), unsubscribeExp(row));
   const email = buildNudgeEmail(row, token);
   const result = await deps.sendEmail({
     to: row.email,
@@ -200,22 +225,30 @@ async function sendEmailLeg(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
     html: email.html,
     text: email.text,
     unsubscribeUrl: email.unsubscribeUrl,
+    oneClickUrl: email.oneClickUrl,
     idempotencyKey: `explorer-save-nudge-${row.step}-${row.userId}`,
   });
   // 409: the provider already holds a send under this key (an earlier run that died before
   // recording it). The person has the email; sending again is what the key prevents.
   if (result.ok || result.status === 409) {
     await deps.mark(row.userId, row.step, "sent", "email", result.ok ? null : "already_accepted");
-    return "email";
+    return { kind: "email" };
+  }
+  if (emailRefusedForGood(result.status)) {
+    deps.log(`[explorer-save-nudge] email_refused ${result.error}`);
+    await deps.mark(row.userId, row.step, "failed", null, `email_${result.error}`);
+    return { kind: "failed", trouble: true };
   }
   await deps.mark(row.userId, row.step, "retry", null, `email_${result.error}`);
-  return "retried";
+  return { kind: "retried", trouble: true };
 }
 
 export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
   if (!(await deps.stillDue(row.userId, row.step))) {
-    await deps.mark(row.userId, row.step, "skipped", null, "not_due");
-    return "skipped";
+    // Saved, switched off or gone since the claim. Handed back, not closed: the claim closes
+    // it as saved or as past its window, and takes it again if the switch comes back on.
+    await deps.mark(row.userId, row.step, "retry", null, "not_due");
+    return { kind: "skipped" };
   }
   if (!row.pushAllowed) return await sendEmailLeg(row, deps);
 
@@ -232,7 +265,7 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
   });
   if (!inbox.ok) {
     await deps.mark(row.userId, row.step, "retry", null, "inbox_failed");
-    return "retried";
+    return { kind: "retried", trouble: true };
   }
   const push = await deps.sendPush({
     userId: row.userId,
@@ -252,19 +285,19 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
         deps.log("[explorer-save-nudge] push_sent_flag_failed");
       }
     }
-    return "push";
+    return { kind: "push" };
   }
   if (push.code === "provider_no_valid_subscription") return await sendEmailLeg(row, deps);
   if (PUSH_TERMINAL_CODES.has(push.code)) {
     deps.log(`[explorer-save-nudge] push_refused ${push.code}`);
     await deps.mark(row.userId, row.step, "failed", null, `push_${push.code}`);
-    return "failed";
+    return { kind: "failed", trouble: true };
   }
   // "push_outcome_unknown" is the reason the database reads to bar this row from email.
   const reason = push.code === "provider_outcome_unknown" ? "push_outcome_unknown" : `push_${push.code}`;
-  if (push.code !== "provider_rate_limited") deps.log(`[explorer-save-nudge] push_not_sent ${push.code}`);
+  deps.log(`[explorer-save-nudge] push_not_sent ${push.code}`);
   await deps.mark(row.userId, row.step, "retry", null, reason);
-  return "retried";
+  return { kind: "retried", trouble: true };
 }
 
 export async function runNudge(req: Request, deps: NudgeDeps): Promise<Response> {
@@ -277,6 +310,7 @@ export async function runNudge(req: Request, deps: NudgeDeps): Promise<Response>
   }
   const started = deps.now().getTime();
   const counts: NudgeCounts = { claimed: 0, push: 0, email: 0, skipped: 0, retried: 0, failed: 0 };
+  let trouble = 0;
   const due = await deps.claimDue(BATCH_LIMIT);
   counts.claimed = due.length;
   for (const row of due) {
@@ -287,16 +321,21 @@ export async function runNudge(req: Request, deps: NudgeDeps): Promise<Response>
         continue;
       }
       const outcome = await processRow(row, deps);
-      if (outcome === "push") counts.push += 1;
-      else if (outcome === "email") counts.email += 1;
-      else if (outcome === "skipped") counts.skipped += 1;
-      else if (outcome === "retried") counts.retried += 1;
+      if (outcome.kind === "push") counts.push += 1;
+      else if (outcome.kind === "email") counts.email += 1;
+      else if (outcome.kind === "skipped") counts.skipped += 1;
+      else if (outcome.kind === "retried") counts.retried += 1;
       else counts.failed += 1;
+      if (outcome.trouble) trouble += 1;
     } catch (error) {
-      // The row stays claimed; the next run after 30 minutes takes it again.
+      // The row stays claimed; a run 30 minutes on takes it again.
       counts.retried += 1;
+      trouble += 1;
       deps.log(`[explorer-save-nudge] row_failed ${error instanceof Error ? error.message : "error"}`);
     }
   }
-  return json({ ok: true, ...counts });
+  if (counts.claimed > 0) deps.log(`[explorer-save-nudge] run ${JSON.stringify(counts)}`);
+  // Things went wrong and nobody was reached: say so, so the job's health read is not green.
+  const ok = !(trouble > 0 && counts.push + counts.email === 0);
+  return json({ ok, ...counts }, ok ? 200 : 502);
 }

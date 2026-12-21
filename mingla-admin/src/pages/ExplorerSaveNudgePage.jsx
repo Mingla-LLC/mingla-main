@@ -4,7 +4,7 @@
 // are listed. It also shows whether the messages are switched on (the switch
 // itself is in Feature flags) and what went out in the last 30 days.
 // Staff only: the page default (lib/access.js) and is_admin_user on the server.
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Button } from "../components/ui/Button";
 import { Input, Textarea } from "../components/ui/Input";
@@ -12,7 +12,8 @@ import { LoadError } from "../components/ui/LoadError";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useServerRead } from "../hooks/useServerRead";
 import {
-  COUNT_COLUMNS, FIELDS, PAGE_COPY, charCount, checkDraft, copyGroups, countRows, draftFor, isDirty, savedWords, testAccounts, warnings,
+  COUNT_COLUMNS, FIELDS, PAGE_COPY, changeTestAccount, charCount, checkDraft, copyGroups, countRows, draftFor, isDirty, pageActions,
+  savedWords, submitDraft, testAccounts, warnings,
 } from "../lib/explorerSaveNudgeModel";
 import {
   explorerSaveNudgeErrorWords, fetchExplorerSaveNudge, saveExplorerSaveNudgeCopy, setExplorerSaveNudgeTestAccount,
@@ -55,14 +56,9 @@ export function CopyForm({ groupName, step, onSave, initialDraft }) {
   const dirty = isDirty(draft, step.copy);
   const submit = async (e) => {
     e.preventDefault();
-    if (!check.ok) { setStatus({ kind: "error", words: check.error }); return; }
+    if (status.kind === "saving") return;
     setStatus({ kind: "saving", words: "" });
-    try {
-      await onSave(draft);
-      setStatus({ kind: "saved", words: check.clear ? "Removed." : "Saved." });
-    } catch (error) {
-      setStatus({ kind: "error", words: explorerSaveNudgeErrorWords(error) });
-    }
+    setStatus(await submitDraft(draft, onSave, explorerSaveNudgeErrorWords));
   };
   return (
     <form onSubmit={submit} data-nudge-copy-form={step.step} className="flex flex-col gap-3 border-t border-[var(--a-line)] px-4 py-4 first:border-t-0">
@@ -106,14 +102,11 @@ export function TestAccounts({ data, onSet }) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState({ kind: "idle", words: "" });
   const run = async (address, on) => {
+    if (status.kind === "saving") return;
     setStatus({ kind: "saving", words: "" });
-    try {
-      await onSet(address, on);
-      setStatus({ kind: "saved", words: on ? "Added." : "Removed." });
-      if (on) setEmail("");
-    } catch (error) {
-      setStatus({ kind: "error", words: explorerSaveNudgeErrorWords(error) });
-    }
+    const result = await changeTestAccount(address, on, onSet, explorerSaveNudgeErrorWords);
+    setStatus(result);
+    if (on && result.kind === "saved") setEmail("");
   };
   return (
     <div className="flex flex-col gap-3 px-4 py-4" data-nudge-test-accounts="">
@@ -132,7 +125,7 @@ export function TestAccounts({ data, onSet }) {
           ))}
         </ul>
       )}
-      <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (email.trim()) run(email.trim(), true); }}>
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); run(email, true); }}>
         <div className="w-72 max-w-full">
           <Input label="Add by account email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
@@ -221,18 +214,14 @@ export function ExplorerSaveNudgePage() {
   const load = useCallback(() => fetchExplorerSaveNudge(), []);
   const state = useServerRead(load);
   const { retry } = state;
-  const saveCopy = useCallback(async (cityId, step, draft) => {
-    await saveExplorerSaveNudgeCopy(cityId, step, draft);
-    retry();
-  }, [retry]);
-  const setTestAccount = useCallback(async (email, on) => {
-    await setExplorerSaveNudgeTestAccount(email, on);
-    retry();
-  }, [retry]);
+  const actions = useMemo(
+    () => pageActions({ saveCopy: saveExplorerSaveNudgeCopy, setTestAccount: setExplorerSaveNudgeTestAccount, retry }),
+    [retry],
+  );
   return (
     <div className="flex flex-col gap-6" data-explorer-save-nudge-page="">
       <PageHeader title={PAGE_COPY.title} description={PAGE_COPY.description} />
-      <NudgeView state={state} onSaveCopy={saveCopy} onSetTestAccount={setTestAccount} />
+      <NudgeView state={state} onSaveCopy={actions.onSaveCopy} onSetTestAccount={actions.onSetTestAccount} />
     </div>
   );
 }

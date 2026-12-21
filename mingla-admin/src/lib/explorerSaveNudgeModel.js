@@ -29,10 +29,11 @@ export const PAGE_COPY = {
   copyTitle: "Copy",
   copyHint: "A city with no copy of its own uses the copy for everyone else. Clear all four boxes to remove a message.",
   testTitle: "Test accounts",
-  testHint: "These accounts get the messages even while it is switched off, 24 and 72 hours after they signed up. Up to 20.",
+  testHint:
+    "These accounts get the messages even while it is switched off. Use a new account: only one that signed up in the last four days and has saved nothing gets them, about 24 and 72 hours after it signed up. Up to 20.",
   testEmpty: "No test accounts.",
   notes: [
-    "Sent between 09:00 and 21:00 where the person is. A message due at night goes out in the morning.",
+    "Sent between 09:00 and 19:00 where the person is. A message due later goes out the next morning.",
     "Email is used only when push is switched off in the app, or the phone has no push subscription.",
     "A save, an \"I'm going\", a ticket or a booking stops both messages.",
     "The second message goes out even if the first could not be sent, so it should not refer to the first.",
@@ -148,4 +149,49 @@ export function savedWords(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return `${d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
+}
+
+/**
+ * What Save does: checks the boxes, saves, and answers the line to show under
+ * the form, { kind: "saved" | "error", words }. A refused draft never reaches
+ * `onSave`; a failed save shows the server's reason, never "Saved.".
+ */
+export async function submitDraft(draft, onSave, errorWords) {
+  const check = checkDraft(draft);
+  if (!check.ok) return { kind: "error", words: check.error };
+  try {
+    await onSave(draft);
+    return { kind: "saved", words: check.clear ? "Removed." : "Saved." };
+  } catch (error) {
+    return { kind: "error", words: errorWords(error) };
+  }
+}
+
+/** Adds (on) or removes a test account by its email; answers the line to show. */
+export async function changeTestAccount(email, on, onSet, errorWords) {
+  const address = String(email ?? "").trim();
+  if (!address) return { kind: "error", words: "Type the account's email first." };
+  try {
+    await onSet(address, Boolean(on));
+    return { kind: "saved", words: on ? "Added." : "Removed." };
+  } catch (error) {
+    return { kind: "error", words: errorWords(error) };
+  }
+}
+
+/**
+ * The page's two writes. Each reads the page again once the server has taken
+ * it, and not when it refused.
+ */
+export function pageActions({ saveCopy, setTestAccount, retry }) {
+  return {
+    onSaveCopy: async (cityId, step, draft) => {
+      await saveCopy(cityId, step, draft);
+      retry();
+    },
+    onSetTestAccount: async (email, on) => {
+      await setTestAccount(email, on);
+      retry();
+    },
+  };
 }

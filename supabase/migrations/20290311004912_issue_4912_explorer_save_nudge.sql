@@ -25,10 +25,12 @@
 --     is ever picked, which bounds the first switch-on and a missed run;
 --   * the last onboarding step was at least 6 hours ago, so nobody is told
 --     "you haven't saved" minutes after reaching the deck;
---   * it is 09:00 to 21:00 where they are. Explorer never writes
+--   * it is 09:00 to 19:00 where they are. Explorer never writes
 --     profiles.timezone, so the hour comes from that zone when it is set and
 --     valid, else from the longitude of the person's point (15 degrees an
---     hour), else from America/New_York (the push sender's own default);
+--     hour), else from America/New_York (the push sender's own default).
+--     Longitude gives sun time, which can run two hours behind the clock, so
+--     the window ends at 19:00 to stay clear of 22:00 everywhere;
 --   * nothing saved: no saved_card row, no board save they completed, no
 --     first commitment (person_journey.activated_at), and no earlier save that
 --     was later removed (user_activity 'saved_card', engagement_metrics
@@ -37,11 +39,17 @@
 --   * no earlier record for that person and step, or one still to retry.
 --
 -- The record (explorer_save_nudge_sends, one row per person and step):
---   claimed -> sent | skipped | failed | retry. A retry or a claim abandoned
---   for 30 minutes is picked up again while the window is open. When the
+--   claimed -> sent | skipped | failed | retry. A retry, or a claim abandoned,
+--   is picked up again 30 minutes later while the window is open. When the
 --   window closes it becomes failed (window_passed); when the person saves it
---   becomes skipped (saved). After a push whose outcome is unknown the row is
---   barred from email (no_email), so one step never produces two messages.
+--   becomes skipped (saved). A finished row (sent, skipped, failed) never
+--   changes again. One step never produces two messages: after a push whose
+--   outcome is unknown the row is barred from email (no_email), and once an
+--   email is about to be tried the row is barred from push (no_push).
+--   The people closest to the end of their window are claimed first.
+--
+-- Apply this after the pull request is merged, so the sender is deployed
+-- before the job first calls it.
 --
 -- Rollback (in this order): cron.unschedule('issue_4912_explorer_save_nudge');
 -- DELETE FROM public.ops_cron_registry WHERE jobname = 'issue_4912_explorer_save_nudge';
@@ -92,6 +100,7 @@ CREATE TABLE IF NOT EXISTS public.explorer_save_nudge_sends (
   city_id     uuid REFERENCES public.seeding_cities(id) ON DELETE SET NULL,
   attempts    integer NOT NULL DEFAULT 0,
   no_email    boolean NOT NULL DEFAULT false,
+  no_push     boolean NOT NULL DEFAULT false,
   claimed_at  timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz,
   PRIMARY KEY (user_id, step),
@@ -116,7 +125,7 @@ COMMENT ON TABLE public.explorer_save_nudge_test_accounts IS
 ALTER TABLE public.explorer_save_nudge_test_accounts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.explorer_save_nudge_test_accounts FROM PUBLIC, anon, authenticated;
 
--- The claim reads sign-ups of the last four days, every hour.
+-- The claim reads sign-ups of the last four days on every run.
 CREATE INDEX IF NOT EXISTS profiles_created_at_issue_4912_idx ON public.profiles (created_at);
 
 --------------------------------------------------------------------------------
@@ -152,8 +161,14 @@ LANGUAGE plpgsql STABLE
 SET search_path = public, pg_temp
 AS $fn$
 BEGIN
-  IF p_timezone IS NOT NULL AND EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names n WHERE n.name = p_timezone) THEN
-    RETURN extract(hour FROM p_at AT TIME ZONE p_timezone)::integer;
+  -- The conversion itself says whether the zone is real. (Looking the name up
+  -- in pg_timezone_names costs tens of milliseconds a person.)
+  IF p_timezone IS NOT NULL AND p_timezone ~ '^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$' THEN
+    BEGIN
+      RETURN extract(hour FROM p_at AT TIME ZONE p_timezone)::integer;
+    EXCEPTION WHEN invalid_parameter_value THEN
+      NULL;  -- not a zone: fall through
+    END;
   END IF;
   IF p_lng IS NOT NULL AND p_lng BETWEEN -180 AND 180 THEN
     RETURN extract(hour FROM (p_at AT TIME ZONE 'UTC') + make_interval(mins => round(p_lng * 4)::integer))::integer;
@@ -162,7 +177,7 @@ BEGIN
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, double precision) IS
-  'Issue #4912: the hour (0-23) where a person is at p_at: their profile time zone when valid, else solar time from their longitude, else America/New_York.';
+  'Issue #4912: the hour (0-23) where a person is at p_at: their profile time zone when it is a real Area/City zone, else sun time from their longitude, else America/New_York.';
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, double precision) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, double precision) TO service_role;
 
@@ -231,13 +246,12 @@ BEGIN
   ), due AS (
     SELECT b.*, public.explorer_live_city_for_point(b.lat, b.lng) AS city_id
       FROM base b
-     WHERE public.explorer_save_nudge_local_hour(v_now, b.timezone, b.lng) BETWEEN 9 AND 20
+     WHERE public.explorer_save_nudge_local_hour(v_now, b.timezone, b.lng) BETWEEN 9 AND 18
        AND NOT public.explorer_save_nudge_has_saved(b.user_id)
        AND NOT EXISTS (
          SELECT 1 FROM public.explorer_save_nudge_sends s
           WHERE s.user_id = b.user_id AND s.step = b.step
-            AND NOT (s.state = 'retry'
-                     OR (s.state = 'claimed' AND s.claimed_at < v_now - interval '30 minutes')))
+            AND NOT (s.state IN ('claimed', 'retry') AND s.claimed_at < v_now - interval '30 minutes'))
   ), worded AS (
     SELECT d.*, c.push_title, c.push_body, c.email_subject, c.email_body
       FROM due d
@@ -248,7 +262,9 @@ BEGIN
          ORDER BY (k.city_id IS NULL)
          LIMIT 1
       ) c
-     ORDER BY d.created_at, d.user_id
+     -- Whoever's window closes first goes first, so a backlog at one step
+     -- cannot starve the other.
+     ORDER BY d.created_at + make_interval(hours => d.step + 24), d.user_id
      LIMIT v_limit
   ), claimed AS (
     INSERT INTO public.explorer_save_nudge_sends AS s (user_id, step, state, city_id, attempts, claimed_at)
@@ -256,8 +272,8 @@ BEGIN
     ON CONFLICT (user_id, step) DO UPDATE
       SET state = 'claimed', attempts = s.attempts + 1, claimed_at = v_now,
           city_id = EXCLUDED.city_id, reason = NULL, channel = NULL, finished_at = NULL
-      WHERE s.state = 'retry' OR (s.state = 'claimed' AND s.claimed_at < v_now - interval '30 minutes')
-    RETURNING s.user_id, s.step, s.attempts, s.no_email
+      WHERE s.state IN ('claimed', 'retry') AND s.claimed_at < v_now - interval '30 minutes'
+    RETURNING s.user_id, s.step, s.attempts, s.no_email, s.no_push
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
            'userId', w.user_id, 'step', w.step, 'cityId', w.city_id,
@@ -267,7 +283,8 @@ BEGIN
            'emailSubject', w.email_subject, 'emailBody', w.email_body,
            'email', w.email,
            'pushAllowed',
-             NOT EXISTS (SELECT 1 FROM public.notification_preferences np
+             NOT c.no_push
+             AND NOT EXISTS (SELECT 1 FROM public.notification_preferences np
                           WHERE np.user_id = w.user_id AND np.push_enabled IS FALSE)
              AND public.can_send(w.user_id, 'marketing', 'push', NULL),
            'emailAllowed',
@@ -280,7 +297,7 @@ BEGIN
              AND NOT EXISTS (SELECT 1 FROM public.marketing_unsubscribes mu
                               WHERE lower(btrim(mu.contact_email)) = w.email
                                 AND mu.channel IN ('email', 'all'))
-         ) ORDER BY w.created_at, w.user_id), '[]'::jsonb)
+         ) ORDER BY w.created_at + make_interval(hours => w.step + 24), w.user_id), '[]'::jsonb)
     INTO v_out
     FROM worded w
     JOIN claimed c ON c.user_id = w.user_id AND c.step = w.step;
@@ -288,7 +305,7 @@ BEGIN
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_save_nudge_claim_due(integer) IS
-  'Issue #4912: claims the explorers due a nudge now (oldest sign-up first, at most p_limit, 1 to 100) and returns what the sender needs for each. Nothing unless feature_flags.explorer_save_nudge is on, except listed test accounts. Sender only (service_role).';
+  'Issue #4912: claims the explorers due a nudge now (the window closing soonest first, at most p_limit, 1 to 100) and returns what the sender needs for each. Nothing unless feature_flags.explorer_save_nudge is on, except listed test accounts. Sender only (service_role).';
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_claim_due(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_claim_due(integer) TO service_role;
 
@@ -342,16 +359,47 @@ BEGIN
          channel = CASE WHEN p_state = 'sent' THEN p_channel END,
          reason = left(p_reason, 80),
          no_email = s.no_email OR (p_state = 'retry' AND p_reason = 'push_outcome_unknown'),
-         finished_at = CASE WHEN p_state = 'retry' THEN NULL ELSE now() END
+         finished_at = CASE WHEN p_state = 'retry' THEN NULL ELSE now() END,
+         -- A row the run had no time for was never tried: it does not wait
+         -- the 30 minutes and does not count as an attempt.
+         claimed_at = CASE WHEN p_state = 'retry' AND p_reason = 'run_budget'
+                           THEN now() - interval '31 minutes' ELSE s.claimed_at END,
+         attempts = CASE WHEN p_state = 'retry' AND p_reason = 'run_budget'
+                         THEN GREATEST(s.attempts - 1, 0) ELSE s.attempts END
    WHERE s.user_id = p_user AND s.step = p_step AND s.state = 'claimed';
   GET DIAGNOSTICS v_n = ROW_COUNT;
   RETURN v_n = 1;
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_save_nudge_mark(uuid, integer, text, text, text) IS
-  'Issue #4912: closes a claimed nudge as sent (with its channel), skipped or failed, or hands it back as retry. A retry after a push whose outcome is unknown bars the row from email. Returns false when the row was not claimed. Sender only (service_role).';
+  'Issue #4912: closes a claimed nudge as sent (with its channel), skipped or failed, or hands it back as retry (tried again 30 minutes later; at once when the run only ran out of time). A retry after a push whose outcome is unknown bars the row from email. Returns false when the row was not claimed. Sender only (service_role).';
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_mark(uuid, integer, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_mark(uuid, integer, text, text, text) TO service_role;
+
+--------------------------------------------------------------------------------
+-- 7b. From here on this step is email only. Called just before an email is
+--     tried, so a later run can never add a push to an email that may have
+--     arrived.
+--------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.explorer_save_nudge_email_only(p_user uuid, p_step integer)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_n integer;
+BEGIN
+  UPDATE public.explorer_save_nudge_sends s
+     SET no_push = true
+   WHERE s.user_id = p_user AND s.step = p_step AND s.state = 'claimed';
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  RETURN v_n = 1;
+END;
+$fn$;
+COMMENT ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) IS
+  'Issue #4912: bars a claimed nudge from push for good, before its email is tried. Returns false when the row is not claimed (then nothing may be sent). Sender only (service_role).';
+REVOKE ALL ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) TO service_role;
 
 --------------------------------------------------------------------------------
 -- 8. Admin: read the page, write copy, list test accounts. Staff only.
@@ -499,7 +547,7 @@ REVOKE ALL ON FUNCTION public.admin_explorer_save_nudge_set_test_account(text, b
 GRANT EXECUTE ON FUNCTION public.admin_explorer_save_nudge_set_test_account(text, boolean) TO authenticated, service_role;
 
 --------------------------------------------------------------------------------
--- 9. The hourly job, at 20 past. It calls the sender the way the
+-- 9. The job, every 10 minutes. It calls the sender the way the
 --    unfinished-checkout reminder is called (#4928): Vault supabase_url and
 --    service_role_key, no new secret. The sender does nothing while the switch
 --    is off and there are no test accounts. Listed in the scheduled-job
@@ -514,7 +562,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4912_explorer_save_nudge') THEN
     PERFORM cron.unschedule('issue_4912_explorer_save_nudge');
   END IF;
-  PERFORM cron.schedule('issue_4912_explorer_save_nudge', '20 * * * *', $job$
+  PERFORM cron.schedule('issue_4912_explorer_save_nudge', '*/10 * * * *', $job$
     SELECT net.http_post(
       url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'supabase_url' LIMIT 1)
              || '/functions/v1/explorer-save-nudge',
@@ -534,7 +582,7 @@ BEGIN
     RETURN;
   END IF;
   INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status) VALUES
-    ('issue_4912_explorer_save_nudge', '20 * * * *', true, 'C', false, '20290311004912_issue_4912_explorer_save_nudge.sql', 'live')
+    ('issue_4912_explorer_save_nudge', '*/10 * * * *', true, 'C', false, '20290311004912_issue_4912_explorer_save_nudge.sql', 'live')
   ON CONFLICT (jobname) DO UPDATE
     SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
         money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;
