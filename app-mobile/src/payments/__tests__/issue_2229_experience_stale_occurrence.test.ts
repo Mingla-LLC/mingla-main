@@ -116,7 +116,12 @@ describe("#2229 T-14 — the stale-occurrence recovery survives the mapper", () 
       ],
     ]) {
       const src = readFileSync(join(__dirname, ...relative), "utf8");
-      expect(src).toContain('toastManager.show(result.message, "error")');
+      // [TEST-MOD-APPROVED #4969] the Event and Experience screens map a refused
+      // DATE first (checkoutRefusalMessage) and fall back to the same mapped
+      // result.message; the Trip screen hands it over directly.
+      expect(src).toMatch(
+        /toastManager\.show\(\s*(?:result\.message|checkoutRefusalMessage\([\s\S]*?result\.message\s*\))\s*,\s*"(?:error|warning)"/,
+      );
       // F-5: the cart teardown was ruled out and must stay untouched.
       expect(src).toContain("setCartVisible(false)");
     }

@@ -191,7 +191,8 @@ test('A-H8 lifecycle invalidation refreshes an open sheet and transactional inva
   const businessNetinfoSafe = read('mingla-business/src/lib/netinfoSafe.ts');
   assert.match(businessNetinfoSafe, /require\("@react-native-community\/netinfo"\)/);
   assert.match(businessNetinfoSafe, /useNetInfo/);
-  assert.match(businessNetworkNative, /isConnected === true && state\.isInternetReachable !== false/);
+  // [TEST-MOD-APPROVED #4969] NetInfo's first state is unknown (isConnected null) and is not offline: only an explicit false means offline.
+  assert.match(businessNetworkNative, /isConnected !== false && state\.isInternetReachable !== false/);
   assert.match(businessNetworkWeb, /addEventListener\?\.\('online'/);
   assert.match(businessNetworkWeb, /addEventListener\?\.\('offline'/);
   assert.doesNotMatch(businessNetworkWeb, /@react-native-community\/netinfo/);
