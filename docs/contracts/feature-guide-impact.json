@@ -2015,7 +2015,27 @@
         "mingla-admin/src/services/audienceService.js",
         "supabase/functions/admin-send-email/senderChoice.ts",
         "supabase/migrations/20290302004959_issue_4959_email_audiences.sql",
-        "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql"
+        "supabase/migrations/20290304004959_issue_4959_audience_pt409.sql",
+        "mingla-admin/src/components/email/ChannelSwitch.jsx",
+        "mingla-admin/src/components/email/SendsAsChip.jsx",
+        "mingla-admin/src/components/email/TextEditor.jsx",
+        "mingla-admin/src/components/email/TextPreview.jsx",
+        "mingla-admin/src/components/email/TextReachPopover.jsx",
+        "mingla-admin/src/components/email/campaigns/TextDetailPage.jsx",
+        "mingla-admin/src/lib/textMessage.js",
+        "mingla-marketing/app/u/[code]/TextOptOutButton.tsx",
+        "mingla-marketing/app/u/[code]/page.tsx",
+        "supabase/functions/_shared/adminTextDeliveryStatus.ts",
+        "supabase/functions/admin-send-email/text.ts",
+        "supabase/functions/admin-send-email/textRules.ts",
+        "supabase/migrations/20290307004959_issue_4959_admin_texts.sql",
+        "mingla-admin/src/components/email/templates/TemplatesPane.jsx",
+        "mingla-admin/src/lib/emailTemplatePane.js",
+        "supabase/functions/admin-send-email/providerObserver.ts",
+        "mingla-admin/src/lib/textSendKey.js",
+        "supabase/functions/admin-send-email/function-policy.issue-4959.patch.json",
+        "supabase/functions/termii-delivery-status/index.ts",
+        "supabase/functions/twilio-message-status/index.ts"
       ]
     },
     {
@@ -5232,7 +5252,10 @@
         "mingla-marketing/app/unsubscribe/email/[token]/EmailOptOutButton.tsx",
         "supabase/functions/marketing-unsubscribe/emailOptOut.ts",
         "supabase/functions/marketing-unsubscribe/index.ts",
-        "supabase/functions/self-serve-unsubscribe/index.ts"
+        "supabase/functions/self-serve-unsubscribe/index.ts",
+        "mingla-marketing/lib/analytics-private-routes.ts",
+        "mingla-marketing/lib/site-pages/registry.json",
+        "supabase/functions/self-serve-unsubscribe/suppress.ts"
       ]
     },
     {
@@ -7674,7 +7697,12 @@
     {
       "capability_key": "venues-claim-or-add",
       "paths": [
-        "mingla-business/src/services/venueGalleryService.ts"
+        "mingla-business/src/services/venueGalleryService.ts",
+        "mingla-business/src/services/brandCoverService.ts",
+        "mingla-business/src/services/brandCoverThumb.native.ts",
+        "mingla-business/src/services/brandCoverThumb.ts",
+        "mingla-business/src/services/brandCoverThumbRules.ts",
+        "mingla-business/src/services/brandCoverThumbUpload.ts"
       ]
     },
     {
@@ -8113,7 +8141,8 @@
         "supabase/functions/admin-place-search/index.ts",
         "supabase/migrations/20290305004943_issue_4943_drop_external_reviews_raw.sql",
         "supabase/migrations/20290305014943_issue_4943_strip_place_raw_google.sql",
-        "supabase/migrations/20290305044943_issue_4943_enable_pg_repack.sql"
+        "supabase/migrations/20290305044943_issue_4943_enable_pg_repack.sql",
+        "supabase/migrations/20290308004943_issue_4943_thumb_reclaim_isolates_killer.sql"
       ]
     },
     {
@@ -8131,7 +8160,10 @@
       "capability_key": "staff-health",
       "paths": [
         "supabase/migrations/20290305024943_issue_4943_cron_history_retention.sql",
-        "supabase/migrations/20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql"
+        "supabase/migrations/20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql",
+        "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
+        "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+        "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql"
       ]
     },
     {
@@ -8144,6 +8176,111 @@
       "capability_key": "marketing-analytics",
       "paths": [
         "supabase/migrations/20290305124943_issue_4943_salt_claim_read_first.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-crm",
+      "paths": [
+        "mingla-admin/src/components/entity/EntityListView.jsx",
+        "mingla-admin/src/components/flows/DemosToLink.jsx",
+        "mingla-admin/src/components/leads/BookingLine.jsx",
+        "mingla-admin/src/components/library/LibraryPage.jsx",
+        "mingla-admin/src/components/messages/AlertsInbox.jsx",
+        "mingla-admin/src/components/messages/EmailInbox.jsx",
+        "mingla-admin/src/components/messages/WhatsAppInbox.jsx",
+        "mingla-admin/src/components/ui/ListNavStrip.jsx",
+        "mingla-admin/src/components/ui/WorkspacePanels.jsx",
+        "mingla-admin/src/components/work/CallsView.jsx",
+        "mingla-admin/src/components/work/CardReview.jsx",
+        "mingla-admin/src/components/work/DuplicatesView.jsx",
+        "mingla-admin/src/components/work/PeopleReviewBatch.jsx",
+        "mingla-admin/src/components/work/PipelineView.jsx",
+        "mingla-admin/src/hooks/useCrmConfig.js",
+        "mingla-admin/src/lib/listNav.js",
+        "mingla-admin/src/lib/reviewQueueNav.js",
+        "mingla-admin/src/lib/workspacePanels.js",
+        "mingla-admin/src/pages/BetaLeadsPage.jsx",
+        "mingla-admin/src/pages/RoleHomePage.jsx",
+        "mingla-admin/package.json",
+        "supabase/functions/_shared/derivedSecret.ts",
+        "supabase/functions/beta-access-lead-submit/function-policy.issue-4847.patch.json",
+        "supabase/functions/beta-access-lead-submit/index.ts",
+        "supabase/migrations/20290308104847_issue_4847_m60_card_links_graded.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-work-board",
+      "paths": [
+        "mingla-admin/src/components/work/NextUp.jsx",
+        "mingla-admin/src/lib/opsModel.js",
+        "mingla-admin/src/pages/WorkBoardPage.jsx",
+        "mingla-admin/src/pages/WorkReviewPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-team-roles",
+      "paths": [
+        "mingla-admin/src/lib/access.js",
+        "mingla-admin/src/lib/adminRoutes.js",
+        "mingla-admin/src/lib/teamPulse.js"
+      ]
+    },
+    {
+      "capability_key": "staff-my-agent",
+      "paths": [
+        "mingla-admin/src/lib/agentConnect.js",
+        "mingla-admin/src/lib/agentPrompts.js",
+        "supabase/functions/_shared/teamAgentTools.ts"
+      ]
+    },
+    {
+      "capability_key": "programs-creators",
+      "paths": [
+        "mingla-admin/src/components/programs/CreatorProgramSection.jsx",
+        "mingla-admin/src/components/programs/ProgramCreatorPanel.jsx",
+        "mingla-admin/src/pages/ProgramDisputesPage.jsx",
+        "mingla-admin/src/pages/ProgramGigsPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-people-brands",
+      "paths": [
+        "mingla-admin/src/pages/BrandsPage.jsx",
+        "mingla-admin/src/pages/PeoplePage.jsx"
+      ]
+    },
+    {
+      "capability_key": "checkout-recovery",
+      "paths": [
+        "mingla-admin/src/pages/CheckoutRecoveryPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-content-calendar",
+      "paths": [
+        "mingla-admin/src/pages/ContentCalendarPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-places-cities",
+      "paths": [
+        "mingla-admin/src/pages/PlacePoolManagementPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "brand-team-roles",
+      "paths": [
+        "supabase/functions/invite-brand-member/index.ts"
+      ]
+    },
+    {
+      "capability_key": "web-free-tools",
+      "paths": [
+        "mingla-marketing/.env.example",
+        "mingla-marketing/app/tools/_template/AboutFields.tsx",
+        "mingla-marketing/app/tools/_template/ReportAboutStep.tsx",
+        "mingla-marketing/package.json",
+        "supabase/functions/_shared/toolAbout.ts"
       ]
     }
   ]

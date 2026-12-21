@@ -76,6 +76,8 @@ async function driveGate(
     }
     if (method === "HEAD") return Promise.resolve(new Response(null, { status: 200, headers: { "Content-Range": "*/0" } }));
     if (method === "PATCH") return Promise.resolve(new Response(null, { status: 204 }));
+    // [TEST-MOD #4847] M60: the unlock saves "About your business" through tool_about_save first.
+    if (method === "POST" && url.includes("/rest/v1/rpc/tool_about_save")) return Promise.resolve(new Response("null", { status: 200, headers: { "Content-Type": "application/json" } }));
     return realFetch(input as never, init);
   }) as typeof fetch;
 
@@ -84,7 +86,7 @@ async function driveGate(
       new Request("https://stub.local/", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ run_id: RUN_ID, email: LEAD_EMAIL, origin: "https://usemingla.com" }),
+        body: JSON.stringify({ run_id: RUN_ID, email: LEAD_EMAIL, origin: "https://usemingla.com", about: { icp: "venue_gallery", answers: { vg_hire: "a" }, country: "NG", region_id: "5c5c5c5c-1111-4222-8333-444444444444" } }), // [TEST-MOD #4847] M60
       }),
     );
     const body = await res.text();

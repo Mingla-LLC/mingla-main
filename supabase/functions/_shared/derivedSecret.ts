@@ -31,7 +31,7 @@
 
 /** Registered labels. One per purpose; never reuse a label for a new purpose. */
 export const SCOPED_SECRET_LABELS = {
-  /** Shared by beta-access-lead-submit and careers-apply, by design (#3201). */
+  /** Used by careers-apply (#3201; beta-access-lead-submit, the other user, was retired by #4847 M60). */
   betaLeadIpSalt: "beta-lead-ip-salt",
   adminSourceRefundCursor: "admin-source-refund-cursor-hmac",
   /** #4541 R8.5: the brand form bot ticket for replies from people we cannot identify. */

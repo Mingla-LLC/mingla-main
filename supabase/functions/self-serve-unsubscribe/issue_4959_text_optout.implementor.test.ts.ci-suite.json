@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/self-serve-unsubscribe/issue_4959_text_optout.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4959-admin-text-optout",
+  "profile": "deno-2-unit"
+}

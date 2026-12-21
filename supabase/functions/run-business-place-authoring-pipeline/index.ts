@@ -571,6 +571,72 @@ function isBrandCoverUrlFor(value: string, brandId: string): boolean {
 // column). Mirror hero + gallery into stored_photo_urls so a self-listed venue's
 // photos actually render on its deck card. Hero = the first existing stored URL
 // (sync_hero_media wrote it); gallery appended, deduped.
+/**
+ * #4943 — the hero is copied into the place's photo list only when it is a photo in our
+ * own storage (image or GIF cover uploaded by this brand). A video or a provider link
+ * (Pexels, Giphy) stays the venue's cover but is never a place photo: the thumbnail gate
+ * serves a place only from own-storage photos with thumbnails, so a video or foreign
+ * link there would either fail thumbnailing or take the venue off the deck.
+ */
+export function heroPhotoForStoredList(
+  mediaType: string | null,
+  mediaUrl: string,
+  brandId: string,
+): string | null {
+  if (mediaUrl.length === 0) return null;
+  if (mediaType !== "image" && mediaType !== "gif") return null;
+  return isBrandCoverUrlFor(mediaUrl, brandId) ? mediaUrl : null;
+}
+
+/** #4943 — `.../brand_covers/a/b/photo.png` → the public URL of `a/b/photo_thumb.jpg`. */
+export function brandCoverThumbUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const marker = "/storage/v1/object/public/brand_covers/";
+    const idx = parsed.pathname.indexOf(marker);
+    if (idx < 0) return null;
+    const objectPath = parsed.pathname.slice(idx + marker.length);
+    const lastSlash = objectPath.lastIndexOf("/");
+    const base = objectPath.slice(lastSlash + 1);
+    if (!base) return null;
+    const dot = base.lastIndexOf(".");
+    const stem = dot > 0 ? base.slice(0, dot) : base;
+    return `${parsed.origin}${parsed.pathname.slice(0, idx + marker.length)}${objectPath.slice(0, lastSlash + 1)}${stem}_thumb.jpg`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * #4943 — every own-storage photo newly written into a place's photo list must already
+ * have its device-made thumbnail. Returns the photos that do not (empty = all present).
+ * Only photos not already on the place are checked, so a place keeps its existing photos.
+ */
+export async function photosMissingThumbs(
+  next: string[],
+  prior: string[],
+  headOk: (url: string) => Promise<boolean>,
+): Promise<string[]> {
+  const before = new Set(prior);
+  const missing: string[] = [];
+  for (const url of next) {
+    if (before.has(url)) continue;
+    const thumb = brandCoverThumbUrl(url);
+    if (thumb === null) continue;
+    if (!(await headOk(thumb))) missing.push(url);
+  }
+  return missing;
+}
+
+async function publicObjectExists(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: "HEAD" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export function storedPhotosForDeck(
   place: Record<string, unknown>,
   gallery: string[],
@@ -2056,9 +2122,21 @@ export async function handleSyncHeroMedia(
       stored_photo_urls: nextStoredPhotosForHero(
         priorStored,
         galleryUrls(heroPlace as Record<string, unknown>),
-        mediaUrl.length > 0 ? mediaUrl : null,
+        heroPhotoForStoredList(mediaType, mediaUrl, brand.id),
       ),
     };
+  // #4943 — a new own-storage hero photo without its thumbnail is refused, not stored.
+  const heroPhoto = heroPhotoForStoredList(mediaType, mediaUrl, brand.id);
+  if (heroMode !== "stage" && heroPhoto !== null) {
+    const missing = await photosMissingThumbs([heroPhoto], priorStored, publicObjectExists);
+    if (missing.length > 0) {
+      return errorResponse(
+        409,
+        "THUMB_MISSING",
+        "Your cover photo didn't finish uploading. Add it again.",
+      );
+    }
+  }
   const { error } = await client
     .from("place_pool")
     .update(heroPatch)
@@ -2141,11 +2219,28 @@ async function handleSyncGallery(
   };
   if (mode === "apply") {
     galleryPatch.stored_photo_urls = nextStoredPhotosForGallery(
-      priorStored,
+      // #4943 — the venue cover re-enters only through heroPhotoForStoredList below, so a
+      // video or provider-link cover left in the list by an older write is dropped here.
+      priorStored.filter(
+        (u) => u !== venue.cover_media_url && u !== venue.cover_media_poster_url,
+      ),
       previousGallery,
       cleaned,
-      venue.cover_media_url,
+      heroPhotoForStoredList(venue.cover_media_type ?? null, venue.cover_media_url ?? "", brand.id),
       brand.id,
+    );
+  }
+  // #4943 — a new gallery photo without its thumbnail is refused, not stored.
+  const missingThumbs = await photosMissingThumbs(
+    cleaned,
+    [...priorStored, ...previousGallery],
+    publicObjectExists,
+  );
+  if (missingThumbs.length > 0) {
+    return errorResponse(
+      409,
+      "THUMB_MISSING",
+      "Some photos didn't finish uploading. Remove them and add them again.",
     );
   }
   const { error } = await client

@@ -205,7 +205,8 @@ describe("#4847 B1 the library screens", () => {
     assert.match(PAGE, /No host files yet/);
     assert.match(PAGE, /Open Pipeline/);
     assert.match(PAGE, /\["folders", "Folders"\], \["list", "List"\]/);
-    assert.match(PAGE, /ws\.open\(\{ kind: "library", id: f\.record_id \}\)/);
+    // [TEST-MOD #4847] M60: a folder opens bound to the Library list (the shared Previous / Next strip).
+    assert.match(PAGE, /openListRow\("library", \{ kind: "library", id: f\.record_id \}, ws\.open\)/);
   });
   it("L-5 Brand group: file cards, In library, Save to Brand assets, Uploads, no Drive words", () => {
     assert.match(THREAD, /function ChatFileCard\(/);

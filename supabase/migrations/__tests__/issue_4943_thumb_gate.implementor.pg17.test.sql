@@ -9,7 +9,14 @@
 -- G6  an explicit is_servable = false is never undone by the flag
 -- G7  the monitor lists a served place with a missing thumb object, no real photo or no flag, and is empty when healthy
 -- G8  the data fix pattern: dropping a dead URL and setting the flag in one statement keeps the place live
--- FAILS-ON-REVERT: dropping either trigger fails G1-G4 and G6.
+-- K1  a stale (> 3 min) running batch of several places is closed failed/'split_after_edge_kill' and one pending
+--     single-place batch is queued per place still lacking thumbs (thumbed and already-failed places are not)
+-- K2  a stale running single-place batch marks the place terminal ('edge_cpu_killed', attempts + 1) and closes failed
+-- K3  a fresh (< 3 min) running batch is left alone
+-- K4  a second tick finds nothing stale and queues nothing more (no loop)
+-- FAILS-ON-REVERT: dropping either trigger fails G1-G4 and G6. Restoring the old step (c) body (reset to
+-- 'pending') fails K1, K2 and K4.
+-- MINGLA-INVARIANT: I-4943-THUMB-NO-LOOP | issue #4943 | tg_kick_pending_thumb_backfill never resets a stale running thumbs batch to pending: a multi-place batch is split into one pending batch per unfinished place, and a single-place batch makes its place terminal (edge_cpu_killed), so a photo the edge cannot finish cannot loop the global thumbs run.
 BEGIN;
 
 CREATE FUNCTION pg_temp.ok(p_ok boolean, p_label text) RETURNS void LANGUAGE plpgsql AS $a$
@@ -95,5 +102,68 @@ SELECT pg_temp.mk('49430000-0000-4000-8000-000000000010', true, ARRAY[pg_temp.u(
 ALTER TABLE public.place_pool ENABLE TRIGGER place_pool_thumb_gate_servable;
 UPDATE public.place_pool SET stored_photo_urls = ARRAY[pg_temp.u('g10/0.jpg')], thumbs_backfilled_at = now() WHERE id = '49430000-0000-4000-8000-000000000010';
 SELECT pg_temp.ok((SELECT is_servable AND thumbs_backfilled_at IS NOT NULL AND array_length(stored_photo_urls, 1) = 1 FROM public.place_pool WHERE id = '49430000-0000-4000-8000-000000000010'), 'G8 dead URL dropped with the flag keeps the place live');
+
+-- K1-K4 the reclaim isolates a photo that kills the edge function (20290308004943).
+-- Steps (a)/(b) queue net requests and need the vault key: make it if missing and drop every queued
+-- request with a trap trigger (all rolled back with the transaction).
+INSERT INTO auth.users(id) VALUES ('49432000-0000-4000-8000-000000000000');
+SELECT vault.create_secret('t4943k-key', 'service_role_key')
+  WHERE NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'service_role_key');
+CREATE FUNCTION pg_temp.drop_req() RETURNS trigger LANGUAGE plpgsql AS $a$ BEGIN RETURN NULL; END $a$;
+CREATE TRIGGER t4943k_drop_req BEFORE INSERT ON net.http_request_queue FOR EACH ROW EXECUTE FUNCTION pg_temp.drop_req();
+-- leave only this test's run active, so the counts below are this test's own
+UPDATE public.photo_backfill_runs SET status = 'paused' WHERE status = 'running';
+INSERT INTO public.photo_backfill_runs (id, city, country, total_places, total_batches, status, triggered_by, last_heartbeat_at)
+VALUES ('49432000-0000-4000-8000-0000000000a1', 'ORCH-0957 place-photo thumbs', 'GLOBAL', 7, 3, 'running',
+        '49432000-0000-4000-8000-000000000000', now());
+SELECT pg_temp.mk('49432000-0000-4000-8000-000000000021', false, ARRAY[pg_temp.u('k21/0.jpg')], NULL);
+SELECT pg_temp.mk('49432000-0000-4000-8000-000000000022', false, ARRAY[pg_temp.u('k22/0.jpg')], NULL);
+SELECT pg_temp.mk('49432000-0000-4000-8000-000000000023', false, ARRAY[pg_temp.u('k23/0.jpg')], now());
+SELECT pg_temp.mk('49432000-0000-4000-8000-000000000024', false, ARRAY[pg_temp.u('k24/0.jpg')], NULL);
+UPDATE public.place_pool SET thumbs_failed_at = now(), thumbs_attempts = 1 WHERE id = '49432000-0000-4000-8000-000000000024';
+SELECT pg_temp.mk('49432000-0000-4000-8000-000000000025', false, ARRAY[pg_temp.u('k25/0.jpg')], NULL);
+SELECT pg_temp.mk('49432000-0000-4000-8000-000000000026', false, ARRAY[pg_temp.u('k26/0.jpg')], NULL);
+INSERT INTO public.photo_backfill_batches (id, run_id, batch_index, place_pool_ids, place_count, status, started_at) VALUES
+  ('49432000-0000-4000-8000-0000000000b1', '49432000-0000-4000-8000-0000000000a1', 0,
+   ARRAY['49432000-0000-4000-8000-000000000021', '49432000-0000-4000-8000-000000000022',
+         '49432000-0000-4000-8000-000000000023', '49432000-0000-4000-8000-000000000024']::uuid[], 4, 'running', now() - interval '10 minutes'),
+  ('49432000-0000-4000-8000-0000000000b2', '49432000-0000-4000-8000-0000000000a1', 1,
+   ARRAY['49432000-0000-4000-8000-000000000025']::uuid[], 1, 'running', now() - interval '10 minutes'),
+  ('49432000-0000-4000-8000-0000000000b3', '49432000-0000-4000-8000-0000000000a1', 2,
+   ARRAY['49432000-0000-4000-8000-000000000026']::uuid[], 1, 'running', now() - interval '1 minute');
+
+SELECT public.tg_kick_pending_thumb_backfill();
+
+SELECT pg_temp.ok((SELECT status = 'failed' AND error_message = 'split_after_edge_kill' AND completed_at IS NOT NULL
+                     FROM public.photo_backfill_batches WHERE id = '49432000-0000-4000-8000-0000000000b1'),
+                  'K1 the stale multi-place batch is closed as split');
+SELECT pg_temp.ok((SELECT array_agg(b.place_pool_ids[1] ORDER BY b.place_pool_ids[1])
+                     = ARRAY['49432000-0000-4000-8000-000000000021', '49432000-0000-4000-8000-000000000022']::uuid[]
+                       AND bool_and(b.place_count = 1 AND cardinality(b.place_pool_ids) = 1 AND b.batch_index >= 3)
+                     FROM public.photo_backfill_batches b
+                    WHERE b.run_id = '49432000-0000-4000-8000-0000000000a1' AND b.status = 'pending'),
+                  'K1 one pending single-place batch per unfinished place; thumbed and failed places not re-queued');
+SELECT pg_temp.ok((SELECT count(DISTINCT batch_index) = count(*) FROM public.photo_backfill_batches
+                    WHERE run_id = '49432000-0000-4000-8000-0000000000a1'),
+                  'K1 the new batches take fresh batch indexes');
+SELECT pg_temp.ok((SELECT thumbs_failed_at IS NULL AND thumbs_attempts = 0 FROM public.place_pool
+                    WHERE id = '49432000-0000-4000-8000-000000000021'),
+                  'K1 a split place is not marked failed');
+SELECT pg_temp.ok((SELECT status = 'failed' AND error_message = 'edge_cpu_killed'
+                     FROM public.photo_backfill_batches WHERE id = '49432000-0000-4000-8000-0000000000b2'),
+                  'K2 the stale single-place batch is closed as edge_cpu_killed');
+SELECT pg_temp.ok((SELECT thumbs_failed_at IS NOT NULL AND thumbs_attempts = 1 AND thumbs_last_error LIKE 'edge_cpu_killed%'
+                     FROM public.place_pool WHERE id = '49432000-0000-4000-8000-000000000025'),
+                  'K2 its place is terminal with edge_cpu_killed');
+SELECT pg_temp.ok((SELECT status = 'running' AND error_message IS NULL
+                     FROM public.photo_backfill_batches WHERE id = '49432000-0000-4000-8000-0000000000b3')
+                  AND (SELECT thumbs_failed_at IS NULL FROM public.place_pool WHERE id = '49432000-0000-4000-8000-000000000026'),
+                  'K3 a fresh running batch and its place are untouched');
+
+SELECT public.tg_kick_pending_thumb_backfill();
+SELECT pg_temp.ok((SELECT count(*) = 5 FROM public.photo_backfill_batches WHERE run_id = '49432000-0000-4000-8000-0000000000a1')
+                  AND (SELECT count(*) = 2 FROM public.photo_backfill_batches
+                        WHERE run_id = '49432000-0000-4000-8000-0000000000a1' AND status = 'pending'),
+                  'K4 a second tick queues nothing more');
 
 ROLLBACK;

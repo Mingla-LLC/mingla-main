@@ -17,16 +17,14 @@ function summaryKey(kind, email) {
  * One key per entity; nothing else names these caches. `config` keys the
  * shared configuration cache below; `records` keys the list a pipeline page
  * holds (hooks/useCrmPipeline.js), so one person's list is never shown to the
- * next person who signs in on the same browser. `home`, `team` and
- * `betaLeads` key what hooks/useCrmSummary.js holds for a role home, the Team
- * dashboard and the Beta leads page.
+ * next person who signs in on the same browser. `home` and `team` key what
+ * hooks/useCrmSummary.js holds for a role home and the Team dashboard (#4847 M60: the Beta leads page is retired).
  */
 export const crmKeys = {
   config: (email) => `crm:config:${email || ""}`,
   records: (email, pipeline) => `crm:records:${email || ""}:${pipeline}`,
   home: (email) => summaryKey("home", email),
   team: (email) => summaryKey("team", email),
-  betaLeads: (email) => summaryKey("beta-leads", email),
 };
 
 let cache = { key: null, promise: null };

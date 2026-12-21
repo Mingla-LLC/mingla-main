@@ -28,9 +28,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  betaConvertMessage,
-  betaLeadButton,
-  betaSuggestionLine,
   dueTotals,
   errorWords,
   freshnessVerdict,
@@ -43,7 +40,9 @@ import {
   weekIsEmpty,
   weekRows,
 } from "../lib/crmModel.js";
-import { buildBetaSearch, buildTeamSearch, parseBetaSearch, parseCrmHash, parseTeamSearch, targetSliceHash } from "../lib/crmUrl.js";
+// [TEST-MOD #4847] M60: the Beta leads page, its New filter and its Add to Hosts helpers are retired with the beta
+// programme (spec 7); the cases that only checked them are gone (the New filter, TA-4), the rest stand.
+import { buildTeamSearch, parseCrmHash, parseTeamSearch, targetSliceHash } from "../lib/crmUrl.js";
 import { AREA, areaForPage, canOpenOwnPage, canOpenPage, homePageFor, resolveRoute, visibleNavGroups } from "../lib/access.js";
 import { NAV_GROUPS } from "../lib/constants.js";
 import { ACCEPT_COPY, acceptBody, acceptConflictMessage } from "../lib/inviteLink.js";
@@ -212,28 +211,10 @@ describe("#3802 TA-2: the two new address readers under hostile input", () => {
     assert.equal({}.person, undefined);
   });
 
-  it("the New filter is exactly 'new' or it is everything", () => {
-    for (const q of HOSTILE) {
-      let got;
-      assert.doesNotThrow(() => {
-        got = parseBetaSearch(q);
-      }, q);
-      assert.ok(got.show === "all" || got.show === "new", q);
-      assert.ok(["", "show=new"].includes(buildBetaSearch(got)));
-    }
-    for (const q of ["show=NEW", "show=new%00", "show=new ", "show[]=new", "show=<script>", "__proto__[show]=new", ""]) {
-      assert.equal(parseBetaSearch(q).show, "all", q);
-    }
-    assert.equal(parseBetaSearch("show=new").show, "new");
-    assert.equal({}.show, undefined);
-  });
-
   it("things that are not text are read as nothing", () => {
     for (const odd of [null, undefined, 7, {}, [], () => "person=a@b.c", { toString: () => "person=a@b.c" }]) {
       assert.deepEqual(parseTeamSearch(odd), { person: "" });
-      assert.deepEqual(parseBetaSearch(odd), { show: "all" });
       assert.equal(buildTeamSearch(odd), "");
-      assert.equal(buildBetaSearch(odd), "");
     }
     assert.equal(buildTeamSearch({ person: "not an address" }), "");
     assert.equal(buildTeamSearch({ person: "<b>@x.y" }).includes("<"), false);
@@ -247,9 +228,7 @@ describe("#3802 TA-2: the two new address readers under hostile input", () => {
       const n = 1 + Math.floor(rand() * 9);
       for (let k = 0; k < n; k++) q += alphabet[Math.floor(rand() * alphabet.length)];
       const team = parseTeamSearch(q);
-      const beta = parseBetaSearch(q);
       assert.deepEqual(parseTeamSearch(buildTeamSearch(team)), team, JSON.stringify(q));
-      assert.deepEqual(parseBetaSearch(buildBetaSearch(beta)), beta, JSON.stringify(q));
       assert.ok(!/\s/.test(team.person), JSON.stringify(q));
       assert.ok(!/[<>"'\s]/.test(buildTeamSearch(team)), JSON.stringify(q));
     }
@@ -283,7 +262,8 @@ describe("#3802 TA-3: access for every combination of areas", () => {
   it("Beta leads opens with its own area and with nothing else; the Team dashboard only with the admin area", () => {
     for (const areas of subsets) {
       const p = person(areas);
-      assert.equal(canOpenPage(p, "beta-leads"), areas.includes("beta_leads"), areas.join(","));
+      // [TEST-MOD #4847] M60: the Beta leads page is retired; its id is an unlisted page now (owner and admin only).
+      assert.equal(canOpenPage(p, "beta-leads"), areas.includes("admin_console"), areas.join(","));
       assert.equal(canOpenPage(p, "content-calendar"), areas.includes("crm"), areas.join(","));
       assert.equal(canOpenPage(p, "team-dashboard"), areas.includes("admin_console"), areas.join(","));
       assert.equal(canOpenPage(p, "hosts"), areas.includes("crm"), areas.join(","));
@@ -346,65 +326,6 @@ describe("#3802 TA-3: access for every combination of areas", () => {
       assert.equal(areaForPage(id), AREA.ADMIN_CONSOLE, id);
       assert.equal(canOpenPage(person(["role_home", "crm", "beta_leads"]), id), false, id);
     }
-  });
-});
-
-describe("#3802 TA-4: the words for Add to Hosts, whatever comes back", () => {
-  const STATUSES = ["created", "exists", "linked", "duplicate", "CREATED", "", null, undefined, 7, "error", "__proto__"];
-  const NOTES = ["set", "none", "several", "not_launch_city", "ambiguous", "", null, undefined, 3, "<b>"];
-  const CITIES = ["Lagos", "", null, undefined, "<img src=x onerror=1>", "O'Brien's Town", 42, "a".repeat(300)];
-
-  it("every combination gives a variant, a title in words and a description that is text", () => {
-    let n = 0;
-    for (const status of STATUSES) for (const icp_note of NOTES) for (const region_note of NOTES) for (const city of CITIES) {
-      const m = betaConvertMessage({ status, record: { id: "1", name: "Palm Court" }, icp_note, region_note, city }, "Fallback");
-      n++;
-      assert.ok(["success", "info", "error"].includes(m.variant), `${status}`);
-      assert.equal(typeof m.title, "string");
-      assert.equal(typeof m.description, "string");
-      assert.ok(m.title.trim().split(/\s+/).length >= 3, m.title);
-      assert.ok(!/undefined|null|NaN|\[object|__proto__/.test(m.title + m.description), `${status}/${icp_note}/${region_note}/${String(city).slice(0, 12)}: ${m.title} ${m.description}`);
-      // Only the four real statuses ever read as good news.
-      if (m.variant !== "error") assert.ok(["created", "exists", "linked", "duplicate"].includes(status), String(status));
-      if (status === "created") {
-        assert.equal(m.variant, "success");
-        const carried = icp_note === "set" && region_note === "set";
-        assert.equal(m.description === "ICP and region carried over. You are the owner.", carried, `${icp_note}/${region_note}`);
-        if (icp_note !== "set") assert.match(m.description, /ICP/);
-        if (region_note !== "set") assert.match(m.description, /region/i);
-      }
-    }
-    assert.equal(n, STATUSES.length * NOTES.length * NOTES.length * CITIES.length);
-  });
-
-  it("an answer that is not an answer is an error in words, never a thrown one", () => {
-    for (const odd of [null, undefined, "", 7, [], {}, { status: "created" }, { record: null }, { status: "created", record: {} }]) {
-      let m;
-      assert.doesNotThrow(() => {
-        m = betaConvertMessage(odd, "");
-      });
-      assert.ok(m.title.length > 10);
-      assert.ok(!/undefined|null/.test(m.title + m.description));
-    }
-    assert.equal(betaConvertMessage({ status: "created", record: {}, icp_note: "set", region_note: "set" }, "Fallback Name").title, "Fallback Name added to Hosts");
-    assert.equal(betaConvertMessage({ status: "exists" }, "").title, "This lead is already in Hosts");
-  });
-
-  it("a row offers Open host only for a host with a real id", () => {
-    for (const lead of [null, undefined, {}, { host: null }, { host: {} }, { host: { id: "" } }, { host: { id: 7 } }, { host: { id: null, name: "x" } }, { host: "abc" }, { host: [] }]) {
-      assert.equal(betaLeadButton(lead), "add", JSON.stringify(lead));
-    }
-    assert.equal(betaLeadButton({ host: { id: "0c0c" } }), "open");
-  });
-
-  it("the line under Add to Hosts never promises what the server did not", () => {
-    const line = (s) => betaSuggestionLine({ suggested: s });
-    assert.equal(line({ icp_note: "set", icp_label: "Restaurant or bar", region_note: "set", region_name: "Lagos" }), `As Restaurant or bar ${cp(183)} Lagos`);
-    // A note of "set" with nothing to show, or a label with a note that is not "set", promises nothing.
-    for (const s of [undefined, null, {}, { icp_note: "set" }, { icp_label: "Restaurant or bar" }, { icp_note: "several", icp_label: "Restaurant or bar" }, { icp_note: "none", icp_label: "x", region_note: "ambiguous", region_name: "Lagos" }, { region_note: "not_launch_city", region_name: "Lagos" }]) {
-      assert.equal(line(s), `ICP to pick on the card ${cp(183)} Region to pick on the card`, JSON.stringify(s));
-    }
-    assert.doesNotThrow(() => betaSuggestionLine(null));
   });
 });
 
@@ -663,7 +584,7 @@ describe("#3802 TA-9: no raw database error reaches the screen for the new calls
 
   it("a function that is not there yet is 'not switched on', which every new page has its own words for", () => {
     assert.equal(parseServerError({ code: "PGRST202", message: "Could not find the function" }).token, "not_ready");
-    for (const rel of ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx", "pages/BetaLeadsPage.jsx"]) {
+    for (const rel of ["pages/RoleHomePage.jsx", "pages/TeamDashboardPage.jsx"]) {
       const text = read(rel);
       assert.match(text, /error\.token === "not_ready" \? NOT_READY_WORDS/, rel);
       assert.match(text, /error\.token === "forbidden"/, rel);

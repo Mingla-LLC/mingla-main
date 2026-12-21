@@ -84,6 +84,23 @@ interface UnsubscribeRequest {
   phone?: string | null;
   scope?: string | null;
   token?: string | null;
+  /** #4959: the 8-character code from an Admin text's "Stop: usemingla.com/u/<code>" line. */
+  text_code?: string | null;
+}
+
+// #4959 Admin texts: the opt-out page /u/<code> posts { text_code }. The code is random and single-purpose (no
+// secret needed); it names one Admin text delivery, whose number is opted out of Mingla's marketing texts.
+const TEXT_CODE_REGEX = /^[0-9A-Za-z]{8}$/;
+
+// deno-lint-ignore no-explicit-any
+export async function phoneForTextCode(admin: any, code: string): Promise<string | null> {
+  const { data, error } = await admin.from("admin_text_recipient_deliveries")
+    .select("recipient_phone")
+    .eq("optout_code", code)
+    .maybeSingle();
+  if (error) throw new Error(`text_code_lookup_failed:${error.message}`);
+  const phone = typeof data?.recipient_phone === "string" ? data.recipient_phone.trim() : "";
+  return PHONE_REGEX.test(phone) ? phone : null;
 }
 
 function jsonResponse(body: unknown, status: number): Response {
@@ -91,6 +108,15 @@ function jsonResponse(body: unknown, status: number): Response {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
+}
+
+// #4959: tests replace the client the text-code path uses.
+// deno-lint-ignore no-explicit-any
+let textCodeClientFactory: (url: string, key: string) => any = (url, key) =>
+  createClient(url, key, { auth: { persistSession: false } });
+// deno-lint-ignore no-explicit-any
+export function __setTextCodeClientFactory(factory: ((url: string, key: string) => any) | null) {
+  textCodeClientFactory = factory ?? ((url, key) => createClient(url, key, { auth: { persistSession: false } }));
 }
 
 export async function handler(req: Request): Promise<Response> {
@@ -123,6 +149,32 @@ export async function handler(req: Request): Promise<Response> {
     body = (await req.json()) as UnsubscribeRequest;
   } catch {
     return jsonResponse({ error: "invalid_json" }, 400);
+  }
+
+  // #4959 Admin texts: a POST with a text code opts that number out of marketing texts (never a GET: link
+  // scanners open links). An unknown code is invalid_code (400); the page then offers the manual form.
+  if (typeof body.text_code === "string") {
+    const code = body.text_code.trim();
+    if (!TEXT_CODE_REGEX.test(code)) return jsonResponse({ error: "invalid_code" }, 400);
+    const url = Deno.env.get("SUPABASE_URL");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !key) return jsonResponse({ error: "server_misconfigured" }, 500);
+    const admin = textCodeClientFactory(url, key);
+    try {
+      const phone = await phoneForTextCode(admin, code);
+      if (phone === null) return jsonResponse({ error: "invalid_code" }, 400);
+      const result = await writeSuppressions(admin, { email: null, phone, scope: "marketing", reason: "admin_text_link" });
+      return jsonResponse({
+        ok: true,
+        scope: "marketing",
+        suppressed_phone: true,
+        channel_suppressions_written: result.channelSuppressionsWritten,
+        already_suppressed: result.alreadySuppressed,
+      }, 200);
+    } catch (err) {
+      console.error("[self-serve-unsubscribe] text code opt-out failed", err instanceof Error ? err.message : String(err));
+      return jsonResponse({ error: "suppression_write_failed" }, 500);
+    }
   }
 
   // Scope: default to 'marketing' (the safe, narrow choice) if absent.

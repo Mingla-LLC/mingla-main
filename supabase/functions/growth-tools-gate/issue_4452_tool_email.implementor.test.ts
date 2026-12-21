@@ -12,6 +12,8 @@
 import { assert, assertEquals, assertMatch, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { buildToolReportEmail, tripUnpriced } from "./toolEmail.ts";
 import { handler, recordToolGateLead } from "./index.ts";
+// #4847 M60: the unlock now carries "About your business" (the server checks it; the stub answers the RPC).
+const ABOUT = { icp: "restaurant_bar", answers: {}, country: "NG", region_id: null };
 import { parseHostAdContext } from "../_shared/hostFunnelConversion.ts";
 import { hostFakeDb } from "../_shared/__tests__/hostFunnelFakeDb.issue4238.ts";
 import { installStub, post } from "../growth-tools-run/__tests__/harness_1734.ts";
@@ -102,7 +104,7 @@ const row = (tool: string, report: Record<string, unknown>) => ({ id: RUN, tool,
 Deno.test("TE-6 the frame: label pill, host action bar with the tool's icp, the 30-day line", async () => {
   const stub = installStub({ toolLeads: [row("events", event)] });
   try {
-    const r = await post(handler, { run_id: RUN, email: "host@example.test" });
+    const r = await post(handler, { run_id: RUN, email: "host@example.test", about: ABOUT });
     assertEquals(r.status, 200, JSON.stringify(r.body));
     const sent = stub.state.resendSends.find((s) => (s.to as string[])[0] === "host@example.test") as Record<string, string>;
     assertEquals(sent.subject, "Afrobeats Rooftop Sessions: 280–340 people, likely. Here are your 3 fixes.");
@@ -120,7 +122,7 @@ Deno.test("TE-7 SC-144 follow-ups only with the tips box ticked", async () => {
   const enrolCalls = (s: ReturnType<typeof installStub>) => s.state.requests.filter((q) => q.url.includes("/rest/v1/rpc/forms_tool_followup_enroll")).length;
   const a = installStub({ toolLeads: [row("venues", venue)] });
   try {
-    const r = await post(handler, { run_id: RUN, email: "host@example.test" });
+    const r = await post(handler, { run_id: RUN, email: "host@example.test", about: ABOUT });
     assertEquals(r.status, 200);
     assertEquals(enrolCalls(a), 0, "no tick, no follow-ups");
     const sent = a.state.resendSends.find((s) => (s.to as string[])[0] === "host@example.test") as Record<string, string>;
@@ -130,7 +132,7 @@ Deno.test("TE-7 SC-144 follow-ups only with the tips box ticked", async () => {
   }
   const b = installStub({ toolLeads: [row("venues", venue)] });
   try {
-    const r = await post(handler, { run_id: RUN, email: "host@example.test", marketing_consent: true, time_zone: "Africa/Lagos" });
+    const r = await post(handler, { run_id: RUN, email: "host@example.test", about: ABOUT, marketing_consent: true, time_zone: "Africa/Lagos" });
     assertEquals(r.status, 200);
     assertEquals(enrolCalls(b), 1, "ticked: enrolled once");
     const sent = b.state.resendSends.find((s) => (s.to as string[])[0] === "host@example.test") as Record<string, string>;
@@ -141,7 +143,7 @@ Deno.test("TE-7 SC-144 follow-ups only with the tips box ticked", async () => {
   // "true" as a string is not consent.
   const c = installStub({ toolLeads: [row("venues", venue)] });
   try {
-    await post(handler, { run_id: RUN, email: "host@example.test", marketing_consent: "true" });
+    await post(handler, { run_id: RUN, email: "host@example.test", about: ABOUT, marketing_consent: "true" });
     assertEquals(enrolCalls(c), 0);
   } finally {
     c.restore();

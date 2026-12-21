@@ -5,7 +5,8 @@
 // timeline, the ad source, and Message on WhatsApp / Open Work card / Add to
 // Hosts pipeline. Nothing here sends a message: WhatsApp opens wa.me for the
 // staff member to write it.
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { useState } from "react";
 import { CheckCircle2, ExternalLink, Hourglass, MessageCircle, PhoneCall, UserPlus, UserRoundX } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -14,12 +15,13 @@ import { Drawer } from "../ui/Drawer";
 import { Select } from "../ui/Input";
 import { LoadError } from "../ui/LoadError";
 import { Skeleton } from "../ui/Skeleton";
-import { useToast } from "../../context/ToastContext";
 import { useServerRead } from "../../hooks/useServerRead";
 import { formatDateTime, timeAgo } from "../../lib/formatters";
-import { SESSION_BADGES, TIMELINE_WORDS, answerWords, finishedFigure, sessionCardFields, sessionProgress, whatsappHref } from "../../lib/formsModel";
-import { formsErrorWords, getFormSession, linkFormSessionRecord } from "../../services/formsService";
-import { createRecord, newRequestKey } from "../../services/crmService";
+import { SESSION_BADGES, TIMELINE_WORDS, answerWords, finishedFigure, sessionProgress, whatsappHref } from "../../lib/formsModel";
+import { formsErrorWords, getFormSession } from "../../services/formsService";
+import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
+import { ListNavProvider } from "../ui/ListNavStrip";
+import { listNav } from "../../lib/listNav";
 
 const LINK = "inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--a-line)] px-3 text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--a-soft)]";
 
@@ -104,7 +106,7 @@ export function SessionDetail({ data, busy, onAddToPipeline }) {
         {s.crm_record_id ? (
           <a className={LINK} href={`#/outreach?tab=hosts&card=${encodeURIComponent(s.crm_record_id)}`}><ExternalLink size={14} aria-hidden="true" />Open pipeline card</a>
         ) : data.can_add_to_pipeline ? (
-          <Button variant="secondary" size="sm" icon={UserPlus} loading={busy} onClick={onAddToPipeline}>Add to Hosts pipeline</Button>
+          <Button variant="secondary" size="sm" icon={UserPlus} loading={busy} onClick={onAddToPipeline}>Grade and make a card</Button>
         ) : null}
       </div>
       <section className="flex flex-col gap-2">
@@ -143,28 +145,15 @@ export function SessionDetail({ data, busy, onAddToPipeline }) {
   );
 }
 
-function SessionDrawer({ id, onClose, onChanged }) {
-  const { addToast } = useToast();
+function SessionDrawer({ id, onClose }) {
   const load = useCallback(() => getFormSession(id), [id]);
   const state = useServerRead(load);
-  const [busy, setBusy] = useState(false);
+  const panels = useWorkspacePanels();
   const data = state.data;
-  const addToPipeline = async () => {
-    setBusy(true);
-    try {
-      const res = await createRecord("hosts", sessionCardFields(data.session), newRequestKey());
-      const record = res?.status === "duplicate" ? res.existing : res?.record;
-      if (!record?.id) throw new Error("The server did not return the card.");
-      await linkFormSessionRecord(data.session.id, record.id);
-      addToast({ variant: res?.status === "duplicate" ? "info" : "success", title: res?.status === "duplicate" ? "Already on a card: linked to it" : "Added to the Hosts pipeline" });
-      state.retry();
-      onChanged?.();
-    } catch (err) {
-      addToast({ variant: "error", title: "Couldn't add to the pipeline", description: formsErrorWords(err) });
-    } finally {
-      setBusy(false);
-    }
-  };
+  // #4847 M60: a session never makes a card by itself. Its response panel grades it, links it, or makes the card
+  // through the server's one graded maker (the old "Add to pipeline" made an ungraded card).
+  const addToPipeline = () => { panels.open({ kind: "response", id: `form_sessions:${data.session.id}` }); onClose?.(); };
+  const busy = false;
   return (
     <Drawer open={!!id} onClose={onClose} title={data?.session ? (data.session.name || data.session.phone || "Unfinished form") : "Unfinished form"}>
       {state.status === "error" && !data ? (
@@ -189,6 +178,7 @@ export function UnfinishedTab({ sessions, forms, finishedCount }) {
   const data = sessions.data;
   const stats = data?.stats || {};
   const rows = useMemo(() => (data?.rows || []).filter((r) => !formId || r.form_id === formId), [data, formId]);
+  useEffect(() => { listNav.publish("unfinished", { key: formId, rows: rows.map((r) => ({ kind: "session", id: r.id, label: r.name || r.phone || "" })), label: "Unfinished" }); }, [rows, formId]);
   return (
     <div className="flex flex-col gap-6" data-unfinished-tab="">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-unfinished-stats="">
@@ -217,7 +207,12 @@ export function UnfinishedTab({ sessions, forms, finishedCount }) {
           <UnfinishedTable rows={rows} onOpen={setOpen} />
         )}
       </section>
-      {open ? <SessionDrawer id={open} onClose={() => setOpen(null)} onChanged={sessions.retry} /> : null}
+      {/* #4847 M60: Previous / Next steps through this list inside the drawer. */}
+      {open ? (
+        <ListNavProvider listId="unfinished" current={`session:${open}`} go={(row) => setOpen(row.id)}>
+          <SessionDrawer id={open} onClose={() => setOpen(null)} />
+        </ListNavProvider>
+      ) : null}
     </div>
   );
 }

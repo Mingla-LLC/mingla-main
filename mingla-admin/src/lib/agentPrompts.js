@@ -30,7 +30,6 @@ const SUCCESS_LINES = {
   check_names: "Checked names",
   find_mingla_link: "Looked for a Mingla brand or place",
   check_contactable: "Checked who is contactable",
-  list_beta_leads: "Read beta leads",
   team_summary: "Checked the team numbers",
   list_content: "Read the content calendar",
 };

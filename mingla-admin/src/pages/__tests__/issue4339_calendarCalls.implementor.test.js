@@ -128,7 +128,8 @@ describe("#4339 CC-3: the Calendar page", () => {
     assert.match(page, /<b className=\{`whitespace-nowrap tabular-nums [^`]*`\} data-call-time="">\{e\.time\}<\/b>\s*<span[^>]*data-call-badge="">\{e\.badge\}<\/span>[\s\S]*?<ChipWords text=\{e\.title\} \/>/, "time, badge, name");
     assert.match(page, /e\.type === "call" \? <CallDot key=\{e\.id\} off=\{e\.off\} \/> : <StateDot/);
     assert.match(page, /const openCall = \(id\) => openFirst\("call", id\);/);
-    assert.match(page, /route\.call \? \(\s*<CallPanel call=\{openCallRow\} zone=\{zone\}/);
+    // [TEST-MOD #4847] M60 (spec 6.4): in the Week view the call panel sits inside the week's Previous / Next.
+    assert.match(page, /route\.call \? \(isWeek && weekCurrent \? \([\s\S]*?<CallPanel call=\{openCallRow\} zone=\{zone\}[\s\S]*?\) : \(\s*<CallPanel call=\{openCallRow\} zone=\{zone\}/);
     assert.match(page, /"Rejoin call" : "Join video call"\}<\/a>/); // #4810: the label turns to Rejoin call after a click
     assert.match(page, />Open lead<\/a>/);
     // #4810: their time moved to its own line under the viewer's time.

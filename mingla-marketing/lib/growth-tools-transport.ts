@@ -15,6 +15,8 @@ export type GrowthToolsError =
   | 'handoff_expired'
   // #4743: the team's daily call cap filled that day while the booker chose.
   | 'daily_cap_reached'
+  // #4847 M60 (G-3): the full report waits for "About your business" (growth-tools-report 409).
+  | 'about_required'
 
 // Default = the public prod functions host from .env.example. NEXT_PUBLIC_*
 // vars are inlined at BUILD time and Vercel preview builds don't carry the
@@ -39,6 +41,7 @@ const KNOWN_ERRORS: readonly GrowthToolsError[] = [
   'booking_in_progress',
   'handoff_expired',
   'daily_cap_reached',
+  'about_required',
 ]
 
 function mapErrorBody(status: number, body: unknown): GrowthToolsError {

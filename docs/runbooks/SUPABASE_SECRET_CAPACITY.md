@@ -220,6 +220,9 @@ Since #4711, `brand-paystack-onboard` no longer reads `paystack_payout_hold_onbo
 runs the idempotent hold-cutover stamp. The guarded runtime closure is now 18 functions. The bundle field stays
 in schema v3 because the strict parser must keep accepting the live bundle.
 
+Since #4959, `admin-send-email` sends Admin's marketing texts through the shared SMS adapter, which reads the
+bundle's US / NG master switches: the guarded runtime closure is 19 functions (no new secret; verify_jwt stays true).
+
 ### #2241 exact-90 readiness reconciliation
 
 `supabase/function-env.contract.json` is the checked inventory for every production Edge

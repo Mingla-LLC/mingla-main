@@ -9,7 +9,8 @@
 --   VECTORS  forms_validate_answers (M20 wrapper) returns exactly the TS result for every qualifier vector.
 --   PUBLIC   site_public_form gives a fixed block its ICP's live questions and an ask block every ICP with a rubric;
 --            never points, cut-offs or a grade.
---   SCORE    a routed submission's answers are saved on the card (source form) and scored by the rubric: the picked ICP
+--   SCORE    (M60: a card is made only fully graded, with a city; an unknown ICP waits as Needs grading)
+--            a routed submission's answers are saved on the card (source form) and scored by the rubric: the picked ICP
 --            becomes the main ICP when the card has none; a question the rubric does not ask is ignored; points a page
 --            sends are ignored; an ICP a person set is kept; a test submission is never scored; a scoring problem never
 --            blocks routing.
@@ -230,13 +231,18 @@ begin
   return v_ver;
 end;
 $fn$;
+insert into public.seeding_cities (google_place_id, name, country, country_code, center_lat, center_lng, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng)
+values ('q4847-lagos', 'Lagos Q4847', 'Nigeria', 'NG', 6.5, 3.4, 6.4, 3.3, 6.6, 3.5);
 create function pg_temp.submit(p_ver uuid, p_email text, p_qualify jsonb, p_test boolean default false) returns jsonb
 language plpgsql as $fn$
 declare v_sub uuid := gen_random_uuid();
 begin
   insert into public.form_submissions (id, form_id, form_version_id, lead_label, idempotency_key, email, name, phone_e164, answers, page_path, placement, ads_allowed, time_zone, is_test)
   values (v_sub, (select form_id from public.form_versions where id = p_ver), p_ver, 'host', gen_random_uuid(), p_email, 'Lantern ' || split_part(p_email, '@', 1),
-          '+2340009' || lpad((floor(random() * 99999))::text, 5, '0'), jsonb_build_object('qualify', p_qualify), '/demo', 'form_page', true, 'Africa/Lagos', p_test);
+          '+2340009' || lpad((floor(random() * 99999))::text, 5, '0'),
+          -- [TEST-MOD #4847] M60 (G-1): a card is made only fully graded, with a seeding city; the person names their city.
+          jsonb_build_object('qualify', p_qualify, 'city', (select id from public.seeding_cities where google_place_id = 'q4847-lagos')),
+          '/demo', 'form_page', true, 'Africa/Lagos', p_test);
   return public.forms_route_submission(v_sub) || jsonb_build_object('sub', v_sub);
 end;
 $fn$;
@@ -315,10 +321,11 @@ begin
   -- A test submission is never scored.
   r := pg_temp.submit(v_ver, 'test@q4847-three.test', jsonb_build_object('icp', 'restaurant_bar', 'answers', jsonb_build_object('rb_rev', 'a')), true);
   perform pg_temp.chk('SCORE', 'a test submission is never scored', r->>'routing_status', 'lead_only');
-  -- An ICP that is not in the list routes anyway and scores nothing.
+  -- [TEST-MOD #4847] M60 (G-1): an ICP that is not in the list cannot be graded, so no card is made; it waits in
+  -- Responses as Needs grading and nothing is scored or saved.
   r := pg_temp.submit(v_ver, 'odd@q4847-four.test', jsonb_build_object('icp', 'not_an_icp', 'answers', jsonb_build_object('rb_rev', 'a')));
-  perform pg_temp.chk('SCORE', 'an unknown ICP still routes and scores nothing', (r->>'routing_status') || '|' || (r->>'qualifier'), 'routed|unknown_icp');
-  perform pg_temp.chk('SCORE', 'nothing saved for it', (select count(*)::text from public.crm_grade_answers where record_id = (r->>'crm_record_id')::uuid), '0');
+  perform pg_temp.chk('SCORE', 'an unknown ICP makes no card and waits as Needs grading', (r->>'routing_status') || '|' || (r->>'card_state'), 'lead_only|needs_grading');
+  perform pg_temp.chk('SCORE', 'nothing saved for it', (select count(*)::text from public.crm_grade_answers a join public.form_submissions s on s.crm_record_id = a.record_id where s.id = (r->>'sub')::uuid), '0');
 end;
 $t$;
 

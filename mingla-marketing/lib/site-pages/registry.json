@@ -557,6 +557,10 @@
       "reason": "account action with a token"
     },
     {
+      "route": "/u/*",
+      "reason": "text opt-out link with a code (#4959)"
+    },
+    {
       "route": "/claim/*",
       "reason": "private claim links"
     },

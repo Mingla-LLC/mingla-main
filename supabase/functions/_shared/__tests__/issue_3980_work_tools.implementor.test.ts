@@ -53,9 +53,10 @@ function request(id: number, method: string, params: Record<string, unknown>) {
   });
 }
 
-// #4571 W6b added log_emails: 27 shipped tools. [TEST-MOD #4794] the four draft tools retire: 23.
-Deno.test("#3980 fourteen work tools, in order, beside the 23 shipped tools", () => {
-  assertEquals(TEAM_AGENT_TOOLS.length, 23);
+// #4571 W6b added log_emails: 27 shipped tools. [TEST-MOD #4794] the four draft tools retire: 23. [TEST-MOD #4847]
+// M60 retires list_beta_leads: 22.
+Deno.test("#3980 fourteen work tools, in order, beside the 22 shipped tools", () => {
+  assertEquals(TEAM_AGENT_TOOLS.length, 22);
   assertEquals(TEAM_AGENT_WORK_TOOLS.map((t) => t.name), NAMES);
   assertEquals(workToolsForMe({ work: false }), []);
   assertEquals(workToolsForMe({}), []);
@@ -305,9 +306,10 @@ Deno.test("#3980 every ops_ function the admin screens call has an agent tool or
 });
 
 Deno.test("#3980 plan steps may name exactly the connector's tools, or person", () => {
-  // #4571 W7 added log_emails; [TEST-MOD #4794] the latest definition (draft tools retired).
+  // #4571 W7 added log_emails; [TEST-MOD #4794] the draft tools retired; [TEST-MOD #4847] the latest definition is
+  // M60's (list_beta_leads retired with the tool).
   const migration = read(
-    "supabase/migrations/20290104014794_issue_4794_retire_team_drafts_phase1.sql",
+    "supabase/migrations/20290308104847_issue_4847_m60_card_links_graded.sql",
   );
   const block = migration.slice(
     migration.indexOf("CREATE OR REPLACE FUNCTION public.ops_plan_tools()"),
