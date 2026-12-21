@@ -71,7 +71,7 @@ import {
   type BrandGroupMessage,
 } from "../../src/services/brandGroupsService";
 import { publicGiphyKey } from "../../src/services/giphyEventCoverService";
-import { GifMessage } from "@mingla/offering-rendering/gif/GifMessage";
+import { LazyGifMessage as GifMessage } from "@mingla/offering-rendering/gif/lazyChatMedia";
 import { readGifRef, type GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { GUEST_CHAT_MEDIA_PALETTE } from "../../src/components/groupChat/guestChatMediaPalette";
 import { listBrandGroupMembers, listBrandGroupMentionCandidates } from "../../src/services/brandGroupRosterService";

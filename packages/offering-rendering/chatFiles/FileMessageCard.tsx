@@ -18,13 +18,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 
 import type { ChatMediaPalette } from "../gif/chatMediaPalette.ts";
-import {
-  CHAT_FILE_FAMILY_STYLE,
-  chatFileA11yLabel,
-  chatFileFamily,
-  chatFileMetaLine,
-  type ChatFileCardState,
-} from "../chatFiles.ts";
+import type { ChatFileCardState } from "../chatFiles.ts";
+import { CHAT_FILE_FAMILY_STYLE, chatFileA11yLabel, chatFileFamily, chatFileMetaLine } from "./cardFacts.ts";
 
 export interface FileMessageCardProps {
   fileName: string;

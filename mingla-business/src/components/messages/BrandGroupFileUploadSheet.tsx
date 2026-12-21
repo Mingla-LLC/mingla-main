@@ -24,7 +24,7 @@ import {
   type BrandGroupPickOptions,
 } from "./brandGroupFilePickerShared";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
-import { GifPickerPanel } from "@mingla/offering-rendering/gif/GifPickerPanel";
+import { LazyGifPickerPanel as GifPickerPanel } from "@mingla/offering-rendering/gif/lazyChatMedia";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { GUEST_CHAT_MEDIA_PALETTE } from "../groupChat/guestChatMediaPalette";
 

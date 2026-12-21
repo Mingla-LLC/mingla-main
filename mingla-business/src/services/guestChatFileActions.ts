@@ -19,6 +19,8 @@
  */
 import { Platform, Share } from "react-native";
 
+import { downloadToCacheAsync, pickSaveFolderAsync, saveFileToFolderAsync } from "../utils/platformFileSystem";
+
 export class GuestChatFileActionError extends Error {
   constructor(readonly code: "download_failed" | "save_cancelled" | "save_failed" | "open_failed", message: string) {
     super(message);
@@ -34,11 +36,8 @@ export function guestChatFileName(fileName: string | null | undefined): string {
 }
 
 async function downloadToCache(url: string, fileName: string): Promise<string> {
-  const FileSystem = await import("expo-file-system/legacy");
-  const target = `${FileSystem.cacheDirectory ?? ""}${Date.now()}-${guestChatFileName(fileName)}`;
-  const result = await FileSystem.downloadAsync(url, target);
+  const result = await downloadToCacheAsync(url, `${Date.now()}-${guestChatFileName(fileName)}`);
   if (result.status < 200 || result.status >= 300) {
-    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => undefined);
     throw new GuestChatFileActionError("download_failed", `download_status_${result.status}`);
   }
   return result.uri;
@@ -100,15 +99,11 @@ export async function saveGuestChatFile(url: string, fileName: string, mimeType:
     await Share.share({ url: local, title: fileName });
     return "shared";
   }
-  const FileSystem = await import("expo-file-system/legacy");
-  const saf = FileSystem.StorageAccessFramework;
-  const permission = await saf.requestDirectoryPermissionsAsync();
-  if (!permission.granted) throw new GuestChatFileActionError("save_cancelled", "save_cancelled");
+  const folder = await pickSaveFolderAsync();
+  if (folder === null) throw new GuestChatFileActionError("save_cancelled", "save_cancelled");
   try {
     const name = guestChatFileName(fileName);
-    const target = await saf.createFileAsync(permission.directoryUri, name.replace(/\.[^.]+$/, ""), mimeType ?? "application/octet-stream");
-    const data = await FileSystem.readAsStringAsync(local, { encoding: FileSystem.EncodingType.Base64 });
-    await FileSystem.writeAsStringAsync(target, data, { encoding: FileSystem.EncodingType.Base64 });
+    await saveFileToFolderAsync(folder, local, name.replace(/\.[^.]+$/, ""), mimeType ?? "application/octet-stream");
     return "saved";
   } catch (error) {
     console.warn("[guestChatFileActions] save failed", error);

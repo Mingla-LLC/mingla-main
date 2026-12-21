@@ -63,7 +63,7 @@ import {
 } from "../../services/groupChatMediaService";
 import { publicGiphyKey } from "../../services/giphyEventCoverService";
 import { CHAT_DOCUMENT_MIME_TYPES } from "@mingla/offering-rendering/chatFiles";
-import { GifPickerPanel } from "@mingla/offering-rendering/gif/GifPickerPanel";
+import { LazyGifPickerPanel as GifPickerPanel } from "@mingla/offering-rendering/gif/lazyChatMedia";
 import { PdfPreviewHost } from "@mingla/offering-rendering/chatFiles/PdfPreviewHost";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { GUEST_CHAT_DOCUMENT_ACCEPT, GUEST_CHAT_MEDIA_PALETTE } from "./guestChatMediaPalette";

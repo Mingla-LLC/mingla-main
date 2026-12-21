@@ -7,7 +7,50 @@
  * the `fixed_width` renditions. Errors are typed so every screen can say what
  * happened, never a dead grid.
  */
-import { gifRefFromGiphy, type GiphyApiResult, type GifRef } from "./gifRef.ts";
+import { GIPHY_ID, isGiphyMediaUrl, type GifRef } from "./gifRef.ts";
+
+// Kept here, not in gifRef.ts: only the lazily loaded picker turns GIPHY results
+// into references, so Host web's startup chunk does not carry this code.
+type GiphyRendition = { url?: unknown; mp4?: unknown; webp?: unknown; width?: unknown; height?: unknown };
+export interface GiphyApiResult {
+  id?: unknown;
+  title?: unknown;
+  images?: {
+    fixed_width?: GiphyRendition;
+    fixed_width_still?: GiphyRendition;
+  };
+}
+
+const toSize = (value: unknown): number | null => {
+  const n = typeof value === "string" ? Number.parseInt(value, 10) : typeof value === "number" ? value : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 4096 ? n : null;
+};
+
+/**
+ * One GIPHY search/trending result as a GifRef (the `fixed_width` renditions:
+ * small, moving, cheap). Null when GIPHY sent something we cannot use.
+ */
+export function gifRefFromGiphy(result: GiphyApiResult): GifRef | null {
+  const id = typeof result.id === "string" && GIPHY_ID.test(result.id) ? result.id : null;
+  const moving = result.images?.fixed_width;
+  const still = result.images?.fixed_width_still?.url;
+  const w = toSize(moving?.width);
+  const h = toSize(moving?.height);
+  if (id === null || !moving || w === null || h === null) return null;
+  if (!isGiphyMediaUrl(moving.mp4) || !isGiphyMediaUrl(moving.webp) || !isGiphyMediaUrl(still)) return null;
+  const title = typeof result.title === "string" ? result.title.trim().slice(0, 140) : "";
+  return {
+    provider: "giphy",
+    id,
+    mp4: moving.mp4,
+    webp: moving.webp,
+    still,
+    w,
+    h,
+    ...(title.length > 0 ? { title } : {}),
+  };
+}
+
 
 export const GIPHY_PAGE_SIZE = 25;
 export const GIPHY_TIMEOUT_MS = 8000;

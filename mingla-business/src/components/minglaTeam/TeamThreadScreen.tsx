@@ -80,7 +80,7 @@ import { useTeamText, type TeamT } from "./teamText";
 import { useTeamAccess, useTeamMessages, useTeamRealtime } from "./useTeamChat";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
 import { publicGiphyKey } from "../../services/giphyEventCoverService";
-import { GifMessage } from "@mingla/offering-rendering/gif/GifMessage";
+import { LazyGifMessage as GifMessage } from "@mingla/offering-rendering/gif/lazyChatMedia";
 import { readGifRef, type GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { GUEST_CHAT_MEDIA_PALETTE } from "../groupChat/guestChatMediaPalette";
 

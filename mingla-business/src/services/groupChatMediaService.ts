@@ -19,6 +19,7 @@
  */
 import { CHAT_DOCUMENT_EXTENSIONS, chatDocumentMime } from "@mingla/offering-rendering/chatFiles";
 import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { readAsStringBase64Async } from "../utils/platformFileSystem";
 import { PDF_PREVIEW_MAX_BYTES, renderPdfFirstPage } from "@mingla/offering-rendering/chatFiles/pdfPreview";
 import { Platform } from "react-native";
 
@@ -210,8 +211,7 @@ async function uploadPdfPreview(
       const buffer = body instanceof ArrayBuffer ? body : await body.arrayBuffer();
       pdfBase64 = bytesToBase64(new Uint8Array(buffer));
     } else {
-      const FileSystem = await import("expo-file-system/legacy");
-      pdfBase64 = await FileSystem.readAsStringAsync(file.uri, { encoding: FileSystem.EncodingType.Base64 });
+      pdfBase64 = await readAsStringBase64Async(file.uri);
     }
     const preview = await renderPdfFirstPage(pdfBase64);
     if (preview === null) return null;

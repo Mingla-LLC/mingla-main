@@ -13,10 +13,9 @@
  */
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
-import { GifMessage } from "@mingla/offering-rendering/gif/GifMessage";
+import { LazyGifMessage as GifMessage } from "@mingla/offering-rendering/gif/lazyChatMedia";
 import { readGifRef } from "@mingla/offering-rendering/gif/gifRef";
-import { FileMessageCard } from "@mingla/offering-rendering/chatFiles/FileMessageCard";
+import { LazyFileMessageCard as FileMessageCard, LazyChatImage as Image } from "@mingla/offering-rendering/gif/lazyChatMedia";
 import { chatDocumentMime, chatFileCardState } from "@mingla/offering-rendering/chatFiles";
 
 import { color, radius, space } from "../../constants/designSystem";
