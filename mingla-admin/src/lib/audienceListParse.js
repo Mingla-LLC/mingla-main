@@ -1,7 +1,7 @@
 // Issue #4959 §7 — reading a pasted list or a CSV file into rows for an exact list. Pure module: no React, no
 // Supabase; a node test runs it.
 //
-// The browser only shapes rows ({ email, phone, first_name }) and shows early warnings. The server
+// The browser only shapes rows ({ email, phone, first_name, last_name, business }) and shows early warnings. The server
 // (admin_audience_list_build) checks every row again and does all matching against People; a row that matches
 // nobody is kept on the list and never sent to.
 
@@ -156,14 +156,19 @@ export function parseCsv(text) {
 export const COLUMN_USES = Object.freeze([
   Object.freeze({ value: "email", label: "Email" }),
   Object.freeze({ value: "first_name", label: "First name" }),
+  Object.freeze({ value: "last_name", label: "Last name" }),
+  Object.freeze({ value: "business", label: "Business name" }),
   Object.freeze({ value: "phone", label: "Phone" }),
   Object.freeze({ value: "skip", label: "Don't use" }),
 ]);
 
 const HEADER_USES = Object.freeze({
   email: "email", "e-mail": "email", "email address": "email",
-  "first name": "first_name", first_name: "first_name", name: "first_name",
-  phone: "phone", mobile: "phone", "phone number": "phone",
+  "first name": "first_name", first_name: "first_name", firstname: "first_name", name: "first_name",
+  "last name": "last_name", last_name: "last_name", lastname: "last_name", surname: "last_name",
+  business: "business", "business name": "business", business_name: "business", company: "business",
+  "company name": "business", brand: "business", venue: "business",
+  phone: "phone", mobile: "phone", "phone number": "phone", whatsapp: "phone",
 });
 
 /** The starting map for each column (by header, case-insensitive); each use is given to one column at most. */
@@ -188,6 +193,8 @@ export function csvRows(parsed, mapping) {
   if (data.length > CSV_MAX_ROWS) return { error: "too_many_rows", rows: [] };
   const phoneAt = uses.indexOf("phone");
   const nameAt = uses.indexOf("first_name");
+  const lastAt = uses.indexOf("last_name");
+  const businessAt = uses.indexOf("business");
   const cell = (row, at) => (at >= 0 ? String(row[at] ?? "").trim() : "");
   return {
     error: null,
@@ -195,11 +202,84 @@ export function csvRows(parsed, mapping) {
       const out = { email: cell(row, emailAt) };
       const phone = cell(row, phoneAt);
       const firstName = cell(row, nameAt);
+      const lastName = cell(row, lastAt);
+      const business = cell(row, businessAt);
       if (phone) out.phone = phone;
       if (firstName) out.first_name = firstName.slice(0, 80);
+      if (lastName) out.last_name = lastName.slice(0, 80);
+      if (business) out.business = business.slice(0, 160);
       return out;
     }),
   };
+}
+
+// ── #4959: the upload review (who gets the email, who is new, who is left out and why) ──────────────────────
+
+/** Who the people on a list are, and the pipeline their cards go to by default. */
+export const LIST_WHO = Object.freeze([
+  Object.freeze({ value: "host", label: "Host", pipeline: "hosts" }),
+  Object.freeze({ value: "creator", label: "Creator", pipeline: "creators" }),
+  Object.freeze({ value: "local", label: "Local", pipeline: "hosts" }),
+  Object.freeze({ value: "explorer", label: "Explorer", pipeline: "hosts" }),
+]);
+export const LIST_PIPELINES = Object.freeze([
+  Object.freeze({ value: "hosts", label: "Hosts" }),
+  Object.freeze({ value: "creators", label: "Creators" }),
+]);
+export const NEW_CARD_CAP = 2000;
+
+const num = (value) => Number(value) || 0;
+
+/**
+ * The review's lines from the dry run (admin_audience_list_build review). Every line is shown, zeros included,
+ * so a reason that went missing reads 0, never disappears.
+ */
+export function reviewLines(review) {
+  const left = review?.left_out || {};
+  return {
+    receive: num(review?.gets_email),
+    total: num(review?.rows_total),
+    gets: [
+      { key: "already", label: "Already in People, card gets a note", count: num(review?.already_in_people), tone: "ok" },
+      { key: "new", label: "New: person and card added", count: num(review?.new_people), tone: "new" },
+    ],
+    out: [
+      { key: "unsubscribed", label: "Unsubscribed or suppressed", count: num(left.unsubscribed), tone: "bad" },
+      { key: "contact_rule", label: "Do not contact or Warm intro only", count: num(left.contact_rule), tone: "rule" },
+      { key: "bounced", label: "Bounced for good or marked spam before", count: num(left.bounced), tone: "warn" },
+      { key: "invalid", label: "Invalid address", count: num(left.invalid), tone: "invalid" },
+      { key: "duplicate", label: "Duplicate rows in the file", count: num(left.duplicate), tone: "dup" },
+      { key: "phone_only", label: "Phone only, no email", count: num(left.phone_only), tone: "phone" },
+      { key: "staff_test", label: "Staff and test", count: num(left.staff_test), tone: "staff" },
+    ],
+  };
+}
+
+/** The cards line under the review, in plain words. */
+export function reviewCardWords(review, pipelineLabel) {
+  const cards = review?.cards || {};
+  const made = num(cards.made);
+  const noted = num(cards.noted);
+  const over = num(cards.over_cap);
+  const parts = [`${made.toLocaleString()} new ${made === 1 ? "card" : "cards"} in ${pipelineLabel}`];
+  if (noted) parts.push(`${noted.toLocaleString()} existing ${noted === 1 ? "card gets" : "cards get"} a note`);
+  const words = parts.join(" · ");
+  return over
+    ? `${words}. ${over.toLocaleString()} more ${over === 1 ? "person is" : "people are"} added without a card: one upload makes at most ${NEW_CARD_CAP.toLocaleString()} new cards.`
+    : `${words}.`;
+}
+
+/** The confirm button: "Add 1,173 hosts to Hosts and continue to send" (or "Save and continue to send"). */
+export function reviewButtonWords(review, who, pipelineLabel) {
+  const added = num(review?.people_added);
+  if (!added) return "Save the list and continue to send";
+  const word = (LIST_WHO.find((w) => w.value === who)?.label || "person").toLowerCase();
+  return `Add ${added.toLocaleString()} ${added === 1 ? word : `${word}s`} to ${pipelineLabel} and continue to send`;
+}
+
+/** The progress line while people are added in batches. */
+export function addingWords(done, total) {
+  return `Adding people and cards: ${num(done).toLocaleString()} of ${num(total).toLocaleString()}`;
 }
 
 /** The words for a parse problem. */

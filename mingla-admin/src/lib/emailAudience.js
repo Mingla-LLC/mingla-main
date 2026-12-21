@@ -12,6 +12,8 @@ export const APP_STATUS_OPTIONS = Object.freeze([
   Object.freeze({ value: "incomplete", label: "Didn't finish sign-up" }),
   Object.freeze({ value: "ticket_buyer_no_app", label: "Ticket buyer, no app" }),
   Object.freeze({ value: "host_contact_no_app", label: "Host contact, no app" }),
+  // #4959: a lead with no account (a form, flow, booking, tool, beta or an uploaded list).
+  Object.freeze({ value: "lead_no_app", label: "Lead, no app" }),
 ]);
 
 /** #4226: the Source filter — how someone came to Mingla's list. */
@@ -28,6 +30,7 @@ export const EVERYONE_GROUPS = Object.freeze([
   Object.freeze({ key: "incomplete", label: "Didn't finish sign-up" }),
   Object.freeze({ key: "ticket_buyer_no_app", label: "Ticket buyers, no app" }),
   Object.freeze({ key: "host_contact_no_app", label: "Host contacts, no app" }),
+  Object.freeze({ key: "lead_no_app", label: "Leads, no app" }),
 ]);
 
 /** A chosen person: an account (profile_id) or a ticket buyer with no account (email). */
@@ -52,6 +55,8 @@ export function exclusionReasons(estimate) {
   if (!estimate) return [];
   return [
     { key: "opted_out", label: "unsubscribed", count: n(estimate.opted_out) },
+    // #4959: a card marked Do not contact or Warm intro only, or a past permanent bounce or spam complaint.
+    { key: "blocked", label: "do not contact or bounced", count: n(estimate.blocked) },
     { key: "no_consent", label: "didn't agree to marketing email", count: n(estimate.no_consent) },
     { key: "internal", label: "staff and test", count: n(estimate.internal) },
     { key: "no_contact", label: "no valid email", count: n(estimate.no_contact) },

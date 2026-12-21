@@ -168,6 +168,8 @@ export function leftOutReasons(estimate) {
     { key: "no_contact", label: "No valid email", count: n(estimate.no_contact) },
     { key: "duplicate", label: "Duplicate email", count: n(estimate.duplicate) },
     { key: "opted_out", label: "Unsubscribed", count: n(estimate.opted_out) },
+    // #4959: Do not contact or Warm intro only cards, past permanent bounces and spam complaints.
+    { key: "blocked", label: "Do not contact or bounced", count: n(estimate.blocked) },
     { key: "no_consent", label: "Didn't agree to marketing", count: n(estimate.no_consent) },
     { key: "internal", label: "Staff and test", count: n(estimate.internal) },
   ].filter((reason) => reason.count > 0);

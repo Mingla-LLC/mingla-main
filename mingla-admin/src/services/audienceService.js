@@ -45,8 +45,12 @@ export function savePlayGroup(name) {
   return call("admin_play_group_save", { p_name: name }, "Couldn't add the group.");
 }
 
-/** Check rows (dryRun) or save them as a list. rows: [{ email, phone, first_name }]. */
-export function buildList({ listId = null, name, source, fileName = null, rows, dryRun }) {
+/**
+ * Check rows (dryRun: the upload review) or save them as a list. rows: [{ email, phone, first_name, last_name,
+ * business }]. #4959: leadLabel (host, creator, local, explorer) and pipeline (hosts, creators) say who the people
+ * are and where their cards go; the uploader owns the cards.
+ */
+export function buildList({ listId = null, name, source, fileName = null, rows, dryRun, leadLabel = "host", pipeline = "hosts" }) {
   return call("admin_audience_list_build", {
     p_list_id: listId,
     p_name: name || "",
@@ -54,7 +58,32 @@ export function buildList({ listId = null, name, source, fileName = null, rows, 
     p_file_name: fileName,
     p_rows: rows,
     p_dry_run: dryRun,
+    p_lead_label: leadLabel,
+    p_pipeline: pipeline,
   }, "Couldn't check the rows.");
+}
+
+/** #4959: one batch of a saved list's new people and cards (the server stops well inside its time limit). */
+export function addListPeopleBatch({ id, revision, limit = 150 }) {
+  return call("admin_audience_list_add_people", { p_list_id: id, p_revision: revision, p_limit: limit },
+    "Couldn't add the people on this list.");
+}
+
+/**
+ * #4959: add every new person on a list, a batch at a time, until none are left. onProgress({ done, total }) after
+ * each batch. Returns the last answer (list, failed_total, first_error). A batch that adds nothing while rows remain
+ * stops the loop with an error, never spins.
+ */
+export async function addListPeople({ id, revision, total, onProgress }) {
+  let done = 0;
+  let last = null;
+  for (;;) {
+    last = await addListPeopleBatch({ id, revision });
+    done += Number(last?.done || 0);
+    onProgress?.({ done, total: Math.max(Number(total) || 0, done + Number(last?.remaining || 0)) });
+    if (!Number(last?.remaining)) return last;
+    if (!Number(last?.done)) throw new Error("Adding stopped before the end. Try again.");
+  }
 }
 
 export function rebuildList({ id, expectedRevision }) {
