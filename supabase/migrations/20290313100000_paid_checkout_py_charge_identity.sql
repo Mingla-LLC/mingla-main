@@ -35,7 +35,8 @@ BEGIN
       RAISE EXCEPTION 'py charge identity: % has % ch_-only rules, expected %',
         v_target.fn, v_found, v_target.expected;
     END IF;
-    EXECUTE replace(v_def, v_old, v_new);
+    -- Literal arguments, not v_old/v_new, so the #1860 gate can read this EXECUTE.
+    EXECUTE replace(v_def, '''^ch_[A-Za-z0-9]+$''', '''^(ch|py)_[A-Za-z0-9]+$''');
     v_def := pg_get_functiondef(v_target.fn);
     IF position(v_old IN v_def) > 0 OR position(v_new IN v_def) = 0 THEN
       RAISE EXCEPTION 'py charge identity: % was not rewritten', v_target.fn;
@@ -74,7 +75,8 @@ BEGIN
     IF v_found <> 1 OR position('issue_2079_capture_ticket_paid_identity_attention' IN v_def) = 0 THEN
       RAISE EXCEPTION 'py charge identity: % capture hand-off not found exactly once (%)', v_fn, v_found;
     END IF;
-    EXECUTE replace(v_def, v_old, v_new);
+    EXECUTE replace(v_def, 'p_paystack_transaction_id,p_stripe_charge_id,',
+      'p_paystack_transaction_id,CASE WHEN v_reason=''paid_provider_charge_missing'' THEN NULL ELSE p_stripe_charge_id END,');
     IF position(v_new IN pg_get_functiondef(v_fn)) = 0 THEN
       RAISE EXCEPTION 'py charge identity: % capture hand-off was not rewritten', v_fn;
     END IF;
