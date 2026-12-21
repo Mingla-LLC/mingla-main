@@ -2,7 +2,10 @@
  * #4959 — Admin email audiences: plays, saved audiences and lists (mode "audience"), the From choice, the count
  * tick and the goal checked again before each batch.
  */
-// MINGLA-INVARIANT: I-4959-SEND-CONSENT | issue #4959 | A play, saved audience or list never sends to someone the consent, opt-out or staff/test rules leave out (no-account and never-finished-sign-up people need consent 'yes'), nor to a list row that matched nobody in People. (T-E4)
+// MINGLA-INVARIANT: I-4959-SEND-CONSENT | issue #4959 | A play or saved audience never sends to someone the consent, opt-out or staff/test rules leave out (no-account and never-finished-sign-up people need consent 'yes'), nor to a list row that matched nobody in People. (T-E4)
+// MINGLA-INVARIANT: I-4959-LIST-REACHES-EVERYONE | issue #4959 | A person on an included list (from_list) is sent the email without a marketing 'yes'; nobody else is. Fails if the from_list bypass is removed. (T-E11)
+// MINGLA-INVARIANT: I-4959-LIST-STILL-BLOCKED | issue #4959 | Every send skips past permanent bounces and spam complaints; bulk sends also skip Do not contact and Warm intro only cards; unsubscribed, suppressed and staff/test stay out of list sends; if the blocked addresses can't be read nothing is counted or sent. (T-E11, T-E12)
+// I-4959-LIST-NEVER-WIDENS is retired (Seth, 21 Dec 2026): an upload adds its new emails to People as leads.
 // MINGLA-INVARIANT: I-4959-COUNT-TICK | issue #4959 | Everyone, or more than 1,000 people, is created only when confirmedCount equals the server's own will_receive. (T-E5)
 // MINGLA-INVARIANT: I-4959-GOAL-AT-SEND | issue #4959 | A person who matches the campaign's goal before their batch is skipped (skipped_goal) and never sent; if the goal can't be read, that batch sends nothing. (T-E6)
 // MINGLA-INVARIANT: I-4959-CAMPAIGN-DOMAIN | issue #4959 | Every campaign From is <local>@campaigns.usemingla.com, chosen from the server-built list for the caller, and re-checked before each batch. (T-E7, T-E8)
@@ -41,7 +44,8 @@ const {
   sendCampaignTest,
 } = index;
 const { normalizeAudience, snapshotAudience, AUDIENCE_ONLY_KEYS, PEOPLE_FILTER_KEYS } = await import("./model.ts");
-const { requiresMarketingConsent, directoryRowToRecipient } = await import("./audience.ts");
+const { requiresMarketingConsent, directoryRowToRecipient, appStatusLabel, NO_ACCOUNT_STATUSES } = await import("./audience.ts");
+const { sendSuppression, countBlocked, loadBlockedEmails } = index;
 const { campaignSenderOptions, resolveCampaignSender, senderStillAllowed } = await import("./senderChoice.ts");
 
 pacing.minIntervalMs = 0;
@@ -230,7 +234,7 @@ Deno.test("T-E3 an audience estimate expands on the server and reports goal, lis
     rules: [{ track: "signing_up" }, { country: "NG" }],
     goal: { signed_up: "yes" },
   });
-  assert(String(resolve?.select).endsWith(",goal_reached"), "the resolve reads goal_reached");
+  assert(String(resolve?.select).endsWith(",goal_reached,from_list"), "the resolve reads goal_reached and from_list");
   // Only the included list's unsent rows are counted.
   assertEquals(db.calls.find((c) => c.fn === "admin_audience_list_stats")?.params.p_list_revisions, { [LIST]: 2 });
 });
@@ -276,7 +280,7 @@ Deno.test("T-E3b loadDirectoryRows never resolves an audience that was not expan
 
 // ─────────────────────────────── T-E4 ───────────────────────────────
 
-Deno.test("T-E4 a list never widens: unsubscribed, no-consent (no account or unfinished sign-up) and staff stay out", () => {
+Deno.test("T-E4 a saved audience keeps consent: unsubscribed, no-consent (no account or unfinished sign-up) and staff stay out", () => {
   const audience = normalizeAudience({ mode: "audience", base: { kind: "list", id: LIST, revision: 1 } });
   const rows = [
     person("u:1", "ok@mingla-fixture.org", { app_status: "explorer", marketing_consent: "no" }),
@@ -581,4 +585,102 @@ Deno.test("T-E3c the play sheet's live line counts an unsaved definition with it
   assertEquals(draftDefinition(null, live), null);
   assertThrows(() => draftDefinition({ definition: { rules: [{ colour: "red" }] } }, live), Error, "audience_filter_invalid:colour");
   assertThrows(() => draftDefinition({ definition: { rules: Array(6).fill({ track: "hosts" }) } }, live), Error, "audience_definition_invalid:rules");
+});
+
+// ─────────────────────────────── T-E11 / T-E12 (#4959 list reaches everyone) ───────────────────────────────
+
+Deno.test("T-E11 a list send reaches everyone on the list who is not blocked, consent or not (from_list)", () => {
+  const audience = normalizeAudience({ mode: "audience", base: { kind: "list", id: LIST, revision: 1 } });
+  const onList = (key: string, email: string, extra: Row = {}) => person(key, email, { from_list: true, ...extra });
+  const rows = [
+    onList("e:new@mingla-fixture.org", "new@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no" }),
+    onList("u:1", "incomplete@mingla-fixture.org", { app_status: "incomplete", marketing_consent: "no" }),
+    onList("e:buyer@mingla-fixture.org", "buyer@mingla-fixture.org", { app_status: "ticket_buyer_no_app", marketing_consent: "no" }),
+    onList("u:2", "unsub@mingla-fixture.org", { marketing_consent: "unsubscribed" }),
+    onList("e:dnc@mingla-fixture.org", "dnc@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no" }),
+    onList("e:bounce@mingla-fixture.org", "bounce@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no" }),
+    onList("u:3", "staff@mingla-fixture.org", { is_internal: true }),
+  ];
+  const blockedOnly = new Set(["dnc@mingla-fixture.org", "bounce@mingla-fixture.org"]);
+  const snapshot = snapshotAudience(rows.map(directoryRowToRecipient), new Set([...blockedOnly]), {
+    excludeInternal: true,
+    requireConsent: (profile) => requiresMarketingConsent(audience, profile),
+  });
+  const pending = snapshot.deliveries.filter((d) => d.status === "pending").map((d) => d.recipient_email);
+  // Without the from_list bypass these three are noConsent and this assertion fails.
+  assertEquals(pending, ["new@mingla-fixture.org", "incomplete@mingla-fixture.org", "buyer@mingla-fixture.org"]);
+  assertEquals(snapshot.noConsent, 0);
+  assertEquals(snapshot.skippedOptOut, 3, "unsubscribed, Do not contact and bounced are skipped");
+  assertEquals(countBlocked(snapshot.deliveries, blockedOnly), 2, "two of them only because they are blocked");
+  assertEquals(snapshot.internalExcluded, 1);
+  // Only the server's flag widens: the same people without from_list need consent, and other modes ignore it.
+  const lead = directoryRowToRecipient(person("e:x@mingla-fixture.org", "x@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no" }));
+  assertEquals(requiresMarketingConsent(audience, lead), true, "a lead reached by a play with no list needs a yes");
+  assertEquals(requiresMarketingConsent({ mode: "everyone" }, { ...lead, from_list: true }), true, "from_list means nothing outside an audience send");
+  assertEquals(NO_ACCOUNT_STATUSES.includes("lead_no_app"), true);
+  assertEquals(appStatusLabel("lead_no_app"), "Lead, no app");
+});
+
+Deno.test("T-E11b a non-list lead with no consent is counted as no consent in an estimate", async () => {
+  const db = fakeDb({
+    tables: { admin_audiences: [savedRow({ definition: { v: 1, lists: [], exclude_lists: [], rules: [{ track: "no_account_contacts" }] } })], admin_audience_lists: listRows() },
+    rpc: {
+      admin_audience_resolve: () => [
+        person("e:lead@mingla-fixture.org", "lead@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no", from_list: false }),
+        person("e:yes@mingla-fixture.org", "yes@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "yes", from_list: false }),
+      ],
+      admin_email_blocked_emails: () => [],
+      admin_audience_list_stats: () => ({}),
+    },
+  });
+  const estimate = await estimateAudience(
+    db as never,
+    normalizeAudience({ mode: "audience", base: { kind: "saved", id: SAVED, revision: 3 } }),
+    { actorId: SENDER_USER, caller: db as never },
+  );
+  assertEquals(estimate.no_consent, 1);
+  assertEquals(estimate.will_receive, 1);
+});
+
+Deno.test("T-E12 every send skips bounces and complaints; bulk sends also skip contact rules; a failed read sends nothing", async () => {
+  const blockedRows = [
+    { email: "DNC@mingla-fixture.org", reason: "do_not_contact" },
+    { email: "warm@mingla-fixture.org", reason: "warm_intro_only" },
+    { email: "bounce@mingla-fixture.org", reason: "bounced" },
+    { email: "spam@mingla-fixture.org", reason: "complained" },
+  ];
+  const db = fakeDb({ rpc: { admin_email_blocked_emails: () => blockedRows } });
+  const bulk = await loadBlockedEmails(db as never, {});
+  assertEquals([...bulk].sort(), ["bounce@mingla-fixture.org", "dnc@mingla-fixture.org", "spam@mingla-fixture.org", "warm@mingla-fixture.org"]);
+  const one = await loadBlockedEmails(db as never, { oneToOne: true });
+  assertEquals([...one].sort(), ["bounce@mingla-fixture.org", "spam@mingla-fixture.org"]);
+  assertEquals(sendSuppression({ mode: "person" }).oneToOne, true);
+  assertEquals(sendSuppression({ mode: "lead_reply" }).allOnly, true);
+  assertEquals(sendSuppression({ mode: "everyone" }).oneToOne, false);
+
+  // The estimate of a bulk send counts the blocked apart from the unsubscribed.
+  const est = fakeDb({
+    tables: { admin_audiences: [], admin_audience_lists: listRows(), channel_suppressions: [{ contact: "unsub@mingla-fixture.org", channel: "email", scope: "marketing" }] },
+    rpc: {
+      admin_people_directory: () => [
+        person("u:1", "ok@mingla-fixture.org"),
+        person("u:2", "unsub@mingla-fixture.org"),
+        person("u:3", "dnc@mingla-fixture.org"),
+        person("u:4", "bounce@mingla-fixture.org"),
+      ],
+      admin_email_blocked_emails: () => blockedRows,
+    },
+  });
+  const estimate = await estimateAudience(est as never, normalizeAudience({ mode: "everyone" }), { actorId: SENDER_USER, caller: est as never });
+  assertEquals([estimate.will_receive, estimate.opted_out, estimate.blocked], [1, 1, 2]);
+
+  // A failed read of the blocked addresses fails the estimate (fail closed).
+  const broken = fakeDb({
+    rpc: { admin_people_directory: () => [person("u:1", "ok@mingla-fixture.org")], admin_email_blocked_emails: () => new Error("boom") },
+  });
+  await assertRejects(
+    () => estimateAudience(broken as never, normalizeAudience({ mode: "everyone" }), { actorId: SENDER_USER, caller: broken as never }),
+    Error,
+    "blocked_emails_failed",
+  );
 });

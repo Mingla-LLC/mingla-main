@@ -77,6 +77,8 @@ export const APP_STATUSES = [
   "incomplete",
   "ticket_buyer_no_app",
   "host_contact_no_app",
+  // #4959: a lead with no account (a form, flow, booking, tool, beta or uploaded list).
+  "lead_no_app",
 ] as const;
 
 const WITH_APP = ["explorer", "host", "both"];
@@ -85,6 +87,7 @@ const WITH_APP = ["explorer", "host", "both"];
 export const NO_ACCOUNT_STATUSES = [
   "ticket_buyer_no_app",
   "host_contact_no_app",
+  "lead_no_app",
 ];
 
 /** The Everyone breakdown, in display order (app status of each person). */
@@ -114,7 +117,12 @@ export interface DirectoryRow {
   host_brand_ids?: string[] | null;
   host_city?: string | null;
   consent_basis?: string | null;
+  /** #4959: admin_audience_resolve only: the person is on a list the audience includes. */
+  from_list?: boolean | null;
 }
+
+/** A recipient as the snapshot sees it, plus #4959's list flag. */
+export type AudienceRecipient = RecipientProfile & { from_list?: boolean | null };
 
 /** A Postgres array literal of one text element, safely quoted for `cs`. */
 export function arrayLiteral(value: string): string {
@@ -208,7 +216,7 @@ export function applyDirectoryFilters(
 /** Does this recipient need a marketing 'yes' to be sent to? */
 export function requiresMarketingConsent(
   audience: AudienceDefinition,
-  row: RecipientProfile,
+  row: AudienceRecipient,
 ): boolean {
   // #4452 A1.5: a Leads list send is marketing (always 'yes'); a one-to-one
   // reply to a lead is not.
@@ -219,11 +227,15 @@ export function requiresMarketingConsent(
     (audience.filters?.userType === "ticket_buyers" ||
       audience.filters?.userType === "host_contacts")
   ) return true;
-  // #4959 (Seth, 18 Dec, Q3): a play, saved audience or list (mode "audience") needs a recorded 'yes' from people
-  // who never finished sign-up as well as from people with no account. A list never weakens consent: its people go
-  // through this same rule. Other modes keep the rule below unchanged.
-  // Invariants I-4959-LIST-NEVER-WIDENS (declared in the #4959 pg17 test) and I-4959-SEND-CONSENT (declared in issue_4959_email_audiences.implementor.test.ts).
+  // #4959 (Seth, 18 Dec, Q3): a play or saved audience (mode "audience") needs a recorded 'yes' from people who
+  // never finished sign-up as well as from people with no account.
+  // #4959 (Seth, 21 Dec): an uploaded list reaches everyone on it. A person the server flags from_list (on a list the
+  // audience includes) needs no marketing 'yes'; unsubscribed, suppressed, Do not contact, Warm intro only, bounced,
+  // complained and staff/test are still left out by the snapshot. I-4959-LIST-NEVER-WIDENS is retired.
+  // Invariants I-4959-LIST-REACHES-EVERYONE, I-4959-LIST-STILL-BLOCKED and I-4959-SEND-CONSENT (declared in
+  // issue_4959_email_audiences.implementor.test.ts).
   if (audience.mode === "audience") {
+    if (row.from_list === true) return false;
     return AUDIENCE_CONSENT_STATUSES.includes(String(row.app_status ?? ""));
   }
   return NO_ACCOUNT_STATUSES.includes(String(row.app_status ?? ""));
@@ -233,7 +245,7 @@ export function requiresMarketingConsent(
 export const AUDIENCE_CONSENT_STATUSES = [...NO_ACCOUNT_STATUSES, "incomplete"];
 
 /** One directory row as the recipient shape the composer personalises. */
-export function directoryRowToRecipient(row: DirectoryRow): RecipientProfile {
+export function directoryRowToRecipient(row: DirectoryRow): AudienceRecipient {
   return {
     id: row.user_id ?? null,
     email: row.email ?? null,
@@ -247,6 +259,7 @@ export function directoryRowToRecipient(row: DirectoryRow): RecipientProfile {
     app_status: row.app_status ?? null,
     is_internal: row.is_internal === true,
     marketing_consent: row.marketing_consent ?? null,
+    ...(row.from_list === true ? { from_list: true } : {}),
   };
 }
 
@@ -257,6 +270,7 @@ const APP_STATUS_LABELS: Record<string, string> = {
   incomplete: "Didn't finish sign-up",
   ticket_buyer_no_app: "Ticket buyer, no app",
   host_contact_no_app: "Host contact, no app",
+  lead_no_app: "Lead, no app",
 };
 
 export function appStatusLabel(value: string | null | undefined): string {
