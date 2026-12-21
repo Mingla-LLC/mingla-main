@@ -712,7 +712,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 step B slice B1 (2026-12-20): migrations 20290309204943_issue_4943_cron_registry_and_response_health and 20290309214943_issue_4943_adopt_unowned_cron_jobs registered after 20290308004943 in the three full-replay inventories (no filtered-lane skip: they create their own tables and functions, re-create the #1647 purge function and guard on pg_cron/pg_net/Vault); the issue_4943_b1_cron_registry pg17 suite, the registry contract deno suite and their sidecars in the #1931 and #2117 ones; re-sealed.
 // #4943 B1 rework 1: the tester adversarial suite issue_4943_b1_cron_response_health.tester_adversarial and its sidecar registered after the B1 contract suite in the #1931 and #2117 inventories; re-sealed.
 // #4943 B1 follow-up: migration 20290309224943_issue_4943_register_card_links_audit (registry row for #4847 M60 issue_4847_card_links_audit) registered after 20290309214943 in the three full-replay inventories; re-sealed.
-export const BOOTSTRAP_SHA256 = "4bf8ee938fc314180f55f9a6a67df3a9f59bb9d5798130cc81a5fd95b365dc04";
+// #4943 step B slice B2: migration 20290310004943_issue_4943_b2_reach_skip_unchanged registered after 20290309224943 in the three full-replay inventories, and its pg17 suite issue_4943_b2_reach_skip_unchanged.implementor plus sidecar in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "eff494c1d07414959ad624f394c21c6efd14dd83508cfc215aebec890700f59f";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

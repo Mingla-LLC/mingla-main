@@ -18283,6 +18283,7 @@
         "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
         "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
         "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql",
+        "supabase/migrations/20290310004943_issue_4943_b2_reach_skip_unchanged.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20507,6 +20508,7 @@
         "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
         "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
         "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql",
+        "supabase/migrations/20290310004943_issue_4943_b2_reach_skip_unchanged.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -22928,6 +22930,8 @@
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry_contract.implementor.test.ts.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b1_cron_response_health.tester_adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_b1_cron_response_health.tester_adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_b2_reach_skip_unchanged.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_b2_reach_skip_unchanged.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql",
@@ -27185,6 +27189,7 @@
         "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
         "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
         "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql",
+        "supabase/migrations/20290310004943_issue_4943_b2_reach_skip_unchanged.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -29606,6 +29611,8 @@
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry_contract.implementor.test.ts.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b1_cron_response_health.tester_adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_b1_cron_response_health.tester_adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_b2_reach_skip_unchanged.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_b2_reach_skip_unchanged.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql",
@@ -56979,5 +56986,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "b8361694e900ff1020592207dbbb833d561e2a9f08a03fec36ab7c0ea25716c9"
+  "phase3eContractSha256": "1f35824d2635e8125c0cff5761e76ad0f4afe22b717c76dda5198f00db8773ea"
 }
