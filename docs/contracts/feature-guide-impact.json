@@ -8285,6 +8285,15 @@
         "mingla-marketing/package.json",
         "supabase/functions/_shared/toolAbout.ts"
       ]
+    },
+    {
+      "capability_key": "staff-data-room",
+      "paths": [
+        "mingla-admin/src/lib/explorerReportModel.js",
+        "mingla-admin/src/pages/ExplorerReportPage.jsx",
+        "mingla-admin/src/services/explorerReportService.js",
+        "supabase/migrations/20290310004912_issue_4912_city_event_report.sql"
+      ]
     }
   ]
 }
