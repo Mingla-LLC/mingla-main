@@ -408,6 +408,18 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "is unchanged.",
   }),
   Object.freeze({
+    issue: 4969,
+    pr: 4985,
+    headRef: "4969-size-test-relative",
+    common: 12_000,
+    expiresAfter: "2027-01-04",
+    approvedBy: "Seth, 2026-12-21",
+    reason:
+      "#4969: size-gate test fix after #4983. Main's unrecorded growth from #4979 (+11,428 B " +
+      "__common) is the whole measured movement; this PR changes only a CI test, and the size " +
+      "record (#4984) cannot merge until this test fix lands. The threshold is unchanged.",
+  }),
+  Object.freeze({
     issue: 4764,
     pr: 4947,
     headRef: "4764-boot-ceiling-1217",
