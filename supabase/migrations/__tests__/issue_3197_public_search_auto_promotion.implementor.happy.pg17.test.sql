@@ -426,7 +426,7 @@ BEGIN
     RAISE EXCEPTION 'ISSUE-3197 H9 FAIL: the reconcile job is not scheduled every minute with its literal command';
   END IF;
   IF (SELECT count(*) FROM cron.job WHERE jobname='issue_3197_public_search_full_sweep' AND active
-        AND schedule='29 3 * * *' AND command='SELECT public.issue_3197_reconcile_public_search_full_sweep();')<>1 THEN
+        AND schedule='13 3 * * *' AND command='SELECT public.issue_3197_reconcile_public_search_full_sweep();')<>1 THEN
     RAISE EXCEPTION 'ISSUE-3197 H9 FAIL: the full reconcile has no nightly sweep job';
   END IF;
   IF (SELECT count(*) FROM cron.job WHERE jobname='issue_3197_public_search_converged' AND active

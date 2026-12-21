@@ -19,7 +19,16 @@
 --         names its page once it is older than the limit.
 --   B5-8  an idle live run is cheap (no reader call, under 25 ms on average).
 --   B5-9  jobs and registry: the minute job calls the dirty version, the sweep
---         runs at 03:29, the registry has no drift for either.
+--         runs at 03:13, the registry has no drift for either.
+--   B5-10 the race: a write made while an open run holds the pending row (a
+--         second session over dblink) appends its own row instead of being
+--         absorbed by a claim that read older state; a run skips a row a
+--         writer still holds.
+--   B5-11 shadow noise: a full-reconcile back-off (readiness_incomplete) counts
+--         as raced and a page moved by a write committed during the run counts
+--         as moving; neither counts as a disagreement.
+--   B5-12 shadow health: a page whose full reconcile keeps erroring stays
+--         queued with its first age, and job 85's monitor names it.
 --
 -- MINGLA-INVARIANT: I-4943-B5-SEARCH-DIRTY-COVERS-READERS | issue #4943 | every table read by public_search_source_facts, public_search_source_is_search_ready and the #3197 candidate query carries a public search dirty trigger; the minute job decides only queued or time-due entities, and while the switch is off the unchanged full reconcile still writes every minute.
 --
@@ -31,6 +40,7 @@
 -- One transaction + ROLLBACK. Fixture ids 49435000-, emails example.test.
 
 \set ON_ERROR_STOP on
+CREATE EXTENSION IF NOT EXISTS dblink;
 BEGIN;
 
 -- Hold the reconcile lock for the whole suite so the background cron run
@@ -146,6 +156,12 @@ SELECT pg_temp.ok(
   'B5-2b the event is queued once although four rows were written for it');
 
 CREATE TEMP TABLE b5_run(label text PRIMARY KEY, r jsonb) ON COMMIT DROP;
+-- This hour's shared counters before the suite writes (cron runs may have
+-- written the same bucket); B5-2f reads only the suite's own increments.
+CREATE TEMP TABLE b5_bucket ON COMMIT DROP AS
+  SELECT COALESCE((SELECT to_jsonb(s) FROM public.public_search_dirty_shadow s
+                    WHERE s.bucket = date_trunc('hour', now())),
+                  '{"runs":0,"agree":0,"missed":0,"extra":0,"mismatch":0}'::jsonb) AS b;
 INSERT INTO b5_run VALUES ('shadow1', public.issue_3197_reconcile_public_search_dirty());
 SELECT pg_temp.ok((SELECT r->>'mode' FROM b5_run WHERE label = 'shadow1') = 'shadow', 'B5-2c the switch is off: shadow mode');
 SELECT pg_temp.ok(
@@ -159,10 +175,14 @@ SELECT pg_temp.ok(
     WHERE canonical_path IN ('/b/i4943b5one', '/e/i4943b5one/show-1') AND lifecycle_state = 'search_ready') = 2,
   'B5-2e in shadow mode the full reconcile still writes');
 SELECT pg_temp.ok(
-  (SELECT agree >= 2 AND missed = 0 AND extra = 0 AND mismatch = 0 AND runs >= 1
-     FROM public.public_search_dirty_shadow WHERE bucket = date_trunc('hour', now()))
-  AND (public.issue_4943_public_search_shadow_verdict(7)->>'disagreements')::int = 0,
-  'B5-2f the shadow counters record the agreement, and the verdict shows 0 disagreements');
+  (SELECT s.runs - (b.b->>'runs')::int = 1
+      AND s.agree - (b.b->>'agree')::int = (r.r->'compare'->>'agree')::int
+      AND s.agree - (b.b->>'agree')::int >= 2
+      AND s.missed - (b.b->>'missed')::int = 0 AND s.extra - (b.b->>'extra')::int = 0
+      AND s.mismatch - (b.b->>'mismatch')::int = 0
+     FROM public.public_search_dirty_shadow s, b5_bucket b, b5_run r
+    WHERE s.bucket = date_trunc('hour', now()) AND r.label = 'shadow1'),
+  'B5-2f the suite''s own shadow run added exactly its agreement and no disagreement to the hour''s counters');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.public_search_dirty), 'B5-2g the run drained the queue');
 
 -- A missed page is counted: a document changed behind the queue's back.
@@ -331,10 +351,10 @@ SELECT pg_temp.ok(
   (SELECT count(*) FROM cron.job WHERE jobname = 'issue_3197_public_search_reconcile' AND active
      AND schedule = '* * * * *' AND command = 'SELECT public.issue_3197_reconcile_public_search_dirty();') = 1
   AND (SELECT count(*) FROM cron.job WHERE jobname = 'issue_3197_public_search_full_sweep' AND active
-     AND schedule = '29 3 * * *' AND command = 'SELECT public.issue_3197_reconcile_public_search_full_sweep();') = 1
+     AND schedule = '13 3 * * *' AND command = 'SELECT public.issue_3197_reconcile_public_search_full_sweep();') = 1
   AND (SELECT count(*) FROM cron.job WHERE jobname = 'issue_3197_public_search_converged' AND active
      AND schedule = '4,14,24,34,44,54 * * * *' AND command = 'SELECT public.issue_3197_assert_public_search_converged();') = 1,
-  'B5-9a the minute job calls the dirty version, the sweep runs at 03:29, job 85 is unchanged');
+  'B5-9a the minute job calls the dirty version, the sweep runs at 03:13, job 85 is unchanged');
 SELECT pg_temp.ok(NOT EXISTS (
   SELECT 1 FROM public.issue_4943_cron_registry_drift()
    WHERE jobname IN ('issue_3197_public_search_reconcile', 'issue_3197_public_search_full_sweep',
@@ -348,6 +368,159 @@ SELECT pg_temp.ok(
   (SELECT (r->>'corrections')::int FROM b5_run WHERE label = 'sweep') = 0
   AND (SELECT last_full_sweep_at = now() FROM public.public_search_dirty_state WHERE id),
   'B5-9d the full sweep after live runs corrects nothing and stamps its success');
+
+-- ---------------------------------------------------------------------------
+-- B5-10 the race (second session over dblink)
+-- ---------------------------------------------------------------------------
+DELETE FROM public.public_search_dirty;
+DO $b510$
+DECLARE
+  -- TCP loopback: the image trusts 127.0.0.1, while its unix socket asks
+  -- supabase_admin for a password.
+  v_conn text := format('dbname=%L user=%L host=127.0.0.1 port=%L', current_database(), current_user, current_setting('port'));
+  v_e uuid := pg_temp.event(2);
+  v_x bigint;
+  v_y bigint;
+BEGIN
+  PERFORM dblink_connect('t4943b5_w', v_conn);
+  PERFORM dblink_connect('t4943b5_r', v_conn);
+  -- The first edit's pending row, committed.
+  SELECT t.x INTO v_x FROM dblink('t4943b5_w', format(
+    'INSERT INTO public.public_search_dirty(kind, entity_id) VALUES (%L, %L) RETURNING id', 'event', v_e)) AS t(x bigint);
+  -- An open run has claimed it (the claim is FOR UPDATE, then DELETE).
+  PERFORM dblink_exec('t4943b5_r', 'BEGIN');
+  PERFORM * FROM dblink('t4943b5_r', format(
+    'SELECT id::text FROM public.public_search_dirty WHERE id = %s FOR UPDATE', v_x)) AS t(x text);
+  -- The second edit, in this session, while that run is open.
+  UPDATE public.events SET title = 'Issue 4943 B5 Show 2, renamed during a run' WHERE id = v_e;
+  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.public_search_dirty WHERE entity_id = v_e AND id <> v_x),
+    'B5-10a an edit made while a run holds the pending row appends its own row (never absorbed by the claim)');
+  PERFORM dblink_exec('t4943b5_r', 'ROLLBACK');
+  PERFORM dblink_exec('t4943b5_w', format('DELETE FROM public.public_search_dirty WHERE id = %s', v_x));
+
+  -- With no claim open, a further edit is deduplicated against the pending row.
+  UPDATE public.events SET title = 'Issue 4943 B5 Show 2, renamed again' WHERE id = v_e;
+  PERFORM pg_temp.ok((SELECT count(*) FROM public.public_search_dirty WHERE entity_id = v_e) = 1,
+    'B5-10b an edit with no run open merges into the one pending row');
+
+  -- A run skips a row a writer still holds, and leaves it for the next run.
+  SELECT t.x INTO v_y FROM dblink('t4943b5_w', format(
+    'INSERT INTO public.public_search_dirty(kind, entity_id) VALUES (%L, %L) RETURNING id',
+    'event', '49435000-0000-4000-8000-00000000ffff')) AS t(x bigint);
+  PERFORM dblink_exec('t4943b5_r', 'BEGIN');
+  PERFORM * FROM dblink('t4943b5_r', format(
+    'SELECT id::text FROM public.public_search_dirty WHERE id = %s FOR KEY SHARE', v_y)) AS t(x text);
+  -- A run that waited for the writer would hang here (the writer is this
+  -- suite's other session); the timeout turns that into a failure.
+  PERFORM set_config('lock_timeout', '3s', true);
+  PERFORM public.issue_3197_reconcile_public_search_dirty();
+  PERFORM set_config('lock_timeout', '0', true);
+  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.public_search_dirty WHERE id = v_y)
+      AND NOT EXISTS (SELECT 1 FROM public.public_search_dirty WHERE entity_id = v_e),
+    'B5-10c a run takes the free rows and skips the one a writer still holds');
+  PERFORM dblink_exec('t4943b5_r', 'ROLLBACK');
+  PERFORM dblink_exec('t4943b5_w', format('DELETE FROM public.public_search_dirty WHERE id = %s', v_y));
+  PERFORM dblink_disconnect('t4943b5_r');
+  PERFORM dblink_disconnect('t4943b5_w');
+END
+$b510$;
+
+-- ---------------------------------------------------------------------------
+-- B5-11 shadow noise: raced and moving are not disagreements
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.live(false);
+DELETE FROM public.public_search_dirty;
+SELECT pg_temp.fixture(4, 'i4943b5four', now() - interval '1 day');
+CREATE FUNCTION public.t4943b5_raced() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN RAISE EXCEPTION 'public_search_readiness_incomplete' USING ERRCODE = '22023'; END
+$f$;
+CREATE TRIGGER t4943b5_raced BEFORE INSERT ON public.public_search_documents
+  FOR EACH ROW WHEN (NEW.entity_id = '49435000-0000-4000-8000-000000000401')
+  EXECUTE FUNCTION public.t4943b5_raced();
+INSERT INTO b5_run VALUES ('raced', public.issue_3197_reconcile_public_search_dirty());
+SELECT pg_temp.ok(
+  (SELECT (r->'compare'->>'raced')::int = 1 AND (r->'compare'->>'extra')::int = 0
+      AND (r->'compare'->>'missed')::int = 0 AND (r->'compare'->>'mismatch')::int = 0
+     FROM b5_run WHERE label = 'raced')
+  AND EXISTS (SELECT 1 FROM public.public_search_dirty WHERE entity_id = pg_temp.event(4)),
+  'B5-11a a full-reconcile back-off counts as raced, not extra, and the page is queued again: '
+  || (SELECT (r->'compare')::text FROM b5_run WHERE label = 'raced'));
+DROP TRIGGER t4943b5_raced ON public.public_search_documents;
+DROP FUNCTION public.t4943b5_raced();
+
+SELECT pg_temp.fixture(5, 'i4943b5mova', now() - interval '1 day');
+SELECT pg_temp.fixture(6, 'i4943b5movb', now() - interval '1 day');
+SELECT public.issue_3197_reconcile_public_search_dirty();
+DELETE FROM public.public_search_dirty;
+UPDATE public.public_search_documents SET review_due_at = now() + interval '1 hour'
+ WHERE entity_id = pg_temp.event(5);
+-- While the full reconcile refreshes show-5, another session's write moves
+-- show-6 (sorted after it). Modelled in-session with the run marker cleared,
+-- exactly as a foreign write's trigger runs.
+CREATE FUNCTION public.t4943b5_concurrent() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('issue_4943.in_search_reconcile', 'off', true);
+  ALTER TABLE public.ticket_types DISABLE TRIGGER trg_ticket_types_updated_at;
+  UPDATE public.ticket_types SET updated_at = clock_timestamp()
+   WHERE event_id = '49435000-0000-4000-8000-000000000601';
+  ALTER TABLE public.ticket_types ENABLE TRIGGER trg_ticket_types_updated_at;
+  PERFORM set_config('issue_4943.in_search_reconcile', 'on', true);
+  RETURN NEW;
+END
+$f$;
+CREATE TRIGGER t4943b5_concurrent BEFORE UPDATE ON public.public_search_documents
+  FOR EACH ROW WHEN (NEW.entity_id = '49435000-0000-4000-8000-000000000501')
+  EXECUTE FUNCTION public.t4943b5_concurrent();
+INSERT INTO b5_run VALUES ('moving', public.issue_3197_reconcile_public_search_dirty());
+DROP TRIGGER t4943b5_concurrent ON public.public_search_documents;
+DROP FUNCTION public.t4943b5_concurrent();
+SELECT pg_temp.ok(
+  (SELECT (r->'compare'->>'moving')::int = 1 AND (r->'compare'->>'missed')::int = 0
+      AND (r->'compare'->>'extra')::int = 0 AND (r->'compare'->>'mismatch')::int = 0
+      AND (r->'compare'->>'agree')::int >= 1
+     FROM b5_run WHERE label = 'moving')
+  AND EXISTS (SELECT 1 FROM public.public_search_dirty WHERE entity_id = pg_temp.event(6) AND NOT by_run),
+  'B5-11b a page moved by a write committed during the run counts as moving, not missed: '
+  || (SELECT (r->'compare')::text FROM b5_run WHERE label = 'moving'));
+
+-- ---------------------------------------------------------------------------
+-- B5-12 shadow health: a page that keeps erroring pages job 85
+-- ---------------------------------------------------------------------------
+DELETE FROM public.public_search_dirty;
+SELECT pg_temp.fixture(7, 'i4943b5seven', now() - interval '1 day');
+CREATE FUNCTION public.t4943b5_poison7() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN RAISE EXCEPTION 't4943b5_poisoned_write_7' USING ERRCODE = 'P0001'; END
+$f$;
+CREATE TRIGGER t4943b5_poison7 BEFORE INSERT OR UPDATE ON public.public_search_documents
+  FOR EACH ROW WHEN (NEW.entity_id = '49435000-0000-4000-8000-000000000701')
+  EXECUTE FUNCTION public.t4943b5_poison7();
+UPDATE public.public_search_dirty SET queued_at = now() - interval '2 minutes';
+INSERT INTO b5_run VALUES ('shadow_poison1', public.issue_3197_reconcile_public_search_dirty());
+SELECT pg_temp.ok(
+  (SELECT r->>'mode' = 'shadow' AND (r->>'requeued')::int >= 1 FROM b5_run WHERE label = 'shadow_poison1')
+  AND EXISTS (SELECT 1 FROM public.public_search_dirty
+               WHERE entity_id = pg_temp.event(7) AND queued_at = now() - interval '2 minutes'),
+  'B5-12a in shadow the erroring page is queued again with its first age');
+-- Seven minutes later it still fails: the age is kept, not reset.
+UPDATE public.public_search_dirty SET queued_at = queued_at - interval '7 minutes';
+INSERT INTO b5_run VALUES ('shadow_poison2', public.issue_3197_reconcile_public_search_dirty());
+DO $b512$
+DECLARE v_raised text;
+BEGIN
+  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.public_search_dirty
+                              WHERE entity_id = pg_temp.event(7) AND queued_at = now() - interval '9 minutes'),
+    'B5-12b a second failing run keeps the first age');
+  BEGIN
+    PERFORM public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes');
+  EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(position('issue_3197_public_search_diverged' IN v_raised) = 1
+    AND position('/e/i4943b5seven/show-7' IN v_raised) > 0,
+    'B5-12c job 85''s monitor names the page that keeps failing in shadow: ' || COALESCE(v_raised, '<no raise>'));
+END
+$b512$;
+DROP TRIGGER t4943b5_poison7 ON public.public_search_documents;
+DROP FUNCTION public.t4943b5_poison7();
 
 SELECT 'ISSUE-4943 B5 public search dirty suite PASS' AS result;
 

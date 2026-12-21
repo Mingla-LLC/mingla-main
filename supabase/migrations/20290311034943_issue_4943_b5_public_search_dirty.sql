@@ -45,15 +45,31 @@
 --    public.public_search_dirty_shadow (14-day retention, at most 20 samples per
 --    hour). issue_4943_public_search_shadow_verdict(days) sums them.
 --    LIVE (admin_config 'issue_4943_public_search_dirty_live' = JSON true): it
---    writes the scoped set only. An entity whose write fails goes back on the
---    queue with its original age, so the monitor sees it.
--- 4. Nightly full sweep, job issue_3197_public_search_full_sweep at 03:29 UTC:
+--    writes the scoped set only.
+--    In BOTH modes an entity whose reconcile errors or races (the scoped write
+--    when live, the full reconcile in shadow) goes back on the queue carrying
+--    the age it was first queued with, so a page that keeps failing ages past
+--    the monitor's limit and job 85 names it.
+--    The compare keeps two kinds of noise out of the disagreement count:
+--    `raced` (the full reconcile backed off with public_search_readiness_incomplete)
+--    and `moving` (the page's source changed by a write that committed during
+--    the run; that write is already queued for the next run).
+--
+--    CLAIMING THE QUEUE. A run claims rows with FOR UPDATE SKIP LOCKED and
+--    deletes only the rows it claimed. A trigger dedupes against a pending row
+--    only if it can take FOR KEY SHARE SKIP LOCKED on it: a row an open run has
+--    claimed is locked, so the writer appends a new row instead of merging its
+--    edit into a claim that read older state. A row a writer holds is skipped
+--    by the run until that writer commits. Neither side ever waits.
+-- 4. Nightly full sweep, job issue_3197_public_search_full_sweep at 03:13 UTC:
 --    the unchanged full reconcile, waiting for the minute job's lock, counting
 --    every page it changes as a correction the minute job missed. 03:33 was the
 --    first choice; :33 carries refresh_admin_place_pool_mv (pinned 3,33 by the
---    #4275 stagger) and five of the #4275 every-5/15-minute jobs, so the sweep
---    takes :29, the nearest minute with no #4275 */10 or */30 job and the fewest
---    starts at 03:xx on production.
+--    #4275 stagger) and five of the #4275 every-5/15-minute jobs, and :29 carries
+--    mingla_connector_housekeeping (29 3 * * *). Read from production cron.job on
+--    2026-12-21, no minute of 03:xx is free of every-5-minute jobs; :13 has no
+--    daily, hourly, */10 or */30 job and the fewest starts (the two #1221
+--    every-5-minute cleanups plus the every-minute jobs), so the sweep takes :13.
 -- 5. Job 85 keeps its name, schedule and command; the monitor it calls now
 --    checks: both jobs scheduled, the minute job has run in the last 5 minutes,
 --    no queued entity older than 5 minutes (named with its page), and a full
@@ -98,7 +114,10 @@ CREATE TABLE public.public_search_dirty (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   kind text NOT NULL CHECK (kind IN ('brand', 'account', 'event', 'venue')),
   entity_id uuid NOT NULL,
-  queued_at timestamptz NOT NULL DEFAULT now()
+  queued_at timestamptz NOT NULL DEFAULT now(),
+  -- true when queued by a write the reconcile run itself made (its own document
+  -- deletes); the shadow compare does not read those as concurrent writes.
+  by_run boolean NOT NULL DEFAULT false
 );
 CREATE INDEX public_search_dirty_entity_idx ON public.public_search_dirty (entity_id, kind);
 CREATE INDEX public_search_dirty_queued_at_idx ON public.public_search_dirty (queued_at);
@@ -126,13 +145,17 @@ CREATE TABLE public.public_search_dirty_shadow (
   missed integer NOT NULL DEFAULT 0,
   extra integer NOT NULL DEFAULT 0,
   mismatch integer NOT NULL DEFAULT 0,
+  raced integer NOT NULL DEFAULT 0,
+  moving integer NOT NULL DEFAULT 0,
   sweep_corrections integer NOT NULL DEFAULT 0,
   samples jsonb NOT NULL DEFAULT '[]'::jsonb
 );
 COMMENT ON TABLE public.public_search_dirty_shadow IS
   'Issue #4943 B5. Per-hour comparison of the scoped (dirty) search decisions against the full reconcile, by page: '
   'agree, missed (full changed a page the scoped run did not), extra (scoped would change a page the full did not), '
-  'mismatch (both changed it differently), sweep_corrections (pages the nightly full sweep changed). Counts only, at most '
+  'mismatch (both changed it differently); not disagreements: raced (the full reconcile backed off on '
+  'public_search_readiness_incomplete), moving (a write committed during the run changed the page and is queued '
+  'for the next run); sweep_corrections (pages the nightly full sweep changed). Counts only, at most '
   '20 samples an hour, 14-day retention.';
 
 ALTER TABLE public.public_search_dirty ENABLE ROW LEVEL SECURITY;
@@ -159,6 +182,7 @@ DECLARE
   v_mode text := TG_ARGV[0];
   v_kind text;
   v_ids uuid[];
+  v_id uuid;
 BEGIN
   -- Each table's fields are read only in its own branch (PL/pgSQL resolves a
   -- record field when the expression runs, whichever CASE arm is taken).
@@ -190,17 +214,27 @@ BEGIN
     IF TG_OP <> 'INSERT' THEN v_ids := COALESCE(v_ids, ARRAY[]::uuid[]) || OLD.id; END IF;
   END IF;
 
-  INSERT INTO public.public_search_dirty (kind, entity_id)
-  SELECT DISTINCT v_kind, x.id
-    FROM unnest(v_ids) AS x(id)
-   WHERE x.id IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM public.public_search_dirty q WHERE q.entity_id = x.id AND q.kind = v_kind);
+  -- Dedupe only against a pending row this writer can share-lock. A row an open
+  -- reconcile run has claimed (FOR UPDATE, then DELETE) is skipped, so the
+  -- write is appended and the next run sees it. Never waits.
+  FOREACH v_id IN ARRAY COALESCE(v_ids, ARRAY[]::uuid[]) LOOP
+    CONTINUE WHEN v_id IS NULL;
+    PERFORM 1 FROM public.public_search_dirty q
+      WHERE q.entity_id = v_id AND q.kind = v_kind
+      LIMIT 1
+      FOR KEY SHARE SKIP LOCKED;
+    IF NOT FOUND THEN
+      INSERT INTO public.public_search_dirty (kind, entity_id, by_run)
+      VALUES (v_kind, v_id, COALESCE(current_setting('issue_4943.in_search_reconcile', true), '') = 'on');
+    END IF;
+  END LOOP;
   RETURN NULL;
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.issue_4943_public_search_mark_dirty() FROM PUBLIC, anon, authenticated;
 COMMENT ON FUNCTION public.issue_4943_public_search_mark_dirty() IS
-  'Issue #4943 B5. AFTER row trigger body: appends (kind, entity_id) to public_search_dirty unless already pending. '
+  'Issue #4943 B5. AFTER row trigger body: appends (kind, entity_id) to public_search_dirty unless a pending row for it '
+  'can be share-locked (a row claimed by an open reconcile run is locked and never absorbs a newer write). '
   'TG_ARGV[0]: brand | account | event | event_child (event_id) | venue | place (venue listings on that place) | '
   'document (operator writes to public_search_documents).';
 
@@ -242,6 +276,7 @@ DECLARE
   v_skipped jsonb := '[]'::jsonb;
   v_failed uuid[] := ARRAY[]::uuid[];
   v_decisions jsonb := '{}'::jsonb;
+  v_entity_of jsonb := '{}'::jsonb;
   v_seen text[] := ARRAY[]::text[];
   -- Dry-run bookkeeping: what Pass 1 removed or handed to an heir, so Pass 2
   -- sees the same table a writing run would. (In a writing run these mirror
@@ -255,7 +290,7 @@ BEGIN
       'promoted', 0, 'refreshed', 0, 'rebound', 0, 'demoted', 0, 'cleared', 0, 'unchanged', 0,
       'held', 0, 'foreignUntouched', 0, 'skippedPath', 0, 'skippedPaths', '[]'::jsonb,
       'raced', '[]'::jsonb, 'errors', '[]'::jsonb, 'failed', '[]'::jsonb,
-      'decisions', '{}'::jsonb, 'seen', '[]'::jsonb);
+      'decisions', '{}'::jsonb, 'decisionEntities', '{}'::jsonb, 'seen', '[]'::jsonb);
   END IF;
 
   -- Pass 1: the documents of these entities, and any document on their paths
@@ -309,6 +344,7 @@ BEGIN
           v_moved := v_moved || v_row.id;
           v_heirs := v_heirs || (v_heir->>'entityId')::uuid;
           v_decisions := v_decisions || jsonb_build_object(v_row.canonical_path, 'rebind');
+          v_entity_of := v_entity_of || jsonb_build_object(v_row.canonical_path, (v_heir->>'entityId'));
         ELSE
           IF p_write THEN
             DELETE FROM public.public_search_documents WHERE id = v_row.id;
@@ -316,6 +352,7 @@ BEGIN
           v_cleared := v_cleared + 1;
           v_gone := v_gone || v_row.id;
           v_decisions := v_decisions || jsonb_build_object(v_row.canonical_path, 'remove');
+          v_entity_of := v_entity_of || jsonb_build_object(v_row.canonical_path, v_row.entity_id);
         END IF;
 
       ELSIF v_row.change_source = c_source THEN
@@ -349,6 +386,7 @@ BEGIN
             END IF;
             v_refreshed := v_refreshed + 1;
             v_decisions := v_decisions || jsonb_build_object(v_row.canonical_path, 'refresh');
+            v_entity_of := v_entity_of || jsonb_build_object(v_row.canonical_path, v_row.entity_id);
           END IF;
         ELSE
           IF p_write THEN
@@ -370,6 +408,7 @@ BEGIN
           v_demoted := v_demoted + 1;
           v_gone := v_gone || v_row.id;
           v_decisions := v_decisions || jsonb_build_object(v_row.canonical_path, 'remove');
+          v_entity_of := v_entity_of || jsonb_build_object(v_row.canonical_path, v_row.entity_id);
         END IF;
 
       ELSIF v_src->>'sourceState' = 'visible' THEN
@@ -454,6 +493,7 @@ BEGIN
             END IF;
             v_promoted := v_promoted + 1;
             v_decisions := v_decisions || jsonb_build_object(v_d->>'path', 'promote');
+            v_entity_of := v_entity_of || jsonb_build_object(v_d->>'path', v_cand.entity_id);
           END IF;
         END IF;
       END IF;
@@ -488,6 +528,7 @@ BEGIN
     'errors', v_errors,
     'failed', to_jsonb(v_failed),
     'decisions', v_decisions,
+    'decisionEntities', v_entity_of,
     'seen', to_jsonb(v_seen));
 END;
 $function$;
@@ -569,6 +610,13 @@ DECLARE
   v_mismatch int := 0;
   v_samples jsonb := '[]'::jsonb;
   v_requeued int := 0;
+  v_ages jsonb := '{}'::jsonb;
+  v_failed jsonb := '[]'::jsonb;
+  v_raced_ids jsonb := '[]'::jsonb;
+  v_raced_paths jsonb := '[]'::jsonb;
+  v_entity text;
+  v_raced int := 0;
+  v_moving int := 0;
 BEGIN
   -- One reconcile at a time, shared with the full reconcile and the sweep.
   IF NOT pg_try_advisory_xact_lock(hashtext('issue_3197_public_search_reconcile')) THEN
@@ -579,18 +627,28 @@ BEGIN
                        WHERE a.key = 'issue_4943_public_search_dirty_live'), false);
   SELECT s.watermark INTO v_watermark FROM public.public_search_dirty_state s WHERE s.id FOR UPDATE;
   v_watermark := COALESCE(v_watermark, v_now);
+  -- Queue rows written by this run's own writes are marked by_run.
+  PERFORM set_config('issue_4943.in_search_reconcile', 'on', true);
 
-  -- 1. Take the queue (rows committed after this snapshot stay for next minute).
-  WITH taken AS (
-    DELETE FROM public.public_search_dirty RETURNING kind, entity_id, queued_at
+  -- 1. Claim the queue: lock the rows no writer holds (SKIP LOCKED), delete
+  --    exactly those by id. A row a writer is still holding stays for the next
+  --    run; a write made after this claim appends its own row (see the trigger).
+  WITH claimed AS (
+    SELECT q.id FROM public.public_search_dirty q ORDER BY q.id FOR UPDATE SKIP LOCKED
+  ), taken AS (
+    DELETE FROM public.public_search_dirty d USING claimed c WHERE d.id = c.id
+    RETURNING d.kind, d.entity_id, d.queued_at
   )
   SELECT count(*)::int,
          min(t.queued_at),
          COALESCE(array_agg(DISTINCT t.entity_id) FILTER (WHERE t.kind = 'brand'), ARRAY[]::uuid[]),
          COALESCE(array_agg(DISTINCT t.entity_id) FILTER (WHERE t.kind = 'account'), ARRAY[]::uuid[]),
          COALESCE(array_agg(DISTINCT t.entity_id) FILTER (WHERE t.kind = 'event'), ARRAY[]::uuid[]),
-         COALESCE(array_agg(DISTINCT t.entity_id) FILTER (WHERE t.kind = 'venue'), ARRAY[]::uuid[])
-    INTO v_queued, v_oldest, v_brands, v_accounts, v_events, v_venues
+         COALESCE(array_agg(DISTINCT t.entity_id) FILTER (WHERE t.kind = 'venue'), ARRAY[]::uuid[]),
+         COALESCE((SELECT jsonb_object_agg(a.e, a.q)
+                     FROM (SELECT t2.entity_id::text AS e, min(t2.queued_at) AS q FROM taken t2 GROUP BY 1) a),
+                  '{}'::jsonb)
+    INTO v_queued, v_oldest, v_brands, v_accounts, v_events, v_venues, v_ages
     FROM taken t;
 
   -- 2. Time-based work (Class C keeps a clock): master dates that ended and
@@ -646,15 +704,7 @@ BEGIN
     -- LIVE: write the scoped set only. Nothing queued and nothing due: no scan.
     IF cardinality(v_entities) > 0 THEN
       v_scoped := public.issue_3197_reconcile_public_search_scoped(v_entities, v_paths, true);
-      -- A failed entity goes back on the queue with its original age, so the
-      -- monitor names it if it keeps failing.
-      INSERT INTO public.public_search_dirty (kind, entity_id, queued_at)
-      SELECT DISTINCT CASE WHEN f.id = ANY (v_brands) THEN 'brand'
-                           WHEN f.id = ANY (v_venues) THEN 'venue' ELSE 'event' END,
-             f.id, COALESCE(v_oldest, v_now)
-        FROM jsonb_array_elements_text(v_scoped->'failed') AS f0(id)
-        CROSS JOIN LATERAL (SELECT f0.id::uuid AS id) f;
-      GET DIAGNOSTICS v_requeued = ROW_COUNT;
+      v_failed := COALESCE(v_scoped->'failed', '[]'::jsonb);
     ELSE
       v_scoped := public.issue_3197_reconcile_public_search_scoped(ARRAY[]::uuid[], ARRAY[]::text[], true);
     END IF;
@@ -665,6 +715,14 @@ BEGIN
     v_before := public.issue_4943_public_search_snapshot();
     v_full := public.issue_3197_reconcile_public_search();
     v_after := public.issue_4943_public_search_snapshot();
+    -- What the full reconcile could not finish: errors and raced back-offs.
+    SELECT COALESCE(jsonb_agg(DISTINCT x->>'entityId') FILTER (WHERE x->>'entityId' IS NOT NULL), '[]'::jsonb)
+      INTO v_failed
+      FROM jsonb_array_elements(COALESCE(v_full->'errors', '[]'::jsonb) || COALESCE(v_full->'raced', '[]'::jsonb)) x;
+    SELECT COALESCE(jsonb_agg(DISTINCT x->>'entityId') FILTER (WHERE x->>'entityId' IS NOT NULL), '[]'::jsonb),
+           COALESCE(jsonb_agg(DISTINCT x->>'path') FILTER (WHERE x->>'path' IS NOT NULL), '[]'::jsonb)
+      INTO v_raced_ids, v_raced_paths
+      FROM jsonb_array_elements(COALESCE(v_full->'raced', '[]'::jsonb)) x;
     v_changes := public.issue_4943_public_search_changes(v_before, v_after);
     v_dec := COALESCE(v_scoped->'decisions', '{}'::jsonb);
 
@@ -674,8 +732,19 @@ BEGIN
     LOOP
       v_f := v_changes->>v_path;
       v_s := v_dec->>v_path;
+      v_entity := COALESCE(v_after->v_path->>'e', v_before->v_path->>'e',
+                           v_scoped->'decisionEntities'->>v_path);
       IF v_f IS NOT DISTINCT FROM v_s THEN
         v_agree := v_agree + 1;
+      ELSIF v_raced_paths ? v_path OR (v_entity IS NOT NULL AND v_raced_ids ? v_entity) THEN
+        -- The full reconcile backed off (readiness changed under it); retried.
+        v_raced := v_raced + 1;
+      ELSIF v_entity IS NOT NULL AND EXISTS (
+              SELECT 1 FROM public.public_search_dirty q
+               WHERE q.entity_id = v_entity::uuid AND NOT q.by_run) THEN
+        -- A write that committed during this run moved the page; it is
+        -- already queued for the next run.
+        v_moving := v_moving + 1;
       ELSE
         IF v_s IS NULL THEN v_missed := v_missed + 1;
         ELSIF v_f IS NULL THEN v_extra := v_extra + 1;
@@ -692,10 +761,13 @@ BEGIN
      WHERE NOT v_changes ? s.path AND NOT v_dec ? s.path;
 
     INSERT INTO public.public_search_dirty_shadow AS sh
-      (bucket, runs, scoped, agree, missed, extra, mismatch, samples)
-    VALUES (date_trunc('hour', v_now), 1, cardinality(v_entities), v_agree, v_missed, v_extra, v_mismatch, v_samples)
+      (bucket, runs, scoped, agree, missed, extra, mismatch, raced, moving, samples)
+    VALUES (date_trunc('hour', v_now), 1, cardinality(v_entities), v_agree, v_missed, v_extra, v_mismatch,
+            v_raced, v_moving, v_samples)
     ON CONFLICT (bucket) DO UPDATE SET
       runs = sh.runs + 1,
+      raced = sh.raced + EXCLUDED.raced,
+      moving = sh.moving + EXCLUDED.moving,
       scoped = sh.scoped + EXCLUDED.scoped,
       agree = sh.agree + EXCLUDED.agree,
       missed = sh.missed + EXCLUDED.missed,
@@ -704,6 +776,19 @@ BEGIN
       samples = CASE WHEN jsonb_array_length(sh.samples) >= 20 THEN sh.samples
                      ELSE sh.samples || EXCLUDED.samples END;
   END IF;
+
+  -- Both modes: an entity whose reconcile errored or raced goes back on the
+  -- queue with the age it was first queued with (now, if it was not queued),
+  -- so a page that keeps failing ages past the limit and job 85 names it.
+  INSERT INTO public.public_search_dirty (kind, entity_id, queued_at)
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM public.events e WHERE e.id = f.id) THEN 'event'
+              WHEN EXISTS (SELECT 1 FROM public.brands b WHERE b.id = f.id) THEN 'brand'
+              WHEN EXISTS (SELECT 1 FROM public.venue_listings v WHERE v.id = f.id) THEN 'venue'
+              ELSE 'event' END,
+         f.id, COALESCE((v_ages->>f.id::text)::timestamptz, v_now)
+    FROM (SELECT DISTINCT x::uuid AS id FROM jsonb_array_elements_text(v_failed) x) f;
+  GET DIAGNOSTICS v_requeued = ROW_COUNT;
+  PERFORM set_config('issue_4943.in_search_reconcile', 'off', true);
 
   DELETE FROM public.public_search_dirty_shadow WHERE bucket < v_now - interval '14 days';
   UPDATE public.public_search_dirty_state
@@ -720,10 +805,11 @@ BEGIN
     'due', cardinality(v_due),
     'entities', cardinality(v_entities),
     'requeued', v_requeued,
-    'scoped', v_scoped - 'decisions' - 'seen',
+    'scoped', v_scoped - 'decisions' - 'decisionEntities' - 'seen',
     'full', v_full,
     'compare', CASE WHEN v_live THEN NULL ELSE jsonb_build_object(
-      'agree', v_agree, 'missed', v_missed, 'extra', v_extra, 'mismatch', v_mismatch, 'samples', v_samples) END);
+      'agree', v_agree, 'missed', v_missed, 'extra', v_extra, 'mismatch', v_mismatch,
+      'raced', v_raced, 'moving', v_moving, 'samples', v_samples) END);
 END;
 $function$;
 COMMENT ON FUNCTION public.issue_3197_reconcile_public_search_dirty() IS
@@ -774,7 +860,7 @@ BEGIN
 END;
 $function$;
 COMMENT ON FUNCTION public.issue_3197_reconcile_public_search_full_sweep() IS
-  'Issue #4943 B5. Job issue_3197_public_search_full_sweep, 03:29 UTC. The unchanged full #3197 reconcile as a backstop; '
+  'Issue #4943 B5. Job issue_3197_public_search_full_sweep, 03:13 UTC. The unchanged full #3197 reconcile as a backstop; '
   'every page it changes is counted as a sweep correction in public_search_dirty_shadow.';
 
 -- ── 7. Shadow verdict (read-only, for the parity note on the Work card) ─────
@@ -793,6 +879,8 @@ AS $function$
     'missed', COALESCE(sum(s.missed), 0),
     'extra', COALESCE(sum(s.extra), 0),
     'mismatch', COALESCE(sum(s.mismatch), 0),
+    'raced', COALESCE(sum(s.raced), 0),
+    'moving', COALESCE(sum(s.moving), 0),
     'sweepCorrections', COALESCE(sum(s.sweep_corrections), 0),
     'disagreements', COALESCE(sum(s.missed + s.extra + s.mismatch), 0),
     'firstBucket', min(s.bucket),
@@ -828,7 +916,7 @@ BEGIN
   IF (SELECT count(*) FROM cron.job j
        WHERE j.jobname = 'issue_3197_public_search_full_sweep'
          AND j.active
-         AND j.schedule = '29 3 * * *'
+         AND j.schedule = '13 3 * * *'
          AND j.command = 'SELECT public.issue_3197_reconcile_public_search_full_sweep();') <> 1 THEN
     RAISE EXCEPTION 'issue_3197_public_search_full_sweep_unscheduled';
   END IF;
@@ -1027,12 +1115,12 @@ SELECT cron.schedule('issue_3197_public_search_reconcile', '* * * * *',
 
 SELECT cron.unschedule('issue_3197_public_search_full_sweep')
  WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_3197_public_search_full_sweep');
-SELECT cron.schedule('issue_3197_public_search_full_sweep', '29 3 * * *',
+SELECT cron.schedule('issue_3197_public_search_full_sweep', '13 3 * * *',
   $cron$SELECT public.issue_3197_reconcile_public_search_full_sweep();$cron$);
 
 -- ── 12. Registry (B1's table; the drift check reads it) ─────────────────────
 INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status) VALUES
-  ('issue_3197_public_search_full_sweep', '29 3 * * *', true, 'A', false, '20290311034943_issue_4943_b5_public_search_dirty.sql', 'live'),
+  ('issue_3197_public_search_full_sweep', '13 3 * * *', true, 'A', false, '20290311034943_issue_4943_b5_public_search_dirty.sql', 'live'),
   ('issue_3197_public_search_reconcile', '* * * * *', true, 'C', false, '20290311034943_issue_4943_b5_public_search_dirty.sql', 'live')
 ON CONFLICT (jobname) DO UPDATE SET
   schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class, money = EXCLUDED.money,
@@ -1052,7 +1140,7 @@ BEGIN
     RAISE EXCEPTION 'issue_4943 B5: the minute job is not scheduled exactly once with its literal command';
   END IF;
   IF (SELECT count(*) FROM cron.job WHERE jobname = 'issue_3197_public_search_full_sweep' AND active
-        AND schedule = '29 3 * * *' AND command = 'SELECT public.issue_3197_reconcile_public_search_full_sweep();') <> 1 THEN
+        AND schedule = '13 3 * * *' AND command = 'SELECT public.issue_3197_reconcile_public_search_full_sweep();') <> 1 THEN
     RAISE EXCEPTION 'issue_4943 B5: the full sweep is not scheduled exactly once with its literal command';
   END IF;
   FOREACH v_fn IN ARRAY ARRAY[

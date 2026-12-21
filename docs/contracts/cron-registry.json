@@ -329,7 +329,7 @@
     },
     {
       "jobname": "issue_3197_public_search_full_sweep",
-      "schedule": "29 3 * * *",
+      "schedule": "13 3 * * *",
       "active": true,
       "class": "A",
       "money": false,
