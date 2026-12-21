@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-SHEET-HANDOFF | issue #4969 | closeThen runs `next` once, only after the sheet's onDismissed
+// Enforces I-4969-SHEET-HANDOFF (declared in scripts/sheet-handoff-check.cjs): closeThen runs `next` once, only after the sheet's onDismissed
 import React from "react";
 import { expect, it } from "@jest/globals";
 

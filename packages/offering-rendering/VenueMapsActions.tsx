@@ -113,7 +113,7 @@ export interface VenueMapsActionsState {
 // ───────────────────────────────────────────────────────────────────────────
 // #4969 (item 9) — THE ask-then-open owner for every "Open in maps" button.
 //
-// MINGLA-INVARIANT: I-4969-MAPS-ASK-THEN-OPEN | issue #4969 | every "Open in
+// Enforces I-4969-MAPS-ASK-THEN-OPEN (declared in packages/offering-rendering/__tests__/issue_4969_maps_chooser_plan.test.ts): every "Open in
 // maps" control in app-mobile and mingla-business opens through useMapsChooser
 // (iOS asks Apple Maps or Google Maps; Android hands the geo: intent to the
 // OS chooser; web opens Google Maps); outside this file, each app's

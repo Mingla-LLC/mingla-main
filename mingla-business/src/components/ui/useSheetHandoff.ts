@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-SHEET-HANDOFF | issue #4969 | a native window opened because another closed opens only from the closing surface's onDismissed; no Sheet is a Suspense fallback
+// Enforces I-4969-SHEET-HANDOFF (declared in scripts/sheet-handoff-check.cjs): a native window opened because another closed opens only from the closing surface's onDismissed; no Sheet is a Suspense fallback
 import { useCallback, useRef, useState } from "react";
 
 /**

@@ -15,7 +15,7 @@
 //
 // FAILS-ON-REVERT: restore `message.localUri ?? message.thumbPath ?? message.fileUrl`
 // (GIFs freeze again), drop the GifMessage branch, or broadcast a pending file.
-// MINGLA-INVARIANT: I-4969-CHAT-FILE-CHECKED | issue #4969 | Explorer never broadcasts or pushes a chat file before chat-file-verify marks it ok; a file is shown to others only once ok
+// Enforces I-4969-CHAT-FILE-CHECKED (declared in supabase/migrations/__tests__/issue_4969_gif_and_chat_files.implementor.pg17.test.sql): Explorer never broadcasts or pushes a chat file before chat-file-verify marks it ok; a file is shown to others only once ok
 
 const read = (rel: string) => Deno.readTextFile(new URL(rel, import.meta.url));
 function ok(condition: unknown, message: string) {

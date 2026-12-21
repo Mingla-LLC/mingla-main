@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-CHAT-FILE-CHECKED | issue #4969 | a PDF's first-page preview is made on the sender's device by the vendored pdf.js (eval off, XFA off, nothing fetched) and any failure sends the file without a preview, never a fake one
+// Enforces I-4969-CHAT-FILE-CHECKED (declared in supabase/migrations/__tests__/issue_4969_gif_and_chat_files.implementor.pg17.test.sql): a PDF's first-page preview is made on the sender's device by the vendored pdf.js (eval off, XFA off, nothing fetched) and any failure sends the file without a preview, never a fake one
 /**
  * Issue #4969 (D10) — the PDF first-page preview pieces that run without a
  * device: the page the WebView / iframe loads, the reply parser, the runner

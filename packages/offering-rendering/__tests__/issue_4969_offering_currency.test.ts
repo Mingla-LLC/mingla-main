@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-ONE-ENDED-RULE | issue #4969 | every client reader decides "has this offering ended" through offeringCurrency.ts over resolveEventAcquisitionState, from the END of the last active date (the server's event_dates.end_at > now() rule); a recurring snapshot is never ended from dates alone; no dates is not ended.
+// MINGLA-INVARIANT: I-4969-ONE-ENDED-RULE | issue #4969 | every client reader decides "has this offering ended" through offeringCurrency.ts over resolveEventAcquisitionState, from the END of the last scheduled date (the server's event_dates.end_at > now() rule); a recurring snapshot is never ended from dates alone; no dates is not ended.
 /**
  * Issue #4969 (items 6 + 7) — the shared ended verdict, as a parity table
  * against an independent copy of the server's rule (`pg_eligible_experiences_

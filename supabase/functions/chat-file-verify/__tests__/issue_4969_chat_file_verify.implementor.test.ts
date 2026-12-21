@@ -14,7 +14,7 @@
 //     no user 401; the sweep runs only for the cron caller and re-checks
 //     files pending for over 60 seconds.
 //
-// MINGLA-INVARIANT: I-4969-CHAT-FILE-CHECKED | issue #4969 | chat-file-verify marks a chat file ok only when its first bytes match its declared document type (PDF, legacy Office, OOXML with the matching part, clean UTF-8 text/CSV) and its size is 1 byte..25 MB; anything else is refused and its object deleted; read errors and timeouts leave it pending
+// Enforces I-4969-CHAT-FILE-CHECKED (declared in supabase/migrations/__tests__/issue_4969_gif_and_chat_files.implementor.pg17.test.sql): chat-file-verify marks a chat file ok only when its first bytes match its declared document type (PDF, legacy Office, OOXML with the matching part, clean UTF-8 text/CSV) and its size is 1 byte..25 MB; anything else is refused and its object deleted; read errors and timeouts leave it pending
 // FAILS-ON-REVERT: make sniffChatDocument return "ok" for OOXML without the
 // part check and OOXML-NO-PART fails; drop the sender check in the handler and
 // H-NOT-SENDER fails; treat a download error as refused and H-DOWNLOAD-ERROR fails;

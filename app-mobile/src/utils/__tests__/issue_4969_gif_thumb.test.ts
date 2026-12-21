@@ -6,7 +6,7 @@
 //
 // FAILS-ON-REVERT: remove the image/gif branch from shouldMakeThumbnail and
 // the first assertion fails.
-// MINGLA-INVARIANT: I-4969-GIF-BY-REFERENCE | issue #4969 | a GIF in a chat always moves: a picked GIF is never given a JPEG thumbnail, and a GIPHY GIF is a reference, never a stored file
+// Enforces I-4969-GIF-BY-REFERENCE (declared in supabase/migrations/__tests__/issue_4969_gif_and_chat_files.implementor.pg17.test.sql): a GIF in a chat always moves: a picked GIF is never given a JPEG thumbnail, and a GIPHY GIF is a reference, never a stored file
 
 import { CHAT_ATTACHMENT_MIME_TYPES, isAllowedAttachmentMime, shouldMakeThumbnail } from "../chatMedia.ts";
 

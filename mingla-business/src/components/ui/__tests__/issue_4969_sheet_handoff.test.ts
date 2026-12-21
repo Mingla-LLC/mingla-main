@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-SHEET-HANDOFF | issue #4969 | a native window opened because another closed opens only from the closing surface's onDismissed; no Sheet is a Suspense fallback
+// Enforces I-4969-SHEET-HANDOFF (declared in scripts/sheet-handoff-check.cjs): a native window opened because another closed opens only from the closing surface's onDismissed; no Sheet is a Suspense fallback
 /**
  * #4969 — the structural guard. iOS shows one native window at a time; closing
  * one and presenting another in the same function leaves a dead dimmed screen.

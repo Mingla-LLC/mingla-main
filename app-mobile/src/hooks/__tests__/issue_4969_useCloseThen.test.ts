@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-SHEET-HANDOFF | issue #4969 | next runs once, only after the closing sheet's native dismiss, never before
+// Enforces I-4969-SHEET-HANDOFF (declared in scripts/sheet-handoff-check.cjs): next runs once, only after the closing sheet's native dismiss, never before
 import { describe, expect, jest, test } from "@jest/globals";
 
 jest.mock("react-native", () => ({ Platform: { OS: "ios" } }));

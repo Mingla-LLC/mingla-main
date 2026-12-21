@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-SHEET-HANDOFF | issue #4969 | Guest chat attach: Photos, Camera and File open only after the attach sheet is gone; GIF is a step inside the same sheet (no second window), and a picked GIF sends (and Broadcast confirms) only after the sheet is gone
+// Enforces I-4969-SHEET-HANDOFF (declared in scripts/sheet-handoff-check.cjs): Guest chat attach: Photos, Camera and File open only after the attach sheet is gone; GIF is a step inside the same sheet (no second window), and a picked GIF sends (and Broadcast confirms) only after the sheet is gone
 /**
  * #4969 — the Guest chat attach sheet used to close and open the GIF sheet (and the system photo
  * picker) in one handler, which freezes iPhone. Wave 3: the GIF picker is step 2 inside the attach

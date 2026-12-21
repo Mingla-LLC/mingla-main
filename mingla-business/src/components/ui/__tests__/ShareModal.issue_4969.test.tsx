@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-SHEET-HANDOFF | issue #4969 | the share sheet is ONE native window from the first frame, a fixed small height, with the link the screen already has live on frame one
+// Enforces I-4969-SHEET-HANDOFF (declared in scripts/sheet-handoff-check.cjs): the share sheet is ONE native window from the first frame, a fixed small height, with the link the screen already has live on frame one
 /**
  * #4969 Items 2 + 5 — Host Share: no freeze, compact and instant.
  *

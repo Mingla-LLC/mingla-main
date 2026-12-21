@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-GIF-BY-REFERENCE | issue #4969 | the Host never downloads or re-uploads a GIPHY GIF: a GIF goes to the Guest chat send as its GIPHY reference only, and no file in mingla-business/src fetches a GIPHY media url for chat
+// Enforces I-4969-GIF-BY-REFERENCE (declared in supabase/migrations/__tests__/issue_4969_gif_and_chat_files.implementor.pg17.test.sql): the Host never downloads or re-uploads a GIPHY GIF: a GIF goes to the Guest chat send as its GIPHY reference only, and no file in mingla-business/src fetches a GIPHY media url for chat
 /**
  * #4969 (items 1 + 10b, Host) — Guest chat GIFs by reference and documents.
  *

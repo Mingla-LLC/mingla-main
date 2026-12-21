@@ -1,6 +1,6 @@
 // @ts-nocheck — Deno-runtime suite (deno2-discovered lane); the app's tsc sweep has no Deno globals.
 /* eslint-disable import/no-unresolved -- Deno-discovered suite; Expo ESLint does not resolve URL imports. */
-// MINGLA-INVARIANT: I-4969-MAPS-ASK-THEN-OPEN | issue #4969 | in app-mobile every "Open in maps" control opens through useMapsChooser (useOpenInMaps here, or the shared useVenueMapsActions on public pages); nothing else calls openMapsTarget / buildMapsDeepLink / buildMapsAppLink directly.
+// Enforces I-4969-MAPS-ASK-THEN-OPEN (declared in packages/offering-rendering/__tests__/issue_4969_maps_chooser_plan.test.ts): in app-mobile every "Open in maps" control opens through useMapsChooser (useOpenInMaps here, or the shared useVenueMapsActions on public pages); nothing else calls openMapsTarget / buildMapsDeepLink / buildMapsAppLink directly.
 /**
  * Issue #4969 (item 9) — "Open in maps" asks before it opens, everywhere.
  *
