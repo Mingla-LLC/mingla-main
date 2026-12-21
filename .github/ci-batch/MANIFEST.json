@@ -18283,6 +18283,7 @@
         "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
         "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
         "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql",
+        "supabase/migrations/20290309234569_issue_4569_otp_send_caps.sql",
         "supabase/migrations/20290310004912_issue_4912_city_event_report.sql",
         "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
         "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
@@ -20511,6 +20512,7 @@
         "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
         "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
         "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql",
+        "supabase/migrations/20290309234569_issue_4569_otp_send_caps.sql",
         "supabase/migrations/20290310004912_issue_4912_city_event_report.sql",
         "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
         "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
@@ -22581,6 +22583,8 @@
         "supabase/migrations/__tests__/issue_4549_host_push_report_bounds.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4569_ng_sms_own_codes.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4569_ng_sms_own_codes.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4569_otp_send_caps.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4569_otp_send_caps.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4571_auto_card_routes_save.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4571_auto_card_routes_save.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4571_final_gate.implementor.pg17.test.sql",
@@ -27201,6 +27205,7 @@
         "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
         "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
         "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql",
+        "supabase/migrations/20290309234569_issue_4569_otp_send_caps.sql",
         "supabase/migrations/20290310004912_issue_4912_city_event_report.sql",
         "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
         "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
@@ -29271,6 +29276,8 @@
         "supabase/migrations/__tests__/issue_4549_host_push_report_bounds.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4569_ng_sms_own_codes.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4569_ng_sms_own_codes.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4569_otp_send_caps.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4569_otp_send_caps.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4571_auto_card_routes_save.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4571_auto_card_routes_save.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4571_final_gate.implementor.pg17.test.sql",
@@ -57007,5 +57014,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "7ceed4ec40f827227494080375701f7b35e6a85af05e9c8e20623561c5f76f78"
+  "phase3eContractSha256": "d8b614e13c0d6b8208cadfba72217d9e53a1251dbce40ef95fa12cac9e13f09a"
 }
