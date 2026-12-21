@@ -5,8 +5,7 @@
 -- Rollback: DELETE FROM public.ops_cron_registry WHERE jobname = 'issue_4847_card_links_audit';
 BEGIN;
 INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status)
-VALUES ('issue_4847_card_links_audit', '50 3 * * *', true, 'A', false,
-        '20290308104847_issue_4847_m60_card_links_graded.sql', 'live')
+VALUES ('issue_4847_card_links_audit', '50 3 * * *', true, 'A', false, '20290308104847_issue_4847_m60_card_links_graded.sql', 'live')
 ON CONFLICT (jobname) DO UPDATE
   SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
       money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;

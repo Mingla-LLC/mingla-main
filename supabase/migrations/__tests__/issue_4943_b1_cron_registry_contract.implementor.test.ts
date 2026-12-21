@@ -25,6 +25,8 @@ const contract = JSON.parse(
 ) as { jobs: Job[] };
 const m1 = Deno.readTextFileSync(new URL("20290309204943_issue_4943_cron_registry_and_response_health.sql", dir));
 const m2 = Deno.readTextFileSync(new URL("20290309214943_issue_4943_adopt_unowned_cron_jobs.sql", dir));
+// Follow-up registrations for jobs other issues added after the seed (each a single registry upsert).
+const followUps = ["20290309224943_issue_4943_register_card_links_audit.sql"].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {
   const block = sql.slice(sql.indexOf("INSERT INTO public.ops_cron_registry"));
@@ -42,6 +44,7 @@ Deno.test("B1-C1 seeds after both migrations equal the contract, field by field"
   for (const j of seedRows(m1)) after.set(j.jobname, j);
   for (const r of removed) after.delete(r);
   for (const j of seedRows(m2)) if (!after.has(j.jobname)) after.set(j.jobname, j);
+  for (const f of followUps) for (const j of seedRows(f)) after.set(j.jobname, j);
   const sorted = [...after.values()].sort((a, b) => (a.jobname < b.jobname ? -1 : 1));
   assertEquals(sorted, contract.jobs);
   assert(seedRows(m1).length >= 117, "part 1 seeds every production job (116 live + 1 pending)");
