@@ -3,7 +3,7 @@
  *
  * Explorer asks check-launch-city (resolveLaunchCity, TypeScript). The Admin
  * city report asks public.explorer_live_city_for_point (SQL,
- * 20290309004912_issue_4912_city_event_report.sql). They must give the same
+ * 20290310004912_issue_4912_city_event_report.sql). They must give the same
  * answer, or a person Explorer places in one city is reported in another.
  *
  * The pg17 suite (issue_4912_city_event_report.implementor.pg17.test.sql, P-1)

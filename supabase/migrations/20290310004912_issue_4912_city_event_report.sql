@@ -44,18 +44,24 @@
 --     rsvps       "going" RSVPs made in the period, not denied by the host
 --     tickets     tickets made in the period on paid or partly refunded
 --                 orders that are still valid, used or transferred, counted
---                 for the holder, else the buyer
+--                 for the holder: their account, else the account with the
+--                 holder's or attendee's email, and the buyer only when the
+--                 ticket names nobody (the People rule, #4226)
 --
 --   BY EVENT (events, RSVP events, experiences and trips; deleted ones out):
 --     views           page views on the web plus opens in Explorer, from the
 --                     anonymous daily counts (offering_engagement_daily).
 --                     Their day is the host's local day, which is why the job
---                     runs at 10:35 UTC (see the job, below)
---     appImpressions  times the card was shown in Explorer
+--                     runs at 12:35 UTC (see the job, below). viewsSince is
+--                     when counting began (#4037); viewsComplete is false
+--                     when the period starts before it
+--     appImpressions  people shown the card in Explorer, each counted once
+--                     per host-local day (not every time it was shown)
 --     saves, rsvps, tickets as above, for this event. RSVPs and tickets
 --                     include guests with no account; staff, test and seed
 --                     accounts are left out here too, and so is a guest
---                     whose email is theirs or matches the test email rule
+--                     whose email is theirs or matches the test email rule.
+--                     A ticket is judged by its holder, not its buyer
 --     cityId, city    the live city holding the event's city point
 --                     (events.city_geo), by the same rule as people; with no
 --                     point, the one live city of the same name; else no
@@ -65,7 +71,7 @@
 --   came from.
 --
 -- Objects: one table (aggregates only, no person), four functions, three
--- daily jobs (one per period). Every function is plpgsql, so nothing is bound at CREATE time and a
+-- daily jobs (one per period) and their three scheduled-job registry rows. Every function is plpgsql, so nothing is bound at CREATE time and a
 -- replay that skips an earlier migration still loads this file.
 -- Re-runnable: IF NOT EXISTS, CREATE OR REPLACE, and the job is replaced.
 --
@@ -149,6 +155,7 @@ DECLARE
   v_city   jsonb;
   v_events jsonb;
   v_event_count integer;
+  v_views_since timestamptz;
 BEGIN
   IF p_days IS NULL OR p_days NOT IN (7, 30, 90) THEN
     RAISE EXCEPTION 'invalid_request' USING ERRCODE = '22023';
@@ -245,11 +252,24 @@ BEGIN
        AND r.rsvp_status = 'going' AND r.approval_status <> 'denied'
      GROUP BY pe.bucket
   ),
+  acct_email AS MATERIALIZED (
+    SELECT DISTINCT ON (lower(btrim(p.email))) lower(btrim(p.email)) AS email, p.id
+      FROM public.profiles p
+     WHERE NULLIF(btrim(p.email), '') IS NOT NULL
+     ORDER BY lower(btrim(p.email)), p.created_at, p.id
+  ),
   tk AS (
+    -- Whose ticket: the People rule (#4226). The holder's account; with no
+    -- holder account, the account with the holder's (else attendee's) email;
+    -- and only when the ticket names nobody, the buyer.
     SELECT pe.bucket, count(*) AS tickets
       FROM public.tickets t
       JOIN public.orders o ON o.id = t.order_id AND o.payment_status IN ('paid', 'partial_refund')
-      JOIN person pe ON pe.id = COALESCE(t.holder_user_id, o.buyer_user_id)
+      CROSS JOIN LATERAL (
+        SELECT NULLIF(lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), t.attendee_email))), '') AS email
+      ) h
+      LEFT JOIN acct_email ae ON ae.email = h.email
+      JOIN person pe ON pe.id = COALESCE(t.holder_user_id, ae.id, CASE WHEN h.email IS NULL THEN o.buyer_user_id END)
      WHERE t.created_at >= v_from AND t.created_at < v_to
        AND t.status IN ('valid', 'used', 'transferred')
      GROUP BY pe.bucket
@@ -326,19 +346,32 @@ BEGIN
            END
      GROUP BY r.event_id
   ),
+  acct_email AS MATERIALIZED (
+    SELECT DISTINCT ON (lower(btrim(p.email))) lower(btrim(p.email)) AS email, p.id
+      FROM public.profiles p
+     WHERE NULLIF(btrim(p.email), '') IS NOT NULL
+     ORDER BY lower(btrim(p.email)), p.created_at, p.id
+  ),
   tk AS (
+    -- Whose ticket, by the same People rule as the city half; then that
+    -- person's standing: an account is judged as an account, and a holder or
+    -- buyer with no account by their email.
     SELECT t.event_id, count(*) AS tickets
       FROM public.tickets t
       JOIN public.orders o ON o.id = t.order_id AND o.payment_status IN ('paid', 'partial_refund')
+      CROSS JOIN LATERAL (
+        SELECT NULLIF(lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), t.attendee_email))), '') AS email
+      ) h
+      LEFT JOIN acct_email ae ON ae.email = h.email
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(t.holder_user_id, ae.id, CASE WHEN h.email IS NULL THEN o.buyer_user_id END) AS user_id,
+               COALESCE(h.email, NULLIF(lower(btrim(o.buyer_email)), '')) AS email
+      ) w
      WHERE t.created_at >= v_from AND t.created_at < v_to
        AND t.status IN ('valid', 'used', 'transferred')
        AND CASE
-             WHEN COALESCE(t.holder_user_id, o.buyer_user_id) IS NOT NULL
-               THEN COALESCE(t.holder_user_id, o.buyer_user_id) <> ALL (v_out)
-             ELSE NOT (lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), NULLIF(btrim(t.attendee_email), ''), o.buyer_email, '')))
-                         = ANY (v_out_emails)
-                       OR public.admin_internal_email_rule(
-                            COALESCE(NULLIF(btrim(t.holder_email), ''), NULLIF(btrim(t.attendee_email), ''), o.buyer_email)))
+             WHEN w.user_id IS NOT NULL THEN w.user_id <> ALL (v_out)
+             ELSE NOT (COALESCE(w.email, '') = ANY (v_out_emails) OR public.admin_internal_email_rule(w.email))
            END
      GROUP BY t.event_id
   ),
@@ -390,8 +423,18 @@ BEGIN
     LEFT JOIN public.brands b ON b.id = t.brand_id
     LEFT JOIN public.seeding_cities c ON c.id = t.city_id;
 
+  -- When views began to be counted (#4037). A period that starts before it
+  -- has views for only part of its days; the page says so instead of letting
+  -- missing history read as no activity.
+  SELECT min(c.capture_started_at) INTO v_views_since FROM public.offering_engagement_capture_config c;
+
   RETURN v_city || jsonb_build_object(
-    'from', v_from, 'to', v_to, 'periodDays', p_days,
+    -- Times as UTC text, so the stored answer does not depend on the session time zone.
+    'from', to_char(v_from AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'to', to_char(v_to AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'periodDays', p_days,
+    'viewsSince', to_char(v_views_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'viewsComplete', COALESCE(v_views_since <= v_from, false),
     'events', v_events, 'eventCount', v_event_count, 'eventsTruncated', v_event_count > 500);
 END;
 $fn$;
@@ -488,12 +531,16 @@ REVOKE ALL ON FUNCTION public.admin_explorer_report(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_explorer_report(integer) TO authenticated, service_role;
 
 --------------------------------------------------------------------------------
--- 6. The daily jobs: 10:35, 10:40 and 10:45 UTC, one period each, so each has
+-- 6. The daily jobs: 12:35, 12:40 and 12:45 UTC, one period each, so each has
 --    its own statement and its own time limit. Not midnight: an event's views
---    are counted by the host's local day, and the period's last day ends at
---    10:00 UTC for a host ten hours west of UTC. By 10:35 that day is closed
---    for every host, so views cover the same days as the other numbers.
---    Re-running this migration replaces the jobs.
+--    are counted by the host's local day (offering_traffic_brand_timezone),
+--    and the period's last day ends at 12:00 UTC for a host twelve hours west
+--    of UTC, the furthest a time zone goes. By 12:35 that day is closed for
+--    every host, so views cover the same days as the other numbers.
+--    Re-running this migration replaces the jobs. They are listed in the
+--    scheduled-job registry (#4943: public.ops_cron_registry and
+--    docs/contracts/cron-registry.json), which the health check compares
+--    with what is scheduled.
 --------------------------------------------------------------------------------
 DO $cron$
 BEGIN
@@ -510,13 +557,29 @@ BEGIN
   IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_4912_explorer_report_snapshot_90') THEN
     PERFORM cron.unschedule('issue_4912_explorer_report_snapshot_90');
   END IF;
-  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_7', '35 10 * * *',
+  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_7', '35 12 * * *',
     $job$SELECT public.explorer_report_refresh(7);$job$);
-  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_30', '40 10 * * *',
+  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_30', '40 12 * * *',
     $job$SELECT public.explorer_report_refresh(30);$job$);
-  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_90', '45 10 * * *',
+  PERFORM cron.schedule('issue_4912_explorer_report_snapshot_90', '45 12 * * *',
     $job$SELECT public.explorer_report_refresh(90);$job$);
 END
 $cron$;
+
+DO $registry$
+BEGIN
+  IF to_regclass('public.ops_cron_registry') IS NULL THEN
+    RAISE NOTICE 'Issue #4912: no scheduled-job registry here; the report jobs are not registered.';
+    RETURN;
+  END IF;
+  INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status) VALUES
+    ('issue_4912_explorer_report_snapshot_30', '40 12 * * *', true, 'A', false, '20290310004912_issue_4912_city_event_report.sql', 'live'),
+    ('issue_4912_explorer_report_snapshot_7', '35 12 * * *', true, 'A', false, '20290310004912_issue_4912_city_event_report.sql', 'live'),
+    ('issue_4912_explorer_report_snapshot_90', '45 12 * * *', true, 'A', false, '20290310004912_issue_4912_city_event_report.sql', 'live')
+  ON CONFLICT (jobname) DO UPDATE
+    SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
+        money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;
+END
+$registry$;
 
 COMMIT;

@@ -16,7 +16,7 @@ import { useServerRead } from "../hooks/useServerRead";
 import { exportCsv } from "../lib/exportCsv";
 import {
   CITY_COLUMNS, EVENT_COLUMNS, PAGE_COPY, PERIODS, cityNameOf, cityNameWords, cityRows, citiesExport, countWords,
-  eventRows, eventsExport, noEventsWords, periodWords, preparedWords, repeatedCityNames, stateForPeriod,
+  eventRows, eventsExport, noEventsWords, periodWords, preparedWords, repeatedCityNames, stateForPeriod, viewsCoverageWords,
 } from "../lib/explorerReportModel";
 import { explorerReportErrorWords, fetchExplorerReport } from "../services/explorerReportService";
 
@@ -158,6 +158,9 @@ export function ReportView({ state, cityId = "", onCity, onExportCities, onExpor
             <Button variant="secondary" size="sm" icon={Download} onClick={onExportEvents}>{PAGE_COPY.exportEvents}</Button>
           </div>
         </div>
+        {viewsCoverageWords(data) ? (
+          <p className="border-b border-[var(--a-line)] px-4 py-2 text-xs font-medium text-[var(--color-text-primary)]" data-report-views-partial="">{viewsCoverageWords(data)}</p>
+        ) : null}
         {data.eventsTruncated ? (
           <p className="border-b border-[var(--a-line)] px-4 py-2 text-xs text-[var(--color-text-secondary)]" data-report-truncated="">{PAGE_COPY.truncated}</p>
         ) : null}

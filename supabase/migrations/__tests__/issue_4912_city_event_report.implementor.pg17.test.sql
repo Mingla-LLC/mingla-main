@@ -1,6 +1,6 @@
 -- MINGLA-INVARIANT: I-4912-EXPLORER-REPORT-SNAPSHOT | issue #4912 | admin_explorer_report is staff only (is_admin_user) and returns only the latest stored explorer_report_snapshot row, never reading an activity table, so it stays inside the 3 s Admin request limit (#4423). explorer_report_refresh (service_role only) computes the numbers daily for real people only, by live city under check-launch-city's rule and by event. The table holds aggregates only; no browser role can read it.
 -- issue #4912 bundle B — Explorer numbers by city and by event
--- (20290309004912_issue_4912_city_event_report.sql).
+-- (20290310004912_issue_4912_city_event_report.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin.
 -- Everything is rolled back. The database is shared with other suites, so the
 -- fixture's own city and event rows are asserted exactly, and the shared
@@ -11,7 +11,7 @@
 --        executable by authenticated and not anon or PUBLIC; compute, refresh
 --        and the city helper by neither; no browser role can read or write
 --        the table; the read's source names no activity table; three
---        daily jobs run the writer, one period each, from 10:35 UTC
+--        daily jobs run the writer, one period each, from 12:35 UTC
 --   G-2  staff only: a non-staff person, a revoked staff member and anon get
 --        42501; active staff are answered
 --   G-3  p_days other than 7, 30, 90 (and NULL) is 22023; no stored row is
@@ -42,7 +42,9 @@
 --        the start is in, the end is out
 --   C-4  saves and savers from saved_card; RSVPs: going and not denied only,
 --        the start edge in; tickets: paid or partly refunded orders, valid /
---        used / transferred only, for the holder, else the buyer
+--        used / transferred only, for the holder (their account, else the
+--        account with the holder's or attendee's email), the buyer only when
+--        the ticket names nobody
 --   C-5  staff, test, seed and flagged-internal accounts count nowhere, in
 --        neither table
 --   C-6  a live city with nothing is listed with zeros; cities come most
@@ -52,7 +54,8 @@
 --        UTC, and a period is whole UTC days across a daylight-saving change
 --   E-1  event views sum every source and day in the period (first and last
 --        day in, the days either side out), impressions apart; a venue row
---        with the same id is ignored; trips and experiences count
+--        with the same id is ignored; trips and experiences count; the answer
+--        says since when views are counted and whether that covers the period
 --   E-2  event saves (the end edge out), RSVPs and tickets (guests with no
 --        account included; staff and test accounts, and guests whose email
 --        is theirs or matches the test email rule, not); an event with only
@@ -334,6 +337,12 @@ BEGIN
   PERFORM pg_temp.ticket('t_only', 'o_only', 'ev9', 'valid', pg_temp.t('1 day'));          -- ev9's only number
   PERFORM pg_temp.ticket('t_qa', 'o_qa', 'ev1', 'valid', pg_temp.t('1 day'));              -- a guest checkout with a test-rule email
   PERFORM pg_temp.ticket('t_flag', 'o_flag', 'ev1', 'valid', pg_temp.t('1 day'));          -- a guest checkout with a flagged account's email
+  -- Sent on: the holder decides, not the buyer.
+  INSERT INTO public.tickets(id, order_id, ticket_type_id, event_id, qr_code, status, created_at, holder_email, attendee_email) VALUES
+    (pg_temp.u('t_to_test'), pg_temp.u('o_paid'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_to_test', 'valid', pg_temp.t('1 day'), 'qa.test3@r4912-guest.com', NULL),  -- a1 bought it for a test address
+    (pg_temp.u('t_to_test2'), pg_temp.u('o_paid'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_to_test2', 'valid', pg_temp.t('1 day'), NULL, 'qa.test4@r4912-guest.com'), -- and another, named as the attendee
+    (pg_temp.u('t_to_real'), pg_temp.u('o_test'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_to_real', 'valid', pg_temp.t('1 day'), 'friend@r4912-guest.com', NULL),   -- a test account bought it for a real guest
+    (pg_temp.u('t_to_acct'), pg_temp.u('o_guest'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_to_acct', 'valid', pg_temp.t('1 day'), NULL, ' A2@r4912-people.com ');     -- a guest checkout naming a2's email
   PERFORM pg_temp.ticket('t_gift', 'o_test', 'ev1', 'transferred', pg_temp.t('1 day'), 'a1'); -- bought by a test account, held by a1
 
   -- Event views (anonymous daily counts).
@@ -459,10 +468,19 @@ BEGIN
     PERFORM pg_temp.eq(
       (SELECT array_agg(j.jobname || ' @ ' || j.schedule || ' : ' || j.command ORDER BY j.jobname)
          FROM cron.job j WHERE j.jobname LIKE 'issue\_4912\_explorer\_report\_snapshot%'),
-      ARRAY['issue_4912_explorer_report_snapshot_30 @ 40 10 * * * : SELECT public.explorer_report_refresh(30);',
-            'issue_4912_explorer_report_snapshot_7 @ 35 10 * * * : SELECT public.explorer_report_refresh(7);',
-            'issue_4912_explorer_report_snapshot_90 @ 45 10 * * * : SELECT public.explorer_report_refresh(90);'],
-      'G-1 three daily jobs, one period each, from 10:35 UTC (after the last day has ended for every host)');
+      ARRAY['issue_4912_explorer_report_snapshot_30 @ 40 12 * * * : SELECT public.explorer_report_refresh(30);',
+            'issue_4912_explorer_report_snapshot_7 @ 35 12 * * * : SELECT public.explorer_report_refresh(7);',
+            'issue_4912_explorer_report_snapshot_90 @ 45 12 * * * : SELECT public.explorer_report_refresh(90);'],
+      'G-1 three daily jobs, one period each, from 12:35 UTC (after the last day has ended in every time zone)');
+    IF to_regclass('public.ops_cron_registry') IS NOT NULL THEN
+      PERFORM pg_temp.eq(
+        (SELECT array_agg(r.jobname || ' @ ' || r.schedule || ' ' || r.class || ' ' || r.status || ' ' || r.owner_migration ORDER BY r.jobname)
+           FROM public.ops_cron_registry r WHERE r.jobname LIKE 'issue\_4912\_explorer\_report\_snapshot%'),
+        ARRAY['issue_4912_explorer_report_snapshot_30 @ 40 12 * * * A live 20290310004912_issue_4912_city_event_report.sql',
+              'issue_4912_explorer_report_snapshot_7 @ 35 12 * * * A live 20290310004912_issue_4912_city_event_report.sql',
+              'issue_4912_explorer_report_snapshot_90 @ 45 12 * * * A live 20290310004912_issue_4912_city_event_report.sql'],
+        'G-1 each job is in the scheduled-job registry with the schedule it runs on');
+    END IF;
   ELSE
     RAISE NOTICE 'SKIP: G-1 pg_cron is not installed here; the migration schedules nothing without it';
   END IF;
@@ -510,8 +528,8 @@ BEGIN
   PERFORM pg_temp.eq(pg_temp.n(a, 'rsvps'), 2::bigint, 'C-4 A RSVPs: going approved and going pending; denied, not going and waitlisted out');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'rsvps'), 1::bigint, 'C-4 B RSVPs: a going made exactly at the start counts; a maybe and an end-edge going do not');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'saves'), 1::bigint, 'C-4 B saves: o1''s save in the period; the end-edge save is out');
-  PERFORM pg_temp.eq(pg_temp.n(a, 'tickets'), 4::bigint,
-    'C-4 A tickets: valid and used for the buyer, the kept ticket of a partly refunded order, and a ticket a1 holds that a test account bought; void, refunded, refund pending, unpaid and the end edge out');
+  PERFORM pg_temp.eq(pg_temp.n(a, 'tickets'), 5::bigint,
+    'C-4 A tickets: valid and used for the buyer, the kept ticket of a partly refunded order, a ticket a1 holds that a test account bought, and a ticket naming a2''s email; a ticket a1 bought for someone else is not a1''s; void, refunded, refund pending, unpaid and the end edge out');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'tickets'), 1::bigint, 'C-4 B tickets: the transferred ticket counts once, for its holder');
 
   -- C-6: zeros and totals.
@@ -547,10 +565,8 @@ BEGIN
     PERFORM set_config('TimeZone', v_zone, true);
     v_other := public.explorer_report_compute(7);
     PERFORM set_config('TimeZone', 'UTC', true);
-    PERFORM pg_temp.ok((v_other - 'from' - 'to') = (v_utc - 'from' - 'to')
-      AND (v_other ->> 'to')::timestamptz = (v_utc ->> 'to')::timestamptz
-      AND (v_other ->> 'from')::timestamptz = (v_utc ->> 'from')::timestamptz,
-      'C-7 the answer is the same under session time zone ' || v_zone);
+    PERFORM pg_temp.ok(v_other = v_utc AND v_utc ->> 'to' ~ 'T00:00:00Z$' AND v_utc ->> 'from' ~ 'T00:00:00Z$',
+      'C-7 the whole answer, its times included, is the same under session time zone ' || v_zone);
     -- 90 days back crosses a daylight-saving change in Auckland and Los Angeles.
     FOREACH v_days IN ARRAY ARRAY[30, 90] LOOP
       PERFORM set_config('TimeZone', v_zone, true);
@@ -594,7 +610,7 @@ BEGIN
   PERFORM pg_temp.eq(pg_temp.n(e5, 'views'), 7::bigint, 'E-1 a trip''s views count');
   PERFORM pg_temp.eq(pg_temp.n(e1, 'saves'), 2::bigint, 'E-2 event saves: a1 and a2; internal people and the end-edge save out');
   PERFORM pg_temp.eq(pg_temp.n(e2, 'rsvps'), 4::bigint, 'E-2 event RSVPs: three people (one at the start edge) and one guest with no account; denied, test and seed accounts, and guests with a staff or test email, out');
-  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 6::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s, the kept ticket of a partly refunded order, and one a real person holds though a test account bought it; a test account''s own and held tickets, and guest checkouts with a staff or test email, out');
+  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 8::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s, the kept ticket of a partly refunded order, one a real person holds though a test account bought it, one a test account bought for a real guest, and one naming a real account''s email; a ticket a real buyer sent to a test address, a test account''s own and held tickets, and guest checkouts with a staff or test email, out');
   PERFORM pg_temp.ok(e1 ->> 'city' = 'Zedville4912' AND e1 ->> 'cityId' = pg_temp.u('ca')::text,
     'E-2 with no city point, the event''s city text maps to the one live city of that name, whatever its case and spaces');
   PERFORM pg_temp.eq(e2 ->> 'city', 'Somewhere Else', 'E-2 a city that is not live keeps the event''s own text');
@@ -603,8 +619,30 @@ BEGIN
   PERFORM pg_temp.eq(e1 ->> 'brandName', 'Report Club 4912', 'E-2 the row names the host');
   PERFORM pg_temp.eq(e2 ->> 'eventType', 'rsvp', 'E-2 the row names the kind');
   PERFORM pg_temp.ok(pg_temp.ev(j, 'ev3') IS NULL, 'E-2 an event with nothing in the period is absent');
+  PERFORM pg_temp.ok(j ? 'viewsSince' AND j ? 'viewsComplete', 'E-1 the answer says since when views are counted');
   PERFORM pg_temp.ok(pg_temp.ev(j, 'ev4') IS NULL, 'E-2 a deleted event is absent');
 END $e$;
+
+-------------------------------------------------------------------------------
+-- E-1: when the period starts before views began to be counted, the answer says so.
+DO $cov$
+DECLARE j jsonb;
+BEGIN
+  DELETE FROM public.offering_engagement_capture_config;
+  j := public.explorer_report_compute(7);
+  PERFORM pg_temp.ok(j -> 'viewsSince' = 'null'::jsonb AND (j ->> 'viewsComplete')::boolean IS FALSE,
+    'E-1 with no record of when counting began, views are not called complete');
+  INSERT INTO public.offering_engagement_capture_config(capture_started_at) VALUES (pg_temp.t('3 days'));
+  j := public.explorer_report_compute(7);
+  PERFORM pg_temp.ok((j ->> 'viewsSince')::timestamptz = pg_temp.t('3 days') AND (j ->> 'viewsComplete')::boolean IS FALSE,
+    'E-1 counting began inside the period: views are marked incomplete, with the start');
+  UPDATE public.offering_engagement_capture_config SET capture_started_at = pg_temp.t('7 days');
+  j := public.explorer_report_compute(7);
+  PERFORM pg_temp.ok((j ->> 'viewsComplete')::boolean, 'E-1 counting began exactly at the period''s start: complete');
+  UPDATE public.offering_engagement_capture_config SET capture_started_at = pg_temp.t('7 days') + interval '1 second';
+  j := public.explorer_report_compute(7);
+  PERFORM pg_temp.ok(NOT (j ->> 'viewsComplete')::boolean, 'E-1 one second later: incomplete');
+END $cov$;
 
 -------------------------------------------------------------------------------
 DO $e3$

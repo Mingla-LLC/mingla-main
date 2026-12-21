@@ -1,7 +1,7 @@
 // #4912 bundle B — Admin › Explorer app › City and event report: the page's
 // words, columns and small rules. Pure module (no React, no Supabase) so the
 // node tests can hold it to the server's contract
-// (supabase/migrations/20290309004912_issue_4912_city_event_report.sql).
+// (supabase/migrations/20290310004912_issue_4912_city_event_report.sql).
 //
 // The server sends counts; a count it did not send is shown as "—", never 0.
 
@@ -37,13 +37,15 @@ export const EVENT_COLUMNS = Object.freeze([
   { key: "kind", label: "Kind", csv: "Kind" },
   { key: "city", label: "City", csv: "City (where the event is)" },
   { key: "views", label: "Views", csv: "Views (web page views and Explorer opens, in the period)", numeric: true },
-  { key: "appImpressions", label: "Shown in Explorer", csv: "Times shown in Explorer (in the period)", numeric: true },
+  { key: "appImpressions", label: "People shown it", csv: "People shown the card in Explorer, counted once per person per day (in the period)", numeric: true },
   { key: "saves", label: "Saves", csv: "Saves (in the period, still saved)", numeric: true },
   { key: "rsvps", label: "I'm going", csv: "I'm going RSVPs (in the period)", numeric: true },
   { key: "tickets", label: "Tickets", csv: "Tickets (in the period)", numeric: true },
 ]);
 
 const NUMBER_KEYS = CITY_COLUMNS.filter((c) => c.numeric).map((c) => c.key);
+const DAY = { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" };
+const PARTIAL_HEADER = " [not the whole period: counting began part-way through]";
 
 export const ROW_LABELS = Object.freeze({
   elsewhere: "Outside live cities",
@@ -164,10 +166,24 @@ export function cityCsv(data) {
   };
 }
 
+/** "Views and People shown it are counted since 17 Dec 2026, so they do not cover this whole period.", or "". */
+export function viewsCoverageWords(data) {
+  if (!data || data.viewsComplete !== false) return "";
+  // new Date(null) is 1970, not "unknown": check for a value first.
+  const since = data.viewsSince ? new Date(data.viewsSince) : null;
+  if (!since || Number.isNaN(since.getTime())) return PAGE_COPY.viewsUnknownSince;
+  return `Views and People shown it are counted since ${since.toLocaleDateString("en-GB", DAY)}, so they do not cover this whole period.`;
+}
+
 /** { columns, rows } for lib/exportCsv: the By event rows on screen. */
 export function eventCsv(data, cityId = "") {
+  // A spreadsheet has no page note: the two counted-from-a-date columns say so in their header.
+  const partial = viewsCoverageWords(data) ? PARTIAL_HEADER : "";
   return {
-    columns: EVENT_COLUMNS.map((c) => ({ key: c.key, label: c.csv })),
+    columns: EVENT_COLUMNS.map((c) => ({
+      key: c.key,
+      label: partial && (c.key === "views" || c.key === "appImpressions") ? `${c.csv}${partial}` : c.csv,
+    })),
     rows: eventRows(data, cityId).map((r) => ({
       ...r,
       views: countCell(r.views),
@@ -179,7 +195,6 @@ export function eventCsv(data, cityId = "") {
   };
 }
 
-const DAY = { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" };
 
 /** "13 Dec 2026 to 19 Dec 2026 (UTC days)": the period's first and last full day. */
 export function periodWords(data) {
@@ -234,7 +249,8 @@ export const PAGE_COPY = Object.freeze({
   byCity: "By city",
   byCityHint: "The city is where the person is: the city they chose, or their last location. Click a city to see the events in it.",
   byEvent: "By event",
-  byEventHint: "The city here is where the event is. Views are anonymous: web page views plus opens in Explorer, by the host's local day.",
+  byEventHint: "The city here is where the event is. Views are anonymous: web page views plus opens in Explorer, by the host's local day. People shown it counts each person once a day.",
+  viewsUnknownSince: "Views and People shown it may not cover this whole period: there is no record of when counting began.",
   notes: Object.freeze([
     "New sign-ups, Finished onboarding and Activated are about accounts made in the period. Everything else is what anyone did in the period.",
     "New sign-ups counts every new account, hosts who have not opened Explorer included.",

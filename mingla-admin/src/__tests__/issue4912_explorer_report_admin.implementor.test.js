@@ -263,6 +263,29 @@ describe("#4912 ER-4 the page's states", () => {
     const src = readSrc("pages/ExplorerReportPage.jsx");
     assert.match(src, /data-report-show-all="" onClick=\{\(\) => onCity\(""\)\}/, "Show all clears the choice");
   });
+  it("says when views do not cover the whole period, on the page and in the export, and only then", () => {
+    assert.equal(M.viewsCoverageWords(DATA), "", "the server did not say: no warning");
+    assert.equal(M.viewsCoverageWords({ ...DATA, viewsComplete: true, viewsSince: "2026-10-21T00:00:00Z" }), "");
+    const partial = { ...DATA, viewsComplete: false, viewsSince: "2026-12-17T09:00:00+00:00" };
+    assert.equal(M.viewsCoverageWords(partial),
+      "Views and People shown it are counted since 17 Dec 2026, so they do not cover this whole period.");
+    assert.match(M.viewsCoverageWords({ ...DATA, viewsComplete: false, viewsSince: null }), /no record of when counting began/);
+    assert.doesNotMatch(h.view({ state: ready() }), /data-report-views-partial/);
+    const html = h.view({ state: ready({ ...REPORT, data: partial }) });
+    assert.match(html, /data-report-views-partial/);
+    assert.match(html, /counted since 17 Dec 2026/);
+    const labels = Object.fromEntries(M.eventCsv(partial).columns.map((c) => [c.key, c.label]));
+    assert.match(labels.views, /\[not the whole period: counting began part-way through\]$/);
+    assert.match(labels.appImpressions, /\[not the whole period: counting began part-way through\]$/);
+    assert.doesNotMatch(labels.saves, /not the whole period/);
+    assert.ok(M.eventCsv(DATA).columns.every((c) => !/not the whole period/.test(c.label)));
+  });
+  it("calls impressions what they are: people, each counted once a day", () => {
+    const col = M.EVENT_COLUMNS.find((c) => c.key === "appImpressions");
+    assert.equal(col.label, "People shown it");
+    assert.match(col.csv, /counted once per person per day/);
+    assert.match(M.PAGE_COPY.byEventHint, /counts each person once a day/);
+  });
   it("says when more than 500 events had numbers", () => {
     const html = h.view({ state: ready({ ...REPORT, data: { ...DATA, eventsTruncated: true } }) });
     assert.match(html, /data-report-truncated/);

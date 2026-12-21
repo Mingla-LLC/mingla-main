@@ -69,6 +69,11 @@ import {
   type DepletionObs,
   evaluateBalanceForSignal,
   evaluateCronJobHealth,
+  // #4943 B1: response health and registry drift join the pg_cron tile.
+  combineCronVerdicts,
+  type CronRegistryDriftRow,
+  type CronResponseHealthRow,
+  evaluateCronResponseHealth,
   pgCronDownAlertCopy,
   geminiProbeOk,
   type HealthStatus,
@@ -1243,7 +1248,23 @@ serve(async (req) => {
             detail: { error: error.message, hint: "issue_1647_cron_job_health() missing or not granted to service_role" },
           });
         } else {
-          const verdict = evaluateCronJobHealth((data ?? []) as CronJobHealthRow[]);
+          const runVerdict = evaluateCronJobHealth((data ?? []) as CronJobHealthRow[]);
+          // #4943 B1: "succeeded" only means the HTTP call was queued. Read what each
+          // job's call got back, and whether the live job list matches the registry.
+          // A failed read is DOWN inside the evaluator, never "fine".
+          const { data: respRows, error: respErr } = await serviceClient.rpc(
+            "issue_4943_cron_response_health", { p_window_hours: 6 },
+          );
+          const { data: driftRows, error: driftErr } = await serviceClient.rpc("issue_4943_cron_registry_drift");
+          const verdict = combineCronVerdicts(
+            runVerdict,
+            evaluateCronResponseHealth(
+              respErr ? null : (respRows ?? []) as CronResponseHealthRow[],
+              respErr ? respErr.message : null,
+              driftErr ? null : (driftRows ?? []) as CronRegistryDriftRow[],
+              driftErr ? driftErr.message : null,
+            ),
+          );
           // #4276 M3: warn before the refresh outgrows its cron, through the same tile
           // and alert. A failed read is reported in the detail, not read as fine.
           const { data: mvHealth, error: mvErr } = await serviceClient.rpc("city_pipeline_mv_refresh_health");
