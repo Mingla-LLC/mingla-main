@@ -74,6 +74,7 @@ import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { SupportImageStrip, SupportImageViewer } from "./SupportMedia";
 import { pickSupportImages, SupportPhotoAccessError } from "./supportImagePicker";
 import { useOpenAfterSheetGone } from "./useOpenAfterSheetGone";
+import { useSheetHandoff } from "../ui/useSheetHandoff";
 import {
   MAX_SUPPORT_IMAGES,
   addSupportImages,
@@ -493,24 +494,23 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   }, [ticket, surface]);
 
   // #4734 design 07: Hand to a teammate, from Manage, on a chat that is mine or nobody's.
-  const [handOpen, setHandOpen] = useState(false);
+  // #4969: the result alert waits for the hand-off sheet to be gone (iOS drops a second native window).
+  const hand = useSheetHandoff();
   const canHand = staffMode && ticket !== null && ticket.status !== "closed" && (claimBar === "mine" || (data?.holderId ?? null) === null);
   // The Manage sheet must have really gone before this one opens (iOS drops a second native modal).
-  const handAfterManage = useOpenAfterSheetGone(() => setHandOpen(true));
+  const handAfterManage = useOpenAfterSheetGone(hand.open);
   const handSettled = useCallback((result: SupportHandOffResult): void => {
     if (result.ok) {
-      setHandOpen(false);
-      showAlert(t("chat.hand_done", { name: result.name }), undefined, undefined, { kind: "success" });
+      hand.closeThen(() => showAlert(t("chat.hand_done", { name: result.name }), undefined, undefined, { kind: "success" }));
     } else if (result.code === "held") {
-      setHandOpen(false);
-      showAlert(t("chat.hand_held", { name: result.holderName }), undefined, undefined, { kind: "warn" });
+      hand.closeThen(() => showAlert(t("chat.hand_held", { name: result.holderName }), undefined, undefined, { kind: "warn" }));
     } else {
       showAlert(describeUserFacingError(result.cause ?? null, { screen: "support_thread_core", fallback: t("chat.hand_failed") }), undefined, undefined, { kind: "warn" });
       return;
     }
     void queryClient.invalidateQueries({ queryKey: supportQueueKeys.all });
     void refresh();
-  }, [t, queryClient, refresh]);
+  }, [t, queryClient, refresh, hand.closeThen]);
 
   const isInternalTicket = ticket?.visibility === "internal";
   const sendingNote = staffMode && (noteMode || isInternalTicket);
@@ -845,7 +845,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
         />
       ) : null}
       {canHand && ticket !== null ? (
-        <SupportHandOffSheet visible={handOpen} ticketId={ticket.id} onClose={() => setHandOpen(false)} onSettled={handSettled} />
+        <SupportHandOffSheet {...hand.sheetProps} ticketId={ticket.id} onSettled={handSettled} />
       ) : null}
       {staffMode ? (
         <SimpleConfirmDialog

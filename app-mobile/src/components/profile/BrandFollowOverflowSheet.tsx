@@ -38,6 +38,8 @@ type Props = {
   onMuted: (duration: MuteDuration) => void;
   onUnfollowed: () => void;
   onOpenChannels: () => void;
+  /** #4969: fires when the Modal's native window is really gone (iPhone). */
+  onDismissed?: () => void;
 };
 
 export const BrandFollowOverflowSheet: React.FC<Props> = ({
@@ -48,6 +50,7 @@ export const BrandFollowOverflowSheet: React.FC<Props> = ({
   onMuted,
   onUnfollowed,
   onOpenChannels,
+  onDismissed,
 }) => {
   const [mutePicker, setMutePicker] = useState(false);
   const queryClient = useQueryClient();
@@ -153,6 +156,7 @@ export const BrandFollowOverflowSheet: React.FC<Props> = ({
       transparent
       animationType="fade"
       onRequestClose={onClose}
+      onDismiss={onDismissed}
     >
       <Pressable style={styles.scrim} onPress={onClose}>
         <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>

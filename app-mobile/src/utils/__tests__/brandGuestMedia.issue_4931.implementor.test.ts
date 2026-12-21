@@ -34,11 +34,13 @@ describe('#4931 D7 attachments in a brand Guest chat', () => {
     expect(source).toContain('const viewOnce = viewOnceAllowed && attachViewOnce;');
     expect(source).not.toContain('allowAttachments && !brandGuest;');
   });
-  it('never offers File in a brand Guest chat, so a guest cannot pick one the send refuses (adversarial)', () => {
-    expect(brandGuestFilesAllowed(true, { removed: false })).toBe(false);
-    expect(brandGuestFilesAllowed(true, {})).toBe(false);
+  // [TEST-MOD-APPROVED #4969] D7 (Seth, 19 Dec): files are back in Guest chats; the send takes them.
+  it('#4969 offers File in a brand Guest chat again; allowFiles=false (program chats, D5) still turns it off', () => {
+    expect(brandGuestFilesAllowed(true, { removed: false })).toBe(true);
+    expect(brandGuestFilesAllowed(true, {})).toBe(true);
     expect(brandGuestFilesAllowed(true, null)).toBe(true);
     expect(brandGuestFilesAllowed(false, null)).toBe(false);
+    expect(brandGuestFilesAllowed(false, {})).toBe(false);
     const source = fs.readFileSync(path.join(__dirname, '../../components/MessageInterface.tsx'), 'utf8');
     expect(source).toContain('const filesAllowed = brandGuestFilesAllowed(allowFiles, brandGuest);');
     expect(source).toContain('allowFiles={filesAllowed}');
@@ -56,8 +58,18 @@ describe('#4931 D7 media arguments', () => {
     });
     expect(brandGuestMediaRpcArgs(null)).toEqual({});
   });
-  it('never sends a file, a view-once photo, a public URL or a photo not yet uploaded (adversarial)', () => {
-    expect(brandGuestMediaFor({ type: 'file', fileUrl: PATH })).toBeNull();
+  it('#4969 sends a stored document with its name, and a GIF by reference only (happy)', () => {
+    const DOC = `${CONV}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf`;
+    const file = brandGuestMediaFor({ type: 'file', fileUrl: DOC, fileName: 'Menu.pdf', fileSize: 900, mediaWidth: 10, mediaHeight: 10 });
+    expect(file).toEqual({ type: 'file', path: DOC, thumbPath: null, mime: null, fileSize: 900, width: null, height: null, durationMs: null, fileName: 'Menu.pdf' });
+    expect(brandGuestMediaRpcArgs(file)).toMatchObject({ p_message_type: 'file', p_file_path: DOC, p_file_name: 'Menu.pdf', p_width: null });
+    const gif = { provider: 'giphy' as const, id: 'abc', mp4: 'https://media.giphy.com/a.mp4', webp: 'https://media.giphy.com/a.webp', still: 'https://media.giphy.com/a.gif', w: 200, h: 150 };
+    expect(brandGuestMediaRpcArgs(brandGuestMediaFor({ type: 'gif', gif }))).toEqual({ p_message_type: 'gif', p_gif: gif });
+    expect(brandGuestMediaFor({ type: 'gif', gif: null })).toBeNull();
+  });
+  // [TEST-MOD-APPROVED #4969] a file is no longer refused here (D7); the other refusals stand.
+  it('never sends a view-once photo, a public URL or a photo not yet uploaded (adversarial)', () => {
+    expect(brandGuestMediaFor({ type: 'file', fileUrl: null })).toBeNull();
     expect(brandGuestMediaFor({ type: 'image', fileUrl: PATH, viewOnce: true })).toBeNull();
     expect(brandGuestMediaFor({ type: 'image', fileUrl: 'https://x.supabase.co/storage/v1/object/public/messages/a.jpg' })).toBeNull();
     expect(brandGuestMediaFor({ type: 'image', fileUrl: null })).toBeNull();

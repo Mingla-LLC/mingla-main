@@ -966,7 +966,8 @@ export function phase3dContractDigest(manifest) {
 // #4943 B1 follow-up: 20290309224943 registered after 20290309214943; re-sealed.
 // #4912 bundle B (city and event report): migration 20290310004912 (renamed from 20290309004912 to sort after #4943's cron registry, 20290309224943) registered after 20290309224943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar before the #4912 activation suite and the launch-city parity Deno suite and sidecar after it in the #1931 and #2117 lists; no filtered-replay skip (every function is plpgsql, nothing is bound at CREATE); re-sealed.
 // #4569 sign-in code send caps: 20290309234569 registered after 20290309224943 and its pg17 suite after the #4569 own-codes suite; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "2cb8cb7d973876466d0795b6fb2fdc49b3019ff30d91a64ac56686372e6f76a0";
+// #4969 GIF and chat files: migrations and pg17 suite registered in the full-replay inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "1e69366b26b8a1e48ae9120850d6d58d76f6cacea055203f938165271ed06372";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

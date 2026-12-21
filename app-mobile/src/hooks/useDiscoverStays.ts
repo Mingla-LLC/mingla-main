@@ -30,7 +30,8 @@ export interface UseDiscoverStaysResult {
   fetchNextPage: () => void;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
-  refetch: () => void;
+  /** #4969: resolves when the read settles (the pull spinner waits for it). */
+  refetch: () => Promise<unknown>;
 }
 
 export function useDiscoverStays(
@@ -67,8 +68,6 @@ export function useDiscoverStays(
     },
     hasNextPage: query.hasNextPage ?? false,
     isFetchingNextPage: query.isFetchingNextPage,
-    refetch: () => {
-      void query.refetch();
-    },
+    refetch: () => query.refetch(),
   };
 }

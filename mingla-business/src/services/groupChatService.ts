@@ -39,6 +39,12 @@ export interface EventGroupMessage {
   file_url: string | null;
   /** #4114 Wave 4: a photo or video each recipient may open once; never shown in the host panel. */
   view_once?: boolean | null;
+  /** #4969: a GIF's GIPHY reference (message_type 'gif'; never a stored file). */
+  gif?: unknown;
+  /** #4969: a file's server check (I-4969-CHAT-FILE-CHECKED); others only ever read 'ok' or NULL. */
+  file_check_status?: "pending" | "ok" | "refused" | null;
+  /** #4969: a PDF's first-page preview (the photo-thumbnail sibling path). */
+  thumb_path?: string | null;
   file_name: string | null;
   file_size: number | null;
   sender_display_name_snapshot: string | null;
@@ -177,7 +183,8 @@ export async function listMessages(
   const { data, error } = await supabase
     .from("messages")
     .select(
-      "id, sender_id, content, created_at, marketing_campaign_id, message_type, file_url, file_name, file_size, sender_display_name_snapshot, sender_role_snapshot, sender_kind, reply_to_id, related_message_ids, view_once, mentions",
+      // #4969: gif, file_check_status and thumb_path (20290310044969 / 20290310054969).
+      "id, sender_id, content, created_at, marketing_campaign_id, message_type, file_url, file_name, file_size, sender_display_name_snapshot, sender_role_snapshot, sender_kind, reply_to_id, related_message_ids, view_once, mentions, gif, file_check_status, thumb_path",
     )
     .eq("conversation_id", conversationId)
     .is("deleted_at", null)

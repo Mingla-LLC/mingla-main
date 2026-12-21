@@ -15,9 +15,14 @@ describe("#4931 media sends in Broadcast", () => {
     expect(wrapper.match(/sendMediaFilesNow\(files\)/g)).toHaveLength(2);
     expect(wrapper).toMatch(/style: "cancel" \}/);
     expect(wrapper).toMatch(/onPress: \(\) => \{[\s\S]*void sendMediaFilesNow\(files\)/);
-    // Picker and GIF both go through the gated wrapper.
+    // The picker goes through the gated wrapper.
     expect(panel).toContain("await sendMediaFiles(picked)");
-    expect(panel).toContain("sendMediaFiles([file])");
+    // [TEST-MOD-APPROVED #4969] a GIF now goes by GIPHY reference through sendGif,
+    // which asks the same Broadcast confirm (only its confirm reaches sendGifNow).
+    expect(panel).toContain("attach.closeThen(() => sendGif(gif))");
+    const gif = panel.slice(panel.indexOf("const sendGif ="), panel.indexOf("const pickFrom"));
+    expect(gif).toContain("guestMediaSendNeedsConfirm(broadcastOnly, sendConfirmed)");
+    expect(gif.match(/sendGifNow\(gif\)/g)).toHaveLength(2);
   });
 
   it("Open chat media sends never ask (adversarial)", () => {

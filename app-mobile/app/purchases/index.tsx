@@ -1,4 +1,5 @@
 // orch-strict-grep-allow safearea-on-fullscreen-routes — route applies insets directly
+import { usePullToRefresh } from "../../src/hooks/usePullToRefresh";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -79,6 +80,7 @@ export default function PurchasesRoute(): React.ReactElement {
     await purchases.refetch();
     if (userId) await runClaimSweep(userId, "pull_to_refresh");
   };
+  const pull = usePullToRefresh(refresh);
 
   useEffect(() => {
     if (viewedRef.current || purchases.isLoading) return;
@@ -110,17 +112,20 @@ export default function PurchasesRoute(): React.ReactElement {
   return (
     <View style={styles.host}>
       <ScrollView
+        // #4969: the one top inset is our padding; iOS adds none of its own.
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
         contentContainerStyle={[
           styles.content,
           { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 36 },
         ]}
         refreshControl={
+          // #4969 (I-4969-PULL-ONLY-SPINNER): only the user's pull shows the
+          // spinner; a background reload on open never pushes the page down.
           <RefreshControl
-            refreshing={purchases.isFetching && !purchases.isLoading}
+            refreshing={pull.refreshing}
             tintColor="#eb7825"
-            onRefresh={() => {
-              void refresh();
-            }}
+            onRefresh={pull.onRefresh}
           />
         }
       >

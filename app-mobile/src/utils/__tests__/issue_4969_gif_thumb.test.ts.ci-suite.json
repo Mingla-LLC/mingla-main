@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/utils/__tests__/issue_4969_gif_thumb.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4969-gif-thumb",
+  "profile": "deno-2-unit"
+}

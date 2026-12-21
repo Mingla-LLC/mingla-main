@@ -124,6 +124,7 @@ import { CalendarAgendaRow, CalendarPastRow, type CalendarRow } from "./Calendar
 import { CalendarDayStrip } from "./CalendarControls";
 import { CalendarMonthView, CalendarWeekHeader } from "./CalendarGrids";
 import { CalendarAgendaSkeleton, CalendarEmptyCard, CalendarPastToggle } from "./CalendarAgendaStates";
+import { useCloseThen } from "../../hooks/useCloseThen";
 import CalendarPlanActionSheet, { type CalendarPlanAction } from "./CalendarPlanActionSheet";
 
 const L = glass.likes;
@@ -204,6 +205,8 @@ const CalendarTab = ({
   const [showProposeDateTimeModal, setShowProposeDateTimeModal] = useState(
     false,
   );
+  // #4969: reschedule picker -> alert opens from the picker's own dismissal.
+  const proposeHandoff = useCloseThen();
   const [entryToReschedule, setEntryToReschedule] = useState<
     CalendarEntry | null
   >(null);
@@ -578,12 +581,21 @@ const CalendarTab = ({
     dateOption: "now" | "today" | "weekend" | "custom",
   ) => {
     if (!entryToReschedule || !user?.id) {
-      Alert.alert(
-        t("activity:calendarTab.rescheduleErrorTitle"),
-        t("activity:calendarTab.rescheduleError"),
-      );
-      setShowProposeDateTimeModal(false);
-      setEntryToReschedule(null);
+      const closePicker = () => {
+        setShowProposeDateTimeModal(false);
+        setEntryToReschedule(null);
+      };
+      const showError = () =>
+        Alert.alert(
+          t("activity:calendarTab.rescheduleErrorTitle"),
+          t("activity:calendarTab.rescheduleError"),
+        );
+      // With no entry the picker is not on screen, so there is no dismissal to wait for.
+      if (entryToReschedule) proposeHandoff.closeThen(closePicker, showError);
+      else {
+        closePicker();
+        showError();
+      }
       return;
     }
 
@@ -604,17 +616,20 @@ const CalendarTab = ({
           .filter((r) => !r.isOpen)
           .map((s) => `  • ${s.stopName} — ${s.reason}`)
           .join("\n");
-        setShowProposeDateTimeModal(false);
-        Alert.alert(
-          "Not Safe to Schedule",
-          `Mingla could not confirm every stop is open at the time you selected:\n\n${unavailableList}\n\nPlease choose a different time when all stops are confirmed open.`,
-          [
-            { text: "Cancel", style: "cancel" },
-            {
-              text: "Choose New Time",
-              onPress: () => setShowProposeDateTimeModal(true),
-            },
-          ],
+        proposeHandoff.closeThen(
+          () => setShowProposeDateTimeModal(false),
+          () =>
+            Alert.alert(
+              "Not Safe to Schedule",
+              `Mingla could not confirm every stop is open at the time you selected:\n\n${unavailableList}\n\nPlease choose a different time when all stops are confirmed open.`,
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Choose New Time",
+                  onPress: () => setShowProposeDateTimeModal(true),
+                },
+              ],
+            ),
         );
         return;
       }
@@ -741,17 +756,27 @@ const CalendarTab = ({
       );
 
       // 6. Close modal and reset state
-      setShowProposeDateTimeModal(false);
-      setEntryToReschedule(null);
+      proposeHandoff.closeThen(
+        () => {
+          setShowProposeDateTimeModal(false);
+          setEntryToReschedule(null);
+        },
+        () => undefined,
+      );
     } catch (error: any) {
       console.error("Error rescheduling calendar entry:", error);
-      Alert.alert(
-        t("activity:calendarTab.rescheduleFailed"),
-        error.message ||
-          t("activity:calendarTab.rescheduleFailedMsg"),
+      proposeHandoff.closeThen(
+        () => {
+          setShowProposeDateTimeModal(false);
+          setEntryToReschedule(null);
+        },
+        () =>
+          Alert.alert(
+            t("activity:calendarTab.rescheduleFailed"),
+            error.message ||
+              t("activity:calendarTab.rescheduleFailedMsg"),
+          ),
       );
-      setShowProposeDateTimeModal(false);
-      setEntryToReschedule(null);
     } finally {
       setIsScheduling(false);
     }
@@ -1345,6 +1370,7 @@ const CalendarTab = ({
         <ProposeDateTimeModal
           visible={showProposeDateTimeModal && entryToReschedule !== null}
           surfaceId={rescheduleSurfaceId}
+          onNativeDismiss={proposeHandoff.onNativeDismiss}
           onClose={() => {
             setShowProposeDateTimeModal(false);
             setEntryToReschedule(null);

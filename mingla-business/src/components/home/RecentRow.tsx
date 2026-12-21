@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { HUB_CARD_COVER_HEIGHT, RECENT_TILE_HEIGHT } from "../../constants/desktopLayout";
 import {
   radius,
   color,
@@ -95,9 +96,16 @@ const isLive = (row: BusinessRecentPointer): boolean => row.status === "live";
 export function RecentRow({
   row,
   onPress,
+  fixedHeight = false,
 }: {
   row: BusinessRecentPointer;
   onPress: () => void;
+  /**
+   * #4969 — the desktop grid draws every tile at one fixed height
+   * (RECENT_TILE_HEIGHT); the phone list stays content-driven (every line is a
+   * single line, so it is constant anyway).
+   */
+  fixedHeight?: boolean;
 }): React.ReactElement {
   const [focused, setFocused] = useState(false);
   const live = isLive(row);
@@ -117,6 +125,7 @@ export function RecentRow({
       accessibilityLabel={`Open ${typeLabel(row)}: ${row.title?.trim() || "Title unavailable"}. ${status}. ${metric !== null ? `${metric.label}${metric.value !== null ? `, ${metric.value}` : ""}. ` : ""}${opened}.`}
       style={({ pressed }) => [
         styles.row,
+        fixedHeight && styles.rowFixed,
         pressed && styles.rowPressed,
         Platform.OS === "web" && focused && styles.rowFocused,
       ]}
@@ -128,8 +137,8 @@ export function RecentRow({
         mediaType={row.coverType ?? null}
         radius={12}
         label=""
-        height={56}
-        width={56}
+        height={HUB_CARD_COVER_HEIGHT}
+        width={76}
       />
       <View style={styles.rowText}>
         <View style={styles.metaRow}>
@@ -138,9 +147,9 @@ export function RecentRow({
           ) : row.status === "draft" || row.localDraft ? (
             <Pill variant="draft">Draft</Pill>
           ) : null}
-          <Text style={styles.type}>{typeLabel(row)}</Text>
+          <Text style={styles.type} numberOfLines={1}>{typeLabel(row)}</Text>
         </View>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
           {row.title?.trim() || "--"}
         </Text>
         {metric !== null ? (
@@ -152,30 +161,35 @@ export function RecentRow({
                   style={[styles.progressFill, { width: `${metric.pct}%` }]}
                 />
               </View>
-              <Text style={styles.progressLabel} testID="recent-metric-label">
+              <Text style={styles.progressLabel} testID="recent-metric-label" numberOfLines={1}>
                 {metric.label}
               </Text>
             </View>
           ) : (
-            <Text style={styles.subText} testID="recent-metric-label">
+            <Text style={styles.subText} testID="recent-metric-label" numberOfLines={1}>
               {metric.label}
             </Text>
           )
         ) : null}
-        <Text style={styles.opened}>{opened}</Text>
+        <View style={styles.lastLine}>
+          <Text style={styles.opened} numberOfLines={1}>{opened}</Text>
+          {metric?.value != null ? (
+            <Text style={styles.value} testID="recent-metric-value" numberOfLines={1}>
+              {metric.value}
+            </Text>
+          ) : null}
+        </View>
       </View>
-      {metric?.value != null ? (
-        <Text style={styles.value} testID="recent-metric-value">
-          {metric.value}
-        </Text>
-      ) : null}
-      <Icon name="chevR" size={18} color={color.text3} />
+      <View style={styles.chevron} pointerEvents="none">
+        <Icon name="chevR" size={16} color={color.text3} />
+      </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
+    position: "relative",
     minHeight: 84,
     flexDirection: "row",
     alignItems: "center",
@@ -186,9 +200,13 @@ const styles = StyleSheet.create({
     borderColor: color.line,
     backgroundColor: color.fill.inset,
   },
+  // #4969 — exactly the shared height, never min: a row of tiles is one height.
+  rowFixed: { height: RECENT_TILE_HEIGHT, minHeight: RECENT_TILE_HEIGHT },
   rowPressed: { opacity: 0.72 },
+  chevron: { position: "absolute", top: space[2], right: space[2] },
   rowFocused: { borderColor: color.lineStrong, borderWidth: 2 },
-  rowText: { flex: 1, minWidth: 0 },
+  // Room for the chevron on the two top lines only (the last line runs to the edge).
+  rowText: { flex: 1, minWidth: 0, justifyContent: "center", paddingRight: 22 },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -235,12 +253,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: color.text2,
   },
+  lastLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[2],
+    marginRight: -22,
+  },
   value: {
+    flexShrink: 0,
     color: color.text1,
-    fontSize: type.body.fontSize,
+    fontSize: 13,
     fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   opened: {
+    flex: 1,
+    minWidth: 0,
     color: color.text2,
     fontSize: type.caption.fontSize,
     lineHeight: type.caption.lineHeight,

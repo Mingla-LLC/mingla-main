@@ -201,6 +201,7 @@
   "peopleInChat_other": "{{count}} orang dalam sembang",
   "attachCamera": "Kamera",
   "attachLibrary": "Foto dan video",
+  "attachLibraryTile": "Foto",
   "attachFile": "Fail",
   "attachSend": "Hantar {{count}}",
   "a11yRemoveAttachment": "Buang",

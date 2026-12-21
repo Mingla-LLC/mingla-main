@@ -41,6 +41,7 @@ import { formatRsvpGoingLabel } from "../../utils/rsvpHubMetrics";
 import { deriveEventPhase, withActiveDateFirst } from "../../utils/eventLifecycle";
 import { useEventOrders } from "../../hooks/useEventOrders";
 
+import { HUB_CARD_COVER_HEIGHT } from "../../constants/desktopLayout";
 import { EventCoverMedia } from "../ui/EventCoverMedia";
 import { Icon } from "../ui/Icon";
 import { Pill } from "../ui/Pill";
@@ -77,7 +78,7 @@ const isLiveEvent = (
 ): e is LiveEvent => kind === "live";
 
 const COVER_W = 76;
-const COVER_H = 92;
+const COVER_H = HUB_CARD_COVER_HEIGHT;
 
 /**
  * #4928 — the ONE rule for which rows the Hub › Events grid can draw. The card

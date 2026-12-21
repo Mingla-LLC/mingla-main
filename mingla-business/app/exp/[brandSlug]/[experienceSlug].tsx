@@ -153,27 +153,39 @@ import {
 } from "@mingla/offering-rendering/priceDecimals";
 import { accentFill, themeFontFace } from "@mingla/offering-rendering/themeAccentStyle";
 import { PublicGlassProvider } from "../../../src/components/offering/PublicGlassProvider";
+import {
+  isOccurrenceBookable,
+  isOfferingEnded,
+  nextOfferingEndDelayMs,
+  offeringAcquisitionState,
+  type OfferingCurrencyFacts,
+} from "@mingla/offering-rendering/offeringCurrency";
 
-function allDatesPast(isos: string[], nowMs: number = Date.now()): boolean {
-  const valid = isos
-    .map((iso) => new Date(iso).getTime())
-    .filter((ms) => Number.isFinite(ms));
-  if (valid.length === 0) return false;
-  return valid.every((ms) => ms < nowMs);
+// #4969 (items 6 + 7) — the ONE ended verdict (I-4969-ONE-ENDED-RULE): the END
+// of the last date, the server's rule, through the shared adapter. A class that
+// has started but not finished is still bookable (checkout sells until end_at).
+function experienceCurrencyFacts(experience: PublicExperience): OfferingCurrencyFacts {
+  return {
+    status: experience.status,
+    isRecurring: experience.whenMode === "recurring",
+    occurrences: experience.dates.map((d) => ({
+      id: d.id,
+      startAt: d.startAt,
+      endAt: d.endAt,
+    })),
+  };
 }
 
-// ORCH-1138 Leg 3 — the bookable occurrences: future dates with remaining > 0
-// (or unlimited). Mirrors the ORCH-1072 deck signal (bookableOccurrences).
+// ORCH-1138 Leg 3 — the bookable occurrences: dates that have not ENDED with
+// remaining > 0 (or unlimited). Mirrors the ORCH-1072 deck signal.
 function bookableDates(
   dates: ReadonlyArray<PublicExperienceDate>,
-  nowMs: number = Date.now(),
+  nowMs: number,
 ): PublicExperienceDate[] {
   return dates.filter((d) => {
-    const ms = new Date(d.startAt).getTime();
-    const future = !Number.isFinite(ms) || ms >= nowMs;
     const hasStock =
       d.ticketsRemaining === null || d.ticketsRemaining > 0;
-    return future && hasStock;
+    return isOccurrenceBookable(d, nowMs) && hasStock;
   });
 }
 
@@ -467,12 +479,17 @@ const ResolvedExperiencePage: React.FC<{
       title: experience.title,
       kind: "experience" as const,
       startsAt: null,
-      when:
-        experience.status === "ended" || experience.status === "cancelled"
-          ? ("past" as const)
-          : ("upcoming" as const),
+      // #4969: past from the shared verdict (dates' END + status).
+      when: ((): "past" | "upcoming" => {
+        const kind = offeringAcquisitionState(
+          experienceCurrencyFacts(experience),
+          Date.now(),
+          "fresh",
+        ).kind;
+        return kind === "ended" || kind === "cancelled" ? "past" : "upcoming";
+      })(),
     }),
-    [experience.id, experience.status, experience.title],
+    [experience],
   );
   const surface = useMemo(() => resolveOfferingSurface(theme), [theme]);
   const followerCountQuery = useBrandFollowerCount(brand.id);
@@ -528,11 +545,41 @@ const ResolvedExperiencePage: React.FC<{
 
   // adaptive reservation state
   const [pickerVisible, setPickerVisible] = useState<boolean>(false);
+  // #4969: END-based through the shared adapter; re-checked when the last
+  // date ends while the page is open.
+  const [endingClockMs, setEndingClockMs] = useState<number>(() => Date.now());
+  const currencyFacts = useMemo(
+    () => experienceCurrencyFacts(experience),
+    [experience],
+  );
+  const isEnded = isOfferingEnded(currencyFacts, endingClockMs, "fresh");
+  // #4969 (P3-1): the dates the page may offer are the ones that have not
+  // ENDED (isOccurrenceBookable, the same verdict as Explorer and the server),
+  // so an open-daily experience never lists a past day as a tappable date.
+  // Every reader below (date strip, inline picker, Reserve sheet, website
+  // prefill, straight-to-cart) takes this list, never experience.dates.
+  const currentDates = useMemo(
+    () => experience.dates.filter((d) => isOccurrenceBookable(d, endingClockMs)),
+    [experience.dates, endingClockMs],
+  );
+  // Each date as its own facts, so the clock ticks at the END of every date
+  // shown (a day drops off the strip the moment it ends), not only the last.
+  const dateEndFacts = useMemo<OfferingCurrencyFacts[]>(
+    () => experience.dates.map((d) => ({ occurrences: [{ id: d.id, startAt: d.startAt, endAt: d.endAt }] })),
+    [experience.dates],
+  );
+  useEffect(() => {
+    if (isEnded) return;
+    const delay = nextOfferingEndDelayMs(dateEndFacts, Date.now());
+    if (delay === null) return;
+    const timer = setTimeout(() => setEndingClockMs(Date.now()), delay + 50);
+    return () => clearTimeout(timer);
+  }, [dateEndFacts, isEnded, endingClockMs]);
   // #4453 milestone 5 — a website link naming a date (and slot) opens the
   // picker ONCE with that occurrence chosen, so the hand-off lands pre-filled.
   const sitePrefillDate = useMemo(
-    () => matchExperienceDate(experience.dates, sitePrefill, experience.timezone),
-    [experience.dates, experience.timezone, sitePrefill],
+    () => matchExperienceDate(currentDates, sitePrefill, experience.timezone),
+    [currentDates, experience.timezone, sitePrefill],
   );
   const sitePrefillOpened = useRef(false);
   useEffect(() => {
@@ -540,9 +587,6 @@ const ResolvedExperiencePage: React.FC<{
     sitePrefillOpened.current = true;
     setPickerVisible(true);
   }, [sitePrefillDate]);
-
-  const dateIsos = experience.dates.map((d) => d.startAt);
-  const isEnded = allDatesPast(dateIsos);
   const ticket = experience.ticket;
   const isSoldOut =
     ticket !== null &&
@@ -553,8 +597,8 @@ const ResolvedExperiencePage: React.FC<{
 
   const openDaily = isOpenDaily(experience);
   const bookable = useMemo(
-    () => bookableDates(experience.dates),
-    [experience.dates],
+    () => bookableDates(currentDates, endingClockMs),
+    [currentDates, endingClockMs],
   );
   // The picker opens when there's >1 bookable occurrence OR it's open-daily;
   // exactly 1 / 0 → straight to cart (auto-select the single occurrence).
@@ -693,7 +737,7 @@ const ResolvedExperiencePage: React.FC<{
   // the sheet: useExperienceReserveState). The glass bar reads its selection.
   const inlineReserve = useExperienceReserveState({
     mode: reserveMode,
-    dates: experience.dates,
+    dates: currentDates,
     timezone: experience.timezone,
     eventRemaining: ticket?.ticketsRemaining ?? null,
     unitAllInCents: expDisplayCents,
@@ -1035,7 +1079,7 @@ const ResolvedExperiencePage: React.FC<{
       <ExperienceInlinePicker
         state={inlineReserve}
         mode={reserveMode}
-        dates={experience.dates}
+        dates={currentDates}
         timezone={experience.timezone}
         palette={palette}
         theme={theme}
@@ -1218,7 +1262,7 @@ const ResolvedExperiencePage: React.FC<{
         mode={reserveMode}
         initialDateId={sitePrefillDate?.id ?? null}
         initialParty={sitePrefill.guests}
-        dates={experience.dates}
+        dates={currentDates}
         timezone={experience.timezone}
         palette={palette}
         fontFamily={boldFamily}

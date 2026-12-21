@@ -13,6 +13,7 @@
       "@mingla/brand-rendering": ["../packages/brand-rendering"],
       "@mingla/brand-rendering/*": ["../packages/brand-rendering/*"],
       "expo-video": ["./node_modules/expo-video"],
+      "expo-image": ["./node_modules/expo-image"],
       "@mingla/offering-rendering": ["../packages/offering-rendering"],
       "@mingla/offering-rendering/*": ["../packages/offering-rendering/*"],
       "@mingla/theme-animations": ["../packages/theme-animations"],

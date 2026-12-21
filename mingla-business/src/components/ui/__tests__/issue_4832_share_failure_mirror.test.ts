@@ -48,6 +48,14 @@ Deno.test("#4832 Host stops waiting at 8 s and offers the link-only fallback onl
   const host = await read("mingla-business/src/components/ui/ShareModalContent.tsx");
   assert(/const SHARE_PREPARE_TIMEOUT_MS = 8000;/.test(host), "8 s prepare timeout");
   assert(/reject\(Object\.assign\(new Error\('share_create_failed:timeout'\), \{ reason: 'timeout' \}\)\), SHARE_PREPARE_TIMEOUT_MS\)/.test(host), "the timer rejects as timeout");
-  assert(/const LINK_FALLBACK_FAILURES = new Set<ShareFailureReason>\(\['unavailable', 'unknown'\]\);/.test(host), "fallback only for unavailable/unknown");
-  assert(/if \(LINK_FALLBACK_FAILURES\.has\(reason\)\) \{/.test(host), "the fallback reads that set");
+  // [TEST-MOD-APPROVED #4969] spec item 5 (instant Copy, approved): the sheet opens on the
+  // full link and keeps it for every failure the person cannot change (outage, unknown,
+  // timeout, offline: "Couldn't make a short link. Sharing the full link."). The old
+  // LINK_FALLBACK_FAILURES set (unavailable/unknown only) is gone. What #4832 protects still
+  // holds and is asserted here: a server REFUSAL (invalid, rate limited, not public, signed
+  // out) never offers a link, and nothing else does either.
+  assert(/const FULL_LINK_FAILURES = new Set<ShareFailureReason>\(\['unavailable', 'unknown', 'timeout', 'network'\]\);/.test(host), "the full link stays only for causes outside the person's control");
+  assert(/const refused = failure !== null && !FULL_LINK_FAILURES\.has\(failure\);/.test(host), "the full-link rule reads that set");
+  assert(/: refused \? null : fullLink;/.test(host), "a refusal shares nothing");
+  assert(!/LINK_FALLBACK_FAILURES/.test(host), "one rule, not two");
 });

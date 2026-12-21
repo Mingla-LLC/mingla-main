@@ -222,6 +222,7 @@
   "peopleInChat_other": "{{count}} человека в чате",
   "attachCamera": "Камера",
   "attachLibrary": "Фото и видео",
+  "attachLibraryTile": "Фото",
   "attachFile": "Файл",
   "attachSend": "Отправить {{count}}",
   "a11yRemoveAttachment": "Убрать",

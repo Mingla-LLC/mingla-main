@@ -166,10 +166,11 @@ describe("thread wiring (Manage and refresh)", () => {
 
   test("a hand-off closes the sheet with a toast and refreshes the queue and the thread; a failure keeps it open", () => {
     const start = src.indexOf("const handSettled = useCallback(");
-    const body = src.slice(start, src.indexOf("}, [t, queryClient, refresh]);", start));
+    const body = src.slice(start, src.indexOf("}, [t, queryClient, refresh, hand.closeThen]);", start));
     expect(body).toContain('t("chat.hand_done", { name: result.name })');
     expect(body).toContain('t("chat.hand_held", { name: result.holderName })');
-    expect(body.match(/setHandOpen\(false\)/g)).toHaveLength(2);
+    // [TEST-MOD-APPROVED #4969] the sheet closes through the hand-off helper and the result alert waits for it to be gone.
+    expect(body.match(/hand\.closeThen\(\(\) => showAlert\(/g)).toHaveLength(2);
     expect(body).toContain("queryClient.invalidateQueries({ queryKey: supportQueueKeys.all })");
     expect(body).toContain("void refresh();");
     expect(body).toContain('fallback: t("chat.hand_failed")');

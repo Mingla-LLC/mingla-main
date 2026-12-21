@@ -129,6 +129,7 @@ module.exports = {
     "issue_3281_by_date_quantities\\.implementor\\.test\\.ts$", // DENO test — deno2-discovered suite; never jest
     "issue_4508_rsvp_guest_display\\.implementor\\.test\\.ts$", // DENO test — deno2-discovered suite; never jest
     "issue_4832_share_failure_mirror\\.test\\.ts$", // DENO test — deno2-discovered suite; never jest
+    "issue_4969_maps_ask_then_open\\.implementor\\.test\\.ts$", // DENO test — deno2-discovered suite (#4969); never jest
     "issue_4508_host_guest_checkin\\.implementor\\.test\\.ts$", // DENO test — deno2-discovered suite; never jest
     "issue_2321_business_retained_copy\\.tester\\.adversarial\\.test\\.ts$", // DENO test — runs in ci-batch:issue-2321-account-deletion-tests (the batched suite that replaced the retired wrapper at #2439 Phase 3C cutover), never jest
     "issue_3660_delete_blocked_panel\\.tester\\.adversarial\\.test\\.ts$", // DENO test — runs in the Stripe Deno lane of the Supabase migrations workflow (the #2321 batch suite for the same route is sealed), never jest
@@ -466,6 +467,11 @@ module.exports = {
     // ESM build cannot run under node. A manual mock that renders a `BlurView`
     // host element; a suite's own jest.mock("expo-blur") still wins.
     "^expo-blur$": "<rootDir>/__manual_mocks__/expo-blur.js",
+    // #4969 — chat pictures, GIFs and file previews (here and in
+    // packages/offering-rendering) draw through expo-image, whose ESM build
+    // cannot run under node. A manual mock that renders an `Image` host
+    // element; a suite's own jest.mock("expo-image") still wins.
+    "^expo-image$": "<rootDir>/__manual_mocks__/expo-image.js",
     // #4420 — every Sheet / Modal / ConfirmDialog window now mounts the
     // non-modal ToastHost, which wraps its layer in GestureHandlerRootView, so
     // any suite rendering one loads react-native-gesture-handler. Its package

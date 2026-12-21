@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "packages/offering-rendering/__tests__/issue_4969_pdf_preview.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4969-pdf-preview",
+  "profile": "deno-2-unit"
+}

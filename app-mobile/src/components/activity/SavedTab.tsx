@@ -81,6 +81,7 @@ import {
   getEntranceStaggerDelayMs,
 } from "./savedTabEntrance";
 import { useFeatureGate } from "../../hooks/useFeatureGate";
+import { useCloseThen } from "../../hooks/useCloseThen";
 import { CustomPaywallScreen } from "../CustomPaywallScreen";
 import type { GatedFeature } from "../../hooks/useFeatureGate";
 import { useKeyboard } from "../../hooks/useKeyboard";
@@ -401,6 +402,7 @@ const SavedTab = ({
   const [showProposeDateTimeModal, setShowProposeDateTimeModal] =
     useState(false);
   const [cardToSchedule, setCardToSchedule] = useState<SavedCard | null>(null);
+  const proposeHandoff = useCloseThen();
   // Issue #4265: the ONE owner of Saved search + filter state.
   const [filters, setFilters] = useState<SavedFilterState>(DEFAULT_SAVED_FILTERS);
   const [showFiltersSheet, setShowFiltersSheet] = useState(false);
@@ -762,8 +764,10 @@ const SavedTab = ({
     date: Date,
     dateOption: "now" | "today" | "weekend" | "custom"
   ) => {
-    setShowProposeDateTimeModal(false);
-
+    // #4969: every alert / follow-up below opens from the picker sheet's own dismissal.
+    proposeHandoff.closeThen(
+      () => setShowProposeDateTimeModal(false),
+      () => {
     // Check if this is a curated card with stops
     const isCurated = cardToSchedule
       && Array.isArray((cardToSchedule as any).stops)
@@ -833,6 +837,9 @@ const SavedTab = ({
       }
       proceedWithScheduling(date);
     }
+  
+      },
+    );
   };
 
   const proceedWithScheduling = async (scheduledDateTime: Date) => {
@@ -1663,6 +1670,7 @@ const SavedTab = ({
       <ProposeDateTimeModal
         visible={showProposeDateTimeModal}
         onClose={handleCloseProposeDateTimeModal}
+        onNativeDismiss={proposeHandoff.onNativeDismiss}
         card={cardToSchedule}
         currentScheduledDate={cardToSchedule?.dateAdded}
         onProposeDateTime={handleProposeDateTime}
