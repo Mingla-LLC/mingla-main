@@ -100,7 +100,7 @@ const cells = (html, marker) => {
 describe("#4912 ER-1 route, menu and access", () => {
   it("is in the Explorer app menu right after Place pool, with its own registered icon", () => {
     const group = NAV_GROUPS.find((g) => g.label === "Explorer app");
-    assert.deepEqual(group.items.map((i) => i.id), ["placepool", "explorer-report"]);
+    assert.deepEqual(group.items.map((i) => i.id), ["placepool", "explorer-report", "explorer-save-nudge"]); // [TEST-MOD #4912] bundle C: + New explorer nudge
     const item = group.items[1];
     assert.equal(item.label, "City and event report");
     assert.equal(item.icon, "ChartColumn");

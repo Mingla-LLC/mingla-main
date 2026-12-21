@@ -8291,6 +8291,18 @@
         "mingla-admin/src/services/explorerReportService.js",
         "supabase/migrations/20290310004912_issue_4912_city_event_report.sql"
       ]
+    },
+    {
+      "capability_key": "account-explorer-onboarding",
+      "paths": [
+        "mingla-admin/src/lib/explorerSaveNudgeModel.js",
+        "mingla-admin/src/pages/ExplorerSaveNudgePage.jsx",
+        "mingla-admin/src/services/explorerSaveNudgeService.js",
+        "supabase/functions/explorer-save-nudge/function-policy.json",
+        "supabase/functions/explorer-save-nudge/index.ts",
+        "supabase/functions/explorer-save-nudge/nudge.ts",
+        "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql"
+      ]
     }
   ]
 }
