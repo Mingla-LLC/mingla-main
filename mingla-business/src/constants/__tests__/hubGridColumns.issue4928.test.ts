@@ -30,3 +30,16 @@ describe("hubGridColumns (#4928)", () => {
     expect(DESKTOP_HUB_GRID_COLUMNS).toBe(4);
   });
 });
+
+// #4969: Home "Recently opened" uses the same column rule as the Hub (it used a fixed 25% cell).
+describe("Recent grid (#4969)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require("fs") as typeof import("fs");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const path = require("path") as typeof import("path");
+  it("calls useHubGridColumns, so the min card width and the 4-column cap hold", () => {
+    const home = fs.readFileSync(path.resolve(__dirname, "../../../app/(tabs)/home.tsx"), "utf8");
+    expect(home).toMatch(/useHubGridColumns\(\)/);
+    expect(home).toMatch(/width: recentGrid\.cellWidth/);
+  });
+});

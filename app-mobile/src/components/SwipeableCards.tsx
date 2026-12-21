@@ -242,6 +242,7 @@ import {
   DeckSwipeStage,
   type DeckSwipeStageHandle,
 } from './swipeDeck/DeckSwipeStage';
+import { useCloseThen } from '../hooks/useCloseThen';
 import type { UseDeckSwipeControllerOptions } from './swipeDeck/useDeckSwipeController';
 import {
   appendDeckSessionHistory,
@@ -1225,6 +1226,7 @@ export default function SwipeableCards({
     useState<BusinessEventCard | null>(null);
   const [showNextBatchLoader, setShowNextBatchLoader] = useState(false);
   const [dismissedSheetVisible, setDismissedSheetVisible] = useState(false);
+  const dismissedHandoff = useCloseThen();
   const [reviewIndex, setReviewIndex] = useState(0);
   // ORCH-1064: true ONLY when the expanded card was opened from swipe-history
   // review. Gates the prev/next review chrome so it never appears on a normal
@@ -3087,12 +3089,15 @@ export default function SwipeableCards({
     setReviewIndex(idx >= 0 ? idx : 0);
     setIsReviewMode(true); // ORCH-1064: opened from swipe history — show review chrome
 
-    setDismissedSheetVisible(false);
-    setTimeout(() => {
-      setSelectedCardForExpansion(recommendationToExpanded(card));
-      setIsExpandedModalVisible(true);
-    }, 300);
-  }, [sessionSwipedCards, recommendationToExpanded]);
+    // #4969: the expanded card opens from the history sheet's own dismissal.
+    dismissedHandoff.closeThen(
+      () => setDismissedSheetVisible(false),
+      () => {
+        setSelectedCardForExpansion(recommendationToExpanded(card));
+        setIsExpandedModalVisible(true);
+      },
+    );
+  }, [sessionSwipedCards, recommendationToExpanded, dismissedHandoff]);
 
   // Review navigation: cycle through sessionSwipedCards (reversed = most recent first)
   const reviewCards = useMemo(() => [...sessionSwipedCards].reverse(), [sessionSwipedCards]);
@@ -4377,6 +4382,7 @@ export default function SwipeableCards({
       <DismissedCardsSheet
         visible={dismissedSheetVisible}
         onClose={() => setDismissedSheetVisible(false)}
+        onNativeDismiss={dismissedHandoff.onNativeDismiss}
         dismissedCards={dismissedCards}
         sessionSwipedCards={sessionSwipedCards}
         collabDismissedRows={collabDismissedRows}

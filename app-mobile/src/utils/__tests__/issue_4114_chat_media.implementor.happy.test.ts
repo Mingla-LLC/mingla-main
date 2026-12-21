@@ -133,9 +133,11 @@ Deno.test("W4 view-once state: recipient opens once; sender sees Opened time or 
   eq(viewOnceState({ isMe: true, currentUserId: me, views: [], purged: false }), { role: "sender", status: "not_opened", openedAt: null, openedCount: 0 }, "not opened yet");
 });
 
+// [TEST-MOD-APPROVED #4969] the bucket list now lives in #4969 M2 (zip and audio removed).
 Deno.test("W4 the phone's MIME allowlist equals the bucket's allowed_mime_types", async () => {
-  const sql = await Deno.readTextFile(new URL("../../../../supabase/migrations/20271230034114_issue_4114_chat_media.sql", import.meta.url));
-  const block = sql.slice(sql.indexOf("ARRAY["), sql.indexOf("]::text[]"));
+  const sql = await Deno.readTextFile(new URL("../../../../supabase/migrations/20290310054969_issue_4969_chat_files.sql", import.meta.url));
+  const start = sql.indexOf("SET allowed_mime_types =");
+  const block = sql.slice(start, sql.indexOf("]::text[]", start));
   const fromSql = [...block.matchAll(/'([a-z0-9.+-]+\/[a-z0-9.+-]+)'/g)].map((m) => m[1]).sort();
   eq(fromSql, [...CHAT_ATTACHMENT_MIME_TYPES].sort(), "same list on the phone and the bucket");
 });

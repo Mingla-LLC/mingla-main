@@ -1,9 +1,10 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, Dimensions, Image, Platform, Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, Image, Platform, Pressable, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import type { ShareEntityKind } from '@mingla/sharing';
 import type { BusinessShareFailureReason, PreparedBusinessShare } from '../../services/contentShareAdapter';
 import { copyPublicUrl, sharePublicUrl } from '../../utils/sharePublicUrl';
-import { Sheet } from './Sheet';
+import { canonicalShareFallback } from '../../utils/canonicalShareFallback';
+import { recallPreparedShare, rememberPreparedShare } from './shareSessionCache';
 import { useShareNetworkState } from './useShareNetworkState';
 
 import { color, materials } from "../../constants/designSystem";
@@ -23,6 +24,18 @@ export interface ShareModalProps {
   description?: string;
   contentKind: ShareEntityKind;
   preloadContent?: boolean;
+}
+
+/**
+ * #4969 — the body of the share sheet. The Sheet (the one native window) belongs
+ * to the eager shell in `ShareModal.tsx`, which suspends THIS component inside
+ * itself, so loading this chunk never swaps one window for another.
+ */
+export interface ShareBodyProps extends Omit<ShareModalProps, 'preloadContent'> {
+  /** The shell blocks closing the sheet while a native share is in flight. */
+  onBusyChange?: (busy: boolean) => void;
+  /** The shell grows the sheet while the QR is open: its only height change. */
+  onQrOpenChange?: (open: boolean) => void;
 }
 
 type ShareFailureReason = BusinessShareFailureReason;
@@ -69,16 +82,27 @@ function shareFailureReasonOf(error: unknown): ShareFailureReason {
 
 /** #4832 B3 — the sheet never waits on "Preparing share…" for longer than this. */
 const SHARE_PREPARE_TIMEOUT_MS = 8000;
-/** The link-only fallback is offered only for an outage or an unexplained failure. */
-const LINK_FALLBACK_FAILURES = new Set<ShareFailureReason>(['unavailable', 'unknown']);
 
 function canWebShare(): boolean {
   return Platform.OS !== 'web' || typeof (globalThis as { navigator?: { share?: unknown } }).navigator?.share === 'function';
 }
 
-export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, title, description, contentKind }) => {
+/** A full-link share is honest for these; the rest are refusals (not public, signed out, throttled). */
+const FULL_LINK_FAILURES = new Set<ShareFailureReason>(['unavailable', 'unknown', 'timeout', 'network']);
+
+function displayLink(link: string): string {
+  return link.replace(/^https?:\/\//, '');
+}
+
+function sentenceNoun(kind: ShareEntityKind): string {
+  const noun = SHARE_FAILURE_NOUN[kind];
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
+}
+
+const EMPTY_PREVIEW = { facts: '', kind: '', status: '' };
+
+export const ShareBody: React.FC<ShareBodyProps> = ({ visible, onClose, url, title, description, contentKind, onBusyChange, onQrOpenChange }) => {
   const dark = useColorScheme() === 'dark';
-  const { fontScale } = useWindowDimensions();
   const isOnline = useShareNetworkState();
   const styles = useMemo(() => createStyles(dark), [dark]);
   const generation = useRef(0);
@@ -87,9 +111,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
   const shareFlightRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const dialogRef = useRef<View | null>(null);
-  const [prepared, setPrepared] = useState<PreparedBusinessShare | null>(null);
-  const [fallback, setFallback] = useState<{ title: string; url: string; description?: string } | null>(null);
-  const [previewCopy, setPreviewCopy] = useState({ facts: '', kind: '', status: '' });
+  // #4969 — what this session already prepared for this item shows on the first frame.
+  const [prepared, setPrepared] = useState<PreparedBusinessShare | null>(() => recallPreparedShare(contentKind, url)?.prepared ?? null);
+  const [previewCopy, setPreviewCopy] = useState(() => recallPreparedShare(contentKind, url)?.preview ?? EMPTY_PREVIEW);
   // #2589 — WHY it failed, not just THAT it failed. `null` = no failure.
   const [failure, setFailure] = useState<BusinessShareFailureReason | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,9 +121,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
   const [showQr, setShowQr] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [contentHeight, setContentHeight] = useState(0);
   const onlineRef = useRef(isOnline);
   const [readiness, setReadiness] = useState<'idle' | 'pending' | 'retrying' | 'ready' | 'waiting' | 'transient' | 'terminal' | 'offline'>('idle');
+  // Frame one: the link this screen already has. Copy and Share work at once.
+  const fullLink = useMemo(() => canonicalShareFallback({ title, url, description }), [description, title, url]);
 
   const prepare = useCallback(() => {
     const token = generation.current;
@@ -116,44 +141,42 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
       .finally(() => { if (timer !== null) clearTimeout(timer); })
       .then(async (value) => {
         const { selectCompactPreviewFacts, shareKindLabel, statusLabel } = await import('../../services/contentShareAdapter');
+        const preview = {
+          facts: selectCompactPreviewFacts(value.facts, 2).join(' · '),
+          kind: shareKindLabel(value.facts.kind),
+          status: statusLabel(value.facts.status),
+        };
+        // A prepared share is remembered even if this open was closed meanwhile; only a success is stored.
+        rememberPreparedShare(contentKind, url, { prepared: value, preview, preparedAt: Date.now() });
         if (generation.current === token) {
           setFailure(null);
-          setFallback(null);
           setPrepared(value);
-          setPreviewCopy({
-            facts: selectCompactPreviewFacts(value.facts, 2).join(' · '),
-            kind: shareKindLabel(value.facts.kind),
-            status: statusLabel(value.facts.status),
-          });
+          setPreviewCopy(preview);
           trackBusinessShareEvent('share_link_ready', { kind: contentKind, result_class: 'ready', duration_ms: Date.now() - startedAt });
         }
       })
       .catch((error: unknown) => {
         const reason = shareFailureReasonOf(error);
-        if (generation.current === token) {
-          setFailure(reason);
-          if (LINK_FALLBACK_FAILURES.has(reason)) {
-            void import('../../utils/canonicalShareFallback').then(({ canonicalShareFallback }) => {
-              if (generation.current === token) setFallback(canonicalShareFallback({ title, url, description }));
-            }).catch(() => undefined);
-          } else {
-            setFallback(null);
-          }
-        }
+        if (generation.current === token) setFailure(reason);
         trackBusinessShareEvent('share_failure', { kind: contentKind, failure_type: 'prepare', failure_reason: reason, result_class: 'failed', duration_ms: Date.now() - startedAt });
       });
-  }, [contentKind, description, title, url]);
+  }, [contentKind, url]);
 
   useEffect(() => {
     if (!visible) return;
     generation.current += 1;
-    setPrepared(null); setFallback(null); setPreviewCopy({ facts: '', kind: '', status: '' }); setFailure(null); setBusy(false); setCopied(false); setShowQr(false);
-    setPosterFailed(false); setActionError(null); setContentHeight(0); setReadiness('idle');
+    const cached = recallPreparedShare(contentKind, url);
+    setPrepared(cached?.prepared ?? null); setPreviewCopy(cached?.preview ?? EMPTY_PREVIEW); setFailure(null); setBusy(false); setCopied(false); setShowQr(false);
+    setPosterFailed(false); setActionError(null); setReadiness('idle');
     trackBusinessShareEvent('share_sheet_opened', { kind: contentKind, result: 'committed' });
-    prepare();
-  }, [prepare, visible]);
+    if (cached === null) prepare();
+  }, [contentKind, prepare, url, visible]);
 
-  useEffect(() => { busyRef.current = busy; }, [busy]);
+  useEffect(() => { busyRef.current = busy; onBusyChange?.(busy); }, [busy, onBusyChange]);
+  useEffect(() => {
+    onQrOpenChange?.(showQr);
+    return () => { if (showQr) onQrOpenChange?.(false); };
+  }, [onQrOpenChange, showQr]);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => { posterStartedAt.current = prepared?.media?.posterUrl ? Date.now() : 0; }, [prepared?.media?.posterUrl]);
 
@@ -187,7 +210,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
   useEffect(() => {
     onlineRef.current = isOnline;
     if (!isOnline && prepared?.media && readiness !== 'ready') setReadiness('offline');
-  }, [isOnline, prepared?.media, readiness]);
+    // Back online after an 'offline' verdict: re-check now (verifyReadiness leaves 'offline' at once, so no loop).
+    else if (isOnline && prepared?.media && readiness === 'offline') verifyReadiness(true);
+  }, [isOnline, prepared?.media, readiness, verifyReadiness]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || !visible) return;
@@ -228,8 +253,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
     };
   }, [visible]);
 
+  // The short link when it is ready, else the link the screen already has; nothing
+  // only when the server refused the share outright (not public, signed out, throttled).
+  const refused = failure !== null && !FULL_LINK_FAILURES.has(failure);
+  const shareTarget = prepared
+    ? { title: prepared.title, url: prepared.url, description: prepared.shareMessage }
+    : refused ? null : fullLink;
+
   const share = async (): Promise<void> => {
-    if (!shareTarget || busy || !shareReady) return;
+    if (!shareTarget || busy) return;
     if (shareFlightRef.current) return;
     shareFlightRef.current = true;
     busyRef.current = true;
@@ -247,55 +279,104 @@ export const ShareModal: React.FC<ShareModalProps> = ({ visible, onClose, url, t
   const copy = async (): Promise<void> => {
     if (!shareTarget || busy) return;
     setActionError(null); setBusy(true);
-    try { await copyPublicUrl(shareTarget.url); setCopied(true); AccessibilityInfo.announceForAccessibility('Link copied'); setTimeout(() => setCopied(false), 1200); }
+    try { await copyPublicUrl(shareTarget.url); setCopied(true); AccessibilityInfo.announceForAccessibility('Link copied'); setTimeout(() => setCopied(false), 1600); }
     catch { setActionError("Couldn't copy the link. Please try again."); }
     finally { setBusy(false); }
   };
 
-  const facts = previewCopy.facts;
   const status = previewCopy.status;
-  const shareTarget = prepared
-    ? { title: prepared.title, url: prepared.url, description: prepared.shareMessage }
-    : fallback;
-  const shareReady = Boolean(shareTarget && (fallback || prepared?.media === null || readiness === 'ready'));
-  const readinessCopy = readiness === 'pending' ? 'Preparing preview…' : readiness === 'retrying' ? 'Checking preview…'
+  const metaLine = `${previewCopy.kind || sentenceNoun(contentKind)}${status ? ` · ${status}` : ''}`;
+  const posterShown = Boolean(prepared?.media?.posterUrl) && !posterFailed && (Platform.OS !== 'web' || readiness === 'ready' || prepared?.media === null);
+  const readinessCopy = readiness === 'pending' ? 'Checking the preview…' : readiness === 'retrying' ? 'Checking the preview…'
     : readiness === 'waiting' ? 'Preview is still preparing.'
     : readiness === 'offline' ? 'Connect to finish preparing the preview.' : readiness === 'terminal' ? 'This share is no longer available.'
     : readiness === 'transient' ? "Couldn't prepare the preview." : '';
-  const shareHeading = shareTarget && fontScale < 1.4 ? `Share ${shareTarget.title}` : 'Share';
-  const panelBackground = dark ? materials.sheet.solidFill : color.paper;
-  const fittedHeight = contentHeight > 0
-    ? Math.min(contentHeight + 40, Dimensions.get('window').height * 0.9)
-    : 0.55;
-  return <Sheet visible={visible} onClose={busy ? () => undefined : onClose} snapPoint={fittedHeight} panelBackground={panelBackground}>
-    <View ref={dialogRef} role={Platform.OS === 'web' ? 'dialog' : undefined} aria-modal={Platform.OS === 'web' ? true : undefined} accessibilityViewIsModal style={styles.container} accessibilityLabel={`Share ${title}`} onLayout={(event) => setContentHeight(Math.ceil(event.nativeEvent.layout.height))}>
-      <View style={styles.header}><Text numberOfLines={1} ellipsizeMode="tail" style={styles.heading}>{shareHeading}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close share" onPress={onClose} disabled={busy} style={styles.closeTarget}><Text style={styles.close}>×</Text></Pressable></View>
-      <View style={styles.summary}>
-        {!prepared && failure === null ? <View accessibilityLabel="Preparing cover" style={styles.posterSkeleton} /> : prepared?.media?.posterUrl && !posterFailed ? <View style={styles.posterWrap}><Image source={{ uri: prepared.media.posterUrl }} style={styles.poster} onLoad={() => trackBusinessShareEvent('share_poster_result', { kind: contentKind, result_class: 'ready', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) })} onError={() => { setPosterFailed(true); trackBusinessShareEvent('share_poster_result', { kind: contentKind, result_class: 'failed', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) }); }} />{prepared.media.kind === 'gif' || prepared.media.kind === 'video' ? <View style={styles.tag}><Text style={styles.tagText}>{prepared.media.kind === 'gif' ? 'GIF' : 'Video'}</Text></View> : null}</View> : <View accessibilityLabel="No cover" style={styles.noCover}><Text style={styles.noCoverText}>{previewCopy.kind.slice(0, 1) || title.slice(0, 1) || 'M'}</Text></View>}
-        <View style={styles.copy}><Text numberOfLines={1} style={styles.meta}>{prepared ? `${previewCopy.kind}${status ? ` · ${status}` : ''}` : fallback ? 'Link ready' : 'Preparing'}</Text><Text numberOfLines={2} style={styles.title}>{shareTarget?.title ?? 'Preparing share…'}</Text>{facts ? <Text numberOfLines={2} style={styles.facts}>{facts}</Text> : null}</View>
-      </View>
-      {failure !== null ? <View style={styles.errorRow} accessibilityLiveRegion="polite"><Text style={styles.error}>{fallback ? 'Preview unavailable. You can still share this link.' : shareFailureCopy(failure, contentKind)}</Text>{RETRYABLE_SHARE_FAILURES.has(failure) ? <Pressable accessibilityRole="button" onPress={prepare}><Text style={styles.retry}>Retry preview</Text></Pressable> : null}</View> : null}
-      {fontScale < 1.4 ? <Text style={styles.section}>Share elsewhere</Text> : null}
-      <View style={styles.actions}>
-        {canWebShare() ? <Pressable accessibilityRole="button" accessibilityLabel="Share elsewhere" accessibilityHint={!shareReady && prepared?.media ? 'Preview is preparing. Copy link is available.' : undefined} disabled={!shareReady || busy} onPress={() => void share()} style={[styles.shareButton, (!shareReady || busy) && styles.disabled]}>{busy ? <ActivityIndicator color={dark ? color.text1 : color.ink} /> : <Text style={styles.buttonText}>Share</Text>}</Pressable> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={copied ? 'Link copied' : 'Copy link'} disabled={!shareTarget || busy} onPress={() => void copy()} style={[styles.iconButton, (!shareTarget || busy) && styles.disabled]}><Text style={styles.buttonText}>{copied ? '✓' : '⧉'}</Text></Pressable>
-        {Platform.OS === 'web' ? <Pressable accessibilityRole="button" accessibilityLabel={showQr ? 'Hide QR' : 'Show QR'} disabled={!shareTarget} onPress={() => setShowQr((value) => !value)} style={[styles.iconButton, !shareTarget && styles.disabled]}><Text style={styles.buttonText}>QR</Text></Pressable> : null}
-      </View>
-      {prepared?.media && readiness !== 'ready' && readiness !== 'idle' ? <View style={styles.readinessRow} accessibilityLiveRegion="polite"><View style={styles.readinessStatus}>{readiness === 'pending' || readiness === 'retrying' ? <ActivityIndicator size="small" color={color.accentText} /> : null}<Text style={[styles.readinessText, (readiness === 'terminal' || readiness === 'transient') && styles.readinessError]}>{readinessCopy}</Text></View>{readiness === 'offline' || readiness === 'waiting' || readiness === 'terminal' || readiness === 'transient' ? <Pressable accessibilityRole="button" accessibilityLabel={readiness === 'terminal' ? 'Prepare again' : 'Retry preview'} disabled={readiness === 'offline' && !isOnline} onPress={() => { if (readiness === 'terminal') { setPrepared(null); prepare(); } else verifyReadiness(true); }} style={styles.readinessRetry}><Text style={styles.retry}>{readiness === 'terminal' ? 'Prepare again' : 'Retry'}</Text></Pressable> : null}</View> : null}
-      {actionError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{actionError}</Text> : null}
-      {Platform.OS === 'web' && showQr && shareTarget ? <View style={styles.qr}><Suspense fallback={<ActivityIndicator />}><QRCode value={shareTarget.url} size={160} /></Suspense><Text style={styles.qrLabel}>Scan to open</Text></View> : null}
+  // One reserved status line: nothing below ever adds a row, so the sheet never changes height.
+  let statusText = '';
+  let statusBusy = false;
+  let statusError = false;
+  let statusRetry: (() => void) | null = null;
+  let statusRetryLabel = 'Retry';
+  if (actionError) { statusText = actionError; statusError = true; }
+  else if (failure !== null) {
+    statusError = refused;
+    statusText = refused ? shareFailureCopy(failure, contentKind) : "Couldn't make a short link. Sharing the full link.";
+    if (RETRYABLE_SHARE_FAILURES.has(failure)) { statusRetry = () => { setFailure(null); prepare(); }; statusRetryLabel = 'Try again'; }
+  }
+  else if (!prepared && !isOnline) statusText = 'Offline: sharing the full link';
+  else if (!prepared) { statusText = 'Making a short link…'; statusBusy = true; }
+  else if (prepared.media && readiness !== 'ready' && readiness !== 'idle') {
+    statusText = readinessCopy;
+    statusBusy = readiness === 'pending' || readiness === 'retrying';
+    statusError = readiness === 'terminal' || readiness === 'transient';
+    if (readiness === 'offline' && isOnline) statusRetry = () => verifyReadiness(true);
+    else if (readiness === 'waiting' || readiness === 'transient') statusRetry = () => verifyReadiness(true);
+    else if (readiness === 'terminal') { statusRetry = () => { setPrepared(null); prepare(); }; statusRetryLabel = 'Prepare again'; }
+  }
+  else statusText = 'Short link ready';
+
+  const actionsOff = !shareTarget || busy;
+  return <View ref={dialogRef} role={Platform.OS === 'web' ? 'dialog' : undefined} aria-modal={Platform.OS === 'web' ? true : undefined} accessibilityViewIsModal style={styles.container} accessibilityLabel={`Share ${title}`}>
+    <View style={styles.header}>
+      {posterShown && prepared?.media?.posterUrl
+        ? <Image source={{ uri: prepared.media.posterUrl }} style={styles.poster} onLoad={() => trackBusinessShareEvent('share_poster_result', { kind: contentKind, result_class: 'ready', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) })} onError={() => { setPosterFailed(true); trackBusinessShareEvent('share_poster_result', { kind: contentKind, result_class: 'failed', duration_ms: Math.max(0, Date.now() - posterStartedAt.current) }); }} />
+        : !prepared && failure === null ? <View accessibilityLabel="Preparing cover" style={styles.posterSkeleton} />
+        : <View accessibilityLabel="No cover" style={styles.noCover}><Text style={styles.noCoverText}>{(previewCopy.kind || title).slice(0, 1) || 'M'}</Text></View>}
+      <View style={styles.headCopy}><Text numberOfLines={1} ellipsizeMode="tail" style={styles.title}>{title}</Text><Text numberOfLines={1} style={styles.meta}>{metaLine}</Text></View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close share" onPress={onClose} disabled={busy} style={styles.closeTarget}><Text style={styles.close}>×</Text></Pressable>
     </View>
-  </Sheet>;
+    <View style={styles.linkRow}>
+      <Text numberOfLines={1} ellipsizeMode="middle" style={styles.link} accessibilityLabel={`Event link, ${shareTarget ? displayLink(shareTarget.url) : 'not available'}`}>{shareTarget ? displayLink(shareTarget.url) : 'No link to share'}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={copied ? 'Link copied' : 'Copy link'} disabled={actionsOff} onPress={() => void copy()} style={[styles.copyButton, actionsOff && styles.disabled]}><Text style={styles.copyText}>{copied ? 'Copied ✓' : 'Copy'}</Text></Pressable>
+    </View>
+    <View style={styles.actions}>
+      {canWebShare() ? <Pressable accessibilityRole="button" accessibilityLabel="Share elsewhere" disabled={actionsOff} onPress={() => void share()} style={[styles.shareButton, actionsOff && styles.disabled]}>{busy ? <ActivityIndicator color={color.ink} /> : <Text style={styles.shareText}>Share</Text>}</Pressable> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={showQr ? 'Hide QR' : 'Show QR'} accessibilityState={{ expanded: showQr }} disabled={!shareTarget} onPress={() => setShowQr((value) => !value)} style={[styles.qrButton, !shareTarget && styles.disabled]}><Text style={styles.qrText}>{showQr ? 'Hide QR' : 'Show QR'}</Text></Pressable>
+    </View>
+    <View style={styles.status} accessibilityLiveRegion="polite">
+      {statusBusy ? <ActivityIndicator size="small" color={color.accentText} /> : null}
+      <Text numberOfLines={1} style={[styles.statusText, statusError && styles.statusError]}>{statusText}</Text>
+      {statusRetry ? <Pressable accessibilityRole="button" accessibilityLabel={statusRetryLabel} onPress={statusRetry} style={styles.statusRetry}><Text style={styles.retry}>{statusRetryLabel}</Text></Pressable> : null}
+    </View>
+    {showQr && shareTarget ? <View style={styles.qr} accessibilityLabel={`QR code for ${title}`}><Suspense fallback={<ActivityIndicator />}><QRCode value={shareTarget.url} size={180} /></Suspense></View> : null}
+  </View>;
 };
 
 const createStyles = (dark: boolean) => {
-  const surface = dark ? color.card : color.paperEnd;
+  const surface = dark ? materials.control.solidFill : color.paperEnd;
   const border = dark ? color.lineStrong : color.lineOnPaper;
   const primary = dark ? color.text1 : color.ink;
   const secondary = dark ? color.text2 : color.onPaper.text2;
+  const tertiary = dark ? color.text3 : color.onPaper.text2;
   const error = dark ? color.errorText : color.onPaper.danger;
   const retry = dark ? color.accentText : color.onPaper.accent;
   return StyleSheet.create({
-    container:{width:'100%',maxWidth:480,alignSelf:'center',paddingHorizontal:16,paddingBottom:20,gap:20},header:{minHeight:60,alignItems:'center',justifyContent:'center',paddingHorizontal:60,position:'relative'},heading:{width:'100%',fontSize:18,lineHeight:28,fontWeight:'700',color:primary,textAlign:'center'},closeTarget:{position:'absolute',right:-13,width:44,height:44,alignItems:'center',justifyContent:'center'},close:{fontSize:30,color:primary},summary:{minHeight:92,borderRadius:16,borderWidth:1,borderColor:border,backgroundColor:surface,padding:10,flexDirection:'row',alignItems:'center',gap:12},posterWrap:{width:64,height:72,position:'relative'},poster:{width:64,height:72,borderRadius:12},posterSkeleton:{width:64,height:72,borderRadius:12,backgroundColor:dark?color.card3:color.paperEnd},noCover:{width:64,height:72,borderRadius:12,backgroundColor:color.canvas,alignItems:'center',justifyContent:'center'},noCoverText:{fontSize:28,fontWeight:'800',color:color.text1},tag:{position:'absolute',right:4,bottom:4,backgroundColor:color.canvas,borderRadius:6,paddingHorizontal:5,paddingVertical:2},tagText:{fontSize:9,fontWeight:'700',color:color.textStrong},copy:{flex:1},meta:{fontSize:12,lineHeight:16,fontWeight:'700',color:secondary},title:{fontSize:17,lineHeight:22,fontWeight:'700',color:primary,marginTop:2},facts:{fontSize:13,lineHeight:18,color:secondary,marginTop:3},section:{fontSize:16,lineHeight:24,fontWeight:'600',color:primary},actions:{height:52,flexDirection:'row',gap:8},shareButton:{flex:1,height:52,borderRadius:16,borderWidth:1,borderColor:border,backgroundColor:surface,alignItems:'center',justifyContent:'center'},iconButton:{width:52,height:52,borderRadius:16,borderWidth:1,borderColor:border,backgroundColor:surface,alignItems:'center',justifyContent:'center'},buttonText:{fontSize:16,fontWeight:'700',color:primary},disabled:{opacity:.45},readinessRow:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},readinessStatus:{flex:1,flexDirection:'row',alignItems:'center',gap:8},readinessText:{flex:1,fontSize:13,lineHeight:18,fontWeight:'500',color:secondary},readinessError:{color:error},readinessRetry:{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},errorRow:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},error:{color:error},retry:{color:retry,fontWeight:'700'},qr:{alignItems:'center',gap:8,padding:12,backgroundColor:color.paper,borderRadius:16},qrLabel:{fontSize:13,color:color.ink},
+    container: { width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 20, gap: 12 },
+    header: { height: 64, flexDirection: 'row', alignItems: 'center', gap: 12 },
+    poster: { width: 40, height: 48, borderRadius: 8 },
+    posterSkeleton: { width: 40, height: 48, borderRadius: 8, backgroundColor: dark ? color.card3 : color.paperEnd },
+    noCover: { width: 40, height: 48, borderRadius: 8, backgroundColor: color.canvas, alignItems: 'center', justifyContent: 'center' },
+    noCoverText: { fontSize: 18, fontWeight: '800', color: color.text1 },
+    headCopy: { flex: 1, justifyContent: 'center' },
+    title: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: primary },
+    meta: { fontSize: 13, lineHeight: 18, color: tertiary },
+    closeTarget: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: -8 },
+    close: { fontSize: 30, color: primary },
+    linkRow: { height: 48, borderRadius: 14, borderWidth: 1, borderColor: border, backgroundColor: surface, flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 6, gap: 8 },
+    link: { flex: 1, fontSize: 15, lineHeight: 20, color: secondary },
+    copyButton: { minWidth: 84, height: 36, borderRadius: 10, backgroundColor: dark ? color.paper : color.ink, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+    copyText: { fontSize: 14, fontWeight: '700', color: dark ? color.ink : color.paper },
+    actions: { height: 48, flexDirection: 'row', gap: 8 },
+    shareButton: { flex: 1, height: 48, borderRadius: 14, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
+    shareText: { fontSize: 16, fontWeight: '700', color: color.ink },
+    qrButton: { flex: 1, height: 48, borderRadius: 14, borderWidth: 1, borderColor: border, backgroundColor: surface, alignItems: 'center', justifyContent: 'center' },
+    qrText: { fontSize: 16, fontWeight: '600', color: primary },
+    disabled: { opacity: 0.45 },
+    status: { height: 20, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    statusText: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: tertiary },
+    statusError: { color: error },
+    statusRetry: { minHeight: 20, justifyContent: 'center' },
+    retry: { fontSize: 13, color: retry, fontWeight: '700' },
+    qr: { alignSelf: 'center', alignItems: 'center', padding: 12, backgroundColor: color.paper, borderRadius: 16 },
   });
 };

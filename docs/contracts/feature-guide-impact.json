@@ -8291,6 +8291,119 @@
         "mingla-admin/src/services/explorerReportService.js",
         "supabase/migrations/20290310004912_issue_4912_city_event_report.sql"
       ]
+    },
+    {
+      "capability_key": "social-chat",
+      "paths": [
+        "app-mobile/src/components/ReportUserModal.tsx",
+        "app-mobile/src/components/brandEnquiry/EnquiryThreadScreen.tsx",
+        "app-mobile/src/components/chat/chatMediaPalette.ts",
+        "app-mobile/src/components/chat/gifStepHeight.ts",
+        "app-mobile/src/components/chat/giphyKey.ts",
+        "app-mobile/src/components/connections/NewMessageSheet.tsx",
+        "app-mobile/src/hooks/useCloseThen.ts",
+        "app-mobile/src/services/chatFileActions.ts",
+        "app-mobile/src/services/chatMediaUploadService.ts",
+        "app-mobile/src/utils/chatMedia.ts",
+        "mingla-business/public/static/pdfjs/6.5.438/LICENSE",
+        "mingla-business/public/static/pdfjs/6.5.438/pdf.min.mjs",
+        "mingla-business/public/static/pdfjs/6.5.438/pdf.worker.min.mjs",
+        "packages/offering-rendering/chatFiles.ts",
+        "packages/offering-rendering/chatFiles/FileMessageCard.tsx",
+        "packages/offering-rendering/chatFiles/PdfPreviewHost.tsx",
+        "packages/offering-rendering/chatFiles/pdfPreview.ts",
+        "packages/offering-rendering/chatFiles/pdfjsAsset.ts",
+        "packages/offering-rendering/chatFiles/pdfjsLoader.ts",
+        "packages/offering-rendering/gif/GifMessage.tsx",
+        "packages/offering-rendering/gif/GifPickerPanel.tsx",
+        "packages/offering-rendering/gif/chatMediaPalette.ts",
+        "packages/offering-rendering/gif/gifRef.ts",
+        "packages/offering-rendering/gif/giphyClient.ts",
+        "supabase/functions/chat-file-verify/function-policy.json",
+        "supabase/functions/chat-file-verify/index.ts",
+        "supabase/functions/chat-file-verify/verify.ts",
+        "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
+        "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
+        "packages/offering-rendering/chatFiles/cardFacts.ts",
+        "packages/offering-rendering/chatFiles/pdfjsDeviceLoader.native.ts",
+        "packages/offering-rendering/chatFiles/pdfjsDeviceLoader.ts",
+        "packages/offering-rendering/gif/chatMediaChunk.ts",
+        "packages/offering-rendering/gif/lazyChatMedia.tsx"
+      ]
+    },
+    {
+      "capability_key": "events-group-chat",
+      "paths": [
+        "mingla-business/__manual_mocks__/expo-image.js",
+        "mingla-business/src/components/groupChat/guestChatMediaPalette.ts",
+        "mingla-business/src/services/guestChatFileActions.ts",
+        "mingla-business/src/utils/groupChatMedia.ts"
+      ]
+    },
+    {
+      "capability_key": "events-create",
+      "paths": [
+        "mingla-business/src/services/giphyEventCoverService.ts"
+      ]
+    },
+    {
+      "capability_key": "social-share",
+      "paths": [
+        "mingla-business/src/components/ui/ShareModal.tsx",
+        "mingla-business/src/components/ui/shareSessionCache.ts",
+        "mingla-business/src/components/ui/shareSheetLayout.ts",
+        "mingla-business/src/components/ui/useShareNetworkState.native.ts",
+        "mingla-business/src/components/ui/useSheetHandoff.ts"
+      ]
+    },
+    {
+      "capability_key": "events-door-sales",
+      "paths": [
+        "mingla-business/src/components/ui/OnIntentLazySheet.web.tsx"
+      ]
+    },
+    {
+      "capability_key": "help-support",
+      "paths": [
+        "mingla-business/src/components/support/SupportHandOffSheet.tsx"
+      ]
+    },
+    {
+      "capability_key": "discover-place-details",
+      "paths": [
+        "app-mobile/src/hooks/useOpenInMaps.ts",
+        "mingla-business/src/hooks/useOpenInMaps.ts",
+        "packages/offering-rendering/mapsChooserPlan.ts"
+      ]
+    },
+    {
+      "capability_key": "checkout-trips-experiences",
+      "paths": [
+        "app-mobile/src/screens/Experience/ExperienceEndedBar.tsx",
+        "app-mobile/src/screens/Experience/findSimilarExperiences.ts",
+        "app-mobile/src/screens/Experience/similarExperienceFilters.ts",
+        "packages/offering-rendering/OfferingEndedState.tsx"
+      ]
+    },
+    {
+      "capability_key": "checkout-tickets",
+      "paths": [
+        "app-mobile/src/components/expandedCard/cartAcquisitionRefusal.ts",
+        "packages/offering-rendering/offeringCurrency.ts"
+      ]
+    },
+    {
+      "capability_key": "discover-swipe-deck",
+      "paths": [
+        "app-mobile/src/hooks/pullToRefreshCore.ts",
+        "app-mobile/src/hooks/usePullToRefresh.ts"
+      ]
+    },
+    {
+      "capability_key": "discover-stays",
+      "paths": [
+        "app-mobile/src/hooks/useDiscoverStays.ts"
+      ]
     }
   ]
 }

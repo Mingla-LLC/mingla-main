@@ -67,6 +67,8 @@ const APP_CONTRACTS = {
       EXPO_PUBLIC_APPSFLYER_DEV_KEY: "issue2062_af_placeholder",
       EXPO_PUBLIC_APPSFLYER_IOS_APP_ID: "0000000000",
       EXPO_PUBLIC_APPSFLYER_ANDROID_APP_ID: "com.issue2062.placeholder",
+      // #4969: Explorer's chat GIFs need the public GIPHY key on release-bound builds.
+      EXPO_PUBLIC_GIPHY_API_KEY: "issue2062_giphy_placeholder",
     },
   },
   "mingla-business": {

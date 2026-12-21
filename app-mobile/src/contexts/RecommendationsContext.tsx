@@ -17,7 +17,12 @@ import { useCardsCache } from "./CardsCacheContext";
 import { useUserLocation } from "../hooks/useUserLocation";
 import { useUserPreferences } from "../hooks/useUserPreferences";
 import {
+  nextOfferingEndDelayMs,
+  type OfferingCurrencyFacts,
+} from "@mingla/offering-rendering/offeringCurrency";
+import {
   dismissedCardsStorageKey,
+  dropEndedDeckCards,
   isRestoredDeckSnapshot,
   DECK_SNAPSHOT_RESTORE_GATE_MS,
   persistFirstDeckPageController,
@@ -187,7 +192,27 @@ export const RecommendationsProvider: React.FC<
   persistedSessionId: propPersistedSessionId = null,
   onSessionLost,
 }) => {
-  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const [rawRecommendations, setRecommendations] = useState<Recommendation[]>([]);
+  // #4969 — render boundary for the ended verdict (I-4969-ONE-ENDED-RULE).
+  // Every card the deck accumulated (fresh, partial, restored, or kept on a
+  // pipeline-error) passes the shared predicate before anything reads it, and
+  // the clock ticks at the next card's END so a card that ends while on
+  // screen leaves at its end. If the top card goes, the next card shows with
+  // the normal transition; if none remain, the usual empty/error state shows.
+  const [deckClockMs, setDeckClockMs] = useState(() => Date.now());
+  const recommendations = useMemo(
+    () => dropEndedDeckCards(rawRecommendations, Math.max(deckClockMs, Date.now())),
+    [rawRecommendations, deckClockMs],
+  );
+  useEffect(() => {
+    const delay = nextOfferingEndDelayMs(
+      recommendations as unknown as OfferingCurrencyFacts[],
+      Date.now(),
+    );
+    if (delay === null) return;
+    const timer = setTimeout(() => setDeckClockMs(Date.now()), delay + 50);
+    return () => clearTimeout(timer);
+  }, [recommendations]);
   const [batchSeed, setBatchSeed] = useState(0);
   const [pinnedFxSnapshotId, setPinnedFxSnapshotId] = useState<string | undefined>();
   const [isModeTransitioning, setIsModeTransitioning] = useState(false);

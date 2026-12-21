@@ -22,6 +22,9 @@
  *     a refusal says "You've reached today's limit for photos and videos".
  */
 
+// #4969: the one chat document list (relative .ts path so Deno suites load it).
+import { CHAT_DOCUMENT_MIME_TYPES } from '../../../packages/offering-rendering/chatFiles.ts';
+
 export const CHAT_MEDIA_BUCKET = 'message-attachments';
 export const MAX_CHAT_MEDIA_ITEMS = 10;
 export const MAX_VIDEO_SECONDS = 60;
@@ -47,16 +50,15 @@ export const DAILY_LIMIT_ERROR = 'chat_media_daily_limit';
 /** Ask for a fresh link this long before the cached one expires. */
 export const SIGNED_URL_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
-/** Keep in step with the bucket's allowed_mime_types in 20271230034114_issue_4114_chat_media.sql. */
+/**
+ * Keep in step with the bucket's allowed_mime_types in
+ * 20290310054969_issue_4969_chat_files.sql (#4969: photos, videos and the one
+ * chat document list; no zip, no audio). A regression test compares the two.
+ */
 export const CHAT_ATTACHMENT_MIME_TYPES: readonly string[] = [
   'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif',
   'video/mp4', 'video/quicktime', 'video/x-m4v', 'video/3gpp', 'video/webm',
-  'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/wav',
-  'application/pdf',
-  'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  'text/plain', 'text/csv', 'application/zip',
+  ...CHAT_DOCUMENT_MIME_TYPES,
 ];
 
 export type ChatMediaKind = 'image' | 'video' | 'file';
@@ -263,8 +265,16 @@ export function thumbResize(
   return width >= height ? { width: THUMB_MAX_EDGE } : { height: THUMB_MAX_EDGE };
 }
 
-/** Wave 7: a thumbnail is made for ordinary photos and videos only, never view once or files. */
-export function shouldMakeThumbnail(kind: ChatMediaKind, viewOnce: boolean): boolean {
+/**
+ * Wave 7: a thumbnail is made for ordinary photos and videos, never view
+ * once. #4969: a PDF's first page too (D10), and never for a GIF: the bubble shows the GIF
+ * itself (a JPEG of its first frame froze every GIF in Explorer).
+ */
+export function shouldMakeThumbnail(kind: ChatMediaKind, viewOnce: boolean, mimeType?: string | null): boolean {
+  const mime = (mimeType ?? '').toLowerCase();
+  if (mime === 'image/gif') return false;
+  // #4969 (D10): a PDF gets its first page as the preview; other documents get none.
+  if (kind === 'file') return !viewOnce && mime === 'application/pdf';
   return !viewOnce && (kind === 'image' || kind === 'video');
 }
 

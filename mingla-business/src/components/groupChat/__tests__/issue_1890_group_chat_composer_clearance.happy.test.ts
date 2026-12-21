@@ -222,9 +222,11 @@ jest.mock("../../../hooks/useGuestChatTyping", () => ({ useGuestChatTyping: () =
 jest.mock("../../messages/BrandGroupBubbleGestures", () => ({
   BrandGroupBubbleGestures: ({ children }: { children: unknown }) => children,
 }));
-// The GIF sheet (closed here) pulls expo-constants through the Giphy service,
-// whose native module this mocked react-native does not provide.
-jest.mock("../GuestChatGifSheet", () => ({ GuestChatGifSheet: () => null }));
+// [TEST-MOD-APPROVED #4969] The GIF sheet is gone: GIF is a step inside the
+// attach sheet. Its picker (expo-image) and the Giphy key reader
+// (expo-constants) need native modules this mocked react-native does not provide.
+jest.mock("@mingla/offering-rendering/gif/GifPickerPanel", () => ({ GifPickerPanel: () => null }));
+jest.mock("../../../services/giphyEventCoverService", () => ({ publicGiphyKey: () => null }));
 // The message menu and attach menu sheets (both closed here) pull the gesture
 // handler through SheetMobile; the composer row is outside them.
 jest.mock("../../ui/Sheet", () => ({ Sheet: () => null }));

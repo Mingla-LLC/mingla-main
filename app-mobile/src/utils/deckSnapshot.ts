@@ -12,6 +12,11 @@
  * prefix is removed on sign-out by `authCleanup` (Constitution 6).
  */
 
+import {
+  isOfferingEnded,
+  type OfferingCurrencyFacts,
+} from '../../../packages/offering-rendering/offeringCurrency.ts';
+
 export const DECK_LAST_SNAPSHOT_KEY = '@mingla/lastDeckSnapshot';
 /** Enough cards to start swiping without waiting; not the whole deck (~10 KB a card). */
 export const DECK_SNAPSHOT_MAX_CARDS = 40;
@@ -84,6 +89,29 @@ export function mergeCardsByIdPreservingOrder<C extends DeckCardLike>(
   return [...prev, ...toAppend];
 }
 
+/**
+ * #4969 — the deck never serves a card that has ended. The server already
+ * excludes ended experiences (`event_dates.end_at > now()`); every client cache
+ * path (cold-start snapshot, fresh merge, persisted React Query data, the
+ * accumulated cards on screen) applies the SAME verdict through the shared
+ * adapter (I-4969-ONE-ENDED-RULE, Constitution 13). Returns the input array
+ * itself when nothing ended, so memoised readers keep their identity.
+ */
+export function isDeckCardEnded(card: DeckCardLike, nowMs: number): boolean {
+  return isOfferingEnded(card as unknown as OfferingCurrencyFacts, nowMs, 'snapshot');
+}
+
+export function dropEndedDeckCards<C extends DeckCardLike>(cards: C[], nowMs: number): C[] {
+  let anyEnded = false;
+  for (const card of cards) {
+    if (isDeckCardEnded(card, nowMs)) {
+      anyEnded = true;
+      break;
+    }
+  }
+  return anyEnded ? cards.filter((card) => !isDeckCardEnded(card, nowMs)) : cards;
+}
+
 export function isRestoredDeckSnapshot<R extends DeckResponseLike>(
   data: R | undefined | null,
 ): data is RestoredDeck<R> {
@@ -127,6 +155,7 @@ export function mergeFreshDeckBehindSnapshot<R extends DeckResponseLike>(
   restored: RestoredDeck<R>,
   fresh: R,
   topCardId: string | null = readDeckTopCardId(),
+  nowMs: number = Date.now(),
 ): R {
   if (fresh.cards.length === 0) return fresh;
   const excluded = new Set(restored.restoredExcludedCardIds);
@@ -137,8 +166,11 @@ export function mergeFreshDeckBehindSnapshot<R extends DeckResponseLike>(
     topCardId !== null && snapshotIds.has(topCardId)
       ? topCardId
       : (restored.cards[0]?.id ?? null);
+  // #4969: the "card under the thumb never moves" exception never keeps a
+  // card that has ended — the server dropped it for that reason.
   const keptSnapshot = restored.cards.filter(
-    (card) => card.id === top || freshIds.has(card.id),
+    (card) =>
+      freshIds.has(card.id) || (card.id === top && !isDeckCardEnded(card, nowMs)),
   );
   const cards = mergeCardsByIdPreservingOrder(
     keptSnapshot,
@@ -324,7 +356,12 @@ export async function restoreDeckSnapshotController(
     ...new Set([...idsFromStoredList(removedRaw), ...idsFromStoredList(dismissedRaw)]),
   ];
   const excluded = new Set(excludedIds);
-  const cards = record.response.cards.filter((card) => !excluded.has(card.id));
+  // #4969: a snapshot can be up to 24 h old — a card that ended since it was
+  // saved is never restored (I-4969-ONE-ENDED-RULE).
+  const cards = dropEndedDeckCards(
+    record.response.cards.filter((card) => !excluded.has(card.id)),
+    input.now,
+  );
   if (cards.length === 0) return skip('all-swiped');
 
   // A fetch already running for this key does NOT stop the seed: the

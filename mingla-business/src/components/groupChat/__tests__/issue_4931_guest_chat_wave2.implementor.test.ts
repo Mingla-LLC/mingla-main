@@ -57,8 +57,9 @@ describe("#4931 D7 Host media send", () => {
     expect(guestChatMediaKind("image/gif")).toBe("image");
     expect(guestChatMediaKind("video/quicktime")).toBe("video");
   });
-  it("refuses a PDF and a file over 25 MB before any upload, and names today's limit (adversarial)", async () => {
-    await expect(sendGuestChatMedia({ conversationId: CONV, file: { uri: "x", name: "a.pdf", mimeType: "application/pdf", size: 10 } })).rejects.toMatchObject({ code: "unsupported_type" });
+  // [TEST-MOD-APPROVED #4969] D7: documents are allowed now; a zip (off the list) is the refused type.
+  it("refuses a zip and a file over 25 MB before any upload, and names today's limit (adversarial)", async () => {
+    await expect(sendGuestChatMedia({ conversationId: CONV, file: { uri: "x", name: "a.zip", mimeType: "application/zip", size: 10 } })).rejects.toMatchObject({ code: "unsupported_type" });
     await expect(sendGuestChatMedia({ conversationId: CONV, file: { uri: "x", name: "a.mp4", mimeType: "video/mp4", size: 30_000_000 } })).rejects.toMatchObject({ code: "too_large" });
     expect(mockUpload).not.toHaveBeenCalled();
     expect(() => guestChatMediaPath(CONV, "id", "application/zip")).toThrow(GuestChatMediaError);

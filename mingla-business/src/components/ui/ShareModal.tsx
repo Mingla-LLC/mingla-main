@@ -1,7 +1,10 @@
 import React, { Suspense } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View, useColorScheme } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { color, materials } from '../../constants/designSystem';
 import { Sheet } from './Sheet';
 import type { ShareModalProps } from './ShareModalContent';
+import { SHARE_HOME_AREA_REF, SHARE_SHEET_HEIGHT, shareSheetSnap } from './shareSheetLayout';
 
 export type { ShareModalProps } from './ShareModalContent';
 
@@ -69,9 +72,11 @@ export function shareRefusalOffersVisibility(
   return context.rowShown && context.canEdit && !context.past;
 }
 
-// Keep the share implementation out of the eager Business web bundle. The
-// lightweight sheet appears on the same tap; facts, poster, QR and transports
-// load behind that already-visible boundary.
+// Keep the share implementation out of the eager Business web bundle. The one
+// Sheet (the one native window) lives in this tiny eager shell from the first
+// frame; the body suspends INSIDE it, so loading the chunk never swaps one
+// window for another (#4969, I-4969-SHEET-HANDOFF). Facts, poster, QR and
+// transports load behind that already-visible boundary.
 type ShareModalContentModule = typeof import('./ShareModalContent');
 
 let shareModalContentPromise: Promise<ShareModalContentModule> | null = null;
@@ -85,12 +90,18 @@ function loadShareModalContent(): Promise<ShareModalContentModule> {
   return shareModalContentPromise;
 }
 
-const LazyShareModal = React.lazy(async () => {
+const LazyShareBody = React.lazy(async () => {
   const module = await loadShareModalContent();
-  return { default: module.ShareModal };
+  return { default: module.ShareBody };
 });
 
 export const ShareModal: React.FC<ShareModalProps> = (props) => {
+  const dark = useColorScheme() === 'dark';
+  const insets = useSafeAreaInsets();
+  // Web has no system bar (inset 0) and keeps today's card height; native adds the real bottom safe area.
+  const bottomInset = Platform.OS === 'web' ? SHARE_HOME_AREA_REF : insets.bottom;
+  const [busy, setBusy] = React.useState(false);
+  const [qrOpen, setQrOpen] = React.useState(false);
   React.useEffect(() => {
     if (!props.preloadContent) return;
     // Keep the implementation in its split chunk, but fetch it while the
@@ -98,22 +109,32 @@ export const ShareModal: React.FC<ShareModalProps> = (props) => {
     void loadShareModalContent();
   }, [props.preloadContent]);
 
-  if (!props.visible) return null;
+  // The Sheet stays mounted when closed (it returns nothing until opened) so it
+  // gets its own dismiss animation and `onDismissed`; the body mounts with it.
   return (
-    <Suspense fallback={
-      <Sheet visible onClose={props.onClose} snapPoint={0.32}>
-        <View accessibilityViewIsModal accessibilityLabel={`Share ${props.title}`} style={styles.loading}>
-          <Text style={styles.heading}>Share</Text>
-          <ActivityIndicator accessibilityLabel="Preparing share" />
-        </View>
-      </Sheet>
-    }>
-      <LazyShareModal {...props} />
-    </Suspense>
+    <Sheet
+      visible={props.visible}
+      onClose={busy ? () => undefined : props.onClose}
+      snapPoint={shareSheetSnap(qrOpen, bottomInset)}
+      panelBackground={dark ? materials.sheet.solidFill : color.paper}
+    >
+      <Suspense fallback={<View accessibilityLabel={`Share ${props.title}`} style={styles.loading}><ActivityIndicator accessibilityLabel="Preparing share" /></View>}>
+        <LazyShareBody
+          visible={props.visible}
+          onClose={props.onClose}
+          url={props.url}
+          title={props.title}
+          description={props.description}
+          contentKind={props.contentKind}
+          onBusyChange={setBusy}
+          onQrOpenChange={setQrOpen}
+        />
+      </Suspense>
+    </Sheet>
   );
 };
 
 const styles = StyleSheet.create({
-  loading: { minHeight: 180, alignItems: 'center', justifyContent: 'center', gap: 20 },
-  heading: { fontSize: 18, lineHeight: 28, fontWeight: '700' },
+  // Same fixed footprint as the real body (content only; the sheet's padding adds the real inset).
+  loading: { height: SHARE_SHEET_HEIGHT - 60, alignItems: 'center', justifyContent: 'center' },
 });

@@ -10,7 +10,17 @@
  * clears the object's owner so no guest learns who uploaded it
  * (I-4931-BRAND-MEDIA-OWNERLESS). Photos are shrunk before they reach here
  * (brandGroupImageShrink); no Supabase Image Transformations (spend cap #1643).
+ *
+ * #4969: documents too (CHAT_DOCUMENT_MIME_TYPES, D7 team and guests): sent
+ * as 'file' with their name, then checked by chat-file-verify before anyone
+ * else sees them (I-4969-CHAT-FILE-CHECKED). GIFs are no longer downloaded and
+ * re-uploaded: sendGuestChatGif sends the GIPHY reference only
+ * (I-4969-GIF-BY-REFERENCE; no storage, no daily allowance).
  */
+import { CHAT_DOCUMENT_EXTENSIONS, chatDocumentMime } from "@mingla/offering-rendering/chatFiles";
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { readAsStringBase64Async } from "../utils/platformFileSystem";
+import { PDF_PREVIEW_MAX_BYTES, renderPdfFirstPage } from "@mingla/offering-rendering/chatFiles/pdfPreview";
 import { Platform } from "react-native";
 
 import { newUuid } from "../lib/secureId";
@@ -33,7 +43,7 @@ const MIME_EXTENSION: Readonly<Record<string, string>> = {
   "video/x-m4v": "m4v",
 };
 
-export type GuestChatMediaKind = "image" | "video";
+export type GuestChatMediaKind = "image" | "video" | "file";
 
 export type GuestChatMediaErrorCode =
   | "unsupported_type"
@@ -53,7 +63,7 @@ export class GuestChatMediaError extends Error {
 export function guestChatMediaErrorCopy(code: GuestChatMediaErrorCode): string {
   switch (code) {
     case "unsupported_type":
-      return "Only photos, videos and GIFs can go in Guest chat.";
+      return "Guest chat takes photos, videos, GIFs and PDF, Word, Excel, PowerPoint, text or CSV files.";
     case "too_large":
       return "That file is over 25 MB. Pick a smaller one.";
     case "daily_limit":
@@ -70,15 +80,22 @@ export function guestChatMediaErrorCopy(code: GuestChatMediaErrorCode): string {
 }
 
 /** A picked file's kind in Guest chat, or null when Guest chat does not take it. */
-export function guestChatMediaKind(mimeType: string | null | undefined): GuestChatMediaKind | null {
+export function guestChatMediaKind(mimeType: string | null | undefined, fileName?: string | null): GuestChatMediaKind | null {
   const mime = (mimeType ?? "").toLowerCase();
-  if (MIME_EXTENSION[mime] === undefined) return null;
-  return mime.startsWith("video/") ? "video" : "image";
+  if (MIME_EXTENSION[mime] !== undefined) return mime.startsWith("video/") ? "video" : "image";
+  return chatDocumentMime(mimeType, fileName) !== null ? "file" : null;
+}
+
+/** The upload type of a picked file: its own for photos and videos, the document list's for files. */
+export function guestChatUploadMime(mimeType: string | null | undefined, fileName?: string | null): string | null {
+  const mime = (mimeType ?? "").toLowerCase();
+  if (MIME_EXTENSION[mime] !== undefined) return mime;
+  return chatDocumentMime(mimeType, fileName);
 }
 
 /** `<conversationId>/<uuid>.<ext>`: the one path shape the send RPC accepts. */
 export function guestChatMediaPath(conversationId: string, objectId: string, mimeType: string): string {
-  const ext = MIME_EXTENSION[mimeType.toLowerCase()];
+  const ext = MIME_EXTENSION[mimeType.toLowerCase()] ?? CHAT_DOCUMENT_EXTENSIONS[mimeType.toLowerCase()];
   if (ext === undefined) throw new GuestChatMediaError("unsupported_type", guestChatMediaErrorCopy("unsupported_type"));
   return `${conversationId}/${objectId.toLowerCase()}.${ext}`;
 }
@@ -108,11 +125,11 @@ export interface SendGuestChatMediaArgs {
   durationMs?: number | null;
 }
 
-/** Uploads one photo, video or GIF and sends it to the Guest chat. Returns the new message id. */
+/** Uploads one photo, video or document and sends it to the Guest chat. Returns the new message id. */
 export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<string> {
-  const mime = (args.file.mimeType ?? "").toLowerCase();
-  const kind = guestChatMediaKind(mime);
-  if (kind === null) throw new GuestChatMediaError("unsupported_type", guestChatMediaErrorCopy("unsupported_type"));
+  const mime = guestChatUploadMime(args.file.mimeType, args.file.name);
+  const kind = guestChatMediaKind(args.file.mimeType, args.file.name);
+  if (kind === null || mime === null) throw new GuestChatMediaError("unsupported_type", guestChatMediaErrorCopy("unsupported_type"));
   if (args.file.size !== null && args.file.size > GUEST_CHAT_MEDIA_MAX_BYTES) {
     throw new GuestChatMediaError("too_large", guestChatMediaErrorCopy("too_large"));
   }
@@ -120,7 +137,8 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
   if (quota.usedBytes + (args.file.size ?? 0) > quota.limitBytes) {
     throw new GuestChatMediaError("daily_limit", guestChatMediaErrorCopy("daily_limit"));
   }
-  const path = guestChatMediaPath(args.conversationId, newUuid(), mime);
+  const objectId = newUuid();
+  const path = guestChatMediaPath(args.conversationId, objectId, mime);
   const body = await readBody(args.file);
   const { error: uploadError } = await supabase.storage
     .from(GUEST_CHAT_MEDIA_BUCKET)
@@ -129,17 +147,23 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
     const daily = /chat_media_daily_limit/.test(uploadError.message ?? "");
     throw new GuestChatMediaError(daily ? "daily_limit" : "upload_failed", guestChatMediaErrorCopy(daily ? "daily_limit" : "upload_failed"));
   }
+  // #4969 (D10): a PDF's first page as its preview (the thumbnail sibling path).
+  const thumbPath = mime === "application/pdf"
+    ? await uploadPdfPreview(args.conversationId, objectId, args.file, body)
+    : null;
   const { data, error } = await supabase.rpc("issue_4459_send_brand_guest_message", {
     p_conversation_id: args.conversationId,
     p_content: (args.caption ?? "").trim(),
     p_reply_to_id: args.replyToId ?? null,
     p_message_type: kind,
     p_file_path: path,
+    p_thumb_path: thumbPath,
     p_mime: mime,
     p_file_size: args.file.size,
-    p_width: args.width ?? null,
-    p_height: args.height ?? null,
+    p_width: kind === "file" ? null : args.width ?? null,
+    p_height: kind === "file" ? null : args.height ?? null,
     p_duration_ms: kind === "video" ? args.durationMs ?? null : null,
+    ...(kind === "file" ? { p_file_name: args.file.name } : {}),
   });
   if (error) {
     const daily = /chat_media_daily_limit/.test(error.message ?? "");
@@ -147,32 +171,93 @@ export async function sendGuestChatMedia(args: SendGuestChatMediaArgs): Promise<
   }
   const messageId = (data as { id?: string } | null)?.id ?? null;
   if (messageId === null) throw new GuestChatMediaError("send_failed", guestChatMediaErrorCopy("send_failed"));
+  // #4969: a document is checked before anyone else sees it. A failed call
+  // stays pending; the server's 2-minute retry checks it anyway.
+  if (kind === "file") await requestGuestChatFileCheck(messageId);
   return messageId;
 }
 
-/** A GIF from GIPHY (the Host's existing event-cover search) as a picked file. */
-export async function giphyGifAsPickedFile(mediaUrl: string, id: string): Promise<BrandGroupPickedFile> {
-  const name = `giphy-${id.replace(/[^a-zA-Z0-9_-]/g, "_")}.gif`;
-  if (Platform.OS !== "web") {
-    // React Native cannot build a Blob from an ArrayBuffer (#4931 Android
-    // device test), so the GIF is downloaded once to the app cache and sent
-    // like a picked photo: a local file URI that readBody reads.
-    const FileSystem = await import("expo-file-system/legacy");
-    const downloaded = await FileSystem.downloadAsync(mediaUrl, `${FileSystem.cacheDirectory ?? ""}${name}`);
-    if (downloaded.status < 200 || downloaded.status >= 300) {
-      throw new GuestChatMediaError("upload_failed", guestChatMediaErrorCopy("upload_failed"));
-    }
-    const info = await FileSystem.getInfoAsync(downloaded.uri);
-    return { uri: downloaded.uri, name, mimeType: "image/gif", size: info.exists ? info.size : null };
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   }
-  const response = await fetch(mediaUrl);
-  if (!response.ok) throw new GuestChatMediaError("upload_failed", guestChatMediaErrorCopy("upload_failed"));
-  const buffer = await response.arrayBuffer();
-  return {
-    uri: mediaUrl,
-    name,
-    mimeType: "image/gif",
-    size: buffer.byteLength,
-    webFile: new File([buffer], name, { type: "image/gif" }),
-  };
+  return btoa(binary);
+}
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/**
+ * #4969 (D10): renders page 1 of a PDF (the chat's PdfPreviewHost) and uploads
+ * it as `<conversation>/<id>_thumb.jpg`. Null when there is no preview (over
+ * 8 MB, no host, a failed or slow render, a refused upload): the card shows
+ * its type icon instead, never a fake.
+ */
+async function uploadPdfPreview(
+  conversationId: string,
+  objectId: string,
+  file: BrandGroupPickedFile,
+  body: Blob | ArrayBuffer,
+): Promise<string | null> {
+  try {
+    if (file.size !== null && file.size > PDF_PREVIEW_MAX_BYTES) return null;
+    let pdfBase64: string;
+    if (Platform.OS === "web" || body instanceof ArrayBuffer) {
+      const buffer = body instanceof ArrayBuffer ? body : await body.arrayBuffer();
+      pdfBase64 = bytesToBase64(new Uint8Array(buffer));
+    } else {
+      pdfBase64 = await readAsStringBase64Async(file.uri);
+    }
+    const preview = await renderPdfFirstPage(pdfBase64);
+    if (preview === null) return null;
+    const thumbPath = `${conversationId}/${objectId.toLowerCase()}_thumb.jpg`;
+    const { error } = await supabase.storage
+      .from(GUEST_CHAT_MEDIA_BUCKET)
+      .upload(thumbPath, base64ToBytes(preview.jpegBase64).buffer as ArrayBuffer, { contentType: "image/jpeg", upsert: false });
+    if (error) {
+      console.warn("[groupChatMediaService] PDF preview upload refused; sending without one", error);
+      return null;
+    }
+    return thumbPath;
+  } catch (error) {
+    console.warn("[groupChatMediaService] PDF preview failed; sending without one", error);
+    return null;
+  }
+}
+
+export type GuestChatFileCheckStatus = "pending" | "ok" | "refused";
+
+/** #4969: ask chat-file-verify to check a just-sent document. */
+export async function requestGuestChatFileCheck(messageId: string): Promise<GuestChatFileCheckStatus> {
+  const { data, error } = await supabase.functions.invoke<{ status?: string }>("chat-file-verify", {
+    body: { messageId },
+  });
+  if (error) {
+    console.warn("[groupChatMediaService] chat-file-verify failed; the server retry will check it", error);
+    return "pending";
+  }
+  return data?.status === "ok" || data?.status === "refused" ? data.status : "pending";
+}
+
+/**
+ * #4969: a GIF from the shared GIPHY picker, sent by reference
+ * (I-4969-GIF-BY-REFERENCE): nothing is downloaded or uploaded.
+ */
+export async function sendGuestChatGif(args: { conversationId: string; gif: GifRef; replyToId?: string | null }): Promise<string> {
+  const { data, error } = await supabase.rpc("issue_4459_send_brand_guest_message", {
+    p_conversation_id: args.conversationId,
+    p_content: "GIF",
+    p_reply_to_id: args.replyToId ?? null,
+    p_message_type: "gif",
+    p_gif: args.gif,
+  });
+  if (error) throw new GuestChatMediaError("send_failed", guestChatMediaErrorCopy("send_failed"));
+  const messageId = (data as { id?: string } | null)?.id ?? null;
+  if (messageId === null) throw new GuestChatMediaError("send_failed", guestChatMediaErrorCopy("send_failed"));
+  return messageId;
 }

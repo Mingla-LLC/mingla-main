@@ -8,6 +8,10 @@ import {
   brandGuestsPushCopy,
   brandGuestsTeamRecipients,
   brandGuestsTeamSpellItem,
+  CHECKED_FILE_BROADCAST_EVENT,
+  checkedFileBroadcastPayload,
+  checkedFilePlan,
+  type CheckedFileRow,
   chunked,
   messagePushData,
   pushMessageId,
@@ -18,6 +22,7 @@ import {
   unsentBeforePush,
 } from "./messageKeys.ts";
 import { HOST_SPELL_COOLDOWN } from "../_shared/hostSpellNotify.ts";
+import { constantTimeEqualSecret } from "../_shared/contentShareProxyAuth.ts";
 
 // Loose type alias for the Supabase admin client passed into helper functions. The strict
 // generic-defaulted SupabaseClient<unknown, never, ...> from ReturnType<typeof createClient>
@@ -548,6 +553,111 @@ async function handleUnifiedMention(
   return { notified: dedupedMentionedUserIds.length };
 }
 
+/** The sender's name for push titles (profiles; "Someone" when none). */
+async function senderNameFor(adminClient: AdminSupabaseClient, senderId: string): Promise<string> {
+  const { data: senderProfile } = await adminClient
+    .from("profiles")
+    .select("display_name, first_name, last_name, avatar_url")
+    .eq("id", senderId)
+    .single();
+  return senderProfile?.display_name ||
+    [senderProfile?.first_name, senderProfile?.last_name].filter(Boolean).join(" ") ||
+    "Someone";
+}
+
+/**
+ * #4969 `file_checked` (service role only; called by chat-file-verify, by the
+ * one writer that flipped the file to ok). Everything is read from the
+ * database: the file must be a checked, live file message; its sender (or a
+ * brand post's team author) is the actor. Sends what the app sends for a
+ * just-sent message, through the same handlers: the `chat:<id>` broadcast,
+ * the mention push and the message push (checkedFilePlan).
+ */
+async function handleCheckedFile(
+  adminClient: AdminSupabaseClient,
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  rawMessageId: unknown,
+): Promise<Response> {
+  const messageId = pushMessageId(rawMessageId);
+  if (!messageId) return jsonResponse({ error: "messageId required for file_checked" }, 400);
+  const { data: message, error: messageErr } = await adminClient
+    .from("messages")
+    .select("*")
+    .eq("id", messageId)
+    .maybeSingle();
+  if (messageErr || !message) {
+    console.warn("[notify-message] file_checked lookup failed:", messageErr?.code ?? "not_found");
+    return jsonResponse({ success: true, notified: 0 });
+  }
+  const row = message as CheckedFileRow;
+  const [authorResult, convResult, membersResult] = await Promise.all([
+    row.sender_id === null
+      ? adminClient.from("brand_guest_post_authors").select("author_id").eq("message_id", messageId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    adminClient.from("conversations").select("linked_entity_type").eq("id", row.conversation_id).maybeSingle(),
+    adminClient.from("conversation_participants").select("user_id").eq("conversation_id", row.conversation_id),
+  ]);
+  const plan = checkedFilePlan({
+    message: row,
+    postAuthorId: (authorResult.data as { author_id?: string | null } | null)?.author_id ?? null,
+    linkedEntityType: (convResult.data as { linked_entity_type?: string | null } | null)?.linked_entity_type ?? null,
+    participantIds: ((membersResult.data ?? []) as { user_id: string }[]).map((m) => m.user_id),
+  });
+  if (!plan.announce) return jsonResponse({ success: true, notified: 0, reason: plan.reason });
+
+  const senderName = await senderNameFor(adminClient, plan.senderId);
+
+  // The instant-delivery broadcast the sender's app sends for a new message
+  // (useBroadcastReceiver); postgres_changes stays the backup.
+  try {
+    const broadcast = await fetch(`${supabaseUrl}/realtime/v1/api/broadcast`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+      body: JSON.stringify({
+        messages: [{
+          topic: plan.topic,
+          event: CHECKED_FILE_BROADCAST_EVENT,
+          payload: checkedFileBroadcastPayload(row, senderName),
+          private: false,
+        }],
+      }),
+    });
+    if (!broadcast.ok) console.warn("[notify-message] file_checked broadcast failed:", broadcast.status);
+    await broadcast.body?.cancel();
+  } catch (error) {
+    console.warn("[notify-message] file_checked broadcast failed:", error instanceof Error ? error.message : "error");
+  }
+
+  let notified = 0;
+  if (plan.mentionedUserIds.length > 0) {
+    notified += (await handleUnifiedMention(
+      supabaseUrl,
+      serviceRoleKey,
+      adminClient,
+      plan.senderId,
+      senderName,
+      row.conversation_id,
+      messageId,
+      plan.mentionPreview,
+      plan.mentionedUserIds,
+    )).notified;
+  }
+  if (plan.notifyOthers) {
+    notified += (await handleUnifiedMessage(
+      adminClient,
+      supabaseUrl,
+      serviceRoleKey,
+      plan.senderId,
+      senderName,
+      row.conversation_id,
+      plan.messagePreview,
+      messageId,
+    )).notified;
+  }
+  return jsonResponse({ success: true, notified });
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -563,6 +673,19 @@ serve(async (req) => {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
     const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
     const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+    // #4969: the service key may ask for exactly one thing, `file_checked`
+    // (chat-file-verify announcing a file it just marked ok). Every other
+    // request needs a signed-in sender, below.
+    const bearerToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (await constantTimeEqualSecret(bearerToken, SUPABASE_SERVICE_ROLE_KEY ?? "")) {
+      const internalBody = await req.json().catch(() => null) as { type?: unknown; messageId?: unknown } | null;
+      if (internalBody?.type !== "file_checked") return jsonResponse({ error: "Forbidden" }, 403);
+      const internalAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      });
+      return await handleCheckedFile(internalAdmin, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, internalBody.messageId);
+    }
 
     const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       global: { headers: { Authorization: authHeader } },
@@ -590,16 +713,7 @@ serve(async (req) => {
     }
 
     // ── Get sender profile ───────────────────────────────────────────────
-    const { data: senderProfile } = await adminClient
-      .from("profiles")
-      .select("display_name, first_name, last_name, avatar_url")
-      .eq("id", senderId)
-      .single();
-
-    const senderName =
-      senderProfile?.display_name ||
-      [senderProfile?.first_name, senderProfile?.last_name].filter(Boolean).join(" ") ||
-      "Someone";
+    const senderName = await senderNameFor(adminClient, senderId);
 
     // ── Route by type ────────────────────────────────────────────────────
 

@@ -87,6 +87,23 @@ import {
   type ConsumerExperienceOccurrence,
 } from "../../hooks/useConsumerExperienceDetail";
 import { experienceSeatsLabel } from "@mingla/offering-rendering/experienceR3";
+// #4969 — the ONE ended verdict (I-4969-ONE-ENDED-RULE), by deep specifier.
+import {
+  isOccurrenceBookable,
+  nextOfferingEndDelayMs,
+  offeringAcquisitionState,
+  offeringTerminalEndAtUtc,
+  offeringTerminalWindow,
+  type OfferingCurrencyFacts,
+} from "@mingla/offering-rendering/offeringCurrency";
+import { OfferingEndedHeroVeil } from "@mingla/offering-rendering/OfferingEndedState";
+import {
+  eventAcquisitionNoticeCopy,
+  type EventAcquisitionState,
+} from "@mingla/offering-rendering/eventAcquisitionLifecycle";
+import { ExperienceEndedBar } from "./ExperienceEndedBar";
+import { openFindSimilarExperiences } from "./findSimilarExperiences";
+import { checkoutRefusalMessage } from "../../components/expandedCard/cartAcquisitionRefusal";
 import { color2FromColumn } from "@mingla/offering-rendering/themeResolver";
 
 import { Icon } from "../../components/ui/Icon";
@@ -250,9 +267,12 @@ interface ConsumerExperienceDetailScreenProps {
 }
 
 // Build the PublicEventProps the SHARED CTA machine reads (variant/CTA only).
+// #4969: `acquisitionState` comes from the shared verdict (dates' END + fresh
+// status), never a hard-coded "published, not ended".
 const cardToPublicEvent = (
   card: BusinessEventCard,
   tickets: PublicTicketProps[],
+  acquisitionState: EventAcquisitionState | undefined,
 ): PublicEventProps => ({
   id: card.eventId,
   name: card.title,
@@ -265,6 +285,7 @@ const cardToPublicEvent = (
   datesList: [],
   status: "published",
   endedAt: null,
+  ...(acquisitionState !== undefined ? { acquisitionState } : {}),
   format: card.format,
   venueName: card.venueName,
   address: card.address,
@@ -641,6 +662,105 @@ export default function ConsumerExperienceDetailScreen({
   // future, bookable slots and the cart never submits an eventDateId that the
   // server will 422 as occurrence_not_available. The seed still drives the first
   // paint (instant, no blank flash) until the fresh fetch resolves.
+  // #4969 (items 6 + 7) — the shared ended verdict. Fresh detail (every date,
+  // fresh status) is authoritative once it lands; until then the seed's dates
+  // are a snapshot (a recurring snapshot is never ended from dates alone).
+  const [endingClockMs, setEndingClockMs] = useState<number>(() => Date.now());
+  const currencyFacts: { facts: OfferingCurrencyFacts; source: "fresh" | "snapshot" } | null =
+    useMemo(() => {
+      if (freshDetail !== null) {
+        return {
+          source: "fresh",
+          facts: {
+            status: freshDetail.status,
+            isRecurring: freshDetail.isRecurring,
+            occurrences: freshDetail.occurrences.map((o) => ({
+              id: o.eventDateId,
+              startAt: o.startAt,
+              endAt: o.endAt,
+            })),
+          },
+        };
+      }
+      if (seed === null) return null;
+      return {
+        source: "snapshot",
+        facts: {
+          isRecurring: seed.isRecurring === true,
+          masterDateUtc: seed.masterDateUtc,
+          masterEndAtUtc: seed.masterEndAtUtc ?? null,
+          nextStartAtUtc: seed.nextStartAtUtc ?? null,
+          nextEndAtUtc: seed.nextEndAtUtc ?? null,
+          upcomingOccurrences: (seed.upcomingOccurrences ?? []).map((o) => ({
+            id: o.eventDateId,
+            startAt: o.startAt,
+            endAt: o.endAt,
+          })),
+        },
+      };
+    }, [freshDetail, seed]);
+  const acquisitionState: EventAcquisitionState | null = useMemo(
+    () =>
+      currencyFacts === null
+        ? null
+        : offeringAcquisitionState(currencyFacts.facts, endingClockMs, currencyFacts.source),
+    [currencyFacts, endingClockMs],
+  );
+  const isEnded = acquisitionState?.kind === "ended";
+  // Re-check exactly when the last date ends while the page is open.
+  useEffect(() => {
+    if (currencyFacts === null || isEnded) return;
+    const delay = nextOfferingEndDelayMs([currencyFacts.facts], Date.now());
+    if (delay === null) return;
+    const timer = setTimeout(() => setEndingClockMs(Date.now()), delay + 50);
+    return () => clearTimeout(timer);
+  }, [currencyFacts, isEnded]);
+  const endedAtLine: string | null = useMemo(() => {
+    if (!isEnded || currencyFacts === null) return null;
+    const endIso = offeringTerminalEndAtUtc(currencyFacts.facts);
+    if (endIso === null) return null;
+    try {
+      return new Intl.DateTimeFormat(i18n.language, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: freshDetail?.timezone ?? seed?.timezone ?? undefined,
+      }).format(new Date(endIso));
+    } catch {
+      return null;
+    }
+  }, [isEnded, currencyFacts, i18n.language, freshDetail?.timezone, seed?.timezone]);
+  // #4969 (design E) — the ended date row: "Fri 18 Dec · 8:45 – 9:45 PM" (last date).
+  const endedWhenLine: string | null = useMemo(() => {
+    if (!isEnded || currencyFacts === null) return null;
+    const window = offeringTerminalWindow(currencyFacts.facts);
+    if (window === null) return null;
+    const timeZone = freshDetail?.timezone ?? seed?.timezone ?? undefined;
+    try {
+      const day = new Intl.DateTimeFormat(i18n.language, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        timeZone,
+      }).format(new Date(window.endAtUtc));
+      const time = new Intl.DateTimeFormat(i18n.language, {
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone,
+      });
+      const startMs = Date.parse(window.startAtUtc);
+      const endMs = Date.parse(window.endAtUtc);
+      const end = time.format(new Date(endMs));
+      return endMs - startMs > 60_000
+        ? `${day} · ${time.format(new Date(startMs))} – ${end}`
+        : `${day} · ${end}`;
+    } catch {
+      return null;
+    }
+  }, [isEnded, currencyFacts, i18n.language, freshDetail?.timezone, seed?.timezone]);
+
   const occurrences: ExperienceOccurrence[] = useMemo(() => {
     const fresh: ConsumerExperienceOccurrence[] | null =
       freshDetail !== null ? freshDetail.occurrences : null;
@@ -657,15 +777,10 @@ export default function ConsumerExperienceDetailScreen({
         : Array.isArray(seed?.upcomingOccurrences)
           ? seed.upcomingOccurrences
           : [];
-    const now = Date.now();
-    return raw.filter((o) => {
-      const end = new Date(o.endAt).getTime();
-      // Keep occurrences with a future end; keep unparseable ones (rule 9 — no
-      // fabrication / never silently drop a malformed-but-present slot, the
-      // server is still the authoritative last line of defense).
-      return Number.isNaN(end) || end > now;
-    });
-  }, [freshDetail, seed?.upcomingOccurrences]);
+    // #4969: one bookability rule (END-based, the server's rule) from the
+    // shared adapter; `endingClockMs` re-runs this when a date ends on screen.
+    return raw.filter((o) => isOccurrenceBookable(o, endingClockMs));
+  }, [freshDetail, seed?.upcomingOccurrences, endingClockMs]);
   const bookableOccurrences = useMemo(
     () => occurrences.filter((o) => o.remaining === null || o.remaining > 0),
     [occurrences],
@@ -714,7 +829,16 @@ export default function ConsumerExperienceDetailScreen({
         tappable: false,
       };
     }
-    const publicEvent = cardToPublicEvent(seed, tickets);
+    // #4969: only a DEFINITE ended/cancelled is forwarded (absence of dates is
+    // not an ending — the forwardableAcquisitionState principle).
+    const publicEvent = cardToPublicEvent(
+      seed,
+      tickets,
+      acquisitionState !== null &&
+        (acquisitionState.kind === "ended" || acquisitionState.kind === "cancelled")
+        ? acquisitionState
+        : undefined,
+    );
     return resolveOfferingCta({
       variant: computeOfferingVariant(publicEvent, false),
       bookable: true,
@@ -728,11 +852,14 @@ export default function ConsumerExperienceDetailScreen({
       // issue #3281 — the lowest paid option, never "From Free" beside paid.
       paidFloor: true,
     });
-  }, [seed, tickets]);
+  }, [seed, tickets, acquisitionState]);
 
   // Reserve seeds the sellable tier + runs the adaptive occurrence step
   // (ORCH-1072 beginBooking, ported from EBES).
   const beginBooking = useCallback((): void => {
+    // #4969: an ended experience never opens the cart (the bar is not even a
+    // button then; this guards every other caller, e.g. the guest sheet).
+    if (isEnded) return;
     if (tickets.length === 0) return;
     // issue #3281 — the page's counts seed every chosen option (an open-daily
     // party is chosen in its wizard instead); the add-ons ride either way.
@@ -771,13 +898,20 @@ export default function ConsumerExperienceDetailScreen({
       setOccurrencePickerVisible(true);
       return;
     }
-    if (bookableOccurrences.length === 1) {
-      setSelectedEventDateId(bookableOccurrences[0].eventDateId);
-    } else {
-      setSelectedEventDateId(null);
+    // #4969 (RC-2): the cart NEVER opens without a date. Zero bookable dates
+    // means every date has ended (the ended state shows) or every date is full
+    // (the sold-out word shows) — tell the guest which, never a dead cart.
+    if (bookableOccurrences.length === 0) {
+      toastManager.info(
+        occurrences.length > 0
+          ? t("cards:experienceEnded.allFull", { defaultValue: "Every date is full right now." })
+          : t("cards:experienceEnded.noDates", { defaultValue: "No dates are open right now." }),
+      );
+      return;
     }
+    setSelectedEventDateId(bookableOccurrences[0].eventDateId);
     setCartVisible(true);
-  }, [tickets, bookableOccurrences, openDaily, optionQuantities, addOnPicks]);
+  }, [isEnded, tickets, bookableOccurrences, occurrences, openDaily, optionQuantities, addOnPicks, t]);
   const handleGuestSignIn = useCallback((): void => {
     setGuestSheetVisible(false);
     // #4832 (I-4832-NO-NAVIGATE-UNDER-CLOSING-WINDOW): replacing the route
@@ -795,6 +929,7 @@ export default function ConsumerExperienceDetailScreen({
     setSelectedBookedEndAt(null);
     setSelectedPartySize(null);
     setSelectedQuantity(1);
+    // sheet-handoff-ok: the date picker and the cart are both inline BaseBottomSheets (no native window to wait for)
     setOccurrencePickerVisible(false);
     setCartVisible(true);
   }, []);
@@ -839,6 +974,7 @@ export default function ConsumerExperienceDetailScreen({
           partySize: sel.partySize,
         }),
       );
+      // sheet-handoff-ok: the reserve picker and the cart are both inline BaseBottomSheets (no native window to wait for)
       setReservePickerVisible(false);
       setCartVisible(true);
     },
@@ -996,8 +1132,13 @@ export default function ConsumerExperienceDetailScreen({
           } else {
             setOccurrencePickerVisible(true);
           }
+        } else if (result.token === "event_no_active_dates") {
+          // #4969: every date has ended since the page opened. Say so (not
+          // "Payment failed") and re-read, so the page flips to its ended state.
+          toastManager.show(checkoutRefusalMessage(result.token, result.message), "warning");
+          freshDetailQuery.refetch();
         } else {
-          toastManager.show(result.message, "error");
+          toastManager.show(checkoutRefusalMessage(result.token, result.message), "error");
         }
       }
       return result;
@@ -1278,7 +1419,11 @@ export default function ConsumerExperienceDetailScreen({
     // issue #3284 — section 10 refund terms come ONLY from the fresh by-slug read
     // (the deck seed carries none). Before it arrives they stay unknown → hidden.
     refundPolicyState: freshDetail?.refundPolicyState,
-    offeringClosed: freshDetail?.offeringClosed,
+    // #4969: the live shared verdict (a date can end while the page is open).
+    offeringClosed:
+      acquisitionState === null
+        ? freshDetail?.offeringClosed
+        : acquisitionState.kind === "ended" || acquisitionState.kind === "cancelled",
   });
   // ORCH-1187 FIX-3(a): the seed adapter derives openDaily from the (possibly
   // stale) SEED recurrence fields. Override with the screen's fresh-preferred
@@ -1469,10 +1614,20 @@ export default function ConsumerExperienceDetailScreen({
   );
 
   // State banner driven by the resolved CTA (one owner — resolveOfferingCta).
+  // #4969: an ended experience shows the shared past-event notice copy.
   const stateBanner =
-    offeringCta.kind === "unavailable"
-      ? { title: offeringCta.title, subline: offeringCta.subline }
-      : null;
+    isEnded && acquisitionState !== null && acquisitionState.kind === "ended"
+      ? {
+          title: t("cards:experienceEnded.title", { defaultValue: "This has ended" }),
+          subline: eventAcquisitionNoticeCopy(
+            acquisitionState,
+            "event",
+            seed?.brandName ?? "",
+          ).body,
+        }
+      : offeringCta.kind === "unavailable"
+        ? { title: offeringCta.title, subline: offeringCta.subline }
+        : null;
   const stateBannerNode: ReactElement | null =
     stateBanner !== null ? (
       <View
@@ -1528,7 +1683,33 @@ export default function ConsumerExperienceDetailScreen({
   const SHEET_BOTTOM_OVERSHOOT = 63;
   const reserveBarClearance = 8;
 
-  const dockedReserve: ReactElement = (
+  // #4969 (D3): ended → "This has ended · <day>, <time>" + Find similar (and
+  // "More from <brand>"), never Reserve or a price.
+  // Plain function: this runs after the seed===null early return (no hooks here).
+  const handleFindSimilar = (): void => {
+    openFindSimilarExperiences({
+      intents: freshDetail?.intents ?? seed?.experienceIntents ?? [],
+      close: onBack,
+    });
+  };
+  const endedBar = (variant: "docked" | "floating"): ReactElement => (
+    <ExperienceEndedBar
+      variant={variant}
+      endedAtLine={endedAtLine}
+      brandName={seed?.brandName ?? null}
+      onFindSimilar={handleFindSimilar}
+      onMoreFromBrand={
+        typeof seed?.brandSlug === "string" && seed.brandSlug.length > 0
+          ? handleViewBrand
+          : null
+      }
+      safeAreaBottom={insets.bottom}
+      sheetBottomOvershoot={variant === "floating" ? SHEET_BOTTOM_OVERSHOOT : 0}
+      onDockLayout={variant === "docked" ? handleDockLayout : undefined}
+    />
+  );
+
+  const dockedReserve: ReactElement = isEnded ? endedBar("docked") : (
     <TripReserveBar
       cta={offeringCta}
       palette={palette}
@@ -1542,7 +1723,11 @@ export default function ConsumerExperienceDetailScreen({
       testID="orch-1138-consumer-experience-reserve"
     />
   );
-  const floatingReserve: ReactElement | null = floatingPillVisible ? (
+  const floatingReserve: ReactElement | null = !floatingPillVisible
+    ? null
+    : isEnded
+      ? endedBar("floating")
+      : (
     <TripReserveBar
       cta={offeringCta}
       palette={palette}
@@ -1555,7 +1740,7 @@ export default function ConsumerExperienceDetailScreen({
       sheetBottomOvershoot={SHEET_BOTTOM_OVERSHOOT}
       testID="orch-1138-consumer-experience-reserve"
     />
-  ) : null;
+  );
 
   return (
     <>
@@ -1596,6 +1781,8 @@ export default function ConsumerExperienceDetailScreen({
           ) : (
             coverMediaNode
           )}
+          {/* #4969 (design E): an ended experience's hero is greyed and dimmed. */}
+          {isEnded ? <OfferingEndedHeroVeil /> : null}
           <View style={styles.coverScrim} pointerEvents="none" />
         </View>
 
@@ -1670,6 +1857,7 @@ export default function ConsumerExperienceDetailScreen({
               variant="phone"
               formatStopTime={(iso: string | null) => formatStartTime(iso)}
               stateBanner={stateBannerNode}
+              endedWhenLine={endedWhenLine}
               dockedReserve={dockedReserve}
               // ORCH-1339 — cross-entity social proof (server-gated payload).
               // #1708 — Right now: weather, travel and busyness for this location.

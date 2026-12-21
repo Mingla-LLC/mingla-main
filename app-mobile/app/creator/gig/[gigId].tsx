@@ -17,6 +17,7 @@ import { JOIN_IN_FLIGHT } from '../../../src/components/programs/programRefresh'
 import { sectionWord } from '../../../src/components/creator/contract/contractWords';
 import { useRefreshOnFocus } from '../../../src/components/programs/useProgramRefresh';
 import { Icon } from '../../../src/components/ui/Icon';
+import { useCloseThen } from '../../../src/hooks/useCloseThen';
 
 type FormatRow = { key: string; name: string; one_line: string; structure: Array<{ key: string; from: number; to: number }>; example_asset_ids: string[] };
 
@@ -37,6 +38,7 @@ export default function CreatorGigScreen(): React.ReactElement {
     },
   });
   const [sheetOpen, setSheetOpen] = useState(false);
+  const sheetHandoff = useCloseThen(); // #4969: the result alert opens from the price sheet's own dismissal
   const [price, setPrice] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -101,9 +103,12 @@ export default function CreatorGigScreen(): React.ReactElement {
     try {
       if (sheetMode === 'change') await creatorGigsService.changeInterestPrice(g.id, pkg.id, minor, note);
       else await creatorGigsService.sendInterest(g.id, pkg.id, minor, note);
-      setSent(true); setSheetOpen(false);
+      setSent(true);
+      const resultMode = sheetMode;
+      sheetHandoff.closeThen(() => setSheetOpen(false), () => {
+        Alert.alert(resultMode === 'change' ? 'Price updated' : 'Interest sent', resultMode === 'change' ? 'The host sees your new price.' : 'The host sees your profile, rate and showcase, not your contact details. You’ll hear back in Creator.');
+      });
       await queryClient.invalidateQueries({ queryKey: ['creator'] });
-      Alert.alert(sheetMode === 'change' ? 'Price updated' : 'Interest sent', sheetMode === 'change' ? 'The host sees your new price.' : 'The host sees your profile, rate and showcase, not your contact details. You’ll hear back in Creator.');
     } catch (e) {
       // ok:false (note_not_anonymous, payout_rail_mismatch, creator_not_ready, gig_full, already_interested) lands here, never as success.
       const failure = e instanceof ProgramActionError ? e : new ProgramActionError('unknown_error');
@@ -177,7 +182,7 @@ export default function CreatorGigScreen(): React.ReactElement {
     {unpayable ? <ProgramNotice tone="warning" text={programErrorMessage('gig_cannot_be_paid', { currency: g.currency ?? null })} />
       : !verified ? <ProgramNotice text="Browse now. Sending interest unlocks when setup is done." /> : !pkg ? <ProgramNotice tone="warning" text="Set a rate for this format first, then send interest." /> : null}
 
-    <ProgramSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} title={sheetMode === 'change' ? 'Change your price' : 'Your price for this gig'} snapPoints={['80%']} busy={busy}
+    <ProgramSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} onNativeDismiss={sheetHandoff.onNativeDismiss} title={sheetMode === 'change' ? 'Change your price' : 'Your price for this gig'} snapPoints={['80%']} busy={busy}
       footer={<ProgramButton label={sheetMode === 'change' ? 'Save new price' : 'Send interest'} busy={busy} disabled={!price.trim()} onPress={() => void send()} />}>
       {pkg ? <>
         <ProgramField inSheet label="Your price" prefix={currencySymbol(quoteCurrency)} suffix={quoteCurrency} value={price}

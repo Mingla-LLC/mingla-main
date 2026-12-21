@@ -1,16 +1,12 @@
 /**
  * #4931 Android device test fixes (Galaxy A72, Guest chat):
- *   P1-1  a GIF from GIPHY posts on a phone (React Native cannot build a Blob
- *         from an ArrayBuffer, so the GIF is downloaded once to the app cache).
+ *   P1-1  (retired by #4969: GIFs go by GIPHY reference, nothing is downloaded).
  *   P2-1  tapping a posted photo opens it full screen; long-press still opens
  *         the message sheet.
  *   P2-2  a refresh after a send, reaction, unsend or realtime change keeps the
  *         list on screen (only the first load shows the spinner).
  *
  * fails-on-revert (true line deletion):
- *   - delete the `if (Platform.OS !== "web") { ... }` block in
- *     giphyGifAsPickedFile → the phone path builds a Blob from an ArrayBuffer
- *     and the RN-style Blob below throws, so the GIF happy case fails.
  *   - delete `onPress={() => setViewerOpen(true)}` in GroupChatMessageMedia →
  *     the viewer never gets a request and the photo case fails.
  *   - replace `if (!loadedRef.current) setLoading(true);` with
@@ -76,11 +72,6 @@ const { act, create } = require("react-test-renderer") as {
   };
 };
 
-import {
-  GuestChatMediaError,
-  giphyGifAsPickedFile,
-  sendGuestChatMedia,
-} from "../../../services/groupChatMediaService";
 import { GroupChatMessageMedia } from "../GroupChatMessageMedia";
 import { useEventGroupChat } from "../../../hooks/useEventGroupChat";
 
@@ -98,55 +89,9 @@ afterEach(() => {
   globalThis.Blob = RealBlob;
 });
 
-describe("#4931 P1-1 GIF send on a phone", () => {
-  it("downloads the GIF once to the cache and uploads it like a picked photo (happy)", async () => {
-    (Platform as { OS: string }).OS = "android";
-    // React Native's Blob refuses ArrayBuffer parts, as on the A72.
-    globalThis.Blob = class {
-      constructor() {
-        throw new Error("Creating blobs from 'ArrayBuffer' and 'ArrayBufferView' are not supported");
-      }
-    } as unknown as typeof Blob;
-    mockDownload.mockResolvedValue({ status: 200, uri: "file:///cache/giphy-abc123.gif" });
-    mockInfo.mockResolvedValue({ exists: true, size: 1234 });
-    const fetchSpy = jest.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      arrayBuffer: async () => new ArrayBuffer(1234),
-    } as unknown as Response);
-    mockRpc.mockImplementation(async (name: string) =>
-      name === "issue_4114_chat_media_quota"
-        ? { data: [{ used_bytes: 0, limit_bytes: 50_000_000 }], error: null }
-        : { data: { id: "m-gif" }, error: null });
-    mockUpload.mockResolvedValue({ error: null });
-
-    const file = await giphyGifAsPickedFile("https://media.giphy.com/media/abc123/giphy.gif", "abc123");
-    expect(mockDownload).toHaveBeenCalledWith("https://media.giphy.com/media/abc123/giphy.gif", "file:///cache/giphy-abc123.gif");
-    expect(file).toEqual({ uri: "file:///cache/giphy-abc123.gif", name: "giphy-abc123.gif", mimeType: "image/gif", size: 1234 });
-
-    await expect(sendGuestChatMedia({ conversationId: CONV, file })).resolves.toBe("m-gif");
-    expect(fetchSpy).toHaveBeenCalledWith("file:///cache/giphy-abc123.gif");
-    expect(fetchSpy).not.toHaveBeenCalledWith("https://media.giphy.com/media/abc123/giphy.gif");
-    const [uploadPath, , uploadOptions] = mockUpload.mock.calls[0] as [string, unknown, { contentType: string }];
-    expect(uploadPath).toMatch(new RegExp(`^${CONV}/[0-9a-f-]{36}\\.gif$`));
-    expect(uploadOptions.contentType).toBe("image/gif");
-    const send = mockRpc.mock.calls.find(([name]) => name === "issue_4459_send_brand_guest_message");
-    expect(send?.[1]).toMatchObject({ p_message_type: "image", p_mime: "image/gif", p_file_size: 1234, p_file_path: uploadPath });
-    fetchSpy.mockRestore();
-  });
-
-  it("a failed GIPHY download says so and uploads nothing (adversarial)", async () => {
-    (Platform as { OS: string }).OS = "ios";
-    mockDownload.mockResolvedValue({ status: 404, uri: "file:///cache/giphy-x.gif" });
-    await expect(giphyGifAsPickedFile("https://media.giphy.com/media/x/giphy.gif", "x/../y")).rejects.toMatchObject({
-      constructor: GuestChatMediaError,
-      code: "upload_failed",
-    });
-    // The id never escapes the cache folder.
-    expect(mockDownload).toHaveBeenCalledWith("https://media.giphy.com/media/x/giphy.gif", "file:///cache/giphy-x____y.gif");
-    expect(mockInfo).not.toHaveBeenCalled();
-    expect(mockUpload).not.toHaveBeenCalled();
-  });
-});
+// [TEST-MOD-APPROVED #4969] P1-1 (download a GIPHY GIF and re-upload it) is
+// gone: a GIF is sent by GIPHY reference (I-4969-GIF-BY-REFERENCE), pinned in
+// issue_4969_guest_chat_gif_and_files.test.tsx.
 
 describe("#4931 P2-1 tap a posted photo", () => {
   async function renderPhoto(message: Record<string, unknown>, onLongPress: () => void) {

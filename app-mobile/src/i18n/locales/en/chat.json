@@ -244,6 +244,7 @@
   "programTeamSubtitle": "Official Mingla program team",
   "attachCamera": "Camera",
   "attachLibrary": "Photos and videos",
+  "attachLibraryTile": "Photos",
   "attachFile": "File",
   "attachSend": "Send {{count}}",
   "a11yRemoveAttachment": "Remove",
@@ -659,5 +660,12 @@
   "brandChatMoreBookingsA11y_one": "{{count}} more booking. Open your purchases",
   "brandChatMoreBookingsA11y_other": "{{count}} more bookings. Open your purchases",
   "tombstoneHostRemoved": "Message removed by {{name}}",
-  "tombstoneHostRemovedGeneric": "Message removed by the host"
+  "tombstoneHostRemovedGeneric": "Message removed by the host",
+  "fileTypeNotAllowedTitle": "That file can't be sent",
+  "fileTypeNotAllowedBody": "Chats take PDF, Word, Excel, PowerPoint, text and CSV files.",
+  "fileSaved": "Saved",
+  "fileActionFailed": "Couldn't open that file. Try again.",
+  "fileRefused": "This file couldn't be sent. Only PDF, Word, Excel, PowerPoint, text and CSV files can go in chats.",
+  "attachHelper": "Up to 10 photos or videos, or one file up to 25 MB",
+  "attachHelperNoFiles": "Up to 10 photos or videos"
 }

@@ -203,7 +203,13 @@ describe("ORCH-0964 design rework — public event page premium renderer", () =>
     expect(sharedSource).toContain("onOpenMaps: callbacks.onOpenMaps,");
     expect(sharedSource).toContain("onPress={mapsActions.requestOpenMaps}");
     expect(mapsActionsSource).toContain("onOpenMaps(target, app);");
-    expect(mapsActionsSource).toContain("onOpenMaps(target);");
+    // [TEST-MOD-APPROVED #4969] item 9 moved the "ask, then open" half into
+    // useMapsChooser (one owner for every Open in maps button). The page
+    // controller hands it the host callback and the SAME gated target, and
+    // the chooser forwards that target untouched when there is nothing to ask.
+    expect(mapsActionsSource).toContain("openTarget: onOpenMaps,");
+    expect(mapsActionsSource).toContain("requestOpen(target);");
+    expect(mapsActionsSource).toContain("openWith(target);");
     expect(sharedSource).toContain("Open maps");
     expect(sharedSource).toContain("styles.venueMapsPill");
     expect(sharedSource).toContain("borderColor: palette.accentText");

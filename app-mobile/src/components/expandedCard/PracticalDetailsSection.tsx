@@ -49,6 +49,7 @@ import { FactRow, LinkRow, Section, present } from "./SpineParts";
 import { SPINE } from "./spineTokens";
 // issue #2468 — the ONE host effect that opens a maps deep link.
 import { openPlaceDirections } from "./placeDirections";
+import { useOpenInMaps, type OpenInMaps } from "../../hooks/useOpenInMaps";
 
 export type PracticalOpeningHours =
   | string
@@ -110,6 +111,8 @@ export default function PracticalDetailsSection({
 }: PracticalDetailsSectionProps): React.ReactElement | null {
   const { t } = useTranslation(["expanded_details", "cards", "common"]);
   const [showWeek, setShowWeek] = React.useState(false);
+  // #4969 — iPhone asks Apple Maps or Google Maps (the shared chooser).
+  const openInMaps = useOpenInMaps();
 
   // Hooks run unconditionally, above every early return.
   /*
@@ -165,14 +168,14 @@ export default function PracticalDetailsSection({
           label={t("cards:expanded.starts_at", { defaultValue: "Starts at" })}
           value={startsAt}
           trailingIcon="open-outline"
-          onPress={startsAt === null ? undefined : () => openMaps(startsAt, onLinkUnavailable, t, null)}
+          onPress={startsAt === null ? undefined : () => openMaps(openInMaps, startsAt, onLinkUnavailable, t, null)}
         />
         <FactRow
           first={startsAt === null}
           label={t("cards:expanded.ends_near", { defaultValue: "Ends near" })}
           value={endsNear}
           trailingIcon="open-outline"
-          onPress={endsNear === null ? undefined : () => openMaps(endsNear, onLinkUnavailable, t, null)}
+          onPress={endsNear === null ? undefined : () => openMaps(openInMaps, endsNear, onLinkUnavailable, t, null)}
         />
       </Section>
     );
@@ -190,7 +193,7 @@ export default function PracticalDetailsSection({
         label={t("expanded_details:action_buttons.address", { defaultValue: "Address" })}
         value={present(address) ? address : null}
         trailingIcon="open-outline"
-        onPress={present(address) ? () => openMaps(address, onLinkUnavailable, t, coordinates) : undefined}
+        onPress={present(address) ? () => openMaps(openInMaps, address, onLinkUnavailable, t, coordinates) : undefined}
       />
 
       {weekdayLines.length > 0 ? (
@@ -319,6 +322,7 @@ function displayHost(url: string): string {
 }
 
 function openMaps(
+  openInMaps: OpenInMaps,
   address: string,
   onUnavailable: (what: string) => void,
   t: (key: string, opts?: Record<string, unknown>) => string,
@@ -333,6 +337,7 @@ function openMaps(
     preserved: `preflight: true` + `onUnavailable`.
   */
   openPlaceDirections(
+    openInMaps,
     { lat: coordinates?.lat ?? null, lng: coordinates?.lng ?? null, label: address },
     {
       preflight: true,

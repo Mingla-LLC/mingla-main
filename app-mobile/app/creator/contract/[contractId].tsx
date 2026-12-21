@@ -56,7 +56,7 @@ export default function CreatorContractScreen(): React.ReactElement {
   // A red message never outlives the step it was about: clear it when the contract changes state.
   const liveState = query.data?.contract.state ?? null;
   useEffect(() => { setErrors({}); }, [liveState]);
-  const pull = (): void => { setErrors({}); setStale(null); void refresh(); };
+  const pull = (): Promise<void> => { setErrors({}); setStale(null); return refresh(); };
   // Reopened (from a notification or link) or back from the background: read it again,
   // so neither the old state nor a cached "isn't available" sticks.
   useRefreshOnFocus(() => { if (contractId) void queryClient.invalidateQueries({ queryKey: ['creator', 'contract', contractId] }, JOIN_IN_FLIGHT); });
@@ -112,7 +112,7 @@ export default function CreatorContractScreen(): React.ReactElement {
       await act('counter', () => creatorGigsService.counter(contractId, minor, counterNote), () => setSheet(null),
         (e) => (toProgramError(e).code === 'fee_below_minimum' ? minFeeError(currency) || null : null));
     };
-    return <ProgramScreen title="Offer" refreshing={query.isFetching} onRefresh={pull}
+    return <ProgramScreen title="Offer" onRefresh={pull}
       footer={<View style={{ gap: 8 }}>
         <View style={styles.two}>
           <ProgramButton label="Decline" variant="secondary" style={s.flex} busy={busy === 'decline'} disabled={busy !== null} onPress={decline} />
@@ -202,7 +202,7 @@ export default function CreatorContractScreen(): React.ReactElement {
     { text: 'Cancel gig', style: 'destructive', onPress: () => void act('cancel', () => creatorGigsService.refund(contractId, 'creator_after_accept')) },
   ]);
 
-  return <ProgramScreen title={title} refreshing={query.isFetching} onRefresh={pull}>
+  return <ProgramScreen title={title} onRefresh={pull}>
     <BrandCard workspace={w} />
 
     <ProgramCard tone="highlight">
