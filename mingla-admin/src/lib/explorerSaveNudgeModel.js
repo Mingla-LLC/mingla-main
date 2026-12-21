@@ -58,14 +58,23 @@ export function draftFor(copyRow) {
 }
 
 /**
- * The boxes to show when the page is read again. Boxes the person has changed
- * since the copy they were based on are kept as typed; untouched boxes take the
- * newly read copy. Answers { draft, base }: `base` is the copy to compare with
- * next time.
+ * The boxes to show when the page is read again, box by box: a box changed
+ * since the copy it was based on is kept as typed; an untouched box takes the
+ * newly read copy (so a teammate's fix to another box is not written over).
+ * Answers { draft, base }: `base` is the copy to compare with next time.
  */
 export function reconcileDraft(draft, baseCopy, newCopy) {
-  if (isDirty(draft, baseCopy) && isDirty(draft, newCopy)) return { draft, base: newCopy ?? null };
-  return { draft: draftFor(newCopy), base: newCopy ?? null };
+  const base = draftFor(baseCopy);
+  const fresh = draftFor(newCopy);
+  const next = {};
+  let kept = true;
+  for (const f of FIELDS) {
+    const typed = String(draft?.[f.key] ?? "");
+    const touched = typed.trim() !== base[f.key].trim();
+    next[f.key] = touched ? typed : fresh[f.key];
+    if (next[f.key] !== draft?.[f.key]) kept = false;
+  }
+  return { draft: kept ? draft : next, base: newCopy ?? null };
 }
 
 /** The boxes after typing `value` into one of them; the other three are untouched. */

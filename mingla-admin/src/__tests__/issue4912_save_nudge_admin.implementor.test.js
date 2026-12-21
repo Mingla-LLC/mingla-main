@@ -381,7 +381,7 @@ describe("#4912 SN-7 what Save, Add and Remove do", () => {
     assert.deepEqual(M.reconcileDraft(M.draftFor(a), a, b), { draft: M.draftFor(b), base: b });
     // Saved A, typed more before the reload came back with A: the typing is kept.
     const typing = { ...M.draftFor(a), emailBody: "a mail, and more" };
-    const kept = M.reconcileDraft(typing, null, a);
+    const kept = M.reconcileDraft(typing, a, a);
     assert.equal(kept.draft, typing);
     assert.equal(kept.base, a);
     // The reload brought exactly what was typed (the save itself): nothing is dirty afterwards.
@@ -390,8 +390,16 @@ describe("#4912 SN-7 what Save, Add and Remove do", () => {
     assert.equal(M.isDirty(same.draft, same.base), false);
     // Cleared elsewhere while untouched: the boxes empty.
     assert.deepEqual(M.reconcileDraft(M.draftFor(a), a, null), { draft: M.draftFor(null), base: null });
-    // Typed over a copy that was then cleared elsewhere: the typing is kept.
-    assert.equal(M.reconcileDraft(typing, a, null).draft, typing);
+    // Typed over a copy that was then cleared elsewhere: the typed box is kept, the others empty.
+    assert.deepEqual(M.reconcileDraft(typing, a, null).draft, { ...M.draftFor(null), emailBody: "a mail, and more" });
+    // I changed the push title; a teammate fixed the email text meanwhile: both survive.
+    const mine = { ...M.draftFor(a), pushTitle: "my title" };
+    const theirs = { ...a, emailBody: "their fixed mail", updatedAt: "2026-12-21T12:00:00+00:00" };
+    const merged = M.reconcileDraft(mine, a, theirs);
+    assert.deepEqual(merged.draft, { pushTitle: "my title", pushBody: "a body", emailSubject: "a subject", emailBody: "their fixed mail" });
+    assert.equal(merged.base, theirs);
+    // We both changed the same box: mine is kept on screen (and Save will send it).
+    assert.equal(M.reconcileDraft(mine, a, { ...a, pushTitle: "their title" }).draft.pushTitle, "my title");
   });
   it("every form on the page reaches the right writer with its own city and message", async () => {
     const log = [];
