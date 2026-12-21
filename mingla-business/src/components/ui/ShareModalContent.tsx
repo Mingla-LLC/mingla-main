@@ -287,10 +287,6 @@ export const ShareBody: React.FC<ShareBodyProps> = ({ visible, onClose, url, tit
   const status = previewCopy.status;
   const metaLine = `${previewCopy.kind || sentenceNoun(contentKind)}${status ? ` · ${status}` : ''}`;
   const posterShown = Boolean(prepared?.media?.posterUrl) && !posterFailed && (Platform.OS !== 'web' || readiness === 'ready' || prepared?.media === null);
-  const readinessCopy = readiness === 'pending' ? 'Checking the preview…' : readiness === 'retrying' ? 'Checking the preview…'
-    : readiness === 'waiting' ? 'Preview is still preparing.'
-    : readiness === 'offline' ? 'Connect to finish preparing the preview.' : readiness === 'terminal' ? 'This share is no longer available.'
-    : readiness === 'transient' ? "Couldn't prepare the preview." : '';
   // One reserved status line: nothing below ever adds a row, so the sheet never changes height.
   let statusText = '';
   let statusBusy = false;
@@ -305,13 +301,15 @@ export const ShareBody: React.FC<ShareBodyProps> = ({ visible, onClose, url, tit
   }
   else if (!prepared && !isOnline) statusText = 'Offline: sharing the full link';
   else if (!prepared) { statusText = 'Making a short link…'; statusBusy = true; }
-  else if (prepared.media && readiness !== 'ready' && readiness !== 'idle') {
-    statusText = readinessCopy;
-    statusBusy = readiness === 'pending' || readiness === 'retrying';
-    statusError = readiness === 'terminal' || readiness === 'transient';
-    if (readiness === 'offline' && isOnline) statusRetry = () => verifyReadiness(true);
-    else if (readiness === 'waiting' || readiness === 'transient') statusRetry = () => verifyReadiness(true);
-    else if (readiness === 'terminal') { statusRetry = () => { setPrepared(null); prepare(); }; statusRetryLabel = 'Prepare again'; }
+  // #4969 live check: the link card (the picture chat apps show) is checked
+  // silently. Share and Copy never wait for it, and the cover above is the
+  // offering's own photo, so 'checking' or 'couldn't prepare' told the host
+  // nothing true about the link. Only a link that is really gone shows here.
+  else if (prepared.media && readiness === 'terminal') {
+    statusText = 'This share is no longer available.';
+    statusError = true;
+    statusRetry = () => { setPrepared(null); prepare(); };
+    statusRetryLabel = 'Prepare again';
   }
   else statusText = 'Short link ready';
 

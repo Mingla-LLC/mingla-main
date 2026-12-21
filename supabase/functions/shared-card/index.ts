@@ -5,6 +5,7 @@ import { createContentShareV1, logShareRejection, refreshContentShareV1, validat
 import { isPlaceShareServable } from "../_shared/contentShare.ts";
 import { constantTimeEqualSecret, contentShareCreateRateLimitArgs } from "../_shared/contentShareProxyAuth.ts";
 import { resolveRuntimeBoolean } from "../_shared/runtimeConfig.ts";
+import { warmContentShareCard } from "../_shared/contentShareCardWarm.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -171,6 +172,10 @@ serve(async (req) => {
         });
         if (markError) throw new Error("share_sharer_opt_in_failed");
       }
+      // #4969 live check: draw this version's link card now, in the
+      // background, so the share sheet's check and a chat app's preview fetch
+      // find it cached instead of waiting for it to be drawn.
+      if (created.status < 300) warmContentShareCard(created.body?.shortCode, created.body?.version);
       return json(created.body, created.status);
     }
     // The trusted public proxy is authorized only for content_share_v1. Legacy

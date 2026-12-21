@@ -141,10 +141,12 @@ test('A-H7 Consumer and Business gate only native Share while Copy/internal work
   // reserved status line (no extra row), and Share is never held on the readiness check.
   for (const source of [business]) {
     assert.match(source, /checkContentShareReadiness/);
-    assert.match(source, /Checking the preview…/);
-    assert.match(source, /Preview is still preparing\./);
-    assert.match(source, /Connect to finish preparing the preview\./);
-    assert.match(source, /Couldn't prepare the preview\./);
+    // #4969 live check: the card check is silent. A working link never shows
+    // a preview line; only a dead link does.
+    assert.doesNotMatch(source, /Checking the preview…/);
+    assert.doesNotMatch(source, /Preview is still preparing\./);
+    assert.doesNotMatch(source, /Connect to finish preparing the preview\./);
+    assert.doesNotMatch(source, /Couldn't prepare the preview\./);
     assert.match(source, /This share is no longer available\./);
     assert.match(source, /status: \{ height: 20/);
   }
@@ -197,5 +199,6 @@ test('A-H8 lifecycle invalidation refreshes an open sheet and transactional inva
   assert.match(businessNetworkWeb, /addEventListener\?\.\('offline'/);
   assert.doesNotMatch(businessNetworkWeb, /@react-native-community\/netinfo/);
   // [TEST-MOD-APPROVED #4969] #4969: the status line offers Retry for the readiness check only while online.
-  assert.match(business, /if \(readiness === 'offline' && isOnline\) statusRetry = \(\) => verifyReadiness\(true\)/);
+  // [TEST-MOD-APPROVED #4969] live check: the card check is silent, so there is no offline Retry button; coming back online re-checks on its own.
+  assert.match(business, /else if \(isOnline && prepared\?\.media && readiness === 'offline'\) verifyReadiness\(true\)/);
 });
