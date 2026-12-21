@@ -23,7 +23,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -104,6 +104,10 @@ const LazyInviteSendProgressCard = React.lazy(() =>
 import { inviteGuestsDisabledFor } from "../../../../src/utils/guestRosterPills";
 import { GuestDayChips } from "../../../../src/components/guests/GuestDayChips";
 import { guestRosterExportReadyMessage, legacyReAddText } from "../../../../src/utils/guestRosterPills";
+import {
+  GUEST_ROSTER_EXPORT_STILL_WAITING_MESSAGE,
+  waitForGuestRosterExport,
+} from "../../../../src/utils/guestRosterExportWait";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Input } from "../../../../src/components/ui/Input";
@@ -394,6 +398,22 @@ export default function EventGuestsListRoute(): React.ReactElement {
     message: "",
   });
   const pendingRosterExportJob = useRef<string | null>(null);
+  const pendingRosterExportKey = useRef<string | null>(null);
+  // issue #3281 — a waiting export belongs to one visit to this page. The
+  // number moves on when the host goes to another screen (this page stays
+  // mounted under it) or closes the page, and a wait started before then
+  // stops: no file opens over the order or guest they went to read. Coming
+  // back cannot revive it; the job is kept, so the next tap opens the file.
+  const rosterExportVisit = useRef(0);
+  const rosterExportWaiting = useRef(false);
+  useFocusEffect(
+    useCallback(() => () => {
+      rosterExportVisit.current += 1;
+    }, []),
+  );
+  useEffect(() => () => {
+    rosterExportVisit.current += 1;
+  }, []);
 
   const showToast = useCallback((message: string): void => {
     setToast({ visible: true, message });
@@ -601,7 +621,21 @@ export default function EventGuestsListRoute(): React.ReactElement {
     dayId: string | null;
   }): Promise<void> => {
     if (typeof eventId !== "string") return;
+    // issue #3281 — one wait at a time: a second tap while the file is being
+    // prepared must not open it twice.
+    if (rosterExportWaiting.current) {
+      showToast(GUEST_ROSTER_EXPORT_STILL_WAITING_MESSAGE);
+      return;
+    }
+    rosterExportWaiting.current = true;
+    const visit = rosterExportVisit.current;
+    const left = (): boolean => rosterExportVisit.current !== visit;
     try {
+      // A job left waiting is resumed only for the same list: after a change
+      // of filter, search, sort or day the host is asking for a different file.
+      const exportKey = JSON.stringify([input.filter, input.search.trim(), input.sort, input.dayId]);
+      if (pendingRosterExportKey.current !== exportKey) pendingRosterExportJob.current = null;
+      pendingRosterExportKey.current = exportKey;
       const requested = pendingRosterExportJob.current === null
         ? await requestGuestRosterExport({
           eventId,
@@ -616,22 +650,37 @@ export default function EventGuestsListRoute(): React.ReactElement {
       if (jobId === null) throw new Error("guest_roster_export_job_missing");
       pendingRosterExportJob.current = jobId;
       showToast("Preparing the audited guest export…");
-      for (let attempt = 0; attempt < 15; attempt += 1) {
-        const status = await getGuestRosterExport(jobId);
-        if (status.status === "failed") throw new Error("guest_roster_export_failed");
-        if (status.status === "ready" && typeof status.signedUrl === "string") {
-          await Linking.openURL(status.signedUrl);
-          pendingRosterExportJob.current = null;
-          // issue #3281 — never present a short file as complete.
-          showToast(guestRosterExportReadyMessage(status.omittedPersonCount));
+      // issue #3281 — wait past the worker's one-minute tick, and stop when
+      // the host leaves this page.
+      const result = await waitForGuestRosterExport({
+        jobId,
+        getStatus: getGuestRosterExport,
+        isCancelled: left,
+        onStillWaiting: () => showToast(GUEST_ROSTER_EXPORT_STILL_WAITING_MESSAGE),
+      });
+      if (result.kind === "cancelled") return;
+      if (result.kind === "failed") throw new Error("guest_roster_export_failed");
+      if (result.kind === "ready") {
+        try {
+          await Linking.openURL(result.signedUrl);
+        } catch {
+          // The file exists: keep the job, so the next tap opens it again
+          // instead of starting a second export.
+          showToast("The export is ready but couldn't be opened. Tap Export to try again.");
           return;
         }
-        await new Promise<void>((resolve) => setTimeout(resolve, 2_000));
+        pendingRosterExportJob.current = null;
+        // issue #3281 — never present a short file as complete.
+        showToast(guestRosterExportReadyMessage(result.omittedPersonCount));
+        return;
       }
       showToast("The export is still being prepared. Tap Export again shortly to check it.");
     } catch {
+      if (left()) return;
       pendingRosterExportJob.current = null;
       showToast("Couldn't prepare the export. Tap Export to try again.");
+    } finally {
+      rosterExportWaiting.current = false;
     }
   }, [eventId, showToast]);
 

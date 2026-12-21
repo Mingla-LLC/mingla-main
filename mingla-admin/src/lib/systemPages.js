@@ -196,7 +196,20 @@ export function providerStatus(svc) {
   if (balance?.critical) return { key: "low", label: "Almost out", variant: "error", rank: 1 };
   if (balance?.low) return { key: "low", label: "Low balance", variant: "warning", rank: 2 };
   if (worst === "degraded") return { key: "degraded", label: "Slow or failing", variant: "warning", rank: 3 };
-  if (worst === null) return { key: "unknown", label: "Never checked", variant: "default", rank: 4 };
+  if (worst === null) {
+    // #3281 — a check that ran and could not read is "Unknown", not "Never
+    // checked": the second hides a failed read behind a check that is still due.
+    // The watch for events nobody can buy is a warning when it can't read:
+    // an unsellable event may be hiding behind it.
+    return lastCheckedAt(svc) !== null
+      ? {
+          key: "unreadable",
+          label: "Unknown",
+          variant: svc?.service_key === UNSELLABLE_EVENTS_SERVICE_KEY ? "warning" : "default",
+          rank: svc?.service_key === UNSELLABLE_EVENTS_SERVICE_KEY ? 3.5 : 4,
+        }
+      : { key: "unknown", label: "Never checked", variant: "default", rank: 4 };
+  }
   return { key: "ok", label: "OK", variant: "success", rank: 5 };
 }
 
@@ -287,6 +300,18 @@ export function platformProblems({ services = [], queue = null, stripe = null } 
         detail: b?.line ? `Below the ${b.line} warning line.` : "Below its warning line.",
       });
     } else if (status.key === "degraded") out.push({ key: svc.service_key, tone: "warning", badge: "Slow", title: name, detail: "Some checks are slow or failing." });
+  }
+  // #3281 — checks that ran and could not read are named on their own line.
+  const unreadable = (services || []).filter((svc) => providerStatus(svc).key === "unreadable");
+  if (unreadable.length > 0) {
+    const names = unreadable.map((svc) => svc.display_name || svc.service_key);
+    out.push({
+      key: "unreadable",
+      tone: unreadable.some((svc) => providerStatus(svc).variant === "warning") ? "warning" : "default",
+      badge: "Unknown",
+      title: `${names.join(", ")} ${names.length === 1 ? "was" : "were"} checked but gave no answer`,
+      detail: "The last check ran and couldn't tell, so this is not an all clear.",
+    });
   }
   const never = (services || []).filter((svc) => providerStatus(svc).key === "unknown");
   if (never.length > 0) {
