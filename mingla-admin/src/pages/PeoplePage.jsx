@@ -454,7 +454,7 @@ export function PeoplePage() {
 
       {/* One filter row: search, a chip per filter, + Filter, Clear. Scrolls sideways; never wraps. */}
       <div className="flex shrink-0 flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-2.5" data-people-filters="">
-        <label className="flex h-[38px] w-[240px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--gray-200)] px-3">
+        <label className="flex h-[38px] w-[280px] shrink-0 items-center gap-1.5 rounded-full border border-[var(--gray-200)] px-3">
           <Search className="h-4 w-4 shrink-0 text-[var(--color-text-tertiary)]" aria-hidden="true" />
           <span className="sr-only">Search people</span>
           <input type="search" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Name, email, phone or city"
