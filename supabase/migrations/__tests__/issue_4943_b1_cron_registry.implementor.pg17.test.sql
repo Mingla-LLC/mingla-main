@@ -56,10 +56,11 @@ SELECT public.t4943b1_ok(
   'REG-2 every registered job exists (only Vault-gated jobs may be absent, and only without Vault rows)');
 
 SELECT public.t4943b1_ok(
-  (SELECT count(*) FROM public.ops_cron_registry) = 119
-  AND (SELECT count(*) FROM public.ops_cron_registry WHERE status = 'pending') = 1
+  -- Floor, not an exact pin: later issues add jobs (each with its own registry row; drift catches a missing one).
+  (SELECT count(*) FROM public.ops_cron_registry WHERE status = 'live') >= 119
+  AND (SELECT count(*) FROM public.ops_cron_registry WHERE jobname = 'issue_4962_email_deliverability_evaluator') = 1
   AND NOT EXISTS (SELECT 1 FROM public.ops_cron_registry WHERE class = 'C' AND schedule !~ '^\S+( \S+){4}$'),
-  'REG-3 registry holds 118 live jobs + the pending #4962 evaluator; every class C job keeps a five-field clock');
+  'REG-3 registry holds at least 119 live jobs (incl. #4847 card links audit) and the #4962 evaluator; every class C job keeps a five-field clock');
 
 -- Drift is caught: a hand-made job shows as unregistered, a registry row with
 -- no job shows as missing, a changed schedule shows as a mismatch.
