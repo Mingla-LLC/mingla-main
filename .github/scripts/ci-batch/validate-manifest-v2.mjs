@@ -964,7 +964,8 @@ export function phase3dContractDigest(manifest) {
 // #4943 step B slice B1 (2026-12-20): migrations 20290309204943_issue_4943_cron_registry_and_response_health and 20290309214943_issue_4943_adopt_unowned_cron_jobs registered after 20290308004943 in the three full-replay inventories (no filtered-lane skip: they create their own tables and functions, re-create the #1647 purge function and guard on pg_cron/pg_net/Vault); the issue_4943_b1_cron_registry pg17 suite, the registry contract deno suite and their sidecars in the #1931 and #2117 ones; re-sealed.
 // #4943 B1 rework 1: the tester adversarial suite issue_4943_b1_cron_response_health.tester_adversarial and its sidecar registered after the B1 contract suite in the #1931 and #2117 inventories; re-sealed.
 // #4943 B1 follow-up: 20290309224943 registered after 20290309214943; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "b8361694e900ff1020592207dbbb833d561e2a9f08a03fec36ab7c0ea25716c9";
+// #4969 GIF and chat files: migrations and pg17 suite registered in the full-replay inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "8adcbf484d091db7c5a1be8fc35ff18a508a57d28595fcbe5fc5a3f96ca10d51";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
