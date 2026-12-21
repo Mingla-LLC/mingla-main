@@ -131,6 +131,9 @@ test("no map or board i18n namespace; the live invite and popover strings sit in
 
 test("the Add to session sheet (AddToBoardModal) stays and says group, not Board, in every locale", () => {
   assert.ok(exists("src/components/AddToBoardModal.tsx"), "AddToBoardModal is live (chat menu and friend sheet) and kept");
+  const modal = read("src/components/AddToBoardModal.tsx");
+  assert.doesNotMatch(modal, /Unnamed Board/, "an unnamed group falls back to group wording, not 'Unnamed Board'");
+  assert.match(modal, /t\('connections:group_fallback_name'\)/, "the unnamed-group fallback uses connections:group_fallback_name");
   const locales = fs.readdirSync(path.join(APP, "src/i18n/locales")).filter((d) => !d.startsWith("."));
   const en = JSON.parse(read("src/i18n/locales/en/modals.json")).add_to_board;
   assert.equal(en.title, "Add to a group");

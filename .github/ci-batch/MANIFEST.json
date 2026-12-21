@@ -22943,6 +22943,8 @@
         "supabase/migrations/__tests__/issue_4943_b1_cron_response_health.tester_adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b3_cron_trims.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_b3_cron_trims.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_b3_dead_features.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_b3_dead_features.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql",
@@ -29636,6 +29638,8 @@
         "supabase/migrations/__tests__/issue_4943_b1_cron_response_health.tester_adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b3_cron_trims.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_b3_cron_trims.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_b3_dead_features.tester.adversarial.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_b3_dead_features.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_brand_reach_queue.happy.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_brand_reach_refresh_fairness.implementor.pg17.test.sql",
@@ -38767,7 +38771,6 @@
           "app-mobile/src/components/DiscoverScreen.tsx",
           "app-mobile/src/components/ExpandedCardModal.tsx",
           "app-mobile/src/components/MessageInterface.tsx",
-          "app-mobile/src/components/SessionViewModal.tsx",
           "app-mobile/src/components/SwipeableCards.tsx",
           "app-mobile/src/components/activity/CalendarTab.tsx",
           "app-mobile/src/components/activity/SavedTab.tsx",
@@ -57013,5 +57016,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "50ae2d9e062240829589521736d00746a358d35377550c9ff74a13df007fe0c4"
+  "phase3eContractSha256": "088faf34652ae117a23b7ee3767c4bd2086d59dcc4a2c5ebcb6fd4081b1f7192"
 }
