@@ -967,7 +967,8 @@ export function phase3dContractDigest(manifest) {
 // #4912 bundle B (city and event report): migration 20290310004912 (renamed from 20290309004912 to sort after #4943's cron registry, 20290309224943) registered after 20290309224943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar before the #4912 activation suite and the launch-city parity Deno suite and sidecar after it in the #1931 and #2117 lists; no filtered-replay skip (every function is plpgsql, nothing is bound at CREATE); re-sealed.
 // #4969 GIF and chat files: migrations and pg17 suite registered in the full-replay inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4943 step B slice B5: migration 20290311034943_issue_4943_b5_public_search_dirty registered after 20290310054969 in the three full-replay inventories (no filtered-lane skip: it depends only on the #2986/#3197 search tables and functions, admin_config, pg_cron and the B1 registry), and its pg17 suite issue_4943_b5_public_search_dirty.implementor plus sidecar after the B1 suites in the #1931 and #2117 inventories; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "3c9d82e9d65ee6a1233565e306e785f5bc58c3638e0f47754310b70ea2765da2";
+// #4943 step B slice B5 tester: the adversarial pg17 suite issue_4943_b5_public_search_dirty.tester.adversarial plus sidecar registered after the B5 implementor suite in the #1931 and #2117 inventories; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "8f729533db9e45c2dca7966671ce0c6b63f196c28def352c6cf961b94e1719f5";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
