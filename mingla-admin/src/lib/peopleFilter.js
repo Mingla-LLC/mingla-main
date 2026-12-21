@@ -10,6 +10,10 @@
 /** Every filter key (mirror of admin_people_filter_check; a test pins it). */
 export const PEOPLE_FILTER_KEYS = Object.freeze([
   "track",
+  "who",
+  "via",
+  "upload",
+  "card",
   "explorer_stage",
   "host_next_step",
   "stopped_step",
@@ -26,6 +30,60 @@ export const PEOPLE_FILTER_KEYS = Object.freeze([
   "emails_ok",
   "search",
 ]);
+
+/**
+ * #4847: keys that take several values (an array of strings; one value may also be a plain string). Every other key
+ * takes one value. Mirror of admin_people_filter_check's multi list.
+ */
+export const MULTI_KEYS = Object.freeze([
+  "who", "explorer_stage", "host_next_step", "stopped_step", "source", "activity_status", "country", "city",
+  "via", "upload", "card", "emails_ok",
+]);
+const MULTI = new Set(MULTI_KEYS);
+
+/** #4847 "Who": a person counts under every value that fits ("Both apps" is also an Explorer and a Host). */
+export const WHO_VALUES = Object.freeze(["explorer", "host", "both", "signing_up", "lead", "buyer", "contact", "internal"]);
+export const WHO_LABELS = Object.freeze({
+  explorer: "Explorer",
+  host: "Host",
+  both: "Both apps",
+  signing_up: "Signing up",
+  lead: "Lead, no app",
+  buyer: "Ticket buyer",
+  contact: "Host contact",
+  internal: "Staff or test",
+});
+
+/** #4847 "Came in via": the earliest evidence of how someone reached Mingla. */
+export const VIA_VALUES = Object.freeze(["upload", "form", "flow", "book_a_call", "tool", "beta", "ticket", "host_contact", "invite", "app"]);
+export const VIA_LABELS = Object.freeze({
+  upload: "Upload",
+  form: "Website form",
+  flow: "Flow",
+  book_a_call: "Book a call",
+  tool: "Free tool",
+  beta: "Beta waitlist",
+  ticket: "Ticket purchase",
+  host_contact: "Added by a host",
+  invite: "Invite",
+  app: "App sign-up",
+});
+
+/** #4847: why a bulk email does or does not reach someone (the server's email_status). */
+export const EMAIL_STATUS_LABELS = Object.freeze({
+  ok: "Can email",
+  no_email: "No email, phone only",
+  internal: "Staff or test",
+  unsubscribed: "Unsubscribed",
+  do_not_contact: "Do not contact",
+  warm_intro_only: "Warm intro only",
+  bounced: "Bounced before",
+  no_consent: "Didn't agree to marketing",
+});
+
+export function emailStatusLabel(value) {
+  return (typeof value === "string" && Object.hasOwn(EMAIL_STATUS_LABELS, value) && EMAIL_STATUS_LABELS[value]) || "";
+}
 
 export const TRACK_LABELS = Object.freeze({
   explorers: "Explorers (incl. Both)",
@@ -91,6 +149,7 @@ export const SOURCE_LABELS = Object.freeze({
   web_checkout: "Web checkout",
   beta_lead: "Beta waitlist",
   app_lead: "App waitlist",
+  lead: "Lead",
   unknown: "Unknown",
 });
 
@@ -138,6 +197,10 @@ export function optionLabel(key, value, fallback) {
     case "emails_ok": return own(YES_NO, text) || text;
     case "joined_window": return own(JOINED, text) || text;
     case "brand_id": return fallback || "A brand";
+    case "who": return own(WHO_LABELS, text) || text;
+    case "via": return own(VIA_LABELS, text) || text;
+    case "upload": return fallback || "A list";
+    case "card": return text === "none" ? "No card" : fallback || text;
     default: return fallback || text;
   }
 }
@@ -157,22 +220,43 @@ export const FILTER_LABELS = Object.freeze({
   joined_from: "Joined from",
   joined_to: "Joined through",
   brand_id: "Added by or bought from",
-  emails_ok: "Emails OK",
+  emails_ok: "Can be emailed",
   search: "Search",
+  who: "Who",
+  via: "Came in via",
+  upload: "Upload",
+  card: "Card stage",
 });
 
-/** Only the keys that narrow: no empty, "all" or unknown keys. Never mutates. */
+/**
+ * Only the keys that narrow: no empty, "all" or unknown keys. A multi-value key keeps an array (trimmed, no blanks,
+ * no repeats, in order); a plain string stays a string. A single-value key given a list keeps its first value.
+ * Never mutates.
+ */
 export function cleanFilter(filter) {
   const out = {};
   if (!filter || typeof filter !== "object") return out;
   for (const key of PEOPLE_FILTER_KEYS) {
     const raw = filter[key];
     if (raw === null || raw === undefined) continue;
+    if (Array.isArray(raw)) {
+      const values = [...new Set(raw.map((v) => (v === null || v === undefined ? "" : String(v).trim())).filter((v) => v && v !== "all"))];
+      if (!values.length) continue;
+      out[key] = MULTI.has(key) ? values : values[0];
+      continue;
+    }
     const value = String(raw).trim();
     if (!value || value === "all") continue;
     out[key] = value;
   }
   return out;
+}
+
+/** The values a filter key holds, always as a list. */
+export function filterValues(filter, key) {
+  const raw = cleanFilter(filter)[key];
+  if (raw === undefined) return [];
+  return Array.isArray(raw) ? raw : [raw];
 }
 
 /** Removable chips for a filter (the track is shown, not removable by chip). */
@@ -181,7 +265,8 @@ export function filterChips(filter, brandNames = {}) {
   return Object.entries(clean).map(([key, value]) => ({
     key,
     removable: key !== "track",
-    label: `${FILTER_LABELS[key] || key}: ${optionLabel(key, value, key === "brand_id" ? brandNames[value] : undefined)}`,
+    label: `${FILTER_LABELS[key] || key}: ${(Array.isArray(value) ? value : [value])
+      .map((v) => optionLabel(key, v, key === "brand_id" ? brandNames[v] : undefined)).join(", ")}`,
   }));
 }
 
@@ -270,12 +355,13 @@ export function tabFilter(tab, { strip = null, filters = {}, search = "" } = {})
   return cleanFilter(out);
 }
 
-/** Same filter (ignoring blanks and key order)? */
+/** Same filter (ignoring blanks, key order and the order of a key's values)? */
 export function sameFilter(a, b) {
   const x = cleanFilter(a);
   const y = cleanFilter(b);
   const kx = Object.keys(x);
-  return kx.length === Object.keys(y).length && kx.every((k) => x[k] === y[k]);
+  const norm = (v) => (Array.isArray(v) ? [...v].sort().join("\u0000") : String(v));
+  return kx.length === Object.keys(y).length && kx.every((k) => Object.hasOwn(y, k) && norm(x[k]) === norm(y[k]));
 }
 
 /** Strip buttons from facets, in the tab's order, zeros kept visible but inert. */
@@ -312,6 +398,7 @@ export function stageLabel(row) {
   if (row.person_kind === "internal") return "Staff and test";
   if (row.person_kind === "no_account_buyer") return "Bought a ticket";
   if (row.person_kind === "no_account_contact") return "Host contact, never bought";
+  if (row.person_kind === "lead_no_app") return "Lead, no app";
   if (row.explorer_stage === "signing_up") {
     return row.explorer_stopped_step === null || row.explorer_stopped_step === undefined
       ? "Step not recorded"
@@ -380,6 +467,7 @@ const TABS_BY_KIND = Object.freeze({
   internal: ["journey", "activity", "support"],
   no_account_buyer: ["details"],
   no_account_contact: ["details"],
+  lead_no_app: ["details"],
 });
 const PANEL_TAB_LABELS = Object.freeze({
   journey: "Journey", going: "Going", social: "Social", activity: "Activity",
@@ -507,13 +595,128 @@ export function peopleFilterFromHash(hash) {
   return decodeFilter(new URLSearchParams(raw.slice(at + 1)).get("people"));
 }
 
-/** "See these people in People": the tab that fits the track. */
+/** "See these people in People": the filter (its track read as Who), and the view it equals, if any. */
 export function peopleHrefFor(filter) {
+  const clean = whoFromTrack(filter);
+  const view = viewForFilter(clean);
+  return peopleHash({ viewId: view?.id || null, filter: clean });
+}
+
+// ── #4847: People on one screen — views, the old track as Who, the address ──────
+/** The built-in views (saved filters) in the row above the list. Counts come from admin_people_page. */
+export const PEOPLE_VIEWS = Object.freeze([
+  Object.freeze({ id: "everyone", label: "Everyone", filter: Object.freeze({}) }),
+  Object.freeze({ id: "explorers", label: "Explorers", filter: Object.freeze({ who: ["explorer"] }) }),
+  Object.freeze({ id: "hosts", label: "Hosts", filter: Object.freeze({ who: ["host"] }) }),
+  Object.freeze({ id: "leads", label: "Leads, no app", filter: Object.freeze({ who: ["lead"] }) }),
+  Object.freeze({ id: "uploaded", label: "Uploaded", filter: Object.freeze({ via: ["upload"] }) }),
+  Object.freeze({ id: "signing", label: "Signing up", filter: Object.freeze({ who: ["signing_up"] }) }),
+  Object.freeze({ id: "buyers", label: "Buyers and contacts", filter: Object.freeze({ who: ["buyer", "contact"] }) }),
+]);
+
+/** The old track says the same as these Who values (staff and test only on the internal track). */
+const TRACK_AS_WHO = Object.freeze({
+  explorers: ["explorer"],
+  hosts: ["host"],
+  both: ["both"],
+  signing_up: ["signing_up"],
+  no_account: ["buyer", "contact", "lead"],
+  no_account_buyers: ["buyer"],
+  no_account_contacts: ["contact"],
+  internal: ["internal"],
+});
+
+/** A filter with its track (from an old link, Email or a play) written as Who. Same people, one chip. */
+export function whoFromTrack(filter) {
   const clean = cleanFilter(filter);
-  const tab = JOURNEY_TABS.find((t) => t.track === clean.track)
-    || (clean.track === "no_account_buyers" || clean.track === "no_account_contacts" ? JOURNEY_TABS.find((t) => t.id === "noaccount") : null)
-    || JOURNEY_TABS[0];
-  return `#/people?tab=${tab.id}&f=${encodeFilter(clean)}`;
+  if (!clean.track || clean.who || !Object.hasOwn(TRACK_AS_WHO, clean.track)) return clean;
+  const out = { ...clean, who: [...TRACK_AS_WHO[clean.track]] };
+  delete out.track;
+  return out;
+}
+
+/** The built-in view a filter equals (search ignored), or null. */
+export function viewForFilter(filter) {
+  const clean = cleanFilter(filter);
+  delete clean.search;
+  return PEOPLE_VIEWS.find((v) => sameFilter(v.filter, clean)) || null;
+}
+
+// Old tab addresses (#/people?tab=...) and what each now opens.
+const OLD_TAB_FILTERS = Object.freeze({
+  explorers: { who: ["explorer"] },
+  hosts: { who: ["host"] },
+  both: { who: ["both"] },
+  signing: { who: ["signing_up"] },
+  incomplete: { who: ["signing_up"] },
+  noaccount: { who: ["buyer", "contact"] },
+  "ticket-buyers": { who: ["buyer"] },
+  "host-contacts": { who: ["contact"] },
+  staff: { who: ["internal"] },
+  internal: { who: ["internal"] },
+});
+
+/**
+ * Read a People address: #/people?tab=<view or old tab>&f=<filter>&person=<key>. A filter in the address wins
+ * (its track read as Who); else the view's (or the old tab's) filter. #/people?view=record&userId=<id> is the
+ * full record.
+ */
+export function readPeopleHash(hash) {
+  const raw = typeof hash === "string" ? hash : "";
+  const at = raw.indexOf("?");
+  const params = new URLSearchParams(at >= 0 ? raw.slice(at + 1) : "");
+  const userId = params.get("userId");
+  const tab = params.get("tab");
+  const fromAddress = decodeFilter(params.get("f"));
+  const view = PEOPLE_VIEWS.find((v) => v.id === tab) || null;
+  let filter;
+  if (fromAddress) filter = whoFromTrack(fromAddress);
+  else if (view) filter = cleanFilter(view.filter);
+  else if (tab && Object.hasOwn(OLD_TAB_FILTERS, tab)) filter = cleanFilter(OLD_TAB_FILTERS[tab]);
+  else filter = {};
+  return {
+    filter,
+    personKey: params.get("person") || (userId && params.get("view") !== "record" ? `u:${userId}` : null),
+    userId,
+    view: params.get("view"),
+  };
+}
+
+/** A People address for a filter (and an open person). The view id is kept when the filter is that view. */
+export function peopleHash({ viewId = null, filter = {}, personKey = null } = {}) {
+  const params = new URLSearchParams();
+  const clean = cleanFilter(filter);
+  const view = viewId ? PEOPLE_VIEWS.find((v) => v.id === viewId) : null;
+  const isView = view && sameFilter(view.filter, clean);
+  if (isView) params.set("tab", view.id);
+  if (!isView && Object.keys(clean).length) params.set("f", JSON.stringify(clean));
+  if (personKey) params.set("person", personKey);
+  const q = params.toString();
+  return q ? `#/people?${q}` : "#/people";
+}
+
+/** One chip value, toggled in or out of a multi-value key (or set / cleared for a single-value key). */
+export function flipFilterValue(filter, key, value) {
+  const clean = cleanFilter(filter);
+  if (!MULTI.has(key)) {
+    const next = { ...clean };
+    if (next[key] === value) delete next[key];
+    else next[key] = value;
+    return next;
+  }
+  const current = filterValues(clean, key);
+  const values = current.includes(value) ? current.filter((v) => v !== value) : [...current, value];
+  const next = { ...clean };
+  if (values.length) next[key] = values;
+  else delete next[key];
+  return next;
+}
+
+/** The chip's text: "Who" when empty, "Who: Host" for one value, "Who: 2 chosen" for more. */
+export function chipText(key, values, labelOf = (v) => optionLabel(key, v)) {
+  const label = FILTER_LABELS[key] || key;
+  if (!values.length) return label;
+  return values.length === 1 ? `${label}: ${labelOf(values[0])}` : `${label}: ${values.length} chosen`;
 }
 
 // ── Saved groups (moved to the team, #4959 §5.7) ────────────────────────────
@@ -543,3 +746,50 @@ export function clearLegacySavedGroups(storage) {
     // Storage can be unavailable (private window); nothing to remove then.
   }
 }
+
+// ── #4847: People rows in words (the list and the Owner's CSV) ─────────────────
+/** Who a row is, in the words of the Who filter. */
+export function whoOfRow(row) {
+  if (!row) return "";
+  if (row.is_internal) return WHO_LABELS.internal;
+  switch (row.app_status) {
+    case "explorer": return WHO_LABELS.explorer;
+    case "host": return WHO_LABELS.host;
+    case "both": return WHO_LABELS.both;
+    case "incomplete": return WHO_LABELS.signing_up;
+    case "lead_no_app": return WHO_LABELS.lead;
+    case "ticket_buyer_no_app": return WHO_LABELS.buyer;
+    case "host_contact_no_app": return WHO_LABELS.contact;
+    default: return "";
+  }
+}
+
+/** The CSV the Owner downloads: the same columns the list shows. */
+export const PEOPLE_CSV_COLUMNS = Object.freeze([
+  { key: "name", label: "Person" },
+  { key: "email", label: "Email" },
+  { key: "phone", label: "Phone" },
+  { key: "who_label", label: "Who" },
+  { key: "stage_label", label: "Stage" },
+  { key: "via_label", label: "Came in via" },
+  { key: "place_label", label: "Place" },
+  { key: "card_label", label: "Card" },
+  { key: "email_label", label: "Email status" },
+  { key: "activity_label", label: "Activity" },
+  { key: "joined_at", label: "Joined" },
+  { key: "last_active_at", label: "Last active" },
+  { key: "person_key", label: "Person key" },
+]);
+
+/** One row with the words the list shows, for the CSV. */
+export function csvRow(row) {
+  return {
+    ...row,
+    who_label: whoOfRow(row),
+    stage_label: stageLabel(row),
+    place_label: placeLabel(row),
+    email_label: emailStatusLabel(row.email_status),
+    activity_label: activityLabel(row) || (row.user_id ? "Never active" : ""),
+  };
+}
+

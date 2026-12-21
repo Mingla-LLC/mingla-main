@@ -6,6 +6,7 @@
 // page for an email (not_a_text), so the address stays #/email/<id> for both.
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowLeft, RotateCcw } from "lucide-react";
+import { useIsOwner } from "../../../context/AuthContext";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { useToast } from "../../../context/ToastContext";
@@ -62,7 +63,8 @@ export function TextDetailBody({ status, detail, error, onBack, onRetry, onDupli
         <span className="flex shrink-0 items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => onDuplicate?.(c)}>Duplicate as new</Button>
           {isAdmin && <Button variant="secondary" size="sm" onClick={onSendTest} loading={testing}>Send test to me</Button>}
-          <Button variant="secondary" size="sm" onClick={onExport}>Export counts</Button>
+          {/* #4847: the Owner only (the page passes no handler to anyone else). */}
+          {onExport ? <Button variant="secondary" size="sm" onClick={onExport}>Export counts</Button> : null}
           {c.state === "scheduled" && <Button variant="secondary" size="sm" onClick={onCancel} loading={busy}>Cancel</Button>}
         </span>
       </div>
@@ -116,6 +118,7 @@ export function TextDetailBody({ status, detail, error, onBack, onRetry, onDupli
 /** The text page's container (loads, refreshes while sending, cancels before it starts). */
 export function TextDetailPage({ campaignId, onBack, onDuplicate, onSessionExpired, onNotText, isAdmin = false }) {
   const { addToast } = useToast();
+  const canExport = useIsOwner();
   const [testing, setTesting] = useState(false);
   const [state, setState] = useState({ status: "loading", detail: null, error: null });
   const [busy, setBusy] = useState(false);
@@ -173,7 +176,7 @@ export function TextDetailPage({ campaignId, onBack, onDuplicate, onSessionExpir
       isAdmin={isAdmin}
       testing={testing}
       onSendTest={() => void sendTest()}
-      onExport={() => state.detail && exportCsv([{ key: "measure", label: "Measure" }, { key: "count", label: "Count" }], textExportRows(state.detail), `text_${campaignId.slice(0, 8)}_counts`)}
+      onExport={canExport ? () => state.detail && exportCsv([{ key: "measure", label: "Measure" }, { key: "count", label: "Count" }], textExportRows(state.detail), `text_${campaignId.slice(0, 8)}_counts`) : undefined}
       busy={busy}
       onBack={onBack}
       onRetry={() => { setState({ status: "loading", detail: null, error: null }); void load(); }}

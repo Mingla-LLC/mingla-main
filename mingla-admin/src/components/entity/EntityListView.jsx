@@ -8,6 +8,7 @@
 //   - server sort via DataTable controlled sortKey/sortDirection/onSort
 //   - server pagination via DataTable pagination { page, pageSize, total, from, to, onChange } (0-based page)
 //   - every async state handled: loading / error(+retry) / empty / populated
+//   - #4847: Export shows for the Owner only (useIsOwner); nobody else sees the button
 //   - #4130: CSV export of EVERY row matching the search, filters and sort
 //     (fetched page by page up to EXPORT_ROW_CAP, with the cap stated), via
 //     exportCsv(csv.columns, rows, csv.filename)
@@ -30,6 +31,7 @@ import { Button } from "../ui/Button";
 import { LoadError } from "../ui/LoadError";
 import { Download, ChevronDown } from "lucide-react";
 import { exportCsv } from "../../lib/exportCsv";
+import { useIsOwner } from "../../context/AuthContext";
 import { CLIENT_SORT_ROW_CAP, EXPORT_ROW_CAP, fetchAllRows, sortRowsBy } from "../../lib/listAll";
 
 export function EntityListView({
@@ -70,6 +72,8 @@ export function EntityListView({
   const [exporting, setExporting] = useState(false);
   const [exportNote, setExportNote] = useState(null);
   const [exportError, setExportError] = useState(null);
+  // #4847: only the Owner exports.
+  const canExport = useIsOwner();
 
   // Debounce the search box → commit to `search` after 300ms, reset to page 0.
   useEffect(() => {
@@ -187,7 +191,7 @@ export function EntityListView({
 
   // Every row matching the search, filters and sort, not just this page.
   const handleExport = useCallback(async () => {
-    if (!csv || total === 0) return;
+    if (!csv || !canExport || total === 0) return;
     setExporting(true);
     setExportError(null);
     setExportNote(null);
@@ -220,7 +224,7 @@ export function EntityListView({
     } finally {
       setExporting(false);
     }
-  }, [csv, total, serverSort, sortKey, sortDir, fetchPage, search, selectedFilters]);
+  }, [csv, canExport, total, serverSort, sortKey, sortDir, fetchPage, search, selectedFilters]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -293,7 +297,7 @@ export function EntityListView({
             </Dropdown>
           );
         })}
-        {csv && (
+        {csv && canExport && (
           <Button
             variant="secondary"
             size="md"

@@ -429,7 +429,8 @@ describe("#4912 ER-7 the page itself", () => {
     assert.match(src, /const save = \(file\) => \{ if \(file\) exportCsv\(file\.columns, file\.rows, file\.name\); \};/);
     assert.match(src, /const exportCities = \(\) => save\(citiesExport\(state\.data\)\);/);
     assert.match(src, /const exportEvents = \(\) => save\(eventsExport\(state\.data, cityId\)\);/);
-    assert.match(src, /onExportCities=\{exportCities\} onExportEvents=\{exportEvents\}/);
+    // [TEST-MOD #4847] the export buttons are the Owner's alone: the page hands no handler to anyone else.
+    assert.match(src, /onExportCities=\{canExport \? exportCities : undefined\} onExportEvents=\{canExport \? exportEvents : undefined\}/);
     assert.match(src, /icon=\{Download\} onClick=\{onExportCities\}>\{PAGE_COPY\.exportCities\}/);
     assert.match(src, /icon=\{Download\} onClick=\{onExportEvents\}>\{PAGE_COPY\.exportEvents\}/);
   });

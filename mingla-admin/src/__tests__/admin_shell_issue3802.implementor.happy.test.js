@@ -563,7 +563,8 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
 
   it("one spacing scale: 24px between a page's sections", () => {
     // [TEST-MOD #4847] the v21 Work design (Seth approved) sets a tighter rhythm on the Work pages and Messages.
-    const V21 = new Set(["WorkBoardPage.jsx", "GradingPage.jsx", "AutomationsPage.jsx", "WorkSettingsPage.jsx", "WorkReviewPage.jsx", "MessagesPage.jsx"]);
+    // [TEST-MOD #4847] People on one screen (Seth approved, 21 Dec 2026): header, views and filters in one tight block.
+    const V21 = new Set(["WorkBoardPage.jsx", "GradingPage.jsx", "AutomationsPage.jsx", "WorkSettingsPage.jsx", "WorkReviewPage.jsx", "MessagesPage.jsx", "PeoplePage.jsx"]);
     for (const file of MIGRATED.filter((f) => !V21.has(f))) {
       for (const root of rootsHoldingHeader(page(file))) {
         if (root.name === "section") continue;
