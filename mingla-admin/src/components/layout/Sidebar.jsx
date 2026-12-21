@@ -55,6 +55,7 @@ import {
   ShoppingCart,
   // #4912: City and event report.
   ChartColumn,
+  BellPlus, // #4912: New explorer nudge
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -115,6 +116,7 @@ const ICON_MAP = {
   Map: MapIcon,
   // #4912: City and event report.
   ChartColumn,
+  BellPlus,
   Megaphone,
   Shield,
   Briefcase,

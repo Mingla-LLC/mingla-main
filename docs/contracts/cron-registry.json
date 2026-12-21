@@ -805,6 +805,15 @@
       "status": "live"
     },
     {
+      "jobname": "issue_4912_explorer_save_nudge",
+      "schedule": "*/10 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290311004912_issue_4912_explorer_save_nudge.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_4943_crm_board_changes_compact",
       "schedule": "17 * * * *",
       "active": true,

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/explorer-save-nudge/issue_4912_save_nudge.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4912-explorer-save-nudge",
+  "profile": "deno-2-unit"
+}
