@@ -105,6 +105,7 @@ import {
 } from "../../../../src/wrappers/keyboardClearance";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
+import { useOpenAfterSheetGone } from "../../../../src/components/support/useOpenAfterSheetGone";
 import { Toast } from "../../../../src/components/ui/Toast";
 import { ComposerHeader } from "../../../../src/components/marketing/ComposerHeader";
 import { ComposerStepWho } from "../../../../src/components/marketing/ComposerStepWho";
@@ -753,6 +754,16 @@ export default function ComposeCampaignRoute(): React.ReactElement {
   const previewTopInset = useSafeAreaInsets().top;
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [showSentConfirmation, setShowSentConfirmation] = useState(false);
+  // #4969: the next window opens only once the closing one has really gone (iOS shows one native window at a time).
+  const sentAfterReview = useOpenAfterSheetGone(() => setShowSentConfirmation(true));
+  const reviewAfterSchedule = useOpenAfterSheetGone(() => {
+    if (!isBookAudience) {
+      setShowReview(true);
+      return;
+    }
+    // #3682 wave 3 — a scheduled push (or multi-method) campaign previews through its own lane, every method too.
+    void openReviewWithServerPreview();
+  });
   // #4656 — what happened to each method, for the sent sheet's rows.
   const [sentChannelResults, setSentChannelResults] = useState<readonly SentChannelResult[]>([]);
   const [isSendNowConfirmation, setIsSendNowConfirmation] = useState(false);
@@ -1363,7 +1374,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
       setBookSkippedConfirmationCount(0);
       setBookUnpricedConfirmationCount(0);
       setSentChannelResults([]);
-      setShowSentConfirmation(true);
+      sentAfterReview.request();
     },
     onError: (err) => {
       setErrorBanner(
@@ -1423,7 +1434,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
             setBookFailedConfirmationCount(sent.reduce((sum, row) => sum + row.failed, 0));
             setBookUnpricedConfirmationCount(reviewSmsQuote?.unpricedCount ?? 0);
             setSentChannelResults(sentRowsFromSiblings(sent));
-            setShowSentConfirmation(true);
+            sentAfterReview.request();
           }
         });
         return;
@@ -1501,7 +1512,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
               },
               ...sentRowsFromSiblings(siblingSent),
             ]);
-            setShowSentConfirmation(true);
+            sentAfterReview.request();
           },
           onError: (error) => {
             // #3682 wave 3 — confirmed, but the provider reached nobody: say
@@ -2945,6 +2956,7 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         />
         <ComposerReviewSheet
           visible={showReview}
+          onDismissed={sentAfterReview.onDismissed}
           audienceName={audienceName}
           audienceReason={sealedAudienceKind === "brand_followers"
             ? "They follow your brand · Names only"
@@ -3094,25 +3106,16 @@ export default function ComposeCampaignRoute(): React.ReactElement {
         <SchedulePickerSheet
           visible={showSchedulePicker}
           initialIso={scheduledForIso}
-          onClose={() => setShowSchedulePicker(false)}
+          onClose={() => { reviewAfterSchedule.cancel(); setShowSchedulePicker(false); }}
+          onDismissed={reviewAfterSchedule.onDismissed}
           onContinue={(iso) => {
-            // F.10b race fix: iOS won't present a second Modal while the
-            // first one is mid-dismiss. Closing the picker and opening
-            // the review sheet in the same state batch leaves the UI
-            // frozen behind an invisible backdrop. Defer the review open
-            // by ~350ms — past the Sheet primitive's dismiss animation.
+            // F.10b race fix, #4969: iOS won't present a second Modal while the
+            // first one is mid-dismiss. The review opens from the picker's own
+            // onDismissed (no timer), once iOS reports the picker gone.
             setSendMode("schedule");
             setScheduledForIso(iso);
+            reviewAfterSchedule.request();
             setShowSchedulePicker(false);
-            setTimeout(() => {
-              if (!isBookAudience) {
-                setShowReview(true);
-                return;
-              }
-              // #3682 wave 3 — a scheduled push (or multi-method) campaign
-              // previews through its own lane, every method too.
-              void openReviewWithServerPreview();
-            }, 350);
           }}
         />
         {/* F.10b: Inbox preview modal — renders the email exactly as the

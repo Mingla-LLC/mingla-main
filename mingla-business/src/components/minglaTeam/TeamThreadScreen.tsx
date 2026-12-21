@@ -46,6 +46,7 @@ import {
   muteTeamThread,
   normalizeTeamLink,
   openOutside,
+  postTeamGif,
   postTeamMessage,
   reactTeamMessage,
   removeTeamMember,
@@ -78,6 +79,10 @@ import { PersonAvatar, TeamAccessGate, TeamAvatar } from "./TeamCommon";
 import { useTeamText, type TeamT } from "./teamText";
 import { useTeamAccess, useTeamMessages, useTeamRealtime } from "./useTeamChat";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import { publicGiphyKey } from "../../services/giphyEventCoverService";
+import { LazyGifMessage as GifMessage } from "@mingla/offering-rendering/gif/lazyChatMedia";
+import { readGifRef, type GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { GUEST_CHAT_MEDIA_PALETTE } from "../groupChat/guestChatMediaPalette";
 
 const LazyMediaViewer = React.lazy(async () => {
   const module = await import("../media/MediaViewer");
@@ -245,6 +250,19 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
   const fail = useCallback((error: unknown, fallback?: string) => {
     setToast(describeUserFacingError(error, { screen: "team_chat_thread", fallback: fallback ?? t("team.try_again") }));
   }, [t]);
+
+  // #4969 (SC-1.4): GIFs from the shared picker, posted by GIPHY reference.
+  const giphyKey = useMemo(() => publicGiphyKey(), []);
+  const sendGif = useCallback(async (gif: GifRef): Promise<void> => {
+    if (!threadId) return;
+    try {
+      await postTeamGif({ threadId, gif, replyToId: replyTo?.id ?? null, requestKey: newKey() });
+      setReplyTo(null);
+      refresh();
+    } catch (error) {
+      fail(error, "Couldn't send that GIF. Try again.");
+    }
+  }, [fail, refresh, replyTo, threadId]);
 
   // Read as you read it: once per newest message.
   const newestId = messages.length ? messages[messages.length - 1].id : null;
@@ -662,6 +680,8 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
         pickOptions={TEAM_PICK_OPTIONS}
         remaining={Math.max(1, TEAM_MAX_ATTACHMENTS - tray.length)}
         copy={{ title: t("team.attach_title"), subtitle: t("team.attach_hint"), camera: t("team.camera"), photos: t("team.photos"), files: t("team.documents"), close: t("team.close") }}
+        gifApiKey={giphyKey}
+        onPickGif={(gif) => void sendGif(gif)}
       />
 
       <Sheet
@@ -789,8 +809,12 @@ function TeamBubble({
       <Text style={styles.quoteText} numberOfLines={2}>{message.reply_to.deleted ? t("team.reply_deleted", { name: message.reply_to.author_name }) : `${message.reply_to.author_name}: ${message.reply_to.excerpt ?? ""}`}</Text>
     </View>
   ) : null;
+  // #4969: a GIF draws itself (its body is the "GIF" fallback).
+  const gif = message.deleted ? null : readGifRef(message.gif);
   const text = message.deleted ? (
     <Text style={styles.deleted}>{t("team.deleted")}</Text>
+  ) : gif ? (
+    <GifMessage gif={gif} palette={GUEST_CHAT_MEDIA_PALETTE} maxWidth={260} testID={`team-gif-${message.id}`} />
   ) : message.body ? (
     <HostChatText
       text={message.body}
@@ -859,10 +883,10 @@ function TeamBubble({
       </View>
       <View style={styles.acts}>
         <Pressable accessibilityRole="button" accessibilityLabel={t("team.reply")} onPress={onReply} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.reply")}</Text></Pressable>
-        {message.body ? <Pressable accessibilityRole="button" accessibilityLabel={t("chat.copy")} onPress={onCopy} hitSlop={4} style={styles.act} testID={`team-copy-${message.id}`}><Text style={styles.actText}>{t("chat.copy")}</Text></Pressable> : null}
+        {message.body && !gif ? <Pressable accessibilityRole="button" accessibilityLabel={t("chat.copy")} onPress={onCopy} hitSlop={4} style={styles.act} testID={`team-copy-${message.id}`}><Text style={styles.actText}>{t("chat.copy")}</Text></Pressable> : null}
         {mine ? (
           <>
-            {message.body ? <Pressable accessibilityRole="button" accessibilityLabel={t("team.edit")} onPress={onEdit} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.edit")}</Text></Pressable> : null}
+            {message.body && !gif ? <Pressable accessibilityRole="button" accessibilityLabel={t("team.edit")} onPress={onEdit} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.edit")}</Text></Pressable> : null}
             <Pressable accessibilityRole="button" accessibilityLabel={t("team.delete")} onPress={onDelete} hitSlop={4} style={styles.act}><Text style={styles.actText}>{t("team.delete")}</Text></Pressable>
           </>
         ) : null}

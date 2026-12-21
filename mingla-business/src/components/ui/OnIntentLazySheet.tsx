@@ -1,17 +1,18 @@
 /**
  * #4271 — a sheet whose code loads on intent. Nothing mounts until the sheet is
  * first opened; from then on it stays mounted so closing animates and reopening
- * keeps the sheet's own reset-on-open behaviour. While the chunk loads, an empty
- * sheet with a spinner opens in its place (ShareModal precedent).
+ * keeps the sheet's own reset-on-open behaviour.
+ *
+ * #4969 — native: while the chunk loads NOTHING shows (the chunk resolves on the
+ * next tick). A placeholder Sheet here would be a native window swapped for the
+ * real sheet's window in one commit, which freezes iOS (I-4969-SHEET-HANDOFF).
+ * Web keeps a spinner sheet in `OnIntentLazySheet.web.tsx`: a web Sheet is CSS,
+ * not a window.
  *
  * Use it for host-only sheets that would otherwise be hoisted into the eager web
  * __common chunk because more than one route renders them.
  */
 import React, { Suspense, useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
-
-import { space } from "../../constants/designSystem";
-import { Sheet } from "./Sheet";
 
 export interface OnIntentSheetProps {
   visible: boolean;
@@ -19,7 +20,7 @@ export interface OnIntentSheetProps {
 }
 
 export interface OnIntentLazySheetOptions {
-  /** Spoken while the sheet's code loads. */
+  /** Names the sheet in the preload warning (web: spoken while its code loads). */
   loadingLabel: string;
   /** Fetch the chunk when the host screen mounts, so the first open is prompt. */
   preload?: boolean;
@@ -44,22 +45,10 @@ export function createOnIntentLazySheet<Props extends OnIntentSheetProps>(
     }, []);
     if (!opened && !props.visible) return null;
     return (
-      <Suspense
-        fallback={
-          <Sheet visible={props.visible} onClose={props.onClose} snapPoint={0.32}>
-            <View style={styles.loading}>
-              <ActivityIndicator accessibilityLabel={options.loadingLabel} />
-            </View>
-          </Sheet>
-        }
-      >
+      <Suspense fallback={null}>
         <LazySheet {...props} />
       </Suspense>
     );
   };
   return OnIntentSheet;
 }
-
-const styles = StyleSheet.create({
-  loading: { minHeight: 180, alignItems: "center", justifyContent: "center", padding: space[4] },
-});

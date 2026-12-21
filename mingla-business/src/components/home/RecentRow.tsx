@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { RECENT_TILE_HEIGHT } from "../../constants/desktopLayout";
+
 import {
   radius,
   color,
@@ -23,9 +25,12 @@ const isLive = (row: BusinessRecentPointer): boolean => row.status === "live";
 export function RecentRow({
   row,
   onPress,
+  fixedHeight = false,
 }: {
   row: BusinessRecentPointer;
   onPress: () => void;
+  /** #4969 — desktop grid draws every tile at one fixed height (RECENT_TILE_HEIGHT). */
+  fixedHeight?: boolean;
 }): React.ReactElement {
   const [focused, setFocused] = useState(false);
   const live = isLive(row);
@@ -44,6 +49,7 @@ export function RecentRow({
       accessibilityLabel={`Open ${typeLabel(row)}: ${row.title?.trim() || "Title unavailable"}. ${status}. ${opened}.`}
       style={({ pressed }) => [
         styles.row,
+        fixedHeight && styles.rowFixed,
         pressed && styles.rowPressed,
         Platform.OS === "web" && focused && styles.rowFocused,
       ]}
@@ -89,6 +95,8 @@ const styles = StyleSheet.create({
     borderColor: color.line,
     backgroundColor: color.fill.inset,
   },
+  // #4969 — exactly the shared height, never min.
+  rowFixed: { height: RECENT_TILE_HEIGHT, minHeight: RECENT_TILE_HEIGHT },
   rowPressed: { opacity: 0.72 },
   rowFocused: { borderColor: color.lineStrong, borderWidth: 2 },
   rowText: { flex: 1, minWidth: 0 },

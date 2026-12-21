@@ -92,6 +92,7 @@ import {
 // ORCH-1339 — cross-entity social-proof momentum (props-only; glyph cluster).
 import { OfferingMomentum } from "./OfferingMomentum";
 import { OfferingFactRows } from "./OfferingFactRows";
+import { OfferingEndedPill } from "./OfferingEndedState";
 import { type SocialProofSummary } from "./socialProofTypes";
 
 /**
@@ -309,6 +310,12 @@ export interface ExperienceOfferingBodyProps {
    */
   availabilityBlock?: React.ReactNode | null;
   /**
+   * #4969 (design E) — the experience has ENDED (shared verdict): the date row
+   * shows this line (the last date, e.g. "Fri 18 Dec · 8:45 – 9:45 PM") with an
+   * "Ended" pill instead of the upcoming-dates banner. null/absent → not ended.
+   */
+  endedWhenLine?: string | null;
+  /**
    * The sold-out / ended / unavailable banner, a surface-owned node rendered above
    * the body content (after the meta/vibe chips). null → omitted.
    */
@@ -390,6 +397,7 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
   formatStopTime,
   onStopImagePress,
   availabilityBlock = null,
+  endedWhenLine = null,
   stateBanner = null,
   dockedReserve,
   reduceMotion = false,
@@ -671,7 +679,29 @@ export const ExperienceOfferingBody: React.FC<ExperienceOfferingBodyProps> = ({
           the normalized data so EVERY surface shows identical, correct copy. The
           surface-injected `availabilityBlock` is honored as a legacy override only
           if a surface still passes one (default null → the computed banner wins). */}
-      {availabilityBlock !== null ? (
+      {endedWhenLine !== null ? (
+        <View
+          style={[
+            styles.availability,
+            {
+              backgroundColor: palette.accentWash,
+              borderColor: palette.panelBorder,
+            },
+          ]}
+          testID="experience-body-availability"
+        >
+          <Clock size={18} {...accentIconProps} />
+          <View style={[styles.availabilityTextCol, styles.endedRow]}>
+            <Text
+              style={[styles.availabilityWhen, surface.primaryText, boldFace, styles.endedWhen]}
+              numberOfLines={1}
+            >
+              {endedWhenLine}
+            </Text>
+            <OfferingEndedPill palette={palette} />
+          </View>
+        </View>
+      ) : availabilityBlock !== null ? (
         <View testID="experience-body-availability">{availabilityBlock}</View>
       ) : availability !== null ? (
         <View
@@ -978,6 +1008,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   availabilityTextCol: { flexShrink: 1 },
+  endedRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  endedWhen: { flexShrink: 1 },
   availabilityWhen: { fontSize: 15, fontWeight: "800" },
   availabilitySub: { fontSize: 12, marginTop: 2 },
   // ---- sections ----

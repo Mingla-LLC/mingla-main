@@ -14,6 +14,8 @@ import { formatSmsSendWindows } from "../../utils/marketing/smsSendWindow";
 
 export interface ComposerReviewSheetProps {
   visible: boolean;
+  /** #4969: fires once the sheet has really gone (the next window may then open). */
+  onDismissed?: () => void;
   audienceName: string | null;
   recipientCount: number | null;
   subject: string;
@@ -97,6 +99,7 @@ export interface ReviewChannelRow {
 
 export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
   visible,
+  onDismissed,
   audienceName,
   recipientCount,
   subject,
@@ -144,6 +147,7 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
     <Sheet
       visible={visible}
       onClose={handleClose}
+      onDismissed={onDismissed}
       dismissOnScrimTap={!dismissDisabled}
       snapPoint="half"
     >

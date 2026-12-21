@@ -26,13 +26,15 @@ export const supportHandOffKeys = {
 
 export interface SupportHandOffSheetProps {
   visible: boolean;
+  /** #4969: fires once the sheet has really gone (a native alert may then be raised). */
+  onDismissed?: () => void;
   ticketId: string;
   onClose: () => void;
   /** After the server answered: a hand-off went through, or someone else has the chat. */
   onSettled: (result: SupportHandOffResult) => void;
 }
 
-export function SupportHandOffSheet({ visible, ticketId, onClose, onSettled }: SupportHandOffSheetProps): React.ReactElement {
+export function SupportHandOffSheet({ visible, onDismissed, ticketId, onClose, onSettled }: SupportHandOffSheetProps): React.ReactElement {
   const { t } = useBusinessMediaTranslation();
   const { data, isLoading, isError, refetch, isRefetching } = useQuery<SupportTeammate[]>({
     queryKey: supportHandOffKeys.teammates,
@@ -109,7 +111,7 @@ export function SupportHandOffSheet({ visible, ticketId, onClose, onSettled }: S
   }
 
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint="half" testID="support-hand-sheet">
+    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} snapPoint="half" testID="support-hand-sheet">
       <View style={styles.sheet}>
         <Text style={styles.title} accessibilityRole="header">{t("chat.hand_title")}</Text>
         <Text style={styles.sub}>{t("chat.hand_sub")}</Text>

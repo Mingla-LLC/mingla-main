@@ -707,6 +707,7 @@ export function InvitePeopleStep({
           event={{ id: eventId, name: offeringName ?? `this ${OFFERING_LABEL[eventType]}`, dateLabel: dateLabel ?? "", isDraft: true }}
           onClose={() => setContactsOpen(false)}
           onAdded={(r) => { setContactsOpen(false); void addPeopleToSelection(r); }}
+          // sheet-handoff-ok: the contacts flow unmounts with its Modal (ORCH-0862 proved conditional unmount clears the window); no onDismissed exists on an unmounted surface
           onImportFile={() => { setContactsOpen(false); setImportOpen(true); }} /></React.Suspense>
       ) : null}
       <ContactImportSheet visible={importOpen} brandId={brandId} onClose={() => setImportOpen(false)}
