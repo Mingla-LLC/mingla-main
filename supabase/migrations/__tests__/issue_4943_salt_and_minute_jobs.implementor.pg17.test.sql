@@ -7,10 +7,18 @@
 -- MINGLA-INVARIANT: I-4943-CRON-SKIP-IF-RUNNING | issue #4943 | issue_4943_build_serving_tick returns without building while another session holds its advisory lock, so a slow tick is never overlapped by the next minute's tick.
 -- MINGLA-INVARIANT: I-4943-ONE-KICKER | issue #4943 | eight every-minute HTTP kicks run from the single issue_4943_minutely_kickers job, each queued and committed independently; a run in which any kick cannot be queued fails naming it while the others stay queued; marketing-send and the admin email campaign drain keep their own jobs.
 --
+-- MINGLA-INVARIANT: I-4943-KICKER-PROCEDURE | issue #4943 | job issue_4943_minutely_kickers stores only `CALL private.issue_4943_minutely_kickers();` (under 300 bytes per run row); the procedure carries the eight kicks, checks cron.use_background_workers before any net.http_post, and is SECURITY INVOKER with no SET clause so its per-kick COMMIT is allowed.
+--
+-- TEST-MOD-APPROVED #4943 (B3, 20290311004943): KICK-0/KICK-1 now read the kicks
+-- from the procedure body instead of the job command, which is a one-line CALL.
+-- Every assertion is kept; KICK-5 is added.
+--
 -- FAILS-ON-REVERT: the old salt claim always attempts the INSERT, so SALT-2
 -- raises from the guard trigger. Without the tick guard LOCK-1 sees the tick
 -- take no lock check (it builds while the other session holds the key). Without
 -- the kicker migration KICK-1 finds no issue_4943_minutely_kickers job.
+-- Without B3 (20290311004943) KICK-5 finds the 5.5 KB DO block in the job command
+-- and no procedure.
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS dblink;
 BEGIN;
@@ -136,13 +144,17 @@ INSERT INTO t4943sm_kick VALUES
   ('issue_3720_brand_group_drive_provision','/functions/v1/brand-group-files',25000),
   ('issue_4271_door_pay_code_sweep','/functions/v1/door-pay-code',55000);
 
+-- #4943 B3: the kicks live in the procedure the job CALLs.
+CREATE TEMP TABLE t4943sm_body ON COMMIT DROP AS
+  SELECT pg_get_functiondef('private.issue_4943_minutely_kickers()'::regprocedure) AS def;
+
 SELECT public.t4943sm_ok(
   (SELECT count(*) FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers' AND schedule = '* * * * *' AND active) = 1
   AND NOT EXISTS (SELECT 1 FROM cron.job j JOIN t4943sm_kick k ON k.job = j.jobname)
-  AND (SELECT bool_and(position(k.path || '''' IN j.command) > 0 AND position(k.job IN j.command) > 0) AND count(*) = 8
-       FROM cron.job j CROSS JOIN t4943sm_kick k WHERE j.jobname = 'issue_4943_minutely_kickers')
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') NOT LIKE '%/functions/v1/marketing-send%'
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') NOT LIKE '%/functions/v1/admin-send-email%',
+  AND (SELECT bool_and(position(k.path || '''' IN b.def) > 0 AND position(k.job IN b.def) > 0) AND count(*) = 8
+       FROM t4943sm_body b CROSS JOIN t4943sm_kick k)
+  AND (SELECT def FROM t4943sm_body) NOT LIKE '%/functions/v1/marketing-send%'
+  AND (SELECT def FROM t4943sm_body) NOT LIKE '%/functions/v1/admin-send-email%',
   'KICK-1 one every-minute job carries the eight kicks (named by their old jobs); the eight old jobs are gone');
 
 -- cron.use_background_workers is a server-start setting the suite cannot flip,
@@ -151,11 +163,11 @@ SELECT public.t4943sm_ok(
 SELECT public.t4943sm_ok(
   current_setting('cron.use_background_workers', true) = 'off'
   AND position('IF current_setting(''cron.use_background_workers'', true) IS DISTINCT FROM ''off'' THEN' IN
-        (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers')) > 0
+        (SELECT def FROM t4943sm_body)) > 0
   AND position('IF current_setting(''cron.use_background_workers'', true) IS DISTINCT FROM ''off'' THEN' IN
-        (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers'))
-      < position('net.http_post' IN (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers'))
-  AND (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') LIKE '%requires cron.use_background_workers = off%',
+        (SELECT def FROM t4943sm_body))
+      < position('net.http_post' IN (SELECT def FROM t4943sm_body))
+  AND (SELECT def FROM t4943sm_body) LIKE '%requires cron.use_background_workers = off%',
   'KICK-0 the job runs only with cron.use_background_workers off: checked by the migration and first thing in every run');
 
 -- Campaign sending keeps its own every-minute jobs (when the replay created them).
@@ -226,6 +238,18 @@ BEGIN
     'KICK-3b the seven other kicks stay queued (committed one by one), each with its own timeout, including those after the failed one');
 END
 $run$;
+
+-- KICK-5 (#4943 B3): the job stores a one-line CALL, the procedure can COMMIT
+-- (invoker, no SET clause), and only the cron owner can run it.
+SELECT public.t4943sm_ok(
+  (SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers') = 'CALL private.issue_4943_minutely_kickers();'
+  AND octet_length((SELECT command FROM cron.job WHERE jobname = 'issue_4943_minutely_kickers')) < 300
+  AND (SELECT p.prokind = 'p' AND NOT p.prosecdef AND p.proconfig IS NULL
+       FROM pg_proc p WHERE p.oid = 'private.issue_4943_minutely_kickers()'::regprocedure)
+  AND NOT has_function_privilege('anon', 'private.issue_4943_minutely_kickers()', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'private.issue_4943_minutely_kickers()', 'EXECUTE')
+  AND (SELECT count(*) FROM regexp_matches((SELECT def FROM t4943sm_body), 'COMMIT;', 'g')) = 8,
+  'KICK-5 the job command is a CALL under 300 bytes; the procedure is invoker-rights with no SET clause, COMMITs after each of the 8 kicks, and anon/authenticated cannot run it');
 
 SELECT public.t4943sm_ok(
   EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_1777_brand_reach_refresh'

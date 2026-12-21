@@ -32,6 +32,8 @@ const followUps = [
   "20290310004912_issue_4912_city_event_report.sql",
   // #4969: chat-file-verify-retry, registered by the migration that schedules it.
   "20290310054969_issue_4969_chat_files.sql",
+  // #4943 B3: new schedules for the snapshot cleanup and history purge; observer retired (D-9).
+  "20290311004943_issue_4943_b3_cron_trims.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {
@@ -50,7 +52,13 @@ Deno.test("B1-C1 seeds after both migrations equal the contract, field by field"
   for (const j of seedRows(m1)) after.set(j.jobname, j);
   for (const r of removed) after.delete(r);
   for (const j of seedRows(m2)) if (!after.has(j.jobname)) after.set(j.jobname, j);
-  for (const f of followUps) for (const j of seedRows(f)) after.set(j.jobname, j);
+  // TEST-MOD-APPROVED #4943 (B3 / dead-feature removal): a follow-up may also retire a job,
+  // by a literal `DELETE FROM public.ops_cron_registry WHERE jobname = '<name>'` at the start of a
+  // line (a rollback note in a comment does not count).
+  for (const f of followUps) {
+    for (const j of seedRows(f)) after.set(j.jobname, j);
+    for (const m of f.matchAll(/^DELETE FROM public\.ops_cron_registry WHERE jobname = '([^']+)'/gm)) after.delete(m[1]);
+  }
   const sorted = [...after.values()].sort((a, b) => (a.jobname < b.jobname ? -1 : 1));
   assertEquals(sorted, contract.jobs);
   assert(seedRows(m1).length >= 117, "part 1 seeds every production job (116 live + 1 pending)");
