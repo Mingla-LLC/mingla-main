@@ -44,9 +44,10 @@
 --     rsvps       "going" RSVPs made in the period, not denied by the host
 --     tickets     tickets made in the period on paid or partly refunded
 --                 orders that are still valid, used or transferred, counted
---                 for the holder: their account, else the account with the
---                 holder's or attendee's email, and the buyer only when the
---                 ticket names nobody (the People rule, #4226)
+--                 for the holder: their account, else the account known by
+--                 the holder's or attendee's email (profile or sign-in), and
+--                 the buyer (account, else email) only when the ticket names
+--                 nobody (the People rule, #4226)
 --
 --   BY EVENT (events, RSVP events, experiences and trips; deleted ones out):
 --     views           page views on the web plus opens in Explorer, from the
@@ -252,16 +253,24 @@ BEGIN
        AND r.rsvp_status = 'going' AND r.approval_status <> 'denied'
      GROUP BY pe.bucket
   ),
+  -- Every email an account is known by: its profile email first, then its
+  -- sign-in email (the People resolver, #4226).
   acct_email AS MATERIALIZED (
-    SELECT DISTINCT ON (lower(btrim(p.email))) lower(btrim(p.email)) AS email, p.id
-      FROM public.profiles p
-     WHERE NULLIF(btrim(p.email), '') IS NOT NULL
-     ORDER BY lower(btrim(p.email)), p.created_at, p.id
+    SELECT DISTINCT ON (x.email) x.email, x.id
+      FROM (
+        SELECT lower(btrim(p.email)) AS email, p.id, 0 AS pri
+          FROM public.profiles p WHERE NULLIF(btrim(p.email), '') IS NOT NULL
+        UNION ALL
+        SELECT lower(btrim(u.email)), u.id, 1
+          FROM auth.users u JOIN public.profiles p ON p.id = u.id WHERE NULLIF(btrim(u.email), '') IS NOT NULL
+      ) x
+     ORDER BY x.email, x.pri, x.id
   ),
   tk AS (
     -- Whose ticket: the People rule (#4226). The holder's account; with no
-    -- holder account, the account with the holder's (else attendee's) email;
-    -- and only when the ticket names nobody, the buyer.
+    -- holder account, the account known by the holder's (else attendee's)
+    -- email; and only when the ticket names nobody, the buyer: their account,
+    -- else the account known by the buyer's email.
     SELECT pe.bucket, count(*) AS tickets
       FROM public.tickets t
       JOIN public.orders o ON o.id = t.order_id AND o.payment_status IN ('paid', 'partial_refund')
@@ -269,7 +278,9 @@ BEGIN
         SELECT NULLIF(lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), t.attendee_email))), '') AS email
       ) h
       LEFT JOIN acct_email ae ON ae.email = h.email
-      JOIN person pe ON pe.id = COALESCE(t.holder_user_id, ae.id, CASE WHEN h.email IS NULL THEN o.buyer_user_id END)
+      LEFT JOIN acct_email ab ON ab.email = lower(btrim(o.buyer_email))
+      JOIN person pe ON pe.id = COALESCE(t.holder_user_id, ae.id,
+                                         CASE WHEN h.email IS NULL THEN COALESCE(o.buyer_user_id, ab.id) END)
      WHERE t.created_at >= v_from AND t.created_at < v_to
        AND t.status IN ('valid', 'used', 'transferred')
      GROUP BY pe.bucket
@@ -346,11 +357,18 @@ BEGIN
            END
      GROUP BY r.event_id
   ),
+  -- Every email an account is known by: its profile email first, then its
+  -- sign-in email (the People resolver, #4226).
   acct_email AS MATERIALIZED (
-    SELECT DISTINCT ON (lower(btrim(p.email))) lower(btrim(p.email)) AS email, p.id
-      FROM public.profiles p
-     WHERE NULLIF(btrim(p.email), '') IS NOT NULL
-     ORDER BY lower(btrim(p.email)), p.created_at, p.id
+    SELECT DISTINCT ON (x.email) x.email, x.id
+      FROM (
+        SELECT lower(btrim(p.email)) AS email, p.id, 0 AS pri
+          FROM public.profiles p WHERE NULLIF(btrim(p.email), '') IS NOT NULL
+        UNION ALL
+        SELECT lower(btrim(u.email)), u.id, 1
+          FROM auth.users u JOIN public.profiles p ON p.id = u.id WHERE NULLIF(btrim(u.email), '') IS NOT NULL
+      ) x
+     ORDER BY x.email, x.pri, x.id
   ),
   tk AS (
     -- Whose ticket, by the same People rule as the city half; then that
@@ -363,8 +381,10 @@ BEGIN
         SELECT NULLIF(lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), t.attendee_email))), '') AS email
       ) h
       LEFT JOIN acct_email ae ON ae.email = h.email
+      LEFT JOIN acct_email ab ON ab.email = lower(btrim(o.buyer_email))
       CROSS JOIN LATERAL (
-        SELECT COALESCE(t.holder_user_id, ae.id, CASE WHEN h.email IS NULL THEN o.buyer_user_id END) AS user_id,
+        SELECT COALESCE(t.holder_user_id, ae.id,
+                        CASE WHEN h.email IS NULL THEN COALESCE(o.buyer_user_id, ab.id) END) AS user_id,
                COALESCE(h.email, NULLIF(lower(btrim(o.buyer_email)), '')) AS email
       ) w
      WHERE t.created_at >= v_from AND t.created_at < v_to

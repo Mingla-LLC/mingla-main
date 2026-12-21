@@ -223,6 +223,12 @@ BEGIN
   PERFORM pg_temp.person('flag', 'flag@r4912-people.com', pg_temp.t('1 day'), true);
   INSERT INTO public.admin_internal_accounts(user_id, is_internal, reason, marked_by)
   VALUES (pg_temp.u('flag'), true, 'r4912 fixture', 'test');
+  -- A real person an admin kept despite a test-like email (an old account, so not a sign-up here).
+  PERFORM pg_temp.person('kept', 'test.kept@r4912-people.com', pg_temp.t('40 days'));
+  INSERT INTO public.admin_internal_accounts(user_id, is_internal, reason, marked_by)
+  VALUES (pg_temp.u('kept'), false, 'r4912 fixture: a real person', 'test');
+  -- o1 signs in with a different email from the one on their profile.
+  UPDATE auth.users SET email = 'o1.signin@r4912-people.com' WHERE id = pg_temp.u('o1');
 
   -- Where they are.
   INSERT INTO public.preferences(profile_id, use_gps_location, custom_lat, custom_lng) VALUES
@@ -237,6 +243,7 @@ BEGIN
     (pg_temp.u('edgea'), false, -60.0, 10.5), -- exactly on A's south bound
     (pg_temp.u('edgeb'), false, -58.6, 10.5), -- exactly on B's north bound
     (pg_temp.u('nullonb'), false, -59.9, 10.5),
+    (pg_temp.u('kept'), false, -59.9, 10.5),
     (pg_temp.u('old'), false, -59.9, 10.5),
     (pg_temp.u('test'), false, -59.9, 10.5),
     (pg_temp.u('seed'), false, -59.9, 10.5),
@@ -320,7 +327,9 @@ BEGIN
     (pg_temp.u('o_test'), pg_temp.u('ev1'), pg_temp.u('test'), 'tester@example.com', 'Tester', '+447700900604', 'paid', 1000, 'NGN'),
     (pg_temp.u('o_only'), pg_temp.u('ev9'), NULL, 'only@r4912-guest.com', 'Only', '+447700900605', 'paid', 1000, 'NGN'),
     (pg_temp.u('o_qa'), pg_temp.u('ev1'), NULL, 'qa.test1@r4912-guest.com', 'QA', '+447700900607', 'paid', 1000, 'NGN'),
-    (pg_temp.u('o_flag'), pg_temp.u('ev1'), NULL, 'flag@r4912-people.com', 'Flag', '+447700900608', 'paid', 1000, 'NGN');
+    (pg_temp.u('o_flag'), pg_temp.u('ev1'), NULL, 'flag@r4912-people.com', 'Flag', '+447700900608', 'paid', 1000, 'NGN'),
+    (pg_temp.u('o_c3mail'), pg_temp.u('ev1'), NULL, ' C3@r4912-people.com ', 'C Three', '+447700900609', 'paid', 1000, 'NGN'),
+    (pg_temp.u('o_keptmail'), pg_temp.u('ev1'), NULL, 'test.kept@r4912-people.com', 'Kept', '+447700900610', 'paid', 1000, 'NGN');
   PERFORM pg_temp.ticket('t_valid', 'o_paid', 'ev1', 'valid', pg_temp.t('1 day'));
   PERFORM pg_temp.ticket('t_used', 'o_paid', 'ev1', 'used', pg_temp.t('7 days'));          -- exactly the start: in
   PERFORM pg_temp.ticket('t_moved', 'o_paid', 'ev1', 'transferred', pg_temp.t('1 day'), 'o1'); -- o1 holds it
@@ -343,6 +352,11 @@ BEGIN
     (pg_temp.u('t_to_test2'), pg_temp.u('o_paid'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_to_test2', 'valid', pg_temp.t('1 day'), NULL, 'qa.test4@r4912-guest.com'), -- and another, named as the attendee
     (pg_temp.u('t_to_real'), pg_temp.u('o_test'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_to_real', 'valid', pg_temp.t('1 day'), 'friend@r4912-guest.com', NULL),   -- a test account bought it for a real guest
     (pg_temp.u('t_to_acct'), pg_temp.u('o_guest'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_to_acct', 'valid', pg_temp.t('1 day'), NULL, ' A2@r4912-people.com ');     -- a guest checkout naming a2's email
+  PERFORM pg_temp.ticket('t_c3mail', 'o_c3mail', 'ev1', 'valid', pg_temp.t('1 day'));       -- not signed in, names nobody: c3 by the buyer's email
+  PERFORM pg_temp.ticket('t_keptmail', 'o_keptmail', 'ev1', 'valid', pg_temp.t('1 day'));   -- the same, for the kept account: judged as that account, not by its test-like email
+  INSERT INTO public.tickets(id, order_id, ticket_type_id, event_id, qr_code, status, created_at, holder_email, attendee_email) VALUES
+    (pg_temp.u('t_alias'), pg_temp.u('o_guest'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_alias', 'valid', pg_temp.t('1 day'), 'o1.signin@r4912-people.com', NULL), -- o1 by their sign-in email
+    (pg_temp.u('t_kept'), pg_temp.u('o_guest'), pg_temp.u('tt'), pg_temp.u('ev1'), 'r4912-t_kept', 'valid', pg_temp.t('1 day'), 'test.kept@r4912-people.com', NULL);    -- a kept account with a test-like email
   PERFORM pg_temp.ticket('t_gift', 'o_test', 'ev1', 'transferred', pg_temp.t('1 day'), 'a1'); -- bought by a test account, held by a1
 
   -- Event views (anonymous daily counts).
@@ -528,9 +542,10 @@ BEGIN
   PERFORM pg_temp.eq(pg_temp.n(a, 'rsvps'), 2::bigint, 'C-4 A RSVPs: going approved and going pending; denied, not going and waitlisted out');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'rsvps'), 1::bigint, 'C-4 B RSVPs: a going made exactly at the start counts; a maybe and an end-edge going do not');
   PERFORM pg_temp.eq(pg_temp.n(bb, 'saves'), 1::bigint, 'C-4 B saves: o1''s save in the period; the end-edge save is out');
-  PERFORM pg_temp.eq(pg_temp.n(a, 'tickets'), 5::bigint,
-    'C-4 A tickets: valid and used for the buyer, the kept ticket of a partly refunded order, a ticket a1 holds that a test account bought, and a ticket naming a2''s email; a ticket a1 bought for someone else is not a1''s; void, refunded, refund pending, unpaid and the end edge out');
-  PERFORM pg_temp.eq(pg_temp.n(bb, 'tickets'), 1::bigint, 'C-4 B tickets: the transferred ticket counts once, for its holder');
+  PERFORM pg_temp.eq(pg_temp.n(a, 'tickets'), 7::bigint,
+    'C-4 A tickets: valid and used for the buyer, the kept ticket of a partly refunded order, a ticket a1 holds that a test account bought, a ticket naming a2''s email, and two for a kept account with a test-like email (one naming it, one bought as a guest with it); a ticket a1 bought for someone else is not a1''s; void, refunded, refund pending, unpaid and the end edge out');
+  PERFORM pg_temp.eq(pg_temp.n(bb, 'tickets'), 3::bigint,
+    'C-4 B tickets: the transferred ticket, once, for its holder (o1); a ticket naming o1''s sign-in email; and c3''s, bought without signing in and found by the buyer''s email');
 
   -- C-6: zeros and totals.
   PERFORM pg_temp.ok(q IS NOT NULL AND pg_temp.n(q, 'signups') = 0 AND pg_temp.n(q, 'cardViews') = 0
@@ -610,7 +625,7 @@ BEGIN
   PERFORM pg_temp.eq(pg_temp.n(e5, 'views'), 7::bigint, 'E-1 a trip''s views count');
   PERFORM pg_temp.eq(pg_temp.n(e1, 'saves'), 2::bigint, 'E-2 event saves: a1 and a2; internal people and the end-edge save out');
   PERFORM pg_temp.eq(pg_temp.n(e2, 'rsvps'), 4::bigint, 'E-2 event RSVPs: three people (one at the start edge) and one guest with no account; denied, test and seed accounts, and guests with a staff or test email, out');
-  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 8::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s, the kept ticket of a partly refunded order, one a real person holds though a test account bought it, one a test account bought for a real guest, and one naming a real account''s email; a ticket a real buyer sent to a test address, a test account''s own and held tickets, and guest checkouts with a staff or test email, out');
+  PERFORM pg_temp.eq(pg_temp.n(e1, 'tickets'), 12::bigint, 'E-2 event tickets: valid, used, transferred, the guest''s, the kept ticket of a partly refunded order, one a real person holds though a test account bought it, one a test account bought for a real guest, one naming a real account''s email, one naming a sign-in email, one bought as a guest with an account''s email, and two for a kept account whose email looks like a test; a ticket a real buyer sent to a test address, a test account''s own and held tickets, and guest checkouts with a staff or test email, out');
   PERFORM pg_temp.ok(e1 ->> 'city' = 'Zedville4912' AND e1 ->> 'cityId' = pg_temp.u('ca')::text,
     'E-2 with no city point, the event''s city text maps to the one live city of that name, whatever its case and spaces');
   PERFORM pg_temp.eq(e2 ->> 'city', 'Somewhere Else', 'E-2 a city that is not live keeps the event''s own text');
