@@ -34,12 +34,17 @@ export interface GroupChatMediaMessage {
   message_type: string;
   file_url: string | null;
   view_once?: boolean | null;
+  /** #4969: a GIF's GIPHY reference (message_type 'gif'). */
+  gif?: unknown;
 }
 
-export type GroupChatMediaKind = "none" | "view_once_photo" | "view_once_video" | "image" | "video";
+export type GroupChatMediaKind = "none" | "view_once_photo" | "view_once_video" | "image" | "video" | "gif" | "file";
 
 /** What the host panel draws for a message's attachment. */
 export function groupChatMediaKind(message: GroupChatMediaMessage): GroupChatMediaKind {
+  // #4969: a GIF by reference (no file) and a document (the file card).
+  if (message.message_type === "gif") return message.gif ? "gif" : "none";
+  if (message.message_type === "file") return message.file_url ? "file" : "none";
   const isPhoto = message.message_type === "image";
   const isVideo = message.message_type === "video";
   if (!isPhoto && !isVideo) return "none";

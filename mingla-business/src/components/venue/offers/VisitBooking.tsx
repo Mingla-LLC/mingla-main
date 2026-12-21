@@ -71,7 +71,7 @@ import {
   venueOfferGuestService,
 } from "../../../services/venueOfferGuestService";
 import { useThemeFont } from "../../../theme/useThemeFont";
-import { openMapsTarget } from "../../../utils/openMapsTarget";
+import { useOpenInMaps } from "../../../hooks/useOpenInMaps";
 import { addOfferingToCalendar } from "../../../utils/offeringCalendarAction";
 import { randomId } from "../../../utils/randomId";
 import {
@@ -120,6 +120,8 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
   const router = useRouter();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
+  // #4969 — Directions asks Apple Maps or Google Maps on iPhone (shared chooser).
+  const openInMaps = useOpenInMaps();
   const [token, setToken] = useState<string | null | undefined>(undefined);
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [confirm, setConfirm] = useState<"idle" | "polling" | "timed_out" | "failed" | "not_paid">(
@@ -410,7 +412,7 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
   const openDirections = (): void => {
     if (booking === null) return;
     const label = [booking.venue.name, venueAddressLine(booking.venue.address, booking.venue.city)].filter(Boolean).join(", ");
-    openMapsTarget(
+    openInMaps(
       {
         label,
         geo:

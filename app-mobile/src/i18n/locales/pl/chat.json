@@ -222,6 +222,7 @@
   "peopleInChat_other": "{{count}} osoby w czacie",
   "attachCamera": "Aparat",
   "attachLibrary": "Zdjęcia i filmy",
+  "attachLibraryTile": "Zdjęcia",
   "attachFile": "Plik",
   "attachSend": "Wyślij {{count}}",
   "a11yRemoveAttachment": "Usuń",

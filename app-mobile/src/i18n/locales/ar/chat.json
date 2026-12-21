@@ -236,6 +236,7 @@
   "peopleInChat_other": "{{count}} أشخاص في المحادثة",
   "attachCamera": "الكاميرا",
   "attachLibrary": "الصور ومقاطع الفيديو",
+  "attachLibraryTile": "الصور",
   "attachFile": "ملف",
   "attachSend": "إرسال {{count}}",
   "a11yRemoveAttachment": "إزالة",

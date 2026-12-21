@@ -34,6 +34,7 @@ const upload = read("../../../services/chatMediaUploadService.ts");
 const messaging = read("../../../services/messagingService.ts");
 const page = read("../../ConnectionsPage.tsx");
 const thread = read("../../MessageInterface.tsx");
+const palette = read("../chatMediaPalette.ts");
 
 function token(name: string): string {
   const block = tokens.slice(tokens.indexOf("export const receivedBubbleTokens"));
@@ -89,7 +90,12 @@ Deno.test("#4114 W7: every element inside a received bubble uses the dark tokens
   assert(/bubbleReceived: \{\s*backgroundColor: receivedBubbleTokens\.bubble,/.test(bubble), "bubble surface");
   assert(/textReceived: \{\s*color: receivedBubbleTokens\.text,/.test(bubble), "bubble text");
   assert(/senderNameReceived: \{\s*color: receivedBubbleTokens\.senderName,/.test(bubble), "sender name");
-  assert(/fileSizeReceived: \{\s*color: receivedBubbleTokens\.textSecondary,/.test(bubble), "file size");
+  // [TEST-MOD-APPROVED #4969] the approved #4969 spec (item 10) replaces the bubble's own
+  // file row with the shared FileMessageCard, so `fileSizeReceived` no longer exists. The
+  // card's size and text colours come from the dark chat tokens through CHAT_MEDIA_PALETTE;
+  // assert that instead (same truth: no light greys inside a received file card).
+  assert(bubble.includes("<FileMessageCard") && bubble.includes("palette={CHAT_MEDIA_PALETTE}"), "file card uses the chat palette");
+  assert(/text: chatTokens\.textPrimary,/.test(palette) && /textSoft: chatTokens\.textSoft,/.test(palette), "file size and name use the dark chat tokens");
   assert(!bubble.includes("colors.chat.bubbleReceived"), "no light received surface left");
   // QA run 2: the two mention paths became one tokenizer-driven renderer (renderMessageText).
   assert((bubble.match(/variant=\{isMe \? 'sent' : 'receivedDark'\}/g) ?? []).length === 1, "the one mention path uses the dark chip");
@@ -113,7 +119,10 @@ Deno.test("#4114 W7: video frames come from a released, reload-registered player
 
 Deno.test("#4114 W7: thumbnails upload for ordinary media only and reach the message", () => {
   const thumb = upload.slice(upload.indexOf("async function uploadChatThumbnail"));
-  assert(thumb.includes("if (!shouldMakeThumbnail(item.kind, viewOnce)) return null;"), "view once and files skipped");
+  // [TEST-MOD-APPROVED #4969] spec D10 gives a PDF a first-page preview and keeps a GIF
+  // moving, so the gate now also takes the MIME type; view once and other files are still
+  // skipped by shouldMakeThumbnail itself (unit-tested in the #4969 chat media suites).
+  assert(thumb.includes("if (!shouldMakeThumbnail(item.kind, viewOnce, item.mimeType)) return null;"), "view once and files skipped");
   assert(thumb.includes("buildChatThumbPath(conversationId, clientId)"), "the sibling name");
   assert(upload.includes("const thumbPath = await uploadChatThumbnail("), "uploaded after the full file");
   assert(messaging.includes("if (options.thumbPath) facts.thumb_path = options.thumbPath;"), "sent as thumb_path");
@@ -126,7 +135,9 @@ Deno.test("#4114 W7: bubbles show cached thumbnails; full media loads on tap", (
   assert(bubble.includes("import { Image as ExpoImage } from 'expo-image';"), "expo-image");
   assert(bubble.includes("{ uri: url, cacheKey: source }"), "cached under the storage path, not the signed link");
   assert(bubble.includes('cachePolicy="memory-disk"'), "disk cache");
-  assert(bubble.includes("source={message.localUri ?? message.thumbPath ?? message.fileUrl}"), "photo: thumbnail first, old messages keep the file");
+  // [TEST-MOD-APPROVED #4969] a stored GIF shows itself (its old JPEG thumb would freeze it,
+  // spec item 1); every other photo still shows the thumbnail first, then the file.
+  assert(bubble.includes("source={message.localUri ?? (isStoredGifFile(message.fileName ?? message.fileUrl) ? message.fileUrl : message.thumbPath ?? message.fileUrl)}"), "photo: thumbnail first, old messages keep the file");
   assert(bubble.includes("const poster = message.thumbPath;"), "video: only the thumbnail, never the video file");
   assert(thread.includes("void mediaHandlersRef.current.handleOpenImage("), "a tap opens the full photo");
   assert(thread.includes("handleOpenAlbum(message.albumItems, albumIndex ?? 0)"), "an album opens at the tapped photo");

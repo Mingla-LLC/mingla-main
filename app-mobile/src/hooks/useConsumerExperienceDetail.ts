@@ -29,6 +29,8 @@ import {
   readRefundPolicyState,
   type RefundPolicyReadState,
 } from "@mingla/offering-rendering/offeringRefundPolicy";
+// #4969 — the ONE ended verdict (I-4969-ONE-ENDED-RULE), by deep specifier.
+import { offeringAcquisitionState } from "@mingla/offering-rendering/offeringCurrency";
 import {
   parseStopAddressVisibility,
   type StopAddressVisibility,
@@ -159,10 +161,13 @@ export interface ConsumerExperienceDetail {
    * before #3284 — is unknown and renders nothing.
    */
   refundPolicyState: RefundPolicyReadState;
+  /** #4969 — the operator listing status (scheduled/live/ended/cancelled). */
+  status: string | null;
   /**
-   * issue #3284 — true when the reader's status is `ended` or `cancelled`, so the
+   * issue #3284 — true when the experience has ended or is cancelled, so the
    * refund terms hide (nobody can cancel a past booking; a cancelled experience's
-   * banner owns the refund message).
+   * banner owns the refund message). #4969: decided by the shared verdict from
+   * the dates' END (status alone never flips for a natural end), as of the read.
    */
   offeringClosed: boolean;
   // anon-safe brand theme (for the synchronous palette).
@@ -407,7 +412,23 @@ function mapPayload(p: RpcPayload): ConsumerExperienceDetail {
       : {}),
     // issue #3284 — absent key → unknown; null → none; a valid policy → set.
     refundPolicyState: readRefundPolicyState(p),
-    offeringClosed: p.status === "ended" || p.status === "cancelled",
+    status: typeof p.status === "string" ? p.status : null,
+    offeringClosed: (() => {
+      const kind = offeringAcquisitionState(
+        {
+          status: p.status ?? null,
+          isRecurring: p.isRecurring === true,
+          occurrences: (p.dates ?? []).map((d) => ({
+            id: d.id,
+            startAt: d.startAt,
+            endAt: d.endAt,
+          })),
+        },
+        Date.now(),
+        "fresh",
+      ).kind;
+      return kind === "ended" || kind === "cancelled";
+    })(),
     brandTheme: {
       color: p.brand.themeColor ?? null,
       font: p.brand.themeFont ?? null,

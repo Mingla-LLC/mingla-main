@@ -22,6 +22,15 @@
       "status": "live"
     },
     {
+      "jobname": "chat-file-verify-retry",
+      "schedule": "*/2 * * * *",
+      "active": true,
+      "class": "B",
+      "money": false,
+      "owner_migration": "20290310054969_issue_4969_chat_files.sql",
+      "status": "live"
+    },
+    {
       "jobname": "city_pipeline_tick",
       "schedule": "* * * * *",
       "active": true,

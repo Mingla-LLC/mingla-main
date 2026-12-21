@@ -47,7 +47,7 @@ import { toastManager } from "../ui/Toast";
 // provider mounted inside this sheet's own RN Modal window.
 import { InAppBrowserProvider, useOpenInMingla } from "../InAppBrowserProvider";
 // issue #2468 — the ONE host effect that opens a maps deep link.
-import { openMapsTarget } from "../../utils/openMapsTarget";
+import { useOpenInMaps } from "../../hooks/useOpenInMaps";
 // ORCH-0877 — centralized consumer-side date formatter.
 import { formatEventDateLine } from "../../utils/eventDateDisplay";
 import { postHogService } from "../../services/postHogService";
@@ -216,12 +216,15 @@ export const RsvpPassSheet: React.FC<RsvpPassSheetProps> = ({
     Threading the geo through that RPC is a backend change — filed as a
     discovery on #2468, not smuggled in here.
   */
+  // #4969 — iPhone asks Apple Maps or Google Maps (the shared chooser, which
+  // the system presents over this sheet).
+  const openInMaps = useOpenInMaps();
   const handleOpenMaps = useCallback((): void => {
-    openMapsTarget(
+    openInMaps(
       { label: row.venue.locationText, geo: null },
       { onUnavailable: () => toastManager.show("Couldn't open maps", "error") },
     );
-  }, [row.venue.locationText]);
+  }, [openInMaps, row.venue.locationText]);
 
   // Change/cancel: the primary submits not_going (drops the whole party) via the
   // same public-submit-rsvp path, then we refresh the consumer Calendar.

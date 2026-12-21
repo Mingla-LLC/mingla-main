@@ -36,6 +36,7 @@
 
 import {
   AccessibilityInfo,
+  ActionSheetIOS,
   Modal,
   Platform,
   Pressable,
@@ -59,6 +60,7 @@ import {
   type MapsAppId,
   type MapsOpenTarget,
 } from "./mapsDeepLink";
+import { mapsOpenPlan } from "./mapsChooserPlan";
 import { type ThemePalette } from "./themePalette";
 import { accentIcon, themeFontFace } from "./themeAccentStyle";
 
@@ -108,9 +110,167 @@ export interface VenueMapsActionsState {
   copyAddress: () => void;
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+// #4969 (item 9) — THE ask-then-open owner for every "Open in maps" button.
+//
+// Enforces I-4969-MAPS-ASK-THEN-OPEN (declared in packages/offering-rendering/__tests__/issue_4969_maps_chooser_plan.test.ts): every "Open in
+// maps" control in app-mobile and mingla-business opens through useMapsChooser
+// (iOS asks Apple Maps or Google Maps; Android hands the geo: intent to the
+// OS chooser; web opens Google Maps); outside this file, each app's
+// openMapsTarget and the multi-stop "Route all stops" helper, nothing calls
+// openMapsTarget / buildMapsDeepLink / buildMapsAppLink directly. Enforced by
+// the issue_4969_maps_ask_then_open source tests in both apps.
+//
+// `useVenueMapsActions` (the public pages' location card) is built on it with
+// its pre-#4969 presentation kept: an in-page dialog, and asking on web too.
+// ───────────────────────────────────────────────────────────────────────────
+
+export interface UseMapsChooserParams {
+  /**
+   * The host effect that opens the link (each app's `openMapsTarget`). `app`
+   * is `undefined` when nothing was asked (one openable app: the Android
+   * `geo:` intent, which already lets the OS offer every installed maps app).
+   */
+  openTarget?: (target: MapsOpenTarget, app?: MapsAppId) => void;
+  /** Test seam. Defaults to `Platform.OS`. */
+  platform?: string;
+  /**
+   * How iOS asks. `action-sheet` (default): the system "Open in" sheet, which
+   * presents over any sheet the button sits in. `dialog`: the caller renders
+   * `MapsAppChooserDialog` with the returned state.
+   */
+  present?: "action-sheet" | "dialog";
+  /** Web: open Google Maps directly (default) or ask like iOS (`ask`). */
+  web?: "google" | "ask";
+  /** Test seam for the iOS system sheet. Defaults to `ActionSheetIOS`. */
+  actionSheet?: Pick<typeof ActionSheetIOS, "showActionSheetWithOptions">;
+}
+
+/** What `MapsAppChooserDialog` needs. `VenueMapsActionsState` is a superset. */
+export interface MapsChooserDialogState {
+  choices: MapsAppChoice[];
+  offersChoice: boolean;
+  chooserVisible: boolean;
+  chooseApp: (app: MapsAppId) => void;
+  dismissChooser: () => void;
+}
+
+export type MapsOpenEffect = (target: MapsOpenTarget, app?: MapsAppId) => void;
+
+export interface MapsChooser extends MapsChooserDialogState {
+  /**
+   * Bind to any "Open in maps" control: asks, or opens directly. `open`
+   * overrides the hook's `openTarget` for this one request (a call site's own
+   * failure toast or pre-flight).
+   */
+  requestOpen: (target: MapsOpenTarget | null, open?: MapsOpenEffect) => void;
+}
+
+export function mapsChoicesFor(
+  target: MapsOpenTarget | null,
+  platform: string,
+): MapsAppChoice[] {
+  if (target === null) return [];
+  return listMapsAppChoices({
+    geo: target.geo,
+    label: target.label,
+    // #4334 — the chooser's Google row carries the picked place id.
+    googlePlaceId: target.googlePlaceId ?? null,
+    platform,
+  });
+}
+
+export function useMapsChooser(params: UseMapsChooserParams): MapsChooser {
+  const { openTarget } = params;
+  const platform = params.platform ?? Platform.OS;
+  const present = params.present ?? "action-sheet";
+  const web = params.web ?? "google";
+  const actionSheet = params.actionSheet ?? ActionSheetIOS;
+
+  const [pending, setPending] = React.useState<{
+    target: MapsOpenTarget;
+    open: MapsOpenEffect;
+  } | null>(null);
+  const [chooserVisible, setChooserVisible] = React.useState<boolean>(false);
+  const pendingChoices = React.useMemo<MapsAppChoice[]>(
+    () => mapsChoicesFor(pending?.target ?? null, platform),
+    [pending, platform],
+  );
+
+  const requestOpen = React.useCallback(
+    (target: MapsOpenTarget | null, open?: MapsOpenEffect): void => {
+      const openWith = open ?? openTarget;
+      if (target === null || openWith === undefined) return;
+      const choices = mapsChoicesFor(target, platform);
+      const plan = mapsOpenPlan({ choiceCount: choices.length, platform, present, web });
+      if (plan === "host") {
+        // Nothing buildable: the host's own unavailable path speaks (no dead tap).
+        openWith(target);
+        return;
+      }
+      if (plan === "google") {
+        openWith(target, "google");
+        return;
+      }
+      if (choices.length > 1) {
+        if (plan === "sheet") {
+          const labels = choices.map((choice) => choice.label);
+          actionSheet.showActionSheetWithOptions(
+            {
+              title: "Open in",
+              options: [...labels, "Cancel"],
+              cancelButtonIndex: labels.length,
+            },
+            (index: number) => {
+              const picked = choices[index];
+              if (picked !== undefined) openWith(target, picked.id);
+            },
+          );
+          return;
+        }
+        setPending({ target, open: openWith });
+        setChooserVisible(true);
+        return;
+      }
+      // Exactly one openable app ⇒ nothing to ask. `app` stays undefined so the
+      // host takes the identical #2468 path (Android: the `geo:` intent makes
+      // the OS offer every installed maps app).
+      openWith(target);
+    },
+    [actionSheet, openTarget, platform, present, web],
+  );
+
+  const chooseApp = React.useCallback(
+    (app: MapsAppId): void => {
+      setChooserVisible(false);
+      if (pending === null) return;
+      pending.open(pending.target, app);
+    },
+    [pending],
+  );
+
+  const dismissChooser = React.useCallback((): void => {
+    setChooserVisible(false);
+  }, []);
+
+  return React.useMemo<MapsChooser>(
+    () => ({
+      requestOpen,
+      choices: pendingChoices,
+      offersChoice: pendingChoices.length > 1,
+      chooserVisible,
+      chooseApp,
+      dismissChooser,
+    }),
+    [chooseApp, chooserVisible, pendingChoices, dismissChooser, requestOpen],
+  );
+}
+
 /**
  * The controller. Every renderer calls this once and binds the returned
  * handlers, so the "ask, then open" and "copy, then confirm" logic exists once.
+ * #4969: the ask-then-open half is `useMapsChooser` (dialog presentation, asks
+ * on web too — unchanged for the public pages).
  */
 export function useVenueMapsActions(
   params: UseVenueMapsActionsParams,
@@ -118,7 +278,6 @@ export function useVenueMapsActions(
   const { target, onOpenMaps, onCopyAddress } = params;
   const platform = params.platform ?? Platform.OS;
 
-  const [chooserVisible, setChooserVisible] = React.useState<boolean>(false);
   const [copyState, setCopyState] = React.useState<VenueCopyState>("idle");
   const confirmTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -130,47 +289,40 @@ export function useVenueMapsActions(
     };
   }, []);
 
-  const choices = React.useMemo<MapsAppChoice[]>(() => {
-    if (target === null) return [];
-    return listMapsAppChoices({
-      geo: target.geo,
-      label: target.label,
-      // #4334 — the chooser's Google row carries the picked place id.
-      googlePlaceId: target.googlePlaceId ?? null,
-      platform,
-    });
-  }, [platform, target]);
+  const chooser = useMapsChooser({
+    openTarget: onOpenMaps,
+    platform,
+    present: "dialog",
+    web: "ask",
+  });
+  const choices = React.useMemo<MapsAppChoice[]>(
+    () => mapsChoicesFor(target, platform),
+    [platform, target],
+  );
 
   const copyText = selectAddressCopyText(target);
   const canOpenMaps = choices.length > 0 && onOpenMaps !== undefined;
   const offersChoice = canOpenMaps && choices.length > 1;
   const canCopy = copyText !== null && onCopyAddress !== undefined;
-
-  const requestOpenMaps = React.useCallback((): void => {
-    if (target === null || onOpenMaps === undefined) return;
-    if (choices.length > 1) {
-      setChooserVisible(true);
-      return;
-    }
-    // Exactly one openable app ⇒ nothing to ask. `app` stays undefined so the
-    // host takes the identical #2468 path it always took (this is the Android
-    // case, where the `geo:` intent already makes the OS offer every installed
-    // map app — a one-row sheet in front of that would be pure ceremony).
-    onOpenMaps(target);
-  }, [choices.length, onOpenMaps, target]);
-
+  const chooserVisible = chooser.chooserVisible;
+  const dismissChooser = chooser.dismissChooser;
+  // #4334 contract: picking an app opens THIS page's target, whether or not a
+  // request came first (a caller may show the dialog itself). The target is
+  // the same already-gated one requestOpenMaps would have asked about.
   const chooseApp = React.useCallback(
     (app: MapsAppId): void => {
-      setChooserVisible(false);
+      dismissChooser();
       if (target === null || onOpenMaps === undefined) return;
       onOpenMaps(target, app);
     },
-    [onOpenMaps, target],
+    [dismissChooser, onOpenMaps, target],
   );
+  const requestOpen = chooser.requestOpen;
 
-  const dismissChooser = React.useCallback((): void => {
-    setChooserVisible(false);
-  }, []);
+  const requestOpenMaps = React.useCallback((): void => {
+    if (!canOpenMaps) return;
+    requestOpen(target);
+  }, [canOpenMaps, requestOpen, target]);
 
   const holdConfirm = React.useCallback((next: VenueCopyState): void => {
     setCopyState(next);
@@ -341,7 +493,8 @@ export const VenueCopyAddressButton = ({
 // ───────────────────────────────────────────────────────────────────────────
 
 export interface MapsAppChooserDialogProps {
-  actions: VenueMapsActionsState;
+  /** `useVenueMapsActions` state, or a `useMapsChooser` with `present: "dialog"`. */
+  actions: MapsChooserDialogState;
   palette: ThemePalette;
   /** What the user is opening — the venue name, for the sheet's subtitle. */
   placeLabel?: string | null;

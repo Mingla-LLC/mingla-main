@@ -40,6 +40,16 @@ export const DESKTOP_HUB_GRID_COLUMNS = 4;
  */
 export const DESKTOP_HUB_CARD_MIN_WIDTH = 320;
 
+/**
+ * #4969 — the Hub card's cover height and total height, owned here so the Hub
+ * card (`EventListCard`) and the Home "Recently opened" tile cannot drift:
+ * cover 92 + 2 x card padding (space[2] = 8) + 1px border each side.
+ */
+export const HUB_CARD_COVER_HEIGHT = 92;
+export const HUB_CARD_HEIGHT = HUB_CARD_COVER_HEIGHT + 2 * 8 + 2;
+/** Home "Recently opened" tile: the Hub card plus the room its fifth line ("Opened …") needs. Fixed, never min. */
+export const RECENT_TILE_HEIGHT = 112;
+
 // #4928: never a card narrower than DESKTOP_HUB_CARD_MIN_WIDTH (I-4928-HUB-GRID-FITS-WIDTH, declared in hubGridColumns.issue4928.test.ts).
 export function hubGridColumns(containerWidth: number): number {
   if (!Number.isFinite(containerWidth) || containerWidth <= 0) return 1;

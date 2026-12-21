@@ -93,6 +93,8 @@ export interface EnquiryPhoneFieldArgs {
 export interface BrandMessageSheetProps {
   visible: boolean;
   onClose: () => void;
+  /** #4969: fires when the native window is really gone (iOS Modal onDismiss). */
+  onDismissed?: () => void;
   brandName: string;
   theme: ResolvedTheme;
   groups: ReadonlyArray<EnquiryGroup>;
@@ -143,6 +145,7 @@ const nowMs = (): number => Date.now();
 export const BrandMessageSheet = ({
   visible,
   onClose,
+  onDismissed,
   brandName,
   theme,
   groups,
@@ -744,6 +747,7 @@ export const BrandMessageSheet = ({
       transparent
       animationType={Platform.OS === "web" ? "fade" : "slide"}
       onRequestClose={onClose}
+      onDismiss={onDismissed}
       testID={testID}
     >
       <View style={styles.root}>

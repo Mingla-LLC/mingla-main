@@ -406,5 +406,10 @@ module.exports = {
     // order, no currency chips, the no-bank notice, reprice rows, the refusal
     // words, and a gig the bank can't receive (M2).
     "**/__tests__/issue_4842_bank_first_currency.implementor.render.test.tsx",
+    // issue #4969 — I-4969-SHEET-HANDOFF for Explorer: no sheet opens another
+    // native window until the first has finished closing (the source sweep), and
+    // useCloseThen runs the next step only after the close.
+    "**/__tests__/issue_4969_sheet_handoff.test.ts",
+    "**/__tests__/issue_4969_useCloseThen.test.ts",
   ],
 };

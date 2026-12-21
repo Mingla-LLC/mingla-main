@@ -30,6 +30,8 @@ const followUps = [
   "20290309224943_issue_4943_register_card_links_audit.sql",
   // #4912: the three daily Explorer report jobs, registered by the migration that schedules them.
   "20290310004912_issue_4912_city_event_report.sql",
+  // #4969: chat-file-verify-retry, registered by the migration that schedules it.
+  "20290310054969_issue_4969_chat_files.sql",
   // #4912: the hourly new-explorer nudge job, registered by the migration that schedules it.
   "20290311004912_issue_4912_explorer_save_nudge.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
