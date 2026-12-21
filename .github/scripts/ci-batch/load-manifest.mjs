@@ -718,7 +718,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4912 bundle C (new explorer nudge): migration 20290311004912_issue_4912_explorer_save_nudge registered after 20290310004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4912 activation suite in the #1931 and #2117 lists; no filtered-replay skip (its functions are plpgsql, and its tables reference only auth.users and seeding_cities); re-sealed.
 // #3281 bundle 4 (guest-list export follow-ups): migration 20290312003281_issue_3281_roster_export_followups registered after 20290311004912 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it drift-guards bodies they skip); its pg17 suite registered in both suite lists; re-sealed.
 // paid-checkout-py-charge (#4988): migration 20290313100000_paid_checkout_py_charge_identity registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in the #1931 and #2117 lists
-export const BOOTSTRAP_SHA256 = "8d8ee9d804f7d00ee13efc57641bae83f2b15e6ad993592f2f13b4b546c1b75e";
+// #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117.
+export const BOOTSTRAP_SHA256 = "ed08ef82de795455a6f685b720310a63597897ce1ff91143b8d6a03b64a20418";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
