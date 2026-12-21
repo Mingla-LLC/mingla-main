@@ -18,6 +18,7 @@
  * `SHARE-NON-CONTENT:file-export` classification on the line above it.
  */
 import { Platform, Share } from "react-native";
+import { openExternal } from "./guestFunnelLink";
 
 import { downloadToCacheAsync, pickSaveFolderAsync, saveFileToFolderAsync } from "../utils/platformFileSystem";
 
@@ -55,8 +56,8 @@ function webDownload(url: string, fileName: string): void {
 
 export async function openGuestChatFile(url: string): Promise<void> {
   if (Platform.OS === "web") {
-    const opened = window.open(url, "_blank", "noopener,noreferrer");
-    if (opened === null) throw new GuestChatFileActionError("open_failed", "popup_blocked");
+    // ORCH-1381: the package's one external opener (falls back to the same tab when a popup is blocked).
+    openExternal(url);
     return;
   }
   if (Platform.OS === "ios") {

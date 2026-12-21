@@ -8314,7 +8314,12 @@
         "supabase/functions/chat-file-verify/index.ts",
         "supabase/functions/chat-file-verify/verify.ts",
         "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
-        "supabase/migrations/20290310054969_issue_4969_chat_files.sql"
+        "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
+        "packages/offering-rendering/chatFiles/cardFacts.ts",
+        "packages/offering-rendering/chatFiles/pdfjsDeviceLoader.native.ts",
+        "packages/offering-rendering/chatFiles/pdfjsDeviceLoader.ts",
+        "packages/offering-rendering/gif/chatMediaChunk.ts",
+        "packages/offering-rendering/gif/lazyChatMedia.tsx"
       ]
     },
     {
