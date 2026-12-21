@@ -701,7 +701,7 @@ export function countBlocked(
 
 /**
  * #4959: addresses no Admin send may reach (admin_email_blocked_emails, service role). A failed read fails the send:
- * nothing goes out on a list we could not check (I-4959-LIST-STILL-BLOCKED).
+ * nothing goes out on a list we could not check (I-4959-SEND-SKIPS-BLOCKED).
  */
 export async function loadBlockedEmails(
   supabase: ServiceClient,

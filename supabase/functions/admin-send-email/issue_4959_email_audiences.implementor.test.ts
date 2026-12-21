@@ -3,8 +3,8 @@
  * tick and the goal checked again before each batch.
  */
 // MINGLA-INVARIANT: I-4959-SEND-CONSENT | issue #4959 | A play or saved audience never sends to someone the consent, opt-out or staff/test rules leave out (no-account and never-finished-sign-up people need consent 'yes'), nor to a list row that matched nobody in People. (T-E4)
-// MINGLA-INVARIANT: I-4959-LIST-REACHES-EVERYONE | issue #4959 | A person on an included list (from_list) is sent the email without a marketing 'yes'; nobody else is. Fails if the from_list bypass is removed. (T-E11)
-// MINGLA-INVARIANT: I-4959-LIST-STILL-BLOCKED | issue #4959 | Every send skips past permanent bounces and spam complaints; bulk sends also skip Do not contact and Warm intro only cards; unsubscribed, suppressed and staff/test stay out of list sends; if the blocked addresses can't be read nothing is counted or sent. (T-E11, T-E12)
+// MINGLA-INVARIANT: I-4959-LIST-SEND-SKIPS-CONSENT | issue #4959 | A person on an included list (from_list) is sent the email without a marketing 'yes'; nobody else is. Fails if the from_list bypass is removed. (T-E11)
+// MINGLA-INVARIANT: I-4959-SEND-SKIPS-BLOCKED | issue #4959 | Every send skips past permanent bounces and spam complaints; bulk sends also skip Do not contact and Warm intro only cards; unsubscribed, suppressed and staff/test stay out of list sends; if the blocked addresses can't be read nothing is counted or sent. (T-E11, T-E12)
 // I-4959-LIST-NEVER-WIDENS is retired (Seth, 21 Dec 2026): an upload adds its new emails to People as leads.
 // MINGLA-INVARIANT: I-4959-COUNT-TICK | issue #4959 | Everyone, or more than 1,000 people, is created only when confirmedCount equals the server's own will_receive. (T-E5)
 // MINGLA-INVARIANT: I-4959-GOAL-AT-SEND | issue #4959 | A person who matches the campaign's goal before their batch is skipped (skipped_goal) and never sent; if the goal can't be read, that batch sends nothing. (T-E6)

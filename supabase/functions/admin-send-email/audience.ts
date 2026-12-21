@@ -232,7 +232,7 @@ export function requiresMarketingConsent(
   // #4959 (Seth, 21 Dec): an uploaded list reaches everyone on it. A person the server flags from_list (on a list the
   // audience includes) needs no marketing 'yes'; unsubscribed, suppressed, Do not contact, Warm intro only, bounced,
   // complained and staff/test are still left out by the snapshot. I-4959-LIST-NEVER-WIDENS is retired.
-  // Invariants I-4959-LIST-REACHES-EVERYONE, I-4959-LIST-STILL-BLOCKED and I-4959-SEND-CONSENT (declared in
+  // Invariants I-4959-LIST-SEND-SKIPS-CONSENT, I-4959-SEND-SKIPS-BLOCKED and I-4959-SEND-CONSENT (declared in
   // issue_4959_email_audiences.implementor.test.ts).
   // #4959 (Seth, 21 Dec): the same list rule for a People filter naming uploaded lists (upload key): the server
   // flags from_list on the people on them (admin_people_filter, I-4959-UPLOAD-FILTER-LIST-RULES), so "Email these"
