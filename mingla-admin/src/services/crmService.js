@@ -206,19 +206,6 @@ export function setTarget(regionId, icp, monthlyTarget) {
   );
 }
 
-/** Returns { leads, total, new_count, truncated }. */
-export function listBetaLeads() {
-  return call(() => supabase.rpc("crm_beta_leads_list"));
-}
-
-/**
- * Add one beta lead to Hosts. Safe to repeat: a lead becomes at most one
- * host. Returns { status: created | exists | linked | duplicate, record, ... }.
- */
-export function betaLeadToHost(leadId) {
-  return call(() => supabase.rpc("crm_beta_lead_to_host", { p_lead_id: leadId }));
-}
-
 /**
  * Whether each of 1 to 50 candidates ({ name?, identifiers? }) is new, already
  * in the pipeline, or marked with a contact rule. Returns
@@ -245,10 +232,6 @@ export function demoSuggestions(bookingId) {
 /** source: confirmed_suggestion (Confirm) or picked (Pick another host). */
 export function demoLink(bookingId, recordId, source) {
   return call(() => supabase.rpc("crm_demo_link", { p_booking_id: bookingId, p_record_id: recordId, p_source: source }));
-}
-
-export function demoCreateRecord(bookingId) {
-  return call(() => supabase.rpc("crm_demo_create_record", { p_booking_id: bookingId }));
 }
 
 export function demoNotAHost(bookingId) {
@@ -777,11 +760,9 @@ export function reviewUndoBatch(batch, since, expected, reason) {
 export function moveDemoCards(dryRun) {
   return call(() => supabase.rpc("crm_4847_move_demo_cards", { p_dry_run: dryRun }));
 }
-export function matchLeads(dryRun) {
-  return call(() => supabase.rpc("crm_4847_match_leads", { p_dry_run: dryRun }));
-}
-export function linkLead(leadId, recordId, reason) {
-  return call(() => supabase.rpc("crm_4847_lead_link", { p_lead: leadId, p_record: recordId, p_reason: reason }));
+/** #4847 M60: link past responses to the cards that hold their details (never makes a card). Admins. */
+export function catchUpCardLinks(dryRun) {
+  return call(() => supabase.rpc("card_links_catch_up", { p_batch: 500, p_dry_run: dryRun }));
 }
 export function fetchMoveRuns() {
   return call(() => supabase.rpc("crm_4847_move_runs"));

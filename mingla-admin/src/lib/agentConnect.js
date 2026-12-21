@@ -345,13 +345,12 @@ export const REPLACED_ELSEWHERE_WORDS =
  */
 export const AGENT_ABILITIES = [
   { tool: "get_started", group: "Your day", title: "Learns the pipelines", detail: "Stages, ICPs, regions, the team and the house rules, so nobody has to explain them." },
-  { tool: "my_day", group: "Your day", title: "Reads your day", detail: "What is due today or overdue, stage counts, targets and new beta leads." },
+  { tool: "my_day", group: "Your day", title: "Reads your day", detail: "What is due today or overdue, stage counts and targets." },
   { tool: "find_records", group: "Find and check", title: "Finds hosts and creators", detail: "By name, email, phone or handle, stage, ICP, region, owner or due date, with the last touch and the last reply. Counts by stage, ICP, region or owner." },
   { tool: "get_record", group: "Find and check", title: "Opens a card", detail: "One host or creator with its links and its log." },
   { tool: "check_names", group: "Find and check", title: "Checks names", detail: "Whether up to 50 names are already in a pipeline, exactly or nearly." },
   { tool: "find_mingla_link", group: "Find and check", title: "Finds a Mingla brand or place", detail: "To see whether a host already has an account or a listing." },
   { tool: "check_contactable", group: "Find and check", title: "Checks who is contactable", detail: "Whether up to 50 people are new, already in a pipeline, or marked Do not contact or Warm intro only." },
-  { tool: "list_beta_leads", group: "Beta leads", title: "Reads beta leads", detail: "Who asked to join, and which are already hosts. A contact name and email, never a phone number." },
   { tool: "team_summary", group: "Team", title: "Reads the team's numbers", detail: "This week by person, everything due and targets.", adminOnly: true },
   { tool: "add_records", group: "Add and change", title: "Adds hosts and creators", detail: "Up to 50 at once. A name, an email, a phone or a handle that is already there is skipped, never doubled." },
   { tool: "upsert_record", group: "Add and change", title: "Adds or finds one, with its first touch", detail: "One host or creator and the message that went with it. A record that is already there is found, never changed." },
@@ -389,7 +388,7 @@ export function abilitiesFor(role) {
 
 /** What arrives next. Shown as "not yet", never as something to try. */
 export const AGENT_NOT_YET = [
-  "Undo a move, add beta leads to Hosts, and set targets: do these in Mingla Admin for now.",
+  "Undo a move and set targets: do these in Mingla Admin for now.",
   "Claude in the browser or on your phone signs in a different way. That is coming; for now use Claude Code or Codex.",
 ];
 

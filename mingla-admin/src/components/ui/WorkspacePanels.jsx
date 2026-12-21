@@ -23,6 +23,21 @@ import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { useAuth } from "../../context/AuthContext";
 import { firstRefusedPanel, flowPanelAllowed } from "../../lib/flowsModel";
 import { ONE_PANEL_BELOW_PX, PHONE_BELOW_PX, WORKSPACE_KIND_WORDS, panelKey, positionWords } from "../../lib/workspacePanels";
+import { ListNavContext } from "./ListNavStrip";
+import { listNav, rowKey } from "../../lib/listNav";
+
+/** #4847 M60: Previous / Next shows the row in place of this panel, and the new panel stays bound to the same list. */
+function listNavFor(ws, panel, index) {
+  const key = panelKey(panel);
+  return {
+    panelKey: key,
+    go: (row) => {
+      const list = listNav.listFor(key);
+      if (list) listNav.bind(rowKey(row), list.id);
+      if (list?.open) list.open(row, key); else ws.replace(index, { kind: row.kind, id: row.id });
+    },
+  };
+}
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--a-acc)] focus-visible:ring-offset-2";
 const FIELD_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
@@ -209,7 +224,9 @@ export function WorkspacePanels() {
         <div className="min-h-0 flex-1">
           <PanelLinksContext.Provider value={links}>
             <PanelSlotContext.Provider value={slots[i]}>
-              <PanelBody panel={p} index={i} ws={ws} back={phone ? slots[i].back : null} />
+              <ListNavContext.Provider value={listNavFor(ws, p, i)}>
+                <PanelBody panel={p} index={i} ws={ws} back={phone ? slots[i].back : null} />
+              </ListNavContext.Provider>
             </PanelSlotContext.Provider>
           </PanelLinksContext.Provider>
         </div>

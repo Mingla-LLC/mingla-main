@@ -205,5 +205,3 @@ export function formsErrorWords(error) {
 export const listFormSessions = (formId = null, status = null) => rpc("admin_form_sessions", { p_form_id: formId, p_status: status });
 /** { session, fields, card, timeline, can_add_to_pipeline } */
 export const getFormSession = (id) => rpc("admin_form_session_get", { p_id: id });
-/** After Add to Hosts pipeline: remember the card on the session (needs the crm area). */
-export const linkFormSessionRecord = (id, recordId) => rpc("admin_form_session_link_record", { p_id: id, p_record_id: recordId });

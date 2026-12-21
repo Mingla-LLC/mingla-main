@@ -272,12 +272,37 @@ export async function fetchVenuePreview(
  *  context (`ad`, ads-gated inside marketingAdContext); the server answers
  *  `lead_event_id` (`lead:tool:<id>`) and the browser Lead twin fires with it
  *  (ads on only), here, so all four tool pages send it the same way. */
+/** #4847 M60 (G-3): the free tool's "About your business" step, as growth-tools-gate sends it. */
+export interface ToolAboutQuestion { key: string; wording: string; answers: Array<{ key: string; label: string }> }
+export interface ToolAbout {
+  icp: string | null
+  icp_choices: Array<{ id: string; label: string }>
+  questions: ToolAboutQuestion[]
+  prefill: Record<string, string>
+  city: string | null
+  country: string | null
+  cities: Array<{ id: string; name: string; country: string }>
+}
+/** What the person answered: sent with the unlock (region_id null = "Somewhere else"). */
+export interface ToolAboutAnswers { icp: string; answers: Record<string, string>; country: string | null; region_id: string | null }
+
+/** {action:'about'} → the step for this report (the ICP's questions, pre-fills from the tool, the cities). */
+export async function fetchToolAbout(run_id: string, icp?: string, signal?: AbortSignal): Promise<{ ok: true; about: ToolAbout } | { ok: false; error: GrowthToolsError }> {
+  const result = await postGrowthTools('growth-tools-gate', { action: 'about', run_id, ...(icp ? { icp } : {}) }, signal)
+  if (!result.ok) return result
+  const b = result.body as Partial<ToolAbout> | null
+  if (!b || !Array.isArray(b.questions) || !Array.isArray(b.icp_choices) || !Array.isArray(b.cities)) return { ok: false, error: 'server' }
+  return { ok: true, about: { icp: b.icp ?? null, icp_choices: b.icp_choices, questions: b.questions, prefill: b.prefill ?? {}, city: b.city ?? null, country: b.country ?? null, cities: b.cities } }
+}
+
 export async function submitGrowthToolsGate(
   run_id: string,
   email: string,
   signal?: AbortSignal,
   /** #4452 Q-A1-2: "Also send me tips for hosts. Optional." — unticked by default. */
   marketingConsent = false,
+  /** #4847 M60: "About your business"; the full report unlocks only with it. */
+  about?: ToolAboutAnswers,
 ): Promise<GrowthToolsGateResponse> {
   const origin = typeof window !== 'undefined' ? window.location.origin : undefined
   const ad = marketingAdContext()
@@ -288,7 +313,7 @@ export async function submitGrowthToolsGate(
   }
   const result = await postGrowthTools(
     'growth-tools-gate',
-    { run_id, email, ...(origin ? { origin } : {}), ...(ad ? { ad } : {}), ...(marketingConsent ? { marketing_consent: true, ...(timeZone ? { time_zone: timeZone } : {}) } : {}) },
+    { run_id, email, ...(about ? { about } : {}), ...(origin ? { origin } : {}), ...(ad ? { ad } : {}), ...(marketingConsent ? { marketing_consent: true, ...(timeZone ? { time_zone: timeZone } : {}) } : {}) },
     signal,
   )
   if (!result.ok) return result
@@ -301,7 +326,24 @@ export async function submitGrowthToolsGate(
   return { ok: true }
 }
 
-/** Token-gated full report (from the emailed link): {run_id, token} → {report}. */
+/** #4847 M60 (G-3): the About step from the report link (the emailed token), for a report whose page sent no About. */
+export async function fetchReportAbout(run_id: string, token: string, icp?: string): Promise<{ ok: true; about: ToolAbout } | { ok: false; error: GrowthToolsError }> {
+  const result = await postGrowthTools('growth-tools-report', { action: 'about', run_id, token, ...(icp ? { icp } : {}) })
+  if (!result.ok) return result
+  const b = result.body as Partial<ToolAbout> | null
+  if (!b || !Array.isArray(b.questions) || !Array.isArray(b.icp_choices) || !Array.isArray(b.cities)) return { ok: false, error: 'server' }
+  return { ok: true, about: { icp: b.icp ?? null, icp_choices: b.icp_choices, questions: b.questions, prefill: b.prefill ?? {}, city: b.city ?? null, country: b.country ?? null, cities: b.cities } }
+}
+
+/** #4847 M60 (G-3): saves About from the report link; the server checks it and only then opens the report. */
+export async function saveReportAbout(run_id: string, token: string, about: ToolAboutAnswers): Promise<{ ok: true } | { ok: false; missing: string[] }> {
+  const result = await postGrowthTools('growth-tools-report', { action: 'about_save', run_id, token, about })
+  if (result.ok) return { ok: true }
+  const body = result.body as { missing?: unknown } | undefined
+  return { ok: false, missing: Array.isArray(body?.missing) ? body.missing.filter((x): x is string => typeof x === 'string') : [] }
+}
+
+/** Token-gated full report (from the emailed link): {run_id, token} → {report}. #4847 M60: `about_required` until About is saved. */
 export async function fetchFullReport(
   run_id: string,
   token: string,

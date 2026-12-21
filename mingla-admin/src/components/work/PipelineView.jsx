@@ -40,10 +40,15 @@ import { AddRecordForm } from "../crm/AddRecordForm";
 import { useCrmPipeline, useOnline } from "../../hooks/useCrmPipeline";
 import { PersonName } from "../crm/PersonName";
 import { personBusinessLine, proofIntro } from "../../lib/personCardModel";
+import { CREATOR_COLUMNS, creatorCardThumb, creatorColumnFor, payoutNameReview, verificationWord } from "../../lib/creatorPrograms";
+import { creatorProgramOnBoard, creatorProgramUnlinked } from "../../services/flowsService";
+import { lastViewedProps, listNav, openListRow, useLastViewed } from "../../lib/listNav";
 
-const ProgramCreatorsPage = lazy(() => import("../../pages/ProgramCreatorsPage").then((m) => ({ default: m.ProgramCreatorsPage })));
+/** #4847 M60: the Creators board's Program filter (shown only with the Gigs page's access). */
+export const PROGRAM_FILTERS = Object.freeze([{ id: "any", label: "Any" }, ...CREATOR_COLUMNS.map(({ id, label }) => ({ id, label }))]);
+const PROGRAM_NEW_LIST = "pipeline:creators:program-new";
+
 const ProgramLocalsPage = lazy(() => import("../../pages/ProgramLocalsPage").then((m) => ({ default: m.ProgramLocalsPage })));
-const InboundLeadsPage = lazy(() => import("../../pages/InboundLeadsPage").then((m) => ({ default: m.InboundLeadsPage })));
 
 const TABS = [["hosts", "Hosts"], ["creators", "Creators"], ["locals", "Locals"]];
 
@@ -52,7 +57,7 @@ export function boardStages(def, showLost) {
   return (def?.stages || []).filter((s) => !s.legacy && !s.retired && (s.kind !== "state" || (showLost && (s.id === "lost" || s.id === "passed"))));
 }
 
-function BoardCard({ row, today, onOpen, canDrag, mark = null, now = Date.now() }) {
+function BoardCard({ row, today, onOpen, canDrag, mark = null, now = Date.now(), program = null, viewed = {} }) {
   const owner = row.owners?.[0];
   // #4847 M41: the card's next action and when, in one line; overdue gets the due-orange edge and the words.
   const due = mark && mark.action !== "parked" && mark.action !== "none" ? dueWords(mark.due, now, mark.zone) : null;
@@ -62,7 +67,7 @@ function BoardCard({ row, today, onOpen, canDrag, mark = null, now = Date.now() 
   // stage stepper (S6.3), which works by keyboard and touch.
   return (
     <article data-record-id={row.id} draggable={canDrag} onDragStart={(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; }}
-      data-overdue={due?.overdue ? "" : undefined}
+      data-overdue={due?.overdue ? "" : undefined} {...viewed}
       className={`min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] ${due?.overdue ? "border-l-[4px] border-l-[var(--a-due)]" : ""}`}>
       <button type="button" onClick={() => onOpen(row)} aria-label={`Open ${personBusinessLine(row)}`}
         className={`flex w-full min-w-0 flex-col items-start gap-1.5 rounded-[9px] p-2.5 text-left ${FOCUS}`}>
@@ -77,6 +82,7 @@ function BoardCard({ row, today, onOpen, canDrag, mark = null, now = Date.now() 
           {row.parked_until && <Chip tone="due">Parked until {shortDate(row.parked_until)}{row.parked_reason ? ` · ${row.parked_reason}` : ""}</Chip>}
           {row.review_state === "needs_review" && <Chip dashed title={`Was ${row.legacy_stage || row.stage}`}>Needs review</Chip>}
           {other && <Chip tone="info">Also {other.pipeline === "creators" ? "Creators" : "Hosts"} · {other.stage_label}</Chip>}
+          {program && <span data-program-chip=""><Chip tone="info">Programme · {(CREATOR_COLUMNS.find((c) => c.id === creatorColumnFor(program.verification)) || {}).label || verificationWord(program.verification)}</Chip></span>}
         </span>
         <span className="flex w-full min-w-0 items-start gap-1.5">
           {owner ? <OwnerAvatar owner={owner} /> : <NoOwner />}
@@ -94,19 +100,19 @@ export function PipelineView({ me }) {
   const [search, setSearch] = useHashQuery("work-board");
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const tab = TABS.some(([id]) => id === params.get("tab")) ? params.get("tab") : "hosts";
-  const program = params.get("program") === "1";
-  const needsLinking = params.get("filter") === "needs_linking";
+  const canProgram = tab === "creators" && canOpenPage(access, "program-gigs");
+  const programFilter = canProgram && PROGRAM_FILTERS.some((f) => f.id === params.get("program")) ? params.get("program") : "any";
   const showConversion = params.get("show") === "conversion" && tab === "hosts";
   const filters = useMemo(() => parseFilters(search), [search]);
   const cfg = useCrmConfig();
   const pipeline = tab === "creators" ? "creators" : "hosts";
   const def = cfg.config?.pipelines?.[pipeline] || null;
-  const board = useOpsPoll(() => crm.fetchBoard(pipeline), { key: `board|${pipeline}`, intervalMs: 60_000, enabled: tab !== "locals" && !program });
+  const board = useOpsPoll(() => crm.fetchBoard(pipeline), { key: `board|${pipeline}`, intervalMs: 60_000, enabled: tab !== "locals" });
   // #4847 retest P3: a card moved from its side panel (Book it for them) shows in its new column at once.
   const refetchBoard = board.refetch;
   useEffect(() => subscribeBoardChanged((p) => { if (p === pipeline) refetchBoard?.({ quiet: true }); }), [pipeline, refetchBoard]);
   // #4847 M41: each host card's next action (the same rule as the host card and Next up).
-  const marks = useOpsPoll(() => crm.fetchNextActionsBoard(), { key: "next-actions-board", intervalMs: 60_000, enabled: pipeline === "hosts" && tab !== "locals" && !program });
+  const marks = useOpsPoll(() => crm.fetchNextActionsBoard(), { key: "next-actions-board", intervalMs: 60_000, enabled: pipeline === "hosts" && tab !== "locals" });
   const markOf = (id) => (pipeline === "hosts" ? marks.data?.cards?.[id] || null : null);
   const refetchMarks = marks.refetch;
   useEffect(() => { refetchMarks?.({ quiet: true }); }, [board.data, refetchMarks]);
@@ -125,7 +131,16 @@ export function PipelineView({ me }) {
   const today = board.data?.today || "";
   // #4847 final gate 3 P3-F4-8: a parked card waiting on "mark Lost?" stays in view, so a person can reach it.
   const keepParked = useMemo(() => (pipeline === "hosts" ? keepDecisionCards(marks.data?.cards) : null), [pipeline, marks.data]);
-  const rows = useMemo(() => filterRows(allRows, filters, { me, today, keepParked }), [allRows, filters, me, today, keepParked]);
+  // #4847 M60 (spec 6.3): one Creators view. Programme members with no card sit in the first column; members on a
+  // card carry a Programme chip; the Program filter narrows both. Only with the Gigs page's access.
+  const unlinked = useOpsPoll(() => creatorProgramUnlinked(), { key: "program-unlinked", intervalMs: 60_000, enabled: canProgram });
+  const onBoard = useOpsPoll(() => creatorProgramOnBoard(), { key: "program-on-board", intervalMs: 60_000, enabled: canProgram });
+  const programOf = (id) => (canProgram ? onBoard.data?.[id] || null : null);
+  const inProgramColumn = (verification) => programFilter === "any" || creatorColumnFor(verification) === programFilter;
+  const filteredRows = useMemo(() => filterRows(allRows, filters, { me, today, keepParked }), [allRows, filters, me, today, keepParked]);
+  const rows = useMemo(() => (programFilter === "any" ? filteredRows
+    : filteredRows.filter((r) => onBoard.data?.[r.id] && inProgramColumn(onBoard.data[r.id].verification))), [filteredRows, programFilter, onBoard.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newMembers = useMemo(() => (canProgram ? (unlinked.data || []).filter((m) => inProgramColumn(m.verification)) : []), [canProgram, unlinked.data, programFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   const stages = boardStages(def, filters.lost);
   const columns = stages.map((s) => ({ ...s, cards: rows.filter((r) => (r.column || r.stage) === s.id) }));
   const shownTotal = allRows.filter((r) => !r.parked_until && r.stage !== "lost" && r.stage !== "passed").length;
@@ -135,9 +150,17 @@ export function PipelineView({ me }) {
     p.set("tab", id); p.delete("program");
     setSearch(p.toString(), { replace: true });
   };
-  const setProgram = (on) => { const p = new URLSearchParams(search); if (on) p.set("program", "1"); else p.delete("program"); setSearch(p.toString(), { replace: true }); };
+  const setProgramFilter = (id) => { const p = new URLSearchParams(search); if (id === "any") p.delete("program"); else p.set("program", id); setSearch(p.toString(), { replace: true }); };
   const setF = (next) => setSearch(withFilters(search, next), { replace: true });
-  const open = (row) => ws.open({ kind: pipeline === "creators" ? "creator" : "host", id: row.id });
+  // #4847 M60: a card opens bound to its column (Previous / Next steps through that column).
+  const kind = pipeline === "creators" ? "creator" : "host";
+  const columnListId = (stageId) => `pipeline:${pipeline}:${stageId}`;
+  const open = (row) => openListRow(columnListId(row.column || row.stage), { kind, id: row.id }, ws.open);
+  const lastNew = useLastViewed(PROGRAM_NEW_LIST);   // also re-renders the board when any list's last-viewed row changes
+  useEffect(() => {
+    for (const c of columns) listNav.publish(columnListId(c.id), { key: `${pipeline}|${search}`, rows: c.cards.map((r) => ({ kind, id: r.id, label: r.name })), label: c.label });
+    if (canProgram) listNav.publish(PROGRAM_NEW_LIST, { key: `program|${programFilter}`, rows: newMembers.map((m) => ({ kind: "program-creator", id: m.creator_id, label: m.display_name })), label: "New in the programme" });
+  }, [columns.map((c) => `${c.id}:${c.cards.map((r) => r.id).join(".")}`).join("|"), newMembers.map((m) => m.creator_id).join("."), pipeline]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const doMove = async (row, to, { reason = null, skip = false } = {}) => {
     try {
@@ -168,19 +191,16 @@ export function PipelineView({ me }) {
         <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
           className={`h-9 shrink-0 whitespace-nowrap px-2.5 text-[14px] font-semibold ${tab === id ? "border-b-[3px] border-[var(--a-ink)] text-[var(--a-ink)]" : "border-b-[3px] border-transparent text-[var(--a-text2)]"} ${FOCUS}`}>{w}</button>
       ))}
-      {tab === "creators" && canOpenPage(access, "program-gigs") && (
-        <button type="button" aria-pressed={program} onClick={() => setProgram(!program)} className={`h-9 shrink-0 whitespace-nowrap px-2.5 text-[13px] font-semibold underline ${FOCUS}`}>{program ? "Back to the creator cards" : "Creator Program"}</button>
-      )}
     </div>
   );
 
-  if (tab === "locals" || (tab === "creators" && program)) {
+  if (tab === "locals") {
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
         <div className="shrink-0 border-b-[1.5px] border-[var(--a-rule)]">{tabs}</div>
         <div data-work-scroll="" className="relative min-h-0 flex-1 overflow-auto">
           <EmbeddedPageContext.Provider value={true}>
-            <Suspense fallback={<LateSkeleton label="Loading" />}>{tab === "locals" ? <ProgramLocalsPage /> : <ProgramCreatorsPage />}</Suspense>
+            <Suspense fallback={<LateSkeleton label="Loading" />}><ProgramLocalsPage /></Suspense>
           </EmbeddedPageContext.Provider>
         </div>
       </div>
@@ -212,6 +232,15 @@ export function PipelineView({ me }) {
             { key: "parked", label: "Parked", count: allRows.filter((r) => r.parked_until).length },
             { key: "lost", label: "Show Lost" },
           ]} />
+        {canProgram && (
+          <label data-program-filter="" className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-semibold text-[var(--a-text2)]">
+            Programme
+            <select value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} aria-label="Programme"
+              className={`h-9 rounded-lg border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)] px-2 text-[13px] text-[var(--a-ink)] ${FOCUS}`}>
+              {PROGRAM_FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </select>
+          </label>
+        )}
         {pipeline === "hosts" && (
           <button type="button" data-conversion-toggle="" aria-pressed={showConversion}
             onClick={() => { const q = new URLSearchParams(search); if (showConversion) q.delete("show"); else q.set("show", "conversion"); setSearch(q.toString(), { replace: true }); }}
@@ -256,11 +285,6 @@ export function PipelineView({ me }) {
           )}
         </div>
       )}
-      {needsLinking && (
-        <div className="max-h-[45%] min-w-0 shrink-0 overflow-auto"><EmbeddedPageContext.Provider value={true}>
-          <Suspense fallback={<LateSkeleton label="Loading the leads" />}><InboundLeadsPage /></Suspense>
-        </EmbeddedPageContext.Provider></div>
-      )}
       {showConversion ? (
         <ConversionView onOpenStage={(st) => { const q = new URLSearchParams(search); q.delete("show"); q.set("stage", st); setSearch(q.toString(), { replace: true }); }} />
       ) : board.loading || (cfg.loading && !def) ? <LateSkeleton rows={4} label="Loading the board" /> : board.error || (cfg.error && !def) ? (
@@ -277,6 +301,8 @@ export function PipelineView({ me }) {
               columns, and each column down through its own cards. The page itself never scrolls. */}
           <div data-board-scroll="" className="relative min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden pb-1">
             <div data-board="" className="flex h-full w-max min-w-full items-stretch gap-1.5">
+              {canProgram && <ProgramNewColumn members={newMembers} read={unlinked} lastKey={lastNew}
+                onOpen={(m) => openListRow(PROGRAM_NEW_LIST, { kind: "program-creator", id: m.creator_id }, ws.open)} />}
               {columns.map((c, i) => {
                 const prev = i > 0 ? columns[i - 1].cards.length : 0;
                 const conv = i > 0 && prev > 0 ? `${Math.round((c.cards.length / prev) * 100)}% of ${columns[i - 1].label}` : "";
@@ -303,7 +329,8 @@ export function PipelineView({ me }) {
                     </header>
                     <div data-column-body="" className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
                       {c.cards.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">No cards here.</p> : c.cards.map((r) => (
-                        <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} mark={markOf(r.id)} />
+                        <BoardCard key={r.id} row={r} today={today} onOpen={open} canDrag={canDrag} mark={markOf(r.id)} program={programOf(r.id)}
+                          viewed={lastViewedProps(listNav.lastViewed(columnListId(c.id)), { kind, id: r.id })} />
                       ))}
                     </div>
                   </section>
@@ -330,6 +357,51 @@ export function PipelineView({ me }) {
         <MoveStarts move={move} onCancel={() => setMove(null)} onMove={async (skip) => { const f = await doMove(move.row, move.to, { skip }); if (!f) setMove(null); return f; }} />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * #4847 M60 (spec 6.3): "New in the programme": Creator Programme members with no Creators card yet. Each opens the
+ * member's panel (the Creator Programme section and the Grade block, then Make the card); once made they move into
+ * the board's columns.
+ */
+function ProgramNewColumn({ members, read, onOpen, lastKey }) {
+  return (
+    <section data-column="program-new" aria-label="New in the programme"
+      className="flex h-full min-h-0 w-[264px] shrink-0 flex-col rounded-[10px] border-[1.5px] border-dashed border-[var(--a-acc)] bg-[var(--a-well)]">
+      <header className="shrink-0 rounded-t-[8px] bg-[var(--a-head)] py-2 pl-3 pr-2 text-[var(--a-head-ink)]">
+        <span className="flex items-center justify-between gap-1 text-[13.5px] font-semibold"><span data-column-label="">New in the programme</span><span className="tabular-nums">{members.length}</span></span>
+        <span className="block text-[11.5px] leading-snug opacity-80">Grade them to make their card.</span>
+      </header>
+      <div data-column-body="" className="relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
+        {read.loading && !read.data ? <LateSkeleton rows={2} label="Loading the Programme" />
+          : read.error && !read.data ? <ScreenError title="Couldn’t load the Programme" error={read.error} onRetry={() => read.refetch()} />
+          : members.length === 0 ? <p className="p-2 text-[12.5px] text-[var(--a-text2)]">Every member is on a card.</p>
+          : members.map((m) => {
+            // #4402 kept from the retired Creators board: the showcase thumbnail (or No video yet) and the payout-name warning.
+            const thumb = creatorCardThumb(m);
+            const nameReview = payoutNameReview(m);
+            return (
+            <article key={m.creator_id} data-program-member={m.creator_id} {...lastViewedProps(lastKey, { kind: "program-creator", id: m.creator_id })}
+              className="min-w-0 rounded-[10px] border-[1.5px] border-[var(--a-rule)] bg-[var(--a-panel)]">
+              <button type="button" onClick={() => onOpen(m)} aria-label={`Open ${m.display_name}`} className={`flex w-full min-w-0 flex-col items-start gap-1.5 rounded-[9px] p-2.5 text-left ${FOCUS}`}>
+                <span className="flex w-full min-w-0 items-start gap-2">
+                  {thumb ? <img src={thumb} alt="" loading="lazy" className="h-12 w-9 shrink-0 rounded-md bg-[var(--gray-200)] object-cover" />
+                    : <span aria-hidden="true" title="No video yet" className="flex h-12 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--gray-100)] text-center text-[8px] leading-tight text-[var(--color-text-tertiary)]">No video yet</span>}
+                  <span className="min-w-0 flex-1 break-words text-[14px] font-semibold leading-snug text-[var(--a-ink)]">{m.display_name}</span>
+                </span>
+                <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
+                  <Chip tone="info">Programme · {(CREATOR_COLUMNS.find((c) => c.id === creatorColumnFor(m.verification)) || {}).label || verificationWord(m.verification)}</Chip>
+                  {m.city && <Chip>{m.city}</Chip>}
+                  {Array.isArray(m.missing) && m.missing.length > 0 && <Chip tone="due">{m.missing.length} to grade</Chip>}
+                </span>
+                {nameReview && <span data-payout-name-review=""><Chip tone="due">{nameReview.warning}</Chip></span>}
+              </button>
+            </article>
+            );
+          })}
+      </div>
+    </section>
   );
 }
 

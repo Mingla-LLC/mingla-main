@@ -26,6 +26,8 @@ import { FilterSelect } from "../components/ui/FilterSelect";
 import { LoadError } from "../components/ui/LoadError";
 import { EntityListView } from "../components/entity/EntityListView";
 import { PersonDrawer } from "../components/people/PersonDrawer";
+import { ListNavProvider } from "../components/ui/ListNavStrip";
+import { listNav, usePublishList } from "../lib/listNav";
 import { PeopleConsolePage } from "./PeopleConsolePage";
 import { PlaySheet } from "../components/email/PlaySheet";
 import { callEdgeFunction } from "../services/adminSendEmailService";
@@ -315,6 +317,11 @@ export function PeoplePage() {
   };
 
   const onChanged = useCallback(() => setListVersion((v) => v + 1), []);
+  // #4847 M60 (spec 6.4): Previous / Next through the people on the page, in the list's order.
+  const [pageRows, setPageRows] = useState([]);
+  usePublishList("people", { key: `${tab.id}|${filterKey}|${clearVersion}`, label: "People",
+    rows: pageRows.filter((r) => r.person_key).map((r) => ({ kind: "person", id: r.person_key, label: personDisplayName(r) })) });
+  const openPerson = (personKey) => { if (!personKey) return; listNav.viewed("people", `person:${personKey}`); writeHash({ tab: tab.id, personKey, filter }); };
 
   // The full record (edit details, beta, partner) of one person.
   if (route.view === "record" && route.userId) {
@@ -454,18 +461,21 @@ export function PeoplePage() {
           serverSort
           searchPlaceholder={tab.id === "noaccount" ? "Name, email, phone or brand" : "Name, email, phone or username"}
           rowKey={(row) => row.row_key}
-          onRowClick={(row) => writeHash({ tab: tab.id, personKey: row.person_key, filter })}
+          onRowClick={(row) => openPerson(row.person_key)}
+          onRowsChange={setPageRows}
           csv={{ columns: CSV_COLUMNS, filename: `people_${tab.id}` }}
           emptyMessage={anyFilter ? "Nobody matches these filters." : EMPTY_TAB[tab.id]}
           emptyIcon={Users}
         />
       </div>
 
-      <PersonDrawer
-        personKey={route.personKey}
-        onClose={() => writeHash({ tab: tab.id, personKey: null, filter: route.filter })}
-        onChanged={onChanged}
-      />
+      <ListNavProvider listId="people" current={route.personKey ? `person:${route.personKey}` : ""} go={(row) => openPerson(row.id)}>
+        <PersonDrawer
+          personKey={route.personKey}
+          onClose={() => writeHash({ tab: tab.id, personKey: null, filter: route.filter })}
+          onChanged={onChanged}
+        />
+      </ListNavProvider>
     </div>
   );
 }

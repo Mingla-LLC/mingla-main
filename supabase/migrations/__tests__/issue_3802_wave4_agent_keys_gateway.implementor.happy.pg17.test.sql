@@ -328,7 +328,7 @@ begin
   -- [TEST-MOD #4847] M25 to M44 add a net 100 more, M47 five (named in issue_3802_normal_form_followup N-1); none is an agent gateway.
   perform pg_temp.t3802k_check('K-1', 'there are exactly 380 crm_ functions ([TEST-MOD-APPROVED #4943] the CRM board paging adds eight; #4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 262 with M50, none an agent gateway)',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and p.proname like 'crm\_%'), '380');
+      where n.nspname = 'public' and p.proname like 'crm\_%'), '377'); -- [TEST-MOD #4847] M60 retires five crm_ functions and adds two city-list helpers
 
   foreach t in array array['public.team_agent_keys', 'public.team_agent_calls'] loop
     perform pg_temp.t3802k_check('K-1', t || ': row security on, no policy, no trigger',
@@ -645,18 +645,12 @@ begin
   perform pg_temp.t3802k_like('K-4', 'a kind that is not brand or place is refused in the existing words',
     pg_temp.t3802k_gw('growth.claude', 'find_mingla_link', '{"kind":"user","query":"ab"}'), '%"token": "invalid_kind"%');
 
+  -- [TEST-MOD #4847] M60 retires the list_beta_leads tool with the beta programme: the gateway answers it as an
+  -- unknown tool, in its usual words, and never returns a lead.
   v := pg_temp.t3802k_gw('growth.claude', 'list_beta_leads');
   v_all := v_all || v;
-  perform pg_temp.t3802k_check('K-4', 'list_beta_leads shows only leads that are not hosts yet, by default',
-    (select string_agg(e->>'brand_name', ',' order by e->>'brand_name') from jsonb_array_elements(v::jsonb #> '{result,leads}') e
-      where e->>'email' like 'issue3802k-%'), 'Issue3802k Lead One');
-  v := pg_temp.t3802k_gw('growth.claude', 'list_beta_leads', '{"only_new":false,"limit":100}');
-  perform pg_temp.t3802k_check('K-4', 'with only_new false it shows the one that is already a host too',
-    (select count(*)::text from jsonb_array_elements(v::jsonb #> '{result,leads}') e where e->>'email' like 'issue3802k-%'), '2');
-  perform pg_temp.t3802k_check('K-4', 'a lead never carries a phone number, a device or a network field',
-    (v !~* 'phone|ip_address|user_agent|referrer')::text, 'true');
-  perform pg_temp.t3802k_like('K-4', 'a limit over 100 is refused',
-    pg_temp.t3802k_gw('growth.claude', 'list_beta_leads', '{"limit":101}'), '%"token": "invalid_arguments"%1 to 100%');
+  perform pg_temp.t3802k_like('K-4', 'list_beta_leads is retired: the gateway does not know it', v, '%"token": "unknown_tool"%');
+  perform pg_temp.t3802k_check('K-4', 'and no lead is returned', (v !~* 'issue3802k-')::text, 'true');
 
   -- SC-10: owner and admin only, in the function's own words.
   foreach t in array array['growth.claude', 'growth.codex'] loop

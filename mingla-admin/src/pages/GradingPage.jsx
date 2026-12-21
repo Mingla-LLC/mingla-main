@@ -15,6 +15,7 @@
 // The address keeps the tab and the rubric (#/grading?tab=rubrics&rubric=
 // hosts:restaurant_bar), which is how a form's qualifier block opens "Edit in
 // Grading" (S20.3).
+import { listNav, openListRow } from "../lib/listNav";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, X } from "lucide-react";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -666,6 +667,8 @@ function UngradedTab({ config }) {
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   });
   const groups = order.map((s) => ({ ...s, cards: rows.filter((r) => (r.column || r.stage) === s.id) })).filter((g) => g.cards.length);
+  // #4847 M60: grading one by one steps through that group with the shared Previous / Next strip.
+  const publishGrading = (g) => listNav.publish("grading", { key: `${pipeline}|${g.id}`, rows: g.cards.map((r) => ({ kind: pipeline === "creators" ? "creator" : "host", id: r.id, label: r.name })), label: `${g.label}: not graded` });
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <span className="flex gap-1.5">{PIPES.map(([id, w]) => <button key={id} type="button" aria-pressed={pipeline === id} onClick={() => setPipeline(id)} className={PILL(pipeline === id)}>{w}</button>)}</span>
@@ -674,11 +677,11 @@ function UngradedTab({ config }) {
       ) : groups.map((g) => (
         <Box key={g.id} title={`${g.label}: not graded`} count={g.cards.length} action={
           <span className="flex gap-1">
-            <button type="button" data-grade-one-by-one={g.id} onClick={() => ws.open({ kind: pipeline === "creators" ? "creator" : "host", id: g.cards[0].id })} className={`min-h-9 whitespace-nowrap rounded-md px-2 text-[13px] font-semibold underline ${FOCUS}`}>Grade one by one</button>
+            <button type="button" data-grade-one-by-one={g.id} onClick={() => { publishGrading(g); openListRow("grading", { kind: pipeline === "creators" ? "creator" : "host", id: g.cards[0].id }, ws.open); }} className={`min-h-9 whitespace-nowrap rounded-md px-2 text-[13px] font-semibold underline ${FOCUS}`}>Grade one by one</button>
             <button type="button" data-send-to-owners={g.id} onClick={() => setSending(g)} className={`min-h-9 whitespace-nowrap rounded-md px-2 text-[13px] font-semibold underline ${FOCUS}`}>Send to owners</button>
           </span>}>
           {g.cards.map((r) => (
-            <button key={r.id} type="button" onClick={() => ws.open({ kind: pipeline === "creators" ? "creator" : "host", id: r.id })} className={`flex w-full min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-[var(--a-well)] ${FOCUS}`}>
+            <button key={r.id} type="button" onClick={() => { publishGrading(g); openListRow("grading", { kind: pipeline === "creators" ? "creator" : "host", id: r.id }, ws.open); }} className={`flex w-full min-w-0 flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-[var(--a-well)] ${FOCUS}`}>
               <span className="min-w-0 flex-1 break-words text-[14px] font-semibold text-[var(--a-ink)]">{r.name}</span>
               {r.source && <Chip>{SOURCE_WORDS[r.source] || r.source}</Chip>}
               {r.owners?.[0] ? <Chip>{r.owners[0].name || r.owners[0].email}</Chip> : <Chip tone="due">No owner</Chip>}

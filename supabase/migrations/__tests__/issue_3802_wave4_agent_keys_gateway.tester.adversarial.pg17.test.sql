@@ -533,11 +533,11 @@ begin
   v := pg_temp.t3802ta_gw('growth.claude', 'my_day');
   perform pg_temp.t3802ta_ok('TA-4', 'a deleted record is not in "my day"', v not like '%Issue3802ta Host 14%', '');
 
-  -- A beta lead's phone number, by any role.
+  -- [TEST-MOD #4847] M60: list_beta_leads is retired with the beta programme; the gateway refuses it for every role.
   foreach w in array array['growth', 'partner', 'admin', 'owner'] loop
     v := pg_temp.t3802ta_gw(w || '.claude', 'list_beta_leads', '{"only_new":false,"limit":100}');
-    perform pg_temp.t3802ta_ok('TA-4', w || ': beta leads carry the lead and never a phone number',
-      v like '%Issue3802ta Lead%' and v not like '%5550003802%' and v !~* '"phone"', left(v, 120));
+    perform pg_temp.t3802ta_ok('TA-4', w || ': the retired beta tool is an unknown tool and carries no lead',
+      v like '%unknown_tool%' and v not like '%Issue3802ta Lead%', left(v, 120));
   end loop;
 end;
 $ta4$;
