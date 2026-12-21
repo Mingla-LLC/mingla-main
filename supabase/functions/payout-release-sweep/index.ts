@@ -54,6 +54,7 @@ import {
   NG_PAYOUT_FLOAT_HORIZON_DEFAULT_DAYS,
   resolveNgPayoutFloatHorizonDays,
 } from "../_shared/runtimeConfig.ts";
+import { hasStripeChargePrefix } from "../_shared/stripeChargeId.ts";
 
 const json = (body: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -419,7 +420,7 @@ export function providerReferenceRoute(
   | "stripe_payment_intent"
   | "stripe_checkout_session" {
   if (provider === "paystack") return "paystack_reference";
-  if (reference.startsWith("ch_")) return "stripe_charge";
+  if (hasStripeChargePrefix(reference)) return "stripe_charge";
   if (reference.startsWith("pi_")) return "stripe_payment_intent";
   // Issue #3645: a hosted chip-in can be stored with only its Checkout Session
   // id (cs_). Its fee is read through the session's PaymentIntent.
