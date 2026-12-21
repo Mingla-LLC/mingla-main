@@ -6,7 +6,7 @@ on:
     paths:
       - "supabase/migrations/20270411002079_issue_2079_paystack_late_refund_identity.sql"
       - "supabase/migrations/__tests__/issue_2079_paystack_late_refund_identity.test.sql"
-      - "supabase/migrations/20290309100000_paid_checkout_py_charge_identity.sql"
+      - "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql"
       - "supabase/functions/_shared/stripeChargeId.ts"
       - "supabase/functions/_shared/paidCheckoutUnfinishedAlert.ts"
       - "supabase/functions/_shared/paystackRefunds.ts"
@@ -35,7 +35,7 @@ on:
     paths:
       - "supabase/migrations/20270411002079_issue_2079_paystack_late_refund_identity.sql"
       - "supabase/migrations/__tests__/issue_2079_paystack_late_refund_identity.test.sql"
-      - "supabase/migrations/20290309100000_paid_checkout_py_charge_identity.sql"
+      - "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql"
       - "supabase/functions/_shared/stripeChargeId.ts"
       - "supabase/functions/_shared/paidCheckoutUnfinishedAlert.ts"
       - "supabase/functions/_shared/paystackRefunds.ts"

@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 
 -- Regression: a Stripe-hosted ticket checkout paid with Link has a `py_…`
--- Charge id. Before 20290309100000 the paid-identity check called it
+-- Charge id. Before 20290313100000 the paid-identity check called it
 -- "charge missing", and the attention capture then RAISED
 -- `invalid_stripe_evidence` on the same id, so the sweep failed forever and
 -- the buyer had paid with no ticket and no refund (16 Dec 2026).
