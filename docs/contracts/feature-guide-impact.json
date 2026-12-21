@@ -8427,6 +8427,12 @@
       ]
     },
     {
+      "capability_key": "staff-work-board",
+      "paths": [
+        "supabase/migrations/20290311104847_issue_4847_ops_reconcile_host_app_cards.sql"
+      ]
+    },
+    {
       "capability_key": "staff-email",
       "paths": [
         "supabase/migrations/20290312004959_issue_4959_list_reaches_everyone.sql"
