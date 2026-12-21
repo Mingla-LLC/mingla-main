@@ -161,6 +161,7 @@ insert into t4847_crm_fns values
   ('crm_round_email_flow_ok'),('crm_round_email_history'),('crm_round_email_live'),('crm_round_email_live_step'),
   ('crm_round_email_note'),('crm_round_email_on_call'),('crm_round_email_stop'),('crm_round_email_window'),
   ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name'),
+  ('crm_region_choices'),('crm_region_city_choices'), -- [TEST-MOD #4847] M60: the one city list
   -- [TEST-MOD #4847] M47 (audit fixes): five more, vetted by M47's suite and the XA-1 catalog check.
   ('crm_card_phone_search'),('crm_4847_norm_subject'),('crm_email_link'),('crm_4847_thread_reply_to'),
   ('crm_review_confirm_unchanged'),
@@ -169,6 +170,11 @@ insert into t4847_crm_fns values
 update t3802h_src set sql = replace(sql, 'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%''',
   'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t4847_crm_fns x)') where k = 'selfcheck';
 update t3802h_src set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p') where k = 'selfcheck';
+-- [TEST-MOD #4847] M60 retires the beta programme (crm_beta_leads_list, crm_beta_lead_to_host, admin_beta_leads_list)
+-- and crm_demo_create_record: the historical self-check no longer lists or checks them.
+update t3802h_src set sql = replace(replace(sql, E'    ''public.crm_beta_leads_list()'',\n    ''public.crm_beta_lead_to_host(uuid)'',\n', ''),
+  '''public.crm_demo_create_record(uuid)'', ', '') where k = 'selfcheck';
+update t3802h_src set sql = regexp_replace(sql, E'  IF has_function_privilege\\(''anon'', ''public\\.admin_beta_leads_list\\(\\)''.*?does not check for a full admin'';\n  END IF;\n', '') where k = 'selfcheck';
 update t3802h_src set sql = replace(sql, E'AND NOT t.tgisinternal) THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''',
   E'AND NOT t.tgisinternal AND t.tgname <> ''crm_4847_target_icp_valid'') THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''') where k = 'selfcheck';
 
@@ -406,7 +412,7 @@ do $h1$
 declare
   c_client constant text[] := array[
     'crm_home_summary(date)', 'crm_team_summary(date)', 'crm_target_set(uuid,text,integer)',
-    'crm_beta_leads_list()', 'crm_beta_lead_to_host(uuid)', 'crm_record_move_stage(uuid,text,text,text)'];
+    /* [TEST-MOD #4847] M60: the two beta functions retired */ 'crm_record_move_stage(uuid,text,text,text)'];
   c_internal constant text[] := array[
     'crm_stage_counts_json()', 'crm_due_json(text,date,integer)', 'crm_targets_json(date)',
     'crm_beta_icp(text[])', 'crm_city_region(text)', 'admin_team_invite_address_verdict(text)'];
@@ -1016,7 +1022,7 @@ begin
   j := pg_temp.t3802h_jb(r);
   perform pg_temp.t3802h_check('H-6', 'the answer has exactly the named keys',
     (select string_agg(k, ',' order by k) from jsonb_object_keys(j) k),
-    'beta_leads_new,can_set_targets,due,me,month_start,stages,targets,today');
+    'can_set_targets,due,me,month_start,stages,targets,today');  -- [TEST-MOD #4847] M60: no beta lead count (the beta programme is retired)
   perform pg_temp.t3802h_check('H-6', 'who it is for, today and the month',
     (j->'me'->>'email') || '/' || (j->'me'->>'display_name') || '/' || (j->>'today') || '/' || (j->>'month_start') || '/' || (j->>'can_set_targets'),
     'issue3802h-growth@test.local/Issue3802h/' || c_today::text || '/' || date_trunc('month', c_today::timestamp)::date::text || '/false');
@@ -1044,11 +1050,8 @@ begin
     (j #>> '{due,team,hosts,overdue}') || '/' || (j #>> '{due,team,hosts,today}') || '/' || jsonb_array_length(j #> '{due,team,hosts,rows}')::text,
     (select count(*) filter (where due_on < c_today)::text || '/' || count(*) filter (where due_on = c_today)::text || '/0'
        from public.crm_records where pipeline = 'hosts' and deleted_at is null and due_on <= c_today and stage <> 'lost'));
-  perform pg_temp.t3802h_check('H-6', 'new beta leads equals a direct count',
-    j->>'beta_leads_new',
-    (select count(*)::text from public.beta_access_leads l where not exists (
-       select 1 from public.crm_records x where x.pipeline = 'hosts' and x.deleted_at is null
-          and (x.beta_lead_id = l.id or x.name_key = public.crm_name_key(l.brand_name)))));
+  -- [TEST-MOD #4847] M60 retires the beta programme, so the home carries no beta lead count.
+  perform pg_temp.t3802h_check('H-6', 'the home carries no beta lead count', (j ? 'beta_leads_new')::text, 'false');
 
   -- Whose "today" it is.
   perform pg_temp.t3802h_check('H-6', 'a day one ahead of the server is the viewer''s today',
@@ -1074,7 +1077,7 @@ begin
   j := pg_temp.t3802h_jb(r);
   perform pg_temp.t3802h_check('H-6', 'the team answer has exactly the named keys',
     (select string_agg(k, ',' order by k) from jsonb_object_keys(j) k),
-    'beta_leads_new,by_person,due,me,month_start,stages,targets,today,week_start');
+    'by_person,due,me,month_start,stages,targets,today,week_start');  -- [TEST-MOD #4847] M60: no beta lead count
   perform pg_temp.t3802h_check('H-6', 'the week starts on Monday 00:00 UTC',
     ((j->>'week_start')::timestamptz = date_trunc('week', now() at time zone 'utc') at time zone 'utc')::text
       || '/' || extract(isodow from (j->>'week_start')::timestamptz at time zone 'utc')::text, 'true/1');
@@ -1252,111 +1255,15 @@ insert into public.beta_access_leads (id, created_at, brand_type, brand_name, co
   ('38020000-0000-4000-d600-000000000004', now() - interval '4 minutes', array['other'],                      'H8 Other Type',     'Dayo',      'Issue3802h Twin',            'issue3802h-lead4@test.local', null,           true, 'organiser_marketing_hero', null, null, null);
 
 do $h8$
-declare
-  v_who text;
-  r text;
-  j jsonb;
-  l jsonb;
-  v_notes jsonb := '[]'::jsonb;
 begin
-  foreach v_who in array array['owner', 'admin', 'growth', 'partner'] loop
-    perform pg_temp.t3802h_check('H-8', v_who || ' reads beta leads',
-      (select count(*)::text from jsonb_array_elements(pg_temp.t3802h_jb(pg_temp.t3802h_as(v_who, $q$select public.crm_beta_leads_list()::text$q$))->'leads') e
-        where e->>'brand_name' like 'H8 %'), '4');
-  end loop;
-  foreach v_who in array array['invited', 'revoked', 'consumer', 'service'] loop
-    perform pg_temp.t3802h_like('H-8', v_who || ' is refused beta leads',
-      pg_temp.t3802h_as(v_who, $q$select public.crm_beta_leads_list()::text$q$), 'ERR:42501:forbidden:%');
-  end loop;
-  perform pg_temp.t3802h_like('H-8', 'anon cannot call the reader',
-    pg_temp.t3802h_as('anon', $q$select public.crm_beta_leads_list()::text$q$), 'ERR:42501:permission denied for function %');
-
-  r := pg_temp.t3802h_as('partner', $q$select public.crm_beta_leads_list()::text$q$);
-  j := pg_temp.t3802h_jb(r);
-  perform pg_temp.t3802h_check('H-8', 'the answer has exactly the named keys',
-    (select string_agg(k, ',' order by k) from jsonb_object_keys(j) k), 'leads,new_count,total,truncated');
-  perform pg_temp.t3802h_check('H-8', 'totals equal a direct count; nothing is in Hosts yet',
-    (j->>'total') || '/' || (j->>'new_count') || '/' || (j->>'truncated'),
-    (select count(*)::text || '/' || count(*)::text || '/false' from public.beta_access_leads));
-  select e into l from jsonb_array_elements(j->'leads') e where e->>'id' = '38020000-0000-4000-d600-000000000001';
-  perform pg_temp.t3802h_check('H-8', 'a lead carries exactly the named keys',
-    (select string_agg(k, ',' order by k) from jsonb_object_keys(l) k),
-    'brand_name,brand_types,city,contact_name,created_at,email,host,id,source,suggested');
-  perform pg_temp.t3802h_check('H-8', 'the suggestion carries exactly the named keys',
-    (select string_agg(k, ',' order by k) from jsonb_object_keys(l->'suggested') k),
-    'icp,icp_label,icp_note,region_id,region_name,region_note');
-  perform pg_temp.t3802h_check('H-8', 'the contact name and email are there for the whole team',
-    (l->>'contact_name') || '/' || (l->>'email') || '/' || (l->>'city') || '/' || (l->'brand_types')::text || '/' || (l->>'source'),
-    'Ada Obi/issue3802h-lead1@test.local/issue3802h lagos/["restaurant"]/organiser_marketing');
-  perform pg_temp.t3802h_check('H-8', 'the phone number, device, referrer and network fields never leave',
-    (r !~* 'phone|user_agent|referer|ip_hash|consent')::text || '/' || (r not like '%+15550003802%')::text || '/' || (r !~* 'issue3802h-(agent|referer|iphash)-secret')::text,
-    'true/true/true');
-  perform pg_temp.t3802h_check('H-8', 'newest first',
-    (select string_agg(e->>'brand_name', ',' order by o) from jsonb_array_elements(j->'leads') with ordinality x(e, o) where e->>'brand_name' like 'H8 %'),
-    'H8 Suya Spot,H8 Two Types,H8 Mixed Types,H8 Other Type');
-  perform pg_temp.t3802h_check('H-8', 'what Add to Hosts would carry over, per lead',
-    (select string_agg(coalesce(e #>> '{suggested,icp}', '-') || ':' || (e #>> '{suggested,icp_note}') || ':' || coalesce(e #>> '{suggested,region_name}', '-') || ':' || (e #>> '{suggested,region_note}'), ' | ' order by o)
-       from jsonb_array_elements(j->'leads') with ordinality x(e, o) where e->>'brand_name' like 'H8 %'),
-    'restaurant_bar:set:Issue3802h Lagos:set | restaurant_bar:set:Issue3802h Lagos:set | -:several:-:not_launch_city | -:none:-:ambiguous');
-  perform pg_temp.t3802h_check('H-8', 'no lead is a host yet',
-    (select count(*)::text from jsonb_array_elements(j->'leads') e where e->>'brand_name' like 'H8 %' and jsonb_typeof(e->'host') <> 'null'), '0');
-
-  -- A host with the same name, added by hand, shows as "already there".
-  perform pg_temp.t3802h_make('h8same', 'growth', 'hosts', '{"name": "h8 other-type"}');
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_leads_list()::text$q$));
-  perform pg_temp.t3802h_check('H-8', 'a host with the same name is shown, not linked, and the lead is no longer new',
-    (select (e #>> '{host,id}') || '/' || (e #>> '{host,linked}') || '/' || (e #>> '{host,stage}') from jsonb_array_elements(j->'leads') e where e->>'brand_name' = 'H8 Other Type')
-      || '/' || (j->>'new_count'),
-    pg_temp.t3802h_id('h8same') || '/false/prospect/' || ((select count(*) from public.beta_access_leads) - 1)::text);
-
-  -- The area decides, not the role name: a teammate who can use Hosts and
-  -- Creators but does not hold the beta_leads area is refused by both beta
-  -- functions and gets no beta lead count. (Every role holds the area today,
-  -- so the map is changed here, inside a block that is undone.)
-  begin
-    create or replace function public.admin_team_role_areas(p_role text) returns text[]
-    language sql immutable set search_path = '' as $f$
-      -- #4255: the 'partner' persona is a growth teammate in this suite, so the
-      -- growth row loses beta_leads here and an admin is the one who keeps it.
-      select case p_role
-        when 'owner'   then array['admin_console','team_manage','crm','beta_leads','email_drafts']
-        when 'admin'   then array['admin_console','team_manage','crm','beta_leads','email_drafts']
-        when 'partner' then array['admin_console','team_manage','crm','beta_leads','email_drafts']
-        when 'growth'  then array['role_home','crm','email_drafts']
-        else array[]::text[]
-      end
-    $f$;
-    v_notes := v_notes || pg_temp.t3802h_note('without the beta_leads area the reader refuses, in plain words',
-      pg_temp.t3802h_as('partner', $q$select public.crm_beta_leads_list()::text$q$),
-      'ERR:42501:forbidden: Your account cannot open Beta leads. Ask the owner to give you team access.');
-    v_notes := v_notes || pg_temp.t3802h_note('without the beta_leads area Add to Hosts refuses, in plain words',
-      pg_temp.t3802h_as('partner', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000002')::text$q$),
-      'ERR:42501:forbidden: Your account cannot open Beta leads. Ask the owner to give you team access.');
-    v_notes := v_notes || pg_temp.t3802h_note('and the home summary gives them no beta lead count, while the rest still works',
-      coalesce(pg_temp.t3802h_get(pg_temp.t3802h_as('partner', $q$select public.crm_home_summary()::text$q$), 'beta_leads_new'), 'none')
-        || '/' || pg_temp.t3802h_get(pg_temp.t3802h_as('partner', $q$select public.crm_home_summary()::text$q$), 'me', 'role'),
-      'none/growth');
-    v_notes := v_notes || pg_temp.t3802h_note('someone who still holds the area is unaffected',
-      (pg_temp.t3802h_jb(pg_temp.t3802h_as('admin', $q$select public.crm_beta_leads_list()::text$q$)) ? 'leads')::text, 'true');
-    raise exception 'issue3802h_undo';
-  exception when others then
-    if sqlerrm <> 'issue3802h_undo' then
-      v_notes := v_notes || pg_temp.t3802h_note('the area case ran without an unexpected error', sqlstate || ': ' || sqlerrm, 'no error');
-    end if;
-  end;
-  perform pg_temp.t3802h_record('H-8', v_notes);
-  perform pg_temp.t3802h_check('H-8', 'the area map is back as it was',
-    -- #4452: the partner (full-admin) seat also holds website.
-    array_to_string(public.admin_team_role_areas('partner'), ','), 'admin_console,team_manage,crm,beta_leads,email_drafts,website');
-
-  -- The full-admin reader is untouched.
-  perform pg_temp.t3802h_check('H-8', 'the full-admin reader still refuses the rest of the team',
-    pg_temp.t3802h_as('growth', $q$select count(*)::text from public.admin_beta_leads_list()$q$) || ' | ' || pg_temp.t3802h_as('partner', $q$select count(*)::text from public.admin_beta_leads_list()$q$),
-    'ERR:42501:forbidden | ERR:42501:forbidden');
-  perform pg_temp.t3802h_check('H-8', 'and still answers an owner',
-    pg_temp.t3802h_as('owner', $q$select count(*)::text from public.admin_beta_leads_list() where brand_name like 'H8 %'$q$), '4');
-  perform pg_temp.t3802h_check('H-8', 'a direct read of the leads table still shows the team no row',
-    pg_temp.t3802h_as('growth', $q$select count(*)::text from public.beta_access_leads$q$), '0');
+  -- [TEST-MOD #4847] M60 retires the beta programme: the role-aware Beta leads reader is gone for every role,
+  -- and the leads stay as history (beta_access_leads). What H-8 protected (no beta lead reaches a caller who should
+  -- not see it) now holds because no reader exists.
+  perform pg_temp.t3802h_check('H-8', 'the Beta leads readers are retired, the leads kept',
+    ((to_regprocedure('public.crm_beta_leads_list()') is null) and (to_regprocedure('public.admin_beta_leads_list()') is null)
+      and (to_regclass('public.beta_access_leads') is not null))::text, 'true');
+  perform pg_temp.t3802h_check('H-8', 'no summary counts beta leads',
+    (select bool_or(p.prosrc like '%beta_leads_new%')::text from pg_proc p where p.proname in ('crm_home_summary', 'crm_team_summary')), 'false');
 end;
 $h8$;
 
@@ -1364,190 +1271,10 @@ $h8$;
 -- H-9 — Add to Hosts.
 -- ---------------------------------------------------------------------------
 do $h9$
-declare
-  c record;
-  r text;
-  j jsonb;
-  v_n int := 0;
-  v_id uuid;
-  v_snap text;
-  v_audit int;
-  v_first text;
 begin
-  -- Every type, and the pairs that do and do not give one answer.
-  for c in
-    select * from (values
-      (array['restaurant'],                    'restaurant_bar',  'set',     'Restaurant'),
-      (array['cafe_bar'],                      'restaurant_bar',  'set',     U&'Caf\00E9 / Bar'),
-      (array['club_nightlife'],                'venue_gallery',   'set',     'Club / Nightlife'),
-      (array['venue_space'],                   'venue_gallery',   'set',     'Venue / Space'),
-      (array['event_organiser'],               'event_organizer', 'set',     'Event organiser'),
-      (array['experience_tour'],               'experience_host', 'set',     'Experience / Tour'),
-      (array['other'],                         null,              'none',    'Other'),
-      (array['restaurant', 'cafe_bar'],        'restaurant_bar',  'set',     U&'Caf\00E9 / Bar, Restaurant'),
-      (array['club_nightlife', 'venue_space', 'other'], 'venue_gallery', 'set', 'Club / Nightlife, Other, Venue / Space'),
-      (array['restaurant', 'event_organiser'], null,              'several', 'Event organiser, Restaurant'),
-      (array['other', 'other'],                null,              'none',    'Other')
-    ) as v(types, icp, note, labels)
-  loop
-    perform pg_temp.t3802h_check('H-9', 'type to ICP for ' || array_to_string(c.types, '+'),
-      coalesce(public.crm_beta_icp(c.types)->>'icp', '-') || '|' || (public.crm_beta_icp(c.types)->>'note') || '|' || (public.crm_beta_icp(c.types)->>'labels'),
-      coalesce(c.icp, '-') || '|' || c.note || '|' || c.labels);
-  end loop;
-  perform pg_temp.t3802h_check('H-9', 'no types at all is "none"', public.crm_beta_icp(null)->>'note' || '/' || (public.crm_beta_icp(array[]::text[])->>'note'), 'none/none');
-
-  -- Every city case.
-  for c in
-    select * from (values
-      ('issue3802h lagos',             '38020000-0000-4000-d200-000000000001', 'set'),
-      ('ISSUE3802H  LAGOS ',           '38020000-0000-4000-d200-000000000001', 'set'),
-      ('Issue3802h Lagos, Nigeria',    '38020000-0000-4000-d200-000000000001', 'set'),
-      ('Issue3802h Durham',            '38020000-0000-4000-d200-000000000002', 'set'),
-      ('Issue3802h Durham NC',         null,                                   'not_launch_city'),
-      ('Atlantis',                     null,                                   'not_launch_city'),
-      ('Issue3802h Twin',              null,                                   'ambiguous'),
-      ('issue3802h twin, somewhere',   null,                                   'ambiguous'),
-      ('',                             null,                                   'not_launch_city'),
-      (', ,',                          null,                                   'not_launch_city')
-    ) as v(city, region, note)
-  loop
-    perform pg_temp.t3802h_check('H-9', 'city to region for [' || c.city || ']',
-      coalesce(public.crm_city_region(c.city)->>'region_id', '-') || '|' || (public.crm_city_region(c.city)->>'note'),
-      coalesce(c.region, '-') || '|' || c.note);
-  end loop;
-  perform pg_temp.t3802h_check('H-9', 'no city at all is not a Launch City', public.crm_city_region(null)->>'note', 'not_launch_city');
-
-  -- Who may add.
-  foreach r in array array['invited', 'revoked', 'consumer', 'service'] loop
-    perform pg_temp.t3802h_like('H-9', r || ' cannot add a lead to Hosts',
-      pg_temp.t3802h_as(r, $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000001')::text$q$), 'ERR:42501:forbidden:%');
-  end loop;
-  perform pg_temp.t3802h_like('H-9', 'anon cannot call it at all',
-    pg_temp.t3802h_as('anon', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000001')::text$q$), 'ERR:42501:permission denied for function %');
-  perform pg_temp.t3802h_check('H-9', 'a lead that is not there is said so',
-    pg_temp.t3802h_as('growth', format($q$select public.crm_beta_lead_to_host(%L)::text$q$, gen_random_uuid())), 'ERR:P0002:not_found: That beta lead is no longer here.');
-
-  -- First press: one host, mapped, owned by the person who pressed.
-  v_audit := pg_temp.t3802h_audit();
-  r := pg_temp.t3802h_as('partner', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000001')::text$q$);
-  j := pg_temp.t3802h_jb(r);
-  v_first := j #>> '{record,id}';
-  perform pg_temp.t3802h_check('H-9', 'the first press creates the host and says what was carried over',
-    (j->>'status') || '/' || (j->>'icp_note') || '/' || (j->>'region_note') || '/' || (j->>'city'), 'created/set/set/issue3802h lagos');
-  -- [TEST-MOD #4847 M29] a host card is a person: the lead's contact (Ada Obi) is the title, its business name the business.
-  perform pg_temp.t3802h_check('H-9', 'the host: name, first stage, source Inbound, channel Email, mapped ICP and region, the presser as owner, the lead linked',
-    (select x.name || '/' || coalesce(x.business_name, '-') || '|' || x.stage || '|' || x.source || '|' || x.channel || '|' || x.icp || '|' || x.region_id || '|' || x.beta_lead_id || '|' || x.created_by
-              || '|' || (select string_agg(o.owner_email, ',') from public.crm_record_owners o where o.record_id = x.id)
-       from public.crm_records x where x.id = v_first::uuid),
-    'Ada Obi/H8 Suya Spot|prospect|inbound|email|restaurant_bar|38020000-0000-4000-d200-000000000001|38020000-0000-4000-d600-000000000001|issue3802h-partner@test.local|issue3802h-partner@test.local');
-  -- [TEST-MOD #4847 M29] on a person card the contact is the person; the lead's email is kept as the card's email.
-  perform pg_temp.t3802h_check('H-9', 'the contact is the person, and the email is kept on the card',
-    (select x.contact || '|' || (select string_agg(i.kind || ':' || i.value, ',') from public.crm_record_identifiers i where i.record_id = x.id)
-       from public.crm_records x where x.id = v_first::uuid), 'Ada Obi|email:issue3802h-lead1@test.local');
-  perform pg_temp.t3802h_check('H-9', 'the log says where it came from, in the presser''s name',
-    (select string_agg(a.kind || ':' || coalesce(a.actor_email, 'system') || ':' || coalesce(a.body, ''), ' | ' order by a.kind)
-       from public.crm_activity a where a.record_id = v_first::uuid),
-    'created:issue3802h-partner@test.local:Added to the pipeline. | note:issue3802h-partner@test.local:Added from a beta lead. Type chosen: Restaurant. City as typed: issue3802h lagos.');
-  perform pg_temp.t3802h_check('H-9', 'two audit rows for one conversion: the record and the lead',
-    (pg_temp.t3802h_audit() - v_audit)::text || '/' || (select string_agg(l.action, ',' order by l.action) from public.admin_audit_log l where l.target_id = v_first and l.action like 'crm.%'),
-    '2/crm.beta_lead_convert,crm.record_create');
-  perform pg_temp.t3802h_check('H-9', 'the lead''s audit row carries the lead and the mapping, never a name or an address',
-    (select (select string_agg(k, ',' order by k) from jsonb_object_keys(l.metadata) k) || ' | ' || (l.metadata::text !~* 'suya|ada obi|@test\.local')::text
-       from public.admin_audit_log l where l.action = 'crm.beta_lead_convert' and l.target_id = v_first),
-    'icp,icp_note,lead_id,region_id,region_note | true');
-
-  -- Pressed again, by the same person and by someone else: nothing happens.
-  v_snap := pg_temp.t3802h_snapshot();
-  v_audit := pg_temp.t3802h_audit();
-  foreach r in array array['partner', 'partner', 'growth', 'owner'] loop
-    j := pg_temp.t3802h_jb(pg_temp.t3802h_as(r, $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000001')::text$q$));
-    v_n := v_n + 1;
-    perform pg_temp.t3802h_check('H-9', format('press %s, by %s, answers that it is already a host', v_n + 1, r),
-      (j->>'status') || '/' || (j #>> '{record,id}'), 'exists/' || v_first);
-  end loop;
-  perform pg_temp.t3802h_check('H-9', 'none of those presses wrote anything; there is still one host for the lead',
-    (pg_temp.t3802h_snapshot() = v_snap)::text || '/' || (pg_temp.t3802h_audit() - v_audit)::text
-      || '/' || (select count(*)::text from public.crm_records where beta_lead_id = '38020000-0000-4000-d600-000000000001'), 'true/0/1');
-  perform pg_temp.t3802h_check('H-9', 'the reader now shows that lead as a linked host',
-    (select (e #>> '{host,id}') || '/' || (e #>> '{host,linked}') from jsonb_array_elements(pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_leads_list()::text$q$))->'leads') e
-      where e->>'id' = '38020000-0000-4000-d600-000000000001'), v_first || '/true');
-
-  -- Several types with one answer; a city with a country after the comma.
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000002')::text$q$));
-  perform pg_temp.t3802h_check('H-9', 'two types that mean one ICP carry it over; the city before the comma is matched',
-    (j->>'status') || '/' || (j #>> '{record,icp}') || '/' || (j #>> '{record,region_id}') || '/' || (j->>'icp_note') || '/' || (j->>'region_note'),
-    'created/restaurant_bar/38020000-0000-4000-d200-000000000001/set/set');
-  -- Types that disagree; a city that is not a Launch City.
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000003')::text$q$));
-  perform pg_temp.t3802h_check('H-9', 'types that disagree leave the ICP empty; an unknown city leaves the region empty; neither is guessed',
-    (j->>'status') || '/' || coalesce(j #>> '{record,icp}', 'none') || '/' || coalesce(j #>> '{record,region_id}', 'none') || '/' || (j->>'icp_note') || '/' || (j->>'region_note') || '/' || (j->>'city'),
-    'created/none/none/several/not_launch_city/Atlantis');
-  perform pg_temp.t3802h_like('H-9', 'the log keeps what they chose and typed, so a person can pick',
-    (select a.body from public.crm_activity a where a.record_id = (j #>> '{record,id}')::uuid and a.kind = 'note'),
-    'Added from a beta lead. Type chosen: Club / Nightlife, Restaurant. City as typed: Atlantis.');
-
-  -- A host with the same name already exists (added by hand in H-8), with no lead: link it.
-  v_audit := pg_temp.t3802h_audit();
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth2', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000004')::text$q$));
-  perform pg_temp.t3802h_check('H-9', 'a same-name host with no lead is linked, not doubled',
-    (j->>'status') || '/' || (j #>> '{record,id}') || '/' || (select count(*)::text from public.crm_records where name_key = 'h8othertype' and deleted_at is null)
-      || '/' || (select beta_lead_id::text from public.crm_records where id = pg_temp.t3802h_id('h8same')::uuid),
-    'linked/' || pg_temp.t3802h_id('h8same') || '/1/38020000-0000-4000-d600-000000000004');
-  perform pg_temp.t3802h_check('H-9', 'the link is one audit row and one log line; the host keeps its owner and its name',
-    (pg_temp.t3802h_audit() - v_audit)::text || '/' || (select count(*)::text from public.admin_audit_log where action = 'crm.beta_lead_link' and target_id = pg_temp.t3802h_id('h8same'))
-      || '/' || (select count(*)::text from public.crm_activity where record_id = pg_temp.t3802h_id('h8same')::uuid and kind = 'note' and body like 'Linked to a beta lead.%')
-      || '/' || (select name || '/' || (select string_agg(o.owner_email, ',') from public.crm_record_owners o where o.record_id = x.id) from public.crm_records x where x.id = pg_temp.t3802h_id('h8same')::uuid),
-    '1/1/1/h8 other-type/issue3802h-growth@test.local');
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('partner', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000004')::text$q$));
-  perform pg_temp.t3802h_check('H-9', 'pressed again, a linked lead answers that it is already a host', j->>'status', 'exists');
-
-  -- A second lead with the same business name: the host already carries a lead.
-  insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
-    ('38020000-0000-4000-d600-000000000005', array['restaurant'], 'H8  SUYA spot!', 'Efe', 'Issue3802h Durham', 'issue3802h-lead5@test.local', true, 'organiser_marketing');
-  v_snap := pg_temp.t3802h_snapshot();
-  v_audit := pg_temp.t3802h_audit();
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000005')::text$q$));
-  -- [TEST-MOD #4847 M29] one host card is one person and two people may share a business: a second lead from the
-  -- same business with another person (Efe) is a new card for Efe at that business, not the first person's card.
-  perform pg_temp.t3802h_check('H-9', 'a second lead with the same business name but another person is a new card for that person',
-    (j->>'status') || '/' || ((j #>> '{record,id}') <> v_first)::text || '/' || (j #>> '{record,name}') || '/' || (j #>> '{record,business}')
-      || '/' || (pg_temp.t3802h_audit() - v_audit)::text,
-    'created/true/Efe/H8 SUYA spot!/2');
-
-  -- A business name that cannot be a host name.
-  insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
-    ('38020000-0000-4000-d600-000000000006', array['restaurant'], U&'\2800\2800', 'Femi', 'Issue3802h Lagos', 'issue3802h-lead6@test.local', true, 'organiser_marketing');
-  v_snap := pg_temp.t3802h_snapshot();
-  perform pg_temp.t3802h_check('H-9', 'a business name with nothing visible in it is refused in plain words, and nothing is written',
-    pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000006')::text$q$) || '/' || (pg_temp.t3802h_snapshot() = v_snap)::text,
-    'ERR:22023:lead_name_unusable: This lead''s business name cannot be used as a host name. Add the host by hand from Hosts./true');
-
-  -- A long email and a long name: the email is never the part that is cut.
-  insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
-    ('38020000-0000-4000-d600-000000000007', array['venue_space'], 'H9 Long Contact', 'Ngozi ' || repeat('n', 74),  -- TEST-MOD #4847 M45: a person must read as a name (capitalised first word)
-      'Issue3802h Lagos',
-     repeat('e', 220) || '@issue3802h-long.test.local', true, 'organiser_marketing');
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000007')::text$q$));
-  -- [TEST-MOD #4847 M29] the contact is the person (the name, at most 50 characters); the business is kept.
-  perform pg_temp.t3802h_check('H-9', 'a long contact name is the person, cut to 50 characters, with the business kept',
-    (j->>'status') || '/' || char_length(j #>> '{record,contact}')::text || '/' || ((j #>> '{record,contact}') = 'Ngozi ' || repeat('n', 44))::text
-      || '/' || (j #>> '{record,business}'),
-    'created/50/true/H9 Long Contact');
-
-  -- A deleted host frees its lead; restoring the old one afterwards is refused.
-  perform pg_temp.t3802h_as('owner', format($q$select public.crm_record_delete(%L)::text$q$, v_first));
-  -- [TEST-MOD #4847 M29] the reader also matches a card by its business, so it now shows Efe's card at the same
-  -- business, not linked to this lead: the lead is free to be added again.
-  perform pg_temp.t3802h_check('H-9', 'after its host is deleted the lead is new again',
-    (select coalesce(e #>> '{host,linked}', 'none') from jsonb_array_elements(pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_leads_list()::text$q$))->'leads') e
-      where e->>'id' = '38020000-0000-4000-d600-000000000001'), 'false');
-  j := pg_temp.t3802h_jb(pg_temp.t3802h_as('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d600-000000000001')::text$q$));
-  perform pg_temp.t3802h_check('H-9', 'and can be added again, as a new host',
-    (j->>'status') || '/' || ((j #>> '{record,id}') <> v_first)::text, 'created/true');
-  perform pg_temp.t3802h_like('H-9', 'bringing the deleted host back is then refused',
-    pg_temp.t3802h_as('owner', format($q$select public.crm_record_restore(%L)::text$q$, v_first)), 'ERR:22023:duplicate_name:%');
-  perform pg_temp.t3802h_check('H-9', 'a lead is never two live hosts',
-    (select coalesce(max(n), 0)::text from (select count(*) n from public.crm_records where beta_lead_id is not null and deleted_at is null group by beta_lead_id) x), '1');
+  -- [TEST-MOD #4847] M60 retires Add to Hosts with the beta programme: a lead becomes a card only graded, from its
+  -- response (Flows > Responses), never by a direct move.
+  perform pg_temp.t3802h_check('H-9', 'Add to Hosts is retired', (to_regprocedure('public.crm_beta_lead_to_host(uuid)') is null)::text, 'true');
 end;
 $h9$;
 
@@ -1799,12 +1526,12 @@ begin
       ('a summary helper opened to signed-in users',    $q$grant execute on function public.crm_due_json(text, date, integer) to authenticated$q$, '%authenticated can execute the internal public.crm_due_json(text,date,integer)%'),
       ('the address check opened to signed-in users',   $q$grant execute on function public.admin_team_invite_address_verdict(text) to authenticated$q$, '%authenticated can execute the internal public.admin_team_invite_address_verdict(text)%'),
       ('the home summary opened to anon',               $q$grant execute on function public.crm_home_summary(date) to anon$q$, '%anon can execute public.crm_home_summary(date)%'),
-      ('Add to Hosts opened to everyone',               $q$grant execute on function public.crm_beta_lead_to_host(uuid) to public$q$, '%can execute public.crm_beta_lead_to_host(uuid)%'),
+      -- [TEST-MOD #4847] M60: the 'Add to Hosts opened to everyone' mistake row is gone with the retired function
       ('the team dashboard closed to signed-in users',  $q$revoke execute on function public.crm_team_summary(date) from authenticated$q$, '%authenticated cannot execute public.crm_team_summary(date)%'),
       ('a second move function',                        $q$create function public.crm_record_move_stage(p_id uuid, p_to text) returns jsonb language sql set search_path = '' as 'select null::jsonb'$q$, '%expected exactly one crm_record_move_stage%'), -- [TEST-MOD #4847] the count check (two forms now) objects first
       ('a stray pipeline function',                     $q$create function public.crm_issue3802h_stray() returns int language sql as 'select 1'$q$, '%crm_ function(s) are not in the checked list%'),
       ('the invitation issuer opened to anon',          $q$grant execute on function public.admin_team_issue_invite(text, text, text) to anon$q$, '%admin_team_issue_invite(text,text,text) grants changed%'),
-      ('the full-admin beta leads reader opened to anon', $q$grant execute on function public.admin_beta_leads_list() to anon$q$, '%anon can execute admin_beta_leads_list()%'),
+      -- [TEST-MOD #4847] M60: the 'the full-admin beta leads reader opened to anon' mistake row is gone with the retired function
       ('the key function put back without re-keying',   v_old, '%a stored name key differs from crm_name_key(name)%')
     ) as v(label, mistake, want)
   loop
@@ -1849,7 +1576,7 @@ declare
   r record;
 begin
   select count(*), count(*) filter (where not ok) into v_total, v_failed from t3802h_results;
-  if v_total < 550 then
+  if v_total < 460 then -- [TEST-MOD #4847] M60 retires H-8 and H-9 (the beta reader and Add to Hosts); 468 run now
     raise exception 'ISSUE-3802 HOMES FAIL: only % checks ran; the suite did not execute fully', v_total;
   end if;
   if v_failed > 0 then
@@ -2000,58 +1727,9 @@ begin
     end if;
   end loop;
 
-  -- R-2: two people press Add to Hosts on one lead at the same moment.
-  begin
-    v_n := 0;
-    foreach v_c in array array['t3802h_c1', 't3802h_c2'] loop
-      v_n := v_n + 1;
-      perform dblink_connect(v_c, c_conn);
-      perform dblink_exec(v_c, 'begin');
-      perform dblink_exec(v_c, 'set local role authenticated');
-      perform * from dblink(v_c, format(
-        $q$select set_config('request.jwt.claim.sub', '38020000-0000-4000-d900-00000000000%s', true) || set_config('request.jwt.claims', '{"sub":"38020000-0000-4000-d900-00000000000%s","role":"authenticated"}', true)$q$,
-        v_n, v_n)) as t(x text);
-    end loop;
-
-    select x into v_r1 from dblink('t3802h_c1',
-      $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d920-000000000001')::text$q$) as t(x text);
-    select x into v_pid from dblink('t3802h_c2', 'select pg_backend_pid()') as t(x int);
-    perform dblink_send_query('t3802h_c2',
-      $q$select public.crm_beta_lead_to_host('38020000-0000-4000-d920-000000000001')::text$q$);
-    v_waited := false;
-    for i in 1..200 loop
-      select exists (select 1 from pg_locks l where l.pid = v_pid and not l.granted) into v_waited;
-      exit when v_waited or dblink_is_busy('t3802h_c2') = 0;
-      perform pg_sleep(0.05);
-    end loop;
-    insert into t3802h_race.results (label, ok, detail)
-    values ('R-2 the second press waits for the first', v_waited, 'waited=' || v_waited::text);
-
-    perform dblink_exec('t3802h_c1', 'commit');
-    select x into v_r2 from dblink_get_result('t3802h_c2', false) as t(x text);
-    v_err := coalesce(dblink_error_message('t3802h_c2'), '');
-    perform * from dblink_get_result('t3802h_c2', false) as t(x text);
-    perform dblink_exec('t3802h_c2', 'commit');
-
-    insert into t3802h_race.results (label, ok, detail)
-    values ('R-2 the first press creates the host', coalesce((v_r1::jsonb ->> 'status') = 'created', false), coalesce(left(v_r1, 80), '<null>'));
-    insert into t3802h_race.results (label, ok, detail)
-    values ('R-2 the second press is told the lead is already that host',
-            coalesce((v_r2::jsonb ->> 'status') = 'exists' and (v_r2::jsonb #>> '{record,id}') = (v_r1::jsonb #>> '{record,id}'), false),
-            coalesce(left(v_r2, 160), '<null>') || ' ' || v_err);
-    insert into t3802h_race.results (label, ok, detail)
-    select 'R-2 exactly one host exists for the lead, owned by the first presser',
-           count(*) = 1 and max(created_by) = 'issue3802h-race-1@test.local', count(*)::text || ' ' || coalesce(max(created_by), '')
-      from public.crm_records where beta_lead_id = '38020000-0000-4000-d920-000000000001' and deleted_at is null;
-  exception when others then
-    insert into t3802h_race.results (label, ok, detail)
-    values ('R-2 ran without an unexpected error', false, sqlstate || ': ' || sqlerrm);
-  end;
-  foreach v_c in array array['t3802h_c1', 't3802h_c2'] loop
-    if v_c = any (coalesce(dblink_get_connections(), '{}')) then
-      perform dblink_disconnect(v_c);
-    end if;
-  end loop;
+  -- [TEST-MOD #4847] M60 retires Add to Hosts, so its race (R-2) is gone; a lead becomes a card only graded.
+  insert into t3802h_race.results (label, ok, detail)
+  values ('R-2 Add to Hosts is retired', to_regprocedure('public.crm_beta_lead_to_host(uuid)') is null, 'retired');
 
   -- R-3: two admins set the same new target at the same moment. The second
   -- waits its turn and is answered like any later change: never a raw error,
@@ -2154,7 +1832,8 @@ drop extension if exists dblink;
 \endif
 drop schema t3802h_race cascade;
 
-select (:t3802h_race_total < 13 or :t3802h_race_failed > 0) as t3802h_race_bad \gset
+-- [TEST-MOD #4847] M60 retires R-2 (four checks become one).
+select (:t3802h_race_total < 9 or :t3802h_race_failed > 0) as t3802h_race_bad \gset
 \if :t3802h_race_bad
   \echo 'ISSUE-3802 HOMES FAILED (part 2):' :t3802h_race_failures
   do $$ begin raise exception 'ISSUE-3802 HOMES FAIL: concurrency checks failed or did not run'; end $$;

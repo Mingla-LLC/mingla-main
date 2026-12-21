@@ -431,29 +431,14 @@ begin
   -- Not a host.
   v := pg_temp.person('tao', format('select public.crm_demo_not_a_host(%L::uuid)::text', pg_temp.id('bnot')));
   perform pg_temp.chk('INBOX', 'Not a host takes the booking off the list', public.crm_demo_needs_linking(pg_temp.id('bnot'))::text, 'false');
-  -- Create host card.
-  v := pg_temp.person('tao', format('select public.crm_demo_create_record(%L::uuid)::text', pg_temp.id('bnew')));
-  -- [TEST-MOD #4847 M29] a host card is a person: the card is named after the booker, the venue is its business.
-  perform pg_temp.chk('INBOX', 'Create host card makes a host named after the booker, the venue its business, and links the demo',
-    (v::jsonb)->>'status' || '/' || ((v::jsonb)->'record'->>'name') || '/' || ((v::jsonb)->'record'->>'business') || '/' ||
-    (select link_source from public.crm_record_demos where booking_id = pg_temp.id('bnew')), 'created/Kunle Ade/Sunset Roof/created_from_booking');
-  perform pg_temp.chk('INBOX', 'the new card is the caller''s, with the booking''s email as a contact',
-    ((v::jsonb)->'record'->'owners'->>0) || '/' ||
-    (select count(*)::text from public.crm_record_identifiers i where i.record_id = ((v::jsonb)->'record'->>'id')::uuid and i.kind = 'email'),
-    'tao.w44571@test.local/1');
-  -- [TEST-MOD #4847 M43] a card made from a booked demo starts at Demo booked (any booking linked moves a card there).
-  perform pg_temp.chk('INBOX', 'and it starts at Demo booked, its booking linked, with Demo booked unlocked',
-    ((v::jsonb)->'record'->>'stage') || '/' || ((v::jsonb)->'record'->'demo_gate'->>'locked'), 'meeting/false');
-  perform pg_temp.booking('bdup', 'Kunle Again', 'kunle2@sunsetroof.ng', 'Sunset Roof');
-  v := pg_temp.person('tao', format('select public.crm_demo_create_record(%L::uuid)::text', pg_temp.id('bdup')));
-  -- [TEST-MOD #4847 M29] one card = one person: a second person booking for the same venue gets their own card,
-  -- with the same business (a booking by the same email or phone still links the existing card).
-  perform pg_temp.chk('INBOX', 'a second person booking for the same venue gets their own card at the same business',
-    (v::jsonb)->>'status' || '/' || ((v::jsonb)->'record'->>'name') || '/' ||
-    (select count(*)::text from public.crm_records where pipeline = 'hosts' and business_name = 'Sunset Roof' and deleted_at is null), 'created/Kunle Again/2');
+  -- [TEST-MOD #4847] M60 (C-2): "Create host card" is retired with crm_demo_create_record; a booking's card is made graded
+  -- from its response (Flows > Responses, Make a card), so the booking stays in Demos to link until then.
+  perform pg_temp.chk('INBOX', 'crm_demo_create_record is gone (cards are made graded from the response)',
+    (to_regprocedure('public.crm_demo_create_record(uuid)') is null)::text, 'true');
+  perform pg_temp.chk('INBOX', 'the booking with no card stays to link', public.crm_demo_needs_linking(pg_temp.id('bnew'))::text, 'true');
   v := pg_temp.person('tao', 'select public.crm_demo_inbox()::text');
-  perform pg_temp.chk('INBOX', 'each decision took its booking off the list',
-    ((v like '%Sunset Roof%') or (v like '%Not A Venue%') or (v like '%The Vault Lounge%'))::text, 'false');
+  perform pg_temp.chk('INBOX', 'each decision took its booking off the list (the unmade one stays)',
+    ((v like '%Not A Venue%') or (v like '%The Vault Lounge%'))::text || '/' || (v like '%Sunset Roof%')::text, 'false/true');
   perform pg_temp.chk('INBOX', 'the banner follows', pg_temp.person('tao', 'select public.crm_demo_inbox_count()::text'), (v::jsonb)->>'count');
   perform pg_temp.chk('INBOX', 'a grandfathered card that left Demo booked is not listed as without a demo',
     (select string_agg(e->>'name', ',') from jsonb_array_elements((v::jsonb)->'without_demo') e where e->>'name' like 'Grandfather%'), null);
@@ -572,7 +557,7 @@ begin
     perform pg_temp.chk('GRANTS', v_fn || ': the server only',
       has_function_privilege('anon', v_fn, 'EXECUTE')::text || '/' || has_function_privilege('authenticated', v_fn, 'EXECUTE')::text, 'false/false');
   end loop;
-  foreach v_fn in array array['public.crm_demo_suggestions(uuid)', 'public.crm_demo_link(uuid,uuid,text)', 'public.crm_demo_create_record(uuid)',
+  foreach v_fn in array array['public.crm_demo_suggestions(uuid)', 'public.crm_demo_link(uuid,uuid,text)', /* [TEST-MOD #4847] M60: crm_demo_create_record retired */
       'public.crm_demo_not_a_host(uuid)', 'public.crm_demo_unlink(uuid)', 'public.crm_demo_inbox()', 'public.crm_demo_inbox_count()'] loop
     perform pg_temp.chk('GRANTS', v_fn || ': signed in only, never anon',
       has_function_privilege('anon', v_fn, 'EXECUTE')::text || '/' || has_function_privilege('authenticated', v_fn, 'EXECUTE')::text, 'false/true');

@@ -32,7 +32,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const gigs = read("pages/ProgramGigsPage.jsx");
 const locals = read("pages/locals/LocalsPanel.jsx");
-const creators = read("pages/ProgramCreatorsPage.jsx");
+const creators = read("components/programs/CreatorProgramSection.jsx") /* [TEST-MOD #4847] M60: the record moved into the Creators card panel */;
 const service = read("services/creatorProgramsService.js");
 
 test("#4402 posts to check: oldest first, over 24 h marked, server hours win", () => {
@@ -136,20 +136,25 @@ test("#4402 the Locals tab and dialog use the spec RPC", () => {
   assert.match(locals, /LocalHistory/);
 });
 
+// [TEST-MOD #4847] M60 (spec 6.3): the Programs › Creators board is retired; its card's thumbnail (or No video yet)
+// is on the Creators board's "New in the programme" cards (components/work/PipelineView.jsx).
 test("#4402 board card: thumbnail when there is one, an icon with No video yet when not", () => {
   assert.equal(creatorCardThumb({ thumbnail_url: "https://cdn.example/t.jpg" }), "https://cdn.example/t.jpg");
   assert.equal(creatorCardThumb({ showcase: [{ thumb: "https://cdn.example/s.jpg" }] }), "https://cdn.example/s.jpg");
   assert.equal(creatorCardThumb({ thumbnail_url: "javascript:x" }), null);
   assert.equal(creatorCardThumb({}), null);
-  assert.match(creators, /No video yet/);
-  assert.match(creators, /<img src=\{thumb\}/);
-  assert.doesNotMatch(creators, /<span aria-hidden="true" className="h-12 w-9 shrink-0 rounded-md bg-\[var\(--gray-200\)\]" \/>/);
+  const board = read("components/work/PipelineView.jsx");
+  assert.match(board, /const thumb = creatorCardThumb\(m\);/);
+  assert.match(board, /No video yet/);
+  assert.match(board, /<img src=\{thumb\}/);
 });
 
 test("#4402 the Posts failed state reads as a fix, not a check failure", () => {
   assert.equal(contractStateWord("posts_failed"), "A post needs a fix");
 });
 
+// [TEST-MOD #4847] M60 (spec 6.3): the warning is on the Creators board's "New in the programme" card and on the
+// Payout account row of the record (CreatorProgramSection), never a block.
 test("#4402 payout name mismatch: a warning on the card and the Payout account row, never a block", () => {
   const flagged = { payout_name_review: { required: true, reason: "Bank name shares no word with the profile", checked_at: "2026-11-13T10:00:00Z" }, flags: ["payout_name_review"] };
   assert.deepEqual(payoutNameReview(flagged), { warning: "Payout name doesn't match: check before the first payout", reason: "Bank name shares no word with the profile" });
@@ -159,7 +164,7 @@ test("#4402 payout name mismatch: a warning on the card and the Payout account r
   const rows = creatorStepRows({ ...flagged, checks: [], payout: { provider: "paystack", status: "active" } });
   assert.equal(rows.find((r) => r.key === "payout").nameReview.reason, "Bank name shares no word with the profile");
   assert.equal(creatorStepRows({ checks: [] }).find((r) => r.key === "payout").nameReview, undefined);
-  assert.match(creators, /const nameReview = payoutNameReview\(creator\)/);
+  assert.match(read("components/work/PipelineView.jsx"), /const nameReview = payoutNameReview\(m\);/);
   assert.match(creators, /row\.nameReview\.reason/);
   assert.doesNotMatch(read("lib/creatorPrograms.js"), /payout_name_review[^\n]*(disabled|block)/i);
 });

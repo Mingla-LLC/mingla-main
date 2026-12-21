@@ -32,6 +32,8 @@ import {
 import { WhatsAppLineTag } from "./WhatsAppLineTag";
 import { WhatsAppNewMessage } from "./WhatsAppNewMessage";
 import { FILTER_ROW, FILTER_SEGMENT, filterChipClass, filterSegmentClass } from "./filterRowStyles";
+import { ListNavProvider, ListNavStrip } from "../ui/ListNavStrip";
+import { usePublishList } from "../../lib/listNav";
 
 // PressOne is a Nigerian line: Call back on PressOne only for +234 numbers.
 const pressOneCanCall = (number) => /^\+234/.test(String(number || ""));
@@ -66,6 +68,8 @@ export function WhatsAppInbox() {
   const live = data.live === true;
   const provider = data.provider === "twilio" ? "twilio" : "meta";
   const openThread = (id, { template = false } = {}) => { setStartTemplate(template); setOpenId(id); };
+  // #4847 M60 (spec 6.4): Previous / Next through the chats in the list's order, above the open chat.
+  usePublishList("whatsapp-inbox", { key: `${scope}|${filter}|${line}|${q.trim()}`, label: "WhatsApp", rows: items.map((t) => ({ kind: "chat", id: t.id, label: t.name || t.number || "" })) });
 
   return (
     <div data-whatsapp-inbox="" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -135,8 +139,13 @@ export function WhatsAppInbox() {
                   ))}
           </div>
         </section>
-        {openId ? <WhatsAppThread key={openId} threadId={openId} disconnected={!!data.disconnected} live={live} provider={provider} startTemplate={startTemplate}
-          onOpen={(id) => openThread(id)} onBack={() => setOpenId(null)} onChanged={() => list.refetch({ quiet: true })} />
+        {openId ? (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <ListNavProvider listId="whatsapp-inbox" current={`chat:${openId}`} go={(row) => openThread(row.id)}><ListNavStrip /></ListNavProvider>
+            <WhatsAppThread key={openId} threadId={openId} disconnected={!!data.disconnected} live={live} provider={provider} startTemplate={startTemplate}
+              onOpen={(id) => openThread(id)} onBack={() => setOpenId(null)} onChanged={() => list.refetch({ quiet: true })} />
+          </div>
+        )
           : <div className="hidden min-w-0 flex-1 items-center justify-center p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick a chat.</div>}
       </div>
       <WhatsAppNewMessage open={newOpen} lines={lines} items={items} initialNumber={link.number || ""} initialRecord={link.record} onClose={() => setNewOpen(false)}

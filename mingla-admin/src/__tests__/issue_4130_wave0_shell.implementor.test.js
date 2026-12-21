@@ -89,10 +89,11 @@ const REDIRECTS = {
   creators: ["work-board", "creators"],
   "program-creators": ["work-board", "creators"],
   "program-locals": ["work-board", "locals"],
-  inbound: ["work-board", "hosts"],
-  leads: ["work-board", "hosts"],
-  "beta-leads": ["work-board", "hosts"],
-  "tool-leads": ["work-board", "hosts"],
+  // [TEST-MOD #4847] M60 (D-2): the Leads addresses open Flows › Responses, the one lead list.
+  inbound: ["flows", undefined],
+  leads: ["flows", undefined],
+  "beta-leads": ["flows", undefined],
+  "tool-leads": ["flows", undefined],
   "launch-cities": ["placepool", "cities"],
   signals: ["placepool", "pipeline"],
   // #4130 (Wave 4b): the Deck tuner is an action on a place in Browse and map.

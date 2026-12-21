@@ -92,7 +92,6 @@ test("#3802 P-1: an agent connects: initialize, the initialized notice, then its
     "check_names",
     "find_mingla_link",
     "check_contactable",
-    "list_beta_leads",
     "add_records",
     "upsert_record",
     "update_records",
@@ -119,7 +118,6 @@ test("#3802 P-1: an agent connects: initialize, the initialized notice, then its
     "check_names",
     "find_mingla_link",
     "check_contactable",
-    "list_beta_leads",
     "team_summary",
     "add_records",
     "upsert_record",
@@ -233,11 +231,7 @@ test("#3802 P-2: every read tool answers as the key's owner", async () => {
     query: "zzzz-no-such-brand",
   })).json.result.structuredContent;
   assert.deepEqual(link.results, []);
-  const leads =
-    (await call(s.keys["growth.claude"], "list_beta_leads", { limit: 5 })).json
-      .result.structuredContent;
-  assert.ok(Array.isArray(leads.leads) && leads.leads.length <= 5);
-  assert.equal(/phone/i.test(JSON.stringify(leads)), false);
+  // #4847 M60: list_beta_leads is retired with the beta programme.
 
   // Owner and admin only, in the server's own words.
   const refused = await call(s.keys["growth.claude"], "team_summary");

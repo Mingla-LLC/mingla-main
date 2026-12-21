@@ -271,20 +271,21 @@ describe("W1-8 the Team dashboard", () => {
     for (const name of ["AutomaticSteps", "BrandCardsBackfill", "TeamAutomationSettings"]) assert.match(settings, new RegExp(`export function ${name}\\(\\{ online \\}\\)`));
     assert.match(settings, /export \{ NextStepsToCards \};/);
   });
-  it("six numbers in order; a number that did not load is a dash, never 0", () => {
+  // [TEST-MOD #4847] M60: the New beta leads number is retired with the beta programme (crm_team_pulse has no beta).
+  it("five numbers in order; a number that did not load is a dash, never 0", () => {
     const config = { pipelines: { creators: { stages: [{ id: "booked", label: "Booked" }] } } };
     const pulse = { now: { hosts_contacted: 38, hosts_onboarded: 4, beta_leads: 21, moves: { creators: { booked: 3 } } }, before: { hosts_contacted: 26, hosts_onboarded: 4, beta_leads: 14, moves: { creators: { booked: 2 } } } };
     const runway = { counts: { full: 3, tight: 1, organic: 1, missed: 0, not_live: 1 }, at_risk: [{}, {}] };
     const tiles = pulseTiles({ pulse, targets: [{ monthly_target: 5, done: 4 }], runway, waiting: 5, config, period: "week" });
-    assert.deepEqual(tiles.map((t) => t.key), ["contacted", "onboarded", "events", "creators", "leads", "waiting"]);
-    assert.deepEqual(tiles.map((t) => t.value), [38, 4, 6, 3, 21, 5]);
+    assert.deepEqual(tiles.map((t) => t.key), ["contacted", "onboarded", "events", "creators", "waiting"]);
+    assert.deepEqual(tiles.map((t) => t.value), [38, 4, 6, 3, 5]);
     assert.equal(tiles[0].note, "+12 vs last week");
     assert.equal(tiles[1].note, "4 of 5 this month's target");
     assert.equal(tiles[2].note, "2 short on promotion time");
     assert.equal(tiles[2].alert, true);
     assert.equal(tiles[3].label, "Creators moved to Booked");
     const failed = pulseTiles({ pulse: null, targets: [], runway: null, waiting: null, config, period: "30d" });
-    assert.deepEqual(failed.map((t) => t.value), [null, null, null, null, null, null]);
+    assert.deepEqual(failed.map((t) => t.value), [null, null, null, null, null]);
     assert.match(page, /\{tile\.value === null \? "–" : tile\.value\}/);
   });
   it("the pipeline charts follow the stage order and count moves into each stage", () => {

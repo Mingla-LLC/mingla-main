@@ -148,7 +148,7 @@ insert into w5_called values
   ('ad_destination_resolve', false, true),
   ('ad_pixel_public_config', true, true),
   ('add_friend_to_session', true, true),
-  ('admin_beta_leads_list', false, true),
+  -- [TEST-MOD #4847] M60: admin_beta_leads_list is dropped with the beta programme.
   ('admin_brand_follower_stats', false, true),
   ('admin_brands_summary', false, true),
   ('admin_calendar_calls', false, true),
@@ -447,8 +447,8 @@ insert into w5_called values
   ('creator_package_upsert', false, true),
   ('creator_profile_save', false, true),
   ('creator_setup_status', false, true),
-  ('crm_beta_lead_to_host', false, true),
-  ('crm_beta_leads_list', false, true),
+  -- [TEST-MOD #4847] M60: crm_beta_lead_to_host is dropped with the beta programme.
+  -- [TEST-MOD #4847] M60: crm_beta_leads_list is dropped with the beta programme.
   ('crm_config', false, true),
   ('crm_contact_check', false, true),
   ('crm_home_summary', false, true),

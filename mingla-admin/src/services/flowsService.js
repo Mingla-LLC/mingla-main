@@ -37,7 +37,23 @@ export const flowProblems = (draft, audience, publish = true) => rpc("flows_defi
 // ── Responses, results, history ─────────────────────────────────────────────
 /** { rows, total, counts, limit, offset } */
 export const listResponses = (filters = {}, limit = 50, offset = 0) => rpc("flows_responses_list", { p_filters: filters, p_limit: limit, p_offset: offset });
-export const getResponse = (id) => rpc("flows_response_detail", { p_response: id });
+/** One response of any source (a flow response, a free-tool report, a booking, an Explorer sign-up, a Programme member) with its card block. */
+export const getResponse = (id, source = null) => rpc("flows_response_detail", { p_response: id, p_source: source });
+
+// ── #4847 M60: a response's card (card_links; every write goes through the server's one writer) ──
+/** Save a person's grading (ICP, answers key -> a/b/c, a city or a country for "Somewhere else"). Never makes a card. Returns the detail. */
+export const gradeResponse = (source, id, { icp = null, answers = {}, regionId = null, country = null } = {}) =>
+  rpc("flows_response_grade", { p_source: source, p_id: id, p_icp: icp, p_answers: answers, p_region: regionId, p_country: country });
+/** Make the graded card: { state, record_id, made, missing, card }. state needs_grading names what is missing. */
+export const makeResponseCard = (source, id, requestKey) => rpc("flows_response_make_card", { p_source: source, p_id: id, p_request_key: requestKey });
+/** Link to a card by hand (a pin). Returns the detail. */
+export const linkResponseCard = (source, id, recordId) => rpc("flows_response_link_card", { p_source: source, p_id: id, p_record: recordId });
+/** "Not their card": drop the pin; the server checks the response again. Returns the detail. */
+export const unlinkResponseCard = (source, id) => rpc("flows_response_unlink_card", { p_source: source, p_id: id });
+/** Work › Pipeline › Creators: Programme members with no Creators card yet ("New in the programme"). */
+export const creatorProgramUnlinked = () => rpc("creator_program_unlinked");
+/** { <record id>: { creator_id, verification, city, missing_steps } } for the Creators board's Programme chip. */
+export const creatorProgramOnBoard = () => rpc("creator_program_on_board");
 /** { days, started, funnel, grades, by_source, first_sale_by_grade } */
 export const flowResults = (formId, days = 30) => rpc("flows_results", { p_form: formId, p_days: days });
 /** [{ id, version, published_at, reason, who, is_live, definition }] newest first. */

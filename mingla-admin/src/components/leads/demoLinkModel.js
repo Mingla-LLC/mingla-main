@@ -54,8 +54,8 @@ export function bannerWords(count) {
   if (!Number.isFinite(n) || n <= 0) return "";
   return n === 1 ? "1 demo booking isn't on a host card yet (not in Demo booked)" : `${n} demo bookings aren't on a host card yet (not in Demo booked)`;
 }
-/** The Review link: Work › Pipeline › Needs linking (where Leads › Demos to link lives), scrolled to that list. */
-export const DEMOS_TO_LINK_HREF = "#/work-board?view=pipeline&filter=needs_linking&tab=hosts&focus=demos-to-link";
+/** The Review link: Flows › Responses, source Book a call, scrolled to Demos to link (#4847 M60: the Leads list is retired). */
+export const DEMOS_TO_LINK_HREF = "#/flows?tab=responses&source=book_call&focus=demos-to-link";
 /** True when the page was opened to show Demos to link. */
 export function wantsDemosToLink(hash) {
   return new URLSearchParams(String(hash || "").split("?")[1] || "").get("focus") === "demos-to-link";

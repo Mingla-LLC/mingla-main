@@ -24,7 +24,7 @@ import { Button } from "../components/ui/Button";
 import { useHashQuery } from "../hooks/useHashQuery";
 import { useOpsPoll } from "../hooks/useOpsWork";
 import { useWorkspacePanels, workspace } from "../hooks/useWorkspacePanels";
-import { reviewQueue } from "../lib/reviewQueueNav";
+import { listNav, openListRow, rowKey } from "../lib/listNav";
 import { useToast } from "../context/ToastContext";
 import * as crm from "../services/crmService";
 import { errorWords } from "../lib/crmModel";
@@ -71,6 +71,8 @@ function TabRow({ value, onChange, counts = {} }) {
 }
 
 // ── The queue ─────────────────────────────────────────────────────────────────
+const REVIEW_LIST = "work-review";
+
 function Queue({ query, go }) {
   const { addToast } = useToast();
   const batch = Number(query.get("batch")) || 1;
@@ -98,29 +100,33 @@ function Queue({ query, go }) {
     window.addEventListener("crm:review-changed", on);
     return () => window.removeEventListener("crm:review-changed", on);
   }, []);
-  const openCard = (r) => { go({ card: r.record_id, pipe: r.pipeline }); ws.open({ kind: r.pipeline === "creators" ? "creator" : "host", id: r.record_id }); };
+  // #4847 M60: the card opens bound to this list (lib/listNav.js, the shared Previous / Next strip).
+  const kindOf = (pipeline) => (pipeline === "creators" ? "creator" : "host");
+  const openCard = (r) => { go({ card: r.record_id, pipe: r.pipeline }); openListRow(REVIEW_LIST, { kind: kindOf(r.pipeline), id: r.record_id }, ws.open); };
   // Seth 16 Dec: the card panel steps through this list (Previous / Next, and the next card after Confirm) without
   // closing. The list is published in its order; a step shows the new card in place of the one being reviewed.
   const listKey = `${batch}|${show}|${evidence}|${page}`;
   const openFirstFrom = useRef(null);
-  const openInPlace = (r, fromId) => {
-    go({ card: r.id, pipe: r.pipeline });
-    const at = workspace.state.panels.findIndex((p) => p.id === fromId);
-    workspace.replace(at, { kind: r.pipeline === "creators" ? "creator" : "host", id: r.id });
+  const openInPlace = (row, fromKey) => {
+    go({ card: row.id, pipe: row.kind === "creator" ? "creators" : "hosts" });
+    const at = workspace.state.panels.findIndex((p) => `${p.kind}:${p.id}` === fromKey);
+    listNav.bind(rowKey(row), REVIEW_LIST);
+    workspace.replace(at, { kind: row.kind, id: row.id });
   };
   useEffect(() => {
     if (!q) return;
-    reviewQueue.publish({
-      key: listKey, rows, page, pages, label: (SHOW.find(([k]) => k === show) || SHOW[0])[1], open: openInPlace,
-      nextPage: page + 1 < pages ? (fromId) => { openFirstFrom.current = fromId; go({ page: String(page + 1) }); } : null,
+    listNav.publish(REVIEW_LIST, {
+      key: listKey, rows: rows.map((r) => ({ kind: kindOf(r.pipeline), id: r.record_id, label: r.name, gone: r.review_state === "reviewed" })),
+      page, pages, label: (SHOW.find(([k]) => k === show) || SHOW[0])[1], open: openInPlace,
+      nextPage: page + 1 < pages ? (fromKey) => { openFirstFrom.current = fromKey; go({ page: String(page + 1) }); } : null,
     });
     if (openFirstFrom.current) {
-      const first = reviewQueue.state.rows.find((r) => !r.reviewed);
+      const first = listNav.list(REVIEW_LIST).rows.find((r) => !r.gone);
       if (first) openInPlace(first, openFirstFrom.current);
       openFirstFrom.current = null;
     }
   }, [q, listKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => reviewQueue.clear(), []);
+  useEffect(() => () => listNav.clear(REVIEW_LIST), []);
   const runBulk = async (reason) => {
     try {
       const pipe = noEvidence[0]?.pipeline || "hosts";
@@ -261,30 +267,6 @@ function MoveTool({ title, intro, dry, real, words, unclear = null }) {
   );
 }
 
-function LeadsToLink({ list, onLinked }) {
-  const { addToast } = useToast();
-  const [pick, setPick] = useState(null); // { lead, record, name }
-  if (!list.length) return null;
-  return (
-    <div data-leads-unclear="" className="flex flex-col gap-1.5">
-      <b>To link by hand ({list.length})</b>
-      {list.map((l) => (
-        <span key={l.lead_id} className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="min-w-0 break-words">{l.name || "A lead"} · {l.why}</span>
-          {(l.matches || []).filter((m) => m && m.id).map((m) => (
-            <button key={m.id} type="button" onClick={() => setPick({ lead: l.lead_id, record: m.id, name: m.name })} className={BTN}>Link to {m.name}</button>
-          ))}
-        </span>
-      ))}
-      <ReasonSheet open={!!pick} title={`Link to ${pick?.name || ""}`} saveLabel="Link" onCancel={() => setPick(null)}
-        onSave={async (reason) => {
-          try { await crm.linkLead(pick.lead, pick.record, reason); addToast({ variant: "success", title: `Linked to ${pick.name}` }); setPick(null); onLinked(); return ""; }
-          catch (e) { return errorWords(e); }
-        }} />
-    </div>
-  );
-}
-
 function Runs({ tick, onUndone }) {
   const { addToast } = useToast();
   const read = useOpsPoll(() => crm.fetchMoveRuns(), { key: `move-runs|${tick}`, intervalMs: 300_000 });
@@ -296,10 +278,10 @@ function Runs({ tick, onUndone }) {
         : runs.length === 0 ? <p className="p-3 text-[13px] text-[var(--a-text2)]">Nothing has run yet.</p>
         : runs.map((r) => (
           <p key={r.id} data-move-run={r.kind} className="flex min-w-0 flex-wrap items-center gap-2 p-3 text-[13px]">
-            <b>{r.kind === "demo_cards" ? "Demo Work cards" : "Leads into cards"}</b>
+            <b>{r.kind === "demo_cards" ? "Demo Work cards" : r.kind === "card_links" ? "Responses onto their cards" : "Leads into cards"}</b>
             <span className="text-[var(--a-text2)]">{new Date(r.at).toLocaleString("en-GB")} · {r.by}</span>
             <span className="min-w-0 flex-1 break-words">{Object.entries(r.counts || {}).map(([k, v]) => `${k.replaceAll("_", " ")} ${v}`).join(" · ")}</span>
-            {r.undone_at ? <Chip>Undone by {r.undone_by}</Chip> : <button type="button" onClick={() => setUndo(r)} className={BTN}>Undo run</button>}
+            {r.undone_at ? <Chip>Undone by {r.undone_by}</Chip> : r.kind === "card_links" ? null : <button type="button" onClick={() => setUndo(r)} className={BTN}>Undo run</button>}
           </p>
         ))}
       <ReasonSheet open={!!undo} title="Undo this run" saveLabel="Undo run"
@@ -377,11 +359,12 @@ function Tools() {
       {admin && (
         <>
           {/* #4847 M28: the "Demo Work cards" move is retired: a demo's tasks stay Work cards, on the board and the host card. */}
-          <MoveTool title="Leads into cards"
-            intro="Each Host or Creator lead is matched to a card by email and the booking's phone. One match: linked. None: a New lead card with no owner (Up for grabs). More than one: listed below to link by hand."
-            dry={() => crm.matchLeads(true)} real={async () => { const r = await crm.matchLeads(false); setTick((t) => t + 1); return r; }}
-            words={(r) => `${r.leads ?? 0} leads · ${r.linked ?? 0} linked · ${r.cards_made ?? 0} new cards · ${r.unclear ?? 0} to link by hand.`}
-            unclear={(r) => <LeadsToLink list={r.to_link || []} onLinked={() => setTick((t) => t + 1)} />} />
+          {/* #4847 M60: the leads move is retired. The one catch-up links past responses to the cards that hold their
+              email, phone or handle; it never makes, grades or moves a card. Two matches wait in Flows › Responses. */}
+          <MoveTool title="Responses onto their cards"
+            intro="Each response (forms, flows, free tools, bookings, Explorer sign-ups, the Creator Programme) is linked to the card that holds its email, phone or handle. No card is made. Two cards with the same details: listed in Flows › Responses for a person to pick."
+            dry={() => crm.catchUpCardLinks(true)} real={async () => { const r = await crm.catchUpCardLinks(false); setTick((t) => t + 1); return r; }}
+            words={(r) => `${r.seen ?? 0} checked · ${r.newly_linked ?? 0} newly linked · ${r.relinked ?? 0} moved to another card · ${r.two_match ?? 0} two cards match · ${r.remaining ?? 0} still to check.`} />
           <Runs tick={tick} onUndone={() => setTick((t) => t + 1)} />
           <UndoBatch batches={q.data?.batches} />
         </>

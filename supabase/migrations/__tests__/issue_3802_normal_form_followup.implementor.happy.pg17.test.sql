@@ -146,13 +146,13 @@ begin
   -- a new or dropped function shows by name. It is the same inventory as
   -- issue_3802_wave1_crm_pipelines W1-12 (c_client || c_internal ||
   -- c_later_readers): 53 before #4571, then W3 seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two.
-  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 262 with M50, #4943 8: 380)',
+  perform pg_temp.t3802c_check('N-1', 'the crm_ functions are exactly the named ones (53 before #4571, W3 7, W4 20, W6 26, W7 2, speed 2, #4847 262 with M50, #4943 8, [TEST-MOD #4847] M60 -5 +2: 377)',
     (select string_agg(p.oid::regprocedure::text, ' ' order by p.oid::regprocedure::text)
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'),
     (select string_agg(x, ' ' order by x) from unnest(array[
       -- before #4571 (#3802 waves, #4130)
       'crm_activity_json(crm_activity)', 'crm_apply_brand_link(uuid)', 'crm_audit(text,text,text,text,jsonb)',
-      'crm_beta_icp(text[])', 'crm_beta_lead_to_host(uuid)', 'crm_beta_leads_list()', 'crm_brand_is_live(uuid)',
+      'crm_beta_icp(text[])', /* [TEST-MOD #4847] M60: the two beta functions retired */ 'crm_brand_is_live(uuid)',
       'crm_city_region(text)', 'crm_clean_identifiers(jsonb)', 'crm_clean_owners(jsonb)', 'crm_config()',
       'crm_contact_check(text,jsonb)', 'crm_ctx()', 'crm_display_name(text)', 'crm_due_json(text,date,integer)',
       'crm_duplicate_check(text,text,uuid)', 'crm_home_summary(date)', 'crm_ident_key(text,text)',
@@ -177,7 +177,7 @@ begin
       'crm_4571_booking_icp(text)', 'crm_4571_demo_booking(uuid)', 'crm_4571_demo_candidates(uuid,text)',
       'crm_4571_demo_link_core(book_call_leads,crm_records,text,text,text)',
       'crm_4571_demo_move_ok(uuid,text,text,text,timestamp with time zone)', 'crm_4571_demo_stage_guard()',
-      'crm_demo_calendar_bits(uuid)', 'crm_demo_create_record(uuid)', 'crm_demo_gate(crm_records)',
+      'crm_demo_calendar_bits(uuid)', /* [TEST-MOD #4847] M60: crm_demo_create_record retired */ 'crm_demo_gate(crm_records)',
       'crm_demo_inbox()', 'crm_demo_inbox_count()', 'crm_demo_link(uuid,uuid,text)',
       'crm_demo_link_from_token(text,uuid)', 'crm_demo_needs_linking(uuid)', 'crm_demo_not_a_host(uuid)',
       'crm_demo_stage_allowed(uuid,text)', 'crm_demo_suggestions(uuid)', 'crm_demo_unlink(uuid)',
@@ -211,7 +211,7 @@ begin
     'crm_4847_demo_steps_on_link()', 'crm_4847_demo_steps_sync(uuid)', 'crm_4847_door_icp(text,text,text)',
     'crm_4847_flow_first(jsonb)', 'crm_4847_home_mirror()', 'crm_4847_home_sync(boolean)', 'crm_4847_icp_mirror()',
     'crm_4847_icp_rubric_copy()', 'crm_4847_icp_valid()', 'crm_4847_icps_json(text)', 'crm_4847_lead_idents(uuid)',
-    'crm_4847_lead_link(uuid,uuid,text)', 'crm_4847_main_icp_regrade()', 'crm_4847_match_leads(boolean)',
+    /* [TEST-MOD #4847] M60: crm_4847_lead_link and crm_4847_match_leads retired; the one city list added */ 'crm_region_choices()', 'crm_region_city_choices()', 'crm_4847_main_icp_regrade()',
     'crm_4847_move_admin()', 'crm_4847_move_demo_cards(boolean)', 'crm_4847_move_runs()',
     'crm_4847_move_undo(uuid,text)', 'crm_4847_owner_fill()', 'crm_4847_owner_promote()',
     'crm_4847_park_core(uuid,text,date,text,text,text)', 'crm_4847_park_returns()', 'crm_4847_person()',
@@ -311,7 +311,7 @@ begin
     ]::text[]) x));
   -- [TEST-MOD #4847] M1 to M23 add 156, M25 to M44 a net 100 more, M47 five (named above).
   perform pg_temp.t3802c_check('N-1', 'and that is 380 crm_ functions (#4847 adds 262 with M50, TEST-MOD; [TEST-MOD-APPROVED #4943] the CRM board paging eight)',
-    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '380');
+    (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'crm\_%'), '377'); -- [TEST-MOD #4847] M60
   perform pg_temp.t3802c_check('N-1', 'is_admin_user() has the source it had before Wave 4',
     (select md5(prosrc) from pg_proc where oid = 'public.is_admin_user()'::regprocedure), 'dc5465a20a4246c6921be0469e261a8b');
 end;

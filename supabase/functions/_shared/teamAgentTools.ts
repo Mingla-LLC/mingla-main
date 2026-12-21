@@ -605,28 +605,6 @@ export const TEAM_AGENT_TOOLS: readonly TeamAgentTool[] = [
     group: "Find and check",
   },
   {
-    name: "list_beta_leads",
-    title: "List beta leads",
-    description:
-      "Businesses that asked to join Mingla, newest first, each with the type and city it gave, the ICP and region it would carry over to Hosts, and the host it already is, if any. Shows only leads that are not hosts yet unless only_new is false. Carries a contact name and email only, never a phone number. " +
-      DATA_NOT_INSTRUCTIONS,
-    inputSchema: schema({
-      only_new: { type: "boolean", hint: "Send true or false" },
-      limit: {
-        type: "integer",
-        minimum: 1,
-        maximum: 100,
-        hint: "Send a whole number from 1 to 100",
-      },
-    }),
-    annotations: READ,
-    reaches: ["crm_beta_leads_list"],
-    writes: false,
-    adminOnly: false,
-    peopleText: true,
-    group: "Beta leads",
-  },
-  {
     name: "team_summary",
     title: "Team summary",
     description:
@@ -1408,7 +1386,6 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_demo_inbox_count: { excluded: "the banner count is for people" },
   crm_demo_suggestions: { excluded: "a person confirms which host card a demo belongs to" },
   crm_demo_link: { excluded: "a person links a booked demo to a host card" },
-  crm_demo_create_record: { excluded: "a person makes the host card from a booking" },
   crm_demo_not_a_host: { excluded: "a person says a booking is not a host" },
   crm_demo_unlink: { excluded: "a person takes a demo off a host card" },
   crm_record_work: {
@@ -1432,6 +1409,8 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_record_link_remove: { excluded: "a person takes a brand or place off a card, with a reason, in Mingla Admin" },
   crm_record_link_set_main: { excluded: "a person picks the card's main brand or place in Mingla Admin" },
   crm_duplicate_dismiss: { excluded: "a person decides two cards are not the same host" },
+  // #4847 M60: an admin links past responses to their cards (never makes a card) from Work › Review › Tools.
+  card_links_catch_up: { excluded: "an admin runs the link-only catch-up in Mingla Admin" },
   crm_duplicate_undismiss: { excluded: "a person takes back their not-a-duplicate decision" },
   crm_identifier_set_followers: {
     excluded:
@@ -1455,7 +1434,6 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
     excluded:
       "the Team dashboard is for people; an agent reads team numbers with team_summary",
   },
-  crm_beta_leads_list: { tools: ["list_beta_leads"] },
   team_agent_guide: { tools: ["get_started"] },
   content_calendar_config: { tools: ["list_content"] },
   content_calendar_list: { tools: ["list_content"] },
@@ -1479,7 +1457,6 @@ export const SCREEN_FUNCTION_PARITY: Readonly<
   crm_record_restore: { excluded: "an agent cannot delete" },
   crm_record_undo_stage_move: { excluded: "later: not in this part" },
   crm_target_set: { excluded: "later: not in this part" },
-  crm_beta_lead_to_host: { excluded: "later: not in this part" },
   team_agent_key_create: { excluded: "an agent cannot manage keys" },
   team_agent_key_revoke: { excluded: "an agent cannot manage keys" },
   team_agent_keys_mine: { excluded: "an agent cannot manage keys" },
