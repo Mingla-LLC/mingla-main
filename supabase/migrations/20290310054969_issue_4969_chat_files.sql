@@ -238,15 +238,19 @@ COMMENT ON FUNCTION public.issue_4969_claim_pending_file_checks(integer, integer
 -- ok and not the reader's own by sender_id (rare), never on ordinary rows.
 CREATE OR REPLACE FUNCTION public.issue_4969_is_brand_post_author(p_message_id uuid, p_user_id uuid)
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
-  SELECT p_user_id IS NOT NULL AND EXISTS (
+BEGIN
+  -- plpgsql, so the table is looked up when the function runs, not when it is
+  -- created (the pre-#1931 replay lanes create it before the #4459 table exists).
+  RETURN p_user_id IS NOT NULL AND EXISTS (
     SELECT 1 FROM public.brand_guest_post_authors a
      WHERE a.message_id = p_message_id AND a.author_id = p_user_id
   );
+END;
 $function$;
 REVOKE ALL ON FUNCTION public.issue_4969_is_brand_post_author(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.issue_4969_is_brand_post_author(uuid, uuid) TO authenticated, service_role;
