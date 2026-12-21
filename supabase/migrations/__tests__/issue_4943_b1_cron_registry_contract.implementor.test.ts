@@ -32,6 +32,8 @@ const followUps = [
   "20290310004912_issue_4912_city_event_report.sql",
   // #4969: chat-file-verify-retry, registered by the migration that schedules it.
   "20290310054969_issue_4969_chat_files.sql",
+  // #4943 B5: the minute search job now owned by the scoped (dirty) reconcile, and the nightly full sweep.
+  "20290311034943_issue_4943_b5_public_search_dirty.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {
