@@ -35,6 +35,10 @@
 --         is fresh work, not an old one: job 85 stays quiet about it while
 --         naming a poisoned page beside it; 15 raced runs in a row do page; the
 --         first run it converges takes it off the queue.
+--   B5-14 an already-indexed page whose every write fails (the refresh after an
+--         edit is poisoned): in SHADOW the full reconcile's error keeps it
+--         queued with its first age across runs and job 85 names it; then the
+--         same in LIVE (the scoped write fails); unpoisoned, one run clears it.
 --
 -- MINGLA-INVARIANT: I-4943-B5-SEARCH-DIRTY-COVERS-READERS | issue #4943 | every table read by public_search_source_facts, public_search_source_is_search_ready and the #3197 candidate query carries a public search dirty trigger; the minute job decides only queued or time-due entities, and while the switch is off the unchanged full reconcile still writes every minute.
 --
@@ -614,6 +618,80 @@ SELECT pg_temp.ok(
   AND EXISTS (SELECT 1 FROM public.public_search_documents WHERE canonical_path = '/e/i4943b5eight/show-8')
   AND (public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes')->>'converged')::boolean,
   'B5-13e the first run it converges takes it off the queue and job 85 is green');
+
+-- ---------------------------------------------------------------------------
+-- B5-14 an indexed page whose every write fails, shadow then live
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.live(false);
+DELETE FROM public.public_search_dirty;
+SELECT pg_temp.fixture(9, 'i4943b5nine', now() - interval '1 day');
+SELECT public.issue_3197_reconcile_public_search_dirty();
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.public_search_documents WHERE canonical_path = '/e/i4943b5nine/show-9'),
+  'B5-14a the page is indexed before the failure starts');
+DELETE FROM public.public_search_dirty;
+-- An edit moves the token; every write of this page's document now fails, as
+-- a real failure would (the table write raises inside the reconcile).
+UPDATE public.events SET title = 'Issue 4943 B5 Show 9, edited' WHERE id = pg_temp.event(9);
+CREATE FUNCTION public.t4943b5_poison9() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN RAISE EXCEPTION 't4943b5_poisoned_write_9' USING ERRCODE = 'P0001'; END
+$f$;
+CREATE TRIGGER t4943b5_poison9 BEFORE INSERT OR UPDATE ON public.public_search_documents
+  FOR EACH ROW WHEN (NEW.entity_id = '49435000-0000-4000-8000-000000000901')
+  EXECUTE FUNCTION public.t4943b5_poison9();
+CREATE TRIGGER t4943b5_poison9_del BEFORE DELETE ON public.public_search_documents
+  FOR EACH ROW WHEN (OLD.entity_id = '49435000-0000-4000-8000-000000000901')
+  EXECUTE FUNCTION public.t4943b5_poison9();
+UPDATE public.public_search_dirty SET queued_at = now() - interval '2 minutes' WHERE entity_id = pg_temp.event(9);
+INSERT INTO b5_run VALUES ('fail9_shadow1', public.issue_3197_reconcile_public_search_dirty());
+UPDATE public.public_search_dirty SET queued_at = queued_at - interval '7 minutes' WHERE entity_id = pg_temp.event(9);
+INSERT INTO b5_run VALUES ('fail9_shadow2', public.issue_3197_reconcile_public_search_dirty());
+DO $b514s$
+DECLARE v_raised text;
+BEGIN
+  PERFORM pg_temp.ok(
+    (SELECT r->>'mode' = 'shadow' AND jsonb_array_length(r->'full'->'errors') >= 1 FROM b5_run WHERE label = 'fail9_shadow2')
+    AND (SELECT count(*) FROM public.public_search_dirty WHERE entity_id = pg_temp.event(9)) = 1
+    AND EXISTS (SELECT 1 FROM public.public_search_dirty
+                 WHERE entity_id = pg_temp.event(9) AND queued_at = now() - interval '9 minutes' AND raced_streak = 0),
+    'B5-14b shadow: after two failing runs the page is still queued once, with its first age');
+  BEGIN
+    PERFORM public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes');
+  EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(position('issue_3197_public_search_diverged' IN v_raised) = 1
+    AND position('/e/i4943b5nine/show-9' IN v_raised) > 0,
+    'B5-14c shadow: job 85 names the failing page: ' || COALESCE(v_raised, '<no raise>'));
+END
+$b514s$;
+SELECT pg_temp.live(true);
+INSERT INTO b5_run VALUES ('fail9_live1', public.issue_3197_reconcile_public_search_dirty());
+INSERT INTO b5_run VALUES ('fail9_live2', public.issue_3197_reconcile_public_search_dirty());
+DO $b514l$
+DECLARE v_raised text;
+BEGIN
+  PERFORM pg_temp.ok(
+    (SELECT r->>'mode' = 'live' AND jsonb_array_length(r->'scoped'->'errors') >= 1 FROM b5_run WHERE label = 'fail9_live2')
+    AND (SELECT count(*) FROM public.public_search_dirty WHERE entity_id = pg_temp.event(9)) = 1
+    AND EXISTS (SELECT 1 FROM public.public_search_dirty
+                 WHERE entity_id = pg_temp.event(9) AND queued_at = now() - interval '9 minutes'),
+    'B5-14d live: two more failing runs keep it queued once, with the same first age');
+  BEGIN
+    PERFORM public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes');
+  EXCEPTION WHEN OTHERS THEN v_raised := SQLERRM;
+  END;
+  PERFORM pg_temp.ok(position('/e/i4943b5nine/show-9' IN v_raised) > 0,
+    'B5-14e live: job 85 names the failing page: ' || COALESCE(v_raised, '<no raise>'));
+END
+$b514l$;
+DROP TRIGGER t4943b5_poison9 ON public.public_search_documents;
+DROP TRIGGER t4943b5_poison9_del ON public.public_search_documents;
+DROP FUNCTION public.t4943b5_poison9();
+INSERT INTO b5_run VALUES ('fail9_recover', public.issue_3197_reconcile_public_search_dirty());
+SELECT pg_temp.ok(
+  NOT EXISTS (SELECT 1 FROM public.public_search_dirty WHERE entity_id = pg_temp.event(9))
+  AND (pg_temp.anon('/e/i4943b5nine/show-9'))->>'state' = 'search_ready'
+  AND (public.issue_3197_assert_public_search_converged(interval '0', interval '5 minutes')->>'converged')::boolean,
+  'B5-14f once writes work, one run re-indexes the page and job 85 clears');
 
 SELECT 'ISSUE-4943 B5 public search dirty suite PASS' AS result;
 
