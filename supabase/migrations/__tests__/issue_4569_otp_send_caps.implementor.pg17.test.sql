@@ -387,6 +387,15 @@ SELECT ('45692000-0000-4000-a000-' || lpad(n::text, 12, '0'))::uuid,
 -- R-11a nine counted codes for one account; two sessions race for the 10th.
 INSERT INTO public.otp_send_ledger (user_id, phone, country, channel)
 SELECT '45692000-0000-4000-a000-000000000001', '+14155551101', 'US', 'sms' FROM generate_series(1, 9);
+-- The race connections log in over TCP with the runner's password (CI's database
+-- needs one; a local trust database accepts the empty default), as #4541's race suite does.
+\getenv t4569c_pw PGPASSWORD
+\if :{?t4569c_pw}
+\else
+\set t4569c_pw ''
+\endif
+SELECT set_config('t4569c.pw', :'t4569c_pw', false);
+
 -- R-11b 40 counted PT codes in the window; two accounts race past the threshold.
 INSERT INTO public.otp_send_ledger (user_id, phone, country, channel)
 SELECT ('45692000-0000-4000-a000-' || lpad((n + 2)::text, 12, '0'))::uuid, '+35191230' || lpad(n::text, 4, '0'), 'PT', 'sms'
@@ -394,8 +403,8 @@ SELECT ('45692000-0000-4000-a000-' || lpad((n + 2)::text, 12, '0'))::uuid, '+351
 
 DO $race$
 DECLARE
-  v_conn text := format('dbname=%L user=%L host=%L port=%L', current_database(), current_user,
-                        current_setting('unix_socket_directories'), current_setting('port'));
+  v_conn text := format('dbname=%L user=%L password=%L host=127.0.0.1 port=%L', current_database(), current_user,
+                        current_setting('t4569c.pw'), current_setting('port'));
   v_a text; v_b text; v_c jsonb; v_d jsonb;
   v_waited boolean;
 BEGIN
@@ -468,8 +477,8 @@ INSERT INTO public.otp_send_alerts (scope, last_alert_at) VALUES ('country:LU', 
 ON CONFLICT (scope) DO UPDATE SET last_alert_at = EXCLUDED.last_alert_at;
 CREATE TEMP TABLE t4569c_r14 (label text, r jsonb, took interval);
 
-SELECT dblink_connect('t4569c_x', format('dbname=%L user=%L host=%L port=%L', current_database(), current_user,
-                      current_setting('unix_socket_directories'), current_setting('port')));
+SELECT dblink_connect('t4569c_x', format('dbname=%L user=%L password=%L host=127.0.0.1 port=%L', current_database(), current_user,
+                      current_setting('t4569c.pw'), current_setting('port')));
 SELECT dblink_send_query('t4569c_x', $q$
   SELECT count(*)::int FROM (SELECT scope FROM public.otp_send_alerts WHERE scope = 'country:LU' FOR UPDATE) s, pg_sleep(3)
 $q$);
