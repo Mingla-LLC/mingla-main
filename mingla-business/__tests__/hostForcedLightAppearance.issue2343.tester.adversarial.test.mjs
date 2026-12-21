@@ -32,6 +32,11 @@ const SHARE_MODAL = path.join(
   BUSINESS_ROOT,
   "src/components/ui/ShareModalContent.tsx",
 );
+// #4969: the share sheet's window (and its panel colour) lives in the eager shell.
+const SHARE_MODAL_SHELL = path.join(
+  BUSINESS_ROOT,
+  "src/components/ui/ShareModal.tsx",
+);
 const require = createRequire(import.meta.url);
 const read = (file) => fs.readFileSync(file, "utf8");
 
@@ -172,12 +177,18 @@ test("reverse Expo mod execution leaves Light final, and the forbidden order doe
 
 test("fixed native Light keeps ShareModal on its approved legible Light palette", () => {
   const source = read(SHARE_MODAL);
+  // [TEST-MOD-APPROVED #4969] the sheet split in two (#4979): the shell owns the
+  // window and its Paper panel; the body owns the rest. Both stay on the Light
+  // palette under fixed native Light, and both read the same scheme.
+  const shell = read(SHARE_MODAL_SHELL);
   assert.match(source, /const dark = useColorScheme\(\) === ['"]dark['"]/);
+  assert.match(shell, /const dark = useColorScheme\(\) === ['"]dark['"]/);
   // [TEST-MOD-APPROVED #4420] the light/dark pairs are Graphite tokens now
   // (Paper panel, paperEnd surface, ink text, on-paper secondary) — still a
   // Light palette under fixed native Light.
-  assert.match(source, /dark \? materials\.sheet\.solidFill : color\.paper/);
-  assert.match(source, /dark \? color\.card : color\.paperEnd/);
+  assert.match(shell, /dark \? materials\.sheet\.solidFill : color\.paper\b/);
+  // [TEST-MOD-APPROVED #4969] dark surface is the control material now; the Light side is unchanged.
+  assert.match(source, /dark \? materials\.control\.solidFill : color\.paperEnd/);
   assert.match(source, /dark \? color\.text1 : color\.ink/);
   assert.match(source, /dark \? color\.text2 : color\.onPaper\.text2/);
   assert.doesNotMatch(source, /Appearance\.setColorScheme/);
