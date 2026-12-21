@@ -716,7 +716,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4569 sign-in code send caps: migration 20290309234569 (registers its purge job in the #4943 cron registry) registered after 20290309224943 in the #1857, #1931 and #2117 inventories (no filtered-lane skip) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
 // #4969 GIF and chat files: migrations 20290310044969 and 20290310054969 registered in the #1857, #1931 and #2117 inventories (full replay, no filtered-lane skip) and the issue_4969_gif_and_chat_files pg17 suite and its sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4912 bundle C (new explorer nudge): migration 20290311004912_issue_4912_explorer_save_nudge registered after 20290310004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4912 activation suite in the #1931 and #2117 lists; no filtered-replay skip (its functions are plpgsql, and its tables reference only auth.users and seeding_cities); re-sealed.
-export const BOOTSTRAP_SHA256 = "072822eadef3a536126c8bd701b4b9f6e4399c30e546f7d932e00b9ecc537eff";
+// paid-checkout-py-charge (#4988): migration 20290313100000_paid_checkout_py_charge_identity registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in the #1931 and #2117 lists
+export const BOOTSTRAP_SHA256 = "ed8f2ff64fc5fd9049d89b89d76d53923e496596cbd7cd5a7ff92e92523ed97c";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
