@@ -11,10 +11,13 @@
  * #4943 B12.
  *
  * Rules (exit 1 on any breach):
- *   1. Every binding names its table: a string literal, or a `const NAME =
- *      "table"` declared in the same file. A binding with no table (it would
- *      receive every published table in the schema) or a table name the gate
- *      cannot resolve fails.
+ *   1. Every binding (`.on(` or generic `.on<T>(`, with "postgres_changes"
+ *      as a literal or a single same-file const) names its schema and table:
+ *      string literals, or a `const NAME = "value"` declared once in the same
+ *      file (a name declared twice is ambiguous and fails). A binding with no
+ *      table or schema, a name the gate cannot resolve, a non-public schema,
+ *      or a "postgres_changes" literal in any other shape (comparisons aside)
+ *      fails. `--self-test` runs the fixtures for each shape.
  *   2. The table is in PUBLICATION_TABLES, the exact publication after every
  *      migration has run. The only other way through is an exact
  *      (file, table, count) row in KNOWN_UNPUBLISHED_BINDINGS, the dead
@@ -29,8 +32,8 @@
  *      means a migration, the pg17 pin and this list, in the same PR.
  *
  * Scope: every client and server tree that can open a Realtime channel
- * (see DEFAULT_SCAN_DIRS). Tests are skipped. `--scan-dir <dir>` (repeatable)
- * narrows the scope for self-tests (paths relative to the working directory).
+ * (see DEFAULT_SCAN_DIRS). Tests and comments are skipped. `--scan-dir <dir>`
+ * (repeatable) narrows the scope (paths relative to the working directory).
  */
 
 import fs from "node:fs";
@@ -144,13 +147,6 @@ function argValues(name) {
   return values;
 }
 
-const requestedScanDirs = argValues("--scan-dir");
-const selfTest = requestedScanDirs.length > 0;
-const scanBase = selfTest ? process.cwd() : repoRoot;
-const scanDirs = (selfTest ? requestedScanDirs : DEFAULT_SCAN_DIRS).map((dir) =>
-  path.isAbsolute(dir) ? dir : path.resolve(scanBase, dir),
-);
-
 function walk(dir) {
   const out = [];
   let entries;
@@ -175,10 +171,190 @@ function walk(dir) {
   return out;
 }
 
-const failures = [];
+/**
+ * Blank out comments (keeping newlines, so line numbers hold) while leaving
+ * string and template literals intact. Prose that mentions postgres_changes
+ * is not a binding.
+ */
+function stripComments(src) {
+  let out = "";
+  let i = 0;
+  let quote = null;
+  while (i < src.length) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (quote) {
+      out += c;
+      if (c === "\\") { out += n ?? ""; i += 2; continue; }
+      if (c === quote) quote = null;
+      i += 1;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") { quote = c; out += c; i += 1; continue; }
+    if (c === "/" && n === "/") {
+      while (i < src.length && src[i] !== "\n") { out += " "; i += 1; }
+      continue;
+    }
+    if (c === "/" && n === "*") {
+      out += "  ";
+      i += 2;
+      while (i < src.length && !(src[i] === "*" && src[i + 1] === "/")) { out += src[i] === "\n" ? "\n" : " "; i += 1; }
+      out += "  ";
+      i += 2;
+      continue;
+    }
+    out += c;
+    i += 1;
+  }
+  return out;
+}
 
-// Rule 4: the list equals the pg17 replay pin.
-function readPin() {
+/** The balanced `{...}` starting at `start` (which must be `{`), strings respected. */
+function balancedObject(src, start) {
+  let depth = 0;
+  let quote = null;
+  for (let i = start; i < src.length; i += 1) {
+    const c = src[i];
+    if (quote) {
+      if (c === "\\") { i += 1; continue; }
+      if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") { quote = c; continue; }
+    if (c === "{") depth += 1;
+    else if (c === "}") {
+      depth -= 1;
+      if (depth === 0) return src.slice(start + 1, i);
+    }
+  }
+  return null;
+}
+
+const IDENT = "[A-Za-z_$][A-Za-z0-9_$]*";
+const LITERAL_RE = /^["'`]([A-Za-z0-9_]+)["'`]$/;
+
+/**
+ * Resolve an expression to a literal: a string literal, or an identifier with
+ * exactly one same-file `const NAME = "value"`. Two or more declarations of the
+ * name (shadowing in another scope) are ambiguous and fail closed.
+ */
+function resolveName(expr, src) {
+  const literal = LITERAL_RE.exec(expr);
+  if (literal) return { value: literal[1] };
+  if (!new RegExp(`^${IDENT}$`).test(expr)) return { error: `\`${expr}\` is not a literal or a same-file const` };
+  const escaped = expr.replace(/\$/g, "\\$");
+  const anyDecl = [...src.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${escaped}\\b(?!\\s*[,)])`, "g"))];
+  if (anyDecl.length === 0) return { error: `\`${expr}\` has no same-file const` };
+  if (anyDecl.length > 1) return { error: `\`${expr}\` is declared ${anyDecl.length} times in the file (ambiguous)` };
+  const decl = new RegExp(
+    `\\bconst\\s+${escaped}\\s*(?::\\s*[A-Za-z_][A-Za-z0-9_<>\\[\\]|" ']*?\\s*)?=\\s*["'\`]([A-Za-z0-9_]+)["'\`]\\s*(?:as\\s+const\\s*)?[;\\n]`,
+  ).exec(src);
+  if (!decl) return { error: `\`${expr}\` is not a const bound to a plain string` };
+  return { value: decl[1] };
+}
+
+// `.on(` or `.on<...>(` then the first argument, then the options object.
+const CALL_RE = new RegExp(`\\.on\\s*(?:<[^()]*?>)?\\s*\\(\\s*(["'\`][^"'\`]*["'\`]|${IDENT})\\s*,\\s*\\{`, "g");
+const PG_LITERAL_RE = /["'`]postgres_changes["'`]/g;
+const keyRe = (key) => new RegExp(`(?:^|[\\s,{])${key}\\s*:\\s*([^,\\n}]+)`);
+
+/**
+ * Scan source files and return { failures, seen, bindingCount }. `seen` counts
+ * unpublished bindings by "<rel>|<table>" for the shrink-only check.
+ */
+function scanTrees(scanDirs, scanBase, publication, knownDead) {
+  const failures = [];
+  const seen = new Map();
+  let bindingCount = 0;
+  for (const dir of scanDirs) {
+    for (const file of walk(dir)) {
+      const raw = fs.readFileSync(file, "utf8");
+      if (!raw.includes("postgres_changes")) continue;
+      const src = stripComments(raw);
+      if (!src.includes("postgres_changes")) continue;
+      const rel = path.relative(scanBase, file).split(path.sep).join("/");
+      const lineOf = (index) => src.slice(0, index).split("\n").length;
+      const accounted = new Set();
+
+      CALL_RE.lastIndex = 0;
+      let match;
+      while ((match = CALL_RE.exec(src)) !== null) {
+        const first = match[1];
+        const firstLiteral = LITERAL_RE.exec(first) || /^["'`]([^"'`]*)["'`]$/.exec(first);
+        let isBinding = false;
+        if (firstLiteral) {
+          isBinding = firstLiteral[1] === "postgres_changes";
+          if (isBinding) accounted.add(match.index + match[0].indexOf(first));
+        } else {
+          const resolved = resolveName(first, src);
+          if (resolved.value === "postgres_changes") {
+            isBinding = true;
+          } else if (resolved.error && new RegExp(`\\b${first.replace(/\$/g, "\\$")}\\b[\\s\\S]{0,80}postgres_changes|postgres_changes[\\s\\S]{0,80}\\b${first.replace(/\$/g, "\\$")}\\b`).test(src)) {
+            // An event name held in a variable near a postgres_changes literal
+            // that the gate cannot pin to one value: fail closed.
+            failures.push(`${rel}:${lineOf(match.index)} binds .on(${first}, …) and the gate cannot prove whether ${first} is postgres_changes (${resolved.error})`);
+            continue;
+          }
+          if (isBinding) {
+            for (const decl of src.matchAll(new RegExp(`\\bconst\\s+${first.replace(/\$/g, "\\$")}\\b[^=]*=\\s*(["'\`]postgres_changes["'\`])`, "g"))) {
+              accounted.add(decl.index + decl[0].lastIndexOf(decl[1]));
+            }
+          }
+        }
+        if (!isBinding) continue;
+
+        bindingCount += 1;
+        const where = `${rel}:${lineOf(match.index)}`;
+        const options = balancedObject(src, match.index + match[0].length - 1);
+        if (options === null) {
+          failures.push(`${where} binds postgres_changes with options the gate cannot read`);
+          continue;
+        }
+        const schemaExpr = keyRe("schema").exec(options);
+        const tableExpr = keyRe("table").exec(options);
+        if (!tableExpr) {
+          failures.push(`${where} binds postgres_changes without a table (it would receive every published table); name the table`);
+          continue;
+        }
+        if (!schemaExpr) {
+          failures.push(`${where} binds postgres_changes without a schema; name it`);
+          continue;
+        }
+        const schema = resolveName(schemaExpr[1].trim(), src);
+        const table = resolveName(tableExpr[1].trim(), src);
+        if (schema.error || table.error) {
+          failures.push(`${where} binds postgres_changes with a schema or table the gate cannot resolve (${schema.error || table.error})`);
+          continue;
+        }
+        if (schema.value === "public" && publication.has(table.value)) continue;
+        const qualified = schema.value === "public" ? table.value : `${schema.value}.${table.value}`;
+        const key = `${rel}|${qualified}`;
+        seen.set(key, (seen.get(key) || 0) + 1);
+        if (!knownDead.has(key)) {
+          failures.push(`${where} binds \`${qualified}\`, which is not in the supabase_realtime publication; the binding never fires`);
+        }
+      }
+
+      // Every postgres_changes string literal must belong to a binding the
+      // gate read; anything else is a shape the gate does not understand.
+      PG_LITERAL_RE.lastIndex = 0;
+      let lit;
+      while ((lit = PG_LITERAL_RE.exec(src)) !== null) {
+        // A comparison (payload.extension === "postgres_changes") reads a
+        // status event; it binds nothing.
+        const before = src.slice(Math.max(0, lit.index - 6), lit.index);
+        const after = src.slice(lit.index + lit[0].length, lit.index + lit[0].length + 6);
+        if (/[=!]==?\s*$/.test(before) || /^\s*[=!]==?/.test(after)) continue;
+        if (!accounted.has(lit.index)) {
+          failures.push(`${rel}:${lineOf(lit.index)} uses "postgres_changes" in a shape the gate cannot read (not .on("postgres_changes", { … }) or a single const passed to .on)`);
+        }
+      }
+    }
+  }
+  return { failures, seen, bindingCount };
+}
+
+function readPin(failures) {
   let src;
   try {
     src = fs.readFileSync(path.join(repoRoot, PIN_SUITE), "utf8");
@@ -193,7 +369,59 @@ function readPin() {
   }
   return new Set([...block[1].matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]));
 }
-const pin = readPin();
+
+function runSelfTest() {
+  const os = process.env.TMPDIR || "/tmp";
+  const root = fs.mkdtempSync(path.join(os, "orch-0854-self-test-"));
+  const cases = [
+    ["published literal", `ch.on("postgres_changes", { event: "*", schema: "public", table: "orders" }, f);`, 0],
+    ["published const table", `const T = "tickets";\nch.on("postgres_changes", { event: "*", schema: "public", table: T }, f);`, 0],
+    ["template filter with braces", "ch.on('postgres_changes', { event: 'UPDATE', schema: 'public', filter: `user_id=eq.${id}`, table: 'notifications' }, f);", 0],
+    ["comment mention only", `// we used to listen to postgres_changes on community_posts\nconst x = 1;`, 0],
+    ["unpublished literal", `ch.on("postgres_changes", { event: "*", schema: "public", table: "community_posts" }, f);`, 1],
+    ["generic .on<T>", `ch.on<Row>("postgres_changes", { event: "*", schema: "public", table: "community_posts" }, f);`, 1],
+    ["generic nested .on<Record<…>>", `ch.on<Record<string, unknown>>("postgres_changes", { event: "*", schema: "public", table: "team_mentions" }, f);`, 1],
+    ["non-public schema", `ch.on("postgres_changes", { event: "*", schema: "private", table: "orders" }, f);`, 1],
+    ["missing schema", `ch.on("postgres_changes", { event: "*", table: "orders" }, f);`, 1],
+    ["no table", `ch.on("postgres_changes", { event: "*", schema: "public" }, f);`, 1],
+    ["unresolvable table", `ch.on("postgres_changes", { event: "*", schema: "public", table: pick() }, f);`, 1],
+    ["event name in a const", `const EV = "postgres_changes";\nch.on(EV, { event: "*", schema: "public", table: "community_posts" }, f);`, 1],
+    ["event name in a const, published", `const EV = "postgres_changes";\nch.on(EV, { event: "*", schema: "public", table: "orders" }, f);`, 0],
+    ["event name in a parameter", `function sub(kind) { const k = "postgres_changes"; return ch.on(kind, { event: "*", schema: "public", table: "orders" }, f); }`, 1],
+    ["duplicate const table", `const T = "orders";\nfunction g() { const T = "community_posts"; ch.on("postgres_changes", { event: "*", schema: "public", table: T }, f); }`, 1],
+    ["status comparison only", `if (payload?.extension === "postgres_changes") onError();`, 0],
+    ["postgres_changes in another shape", `subscribe({ type: "postgres_changes", table: "community_posts" });`, 1],
+  ];
+  const publication = new Set(["orders", "tickets", "notifications"]);
+  let bad = 0;
+  cases.forEach(([name, body, expectFailures], index) => {
+    const dir = path.join(root, `case${index}`);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "a.ts"), `${body}\n`);
+    const { failures } = scanTrees([dir], root, publication, new Map());
+    const failed = failures.length > 0;
+    const ok = failed === (expectFailures > 0);
+    if (!ok) bad += 1;
+    console.log(`  [${ok ? "ok" : "BROKEN"}] ${name}: ${failed ? `fails (${failures[0]})` : "passes"}`);
+  });
+  fs.rmSync(root, { recursive: true, force: true });
+  console.log(bad === 0 ? `\nself-test PASS (${cases.length} cases)\n` : `\nself-test FAIL (${bad} of ${cases.length} cases)\n`);
+  process.exit(bad === 0 ? 0 : 1);
+}
+
+if (process.argv.includes("--self-test")) runSelfTest();
+
+const requestedScanDirs = argValues("--scan-dir");
+const narrowed = requestedScanDirs.length > 0;
+const scanBase = narrowed ? process.cwd() : repoRoot;
+const scanDirs = (narrowed ? requestedScanDirs : DEFAULT_SCAN_DIRS).map((dir) =>
+  path.isAbsolute(dir) ? dir : path.resolve(scanBase, dir),
+);
+
+const failures = [];
+
+// Rule 4: the list equals the pg17 replay pin.
+const pin = readPin(failures);
 if (pin) {
   for (const t of PUBLICATION_TABLES) {
     if (!pin.has(t)) failures.push(`PUBLICATION_TABLES has \`${t}\` but the pg17 pin does not`);
@@ -209,56 +437,13 @@ for (const key of KNOWN_UNPUBLISHED_BINDINGS.keys()) {
   }
 }
 
-const bindingRe = /\.on\(\s*["'`]postgres_changes["'`]\s*,\s*\{([\s\S]*?)\}/g;
-const tableKeyRe = /\btable\s*:\s*([^,\n}]+)/;
-const seen = new Map();
-let bindingCount = 0;
-
-for (const dir of scanDirs) {
-  for (const file of walk(dir)) {
-    const src = fs.readFileSync(file, "utf8");
-    if (!src.includes("postgres_changes")) continue;
-    const rel = path.relative(scanBase, file).split(path.sep).join("/");
-    let match;
-    bindingRe.lastIndex = 0;
-    while ((match = bindingRe.exec(src)) !== null) {
-      bindingCount += 1;
-      const line = src.slice(0, match.index).split(/\r?\n/).length;
-      const where = `${rel}:${line}`;
-      const tableExpr = tableKeyRe.exec(match[1]);
-      if (!tableExpr) {
-        failures.push(`${where} binds postgres_changes without a table (it would receive every published table); name the table`);
-        continue;
-      }
-      const expr = tableExpr[1].trim();
-      let table = null;
-      const literal = /^["'`]([A-Za-z0-9_]+)["'`]$/.exec(expr);
-      if (literal) {
-        table = literal[1];
-      } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(expr)) {
-        const decl = new RegExp(
-          `\\bconst\\s+${expr}\\s*(?::\\s*[A-Za-z]+\\s*)?=\\s*["'\`]([A-Za-z0-9_]+)["'\`]`,
-        ).exec(src);
-        if (decl) table = decl[1];
-      }
-      if (!table) {
-        failures.push(`${where} binds postgres_changes with a table name the gate cannot resolve (\`${expr}\`); use a literal or a same-file const`);
-        continue;
-      }
-      if (PUBLICATION_TABLES.has(table)) continue;
-      const key = `${rel}|${table}`;
-      seen.set(key, (seen.get(key) || 0) + 1);
-      if (!KNOWN_UNPUBLISHED_BINDINGS.has(key)) {
-        failures.push(`${where} binds \`${table}\`, which is not in the supabase_realtime publication; the binding never fires`);
-      }
-    }
-  }
-}
+const scan = scanTrees(scanDirs, scanBase, PUBLICATION_TABLES, KNOWN_UNPUBLISHED_BINDINGS);
+failures.push(...scan.failures);
 
 // Rule 3: the dead-binding list only shrinks (checked on full-scope runs).
-if (!selfTest) {
+if (!narrowed) {
   for (const [key, count] of KNOWN_UNPUBLISHED_BINDINGS) {
-    const actual = seen.get(key) || 0;
+    const actual = scan.seen.get(key) || 0;
     if (actual === 0) {
       failures.push(`KNOWN_UNPUBLISHED_BINDINGS row \`${key}\` has no binding left; remove the row`);
     } else if (actual !== count) {
@@ -269,7 +454,7 @@ if (!selfTest) {
 
 console.log(
   `\nI-PROPOSED-BV: REALTIME_TABLE_IN_PUBLICATION_OR_NO_SUBSCRIPTION\n` +
-    `Scanned ${bindingCount} postgres_changes binding(s); the publication has ${PUBLICATION_TABLES.size} tables; ` +
+    `Scanned ${scan.bindingCount} postgres_changes binding(s); the publication has ${PUBLICATION_TABLES.size} tables; ` +
     `${KNOWN_UNPUBLISHED_BINDINGS.size} known dead binding row(s) wait for #4943 B12's app slice.\n`,
 );
 
