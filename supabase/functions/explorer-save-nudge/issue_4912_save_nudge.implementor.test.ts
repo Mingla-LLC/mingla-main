@@ -344,7 +344,7 @@ Deno.test("D-13: the email is the copy in the Mingla frame with one button and a
   assertStringIncludes(email.text, `Unsubscribe: ${email.unsubscribeUrl}`);
 });
 
-Deno.test("D-14: a retried email is byte-identical, and a key the provider already holds counts as sent", async () => {
+Deno.test("D-14: a retried email is byte-identical; a 409 is not a receipt, so it is tried again", async () => {
   const a = harness();
   const b = harness();
   await processRow(row({ pushAllowed: false, attempts: 1 }), a.deps);
@@ -353,8 +353,8 @@ Deno.test("D-14: a retried email is byte-identical, and a key the provider alrea
   assertEquals(unsubscribeExp(row()), Math.floor(Date.parse("2026-12-20T09:00:00Z") / 1000) + 24 * 3600 + 90 * 86400);
   assert(unsubscribeExp(row({ step: 72 })) > unsubscribeExp(row()));
   const h = harness({ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_409", status: 409 }) });
-  assertEquals((await processRow(row({ pushAllowed: false }), h.deps)).kind, "email");
-  assertEquals(h.calls.marks, [[USER, 24, "sent", "email", "already_accepted"]]);
+  assertEquals((await processRow(row({ pushAllowed: false }), h.deps)).kind, "retried");
+  assertEquals(h.calls.marks, [[USER, 24, "retry", null, "email_provider_409"]]);
 });
 
 Deno.test("D-15: an email the provider did not take is never recorded as sent: retried, or failed when it can never succeed", async () => {
@@ -709,8 +709,13 @@ Deno.test("W-8: a whole run through the real wiring: one push, recorded, with th
   const res = await runNudge(bearer("Bearer service-key"), w.deps);
   assertEquals(res.status, 200);
   assertEquals(await res.json(), { ok: true, claimed: 1, push: 1, email: 0, skipped: 0, retried: 0, failed: 0 });
-  assertEquals(w.rpcs.map((r) => r[0]), ["explorer_save_nudge_claim_due", "explorer_save_nudge_still_due", "explorer_save_nudge_mark"]);
-  assertEquals(w.rpcs[2][1], { p_user: USER, p_step: 24, p_state: "sent", p_channel: "push", p_reason: null });
+  assertEquals(w.rpcs.map((r) => r[0]), [
+    "explorer_save_nudge_claim_due",
+    "explorer_save_nudge_still_due",
+    "explorer_save_nudge_still_due",
+    "explorer_save_nudge_mark",
+  ]);
+  assertEquals(w.rpcs[3][1], { p_user: USER, p_step: 24, p_state: "sent", p_channel: "push", p_reason: null });
   assertEquals(w.pushes.length, 1);
   assertMatch(String(w.pushes[0].oneSignalIdempotencyKey), PUSH_UUID);
   assertEquals((w.pushes[0].data as Record<string, unknown>).notificationId, "n-1");
@@ -725,7 +730,7 @@ Deno.test("D-22: the second message goes through every leg as step 72, never as 
   let seen: number[] = [];
   let h = harness({ stillDue: (_u, step) => { seen.push(step); return Promise.resolve(true); } });
   assertEquals((await processRow(second(), h.deps)).kind, "push");
-  assertEquals(seen, [72], "the re-check asks about the second message");
+  assertEquals(seen, [72, 72], "both re-checks ask about the second message");
   assertEquals(h.calls.marks, [[USER, 72, "sent", "push", null]]);
   assertEquals(h.calls.inbox[0].idempotencyKey, `explorer_save_nudge:72:${USER}`);
   assertEquals((h.calls.inbox[0].data as Record<string, unknown>).step, 72);
@@ -748,7 +753,7 @@ Deno.test("D-22: the second message goes through every leg as step 72, never as 
     [{ sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_outcome_unknown" }) }, {}, "retry"],
     [{ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_422", status: 422 }) }, { pushAllowed: false }, "failed"],
     [{ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_500", status: 500 }) }, { pushAllowed: false }, "retry"],
-    [{ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_409", status: 409 }) }, { pushAllowed: false }, "sent"],
+    [{ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_409", status: 409 }) }, { pushAllowed: false }, "retry"],
   ];
   for (const [deps, over, state] of endings) {
     h = harness(deps);
@@ -882,5 +887,38 @@ Deno.test("W-10: the real handler: its database calls, the push, the inbox flag 
   } finally {
     globalThis.fetch = realFetch;
     for (const [n, v] of before) v === undefined ? Deno.env.delete(n) : Deno.env.set(n, v);
+  }
+});
+
+Deno.test("D-25: a save while the sender is waiting stops what has not gone yet", async () => {
+  // dueFor(n): still due for the first n re-checks, then not (the person saved).
+  const dueFor = (n: number) => {
+    let asked = 0;
+    return () => Promise.resolve(++asked <= n);
+  };
+  // Saved while the inbox row was being written: no push, no email.
+  let h = harness({ stillDue: dueFor(1) });
+  assertEquals(await processRow(row(), h.deps), { kind: "skipped" });
+  assertEquals(h.calls.inbox.length, 1);
+  assertEquals(h.calls.pushes.length + h.calls.emails.length, 0);
+  assertEquals(h.calls.marks, [[USER, 24, "retry", null, "not_due"]]);
+  // Saved while the push was being tried (it found no subscription): no email.
+  h = harness({ stillDue: dueFor(2), sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_no_valid_subscription" }) });
+  assertEquals(await processRow(row(), h.deps), { kind: "skipped" });
+  assertEquals(h.calls.emails.length, 0);
+  assertEquals(h.calls.marks, [[USER, 24, "retry", null, "not_due"]]);
+  // Push off: the email leg re-checks after barring push, just before the send.
+  h = harness({ stillDue: dueFor(1) });
+  assertEquals(await processRow(row({ pushAllowed: false }), h.deps), { kind: "skipped" });
+  assertEquals(h.calls.emails.length, 0);
+  // Still due throughout: the push leg asks twice, the email leg twice, push then email three times.
+  for (const [over, deps, n] of [
+    [{}, {}, 2],
+    [{ pushAllowed: false }, {}, 2],
+    [{}, { sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_no_valid_subscription" }) }, 3],
+  ] as Array<[Partial<NudgeRow>, Partial<NudgeDeps>, number]>) {
+    h = harness(deps);
+    await processRow(row(over), h.deps);
+    assertEquals(h.calls.stillDue, n);
   }
 });

@@ -17,8 +17,11 @@
 --         48:00:00 out; 72:00:00 and 95:59:59 in for step 72, 71:59:59 and
 --         96:00:00 out; 60 h and 200 h never
 --   N-5   stop signals, each alone: a saved card, a board save, a first
---         commitment, an earlier save since removed (activity row, engagement
---         row); a journey row with no activation and a card only seen do not stop
+--         commitment (the app's activation mark, or the record itself: an
+--         "I'm going", a ticket held, a paid order, a booking), an earlier
+--         save since removed (activity row, engagement row); a journey row
+--         with no activation, a card only seen, a "not going" and an unpaid
+--         order do not stop
 --   N-6   who: seed, not onboarded, unknown onboarding, Explorer side deleted,
 --         staff/test accounts and an onboarding step under 6 hours ago are out
 --   N-7   once only: a second claim returns nobody; the key refuses a second
@@ -252,6 +255,24 @@ BEGIN
   PERFORM pg_temp.person('s_seen', '30 hours');
   INSERT INTO public.engagement_metrics(user_id, event_kind, container_key) VALUES (pg_temp.u('s_seen'), 'seen_deck', 'n4912');
 
+  -- Commitments, from the records themselves (no activation mark on any of these people).
+  PERFORM pg_temp.person('s_rsvp', '30 hours');
+  INSERT INTO public.event_rsvps(id, event_id, user_id, guest_name, rsvp_status, approval_status) VALUES (pg_temp.u('r1'), pg_temp.u('ev'), pg_temp.u('s_rsvp'), 'R One', 'going', 'pending');
+  PERFORM pg_temp.person('s_rsvpno', '30 hours');
+  INSERT INTO public.event_rsvps(id, event_id, user_id, guest_name, rsvp_status, approval_status) VALUES (pg_temp.u('r2'), pg_temp.u('ev'), pg_temp.u('s_rsvpno'), 'R Two', 'not_going', 'approved');
+  PERFORM pg_temp.person('s_ticket', '30 hours');
+  INSERT INTO public.tickets(id, order_id, ticket_type_id, event_id, qr_code, status, holder_user_id)
+  VALUES (pg_temp.u('t1'), pg_temp.u('o0'), pg_temp.u('tt'), pg_temp.u('ev'), 'n4912-qr-1', 'valid', pg_temp.u('s_ticket'));
+  PERFORM pg_temp.person('s_order', '30 hours');
+  INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_email, buyer_name, buyer_phone_e164, payment_status, total_cents, currency)
+  VALUES (pg_temp.u('o1'), pg_temp.u('ev'), pg_temp.u('s_order'), 's_order@n4912-people.com', 'S Order', '+447700900701', 'paid', 1000, 'NGN');
+  PERFORM pg_temp.person('s_orderno', '30 hours');
+  INSERT INTO public.orders(id, event_id, buyer_user_id, buyer_email, buyer_name, buyer_phone_e164, payment_status, total_cents, currency)
+  VALUES (pg_temp.u('o2'), pg_temp.u('ev'), pg_temp.u('s_orderno'), 's_orderno@n4912-people.com', 'S No', '+447700900702', 'pending', 1000, 'NGN');
+  PERFORM pg_temp.person('s_resv', '30 hours');
+  INSERT INTO public.reservations(id, brand_id, venue_id, reserved_for, party_size, consumer_user_id)
+  VALUES (pg_temp.u('v1'), pg_temp.u('brand'), pg_temp.u('venue'), now() + interval '2 days', 2, pg_temp.u('s_resv'));
+
   -- N-6 who.
   PERFORM pg_temp.person('x_seed', '30 hours');
   UPDATE public.profiles SET is_seed = true WHERE id = pg_temp.u('x_seed');
@@ -440,6 +461,12 @@ BEGIN
   PERFORM pg_temp.ok(pg_temp.got(6, 's_uaother') IS NOT NULL, 'N-5 another kind of activity does not');
   PERFORM pg_temp.ok(pg_temp.got(6, 's_em') IS NULL, 'N-5 a save since removed stops it (engagement row)');
   PERFORM pg_temp.ok(pg_temp.got(6, 's_seen') IS NOT NULL, 'N-5 a card only seen does not');
+  PERFORM pg_temp.ok(pg_temp.got(6, 's_rsvp') IS NULL, 'N-5 an "I''m going" stops it, with no activation mark');
+  PERFORM pg_temp.ok(pg_temp.got(6, 's_rsvpno') IS NOT NULL, 'N-5 a "not going" does not');
+  PERFORM pg_temp.ok(pg_temp.got(6, 's_ticket') IS NULL, 'N-5 a ticket held stops it');
+  PERFORM pg_temp.ok(pg_temp.got(6, 's_order') IS NULL, 'N-5 a paid order stops it');
+  PERFORM pg_temp.ok(pg_temp.got(6, 's_orderno') IS NOT NULL, 'N-5 an order never paid does not');
+  PERFORM pg_temp.ok(pg_temp.got(6, 's_resv') IS NULL, 'N-5 a booking stops it');
 
   -- N-6
   PERFORM pg_temp.ok(pg_temp.got(6, 'x_seed') IS NULL, 'N-6 a seed account is out');

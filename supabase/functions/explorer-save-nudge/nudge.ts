@@ -3,7 +3,9 @@
 // Every 10 minutes (pg_cron, service bearer only) it claims the explorers who are due a nudge
 // (explorer_save_nudge_claim_due decides who: signed up 24 or 72 hours ago, daytime where they
 // are, nothing saved, copy exists, switch on or a test account) and, for each one, in order:
-//   1. reads again that the nudge is still right to send (the switch, the account, no save);
+//   1. reads again that the nudge is still right to send (the switch, the account, no save),
+//      and once more just before the push and just before the email, since each wait is long
+//      enough for a person to save;
 //   2. when push is allowed: writes the inbox row, then sends ONE push. Accepted: done.
 //      OneSignal says the person has no push subscription: go to step 3. Any other answer
 //      never becomes an email: it is tried again 30 minutes later, or closed as failed when
@@ -220,6 +222,7 @@ async function sendEmailLeg(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
   // From here this step is email only: if this run dies or the answer is lost, a later run
   // must not add a push to an email that may have arrived.
   if (!(await deps.emailOnly(row.userId, row.step))) return { kind: "skipped" };
+  if (!(await deps.stillDue(row.userId, row.step))) return await handBack(row, deps);
   const token = await deps.signUnsubscribe(row.email, unsubscribeCampaignId(row.step), unsubscribeExp(row));
   const email = buildNudgeEmail(row, token);
   const result = await deps.sendEmail({
@@ -233,12 +236,13 @@ async function sendEmailLeg(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
     oneClickUrl: email.oneClickUrl,
     idempotencyKey: `explorer-save-nudge-${row.step}-${row.userId}`,
   });
-  // 409: the provider already holds a send under this key (an earlier run that died before
-  // recording it). The person has the email; sending again is what the key prevents.
-  if (result.ok || result.status === 409) {
-    await deps.mark(row.userId, row.step, "sent", "email", result.ok ? null : "already_accepted");
+  if (result.ok) {
+    await deps.mark(row.userId, row.step, "sent", "email", null);
     return { kind: "email" };
   }
+  // A 409 is not a receipt: the provider answers it when the same key arrives with different
+  // words (the copy was edited between tries) or while an earlier request is still in flight.
+  // An identical retry of an accepted email gets the original 200. So a 409 is tried again.
   if (emailRefusedForGood(result.status)) {
     deps.log(`[explorer-save-nudge] email_refused ${result.error}`);
     await deps.mark(row.userId, row.step, "failed", null, `email_${result.error}`);
@@ -248,13 +252,17 @@ async function sendEmailLeg(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
   return { kind: "retried", trouble: true };
 }
 
+/**
+ * Saved, switched off or gone since the claim. Handed back, not closed: the claim closes it as
+ * saved or as past its window, and takes it again if the switch comes back on.
+ */
+async function handBack(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
+  await deps.mark(row.userId, row.step, "retry", null, "not_due");
+  return { kind: "skipped" };
+}
+
 export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
-  if (!(await deps.stillDue(row.userId, row.step))) {
-    // Saved, switched off or gone since the claim. Handed back, not closed: the claim closes
-    // it as saved or as past its window, and takes it again if the switch comes back on.
-    await deps.mark(row.userId, row.step, "retry", null, "not_due");
-    return { kind: "skipped" };
-  }
+  if (!(await deps.stillDue(row.userId, row.step))) return await handBack(row, deps);
   if (!row.pushAllowed) return await sendEmailLeg(row, deps);
 
   const key = inboxKey(row);
@@ -272,6 +280,8 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
     await deps.mark(row.userId, row.step, "retry", null, "inbox_failed");
     return { kind: "retried", trouble: true };
   }
+  // The inbox call can take seconds: the person may have saved meanwhile.
+  if (!(await deps.stillDue(row.userId, row.step))) return await handBack(row, deps);
   const push = await deps.sendPush({
     userId: row.userId,
     title: row.pushTitle,

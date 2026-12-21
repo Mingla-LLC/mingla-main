@@ -33,10 +33,12 @@
 --     the window ends at 19:00 to stay clear of 22:00 everywhere. With
 --     neither a zone nor a point the hour is a guess, so that person is never
 --     pushed: they get the email, which does not ring a phone at night;
---   * nothing saved: no saved_card row, no board save they completed, no
---     first commitment (person_journey.activated_at), and no earlier save that
---     was later removed (user_activity 'saved_card', engagement_metrics
---     'saved');
+--   * nothing saved and nothing committed to: no saved_card row, no board
+--     save they completed, no "I'm going", ticket, paid order or booking of
+--     their own (read from those tables: person_journey.activated_at is also
+--     read, but the app only sets it for people who share usage data), and no
+--     earlier save that was later removed (user_activity 'saved_card',
+--     engagement_metrics 'saved');
 --   * copy exists for their city and step, or for everyone else;
 --   * no earlier record for that person and step, or one still to retry.
 --
@@ -130,6 +132,15 @@ REVOKE ALL ON TABLE public.explorer_save_nudge_test_accounts FROM PUBLIC, anon, 
 
 -- The claim reads sign-ups of the last four days on every run.
 CREATE INDEX IF NOT EXISTS profiles_created_at_issue_4912_idx ON public.profiles (created_at);
+-- "Has this person said I'm going?" is asked per person; RSVPs had no index by person.
+DO $idx$
+BEGIN
+  IF to_regclass('public.event_rsvps') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS event_rsvps_user_id_issue_4912_idx
+      ON public.event_rsvps (user_id) WHERE user_id IS NOT NULL;
+  END IF;
+END
+$idx$;
 
 --------------------------------------------------------------------------------
 -- 3. Has this person ever saved? The one rule for "stop the messages".
@@ -144,11 +155,17 @@ BEGIN
       OR EXISTS (SELECT 1 FROM public.board_saved_cards b WHERE b.saved_by = p_user)
       OR EXISTS (SELECT 1 FROM public.person_journey j WHERE j.user_id = p_user AND j.activated_at IS NOT NULL)
       OR EXISTS (SELECT 1 FROM public.user_activity a WHERE a.user_id = p_user AND a.activity_type = 'saved_card')
-      OR EXISTS (SELECT 1 FROM public.engagement_metrics m WHERE m.user_id = p_user AND m.event_kind = 'saved');
+      OR EXISTS (SELECT 1 FROM public.engagement_metrics m WHERE m.user_id = p_user AND m.event_kind = 'saved')
+      -- A commitment, from the records themselves.
+      OR EXISTS (SELECT 1 FROM public.event_rsvps r WHERE r.user_id = p_user AND r.rsvp_status = 'going')
+      OR EXISTS (SELECT 1 FROM public.tickets t WHERE t.holder_user_id = p_user)
+      OR EXISTS (SELECT 1 FROM public.orders o WHERE o.buyer_user_id = p_user
+                    AND o.payment_status IN ('paid', 'partial_refund'))
+      OR EXISTS (SELECT 1 FROM public.reservations v WHERE v.consumer_user_id = p_user);
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_save_nudge_has_saved(uuid) IS
-  'Issue #4912: true once a person has saved a card (their own list or a board save they completed), made a first commitment, or saved and later removed a card.';
+  'Issue #4912: true once a person has saved a card (their own list or a board save they completed), said "I''m going", holds a ticket, paid for an order or made a booking, or saved and later removed a card.';
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_has_saved(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_has_saved(uuid) TO service_role;
 
