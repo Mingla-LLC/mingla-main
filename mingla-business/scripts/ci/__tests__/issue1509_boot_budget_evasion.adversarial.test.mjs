@@ -142,13 +142,14 @@ describe("#1509 adversarial — the ways someone would try to make this stop com
     // 2,977,000 on 2026-12-05 after #4772 (#4736) [TEST-MOD-APPROVED #4736], and
     // to 2,982,000 on 2026-12-06 after #4790 [TEST-MOD-APPROVED #3643], and to
     // 2,987,000 on 2026-12-08 after #4824 [TEST-MOD-APPROVED #3493], and to
-    // 2,995,000 on 2026-12-17 after #4945 [TEST-MOD-APPROVED #4764].
+    // 2,995,000 on 2026-12-17 after #4945 [TEST-MOD-APPROVED #4764], and to
+    // 3,006,000 on 2026-12-21 after #4982 (#4979) [TEST-MOD-APPROVED #4969].
     const ciDir = cloneCiDir((dir) => {
       const b = JSON.parse(readFileSync(join(dir, "bundle-baseline.json"), "utf8"));
-      b.common.raw = 2_994_000; // just under the 2,995,000 ceiling
+      b.common.raw = 3_005_000; // just under the 3,006,000 ceiling
       writeFileSync(join(dir, "bundle-baseline.json"), JSON.stringify(b, null, 2));
     });
-    const r = run(makeBuild({ commonRaw: 3_002_000 }), { ciDir });
+    const r = run(makeBuild({ commonRaw: 3_013_000 }), { ciDir });
     assert.equal(r.status, 1, "the product ceiling must hold regardless of the baseline");
     assert.match(r.stderr, /PRODUCT CEILING/);
     assert.match(r.stderr, /Do NOT raise it to land this PR/);

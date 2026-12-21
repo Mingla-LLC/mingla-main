@@ -395,6 +395,19 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "helpers. Splitting cohesive modules only to pass is not allowed. The threshold is unchanged.",
   }),
   Object.freeze({
+    issue: 4969,
+    pr: 4983,
+    headRef: "4969-bundle-ceiling",
+    common: 12_000,
+    expiresAfter: "2027-01-04",
+    approvedBy: "Seth, 2026-12-21",
+    reason:
+      "#4969: hard-ceiling raise after #4979. Main's unrecorded growth from #4979 (+11,428 B " +
+      "__common) is the whole measured movement; this PR changes only CI limits and no app " +
+      "code, and the size record (#4982) cannot merge until the ceiling rises. The threshold " +
+      "is unchanged.",
+  }),
+  Object.freeze({
     issue: 4764,
     pr: 4947,
     headRef: "4764-boot-ceiling-1217",
