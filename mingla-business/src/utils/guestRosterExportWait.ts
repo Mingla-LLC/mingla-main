@@ -6,7 +6,7 @@
  * The page used to ask 15 times, 2 s apart (30 s), and then tell the host to
  * tap Export again: a normal pick-up (one took 49 s in production) looked
  * like a stuck export. This waits past the worker's tick instead, says so
- * once along the way, and stops asking when the page is closed.
+ * once along the way, and stops asking when the host leaves the page.
  *
  * Pure: the status call, the clock and the sleep are passed in.
  */
@@ -35,7 +35,7 @@ export type GuestRosterExportWaitResult =
 export interface GuestRosterExportWaitInput {
   jobId: string;
   getStatus: (jobId: string) => Promise<Record<string, unknown>>;
-  /** True once the page is closed; checked before and after each call. */
+  /** True once the host has left the page; checked before and after each call. */
   isCancelled?: () => boolean;
   /** Called once, the first time the wait passes the still-waiting mark. */
   onStillWaiting?: () => void;

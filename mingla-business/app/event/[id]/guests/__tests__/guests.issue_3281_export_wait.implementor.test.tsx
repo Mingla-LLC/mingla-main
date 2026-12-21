@@ -15,6 +15,7 @@
 //   W-7  a file that cannot be opened keeps its job
 //   W-8  the ready toast names anyone left out of the file
 //   W-9  three failed status asks say so, and Export works again
+//   W-10 another screen opened on top stops the wait; the job is kept
 //
 // Fails on revert: restore the 15-ask loop and W-1 never opens the file;
 // drop the in-flight guard and W-2 opens it twice; drop the leave check and
@@ -47,9 +48,19 @@ const { act } = TestRenderer;
 const EVENT_ID = "11111111-1111-4111-8111-111111111111";
 let mockGuestId = `order-comp-1`;
 const mockReplace = jest.fn();
+/** What the page asked to run when it loses focus (another screen pushed on top). */
+const mockBlur: { current: (() => void) | null } = { current: null };
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: mockReplace, canGoBack: () => true }),
   useLocalSearchParams: () => ({ id: EVENT_ID, guestId: mockGuestId }),
+  useFocusEffect: (effect: () => undefined | (() => void)) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require("react") as typeof import("react")).useEffect(() => {
+      const cleanup = effect();
+      mockBlur.current = typeof cleanup === "function" ? cleanup : null;
+      return () => { mockBlur.current = null; };
+    }, [effect]);
+  },
 }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -347,6 +358,30 @@ describe("issue #3281 — the guests page waits for the export file", () => {
     await tapExport(r);
     await advance(1_000);
     expect(openURL).toHaveBeenCalledTimes(1);
+    await act(async () => r.unmount());
+  });
+  test("W-10 opening another screen on top stops the wait; coming back cannot revive it, and the next tap opens the same job", async () => {
+    readyAfter(40_000);
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(10_000);
+    // The host opens an order: the guests page stays mounted and loses focus.
+    expect(mockBlur.current).not.toBeNull();
+    await act(async () => { mockBlur.current?.(); });
+    const asks = mockGetExport.mock.calls.length;
+    await advance(60_000);
+    expect(openURL).not.toHaveBeenCalled();
+    expect(mockGetExport.mock.calls.length).toBeLessThanOrEqual(asks + 1);
+    // Back on the page (still the same mount): nothing opens by itself.
+    await advance(30_000);
+    expect(openURL).not.toHaveBeenCalled();
+    // The job was kept: one tap opens the file, with no second export.
+    await tapExport(r);
+    await advance(1_000);
+    expect(mockRequestExport).toHaveBeenCalledTimes(1);
+    expect(mockGetExport).toHaveBeenLastCalledWith("job-1");
+    expect(openURL).toHaveBeenCalledTimes(1);
+    expect(toastText(r)).toBe("Guest export ready.");
     await act(async () => r.unmount());
   });
 });

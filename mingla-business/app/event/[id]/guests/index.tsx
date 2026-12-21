@@ -23,7 +23,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -399,15 +399,20 @@ export default function EventGuestsListRoute(): React.ReactElement {
   });
   const pendingRosterExportJob = useRef<string | null>(null);
   const pendingRosterExportKey = useRef<string | null>(null);
-  // issue #3281 — true once this page is closed, so a waiting export stops.
-  // A screen pushed on top keeps this page open, and the file still opens.
-  const rosterExportLeft = useRef(false);
+  // issue #3281 — a waiting export belongs to one visit to this page. The
+  // number moves on when the host goes to another screen (this page stays
+  // mounted under it) or closes the page, and a wait started before then
+  // stops: no file opens over the order or guest they went to read. Coming
+  // back cannot revive it; the job is kept, so the next tap opens the file.
+  const rosterExportVisit = useRef(0);
   const rosterExportWaiting = useRef(false);
-  useEffect(() => {
-    rosterExportLeft.current = false;
-    return () => {
-      rosterExportLeft.current = true;
-    };
+  useFocusEffect(
+    useCallback(() => () => {
+      rosterExportVisit.current += 1;
+    }, []),
+  );
+  useEffect(() => () => {
+    rosterExportVisit.current += 1;
   }, []);
 
   const showToast = useCallback((message: string): void => {
@@ -623,6 +628,8 @@ export default function EventGuestsListRoute(): React.ReactElement {
       return;
     }
     rosterExportWaiting.current = true;
+    const visit = rosterExportVisit.current;
+    const left = (): boolean => rosterExportVisit.current !== visit;
     try {
       // A job left waiting is resumed only for the same list: after a change
       // of filter, search, sort or day the host is asking for a different file.
@@ -644,11 +651,11 @@ export default function EventGuestsListRoute(): React.ReactElement {
       pendingRosterExportJob.current = jobId;
       showToast("Preparing the audited guest export…");
       // issue #3281 — wait past the worker's one-minute tick, and stop when
-      // the page is closed.
+      // the host leaves this page.
       const result = await waitForGuestRosterExport({
         jobId,
         getStatus: getGuestRosterExport,
-        isCancelled: () => rosterExportLeft.current,
+        isCancelled: left,
         onStillWaiting: () => showToast(GUEST_ROSTER_EXPORT_STILL_WAITING_MESSAGE),
       });
       if (result.kind === "cancelled") return;
@@ -669,7 +676,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
       }
       showToast("The export is still being prepared. Tap Export again shortly to check it.");
     } catch {
-      if (rosterExportLeft.current) return;
+      if (left()) return;
       pendingRosterExportJob.current = null;
       showToast("Couldn't prepare the export. Tap Export to try again.");
     } finally {
