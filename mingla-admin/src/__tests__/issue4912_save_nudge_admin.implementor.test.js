@@ -364,6 +364,16 @@ describe("#4912 SN-7 what Save, Add and Remove do", () => {
     }
     assert.deepEqual(M.changeField(null, "pushBody", "x"), { pushTitle: "", pushBody: "x", emailSubject: "", emailBody: "" });
   });
+  it("typing while a save is in flight does not switch Save back on", () => {
+    const saving = { kind: "saving", words: "" };
+    assert.equal(M.statusAfterTyping(saving), saving, "still saving: the button stays off and a second save cannot start");
+    assert.deepEqual(M.statusAfterTyping({ kind: "saved", words: "Saved." }), { kind: "idle", words: "" });
+    assert.deepEqual(M.statusAfterTyping({ kind: "error", words: "x" }), { kind: "idle", words: "" });
+    const src = readSrc("pages/ExplorerSaveNudgePage.jsx");
+    assert.match(src, /setStatus\(statusAfterTyping\);/);
+    assert.match(src, /if \(status\.kind === "saving"\) return;\n\s+setStatus\(\{ kind: "saving", words: "" \}\);\n\s+setStatus\(await submitDraft/);
+    assert.match(src, /disabled=\{!dirty \|\| status\.kind === "saving"\}/);
+  });
   it("when the page is read again, typed boxes are kept and untouched boxes take the new copy", () => {
     const a = COPY(null, 24, "a", "2026-12-21T10:00:00+00:00");
     const b = COPY(null, 24, "b", "2026-12-21T11:00:00+00:00");

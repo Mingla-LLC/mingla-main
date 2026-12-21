@@ -211,3 +211,12 @@ export function pageActions({ saveCopy, setTestAccount, retry }) {
     },
   };
 }
+
+/**
+ * What typing does to the line under a form: it clears "Saved." or an error,
+ * and leaves "saving" alone, so a save in flight keeps Save switched off until
+ * it settles (two saves at once could land in the wrong order).
+ */
+export function statusAfterTyping(status) {
+  return status?.kind === "saving" ? status : { kind: "idle", words: "" };
+}
