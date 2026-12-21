@@ -6,11 +6,9 @@
  */
 import React from "react";
 
-type Chunk = typeof import("./chatMediaChunk.ts");
-
 /** One door: loads the shared chunk, shows nothing while it arrives. */
-function door<K extends keyof Chunk>(key: K): (props: React.ComponentProps<Chunk[K] & React.ComponentType<any>>) => React.ReactElement {
-  const Lazy = React.lazy(() => import("./chatMediaChunk.ts").then((m) => ({ default: m[key] as React.ComponentType<any> })));
+function door<C extends React.ComponentType<any>>(pick: () => Promise<C>): (props: React.ComponentProps<C>) => React.ReactElement {
+  const Lazy = React.lazy(() => pick().then((component) => ({ default: component })));
   return (props) => (
     <React.Suspense fallback={null}>
       <Lazy {...props} />
@@ -18,7 +16,7 @@ function door<K extends keyof Chunk>(key: K): (props: React.ComponentProps<Chunk
   );
 }
 
-export const LazyGifMessage = door("GifMessage");
-export const LazyGifPickerPanel = door("GifPickerPanel");
-export const LazyFileMessageCard = door("FileMessageCard");
-export const LazyChatImage = door("ChatImage");
+export const LazyGifMessage = door(() => import("./chatMediaChunk.ts").then((m) => m.GifMessage));
+export const LazyGifPickerPanel = door(() => import("./chatMediaChunk.ts").then((m) => m.GifPickerPanel));
+export const LazyFileMessageCard = door(() => import("./chatMediaChunk.ts").then((m) => m.FileMessageCard));
+export const LazyChatImage = door(() => import("./chatMediaChunk.ts").then((m) => m.ChatImage));

@@ -130,7 +130,10 @@ describe("#4969 source rules", () => {
 
   it("chat pictures draw through expo-image; GIFs and files through the shared pieces", () => {
     const view = fs.readFileSync(path.join(SRC, "components/groupChat/GroupChatMessageMedia.tsx"), "utf8");
-    expect(view).toMatch(/import \{ Image \} from "expo-image";/);
+    // [TEST-MOD-APPROVED #4969] expo-image now loads on first use through the
+    // shared lazy chunk (Host web startup size), under the same Image name.
+    expect(view).toMatch(/LazyChatImage as Image/);
+    expect(fs.readFileSync(path.join(SRC, "../../packages/offering-rendering/gif/chatMediaChunk.ts"), "utf8")).toMatch(/Image as ChatImage\} from "expo-image"|Image as ChatImage \} from "expo-image"/);
     expect(view).not.toMatch(/import \{[^}]*\bImage\b[^}]*\} from "react-native";/);
     expect(view).toMatch(/<GifMessage /);
     expect(view).toMatch(/<FileMessageCard/);
