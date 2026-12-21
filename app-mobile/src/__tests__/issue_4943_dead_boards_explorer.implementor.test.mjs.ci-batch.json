@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4943",
+  "suite": {
+    "id": "issue-4943-dead-boards-explorer",
+    "class": "node22-noinstall",
+    "originPaths": [
+      "app-mobile/src/__tests__/issue_4943_dead_boards_explorer.implementor.test.mjs",
+      "app-mobile/src/**",
+      "app-mobile/app/**"
+    ],
+    "steps": [
+      {
+        "name": "Dead features (PR-A): the Explorer keeps no Boards / people-map code, binds no board message realtime, and keeps GPS collection",
+        "cwd": ".",
+        "run": "node --test app-mobile/src/__tests__/issue_4943_dead_boards_explorer.implementor.test.mjs",
+        "commandId": "assert:issue-4943-dead-boards-explorer:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --test app-mobile/src/__tests__/issue_4943_dead_boards_explorer.implementor.test.mjs"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4943",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "node22-noinstall",
+    "cwd": ".",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "app-mobile/src/__tests__/issue_4943_dead_boards_explorer.implementor.test.mjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: node22-noinstall",
+    "timingSeconds": {
+      "p50": 1,
+      "p95": 2,
+      "evidence": "Local targeted run 2026-12-21"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 60
+  }
+}

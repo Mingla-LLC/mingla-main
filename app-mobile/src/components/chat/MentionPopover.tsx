@@ -26,7 +26,7 @@ export const MentionPopover: React.FC<MentionPopoverProps> = ({
   visible,
   keyboardHeight,
 }) => {
-  const { t } = useTranslation(['board', 'common']);
+  const { t } = useTranslation(['chat', 'common']);
   if (!visible || participants.length === 0) {
     return null;
   }
@@ -78,7 +78,7 @@ export const MentionPopover: React.FC<MentionPopoverProps> = ({
     <View style={[styles.container, { bottom: bottomOffset }]}>
       <View style={styles.popover}>
         <View style={styles.header}>
-          <Text style={styles.headerText}>{t('board:mentionPopover.mentionSomeone')}</Text>
+          <Text style={styles.headerText}>{t('chat:mentionPopover.mentionSomeone')}</Text>
           <TouchableOpacity onPress={onClose} style={styles.closeButton}>
             <Icon name="close" size={20} color="#666" />
           </TouchableOpacity>

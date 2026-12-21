@@ -39,8 +39,6 @@ interface BoardSessionCallbacks {
     userId: string,
     rsvpStatus: "attending" | "not_attending" | null
   ) => void;
-  onMessage?: (message: any) => void;
-  onCardMessage?: (savedCardId: string, message: any) => void;
   onPresenceUpdate?: (
     userId: string,
     isOnline: boolean,
@@ -151,80 +149,6 @@ export class RealtimeService {
       .on("broadcast", { event: "message" }, (payload) => {
         if (__DEV__) logger.realtime(`${sessionId} | broadcast message`);
         callbacks.onMessage?.(payload);
-      })
-      .subscribe();
-
-    this.channels.set(channelName, channel);
-    return channel;
-  }
-
-  // Board collaboration
-  subscribeToBoard(
-    boardId: string,
-    callbacks: {
-      onBoardUpdated?: (board: Board) => void;
-      onExperienceAdded?: (experience: any) => void;
-      onExperienceRemoved?: (experienceId: string) => void;
-      onCollaboratorJoined?: (collaborator: any) => void;
-      onCollaboratorLeft?: (collaborator: any) => void;
-    }
-  ) {
-    const channelName = `board:${boardId}`;
-
-    if (this.channels.has(channelName)) {
-      return this.channels.get(channelName);
-    }
-
-    if (__DEV__) logger.realtime(`subscribing to channel: ${channelName}`);
-
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "boards",
-          filter: `id=eq.${boardId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${boardId} | UPDATE boards`);
-          callbacks.onBoardUpdated?.(payload.new as Board);
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "board_collaborators",
-          filter: `board_id=eq.${boardId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${boardId} | INSERT board_collaborators`, { new: payload.new });
-          callbacks.onCollaboratorJoined?.(payload.new);
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "DELETE",
-          schema: "public",
-          table: "board_collaborators",
-          filter: `board_id=eq.${boardId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${boardId} | DELETE board_collaborators`, { old: payload.old });
-          callbacks.onCollaboratorLeft?.(payload.old);
-        }
-      )
-      .on("broadcast", { event: "experience_added" }, (payload) => {
-        if (__DEV__) logger.realtime(`${boardId} | broadcast experience_added`);
-        callbacks.onExperienceAdded?.(payload);
-      })
-      .on("broadcast", { event: "experience_removed" }, (payload) => {
-        if (__DEV__) logger.realtime(`${boardId} | broadcast experience_removed`);
-        callbacks.onExperienceRemoved?.(payload.experienceId);
       })
       .subscribe();
 
@@ -614,42 +538,7 @@ export class RealtimeService {
           );
         }
       )
-      // Main board messages (postgres_changes — fallback if broadcast is missed)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "board_messages",
-          filter: `session_id=eq.${sessionId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${sessionId} | INSERT board_messages`);
-          dispatch('onMessage', payload.new);
-        }
-      )
-      // Main board messages (broadcast — instant delivery, primary path)
-      .on("broadcast", { event: "board_message" }, (envelope: any) => {
-        const data = envelope?.payload ?? envelope;
-        if (__DEV__) logger.realtime(`${sessionId} | broadcast board_message`, { id: data?.id });
-        if (data?.id) {
-          dispatch('onMessage', data);
-        }
-      })
-      // Card-specific messages
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "board_card_messages",
-          filter: `session_id=eq.${sessionId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${sessionId} | INSERT board_card_messages`, { saved_card_id: payload.new.saved_card_id });
-          dispatch('onCardMessage', payload.new.saved_card_id, payload.new);
-        }
-      )
+      // #4943: board_messages / board_card_messages bindings removed with Boards.
       // Presence updates
       .on(
         "postgres_changes",

@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Tambah ke Papan",
-    "subtitle": "Tambah {{friendName}} ke papan kolaborasi sedia ada",
-    "no_boards_title": "Tiada Papan Tersedia",
-    "no_boards_text": "{{friendName}} sudah berada dalam semua papan kolaborasi aktif anda, atau anda belum mempunyai papan.",
-    "select_boards": "Pilih papan kolaborasi untuk menambah {{friendName}}:",
+    "title": "Tambah ke kumpulan",
+    "subtitle": "Tambah {{friendName}} ke salah satu kumpulan anda",
+    "no_boards_title": "Tiada kumpulan untuk ditambah",
+    "no_boards_text": "{{friendName}} sudah ada dalam semua kumpulan anda, atau anda belum mempunyai kumpulan.",
+    "select_boards": "Pilih kumpulan untuk menambah {{friendName}}:",
     "all": "Semua",
     "members_count": "{{count}} ahli",
     "cards_count": "{{count}} kad",
     "current_members": "Ahli semasa",
     "cancel": "Batal",
     "adding": "Menambah...",
-    "select_boards_button": "Pilih Papan",
-    "add_to_board_button": "Tambah ke Papan",
-    "add_to_boards_button": "Tambah ke {{count}} Papan"
+    "select_boards_button": "Pilih kumpulan",
+    "add_to_board_button": "Tambah ke kumpulan",
+    "add_to_boards_button": "Tambah ke {{count}} kumpulan"
   },
   "collaboration": {
     "solo": "Solo",

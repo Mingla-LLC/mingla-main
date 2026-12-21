@@ -48,7 +48,7 @@ export function GroupPhoneInvite({
   currentUserId,
   onInvited,
 }: GroupPhoneInviteProps): React.ReactElement {
-  const { t } = useTranslation(["chat", "board", "social", "common"]);
+  const { t } = useTranslation(["chat", "social", "common"]);
   const [open, setOpen] = useState(false);
   const [phoneInput, setPhoneInput] = useState("");
   const [countryCode, setCountryCode] = useState(getDefaultCountryCode());
@@ -94,10 +94,10 @@ export function GroupPhoneInvite({
       }
       // A person already on Mingla: invited in the app.
       Alert.alert(
-        t("board:boardSettingsDropdown.invited"),
+        t("chat:groupInvite.invited"),
         outcome.displayName
-          ? t("board:boardSettingsDropdown.invitedUser", { name: outcome.displayName })
-          : t("board:boardSettingsDropdown.inviteSent"),
+          ? t("chat:groupInvite.invitedUser", { name: outcome.displayName })
+          : t("chat:groupInvite.inviteSent"),
       );
     } catch (error) {
       setPhoneError(error instanceof Error ? error.message : t("chat:group_action_failed"));
@@ -144,7 +144,7 @@ export function GroupPhoneInvite({
       {isPhoneValid && (debouncing || lookupLoading) ? (
         <View style={styles.lookup}>
           <ActivityIndicator size="small" color={chatTokens.accent} />
-          <Text style={styles.sub}>{t("board:boardSettingsDropdown.checkingNumber")}</Text>
+          <Text style={styles.sub}>{t("chat:groupInvite.checkingNumber")}</Text>
         </View>
       ) : resolved ? (
         <View style={styles.lookup}>
@@ -164,7 +164,7 @@ export function GroupPhoneInvite({
         onPress={() => void send()}
         disabled={!canInvite}
         accessibilityRole="button"
-        accessibilityLabel={t("board:boardSettingsDropdown.sendInviteByPhone")}
+        accessibilityLabel={t("chat:groupInvite.sendInviteByPhone")}
         accessibilityState={{ disabled: !canInvite, busy: inviting }}
         style={({ pressed }) => [styles.send, !canInvite ? styles.sendOff : null, pressed ? styles.pressed : null]}
       >
@@ -173,10 +173,10 @@ export function GroupPhoneInvite({
         ) : (
           <Text style={styles.sendText}>
             {found
-              ? t("board:boardSettingsDropdown.inviteUser", { name: getDisplayName(lookup?.user, "") })
+              ? t("chat:groupInvite.inviteUser", { name: getDisplayName(lookup?.user, "") })
               : resolved
-                ? t("board:boardSettingsDropdown.sendSmsInvite")
-                : t("board:boardSettingsDropdown.invite")}
+                ? t("chat:groupInvite.sendSmsInvite")
+                : t("chat:groupInvite.invite")}
           </Text>
         )}
       </Pressable>

@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Προσθήκη στον Πίνακα",
-    "subtitle": "Πρόσθεσε τον/την {{friendName}} σε υπάρχοντες πίνακες συνεργασίας",
-    "no_boards_title": "Κανένας Διαθέσιμος Πίνακας",
-    "no_boards_text": "Ο/Η {{friendName}} είναι ήδη σε όλους τους ενεργούς πίνακες σου, ή δεν έχεις κανέναν ακόμα.",
-    "select_boards": "Επίλεξε πίνακες συνεργασίας για να προσθέσεις τον/την {{friendName}}:",
+    "title": "Προσθήκη σε ομάδα",
+    "subtitle": "Πρόσθεσε τον/την {{friendName}} σε μία από τις ομάδες σου",
+    "no_boards_title": "Δεν υπάρχουν ομάδες",
+    "no_boards_text": "Ο/Η {{friendName}} είναι ήδη σε όλες τις ομάδες σου ή δεν έχεις ακόμη ομάδες.",
+    "select_boards": "Διάλεξε ομάδες για τον/την {{friendName}}:",
     "all": "Όλα",
     "members_count": "{{count}} μέλη",
     "cards_count": "{{count}} κάρτες",
     "current_members": "Τρέχοντα μέλη",
     "cancel": "Ακύρωση",
     "adding": "Προσθήκη...",
-    "select_boards_button": "Επιλογή Πινάκων",
-    "add_to_board_button": "Προσθήκη στον Πίνακα",
-    "add_to_boards_button": "Προσθήκη σε {{count}} Πίνακες"
+    "select_boards_button": "Επιλογή ομάδων",
+    "add_to_board_button": "Προσθήκη στην ομάδα",
+    "add_to_boards_button": "Προσθήκη σε {{count}} ομάδες"
   },
   "collaboration": {
     "solo": "Ατομικό",

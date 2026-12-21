@@ -138,11 +138,8 @@ const MOUNTS = [
     poolCards: true,
     note: "A card shared into a chat thread (via cardPayloadToExpandedCardData).",
   },
-  {
-    file: "app-mobile/src/components/SessionViewModal.tsx",
-    poolCards: true,
-    note: "Collab session view.",
-  },
+  // [TEST-MOD-APPROVED #4943] SessionViewModal (the dead Boards session view, zero
+  // importers) is deleted, so its registry row goes.
   // [TEST-MOD-APPROVED #4261] the chat's Matches and Plans sheets moved out of
   // CollabSessionChatBanners.tsx into PlanMatchesSheet / PlansSheet.
   {
@@ -226,16 +223,8 @@ const MINTS = [
       "Upstream: CuratedExperienceCard → Recommendation, before the deck sees it. " +
       "Not a modal producer.",
   },
-  {
-    file: "app-mobile/src/hooks/useMapCards.ts",
-    sites: 1,
-    reason: "Upstream card shape; the hook has zero importers today (dead code).",
-  },
-  {
-    file: "app-mobile/src/hooks/usePairedMapSavedCards.ts",
-    sites: 1,
-    reason: "Upstream card shape; the hook has zero importers today (dead code).",
-  },
+  // [TEST-MOD-APPROVED #4943] useMapCards / usePairedMapSavedCards (dead people-map
+  // hooks, zero importers) are deleted, so their mint rows go.
   {
     file: "app-mobile/src/types/expandedCardTypes.ts",
     sites: 1,

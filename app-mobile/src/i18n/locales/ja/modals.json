@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "ボードに追加",
-    "subtitle": "{{friendName}}を既存のコラボボードに追加",
-    "no_boards_title": "利用可能なボードがありません",
-    "no_boards_text": "{{friendName}}はすでにすべてのアクティブなコラボボードに参加しているか、まだボードがありません。",
-    "select_boards": "{{friendName}}を追加するコラボボードを選択：",
+    "title": "グループに追加",
+    "subtitle": "{{friendName}}さんをグループに追加",
+    "no_boards_title": "追加できるグループがありません",
+    "no_boards_text": "{{friendName}}さんはすでにすべてのグループにいるか、まだグループがありません。",
+    "select_boards": "{{friendName}}さんを追加するグループを選択:",
     "all": "すべて",
     "members_count": "{{count}}人のメンバー",
     "cards_count": "{{count}}枚のカード",
     "current_members": "現在のメンバー",
     "cancel": "キャンセル",
     "adding": "追加中...",
-    "select_boards_button": "ボードを選択",
-    "add_to_board_button": "ボードに追加",
-    "add_to_boards_button": "{{count}}つのボードに追加"
+    "select_boards_button": "グループを選択",
+    "add_to_board_button": "グループに追加",
+    "add_to_boards_button": "{{count}}件のグループに追加"
   },
   "collaboration": {
     "solo": "ソロ",

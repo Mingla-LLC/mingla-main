@@ -46,16 +46,16 @@
   "shareVideo": "Paylaş a video",
   "documentAttach": "Document",
   "shareFile": "Paylaş a file",
-  "addToBoard": "Ekle to Board",
+  "addToBoard": "Gruba ekle",
   "boardParticipants": "{{count}} participants",
-  "selectBoardsSubtitle": "Select collaboration boards to add {{name}} to:",
+  "selectBoardsSubtitle": "{{name}} kişisini eklemek için grup seç:",
   "cancel": "İptal",
-  "addToBoardConfirm": "Ekle to Board",
-  "noBoardsAvailable": "Hayır Boards Available",
-  "noBoardsMessage": "Create a collaboration board first to add friends",
-  "addedToBoard": "Ekleed to Board!",
-  "addedToBoardMessage": "{{name}} has been added to {{count}} collaboration board",
-  "addedToBoardMessagePlural": "{{name}} has been added to {{count}} collaboration boards",
+  "addToBoardConfirm": "Gruba ekle",
+  "noBoardsAvailable": "Henüz grup yok",
+  "noBoardsMessage": "Arkadaş eklemek için önce bir grup sohbeti oluştur",
+  "addedToBoard": "Gruba eklendi!",
+  "addedToBoardMessage": "{{name}}, {{count}} gruba eklendi",
+  "addedToBoardMessagePlural": "{{name}}, {{count}} gruba eklendi",
   "friendRemoved": "Arkadaş Removed",
   "friendRemovedMessage": "{{name}} has been removed from your friends list",
   "userBlocked": "Kullanıcı Engelleed",
@@ -441,5 +441,32 @@
   "brandChatMoreBookingsA11y_one": "{{count}} rezervasyon daha. Satın alımlarını aç",
   "brandChatMoreBookingsA11y_other": "{{count}} rezervasyon daha. Satın alımlarını aç",
   "tombstoneHostRemoved": "Mesaj {{name}} tarafından kaldırıldı",
-  "tombstoneHostRemovedGeneric": "Mesaj ev sahibi tarafından kaldırıldı"
+  "tombstoneHostRemovedGeneric": "Mesaj ev sahibi tarafından kaldırıldı",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "{{phone}} numarasına SMS gönderemedik. Bunun yerine davet bağlantısını paylaş.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Seni Mingla'da \"{{name}}\" planına ekledim. Buradan katıl: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tag a card",
+    "untitled": "Untitled",
+    "experience": "Experience",
+    "noCardsSaved": "Hayır cards saved yet"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Mention someone"
+  },
+  "participantAvatars": {
+    "noParticipants": "Hayır participants",
+    "participant_one": "{{count}} participant",
+    "participant_other": "{{count}} participants"
+  }
 }

@@ -212,8 +212,10 @@ export async function acceptCollaborationInvite(
     .catch(() => {});
 
   // ── Step 4: Activate session if ≥2 accepted ─────────────────────────────
-
-  let boardId: string | null = null;
+  // #4943: Boards are removed, so accepting no longer creates a boards row or
+  // board_collaborators seats. Activation is unchanged: the first accept that
+  // brings the session to two accepted members flips it from pending to active
+  // (guarded on status, so concurrent accepts are idempotent).
 
   const { data: allParticipants, error: participantsError } = await supabase
     .from('session_participants')
@@ -226,98 +228,13 @@ export async function acceptCollaborationInvite(
     );
 
     if (acceptedMembers.length >= 2) {
-      // Check if board already exists (concurrent accept protection)
-      const { data: currentSession } = await supabase
+      const { error: activateError } = await supabase
         .from('collaboration_sessions')
-        .select('board_id, status')
+        .update({ status: 'active', updated_at: new Date().toISOString() })
         .eq('id', sessionId)
-        .single();
-
-      boardId = currentSession?.board_id || null;
-
-      if (currentSession?.board_id) {
-        // Board already created by a concurrent accept — use it
-        boardId = currentSession.board_id;
-      } else {
-        // Create a new board
-        const { data: newBoard, error: boardError } = await supabase
-          .from('boards')
-          .insert({
-            name: sessionName,
-            description: `Collaborative board for ${sessionName}`,
-            created_by: userId,
-            is_public: false,
-          })
-          .select('id')
-          .single();
-
-        if (boardError) {
-          console.error('[collaborationInviteService] Error creating board:', boardError);
-        } else {
-          boardId = newBoard.id;
-
-          // Atomically set board_id only if still NULL (optimistic locking).
-          // If another accept already set board_id, this UPDATE matches 0 rows.
-          const { data: updateResult } = await supabase
-            .from('collaboration_sessions')
-            .update({
-              status: 'active',
-              board_id: boardId,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', sessionId)
-            .is('board_id', null)
-            .select('id');
-
-          if (!updateResult || updateResult.length === 0) {
-            // Another accept won the race — use their board, clean up ours
-            const { data: existing } = await supabase
-              .from('collaboration_sessions')
-              .select('board_id')
-              .eq('id', sessionId)
-              .single();
-
-            if (existing?.board_id && existing.board_id !== boardId) {
-              await supabase.from('boards').delete().eq('id', boardId);
-              boardId = existing.board_id;
-            }
-          }
-        }
-      }
-
-      // If session is still pending and no board was created, just activate it
-      if (!boardId && currentSession?.status === 'pending') {
-        await supabase
-          .from('collaboration_sessions')
-          .update({ status: 'active', updated_at: new Date().toISOString() })
-          .eq('id', sessionId)
-          .eq('status', 'pending');
-      }
-
-      // ── Step 5: Add accepted participants as board collaborators ─────────
-
-      if (boardId) {
-        const { data: sessionDetails } = await supabase
-          .from('collaboration_sessions')
-          .select('created_by')
-          .eq('id', sessionId)
-          .single();
-
-        for (const participant of acceptedMembers) {
-          await supabase
-            .from('board_collaborators')
-            .upsert(
-              {
-                board_id: boardId,
-                user_id: participant.user_id,
-                role:
-                  participant.user_id === sessionDetails?.created_by
-                    ? 'owner'
-                    : 'collaborator',
-              },
-              { onConflict: 'board_id,user_id', ignoreDuplicates: true }
-            );
-        }
+        .eq('status', 'pending');
+      if (activateError) {
+        console.error('[collaborationInviteService] Error activating session:', activateError);
       }
     }
   }
@@ -331,7 +248,9 @@ export async function acceptCollaborationInvite(
     success: true,
     sessionId,
     sessionName,
-    boardId,
+    // [TRANSITIONAL] always null since #4943 removed Boards; the field goes in PR-B
+    // (after the Explorer OTA floor), together with collaboration_sessions.board_id.
+    boardId: null,
     inviteId: resolvedInvite.id,
   };
 }

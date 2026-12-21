@@ -46,16 +46,16 @@
   "shareVideo": "Μοιράσου ένα βίντεο",
   "documentAttach": "Έγγραφο",
   "shareFile": "Μοιράσου ένα αρχείο",
-  "addToBoard": "Πρόσθεσε στον Πίνακα",
+  "addToBoard": "Προσθήκη στην ομάδα",
   "boardParticipants": "{{count}} συμμετέχοντες",
-  "selectBoardsSubtitle": "Επίλεξε πίνακες συνεργασίας για να προσθέσεις τον/την {{name}}:",
+  "selectBoardsSubtitle": "Διάλεξε ομάδες για τον/την {{name}}:",
   "cancel": "Ακύρωση",
-  "addToBoardConfirm": "Πρόσθεσε στον Πίνακα",
-  "noBoardsAvailable": "Κανένας Πίνακας Διαθέσιμος",
-  "noBoardsMessage": "Δημιούργησε πρώτα έναν πίνακα συνεργασίας για να προσθέσεις φίλους",
-  "addedToBoard": "Προστέθηκε στον Πίνακα!",
-  "addedToBoardMessage": "Ο/Η {{name}} προστέθηκε σε {{count}} πίνακα συνεργασίας",
-  "addedToBoardMessagePlural": "Ο/Η {{name}} προστέθηκε σε {{count}} πίνακες συνεργασίας",
+  "addToBoardConfirm": "Προσθήκη στην ομάδα",
+  "noBoardsAvailable": "Καμία ομάδα ακόμη",
+  "noBoardsMessage": "Δημιούργησε πρώτα μια ομαδική συνομιλία για να προσθέσεις φίλους",
+  "addedToBoard": "Προστέθηκε στην ομάδα!",
+  "addedToBoardMessage": "Ο/Η {{name}} προστέθηκε σε {{count}} ομάδα",
+  "addedToBoardMessagePlural": "Ο/Η {{name}} προστέθηκε σε {{count}} ομάδες",
   "friendRemoved": "Φίλος Αφαιρέθηκε",
   "friendRemovedMessage": "Ο/Η {{name}} αφαιρέθηκε από τη λίστα φίλων σου",
   "userBlocked": "Χρήστης Μπλοκαρίστηκε",
@@ -443,5 +443,32 @@
   "brandChatMoreBookingsA11y_one": "Ακόμη {{count}} κράτηση. Άνοιγμα αγορών",
   "brandChatMoreBookingsA11y_other": "Ακόμη {{count}} κρατήσεις. Άνοιγμα αγορών",
   "tombstoneHostRemoved": "Το μήνυμα αφαιρέθηκε από {{name}}",
-  "tombstoneHostRemovedGeneric": "Το μήνυμα αφαιρέθηκε από τον οικοδεσπότη"
+  "tombstoneHostRemovedGeneric": "Το μήνυμα αφαιρέθηκε από τον οικοδεσπότη",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "Δεν μπορέσαμε να στείλουμε SMS στο {{phone}}. Μοιράσου τον σύνδεσμο πρόσκλησης αντί γι' αυτό.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Σε πρόσθεσα στο \"{{name}}\" στο Mingla. Μπες εδώ: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Σημείωσε μια κάρτα",
+    "untitled": "Χωρίς τίτλο",
+    "experience": "Εμπειρία",
+    "noCardsSaved": "Δεν υπάρχουν αποθηκευμένες κάρτες"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Ανέφερε κάποιον"
+  },
+  "participantAvatars": {
+    "noParticipants": "Χωρίς συμμετέχοντες",
+    "participant_one": "{{count}} συμμετέχων",
+    "participant_other": "{{count}} συμμετέχοντες"
+  }
 }

@@ -46,16 +46,16 @@
   "shareVideo": "Distribuie a video",
   "documentAttach": "Document",
   "shareFile": "Distribuie a file",
-  "addToBoard": "Adaugă to Board",
+  "addToBoard": "Adaugă în grup",
   "boardParticipants": "{{count}} participants",
-  "selectBoardsSubtitle": "Select collaboration boards to add {{name}} to:",
+  "selectBoardsSubtitle": "Alege grupurile în care să-l adaugi pe {{name}}:",
   "cancel": "Anulează",
-  "addToBoardConfirm": "Adaugă to Board",
-  "noBoardsAvailable": "Nu Boards Available",
-  "noBoardsMessage": "Create a collaboration board first to add friends",
-  "addedToBoard": "Adaugăed to Board!",
-  "addedToBoardMessage": "{{name}} has been added to {{count}} collaboration board",
-  "addedToBoardMessagePlural": "{{name}} has been added to {{count}} collaboration boards",
+  "addToBoardConfirm": "Adaugă în grup",
+  "noBoardsAvailable": "Încă niciun grup",
+  "noBoardsMessage": "Creează mai întâi un chat de grup pentru a adăuga prieteni",
+  "addedToBoard": "Adăugat în grup!",
+  "addedToBoardMessage": "{{name}} a fost adăugat în {{count}} grup",
+  "addedToBoardMessagePlural": "{{name}} a fost adăugat în {{count}} grupuri",
   "friendRemoved": "Prieten Removed",
   "friendRemovedMessage": "{{name}} has been removed from your friends list",
   "userBlocked": "Utilizator Blocheazăed",
@@ -458,5 +458,32 @@
   "brandChatMoreBookingsA11y_one": "Încă {{count}} rezervare. Deschide achizițiile",
   "brandChatMoreBookingsA11y_other": "Încă {{count}} de rezervări. Deschide achizițiile",
   "tombstoneHostRemoved": "Mesaj eliminat de {{name}}",
-  "tombstoneHostRemovedGeneric": "Mesaj eliminat de gazdă"
+  "tombstoneHostRemovedGeneric": "Mesaj eliminat de gazdă",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "Nu am putut trimite SMS la {{phone}}. Distribuie în schimb linkul de invitație.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Te-am adăugat la „{{name}}” pe Mingla. Intră aici: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tag a card",
+    "untitled": "Untitled",
+    "experience": "Experience",
+    "noCardsSaved": "Nu cards saved yet"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Mention someone"
+  },
+  "participantAvatars": {
+    "noParticipants": "Nu participants",
+    "participant_one": "{{count}} participant",
+    "participant_other": "{{count}} participants"
+  }
 }

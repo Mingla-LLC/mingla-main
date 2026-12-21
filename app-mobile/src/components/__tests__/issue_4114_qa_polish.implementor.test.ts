@@ -103,16 +103,10 @@ Deno.test("P3d BlockUserModal and the chat's group settings are dark, on tokens"
   assert(hexes.length === 1 && hexes[0].toLowerCase() === '"#ef4444"', `only the Block button keeps a literal: ${hexes}`);
   const chat = strip(await read("components/MessageInterface.tsx"));
   // #4435: the chat's session-group settings are GroupInfoSheet now (dark);
-  // BoardSettingsDropdown keeps its dark theme for any dark caller.
   assert(!/<BoardSettingsDropdown/.test(chat) && /<GroupInfoSheet[\s\S]{0,1600}session=\{sessionGroupInfo\}/.test(chat), "chat opens group info");
   assert(/theme="dark"/.test(strip(await read("components/chat/GroupInfoSheet.tsx"))), "group info is dark");
-  const settings = strip(await read("components/board/BoardSettingsDropdown.tsx"));
-  assert(/const st = dark \? darkStyles : styles;/.test(settings) && /theme=\{dark \? "dark" : "light"\}/.test(settings), "sheet follows the theme");
-  assert(/theme=\{dark \? DARK_PHONE_THEME : undefined\}/.test(settings) && /theme=\{theme\}/.test(settings), "phone field and friend list follow");
-  const dark = settings.slice(settings.indexOf("const DARK_PALETTE"), settings.indexOf("const DARK_PHONE_THEME"));
-  assert(!/"#/.test(dark), "the dark palette is all chat tokens");
-  const comp = settings.slice(settings.indexOf("export const BoardSettingsDropdown"), settings.indexOf("interface SettingsPalette"));
-  assert(!/styles\./.test(comp.replace(/darkStyles/g, "")), "no light-only style left in the component");
+  // TEST-MOD-APPROVED #4943: BoardSettingsDropdown (dead Boards UI, no live caller) is deleted;
+  // the chat's group settings are GroupInfoSheet, asserted dark above.
 });
 
 Deno.test("P3e the header avatar stack leaves you out", async () => {

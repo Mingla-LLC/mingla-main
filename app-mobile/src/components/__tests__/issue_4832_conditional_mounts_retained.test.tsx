@@ -103,7 +103,7 @@ type Renderer = import("react-test-renderer").ReactTestRenderer;
 type Discussion = { savedCardId: string; cardTitle: string };
 
 const ID = "sheet:session-card-discussion:test";
-/** SessionViewModal's CardDiscussionModal mount, with the real BaseBottomSheet underneath. */
+/** A retained BaseBottomSheet mount (the pattern SessionViewModal used before #4943 deleted it). */
 function RetainedHost({ selected }: { selected: Discussion | null }): React.ReactElement | null {
   const { value: retained } = useRetainedWhilePresented(selected, ID) as { value: Discussion | null };
   return retained
@@ -202,9 +202,7 @@ describe("#4832 conditional native mounts stay mounted until their window has go
 
   it("source: every fixed host mounts from a retained or latched value, and each surface forwards the id its host reads", () => {
     const read = (rel: string): string => fs.readFileSync(path.join(__dirname, "../../..", rel), "utf8");
-    const session = read("src/components/SessionViewModal.tsx");
-    expect(session).toMatch(/\{retainedDiscussionCard && \(\s*<CardDiscussionModal\s+visible=\{!!selectedCardForDiscussion\}\s+surfaceId=\{discussionSurfaceId\}/);
-    expect(session).toMatch(/\{retainedModalTarget && \(\s*<ExpandedCardModal\s+visible=\{isExpandedModalVisible && modalTarget !== null\}\s+surfaceId=\{cardSurfaceId\}/);
+    // [TEST-MOD-APPROVED #4943] SessionViewModal and CardDiscussionModal (dead Boards UI) are deleted.
     const calendar = read("src/components/activity/CalendarTab.tsx");
     expect(calendar).toMatch(/\{retainedRescheduleEntry && \(\s*<ProposeDateTimeModal\s+visible=\{showProposeDateTimeModal && entryToReschedule !== null\}\s+surfaceId=\{rescheduleSurfaceId\}/);
     expect(calendar).toMatch(/\{retainedModalTarget && \(\s*<ExpandedCardModal\s+visible=\{isExpandedModalVisible && modalTarget !== null\}\s+surfaceId=\{cardSurfaceId\}/);
@@ -234,7 +232,6 @@ describe("#4832 conditional native mounts stay mounted until their window has go
     expect(read("src/components/profile/ViewFriendProfileScreen.tsx")).not.toMatch(/\{showCustomHolidayModal && \(/);
     expect(read("src/components/ExpandedCardModal.tsx")).not.toMatch(/\{isNightOut && nightOut && \(\s*<InAppBrowserModal/);
     // The surfaces forward the id the host reads.
-    expect(read("src/components/board/CardDiscussionModal.tsx")).toMatch(/wrapInRNModal\s+surfaceId=\{surfaceId\}/);
     expect(read("src/components/activity/ProposeDateTimeModal.tsx")).toMatch(/wrapInRNModal\s+surfaceId=\{surfaceId\}/);
     expect(read("src/components/CustomPaywallScreen.tsx")).toMatch(/<NativeModalLifecycleAdapter\s+visible=\{isVisible\}\s+surfaceId=\{surfaceId\}/);
   });
