@@ -14,7 +14,9 @@
 //   W-6  after a timeout, a tap for a different list starts a new export
 //   W-7  a file that cannot be opened keeps its job
 //   W-8  the ready toast names anyone left out of the file
-//   W-9  three failed status asks say so, and Export works again
+//   W-9  failed status asks keep the job (let go after two failed taps)
+//   W-11 a request that never answers frees Export; the same id is repeated
+//   W-12 a failed request repeats its id; another list gets a new one
 //   W-10 another screen opened on top stops the wait; the job is kept
 //
 // Fails on revert: restore the 15-ask loop and W-1 never opens the file;
@@ -116,10 +118,11 @@ jest.mock("../../../../../src/store/scanStore", () => ({
   useScanStore: (sel: (s: { entries: unknown[] }) => unknown) => sel({ entries: mockScanEntries }),
 }));
 jest.mock("../../../../../src/utils/guestCsvExport", () => ({ exportGuestsCsv: jest.fn() }));
+let mockRequestIds = 0;
 const mockGetExport = jest.fn<(jobId: string) => Promise<Record<string, unknown>>>();
 const mockRequestExport = jest.fn<(input: unknown) => Promise<Record<string, unknown>>>();
 jest.mock("../../../../../src/services/guestRosterService", () => ({
-  createGuestRosterRequestId: () => "request-1",
+  createGuestRosterRequestId: () => { mockRequestIds += 1; return `request-${mockRequestIds}`; },
   getGuestRosterExport: (jobId: string) => mockGetExport(jobId),
   requestGuestRosterExport: (input: unknown) => mockRequestExport(input),
 }));
@@ -208,6 +211,7 @@ beforeEach(() => {
   mockLegacy = [];
   mockRank = 40;
   mockEvent.event_type = "event";
+  mockRequestIds = 0;
   mockGetExport.mockReset();
   mockRequestExport.mockReset();
   mockRequestExport.mockResolvedValue({ jobId: "job-1" });
@@ -346,20 +350,86 @@ describe("issue #3281 — the guests page waits for the export file", () => {
     await act(async () => r.unmount());
   });
 
-  test("W-9 three status asks in a row that fail say so, and Export works again", async () => {
+  test("W-9 status asks that fail keep the job: the next tap checks the same job, with no second export", async () => {
     mockGetExport.mockRejectedValue(new Error("network"));
     const r = await mount(<GuestsRoute />);
     await tapExport(r);
     await advance(10_000);
     expect(mockGetExport).toHaveBeenCalledTimes(3);
-    expect(toastText(r)).toBe("Couldn't prepare the export. Tap Export to try again.");
+    expect(toastText(r)).toBe("Couldn't check the export. Tap Export to try again.");
+    readyAfter(0);
+    await tapExport(r);
+    await advance(1_000);
+    expect(mockRequestExport).toHaveBeenCalledTimes(1);
+    expect(mockGetExport).toHaveBeenLastCalledWith("job-1");
+    expect(openURL).toHaveBeenCalledTimes(1);
+    expect(toastText(r)).toBe("Guest export ready.");
+    await act(async () => r.unmount());
+  });
+
+  test("W-9b a job the server can no longer be asked about is let go after two failed taps", async () => {
+    mockGetExport.mockRejectedValue(new Error("gone"));
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(10_000);
+    await tapExport(r);
+    await advance(10_000);
+    expect(mockRequestExport).toHaveBeenCalledTimes(1);
+    expect(toastText(r)).toBe("Couldn't check the export. Tap Export to try again.");
+    // Third tap: a new export, with a new request id.
     mockRequestExport.mockResolvedValue({ jobId: "job-2" });
     readyAfter(0);
     await tapExport(r);
     await advance(1_000);
+    expect(mockRequestExport).toHaveBeenCalledTimes(2);
+    expect((mockRequestExport.mock.calls[1][0] as { clientRequestId: string }).clientRequestId).toBe("request-2");
+    expect(mockGetExport).toHaveBeenLastCalledWith("job-2");
     expect(openURL).toHaveBeenCalledTimes(1);
     await act(async () => r.unmount());
   });
+
+  test("W-11 a request for a new export that never answers frees Export after 15 s, and the next tap repeats the same request", async () => {
+    mockRequestExport.mockImplementationOnce(() => new Promise<Record<string, unknown>>(() => undefined));
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(14_000);
+    // Still asking: a second tap is told to wait and sends nothing.
+    await tapExport(r);
+    expect(mockRequestExport).toHaveBeenCalledTimes(1);
+    await advance(1_500);
+    expect(toastText(r)).toBe("Couldn't prepare the export. Tap Export to try again.");
+    expect(mockGetExport).not.toHaveBeenCalled();
+    readyAfter(0);
+    await tapExport(r);
+    await advance(1_000);
+    expect(mockRequestExport).toHaveBeenCalledTimes(2);
+    const ids = mockRequestExport.mock.calls.map((c) => (c[0] as { clientRequestId: string }).clientRequestId);
+    expect(ids).toEqual(["request-1", "request-1"]);
+    expect(openURL).toHaveBeenCalledTimes(1);
+    await act(async () => r.unmount());
+  });
+
+  test("W-12 a request that fails outright is repeated with the same id; a tap for another list gets a new id", async () => {
+    mockRequestExport.mockRejectedValueOnce(new Error("offline"));
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(500);
+    expect(toastText(r)).toBe("Couldn't prepare the export. Tap Export to try again.");
+    mockRequestExport.mockRejectedValueOnce(new Error("offline"));
+    await tapExport(r);
+    await advance(500);
+    const roster = r.root.findAll((n) => n.type === "RosterProbe")[0];
+    readyAfter(0);
+    await act(async () => {
+      (roster.props.onExport as (input: unknown) => void)({ ...EXPORT_INPUT, sort: "recent_first" });
+    });
+    await advance(1_000);
+    const ids = mockRequestExport.mock.calls.map((c) => (c[0] as { clientRequestId: string }).clientRequestId);
+    expect(ids).toEqual(["request-1", "request-1", "request-2"]);
+    expect(openURL).toHaveBeenCalledTimes(1);
+    await act(async () => r.unmount());
+  });
+
   test("W-10 opening another screen on top stops the wait; coming back cannot revive it, and the next tap opens the same job", async () => {
     readyAfter(40_000);
     const r = await mount(<GuestsRoute />);

@@ -105,8 +105,10 @@ import { inviteGuestsDisabledFor } from "../../../../src/utils/guestRosterPills"
 import { GuestDayChips } from "../../../../src/components/guests/GuestDayChips";
 import { guestRosterExportReadyMessage, legacyReAddText } from "../../../../src/utils/guestRosterPills";
 import {
+  GUEST_ROSTER_EXPORT_REQUEST_TIMEOUT_MS,
   GUEST_ROSTER_EXPORT_STILL_WAITING_MESSAGE,
   waitForGuestRosterExport,
+  withGuestRosterExportTimeout,
 } from "../../../../src/utils/guestRosterExportWait";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
@@ -399,6 +401,8 @@ export default function EventGuestsListRoute(): React.ReactElement {
   });
   const pendingRosterExportJob = useRef<string | null>(null);
   const pendingRosterExportKey = useRef<string | null>(null);
+  const pendingRosterExportRequestId = useRef<string | null>(null);
+  const rosterExportStatusFailures = useRef(0);
   // issue #3281 — a waiting export belongs to one visit to this page. The
   // number moves on when the host goes to another screen (this page stays
   // mounted under it) or closes the page, and a wait started before then
@@ -630,25 +634,43 @@ export default function EventGuestsListRoute(): React.ReactElement {
     rosterExportWaiting.current = true;
     const visit = rosterExportVisit.current;
     const left = (): boolean => rosterExportVisit.current !== visit;
+    let waiting = false;
     try {
       // A job left waiting is resumed only for the same list: after a change
       // of filter, search, sort or day the host is asking for a different file.
       const exportKey = JSON.stringify([input.filter, input.search.trim(), input.sort, input.dayId]);
-      if (pendingRosterExportKey.current !== exportKey) pendingRosterExportJob.current = null;
+      if (pendingRosterExportKey.current !== exportKey) {
+        pendingRosterExportJob.current = null;
+        pendingRosterExportRequestId.current = null;
+        rosterExportStatusFailures.current = 0;
+      }
       pendingRosterExportKey.current = exportKey;
-      const requested = pendingRosterExportJob.current === null
-        ? await requestGuestRosterExport({
-          eventId,
-          filter: input.filter,
-          search: input.search,
-          sort: input.sort,
-          dayId: input.dayId,
-          clientRequestId: createGuestRosterRequestId(),
-        })
+      // The request id is kept until the server answers, so a request that
+      // was lost or timed out is asked again with the same id and can never
+      // become a second export (the server returns the same job for it).
+      if (pendingRosterExportJob.current === null && pendingRosterExportRequestId.current === null) {
+        pendingRosterExportRequestId.current = createGuestRosterRequestId();
+      }
+      const clientRequestId = pendingRosterExportRequestId.current;
+      const requested = pendingRosterExportJob.current === null && clientRequestId !== null
+        ? await withGuestRosterExportTimeout(
+          () => requestGuestRosterExport({
+            eventId,
+            filter: input.filter,
+            search: input.search,
+            sort: input.sort,
+            dayId: input.dayId,
+            clientRequestId,
+          }),
+          GUEST_ROSTER_EXPORT_REQUEST_TIMEOUT_MS,
+          "guest_roster_export_request_timeout",
+        )
         : null;
       const jobId = pendingRosterExportJob.current ?? (typeof requested?.jobId === "string" ? requested.jobId : null);
       if (jobId === null) throw new Error("guest_roster_export_job_missing");
       pendingRosterExportJob.current = jobId;
+      pendingRosterExportRequestId.current = null;
+      waiting = true;
       showToast("Preparing the audited guest export…");
       // issue #3281 — wait past the worker's one-minute tick, and stop when
       // the host leaves this page.
@@ -658,8 +680,14 @@ export default function EventGuestsListRoute(): React.ReactElement {
         isCancelled: left,
         onStillWaiting: () => showToast(GUEST_ROSTER_EXPORT_STILL_WAITING_MESSAGE),
       });
+      rosterExportStatusFailures.current = 0;
       if (result.kind === "cancelled") return;
-      if (result.kind === "failed") throw new Error("guest_roster_export_failed");
+      if (result.kind === "failed") {
+        // The job is over for good: the next tap starts a new export.
+        pendingRosterExportJob.current = null;
+        showToast("Couldn't prepare the export. Tap Export to try again.");
+        return;
+      }
       if (result.kind === "ready") {
         try {
           await Linking.openURL(result.signedUrl);
@@ -677,7 +705,22 @@ export default function EventGuestsListRoute(): React.ReactElement {
       showToast("The export is still being prepared. Tap Export again shortly to check it.");
     } catch {
       if (left()) return;
-      pendingRosterExportJob.current = null;
+      if (waiting) {
+        // The job exists and may still be queued or ready; only the asking
+        // failed. Keep it, so the next tap checks the same job instead of
+        // starting a second audited export. If asking fails on two taps in
+        // a row the job is let go, so a job the server no longer knows can
+        // never block Export for good.
+        rosterExportStatusFailures.current += 1;
+        if (rosterExportStatusFailures.current >= 2) {
+          rosterExportStatusFailures.current = 0;
+          pendingRosterExportJob.current = null;
+        }
+        showToast("Couldn't check the export. Tap Export to try again.");
+        return;
+      }
+      // The request for a new export failed or went unanswered: its id is
+      // kept (above), so the next tap repeats the same request.
       showToast("Couldn't prepare the export. Tap Export to try again.");
     } finally {
       rosterExportWaiting.current = false;
