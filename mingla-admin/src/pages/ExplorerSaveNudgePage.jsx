@@ -12,7 +12,7 @@ import { LoadError } from "../components/ui/LoadError";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useServerRead } from "../hooks/useServerRead";
 import {
-  COUNT_COLUMNS, FIELDS, PAGE_COPY, changeTestAccount, charCount, checkDraft, copyGroups, countRows, draftFor, isDirty, pageActions,
+  COUNT_COLUMNS, FIELDS, PAGE_COPY, changeField, changeTestAccount, charCount, checkDraft, copyGroups, countRows, draftFor, isDirty, pageActions,
   savedWords, submitDraft, testAccounts, warnings,
 } from "../lib/explorerSaveNudgeModel";
 import {
@@ -76,7 +76,7 @@ export function CopyForm({ groupName, step, onSave, initialDraft }) {
           "aria-label": `${groupName}, ${step.label}: ${f.label}`,
           helper: `${n} of ${f.max}`,
           error: n > f.max ? `${n} of ${f.max}: too long` : undefined,
-          onChange: (e) => { setDraft((d) => ({ ...d, [f.key]: e.target.value })); setStatus({ kind: "idle", words: "" }); },
+          onChange: (e) => { setDraft((d) => changeField(d, f.key, e.target.value)); setStatus({ kind: "idle", words: "" }); },
         };
         return f.multiline
           ? <Textarea key={f.key} {...props} className="!font-sans" rows={f.key === "emailBody" ? 6 : 2} />

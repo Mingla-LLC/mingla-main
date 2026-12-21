@@ -4,8 +4,10 @@
 // tested without a network.
 import type { EmailInput, InboxInput, NudgeDeps, NudgeRow, PushInput, PushResult } from "./nudge.ts";
 
-/** How long the inbox call and the email call may take before they are given up on. */
-export const CALL_TIMEOUT_MS = 8_000;
+/** How long the inbox call and the email call may each take before they are given up on. */
+export const CALL_TIMEOUT_MS = 4_000;
+/** sendPush's own limit (_shared/push-utils.ts aborts its request after 5 seconds). */
+export const PUSH_TIMEOUT_MS = 5_000;
 
 export interface WiringInput {
   supabaseUrl: string;
@@ -33,10 +35,13 @@ export interface WiringInput {
   sha256Hex(input: string): Promise<string>;
   now?: () => Date;
   log?: (message: string) => void;
+  /** The limit on the inbox and email calls; CALL_TIMEOUT_MS unless a test shortens it. */
+  callTimeoutMs?: number;
 }
 
 export function buildDeps(w: WiringInput): NudgeDeps {
   const now = w.now ?? (() => new Date());
+  const callTimeoutMs = w.callTimeoutMs ?? CALL_TIMEOUT_MS;
   return {
     isServiceBearer(request) {
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
@@ -74,7 +79,7 @@ export function buildDeps(w: WiringInput): NudgeDeps {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${w.serviceKey}` },
           body: JSON.stringify({ ...input, skipPush: true }),
-          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+          signal: AbortSignal.timeout(callTimeoutMs),
         });
         if (!res.ok) return { ok: false, notificationId: null };
         const body = await res.json().catch(() => null) as { success?: boolean; notificationId?: unknown } | null;
@@ -133,7 +138,7 @@ export function buildDeps(w: WiringInput): NudgeDeps {
               "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             },
           }),
-          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+          signal: AbortSignal.timeout(callTimeoutMs),
         });
         if (!res.ok) return { ok: false, error: `provider_${res.status}`, status: res.status };
         return { ok: true };

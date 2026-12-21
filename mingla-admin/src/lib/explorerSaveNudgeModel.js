@@ -34,7 +34,7 @@ export const PAGE_COPY = {
   testEmpty: "No test accounts.",
   notes: [
     "Sent between 09:00 and 19:00 where the person is. A message due later goes out the next morning.",
-    "Email is used only when push is switched off in the app, or the phone has no push subscription.",
+    "Email is used only when push is switched off in the app, the phone has no push subscription, or Mingla does not know where the person is.",
     "A save, an \"I'm going\", a ticket or a booking stops both messages.",
     "The second message goes out even if the first could not be sent, so it should not refer to the first.",
     "Staff and test accounts are left out unless they are listed as test accounts.",
@@ -55,6 +55,11 @@ export function draftFor(copyRow) {
     for (const f of FIELDS) d[f.key] = typeof copyRow[f.key] === "string" ? copyRow[f.key] : "";
   }
   return d;
+}
+
+/** The boxes after typing `value` into one of them; the other three are untouched. */
+export function changeField(draft, key, value) {
+  return { ...draftFor(draft), [key]: String(value ?? "") };
 }
 
 export function isDirty(draft, copyRow) {

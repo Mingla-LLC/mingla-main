@@ -46,6 +46,9 @@ export const counts = (p) => r(<CountsTable {...p} />);
 export const form = (p) => r(<CopyForm onSave={() => {}} {...p} />);
 export const tests = (p) => r(<TestAccounts onSet={() => {}} {...p} />);
 export const view = (p) => r(<NudgeView onSaveCopy={() => {}} onSetTestAccount={() => {}} {...p} />);
+// NudgeView has no state of its own, so its element tree can be read: which form gets which handler.
+export const tree = (p) => NudgeView(p);
+export const kinds = { CopyForm, TestAccounts };
 `, {
     name: "issue4912-save-nudge",
     stubs: {
@@ -353,6 +356,46 @@ describe("#4912 SN-7 what Save, Add and Remove do", () => {
     assert.deepEqual(await M.changeTestAccount("x@y.z", true, async () => { throw new Error("no_account"); }, words),
       { kind: "error", words: "WORDS:no_account" });
   });
+  it("typing in a box changes that box and no other", () => {
+    for (const f of M.FIELDS) {
+      const next = M.changeField(full, f.key, "typed");
+      assert.equal(next[f.key], "typed");
+      for (const g of M.FIELDS) if (g.key !== f.key) assert.equal(next[g.key], full[g.key], `${f.key} left ${g.key} alone`);
+    }
+    assert.deepEqual(M.changeField(null, "pushBody", "x"), { pushTitle: "", pushBody: "x", emailSubject: "", emailBody: "" });
+  });
+  it("every form on the page reaches the right writer with its own city and message", async () => {
+    const log = [];
+    const el = h.tree({
+      state: ready(),
+      onSaveCopy: async (...a) => { log.push(["copy", ...a]); },
+      onSetTestAccount: async (...a) => { log.push(["test", ...a]); },
+    });
+    const found = [];
+    const walk = (node) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== "object") return;
+      if (node.type === h.kinds.CopyForm || node.type === h.kinds.TestAccounts) found.push(node);
+      walk(node.props?.children);
+    };
+    walk(el);
+    const forms = found.filter((n) => n.type === h.kinds.CopyForm);
+    const tests = found.filter((n) => n.type === h.kinds.TestAccounts);
+    assert.equal(forms.length, 8, "two messages for everyone else and for each of three cities");
+    assert.equal(tests.length, 1);
+    const typed = { pushTitle: "t", pushBody: "b", emailSubject: "s", emailBody: "m" };
+    for (const f of forms) await f.props.onSave(typed);
+    assert.deepEqual(log.map((l) => l.slice(0, 3)), [
+      ["copy", null, 24], ["copy", null, 72], ["copy", "c1", 24], ["copy", "c1", 72],
+      ["copy", "c2", 24], ["copy", "c2", 72], ["copy", "c3", 24], ["copy", "c3", 72],
+    ]);
+    assert.ok(log.every((l) => l[3] === typed), "the boxes as typed");
+    assert.deepEqual(forms.map((f) => [f.props.groupName, f.props.step.step]).slice(2, 4), [["Lagos", 24], ["Lagos", 72]]);
+    log.length = 0;
+    await tests[0].props.onSet("a@b.co", false);
+    assert.deepEqual(log, [["test", "a@b.co", false]]);
+    assert.equal(tests[0].props.data, DATA);
+  });
   it("each write goes to its own city and message, then the page is read again; a refusal does not re-read", async () => {
     const log = [];
     const a = M.pageActions({
@@ -362,16 +405,20 @@ describe("#4912 SN-7 what Save, Add and Remove do", () => {
     });
     await a.onSaveCopy("c1", 72, full);
     await a.onSetTestAccount("a@b.co", true);
-    assert.deepEqual(log, [["copy", "c1", 72, full], ["retry"], ["test", "a@b.co", true], ["retry"]]);
+    await a.onSetTestAccount("a@b.co", false);
+    assert.deepEqual(log, [["copy", "c1", 72, full], ["retry"], ["test", "a@b.co", true], ["retry"], ["test", "a@b.co", false], ["retry"]]);
     const bad = M.pageActions({ saveCopy: async () => { throw new Error("x"); }, setTestAccount: async () => { throw new Error("y"); }, retry: () => { log.push(["retry"]); } });
     await assert.rejects(bad.onSaveCopy(null, 24, full));
     await assert.rejects(bad.onSetTestAccount("a@b.co", false));
-    assert.equal(log.length, 4, "nothing was re-read after a refusal");
+    assert.equal(log.length, 6, "nothing was re-read after a refusal");
   });
   it("the page is wired to those: one read, the real service calls, each form its own city and message", () => {
     const s = readSrc("pages/ExplorerSaveNudgePage.jsx");
     assert.match(s, /const load = useCallback\(\(\) => fetchExplorerSaveNudge\(\), \[\]\);/);
     assert.match(s, /pageActions\(\{ saveCopy: saveExplorerSaveNudgeCopy, setTestAccount: setExplorerSaveNudgeTestAccount, retry \}\)/);
+    assert.match(s, /<NudgeView state=\{state\} onSaveCopy=\{actions\.onSaveCopy\} onSetTestAccount=\{actions\.onSetTestAccount\} \/>/);
+    assert.match(s, /setDraft\(\(d\) => changeField\(d, f\.key, e\.target\.value\)\)/);
+    assert.match(s, /setStatus\(result\);/);
     assert.match(s, /setStatus\(await submitDraft\(draft, onSave, explorerSaveNudgeErrorWords\)\);/);
     assert.match(s, /await changeTestAccount\(address, on, onSet, explorerSaveNudgeErrorWords\)/);
     assert.match(s, /onSave=\{\(draft\) => onSaveCopy\(g\.cityId, s\.step, draft\)\}/);

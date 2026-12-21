@@ -16,7 +16,7 @@ import {
   unsubscribeCampaignId,
   unsubscribeExp,
 } from "./nudge.ts";
-import { buildDeps, CALL_TIMEOUT_MS, type WiringInput } from "./wiring.ts";
+import { buildDeps, CALL_TIMEOUT_MS, PUSH_TIMEOUT_MS, type WiringInput } from "./wiring.ts";
 import { sendPush } from "../_shared/push-utils.ts";
 import {
   PLATFORM_UNSUB_CAMPAIGN_RE,
@@ -358,22 +358,23 @@ Deno.test("D-14: a retried email is byte-identical, and a key the provider alrea
 });
 
 Deno.test("D-15: an email the provider did not take is never recorded as sent: retried, or failed when it can never succeed", async () => {
-  for (const [error, status] of [["provider_500", 500], ["provider_429", 429], ["provider_408", 408], [
-    "provider_unavailable",
-    undefined,
-  ]] as const) {
+  // 401 and 403 are a refused key or a blocked sender: ours to fix, so the person is tried again.
+  for (const [error, status] of [["provider_500", 500], ["provider_429", 429], ["provider_408", 408], ["provider_401", 401], [
+    "provider_403",
+    403,
+  ], ["provider_404", 404], ["provider_unavailable", undefined]] as const) {
     const h = harness({ sendEmail: () => Promise.resolve({ ok: false as const, error, status }) });
     assertEquals(await processRow(row({ pushAllowed: false }), h.deps), { kind: "retried", trouble: true });
     assertEquals(h.calls.marks, [[USER, 24, "retry", null, `email_${error}`]]);
   }
-  for (const status of [400, 401, 403, 404, 422]) {
+  for (const status of [400, 422]) {
     const h = harness({ sendEmail: () => Promise.resolve({ ok: false as const, error: `provider_${status}`, status }) });
     assertEquals(await processRow(row({ pushAllowed: false }), h.deps), { kind: "failed", trouble: true });
     assertEquals(h.calls.marks, [[USER, 24, "failed", null, `email_provider_${status}`]]);
     assert(h.calls.logs.some((l) => l.includes(`email_refused provider_${status}`)));
   }
-  assertEquals([399, 400, 408, 409, 429, 499, 500, undefined].map(emailRefusedForGood),
-    [false, true, false, false, false, true, false, false]);
+  assertEquals([399, 400, 401, 403, 408, 409, 422, 429, 500, undefined].map(emailRefusedForGood),
+    [false, true, false, false, false, false, true, false, false, false]);
 });
 
 Deno.test("D-20: before an email is tried the row is barred from push, so a lost answer cannot become email plus push", async () => {
@@ -455,7 +456,7 @@ Deno.test("D-17: one person failing does not stop the rest; the run stops at its
   h = harness({
     now: () => new Date(t),
     sendPush: () => {
-      t += 10_000;
+      t += 8_000;
       return Promise.resolve({ accepted: true as const });
     },
   }, people);
@@ -466,10 +467,14 @@ Deno.test("D-17: one person failing does not stop the rest; the run stops at its
     ["user-c", 24, "retry", null, "run_budget"],
     ["user-d", 24, "retry", null, "run_budget"],
   ]);
-  // The job must answer inside pg_net's 30 seconds: the budget plus one slow person's calls.
-  assertEquals(RUN_BUDGET_MS, 20_000);
+  // The job must answer inside pg_net's 30 seconds: the budget, then the slowest path for the
+  // last person started (the inbox call, a push that finds no subscription, then the email).
+  assertEquals(RUN_BUDGET_MS, 15_000);
   assertEquals(BATCH_LIMIT, 25);
-  assert(RUN_BUDGET_MS + CALL_TIMEOUT_MS < 30_000);
+  assertEquals(CALL_TIMEOUT_MS, 4_000);
+  assert(RUN_BUDGET_MS + CALL_TIMEOUT_MS + PUSH_TIMEOUT_MS + CALL_TIMEOUT_MS < 30_000);
+  const pushUtils = await Deno.readTextFile(new URL("../_shared/push-utils.ts", import.meta.url));
+  assertStringIncludes(pushUtils, "controller.abort(), 5000", "sendPush still gives up after 5 seconds");
 });
 
 Deno.test("D-21: a run where things failed and nobody was reached answers 502; rules alone never do", async () => {
@@ -711,4 +716,171 @@ Deno.test("W-8: a whole run through the real wiring: one push, recorded, with th
   assertEquals((w.pushes[0].data as Record<string, unknown>).notificationId, "n-1");
   assertEquals(w.flagged.length, 1);
   assertEquals((await runNudge(bearer("Bearer nope"), wiring().deps)).status, 401);
+});
+
+Deno.test("D-22: the second message goes through every leg as step 72, never as the first", async () => {
+  const second = (over: Partial<NudgeRow> = {}) => row({ step: 72, ...over });
+  const steps = (h: ReturnType<typeof harness>) => h.calls.marks.map((m) => m[1]);
+  // Push accepted.
+  let seen: number[] = [];
+  let h = harness({ stillDue: (_u, step) => { seen.push(step); return Promise.resolve(true); } });
+  assertEquals((await processRow(second(), h.deps)).kind, "push");
+  assertEquals(seen, [72], "the re-check asks about the second message");
+  assertEquals(h.calls.marks, [[USER, 72, "sent", "push", null]]);
+  assertEquals(h.calls.inbox[0].idempotencyKey, `explorer_save_nudge:72:${USER}`);
+  assertEquals((h.calls.inbox[0].data as Record<string, unknown>).step, 72);
+  assertEquals((h.calls.pushes[0].data as Record<string, unknown>).step, 72);
+  assertEquals(h.calls.pushes[0].idempotencyKey, await pushIdempotencyKey(second(), sha256Hex));
+  // Email.
+  const signed: string[] = [];
+  h = harness({ signUnsubscribe: (_e, campaignId, exp) => { signed.push(`${campaignId}|${exp}`); return Promise.resolve("tok"); } });
+  assertEquals((await processRow(second({ pushAllowed: false }), h.deps)).kind, "email");
+  assertEquals(h.calls.emailOnly, [[USER, 72]]);
+  assertEquals(signed, [`form:explorer-save-nudge-72|${unsubscribeExp(second())}`]);
+  assertEquals((h.calls.emails[0] as Record<string, string>).idempotencyKey, `explorer-save-nudge-72-${USER}`);
+  assertEquals(h.calls.marks, [[USER, 72, "sent", "email", null]]);
+  // Every other ending records step 72.
+  const endings: Array<[Partial<NudgeDeps>, Partial<NudgeRow>, string]> = [
+    [{ stillDue: () => Promise.resolve(false) }, {}, "retry"],
+    [{}, { pushAllowed: false, emailAllowed: false }, "skipped"],
+    [{ writeInbox: () => Promise.resolve({ ok: false, notificationId: null }) }, {}, "retry"],
+    [{ sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_request_invalid" }) }, {}, "failed"],
+    [{ sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_outcome_unknown" }) }, {}, "retry"],
+    [{ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_422", status: 422 }) }, { pushAllowed: false }, "failed"],
+    [{ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_500", status: 500 }) }, { pushAllowed: false }, "retry"],
+    [{ sendEmail: () => Promise.resolve({ ok: false as const, error: "provider_409", status: 409 }) }, { pushAllowed: false }, "sent"],
+  ];
+  for (const [deps, over, state] of endings) {
+    h = harness(deps);
+    await processRow(second(over), h.deps);
+    assertEquals(steps(h), [72], state);
+    assertEquals(h.calls.marks[0][2], state);
+  }
+  // Out of time.
+  let t = Date.parse("2026-12-21T12:00:00Z");
+  h = harness({ now: () => new Date(t), sendPush: () => { t += RUN_BUDGET_MS; return Promise.resolve({ accepted: true as const }); } },
+    [second({ userId: "a" }), second({ userId: "b" })]);
+  await runNudge(post(), h.deps);
+  assertEquals(h.calls.marks, [["a", 72, "sent", "push", null], ["b", 72, "retry", null, "run_budget"]]);
+});
+
+Deno.test("D-23: a run that reached someone is a 200 whatever else failed; a 502 says ok false", async () => {
+  // Reached by email only, with trouble elsewhere.
+  const h = harness({
+    sendEmail: (i) => Promise.resolve(i.to === "bad@x.co" ? { ok: false as const, error: "provider_500", status: 500 } : { ok: true as const }),
+  }, [row({ userId: "a", pushAllowed: false }), row({ userId: "b", pushAllowed: false, email: "bad@x.co" })]);
+  const res = await runNudge(post(), h.deps);
+  assertEquals(res.status, 200);
+  assertEquals(await res.json(), { ok: true, claimed: 2, push: 0, email: 1, skipped: 0, retried: 1, failed: 0 });
+  const bad = await runNudge(post(), harness({ writeInbox: () => Promise.resolve({ ok: false, notificationId: null }) }).deps);
+  assertEquals(bad.status, 502);
+  assertEquals(await bad.json(), { ok: false, claimed: 1, push: 0, email: 0, skipped: 0, retried: 1, failed: 0 });
+});
+
+Deno.test("D-24: the email carries Mingla's address, the support address and a preheader from the copy", () => {
+  const built = buildNudgeEmail(row(), "tok");
+  assertStringIncludes(built.html, "700 Corporate Center Dr, Raleigh, NC 27607, USA");
+  assertStringIncludes(built.html, "support@usemingla.com");
+  assertStringIncludes(built.html, "Hi there.");
+  assertEquals(built.html.split("Hi there.").length - 1, 2, "once as the hidden preheader, once in the body");
+});
+
+Deno.test("W-9: the inbox call and the email call give up at their time limit", async () => {
+  const hang = ((_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("timed out", "TimeoutError")));
+    })) as unknown as typeof fetch;
+  const w = wiring({ fetchImpl: hang, callTimeoutMs: 30 });
+  const started = Date.now();
+  assertEquals(
+    await w.deps.writeInbox({ userId: USER, type: "t", title: "t", body: "b", deepLink: "d", data: {}, idempotencyKey: "k" }),
+    { ok: false, notificationId: null },
+  );
+  assertEquals(
+    await w.deps.sendEmail({
+      to: "a@b.co", from: NUDGE_FROM, replyTo: "r@b.co", subject: "s", html: "h", text: "t",
+      unsubscribeUrl: "u", oneClickUrl: "o", idempotencyKey: "k",
+    }),
+    { ok: false, error: "provider_unavailable" },
+  );
+  assert(Date.now() - started < 2_000, "both gave up at the limit instead of waiting");
+});
+
+Deno.test("W-10: the real handler: its database calls, the push, the inbox flag and the unsubscribe token", async () => {
+  const names = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY", "ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY",
+    "UNSUBSCRIBE_TOKEN_SECRET", "LOCAL_RESEND_API_URL", "MINGLA_SEND_ALLOWLIST"];
+  const before = names.map((n) => [n, Deno.env.get(n)] as const);
+  Deno.env.set("SUPABASE_URL", "https://proj4912.supabase.co");
+  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+  Deno.env.set("RESEND_API_KEY", "resend-key");
+  Deno.env.set("ONESIGNAL_APP_ID", "49120000-0000-4000-8000-00000000aaaa");
+  Deno.env.set("ONESIGNAL_REST_API_KEY", "os-key");
+  Deno.env.set("UNSUBSCRIBE_TOKEN_SECRET", "issue-4912-test-secret-0123456789abcdef0123456789");
+  Deno.env.delete("LOCAL_RESEND_API_URL");
+  Deno.env.delete("MINGLA_SEND_ALLOWLIST");
+  const realFetch = globalThis.fetch;
+  const seen: Array<{ url: string; method: string; body: unknown }> = [];
+  let due: NudgeRow[] = [];
+  globalThis.fetch = (async (input: Request | URL | string, init?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(String(input), init);
+    const text = await req.clone().text();
+    const body = text ? JSON.parse(text) : null;
+    seen.push({ url: req.url, method: req.method, body });
+    if (req.url.endsWith("/rest/v1/rpc/explorer_save_nudge_claim_due")) return Response.json(due);
+    if (req.url.includes("/rest/v1/rpc/")) return Response.json(true);
+    if (req.url.endsWith("/functions/v1/notify-dispatch")) return Response.json({ success: true, notificationId: "49120000-0000-4000-8000-0000000000f1" });
+    if (req.url.includes("onesignal.com")) return Response.json({ id: "49120000-0000-4000-8000-00000000bbbb" });
+    if (req.url.includes("/rest/v1/notifications")) return new Response(null, { status: 204 });
+    if (req.url.includes("api.resend.com")) return Response.json({ id: "re_1" });
+    return new Response("unexpected", { status: 500 });
+  }) as typeof fetch;
+  try {
+    const { handler } = await import("./index.ts");
+    const call = () => handler(new Request("https://x.test/", { method: "POST", headers: { Authorization: "Bearer service-key" } }));
+    const rpc = (name: string) => seen.find((s) => s.url.endsWith(`/rest/v1/rpc/${name}`));
+
+    // The push leg.
+    due = [row()];
+    let res = await call();
+    assertEquals(await res.json(), { ok: true, claimed: 1, push: 1, email: 0, skipped: 0, retried: 0, failed: 0 });
+    assertEquals(rpc("explorer_save_nudge_claim_due")?.body, { p_limit: 25 });
+    assertEquals(rpc("explorer_save_nudge_still_due")?.body, { p_user: USER, p_step: 24 });
+    assertEquals(rpc("explorer_save_nudge_mark")?.body, { p_user: USER, p_step: 24, p_state: "sent", p_channel: "push", p_reason: null });
+    const push = seen.find((s) => s.url.includes("onesignal.com"))?.body as Record<string, unknown>;
+    assertEquals(push.app_id, "49120000-0000-4000-8000-00000000aaaa");
+    assertEquals(push.include_aliases, { external_id: [USER] });
+    assertEquals(push.idempotency_key, await pushIdempotencyKey(row(), sha256Hex));
+    const flag = seen.find((s) => s.url.includes("/rest/v1/notifications"));
+    assertEquals(flag?.method, "PATCH");
+    assertEquals(new URL(flag?.url ?? "").searchParams.get("id"), "eq.49120000-0000-4000-8000-0000000000f1");
+    assertEquals((flag?.body as Record<string, unknown>).push_sent, true);
+    const inbox = seen.find((s) => s.url.endsWith("/functions/v1/notify-dispatch"))?.body as Record<string, unknown>;
+    assertEquals(inbox.skipPush, true);
+    assertEquals(inbox.userId, USER);
+
+    // The email leg.
+    seen.length = 0;
+    due = [row({ pushAllowed: false })];
+    res = await call();
+    assertEquals(await res.json(), { ok: true, claimed: 1, push: 0, email: 1, skipped: 0, retried: 0, failed: 0 });
+    assertEquals(rpc("explorer_save_nudge_email_only")?.body, { p_user: USER, p_step: 24 });
+    assert(!seen.some((s) => s.url.includes("onesignal.com")), "no push when push is not allowed");
+    const email = seen.find((s) => s.url.includes("api.resend.com"));
+    assertEquals(email?.url, "https://api.resend.com/emails");
+    const mail = email?.body as Record<string, unknown>;
+    assertEquals(mail.to, ["ada@harmattan-guest.ng"]);
+    const oneClick = String((mail.headers as Record<string, string>)["List-Unsubscribe"]).slice(1, -1);
+    const payload = await verifyUnsubscribeToken(new URL(oneClick).searchParams.get("token") ?? "", { nowSeconds: unsubscribeExp(row()) - 1 });
+    assertEquals(payload.recipient_email, "ada@harmattan-guest.ng", "the token is for the person written to");
+    assertEquals(payload.brand_id, null);
+    assertEquals(payload.campaign_id, "form:explorer-save-nudge-24");
+
+    // Anyone else is refused before the database is touched.
+    seen.length = 0;
+    assertEquals((await handler(new Request("https://x.test/", { method: "POST", headers: { Authorization: "Bearer nope" } }))).status, 401);
+    assertEquals(seen.length, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+    for (const [n, v] of before) v === undefined ? Deno.env.delete(n) : Deno.env.set(n, v);
+  }
 });

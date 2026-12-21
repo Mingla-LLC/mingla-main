@@ -13,8 +13,9 @@
 //      Before the email is tried the row is barred from push for good. So one step never
 //      produces two messages, whichever way a send's outcome is lost;
 //   4. neither possible: closed as skipped (no_channel).
-// A run stops starting work after 20 seconds and hands the rest back for the next run, so the
-// job answers inside pg_net's 30 second limit. A run in which people were claimed, nobody was
+// A run stops starting work after 15 seconds and hands the rest back for the next run. With the
+// time limits on each call (wiring.ts) the last person started still finishes inside pg_net's
+// 30 second limit. A run in which people were claimed, nobody was
 // reached and something failed answers 502, so the scheduled-job health read shows it.
 
 import { escapeHtml } from "../_shared/email/escape.ts";
@@ -99,7 +100,7 @@ export interface EmailInput {
 export const NUDGE_TYPE = "explorer_save_nudge";
 export const NUDGE_DEEP_LINK = "mingla://home";
 export const BATCH_LIMIT = 25;
-export const RUN_BUDGET_MS = 20_000;
+export const RUN_BUDGET_MS = 15_000;
 // Mingla's own marketing email goes from the campaigns domain (#4419, as admin-send-email).
 export const NUDGE_FROM = "Mingla <hello@campaigns.usemingla.com>";
 export const NUDGE_REPLY_TO = "noreply@usemingla.com";
@@ -192,9 +193,13 @@ export interface NudgeCounts {
   failed: number;
 }
 
-/** An email answer that will be the same however often it is tried (a bad address, a refused key). */
+/**
+ * An email answer that is about this message or this address, so trying again cannot help.
+ * A refused key or a blocked sender (401, 403) is not one: that is ours to fix, and the
+ * person should still get the email once it is.
+ */
 export function emailRefusedForGood(status: number | undefined): boolean {
-  return status !== undefined && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
+  return status === 400 || status === 422;
 }
 
 function json(body: unknown, status = 200): Response {

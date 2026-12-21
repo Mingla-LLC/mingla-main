@@ -30,7 +30,9 @@
 --     valid, else from the longitude of the person's point (15 degrees an
 --     hour), else from America/New_York (the push sender's own default).
 --     Longitude gives sun time, which can run two hours behind the clock, so
---     the window ends at 19:00 to stay clear of 22:00 everywhere;
+--     the window ends at 19:00 to stay clear of 22:00 everywhere. With
+--     neither a zone nor a point the hour is a guess, so that person is never
+--     pushed: they get the email, which does not ring a phone at night;
 --   * nothing saved: no saved_card row, no board save they completed, no
 --     first commitment (person_journey.activated_at), and no earlier save that
 --     was later removed (user_activity 'saved_card', engagement_metrics
@@ -44,8 +46,9 @@
 --   window closes it becomes failed (window_passed); when the person saves it
 --   becomes skipped (saved). A finished row (sent, skipped, failed) never
 --   changes again. One step never produces two messages: after a push whose
---   outcome is unknown the row is barred from email (no_email), and once an
---   email is about to be tried the row is barred from push (no_push).
+--   outcome is unknown, or a run that was cut short before it recorded what
+--   it did, the row is barred from email (no_email); and once an email is
+--   about to be tried the row is barred from push (no_push).
 --   The people closest to the end of their window are claimed first.
 --
 -- Apply this after the pull request is merged, so the sender is deployed
@@ -181,6 +184,20 @@ COMMENT ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, dou
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, double precision) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, double precision) TO service_role;
 
+-- Is that hour more than a guess? True with a zone name or a usable longitude.
+CREATE OR REPLACE FUNCTION public.explorer_save_nudge_hour_known(p_timezone text, p_lng double precision)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT COALESCE(p_timezone ~ '^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$', false)
+      OR COALESCE(p_lng BETWEEN -180 AND 180, false);
+$fn$;
+COMMENT ON FUNCTION public.explorer_save_nudge_hour_known(text, double precision) IS
+  'Issue #4912: false when a person has neither a time zone nor a point, so explorer_save_nudge_local_hour could only assume New York. Such a person is emailed, never pushed.';
+REVOKE ALL ON FUNCTION public.explorer_save_nudge_hour_known(text, double precision) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_hour_known(text, double precision) TO service_role;
+
 --------------------------------------------------------------------------------
 -- 5. Claim who is due now. The sender calls this once per run.
 --------------------------------------------------------------------------------
@@ -271,7 +288,11 @@ BEGIN
     SELECT w.user_id, w.step, 'claimed', w.city_id, 1, v_now FROM worded w
     ON CONFLICT (user_id, step) DO UPDATE
       SET state = 'claimed', attempts = s.attempts + 1, claimed_at = v_now,
-          city_id = EXCLUDED.city_id, reason = NULL, channel = NULL, finished_at = NULL
+          city_id = EXCLUDED.city_id, reason = NULL, channel = NULL, finished_at = NULL,
+          -- A row still "claimed" was cut short: the run may have pushed and
+          -- not lived to record it. Unless it was already email only, it may
+          -- not email now.
+          no_email = s.no_email OR (s.state = 'claimed' AND NOT s.no_push)
       WHERE s.state IN ('claimed', 'retry') AND s.claimed_at < v_now - interval '30 minutes'
     RETURNING s.user_id, s.step, s.attempts, s.no_email, s.no_push
   )
@@ -284,6 +305,7 @@ BEGIN
            'email', w.email,
            'pushAllowed',
              NOT c.no_push
+             AND public.explorer_save_nudge_hour_known(w.timezone, w.lng)
              AND NOT EXISTS (SELECT 1 FROM public.notification_preferences np
                           WHERE np.user_id = w.user_id AND np.push_enabled IS FALSE)
              AND public.can_send(w.user_id, 'marketing', 'push', NULL),

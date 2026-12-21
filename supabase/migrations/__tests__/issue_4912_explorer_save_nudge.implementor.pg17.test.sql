@@ -52,7 +52,7 @@
 --   N-15  Admin: staff only (42501 for a non-staff person, revoked staff and
 --         anon); copy validation, save, update, clear; counts cover 30 days;
 --         test accounts by email, at most 20
---   N-16  the hourly job and its registry row
+--   N-16  the job and its registry row
 --   N-17  deleting an account removes its records; deleting a city removes
 --         its copy and blanks the record's city
 --
@@ -110,7 +110,7 @@ END $$;
 
 BEGIN;
 
--- The claimer's own lock, so an hourly job that fires now waits for this transaction.
+-- The claimer's own lock, so a job that fires now waits for this transaction.
 SELECT pg_advisory_xact_lock(hashtext('issue_4912_explorer_save_nudge'));
 LOCK TABLE public.explorer_save_nudge_sends IN SHARE ROW EXCLUSIVE MODE;
 
@@ -128,12 +128,12 @@ BEGIN
 END $$;
 
 -- Claims, keeping every claimed row for the assertions that follow.
-CREATE TEMP TABLE n4912_claims (run integer, doc jsonb) ON COMMIT DROP;
+CREATE TEMP TABLE n4912_claims (run integer, pos bigint, doc jsonb) ON COMMIT DROP;
 CREATE FUNCTION pg_temp.claim(p_run integer, p_limit integer DEFAULT 100) RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE v jsonb; n integer;
 BEGIN
   v := public.explorer_save_nudge_claim_due(p_limit);
-  INSERT INTO n4912_claims SELECT p_run, e FROM jsonb_array_elements(v) e;
+  INSERT INTO n4912_claims SELECT p_run, o, e FROM jsonb_array_elements(v) WITH ORDINALITY AS x(e, o);
   GET DIAGNOSTICS n = ROW_COUNT;
   RETURN n;
 END $$;
@@ -168,7 +168,7 @@ BEGIN
             WHERE p.pronamespace = 'public'::regnamespace
               AND p.proname IN ('explorer_save_nudge_claim_due', 'explorer_save_nudge_mark',
                                 'explorer_save_nudge_still_due', 'explorer_save_nudge_has_saved',
-                                'explorer_save_nudge_email_only') LOOP
+                                'explorer_save_nudge_email_only') LOOP  -- (hour_known and local_hour are plain helpers)
     PERFORM pg_temp.ok(r.prosecdef AND r.proconfig::text LIKE '%search_path=public, pg_temp%',
       'N-1 ' || r.proname || ' is SECURITY DEFINER with a pinned search_path');
     PERFORM pg_temp.ok(NOT has_function_privilege('anon', r.oid, 'EXECUTE')
@@ -286,6 +286,9 @@ BEGIN
   PERFORM pg_temp.person('zonewins', '30 hours', NULL, true, 12);
   INSERT INTO public.user_map_settings(user_id, approximate_lat, approximate_lng)
   VALUES (pg_temp.u('zonewins'), 1.0, pg_temp.lng_at(2));
+  -- Neither zone nor point: the hour is a guess (New York).
+  PERFORM pg_temp.person('noclock', '30 hours');
+  UPDATE public.profiles SET timezone = NULL WHERE id = pg_temp.u('noclock');
   -- Which point decides. City: the zone is set, so only the point's city is in question.
   PERFORM pg_temp.person('pt_a', '30 hours');   -- GPS off: the chosen point, not the last location
   INSERT INTO public.preferences(profile_id, use_gps_location, custom_lat, custom_lng) VALUES (pg_temp.u('pt_a'), false, -59.5, 10.5);
@@ -404,6 +407,12 @@ BEGIN
     'N-14 then by time left: the second message with 16 hours left before a first message with 24');
   UPDATE n4912_claims SET run = 5 WHERE run = 51;
   PERFORM pg_temp.claim(6);
+  -- The claim hands people over in the order they should be worked: least time left first.
+  PERFORM pg_temp.ok((SELECT count(*) > 20 AND bool_and(pos = want) FROM (
+      SELECT c.pos, row_number() OVER (ORDER BY (c.doc ->> 'signedUpAt')::timestamptz
+               + make_interval(hours => (c.doc ->> 'step')::integer + 24), (c.doc ->> 'userId')::uuid) AS want
+        FROM n4912_claims c WHERE c.run = 6) o),
+    'N-14 the claim lists people least time left first');
   -- From here "claimed" means in any of runs 4 to 6.
   UPDATE n4912_claims SET run = 6 WHERE run IN (4, 5);
 
@@ -450,6 +459,13 @@ BEGIN
   PERFORM pg_temp.ok(pg_temp.got(6, 'lngday') IS NOT NULL, 'N-8 no zone: daytime by longitude is in');
   PERFORM pg_temp.ok(pg_temp.got(6, 'lngnight') IS NULL, 'N-8 an invalid zone: night by longitude is out');
   PERFORM pg_temp.ok(pg_temp.got(6, 'zonewins') IS NOT NULL, 'N-8 a valid zone beats the longitude');
+  PERFORM pg_temp.eq(pg_temp.got(6, 'noclock') IS NOT NULL,
+    public.explorer_save_nudge_local_hour(now(), NULL, NULL) BETWEEN 9 AND 18,
+    'N-8 no zone and no point: claimed only in New York''s daytime');
+  PERFORM pg_temp.ok(pg_temp.got(6, 'noclock') IS NULL OR
+    (NOT (pg_temp.got(6, 'noclock') ->> 'pushAllowed')::boolean AND (pg_temp.got(6, 'noclock') ->> 'emailAllowed')::boolean),
+    'N-8 and then by email only: nobody is pushed at a guessed hour');
+  PERFORM pg_temp.eq((pg_temp.got(6, 'lngday') ->> 'pushAllowed')::boolean, true, 'N-8 a point with no zone is enough to push');
   PERFORM pg_temp.eq(pg_temp.got(6, 'pt_a') ->> 'cityId', pg_temp.u('ca')::text, 'N-8 GPS off: the chosen point is the city');
   PERFORM pg_temp.ok(pg_temp.got(6, 'pt_b') -> 'cityId' = 'null'::jsonb, 'N-8 GPS on: the last location is the city, not the chosen point');
   PERFORM pg_temp.eq(pg_temp.got(6, 'pt_c') ->> 'cityId', pg_temp.u('ca')::text, 'N-8 GPS on with no last location: the chosen point');
@@ -568,7 +584,12 @@ BEGIN
   PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('e200'), 24), 'N-11 nor is a person with no record');
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('pt_c'), 24, 'retry', NULL, 'email_provider_unavailable');
   UPDATE public.explorer_save_nudge_sends SET claimed_at = now() - interval '31 minutes' WHERE user_id = pg_temp.u('pt_c');
-  -- N-7 finished rows, however old: sent (ord), skipped (s_seen, below), failed (c_notlive).
+  -- N-7 finished rows, however old: sent (ord, who also saves; p_mktfalse, who does not),
+  -- skipped (s_seen, below), failed (c_notlive).
+  PERFORM public.explorer_save_nudge_mark(pg_temp.u('p_mktfalse'), 24, 'sent', 'push', NULL);
+  -- A row handed back is not "claimed": it cannot be barred or sent until it is claimed again.
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_two'), 24), 'N-11 a row handed back for retry is not barred from push');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_still_due(pg_temp.u('p_two'), 24), 'N-13 a row handed back for retry is not due until it is claimed again');
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('c_notlive'), 24, 'failed', NULL, 'push_provider_request_invalid');
   -- N-12 a row handed back whose owner then saves.
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('p_chip'), 24, 'retry', NULL, 'push_provider_rate_limited');
@@ -586,7 +607,7 @@ BEGIN
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('e72'), 72, 'retry', NULL, 'email_provider_500');
 
   UPDATE public.explorer_save_nudge_sends SET claimed_at = now() - interval '2 hours'
-   WHERE user_id IN (pg_temp.u('ord'), pg_temp.u('s_seen'), pg_temp.u('c_notlive'));
+   WHERE user_id IN (pg_temp.u('ord'), pg_temp.u('s_seen'), pg_temp.u('c_notlive'), pg_temp.u('p_mktfalse'));
   -- ord also saves after being sent the first message.
   INSERT INTO public.saved_card(profile_id, experience_id, card_data) VALUES (pg_temp.u('ord'), 'n4912-ord', '{}');
 
@@ -598,6 +619,9 @@ BEGIN
   PERFORM pg_temp.eq((pg_temp.got(8, 'pt_c') ->> 'emailAllowed')::boolean, true, 'N-11 but may email again');
   PERFORM pg_temp.ok((pg_temp.sends('ord', 24)).state = 'sent' AND (pg_temp.sends('ord', 24)).channel = 'push',
     'N-7 a sent row two hours old is not claimed again, and stays sent after the person saves');
+  PERFORM pg_temp.ok(pg_temp.got(8, 'p_mktfalse') IS NULL AND (pg_temp.sends('p_mktfalse', 24)).state = 'sent'
+      AND (pg_temp.sends('p_mktfalse', 24)).attempts = 1,
+    'N-7 a person sent a message two hours ago, with nothing saved and the window still open, is not claimed again');
   PERFORM pg_temp.ok((pg_temp.sends('s_seen', 24)).state = 'skipped' AND (pg_temp.sends('s_seen', 24)).reason = 'no_channel',
     'N-7 a skipped row two hours old is not claimed again');
   PERFORM pg_temp.ok((pg_temp.sends('c_notlive', 24)).state = 'failed' AND (pg_temp.sends('c_notlive', 24)).reason = 'push_provider_request_invalid',
@@ -611,12 +635,21 @@ BEGIN
   PERFORM pg_temp.eq((pg_temp.got(8, 'h9') ->> 'emailAllowed')::boolean, false, 'N-11 after an unknown push outcome the row may not email');
   PERFORM pg_temp.eq((pg_temp.got(8, 'h9') ->> 'pushAllowed')::boolean, true, 'N-11 but may push again');
   PERFORM pg_temp.ok(pg_temp.got(8, 'lngday') IS NOT NULL AND pg_temp.got(8, 'h18') IS NULL, 'N-11 31 minutes abandoned is taken, 29 is not');
+  PERFORM pg_temp.eq((pg_temp.got(8, 'lngday') ->> 'emailAllowed')::boolean, false,
+    'N-11 an abandoned claim may have pushed without recording it, so it may not email');
+  PERFORM pg_temp.eq((pg_temp.got(8, 'lngday') ->> 'pushAllowed')::boolean, true, 'N-11 but may push again (the push key makes that safe)');
+  PERFORM pg_temp.eq((pg_temp.got(8, 'e24') ->> 'emailAllowed')::boolean, true, 'N-11 a row handed back with a known answer is not barred');
   -- The email bar outlives another retry for another reason.
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('h9'), 24, 'retry', NULL, 'push_provider_rate_limited');
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('pt_c'), 24, 'retry', NULL, 'email_provider_500');
   UPDATE public.explorer_save_nudge_sends SET claimed_at = now() - interval '31 minutes'
    WHERE user_id IN (pg_temp.u('h9'), pg_temp.u('pt_c'));
-  PERFORM pg_temp.eq(pg_temp.claim(81), 2, 'N-11 both are taken a third time');
+  -- An abandoned claim that was already email only keeps its email (its key makes a resend safe).
+  PERFORM public.explorer_save_nudge_email_only(pg_temp.u('pt_d'), 24);
+  UPDATE public.explorer_save_nudge_sends SET claimed_at = now() - interval '31 minutes' WHERE user_id = pg_temp.u('pt_d');
+  PERFORM pg_temp.eq(pg_temp.claim(81), 3, 'N-11 all three are taken again');
+  PERFORM pg_temp.ok((pg_temp.got(81, 'pt_d') ->> 'emailAllowed')::boolean AND NOT (pg_temp.got(81, 'pt_d') ->> 'pushAllowed')::boolean,
+    'N-11 an abandoned email-only claim may email again and may not push');
   PERFORM pg_temp.eq((pg_temp.got(81, 'h9') ->> 'emailAllowed')::boolean, false, 'N-11 the email bar is for good');
   PERFORM pg_temp.eq((pg_temp.got(81, 'pt_c') ->> 'pushAllowed')::boolean, false, 'N-11 the push bar is for good');
   PERFORM pg_temp.eq((pg_temp.got(81, 'h9') ->> 'attempts')::integer, 3, 'N-11 every real attempt is counted');
@@ -692,6 +725,10 @@ BEGIN
     'N-8 a half-hour zone: 03:45 UTC is 09:15 in Kolkata');
   PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-01-01 20:30:00+00', NULL, 3.4), 20,
     'N-8 Lagos by longitude: 20:30 UTC is 20:44');
+  PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-01-01 15:30:00+00', 'America/Argentina/Buenos_Aires', 100), 12,
+    'N-8 a three-part zone name is a zone: 15:30 UTC is 12:30 in Buenos Aires');
+  PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-01-01 12:00:00+00', 'UTC', 3.4), 12,
+    'N-8 a name with no area (UTC) says nothing about where a person is: the longitude decides');
   PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-01-01 12:00:00+00', '', 3.4), 12,
     'N-8 an empty zone falls to the longitude (Lagos 12:13), not to New York (07:00)');
   PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-01-01 12:00:00+00', 'Nowhere/Land', 3.4), 12,
@@ -700,6 +737,10 @@ BEGIN
     'N-8 and text that is not a zone name at all');
   PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-07-10 20:20:00+00', 'Europe/Madrid', -3.7), 22,
     'N-8 a real zone is the clock on the wall (Madrid 22:20), not the sun (20:05)');
+  PERFORM pg_temp.ok(public.explorer_save_nudge_hour_known('Africa/Lagos', NULL) AND public.explorer_save_nudge_hour_known(NULL, 3.4)
+    AND public.explorer_save_nudge_hour_known('', -180) AND NOT public.explorer_save_nudge_hour_known(NULL, NULL)
+    AND NOT public.explorer_save_nudge_hour_known('', NULL) AND NOT public.explorer_save_nudge_hour_known('UTC', 999),
+    'N-8 the hour is known with a zone name or a usable longitude, and not otherwise');
   PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-07-10 18:20:00+00', NULL, -3.7), 18,
     'N-8 by longitude the latest send hour (18:xx sun time) is 20:20 on Madrid''s clock: before 22:00');
   PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-01-01 12:00:00+00', NULL, 180), 0,
@@ -828,8 +869,8 @@ BEGIN
     WHERE c ->> 'step' = '72' AND c ->> 'state' = 'sent' AND c ->> 'channel' = 'email'), 1,
     'N-15 the counts cover the last 30 days and no more');
   PERFORM pg_temp.eq((SELECT (c ->> 'n')::integer FROM jsonb_array_elements(j -> 'counts') c
-    WHERE c ->> 'step' = '24' AND c ->> 'state' = 'sent' AND c ->> 'channel' = 'push'), 3,
-    'N-15 the counts are by step, state and channel (ord, the test account and h18 were sent the first message by push)');
+    WHERE c ->> 'step' = '24' AND c ->> 'state' = 'sent' AND c ->> 'channel' = 'push'), 4,
+    'N-15 the counts are by step, state and channel (ord, p_mktfalse, the test account and h18 were sent the first message by push)');
   PERFORM pg_temp.eq((SELECT (c ->> 'n')::integer FROM jsonb_array_elements(j -> 'counts') c
     WHERE c ->> 'step' = '24' AND c ->> 'state' = 'sent' AND c ->> 'channel' = 'email'), 1,
     'N-15 push and email are counted apart');
@@ -882,7 +923,7 @@ DECLARE c text; s text;
 BEGIN
   SELECT j.command, j.schedule INTO c, s FROM cron.job j WHERE j.jobname = 'issue_4912_explorer_save_nudge';
   PERFORM pg_temp.eq(s, '*/10 * * * *', 'N-16 the job runs every 10 minutes');
-  PERFORM pg_temp.ok(c LIKE '%/functions/v1/explorer-save-nudge%' AND c LIKE '%name = ''supabase_url''%'
+  PERFORM pg_temp.ok(c LIKE '%SELECT net.http_post(%' AND c LIKE '%|| ''/functions/v1/explorer-save-nudge'',%' AND c LIKE '%name = ''supabase_url''%'
     AND c LIKE '%name = ''service_role_key''%' AND c LIKE '%timeout_milliseconds := 30000%',
     'N-16 it calls the sender with the Vault names and a 30 second limit');
   PERFORM pg_temp.ok((SELECT r.schedule = '*/10 * * * *' AND r.active AND r.class = 'C' AND NOT r.money
@@ -899,6 +940,8 @@ BEGIN
     'N-17 deleting a city keeps the record and blanks its city');
   PERFORM pg_temp.eq((SELECT count(*) FROM public.explorer_save_nudge_copy WHERE city_id = pg_temp.u('ca')), 0::bigint,
     'N-17 deleting a city removes its copy');
+  PERFORM pg_temp.ok((SELECT count(*) = 1 AND bool_and(k.push_title = 'again') FROM public.explorer_save_nudge_copy k),
+    'N-17 and it does not become the copy for everyone else: only the one saved for them is left');
   PERFORM pg_temp.ok((SELECT confdeltype = 'c' FROM pg_constraint
      WHERE conrelid = 'public.explorer_save_nudge_sends'::regclass AND contype = 'f' AND confrelid = 'auth.users'::regclass),
     'N-17 a record is deleted with its account');
