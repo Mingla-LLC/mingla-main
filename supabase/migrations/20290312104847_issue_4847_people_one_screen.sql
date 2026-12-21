@@ -35,7 +35,8 @@
 --      bank_connected, brand_id and search stay single). New keys: who (explorer, host, both, signing_up, lead,
 --      buyer, contact, internal; staff and test stay out unless 'internal' is ticked), via, upload (list ids) and card
 --      ('<pipeline>:<stage>' or 'none'). admin_people_row_fails(row, filter) answers every key; the old scalar
---      admin_people_row_fails_p also reads an array value, so Email's play counts agree.
+--      admin_people_row_fails_p also reads an array value, and admin_audience_row_extra_fails (#4959's play counts)
+--      also tests who / via / upload / card, so a view saved from People counts the same in Email's picker.
 --   5. admin_people_page(filters, sort, dir, page, size): ONE call for the People screen: the page of rows, the total,
 --      how many can receive, every filter option with its count, the counts of the built-in views and of saved views
 --      (plays saved from People), and when the rows were last refreshed. admin_people_filter / _facets /
@@ -1673,6 +1674,41 @@ AS $$
     NULL, NULL, NULL, NULL)::public.admin_people_fp)
 $$;
 REVOKE ALL ON FUNCTION public.admin_people_row_fails_p(public.admin_people_journey_row, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text) FROM PUBLIC, anon, authenticated;
+
+-- #4959's play counts (admin_audience_match_counts) test the scalar predicate plus this one: the 20290302004959 body,
+-- plus the new People keys, so a view saved from People counts the same in Email's picker as it sends.
+CREATE OR REPLACE FUNCTION public.admin_audience_row_extra_fails(r public.admin_people_journey_row, f jsonb,
+                                                      p_upcoming_users uuid[], p_upcoming_emails text[])
+RETURNS boolean
+LANGUAGE sql STABLE
+AS $$
+  SELECT
+    (CASE public.admin_people_fv(f, 'signed_up')
+       WHEN 'yes' THEN NOT (r.user_id IS NOT NULL AND COALESCE(r.app_status IN ('explorer', 'host', 'both'), false))
+       WHEN 'no'  THEN (r.user_id IS NOT NULL AND COALESCE(r.app_status IN ('explorer', 'host', 'both'), false))
+       ELSE false END)
+    OR (CASE WHEN public.admin_people_fv(f, 'stopped_at') IS NULL THEN false
+             WHEN public.admin_people_fv(f, 'stopped_at') = 'none'
+               THEN NOT (r.explorer_stage IS NOT DISTINCT FROM 'signing_up' AND r.explorer_stopped_step_key IS NULL)
+             ELSE NOT (r.explorer_stage IS NOT DISTINCT FROM 'signing_up'
+                       AND r.explorer_stopped_step_key IS NOT DISTINCT FROM public.admin_people_fv(f, 'stopped_at')) END)
+    OR (CASE public.admin_people_fv(f, 'upcoming_ticket')
+       WHEN 'yes' THEN NOT ((r.user_id IS NOT NULL AND r.user_id = ANY (p_upcoming_users))
+                            OR (r.email IS NOT NULL AND lower(btrim(r.email)) = ANY (p_upcoming_emails)))
+       WHEN 'no'  THEN ((r.user_id IS NOT NULL AND r.user_id = ANY (p_upcoming_users))
+                        OR (r.email IS NOT NULL AND lower(btrim(r.email)) = ANY (p_upcoming_emails)))
+       ELSE false END)
+    OR (CASE WHEN public.admin_people_fv(f, 'language') IS NULL THEN false
+             ELSE lower(btrim(COALESCE(r.preferred_language, ''))) IS DISTINCT FROM public.admin_people_fv(f, 'language') END)
+    OR (CASE public.admin_people_fv(f, 'beta')
+       WHEN 'yes' THEN NOT COALESCE(r.is_beta_tester, false)
+       WHEN 'no'  THEN COALESCE(r.is_beta_tester, false)
+       ELSE false END)
+    -- #4847: the People keys the scalar predicate cannot carry (who, via, upload, card).
+    OR ((public.admin_people_row_fails(r, f) & (16384 | 32768 | 65536 | 131072)) <> 0)
+$$;
+REVOKE ALL ON FUNCTION public.admin_audience_row_extra_fails(public.admin_people_journey_row, jsonb, uuid[], text[])
+  FROM PUBLIC, anon, authenticated;
 
 --------------------------------------------------------------------------------
 -- 5. People reads: the list, counts and options from the same rows and predicate.

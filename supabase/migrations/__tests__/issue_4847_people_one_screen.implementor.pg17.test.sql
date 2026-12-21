@@ -12,6 +12,8 @@
 --         every built-in view count equal admin_people_filter_counts for the same filter.
 --   P-05  Multi-value filters: who [lead, buyer] is the sum of each; staff and test are left out unless 'internal' is
 --         ticked; a bad who / via / card value is refused; the old scalar predicate reads a JSON array.
+--   P-05b A view saved from People as a play counts the same in Email's play counts (admin_audience_match_counts) as
+--         in People.
 --   P-06  The cache: after a refresh a read-only transaction reads the cache and its rows equal the live rows; a
 --         transaction that wrote anything sees its own new lead at once.
 --   P-07  Export: an admin who is not the owner is refused (42501); the owner gets every matching row and an audit row.
@@ -51,6 +53,21 @@ BEGIN
 EXCEPTION WHEN others THEN RETURN SQLSTATE;
 END
 $f$;
+
+-- ─── Remove anything an earlier, stopped run left behind ───
+BEGIN;
+SET LOCAL session_replication_role = replica;
+DELETE FROM public.lead_events WHERE lead_id IN (SELECT id FROM public.leads WHERE email_key LIKE '%p4847%');
+DELETE FROM public.leads WHERE email_key LIKE '%p4847%';
+DELETE FROM public.marketing_email_events WHERE svix_id = 'p4847-bounce-1';
+DELETE FROM public.crm_record_identifiers WHERE record_id IN ('48470000-0000-4000-a000-000000000020', '48470000-0000-4000-a000-000000000021');
+DELETE FROM public.crm_records WHERE id IN ('48470000-0000-4000-a000-000000000020', '48470000-0000-4000-a000-000000000021');
+DELETE FROM public.admin_audience_list_members WHERE list_id = '48470000-0000-4000-a000-000000000010';
+DELETE FROM public.admin_audience_lists WHERE id = '48470000-0000-4000-a000-000000000010';
+DELETE FROM public.profiles WHERE id IN ('48470000-0000-4000-a000-000000000001', '48470000-0000-4000-a000-000000000002', '48470000-0000-4000-a000-000000000003');
+DELETE FROM public.admin_users WHERE email IN ('p4847-admin@mingla-fixture.org', 'p4847-owner@mingla-fixture.org');
+DELETE FROM auth.users WHERE id IN ('48470000-0000-4000-a000-000000000001', '48470000-0000-4000-a000-000000000002', '48470000-0000-4000-a000-000000000003');
+COMMIT;
 
 -- ─── Fixtures (committed: the cache path needs a read-only transaction after a refresh; removed at the end) ───
 BEGIN;
@@ -255,6 +272,26 @@ BEGIN
     'P-05 the scalar predicate Email''s play counts use reads a JSON array value');
 END
 $p$;
+ROLLBACK;
+
+-- ─── P-05b: a saved view counts the same in Email ───
+BEGIN;
+DO $m$
+DECLARE
+  v_f constant jsonb := '{"who":["lead","buyer"],"via":["upload","form"],"emails_ok":["no"]}'::jsonb;
+  v_people bigint;
+  v_email bigint;
+BEGIN
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  v_people := (public.admin_people_filter_counts(jsonb_build_object('n', v_f)) ->> 'n')::bigint;
+  v_email := (public.admin_audience_match_counts(jsonb_build_object('n',
+               jsonb_build_object('lists', '[]'::jsonb, 'exclude_lists', '[]'::jsonb, 'rules', jsonb_build_array(v_f))))
+               -> 'n' ->> 'matched')::bigint;
+  PERFORM pg_temp.p4847_assert(v_people > 0 AND v_people = v_email,
+    'P-05b a multi-value view saved as a play counts ' || v_people || ' in People and ' || v_email || ' in Email');
+END
+$m$;
 ROLLBACK;
 
 -- ─── P-06: the cache ───
