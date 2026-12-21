@@ -769,6 +769,33 @@
       "status": "live"
     },
     {
+      "jobname": "issue_4912_explorer_report_snapshot_30",
+      "schedule": "40 12 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290310004912_issue_4912_city_event_report.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4912_explorer_report_snapshot_7",
+      "schedule": "35 12 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290310004912_issue_4912_city_event_report.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4912_explorer_report_snapshot_90",
+      "schedule": "45 12 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290310004912_issue_4912_city_event_report.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_4943_crm_board_changes_compact",
       "schedule": "17 * * * *",
       "active": true,
