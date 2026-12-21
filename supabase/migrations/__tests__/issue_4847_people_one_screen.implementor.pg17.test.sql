@@ -17,11 +17,14 @@
 --   P-06  The cache: after a refresh a read-only transaction reads the cache and its rows equal the live rows; a
 --         transaction that wrote anything sees its own new lead at once.
 --   P-07  Export: an admin who is not the owner is refused (42501); the owner gets every matching row and an audit row.
+--   P-09  A list's new lead, added after the last refresh, is in the list send resolved right after
+--         admin_audience_list_finish (which refreshes the cache directly); before it, a read-only send would miss it.
 --   P-08  Guards: a non-admin cannot read the page; the refresh is not callable by signed-in users; the minutely job is
 --         scheduled and registered with the same schedule.
 -- MINGLA-INVARIANT: I-4847-PEOPLE-ONE-CALL | issue #4847 | the People screen reads admin_people_page only; its total, view counts and every facet option count equal admin_people_filter / admin_people_filter_counts for the same filter.
 -- MINGLA-INVARIANT: I-4847-PEOPLE-CACHE-OWN-WRITES | issue #4847 | a transaction that wrote anything reads admin_people_journey_rows live; a read-only one reads public.admin_people_cache, whose rows equal the live rows after a refresh.
 -- MINGLA-INVARIANT: I-4847-LEADS-ARE-PEOPLE | issue #4847 | every lead with no account, ticket or host-contact entry is exactly one People row, app_status 'lead_no_app'.
+-- MINGLA-INVARIANT: I-4847-LIST-FINISH-REFRESHES | issue #4847 | admin_audience_list_finish refreshes the People cache directly, so a list send resolved right after it reaches the list's new leads.
 -- MINGLA-INVARIANT: I-4847-EXPORT-OWNER-ONLY | issue #4847 | admin_people_export and admin_leads_export refuse every caller whose team role is not owner.
 
 ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
@@ -359,8 +362,9 @@ BEGIN
   PERFORM pg_temp.p4847_as(v_acct);
   PERFORM pg_temp.p4847_assert(pg_temp.p4847_state($$SELECT public.admin_people_page('{}'::jsonb)$$) <> 'ok',
     'P-08 a signed-in non-admin cannot read the People page');
-  PERFORM pg_temp.p4847_assert(pg_temp.p4847_state($$SELECT public.admin_people_cache_request()$$) <> 'ok',
-    'P-08 a non-admin cannot ask for a refresh');
+  PERFORM pg_temp.p4847_assert(pg_temp.p4847_state($$SELECT public.admin_people_cache_request()$$) <> 'ok'
+                               AND pg_temp.p4847_state($$SELECT public.admin_audience_list_finish('48470000-0000-4000-a000-000000000010')$$) <> 'ok',
+    'P-08 a non-admin cannot refresh People or finish a list');
   RESET ROLE;
   PERFORM pg_temp.p4847_assert(NOT has_function_privilege('authenticated', 'public.admin_people_cache_refresh()', 'EXECUTE')
                                AND NOT has_function_privilege('authenticated', 'public.admin_people_cache_tick()', 'EXECUTE')
@@ -376,6 +380,93 @@ BEGIN
 END
 $g$;
 ROLLBACK;
+
+-- ─── P-09: a list send right after the list is finished reaches its new lead ───
+SELECT public.admin_people_cache_refresh() ->> 'refreshed' AS refreshed_before_new_lead;
+BEGIN;
+SET LOCAL session_replication_role = replica;
+DO $nl$
+DECLARE
+  v_mem uuid;
+  v_lead uuid;
+BEGIN
+  INSERT INTO public.admin_audience_list_members(list_id, revision, row_no, input_email, status, person_key, matched_email)
+  VALUES ('48470000-0000-4000-a000-000000000010', 1, 2, 'p4847-late@lead-fixture.org', 'matched',
+          'e:p4847-late@lead-fixture.org', 'p4847-late@lead-fixture.org')
+  RETURNING id INTO v_mem;
+  INSERT INTO public.leads(email_key, name, primary_label, labels, sources, first_seen_at, last_seen_at)
+  VALUES ('p4847-late@lead-fixture.org', 'Late Lead', 'host', ARRAY['host'], ARRAY['admin_list'], now(), now())
+  RETURNING id INTO v_lead;
+  INSERT INTO public.lead_events(lead_id, source, source_table, source_id, label, occurred_at)
+  VALUES (v_lead, 'admin_list', 'admin_audience_list_members', v_mem, 'host', now());
+END
+$nl$;
+COMMIT;
+
+CREATE OR REPLACE FUNCTION pg_temp.p4847_list_send_has(p_key text)
+RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  RETURN EXISTS (SELECT 1 FROM public.admin_audience_resolve(jsonb_build_object(
+           'lists', jsonb_build_array(jsonb_build_object('id', '48470000-0000-4000-a000-000000000010', 'revision', 1)),
+           'exclude_lists', '[]'::jsonb, 'rules', '[]'::jsonb)) r WHERE r.person_key = p_key);
+END
+$f$;
+
+BEGIN READ ONLY;
+DO $before$
+BEGIN
+  -- Only while no scheduled refresh has run since the lead was added (pg_cron may run one at any minute).
+  IF NOT EXISTS (SELECT 1 FROM public.admin_people_cache WHERE person_key = 'e:p4847-late@lead-fixture.org') THEN
+    PERFORM pg_temp.p4847_assert(NOT pg_temp.p4847_list_send_has('e:p4847-late@lead-fixture.org'),
+      'P-09 before the list is finished, a read-only list send reads the cache and misses the new lead');
+  END IF;
+END
+$before$;
+COMMIT;
+
+BEGIN;
+DO $fin$
+BEGIN
+  PERFORM pg_temp.p4847_as('48470000-0000-4000-a000-000000000001');
+  PERFORM pg_temp.p4847_assert((public.admin_audience_list_finish('48470000-0000-4000-a000-000000000010') ->> 'refreshed')::boolean,
+    'P-09 admin_audience_list_finish refreshes the People cache itself');
+  PERFORM pg_temp.p4847_assert(position('admin_people_cache_refresh()' IN
+      pg_get_functiondef('public.admin_audience_list_finish(uuid)'::regprocedure)) > 0
+    AND position('EXECUTE' IN pg_get_functiondef('public.admin_audience_list_finish(uuid)'::regprocedure)) = 0,
+    'P-09 list finish calls the refresh directly, never by name');
+END
+$fin$;
+COMMIT;
+
+BEGIN READ ONLY;
+DO $after$
+BEGIN
+  PERFORM pg_temp.p4847_assert(pg_current_xact_id_if_assigned() IS NULL, 'P-09 the send reads in a transaction that wrote nothing (the cache)');
+  PERFORM pg_temp.p4847_assert(pg_temp.p4847_list_send_has('e:p4847-late@lead-fixture.org'),
+    'P-09 I-4847-LIST-FINISH-REFRESHES the list send resolved right after finish includes the new lead');
+END
+$after$;
+COMMIT;
+
+-- ─── P-10: an admin's refresh (the person panel after a write, or Refresh) takes effect at once ───
+BEGIN;
+SET LOCAL session_replication_role = replica;
+UPDATE public.leads SET name = 'Grace Renamed' WHERE email_key = 'p4847-form@lead-fixture.org';
+COMMIT;
+BEGIN;
+DO $rq$
+BEGIN
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.p4847_as('48470000-0000-4000-a000-000000000001');
+  PERFORM pg_temp.p4847_assert((public.admin_people_cache_request() ->> 'refreshed')::boolean, 'P-10 an admin''s refresh runs now');
+  RESET ROLE;
+  PERFORM pg_temp.p4847_assert((SELECT (c.r).name FROM public.admin_people_cache c WHERE c.person_key = 'e:p4847-form@lead-fixture.org') = 'Grace Renamed',
+    'P-10 the change is in the People rows straight after');
+END
+$rq$;
+COMMIT;
 
 -- ─── Remove the fixtures ───
 BEGIN;

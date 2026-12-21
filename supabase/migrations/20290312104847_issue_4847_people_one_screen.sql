@@ -25,7 +25,7 @@
 --      the rows (the journey row as one composite column, plus the extras above). pg_cron job
 --      issue_4847_people_cache runs admin_people_cache_tick() every minute: it refreshes when anything that shapes
 --      People changed since the last refresh (write counters of the people tables, pg_stat_all_tables), when an admin
---      asked for a refresh, or when the last refresh is ten minutes old (activity and stage counts). A refresh writes
+--      asked for a refresh that could not run at once, or when the last refresh is ten minutes old (activity and stage counts). A refresh writes
 --      only rows that changed. Why a table and not a materialized view: a refresh must not block readers, must skip
 --      when nothing changed, and must not rewrite 3,000 unchanged rows every minute.
 --      admin_people_journey_rows() (one owner of "the People rows", read by People, Email audiences and the person
@@ -55,6 +55,8 @@
 --                               app_status 'lead_no_app'.
 --   I-4847-EXPORT-OWNER-ONLY    admin_people_export and admin_leads_export refuse every caller whose team role is not
 --                               owner.
+--   I-4847-LIST-FINISH-REFRESHES  admin_audience_list_finish refreshes the People cache directly, so a list send
+--                               resolved right after it reaches the list's new leads.
 --
 -- Probe (read-only, before applying):
 --   select count(*) from public.leads l where not exists (select 1 from public.profiles p where lower(btrim(p.email)) = l.email_key);
@@ -1348,25 +1350,50 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_people_cache_tick() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_people_cache_tick() TO service_role;
 
--- "Refresh" on People: an admin asks; the next minute's job refreshes.
+-- "Refresh" on People, and after a write in the person panel: refresh now, so the change shows at once. If another
+-- refresh is running (it holds the lock), the request is recorded and the next minute's job refreshes.
 CREATE OR REPLACE FUNCTION public.admin_people_cache_request()
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  s public.admin_people_cache_state;
+  v_out jsonb;
 BEGIN
   IF NOT public.is_admin_user() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
-  UPDATE public.admin_people_cache_state
-     SET requested_at = now(), requested_by = public.admin_team_caller_email()
-   WHERE id = 1
-  RETURNING * INTO s;
-  RETURN jsonb_build_object('requested_at', s.requested_at, 'refreshed_at', s.refreshed_at);
+  v_out := public.admin_people_cache_refresh();
+  IF NOT COALESCE((v_out ->> 'refreshed')::boolean, false) THEN
+    UPDATE public.admin_people_cache_state
+       SET requested_at = now(), requested_by = public.admin_team_caller_email()
+     WHERE id = 1;
+  END IF;
+  RETURN v_out;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.admin_people_cache_request() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_people_cache_request() TO authenticated;
+
+-- #4959's list finish (20290312004959, which runs before this file and so could only look the refresh up by name):
+-- the same function, now calling the People refresh directly, so a list send right after an upload reaches the new
+-- people (I-4847-LIST-FINISH-REFRESHES). Same signature, guard and grants.
+CREATE OR REPLACE FUNCTION public.admin_audience_list_finish(p_list_id uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_actor text := public.admin_audience_admin_actor();
+  v_out jsonb;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.admin_audience_lists l WHERE l.id = p_list_id) THEN
+    RAISE EXCEPTION 'list_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  v_out := public.admin_people_cache_refresh();
+  RETURN COALESCE(v_out, '{}'::jsonb) || jsonb_build_object('by', v_actor);
+END;
+$fn$;
+COMMENT ON FUNCTION public.admin_audience_list_finish(uuid) IS
+  '#4959 / #4847: after a list''s people are added, refresh the People rows once so the list send reaches them straight away. Full admins only.';
+REVOKE ALL ON FUNCTION public.admin_audience_list_finish(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_audience_list_finish(uuid) TO authenticated;
 
 -- The People rows with their extras: the cache, or the live rows for a transaction that has written anything (it may
 -- have just changed a person) and before the first refresh.
@@ -2046,7 +2073,7 @@ BEGIN
              (h.r).person_key), '[]'::jsonb)
     INTO v_n, v_rows
     FROM hit h;
-  IF v_n > 20000 THEN RAISE EXCEPTION 'export_too_large' USING ERRCODE = '22023'; END IF;
+  IF v_n > 10000 THEN RAISE EXCEPTION 'export_too_large' USING ERRCODE = '22023'; END IF;
   -- Written after the read, so the read itself came from the cache.
   INSERT INTO public.admin_audit_log (admin_email, action, target_type, target_id, metadata, actor_uid)
   VALUES (public.admin_team_caller_email(), 'people_export', 'people', NULL,
