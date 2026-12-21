@@ -40,6 +40,10 @@
 
 BEGIN;
 
+-- ALTER PUBLICATION ... DROP TABLE takes a lock on each table; fail fast rather
+-- than queue behind a long-running lock (vacuum class) and stall writers.
+SET LOCAL lock_timeout = '5s';
+
 DO $b12$
 DECLARE
   v_table text;
