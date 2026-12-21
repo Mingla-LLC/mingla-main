@@ -684,11 +684,11 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
   } finally {
     await releaseUnsent();
   }
-  return await settleTextCampaign(db, campaign.id);
+  return await settleTextCampaign(db, campaign.id, nowOf(deps));
 }
 
 /** The campaign's status from its rows: held or pending keep it sending (parked until the earliest is due). */
-export async function settleTextCampaign(db: Db, campaignId: string) {
+export async function settleTextCampaign(db: Db, campaignId: string, now: Date = new Date()) {
   const [sent, failed, skipped, unfinished, held] = await Promise.all([
     countTexts(db, campaignId, ["accepted", "delivered"]),
     countTexts(db, campaignId, ["failed"]),
@@ -704,8 +704,9 @@ export async function settleTextCampaign(db: Db, campaignId: string) {
       .order("next_attempt_at", { ascending: true })
       .limit(1);
     if (error) throw new Error(`text_due_read_failed:${error.message}`);
-    const earliest = Date.parse(String((dueRows ?? [])[0]?.next_attempt_at ?? "")) || Date.now();
-    const parked = earliest > Date.now();
+    // One clock for the whole drain: the same "now" that held the rows decides whether they are parked.
+    const earliest = Date.parse(String((dueRows ?? [])[0]?.next_attempt_at ?? "")) || now.getTime();
+    const parked = earliest > now.getTime();
     await db.from("admin_email_log").update({
       status: parked ? "sending" : "queued",
       sent_count: sent,

@@ -143,13 +143,22 @@ begin
   return v_ver;
 end;
 $fn$;
-create function pg_temp.submit(p_ver uuid, p_email text, p_icp text, p_phone text, p_tz text) returns jsonb
+insert into public.seeding_cities (id, google_place_id, name, country, country_code, center_lat, center_lng, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng)
+values ('48470000-0000-4000-e000-000000000602', 'p64847-london', 'London P6', 'United Kingdom', 'GB', 51.5, -0.1, 51.4, -0.2, 51.6, 0.0);
+create function pg_temp.submit(p_ver uuid, p_email text, p_icp text, p_phone text, p_tz text,
+                               p_city uuid default '48470000-0000-4000-e000-000000000601') returns jsonb
 language plpgsql as $fn$
 declare v_sub uuid := gen_random_uuid();
 begin
+  -- [TEST-MOD #4847] M60 (G-1): a card is made only fully graded, with a city. The person answers their ICP's questions
+  -- (the top answers of the live rubric the door's ICP reads) and names their city.
   insert into public.form_submissions (id, form_id, form_version_id, lead_label, idempotency_key, email, name, phone_e164, answers, page_path, placement, ads_allowed, time_zone)
   values (v_sub, (select form_id from public.form_versions where id = p_ver), p_ver, 'host', gen_random_uuid(), p_email, 'Lantern ' || split_part(p_email, '@', 1), p_phone,
-          jsonb_build_object('icp', p_icp), '/demo', 'form_page', true, p_tz);
+          jsonb_build_object('icp', p_icp, 'city', p_city)
+            || coalesce((select jsonb_object_agg(q->>'key', (select a->>'key' from jsonb_array_elements(q->'answers') a order by (a->>'points')::integer desc limit 1))
+                           from public.grading_rubrics rb join public.grading_rubric_versions rv on rv.id = rb.live_version_id, jsonb_array_elements(rv.questions) q
+                          where rb.pipeline = 'hosts' and rb.icp = public.crm_4847_door_icp('form_icp', p_icp, 'hosts')), '{}'::jsonb),
+          '/demo', 'form_page', true, p_tz);
   return public.forms_route_submission(v_sub) || jsonb_build_object('sub', v_sub);
 end;
 $fn$;
@@ -188,19 +197,19 @@ begin
   perform pg_temp.chk('ROUTE', 'a card is made', r->>'routing_status', 'routed');
   perform pg_temp.chk('ROUTE', 'round robin skips the paused person', pg_temp.owner_of(r->>'crm_record_id'), 'kemi.p14847@test.local');
   perform pg_temp.chk('ROUTE', 'its ICP came from the doors', (select icp from public.crm_records where id = (r->>'crm_record_id')::uuid), 'venue_gallery');
-  r := pg_temp.submit(v_ver, 'lantern2@p64847.test', 'restaurant_bar', null, 'Europe/London');
+  -- [TEST-MOD #4847] M60: the country is the city's (a London city here), no longer the phone's.
+  r := pg_temp.submit(v_ver, 'lantern2@p64847.test', 'restaurant_bar', null, 'Europe/London', '48470000-0000-4000-e000-000000000602');
   perform pg_temp.chk('ROUTE', 'no country: no owner (Up for grabs)', pg_temp.owner_of(r->>'crm_record_id'), 'none');
   -- TEST-MOD #4847 P8 (M23): the table is retired, not just unwritten.
   perform pg_temp.chk('ROUTE', 'form_owner_rotation is gone', coalesce(to_regclass('public.form_owner_rotation')::text, 'gone'), 'gone');
-  -- #4847 P8 (M23): an unfinished form on the same round robin reads the lead rotation too.
+  -- [TEST-MOD #4847] M60 (spec: an unfinished session never makes a card, it links only): the M23 rotation for a
+  -- session's card has nothing left to own; a session on no card stays a response.
   v_s1 := gen_random_uuid(); v_s2 := gen_random_uuid();
   insert into public.form_sessions (id, form_id, form_version_id, session_key, name, email, phone_e164, phone_country, answered_count, field_count, page_path)
   values (v_s1, (select form_id from public.form_versions where id = v_ver), v_ver, gen_random_uuid(), 'Lantern Unfinished', 'lantern7@p64847.test', '+2340000006007', 'NG', 2, 6, '/demo'),
          (v_s2, (select form_id from public.form_versions where id = v_ver), v_ver, gen_random_uuid(), 'Lantern Unfinished Two', 'lantern8@p64847.test', null, null, 1, 6, '/demo');
-  perform pg_temp.chk('ROUTE', 'an unfinished form''s card skips the paused person (the lead rotation)',
-    pg_temp.owner_of(public.forms_session_make_card(v_s1)::text), 'kemi.p14847@test.local');
-  perform pg_temp.chk('ROUTE', 'an unfinished form with no phone country: no owner (Up for grabs)',
-    pg_temp.owner_of(public.forms_session_make_card(v_s2)::text), 'none');
+  perform pg_temp.chk('ROUTE', 'an unfinished form''s session makes no card (links only)',
+    coalesce(public.forms_session_make_card(v_s1)::text, 'no card') || '|' || coalesce(public.forms_session_make_card(v_s2)::text, 'no card'), 'no card|no card');
 end;
 $t$;
 
@@ -232,7 +241,15 @@ begin
   perform pg_temp.chk('SC29', 'a made-up answer is asked again', jsonb_array_length(v->'questions')::text, '4');
   -- Came from a form: what the card answered is not asked again.
   v_ver := pg_temp.form('none');
-  r := pg_temp.submit(v_ver, 'lantern3@p64847.test', 'restaurant_bar', '+2340000006003', 'Africa/Lagos');
+  -- [TEST-MOD #4847] M60: a form's own card is made fully graded, so the half-answered card is a card the person is
+  -- already on (by phone); the form's response links to it.
+  perform pg_temp.card('sc29', 'hosts', 'Lantern Three', null, '+2340000006003');
+  perform public.crm_4847_record_icp_set_core(pg_temp.id('sc29'), 'hosts', array['restaurant_bar'], 'restaurant_bar', 'seth.p14847@test.local');
+  insert into public.form_submissions (id, form_id, form_version_id, lead_label, idempotency_key, email, name, phone_e164, answers, page_path, placement, ads_allowed, time_zone)
+  values (gen_random_uuid(), (select form_id from public.form_versions where id = v_ver), v_ver, 'host', gen_random_uuid(), 'lantern3@p64847.test', 'Lantern Three',
+          '+2340000006003', '{"icp":"restaurant_bar"}', '/demo', 'form_page', true, 'Africa/Lagos')
+  returning jsonb_build_object('sub', id) into r;
+  r := r || jsonb_build_object('crm_record_id', pg_temp.id('sc29'));
   perform pg_temp.person('tao', format($q$select public.grading_answers_save(%L::uuid, 'hosts', '{"rb_rev":"a","rb_book":"a"}'::jsonb)::text$q$, r->>'crm_record_id'));
   v := public.scheduler_qualify('restaurants', '{}'::jsonb, (r->>'sub')::uuid, 'NG');
   select string_agg(e->>'key', ',' order by o) into v_q from jsonb_array_elements(v->'questions') with ordinality x(e, o);

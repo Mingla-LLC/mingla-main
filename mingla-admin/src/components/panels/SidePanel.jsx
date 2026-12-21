@@ -46,6 +46,8 @@ const EmailThreadPanel = lazy(() => import("../work/EmailThreadPanel").then((m) 
 const CallGradePanel = lazy(() => import("../flows/CallGradePanel").then((m) => ({ default: m.CallGradePanel })));
 const FlowSidePanel = lazy(() => import("../flows/FlowPanels").then((m) => ({ default: m.FlowSidePanel })));
 const FilePreviewPanel = lazy(() => import("../library/FilePreviewPanel").then((m) => ({ default: m.FilePreviewPanel })));
+// #4847 M60: a Creator Programme member with no Creators card yet (the Creators board's "New in the programme").
+const ProgramCreatorPanel = lazy(() => import("../programs/ProgramCreatorPanel").then((m) => ({ default: m.ProgramCreatorPanel })));
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 
@@ -348,6 +350,12 @@ export function SidePanel({ side, onClose, onChanged, eventActions = null, onOpe
       return (
         <Suspense fallback={<Drawer open onClose={onClose} title="Flows"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
           <FlowSidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onOpenSide={onOpenSide} />
+        </Suspense>
+      );
+    case "program-creator":
+      return (
+        <Suspense fallback={<Drawer open onClose={onClose} title="Creator"><p role="status" aria-busy="true" className="text-sm text-[var(--color-text-secondary)]">Loading…</p></Drawer>}>
+          <ProgramCreatorPanel key={side.id} creatorId={side.id} onClose={onClose} onOpenSide={onOpenSide} />
         </Suspense>
       );
     // #4255 W3: a work card's thread, beside the card.

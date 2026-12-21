@@ -439,6 +439,10 @@ $fn$;
 \set t4134_rcc `sed -n '/^CREATE OR REPLACE FUNCTION public.crm_record_create_core(p_pipeline text, p_fields jsonb, p_actor text, p_via text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 \set t4134_oba `sed -n '/^CREATE OR REPLACE FUNCTION public.ops_brand_autolink()$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 \set t4134_tds `sed -n '/^CREATE OR REPLACE FUNCTION public.team_draft_save(p_items jsonb, p_request_key text)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
+-- [TEST-MOD #4847] M60 retires the beta programme and drops crm_beta_lead_to_host, one of the 77 targets. Like the
+-- team_draft targets it is re-created for the replays as section B wrote it (read from the migration file itself, not
+-- copied; its beta_access_leads table stays as history) and dropped again after T4. No assertion changed.
+\set t4134_blh `sed -n '/^CREATE OR REPLACE FUNCTION public.crm_beta_lead_to_host(p_lead_id uuid)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 \set t4134_tdu `sed -n '/^CREATE OR REPLACE FUNCTION public.team_draft_unsend(p_id uuid)$/,/^;$/p' supabase/migrations/20271231204134_issue_4134_pt409_application_conflicts.sql`
 CREATE TEMP TABLE t4134_superseded AS
 SELECT p.oid, pg_temp.t4134_def(p.oid) AS def, md5(pg_temp.t4134_def(p.oid)) AS def_md5
@@ -4559,6 +4563,8 @@ $function$
 CREATE TABLE public.team_drafts (id uuid PRIMARY KEY);
 :t4134_tds
 :t4134_tdu
+-- [TEST-MOD #4847] the retired beta target as section B wrote it.
+:t4134_blh
 COMMIT;
 
 -------------------------------------------------------------------------------
@@ -4843,6 +4849,8 @@ DROP FUNCTION public.issue_3988_reassign_internal_thread(uuid, integer, uuid);
 DROP FUNCTION public.team_draft_save(jsonb, text);
 DROP FUNCTION public.team_draft_unsend(uuid);
 DROP TABLE public.team_drafts;
+-- [TEST-MOD #4847] M60 retired this with the beta programme; drop the replay copy.
+DROP FUNCTION public.crm_beta_lead_to_host(uuid);
 
 DO $t4_after$
 DECLARE v_bad text;

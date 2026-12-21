@@ -345,6 +345,11 @@ BEGIN
   PERFORM public.admin_automation_publish(v_host, 1);
   PERFORM public.admin_automation_set_enabled(v_host, true);
   RESET ROLE;
+  -- [TEST-MOD #4847] M60 (G-1): a form makes a card only fully graded, so this person is already on a Hosts card (added
+  -- by a team member) and the submission links to it; the stage rule under test is unchanged.
+  PERFORM public.crm_record_create_core('hosts', jsonb_build_object('name', 'Stage Host Venue', 'contact', 'stage@mingla-fixture.org', 'channel', 'email',
+            'owners', '[]'::jsonb, 'identifiers', jsonb_build_array(jsonb_build_object('kind', 'email', 'value', 'stage@mingla-fixture.org'))),
+          'a4452-web@mingla-fixture.org', NULL);
   SET LOCAL ROLE service_role;
   v_sub := public.forms_submit_core(jsonb_build_object('idempotency_key', gen_random_uuid(), 'form_id', v_host, 'email', 'stage@mingla-fixture.org',
     'answers', jsonb_build_object(

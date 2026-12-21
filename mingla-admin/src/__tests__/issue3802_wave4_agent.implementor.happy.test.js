@@ -305,7 +305,7 @@ describe("#3802 A-4: what it can do is what the connector offers", () => {
     assert.deepEqual(tools("owner"), offered);
     assert.deepEqual(tools("admin"), offered);
     assert.deepEqual(tools(undefined), tools("growth"));
-    assert.deepEqual(abilitiesFor("owner").map((g) => g.group), ["Your day", "Find and check", "Beta leads", "Team", "Add and change", "Log", "Content"]); // [TEST-MOD #4794] the Drafts group is retired
+    assert.deepEqual(abilitiesFor("owner").map((g) => g.group), ["Your day", "Find and check", "Team", "Add and change", "Log", "Content"]); // [TEST-MOD #4794] the Drafts group is retired; [TEST-MOD #4847] M60: the Beta leads group too
   });
   it("nothing that is not built yet is offered as something to use", () => {
     const shown = ALL_AGENT_SRC.map(([, src]) => stripComments(src)).join("\n");
@@ -320,7 +320,8 @@ describe("#3802 A-4: what it can do is what the connector offers", () => {
     assert.ok(PAGE.includes('title="Not yet"') && PAGE.includes('subtitle="Arriving next"'));
     assert.equal(AGENT_NOT_YET.length, 2);
     assert.ok(AGENT_NOT_YET.some((l) => /in the browser or on your phone/.test(l)));
-    assert.ok(AGENT_NOT_YET.some((l) => /^Undo a move, add beta leads to Hosts, and set targets: do these in Mingla Admin for now\.$/.test(l)));
+    // [TEST-MOD #4847] M60: beta leads are retired, so the line names only what is still to come.
+    assert.ok(AGENT_NOT_YET.some((l) => /^Undo a move and set targets: do these in Mingla Admin for now\.$/.test(l)));
     // [TEST-MOD #4794] C-2: drafts are shown in chat; a follow-up is logged only after a confirmed send.
     assert.ok(AGENT_GUARDRAILS.includes("It shows you any message in the chat, and you send it. It logs a follow-up or answer only after you confirm it was sent."));
     assert.ok(AGENT_GUARDRAILS.includes("It cannot message a record marked Do not contact or Warm intro only, and it cannot lift that mark."));
@@ -802,9 +803,9 @@ describe("#3802 PR-D: Guide, prompts and counts-only agent outcomes", () => {
     assert.match(PROMPT_STRIP, /This only copies the prompt\. Nothing is sent\./);
   });
 
-  it("maps all 16 tools and failures through closed plain-English decisions", () => {
-    // [TEST-MOD #4794] the four draft tools are retired.
-    const tools = ["get_started", "my_day", "find_records", "get_record", "check_names", "find_mingla_link", "check_contactable", "list_beta_leads", "team_summary", "add_records", "upsert_record", "update_records", "move_stage", "set_owners", "log_activity", "record_reply"];
+  it("maps all 15 tools and failures through closed plain-English decisions", () => {
+    // [TEST-MOD #4794] the four draft tools are retired. [TEST-MOD #4847] M60: list_beta_leads is retired.
+    const tools = ["get_started", "my_day", "find_records", "get_record", "check_names", "find_mingla_link", "check_contactable", "team_summary", "add_records", "upsert_record", "update_records", "move_stage", "set_owners", "log_activity", "record_reply"];
     for (const tool of tools) {
       const line = agentActivityLine({ tool, outcome: "ok", items: 2, summary: { created: 2, logged: 2, updated: 2, moved: 2, saved: 2, discarded: 2 } });
       assert.equal(typeof line.text, "string", tool);

@@ -27,8 +27,9 @@ function request(id: number, method: string, params: Record<string, unknown>) {
 }
 
 Deno.test("#3720 Product Truth tool is an additive, permission-scoped connector extension", () => {
-  // #4571 W6b added log_emails. [TEST-MOD #4794] the four draft tools are retired.
-  assertEquals(TEAM_AGENT_TOOLS.length, 23);
+  // #4571 W6b added log_emails. [TEST-MOD #4794] the four draft tools are retired. [TEST-MOD #4847] M60 retires
+  // list_beta_leads with the beta programme.
+  assertEquals(TEAM_AGENT_TOOLS.length, 22);
   assertEquals(TEAM_AGENT_PRODUCT_TRUTH_TOOLS.map((tool) => tool.name), [
     "find_capabilities",
   ]);

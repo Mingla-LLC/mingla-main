@@ -79,6 +79,8 @@ import { openCount, supportPanelFromParams } from "../lib/supportRequests";
 import { subscribeRequestList } from "../lib/supportLive";
 import { supabase } from "../lib/supabase";
 import { AREA } from "../lib/access";
+import { listNav, openListRow, usePublishList } from "../lib/listNav";
+import { ListNavProvider } from "../components/ui/ListNavStrip";
 
 // Panel one is one of these at a time; opening one closes the others and panel two.
 // #4677: the Support list and a request on its own are panel one too.
@@ -261,7 +263,8 @@ export function WorkBoardPage() {
   const clearFilters = () => { setTyped(""); go({ owner: null, show: null, linked: null, type: null, q: null, who: null }, { replace: true }); };
 
   // #4847 S14: a Work card opens as a workspace panel (beside any view).
-  const openCard = (id) => workspace.open({ kind: "card", id });
+  const openCard = (id) => openListRow("work-board", { kind: "card", id }, workspace.open);
+  const openRequest = (id) => { if (!id) return; listNav.viewed("support", `request:${id}`); stack.openSide({ kind: "request", id }, { fresh: true }); };
   const closeDrawer = () => {
     const id = query.card;
     go({ card: null, add: null, newticket: null, plan: null, request: null, side: null, third: null, focus: null, addcol: null });
@@ -272,6 +275,12 @@ export function WorkBoardPage() {
   const cards = useMemo(() => workFilter(allCards, filters), [allCards, filters.owner, filters.show, filters.linked, filters.type, filters.q, filters.me, filters.today, filters.isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   const periodCards = useMemo(() => workFilter(period.data?.cards || [], filters), [period.data, filters.owner, filters.show, filters.linked, filters.type, filters.q, filters.me, filters.today, filters.isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
   const late = cards.filter((c) => c.overdue).length;
+  // #4847 M60 (spec 6.4): Previous / Next walks the board column by column, top to bottom (the filters are its key).
+  usePublishList("work-board", { key: `${view.view}|${JSON.stringify(filters)}`, label: "Work board",
+    rows: columns.flatMap((col) => cards.filter((c) => c.status_id === col.id)).map((c) => ({ kind: "card", id: c.id, label: c.title || "" })) });
+  const supportRows = Array.isArray(requests?.data?.rows) ? requests.data.rows : [];
+  usePublishList("support", { key: `support|${supportPanel.filter || ""}`, label: "Support",
+    rows: supportRows.map((r) => ({ kind: "request", id: r.card_id, label: r.title || r.subject || "" })) });
   const team = people.people.filter((p) => !p.invited);
 
   const copyStandup = async () => {
@@ -385,7 +394,7 @@ export function WorkBoardPage() {
       openId={stack.side?.kind === "request" ? stack.side.id : null}
       onFilter={(f) => { const p = new URLSearchParams(search); p.set("support", f); setSearch(p.toString(), { replace: true }); }}
       // #4677: a row in panel one replaces panel two (no Back trail).
-      onOpenRequest={(id) => stack.openSide({ kind: "request", id }, { fresh: true })}
+      onOpenRequest={(id) => openRequest(id)}
       // #4677: a search result opens its request; a reference marks its sighting.
       onOpenSearchResult={openSearchResult}
       onClose={() => (canBoard ? go({ support: null, side: null, third: null }, { replace: true }) : go({ side: null, third: null }, { replace: true }))}
@@ -394,8 +403,11 @@ export function WorkBoardPage() {
   // #4677: panels two and three. A request is drawn here (it needs the
   // board's columns, team and requests); everything else is the shared SidePanel.
   const sidePanel = (side, onClose) => (side.kind === "request" ? (
-    <RequestPanel key={`request:${side.id}`} cardId={side.id} read={requests} onClose={onClose}
-      columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} highlight={markFor(side.id)} />
+    // #4847 M60 (spec 6.4): Previous / Next through the Support list, in its order.
+    <ListNavProvider listId="support" current={`request:${side.id}`} go={(row) => openRequest(row.id)}>
+      <RequestPanel key={`request:${side.id}`} cardId={side.id} read={requests} onClose={onClose}
+        columns={columns} team={people.people} canBoard={canBoard} online={online} onChanged={refreshAll} highlight={markFor(side.id)} />
+    </ListNavProvider>
   ) : (
     <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={refreshAll} />
   ));

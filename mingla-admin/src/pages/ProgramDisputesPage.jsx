@@ -16,6 +16,8 @@ import { AlertCard, SectionCard } from "../components/ui/Card";
 import { Modal, ModalBody, ModalFooter } from "../components/ui/Modal";
 import { useToast } from "../context/ToastContext";
 import { GigTimeline } from "./crm/GigTimeline";
+import { ListNavProvider, ListNavStrip } from "../components/ui/ListNavStrip";
+import { listNav, usePublishList } from "../lib/listNav";
 import { decideDispute, getContractWorkspace, getGigQueue } from "../services/creatorProgramsService";
 import {
   dayWord,
@@ -94,8 +96,12 @@ export function ProgramDisputesPage() {
   const loading = queue.loading;
   const error = queue.error ? programErrorMessage(queue.error, "Couldn't load disputes. Try again.") : "";
   const refresh = queue.reload;
+  // #4847 M60 (spec 6.4): Previous / Next through the disputes, in the queue's order, above the open dispute.
+  usePublishList("disputes", { key: "disputes", label: "Disputes", rows: disputes.map((d) => ({ kind: "dispute", id: d.id, label: d.gig_title || "" })) });
 
   const open = async (item) => {
+    if (!item) return;
+    listNav.viewed("disputes", `dispute:${item.id}`);
     setSelected(item);
     setWorkspace(null);
     setWorkspaceError("");
@@ -122,6 +128,7 @@ export function ProgramDisputesPage() {
     setDeciding(true);
     try {
       await decideDispute({ disputeId: selected.id, outcome: pending, refundBps, note });
+      listNav.markDone("disputes", `dispute:${selected.id}`);
       addToast({ variant: "success", title: "Decision recorded. The money moves next." });
       setPending(null);
       setSelected(null);
@@ -162,6 +169,11 @@ export function ProgramDisputesPage() {
         {!disputes.length && !loading ? <p className="text-sm text-[var(--color-text-secondary)]">No disputes need Mingla right now.</p> : null}
       </section>
 
+      {selected ? (
+        <ListNavProvider listId="disputes" current={`dispute:${selected.id}`} go={(row) => void open(disputes.find((d) => d.id === row.id))}>
+          <div className="overflow-hidden rounded-xl"><ListNavStrip /></div>
+        </ListNavProvider>
+      ) : null}
       {selected ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <SectionCard title={`${selected.gig_title} · ${disputeReasonWord(selected.reason)}`} subtitle={selected.settle_by ? `Decide by ${dayWord(selected.settle_by)}` : undefined}>

@@ -16,8 +16,24 @@
 // An email send failure returns 502 {error:"email_failed"} and the row STAYS
 // 'gated_email' (the lead is captured; the send can be retried).
 //
+// #4847 M60 (G-3): "About your business" before the full report. POST {action:"about", run_id, icp?} returns the step
+// ({icp, icp_choices, questions, prefill, city, country, cities}, from tool_about_questions). The unlock body is
+// {run_id, email, about?:{icp, answers, country, region_id}}. When about is sent, tool_about_save checks it (400
+// about_incomplete with what is missing) and stores tool_leads.about, and the tool_report_card trigger makes or links the
+// graded card. When it is not sent (an older page), the email is still captured and the link still mailed; the report
+// link then asks About before it shows the full report (growth-tools-report), and the card waits for About.
+// "Somewhere else" (region_id null) unlocks the report; the response then waits as Needs grading.
+//
+// RELEASE ORDER (#4847 M60): apply M60 in production and read the migration ledger to confirm it; then merge at
+// once with [deploy] in the title (this function, growth-tools-report, marketing and Admin all ship on merge); confirm
+// the Vercel deployments are READY and both functions are deployed; then run the card-link catch-up. Keep the gap
+// between the migration and the merge short. A tool page opened before the release still works: it sends only the
+// email and gets its link, and the report link asks About before the full report.
+//
 // HTTP contract:
-//   POST {run_id, email} → 200 {ok:true}
+//   POST {action:"about", run_id, icp?} → 200 {icp, icp_choices, questions, prefill, city, country, cities}
+//   POST {run_id, email, about?} → 200 {ok:true}
+//   → 400 {error:"about_incomplete", missing:string[]}
 //   → 400 {error:"validation", fields?:string[]} | {error:"invalid_json"}
 //   → 404 {error:"not_found"}
 //   → 405 {error:"method_not_allowed"}
@@ -53,6 +69,7 @@ import {
 import type { FireAdConversionDeps } from "../_shared/adConversionFire.ts";
 // #4452 §6.9: the smart report email (one builder for the four tools).
 import { buildToolReportEmail, TOOL_ICP } from "./toolEmail.ts";
+import { aboutMissing, aboutQuestions, parseAbout, saveAbout } from "../_shared/toolAbout.ts";
 
 const { BRAND_ORANGE_BUTTON, BRAND_INK, BRAND_MUTED } = SHELL_TOKENS;
 
@@ -252,6 +269,19 @@ export async function recordToolGateLead(
   }, deps);
 }
 
+// #4847 M60: the About shape and the server's missing list live in _shared/toolAbout.ts (the report asks it too).
+export { aboutMissing, parseAbout };
+
+async function aboutStep(body: Record<string, unknown>): Promise<Response> {
+  if (!isUuid(body.run_id)) return json({ error: "validation", fields: ["run_id"] }, 400);
+  const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+  const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!SUPABASE_URL || !SERVICE_KEY) return json({ error: "server" }, 500);
+  const supabase = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const r = await aboutQuestions(supabase, body.run_id, body.icp, "growth-tools-gate");
+  return json(r.body, r.status);
+}
+
 export async function handler(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -270,6 +300,8 @@ export async function handler(req: Request): Promise<Response> {
     string,
     unknown
   >;
+
+  if (body.action === "about") return await aboutStep(body);
 
   const fields: string[] = [];
   const runId = body.run_id;
@@ -325,6 +357,15 @@ export async function handler(req: Request): Promise<Response> {
       return json({ error: "report_not_ready" }, 409);
     }
 
+    // #4847 M60 (G-3): About is optional here. A page that sends it gets it checked (a wrong or incomplete About is
+    // 400 about_incomplete, before the email is captured); a page that does not (an older page open across the deploy)
+    // still gets its emailed link. The full report itself is never returned without About: growth-tools-report asks
+    // for it first (I-4847-TOOL-ABOUT-BEFORE-REPORT). Checked after the run lookup, so an unknown or app-lane run still
+    // gets the #1734 404 and a run with no report its 409.
+    if (body.about !== undefined && !parseAbout(body.about)) {
+      return json({ error: "about_incomplete", missing: ["icp", "city"] }, 400);
+    }
+
     // ── Per-email cap (8 reports / 24h / tool) — the "scoped by email" guard.
     //    Counts existing runs this email already gated for THIS tool. The
     //    current row isn't counted (its email is set below), so >= max blocks
@@ -342,6 +383,12 @@ export async function handler(req: Request): Promise<Response> {
       if (!capErr && (count ?? 0) >= 10) {
         return json({ error: "rate_limited" }, 429);
       }
+    }
+
+    // ── #4847 M60: save About your business when the page sent it (the server checks every question is answered).
+    if (body.about !== undefined) {
+      const saved = await saveAbout(supabase, runId as string, body.about, "growth-tools-gate");
+      if (!saved.ok) return json(saved.body, saved.status);
     }
 
     // ── Capture the email + mint a report-access token. Entering an email does

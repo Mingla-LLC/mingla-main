@@ -1,10 +1,10 @@
--- #4569 (20290309004569): executable PostgreSQL 17 proof for the sign-in code
+-- #4569 (20290309234569): executable PostgreSQL 17 proof for the sign-in code
 -- send caps. Part 1 runs inside BEGIN ... ROLLBACK; part 2 (two real sessions
 -- through dblink) commits its own fixtures and removes them at the end.
 --
 -- MINGLA-INVARIANT: I-4569-OTP-SEND-CAPS-DB | issue #4569 | reserve_otp_send decides before any sign-in code is sent: a country not enabled is country_blocked; per account per 24 h at most 10 counted codes and 3 numbers, else rate_limited_account; nothing else refuses: more than 40 codes to a country in 15 min, or 150 in an hour, only returns an alert, once an hour each; failed rows never count; a per-account lock stops races; deleted accounts keep their rows; rows older than 30 days are purged; service role only.
 --
--- FAILS-ON-REVERT: without 20290309004569 every block fails (nothing exists).
+-- FAILS-ON-REVERT: without 20290309234569 every block fails (nothing exists).
 -- Counting failed rows turns R-5 red; dropping the distinct-number rule turns
 -- R-4 red; dropping the account lock turns R-11a red (both sessions take the
 -- 10th slot); any refusal for cross-account volume turns R-8 red; an alert on

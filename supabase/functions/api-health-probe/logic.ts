@@ -1088,6 +1088,163 @@ export function pgCronDownAlertCopy(
   };
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Issue #4943 B1 — what each scheduled job's HTTP call actually got back, and
+// whether the live job list still matches the registry.
+// ═══════════════════════════════════════════════════════════════════════════
+// cron.job_run_details says "succeeded" once net.http_post has QUEUED a request.
+// notify-calendar-reminder-hourly got HTTP 400 on every run from March to
+// December 2026 and every run read green. These evaluators read
+// issue_4943_cron_response_health() and issue_4943_cron_registry_drift(), and
+// their verdict joins the pg_cron tile, so the existing alert rail (two
+// consecutive bad ticks -> ops email, 6 h cooldown) covers them too.
+
+export interface CronResponseHealthRow {
+  jobname: string;
+  source: string; // 'cron' | 'other'
+  target: string;
+  requests: number;
+  responded: number;
+  bad: number;
+  consecutive_bad: number;
+  last_status: number | null;
+  last_error: string | null;
+  last_at: string | null;
+}
+
+export interface CronRegistryDriftRow {
+  jobname: string;
+  problem: string; // unregistered | missing | schedule_mismatch | active_mismatch
+  live_schedule: string | null;
+  registry_schedule: string | null;
+  live_active: boolean | null;
+  registry_active: boolean | null;
+}
+
+/** Bad responses in a row (per job and target) at which a job is DOWN. */
+export const CRON_RESPONSE_DOWN_STREAK = 2;
+/** A job whose calls got NO response at all is DOWN once its latest call is this old (pg_net worker stalled). */
+export const CRON_NO_RESPONSE_MINUTES = 15;
+
+type Verdict = { status: HealthStatus; detail: Record<string, unknown> };
+
+/**
+ * One verdict from the response-health and registry-drift reads.
+ * A read that failed (`error` set, or rows null) is DOWN, never healthy: the
+ * whole point is that "we could not tell" must not look like "all fine".
+ * No tracked cron requests at all is also DOWN: production runs dozens of HTTP
+ * jobs an hour, so an empty window means tracking itself broke.
+ */
+export function evaluateCronResponseHealth(
+  responses: CronResponseHealthRow[] | null | undefined,
+  responseError: string | null,
+  drift: CronRegistryDriftRow[] | null | undefined,
+  driftError: string | null,
+  now: Date = new Date(),
+): Verdict {
+  const problems: string[] = [];
+  const failing: Array<Record<string, unknown>> = [];
+  const degraded: Array<Record<string, unknown>> = [];
+  let status: HealthStatus = "healthy";
+
+  if (responseError !== null || responses == null) {
+    status = "down";
+    problems.push(`cron response health could not be read${responseError ? `: ${responseError}` : ""}`);
+  } else {
+    const cronRows = responses.filter((r) => r.source === "cron");
+    if (cronRows.length === 0) {
+      status = "down";
+      problems.push("no cron HTTP requests were recorded in the window; response tracking is not working");
+    }
+    for (const r of cronRows) {
+      const streak = Number(r.consecutive_bad ?? 0);
+      const row = {
+        job: r.jobname,
+        target: r.target,
+        consecutive_bad_responses: streak,
+        bad: r.bad,
+        responded: r.responded,
+        last_status: r.last_status,
+        last_error: r.last_error,
+      };
+      const lastAtMs = r.last_at ? Date.parse(r.last_at) : NaN;
+      const silentFor = Number.isFinite(lastAtMs) ? (now.getTime() - lastAtMs) / 60000 : Infinity;
+      if (Number(r.requests ?? 0) > 0 && Number(r.responded ?? 0) === 0 && silentFor >= CRON_NO_RESPONSE_MINUTES) {
+        // Calls went out and nothing came back: the pg_net worker is stalled or dead.
+        failing.push({ ...row, no_response: true, requests: r.requests });
+      } else if (streak >= CRON_RESPONSE_DOWN_STREAK) failing.push(row);
+      else if (streak >= 1) degraded.push(row);
+    }
+    if (failing.length > 0) {
+      status = "down";
+      const silent = failing.filter((f) => f.no_response === true);
+      problems.push(
+        silent.length === failing.length && silent.length > 0
+          ? `${silent.length} scheduled job(s) sent HTTP calls that got no response at all (${silent.map((f) => f.job).join(", ")}); the pg_net worker may be stalled`
+          : failing.length === 1
+          ? `${failing[0].job} got ${failing[0].consecutive_bad_responses} bad responses in a row (last HTTP ${failing[0].last_status ?? "none"})`
+          : `${failing.length} scheduled jobs got bad or no responses (${failing.map((f) => f.job).join(", ")})`,
+      );
+    } else if (degraded.length > 0 && status === "healthy") {
+      status = "degraded";
+      problems.push(`${degraded.length} scheduled job(s) got a bad response on their last call`);
+    }
+  }
+
+  const driftList = (drift ?? []).map((d) => ({
+    job: d.jobname,
+    problem: d.problem,
+    live_schedule: d.live_schedule,
+    registry_schedule: d.registry_schedule,
+    live_active: d.live_active,
+    registry_active: d.registry_active,
+  }));
+  if (driftError !== null || drift == null) {
+    status = "down";
+    problems.push(`cron registry drift could not be read${driftError ? `: ${driftError}` : ""}`);
+  } else if (driftList.length > 0) {
+    status = "down";
+    problems.push(
+      `${driftList.length} scheduled job(s) differ from the registry (${driftList.map((d) => `${d.job}: ${d.problem}`).join(", ")})`,
+    );
+    for (const d of driftList) failing.push({ job: d.job, problem: d.problem });
+  }
+
+  return {
+    status,
+    detail: {
+      response_failing: failing,
+      response_degraded: degraded,
+      registry_drift: driftList,
+      summary: problems.length > 0 ? problems.join("; ") : "every scheduled HTTP job got good responses and the registry matches",
+    },
+  };
+}
+
+const STATUS_RANK: Record<HealthStatus, number> = { healthy: 0, unknown: 1, degraded: 2, down: 3 };
+
+/**
+ * Fold the #4943 response/registry verdict into the #1647 run-status verdict
+ * for the single pg_cron tile. Worst status wins; the jobs named by both end up
+ * in `failing`, so pgCronDownAlertCopy names them in the alert subject.
+ */
+export function combineCronVerdicts(base: Verdict, extra: Verdict): Verdict {
+  const status = STATUS_RANK[extra.status] > STATUS_RANK[base.status] ? extra.status : base.status;
+  const baseFailing = Array.isArray(base.detail.failing) ? base.detail.failing as unknown[] : [];
+  const extraFailing = Array.isArray(extra.detail.response_failing) ? extra.detail.response_failing as unknown[] : [];
+  const summaries = [base.detail.summary, extra.status !== "healthy" ? extra.detail.summary : null]
+    .filter((s): s is string => typeof s === "string" && s.length > 0 && !(status !== "healthy" && /^all \d+ active scheduled jobs are succeeding$/.test(s)));
+  return {
+    status,
+    detail: {
+      ...base.detail,
+      failing: [...baseFailing, ...extraFailing],
+      responses: extra.detail,
+      summary: summaries.join("; "),
+    },
+  };
+}
+
 // ── issue #4276 S4 — what Serper said when a health check failed (pure) ──
 export function serperErrorDetail(
   status: number,

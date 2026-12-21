@@ -365,11 +365,11 @@ describe("#4452 T-7.5c Results", () => {
 });
 
 describe("#4452 A1-T-6 Submissions are the Leads list with the form filter", () => {
-  it("Results renders LeadsList with exactly {form_id}", () => {
+  it("Results opens Flows › Responses with exactly this form as the Source", () => {
+    // [TEST-MOD #4847] M60: the Leads list is retired; a form's submissions are its responses in Flows › Responses.
     const src = readSrc("components/forms/ResultsTab.jsx");
-    assert.match(src, /const fixed = \{ form_id: form\.id \};/);
-    assert.match(src, /<LeadsList [^\n]*fixed=\{fixed\}/);
-    assert.match(src, /#\/inbound\?form=\$\{form\.id\}/, "Open in Leads");
+    assert.doesNotMatch(src, /LeadsList|#\/inbound/);
+    assert.equal((src.match(/#\/flows\?tab=responses&source=\$\{encodeURIComponent\(form\.id\)\}/g) || []).length, 2);
   });
 });
 

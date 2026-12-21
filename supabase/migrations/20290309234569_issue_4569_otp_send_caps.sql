@@ -299,6 +299,14 @@ BEGIN
 END;
 $cron$;
 
+-- Register the purge job in the #4943 cron registry (20290309204943), so the
+-- registry drift check never reports it as unregistered.
+INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status)
+VALUES ('issue_4569_otp_send_ledger_purge', '41 * * * *', true, 'A', false, '20290309234569_issue_4569_otp_send_caps.sql', 'live')
+ON CONFLICT (jobname) DO UPDATE
+  SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
+      money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;
+
 COMMIT;
 
 -- Footer.
@@ -311,6 +319,7 @@ COMMIT;
 --   (enabling a new country may also need its calling code in supabase/functions/_shared/otpCountry.ts)
 -- Down path (documented only, never executed here; revert send-otp first):
 --   SELECT cron.unschedule('issue_4569_otp_send_ledger_purge');
+--   DELETE FROM public.ops_cron_registry WHERE jobname = 'issue_4569_otp_send_ledger_purge';
 --   DROP FUNCTION public.purge_otp_send_ledger();
 --   DROP FUNCTION public.settle_otp_send(uuid, text, text);
 --   DROP FUNCTION public.reserve_otp_send(uuid, text, text, text);

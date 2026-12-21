@@ -30,6 +30,10 @@ import { HostPlanSection } from "./HostPlanSection";
 import { RecordHygiene } from "./RecordHygiene";
 import { HostBrandsOfferings } from "./HostBrandsOfferings";
 import { CardReview } from "../work/CardReview";
+import { CreatorProgramSection } from "../programs/CreatorProgramSection";
+import { creatorProgramOnBoard } from "../../services/flowsService";
+import { useAuth } from "../../context/AuthContext";
+import { canOpenPage } from "../../lib/access";
 import { hostMissing } from "../../lib/opsModel";
 import { CardFiles } from "../ops/CardFiles";
 import { useCardUploads } from "../../hooks/useCardFiles";
@@ -1297,6 +1301,8 @@ export function RecordPanel({
         <HostOverview record={record} pipeline={pipeline} def={def} config={config} me={config?.me?.email}
           onChanged={() => { setReloadTick((n) => n + 1); pipe.refetch?.({ quiet: true }); }}
           onLog={() => openLogCall()} />
+        {/* #4847 M60 (spec 6.3): a Creator Programme member's review lives on their Creators card. */}
+        {pipeline === "creators" && <CreatorProgramOnCard recordId={record.id} />}
         {/* #4571 design v5: the reply nudge and archive state first (RecordHygiene; Merge and Archive come from the ⋯ menu). */}
         <RecordHygiene record={record} pipeline={pipeline} disabled={locked || pending} request={hygieneAsk} inMenu
           onChanged={() => { setReloadTick((n) => n + 1); pipe.refetch({ quiet: true }); onHygieneChanged?.(); }}
@@ -1514,4 +1520,23 @@ export function RecordPanel({
       </div>
     </Drawer>
   );
+}
+
+/** #4847 M60: the Creator Programme section on a creator card that belongs to a Programme member (Gigs access only). */
+function CreatorProgramOnCard({ recordId }) {
+  const { access } = useAuth();
+  const allowed = canOpenPage(access, "program-gigs");
+  const [creatorId, setCreatorId] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (!allowed) return undefined;
+    let live = true;
+    creatorProgramOnBoard()
+      .then((map) => { if (live) { setCreatorId(map?.[recordId]?.creator_id || null); setError(null); } })
+      .catch((e) => { if (live) setError(e); });
+    return () => { live = false; };
+  }, [allowed, recordId]);
+  if (!allowed) return null;
+  if (error) return <p role="alert" className="text-[13px] text-[var(--color-error-700)]">Couldn&apos;t check the Creator Programme: {error.message || "try again"}.</p>;
+  return creatorId ? <CreatorProgramSection creatorId={creatorId} /> : null;
 }

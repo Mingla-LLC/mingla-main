@@ -1,0 +1,97 @@
+// Issue #4943 B1 — the repo's cron registry contract matches the migrations that seed it.
+//
+// docs/contracts/cron-registry.json lists every production pg_cron job by name.
+// 20290309204943 seeds public.ops_cron_registry with production as read on
+// 2026-12-20; 20290309214943 swaps the broken hourly calendar reminder for three
+// inactive ones. After both, the table must equal the contract, and every live
+// job must be owned by a migration that names it. The live side (cron.job vs
+// the table, both ways) is issue_4943_b1_cron_registry.implementor.pg17.test.sql.
+//
+// MINGLA-INVARIANT: I-4943-B-CLASS-C-KEEPS-CLOCK | issue #4943 | every class C (time-based) job in the cron registry has a schedule and is owned by a migration that schedules it by name; step B never turns a class C clock into a trigger-only job.
+//
+// FAILS-ON-REVERT: delete either migration, or drop a job from the contract or a
+// seed, and the seed/contract comparison below fails.
+
+import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+
+type Job = {
+  jobname: string; schedule: string; active: boolean; class: string; money: boolean;
+  owner_migration: string; status: string;
+};
+
+const dir = new URL("../", import.meta.url);
+const contract = JSON.parse(
+  Deno.readTextFileSync(new URL("../../../docs/contracts/cron-registry.json", import.meta.url)),
+) as { jobs: Job[] };
+const m1 = Deno.readTextFileSync(new URL("20290309204943_issue_4943_cron_registry_and_response_health.sql", dir));
+const m2 = Deno.readTextFileSync(new URL("20290309214943_issue_4943_adopt_unowned_cron_jobs.sql", dir));
+// Follow-up registrations for jobs other issues added after the seed (each a single registry upsert).
+const followUps = ["20290309224943_issue_4943_register_card_links_audit.sql", "20290309234569_issue_4569_otp_send_caps.sql"].map((f) => Deno.readTextFileSync(new URL(f, dir)));
+
+function seedRows(sql: string): Job[] {
+  const block = sql.slice(sql.indexOf("INSERT INTO public.ops_cron_registry"));
+  const re = /\('([^']+)', '([^']+)', (true|false), '([ABCD])', (true|false), '([^']+)', '(live|pending)'\)/g;
+  return [...block.matchAll(re)].map((m) => ({
+    jobname: m[1], schedule: m[2], active: m[3] === "true", class: m[4], money: m[5] === "true",
+    owner_migration: m[6], status: m[7],
+  }));
+}
+
+Deno.test("B1-C1 seeds after both migrations equal the contract, field by field", () => {
+  const removed = [...m2.matchAll(/DELETE FROM public\.ops_cron_registry WHERE jobname = '([^']+)'/g)].map((m) => m[1]);
+  assertEquals(removed, ["notify-calendar-reminder-hourly"]);
+  const after = new Map<string, Job>();
+  for (const j of seedRows(m1)) after.set(j.jobname, j);
+  for (const r of removed) after.delete(r);
+  for (const j of seedRows(m2)) if (!after.has(j.jobname)) after.set(j.jobname, j);
+  for (const f of followUps) for (const j of seedRows(f)) after.set(j.jobname, j);
+  const sorted = [...after.values()].sort((a, b) => (a.jobname < b.jobname ? -1 : 1));
+  assertEquals(sorted, contract.jobs);
+  assert(seedRows(m1).length >= 117, "part 1 seeds every production job (116 live + 1 pending)");
+});
+
+Deno.test("B1-C2 every live job is owned by a migration file that names it", () => {
+  const seen = new Set<string>();
+  for (const j of contract.jobs) {
+    assert(!seen.has(j.jobname), `duplicate ${j.jobname}`);
+    seen.add(j.jobname);
+    if (j.status !== "live") continue;
+    let text = "";
+    try {
+      text = Deno.readTextFileSync(new URL(j.owner_migration, dir));
+    } catch {
+      throw new Error(`${j.jobname}: owner migration ${j.owner_migration} is not in supabase/migrations`);
+    }
+    assert(text.includes(`'${j.jobname}'`), `${j.jobname}: ${j.owner_migration} does not name it`);
+  }
+});
+
+Deno.test("B1-C3 class C keeps a clock (I-4943-B-CLASS-C-KEEPS-CLOCK)", () => {
+  const classC = contract.jobs.filter((j) => j.class === "C");
+  assert(classC.length >= 40, `expected the time-based jobs, found ${classC.length}`);
+  for (const j of classC) assert(/^\S+( \S+){4}$/.test(j.schedule), `${j.jobname} has a five-field schedule`);
+});
+
+Deno.test("B1-C4 the 12 unowned jobs are owned now, and the reminders start switched off", () => {
+  const adopted = [
+    "cleanup-old-notifications", "notify-lifecycle-daily", "notify-holiday-reminder-daily",
+    "compute-engagement-scores-weekly", "notify-birthday-reminder-daily", "cleanup-stale-leaderboard-presence",
+    "expire-tag-along-requests", "orch_0558_match_telemetry_purge", "issue_4402_gig_timers",
+    "issue_4847_gmail_backfill", "issue_4847_gmail_renew",
+  ];
+  for (const n of adopted) {
+    const j = contract.jobs.find((x) => x.jobname === n);
+    assert(j, `${n} is in the contract`);
+    assertEquals(j.owner_migration, "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql");
+  }
+  for (const t of ["tomorrow", "today", "feedback"]) {
+    const j = contract.jobs.find((x) => x.jobname === `notify-calendar-reminder-${t}`);
+    assert(j && j.active === false, `notify-calendar-reminder-${t} starts inactive`);
+    assert(m2.includes(`"reminderType": "${t}"`), `${t} job sends reminderType ${t}`);
+  }
+  assert(!contract.jobs.some((x) => x.jobname === "notify-calendar-reminder-hourly"), "the broken hourly job is gone");
+  const code = (m1 + m2).replace(/--.*$/gm, "");
+  const vaultReads = code.replace(/decrypted_secret(\s|\\n)+from(\s|\\n)+vault\.decrypted_secrets/gi, "");
+  assert(!/decrypted_secret/i.test(vaultReads), "secrets only by Vault name");
+  assert(!/\bEXECUTE\s+(?!FUNCTION|ON)/i.test(code), "no dynamic SQL");
+});

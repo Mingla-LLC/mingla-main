@@ -307,8 +307,7 @@ BEGIN
   PERFORM pg_temp.l_assert((v->'can'->>'export')::boolean = false AND (v->'can'->>'add_to_pipeline')::boolean = false,
     'A1-T-1f lead access without crm: export and Add to pipeline hidden');
   PERFORM pg_temp.l_assert(pg_temp.l_state($$SELECT public.admin_leads_export('{}'::jsonb)$$) = '42501', 'A1-T-1f lead access without crm cannot export (42501)');
-  PERFORM pg_temp.l_assert(pg_temp.l_state(format($$SELECT public.admin_lead_link_crm(%L, %L)$$, v_lead, gen_random_uuid())) = '42501',
-    'A1-T-1f lead access without crm cannot link a card (42501)');
+  -- [TEST-MOD #4847] M60: admin_lead_link_crm is retired (a lead's card is the card_links mirror).
   PERFORM pg_temp.l_as(v_out);
   PERFORM pg_temp.l_assert(pg_temp.l_state($$SELECT public.admin_leads_list('{}'::jsonb)$$) = '42501', 'A1-T-1f an outsider is refused');
   RESET ROLE;
@@ -318,12 +317,10 @@ BEGIN
   INSERT INTO public.crm_records (pipeline, name, stage, created_by, updated_by) VALUES ('creators', 'Mix Person Two', 'identified', 'x@mingla-fixture.org', 'x@mingla-fixture.org') RETURNING id INTO v_rec2;
   SET LOCAL ROLE authenticated;
   PERFORM pg_temp.l_as(v_admin);
-  v := public.admin_lead_link_crm(v_lead, v_rec);
-  PERFORM pg_temp.l_assert(v->'crm'->>'pipeline' = 'creators', 'A1-T-5f A1-SC-29 linking a creators card');
-  PERFORM pg_temp.l_assert(pg_temp.l_state(format($$SELECT public.admin_lead_link_crm(%L, %L)$$, v_lead, v_rec2)) = 'PT409',
-    'A1-T-5f A1-SC-29 a lead linked elsewhere raises PT409');
+  -- [TEST-MOD #4847] M60: linking a lead by hand is retired (admin_lead_link_crm); the lead's card is the mirror of its
+  -- responses' card links, so the drawer shows both events and no card here.
   v := public.admin_lead_get(v_lead);
-  PERFORM pg_temp.l_assert(v->'crm'->>'id' = v_rec::text AND jsonb_array_length(v->'events') = 2, 'A1 the drawer has the card and both events');
+  PERFORM pg_temp.l_assert(jsonb_array_length(v->'events') = 2, 'A1 the drawer has both events');
   PERFORM pg_temp.l_assert(v::text NOT LIKE '%TESTGCLID123%' AND (SELECT e->>'ad' FROM jsonb_array_elements(v->'events') e WHERE e->>'source' = 'form') = 'meta_click',
     'A1 the drawer ad line is the platform only, never the click id');
   -- A moved call keeps its booked time for the drawer's "Was: <time>" line (the #4339 row it replaces showed it).

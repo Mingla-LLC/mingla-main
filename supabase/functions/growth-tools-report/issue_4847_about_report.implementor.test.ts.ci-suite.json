@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/growth-tools-report/issue_4847_about_report.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4847-about-report",
+  "profile": "deno-2-unit"
+}

@@ -140,9 +140,6 @@ export function RoleHomePage() {
               label="Creators due"
               note={overdueNote(creatorsDue)}
             />
-            {data.beta_leads_new !== null && data.beta_leads_new !== undefined ? (
-              <StatTile href="#/beta-leads?show=new" value={data.beta_leads_new} label="New beta leads" />
-            ) : null}
           </StatTileRow>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
