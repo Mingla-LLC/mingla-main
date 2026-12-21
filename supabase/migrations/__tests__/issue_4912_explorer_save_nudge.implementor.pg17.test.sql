@@ -146,6 +146,11 @@ $$;
 CREATE FUNCTION pg_temp.sends(p_tag text, p_step integer) RETURNS public.explorer_save_nudge_sends LANGUAGE sql AS $$
   SELECT s FROM public.explorer_save_nudge_sends s WHERE s.user_id = pg_temp.u(p_tag) AND s.step = p_step
 $$;
+-- The address the claim gave the sender for a fixture person.
+CREATE FUNCTION pg_temp.mail(p_tag text) RETURNS text LANGUAGE sql AS $$
+  SELECT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), au.email)))
+    FROM public.profiles p LEFT JOIN auth.users au ON au.id = p.id WHERE p.id = pg_temp.u(p_tag)
+$$;
 CREATE FUNCTION pg_temp.copy(p_city uuid, p_step integer, p_word text) RETURNS void LANGUAGE sql AS $$
   INSERT INTO public.explorer_save_nudge_copy(city_id, step, push_title, push_body, email_subject, email_body)
   VALUES (p_city, p_step, p_word || ' title', p_word || ' body', p_word || ' subject', p_word || ' mail')
@@ -171,7 +176,8 @@ BEGIN
             WHERE p.pronamespace = 'public'::regnamespace
               AND p.proname IN ('explorer_save_nudge_claim_due', 'explorer_save_nudge_mark',
                                 'explorer_save_nudge_still_due', 'explorer_save_nudge_has_saved',
-                                'explorer_save_nudge_email_only', 'explorer_save_nudge_email_allowed') LOOP  -- (hour_known and local_hour are plain helpers)
+                                'explorer_save_nudge_email_only', 'explorer_save_nudge_email_allowed',
+                                'explorer_save_nudge_push_allowed') LOOP  -- (hour_known and local_hour are plain helpers)
     PERFORM pg_temp.ok(r.prosecdef AND r.proconfig::text LIKE '%search_path=public, pg_temp%',
       'N-1 ' || r.proname || ' is SECURITY DEFINER with a pinned search_path');
     PERFORM pg_temp.ok(NOT has_function_privilege('anon', r.oid, 'EXECUTE')
@@ -607,16 +613,16 @@ BEGIN
   -- A row the run had no time for.
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('pt_a'), 24, 'retry', NULL, 'run_budget');
   -- Email only from here on.
-  PERFORM pg_temp.ok(public.explorer_save_nudge_email_only(pg_temp.u('pt_c'), 24), 'N-11 a claimed row is barred from push');
-  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('ord'), 24), 'N-11 a row that is not claimed is not barred (and nothing may be sent)');
-  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('e200'), 24), 'N-11 nor is a person with no record');
+  PERFORM pg_temp.ok(public.explorer_save_nudge_email_only(pg_temp.u('pt_c'), 24, pg_temp.mail('pt_c')), 'N-11 a claimed row is barred from push');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('ord'), 24, pg_temp.mail('ord')), 'N-11 a row that is not claimed is not barred (and nothing may be sent)');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('e200'), 24, pg_temp.mail('e200')), 'N-11 nor is a person with no record');
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('pt_c'), 24, 'retry', NULL, 'email_provider_unavailable');
   UPDATE public.explorer_save_nudge_sends SET claimed_at = now() - interval '31 minutes' WHERE user_id = pg_temp.u('pt_c');
   -- N-7 finished rows, however old: sent (ord, who also saves; p_mktfalse, who does not),
   -- skipped (s_seen, below), failed (c_notlive).
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('p_mktfalse'), 24, 'sent', 'push', NULL);
   -- A row handed back is not "claimed": it cannot be barred or sent until it is claimed again.
-  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_two'), 24), 'N-11 a row handed back for retry is not barred from push');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_two'), 24, pg_temp.mail('p_two')), 'N-11 a row handed back for retry is not barred from push');
   PERFORM pg_temp.ok(NOT public.explorer_save_nudge_still_due(pg_temp.u('p_two'), 24), 'N-13 a row handed back for retry is not due until it is claimed again');
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('c_notlive'), 24, 'failed', NULL, 'push_provider_request_invalid');
   -- N-12 a row handed back whose owner then saves.
@@ -668,12 +674,24 @@ BEGIN
   PERFORM pg_temp.eq((pg_temp.got(8, 'lngday') ->> 'pushAllowed')::boolean, true, 'N-11 but may push again (the push key makes that safe)');
   PERFORM pg_temp.eq((pg_temp.got(8, 'e24') ->> 'emailAllowed')::boolean, true, 'N-11 a row handed back with a known answer is not barred');
   -- An unsubscribe after the claim stops the email at the last moment.
-  PERFORM pg_temp.ok(public.explorer_save_nudge_email_only(pg_temp.u('p_twoa'), 24), 'N-11 a claimed person who may be emailed gets a yes');
+  PERFORM pg_temp.ok(public.explorer_save_nudge_email_only(pg_temp.u('p_twoa'), 24, pg_temp.mail('p_twoa')), 'N-11 a claimed person who may be emailed gets a yes');
   INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope) VALUES ('TwoA.Profile@n4912-people.com', 'email', 'global');
-  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_twoa'), 24), 'N-11 an unsubscribe since the claim turns it into a no');
-  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_emailoff'), 24), 'N-11 a person with email switched off gets a no');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_twoa'), 24, pg_temp.mail('p_twoa')), 'N-11 an unsubscribe since the claim turns it into a no');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_emailoff'), 24, pg_temp.mail('p_emailoff')), 'N-11 a person with email switched off gets a no');
+  -- The address changed after the claim: the email would go to the old one, so the answer is no.
+  PERFORM pg_temp.ok(public.explorer_save_nudge_email_only(pg_temp.u('p_supptx'), 24, 'p_supptx@n4912-people.com'), 'N-11 the claimed address, unchanged, gets a yes');
+  UPDATE public.profiles SET email = 'moved@n4912-people.com' WHERE id = pg_temp.u('p_supptx');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_supptx'), 24, 'p_supptx@n4912-people.com'),
+    'N-11 once the person''s address has changed, the old one is not written to');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_supptx'), 24, NULL), 'N-11 no address is a no');
+  -- Push switched off after the claim.
+  PERFORM pg_temp.ok(public.explorer_save_nudge_push_allowed(pg_temp.u('e24')) AND NOT public.explorer_save_nudge_push_allowed(pg_temp.u('p_pushoff'))
+    AND NOT public.explorer_save_nudge_push_allowed(pg_temp.u('p_chip')), 'N-10 the push rule answers for a person on its own');
+  INSERT INTO public.notification_preferences(user_id, push_enabled) VALUES (pg_temp.u('e24'), false);
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_push_allowed(pg_temp.u('e24')), 'N-10 and follows a switch made after the claim');
+  DELETE FROM public.notification_preferences WHERE user_id = pg_temp.u('e24');
   PERFORM pg_temp.ok((pg_temp.sends('p_emailoff', 24)).no_push, 'N-11 and is barred from push all the same');
-  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('lngday'), 24) AND NOT (pg_temp.sends('lngday', 24)).no_push,
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('lngday'), 24, pg_temp.mail('lngday')) AND NOT (pg_temp.sends('lngday', 24)).no_push,
     'N-11 a row barred from email cannot become email only');
   PERFORM pg_temp.ok(public.explorer_save_nudge_email_allowed(pg_temp.u('ord'), 'ord@n4912-people.com')
     AND NOT public.explorer_save_nudge_email_allowed(pg_temp.u('ord'), NULL)
@@ -685,7 +703,7 @@ BEGIN
   UPDATE public.explorer_save_nudge_sends SET claimed_at = now() - interval '31 minutes'
    WHERE user_id IN (pg_temp.u('h9'), pg_temp.u('pt_c'));
   -- An abandoned claim that was already email only keeps its email (its key makes a resend safe).
-  PERFORM public.explorer_save_nudge_email_only(pg_temp.u('pt_d'), 24);
+  PERFORM public.explorer_save_nudge_email_only(pg_temp.u('pt_d'), 24, pg_temp.mail('pt_d'));
   UPDATE public.explorer_save_nudge_sends SET claimed_at = now() - interval '31 minutes' WHERE user_id = pg_temp.u('pt_d');
   PERFORM pg_temp.eq(pg_temp.claim(81), 3, 'N-11 all three are taken again');
   PERFORM pg_temp.ok((pg_temp.got(81, 'pt_d') ->> 'emailAllowed')::boolean AND NOT (pg_temp.got(81, 'pt_d') ->> 'pushAllowed')::boolean,

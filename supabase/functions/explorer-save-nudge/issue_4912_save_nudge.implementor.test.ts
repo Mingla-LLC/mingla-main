@@ -60,7 +60,7 @@ interface Calls {
   claimLimits: number[];
   logs: string[];
   stillDue: number;
-  emailOnly: Array<[string, number]>;
+  emailOnly: Array<[string, number, string]>;
   order: string[];
 }
 
@@ -79,8 +79,9 @@ function harness(over: Partial<NudgeDeps> = {}, rows: NudgeRow[] = [row()]) {
       calls.stillDue += 1;
       return Promise.resolve(true);
     },
-    emailOnly: (userId, step) => {
-      calls.emailOnly.push([userId, step]);
+    pushStillAllowed: () => Promise.resolve(true),
+    emailOnly: (userId, step, email) => {
+      calls.emailOnly.push([userId, step, email]);
       calls.order.push("emailOnly");
       return Promise.resolve(true);
     },
@@ -381,7 +382,7 @@ Deno.test("D-20: before an email is tried the row is barred from push, so a lost
   // Push off: bar, then send.
   let h = harness();
   await processRow(row({ pushAllowed: false }), h.deps);
-  assertEquals(h.calls.emailOnly, [[USER, 24]]);
+  assertEquals(h.calls.emailOnly, [[USER, 24, "ada@harmattan-guest.ng"]], "the bar is asked about the address being written to");
   assertEquals(h.calls.order, ["emailOnly", "sendEmail"]);
   // No subscription: the same, after the push answer.
   h = harness({ sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_no_valid_subscription" }) });
@@ -591,24 +592,28 @@ Deno.test("W-3: the database calls use the right functions and arguments, and an
   const w = wiring();
   assertEquals((await w.deps.claimDue(25)).length, 1);
   assertEquals(await w.deps.stillDue(USER, 24), true);
-  assertEquals(await w.deps.emailOnly(USER, 72), true);
+  assertEquals(await w.deps.emailOnly(USER, 72, "a@b.co"), true);
+  assertEquals(await w.deps.pushStillAllowed(USER), true);
   await w.deps.mark(USER, 24, "sent", "push", null);
   assertEquals(w.rpcs, [
     ["explorer_save_nudge_claim_due", { p_limit: 25 }],
     ["explorer_save_nudge_still_due", { p_user: USER, p_step: 24 }],
-    ["explorer_save_nudge_email_only", { p_user: USER, p_step: 72 }],
+    ["explorer_save_nudge_email_only", { p_user: USER, p_step: 72, p_email: "a@b.co" }],
+    ["explorer_save_nudge_push_allowed", { p_user: USER }],
     ["explorer_save_nudge_mark", { p_user: USER, p_step: 24, p_state: "sent", p_channel: "push", p_reason: null }],
   ]);
   const failing = wiring({ rpc: () => Promise.resolve({ data: true, error: { message: "down" } }) }).deps;
   await assertRejects(() => failing.claimDue(25), Error, "claim_failed");
   await assertRejects(() => failing.stillDue(USER, 24), Error, "still_due_failed");
-  await assertRejects(() => failing.emailOnly(USER, 24), Error, "email_only_failed");
+  await assertRejects(() => failing.emailOnly(USER, 24, "a@b.co"), Error, "email_only_failed");
+  await assertRejects(() => failing.pushStillAllowed(USER), Error, "push_allowed_failed");
   await assertRejects(() => failing.mark(USER, 24, "sent", "push", null), Error, "mark_failed");
   // Anything but true is a no.
   for (const data of [false, null, "true", 1]) {
     const d = wiring({ rpc: () => Promise.resolve({ data, error: null }) }).deps;
     assertEquals(await d.stillDue(USER, 24), false);
-    assertEquals(await d.emailOnly(USER, 24), false);
+    assertEquals(await d.emailOnly(USER, 24, "a@b.co"), false);
+    assertEquals(await d.pushStillAllowed(USER), false);
   }
   assertEquals(await wiring({ rpc: () => Promise.resolve({ data: null, error: null }) }).deps.claimDue(25), []);
 });
@@ -713,9 +718,10 @@ Deno.test("W-8: a whole run through the real wiring: one push, recorded, with th
     "explorer_save_nudge_claim_due",
     "explorer_save_nudge_still_due",
     "explorer_save_nudge_still_due",
+    "explorer_save_nudge_push_allowed",
     "explorer_save_nudge_mark",
   ]);
-  assertEquals(w.rpcs[3][1], { p_user: USER, p_step: 24, p_state: "sent", p_channel: "push", p_reason: null });
+  assertEquals(w.rpcs[4][1], { p_user: USER, p_step: 24, p_state: "sent", p_channel: "push", p_reason: null });
   assertEquals(w.pushes.length, 1);
   assertMatch(String(w.pushes[0].oneSignalIdempotencyKey), PUSH_UUID);
   assertEquals((w.pushes[0].data as Record<string, unknown>).notificationId, "n-1");
@@ -740,7 +746,7 @@ Deno.test("D-22: the second message goes through every leg as step 72, never as 
   const signed: string[] = [];
   h = harness({ signUnsubscribe: (_e, campaignId, exp) => { signed.push(`${campaignId}|${exp}`); return Promise.resolve("tok"); } });
   assertEquals((await processRow(second({ pushAllowed: false }), h.deps)).kind, "email");
-  assertEquals(h.calls.emailOnly, [[USER, 72]]);
+  assertEquals(h.calls.emailOnly, [[USER, 72, "ada@harmattan-guest.ng"]]);
   assertEquals(signed, [`form:explorer-save-nudge-72|${unsubscribeExp(second())}`]);
   assertEquals((h.calls.emails[0] as Record<string, string>).idempotencyKey, `explorer-save-nudge-72-${USER}`);
   assertEquals(h.calls.marks, [[USER, 72, "sent", "email", null]]);
@@ -868,7 +874,7 @@ Deno.test("W-10: the real handler: its database calls, the push, the inbox flag 
     due = [row({ pushAllowed: false })];
     res = await call();
     assertEquals(await res.json(), { ok: true, claimed: 1, push: 0, email: 1, skipped: 0, retried: 0, failed: 0 });
-    assertEquals(rpc("explorer_save_nudge_email_only")?.body, { p_user: USER, p_step: 24 });
+    assertEquals(rpc("explorer_save_nudge_email_only")?.body, { p_user: USER, p_step: 24, p_email: "ada@harmattan-guest.ng" });
     assert(!seen.some((s) => s.url.includes("onesignal.com")), "no push when push is not allowed");
     const email = seen.find((s) => s.url.includes("api.resend.com"));
     assertEquals(email?.url, "https://api.resend.com/emails");
@@ -921,4 +927,21 @@ Deno.test("D-25: a save while the sender is waiting stops what has not gone yet"
     await processRow(row(over), h.deps);
     assertEquals(h.calls.stillDue, n);
   }
+});
+
+Deno.test("D-26: push switched off while the sender was waiting becomes an email, never a push", async () => {
+  let h = harness({ pushStillAllowed: () => Promise.resolve(false) });
+  assertEquals(await processRow(row(), h.deps), { kind: "email" });
+  assertEquals(h.calls.pushes.length, 0);
+  assertEquals(h.calls.emails.length, 1);
+  assertEquals(h.calls.marks, [[USER, 24, "sent", "email", null]]);
+  // With no way to email them either, it is closed with nothing sent.
+  h = harness({ pushStillAllowed: () => Promise.resolve(false) });
+  assertEquals(await processRow(row({ emailAllowed: false }), h.deps), { kind: "skipped" });
+  assertEquals(h.calls.pushes.length + h.calls.emails.length, 0);
+  // The check failing is not a yes: nothing is sent and the row is left for a later run.
+  h = harness({ pushStillAllowed: () => Promise.reject(new Error("push_allowed_failed")) });
+  const res = await runNudge(post(), h.deps);
+  assertEquals(res.status, 502);
+  assertEquals(h.calls.pushes.length + h.calls.emails.length, 0);
 });

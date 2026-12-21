@@ -254,6 +254,24 @@ COMMENT ON FUNCTION public.explorer_save_nudge_email_allowed(uuid, text) IS
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_email_allowed(uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_email_allowed(uuid, text) TO service_role;
 
+-- May this person be pushed the nudge, right now? Read at the claim and
+-- again just before the push is sent.
+CREATE OR REPLACE FUNCTION public.explorer_save_nudge_push_allowed(p_user uuid)
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  RETURN NOT EXISTS (SELECT 1 FROM public.notification_preferences np
+                      WHERE np.user_id = p_user AND np.push_enabled IS FALSE)
+     AND public.can_send(p_user, 'marketing', 'push', NULL);
+END;
+$fn$;
+COMMENT ON FUNCTION public.explorer_save_nudge_push_allowed(uuid) IS
+  'Issue #4912: true unless the person switched push off in the app or turned off the Marketing push chip.';
+REVOKE ALL ON FUNCTION public.explorer_save_nudge_push_allowed(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_push_allowed(uuid) TO service_role;
+
 --------------------------------------------------------------------------------
 -- 5. Claim who is due now. The sender calls this once per run.
 --------------------------------------------------------------------------------
@@ -362,9 +380,7 @@ BEGIN
            'pushAllowed',
              NOT c.no_push
              AND public.explorer_save_nudge_hour_known(w.timezone, w.lng)
-             AND NOT EXISTS (SELECT 1 FROM public.notification_preferences np
-                          WHERE np.user_id = w.user_id AND np.push_enabled IS FALSE)
-             AND public.can_send(w.user_id, 'marketing', 'push', NULL),
+             AND public.explorer_save_nudge_push_allowed(w.user_id),
            'emailAllowed',
              NOT c.no_email
              AND public.explorer_save_nudge_email_allowed(w.user_id, w.email)
@@ -452,7 +468,8 @@ GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_mark(uuid, integer, text, t
 --     tried, so a later run can never add a push to an email that may have
 --     arrived.
 --------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.explorer_save_nudge_email_only(p_user uuid, p_step integer)
+DROP FUNCTION IF EXISTS public.explorer_save_nudge_email_only(uuid, integer);
+CREATE OR REPLACE FUNCTION public.explorer_save_nudge_email_only(p_user uuid, p_step integer, p_email text)
 RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -468,18 +485,21 @@ BEGIN
   IF v_n <> 1 THEN
     RETURN false;
   END IF;
-  -- The claim's answer may be minutes old: an unsubscribe or a switch since
-  -- then must stop this email. Same address rule as the claim.
+  -- The claim's answer may be minutes old. The email goes to p_email, the
+  -- address the claim gave the sender: it must still be the person's address,
+  -- and no unsubscribe or switch since then may apply to it.
   SELECT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), au.email))) INTO v_email
     FROM public.profiles p LEFT JOIN auth.users au ON au.id = p.id
    WHERE p.id = p_user;
-  RETURN public.explorer_save_nudge_email_allowed(p_user, v_email);
+  RETURN p_email IS NOT NULL
+     AND v_email IS NOT DISTINCT FROM p_email
+     AND public.explorer_save_nudge_email_allowed(p_user, p_email);
 END;
 $fn$;
-COMMENT ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) IS
-  'Issue #4912: bars a claimed nudge from push for good, before its email is tried, and answers whether the email may go: false when the row is not claimed, is barred from email, or the person has since unsubscribed or switched email off. Sender only (service_role).';
-REVOKE ALL ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) TO service_role;
+COMMENT ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer, text) IS
+  'Issue #4912: bars a claimed nudge from push for good, before its email is tried, and answers whether the email may go to p_email: false when the row is not claimed or is barred from email, when p_email is no longer the person''s address, or when they have since unsubscribed or switched email off. Sender only (service_role).';
+REVOKE ALL ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer, text) TO service_role;
 
 --------------------------------------------------------------------------------
 -- 8. Admin: read the page, write copy, list test accounts. Staff only.

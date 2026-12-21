@@ -57,11 +57,13 @@ export interface NudgeDeps {
     reason: string | null,
   ): Promise<void>;
   /**
-   * Bars the claimed row from push for good and answers whether the email may go now. False when
-   * the row is no longer claimed, or the person has unsubscribed or switched email off since
-   * the claim.
+   * Bars the claimed row from push for good and answers whether the email may go to `email` now.
+   * False when the row is no longer claimed, the address is no longer the person's, or they
+   * have unsubscribed or switched email off since the claim.
    */
-  emailOnly(userId: string, step: NudgeStep): Promise<boolean>;
+  emailOnly(userId: string, step: NudgeStep, email: string): Promise<boolean>;
+  /** Whether the person may be pushed right now (the app's push switch and the Marketing chip). */
+  pushStillAllowed(userId: string): Promise<boolean>;
   /** The in-app inbox row (notify-dispatch, push skipped). ok = the call was answered. */
   writeInbox(input: InboxInput): Promise<{ ok: boolean; notificationId: string | null }>;
   sendPush(input: PushInput): Promise<PushResult>;
@@ -227,7 +229,7 @@ async function sendEmailLeg(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
   // must not add a push to an email that may have arrived. The same call reads the person's
   // email switches and unsubscribes again; on a no, nothing is sent and the row is left for
   // the next claim, which closes it.
-  if (!(await deps.emailOnly(row.userId, row.step))) return { kind: "skipped" };
+  if (!(await deps.emailOnly(row.userId, row.step, row.email))) return { kind: "skipped" };
   if (!(await deps.stillDue(row.userId, row.step))) return await handBack(row, deps);
   const token = await deps.signUnsubscribe(row.email, unsubscribeCampaignId(row.step), unsubscribeExp(row));
   const email = buildNudgeEmail(row, token);
@@ -288,6 +290,8 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
   }
   // The inbox call can take seconds: the person may have saved meanwhile.
   if (!(await deps.stillDue(row.userId, row.step))) return await handBack(row, deps);
+  // ...or switched push off: then this is an email, as it would have been at the claim.
+  if (!(await deps.pushStillAllowed(row.userId))) return await sendEmailLeg(row, deps);
   const push = await deps.sendPush({
     userId: row.userId,
     title: row.pushTitle,

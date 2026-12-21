@@ -58,8 +58,13 @@ export function buildDeps(w: WiringInput): NudgeDeps {
       if (error) throw new Error("still_due_failed");
       return data === true;
     },
-    async emailOnly(userId, step) {
-      const { data, error } = await w.rpc("explorer_save_nudge_email_only", { p_user: userId, p_step: step });
+    async pushStillAllowed(userId) {
+      const { data, error } = await w.rpc("explorer_save_nudge_push_allowed", { p_user: userId });
+      if (error) throw new Error("push_allowed_failed");
+      return data === true;
+    },
+    async emailOnly(userId, step, email) {
+      const { data, error } = await w.rpc("explorer_save_nudge_email_only", { p_user: userId, p_step: step, p_email: email });
       if (error) throw new Error("email_only_failed");
       return data === true;
     },
