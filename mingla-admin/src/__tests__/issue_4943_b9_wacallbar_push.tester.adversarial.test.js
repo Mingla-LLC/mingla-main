@@ -1,7 +1,7 @@
 // Issue #4943 B9 — independent tester proof for the pushed WhatsApp ringing bar.
 //
 // The fake database below is written from whatsapp_ringing_for_me() in
-// 20290311044943_issue_4943_b9_wa_ringing_push.sql (owner first, others at +10 s, declined_by, 90 s
+// 20290311114943_issue_4943_b9_wa_ringing_push.sql (owner first, others at +10 s, declined_by, 90 s
 // expiry, answered/ended, calls off) and keeps its OWN clock; the browser clock is skewed from it.
 // Only the clock, timers, window/document and the RPC are fakes; lib/waRingingLive, lib/pageReturn
 // and lib/pollGate are the real modules.

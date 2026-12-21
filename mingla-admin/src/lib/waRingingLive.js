@@ -3,7 +3,7 @@
 // Before: WaCallBar read whatsapp_ringing_for_me every 3 s (calls on) or 60 s (calls off), in
 // hidden tabs too, about 2,265 reads a day. Now the database sends a private Realtime broadcast
 // on the 'wa-ringing' topic when a call rings, is answered, declined or ends (migration
-// 20290311044943). The payload is only {call_id, started_at, kind}; the bar re-reads through
+// 20290311114943). The payload is only {call_id, started_at, kind}; the bar re-reads through
 // whatsapp_ringing_for_me, which stays the only authority on who sees which call.
 //
 // When this reads (and nothing else makes it read):

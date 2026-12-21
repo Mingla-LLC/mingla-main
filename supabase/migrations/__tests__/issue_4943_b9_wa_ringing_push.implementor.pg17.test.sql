@@ -32,7 +32,7 @@
 -- step installs on the stand-in. The stand-in is removed at the end. Where Realtime is present
 -- the real table is used.
 --
--- FAILS-ON-REVERT: without 20290311044943_issue_4943_b9_wa_ringing_push.sql the \ir below fails
+-- FAILS-ON-REVERT: without 20290311114943_issue_4943_b9_wa_ringing_push.sql the \ir below fails
 -- and, with it restored but the trigger or policy removed, TRIG and POL go red.
 --
 -- Run from the repository root as supabase_admin.
@@ -67,7 +67,7 @@ end
 $s$;
 
 -- Re-run the migration (idempotent) so its policy step sees realtime.messages.
-\ir ../20290311044943_issue_4943_b9_wa_ringing_push.sql
+\ir ../20290311114943_issue_4943_b9_wa_ringing_push.sql
 
 begin;
 
