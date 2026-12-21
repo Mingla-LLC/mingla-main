@@ -2,8 +2,12 @@
 -- on 'wa-ringing'), not polled. Implementor suite on the fully replayed PG17 schema.
 --
 -- MINGLA-INVARIANT: I-WA-RINGING-PUSH-CARRIES-NO-PERSONAL-DATA | issue #4943 | the wa-ringing
---   broadcast payload is only call_id, started_at and kind; who sees a call is decided by
---   whatsapp_ringing_for_me() alone.
+--   broadcast payload is only call_id, started_at and kind (plus the message id the real
+--   realtime.send adds); who sees a call is decided by whatsapp_ringing_for_me() alone, and its
+--   next_check_at hint names no call.
+-- MINGLA-INVARIANT: I-WA-RINGING-NEXT-CHECK-ON-SERVER-CLOCK | issue #4943 | whatsapp_ringing_for_me
+--   returns server_now and next_check_at (the earliest +10 s of a live call owned by someone else
+--   that I have not declined), so the browser times its re-read on the database clock.
 -- MINGLA-INVARIANT: I-WA-RINGING-PUSH-NEVER-FAILS-THE-WEBHOOK | issue #4943 | a Realtime error in
 --   the whatsapp_ringing trigger is a WARNING; the webhook's insert or update always commits.
 -- MINGLA-INVARIANT: I-WA-RINGING-TOPIC-CALLS-ON-ONLY | issue #4943 | only a signed-in person with
@@ -12,7 +16,11 @@
 --
 --   TRIG  insert sends 'ring'; answered_by, declined_by and ended_at send answered / declined /
 --         ended (also through whatsapp_call_take); an unrelated update sends nothing; topic is
---         'wa-ringing', private; the payload has exactly call_id, started_at and kind.
+--         'wa-ringing', private; the payload has exactly call_id, started_at and kind (this stub;
+--         the real realtime.send also adds its message id).
+--   HINT  whatsapp_ringing_for_me keeps every rule (owner first, others after 10 s, declined,
+--         90 s expiry, calls off) and adds server_now and next_check_at: started_at + 10 s for a
+--         live call owned by someone else that I have not declined; null otherwise; no call detail.
 --   SAFE  realtime.send raising, or missing entirely, does not abort the insert or update.
 --   POL   realtime.messages: a calls-on person with access sees the wa-ringing broadcast;
 --         anon, a calls-off person, a person without Hosts and Creators access and anyone while
@@ -140,7 +148,7 @@ begin
   values ('b9call-1', '+2340000049431', 'tao.b94943@test.local', 'v=0 offer', now() - interval '2 seconds');
   perform pg_temp.chk('TRIG', 'insert sends one ring', (select string_agg(event, ',' order by seq) from tx_sent), 'ring');
   select payload into v from tx_sent order by seq desc limit 1;
-  perform pg_temp.chk('TRIG', 'payload has exactly call_id, kind, started_at',
+  perform pg_temp.chk('TRIG', 'payload has exactly call_id, kind, started_at (stub; real Realtime adds id)',
     (select string_agg(k, ',' order by k) from jsonb_object_keys(v) k), 'call_id,kind,started_at');
   perform pg_temp.chk('TRIG', 'payload carries no number, name or owner', (v::text like '%+234%' or v::text like '%b94943%')::text, 'false');
   perform pg_temp.chk('TRIG', 'payload call_id and kind', (v->>'call_id') || '/' || (v->>'kind'), 'b9call-1/ring');
@@ -192,6 +200,61 @@ begin
   values ('b9call-3', '+2340000049433', null, now());
   perform pg_temp.chk('SAFE', 'a missing realtime.send does not abort the insert',
     (select count(*)::text from public.whatsapp_ringing where call_id = 'b9call-3'), '1');
+end;
+$t$;
+
+-- ───────────────────────────── HINT ─────────────────────────────
+do $t$
+declare v jsonb; v_started timestamptz := now() - interval '3 seconds';
+begin
+  delete from public.whatsapp_ringing where call_id like 'b9call-%';
+  v := pg_temp.as_('tao', 'select public.whatsapp_ringing_for_me()::text')::jsonb;
+  perform pg_temp.chk('HINT', 'nothing ringing: no items, no next check',
+    (v->>'on') || '/' || jsonb_array_length(v->'items')::text || '/' || coalesce(v->>'next_check_at', 'null'), 'true/0/null');
+  perform pg_temp.chk('HINT', 'server_now is the database clock', ((v->>'server_now')::timestamptz = now())::text, 'true');
+  perform pg_temp.chk('HINT', 'the answer has only on, items, server_now, next_check_at',
+    (select string_agg(k, ',' order by k) from jsonb_object_keys(v) k), 'items,next_check_at,on,server_now');
+
+  insert into public.whatsapp_ringing (call_id, wa_e164, owner_email, started_at)
+  values ('b9hint-seth', '+2340000049441', 'seth.b94943@test.local', v_started);
+  v := pg_temp.as_('tao', 'select public.whatsapp_ringing_for_me()::text')::jsonb;
+  perform pg_temp.chk('HINT', 'someone else''s call 3 s in: not shown to me yet', jsonb_array_length(v->'items')::text, '0');
+  perform pg_temp.chk('HINT', 'next_check_at is its started_at + 10 s',
+    ((v->>'next_check_at')::timestamptz = v_started + interval '10 seconds')::text, 'true');
+  perform pg_temp.chk('HINT', 'the hint names no call', (v::text like '%b9hint%' or v::text like '%+234%')::text, 'false');
+
+  insert into public.whatsapp_ringing (call_id, wa_e164, owner_email, started_at)
+  values ('b9hint-early', '+2340000049442', 'kemi.b94943@test.local', now() - interval '1 second');
+  v := pg_temp.as_('tao', 'select public.whatsapp_ringing_for_me()::text')::jsonb;
+  perform pg_temp.chk('HINT', 'with two pending, next_check_at is the earliest',
+    ((v->>'next_check_at')::timestamptz = v_started + interval '10 seconds')::text, 'true');
+
+  perform pg_temp.as_('tao', 'select public.whatsapp_call_take(''b9hint-seth'', ''decline'')::text');
+  v := pg_temp.as_('tao', 'select public.whatsapp_ringing_for_me()::text')::jsonb;
+  perform pg_temp.chk('HINT', 'a call I declined gives no hint',
+    ((v->>'next_check_at')::timestamptz = now() - interval '1 second' + interval '10 seconds')::text, 'true');
+  update public.whatsapp_ringing set ended_at = now() where call_id = 'b9hint-early';
+  v := pg_temp.as_('tao', 'select public.whatsapp_ringing_for_me()::text')::jsonb;
+  perform pg_temp.chk('HINT', 'an ended call gives no hint', coalesce(v->>'next_check_at', 'null'), 'null');
+
+  insert into public.whatsapp_ringing (call_id, wa_e164, owner_email, started_at) values
+    ('b9hint-mine', '+2340000049443', 'tao.b94943@test.local', now() - interval '2 seconds'),
+    ('b9hint-nobody', '+2340000049444', null, now() - interval '2 seconds'),
+    ('b9hint-late', '+2340000049445', 'seth.b94943@test.local', now() - interval '11 seconds'),
+    ('b9hint-old', '+2340000049446', 'seth.b94943@test.local', now() - interval '95 seconds');
+  v := pg_temp.as_('tao', 'select public.whatsapp_ringing_for_me()::text')::jsonb;
+  perform pg_temp.chk('HINT', 'mine at once, no owner at once, others after 10 s, expired never (rules kept)',
+    (select string_agg(i->>'call_id', ',' order by i->>'call_id') from jsonb_array_elements(v->'items') i), 'b9hint-late,b9hint-mine,b9hint-nobody');
+  perform pg_temp.chk('HINT', 'none of those is pending: no hint', coalesce(v->>'next_check_at', 'null'), 'null');
+  perform pg_temp.chk('HINT', 'items keep their fields', (select string_agg(k, ',' order by k) from jsonb_object_keys((select i from jsonb_array_elements(v->'items') i where i->>'call_id' = 'b9hint-mine')) k),
+    'call_id,mine,number,started_at');
+
+  v := pg_temp.as_('kemi', 'select public.whatsapp_ringing_for_me()::text')::jsonb;
+  perform pg_temp.chk('HINT', 'calls off: the old shape, no clock, no hint', v::text, '{"on": false, "items": []}');
+  perform pg_temp.chk('HINT', 'no access: refused as before', left(pg_temp.as_('zed', 'select public.whatsapp_ringing_for_me()::text'), 10), 'ERR:42501:');
+  perform pg_temp.chk('HINT', 'grants unchanged',
+    has_function_privilege('anon', 'public.whatsapp_ringing_for_me()', 'execute')::text || ',' ||
+    has_function_privilege('authenticated', 'public.whatsapp_ringing_for_me()', 'execute')::text, 'false,true');
 end;
 $t$;
 
@@ -247,7 +310,7 @@ do $t$
 declare v_fail integer; v_n integer;
 begin
   select count(*) filter (where not ok), count(*) into v_fail, v_n from tx_results;
-  if v_n < 30 then raise exception 'ISSUE-4943 B9 FAIL: only % checks ran; the suite did not execute fully', v_n; end if;
+  if v_n < 45 then raise exception 'ISSUE-4943 B9 FAIL: only % checks ran; the suite did not execute fully', v_n; end if;
   if v_fail > 0 then
     raise exception 'ISSUE-4943 B9 FAIL: % of % checks failed: %', v_fail, v_n,
       (select string_agg(test || ' ' || label || ' (' || detail || ')', '; ' order by seq) from tx_results where not ok);

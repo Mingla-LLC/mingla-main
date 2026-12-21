@@ -8,14 +8,18 @@
 //
 // When this reads (and nothing else makes it read):
 //   - on start (mount), and on the shared page-return signal (focus, visible again, back online;
-//     lib/pageReturn, at most once per 20 s per tab) — this is also the only time `on` is
-//     re-checked while calls are off;
-//   - on any broadcast, and when the channel reports SUBSCRIBED (first join and every rejoin
-//     after an error), so nothing that rang while the socket was away is missed;
-//   - at started_at + 10 s (everyone who is not the owner sees the call then) and started_at +
-//     90 s (the call expires) for every ring heard and every call on screen;
-//   - a safety read at most every 5 minutes while visible and on, so a dropped socket cannot
-//     hide a call forever.
+//     lib/pageReturn, at most once per 20 s per tab);
+//   - on a ring broadcast, and on answered / declined / ended for a call this bar shows;
+//   - when the channel reports SUBSCRIBED (first join and every rejoin after an error);
+//   - when the server says so. Every answer carries server_now and next_check_at (the moment a
+//     call I may not see yet, someone else's, becomes visible to me at +10 s). The next read is
+//     set for next_check_at - server_now after the answer arrives, and a call on screen gets a
+//     read at its expiry (started_at + 90 s - server_now). Delays come only from the database
+//     clock, never this browser's, so a skewed clock or a ring missed during a rejoin cannot
+//     hide a call from a non-owner;
+//   - a safety read every 5 minutes while the tab is visible AND focused; a visible tab without
+//     focus reads at most every 15 minutes (push covers it). With calls off, `on` is re-checked
+//     every 10 minutes while visible, so switching calls on works without leaving the tab.
 // While the tab is hidden it never reads: a read that falls due is remembered and made once
 // when the tab is visible again. With calls off (or no Hosts and Creators access) there is no
 // channel at all.
@@ -28,17 +32,19 @@ import { gatedRun } from "./pollGate.js";
 
 export const WA_RINGING_TOPIC = "wa-ringing";
 export const WA_RINGING_GATE_KEY = "wa-ringing";
-export const NON_OWNER_DELAY_MS = 10_000;
 export const RING_EXPIRY_MS = 90_000;
-export const RE_READ_SLACK_MS = 500;
-export const SAFETY_READ_MS = 300_000;
+export const RE_READ_SLACK_MS = 250;
+export const MIN_HINT_MS = 500;
+export const SAFETY_READ_MS = 300_000;          // visible and focused, calls on
+export const UNFOCUSED_READ_MS = 900_000;       // visible without focus, calls on
+export const OFF_RECHECK_MS = 600_000;          // visible, calls off
 export const HELD_RETRY_MS = 10_000;
-export const SKEW_RETRY_MS = 5_000;
 
 const defaultVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
+const defaultFocused = () => typeof document === "undefined" || typeof document.hasFocus !== "function" || document.hasFocus();
 
 /**
- * read()            resolves to { on, items } (crmService.fetchRinging) or throws.
+ * read()            resolves to { on, items, server_now, next_check_at } (crmService.fetchRinging) or throws.
  * onResult(r)       gets { on, items } after every successful read.
  * onOff(error)      the read was refused (no access): show nothing, no channel.
  * openChannel(onMessage, onStatus) opens the private channel and returns its close function.
@@ -53,6 +59,7 @@ export function createRingingLive({
   pageReturn,
   gate,
   isVisible = defaultVisible,
+  hasFocus = defaultFocused,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (h) => clearTimeout(h),
   now = () => Date.now(),
@@ -61,16 +68,18 @@ export function createRingingLive({
   let on = false;
   let dirty = false;      // a read fell due while hidden
   let reading = false;
-  let again = false;      // a read was asked for while one was in flight
+  let again = false;      // a change arrived while a read was in flight
+  let lastReadAt = -Infinity;
+  let shown = new Set();  // call ids on screen
   let closeChannel = null;
-  let safety = null;
-  const timers = new Map(); // key -> handle (re-reads at +10 s / +90 s, held retry)
+  let tick = null;
+  const timers = new Map(); // key -> handle: "hint", "exp:<call_id>", "held"
   let unsubReturn = () => {};
   let unsubVisible = () => {};
   const stats = { reads: 0, channelsOpened: 0 };
 
-  // `catchUp` reads (page return) are satisfied by a read already in flight; a change (a
-  // broadcast, a due re-read) that arrives mid-read needs one more read after it.
+  // `catchUp` reads (page return, periodic) are satisfied by a read already in flight; a change
+  // (a broadcast, a due re-read) that arrives mid-read needs one more read after it.
   function want({ catchUp = false } = {}) {
     if (!live) return;
     if (!isVisible()) { dirty = true; return; }
@@ -81,6 +90,7 @@ export function createRingingLive({
   async function run() {
     reading = true;
     dirty = false;
+    lastReadAt = now();
     let result;
     try {
       result = await gatedRun(gate, WA_RINGING_GATE_KEY, () => { stats.reads += 1; return read(); });
@@ -90,32 +100,37 @@ export function createRingingLive({
     if (!live) return;
     if (result.skipped) {
       // Held back by the tab's gate (backoff, breaker, budget): try again shortly.
-      schedule("held", HELD_RETRY_MS);
+      after("held", HELD_RETRY_MS, { replace: false });
     } else if (result.ok) {
       apply(result.data);
     } else if (gate.isHeld(WA_RINGING_GATE_KEY)) {
       // A server-side failure: keep what is on screen and the channel; retry after the backoff.
-      schedule("held", HELD_RETRY_MS);
+      after("held", HELD_RETRY_MS, { replace: false });
     } else {
       // Refused (no Hosts and Creators access, signed out): nothing rings here.
       setOn(false);
+      shown = new Set();
       onOff(result.error);
     }
-    armSafety();
+    armTick();
     if (again) { again = false; want(); }
   }
 
   function apply(data) {
     const items = Array.isArray(data?.items) ? data.items : [];
     setOn(data?.on === true);
+    shown = new Set(on ? items.map((i) => i.call_id) : []);
     if (on) {
+      // Server-relative delays: "x - server_now" in the database's clock, counted from now.
+      const serverNow = Date.parse(data?.server_now);
+      const base = Number.isFinite(serverNow) ? serverNow : now();
+      const hint = Date.parse(data?.next_check_at);
+      if (Number.isFinite(hint)) after("hint", Math.max(MIN_HINT_MS, hint - base + RE_READ_SLACK_MS));
+      else cancel("hint");
+      for (const key of [...timers.keys()]) if (key.startsWith("exp:") && !shown.has(key.slice(4))) cancel(key);
       for (const item of items) {
-        const at = Date.parse(item.started_at) + RING_EXPIRY_MS + RE_READ_SLACK_MS;
-        if (!Number.isFinite(at)) continue;
-        // Still listed although past expiry by this clock: the server's clock is behind ours.
-        // Look again in a few seconds instead of leaving a dead call on screen.
-        if (at - now() <= 0) schedule(`exp:${item.call_id}`, SKEW_RETRY_MS);
-        else scheduleAt(`exp:${item.call_id}`, at);
+        const started = Date.parse(item.started_at);
+        if (Number.isFinite(started)) after(`exp:${item.call_id}`, Math.max(MIN_HINT_MS, started + RING_EXPIRY_MS - base + RE_READ_SLACK_MS));
       }
     }
     onResult({ on, items });
@@ -137,41 +152,37 @@ export function createRingingLive({
     if (!live || !on) return;
     const payload = message?.payload && typeof message.payload === "object" ? message.payload : {};
     const kind = payload.kind || message?.event;
-    const started = Date.parse(payload.started_at);
-    if (kind === "ring" && payload.call_id && Number.isFinite(started)) {
-      scheduleAt(`own:${payload.call_id}`, started + NON_OWNER_DELAY_MS + RE_READ_SLACK_MS);
-      scheduleAt(`exp:${payload.call_id}`, started + RING_EXPIRY_MS + RE_READ_SLACK_MS);
-    }
-    want();
+    // A ring may be for me (now or at +10 s): read. Any other change matters only to a call on
+    // screen; one I cannot see yet is covered by next_check_at.
+    if (kind === "ring" || !payload.call_id || shown.has(payload.call_id)) want();
   }
 
   function onStatus(status) {
     if (status === "SUBSCRIBED") want();
   }
 
-  function schedule(key, ms) {
-    if (!live || timers.has(key)) return;
+  function cancel(key) {
+    const h = timers.get(key);
+    if (h !== undefined) { clearTimer(h); timers.delete(key); }
+  }
+
+  function after(key, ms, { replace = true } = {}) {
+    if (!live) return;
+    if (timers.has(key)) { if (!replace) return; cancel(key); }
     timers.set(key, setTimer(() => { timers.delete(key); want(); }, Math.max(0, ms)));
   }
 
-  function scheduleAt(key, atMs) {
-    if (!Number.isFinite(atMs)) return;
-    const ms = atMs - now();
-    // Already past (or a clock far off): the read that is happening now covers it.
-    if (ms <= 0 || ms > RING_EXPIRY_MS + 60_000) return;
-    schedule(key, ms);
-  }
-
-  function armSafety() {
-    if (safety !== null) clearTimer(safety);
-    safety = null;
-    if (!live || !on) return;
-    safety = setTimer(function tick() {
-      safety = null;
-      if (!live || !on) return;
-      if (isVisible()) want();
-      else safety = setTimer(tick, SAFETY_READ_MS);
-    }, SAFETY_READ_MS);
+  function armTick() {
+    if (tick !== null) clearTimer(tick);
+    tick = null;
+    if (!live) return;
+    tick = setTimer(function fire() {
+      tick = null;
+      if (!live) return;
+      const due = isVisible() && (!on || hasFocus() || now() - lastReadAt >= UNFOCUSED_READ_MS);
+      if (due && !reading) want({ catchUp: true });
+      else armTick();
+    }, on ? SAFETY_READ_MS : OFF_RECHECK_MS);
   }
 
   return {
@@ -182,20 +193,21 @@ export function createRingingLive({
       // Visibility only flushes a read that fell due while hidden; the general catch-up is
       // the throttled page-return signal above.
       unsubVisible = pageReturn.subscribeVisibility((visible) => { if (visible && dirty) want(); });
+      armTick();
       want();
     },
     stop() {
       live = false;
       unsubReturn(); unsubReturn = () => {};
       unsubVisible(); unsubVisible = () => {};
-      if (safety !== null) clearTimer(safety);
-      safety = null;
+      if (tick !== null) clearTimer(tick);
+      tick = null;
       for (const h of timers.values()) clearTimer(h);
       timers.clear();
       if (closeChannel) { closeChannel(); closeChannel = null; }
       on = false;
     },
     /** Tests and diagnostics. */
-    state: () => ({ live, on, dirty, reading, channelOpen: !!closeChannel, timers: [...timers.keys()], safetyArmed: safety !== null, ...stats }),
+    state: () => ({ live, on, dirty, reading, channelOpen: !!closeChannel, timers: [...timers.keys()], tickArmed: tick !== null, ...stats }),
   };
 }
