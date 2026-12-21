@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/reconcile-stuck-checkouts/__tests__/paid_checkout_py_charge.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "paid-checkout-py-charge-implementor",
+  "profile": "deno-1.46-stripe"
+}

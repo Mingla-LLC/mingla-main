@@ -60,6 +60,11 @@ import {
   type PaystackVerifier,
 } from "../_shared/paystackWebhookRouter.ts";
 import { fireOrderNoticesForOrder } from "../_shared/businessNotifyTriggers.ts";
+import {
+  type PaidCheckoutUnfinished,
+  sendPaidCheckoutUnfinishedAlert,
+  type SendPaidCheckoutUnfinishedAlert,
+} from "../_shared/paidCheckoutUnfinishedAlert.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -237,6 +242,11 @@ export interface ReconcileStuckCheckoutsDeps {
    * found without one. Injected so tests count calls without network I/O.
    */
   notifyOrder?: (supabase: ServiceClient, orderId: string) => Promise<boolean>;
+  /**
+   * A provider-proven paid session this run could not finalize reaches a
+   * person (one email per session per day). Injected so tests count calls.
+   */
+  alertPaidUnfinished?: SendPaidCheckoutUnfinishedAlert;
 }
 
 /** #4931 F-9 — paid orders read per run by the 10-minute backstop. */
@@ -361,6 +371,8 @@ async (req) => {
   const notifyOrder = deps.notifyOrder ??
     ((client: ServiceClient, orderId: string) =>
       fireOrderNoticesForOrder(client as never, orderId));
+  const alertPaidUnfinished = deps.alertPaidUnfinished ??
+    sendPaidCheckoutUnfinishedAlert;
 
   // Captured ONCE per run: drives both the classify() cutoff test and the CAS
   // write's server-side `.lt("expires_at", nowIso)` re-check.
@@ -372,6 +384,11 @@ async (req) => {
   const evidenceHolds = await releaseStripeEvidenceHolds(supabase, stripe);
 
   const results: Array<Record<string, unknown>> = [];
+  // Sessions the provider proved PAID this run (classify said finalize).
+  const paidProven = new Map<
+    string,
+    { provider: "stripe" | "paystack"; reference: string }
+  >();
 
   // issue #2947 slice 4 — Arm A: set-based free/NO_REF expiry BEFORE the
   // per-row Stripe arm. Clears thousands of abandoned free holds with zero
@@ -591,6 +608,15 @@ async (req) => {
       }
 
       const decision = classify({ refClass, expiresAt, truth, nowIso });
+      if (decision.action === "finalize") {
+        paidProven.set(sessionId, {
+          provider: refClass === "PAYSTACK" ? "paystack" : "stripe",
+          reference: String(
+            (refClass === "PAYSTACK" ? paystackReference : piId) ?? piRef ??
+              csId ?? "",
+          ),
+        });
+      }
 
       if (decision.action === "finalize" && refClass === "PAYSTACK") {
         if (!paystackReference || !paystackTxn) {
@@ -932,6 +958,36 @@ async (req) => {
     }
   }
 
+  // A paid session that did not become an order must reach a person. Any
+  // row for it other than `finalized` (an error, an identity hold, a
+  // reversal) counts: the buyer has paid and has no ticket.
+  const paidUnfinished: PaidCheckoutUnfinished[] = [];
+  for (const [sessionId, paid] of paidProven) {
+    const rows = results.filter((r) => r.sessionId === sessionId);
+    if (rows.some((r) => r.status === "finalized")) continue;
+    const last = rows[rows.length - 1] ?? {};
+    paidUnfinished.push({
+      sessionId,
+      provider: paid.provider,
+      reference: paid.reference,
+      outcome: String(last.error ?? last.skip ?? last.status ?? "unknown"),
+    });
+  }
+  if (paidUnfinished.length > 0) {
+    console.error(
+      "[reconcile-stuck-checkouts] PAID, NO TICKET — needs a person",
+      paidUnfinished,
+    );
+    try {
+      await alertPaidUnfinished(paidUnfinished, nowIso);
+    } catch (alertErr) {
+      console.error(
+        "[reconcile-stuck-checkouts] paid-unfinished alert threw (non-fatal):",
+        alertErr instanceof Error ? alertErr.message : String(alertErr),
+      );
+    }
+  }
+
   // #4931 F-9 — the 10-minute backstop. Any paid online order (Stripe or
   // Paystack, webhook-finalized included) that still has no host
   // business.order_paid row 10 minutes after it was made is notified now.
@@ -999,6 +1055,10 @@ async (req) => {
         ...(freeArmExpired > 0 ? { freeArmExpired } : {}),
         // #4931 F-9 — additive; only present when the backstop notified orders.
         ...(hostNoticesBackfilled > 0 ? { hostNoticesBackfilled } : {}),
+        // Additive; only present when a paid session could not be finalized.
+        ...(paidUnfinished.length > 0
+          ? { paidUnfinished: paidUnfinished.length }
+          : {}),
         results,
       },
       null,
