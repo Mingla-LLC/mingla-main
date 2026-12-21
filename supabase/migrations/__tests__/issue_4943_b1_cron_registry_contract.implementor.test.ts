@@ -28,6 +28,8 @@ const m2 = Deno.readTextFileSync(new URL("20290309214943_issue_4943_adopt_unowne
 // Follow-up registrations for jobs other issues added after the seed (each a single registry upsert).
 const followUps = [
   "20290309224943_issue_4943_register_card_links_audit.sql",
+  // #4569: the sign-in code ledger purge job, registered by the migration that schedules it.
+  "20290309234569_issue_4569_otp_send_caps.sql",
   // #4912: the three daily Explorer report jobs, registered by the migration that schedules them.
   "20290310004912_issue_4912_city_event_report.sql",
   // #4969: chat-file-verify-retry, registered by the migration that schedules it.

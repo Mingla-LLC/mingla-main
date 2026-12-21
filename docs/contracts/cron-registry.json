@@ -670,6 +670,15 @@
       "status": "live"
     },
     {
+      "jobname": "issue_4569_otp_send_ledger_purge",
+      "schedule": "41 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309234569_issue_4569_otp_send_caps.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_4571_crm_cadence_sweep",
       "schedule": "0 20 * * 1-5",
       "active": true,

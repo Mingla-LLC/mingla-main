@@ -118,7 +118,9 @@ Deno.test("#4569 alternatives for every other number are unchanged (#4561)", () 
   }
 });
 
-const FN = read("supabase/functions/send-otp/index.ts");
+// #4569 send caps: the provider call and its responses moved to deliverOtp.ts.
+const FN = read("supabase/functions/send-otp/index.ts") +
+  read("supabase/functions/send-otp/deliverOtp.ts");
 
 Deno.test("#4569 send-otp accepts 'default' and keeps explicit channels as sent", () => {
   assertStringIncludes(
@@ -136,7 +138,7 @@ Deno.test("#4569 send-otp accepts 'default' and keeps explicit channels as sent"
   assertStringIncludes(FN, "new URLSearchParams({ To: phone, Channel: channel })");
   assertStringIncludes(
     FN,
-    "JSON.stringify({ success: true, status: sentStatus, channel })",
+    "body: { success: true, status: sentStatus, channel }",
   );
   assertStringIncludes(FN, "alternatives: alternativesAfter(channel, phone)");
 });
