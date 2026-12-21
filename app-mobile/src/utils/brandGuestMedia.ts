@@ -30,7 +30,7 @@ export function brandGuestViewOnceAllowed(allowViewOnce: boolean, brandGuest: ob
 
 /**
  * #4969 D7: files are back in brand Guest chats (the send takes the document
- * list since 20290310014969). Program chats still pass allowFiles=false (D5).
+ * list since 20290310054969). Program chats still pass allowFiles=false (D5).
  */
 export function brandGuestFilesAllowed(allowFiles: boolean, _brandGuest: object | null | undefined): boolean {
   return allowFiles;

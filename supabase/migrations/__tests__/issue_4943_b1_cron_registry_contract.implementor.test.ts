@@ -26,7 +26,7 @@ const contract = JSON.parse(
 const m1 = Deno.readTextFileSync(new URL("20290309204943_issue_4943_cron_registry_and_response_health.sql", dir));
 const m2 = Deno.readTextFileSync(new URL("20290309214943_issue_4943_adopt_unowned_cron_jobs.sql", dir));
 // Follow-up registrations for jobs other issues added after the seed (each a single registry upsert).
-const followUps = ["20290309224943_issue_4943_register_card_links_audit.sql", "20290310014969_issue_4969_chat_files.sql"].map((f) => Deno.readTextFileSync(new URL(f, dir)));
+const followUps = ["20290309224943_issue_4943_register_card_links_audit.sql", "20290310054969_issue_4969_chat_files.sql"].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {
   const block = sql.slice(sql.indexOf("INSERT INTO public.ops_cron_registry"));

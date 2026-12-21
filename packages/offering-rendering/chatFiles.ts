@@ -5,7 +5,7 @@
  * Word, Excel, PowerPoint, plain text, CSV; no zip, nothing that runs). Both
  * apps' pickers, the message-attachments bucket and the Guest chat send RPC
  * use it; issue_4969_is_chat_document_mime in
- * supabase/migrations/20290310014969_issue_4969_chat_files.sql is its server
+ * supabase/migrations/20290310054969_issue_4969_chat_files.sql is its server
  * copy and a regression test keeps them equal.
  *
  * Pure (no React Native) so Deno tests and both apps import it.

@@ -104,7 +104,7 @@ Deno.test("errors are typed: no key, 429, network, bad response", async () => {
 });
 
 Deno.test("the app's GIF url rule is the database's (M1)", async () => {
-  const sql = await Deno.readTextFile(new URL("../../../supabase/migrations/20290310004969_issue_4969_gif_messages.sql", import.meta.url));
+  const sql = await Deno.readTextFile(new URL("../../../supabase/migrations/20290310044969_issue_4969_gif_messages.sql", import.meta.url));
   assert(sql.includes(`'^https://(media[0-9]*\\.giphy\\.com|i\\.giphy\\.com)/[^[:space:]"<>\\\\]+$'`), "server url rule");
   assert(sql.includes("'^[A-Za-z0-9]{1,64}$'"), "server id rule");
   assert(sql.includes("BETWEEN 1 AND 4096"), "server size rule");

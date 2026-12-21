@@ -183,7 +183,7 @@ export async function listMessages(
   const { data, error } = await supabase
     .from("messages")
     .select(
-      // #4969: gif, file_check_status and thumb_path (20290310004969 / 20290310014969).
+      // #4969: gif, file_check_status and thumb_path (20290310044969 / 20290310054969).
       "id, sender_id, content, created_at, marketing_campaign_id, message_type, file_url, file_name, file_size, sender_display_name_snapshot, sender_role_snapshot, sender_kind, reply_to_id, related_message_ids, view_once, mentions, gif, file_check_status, thumb_path",
     )
     .eq("conversation_id", conversationId)

@@ -789,7 +789,7 @@ $cron$;
 
 -- ── 7. Register the job in the #4943 cron registry ──────────────────────────
 INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status)
-VALUES ('chat-file-verify-retry', '*/2 * * * *', true, 'B', false, '20290310014969_issue_4969_chat_files.sql', 'live')
+VALUES ('chat-file-verify-retry', '*/2 * * * *', true, 'B', false, '20290310054969_issue_4969_chat_files.sql', 'live')
 ON CONFLICT (jobname) DO UPDATE
   SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
       money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;

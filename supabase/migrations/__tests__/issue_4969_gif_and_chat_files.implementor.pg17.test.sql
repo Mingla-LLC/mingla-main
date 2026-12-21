@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 
--- #4969 M1 + M2 (20290310004969, 20290310014969): GIFs by GIPHY reference and
+-- #4969 M1 + M2 (20290310044969, 20290310054969): GIFs by GIPHY reference and
 -- files that are checked before anyone else sees them, in the brand Guest
 -- chat send and on public.messages itself. Happy and adversarial cases.
 -- Everything rolls back.

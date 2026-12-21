@@ -52,7 +52,7 @@ export const SIGNED_URL_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 /**
  * Keep in step with the bucket's allowed_mime_types in
- * 20290310014969_issue_4969_chat_files.sql (#4969: photos, videos and the one
+ * 20290310054969_issue_4969_chat_files.sql (#4969: photos, videos and the one
  * chat document list; no zip, no audio). A regression test compares the two.
  */
 export const CHAT_ATTACHMENT_MIME_TYPES: readonly string[] = [

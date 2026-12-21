@@ -27,7 +27,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20290310014969_issue_4969_chat_files.sql",
+      "owner_migration": "20290310054969_issue_4969_chat_files.sql",
       "status": "live"
     },
     {

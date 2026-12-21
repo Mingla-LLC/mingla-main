@@ -19,7 +19,7 @@ import {
 import { CHAT_DOCUMENT_MIME_TYPES as VERIFY_LIST } from "../../../supabase/functions/chat-file-verify/verify.ts";
 
 const sorted = (list: readonly string[]) => [...list].sort();
-const M2 = new URL("../../../supabase/migrations/20290310014969_issue_4969_chat_files.sql", import.meta.url);
+const M2 = new URL("../../../supabase/migrations/20290310054969_issue_4969_chat_files.sql", import.meta.url);
 
 Deno.test("the app list equals the server's document function", async () => {
   const sql = await Deno.readTextFile(M2);

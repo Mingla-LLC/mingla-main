@@ -1,7 +1,7 @@
 /**
  * #4969 — a GIF sent in a chat is a GIPHY reference, never a stored file
  * (I-4969-GIF-BY-REFERENCE). The same shape the database checks in
- * issue_4969_gif_ref_is_valid (20290310004969_issue_4969_gif_messages.sql):
+ * issue_4969_gif_ref_is_valid (20290310044969_issue_4969_gif_messages.sql):
  * provider "giphy", an id, the small moving renditions (mp4, webp), a still,
  * and the size. Every url must be on a GIPHY media host.
  *
