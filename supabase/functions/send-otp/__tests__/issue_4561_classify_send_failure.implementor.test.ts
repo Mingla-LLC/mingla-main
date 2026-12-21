@@ -178,7 +178,9 @@ Deno.test("#4561 alternatives never offer the refused channel", () => {
   assertEquals(alternativesAfter("call"), []);
 });
 
-const FN = read("supabase/functions/send-otp/index.ts");
+// #4569 send caps: the provider call and its responses moved to deliverOtp.ts.
+const FN = read("supabase/functions/send-otp/index.ts") +
+  read("supabase/functions/send-otp/deliverOtp.ts");
 
 function stringifiedBodies(source: string): string[] {
   const out: string[] = [];

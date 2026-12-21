@@ -201,6 +201,7 @@
   "peopleInChat_other": "채팅 참여자 {{count}}명",
   "attachCamera": "카메라",
   "attachLibrary": "사진 및 동영상",
+  "attachLibraryTile": "사진",
   "attachFile": "파일",
   "attachSend": "{{count}}개 보내기",
   "a11yRemoveAttachment": "삭제",

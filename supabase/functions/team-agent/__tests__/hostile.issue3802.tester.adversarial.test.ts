@@ -725,7 +725,6 @@ test("#3802 H-6: every tool, and the connector's first words, tell the agent tha
         check_names: true,
         find_mingla_link: true,
         check_contactable: true,
-        list_beta_leads: true,
         team_summary: true,
         add_records: false,
         upsert_record: false,
@@ -862,8 +861,11 @@ test("#3802 H-7: forty malformed requests are each refused in plain words, with 
     ["check_names", { pipeline: "hosts", names: [7] }],
     ["find_mingla_link", { kind: "user", query: "ab" }],
     ["find_mingla_link", { kind: "brand", query: "a" }],
-    ["list_beta_leads", { limit: 101 }],
-    ["list_beta_leads", { only_new: "yes" }],
+    // [TEST-MOD #4847] M60 retires list_beta_leads, which took its two cases with it; these keep the bar at forty
+    // against tools that remain.
+    ["find_records", { pipeline: "hosts", limit: -1 }],
+    ["check_names", { pipeline: "hosts", names: ["ok", 7] }],
+    ["get_record", { id: s.ids.alpha, activity_limit: -1 }],
   ];
   assert.ok(bad.length >= 40);
   const INTERNAL =
@@ -1307,7 +1309,6 @@ test("#3802 H-11: an answer that depends on the day says the day and the zone fi
       ["get_started", {}],
       ["get_record", { id: s.ids.alpha }],
       ["check_names", { pipeline: "hosts", names: ["x"] }],
-      ["list_beta_leads", {}],
     ] as [string, Record<string, unknown>][]
   ) {
     const r = await tool(zoned.key, name, args);

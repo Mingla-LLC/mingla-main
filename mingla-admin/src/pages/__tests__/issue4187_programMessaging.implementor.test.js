@@ -12,7 +12,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const service = read("services/creatorProgramsService.js");
 const words = read("lib/creatorPrograms.js");
 const panel = read("components/programs/ProgramConversationPanel.jsx");
-const creators = read("pages/ProgramCreatorsPage.jsx");
+const creators = read("components/programs/CreatorProgramSection.jsx") /* [TEST-MOD #4847] M60: the record moved into the Creators card panel */;
 const locals = read("pages/locals/LocalsPanel.jsx");
 
 test("#4187 both program surfaces use the shared conversation panel", () => {

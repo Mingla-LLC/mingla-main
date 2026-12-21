@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -24,6 +24,9 @@ import {
   type BrandGroupPickOptions,
 } from "./brandGroupFilePickerShared";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
+import { LazyGifPickerPanel as GifPickerPanel } from "@mingla/offering-rendering/gif/lazyChatMedia";
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { GUEST_CHAT_MEDIA_PALETTE } from "../groupChat/guestChatMediaPalette";
 
 /**
  * #3720 picker sheet. #4304 (media speed): the sheet now only picks, shrinks
@@ -34,6 +37,11 @@ import { describeUserFacingError } from "../../utils/paidPublishGuards";
  * #4255 W5: Mingla team chats reuse this sheet. They pass `onPicked`, which
  * receives the picked (and, on phones, shrunk) files instead of the Brand group
  * prepare step, plus their own subtitle, photos label and picker options.
+ *
+ * #4969 (SC-1.4): with `gifApiKey` and `onPickGif`, a GIF row opens the shared
+ * GIPHY picker as a second step inside this same sheet (one window). A picked
+ * GIF is handed over only once the sheet has gone (its onDismissed), so the
+ * caller's send and any alert never race the closing window.
  */
 export function BrandGroupFileUploadSheet({
   visible,
@@ -45,6 +53,8 @@ export function BrandGroupFileUploadSheet({
   pickOptions,
   remaining = 10,
   copy,
+  gifApiKey,
+  onPickGif,
 }: {
   visible: boolean;
   conversationId: string;
@@ -55,12 +65,27 @@ export function BrandGroupFileUploadSheet({
   pickOptions?: BrandGroupPickOptions;
   remaining?: number;
   copy?: { title: string; subtitle: string; camera: string; photos: string; files: string; close: string };
+  gifApiKey?: string | null;
+  onPickGif?: (gif: GifRef) => void;
 }): React.ReactElement {
   const [preparing, setPreparing] = useState(false);
+  const [step, setStep] = useState<"menu" | "gif">("menu");
+  const pickedGif = useRef<GifRef | null>(null);
+  const gifAvailable = Boolean(gifApiKey && onPickGif);
 
   useEffect(() => {
     if (!visible) setPreparing(false);
+    if (visible) {
+      setStep("menu");
+      pickedGif.current = null;
+    }
   }, [visible]);
+
+  const handleDismissed = (): void => {
+    const gif = pickedGif.current;
+    pickedGif.current = null;
+    if (gif && onPickGif) onPickGif(gif);
+  };
 
   async function choose(source: BrandGroupFileSource): Promise<void> {
     if (preparing) return;
@@ -95,7 +120,24 @@ export function BrandGroupFileUploadSheet({
       }}
       dismissOnScrimTap={!preparing}
       dismissDisabled={preparing}
+      onDismissed={handleDismissed}
+      snapPoint={step === "gif" ? 0.72 : undefined}
     >
+      {step === "gif" && gifAvailable ? (
+        <View style={styles.gifStep}>
+          <GifPickerPanel
+            apiKey={gifApiKey}
+            palette={GUEST_CHAT_MEDIA_PALETTE}
+            onBack={() => setStep("menu")}
+            onClose={onClose}
+            onPick={(gif) => {
+              pickedGif.current = gif;
+              onClose();
+            }}
+            testID="brand-group-gif-picker"
+          />
+        </View>
+      ) : (
       <View style={styles.sheet}>
         <View style={styles.header}>
           <View style={styles.headerCopy}>
@@ -141,14 +183,18 @@ export function BrandGroupFileUploadSheet({
             onPress={() => void choose("files")}
             disabled={preparing}
           />
+          {gifAvailable ? (
+            <SourceButton icon="sparkle" label="GIF" onPress={() => setStep("gif")} disabled={preparing} />
+          ) : null}
           {preparing ? <ActivityIndicator color={color.text2} /> : null}
         </View>
       </View>
+      )}
     </Sheet>
   );
 }
 
-function SourceButton({ icon, label, onPress, disabled }: { icon: "scan" | "grid" | "upload"; label: string; onPress: () => void; disabled: boolean }): React.ReactElement {
+function SourceButton({ icon, label, onPress, disabled }: { icon: "scan" | "grid" | "upload" | "sparkle"; label: string; onPress: () => void; disabled: boolean }): React.ReactElement {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={styles.sourceButton}>
       <View style={styles.sourceIcon}><Icon name={icon} size={20} color={color.text1} /></View>
@@ -160,6 +206,7 @@ function SourceButton({ icon, label, onPress, disabled }: { icon: "scan" | "grid
 
 const styles = StyleSheet.create({
   sheet: { gap: space[6] },
+  gifStep: { flex: 1, minHeight: 0 },
   header: { flexDirection: "row", alignItems: "flex-start", gap: space[4] },
   headerCopy: { flex: 1 },
   title: { color: color.text1, fontSize: 20, fontWeight: "800" },

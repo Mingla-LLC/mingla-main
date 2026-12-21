@@ -43,9 +43,9 @@ export function filterFromQuery(search, q = "") {
   const label = p.get("label");
   if (label === "stopped") f.email_status = "follow_ups_stopped";
   else if (LABEL_NAME[label]) f.labels = [label];
-  // #4452: beta-leads and tool-leads redirect here (their old ?tab=beta /
-  // ?tab=tools address), opening on that source; ?source= is the filter.
-  const legacyTab = { beta: "beta", tools: "tool" }[p.get("tab")];
+  // #4452: tool-leads redirected here (its old ?tab=tools address), opening on that source; ?source= is the filter.
+  // #4847 M60: the beta programme is retired.
+  const legacyTab = { tools: "tool" }[p.get("tab")];
   const source = p.get("source") || legacyTab;
   if (SOURCE_NAME[source]) f.sources = [source];
   const form = p.get("form");

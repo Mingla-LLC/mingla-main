@@ -6828,7 +6828,10 @@
         "supabase/functions/_shared/termiiOtpSms.ts",
         "supabase/functions/send-otp/function-policy.issue-4569.patch.json",
         "supabase/functions/send-otp/ngSmsOwnCode.ts",
-        "supabase/migrations/20290218004569_issue_4569_ng_sms_own_codes.sql"
+        "supabase/migrations/20290218004569_issue_4569_ng_sms_own_codes.sql",
+        "supabase/functions/_shared/otpCountry.ts",
+        "supabase/functions/send-otp/deliverOtp.ts",
+        "supabase/migrations/20290309234569_issue_4569_otp_send_caps.sql"
       ]
     },
     {
@@ -8160,7 +8163,10 @@
       "capability_key": "staff-health",
       "paths": [
         "supabase/migrations/20290305024943_issue_4943_cron_history_retention.sql",
-        "supabase/migrations/20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql"
+        "supabase/migrations/20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql",
+        "supabase/migrations/20290309204943_issue_4943_cron_registry_and_response_health.sql",
+        "supabase/migrations/20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+        "supabase/migrations/20290309224943_issue_4943_register_card_links_audit.sql"
       ]
     },
     {
@@ -8173,6 +8179,246 @@
       "capability_key": "marketing-analytics",
       "paths": [
         "supabase/migrations/20290305124943_issue_4943_salt_claim_read_first.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-crm",
+      "paths": [
+        "mingla-admin/src/components/entity/EntityListView.jsx",
+        "mingla-admin/src/components/flows/DemosToLink.jsx",
+        "mingla-admin/src/components/leads/BookingLine.jsx",
+        "mingla-admin/src/components/library/LibraryPage.jsx",
+        "mingla-admin/src/components/messages/AlertsInbox.jsx",
+        "mingla-admin/src/components/messages/EmailInbox.jsx",
+        "mingla-admin/src/components/messages/WhatsAppInbox.jsx",
+        "mingla-admin/src/components/ui/ListNavStrip.jsx",
+        "mingla-admin/src/components/ui/WorkspacePanels.jsx",
+        "mingla-admin/src/components/work/CallsView.jsx",
+        "mingla-admin/src/components/work/CardReview.jsx",
+        "mingla-admin/src/components/work/DuplicatesView.jsx",
+        "mingla-admin/src/components/work/PeopleReviewBatch.jsx",
+        "mingla-admin/src/components/work/PipelineView.jsx",
+        "mingla-admin/src/hooks/useCrmConfig.js",
+        "mingla-admin/src/lib/listNav.js",
+        "mingla-admin/src/lib/reviewQueueNav.js",
+        "mingla-admin/src/lib/workspacePanels.js",
+        "mingla-admin/src/pages/BetaLeadsPage.jsx",
+        "mingla-admin/src/pages/RoleHomePage.jsx",
+        "mingla-admin/package.json",
+        "supabase/functions/_shared/derivedSecret.ts",
+        "supabase/functions/beta-access-lead-submit/function-policy.issue-4847.patch.json",
+        "supabase/functions/beta-access-lead-submit/index.ts",
+        "supabase/migrations/20290308104847_issue_4847_m60_card_links_graded.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-work-board",
+      "paths": [
+        "mingla-admin/src/components/work/NextUp.jsx",
+        "mingla-admin/src/lib/opsModel.js",
+        "mingla-admin/src/pages/WorkBoardPage.jsx",
+        "mingla-admin/src/pages/WorkReviewPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-team-roles",
+      "paths": [
+        "mingla-admin/src/lib/access.js",
+        "mingla-admin/src/lib/adminRoutes.js",
+        "mingla-admin/src/lib/teamPulse.js"
+      ]
+    },
+    {
+      "capability_key": "staff-my-agent",
+      "paths": [
+        "mingla-admin/src/lib/agentConnect.js",
+        "mingla-admin/src/lib/agentPrompts.js",
+        "supabase/functions/_shared/teamAgentTools.ts"
+      ]
+    },
+    {
+      "capability_key": "programs-creators",
+      "paths": [
+        "mingla-admin/src/components/programs/CreatorProgramSection.jsx",
+        "mingla-admin/src/components/programs/ProgramCreatorPanel.jsx",
+        "mingla-admin/src/pages/ProgramDisputesPage.jsx",
+        "mingla-admin/src/pages/ProgramGigsPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-people-brands",
+      "paths": [
+        "mingla-admin/src/pages/BrandsPage.jsx",
+        "mingla-admin/src/pages/PeoplePage.jsx"
+      ]
+    },
+    {
+      "capability_key": "checkout-recovery",
+      "paths": [
+        "mingla-admin/src/pages/CheckoutRecoveryPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-content-calendar",
+      "paths": [
+        "mingla-admin/src/pages/ContentCalendarPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "staff-places-cities",
+      "paths": [
+        "mingla-admin/src/pages/PlacePoolManagementPage.jsx"
+      ]
+    },
+    {
+      "capability_key": "brand-team-roles",
+      "paths": [
+        "supabase/functions/invite-brand-member/index.ts"
+      ]
+    },
+    {
+      "capability_key": "web-free-tools",
+      "paths": [
+        "mingla-marketing/.env.example",
+        "mingla-marketing/app/tools/_template/AboutFields.tsx",
+        "mingla-marketing/app/tools/_template/ReportAboutStep.tsx",
+        "mingla-marketing/package.json",
+        "supabase/functions/_shared/toolAbout.ts"
+      ]
+    },
+    {
+      "capability_key": "staff-data-room",
+      "paths": [
+        "mingla-admin/src/lib/explorerReportModel.js",
+        "mingla-admin/src/pages/ExplorerReportPage.jsx",
+        "mingla-admin/src/services/explorerReportService.js",
+        "supabase/migrations/20290310004912_issue_4912_city_event_report.sql"
+      ]
+    },
+    {
+      "capability_key": "social-chat",
+      "paths": [
+        "app-mobile/src/components/ReportUserModal.tsx",
+        "app-mobile/src/components/brandEnquiry/EnquiryThreadScreen.tsx",
+        "app-mobile/src/components/chat/chatMediaPalette.ts",
+        "app-mobile/src/components/chat/gifStepHeight.ts",
+        "app-mobile/src/components/chat/giphyKey.ts",
+        "app-mobile/src/components/connections/NewMessageSheet.tsx",
+        "app-mobile/src/hooks/useCloseThen.ts",
+        "app-mobile/src/services/chatFileActions.ts",
+        "app-mobile/src/services/chatMediaUploadService.ts",
+        "app-mobile/src/utils/chatMedia.ts",
+        "mingla-business/public/static/pdfjs/6.5.438/LICENSE",
+        "mingla-business/public/static/pdfjs/6.5.438/pdf.min.mjs",
+        "mingla-business/public/static/pdfjs/6.5.438/pdf.worker.min.mjs",
+        "packages/offering-rendering/chatFiles.ts",
+        "packages/offering-rendering/chatFiles/FileMessageCard.tsx",
+        "packages/offering-rendering/chatFiles/PdfPreviewHost.tsx",
+        "packages/offering-rendering/chatFiles/pdfPreview.ts",
+        "packages/offering-rendering/chatFiles/pdfjsAsset.ts",
+        "packages/offering-rendering/chatFiles/pdfjsLoader.ts",
+        "packages/offering-rendering/gif/GifMessage.tsx",
+        "packages/offering-rendering/gif/GifPickerPanel.tsx",
+        "packages/offering-rendering/gif/chatMediaPalette.ts",
+        "packages/offering-rendering/gif/gifRef.ts",
+        "packages/offering-rendering/gif/giphyClient.ts",
+        "supabase/functions/chat-file-verify/function-policy.json",
+        "supabase/functions/chat-file-verify/index.ts",
+        "supabase/functions/chat-file-verify/verify.ts",
+        "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
+        "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
+        "packages/offering-rendering/chatFiles/cardFacts.ts",
+        "packages/offering-rendering/chatFiles/pdfjsDeviceLoader.native.ts",
+        "packages/offering-rendering/chatFiles/pdfjsDeviceLoader.ts",
+        "packages/offering-rendering/gif/chatMediaChunk.ts",
+        "packages/offering-rendering/gif/lazyChatMedia.tsx"
+      ]
+    },
+    {
+      "capability_key": "events-group-chat",
+      "paths": [
+        "mingla-business/__manual_mocks__/expo-image.js",
+        "mingla-business/src/components/groupChat/guestChatMediaPalette.ts",
+        "mingla-business/src/services/guestChatFileActions.ts",
+        "mingla-business/src/utils/groupChatMedia.ts"
+      ]
+    },
+    {
+      "capability_key": "events-create",
+      "paths": [
+        "mingla-business/src/services/giphyEventCoverService.ts"
+      ]
+    },
+    {
+      "capability_key": "social-share",
+      "paths": [
+        "mingla-business/src/components/ui/ShareModal.tsx",
+        "mingla-business/src/components/ui/shareSessionCache.ts",
+        "mingla-business/src/components/ui/shareSheetLayout.ts",
+        "mingla-business/src/components/ui/useShareNetworkState.native.ts",
+        "mingla-business/src/components/ui/useSheetHandoff.ts"
+      ]
+    },
+    {
+      "capability_key": "events-door-sales",
+      "paths": [
+        "mingla-business/src/components/ui/OnIntentLazySheet.web.tsx"
+      ]
+    },
+    {
+      "capability_key": "help-support",
+      "paths": [
+        "mingla-business/src/components/support/SupportHandOffSheet.tsx"
+      ]
+    },
+    {
+      "capability_key": "discover-place-details",
+      "paths": [
+        "app-mobile/src/hooks/useOpenInMaps.ts",
+        "mingla-business/src/hooks/useOpenInMaps.ts",
+        "packages/offering-rendering/mapsChooserPlan.ts"
+      ]
+    },
+    {
+      "capability_key": "checkout-trips-experiences",
+      "paths": [
+        "app-mobile/src/screens/Experience/ExperienceEndedBar.tsx",
+        "app-mobile/src/screens/Experience/findSimilarExperiences.ts",
+        "app-mobile/src/screens/Experience/similarExperienceFilters.ts",
+        "packages/offering-rendering/OfferingEndedState.tsx"
+      ]
+    },
+    {
+      "capability_key": "checkout-tickets",
+      "paths": [
+        "app-mobile/src/components/expandedCard/cartAcquisitionRefusal.ts",
+        "packages/offering-rendering/offeringCurrency.ts"
+      ]
+    },
+    {
+      "capability_key": "discover-swipe-deck",
+      "paths": [
+        "app-mobile/src/hooks/pullToRefreshCore.ts",
+        "app-mobile/src/hooks/usePullToRefresh.ts"
+      ]
+    },
+    {
+      "capability_key": "discover-stays",
+      "paths": [
+        "app-mobile/src/hooks/useDiscoverStays.ts"
+      ]
+    },
+    {
+      "capability_key": "account-explorer-onboarding",
+      "paths": [
+        "mingla-admin/src/lib/explorerSaveNudgeModel.js",
+        "mingla-admin/src/pages/ExplorerSaveNudgePage.jsx",
+        "mingla-admin/src/services/explorerSaveNudgeService.js",
+        "supabase/functions/explorer-save-nudge/function-policy.json",
+        "supabase/functions/explorer-save-nudge/index.ts",
+        "supabase/functions/explorer-save-nudge/nudge.ts",
+        "supabase/functions/explorer-save-nudge/wiring.ts",
+        "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql"
       ]
     }
   ]

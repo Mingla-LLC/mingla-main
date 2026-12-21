@@ -9,6 +9,7 @@
 // A row that just closed by itself fades out with "Closed: call logged" for 4 seconds.
 // Team › Overdue is the stand-up view: grouped by person, most overdue first, with Talk through
 // (one row at a time, big) and the three real answers: Do it, Push to… (asks why), Hand to….
+import { listNav, openListRow } from "../../lib/listNav";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Mail, MessageCircle } from "lucide-react";
 import { useNextUp, announceNextUpChange } from "../../hooks/useNextUp";
@@ -278,10 +279,16 @@ export function NextUpView({ me }) {
   }, [closed]);
   const fading = closedRows(closed, Date.now(), 4_000, seen.current);
 
-  const openItem = (item) => {
-    if (item.kind === "work_card") ws.open({ kind: "card", id: item.card_id });
-    else ws.open({ kind: item.pipeline === "creators" ? "creator" : "host", id: item.record_id });
-  };
+  // #4847 M60: every box is a list; an item opens bound to it (the shared Previous / Next strip).
+  const itemRow = (item) => (item.kind === "work_card" ? { kind: "card", id: item.card_id } : { kind: item.pipeline === "creators" ? "creator" : "host", id: item.record_id });
+  const boxOf = (item) => (boxes.find((b) => (b.items || []).includes(item)) || {}).id || "all";
+  const openItem = (item) => openListRow(`nextup:${boxOf(item)}`, itemRow(item), ws.open);
+  // Leads waiting is its own list: a card opened from it steps through it, never through a box that holds the same card.
+  const openWaiting = (item) => openListRow("nextup:waiting", itemRow(item), ws.open);
+  useEffect(() => {
+    for (const b of boxes) listNav.publish(`nextup:${b.id || "all"}`, { key: `${b.id}`, rows: (b.items || []).filter((it) => it.card_id || it.record_id).map(itemRow), label: b.label || b.title || "Next up" });
+    listNav.publish("nextup:waiting", { key: "waiting", rows: waitingItems.filter((it) => it.card_id || it.record_id).map(itemRow), label: "Leads waiting" });
+  }, [boxes, waitingItems.map((it) => it.alert_id || it.record_id || it.card_id).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   const refresh = () => { read.refetch({ quiet: true }); announceNextUpChange(); };
   const onVerb = async (item, verb) => {
     if (verb === "pick_up") {
@@ -351,7 +358,7 @@ export function NextUpView({ me }) {
           {waitingItems.length > 0 && (
             <div className="min-[1200px]:col-span-2" data-leads-waiting="">
               <Box id="next-leads-waiting" title="Leads waiting" count={waitingItems.length}>
-                {waitingItems.map((item, i) => <Row key={`${item.alert_id}:${i}`} item={item} now={now} zone={zone} onOpen={openItem} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />)}
+                {waitingItems.map((item, i) => <Row key={`${item.alert_id}:${i}`} item={item} now={now} zone={zone} onOpen={openWaiting} onVerb={onVerb} busy={busy === item.record_id} onDone={refresh} />)}
               </Box>
             </div>
           )}

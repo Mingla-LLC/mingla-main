@@ -209,6 +209,12 @@ export const NAV_GROUPS = [
     label: "Explorer app",
     items: [
       { id: "placepool",                 label: "Place pool",         icon: "Map" },
+      // #4912: views, saves, "I'm going" and sign-ups by city and by event. Staff only
+      // (the admin_console default in lib/access.js; the server checks is_admin_user again).
+      { id: "explorer-report",           label: "City and event report", icon: "ChartColumn" },
+      // #4912: the copy and test accounts of the two messages for new explorers who have
+      // saved nothing. Staff only (the admin_console default; is_admin_user on the server).
+      { id: "explorer-save-nudge",       label: "New explorer nudge", icon: "BellPlus" },
     ],
   },
   {

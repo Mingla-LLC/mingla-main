@@ -472,32 +472,10 @@ begin
     ('twins@p7-two.test', 'Twins', 'host', array['host'], array['form'], now(), now()),
     ('fresh@p7-new.test', 'P7 Fresh Lead', 'host', array['host'], array['tool'], now(), now()),
     ('local@p7-new.test', 'P7 Local', 'local', array['local'], array['form'], now(), now());
-  v := pg_temp.person('seth', 'select public.crm_4847_match_leads(true)::text');
-  perform pg_temp.chk('LEADS', 'the dry run counts (Locals left out)',
-    (v::jsonb->>'linked') || '|' || (v::jsonb->>'cards_made') || '|' || (v::jsonb->>'unclear'), '1|1|1');
-  perform pg_temp.chk('LEADS', 'and links nothing', (select count(*)::text from public.leads where email_key like '%@p7-%' and crm_record_id is not null), '0');
-  v := pg_temp.person('seth', 'select public.crm_4847_match_leads(false)::text');
-  v_run := (v::jsonb->>'run_id')::uuid;
-  perform pg_temp.chk('LEADS', 'one match is linked', (select (crm_record_id = pg_temp.id('one'))::text from public.leads where email_key = 'owner@p7-one.test'), 'true');
-  select crm_record_id into v_made from public.leads where email_key = 'fresh@p7-new.test';
-  perform pg_temp.chk('LEADS', 'running it again links and makes nothing more (idempotent)',
-    (select (x->>'linked') || '|' || (x->>'cards_made') from (select pg_temp.person('seth', 'select public.crm_4847_match_leads(true)::text')::jsonb x) t), '0|0');
-  perform pg_temp.chk('LEADS', 'no match makes a New lead card with no owner (Up for grabs), outside the review',
-    (select c.stage || '|' || c.source || '|' || (select count(*) from public.crm_record_owners o where o.record_id = c.id) || '|' ||
-            coalesce((select x.review_state from public.crm_record_pipelines x where x.record_id = c.id and x.is_home), 'none')
-       from public.crm_records c where c.id = v_made), 'prospect|inbound|0|none');
-  perform pg_temp.chk('LEADS', 'two matches are listed to link by hand',
-    (select jsonb_array_length(t->'matches')::text from jsonb_array_elements(v::jsonb->'to_link') t where t->>'name' = 'Twins'), '2');
-  select id into v_lead from public.leads where email_key = 'twins@p7-two.test';
-  perform pg_temp.lk('LEADS', 'an agent cannot link a lead',
-    pg_temp.agent('tao', format('select public.crm_4847_lead_link(%L::uuid, %L::uuid, %L)::text', v_lead, pg_temp.id('two_a'), 'agent')), 'ERR:42501:needs_a_person:%');
-  v := pg_temp.person('tao', format('select public.crm_4847_lead_link(%L::uuid, %L::uuid, %L)::text', v_lead, pg_temp.id('two_a'), 'Same owner, the bar'));
-  perform pg_temp.chk('LEADS', 'a person links it', (select (crm_record_id = pg_temp.id('two_a'))::text from public.leads where id = v_lead), 'true');
-  v := pg_temp.person('seth', format('select public.crm_4847_move_undo(%L::uuid, %L)::text', v_run, 'Redo after the export'));
-  perform pg_temp.chk('LEADS', 'undo unlinks the run''s links and archives the card it made (never deletes)',
-    (select count(*)::text from public.leads where email_key in ('owner@p7-one.test', 'fresh@p7-new.test') and crm_record_id is not null) || '|' ||
-    (select (archived_at is not null and deleted_at is null)::text from public.crm_records where id = v_made), '0|true');
-  perform pg_temp.chk('LEADS', 'a link a person made by hand stays', (select (crm_record_id = pg_temp.id('two_a'))::text from public.leads where id = v_lead), 'true');
+  -- [TEST-MOD #4847] M60: the leads-into-cards move and the by-hand lead link are retired; a lead's card is the mirror
+  -- of its responses' card links (card_link_write), covered by issue_4847_card_links.implementor.pg17.test.sql.
+  perform pg_temp.chk('LEADS', 'the leads move and the by-hand lead link are retired',
+    concat_ws('|', coalesce(to_regprocedure('public.crm_4847_match_leads(boolean)')::text, 'gone'), coalesce(to_regprocedure('public.crm_4847_lead_link(uuid,uuid,text)')::text, 'gone')), 'gone|gone');
 end;
 $t$;
 
@@ -510,7 +488,8 @@ begin
     if r.ok then raise notice 'PASS % %', r.test, r.label;
     else v_fail := v_fail + 1; raise notice 'FAIL % % (%)', r.test, r.label, coalesce(r.detail, ''); end if;
   end loop;
-  if v_all < 50 then raise exception '#4847 review implementor recorded only % checks', v_all; end if;
+  -- [TEST-MOD #4847] M60: the retired leads move's 11 checks are one retirement check now.
+  if v_all < 45 then raise exception '#4847 review implementor recorded only % checks', v_all; end if;
   if v_fail > 0 then raise exception '#4847 review implementor: % of % checks failed', v_fail, v_all; end if;
   raise notice '#4847 review implementor: % of % checks passed', v_all, v_all;
 end;

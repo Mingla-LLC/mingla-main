@@ -258,7 +258,8 @@ begin
   perform pg_temp.tw_check('W1-PULSE', 'hosts onboarded: one', r->'now'->>'hosts_onboarded', '1');
   perform pg_temp.tw_check('W1-PULSE', 'host moves by stage', ((r->'now'->'moves'->'hosts') = '{"contacted": 1, "onboarded": 1}'::jsonb)::text, 'true');
   perform pg_temp.tw_check('W1-PULSE', 'creator moves by stage', ((r->'now'->'moves'->'creators') = '{"booked": 1}'::jsonb)::text, 'true');
-  perform pg_temp.tw_check('W1-PULSE', 'beta leads that arrived', r->'now'->>'beta_leads', '1');
+  -- [TEST-MOD #4847] M60: the pulse no longer counts beta leads (the beta programme is retired).
+  perform pg_temp.tw_check('W1-PULSE', 'beta leads are no longer counted', (r->'now' ? 'beta_leads')::text, 'false');
   perform pg_temp.tw_check('W1-PULSE', 'the period before: one host contacted', r->'before'->>'hosts_contacted', '1');
   perform pg_temp.tw_check('W1-PULSE', 'the owner can read it too',
     pg_temp.tw_j(pg_temp.tw_as('owner', $q$select public.crm_team_pulse(now() - interval '400 days', now() - interval '399 days')::text$q$))->'now'->>'hosts_onboarded', '1');

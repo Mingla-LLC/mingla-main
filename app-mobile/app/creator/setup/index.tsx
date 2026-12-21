@@ -58,7 +58,7 @@ export default function CreatorSetupChecklist(): React.ReactElement {
       ? <ProgramButton label="Back to Creator" onPress={() => router.replace('/creator' as never)} />
       : <ProgramButton label="See verification status" onPress={() => router.push('/creator/status' as never)} />;
 
-  return <ProgramScreen title="Creator setup" footer={footer} refreshing={status.isFetching} onRefresh={() => void queryClient.invalidateQueries({ queryKey: ['creator'] })}>
+  return <ProgramScreen title="Creator setup" footer={footer} onRefresh={() => queryClient.invalidateQueries({ queryKey: ['creator'] })}>
     <View style={s.rowLine}>
       <Text style={s.strong}>{doneCount} of {checks.length} done</Text>
       {doneCount < checks.length ? <Text style={s.small}>about {setupMinutesLeft(checks.length - doneCount)} min left</Text> : <Text style={s.successText}>All set</Text>}

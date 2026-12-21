@@ -215,6 +215,7 @@
   "peopleInChat_other": "{{count}} personnes dans la discussion",
   "attachCamera": "Appareil photo",
   "attachLibrary": "Photos et vidéos",
+  "attachLibraryTile": "Photos",
   "attachFile": "Fichier",
   "attachSend": "Envoyer {{count}}",
   "a11yRemoveAttachment": "Retirer",

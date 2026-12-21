@@ -33,6 +33,8 @@ interface ReportUserModalProps {
     username: string;
   };
   onReport: (userId: string, reason: string, details?: string) => void | Promise<void>;
+  /** #4969: fires when this sheet's native window is really gone (iPhone). */
+  onNativeDismiss?: () => void;
 }
 
 // META-ORCH-0991 Wave B — single tall snap. Preserves the prior 95%-minHeight
@@ -48,7 +50,7 @@ const REPORT_OPTION_KEYS = [
   { id: 'other', labelKey: 'social:other', descKey: 'social:otherDescription', icon: 'document-text', color: '#6b7280' },
 ];
 
-export default function ReportUserModal({ isOpen, onClose, user, onReport }: ReportUserModalProps) {
+export default function ReportUserModal({ isOpen, onClose, user, onReport, onNativeDismiss }: ReportUserModalProps) {
   const { t } = useTranslation(['social', 'common']);
   const [selectedReason, setSelectedReason] = useState<string>('');
   const [additionalDetails, setAdditionalDetails] = useState('');
@@ -155,6 +157,7 @@ export default function ReportUserModal({ isOpen, onClose, user, onReport }: Rep
     <BaseBottomSheet
       visible={isOpen}
       onClose={handleClose}
+      onNativeDismiss={onNativeDismiss}
       theme="light"
       snapPoints={REPORT_SNAP_POINTS}
       scrollMode="scroll"

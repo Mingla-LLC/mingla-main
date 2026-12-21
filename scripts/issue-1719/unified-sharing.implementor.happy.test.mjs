@@ -134,10 +134,11 @@ test('H8 Business is native Share/Copy and web Share/Copy/QR without provider bu
   // [TEST-MOD-APPROVED #3988] A validated canonical fallback is now the
   // effective target after retryable preview preparation failures. Every
   // external action must use that same target so Share, Copy, and QR agree.
-  assert.match(modal, /const shareTarget = prepared[\s\S]*: fallback/);
+  assert.match(modal, /const shareTarget = prepared[\s\S]*: refused \? null : fullLink/);
   assert.match(modal, /copyPublicUrl\(shareTarget\.url\)/);
   assert.match(modal, /QRCode value=\{shareTarget\.url\}/);
-  assert.match(modal, /Preview unavailable\. You can still share this link\./);
+  // [TEST-MOD-APPROVED #4969] #4969 reworded status line.
+  assert.match(modal, /Couldn't make a short link\. Sharing the full link\./);
   assert.doesNotMatch(modal, /WhatsApp|Twitter|Instagram|Copy message|raw URL/);
 });
 
@@ -234,12 +235,11 @@ test('H14 summaries honor status-first hierarchy and Consumer search has an icon
   assert.ok(preview.indexOf('kindLine') < preview.indexOf('style={styles.title}'));
   assert.ok(preview.indexOf('style={styles.title}') < preview.lastIndexOf('factsLine'));
   assert.match(consumer, /const kindLine = prepared\s*\?\s*`\$\{shareKindLabel\(prepared\.kind\)\}\$\{statusLabel/);
+  // [TEST-MOD-APPROVED #4969] #4969: Host Share header = poster, one-line title, then one meta line (kind · status).
   for (const source of [business]) {
-    const summary = source.slice(source.indexOf('<View style={styles.summary}>'), source.indexOf('</View>\n      {prep', source.indexOf('<View style={styles.summary}>')));
-    const title = summary.indexOf('numberOfLines={2} style={styles.title}');
-    assert.ok(summary.indexOf('status') < title);
-    assert.ok(title < summary.lastIndexOf('facts'));
-    assert.match(summary, /numberOfLines=\{2\}/);
+    const header = source.slice(source.indexOf('<View style={styles.header}>'), source.indexOf('<View style={styles.linkRow}>'));
+    assert.ok(header.indexOf('styles.title') < header.indexOf('styles.meta'));
+    assert.match(header, /metaLine/);
   }
   assert.match(consumer, /<Icon name="search-outline"/);
   assert.match(consumer, /accessibilityLabel="Search people and chats"/);
@@ -277,21 +277,15 @@ test('H16 safe-area, accessibility-size, and recipient-state contracts are expli
   // assertions were wrong at standard text sizes and must now pin both standard and accessibility modes.
   // [TEST-MOD-APPROVED #4832] Consumer follows the approved compact design: a
   // 64pt preview row (56pt thumb) whose one-line title is the a11y heading.
-  assert.match(business, /const shareHeading = shareTarget && fontScale < 1\.4 \? `Share \$\{shareTarget\.title\}` : 'Share'/);
   assert.match(consumer, /previewRow:\{minHeight:64/);
   assert.match(consumer, /poster:\{width:56,height:56/);
   assert.match(consumer, /posterSkeleton:\{width:56,height:56/);
+  // [TEST-MOD-APPROVED #4969] #4969: compact fixed-height header 64 with a 40x48 poster, title and meta on single lines.
   for (const source of [business]) {
-    const heading = source.match(/<Text\b[^>]*>\{shareHeading\}<\/Text>/)?.[0] ?? '';
-    assert.notEqual(heading, '', 'the dynamic share heading Text is missing');
-    assert.match(heading, /numberOfLines=\{1\}/);
-    assert.match(heading, /ellipsizeMode="tail"/);
-    assert.match(heading, /style=\{styles\.heading\}/);
-    assert.match(source, /summary:\{minHeight:92/);
-    assert.match(source, /posterWrap:\{width:64,height:72/);
-    assert.match(source, /poster:\{width:64,height:72/);
-    assert.match(source, /posterSkeleton:\{width:64,height:72/);
-    assert.doesNotMatch(source, /summary:\{minHeight:104|poster(?:Wrap|Skeleton)?:\{width:64,height:80/);
+    assert.match(source, /header: \{ height: 64/);
+    assert.match(source, /poster: \{ width: 40, height: 48/);
+    assert.match(source, /posterSkeleton: \{ width: 40, height: 48/);
+    assert.match(source, /title: \{ fontSize: 17/);
   }
   const consumerHeading = consumer.match(/<Text ref=\{shareHeadingRef\}[^>]*>/)?.[0] ?? '';
   assert.match(consumerHeading, /numberOfLines=\{1\}/);
@@ -311,12 +305,12 @@ test('H16 safe-area, accessibility-size, and recipient-state contracts are expli
     'Consumer focus must move into the heading before presentation completes',
   );
   assert.match(consumer, /posterFallback:\{width:56,height:56/);
-  assert.match(business, /noCover:\{width:64,height:72/);
+  assert.match(business, /noCover: \{ width: 40, height: 48/);
   assert.match(business, /useColorScheme\(\) === 'dark'/);
   assert.match(business, /createStyles\(dark\)/);
   // [TEST-MOD-APPROVED #4420] the light/dark pairs come from the Graphite
   // tokens (dark chrome / on-paper roles) instead of literals.
-  assert.match(business, /const surface = dark \? color\.card : color\.paperEnd;/);
+  assert.match(business, /const surface = dark \? materials\.control\.solidFill : color\.paperEnd;/);
   assert.match(business, /const primary = dark \? color\.text1 : color\.ink;/);
   assert.match(business, /const error = dark \? color\.errorText : color\.onPaper\.danger;/);
   assert.match(consumer, /accessibilityLabel=\{`\$\{recipient\.displayName\}\. \$\{stateLabel\}`\}/);
@@ -360,22 +354,20 @@ test('H18 headings are truly centered, Business owns its panel theme, and visibl
   // preview row; its close target is still 44pt with a 30pt circle.
   assert.match(consumer, /closeTarget:\{width:44,height:44/);
   assert.match(consumer, /closeCircle:\{width:30,height:30/);
+  // [TEST-MOD-APPROVED #4969] #4969: header is a fixed 64 row; the close target is a 44 hit area at its right edge.
   for (const source of [business]) {
-    assert.match(source, /header:\{minHeight:60,alignItems:'center',justifyContent:'center',paddingHorizontal:60/);
-    assert.match(source, /heading:\{width:'100%'[^}]*textAlign:'center'/);
-    assert.match(source, /closeTarget:\{position:'absolute',right:-?\d+,width:44,height:44/);
+    assert.match(source, /header: \{ height: 64, flexDirection: 'row'/);
+    assert.match(source, /closeTarget: \{ width: 44, height: 44/);
   }
   // [TEST-MOD-APPROVED #4420] Business: the 44 close target sits so the glyph's
   // right edge meets the 16 content gutter (right:-13: the 44 target is centred on an 18 glyph), not 7 inside it.
-  assert.match(business, /closeTarget:\{position:'absolute',right:-13,width:44,height:44/);
   // [TEST-MOD-APPROVED #4420] Business still owns its panel theme, now from tokens:
   // the opaque sheet material when dark, Paper when light.
-  assert.match(business, /const panelBackground = dark \? materials\.sheet\.solidFill : color\.paper;/);
-  assert.match(business, /<Sheet[\s\S]*?panelBackground=\{panelBackground\}/);
+  assert.match(business, /<Sheet[\s\S]*?panelBackground=\{dark \? materials\.sheet\.solidFill : color\.paper\}/);
   assert.match(business, /canWebShare\(\) \? <Pressable accessibilityRole="button"/);
   assert.match(business, /<Pressable accessibilityRole="button" accessibilityLabel=\{copied/);
-  assert.match(business, /Platform\.OS === 'web' \? <Pressable accessibilityRole="button" accessibilityLabel=\{showQr/);
-  assert.match(business, /<Pressable accessibilityRole="button" onPress=\{prepare\}>/);
+  assert.match(business, /<Pressable accessibilityRole="button" accessibilityLabel=\{showQr/);
+  assert.match(business, /<Pressable accessibilityRole="button" accessibilityLabel=\{statusRetryLabel\} onPress=\{statusRetry\}/);
   // [TEST-MOD-APPROVED #4832] Retry list / Clear search are one-line pill buttons with hit slop.
   assert.match(consumer, /<Pressable accessibilityRole="button" hitSlop=\{4\} onPress=\{\(\) => loadRecipients/);
   assert.match(consumer, /<Pressable accessibilityRole="button" hitSlop=\{4\} onPress=\{\(\) => setSearch\(''\)\} style=\{styles\.pill\}>/);

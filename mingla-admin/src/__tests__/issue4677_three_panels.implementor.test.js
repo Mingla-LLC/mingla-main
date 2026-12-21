@@ -352,7 +352,9 @@ describe("P-4 Support on the shared panels; Calendar and Hosts and creators gain
   });
   it("Work: the list is panel one, a request opens next, and links open the panel after", () => {
     assert.match(work, /const FIRST_PANEL_KEYS = \[[^\]]*"support", "request"\]/);
-    assert.match(work, /onOpenRequest=\{\(id\) => stack\.openSide\(\{ kind: "request", id \}, \{ fresh: true \}\)\}/);
+    // [TEST-MOD #4847] M60 (spec 6.4): the row opens through openRequest, which marks it viewed for Previous / Next.
+    assert.match(work, /onOpenRequest=\{\(id\) => openRequest\(id\)\}/);
+    assert.match(work, /const openRequest = \(id\) => \{ if \(!id\) return; listNav\.viewed\("support", `request:\$\{id\}`\); stack\.openSide\(\{ kind: "request", id \}, \{ fresh: true \}\); \};/);
     assert.match(work, /second=\{stack\.side \? sidePanel\(stack\.side, stack\.closeSide\) : null\}/);
     assert.match(work, /third=\{stack\.third \? sidePanel\(stack\.third, stack\.closeThird\) : null\}/);
     assert.match(work, /p\.set\("side", `request:\$\{oldRequestParam\}`\)/, "an old ?req= address still opens the request");

@@ -71,7 +71,7 @@ const MENU = [
   ["Communications", ["communications", "push", "announcements", "email", "blog", "links", "brand-groups", "website-pages", "feature-guide"]], // #4452 §7.2: + Brand groups; §7.0: + Website pages
   ["Business", ["people", "brands", "claims", "business-offerings"]], // #4711: + Venue claims
   ["Money", ["mingla-money", "business-payments", "checkout-recovery", "business-orders", "business-money-ledger", "refund-operations", "subscriptions", "pricing"]],
-  ["Explorer app", ["placepool"]],
+  ["Explorer app", ["placepool", "explorer-report", "explorer-save-nudge"]], // [TEST-MOD #4912] + City and event report, + New explorer nudge
   ["Growth", ["ad-engine"]],
   ["Company", ["admin", "careers", "data-room"]],
   // #4294: Company tools (owner only) joins System.
@@ -89,7 +89,7 @@ const LABELS = {
   people: "People", brands: "Brands", claims: "Venue claims", "business-offerings": "Offerings",
   "mingla-money": "Mingla money", "business-payments": "Payments", "checkout-recovery": "Checkout recovery", "business-orders": "Orders", "business-money-ledger": "Money ledger",
   "refund-operations": "Refund operations", subscriptions: "Subscriptions", pricing: "Pricing and limits",
-  placepool: "Place pool",
+  placepool: "Place pool", "explorer-report": "City and event report", "explorer-save-nudge": "New explorer nudge", // [TEST-MOD #4912]
   "ad-engine": "Ads",
   admin: "Team and roles", careers: "Careers", "data-room": "Data room",
   "platform-health": "Platform health", "feature-flags": "Feature flags", "sms-countries": "SMS countries", "ari-improvement-lab": "Ari Improvement Lab", settings: "Settings",
@@ -158,7 +158,7 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // #4517: + Messages (menu entry under Dashboard; its top-bar button opens the same page).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(ids.length, 41); // [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations. [TEST-MOD #4928] S6: + Checkout recovery.
+    assert.equal(ids.length, 43); // [TEST-MOD #4912] + City and event report, + New explorer nudge. [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations. [TEST-MOD #4928] S6: + Checkout recovery.
     // [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("the menu plus governed Ads deep links are the app's pages (the role Home aside)", () => {
@@ -191,7 +191,7 @@ describe("#3802 S-3: who may open what did not move", () => {
       hosts: "crm",
       creators: "crm",
       drafts: "crm",
-      "beta-leads": "beta_leads",
+      // [TEST-MOD #4847] M60: Beta leads is retired (its page and its map entry).
       "content-calendar": "crm",
       // [TEST-MOD-APPROVED #3980] both new pages open to everyone who works the pipelines.
       "work-board": "crm",
@@ -445,9 +445,9 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
   const PAGES_DIR = path.join(SRC, "pages");
   // Every page that starts with the one header.
   const MIGRATED = [
-    "AdEnginePage.jsx", "AdminPage.jsx", "AgentPage.jsx", "BetaLeadsPage.jsx", "BrandSitesPage.jsx", "BrandsConsolePage.jsx",
+    "AdEnginePage.jsx", "AdminPage.jsx", "AgentPage.jsx", /* [TEST-MOD #4847] M60: BetaLeadsPage.jsx retired */ "BrandSitesPage.jsx", "BrandsConsolePage.jsx",
     "BusinessMoneyLedgerPage.jsx", "BusinessOrdersPage.jsx", "BusinessPaymentsPage.jsx", "CampaignBuilderPage.jsx",
-    "CheckoutRecoveryPage.jsx" /* [TEST-MOD #4928] S6 */,
+    "CheckoutRecoveryPage.jsx" /* [TEST-MOD #4928] S6 */, "ExplorerReportPage.jsx" /* [TEST-MOD #4912] */, "ExplorerSaveNudgePage.jsx" /* [TEST-MOD #4912] */,
     "CampaignsPage.jsx", "BookingSettingsPage.jsx" /* [TEST-MOD] #4820 */, "CareersPage.jsx", "ClaimsPage.jsx", /* [TEST-MOD #4677] SupportPage.jsx retired (Support lives in Work) */ "ContentCalendarPage.jsx", "DataRoomPage.jsx", /* [TEST-MOD #4794] DraftsPage.jsx retired (drafts are shown in chat) */ "EmailPage.jsx", "FlowsPage.jsx" /* [TEST-MOD #4847] S4: Flows replaces FormsPage.jsx */, "WebsitePagesPage.jsx",
     // [TEST-MOD-APPROVED #3980] the Work board and Agent log draw the one header.
     "WorkBoardPage.jsx", "AgentLogPage.jsx",
@@ -467,13 +467,15 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     // #4130 (Wave 4a): Inbound leads replaces Beta leads + Tool leads tabs.
     // (Hosts and creators is pages/HostsAndCreatorsHub.jsx: the board inside
     // it, PipelinePage, draws its one header with the tabs in it.)
-    "InboundLeadsPage.jsx", "AriImprovementLabPage.jsx",
+    // [TEST-MOD #4847] M60: Inbound leads is retired (Flows › Responses holds every response).
+    "AriImprovementLabPage.jsx",
     // #4294: Company tools draws the one header in every state.
     "CompanyToolsPage.jsx",
     // #4273: SMS countries draws the one header in every state.
     "SmsCountriesPage.jsx",
     // #4130 + #3872: the four Creator Program pages draw the one header.
-    "ProgramCreatorsPage.jsx", "ProgramGigsPage.jsx", "ProgramLocalsPage.jsx", "ProgramDisputesPage.jsx",
+    // [TEST-MOD #4847] M60: the Creators page is retired (one Creators board in Work › Pipeline).
+    "ProgramGigsPage.jsx", "ProgramLocalsPage.jsx", "ProgramDisputesPage.jsx",
     // #4255 W4: Messages replaced the Notifications page. [TEST-MOD #4847] P9 (S13.1, Seth 11 Dec): Messages
     // has no page header; it is in HEADERLESS below.
     // [TEST-MOD #4847] S1, S23, S35, S41: Grading, Automations, Work settings and Review draw the one header;
@@ -521,7 +523,7 @@ describe("#3802 S-8: one page header, and no page setting its own frame", () => 
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
+    assert.equal(MIGRATED.length, 54); // [TEST-MOD #4912] + City and event report, + New explorer nudge. [TEST-MOD #4847] M60: - Beta leads, - Inbound leads, - Creators. [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
     // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4452: + Forms and Website pages; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4794: - Drafts
     assert.equal(FOLLOW_UP.length, 0);
   });
@@ -614,7 +616,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
   // Hosts and Creators: the two exported pages each draw the one board page.
   // #4130 Wave 6: SupportPage and CommunityPage hand their page id to the
   // shared frame, SupportCommunityConsole, which draws every state.
-  const VIEWS = { /* [TEST-MOD #4847] S4: FormsPage.jsx is now FlowsPage.jsx, whose one return draws the header */ "BrandSitesPage.jsx": ["BrandSitesList", "BrandSiteDetail"], "PipelinePage.jsx": [], /* [TEST-MOD #4420] SupportPage.jsx draws its own states */ "ProgramCreatorsPage.jsx": ["CreatorBoard", "CreatorRecord"] }; // #4402: the board and the full-page creator record each draw the header.
+  const VIEWS = { /* [TEST-MOD #4847] S4: FormsPage.jsx is now FlowsPage.jsx, whose one return draws the header */ "BrandSitesPage.jsx": ["BrandSitesList", "BrandSiteDetail"], "PipelinePage.jsx": [], /* [TEST-MOD #4420] SupportPage.jsx draws its own states */ /* [TEST-MOD #4847] M60: ProgramCreatorsPage.jsx retired */ }; // #4402: the board and the full-page creator record each draw the header.
 
   function pageReturns(file) {
     const names = VIEWS[file] ?? [null];
@@ -683,7 +685,7 @@ describe("#3802 S-9: rework after the tester's verdict", () => {
     // #4130 (Wave 4a): Inbound leads page added (+1).
     // #4130 (integration): 46 after 4b + 1 from 4a = 47, the count of pages/*Page.jsx.
     // #4130 + #3872: + the four Creator Program pages = 51, the count of pages/*Page.jsx.
-    assert.equal(MIGRATED.length, 55); // [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
+    assert.equal(MIGRATED.length, 54); // [TEST-MOD #4912] + City and event report, + New explorer nudge. [TEST-MOD #4847] M60: - Beta leads, - Inbound leads, - Creators. [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] - Pipeline, + Grading, Automations, Work settings, Review; P9: - Messages (headerless).
     // [TEST-MOD] #4820: + Booking. // [TEST-MOD #4677] - SupportPage, - SupportDeskPage; #4276: Intelligence Trial and Signal Library pages retired; #4294: + Company tools; #4273: + SMS countries; #4452: + Forms, Website pages; #4794: - Drafts
     for (const file of MIGRATED) {
       const without = pageReturns(file).filter((r) => !r.hasHeader);

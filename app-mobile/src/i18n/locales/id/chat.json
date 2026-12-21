@@ -201,6 +201,7 @@
   "peopleInChat_other": "{{count}} orang di obrolan",
   "attachCamera": "Kamera",
   "attachLibrary": "Foto dan video",
+  "attachLibraryTile": "Foto",
   "attachFile": "File",
   "attachSend": "Kirim {{count}}",
   "a11yRemoveAttachment": "Hapus",

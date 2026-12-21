@@ -101,16 +101,27 @@ describe("RT-3 ORCH-1138 — offering-rendering package isolation", () => {
       "lottie-react-native",
       "@mingla/theme-animations",
     ]);
+    // [TEST-MOD-APPROVED #4969] the package gained its first sub-folders
+    // (gif/, chatFiles/), whose files import package files one level up
+    // ("../offeringRenderingReact"). A relative import is allowed when it
+    // RESOLVES INSIDE the package; anything that climbs out (an app's src/)
+    // still fails, which is the property this test pins.
     const files = walk(PKG_ROOT);
-    const importLines = files
-      .flatMap((f) => readFileSync(f, "utf8").split("\n"))
-      .filter((l) => /^\s*import\s/.test(l) && /from\s+["']/.test(l));
-    for (const line of importLines) {
-      const m = /from\s+["']([^"']+)["']/.exec(line);
-      if (m === null) continue;
-      const spec = m[1];
-      const allowed = spec.startsWith("./") || ALLOWED_EXTERNAL.has(spec);
-      expect({ spec, allowed }).toEqual({ spec, allowed: true });
+    for (const file of files) {
+      const importLines = readFileSync(file, "utf8")
+        .split("\n")
+        .filter((l) => /^\s*import\s/.test(l) && /from\s+["']/.test(l));
+      for (const line of importLines) {
+        const m = /from\s+["']([^"']+)["']/.exec(line);
+        if (m === null) continue;
+        const spec = m[1];
+        const relative = spec.startsWith("./") || spec.startsWith("../");
+        const insidePackage =
+          relative &&
+          !path.relative(PKG_ROOT, path.resolve(path.dirname(file), spec)).startsWith("..");
+        const allowed = insidePackage || ALLOWED_EXTERNAL.has(spec);
+        expect({ spec, allowed }).toEqual({ spec, allowed: true });
+      }
     }
   });
 });

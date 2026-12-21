@@ -50,7 +50,8 @@ CREATE FUNCTION pg_temp.qualify_def(p_rubric uuid, p_version integer, p_slug tex
   SELECT jsonb_build_object(
     'schema', 'flow/1',
     'steps', jsonb_build_array(
-      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'grade_q'),
+      -- [TEST-MOD #4847] M60: a published About you names its Cards setting (flows_versions_guard).
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'card', 'hosts', 'next', 'grade_q'),
       jsonb_build_object('id', 'grade_q', 'type', 'questions', 'mode', 'graded', 'question_set_id', p_rubric,
                          'question_set_version', p_version, 'next', 'route_1'),
       jsonb_build_object('id', 'route_1', 'type', 'route', 'paths', jsonb_build_array(
@@ -179,7 +180,8 @@ BEGIN
   PERFORM pg_temp.chk('S-1 junk card source refused', left(pg_temp.st(format($q$UPDATE public.crm_records SET source = 'billboard' WHERE id = %L$q$, v_card)), 5), '23514');
   PERFORM pg_temp.chk('S-1 crm_vocab lists the five new sources',
     (SELECT count(*)::text FROM jsonb_array_elements(public.crm_vocab()->'sources') e WHERE e->>'id' IN ('website','call','agent','qr','flow')), '5');
-  PERFORM pg_temp.chk('S-1 crm_vocab keeps every source the CHECK allows', (SELECT jsonb_array_length(public.crm_vocab()->'sources'))::text, '19');
+  -- [TEST-MOD #4847] M60 adds creator_program (a Programme join) to the CHECK and the vocabulary: 20.
+  PERFORM pg_temp.chk('S-1 crm_vocab keeps every source the CHECK allows', (SELECT jsonb_array_length(public.crm_vocab()->'sources'))::text, '20');
 
   -- S-2 ----------------------------------------------------------------------
   PERFORM pg_temp.chk('S-2 a flow lead is accepted', pg_temp.st($q$INSERT INTO public.leads (email_key, primary_label, labels, sources, first_seen_at, last_seen_at)

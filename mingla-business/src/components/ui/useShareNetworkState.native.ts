@@ -9,5 +9,7 @@ export function useShareNetworkState(): boolean {
     // returns with the next native build (netinfo autolinks).
     return true;
   }
-  return state.isConnected === true && state.isInternetReachable !== false;
+  // NetInfo's first state is unknown (isConnected null): that is not offline.
+  // Only an explicit false from either field means offline.
+  return state.isConnected !== false && state.isInternetReachable !== false;
 }

@@ -378,6 +378,47 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "chunk; the save, resume, host and Message code already moved to on-intent chunks. " +
       "Measured +4,642 B __common against main. The threshold is unchanged.",
   }),
+  // #4979 (issue #4969): Seth approved in chat 2026-12-21 ("Yes, approve it") a one-time
+  // 12,000 B movement allowance for the Host and Explorer polish PR (+11,428 B measured in CI).
+  Object.freeze({
+    issue: 4969,
+    pr: 4979,
+    headRef: "4969-host-explorer-polish",
+    common: 12_000,
+    expiresAfter: "2027-01-04",
+    approvedBy: "Seth, 2026-12-21",
+    reason:
+      "#4969: GIFs and files in every chat, a share sheet that never freezes, ended events and a " +
+      "Maps choice. The GIF picker, GIF and file bubbles, chat picture and pdf.js loader moved to " +
+      "on-intent chunks (+64,290 B down to +11,428 B __common); what stays eager is the ended pill " +
+      "and veil guests see on public pages, the maps chooser, the share hand-off and small chat " +
+      "helpers. Splitting cohesive modules only to pass is not allowed. The threshold is unchanged.",
+  }),
+  Object.freeze({
+    issue: 4969,
+    pr: 4983,
+    headRef: "4969-bundle-ceiling",
+    common: 12_000,
+    expiresAfter: "2027-01-04",
+    approvedBy: "Seth, 2026-12-21",
+    reason:
+      "#4969: hard-ceiling raise after #4979. Main's unrecorded growth from #4979 (+11,428 B " +
+      "__common) is the whole measured movement; this PR changes only CI limits and no app " +
+      "code, and the size record (#4982) cannot merge until the ceiling rises. The threshold " +
+      "is unchanged.",
+  }),
+  Object.freeze({
+    issue: 4969,
+    pr: 4985,
+    headRef: "4969-size-test-relative",
+    common: 12_000,
+    expiresAfter: "2027-01-04",
+    approvedBy: "Seth, 2026-12-21",
+    reason:
+      "#4969: size-gate test fix after #4983. Main's unrecorded growth from #4979 (+11,428 B " +
+      "__common) is the whole measured movement; this PR changes only a CI test, and the size " +
+      "record (#4984) cannot merge until this test fix lands. The threshold is unchanged.",
+  }),
   Object.freeze({
     issue: 4764,
     pr: 4947,

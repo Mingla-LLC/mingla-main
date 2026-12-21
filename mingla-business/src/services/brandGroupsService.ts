@@ -1,3 +1,4 @@
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { supabase } from "./supabase";
 
 export interface BrandGroupSummary {
@@ -33,7 +34,7 @@ export interface BrandGroupMessage {
   sender_role: string | null;
   reply_content: string | null;
   reply_sender_display_name: string | null;
-  message_type: "text" | "image" | "video" | "file" | "brand_enquiry_card" | "system";
+  message_type: "text" | "image" | "video" | "file" | "brand_enquiry_card" | "system" | "gif";
   file_id: string | null;
   file_name: string | null;
   file_size: number | null;
@@ -43,6 +44,8 @@ export interface BrandGroupMessage {
   /** #4579 — the sender is a Mingla admin added to the brand: their name carries the Mingla mark. */
   sender_is_mingla_team?: boolean;
   reply_sender_is_mingla_team?: boolean;
+  /** #4969: a GIF's GIPHY reference (message_type 'gif'). */
+  gif?: unknown;
 }
 
 function errorMessage(error: { message?: string } | null, fallback: string): string | null {
@@ -157,6 +160,23 @@ export async function sendBrandGroupMessage(input: {
     p_actor_mode: input.actorMode,
   });
   if (error) throw new Error(error.message || "Couldn't send the message");
+  return String(data);
+}
+
+/** #4969: a GIF from the shared picker, sent by GIPHY reference (I-4969-GIF-BY-REFERENCE). */
+export async function sendBrandGroupGif(input: {
+  conversationId: string;
+  gif: GifRef;
+  replyToId?: string | null;
+  actorMode: "brand" | "support";
+}): Promise<string> {
+  const { data, error } = await supabase.rpc("issue_4969_send_brand_group_gif", {
+    p_conversation_id: input.conversationId,
+    p_gif: input.gif,
+    p_reply_to_id: input.replyToId ?? null,
+    p_actor_mode: input.actorMode,
+  });
+  if (error) throw new Error(error.message || "Couldn't send that GIF");
   return String(data);
 }
 

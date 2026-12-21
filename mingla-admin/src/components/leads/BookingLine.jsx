@@ -1,4 +1,4 @@
-// #4452 A1.8 — a booking's line in the lead drawer. Kept from the #4339
+// #4452 A1.8 — a booking's line (#4847 M60: in the response panel, which replaced the lead drawer). Kept from the #4339
 // Inbound leads row: the call time (struck through when cancelled or
 // declined), the Google Calendar status with when it changed, "Was: <the
 // booked time>" for a moved call, the city, social and website.

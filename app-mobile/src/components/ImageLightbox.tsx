@@ -27,6 +27,8 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { OfferingRoutedImage } from '@mingla/offering-rendering/useOfferingImageUri';
+import { Image as ExpoImage } from 'expo-image';
+import { isStoredGifFile } from './chat/chatMediaPalette';
 import { Icon } from './ui/Icon';
 import { useTranslation } from 'react-i18next';
 import {
@@ -199,12 +201,23 @@ function LightboxPage({
         accessibilityRole="image"
         accessibilityLabel={label}
       >
-        <OfferingRoutedImage
-          source={{ uri }}
-          style={{ width, height: height * 0.7 }}
-          resizeMode="contain"
-          accessible={false}
-        />
+        {isStoredGifFile(uri) ? (
+          // #4969: a GIF animates through expo-image (React Native's Image does not on Android).
+          <ExpoImage
+            source={{ uri }}
+            style={{ width, height: height * 0.7 }}
+            contentFit="contain"
+            autoplay
+            accessible={false}
+          />
+        ) : (
+          <OfferingRoutedImage
+            source={{ uri }}
+            style={{ width, height: height * 0.7 }}
+            resizeMode="contain"
+            accessible={false}
+          />
+        )}
       </Animated.View>
     </GestureDetector>
   );

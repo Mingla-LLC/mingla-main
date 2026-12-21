@@ -3,6 +3,7 @@
 // finds a person, business, brand or file name; filters (setup, files, Brand group, stage, owner), sort, Folders or
 // List, and the storage meter (60 GB, amber from 40 GB; uploads are never refused). A folder opens the host's
 // library in a side panel. #4847 B3: "Import from Drive" opens the Drive import review batch (DriveImportView).
+import { listNav, openListRow } from "../../lib/listNav";
 import { useEffect, useMemo, useState } from "react";
 import { FolderInput, FolderOpen, LayoutGrid, List, Search } from "lucide-react";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
@@ -88,7 +89,9 @@ export function LibraryPage() {
   const thumbs = useLibraryThumbs(thumbIds);
   const total = Number(state.data?.total) || 0;
   const set = (k, v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(0); };
-  const open = (f) => ws.open({ kind: "library", id: f.record_id });
+  // #4847 M60: the library list steps with the shared Previous / Next strip.
+  const open = (f) => openListRow("library", { kind: "library", id: f.record_id }, ws.open);
+  useEffect(() => { listNav.publish("library", { key: sendKey, rows: folders.map((f) => ({ kind: "library", id: f.record_id })), label: "Library" }); }, [folders]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtered = !!(q || Object.values(filters).some(Boolean));
   if (importing) {
     return <DriveImportView onBack={() => { setImporting(false); setTick((n) => n + 1); }} onOpenLibrary={(id) => ws.open({ kind: "library", id })} />;

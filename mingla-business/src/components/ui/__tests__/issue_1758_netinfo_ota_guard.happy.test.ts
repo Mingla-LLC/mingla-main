@@ -100,13 +100,18 @@ describe('#1758 netinfo OTA guard', () => {
       jest.doMock(NETINFO_PKG, () => ({ useNetInfo: () => state }));
     };
 
+    // #4969: NetInfo's unknown first state (isConnected null) now counts as
+    // ONLINE. Treating it as offline left the share sheet stuck on "Connect to
+    // finish preparing the preview" on a real online Android phone (proven on
+    // device). Only an explicit false is offline.
     it.each<[{ isConnected: boolean | null; isInternetReachable: boolean | null }, boolean]>([
       [{ isConnected: true, isInternetReachable: true }, true],
       [{ isConnected: true, isInternetReachable: null }, true],
       [{ isConnected: true, isInternetReachable: false }, false],
       [{ isConnected: false, isInternetReachable: true }, false],
-      [{ isConnected: null, isInternetReachable: null }, false],
-    ])('maps %o -> %s exactly as the pre-guard #1719 hook did (isConnected === true && isInternetReachable !== false)', (state, expected) => {
+      [{ isConnected: null, isInternetReachable: null }, true],
+      [{ isConnected: null, isInternetReachable: false }, false],
+    ])('maps %o -> %s by the #4969 rule (isConnected !== false && isInternetReachable !== false)', (state, expected) => {
       mockNetinfoPresent(state);
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { useShareNetworkState } = require('../useShareNetworkState.native') as ShareHookModule;

@@ -38,9 +38,8 @@
 --        hidden twin mark in the key), returns land on their own card, the pair shows as a possible duplicate, every
 --        reader shows the name only, and the name rule is unchanged for everyone else (fails on revert: restore the
 --        bracketed and marked retry in flows_card_for_response)
---   US-1..US-4 final gate 3 follow-up: the unfinished-form sweep's name-clash card is titled by the real name with the
---        hidden twin mark, holds her contacts, is paired as a possible duplicate (fails on revert: restore the
---        "Name (contact)" retry in forms_session_make_card)
+--   US-1..US-4 final gate 3 follow-up, rewritten for M60: the unfinished-form sweep links only, so a name clash never
+--        lands on the namesake's card and makes no card; only the sweep's system channel may ask for a twin
 --
 -- FAILS-ON-REVERT: on the chain without M52 the suite fails at once (flows_step missing). Proven by deleting single fix
 -- lines (see the S2 report on #4847): the identifier-first match (C-1, C-3), the history gate on the call triggers (H-1),
@@ -72,11 +71,49 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
 END
 $fn$;
+-- [TEST-MOD #4847] M60 (G-1): a card is made only fully graded, with a seeding city. The flows here keep their shape;
+-- About you carries the person's city (a seeding city id, as the City step stores it), so the card is made the moment the
+-- graded step completes. A response that matches a card by email or phone links at About you, as before.
+INSERT INTO public.seeding_cities (google_place_id, name, country, country_code, center_lat, center_lng, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng)
+VALUES ('m52-lagos', 'Lagos M52', 'Nigeria', 'NG', 6.5, 3.4, 6.4, 3.3, 6.6, 3.5);
+CREATE FUNCTION pg_temp.city() RETURNS uuid LANGUAGE sql AS $fn$ SELECT id FROM public.seeding_cities WHERE google_place_id = 'm52-lagos' $fn$;
+-- A card a person already holds for this email (added by hand), so About you links it at once.
+CREATE FUNCTION pg_temp.card_for(p_name text, p_email text) RETURNS uuid LANGUAGE plpgsql AS $fn$
+DECLARE v uuid;
+BEGIN
+  INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by)
+  VALUES ('hosts', p_name, 'prospect', p_name, 'm52', 'm52') RETURNING id INTO v;
+  INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
+  VALUES (v, 'email', p_email, public.crm_ident_key('email', p_email), 'm52');
+  RETURN v;
+END
+$fn$;
+-- [TEST-MOD #4847] M60 (G-1): the BN and TW flows gain a graded step (the event organiser question set) after About you,
+-- and graded_step answers it with the top answers, so a response that matches no card makes its graded card as before.
+CREATE FUNCTION pg_temp.eo() RETURNS public.grading_rubrics LANGUAGE sql AS $fn$
+  SELECT r.* FROM public.grading_rubrics r WHERE r.pipeline = 'hosts' AND r.icp = 'event_organizer' $fn$;
+CREATE FUNCTION pg_temp.with_grade(p jsonb) RETURNS jsonb LANGUAGE sql AS $fn$
+  SELECT jsonb_set(p, '{steps}', jsonb_build_array(jsonb_set(p->'steps'->0, '{next}', '"grade_q"'),
+           jsonb_build_object('id', 'grade_q', 'type', 'questions', 'mode', 'graded', 'question_set_id', (pg_temp.eo()).id,
+             'question_set_version', (SELECT rv.version FROM public.grading_rubric_versions rv WHERE rv.id = (pg_temp.eo()).live_version_id), 'next', 'done'))
+         || (SELECT jsonb_agg(st ORDER BY o) FROM jsonb_array_elements(p->'steps') WITH ORDINALITY t(st, o) WHERE o > 1)) $fn$;
+CREATE FUNCTION pg_temp.eo_top() RETURNS jsonb LANGUAGE sql AS $fn$
+  SELECT jsonb_object_agg(q->>'key', (SELECT a->>'key' FROM jsonb_array_elements(q->'answers') a ORDER BY (a->>'points')::integer DESC LIMIT 1))
+    FROM jsonb_array_elements((SELECT rv.questions FROM public.grading_rubric_versions rv WHERE rv.id = (pg_temp.eo()).live_version_id)) q $fn$;
+CREATE FUNCTION pg_temp.graded_step(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $fn$
+DECLARE r jsonb;
+BEGIN
+  r := public.flows_step(p || jsonb_build_object('answers', COALESCE(p->'answers', '{}'::jsonb) || jsonb_build_object('city', pg_temp.city())));
+  PERFORM public.flows_step(jsonb_build_object('form_id', p->'form_id', 'response_key', p->'response_key', 'step_id', 'grade_q', 'answers', pg_temp.eo_top()));
+  RETURN r;
+END
+$fn$;
 -- One About you step.
 CREATE FUNCTION pg_temp.about(p_form uuid, p_key uuid, p_name text, p_email text, p_phone text, p_entry text DEFAULT 'ad') RETURNS jsonb LANGUAGE sql AS $fn$
   SELECT public.flows_step(jsonb_build_object('form_id', p_form, 'response_key', p_key, 'step_id', 'about_you', 'entry_point', p_entry,
     'contact', jsonb_strip_nulls(jsonb_build_object('name', p_name, 'email', p_email, 'phone_e164', p_phone,
                                                     'phone_country', CASE WHEN p_phone LIKE '+234%' THEN 'NG' END)),
+    'answers', jsonb_build_object('city', pg_temp.city()),
     'utm', '{"source":"meta","campaign":"hosts-lagos"}'::jsonb, 'ad_set', 'lagos-hosts-1', 'click_source', 'meta', 'page_path', '/apply/m52'))
 $fn$;
 GRANT EXECUTE ON FUNCTION pg_temp.chk(text, text, text), pg_temp.st(text), pg_temp.as_user(uuid) TO PUBLIC;
@@ -118,7 +155,7 @@ BEGIN
   SELECT b.key INTO v_ccal FROM public.booking_scheduler_profiles b WHERE b.audience = 'creator' ORDER BY b.key LIMIT 1;
 
   v_def := jsonb_build_object('schema', 'flow/1', 'steps', jsonb_build_array(
-      jsonb_build_object('id', 'about_you', 'type', 'details', 'next', 'grade_q'),
+      jsonb_build_object('id', 'about_you', 'type', 'details', 'card', 'hosts', 'next', 'grade_q'),
       jsonb_build_object('id', 'grade_q', 'type', 'questions', 'mode', 'graded', 'question_set_id', v_rubric, 'question_set_version', v_rv, 'next', 'route_1'),
       jsonb_build_object('id', 'route_1', 'type', 'route', 'paths', jsonb_build_array(
         jsonb_build_object('id', 'p_live', 'conditions', '[{"kind":"card_stage","in":["live","first_sale","selling"]}]'::jsonb, 'next', 'start_free'),
@@ -174,12 +211,10 @@ BEGIN
   PERFORM pg_temp.chk('S-1 entry point, path, step reached', concat_ws('|', v_s.entry_point, v_s.path::text, v_s.step_reached), 'ad|["about_you"]|grade_q');
   PERFORM pg_temp.chk('S-1 source_detail keeps utm, ad set and version', concat_ws('|', v_s.source_detail->'utm'->>'campaign', v_s.source_detail->>'ad_set', v_s.source_detail->>'version'),
                       'hosts-lagos|lagos-hosts-1|1');
-  PERFORM pg_temp.chk('S-1 a card is made at New lead', (SELECT cr.stage || '|' || cr.source FROM public.crm_records cr WHERE cr.id = v_s.crm_record_id), 'prospect|ad');
-  PERFORM pg_temp.chk('S-1 owned by the flow''s person', (SELECT string_agg(o.owner_email, ',') FROM public.crm_record_owners o WHERE o.record_id = v_s.crm_record_id), v_owner);
-  PERFORM pg_temp.chk('S-1 card_action made', v_s.card_action, 'made');
+  -- [TEST-MOD #4847] M60 (G-1): About you alone makes no card; the response waits as Needs grading until it is graded.
+  PERFORM pg_temp.chk('S-1 About you alone: needs grading, no card yet',
+    concat_ws('|', (SELECT l.state FROM public.card_links l WHERE l.source_table = 'form_submissions' AND l.source_id = v_s.id), (v_s.crm_record_id IS NULL)::text), 'needs_grading|true');
   PERFORM pg_temp.chk('S-1 the lead event source is flow', (SELECT string_agg(DISTINCT e.source, ',') FROM public.lead_events e WHERE e.source_id = v_s.id), 'flow');
-  PERFORM pg_temp.chk('S-1 History note under Flows', (SELECT count(*) FROM public.crm_activity a WHERE a.record_id = v_s.crm_record_id AND a.via = 'flow-m52-hosts' AND a.kind = 'note')::text, '1');
-  v_card := v_s.crm_record_id;
 
   -- S-2 / S-3 ----------------------------------------------------------------
   r := public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k1, 'step_id', 'grade_q', 'answers', v_a));
@@ -188,6 +223,13 @@ BEGIN
     (SELECT count(*) FROM jsonb_each(r) e WHERE e.key ~* 'grade|score|question' OR e.value::text ~* '"(A|B|C)"' AND e.key <> 'next_step')::text, '0');
   PERFORM pg_temp.chk('S-2 only the allowed keys', (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(r) k), 'form_key,lead_label,lead_send,new_response,next_step,response_id');
   PERFORM pg_temp.chk('S-3 the response''s own grade is kept for staff', (SELECT flow_grade FROM public.form_submissions WHERE id = v_s.id), 'A');
+  -- [TEST-MOD #4847] M60 (G-1): the card is made here, when the graded answers complete it (ICP, every answer, the city).
+  SELECT * INTO v_s FROM public.form_submissions WHERE id = v_s.id;
+  v_card := v_s.crm_record_id;
+  PERFORM pg_temp.chk('S-3 a graded card is made at New lead, source flow', (SELECT cr.stage || '|' || cr.source || '|' || (cr.region_id = pg_temp.city())::text FROM public.crm_records cr WHERE cr.id = v_card), 'prospect|flow|true');
+  PERFORM pg_temp.chk('S-3 owned by the flow''s person', (SELECT string_agg(o.owner_email, ',') FROM public.crm_record_owners o WHERE o.record_id = v_card), v_owner);
+  PERFORM pg_temp.chk('S-3 card_action made', v_s.card_action, 'made');
+  PERFORM pg_temp.chk('S-3 History note under Flows', (SELECT count(*) FROM public.crm_activity a WHERE a.record_id = v_card AND a.via = 'flow-m52-hosts' AND a.kind = 'note' AND a.body LIKE 'Came through the flow%')::text, '1');
   PERFORM pg_temp.chk('S-3 answers saved on the card with source form',
     (SELECT string_agg(DISTINCT a.source, ',') FROM public.crm_grade_answers a WHERE a.record_id = v_card AND a.pipeline = 'hosts'), 'form');
   PERFORM pg_temp.chk('S-3 the card is graded A', (SELECT grade FROM public.crm_record_pipelines WHERE record_id = v_card AND pipeline = 'hosts'), 'A');
@@ -245,15 +287,18 @@ BEGIN
   VALUES (v_creator, 'email', 'zee@m52-fixture.org', public.crm_ident_key('email', 'zee@m52-fixture.org'), 'm52');
   SELECT count(*) INTO v_n FROM public.crm_records;
   r := pg_temp.about(v_flow, gen_random_uuid(), 'Zee Okoro', 'zee@m52-fixture.org', NULL);
-  PERFORM pg_temp.chk('C-2 the other pipeline: a pipeline row, no second card',
+  -- [TEST-MOD #4847] M60 (spec 4.7): a response links only to cards in its own pipelines; a Creators card holding the email
+  -- is not a Hosts card, so nothing is joined and no card is made until the response is graded.
+  PERFORM pg_temp.chk('C-2 the other pipeline: no pipeline row, no second card, needs grading',
     concat_ws('|', (SELECT card_action FROM public.form_submissions WHERE id = (r->>'response_id')::uuid),
-              (SELECT stage FROM public.crm_record_pipelines WHERE record_id = v_creator AND pipeline = 'hosts'),
-              ((SELECT count(*) FROM public.crm_records) - v_n)::text), 'pipeline_added|prospect|0');
+              COALESCE((SELECT stage FROM public.crm_record_pipelines WHERE record_id = v_creator AND pipeline = 'hosts'), 'none'),
+              ((SELECT count(*) FROM public.crm_records) - v_n)::text), 'needs_grading|none|0');
 
   SELECT count(*) INTO v_n FROM public.crm_records;
   r := pg_temp.about(v_flow, gen_random_uuid(), 'Ada Obi', 'another.ada@m52-fixture.org', '+2348031239999');
-  PERFORM pg_temp.chk('C-3 a name alone never matches: a new card', concat_ws('|', (SELECT card_action FROM public.form_submissions WHERE id = (r->>'response_id')::uuid),
-                      ((SELECT count(*) FROM public.crm_records) - v_n)::text), 'made|1');
+  -- [TEST-MOD #4847] M60 (G-1): a name alone never matches; the new person waits as Needs grading (no card until graded).
+  PERFORM pg_temp.chk('C-3 a name alone never matches: no link, needs grading', concat_ws('|', (SELECT card_action FROM public.form_submissions WHERE id = (r->>'response_id')::uuid),
+                      ((SELECT count(*) FROM public.crm_records) - v_n)::text), 'needs_grading|0');
 
   INSERT INTO public.crm_records (pipeline, name, stage, stage_reason, contact, created_by, updated_by)
   VALUES ('hosts', 'M52 Lost card', 'lost', 'no_response', 'Lost Person', 'm52', 'm52') RETURNING id INTO v_lost;
@@ -298,6 +343,8 @@ BEGIN
   -- G-1 to G-4 ---------------------------------------------------------------
   -- G-1: a call answer stays.
   v_k3 := gen_random_uuid();
+  -- [TEST-MOD #4847] M60: a call answer lives on a card, so Bisi is on a card before the flow.
+  PERFORM pg_temp.card_for('Bisi Call', 'bisi@m52-fixture.org');
   r := pg_temp.about(v_flow, v_k3, 'Bisi Call', 'bisi@m52-fixture.org', NULL);
   v_x := (SELECT crm_record_id FROM public.form_submissions WHERE idempotency_key = v_k3);
   PERFORM public.crm_4847_record_icp_set_core(v_x, 'hosts', ARRAY[v_icp], v_icp, 'm52');
@@ -309,6 +356,8 @@ BEGIN
       WHERE a.record_id = v_x AND a.pipeline = 'hosts' AND q.key = v_t), (v_c->>v_t) || '|call');
   -- G-2: a grade set by hand is kept.
   v_k3 := gen_random_uuid();
+  -- [TEST-MOD #4847] M60: a hand grade lives on a card, so this person is on a card before the flow.
+  PERFORM pg_temp.card_for('Hand Graded', 'hand@m52-fixture.org');
   PERFORM pg_temp.about(v_flow, v_k3, 'Hand Graded', 'hand@m52-fixture.org', NULL);
   v_x := (SELECT crm_record_id FROM public.form_submissions WHERE idempotency_key = v_k3);
   PERFORM public.crm_4847_record_icp_set_core(v_x, 'hosts', ARRAY[v_icp], v_icp, 'm52');
@@ -357,8 +406,9 @@ BEGIN
   -- Q2: a flow's first grade C parks a new card; never at Demo booked.
   v_k3 := gen_random_uuid();
   PERFORM pg_temp.about(v_flow, v_k3, 'First Cee', 'firstc@m52-fixture.org', NULL);
-  v_q2 := (SELECT crm_record_id FROM public.form_submissions WHERE idempotency_key = v_k3);
   PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k3, 'step_id', 'grade_q', 'answers', v_c));
+  -- [TEST-MOD #4847] M60: the card is made by the graded step (G-1), so it is read after it.
+  v_q2 := (SELECT crm_record_id FROM public.form_submissions WHERE idempotency_key = v_k3);
   PERFORM pg_temp.chk('Q2 a new card''s first grade C from a flow parks it',
     (SELECT grade || '|' || (parked_until BETWEEN current_date + 1 AND current_date + 400)::text FROM public.crm_record_pipelines WHERE record_id = v_q2 AND pipeline = 'hosts'), 'C|true');
   INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by) VALUES ('hosts', 'M52 Q2 booked', 'contacted', 'Qb', 'm52', 'm52') RETURNING id INTO v_q3;
@@ -485,18 +535,18 @@ DECLARE
   v_web constant uuid := '48475200-0000-4000-a000-000000000001';
   v_def jsonb; v_flow uuid; v_ver uuid; v_card uuid; v_k uuid := gen_random_uuid();
 BEGIN
-  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  v_def := pg_temp.with_grade('{"schema":"flow/1","steps":[{"id":"about_you","type":"details","card":"hosts","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb);
   INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
   VALUES ('m52-bn', 'M52 business name', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
   VALUES (v_flow, 1, v_def, repeat('f', 64), v_web, 'M52 BN test') RETURNING id INTO v_ver;
   UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k, 'step_id', 'about_you', 'entry_point', 'own_page',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k, 'step_id', 'about_you', 'entry_point', 'own_page',
     'contact', '{"name":"Kemi Adeyemi","email":"kemi@harmattan-bn.org"}'::jsonb, 'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
   SELECT s.crm_record_id INTO v_card FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi@harmattan-bn.org';
   PERFORM pg_temp.chk('BN-1 the About you business name is on the new host card',
     (SELECT c.business_name FROM public.crm_records c WHERE c.id = v_card), 'Harmattan Club');
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
     'contact', '{"name":"Kemi Adeyemi","email":"kemi@harmattan-bn.org"}'::jsonb, 'answers', '{"business":"Something Else"}'::jsonb, 'page_path', '/schedule'));
   PERFORM pg_temp.chk('BN-1 a matched card keeps the name it has',
     (SELECT c.business_name FROM public.crm_records c WHERE c.id = v_card), 'Harmattan Club');
@@ -511,17 +561,17 @@ DECLARE
   v_cal text; v_bk uuid; r jsonb;
 BEGIN
   SELECT b.key INTO v_cal FROM public.booking_scheduler_profiles b WHERE b.audience = 'host' ORDER BY b.key LIMIT 1;
-  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  v_def := pg_temp.with_grade('{"schema":"flow/1","steps":[{"id":"about_you","type":"details","card":"hosts","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"},{"key":"business"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb);
   INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
   VALUES ('m52-bn2', 'M52 same name', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
   VALUES (v_flow, 1, v_def, repeat('e', 64), v_web, 'M52 BN-2 test') RETURNING id INTO v_ver;
   UPDATE public.forms SET status = 'live', live_version_id = v_ver WHERE id = v_flow;
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
     'contact', '{"name":"Ada Okafor","email":"ada.one@harmattan-bn2.org","phone_e164":"+2348030000101","phone_country":"NG"}'::jsonb,
     'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
   SELECT s.crm_record_id INTO v_card1 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.one@harmattan-bn2.org';
-  r := public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k2, 'step_id', 'about_you', 'entry_point', 'own_page',
+  r := pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', v_k2, 'step_id', 'about_you', 'entry_point', 'own_page',
     'contact', '{"name":"Ada Okafor","email":"ada.two@harmattan-bn2.org","phone_e164":"+2348030000202","phone_country":"NG"}'::jsonb,
     'answers', '{"business":"Harmattan Club"}'::jsonb, 'page_path', '/schedule'));
   SELECT s.id, s.crm_record_id INTO v_sub2, v_card2 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'ada.two@harmattan-bn2.org';
@@ -551,7 +601,7 @@ DECLARE
   v_web constant uuid := '48475200-0000-4000-a000-000000000001';
   v_def jsonb; v_flow uuid; v_ver uuid; v_first uuid; v_decoy uuid; v_card uuid; v_sub uuid; r jsonb;
 BEGIN
-  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  v_def := pg_temp.with_grade('{"schema":"flow/1","steps":[{"id":"about_you","type":"details","card":"hosts","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb);
   INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
   VALUES ('m52-bn3', 'M52 bracketed name', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
@@ -566,7 +616,7 @@ BEGIN
          'identifiers', '[{"kind":"email","value":"bea.decoy@harmattan-bn3.org"}]'::jsonb), 'flows@usemingla.com', 'flow-m52-bn3');
   v_decoy := (r->'record'->>'id')::uuid;
   PERFORM pg_temp.chk('BN-3 both fixture cards exist', (v_first IS NOT NULL AND v_decoy IS NOT NULL)::text, 'true');
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'ad',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'ad',
     'contact', '{"name":"Bea Adeyemi","email":"bea.two@harmattan-bn3.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
   SELECT s.id, s.crm_record_id INTO v_sub, v_card FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'bea.two@harmattan-bn3.org';
   PERFORM pg_temp.chk('BN-3 the response is routed to a card it made, never noted on an existing one',
@@ -596,7 +646,7 @@ DECLARE
   v_web constant uuid := '48475200-0000-4000-a000-000000000001';
   v_def jsonb; v_flow uuid; v_ver uuid; v_first uuid; v_c1 uuid; v_c2 uuid; v_c3 uuid; r jsonb;
 BEGIN
-  v_def := '{"schema":"flow/1","steps":[{"id":"about_you","type":"details","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb;
+  v_def := pg_temp.with_grade('{"schema":"flow/1","steps":[{"id":"about_you","type":"details","card":"hosts","next":"done","fields":[{"key":"whatsapp"},{"key":"email"},{"key":"name"}]},{"id":"done","type":"page","blocks":[{"type":"heading","text":"Thanks"}]}],"design":{},"entry_points":[],"tracking":{}}'::jsonb);
   INSERT INTO public.forms (key, name, audience, kind, draft, new_card_owner_rule, created_by, updated_by)
   VALUES ('m52-tw', 'M52 twins', 'host', 'flow', v_def, 'up_for_grabs', v_web, v_web) RETURNING id INTO v_flow;
   INSERT INTO public.form_versions (form_id, version, definition, definition_sha256, published_by, publish_reason)
@@ -609,7 +659,7 @@ BEGIN
   PERFORM pg_temp.chk('TW-0 the first Kemi card exists', (v_first IS NOT NULL)::text, 'true');
 
   -- TW-1 a second Kemi (another email and a phone): her own card, titled by her name only.
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
     'contact', '{"name":"Kemi Adebayo","email":"kemi.two@lantern-tw.org","phone_e164":"+2348030005501","phone_country":"NG"}'::jsonb,
     'answers', '{}'::jsonb, 'page_path', '/schedule'));
   SELECT s.crm_record_id INTO v_c1 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi.two@lantern-tw.org';
@@ -621,7 +671,7 @@ BEGIN
     (SELECT string_agg((name_twin IS NOT NULL)::text, ',' ORDER BY created_at) FROM public.crm_records WHERE id IN (v_first, v_c1)), 'false,true');
 
   -- TW-2 a third Kemi (email only): a third card, also titled by her name.
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'ad',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'ad',
     'contact', '{"name":"Kemi Adebayo","email":"kemi.three@lantern-tw.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
   SELECT s.crm_record_id INTO v_c2 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi.three@lantern-tw.org';
   PERFORM pg_temp.chk('TW-2 two same-name newcomers never share a card, and every title is the name',
@@ -629,9 +679,9 @@ BEGIN
     (SELECT string_agg(DISTINCT name, ',') FROM public.crm_records WHERE id IN (v_first, v_c1, v_c2)), 'true|Kemi Adebayo');
 
   -- TW-3 the second Kemi comes back by phone (new email) and by email (other letters case, no phone): her own card.
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
     'contact', '{"name":"Kemi Adebayo","email":"kemi.new@lantern-tw.org","phone_e164":"+2348030005501","phone_country":"NG"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'own_page',
     'contact', '{"name":"Kemi A.","email":"KEMI.TWO@lantern-tw.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/schedule'));
   PERFORM pg_temp.chk('TW-3 a returning person by phone or by email lands on her own card',
     (SELECT string_agg(DISTINCT s.crm_record_id::text, ',') FROM public.form_submissions s
@@ -641,7 +691,7 @@ BEGIN
   -- TW-4 staff see "Possible duplicate": each twin pairs with its namesake (also a free-tool twin).
   PERFORM pg_temp.chk('TW-4 the twin pairs with the first Kemi as a possible duplicate',
     (SELECT string_agg(DISTINCT reason, ',') FROM public.crm_duplicate_candidates('hosts', v_c1) d WHERE v_first IN (d.a_id, d.b_id)), 'similar_name');
-  PERFORM public.flows_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'tool_report',
+  PERFORM pg_temp.graded_step(jsonb_build_object('form_id', v_flow, 'response_key', gen_random_uuid(), 'step_id', 'about_you', 'entry_point', 'tool_report',
     'contact', '{"name":"Kemi Adebayo","email":"kemi.tool@lantern-tw.org"}'::jsonb, 'answers', '{}'::jsonb, 'page_path', '/tools/venues'));
   SELECT s.crm_record_id INTO v_c3 FROM public.form_submissions s WHERE s.form_id = v_flow AND s.email = 'kemi.tool@lantern-tw.org';
   PERFORM pg_temp.chk('TW-4 a free-tool twin still pairs with its namesake',
@@ -696,14 +746,15 @@ BEGIN
   INSERT INTO public.form_sessions (form_id, form_version_id, session_key, name, email, phone_e164, status, unfinished_at, answered_count, field_count, page_path)
   VALUES (v_form, v_ver, gen_random_uuid(), 'Yemi Ade', 'yemi.two@lantern-us.org', '+2348030006601', 'unfinished', now(), 2, 3, '/apply/m52-us') RETURNING id INTO v_ses;
   v_card := public.forms_session_make_card(v_ses);
-  PERFORM pg_temp.chk('US-1 the sweep makes her own card, never the namesake''s',
-    ((v_card IS NOT NULL AND v_card <> v_first)::text) || '|' || (SELECT outcome FROM public.form_sessions WHERE id = v_ses), 'true|card_made');
-  PERFORM pg_temp.chk('US-1 its title is her name only (no phone, no email, no mark)', (SELECT name FROM public.crm_records WHERE id = v_card), 'Yemi Ade');
-  PERFORM pg_temp.chk('US-2 only the sweep card carries the hidden twin mark, and it holds her contacts',
-    (SELECT string_agg((name_twin IS NOT NULL)::text, ',' ORDER BY created_at) FROM public.crm_records WHERE id IN (v_first, v_card)) || '|' ||
-    (SELECT count(*)::text FROM public.crm_record_identifiers WHERE record_id = v_card), 'false,true|2');
-  PERFORM pg_temp.chk('US-3 staff see the pair as a possible duplicate',
-    (SELECT count(*)::text FROM public.crm_duplicate_candidates('hosts', v_card) d WHERE v_first IN (d.a_id, d.b_id)), '1');
+  -- [TEST-MOD #4847] M60 (spec: the sweep links only, it never makes a card): an unfinished session whose name another
+  -- card holds lands on no card at all (a name alone never matches), and the namesake's card gains nothing.
+  PERFORM pg_temp.chk('US-1 the sweep never lands on the namesake''s card and makes none',
+    (v_card IS NULL)::text || '|' || (SELECT (crm_record_id IS NULL)::text FROM public.form_sessions WHERE id = v_ses)
+      || '|' || (SELECT count(*)::text FROM public.crm_records WHERE name = 'Yemi Ade' AND deleted_at IS NULL), 'true|true|1');
+  PERFORM pg_temp.chk('US-2 the namesake''s card keeps only its own contacts',
+    (SELECT count(*)::text FROM public.crm_record_identifiers WHERE record_id = v_first), '1');
+  PERFORM pg_temp.chk('US-3 the session waits in Responses with no card (a classic form has no graded step: response only)',
+    (SELECT l.state || '|' || (l.record_id IS NULL)::text FROM public.card_links l WHERE l.source_table = 'form_sessions' AND l.source_id = v_ses), 'response_only|true');
   PERFORM pg_temp.chk('US-4 a system actor on another channel cannot ask for a twin',
     left(pg_temp.st($q$SELECT public.crm_record_create_core('hosts', '{"name":"Yemi Ade","name_twin":true,"owners":[]}'::jsonb, 'system@usemingla.com', 'agent')$q$), 5), '22023');
 END

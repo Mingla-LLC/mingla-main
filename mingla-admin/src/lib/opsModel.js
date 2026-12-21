@@ -658,7 +658,7 @@ export function mentionedEmails(picks, body) {
 /** What a plan step may name as the thing that does it. */
 export const PLAN_TOOLS = [
   "person", "get_started", "my_day", "find_records", "get_record", "check_names", "find_mingla_link", "check_contactable",
-  "list_beta_leads", "team_summary", "add_records", "upsert_record", "update_records", "move_stage", "set_owners",
+  "team_summary", "add_records", "upsert_record", "update_records", "move_stage", "set_owners",
   "log_activity", "record_reply",
   "list_content", "add_content", "update_content", "assign_content", "comment_content", "move_content",
   "read_log", "claim", "release", "plan_work", "add_work", "start_work", "update_work", "close_work", "push_back",
@@ -678,7 +678,6 @@ export const PLAN_TOOL_LABELS = Object.freeze({
   check_names: "Agent: check names for duplicates",
   find_mingla_link: "Agent: find a Mingla link",
   check_contactable: "Agent: check we may contact them",
-  list_beta_leads: "Agent: list beta leads",
   team_summary: "Agent: team summary",
   add_records: "Agent: add hosts or creators",
   upsert_record: "Agent: add or update a record",

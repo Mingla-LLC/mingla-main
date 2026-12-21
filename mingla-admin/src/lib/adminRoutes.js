@@ -42,11 +42,11 @@ export const RETIRED_PAGE_REDIRECTS = Object.freeze({
   creators: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "creators" }),
   "program-creators": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "creators" }),
   "program-locals": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline" }), tab: "locals" }),
-  inbound: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
-  // #4452 A1.8: #/leads was the Leads list's alias; beta and tool leads were its tabs.
-  leads: Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
-  "beta-leads": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
-  "tool-leads": Object.freeze({ page: "work-board", params: Object.freeze({ view: "pipeline", filter: "needs_linking" }), tab: "hosts" }),
+  // #4847 M60 (D-2): the Leads list is retired; Flows › Responses is the one lead list. The beta programme is retired.
+  inbound: Object.freeze({ page: "flows", params: Object.freeze({ tab: "responses" }) }),
+  leads: Object.freeze({ page: "flows", params: Object.freeze({ tab: "responses" }) }),
+  "beta-leads": Object.freeze({ page: "flows", params: Object.freeze({ tab: "responses" }) }),
+  "tool-leads": Object.freeze({ page: "flows", params: Object.freeze({ tab: "responses" }) }),
   "launch-cities": Object.freeze({ page: "placepool", tab: "cities" }),
   signals: Object.freeze({ page: "placepool", tab: "pipeline" }),
   // #4130 (Wave 4b): the Deck tuner is now an action on a place in Browse and map.
@@ -186,6 +186,14 @@ export function redirectHash(hash) {
     const panels = params.get("panels");
     params.delete("panels");
     next.set("panels", [panels, `${kind}:${card.toLowerCase()}`].filter(Boolean).join(","));
+  }
+  // #4847 M60: an old Creator Program record (`creatorId=<id>`) opens that member's panel on the Creators board.
+  const creator = params.get("creatorId");
+  if (target.page === "work-board" && creator && /^[0-9a-f-]{36}$/i.test(creator)) {
+    params.delete("creatorId");
+    const panels = params.get("panels");
+    params.delete("panels");
+    next.set("panels", [panels, `program-creator:${creator.toLowerCase()}`].filter(Boolean).join(","));
   }
   for (const [key, value] of params) next.append(key, value);
   const query = next.toString();

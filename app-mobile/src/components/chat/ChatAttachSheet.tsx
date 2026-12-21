@@ -6,6 +6,10 @@
  * items with remove buttons, and Send with a count. Picking itself lives in
  * MessageInterface (permissions go through utils/mediaLibraryPermission there);
  * this component only draws and reports taps.
+ *
+ * #4969: GIF is a second step inside this same panel (the shared GIPHY picker,
+ * no second window). A picked GIF sends at once by reference and the panel
+ * closes. With no GIPHY key in this build the GIF row is hidden.
  */
 import React, { useEffect, useState } from "react";
 import {
@@ -17,12 +21,17 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../ui/Icon";
 import { chatTokens } from "../../constants/chatTokens";
 import { MAX_CHAT_MEDIA_ITEMS, type PickedChatMedia } from "../../utils/chatMedia";
 import { videoPosterFor } from "../../services/chatMediaUploadService";
+import { GifPickerPanel } from "@mingla/offering-rendering/gif/GifPickerPanel";
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
+import { CHAT_MEDIA_PALETTE } from "./chatMediaPalette";
+import { gifStepHeight } from "./gifStepHeight";
 
 interface ChatAttachSheetProps {
   items: readonly PickedChatMedia[];
@@ -44,6 +53,15 @@ interface ChatAttachSheetProps {
   onAddPlan?: () => void;
   /** Issue #4261: collab chats get "Pick from the deck" (opens the swipe deck). */
   onPickFromDeck?: () => void;
+  /** #4969: the build's GIPHY key (null hides GIF) and what to do with a picked GIF. */
+  gifApiKey?: string | null;
+  onPickGif?: (gif: GifRef) => void;
+  /**
+   * #4969: the room between the chat header and the composer right now (the
+   * keyboard already taken out). The GIF step never grows past it, so its
+   * header, back button and search field stay on screen with the keyboard open.
+   */
+  availableHeight?: number;
 }
 
 /**
@@ -111,21 +129,49 @@ export function ChatAttachSheet({
   onSend,
   onAddPlan,
   onPickFromDeck,
+  gifApiKey,
+  onPickGif,
+  availableHeight,
 }: ChatAttachSheetProps): React.ReactElement {
   const { t } = useTranslation(["chat"]);
+  const { height: windowHeight } = useWindowDimensions();
+  const [step, setStep] = useState<"menu" | "gif">("menu");
+  const gifAvailable = Boolean(gifApiKey && onPickGif);
   const full = items.length >= MAX_CHAT_MEDIA_ITEMS;
   const hasFile = items.some((item) => item.kind === "file");
   // View once applies to photos and videos only.
   const viewOnceAvailable = allowViewOnce && !hasFile;
 
-  const rows: Array<{ key: string; icon: string; color: string; title: string; onPress: () => void; disabled: boolean }> = [
+  // #4969 design C: one row of tiles, Photos · Camera · GIF · File.
+  const rows: Array<{ key: string; icon: string; color: string; title: string; a11y?: string; onPress: () => void; disabled: boolean }> = [
+    { key: "library", icon: "images", color: "#3b82f6", title: t("chat:attachLibraryTile"), a11y: t("chat:attachLibrary"), onPress: onLibrary, disabled: full || picking },
     { key: "camera", icon: "camera", color: "#f97316", title: t("chat:attachCamera"), onPress: onCamera, disabled: full || picking },
-    { key: "library", icon: "images", color: "#3b82f6", title: t("chat:attachLibrary"), onPress: onLibrary, disabled: full || picking },
+    // A GIF sends on its own (by reference), so it waits for an empty tray.
+    ...(gifAvailable
+      ? [{ key: "gif", icon: "sparkles", color: "#a855f7", title: "GIF", onPress: () => setStep("gif"), disabled: picking || items.length > 0 || viewOnce }]
+      : []),
     // A file can't be view once, so File is off while the switch is on.
     ...(allowFiles
       ? [{ key: "file", icon: "document-text", color: "#10b981", title: t("chat:attachFile"), onPress: onFile, disabled: full || picking || viewOnce }]
       : []),
   ];
+
+  if (step === "gif" && gifAvailable && onPickGif) {
+    return (
+      <View style={[styles.sheet, styles.gifStep, { height: gifStepHeight(windowHeight, availableHeight) }]} testID="chat-attach-sheet">
+        <GifPickerPanel
+          apiKey={gifApiKey}
+          palette={CHAT_MEDIA_PALETTE}
+          onBack={() => setStep("menu")}
+          onPick={(gif) => {
+            setStep("menu");
+            onPickGif(gif);
+          }}
+          testID="chat-gif-picker"
+        />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.sheet} testID="chat-attach-sheet">
@@ -187,25 +233,29 @@ export function ChatAttachSheet({
       ) : null}
       {(onAddPlan || onPickFromDeck) && items.length === 0 ? <View style={styles.divider} /> : null}
 
-      {rows.map((row) => (
-        <TouchableOpacity
-          key={row.key}
-          onPress={row.onPress}
-          disabled={row.disabled}
-          style={[styles.row, row.disabled && styles.rowDisabled]}
-          accessibilityRole="button"
-          accessibilityLabel={row.title}
-          accessibilityState={{ disabled: row.disabled }}
-          testID={`chat-attach-${row.key}`}
-        >
-          <View style={styles.rowIcon}>
-            <Icon name={row.icon} size={16} color={row.color} />
-          </View>
-          <View style={styles.rowText}>
-            <Text style={styles.rowTitle}>{row.title}</Text>
-          </View>
-        </TouchableOpacity>
-      ))}
+      <View style={styles.tileRow}>
+        {rows.map((row) => (
+          <TouchableOpacity
+            key={row.key}
+            onPress={row.onPress}
+            disabled={row.disabled}
+            style={[styles.tile, row.disabled && styles.rowDisabled]}
+            accessibilityRole="button"
+            accessibilityLabel={row.a11y ?? row.title}
+            accessibilityState={{ disabled: row.disabled }}
+            testID={`chat-attach-${row.key}`}
+          >
+            <View style={styles.tileIcon}>
+              <Icon name={row.icon} size={20} color={row.color} />
+            </View>
+            {/* No numberOfLines: a long label (large font, other languages) wraps, never "…". */}
+            <Text style={styles.tileLabel} testID={`chat-attach-${row.key}-label`}>{row.title}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <Text style={styles.helper} numberOfLines={2}>
+        {allowFiles ? t("chat:attachHelper") : t("chat:attachHelperNoFiles")}
+      </Text>
 
       {allowViewOnce ? <View style={styles.divider} /> : null}
 
@@ -252,6 +302,50 @@ export function ChatAttachSheet({
 }
 
 const styles = StyleSheet.create({
+  // #4969 design C: tile 84 high, radius 16, 36 icon well radius 12, label 13/600, gap 10.
+  tileRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 4,
+    paddingTop: 4,
+  },
+  tile: {
+    flex: 1,
+    minHeight: 84,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: chatTokens.strip,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: chatTokens.hairline,
+  },
+  tileIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: chatTokens.surfaceRaised,
+  },
+  tileLabel: {
+    textAlign: "center",
+    fontSize: 13,
+    fontWeight: "600",
+    color: chatTokens.textPrimary,
+  },
+  helper: {
+    fontSize: 12,
+    color: chatTokens.textSoft,
+    paddingHorizontal: 6,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  gifStep: {
+    paddingHorizontal: 12,
+  },
   sheet: {
     marginBottom: 6,
     backgroundColor: chatTokens.surface,

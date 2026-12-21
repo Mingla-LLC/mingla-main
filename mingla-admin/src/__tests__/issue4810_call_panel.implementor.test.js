@@ -253,14 +253,15 @@ describe("#4810 T5: a cancelled or declined call", () => {
   });
 });
 
-describe("#4810 T6: the Lead drawer uses the same rules", () => {
-  const drawer = strip(read("components/leads/LeadDrawer.jsx"));
-  it("answers through answerView, the source line through eventSourceLine", () => {
-    assert.doesNotMatch(drawer, /JSON\.stringify/);
-    assert.doesNotMatch(drawer, /utm_source, e\.utm_campaign\]\.filter\(Boolean\)\.join/);
-    assert.doesNotMatch(drawer, /adLine\(/);
-    assert.match(drawer, /const view = answerView\(a\);/);
-    assert.match(drawer, /\{eventSourceLine\(e\)\}/);
+describe("#4810 T6: the response panel (which replaced the Lead drawer) never shows code", () => {
+  // [TEST-MOD #4847] M60: the Lead drawer is retired; a person's answers open in Flows › Responses, whose panel shows
+  // the server's question and answer words (flows_answer_lines), never a stored key or JSON.
+  const panel = strip(read("components/flows/ResponsePanel.jsx"));
+  it("answers are the server's words, never JSON", () => {
+    assert.ok(!fs.existsSync(path.join(SRC, "components/leads/LeadDrawer.jsx")));
+    assert.doesNotMatch(panel, /JSON\.stringify/);
+    assert.doesNotMatch(panel, /adLine\(/);
+    assert.match(panel, /<dt className="[^"]*">\{line\.question\}<\/dt><dd className="[^"]*">\{line\.answer\}<\/dd>/);
   });
   it("the JT social answer and source read as words in the drawer too", () => {
     const social = FORM_NEW.answers.values.find((a) => a.key === "social");
@@ -338,12 +339,12 @@ describe("#4810 follow-up: link-shaped social handles and Open lead", () => {
     assert.equal(filterFromQuery(`lead=${PERSON}`).lead, undefined);
     assert.deepEqual(filterFromQuery(`lead=${PERSON}`), {});
   });
-  it("LeadsList opens the drawer from the address and closing clears it; a missing lead says so", () => {
-    const list = fs.readFileSync(path.join(SRC, "components/leads/LeadsList.jsx"), "utf8");
-    assert.match(list, /leadIdFromQuery\(search\)/);
-    assert.match(list, /querySet\(search, "lead", null\)/);
-    const drawer = fs.readFileSync(path.join(SRC, "components/leads/LeadDrawer.jsx"), "utf8");
-    assert.match(drawer, /This lead isn't on the Leads list\./);
+  it("Open lead lands on Flows › Responses, the lead id kept in the address", async () => {
+    // [TEST-MOD #4847] M60: the Leads list and its drawer are retired; #/inbound redirects to Responses.
+    assert.ok(!fs.existsSync(path.join(SRC, "components/leads/LeadsList.jsx")));
+    const { redirectHash } = await import("../lib/adminRoutes.js");
+    assert.equal(redirectHash(`#/inbound?lead=${PERSON}`), `#/flows?tab=responses&lead=${PERSON}`);
+    assert.equal(redirectHash("#/inbound"), "#/flows?tab=responses");
   });
 });
 

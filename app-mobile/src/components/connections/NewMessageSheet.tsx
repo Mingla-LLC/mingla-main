@@ -45,6 +45,8 @@ interface NewMessageSheetProps {
   onNewGroup: () => void;
   onNewGroupPaywall: () => void;
   onAddFriend: () => void;
+  /** #4969: fires once the sheet's native window has really gone (the next window may then open). */
+  onNativeDismiss?: () => void;
 }
 
 export function NewMessageSheet({
@@ -58,6 +60,7 @@ export function NewMessageSheet({
   createGroupChatDisabled,
   onNewGroup,
   onNewGroupPaywall,
+  onNativeDismiss,
   onAddFriend,
 }: NewMessageSheetProps): React.ReactElement {
   const { t } = useTranslation(["connections", "chat", "social", "common"]);
@@ -218,6 +221,7 @@ export function NewMessageSheet({
       theme="dark"
       scrollMode="scroll"
       wrapInRNModal
+      onNativeDismiss={onNativeDismiss}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       android_keyboardInputMode="adjustResize"

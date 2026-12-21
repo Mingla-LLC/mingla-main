@@ -215,6 +215,7 @@
   "peopleInChat_other": "{{count}} persoane în conversație",
   "attachCamera": "Cameră",
   "attachLibrary": "Fotografii și videoclipuri",
+  "attachLibraryTile": "Poze",
   "attachFile": "Fișier",
   "attachSend": "Trimite {{count}}",
   "a11yRemoveAttachment": "Elimină",

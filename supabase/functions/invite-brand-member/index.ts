@@ -28,7 +28,7 @@
 // External API — Resend "Send Email" (COMMS-0003 docs cited):
 //   POST https://api.resend.com/emails
 //   https://resend.com/docs/api-reference/emails/send-email
-//   Mirrors supabase/functions/beta-access-lead-submit/index.ts:212-219.
+//   The same pattern the retired beta-access-lead-submit used (#4847 M60 retired it).
 
 import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";

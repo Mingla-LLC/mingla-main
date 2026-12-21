@@ -269,3 +269,87 @@ export async function resolveReplyAuthor(
   if (repliedTo.sender_kind !== "brand" || !repliedTo.id) return null;
   return await lookupBrandPostAuthor(repliedTo.id);
 }
+
+// ── #4969: a chat file announced once the server has checked it ─────────────
+//
+// A file message is hidden from everyone but its sender until chat-file-verify
+// marks it `ok` (I-4969-CHAT-FILE-CHECKED), so the app cannot announce it at
+// send time. The one writer that flips it to ok (the sender's own check or the
+// 2-minute retry) calls notify-message `file_checked` with the service key, and
+// this plan reproduces exactly what the app sends for a just-sent message:
+// the `chat:<conversation>` `new_message` broadcast, a mention push for the
+// tagged recipients, and the ordinary message push for the rest (a brand Guest
+// chat: the one `message` push, which decides its own recipients).
+
+export const CHECKED_FILE_BROADCAST_EVENT = "new_message";
+
+export interface CheckedFileRow {
+  id: string;
+  conversation_id: string;
+  sender_id: string | null;
+  message_type: string;
+  file_check_status: string | null;
+  deleted_at: string | null;
+  file_name?: string | null;
+  content?: string | null;
+  mentions?: unknown;
+  sender_display_name_snapshot?: string | null;
+  [column: string]: unknown;
+}
+
+export type CheckedFilePlan =
+  | { announce: false; reason: "not_a_checked_file" | "no_sender" }
+  | {
+    announce: true;
+    senderId: string;
+    brandGuests: boolean;
+    /** Tagged recipients (mention push); empty in a brand Guest chat. */
+    mentionedUserIds: string[];
+    /** True when someone besides the tagged is in the chat (the message push). */
+    notifyOthers: boolean;
+    messagePreview: string;
+    mentionPreview: string;
+    topic: string;
+  };
+
+/**
+ * What a checked file's announcement sends. `postAuthorId` is a brand post's
+ * team author (brand_guest_post_authors); `participantIds` the chat's members.
+ */
+export function checkedFilePlan(input: {
+  message: CheckedFileRow;
+  postAuthorId: string | null;
+  linkedEntityType: string | null;
+  participantIds: readonly string[];
+}): CheckedFilePlan {
+  const { message } = input;
+  if (message.message_type !== "file" || message.file_check_status !== "ok" || message.deleted_at !== null) {
+    return { announce: false, reason: "not_a_checked_file" };
+  }
+  const senderId = pushMessageId(message.sender_id ?? input.postAuthorId);
+  if (senderId === null) return { announce: false, reason: "no_sender" };
+  const brandGuests = input.linkedEntityType === "brand_guests";
+  const others = [...new Set(input.participantIds.map((id) => id.toLowerCase()))].filter((id) => id !== senderId);
+  const tagged = new Set(storedMentionUserIds(message.mentions));
+  const mentionedUserIds = brandGuests ? [] : others.filter((id) => tagged.has(id));
+  const notifyOthers = brandGuests || others.some((id) => !tagged.has(id));
+  return {
+    announce: true,
+    senderId,
+    brandGuests,
+    mentionedUserIds,
+    notifyOthers,
+    // The same words the app's sendMessageNotifications uses for a file.
+    messagePreview: `📄 ${message.file_name || "Document"}`,
+    mentionPreview: String(message.content ?? "").slice(0, 100),
+    topic: `chat:${message.conversation_id}`,
+  };
+}
+
+/** The broadcast payload: the row as the app's realtime enrichment shapes it. */
+export function checkedFileBroadcastPayload(message: CheckedFileRow, senderName: string): Record<string, unknown> {
+  const snapshot = typeof message.sender_display_name_snapshot === "string"
+    ? message.sender_display_name_snapshot.trim()
+    : "";
+  return { ...message, sender_name: snapshot || senderName, is_read: false, isSystem: false };
+}

@@ -201,6 +201,7 @@
   "peopleInChat_other": "มี {{count}} คนในแชท",
   "attachCamera": "กล้อง",
   "attachLibrary": "รูปภาพและวิดีโอ",
+  "attachLibraryTile": "รูปภาพ",
   "attachFile": "ไฟล์",
   "attachSend": "ส่ง {{count}}",
   "a11yRemoveAttachment": "นำออก",

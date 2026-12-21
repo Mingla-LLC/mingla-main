@@ -53,6 +53,9 @@ import {
   MapPinCheck,
   // #4928 S6: Checkout recovery.
   ShoppingCart,
+  // #4912: City and event report.
+  ChartColumn,
+  BellPlus, // #4912: New explorer nudge
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -111,6 +114,9 @@ const ICON_MAP = {
   Repeat,
   Percent,
   Map: MapIcon,
+  // #4912: City and event report.
+  ChartColumn,
+  BellPlus,
   Megaphone,
   Shield,
   Briefcase,

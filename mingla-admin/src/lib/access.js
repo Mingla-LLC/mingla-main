@@ -121,7 +121,6 @@ export const PAGE_AREA_OVERRIDES = {
   hosts: AREA.CRM,
   creators: AREA.CRM,
   drafts: AREA.CRM,
-  "beta-leads": AREA.BETA_LEADS,
   "content-calendar": AREA.CRM,
   // Work board and Agent log (issue #3980): everyone who works the pipelines.
   "work-board": AREA.CRM,

@@ -201,6 +201,7 @@
   "peopleInChat_other": "聊天中有{{count}}人",
   "attachCamera": "相机",
   "attachLibrary": "照片和视频",
+  "attachLibraryTile": "照片",
   "attachFile": "文件",
   "attachSend": "发送 {{count}} 项",
   "a11yRemoveAttachment": "移除",

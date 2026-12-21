@@ -148,7 +148,7 @@ export function sameCrmState(a, b) {
   return buildCrmSearch(a) === buildCrmSearch(b);
 }
 
-// ── Homes, the Team dashboard and Beta leads (issue #3802, Wave 1) ─────────
+// ── Homes and the Team dashboard (issue #3802, Wave 1; #4847 M60 retired Beta leads) ─────────
 //
 // The same rules as above: whatever is in the address is untrusted, a value
 // that is not plainly well-formed is dropped, and defaults are left out.
@@ -178,23 +178,4 @@ export function buildTeamSearch(state) {
   const person = typeof state?.person === "string" ? state.person : "";
   if (person && EMAIL.test(person)) params.set("person", person.toLowerCase());
   return params.toString();
-}
-
-export const BETA_SHOWS = ["all", "new"];
-
-/** #/beta-leads?show=new: every lead, or only the ones not in Hosts yet. */
-export function parseBetaSearch(search) {
-  const state = { show: "all" };
-  let params;
-  try {
-    params = new URLSearchParams(typeof search === "string" ? search : "");
-  } catch {
-    return state;
-  }
-  if (params.get("show") === "new") state.show = "new";
-  return state;
-}
-
-export function buildBetaSearch(state) {
-  return state?.show === "new" ? "show=new" : "";
 }

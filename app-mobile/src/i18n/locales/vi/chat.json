@@ -201,6 +201,7 @@
   "peopleInChat_other": "{{count}} người trong cuộc trò chuyện",
   "attachCamera": "Máy ảnh",
   "attachLibrary": "Ảnh và video",
+  "attachLibraryTile": "Ảnh",
   "attachFile": "Tệp",
   "attachSend": "Gửi {{count}}",
   "a11yRemoveAttachment": "Xóa",

@@ -210,11 +210,11 @@ describe("sharePublicUrl helpers", () => {
     const source = repoFile("src/components/ui/ShareModal.tsx") +
       repoFile("src/components/ui/ShareModalContent.tsx");
     expect(source).toContain("const [busy, setBusy]");
-    expect(source).toContain("if (!shareTarget || busy || !shareReady) return;");
+    // [TEST-MOD-APPROVED #4969] Share is never held on a readiness check; the full link is the target from frame one.
     expect(source).toContain("if (!shareTarget || busy) return;");
     expect(source).toContain("setBusy(true)");
     expect(source).toContain("setBusy(false)");
-    expect(source).toContain("disabled={!shareTarget || busy}");
+    expect(source).toContain("const actionsOff = !shareTarget || busy;");
     expect(source).toContain("await copyPublicUrl(shareTarget.url);");
     expect(source).toContain("Couldn't copy the link. Please try again.");
     expect(source).not.toContain("Tap Share via to copy on iOS / Android.");

@@ -76,6 +76,7 @@ import {
 } from "./themePalette";
 import { ThemeAccentGradientLayer } from "./ThemeAccentFill";
 import { Globe, Minus, Plus } from "./LucideIcons";
+import { OfferingEndedPill } from "./OfferingEndedState";
 import { OfferingFactRows, sameLine, type OfferingFact } from "./OfferingFactRows";
 import { OfferingGlassBar } from "./OfferingGlassBar";
 import { OfferingSectionTitle } from "./OfferingSectionTitle";
@@ -601,6 +602,10 @@ export const EventOfferingBody: React.FC<EventOfferingBodyProps> = ({
         onAddToCalendar !== undefined && !offeringClosed
           ? { label: "Add to calendar", onPress: onAddToCalendar }
           : null,
+      // #4969 (design E): an "Ended" pill on the date row once the shared
+      // verdict says ended (never for cancelled or an unknown schedule).
+      trailing:
+        acquisitionState.kind === "ended" ? <OfferingEndedPill palette={palette} /> : undefined,
     },
     ...(whereFact !== null ? [whereFact] : []),
   ];

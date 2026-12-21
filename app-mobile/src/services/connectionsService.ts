@@ -3,6 +3,7 @@ import { getDisplayName } from '../utils/getDisplayName';
 import type { CardTagEntry, MentionEntry } from './messagingService';
 import type { BusinessEventCard } from '../types/mergedDiscover';
 import type { PlanQuoteSnapshot } from '../types/chatPlans';
+import type { GifRef } from '@mingla/offering-rendering/gif/gifRef';
 
 /** #4459: what a brand Guest chat thread shows about its brand. */
 export interface BrandGuestChatInfo {
@@ -67,8 +68,12 @@ export interface Message {
   senderName: string;
   content: string;
   timestamp: string;
-  type: 'text' | 'image' | 'video' | 'file' | 'card' | 'system' | 'plan';  // ORCH-0667: + 'card'; ORCH-1058B: + 'system'; #4261: + 'plan'
+  type: 'text' | 'image' | 'video' | 'file' | 'card' | 'system' | 'plan' | 'gif';  // ORCH-0667: + 'card'; ORCH-1058B: + 'system'; #4261: + 'plan'
   fileUrl?: string;
+  /** #4969: a GIF's GIPHY reference (type 'gif'; never a stored file). */
+  gif?: GifRef;
+  /** #4969: the server's check of a file ('pending' until chat-file-verify reads it). */
+  fileCheckStatus?: 'pending' | 'ok' | 'refused' | null;
   fileName?: string;
   fileSize?: string;
   cardPayload?: any;  // ORCH-0667: CardPayload — typed loosely here to avoid circular import
