@@ -967,7 +967,8 @@ export function phase3dContractDigest(manifest) {
 // #4912 bundle B (city and event report): migration 20290310004912 (renamed from 20290309004912 to sort after #4943's cron registry, 20290309224943) registered after 20290309224943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar before the #4912 activation suite and the launch-city parity Deno suite and sidecar after it in the #1931 and #2117 lists; no filtered-replay skip (every function is plpgsql, nothing is bound at CREATE); re-sealed.
 // #4969 GIF and chat files: migrations and pg17 suite registered in the full-replay inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4912 bundle C (new explorer nudge): migration 20290311004912_issue_4912_explorer_save_nudge registered after 20290310004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4912 activation suite in the #1931 and #2117 lists; no filtered-replay skip (its functions are plpgsql, and its tables reference only auth.users and seeding_cities); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "7ceed4ec40f827227494080375701f7b35e6a85af05e9c8e20623561c5f76f78";
+// #4943 B9 (WhatsApp ringing push): migration 20290311044943_issue_4943_b9_wa_ringing_push registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4943 B1 cron suites in the #1931 and #2117 lists; no filtered-replay skip (plpgsql only; the realtime.messages policy is guarded); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "b426f141e6ec14a8f812f5b2cbd433d77a3cfff2bb3c528960d2995c682ee1ea";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

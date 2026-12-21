@@ -7,8 +7,16 @@
 // Recording is off: it needs the approved "This call is recorded by Mingla" announcement first
 // (S40.4), which is not built. A missed call lands in Next up from the server (S40.6).
 // There is no outbound WhatsApp call button anywhere (S40.7).
+//
+// #4943 B9: the bar is pushed, not polled. lib/waRingingLive owns when it reads (a private
+// 'wa-ringing' broadcast, +10 s and +90 s after a ring, page return, channel rejoin, a 5-minute
+// safety read) and never reads while the tab is hidden; with calls off there is no channel.
 import { useEffect, useRef, useState } from "react";
 import * as crm from "../../services/crmService";
+import { supabase } from "../../lib/supabase";
+import * as pageReturn from "../../lib/pageReturn";
+import { tabPollGate } from "../../lib/pollGate";
+import { createRingingLive, WA_RINGING_TOPIC } from "../../lib/waRingingLive";
 import { errorWords } from "../../lib/crmModel";
 import { useToast } from "../../context/ToastContext";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
@@ -16,6 +24,28 @@ import { FOCUS } from "../work/WorkKit";
 
 const secs = (from) => Math.max(0, Math.floor((Date.now() - new Date(from).getTime()) / 1000));
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+// The private channel: only people with Hosts and Creators access and calls on may join (the
+// realtime.messages policy). The access token is set before joining a private channel.
+function openRingingChannel(onMessage, onStatus) {
+  let channel = null;
+  let closed = false;
+  void (async () => {
+    try { await supabase.realtime.setAuth(); }
+    catch (error) { console.warn("[WaCallBar] live ringing could not sign in:", error?.message || error); }
+    if (closed) return;
+    channel = supabase
+      .channel(WA_RINGING_TOPIC, { config: { private: true } })
+      .on("broadcast", { event: "*" }, (message) => onMessage(message))
+      .subscribe((status, error) => {
+        if (error || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.warn(`[WaCallBar] live ringing ${status}:`, error?.message || error || "");
+        }
+        onStatus(status);
+      });
+  })();
+  return () => { closed = true; if (channel) void supabase.removeChannel(channel); };
+}
 
 export function WaCallBar() {
   const { addToast } = useToast();
@@ -28,20 +58,16 @@ export function WaCallBar() {
   const pc = useRef(null), stream = useRef(null), audio = useRef(null);
 
   useEffect(() => {
-    let stop = false, timer = null;
-    const poll = async () => {
-      let next = 60_000;
-      try {
-        const r = await crm.fetchRinging();
-        if (stop) return;
-        setOn(r?.on === true);
-        setRinging(Array.isArray(r?.items) ? r.items : []);
-        next = r?.on ? 3_000 : 60_000;
-      } catch { if (!stop) { setOn(false); setRinging([]); } }   // no Hosts and creators access: nothing rings
-      if (!stop) timer = setTimeout(poll, next);
-    };
-    void poll();
-    return () => { stop = true; clearTimeout(timer); };
+    const ringingLive = createRingingLive({
+      read: () => crm.fetchRinging(),
+      onResult: ({ on: isOn, items }) => { setOn(isOn); setRinging(items); },
+      onOff: () => { setOn(false); setRinging([]); },   // no Hosts and creators access: nothing rings
+      openChannel: openRingingChannel,
+      pageReturn,
+      gate: tabPollGate,
+    });
+    ringingLive.start();
+    return () => ringingLive.stop();
   }, []);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
 
