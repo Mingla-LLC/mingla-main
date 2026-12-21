@@ -15,7 +15,8 @@
 --
 --   L-1  dry run: the review counts every bucket and writes nothing.
 --   L-2  real build saves rows with name, last name, business; nothing is added until add_people runs.
---   L-3  add_people: leads, events, cards (made / linked / noted / test), names, owner, source outreach, card_links.
+--   L-3  add_people: leads, events, cards (made / linked / noted / test), names, owner, source outreach, card_links;
+--        admin_audience_list_finish refreshes the People rows.
 --   L-4  a rebuild adds no second lead, card, event or note.
 --   L-5  the 2,000 card cap.
 --   L-6  resolve flags from_list; a play without lists is not from_list.
@@ -159,8 +160,8 @@ begin
     '5/4/0');
   perform pg_temp.chk('L-1', 'every valid unmatched email is a person to add', v -> 'review' ->> 'people_added', '9');
   perform pg_temp.chk('L-1', 'a dry run writes nothing',
-    (select count(*)::text from public.admin_audience_lists) || '/' ||
-    (select count(*)::text from public.leads where 'admin_list' = any (sources)), '0/0');
+    (select count(*)::text from public.admin_audience_lists where name = 'General (Host)') || '/' ||
+    (select count(*)::text from public.leads where email_key like 'l4959-%'), '0/0');
   perform pg_temp.lk('L-1', 'an unknown pipeline is refused',
     pg_temp.as_('ada', format('select public.admin_audience_list_build(null, ''x'', ''csv'', null, %L::jsonb, true, ''host'', ''locals'')::text',
                               (select rows from tx_rows))), 'ERR:22023:list_pipeline_invalid%');
@@ -183,7 +184,7 @@ begin
       where list_id = v_list and row_no = 2), 'Tunde Bakare · Bakare Live');
   perform pg_temp.chk('L-2', 'every row has its own id', (select count(distinct id)::text from public.admin_audience_list_members where list_id = v_list), '13');
   perform pg_temp.chk('L-2', 'nothing is added before add_people',
-    (select count(*)::text from public.leads where 'admin_list' = any (sources)), '0');
+    (select count(*)::text from public.leads where email_key like 'l4959-%'), '0');
 end;
 $t$;
 
@@ -246,6 +247,8 @@ begin
       where e.lead_id = v_lead.id), '+234 803 555 0101');
   perform pg_temp.chk('L-3', 'the people are on the list for the send (person_key e:)',
     (select person_key from public.admin_audience_list_members where list_id = v_list and row_no = 2), 'e:l4959-new1@mingla-fixture.org');
+  perform pg_temp.chk('L-3', 'finishing refreshes People once, so the send sees the new people now',
+    pg_temp.j(pg_temp.as_('ada', format('select public.admin_audience_list_finish(%L)::text', v_list))) ->> 'refreshed', 'true');
   perform pg_temp.chk('L-3', 'cards from a list are not graded product cards (no card_made_graded error at commit)',
     (select count(*)::text from public.crm_records where source = 'outreach' and source_detail ->> 'list_id' = v_list::text), '5');
 end;

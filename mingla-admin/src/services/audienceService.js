@@ -71,7 +71,8 @@ export function addListPeopleBatch({ id, revision, limit = 150 }) {
 
 /**
  * #4959: add every new person on a list, a batch at a time, until none are left. onProgress({ done, total }) after
- * each batch. Returns the last answer (list, failed_total, first_error). A batch that adds nothing while rows remain
+ * each batch, then refreshes People once (admin_audience_list_finish). Returns the last answer (list, failed_total,
+ * first_error, and refresh_error when People could not be refreshed). A batch that adds nothing while rows remain
  * stops the loop with an error, never spins.
  */
 export async function addListPeople({ id, revision, total, onProgress }) {
@@ -81,9 +82,16 @@ export async function addListPeople({ id, revision, total, onProgress }) {
     last = await addListPeopleBatch({ id, revision });
     done += Number(last?.done || 0);
     onProgress?.({ done, total: Math.max(Number(total) || 0, done + Number(last?.remaining || 0)) });
-    if (!Number(last?.remaining)) return last;
+    if (!Number(last?.remaining)) break;
     if (!Number(last?.done)) throw new Error("Adding stopped before the end. Try again.");
   }
+  // People (and the send) read the People rows from a cache: refresh it once so the new people count straight away.
+  try {
+    await call("admin_audience_list_finish", { p_list_id: id }, "Couldn't refresh People.");
+  } catch (error) {
+    return { ...last, refresh_error: error?.message || "Couldn't refresh People." };
+  }
+  return last;
 }
 
 export function rebuildList({ id, expectedRevision }) {

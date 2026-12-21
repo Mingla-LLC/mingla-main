@@ -331,7 +331,7 @@ describe("#4959 tester fixes", () => {
     const composer = read("components/email/EmailComposer.jsx");
     assert.match(composer, /setEveryoneCount\(Number\(result\?\.matched \?\? 0\)\)/);
     assert.doesNotMatch(composer, /buttonCount = [^\n]*will_receive/);
-    assert.match(composer, /List saved: [\s\S]{0,600}await loadAudiences\(\);\s*loadCounts\(\);/);
+    assert.match(composer, /List saved: [\s\S]{0,1000}await loadAudiences\(\);\s*loadCounts\(\);/);
   });
 
   it("P3: the preview follows the chosen From", () => {
@@ -420,6 +420,7 @@ describe("#4959 T-U4 a list reaches everyone on it", () => {
     assert.match(service, /p_lead_label: leadLabel,\s*p_pipeline: pipeline/);
     assert.match(service, /admin_audience_list_add_people/);
     assert.match(service, /if \(!Number\(last\?\.done\)\) throw new Error/, "a batch that adds nothing never spins");
+    assert.match(service, /admin_audience_list_finish/, "People is refreshed once the list is added, so the send counts the new people");
   });
 
   it("the composer: no marketing-agreement line on a list, a Do not contact or bounced line, Finish adding", () => {

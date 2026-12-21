@@ -37,7 +37,8 @@
 --   select public.card_links_drift(5);                                               -- count unchanged
 -- Rollback (manual, in order):
 --   restore card_source_rule, card_link_facts, card_link_write, card_links_scope from 20290308104847;
---   DROP FUNCTION admin_audience_list_add_people(uuid, integer, integer), admin_list_route_to_crm(uuid, text),
+--   DROP FUNCTION admin_audience_list_add_people(uuid, integer, integer), admin_audience_list_finish(uuid),
+--     admin_list_route_to_crm(uuid, text), admin_list_card_note(uuid, text, text, text), admin_audience_list_tmp(),
 --     admin_audience_list_review(text, text), admin_email_blocked_emails(), admin_email_blocked_core(),
 --     admin_audience_list_build(uuid, text, text, text, jsonb, boolean, text, text);
 --   restore admin_audience_list_match, admin_audience_list_build, admin_audience_resolve, admin_audience_list_json,
@@ -1040,6 +1041,32 @@ COMMENT ON FUNCTION public.admin_audience_list_add_people(uuid, integer, integer
   '#4959: adds a list''s new people (leads) and their cards in batches; call until remaining is 0. Full admins only.';
 REVOKE ALL ON FUNCTION public.admin_audience_list_add_people(uuid, integer, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_audience_list_add_people(uuid, integer, integer) TO authenticated;
+
+-- When the last batch is done: People (and so the list send, which reads the People rows) must see the new people
+-- now, not at the next scheduled refresh. #4847 (20290312104847) serves the People rows from a cache refreshed every
+-- minute; this refreshes it once, as its own call (its own statement time). Before that cache exists the People rows
+-- are read live and there is nothing to do.
+CREATE FUNCTION public.admin_audience_list_finish(p_list_id uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_actor text := public.admin_audience_admin_actor();
+  v_out jsonb;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.admin_audience_lists l WHERE l.id = p_list_id) THEN
+    RAISE EXCEPTION 'list_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  IF to_regprocedure('public.admin_people_cache_refresh()') IS NULL THEN
+    RETURN jsonb_build_object('refreshed', true, 'reason', 'live');
+  END IF;
+  EXECUTE 'SELECT public.admin_people_cache_refresh()' INTO v_out;
+  RETURN COALESCE(v_out, '{}'::jsonb) || jsonb_build_object('by', v_actor);
+END;
+$fn$;
+COMMENT ON FUNCTION public.admin_audience_list_finish(uuid) IS
+  '#4959: after a list''s people are added, refresh the People rows once so the list send reaches them straight away. Full admins only.';
+REVOKE ALL ON FUNCTION public.admin_audience_list_finish(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_audience_list_finish(uuid) TO authenticated;
 
 --------------------------------------------------------------------------------
 -- 10. Resolve: the 20290302004959 body, plus from_list (the person is on an included list, so the send skips the

@@ -1470,6 +1470,9 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       if (Number(result?.failed_total) > 0) {
         addToast({ variant: "warning", title: `${Number(result.failed_total).toLocaleString()} rows couldn't be added`, description: "Rebuild the list to try them again." });
       }
+      if (result?.refresh_error) {
+        addToast({ variant: "warning", title: "The new people take up to a minute to count", description: "Wait a minute before you send, so the count includes them." });
+      }
       await loadAudiences();
       setEstimateAttempt((n) => n + 1);
     } catch (error) {
@@ -2154,6 +2157,9 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
           addToast({ variant: "success", title: `List saved: ${Number(list?.matched || 0).toLocaleString()} people`, description: Number(list?.added) > 0 ? `${Number(list.added).toLocaleString()} new people added to People` : undefined });
           if (Number(result?.failed_total) > 0) {
             addToast({ variant: "warning", title: `${Number(result.failed_total).toLocaleString()} rows couldn't be added`, description: "Rebuild the list to try them again." });
+          }
+          if (result?.refresh_error) {
+            addToast({ variant: "warning", title: "The new people take up to a minute to count", description: "Wait a minute before you send, so the count includes them." });
           }
           await loadAudiences();
           loadCounts();
