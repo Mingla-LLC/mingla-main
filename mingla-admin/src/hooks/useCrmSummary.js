@@ -1,5 +1,5 @@
-// Issue #3802 (Wave 1) — one hook for the three server-counted reads: a role
-// home ("home"), the Team dashboard ("team") and Beta leads ("betaLeads").
+// Issue #3802 (Wave 1) — one hook for the server-counted reads: a role home ("home") and the Team dashboard
+// ("team"). #4847 M60: Beta leads is retired.
 //
 // Every number these screens show comes from here, and so from the server:
 // nothing is counted or typed in the page. The copy on screen belongs to the
@@ -18,11 +18,10 @@ export const SUMMARY_REFRESH_MS = 60_000;
 const READS = {
   home: { key: crmKeys.home, load: () => crm.fetchHomeSummary(localToday()) },
   team: { key: crmKeys.team, load: () => crm.fetchTeamSummary(localToday()) },
-  betaLeads: { key: crmKeys.betaLeads, load: () => crm.listBetaLeads() },
 };
 
 /**
- * `kind`: "home" | "team" | "betaLeads". Returns
+ * `kind`: "home" | "team". Returns
  *   { data, loading, error, refetch, patch }
  * It loads on mount and refreshes quietly when the window is focused again,
  * when the browser comes back online, and every minute while the page is

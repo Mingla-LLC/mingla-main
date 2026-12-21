@@ -111,6 +111,8 @@ Deno.test("T-W3 control — a web row still gates exactly as before (200 + token
       run_id: WEB_ROW_ID,
       email: "lead@example.com",
       origin: "https://usemingla.com",
+      // [TEST-MOD #4847] M60: a web unlock carries "About your business"; the app row above still gets the P-30 404 without it.
+      about: { icp: "venue_gallery", answers: { vg_hire: "a" }, country: "NG", region_id: "5c5c5c5c-1111-4222-8333-444444444444" },
     });
     assertEquals(r.status, 200);
     assertEquals(r.body.ok, true);

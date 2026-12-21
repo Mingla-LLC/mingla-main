@@ -35,6 +35,13 @@ EXCEPTION WHEN OTHERS THEN
   RETURN SQLSTATE;
 END
 $fn$;
+-- [TEST-MOD #4847] M60: card_links is the one owner of a response's card; the fixture puts a response on (or off) a card
+-- the way a person links it, never by writing crm_record_id into the row (the guard refuses that).
+CREATE FUNCTION pg_temp.pin(p_sub uuid, p_rec uuid) RETURNS void LANGUAGE sql AS $fn$
+  SELECT public.card_link_write('form_submissions', p_sub, public.card_link_resolve('form_submissions', p_sub, NULL)
+           || jsonb_build_object('state', CASE WHEN p_rec IS NULL THEN 'no_card' ELSE 'on_card' END, 'record_id', p_rec,
+                                 'candidates', CASE WHEN p_rec IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(p_rec) END),
+           true, 'm58@mingla-fixture.org', 'm58') $fn$;
 CREATE FUNCTION pg_temp.as_user(p_user uuid) RETURNS void LANGUAGE plpgsql AS $fn$
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', p_user::text, true);
@@ -42,6 +49,19 @@ BEGIN
 END
 $fn$;
 -- A tool report: run, then the email gate (the same update growth-tools-gate makes).
+INSERT INTO public.seeding_cities (google_place_id, name, country, country_code, center_lat, center_lng, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng)
+VALUES ('m58-lagos', 'Lagos M58', 'Nigeria', 'NG', 6.5, 3.4, 6.4, 3.3, 6.6, 3.5);
+CREATE FUNCTION pg_temp.tool_about(p_lead uuid) RETURNS jsonb LANGUAGE plpgsql AS $fn$
+DECLARE v_q jsonb; v_icp text; v_ans jsonb;
+BEGIN
+  v_q := public.tool_about_questions(p_lead, NULL);
+  v_icp := COALESCE(v_q->>'icp', v_q->'icp_choices'->0->>'id');
+  v_q := public.tool_about_questions(p_lead, v_icp);
+  SELECT jsonb_object_agg(q->>'key', q->'answers'->0->>'key') INTO v_ans FROM jsonb_array_elements(v_q->'questions') q;
+  RETURN public.tool_about_save(p_lead, jsonb_build_object('icp', v_icp, 'answers', v_ans,
+           'region_id', (SELECT id FROM public.seeding_cities WHERE google_place_id = 'm58-lagos')));
+END
+$fn$;
 CREATE FUNCTION pg_temp.report(p_tool text, p_business text, p_email text, p_phone text DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $fn$
 DECLARE v uuid;
 BEGIN
@@ -52,6 +72,9 @@ BEGIN
   IF p_email IS NOT NULL THEN
     UPDATE public.tool_leads SET email = p_email, status = 'gated_email', report_token = repeat('a', 32) WHERE id = v;
   END IF;
+  -- [TEST-MOD #4847] M60 (G-1): the person answers the report's About step in full, so a new person is graded and
+  -- gets a card; a person already on a card is matched as before.
+  IF p_email IS NOT NULL OR p_phone IS NOT NULL THEN PERFORM pg_temp.tool_about(v); END IF;
   RETURN v;
 END
 $fn$;
@@ -102,8 +125,9 @@ BEGIN
   PERFORM pg_temp.chk('N-1 the report made a card', concat_ws('|', r->>'action', r->>'pipeline', (v_card IS NOT NULL)::text), 'made|hosts|true');
   PERFORM pg_temp.chk('N-1 one card holds that email', (SELECT count(DISTINCT i.record_id)::text FROM public.crm_record_identifiers i
      WHERE i.kind = 'email' AND i.value_key = public.crm_ident_key('email', 'ada@harmattan-m58.example.org')), '1');
-  PERFORM pg_temp.chk('N-1 at New lead, no grade, not parked',
-    (SELECT concat_ws('|', (x.stage = public.crm_pipeline_def('hosts')->'stages'->0->>'id')::text, (x.grade IS NULL)::text, (x.parked_until IS NULL)::text)
+  -- [TEST-MOD #4847] M60 (G-1): the card is made graded (its About step), so it carries a grade.
+  PERFORM pg_temp.chk('N-1 at New lead, graded, not parked',
+    (SELECT concat_ws('|', (x.stage = public.crm_pipeline_def('hosts')->'stages'->0->>'id')::text, (x.grade IS NOT NULL)::text, (x.parked_until IS NULL)::text)
        FROM public.crm_record_pipelines x WHERE x.record_id = v_card AND x.pipeline = 'hosts'), 'true|true|true');
   PERFORM pg_temp.chk('N-1 source free_tool, detail names the tool',
     (SELECT concat_ws('|', c.source, c.source_detail->>'tool', c.source_detail->>'entry_point', c.business_name) FROM public.crm_records c WHERE c.id = v_card),
@@ -111,7 +135,8 @@ BEGIN
   PERFORM pg_temp.chk('N-1 History names the tool and the report link',
     (SELECT count(*)::text FROM public.crm_activity a WHERE a.record_id = v_card AND a.kind = 'note'
         AND a.body LIKE 'Came from Venue Website Grader (Harmattan Club): https://usemingla.com/tools/venues/report?id=' || v_r1::text || '&t=%'), '1');
-  PERFORM pg_temp.chk('N-1 no task or alert while the setting is off', (SELECT count(*)::text FROM public.crm_alerts a WHERE a.record_id = v_card), '0');
+  -- [TEST-MOD #4847] M60: a graded A card gets the usual "New A lead" call alert; the Review tool lead task is what the setting holds back.
+  PERFORM pg_temp.chk('N-1 no Review tool lead task while the setting is off', (SELECT count(*)::text FROM public.crm_alerts a WHERE a.record_id = v_card AND a.title LIKE 'Review tool lead%'), '0');
 
   -- L-1 the lead row is unchanged --------------------------------------------
   ALTER TABLE public.tool_leads DISABLE TRIGGER tool_report_card;
@@ -146,15 +171,17 @@ BEGIN
   PERFORM pg_temp.chk('R-1 the same report again adds nothing', concat_ws('|', r->>'repeat', (SELECT count(*) FROM public.crm_activity a WHERE a.record_id = v_card) - v_n), 'true|0');
 
   -- P-1 a phone-only match works ---------------------------------------------
+  -- [TEST-MOD #4847] M60 (spec 4.4): a tool report links only to Hosts cards ({hosts}); the phone-only match is a Hosts card.
   INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by)
-  VALUES ('creators', 'Kemi Phone', 'identified', 'Kemi Phone', 'm58', 'm58') RETURNING id INTO v_ph;
+  VALUES ('hosts', 'Kemi Phone', 'prospect', 'Kemi Phone', 'm58', 'm58') RETURNING id INTO v_ph;
   INSERT INTO public.crm_record_identifiers (record_id, kind, value, value_key, created_by)
   VALUES (v_ph, 'phone', '+2348035558801', public.crm_ident_key('phone', '+2348035558801'), 'm58');
   v_r3 := pg_temp.report('venues', 'Kemi Kitchen', NULL, '+2348035558801');
-  PERFORM pg_temp.chk('P-1 a phone-only report matches the card (in another pipeline)',
+  PERFORM pg_temp.chk('P-1 a phone-only report matches the card',
     (SELECT concat_ws('|', d.action, (d.crm_record_id = v_ph)::text, d.matched_on, d.pipeline) FROM public.tool_report_cards d WHERE d.tool_lead_id = v_r3),
-    'matched|true|phone|creators');
-  PERFORM pg_temp.chk('P-1 no Hosts card was added for it', (SELECT count(*)::text FROM public.crm_record_pipelines x WHERE x.record_id = v_ph AND x.pipeline = 'hosts'), '0');
+    'matched|true|phone|hosts');
+  PERFORM pg_temp.chk('P-1 no second card holds the phone', (SELECT count(DISTINCT i.record_id)::text FROM public.crm_record_identifiers i
+     WHERE i.kind = 'phone' AND i.value_key = public.crm_ident_key('phone', '+2348035558801')), '1');
 
   -- E-1 an existing card's stage and grade do not change ---------------------
   INSERT INTO public.crm_records (pipeline, name, stage, contact, created_by, updated_by)
@@ -195,10 +222,10 @@ BEGIN
   v_y := pg_temp.report('experiences', 'Owambe Tours', 'sola@owambe-m58.example.org');
   SELECT d.crm_record_id INTO v_z FROM public.tool_report_cards d WHERE d.tool_lead_id = v_y;
   PERFORM pg_temp.chk('S-2 a new card gets one low-priority Review tool lead task',
-    (SELECT concat_ws('|', count(*), max(a.kind), max(a.title), max(a.meta->>'priority')) FROM public.crm_alerts a WHERE a.record_id = v_z),
+    (SELECT concat_ws('|', count(*), max(a.kind), max(a.title), max(a.meta->>'priority')) FROM public.crm_alerts a WHERE a.record_id = v_z AND a.title LIKE 'Review tool lead%'),
     '1|task|Review tool lead: Undercharging Audit|low');
   v_w := pg_temp.report('venues', 'Owambe Tours', 'sola@owambe-m58.example.org');
-  PERFORM pg_temp.chk('S-2 a repeat report raises no second task', (SELECT count(*)::text FROM public.crm_alerts a WHERE a.record_id = v_z), '1');
+  PERFORM pg_temp.chk('S-2 a repeat report raises no second task', (SELECT count(*)::text FROM public.crm_alerts a WHERE a.record_id = v_z AND a.title LIKE 'Review tool lead%'), '1');
   PERFORM pg_temp.chk('S-2 a matched existing card gets no task', (SELECT count(*)::text FROM public.crm_alerts a WHERE a.record_id = v_old), '0');
   UPDATE public.ops_settings SET value = '{"on": false}'::jsonb WHERE key = 'tool_cards.next_action';
 
@@ -247,13 +274,16 @@ BEGIN
     FROM public.forms f WHERE f.id = v_flow RETURNING id INTO v_sub;
   PERFORM pg_temp.chk('X-1 a follow-on after a tool Lead the same day sends no Lead', public.tool_follow_on_lead_ok(v_sub)::text, 'false');
   UPDATE public.form_submissions SET email = 'other@harmattan-m58.example.org' WHERE id = v_sub;
+  PERFORM pg_temp.pin(v_sub, v_card);   -- [TEST-MOD #4847] M60: kept on the card the way a person links it
   PERFORM pg_temp.chk('X-1 the same card with another email is still the same person', public.tool_follow_on_lead_ok(v_sub)::text, 'false');
   UPDATE public.form_submissions SET entry_point = 'own_page' WHERE id = v_sub;
   PERFORM pg_temp.chk('X-1 a response that is not a follow-on is not touched', public.tool_follow_on_lead_ok(v_sub)::text, 'true');
-  UPDATE public.form_submissions SET entry_point = 'tool_report', email = 'bola@lantern-m58.example.org', crm_record_id = NULL WHERE id = v_sub;
+  UPDATE public.form_submissions SET entry_point = 'tool_report', email = 'bola@lantern-m58.example.org' WHERE id = v_sub;
+  PERFORM pg_temp.pin(v_sub, NULL);
   PERFORM pg_temp.chk('X-1 a tool report that sent no Lead does not block the first one', public.tool_follow_on_lead_ok(v_sub)::text, 'true');
   UPDATE public.tool_leads SET created_at = now() - interval '25 hours' WHERE id = v_r1;
-  UPDATE public.form_submissions SET email = 'ada@harmattan-m58.example.org', crm_record_id = v_card WHERE id = v_sub;
+  UPDATE public.form_submissions SET email = 'ada@harmattan-m58.example.org' WHERE id = v_sub;
+  PERFORM pg_temp.pin(v_sub, v_card);
   PERFORM pg_temp.chk('X-1 after a day the follow-on Lead goes', public.tool_follow_on_lead_ok(v_sub)::text, 'true');
 
   -- U-1 duplicates ------------------------------------------------------------

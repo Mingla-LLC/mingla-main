@@ -143,8 +143,15 @@ begin
     insert into public.form_versions (id, form_id, version, definition, definition_sha256, published_by)
     values (v_ver, v_form, 1, v_def, repeat('5', 64), (select id from tx_people where who = 'seth'));
   end if;
-  insert into public.form_submissions (id, form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed, crm_record_id)
-  values (v_sub, v_form, v_ver, 'host', gen_random_uuid(), p_k || '@p54847.test', '{}'::jsonb, '/demo', 'form_page', p_ads, p_record);
+  -- [TEST-MOD #4847] M60: card_links owns a response's card, so the response carries the card's email and is linked to it
+  -- (never by writing crm_record_id into the row).
+  insert into public.form_submissions (id, form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed)
+  values (v_sub, v_form, v_ver, 'host', gen_random_uuid(),
+          (select i.value from public.crm_record_identifiers i where i.record_id = p_record and i.kind = 'email' order by i.created_at limit 1),
+          '{}'::jsonb, '/demo', 'form_page', p_ads);
+  if (select crm_record_id from public.form_submissions where id = v_sub) is distinct from p_record then
+    raise exception 'fixture %: the response did not link to its card', p_k;
+  end if;
   insert into public.ad_match_contexts (subject_type, subject_id, click_id, fbp, gclid, ad_tracking_opt_out, surface)
   values ('lead', 'form:' || v_sub::text, case when p_ads then 'p54847click' || substr(md5(p_k), 1, 8) end,
           case when p_ads then 'fb.1.1700000000.123' end, p_gclid, not p_ads, 'web');

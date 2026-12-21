@@ -133,18 +133,18 @@ describe("#4339 BC-2: Add to Hosts", () => {
 });
 
 describe("#4339 BC-3: the page", () => {
-  it("shows the booking details in the Leads drawer", () => {
-    // #4452 A1.8: the booking is one event in the lead's history; its email
-    // goes on a new card through Add to pipeline (leadCardFields).
-    const drawer = stripComments(read("components/leads/LeadDrawer.jsx"));
+  it("shows the booking details in the response panel", () => {
+    // [TEST-MOD #4847] M60: the Leads drawer is retired; a booking opens as a response in Flows › Responses, whose
+    // panel shows the booking line, and a card is made graded from there (C-2), never from the lead's fields.
+    const drawer = stripComments(read("components/flows/ResponsePanel.jsx"));
     assert.match(read("services/dashboardService.js"), /export const getBookCallLead = \(id\) => rpc\("admin_book_call_lead_get", \{ p_id: id \}\);/);
-    assert.match(drawer, /\{e\.booking && <BookingLine booking=\{e\.booking\} \/>\}/);
+    assert.match(drawer, /\{r\.booking && <BookingLine booking=\{r\.booking\} \/>\}/);
     // The booking line lives in components/leads/BookingLine.jsx (extracted from the drawer by #4452 A1.8).
     const line = stripComments(read("components/leads/BookingLine.jsx"));
     assert.match(line, /<a href=\{social\} target="_blank" rel="noopener noreferrer"/);
     assert.match(line, /<a href=\{website\} target="_blank" rel="noopener noreferrer"/);
     assert.match(line, /const social = safeLink\(booking\.social_url, false\);/);
-    assert.match(drawer, /createRecord\(pipelineFor\(lead\), leadCardFields\(lead\), newRequestKey\(\)\)/);
+    assert.match(drawer, /makeResponseCard\(/);
   });
 });
 

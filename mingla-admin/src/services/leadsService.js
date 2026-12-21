@@ -27,10 +27,6 @@ export const createLeadSelection = ({ ids = null, filter = null }) =>
 /** CSV rows for the filter (admins and the CRM role; no phones). */
 export const exportLeads = (filter) => rpc("admin_leads_export", { p_filter: filter || {} });
 
-/** Link a lead to the pipeline card made for it (PT409 lead_already_linked). */
-export const linkLeadToCard = (leadId, recordId) =>
-  rpc("admin_lead_link_crm", { p_lead_id: leadId, p_record_id: recordId });
-
 /** Stop a form submission's follow-up emails (the M3 path). */
 export const stopFormEmails = (submissionId) =>
   rpc("admin_form_submission_stop_emails", { p_submission_id: submissionId });

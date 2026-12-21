@@ -13,7 +13,8 @@ import { Archive, ArchiveRestore, Copy, Inbox, Pencil, Plus, Workflow } from "lu
 import { PageHeader } from "../components/ui/PageHeader";
 import { Button } from "../components/ui/Button";
 import { Badge } from "../components/ui/Badge";
-import { StatCard } from "../components/ui/Card";
+import { AlertCard, StatCard } from "../components/ui/Card";
+import { formatDateTime } from "../lib/formatters";
 import { Tabs } from "../components/ui/Tabs";
 import { Modal, ModalBody, ModalFooter } from "../components/ui/Modal";
 import { Input, Select } from "../components/ui/Input";
@@ -179,13 +180,20 @@ function AllFlows({ read, onOpen, setCreating, canEdit, retry }) {
           <p className="mt-1 text-xs text-[var(--a-text2)]">{sw.moved}</p>
         </section>
       )}
+      {/* #4847 M60 (spec 8): the nightly card check. */}
+      {(kpis.card_drift > 0 || kpis.ungraded > 0) && (
+        <div data-card-drift="" className="flex flex-col gap-2">
+          {kpis.card_drift > 0 && <AlertCard variant="error" title={`${kpis.card_drift} responses aren't on the card that holds their details. Checked ${kpis.checked_at ? formatDateTime(kpis.checked_at) : "recently"}.`} />}
+          {kpis.ungraded > 0 && <AlertCard variant="error" title={`${kpis.ungraded} new cards were made without a grade. Checked ${kpis.checked_at ? formatDateTime(kpis.checked_at) : "recently"}.`} />}
+        </div>
+      )}
       {read.data?.is_admin && <GoogleConversionsCard />}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {read.status === "loading" ? [0, 1, 2, 3].map((i) => <Skeleton key={i} height={128} rounded="16px" />) : (
           <>
             <StatCard icon={Workflow} label="Live" value={kpis.live ?? 0} />
             <StatCard icon={Inbox} label="Responses, 7 days" value={kpis.responses_7d ?? 0} />
-            <StatCard icon={Inbox} label="With no card, 7 days" value={kpis.no_card_7d ?? 0} />
+            <StatCard icon={Inbox} label="Needs grading, 7 days" value={kpis.needs_grading_7d ?? 0} />
             <StatCard icon={Workflow} label="Flows and forms" value={kpis.flows ?? 0} />
           </>
         )}

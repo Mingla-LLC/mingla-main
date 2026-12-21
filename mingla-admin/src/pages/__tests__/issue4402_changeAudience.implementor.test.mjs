@@ -24,7 +24,7 @@ const noop = () => {};
 
 test("#4402 an approved handle offers Change audience; a waiting or rejected one does not", async () => {
   await withVite(async (vite) => {
-    const { HandleRow } = await vite.ssrLoadModule("/src/pages/ProgramCreatorsPage.jsx");
+    const { HandleRow } = await vite.ssrLoadModule("/src/components/programs/CreatorProgramSection.jsx");
     const row = (handle) => renderToStaticMarkup(React.createElement(HandleRow, {
       handle, canAct: true, onApprove: noop, onReject: noop, onReopen: noop, onChangeBand: noop,
     }));
@@ -41,7 +41,7 @@ test("#4402 an approved handle offers Change audience; a waiting or rejected one
 
 test("#4402 the picker is prefilled with the recorded band and needs a reason", async () => {
   await withVite(async (vite) => {
-    const { ChangeAudienceDialog } = await vite.ssrLoadModule("/src/pages/ProgramCreatorsPage.jsx");
+    const { ChangeAudienceDialog } = await vite.ssrLoadModule("/src/components/programs/CreatorProgramSection.jsx");
     const html = renderToStaticMarkup(React.createElement(ChangeAudienceDialog, { handle: approved, onClose: noop, onConfirm: noop }));
     assert.match(html, /Change audience for @band\.creator\?/);
     assert.match(html, /<option value="1k_10k" selected="">/, "prefilled with the band on record");
@@ -64,7 +64,7 @@ test("#4402 the change goes to the admin-only RPC and History shows old → new"
   });
   const service = fs.readFileSync(path.join(adminRoot, "src/services/creatorProgramsService.js"), "utf8");
   assert.match(service, /write\("admin_creator_handle_band_change", \{\s*p_handle_id: handleId,\s*p_band: band \|\| null,\s*p_note:/);
-  const page = fs.readFileSync(path.join(adminRoot, "src/pages/ProgramCreatorsPage.jsx"), "utf8");
+  const page = fs.readFileSync(path.join(adminRoot, "src/components/programs/CreatorProgramSection.jsx"), "utf8");
   assert.match(page, /await changeCreatorHandleBand\(changingBand\.id, band, note\)/);
 });
 

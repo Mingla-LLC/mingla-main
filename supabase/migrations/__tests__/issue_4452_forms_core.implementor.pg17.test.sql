@@ -17,8 +17,10 @@
 -- T-3.3   SC-28, SC-29, I-4452-FORM-DEDUPE-24H  the same email on the same form within 24 h updates the
 --                first row (resubmit_count=1, consent only false->true); after 24 h it is a new row.
 -- A1-T-5a A1-SC-12  card switch off (the default): no crm_records row, routing_status lead_only, the lead exists.
--- A1-T-5b A1-SC-13  card on: a hosts record and leads.crm_record_id; a second submit with the same email adds a note, no record.
--- A1-T-5c A1-SC-14  a CRM failure with the card on leaves the submission saved with routing_status failed.
+-- A1-T-5b A1-SC-13  card on: [#4847 M60: a form makes a card only fully graded] a person already on a Hosts card is
+--                   linked to it with a note and leads.crm_record_id; a second submit (same phone) adds a note, no
+--                   record; a newcomer the form cannot grade waits as Needs grading (lead_only, no record).
+-- A1-T-5c A1-SC-14  an owner who is not on the team never loses the submission: it is saved, the lead is in Leads.
 -- ADV     a forged live_version_id from another form is refused.
 --
 -- FAILS-ON-REVERT: removing the advisory lock or the 24 h SELECT in forms_submit_core fails T-3.3;
@@ -331,18 +333,28 @@ BEGIN
   PERFORM public.admin_form_publish(v_host, (v->>'draft_rev')::integer + 1);
   RESET ROLE;
   SET LOCAL ROLE service_role;
+  -- [TEST-MOD #4847] M60 (G-1): this legacy host form asks no graded questions, so it never makes a card itself; the
+  -- person is already on a Hosts card (added by a team member) and the submission links to it.
+  PERFORM public.crm_record_create_core('hosts', jsonb_build_object('name', 'Ada Okafor', 'contact', 'host1@mingla-fixture.org', 'channel', 'email',
+            'owners', '[]'::jsonb, 'identifiers', jsonb_build_array(jsonb_build_object('kind', 'email', 'value', 'host1@mingla-fixture.org'),
+                                                                    jsonb_build_object('kind', 'phone', 'value', '+2348012345678'))),
+          'f4452-admin@mingla-fixture.org', NULL);
+  SET LOCAL ROLE service_role;
   v_s1 := pg_temp.f_submit(v_host, 'host1@mingla-fixture.org', false);
   RESET ROLE;
   SELECT id INTO v_sub FROM public.form_submissions WHERE id = (v_s1->>'submission_id')::uuid;
-  PERFORM pg_temp.f_assert((SELECT routing_status = 'routed' AND crm_record_id IS NOT NULL FROM public.form_submissions WHERE id = v_sub),
-    'A1-T-5b A1-SC-13 card on: routed with a record');
+  PERFORM pg_temp.f_assert((SELECT routing_status = 'noted_existing' AND crm_record_id IS NOT NULL FROM public.form_submissions WHERE id = v_sub),
+    'A1-T-5b A1-SC-13 card on: linked to the card the person is on');
   PERFORM pg_temp.f_assert((SELECT r.pipeline FROM public.form_submissions s JOIN public.crm_records r ON r.id = s.crm_record_id WHERE s.id = v_sub) = 'hosts',
     'A1-T-5b A1-SC-13 the record is in hosts');
+  PERFORM pg_temp.f_assert(EXISTS (SELECT 1 FROM public.crm_activity a JOIN public.form_submissions s ON s.crm_record_id = a.record_id
+                                    WHERE s.id = v_sub AND a.kind = 'note' AND a.body LIKE 'Sent the form%'),
+    'A1-T-5b A1-SC-13 the card gets a note');
   PERFORM pg_temp.f_assert((SELECT l.crm_record_id = s.crm_record_id AND l.crm_pipeline = 'hosts'
                               FROM public.leads l JOIN public.form_submissions s ON s.email = l.email_key WHERE s.id = v_sub),
     'A1-T-5b A1-SC-13 leads.crm_record_id is set');
   SELECT count(*) INTO v_n FROM public.crm_records;
-  -- The same name again (a different email still matches the card by name): a note, not a duplicate.
+  -- The same person again from another email (the same phone matches the card): a note, not a duplicate.
   SET LOCAL ROLE service_role;
   v_s2 := pg_temp.f_submit(v_host, 'host2@mingla-fixture.org', false);
   RESET ROLE;
@@ -352,7 +364,19 @@ BEGIN
                        AND EXISTS (SELECT 1 FROM public.crm_activity a JOIN public.form_submissions s ON s.crm_record_id = a.record_id
                                     WHERE s.id = (v_s2->>'submission_id')::uuid AND a.kind = 'note' AND a.body LIKE 'Sent the form%'),
     'A1-T-5b A1-SC-13 the existing card gets a note');
-  -- A1-T-5c: make the CRM call fail (an owner who is not on the team).
+  -- A newcomer (another phone and email): the form cannot grade them, so no card; they wait in Responses.
+  SET LOCAL ROLE service_role;
+  v_s3 := public.forms_submit_core(jsonb_build_object('idempotency_key', gen_random_uuid(), 'form_id', v_host, 'email', 'host4@mingla-fixture.org',
+    'answers', jsonb_build_object('name', 'Bola Ade', 'email', 'host4@mingla-fixture.org', 'consent', false,
+      'phone', jsonb_build_object('country', 'NG', 'dial', '+234', 'number', '802 999 1111'), 'venue', 'Bola Hall', 'icp', 'Events',
+      'social', jsonb_build_object('platform', 'instagram', 'value', '@bola.hall')),
+    'time_zone', 'Africa/Lagos', 'time_zone_source', 'browser', 'page_path', '/host', 'placement', 'inline', 'utm', '{}'::jsonb, 'ads_allowed', false));
+  RESET ROLE;
+  PERFORM pg_temp.f_assert((SELECT s.routing_status = 'lead_only' AND s.crm_record_id IS NULL AND l.state = 'needs_grading'
+                              FROM public.form_submissions s JOIN public.card_links l ON l.source_table = 'form_submissions' AND l.source_id = s.id
+                             WHERE s.id = (v_s3->>'submission_id')::uuid),
+    'A1-T-5b a newcomer the form cannot grade waits as Needs grading, with no card');
+  -- A1-T-5c: an owner who is not on the team.
   SET LOCAL ROLE authenticated;
   PERFORM pg_temp.f_as(v_admin);
   v := public.admin_form_get(v_host);
@@ -363,10 +387,10 @@ BEGIN
   SET LOCAL ROLE service_role;
   v_s3 := pg_temp.f_submit(v_host, 'host3@mingla-fixture.org', false);
   RESET ROLE;
-  PERFORM pg_temp.f_assert((SELECT routing_status = 'failed' FROM public.form_submissions WHERE id = (v_s3->>'submission_id')::uuid),
-    'A1-T-5c A1-SC-14 a CRM failure: the submission is saved with routing_status failed');
-  PERFORM pg_temp.f_assert(EXISTS (SELECT 1 FROM public.leads WHERE email_key = 'host3@mingla-fixture.org' AND crm_record_id IS NULL),
-    'A1-T-5c A1-SC-14 the lead is in Leads with no card (Add to pipeline)');
+  PERFORM pg_temp.f_assert(EXISTS (SELECT 1 FROM public.form_submissions WHERE id = (v_s3->>'submission_id')::uuid),
+    'A1-T-5c A1-SC-14 the submission is saved');
+  PERFORM pg_temp.f_assert(EXISTS (SELECT 1 FROM public.leads WHERE email_key = 'host3@mingla-fixture.org'),
+    'A1-T-5c A1-SC-14 the lead is in Leads');
 
   -- Archive closes the form.
   SET LOCAL ROLE authenticated;

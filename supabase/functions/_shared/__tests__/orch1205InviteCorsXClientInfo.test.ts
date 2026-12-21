@@ -54,7 +54,7 @@ const BROWSER_CALLED = [
   "accept-brand-invitation",
   "decline-brand-invitation",
   "accept-scanner-invitation",
-  "beta-access-lead-submit",
+  // [TEST-MOD #4847] M60: beta-access-lead-submit is retired.
 ];
 
 // Cron-only — aligned for consistency.

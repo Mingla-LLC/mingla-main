@@ -151,7 +151,8 @@ test("#3802 WP-2: with the key from the exchange an agent connects, checks, adds
   const listed = (await s.rpc(key, "tools/list")).json.result.tools;
   // #4571 W6b: the log_emails connector tool makes 25 into 26.
   // [TEST-MOD #4794] the four draft tools are retired: 22.
-  assert.equal(listed.length, 22);
+  // [TEST-MOD #4847] M60 retires list_beta_leads with the beta programme: 21.
+  assert.equal(listed.length, 21);
 
   const started = out(await call(key, "get_started"));
   assert.equal(started.me.email, s.emails.growth);
@@ -424,7 +425,8 @@ test("#3802 WP-4: a growth key and an admin key see the same tools but one, and 
   const admin = await names(s.keys["admin.claude"]);
   // #4571 W6b: the log_emails connector tool makes 25 into 26.
   // [TEST-MOD #4794] the four draft tools are retired: 22.
-  assert.equal(growth.length, 22);
+  // [TEST-MOD #4847] M60 retires list_beta_leads with the beta programme: 21.
+  assert.equal(growth.length, 21);
   assert.deepEqual(admin.filter((n: string) => !growth.includes(n)), [
     "team_summary",
   ]);

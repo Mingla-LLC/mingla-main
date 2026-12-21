@@ -22,7 +22,7 @@ import {
   decodeCursor,
   encodeCursor,
 } from "../../admin-source-refund-operations/index.ts";
-import { handler as betaLeadHandler } from "../../beta-access-lead-submit/index.ts";
+// [TEST-MOD #4847] M60: beta-access-lead-submit is retired with the beta programme; its throttle case went with it.
 
 const SERVICE_KEY = "svc_" + "k".repeat(60);
 const env = (vars: Record<string, string>) => ({ get: (n: string) => vars[n] });
@@ -203,96 +203,6 @@ Deno.test("#3201 adversarial: a weak EXPLICIT cursor secret is still refused, no
     Error,
     "cursor_secret_unavailable",
   );
-});
-
-Deno.test("#3201 adversarial: when the throttle cannot key itself it fails open LOUDLY, never silently", async () => {
-  // The whole defect was a control that did nothing and said nothing. With an
-  // unusable root the throttle still skips (a legit lead must not be blocked),
-  // but it must say so.
-  const priorEnv = {
-    u: Deno.env.get("SUPABASE_URL"),
-    k: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
-    r: Deno.env.get("RESEND_API_KEY"),
-    s: Deno.env.get("BETA_LEAD_IP_SALT"),
-  };
-  Deno.env.set("SUPABASE_URL", "https://fake.supabase.co");
-  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "svc_fake"); // too short to derive from
-  Deno.env.set("RESEND_API_KEY", "re_fake_key");
-  Deno.env.delete("BETA_LEAD_IP_SALT");
-  const errors: string[] = [];
-  const priorError = console.error;
-  console.error = (...args: unknown[]) => {
-    errors.push(args.map(String).join(" "));
-  };
-  let countCalls = 0;
-  const priorFetch = globalThis.fetch;
-  globalThis.fetch = ((input: Request | URL | string, init?: RequestInit) => {
-    const url = typeof input === "string"
-      ? input
-      : input instanceof URL
-      ? input.href
-      : input.url;
-    const method =
-      (init?.method ?? (input instanceof Request ? input.method : "GET"))
-        .toUpperCase();
-    if (url.includes("/rest/v1/beta_access_leads") && method !== "POST") {
-      countCalls += 1;
-    }
-    if (url.includes("/rest/v1/beta_access_leads") && method === "POST") {
-      return Promise.resolve(new Response(null, { status: 201 }));
-    }
-    return Promise.resolve(
-      new Response("{}", {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
-  }) as typeof fetch;
-  try {
-    const res = await betaLeadHandler(
-      new Request("https://x/beta-access-lead-submit", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-forwarded-for": "203.0.113.9",
-        },
-        body: JSON.stringify({
-          brandType: ["restaurant"],
-          brandName: "Loud Failure Cafe",
-          contactName: "Bo",
-          city: "London",
-          email: "bo@loudfailure.example",
-          consent: true,
-          source: "organiser_marketing_hero",
-        }),
-      }),
-    );
-    assertEquals(
-      res.status,
-      200,
-      "a legit lead is not blocked by a keying failure",
-    );
-    assertEquals(countCalls, 0, "no key, so no throttle query");
-    assert(
-      errors.some((line) => line.includes("throttle salt unavailable")),
-      "the skipped throttle must be reported, not silent",
-    );
-  } finally {
-    globalThis.fetch = priorFetch;
-    console.error = priorError;
-    for (
-      const [k, name] of [
-        ["u", "SUPABASE_URL"],
-        ["k", "SUPABASE_SERVICE_ROLE_KEY"],
-        ["r", "RESEND_API_KEY"],
-        ["s", "BETA_LEAD_IP_SALT"],
-      ] as const
-    ) {
-      const v = priorEnv[k];
-      if (v === undefined) Deno.env.delete(name);
-      else Deno.env.set(name, v);
-    }
-  }
 });
 
 Deno.test("#3200 adversarial: suppression stops the DEADLINE warnings too, not just the stall reminder", async () => {

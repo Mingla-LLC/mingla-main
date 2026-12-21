@@ -407,12 +407,12 @@ describe("#3802 P-6: the boards follow the areas the server returned", () => {
     assert.deepEqual(resolveRoute("work-board", { ...growth, areas: ["role_home"] }, PAGE_IDS), { pageId: "home", denied: true, requestedId: "work-board" });
     assert.deepEqual(resolveRoute("work-board", growth, PAGE_IDS), { pageId: "work-board", denied: false, requestedId: "work-board" });
   });
-  it("Beta leads opens to the whole team through its own area, and nobody lands anywhere new", () => {
-    assert.equal(Object.hasOwn(PAGE_AREA_OVERRIDES, "beta-leads"), true);
-    assert.equal(PAGE_AREA_OVERRIDES["beta-leads"], "beta_leads");
-    assert.equal(canOpenPage(growth, "beta-leads"), true);
+  it("Beta leads is retired, and nobody lands anywhere new", () => {
+    // [TEST-MOD #4847] M60: the Beta leads page is retired; its id is an unlisted page (owner and admin only).
+    assert.equal(Object.hasOwn(PAGE_AREA_OVERRIDES, "beta-leads"), false);
+    assert.equal(canOpenPage(growth, "beta-leads"), false);
     // [TEST-MOD-APPROVED #3980] two new crm-area pages.
-    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "automations", "beta-leads", "content-calendar", "creators", "drafts", "grading", "guide", "home", "hosts", "work-board", "work-review", "work-settings"] /* [TEST-MOD #4847] + Grading, Automations, Work settings, Review (crm) */);
+    assert.deepEqual(Object.keys(PAGE_AREA_OVERRIDES).sort(), ["admin", "agent", "agent-log", "automations", "content-calendar", "creators", "drafts", "grading", "guide", "home", "hosts", "work-board", "work-review", "work-settings"] /* [TEST-MOD #4847] + Grading, Automations, Work settings, Review (crm) */);
   });
 });
 
@@ -466,13 +466,12 @@ describe("#3802 P-8: source contracts", () => {
   });
   it("crmService.js calls exactly nineteen of the twenty client functions (never bulk add)", () => {
     const called = [...SERVICE.matchAll(/rpc\(\s*"(crm_[a-z_]+)"/g)].map((m) => m[1]).sort();
+    // [TEST-MOD #4847] M60: the beta functions and crm_demo_create_record are retired (spec 7; C-2); card_links_catch_up
+    // is not a crm_ function.
     assert.deepEqual(called, [
-      "crm_beta_lead_to_host",
-      "crm_beta_leads_list",
       "crm_config",
       "crm_contact_check",
       // #4571 W4: Needs linking and a person's demo link decisions.
-      "crm_demo_create_record",
       "crm_demo_inbox",
       "crm_demo_inbox_count",
       "crm_demo_link",

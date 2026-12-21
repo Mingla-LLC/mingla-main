@@ -52,7 +52,7 @@ const HANDLER_EXPORTED = [
   "accept-brand-invitation",
   "decline-brand-invitation",
   "accept-scanner-invitation",
-  "beta-access-lead-submit",
+  // [TEST-MOD #4847] M60: beta-access-lead-submit is retired.
 ];
 
 // Cron-only — no exported handler; captured via the serve shim (import map).
@@ -143,18 +143,6 @@ Deno.test("ORCH-1205 RUNTIME — list-my-pending-invites still 405s a GET (metho
   );
 });
 
-Deno.test("ORCH-1205 RUNTIME — beta-access-lead-submit still 405s a GET (method gate intact)", async () => {
-  const handler = await loadExportedHandler("beta-access-lead-submit");
-  const res = await handler(
-    new Request("https://host.usemingla.com/x", { method: "GET" }),
-  );
-  assertEquals(
-    res.status,
-    405,
-    "beta-access-lead-submit must still reject GET with 405",
-  );
-});
-
 // ── (3) AUTH UNCHANGED: verify_jwt for all 8 functions is exactly what it was
 //        before the fix (true for the 6 authed invite fns, false for the public
 //        beta-lead form, unspecified for the cron fn). The CORS fix MUST NOT
@@ -194,10 +182,5 @@ Deno.test("ORCH-1205 RUNTIME — verify_jwt posture unchanged for all 8 function
     );
   }
 
-  // The public beta-access form is intentionally verify_jwt=false (anon callable).
-  assertEquals(
-    verifyJwtFor("beta-access-lead-submit"),
-    false,
-    "beta-access-lead-submit must remain verify_jwt=false (public form)",
-  );
+  // [TEST-MOD #4847] M60: the public beta-access form is retired; its config block is gone.
 });

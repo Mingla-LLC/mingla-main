@@ -211,7 +211,7 @@ $fn$;
 do $xb1$
 declare
   c_client text[] := array['crm_home_summary(date)', 'crm_team_summary(date)', 'crm_target_set(uuid,text,integer)',
-                           'crm_beta_leads_list()', 'crm_beta_lead_to_host(uuid)', 'crm_record_move_stage(uuid,text,text,text)'];
+                           /* [TEST-MOD #4847] M60: the two beta functions retired */ 'crm_record_move_stage(uuid,text,text,text)'];
   c_internal text[] := array['crm_stage_counts_json()', 'crm_due_json(text,date,integer)', 'crm_targets_json(date)',
                              'crm_beta_icp(text[])', 'crm_city_region(text)', 'admin_team_invite_address_verdict(text)',
                              'crm_name_key(text)', 'crm_validate_fields(text,jsonb,text)', 'crm_reconcile_live(uuid)'];
@@ -295,27 +295,16 @@ begin
       else array[]::text[] end
   $f$;
 
-  -- growth: pipelines yes, Beta leads no.
-  perform pg_temp.y_like('XB-2', 'pipelines without Beta leads: the reader refuses in plain words',
-    pg_temp.y_as('growth', 'select public.crm_beta_leads_list()::text'), 'ERR:42501:forbidden: Your account cannot open Beta leads.%');
-  perform pg_temp.y_like('XB-2', 'pipelines without Beta leads: Add to Hosts refuses',
-    pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', v_lead)), 'ERR:42501:forbidden: Your account cannot open Beta leads.%');
+  -- [TEST-MOD #4847] M60 retires the beta programme (reader and Add to Hosts): what stays is the home, which
+  -- answers a pipelines-only role with no lead count at all, and no beta call can make a host.
   perform pg_temp.y_eq('XB-2', 'pipelines without Beta leads: the home still answers, with no lead count at all',
-    (pg_temp.y_as('growth', 'select public.crm_home_summary()::text')::jsonb -> 'beta_leads_new')::text, 'null');
-  perform pg_temp.y_eq('XB-2', 'that refusal says the same for a lead that exists and one that does not',
-    pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', gen_random_uuid())),
-    pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', v_lead)));
-  -- partner: Beta leads yes, pipelines no. The pipeline gate comes first.
-  perform pg_temp.y_like('XB-2', 'Beta leads without the pipelines: the reader refuses',
-    pg_temp.y_as('partner', 'select public.crm_beta_leads_list()::text'), 'ERR:42501:%');
-  perform pg_temp.y_like('XB-2', 'Beta leads without the pipelines: Add to Hosts refuses and makes no host',
-    pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', v_lead)), 'ERR:42501:%');
+    (pg_temp.y_as('growth', 'select public.crm_home_summary()::text')::jsonb ? 'beta_leads_new')::text, 'false');
+  perform pg_temp.y_like('XB-2', 'the Beta leads reader and Add to Hosts are gone for every role',
+    pg_temp.y_as('growth', 'select public.crm_beta_leads_list()::text') || '|' || pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', v_lead)),
+    'ERR:42883:%|ERR:42883:%');
   perform pg_temp.y_eq('XB-2', 'no host was made by any of those calls',
     (select count(*)::text from public.crm_records where beta_lead_id = v_lead), '0');
-
   execute v_def;
-  perform pg_temp.y_eq('XB-2', 'with the real area map back, the same person reads the list',
-    (pg_temp.y_as('growth', 'select public.crm_beta_leads_list()::text')::jsonb ->> 'total') ~ '^\d+$', 'true');
 
   -- The team dashboard, by everyone who is not an owner or admin.
   perform pg_temp.y_eq('XB-2', 'the team dashboard answers an owner and an admin',
@@ -330,9 +319,7 @@ begin
     pg_temp.y_as('growth2', 'select public.crm_home_summary()::text') like '{%', 'true');
   update public.admin_team_members set status = 'revoked' where email = 'issue3802y-growth2@test.local';
   perform pg_temp.y_like('XB-2', 'after removal the home refuses at once', pg_temp.y_as('growth2', 'select public.crm_home_summary()::text'), 'ERR:42501:%');
-  perform pg_temp.y_like('XB-2', 'after removal the reader refuses at once', pg_temp.y_as('growth2', 'select public.crm_beta_leads_list()::text'), 'ERR:42501:%');
-  perform pg_temp.y_like('XB-2', 'after removal Add to Hosts refuses at once',
-    pg_temp.y_as('growth2', format('select public.crm_beta_lead_to_host(%L)::text', v_lead)), 'ERR:42501:%');
+  -- [TEST-MOD #4847] M60: the beta reader and Add to Hosts are retired, so their after-removal checks are gone.
   update public.admin_team_members set status = 'active' where email = 'issue3802y-growth2@test.local';
 
   -- An admin taken out of the full-admin table loses the dashboard and targets.
@@ -913,36 +900,12 @@ begin
   perform pg_temp.y_eq('XB-8', 'an ambiguous or unknown city carries no region at all',
     coalesce(public.crm_city_region('Ytwin') ->> 'region_id', '<none>') || '/' || coalesce(public.crm_city_region('Nowhere') ->> 'region_id', '<none>'), '<none>/<none>');
 
-  -- Leads with every private field filled in with a marker.
-  insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, phone, consent, source, user_agent, referer, ip_hash) values
-    -- TEST-MOD #4847 M45: contacts are real-looking names; "Contact" is a role word the name test rejects.
-    ('38020000-0000-4000-e500-000000000011', array['restaurant'],                'XB8 One',   'Tola One', 'Yport',  'issue3802y-one@test.local',   '+15550000011', true, 'organiser_marketing_hero', 'YSECRET-agent-1', 'https://ysecret.example/ref', 'YSECRET-hash-1'),
-    ('38020000-0000-4000-e500-000000000012', array['cafe_bar', 'club_nightlife'], 'XB8 Two',   'Tola Two', 'Ytwin',  'issue3802y-two@test.local',   '+15550000012', true, 'organiser_marketing_nav',  'YSECRET-agent-2', null,                          'YSECRET-hash-2'),
-    ('38020000-0000-4000-e500-000000000013', array['other'],                     'XB8 Three', 'Tola Three', 'Atlantis', 'issue3802y-three@test.local', '+15550000013', true, 'organiser_marketing',     null,              null,                          null);
-  foreach v_who in array array['owner', 'admin', 'growth', 'partner'] loop
-    v_j := pg_temp.y_as(v_who, 'select public.crm_beta_leads_list()::text')::jsonb;
-    perform pg_temp.y_eq('XB-8', v_who || ': the reader carries the contact name and email and none of the private fields',
-      (v_j::text like '%Tola One%')::text || '/' || (v_j::text like '%issue3802y-one@test.local%')::text
-        || '/' || (v_j::text ~* 'YSECRET|\+1555|phone|user_agent|referer|ip_hash|consent')::text, 'true/true/false');
-    perform pg_temp.y_eq('XB-8', v_who || ': a lead has exactly these ten fields',
-      (select string_agg(k, ',' order by k) from jsonb_object_keys(v_j -> 'leads' -> 0) k),
-      'brand_name,brand_types,city,contact_name,created_at,email,host,id,source,suggested');
-    perform pg_temp.y_eq('XB-8', v_who || ': the home and (for admins) the dashboard carry no lead detail at all',
-      (pg_temp.y_as(v_who, 'select public.crm_home_summary()::text') ~* 'YSECRET|\+1555|issue3802y-one@|Tola One')::text, 'false');
-  end loop;
-  perform pg_temp.y_eq('XB-8', 'the full-admin reader is unchanged: refused for the two new roles, open to an admin',
-    left(pg_temp.y_as('growth', 'select count(*)::text from public.admin_beta_leads_list()'), 9) || '/' || left(pg_temp.y_as('partner', 'select count(*)::text from public.admin_beta_leads_list()'), 9)
-      || '/' || (pg_temp.y_as('admin', 'select count(*)::text from public.admin_beta_leads_list()') ~ '^\d+$')::text, 'ERR:42501/ERR:42501/true');
-  perform pg_temp.y_like('XB-8', 'no client caller reads the leads table directly, private fields or not',
-    pg_temp.y_as('growth', 'select count(*)::text from public.beta_access_leads where phone is not null'), '%');
+  -- [TEST-MOD #4847] M60 retires both beta readers: no lead detail reaches any client caller, and the table stays closed.
+  perform pg_temp.y_eq('XB-8', 'both beta readers are retired',
+    ((to_regprocedure('public.crm_beta_leads_list()') is null) and (to_regprocedure('public.admin_beta_leads_list()') is null))::text, 'true');
   perform pg_temp.y_eq('XB-8', 'and a direct read returns no row to the two new roles',
     coalesce(nullif(pg_temp.y_as('growth', 'select count(*)::text from public.beta_access_leads'), '0'), 'none')
       like any (array['none', 'ERR:42501:%']), 'true');
-  v_j := pg_temp.y_as('growth', 'select public.crm_beta_leads_list()::text')::jsonb;
-  perform pg_temp.y_eq('XB-8', 'each lead says what Add to Hosts would carry over',
-    (select string_agg((l ->> 'brand_name') || ' ' || (l #>> '{suggested,icp_note}') || '/' || (l #>> '{suggested,region_note}') || '/' || coalesce(l #>> '{suggested,icp_label}', '-') || '/' || coalesce(l #>> '{suggested,region_name}', '-'), '; ' order by l ->> 'brand_name')
-       from jsonb_array_elements(v_j -> 'leads') l where l ->> 'brand_name' like 'XB8 %'),
-    'XB8 One set/set/Restaurant or bar/Yport; XB8 Three none/not_launch_city/-/-; XB8 Two several/ambiguous/-/-');
 end;
 $xb8$;
 
@@ -950,112 +913,9 @@ $xb8$;
 -- XB-9 — Add to Hosts after the first press.
 -- ---------------------------------------------------------------------------
 do $xb9$
-declare
-  c_one constant uuid := '38020000-0000-4000-e500-000000000011';
-  c_two constant uuid := '38020000-0000-4000-e500-000000000012';
-  c_twin constant uuid := '38020000-0000-4000-e500-000000000021';
-  c_long constant uuid := '38020000-0000-4000-e500-000000000022';
-  c_blank constant uuid := '38020000-0000-4000-e500-000000000023';
-  v_j jsonb;
-  v_h1 uuid;
-  v_h2 uuid;
-  v_hand uuid;
-  v_audit int := (select count(*) from public.admin_audit_log where action like 'crm.beta%');
 begin
-  v_j := pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', c_one))::jsonb;
-  v_h1 := (v_j #>> '{record,id}')::uuid;
-  perform pg_temp.y_eq('XB-9', 'the first press makes the host: Inbound, by email, the mapped ICP and region, the presser as owner, the lead tied to it',
-    (v_j ->> 'status') || '/' || (v_j #>> '{record,source}') || '/' || (v_j #>> '{record,channel}') || '/' || (v_j #>> '{record,icp}') || '/' || (v_j #>> '{record,region_id}')
-      || '/' || (v_j #>> '{record,owners,0}') || '/' || (v_j #>> '{record,beta_lead_id}') || '/' || (v_j #>> '{record,stage}'),
-    'created/inbound/email/restaurant_bar/38020000-0000-4000-e200-000000000001/issue3802y-partner@test.local/' || c_one::text || '/prospect');
-  -- [TEST-MOD #4847 M29] a host card is a person: the lead's contact is the card's name and contact, the business
-  -- name is its business, the email is an identifier; never the phone.
-  perform pg_temp.y_eq('XB-9', 'the card is the lead''s contact person, at the lead''s business; never the phone',
-    (v_j #>> '{record,name}') || '/' || (v_j #>> '{record,contact}') || '/' || (v_j #>> '{record,business_name}') || '/' ||
-    (select string_agg(i.kind || ':' || i.value, ',') from public.crm_record_identifiers i where i.record_id = v_h1),
-    'Tola One/Tola One/' || (select brand_name from public.beta_access_leads where id = c_one) || '/email:issue3802y-one@test.local');
-  perform pg_temp.y_eq('XB-9', 'nothing private went onto the host or into its log or audit rows',
-    ((select row_to_json(c)::text from public.crm_records c where c.id = v_h1)
-      || (select string_agg(coalesce(a.body, ''), ' ') from public.crm_activity a where a.record_id = v_h1)
-      || (select string_agg(l.metadata::text, ' ') from public.admin_audit_log l where l.target_id = v_h1::text) ~* 'YSECRET|\+1555')::text, 'false');
-  perform pg_temp.y_eq('XB-9', 'the audit rows for the conversion carry ids and notes, no name and no address',
-    (select string_agg(l.action || ':' || (l.metadata::text ~* 'issue3802y-one@|Tola One')::text, ',' order by l.id) from public.admin_audit_log l where l.target_id = v_h1::text and l.action like 'crm.beta%'),
-    'crm.beta_lead_convert:false');
-
-  -- Pressed again by everyone, ten times.
-  for i in 1..10 loop
-    v_j := pg_temp.y_as((array['owner', 'admin', 'growth', 'partner', 'growth2'])[1 + i % 5], format('select public.crm_beta_lead_to_host(%L)::text', c_one))::jsonb;
-  end loop;
-  perform pg_temp.y_eq('XB-9', 'ten more presses by five people: "already a host", the same host, nothing written',
-    (v_j ->> 'status') || '/' || ((v_j #>> '{record,id}')::uuid = v_h1)::text || '/' || (select count(*) from public.crm_records where beta_lead_id = c_one)
-      || '/' || ((select count(*) from public.admin_audit_log where action like 'crm.beta%') - v_audit), 'exists/true/1/1');
-
-  -- A host made by hand with the name of another lead: linked, never doubled.
-  v_hand := pg_temp.y_make('growth2', 'hosts', '{"name": "xb8  TWO"}');
-  v_j := pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_two))::jsonb;
-  perform pg_temp.y_eq('XB-9', 'a lead whose business is already a hand-made host is linked to it; the host keeps its owner and its own fields',
-    (v_j ->> 'status') || '/' || ((v_j #>> '{record,id}')::uuid = v_hand)::text
-      || '/' || (select string_agg(o.owner_email, ',') from public.crm_record_owners o where o.record_id = v_hand)
-      || '/' || (select coalesce(c.source, '<none>') || '/' || (c.beta_lead_id = c_two)::text from public.crm_records c where c.id = v_hand),
-    'linked/true/issue3802y-growth2@test.local/<none>/true');
-  perform pg_temp.y_eq('XB-9', 'pressed again it is "already a host"',
-    pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', c_two))::jsonb ->> 'status', 'exists');
-
-  -- A second lead from the same business as lead one.
-  insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
-    (c_twin, array['venue_space'], U&'\FF38\FF22\FF18  one', 'Twin', 'Yport', 'issue3802y-twin@test.local', true, 'organiser_marketing');
-  v_j := pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_twin))::jsonb;
-  -- [TEST-MOD #4847 M29] one card = one person: another person at the same business gets their own card.
-  perform pg_temp.y_eq('XB-9', 'a second lead from the same business (another person) gets their own card, never the first one',
-    (v_j ->> 'status') || '/' || ((v_j #>> '{record,id}')::uuid = v_h1)::text || '/' || (select count(*) from public.crm_records where beta_lead_id = c_twin), 'created/false/1');
-  v_h2 := (v_j #>> '{record,id}')::uuid;
-  perform pg_temp.y_eq('XB-9', 'the list shows that lead on its own card',
-    (select (l #>> '{host,linked}') || '/' || (l #>> '{host,id}') from jsonb_array_elements(pg_temp.y_as('partner', 'select public.crm_beta_leads_list()::text')::jsonb -> 'leads') l where l ->> 'id' = c_twin::text),
-    'true/' || v_h2::text);
-
-  -- The host is deleted afterwards.
-  perform pg_temp.y_as('owner', format('select public.crm_record_delete(%L)::text', v_h1));
-  -- [TEST-MOD #4847 M29] the first lead's card is gone; it now reads "a host at this business exists" (the second
-  -- lead's card, same business); the second keeps its own card.
-  perform pg_temp.y_eq('XB-9', 'once the host is deleted its lead points at the other card at the same business; the other lead keeps its own card',
-    (select string_agg(case when l ->> 'host' is null then 'add' else (l #>> '{host,linked}') || ':' || ((l #>> '{host,id}')::uuid = v_h2)::text end, '/' order by l ->> 'id') from jsonb_array_elements(pg_temp.y_as('partner', 'select public.crm_beta_leads_list()::text')::jsonb -> 'leads') l where l ->> 'id' in (c_one::text, c_twin::text)),
-    case when c_one::text < c_twin::text then 'false:true/true:true' else 'true:true/false:true' end);
-  perform pg_temp.y_eq('XB-9', 'the second lead''s card has its own mapping',
-    (select c.icp || '/' || (c.id <> v_h1)::text from public.crm_records c where c.id = v_h2), 'venue_gallery/true');
-  perform pg_temp.y_eq('XB-9', 'the first lead can be added again: a new card for its person (the deleted one stays deleted)',
-    pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', c_one))::jsonb ->> 'status', 'created');
-  perform pg_temp.y_like('XB-9', 'restoring the deleted host is refused in plain words while the name is taken',
-    pg_temp.y_as('owner', format('select public.crm_record_restore(%L)::text', v_h1)), 'ERR:22023:duplicate_name:%');
-  perform pg_temp.y_as('growth', format($q$select public.crm_record_update(%L, '{"name": "XB8 Annex"}')::text$q$, v_h2));
-  v_j := pg_temp.y_as('partner', format('select public.crm_beta_lead_to_host(%L)::text', c_one))::jsonb;
-  -- [TEST-MOD #4847 M29] the first lead already has its new card.
-  perform pg_temp.y_eq('XB-9', 'pressed again the first lead is "already a host"', v_j ->> 'status', 'exists');
-  perform pg_temp.y_like('XB-9', 'restoring the first deleted host is still refused: its name and its lead both belong to a live host now',
-    pg_temp.y_as('owner', format('select public.crm_record_restore(%L)::text', v_h1)), 'ERR:22023:duplicate_name:%');
-  perform pg_temp.y_eq('XB-9', 'through all of that no lead is on two live hosts and no name is on two live hosts',
-    (select count(*)::text from (select 1 from public.crm_records where deleted_at is null and beta_lead_id is not null group by beta_lead_id having count(*) > 1) d)
-      || '/' || (select count(*)::text from (select 1 from public.crm_records where deleted_at is null group by pipeline, name_key having count(*) > 1) d), '0/0');
-
-  -- The longest lead the form allows, and a name nobody can see.
-  -- TEST-MOD #4847 M45: the contact reads as a name (an all-caps run is an acronym to the name test).
-  insert into public.beta_access_leads (id, brand_type, brand_name, contact_name, city, email, consent, source) values
-    (c_long, array['event_organiser'], 'XB9 ' || repeat('N', 116), 'Chidi ' || repeat('c', 74), repeat('y', 80), repeat('e', 64) || '@' || repeat('d', 180) || '.example', true, 'organiser_marketing'),
-    (c_blank, array['restaurant'], U&'\2800', 'Blank', 'Yport', 'issue3802y-blank@test.local', true, 'organiser_marketing');
-  v_j := pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_long))::jsonb;
-  -- [TEST-MOD #4847 M29] the card is the contact person (what is left of the name after the 300-character line keeps
-  -- the whole email); an email this long is not an identifier (over 200 characters), as before.
-  perform pg_temp.y_eq('XB-9', 'the longest lead becomes a host; the email is never the part that is cut',
-    (v_j ->> 'status') || '/' || ((v_j #>> '{record,name}') = 'Chidi ' || repeat('c', 38))::text || '/'
-      || (select count(*)::text from public.crm_record_identifiers i where i.record_id = (v_j #>> '{record,id}')::uuid and i.kind = 'email' and i.value = repeat('e', 64) || '@' || repeat('d', 180) || '.example')
-      || '/' || (v_j ->> 'region_note'), 'created/true/0/not_launch_city');
-  perform pg_temp.y_like('XB-9', 'a lead whose business name has nothing visible in it is refused in words that say what to do',
-    pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', c_blank)),
-    'ERR:22023:lead_name_unusable: This lead''s business name cannot be used as a host name. Add the host by hand from Hosts.');
-  perform pg_temp.y_eq('XB-9', 'and that refusal made no host', (select count(*)::text from public.crm_records where beta_lead_id = c_blank), '0');
-  perform pg_temp.y_like('XB-9', 'a lead that is not there is "no longer here"',
-    pg_temp.y_as('growth', format('select public.crm_beta_lead_to_host(%L)::text', gen_random_uuid())), 'ERR:P0002:not_found: That beta lead is no longer here.');
-  perform pg_temp.y_like('XB-9', 'no lead id at all is the same answer',
-    pg_temp.y_as('growth', 'select public.crm_beta_lead_to_host(null)::text'), 'ERR:P0002:not_found:%');
+  -- [TEST-MOD #4847] M60 retires Add to Hosts with the beta programme; a lead becomes a card only graded, from its response.
+  perform pg_temp.y_eq('XB-9', 'Add to Hosts is retired', (to_regprocedure('public.crm_beta_lead_to_host(uuid)') is null)::text, 'true');
 end;
 $xb9$;
 
@@ -1304,7 +1164,7 @@ begin
       perform pg_temp.y_eq('XB-12', r.label || ': with no opened invitation neither activation call gives access, and nothing can be read',
         coalesce((select status from public.admin_team_members where email = 'issue3802y-s' || v_seq || '@test.local'), 'none')
           || '/' || left(pg_temp.y_as('s' || v_seq, 'select public.crm_home_summary()::text'), 10)
-          || '/' || left(pg_temp.y_as('s' || v_seq, 'select public.crm_beta_leads_list()::text'), 10),
+          || '/' || left(pg_temp.y_as('s' || v_seq, 'select public.crm_team_summary()::text'), 10), -- [TEST-MOD #4847] M60: the beta reader is retired
         'invited/ERR:42501:/ERR:42501:');
       delete from public.admin_team_members where email = 'issue3802y-s' || v_seq || '@test.local';
     else

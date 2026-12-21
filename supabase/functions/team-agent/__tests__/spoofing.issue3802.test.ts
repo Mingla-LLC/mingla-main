@@ -351,7 +351,8 @@ test("#3802 S-6: keys that poison an object in careless code are refused, and po
   // [TEST-MOD-APPROVED #3802] Growth now receives the four approved draft tools.
   // #4571 W6b: and the log_emails connector tool, so 25 becomes 26.
   // [TEST-MOD #4794] the four draft tools are retired: 22.
-  assert.equal(after.json.result.tools.length, 22);
+  // [TEST-MOD #4847] M60 retires list_beta_leads with the beta programme: 21.
+  assert.equal(after.json.result.tools.length, 21);
 });
 
 test("#3802 S-7: a web page cannot call this from a visitor's browser", async () => {
@@ -552,7 +553,6 @@ test("#3802 S-11: the keys cannot be listed, made or ended through the connector
       ["my_day", {}],
       ["team_summary", {}],
       ["find_records", { pipeline: "hosts" }],
-      ["list_beta_leads", {}],
     ] as const
   ) {
     all += (await call(s.keys["admin.claude"], name, args)).body;

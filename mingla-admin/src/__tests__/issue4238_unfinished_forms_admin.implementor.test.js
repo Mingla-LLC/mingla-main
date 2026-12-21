@@ -119,17 +119,19 @@ describe("#4238 U-A3 the detail", () => {
     for (const words of ["Opened the form", "Name and number saved", "Last answer \\(phone\\)", "Marked unfinished", "Pipeline card made"]) assert.match(html, new RegExp(words));
     assert.match(html, /Ad: meta · meta · hosts-lagos · video-a/);
   });
-  it("Message on WhatsApp, Open Work card and Add to Hosts pipeline", () => {
+  it("Message on WhatsApp, Open Work card and Grade and make a card", () => {
     const html = h.detail({ data: DATA });
     assert.match(html, /href="https:\/\/wa\.me\/2348012345678"[^>]*>.*Message on WhatsApp/);
     assert.match(html, /href="#\/work-board\?card=c1"/);
-    assert.match(html, /Add to Hosts pipeline/);
+    // [TEST-MOD #4847] M60 (C-2, spec 5): a card is made only graded, so the button opens the response's grading.
+    assert.match(html, /Grade and make a card/);
     const linked = h.detail({ data: { ...DATA, session: { ...DATA.session, crm_record_id: "r1" } } });
-    assert.doesNotMatch(linked, /Add to Hosts pipeline/);
+    assert.doesNotMatch(linked, /Grade and make a card/);
     assert.match(linked, /href="#\/outreach\?tab=hosts&amp;card=r1"/);
     const fields = h.M.sessionCardFields(DATA.session);
     assert.deepEqual(fields, { name: "Ada Okafor", source: "inbound", identifiers: [{ kind: "phone", value: "+2348012345678" }, { kind: "email", value: "ada@adaevents.ng" }], channel: "whatsapp", contact: "+2348012345678" });
-    assert.match(readSrc("components/forms/UnfinishedTab.jsx"), /await linkFormSessionRecord\(data\.session\.id, record\.id\)/);
+    // [TEST-MOD #4847] M60: admin_form_session_link_record is dropped; the session's response panel grades and makes the card.
+    assert.doesNotMatch(readSrc("components/forms/UnfinishedTab.jsx"), /linkFormSessionRecord/);
   });
 });
 
@@ -142,6 +144,7 @@ describe("#4238 U-A4 the route and the tab count", () => {
     const svc = readSrc("services/formsService.js");
     assert.match(svc, /rpc\("admin_form_sessions", \{ p_form_id: formId, p_status: status \}\)/);
     assert.match(svc, /rpc\("admin_form_session_get", \{ p_id: id \}\)/);
-    assert.match(svc, /rpc\("admin_form_session_link_record", \{ p_id: id, p_record_id: recordId \}\)/);
+    // [TEST-MOD #4847] M60: admin_form_session_link_record is dropped (the card is made graded from the response panel).
+    assert.doesNotMatch(svc, /admin_form_session_link_record/);
   });
 });

@@ -7,17 +7,21 @@ import { fetchPricingReport, type PricingReport } from '@/lib/growth-tools-submi
 import { PricingReportView } from '../PricingReportView'
 import { ReportLinkInvalid, ReportLoading } from '../../_template/ReportShell'
 import { ToolFollowOn } from '../../_template/ToolFollowOn'
+import { ReportAboutStep } from '../../_template/ReportAboutStep'
 
 type State =
   | { phase: 'loading' }
   | { phase: 'ready'; report: PricingReport; runId: string }
   | { phase: 'error' }
+  // #4847 M60 (G-3): the server holds the full report until "About your business" is saved.
+  | { phase: 'about' }
 
 export function PricingReportPageClient() {
   const params = useSearchParams()
   const id = params.get('id') ?? ''
   const token = params.get('t') ?? ''
   const [state, setState] = useState<State>({ phase: 'loading' })
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -27,14 +31,15 @@ export function PricingReportPageClient() {
     }
     fetchPricingReport(id, token).then((res) => {
       if (!alive) return
-      setState(res.ok ? { phase: 'ready', report: res.report, runId: id } : { phase: 'error' })
+      setState(res.ok ? { phase: 'ready', report: res.report, runId: id } : res.error === 'about_required' ? { phase: 'about' } : { phase: 'error' })
     })
     return () => {
       alive = false
     }
-  }, [id, token])
+  }, [id, token, reload])
 
   if (state.phase === 'loading') return <ReportLoading what="audit" />
+  if (state.phase === 'about') return <ReportAboutStep runId={id} token={token} onDone={() => { setState({ phase: 'loading' }); setReload((n) => n + 1) }} />
   if (state.phase === 'error') {
     return <ReportLinkInvalid tool="experiences" back="Back to the audit" body="Audit links are private and can expire. Run the audit again to get a fresh one emailed to you." />
   }

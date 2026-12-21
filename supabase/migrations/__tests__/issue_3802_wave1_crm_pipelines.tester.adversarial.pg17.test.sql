@@ -339,12 +339,12 @@ declare
   c_client constant text[] := array['crm_config','crm_records_list','crm_record_get','crm_duplicate_check',
     'crm_link_search','crm_record_create','crm_records_bulk_create','crm_record_update','crm_record_move_stage',
     'crm_record_undo_stage_move','crm_record_set_owners','crm_record_log','crm_record_delete','crm_record_restore',
-    'crm_home_summary','crm_team_summary','crm_target_set','crm_beta_leads_list','crm_beta_lead_to_host',
+    'crm_home_summary','crm_team_summary','crm_target_set', /* [TEST-MOD #4847] M60: the two beta functions retired */
     'crm_contact_check',
     -- #4571 W3
     'crm_record_set_people','crm_record_work','crm_calls_queue','crm_identifier_set_followers',
     -- #4571 W4: Needs linking and a person's link decisions
-    'crm_demo_suggestions','crm_demo_link','crm_demo_create_record','crm_demo_not_a_host','crm_demo_unlink',
+    'crm_demo_suggestions','crm_demo_link', /* [TEST-MOD #4847] M60: crm_demo_create_record retired */ 'crm_demo_not_a_host','crm_demo_unlink',
     'crm_demo_inbox','crm_demo_inbox_count',
     -- #4571 W6: archive and merge, the email log, the weekly numbers, the cadence
     'crm_records_archived_list','crm_record_archive','crm_record_unarchive','crm_record_merge','crm_record_unmerge',
@@ -417,15 +417,15 @@ begin
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname like 'crm\_%';
   -- [TEST-MOD #4847] M25 to M44 add a net 100 more (named in issue_3802_normal_form_followup N-1); M47 adds five.
-  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100, M47 five, M50 one; [TEST-MOD-APPROVED #4943] the CRM board paging eight)', v_n::text, '380');
+  perform pg_temp.x_eq('XA-1', 'number of crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] Spec 2/8 to 4/8 add 156, M25 to M44 a net 100, M47 five, M50 one; [TEST-MOD-APPROVED #4943] the CRM board paging eight; [TEST-MOD #4847] M60 retires five and adds two city-list helpers)', v_n::text, '377');
   select count(*) into v_n from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = any (c_client || c_later_readers) and p.prosecdef;
   -- [TEST-MOD #4847] P1 adds crm_record_move_stage's pipeline form beside the four-argument one (both owner rights).
-  perform pg_temp.x_eq('XA-1', 'client functions that run with owner rights (#4571 W3 adds four, W4 seven, W6 thirteen)', v_n::text, '46');
+  perform pg_temp.x_eq('XA-1', 'client functions that run with owner rights (#4571 W3 adds four, W4 seven, W6 thirteen; [TEST-MOD #4847] M60 retires the two beta functions and crm_demo_create_record)', v_n::text, '43');
 
   -- Every other function with owner rights in this migration is pinned too.
-  perform pg_temp.x_ok('XA-1', 'admin_beta_leads_list keeps a pinned search path',
-    (select coalesce(proconfig, '{}') @> array['search_path=public'] from pg_proc where oid = 'public.admin_beta_leads_list()'::regprocedure));
+  -- [TEST-MOD #4847] M60: admin_beta_leads_list is retired with the beta programme.
+  perform pg_temp.x_ok('XA-1', 'admin_beta_leads_list is retired', to_regprocedure('public.admin_beta_leads_list()') is null);
 
   for r in
     select c.oid, c.relname, c.relrowsecurity, c.relacl,
@@ -456,7 +456,9 @@ begin
         and tgname <> 'host_library_record_gone'
         -- [TEST-MOD-APPROVED #4943] the stored business line (crm_zz_4943_business_line) and the board change
         -- stamp's insert-only log (crm_4943_board_rev_*).
-        and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'), '0');
+        and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'
+        -- [TEST-MOD #4847] M60: the card-link rechecks (card_link_*) and the graded-card check (card_made_graded_check).
+        and tgname not like 'card\_link\_%' and tgname <> 'card_made_graded_check'), '0');
     perform pg_temp.x_ok('XA-1', r.relname || ': no client role holds anything',
       not exists (select 1 from unnest(array['anon','authenticated','authenticator']) ro,
                     unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) pv
@@ -1322,34 +1324,12 @@ do $t$
 declare
   v_who text;
 begin
-  foreach v_who in array array['growth','partner','consumer','invited','revoked','unconf','spoof','ghost','nosub','service'] loop
-    perform pg_temp.x_eq('XA-12', v_who || ' cannot read beta leads',
-      pg_temp.x_as(v_who, 'select count(*)::text from public.admin_beta_leads_list()'), 'ERR:42501:forbidden');
-    perform pg_temp.x_eq('XA-12', v_who || ' cannot read one column of beta leads',
-      pg_temp.x_as(v_who, 'select email from public.admin_beta_leads_list() limit 1'), 'ERR:42501:forbidden');
+  -- [TEST-MOD #4847] M60 retires the beta programme: the reader is gone for everyone, and the leads stay as history.
+  foreach v_who in array array['growth','partner','owner','admin','service'] loop
+    perform pg_temp.x_like('XA-12', v_who || ' finds no beta leads reader',
+      pg_temp.x_as(v_who, 'select count(*)::text from public.admin_beta_leads_list()'), 'ERR:42883:%');
   end loop;
-  perform pg_temp.x_like('XA-12', 'anon cannot call it',
-    pg_temp.x_as('anon', 'select count(*)::text from public.admin_beta_leads_list()'), 'ERR:42501:permission denied for function%');
-  foreach v_who in array array['owner','admin'] loop
-    perform pg_temp.x_eq('XA-12', v_who || ' still reads the lead, as the page expects',
-      pg_temp.x_as(v_who, $$select brand_name || '|' || contact_name || '|' || city || '|' || email || '|' || brand_type::text
-                              from public.admin_beta_leads_list() where id = '38021111-0000-4000-b500-000000000001'$$),
-      'Issue3802x Lead|Lead Person|Lagos|issue3802x-lead@test.local|{restaurant}');
-    perform pg_temp.x_eq('XA-12', v_who || ' gets every lead',
-      pg_temp.x_as(v_who, 'select count(*)::text from public.admin_beta_leads_list()'), (select count(*)::text from public.beta_access_leads));
-  end loop;
-  perform pg_temp.x_eq('XA-12', 'the answer has the same columns as before',
-    pg_get_function_result('public.admin_beta_leads_list()'::regprocedure),
-    'TABLE(id uuid, created_at timestamp with time zone, brand_type text[], brand_name text, contact_name text, city text, email text, source text, user_agent text, referer text)');
-  perform pg_temp.x_eq('XA-12', 'the same roles may call it as before',
-    (select array_to_string(array_agg(distinct g.rolname order by g.rolname), ',')
-       from pg_proc p, aclexplode(p.proacl) a join pg_roles g on g.oid = a.grantee
-      where p.oid = 'public.admin_beta_leads_list()'::regprocedure and a.grantee <> p.proowner), 'authenticated,service_role');
-  -- An admin whose access ends loses it at once.
-  update public.admin_users set status = 'revoked' where email = 'issue3802x-admin@test.local';
-  perform pg_temp.x_eq('XA-12', 'an admin revoked a moment ago cannot read beta leads',
-    pg_temp.x_as('admin', 'select count(*)::text from public.admin_beta_leads_list()'), 'ERR:42501:forbidden');
-  update public.admin_users set status = 'active' where email = 'issue3802x-admin@test.local';
+  perform pg_temp.x_ok('XA-12', 'the beta leads stay as history', to_regclass('public.beta_access_leads') is not null);
 end;
 $t$;
 

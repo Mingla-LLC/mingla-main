@@ -1,281 +1,31 @@
-// Issue #3872 / #4402 — Programs › Creators.
+// #4847 M60 (spec 6.3) — the Creator Programme inside the creator's panel on Work › Pipeline › Creators.
 //
-// Board: every creator by where they stand (Needs a person, Setting up,
-// Waiting on creator, Verified, Declined or suspended, All), with search, city
-// and missing-step filters. Read once from admin_creator_queue('all').
-//
-// Record (#4402, Seth approved a full page): #/program-creators?creatorId=<id>.
-// One read, admin_creator_detail. Review tab: the 9:16 showcase player beside
-// Setup steps, Social accounts (approve / reject one handle at a time through
-// admin_creator_handle_decide), Rates, About, Mingla Local and Person.
-// Conversation and History are their own tabs. The decision bar decides
-// through admin_creator_decide; Verify stays locked (aria-disabled, with the
-// reason) until all six steps pass, and the server refuses it too.
-// A {ok:false} answer is a failure and is shown, never toasted as a success.
+// It was the full-page record of Programs › Creators (#3872 / #4402, pages/ProgramCreatorsPage.jsx, now retired):
+// one read, admin_creator_detail. Tab Review: the 9:16 showcase player, Setup steps, Social accounts (approve /
+// reject / reopen / change the band, one handle at a time through admin_creator_handle_decide), Rates, About,
+// Mingla Local and Person. Conversation and History are their own tabs (History here is the Programme's review
+// events, separate from the card's own). The decision bar sits at the foot and decides through admin_creator_decide;
+// Verify stays locked until all six steps pass, and the server refuses it too. A {ok:false} answer is a failure and
+// is shown, never toasted as a success. services/creatorProgramsService.js is unchanged.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, Check, Clock, ExternalLink, Lock, RefreshCw, User, X as XIcon } from "lucide-react";
+import { useProgramLoad } from "../../hooks/useProgramLoad";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle, Check, Clock, ExternalLink, Film, Lock, RefreshCw, Search, User, X as XIcon,
-} from "lucide-react";
-import { useProgramLoad } from "../hooks/useProgramLoad";
-import { PageHeader } from "../components/ui/PageHeader";
-import { Tabs } from "../components/ui/Tabs";
-import { Badge } from "../components/ui/Badge";
-import { Button } from "../components/ui/Button";
-import { Textarea } from "../components/ui/Input";
-import { AlertCard, SectionCard } from "../components/ui/Card";
-import { Modal, ModalBody, ModalFooter } from "../components/ui/Modal";
-import { Skeleton } from "../components/ui/Skeleton";
-import { ProgramConversationPanel } from "../components/programs/ProgramConversationPanel";
-import { CreatorShowcasePlayer } from "../components/programs/CreatorShowcasePlayer";
-import { CreatorStepMeter } from "../components/programs/CreatorStepMeter";
-import { useToast } from "../context/ToastContext";
-import {
-  changeCreatorHandleBand, decideCreator, decideCreatorHandle, getCreatorDetail, listCreatorQueue,
-} from "../services/creatorProgramsService";
-import {
-  CREATOR_COLUMNS,
-  CREATOR_DECISIONS,
-  CREATOR_FILTERS,
-  FOLLOWER_BANDS,
-  HANDLE_REJECT_REASONS,
-  STEP_KEYS,
-  VERIFICATION_TONE,
-  askMoreSuggestions,
-  audienceCompare,
-  bandWord,
-  cardStepTones,
-  creatorCardThumb,
-  payoutNameReview,
-  checksProgress,
-  creatorCardLine,
-  creatorColumnFor,
-  creatorFlagGroups,
-  creatorStepRows,
-  decisionNoteError,
-  decisionsFor,
-  handleRejectNote,
-  handleState,
-  historyLine,
-  localSeatWord,
-  missingSteps,
-  money,
-  packageStatus,
-  platformWord,
-  profileUrl,
-  programErrorMessage,
-  shortDateTime,
-  stepWord,
-  verificationWord,
-  verifyLabel,
-  verifyLockedLine,
-  verifyResultMessage,
-} from "../lib/creatorPrograms";
+import { Tabs } from "../ui/Tabs";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { Textarea } from "../ui/Input";
+import { AlertCard, SectionCard } from "../ui/Card";
+import { Modal, ModalBody, ModalFooter } from "../ui/Modal";
+import { Skeleton } from "../ui/Skeleton";
+import { ProgramConversationPanel } from "./ProgramConversationPanel";
+import { CreatorShowcasePlayer } from "./CreatorShowcasePlayer";
+import { CreatorStepMeter } from "./CreatorStepMeter";
+import { useToast } from "../../context/ToastContext";
+import { changeCreatorHandleBand, decideCreator, decideCreatorHandle, getCreatorDetail } from "../../services/creatorProgramsService";
+import { CREATOR_DECISIONS, FOLLOWER_BANDS, HANDLE_REJECT_REASONS, VERIFICATION_TONE, askMoreSuggestions, audienceCompare, bandWord, creatorFlagGroups, creatorStepRows, decisionNoteError, decisionsFor, handleRejectNote, handleState, historyLine, localSeatWord, money, packageStatus, platformWord, profileUrl, programErrorMessage, shortDateTime, stepWord, verificationWord, verifyLabel, verifyLockedLine, verifyResultMessage } from "../../lib/creatorPrograms";
 
-const BASE_HASH = "#/program-creators";
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]";
-
-// ── Routing: the record is a full page under the same hash route ──────────
-
-function readCreatorHash() {
-  const params = new URLSearchParams(window.location.hash.split("?")[1] || "");
-  const tab = params.get("tab");
-  return {
-    creatorId: params.get("creatorId"),
-    tab: CREATOR_FILTERS.some((f) => f.id === tab) ? tab : "needs_person",
-  };
-}
-
-function creatorHash({ tab, creatorId }) {
-  const params = new URLSearchParams();
-  if (tab && tab !== "needs_person") params.set("tab", tab);
-  if (creatorId) params.set("creatorId", creatorId);
-  const query = params.toString();
-  return query ? `${BASE_HASH}?${query}` : BASE_HASH;
-}
-
-function useCreatorRoute() {
-  const [route, setRoute] = useState(readCreatorHash);
-  useEffect(() => {
-    const onHash = () => setRoute(readCreatorHash());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-  const go = useCallback((next) => {
-    const hash = creatorHash(next);
-    if (window.location.hash !== hash) window.location.hash = hash;
-    setRoute({ creatorId: next.creatorId ?? null, tab: next.tab ?? "needs_person" });
-  }, []);
-  return [route, go];
-}
-
-// ── Board ─────────────────────────────────────────────────────────────────
-
-function CreatorCard({ creator, onOpen }) {
-  const line = creatorCardLine(creator);
-  const progress = checksProgress(creator.checks);
-  const handle = creator.handle?.handle ? ` · @${creator.handle.handle}` : "";
-  const thumb = creatorCardThumb(creator);
-  const nameReview = payoutNameReview(creator);
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(creator)}
-      aria-label={`${creator.display_name || "Unnamed creator"}, ${verificationWord(creator.verification)}. ${line}`}
-      className={`flex w-full cursor-pointer gap-3 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-3 text-left shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--color-brand-300)] ${FOCUS}`}
-    >
-      {thumb ? (
-        <img src={thumb} alt="" loading="lazy" className="h-12 w-9 shrink-0 rounded-md bg-[var(--gray-200)] object-cover" />
-      ) : (
-        <span aria-hidden="true" title="No video yet" className="flex h-12 w-9 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md bg-[var(--gray-100)] text-[var(--color-text-tertiary)]">
-          <Film className="h-4 w-4" />
-          <span className="text-[8px] leading-none">No video</span>
-        </span>
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13.5px] font-semibold text-[var(--color-text-primary)]">{creator.display_name || "Unnamed creator"}</span>
-        <span className="block truncate text-xs text-[var(--color-text-tertiary)]">
-          {creator.city || "No home city"}{handle}{creator.updated_at ? ` · ${shortDateTime(creator.updated_at)}` : ""}
-        </span>
-        <span className="mt-1.5 flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">
-          <Badge variant={VERIFICATION_TONE[creator.verification] ?? "default"} dot>{verificationWord(creator.verification)}</Badge>
-          <span className="tabular-nums">{progress.text}</span>
-        </span>
-        <span className="mt-1 block truncate text-xs text-[var(--color-text-secondary)]">{line}</span>
-        {nameReview ? <span className="mt-1.5 block"><Badge variant="warning" dot>{nameReview.warning}</Badge></span> : null}
-        <span className="mt-2 block"><CreatorStepMeter tones={cardStepTones(creator)} /></span>
-      </span>
-    </button>
-  );
-}
-
-function CardSkeleton() {
-  return (
-    <div aria-hidden="true" className="flex gap-3 rounded-lg border border-[var(--gray-200)] bg-[var(--color-background-primary)] p-3">
-      <Skeleton width={36} height={48} />
-      <div className="flex-1 space-y-2"><Skeleton height={12} width="70%" /><Skeleton height={10} width="50%" /><Skeleton height={4} /></div>
-    </div>
-  );
-}
-
-function boardMatches(row, { query, city, missing }) {
-  if (query) {
-    const q = query.toLowerCase().replace(/^@/, "");
-    const name = String(row.display_name ?? "").toLowerCase();
-    const handle = String(row.handle?.handle ?? "").toLowerCase();
-    if (!name.includes(q) && !handle.includes(q)) return false;
-  }
-  if (city && row.city !== city) return false;
-  if (missing && !missingSteps(row.checks).includes(missing)) return false;
-  return true;
-}
-
-function CreatorBoard({ board, tab, onTab, onOpen }) {
-  const [query, setQuery] = useState("");
-  const [city, setCity] = useState("");
-  const [missing, setMissing] = useState("");
-  const rows = useMemo(() => board.data ?? [], [board.data]);
-  const loading = board.loading && !board.data;
-  const filters = { query: query.trim(), city, missing };
-  const anyFilter = Boolean(filters.query || city || missing);
-  const shown = rows.filter((row) => boardMatches(row, filters));
-  const counts = Object.fromEntries(CREATOR_COLUMNS.map((c) => [c.id, rows.filter((r) => creatorColumnFor(r.verification) === c.id).length]));
-  counts.all = rows.length;
-  const cities = [...new Set(rows.map((r) => r.city).filter(Boolean))].sort();
-  const columns = tab === "all" ? CREATOR_COLUMNS : CREATOR_COLUMNS.filter((c) => c.id === tab);
-  const tabs = CREATOR_FILTERS.map((t) => ({ ...t, label: `${t.label} · ${board.data ? counts[t.id] : "·"}` }));
-  const clear = () => { setQuery(""); setCity(""); setMissing(""); };
-  const noMatch = !loading && anyFilter && !columns.some((c) => shown.some((r) => creatorColumnFor(r.verification) === c.id));
-  const emptyNeeds = !loading && !anyFilter && tab === "needs_person" && counts.needs_person === 0 && !board.error;
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Creators"
-        description="Every creator in the program, by where they stand. Open one to watch their video, check their handle and decide."
-        actions={<Button variant="secondary" icon={RefreshCw} onClick={board.reload} loading={board.loading}>Refresh</Button>}
-        tabs={<Tabs tabs={tabs} activeTab={tab} onChange={onTab} />}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-[220px] flex-1 sm:max-w-xs">
-          <span className="sr-only">Search creators</span>
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-tertiary)]" aria-hidden="true" />
-          <input
-            className="h-10 w-full rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] pl-9 pr-3 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]"
-            placeholder="Search name or @handle"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-        <label>
-          <span className="sr-only">City</span>
-          <select className="h-10 rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)]" value={city} onChange={(e) => setCity(e.target.value)}>
-            <option value="">All cities</option>
-            {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </label>
-        <label>
-          <span className="sr-only">Missing step</span>
-          <select className="h-10 rounded-lg border border-[var(--gray-300)] bg-[var(--color-background-primary)] px-3 text-sm text-[var(--color-text-primary)]" value={missing} onChange={(e) => setMissing(e.target.value)}>
-            <option value="">Any step</option>
-            {STEP_KEYS.map((k) => <option key={k} value={k}>Missing: {stepWord(k)}</option>)}
-          </select>
-        </label>
-        {anyFilter ? <Button variant="ghost" size="sm" onClick={clear}>Clear filters</Button> : null}
-        <span className="ml-auto text-xs tabular-nums text-[var(--color-text-tertiary)]">
-          {loading ? "Loading creators…" : `${shown.length} of ${rows.length} creators`}
-        </span>
-      </div>
-
-      {board.error ? (
-        <AlertCard
-          variant="error"
-          title="Couldn't load creators"
-          action={<Button size="sm" variant="secondary" icon={RefreshCw} onClick={board.reload}>Try again</Button>}
-        >
-          {programErrorMessage(board.error, "The server didn't answer. Nothing you did was lost.")}
-        </AlertCard>
-      ) : null}
-
-      {emptyNeeds ? (
-        <SectionCard>
-          <p className="text-sm font-semibold text-[var(--color-text-primary)]">Nobody needs a person right now.</p>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Creators show up here when a handle check needs eyes or all six steps pass.</p>
-        </SectionCard>
-      ) : noMatch ? (
-        <SectionCard>
-          <p className="text-sm font-semibold text-[var(--color-text-primary)]">No creators match these filters.</p>
-          <Button className="mt-3" variant="secondary" size="sm" onClick={clear}>Clear filters</Button>
-        </SectionCard>
-      ) : (
-        <div
-          className={columns.length > 1 ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5" : "grid"}
-          aria-busy={board.loading}
-          style={board.error && board.data ? { opacity: 0.6 } : undefined}
-        >
-          {columns.map((column) => {
-            const items = shown.filter((r) => creatorColumnFor(r.verification) === column.id);
-            return (
-              <section key={column.id} className="min-w-0 rounded-xl bg-[var(--gray-50)] p-3" aria-label={column.label}>
-                <h2 className="flex items-center justify-between text-sm font-semibold text-[var(--color-text-primary)]">
-                  {column.label}
-                  <span className="text-xs font-medium text-[var(--color-text-tertiary)]">{loading ? "" : items.length}</span>
-                </h2>
-                <p className="mb-2 text-xs text-[var(--color-text-tertiary)]">{column.why}</p>
-                <div className={columns.length > 1 ? "space-y-2" : "grid gap-2 sm:grid-cols-2 xl:grid-cols-3"}>
-                  {loading ? [0, 1, 2].map((i) => <CardSkeleton key={i} />) : items.map((creator) => (
-                    <CreatorCard key={creator.creator_id} creator={creator} onOpen={onOpen} />
-                  ))}
-                  {!loading && !items.length ? <p className="px-1 py-2 text-xs text-[var(--color-text-tertiary)]">{anyFilter ? "No matches here." : "Nobody here."}</p> : null}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ── Record: dialogs ───────────────────────────────────────────────────────
 
@@ -823,7 +573,7 @@ function DecisionBar({ detail, onDecided }) {
   );
 }
 
-// ── Record page ───────────────────────────────────────────────────────────
+// ── The section ────────────────────────────────────────────────────────────
 
 const RECORD_TABS = [
   { id: "review", label: "Review" },
@@ -844,7 +594,7 @@ function RecordSkeleton() {
   );
 }
 
-function CreatorRecord({ creatorId, boardRow = null, onBack, onChanged }) {
+export function CreatorProgramSection({ creatorId, boardRow = null, onChanged = () => {} }) {
   const { addToast } = useToast();
   const fetchDetail = useCallback(() => getCreatorDetail(creatorId), [creatorId]);
   const record = useProgramLoad(fetchDetail);
@@ -857,28 +607,20 @@ function CreatorRecord({ creatorId, boardRow = null, onBack, onChanged }) {
 
   const refresh = useCallback(() => { record.reload(); onChanged(); }, [record, onChanged]);
 
-  const back = { label: "Creators", onClick: onBack };
-
   if (!detail && record.loading) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Creator" back={back} />
-        <RecordSkeleton />
-      </div>
-    );
+    return <section aria-label="Creator Programme" data-creator-program="loading"><RecordSkeleton /></section>;
   }
   if (!detail) {
     return (
-      <div className="space-y-6">
-        <PageHeader title="Creator" back={back} />
+      <section aria-label="Creator Programme" data-creator-program="error">
         <AlertCard
           variant="error"
-          title="Couldn't load this creator"
-          action={<div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" icon={RefreshCw} onClick={record.reload}>Try again</Button><Button size="sm" variant="ghost" onClick={onBack}>Back to creators</Button></div>}
+          title="Couldn't load this creator's Programme record"
+          action={<Button size="sm" variant="secondary" icon={RefreshCw} onClick={record.reload}>Try again</Button>}
         >
           {programErrorMessage(record.error, "The server didn't answer. Check your connection and try again.")}
         </AlertCard>
-      </div>
+      </section>
     );
   }
 
@@ -922,38 +664,35 @@ function CreatorRecord({ creatorId, boardRow = null, onBack, onChanged }) {
   };
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        back={back}
-        title={name}
-        meta={<Badge variant={VERIFICATION_TONE[detail.verification] ?? "default"} dot>{verificationWord(detail.verification)}</Badge>}
-        description={[
-          city || "No home city",
-          `${done} of 6 steps`,
-          detail.created_at ? `Creator since ${shortDateTime(detail.created_at)}` : null,
-          detail.updated_at ? `Updated ${shortDateTime(detail.updated_at)}` : null,
-        ].filter(Boolean).join(" · ")}
-        actions={(
-          <>
-            <a className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`} href={`#/people?view=record&userId=${encodeURIComponent(detail.creator_id)}`}>
-              <User className="h-3.5 w-3.5" aria-hidden="true" />Open person
-            </a>
-            {localShown ? (
-              <a className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`} href="#/program-locals">
-                Open Mingla Locals · {localSeatWord(detail.local)}
-              </a>
-            ) : null}
-            <span className="inline-flex h-8 items-center rounded-lg border border-[var(--gray-200)] px-3 text-xs text-[var(--color-text-secondary)]">
-              Gigs · {detail.gigs?.contracts_total ?? 0}
-            </span>
-          </>
-        )}
-        tabs={<Tabs tabs={RECORD_TABS} activeTab={tab} onChange={setTab} />}
-      />
+    <section aria-label="Creator Programme" data-creator-program={detail.verification} className="flex min-w-0 flex-col gap-4 rounded-xl border-[1.5px] border-[var(--a-rule)] p-3">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <h3 className="min-w-0 flex-1 break-words text-[15px] font-semibold text-[var(--color-text-primary)]">Creator Programme</h3>
+        <Badge variant={VERIFICATION_TONE[detail.verification] ?? "default"} dot>{verificationWord(detail.verification)}</Badge>
+      </div>
+      <p className="text-[12.5px] text-[var(--color-text-secondary)]">{[
+        city || "No home city",
+        `${done} of 6 steps`,
+        detail.created_at ? `Creator since ${shortDateTime(detail.created_at)}` : null,
+        detail.updated_at ? `Updated ${shortDateTime(detail.updated_at)}` : null,
+      ].filter(Boolean).join(" · ")}</p>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        <a className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`} href={`#/people?view=record&userId=${encodeURIComponent(detail.creator_id)}`}>
+          <User className="h-3.5 w-3.5" aria-hidden="true" />Open person
+        </a>
+        {localShown ? (
+          <a className={`inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--gray-300)] px-3 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`} href="#/program-locals">
+            Open Mingla Locals · {localSeatWord(detail.local)}
+          </a>
+        ) : null}
+        <span className="inline-flex h-8 items-center rounded-lg border border-[var(--gray-200)] px-3 text-xs text-[var(--color-text-secondary)]">
+          Gigs · {detail.gigs?.contracts_total ?? 0}
+        </span>
+      </div>
+      <Tabs tabs={RECORD_TABS} activeTab={tab} onChange={setTab} />
 
       {tab === "review" ? (
-        <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
-          <div className="lg:sticky lg:top-[76px] lg:self-start">
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="min-w-0">
             <SectionCard
               title="Showcase video"
               badge={detail.showcase?.[0] ? <Badge variant={detail.showcase[0].status === "ready" ? "success" : detail.showcase[0].status === "failed" ? "error" : "default"}>{detail.showcase[0].status === "ready" ? "Ready" : detail.showcase[0].status === "failed" ? "Failed" : "Processing"}</Badge> : null}
@@ -980,7 +719,7 @@ function CreatorRecord({ creatorId, boardRow = null, onBack, onChanged }) {
       ) : null}
 
       {tab === "conversation" ? (
-        <SectionCard title={`Conversation with ${name}`} subtitle="They reply from Chats in the app" className="max-w-[760px]">
+        <SectionCard title={`Conversation with ${name}`} subtitle="They reply from Chats in the app">
           <ProgramConversationPanel key={detail.creator_id} programKind="creator" targetUserId={detail.creator_id} recipientName={name} />
         </SectionCard>
       ) : null}
@@ -989,39 +728,12 @@ function CreatorRecord({ creatorId, boardRow = null, onBack, onChanged }) {
 
       {record.error ? <p role="alert" className="text-sm text-[var(--color-error-700)]"><AlertTriangle className="mr-1 inline h-4 w-4" aria-hidden="true" />{programErrorMessage(record.error, "Couldn't refresh this creator.")}</p> : null}
 
-      {tab !== "conversation" ? <DecisionBar key={`${detail.creator_id}-${detail.verification}`} detail={detail} onDecided={refresh} /> : null}
+      {tab !== "conversation" ? <div className="sticky bottom-0 z-[1] bg-[var(--a-panel)]"><DecisionBar key={`${detail.creator_id}-${detail.verification}`} detail={detail} onDecided={refresh} /></div> : null}
 
       {approving ? <ApproveHandleDialog handle={approving} onClose={() => setApproving(null)} onConfirm={approve} /> : null}
       {rejecting ? <RejectHandleDialog handle={rejecting} onClose={() => setRejecting(null)} onConfirm={reject} /> : null}
       {changingBand ? <ChangeAudienceDialog handle={changingBand} onClose={() => setChangingBand(null)} onConfirm={changeBand} /> : null}
-    </div>
+    </section>
   );
 }
 
-// ── Page ──────────────────────────────────────────────────────────────────
-
-export function ProgramCreatorsPage() {
-  const [route, go] = useCreatorRoute();
-  const fetchBoard = useCallback(() => listCreatorQueue("all"), []);
-  const board = useProgramLoad(fetchBoard);
-
-  if (route.creatorId) {
-    return (
-      <CreatorRecord
-        key={route.creatorId}
-        creatorId={route.creatorId}
-        boardRow={(board.data ?? []).find((r) => r.creator_id === route.creatorId) ?? null}
-        onBack={() => go({ tab: route.tab, creatorId: null })}
-        onChanged={board.reload}
-      />
-    );
-  }
-  return (
-    <CreatorBoard
-      board={board}
-      tab={route.tab}
-      onTab={(tab) => go({ tab, creatorId: null })}
-      onOpen={(creator) => go({ tab: route.tab, creatorId: creator.creator_id })}
-    />
-  );
-}

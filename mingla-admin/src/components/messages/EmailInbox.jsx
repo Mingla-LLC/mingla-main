@@ -16,6 +16,8 @@ import { CardPicker } from "./CardPicker";
 import { FILTER_ROW, FILTER_SEGMENT, filterChipClass, filterSegmentClass } from "./filterRowStyles";
 import { useToast } from "../../context/ToastContext";
 import { errorWords } from "../../lib/crmModel";
+import { ListNavProvider, ListNavStrip } from "../ui/ListNavStrip";
+import { usePublishList } from "../../lib/listNav";
 
 // The filter row stays on one line (filterRowStyles, shared with WhatsApp): "Needs linking" reads "Unlinked" on the chip,
 // with the full meaning for screen readers and the tooltip.
@@ -42,6 +44,13 @@ export function EmailInbox() {
   const on = Number(list.data?.mailboxes_on || 0);
   // The open thread follows the list: its newest email (open_id) stays fresh as replies arrive.
   const current = open ? items.find((t) => t.thread === open.thread) || open : null;
+  // #4847 M60 (spec 6.4): Previous / Next through the threads in the list's order, above the open thread.
+  usePublishList("email-inbox", { key: `${scope}|${filter}|${q.trim()}`, label: "Email", rows: items.map((t) => ({ kind: "thread", id: t.thread, label: t.name || t.subject || "" })) });
+  const strip = current ? (
+    <ListNavProvider listId="email-inbox" current={`thread:${current.thread}`} go={(row) => setOpen(items.find((t) => t.thread === row.id) || null)}>
+      <ListNavStrip />
+    </ListNavProvider>
+  ) : null;
   return (
     <div data-email-inbox="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       {back.data?.running && (
@@ -86,12 +95,16 @@ export function EmailInbox() {
                 ))}
           </div>
         </section>
-        {current?.open_id
-          ? <EmailThreadPanel inline key={current.thread} emailId={current.open_id} onClose={() => setOpen(null)}
-              onOpenSide={(kind, id) => ws.open({ kind, id })} />
-          : current ? <EmailThread key={current.thread} row={current} onBack={() => setOpen(null)}
-              onLinked={(row) => { setOpen(row); list.refetch({ quiet: true }); }} />
-          : <div className="hidden min-w-0 flex-1 items-center justify-center p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick a thread.</div>}
+        {current ? (
+          <div data-email-open="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {strip}
+            {current.open_id
+              ? <EmailThreadPanel inline key={current.thread} emailId={current.open_id} onClose={() => setOpen(null)}
+                  onOpenSide={(kind, id) => ws.open({ kind, id })} />
+              : <EmailThread key={current.thread} row={current} onBack={() => setOpen(null)}
+                  onLinked={(row) => { setOpen(row); list.refetch({ quiet: true }); }} />}
+          </div>
+        ) : <div className="hidden min-w-0 flex-1 items-center justify-center p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick a thread.</div>}
       </div>
     </div>
   );

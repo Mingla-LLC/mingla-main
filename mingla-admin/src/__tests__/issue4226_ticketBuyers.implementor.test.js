@@ -99,7 +99,9 @@ describe("#4226 People: the ticket-buyer tab", () => {
     }
     for (const column of ["PERSON_COLUMN", "SOURCE_COLUMN", "PLACE_COLUMN"]) assert.match(block, new RegExp(column));
     assert.match(page, /rowKey=\{\(row\) => row\.row_key\}/);
-    assert.match(page, /onRowClick=\{\(row\) => writeHash\(\{ tab: tab\.id, personKey: row\.person_key/);
+    // [TEST-MOD #4847] M60 (spec 6.4): the row opens through openPerson (marked viewed for Previous / Next), which writes the address.
+    assert.match(page, /onRowClick=\{\(row\) => openPerson\(row\.person_key\)\}/);
+    assert.match(page, /const openPerson = \(personKey\) => \{ if \(!personKey\) return; listNav\.viewed\("people", `person:\$\{personKey\}`\); writeHash\(\{ tab: tab\.id, personKey, filter \}\); \};/);
     const drawer = read("components/people/PersonDrawer.jsx");
     assert.match(drawer, /getPersonJourney\(personKey\)/, "the panel reads people with no account by person key");
   });

@@ -83,7 +83,8 @@ describe("#4847 S4 Flows: addresses and redirects", () => {
     assert.ok(other.includes(`panels=host%3A${ID}%2Cresponse%3A${ID}`), other);
   });
   it("F-2 demos=1 opens Demos to link; a bad id and other addresses are left alone", () => {
-    assert.equal(workLinkRedirectHash("#/work-board?view=pipeline&tab=hosts&demos=1"), "#/work-board?view=pipeline&tab=hosts&filter=needs_linking");
+    // [TEST-MOD #4847] M60: Demos to link lives on Flows › Responses (the Leads list and its Needs linking filter are retired).
+    assert.equal(workLinkRedirectHash("#/work-board?view=pipeline&tab=hosts&demos=1"), "#/flows?tab=responses&source=book_call&focus=demos-to-link");
     assert.equal(workLinkRedirectHash("#/work-board?view=pipeline&tab=hosts&response=not-a-uuid"), null);
     assert.equal(workLinkRedirectHash("#/work-board?view=pipeline&tab=hosts"), null);
     assert.equal(workLinkRedirectHash(`#/forms?response=${ID}`), null);
@@ -228,10 +229,12 @@ describe("#4847 S4 Flows: server checks in words, Responses, History, Next up", 
     assert.deepEqual(describeProblems(null, {}), []);
   });
   it("F-6 Responses filters: status, flow, grade, entry point and dates; bad values fall back", () => {
+    // [TEST-MOD #4847] M60: the old No card chip reads Needs grading; Source (a flow id or a door key) replaces Flow, and a
+    // value that is neither falls back to all sources.
     const f = responseFiltersFromParams("status=no_card&flow=abc&grade=A&entry=ad&from=2026-12-01");
-    assert.deepEqual(responsesQuery(f), { status: "no_card", form_id: "abc", grade: "A", entry_point: "ad", from: "2026-12-01" });
+    assert.deepEqual(responsesQuery(f), { status: "needs_grading", grade: "A", entry_point: "ad", from: "2026-12-01" });
     assert.deepEqual(responsesQuery(responseFiltersFromParams("status=zzz&grade=Q")), {});
-    assert.deepEqual(responsesParams(f), { status: "no_card", flow: "abc", grade: "A", entry: "ad", from: "2026-12-01" });
+    assert.deepEqual(responsesParams(f), { status: "needs_grading", grade: "A", entry: "ad", from: "2026-12-01" });
   });
   it("F-6 compare says what changed between a version and the draft", () => {
     const a = startDefinition("lead_form");

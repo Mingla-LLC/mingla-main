@@ -10,6 +10,8 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Drawer } from "../components/ui/Drawer";
+import { ListNavProvider } from "../components/ui/ListNavStrip";
+import { lastViewedProps, listNav, rowKey, useLastViewed, usePublishList } from "../lib/listNav";
 import { SearchInput } from "../components/ui/SearchInput";
 import { Textarea } from "../components/ui/Input";
 import { useToast } from "../context/ToastContext";
@@ -198,6 +200,10 @@ function PostCheckDrawer({ post, onClose, onDecided }) {
 function PostChecksQueue({ queue }) {
   const [selected, setSelected] = useState(null);
   const rows = useMemo(() => sortPostChecks(queue.data?.post_checks), [queue.data]);
+  // #4847 M60 (spec 6.4): Previous / Next through the posts to check, in the queue's order.
+  usePublishList("post-checks", { key: "post-checks", label: "Posts to check", rows: rows.map((r) => ({ kind: "post", id: r.post_id, label: r.gig_title || "" })) });
+  const lastPost = useLastViewed("post-checks");
+  const openPost = (r) => { if (!r) return; listNav.viewed("post-checks", rowKey({ kind: "post", id: r.post_id })); setSelected(r); };
   const missing = isMissingFunction(queue.error);
   const error = queue.error && !missing ? programErrorMessage(queue.error, "Couldn't load posts to check. Try again.") : "";
   if (missing) {
@@ -223,7 +229,7 @@ function PostChecksQueue({ queue }) {
             {rows.map((row) => {
               const url = safePostUrl(row.url);
               return (
-                <tr key={row.post_id} className="border-t border-[var(--gray-200)] align-top hover:bg-[var(--gray-50)]">
+                <tr key={row.post_id} className="border-t border-[var(--gray-200)] align-top hover:bg-[var(--gray-50)]" {...lastViewedProps(lastPost, { kind: "post", id: row.post_id })}>
                   <td className="px-4 py-3">
                     <p className="font-medium text-[var(--color-text-primary)]">{postPlatformWord(row.platform)}</p>
                     {url ? <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs text-[var(--color-brand-700)] underline">Open post</a> : <span className="text-xs text-[var(--color-text-tertiary)]">No link</span>}
@@ -241,7 +247,7 @@ function PostChecksQueue({ queue }) {
                     {postWaitingOverDay(row) ? <Badge variant="warning" dot>Waiting over a day</Badge> : null}
                     <p className="tabular-nums text-[var(--color-text-secondary)]">{postWaitingWord(row)}</p>
                   </td>
-                  <td className="px-4 py-3"><Button size="sm" variant="secondary" onClick={() => setSelected(row)}>Review</Button></td>
+                  <td className="px-4 py-3"><Button size="sm" variant="secondary" onClick={() => openPost(row)}>Review</Button></td>
                 </tr>
               );
             })}
@@ -251,7 +257,10 @@ function PostChecksQueue({ queue }) {
           </tbody>
         </table>
       </div>
-      <PostCheckDrawer key={selected?.post_id ?? "none"} post={selected} onClose={() => setSelected(null)} onDecided={() => { setSelected(null); queue.reload(); }} />
+      <ListNavProvider listId="post-checks" current={selected ? `post:${selected.post_id}` : ""} go={(row) => openPost(rows.find((r) => r.post_id === row.id))}>
+        <PostCheckDrawer key={selected?.post_id ?? "none"} post={selected} onClose={() => setSelected(null)}
+          onDecided={() => { if (selected) listNav.markDone("post-checks", `post:${selected.post_id}`); setSelected(null); queue.reload(); }} />
+      </ListNavProvider>
     </div>
   );
 }
@@ -275,6 +284,10 @@ function GigsList() {
     const q = search.trim().toLowerCase();
     return rows.filter((row) => filter.match(row.state) && (!q || [row.gig_title, row.creator_display_name, row.brand_name, row.city].some((v) => String(v ?? "").toLowerCase().includes(q))));
   }, [rows, search, stateFilter]);
+  // #4847 M60 (spec 6.4): Previous / Next through the gigs shown, in the list's order (the filter and search are its key).
+  usePublishList("gigs", { key: `${stateFilter}|${search.trim().toLowerCase()}`, label: "Gigs", rows: shown.map((r) => ({ kind: "gig", id: r.contract_id, label: r.gig_title || "" })) });
+  const lastGig = useLastViewed("gigs");
+  const openGig = (r) => { if (!r) return; listNav.viewed("gigs", rowKey({ kind: "gig", id: r.contract_id })); setSelected(r); };
 
   if (missing) {
     return (
@@ -328,9 +341,9 @@ function GigsList() {
           </thead>
           <tbody>
             {shown.map((row) => (
-              <tr key={row.contract_id} className="border-t border-[var(--gray-200)] hover:bg-[var(--gray-50)]">
+              <tr key={row.contract_id} className="border-t border-[var(--gray-200)] hover:bg-[var(--gray-50)]" {...lastViewedProps(lastGig, { kind: "gig", id: row.contract_id })}>
                 <td className="px-4 py-3">
-                  <button type="button" onClick={() => setSelected(row)} className="cursor-pointer text-left font-medium text-[var(--color-text-primary)] hover:underline">
+                  <button type="button" onClick={() => openGig(row)} className="cursor-pointer text-left font-medium text-[var(--color-text-primary)] hover:underline">
                     {row.gig_title ?? "Untitled gig"}
                   </button>
                   <p className="text-xs text-[var(--color-text-tertiary)]">{[row.brand_name, row.city].filter(Boolean).join(" · ")}</p>
@@ -349,7 +362,9 @@ function GigsList() {
           </tbody>
         </table>
       </div>
-      <GigDrawer key={selected?.contract_id ?? "none"} gig={selected} onClose={() => setSelected(null)} />
+      <ListNavProvider listId="gigs" current={selected ? `gig:${selected.contract_id}` : ""} go={(row) => openGig(shown.find((r) => r.contract_id === row.id))}>
+        <GigDrawer key={selected?.contract_id ?? "none"} gig={selected} onClose={() => setSelected(null)} />
+      </ListNavProvider>
       </>}
     </div>
   );

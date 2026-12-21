@@ -2,7 +2,8 @@
 // (the same email or phone, the same Mingla account, or a similar name), Hosts and Creators. Each pair opens
 // either card beside, merges (pick the card to keep; Undo from the kept card for 7 days), or is marked "Not a
 // duplicate" with a reason (Undo on the toast). Two hosts on one brand are not a duplicate (a brand has a team).
-import { useState } from "react";
+import { listNav, openListRow } from "../../lib/listNav";
+import { useEffect, useState } from "react";
 import { useOpsPoll } from "../../hooks/useOpsWork";
 import { useWorkspacePanels } from "../../hooks/useWorkspacePanels";
 import { useCrmConfig } from "../../hooks/useCrmConfig";
@@ -56,6 +57,12 @@ export function DuplicatesView({ onChanged = null }) {
   const stageOf = (p) => (s) => cfg.config?.pipelines?.[p]?.stages?.find((x) => x.id === s)?.label || s || "";
   const all = PIPES.every(([p]) => reads[p].data) ? PIPES.reduce((n, [p]) => n + Number(reads[p].data.total || 0), 0) : null;
 
+  // #4847 M60: both cards of every pair, in order, for the shared Previous / Next strip.
+  useEffect(() => {
+    const rows = PIPES.flatMap(([p]) => (Array.isArray(reads[p]?.data?.pairs) ? reads[p].data.pairs : [])
+      .flatMap((pair) => [pair.a.id, pair.b.id].map((id) => ({ kind: p === "creators" ? "creator" : "host", id }))));
+    listNav.publish("dupes", { key: "dupes", rows, label: "Duplicates" });
+  }, [PIPES.map(([p]) => reads[p]?.data).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div data-duplicates-view="" className="flex min-w-0 flex-col gap-4">
       <p className="text-[13px] text-[var(--a-text2)]">Cards that may be the same host or creator: the same email or phone, the same Mingla account, or a similar name. Two hosts on one brand are not listed; a brand can have several hosts on its team.</p>
@@ -70,7 +77,7 @@ export function DuplicatesView({ onChanged = null }) {
               : q.error && !q.data ? <div className="p-3"><ScreenError title={`${words} didn’t load.`} error={q.error} onRetry={() => q.refetch()} /></div>
               : pairs.map((pair) => (
                 <PairRow key={`${pair.a.id}:${pair.b.id}`} pipeline={p} pair={pair} stage={stageOf(p)}
-                  onOpen={(id) => ws.open({ kind: p === "creators" ? "creator" : "host", id })}
+                  onOpen={(id) => openListRow("dupes", { kind: p === "creators" ? "creator" : "host", id }, ws.open)}
                   onCompare={() => { const kind = p === "creators" ? "creator" : "host"; ws.closeAll(); ws.open({ kind, id: pair.a.id }); ws.open({ kind, id: pair.b.id }); }}
                   onMerge={() => setMerge({ pipeline: p, pair })}
                   onDismiss={() => setDismiss({ pipeline: p, pair })} />

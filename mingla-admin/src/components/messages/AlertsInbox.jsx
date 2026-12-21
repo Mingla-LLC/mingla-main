@@ -19,6 +19,8 @@ import { NOTIFICATION_FILTERS, notificationGroups, rowTarget } from "../../lib/m
 import { opsErrorWords, requestKey } from "../../lib/opsModel";
 import { timeAgo } from "../../lib/formatters";
 import { markRead } from "./markRead";
+import { ListNavProvider, ListNavStrip } from "../ui/ListNavStrip";
+import { listNav, nextAfterGone, usePublishList } from "../../lib/listNav";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--a-acc)] focus-visible:ring-offset-1";
 const BTN = `inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg border-[1.5px] border-[var(--a-rule)] px-3 text-[13px] font-semibold text-[var(--a-ink)] hover:bg-[var(--a-well)] disabled:opacity-50 ${FOCUS}`;
@@ -147,6 +149,8 @@ export function AlertsInbox({ messages, onOpenChat, onOpenInbox }) {
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
   const selected = rows.find((r) => r.key === openKey) || null;
   const unreadShown = rows.some((r) => r.isNew);
+  // #4847 M60 (spec 6.4): Previous / Next through the alerts in the list's order; after Done, the one below opens.
+  usePublishList("alerts", { key: filter, label: "Alerts", rows: rows.map((r) => ({ kind: "alert", id: r.key, label: r.title || "" })) });
   const markAll = async () => {
     setMarking(true);
     try {
@@ -188,8 +192,17 @@ export function AlertsInbox({ messages, onOpenChat, onOpenInbox }) {
         </div>
       </div>
       {selected ? (
-        <AlertPane key={selected.key} row={selected} onBack={() => setOpenKey("")} onOpenChat={onOpenChat} onOpenInbox={onOpenInbox}
-          onDone={(r) => { setHidden((h) => new Set([...h, ...[r, ...r.more].map((x) => x.key)])); setOpenKey(""); }} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <ListNavProvider listId="alerts" current={`alert:${selected.key}`} go={(row) => setOpenKey(row.id)}><ListNavStrip /></ListNavProvider>
+          <AlertPane key={selected.key} row={selected} onBack={() => setOpenKey("")} onOpenChat={onOpenChat} onOpenInbox={onOpenInbox}
+            onDone={(r) => {
+              const key = `alert:${r.key}`;
+              const after = nextAfterGone(listNav.list("alerts").rows, key);
+              listNav.markDone("alerts", key);
+              setHidden((h) => new Set([...h, ...[r, ...r.more].map((x) => x.key)]));
+              setOpenKey(after ? after.id : "");
+            }} />
+        </div>
       ) : (
         <div className="hidden min-w-0 flex-1 items-center justify-center bg-[var(--a-bg)] p-6 text-[14px] text-[var(--a-text2)] min-[900px]:flex">Pick an alert.</div>
       )}

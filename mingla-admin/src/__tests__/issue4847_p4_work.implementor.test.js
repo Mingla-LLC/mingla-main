@@ -35,7 +35,8 @@ describe("#4847 SC-2 the menu and the old links", () => {
     assert.equal(redirectHash("#/outreach"), "#/work-board?view=pipeline&tab=hosts");
     assert.equal(redirectHash("#/program-creators"), "#/work-board?view=pipeline&tab=creators");
     assert.equal(redirectHash("#/program-locals"), "#/work-board?view=pipeline&tab=locals");
-    assert.equal(redirectHash("#/inbound"), "#/work-board?view=pipeline&filter=needs_linking&tab=hosts");
+    // [TEST-MOD #4847] M60 (D-2): the Leads list is retired; its address opens Flows › Responses.
+    assert.equal(redirectHash("#/inbound"), "#/flows?tab=responses");
     const card = id(1);
     assert.equal(parsePanels(redirectHash(`#/hosts?card=${card}`).split("?")[1])[0].id, card, "an old card link opens it as a panel");
   });

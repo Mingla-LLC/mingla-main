@@ -41,6 +41,9 @@ export function EntityListView({
   filterVariant = "dropdown",
   pageSize = 25,
   onRowClick,
+  // #4847 M60 (spec 6.4): the rows on screen, in their order, each time they change (a page publishes them for
+  // Previous / Next in its drawer).
+  onRowsChange,
   csv,
   emptyMessage = "No results found",
   emptyIcon,
@@ -58,6 +61,7 @@ export function EntityListView({
   const [page, setPage] = useState(0);
 
   const [rows, setRows] = useState([]);
+  useEffect(() => { onRowsChange?.(rows); }, [rows, onRowsChange]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);

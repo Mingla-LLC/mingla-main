@@ -2,14 +2,13 @@
 // the tracking log (each step's % of the previous one, bars ≥ 3%), the KPIs,
 // and By campaign with spend from the Ads engine or "—" when unmatched. Real
 // zeros show as 0; "Illustrative" never appears. Submissions for this form is
-// the Leads list with the form filter (A1.8).
+// #4847 M60: Flows › Responses with this form as the Source (the Leads list is retired).
 import { useCallback, useState } from "react";
 import { Coins, ExternalLink, PhoneCall, Receipt, Users } from "lucide-react";
 import { StatCard } from "../ui/Card";
 import { LoadError } from "../ui/LoadError";
 import { Skeleton } from "../ui/Skeleton";
 import { useServerRead } from "../../hooks/useServerRead";
-import { LeadsList } from "../leads/LeadsList";
 import { LABEL_NAME, RESULTS_FOOTNOTE, RESULT_RANGES, SPEND_UNMATCHED, funnelSteps, money, perUnit, rangeBounds } from "../../lib/formsModel";
 import { formResults, formsErrorWords } from "../../services/formsService";
 import { Panel, Seg } from "./formsUi";
@@ -19,7 +18,6 @@ export function ResultsTab({ form, def = null }) {
   const [range, setRange] = useState("30d");
   const load = useCallback(() => { const b = rangeBounds(range); return formResults(form.id, b.from, b.to); }, [form.id, range]);
   const { status, data, error, retry } = useServerRead(load);
-  const fixed = { form_id: form.id };
   const steps = data ? funnelSteps(data) : [];
   const spend = data?.spend;
   const sent = data?.funnel?.sent ?? 0;
@@ -29,7 +27,7 @@ export function ResultsTab({ form, def = null }) {
       <div className="flex flex-wrap items-center gap-2">
         <Seg label="Period" value={range} onChange={setRange} options={RESULT_RANGES.map((r) => ({ id: r.id, label: r.label }))} />
         <span className="flex-1" />
-        <a href={`#/inbound?form=${form.id}`} className="inline-flex items-center gap-1 text-sm font-medium text-[var(--a-chip-ink)] hover:underline">Open in Leads <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
+        <a href={`#/flows?tab=responses&source=${encodeURIComponent(form.id)}`} className="inline-flex items-center gap-1 text-sm font-medium text-[var(--a-chip-ink)] hover:underline">Open in Responses <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></a>
       </div>
       {status === "loading" ? <Skeleton height={300} rounded="16px" /> : status === "error" ? <LoadError message={formsErrorWords(error)} onRetry={retry} /> : (
         <>
@@ -80,7 +78,10 @@ export function ResultsTab({ form, def = null }) {
         </>
       )}
       <Panel title="Submissions">
-        <LeadsList search="" onSearch={() => {}} fixed={fixed} forms={[{ id: form.id, name: form.name }]} />
+        <a data-results-responses="" href={`#/flows?tab=responses&source=${encodeURIComponent(form.id)}`}
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--color-text-primary)] underline-offset-2 hover:underline">
+          <ExternalLink aria-hidden="true" className="h-4 w-4" /> See this form&apos;s responses in Flows › Responses
+        </a>
       </Panel>
     </div>
   );
