@@ -32,6 +32,8 @@
 --      the status). The function refuses a file still unreadable on its fifth
 --      try or after an hour, so rows with no stored object cannot hold the
 --      queue and newer files are always reached (Rework 1, P2-2).
+--   7. The job is registered in public.ops_cron_registry (#4943 B1: class B
+--      wake-up kick, no money), so issue_4943_cron_registry_drift() stays empty.
 --
 -- Read-only probe (run against the target before apply; aggregates only):
 --
@@ -50,7 +52,8 @@
 -- Rollback (a new forward migration): restore the 13-argument RPC body from
 -- 20290125004931, the storage read and shape bodies from 20280721004456, drop
 -- messages_file_checked_for_others, the two triggers, the claim function, the
--- three columns and the cron job, and restore the bucket list of 20271230034114.
+-- three columns and the cron job and its ops_cron_registry row, and restore the
+-- bucket list of 20271230034114.
 
 -- ── 1. The document list and the bucket ─────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.issue_4969_is_chat_document_mime(p_mime text)
@@ -783,3 +786,10 @@ BEGIN
   $job$);
 END
 $cron$;
+
+-- ── 7. Register the job in the #4943 cron registry ──────────────────────────
+INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status)
+VALUES ('chat-file-verify-retry', '*/2 * * * *', true, 'B', false, '20290310014969_issue_4969_chat_files.sql', 'live')
+ON CONFLICT (jobname) DO UPDATE
+  SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
+      money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;

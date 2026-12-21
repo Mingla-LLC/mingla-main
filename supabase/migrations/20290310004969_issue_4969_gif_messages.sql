@@ -7,7 +7,7 @@
 --      versions that do not know the type show the word "GIF", never a blank).
 --      I-4969-GIF-BY-REFERENCE (with the business source test).
 --   2. The brand Guest chat send RPC accepts 'gif' in M2
---      (20290308014969_issue_4969_chat_files.sql), which recreates it once for
+--      (20290310014969_issue_4969_chat_files.sql), which recreates it once for
 --      both GIFs and files.
 --
 --   3. Unsend keeps no reference.
