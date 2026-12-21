@@ -28,7 +28,7 @@ import { PeopleConsolePage } from "./PeopleConsolePage";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { isFullAdmin, isOwner } from "../lib/access";
-import { exportPeople, getPeoplePage, requestPeopleRefresh } from "../services/peopleService";
+import { exportPeople, getPeoplePage, refreshPeopleRows, requestPeopleRefresh } from "../services/peopleService";
 import { listAudiences, saveAudience, savePlayGroup } from "../services/audienceService";
 import { exportCsv } from "../lib/exportCsv";
 import { personDisplayName } from "../lib/peopleSegments";
@@ -361,10 +361,9 @@ export function PeoplePage() {
   const askRefresh = async () => {
     setRefreshing(true);
     try {
-      const result = await requestPeopleRefresh();
-      addToast(result?.refreshed
-        ? { variant: "success", title: "People is up to date" }
-        : { variant: "info", title: "Another refresh is running", description: "The list updates by itself within a minute." });
+      // Only asks: the minutely job refreshes everyone, and the page looks again until the rows are fresh.
+      await requestPeopleRefresh();
+      addToast({ variant: "info", title: "Refreshing People", description: "The list updates by itself within a minute." });
       setVersion((v) => v + 1);
     } catch (e) {
       addToast({ variant: "error", title: "Couldn't ask for fresh people", description: e?.message || "Try again." });
@@ -575,9 +574,12 @@ export function PeoplePage() {
           personKey={route.personKey}
           onClose={() => go({ filter, personKey: null })}
           onChanged={async () => {
-            // A write in the panel shows at once: refresh the People rows, then reload the list.
+            // A write in the panel shows at once: rebuild this person's row only, then reload the list.
             try {
-              await requestPeopleRefresh();
+              const result = await refreshPeopleRows([route.personKey]);
+              if (result?.refreshed === false) {
+                addToast({ variant: "info", title: "Saved. The list catches up within a minute." });
+              }
             } catch (e) {
               addToast({ variant: "warning", title: "Saved. The list catches up within a minute.", description: e?.message || undefined });
             }

@@ -7,6 +7,10 @@
 //   O-3  Export is the Owner's alone on every Admin page: EntityListView, People, the Explorer report and the email and
 //        text "Export counts" show it only to the Owner; the People export reads an Owner-only RPC.
 //   O-4  The JS filter keys equal the server's (admin_people_filter_check in 20290312104847).
+//   O-5  A view saved from People opens and saves unchanged in Email's play sheet (arrays kept), and the sheet counts
+//        exactly what it saves, so the count is People's (the server side is P-05b / P-12 in the pg17 suite).
+//   O-6  No request rebuilds everyone: Refresh only asks (the page looks again until fresh); the person panel
+//        rebuilds that one person; the list finish rebuilds only the list's people.
 //
 // Run: node --test src/__tests__/issue4847_people_one_screen.implementor.test.js (from mingla-admin). Hermetic.
 import { describe, it } from "node:test";
@@ -39,6 +43,7 @@ import {
 import { isOwner } from "../lib/access.js";
 import { actionsFor } from "../components/email/campaigns/campaignModel.js";
 import { appStatusLabel } from "../lib/peopleSegments.js";
+import { audienceValueLabel, chipFor, cleanAudienceFilter, definitionFromSheet, sheetChipsFrom } from "../lib/audienceModel.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.resolve(SRC, "../..");
@@ -108,8 +113,8 @@ describe("O-2 one screen, one call, leads", () => {
     assert.match(svc, /rpc\("admin_people_page", \{/);
     assert.match(svc, /rpc\("admin_people_export", \{/);
   });
-  it("a write in the panel refreshes People before the panel reads again", () => {
-    assert.match(page, /onChanged=\{async \(\) => \{[\s\S]*?await requestPeopleRefresh\(\);[\s\S]*?setVersion/);
+  it("a write in the panel rebuilds that one person's row before the panel reads again", () => {
+    assert.match(page, /onChanged=\{async \(\) => \{[\s\S]*?await refreshPeopleRows\(\[route\.personKey\]\);[\s\S]*?setVersion/);
     assert.match(read("components/people/PersonDrawer.jsx"), /await onChanged\?\.\(\);\s*await load\(\);/);
   });
   it("leads read Lead, no app everywhere", () => {
@@ -175,5 +180,55 @@ describe("O-4 the keys match the server", () => {
     assert.deepEqual([...PEOPLE_FILTER_KEYS].sort(), [...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort());
     const multi = sql.match(/v_multi constant text\[\] := ARRAY\[([^\]]*)\]/);
     assert.deepEqual([...MULTI_KEYS].sort(), [...multi[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort());
+  });
+});
+
+describe("O-5 a view saved from People opens and saves unchanged in Email's play sheet", () => {
+  const saved = { who: ["lead", "buyer"], via: ["upload", "form"], emails_ok: ["no"], card: ["hosts:contacted"], country: "NG" };
+  // What People's "Save view" stores (PeoplePage: rules: [cleanFilter(filter)]).
+  const item = { kind: "play", name: "Leads to warm up", definition: { v: 1, lists: [], exclude_lists: [], rules: [cleanFilter(saved)] } };
+  it("Email's cleaning keeps every multi-value array exactly as the server check accepts it", () => {
+    assert.deepEqual(cleanAudienceFilter(saved), saved);
+    assert.deepEqual(cleanAudienceFilter({ who: ["lead", " lead ", ""], signed_up: "no", track: "all" }), { who: ["lead"], signed_up: "no" });
+    for (const value of Object.values(cleanAudienceFilter(saved))) {
+      assert.ok(typeof value === "string" || (Array.isArray(value) && value.every((v) => typeof v === "string")), "a string or a list of strings");
+    }
+  });
+  it("opening the play and saving it again sends the same definition, and the count reads that same definition", () => {
+    const chips = sheetChipsFrom(item);
+    assert.deepEqual(chips.find((c) => c.key === "who").value, ["lead", "buyer"]);
+    const again = definitionFromSheet({ chips, lists: item.definition.lists, excludeLists: item.definition.exclude_lists });
+    assert.deepEqual(again, item.definition, "saved unchanged");
+    // The sheet's live count asks for { definition } built the same way (PlaySheet: definitionFromSheet -> audience_counts).
+    const sheet = read("components/email/PlaySheet.jsx");
+    assert.match(sheet, /const definition = useMemo\(\(\) => definitionFromSheet\(\{ chips, lists, excludeLists \}\)/);
+    assert.match(sheet, /action: "audience_counts", draft: \{ definition, goal: goalFilter \}/);
+    assert.match(sheet, /\n\s+definition,\n/, "the save payload carries the same definition");
+  });
+  it("a multi-value chip reads in plain words", () => {
+    assert.equal(audienceValueLabel("who", ["lead", "buyer"]), "Lead, no app, Ticket buyer");
+    assert.deepEqual(chipFor("via", ["upload", "form"]), { key: "via", field: "Came in via", value: "Upload, Website form" });
+  });
+});
+
+describe("O-6 no request rebuilds everyone", () => {
+  const page = read("pages/PeoplePage.jsx");
+  const svc = read("services/peopleService.js");
+  const sql = fs.readFileSync(path.join(REPO, "supabase/migrations/20290312104847_issue_4847_people_one_screen.sql"), "utf8");
+  const body = (name) => {
+    const at = sql.lastIndexOf(`CREATE OR REPLACE FUNCTION public.${name}(`);
+    return sql.slice(at, sql.indexOf("\n$", at + 1) + 1);
+  };
+  it("Refresh only asks, says it updates within a minute, and the page looks again until fresh", () => {
+    assert.match(page, /await requestPeopleRefresh\(\);\s*addToast\(\{ variant: "info", title: "Refreshing People", description: "The list updates by itself within a minute\." \}\)/);
+    assert.match(page, /if \(!refreshRequested\) return undefined;[\s\S]*?setInterval\(/);
+    assert.match(svc, /rpc\("admin_people_cache_request"\)/);
+    assert.match(svc, /rpc\("admin_people_cache_refresh_keys", \{ p_keys: list \}\)/);
+  });
+  it("the request paths call the targeted refresh, never the full one", () => {
+    assert.doesNotMatch(body("admin_people_cache_request"), /admin_people_cache_refresh(_keys)?\(/);
+    assert.match(body("admin_audience_list_finish"), /admin_people_cache_refresh_keys\(/);
+    assert.doesNotMatch(body("admin_audience_list_finish"), /admin_people_cache_refresh\(\)/);
+    assert.match(body("admin_audience_resolve"), /FROM public\.admin_people_full_live\(/, "a send reads live rows");
   });
 });

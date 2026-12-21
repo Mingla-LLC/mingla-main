@@ -31,6 +31,12 @@
 --      admin_people_journey_rows() (one owner of "the People rows", read by People, Email audiences and the person
 --      panel) now reads the cache. A transaction that has already written something (it may have just changed a
 --      person: a list build, a test fixture) reads the live rows instead, so it always sees its own writes.
+--      No Admin request rebuilds everyone (Admin requests are cut at 3 s): the live functions take a scope (account
+--      ids, emails; admin_people_scope expands person keys into it) and admin_people_cache_refresh_keys(keys)
+--      rebuilds only those people's rows. The person panel calls it for its person after a write;
+--      admin_audience_list_finish calls it for the list's people. "Refresh" on People only records a request
+--      (admin_people_cache_request); the minutely job answers it. A send (admin_audience_resolve) reads the live
+--      rows, never the cache, so it cannot miss people because the cache is stale.
 --   4. One filter, now multi-valued. Keys may be a string or an array of strings (track, joined_*, payout_country,
 --      bank_connected, brand_id and search stay single). New keys: who (explorer, host, both, signing_up, lead,
 --      buyer, contact, internal; staff and test stay out unless 'internal' is ticked), via, upload (list ids) and card
@@ -55,14 +61,20 @@
 --                               app_status 'lead_no_app'.
 --   I-4847-EXPORT-OWNER-ONLY    admin_people_export and admin_leads_export refuse every caller whose team role is not
 --                               owner.
---   I-4847-LIST-FINISH-REFRESHES  admin_audience_list_finish refreshes the People cache directly, so a list send
---                               resolved right after it reaches the list's new leads.
+--   I-4847-LIST-FINISH-REFRESHES  admin_audience_list_finish refreshes the cache rows of the list's people directly,
+--                               so People shows the list's new leads at once.
+--   I-4847-REQUEST-REFRESH-TARGETED  no Admin request path rebuilds the whole cache: the person panel and the list
+--                               finish rebuild only their people (admin_people_cache_refresh_keys); Refresh only asks.
+--   I-4847-SEND-READS-LIVE      admin_audience_resolve reads the live People rows, never the cache.
+--   I-4847-EMAIL-ONE-RULE       Email's play counts and sends test each rule with admin_audience_rule_fails (People's
+--                               admin_people_mask, Who read whole), so every view counts the same in People and Email.
 --
 -- Probe (read-only, before applying):
 --   select count(*) from public.leads l where not exists (select 1 from public.profiles p where lower(btrim(p.email)) = l.email_key);
 --   select jobname from cron.job where jobname = 'issue_4847_people_cache';   -- none
 -- After applying:
 --   select public.admin_people_cache_tick();                                  -- refreshed or unchanged
+--   select public.admin_people_cache_refresh_keys(array['e:someone@example.org']) ->> 'ms';  -- one person
 --   select row_count, refresh_ms, refreshed_at from public.admin_people_cache_state;
 --   select count(*) from public.admin_people_cache where (r).app_status = 'lead_no_app';
 --   select public.issue_4943_cron_registry_drift();                           -- 0 rows for this job
@@ -72,6 +84,9 @@
 --   admin_people_journey_rows from 20281118024226 and admin_person_journey / admin_people_segments as they were;
 --   restore leads_can_export() from 20280712044452; DROP FUNCTION admin_people_page, admin_people_export,
 --   admin_people_full, admin_people_full_live, admin_people_journey_rows_live, admin_people_cache_*,
+--   admin_people_scope, admin_people_directory_rows_in, admin_audience_rule_fails (restore admin_people_app_status
+--   from 20281118024226 first, then DROP admin_people_app_status_in; restore admin_audience_match_counts,
+--   admin_audience_row_extra_fails from 20290302004959 and admin_audience_resolve from 20290312004959),
 --   admin_people_mask, admin_people_search_mask, admin_people_fparse, admin_people_fa, admin_people_tv;
 --   DROP TABLE admin_people_cache, admin_people_cache_state; DROP TYPE admin_people_fp.
 -- Data loss on rollback: only the cache (derived).
@@ -82,7 +97,77 @@ SET LOCAL lock_timeout = '10s';
 --------------------------------------------------------------------------------
 -- 1. Leads are people: the directory, with a lead arm.
 --------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.admin_people_directory_rows()
+-- The People classifier (the 20281118024226 body), for everyone (NULL) or only these accounts; the targeted refresh
+-- reads it for its scope instead of classifying every account. admin_people_app_status() is now this for everyone.
+CREATE FUNCTION public.admin_people_app_status_in(p_users uuid[] DEFAULT NULL)
+RETURNS TABLE (user_id uuid, segment text, app_status text, has_explorer boolean,
+               is_host boolean, is_internal boolean)
+LANGUAGE plpgsql STABLE
+SET search_path = public, pg_temp
+SET enable_nestloop = off
+SET plan_cache_mode = force_custom_plan
+AS $$
+#variable_conflict use_column
+BEGIN
+  RETURN QUERY
+  SELECT p.id,
+    CASE
+      WHEN i.is_internal THEN 'internal'
+      WHEN h.is_host AND x.is_explorer THEN 'both'
+      WHEN h.is_host THEN 'host'
+      WHEN x.is_explorer THEN 'explorer'
+      ELSE 'incomplete'
+    END,
+    CASE
+      WHEN h.is_host AND x.is_explorer THEN 'both'
+      WHEN h.is_host THEN 'host'
+      WHEN x.is_explorer THEN 'explorer'
+      ELSE 'incomplete'
+    END,
+    x.is_explorer,
+    h.is_host,
+    i.is_internal
+  FROM public.profiles p
+  LEFT JOIN public.creator_accounts ca ON ca.id = p.id
+  LEFT JOIN auth.users u ON u.id = p.id
+  LEFT JOIN public.admin_internal_accounts ia ON ia.user_id = p.id
+  LEFT JOIN (SELECT DISTINCT m.user_id FROM public.brand_team_members m
+              WHERE m.accepted_at IS NOT NULL AND m.removed_at IS NULL
+                AND (p_users IS NULL OR m.user_id = ANY (p_users))) tm ON tm.user_id = p.id
+  CROSS JOIN LATERAL (
+    SELECT (COALESCE(p.has_completed_onboarding, false) AND p.explorer_deleted_at IS NULL) AS is_explorer
+  ) x
+  CROSS JOIN LATERAL (
+    SELECT ((ca.id IS NOT NULL AND ca.deleted_at IS NULL) OR tm.user_id IS NOT NULL) AS is_host
+  ) h
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(
+      ia.is_internal,
+      public.admin_internal_email_rule(p.email)
+        OR public.admin_internal_email_rule(u.email)
+        OR public.admin_internal_email_rule(ca.email),
+      false) AS is_internal
+  ) i
+  WHERE COALESCE(p.is_seed, false) = false
+    AND (p_users IS NULL OR p.id = ANY (p_users));
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_people_app_status_in(uuid[]) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.admin_people_app_status()
+RETURNS TABLE (user_id uuid, segment text, app_status text, has_explorer boolean,
+               is_host boolean, is_internal boolean)
+LANGUAGE sql STABLE
+SET search_path = public, pg_temp
+AS $$ SELECT * FROM public.admin_people_app_status_in(NULL) $$;
+REVOKE ALL ON FUNCTION public.admin_people_app_status() FROM PUBLIC, anon, authenticated;
+
+-- admin_people_directory_rows_in(users, emails): the directory, for everyone (both NULL) or only for the people
+-- those account ids and emails make up (the targeted refresh; admin_people_scope expands keys into them). Each
+-- source table is cut to the scope where it is first read, so a scoped call costs the scope, not everyone. A row
+-- for someone outside the scope can come back partial (an order shared with a person in scope); the caller keeps
+-- only rows whose key is in the scope.
+CREATE FUNCTION public.admin_people_directory_rows_in(p_users uuid[] DEFAULT NULL, p_emails text[] DEFAULT NULL)
 RETURNS TABLE (
   person_key               text,
   user_id                  uuid,
@@ -128,8 +213,14 @@ RETURNS TABLE (
 LANGUAGE plpgsql STABLE
 SET search_path = public, pg_temp
 SET enable_nestloop = off
+-- Plan each call with its scope known, so an unscoped call drops every scope test.
+SET plan_cache_mode = force_custom_plan
 AS $$
 #variable_conflict use_column
+DECLARE
+  v_all boolean := p_users IS NULL AND p_emails IS NULL;
+  v_users uuid[] := COALESCE(p_users, '{}'::uuid[]);
+  v_emails text[] := COALESCE(p_emails, '{}'::text[]);
 BEGIN
   RETURN QUERY
   WITH
@@ -157,6 +248,12 @@ BEGIN
            o.metadata ->> 'marketing_opt_in' AS opt_in
       FROM public.orders o
      WHERE o.payment_status = 'paid'
+       AND (v_all
+            OR o.buyer_user_id = ANY (v_users)
+            OR lower(btrim(o.buyer_email)) = ANY (v_emails)
+            OR o.id IN (SELECT t.order_id FROM public.tickets t
+                         WHERE t.holder_user_id = ANY (v_users)
+                            OR lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), t.attendee_email))) = ANY (v_emails)))
   ),
   -- One row per (order, role): the buyer of each paid order, and the holder
   -- of each live ticket on it (a ticket with no holder email is the buyer's).
@@ -253,7 +350,7 @@ BEGIN
              NULLIF(btrim(ca.business_name), ''),
              NULLIF(btrim(p.username), '')
            ) AS account_name
-      FROM public.admin_people_app_status() s
+      FROM public.admin_people_app_status_in(CASE WHEN v_all THEN NULL ELSE v_users END) s
       JOIN public.profiles p ON p.id = s.user_id
       LEFT JOIN auth.users u ON u.id = s.user_id
       LEFT JOIN public.creator_accounts ca ON ca.id = s.user_id
@@ -290,6 +387,7 @@ BEGIN
        AND cm.record_state = 'active'
        AND cm.retired_at IS NULL
        AND NULLIF(btrim(cm.normalized_value), '') IS NOT NULL
+       AND (v_all OR lower(btrim(cm.normalized_value)) = ANY (v_emails))
   ),
   -- The brand contact's phone, and the country it carries.
   hc_phone AS (
@@ -357,7 +455,8 @@ BEGIN
     SELECT l.id, l.email_key AS email, NULLIF(btrim(l.name), '') AS name, l.marketing_consent,
            (l.is_test OR public.admin_internal_email_rule(l.email_key)) AS is_internal, l.first_seen_at
       FROM public.leads l
-     WHERE NOT EXISTS (SELECT 1 FROM acct_email ae WHERE ae.email = l.email_key)
+     WHERE (v_all OR l.email_key = ANY (v_emails))
+       AND NOT EXISTS (SELECT 1 FROM acct_email ae WHERE ae.email = l.email_key)
        AND NOT EXISTS (SELECT 1 FROM keyed_by_email ke WHERE ke.email = l.email_key)
        AND NOT EXISTS (SELECT 1 FROM hc_keyed h WHERE h.email = l.email_key)
   ),
@@ -552,11 +651,64 @@ BEGIN
   FROM graded g;
 END;
 $$;
+REVOKE ALL ON FUNCTION public.admin_people_directory_rows_in(uuid[], text[]) FROM PUBLIC, anon, authenticated;
+
+-- The directory for everyone: same name, columns and rows as before (#4226 callers and admin_people_segments).
+CREATE OR REPLACE FUNCTION public.admin_people_directory_rows()
+RETURNS TABLE (
+  person_key               text,
+  user_id                  uuid,
+  email                    text,
+  name                     text,
+  first_name               text,
+  display_name             text,
+  username                 text,
+  phone_e164               text,
+  segment                  text,
+  app_status               text,
+  is_internal              boolean,
+  has_explorer             boolean,
+  is_ticket_holder         boolean,
+  in_ticket_buyer_segment  boolean,
+  tickets_count            integer,
+  orders_count             integer,
+  spent                    jsonb,
+  last_spent_cents         bigint,
+  last_currency            text,
+  first_purchase_at        timestamptz,
+  last_purchase_at         timestamptz,
+  last_event_city          text,
+  event_cities             text[],
+  country                  text,
+  marketing_consent        text,
+  brand_ids                uuid[],
+  brands                   jsonb,
+  created_at               timestamptz,
+  preferred_language       text,
+  has_completed_onboarding boolean,
+  email_verified           boolean,
+  active                   boolean,
+  is_beta_tester           boolean,
+  -- #4226 host contacts (appended).
+  is_host_contact          boolean,
+  host_brand_ids           uuid[],
+  host_brands              jsonb,
+  host_city                text,
+  host_contact_added_at    timestamptz,
+  consent_basis            text
+)LANGUAGE plpgsql STABLE
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  RETURN QUERY SELECT * FROM public.admin_people_directory_rows_in(NULL, NULL);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_people_directory_rows() FROM PUBLIC, anon, authenticated;
 
 --------------------------------------------------------------------------------
 -- 1b. The journey, worked out live (the old admin_people_journey_rows body, with leads).
 --------------------------------------------------------------------------------
-CREATE FUNCTION public.admin_people_journey_rows_live()
+CREATE FUNCTION public.admin_people_journey_rows_live(p_users uuid[] DEFAULT NULL, p_emails text[] DEFAULT NULL)
 RETURNS SETOF public.admin_people_journey_row
 LANGUAGE plpgsql STABLE
 SET search_path = public, pg_temp
@@ -570,7 +722,7 @@ AS $$
 BEGIN
   RETURN QUERY
   WITH
-  d AS MATERIALIZED (SELECT * FROM public.admin_people_directory_rows()),
+  d AS MATERIALIZED (SELECT * FROM public.admin_people_directory_rows_in(p_users, p_emails)),
   acct AS MATERIALIZED (SELECT d.user_id FROM d WHERE d.user_id IS NOT NULL),
   -- AppsFlyer conversion data: the first device that carried a media source,
   -- else the first that carried any answer.
@@ -1013,9 +1165,9 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION public.admin_people_journey_rows_live() IS
-  '#4847: every People row with its journey, worked out from the tables now (1.7 to 3.3 s in production). Read through admin_people_journey_rows(), which serves the cache.';
-REVOKE ALL ON FUNCTION public.admin_people_journey_rows_live() FROM PUBLIC, anon, authenticated;
+COMMENT ON FUNCTION public.admin_people_journey_rows_live(uuid[], text[]) IS
+  '#4847: every People row with its journey, worked out from the tables now (1.7 to 3.3 s in production for everyone), or only for a scope of account ids and emails (the targeted refresh). Read through admin_people_journey_rows(), which serves the cache.';
+REVOKE ALL ON FUNCTION public.admin_people_journey_rows_live(uuid[], text[]) FROM PUBLIC, anon, authenticated;
 
 --------------------------------------------------------------------------------
 -- 2. How each person came in, their lists, their card and whether a bulk email reaches them.
@@ -1032,7 +1184,7 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.admin_people_short_date(timestamptz) FROM PUBLIC, anon, authenticated;
 
-CREATE FUNCTION public.admin_people_full_live()
+CREATE FUNCTION public.admin_people_full_live(p_users uuid[] DEFAULT NULL, p_emails text[] DEFAULT NULL)
 RETURNS TABLE (r public.admin_people_journey_row, via text, via_label text, via_at timestamptz, upload_ids uuid[],
                card_id uuid, card_value text, card_label text, email_status text)
 LANGUAGE plpgsql STABLE
@@ -1047,7 +1199,7 @@ BEGIN
     SELECT x AS r, x.person_key AS pk, NULLIF(lower(btrim(x.email)), '') AS em,
            x.user_id AS uid, x.app_status AS st, x.joined_at AS joined, x.source AS src,
            x.is_internal AS internal, x.marketing_consent AS consent, x.host_brands AS hb
-      FROM public.admin_people_journey_rows_live() x
+      FROM public.admin_people_journey_rows_live(p_users, p_emails) x
   ),
   ems AS MATERIALIZED (SELECT DISTINCT j.em FROM j WHERE j.em IS NOT NULL),
   -- The first lead event per email: how a lead came in.
@@ -1202,9 +1354,9 @@ BEGIN
   FROM y;
 END;
 $$;
-COMMENT ON FUNCTION public.admin_people_full_live() IS
+COMMENT ON FUNCTION public.admin_people_full_live(uuid[], text[]) IS
   '#4847: every People row (emails_ok includes Do not contact, Warm intro only and past bounces) with how they came in, their lists, their card and their email status, worked out now. Helper: the cache refresh and transactions that wrote read it.';
-REVOKE ALL ON FUNCTION public.admin_people_full_live() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_people_full_live(uuid[], text[]) FROM PUBLIC, anon, authenticated;
 
 --------------------------------------------------------------------------------
 -- 3. The People cache.
@@ -1350,48 +1502,186 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_people_cache_tick() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_people_cache_tick() TO service_role;
 
--- "Refresh" on People, and after a write in the person panel: refresh now, so the change shows at once. If another
--- refresh is running (it holds the lock), the request is recorded and the next minute's job refreshes.
+-- Which account ids and emails make up the people these keys name. A key is 'u:<account id>', 'e:<email>' or a bare
+-- email. Accounts bring their profile and sign-in emails; emails bring the accounts that hold them (profile, sign-in,
+-- an order's buyer, a ticket's holder). The scoped live rows (admin_people_full_live(users, emails)) for this scope
+-- are whole for every person whose key is in it: 'u:'||users and 'e:'||emails.
+CREATE FUNCTION public.admin_people_scope(p_keys text[], OUT users uuid[], OUT emails text[])
+LANGUAGE sql STABLE
+SET search_path = public, pg_temp
+AS $$
+  WITH k AS (
+    SELECT DISTINCT btrim(x) AS k FROM unnest(COALESCE(p_keys, '{}'::text[])) x WHERE NULLIF(btrim(x), '') IS NOT NULL
+  ),
+  u0 AS (
+    SELECT substr(k.k, 3)::uuid AS id FROM k
+     WHERE k.k ~* '^u:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  ),
+  e0 AS (
+    SELECT DISTINCT lower(CASE WHEN k.k ~* '^e:' THEN substr(k.k, 3) ELSE k.k END) AS em FROM k
+     WHERE k.k !~* '^u:' AND k.k !~* '^p:'
+  ),
+  u1 AS (
+    SELECT u0.id FROM u0
+    UNION SELECT p.id FROM public.profiles p WHERE lower(btrim(p.email)) IN (SELECT em FROM e0)
+    UNION SELECT u.id FROM auth.users u
+           WHERE lower(btrim(u.email)) IN (SELECT em FROM e0) AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = u.id)
+    UNION SELECT o.buyer_user_id FROM public.orders o
+           WHERE o.buyer_user_id IS NOT NULL AND lower(btrim(o.buyer_email)) IN (SELECT em FROM e0)
+    UNION SELECT t.holder_user_id FROM public.tickets t
+           WHERE t.holder_user_id IS NOT NULL
+             AND lower(btrim(COALESCE(NULLIF(btrim(t.holder_email), ''), t.attendee_email))) IN (SELECT em FROM e0)
+  ),
+  e1 AS (
+    SELECT e0.em FROM e0
+    UNION SELECT lower(btrim(p.email)) FROM public.profiles p
+           WHERE p.id IN (SELECT id FROM u1) AND NULLIF(btrim(p.email), '') IS NOT NULL
+    UNION SELECT lower(btrim(u.email)) FROM auth.users u
+           WHERE u.id IN (SELECT id FROM u1) AND NULLIF(btrim(u.email), '') IS NOT NULL
+  )
+  SELECT COALESCE((SELECT array_agg(id) FROM u1 WHERE id IS NOT NULL), '{}'::uuid[]),
+         COALESCE((SELECT array_agg(em) FROM e1 WHERE em IS NOT NULL), '{}'::text[])
+$$;
+REVOKE ALL ON FUNCTION public.admin_people_scope(text[]) FROM PUBLIC, anon, authenticated;
+
+-- The targeted refresh: rebuild only the cache rows of the people these keys (or emails) name, from the live rows
+-- worked out for them alone (admin_people_full_live with their scope), so a request never rebuilds everyone
+-- (I-4847-REQUEST-REFRESH-TARGETED). People who left the scope's keys are removed; people outside it are untouched.
+-- While the minutely full refresh runs (it holds the lock), nothing is written: the request is recorded and the
+-- next minute's job refreshes everyone. Up to 2,500 keys a call.
+CREATE FUNCTION public.admin_people_cache_refresh_keys(p_keys text[])
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+SET enable_nestloop = off
+AS $$
+DECLARE
+  v_t0 timestamptz := clock_timestamp();
+  v_users uuid[];
+  v_emails text[];
+  v_n integer;
+  v_changed integer;
+  v_gone integer;
+BEGIN
+  -- current_user is this function's owner (SECURITY DEFINER), so the database-side callers (pg_cron, a migration)
+  -- are told apart by session_user and the absence of a request.
+  IF NOT (public.is_admin_user() OR COALESCE(auth.role(), '') = 'service_role'
+          OR (COALESCE(auth.role(), '') = '' AND COALESCE(current_setting('request.jwt.claims', true), '') = ''
+              AND session_user IN ('postgres', 'supabase_admin'))) THEN
+    RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
+  END IF;
+  IF cardinality(p_keys) > 2500 THEN RAISE EXCEPTION 'too_many_keys' USING ERRCODE = '22023'; END IF;
+  IF COALESCE(cardinality(p_keys), 0) = 0 THEN
+    RETURN jsonb_build_object('refreshed', true, 'rows', 0, 'changed', 0, 'ms', 0);
+  END IF;
+  -- Shared with other targeted refreshes; the full refresh takes it alone.
+  IF NOT pg_try_advisory_xact_lock_shared(4847, 20291221) THEN
+    UPDATE public.admin_people_cache_state SET requested_at = now(), requested_by = public.admin_team_caller_email()
+     WHERE id = 1;
+    RETURN jsonb_build_object('refreshed', false, 'reason', 'busy');
+  END IF;
+  SELECT sc.users, sc.emails INTO v_users, v_emails FROM public.admin_people_scope(p_keys) sc;
+
+  IF to_regclass('pg_temp.tmp_4847_keys') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4847_keys; END IF;
+  CREATE TEMP TABLE tmp_4847_keys ON COMMIT DROP AS
+    SELECT 'u:' || u::text AS person_key FROM unnest(v_users) u
+    UNION SELECT 'e:' || e FROM unnest(v_emails) e;
+  IF to_regclass('pg_temp.tmp_4847_some') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4847_some; END IF;
+  CREATE TEMP TABLE tmp_4847_some ON COMMIT DROP AS
+    SELECT (f.r).person_key AS person_key, f.*
+      FROM public.admin_people_full_live(v_users, v_emails) f
+     WHERE (f.r).person_key IN (SELECT k.person_key FROM tmp_4847_keys k);
+  SELECT count(*) INTO v_n FROM tmp_4847_some;
+
+  DELETE FROM public.admin_people_cache c
+   WHERE c.person_key IN (SELECT k.person_key FROM tmp_4847_keys k)
+     AND NOT EXISTS (SELECT 1 FROM tmp_4847_some t WHERE t.person_key = c.person_key);
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+
+  INSERT INTO public.admin_people_cache AS c
+         (person_key, r, via, via_label, via_at, upload_ids, card_id, card_value, card_label, email_status)
+  SELECT t.person_key, t.r, t.via, t.via_label, t.via_at, t.upload_ids, t.card_id, t.card_value, t.card_label,
+         t.email_status
+    FROM tmp_4847_some t
+  ON CONFLICT (person_key) DO UPDATE
+     SET r = EXCLUDED.r, via = EXCLUDED.via, via_label = EXCLUDED.via_label, via_at = EXCLUDED.via_at,
+         upload_ids = EXCLUDED.upload_ids, card_id = EXCLUDED.card_id, card_value = EXCLUDED.card_value,
+         card_label = EXCLUDED.card_label, email_status = EXCLUDED.email_status
+   WHERE (c.r, c.via, c.via_label, c.via_at, c.upload_ids, c.card_id, c.card_value, c.card_label, c.email_status)
+         IS DISTINCT FROM
+         (EXCLUDED.r, EXCLUDED.via, EXCLUDED.via_label, EXCLUDED.via_at, EXCLUDED.upload_ids, EXCLUDED.card_id,
+          EXCLUDED.card_value, EXCLUDED.card_label, EXCLUDED.email_status);
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+
+  DROP TABLE IF EXISTS pg_temp.tmp_4847_some;
+  DROP TABLE IF EXISTS pg_temp.tmp_4847_keys;
+  RETURN jsonb_build_object('refreshed', true, 'rows', v_n, 'changed', v_changed + v_gone,
+                            'ms', (extract(epoch FROM clock_timestamp() - v_t0) * 1000)::integer);
+END;
+$$;
+COMMENT ON FUNCTION public.admin_people_cache_refresh_keys(text[]) IS
+  '#4847: rebuild only the People cache rows of these people (person keys or emails), so a request never rebuilds everyone. Admins and the service role.';
+REVOKE ALL ON FUNCTION public.admin_people_cache_refresh_keys(text[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_people_cache_refresh_keys(text[]) TO authenticated, service_role;
+
+-- "Refresh" on People: only asks. It records the request and the minutely job (admin_people_cache_tick) refreshes
+-- everyone within a minute; People looks again until the rows are fresh. A request never rebuilds everyone.
 CREATE OR REPLACE FUNCTION public.admin_people_cache_request()
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-DECLARE
-  v_out jsonb;
 BEGIN
   IF NOT public.is_admin_user() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
-  v_out := public.admin_people_cache_refresh();
-  IF NOT COALESCE((v_out ->> 'refreshed')::boolean, false) THEN
-    UPDATE public.admin_people_cache_state
-       SET requested_at = now(), requested_by = public.admin_team_caller_email()
-     WHERE id = 1;
-  END IF;
-  RETURN v_out;
+  UPDATE public.admin_people_cache_state
+     SET requested_at = now(), requested_by = public.admin_team_caller_email()
+   WHERE id = 1;
+  RETURN jsonb_build_object('requested', true);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.admin_people_cache_request() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_people_cache_request() TO authenticated;
 
 -- #4959's list finish (20290312004959, which runs before this file and so could only look the refresh up by name):
--- the same function, now calling the People refresh directly, so a list send right after an upload reaches the new
--- people (I-4847-LIST-FINISH-REFRESHES). Same signature, guard and grants.
+-- refreshes the cache rows of the list's people only (I-4847-LIST-FINISH-REFRESHES), in batches of 2,500 keys.
+-- The list send itself reads live rows (admin_audience_resolve below), so a send never depends on this.
 CREATE OR REPLACE FUNCTION public.admin_audience_list_finish(p_list_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE
   v_actor text := public.admin_audience_admin_actor();
+  v_t0 timestamptz := clock_timestamp();
+  v_keys text[];
+  v_batch text[];
   v_out jsonb;
+  v_rows integer := 0;
+  v_changed integer := 0;
+  v_busy boolean := false;
+  i integer := 1;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.admin_audience_lists l WHERE l.id = p_list_id) THEN
     RAISE EXCEPTION 'list_not_found' USING ERRCODE = 'P0002';
   END IF;
-  v_out := public.admin_people_cache_refresh();
-  RETURN COALESCE(v_out, '{}'::jsonb) || jsonb_build_object('by', v_actor);
+  -- One key per member: its person key (an e: key also finds the account that email now has), else its email.
+  SELECT COALESCE(array_agg(DISTINCT x.k), '{}'::text[]) INTO v_keys
+    FROM public.admin_audience_lists l
+    JOIN public.admin_audience_list_members m ON m.list_id = l.id AND m.revision = l.revision AND m.status = 'matched'
+    CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(btrim(m.person_key), ''), NULLIF(lower(btrim(m.matched_email)), '')) AS k) x
+   WHERE l.id = p_list_id AND x.k IS NOT NULL;
+  WHILE i <= cardinality(v_keys) LOOP
+    v_batch := v_keys[i:i + 2499];
+    v_out := public.admin_people_cache_refresh_keys(v_batch);
+    v_rows := v_rows + COALESCE((v_out ->> 'rows')::integer, 0);
+    v_changed := v_changed + COALESCE((v_out ->> 'changed')::integer, 0);
+    v_busy := v_busy OR NOT COALESCE((v_out ->> 'refreshed')::boolean, false);
+    i := i + 2500;
+  END LOOP;
+  RETURN jsonb_build_object('refreshed', NOT v_busy, 'rows', v_rows, 'changed', v_changed,
+                            'ms', (extract(epoch FROM clock_timestamp() - v_t0) * 1000)::integer, 'by', v_actor);
 END;
 $fn$;
 COMMENT ON FUNCTION public.admin_audience_list_finish(uuid) IS
-  '#4959 / #4847: after a list''s people are added, refresh the People rows once so the list send reaches them straight away. Full admins only.';
+  '#4959 / #4847: after a list''s people are added, refresh the People rows of the list''s people only (never everyone). Full admins only.';
 REVOKE ALL ON FUNCTION public.admin_audience_list_finish(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_audience_list_finish(uuid) TO authenticated;
 
@@ -1702,8 +1992,8 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.admin_people_row_fails_p(public.admin_people_journey_row, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text) FROM PUBLIC, anon, authenticated;
 
--- #4959's play counts (admin_audience_match_counts) test the scalar predicate plus this one: the 20290302004959 body,
--- plus the new People keys, so a view saved from People counts the same in Email's picker as it sends.
+-- The five audience-only keys (the 20290302004959 body, unchanged). Every People key, who / via / upload / card
+-- included, is tested by admin_people_mask through admin_audience_rule_fails below.
 CREATE OR REPLACE FUNCTION public.admin_audience_row_extra_fails(r public.admin_people_journey_row, f jsonb,
                                                       p_upcoming_users uuid[], p_upcoming_emails text[])
 RETURNS boolean
@@ -1731,11 +2021,243 @@ AS $$
        WHEN 'yes' THEN NOT COALESCE(r.is_beta_tester, false)
        WHEN 'no'  THEN COALESCE(r.is_beta_tester, false)
        ELSE false END)
-    -- #4847: the People keys the scalar predicate cannot carry (who, via, upload, card).
-    OR ((public.admin_people_row_fails(r, f) & (16384 | 32768 | 65536 | 131072)) <> 0)
 $$;
 REVOKE ALL ON FUNCTION public.admin_audience_row_extra_fails(public.admin_people_journey_row, jsonb, uuid[], text[])
   FROM PUBLIC, anon, authenticated;
+
+-- The one Email rule (I-4847-EMAIL-ONE-RULE): does a People row fail one audience rule? The People keys go through
+-- admin_people_mask, the predicate People counts with, read once per rule (p = admin_people_fparse(f)), so "Who" is
+-- seen whole: a rule whose only Who is 'internal' keeps staff and test exactly as People does. p_keep masks the
+-- track bit (~1) for a list-based audience whose rule has no track. Plain SQL with no SET clause, so it is inlined.
+CREATE FUNCTION public.admin_audience_rule_fails(
+  r public.admin_people_journey_row, x_via text, x_via_label text, x_uploads uuid[], x_card text,
+  p public.admin_people_fp, f jsonb, p_keep integer, p_upcoming_users uuid[], p_upcoming_emails text[])
+RETURNS boolean
+LANGUAGE sql STABLE
+AS $$
+  SELECT (((public.admin_people_mask(r, x_via, x_uploads, x_card, p)
+            | public.admin_people_search_mask(r, x_via_label, p.search)) & p_keep) <> 0)
+         OR public.admin_audience_row_extra_fails(r, f, p_upcoming_users, p_upcoming_emails)
+$$;
+REVOKE ALL ON FUNCTION public.admin_audience_rule_fails(public.admin_people_journey_row, text, text, uuid[], text,
+  public.admin_people_fp, jsonb, integer, uuid[], text[]) FROM PUBLIC, anon, authenticated;
+
+-- Email's play counts: the 20290302004959 body, now reading the People rows with their via / lists / card (the cache,
+-- as People reads) and testing each rule with admin_audience_rule_fails, so every view counts the same in Email's
+-- picker as in People.
+CREATE OR REPLACE FUNCTION public.admin_audience_match_counts(p_defs jsonb) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+SET enable_nestloop = off
+AS $$
+DECLARE
+  v_defs jsonb := '{}'::jsonb;
+  v_key text;
+  v_val jsonb;
+  v_def jsonb;
+  v_has_lists boolean;
+  v_users uuid[] := '{}'::uuid[];
+  v_emails text[] := '{}'::text[];
+  v_n bigint;
+  v_g bigint;
+  v_rule jsonb;
+  v_goal jsonb;
+  v_p public.admin_people_fp;
+  v_mask integer;
+  v_out jsonb := '{}'::jsonb;
+BEGIN
+  IF COALESCE(auth.role(), '') <> 'service_role' THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
+  IF p_defs IS NULL OR jsonb_typeof(p_defs) <> 'object' THEN RAISE EXCEPTION 'audience_definition_invalid:shape'; END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(p_defs)) > 80 THEN RAISE EXCEPTION 'audience_definition_invalid:too_many'; END IF;
+  FOR v_key, v_val IN SELECT key, value FROM jsonb_each(p_defs) LOOP
+    v_defs := v_defs || jsonb_build_object(v_key, public.admin_audience_expanded_check(v_val));
+  END LOOP;
+  IF v_defs = '{}'::jsonb THEN RETURN v_out; END IF;
+  IF public.admin_audience_uses_upcoming(v_defs) THEN
+    SELECT u.users, u.emails INTO v_users, v_emails FROM public.admin_audience_upcoming() u;
+  END IF;
+
+  IF to_regclass('pg_temp.tmp_4959_people') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_people; END IF;
+  CREATE TEMP TABLE tmp_4959_people ON COMMIT DROP AS
+    SELECT f.r, (f.r).person_key AS pk, lower(btrim((f.r).email)) AS em,
+           f.via, f.via_label, f.upload_ids, f.card_value
+      FROM public.admin_people_full() f;
+  CREATE INDEX ON tmp_4959_people (pk);
+  CREATE INDEX ON tmp_4959_people (em);
+  ANALYZE tmp_4959_people;
+
+  IF to_regclass('pg_temp.tmp_4959_cand') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_cand; END IF;
+  CREATE TEMP TABLE tmp_4959_cand (pk text PRIMARY KEY) ON COMMIT DROP;
+
+  FOR v_key, v_def IN SELECT key, value FROM jsonb_each(v_defs) LOOP
+    v_has_lists := jsonb_array_length(v_def -> 'lists') > 0;
+    TRUNCATE tmp_4959_cand;
+    WITH mem AS (
+      SELECT DISTINCT l.kind, m.person_key AS mk, lower(btrim(m.matched_email)) AS me
+        FROM (SELECT 'inc'::text AS kind, x.id, x.revision FROM jsonb_to_recordset(v_def -> 'lists') x(id uuid, revision integer)
+              UNION ALL
+              SELECT 'exc', x.id, x.revision FROM jsonb_to_recordset(v_def -> 'exclude_lists') x(id uuid, revision integer)) l
+        JOIN public.admin_audience_list_members m ON m.list_id = l.id AND m.revision = l.revision AND m.status = 'matched'
+    ),
+    keys AS (
+      SELECT mm.kind, mm.mk AS pk FROM mem mm WHERE EXISTS (SELECT 1 FROM tmp_4959_people t WHERE t.pk = mm.mk)
+      UNION
+      SELECT mm.kind, t.pk FROM mem mm JOIN tmp_4959_people t ON t.em = mm.me
+       WHERE mm.me IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tmp_4959_people t2 WHERE t2.pk = mm.mk)
+    )
+    INSERT INTO tmp_4959_cand (pk)
+    SELECT t.pk FROM tmp_4959_people t
+     WHERE (NOT v_has_lists OR EXISTS (SELECT 1 FROM keys k WHERE k.kind = 'inc' AND k.pk = t.pk))
+       AND NOT EXISTS (SELECT 1 FROM keys k WHERE k.kind = 'exc' AND k.pk = t.pk)
+    ON CONFLICT (pk) DO NOTHING;
+    FOR v_rule IN SELECT value FROM jsonb_array_elements(v_def -> 'rules') LOOP
+      v_p := public.admin_people_fparse(v_rule);
+      v_mask := CASE WHEN v_has_lists AND public.admin_people_fv(v_rule, 'track') IS NULL THEN ~1 ELSE ~0 END;
+      DELETE FROM tmp_4959_cand c
+       USING tmp_4959_people t
+       WHERE t.pk = c.pk
+         AND public.admin_audience_rule_fails(t.r, t.via, t.via_label, t.upload_ids, t.card_value, v_p, v_rule, v_mask,
+                                              v_users, v_emails);
+    END LOOP;
+    SELECT count(*) INTO v_n FROM tmp_4959_cand;
+    v_g := 0;
+    v_goal := v_def -> 'goal';
+    IF v_n > 0 AND NOT public.admin_audience_filter_is_empty(v_goal) THEN
+      v_p := public.admin_people_fparse(v_goal);
+      v_mask := CASE WHEN public.admin_people_fv(v_goal, 'track') IS NULL THEN ~1 ELSE ~0 END;
+      SELECT count(*) INTO v_g
+        FROM tmp_4959_cand c JOIN tmp_4959_people t ON t.pk = c.pk
+       WHERE NOT public.admin_audience_rule_fails(t.r, t.via, t.via_label, t.upload_ids, t.card_value, v_p, v_goal, v_mask,
+                                                  v_users, v_emails);
+    END IF;
+    v_out := v_out || jsonb_build_object(v_key, jsonb_build_object('matched', v_n, 'goal_reached', v_g));
+  END LOOP;
+  IF to_regclass('pg_temp.tmp_4959_cand') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_cand; END IF;
+  IF to_regclass('pg_temp.tmp_4959_people') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_people; END IF;
+  RETURN v_out;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_audience_match_counts(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_audience_match_counts(jsonb) TO service_role;
+
+-- The send: who an expanded audience reaches. The 20290312004959 body, but it reads the LIVE People rows
+-- (admin_people_full_live), never the cache, so a send can never miss people because the cache is stale
+-- (I-4847-SEND-READS-LIVE). With p_emails (the goal check) only those people are worked out. Each rule is tested
+-- with admin_audience_rule_fails, the same rule Email's counts use.
+CREATE OR REPLACE FUNCTION public.admin_audience_resolve(p_def jsonb, p_emails text[] DEFAULT NULL)
+RETURNS TABLE (
+  person_key text, user_id uuid, email text, name text, first_name text, display_name text,
+  username text, phone_e164 text, segment text, app_status text, is_internal boolean,
+  has_explorer boolean, is_ticket_holder boolean, in_ticket_buyer_segment boolean,
+  tickets_count integer, orders_count integer, spent jsonb, last_spent_cents bigint,
+  last_currency text, first_purchase_at timestamptz, last_purchase_at timestamptz,
+  last_event_city text, event_cities text[], country text, marketing_consent text,
+  brand_ids uuid[], brands jsonb, created_at timestamptz, preferred_language text,
+  has_completed_onboarding boolean, email_verified boolean, active boolean, is_beta_tester boolean,
+  is_host_contact boolean, host_brand_ids uuid[], host_brands jsonb, host_city text,
+  host_contact_added_at timestamptz, consent_basis text,
+  joined_at timestamptz, person_kind text, explorer_stage text, explorer_stopped_step smallint,
+  explorer_stopped_step_key text, host_checklist jsonb, host_next_step text,
+  brand_setup_furthest_step smallint, brand_setup_furthest_step_key text, source text,
+  source_confidence text, source_detail text, signup_surface text, sign_in_method text, city text,
+  city_source text, country_source text, last_active_at timestamptz, activity_status text,
+  rsvp_count integer, experience_count integer, ticket_count integer, saves_count integer,
+  friends_count integer, brand_count integer, first_brand_at timestamptz, published_count integer,
+  bank_connected boolean, payout_countries text[], first_sale_at timestamptz, emails_ok boolean,
+  goal_reached boolean, from_list boolean
+)
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+SET enable_nestloop = off
+AS $$
+#variable_conflict use_column
+DECLARE
+  v_def jsonb;
+  v_has_lists boolean;
+  v_users uuid[] := '{}'::uuid[];
+  v_emails text[] := '{}'::text[];
+  v_only text[];
+  v_scope_users uuid[];
+  v_scope_emails text[];
+  v_goal jsonb;
+  v_goal_p public.admin_people_fp;
+  v_goal_mask integer;
+BEGIN
+  IF COALESCE(auth.role(), '') <> 'service_role' THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
+  v_def := public.admin_audience_expanded_check(p_def);
+  v_has_lists := jsonb_array_length(v_def -> 'lists') > 0;
+  IF public.admin_audience_uses_upcoming(v_def) THEN
+    SELECT u.users, u.emails INTO v_users, v_emails FROM public.admin_audience_upcoming() u;
+  END IF;
+  IF p_emails IS NOT NULL THEN
+    IF cardinality(p_emails) > 1000 THEN RAISE EXCEPTION 'audience_definition_invalid:emails'; END IF;
+    SELECT COALESCE(array_agg(DISTINCT lower(btrim(e))), '{}'::text[]) INTO v_only FROM unnest(p_emails) e;
+    SELECT sc.users, sc.emails INTO v_scope_users, v_scope_emails FROM public.admin_people_scope(v_only) sc;
+  END IF;
+  v_goal := v_def -> 'goal';
+  IF NOT public.admin_audience_filter_is_empty(v_goal) THEN
+    v_goal_p := public.admin_people_fparse(v_goal);
+    v_goal_mask := CASE WHEN public.admin_people_fv(v_goal, 'track') IS NULL THEN ~1 ELSE ~0 END;
+  ELSE
+    v_goal := NULL;
+  END IF;
+  RETURN QUERY
+  WITH j AS MATERIALIZED (
+    SELECT f.r, (f.r).person_key AS pk, lower(btrim((f.r).email)) AS em,
+           f.via, f.via_label, f.upload_ids, f.card_value
+      FROM public.admin_people_full_live(v_scope_users, v_scope_emails) f
+  ),
+  ru AS MATERIALIZED (
+    SELECT x.f, public.admin_people_fparse(x.f) AS p,
+           CASE WHEN v_has_lists AND public.admin_people_fv(x.f, 'track') IS NULL THEN ~1 ELSE ~0 END AS keep
+      FROM jsonb_array_elements(COALESCE(v_def -> 'rules', '[]'::jsonb)) x(f)
+  ),
+  inc AS (
+    SELECT DISTINCT m.person_key AS mk, lower(btrim(m.matched_email)) AS me
+      FROM jsonb_to_recordset(v_def -> 'lists') l(id uuid, revision integer)
+      JOIN public.admin_audience_list_members m ON m.list_id = l.id AND m.revision = l.revision AND m.status = 'matched'
+  ),
+  inc_keys AS (
+    SELECT i.mk AS pk FROM inc i WHERE EXISTS (SELECT 1 FROM j WHERE j.pk = i.mk)
+    UNION
+    SELECT j.pk FROM inc i JOIN j ON j.em = i.me
+     WHERE i.me IS NOT NULL AND NOT EXISTS (SELECT 1 FROM j j2 WHERE j2.pk = i.mk)
+  ),
+  exc AS (
+    SELECT DISTINCT m.person_key AS mk, lower(btrim(m.matched_email)) AS me
+      FROM jsonb_to_recordset(v_def -> 'exclude_lists') l(id uuid, revision integer)
+      JOIN public.admin_audience_list_members m ON m.list_id = l.id AND m.revision = l.revision AND m.status = 'matched'
+  ),
+  exc_keys AS (
+    SELECT e.mk AS pk FROM exc e WHERE EXISTS (SELECT 1 FROM j WHERE j.pk = e.mk)
+    UNION
+    SELECT j.pk FROM exc e JOIN j ON j.em = e.me
+     WHERE e.me IS NOT NULL AND NOT EXISTS (SELECT 1 FROM j j2 WHERE j2.pk = e.mk)
+  ),
+  picked AS (
+    SELECT DISTINCT ON (j.pk) j.*
+      FROM j
+     WHERE (NOT v_has_lists OR EXISTS (SELECT 1 FROM inc_keys k WHERE k.pk = j.pk))
+       AND NOT EXISTS (SELECT 1 FROM exc_keys k WHERE k.pk = j.pk)
+       AND (v_only IS NULL OR j.em = ANY (v_only))
+       AND NOT EXISTS (SELECT 1 FROM ru
+                        WHERE public.admin_audience_rule_fails(j.r, j.via, j.via_label, j.upload_ids, j.card_value,
+                                                               ru.p, ru.f, ru.keep, v_users, v_emails))
+     ORDER BY j.pk
+  )
+  SELECT (p.r).*,
+         (v_goal IS NOT NULL
+          AND NOT public.admin_audience_rule_fails(p.r, p.via, p.via_label, p.upload_ids, p.card_value,
+                                                   v_goal_p, v_goal, v_goal_mask, v_users, v_emails)),
+         v_has_lists
+    FROM picked p
+   ORDER BY p.pk;
+END;
+$$;
+COMMENT ON FUNCTION public.admin_audience_resolve(jsonb, text[]) IS
+  '#4959 / #4847: the People rows an expanded audience definition reaches (lists, exclude lists, rules), worked out live (never the cache), flagged goal_reached and from_list (on an included list). Service role only.';
+REVOKE ALL ON FUNCTION public.admin_audience_resolve(jsonb, text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_audience_resolve(jsonb, text[]) TO service_role;
 
 --------------------------------------------------------------------------------
 -- 5. People reads: the list, counts and options from the same rows and predicate.

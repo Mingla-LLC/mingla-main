@@ -125,10 +125,26 @@ export async function exportPeople(filter, { sortKey = "joined_at", sortDir = "d
   return Array.isArray(data?.rows) ? data.rows : [];
 }
 
-/** Ask for fresh People rows; the minutely job refreshes them. Throws on error. */
+/**
+ * "Refresh" on People: asks for fresh rows. The server only records the request (it never rebuilds everyone inside
+ * a request); the minutely job refreshes People within a minute. Throws on error.
+ */
 export async function requestPeopleRefresh() {
   const { data, error } = await supabase.rpc("admin_people_cache_request");
   if (error) throw new Error(error.message || "Couldn't ask for fresh people.");
+  return data || {};
+}
+
+/**
+ * Rebuild only these people's People rows (person keys or emails), e.g. after a write in the person panel, so the
+ * change shows at once. Returns { refreshed, rows } or { refreshed: false, reason: "busy" } when the minutely
+ * refresh is running (it then picks them up). Throws on error.
+ */
+export async function refreshPeopleRows(keys) {
+  const list = [...new Set((Array.isArray(keys) ? keys : []).map((k) => String(k || "").trim()).filter(Boolean))];
+  if (!list.length) return { refreshed: true, rows: 0 };
+  const { data, error } = await supabase.rpc("admin_people_cache_refresh_keys", { p_keys: list });
+  if (error) throw new Error(error.message || "Couldn't refresh this person.");
   return data || {};
 }
 

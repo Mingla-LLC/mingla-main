@@ -198,6 +198,8 @@ BEGIN
       -- #4847: admin_people_page / admin_people_export take the filter first; the rest default.
       ELSIF v_fn.args LIKE 'p_filters jsonb, %' THEN EXECUTE format('SELECT * FROM public.%I(%L::jsonb)', v_fn.proname, '{}');
       ELSIF v_fn.args = 'p_key text' THEN EXECUTE format('SELECT * FROM public.%I(%L)', v_fn.proname, 'x');
+      -- #4847: the targeted People refresh takes person keys.
+      ELSIF v_fn.args = 'p_keys text[]' THEN EXECUTE format('SELECT * FROM public.%I(%L::text[])', v_fn.proname, ARRAY['e:x@y.org']::text);
       ELSIF v_fn.args = 'p_user_id uuid' THEN EXECUTE format('SELECT * FROM public.%I(%L::uuid)', v_fn.proname, v_c);
       ELSIF v_fn.args = 'p_user_ids uuid[], p_query text' THEN EXECUTE format('SELECT * FROM public.%I(%L::uuid[], %L)', v_fn.proname, ARRAY[v_c]::text, 'x');
       ELSE v_raised := true; v_msg := 'SKIPPED UNKNOWN ARGS ' || v_fn.args; END IF;
