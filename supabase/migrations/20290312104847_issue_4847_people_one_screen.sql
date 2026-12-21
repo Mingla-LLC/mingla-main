@@ -66,6 +66,10 @@
 --   I-4847-REQUEST-REFRESH-TARGETED  no Admin request path rebuilds the whole cache: the person panel and the list
 --                               finish rebuild only their people (admin_people_cache_refresh_keys); Refresh only asks.
 --   I-4847-SEND-READS-LIVE      admin_audience_resolve reads the live People rows, never the cache.
+--   I-4959-UPLOAD-FILTER-LIST-RULES  a filter naming uploaded lists (upload key) applies list rules to the people on
+--                               them: admin_people_can_email lifts only the marketing-agreement gate; People's can
+--                               receive, Email's People-filter send (admin_people_filter.from_list) and the list's own
+--                               send count the same people.
 --   I-4847-EMAIL-ONE-RULE       Email's play counts and sends test each rule with admin_audience_rule_fails (People's
 --                               admin_people_mask, Who read whole), so every view counts the same in People and Email.
 --
@@ -80,14 +84,14 @@
 --   select public.issue_4943_cron_registry_drift();                           -- 0 rows for this job
 --
 -- Rollback (manual, in order): SELECT cron.unschedule('issue_4847_people_cache'); DELETE FROM ops_cron_registry WHERE
---   jobname = 'issue_4847_people_cache'; re-run the admin_people_* bodies and admin_people_directory_rows /
+--   jobname = 'issue_4847_people_cache'; DROP admin_people_filter (it gained from_list), then re-run the admin_people_* bodies and admin_people_directory_rows /
 --   admin_people_journey_rows from 20281118024226 and admin_person_journey / admin_people_segments as they were;
 --   restore leads_can_export() from 20280712044452; DROP FUNCTION admin_people_page, admin_people_export,
 --   admin_people_full, admin_people_full_live, admin_people_journey_rows_live, admin_people_cache_*,
 --   admin_people_scope, admin_people_directory_rows_in, admin_audience_rule_fails (restore admin_people_app_status
 --   from 20281118024226 first, then DROP admin_people_app_status_in; restore admin_audience_match_counts,
 --   admin_audience_row_extra_fails from 20290302004959 and admin_audience_resolve from 20290312004959),
---   admin_people_mask, admin_people_search_mask, admin_people_fparse, admin_people_fa, admin_people_tv;
+--   admin_people_mask, admin_people_can_email, admin_people_search_mask, admin_people_fparse, admin_people_fa, admin_people_tv;
 --   DROP TABLE admin_people_cache, admin_people_cache_state; DROP TYPE admin_people_fp.
 -- Data loss on rollback: only the cache (derived).
 
@@ -1872,8 +1876,27 @@ REVOKE ALL ON FUNCTION public.admin_people_fparse(jsonb) FROM PUBLIC, anon, auth
 -- 8 stopped_step, 16 source, 32 activity_status, 64 country, 128 city, 256 payout_country, 512 bank_connected,
 -- 1024 joined, 2048 brand_id, 4096 emails_ok, 8192 search (admin_people_search_mask), 16384 who, 32768 via,
 -- 65536 upload, 131072 card. A plain SQL function with no SET clause, so it is inlined.
+-- x_est is the row's email status (admin_people_full's email_status): "Can be emailed" (4096) reads it through
+-- admin_people_can_email, so a filter on an uploaded list applies list rules (I-4959-UPLOAD-FILTER-LIST-RULES).
+--
+-- The one rule for "can this person be emailed" under a filter (#4959, Seth 21 Dec: an uploaded list reaches everyone
+-- on it except the blocked). A row is emailable when its email status is ok, or when the filter names uploaded lists
+-- (upload key) that the row is on and the only thing stopping it is the marketing agreement ('no_consent').
+-- Unsubscribed, suppressed, Do not contact, Warm intro only, bounced, complained, staff/test and no email stay out.
+-- People's "can receive", its "Can be emailed" filter and rows, Email's People-filter sends (admin_people_filter's
+-- from_list) and play rules all read this one function.
+CREATE FUNCTION public.admin_people_can_email(p_emails_ok boolean, p_est text, p_uploads uuid[], p_upload uuid[])
+RETURNS boolean
+LANGUAGE sql IMMUTABLE
+AS $$
+  SELECT COALESCE(p_emails_ok, false)
+      OR (p_est = 'no_consent' AND p_upload IS NOT NULL AND COALESCE(p_uploads && p_upload, false))
+$$;
+REVOKE ALL ON FUNCTION public.admin_people_can_email(boolean, text, uuid[], uuid[]) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.admin_people_mask(
-  r public.admin_people_journey_row, x_via text, x_uploads uuid[], x_card text, p public.admin_people_fp)
+  r public.admin_people_journey_row, x_via text, x_uploads uuid[], x_card text, p public.admin_people_fp,
+  x_est text)
 RETURNS integer
 LANGUAGE sql STABLE
 AS $$
@@ -1909,7 +1932,9 @@ AS $$
     (CASE WHEN p.brand IS NULL
            OR (p.brand)::uuid = ANY (r.host_brand_ids)
            OR (p.brand)::uuid = ANY (r.brand_ids) THEN 0 ELSE 2048 END) |
-    (CASE WHEN p.emails IS NULL OR (p.emails = 'yes') = r.emails_ok THEN 0 ELSE 4096 END) |
+    (CASE WHEN p.emails IS NULL
+           OR (p.emails = 'yes') = public.admin_people_can_email(r.emails_ok, x_est, x_uploads, p.upload)
+          THEN 0 ELSE 4096 END) |
     (CASE WHEN p.who IS NULL
            OR (r.is_internal AND 'internal' = ANY (p.who))
            OR (NOT r.is_internal AND (
@@ -1924,7 +1949,7 @@ AS $$
     (CASE WHEN p.upload IS NULL OR x_uploads && p.upload THEN 0 ELSE 65536 END) |
     (CASE WHEN p.card IS NULL OR x_card = ANY (p.card) THEN 0 ELSE 131072 END)
 $$;
-REVOKE ALL ON FUNCTION public.admin_people_mask(public.admin_people_journey_row, text, uuid[], text, public.admin_people_fp) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_people_mask(public.admin_people_journey_row, text, uuid[], text, public.admin_people_fp, text) FROM PUBLIC, anon, authenticated;
 
 -- Search (bit 8192): name, email, phone, username, city, how they came in, or a brand they own or were added by.
 CREATE OR REPLACE FUNCTION public.admin_people_search_mask(r public.admin_people_journey_row, x_via_label text, p_search text)
@@ -1950,10 +1975,10 @@ CREATE OR REPLACE FUNCTION public.admin_people_row_fails(r public.admin_people_j
 RETURNS integer
 LANGUAGE sql STABLE
 AS $$
-  SELECT public.admin_people_mask(r, x.via, x.upload_ids, x.card_value, pp.p)
+  SELECT public.admin_people_mask(r, x.via, x.upload_ids, x.card_value, pp.p, x.email_status)
          | public.admin_people_search_mask(r, x.via_label, (pp.p).search)
     FROM (SELECT public.admin_people_fparse(f) AS p) pp
-    LEFT JOIN LATERAL (SELECT c.via, c.via_label, c.upload_ids, c.card_value
+    LEFT JOIN LATERAL (SELECT c.via, c.via_label, c.upload_ids, c.card_value, c.email_status
                          FROM public.admin_people_cache c WHERE c.person_key = r.person_key) x ON true
 $$;
 REVOKE ALL ON FUNCTION public.admin_people_row_fails(public.admin_people_journey_row, jsonb) FROM PUBLIC, anon, authenticated;
@@ -1988,7 +2013,7 @@ AS $$
     (SELECT array_agg(lower(c)) FROM unnest(public.admin_people_tv(p_city)) c),
     upper(p_payout), p_bank, p_jwin, p_jfrom, p_jto, p_brand,
     (SELECT CASE WHEN count(DISTINCT e) = 1 THEN min(e) END FROM unnest(public.admin_people_tv(p_emails)) e),
-    NULL, NULL, NULL, NULL)::public.admin_people_fp)
+    NULL, NULL, NULL, NULL)::public.admin_people_fp, NULL)
 $$;
 REVOKE ALL ON FUNCTION public.admin_people_row_fails_p(public.admin_people_journey_row, text, text, text, text, text, text, text, text, text, text, text, text, text, text, text) FROM PUBLIC, anon, authenticated;
 
@@ -2030,16 +2055,16 @@ REVOKE ALL ON FUNCTION public.admin_audience_row_extra_fails(public.admin_people
 -- seen whole: a rule whose only Who is 'internal' keeps staff and test exactly as People does. p_keep masks the
 -- track bit (~1) for a list-based audience whose rule has no track. Plain SQL with no SET clause, so it is inlined.
 CREATE FUNCTION public.admin_audience_rule_fails(
-  r public.admin_people_journey_row, x_via text, x_via_label text, x_uploads uuid[], x_card text,
+  r public.admin_people_journey_row, x_via text, x_via_label text, x_uploads uuid[], x_card text, x_est text,
   p public.admin_people_fp, f jsonb, p_keep integer, p_upcoming_users uuid[], p_upcoming_emails text[])
 RETURNS boolean
 LANGUAGE sql STABLE
 AS $$
-  SELECT (((public.admin_people_mask(r, x_via, x_uploads, x_card, p)
+  SELECT (((public.admin_people_mask(r, x_via, x_uploads, x_card, p, x_est)
             | public.admin_people_search_mask(r, x_via_label, p.search)) & p_keep) <> 0)
          OR public.admin_audience_row_extra_fails(r, f, p_upcoming_users, p_upcoming_emails)
 $$;
-REVOKE ALL ON FUNCTION public.admin_audience_rule_fails(public.admin_people_journey_row, text, text, uuid[], text,
+REVOKE ALL ON FUNCTION public.admin_audience_rule_fails(public.admin_people_journey_row, text, text, uuid[], text, text,
   public.admin_people_fp, jsonb, integer, uuid[], text[]) FROM PUBLIC, anon, authenticated;
 
 -- Email's play counts: the 20290302004959 body, now reading the People rows with their via / lists / card (the cache,
@@ -2080,7 +2105,7 @@ BEGIN
   IF to_regclass('pg_temp.tmp_4959_people') IS NOT NULL THEN DROP TABLE pg_temp.tmp_4959_people; END IF;
   CREATE TEMP TABLE tmp_4959_people ON COMMIT DROP AS
     SELECT f.r, (f.r).person_key AS pk, lower(btrim((f.r).email)) AS em,
-           f.via, f.via_label, f.upload_ids, f.card_value
+           f.via, f.via_label, f.upload_ids, f.card_value, f.email_status AS est
       FROM public.admin_people_full() f;
   CREATE INDEX ON tmp_4959_people (pk);
   CREATE INDEX ON tmp_4959_people (em);
@@ -2116,7 +2141,7 @@ BEGIN
       DELETE FROM tmp_4959_cand c
        USING tmp_4959_people t
        WHERE t.pk = c.pk
-         AND public.admin_audience_rule_fails(t.r, t.via, t.via_label, t.upload_ids, t.card_value, v_p, v_rule, v_mask,
+         AND public.admin_audience_rule_fails(t.r, t.via, t.via_label, t.upload_ids, t.card_value, t.est, v_p, v_rule, v_mask,
                                               v_users, v_emails);
     END LOOP;
     SELECT count(*) INTO v_n FROM tmp_4959_cand;
@@ -2127,7 +2152,7 @@ BEGIN
       v_mask := CASE WHEN public.admin_people_fv(v_goal, 'track') IS NULL THEN ~1 ELSE ~0 END;
       SELECT count(*) INTO v_g
         FROM tmp_4959_cand c JOIN tmp_4959_people t ON t.pk = c.pk
-       WHERE NOT public.admin_audience_rule_fails(t.r, t.via, t.via_label, t.upload_ids, t.card_value, v_p, v_goal, v_mask,
+       WHERE NOT public.admin_audience_rule_fails(t.r, t.via, t.via_label, t.upload_ids, t.card_value, t.est, v_p, v_goal, v_mask,
                                                   v_users, v_emails);
     END IF;
     v_out := v_out || jsonb_build_object(v_key, jsonb_build_object('matched', v_n, 'goal_reached', v_g));
@@ -2182,10 +2207,15 @@ DECLARE
   v_goal jsonb;
   v_goal_p public.admin_people_fp;
   v_goal_mask integer;
+  v_rule_upload boolean;
 BEGIN
   IF COALESCE(auth.role(), '') <> 'service_role' THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501'; END IF;
   v_def := public.admin_audience_expanded_check(p_def);
   v_has_lists := jsonb_array_length(v_def -> 'lists') > 0;
+  -- A rule that names uploaded lists (upload key): every row it keeps is on one of them, so list rules apply
+  -- (from_list), as on an included list (I-4959-UPLOAD-FILTER-LIST-RULES).
+  SELECT COALESCE(bool_or(public.admin_people_fa(x.f, 'upload') IS NOT NULL), false) INTO v_rule_upload
+    FROM jsonb_array_elements(COALESCE(v_def -> 'rules', '[]'::jsonb)) x(f);
   IF public.admin_audience_uses_upcoming(v_def) THEN
     SELECT u.users, u.emails INTO v_users, v_emails FROM public.admin_audience_upcoming() u;
   END IF;
@@ -2204,7 +2234,7 @@ BEGIN
   RETURN QUERY
   WITH j AS MATERIALIZED (
     SELECT f.r, (f.r).person_key AS pk, lower(btrim((f.r).email)) AS em,
-           f.via, f.via_label, f.upload_ids, f.card_value
+           f.via, f.via_label, f.upload_ids, f.card_value, f.email_status AS est
       FROM public.admin_people_full_live(v_scope_users, v_scope_emails) f
   ),
   ru AS MATERIALIZED (
@@ -2241,28 +2271,32 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM exc_keys k WHERE k.pk = j.pk)
        AND (v_only IS NULL OR j.em = ANY (v_only))
        AND NOT EXISTS (SELECT 1 FROM ru
-                        WHERE public.admin_audience_rule_fails(j.r, j.via, j.via_label, j.upload_ids, j.card_value,
+                        WHERE public.admin_audience_rule_fails(j.r, j.via, j.via_label, j.upload_ids, j.card_value, j.est,
                                                                ru.p, ru.f, ru.keep, v_users, v_emails))
      ORDER BY j.pk
   )
   SELECT (p.r).*,
          (v_goal IS NOT NULL
-          AND NOT public.admin_audience_rule_fails(p.r, p.via, p.via_label, p.upload_ids, p.card_value,
+          AND NOT public.admin_audience_rule_fails(p.r, p.via, p.via_label, p.upload_ids, p.card_value, p.est,
                                                    v_goal_p, v_goal, v_goal_mask, v_users, v_emails)),
-         v_has_lists
+         v_has_lists OR v_rule_upload
     FROM picked p
    ORDER BY p.pk;
 END;
 $$;
 COMMENT ON FUNCTION public.admin_audience_resolve(jsonb, text[]) IS
-  '#4959 / #4847: the People rows an expanded audience definition reaches (lists, exclude lists, rules), worked out live (never the cache), flagged goal_reached and from_list (on an included list). Service role only.';
+  '#4959 / #4847: the People rows an expanded audience definition reaches (lists, exclude lists, rules), worked out live (never the cache), flagged goal_reached and from_list (on an included list, or kept by a rule naming uploaded lists). Service role only.';
 REVOKE ALL ON FUNCTION public.admin_audience_resolve(jsonb, text[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_audience_resolve(jsonb, text[]) TO service_role;
 
 --------------------------------------------------------------------------------
 -- 5. People reads: the list, counts and options from the same rows and predicate.
 --------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.admin_people_filter(p_filters jsonb DEFAULT '{}'::jsonb)
+-- from_list (#4959): the filter names uploaded lists (upload key) and the row is on one, so list rules apply to it:
+-- admin-send-email skips the marketing-agreement check for it, exactly as for a list audience. A new column, so the
+-- function is dropped first (callers select columns by name).
+DROP FUNCTION IF EXISTS public.admin_people_filter(jsonb);
+CREATE FUNCTION public.admin_people_filter(p_filters jsonb DEFAULT '{}'::jsonb)
 RETURNS TABLE (
   person_key text, user_id uuid, email text, name text, first_name text, display_name text,
   username text, phone_e164 text, segment text, app_status text, is_internal boolean,
@@ -2281,7 +2315,8 @@ RETURNS TABLE (
   city_source text, country_source text, last_active_at timestamptz, activity_status text,
   rsvp_count integer, experience_count integer, ticket_count integer, saves_count integer,
   friends_count integer, brand_count integer, first_brand_at timestamptz, published_count integer,
-  bank_connected boolean, payout_countries text[], first_sale_at timestamptz, emails_ok boolean
+  bank_connected boolean, payout_countries text[], first_sale_at timestamptz, emails_ok boolean,
+  from_list boolean
 )
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -2296,13 +2331,14 @@ BEGIN
   v_f := public.admin_people_filter_check(COALESCE(p_filters, '{}'::jsonb));
   v_p := public.admin_people_fparse(v_f);
   RETURN QUERY
-    SELECT (f.r).* FROM public.admin_people_full() f
-     WHERE (public.admin_people_mask(f.r, f.via, f.upload_ids, f.card_value, v_p)
+    SELECT (f.r).*, (v_p.upload IS NOT NULL AND COALESCE(f.upload_ids && v_p.upload, false))
+      FROM public.admin_people_full() f
+     WHERE (public.admin_people_mask(f.r, f.via, f.upload_ids, f.card_value, v_p, f.email_status)
             | public.admin_people_search_mask(f.r, f.via_label, v_p.search)) = 0;
 END;
 $$;
 COMMENT ON FUNCTION public.admin_people_filter(jsonb) IS
-  '#4226 / #4847: the People rows a filter matches. People and admin-send-email both read this, so their counts are equal.';
+  '#4226 / #4847 / #4959: the People rows a filter matches, from_list when the filter names an uploaded list the row is on (list rules apply). People and admin-send-email both read this, so their counts are equal.';
 REVOKE ALL ON FUNCTION public.admin_people_filter(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_people_filter(jsonb) TO authenticated, service_role;
 
@@ -2331,7 +2367,7 @@ BEGIN
   c AS (
     SELECT fs.key, count(*) AS n
       FROM rows x CROSS JOIN fs
-     WHERE (public.admin_people_mask(x.r, x.via, x.upload_ids, x.card_value, fs.p)
+     WHERE (public.admin_people_mask(x.r, x.via, x.upload_ids, x.card_value, fs.p, x.email_status)
             | public.admin_people_search_mask(x.r, x.via_label, (fs.p).search)) = 0
      GROUP BY fs.key
   )
@@ -2377,8 +2413,9 @@ BEGIN
   WITH
   rows AS MATERIALIZED (
     SELECT f.r, f.via, f.via_label, f.upload_ids, f.card_id, f.card_value, f.card_label, f.email_status,
-           (public.admin_people_mask(f.r, f.via, f.upload_ids, f.card_value, v_p)
-            | public.admin_people_search_mask(f.r, f.via_label, v_p.search)) AS fails
+           (public.admin_people_mask(f.r, f.via, f.upload_ids, f.card_value, v_p, f.email_status)
+            | public.admin_people_search_mask(f.r, f.via_label, v_p.search)) AS fails,
+           public.admin_people_can_email((f.r).emails_ok, f.email_status, f.upload_ids, v_p.upload) AS ok
       FROM public.admin_people_full() f
   ),
   hit AS (SELECT * FROM rows WHERE rows.fails = 0),
@@ -2410,9 +2447,13 @@ BEGIN
              CASE WHEN NOT (x.r).is_internal AND (x.r).app_status = 'host_contact_no_app' THEN 'contact' END]) w
      WHERE (x.fails & ~v_who_skip) = 0 AND w IS NOT NULL
     UNION ALL SELECT 'via', x.via, NULL FROM rows x WHERE (x.fails & ~32768) = 0
-    UNION ALL SELECT 'upload', u::text, NULL FROM rows x CROSS JOIN LATERAL unnest(x.upload_ids) u WHERE (x.fails & ~65536) = 0
+    -- An upload option counts as the filter with that upload chosen: list rules for that list apply to Can be emailed.
+    UNION ALL SELECT 'upload', u::text, NULL FROM rows x CROSS JOIN LATERAL unnest(x.upload_ids) u
+     WHERE (x.fails & ~65536 & ~4096) = 0
+       AND (v_p.emails IS NULL
+            OR (v_p.emails = 'yes') = public.admin_people_can_email((x.r).emails_ok, x.email_status, x.upload_ids, ARRAY[u]))
     UNION ALL SELECT 'card', x.card_value, x.card_label FROM rows x WHERE (x.fails & ~131072) = 0
-    UNION ALL SELECT 'emails_ok', CASE WHEN (x.r).emails_ok THEN 'yes' ELSE 'no' END, NULL FROM rows x WHERE (x.fails & ~4096) = 0
+    UNION ALL SELECT 'emails_ok', CASE WHEN x.ok THEN 'yes' ELSE 'no' END, NULL FROM rows x WHERE (x.fails & ~4096) = 0
     UNION ALL SELECT 'explorer_stage', (x.r).explorer_stage, NULL FROM rows x WHERE (x.fails & ~2) = 0
     UNION ALL SELECT 'host_next_step', (x.r).host_next_step, NULL FROM rows x WHERE (x.fails & ~4) = 0
     UNION ALL SELECT 'stopped_step', CASE WHEN (x.r).explorer_stage = 'signing_up' THEN COALESCE((x.r).explorer_stopped_step::text, 'none') END, NULL
@@ -2464,14 +2505,14 @@ BEGIN
   saved_p AS (SELECT s.*, public.admin_people_fparse(s.f) AS p FROM saved s),
   saved_n AS (
     SELECT s.id, count(x.*) FILTER (
-             WHERE (public.admin_people_mask(x.r, x.via, x.upload_ids, x.card_value, s.p)
+             WHERE (public.admin_people_mask(x.r, x.via, x.upload_ids, x.card_value, s.p, x.email_status)
                     | public.admin_people_search_mask(x.r, x.via_label, (s.p).search)) = 0) AS cnt
       FROM saved_p s CROSS JOIN rows x
      GROUP BY s.id
   )
   SELECT jsonb_build_object(
     'total', (SELECT count(*) FROM hit),
-    'can_receive', (SELECT count(*) FROM hit h WHERE (h.r).emails_ok),
+    'can_receive', (SELECT count(*) FROM hit h WHERE h.ok),
     'rows', CASE WHEN p_with_rows THEN COALESCE((
        SELECT jsonb_agg(jsonb_build_object(
                 'person_key', (p.r).person_key, 'user_id', (p.r).user_id, 'email', (p.r).email, 'name', (p.r).name,
@@ -2482,11 +2523,11 @@ BEGIN
                 'host_next_step', (p.r).host_next_step, 'host_checklist', (p.r).host_checklist,
                 'city', (p.r).city, 'country', (p.r).country, 'activity_status', (p.r).activity_status,
                 'last_active_at', (p.r).last_active_at, 'joined_at', (p.r).joined_at,
-                'emails_ok', (p.r).emails_ok, 'marketing_consent', (p.r).marketing_consent,
+                'emails_ok', p.ok, 'marketing_consent', (p.r).marketing_consent,
                 'source', (p.r).source, 'tickets_count', (p.r).tickets_count, 'brand_count', (p.r).brand_count,
                 'published_count', (p.r).published_count,
                 'via', p.via, 'via_label', p.via_label, 'card_id', p.card_id, 'card_value', p.card_value,
-                'card_label', p.card_label, 'email_status', p.email_status)
+                'card_label', p.card_label, 'email_status', CASE WHEN p.ok THEN 'ok' ELSE p.email_status END)
               ORDER BY p.rn)
          FROM page_rows p
         WHERE p.rn > v_page * v_size AND p.rn <= (v_page + 1) * v_size), '[]'::jsonb) ELSE NULL END,
@@ -2571,8 +2612,9 @@ BEGIN
   v_f := public.admin_people_filter_check(COALESCE(p_filters, '{}'::jsonb));
   v_p := public.admin_people_fparse(v_f);
   WITH hit AS MATERIALIZED (
-    SELECT f.* FROM public.admin_people_full() f
-     WHERE (public.admin_people_mask(f.r, f.via, f.upload_ids, f.card_value, v_p)
+    SELECT f.*, public.admin_people_can_email((f.r).emails_ok, f.email_status, f.upload_ids, v_p.upload) AS ok
+      FROM public.admin_people_full() f
+     WHERE (public.admin_people_mask(f.r, f.via, f.upload_ids, f.card_value, v_p, f.email_status)
             | public.admin_people_search_mask(f.r, f.via_label, v_p.search)) = 0
   )
   SELECT count(*)::integer,
@@ -2581,7 +2623,7 @@ BEGIN
            'app_status', (h.r).app_status, 'person_kind', (h.r).person_kind,
            'explorer_stage', (h.r).explorer_stage, 'host_next_step', (h.r).host_next_step,
            'via_label', h.via_label, 'city', (h.r).city, 'country', (h.r).country, 'card_label', h.card_label,
-           'email_status', h.email_status, 'activity_status', (h.r).activity_status,
+           'email_status', CASE WHEN h.ok THEN 'ok' ELSE h.email_status END, 'activity_status', (h.r).activity_status,
            'joined_at', (h.r).joined_at, 'last_active_at', (h.r).last_active_at)
            ORDER BY
              (CASE WHEN v_sort = 'name' AND v_asc THEN lower(COALESCE((h.r).name, (h.r).email)) END) ASC NULLS LAST,

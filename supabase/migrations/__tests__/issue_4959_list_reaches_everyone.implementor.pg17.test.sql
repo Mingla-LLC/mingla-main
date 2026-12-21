@@ -13,7 +13,7 @@
 --   most 2,000 new cards per upload; the link is a card_links row (leads.crm_record_id is its mirror).
 -- I-4959-LIST-NEVER-WIDENS is retired by this migration (Seth, 21 Dec 2026).
 --
---   L-1  dry run: the review counts every bucket and writes nothing.
+--   L-1  dry run: the review counts every bucket (already in People with a card, too) and writes nothing.
 --   L-2  real build saves rows with name, last name, business; nothing is added until add_people runs.
 --   L-3  add_people: leads, events, cards (made / linked / noted / test), names, owner, source outreach, card_links;
 --        admin_audience_list_finish refreshes the People rows.
@@ -22,6 +22,12 @@
 --   L-6  resolve flags from_list; a play without lists is not from_list.
 --   L-7  admin_email_blocked_emails reasons; service role only.
 --   L-8  card links stay in step: no drift; lead_recompute keeps the name; creators pipeline gets ugc_one_off.
+--   L-9  a People / Email filter naming the upload applies list rules: can receive = the review's will receive,
+--        admin_people_filter and a play rule on the upload are from_list; with no upload consent still applies.
+-- MINGLA-INVARIANT: I-4959-UPLOAD-FILTER-LIST-RULES | issue #4959 | a filter naming uploaded lists (upload key) lifts
+--   only the marketing-agreement gate for the people on them (admin_people_can_email): People's can receive, its Can
+--   be emailed chip, admin_people_filter.from_list (Email's People-filter send) and admin_audience_resolve.from_list
+--   (a play rule on the upload) all count the review's will receive; a filter without upload still applies consent.
 --
 -- FAILS-ON-REVERT: without 20290312004959 admin_audience_list_add_people, admin_email_blocked_emails and the new
 -- columns do not exist and every check fails.
@@ -153,6 +159,12 @@ begin
                                  (select rows from tx_rows))));
   perform pg_temp.chk('L-1', 'the review: who gets it', format('%s = %s already + %s new',
       v -> 'review' ->> 'gets_email', v -> 'review' ->> 'already_in_people', v -> 'review' ->> 'new_people'), '4 = 1 already + 3 new');
+  insert into tx_ids (k, n) values ('review_gets', (v -> 'review' ->> 'gets_email')::integer);
+  -- Found in the browser: the "already in People" line claimed a note for each of them. It now says how many of THEM
+  -- have a card (ex1's card C1), never the cards line's total (which also counts new people matched by phone).
+  perform pg_temp.chk('L-1', 'the review: already in People with a card that gets a note',
+    format('%s of %s (all notes %s)', v -> 'review' ->> 'already_card_noted', v -> 'review' ->> 'already_in_people',
+           v -> 'review' -> 'cards' ->> 'noted'), '1 of 1 (all notes 4)');
   perform pg_temp.chk('L-1', 'the review: left out, by reason', (v -> 'review' -> 'left_out')::text,
     '{"bounced": 2, "invalid": 1, "duplicate": 1, "phone_only": 1, "staff_test": 1, "contact_rule": 2, "unsubscribed": 1}');
   perform pg_temp.chk('L-1', 'the review: cards made, noted, over the cap',
@@ -328,6 +340,43 @@ begin
   perform pg_temp.chk('L-6', 'a play with no list is not from_list',
     (pg_temp.svc($q$select coalesce(string_agg(distinct from_list::text, ','), 'none') from public.admin_audience_resolve('{"rules":[{"track":"explorers"}]}')$q$)
        in ('false', 'none'))::text, 'true');
+end;
+$t$;
+
+-- ─────────────── L-9 an upload filter applies list rules (found in the browser, 21 Dec) ───────────────
+-- "Add … and continue to send" landed on People filtered by the upload, where "can receive" and Email's People-filter
+-- send applied the marketing-agreement check to the list's new people (2 of 20). One rule now (admin_people_can_email):
+-- a filter naming the upload counts exactly the review's "will receive"; without it consent still applies.
+do $t$
+declare v_list uuid := (select id from tx_ids where k = 'list'); v_up text; v jsonb;
+begin
+  v_up := format('{"upload":["%s"]}', v_list);
+  v := pg_temp.j(pg_temp.as_('ada', format('select public.admin_people_page(%L::jsonb, ''joined_at'', ''desc'', 0, 50)::text', v_up)));
+  perform pg_temp.chk('L-9', 'People filtered by the upload: can receive equals the review''s will receive',
+    format('%s can receive of %s', v ->> 'can_receive', v ->> 'total'),
+    format('%s can receive of %s', (select n from tx_ids where k = 'review_gets'), 9));
+  perform pg_temp.chk('L-9', 'its rows say Can email for the new people (no marketing-agreement block)',
+    (select string_agg(x ->> 'email' || ':' || (x ->> 'email_status'), ',' order by x ->> 'email')
+       from jsonb_array_elements(v -> 'rows') x
+      where x ->> 'email' in ('l4959-new1@mingla-fixture.org', 'l4959-soft@mingla-fixture.org', 'l4959-unsub@mingla-fixture.org', 'l4959-dnc@mingla-fixture.org')),
+    'l4959-dnc@mingla-fixture.org:do_not_contact,l4959-new1@mingla-fixture.org:ok,l4959-soft@mingla-fixture.org:ok,l4959-unsub@mingla-fixture.org:unsubscribed');
+  perform pg_temp.chk('L-9', 'the Can be emailed chip under the upload counts the same',
+    pg_temp.j(pg_temp.as_('ada', format('select public.admin_people_page(%L::jsonb, ''joined_at'', ''desc'', 0, 1, false)::text',
+      format('{"upload":["%s"],"emails_ok":"yes"}', v_list)))) ->> 'total',
+    (select n::text from tx_ids where k = 'review_gets'));
+  perform pg_temp.chk('L-9', 'Email''s People filter (admin_people_filter): every row on the upload is from_list',
+    pg_temp.svc(format('select string_agg(distinct from_list::text, '','') || '':'' || count(*) from public.admin_people_filter(%L::jsonb)', v_up)),
+    'true:9');
+  perform pg_temp.chk('L-9', 'a play whose rule names the upload is from_list too',
+    pg_temp.svc(format($q$select string_agg(distinct from_list::text, ',') from public.admin_audience_resolve('{"rules":[{"upload":["%s"]}]}')$q$, v_list)),
+    'true');
+  -- The same person with no upload in the filter: consent still applies.
+  perform pg_temp.chk('L-9', 'without the upload filter a new list person is not from_list and cannot receive',
+    pg_temp.svc($q$select from_list::text || ':' || emails_ok::text from public.admin_people_filter('{"search":"l4959-new1@"}')$q$),
+    'false:false');
+  perform pg_temp.chk('L-9', 'a normal audience (no upload) still applies consent in can receive',
+    pg_temp.j(pg_temp.as_('ada', $q$select public.admin_people_page('{"search":"l4959-new1@"}'::jsonb, 'joined_at', 'desc', 0, 1, false)::text$q$)) ->> 'can_receive',
+    '0');
 end;
 $t$;
 

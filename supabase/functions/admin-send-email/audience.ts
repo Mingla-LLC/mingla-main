@@ -234,8 +234,11 @@ export function requiresMarketingConsent(
   // complained and staff/test are still left out by the snapshot. I-4959-LIST-NEVER-WIDENS is retired.
   // Invariants I-4959-LIST-REACHES-EVERYONE, I-4959-LIST-STILL-BLOCKED and I-4959-SEND-CONSENT (declared in
   // issue_4959_email_audiences.implementor.test.ts).
+  // #4959 (Seth, 21 Dec): the same list rule for a People filter naming uploaded lists (upload key): the server
+  // flags from_list on the people on them (admin_people_filter, I-4959-UPLOAD-FILTER-LIST-RULES), so "Email these"
+  // from an uploaded list reaches the same people the list itself does.
+  if (row.from_list === true && (audience.mode === "audience" || audience.mode === "people")) return false;
   if (audience.mode === "audience") {
-    if (row.from_list === true) return false;
     return AUDIENCE_CONSENT_STATUSES.includes(String(row.app_status ?? ""));
   }
   return NO_ACCOUNT_STATUSES.includes(String(row.app_status ?? ""));

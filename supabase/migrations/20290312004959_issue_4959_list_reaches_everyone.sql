@@ -584,6 +584,8 @@ BEGIN
     SELECT
       count(*) AS total,
       count(*) FILTER (WHERE bucket = 'already') AS already,
+      -- Of those already in People, how many have a card that gets a note (the review says exactly this).
+      count(*) FILTER (WHERE bucket = 'already' AND has_card) AS already_card,
       count(*) FILTER (WHERE bucket = 'new') AS fresh,
       count(*) FILTER (WHERE bucket = 'unsubscribed') AS unsubscribed,
       count(*) FILTER (WHERE bucket = 'contact_rule') AS contact_rule,
@@ -602,6 +604,7 @@ BEGIN
     'rows_total', c.total,
     'gets_email', c.already + c.fresh,
     'already_in_people', c.already,
+    'already_card_noted', c.already_card,
     'new_people', c.fresh,
     'people_added', c.people_added,
     'left_out', jsonb_build_object('unsubscribed', c.unsubscribed, 'contact_rule', c.contact_rule, 'bounced', c.bounced,

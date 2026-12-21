@@ -383,13 +383,20 @@ describe("#4959 T-U4 a list reaches everyone on it", () => {
 
   it("the review: who gets the email, who is new, who is left out and why (every line, zeros too)", () => {
     const review = {
-      rows_total: 1211, gets_email: 1180, already_in_people: 38, new_people: 1142, people_added: 1173,
+      rows_total: 1211, gets_email: 1180, already_in_people: 38, already_card_noted: 30, new_people: 1142, people_added: 1173,
       left_out: { unsubscribed: 4, contact_rule: 2, bounced: 6, invalid: 0, duplicate: 0, phone_only: 0, staff_test: 19 },
       cards: { made: 1150, noted: 40, over_cap: 0, cap: 2000 },
     };
     const lines = listParse.reviewLines(review);
     assert.equal(lines.receive, 1180);
-    assert.deepEqual(lines.gets.map((l) => `${l.label}: ${l.count}`), ["Already in People, card gets a note: 38", "New: person and card added: 1142"]);
+    assert.deepEqual(lines.gets.map((l) => `${l.label}: ${l.count}`), ["Already in People (30 cards get a note): 38", "New, added to People: 1142"]);
+    // Found in the browser (#4959): 2 already in People, only 1 with a card. The line never claims more notes than
+    // there are cards, and it never claims a card for everyone.
+    const found = listParse.reviewLines({ already_in_people: 2, already_card_noted: 1, new_people: 18, cards: { made: 18, noted: 1 } });
+    assert.equal(found.gets[0].label, "Already in People (1 card gets a note)");
+    assert.equal(found.gets[0].count, 2);
+    assert.equal(listParse.reviewLines({ already_in_people: 3, already_card_noted: 0 }).gets[0].label, "Already in People");
+    assert.equal(listParse.reviewCardWords({ cards: { made: 18, noted: 1 } }, "Hosts"), "18 new cards in Hosts · 1 existing card gets a note.");
     assert.deepEqual(lines.out.map((l) => `${l.label}: ${l.count}`), [
       "Unsubscribed or suppressed: 4", "Do not contact or Warm intro only: 2", "Bounced for good or marked spam before: 6",
       "Invalid address: 0", "Duplicate rows in the file: 0", "Phone only, no email: 0", "Staff and test: 19",

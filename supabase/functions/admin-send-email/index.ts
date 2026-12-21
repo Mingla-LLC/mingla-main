@@ -320,7 +320,11 @@ export async function loadDirectoryRows(
       : peopleFilter
       ? supabase.rpc("admin_people_filter", { p_filters: audience?.people ?? {} })
       : supabase.rpc("admin_people_directory"))
-      .select(audienceMode ? `${DIRECTORY_COLUMNS},goal_reached,from_list` : DIRECTORY_COLUMNS)
+      .select(audienceMode
+        ? `${DIRECTORY_COLUMNS},goal_reached,from_list`
+        : peopleFilter
+        ? `${DIRECTORY_COLUMNS},from_list`
+        : DIRECTORY_COLUMNS)
       .order("person_key", { ascending: true })
       .range(offset, offset + RECIPIENT_PAGE_SIZE - 1);
     if (audience && !peopleFilter && !audienceMode) query = applyDirectoryFilters(query, audience);

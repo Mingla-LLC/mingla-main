@@ -231,6 +231,16 @@ export const NEW_CARD_CAP = 2000;
 const num = (value) => Number(value) || 0;
 
 /**
+ * "Already in People" says how many of THOSE people have a card that gets a note (already_card_noted), never more:
+ * "Already in People (1 card gets a note)". New cards and every note are on the cards line below.
+ */
+function alreadyWords(review) {
+  const noted = num(review?.already_card_noted);
+  if (!num(review?.already_in_people) || !noted) return "Already in People";
+  return `Already in People (${noted.toLocaleString()} ${noted === 1 ? "card gets" : "cards get"} a note)`;
+}
+
+/**
  * The review's lines from the dry run (admin_audience_list_build review). Every line is shown, zeros included,
  * so a reason that went missing reads 0, never disappears.
  */
@@ -240,8 +250,8 @@ export function reviewLines(review) {
     receive: num(review?.gets_email),
     total: num(review?.rows_total),
     gets: [
-      { key: "already", label: "Already in People, card gets a note", count: num(review?.already_in_people), tone: "ok" },
-      { key: "new", label: "New: person and card added", count: num(review?.new_people), tone: "new" },
+      { key: "already", label: alreadyWords(review), count: num(review?.already_in_people), tone: "ok" },
+      { key: "new", label: "New, added to People", count: num(review?.new_people), tone: "new" },
     ],
     out: [
       { key: "unsubscribed", label: "Unsubscribed or suppressed", count: num(left.unsubscribed), tone: "bad" },

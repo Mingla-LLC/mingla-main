@@ -656,6 +656,40 @@ Deno.test("T-E11b a non-list lead with no consent is counted as no consent in an
   assertEquals(estimate.will_receive, 1);
 });
 
+Deno.test("T-E11c a People filter naming an upload reaches the list's people like the list does; without it consent applies", async () => {
+  // Found in the browser (21 Dec): People's "Email these" from an uploaded list said 2 will receive, the review 20.
+  // The server flags from_list on admin_people_filter rows when the filter names the upload (I-4959-UPLOAD-FILTER-LIST-RULES).
+  const rowsFor = (fromList: boolean) => [
+    person("e:new@mingla-fixture.org", "new@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no", from_list: fromList }),
+    person("e:new2@mingla-fixture.org", "new2@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no", from_list: fromList }),
+    person("u:1", "ex@mingla-fixture.org", { app_status: "explorer", marketing_consent: "no", from_list: fromList }),
+    person("e:unsub@mingla-fixture.org", "unsub@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "unsubscribed", from_list: fromList }),
+    person("e:dnc@mingla-fixture.org", "dnc@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no", from_list: fromList }),
+  ];
+  const estimateFor = async (people: Row, fromList: boolean) => {
+    const db = fakeDb({
+      rpc: {
+        admin_people_filter: () => rowsFor(fromList),
+        admin_email_blocked_emails: () => [{ email: "dnc@mingla-fixture.org", reason: "do_not_contact" }],
+      },
+    });
+    const estimate = await estimateAudience(db as never, normalizeAudience({ mode: "people", people }), { actorId: SENDER_USER, caller: db as never });
+    return { estimate, call: db.calls.find((c) => c.fn === "admin_people_filter") };
+  };
+  const up = await estimateFor({ upload: [LIST] }, true);
+  assert(String(up.call?.select).endsWith(",from_list"), "a People-filter send reads from_list");
+  assertEquals(up.estimate.will_receive, 3, "both new list people and the account; unsubscribed and Do not contact still out");
+  assertEquals(up.estimate.no_consent, 0);
+  // A normal (non-upload) audience: the server sends from_list false, so consent still applies to the two leads.
+  const plain = await estimateFor({ who: ["lead", "explorer"] }, false);
+  assertEquals(plain.estimate.no_consent, 2);
+  assertEquals(plain.estimate.will_receive, 1);
+  // The bypass is the server's flag only: a people-mode lead without from_list needs a yes.
+  const lead = directoryRowToRecipient(person("e:x@mingla-fixture.org", "x@mingla-fixture.org", { app_status: "lead_no_app", marketing_consent: "no" }));
+  assertEquals(requiresMarketingConsent({ mode: "people", people: { upload: [LIST] } }, lead), true);
+  assertEquals(requiresMarketingConsent({ mode: "people", people: { upload: [LIST] } }, { ...lead, from_list: true }), false);
+});
+
 Deno.test("T-E12 every send skips bounces and complaints; bulk sends also skip contact rules; a failed read sends nothing", async () => {
   const blockedRows = [
     { email: "DNC@mingla-fixture.org", reason: "do_not_contact" },
