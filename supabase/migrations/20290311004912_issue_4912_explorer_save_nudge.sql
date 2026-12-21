@@ -244,6 +244,11 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public.notification_preferences np
                       WHERE np.user_id = p_user AND np.email_enabled IS FALSE)
      AND public.can_send(p_user, 'marketing', 'email', p_email)
+     -- can_send compares a suppressed address as it was stored; one stored
+     -- with capitals or spaces must stop the email too (as forms_send_gate does).
+     AND NOT EXISTS (SELECT 1 FROM public.channel_suppressions cs
+                      WHERE cs.channel = 'email' AND cs.scope IN ('marketing', 'all')
+                        AND lower(btrim(cs.contact)) = p_email)
      AND NOT EXISTS (SELECT 1 FROM public.marketing_unsubscribes mu
                       WHERE lower(btrim(mu.contact_email)) = p_email
                         AND mu.channel IN ('email', 'all'));

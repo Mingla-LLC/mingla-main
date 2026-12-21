@@ -362,6 +362,12 @@ BEGIN
   PERFORM pg_temp.person('p_suppc', '30 hours', 'P_SuppC@N4912-People.com');
   INSERT INTO public.channel_suppressions(contact, channel, scope, reason)
   VALUES ('p_suppc@n4912-people.com', 'email', 'all', 'bounce');
+  PERFORM pg_temp.person('p_suppsp', '30 hours');   -- a suppressed address stored with capitals and spaces
+  INSERT INTO public.channel_suppressions(contact, channel, scope, reason)
+  VALUES (' P_SuppSp@N4912-People.com ', 'email', 'marketing', 'unsubscribe');
+  PERFORM pg_temp.person('p_suppsms', '30 hours');  -- the same address suppressed for texts only
+  INSERT INTO public.channel_suppressions(contact, channel, scope, reason)
+  VALUES ('p_suppsms@n4912-people.com', 'sms', 'all', 'stop_keyword');
   PERFORM pg_temp.person('p_supptx', '30 hours');
   INSERT INTO public.channel_suppressions(user_id, channel, scope, reason)
   VALUES (pg_temp.u('p_supptx'), 'email', 'transactional', 'manual');
@@ -538,6 +544,10 @@ BEGIN
   PERFORM pg_temp.eq((pg_temp.got(6, 'p_suppu') ->> 'emailAllowed')::boolean, false, 'N-10 a suppression on the person');
   PERFORM pg_temp.eq((pg_temp.got(6, 'p_suppc') ->> 'emailAllowed')::boolean, false,
     'N-10 a suppression on the address, whatever the profile''s case');
+  PERFORM pg_temp.eq((pg_temp.got(6, 'p_suppsp') ->> 'emailAllowed')::boolean, false,
+    'N-10 a suppression stored with capitals and spaces');
+  PERFORM pg_temp.eq((pg_temp.got(6, 'p_suppsms') ->> 'emailAllowed')::boolean, true,
+    'N-10 a suppression for texts does not block email');
   PERFORM pg_temp.eq((pg_temp.got(6, 'p_supptx') ->> 'emailAllowed')::boolean, true,
     'N-10 a transactional suppression does not block this email');
   PERFORM pg_temp.eq((pg_temp.got(6, 'p_unsub') ->> 'emailAllowed')::boolean, false,
@@ -684,6 +694,10 @@ BEGIN
   PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_supptx'), 24, 'p_supptx@n4912-people.com'),
     'N-11 once the person''s address has changed, the old one is not written to');
   PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_supptx'), 24, NULL), 'N-11 no address is a no');
+  -- A suppression stored untidily, added after the claim, stops the email at the last moment too.
+  INSERT INTO public.channel_suppressions(contact, channel, scope, reason) VALUES (' P_UnsubSms@N4912-People.com', 'email', 'all', 'bounce');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_unsubsms'), 24, pg_temp.mail('p_unsubsms')),
+    'N-11 a suppression added since the claim, however it was typed, is a no');
   -- Push switched off after the claim.
   PERFORM pg_temp.ok(public.explorer_save_nudge_push_allowed(pg_temp.u('e24')) AND NOT public.explorer_save_nudge_push_allowed(pg_temp.u('p_pushoff'))
     AND NOT public.explorer_save_nudge_push_allowed(pg_temp.u('p_chip')), 'N-10 the push rule answers for a person on its own');

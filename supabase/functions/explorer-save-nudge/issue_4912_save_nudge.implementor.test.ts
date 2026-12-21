@@ -325,8 +325,10 @@ Deno.test("D-13: the email is the copy in the Mingla frame with one button and a
   const email = h.calls.emails[0] as Record<string, string>;
   assertEquals(email.to, "ada@harmattan-guest.ng");
   assertEquals(email.from, NUDGE_FROM);
-  assertStringIncludes(email.from, "hello@campaigns.usemingla.com");
-  assertEquals(email.replyTo, "noreply@usemingla.com");
+  assertEquals(email.from, "Mingla <noreply@usemingla.com>");
+  assertEquals(email.replyTo, "info@usemingla.com");
+  // resend-webhook counts an event as a campaign's by this pattern, and refuses one it cannot match.
+  assert(!/@campaigns[.]usemingla[.]com>?\s*$/.test(email.from.toLowerCase()), "not the campaign domain");
   assertEquals(email.subject, "Tom & <Jerry>", "the subject line itself is not HTML");
   assertEquals(email.idempotencyKey, `explorer-save-nudge-24-${USER}`);
   // The same two addresses Mingla's form follow-ups use (#4452): a page for a person, an API route for a mail client.
@@ -684,7 +686,7 @@ Deno.test("W-6: the email request carries its key, the recipient and the one-cli
   const body = JSON.parse(String(sent.init.body));
   assertEquals(body.to, ["ada@harmattan-guest.ng"]);
   assertEquals(body.from, NUDGE_FROM);
-  assertEquals(body.reply_to, "noreply@usemingla.com");
+  assertEquals(body.reply_to, "noreply@usemingla.com"); // as passed in by this test
   assertEquals(body.subject, "s");
   assertEquals(body.html, "<p>h</p>");
   assertEquals(body.text, "t");

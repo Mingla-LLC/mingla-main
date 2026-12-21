@@ -23,6 +23,7 @@
 import { escapeHtml } from "../_shared/email/escape.ts";
 import { renderHeadline, renderPrimaryButton, renderShell } from "../_shared/email/shell.ts";
 import { APP_CTA_LABEL, MINGLA_APP_LINK_URL } from "../_shared/email/appLink.ts";
+import { FALLBACK_FROM, FALLBACK_REPLY_TO } from "../_shared/formsSenders.ts";
 
 export type NudgeStep = 24 | 72;
 
@@ -109,9 +110,11 @@ export const NUDGE_TYPE = "explorer_save_nudge";
 export const NUDGE_DEEP_LINK = "mingla://home";
 export const BATCH_LIMIT = 25;
 export const RUN_BUDGET_MS = 15_000;
-// Mingla's own marketing email goes from the campaigns domain (#4419, as admin-send-email).
-export const NUDGE_FROM = "Mingla <hello@campaigns.usemingla.com>";
-export const NUDGE_REPLY_TO = "noreply@usemingla.com";
+// Sent as Mingla's form follow-ups are (#4452): from usemingla.com, with replies to the team.
+// Not from campaigns.usemingla.com: resend-webhook treats every delivery event from that domain
+// as a campaign's, and one it cannot match to a campaign or an Admin send is refused and retried.
+export const NUDGE_FROM = `Mingla <${FALLBACK_FROM}>`;
+export const NUDGE_REPLY_TO = FALLBACK_REPLY_TO;
 // Mingla's own (no brand) unsubscribe, the one form follow-ups use (#4452): the link opens
 // usemingla.com/unsubscribe, the mail client's one-click posts to the API route, and both end in
 // self-serve-unsubscribe, which stops all Mingla marketing email to the address. A token with no
