@@ -970,8 +970,8 @@ export function phase3dContractDigest(manifest) {
 // #4912 bundle C (new explorer nudge): migration 20290311004912_issue_4912_explorer_save_nudge registered after 20290310004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4912 activation suite in the #1931 and #2117 lists; no filtered-replay skip (its functions are plpgsql, and its tables reference only auth.users and seeding_cities); re-sealed.
 // #3281 bundle 4 (guest-list export follow-ups): migration 20290312003281_issue_3281_roster_export_followups registered after 20290311004912 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it drift-guards bodies they skip); its pg17 suite registered in both suite lists; re-sealed.
 // paid-checkout-py-charge (#4988): migration 20290313100000_paid_checkout_py_charge_identity registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in the #1931 and #2117 lists
-// #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "70add058b0b1864d8a3f255cf437267dd36240c0a0dbf2e224655fb728a764a7";
+// #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; both skipped by EXACT filename in the #1931 and #2117 filtered replays.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "28f569dfe3654a3940f5a96bcf9ce7919e09051f04948674e7f4e5fc013a5f24";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
