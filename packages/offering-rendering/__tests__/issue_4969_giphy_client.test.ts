@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-GIF-BY-REFERENCE | issue #4969 | a chat GIF is a GIPHY reference built from the fixed_width renditions (webp, mp4, still, w/h), every url on a GIPHY media host; the client asks GIPHY at rating pg and types every failure; the app copy of the shape equals the database's
+// Enforces I-4969-GIF-BY-REFERENCE (declared in supabase/migrations/__tests__/issue_4969_gif_and_chat_files.implementor.pg17.test.sql): a chat GIF is a GIPHY reference built from the fixed_width renditions (webp, mp4, still, w/h), every url on a GIPHY media host; the client asks GIPHY at rating pg and types every failure; the app copy of the shape equals the database's
 /**
  * Issue #4969 (items 1 + 10a) — the shared GIPHY client and the GIF reference.
  *
@@ -9,8 +9,8 @@
  * GIPHY through isValidGifRef -> red.
  */
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { gifRefFromGiphy, isGiphyMediaUrl, isValidGifRef, readGifRef } from "../gif/gifRef.ts";
-import { GiphyError, GIPHY_PAGE_SIZE, giphyErrorCopy, searchGifs, trendingGifs } from "../gif/giphyClient.ts";
+import { isGiphyMediaUrl, isValidGifRef, readGifRef } from "../gif/gifRef.ts";
+import { gifRefFromGiphy, GiphyError, GIPHY_PAGE_SIZE, giphyErrorCopy, searchGifs, trendingGifs } from "../gif/giphyClient.ts";
 
 const M = "https://media3.giphy.com/media/v1.Y2lkPTc5/abc123/";
 const result = (id = "abc123") => ({

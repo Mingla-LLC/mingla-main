@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4969-CHAT-FILE-CHECKED | issue #4969 | one chat document list (PDF, Word, Excel, PowerPoint, text, CSV; no zip) in packages/offering-rendering/chatFiles.ts equals the server's issue_4969_is_chat_document_mime, the message-attachments bucket's documents and chat-file-verify's list
+// Enforces I-4969-CHAT-FILE-CHECKED (declared in supabase/migrations/__tests__/issue_4969_gif_and_chat_files.implementor.pg17.test.sql): one chat document list (PDF, Word, Excel, PowerPoint, text, CSV; no zip) in packages/offering-rendering/chatFiles.ts equals the server's issue_4969_is_chat_document_mime, the message-attachments bucket's documents and chat-file-verify's list
 /**
  * Issue #4969 (item 10b) — the chat document list and the file card's words.
  *
@@ -8,14 +8,8 @@
  * type from the migration) -> the parity tests go red.
  */
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import {
-  CHAT_DOCUMENT_MIME_TYPES,
-  chatDocumentMime,
-  chatFileCardState,
-  chatFileFamily,
-  chatFileMetaLine,
-  formatChatFileSize,
-} from "../chatFiles.ts";
+import { CHAT_DOCUMENT_MIME_TYPES, chatDocumentMime, chatFileCardState } from "../chatFiles.ts";
+import { chatFileFamily, chatFileMetaLine, formatChatFileSize } from "../chatFiles/cardFacts.ts";
 import { CHAT_DOCUMENT_MIME_TYPES as VERIFY_LIST } from "../../../supabase/functions/chat-file-verify/verify.ts";
 
 const sorted = (list: readonly string[]) => [...list].sort();

@@ -1,6 +1,6 @@
 // @ts-nocheck — Deno-runtime suite (deno2-discovered lane); app-mobile's tsc sweep has no Deno globals.
 /* eslint-disable import/no-unresolved -- Deno-discovered suite; Expo ESLint does not resolve URL imports. */
-// MINGLA-INVARIANT: I-4969-ONE-ENDED-RULE | issue #4969 | the Explorer deck (snapshot restore, fresh merge, cached select, on-screen list), Likes/Calendar, the experience and event pages and buyer web /exp/ all decide "ended" through packages/offering-rendering/offeringCurrency.ts; none re-implements it from status === "ended" or from a date's START.
+// Enforces I-4969-ONE-ENDED-RULE (declared in packages/offering-rendering/__tests__/issue_4969_offering_currency.test.ts): the Explorer deck (snapshot restore, fresh merge, cached select, on-screen list), Likes/Calendar, the experience and event pages and buyer web /exp/ all decide "ended" through packages/offering-rendering/offeringCurrency.ts; none re-implements it from status === "ended" or from a date's START.
 /**
  * Issue #4969 (items 6 + 7) — ONE fixture through every surface.
  *
