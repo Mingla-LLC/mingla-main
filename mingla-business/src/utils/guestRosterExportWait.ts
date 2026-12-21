@@ -18,6 +18,8 @@ export const GUEST_ROSTER_EXPORT_WAIT_MS = 90_000;
 /** When the page tells the host it is still working. */
 export const GUEST_ROSTER_EXPORT_STILL_WAITING_MS = 30_000;
 
+/** How long the page waits for the server to accept a new export request. */
+export const GUEST_ROSTER_EXPORT_REQUEST_TIMEOUT_MS = 15_000;
 /** How long one status ask may take before it counts as missed. */
 export const GUEST_ROSTER_EXPORT_ASK_TIMEOUT_MS = 10_000;
 /** How many asks in a row may fail before the wait gives up with an error. */
@@ -58,13 +60,26 @@ const askOnce = (
   jobId: string,
   askTimeoutMs: number,
 ): Promise<Record<string, unknown>> =>
-  new Promise<Record<string, unknown>>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("guest_roster_export_status_timeout")), askTimeoutMs);
-    getStatus(jobId).then(
+  withGuestRosterExportTimeout(() => getStatus(jobId), askTimeoutMs, "guest_roster_export_status_timeout");
+
+/**
+ * Runs one request and gives up on it after timeoutMs, rejecting with an
+ * Error whose message is `code`. The request itself is not aborted (the
+ * shared client offers no handle); its late answer is dropped.
+ */
+export function withGuestRosterExportTimeout<T>(
+  run: () => Promise<T>,
+  timeoutMs: number,
+  code: string,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(code)), timeoutMs);
+    run().then(
       (value) => { clearTimeout(timer); resolve(value); },
       (error: unknown) => { clearTimeout(timer); reject(error); },
     );
   });
+}
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
