@@ -712,8 +712,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 step B slice B1 (2026-12-20): migrations 20290309204943_issue_4943_cron_registry_and_response_health and 20290309214943_issue_4943_adopt_unowned_cron_jobs registered after 20290308004943 in the three full-replay inventories (no filtered-lane skip: they create their own tables and functions, re-create the #1647 purge function and guard on pg_cron/pg_net/Vault); the issue_4943_b1_cron_registry pg17 suite, the registry contract deno suite and their sidecars in the #1931 and #2117 ones; re-sealed.
 // #4943 B1 rework 1: the tester adversarial suite issue_4943_b1_cron_response_health.tester_adversarial and its sidecar registered after the B1 contract suite in the #1931 and #2117 inventories; re-sealed.
 // #4943 B1 follow-up: migration 20290309224943_issue_4943_register_card_links_audit (registry row for #4847 M60 issue_4847_card_links_audit) registered after 20290309214943 in the three full-replay inventories; re-sealed.
+// #4912 bundle B (city and event report): migration 20290310004912 (renamed from 20290309004912 to sort after #4943's cron registry, 20290309224943) registered after 20290309224943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar before the #4912 activation suite and the launch-city parity Deno suite and sidecar after it in the #1931 and #2117 lists; no filtered-replay skip (every function is plpgsql, nothing is bound at CREATE); re-sealed.
 // #4969 GIF and chat files: migrations 20290310044969 and 20290310054969 registered in the #1857, #1931 and #2117 inventories (full replay, no filtered-lane skip) and the issue_4969_gif_and_chat_files pg17 suite and its sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
-export const BOOTSTRAP_SHA256 = "c2bb438c907f88bff13945e3cfe2e985fd489475f5956e77fb9b6c9d27f2f57c";
+export const BOOTSTRAP_SHA256 = "7e21e07247a4acd69d4c2b06b1797c1d9cdb408052bf35a257214a35b6c0df2c";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
