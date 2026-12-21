@@ -1826,7 +1826,9 @@
         "mingla-business/src/components/guests/TicketLinksSheet.tsx",
         "supabase/migrations/20281127004573_issue_4573_form_request_safeupdate.sql",
         "supabase/migrations/20290111013281_issue_3281_roster_booked_start.sql",
-        "supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql"
+        "supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql",
+        "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
+        "mingla-business/src/utils/guestRosterExportWait.ts"
       ]
     },
     {

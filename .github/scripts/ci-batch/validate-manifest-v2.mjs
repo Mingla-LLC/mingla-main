@@ -968,8 +968,9 @@ export function phase3dContractDigest(manifest) {
 // #4569 sign-in code send caps: 20290309234569 registered after 20290309224943 and its pg17 suite after the #4569 own-codes suite; re-sealed.
 // #4969 GIF and chat files: migrations and pg17 suite registered in the full-replay inventories; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4912 bundle C (new explorer nudge): migration 20290311004912_issue_4912_explorer_save_nudge registered after 20290310004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4912 activation suite in the #1931 and #2117 lists; no filtered-replay skip (its functions are plpgsql, and its tables reference only auth.users and seeding_cities); re-sealed.
+// #3281 bundle 4 (guest-list export follow-ups): migration 20290312003281_issue_3281_roster_export_followups registered after 20290311004912 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it drift-guards bodies they skip); its pg17 suite registered in both suite lists; re-sealed.
 // paid-checkout-py-charge (#4988): migration 20290313100000_paid_checkout_py_charge_identity registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in the #1931 and #2117 lists
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "8fb5dc0ce8c3a26ca383fce60c6ea0b951d6c872a4ffa838b4f42df32f55f5c4";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "6354f3785618c9459e4345e18c7c76f2635299d63dd89a9b11f46abf09525890";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
