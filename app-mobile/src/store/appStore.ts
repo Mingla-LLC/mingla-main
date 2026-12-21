@@ -250,6 +250,12 @@ interface AppState {
     import('../types/discoverFeed').DiscoverFiltersV2
   >>;
   discoverPendingWatchCity: string | null;
+  /**
+   * #4969 (D3) — a one-shot "open Discover on this kind with these filters"
+   * request (e.g. Find similar from an ended experience). DiscoverScreen applies
+   * it once and clears it. Session-only, like the other Discover fields.
+   */
+  discoverPendingFilters: import('../types/discoverFeed').DiscoverFiltersV2 | null;
 
   // Actions
   setAuth: (user: User | null) => void;
@@ -286,6 +292,7 @@ interface AppState {
   setDiscoverSelectedKind: (kind: import('../types/discoverFeed').DiscoverKind | null) => void;
   setDiscoverFiltersByKind: (filters: AppState['discoverFiltersByKind']) => void;
   setDiscoverPendingWatchCity: (cityKey: string | null) => void;
+  setDiscoverPendingFilters: (filters: import('../types/discoverFeed').DiscoverFiltersV2 | null) => void;
 
   // Utilities
   clearUserData: () => void;
@@ -337,6 +344,7 @@ export const useAppStore = create<AppState>()(
       discoverSelectedKind: null,
       discoverFiltersByKind: {},
       discoverPendingWatchCity: null,
+      discoverPendingFilters: null,
 
       // Auth actions
       setAuth: (user) => {
@@ -423,6 +431,7 @@ export const useAppStore = create<AppState>()(
       setDiscoverSelectedKind: (discoverSelectedKind) => set({ discoverSelectedKind }),
       setDiscoverFiltersByKind: (discoverFiltersByKind) => set({ discoverFiltersByKind }),
       setDiscoverPendingWatchCity: (discoverPendingWatchCity) => set({ discoverPendingWatchCity }),
+      setDiscoverPendingFilters: (discoverPendingFilters) => set({ discoverPendingFilters }),
 
       // Deck metadata action. History reset is explicitly paired by callers
       // with the dedicated deckSessionHistoryStore.
@@ -471,6 +480,7 @@ export const useAppStore = create<AppState>()(
           discoverSelectedKind: null,
           discoverFiltersByKind: {},
           discoverPendingWatchCity: null,
+      discoverPendingFilters: null,
         });
       },
     })),  // end of state definition + devLoggerMiddleware

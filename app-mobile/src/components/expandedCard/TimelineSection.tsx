@@ -10,6 +10,7 @@ import { TimelineData } from "../../types/expandedCardTypes";
 import { generateTimeline } from "../../utils/timelineGenerator";
 // issue #2468 — the ONE host effect that opens a maps deep link.
 import { openPlaceDirections } from "./placeDirections";
+import { useOpenInMaps } from "../../hooks/useOpenInMaps";
 import { useTranslation } from "react-i18next";
 
 interface TimelineSectionProps {
@@ -65,6 +66,8 @@ export default function TimelineSection({
   const viewerPrice =
     typeof priceApprox === "string" && priceApprox.length > 0 ? `≈ ${priceApprox}` : priceRange;
   const { t } = useTranslation(['expanded_details', 'common']);
+  // #4969 — iPhone asks Apple Maps or Google Maps (the shared chooser).
+  const askOpenInMaps = useOpenInMaps();
   // State to track which steps are expanded (first step expanded by default)
   const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set([0]));
 
@@ -163,7 +166,7 @@ export default function TimelineSection({
     const lat = location.lat;
     const lng = location.lng;
     // #4347 wave 2 — the sheet's ONE directions helper.
-    openPlaceDirections({ lat: lat ?? null, lng: lng ?? null, label: location.address || location.name || null });
+    openPlaceDirections(askOpenInMaps, { lat: lat ?? null, lng: lng ?? null, label: location.address || location.name || null });
   };
 
   return (

@@ -54,7 +54,7 @@ import { ToastProvider } from "../src/components/ToastManager";
 import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
 import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
 import { usePublishSharedCardArrivalShell } from "../src/components/share/SharedCardArrivalHost";
-import { hasSurfaceEntry, useNativeSurfaceStore, useRetainedWhilePresented } from "../src/store/nativeSurfaceStore";
+import { hasSurfaceEntry, runAfterClosingWindowsGone, useNativeSurfaceStore, useRetainedWhilePresented } from "../src/store/nativeSurfaceStore";
 
 /** #4832 — the Preferences sheets' ids in nativeSurfaceStore (stay mounted until their window has gone). */
 const PREFERENCES_SURFACE_ID = "sheet:preferences";
@@ -1050,10 +1050,10 @@ function AppContent() {
       setShowShareModal(false);
       void new Promise<void>((resolve) => InteractionManager.runAfterInteractions(() => resolve()))
         .then(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
-        .then(() => {
+        .then(() => runAfterClosingWindowsGone(() => {
           setAttendanceClaimVisible(true);
           setAttendanceClaimPresentationPending(false);
-        });
+        }));
     }
   }, [
     attendanceClaimIntent, setCurrentPage, setShowAccountSettings,
@@ -1169,8 +1169,12 @@ function AppContent() {
     setCurrentPage("home");
     await new Promise<void>((resolve) => InteractionManager.runAfterInteractions(() => resolve()));
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    setAttendanceClaimVisible(true);
-    setAttendanceClaimPresentationPending(false);
+    // #4969: the claim window opens once the windows closed above are really gone.
+    await new Promise<void>((resolve) => runAfterClosingWindowsGone(() => {
+      setAttendanceClaimVisible(true);
+      setAttendanceClaimPresentationPending(false);
+      resolve();
+    }));
     return true;
   }, [
     setCurrentPage, setShowAccountSettings, setShowCollabPreferences,

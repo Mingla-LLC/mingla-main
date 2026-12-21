@@ -150,6 +150,7 @@ import { PlaceGallery } from "./expandedCard/PlaceGallery";
 import { PlaceBasics } from "./expandedCard/PlaceBasics";
 import { WhenYoudGo } from "./expandedCard/WhenYoudGo";
 import { openPlaceDirections, openRouteAllStops, planRouteTargets, routeCap } from "./expandedCard/placeDirections";
+import { useOpenInMaps } from "../hooks/useOpenInMaps";
 import {
   basicsTiles,
   lightboxFor,
@@ -555,6 +556,8 @@ export default function ExpandedCardModal({
   /** #4832 — this card's id in nativeSurfaceStore. Default `expanded:<useId()>`; the arrival passes 'expanded:arrival'. */
   surfaceId?: string;
 }) {
+  // #4969 — every Directions on the sheet asks Apple Maps or Google Maps on iPhone.
+  const openInMaps = useOpenInMaps();
   // #4832 R-2 (I-4832-NO-UNMOUNT-WHILE-PRESENTED): a presented card is never
   // unmounted. The deck and Saved close by clearing `visible` AND the card in
   // one commit, which used to unmount the RN Modal with no visible=false. While
@@ -1472,6 +1475,7 @@ export default function ExpandedCardModal({
   const sheetKicker = card.category ? getReadableCategoryName(card.category) : null;
   const sheetDirections = (): void =>
     openPlaceDirections(
+      openInMaps,
       {
         lat: card.location?.lat ?? null,
         lng: card.location?.lng ?? null,
@@ -1636,6 +1640,7 @@ export default function ExpandedCardModal({
     const label = nightOut?.venueName || card.address || null;
     // #4347 wave 2 — through the sheet's ONE directions helper.
     openPlaceDirections(
+      openInMaps,
       { lat: coords?.lat ?? null, lng: coords?.lng ?? null, label },
       {
         // This arm never had a pre-flight; the https fallback + toast are new
@@ -1672,6 +1677,7 @@ export default function ExpandedCardModal({
       live inside `openMapsTarget`.
     */
     openPlaceDirections(
+      openInMaps,
       { label: address },
       {
         // #1605 added the pre-flight on THIS site; it is preserved.
@@ -2292,6 +2298,7 @@ export default function ExpandedCardModal({
                 }
                 onDirections={(stop) =>
                   openPlaceDirections(
+                    openInMaps,
                     { lat: stop.lat, lng: stop.lng, label: stop.placeName || stop.address, googlePlaceId: stop.placeId || null },
                     { onUnavailable: directionsUnavailable },
                   )

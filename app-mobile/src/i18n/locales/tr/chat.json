@@ -208,6 +208,7 @@
   "peopleInChat_other": "Sohbette {{count}} kişi",
   "attachCamera": "Kamera",
   "attachLibrary": "Fotoğraflar ve videolar",
+  "attachLibraryTile": "Fotoğraflar",
   "attachFile": "Dosya",
   "attachSend": "{{count}} gönder",
   "a11yRemoveAttachment": "Kaldır",

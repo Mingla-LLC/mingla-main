@@ -50,6 +50,8 @@ interface SavedCard {
 interface ProposeDateTimeModalProps {
   visible: boolean;
   onClose: () => void;
+  /** #4969: fires when the sheet's native window is really gone (iPhone). */
+  onNativeDismiss?: () => void;
   card: SavedCard | null;
   currentScheduledDate?: Date | string | null;
   onProposeDateTime: (
@@ -70,6 +72,7 @@ const toHm = (d: Date): string => `${pad2(d.getHours())}:${pad2(d.getMinutes())}
 export default function ProposeDateTimeModal({
   visible,
   onClose,
+  onNativeDismiss,
   card,
   currentScheduledDate,
   onProposeDateTime,
@@ -452,6 +455,7 @@ export default function ProposeDateTimeModal({
       <BaseBottomSheet
         visible={visible}
         onClose={handleClose}
+        onNativeDismiss={onNativeDismiss}
         theme="dark"
         snapPoints={PROPOSE_DATE_TIME_SNAP_POINTS}
         wrapInRNModal

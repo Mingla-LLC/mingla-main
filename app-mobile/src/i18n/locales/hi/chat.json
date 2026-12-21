@@ -208,6 +208,7 @@
   "peopleInChat_other": "चैट में {{count}} लोग",
   "attachCamera": "कैमरा",
   "attachLibrary": "फ़ोटो और वीडियो",
+  "attachLibraryTile": "फ़ोटो",
   "attachFile": "फ़ाइल",
   "attachSend": "{{count}} भेजें",
   "a11yRemoveAttachment": "हटाएँ",

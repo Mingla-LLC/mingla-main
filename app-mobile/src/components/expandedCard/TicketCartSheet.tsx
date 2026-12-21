@@ -166,6 +166,10 @@ import {
 } from "../../payments/explorerCheckoutContact.mjs";
 import { ConsumerIntakeForm } from "./ConsumerIntakeForm";
 import {
+  CART_ACQUISITION_REFUSAL_COPY,
+  cartAcquisitionRefusal,
+} from "./cartAcquisitionRefusal";
+import {
   buildIntakeFormData,
   createIntakeUploadSessionId,
   revokeTripIntakeFileClaim,
@@ -910,6 +914,10 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
   const { query: quoteQuery, isDebouncing: quoteIsDebouncing } =
     useTicketQuote(quoteInput);
   const quote = quoteQuery.data ?? null;
+  // #4969 — the server refused the DATE (ended / chosen date gone), not the price.
+  const quoteDateRefusal = quoteQuery.isError
+    ? cartAcquisitionRefusal(quoteQuery.error.message)
+    : null;
   const quoteIsLoading =
     quoteLines.length > 0 && (quoteIsDebouncing || quoteQuery.isFetching);
   const quoteIsReady = quote !== null && !quoteIsLoading && !quoteQuery.isError;
@@ -2237,19 +2245,33 @@ export const TicketCartSheet: React.FC<TicketCartSheetProps> = ({
                   ? t("code.rate_limited", {
                       defaultValue: "Too many tries. Wait a few minutes.",
                     })
-                  : extrasRefusalCopy(quoteQuery.error.message) ??
-                    t("quote.error", {
-                      defaultValue: "Couldn’t get your price.",
-                    })}
+                  : quoteDateRefusal !== null
+                    ? t(`quote.refusal_${quoteDateRefusal}`, {
+                        defaultValue: CART_ACQUISITION_REFUSAL_COPY[quoteDateRefusal],
+                      })
+                    : extrasRefusalCopy(quoteQuery.error.message) ??
+                      t("quote.error", {
+                        defaultValue: "Couldn’t get your price.",
+                      })}
               </Text>
-              <Pressable
-                onPress={() => void quoteQuery.refetch()}
-                accessibilityRole="button"
-              >
-                <Text style={styles.quoteRetry}>
-                  {t("quote.retry", { defaultValue: "Try again" })}
-                </Text>
-              </Pressable>
+              {/* #4969: a refused DATE is not retried; the guest picks another
+                  date on the page (or sees the ended state there). */}
+              {quoteDateRefusal === null ? (
+                <Pressable
+                  onPress={() => void quoteQuery.refetch()}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.quoteRetry}>
+                    {t("quote.retry", { defaultValue: "Try again" })}
+                  </Text>
+                </Pressable>
+              ) : quoteDateRefusal === "date_gone" ? (
+                <Pressable onPress={handleCancel} accessibilityRole="button">
+                  <Text style={styles.quoteRetry}>
+                    {t("quote.pick_another_date", { defaultValue: "Pick another date" })}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
           {quote ? (

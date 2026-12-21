@@ -52,6 +52,7 @@ import {
   shouldShowBrandFriendsReachRow,
 } from "../components/profile/BrandFriendsReachFootRow";
 import { useFriendsReach } from "../hooks/useFriendsReach";
+import { useCloseThen } from "../hooks/useCloseThen";
 import { BrandsYouFollowManageSheet } from "../components/profile/BrandsYouFollowManageSheet";
 import type { BrandFollowRow } from "../services/brandFollowsService";
 import { resolveExplorerPublicPath } from "../services/publicParityNativeAdapter";
@@ -89,6 +90,7 @@ export default function ConsumerBrandProfileScreen(): React.ReactElement {
   const followerCountLabels = useFollowerCountLabels();
   const queryClient = useQueryClient();
   const [followingMenuOpen, setFollowingMenuOpen] = useState(false);
+  const followingMenuHandoff = useCloseThen();
   const friendsReach = useFriendsReach(
     user?.id ?? null,
     !!user?.id && !brandFollow.isFollowing,
@@ -531,9 +533,13 @@ export default function ConsumerBrandProfileScreen(): React.ReactElement {
             source: "brand_page",
           });
         }}
+        onDismissed={followingMenuHandoff.onNativeDismiss}
         onOpenChannels={() => {
-          setFollowingMenuOpen(false);
-          setManageChannelsOpen(true);
+          // #4969: the channels sheet opens from this menu's own dismissal.
+          followingMenuHandoff.closeThen(
+            () => setFollowingMenuOpen(false),
+            () => setManageChannelsOpen(true),
+          );
         }}
       />
       <BrandsYouFollowManageSheet

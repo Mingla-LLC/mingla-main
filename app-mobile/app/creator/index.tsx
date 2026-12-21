@@ -57,7 +57,7 @@ export default function CreatorHubScreen(): React.ReactElement {
   // Every return to the hub, and every return to the app while it shows, re-reads it.
   useRefreshOnFocus(() => { void queryClient.invalidateQueries({ queryKey: ['creator'] }, JOIN_IN_FLIGHT); });
 
-  const refresh = (): void => { void queryClient.invalidateQueries({ queryKey: ['creator'] }); };
+  const refresh = (): Promise<void> => queryClient.invalidateQueries({ queryKey: ['creator'] });
   const withdraw = (interestId: string, title: string): void => {
     Alert.alert('Withdraw your interest?', `The host of “${title}” will no longer see you as interested.`, [
       { text: 'Keep it', style: 'cancel' },
@@ -91,7 +91,7 @@ export default function CreatorHubScreen(): React.ReactElement {
     setSavingId(gig.id);
     try {
       await creatorGigsService.saveGig(gig.id, next);
-      refresh();
+      void refresh();
     } catch (error) {
       Alert.alert('Couldn’t save the gig', programErrorText(error));
     } finally { setSavingId(null); }
@@ -108,7 +108,6 @@ export default function CreatorHubScreen(): React.ReactElement {
 
   return <ProgramScreen
     title="Creator"
-    refreshing={home.isFetching || board.isFetching}
     onRefresh={refresh}
     right={status.data?.profile ? <GlassIconButton iconName="settings-outline" accessibilityLabel="Creator setup" size={40} onPress={() => router.push('/creator/setup' as never)} /> : undefined}
   >
