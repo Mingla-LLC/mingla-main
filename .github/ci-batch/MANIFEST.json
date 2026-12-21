@@ -18288,6 +18288,7 @@
         "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
         "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql",
+        "supabase/migrations/20290311104847_issue_4847_ops_reconcile_host_app_cards.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
         "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
@@ -20519,6 +20520,7 @@
         "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
         "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql",
+        "supabase/migrations/20290311104847_issue_4847_ops_reconcile_host_app_cards.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
         "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
@@ -22861,6 +22863,8 @@
         "supabase/migrations/__tests__/issue_4847_next_action_engine.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_one_email_thread.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_one_email_thread.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4847_ops_reconcile_host_app_cards.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4847_ops_reconcile_host_app_cards.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_p1_outreach_model.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_p1_outreach_model.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_p2_grading_rotation.implementor.pg17.test.sql",
@@ -27218,6 +27222,7 @@
         "supabase/migrations/20290310044969_issue_4969_gif_messages.sql",
         "supabase/migrations/20290310054969_issue_4969_chat_files.sql",
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql",
+        "supabase/migrations/20290311104847_issue_4847_ops_reconcile_host_app_cards.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
         "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
@@ -29560,6 +29565,8 @@
         "supabase/migrations/__tests__/issue_4847_next_action_engine.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_one_email_thread.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_one_email_thread.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4847_ops_reconcile_host_app_cards.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4847_ops_reconcile_host_app_cards.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_p1_outreach_model.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4847_p1_outreach_model.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4847_p2_grading_rotation.implementor.pg17.test.sql",
@@ -57028,5 +57035,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "6354f3785618c9459e4345e18c7c76f2635299d63dd89a9b11f46abf09525890"
+  "phase3eContractSha256": "a09fa5a1f5ae118debf4d6a342b0486a53a7e59e072761d297cc7f32217afa3d"
 }

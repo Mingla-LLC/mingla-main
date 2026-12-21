@@ -8425,6 +8425,19 @@
         "supabase/functions/explorer-save-nudge/wiring.ts",
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql"
       ]
+    },
+    {
+      "capability_key": "staff-work-board",
+      "paths": [
+        "supabase/migrations/20290311104847_issue_4847_ops_reconcile_host_app_cards.sql"
+      ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-site-cms/package.json",
+        "mingla-sites/package.json"
+      ]
     }
   ]
 }
