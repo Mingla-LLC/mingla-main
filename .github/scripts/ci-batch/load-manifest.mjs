@@ -716,8 +716,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4569 sign-in code send caps: migration 20290309234569 (registers its purge job in the #4943 cron registry) registered after 20290309224943 in the #1857, #1931 and #2117 inventories (no filtered-lane skip) and its pg17 suite and sidecar in the #1931 and #2117 ones; re-sealed.
 // #4969 GIF and chat files: migrations 20290310044969 and 20290310054969 registered in the #1857, #1931 and #2117 inventories (full replay, no filtered-lane skip) and the issue_4969_gif_and_chat_files pg17 suite and its sidecar in the #1931 and #2117 ones; re-sealed; MANIFEST.json phase3eContractSha256 matches.
 // #4912 bundle C (new explorer nudge): migration 20290311004912_issue_4912_explorer_save_nudge registered after 20290310004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4912 activation suite in the #1931 and #2117 lists; no filtered-replay skip (its functions are plpgsql, and its tables reference only auth.users and seeding_cities); re-sealed.
+// #3281 bundle 4 (guest-list export follow-ups): migration 20290312003281_issue_3281_roster_export_followups registered after 20290311004912 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it drift-guards bodies they skip); its pg17 suite registered in both suite lists; re-sealed.
 // #4847 tidy-up fix: migration 20290311104847_issue_4847_ops_reconcile_host_app_cards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117.
-export const BOOTSTRAP_SHA256 = "cc5ae5067f69412c384c9a89e053863b453e830d2f26c9a9ead5d03d5f7213bd";
+export const BOOTSTRAP_SHA256 = "3c0efc2e437049cd044d568f3bc42a28e60fd21a00a0b953479971721e568712";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
