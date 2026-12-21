@@ -152,9 +152,10 @@ export function createRingingLive({
     if (!live || !on) return;
     const payload = message?.payload && typeof message.payload === "object" ? message.payload : {};
     const kind = payload.kind || message?.event;
-    // A ring may be for me (now or at +10 s): read. Any other change matters only to a call on
-    // screen; one I cannot see yet is covered by next_check_at.
-    if (kind === "ring" || !payload.call_id || shown.has(payload.call_id)) want();
+    // A ring may be for me (now or at +10 s): read. Any other change matters to a call on screen,
+    // and to any call while a read is in flight (that read may be about to show it, from before
+    // the change); one I cannot see yet is covered by next_check_at.
+    if (kind === "ring" || !payload.call_id || shown.has(payload.call_id) || reading) want();
   }
 
   function onStatus(status) {

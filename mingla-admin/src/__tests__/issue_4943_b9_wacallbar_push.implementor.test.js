@@ -8,7 +8,8 @@
 // clock may be skewed against it.
 //
 //   B9-1  a hidden tab makes no ringing read; one read when it is visible again
-//   B9-2  a ring broadcast makes one read; bursts coalesce; a change to a call not on screen reads nothing
+//   B9-2  a ring broadcast makes one read; a change arriving mid-read is followed by one more read (the
+//         answered call does not linger); a change to a call not on screen, with no read in flight, reads nothing
 //   B9-3  the owner sees a ring at once; the bar clears at expiry (server time)
 //   B9-4  focus catches up (through the shared page-return signal)
 //   B9-5  calls off: no channel; re-checked every 10 min while visible, never while hidden
@@ -94,11 +95,12 @@ function makeWorld() {
     tab.live = createRingingLive({
       read: () => new Promise((resolve, reject) => {
         tab.reads.push(ts);
+        const answer = db.fail ? null : forMe();   // the database answers as of the moment it ran
         tab.inFlight += 1;
         tab.maxInFlight = Math.max(tab.maxInFlight, tab.inFlight);
         setTimer(() => {
           tab.inFlight -= 1;
-          if (db.fail) reject(db.fail); else resolve(forMe());
+          if (db.fail) reject(db.fail); else resolve(answer ?? forMe());
         }, RPC_MS);
       }),
       onResult: (r) => tab.results.push({ at: ts, ids: r.items.map((i) => i.call_id), on: r.on }),
@@ -166,7 +168,7 @@ describe("#4943 B9 WhatsApp ringing bar: push, not poll", () => {
     tab.live.stop();
   });
 
-  it("B9-2 a ring makes one read; bursts coalesce; a change to a call not on screen reads nothing", async () => {
+  it("B9-2 a ring makes one read; a mid-read answer re-reads once and clears; an idle change to an unseen call reads nothing", async () => {
     const w = makeWorld();
     const tab = await joinedTab(w);
     const before = tab.reads.length;
@@ -174,16 +176,17 @@ describe("#4943 B9 WhatsApp ringing bar: push, not poll", () => {
     tab.push(c, "ring");
     await w.advance(10);
     assert.equal(tab.reads.length, before + 1, "the broadcast read went out at once");
-    c.ended = true;
-    tab.push(c, "answered"); tab.push(c, "ended");     // mid-read burst (the call is not on screen yet)
+    c.answered = true;
+    tab.push(c, "answered"); tab.push(c, "ended");     // mid-read burst, before the read has shown it
     await w.advance(1_000);
-    assert.equal(tab.reads.length, before + 1, "nothing on screen to change: no extra read");
+    assert.equal(tab.reads.length, before + 2, "a change during a read is followed by exactly one more read");
+    assert.deepEqual(tab.showing(), [], "the answered call does not stay on the bar");
     assert.equal(tab.maxInFlight, 1);
     const other = w.ring("c-other", "someone", 30_000);
     other.ended = true;
     tab.push(other, "ended");
     await w.advance(1_000);
-    assert.equal(tab.reads.length, before + 1, "an end for a call I never saw reads nothing");
+    assert.equal(tab.reads.length, before + 2, "an end for a call I never saw, with no read in flight, reads nothing");
     tab.live.stop();
   });
 
