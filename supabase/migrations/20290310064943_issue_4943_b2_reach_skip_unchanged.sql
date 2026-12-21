@@ -7,12 +7,13 @@
 --
 -- After: issue_1777_refresh_brand_reach(uuid,text) resolves the circle and
 -- computes its count and digest first, as before. When the scope is 'ready',
--- the digest and count equal the stored ones and the current generation still
--- has exactly that many member rows, it only moves *_refreshed_at /
+-- the digest and count equal the stored ones and the current generation's
+-- stored member rows hash to that same count and digest (the expression the
+-- equivalence check uses), it only moves *_refreshed_at /
 -- *_expires_at forward (same 5-minute expiry), records *_last_duration_ms and
 -- updated_at, and returns: no member row is inserted or deleted and the
 -- generation id is kept. Every other case (dirty, failed, changed circle,
--- empty circle, missing generation) takes the previous path unchanged,
+-- empty circle, missing or drifted stored rows) takes the previous path unchanged,
 -- including the circle_refresh_equivalence_failed check.
 --
 -- Signature, SECURITY DEFINER, search_path, owner and grants are unchanged.
@@ -35,6 +36,7 @@ DECLARE
   v_count bigint; v_digest bytea; v_material_count bigint; v_material_digest bytea;
   v_enabled boolean;
   v_prev_status text; v_prev_generation uuid; v_prev_count bigint; v_prev_digest bytea;
+  v_stored_count bigint; v_stored_digest bytea;
 BEGIN
   IF p_scope NOT IN ('follower','extended') THEN RAISE EXCEPTION 'circle_scope_invalid'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('issue_1777:'||p_brand_id::text||':'||p_scope,0));
@@ -62,9 +64,11 @@ BEGIN
   SELECT count(*)::bigint,extensions.digest(convert_to(COALESCE(jsonb_agg(jsonb_build_array(user_id,ring,display_name,avatar_url,reason_code) ORDER BY user_id),'[]'::jsonb)::text,'UTF8'),'sha256')
     INTO v_count,v_digest FROM pg_temp.issue_1777_circle_resolved;
   -- #4943 B2: the circle has not changed since the current generation was
-  -- written (same digest, generation still materialized with the same count),
-  -- so only extend its freshness. No brand_reach_members row is written or
-  -- deleted. Empty circles keep the full path: it writes no member rows anyway.
+  -- written, and that generation's stored rows still hash to the same count
+  -- and digest (same expression as the equivalence check below), so only
+  -- extend its freshness. No brand_reach_members row is written or deleted.
+  -- Rows that drifted take the full path and are rewritten. Empty circles keep
+  -- the full path: it writes no member rows anyway.
   IF p_scope='follower' THEN
     SELECT followers_status,followers_generation_id,followers_member_count,followers_truth_digest
       INTO v_prev_status,v_prev_generation,v_prev_count,v_prev_digest
@@ -75,8 +79,11 @@ BEGIN
       FROM public.brand_reach_refresh_state WHERE brand_id=p_brand_id;
   END IF;
   IF v_prev_status='ready' AND v_count>0 AND v_prev_generation IS NOT NULL
-     AND v_prev_count=v_count AND v_prev_digest=v_digest
-     AND (SELECT count(*) FROM public.brand_reach_members WHERE brand_id=p_brand_id AND generation_id=v_prev_generation AND ring=p_scope)=v_count THEN
+     AND v_prev_count=v_count AND v_prev_digest=v_digest THEN
+    SELECT count(*)::bigint,extensions.digest(convert_to(COALESCE(jsonb_agg(jsonb_build_array(user_id,ring,display_name,avatar_url,reason_code) ORDER BY user_id),'[]'::jsonb)::text,'UTF8'),'sha256')
+      INTO v_stored_count,v_stored_digest FROM public.brand_reach_members WHERE brand_id=p_brand_id AND generation_id=v_prev_generation AND ring=p_scope;
+  END IF;
+  IF v_stored_count IS NOT NULL AND v_stored_count=v_count AND v_stored_digest=v_digest THEN
     IF p_scope='follower' THEN
       UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=statement_timestamp(),followers_expires_at=statement_timestamp()+interval '5 minutes',followers_last_duration_ms=GREATEST(0,extract(milliseconds FROM clock_timestamp()-v_started)::integer),updated_at=statement_timestamp()
       WHERE brand_id=p_brand_id AND followers_status='ready' AND followers_generation_id=v_prev_generation AND followers_truth_digest=v_digest;

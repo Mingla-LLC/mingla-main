@@ -6,6 +6,9 @@
 --   R1  first refresh writes a generation (3 followers, 1 extended)
 --   R2  two more refreshes with no change: same generation_id, same member
 --       rows, zero inserts and zero deletes, expires_at moves forward
+--   R2b a stored member row that drifted (same count, tampered display_name)
+--       is not skipped: the next refresh writes a new generation with the
+--       right name, so drifted rows repair themselves as before
 --   R3  a new follow: new generation, right count, old generation removed
 --   R4  a scope marked dirty, or a generation missing rows, takes the full path
 --   R5  an empty circle keeps the full path (it writes no member rows anyway)
@@ -116,6 +119,27 @@ BEGIN
   END LOOP;
 END;
 $r2$;
+
+-- R2b: tamper one stored row (count unchanged, state digest unchanged).
+UPDATE public.brand_reach_members SET display_name='Tampered Name'
+WHERE brand_id='49430b20-1000-4000-8000-000000000001' AND ring='follower' AND user_id='49430b20-0000-4000-8000-000000000003';
+SELECT pg_temp.t_b2_age('49430b20-1000-4000-8000-000000000001');
+SELECT pg_temp.t_b2_snap('r2t_before','49430b20-1000-4000-8000-000000000001');
+SELECT public.issue_1777_refresh_brand_reach('49430b20-1000-4000-8000-000000000001','follower');
+SELECT pg_temp.t_b2_snap('r2t','49430b20-1000-4000-8000-000000000001');
+DO $r2t$
+DECLARE v_b record; v_a record; v_name text; v_want text;
+BEGIN
+  SELECT * INTO v_b FROM t_b2_snap WHERE label='r2t_before' AND scope='follower';
+  SELECT * INTO v_a FROM t_b2_snap WHERE label='r2t' AND scope='follower';
+  IF cardinality(v_b.member_ids)<>3 THEN RAISE EXCEPTION 'R2b setup: count changed'; END IF;
+  IF v_a.generation_id IS NOT DISTINCT FROM v_b.generation_id THEN RAISE EXCEPTION 'R2b FAIL: a drifted stored row was skipped and kept the tampered name'; END IF;
+  IF v_a.status<>'ready' OR v_a.member_count<>3 OR v_a.tup_ins-v_b.tup_ins<>3 OR v_a.tup_del-v_b.tup_del<>3 THEN RAISE EXCEPTION 'R2b FAIL: full path not taken %',row_to_json(v_a); END IF;
+  SELECT display_name INTO v_name FROM public.brand_reach_members WHERE brand_id='49430b20-1000-4000-8000-000000000001' AND generation_id=v_a.generation_id AND user_id='49430b20-0000-4000-8000-000000000003';
+  SELECT display_name INTO v_want FROM public.issue_1777_resolve_brand_circle_members('49430b20-1000-4000-8000-000000000001','follower',NULL) WHERE user_id='49430b20-0000-4000-8000-000000000003';
+  IF v_name IS DISTINCT FROM v_want OR v_name='Tampered Name' THEN RAISE EXCEPTION 'R2b FAIL: name is % (want %)',v_name,v_want; END IF;
+END;
+$r2t$;
 
 -- R3: a new follow is a changed circle: new generation, right count, old gone.
 INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b20-0000-4000-8000-000000000006','49430b20-1000-4000-8000-000000000001');
