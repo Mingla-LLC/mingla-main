@@ -12,12 +12,6 @@
       "required_bundle_fields": {},
       "required_top_level": []
     },
-    "accept-tag-along": {
-      "migration_fallback_top_level": [],
-      "optional_top_level": [],
-      "required_bundle_fields": {},
-      "required_top_level": []
-    },
     "ad-credit": {
       "migration_fallback_top_level": [],
       "optional_top_level": [
@@ -193,12 +187,6 @@
         "ONESIGNAL_REST_API_KEY",
         "RESEND_API_KEY"
       ]
-    },
-    "admin-seed-map-strangers": {
-      "migration_fallback_top_level": [],
-      "optional_top_level": [],
-      "required_bundle_fields": {},
-      "required_top_level": []
     },
     "admin-seed-places": {
       "migration_fallback_top_level": [],
@@ -835,12 +823,6 @@
       "required_bundle_fields": {},
       "required_top_level": []
     },
-    "decline-tag-along": {
-      "migration_fallback_top_level": [],
-      "optional_top_level": [],
-      "required_bundle_fields": {},
-      "required_top_level": []
-    },
     "delete-user": {
       "migration_fallback_top_level": [],
       "optional_top_level": [
@@ -1026,12 +1008,6 @@
       ]
     },
     "get-companion-stops": {
-      "migration_fallback_top_level": [],
-      "optional_top_level": [],
-      "required_bundle_fields": {},
-      "required_top_level": []
-    },
-    "get-nearby-people": {
       "migration_fallback_top_level": [],
       "optional_top_level": [],
       "required_bundle_fields": {},
@@ -1948,12 +1924,6 @@
         "TWILIO_STATUS_CALLBACK_SECRET"
       ]
     },
-    "send-tag-along": {
-      "migration_fallback_top_level": [],
-      "optional_top_level": [],
-      "required_bundle_fields": {},
-      "required_top_level": []
-    },
     "send-venue-sms": {
       "migration_fallback_top_level": [],
       "optional_top_level": [],
@@ -2243,12 +2213,6 @@
       ]
     },
     "update-map-location": {
-      "migration_fallback_top_level": [],
-      "optional_top_level": [],
-      "required_bundle_fields": {},
-      "required_top_level": []
-    },
-    "upsert-leaderboard-presence": {
       "migration_fallback_top_level": [],
       "optional_top_level": [],
       "required_bundle_fields": {},

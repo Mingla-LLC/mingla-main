@@ -138,7 +138,7 @@ Deno.test("#2321 T-6 · userHasActiveExplorerSide returns FALSE for a user with 
 });
 
 Deno.test("#2321 T-6b · it still returns TRUE when a real explorer row exists", async () => {
-  for (const table of ["friends", "calendar_entries", "preferences", "pairings", "boards"]) {
+  for (const table of ["friends", "calendar_entries", "preferences", "pairings"]) {
     const { client } = makeClient({
       rows: { profiles: { explorer_deleted_at: null } },
       counts: { [table]: 1 },
@@ -161,7 +161,9 @@ Deno.test("#2321 T-6c · every probe names a column that exists in production", 
   assertEquals(filtersFor("friends"), ["user_id"]);
   assertEquals(filtersFor("calendar_entries"), ["user_id"]);
   assertEquals(filtersFor("preferences"), ["profile_id"]);
-  assertEquals(filtersFor("boards"), ["created_by"]);
+  // TEST-MOD-APPROVED #4943: Boards are removed, so the side gate no longer probes
+  // `boards` (the table is dropped in PR-B; a probe would then throw for everyone).
+  assertEquals(filtersFor("boards"), []);
 
   const pairings = probes.find((p) => p.table === "pairings");
   assert(pairings !== undefined, "pairings must be probed");
@@ -172,7 +174,7 @@ Deno.test("#2321 T-6c · every probe names a column that exists in production", 
 // ── T-7 — a failed probe is not an absence of rows ──────────────────────────
 
 Deno.test("#2321 T-7 · a count probe that ERRORS throws; it is never read as zero", async () => {
-  for (const table of ["friends", "calendar_entries", "preferences", "pairings", "boards"]) {
+  for (const table of ["friends", "calendar_entries", "preferences", "pairings"]) {
     const { client } = makeClient({
       rows: { profiles: { explorer_deleted_at: null } },
       countErrors: { [table]: `column ${table}.nope does not exist` },

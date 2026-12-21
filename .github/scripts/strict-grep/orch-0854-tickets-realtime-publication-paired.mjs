@@ -64,7 +64,6 @@ const BASELINE_PUBLICATION_TABLES = new Set([
   "conversations",
   "event_rsvps",
   "friends",
-  "leaderboard_presence",
   "messages",
   "notifications",
   "orders",
@@ -73,9 +72,10 @@ const BASELINE_PUBLICATION_TABLES = new Set([
   "pending_pair_invites",
   "reservations",
   "session_participants",
-  "tag_along_requests",
   "ticket_checkout_sessions",
   "tickets",
+  // #4943 (20290311014943): leaderboard_presence and tag_along_requests left the
+  // publication and were dropped with the people map / tag-along (dead features).
   // Issue #1790 (SPEC #1788 P-6 / P-66) — paired IN THIS PR with
   // supabase/migrations/20270311001790_issue_1790_venue_orders_realtime_publication.sql.
   // Phase 3's Orders queue subscribes postgres_changes on venue_orders; a
@@ -101,9 +101,8 @@ const BASELINE_PUBLICATION_TABLES = new Set([
  * lines (not failures).
  */
 const LEGACY_KNOWN_UNPUBLISHED_SUBSCRIPTIONS = new Set([
-  "boards",
-  "board_collaborators",
-  "board_experiences",
+  // #4943: boards / board_collaborators / board_experiences left with the deleted
+  // useBoardRealtimeSync (Boards removed); nothing subscribes to them now.
   "board_message_reads",
   "board_session_preferences",
   "friend_requests",

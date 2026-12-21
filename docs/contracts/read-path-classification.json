@@ -124,49 +124,7 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
-    "board_card_message_reads": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_card_messages": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
     "board_card_rsvps": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_collaborators": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_experiences": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_message_reactions": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_message_reads": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_messages": {
       "kind": "table",
       "class": "unreviewed",
       "classifyInStep": 3,
@@ -191,12 +149,6 @@
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
     "board_votes": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "boards": {
       "kind": "table",
       "class": "unreviewed",
       "classifyInStep": 3,
@@ -643,12 +595,6 @@
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
     "get_user_circle": {
-      "kind": "rpc",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "get_user_frequent_locations": {
       "kind": "rpc",
       "class": "unreviewed",
       "classifyInStep": 3,
@@ -1705,12 +1651,6 @@
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
     "user_levels": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "user_location_history": {
       "kind": "table",
       "class": "unreviewed",
       "classifyInStep": 3,

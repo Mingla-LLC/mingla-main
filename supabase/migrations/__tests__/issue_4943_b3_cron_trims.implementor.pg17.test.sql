@@ -59,6 +59,8 @@ UPDATE public.place_intelligence_runs SET status = 'complete'
 UPDATE public.place_drift_queue_events SET handled_at = now() WHERE handled_at IS NULL;
 
 CREATE TEMP TABLE t4943b3_trap (at timestamptz DEFAULT clock_timestamp());
+-- tg_kick_pending_trial_runs runs as its owner (SECURITY DEFINER); let it write the trap.
+GRANT ALL ON t4943b3_trap TO PUBLIC;
 CREATE OR REPLACE FUNCTION public.place_intel_reap_stalled_runs()
 RETURNS integer LANGUAGE plpgsql SET search_path TO 'public' AS $f$
 BEGIN

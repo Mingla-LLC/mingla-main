@@ -49,15 +49,6 @@
       "status": "live"
     },
     {
-      "jobname": "cleanup-stale-leaderboard-presence",
-      "schedule": "0 * * * *",
-      "active": true,
-      "class": "A",
-      "money": false,
-      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
-      "status": "live"
-    },
-    {
       "jobname": "compute-engagement-scores-weekly",
       "schedule": "0 6 * * 1",
       "active": true,
@@ -82,15 +73,6 @@
       "class": "B",
       "money": false,
       "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
-      "status": "live"
-    },
-    {
-      "jobname": "expire-tag-along-requests",
-      "schedule": "0 * * * *",
-      "active": true,
-      "class": "C",
-      "money": false,
-      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
       "status": "live"
     },
     {
