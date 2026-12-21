@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4943_b2_reach_skip_unchanged.tester.adversarial.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4943-12-b2-reach-skip-unchanged-tester",
+  "profile": "psql-pg17-post-replay",
+  "database": {
+    "database": "postgres",
+    "user": "supabase_admin",
+    "reset": "suite-owned"
+  }
+}
