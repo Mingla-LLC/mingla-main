@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
+// MINGLA-INVARIANT: I-4943-B12-REALTIME-BINDINGS-PUBLISHED | issue #4943 | every postgres_changes binding in a client or server tree names a table in the supabase_realtime publication (pinned by the pg17 replay test), apart from the listed dead bindings, which only shrink
 /**
  * I-PROPOSED-BV — REALTIME_TABLE_IN_PUBLICATION_OR_NO_SUBSCRIPTION
  *
@@ -30,8 +31,6 @@
  * Scope: every client and server tree that can open a Realtime channel
  * (see DEFAULT_SCAN_DIRS). Tests are skipped. `--scan-dir <dir>` (repeatable)
  * narrows the scope for self-tests (paths relative to the working directory).
- *
- * MINGLA-INVARIANT: I-4943-B12-REALTIME-BINDINGS-PUBLISHED | issue #4943 | every postgres_changes binding in a client or server tree names a table in the supabase_realtime publication (pinned by the pg17 replay test), apart from the listed dead bindings, which only shrink
  */
 
 import fs from "node:fs";
