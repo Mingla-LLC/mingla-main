@@ -13,6 +13,12 @@ const tile = (status, detail) => ({
   layers: { passive: { status, detail, checked_at: "2026-12-08T13:30:00Z" } },
 });
 
+const quiet_alerting = () => ({
+  service_key: "twilio",
+  alert_state: "alerting",
+  layers: { synthetic: { status: "unknown", checked_at: "2026-12-08T13:30:00Z" } },
+});
+
 describe("#3281 Events buyers can't buy", () => {
   it("says All clear when nothing is listed", () => {
     const svc = tile("healthy", { count: 0, events: [] });
@@ -71,6 +77,12 @@ describe("#3281 Events buyers can't buy", () => {
     const unread = out.find((p) => p.key === "unreadable");
     assert.equal(unread.title, "Events buyers can't buy, Twilio were checked but gave no answer");
     assert.equal(unread.tone, "warning");
+    assert.equal(unread.detail, "The last check ran and couldn't tell, so this is not an all clear.");
+    // A provider with no display name is named by its key.
+    const nameless = { service_key: "mapbox", layers: { synthetic: { status: "unknown", checked_at: "2026-12-08T13:30:00Z" } } };
+    assert.equal(platformProblems({ services: [nameless] }).find((p) => p.key === "unreadable").title, "mapbox was checked but gave no answer");
+    // Something that is down still reads Down, whatever its last check said.
+    assert.equal(providerStatus({ ...quiet_alerting() }).label, "Down");
     assert.equal(unread.badge, "Unknown");
     assert.equal(out.find((p) => p.key === "never-checked").title, "Resend has never been checked");
     const one = platformProblems({ services: [quiet] });

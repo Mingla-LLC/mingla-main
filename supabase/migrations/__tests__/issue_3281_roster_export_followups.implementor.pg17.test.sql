@@ -3,44 +3,65 @@
 --   20290312003281_issue_3281_roster_export_followups.sql
 -- Run after the full migration chain on PostgreSQL 17, from the repository root.
 --
+-- "The keyed feed" is issue_3281_roster_export_rows_keyed (rosterKey and ord);
+-- "the old feed" is biz_offering_guest_roster_export_rows, which an export
+-- worker from before this change still calls through biz_brand_people_export_rows.
+--
 --   F-00  the migration refuses a second run whole (drift guard), and the
---         refused run rewrites none of the three functions
---   F-01  grants: the matcher is callable by no client role; the export rows
---         and the form answers by service_role only; all three bodies carry
---         the "#3281 export follow-ups" marker
+--         refused run rewrites none of the four functions
+--   F-01  grants: the matcher is callable by no client role; the keyed feed,
+--         the old feed and the form answers by service_role only; the keyed
+--         feed is SECURITY DEFINER with a pinned search_path; all four bodies
+--         carry the "#3281 export follow-ups" marker; the index
+--         brand_person_source_links_any_source_idx is on (source_kind,
+--         source_id), valid, and not partial
 --   F-02  the fixture is real: canRetry comes from a retryable failed invite
 --         on rows that read going / bought_ticket; a real erasure detaches the
 --         person's links (never deletes them) and tombstones their addresses;
---         the never-linked RSVPs and orders have no link row at all
+--         the never-linked RSVPs and orders have no link row at all; one RSVP
+--         has only a detached event_rsvp link and no tombstone; one guest has
+--         two paid orders at two booked starts; the brand has a second form
+--         that is not this page's
 --   F-03  "Needs attention": a row whose invite can be retried is in the file
 --         whatever its status; the file, the list and the summary agree, with
 --         and without a day chip; nothing is omitted
---   F-04  the file keeps the list's order for all five sorts (paged list
---         against ord), ord is 1..n, two calls agree, and "Recent first"
---         compares instants, not their printed text
---   F-05  export rows: the 14 printed keys plus rosterKey and ord; rosterKey is
---         the list row's own key; the worker's feed (biz_brand_people_export_rows,
---         as service_role) carries both, in ord order
+--   F-04  the keyed feed keeps the list's order for all five sorts (paged list
+--         against ord), ord is 1..n, two calls agree, "Recent first" compares
+--         instants, not their printed text, and a guest with two booked
+--         starts sorts by the first; for each sort the old feed and the
+--         worker's feed return the same rows in the same order, with exactly
+--         the 14 old keys (no rosterKey, no ord)
+--   F-05  keyed rows: the 14 printed keys plus rosterKey and ord; rosterKey is
+--         the list row's own key; the old feed and the worker's feed
+--         (biz_brand_people_export_rows, as service_role) are those rows
+--         without the two new keys
 --   F-06  form answers, "unlinked": a never-linked order and RSVP with their
 --         own verified answer, keyed order:<id> / rsvp:<id>, values keyed
 --         <version>:<question id> as display text; another brand's tombstone
---         blanks nothing
+--         blanks nothing; an order that also answered another form of the
+--         brand prints only this page's form
 --   F-07  form answers, "unlinked" is exactly that set: never a live-linked
---         order, a detached link (erased or merged away), a tombstoned email
---         or phone, a borrowed account answer, a Blast reply, a refunded or
---         pending order, another page's order, or an RSVP that is not an
---         approved Going / Maybe
+--         order, a detached link (an erased or merged-away order, a
+--         merged-away RSVP), a tombstoned email or phone, a borrowed account
+--         answer, an answer to another form of the brand, a Blast reply, a
+--         refunded or pending order, another page's order, or an RSVP that is
+--         not an approved Going / Maybe
 --   F-08  form answers, "rows" (by person) is unchanged: its exact value, and
 --         the two maps never share a key kind
 --   F-09  a brand book job and a page with no form return empty columns, rows
 --         and unlinked
---   F-10  end to end: every "unlinked" key is the rosterKey of an export row
+--   F-10  end to end: every "unlinked" key is the rosterKey of a keyed row
 --         with no person, every "rows" key the personId of one
 --   F-11  the answer filters hold even for rows the table's own checks forbid
 --         today: an unverified, an Unknown and a Blast-contact answer on an
 --         order never print
 --   F-12  no migration deletes from brand_person_source_links (the privacy
 --         rule relies on links being detached, never deleted)
+--   F-13  the keyed feed refuses what the old feed refuses, with the same
+--         SQLSTATE: a brand book job and an unknown job (P0002), a brand with
+--         export switched off (42501)
+--   F-14  the never-linked probe uses brand_person_source_links_any_source_idx
+--         (no sequential scan of the link table) once the table has rows
 \set ON_ERROR_STOP on
 
 -------------------------------------------------------------------------------
@@ -51,6 +72,7 @@ SELECT s AS sig, md5(pg_get_functiondef(s::regprocedure)) AS def_md5,
        (SELECT p.xmin::text FROM pg_proc p WHERE p.oid=s::regprocedure) AS row_xmin
   FROM unnest(ARRAY[
     'public.issue_3281_roster_export_matches(uuid)',
+    'public.issue_3281_roster_export_rows_keyed(uuid)',
     'public.biz_offering_guest_roster_export_rows(uuid)',
     'public.brand_form_roster_export_answers(uuid)']) s;
 -- The drift guard alone (read from the migration file) names the moved body.
@@ -98,7 +120,7 @@ SET LOCAL TimeZone='Europe/London';
 -- F-01 grants and markers.
 -------------------------------------------------------------------------------
 DO $f01$
-DECLARE v_sig text; v_role text;
+DECLARE v_sig text; v_role text; v_index record;
 BEGIN
   FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
     IF has_function_privilege(v_role,'public.issue_3281_roster_export_matches(uuid)','EXECUTE') THEN
@@ -108,21 +130,50 @@ BEGIN
   IF has_function_privilege('public','public.issue_3281_roster_export_matches(uuid)','EXECUTE') THEN
     RAISE EXCEPTION 'F-01 FAIL: PUBLIC may call the matcher';
   END IF;
-  FOREACH v_sig IN ARRAY ARRAY['public.biz_offering_guest_roster_export_rows(uuid)',
-      'public.brand_form_roster_export_answers(uuid)'] LOOP
+  FOREACH v_sig IN ARRAY ARRAY['public.issue_3281_roster_export_rows_keyed(uuid)',
+      'public.biz_offering_guest_roster_export_rows(uuid)','public.brand_form_roster_export_answers(uuid)'] LOOP
     IF has_function_privilege('anon',v_sig,'EXECUTE') OR has_function_privilege('authenticated',v_sig,'EXECUTE')
        OR has_function_privilege('public',v_sig,'EXECUTE')
        OR NOT has_function_privilege('service_role',v_sig,'EXECUTE') THEN
       RAISE EXCEPTION 'F-01 FAIL: % grants drifted',v_sig;
     END IF;
   END LOOP;
-  FOREACH v_sig IN ARRAY ARRAY['public.issue_3281_roster_export_matches(uuid)',
+  -- The keyed feed reads every guest of a page: it runs as its owner, under
+  -- a search_path a caller cannot redirect, exactly as the old feed does.
+  FOREACH v_sig IN ARRAY ARRAY['public.issue_3281_roster_export_rows_keyed(uuid)',
+      'public.biz_offering_guest_roster_export_rows(uuid)'] LOOP
+    IF NOT (SELECT p.prosecdef FROM pg_proc p WHERE p.oid=v_sig::regprocedure) THEN
+      RAISE EXCEPTION 'F-01 FAIL: % is not SECURITY DEFINER',v_sig;
+    END IF;
+    IF (SELECT p.proconfig FROM pg_proc p WHERE p.oid=v_sig::regprocedure)
+       IS DISTINCT FROM ARRAY['search_path=public, pg_temp'] THEN
+      RAISE EXCEPTION 'F-01 FAIL: % search_path is not pinned to public, pg_temp: %',v_sig,
+        (SELECT p.proconfig FROM pg_proc p WHERE p.oid=v_sig::regprocedure);
+    END IF;
+  END LOOP;
+  FOREACH v_sig IN ARRAY ARRAY['public.issue_3281_roster_export_matches(uuid)','public.issue_3281_roster_export_rows_keyed(uuid)',
       'public.biz_offering_guest_roster_export_rows(uuid)','public.brand_form_roster_export_answers(uuid)'] LOOP
     IF strpos(pg_get_functiondef(v_sig::regprocedure),'#3281 export follow-ups')=0 THEN
       RAISE EXCEPTION 'F-01 FAIL: % does not carry the follow-ups marker',v_sig;
     END IF;
   END LOOP;
-  RAISE NOTICE 'F-01 PASS: the matcher is private, the two feeds are service_role only, all three carry the marker';
+  -- The index rule 2 of the privacy rule reads: every link, live or detached.
+  SELECT i.indisvalid,i.indisready,i.indpred IS NULL AS whole,i.indexprs IS NULL AS plain,am.amname,
+         ARRAY(SELECT a.attname::text FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum,n)
+                JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum ORDER BY k.n) AS cols
+    INTO v_index
+    FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam
+   WHERE i.indrelid='public.brand_person_source_links'::regclass AND c.relname='brand_person_source_links_any_source_idx';
+  IF NOT FOUND THEN RAISE EXCEPTION 'F-01 FAIL: brand_person_source_links_any_source_idx does not exist'; END IF;
+  IF v_index.cols IS DISTINCT FROM ARRAY['source_kind','source_id'] OR NOT v_index.plain OR v_index.amname<>'btree' THEN
+    RAISE EXCEPTION 'F-01 FAIL: the index is not a btree on (source_kind, source_id): %',to_jsonb(v_index);
+  END IF;
+  IF NOT v_index.whole THEN
+    RAISE EXCEPTION 'F-01 FAIL: the index is partial; it must cover detached links too: %',
+      pg_get_indexdef('public.brand_person_source_links_any_source_idx'::regclass);
+  END IF;
+  IF NOT v_index.indisvalid OR NOT v_index.indisready THEN RAISE EXCEPTION 'F-01 FAIL: the index is not valid'; END IF;
+  RAISE NOTICE 'F-01 PASS: the matcher is private, the three feeds are service_role only, the keyed feed is a pinned definer, all four carry the marker, the any-source index covers every link';
 END;
 $f01$;
 
@@ -138,11 +189,14 @@ $f01$;
 --   p5 Wade Waitlist RSVP waitlisted          waitlisted
 --   p6 Abe Awaiting  RSVP going, pending      awaiting_approval
 --   p7 Lia Linked    paid order o7, answered  bought_ticket
+--                    and a second paid order o31, booked an hour later
 --   p8 Era Erased    paid order o8, answered; ERASED for real below
 --   p9 Mer Merged    paid order o9, answered; its link detached
 --
 --   orders with no record (o10..o19, page 1) and o30 (page 2); RSVPs with no
---   record (r20..r26). Which of them print answers is F-06 / F-07.
+--   record (r20..r27; r27's event_rsvp link was merged away). Which of them
+--   print answers is F-06 / F-07. A second form of the brand (not on any of
+--   these pages) holds answers from o10 and o11.
 -------------------------------------------------------------------------------
 CREATE FUNCTION pg_temp.u(p_n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS
 $fn$ SELECT ('32850000-0000-4000-8000-'||lpad(p_n::text,12,'0'))::uuid $fn$;
@@ -256,6 +310,12 @@ SELECT pg_temp.f_link(2,'order',pg_temp.o(2));
 SELECT pg_temp.f_link(7,'order',pg_temp.o(7));
 SELECT pg_temp.f_link(8,'order',pg_temp.o(8));
 SELECT pg_temp.f_link(9,'order',pg_temp.o(9));
+-- Lia bought twice. Her second order is linked after her first, so the feed
+-- of answers by person still reads her first order's answer.
+SELECT pg_temp.f_order(31,'Lia Linked','i3285-p7@example.test','+447700900107');
+SELECT pg_temp.f_link(7,'order',pg_temp.o(31));
+UPDATE public.brand_person_source_links SET linked_at=linked_at+interval '1 minute'
+ WHERE source_kind='order' AND source_id=pg_temp.o(31);
 -- The form: two questions, two versions (v2 is live), on pages 1 and 2.
 CREATE FUNCTION pg_temp.f_def() RETURNS jsonb LANGUAGE sql IMMUTABLE AS $fn$
   SELECT '{"schema":"mingla.brand_form.v1","title":"Guest questions","intro":"Two quick questions","questions":[
@@ -272,6 +332,17 @@ UPDATE public.brand_forms SET status='live',live_version_id=pg_temp.u(62) WHERE 
 INSERT INTO public.brand_form_attachments(form_id,brand_id,event_id,mode,created_by) VALUES
   (pg_temp.u(60),pg_temp.u(10),pg_temp.u(21),'optional_on_page',pg_temp.u(1)),
   (pg_temp.u(60),pg_temp.u(10),pg_temp.u(22),'optional_on_page',pg_temp.u(1));
+
+-- A second live form of the same brand, on none of these pages.
+CREATE FUNCTION pg_temp.f_other_def() RETURNS jsonb LANGUAGE sql IMMUTABLE AS $fn$
+  SELECT '{"schema":"mingla.brand_form.v1","title":"Other questions","intro":"Another form","questions":[
+    {"id":"32850000-0000-4000-8000-0000000000c1","position":0,"type":"short_text","label":"Shirt size","required":false}]}'::jsonb
+$fn$;
+INSERT INTO public.brand_forms(id,brand_id,name,status,draft,created_by,updated_by)
+VALUES (pg_temp.u(63),pg_temp.u(10),'Issue 3285 other questions','draft',pg_temp.f_other_def(),pg_temp.u(1),pg_temp.u(1));
+INSERT INTO public.brand_form_versions(id,form_id,version,definition,definition_sha256,published_by) VALUES
+  (pg_temp.u(64),pg_temp.u(63),1,pg_temp.f_other_def(),encode(extensions.digest(pg_temp.f_other_def()::text,'sha256'),'hex'),pg_temp.u(1));
+UPDATE public.brand_forms SET status='live',live_version_id=pg_temp.u(64) WHERE id=pg_temp.u(63);
 
 -- One answer row. p_meal is 'b1' (Vegetarian) or 'b2' (Meat).
 CREATE FUNCTION pg_temp.f_answer(p_kind text,p_id uuid,p_version integer,p_diet text,p_meal text,
@@ -335,7 +406,13 @@ SELECT pg_temp.f_order(30,'Eve Elsewhere','i3285-eve@example.test','+44770090013
 -- in the brand's book as it is inserted; hers was never linked (triggers off).
 SELECT set_config('session_replication_role','replica',true);
 SELECT pg_temp.f_rsvp(20,'Rae Rsvp','i3285-rae@example.test','+447700900220');
+SELECT pg_temp.f_rsvp(27,'Mia Mergedrsvp','i3285-mia@example.test','+447700900227');
 SELECT set_config('session_replication_role','origin',true);
+-- Mia's RSVP was linked to a record that was then merged away: its link is
+-- detached, not deleted, and nobody erased her (no tombstone).
+SELECT pg_temp.f_link(9,'event_rsvp',pg_temp.r(27));
+UPDATE public.brand_person_source_links SET detached_at=now()
+ WHERE brand_person_id=pg_temp.pp(9) AND source_kind='event_rsvp' AND source_id=pg_temp.r(27);
 SELECT pg_temp.f_rsvp(21,'Rex Tombrsvp','i3285-era-alt@example.test','+447700900221');
 SELECT pg_temp.f_rsvp(22,'Rox Tombphone','i3285-rox@example.test','+447700900285');
 SELECT pg_temp.f_rsvp(23,'Ned Notgoing','i3285-ned@example.test','+447700900223','not_going');
@@ -360,6 +437,13 @@ SELECT pg_temp.f_answer('rsvp',pg_temp.r(23),2,'Ned: must never print','b1');
 SELECT pg_temp.f_answer('rsvp',pg_temp.r(24),2,'Pen: must never print','b1');
 SELECT pg_temp.f_answer('rsvp',pg_temp.r(25),1,'May: kosher','b1');
 SELECT pg_temp.f_answer('rsvp',pg_temp.r(26),2,'Wes: must never print','b1');
+SELECT pg_temp.f_answer('rsvp',pg_temp.r(27),2,'Mia: must never print','b1');
+-- Sam A also answered the brand's other form; Sam B answered only that one.
+INSERT INTO public.brand_form_responses(form_id,version_id,brand_id,event_id,order_id,answers,source) VALUES
+  (pg_temp.u(63),pg_temp.u(64),pg_temp.u(10),pg_temp.u(21),pg_temp.o(10),
+    '{"32850000-0000-4000-8000-0000000000c1":"Other form: must never print"}','page'),
+  (pg_temp.u(63),pg_temp.u(64),pg_temp.u(10),pg_temp.u(21),pg_temp.o(11),
+    '{"32850000-0000-4000-8000-0000000000c1":"Other form only: must never print"}','page');
 
 -- Activity times and booked starts for the sorts: the two Sams share a
 -- latest-activity instant and a name; Sam B is booked before Sam A. Acc's
@@ -377,8 +461,11 @@ UPDATE public.orders SET updated_at='2026-10-25T01:10:00Z' WHERE id=pg_temp.o(17
 UPDATE public.orders SET booked_start_at='2027-01-09T20:00:00Z' WHERE id=pg_temp.o(10);
 UPDATE public.orders SET booked_start_at='2027-01-09T19:00:00Z' WHERE id=pg_temp.o(11);
 UPDATE public.orders SET booked_start_at='2027-01-09T19:30:00Z' WHERE id=pg_temp.o(7);
+-- Lia's second start is after Sam A's: her row sorts by her first start
+-- (between the Sams), and would come after both if it sorted by her last.
+UPDATE public.orders SET booked_start_at='2027-01-09T20:30:00Z' WHERE id=pg_temp.o(31);
 UPDATE public.event_rsvps SET updated_at='2026-11-03T08:00:00Z'::timestamptz+make_interval(mins=>(right(id::text,2))::integer)
- WHERE id IN (pg_temp.r(20),pg_temp.r(21),pg_temp.r(22),pg_temp.r(23),pg_temp.r(24),pg_temp.r(25),pg_temp.r(26));
+ WHERE id IN (pg_temp.r(20),pg_temp.r(21),pg_temp.r(22),pg_temp.r(23),pg_temp.r(24),pg_temp.r(25),pg_temp.r(26),pg_temp.r(27));
 SELECT set_config('session_replication_role','origin',true);
 
 SELECT set_config('request.jwt.claim.sub',pg_temp.u(1)::text,true);
@@ -405,10 +492,33 @@ CREATE FUNCTION pg_temp.f_job(p_filter text,p_sort text,p_event integer DEFAULT 
   SELECT (public.biz_export_brand_people('offering_guest_roster',pg_temp.u(p_event),p_filter,NULL,p_sort,
     '{}'::jsonb,gen_random_uuid(),NULL)->>'jobId')::uuid
 $fn$;
--- Export rows as a JSON array in the order the function returns them.
+-- The keyed feed (rosterKey and ord) as a JSON array in the order the
+-- function returns its rows. This is what the export worker reads now.
 CREATE FUNCTION pg_temp.f_export(p_job uuid) RETURNS jsonb LANGUAGE sql AS $fn$
   SELECT COALESCE(jsonb_agg(e.row_data ORDER BY e.n),'[]'::jsonb)
+  FROM public.issue_3281_roster_export_rows_keyed(p_job) WITH ORDINALITY e(row_data,n)
+$fn$;
+-- The old feed, in the order it returns its rows.
+CREATE FUNCTION pg_temp.f_old(p_job uuid) RETURNS jsonb LANGUAGE sql AS $fn$
+  SELECT COALESCE(jsonb_agg(e.row_data ORDER BY e.n),'[]'::jsonb)
   FROM public.biz_offering_guest_roster_export_rows(p_job) WITH ORDINALITY e(row_data,n)
+$fn$;
+-- The old feed as a worker from before this change reads it: through
+-- biz_brand_people_export_rows, as service_role.
+CREATE FUNCTION pg_temp.f_worker(p_job uuid) RETURNS jsonb LANGUAGE plpgsql AS $fn$
+DECLARE v jsonb;
+BEGIN
+  SET LOCAL ROLE service_role;
+  SELECT COALESCE(jsonb_agg(e.row_data ORDER BY e.n),'[]'::jsonb) INTO v
+    FROM public.biz_brand_people_export_rows(p_job) WITH ORDINALITY e(row_data,n);
+  RESET ROLE;
+  RETURN v;
+END;
+$fn$;
+-- The 14 keys the old feed has always returned.
+CREATE FUNCTION pg_temp.f_old_keys() RETURNS text[] LANGUAGE sql IMMUTABLE AS $fn$
+  SELECT ARRAY['bookedStart','checkedIn','contact','day','free','invitation','lastActivityAt','name',
+    'outsideCapacity','partySize','paymentMethod','personId','status','tickets']
 $fn$;
 -- The form answers, read the way the worker reads them.
 CREATE FUNCTION pg_temp.f_answers(p_job uuid) RETURNS jsonb LANGUAGE plpgsql AS $fn$
@@ -428,8 +538,8 @@ DO $f02$
 DECLARE v jsonb; v_row jsonb; v_status jsonb;
 BEGIN
   SELECT jsonb_object_agg(x->>'rosterKey',x) INTO v FROM jsonb_array_elements(pg_temp.f_list('all','name_asc',100)) x;
-  IF (SELECT count(*) FROM jsonb_object_keys(v))<>26 THEN
-    RAISE EXCEPTION 'F-02 FAIL: the roster has % rows, expected 26: %',(SELECT count(*) FROM jsonb_object_keys(v)),
+  IF (SELECT count(*) FROM jsonb_object_keys(v))<>27 THEN
+    RAISE EXCEPTION 'F-02 FAIL: the roster has % rows, expected 27: %',(SELECT count(*) FROM jsonb_object_keys(v)),
       (SELECT jsonb_agg(k) FROM jsonb_object_keys(v) k);
   END IF;
   SELECT jsonb_object_agg(x.value->>'displayName',x.value->>'primaryStatus') INTO v_status
@@ -477,7 +587,7 @@ BEGIN
   IF (SELECT count(*) FROM public.brand_people p WHERE p.brand_id=pg_temp.u(10))<>9
      OR (SELECT jsonb_object_agg(right(l.source_id::text,3),right(l.brand_person_id::text,3))
            FROM public.brand_person_source_links l WHERE l.brand_id=pg_temp.u(10) AND l.detached_at IS NULL)
-        IS DISTINCT FROM '{"201":"501","205":"505","206":"506","102":"502","107":"507"}'::jsonb THEN
+        IS DISTINCT FROM '{"201":"501","205":"505","206":"506","102":"502","107":"507","131":"507"}'::jsonb THEN
     RAISE EXCEPTION 'F-02 FAIL: live links %',(SELECT jsonb_agg(jsonb_build_array(l.source_kind,l.source_id,l.brand_person_id))
       FROM public.brand_person_source_links l WHERE l.brand_id=pg_temp.u(10) AND l.detached_at IS NULL);
   END IF;
@@ -488,7 +598,41 @@ BEGIN
         pg_temp.r(22),pg_temp.r(23),pg_temp.r(24),pg_temp.r(25),pg_temp.r(26))) THEN
     RAISE EXCEPTION 'F-02 FAIL: a guest meant to have no record gained a link';
   END IF;
-  RAISE NOTICE 'F-02 PASS: canRetry from a real retryable failure, a real erasure that detaches and tombstones, 26 roster rows';
+  -- Mia's RSVP: one link, an event_rsvp one, detached; an approved Going RSVP
+  -- (so it is current for the page); none of her addresses tombstoned; a
+  -- roster row with no person.
+  IF (SELECT count(*) FROM public.brand_person_source_links l WHERE l.source_id=pg_temp.r(27))<>1
+     OR NOT EXISTS (SELECT 1 FROM public.brand_person_source_links l WHERE l.source_id=pg_temp.r(27)
+          AND l.source_kind='event_rsvp' AND l.detached_at IS NOT NULL)
+     OR NOT public.brand_form_subject_current('rsvp',pg_temp.r(27),pg_temp.u(21))
+     OR public.issue_1772_erasure_tombstoned(pg_temp.u(10),'email','i3285-mia@example.test')
+     OR public.issue_1772_erasure_tombstoned(pg_temp.u(10),'phone','+447700900227')
+     OR v->('rsvp:'||pg_temp.r(27)::text) IS NULL OR v->('rsvp:'||pg_temp.r(27)::text)->>'personId' IS NOT NULL THEN
+    RAISE EXCEPTION 'F-02 FAIL: Mia''s RSVP must be current, never tombstoned, with one detached event_rsvp link: %',
+      (SELECT jsonb_agg(to_jsonb(l)) FROM public.brand_person_source_links l WHERE l.source_id=pg_temp.r(27));
+  END IF;
+  -- Lia's one row holds two paid orders at two booked starts, around Sam A's.
+  IF v->('person:'||pg_temp.pp(7)::text)->'orderIds' IS NULL
+     OR (SELECT array_agg(lower(x) ORDER BY lower(x)) FROM jsonb_array_elements_text(v->('person:'||pg_temp.pp(7)::text)->'orderIds') x)
+        IS DISTINCT FROM ARRAY[pg_temp.o(7)::text,pg_temp.o(31)::text]
+     OR NOT (SELECT (SELECT o.booked_start_at FROM public.orders o WHERE o.id=pg_temp.o(7))
+               <(SELECT o.booked_start_at FROM public.orders o WHERE o.id=pg_temp.o(10))
+             AND (SELECT o.booked_start_at FROM public.orders o WHERE o.id=pg_temp.o(10))
+               <(SELECT o.booked_start_at FROM public.orders o WHERE o.id=pg_temp.o(31))) THEN
+    RAISE EXCEPTION 'F-02 FAIL: Lia must have two orders whose starts straddle Sam A''s: %',v->('person:'||pg_temp.pp(7)::text);
+  END IF;
+  -- The brand's other form is live, is not this page's form, and holds a
+  -- verified answer from o10 (which also answered this page's) and from o11
+  -- (which answered nothing else).
+  IF (SELECT a.form_id FROM public.brand_form_active_for_event(pg_temp.u(21)) a) IS DISTINCT FROM pg_temp.u(60)
+     OR (SELECT f.brand_id FROM public.brand_forms f WHERE f.id=pg_temp.u(63) AND f.status='live') IS DISTINCT FROM pg_temp.u(10)
+     OR (SELECT count(*) FROM public.brand_form_responses r WHERE r.form_id=pg_temp.u(63) AND r.verified
+           AND r.source='page' AND r.event_id=pg_temp.u(21) AND r.order_id IN (pg_temp.o(10),pg_temp.o(11)))<>2
+     OR (SELECT count(*) FROM public.brand_form_responses r WHERE r.order_id=pg_temp.o(10))<>2
+     OR (SELECT count(*) FROM public.brand_form_responses r WHERE r.order_id=pg_temp.o(11))<>1 THEN
+    RAISE EXCEPTION 'F-02 FAIL: the other form''s answers are not as the fixture says';
+  END IF;
+  RAISE NOTICE 'F-02 PASS: canRetry from a real retryable failure, a real erasure that detaches and tombstones, a merged-away RSVP, two booked starts, a second form, 27 roster rows';
 END;
 $f02$;
 
@@ -548,7 +692,7 @@ $f03$;
 -------------------------------------------------------------------------------
 DO $f04$
 DECLARE v_sort text; v_job uuid; v_export jsonb; v_again jsonb; v_list text[]; v_one_page text[]; v_by_ord text[];
-  v_ords integer[]; v_names text[]; v_seen text[]:='{}';
+  v_ords integer[]; v_names text[]; v_seen text[]:='{}'; v_old jsonb; v_worker jsonb; v_bad jsonb;
 BEGIN
   FOREACH v_sort IN ARRAY ARRAY['action_priority','name_asc','name_desc','recent_first','booked_start'] LOOP
     v_job:=pg_temp.f_job('all',v_sort);
@@ -556,7 +700,7 @@ BEGIN
     v_again:=pg_temp.f_export(v_job);
     v_list:=pg_temp.f_keys(pg_temp.f_list('all',v_sort,7));
     v_one_page:=pg_temp.f_keys(pg_temp.f_list('all',v_sort,100));
-    IF cardinality(v_list)<>26 OR v_list IS DISTINCT FROM v_one_page THEN
+    IF cardinality(v_list)<>27 OR v_list IS DISTINCT FROM v_one_page THEN
       RAISE EXCEPTION 'F-04 FAIL: the % list paged % against one page %',v_sort,v_list,v_one_page;
     END IF;
     SELECT array_agg(x->>'rosterKey' ORDER BY (x->>'ord')::integer),array_agg((x->>'ord')::integer ORDER BY n)
@@ -566,8 +710,8 @@ BEGIN
         (SELECT array_agg(x->>'name' ORDER BY (x->>'ord')::integer) FROM jsonb_array_elements(v_export) x),
         (SELECT array_agg(x->>'displayName' ORDER BY n) FROM jsonb_array_elements(pg_temp.f_list('all',v_sort,100)) WITH ORDINALITY a(x,n));
     END IF;
-    IF v_ords IS DISTINCT FROM ARRAY(SELECT generate_series(1,26)) THEN
-      RAISE EXCEPTION 'F-04 FAIL: % ord is not 1..26 in returned order: %',v_sort,v_ords;
+    IF v_ords IS DISTINCT FROM ARRAY(SELECT generate_series(1,27)) THEN
+      RAISE EXCEPTION 'F-04 FAIL: % ord is not 1..27 in returned order: %',v_sort,v_ords;
     END IF;
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_export) x WHERE jsonb_typeof(x->'ord')<>'number') THEN
       RAISE EXCEPTION 'F-04 FAIL: % ord is not a number',v_sort;
@@ -587,8 +731,43 @@ BEGIN
            >=(SELECT x->>'lastActivityAt' FROM jsonb_array_elements(v_export) x WHERE x->>'name'='Bla Blast')) THEN
       RAISE EXCEPTION 'F-04 FAIL: recent first must compare instants, not printed text: %',v_names;
     END IF;
-    IF v_sort='booked_start' AND v_names[1:3] IS DISTINCT FROM ARRAY['Sam Same','Lia Linked','Sam Same'] THEN
-      RAISE EXCEPTION 'F-04 FAIL: booked start reads %',v_names[1:3];
+    -- Lia's two starts (19:30 and 20:30) are both printed; her row sorts by
+    -- the first, between Sam B (19:00) and Sam A (20:00), as on the list.
+    IF v_sort='booked_start' AND (v_names[1:3] IS DISTINCT FROM ARRAY['Sam Same','Lia Linked','Sam Same']
+        OR (SELECT x->>'bookedStart' FROM jsonb_array_elements(v_export) x WHERE x->>'name'='Lia Linked')
+           IS DISTINCT FROM '2027-01-09 19:30; 2027-01-09 20:30'
+        OR (SELECT array_agg(x->>'bookedStart' ORDER BY (x->>'ord')::integer) FROM jsonb_array_elements(v_export) x
+             WHERE x->>'name'='Sam Same') IS DISTINCT FROM ARRAY['2027-01-09 19:00','2027-01-09 20:00']
+        OR v_list[1:3] IS DISTINCT FROM ARRAY['order:'||pg_temp.o(11)::text,'person:'||pg_temp.pp(7)::text,'order:'||pg_temp.o(10)::text]) THEN
+      RAISE EXCEPTION 'F-04 FAIL: booked start reads % (list %), Lia booked %',v_names[1:3],v_list[1:3],
+        (SELECT x->>'bookedStart' FROM jsonb_array_elements(v_export) x WHERE x->>'name'='Lia Linked');
+    END IF;
+    -- The old feed (and the same rows through the worker's entry point): the
+    -- keyed rows without rosterKey and ord, one for one, in the same order.
+    -- No two rows are alike, so equal arrays mean equal order.
+    v_old:=pg_temp.f_old(v_job);
+    v_worker:=pg_temp.f_worker(v_job);
+    IF jsonb_array_length(v_old)<>27 OR jsonb_array_length(v_old)<>jsonb_array_length(v_export)
+       OR jsonb_array_length(v_worker)<>jsonb_array_length(v_export) THEN
+      RAISE EXCEPTION 'F-04 FAIL: % rows: keyed %, old feed %, worker feed %',v_sort,jsonb_array_length(v_export),
+        jsonb_array_length(v_old),jsonb_array_length(v_worker);
+    END IF;
+    SELECT x INTO v_bad FROM (SELECT x FROM jsonb_array_elements(v_old) x UNION ALL SELECT x FROM jsonb_array_elements(v_worker) x) u
+     WHERE ARRAY(SELECT k FROM jsonb_object_keys(x) k ORDER BY k) IS DISTINCT FROM pg_temp.f_old_keys() LIMIT 1;
+    IF v_bad IS NOT NULL THEN
+      RAISE EXCEPTION 'F-04 FAIL: % the old feed must return exactly its 14 keys (a worker from before this change refuses any other): %',v_sort,v_bad;
+    END IF;
+    IF (SELECT count(DISTINCT x) FROM jsonb_array_elements(v_old) x)<>27 THEN
+      RAISE EXCEPTION 'F-04 FAIL: % two old-feed rows are alike, so their order cannot be told',v_sort;
+    END IF;
+    IF v_old IS DISTINCT FROM (SELECT jsonb_agg(x-'rosterKey'-'ord' ORDER BY n) FROM jsonb_array_elements(v_export) WITH ORDINALITY a(x,n)) THEN
+      RAISE EXCEPTION 'F-04 FAIL: % the old feed is not the keyed rows in the keyed order: old % against keyed %',v_sort,
+        (SELECT array_agg((x->>'name')||'/'||(x->>'status')||'/'||(x->>'lastActivityAt') ORDER BY n) FROM jsonb_array_elements(v_old) WITH ORDINALITY a(x,n)),
+        (SELECT array_agg((x->>'name')||'/'||(x->>'status')||'/'||(x->>'lastActivityAt') ORDER BY n) FROM jsonb_array_elements(v_export) WITH ORDINALITY a(x,n));
+    END IF;
+    IF v_worker IS DISTINCT FROM v_old THEN
+      RAISE EXCEPTION 'F-04 FAIL: % the worker feed is not the old feed in the same order: %',v_sort,
+        (SELECT array_agg(x->>'name' ORDER BY n) FROM jsonb_array_elements(v_worker) WITH ORDINALITY a(x,n));
     END IF;
   END LOOP;
   -- The fixture has what makes the order hard: a shared name and a shared instant.
@@ -597,15 +776,15 @@ BEGIN
      OR (SELECT count(DISTINCT (x->>'lastActivityAt')::timestamptz) FROM jsonb_array_elements(v_export) x)<10 THEN
     RAISE EXCEPTION 'F-04 FAIL: the fixture lost its ties';
   END IF;
-  RAISE NOTICE 'F-04 PASS: the file keeps the list''s order for all five sorts, ord is 1..n, two calls agree';
+  RAISE NOTICE 'F-04 PASS: the keyed feed keeps the list''s order for all five sorts, ord is 1..n, two calls agree; the old feed and the worker feed follow it with their 14 keys';
 END;
 $f04$;
 
 -------------------------------------------------------------------------------
--- F-05 keys, rosterKey, and the worker's own feed.
+-- F-05 keys, rosterKey, the old feed and the worker's entry point.
 -------------------------------------------------------------------------------
 DO $f05$
-DECLARE v_job uuid; v_export jsonb; v_list jsonb; v_feed jsonb; v_bad jsonb;
+DECLARE v_job uuid; v_export jsonb; v_list jsonb; v_feed jsonb; v_old jsonb; v_bad jsonb;
 BEGIN
   v_job:=pg_temp.f_job('all','recent_first');
   v_export:=pg_temp.f_export(v_job);
@@ -615,7 +794,11 @@ BEGIN
      ARRAY['bookedStart','checkedIn','contact','day','free','invitation','lastActivityAt','name','ord',
        'outsideCapacity','partySize','paymentMethod','personId','rosterKey','status','tickets'] LIMIT 1;
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'F-05 FAIL: an export row does not have the 14 printed keys plus rosterKey and ord: %',v_bad;
+    RAISE EXCEPTION 'F-05 FAIL: a keyed row does not have the 14 printed keys plus rosterKey and ord: %',v_bad;
+  END IF;
+  IF ARRAY(SELECT k FROM unnest(pg_temp.f_old_keys()||ARRAY['rosterKey','ord']) k ORDER BY k) IS DISTINCT FROM
+     ARRAY(SELECT k FROM jsonb_object_keys(v_export->0) k ORDER BY k) OR cardinality(pg_temp.f_old_keys())<>14 THEN
+    RAISE EXCEPTION 'F-05 FAIL: the keyed keys are not the 14 old keys plus rosterKey and ord';
   END IF;
   -- rosterKey is the list row's own key: same name, same person, same instant.
   SELECT x INTO v_bad FROM jsonb_array_elements(v_export) x
@@ -632,23 +815,38 @@ BEGIN
         OR (x->>'personId' IS NOT NULL AND x->>'rosterKey'<>'person:'||(x->>'personId'))) THEN
     RAISE EXCEPTION 'F-05 FAIL: rosterKey shapes %',(SELECT jsonb_agg(x->'rosterKey') FROM jsonb_array_elements(v_export) x);
   END IF;
-  -- The worker calls biz_brand_people_export_rows(job) as service_role.
+  -- A worker from before this change calls biz_brand_people_export_rows(job)
+  -- as service_role and refuses a key it does not know. It, and the old feed
+  -- under it, return exactly the 14 old keys, row for row what the keyed feed
+  -- returns (the worker from this change calls the keyed feed as service_role).
   IF has_function_privilege('authenticated','public.biz_brand_people_export_rows(uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.biz_brand_people_export_rows(uuid)','EXECUTE')
      OR NOT has_function_privilege('service_role','public.biz_brand_people_export_rows(uuid)','EXECUTE') THEN
     RAISE EXCEPTION 'F-05 FAIL: the worker feed''s grants drifted';
   END IF;
+  v_old:=pg_temp.f_old(v_job);
+  v_feed:=pg_temp.f_worker(v_job);
+  SELECT x INTO v_bad FROM (SELECT x FROM jsonb_array_elements(v_old) x UNION ALL SELECT x FROM jsonb_array_elements(v_feed) x) u
+   WHERE x ? 'rosterKey' OR x ? 'ord'
+      OR ARRAY(SELECT k FROM jsonb_object_keys(x) k ORDER BY k) IS DISTINCT FROM pg_temp.f_old_keys() LIMIT 1;
+  IF v_bad IS NOT NULL OR jsonb_array_length(v_old)<>27 OR jsonb_array_length(v_feed)<>27 THEN
+    RAISE EXCEPTION 'F-05 FAIL: the old feed and the worker feed must return 27 rows of exactly the 14 old keys, no rosterKey, no ord: %',v_bad;
+  END IF;
+  SELECT x INTO v_bad FROM jsonb_array_elements(v_export) WITH ORDINALITY a(x,n)
+   WHERE (v_old->((n-1)::integer)) IS DISTINCT FROM (x-'rosterKey'-'ord')
+      OR (v_feed->((n-1)::integer)) IS DISTINCT FROM (x-'rosterKey'-'ord')
+      OR (x->>'ord')::bigint<>n LIMIT 1;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'F-05 FAIL: the old feed or the worker feed differs from the keyed feed at %',v_bad;
+  END IF;
   SET LOCAL ROLE service_role;
   SELECT COALESCE(jsonb_agg(e.row_data ORDER BY e.n),'[]'::jsonb) INTO v_feed
-    FROM public.biz_brand_people_export_rows(v_job) WITH ORDINALITY e(row_data,n);
+    FROM public.issue_3281_roster_export_rows_keyed(v_job) WITH ORDINALITY e(row_data,n);
   RESET ROLE;
   IF v_feed IS DISTINCT FROM v_export THEN
-    RAISE EXCEPTION 'F-05 FAIL: the worker feed is not the export rows in ord order: %',v_feed;
+    RAISE EXCEPTION 'F-05 FAIL: the keyed feed read as service_role differs: %',v_feed;
   END IF;
-  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_feed) WITH ORDINALITY a(x,n)
-      WHERE NOT (x ? 'rosterKey') OR NOT (x ? 'ord') OR (x->>'ord')::bigint<>n) OR jsonb_array_length(v_feed)<>26 THEN
-    RAISE EXCEPTION 'F-05 FAIL: the worker feed lacks rosterKey / ord, or is not in ord order';
-  END IF;
-  RAISE NOTICE 'F-05 PASS: 14 printed keys plus rosterKey and ord; rosterKey is the list''s; the worker feed carries both in order';
+  RAISE NOTICE 'F-05 PASS: keyed rows are the 14 printed keys plus rosterKey and ord; rosterKey is the list''s; the old feed and the worker feed are those rows with the 14 old keys only';
 END;
 $f05$;
 
@@ -682,7 +880,12 @@ BEGIN
   IF v_unlinked->('order:'||pg_temp.o(18)::text) IS DISTINCT FROM jsonb_build_object('2:'||q1,'Oth: gluten free','2:'||q2,'Meat') THEN
     RAISE EXCEPTION 'F-06 FAIL: another brand''s tombstone blanked this brand''s guest: %',v_unlinked->('order:'||pg_temp.o(18)::text);
   END IF;
-  RAISE NOTICE 'F-06 PASS: never-linked orders and RSVPs print their own answers, keyed order:<id> / rsvp:<id> and <version>:<question>';
+  -- Sam A (o10) also answered the brand's other form: nothing of that form is
+  -- in the feed, under any key (the exact value above already says so for o10).
+  IF v::text LIKE '%32850000-0000-4000-8000-0000000000c1%' OR v::text LIKE '%Other form%' THEN
+    RAISE EXCEPTION 'F-06 FAIL: an answer to another form of the brand is in this page''s feed: %',v_unlinked;
+  END IF;
+  RAISE NOTICE 'F-06 PASS: never-linked orders and RSVPs print their own answers to this page''s form only, keyed order:<id> / rsvp:<id> and <version>:<question>';
 
   -- F-07: and nobody else. Each absent key names the rule it would break.
   FOR v_key,v_why IN SELECT * FROM (VALUES
@@ -697,7 +900,9 @@ BEGIN
       ('order:'||pg_temp.o(17)::text,'a refunded order'),
       ('order:'||pg_temp.o(19)::text,'a pending order'),
       ('order:'||pg_temp.o(30)::text,'an order of another page'),
-      ('order:'||pg_temp.o(11)::text,'an order with no answer at all'),
+      ('order:'||pg_temp.o(11)::text,'an order that answered only another form of this brand'),
+      ('order:'||pg_temp.o(31)::text,'a live-linked person''s second order, with no answer'),
+      ('rsvp:'||pg_temp.r(27)::text,'an RSVP whose event_rsvp link is detached (merged away), with no tombstone'),
       ('rsvp:'||pg_temp.r(21)::text,'an RSVP whose email is tombstoned'),
       ('rsvp:'||pg_temp.r(22)::text,'an RSVP whose phone is tombstoned'),
       ('rsvp:'||pg_temp.r(23)::text,'a declined RSVP'),
@@ -720,7 +925,7 @@ BEGIN
   IF (public.brand_form_find_response(pg_temp.u(60),'order',pg_temp.o(15))).id IS NULL THEN
     RAISE EXCEPTION 'F-07 FAIL: the fixture''s account-level answer is not reachable, so the check proves nothing';
   END IF;
-  RAISE NOTICE 'F-07 PASS: no live or detached link, tombstoned address, borrowed, Blast, not-current or other-page answer prints';
+  RAISE NOTICE 'F-07 PASS: no live or detached link (order or RSVP), tombstoned address, borrowed, other-form, Blast, not-current or other-page answer prints';
 
   -- F-08: "rows" (by person) is what it was: Lia's answers by her person id, alone.
   IF v->'rows' IS DISTINCT FROM jsonb_build_object(pg_temp.pp(7)::text,jsonb_build_object('1:'||q1,'Lia: halal','1:'||q2,'Meat')) THEN
@@ -759,7 +964,7 @@ END;
 $f09$;
 
 -------------------------------------------------------------------------------
--- F-10 end to end: the answers join the rows the worker prints.
+-- F-10 end to end: the answers join the keyed rows the worker prints.
 -------------------------------------------------------------------------------
 DO $f10$
 DECLARE v_job uuid; v_rows jsonb; v jsonb; v_key text; v_filter text;
@@ -767,7 +972,7 @@ BEGIN
   FOREACH v_filter IN ARRAY ARRAY['all','all|day='||pg_temp.u(31)::text] LOOP
     v_job:=pg_temp.f_job(v_filter,'action_priority');
     SET LOCAL ROLE service_role;
-    SELECT COALESCE(jsonb_agg(e.row_data),'[]'::jsonb) INTO v_rows FROM public.biz_brand_people_export_rows(v_job) e;
+    SELECT COALESCE(jsonb_agg(e.row_data),'[]'::jsonb) INTO v_rows FROM public.issue_3281_roster_export_rows_keyed(v_job) e;
     v:=public.brand_form_roster_export_answers(v_job);
     RESET ROLE;
     IF (SELECT count(*) FROM jsonb_object_keys(v->'unlinked'))<>4 OR (SELECT count(*) FROM jsonb_object_keys(v->'rows'))<>1 THEN
@@ -784,7 +989,7 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  RAISE NOTICE 'F-10 PASS: every unlinked key is an export row with no person, every rows key an export row''s person';
+  RAISE NOTICE 'F-10 PASS: every unlinked key is a keyed row with no person, every rows key a keyed row''s person';
 END;
 $f10$;
 
@@ -841,5 +1046,116 @@ BEGIN
   RAISE NOTICE 'F-12 PASS: none of % migration files deletes from brand_person_source_links',current_setting('t3285.migrations');
 END;
 $f12$;
+
+-------------------------------------------------------------------------------
+-- F-13 the keyed feed refuses what the old feed refuses, the same way.
+-------------------------------------------------------------------------------
+DO $f13$
+DECLARE v_book uuid; v_job uuid; v_sig text; v_case text; v_id uuid; v_state text; v_message text; v_count bigint;
+  v_roster bigint;
+BEGIN
+  v_book:=(public.biz_export_brand_people('brand_book',NULL,'all',NULL,'name_asc','{}'::jsonb,gen_random_uuid(),pg_temp.u(10))->>'jobId')::uuid;
+  v_job:=pg_temp.f_job('all','name_asc');
+  -- The roster as the list reads it now (27 rows and F-11's four orders).
+  v_roster:=jsonb_array_length(pg_temp.f_list('all','name_asc',100));
+  IF v_roster<>31 THEN RAISE EXCEPTION 'F-13 FAIL: the roster has % rows, expected 31',v_roster; END IF;
+  IF (SELECT j.export_kind FROM public.brand_people_export_jobs j WHERE j.id=v_book) IS DISTINCT FROM 'brand_book' THEN
+    RAISE EXCEPTION 'F-13 FAIL: the fixture''s brand book job is not one';
+  END IF;
+  -- Export is on for this brand: both feeds answer with every roster row.
+  FOREACH v_sig IN ARRAY ARRAY['public.issue_3281_roster_export_rows_keyed','public.biz_offering_guest_roster_export_rows'] LOOP
+    EXECUTE format('SELECT count(*) FROM %s($1)',v_sig) INTO v_count USING v_job;
+    IF v_count<>v_roster THEN RAISE EXCEPTION 'F-13 FAIL: % returns % rows while export is on',v_sig,v_count; END IF;
+  END LOOP;
+  -- A brand book job and an unknown job: export_job_not_found (P0002).
+  FOREACH v_sig IN ARRAY ARRAY['public.issue_3281_roster_export_rows_keyed','public.biz_offering_guest_roster_export_rows'] LOOP
+    FOR v_case,v_id IN SELECT * FROM (VALUES ('a brand book job',v_book),('an unknown job',gen_random_uuid())) c(what,id) LOOP
+      v_state:='no error'; v_message:=NULL;
+      BEGIN
+        SET LOCAL ROLE service_role;
+        EXECUTE format('SELECT count(*) FROM %s($1)',v_sig) INTO v_count USING v_id;
+      EXCEPTION WHEN OTHERS THEN v_state:=SQLSTATE; v_message:=SQLERRM;
+      END;
+      RESET ROLE;
+      IF v_state<>'P0002' OR v_message IS DISTINCT FROM 'export_job_not_found' THEN
+        RAISE EXCEPTION 'F-13 FAIL: % given % must refuse with P0002 export_job_not_found, got % %',v_sig,v_case,v_state,v_message;
+      END IF;
+    END LOOP;
+  END LOOP;
+  -- Export switched off for the brand (its rollout phase is below bulk
+  -- actions): guest_roster_export_disabled (42501), from the keyed feed, the
+  -- old feed and the worker's entry point.
+  INSERT INTO public.guest_roster_brand_rollouts(brand_id,phase) VALUES (pg_temp.u(10),'single_actions');
+  IF (public.biz_guest_roster_rollout(pg_temp.u(10))->>'exportEnabled')::boolean THEN
+    RAISE EXCEPTION 'F-13 FAIL: the fixture did not switch export off';
+  END IF;
+  FOREACH v_sig IN ARRAY ARRAY['public.issue_3281_roster_export_rows_keyed','public.biz_offering_guest_roster_export_rows',
+      'public.biz_brand_people_export_rows'] LOOP
+    v_state:='no error'; v_message:=NULL;
+    BEGIN
+      SET LOCAL ROLE service_role;
+      EXECUTE format('SELECT count(*) FROM %s($1)',v_sig) INTO v_count USING v_job;
+    EXCEPTION WHEN OTHERS THEN v_state:=SQLSTATE; v_message:=SQLERRM;
+    END;
+    RESET ROLE;
+    IF v_state<>'42501' OR v_message IS DISTINCT FROM 'guest_roster_export_disabled' THEN
+      RAISE EXCEPTION 'F-13 FAIL: % must refuse a brand with export off with 42501 guest_roster_export_disabled, got % %',v_sig,v_state,v_message;
+    END IF;
+  END LOOP;
+  DELETE FROM public.guest_roster_brand_rollouts WHERE brand_id=pg_temp.u(10);
+  EXECUTE 'SELECT count(*) FROM public.issue_3281_roster_export_rows_keyed($1)' INTO v_count USING v_job;
+  IF v_count<>v_roster THEN RAISE EXCEPTION 'F-13 FAIL: the keyed feed did not come back once export was on again: %',v_count; END IF;
+  RAISE NOTICE 'F-13 PASS: the keyed feed refuses a brand book job, an unknown job (P0002) and a brand with export off (42501) exactly as the old feed does';
+END;
+$f13$;
+
+-------------------------------------------------------------------------------
+-- F-14 the never-linked probe is an index probe. The link table grows with
+-- every guest of every brand; the two older indexes cover live links only,
+-- so without brand_person_source_links_any_source_idx each answer on a page
+-- would read the whole table. 5,000 detached links for a throwaway person of
+-- the other brand stand in for that table (triggers off: these rows are no
+-- one's roster). Last in the file, because ANALYZE changes the planner's
+-- numbers for the rest of the transaction.
+-------------------------------------------------------------------------------
+INSERT INTO public.brand_people(id,brand_id,display_name) VALUES (pg_temp.pp(99),pg_temp.u(11),'Issue 3285 Filler');
+SELECT set_config('session_replication_role','replica',true);
+INSERT INTO public.brand_person_source_links(brand_id,brand_person_id,source_kind,source_id,link_method,
+  source_occurred_at,detached_at)
+SELECT pg_temp.u(11),pg_temp.pp(99),CASE WHEN n%2=0 THEN 'order' ELSE 'event_rsvp' END,gen_random_uuid(),
+  'historical_safe_match',now(),now()
+FROM generate_series(1,5000) n;
+SELECT set_config('session_replication_role','origin',true);
+ANALYZE public.brand_person_source_links;
+DO $f14$
+DECLARE v_line text; v_plan text; v_kind text; v_id uuid;
+BEGIN
+  IF current_setting('enable_seqscan')<>'on' OR current_setting('enable_indexscan')<>'on' THEN
+    RAISE EXCEPTION 'F-14 FAIL: the planner must be left to choose (enable_seqscan %, enable_indexscan %)',
+      current_setting('enable_seqscan'),current_setting('enable_indexscan');
+  END IF;
+  IF (SELECT count(*) FROM public.brand_person_source_links l WHERE l.brand_person_id=pg_temp.pp(99) AND l.detached_at IS NOT NULL)<>5000 THEN
+    RAISE EXCEPTION 'F-14 FAIL: the filler links were not written';
+  END IF;
+  -- The probe as brand_form_roster_export_answers writes it, for an order
+  -- that never had a link (o10), one whose link is detached (o9), and the
+  -- merged-away RSVP (r27).
+  FOR v_kind,v_id IN SELECT * FROM (VALUES ('order',pg_temp.o(10)),('order',pg_temp.o(9)),('event_rsvp',pg_temp.r(27))) p(kind,id) LOOP
+    v_plan:='';
+    FOR v_line IN EXECUTE format('EXPLAIN SELECT 1 FROM public.brand_person_source_links l WHERE l.source_kind = %L AND l.source_id = %L',v_kind,v_id) LOOP
+      v_plan:=v_plan||v_line||E'\n';
+    END LOOP;
+    IF strpos(v_plan,'brand_person_source_links_any_source_idx')=0 OR v_plan ~ 'Seq Scan on (public\.)?brand_person_source_links' THEN
+      RAISE EXCEPTION 'F-14 FAIL: the never-linked probe (% %) does not use brand_person_source_links_any_source_idx: %',v_kind,v_id,v_plan;
+    END IF;
+  END LOOP;
+  -- And the probe finds what rule 2 needs: the detached link, not only live ones.
+  IF NOT EXISTS (SELECT 1 FROM public.brand_person_source_links l WHERE l.source_kind='order' AND l.source_id=pg_temp.o(9))
+     OR EXISTS (SELECT 1 FROM public.brand_person_source_links l WHERE l.source_kind='order' AND l.source_id=pg_temp.o(10)) THEN
+    RAISE EXCEPTION 'F-14 FAIL: the probe misreads the fixture';
+  END IF;
+  RAISE NOTICE 'F-14 PASS: the never-linked probe uses brand_person_source_links_any_source_idx, with no sequential scan of the link table';
+END;
+$f14$;
 
 ROLLBACK;

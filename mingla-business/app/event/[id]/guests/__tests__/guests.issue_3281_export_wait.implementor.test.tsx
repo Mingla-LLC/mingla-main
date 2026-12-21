@@ -11,6 +11,10 @@
 //   W-3  leaving the page stops the wait: no file opens, no more asks
 //   W-4  after 90 s the page says so, and the next tap resumes the same job
 //   W-5  a failed job says so and the next tap starts a new export
+//   W-6  after a timeout, a tap for a different list starts a new export
+//   W-7  a file that cannot be opened keeps its job
+//   W-8  the ready toast names anyone left out of the file
+//   W-9  three failed status asks say so, and Export works again
 //
 // Fails on revert: restore the 15-ask loop and W-1 never opens the file;
 // drop the in-flight guard and W-2 opens it twice; drop the leave check and
@@ -287,6 +291,61 @@ describe("issue #3281 — the guests page waits for the export file", () => {
     await tapExport(r);
     await advance(1_000);
     expect(mockRequestExport).toHaveBeenCalledTimes(2);
+    expect(openURL).toHaveBeenCalledTimes(1);
+    await act(async () => r.unmount());
+  });
+  test("W-6 after a timeout, a tap for a different list starts a new export", async () => {
+    readyAfter(200_000);
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(95_000);
+    expect(toastText(r)).toBe("The export is still being prepared. Tap Export again shortly to check it.");
+    mockRequestExport.mockResolvedValue({ jobId: "job-2" });
+    const roster = r.root.findAll((n) => n.type === "RosterProbe")[0];
+    await act(async () => {
+      (roster.props.onExport as (input: unknown) => void)({ ...EXPORT_INPUT, sort: "recent_first" });
+    });
+    await advance(1_000);
+    expect(mockRequestExport).toHaveBeenCalledTimes(2);
+    expect(mockGetExport).toHaveBeenLastCalledWith("job-2");
+    await act(async () => r.unmount());
+  });
+
+  test("W-7 a file that cannot be opened keeps its job: the next tap opens it, with no second export", async () => {
+    readyAfter(0);
+    openURL.mockRejectedValueOnce(new Error("blocked") as never);
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(1_000);
+    expect(toastText(r)).toBe("The export is ready but couldn't be opened. Tap Export to try again.");
+    await tapExport(r);
+    await advance(1_000);
+    expect(mockRequestExport).toHaveBeenCalledTimes(1);
+    expect(openURL).toHaveBeenCalledTimes(2);
+    expect(toastText(r)).toBe("Guest export ready.");
+    await act(async () => r.unmount());
+  });
+
+  test("W-8 the ready toast names anyone left out of the file", async () => {
+    mockGetExport.mockResolvedValue({ status: "ready", signedUrl: "https://files.test/guests.csv", omittedPersonCount: 2 });
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(1_000);
+    expect(toastText(r)).toBe("Guest export ready. 2 guests are not in the file.");
+    await act(async () => r.unmount());
+  });
+
+  test("W-9 three status asks in a row that fail say so, and Export works again", async () => {
+    mockGetExport.mockRejectedValue(new Error("network"));
+    const r = await mount(<GuestsRoute />);
+    await tapExport(r);
+    await advance(10_000);
+    expect(mockGetExport).toHaveBeenCalledTimes(3);
+    expect(toastText(r)).toBe("Couldn't prepare the export. Tap Export to try again.");
+    mockRequestExport.mockResolvedValue({ jobId: "job-2" });
+    readyAfter(0);
+    await tapExport(r);
+    await advance(1_000);
     expect(openURL).toHaveBeenCalledTimes(1);
     await act(async () => r.unmount());
   });

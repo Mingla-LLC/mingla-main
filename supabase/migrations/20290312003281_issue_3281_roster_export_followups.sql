@@ -3,38 +3,42 @@
 -- 1. "Needs attention" in the file. biz_guest_roster_list counts a row whose
 --    invite can be retried (canRetry) as needing attention; the export's
 --    matcher did not, so the screen and the file disagreed on that filter.
--- 2. The file keeps the chosen sort. Each export row now carries ord, its
---    place in the job's sort by the list's own rules ("Needs attention first"
---    now ranks exactly as the list does, and "Recent first" compares times,
---    not text), and rosterKey. The worker used to re-sort every row by
---    person id.
+-- 2. The file keeps the chosen sort. The rows are numbered (ord) by the
+--    list's own rules ("Needs attention first" now ranks exactly as the list
+--    does, and "Recent first" compares times, not text). The worker used to
+--    re-sort every row by person id.
 -- 3. Form answers for guests with no person record. brand_form_roster_export_answers
 --    gains "unlinked", keyed by roster key, under the privacy rule written in
 --    its body: never a guest whose record was erased or merged away, never a
 --    borrowed account-level answer.
 --
--- No table, index, grant or job changes; three function bodies re-emitted
--- from the database the migration chain builds (pg_get_functiondef), behind
--- an md5 drift guard, with only the hunks marked "#3281 export follow-ups"
--- changed. CREATE OR REPLACE keeps each function's grants.
+-- How the two new row keys travel. issue_3281_roster_export_rows_keyed (new,
+-- service_role only) returns the rows with rosterKey and ord. The export
+-- worker from this change calls it, and falls back to the old feed while
+-- this migration is not applied. biz_offering_guest_roster_export_rows keeps
+-- the exact 14 keys it always returned (in the chosen order), because an
+-- export worker from before this change refuses a key it does not know and
+-- fails the job for good. So this migration and the worker deploy are safe
+-- in either order; guests with no record get their answers once both are in.
 --
--- APPLY AFTER THE MERGE, NOT BEFORE. The export worker that deployed before
--- this change refuses rows carrying keys it does not know (rosterKey, ord),
--- and that refusal fails the job for good. Order:
---   1. merge the pull request;
---   2. wait until the "Deploy Supabase Edge Functions" run for the merge
---      commit is green and names brand-people-export-worker, then 5 more
---      minutes for warm copies of the old worker to drain;
---   3. Seth compares the three md5s below with production, then applies this
---      file with the guarded helper;
---   4. read back (true):
---        SELECT strpos(pg_get_functiondef('public.biz_offering_guest_roster_export_rows(uuid)'::regprocedure),'#3281 export follow-ups')>0;
--- The new worker runs correctly against the old bodies (it only stops
--- re-sorting), so the gap between steps 1 and 3 is safe. An export that is
--- being retried across step 3 can fail once (its prepared checksum no longer
--- matches); the host taps Export again.
+-- One index: brand_person_source_links(source_kind, source_id) over every
+-- row. The two existing indexes cover live links only, and rule 2 of the
+-- privacy rule must also see detached ones. Built in this transaction (a
+-- short write lock on the link table; lock_timeout 10s).
+--
+-- Three function bodies re-emitted from the database the migration chain
+-- builds (pg_get_functiondef), behind an md5 drift guard, with only the
+-- hunks marked "#3281 export follow-ups" changed. CREATE OR REPLACE keeps
+-- their grants.
+--
+-- Apply: Seth compares the three md5s below with production, applies this
+-- file with the guarded helper, then reads back (true):
+--   SELECT strpos(pg_get_functiondef('public.issue_3281_roster_export_rows_keyed(uuid)'::regprocedure),'#3281 export follow-ups')>0;
+-- An export being retried across the apply can fail once (its prepared
+-- checksum no longer matches); the host taps Export again.
 -- Rollback: restore the three previous bodies from 20290113003281 (matcher,
--- rows) and 20281122014541 (answers). The new worker accepts them.
+-- rows) and 20281122014541 (answers), drop issue_3281_roster_export_rows_keyed
+-- and the index. The worker falls back to the old feed.
 
 BEGIN;
 SET LOCAL lock_timeout = '10s';
@@ -54,6 +58,9 @@ BEGIN
   END LOOP;
 END;
 $drift$;
+
+CREATE INDEX IF NOT EXISTS brand_person_source_links_any_source_idx
+  ON public.brand_person_source_links(source_kind, source_id);
 
 CREATE OR REPLACE FUNCTION public.issue_3281_roster_export_matches(p_job_id uuid)
  RETURNS TABLE(roster_key text, row_data jsonb, starts timestamp with time zone[], day_ids uuid[], methods text, free_qty integer, outside_qty integer)
@@ -148,7 +155,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.biz_offering_guest_roster_export_rows(p_job_id uuid)
+CREATE OR REPLACE FUNCTION public.issue_3281_roster_export_rows_keyed(p_job_id uuid)
  RETURNS TABLE(row_data jsonb)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -181,8 +188,8 @@ BEGIN
   ), ordered AS MATERIALIZED (
     -- #3281 export follow-ups: each row's place in the job's sort, by the
     -- list's own rules (biz_guest_roster_list sort_rank / sort_name /
-    -- sort_activity / sort_booked / sort_key), so the worker can keep the
-    -- order the host chose. Before, the worker re-sorted the file by person id.
+    -- sort_activity / sort_booked / sort_key), so the file keeps the order
+    -- the host chose. Before, the worker re-sorted the file by person id.
     SELECT x.*,row_number() OVER (ORDER BY
       CASE WHEN v_job.filter_json->>'sort'='action_priority' THEN
         CASE WHEN COALESCE((x.row_data->>'canRetry')::boolean,false) THEN 0 ELSE
@@ -229,6 +236,27 @@ BEGIN
     'rosterKey',m.roster_key,'ord',m.ord
   ) FROM ordered m
   ORDER BY m.ord;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_3281_roster_export_rows_keyed(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_3281_roster_export_rows_keyed(uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.biz_offering_guest_roster_export_rows(p_job_id uuid)
+ RETURNS TABLE(row_data jsonb)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  -- #3281 export follow-ups: the rows, checks and order now live in
+  -- issue_3281_roster_export_rows_keyed. This name keeps the exact keys it
+  -- always returned, so an export worker from before that change (it refuses
+  -- a key it does not know) keeps working whichever lands first.
+  RETURN QUERY
+  SELECT k.row_data - 'rosterKey' - 'ord'
+  FROM public.issue_3281_roster_export_rows_keyed(p_job_id) k
+  ORDER BY (k.row_data->>'ord')::integer;
 END;
 $function$;
 
@@ -294,40 +322,39 @@ BEGIN
   -- them). Before, every such guest had blank answer columns.
   --
   -- Privacy rule. A row is here only when ALL of these hold:
-  --   1. its RSVP or order has never had a person link, live or detached
+  --   1. the answer was given for that very RSVP or order of this page (never
+  --      an account-level answer borrowed from another page), is verified,
+  --      and is not a Blast or Unknown reply;
+  --   2. its RSVP or order has never had a person link, live or detached
   --      (erasure and merges detach links and never delete them, so a
   --      detached link means the guest once had a record);
-  --   2. none of its own addresses is under a brand erasure tombstone (an
-  --      erased person who comes back cannot be linked again, so rule 1
-  --      alone would print their new answers);
-  --   3. the answer was given for that very RSVP or order (never an
-  --      account-level answer borrowed from another page), is verified, and
-  --      is not a Blast or Unknown reply;
-  --   4. the RSVP or order is current for this page (brand_form_subject_current).
+  --   3. the RSVP or order is current for this page (brand_form_subject_current);
+  --   4. none of its own addresses is under a brand erasure tombstone (an
+  --      erased person who comes back cannot be linked again, so rule 2
+  --      alone would print their new answers).
   -- A guest who fails any rule keeps blank answer columns, as before.
-  WITH subjects AS (
-    SELECT 'rsvp:' || r.id::text AS roster_key, 'rsvp'::text AS kind, r.id,
-           ARRAY[r.guest_email]::text[] AS emails, ARRAY[r.guest_phone]::text[] AS phones
-      FROM public.event_rsvps r
-     WHERE r.event_id = v_event
+  -- Starts from the form's own answers (few) and probes links by
+  -- brand_person_source_links_any_source_idx, so the cost follows the number
+  -- of answers on the page, not the size of the event or of the link table.
+  WITH own AS MATERIALIZED (
+    SELECT 'rsvp:' || r.id::text AS roster_key, 'rsvp'::text AS kind, 'event_rsvp'::text AS link_kind, r.id,
+           ARRAY[r.guest_email]::text[] AS emails, ARRAY[r.guest_phone]::text[] AS phones, resp AS r
+      FROM public.brand_form_responses resp
+      JOIN public.event_rsvps r ON r.id = resp.rsvp_id AND r.event_id = v_event
+     WHERE resp.form_id = v_form AND resp.rsvp_id IS NOT NULL
+       AND resp.verified AND resp.source <> 'blast' AND NOT resp.unknown_owner AND resp.blast_contact_key IS NULL
     UNION ALL
-    SELECT 'order:' || o.id::text, 'order'::text, o.id,
-           ARRAY[o.buyer_email]::text[], ARRAY[o.buyer_phone_e164, o.buyer_phone]::text[]
-      FROM public.orders o
-     WHERE o.event_id = v_event
-  ), never_linked AS (
-    SELECT s.* FROM subjects s
+    SELECT 'order:' || o.id::text, 'order'::text, 'order'::text, o.id,
+           ARRAY[o.buyer_email]::text[], ARRAY[o.buyer_phone_e164, o.buyer_phone]::text[], resp
+      FROM public.brand_form_responses resp
+      JOIN public.orders o ON o.id = resp.order_id AND o.event_id = v_event
+     WHERE resp.form_id = v_form AND resp.order_id IS NOT NULL
+       AND resp.verified AND resp.source <> 'blast' AND NOT resp.unknown_owner AND resp.blast_contact_key IS NULL
+  ), never_linked AS MATERIALIZED (
+    SELECT s.* FROM own s
      WHERE NOT EXISTS (
              SELECT 1 FROM public.brand_person_source_links l
-              WHERE l.source_id = s.id
-                AND l.source_kind = CASE s.kind WHEN 'rsvp' THEN 'event_rsvp' ELSE 'order' END)
-  ), answered AS (
-    SELECT s.roster_key, s.kind, s.id, s.emails, s.phones, resp AS r
-      FROM never_linked s
-      JOIN public.brand_form_responses resp
-        ON resp.form_id = v_form
-       AND ((s.kind = 'rsvp' AND resp.rsvp_id = s.id) OR (s.kind = 'order' AND resp.order_id = s.id))
-     WHERE resp.verified AND resp.source <> 'blast' AND NOT resp.unknown_owner AND resp.blast_contact_key IS NULL
+              WHERE l.source_kind = s.link_kind AND l.source_id = s.id)
   )
   SELECT COALESCE(jsonb_object_agg(a.roster_key, (
            SELECT COALESCE(jsonb_object_agg(v.version || ':' || (q.value->>'id'),
@@ -336,7 +363,7 @@ BEGIN
              CROSS JOIN LATERAL jsonb_array_elements(v.definition->'questions') q
             WHERE v.id = (a.r).version_id AND (a.r).answers ? (q.value->>'id'))), '{}'::jsonb)
     INTO v_unlinked
-    FROM answered a
+    FROM never_linked a
    WHERE public.brand_form_subject_current(a.kind, a.id, v_event)
      AND NOT EXISTS (SELECT 1 FROM unnest(a.emails) e(addr)
                       WHERE public.issue_1772_erasure_tombstoned(v_brand, 'email', e.addr))

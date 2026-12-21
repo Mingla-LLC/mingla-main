@@ -6,7 +6,7 @@
  * The page used to ask 15 times, 2 s apart (30 s), and then tell the host to
  * tap Export again: a normal pick-up (one took 49 s in production) looked
  * like a stuck export. This waits past the worker's tick instead, says so
- * once along the way, and stops asking when the host leaves the page.
+ * once along the way, and stops asking when the page is closed.
  *
  * Pure: the status call, the clock and the sleep are passed in.
  */
@@ -18,6 +18,8 @@ export const GUEST_ROSTER_EXPORT_WAIT_MS = 90_000;
 /** When the page tells the host it is still working. */
 export const GUEST_ROSTER_EXPORT_STILL_WAITING_MS = 30_000;
 
+/** How long one status ask may take before it counts as missed. */
+export const GUEST_ROSTER_EXPORT_ASK_TIMEOUT_MS = 10_000;
 /** How many asks in a row may fail before the wait gives up with an error. */
 export const GUEST_ROSTER_EXPORT_MAX_MISSED_ASKS = 3;
 
@@ -33,7 +35,7 @@ export type GuestRosterExportWaitResult =
 export interface GuestRosterExportWaitInput {
   jobId: string;
   getStatus: (jobId: string) => Promise<Record<string, unknown>>;
-  /** True once the host has left the page; checked before and after each call. */
+  /** True once the page is closed; checked before and after each call. */
   isCancelled?: () => boolean;
   /** Called once, the first time the wait passes the still-waiting mark. */
   onStillWaiting?: () => void;
@@ -42,7 +44,27 @@ export interface GuestRosterExportWaitInput {
   pollMs?: number;
   waitMs?: number;
   stillWaitingMs?: number;
+  askTimeoutMs?: number;
 }
+
+/**
+ * One status ask, given up after askTimeoutMs. The app's function calls wait
+ * on the sign-in lock with no bound, so an ask can hang for ever; unanswered,
+ * it would freeze Export until the page is reopened. A timed-out ask counts
+ * as a missed ask.
+ */
+const askOnce = (
+  getStatus: (jobId: string) => Promise<Record<string, unknown>>,
+  jobId: string,
+  askTimeoutMs: number,
+): Promise<Record<string, unknown>> =>
+  new Promise<Record<string, unknown>>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("guest_roster_export_status_timeout")), askTimeoutMs);
+    getStatus(jobId).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (error: unknown) => { clearTimeout(timer); reject(error); },
+    );
+  });
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -60,6 +82,7 @@ export async function waitForGuestRosterExport(
   const pollMs = input.pollMs ?? GUEST_ROSTER_EXPORT_POLL_MS;
   const waitMs = input.waitMs ?? GUEST_ROSTER_EXPORT_WAIT_MS;
   const stillWaitingMs = input.stillWaitingMs ?? GUEST_ROSTER_EXPORT_STILL_WAITING_MS;
+  const askTimeoutMs = input.askTimeoutMs ?? GUEST_ROSTER_EXPORT_ASK_TIMEOUT_MS;
   const cancelled = (): boolean => input.isCancelled?.() === true;
   const startedAt = now();
   let toldStillWaiting = false;
@@ -68,7 +91,7 @@ export async function waitForGuestRosterExport(
     if (cancelled()) return { kind: "cancelled" };
     let status: Record<string, unknown> | null = null;
     try {
-      status = await input.getStatus(input.jobId);
+      status = await askOnce(input.getStatus, input.jobId, askTimeoutMs);
       missedInARow = 0;
     } catch (error) {
       // One dropped request in a 90 s wait must not throw the job away (the
@@ -78,7 +101,8 @@ export async function waitForGuestRosterExport(
       if (missedInARow >= GUEST_ROSTER_EXPORT_MAX_MISSED_ASKS) throw error;
     }
     if (cancelled()) return { kind: "cancelled" };
-    if (status?.status === "failed") return { kind: "failed" };
+    // An expired file is gone for good: the next tap must start a new export.
+    if (status?.status === "failed" || status?.status === "expired") return { kind: "failed" };
     if (status?.status === "ready" && typeof status.signedUrl === "string" && status.signedUrl.length > 0) {
       return { kind: "ready", signedUrl: status.signedUrl, omittedPersonCount: status.omittedPersonCount };
     }

@@ -44,7 +44,8 @@ const ROSTER_HEADERS = ROSTER_COLUMNS.map(([, header]) => header);
 // tickets of a guest with no person record, from the row's own orders.
 // #3281 export follow-ups (20290312003281): rosterKey joins the form answers
 // of a guest with no person record, and ord is the row's place in the sort
-// the host chose. Neither is printed.
+// the host chose. Neither is printed. They arrive from
+// issue_3281_roster_export_rows_keyed (see exportRows).
 const ROSTER_ALLOWED = new Set<string>([
   "personId",
   "free",
@@ -400,6 +401,34 @@ async function persistExportFailure(
     : null;
 }
 
+/**
+ * #3281 export follow-ups: where a job's rows come from. A guest roster job
+ * reads issue_3281_roster_export_rows_keyed (20290312003281), whose rows
+ * carry rosterKey and ord. While that migration is not applied the function
+ * does not exist (PostgREST PGRST202, Postgres 42883), and the job reads the
+ * feed it always did, so this worker and the migration are safe in either
+ * order. Any other error from the keyed feed is the job's error: falling
+ * back then would hide it and ship a file without its sort.
+ */
+export async function exportRows(
+  // deno-lint-ignore no-explicit-any -- Edge client has no generated database types.
+  service: any,
+  job: { id: string; export_kind: string },
+): Promise<{ data: unknown; error: { message: string; code?: string } | null }> {
+  if (job.export_kind === "offering_guest_roster") {
+    const keyed = await service.rpc("issue_3281_roster_export_rows_keyed", {
+      p_job_id: job.id,
+    });
+    const code = String(keyed.error?.code ?? "");
+    if (!(keyed.error && (code === "PGRST202" || code === "42883"))) {
+      return keyed;
+    }
+  }
+  return await service.rpc("biz_brand_people_export_rows", {
+    p_job_id: job.id,
+  });
+}
+
 export async function handleExportWorkerRequest(
   request: Request,
   deps: ExportWorkerDeps = DEFAULT_DEPS,
@@ -429,9 +458,9 @@ export async function handleExportWorkerRequest(
   }
   const job = jobs[0];
   try {
-    const { data: providerRows, error: providerError } = await service.rpc(
-      "biz_brand_people_export_rows",
-      { p_job_id: job.id },
+    const { data: providerRows, error: providerError } = await exportRows(
+      service,
+      job,
     );
     if (providerError) {
       const code = providerError.message.includes("export_provider_not_ready")

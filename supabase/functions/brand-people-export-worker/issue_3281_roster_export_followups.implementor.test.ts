@@ -26,6 +26,8 @@ function service(
   kind: "offering_guest_roster" | "brand_book",
   rows: Row[],
   feed: unknown = { columns: [], rows: {}, unlinked: {} },
+  keyed: "ok" | { message: string; code?: string } = "ok",
+  oldRows: Row[] | null = null,
 ) {
   const calls: string[] = [];
   const uploads: string[] = [];
@@ -66,9 +68,20 @@ function service(
           error: null,
         });
       }
-      if (name === "biz_brand_people_export_rows") {
+      if (name === "issue_3281_roster_export_rows_keyed") {
+        if (keyed !== "ok") return Promise.resolve({ data: null, error: keyed });
         return Promise.resolve({
           data: rows.map((row_data) => ({ row_data })),
+          error: null,
+        });
+      }
+      if (name === "biz_brand_people_export_rows") {
+        // The old feed: the same rows without the two new keys.
+        return Promise.resolve({
+          data: (kind === "brand_book" ? rows : oldRows ?? rows.map((row) => {
+            const { rosterKey: _k, ord: _o, ...rest } = row;
+            return rest;
+          })).map((row_data) => ({ row_data })),
           error: null,
         });
       }
@@ -146,11 +159,63 @@ Deno.test("R-3281-F2: with the database function from before the change, rows st
     { personId: null, name: "Second" },
     { personId: "p-1", name: "Third" },
   ];
-  const s = service("offering_guest_roster", old, { columns: [], rows: {} });
-  const res = await run(s);
-  assertEquals(res.status, 200);
-  assertEquals(s.failed(), null);
-  assertEquals(names(s.csv()), ["First", "Second", "Third"]);
+  for (
+    const missing of [
+      { message: "Could not find the function", code: "PGRST202" },
+      { message: "function does not exist", code: "42883" },
+    ]
+  ) {
+    const s = service(
+      "offering_guest_roster",
+      [],
+      { columns: [], rows: {} },
+      missing,
+      old,
+    );
+    const res = await run(s);
+    assertEquals(res.status, 200);
+    assertEquals(s.failed(), null);
+    assertEquals(names(s.csv()), ["First", "Second", "Third"]);
+    assertEquals(
+      s.calls.filter((c) => c.endsWith("export_rows") || c.endsWith("_keyed")),
+      ["issue_3281_roster_export_rows_keyed", "biz_brand_people_export_rows"],
+    );
+  }
+});
+
+Deno.test("R-3281-F2b: a roster job reads the keyed feed and not the old one; the brand book never asks for it", async () => {
+  const roster = service("offering_guest_roster", shuffled(ORDERED));
+  await run(roster);
+  assert(roster.calls.includes("issue_3281_roster_export_rows_keyed"));
+  assertFalse(roster.calls.includes("biz_brand_people_export_rows"));
+  const book = service("brand_book", [{ personId: "p-1", name: "First" }]);
+  await run(book);
+  assertFalse(book.calls.includes("issue_3281_roster_export_rows_keyed"));
+  assert(book.calls.includes("biz_brand_people_export_rows"));
+});
+
+Deno.test("R-3281-F2c: any other error from the keyed feed fails the job instead of falling back", async () => {
+  for (
+    const error of [
+      { message: "guest_roster_export_disabled", code: "42501" },
+      { message: "canceling statement due to statement timeout", code: "57014" },
+      { message: "boom" },
+    ]
+  ) {
+    const s = service("offering_guest_roster", ORDERED, undefined, error);
+    const res = await run(s);
+    assertEquals((await res.json()).failed, 1, error.message);
+    assertEquals(s.failed(), "export_provider_failed");
+    assertEquals(s.csv(), "");
+    assertFalse(s.calls.includes("biz_brand_people_export_rows"));
+  }
+  // The provider's own "not ready" still reads as not ready through the keyed feed.
+  const notReady = service("offering_guest_roster", ORDERED, undefined, {
+    message: "export_provider_not_ready",
+    code: "P0001",
+  });
+  await run(notReady);
+  assertEquals(notReady.failed(), "export_provider_not_ready");
 });
 
 Deno.test("R-3281-F3: a numbering that cannot be trusted leaves the database's order alone", () => {
@@ -169,6 +234,15 @@ Deno.test("R-3281-F3: a numbering that cannot be trusted leaves the database's o
   ) {
     assertEquals(rosterRowsInOrder(bad).map((r) => r.name), ["a", "b"]);
   }
+  // A duplicate among rows that are out of order: arrival order is kept.
+  assertEquals(
+    rosterRowsInOrder([
+      { name: "a", ord: 2 },
+      { name: "b", ord: 1 },
+      { name: "c", ord: 2 },
+    ]).map((r) => r.name),
+    ["a", "b", "c"],
+  );
   assertEquals(rosterRowsInOrder([]), []);
   // The input is never reordered in place.
   const input = [a, b];

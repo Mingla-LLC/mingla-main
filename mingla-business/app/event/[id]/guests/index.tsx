@@ -398,7 +398,9 @@ export default function EventGuestsListRoute(): React.ReactElement {
     message: "",
   });
   const pendingRosterExportJob = useRef<string | null>(null);
-  // issue #3281 — true once this page is gone, so a waiting export stops.
+  const pendingRosterExportKey = useRef<string | null>(null);
+  // issue #3281 — true once this page is closed, so a waiting export stops.
+  // A screen pushed on top keeps this page open, and the file still opens.
   const rosterExportLeft = useRef(false);
   const rosterExportWaiting = useRef(false);
   useEffect(() => {
@@ -622,6 +624,11 @@ export default function EventGuestsListRoute(): React.ReactElement {
     }
     rosterExportWaiting.current = true;
     try {
+      // A job left waiting is resumed only for the same list: after a change
+      // of filter, search, sort or day the host is asking for a different file.
+      const exportKey = JSON.stringify([input.filter, input.search.trim(), input.sort, input.dayId]);
+      if (pendingRosterExportKey.current !== exportKey) pendingRosterExportJob.current = null;
+      pendingRosterExportKey.current = exportKey;
       const requested = pendingRosterExportJob.current === null
         ? await requestGuestRosterExport({
           eventId,
@@ -637,7 +644,7 @@ export default function EventGuestsListRoute(): React.ReactElement {
       pendingRosterExportJob.current = jobId;
       showToast("Preparing the audited guest export…");
       // issue #3281 — wait past the worker's one-minute tick, and stop when
-      // the host leaves the page (no file opens over another screen).
+      // the page is closed.
       const result = await waitForGuestRosterExport({
         jobId,
         getStatus: getGuestRosterExport,
@@ -647,7 +654,14 @@ export default function EventGuestsListRoute(): React.ReactElement {
       if (result.kind === "cancelled") return;
       if (result.kind === "failed") throw new Error("guest_roster_export_failed");
       if (result.kind === "ready") {
-        await Linking.openURL(result.signedUrl);
+        try {
+          await Linking.openURL(result.signedUrl);
+        } catch {
+          // The file exists: keep the job, so the next tap opens it again
+          // instead of starting a second export.
+          showToast("The export is ready but couldn't be opened. Tap Export to try again.");
+          return;
+        }
         pendingRosterExportJob.current = null;
         // issue #3281 — never present a short file as complete.
         showToast(guestRosterExportReadyMessage(result.omittedPersonCount));

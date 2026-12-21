@@ -9,6 +9,7 @@
  * leaves" fails; say still-waiting on every ask -> "says so once" fails.
  */
 import {
+  GUEST_ROSTER_EXPORT_ASK_TIMEOUT_MS,
   GUEST_ROSTER_EXPORT_POLL_MS,
   GUEST_ROSTER_EXPORT_STILL_WAITING_MS,
   GUEST_ROSTER_EXPORT_WAIT_MS,
@@ -201,6 +202,65 @@ describe("issue #3281 — waiting for the guest export", () => {
     await expect(waitForGuestRosterExport(deps)).resolves.toEqual({ kind: "cancelled" });
     expect(h.calls).toHaveLength(1);
     expect(onStillWaiting).not.toHaveBeenCalled();
+  });
+
+  it("an expired file is over: the next tap must start again", async () => {
+    const h = harness(() => ({ status: "expired" }));
+    await expect(waitForGuestRosterExport(h.deps)).resolves.toEqual({ kind: "failed" });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  it("an ask that never answers is given up after 10 s and counts as missed", async () => {
+    expect(GUEST_ROSTER_EXPORT_ASK_TIMEOUT_MS).toBe(10_000);
+    jest.useFakeTimers();
+    try {
+      let asks = 0;
+      // Hangs twice, then answers: the wait recovers and the file opens.
+      const recovering = waitForGuestRosterExport({
+        jobId: "job-1",
+        getStatus: () => {
+          asks += 1;
+          return asks <= 2
+            ? new Promise<Record<string, unknown>>(() => undefined)
+            : Promise.resolve({ status: "ready", signedUrl: "https://files.test/j.csv" });
+        },
+      });
+      await jest.advanceTimersByTimeAsync(9_999);
+      expect(asks).toBe(1);
+      await jest.advanceTimersByTimeAsync(1 + 2_000);
+      expect(asks).toBe(2);
+      await jest.advanceTimersByTimeAsync(10_000 + 2_000);
+      await expect(recovering).resolves.toMatchObject({ kind: "ready" });
+      expect(asks).toBe(3);
+
+      // Hangs for ever: three missed asks end the wait with an error, so
+      // Export is never left frozen.
+      let hung = 0;
+      const stuck = waitForGuestRosterExport({
+        jobId: "job-1",
+        getStatus: () => { hung += 1; return new Promise<Record<string, unknown>>(() => undefined); },
+      });
+      const settled = stuck.then(() => "resolved", (e: Error) => e.message);
+      await jest.advanceTimersByTimeAsync(3 * 10_000 + 2 * 2_000);
+      await expect(settled).resolves.toBe("guest_roster_export_status_timeout");
+      expect(hung).toBe(3);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("an answered ask leaves no timer behind", async () => {
+    jest.useFakeTimers();
+    try {
+      await waitForGuestRosterExport({
+        jobId: "job-1",
+        getStatus: () => Promise.resolve({ status: "ready", signedUrl: "https://files.test/k.csv" }),
+      });
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("uses a real timer when no sleep is passed", async () => {

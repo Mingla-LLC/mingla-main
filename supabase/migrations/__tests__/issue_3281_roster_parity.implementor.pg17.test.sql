@@ -430,9 +430,7 @@ BEGIN
   IF v->'Ben Bothdays:' IS DISTINCT FROM jsonb_build_object(
       'personId','32820000-0000-4000-8000-000000000501','name','Ben Bothdays','contact','ben.bothdays@example.test',
       'status','Bought ticket','invitation','','partySize',2,'tickets',2,'checkedIn',0,'paymentMethod','',
-      'bookedStart','','day','All 2 dates','free',0,'outsideCapacity',0,'lastActivityAt',v->'Ben Bothdays:'->'lastActivityAt',
-      -- #3281 export follow-ups (20290312003281): not printed by the worker.
-      'rosterKey','person:32820000-0000-4000-8000-000000000501','ord',v->'Ben Bothdays:'->'ord') THEN
+      'bookedStart','','day','All 2 dates','free',0,'outsideCapacity',0,'lastActivityAt',v->'Ben Bothdays:'->'lastActivityAt') THEN
     RAISE EXCEPTION 'P-05 FAIL: Ben %',v->'Ben Bothdays:';
   END IF;
   IF v->'Walk-up:Cash'->>'contact' IS NOT NULL OR v->'Walk-up:Cash'->>'status'<>'Bought ticket'
@@ -445,7 +443,7 @@ BEGIN
   END IF;
   SELECT array_agg(DISTINCT k ORDER BY k) INTO v_keys FROM jsonb_each(v) e, jsonb_object_keys(e.value) k;
   IF v_keys IS DISTINCT FROM ARRAY['bookedStart','checkedIn','contact','day','free','invitation','lastActivityAt',
-      'name','ord','outsideCapacity','partySize','paymentMethod','personId','rosterKey','status','tickets'] THEN
+      'name','outsideCapacity','partySize','paymentMethod','personId','status','tickets'] THEN
     RAISE EXCEPTION 'P-05 FAIL: keys the worker does not take: %',v_keys;
   END IF;
   IF (SELECT array_agg(label ORDER BY ord) FROM public.issue_3281_roster_day_labels('32820000-0000-4000-8000-000000000021'))
