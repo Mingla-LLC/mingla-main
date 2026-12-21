@@ -12,7 +12,7 @@ import { LoadError } from "../components/ui/LoadError";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useServerRead } from "../hooks/useServerRead";
 import {
-  COUNT_COLUMNS, FIELDS, PAGE_COPY, changeField, changeTestAccount, charCount, checkDraft, copyGroups, countRows, draftFor, isDirty, pageActions,
+  COUNT_COLUMNS, FIELDS, PAGE_COPY, changeField, changeTestAccount, charCount, checkDraft, copyGroups, countRows, draftFor, isDirty, pageActions, reconcileDraft,
   savedWords, submitDraft, testAccounts, warnings,
 } from "../lib/explorerSaveNudgeModel";
 import {
@@ -50,8 +50,15 @@ export function CountsTable({ data }) {
 
 /** One message's four boxes. `onSave(draft)` resolves when saved or rejects with the server's error. */
 export function CopyForm({ groupName, step, onSave, initialDraft }) {
-  const [draft, setDraft] = useState(() => initialDraft || draftFor(step.copy));
+  const [form, setForm] = useState(() => ({ draft: initialDraft || draftFor(step.copy), base: step.copy ?? null }));
   const [status, setStatus] = useState({ kind: "idle", words: "" });
+  // The page was read again (after a save here or elsewhere): take the new copy, but never
+  // over something typed since.
+  if ((form.base?.updatedAt ?? null) !== (step.copy?.updatedAt ?? null)) {
+    setForm((f) => reconcileDraft(f.draft, f.base, step.copy));
+  }
+  const draft = form.draft;
+  const setDraft = (next) => setForm((f) => ({ ...f, draft: typeof next === "function" ? next(f.draft) : next }));
   const check = checkDraft(draft);
   const dirty = isDirty(draft, step.copy);
   const submit = async (e) => {
@@ -189,7 +196,7 @@ export function NudgeView({ state, onSaveCopy, onSetTestAccount }) {
             <h3 className="text-[15px] font-semibold text-[var(--color-text-primary)]">{g.name}</h3>
           </div>
           {g.steps.map((s) => (
-            <CopyForm key={`${g.key}:${s.step}:${s.copy?.updatedAt || "none"}`} groupName={g.name} step={s}
+            <CopyForm key={`${g.key}:${s.step}`} groupName={g.name} step={s}
               onSave={(draft) => onSaveCopy(g.cityId, s.step, draft)} />
           ))}
         </section>

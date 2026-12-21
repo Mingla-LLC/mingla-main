@@ -37,8 +37,10 @@
 --     save they completed, no "I'm going", ticket, paid order or booking of
 --     their own (read from those tables: person_journey.activated_at is also
 --     read, but the app only sets it for people who share usage data), and no
---     earlier save that was later removed (user_activity 'saved_card',
---     engagement_metrics 'saved');
+--     earlier save that was later removed (user_activity 'saved_card', which
+--     the app writes only after a save succeeded; the swipe record in
+--     engagement_metrics is written before the save is tried, so it is not
+--     proof of one and is not read);
 --   * copy exists for their city and step, or for everyone else;
 --   * no earlier record for that person and step, or one still to retry.
 --
@@ -155,7 +157,6 @@ BEGIN
       OR EXISTS (SELECT 1 FROM public.board_saved_cards b WHERE b.saved_by = p_user)
       OR EXISTS (SELECT 1 FROM public.person_journey j WHERE j.user_id = p_user AND j.activated_at IS NOT NULL)
       OR EXISTS (SELECT 1 FROM public.user_activity a WHERE a.user_id = p_user AND a.activity_type = 'saved_card')
-      OR EXISTS (SELECT 1 FROM public.engagement_metrics m WHERE m.user_id = p_user AND m.event_kind = 'saved')
       -- A commitment, from the records themselves.
       OR EXISTS (SELECT 1 FROM public.event_rsvps r WHERE r.user_id = p_user AND r.rsvp_status = 'going')
       OR EXISTS (SELECT 1 FROM public.tickets t WHERE t.holder_user_id = p_user)
@@ -201,19 +202,57 @@ COMMENT ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, dou
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, double precision) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_local_hour(timestamptz, text, double precision) TO service_role;
 
--- Is that hour more than a guess? True with a zone name or a usable longitude.
+-- Is that hour more than a guess? True with a real zone or a usable longitude.
 CREATE OR REPLACE FUNCTION public.explorer_save_nudge_hour_known(p_timezone text, p_lng double precision)
 RETURNS boolean
-LANGUAGE sql IMMUTABLE
+LANGUAGE plpgsql STABLE
 SET search_path = public, pg_temp
 AS $fn$
-  SELECT COALESCE(p_timezone ~ '^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$', false)
-      OR COALESCE(p_lng BETWEEN -180 AND 180, false);
+BEGIN
+  IF p_lng IS NOT NULL AND p_lng BETWEEN -180 AND 180 THEN
+    RETURN true;
+  END IF;
+  -- The same test explorer_save_nudge_local_hour makes: the name must convert.
+  IF p_timezone IS NOT NULL AND p_timezone ~ '^[A-Za-z]+(/[A-Za-z0-9_+-]+)+$' THEN
+    BEGIN
+      PERFORM now() AT TIME ZONE p_timezone;
+      RETURN true;
+    EXCEPTION WHEN invalid_parameter_value THEN
+      RETURN false;
+    END;
+  END IF;
+  RETURN false;
+END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_save_nudge_hour_known(text, double precision) IS
   'Issue #4912: false when a person has neither a time zone nor a point, so explorer_save_nudge_local_hour could only assume New York. Such a person is emailed, never pushed.';
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_hour_known(text, double precision) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_hour_known(text, double precision) TO service_role;
+
+--------------------------------------------------------------------------------
+-- 4b. May this person be emailed the nudge at this address, right now? Read
+--     at the claim and again just before the email is sent.
+--------------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.explorer_save_nudge_email_allowed(p_user uuid, p_email text)
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  RETURN p_email IS NOT NULL
+     AND p_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+     AND NOT EXISTS (SELECT 1 FROM public.notification_preferences np
+                      WHERE np.user_id = p_user AND np.email_enabled IS FALSE)
+     AND public.can_send(p_user, 'marketing', 'email', p_email)
+     AND NOT EXISTS (SELECT 1 FROM public.marketing_unsubscribes mu
+                      WHERE lower(btrim(mu.contact_email)) = p_email
+                        AND mu.channel IN ('email', 'all'));
+END;
+$fn$;
+COMMENT ON FUNCTION public.explorer_save_nudge_email_allowed(uuid, text) IS
+  'Issue #4912: true when the (lower-case) address is well formed, the person has not switched email off, no suppression applies and no marketing unsubscribe exists for the address.';
+REVOKE ALL ON FUNCTION public.explorer_save_nudge_email_allowed(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_email_allowed(uuid, text) TO service_role;
 
 --------------------------------------------------------------------------------
 -- 5. Claim who is due now. The sender calls this once per run.
@@ -328,14 +367,7 @@ BEGIN
              AND public.can_send(w.user_id, 'marketing', 'push', NULL),
            'emailAllowed',
              NOT c.no_email
-             AND w.email IS NOT NULL
-             AND w.email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
-             AND NOT EXISTS (SELECT 1 FROM public.notification_preferences np
-                              WHERE np.user_id = w.user_id AND np.email_enabled IS FALSE)
-             AND public.can_send(w.user_id, 'marketing', 'email', w.email)
-             AND NOT EXISTS (SELECT 1 FROM public.marketing_unsubscribes mu
-                              WHERE lower(btrim(mu.contact_email)) = w.email
-                                AND mu.channel IN ('email', 'all'))
+             AND public.explorer_save_nudge_email_allowed(w.user_id, w.email)
          ) ORDER BY w.created_at + make_interval(hours => w.step + 24), w.user_id), '[]'::jsonb)
     INTO v_out
     FROM worded w
@@ -426,17 +458,26 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $fn$
 DECLARE
-  v_n integer;
+  v_n     integer;
+  v_email text;
 BEGIN
   UPDATE public.explorer_save_nudge_sends s
      SET no_push = true
-   WHERE s.user_id = p_user AND s.step = p_step AND s.state = 'claimed';
+   WHERE s.user_id = p_user AND s.step = p_step AND s.state = 'claimed' AND NOT s.no_email;
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  RETURN v_n = 1;
+  IF v_n <> 1 THEN
+    RETURN false;
+  END IF;
+  -- The claim's answer may be minutes old: an unsubscribe or a switch since
+  -- then must stop this email. Same address rule as the claim.
+  SELECT lower(btrim(COALESCE(NULLIF(btrim(p.email), ''), au.email))) INTO v_email
+    FROM public.profiles p LEFT JOIN auth.users au ON au.id = p.id
+   WHERE p.id = p_user;
+  RETURN public.explorer_save_nudge_email_allowed(p_user, v_email);
 END;
 $fn$;
 COMMENT ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) IS
-  'Issue #4912: bars a claimed nudge from push for good, before its email is tried. Returns false when the row is not claimed (then nothing may be sent). Sender only (service_role).';
+  'Issue #4912: bars a claimed nudge from push for good, before its email is tried, and answers whether the email may go: false when the row is not claimed, is barred from email, or the person has since unsubscribed or switched email off. Sender only (service_role).';
 REVOKE ALL ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.explorer_save_nudge_email_only(uuid, integer) TO service_role;
 

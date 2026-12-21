@@ -19,9 +19,9 @@
 --   N-5   stop signals, each alone: a saved card, a board save, a first
 --         commitment (the app's activation mark, or the record itself: an
 --         "I'm going", a ticket held, a paid order, a booking), an earlier
---         save since removed (activity row, engagement row); a journey row
---         with no activation, a card only seen, a "not going" and an unpaid
---         order do not stop
+--         save since removed (the activity row); a journey row with no
+--         activation, a card only seen or only swiped right, a "not going"
+--         and an unpaid order do not stop
 --   N-6   who: seed, not onboarded, unknown onboarding, Explorer side deleted,
 --         staff/test accounts and an onboarding step under 6 hours ago are out
 --   N-7   once only: a second claim returns nobody; the key refuses a second
@@ -171,7 +171,7 @@ BEGIN
             WHERE p.pronamespace = 'public'::regnamespace
               AND p.proname IN ('explorer_save_nudge_claim_due', 'explorer_save_nudge_mark',
                                 'explorer_save_nudge_still_due', 'explorer_save_nudge_has_saved',
-                                'explorer_save_nudge_email_only') LOOP  -- (hour_known and local_hour are plain helpers)
+                                'explorer_save_nudge_email_only', 'explorer_save_nudge_email_allowed') LOOP  -- (hour_known and local_hour are plain helpers)
     PERFORM pg_temp.ok(r.prosecdef AND r.proconfig::text LIKE '%search_path=public, pg_temp%',
       'N-1 ' || r.proname || ' is SECURITY DEFINER with a pinned search_path');
     PERFORM pg_temp.ok(NOT has_function_privilege('anon', r.oid, 'EXECUTE')
@@ -459,7 +459,8 @@ BEGIN
     'N-5 a journey row with no activation does not (and onboarding exactly 6 hours ago is old enough)');
   PERFORM pg_temp.ok(pg_temp.got(6, 's_ua') IS NULL, 'N-5 a save since removed stops it (activity row)');
   PERFORM pg_temp.ok(pg_temp.got(6, 's_uaother') IS NOT NULL, 'N-5 another kind of activity does not');
-  PERFORM pg_temp.ok(pg_temp.got(6, 's_em') IS NULL, 'N-5 a save since removed stops it (engagement row)');
+  PERFORM pg_temp.ok(pg_temp.got(6, 's_em') IS NOT NULL,
+    'N-5 a right swipe alone does not: the app records it before the save is tried, so it is not proof of a save');
   PERFORM pg_temp.ok(pg_temp.got(6, 's_seen') IS NOT NULL, 'N-5 a card only seen does not');
   PERFORM pg_temp.ok(pg_temp.got(6, 's_rsvp') IS NULL, 'N-5 an "I''m going" stops it, with no activation mark');
   PERFORM pg_temp.ok(pg_temp.got(6, 's_rsvpno') IS NOT NULL, 'N-5 a "not going" does not');
@@ -666,6 +667,18 @@ BEGIN
     'N-11 an abandoned claim may have pushed without recording it, so it may not email');
   PERFORM pg_temp.eq((pg_temp.got(8, 'lngday') ->> 'pushAllowed')::boolean, true, 'N-11 but may push again (the push key makes that safe)');
   PERFORM pg_temp.eq((pg_temp.got(8, 'e24') ->> 'emailAllowed')::boolean, true, 'N-11 a row handed back with a known answer is not barred');
+  -- An unsubscribe after the claim stops the email at the last moment.
+  PERFORM pg_temp.ok(public.explorer_save_nudge_email_only(pg_temp.u('p_twoa'), 24), 'N-11 a claimed person who may be emailed gets a yes');
+  INSERT INTO public.marketing_unsubscribes(contact_email, channel, scope) VALUES ('TwoA.Profile@n4912-people.com', 'email', 'global');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_twoa'), 24), 'N-11 an unsubscribe since the claim turns it into a no');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('p_emailoff'), 24), 'N-11 a person with email switched off gets a no');
+  PERFORM pg_temp.ok((pg_temp.sends('p_emailoff', 24)).no_push, 'N-11 and is barred from push all the same');
+  PERFORM pg_temp.ok(NOT public.explorer_save_nudge_email_only(pg_temp.u('lngday'), 24) AND NOT (pg_temp.sends('lngday', 24)).no_push,
+    'N-11 a row barred from email cannot become email only');
+  PERFORM pg_temp.ok(public.explorer_save_nudge_email_allowed(pg_temp.u('ord'), 'ord@n4912-people.com')
+    AND NOT public.explorer_save_nudge_email_allowed(pg_temp.u('ord'), NULL)
+    AND NOT public.explorer_save_nudge_email_allowed(pg_temp.u('ord'), 'nope'),
+    'N-10 the email rule answers for an address on its own');
   -- The email bar outlives another retry for another reason.
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('h9'), 24, 'retry', NULL, 'push_provider_rate_limited');
   PERFORM public.explorer_save_nudge_mark(pg_temp.u('pt_c'), 24, 'retry', NULL, 'email_provider_500');
@@ -766,7 +779,8 @@ BEGIN
     'N-8 a real zone is the clock on the wall (Madrid 22:20), not the sun (20:05)');
   PERFORM pg_temp.ok(public.explorer_save_nudge_hour_known('Africa/Lagos', NULL) AND public.explorer_save_nudge_hour_known(NULL, 3.4)
     AND public.explorer_save_nudge_hour_known('', -180) AND NOT public.explorer_save_nudge_hour_known(NULL, NULL)
-    AND NOT public.explorer_save_nudge_hour_known('', NULL) AND NOT public.explorer_save_nudge_hour_known('UTC', 999),
+    AND NOT public.explorer_save_nudge_hour_known('', NULL) AND NOT public.explorer_save_nudge_hour_known('UTC', 999)
+    AND NOT public.explorer_save_nudge_hour_known('Nowhere/Land', NULL) AND public.explorer_save_nudge_hour_known('Nowhere/Land', 3.4),
     'N-8 the hour is known with a zone name or a usable longitude, and not otherwise');
   PERFORM pg_temp.eq(public.explorer_save_nudge_local_hour('2027-07-10 18:20:00+00', NULL, -3.7), 18,
     'N-8 by longitude the latest send hour (18:xx sun time) is 20:20 on Madrid''s clock: before 22:00');

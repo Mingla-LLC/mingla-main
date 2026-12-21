@@ -57,6 +57,17 @@ export function draftFor(copyRow) {
   return d;
 }
 
+/**
+ * The boxes to show when the page is read again. Boxes the person has changed
+ * since the copy they were based on are kept as typed; untouched boxes take the
+ * newly read copy. Answers { draft, base }: `base` is the copy to compare with
+ * next time.
+ */
+export function reconcileDraft(draft, baseCopy, newCopy) {
+  if (isDirty(draft, baseCopy) && isDirty(draft, newCopy)) return { draft, base: newCopy ?? null };
+  return { draft: draftFor(newCopy), base: newCopy ?? null };
+}
+
 /** The boxes after typing `value` into one of them; the other three are untouched. */
 export function changeField(draft, key, value) {
   return { ...draftFor(draft), [key]: String(value ?? "") };

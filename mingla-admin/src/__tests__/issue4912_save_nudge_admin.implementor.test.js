@@ -364,6 +364,25 @@ describe("#4912 SN-7 what Save, Add and Remove do", () => {
     }
     assert.deepEqual(M.changeField(null, "pushBody", "x"), { pushTitle: "", pushBody: "x", emailSubject: "", emailBody: "" });
   });
+  it("when the page is read again, typed boxes are kept and untouched boxes take the new copy", () => {
+    const a = COPY(null, 24, "a", "2026-12-21T10:00:00+00:00");
+    const b = COPY(null, 24, "b", "2026-12-21T11:00:00+00:00");
+    // Untouched: the newly read copy is shown.
+    assert.deepEqual(M.reconcileDraft(M.draftFor(a), a, b), { draft: M.draftFor(b), base: b });
+    // Saved A, typed more before the reload came back with A: the typing is kept.
+    const typing = { ...M.draftFor(a), emailBody: "a mail, and more" };
+    const kept = M.reconcileDraft(typing, null, a);
+    assert.equal(kept.draft, typing);
+    assert.equal(kept.base, a);
+    // The reload brought exactly what was typed (the save itself): nothing is dirty afterwards.
+    const same = M.reconcileDraft(M.draftFor(a), null, a);
+    assert.deepEqual(same.draft, M.draftFor(a));
+    assert.equal(M.isDirty(same.draft, same.base), false);
+    // Cleared elsewhere while untouched: the boxes empty.
+    assert.deepEqual(M.reconcileDraft(M.draftFor(a), a, null), { draft: M.draftFor(null), base: null });
+    // Typed over a copy that was then cleared elsewhere: the typing is kept.
+    assert.equal(M.reconcileDraft(typing, a, null).draft, typing);
+  });
   it("every form on the page reaches the right writer with its own city and message", async () => {
     const log = [];
     const el = h.tree({
@@ -419,6 +438,8 @@ describe("#4912 SN-7 what Save, Add and Remove do", () => {
     assert.match(s, /<NudgeView state=\{state\} onSaveCopy=\{actions\.onSaveCopy\} onSetTestAccount=\{actions\.onSetTestAccount\} \/>/);
     assert.match(s, /setDraft\(\(d\) => changeField\(d, f\.key, e\.target\.value\)\)/);
     assert.match(s, /setStatus\(result\);/);
+    assert.match(s, /<CopyForm key=\{`\$\{g\.key\}:\$\{s\.step\}`\}/, "a form keeps its identity when its copy is saved, so typing is not thrown away");
+    assert.match(s, /setForm\(\(f\) => reconcileDraft\(f\.draft, f\.base, step\.copy\)\);/);
     assert.match(s, /setStatus\(await submitDraft\(draft, onSave, explorerSaveNudgeErrorWords\)\);/);
     assert.match(s, /await changeTestAccount\(address, on, onSet, explorerSaveNudgeErrorWords\)/);
     assert.match(s, /onSave=\{\(draft\) => onSaveCopy\(g\.cityId, s\.step, draft\)\}/);

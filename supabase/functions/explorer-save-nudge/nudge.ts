@@ -56,7 +56,11 @@ export interface NudgeDeps {
     channel: "push" | "email" | null,
     reason: string | null,
   ): Promise<void>;
-  /** Bars the claimed row from push for good. False when the row is no longer claimed. */
+  /**
+   * Bars the claimed row from push for good and answers whether the email may go now. False when
+   * the row is no longer claimed, or the person has unsubscribed or switched email off since
+   * the claim.
+   */
   emailOnly(userId: string, step: NudgeStep): Promise<boolean>;
   /** The in-app inbox row (notify-dispatch, push skipped). ok = the call was answered. */
   writeInbox(input: InboxInput): Promise<{ ok: boolean; notificationId: string | null }>;
@@ -220,7 +224,9 @@ async function sendEmailLeg(row: NudgeRow, deps: NudgeDeps): Promise<Outcome> {
     return { kind: "skipped" };
   }
   // From here this step is email only: if this run dies or the answer is lost, a later run
-  // must not add a push to an email that may have arrived.
+  // must not add a push to an email that may have arrived. The same call reads the person's
+  // email switches and unsubscribes again; on a no, nothing is sent and the row is left for
+  // the next claim, which closes it.
   if (!(await deps.emailOnly(row.userId, row.step))) return { kind: "skipped" };
   if (!(await deps.stillDue(row.userId, row.step))) return await handBack(row, deps);
   const token = await deps.signUnsubscribe(row.email, unsubscribeCampaignId(row.step), unsubscribeExp(row));
