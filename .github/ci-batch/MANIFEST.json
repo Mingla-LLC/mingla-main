@@ -18290,6 +18290,7 @@
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
         "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql",
+        "supabase/migrations/20290313124943_issue_4943_b12_publication_trim.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20521,6 +20522,7 @@
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
         "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql",
+        "supabase/migrations/20290313124943_issue_4943_b12_publication_trim.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -22946,6 +22948,8 @@
         "supabase/migrations/__tests__/issue_4931_guest_roster_speed.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_host_notifications.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4931_host_notifications.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_b12_publication_pin.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_b12_publication_pin.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry_contract.implementor.test.ts",
@@ -27220,6 +27224,7 @@
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
         "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql",
+        "supabase/migrations/20290313124943_issue_4943_b12_publication_trim.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -29645,6 +29650,8 @@
         "supabase/migrations/__tests__/issue_4931_guest_roster_speed.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4931_host_notifications.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4931_host_notifications.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4943_b12_publication_pin.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4943_b12_publication_pin.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4943_b1_cron_registry_contract.implementor.test.ts",
@@ -57028,5 +57035,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "6354f3785618c9459e4345e18c7c76f2635299d63dd89a9b11f46abf09525890"
+  "phase3eContractSha256": "eca98ae9e84e15801ced89bd5756ba65e2d59829451e68b0aa18bf1b85df7002"
 }
