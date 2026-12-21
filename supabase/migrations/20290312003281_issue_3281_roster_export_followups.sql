@@ -1,4 +1,3 @@
--- MINGLA-INVARIANT: I-3281-ROSTER-EXPORT-NO-RECORD-ANSWERS | issue #3281 | The guest export prints form answers for a guest with no person record only when their RSVP or order never had a person link, none of its addresses is erasure-tombstoned, and the answer was given for that RSVP or order.
 -- issue #3281 — guest-list export follow-ups (bundle 4).
 --
 -- 1. "Needs attention" in the file. biz_guest_roster_list counts a row whose

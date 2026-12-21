@@ -5,5 +5,5 @@
   "lane": "migrations",
   "orderKey": "issue-3281-roster-export-followups-implementor",
   "profile": "psql-pg17-post-replay",
-  "database": { "database": "postgres", "user": "postgres", "reset": "suite-owned" }
+  "database": { "database": "postgres", "user": "supabase_admin", "reset": "suite-owned" }
 }
