@@ -35,6 +35,12 @@
 --   T11 a tally table forged by service_role is refused: its rows are not
 --       counted and the flush is recorded as a fault; service_role cannot write
 --       into the refresh's own tally
+--   T13 lost runs: with 14 clean days and contiguous run ids it is safe;
+--       a batch run whose daily, faults and runs writes all fail leaves a gap
+--       and gives false (lost_runs=1); normal runs give no false gap; a run
+--       still in flight (id taken, not yet recorded) and runs recorded out of
+--       order, including across the window start, give no false gap; a fault
+--       at 00:30 on UTC day -14 survives the batch prune and still gives false
 --   T12 (separate transactions, two sessions via dblink) an ACCESS EXCLUSIVE
 --       lock held on brand_reach_shadow, then on brand_reach_shadow_daily,
 --       delays the batch by under 1 s, the refresh still writes its result,
@@ -385,9 +391,12 @@ SELECT d,'follower',10,0,statement_timestamp()-interval '30 days',statement_time
   FROM unnest(ARRAY[(statement_timestamp() AT TIME ZONE 'UTC')::date-20,(statement_timestamp() AT TIME ZONE 'UTC')::date-15,(statement_timestamp() AT TIME ZONE 'UTC')::date-14,(statement_timestamp() AT TIME ZONE 'UTC')::date-3]) d;
 INSERT INTO public.brand_reach_shadow(brand_id,scope,at,digest_changed) VALUES
  ('49430b60-2000-4000-8000-000000000005','follower',statement_timestamp()-interval '20 days',true),
- ('49430b60-2000-4000-8000-000000000005','extended',statement_timestamp()-interval '14 days 1 minute',true),
- ('49430b60-2000-4000-8000-000000000005','follower',statement_timestamp()-interval '13 days 23 hours',true),
+ ('49430b60-2000-4000-8000-000000000005','extended',(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')-interval '1 minute',true),
+ ('49430b60-2000-4000-8000-000000000005','follower',(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+interval '30 minutes',true),
  ('49430b60-2000-4000-8000-000000000005','extended',statement_timestamp()-interval '1 hour',true);
+INSERT INTO public.brand_reach_shadow_faults(at,stage,sql_state) VALUES((((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')-interval '1 minute','flush','T5old'),((((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+interval '30 minutes','flush','T5kept');
+DELETE FROM public.brand_reach_shadow_runs;
+INSERT INTO public.brand_reach_shadow_runs(run_id,at) VALUES(-9,(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')-interval '2 days'),(-8,(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')-interval '1 minute'),(-7,(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+interval '1 minute'),(-6,(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')-interval '30 seconds');
 SELECT pg_temp.t_b6_age('49430b60-1000-4000-8000-00000000000a');
 -- A pending tally row (a TTL-only refresh outside the batch) the batch must flush.
 SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000a','extended');
@@ -396,12 +405,16 @@ DO $t5$
 DECLARE v_left interval[]; v_days integer[]; v_today date:=(statement_timestamp() AT TIME ZONE 'UTC')::date;
 BEGIN
   v_left:=ARRAY(SELECT statement_timestamp()-at FROM public.brand_reach_shadow WHERE brand_id='49430b60-2000-4000-8000-000000000005' ORDER BY at);
-  IF cardinality(v_left)<>2 OR v_left[1]>interval '14 days' THEN RAISE EXCEPTION 'T5 FAIL: named rows left after prune %',v_left; END IF;
+  IF cardinality(v_left)<>2 OR (SELECT min(at) FROM public.brand_reach_shadow WHERE brand_id='49430b60-2000-4000-8000-000000000005')<>(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+interval '30 minutes' THEN RAISE EXCEPTION 'T5 FAIL: named rows left after prune %',v_left; END IF;
+  IF ARRAY(SELECT sql_state FROM public.brand_reach_shadow_faults ORDER BY at)<>ARRAY['T5kept'] THEN RAISE EXCEPTION 'T5 FAIL: faults left after prune %',ARRAY(SELECT sql_state FROM public.brand_reach_shadow_faults ORDER BY at); END IF;
+  -- Run -8 is before the window but -7 (in the window) is the first id judged, so only -9 and -8 go; -6 (recorded out of order, before the window, id above -7) stays.
+  IF ARRAY(SELECT run_id FROM public.brand_reach_shadow_runs WHERE run_id<0 ORDER BY run_id)<>ARRAY[-7,-6]::bigint[] THEN RAISE EXCEPTION 'T5 FAIL: runs left after prune %',ARRAY(SELECT run_id FROM public.brand_reach_shadow_runs WHERE run_id<0 ORDER BY run_id); END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.brand_reach_shadow_runs WHERE run_id>0) THEN RAISE EXCEPTION 'T5 FAIL: the batch run was not recorded'; END IF;
   v_days:=ARRAY(SELECT v_today-day FROM public.brand_reach_shadow_daily WHERE day<v_today ORDER BY day);
   IF v_days<>ARRAY[14,3] THEN RAISE EXCEPTION 'T5 FAIL: daily rows left %',v_days; END IF;
   IF COALESCE((SELECT ttl_only_refreshes FROM public.brand_reach_shadow_daily WHERE day=v_today AND scope='extended'),0)<1 THEN RAISE EXCEPTION 'T5 FAIL: the batch did not flush the tally'; END IF;
   IF EXISTS(SELECT 1 FROM pg_temp.issue_4943_b6_shadow_tally) THEN RAISE EXCEPTION 'T5 FAIL: tally not emptied by the flush'; END IF;
-  IF EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults) OR (SELECT sum(failed_writes) FROM public.brand_reach_shadow_daily)<>0 THEN RAISE EXCEPTION 'T5 FAIL: a clean batch recorded a failure'; END IF;
+  IF EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults WHERE sql_state<>'T5kept') OR (SELECT sum(failed_writes) FROM public.brand_reach_shadow_daily)<>0 THEN RAISE EXCEPTION 'T5 FAIL: a clean batch recorded a failure'; END IF;
   RAISE NOTICE 'PASS T5';
 END;
 $t5$;
@@ -410,7 +423,7 @@ $t5$;
 DO $t6$
 DECLARE v_role text; v_priv text; v_tbl text;
 BEGIN
-  FOREACH v_tbl IN ARRAY ARRAY['public.brand_reach_shadow','public.brand_reach_shadow_daily','public.brand_reach_shadow_faults'] LOOP
+  FOREACH v_tbl IN ARRAY ARRAY['public.brand_reach_shadow','public.brand_reach_shadow_daily','public.brand_reach_shadow_faults','public.brand_reach_shadow_runs'] LOOP
     FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role','public'] LOOP
       FOREACH v_priv IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] LOOP
         IF has_table_privilege(v_role,v_tbl,v_priv) THEN RAISE EXCEPTION 'T6 FAIL: % has % on %',v_role,v_priv,v_tbl; END IF;
@@ -421,14 +434,32 @@ BEGIN
     IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=v_tbl::regclass) THEN RAISE EXCEPTION 'T6 FAIL: RLS off on %',v_tbl; END IF;
     IF (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=v_tbl::regclass)<>'postgres' THEN RAISE EXCEPTION 'T6 FAIL: owner of %',v_tbl; END IF;
   END LOOP;
-  IF EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename IN ('brand_reach_shadow','brand_reach_shadow_daily','brand_reach_shadow_faults')) THEN RAISE EXCEPTION 'T6 FAIL: a policy exists'; END IF;
+  IF EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename IN ('brand_reach_shadow','brand_reach_shadow_daily','brand_reach_shadow_faults','brand_reach_shadow_runs')) THEN RAISE EXCEPTION 'T6 FAIL: a policy exists'; END IF;
   IF has_function_privilege('anon','public.issue_4943_b6_reach_shadow_report(integer)','EXECUTE') OR has_function_privilege('authenticated','public.issue_4943_b6_reach_shadow_report(integer)','EXECUTE') OR has_function_privilege('public','public.issue_4943_b6_reach_shadow_report(integer)','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: client roles can run the report'; END IF;
   FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role','public'] LOOP
     IF has_function_privilege(v_role,'public.issue_4943_b6_reach_shadow_flush()','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: % can run the flush',v_role; END IF;
     IF has_function_privilege(v_role,'public.issue_4943_b6_reach_shadow_note_failure(text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: % can run note_failure',v_role; END IF;
   END LOOP;
   IF has_function_privilege('anon','public.issue_1777_refresh_brand_reach(uuid,text)','EXECUTE') OR has_function_privilege('authenticated','public.issue_1777_refresh_brand_reach_batch(integer)','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: refresh grants leaked'; END IF;
+  FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role','public'] LOOP
+    IF has_sequence_privilege(v_role,'public.issue_4943_b6_run_seq','USAGE') OR has_sequence_privilege(v_role,'public.issue_4943_b6_run_seq','UPDATE') OR has_sequence_privilege(v_role,'public.issue_4943_b6_run_seq','SELECT') THEN RAISE EXCEPTION 'T6 FAIL: % can use the run sequence',v_role; END IF;
+  END LOOP;
   SET LOCAL ROLE service_role;
+  BEGIN
+    PERFORM nextval('public.issue_4943_b6_run_seq');
+    RAISE EXCEPTION 'T6 FAIL: service_role advanced the run sequence';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM setval('public.issue_4943_b6_run_seq',1);
+    RAISE EXCEPTION 'T6 FAIL: service_role reset the run sequence';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.brand_reach_shadow_runs(run_id,at) VALUES(999999,now());
+    RAISE EXCEPTION 'T6 FAIL: service_role recorded a run';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   PERFORM count(*) FROM public.brand_reach_shadow;
   PERFORM count(*) FROM public.brand_reach_shadow_daily;
   PERFORM * FROM public.issue_4943_b6_reach_shadow_report(14);
@@ -477,13 +508,14 @@ DELETE FROM public.brand_reach_shadow_daily;
 DELETE FROM public.brand_reach_shadow_faults;
 TRUNCATE pg_temp.issue_4943_b6_shadow_tally;
 DELETE FROM public.marketing_campaigns WHERE status='sent';
+DELETE FROM public.brand_reach_shadow_runs;
 UPDATE public.marketing_send_groups SET started_at=NULL WHERE started_at IS NOT NULL;
 DO $t7a$
 DECLARE v record; n integer:=0;
 BEGIN
   FOR v IN SELECT * FROM public.issue_4943_b6_reach_shadow_report(14) LOOP
     n:=n+1;
-    IF v.safe_to_switch OR v.ttl_only_refreshes<>0 OR v.changed_digests<>0 OR v.failed_writes<>0 OR v.blasts_in_window<>0 OR v.first_at IS NOT NULL THEN RAISE EXCEPTION 'T7a FAIL: no data gave %',row_to_json(v); END IF;
+    IF v.safe_to_switch OR v.ttl_only_refreshes<>0 OR v.changed_digests<>0 OR v.failed_writes<>0 OR v.blasts_in_window<>0 OR v.first_at IS NOT NULL OR v.lost_runs IS NOT NULL THEN RAISE EXCEPTION 'T7a FAIL: no data gave %',row_to_json(v); END IF;
   END LOOP;
   IF n<>2 THEN RAISE EXCEPTION 'T7a FAIL: % scope rows (want 2)',n; END IF;
   RAISE NOTICE 'PASS T7a';
@@ -495,6 +527,11 @@ SELECT d::date,sc,100,0,d+interval '1 hour',d+interval '23 hours'
   FROM generate_series(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp,((statement_timestamp() AT TIME ZONE 'UTC')::date)::timestamp,interval '1 day') g(dd)
   CROSS JOIN LATERAL (SELECT g.dd AT TIME ZONE 'UTC' AS d) x
   CROSS JOIN (VALUES('follower'),('extended')) s(sc);
+-- Contiguous run ids from the real sequence, one an hour from the window start
+-- (all older than 2 minutes, so all judged).
+DELETE FROM public.brand_reach_shadow_runs;
+INSERT INTO public.brand_reach_shadow_runs(run_id,at)
+SELECT nextval('public.issue_4943_b6_run_seq'),(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+g*interval '1 hour' FROM generate_series(1,40) g ORDER BY g;
 -- One Blast sent yesterday.
 INSERT INTO public.marketing_audiences(id,account_id,brand_id,name,query_definition)
 VALUES('49430b60-3000-4000-8000-000000000002','49430b60-0000-4000-8000-000000000001','49430b60-1000-4000-8000-00000000000a','B6 audience','{"kind":"manual_group"}'::jsonb);
@@ -504,7 +541,7 @@ DO $t7b$
 DECLARE v record;
 BEGIN
   FOR v IN SELECT * FROM public.issue_4943_b6_reach_shadow_report(14) LOOP
-    IF NOT v.safe_to_switch OR v.ttl_only_refreshes<>1400 OR v.changed_digests<>0 OR v.failed_writes<>0 OR v.blasts_in_window<>1
+    IF NOT v.safe_to_switch OR v.lost_runs<>0 OR v.ttl_only_refreshes<>1400 OR v.changed_digests<>0 OR v.failed_writes<>0 OR v.blasts_in_window<>1
        OR v.first_at IS DISTINCT FROM (SELECT min(x.first_at) FROM public.brand_reach_shadow_daily x WHERE x.scope=v.scope AND x.day>(statement_timestamp() AT TIME ZONE 'UTC')::date-14) THEN
       RAISE EXCEPTION 'T7b FAIL (positive control): %',row_to_json(v);
     END IF;
@@ -558,6 +595,74 @@ BEGIN
   RAISE NOTICE 'PASS T7e';
 END;
 $t7e$;
+-- T13: lost runs and the prune boundary. Starts safe (T7e).
+CREATE FUNCTION pg_temp.t_b6_judge() RETURNS void LANGUAGE sql AS $j$
+  UPDATE public.brand_reach_shadow_runs SET at=at-interval '10 minutes' WHERE at>statement_timestamp()-interval '2 minutes';
+$j$;
+SAVEPOINT t13;
+-- Normal runs: no false gap.
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+SELECT pg_temp.t_b6_judge();
+DO $t13a$
+BEGIN
+  IF pg_temp.t_b6_safe()<>ARRAY[true,true] OR (SELECT max(lost_runs) FROM public.issue_4943_b6_reach_shadow_report(14))<>0 THEN RAISE EXCEPTION 'T13a FAIL: normal runs gave a gap %',(SELECT array_agg(row_to_json(r)) FROM public.issue_4943_b6_reach_shadow_report(14) r); END IF;
+  RAISE NOTICE 'PASS T13a';
+END;
+$t13a$;
+-- Overlapping runs: an id taken by a run still in flight, a later run recorded first.
+SELECT nextval('public.issue_4943_b6_run_seq') AS t13_inflight \gset
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+DO $t13b$
+BEGIN
+  IF pg_temp.t_b6_safe()<>ARRAY[true,true] THEN RAISE EXCEPTION 'T13b FAIL: a run in flight gave a false gap %',pg_temp.t_b6_safe(); END IF;
+  RAISE NOTICE 'PASS T13b';
+END;
+$t13b$;
+-- The slow run finishes after the later one (out of order), then both age.
+INSERT INTO public.brand_reach_shadow_runs(run_id,at) VALUES(:t13_inflight,statement_timestamp()-interval '30 seconds');
+SELECT pg_temp.t_b6_judge();
+DO $t13c$
+BEGIN
+  IF pg_temp.t_b6_safe()<>ARRAY[true,true] THEN RAISE EXCEPTION 'T13c FAIL: out-of-order runs gave a false gap %',pg_temp.t_b6_safe(); END IF;
+  RAISE NOTICE 'PASS T13c';
+END;
+$t13c$;
+-- A run whose daily, faults and runs writes all fail vanishes but for its id.
+ALTER TABLE public.brand_reach_shadow_daily ADD CONSTRAINT t_b6_f CHECK (false) NOT VALID;
+ALTER TABLE public.brand_reach_shadow_faults ADD CONSTRAINT t_b6_f CHECK (false) NOT VALID;
+ALTER TABLE public.brand_reach_shadow_runs ADD CONSTRAINT t_b6_f CHECK (false) NOT VALID;
+SELECT pg_temp.t_b6_age('49430b60-1000-4000-8000-00000000000a');
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+ALTER TABLE public.brand_reach_shadow_daily DROP CONSTRAINT t_b6_f;
+ALTER TABLE public.brand_reach_shadow_faults DROP CONSTRAINT t_b6_f;
+ALTER TABLE public.brand_reach_shadow_runs DROP CONSTRAINT t_b6_f;
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+SELECT pg_temp.t_b6_judge();
+DO $t13d$
+BEGIN
+  IF EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults) THEN RAISE EXCEPTION 'T13d setup: the lost run left a fault'; END IF;
+  IF pg_temp.t_b6_safe()<>ARRAY[false,false] THEN RAISE EXCEPTION 'T13d FAIL: a run lost on every table gave %',pg_temp.t_b6_safe(); END IF;
+  IF (SELECT max(lost_runs) FROM public.issue_4943_b6_reach_shadow_report(14))<>1 THEN RAISE EXCEPTION 'T13d FAIL: lost_runs is not 1'; END IF;
+  RAISE NOTICE 'PASS T13d';
+END;
+$t13d$;
+ROLLBACK TO SAVEPOINT t13;
+-- A fault at 00:30 on UTC day -14 survives the batch prune and keeps it unsafe.
+SAVEPOINT t13e;
+INSERT INTO public.brand_reach_shadow_faults(at,stage,sql_state) VALUES((((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+interval '30 minutes','flush','T13e');
+-- (this run stays unjudged: T13 consumed ids that were rolled back)
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+DO $t13e$
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults WHERE sql_state='T13e') THEN RAISE EXCEPTION 'T13e FAIL: the prune removed a fault the report still counts'; END IF;
+  IF pg_temp.t_b6_safe()<>ARRAY[false,false] THEN RAISE EXCEPTION 'T13e FAIL: a day -14 fault gave %',pg_temp.t_b6_safe(); END IF;
+  DELETE FROM public.brand_reach_shadow_faults WHERE sql_state='T13e';
+  IF pg_temp.t_b6_safe()<>ARRAY[true,true] THEN RAISE EXCEPTION 'T13e FAIL: not safe without the fault %',pg_temp.t_b6_safe(); END IF;
+  RAISE NOTICE 'PASS T13e';
+END;
+$t13e$;
+ROLLBACK TO SAVEPOINT t13e;
 DELETE FROM public.brand_reach_shadow_daily WHERE day<(statement_timestamp() AT TIME ZONE 'UTC')::date-13;
 DO $t7d$
 DECLARE v record;
@@ -586,6 +691,10 @@ BEGIN
   v_a:=position('  -- #4943 B6 shadow flush' IN v_src);
   v_b:=position(E'  RETURN v_done;' IN v_src);
   IF v_a=0 OR v_b<=v_a THEN RAISE EXCEPTION 'T8 FAIL: batch flush block not found'; END IF;
+  v_src:=substr(v_src,1,v_a-1)||substr(v_src,v_b);
+  v_a:=position('  -- #4943 B6 shadow run id' IN v_src);
+  v_b:=position('  -- One writer at a time' IN v_src);
+  IF v_a=0 OR v_b<=v_a THEN RAISE EXCEPTION 'T8 FAIL: batch run id block not found'; END IF;
   v_src:=substr(v_src,1,v_a-1)||substr(v_src,v_b);
   v_a:=position('    -- #4943 B6 shadow retention' IN v_src);
   v_b:=position(E'  END IF;\n  SELECT opened_at,redirtied_for' IN v_src);
