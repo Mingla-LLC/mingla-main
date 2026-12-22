@@ -216,9 +216,13 @@ BEGIN
           AND p.proname NOT IN ('cover_video_apply_once', 'events_set_updated_at')
           AND n.nspname !~ '^pg_temp');
   END IF;
+  -- [TEST-MOD-APPROVED #4943] B7a's wake functions set 'issue_4943.wake_' || <job> (a fixed prefix that can
+  -- never name mingla.cover_video_apply); they are the only computed names allowed.
   IF EXISTS (
     SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_temp'
+       AND NOT (n.nspname = 'public' AND p.proname IN ('ops_wake_mark_on_change', 'ops_wake_kick_on_change', 'issue_4943_b7a_wake_guard')
+                AND p.prosrc ~ 'issue_4943\.wake_')
        AND p.prosrc ~* 'set_config\s*\(\s*(''[^'']*''\s*\|\||[^''[:space:]])') THEN
     RAISE EXCEPTION 'ISSUE-3801-T T7-02 FAIL: a function sets a setting from a non-literal name: %',
       (SELECT string_agg(n.nspname || '.' || p.proname, ', ') FROM pg_proc p

@@ -711,7 +711,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20290123004847_issue_4847_m49_call_jobs.sql",
+      "owner_migration": "20290314134943_issue_4943_b7c_wake_sends.sql",
       "status": "live"
     },
     {
