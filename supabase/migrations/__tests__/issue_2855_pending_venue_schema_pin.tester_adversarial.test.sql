@@ -4,6 +4,8 @@
 -- 20281203684490, have venue_id columns); pin owner 20281203694490.
 -- TEST-MOD-APPROVED #4490 (08-O5 fix 1): the #2099 pending-venue seal moved to ddb56bf5… (the opening hours
 -- history, 20281203734490, has a venue_id column); pin owner 20281203744490.
+-- TEST-MOD-APPROVED #4943 (step B): the #2099 pending-venue seal moved to bbc5f6c1… (step B M1,
+-- 20290311014943, dropped five backup and archive place_pool_id tables); pin owner 20290315184943.
 -- TEST-MOD-APPROVED #4490 (08-O5 part B): the #2099 pending-venue seal moved to ea9536d8… (the daily close
 -- lanes, 20281203704490, have venue_id columns); pin owner 20281203714490.
 -- Tester-owned #2855 adversarial transaction fragment.
@@ -90,7 +92,7 @@ BEGIN
        p->>'schema_fingerprint' IN (
          -- [TEST-MOD-APPROVED #4490] guest list repin (20281203424490): the guest list lanes (20281203394490) advance the reviewed pin.
          -- [TEST-MOD-APPROVED #4490] 08-O1 repin (20281203524490): the Till lanes (20281203504490) advance the reviewed pin.
-         'ddb56bf5b2b14f26485be131f6ab0c614d03df9dd493d2332069f16851664464'
+         'bbc5f6c17f027971779cd5cfcc75998255ef234dff641ce32c8470852f191c80'
        ),
        false
      )
@@ -131,7 +133,7 @@ BEGIN
      OR NOT COALESCE(
        p->>'schema_fingerprint' IN (
          -- [TEST-MOD-APPROVED #4490] 08-O1 repin (20281203524490): the Till lanes (20281203504490) advance the reviewed pin.
-         'ddb56bf5b2b14f26485be131f6ab0c614d03df9dd493d2332069f16851664464'
+         'bbc5f6c17f027971779cd5cfcc75998255ef234dff641ce32c8470852f191c80'
        ),
        false
      )
