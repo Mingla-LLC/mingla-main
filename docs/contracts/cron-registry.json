@@ -81,7 +81,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "owner_migration": "20290314114943_issue_4943_b7a_wake_ops.sql",
       "status": "live"
     },
     {
@@ -1116,7 +1116,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20280419014276_issue_4276_mv_refresh_slot_comma_minutes.sql",
+      "owner_migration": "20290314114943_issue_4943_b7a_wake_ops.sql",
       "status": "live"
     },
     {

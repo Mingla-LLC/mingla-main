@@ -457,7 +457,7 @@ begin
         -- [TEST-MOD-APPROVED #4943] the stored business line (crm_zz_4943_business_line) and the board change
         -- stamp's insert-only log (crm_4943_board_rev_*).
         and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'
-        -- [TEST-MOD-APPROVED #4943] B7a: the wake triggers that kick crm_reconcile_live when a host's brand goes live
+        -- [TEST-MOD-APPROVED #4943] B7a: the wake triggers that mark crm_reconcile_live wanted when a host's brand may go live
         -- (ops_wake_crm_*; AFTER, exception-wrapped, never fail the write).
         and tgname not like 'ops\_wake\_crm\_%'
         -- [TEST-MOD #4847] M60: the card-link rechecks (card_link_*) and the graded-card check (card_made_graded_check).
@@ -485,7 +485,8 @@ begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
     perform pg_temp.x_eq('XA-1', 'one schedule entry, exact command and timing',
       (select string_agg(j.schedule || '|' || j.command || '|' || j.active::text, ';') from cron.job j where j.jobname = 'crm_reconcile_live'),
-      '6,16,26,36,46,56 * * * *|SELECT public.crm_reconcile_live()|true');
+      -- [TEST-MOD-APPROVED #4943] B7a: the command is its exact prior statement plus the wake guard (schedule unchanged).
+      '6,16,26,36,46,56 * * * *|SELECT public.crm_reconcile_live() WHERE public.issue_4943_b7a_wake_guard(''crm_reconcile_live'')|true');
     perform pg_temp.x_eq('XA-1', 'no other schedule entry calls a crm_ function',
       (select count(*)::text from cron.job j where j.command ~* 'crm_' and j.jobname <> 'crm_reconcile_live'
           and j.jobname <> 'issue_4571_crm_cadence_sweep'

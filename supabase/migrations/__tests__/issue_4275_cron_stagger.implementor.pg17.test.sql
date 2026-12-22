@@ -49,6 +49,9 @@ BEGIN
   FOR v_name IN SELECT jsonb_object_keys(v_expected) LOOP
     SELECT schedule, btrim(command, E' \n'), active INTO v_schedule, v_command, v_active
       FROM cron.job WHERE jobname = v_name;
+    -- [TEST-MOD-APPROVED #4943] B7a guards crm_reconcile_live and refresh_admin_place_pool_mv: the command is the
+    -- exact prior statement plus " WHERE public.issue_4943_b7a_wake_guard('<job>')"; compare the statement before it.
+    v_command := regexp_replace(v_command, ' WHERE public\.issue_4943_b7a_wake_guard\(''' || v_name || '''\)$', '');
     IF NOT FOUND THEN RAISE EXCEPTION 'T-D1 FAIL: % is not scheduled', v_name; END IF;
     IF v_schedule IS DISTINCT FROM v_expected->>v_name THEN
       RAISE EXCEPTION 'T-D1 FAIL: % has schedule %, expected %', v_name, v_schedule, v_expected->>v_name;
