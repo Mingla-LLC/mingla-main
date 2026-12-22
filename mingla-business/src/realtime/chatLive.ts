@@ -2,8 +2,9 @@
 //
 // The database sends a PRIVATE broadcast on 'conv:<conversation_id>' for every chat change, ids
 // only (migration 20290315154943): message_created | message_updated | message_deleted,
-// reaction_changed, participant_changed, read_changed, presence_changed; and participants may send
-// typing (typing_start / typing_stop from Explorer, typing from Host brand groups). Only current
+// reaction_changed, participant_changed, read_changed, presence_changed. Only the server writes it.
+// Typing (typing_start / typing_stop from Explorer, typing from Host brand groups) travels on
+// 'typing:<conversation_id>', the one chat topic participants may write. Only current
 // participants may join (the Host team is a participant of its brand Guest chat and its brand
 // groups; event and enquiry chats are read through team policies, not membership, so they stay on
 // postgres_changes).
@@ -17,6 +18,10 @@
 // Pure: no React, no Supabase.
 
 export const HOST_CHAT_TOPIC_PREFIX = "conv:";
+export const HOST_CHAT_TYPING_TOPIC_PREFIX = "typing:";
+/** Failed first joins before a part gives up (a policy denial gives up at once). */
+export const HOST_CHAT_MAX_JOIN_ERRORS = 3;
+export const HOST_CHAT_DENIED = /unauthori[sz]ed|permission/i;
 export const HOST_CHAT_LIVE_FLAG = "realtime_broadcast_chat";
 export const HOST_CHAT_REFRESH_MS = 250;
 export const HOST_CHAT_SETTLE_MS = 30_000;
@@ -34,12 +39,12 @@ export interface TopicChannel {
 export type TopicOpen = (
   topic: string,
   onMessage: (event: string, payload: unknown) => void,
-  onStatus: (status: string) => void,
+  onStatus: (status: string, error?: string) => void,
 ) => TopicChannel;
 
 interface HubListener {
   onMessage: (event: string, payload: unknown) => void;
-  onStatus: (status: string) => void;
+  onStatus: (status: string, error?: string) => void;
 }
 
 /** One channel per topic, shared by every listener; the last leave closes it. */
@@ -65,12 +70,12 @@ export function createTopicHub(open: TopicOpen) {
               }
             }
           },
-          (status) => {
+          (status, error) => {
             if (topics.get(topic) !== created) return;
             created.status = status;
             for (const l of Array.from(created.listeners)) {
               try {
-                l.onStatus(status);
+                l.onStatus(status, error);
               } catch {
                 // as above
               }

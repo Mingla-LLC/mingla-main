@@ -50,11 +50,10 @@ export function useGuestChatTyping(conversationId: string | null, enabled: boole
         stop(message.payload?.userId);
       })
       .subscribe();
-    // #4943 B13: the same typing from the private conv:<id> topic (side by side until B14). Still
+    // #4943 B13: the same typing from the private typing:<id> topic (side by side until B14). Still
     // listen only: the Host never sends typing into a Guest chat.
     const leavePrivate = joinHostRealtime((rt) =>
       rt.joinConversationLive(conversationId, {
-        onChange: () => undefined,
         onTyping: (event, payload) => {
           if (event === "typing_start") start(payload.userId);
           else if (event === "typing_stop") stop(payload.userId);

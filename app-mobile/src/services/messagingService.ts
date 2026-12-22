@@ -2319,6 +2319,8 @@ export class MessagingService {
        * A failed by-id read reports SUBSCRIBED again so the recovery runs its page catch-up.
        */
       onPrivateStatus?: (status: string) => void;
+      /** #4943 B13: created_at of the newest message this chat holds (stale-created guard). */
+      newestMessageAt?: (conversationId: string) => string | null;
     }
   ): RealtimeChannel {
     // Issue #4114 Wave 6: one channel for one chat, or for all of a brand
@@ -2456,20 +2458,36 @@ export class MessagingService {
       onMessageDeleted?: (messageId: string) => void;
       onLiveChange?: (change: ChatLiveChange) => void;
       onPrivateStatus?: (status: string) => void;
+      newestMessageAt?: (conversationId: string) => string | null;
     }
   ): void {
     this.stopPrivateLive(channelName);
     const ids = typeof conversationId === 'string' ? [conversationId] : Array.from(new Set(conversationId));
     const current = () => this.channels.get(channelName) === channel;
     const onLiveChange = callbacks.onLiveChange;
+    // Only chats this person is a participant of: the team, staff and admins read some chats
+    // through other policies and are refused the private topic, so they never try it.
+    const participating = Promise.resolve(supabase
+      .from('conversation_participants')
+      .select('conversation_id')
+      .eq('user_id', userId)
+      .in('conversation_id', ids)
+      .then(({ data, error }: { data: { conversation_id: string }[] | null; error: unknown }) => {
+        if (error) throw error;
+        return new Set((data ?? []).map((row) => row.conversation_id));
+      }));
+    participating.catch(() => undefined); // each manager reads it; an error means "do not join"
     for (const id of ids) {
       startChatLive<DirectMessage>({
         conversationId: id,
+        isParticipant: () => participating.then((set) => set.has(id)),
+        newestCachedAt: () => callbacks.newestMessageAt?.(id) ?? null,
         isEnabled: () => readRealtimeFlag(CHAT_LIVE_FLAG),
         prepareAuth: prepareRealtimeAuth,
         subscribeTokenRefresh: subscribeRealtimeTokenRefresh,
         setAuthToken: setRealtimeAuthToken,
         openChannel: openPrivateChatChannel,
+        openTypingChannel: openPrivateChatChannel,
         fetchMessagesByIds: async (messageIds) => {
           const { data, error } = await supabase.from('messages').select('*').eq('conversation_id', id).in('id', messageIds);
           if (error) throw error;

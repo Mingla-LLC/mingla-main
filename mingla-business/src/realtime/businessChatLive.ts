@@ -13,8 +13,12 @@
 import { supabase } from "../services/supabase";
 import { postHogService } from "../services/postHogService";
 import {
+  HOST_CHAT_DENIED,
   HOST_CHAT_LIVE_FLAG,
+  HOST_CHAT_MAX_JOIN_ERRORS,
   HOST_CHAT_TOPIC_PREFIX,
+  HOST_CHAT_TYPING_EVENTS,
+  HOST_CHAT_TYPING_TOPIC_PREFIX,
   createHostChatListener,
   createTopicHub,
   type HostChatChange,
@@ -26,7 +30,7 @@ let removal: Promise<unknown> | null = null;
 function openPrivateChatChannel(
   topic: string,
   onMessage: (event: string, payload: unknown) => void,
-  onStatus: (status: string) => void,
+  onStatus: (status: string, error?: string) => void,
 ): TopicChannel {
   let closed = false;
   let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -37,7 +41,7 @@ function openPrivateChatChannel(
       .on("broadcast", { event: "*" }, (message: { event?: string; payload?: unknown }) => {
         onMessage(String(message?.event ?? ""), message?.payload);
       })
-      .subscribe((status: string) => onStatus(status));
+      .subscribe((status: string, err?: Error) => onStatus(status, err?.message));
   };
   // A channel being removed keeps its topic until the removal finishes (same rule as ./ordersFeed).
   if (removal !== null) removal.then(open, open);
@@ -91,10 +95,13 @@ export async function readChatLiveFlag(): Promise<boolean> {
 }
 
 export interface ConversationLiveHandlers {
-  onChange: (kind: HostChatChange) => void;
+  /** Absent: this part does not join conv:<id> (a typing line only). */
+  onChange?: (kind: HostChatChange) => void;
   onTyping?: (event: string, payload: Record<string, unknown>) => void;
-  /** Called once joined-for-sending is possible: send typing on the private topic. */
+  /** Called once joined: notePostgres, and sendTyping when sendsTyping is set. */
   onReady?: (handle: ConversationLiveHandle) => void;
+  /** This part sends typing (joins typing:<id> even without onTyping). */
+  sendsTyping?: boolean;
 }
 
 export interface ConversationLiveHandle {
@@ -115,6 +122,18 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
     })
     .catch(() => undefined); // no private channel this time: postgres_changes still delivers
   const joinNow = async (): Promise<void> => {
+    // Only participants may join; team members, staff and admins who read a chat through other
+    // policies never try (they stay on postgres_changes).
+    const { data: session } = await supabase.auth.getSession();
+    const uid = session.session?.user?.id ?? null;
+    if (uid === null || left) return;
+    const { data: me, error: meError } = await supabase
+      .from("conversation_participants")
+      .select("conversation_id")
+      .eq("conversation_id", conversationId)
+      .eq("user_id", uid)
+      .maybeSingle();
+    if (meError !== null || me === null || left) return;
     try {
       const { data } = await supabase.auth.getSession();
       await supabase.realtime.setAuth(data.session?.access_token ?? null);
@@ -132,30 +151,66 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
     } catch {
       tokenWatch = null;
     }
+    let stopped = false;
     const stop = (): void => {
+      if (stopped) return;
+      stopped = true;
       listeners.delete(entry);
       listener.stop();
-      membership.release();
+      conv?.release();
+      typing?.release();
       tokenWatch?.unsubscribe();
     };
     const entry = { stop };
     const listener = createHostChatListener({
       conversationId,
-      onChange: handlers.onChange,
+      onChange: handlers.onChange ?? (() => undefined),
       onTyping: handlers.onTyping,
       isEnabled: readChatLiveFlag,
       onOff: () => stop(),
       report: (event, props) => postHogService.capture(event, props),
     });
-    const membership = hub.acquire(
-      `${HOST_CHAT_TOPIC_PREFIX}${conversationId}`,
-      (event, payload) => listener.onMessage(event, payload),
-      (status) => listener.onStatus(status),
-    );
+    // A policy denial (or three failed first joins) ends this part for good: no retry loop.
+    const guard = () => {
+      let joined = false;
+      let errors = 0;
+      return (status: string, error?: string): boolean => {
+        if (status === "SUBSCRIBED") joined = true;
+        if (status !== "CHANNEL_ERROR" || joined) return false;
+        errors += 1;
+        return (error !== undefined && HOST_CHAT_DENIED.test(error)) || errors >= HOST_CHAT_MAX_JOIN_ERRORS;
+      };
+    };
+    const convDenied = guard();
+    const typingDenied = guard();
+    const conv = handlers.onChange
+      ? hub.acquire(
+          `${HOST_CHAT_TOPIC_PREFIX}${conversationId}`,
+          // conv:<id> carries server events only.
+          (event, payload) => {
+            if (!HOST_CHAT_TYPING_EVENTS.includes(event)) listener.onMessage(event, payload);
+          },
+          (status, error) => {
+            if (convDenied(status, error)) stop();
+            else listener.onStatus(status);
+          },
+        )
+      : null;
+    const typing = handlers.onTyping || handlers.sendsTyping
+      ? hub.acquire(
+          `${HOST_CHAT_TYPING_TOPIC_PREFIX}${conversationId}`,
+          (event, payload) => {
+            if (HOST_CHAT_TYPING_EVENTS.includes(event)) listener.onMessage(event, payload);
+          },
+          (status, error) => {
+            if (typingDenied(status, error)) typing?.release();
+          },
+        )
+      : null;
     listeners.add(entry);
     leaveInner = stop;
     handlers.onReady?.({
-      sendTyping: (event, payload) => membership.send(event, payload),
+      sendTyping: (event, payload) => typing?.send(event, payload),
       notePostgres: (id) => listener.notePostgres(id),
     });
   };

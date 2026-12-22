@@ -21,12 +21,14 @@
 --         1000); lifecycle rows to their owner; payload keys exact, no content, no person id.
 --   QUIET mingla.chat_broadcast = 'off', issue_4459.backfill = 'on' and the flag explicitly false
 --         each send nothing (the flag is read once per transaction).
+--   FAN   one Chats-list fan-out per conversation per 5 s; the next change after it fans out.
 --   SAFE  a failing realtime.messages insert does not abort the chat write, and the transaction
 --         never tries again.
 --   CONF  SECURITY DEFINER, empty search_path, lock_timeout 50ms; clients cannot call the senders.
---   POL   a participant receives conv:<id> (broadcast and presence); a non-participant, a removed
---         participant and anon do not; malformed conv topics match nobody; a participant may send
---         typing_start / typing_stop / typing / presence (and the event-less join check) only;
+--   POL   a participant receives conv:<id> and typing:<id>; a non-participant, a removed
+--         participant and anon do not; malformed topics match nobody; NO client may write conv:<id>
+--         (Realtime checks a write once per socket, not per event); a participant may write
+--         typing:<id> only;
 --         the policies do not reach user:, board_session: or wa-ringing topics; the pre-existing
 --         policies are unchanged.
 --   FLAG  the realtime_broadcast_chat kill switch exists and is on, and signed-in apps can read it.
@@ -272,7 +274,7 @@ declare v jsonb; v_id uuid; v_r uuid; v_ca text := 'conv:' || pg_temp.conv_a()::
 begin
   perform pg_temp.chk('TRIG', 'the triggers exist',
     (select string_agg(t.tgname, ',' order by t.tgname) from pg_trigger t where t.tgname like 'chat_broadcast_%' and not t.tgisinternal),
-    'chat_broadcast_conversations,chat_broadcast_lifecycle,chat_broadcast_media_views,chat_broadcast_messages_del,chat_broadcast_messages_ins,chat_broadcast_messages_upd,chat_broadcast_participants,chat_broadcast_participants_upd,chat_broadcast_presence,chat_broadcast_reactions');
+    'chat_broadcast_conversations,chat_broadcast_lifecycle,chat_broadcast_media_views,chat_broadcast_messages_del,chat_broadcast_messages_ins,chat_broadcast_messages_upd,chat_broadcast_participants,chat_broadcast_participants_upd,chat_broadcast_presence,chat_broadcast_presence_upd,chat_broadcast_reactions');
 
   -- A message: conv topic + every participant's Chats list (the conversations bump).
   perform pg_temp.clear();
@@ -298,15 +300,26 @@ begin
   update public.messages set file_check_claimed_at = now(), updated_at = now() where id = v_id;
   perform pg_temp.chk('TRIG', 'bookkeeping (claimed_at, updated_at) sends nothing', coalesce(pg_temp.log(), ''), '');
 
-  -- Internal staff notes never broadcast.
+  -- Internal staff notes never broadcast (live triggers: the insert guard itself is tested).
   perform pg_temp.clear();
-  set local session_replication_role = replica;
+  delete from public.chat_list_fanout_state where conversation_id = pg_temp.conv_a();
   insert into public.messages (conversation_id, sender_id, content, message_type, is_internal)
   values (pg_temp.conv_a(), pg_temp.uid('ada'), 'staff only', 'text', true) returning id into v_r;
-  set local session_replication_role = origin;
+  perform pg_temp.chk('TRIG', 'an internal note insert sends no message_created',
+    (select count(*)::text from pg_temp.sent() s where s.topic like 'conv:%'), '0');
+  perform pg_temp.clear();
   update public.messages set content = 'staff only 2' where id = v_r;
   delete from public.messages where id = v_r;
   perform pg_temp.chk('TRIG', 'an internal note: edit and delete send nothing', coalesce(pg_temp.log(), ''), '');
+  -- A message turned into a staff note: a server-only delete for the participants.
+  insert into public.messages (conversation_id, sender_id, content, message_type)
+  values (pg_temp.conv_a(), pg_temp.uid('ada'), 'to hide', 'text') returning id into v_r;
+  perform pg_temp.clear();
+  update public.messages set is_internal = true where id = v_r;
+  perform pg_temp.chk('TRIG', 'turning a message internal sends message_deleted', pg_temp.log(), 'message_deleted@' || v_ca);
+  set local session_replication_role = replica;
+  delete from public.messages where id = v_r;
+  set local session_replication_role = origin;
 
   -- A move tells both chats.
   perform pg_temp.clear();
@@ -360,10 +373,17 @@ begin
   -- Presence and lifecycle.
   perform pg_temp.clear();
   insert into public.conversation_presence (conversation_id, user_id, is_online) values (pg_temp.conv_a(), pg_temp.uid('ada'), true);
-  update public.conversation_presence set last_seen_at = now() where conversation_id = pg_temp.conv_a() and user_id = pg_temp.uid('ada');
+  perform pg_temp.chk('TRIG', 'presence: coming online sends', pg_temp.log(), 'presence_changed@' || v_ca);
+  perform pg_temp.clear();
+  -- 10 heartbeats: the app's upsert re-writes is_online unchanged.
+  for i in 1..10 loop
+    insert into public.conversation_presence (conversation_id, user_id, is_online, last_seen_at)
+    values (pg_temp.conv_a(), pg_temp.uid('ada'), true, now())
+    on conflict (conversation_id, user_id) do update set is_online = excluded.is_online, last_seen_at = excluded.last_seen_at;
+  end loop;
+  perform pg_temp.chk('TRIG', 'presence: 10 unchanged heartbeats send nothing', pg_temp.nsent()::text, '0');
   update public.conversation_presence set is_online = false where conversation_id = pg_temp.conv_a() and user_id = pg_temp.uid('ada');
-  perform pg_temp.chk('TRIG', 'presence: online and offline send, a last-seen tick does not',
-    pg_temp.log(), 'presence_changed@' || v_ca || ',presence_changed@' || v_ca);
+  perform pg_temp.chk('TRIG', 'presence: going offline sends', pg_temp.log(), 'presence_changed@' || v_ca);
   perform pg_temp.clear();
   insert into public.conversation_participant_lifecycle (conversation_id, user_id, hidden_at) values (pg_temp.conv_a(), pg_temp.uid('bo'), now());
   update public.conversation_participant_lifecycle set hidden_at = null where conversation_id = pg_temp.conv_a() and user_id = pg_temp.uid('bo');
@@ -392,10 +412,24 @@ begin
   update public.conversations set last_message_at = now() where id = v_big;
   perform pg_temp.chk('TRIG', '1001 participants: no fan-out', pg_temp.nsent()::text, '0');
   delete from public.conversation_participants where conversation_id = v_big and user_id = '49430000-0000-4000-b13c-000000010000';
+  delete from public.chat_list_fanout_state where conversation_id = v_big;
   perform pg_temp.clear();
   update public.conversations set last_message_at = now() where id = v_big;
   perform pg_temp.chk('TRIG', '1000 participants: 1000 Chats-list rows in one insert',
     (select count(distinct topic)::text from pg_temp.sent() s where s.event = 'chat_list_changed'), '1000');
+  -- Coalesced: 20 more changes inside the 5 s window fan out nothing more.
+  perform pg_temp.clear();
+  for i in 1..20 loop
+    update public.conversations set last_message_at = now() where id = v_big;
+  end loop;
+  perform pg_temp.chk('FAN', '20 changes inside the window: 0 more Chats-list rows', pg_temp.nsent()::text, '0');
+  -- After the window the next change fans out again (the apps' +6 s re-read covers the gap).
+  update public.chat_list_fanout_state set last_sent_at = last_sent_at - interval '6 seconds' where conversation_id = v_big;
+  update public.conversations set last_message_at = now() where id = v_big;
+  perform pg_temp.chk('FAN', 'the first change after the window fans out once', pg_temp.nsent()::text, '1000');
+  perform pg_temp.chk('FAN', 'the window state is server-only',
+    (has_table_privilege('authenticated', 'public.chat_list_fanout_state', 'select')
+     or has_table_privilege('anon', 'public.chat_list_fanout_state', 'select'))::text, 'false');
 end;
 $t$;
 
@@ -478,7 +512,7 @@ end;
 $t$;
 
 -- ───────────────────────────── POL ─────────────────────────────
-delete from realtime.messages m where m.topic like 'conv:%' or m.topic like 'user:%' or m.topic like 'board_session:%' or m.topic = 'wa-ringing';
+delete from realtime.messages m where m.topic like 'conv:%' or m.topic like 'typing:%' or m.topic like 'user:%' or m.topic like 'board_session:%' or m.topic = 'wa-ringing';
 -- dee leaves conv A (the row is deleted, as leave_group_conversation does).
 select set_config('mingla.chat_broadcast', 'off', true);
 delete from public.conversation_participants where conversation_id = '49430000-0000-4000-b13c-00000000000a' and user_id = '49430000-0000-4000-b13c-000000000004';
@@ -486,6 +520,7 @@ select set_config('mingla.chat_broadcast', '', true);
 insert into realtime.messages (topic, extension, payload, event, private)
 select 'conv:' || pg_temp.conv_a()::text, 'broadcast', '{"message_id":"x"}'::jsonb, 'message_created', true
 union all select 'conv:' || pg_temp.conv_a()::text, 'presence', '{}', 'presence', true
+union all select 'typing:' || pg_temp.conv_a()::text, 'broadcast', '{"userId":"x"}', 'typing_start', true
 union all select 'conv:' || pg_temp.conv_b()::text, 'broadcast', '{}', 'message_created', true
 union all select 'conv:' || upper(pg_temp.conv_a()::text), 'broadcast', '{}', 'message_created', true
 union all select 'conv:' || pg_temp.conv_a()::text || 'x', 'broadcast', '{}', 'message_created', true
@@ -502,47 +537,56 @@ declare
   v_q text := format('select count(*)::text from realtime.messages where topic = %L', 'conv:' || pg_temp.conv_a()::text);
   v_all text := 'select coalesce(string_agg(topic || ''/'' || extension, '','' order by topic, extension), '''') from realtime.messages';
   v_ins text := 'insert into realtime.messages (topic, extension, payload, event, private) values (%L, %L, ''{}'', %L, true) returning topic';
+  v_ta text := 'typing:' || pg_temp.conv_a()::text;
 begin
   perform pg_temp.chk('POL', 'the policies: SELECT and INSERT to authenticated only',
     (select string_agg(policyname || ':' || cmd || '/' || roles::text, ',' order by policyname) from pg_policies
-      where schemaname = 'realtime' and tablename = 'messages' and policyname like 'conv_topic_%'),
-    'conv_topic_participant_can_receive:SELECT/{authenticated},conv_topic_participant_can_send_typing:INSERT/{authenticated}');
+      where schemaname = 'realtime' and tablename = 'messages' and (policyname like 'conv_topic_%' or policyname like 'typing_topic_%')),
+    'conv_topic_participant_can_receive:SELECT/{authenticated},typing_topic_participant_can_send:INSERT/{authenticated}');
   perform pg_temp.chk('POL', 'RLS is on for realtime.messages', (select relrowsecurity::text from pg_class where oid = 'realtime.messages'::regclass), 'true');
   perform pg_temp.chk('POL', 'a participant receives conv:A broadcast and presence', pg_temp.as_('ada', v_q), '2');
   perform pg_temp.chk('POL', 'the other participant too', pg_temp.as_('bo', v_q), '2');
   perform pg_temp.chk('POL', 'a non-participant cannot', pg_temp.as_('cy', v_q), '0');
   perform pg_temp.chk('POL', 'a participant who left cannot', pg_temp.as_('dee', v_q), '0');
   perform pg_temp.chk('POL', 'anon cannot', pg_temp.as_(null, v_q), '0');
-  perform pg_temp.chk('POL', 'ada sees exactly conv:A (both) and nothing else: no upper-case, suffix, list, bare or prefixed topic, no user:bo, board_session or wa-ringing',
-    pg_temp.as_('ada', v_all), v_ca || '/broadcast,' || v_ca || '/presence');
-  perform pg_temp.chk('POL', 'bo sees conv:A and only his own user topic',
-    pg_temp.as_('bo', v_all), v_ca || '/broadcast,' || v_ca || '/presence,user:' || pg_temp.uid('bo')::text || '/broadcast');
+  perform pg_temp.chk('POL', 'ada sees exactly conv:A (both) and typing:A, nothing else: no upper-case, suffix, list, bare or prefixed topic, no user:bo, board_session or wa-ringing',
+    pg_temp.as_('ada', v_all), v_ca || '/broadcast,' || v_ca || '/presence,' || v_ta || '/broadcast');
+  perform pg_temp.chk('POL', 'bo sees conv:A, typing:A and only his own user topic',
+    pg_temp.as_('bo', v_all), v_ca || '/broadcast,' || v_ca || '/presence,' || v_ta || '/broadcast,user:' || pg_temp.uid('bo')::text || '/broadcast');
+  perform pg_temp.chk('POL', 'a non-participant, a leaver and anon cannot receive typing:A',
+    pg_temp.as_('cy', format('select count(*)::text from realtime.messages where topic = %L', v_ta)) || '/' ||
+    pg_temp.as_('dee', format('select count(*)::text from realtime.messages where topic = %L', v_ta)) || '/' ||
+    pg_temp.as_(null, format('select count(*)::text from realtime.messages where topic = %L', v_ta)), '0/0/0');
   perform pg_temp.chk('POL', 'cy sees conv:B only', pg_temp.as_('cy', v_all), 'conv:' || pg_temp.conv_b()::text || '/broadcast');
 
-  -- Sends.
-  perform pg_temp.chk('POL', 'a participant may send typing_start', pg_temp.as_('ada', format(v_ins, v_ca, 'broadcast', 'typing_start')), v_ca);
-  perform pg_temp.chk('POL', 'typing_stop', pg_temp.as_('ada', format(v_ins, v_ca, 'broadcast', 'typing_stop')), v_ca);
-  perform pg_temp.chk('POL', 'typing (Host brand group)', pg_temp.as_('bo', format(v_ins, v_ca, 'broadcast', 'typing')), v_ca);
-  perform pg_temp.chk('POL', 'presence', pg_temp.as_('ada', format(v_ins, v_ca, 'presence', null)), v_ca);
-  perform pg_temp.chk('POL', 'the event-less join-time write check',
-    pg_temp.as_('ada', format('insert into realtime.messages (topic, extension, private) values (%L, ''broadcast'', true) returning topic', v_ca)), v_ca);
-  perform pg_temp.chk('POL', 'a participant cannot forge message_created',
-    left(pg_temp.as_('ada', format(v_ins, v_ca, 'broadcast', 'message_created')), 10), 'ERR:42501:');
-  perform pg_temp.chk('POL', 'nor a read event', left(pg_temp.as_('ada', format(v_ins, v_ca, 'broadcast', 'read')), 10), 'ERR:42501:');
-  perform pg_temp.chk('POL', 'a non-participant cannot send typing', left(pg_temp.as_('cy', format(v_ins, v_ca, 'broadcast', 'typing_start')), 10), 'ERR:42501:');
-  perform pg_temp.chk('POL', 'a participant who left cannot', left(pg_temp.as_('dee', format(v_ins, v_ca, 'broadcast', 'typing_start')), 10), 'ERR:42501:');
-  perform pg_temp.chk('POL', 'anon cannot', left(pg_temp.as_(null, format(v_ins, v_ca, 'broadcast', 'typing_start')), 10), 'ERR:42501:');
+  -- Sends: typing:<id> only. Realtime checks a write once per socket, not per event, so conv:<id>
+  -- (server events) takes no client write at all.
+  perform pg_temp.chk('POL', 'a participant may send typing_start on typing:A', pg_temp.as_('ada', format(v_ins, v_ta, 'broadcast', 'typing_start')), v_ta);
+  perform pg_temp.chk('POL', 'typing_stop', pg_temp.as_('ada', format(v_ins, v_ta, 'broadcast', 'typing_stop')), v_ta);
+  perform pg_temp.chk('POL', 'typing (Host brand group)', pg_temp.as_('bo', format(v_ins, v_ta, 'broadcast', 'typing')), v_ta);
+  perform pg_temp.chk('POL', 'presence', pg_temp.as_('ada', format(v_ins, v_ta, 'presence', null)), v_ta);
+  perform pg_temp.chk('POL', 'the event-less join-time write check on typing:A',
+    pg_temp.as_('ada', format('insert into realtime.messages (topic, extension, private) values (%L, ''broadcast'', true) returning topic', v_ta)), v_ta);
+  perform pg_temp.chk('POL', 'a participant cannot write conv:A at all: event-less, typing or a forged message_created',
+    left(pg_temp.as_('ada', format('insert into realtime.messages (topic, extension, private) values (%L, ''broadcast'', true) returning topic', v_ca)), 10) || '|' ||
+    left(pg_temp.as_('ada', format(v_ins, v_ca, 'broadcast', 'typing_start')), 10) || '|' ||
+    left(pg_temp.as_('ada', format(v_ins, v_ca, 'broadcast', 'message_created')), 10) || '|' ||
+    left(pg_temp.as_('ada', format(v_ins, v_ca, 'presence', null)), 10), 'ERR:42501:|ERR:42501:|ERR:42501:|ERR:42501:');
+  perform pg_temp.chk('POL', 'a non-participant cannot send typing', left(pg_temp.as_('cy', format(v_ins, v_ta, 'broadcast', 'typing_start')), 10), 'ERR:42501:');
+  perform pg_temp.chk('POL', 'a participant who left cannot', left(pg_temp.as_('dee', format(v_ins, v_ta, 'broadcast', 'typing_start')), 10), 'ERR:42501:');
+  perform pg_temp.chk('POL', 'anon cannot', left(pg_temp.as_(null, format(v_ins, v_ta, 'broadcast', 'typing_start')), 10), 'ERR:42501:');
   perform pg_temp.chk('POL', 'a participant cannot send typing on their own user topic',
     left(pg_temp.as_('ada', format(v_ins, 'user:' || pg_temp.uid('ada')::text, 'broadcast', 'typing_start')), 10), 'ERR:42501:');
   perform pg_temp.chk('POL', 'nor on board_session: or wa-ringing',
     left(pg_temp.as_('ada', format(v_ins, 'board_session:' || pg_temp.conv_a()::text, 'broadcast', 'typing_start')), 10) || '|' ||
     left(pg_temp.as_('ada', format(v_ins, 'wa-ringing', 'broadcast', 'typing_start')), 10), 'ERR:42501:|ERR:42501:');
-  perform pg_temp.chk('POL', 'nor on a malformed conv topic',
-    left(pg_temp.as_('ada', format(v_ins, 'conv:' || upper(pg_temp.conv_a()::text), 'broadcast', 'typing_start')), 10) || '|' ||
-    left(pg_temp.as_('ada', format(v_ins, v_ca || ',' || pg_temp.conv_b()::text, 'broadcast', 'typing_start')), 10), 'ERR:42501:|ERR:42501:');
-  perform pg_temp.chk('POL', 'the only INSERT policy on realtime.messages is the conv one',
+  perform pg_temp.chk('POL', 'nor on a malformed typing topic',
+    left(pg_temp.as_('ada', format(v_ins, 'typing:' || upper(pg_temp.conv_a()::text), 'broadcast', 'typing_start')), 10) || '|' ||
+    left(pg_temp.as_('ada', format(v_ins, v_ta || ',' || pg_temp.conv_b()::text, 'broadcast', 'typing_start')), 10) || '|' ||
+    left(pg_temp.as_('ada', format(v_ins, v_ta || 'x', 'broadcast', 'typing_start')), 10), 'ERR:42501:|ERR:42501:|ERR:42501:');
+  perform pg_temp.chk('POL', 'the only INSERT policy on realtime.messages is the typing one',
     (select string_agg(policyname, ',') from pg_policies where schemaname = 'realtime' and tablename = 'messages' and cmd in ('INSERT', 'ALL', 'UPDATE')),
-    'conv_topic_participant_can_send_typing');
+    'typing_topic_participant_can_send');
   perform pg_temp.chk('POL', 'the B13 user-topic policy is unchanged',
     (select replace(qual, 'auth.uid()', 'uid()') from pg_policies where schemaname = 'realtime' and tablename = 'messages' and policyname = 'user_topic_owner_can_receive'),
     '((extension = ''broadcast''::text) AND (topic = (''user:''::text || (( SELECT uid() AS uid))::text)))');
@@ -564,7 +608,7 @@ do $t$
 declare v_fail integer; v_n integer;
 begin
   select count(*) filter (where not ok), count(*) into v_fail, v_n from tx_results;
-  if v_n < 70 then raise exception 'ISSUE-4943 B13C FAIL: only % checks ran; the suite did not execute fully', v_n; end if;
+  if v_n < 85 then raise exception 'ISSUE-4943 B13C FAIL: only % checks ran; the suite did not execute fully', v_n; end if;
   if v_fail > 0 then
     raise exception 'ISSUE-4943 B13C FAIL: % of % checks failed: %', v_fail, v_n,
       (select string_agg(test || ' ' || label || ' (' || detail || ')', '; ' order by seq) from tx_results where not ok);

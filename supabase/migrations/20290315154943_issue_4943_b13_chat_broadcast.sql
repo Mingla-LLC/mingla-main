@@ -20,7 +20,10 @@
 --     reaction_changed   {reaction_id, message_id, conversation_id, op}
 --     participant_changed{conversation_id, op}             (no person id: #4459 team privacy)
 --     read_changed       {conversation_id, op}             (last_read_at moved; no person id)
---     presence_changed   {conversation_id, op}             (is_online flipped; no person id)
+--     presence_changed   {conversation_id, op}             (is_online flipped; a heartbeat that
+--                                                          re-writes it unchanged sends nothing)
+--   typing:<conversation_id>  (participants only, read AND write): typing_start, typing_stop,
+--     typing and presence sent by the apps themselves; the server never writes it.
 --   user:<uid>  (the B13 group 1 policy user_topic_owner_can_receive: owner only)
 --     chat_list_changed  {conversation_id, op}  the person's Chats list or unread changed: their
 --         membership, read pointer, mute or lifecycle row, or (fan-out, one row per participant,
@@ -37,7 +40,12 @@
 --     extension 'broadcast', private. It raises; the callers catch.
 --   * public.chat_broadcast_fanout(conversation, event, payload): the same row shape, one per
 --     participant's user:<uid>, in ONE insert (no per-row subtransaction); nothing above 1000
---     participants (those lists recover on the app's rejoin read).
+--     participants (those lists recover on the app's rejoin read). At most ONE fan-out per
+--     conversation per 5 s: public.chat_list_fanout_state holds the last fan-out time and is
+--     claimed with one INSERT .. ON CONFLICT .. WHERE (row lock, lock_timeout 50 ms). Nothing is
+--     lost: every app that receives chat_list_changed re-reads its Chats list at once AND once
+--     more 6 s later, so a change suppressed inside the window (it happened at most 5 s after a
+--     fan-out that the app received) is in that second read. No cron job, no trailing sweep.
 --   * public.chat_broadcast_enabled(): false while mingla.chat_broadcast = 'off' (set by the first
 --     failure in a transaction, or by a bulk job), while issue_4459.backfill = 'on' (the guest
 --     chat backfill), or when feature flag realtime_broadcast_chat is explicitly false (read once
@@ -49,26 +57,30 @@
 --     the rest of the transaction, and the chat write commits. The apps' catch-up on join and
 --     rejoin recovers what was skipped.
 --   * public.realtime_conv_topic_is_participant(topic): true only for a topic of the exact shape
---     'conv:<lowercase uuid>' whose conversation has a conversation_participants row for
+--     'conv:<lowercase uuid>' or 'typing:<lowercase uuid>' whose conversation has a conversation_participants row for
 --     auth.uid() (one probe of the unique (conversation_id, user_id) index; the same row test as
 --     the messages read policy "Users can view messages in their conversations"). A person who
 --     left or was removed has no row, so is refused, exactly as for reading the messages.
 --   * Policy "conv_topic_participant_can_receive" on realtime.messages (SELECT TO authenticated):
---     extension broadcast or presence, and the helper above.
---   * Policy "conv_topic_participant_can_send_typing" (INSERT TO authenticated): presence, or a
---     broadcast whose event is NULL (Realtime's join-time write check carries none) or one of
---     typing_start, typing_stop, typing; and the helper above. Clients send nothing else.
+--     extension broadcast or presence on conv:<id> or typing:<id>, and the helper above.
+--   * Policy "typing_topic_participant_can_send" (INSERT TO authenticated): broadcast or presence
+--     on typing:<id> only, and the helper above. Realtime evaluates a write policy once per
+--     socket (on its first send), never per event, so an event-name filter cannot stop a forged
+--     message_created; instead conv:<id> has NO INSERT policy at all and only the server writes
+--     it. Typing (typing_start, typing_stop, typing) and presence move to typing:<id>, where every
+--     event is a hint the apps never trust for data.
 --   * public.feature_flags row 'realtime_broadcast_chat' = true (ON CONFLICT DO NOTHING).
 --
 -- Why nothing is widened. Existing realtime.messages policies (read 2026-12-22):
 --   session_participants_can_receive_board_session_broadcasts (SELECT, topic LIKE 'board_session:%')
 --   wa_ringing_calls_on_can_receive (SELECT, topic = 'wa-ringing')
 --   user_topic_owner_can_receive (SELECT, topic = 'user:' || auth.uid())
--- The new policies only match topics that satisfy '^conv:<uuid>$', which none of those topics can,
--- and they are permissive: they add 'conv:' access for participants and change nothing for any
--- other topic. There was no INSERT policy before; the new one admits only conv: topics of chats
--- the sender is in. The suite proves a participant still cannot read or send on user:,
--- board_session: or wa-ringing topics, nor on 'conv:' topics with a suffix, upper case or a list.
+-- The new policies only match topics that satisfy '^(conv|typing):<uuid>$', which none of those
+-- topics can, and they are permissive: they add conv:/typing: access for participants and change
+-- nothing for any other topic. There was no INSERT policy before; the new one admits only
+-- typing:<id> of chats the sender is in (never conv:). The suite proves a participant still cannot
+-- read or send on user:, board_session: or wa-ringing topics, cannot write conv:<id> at all, and
+-- cannot use conv:/typing: topics with a suffix, upper case or a list.
 --
 -- Rollback (comment only; no down file):
 --   DROP TRIGGER IF EXISTS chat_broadcast_messages_ins ON public.messages; (and _upd, _del)
@@ -79,16 +91,19 @@
 --   DROP TRIGGER IF EXISTS chat_broadcast_conversations ON public.conversations;
 --   DROP TRIGGER IF EXISTS chat_broadcast_lifecycle ON public.conversation_participant_lifecycle;
 --   DROP POLICY IF EXISTS "conv_topic_participant_can_receive" ON realtime.messages;
---   DROP POLICY IF EXISTS "conv_topic_participant_can_send_typing" ON realtime.messages;
+--   DROP POLICY IF EXISTS "typing_topic_participant_can_send" ON realtime.messages;
+--   DROP TRIGGER IF EXISTS chat_broadcast_presence_upd ON public.conversation_presence;
+--   DROP TABLE IF EXISTS public.chat_list_fanout_state;
 --   then the functions. Or, without a deploy: set feature flag realtime_broadcast_chat false
 --   (the server sends nothing and the apps open no chat channel).
 --
 -- Safe to apply while today's apps are live: they do not join conv: topics; postgres_changes and
 -- the supabase_realtime publication are unchanged.
 --
--- MINGLA-INVARIANT: I-CONV-TOPIC-PARTICIPANT-ONLY | issue #4943 | a private 'conv:<id>' topic is
---   received only by a current participant of that conversation; a non-participant, a person who
---   left or was removed, and anon cannot; clients may send on it only typing events or presence.
+-- MINGLA-INVARIANT: I-CONV-TOPIC-PARTICIPANT-ONLY | issue #4943 | private 'conv:<id>' and
+--   'typing:<id>' topics are received only by a current participant of that conversation; a
+--   non-participant, a person who left or was removed, and anon cannot. No client may write
+--   conv:<id> (server only); a participant may write typing:<id> only.
 --   Enforced by supabase/migrations/__tests__/issue_4943_b13_chat_broadcast.implementor.pg17.test.sql.
 -- MINGLA-INVARIANT: I-CHAT-BROADCAST-IDS-ONLY | issue #4943 | chat broadcasts carry row and
 --   conversation ids, op and created_at only: no content, no person id. Same suite.
@@ -134,11 +149,34 @@ BEGIN
 END;
 $$;
 
+-- One Chats-list fan-out per conversation per 5 s (see header: the apps re-read once more after
+-- the window, so a change inside it is never lost).
+CREATE TABLE IF NOT EXISTS public.chat_list_fanout_state (
+  conversation_id uuid PRIMARY KEY REFERENCES public.conversations(id) ON DELETE CASCADE,
+  last_sent_at timestamptz NOT NULL
+);
+ALTER TABLE public.chat_list_fanout_state ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.chat_list_fanout_state FROM PUBLIC, anon, authenticated;
+COMMENT ON TABLE public.chat_list_fanout_state IS
+  'Issue #4943 B13: when each conversation last fanned chat_list_changed out to its participants (at most once per 5 s). Server-only; no policies.';
+
 CREATE OR REPLACE FUNCTION public.chat_broadcast_fanout(p_conversation uuid, p_event text, p_payload jsonb)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout = '50ms'
 AS $$
+DECLARE
+  v_due boolean;
 BEGIN
+  -- Claim the window atomically: only the first change in 5 s fans out. A row held by another
+  -- sender's open transaction waits at most lock_timeout, then the caller's handler skips.
+  INSERT INTO public.chat_list_fanout_state AS s (conversation_id, last_sent_at)
+  VALUES (p_conversation, clock_timestamp())
+  ON CONFLICT (conversation_id) DO UPDATE SET last_sent_at = EXCLUDED.last_sent_at
+    WHERE s.last_sent_at <= EXCLUDED.last_sent_at - interval '5 seconds'
+  RETURNING true INTO v_due;
+  IF v_due IS NOT TRUE THEN
+    RETURN;
+  END IF;
   IF (SELECT count(*) FROM (SELECT 1 FROM public.conversation_participants cp
                              WHERE cp.conversation_id = p_conversation LIMIT 1001) x) > 1000 THEN
     RETURN;
@@ -187,8 +225,12 @@ BEGIN
         PERFORM public.chat_broadcast_send('conv:' || NEW.conversation_id::text, 'message_created',
           jsonb_build_object('message_id', NEW.id, 'conversation_id', NEW.conversation_id, 'op', 'created', 'created_at', NEW.created_at));
       END IF;
-    ELSIF NEW.is_internal IS NOT TRUE OR OLD.is_internal IS NOT TRUE THEN
-      -- A note turned internal leaves the participants' view: they refetch and drop it.
+    ELSIF NEW.is_internal IS TRUE AND OLD.is_internal IS NOT TRUE THEN
+      -- A message turned into a staff note leaves the participants' view: a server-only delete
+      -- (apps ignore an update they cannot read; only a delete removes a row).
+      PERFORM public.chat_broadcast_send('conv:' || NEW.conversation_id::text, 'message_deleted',
+        jsonb_build_object('message_id', NEW.id, 'conversation_id', NEW.conversation_id, 'op', 'deleted', 'created_at', NEW.created_at));
+    ELSIF NEW.is_internal IS NOT TRUE THEN
       PERFORM public.chat_broadcast_send('conv:' || NEW.conversation_id::text, 'message_updated',
         jsonb_build_object('message_id', NEW.id, 'conversation_id', NEW.conversation_id, 'op', 'updated', 'created_at', NEW.created_at));
     END IF;
@@ -437,9 +479,17 @@ CREATE TRIGGER chat_broadcast_participants_upd
 
 DROP TRIGGER IF EXISTS chat_broadcast_presence ON public.conversation_presence;
 CREATE TRIGGER chat_broadcast_presence
-  AFTER INSERT OR UPDATE OF is_online ON public.conversation_presence
+  AFTER INSERT ON public.conversation_presence
   FOR EACH ROW
   WHEN (NEW.is_online IS NOT NULL)
+  EXECUTE FUNCTION public.chat_broadcast_presence();
+
+-- A heartbeat re-writes is_online unchanged: only a real flip sends.
+DROP TRIGGER IF EXISTS chat_broadcast_presence_upd ON public.conversation_presence;
+CREATE TRIGGER chat_broadcast_presence_upd
+  AFTER UPDATE OF is_online ON public.conversation_presence
+  FOR EACH ROW
+  WHEN (OLD.is_online IS DISTINCT FROM NEW.is_online)
   EXECUTE FUNCTION public.chat_broadcast_presence();
 
 DROP TRIGGER IF EXISTS chat_broadcast_conversations ON public.conversations;
@@ -457,14 +507,14 @@ VALUES ('realtime_broadcast_chat', true,
         'Issue #4943 B13: chat changes are also broadcast on private conv:<id> and user:<uid> topics and the Explorer and Host apps listen (side by side with postgres_changes). Set false to stop both without an app update.')
 ON CONFLICT (flag_key) DO NOTHING;
 
--- Who may join conv:<id>: a current participant (row in conversation_participants), nobody else.
+-- Who may join conv:<id> or typing:<id>: a current participant (row in conversation_participants).
 CREATE OR REPLACE FUNCTION public.realtime_conv_topic_is_participant(p_topic text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
   SELECT CASE
-    WHEN p_topic ~ '^conv:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+    WHEN p_topic ~ '^(conv|typing):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
       EXISTS (SELECT 1 FROM public.conversation_participants cp
-               WHERE cp.conversation_id = substr(p_topic, 6)::uuid
+               WHERE cp.conversation_id = split_part(p_topic, ':', 2)::uuid
                  AND cp.user_id = (SELECT auth.uid()))
     ELSE false
   END
@@ -490,33 +540,36 @@ BEGIN
           AND public.realtime_conv_topic_is_participant(topic)
         )
     $policy$;
+    -- Realtime checks a write policy once, on a socket's first send, never per event; so clients
+    -- may write only to typing:<id>, a topic whose every event is a hint. conv:<id> has no
+    -- INSERT policy: only the server (the triggers above) writes it.
     EXECUTE 'DROP POLICY IF EXISTS "conv_topic_participant_can_send_typing" ON realtime.messages';
+    EXECUTE 'DROP POLICY IF EXISTS "typing_topic_participant_can_send" ON realtime.messages';
     EXECUTE $policy$
-      CREATE POLICY "conv_topic_participant_can_send_typing"
+      CREATE POLICY "typing_topic_participant_can_send"
         ON realtime.messages
         FOR INSERT
         TO authenticated
         WITH CHECK (
-          (extension = 'presence'
-           OR (extension = 'broadcast'
-               AND (event IS NULL OR event IN ('typing_start', 'typing_stop', 'typing'))))
+          extension IN ('broadcast', 'presence')
+          AND left(topic, 7) = 'typing:'
           AND public.realtime_conv_topic_is_participant(topic)
         )
     $policy$;
     BEGIN
       EXECUTE $comment$
         COMMENT ON POLICY "conv_topic_participant_can_receive" ON realtime.messages IS
-          'Issue #4943 B13: only a current participant of the conversation may receive conv:<id> broadcasts and presence.'
+          'Issue #4943 B13: only a current participant of the conversation may receive conv:<id> (server events) and typing:<id> (typing, presence).'
       $comment$;
       EXECUTE $comment$
-        COMMENT ON POLICY "conv_topic_participant_can_send_typing" ON realtime.messages IS
-          'Issue #4943 B13: a current participant may send only typing events (typing_start, typing_stop, typing) and presence on conv:<id>.'
+        COMMENT ON POLICY "typing_topic_participant_can_send" ON realtime.messages IS
+          'Issue #4943 B13: a current participant may send on typing:<id> only; conv:<id> is written by the server alone.'
       $comment$;
     EXCEPTION WHEN insufficient_privilege THEN
-      RAISE NOTICE 'Skipping COMMENT ON POLICY for the conv topic: % (%)', SQLERRM, SQLSTATE;
+      RAISE NOTICE 'Skipping COMMENT ON POLICY for the chat topics: % (%)', SQLERRM, SQLSTATE;
     END;
   ELSE
-    RAISE NOTICE 'Skipping the conv-topic realtime.messages policies: realtime.messages is not present (CI/baseline env)';
+    RAISE NOTICE 'Skipping the chat-topic realtime.messages policies: realtime.messages is not present (CI/baseline env)';
   END IF;
   IF to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL
      AND md5(pg_get_functiondef(to_regprocedure('realtime.send(jsonb,text,text,boolean)'))) <> 'f8a348d03258ab91cfe163840e9f3d2f' THEN

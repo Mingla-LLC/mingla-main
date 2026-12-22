@@ -5,10 +5,14 @@
 //   message_created | message_updated | message_deleted  {message_id, conversation_id, op, created_at}
 //   reaction_changed  {reaction_id, message_id, conversation_id, op}
 //   participant_changed | read_changed | presence_changed  {conversation_id, op}
-// and participants may send typing_start / typing_stop on it. Only current participants may join
-// (realtime.messages policy conv_topic_participant_can_receive).
+// Only the server writes conv:<id> (no client INSERT policy: Realtime checks a write once per socket,
+// never per event, so a writable topic could carry a forged message_created). Typing travels on its
+// own topic, 'typing:<conversation_id>', which participants may write. Only current participants
+// may join either (realtime.messages policy conv_topic_participant_can_receive).
 //
 // This manager:
+//   - joins only a chat the person is a participant of (isParticipant), and stops for good on a
+//     policy denial (or three failed first joins), staying on postgres_changes with no retry loop;
 //   - reads the remote kill switch first (feature_flags.realtime_broadcast_chat; only an explicit
 //     false turns it off) and opens nothing when it is off; re-reads it on every rejoin;
 //   - sends the person's token to Realtime before joining and on every token refresh, then joins
@@ -23,7 +27,9 @@
 //     an updated one to onMessageUpdated (which only patches rows the chat holds, or adds a file the
 //     server just cleared); a message the read no longer returns (deleted, hidden for me, turned
 //     internal) goes to onMessageDeleted. A deleted hint for a row that is still readable is
-//     treated as an update, so a forged or stale event can never remove a visible message;
+//     treated as an update, so a stale event can never remove a visible message; an update for a row
+//     the read does not return is ignored (only a delete removes); a created row OLDER than the
+//     newest message the chat holds is only patched (no preview move, no read receipt);
 //   - records, per created message id, which path delivered it first (broadcast or postgres) and
 //     how much later the other one came, and reports aggregated counts only (no ids, no content).
 //
@@ -31,6 +37,10 @@
 // Pure: no React, no Supabase. Every collaborator is injected so tests can drive it.
 
 export const CHAT_TOPIC_PREFIX = 'conv:';
+export const CHAT_TYPING_TOPIC_PREFIX = 'typing:';
+/** Failed first joins before the manager gives up (a denial gives up at once). */
+export const CHAT_MAX_JOIN_ERRORS = 3;
+const DENIED = /unauthori[sz]ed|permission/i;
 export const CHAT_LIVE_FLAG = 'realtime_broadcast_chat';
 export const CHAT_FETCH_BATCH_MS = 150;
 /** Ids per by-id read (they go in the URL). */
@@ -61,8 +71,12 @@ export interface ChatLiveChannel {
   send: (event: string, payload: Record<string, unknown>) => void;
 }
 
-export interface ChatLiveDeps<M extends { id: string }> {
+export interface ChatLiveDeps<M extends { id: string; created_at?: string | null }> {
   conversationId: string;
+  /** This person has a conversation_participants row (only participants may join). */
+  isParticipant?: () => Promise<boolean>;
+  /** created_at of the newest message the chat holds, if any. */
+  newestCachedAt?: () => string | null;
   /** The remote kill switch. Resolve false only for an explicit OFF. */
   isEnabled: () => Promise<boolean>;
   prepareAuth: () => Promise<void>;
@@ -71,7 +85,13 @@ export interface ChatLiveDeps<M extends { id: string }> {
   openChannel: (
     topic: string,
     onMessage: (event: string, payload: unknown) => void,
-    onStatus: (status: string) => void,
+    onStatus: (status: string, error?: string) => void,
+  ) => ChatLiveChannel;
+  /** typing:<id>, the only chat topic a client writes. Absent: no typing on the private side. */
+  openTypingChannel?: (
+    topic: string,
+    onMessage: (event: string, payload: unknown) => void,
+    onStatus: (status: string, error?: string) => void,
   ) => ChatLiveChannel;
   /** The messages with these ids that this person may read, already shaped like the realtime path. */
   fetchMessagesByIds: (ids: string[]) => Promise<M[]>;
@@ -98,7 +118,17 @@ export interface ChatLive {
   stop: () => void;
   notePostgres: (messageId: string) => void;
   sendTyping: (event: 'typing_start' | 'typing_stop', payload: Record<string, unknown>) => void;
-  state: () => { live: boolean; off: boolean; channelOpen: boolean; joins: number; pending: number; tracked: number; status: string | null };
+  state: () => {
+    live: boolean;
+    off: boolean;
+    denied: boolean;
+    channelOpen: boolean;
+    typingOpen: boolean;
+    joins: number;
+    pending: number;
+    tracked: number;
+    status: string | null;
+  };
 }
 
 type Op = 'created' | 'updated' | 'deleted';
@@ -128,6 +158,7 @@ const emptyCounts = (): Record<string, number> => ({
   postgres_lag_gt_2s: 0,
   joins: 0,
   resyncs: 0,
+  denied: 0,
 });
 
 const lagBucket = (ms: number): string =>
@@ -135,16 +166,23 @@ const lagBucket = (ms: number): string =>
 
 const text = (value: unknown): string | null => (typeof value === 'string' && value.length > 0 ? value : null);
 
-export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>): ChatLive {
+export function createChatLive<M extends { id: string; created_at?: string | null }>(deps: ChatLiveDeps<M>): ChatLive {
   const now = deps.now ?? (() => Date.now());
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const topic = `${CHAT_TOPIC_PREFIX}${deps.conversationId}`;
+  const typingTopic = `${CHAT_TYPING_TOPIC_PREFIX}${deps.conversationId}`;
 
   let live = false;
   let off = false;
   let generation = 0;
   let channel: ChatLiveChannel | null = null;
+  let typingChannel: ChatLiveChannel | null = null;
+  let typingStatus: string | null = null;
+  let typingJoinErrors = 0;
+  let typingJoined = false;
+  let denied = false;
+  let joinErrors = 0;
   let unsubToken: () => void = () => {};
   let joins = 0;
   let lastStatus: string | null = null;
@@ -236,11 +274,13 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
     for (const [id, op] of messages) {
       const row = found.get(id);
       if (row === undefined) {
-        // Not readable (or gone): a created id I may not see is ignored; anything else leaves the chat.
-        if (op !== 'created') deps.onMessageDeleted(id);
-      } else if (op === 'created') {
+        // Not readable: only a (server-sent) delete removes it; a created or updated id I cannot
+        // read changes nothing.
+        if (op === 'deleted') deps.onMessageDeleted(id);
+      } else if (op === 'created' && !olderThanCache(row)) {
         deps.onMessage(row);
       } else {
+        // An old row named as new (stale or replayed) only patches: no preview move, no read receipt.
         deps.onMessageUpdated(row);
       }
     }
@@ -257,6 +297,12 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
     }
   };
 
+  const olderThanCache = (row: M): boolean => {
+    const newest = deps.newestCachedAt?.() ?? null;
+    const at = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
+    return newest !== null && Number.isFinite(at) && at < Date.parse(newest);
+  };
+
   const schedule = (): void => {
     if (batchTimer !== null) return;
     const gen = generation;
@@ -266,10 +312,8 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
   const onMessage = (event: string, raw: unknown): void => {
     if (!live || off) return;
     const payload = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-    if (CHAT_TYPING_EVENTS.includes(event)) {
-      deps.onTyping?.(event, payload);
-      return;
-    }
+    // conv:<id> carries server events only; typing arrives on typing:<id>.
+    if (CHAT_TYPING_EVENTS.includes(event)) return;
     // Server events always name this chat; anything else on the topic is not ours to act on.
     if (payload.conversation_id !== deps.conversationId) return;
     if (CHAT_SIGNAL_EVENTS.includes(event)) {
@@ -297,8 +341,46 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
     }
   };
 
-  const onStatus = (status: string): void => {
+  const onTypingMessage = (event: string, raw: unknown): void => {
+    if (!live || off || !CHAT_TYPING_EVENTS.includes(event)) return;
+    const payload = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    deps.onTyping?.(event, payload);
+  };
+
+  const onTypingStatus = (status: string, error?: string): void => {
     if (!live || off) return;
+    typingStatus = status;
+    if (status === 'SUBSCRIBED') {
+      typingJoined = true;
+      return;
+    }
+    if (status === 'CHANNEL_ERROR' && !typingJoined) {
+      typingJoinErrors += 1;
+      if ((error !== undefined && DENIED.test(error)) || typingJoinErrors >= CHAT_MAX_JOIN_ERRORS) {
+        // Denied: stop typing on this side for good (the public channel still carries it).
+        if (typingChannel !== null) {
+          const c = typingChannel;
+          typingChannel = null;
+          c.close();
+        }
+        typingStatus = 'off';
+      }
+    }
+  };
+
+  const onStatus = (status: string, error?: string): void => {
+    if (!live || off) return;
+    if (status === 'CHANNEL_ERROR' && joins === 0) {
+      // Not joined yet: a policy denial (or three failed first joins) ends the private side for
+      // good; postgres_changes keeps delivering, and nothing retries.
+      joinErrors += 1;
+      if ((error !== undefined && DENIED.test(error)) || joinErrors >= CHAT_MAX_JOIN_ERRORS) {
+        denied = true;
+        counts.denied += 1;
+        turnOff();
+        return;
+      }
+    }
     lastStatus = status;
     if (status === 'SUBSCRIBED') {
       joins += 1;
@@ -331,6 +413,12 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
       channel = null;
       c.close();
     }
+    if (typingChannel !== null) {
+      const c = typingChannel;
+      typingChannel = null;
+      c.close();
+    }
+    typingStatus = null;
   };
 
   const turnOff = (): void => {
@@ -348,6 +436,15 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
       enabled = true;
     }
     if (!live || gen !== generation) return;
+    if (enabled && deps.isParticipant) {
+      // Readers who are not participants (team, staff, admin) never try the private join.
+      try {
+        enabled = (await deps.isParticipant()) === true;
+      } catch {
+        enabled = false;
+      }
+      if (!live || gen !== generation) return;
+    }
     if (!enabled) {
       off = true;
       lastStatus = 'off';
@@ -377,6 +474,13 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
       lastStatus = 'off';
       return;
     }
+    if (deps.openTypingChannel) {
+      try {
+        typingChannel = deps.openTypingChannel(typingTopic, onTypingMessage, onTypingStatus);
+      } catch {
+        typingChannel = null;
+      }
+    }
     armReport();
   };
 
@@ -386,6 +490,10 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
       live = true;
       off = false;
       joins = 0;
+      joinErrors = 0;
+      typingJoinErrors = 0;
+      typingJoined = false;
+      denied = false;
       lastStatus = null;
       generation += 1;
       void open(generation).catch(() => undefined);
@@ -405,9 +513,9 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
       note(messageId, 'postgres');
     },
     sendTyping(event, payload) {
-      if (!live || off || channel === null || lastStatus !== 'SUBSCRIBED') return;
+      if (!live || off || typingChannel === null || typingStatus !== 'SUBSCRIBED') return;
       try {
-        channel.send(event, payload);
+        typingChannel.send(event, payload);
       } catch {
         // Typing is a best-effort hint.
       }
@@ -415,7 +523,9 @@ export function createChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>):
     state: () => ({
       live,
       off,
+      denied,
       channelOpen: channel !== null,
+      typingOpen: typingChannel !== null,
       joins,
       pending: pendingMessages.size + pendingReactions.size,
       tracked: arrivals.size,
@@ -439,7 +549,7 @@ const dispatch = (conversationId: string, event: string, payload: Record<string,
   }
 };
 
-export function startChatLive<M extends { id: string }>(deps: ChatLiveDeps<M>): ChatLive {
+export function startChatLive<M extends { id: string; created_at?: string | null }>(deps: ChatLiveDeps<M>): ChatLive {
   stopChatLive(deps.conversationId);
   const ownTyping = deps.onTyping;
   const ownSignal = deps.onSignal;

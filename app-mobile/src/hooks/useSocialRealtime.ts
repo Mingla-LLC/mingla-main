@@ -45,6 +45,8 @@ export const CHAT_LIFECYCLE_REALTIME_TABLES: readonly string[] = ["conversation_
 export const CHAT_LIST_LIVE_TABLES: readonly string[] = ["conversations"];
 /** Issue #4456: a burst of chat updates refetches the Chats list once. */
 export const CHAT_LIST_LIVE_DEBOUNCE_MS = 750;
+/** #4943 B13: the server's 5 s fan-out window plus a margin; one trailing Chats-list read. */
+export const CHAT_LIST_FANOUT_TRAILING_MS = 6000;
 export function useSocialRealtime(
   userId: string | undefined,
   callbacks?: {
@@ -279,6 +281,7 @@ export function useSocialRealtime(
     // refreshes once, which is this list's catch-up. Kill switch realtime_broadcast_chat.
     let releaseUserTopic: (() => void) | null = null;
     let userTopicJoins = 0;
+    let chatListTrailing: ReturnType<typeof setTimeout> | null = null;
     let disposed = false;
     void readRealtimeFlag(CHAT_LIVE_FLAG).then(
       (on) => {
@@ -286,7 +289,16 @@ export function useSocialRealtime(
         releaseUserTopic = userTopicHub.acquire(
           `user:${userId}`,
           (event) => {
-            if (event === "chat_list_changed") refreshChatListSoon();
+            if (event !== "chat_list_changed") return;
+            refreshChatListSoon();
+            // The server fans out at most once per conversation per 5 s; one more read after
+            // the window picks up any change it held back, so none is lost.
+            if (chatListTrailing === null) {
+              chatListTrailing = setTimeout(() => {
+                chatListTrailing = null;
+                refreshChatListSoon();
+              }, CHAT_LIST_FANOUT_TRAILING_MS);
+            }
           },
           (status) => {
             // The list's own first read covers the first join; a rejoin may follow a gap.
@@ -300,6 +312,7 @@ export function useSocialRealtime(
     return () => {
       disposed = true;
       releaseUserTopic?.();
+      if (chatListTrailing) clearTimeout(chatListTrailing);
       if (chatListTimer) clearTimeout(chatListTimer);
       void supabase.removeChannel(channel);
       void supabase.removeChannel(lifecycleChannel);

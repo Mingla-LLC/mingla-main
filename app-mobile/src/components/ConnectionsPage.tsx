@@ -2748,6 +2748,15 @@ function ConnectionsPageRefactored({
         onPrivateStatus: (status: string) => {
           chatChannelBus.emit({ kind: 'status', source: 'private', conversationId: realtimeKey, status });
         },
+        // #4943 B13: a stale or replayed "created" older than this never moves the preview.
+        newestMessageAt: (conversationId: string) => {
+          let newest: string | null = null;
+          for (const msg of messagesCacheRef.current[conversationId] ?? []) {
+            const at = typeof msg.timestamp === 'string' ? msg.timestamp : null;
+            if (at !== null && (newest === null || Date.parse(at) > Date.parse(newest))) newest = at;
+          }
+          return newest;
+        },
       }
     ));
   };

@@ -6,7 +6,8 @@
  *    supabase.channel() would hand that leaving channel back, so a reopen waits for it.
  *  - userTopicHub: 'user:<uid>' is opened once and shared by notifications, the Chats list and
  *    media views (../utils/userTopicHub.ts).
- *  - openPrivateChatChannel: 'conv:<id>' for one open chat, with typing sends.
+ *  - openPrivateChatChannel: 'conv:<id>' (server events) or 'typing:<id>' (typing sends) of one chat;
+ *    the subscribe error text is passed on so a policy denial stops the manager.
  *  - readRealtimeFlag: the remote kill switches (only an explicit false is OFF), cached 60 s.
  */
 import { supabase } from './supabase';
@@ -38,7 +39,7 @@ supabase.auth.onAuthStateChange((event) => {
 export function openPrivateChatChannel(
   topic: string,
   onMessage: (event: string, payload: unknown) => void,
-  onStatus: (status: string) => void
+  onStatus: (status: string, error?: string) => void
 ): ChatLiveChannel {
   let channel: ReturnType<typeof supabase.channel> | null = null;
   const close = openPrivateChannel(topic, onMessage, onStatus, (c) => {
@@ -56,7 +57,7 @@ export function openPrivateChatChannel(
 function openPrivateChannel(
   topic: string,
   onMessage: (event: string, payload: unknown) => void,
-  onStatus: (status: string) => void,
+  onStatus: (status: string, error?: string) => void,
   onChannel: (channel: ReturnType<typeof supabase.channel> | null) => void
 ): () => void {
   let closed = false;
@@ -68,7 +69,7 @@ function openPrivateChannel(
       .on('broadcast', { event: '*' }, (message: { event?: string; payload?: unknown }) => {
         onMessage(String(message?.event ?? ''), message?.payload);
       })
-      .subscribe((status: string) => onStatus(status));
+      .subscribe((status: string, err?: Error) => onStatus(status, err?.message));
     onChannel(channel);
   };
   if (removal) removal.then(open, open);

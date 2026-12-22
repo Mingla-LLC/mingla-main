@@ -115,8 +115,8 @@ export function useBrandGroupLive(input: {
         return next;
       });
     };
-    // #4943 B13 group 2: the same reactions, read pointers and typing on the private conv:<id>
-    // topic, side by side with the public channel below. A rejoin re-reads both (catch-up).
+    // #4943 B13 group 2: the same reactions and read pointers on the private conv:<id> topic, and
+    // typing on typing:<id>, side by side with the public channel below. A rejoin re-reads both (catch-up).
     const leavePrivate = joinHostRealtime((rt) =>
       rt.joinConversationLive(conversationId, {
         onChange: (kind) => {
@@ -132,6 +132,7 @@ export function useBrandGroupLive(input: {
         onTyping: (event, payload) => {
           if (event === "typing") onTyping(payload as TypingPayload);
         },
+        sendsTyping: true,
         onReady: (handle) => {
           privateRef.current = handle;
         },
@@ -193,7 +194,7 @@ export function useBrandGroupLive(input: {
     // Typing and read announcements are best-effort hints; the durable state
     // (messages, read pointers) is refetched on its own.
     void Promise.resolve(channel.send({ type: "broadcast", event, payload })).catch(() => undefined);
-    // #4943 B13: typing also goes on the private topic (its policy admits only typing events).
+    // #4943 B13: typing also goes on the private typing:<id> topic (the only chat topic clients write).
     if (event === "typing") privateRef.current?.sendTyping(event, payload);
   }, []);
 
