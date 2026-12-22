@@ -714,7 +714,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 B1 follow-up: migration 20290309224943_issue_4943_register_card_links_audit (registry row for #4847 M60 issue_4847_card_links_audit) registered after 20290309214943 in the three full-replay inventories; re-sealed.
 // #4943 step B slice B2: migration 20290310064943_issue_4943_b2_reach_skip_unchanged registered after 20290309224943 in the three full-replay inventories, and its pg17 suite issue_4943_b2_reach_skip_unchanged.implementor plus sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4943 B2 rework: migration renumbered to 20290310064943 (after 20290310034943 and 20290310054969); the tester suite issue_4943_b2_reach_skip_unchanged.tester.adversarial and its sidecar registered beside the implementor suite; re-sealed.
-export const BOOTSTRAP_SHA256 = "15aa6bb0c3a1abbf75b627ba40c4365fc7f22db686fb34ee37c778a1665229d5";
+// #4943 step B slice B6 (shadow): migration 20290314144943_issue_4943_b6_reach_shadow registered after 20290310064943 in the three full-replay inventories (no filtered-lane skip: it needs only the brand reach tables B2 already needs), and its pg17 suite issue_4943_b6_reach_shadow.implementor plus sidecar after the B2 suites in the #1931 and #2117 inventories; re-sealed.
+export const BOOTSTRAP_SHA256 = "dc33aac880092ac056daac72ccf2511efd5f50b3903ec6ab33904570e5c281ec";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -966,7 +966,8 @@ export function phase3dContractDigest(manifest) {
 // #4943 B1 follow-up: 20290309224943 registered after 20290309214943; re-sealed.
 // #4943 step B slice B2: migration 20290310064943_issue_4943_b2_reach_skip_unchanged registered after 20290309224943 in the three full-replay inventories, and its pg17 suite issue_4943_b2_reach_skip_unchanged.implementor plus sidecar in the #1931 and #2117 inventories; re-sealed.
 // #4943 B2 rework: migration renumbered to 20290310064943 (after 20290310034943 and 20290310054969); the tester suite issue_4943_b2_reach_skip_unchanged.tester.adversarial and its sidecar registered beside the implementor suite; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "e5b0df768b579c0213ef75d3aa384501dc3c34683ff734b5c92eb37dcd8e00e3";
+// #4943 step B slice B6 (shadow): migration 20290314144943_issue_4943_b6_reach_shadow registered after 20290310064943 in the three full-replay inventories, and its pg17 suite issue_4943_b6_reach_shadow.implementor plus sidecar after the B2 suites in the #1931 and #2117 inventories; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "ae9ff1b1b2521f68f558c30e78ce43baeaa45912014e6568f4b8661aefe59601";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
