@@ -97,6 +97,8 @@ end;
 $fn$;
 
 -- ════════════════════════════ committed money fixtures (removed at the end) ════════════════════════════
+-- A run that stopped half-way may have left its schema.
+drop schema if exists t_b130 cascade;
 create schema t_b130;
 create table t_b130.ids (k text primary key, id uuid not null);
 insert into t_b130.ids values
@@ -209,12 +211,17 @@ begin
 exception when others then
   return 'err:' || sqlstate || ':' || sqlerrm;
 end $f$;
--- This backend's relation locks (name and mode), for the lock parity check.
+-- This backend's relation locks (table name and mode), for the lock parity check. An index lock
+-- counts as a lock on its table: whether an UPDATE also locks the table's indexes depends on heap
+-- page room (a HOT update or not), not on the broadcast, and it adds no lock on any row.
 create function t_b130.my_locks() returns text[] language sql as $f$
-  select coalesce(array_agg(distinct coalesce(c.relname, l.locktype) || '/' || l.mode order by coalesce(c.relname, l.locktype) || '/' || l.mode), '{}')
-    from pg_locks l left join pg_class c on c.oid = l.relation
+  select coalesce(array_agg(distinct t.relname || '/' || l.mode order by t.relname || '/' || l.mode), '{}')
+    from pg_locks l
+    join pg_class c on c.oid = l.relation
+    left join pg_index i on i.indexrelid = c.oid
+    join pg_class t on t.oid = coalesce(i.indrelid, c.oid)
    where l.pid = pg_backend_pid() and l.locktype = 'relation' and l.granted
-     and coalesce(c.relname, '') not like 'pg\_%' $f$;
+     and t.relname not like 'pg\_%' $f$;
 create function t_b130.sent(p_like text) returns bigint language sql as $f$
   select count(*) from realtime.messages m where m.topic like p_like and m.event in ('order_changed', 'ticket_changed', 'pass_changed') $f$;
 
@@ -285,28 +292,51 @@ select dblink_disconnect('b130lk');
 select dblink_connect('b130lk', :'b130_conn');
 update b130_money set extra = extra || '/' || t_b130.sent('%49430000-0000-4000-b130-%') where step = 'M3';
 
--- M4: relation-lock parity: the same checkout and refund, broadcasts on, then off (both rolled
--- back). The locks are captured into psql variables before each rollback. The chat and
--- notification broadcasts (B13 groups 1 and 2) are quiet in both runs, so only this group's
--- broadcast differs.
+-- M4: relation-lock parity: the same checkout and refund with broadcasts on and off, each rolled
+-- back, the locks captured into psql variables before each rollback. One warm-up run first (a
+-- first call loads catalogs and plans, and on a shared database other first-time reads can show),
+-- then on/off and off/on, so neither mode always runs first. The chat and notification
+-- broadcasts (B13 groups 1 and 2) are quiet in every run, so only this group's broadcast differs.
 begin;
 select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
-select t_b130.checkout(t_b130.id('buyer')) as b130_m4_checkout_on \gset
-select t_b130.refund(t_b130.id('order4')) as b130_m4_refund_on \gset
-select array_to_string(t_b130.my_locks(), ',') as b130_locks_on,
-       t_b130.sent('%49430000-0000-4000-b130-%') as b130_sent_on \gset
+
+select t_b130.checkout(t_b130.id('buyer')) as b130_c_warm \gset
+select t_b130.refund(t_b130.id('order4')) as b130_r_warm \gset
+select array_to_string(t_b130.my_locks(), ',') as b130_l_warm, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_warm \gset
+rollback;
+begin;
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+
+select t_b130.checkout(t_b130.id('buyer')) as b130_c_on1 \gset
+select t_b130.refund(t_b130.id('order4')) as b130_r_on1 \gset
+select array_to_string(t_b130.my_locks(), ',') as b130_l_on1, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_on1 \gset
 rollback;
 begin;
 select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
 select set_config('mingla.orders_broadcast', 'off', true);
-select t_b130.checkout(t_b130.id('buyer')) as b130_m4_checkout_off \gset
-select t_b130.refund(t_b130.id('order4')) as b130_m4_refund_off \gset
-select array_to_string(t_b130.my_locks(), ',') as b130_locks_off,
-       t_b130.sent('%49430000-0000-4000-b130-%') as b130_sent_off \gset
+select t_b130.checkout(t_b130.id('buyer')) as b130_c_off1 \gset
+select t_b130.refund(t_b130.id('order4')) as b130_r_off1 \gset
+select array_to_string(t_b130.my_locks(), ',') as b130_l_off1, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_off1 \gset
+rollback;
+begin;
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+select set_config('mingla.orders_broadcast', 'off', true);
+select t_b130.checkout(t_b130.id('buyer')) as b130_c_off2 \gset
+select t_b130.refund(t_b130.id('order4')) as b130_r_off2 \gset
+select array_to_string(t_b130.my_locks(), ',') as b130_l_off2, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_off2 \gset
+rollback;
+begin;
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+
+select t_b130.checkout(t_b130.id('buyer')) as b130_c_on2 \gset
+select t_b130.refund(t_b130.id('order4')) as b130_r_on2 \gset
+select array_to_string(t_b130.my_locks(), ',') as b130_l_on2, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_on2 \gset
 rollback;
 insert into b130_money (step, a, b, extra) values
-  ('M4on', :'b130_locks_on', :'b130_m4_refund_on', :'b130_sent_on'),
-  ('M4off', :'b130_locks_off', :'b130_m4_refund_off', :'b130_sent_off');
+  ('M4on1', :'b130_l_on1', :'b130_r_on1', :'b130_s_on1'),
+  ('M4off1', :'b130_l_off1', :'b130_r_off1', :'b130_s_off1'),
+  ('M4off2', :'b130_l_off2', :'b130_r_off2', :'b130_s_off2'),
+  ('M4on2', :'b130_l_on2', :'b130_r_on2', :'b130_s_on2');
 
 select dblink_disconnect(c) from unnest(array['b130a', 'b130b', 'b130lk']) c;
 
@@ -317,7 +347,7 @@ select step, left(a, 160) as a, left(b, 160) as b, extra from b130_money order b
 begin;
 
 do $t$
-declare v record; v_on text[]; v_off text[]; v_extra text;
+declare v record; v_on text[]; v_off text[]; v_extra text; v_pair int;
 begin
   -- M1
   select * into v from b130_money where step = 'M1';
@@ -348,18 +378,20 @@ begin
   perform pg_temp.chk('MONEY', 'M3 refund committed although the kill-switch read raised', (v.b like 'ok:%"guc": "off"%' and v.b like '%"status": "refunded"%')::text, 'true');
   perform pg_temp.chk('MONEY', 'M3 refund under 1 s', ((substring(v.b from '"ms": ([0-9]+)'))::int < 1000)::text, 'true');
   perform pg_temp.chk('MONEY', 'M3 nothing was broadcast', split_part(v.extra, '/', 2), '0');
-  -- M4
-  select string_to_array(a, ',') into v_on from b130_money where step = 'M4on';
-  select string_to_array(a, ',') into v_off from b130_money where step = 'M4off';
-  perform pg_temp.chk('MONEY', 'M4 the checkout and refund ran in both modes',
-    ((select b from b130_money where step = 'M4on') like '%refunded%' and (select b from b130_money where step = 'M4off') like '%refunded%')::text, 'true');
-  perform pg_temp.chk('MONEY', 'M4 broadcasts on sent, off sent nothing',
-    ((select extra from b130_money where step = 'M4on')::int > 0)::text || '/' || (select extra from b130_money where step = 'M4off'), 'true/0');
-  select coalesce(string_agg(x, ',' order by x), '') into v_extra
-    from unnest(v_on) x where x <> all (v_off) and split_part(x, '/', 1) not like 'messages%' and split_part(x, '/', 1) not like 'feature\_flags%';
-  perform pg_temp.chk('MONEY', 'M4 broadcasts take no relation lock the money path did not already hold (beyond realtime.messages, feature_flags)', v_extra, '');
-  perform pg_temp.chk('MONEY', 'M4 and they do take the realtime.messages lock (the comparison is real)',
-    (exists (select 1 from unnest(v_on) x where x like 'messages/RowExclusiveLock') and not exists (select 1 from unnest(v_off) x where x = 'messages/RowExclusiveLock'))::text, 'true');
+  -- M4 (on/off, then off/on, after a warm-up)
+  for v_pair in 1..2 loop
+    select string_to_array(a, ',') into v_on from b130_money where step = 'M4on' || v_pair;
+    select string_to_array(a, ',') into v_off from b130_money where step = 'M4off' || v_pair;
+    perform pg_temp.chk('MONEY', 'M4.' || v_pair || ' the checkout and refund ran in both modes',
+      ((select b from b130_money where step = 'M4on' || v_pair) like '%refunded%' and (select b from b130_money where step = 'M4off' || v_pair) like '%refunded%')::text, 'true');
+    perform pg_temp.chk('MONEY', 'M4.' || v_pair || ' broadcasts on sent, off sent nothing',
+      ((select extra from b130_money where step = 'M4on' || v_pair)::int > 0)::text || '/' || (select extra from b130_money where step = 'M4off' || v_pair), 'true/0');
+    select coalesce(string_agg(x, ',' order by x), '') into v_extra
+      from unnest(v_on) x where x <> all (v_off) and split_part(x, '/', 1) not like 'messages%' and split_part(x, '/', 1) not like 'feature\_flags%';
+    perform pg_temp.chk('MONEY', 'M4.' || v_pair || ' broadcasts take no relation lock the money path did not already hold (beyond realtime.messages, feature_flags)', v_extra, '');
+    perform pg_temp.chk('MONEY', 'M4.' || v_pair || ' and they do take the realtime.messages lock (the comparison is real)',
+      (exists (select 1 from unnest(v_on) x where x like 'messages/RowExclusiveLock') and not exists (select 1 from unnest(v_off) x where x = 'messages/RowExclusiveLock'))::text, 'true');
+  end loop;
 end;
 $t$;
 
