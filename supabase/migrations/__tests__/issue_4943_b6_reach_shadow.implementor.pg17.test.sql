@@ -18,15 +18,27 @@
 --       the rest, and flushes this run's tally
 --   T6  locking: only service_role reads; nobody but the owner writes; the
 --       flush runs for nobody; anon and authenticated cannot run the report
---   T7  report: safe_to_switch false with no data, true with 14 clean days
---       (positive control), false with one changed digest (counted or named),
---       false with under 14 days; days outside 1..14 rejected
+--   T7  report: safe_to_switch false with no data, true with 14 clean days,
+--       weekends and a Blast (positive control); false with one changed digest
+--       (counted or named), one failed write, one flush fault, no Blast, a
+--       missing Saturday, or under 14 days; days outside 1..14 rejected
 --   T8  the deployed bodies minus the marked B6 blocks are byte-identical to
 --       production (refresh e598faf3..., batch 5dde53c4...), and the 5-minute
 --       expiry is still there
 --   T9  a dropped named-row table, a revoked insert, a broken tally and a
 --       dropped daily table each leave the refresh (and the batch) succeeding
---       with its normal result
+--       with its normal result; the failed flush leaves a fault row
+--   T10 tester case: a follower added with its trigger disabled while the
+--       named-row table rejects every row (CHECK(false)) still counts the
+--       changed digest and the failed write, and safe_to_switch is false even
+--       with 14 clean days before it
+--   T11 a tally table forged by service_role is refused: its rows are not
+--       counted and the flush is recorded as a fault; service_role cannot write
+--       into the refresh's own tally
+--   T12 (separate transactions, two sessions via dblink) an ACCESS EXCLUSIVE
+--       lock held on brand_reach_shadow, then on brand_reach_shadow_daily,
+--       delays the batch by under 1 s, the refresh still writes its result,
+--       and the blocked write is counted
 -- Each refresh is its own top-level statement so statement_timestamp() moves.
 -- MINGLA-INVARIANT: I-4943-B6-1 | issue #4943 | every TTL-only brand reach refresh (scope 'ready', no queued dirty mark) is counted in brand_reach_shadow_daily (via the batch flush) and, when its resolved circle differs from the stored one, named in brand_reach_shadow; dirty, failed and disabled refreshes count nothing; a failing shadow write never fails a refresh or the batch; the refresh result is the same with or without the shadow; both shadow tables are readable only by service_role and written only by the owner.
 BEGIN;
@@ -34,6 +46,7 @@ SET LOCAL client_min_messages=warning;
 DELETE FROM public.brand_reach_refresh_state s WHERE NOT EXISTS(SELECT 1 FROM public.brands b WHERE b.id=s.brand_id);
 DELETE FROM public.brand_reach_shadow;
 DELETE FROM public.brand_reach_shadow_daily;
+DELETE FROM public.brand_reach_shadow_faults;
 INSERT INTO auth.users(id) VALUES ('49430b60-0000-4000-8000-000000000001'),('49430b60-0000-4000-8000-a00000000001'),('49430b60-0000-4000-8000-a00000000002'),('49430b60-0000-4000-8000-a00000000003'),('49430b60-0000-4000-8000-a00000000004'),('49430b60-0000-4000-8000-a00000000005'),('49430b60-0000-4000-8000-b00000000001'),('49430b60-0000-4000-8000-b00000000002'),('49430b60-0000-4000-8000-b00000000003'),('49430b60-0000-4000-8000-b00000000004'),('49430b60-0000-4000-8000-b00000000005');
 INSERT INTO public.creator_accounts(id,email) VALUES('49430b60-0000-4000-8000-000000000001','owner-4943-b6@example.test');
 INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,updated_at) VALUES
@@ -104,6 +117,7 @@ DECLARE v bigint[];
 BEGIN
   v:=ARRAY[pg_temp.t_b6_n('follower'),pg_temp.t_b6_n('extended'),pg_temp.t_b6_n('follower',true),pg_temp.t_b6_n('extended',true)];
   IF v<>ARRAY[f,e,fc,ec] THEN RAISE EXCEPTION '% FAIL: totals % (want %)',p_label,v,ARRAY[f,e,fc,ec]; END IF;
+  IF COALESCE((SELECT sum(failed_writes) FROM public.brand_reach_shadow_daily),0)<>0 OR EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults) THEN RAISE EXCEPTION '% FAIL: a shadow write failed',p_label; END IF;
 END;
 $x$;
 
@@ -365,6 +379,7 @@ ROLLBACK TO SAVEPOINT t4_base;
 
 -- T5: prune and flush. Marker rows on days and a brand id no fixture uses.
 DELETE FROM public.brand_reach_shadow_daily;
+DELETE FROM public.brand_reach_shadow_faults;
 INSERT INTO public.brand_reach_shadow_daily(day,scope,ttl_only_refreshes,changed_digests,first_at,last_at)
 SELECT d,'follower',10,0,statement_timestamp()-interval '30 days',statement_timestamp()-interval '30 days'
   FROM unnest(ARRAY[(statement_timestamp() AT TIME ZONE 'UTC')::date-20,(statement_timestamp() AT TIME ZONE 'UTC')::date-15,(statement_timestamp() AT TIME ZONE 'UTC')::date-14,(statement_timestamp() AT TIME ZONE 'UTC')::date-3]) d;
@@ -374,9 +389,8 @@ INSERT INTO public.brand_reach_shadow(brand_id,scope,at,digest_changed) VALUES
  ('49430b60-2000-4000-8000-000000000005','follower',statement_timestamp()-interval '13 days 23 hours',true),
  ('49430b60-2000-4000-8000-000000000005','extended',statement_timestamp()-interval '1 hour',true);
 SELECT pg_temp.t_b6_age('49430b60-1000-4000-8000-00000000000a');
--- A pending tally row the batch must flush.
-CREATE TEMP TABLE IF NOT EXISTS issue_4943_b6_shadow_tally(scope text,day date,changed boolean,at timestamptz) ON COMMIT DROP;
-INSERT INTO pg_temp.issue_4943_b6_shadow_tally VALUES('extended',(statement_timestamp() AT TIME ZONE 'UTC')::date,false,statement_timestamp());
+-- A pending tally row (a TTL-only refresh outside the batch) the batch must flush.
+SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000a','extended');
 SELECT public.issue_1777_refresh_brand_reach_batch(1);
 DO $t5$
 DECLARE v_left interval[]; v_days integer[]; v_today date:=(statement_timestamp() AT TIME ZONE 'UTC')::date;
@@ -387,6 +401,7 @@ BEGIN
   IF v_days<>ARRAY[14,3] THEN RAISE EXCEPTION 'T5 FAIL: daily rows left %',v_days; END IF;
   IF COALESCE((SELECT ttl_only_refreshes FROM public.brand_reach_shadow_daily WHERE day=v_today AND scope='extended'),0)<1 THEN RAISE EXCEPTION 'T5 FAIL: the batch did not flush the tally'; END IF;
   IF EXISTS(SELECT 1 FROM pg_temp.issue_4943_b6_shadow_tally) THEN RAISE EXCEPTION 'T5 FAIL: tally not emptied by the flush'; END IF;
+  IF EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults) OR (SELECT sum(failed_writes) FROM public.brand_reach_shadow_daily)<>0 THEN RAISE EXCEPTION 'T5 FAIL: a clean batch recorded a failure'; END IF;
   RAISE NOTICE 'PASS T5';
 END;
 $t5$;
@@ -395,7 +410,7 @@ $t5$;
 DO $t6$
 DECLARE v_role text; v_priv text; v_tbl text;
 BEGIN
-  FOREACH v_tbl IN ARRAY ARRAY['public.brand_reach_shadow','public.brand_reach_shadow_daily'] LOOP
+  FOREACH v_tbl IN ARRAY ARRAY['public.brand_reach_shadow','public.brand_reach_shadow_daily','public.brand_reach_shadow_faults'] LOOP
     FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role','public'] LOOP
       FOREACH v_priv IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] LOOP
         IF has_table_privilege(v_role,v_tbl,v_priv) THEN RAISE EXCEPTION 'T6 FAIL: % has % on %',v_role,v_priv,v_tbl; END IF;
@@ -406,10 +421,11 @@ BEGIN
     IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid=v_tbl::regclass) THEN RAISE EXCEPTION 'T6 FAIL: RLS off on %',v_tbl; END IF;
     IF (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=v_tbl::regclass)<>'postgres' THEN RAISE EXCEPTION 'T6 FAIL: owner of %',v_tbl; END IF;
   END LOOP;
-  IF EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename IN ('brand_reach_shadow','brand_reach_shadow_daily')) THEN RAISE EXCEPTION 'T6 FAIL: a policy exists'; END IF;
+  IF EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename IN ('brand_reach_shadow','brand_reach_shadow_daily','brand_reach_shadow_faults')) THEN RAISE EXCEPTION 'T6 FAIL: a policy exists'; END IF;
   IF has_function_privilege('anon','public.issue_4943_b6_reach_shadow_report(integer)','EXECUTE') OR has_function_privilege('authenticated','public.issue_4943_b6_reach_shadow_report(integer)','EXECUTE') OR has_function_privilege('public','public.issue_4943_b6_reach_shadow_report(integer)','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: client roles can run the report'; END IF;
   FOREACH v_role IN ARRAY ARRAY['anon','authenticated','service_role','public'] LOOP
     IF has_function_privilege(v_role,'public.issue_4943_b6_reach_shadow_flush()','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: % can run the flush',v_role; END IF;
+    IF has_function_privilege(v_role,'public.issue_4943_b6_reach_shadow_note_failure(text,text,text)','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: % can run note_failure',v_role; END IF;
   END LOOP;
   IF has_function_privilege('anon','public.issue_1777_refresh_brand_reach(uuid,text)','EXECUTE') OR has_function_privilege('authenticated','public.issue_1777_refresh_brand_reach_batch(integer)','EXECUTE') THEN RAISE EXCEPTION 'T6 FAIL: refresh grants leaked'; END IF;
   SET LOCAL ROLE service_role;
@@ -458,13 +474,16 @@ $t6$;
 -- T7: report verdicts.
 DELETE FROM public.brand_reach_shadow;
 DELETE FROM public.brand_reach_shadow_daily;
+DELETE FROM public.brand_reach_shadow_faults;
 TRUNCATE pg_temp.issue_4943_b6_shadow_tally;
+DELETE FROM public.marketing_campaigns WHERE status='sent';
+UPDATE public.marketing_send_groups SET started_at=NULL WHERE started_at IS NOT NULL;
 DO $t7a$
 DECLARE v record; n integer:=0;
 BEGIN
   FOR v IN SELECT * FROM public.issue_4943_b6_reach_shadow_report(14) LOOP
     n:=n+1;
-    IF v.safe_to_switch OR v.ttl_only_refreshes<>0 OR v.changed_digests<>0 OR v.first_at IS NOT NULL THEN RAISE EXCEPTION 'T7a FAIL: no data gave %',row_to_json(v); END IF;
+    IF v.safe_to_switch OR v.ttl_only_refreshes<>0 OR v.changed_digests<>0 OR v.failed_writes<>0 OR v.blasts_in_window<>0 OR v.first_at IS NOT NULL THEN RAISE EXCEPTION 'T7a FAIL: no data gave %',row_to_json(v); END IF;
   END LOOP;
   IF n<>2 THEN RAISE EXCEPTION 'T7a FAIL: % scope rows (want 2)',n; END IF;
   RAISE NOTICE 'PASS T7a';
@@ -476,11 +495,16 @@ SELECT d::date,sc,100,0,d+interval '1 hour',d+interval '23 hours'
   FROM generate_series(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp,((statement_timestamp() AT TIME ZONE 'UTC')::date)::timestamp,interval '1 day') g(dd)
   CROSS JOIN LATERAL (SELECT g.dd AT TIME ZONE 'UTC' AS d) x
   CROSS JOIN (VALUES('follower'),('extended')) s(sc);
+-- One Blast sent yesterday.
+INSERT INTO public.marketing_audiences(id,account_id,brand_id,name,query_definition)
+VALUES('49430b60-3000-4000-8000-000000000002','49430b60-0000-4000-8000-000000000001','49430b60-1000-4000-8000-00000000000a','B6 audience','{"kind":"manual_group"}'::jsonb);
+INSERT INTO public.marketing_campaigns(id,account_id,brand_id,audience_id,name,channel,channel_payload,status,sent_at)
+VALUES('49430b60-3000-4000-8000-000000000001','49430b60-0000-4000-8000-000000000001','49430b60-1000-4000-8000-00000000000a','49430b60-3000-4000-8000-000000000002','B6 blast','push','{"kind":"push","body":"hi"}'::jsonb,'sent',statement_timestamp()-interval '1 day');
 DO $t7b$
 DECLARE v record;
 BEGIN
   FOR v IN SELECT * FROM public.issue_4943_b6_reach_shadow_report(14) LOOP
-    IF NOT v.safe_to_switch OR v.ttl_only_refreshes<>1400 OR v.changed_digests<>0
+    IF NOT v.safe_to_switch OR v.ttl_only_refreshes<>1400 OR v.changed_digests<>0 OR v.failed_writes<>0 OR v.blasts_in_window<>1
        OR v.first_at IS DISTINCT FROM (SELECT min(x.first_at) FROM public.brand_reach_shadow_daily x WHERE x.scope=v.scope AND x.day>(statement_timestamp() AT TIME ZONE 'UTC')::date-14) THEN
       RAISE EXCEPTION 'T7b FAIL (positive control): %',row_to_json(v);
     END IF;
@@ -510,6 +534,30 @@ BEGIN
 END;
 $t7c2$;
 DELETE FROM public.brand_reach_shadow;
+-- One failed write, one flush fault, no Blast, a missing Saturday: each alone is not safe.
+CREATE FUNCTION pg_temp.t_b6_safe() RETURNS boolean[] LANGUAGE sql AS $s$
+  SELECT ARRAY(SELECT safe_to_switch FROM public.issue_4943_b6_reach_shadow_report(14) ORDER BY scope DESC);
+$s$;
+DO $t7e$
+BEGIN
+  IF pg_temp.t_b6_safe()<>ARRAY[true,true] THEN RAISE EXCEPTION 'T7e setup: not back to safe %',pg_temp.t_b6_safe(); END IF;
+  UPDATE public.brand_reach_shadow_daily SET failed_writes=1 WHERE scope='extended' AND day=(statement_timestamp() AT TIME ZONE 'UTC')::date-5;
+  IF pg_temp.t_b6_safe()<>ARRAY[true,false] THEN RAISE EXCEPTION 'T7e FAIL: one failed write gave %',pg_temp.t_b6_safe(); END IF;
+  IF (SELECT failed_writes FROM public.issue_4943_b6_reach_shadow_report(14) WHERE scope='extended')<>1 THEN RAISE EXCEPTION 'T7e FAIL: failed_writes not reported'; END IF;
+  UPDATE public.brand_reach_shadow_daily SET failed_writes=0;
+  INSERT INTO public.brand_reach_shadow_faults(at,stage,sql_state) VALUES(statement_timestamp()-interval '3 days','flush','55P03');
+  IF pg_temp.t_b6_safe()<>ARRAY[false,false] THEN RAISE EXCEPTION 'T7e FAIL: a flush fault gave %',pg_temp.t_b6_safe(); END IF;
+  DELETE FROM public.brand_reach_shadow_faults;
+  UPDATE public.marketing_campaigns SET status='failed',sent_at=NULL WHERE id='49430b60-3000-4000-8000-000000000001';
+  IF pg_temp.t_b6_safe()<>ARRAY[false,false] THEN RAISE EXCEPTION 'T7e FAIL: no Blast gave %',pg_temp.t_b6_safe(); END IF;
+  UPDATE public.marketing_campaigns SET status='sent',sent_at=statement_timestamp()-interval '1 day' WHERE id='49430b60-3000-4000-8000-000000000001';
+  UPDATE public.brand_reach_shadow_daily SET ttl_only_refreshes=0 WHERE scope='follower' AND day=(SELECT max(day) FROM public.brand_reach_shadow_daily WHERE extract(isodow FROM day)=6 AND day<(statement_timestamp() AT TIME ZONE 'UTC')::date);
+  IF pg_temp.t_b6_safe()<>ARRAY[false,true] THEN RAISE EXCEPTION 'T7e FAIL: a missing Saturday gave %',pg_temp.t_b6_safe(); END IF;
+  UPDATE public.brand_reach_shadow_daily SET ttl_only_refreshes=100;
+  IF pg_temp.t_b6_safe()<>ARRAY[true,true] THEN RAISE EXCEPTION 'T7e FAIL: not safe again %',pg_temp.t_b6_safe(); END IF;
+  RAISE NOTICE 'PASS T7e';
+END;
+$t7e$;
 DELETE FROM public.brand_reach_shadow_daily WHERE day<(statement_timestamp() AT TIME ZONE 'UTC')::date-13;
 DO $t7d$
 DECLARE v record;
@@ -583,20 +631,169 @@ SELECT CASE WHEN followers_refreshed_at>statement_timestamp()-interval '10 secon
 DROP TABLE public.brand_reach_shadow_daily;
 SELECT pg_temp.t_b6_age('49430b60-1000-4000-8000-00000000000a');
 SELECT public.issue_1777_refresh_brand_reach_batch(2) AS t9d_done \gset
+SELECT (SELECT count(*) FROM public.brand_reach_shadow_faults WHERE stage='flush') AS t9d_faults \gset
 SELECT followers_status AS t9d_s,COALESCE(followers_member_count,-1) AS t9d_n,:t9d_done AS t9d_e FROM public.brand_reach_refresh_state WHERE brand_id='49430b60-1000-4000-8000-00000000000a'\gset
 ROLLBACK TO SAVEPOINT t9c;
-INSERT INTO t_b6_t9 VALUES('t9a',:'t9a_s',:t9a_n,:t9a_e),('t9b',:'t9b_s',:t9b_n,:t9b_e),('t9c',:'t9c_s',:t9c_n,:t9c_e),('t9d',:'t9d_s',:t9d_n,:t9d_e);
+INSERT INTO t_b6_t9 VALUES('t9a',:'t9a_s',:t9a_n,:t9a_e),('t9b',:'t9b_s',:t9b_n,:t9b_e),('t9c',:'t9c_s',:t9c_n,:t9c_e),('t9d',:'t9d_s',:t9d_n,:t9d_e),('t9d_faults','ready',:t9d_faults,1);
 DO $t9$
 DECLARE v record;
 BEGIN
-  IF (SELECT count(*) FROM t_b6_t9)<>4 THEN RAISE EXCEPTION 'T9 FAIL: only % of 4 cases recorded a refreshed state (%)',(SELECT count(*) FROM t_b6_t9),(SELECT array_agg(label) FROM t_b6_t9); END IF;
+  IF (SELECT count(*) FROM t_b6_t9)<>5 THEN RAISE EXCEPTION 'T9 FAIL: only % of 5 cases recorded a refreshed state (%)',(SELECT count(*) FROM t_b6_t9),(SELECT array_agg(label) FROM t_b6_t9); END IF;
   FOR v IN SELECT * FROM t_b6_t9 WHERE label IN ('t9a','t9b','t9c') LOOP
     IF v.status<>'ready' OR v.member_count<>v.expected THEN RAISE EXCEPTION 'T9 FAIL (%): refresh result %',v.label,row_to_json(v); END IF;
   END LOOP;
   IF (SELECT member_count FROM t_b6_t9 WHERE label='t9a')<>2 OR (SELECT member_count FROM t_b6_t9 WHERE label='t9b')<>2 THEN RAISE EXCEPTION 'T9a FAIL: the changed circle was not written'; END IF;
   IF (SELECT expected FROM t_b6_t9 WHERE label='t9d')<1 OR (SELECT status FROM t_b6_t9 WHERE label='t9d')<>'ready' THEN RAISE EXCEPTION 'T9d FAIL: the batch refreshed nothing %',(SELECT row_to_json(t) FROM t_b6_t9 t WHERE label='t9d'); END IF;
+  IF (SELECT member_count FROM t_b6_t9 WHERE label='t9d_faults')<1 THEN RAISE EXCEPTION 'T9d FAIL: the failed flush left no fault row'; END IF;
   RAISE NOTICE 'PASS T9';
 END;
 $t9$;
 
+-- T10: tester case. Brand A ready; a follower added with its trigger disabled
+-- while brand_reach_shadow rejects every row.
+SAVEPOINT t10;
+DELETE FROM public.brand_reach_shadow_daily;
+DELETE FROM public.brand_reach_shadow_faults;
+DELETE FROM public.brand_reach_shadow;
+SELECT pg_temp.t_b6_age('49430b60-1000-4000-8000-00000000000a');
+ALTER TABLE public.brand_follows DISABLE TRIGGER issue_1777_brand_follows_source;
+INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b60-0000-4000-8000-a00000000004','49430b60-1000-4000-8000-00000000000a');
+ALTER TABLE public.brand_follows ENABLE TRIGGER issue_1777_brand_follows_source;
+ALTER TABLE public.brand_reach_shadow ADD CONSTRAINT t_b6_full CHECK (false) NOT VALID;
+SELECT public.issue_1777_refresh_brand_reach_batch(80);
+INSERT INTO public.brand_reach_shadow_daily(day,scope,ttl_only_refreshes,changed_digests,failed_writes,first_at,last_at)
+SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date-d,sc,1000,0,0,statement_timestamp()-d*interval '1 day',statement_timestamp()-d*interval '1 day'
+  FROM generate_series(1,14) d CROSS JOIN (VALUES('follower'),('extended')) s(sc);
+DO $t10$
+DECLARE v record;
+BEGIN
+  SELECT * INTO v FROM public.brand_reach_shadow_daily WHERE scope='follower' AND day=(statement_timestamp() AT TIME ZONE 'UTC')::date;
+  IF v.changed_digests IS NULL OR v.changed_digests<1 OR v.failed_writes<1 THEN RAISE EXCEPTION 'T10 FAIL: today follower row %',row_to_json(v); END IF;
+  IF (SELECT followers_member_count FROM public.brand_reach_refresh_state WHERE brand_id='49430b60-1000-4000-8000-00000000000a')<>(SELECT count(*) FROM public.issue_1777_resolve_brand_circle_members('49430b60-1000-4000-8000-00000000000a','follower',NULL)) THEN RAISE EXCEPTION 'T10 FAIL: refresh result not written'; END IF;
+  IF (SELECT safe_to_switch FROM public.issue_4943_b6_reach_shadow_report(14) WHERE scope='follower') THEN RAISE EXCEPTION 'T10 FAIL: safe_to_switch is true after a lost named row'; END IF;
+  RAISE NOTICE 'PASS T10';
+END;
+$t10$;
+ROLLBACK TO SAVEPOINT t10;
+
+-- T11: forged tally.
+SAVEPOINT t11;
+DELETE FROM public.brand_reach_shadow_daily;
+DELETE FROM public.brand_reach_shadow_faults;
+SELECT pg_temp.t_b6_age('49430b60-1000-4000-8000-00000000000a');
+SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000a','extended');
+DO $t11a$
+BEGIN
+  IF (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=to_regclass('pg_temp.issue_4943_b6_shadow_tally'))<>'postgres' THEN RAISE EXCEPTION 'T11 setup: tally not owned by postgres'; END IF;
+  SET LOCAL ROLE service_role;
+  BEGIN
+    INSERT INTO pg_temp.issue_4943_b6_shadow_tally VALUES('follower',current_date,false,now());
+    RAISE EXCEPTION 'T11 FAIL: service_role wrote into the tally';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  RESET ROLE;
+  RAISE NOTICE 'PASS T11a';
+END;
+$t11a$;
+DROP TABLE pg_temp.issue_4943_b6_shadow_tally;
+SET LOCAL ROLE service_role;
+CREATE TEMP TABLE issue_4943_b6_shadow_tally(scope text,day date,changed boolean,at timestamptz) ON COMMIT DROP;
+INSERT INTO pg_temp.issue_4943_b6_shadow_tally SELECT 'follower',(statement_timestamp() AT TIME ZONE 'UTC')::date,false,statement_timestamp() FROM generate_series(1,5000);
+RESET ROLE;
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+DO $t11b$
+BEGIN
+  IF COALESCE((SELECT sum(ttl_only_refreshes) FROM public.brand_reach_shadow_daily),0)>=5000 THEN RAISE EXCEPTION 'T11 FAIL: forged rows were counted'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults WHERE stage='flush' AND sql_state='42501') THEN RAISE EXCEPTION 'T11 FAIL: the refused flush left no fault'; END IF;
+  IF (SELECT bool_or(safe_to_switch) FROM public.issue_4943_b6_reach_shadow_report(14)) THEN RAISE EXCEPTION 'T11 FAIL: safe with a fault'; END IF;
+  RAISE NOTICE 'PASS T11b';
+END;
+$t11b$;
+ROLLBACK TO SAVEPOINT t11;
+
+ROLLBACK;
+
+-- T12: lock timeouts, two sessions. Each round is its own transaction so the
+-- locker takes ACCESS EXCLUSIVE before this session touches the table.
+CREATE EXTENSION IF NOT EXISTS dblink;
+SELECT n.nspname AS b6_dblink_schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='dblink' \gset
+SET search_path = public, extensions, :"b6_dblink_schema";
+BEGIN;
+SET LOCAL client_min_messages=warning;
+SET LOCAL statement_timeout='15s';
+DELETE FROM public.brand_reach_refresh_state s WHERE NOT EXISTS(SELECT 1 FROM public.brands b WHERE b.id=s.brand_id);
+INSERT INTO auth.users(id) VALUES('49430b60-0000-4000-8000-c00000000001'),('49430b60-0000-4000-8000-c00000000002'),('49430b60-0000-4000-8000-c00000000003');
+INSERT INTO public.creator_accounts(id,email) VALUES('49430b60-0000-4000-8000-c00000000001','owner-4943-b6c@example.test');
+INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,updated_at) VALUES('49430b60-1000-4000-8000-00000000000c','49430b60-0000-4000-8000-c00000000001','B6 Lock Brand','issue-4943-b6-c','USD',now(),now());
+INSERT INTO public.profiles(id,first_name,last_name,display_name,username,active,has_completed_onboarding,visibility_mode) VALUES
+ ('49430b60-0000-4000-8000-c00000000002','Lock','One','x','b6-c-1',true,true,'friends'),('49430b60-0000-4000-8000-c00000000003','Lock','Two','x','b6-c-2',true,true,'friends');
+INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b60-0000-4000-8000-c00000000002','49430b60-1000-4000-8000-00000000000c');
+UPDATE public.feature_flags SET is_enabled=true WHERE flag_key IN('brand_circle_followers_v1','brand_circle_extended_v1','brand_circle_extended_controls_ios_v1','brand_circle_extended_controls_android_v1');
+SELECT public.issue_4943_drain_brand_reach_queue(5000);
+SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','follower');
+SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','extended');
+UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_refreshed_at-interval '10 minutes',followers_expires_at=followers_expires_at-interval '10 minutes',
+  extended_refreshed_at=extended_refreshed_at-interval '10 minutes',extended_expires_at=extended_expires_at-interval '10 minutes' WHERE brand_id='49430b60-1000-4000-8000-00000000000c';
+ALTER TABLE public.brand_follows DISABLE TRIGGER issue_1777_brand_follows_source;
+INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b60-0000-4000-8000-c00000000003','49430b60-1000-4000-8000-00000000000c');
+ALTER TABLE public.brand_follows ENABLE TRIGGER issue_1777_brand_follows_source;
+DO $lock_named$
+DECLARE v_conn text:=format('dbname=%L user=%L host=127.0.0.1 port=%L',current_database(),current_user,current_setting('port'));
+  v_t0 timestamptz; v_ms numeric; v_done integer;
+BEGIN
+  PERFORM dblink_connect('b6_locker',v_conn);
+  PERFORM dblink_exec('b6_locker','BEGIN');
+  PERFORM dblink_exec('b6_locker','LOCK TABLE public.brand_reach_shadow IN ACCESS EXCLUSIVE MODE');
+  v_t0:=clock_timestamp();
+  v_done:=public.issue_1777_refresh_brand_reach_batch(80);
+  v_ms:=extract(epoch FROM clock_timestamp()-v_t0)*1000;
+  PERFORM dblink_exec('b6_locker','ROLLBACK');
+  PERFORM dblink_disconnect('b6_locker');
+  IF v_ms>=1000 THEN RAISE EXCEPTION 'T12 FAIL (named): the batch took % ms behind the lock',round(v_ms); END IF;
+  IF v_done<1 OR (SELECT followers_status FROM public.brand_reach_refresh_state WHERE brand_id='49430b60-1000-4000-8000-00000000000c')<>'ready'
+     OR (SELECT followers_member_count FROM public.brand_reach_refresh_state WHERE brand_id='49430b60-1000-4000-8000-00000000000c')<>2 THEN RAISE EXCEPTION 'T12 FAIL (named): refresh result not written'; END IF;
+  IF COALESCE((SELECT failed_writes FROM public.brand_reach_shadow_daily WHERE scope='follower' AND day=(statement_timestamp() AT TIME ZONE 'UTC')::date),0)<1
+     OR COALESCE((SELECT changed_digests FROM public.brand_reach_shadow_daily WHERE scope='follower' AND day=(statement_timestamp() AT TIME ZONE 'UTC')::date),0)<1 THEN RAISE EXCEPTION 'T12 FAIL (named): the blocked named row was not counted'; END IF;
+  RAISE WARNING 'PASS T12 named (% ms)',round(v_ms);
+END;
+$lock_named$;
+ROLLBACK;
+BEGIN;
+SET LOCAL client_min_messages=warning;
+SET LOCAL statement_timeout='15s';
+DELETE FROM public.brand_reach_refresh_state s WHERE NOT EXISTS(SELECT 1 FROM public.brands b WHERE b.id=s.brand_id);
+INSERT INTO auth.users(id) VALUES('49430b60-0000-4000-8000-c00000000001'),('49430b60-0000-4000-8000-c00000000002'),('49430b60-0000-4000-8000-c00000000003');
+INSERT INTO public.creator_accounts(id,email) VALUES('49430b60-0000-4000-8000-c00000000001','owner-4943-b6c@example.test');
+INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,updated_at) VALUES('49430b60-1000-4000-8000-00000000000c','49430b60-0000-4000-8000-c00000000001','B6 Lock Brand','issue-4943-b6-c','USD',now(),now());
+INSERT INTO public.profiles(id,first_name,last_name,display_name,username,active,has_completed_onboarding,visibility_mode) VALUES
+ ('49430b60-0000-4000-8000-c00000000002','Lock','One','x','b6-c-1',true,true,'friends'),('49430b60-0000-4000-8000-c00000000003','Lock','Two','x','b6-c-2',true,true,'friends');
+INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b60-0000-4000-8000-c00000000002','49430b60-1000-4000-8000-00000000000c');
+UPDATE public.feature_flags SET is_enabled=true WHERE flag_key IN('brand_circle_followers_v1','brand_circle_extended_v1','brand_circle_extended_controls_ios_v1','brand_circle_extended_controls_android_v1');
+SELECT public.issue_4943_drain_brand_reach_queue(5000);
+SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','follower');
+SELECT public.issue_1777_refresh_brand_reach('49430b60-1000-4000-8000-00000000000c','extended');
+UPDATE public.brand_reach_refresh_state SET followers_refreshed_at=followers_refreshed_at-interval '10 minutes',followers_expires_at=followers_expires_at-interval '10 minutes',
+  extended_refreshed_at=extended_refreshed_at-interval '10 minutes',extended_expires_at=extended_expires_at-interval '10 minutes' WHERE brand_id='49430b60-1000-4000-8000-00000000000c';
+ALTER TABLE public.brand_follows DISABLE TRIGGER issue_1777_brand_follows_source;
+INSERT INTO public.brand_follows(user_id,brand_id) VALUES('49430b60-0000-4000-8000-c00000000003','49430b60-1000-4000-8000-00000000000c');
+ALTER TABLE public.brand_follows ENABLE TRIGGER issue_1777_brand_follows_source;
+DO $lock_daily$
+DECLARE v_conn text:=format('dbname=%L user=%L host=127.0.0.1 port=%L',current_database(),current_user,current_setting('port'));
+  v_t0 timestamptz; v_ms numeric; v_done integer;
+BEGIN
+  PERFORM dblink_connect('b6_locker',v_conn);
+  PERFORM dblink_exec('b6_locker','BEGIN');
+  PERFORM dblink_exec('b6_locker','LOCK TABLE public.brand_reach_shadow_daily IN ACCESS EXCLUSIVE MODE');
+  v_t0:=clock_timestamp();
+  v_done:=public.issue_1777_refresh_brand_reach_batch(80);
+  v_ms:=extract(epoch FROM clock_timestamp()-v_t0)*1000;
+  PERFORM dblink_exec('b6_locker','ROLLBACK');
+  PERFORM dblink_disconnect('b6_locker');
+  IF v_ms>=1000 THEN RAISE EXCEPTION 'T12 FAIL (daily): the batch took % ms behind the lock',round(v_ms); END IF;
+  IF v_done<1 OR (SELECT followers_status FROM public.brand_reach_refresh_state WHERE brand_id='49430b60-1000-4000-8000-00000000000c')<>'ready'
+     OR (SELECT followers_member_count FROM public.brand_reach_refresh_state WHERE brand_id='49430b60-1000-4000-8000-00000000000c')<>2 THEN RAISE EXCEPTION 'T12 FAIL (daily): refresh result not written'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.brand_reach_shadow_faults WHERE stage='flush' AND sql_state='55P03') THEN RAISE EXCEPTION 'T12 FAIL (daily): the blocked flush left no fault'; END IF;
+  RAISE WARNING 'PASS T12 daily (% ms)',round(v_ms);
+END;
+$lock_daily$;
 ROLLBACK;
