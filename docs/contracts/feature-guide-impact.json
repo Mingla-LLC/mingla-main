@@ -8565,6 +8565,22 @@
       "paths": [
         "supabase/migrations/20290314000200_issue_4572_video_cover_preview_still.sql"
       ]
+    },
+    {
+      "capability_key": "events-edit-live",
+      "paths": [
+        "mingla-business/src/components/event/refundAllBlockCopy.ts",
+        "mingla-business/src/components/event/scheduleDateRemoval.ts",
+        "mingla-business/src/services/refundAllPlan.ts",
+        "mingla-business/src/utils/recurrenceRule.ts"
+      ]
+    },
+    {
+      "capability_key": "events-orders-refunds",
+      "paths": [
+        "mingla-business/src/services/refundAllPlan.ts",
+        "mingla-business/src/store/orderStore.ts"
+      ]
     }
   ]
 }
