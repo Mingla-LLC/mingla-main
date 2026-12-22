@@ -109,3 +109,9 @@ SELECT cron.unschedule('issue_3872_discount_maintenance');
 SELECT cron.unschedule('issue_2491_counter_shadow_observer') WHERE (SELECT seeded FROM t4275d_seeded_2491);
 DROP TABLE t4275d_seeded_2491;
 DROP TABLE t4275d_commands;
+
+-- [TEST-MOD-APPROVED #4943] The \ir above puts issue_1221_admin_refund_snapshot_cleanup
+-- back on its 5-minute stagger, but 20290311004943 (B3) later moves it to hourly at
+-- :03 and records that in ops_cron_registry. Re-apply B3 (its job changes are by
+-- name and guarded) so every suite after this one sees the head schedule.
+\ir ../20290311004943_issue_4943_b3_cron_trims.sql
