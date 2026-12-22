@@ -11,7 +11,7 @@
 --
 -- MINGLA-INVARIANT: I-4943-B7A-ONE-MARK-PER-TXN | issue #4943 | every B7a trigger's WHEN tests the transaction-local flag issue_4943.wake_<job> first, so a transaction leaves at most one wake per job however many rows it writes.
 -- MINGLA-INVARIANT: I-4943-B7A-GUARD-FAILS-OPEN | issue #4943 | issue_4943_b7a_wake_guard returns true (the job runs) unless the job's admin_config switch is jsonb true and no committed mark exists; any error returns true.
--- MINGLA-INVARIANT: I-4943-B7A-WAKE-NEVER-FAILS-WRITE | issue #4943 | a B7a mark or kick error is a WARNING; the source insert or update always commits.
+-- MINGLA-INVARIANT: I-4943-B7A-WAKE-NEVER-FAILS-WRITE | issue #4943 | a B7a mark or kick error is a WARNING; the source insert or update always commits, and a locked ops_wake_mark costs it at most 50 ms (lock_timeout).
 -- MINGLA-INVARIANT: I-4943-B7A-ROLLBACK-MD5 | issue #4943 | issue_4943_b7a_rollback_wake_guards restores prior commands only when every prior_command matches the production md5; any mismatch restores nothing.
 -- MINGLA-INVARIANT: I-4943-B7A-SAFE-NEEDS-A-WEEK | issue #4943 | safe_to_enforce is true only with 7 snapshot days, covered >= 90 % of expected, 0 misses and 0 unknown.
 --
@@ -98,6 +98,29 @@ SELECT public.t4943b7a_ok(
   AND (SELECT owner_migration FROM public.ops_cron_registry WHERE jobname = 'refresh_admin_place_pool_mv') = '20290314114943_issue_4943_b7a_wake_ops.sql'
   AND NOT EXISTS (SELECT 1 FROM public.issue_4943_cron_registry_drift() WHERE problem <> 'missing'),
   'W-4 crm_reconcile_live is its exact prior statement plus the guard, same schedule, prior md5 kept, registry owned, no drift');
+
+-- ── A write facing a locked ops_wake_mark does not wait (before this transaction touches it) ──
+-- A second session (dblink) holds SHARE on ops_wake_mark, which blocks inserts but not reads.
+CREATE EXTENSION IF NOT EXISTS dblink;
+SELECT dblink_connect('t4943b7a_locker', 'dbname=' || current_database() || ' user=postgres');
+SELECT dblink_exec('t4943b7a_locker', 'BEGIN');
+SELECT dblink_exec('t4943b7a_locker', 'LOCK TABLE public.ops_wake_mark IN SHARE MODE');
+CREATE TEMP TABLE t4943b7a_lock (started timestamptz, finished timestamptz) ON COMMIT DROP;
+INSERT INTO t4943b7a_lock (started) VALUES (clock_timestamp());
+SELECT public.t4943b7a_next_txn('refresh_admin_place_pool_mv');
+-- Without the trigger's lock_timeout this insert would wait on the other session: fail in 5 s instead of hanging.
+SET LOCAL statement_timeout = '5s';
+INSERT INTO public.place_pool (id, name, lat, lng, city, is_active)
+VALUES ('49430000-0000-4000-b7a3-0000000000aa', 'T4943b7a locked', 6.5, 3.4, 'Lagos', true);
+SET LOCAL statement_timeout = 0;
+UPDATE t4943b7a_lock SET finished = clock_timestamp();
+SELECT dblink_exec('t4943b7a_locker', 'ROLLBACK');
+SELECT dblink_disconnect('t4943b7a_locker');
+SELECT public.t4943b7a_ok(
+  EXISTS (SELECT 1 FROM public.place_pool WHERE id = '49430000-0000-4000-b7a3-0000000000aa')
+  AND (SELECT finished - started FROM t4943b7a_lock) < interval '1 second'
+  AND (SELECT p.proconfig @> ARRAY['lock_timeout=50ms'] FROM pg_proc p WHERE p.oid = 'public.ops_wake_mark_on_change()'::regprocedure),
+  'L-1 with ops_wake_mark locked by another session the place_pool insert lands in under 1 s (mark lock_timeout 50ms, WARNING)');
 
 -- ── Fixtures (triggers and foreign keys off) ────────────────────────────────
 DELETE FROM vault.secrets WHERE name IN ('supabase_url', 'service_role_key');
@@ -215,6 +238,16 @@ SELECT public.t4943b7a_ok(
   'G-8 when the mark cannot be written the host card insert still lands');
 ALTER TABLE public.ops_wake_mark DROP CONSTRAINT t4943b7a_refuse;
 SELECT public.t4943b7a_enforce('crm_reconcile_live', false);
+
+-- Housekeeping prunes marks of a job with no active cron row, and keeps the others.
+SELECT cron.alter_job(j.jobid, active := false) FROM cron.job j WHERE j.jobname = 'refresh_admin_place_pool_mv';
+DELETE FROM public.ops_wake_mark;
+INSERT INTO public.ops_wake_mark (job_key) VALUES ('refresh_admin_place_pool_mv'), ('crm_reconcile_live');
+SELECT public.issue_4943_b7a_wake_housekeeping();
+SELECT public.t4943b7a_ok(
+  public.t4943b7a_marks('refresh_admin_place_pool_mv') = 0 AND public.t4943b7a_marks('crm_reconcile_live') = 1,
+  'HK-1 housekeeping prunes the marks of a job with no active cron row and keeps an active job''s mark');
+DELETE FROM public.ops_wake_mark;
 
 -- ── Family 3: issue_4238_ad_list_audience_removals_hourly (kick) ────────────
 UPDATE public.ops_wake SET kicked_at = NULL WHERE job_key = 'issue_4238_ad_list_audience_removals_hourly';

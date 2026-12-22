@@ -33,6 +33,10 @@
 --    was locked by a concurrent wake) is logged with its reason. The hourly schedule stays as
 --    the backstop and always runs; the shadow report counts the not-kicked wakes.
 --
+-- LOCKS: ops_wake_mark_on_change runs with lock_timeout 50ms, so a source write facing a locked
+-- ops_wake_mark finishes with a WARNING (that mark is lost; the shadow counts it as a miss).
+-- Housekeeping deletes the marks of any job with no active cron row (nothing would consume them).
+--
 -- TRIGGER COST: every trigger is AFTER ... FOR EACH ROW with a WHEN that first checks the
 -- transaction-local flag 'issue_4943.wake_<jobname>' (no function call at all once the job is
 -- marked in this transaction), then cheap column tests on the row. The first qualifying row
@@ -295,6 +299,8 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
+-- A source write never waits behind a lock on ops_wake_mark: after 50 ms the mark is a WARNING.
+SET lock_timeout = '50ms'
 AS $function$
 DECLARE
   i integer;
@@ -680,6 +686,10 @@ BEGIN
   UPDATE public.ops_wake_log l SET settled_at = now()
   WHERE l.kicked AND l.settled_at IS NULL AND l.at < now() - interval '7 hours';
 
+  -- Marks of a job with no active cron row would pile up forever (nothing consumes them).
+  DELETE FROM public.ops_wake_mark m
+  WHERE NOT EXISTS (SELECT 1 FROM cron.job j WHERE j.jobname = m.job_key AND j.active);
+
   DELETE FROM public.ops_wake_log WHERE at < now() - interval '8 days';
   DELETE FROM public.ops_wake_guard_runs WHERE at < now() - interval '8 days';
   DELETE FROM public.ops_wake_shadow_daily WHERE day < v_yesterday - 30;
@@ -719,12 +729,6 @@ BEGIN
   PERFORM pg_catalog.set_config('issue_4943.wake_' || p_job_key, '1', true);
 
   BEGIN
-    PERFORM public.issue_4943_b7a_wake_housekeeping();
-  EXCEPTION WHEN OTHERS THEN
-    RAISE WARNING 'issue_4943 B7a: housekeeping failed: %', SQLERRM;
-  END;
-
-  BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.ops_wake w WHERE w.job_key = p_job_key AND w.mode = 'guard') THEN
       RAISE EXCEPTION 'not a guard job';
     END IF;
@@ -736,6 +740,13 @@ BEGIN
     v_marks := NULL;
     v_wanted := NULL;
     v_reason := 'guard_error';
+  END;
+
+  -- After the marks are read: housekeeping prunes marks of jobs with no active cron row.
+  BEGIN
+    PERFORM public.issue_4943_b7a_wake_housekeeping();
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'issue_4943 B7a: housekeeping failed: %', SQLERRM;
   END;
 
   BEGIN
