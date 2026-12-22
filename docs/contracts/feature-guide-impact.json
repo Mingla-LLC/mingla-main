@@ -8736,6 +8736,12 @@
       "paths": [
         "supabase/migrations/20290315194943_issue_4943_b5_reconcile_bounded_take.sql"
       ]
+    },
+    {
+      "capability_key": "marketing-campaigns",
+      "paths": [
+        "mingla-marketing/lib/linkHost.ts"
+      ]
     }
   ]
 }
