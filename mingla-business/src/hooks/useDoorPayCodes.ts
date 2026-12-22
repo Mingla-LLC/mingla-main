@@ -9,7 +9,7 @@
  * Keys, quote, permission and create are shared with the door sale sheet and
  * stay in useEventDoorSales.ts.
  */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
@@ -26,6 +26,8 @@ import {
   type DoorPayCodeRow,
 } from "../services/doorPayCodeService";
 import { doorPayCodeKeys } from "./useEventDoorSales";
+import { startDoorLive } from "../realtime/doorTopics";
+import type { DoorLive } from "../realtime/doorLive";
 
 /** A late payment on a closed code, and whether its refund has landed. */
 export function useDoorPayLatePayment(codeId: string | null, enabled: boolean) {
@@ -66,6 +68,33 @@ export function useDoorPayCode(codeId: string | null) {
   // key: Supabase realtime silently drops `id=eq.*` bindings on RLS-gated
   // tables (I-PROPOSED-ORCH-0931). The code is known once the first read lands.
   const code = query.data?.code ?? null;
+  const eventId = query.data?.eventId ?? null;
+
+  // #4943 B13 group 4 — the private event:<id>:door broadcast beside postgres_changes (see
+  // ../realtime/doorLive.ts). It carries ids only: a code this app already holds is re-read
+  // through the RLS'd read, an unknown code is ignored, and every (re)join re-reads this one.
+  const doorLiveRef = useRef<DoorLive | null>(null);
+  useEffect(() => {
+    if (codeId === null || codeId.length === 0 || eventId === null || eventId.length === 0) return;
+    const { live, release } = startDoorLive({
+      eventId,
+      kind: "door",
+      onChange: (changedId) => {
+        const key = doorPayCodeKeys.detail(changedId);
+        if (queryClient.getQueryState(key) === undefined) return;
+        void queryClient.invalidateQueries({ queryKey: key, exact: true });
+      },
+      onCatchUp: () => {
+        void queryClient.invalidateQueries({ queryKey: doorPayCodeKeys.detail(codeId), exact: true });
+      },
+    });
+    doorLiveRef.current = live;
+    return (): void => {
+      if (doorLiveRef.current === live) doorLiveRef.current = null;
+      release();
+    };
+  }, [codeId, eventId, queryClient]);
+
   useEffect(() => {
     if (codeId === null || codeId.length === 0 || code === null || code.length === 0) return;
     const channelName = `door-pay-code-${codeId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -84,6 +113,9 @@ export function useDoorPayCode(codeId: string | null) {
           if (cancelled) return;
           const row = payload.new as Parameters<typeof mapDoorPayCodeRow>[0] | null;
           if (row === null || row.id !== codeId) return;
+          // #4943 B13 — a change the broadcast already re-read is not applied twice.
+          const live = doorLiveRef.current;
+          if (live !== null && !live.notePostgres(row.id)) return;
           queryClient.setQueryData<DoorPayCodeRow>(
             doorPayCodeKeys.detail(codeId),
             mapDoorPayCodeRow(row),
