@@ -750,7 +750,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 step B pending-venue repin: migration 20290315184943_issue_4943_venue_dependency_repin (#2099 pin owner; re-pins over the five backup and archive place_pool_id tables 20290311014943 dropped) registered after 20290315174943 in the #1857, #1931 and #2117 inventories, skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays like every earlier repin, the #2099 path scope lists it and 20290311014943; re-sealed.
 // #4943 step B B4 serving guard: 20290311024943 skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays (its precheck needs cron job city_pipeline_tick, which only the #4276 conductor both lanes skip schedules); re-sealed.
 // #4943 step B M1 grants: 20290311014943 skipped by EXACT filename in the #1931 baseline filtered replay (that replay skips both #4435 migrations, so M1 would create create_group_chat and issue_4435_admit_member fresh with anon EXECUTE production never has); re-sealed.
-export const BOOTSTRAP_SHA256 = "d867bdcea170e82d60fd439060caeec80b788948c79eaae09adcdbcc08d6ca1a";
+// #4943 step B B5 bounded take: migration 20290315194943_issue_4943_b5_reconcile_bounded_take (CREATE OR REPLACE of the B5 minute reconcile, its queue DELETE bounded by queued_at <= clock_timestamp() for the #4573 SC-4 gate) registered after 20290315184943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B5 suites (byte order) in the #1931 and #2117 lists; skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays beside the B5 skip (both lanes skip 20290311034943); re-sealed.
+export const BOOTSTRAP_SHA256 = "30e3f1de7e5e0af73172fd1330f44ba8dc8e526d05b718fc26fbdee4e45debe4";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

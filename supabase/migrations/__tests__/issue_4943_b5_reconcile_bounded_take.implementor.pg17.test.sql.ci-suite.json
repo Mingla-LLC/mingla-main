@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4943_b5_reconcile_bounded_take.implementor.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4943-13-b5-reconcile-bounded-take",
+  "profile": "psql-pg17-post-replay",
+  "database": {
+    "database": "postgres",
+    "user": "supabase_admin",
+    "reset": "suite-owned"
+  }
+}

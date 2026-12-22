@@ -1002,7 +1002,8 @@ export function phase3dContractDigest(manifest) {
 // #4943 step B pending-venue repin: migration 20290315184943_issue_4943_venue_dependency_repin (#2099 pin owner; re-pins over the five backup and archive place_pool_id tables 20290311014943 dropped) registered after 20290315174943 in the #1857, #1931 and #2117 inventories, skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays like every earlier repin, the #2099 path scope lists it and 20290311014943; re-sealed.
 // #4943 step B B4 serving guard: 20290311024943 skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays (its precheck needs cron job city_pipeline_tick, which only the #4276 conductor both lanes skip schedules); re-sealed.
 // #4943 step B M1 grants: 20290311014943 skipped by EXACT filename in the #1931 baseline filtered replay (it skips both #4435 migrations, so M1 would create two definer functions fresh with anon EXECUTE production never has); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5763e49c42e52d6ef977f1a1709f8a4df91ff092f263bb1e46ccf997f4c6b2d6";
+// #4943 step B B5 bounded take: migration 20290315194943_issue_4943_b5_reconcile_bounded_take (CREATE OR REPLACE of the B5 minute reconcile, its queue DELETE bounded by queued_at <= clock_timestamp() for the #4573 SC-4 gate) registered after 20290315184943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B5 suites (byte order) in the #1931 and #2117 lists; skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays beside the B5 skip (both lanes skip 20290311034943); re-sealed; MANIFEST.json phase3eContractSha256 matches.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "72936aa049ed15b7f35b764ad63b84a9aad5bc880d4679c1a47e41e0fdd88c45";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
