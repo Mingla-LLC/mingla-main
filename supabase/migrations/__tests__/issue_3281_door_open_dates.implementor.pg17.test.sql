@@ -23,7 +23,7 @@
 --   O11 an event with no date rows (legacy) still sells.
 --   O12 grants: issue_4830_door_price is executable by service_role only;
 --      biz_door_sale_quote by authenticated and service_role, not anon.
--- MINGLA-INVARIANT: I-3281-DOOR-OPEN-DATES | issue #3281 | A door quote, pay code or Tap to Pay intent quote, and a cash / card reader / manual door sale are refused with door_event_unavailable when the event has at least one event_dates row and none with cancelled_at IS NULL, whatever p_event_date_id says; the gate sits in issue_4830_door_price (the one function those paths price through) and never in biz_door_tap_record, which records a card already captured. Events with no date rows and open dates that have ended are unchanged; gate: issue_3281_door_open_dates.implementor.pg17.test.sql O2-O5, O9-O11.
+-- MINGLA-INVARIANT: I-3281-DOOR-OPEN-DATES | issue #3281 | Every door quote and sale (cash, card reader, manual, pay code, Tap to Pay intent) is refused with door_event_unavailable when the event has date rows and every one is cancelled; the gate lives in issue_4830_door_price, never in biz_door_tap_record (card already captured); events with no date rows and ended open dates still sell.
 -- FAILS-ON-REVERT: the gate removed from issue_4830_door_price -> O2, O3,
 -- O4, O5; the "has at least one date row" half removed -> O11; the gate
 -- also requiring end_at > now() -> O10; the gate made "any cancelled date"

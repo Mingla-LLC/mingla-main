@@ -16,11 +16,13 @@
  *          only a residual that holds a removed date (unknown days = every
  *          date); nothing removed never blocks; buyers → refund_all; nobody
  *          to refund → no_refund.
- *   R1-R5  refundAllEventOrders (supabase functions.invoke mocked) invokes
- *          refund-order only for refundable orders and never sends a 0-cent
- *          line; refund_lines_required reads as plain words.
+ *   R1-R5  refundAllEventOrders (supabase functions.invoke mocked), given
+ *          planRefundAll's plan, invokes refund-order only for refundable
+ *          orders and never sends a 0-cent line; refund_lines_required reads
+ *          as plain words.
  *
- * FAILS-ON-REVERT: refundAllEventOrders back to its own status filter → R1/R2
+ * FAILS-ON-REVERT: refundAllEventOrders back to its own status filter over
+ * every order → R1/R2
  * (comp, free and cash orders are invoked); dropping the 0-cent line filter in
  * fullRefundLines → R3; the refund_lines_required case → R4; the free_tickets
  * residual → P9/V4; "unknown days = every date" → V3; the removal check in
@@ -376,7 +378,7 @@ describe("#3281 refundAllEventOrders", () => {
 
   test("R1 invokes refund-order only for refundable orders", async () => {
     const result = await refundAllEventOrders(
-      [paid, comp, freeOnline, cashDoor, manualDoor, payCodeDoor, tapDoor, refunded, cancelled, partial],
+      planRefundAll([paid, comp, freeOnline, cashDoor, manualDoor, payCodeDoor, tapDoor, refunded, cancelled, partial]),
       "Moving the event to a new date",
     );
     expect(sentOrders()).toEqual(["paid", "paycode", "tap", "partial"]);
@@ -385,13 +387,13 @@ describe("#3281 refundAllEventOrders", () => {
   });
 
   test("R2 comps only: nothing is invoked and nothing fails", async () => {
-    const result = await refundAllEventOrders([comp, comp], "Moving the event to a new date");
+    const result = await refundAllEventOrders(planRefundAll([comp, comp]), "Moving the event to a new date");
     expect(mockInvoke).not.toHaveBeenCalled();
     expect(result).toEqual({ refundedOrderIds: [], failed: [] });
   });
 
   test("R3 never sends a 0-cent line; the remaining paid quantity goes in full", async () => {
-    await refundAllEventOrders([withFreeAddOn, partial], "Moving the event to a new date");
+    await refundAllEventOrders(planRefundAll([withFreeAddOn, partial]), "Moving the event to a new date");
     expect(sentLines("addon")).toEqual([
       { order_line_item_id: "addon-paid", quantity: 1, amount_cents: 2500 },
     ]);
@@ -432,7 +434,7 @@ describe("#3281 refundAllEventOrders", () => {
       context: { status: 502, text: async () => JSON.stringify({ error: "stripe_declined" }) },
     });
     mockInvoke.mockResolvedValueOnce({ data: null, error });
-    const result = await refundAllEventOrders([paid, comp, partial], "Moving the event to a new date");
+    const result = await refundAllEventOrders(planRefundAll([paid, comp, partial]), "Moving the event to a new date");
     expect(result.refundedOrderIds).toEqual(["partial"]);
     expect(result.failed).toEqual([
       { orderId: "paid", buyerName: "Buyer paid", error: "The refund was declined. Try again in a moment." },

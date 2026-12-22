@@ -1255,7 +1255,9 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           // intent (out of the eager web __common chunk); a failed load lands in
           // the catch below like any refund error.
           const { refundAllEventOrders } = await import("../../services/orderRefundService");
-          refund = await refundAllEventOrders(orders, reason);
+          // issue #3281 (bundle 5) — the plan this verdict made from the
+          // fresh read: only its refundable orders are sent.
+          refund = await refundAllEventOrders(verdict.plan, reason);
           refundsMoved = refund.refundedOrderIds.length > 0;
           // issue #3281 (bundle 5) — money may have moved: the next read (a
           // retry, the Orders screen) must see what was refunded.

@@ -13,7 +13,10 @@
 import { supabase } from "./supabase";
 import { randomId } from "../utils/randomId";
 import type { OrderRecord } from "../store/orderStore";
-import { planRefundAll } from "./refundAllPlan";
+// issue #3281 (bundle 5) — type only: the editor hands refundAllEventOrders
+// the plan it already made, so this lazy chunk never carries refundAllPlan
+// (a module two async chunks share lands in the eager web __common chunk).
+import type { RefundAllPlan } from "./refundAllPlan";
 
 export interface RefundOrderInput {
   orderId: string;
@@ -346,17 +349,19 @@ const fullRefundLines = (order: OrderRecord): RefundOrderInput["lines"] =>
  * caller (EditPublishedScreen "Refund all & proceed") decides whether to apply
  * the schedule change and how to report partial failure.
  *
- * issue #3281 (bundle 5) — only the orders planRefundAll calls refundable:
- * guest-list, free and door-sale orders are never sent (refund-order can't
- * refund them), nor are a paid order's £0 lines; their tickets stay valid, and
- * the editor blocks the save first when one holds a date the save removes.
+ * issue #3281 (bundle 5) — only the orders planRefundAll calls refundable
+ * (`plan` is planRefundAll's result over the event's orders, made by the
+ * caller): guest-list, free and door-sale orders are never sent (refund-order
+ * can't refund them), nor are a paid order's £0 lines; their tickets stay
+ * valid, and the editor blocks the save first when one holds a date the save
+ * removes.
  */
 export const refundAllEventOrders = async (
-  orders: OrderRecord[],
+  plan: Pick<RefundAllPlan, "refundable">,
   reason: string,
 ): Promise<BulkRefundResult> => {
   const result: BulkRefundResult = { refundedOrderIds: [], failed: [] };
-  for (const order of planRefundAll(orders).refundable) {
+  for (const order of plan.refundable) {
     const lines = fullRefundLines(order);
     if (lines.length === 0) continue;
     try {
