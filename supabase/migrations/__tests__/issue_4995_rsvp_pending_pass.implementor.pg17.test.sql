@@ -68,11 +68,11 @@ BEGIN
      'public', 'UTC', 'USD', now(), 'manual', '1 Public Road, Lagos', NULL,
      '{"business_event":{"hideAddressUntilTicket":false}}'::jsonb);
 
-  INSERT INTO public.event_rsvps(id, event_id, user_id, guest_name, guest_email, rsvp_status, approval_status, qr_code)
+  INSERT INTO public.event_rsvps(id, event_id, user_id, guest_name, guest_email, guest_phone, rsvp_status, approval_status, qr_code)
   VALUES
-    (v_rsvp, v_hidden, v_guest, 'Pending Guest', 'i4995-guest@example.test', 'going', 'pending', 'mingla-rsvp:4995-primary'),
-    (v_rsvp_open, v_open, v_guest, 'Pending Guest', 'i4995-guest@example.test', 'going', 'pending', 'mingla-rsvp:4995-open'),
-    (v_rsvp_anon, v_open, NULL, 'Link Guest', 'i4995-proved@example.test', 'going', 'approved', 'mingla-rsvp:4995-anon');
+    (v_rsvp, v_hidden, v_guest, 'Pending Guest', 'i4995-guest@example.test', '+15555550123', 'going', 'pending', 'mingla-rsvp:4995-primary'),
+    (v_rsvp_open, v_open, v_guest, 'Pending Guest', 'i4995-guest@example.test', '+15555550123', 'going', 'pending', 'mingla-rsvp:4995-open'),
+    (v_rsvp_anon, v_open, NULL, 'Link Guest', 'i4995-proved@example.test', '+15555550124', 'going', 'approved', 'mingla-rsvp:4995-anon');
   INSERT INTO public.event_rsvp_guests(id, rsvp_id, name, email, phone, matched_user_id, claimed_at, qr_code)
   VALUES (v_gid, v_rsvp, 'Plus One', NULL, '+15550499501', v_plus, now(), 'mingla-rsvp:4995-plus');
 
@@ -101,7 +101,7 @@ BEGIN
   -- T3: the host approves; both rows carry the pass and the address.
   PERFORM pg_temp.as_user(v_owner);
   SELECT count(*) INTO v_count FROM public.audit_log
-   WHERE target_type = 'event_rsvp' AND target_id = v_rsvp;
+   WHERE target_type = 'event_rsvp' AND target_id = v_rsvp::text;
   PERFORM pg_temp.ok(v_count = 0, 'T4 no audit row before a decision');
   UPDATE public.event_rsvps SET approval_status = 'approved' WHERE id = v_rsvp;
 
@@ -118,7 +118,7 @@ BEGIN
   -- T4: the approval wrote one audit row: actor, RSVP, from -> to.
   PERFORM pg_temp.as_service();
   SELECT count(*) INTO v_count FROM public.audit_log
-   WHERE target_type = 'event_rsvp' AND target_id = v_rsvp AND action = 'rsvp_approval_changed'
+   WHERE target_type = 'event_rsvp' AND target_id = v_rsvp::text AND action = 'rsvp_approval_changed'
      AND user_id = v_owner AND event_id = v_hidden AND brand_id = v_brand
      AND before->>'approval_status' = 'pending' AND after->>'approval_status' = 'approved';
   PERFORM pg_temp.ok(v_count = 1, 'T4 approval writes one audit_log row (actor, rsvp, pending -> approved)');
@@ -127,9 +127,9 @@ BEGIN
   UPDATE public.event_rsvps SET approval_status = 'denied' WHERE id = v_rsvp;
   PERFORM pg_temp.as_service();
   SELECT count(*) INTO v_count FROM public.audit_log
-   WHERE target_type = 'event_rsvp' AND target_id = v_rsvp;
+   WHERE target_type = 'event_rsvp' AND target_id = v_rsvp::text;
   PERFORM pg_temp.ok(v_count = 2, 'T4 a no-op update writes nothing; a decline writes one more');
-  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.audit_log WHERE target_id = v_rsvp
+  PERFORM pg_temp.ok(EXISTS (SELECT 1 FROM public.audit_log WHERE target_id = v_rsvp::text
     AND before->>'approval_status' = 'approved' AND after->>'approval_status' = 'denied'),
     'T4 the decline is recorded approved -> denied');
 
