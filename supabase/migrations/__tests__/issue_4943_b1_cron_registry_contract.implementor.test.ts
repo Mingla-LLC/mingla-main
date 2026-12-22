@@ -44,6 +44,8 @@ const followUps = [
   "20290311034943_issue_4943_b5_public_search_dirty.sql",
   // #4847: the minutely People cache refresh, registered by the migration that schedules it.
   "20290312104847_issue_4847_people_one_screen.sql",
+  // #4943 B8: the two due-guarded jobs' commands now live in the guard migration (schedule unchanged).
+  "20290314104943_issue_4943_b8_due_guards.sql",
   // #4962: the 5-minute deliverability evaluator, registered by the migration that schedules it.
   "20290315144962_issue_4962_email_deliverability_cron.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));

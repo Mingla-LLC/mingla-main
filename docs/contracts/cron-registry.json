@@ -774,7 +774,7 @@
       "active": true,
       "class": "C",
       "money": false,
-      "owner_migration": "20290123004847_issue_4847_m49_call_jobs.sql",
+      "owner_migration": "20290314104943_issue_4943_b8_due_guards.sql",
       "status": "live"
     },
     {
@@ -1017,7 +1017,7 @@
       "active": true,
       "class": "C",
       "money": false,
-      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "owner_migration": "20290314104943_issue_4943_b8_due_guards.sql",
       "status": "live"
     },
     {
