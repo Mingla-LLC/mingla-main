@@ -218,7 +218,13 @@ const HARD_CEILING = {
   // per-PR allowance (3,005,678 B) had passed the raw ceiling and the brotli
   // record had passed the 600,000 B refusal margin; no record could merge.
   // Smallest raise that fits (Seth approved in chat, toward #4969).
-  common: { raw: 3_006_000, brotli: 613_000 },
+  // 2026-12-22 — __common raw 3_006_000 → 3_016_000 and brotli 613_000 →
+  // 615_000: the record of main at d8da601657 (bot PR #4999, after #4998)
+  // measured 3,003,890 B raw / 602,679 B brotli, so baseline + the 12,000 B
+  // per-PR allowance (3,015,890 B) had passed the raw ceiling and the brotli
+  // record had passed the 601,000 B refusal margin; no record could merge.
+  // Smallest round raise that fits (Seth approved in chat, toward #4847).
+  common: { raw: 3_016_000, brotli: 615_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.
@@ -253,7 +259,13 @@ const HARD_CEILING = {
   // per-PR allowance (4,061,728 B) had passed the raw ceiling and the brotli
   // record had passed the 828,000 B refusal margin. Smallest raise that fits
   // (Seth approved in chat, toward #4969).
-  eager: { raw: 4_062_000, brotli: 854_000 },
+  // 2026-12-22 — eager raw 4_062_000 → 4_072_000 and brotli 854_000 →
+  // 857_000: the record of main at d8da601657 (bot PR #4999, after #4998)
+  // measured 4,046,940 B raw / 831,138 B brotli, so baseline + the 25,000 B
+  // per-PR allowance (4,071,940 B raw) had passed the raw ceiling and the
+  // brotli record had passed the 829,000 B refusal margin. Smallest round
+  // raise that fits (Seth approved in chat, toward #4847).
+  eager: { raw: 4_072_000, brotli: 857_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
