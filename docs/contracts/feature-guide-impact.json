@@ -8455,7 +8455,8 @@
       "capability_key": "checkout-tickets",
       "paths": [
         "app-mobile/src/components/purchases/PendingRsvpPass.tsx",
-        "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql"
+        "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql",
+        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql"
       ]
     },
     {
