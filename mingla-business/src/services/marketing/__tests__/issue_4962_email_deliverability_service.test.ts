@@ -34,7 +34,7 @@ const PERSON = "00000000-0000-4000-8000-0000000000a1";
 const MIGRATION = (() => {
   const dir = path.resolve(__dirname, "../../../../../supabase/migrations");
   return readdirSync(dir)
-    .filter((f) => /^20290315014962_.*\.sql$/.test(f))
+    .filter((f) => /^20290315124962_.*\.sql$/.test(f))
     .map((f) => readFileSync(path.join(dir, f), "utf8"))
     .join("\n");
 })();
@@ -42,7 +42,7 @@ const MIGRATION = (() => {
 beforeEach(() => mockRpc.mockReset());
 
 describe("the calls match the migration", () => {
-  it("each RPC and argument name exists in 20290315014962_*", async () => {
+  it("each RPC and argument name exists in 20290315124962_*", async () => {
     mockRpc.mockResolvedValue({ data: null, error: null });
     await getBrandEmailHealth(BRAND);
     await getCampaignSendProgress(CAMPAIGN);

@@ -115,7 +115,7 @@ Deno.test("#4972 P4: the SQL reserved-domain rule lists exactly the send's domai
   const dir = new URL("../../migrations/", import.meta.url);
   let sql = "";
   for await (const entry of Deno.readDir(dir)) {
-    if (/^20290315014962_.*\.sql$/.test(entry.name)) sql = await Deno.readTextFile(new URL(entry.name, dir));
+    if (/^20290315124962_.*\.sql$/.test(entry.name)) sql = await Deno.readTextFile(new URL(entry.name, dir));
   }
   const body = sql.slice(sql.indexOf("FUNCTION public.issue_4972_undeliverable_email_domain"));
   const arrays = [...body.slice(0, body.indexOf("$fn$;")).matchAll(/ARRAY\[([^\]]+)\]/g)]

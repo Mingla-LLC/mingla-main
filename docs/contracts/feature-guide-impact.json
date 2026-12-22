@@ -8218,10 +8218,10 @@
         "supabase/functions/_shared/email/brandCampaignSender.ts",
         "supabase/functions/marketing-send/deliverability.ts",
         "supabase/functions/resend-webhook/index.ts",
-        "supabase/migrations/20290315004962_issue_4962_email_deliverability_foundation.sql",
-        "supabase/migrations/20290315014962_issue_4962_email_deliverability_functions.sql",
-        "supabase/migrations/20290315024962_issue_4962_email_deliverability_backfill.sql",
-        "supabase/migrations/20290315034962_issue_4962_email_deliverability_cron.sql"
+        "supabase/migrations/20290315114962_issue_4962_email_deliverability_foundation.sql",
+        "supabase/migrations/20290315124962_issue_4962_email_deliverability_functions.sql",
+        "supabase/migrations/20290315134962_issue_4962_email_deliverability_backfill.sql",
+        "supabase/migrations/20290315144962_issue_4962_email_deliverability_cron.sql"
       ]
     },
     {

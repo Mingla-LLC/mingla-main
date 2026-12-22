@@ -4,7 +4,7 @@
 -- MINGLA-INVARIANT: I-MESSAGE-ALL-WAIT-RESUMES | issue #4962 | a Message all email recipient held back by pacing or a hold is sent by a later server pass (mkt_unfinished_resume_claim_v1 from the marketing-send cron), never dropped and never left to the host's client (pg17 suite block MR, Deno suite R-*).
 \set ON_ERROR_STOP on
 
--- Issue #4962 — host campaign email deliverability (20290315004962 … 20290315034962).
+-- Issue #4962 — host campaign email deliverability (20290315114962 … 20290315144962).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- Demo brands: Harmattan Club (the December-shaped fixture) and Lantern Room.
 --
@@ -20,14 +20,14 @@
 --   OV #4972 Overview counts a campaign that sent at least one message
 --   RD #4972 the Book quote skips reserved domains, as the send does
 --
--- FAILS-ON-REVERT: without 20290315014962 every block fails (functions missing); restoring main's
+-- FAILS-ON-REVERT: without 20290315124962 every block fails (functions missing); restoring main's
 -- reconcile fails S-ON (no global suppression); restoring main's claim fails C-HELD.
 
 
 -- Suites that run earlier in the migrations lane (#4422) re-apply their own older migration, which
 -- re-creates mkt_ingest_email_event and mkt_reconcile_email_event without the deliverability
 -- steps. Re-apply this issue's functions (idempotent) so the suite tests the shipped bodies.
-\ir ../20290315014962_issue_4962_email_deliverability_functions.sql
+\ir ../20290315124962_issue_4962_email_deliverability_functions.sql
 
 BEGIN;
 

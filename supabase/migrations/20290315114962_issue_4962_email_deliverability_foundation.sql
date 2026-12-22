@@ -1,7 +1,7 @@
 -- Issue #4962 — host campaign email deliverability: the foundation (tables, columns, settings,
 -- provider classifier, views, RLS). Additive only. Every rule is a row in
 -- public.email_deliverability_settings with a mode that is seeded 'off', so applying this file
--- changes no send: the functions that read these tables arrive in 20290315014962 and keep
+-- changes no send: the functions that read these tables arrive in 20290315124962 and keep
 -- today's behaviour while every mode is off (I-DELIVERABILITY-OFF-IS-TODAY).
 --
 -- One owner per truth:
@@ -14,7 +14,7 @@
 --   email_deliverability_alerts        the outbox marketing-send drains (ops + host emails)
 --
 -- RLS is enabled on every new table with no client policy; anon and authenticated hold no grant.
--- Hosts and Admin read only through the SECURITY DEFINER RPCs in 20290315014962.
+-- Hosts and Admin read only through the SECURITY DEFINER RPCs in 20290315124962.
 
 BEGIN;
 -- Fail fast (55P03) rather than queue behind a long send or webhook transaction (and queue the
@@ -353,7 +353,7 @@ ALTER TABLE public.marketing_campaigns
   ADD COLUMN IF NOT EXISTS deliverability_skipped integer NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS sending_domain text NULL,
   -- A host stopped a paced or partly sent campaign (biz_campaign_stop_sending_v1): the campaign is
-  -- 'cancelled' with failure_reason 'stopped_by_host', and stays so (trigger in 20290315014962).
+  -- 'cancelled' with failure_reason 'stopped_by_host', and stays so (trigger in 20290315124962).
   ADD COLUMN IF NOT EXISTS stopped_at timestamptz NULL,
   ADD COLUMN IF NOT EXISTS stopped_by uuid NULL,
   -- Host "Message all" (#4928) email that waits for pacing or a hold: when the minute cron picks

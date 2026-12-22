@@ -16,7 +16,7 @@ $cron$;
 -- 'pending' under this migration's earlier number), so the registry drift check
 -- sees it as live and owned by this file.
 INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status)
-VALUES ('issue_4962_email_deliverability_evaluator', '*/5 * * * *', true, 'A', false, '20290315034962_issue_4962_email_deliverability_cron.sql', 'live')
+VALUES ('issue_4962_email_deliverability_evaluator', '*/5 * * * *', true, 'A', false, '20290315144962_issue_4962_email_deliverability_cron.sql', 'live')
 ON CONFLICT (jobname) DO UPDATE
   SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
       money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;

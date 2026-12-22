@@ -35,7 +35,7 @@ describe("#4972 C — a campaign that sent at least one message counts, whatever
   });
   it("the Overview row (brand_promotion_overview) and the headline read the same rule", () => {
     const migration = readFileSync(
-      path.join(__dirname, "../../../../../supabase/migrations/20290315014962_issue_4962_email_deliverability_functions.sql"),
+      path.join(__dirname, "../../../../../supabase/migrations/20290315124962_issue_4962_email_deliverability_functions.sql"),
       "utf8",
     );
     const body = migration.slice(migration.indexOf("CREATE OR REPLACE FUNCTION public.brand_promotion_overview"));
