@@ -178,6 +178,7 @@ import {
 } from "../src/services/pendingClaimPolicy";
 import { lastAttachedClaimSweep } from "../src/services/claimSweep";
 import { ClaimLinkLandedSheet } from "../src/components/purchases/ClaimLinkLandedSheet";
+import { signedInClaimLinkOutcome } from "../src/utils/claimLinkOwnership";
 import { useClaimRecheck } from "../src/hooks/useClaimRecheck";
 import type { OnboardingMode } from "../src/hooks/ticketFirstLogic";
 import * as friendsService from "../src/services/friendsService";
@@ -975,12 +976,19 @@ function AppContent() {
           const signedInUserId = userIdRef.current;
           if (signedInUserId) {
             const sweep = await recheckClaims("claim_link");
-            if (
-              resolution.status === "claim" &&
-              (sweep === null || sweep.count === 0) &&
-              pendingClaimLoadGenerationRef.current === generation
-            ) {
-              setLinkLandedClaim(resolution.claim);
+            // #4995: the account's own pass link opens the pass (a pending
+            // RSVP opens its pending screen); "Is this your ticket?" is only
+            // for a link that is not already this account's.
+            const outcome = signedInClaimLinkOutcome(
+              resolution.status === "claim" ? resolution.claim : null,
+              sweep === null ? null : sweep.count,
+            );
+            if (pendingClaimLoadGenerationRef.current === generation) {
+              if (outcome.action === "open") {
+                router.push(outcome.path as never);
+              } else if (outcome.action === "landed" && resolution.status === "claim") {
+                setLinkLandedClaim(resolution.claim);
+              }
             }
             // W2-N26 part 2: the sweep (success or idempotent repeat) has run
             // for this account; outside onboarding the code is done.

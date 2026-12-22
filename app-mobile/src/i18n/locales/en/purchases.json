@@ -258,6 +258,13 @@
       "sentOpened": "Sent to {{name}} · opened"
     },
     "showAtDoor": "Show at the door",
+    "pendingTitle": "RSVP · Waiting for approval",
+    "pendingChip": "Pending",
+    "pendingBody": "Your pass appears here once {{brand}} approves you",
+    "pendingBodyNoBrand": "Your pass appears here once the host approves you",
+    "waitingForHost": "Waiting for the host",
+    "addressAfterApproval": "{{venue}} · address shared once you're approved",
+    "addressAfterApprovalNoVenue": "Address shared once you're approved",
     "showAtVenue": "Show this at the venue",
     "manageBooking": "Manage booking",
     "manageRsvp": "Change or cancel this RSVP",
