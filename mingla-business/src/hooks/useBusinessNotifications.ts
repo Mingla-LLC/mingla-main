@@ -35,6 +35,7 @@ import { supabase } from "../services/supabase";
 import { clearNotificationBadge } from "../services/oneSignalService";
 import { useAuth } from "../context/AuthContext";
 import { notificationInBrandScope } from "../utils/brandEnquiryWaiting";
+import { joinHostRealtime, withHostRealtime } from "../realtime/lazyRealtime";
 
 export interface BusinessNotification {
   id: string;
@@ -129,6 +130,11 @@ function useBusinessNotificationsRealtime(
             (newRow?.in_app_suppressed_at === null ||
               newRow?.in_app_suppressed_at === undefined)
           ) {
+            // #4943 B13 side by side: record that postgres_changes delivered it (timing only).
+            const newId = (payload.new as { id?: unknown } | null)?.id;
+            if (typeof newId === "string") {
+              withHostRealtime((rt) => rt.notePostgresNotification(userId, newId));
+            }
             queryClient.invalidateQueries({
               queryKey: businessNotificationKeys.all(userId),
             });
@@ -168,7 +174,19 @@ function useBusinessNotificationsRealtime(
       )
       .subscribe();
 
+    // #4943 B13 — the private user:<uid> broadcast beside this channel (one ref-counted channel
+    // for every mount, behind the realtime_broadcast_notifications kill switch, with a catch-up
+    // read on every join and rejoin). Loaded lazily so it stays out of the eager web bundle.
+    const leaveLive = joinHostRealtime((rt) =>
+      rt.joinBusinessNotificationsLive({
+        userId,
+        queryClient,
+        listKey: businessNotificationKeys.all(userId),
+      }),
+    );
+
     return (): void => {
+      leaveLive();
       void supabase.removeChannel(channel);
     };
   }, [userId, enabled, queryClient]);

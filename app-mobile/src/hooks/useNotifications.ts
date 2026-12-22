@@ -11,6 +11,13 @@ import * as Haptics from 'expo-haptics';
 import { mixpanelService } from '../services/mixpanelService';
 import { clearNotificationBadge } from '../services/oneSignalService';
 import { circleKeys } from './queryKeys';
+import { notePostgresNotification } from '../utils/notificationsLive';
+
+/** #4943 B13 — the types the Explorer list shows (the same filter as fetchNotifications). */
+export function isExplorerNotificationType(type: string | null | undefined): boolean {
+  const t = type ?? '';
+  return !(t.startsWith('stripe.') || t.startsWith('business.') || t.startsWith('admin.'));
+}
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -241,6 +248,71 @@ async function fetchNotifications(
   return (data ?? []) as ServerNotification[];
 }
 
+/**
+ * #4943 B13 — catch-up read for the notifications live-update manager: rows created at or after
+ * `sinceIso` (the newest created_at already seen, on the database clock), oldest first.
+ * Same Explorer filter as fetchNotifications.
+ */
+export async function fetchNotificationsSince(
+  userId: string,
+  sinceIso: string,
+  limit: number
+): Promise<ServerNotification[]> {
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .not('type', 'like', 'stripe.%')
+    .not('type', 'like', 'business.%')
+    .not('type', 'like', 'admin.%')
+    .gte('created_at', sinceIso)
+    .order('created_at', { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as ServerNotification[];
+}
+
+/** #4943 B13 — the rows a broadcast named (it carries ids only). Same Explorer filter. */
+export async function fetchNotificationsByIds(
+  userId: string,
+  ids: string[]
+): Promise<ServerNotification[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('*')
+    .eq('user_id', userId)
+    .not('type', 'like', 'stripe.%')
+    .not('type', 'like', 'business.%')
+    .not('type', 'like', 'admin.%')
+    .in('id', ids);
+  if (error) throw error;
+  return (data ?? []) as ServerNotification[];
+}
+
+/**
+ * #4943 B13 — upsert rows into the notification list cache, deduped by id and kept newest first.
+ * Both live paths (postgres_changes and the private broadcast) and catch-up write through this,
+ * so a notification delivered twice shows once. Returns the ids that were not in the list before.
+ */
+export function upsertNotificationsInCache(
+  queryClient: QueryClient,
+  userId: string,
+  rows: ServerNotification[]
+): string[] {
+  const inserted: string[] = [];
+  if (rows.length === 0) return inserted;
+  queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old = []) => {
+    const byId = new Map(old.map((n) => [n.id, n] as const));
+    for (const row of rows) {
+      if (!byId.has(row.id)) inserted.push(row.id);
+      byId.set(row.id, row);
+    }
+    return [...byId.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  });
+  return inserted;
+}
+
 // ── Hook ─────────────────────────────────────────────────────────────────────
 
 export function useNotifications(
@@ -290,16 +362,24 @@ export function useNotifications(
         },
         (payload) => {
           const newNotification = payload.new as ServerNotification;
+          // #4943 B13 side by side: record that postgres_changes delivered it (timing only).
+          if (isExplorerNotificationType(newNotification?.type)) {
+            notePostgresNotification(userId, newNotification.id);
+          }
+          let isNew = false;
           queryClient.setQueryData<ServerNotification[]>(
             notificationKeys.all(userId),
             (old = []) => {
-              // Deduplicate
+              // Deduplicate (the private broadcast may have delivered it first)
               if (old.some((n) => n.id === newNotification.id)) return old;
+              isNew = true;
               return [newNotification, ...old];
             }
           );
-          // Haptic feedback for new notification
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch((e) => console.warn('[useNotifications] Haptic feedback failed:', e));
+          // Haptic feedback for a notification shown for the first time
+          if (isNew) {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch((e) => console.warn('[useNotifications] Haptic feedback failed:', e));
+          }
         }
       )
       .on(

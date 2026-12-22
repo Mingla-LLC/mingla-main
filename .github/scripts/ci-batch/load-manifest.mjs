@@ -721,7 +721,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 tidy-up fix: migration 20290311104847_issue_4847_ops_reconcile_host_app_cards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117.
 // #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; both skipped by EXACT filename in the #1931 and #2117 filtered replays (they read leads, lead_events, card_links and CRM tables those lanes skip).
 // #4995 + #4572 (PR #4996): migrations 20290314000100, 20290314000200 and 20290314000300 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; 20290314000100 and 20290314000200 skipped by EXACT filename in the #1931 and #2117 filtered replays (they read claim_links, the #2489 gate, the #4508 reader and public_search_source_facts, which those lanes skip).
-export const BOOTSTRAP_SHA256 = "b46e00db080befbb0f28252dcd750eceef3cd2ca323bfbfcfc5e678c83c4bdac";
+// #4943 B13 group 1 (notifications broadcast): migration 20290315104943_issue_4943_b13_notifications_broadcast registered after 20290314000300 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar before the #4943 B1 cron suites (byte order) in the #1931 and #2117 lists; no filtered-replay skip (plpgsql only; the realtime.messages policy is guarded); re-sealed.
+export const BOOTSTRAP_SHA256 = "b2a6c171a35eaba023b205d3021f20d84d653cafb92c1c689f0cb5fdc1336fef";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

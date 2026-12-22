@@ -4,3 +4,8 @@
  */
 export { setOrdersFeedBrands, subscribeOrdersFeed } from "./ordersFeed";
 export { subscribeStripeStatus } from "./stripeStatusChannel";
+export {
+  joinBusinessNotificationsLive,
+  notePostgresNotification,
+  stopNotificationsLive,
+} from "./businessNotificationsLive";
