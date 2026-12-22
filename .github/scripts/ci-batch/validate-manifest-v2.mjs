@@ -988,6 +988,7 @@ export function phase3dContractDigest(manifest) {
 // #4943 step B slice B5 tester: the adversarial pg17 suite issue_4943_b5_public_search_dirty.tester.adversarial plus sidecar registered after the B5 implementor suite in the #1931 and #2117 inventories; re-sealed.
 // #4943 B8 due guards: migration 20290314104943_issue_4943_b8_due_guards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117; re-sealed.
 // #4943 B9 (WhatsApp ringing push): migration 20290311114943_issue_4943_b9_wa_ringing_push (renumbered from 20290311044943 to sort after the production ledger head 20290311104847) registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4943 B1 cron suites in the #1931 and #2117 lists; no filtered-replay skip (plpgsql only; the realtime.messages policy is guarded); re-sealed.
+// #4943 B12 (Realtime publication trim): migration 20290313124943_issue_4943_b12_publication_trim (numbered after the production ledger head 20290313100000) registered after 20290313100000 in the #1857, #1931 and #2117 inventories, its pg17 publication-pin suite and sidecar before the #4943 B1 cron suites (sorted order) in the #1931 and #2117 lists; no filtered-replay skip (one guarded DO block, no CREATE-time binding); re-sealed.
 const LOCKED_PHASE3E_CONTRACT_SHA256 = "8ccf6a5d38b14e8e519c65eae691a7b512424c21eafc1e4b8668d46d75e793e6";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];

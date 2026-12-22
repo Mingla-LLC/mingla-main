@@ -9,19 +9,22 @@
 
 const HOOK = new URL("../useSocialRealtime.ts", import.meta.url);
 
-// Production's public tables in supabase_realtime, read 2026-11-16 (a fresh
-// replay of the migrations gives the same 50).
+// [TEST-MOD #4943 B12] The 43 public tables in supabase_realtime after every
+// migration (20290313124943 took out team_mentions, pending_pair_invites,
+// support_product_signals, venue_order_sessions, brand_guest_brand_reactions,
+// board_message_reactions, community_posts, community_post_comments,
+// leaderboard_presence and tag_along_requests, which no client binds). Same list
+// as the pin in supabase/migrations/__tests__/issue_4943_b12_publication_pin.implementor.pg17.test.sql.
 const PUBLISHED = new Set([
-  "agent_activity_events", "board_card_messages", "board_card_rsvps", "board_message_reactions", "board_messages",
-  "board_participant_presence", "board_saved_cards", "board_votes", "brand_enquiries", "brand_group_reads",
-  "calendar_entries", "chat_plans", "collaboration_invites", "collaboration_sessions", "community_post_comments",
-  "community_posts", "conversation_participant_lifecycle", "conversation_participants", "conversation_presence",
-  "conversations", "direct_message_reactions", "door_pay_codes", "event_rsvps", "friends", "group_join_requests",
-  "guest_roster_change_events", "leaderboard_presence", "message_media_views", "messages", "notifications", "orders",
-  "pair_requests", "pairings", "pending_pair_invites", "reservations", "session_participants", "support_attachments",
-  "support_product_signals", "support_tickets", "tag_along_requests", "team_mentions", "team_message_reactions",
-  "team_messages", "team_thread_members", "team_threads", "ticket_checkout_sessions", "tickets",
-  "venue_order_sessions", "venue_orders", "venue_waitlist",
+  "agent_activity_events", "board_card_messages", "board_card_rsvps", "board_messages", "board_participant_presence",
+  "board_saved_cards", "board_votes", "brand_enquiries", "brand_group_reads", "calendar_entries", "chat_plans",
+  "collaboration_invites", "collaboration_sessions", "conversation_participant_lifecycle",
+  "conversation_participants", "conversation_presence", "conversations", "direct_message_reactions",
+  "door_pay_codes", "event_rsvps", "friends", "group_join_requests", "guest_roster_change_events",
+  "message_media_views", "messages", "notifications", "ops_app_error_signals", "orders", "pair_requests", "pairings",
+  "reservations", "session_participants", "support_attachments", "support_tickets", "team_message_reactions",
+  "team_messages", "team_thread_members", "team_threads", "ticket_checkout_sessions", "tickets", "venue_orders",
+  "venue_till_sales", "venue_waitlist",
 ]);
 
 function assert(condition: unknown, message: string): asserts condition {
