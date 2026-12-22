@@ -1000,7 +1000,8 @@ export function phase3dContractDigest(manifest) {
 // #4943 B13 group 4 (door broadcast): migration 20290315174943_issue_4943_b13_door_broadcast registered after 20290315164943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B13 chat suite (byte order) in the #1931 and #2117 lists; skipped by EXACT filename in the #1931 filtered replay (its trigger is on door_pay_codes from #4271, which that lane never creates); the #2117 phase-1 replay applies it cleanly; re-sealed.
 // #4943 step B combined: merged 4943-b13-door-broadcast 2fecd7e0ef (20290315174943, skipped by EXACT filename in the #1931 filtered replay beside the B13 chat skip); re-sealed.
 // #4943 step B pending-venue repin: migration 20290315184943_issue_4943_venue_dependency_repin (#2099 pin owner; re-pins over the five backup and archive place_pool_id tables 20290311014943 dropped) registered after 20290315174943 in the #1857, #1931 and #2117 inventories, skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays like every earlier repin, the #2099 path scope lists it and 20290311014943; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "3e6f5e47099dbdb46e2cb7803ac9a9878ee74759590e80ad0c3b5c4fe12c7039";
+// #4943 step B B4 serving guard: 20290311024943 skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays (its precheck needs cron job city_pipeline_tick, which only the #4276 conductor both lanes skip schedules); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "ed55f4aa61864e61250022f459a3925847c2df32cea9b48c966f72218d0c5d40";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
