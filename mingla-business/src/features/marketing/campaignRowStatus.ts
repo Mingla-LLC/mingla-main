@@ -9,7 +9,7 @@ import {
   SENDING_GRADUALLY_META,
   cancelledCampaignLabel,
   pausedMeta,
-} from "./deliverabilityCopy";
+} from "./deliverabilityLabels";
 
 export interface CampaignRowStatusInput {
   id: string;

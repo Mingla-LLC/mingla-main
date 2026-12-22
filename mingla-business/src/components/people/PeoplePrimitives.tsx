@@ -14,7 +14,7 @@ import { Sheet } from "../ui/Sheet";
 import { Spinner } from "../ui/Spinner";
 import { resolveBookSheetView } from "./bookSheetState";
 import type { PersonEmailStatus } from "../../services/marketing/emailDeliverabilityService";
-import { EMAIL_BOUNCED_LABEL, OPTED_OUT_LABEL } from "../../features/marketing/deliverabilityCopy";
+import { EMAIL_BOUNCED_LABEL, OPTED_OUT_LABEL } from "../../features/marketing/deliverabilityLabels";
 
 /**
  * #4962 — "Email bounced" (so the host can fix a typo) or "Opted out" (the same

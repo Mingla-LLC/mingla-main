@@ -17,6 +17,8 @@ import type {
   EmailPacingEstimate,
 } from "../../services/marketing/emailDeliverabilityService";
 
+export * from "./deliverabilityLabels";
+
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -184,16 +186,7 @@ export function sendingMeta(progress: CampaignSendProgress, nowMs: number): stri
  * people are on the checkout ledger), so its row says what it is doing: going out gradually, or
  * paused (pausedMeta(null)). Never "Sending now…" while it waits.
  */
-export const SENDING_GRADUALLY_META = "Sending gradually";
 
-/**
- * "Paused · sends when the review is done" / "Paused · 1,240 of 3,800 sent · sends when the review
- * is done" (list row meta; #4972: the rest always says when it goes).
- */
-export function pausedMeta(progress: CampaignSendProgress | null): string {
-  if (progress === null || progress.sent === 0) return "Paused · sends when the review is done";
-  return `Paused · ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent · sends when the review is done`;
-}
 
 export function pausedMetaA11y(name: string, progress: CampaignSendProgress | null): string {
   return progress === null || progress.sent === 0
@@ -201,32 +194,7 @@ export function pausedMetaA11y(name: string, progress: CampaignSendProgress | nu
     : `Paused campaign ${name}, ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent, the rest sends when the review is done`;
 }
 
-/**
- * The one word for a cancelled campaign, on every surface (Campaigns list, Overview): a send the
- * host stopped part-way (stopped_at set) is "Stopped"; one cancelled before it went is "Cancelled".
- */
-export const STOPPED_LABEL = "Stopped";
-export const CANCELLED_LABEL = "Cancelled";
-/**
- * #4972 (B) — a "Message all" the event-start cut-off ended before anyone got it was not cancelled
- * by the host: it reads "Not sent: the event had started", the words its report uses.
- */
-export const EVENT_STARTED_LABEL = "Not sent: the event had started";
-export function cancelledCampaignLabel(
-  stoppedAt: string | null | undefined,
-  eventStartedSkipped: number | null | undefined = 0,
-): string {
-  if (typeof stoppedAt === "string" && stoppedAt.length > 0) return STOPPED_LABEL;
-  return (eventStartedSkipped ?? 0) > 0 ? EVENT_STARTED_LABEL : CANCELLED_LABEL;
-}
 
-/** "Stopped · 900 of 2,400 sent" (list row meta, design 2). `sent` falls back to the row's count. */
-export function stoppedMeta(progress: CampaignSendProgress | null, fallbackSent: number | null = null): string {
-  if (progress === null || progress.total <= 0) {
-    return fallbackSent !== null && fallbackSent > 0 ? `${STOPPED_LABEL} · ${formatCount(fallbackSent)} sent` : STOPPED_LABEL;
-  }
-  return `${STOPPED_LABEL} · ${formatCount(progress.sent)} of ${formatCount(progress.total)} sent`;
-}
 
 export function stoppedMetaA11y(name: string, progress: CampaignSendProgress | null): string {
   return progress === null || progress.total <= 0
@@ -235,16 +203,6 @@ export function stoppedMetaA11y(name: string, progress: CampaignSendProgress | n
 }
 
 /** The Stop dialog (design 2): "Stop sending?" with Keep sending (focused) and Stop sending. */
-export const STOP_TITLE = "Stop sending?";
-export const STOP_CONFIRM = "Stop sending";
-export const STOP_KEEP = "Keep sending";
-export const STOP_ROW_ACTION = "Cancel";
-
-export function stopDialogBody(progress: CampaignSendProgress | null | undefined): string {
-  if (progress === null || progress === undefined) return "The people who already got it keep it. Nobody else will get it.";
-  const remaining = Math.max(0, progress.total - progress.sent);
-  return `${formatCount(progress.sent)} ${progress.sent === 1 ? "person" : "people"} already got it. The other ${formatCount(remaining)} won't.`;
-}
 
 export function progressBarA11y(progress: CampaignSendProgress): string {
   return `Sent ${formatCount(progress.sent)} of ${formatCount(progress.total)}`;
@@ -323,14 +281,9 @@ export function reportExtraCells(progress: CampaignSendProgress | null | undefin
 // ---------------------------------------------------------------------------
 
 export const OPENED_ESTIMATE_LABEL = "Opened (estimate)";
-export const OPENS_NOTE =
-  "Opens are an estimate. Apple Mail and some privacy settings open every email automatically, so clicks are the better sign people read it.";
 export const CANT_RECEIVE_NOTE =
   "\"Can't receive email\" are addresses that bounced before, so Mingla skipped them.";
 
-export function openedA11y(value: number): string {
-  return `Opened, estimate: ${value}`;
-}
 
 /** Q5, quiet. The real address the campaign used; never a tier word. */
 export function sentFromLine(fromDisplay: string | null | undefined, fromAddress: string | null | undefined): string | null {
@@ -375,11 +328,6 @@ export const HOLD_REASSURE = "Ticket emails, texts and push still go out.";
 export const HOLD_BUTTON = "Contact support";
 /** Composer, Option A (U1): Send stays and the campaign waits. */
 export const HOLD_WAITS_CAPTION = "This will send once the pause is lifted.";
-/** #4972 — the Sent sheet after Send while paused: the campaign is saved and waits. */
-export const HOLD_SAVED_TITLE = "Saved.";
-export const HOLD_SAVED_BODY = "It sends once the pause is lifted.";
-/** #4972 — one method's row on the Sent sheet when it is waiting on the pause. */
-export const HOLD_SAVED_ROW_STATUS = "Paused";
 
 // ---------------------------------------------------------------------------
 // 4 · List cleaning: counts, never who
@@ -396,7 +344,5 @@ export function listHealthGroupLabel(bounced: number, optedOut: number): string 
   return `Email list: ${formatCount(bounced)} can't receive email, ${formatCount(optedOut)} opted out`;
 }
 
-export const EMAIL_BOUNCED_LABEL = "Email bounced";
-export const OPTED_OUT_LABEL = "Opted out";
 export const EMAIL_BOUNCED_DETAIL =
   "Their inbox said this address doesn't exist, so Mingla stopped emailing it. If it was a typo, update the address and email works again.";

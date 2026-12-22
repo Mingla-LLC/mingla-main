@@ -22,12 +22,12 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { color, radius, space, type } from "../../constants/designSystem";
 import { Icon, type IconName } from "../ui/Icon";
 import { campaignStatusWords, emailProgressRow } from "../../features/marketing/campaignRowStatus";
-import { CampaignSendingMeta } from "./deliverability/CampaignSendingMeta";
+import { LazyCampaignSendingMeta as CampaignSendingMeta } from "./deliverability/LazyDeliverability";
 import {
   SENDING_GRADUALLY_META,
   STOP_ROW_ACTION,
   stoppedMeta,
-} from "../../features/marketing/deliverabilityCopy";
+} from "../../features/marketing/deliverabilityLabels";
 import {
   LIST_METHOD_LABEL,
   type CampaignListGroup,

@@ -52,7 +52,7 @@ import {
   type SentChannelResult,
 } from "../../services/marketing/campaignSendCopy";
 import { CHANNEL_LABEL } from "./ChannelTabs";
-import { HOLD_SAVED_BODY, HOLD_SAVED_TITLE } from "../../features/marketing/deliverabilityCopy";
+import { HOLD_SAVED_BODY, HOLD_SAVED_TITLE } from "../../features/marketing/deliverabilityLabels";
 
 export interface ComposerSentConfirmationProps {
   visible: boolean;

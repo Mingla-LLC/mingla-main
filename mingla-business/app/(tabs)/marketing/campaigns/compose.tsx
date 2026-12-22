@@ -121,7 +121,7 @@ import {
 import { ComposerCanvas } from "../../../../src/components/marketing/ComposerV2/ComposerCanvas";
 import { EmailPreviewPane } from "../../../../src/components/marketing/EmailPreviewPane";
 // #4962 — a big send says how it will go out; a paused brand's send waits.
-import { BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
+import { LazyBrandEmailHealthBanner as BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/LazyDeliverability";
 import {
   useBrandEmailHealth,
   useBrandSendingAddress,

@@ -34,9 +34,9 @@ import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { useMarketingOverview } from "../../../src/hooks/marketing/useMarketingOverview";
 import { failedPercent } from "../../../src/services/marketing/marketingOverviewService";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
-import { BrandEmailHealthBanner } from "../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
+import { LazyBrandEmailHealthBanner as BrandEmailHealthBanner } from "../../../src/components/marketing/deliverability/LazyDeliverability";
 import { useBrandEmailHealth } from "../../../src/hooks/marketing/useEmailDeliverability";
-import { OPENS_NOTE, openedA11y } from "../../../src/features/marketing/deliverabilityCopy";
+import { OPENS_NOTE, openedA11y } from "../../../src/features/marketing/deliverabilityLabels";
 
 // #3872 round 2 — the promotion section loads through the Creator and
 // Referral program's one lazy owner, so program code stays out of the

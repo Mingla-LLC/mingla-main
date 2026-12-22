@@ -5,7 +5,7 @@ import {
   HOLD_SAVED_BODY,
   HOLD_SAVED_ROW_STATUS,
   HOLD_SAVED_TITLE,
-} from "../../features/marketing/deliverabilityCopy";
+} from "../../features/marketing/deliverabilityLabels";
 
 /**
  * Truthful line for a send where some recipients did not get it. #4892: it

@@ -31,18 +31,17 @@ import { color, radius, space } from "../../../../src/constants/designSystem";
 import { useCurrentBrand } from "../../../../src/hooks/useCurrentBrand";
 import { useCampaigns } from "../../../../src/hooks/marketing/useCampaigns";
 import { useBrandEmailHealth } from "../../../../src/hooks/marketing/useEmailDeliverability";
-import {
-  getCampaignSendProgress,
-  stopCampaignSending,
-  type CampaignSendProgress,
-} from "../../../../src/services/marketing/emailDeliverabilityService";
+import type { CampaignSendProgress } from "../../../../src/services/marketing/emailDeliverabilityService";
+
+// #4972 — loaded on the Stop tap, so the service stays out of the boot bundle.
+const loadDeliverabilityService = () => import("../../../../src/services/marketing/emailDeliverabilityService");
 import {
   STOP_CONFIRM,
   STOP_KEEP,
   STOP_TITLE,
   stopDialogBody,
-} from "../../../../src/features/marketing/deliverabilityCopy";
-import { BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/BrandEmailHealthBanner";
+} from "../../../../src/features/marketing/deliverabilityLabels";
+import { LazyBrandEmailHealthBanner as BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/LazyDeliverability";
 import { useResponsiveLayout } from "../../../../src/hooks/useResponsiveLayout";
 import { cancelScheduled } from "../../../../src/services/marketing/marketingCampaignService";
 import { deleteCampaign } from "../../../../src/services/marketing/campaignDeleteService";
@@ -124,7 +123,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
     let progress: CampaignSendProgress | null = null;
     try {
       // Fresh counts for the dialog's words (the row's own read may be a minute old).
-      progress = await getCampaignSendProgress(id);
+      progress = await (await loadDeliverabilityService()).getCampaignSendProgress(id);
     } catch {
       // The counts are only words in the dialog; it still opens with the plain sentence.
       progress = null;
@@ -143,7 +142,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
     setStopping(true);
     setStopError(null);
     try {
-      await stopCampaignSending(pendingStop.id);
+      await (await loadDeliverabilityService()).stopCampaignSending(pendingStop.id);
       setPendingStop(null);
       // The row turns into "Stopped" from the list itself (stopped_at); its counts follow.
       await campaignsQuery.refetch();

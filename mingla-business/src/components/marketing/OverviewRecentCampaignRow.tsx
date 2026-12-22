@@ -11,9 +11,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, space, type } from "../../constants/designSystem";
 import { Icon, type IconName } from "../ui/Icon";
-import { CANCELLED_LABEL } from "../../features/marketing/deliverabilityCopy";
+import { CANCELLED_LABEL } from "../../features/marketing/deliverabilityLabels";
 import { campaignStatusWords, emailProgressRow } from "../../features/marketing/campaignRowStatus";
-import { CampaignSendingMeta } from "./deliverability/CampaignSendingMeta";
+import { LazyCampaignSendingMeta as CampaignSendingMeta } from "./deliverability/LazyDeliverability";
 import type {
   CampaignStatus,
   MarketingOverviewRecentCampaign,

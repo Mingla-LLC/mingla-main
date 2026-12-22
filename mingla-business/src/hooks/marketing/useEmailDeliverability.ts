@@ -11,21 +11,22 @@ import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { useAuth } from "../../context/AuthContext";
-import {
-  getBrandEmailHealth,
-  getBrandSendingAddress,
-  getBrandEmailListHealth,
-  getBrandPeopleEmailStatus,
-  getCampaignSendProgress,
-  getEmailPacingEstimate,
-  PEOPLE_EMAIL_STATUS_MAX,
-  type BrandEmailHealth,
-  type BrandEmailListHealth,
-  type BrandSendingAddress,
-  type CampaignSendProgress,
-  type EmailPacingEstimate,
-  type PersonEmailStatus,
+import type {
+  BrandEmailHealth,
+  BrandEmailListHealth,
+  BrandSendingAddress,
+  CampaignSendProgress,
+  EmailPacingEstimate,
+  PersonEmailStatus,
 } from "../../services/marketing/emailDeliverabilityService";
+
+/**
+ * #4972 — the service loads on the first read, not with the screen: several screens use these
+ * hooks, and a static import would put the service in the boot bundle every guest downloads.
+ */
+const loadService = () => import("../../services/marketing/emailDeliverabilityService");
+/** Mirrors emailDeliverabilityService.PEOPLE_EMAIL_STATUS_MAX (the server's per-read cap). */
+const PEOPLE_EMAIL_STATUS_MAX = 1000;
 import { deliverabilityKeys } from "./deliverabilityKeys";
 
 const HEALTH_STALE_MS = 60 * 1000;
@@ -46,7 +47,7 @@ export function useBrandEmailHealth(brandId: string | null | undefined): {
   const enabled = isAuthReady && isId(brandId);
   const query = useQuery<BrandEmailHealth>({
     queryKey: enabled ? deliverabilityKeys.brandHealth(brandId as string) : deliverabilityKeys.all,
-    queryFn: () => getBrandEmailHealth(brandId as string),
+    queryFn: async () => (await loadService()).getBrandEmailHealth(brandId as string),
     enabled,
     staleTime: HEALTH_STALE_MS,
     retry: false,
@@ -63,7 +64,7 @@ export function useCampaignSendProgress(campaignId: string | null | undefined): 
   const enabled = isAuthReady && isId(campaignId);
   const query = useQuery<CampaignSendProgress | null>({
     queryKey: enabled ? deliverabilityKeys.campaignProgress(campaignId as string) : deliverabilityKeys.all,
-    queryFn: () => getCampaignSendProgress(campaignId as string),
+    queryFn: async () => (await loadService()).getCampaignSendProgress(campaignId as string),
     enabled,
     staleTime: 30 * 1000,
     retry: false,
@@ -86,7 +87,7 @@ export function useBrandEmailListHealth(brandId: string | null | undefined): {
   const enabled = isAuthReady && isId(brandId);
   const query = useQuery<BrandEmailListHealth>({
     queryKey: enabled ? deliverabilityKeys.listHealth(brandId as string) : deliverabilityKeys.all,
-    queryFn: () => getBrandEmailListHealth(brandId as string),
+    queryFn: async () => (await loadService()).getBrandEmailListHealth(brandId as string),
     enabled,
     staleTime: HEALTH_STALE_MS,
     retry: false,
@@ -105,7 +106,7 @@ export function useBrandPeopleEmailStatus(
   const enabled = isAuthReady && isId(brandId) && ids.length > 0;
   const query = useQuery<Record<string, PersonEmailStatus>>({
     queryKey: enabled ? deliverabilityKeys.peopleStatus(brandId as string, idsKey) : deliverabilityKeys.all,
-    queryFn: () => getBrandPeopleEmailStatus(brandId as string, ids),
+    queryFn: async () => (await loadService()).getBrandPeopleEmailStatus(brandId as string, ids),
     enabled,
     staleTime: HEALTH_STALE_MS,
     retry: false,
@@ -131,7 +132,7 @@ export function useEmailPacingEstimate(
   const enabled = active && isAuthReady && isId(brandId) && count > 0;
   const query = useQuery<EmailPacingEstimate>({
     queryKey: enabled ? deliverabilityKeys.pacingEstimate(brandId as string, count) : deliverabilityKeys.all,
-    queryFn: () => getEmailPacingEstimate(brandId as string, count),
+    queryFn: async () => (await loadService()).getEmailPacingEstimate(brandId as string, count),
     enabled,
     staleTime: PACING_ESTIMATE_STALE_MS,
     refetchOnMount: "always",
@@ -156,7 +157,7 @@ export function useBrandSendingAddress(brandId: string | null | undefined): {
   const enabled = isAuthReady && isId(brandId);
   const query = useQuery<BrandSendingAddress>({
     queryKey: enabled ? deliverabilityKeys.sendingAddress(brandId as string) : deliverabilityKeys.all,
-    queryFn: () => getBrandSendingAddress(brandId as string),
+    queryFn: async () => (await loadService()).getBrandSendingAddress(brandId as string),
     enabled,
     staleTime: 5 * 60 * 1000,
     retry: false,
