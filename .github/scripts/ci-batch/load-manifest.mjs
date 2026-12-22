@@ -746,7 +746,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 step B combined (4943-step-b-all): merged drop-pgjwt, B2+B6, B3 + dead features, B4, B5, B8, B9, B12, B7a-c and B13 notifications/chat/orders onto origin/main d8da601657; every side's rows, suites and filtered-replay skips kept (lists sorted; the B7a-c and B13 chat skips sit beside main's #4962 skips); re-sealed once at the end; MANIFEST.json phase3eContractSha256 matches.
 // #4943 step B combined, #2492 closure: 20290311034943 (B5) and 20290311114943 (B9) skipped by EXACT filename in the #1931 and #2117 filtered replays (B5 reads public_search_documents, address_visibility and path; B9 triggers on whatsapp_ringing; each lane skips the migrations that create them); re-sealed.
 // #4943 B13 group 4 (door broadcast): migration 20290315174943_issue_4943_b13_door_broadcast registered after 20290315164943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B13 chat suite (byte order) in the #1931 and #2117 lists; skipped by EXACT filename in the #1931 filtered replay (its trigger is on door_pay_codes from #4271, which that lane never creates); the #2117 phase-1 replay applies it cleanly; re-sealed.
-export const BOOTSTRAP_SHA256 = "84505d72bb7961df1fabffb250bf01cd121b536892b4ab7e7d891a20b2c342fd";
+// #4943 step B combined: merged 4943-b13-door-broadcast 2fecd7e0ef (20290315174943, skipped by EXACT filename in the #1931 filtered replay beside the B13 chat skip); re-sealed.
+export const BOOTSTRAP_SHA256 = "87a2ff9c9031d6c538b7b8b2b2bbf765d343d5f93674d83a9548b056415594dc";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
