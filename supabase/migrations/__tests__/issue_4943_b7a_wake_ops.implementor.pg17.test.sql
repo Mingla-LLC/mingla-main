@@ -48,11 +48,12 @@ RETURNS void LANGUAGE sql AS $f$
 $f$;
 
 -- ── Objects, privileges, the rewritten command ──────────────────────────────
--- [TEST-MOD-APPROVED #4943] B7c adds its own jobs and ops_wake_b7c_* triggers: count B7a's.
+-- [TEST-MOD-APPROVED #4943] B7b and B7c add their own jobs and triggers; count only the B7a ones.
 SELECT public.t4943b7a_ok(
-  (SELECT count(*) FROM public.ops_wake WHERE job_key IN ('refresh_admin_place_pool_mv', 'crm_reconcile_live',
-                                                          'issue_4238_ad_list_audience_removals_hourly')) = 3
-  AND (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'ops\_wake\_%' AND tgname NOT LIKE 'ops\_wake\_b7c\_%' AND NOT tgisinternal) = 14
+  (SELECT count(*) FROM public.ops_wake
+    WHERE job_key IN ('refresh_admin_place_pool_mv', 'crm_reconcile_live', 'issue_4238_ad_list_audience_removals_hourly')) = 3
+  AND (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'ops\_wake\_%' AND NOT tgisinternal
+        AND tgname !~ '^ops_wake_(rescore|thumbs|b7c)_') = 14
   AND to_regprocedure('public.issue_4943_b7a_wake_guard(text)') IS NOT NULL
   AND to_regprocedure('public.issue_4943_b7a_wake_shadow(integer)') IS NOT NULL
   AND to_regprocedure('public.ops_wake_run(text)') IS NULL,
@@ -318,7 +319,7 @@ SELECT public.t4943b7a_ok(
 DELETE FROM public.ops_wake_shadow_daily;
 SELECT public.t4943b7a_ok(
   NOT EXISTS (SELECT 1 FROM public.issue_4943_b7a_wake_shadow(24) WHERE safe_to_enforce)
-  -- [TEST-MOD-APPROVED #4943] B7c adds its own jobs to the shadow: count B7a's.
+  -- [TEST-MOD-APPROVED #4943] B7b and B7c add jobs to the report; the three B7a jobs are still there.
   AND (SELECT count(*) FROM public.issue_4943_b7a_wake_shadow(24)
         WHERE job_key IN ('refresh_admin_place_pool_mv', 'crm_reconcile_live', 'issue_4238_ad_list_audience_removals_hourly')) = 3,
   'SH-1 with no measured days no job is safe');

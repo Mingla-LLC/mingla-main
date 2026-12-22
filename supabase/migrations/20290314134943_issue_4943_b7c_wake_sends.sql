@@ -60,11 +60,13 @@
 --   each wrapped in an exception block, so a wake failure is a WARNING and the RSVP commits. The
 --   #4943 checkout lock order (events FOR NO KEY UPDATE, then brands FOR SHARE) is not touched.
 --
--- SHADOW (extends B7a's)
---   issue_4943_b7a_wake_window now asks public.ops_wake_did_work(job, run_at, prev_run_at) for any
---   job other than B7a's three; it calls public.ops_wake_work_<job_key>(timestamptz, timestamptz)
+-- SHADOW (extends B7a's and B7b's)
+--   issue_4943_b7a_wake_window (as live after B7b) now asks public.ops_wake_did_work(job, run_at,
+--   prev_run_at) for any job other than B7a's three; it calls public.ops_wake_work_<job_key>(timestamptz, timestamptz)
 --   when that function exists. No evidence function, or an error in it = unknown, so the job is
---   never safe_to_enforce (fail closed). Kick jobs now count unknown too.
+--   never safe_to_enforce (fail closed). Kick jobs now count unknown too. B7b's two window branches
+--   become ops_wake_work_meta_orch_1009_sub_d_ai_score_rescore_sweep and
+--   ops_wake_work_kick_pending_thumb_backfill with the same logic (no change in their counts).
 --   Evidence: issue_4847_call_ai = a call finished (done / failed) within 5 minutes after the run
 --   started; orch_1203_rsvp_qr_backfill = an rsvp_pass notification created within 2 minutes after
 --   the backstop run started and not within 2 minutes after a kick. An inline submit in that window
@@ -78,21 +80,24 @@
 --
 -- ROLLBACK (as postgres):
 --   SET lock_timeout = '5s';
---   SELECT public.issue_4943_b7c_rollback_wake_guards();  -- md5-checked; refuses any mismatch
+--   SELECT public.issue_4943_b7c_rollback_wake_guards();  -- B7c's job only; md5-checked; refuses any mismatch
+--   (issue_4943_b7a_rollback_wake_guards() with no argument restores every guarded job, B7a/B7b/B7c)
 --   DROP FUNCTION public.ops_wake_rsvp_qr_on_change() CASCADE;  -- drops the RSVP triggers
 --   DROP TRIGGER ops_wake_b7c_call_ai_calls_ins ON public.crm_calls;
 --   DROP TRIGGER ops_wake_b7c_call_ai_calls_upd ON public.crm_calls;
 --   DROP TRIGGER ops_wake_b7c_call_ai_settings ON public.ops_settings;
---   re-apply 20290314114943's issue_4943_b7a_wake_guard body (drops the B7c due hook);
+--   re-apply 20290314124943's issue_4943_b7a_wake_guard, issue_4943_b7a_wake_window and
+--   issue_4943_b7a_rollback_wake_guards(text[]) bodies (drops the B7c hook, evidence lookup and md5 line);
 --   DROP FUNCTION public.ops_wake_due(text), public.ops_wake_due_issue_4847_call_ai();
 --   DROP FUNCTION public.issue_4943_b7c_rollback_wake_guards(), public.issue_4943_b7c_guard_commands(),
 --     public.ops_wake_work_issue_4847_call_ai(timestamptz, timestamptz),
---     public.ops_wake_work_orch_1203_rsvp_qr_backfill(timestamptz, timestamptz);
+--     public.ops_wake_work_orch_1203_rsvp_qr_backfill(timestamptz, timestamptz),
+--     public.ops_wake_work_meta_orch_1009_sub_d_ai_score_rescore_sweep(timestamptz, timestamptz),
+--     public.ops_wake_work_kick_pending_thumb_backfill(timestamptz, timestamptz), public.ops_wake_did_work(text, timestamptz, timestamptz);
 --   DELETE FROM public.ops_wake WHERE job_key IN ('issue_4847_call_ai', 'orch_1203_rsvp_qr_backfill');  -- cascades marks, logs, runs, snapshots
 --   DELETE FROM public.admin_config WHERE key = 'issue_4943_wake_enforce:issue_4847_call_ai';
 --   restore issue_4847_call_ai's registry owner_migration (20290123004847_issue_4847_m49_call_jobs.sql);
---   the window, ops_wake_did_work, B7a's scoped rollback and the FOR NO KEY UPDATE kick keep working
---   without B7c's rows (to undo the kick fix too, re-apply 20290314114943's ops_wake_request body).
+--   to undo the kick fix too, re-apply 20290314114943's ops_wake_request body.
 -- Production command before this migration (read 2026-12-22): issue_4847_call_ai md5
 -- 0e4b8015d08cdd74a0a902e80c9e016a (identical to 20290123004847's literal). orch_1203_rsvp_qr_backfill
 -- md5 c861da3d2f04d3378bc5e36563bee875 is not changed.
@@ -106,6 +111,10 @@ DO $precheck$
 BEGIN
   IF to_regclass('public.ops_wake') IS NULL OR to_regprocedure('public.issue_4943_b7a_wake_guard(text)') IS NULL THEN
     RAISE EXCEPTION '#4943 B7c: B7a (20290314114943) must be applied first';
+  END IF;
+  IF to_regprocedure('public.issue_4943_b7b_wake_due(text)') IS NULL
+     OR to_regprocedure('public.issue_4943_b7a_rollback_wake_guards(text[])') IS NULL THEN
+    RAISE EXCEPTION '#4943 B7c: B7b (20290314124943) must be applied first';
   END IF;
 END
 $precheck$;
@@ -347,8 +356,41 @@ $function$;
 REVOKE ALL ON FUNCTION public.ops_wake_work_issue_4847_call_ai(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.ops_wake_work_orch_1203_rsvp_qr_backfill(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 
--- B7a's window with one change: jobs other than B7a's three take their evidence from
--- ops_wake_did_work, and unknown evidence counts as unknown for guard and kick jobs.
+-- B7b's two window branches, moved here unchanged in logic (were CASE arms in B7b's window).
+CREATE OR REPLACE FUNCTION public.ops_wake_work_meta_orch_1009_sub_d_ai_score_rescore_sweep(p_at timestamptz, p_prev timestamptz)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  -- Settled by the next guard from pg_net (issue_4943_b7b_wake_settle); not settled yet = false (as before).
+  RETURN EXISTS (SELECT 1 FROM public.ops_wake_guard_runs r
+                 WHERE r.job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND r.at = p_at AND r.did_work IS TRUE);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.ops_wake_work_kick_pending_thumb_backfill(p_at timestamptz, p_prev timestamptz)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM public.photo_backfill_runs b
+                 WHERE b.city = 'ORCH-0957 place-photo thumbs' AND b.country = 'GLOBAL'
+                   AND b.created_at > p_at AND b.created_at <= p_at + interval '2 minutes');
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.ops_wake_work_meta_orch_1009_sub_d_ai_score_rescore_sweep(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ops_wake_work_kick_pending_thumb_backfill(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+
+-- The window as live after B7b (20290314124943), with these changes only: jobs other than B7a's three take
+-- their evidence from ops_wake_did_work (B7b's two through the functions above, same logic), and unknown
+-- evidence counts as unknown for guard and kick jobs. B7a's and B7b's evidence is never NULL: no change for them.
 CREATE OR REPLACE FUNCTION public.issue_4943_b7a_wake_window(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
   job_key              text,
@@ -398,6 +440,7 @@ BEGIN
                        WHERE (p.updated_at > g.prev_at AND p.updated_at <= g.at) OR (p.created_at > g.prev_at AND p.created_at <= g.at))
                OR EXISTS (SELECT 1 FROM public.seeding_cities c
                        WHERE (c.updated_at > g.prev_at AND c.updated_at <= g.at) OR (c.created_at > g.prev_at AND c.created_at <= g.at)))
+             -- #4943 B7c: every other job (B7b's included) from its ops_wake_work_<job> function; none = unknown.
              ELSE public.ops_wake_did_work(g.job_key, g.at, g.prev_at)
            END AS did_work
     FROM g
@@ -415,7 +458,7 @@ BEGIN
            coalesce(sum(g_in.marks), 0)::integer AS wakes
     FROM g_in GROUP BY g_in.job_key
   ),
-  -- Kick jobs: the backstop runs, from cron history.
+  -- Kick job: the hourly backstop runs, from cron history.
   k_runs AS (
     SELECT w.job_key, d.start_time,
            lag(d.start_time) OVER (PARTITION BY w.job_key ORDER BY d.start_time) AS prev_start
@@ -434,6 +477,7 @@ BEGIN
                  AND NOT EXISTS (SELECT 1 FROM public.ops_wake_log l
                                  WHERE l.job_key = k.job_key AND l.kicked
                                    AND l.at BETWEEN s.started_at - interval '2 minutes' AND s.started_at))
+             -- #4943 B7c: other kick jobs from their ops_wake_work_<job> function; none = unknown.
              ELSE public.ops_wake_did_work(k.job_key, k.start_time, k.prev_start)
            END AS did_work,
            EXISTS (SELECT 1 FROM public.ops_wake_log l
@@ -531,7 +575,8 @@ BEGIN
 END
 $due_check$;
 
--- B7a's guard with one B7c hook (marked "B7c hook"): no mark, but the job's due predicate finds work = wanted.
+-- The guard as live after B7b (20290314124943, both "B7b hook"s intact) plus one "B7c hook": no mark and no
+-- B7b due work, but the job's ops_wake_due_<job> predicate finds work = wanted.
 -- Privileges are kept by CREATE OR REPLACE.
 CREATE OR REPLACE FUNCTION public.issue_4943_b7a_wake_guard(p_job_key text)
 RETURNS boolean
@@ -559,7 +604,11 @@ BEGIN
     WITH gone AS (DELETE FROM public.ops_wake_mark m WHERE m.job_key = p_job_key RETURNING 1)
     SELECT count(*)::integer INTO v_marks FROM gone;
     v_wanted := v_marks > 0;
-    -- B7c hook: work no mark announced (the job's ops_wake_due_<job> predicate; none = marks only).
+    -- B7b hook 1: work no mark announced (thumbs due predicate, rescore failed-call retry).
+    IF NOT v_wanted AND p_job_key IN ('meta_orch_1009_sub_d_ai_score_rescore_sweep', 'kick_pending_thumb_backfill') THEN
+      v_wanted := public.issue_4943_b7b_wake_due(p_job_key);
+    END IF;
+    -- B7c hook: work no mark announced (a job's ops_wake_due_<job> predicate; none = marks only).
     IF NOT v_wanted THEN
       v_wanted := coalesce(public.ops_wake_due(p_job_key), false);
     END IF;
@@ -587,6 +636,15 @@ BEGIN
 
   v_run := coalesce(v_wanted, true) OR NOT v_enforce;
 
+  -- B7b hook 2 (before this run's verdict row): settle the earlier rescore runs from their recorded calls.
+  IF p_job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN
+    BEGIN
+      PERFORM public.issue_4943_b7b_wake_settle(p_job_key, v_run);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'issue_4943 B7b: could not settle %: %', p_job_key, SQLERRM;
+    END;
+  END IF;
+
   BEGIN
     UPDATE public.ops_wake SET last_started_at = now() WHERE job_key = p_job_key;
     INSERT INTO public.ops_wake_guard_runs (job_key, marks, wanted, enforced, ran, reason)
@@ -599,6 +657,12 @@ BEGIN
   RETURN v_run;
 END;
 $function$;
+
+COMMENT ON FUNCTION public.issue_4943_b7a_wake_guard(p_job_key text) IS
+  'Issue #4943 B7a/B7b/B7c. Called in the WHERE clause of a guarded cron job. Consumes the job''s marks, records the verdict and '
+  'last_started_at, and returns true (run) when a mark was found, issue_4943_b7b_wake_due says a B7b job has work, the job''s '
+  'ops_wake_due_<job> predicate finds work (B7c), or the switch (admin_config issue_4943_wake_enforce:<job>) is not jsonb true. '
+  'Any error = true.';
 
 -- ── 5. Guard issue_4847_call_ai (exact prior statement + WHERE guard) ────────
 -- A function so a stack that schedules the job later (Vault-gated) can guard it the same way.
@@ -651,8 +715,10 @@ REVOKE ALL ON FUNCTION public.issue_4943_b7c_guard_commands() FROM PUBLIC, anon,
 
 SELECT public.issue_4943_b7c_guard_commands();
 
--- ── 6. Rollback, each slice its own jobs, refusing an unexpected prior command ──
-CREATE OR REPLACE FUNCTION public.issue_4943_b7c_rollback_wake_guards()
+-- ── 6. Rollback: one md5-checked restore; each slice names its own jobs, no argument = all ──
+-- B7b's keyed restore with the call AI md5 added (that line only). issue_4943_b7a_rollback_wake_guards()
+-- (no argument) stays B7b's: every guarded job, B7c's included.
+CREATE OR REPLACE FUNCTION public.issue_4943_b7a_rollback_wake_guards(p_job_keys text[])
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -663,52 +729,19 @@ DECLARE
   v_row record;
   v_restored integer := 0;
 BEGIN
-  FOR v_row IN
-    SELECT w.job_key, w.prior_command
-    FROM public.ops_wake w
-    WHERE w.job_key = 'issue_4847_call_ai' AND w.mode = 'guard' AND w.prior_command IS NOT NULL
-  LOOP
-    IF md5(v_row.prior_command) <> '0e4b8015d08cdd74a0a902e80c9e016a' THEN
-      RAISE EXCEPTION '#4943 B7c rollback refused: prior_command of % has md5 %, expected 0e4b8015d08cdd74a0a902e80c9e016a',
-        v_row.job_key, md5(v_row.prior_command);
-    END IF;
-  END LOOP;
-  FOR v_row IN
-    SELECT j.jobid, w.prior_command
-    FROM public.ops_wake w JOIN cron.job j ON j.jobname = w.job_key
-    WHERE w.job_key = 'issue_4847_call_ai' AND w.mode = 'guard' AND w.prior_command IS NOT NULL
-  LOOP
-    PERFORM cron.alter_job(job_id := v_row.jobid, command := v_row.prior_command);
-    v_restored := v_restored + 1;
-  END LOOP;
-  RETURN v_restored;
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.issue_4943_b7c_rollback_wake_guards() FROM PUBLIC, anon, authenticated, service_role;
-
--- B7a's rollback, scoped to B7a's two jobs (it refused any guard row it had no md5 for).
-CREATE OR REPLACE FUNCTION public.issue_4943_b7a_rollback_wake_guards()
-RETURNS integer
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-SET lock_timeout = '5s'
-AS $function$
-DECLARE
-  v_row record;
-  v_restored integer := 0;
-BEGIN
-  -- Check every row first: a single mismatch restores nothing.
+  -- Check every selected row first: a single mismatch restores nothing.
   FOR v_row IN
     SELECT w.job_key, w.prior_command,
            CASE w.job_key
              WHEN 'refresh_admin_place_pool_mv' THEN 'f2775b42fd84b90e29512c4d14942607'
              WHEN 'crm_reconcile_live' THEN '569e5dbd9934562eec2bf89aaa13f20a'
+             WHEN 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN '8f7b2c4f273c912d2b575e0e6bc44174'
+             WHEN 'kick_pending_thumb_backfill' THEN 'e1c7744e09236c3e1bf5623fb47cb094'
+             WHEN 'issue_4847_call_ai' THEN '0e4b8015d08cdd74a0a902e80c9e016a'
            END AS expected_md5
     FROM public.ops_wake w
     WHERE w.mode = 'guard' AND w.prior_command IS NOT NULL
-      AND w.job_key IN ('refresh_admin_place_pool_mv', 'crm_reconcile_live')
+      AND (p_job_keys IS NULL OR w.job_key = ANY (p_job_keys))
   LOOP
     IF v_row.expected_md5 IS NULL OR md5(v_row.prior_command) <> v_row.expected_md5 THEN
       RAISE EXCEPTION '#4943 B7a rollback refused: prior_command of % has md5 %, expected %',
@@ -719,7 +752,7 @@ BEGIN
     SELECT j.jobid, w.prior_command
     FROM public.ops_wake w JOIN cron.job j ON j.jobname = w.job_key
     WHERE w.mode = 'guard' AND w.prior_command IS NOT NULL
-      AND w.job_key IN ('refresh_admin_place_pool_mv', 'crm_reconcile_live')
+      AND (p_job_keys IS NULL OR w.job_key = ANY (p_job_keys))
   LOOP
     PERFORM cron.alter_job(job_id := v_row.jobid, command := v_row.prior_command);
     v_restored := v_restored + 1;
@@ -728,7 +761,25 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.issue_4943_b7a_rollback_wake_guards() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.issue_4943_b7a_rollback_wake_guards(text[]) FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.issue_4943_b7a_rollback_wake_guards(text[]) IS
+  'Issue #4943 B7a/B7b/B7c. Restores the prior command of the guarded jobs named (NULL = all) only when every one matches its '
+  'production md5; any mismatch restores nothing.';
+
+-- B7c's own jobs only (B7a: ARRAY['refresh_admin_place_pool_mv','crm_reconcile_live'];
+-- B7b: ARRAY['meta_orch_1009_sub_d_ai_score_rescore_sweep','kick_pending_thumb_backfill']).
+CREATE OR REPLACE FUNCTION public.issue_4943_b7c_rollback_wake_guards()
+RETURNS integer
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+SET lock_timeout = '5s'
+AS $function$
+  SELECT public.issue_4943_b7a_rollback_wake_guards(ARRAY['issue_4847_call_ai']);
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_4943_b7c_rollback_wake_guards() FROM PUBLIC, anon, authenticated, service_role;
 
 -- ── 7. Registry: the guarded command now lives here (schedule unchanged) ─────
 INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status) VALUES

@@ -98,7 +98,9 @@ SELECT public.t4943b7c_ok(
                                'public.ops_wake_work_orch_1203_rsvp_qr_backfill(timestamptz,timestamptz)',
                                'public.issue_4943_b7c_guard_commands()', 'public.issue_4943_b7c_rollback_wake_guards()',
                                'public.ops_wake_due(text)', 'public.ops_wake_due_issue_4847_call_ai()',
-                               'public.issue_4943_b7a_rollback_wake_guards()',
+                               'public.issue_4943_b7a_rollback_wake_guards()', 'public.issue_4943_b7a_rollback_wake_guards(text[])',
+                               'public.ops_wake_work_meta_orch_1009_sub_d_ai_score_rescore_sweep(timestamptz,timestamptz)',
+                               'public.ops_wake_work_kick_pending_thumb_backfill(timestamptz,timestamptz)',
                                'public.issue_4943_b7a_wake_window(timestamptz,timestamptz)']) f
     WHERE has_function_privilege(r, f, 'execute'))
   AND (SELECT bool_and(p.prosecdef AND p.proconfig @> ARRAY['search_path=""'])
@@ -454,25 +456,34 @@ SELECT public.t4943b7c_ok(
 ALTER TABLE public.ops_wake_mark DROP CONSTRAINT t4943b7c_refuse;
 SELECT public.t4943b7c_enforce(false);
 
--- ── Rollback refuses an md5 mismatch, restores on a match; B7a's touches only B7a's jobs ──
+-- ── Rollback refuses an md5 mismatch; each slice restores only its own jobs; no argument = all ──
 UPDATE public.ops_wake SET prior_command = prior_command || ' ' WHERE job_key = 'issue_4847_call_ai';
 DO $t$ BEGIN
   PERFORM public.issue_4943_b7c_rollback_wake_guards();
   RAISE EXCEPTION 'T4943B7C FAIL: RB-1 rollback accepted a changed prior command';
 EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM NOT LIKE '#4943 B7c rollback refused%' THEN RAISE; END IF;
+  IF SQLERRM NOT LIKE '#4943 B7a rollback refused: prior_command of issue_4847_call_ai%' THEN RAISE; END IF;
   RAISE NOTICE 'PASS  RB-1 rollback refuses a prior command whose md5 does not match production';
 END $t$;
 UPDATE public.ops_wake SET prior_command = rtrim(prior_command, ' ') WHERE job_key = 'issue_4847_call_ai';
-SELECT public.issue_4943_b7a_rollback_wake_guards();
+SAVEPOINT t4943b7c_rb_all;
+SELECT public.issue_4943_b7a_rollback_wake_guards(ARRAY['refresh_admin_place_pool_mv', 'crm_reconcile_live']);
 SELECT public.t4943b7c_ok(
   strpos((SELECT command FROM cron.job WHERE jobname = 'issue_4847_call_ai'), 'issue_4943_b7a_wake_guard') > 0,
-  'RB-2 the refused rollback changed nothing, and B7a''s rollback leaves the call AI guard alone');
+  'RB-2 the refused rollback changed nothing, and B7a''s own restore leaves the call AI guard alone');
+ROLLBACK TO SAVEPOINT t4943b7c_rb_all;
 CREATE TEMP TABLE t4943b7c_rb ON COMMIT DROP AS SELECT public.issue_4943_b7c_rollback_wake_guards() AS n;
 SELECT public.t4943b7c_ok(
   (SELECT n FROM t4943b7c_rb) = 1
-  AND md5((SELECT command FROM cron.job WHERE jobname = 'issue_4847_call_ai')) = '0e4b8015d08cdd74a0a902e80c9e016a',
-  'RB-3 with matching md5 the rollback restores the exact prior command');
+  AND md5((SELECT command FROM cron.job WHERE jobname = 'issue_4847_call_ai')) = '0e4b8015d08cdd74a0a902e80c9e016a'
+  AND strpos((SELECT command FROM cron.job WHERE jobname = 'crm_reconcile_live'), 'issue_4943_b7a_wake_guard') > 0,
+  'RB-3 B7c''s rollback restores the exact prior call AI command and nothing else');
+ROLLBACK TO SAVEPOINT t4943b7c_rb_all;
+SELECT public.issue_4943_b7a_rollback_wake_guards();
+SELECT public.t4943b7c_ok(
+  md5((SELECT command FROM cron.job WHERE jobname = 'issue_4847_call_ai')) = '0e4b8015d08cdd74a0a902e80c9e016a'
+  AND (SELECT command FROM cron.job WHERE jobname = 'crm_reconcile_live') = 'SELECT public.crm_reconcile_live()',
+  'RB-4 the no-argument rollback restores every guarded job, call AI included');
 
 -- ── Shadow ──────────────────────────────────────────────────────────────────
 DELETE FROM public.ops_wake_shadow_daily;
@@ -491,6 +502,18 @@ SELECT public.t4943b7c_ok(
   (SELECT misses = 1 AND did_work_runs = 1 AND said_not_wanted = 1 AND unknown = 0
      FROM public.issue_4943_b7a_wake_shadow(1) WHERE job_key = 'issue_4847_call_ai'),
   'SH-2 a run called not wanted that was followed by a finished call is a miss');
+
+-- B7b's evidence, moved into functions, reads exactly what its window branches read.
+INSERT INTO public.ops_wake_guard_runs (job_key, at, marks, wanted, enforced, ran, did_work) VALUES
+  ('meta_orch_1009_sub_d_ai_score_rescore_sweep', now() - interval '40 minutes', 1, true, false, true, true),
+  ('meta_orch_1009_sub_d_ai_score_rescore_sweep', now() - interval '35 minutes', 1, true, false, true, NULL);
+SELECT public.t4943b7c_ok(
+  public.ops_wake_work_meta_orch_1009_sub_d_ai_score_rescore_sweep(now() - interval '40 minutes', NULL) IS TRUE
+  AND public.ops_wake_work_meta_orch_1009_sub_d_ai_score_rescore_sweep(now() - interval '35 minutes', NULL) IS FALSE
+  AND public.ops_wake_work_kick_pending_thumb_backfill(now() - interval '1 hour', NULL) IS FALSE
+  AND (SELECT did_work_runs = 1 AND unknown = 0 FROM public.issue_4943_b7a_wake_shadow(1)
+        WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep'),
+  'EV-1 B7b rescore evidence is the settled did_work (not settled = false), thumbs needs a new run row; no unknowns');
 
 -- A woken job with no evidence function is unknown, so never safe.
 INSERT INTO public.ops_wake (job_key, mode, runs_per_hour) VALUES ('t4943b7c_no_evidence', 'guard', 1);
