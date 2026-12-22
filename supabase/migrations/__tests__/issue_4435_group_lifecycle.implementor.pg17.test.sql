@@ -122,13 +122,16 @@ DECLARE r jsonb; v_s uuid; v_err text;
 BEGIN
   r := pg_temp.call_as('a', $$SELECT public.create_group_chat('Just me', ARRAY[]::uuid[])$$);
   v_s := (r ->> 'sessionId')::uuid;
-  PERFORM pg_temp.ok('C-CREATE 0 friends: live at creation',
-    (SELECT status = 'active' AND board_id IS NOT NULL FROM public.collaboration_sessions WHERE id = v_s));
+  -- TEST-MOD-APPROVED #4943 (20290311014943): Boards are removed, so a new group
+  -- gets no shell board, no board_id and no board_collaborators rows; boardId is NULL.
+  PERFORM pg_temp.ok('C-CREATE 0 friends: live at creation, with no board',
+    (SELECT status = 'active' AND board_id IS NULL FROM public.collaboration_sessions WHERE id = v_s)
+    AND r ? 'boardId' AND jsonb_typeof(r -> 'boardId') = 'null');
   PERFORM pg_temp.ok('C-CREATE 0 friends: creator accepted and in the chat',
     pg_temp.accepted(v_s, 'a') AND (r ->> 'conversationId')::uuid = pg_temp.conv_of(v_s)
     AND EXISTS (SELECT 1 FROM public.conversation_participants WHERE conversation_id = pg_temp.conv_of(v_s) AND user_id = pg_temp.u('a')));
-  PERFORM pg_temp.ok('C-CREATE 0 friends: creator owns the board and has deck prefs',
-    EXISTS (SELECT 1 FROM public.board_collaborators WHERE board_id = (r ->> 'boardId')::uuid AND user_id = pg_temp.u('a') AND role = 'owner')
+  PERFORM pg_temp.ok('C-CREATE 0 friends: creator has deck prefs and no board seat',
+    NOT EXISTS (SELECT 1 FROM public.board_collaborators WHERE user_id = pg_temp.u('a'))
     AND (SELECT participant_prefs ? pg_temp.u('a')::text FROM public.collaboration_sessions WHERE id = v_s));
   INSERT INTO k5 VALUES ('solo', v_s);
 
@@ -141,9 +144,9 @@ BEGIN
     (SELECT count(*) FROM public.conversation_participants WHERE conversation_id = pg_temp.conv_of(v_s)) = 4);
   PERFORM pg_temp.ok('C-CREATE a non-friend and a blocked friend are skipped',
     jsonb_array_length(r -> 'skipped') = 2 AND NOT pg_temp.accepted(v_s, 'x') AND NOT pg_temp.accepted(v_s, 'blk'));
-  PERFORM pg_temp.ok('C-CREATE added friends have accepted invites, board seats and deck prefs',
+  PERFORM pg_temp.ok('C-CREATE added friends have accepted invites and deck prefs, and no board seats',
     (SELECT count(*) FROM public.collaboration_invites WHERE session_id = v_s AND status = 'accepted') = 3
-    AND (SELECT count(*) FROM public.board_collaborators WHERE board_id = (r ->> 'boardId')::uuid) = 4
+    AND NOT EXISTS (SELECT 1 FROM public.board_collaborators WHERE user_id IN (pg_temp.u('b'), pg_temp.u('c'), pg_temp.u('d')))
     AND (SELECT participant_prefs ? pg_temp.u('d')::text FROM public.collaboration_sessions WHERE id = v_s));
   PERFORM pg_temp.ok('C-CREATE one members_added line',
     (SELECT count(*) FROM public.messages WHERE conversation_id = pg_temp.conv_of(v_s) AND card_payload ->> 'event' = 'members_added') = 1);

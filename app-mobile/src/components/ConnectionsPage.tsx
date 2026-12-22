@@ -3551,8 +3551,6 @@ function ConnectionsPageRefactored({
             cleanupSharedSessions(friend.id)
               .then(() => removeFriend(friend.id))
               .then(() => {
-                // Invalidate nearby-people so the map updates relationship state (ORCH-0360)
-                queryClient.invalidateQueries({ queryKey: ['nearby-people'] });
                 onSettled?.(true);
               })
               .catch((e) => {

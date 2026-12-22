@@ -119,9 +119,9 @@ import {
   getCollabChatHeaderActions,
   type CollabChatHeaderActionId,
 } from "./connections/collabChatHeaderUtils";
-import { MentionPopover } from "./board/MentionPopover";
-import { CardTagPopover } from "./board/CardTagPopover";
-import type { Participant } from "./board/ParticipantAvatars";
+import { MentionPopover } from "./chat/MentionPopover";
+import { CardTagPopover } from "./chat/CardTagPopover";
+import type { Participant } from "./chat/ParticipantAvatars";
 import { groupMessages } from "../utils/messageGrouping";
 import { bubbleBottomGap, bubbleTopGap, groupAlbums, type BubbleKind } from "../utils/chatMediaLayout";
 import {

@@ -36,6 +36,10 @@ const followUps = [
   "20290310054969_issue_4969_chat_files.sql",
   // #4912: the hourly new-explorer nudge job, registered by the migration that schedules it.
   "20290311004912_issue_4912_explorer_save_nudge.sql",
+  // #4943 B3: new schedules for the snapshot cleanup and history purge; observer retired (D-9).
+  "20290311004943_issue_4943_b3_cron_trims.sql",
+  // #4943 dead-feature removal: leaderboard presence and tag-along jobs retired with their tables.
+  "20290311014943_issue_4943_dead_features_m1.sql",
   // #4847: the minutely People cache refresh, registered by the migration that schedules it.
   "20290312104847_issue_4847_people_one_screen.sql",
   // #4962: the 5-minute deliverability evaluator, registered by the migration that schedules it.
@@ -58,7 +62,13 @@ Deno.test("B1-C1 seeds after both migrations equal the contract, field by field"
   for (const j of seedRows(m1)) after.set(j.jobname, j);
   for (const r of removed) after.delete(r);
   for (const j of seedRows(m2)) if (!after.has(j.jobname)) after.set(j.jobname, j);
-  for (const f of followUps) for (const j of seedRows(f)) after.set(j.jobname, j);
+  // TEST-MOD-APPROVED #4943 (B3 / dead-feature removal): a follow-up may also retire a job,
+  // by a literal `DELETE FROM public.ops_cron_registry WHERE jobname = '<name>'` at the start of a
+  // line (a rollback note in a comment does not count).
+  for (const f of followUps) {
+    for (const j of seedRows(f)) after.set(j.jobname, j);
+    for (const m of f.matchAll(/^DELETE FROM public\.ops_cron_registry WHERE jobname = '([^']+)'/gm)) after.delete(m[1]);
+  }
   const sorted = [...after.values()].sort((a, b) => (a.jobname < b.jobname ? -1 : 1));
   assertEquals(sorted, contract.jobs);
   assert(seedRows(m1).length >= 117, "part 1 seeds every production job (116 live + 1 pending)");
@@ -89,10 +99,17 @@ Deno.test("B1-C3 class C keeps a clock (I-4943-B-CLASS-C-KEEPS-CLOCK)", () => {
 Deno.test("B1-C4 the 12 unowned jobs are owned now, and the reminders start switched off", () => {
   const adopted = [
     "cleanup-old-notifications", "notify-lifecycle-daily", "notify-holiday-reminder-daily",
-    "compute-engagement-scores-weekly", "notify-birthday-reminder-daily", "cleanup-stale-leaderboard-presence",
-    "expire-tag-along-requests", "orch_0558_match_telemetry_purge", "issue_4402_gig_timers",
+    "compute-engagement-scores-weekly", "notify-birthday-reminder-daily",
+    "orch_0558_match_telemetry_purge", "issue_4402_gig_timers",
     "issue_4847_gmail_backfill", "issue_4847_gmail_renew",
   ];
+  // TEST-MOD-APPROVED #4943: the dead-feature removal (20290311014943) retires the two adopted
+  // jobs that only tended dropped tables; they must be out of the contract and still be adopted
+  // by name in 20290309214943 (history), not silently lost.
+  for (const n of ["cleanup-stale-leaderboard-presence", "expire-tag-along-requests"]) {
+    assert(!contract.jobs.some((x) => x.jobname === n), `${n} is retired from the contract`);
+    assert(m2.includes(`'${n}'`), `${n} is still named by the adoption migration`);
+  }
   for (const n of adopted) {
     const j = contract.jobs.find((x) => x.jobname === n);
     assert(j, `${n} is in the contract`);

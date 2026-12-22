@@ -5,7 +5,7 @@
 -- Runs after the full chain; BEGIN ... ROLLBACK.
 --
 -- MINGLA-INVARIANT: I-4943-B1-CRON-REGISTRY | issue #4943 | every cron.job name is in public.ops_cron_registry with the same schedule and on/off state, and every registry row marked live has its job (issue_4943_cron_registry_drift() is empty); on a stack without Vault rows only the pinned Vault-gated jobs may be absent.
--- MINGLA-INVARIANT: I-4943-B1-CRON-ADOPTED | issue #4943 | the 11 jobs adopted from production (8 legacy, gig timers, Gmail backfill and renew) exist after a rebuild from migrations with production's schedule and byte-identical command (md5 read from production 2026-12-20).
+-- MINGLA-INVARIANT: I-4943-B1-CRON-ADOPTED | issue #4943 | the jobs adopted from production (6 legacy still in use, gig timers, Gmail backfill and renew) exist after a rebuild from migrations with production's schedule and byte-identical command (md5 read from production 2026-12-20); the two adopted jobs for removed features (cleanup-stale-leaderboard-presence, expire-tag-along-requests) are retired by 20290311014943.
 -- MINGLA-INVARIANT: I-4943-B1-REMINDERS-OFF | issue #4943 | notify-calendar-reminder-hourly is gone; notify-calendar-reminder-tomorrow/today/feedback exist INACTIVE and send reminderType tomorrow/today/feedback.
 -- MINGLA-INVARIANT: I-4943-B1-RESPONSE-ATTRIBUTED | issue #4943 | every net.http_request_queue insert made from a pg_cron session is recorded with its backend pid (other sessions are not recorded); issue_4943_cron_response_health attributes it to the cron run on that pid and counts >=400 / timeout responses in a trailing streak; recording never blocks the request and waits at most 100 ms for a lock.
 -- MINGLA-INVARIANT: I-4943-B1-PUSH-RECONCILE-TIMEOUT | issue #4943 | issue_4549_host_push_reconcile calls host-push-reconcile with timeout_milliseconds 55000 and an otherwise unchanged command.
@@ -81,16 +81,18 @@ INSERT INTO t4943b1_prod VALUES
   ('notify-holiday-reminder-daily', '0 9 * * *', '71244e413b7fa2487d5c59790bb91a5f'),
   ('compute-engagement-scores-weekly', '0 6 * * 1', '19c837da88d8f2562a7b4b7af915f726'),
   ('notify-birthday-reminder-daily', '0 9 * * *', '5fb488c3e0157fb95f28ef9eecc1ea06'),
-  ('cleanup-stale-leaderboard-presence', '0 * * * *', '162bd468aeb29e37e3c69909b610941c'),
-  ('expire-tag-along-requests', '0 * * * *', '794dffd9a4d1fb3df7f6757ecb253d9f'),
   ('orch_0558_match_telemetry_purge', '0 3 * * *', 'b8d3bfb534f8d8a63a9c0861769a4626'),
   ('issue_4402_gig_timers', '7-59/15 * * * *', 'c750b0d11e7d93545cb4f0108d1b7f4d'),
   ('issue_4847_gmail_backfill', '*/5 * * * *', '479bb636daba1c5a7cf95c20b3f681c7'),
   ('issue_4847_gmail_renew', '20 4 * * *', '56eeeb55e3f18d3c7e396c025f8eccdf');
 SELECT public.t4943b1_ok(
   (SELECT count(*) FROM t4943b1_prod p JOIN cron.job j
-     ON j.jobname = p.jobname AND j.schedule = p.schedule AND md5(j.command) = p.md5 AND j.active) = 11,
-  'ADOPT-1 the 11 adopted jobs exist, active, with production''s schedule and byte-identical command');
+     ON j.jobname = p.jobname AND j.schedule = p.schedule AND md5(j.command) = p.md5 AND j.active) = 9
+  -- TEST-MOD-APPROVED #4943: the dead-feature removal (20290311014943) retires the two
+  -- adopted jobs that only tended dropped tables (leaderboard presence, tag-along).
+  AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('cleanup-stale-leaderboard-presence', 'expire-tag-along-requests'))
+  AND NOT EXISTS (SELECT 1 FROM public.ops_cron_registry WHERE jobname IN ('cleanup-stale-leaderboard-presence', 'expire-tag-along-requests')),
+  'ADOPT-1 the 9 adopted jobs still in use exist, active, with production''s schedule and byte-identical command; the 2 for removed features are gone');
 
 SELECT public.t4943b1_ok(
   NOT EXISTS (SELECT 1 FROM cron.job WHERE command ~ 'eyJ[A-Za-z0-9_-]{10,}'),

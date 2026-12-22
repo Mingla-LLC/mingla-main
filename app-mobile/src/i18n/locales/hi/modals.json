@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "बोर्ड में जोड़ें",
-    "subtitle": "{{friendName}} को मौजूदा सहयोग बोर्ड में जोड़ें",
-    "no_boards_title": "कोई बोर्ड उपलब्ध नहीं",
-    "no_boards_text": "{{friendName}} पहले से आपके सभी सक्रिय सहयोग बोर्ड में है, या आपके पास अभी कोई बोर्ड नहीं है।",
-    "select_boards": "{{friendName}} को जोड़ने के लिए सहयोग बोर्ड चुनें:",
+    "title": "ग्रुप में जोड़ें",
+    "subtitle": "{{friendName}} को अपने किसी ग्रुप में जोड़ें",
+    "no_boards_title": "जोड़ने के लिए कोई ग्रुप नहीं",
+    "no_boards_text": "{{friendName}} पहले से आपके सभी ग्रुप में हैं, या आपके पास अभी कोई ग्रुप नहीं है।",
+    "select_boards": "{{friendName}} को जोड़ने के लिए ग्रुप चुनें:",
     "all": "सभी",
     "members_count": "{{count}} सदस्य",
     "cards_count": "{{count}} कार्ड",
     "current_members": "वर्तमान सदस्य",
     "cancel": "रद्द करें",
     "adding": "जोड़ा जा रहा है...",
-    "select_boards_button": "बोर्ड चुनें",
-    "add_to_board_button": "बोर्ड में जोड़ें",
-    "add_to_boards_button": "{{count}} बोर्ड में जोड़ें"
+    "select_boards_button": "ग्रुप चुनें",
+    "add_to_board_button": "ग्रुप में जोड़ें",
+    "add_to_boards_button": "{{count}} ग्रुप में जोड़ें"
   },
   "collaboration": {
     "solo": "एकल",

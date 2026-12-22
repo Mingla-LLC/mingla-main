@@ -65,7 +65,11 @@ insert into w4b_expected (tablename, policyname, cmd, permissive, roles, qual, w
   WHERE (((pairings.user_a_id = auth.uid()) AND (pairings.user_b_id = user_visits.user_id)) OR ((pairings.user_b_id = auth.uid()) AND (pairings.user_a_id = user_visits.user_id)))))', null),
   ('user_visits', 'Users can manage their own visits', 'ALL', 'PERMISSIVE', 'public', '(auth.uid() = user_id)', '(auth.uid() = user_id)');
 
-select pg_temp.w4b_mechanical('W4b batch 2', 34);
+-- TEST-MOD-APPROVED #4943: 20290311014943 (dead features) drops these tables with their
+-- policies. The rest of this batch is pinned unchanged.
+delete from w4b_expected where tablename in ('user_location_history', 'user_taste_matches');
+
+select pg_temp.w4b_mechanical('W4b batch 2', 30);
 select pg_temp.w4b_parity('W4b batch 2');
 select pg_temp.w4b_report('W4b batch 2', 9);
 

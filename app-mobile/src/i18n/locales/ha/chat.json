@@ -46,16 +46,16 @@
   "shareVideo": "Raba bidiyo",
   "documentAttach": "Takarda",
   "shareFile": "Raba fayil",
-  "addToBoard": "Ƙara zuwa Hukuma",
+  "addToBoard": "Ƙara zuwa rukuni",
   "boardParticipants": "{{count}} mahalarta",
-  "selectBoardsSubtitle": "Zaɓi hukumomin haɗin gwiwa don ƙara {{name}} zuwa:",
+  "selectBoardsSubtitle": "Zaɓi rukunan da za a ƙara {{name}}:",
   "cancel": "Soke",
-  "addToBoardConfirm": "Ƙara zuwa Hukuma",
-  "noBoardsAvailable": "Babu Hukuma",
-  "noBoardsMessage": "Ƙirƙiri hukumar haɗin gwiwa tukuna don ƙara abokai",
-  "addedToBoard": "An Ƙara zuwa Hukuma!",
-  "addedToBoardMessage": "An ƙara {{name}} zuwa hukumar haɗin gwiwa {{count}}",
-  "addedToBoardMessagePlural": "An ƙara {{name}} zuwa hukumomin haɗin gwiwa {{count}}",
+  "addToBoardConfirm": "Ƙara zuwa rukuni",
+  "noBoardsAvailable": "Babu rukuni tukuna",
+  "noBoardsMessage": "Ka fara ƙirƙirar hirar rukuni don ƙara abokai",
+  "addedToBoard": "An ƙara zuwa rukuni!",
+  "addedToBoardMessage": "An ƙara {{name}} zuwa rukuni {{count}}",
+  "addedToBoardMessagePlural": "An ƙara {{name}} zuwa rukunai {{count}}",
   "friendRemoved": "An Cire Aboki",
   "friendRemovedMessage": "An cire {{name}} daga jerin abokanka",
   "userBlocked": "An Toshe Mai Amfani",
@@ -441,5 +441,32 @@
   "brandChatMoreBookingsA11y_one": "Ƙarin rajista {{count}}. Buɗe sayayyarka",
   "brandChatMoreBookingsA11y_other": "Ƙarin rajista {{count}}. Buɗe sayayyarka",
   "tombstoneHostRemoved": "{{name}} ya cire saƙon",
-  "tombstoneHostRemovedGeneric": "Mai masauki ya cire saƙon"
+  "tombstoneHostRemovedGeneric": "Mai masauki ya cire saƙon",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "We couldn't text {{phone}}. Share the invite link with them instead.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "I've added you to \"{{name}}\" on Mingla. Join here: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tagin kati",
+    "untitled": "Babu Suna",
+    "experience": "Ƙwarewa",
+    "noCardsSaved": "Ba a ajiye katuna ba tukuna"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Ambaci wani"
+  },
+  "participantAvatars": {
+    "noParticipants": "Babu mahalarta",
+    "participant_one": "Mahalarci {{count}}",
+    "participant_other": "Mahalarta {{count}}"
+  }
 }

@@ -49,15 +49,6 @@
       "status": "live"
     },
     {
-      "jobname": "cleanup-stale-leaderboard-presence",
-      "schedule": "0 * * * *",
-      "active": true,
-      "class": "A",
-      "money": false,
-      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
-      "status": "live"
-    },
-    {
       "jobname": "compute-engagement-scores-weekly",
       "schedule": "0 6 * * 1",
       "active": true,
@@ -82,15 +73,6 @@
       "class": "B",
       "money": false,
       "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
-      "status": "live"
-    },
-    {
-      "jobname": "expire-tag-along-requests",
-      "schedule": "0 * * * *",
-      "active": true,
-      "class": "C",
-      "money": false,
-      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
       "status": "live"
     },
     {
@@ -149,11 +131,11 @@
     },
     {
       "jobname": "issue_1221_admin_refund_snapshot_cleanup",
-      "schedule": "3,8,13,18,23,28,33,38,43,48,53,58 * * * *",
+      "schedule": "3 * * * *",
       "active": true,
       "class": "A",
       "money": false,
-      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
+      "owner_migration": "20290311004943_issue_4943_b3_cron_trims.sql",
       "status": "live"
     },
     {
@@ -221,11 +203,11 @@
     },
     {
       "jobname": "issue_1647_cron_log_retention",
-      "schedule": "*/20 * * * *",
+      "schedule": "47 * * * *",
       "active": true,
       "class": "A",
       "money": false,
-      "owner_migration": "20290305024943_issue_4943_cron_history_retention.sql",
+      "owner_migration": "20290311004943_issue_4943_b3_cron_trims.sql",
       "status": "live"
     },
     {
@@ -287,15 +269,6 @@
       "schedule": "4,9,14,19,24,29,34,39,44,49,54,59 * * * *",
       "active": true,
       "class": "B",
-      "money": false,
-      "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
-      "status": "live"
-    },
-    {
-      "jobname": "issue_2491_counter_shadow_observer",
-      "schedule": "9,24,39,54 * * * *",
-      "active": true,
-      "class": "D",
       "money": false,
       "owner_migration": "20280406024275_issue_4275_cron_stagger_more.sql",
       "status": "live"
@@ -846,7 +819,7 @@
       "active": true,
       "class": "B",
       "money": true,
-      "owner_migration": "20290305134943_issue_4943_minutely_cron_guard_and_kickers.sql",
+      "owner_migration": "20290311004943_issue_4943_b3_cron_trims.sql",
       "status": "live"
     },
     {
@@ -891,7 +864,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20260506000001_orch_0737_async_trial_runs.sql",
+      "owner_migration": "20290311004943_issue_4943_b3_cron_trims.sql",
       "status": "live"
     },
     {

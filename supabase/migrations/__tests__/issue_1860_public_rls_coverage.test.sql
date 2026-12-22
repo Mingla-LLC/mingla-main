@@ -105,8 +105,9 @@ END $t$;
 --
 -- `_archive_orch_0898_board_messages_pre_migration` is created by the chain and
 -- never dropped by it, so a fresh replay HAS it; production does not, because it
--- was removed outside the chain. It is checked when present, which is why the
--- floor is 11 and not 12.
+-- was removed outside the chain. It is checked when present.
+-- TEST-MOD-APPROVED #4943: 20290311014943 drops the eight backup tables and
+-- seed_map_presence (dead features), so the floor is 4 (3 on production).
 -- ---------------------------------------------------------------------------
 DO $t$
 DECLARE v_tbl text; v_checked int := 0; v_rls boolean; v_forced boolean; v_pol int;
@@ -161,9 +162,9 @@ BEGIN
     v_checked := v_checked + 1;
   END LOOP;
 
-  IF v_checked < 11 THEN
+  IF v_checked < 4 THEN
     RAISE EXCEPTION
-      'issue_1860 T-03 VACUITY: only % of the #1860 tables exist to be checked (floor 11)',
+      'issue_1860 T-03 VACUITY: only % of the #1860 tables exist to be checked (floor 4)',
       v_checked;
   END IF;
   RAISE NOTICE 'issue_1860 T-03/T-04: % tables checked', v_checked;
@@ -182,17 +183,20 @@ END $t$;
 --   * anon holds no SELECT (a future, stronger state): denial is by GRANT and
 --     the privilege absence is asserted directly.
 -- ---------------------------------------------------------------------------
-INSERT INTO public._backup_friends (id, user_id, status)
-VALUES ('00000000-0000-0000-0000-000000001860', '00000000-0000-0000-0000-000000001860', 'probe');
+-- TEST-MOD-APPROVED #4943: _backup_friends is dropped by 20290311014943 (Seth, 21 Dec:
+-- all backup/archive tables go), so the probe reads used_trial_phones, another
+-- #1860 table that is RLS-on with zero policies.
+INSERT INTO public.used_trial_phones (phone_hash)
+VALUES ('issue-1860-probe');
 
 DO $t$
 DECLARE v_n bigint; v_denied boolean := false; v_granted boolean;
 BEGIN
-  v_granted := has_table_privilege('anon', 'public._backup_friends', 'SELECT');
+  v_granted := has_table_privilege('anon', 'public.used_trial_phones', 'SELECT');
 
   BEGIN
     SET LOCAL ROLE anon;
-    SELECT count(*) INTO v_n FROM public._backup_friends;
+    SELECT count(*) INTO v_n FROM public.used_trial_phones;
   EXCEPTION WHEN insufficient_privilege THEN
     v_denied := true;
   END;
@@ -204,7 +208,7 @@ BEGIN
     END IF;
     IF v_n <> 0 THEN
       RAISE EXCEPTION
-        'issue_1860 T-05a: anon read % row(s) from public._backup_friends — RLS is not denying an unauthenticated caller',
+        'issue_1860 T-05a: anon read % row(s) from public.used_trial_phones — RLS is not denying an unauthenticated caller',
         v_n;
     END IF;
     RAISE NOTICE 'issue_1860 T-05a: anon holds SELECT and RLS returned 0 rows';
@@ -220,12 +224,12 @@ END $t$;
 -- With the grant in place the row MUST reappear; that is the proof T-05a's zero
 -- came from RLS and not from an empty table, a missing grant, or a typo'd name.
 SAVEPOINT issue_1860_revert;
-ALTER TABLE public._backup_friends DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.used_trial_phones DISABLE ROW LEVEL SECURITY;
 
 DO $t$
 DECLARE v_n bigint; v_denied boolean := false; v_granted boolean;
 BEGIN
-  v_granted := has_table_privilege('anon', 'public._backup_friends', 'SELECT');
+  v_granted := has_table_privilege('anon', 'public.used_trial_phones', 'SELECT');
   IF NOT v_granted THEN
     RAISE NOTICE 'issue_1860 T-05b: anon holds no SELECT; the revert probe is not applicable';
     RETURN;
@@ -233,7 +237,7 @@ BEGIN
 
   BEGIN
     SET LOCAL ROLE anon;
-    SELECT count(*) INTO v_n FROM public._backup_friends;
+    SELECT count(*) INTO v_n FROM public.used_trial_phones;
   EXCEPTION WHEN insufficient_privilege THEN
     v_denied := true;
   END;
@@ -253,8 +257,8 @@ RELEASE SAVEPOINT issue_1860_revert;
 -- Belt: the rollback restored the enable.
 DO $t$
 BEGIN
-  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public._backup_friends'::regclass) THEN
-    RAISE EXCEPTION 'issue_1860 T-05c: the revert savepoint did not restore RLS on public._backup_friends';
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.used_trial_phones'::regclass) THEN
+    RAISE EXCEPTION 'issue_1860 T-05c: the revert savepoint did not restore RLS on public.used_trial_phones';
   END IF;
 END $t$;
 

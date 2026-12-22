@@ -84,7 +84,6 @@ function code(source) {
 
 const SHARE = "app-mobile/src/components/ShareModal.tsx";
 const ADD_BOARD = "app-mobile/src/components/AddToBoardModal.tsx";
-const BOARD_MEMBER = "app-mobile/src/components/BoardMemberManagementModal.tsx";
 const FRIEND_ACTIONS = "app-mobile/src/components/friends/FriendActionsSheet.tsx";
 const CHOOSER = "app-mobile/src/components/connections/FriendsActionChooserSheet.tsx";
 // #4435: PendingCollabChatSheet was deleted (groups are live at once); its T-9
@@ -93,14 +92,12 @@ const CHOOSER = "app-mobile/src/components/connections/FriendsActionChooserSheet
 function run() {
   const share = read(SHARE);
   const addBoard = read(ADD_BOARD);
-  const boardMember = read(BOARD_MEMBER);
   const friendActions = read(FRIEND_ACTIONS);
   const chooser = read(CHOOSER);
 
   const ALL = [
     ["ShareModal", share],
     ["AddToBoardModal", addBoard],
-    ["BoardMemberManagementModal", boardMember],
     ["FriendActionsSheet", friendActions],
     ["FriendsActionChooserSheet", chooser],
   ];
@@ -152,14 +149,7 @@ function run() {
   );
   assert.match(code(addBoard), /stickyFooter=\{/, "T-5 AddToBoard pins its Cancel/Add footer (stickyFooter)");
 
-  // ── T-6: BoardMemberManagementModal — member list at ['80%'] ───────────────
-  assert.match(code(boardMember), /snapPoints=\{BOARD_MEMBER_SNAP_POINTS\}/, "T-6 BoardMember passes its snap");
-  assert.match(
-    code(boardMember),
-    /BOARD_MEMBER_SNAP_POINTS\s*=\s*\[\s*['"]80%['"]\s*\]/,
-    "T-6 BoardMember snap is ['80%'] (preserves prior maxHeight 80%)",
-  );
-  assert.match(code(boardMember), /stickyFooter=\{/, "T-6 BoardMember pins its actions footer (inline confirms stay in body)");
+  // TEST-MOD-APPROVED #4943: BoardMemberManagementModal (dead Boards UI, zero importers) is deleted; its assertions retire.
 
   // ── T-7: FriendActionsSheet — fixed-snap menu + keeps its sub-modals ───────
   // A fixed snap (NOT enableDynamicSizing) is required: content-height sheets
@@ -199,8 +189,6 @@ function run() {
   assert.doesNotMatch(code(share), /backdropTouch:\s*\{/, "T-A1 ShareModal old `backdropTouch` style removed");
   assert.doesNotMatch(code(addBoard), /modalOverlay:\s*\{/, "T-A1 AddToBoard old `modalOverlay` scrim style removed");
   assert.doesNotMatch(code(addBoard), /modalContainer:\s*\{/, "T-A1 AddToBoard old `modalContainer` card style removed");
-  assert.doesNotMatch(code(boardMember), /modalOverlay:\s*\{/, "T-A1 BoardMember old `modalOverlay` scrim style removed");
-  assert.doesNotMatch(code(boardMember), /modalContainer:\s*\{/, "T-A1 BoardMember old `modalContainer` card style removed");
   assert.doesNotMatch(code(friendActions), /overlay:\s*\{/, "T-A1 FriendActions old `overlay` scrim style removed");
   assert.doesNotMatch(code(friendActions), /handle:\s*\{/, "T-A1 FriendActions cosmetic `handle` removed (replaced by gorhom handle)");
   assert.doesNotMatch(code(chooser), /backdrop:\s*\{/, "T-A1 Chooser old `backdrop` scrim style removed");

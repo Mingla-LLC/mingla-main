@@ -124,7 +124,11 @@ DECLARE
 BEGIN
   UPDATE public._archive_orch_0700_doomed_columns SET retention_drop_date = current_date + 30;
 
+  -- TEST-MOD-APPROVED #4943: 20290311014943 drops _archive_card_pool and
+  -- _archive_card_pool_stops itself (export-then-drop, guarded by this manifest),
+  -- so on a full replay only _archive_orch_0700_doomed_columns remains here.
   FOREACH v_t IN ARRAY ARRAY['_archive_card_pool','_archive_card_pool_stops','_archive_orch_0700_doomed_columns'] LOOP
+    CONTINUE WHEN to_regclass('public.' || quote_ident(v_t)) IS NULL;
     EXECUTE format('SELECT count(*) FROM public.%I', v_t) INTO v_n;
     PERFORM public.issue_1647_record_archive_export(
       v_t, v_n, 4096, repeat('d', 64), '/tmp/issue-1647/' || v_t || '.ndjson');
@@ -159,7 +163,8 @@ BEGIN
     RAISE EXCEPTION 'the dry run reported no would_drop entries: %', v_res;
   END IF;
   FOREACH v_t IN ARRAY ARRAY['_archive_card_pool','_archive_card_pool_stops','_archive_orch_0700_doomed_columns'] LOOP
-    IF to_regclass('public.' || quote_ident(v_t)) IS NULL THEN
+    IF to_regclass('public.' || quote_ident(v_t)) IS NULL
+       AND (v_res -> 'tables') @> jsonb_build_array(jsonb_build_object('table', v_t, 'action', 'would_drop')) THEN
       RAISE EXCEPTION 'the DRY RUN dropped %', v_t;
     END IF;
   END LOOP;

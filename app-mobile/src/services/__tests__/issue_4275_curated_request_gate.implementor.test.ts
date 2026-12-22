@@ -179,6 +179,6 @@ Deno.test("every app call to the function goes through the gate, with a source",
   assert(/resetCuratedRequests\(\)/.test(cleanup), "sign-out resets the gate");
   const deck = Deno.readTextFileSync(new URL("../deckService.ts", import.meta.url));
   assert(/source: 'deck'/.test(deck), "the deck names itself");
-  const map = Deno.readTextFileSync(new URL("../../hooks/useMapCards.ts", import.meta.url));
-  assert(/source: 'map'/.test(map), "the map names itself");
+  // TEST-MOD-APPROVED #4943: the people map (useMapCards) is deleted, so 'deck' is the only source.
+  assert(/source\?: 'deck';/.test(service), "the deck is the only caller left");
 });

@@ -47,12 +47,14 @@ Deno.test("R3 the creator's Delete removes the other members, then the session",
   assert(found, "a delete of the other members followed by the session delete exists");
 });
 
-Deno.test("R6-legacy accepting the second invite creates the board and activates the session", () => {
+// TEST-MOD-APPROVED #4943: Boards are removed, so the second accept activates the
+// session (same 2-accepted rule) and writes no boards / board_collaborators rows.
+Deno.test("R6-legacy accepting the second invite activates the session, with no board", () => {
   const service = read("src/services/collaborationInviteService.ts");
   assert(/acceptedMembers\.length >= 2/.test(service), "activation waits for 2 accepted (INV-6 legacy)");
-  assert(/from\('boards'\)\s*\.insert\(/.test(service), "a board is created");
-  assert(/from\('board_collaborators'\)\s*\.upsert\(/.test(service), "board collaborators are written");
-  assert(/update\(\{ status: 'active'/.test(service), "the session becomes active");
+  assert(!/from\('boards'\)/.test(service), "no board is created");
+  assert(!/from\('board_collaborators'\)/.test(service), "no board collaborators are written");
+  assert(/update\(\{ status: 'active'[\s\S]{0,120}\.eq\('status', 'pending'\)/.test(service), "the session becomes active, guarded on pending");
 });
 
 Deno.test("R11-selector collab mode with fewer than 2 accepted waits for participants", () => {

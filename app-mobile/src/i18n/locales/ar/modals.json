@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "إضافة إلى لوحة",
-    "subtitle": "إضافة {{friendName}} إلى لوحات التعاون الحالية",
-    "no_boards_title": "لا توجد لوحات متاحة",
-    "no_boards_text": "{{friendName}} موجود بالفعل في جميع لوحات التعاون النشطة، أو ليس لديك لوحات بعد.",
-    "select_boards": "اختر لوحات التعاون لإضافة {{friendName}} إليها:",
+    "title": "إضافة إلى مجموعة",
+    "subtitle": "أضف {{friendName}} إلى إحدى مجموعاتك",
+    "no_boards_title": "لا توجد مجموعات للإضافة إليها",
+    "no_boards_text": "{{friendName}} موجود بالفعل في كل مجموعاتك، أو ليس لديك مجموعات بعد.",
+    "select_boards": "اختر المجموعات لإضافة {{friendName}} إليها:",
     "all": "الكل",
     "members_count": "{{count}} أعضاء",
     "cards_count": "{{count}} بطاقات",
     "current_members": "الأعضاء الحاليون",
     "cancel": "إلغاء",
     "adding": "جارٍ الإضافة...",
-    "select_boards_button": "اختر اللوحات",
-    "add_to_board_button": "إضافة إلى لوحة",
-    "add_to_boards_button": "إضافة إلى {{count}} لوحات"
+    "select_boards_button": "اختر المجموعات",
+    "add_to_board_button": "إضافة إلى المجموعة",
+    "add_to_boards_button": "إضافة إلى {{count}} مجموعات"
   },
   "collaboration": {
     "solo": "فردي",

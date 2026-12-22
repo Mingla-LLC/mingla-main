@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Ƙara Zuwa Allo",
-    "subtitle": "Ƙara {{friendName}} zuwa allon haɗin gwiwa",
-    "no_boards_title": "Babu Allo",
-    "no_boards_text": "{{friendName}} yana cikin dukan allon haɗin gwiwarku, ko kuma ba ku da allo tukuna.",
-    "select_boards": "Zaɓi allon haɗin gwiwa don ƙara {{friendName}}:",
+    "title": "Ƙara zuwa rukuni",
+    "subtitle": "Ƙara {{friendName}} zuwa ɗaya daga cikin rukunanka",
+    "no_boards_title": "Babu rukunin da za a ƙara",
+    "no_boards_text": "{{friendName}} yana cikin duk rukunanka, ko kuma ba ka da rukuni tukuna.",
+    "select_boards": "Zaɓi rukunan da za a ƙara {{friendName}}:",
     "all": "Duka",
     "members_count": "Membobi {{count}}",
     "cards_count": "Katuna {{count}}",
     "current_members": "Membobin yanzu",
     "cancel": "Soke",
     "adding": "Ana ƙarawa...",
-    "select_boards_button": "Zaɓi Allo",
-    "add_to_board_button": "Ƙara Zuwa Allo",
-    "add_to_boards_button": "Ƙara Zuwa Allo {{count}}"
+    "select_boards_button": "Zaɓi rukunai",
+    "add_to_board_button": "Ƙara zuwa rukuni",
+    "add_to_boards_button": "Ƙara zuwa rukunai {{count}}"
   },
   "collaboration": {
     "solo": "Kai Kaɗai",

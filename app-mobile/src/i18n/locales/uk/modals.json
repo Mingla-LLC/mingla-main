@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Додати to Board",
-    "subtitle": "Додати {{friendName}} to existing collaboration boards",
-    "no_boards_title": "Ні Available Boards",
-    "no_boards_text": "{{friendName}} is already in all your active collaboration boards, or you don't have any boards yet.",
-    "select_boards": "Select collaboration boards to add {{friendName}} to:",
+    "title": "Додати до групи",
+    "subtitle": "Додайте {{friendName}} до однієї з ваших груп",
+    "no_boards_title": "Немає груп для додавання",
+    "no_boards_text": "{{friendName}} вже в усіх ваших групах, або у вас ще немає груп.",
+    "select_boards": "Виберіть групи для {{friendName}}:",
     "all": "All",
     "members_count": "{{count}} members",
     "cards_count": "{{count}} cards",
     "current_members": "Current members",
     "cancel": "Скасувати",
     "adding": "Додатиing...",
-    "select_boards_button": "Select Boards",
-    "add_to_board_button": "Додати to Board",
-    "add_to_boards_button": "Додати to {{count}} Boards"
+    "select_boards_button": "Вибрати групи",
+    "add_to_board_button": "Додати до групи",
+    "add_to_boards_button": "Додати до груп: {{count}}"
   },
   "collaboration": {
     "solo": "Solo",

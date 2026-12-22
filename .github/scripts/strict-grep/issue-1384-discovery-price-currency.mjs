@@ -87,9 +87,7 @@ const rules = {
       "(card as any).cardType === 'curated'",
     ],
   },
-  pairedMap: {
-    required: ["...canonicalDiscoveryPriceFields(cardData)"],
-  },
+  // TEST-MOD-APPROVED #4943: usePairedMapSavedCards (dead people-map hook) is deleted.
   collabSave: {
     required: ["...canonicalDiscoveryPriceFields(card)"],
   },
@@ -250,19 +248,7 @@ const rules = {
       "tier/Google ordinal venue money",
     ],
   },
-  board: {
-    required: ["{cardData.priceRange ? (", "{cardData.priceRange}"],
-    venueOnly: true,
-    forbid: [
-      "fabricated dollar/pound literal",
-      "hardcoded USD/GBP authority",
-      "rate-one fallback",
-      "tier threshold money",
-      "tier/Google ordinal venue money",
-    ],
-    exclusion:
-      "The earlier isCurated branch is explicitly excluded and retains curated itinerary estimates.",
-  },
+  // TEST-MOD-APPROVED #4943: SwipeableSessionCards (dead Boards UI) is deleted.
   admin: {
     required: [
       "issue_1384_admin_update_place_and_discovery_range",
@@ -787,7 +773,6 @@ const paths = {
   holidayMapper: "app-mobile/src/components/utils/holidayCardToExpandedCardData.ts",
   holidayService: "app-mobile/src/services/holidayCardsService.ts",
   calendarService: "app-mobile/src/services/calendarService.ts",
-  pairedMap: "app-mobile/src/hooks/usePairedMapSavedCards.ts",
   collabSave: "app-mobile/src/components/helpers/collabSaveCard.ts",
   appState: "app-mobile/src/components/AppStateManager.tsx",
   savedTab: "app-mobile/src/components/activity/SavedTab.tsx",
@@ -803,7 +788,6 @@ const paths = {
   holidayView: "app-mobile/src/components/PersonHolidayView.tsx",
   swipeable: "app-mobile/src/components/SwipeableCards.tsx",
   deckModel: "app-mobile/src/components/deckCard/deckCardModel.ts",
-  board: "app-mobile/src/components/board/SwipeableSessionCards.tsx",
   admin: "mingla-admin/src/pages/PlacePoolManagementPage.jsx",
   adminHandler: "supabase/functions/admin-review-venue-claim/index.ts",
   adminRules: "mingla-admin/src/lib/deckCardPreviewRules.js",

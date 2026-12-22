@@ -46,16 +46,16 @@
   "shareVideo": "Chia sẻ video",
   "documentAttach": "Tài liệu",
   "shareFile": "Chia sẻ tệp",
-  "addToBoard": "Thêm vào bảng",
+  "addToBoard": "Thêm vào nhóm",
   "boardParticipants": "{{count}} người tham gia",
-  "selectBoardsSubtitle": "Chọn bảng cộng tác để thêm {{name}}:",
+  "selectBoardsSubtitle": "Chọn nhóm để thêm {{name}}:",
   "cancel": "Hủy",
-  "addToBoardConfirm": "Thêm vào bảng",
-  "noBoardsAvailable": "Không có bảng",
-  "noBoardsMessage": "Tạo bảng cộng tác trước để thêm bạn bè",
-  "addedToBoard": "Đã thêm vào bảng!",
-  "addedToBoardMessage": "{{name}} đã được thêm vào {{count}} bảng cộng tác",
-  "addedToBoardMessagePlural": "{{name}} đã được thêm vào {{count}} bảng cộng tác",
+  "addToBoardConfirm": "Thêm vào nhóm",
+  "noBoardsAvailable": "Chưa có nhóm",
+  "noBoardsMessage": "Hãy tạo cuộc trò chuyện nhóm trước để thêm bạn bè",
+  "addedToBoard": "Đã thêm vào nhóm!",
+  "addedToBoardMessage": "Đã thêm {{name}} vào {{count}} nhóm",
+  "addedToBoardMessagePlural": "Đã thêm {{name}} vào {{count}} nhóm",
   "friendRemoved": "Đã xóa bạn bè",
   "friendRemovedMessage": "{{name}} đã bị xóa khỏi danh sách bạn bè",
   "userBlocked": "Đã chặn người dùng",
@@ -426,5 +426,32 @@
   "brandChatBannerError": "Không thể tải sự kiện của bạn. Nhấn để thử lại.",
   "brandChatMoreBookingsA11y_other": "Thêm {{count}} đặt chỗ. Mở mục mua hàng",
   "tombstoneHostRemoved": "Tin nhắn đã bị {{name}} xóa",
-  "tombstoneHostRemovedGeneric": "Tin nhắn đã bị chủ nhà xóa"
+  "tombstoneHostRemovedGeneric": "Tin nhắn đã bị chủ nhà xóa",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "Chúng tôi không thể nhắn tin tới {{phone}}. Hãy chia sẻ liên kết mời cho họ.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Mình đã thêm bạn vào \"{{name}}\" trên Mingla. Tham gia tại đây: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Gắn thẻ",
+    "untitled": "Chưa đặt tên",
+    "experience": "Trải nghiệm",
+    "noCardsSaved": "Chưa có thẻ nào được lưu"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Nhắc đến ai đó"
+  },
+  "participantAvatars": {
+    "noParticipants": "Không có người tham gia",
+    "participant_one": "{{count}} người tham gia",
+    "participant_other": "{{count}} người tham gia"
+  }
 }

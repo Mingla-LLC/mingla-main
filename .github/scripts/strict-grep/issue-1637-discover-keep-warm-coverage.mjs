@@ -134,8 +134,8 @@ const denseKeepComments = (src) =>
  * @param {string} denseSrc
  * @returns {string[]|null}
  */
-export function parseWarmList(denseSrc) {
-  const marker = "FUNCTIONS_TO_WARM=[";
+export function parseWarmList(denseSrc, name = "FUNCTIONS_TO_WARM") {
+  const marker = `${name}=[`;
   const start = denseSrc.indexOf(marker);
   if (start === -1) return null;
   const open = start + marker.length;
@@ -220,8 +220,25 @@ export function runGate(raw) {
       );
     }
   }
+  // #4943 decision D-8 (TEST-MOD-APPROVED #4943): a pre-#1637 entry may be left
+  // cold only while it is named in the keep-warm `D8_COLD_START_TRIAL` literal,
+  // which may hold at most two names and never a Discover cold-open endpoint.
+  const trialList = parseWarmList(codes.keepWarm, "D8_COLD_START_TRIAL") ?? [];
+  if (trialList.length > 2) {
+    failures.push(
+      `${PATHS.keepWarm}: D8_COLD_START_TRIAL names ${trialList.length} functions; decision D-8 allows two.`,
+    );
+  }
+  for (const fn of trialList) {
+    if (!PREEXISTING_WARM.includes(fn)) {
+      failures.push(
+        `${PATHS.keepWarm}: D8_COLD_START_TRIAL names \`${fn}\`, which is not one of the pre-#1637 entries ` +
+          "(the Discover cold-open endpoints can never be left cold).",
+      );
+    }
+  }
   for (const fn of PREEXISTING_WARM) {
-    if (!warmList.includes(fn)) {
+    if (!warmList.includes(fn) && !trialList.includes(fn)) {
       failures.push(
         `${PATHS.keepWarm}: \`${fn}\` was warmed BEFORE #1637 and has been dropped from FUNCTIONS_TO_WARM. ` +
           "The warm list is append-only in effect — trading one hot path for another is a silent regression.",
@@ -297,7 +314,7 @@ export function runGate(raw) {
     messages: [
       `OK [I-PROPOSED-1637-DISCOVER-KEEP-WARM-COVERAGE]: ${EXPECTED_FILES} files scanned; ` +
         `FUNCTIONS_TO_WARM holds ${warmList.length} entries incl. all ${REQUIRED_DISCOVER_WARM.length} Discover ` +
-        `endpoints and all ${PREEXISTING_WARM.length} pre-#1637 ones; ` +
+        `endpoints and all ${PREEXISTING_WARM.length} pre-#1637 ones (warm or on the named D-8 cold-start trial); ` +
         `${Object.keys(VALIDATION_AFTER_WARMPING).length} warmPing short-circuits verified ahead of their validation; ` +
         "the retired false comment is absent and the keep-warm pointer is present.",
     ],
@@ -379,6 +396,31 @@ if (process.argv.includes("--self-test")) {
     const f = clean();
     f.keepWarm = f.keepWarm.replace("'discover-cards',\n", "");
     expect("pre-existing warm entry dropped", runGate(f).code, 1);
+  }
+  // 5b — #4943 D-8: a pre-#1637 entry left cold while named on the trial list passes.
+  {
+    const f = clean();
+    f.keepWarm = f.keepWarm
+      .replace("'get-person-hero-cards',\n", "")
+      .replace("const FUNCTIONS_TO_WARM", "const D8_COLD_START_TRIAL = ['get-person-hero-cards'];\n      const FUNCTIONS_TO_WARM");
+    expect("D-8 trial entry left cold", runGate(f).code, 0);
+  }
+  // 5c — the trial list can never name a Discover cold-open endpoint.
+  {
+    const f = clean();
+    f.keepWarm = f.keepWarm
+      .replace("'ticketmaster-events',\n", "")
+      .replace("const FUNCTIONS_TO_WARM", "const D8_COLD_START_TRIAL = ['ticketmaster-events'];\n      const FUNCTIONS_TO_WARM");
+    expect("D-8 trial names a Discover endpoint", runGate(f).code, 1);
+  }
+  // 5d — the trial list holds at most two names.
+  {
+    const f = clean();
+    f.keepWarm = f.keepWarm.replace(
+      "const FUNCTIONS_TO_WARM",
+      "const D8_COLD_START_TRIAL = ['discover-cards', 'generate-curated-experiences', 'get-person-hero-cards'];\n      const FUNCTIONS_TO_WARM",
+    );
+    expect("D-8 trial over two names", runGate(f).code, 1);
   }
   // 6 — the name appears only in PROSE, not in the array (the shape a
   //     substring-matching gate would wave through).
@@ -520,7 +562,7 @@ if (process.argv.includes("--self-test")) {
   }
   console.log(
     "#1637 DISCOVER-KEEP-WARM-COVERAGE self-test PASS " +
-      "(22/22: 1 clean, 2-6 warm-list coverage incl. fails-on-revert + prose-only, " +
+      "(25/25: 1 clean, 2-6 warm-list coverage incl. fails-on-revert + prose-only, 5b-5d #4943 D-8 cold-start trial, " +
       "7-9 warmPing short-circuit presence/ordering/shape, " +
       "10/10b/10c/10d retired-comment revival verbatim/reflowed/recased/block, 11 pointer, " +
       "12-16 vacuity, 17 comment-strip, 18 reformat, 19 quote-style).",

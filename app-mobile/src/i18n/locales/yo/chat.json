@@ -46,16 +46,16 @@
   "shareVideo": "Pín fídíò",
   "documentAttach": "Ìwé",
   "shareFile": "Pín fáìlì",
-  "addToBoard": "Fi Kún Bọ́ọ̀dù",
+  "addToBoard": "Fi kún ẹgbẹ́",
   "boardParticipants": "{{count}} olùkópa",
-  "selectBoardsSubtitle": "Yan àwọn bọ́ọ̀dù ìfọwọ́sowọ́pọ̀ láti fi {{name}} kún:",
+  "selectBoardsSubtitle": "Yan àwọn ẹgbẹ́ láti fi {{name}} kún:",
   "cancel": "Fagilé",
-  "addToBoardConfirm": "Fi Kún Bọ́ọ̀dù",
-  "noBoardsAvailable": "Kò Sí Bọ́ọ̀dù",
-  "noBoardsMessage": "Ṣẹ̀dá bọ́ọ̀dù ìfọwọ́sowọ́pọ̀ ní àkọ́kọ́ láti fi ọ̀rẹ́ kún",
-  "addedToBoard": "A Ti Fi Kún Bọ́ọ̀dù!",
-  "addedToBoardMessage": "A ti fi {{name}} kún bọ́ọ̀dù ìfọwọ́sowọ́pọ̀ {{count}}",
-  "addedToBoardMessagePlural": "A ti fi {{name}} kún àwọn bọ́ọ̀dù ìfọwọ́sowọ́pọ̀ {{count}}",
+  "addToBoardConfirm": "Fi kún ẹgbẹ́",
+  "noBoardsAvailable": "Kò sí ẹgbẹ́ síbẹ̀",
+  "noBoardsMessage": "Kọ́kọ́ ṣẹ̀dá ìjíròrò ẹgbẹ́ láti fi àwọn ọ̀rẹ́ kún",
+  "addedToBoard": "A ti fi kún ẹgbẹ́!",
+  "addedToBoardMessage": "A ti fi {{name}} kún ẹgbẹ́ {{count}}",
+  "addedToBoardMessagePlural": "A ti fi {{name}} kún ẹgbẹ́ {{count}}",
   "friendRemoved": "A Ti Yọ Ọ̀rẹ́",
   "friendRemovedMessage": "A ti yọ {{name}} kúrò nínú àkójọ àwọn ọ̀rẹ́ rẹ",
   "userBlocked": "A Ti Dí Olùlò",
@@ -426,5 +426,32 @@
   "brandChatBannerError": "Kò ṣeé gbé àwọn ìṣẹ̀lẹ̀ rẹ wá. Tẹ̀ láti gbìyànjú lẹ́ẹ̀kan sí i.",
   "brandChatMoreBookingsA11y_other": "Ìforúkọsílẹ̀ {{count}} míì. Ṣí àwọn ohun tí o rà",
   "tombstoneHostRemoved": "{{name}} yọ ìránṣẹ́ náà",
-  "tombstoneHostRemovedGeneric": "Olùgbàlejò yọ ìránṣẹ́ náà"
+  "tombstoneHostRemovedGeneric": "Olùgbàlejò yọ ìránṣẹ́ náà",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "We couldn't text {{phone}}. Share the invite link with them instead.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "I've added you to \"{{name}}\" on Mingla. Join here: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Fi àmì sí káàdì",
+    "untitled": "Kò Ní Orúkọ",
+    "experience": "Ìrírí",
+    "noCardsSaved": "A kò tíì fipamọ́ káàdì kankan"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Pe ènìyàn"
+  },
+  "participantAvatars": {
+    "noParticipants": "Kò sí olùkópa",
+    "participant_one": "Olùkópa {{count}}",
+    "participant_other": "Àwọn olùkópa {{count}}"
+  }
 }

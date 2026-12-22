@@ -78,7 +78,7 @@ export default function AddToBoardModal({
   onMutationSettled,
   onResult,
 }: AddToBoardModalProps) {
-  const { t } = useTranslation(['modals', 'common']);
+  const { t } = useTranslation(['modals', 'common', 'connections']);
   const [selectedSessions, setSelectedSessions] = useState<string[]>([]);
   const [lastResult, setLastResult] = useState<AddFriendsToSessionsReturn | null>(null);
 
@@ -101,7 +101,7 @@ export default function AddToBoardModal({
   // Transform boardsSessions to CollaborationSession format
   const sessions: CollaborationSession[] = (boardsSessions || []).map((board: any) => ({
     id: board.session_id || board.id,
-    name: board.name || 'Unnamed Board',
+    name: board.name || t('connections:group_fallback_name'),
     status: board.status || 'active',
     participants: (board.participants || []).map((p: any) => ({
       id: p.id || p.user_id,

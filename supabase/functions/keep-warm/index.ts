@@ -21,10 +21,19 @@ const corsHeaders = {
 //
 // ADDING A FUNCTION HERE REQUIRES IT TO HANDLE `warmPing` (see below). Coverage
 // is enforced by .github/scripts/strict-grep/issue-1637-discover-keep-warm-coverage.mjs.
-const FUNCTIONS_TO_WARM = [
-  'discover-cards',
+// #4943 decision D-8 (approved 21 Dec 2026): measure Explorer cold-start p95 for
+// one week with these two left cold, then decide whether keep-warm stays, goes,
+// or keeps only daytime hours. Both are off the Discover cold-open path that
+// #1637 protects. Put a name back into FUNCTIONS_TO_WARM (and out of this list)
+// to undo. The #1637 gate allows a pre-#1637 entry to be absent only while it is
+// named here, and allows at most these two.
+export const D8_COLD_START_TRIAL = [
   'generate-curated-experiences',
   'get-person-hero-cards',
+];
+
+const FUNCTIONS_TO_WARM = [
+  'discover-cards',
   // #1637 — consumer Discover cold-open path. `discover-merged-events` also
   // nested-invokes `ticketmaster-events` (_build-response.ts), so Discover pays
   // TWO cold starts serially; both endpoints need their own warm.
