@@ -11,12 +11,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { radius, space, type } from "../../../constants/designSystem";
 import { useBrandEmailListHealth } from "../../../hooks/marketing/useEmailDeliverability";
 import type { HostScheme } from "../../../hooks/useHostTheme";
-import {
-  LIST_CELL_CANT_RECEIVE,
-  LIST_CELL_OPTED_OUT,
-  listHealthExplainer,
-  listHealthGroupLabel,
-} from "../../../features/marketing/deliverabilityCopy";
+import { LIST_CELL_CANT_RECEIVE, LIST_CELL_OPTED_OUT, listHealthExplainer, listHealthGroupLabel } from "../../../features/marketing/deliverabilityListCopy";
 import { useDeliverabilityPalette, type DeliverabilityPalette } from "./deliverabilityPalette";
 
 export interface PeopleEmailHealthCardProps {

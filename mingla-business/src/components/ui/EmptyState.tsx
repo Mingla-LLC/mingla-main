@@ -8,15 +8,19 @@
  * Mingla domain rule (I-5): default copy must use organiser language.
  */
 
-import React from "react";
+import React, { Suspense } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
 import { space, type } from "../../constants/designSystem";
 import { color, themedStyles } from "../../theme/surfaceTokens";
 
-import { MarketingEmptyIllustration } from "../marketing/MarketingEmptyIllustration";
 import type { MarketingIllustrationKey } from "../marketing/MarketingEmptyIllustration";
+
+// #4972 — the Blast illustrations (inline SVG) load on first render: EmptyState is used across
+// the app, so a static import kept every guest downloading host-only artwork. The fallback holds
+// the same square so nothing moves when it arrives.
+const MarketingEmptyIllustration = React.lazy(() => import("../marketing/MarketingEmptyIllustration"));
 
 import { Button } from "./Button";
 import type { ButtonVariant } from "./Button";
@@ -64,10 +68,14 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     <View testID={testID} style={[styles.container, style]}>
       {illustrationKey !== undefined ? (
         <View style={styles.illustration}>
-          <MarketingEmptyIllustration
-            illustration={illustrationKey}
-            size={MARKETING_ILLUSTRATION_SIZE}
-          />
+          <Suspense
+            fallback={<View style={{ width: MARKETING_ILLUSTRATION_SIZE, height: MARKETING_ILLUSTRATION_SIZE }} />}
+          >
+            <MarketingEmptyIllustration
+              illustration={illustrationKey}
+              size={MARKETING_ILLUSTRATION_SIZE}
+            />
+          </Suspense>
         </View>
       ) : illustration !== undefined ? (
         <View style={styles.illustration}>

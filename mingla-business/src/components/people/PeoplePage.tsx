@@ -50,7 +50,7 @@ import type {
 } from "../../types/people";
 import { ConflictReviewSheet, ConflictReviewStrip } from "./ConflictReviewSheet";
 import { CircleReachBlock } from "./CircleReachBlock";
-import { PeopleEmailHealthCard } from "../marketing/deliverability/PeopleEmailHealthCard";
+import { LazyPeopleEmailHealthCard as PeopleEmailHealthCard } from "../marketing/deliverability/LazyDeliverability";
 import { useBrandPeopleEmailStatus } from "../../hooks/marketing/useEmailDeliverability";
 import { CircleReachSheet } from "./CircleReachSheet";
 import type { BrandCircleRing } from "../../types/brandCircleReach";

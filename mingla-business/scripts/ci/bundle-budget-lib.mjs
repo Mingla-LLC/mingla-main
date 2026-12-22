@@ -446,6 +446,26 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "sales figures and the shared payout-screen parsing load with Home, which is on the boot " +
       "path. Measured +2,372 B __common against main. The threshold is unchanged.",
   }),
+  // #4998 (issue #4972): Seth approved in chat 2026-12-22 ("Yes, approve it") a one-time
+  // 11,500 B movement allowance for the inbox-safe campaigns PR (+10,408 B __common measured
+  // locally after every deliverability component, the deliverability and template services and
+  // the Blast illustrations moved to on-intent chunks). Its cap sits under the 12,000 B per-PR
+  // limit, so only the 1,024 B movement gate uses it; the hard ceiling is unchanged.
+  Object.freeze({
+    issue: 4972,
+    pr: 4998,
+    headRef: "4962-inbox-safe-campaigns",
+    common: 11_500,
+    eager: 11_500,
+    expiresAfter: "2027-01-12",
+    approvedBy: "Seth, 2026-12-22",
+    reason:
+      "#4972: campaign rows, Blast Overview and People show paced, paused and stopped sends, " +
+      "and the screens that send read the brand's email health. The always-shown labels, the " +
+      "shared row status, the read hooks and the overview's send activity load with those " +
+      "screens; every deliverability component and both services load on intent. The " +
+      "threshold and the hard ceiling are unchanged.",
+  }),
 ]);
 
 /**

@@ -70,17 +70,10 @@ import type { CampaignReport } from "../../../../src/services/marketing/marketin
 import { campaignFailureCopy } from "../../../../src/features/marketing/campaignFailureCopy";
 import { useCampaignSendProgress } from "../../../../src/hooks/marketing/useEmailDeliverability";
 import type { CampaignSendProgress } from "../../../../src/services/marketing/emailDeliverabilityService";
-import { SendProgressBar } from "../../../../src/components/marketing/deliverability/SendProgressBar";
-import {
-  CANT_RECEIVE_NOTE,
-  OPENED_ESTIMATE_LABEL,
-  OPENS_NOTE,
-  openedA11y,
-  reportExtraCells,
-  reportProgressStatus,
-  sendProgressKind,
-  sentFromLine,
-} from "../../../../src/features/marketing/deliverabilityCopy";
+import { LazySendProgressBar as SendProgressBar } from "../../../../src/components/marketing/deliverability/LazyDeliverability";
+import { CANT_RECEIVE_NOTE, OPENED_ESTIMATE_LABEL, reportExtraCells, reportProgressStatus, sentFromLine } from "../../../../src/features/marketing/deliverabilityReportCopy";
+import { OPENS_NOTE, openedA11y } from "../../../../src/features/marketing/deliverabilityLabels";
+import { sendProgressKind } from "../../../../src/features/marketing/deliverabilityProgressCopy";
 
 // #4273 — the composer's panes load on demand, through their one owner: the
 // composer route's own chunk (it re-exports the sent-view wrappers). Importing

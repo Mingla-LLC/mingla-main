@@ -7,7 +7,7 @@ import React, { useEffect, useRef } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 
 import type { CampaignSendProgress } from "../../../services/marketing/emailDeliverabilityService";
-import { progressBarA11y, progressFraction } from "../../../features/marketing/deliverabilityCopy";
+import { progressBarA11y, progressFraction } from "../../../features/marketing/deliverabilityProgressCopy";
 import { useDeliverabilityPalette } from "./deliverabilityPalette";
 import { useReduceMotion } from "./useReduceMotion";
 import type { HostScheme } from "../../../hooks/useHostTheme";

@@ -18,16 +18,7 @@ import { Animated, Easing, Pressable, StyleSheet, Text, View } from "react-nativ
 
 import { radius, space, type } from "../../../constants/designSystem";
 import type { BrandEmailHealth } from "../../../services/marketing/emailDeliverabilityService";
-import {
-  HOLD_BUTTON,
-  HOLD_REASON,
-  HOLD_REASSURE,
-  holdTitle,
-  WARNING_BODY,
-  WARNING_BUTTON,
-  WARNING_TIPS,
-  warningTitle,
-} from "../../../features/marketing/deliverabilityCopy";
+import { HOLD_BUTTON, HOLD_REASON, HOLD_REASSURE, holdTitle, WARNING_BODY, WARNING_BUTTON, WARNING_TIPS, warningTitle } from "../../../features/marketing/deliverabilityBannerCopy";
 import { Icon } from "../../ui/Icon";
 import type { HostScheme } from "../../../hooks/useHostTheme";
 import { useDeliverabilityPalette } from "./deliverabilityPalette";

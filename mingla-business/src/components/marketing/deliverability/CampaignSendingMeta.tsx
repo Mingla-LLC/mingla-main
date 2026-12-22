@@ -14,14 +14,8 @@ import { StyleSheet, Text } from "react-native";
 
 import { type } from "../../../constants/designSystem";
 import { useCampaignSendProgress } from "../../../hooks/marketing/useEmailDeliverability";
-import {
-  pausedMeta,
-  pausedMetaA11y,
-  sendProgressKind,
-  sendingMeta,
-  stoppedMeta,
-  stoppedMetaA11y,
-} from "../../../features/marketing/deliverabilityCopy";
+import { pausedMeta, stoppedMeta } from "../../../features/marketing/deliverabilityLabels";
+import { pausedMetaA11y, sendProgressKind, sendingMeta, stoppedMetaA11y } from "../../../features/marketing/deliverabilityProgressCopy";
 import type { HostScheme } from "../../../hooks/useHostTheme";
 import { useDeliverabilityPalette } from "./deliverabilityPalette";
 import { SendProgressBar } from "./SendProgressBar";

@@ -11,8 +11,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { Sheet } from "../ui/Sheet";
 import { color, radius, space, type } from "../../constants/designSystem";
 import { formatSmsSendWindows } from "../../utils/marketing/smsSendWindow";
-import type { PacedReviewBlock } from "../../features/marketing/deliverabilityCopy";
-import { PacedSendReviewBlock } from "./deliverability/PacedSendReviewBlock";
+import type { PacedReviewBlock } from "../../features/marketing/deliverabilityComposerCopy";
+import { LazyPacedSendReviewBlock as PacedSendReviewBlock } from "./deliverability/LazyDeliverability";
 
 export interface ComposerReviewSheetProps {
   visible: boolean;

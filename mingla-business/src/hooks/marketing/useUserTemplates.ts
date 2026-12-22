@@ -7,9 +7,12 @@ import { useMemo } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { useAuth } from "../../context/AuthContext";
-import { listUserTemplates } from "../../services/marketing/marketingTemplateService";
 import type { MarketingTemplateRow } from "../../types/marketing";
 import { marketingKeys } from "./marketingKeys";
+
+// #4972 — the template service loads on first use, not with every screen that shows templates
+// (a static import from several screens puts it in the boot bundle).
+const loadTemplates = () => import("../../services/marketing/marketingTemplateService");
 
 const STALE_TIME_MS = 60 * 1000;
 
@@ -31,7 +34,7 @@ export function useUserTemplates(
     queryKey: enabled
       ? marketingKeys.templates.user(accountId as string)
       : marketingKeys.templates.all,
-    queryFn: async () => listUserTemplates({ account_id: accountId as string }),
+    queryFn: async () => (await loadTemplates()).listUserTemplates({ account_id: accountId as string }),
     enabled,
     staleTime: STALE_TIME_MS,
   });

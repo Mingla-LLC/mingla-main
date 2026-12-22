@@ -3,7 +3,7 @@
 // footer caption; Cancel → "Stop sending?" on a gradual send and the "Stopped" row; the preview's From
 // address. Mocked at the boundaries only: the data hooks and the router.
 import React from "react";
-import { readFileSync } from "fs";
+import { readFileSync, readdirSync, statSync } from "fs";
 import path from "path";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,6 +13,21 @@ const TestRenderer = require("react-test-renderer");
 const { act } = TestRenderer;
 
 const mockPush = jest.fn();
+// #4972 — the deliverability components load on intent through LazyDeliverability (one chunk);
+// these suites test the components, so they render them synchronously. The lazy wrappers'
+// own loading is covered by the last describe in this file.
+jest.mock("../deliverability/LazyDeliverability", () => {
+  const ui = jest.requireActual("../deliverability/deliverabilityUi");
+  return {
+    LazyBrandEmailHealthBanner: ui.BrandEmailHealthBanner,
+    LazyCampaignSendingMeta: ui.CampaignSendingMeta,
+    LazySendProgressBar: ui.SendProgressBar,
+    LazyPeopleEmailHealthCard: ui.PeopleEmailHealthCard,
+    LazyPersonEmailStatusNote: ui.PersonEmailStatusNote,
+    LazyPacedSendReviewBlock: ui.PacedSendReviewBlock,
+  };
+});
+
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("../../../services/supabase", () => ({ supabase: {} }));
 
@@ -565,5 +580,57 @@ describe("#4972 round 5: Overview says what Campaigns says; a held paced Blast r
       campaign={paced({ status: "failed", paced_at: null, failure_reason: "no_recipients" })} onPress={jest.fn()} />).toJSON());
     expect(words).toContain("Not sent: no one in this audience could receive it.");
     expect(words).not.toMatch(/^Failed/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+const lazyProgress = {
+  total: 3800,
+  sent: 1240,
+  waitingPaced: 2560,
+  waitingHeld: 0,
+  stopped: 0,
+  failed: 0,
+  etaAt: null,
+  paced: true,
+  stoppedAt: null,
+} as never;
+
+describe("#4972 lazy deliverability entries (the real LazyDeliverability, not the mock above)", () => {
+  const { LazySendProgressBar } = jest.requireActual("../deliverability/LazyDeliverability");
+  it("render nothing first, then the real component once the chunk loads", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let tree: any;
+    act(() => {
+      tree = TestRenderer.create(<LazySendProgressBar progress={lazyProgress} testID="lazy-bar" />);
+    });
+    expect(tree.root.findAll((n: any) => n.props.testID === "lazy-bar" && n.props.accessibilityRole === "progressbar").length).toBe(0);
+    await act(async () => {
+      await import("../deliverability/deliverabilityUi");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const bar = tree.root.findAll((n: any) => n.props.testID === "lazy-bar" && n.props.accessibilityRole === "progressbar");
+    expect(bar.length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+
+  it("no screen imports a deliverability component or service directly", () => {
+    const root = path.resolve(__dirname, "../../../..");
+    const direct = /from "[^"]*\/deliverability\/(BrandEmailHealthBanner|EmailHealthBanner|CampaignSendingMeta|SendProgressBar|PeopleEmailHealthCard|PersonEmailStatusNote|PacedSendReviewBlock)"|import \{[^}]*\b(get|stop|list)[A-Za-z]*\b[^}]*\} from "[^"]*services\/marketing\/emailDeliverabilityService"/;
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (name === "node_modules" || name === "__tests__") continue;
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(name) && !full.includes(`${path.sep}deliverability${path.sep}`)) {
+          const source = readFileSync(full, "utf8");
+          if (direct.test(source)) offenders.push(path.relative(root, full));
+        }
+      }
+    };
+    walk(path.join(root, "app"));
+    walk(path.join(root, "src"));
+    expect(offenders).toEqual([]);
   });
 });

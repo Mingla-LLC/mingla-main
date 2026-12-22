@@ -127,12 +127,7 @@ import {
   useBrandSendingAddress,
   useEmailPacingEstimate,
 } from "../../../../src/hooks/marketing/useEmailDeliverability";
-import {
-  HOLD_WAITS_CAPTION,
-  pacedFooterCaption,
-  pacedReviewBlock,
-  pacedSentNote,
-} from "../../../../src/features/marketing/deliverabilityCopy";
+import { HOLD_WAITS_CAPTION, pacedFooterCaption, pacedReviewBlock, pacedSentNote } from "../../../../src/features/marketing/deliverabilityComposerCopy";
 // ORCH-1281 — phone-text-bubble preview, branched in for channel === 'sms'.
 import { SmsPreviewPane } from "../../../../src/components/marketing/SmsPreviewPane";
 import { SchedulePickerSheet } from "../../../../src/components/marketing/ComposerV2/SchedulePickerSheet";
@@ -178,7 +173,8 @@ import {
   getMarketingAudienceKind,
   getOrCreateMarketingCircleAudience,
 } from "../../../../src/services/marketing/marketingCircleAudienceService";
-import { getTemplate } from "../../../../src/services/marketing/marketingTemplateService";
+// #4972 — loaded when a template is picked, so the template service stays out of the boot bundle.
+const loadTemplates = () => import("../../../../src/services/marketing/marketingTemplateService");
 import { listEventAudiences } from "../../../../src/services/marketing/marketingAudienceService";
 import {
   INVITEES_ONLY_BANNER,
@@ -1056,7 +1052,7 @@ function BlastComposeScreen(): React.ReactElement {
     let cancelled = false;
     (async () => {
       try {
-        const tmpl = await getTemplate(templateId);
+        const tmpl = await (await loadTemplates()).getTemplate(templateId);
         if (cancelled || tmpl === null) return;
         setSubject(tmpl.subject_template ?? "");
         setBody(tmpl.body_template);

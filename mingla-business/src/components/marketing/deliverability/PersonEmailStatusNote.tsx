@@ -8,7 +8,8 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { space, type } from "../../../constants/designSystem";
-import { EMAIL_BOUNCED_DETAIL, EMAIL_BOUNCED_LABEL, OPTED_OUT_LABEL } from "../../../features/marketing/deliverabilityCopy";
+import { EMAIL_BOUNCED_DETAIL } from "../../../features/marketing/deliverabilityListCopy";
+import { EMAIL_BOUNCED_LABEL, OPTED_OUT_LABEL } from "../../../features/marketing/deliverabilityLabels";
 import { useBrandPeopleEmailStatus } from "../../../hooks/marketing/useEmailDeliverability";
 import { useCurrentBrand } from "../../../hooks/useCurrentBrand";
 import type { HostScheme } from "../../../hooks/useHostTheme";

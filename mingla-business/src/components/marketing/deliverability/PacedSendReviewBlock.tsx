@@ -9,7 +9,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { radius, space, type } from "../../../constants/designSystem";
-import type { PacedReviewBlock } from "../../../features/marketing/deliverabilityCopy";
+import type { PacedReviewBlock } from "../../../features/marketing/deliverabilityComposerCopy";
 import type { HostScheme } from "../../../hooks/useHostTheme";
 import { useDeliverabilityPalette } from "./deliverabilityPalette";
 

@@ -88,7 +88,9 @@ describe("#4972 H — the composer treats held like a finished send", () => {
     expect(onSuccess).toContain('setSentHeld(result.mode === "held");');
     expect(onSuccess).toContain('setIsSendNowConfirmation(result.mode !== "scheduled" && result.mode !== "held");');
     expect(onSuccess).toContain('held: result.mode === "held",');
-    expect(onSuccess).toContain("setShowSentConfirmation(true);");
+    // main now opens the Sent sheet once the review sheet has gone (useOpenAfterSheetGone).
+    expect(onSuccess).toContain("sentAfterReview.request();");
+    expect(compose).toContain("useOpenAfterSheetGone(() => setShowSentConfirmation(true))");
     expect(compose).toContain("held={sentHeld}");
   });
 });
