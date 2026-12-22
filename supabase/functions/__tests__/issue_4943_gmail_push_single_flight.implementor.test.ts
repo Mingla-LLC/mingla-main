@@ -326,7 +326,8 @@ Deno.test("Gmail 429: recorded on the mailbox with a back-off, acknowledged (202
   assertEquals(res.status, 202); // 2xx: Pub/Sub does not redeliver; the retry is ours
   const body = await res.json();
   assertEquals([body.ok, body.code], [false, "sync_failed"]);
-  assertEquals([w.row.push_failures, w.row.push_error, w.row.push_pending, w.row.push_lease_token], [1, "gmail 429", true, null]);
+  // [TEST-MOD-APPROVED #4847] the recorded error now names the Gmail call that failed.
+  assertEquals([w.row.push_failures, w.row.push_error, w.row.push_pending, w.row.push_lease_token], [1, "gmail 429 (history page 1)", true, null]);
   assertEquals(w.row.push_retry_at, NOW * 1000 + 60_000);
   assert(w.logs.some((l) => l.includes("push failed") && l.includes("gmail 429")), "the failure is logged");
   // Ten more notifications inside the back-off: all acknowledged, no Gmail call, no sync.
