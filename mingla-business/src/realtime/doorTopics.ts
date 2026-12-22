@@ -11,7 +11,6 @@
 // sign-in lets screens open them again.
 
 import { supabase } from "../services/supabase";
-import { postHogService } from "../services/postHogService";
 import {
   DOOR_LIVE_FLAG,
   acquireDoorLive,
@@ -183,7 +182,12 @@ export const startDoorLive = (input: {
     openChannel: openDoorTopic,
     onChange: input.onChange,
     onCatchUp: input.onCatchUp,
-    report: (event, props) => postHogService.capture(event, props),
+    // Loaded on first report (every 10 min at most), so the roster and door hooks stay light.
+    report: (event, props) => {
+      void import("../services/postHogService")
+        .then((m) => m.postHogService.capture(event, props))
+        .catch(() => undefined);
+    },
   });
 };
 

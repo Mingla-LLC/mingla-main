@@ -295,6 +295,7 @@ describe("D4 each change once", () => {
     expect(s.live.notePostgres("100")).toBe(false);
     expect(s.live.notePostgres("102")).toBe(true);
     s.release();
+    await flush();
     const report = captured.find((c) => c.props.group === "door");
     expect(report?.props.folded).toBe(2);
     expect(report?.props.both_paths).toBe(1);
