@@ -49,12 +49,16 @@ BEGIN
   FOR v_name IN SELECT jsonb_object_keys(v_expected) LOOP
     SELECT schedule, btrim(command, E' \n'), active INTO v_schedule, v_command, v_active
       FROM cron.job WHERE jobname = v_name;
+    -- [TEST-MOD-APPROVED #4943] B7a guards crm_reconcile_live and refresh_admin_place_pool_mv: the command is the
+    -- exact prior statement plus " WHERE public.issue_4943_b7a_wake_guard('<job>')"; compare the statement before it.
+    v_command := regexp_replace(v_command, ' WHERE public\.issue_4943_b7a_wake_guard\(''' || v_name || '''\)$', '');
     IF NOT FOUND THEN RAISE EXCEPTION 'T-D1 FAIL: % is not scheduled', v_name; END IF;
     IF v_schedule IS DISTINCT FROM v_expected->>v_name THEN
       RAISE EXCEPTION 'T-D1 FAIL: % has schedule %, expected %', v_name, v_schedule, v_expected->>v_name;
     END IF;
     IF NOT v_active THEN RAISE EXCEPTION 'T-D1 FAIL: % is not active', v_name; END IF;
-    IF v_commands ? v_name AND v_command IS DISTINCT FROM v_commands->>v_name THEN
+    -- [TEST-MOD-APPROVED #4943] B7b guards kick_pending_thumb_backfill: its guarded statement drops the trailing ';'.
+    IF v_commands ? v_name AND rtrim(v_command, ';') IS DISTINCT FROM rtrim(v_commands->>v_name, ';') THEN
       RAISE EXCEPTION 'T-D1 FAIL: % command changed to %', v_name, v_command;
     END IF;
     IF v_name = 'issue_1179_cancel_refund_fanout_backstop' AND position('event-cancel-refund-fanout' IN v_command) = 0 THEN

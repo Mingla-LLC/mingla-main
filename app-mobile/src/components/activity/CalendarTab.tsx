@@ -73,6 +73,8 @@ import {
   useRsvpsRealtimeSubscription,
   useTicketsRealtimeSubscription, // ORCH-0854
 } from "../../hooks/useCalendarEntries";
+// #4943 B13 group 3 — the same three lists also hear the private user:<uid> broadcast.
+import { useOrdersLive } from "../../hooks/useOrdersLive";
 import { useMyStayReservations } from "../../hooks/useStayGuest";
 import { useSharedPurchases } from "../../hooks/usePurchases";
 import { sharedCalendarReservations } from "../../services/sharedPurchasesService";
@@ -292,6 +294,8 @@ const CalendarTab = ({
   useTicketsRealtimeSubscription(user?.id);
   // ORCH-1163: `event_rsvps` approval / status changes.
   useRsvpsRealtimeSubscription(user?.id);
+  // #4943 B13: side by side, the private user:<uid> broadcast for the same three lists.
+  useOrdersLive(user?.id);
 
   // Pull to refresh refreshes EVERY source the agenda reads.
   const handleRefresh = useCallback(async () => {

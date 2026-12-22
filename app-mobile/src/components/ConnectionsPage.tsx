@@ -2744,6 +2744,26 @@ function ConnectionsPageRefactored({
         onSystemError: () => {
           chatChannelBus.emit({ kind: 'system_error', source: 'changes', conversationId: realtimeKey });
         },
+        // #4943 B13: the private conv:<id> side (same callbacks above, deduped by the one merge).
+        onPrivateStatus: (status: string) => {
+          chatChannelBus.emit({ kind: 'status', source: 'private', conversationId: realtimeKey, status });
+        },
+        // #4943 B13: a new message that committed out of order (older than the newest held) is
+        // inserted in its place by the one merge; no preview move, no read receipt.
+        onLateMessage: (lateMessage: DirectMessage) => {
+          const conversationId = lateMessage.conversation_id || fallbackConversationId;
+          writeConversationMessages(conversationId, [transformMessage(lateMessage, userId)]);
+          broadcastSeenIds.current.add(lateMessage.id);
+        },
+        // #4943 B13: created_at of the newest message held; a "created" older than this is late.
+        newestMessageAt: (conversationId: string) => {
+          let newest: string | null = null;
+          for (const msg of messagesCacheRef.current[conversationId] ?? []) {
+            const at = typeof msg.timestamp === 'string' ? msg.timestamp : null;
+            if (at !== null && (newest === null || Date.parse(at) > Date.parse(newest))) newest = at;
+          }
+          return newest;
+        },
       }
     ));
   };
@@ -2776,6 +2796,8 @@ function ConnectionsPageRefactored({
       const state: unknown = conversationChannelRef.current?.state;
       return typeof state === 'string' ? state : null;
     },
+    getPrivateChannelState: () =>
+      currentConversationId ? messagingService.getPrivateChannelState(currentConversationId) : 'off',
   });
 
 
@@ -3551,8 +3573,6 @@ function ConnectionsPageRefactored({
             cleanupSharedSessions(friend.id)
               .then(() => removeFriend(friend.id))
               .then(() => {
-                // Invalidate nearby-people so the map updates relationship state (ORCH-0360)
-                queryClient.invalidateQueries({ queryKey: ['nearby-people'] });
                 onSettled?.(true);
               })
               .catch((e) => {

@@ -92,7 +92,6 @@ function code(source) {
 const DISMISSED = "app-mobile/src/components/DismissedCardsSheet.tsx";
 const LOCKED = "app-mobile/src/components/session/LockedCardSchedulingSheet.tsx";
 const CONTEXT_MENU = "app-mobile/src/components/chat/MessageContextMenu.tsx";
-const BOARD_SETTINGS = "app-mobile/src/components/board/BoardSettingsDropdown.tsx";
 const DISCOVER = "app-mobile/src/components/DiscoverScreen.tsx";
 const FILTER_DROPDOWN = "app-mobile/src/components/discover/FilterDropdown.tsx";
 const MESSAGE_IF = "app-mobile/src/components/MessageInterface.tsx";
@@ -104,7 +103,6 @@ function run() {
   const dismissed = read(DISMISSED);
   const locked = read(LOCKED);
   const contextMenu = read(CONTEXT_MENU);
-  const boardSettings = read(BOARD_SETTINGS);
   const discover = read(DISCOVER);
   const filterDropdown = read(FILTER_DROPDOWN);
   const messageIf = read(MESSAGE_IF);
@@ -118,7 +116,7 @@ function run() {
     ["DismissedCardsSheet", dismissed],
     ["LockedCardSchedulingSheet", locked],
     ["MessageContextMenu", contextMenu],
-    ["BoardSettingsDropdown", boardSettings],
+    // TEST-MOD-APPROVED #4943: BoardSettingsDropdown (dead Boards UI) is deleted.
   ];
   const BIG_SCREEN = [
     // [TEST-MOD-APPROVED #3988] #4073 moved the filter UI out of DiscoverScreen;
@@ -131,7 +129,6 @@ function run() {
   const SHEETS = [
     ["DismissedCardsSheet", dismissed],
     ["MessageContextMenu", contextMenu],
-    ["BoardSettingsDropdown", boardSettings],
     ["FilterDropdown", filterDropdown],
     ["MessageInterface", messageIf],
     ["PersonHolidayView", holiday],
@@ -181,8 +178,6 @@ function run() {
   // the actions into a labelled list that sizes to its content, capped at 86%.
   assert.match(code(contextMenu), /\[\s*['"]86%['"]\s*\]/, "T-4 MessageContextMenu cap ['86%']");
   assert.match(code(contextMenu), /enableDynamicSizing/, "T-4 MessageContextMenu sizes to its content");
-  // BoardSettingsDropdown: was maxHeight "80%" → ['80%'].
-  assert.match(code(boardSettings), /\[\s*["']80%["']\s*\]/, "T-4 BoardSettingsDropdown snap ['80%']");
   // [TEST-MOD-APPROVED #3988] FilterDropdown now owns Discover's ['85%'] sheet.
   assert.match(code(filterDropdown), /\[\s*["']85%["']\s*\]/, "T-4 FilterDropdown snap ['85%']");
   // MessageInterface more-options: ['45%'].
@@ -203,14 +198,7 @@ function run() {
     );
   }
 
-  // ── T-5: BoardSettingsDropdown keyboard-aware (rename input) ────────────────
-  assert.match(
-    boardSettings,
-    /import\s*\{[\s\S]*?BottomSheetTextInput[\s\S]*?\}\s*from\s+['"][^'"]*ui\/BaseBottomSheet['"]/,
-    "T-5 BoardSettingsDropdown: must import BottomSheetTextInput",
-  );
-  assert.match(code(boardSettings), /<BottomSheetTextInput\b/, "T-5 BoardSettingsDropdown: rename field uses BottomSheetTextInput");
-  assert.match(code(boardSettings), /keyboardBehavior=["']interactive["']/, "T-5 BoardSettingsDropdown: keyboardBehavior interactive");
+  // TEST-MOD-APPROVED #4943: BoardSettingsDropdown (dead Boards UI, zero importers) is deleted; its assertions retire.
 
   // ── T-6: sheets over the tab bar / chat z-stack via wrapInRNModal ──────────
   for (const [name, src] of SHEETS) {
@@ -312,10 +300,6 @@ function run() {
   }
   // MessageContextMenu shed backdrop + absolute-positioned menu shadow.
   assert.ok(!code(contextMenu).includes("backdrop:"), "T-A1 MessageContextMenu: dead backdrop style must be gone");
-  // BoardSettingsDropdown shed sheetOverlay/sheetBackdrop/sheetContainer/sheetHandle.
-  for (const key of ["sheetOverlay:", "sheetBackdrop:", "sheetContainer:", "sheetHandleRow:", "sheetHandle:"]) {
-    assert.ok(!code(boardSettings).includes(key), `T-A1 BoardSettingsDropdown: dead style ${key} must be gone`);
-  }
   // DiscoverScreen shed filterModalOverlay/backdropTouch/filterModalContent.
   for (const key of ["filterModalOverlay:", "backdropTouch:", "filterModalContent:"]) {
     assert.ok(!code(discover).includes(key), `T-A1 DiscoverScreen: dead style ${key} must be gone`);

@@ -104,7 +104,8 @@ function sourceContract() {
   const explorerApp = read('tools/product-proof-capture/explorer/App.tsx')
   assert.match(explorerApp, /components\/activity\/SavedTab/)
   assert.match(explorerApp, /components\/ExpandedCardModal|<SavedTab/)
-  assert.match(explorerApp, /components\/board\/BoardDiscussionTab/)
+  // TEST-MOD-APPROVED #4943: Boards were removed; the collaboration scene went with BoardDiscussionTab.
+  assert.doesNotMatch(explorerApp, /components\/board\//)
   assert.match(explorerApp, /components\/activity\/RsvpPassSheet/)
   const hostApp = read('tools/product-proof-capture/host/App.tsx')
   assert.match(hostApp, /components\/event\/EventListCard/)

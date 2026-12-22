@@ -11,12 +11,14 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-Deno.test("R2 [#4435 W3] leaving from SessionViewModal deletes only my own row", () => {
-  const modal = read("src/components/SessionViewModal.tsx");
-  assert(!/willAutoDelete/.test(modal), "no client auto-delete");
-  assert(!/\.neq\('user_id', currentUserId\);/.test(modal), "the others are never deleted");
-  assert(!/from\('collaboration_sessions'\)\s*\.delete\(\)\s*\.eq\('id', currentSessionId\)/.test(modal), "the session is never deleted by the client");
-  assert(/from\("session_participants"\)\s*\.delete\(\)\s*\.eq\("session_id", currentSessionId\)\s*\.eq\("user_id", currentUserId\)/.test(modal), "my row is deleted");
+// TEST-MOD-APPROVED #4943: SessionViewModal, BoardSettingsDropdown and
+// InlineInviteFriendsList were the dead Boards UI (zero importers) and are
+// deleted. R2 and R23 now pin that those client paths stay gone; leaving a
+// group goes through cancelSession (R25/R26 in the KEEP suite) and member
+// changes through the group chat sheets.
+const gone = (p: string): boolean => { try { read(p); return false; } catch { return true; } };
+Deno.test("R2 [#4435 W3, #4943] the Boards session view (old leave path) is deleted", () => {
+  assert(gone("src/components/SessionViewModal.tsx"), "SessionViewModal stays deleted");
 });
 
 Deno.test("R4-group [#4435 W3] unfriend/block cleanup touches only 1:1 collab sessions", () => {
@@ -49,14 +51,9 @@ Deno.test("R10 [#4435 W3c] the pending collab sheet is gone; a new group opens l
   assert(!sheetExists, "the sheet file is deleted");
 });
 
-Deno.test("R23 [#4435 W3] remove and promote on the board screen go through the server functions", () => {
-  const dropdown = read("src/components/board/BoardSettingsDropdown.tsx");
-  assert(!/update\(\{ is_admin: (true|false) \}\)/.test(dropdown), "no direct admin write");
-  assert(/await setGroupAdmin\(groupConversationId, memberUserId, true\)/.test(dropdown), "promote via set_group_admin");
-  assert(/await setGroupAdmin\(groupConversationId, memberUserId, false\)/.test(dropdown), "demote via set_group_admin");
-  assert(/await removeGroupMember\(groupConversationId, memberUserId\)/.test(dropdown), "remove via remove_group_member");
-  const inline = read("src/components/board/InlineInviteFriendsList.tsx");
-  assert(/addGroupMembers\(groupConversationId, selectedFriends\.map/.test(inline), "one add_group_members call");
+Deno.test("R23 [#4435 W3, #4943] the board-screen member controls are deleted with Boards", () => {
+  assert(gone("src/components/board/BoardSettingsDropdown.tsx"), "BoardSettingsDropdown stays deleted");
+  assert(gone("src/components/board/InlineInviteFriendsList.tsx"), "InlineInviteFriendsList stays deleted");
 });
 
 Deno.test("R24-filter [#4435 W3] the session list keeps groups with 1+ member", () => {

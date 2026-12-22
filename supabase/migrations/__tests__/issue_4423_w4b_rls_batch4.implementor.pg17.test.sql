@@ -689,7 +689,27 @@ END', null),
   ('venue_tables', 'venue tables scoped staff can read', 'SELECT', 'PERMISSIVE', 'authenticated', 'issue_4188_has_venue_capability(venue_id, auth.uid(), ''restaurant.manage_reservations''::text)', null),
   ('venue_tables', 'venue tables scoped staff can write', 'ALL', 'PERMISSIVE', 'authenticated', 'issue_4188_has_venue_capability(venue_id, auth.uid(), ''restaurant.manage_reservations''::text)', 'issue_4188_has_venue_capability(venue_id, auth.uid(), ''restaurant.manage_reservations''::text)');
 
-select pg_temp.w4b_mechanical('W4b batch 4', 390);
+-- TEST-MOD-APPROVED #4943: 20290311014943 (dead features) drops these tables with their
+-- policies, drops the two board-only board_votes policies and rewrites bv_select /
+-- bv_delete to the session branch only (its own suite, issue_4943_dead_boards_m1, pins them). The rest of this batch is pinned unchanged.
+delete from w4b_expected where tablename in ('_archive_card_pool', '_archive_card_pool_stops', 'admin_backfill_log_archive_orch_0671', 'board_cards', 'board_threads', 'board_typing_indicators', 'leaderboard_presence', 'tag_along_requests')
+   or (tablename = 'board_votes' and policyname in ('bv_select', 'bv_delete',
+       'Users can view votes in boards they have access to', 'Users can vote on cards in boards they have access to'));
+
+-- TEST-MOD-APPROVED #4943: 20281203504490 (#4490 Till core, T3) later rewrites these
+-- four venue-order read policies to add the venue.kitchen and venue.sell capabilities,
+-- so after a full replay they no longer equal the pre-#4490 originals pinned above.
+-- This suite only passed before because the #4261 suite re-ran all of 20280707334423
+-- outside a transaction, silently restoring the pre-#4490 text for every later suite;
+-- step B narrowed that restore to the four policies #4261 recreates. The #4490 suites
+-- (issue_4490_lane_snapshot and the o5 suites) pin the current text.
+delete from w4b_expected where (tablename, policyname) in (
+  ('venue_order_item_modifiers', 'venue order modifiers scoped staff can read'),
+  ('venue_order_items', 'venue order items scoped staff can read'),
+  ('venue_order_sessions', 'venue order sessions scoped staff can read'),
+  ('venue_orders', 'venue orders scoped staff can read'));
+
+select pg_temp.w4b_mechanical('W4b batch 4', 363);
 select pg_temp.w4b_parity('W4b batch 4');
 select pg_temp.w4b_report('W4b batch 4', 9);
 

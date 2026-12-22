@@ -1065,7 +1065,9 @@ declare
   r record;
 begin
   select count(*), count(*) filter (where not ok) into v_total, v_failed from t3802x_results;
-  if v_total < 545 then  -- #4255: the admin refusal grid narrowed to the owner and self
+  -- [TEST-MOD-APPROVED #4943] combined step B: 20290311014943 (dead features) drops public._archive_card_pool,
+  -- so X-7 reads three fewer tables (anon, consumer, growth): 545 -> 542.
+  if v_total < 542 then  -- #4255: the admin refusal grid narrowed to the owner and self
     raise exception 'ISSUE-3802 TESTER FAIL: only % checks ran; the suite did not execute fully', v_total;
   end if;
   if v_failed > 0 then

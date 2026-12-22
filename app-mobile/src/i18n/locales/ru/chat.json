@@ -46,16 +46,16 @@
   "shareVideo": "Поделиться a video",
   "documentAttach": "Document",
   "shareFile": "Поделиться a file",
-  "addToBoard": "Добавить to Board",
+  "addToBoard": "Добавить в группу",
   "boardParticipants": "{{count}} participants",
-  "selectBoardsSubtitle": "Select collaboration boards to add {{name}} to:",
+  "selectBoardsSubtitle": "Выберите группы для {{name}}:",
   "cancel": "Отмена",
-  "addToBoardConfirm": "Добавить to Board",
-  "noBoardsAvailable": "Нет Boards Available",
-  "noBoardsMessage": "Create a collaboration board first to add friends",
-  "addedToBoard": "Добавитьed to Board!",
-  "addedToBoardMessage": "{{name}} has been added to {{count}} collaboration board",
-  "addedToBoardMessagePlural": "{{name}} has been added to {{count}} collaboration boards",
+  "addToBoardConfirm": "Добавить в группу",
+  "noBoardsAvailable": "Пока нет групп",
+  "noBoardsMessage": "Сначала создайте групповой чат, чтобы добавлять друзей",
+  "addedToBoard": "Добавлено в группу!",
+  "addedToBoardMessage": "{{name}} добавлен(а) в группы: {{count}}",
+  "addedToBoardMessagePlural": "{{name}} добавлен(а) в группы: {{count}}",
   "friendRemoved": "Друг Removed",
   "friendRemovedMessage": "{{name}} has been removed from your friends list",
   "userBlocked": "Пользователь Заблокироватьed",
@@ -471,5 +471,32 @@
   "brandChatMoreBookingsA11y_one": "Ещё {{count}} бронирование. Открыть покупки",
   "brandChatMoreBookingsA11y_other": "Ещё {{count}} бронирования. Открыть покупки",
   "tombstoneHostRemoved": "Сообщение удалено: {{name}}",
-  "tombstoneHostRemovedGeneric": "Сообщение удалено хостом"
+  "tombstoneHostRemovedGeneric": "Сообщение удалено хостом",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "Не удалось отправить SMS на {{phone}}. Вместо этого поделитесь ссылкой-приглашением.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Я добавил тебя в «{{name}}» в Mingla. Присоединяйся: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tag a card",
+    "untitled": "Untitled",
+    "experience": "Experience",
+    "noCardsSaved": "Нет cards saved yet"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Mention someone"
+  },
+  "participantAvatars": {
+    "noParticipants": "Нет participants",
+    "participant_one": "{{count}} participant",
+    "participant_other": "{{count}} participants"
+  }
 }

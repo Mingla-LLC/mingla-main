@@ -4,7 +4,7 @@
 // services + modals — no new backend.
 import { useCallback, useState } from "react";
 import { Alert } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "../services/supabase";
 import { useAppStore } from "../store/appStore";
 import { useSendPairRequest, useUnpair } from "./usePairings";
@@ -67,7 +67,6 @@ export interface FriendActionsApi {
 export function useFriendActions(args: UseFriendActionsArgs): FriendActionsApi {
   const { friendUserId, friendName, friendUsername, friendAvatarUrl, pairingId, isPaired, isPending } = args;
   const currentUserId = useAppStore((s) => s.user?.id);
-  const queryClient = useQueryClient();
 
   const sendPairMutation = useSendPairRequest();
   const unpairMutation = useUnpair();
@@ -184,7 +183,6 @@ export function useFriendActions(args: UseFriendActionsArgs): FriendActionsApi {
           mixpanelService.trackFriendRemoved({ friendName, friendUsername: friendUsername ?? "" });
           cleanupSharedSessions(currentUserId ?? "", friendUserId)
             .then(() => removeFriendMutation(friendUserId))
-            .then(() => queryClient.invalidateQueries({ queryKey: ["nearby-people"] }))
             .catch((e: unknown) => {
               console.error("[useFriendActions] removeFriend error:", e);
               Alert.alert("Error", "Couldn't remove friend. Please try again.");
@@ -192,7 +190,7 @@ export function useFriendActions(args: UseFriendActionsArgs): FriendActionsApi {
         },
       },
     ]);
-  }, [friendName, friendUsername, currentUserId, friendUserId, removeFriendMutation, queryClient]);
+  }, [friendName, friendUsername, currentUserId, friendUserId, removeFriendMutation]);
 
   const openAddToSession = useCallback(() => setAddToSessionVisible(true), []);
   const closeAddToSession = useCallback(() => setAddToSessionVisible(false), []);

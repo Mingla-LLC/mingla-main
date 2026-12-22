@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Aggiungi alla Bacheca",
-    "subtitle": "Aggiungi {{friendName}} to existing collaboration boards",
-    "no_boards_title": "No Available Boards",
-    "no_boards_text": "{{friendName}} is already in all your active collaboration boards, or you don't have any boards yet.",
-    "select_boards": "Seleziona collaboration boards to add {{friendName}} to:",
+    "title": "Aggiungi a un gruppo",
+    "subtitle": "Aggiungi {{friendName}} a uno dei tuoi gruppi",
+    "no_boards_title": "Nessun gruppo a cui aggiungere",
+    "no_boards_text": "{{friendName}} è già in tutti i tuoi gruppi, oppure non hai ancora gruppi.",
+    "select_boards": "Scegli i gruppi a cui aggiungere {{friendName}}:",
     "all": "Tutti",
     "members_count": "{{count}} members",
     "cards_count": "{{count}} cards",
     "current_members": "Current members",
     "cancel": "Annulla",
     "adding": "Aggiungiing...",
-    "select_boards_button": "Seleziona Boards",
-    "add_to_board_button": "Aggiungi alla Bacheca",
-    "add_to_boards_button": "Aggiungi to {{count}} Boards"
+    "select_boards_button": "Scegli gruppi",
+    "add_to_board_button": "Aggiungi al gruppo",
+    "add_to_boards_button": "Aggiungi a {{count}} gruppi"
   },
   "collaboration": {
     "solo": "Solo",

@@ -13,7 +13,9 @@ export const BOOTSTRAP_PATH = path.join(HERE, "MANIFEST.json");
 // #3643 Wave 4: re-sealed after the workflow-properties regression test joined class A.
 // #4736: re-sealed after the OTA critical-index floor module (self-test mode) and its
 // unit tests under scripts/ota joined class A (META-1383 P11 totality).
-export const BOOTSTRAP_SHA256 = "0c9e9e3f12b5fd009e73fc6a8abf0b0a01b58619b4c0cd291d2808c8219cbe80";
+// #4943 B12: re-sealed after the orch-0854 Realtime publication gate gained a wired self test
+// (selfTestWiredFloor 424 -> 425).
+export const BOOTSTRAP_SHA256 = "ce75b446b61070e2d114dde906c80ee7f202a7ecb688c37047476755b35f913a";
 export const DESCRIPTOR_SUFFIX = ".gate.json";
 
 function fail(code, detail = "") {

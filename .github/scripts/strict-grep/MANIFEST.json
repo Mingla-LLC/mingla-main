@@ -26,7 +26,7 @@
     "equalities, so a row cannot be registered before its file exists."
   ],
   "expectedStrictGrepMjsFiles": 663,
-  "selfTestWiredFloor": 424,
+  "selfTestWiredFloor": 425,
   "classAShardCount": 3,
   "unenforcedCap": 2,
   "fixtureCap": 9,
@@ -5989,9 +5989,10 @@
       "enforcement": "batch:A",
       "invocation": "node",
       "modes": [
+        "self-test",
         "plain"
       ],
-      "selfTest": "none",
+      "selfTest": "wired",
       "jobKeys": [
         "orch-0854-tickets-realtime-publication-paired"
       ]

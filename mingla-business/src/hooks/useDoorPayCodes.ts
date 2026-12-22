@@ -9,7 +9,7 @@
  * Keys, quote, permission and create are shared with the door sale sheet and
  * stay in useEventDoorSales.ts.
  */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
@@ -26,6 +26,12 @@ import {
   type DoorPayCodeRow,
 } from "../services/doorPayCodeService";
 import { doorPayCodeKeys } from "./useEventDoorSales";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
+import type { DoorLive } from "../realtime/doorLive";
+
+/** #4943 B13 — one door code state: its status and the moments that change with it. */
+export const doorPayCodeVersion = (row: Pick<DoorPayCodeRow, "status" | "openedAt" | "paidAt" | "orderId" | "failureReason">): string =>
+  [row.status, row.openedAt ?? "", row.paidAt ?? "", row.orderId ?? "", row.failureReason ?? ""].join("|");
 
 /** A late payment on a closed code, and whether its refund has landed. */
 export function useDoorPayLatePayment(codeId: string | null, enabled: boolean) {
@@ -66,6 +72,49 @@ export function useDoorPayCode(codeId: string | null) {
   // key: Supabase realtime silently drops `id=eq.*` bindings on RLS-gated
   // tables (I-PROPOSED-ORCH-0931). The code is known once the first read lands.
   const code = query.data?.code ?? null;
+  const eventId = query.data?.eventId ?? null;
+
+  // #4943 B13 group 4 — the private event:<id>:door broadcast beside postgres_changes (see
+  // ../realtime/doorLive.ts). It carries ids only: a code this app already holds is re-read
+  // through the RLS'd read, an unknown code is ignored, and every (re)join re-reads this one.
+  // The manager loads on intent with the Host realtime chunk (#4888, ../realtime/lazyRealtime.ts),
+  // so the door code stays out of the eager web bundle; until it loads, postgres rows apply as before.
+  const doorLiveRef = useRef<DoorLive | null>(null);
+  // The state the screen shows, so a postgres row in that same state is known as an echo.
+  const shownVersion = query.data ? doorPayCodeVersion(query.data) : null;
+  const shownId = query.data?.id ?? null;
+  const shownRef = useRef<{ id: string; version: string } | null>(null);
+  shownRef.current = shownId !== null && shownVersion !== null ? { id: shownId, version: shownVersion } : null;
+  useEffect(() => {
+    if (codeId === null || codeId.length === 0 || eventId === null || eventId.length === 0) return;
+    return joinHostRealtime((rt) => {
+      const { live, release } = rt.startDoorLive({
+        eventId,
+        kind: "door",
+        onChange: (changedId) => {
+          const key = doorPayCodeKeys.detail(changedId);
+          if (queryClient.getQueryState(key) === undefined) return;
+          void queryClient.invalidateQueries({ queryKey: key, exact: true });
+        },
+        onCatchUp: () => {
+          void queryClient.invalidateQueries({ queryKey: doorPayCodeKeys.detail(codeId), exact: true });
+        },
+      });
+      doorLiveRef.current = live;
+      // A state shown before the chunk loaded is noted now.
+      const shown = shownRef.current;
+      if (shown !== null) live.noteShown(shown.id, shown.version);
+      return (): void => {
+        if (doorLiveRef.current === live) doorLiveRef.current = null;
+        release();
+      };
+    });
+  }, [codeId, eventId, queryClient]);
+
+  useEffect(() => {
+    if (shownId !== null && shownVersion !== null) doorLiveRef.current?.noteShown(shownId, shownVersion);
+  }, [shownId, shownVersion, eventId]);
+
   useEffect(() => {
     if (codeId === null || codeId.length === 0 || code === null || code.length === 0) return;
     const channelName = `door-pay-code-${codeId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -84,10 +133,12 @@ export function useDoorPayCode(codeId: string | null) {
           if (cancelled) return;
           const row = payload.new as Parameters<typeof mapDoorPayCodeRow>[0] | null;
           if (row === null || row.id !== codeId) return;
-          queryClient.setQueryData<DoorPayCodeRow>(
-            doorPayCodeKeys.detail(codeId),
-            mapDoorPayCodeRow(row),
-          );
+          // #4943 B13 — a change the broadcast already re-read is not applied twice; a later
+          // state of the same code (opened, then paid) is always applied.
+          const mapped = mapDoorPayCodeRow(row);
+          const live = doorLiveRef.current;
+          if (live !== null && !live.notePostgres(row.id, doorPayCodeVersion(mapped))) return;
+          queryClient.setQueryData<DoorPayCodeRow>(doorPayCodeKeys.detail(codeId), mapped);
         },
       )
       .subscribe();

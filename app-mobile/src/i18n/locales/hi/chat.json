@@ -46,16 +46,16 @@
   "shareVideo": "एक वीडियो साझा करें",
   "documentAttach": "दस्तावेज़",
   "shareFile": "एक फ़ाइल साझा करें",
-  "addToBoard": "बोर्ड में जोड़ें",
+  "addToBoard": "ग्रुप में जोड़ें",
   "boardParticipants": "{{count}} प्रतिभागी",
-  "selectBoardsSubtitle": "{{name}} को जोड़ने के लिए सहयोग बोर्ड चुनें:",
+  "selectBoardsSubtitle": "{{name}} को जोड़ने के लिए ग्रुप चुनें:",
   "cancel": "रद्द करें",
-  "addToBoardConfirm": "बोर्ड में जोड़ें",
-  "noBoardsAvailable": "कोई बोर्ड उपलब्ध नहीं",
-  "noBoardsMessage": "दोस्त जोड़ने के लिए पहले एक सहयोग बोर्ड बनाएं",
-  "addedToBoard": "बोर्ड में जोड़ा गया!",
-  "addedToBoardMessage": "{{name}} को {{count}} सहयोग बोर्ड में जोड़ा गया",
-  "addedToBoardMessagePlural": "{{name}} को {{count}} सहयोग बोर्ड में जोड़ा गया",
+  "addToBoardConfirm": "ग्रुप में जोड़ें",
+  "noBoardsAvailable": "अभी कोई ग्रुप नहीं",
+  "noBoardsMessage": "दोस्तों को जोड़ने के लिए पहले एक ग्रुप चैट बनाएं",
+  "addedToBoard": "ग्रुप में जोड़ा गया!",
+  "addedToBoardMessage": "{{name}} को {{count}} ग्रुप में जोड़ा गया",
+  "addedToBoardMessagePlural": "{{name}} को {{count}} ग्रुप में जोड़ा गया",
   "friendRemoved": "दोस्त हटाया",
   "friendRemovedMessage": "{{name}} आपकी दोस्तों की सूची से हटा दिया गया",
   "userBlocked": "उपयोगकर्ता ब्लॉक",
@@ -441,5 +441,32 @@
   "brandChatMoreBookingsA11y_one": "{{count}} और बुकिंग। अपनी खरीदारी खोलें",
   "brandChatMoreBookingsA11y_other": "{{count}} और बुकिंग। अपनी खरीदारी खोलें",
   "tombstoneHostRemoved": "संदेश {{name}} ने हटाया",
-  "tombstoneHostRemovedGeneric": "संदेश होस्ट ने हटाया"
+  "tombstoneHostRemovedGeneric": "संदेश होस्ट ने हटाया",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "हम {{phone}} पर टेक्स्ट नहीं भेज सके। इसके बजाय उनके साथ आमंत्रण लिंक शेयर करें।",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "मैंने तुम्हें Mingla पर \"{{name}}\" में जोड़ा है। यहाँ जुड़ो: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "कार्ड टैग करें",
+    "untitled": "शीर्षकहीन",
+    "experience": "अनुभव",
+    "noCardsSaved": "अभी तक कोई कार्ड सेव नहीं"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "किसी को उल्लेख करें"
+  },
+  "participantAvatars": {
+    "noParticipants": "कोई प्रतिभागी नहीं",
+    "participant_one": "{{count}} प्रतिभागी",
+    "participant_other": "{{count}} प्रतिभागी"
+  }
 }

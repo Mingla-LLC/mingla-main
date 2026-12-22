@@ -28,6 +28,8 @@ import {
   type BrandGroupReadState,
 } from "../utils/brandGroupThreadModel";
 import { describeUserFacingError } from "../utils/paidPublishGuards";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
+import type { ConversationLiveHandle } from "../realtime/businessChatLive";
 
 const TYPING_TTL_MS = 6_000;
 const TYPING_THROTTLE_MS = 2_500;
@@ -60,6 +62,7 @@ export function useBrandGroupLive(input: {
   const [reads, setReads] = useState<BrandGroupReadState[]>([]);
   const [typing, setTyping] = useState<Map<string, { name: string; until: number }>>(new Map());
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const privateRef = useRef<ConversationLiveHandle | null>(null);
   const lastTypingSent = useRef(0);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
@@ -99,21 +102,46 @@ export function useBrandGroupLive(input: {
 
   useEffect(() => {
     if (!conversationId) return;
+    const onTyping = (payload: TypingPayload): void => {
+      const userId = typeof payload.user_id === "string" ? payload.user_id : null;
+      if (!userId || userId === viewerId) return;
+      setTyping((current) => {
+        const next = new Map(current);
+        if (payload.stopped === true) next.delete(userId);
+        else next.set(userId, {
+          name: typeof payload.name === "string" && payload.name.trim() ? payload.name : "Someone",
+          until: Date.now() + TYPING_TTL_MS,
+        });
+        return next;
+      });
+    };
+    // #4943 B13 group 2: the same reactions and read pointers on the private conv:<id> topic, and
+    // typing on typing:<id>, side by side with the public channel below. A rejoin re-reads both (catch-up).
+    const leavePrivate = joinHostRealtime((rt) =>
+      rt.joinConversationLive(conversationId, {
+        onChange: (kind) => {
+          if (kind === "reads" || kind === "catchup") void refreshReads();
+          if (kind === "reactions" || kind === "catchup") {
+            const ids = [...loadedIds.current];
+            if (ids.length === 0) return;
+            listBrandGroupReactions(ids)
+              .then((next) => setRows((current) => [...next, ...current.filter((row) => row.id.startsWith("pending:"))]))
+              .catch(() => undefined);
+          }
+        },
+        onTyping: (event, payload) => {
+          if (event === "typing") onTyping(payload as TypingPayload);
+        },
+        sendsTyping: true,
+        onReady: (handle) => {
+          privateRef.current = handle;
+        },
+      }),
+    );
     const channel = supabase
       .channel(`brand-group-live:${conversationId}`)
       .on("broadcast", { event: "typing" }, (message: { payload?: TypingPayload }) => {
-        const payload = message.payload ?? {};
-        const userId = typeof payload.user_id === "string" ? payload.user_id : null;
-        if (!userId || userId === viewerId) return;
-        setTyping((current) => {
-          const next = new Map(current);
-          if (payload.stopped === true) next.delete(userId);
-          else next.set(userId, {
-            name: typeof payload.name === "string" && payload.name.trim() ? payload.name : "Someone",
-            until: Date.now() + TYPING_TTL_MS,
-          });
-          return next;
-        });
+        onTyping(message.payload ?? {});
       })
       .on("broadcast", { event: "read" }, () => {
         void refreshReads();
@@ -141,6 +169,8 @@ export function useBrandGroupLive(input: {
     channelRef.current = channel;
     return () => {
       channelRef.current = null;
+      privateRef.current = null;
+      leavePrivate();
       void supabase.removeChannel(channel);
     };
   }, [conversationId, refreshReads, viewerId]);
@@ -164,6 +194,8 @@ export function useBrandGroupLive(input: {
     // Typing and read announcements are best-effort hints; the durable state
     // (messages, read pointers) is refetched on its own.
     void Promise.resolve(channel.send({ type: "broadcast", event, payload })).catch(() => undefined);
+    // #4943 B13: typing also goes on the private typing:<id> topic (the only chat topic clients write).
+    if (event === "typing") privateRef.current?.sendTyping(event, payload);
   }, []);
 
   const notifyTyping = useCallback((): void => {

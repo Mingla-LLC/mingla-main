@@ -29,6 +29,10 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
+-- #4943 B5: start from an empty search dirty queue (rows a later migration
+-- queued are not this suite's; production drains it every minute).
+DELETE FROM public.public_search_dirty;
+
 CREATE FUNCTION pg_temp.t3197_reconcile() RETURNS jsonb LANGUAGE plpgsql AS $f$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('issue_3197_public_search_reconcile'));
@@ -465,6 +469,17 @@ BEGIN
   END IF;
   INSERT INTO t3197_seen_docs SELECT id FROM public.public_search_documents
    WHERE canonical_path IN ('/b/i3197healthy','/e/i3197healthy/healthy-show','/b/i3197poison') ON CONFLICT DO NOTHING;
+  -- #4943 B5 (20290311034943): the monitor no longer re-scans every page; it
+  -- reads the dirty queue. Through the minute job with its switch on, the
+  -- poisoned entity fails again and goes back on the queue with its age, and
+  -- once that age passes the limit the monitor names its page.
+  INSERT INTO public.admin_config(key,value) VALUES ('issue_4943_public_search_dirty_live','true'::jsonb)
+    ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value;
+  UPDATE public.public_search_dirty SET queued_at=now()-interval '10 minutes';
+  s := public.issue_3197_reconcile_public_search_dirty();
+  IF (s->>'requeued')::int < 1 THEN
+    RAISE EXCEPTION 'ISSUE-3197 A8 FAIL: the minute job did not keep the poisoned entity queued: %',s;
+  END IF;
   BEGIN
     PERFORM public.issue_3197_assert_public_search_converged(interval '0',NULL);
   EXCEPTION WHEN OTHERS THEN
@@ -481,7 +496,8 @@ DROP FUNCTION public.t3197_poison_write();
 DO $a8b$
 DECLARE v jsonb;
 BEGIN
-  PERFORM pg_temp.t3197_reconcile();
+  -- #4943 B5: the next minute run (switch on) takes the queued entity again.
+  PERFORM public.issue_3197_reconcile_public_search_dirty();
   IF NOT EXISTS (SELECT 1 FROM public.public_search_documents
                   WHERE canonical_path='/e/i3197poison/poison-show' AND lifecycle_state='search_ready') THEN
     RAISE EXCEPTION 'ISSUE-3197 A8b FAIL: the unpoisoned page did not recover on the next call';
@@ -492,6 +508,12 @@ BEGIN
   IF (v->>'converged')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION 'ISSUE-3197 A8b FAIL: the monitor did not clear after recovery: %',v;
   END IF;
+  -- A full reconcile after the recovery changes nothing (same decisions).
+  v := pg_temp.t3197_reconcile();
+  IF (v->>'promoted')::int + (v->>'demoted')::int + (v->>'cleared')::int + (v->>'rebound')::int <> 0 THEN
+    RAISE EXCEPTION 'ISSUE-3197 A8b FAIL: the full reconcile disagreed with the minute job: %',v;
+  END IF;
+  UPDATE public.admin_config SET value='false'::jsonb WHERE key='issue_4943_public_search_dirty_live';
 END
 $a8b$;
 
@@ -515,18 +537,12 @@ BEGIN
     RAISE EXCEPTION 'ISSUE-3197 A9a FAIL: an inactive reconciler was not reported: %',v_raised;
   END IF;
 
-  -- (b) stalled: history exists, the last success is older than the limit.
+  -- (b) stalled: the minute job's last run is older than the limit. #4943 B5:
+  -- read from public_search_dirty_state (stamped by every run), not from
+  -- cron.job_run_details.
   v_raised := NULL;
   BEGIN
-    DELETE FROM cron.job_run_details WHERE jobid=v_job;
-    -- runid is supplied explicitly: postgres holds no USAGE on cron.runid_seq.
-    INSERT INTO cron.job_run_details(jobid,runid,job_pid,database,username,command,status,return_message,start_time,end_time)
-    VALUES (v_job,(SELECT COALESCE(max(runid),0)+1000001 FROM cron.job_run_details),0,'postgres','postgres',
-            'SELECT public.issue_3197_reconcile_public_search();','succeeded','1 row',
-            now()-interval '30 minutes',now()-interval '30 minutes'),
-           (v_job,(SELECT COALESCE(max(runid),0)+1000002 FROM cron.job_run_details),0,'postgres','postgres',
-            'SELECT public.issue_3197_reconcile_public_search();','failed','boom',
-            now()-interval '1 minute',now()-interval '1 minute');
+    UPDATE public.public_search_dirty_state SET last_dirty_run_at=now()-interval '30 minutes' WHERE id;
     PERFORM public.issue_3197_assert_public_search_converged(interval '0',interval '5 minutes');
     RAISE EXCEPTION 'i3197_no_raise';
   EXCEPTION WHEN OTHERS THEN
@@ -536,14 +552,13 @@ BEGIN
     RAISE EXCEPTION 'ISSUE-3197 A9b FAIL: a stalled reconciler was not reported: %',v_raised;
   END IF;
 
-  -- (c) a recent success, and (d) no history at all, do not raise.
+  -- (c) a recent run, and (d) no run at all yet, do not raise.
   v_raised := NULL;
   BEGIN
-    DELETE FROM cron.job_run_details WHERE jobid=v_job;
+    DELETE FROM public.public_search_dirty;
+    UPDATE public.public_search_dirty_state SET last_dirty_run_at=NULL WHERE id;
     v := public.issue_3197_assert_public_search_converged(interval '0',interval '5 minutes');
-    INSERT INTO cron.job_run_details(jobid,runid,job_pid,database,username,command,status,return_message,start_time,end_time)
-    VALUES (v_job,(SELECT COALESCE(max(runid),0)+1000003 FROM cron.job_run_details),0,'postgres','postgres',
-            'SELECT public.issue_3197_reconcile_public_search();','succeeded','1 row',now(),now());
+    UPDATE public.public_search_dirty_state SET last_dirty_run_at=now() WHERE id;
     v := public.issue_3197_assert_public_search_converged(interval '0',interval '5 minutes');
     RAISE EXCEPTION 'i3197_no_raise';
   EXCEPTION WHEN OTHERS THEN

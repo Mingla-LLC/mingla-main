@@ -46,16 +46,16 @@
   "shareVideo": "Tiẹ vidiyo",
   "documentAttach": "Iwe",
   "shareFile": "Tiẹ fayil",
-  "addToBoard": "Fie Vbe Bọọdụ",
+  "addToBoard": "Add to group",
   "boardParticipants": "{{count}} ẹvbo",
-  "selectBoardsSubtitle": "Rhie bọọdụ iwinna ne u gha fie {{name}} vbe:",
+  "selectBoardsSubtitle": "Choose groups to add {{name}} to:",
   "cancel": "Giẹ",
-  "addToBoardConfirm": "Fie Vbe Bọọdụ",
-  "noBoardsAvailable": "Bọọdụ I Re",
-  "noBoardsMessage": "Ru bọọdụ iwinna sẹ ne u gha fie ọre",
-  "addedToBoard": "A Fie Vbe Bọọdụ!",
-  "addedToBoardMessage": "A ya fie {{name}} vbe bọọdụ iwinna {{count}}",
-  "addedToBoardMessagePlural": "A ya fie {{name}} vbe bọọdụ iwinna {{count}}",
+  "addToBoardConfirm": "Add to group",
+  "noBoardsAvailable": "No groups yet",
+  "noBoardsMessage": "Create a group chat first to add friends",
+  "addedToBoard": "Added to group!",
+  "addedToBoardMessage": "{{name}} has been added to {{count}} group",
+  "addedToBoardMessagePlural": "{{name}} has been added to {{count}} groups",
   "friendRemoved": "A Ya Rhan Ọre Kua",
   "friendRemovedMessage": "A ya rhan {{name}} kua vbe ebe ẹre ọre",
   "userBlocked": "A Ya Mu Ọghe Do",
@@ -443,5 +443,32 @@
   "brandChatMoreBookingsA11y_one": "{{count}} booking ọvbehe. Rhie purchases ruẹ",
   "brandChatMoreBookingsA11y_other": "{{count}} bookings ọvbehe. Rhie purchases ruẹ",
   "tombstoneHostRemoved": "{{name}} rri ẹmwẹ na fua",
-  "tombstoneHostRemovedGeneric": "Host rri ẹmwẹ na fua"
+  "tombstoneHostRemovedGeneric": "Host rri ẹmwẹ na fua",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "We couldn't text {{phone}}. Share the invite link with them instead.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "I've added you to \"{{name}}\" on Mingla. Join here: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tagi ikadi",
+    "untitled": "Eva I Rre",
+    "experience": "Emwin",
+    "noCardsSaved": "A i ghi rhie ikadi hia kpa"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Ze ọmọan"
+  },
+  "participantAvatars": {
+    "noParticipants": "Ememba i rre",
+    "participant_one": "Ememba {{count}}",
+    "participant_other": "Ememba {{count}}"
+  }
 }

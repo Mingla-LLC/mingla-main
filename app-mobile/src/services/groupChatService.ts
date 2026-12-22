@@ -23,7 +23,7 @@ function parseJson(data: unknown): Record<string, unknown> {
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
-/** create_group_chat: a live group with a board, the caller and 0-14 friends in at once. */
+/** create_group_chat: a live group with the caller and 0-14 friends in at once (boardId is always null since #4943). */
 export async function createGroupChat(name: string, friendIds: string[]): Promise<CreatedGroupChat> {
   const { data, error } = await supabase.rpc("create_group_chat", {
     p_name: name,

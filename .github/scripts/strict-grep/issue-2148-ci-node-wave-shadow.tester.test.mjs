@@ -143,6 +143,11 @@ orch-1386-tester-adversarial.yml f0d49800ed79ccf9a0dd51a0c6fef8cf236ad199da41a90
 // adversarial suite follow the share controller's new open/prewarm shape.
 // Paths, order, the other hashes, and both lock call sites remain unchanged;
 // every value was derived from the file on disk.
+// [TEST-MOD-APPROVED #4943] One lock VALUE re-banked: step B deleted the dead
+// Boards SessionViewModal (zero importers), so the #1880 expanded-share handoff
+// adversarial suite drops it from its mount-owner list. Paths, order, the
+// other hashes, and both lock call sites remain unchanged; the value was
+// derived from the file on disk.
 const REFERENCE_SHA256 = locks(`
 .github/scripts/__tests__/issue-2207-merged-checkout-workflow.tester.test.mjs fc65e60b8636d7dc23190e10e8b0372cf6f033dca4cf060fb3e67d5f0ce21e06
 .github/scripts/strict-grep/__tests__/issue-1607-explorer-guard-integrity.adversarial.test.mjs a6dba7a4a109956b82acae0beb2eb6eb28bdc1c1522d5793452cbcc4885d3652
@@ -175,7 +180,7 @@ scripts/ci/issue-2062-expo-config-node20.mjs e7b7eb1f90244bed823d3726a242aae6879
 scripts/issue-1615/curated-composition-terminal-ui.implementor.happy.test.mjs 5ac2988f2d09c06de8fad5f8269d2a9de39a7d98f36a9d46a8a6e1f6290eb2b8
 scripts/issue-1615/curated-composition-terminal-ui.tester.adversarial.test.mjs f731f5ed24f45a82fdf285efaee78768140de36f9e0e3bc2fc84568dcd65d4a9
 scripts/issue-1860/issue-1860-public-tables-rls.tester.adversarial.test.mjs 24909501d087c1df2b5455fedd8f0e9f52ee165768d73d0d508a811675c2770d
-scripts/issue-1880/expanded-share-handoff.tester.adversarial.test.mjs 0a3f408e7c051307da04a4aa0322681b6d291761d17ae31ede88180ffc973376
+scripts/issue-1880/expanded-share-handoff.tester.adversarial.test.mjs 5509e364bfcb7eb6bb77ab443c015707db47ae9d5db3636dbec85de29b72f7da
 .github/workflows/issue-2393-valid-marketing-test-fixtures.yml 466ad276405d0719a0d91c7dab4398192085784cc473b791d68895c154eab12e
 `);
 
