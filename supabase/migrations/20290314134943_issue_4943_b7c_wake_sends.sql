@@ -24,15 +24,18 @@
 --     approval (admin_set_rsvp_approval), roster approval (biz_guest_roster_set_rsvp_approval) and
 --     waitlist promotion (fn_rsvp_drain_on_capacity_freed) leave the QR to this job, so today an
 --     approved guest waits up to 15 minutes for their pass. KICK (B7a's job 133 path):
---     a row that is still due at COMMIT queues one pg_net kick of backfill-rsvp-qr-codes (same body
+--     a written row that is due (the backfill's own predicate) queues one pg_net kick of backfill-rsvp-qr-codes (same body
 --     and timeout as the cron command) at most once a minute; the wake inside the gap or behind a
 --     locked ops_wake row is logged. The 15-minute schedule stays and always runs: it is the job's
 --     own reason to exist (QRs minted once the env-only pepper is restored, which no write marks),
 --     so it is never guarded. Faster pickup, no saving.
---     Why at COMMIT: submit_event_rsvp, rsvp_guest_bring and enqueue_rsvp_pass insert the row with
---     a NULL qr and mint it later in the same transaction. The wake triggers are DEFERRABLE
---     INITIALLY DEFERRED constraint triggers whose WHEN only queues candidates; at commit
---     ops_wake_rsvp_qr_on_commit re-reads the RSVP (the backfill's own predicate) and kicks only if
+--     Plain AFTER ROW triggers, not commit-time (deferred) ones: a deferred trigger leaves pending
+--     events on event_rsvps, and any later ALTER TABLE on it in the same transaction (a migration
+--     backfill, a test) then fails. Trade-off: submit_event_rsvp, rsvp_guest_bring and
+--     enqueue_rsvp_pass write a row with a NULL qr and mint it later in the same transaction, so an
+--     ordinary going + approved submit also kicks once (the backfill then finds nothing; at most
+--     once a minute; prod has about one RSVP a day). ops_wake_rsvp_qr_on_change re-reads the RSVP
+--     (event type, guests) and kicks only if
 --     it is still due. The ordinary submit therefore never kicks.
 --
 -- DROPPED (cannot meet the zero-miss rule; the cron rows are untouched)
@@ -50,7 +53,7 @@
 --   locks FOR NO KEY UPDATE (kicks still serialise). Proven by RC-1 with a real second session.
 --
 -- RSVP / CHECKOUT SAFETY
---   No trigger is added on a checkout, order or ticket table. The RSVP wake runs at commit, takes no
+--   No trigger is added on a checkout, order or ticket table. The RSVP wake takes no
 --   row lock on events, brands or event_rsvps (plain reads), and its only lock is the ops_wake row
 --   taken by ops_wake_request with SKIP LOCKED under lock_timeout 50ms; the read and the kick are
 --   each wrapped in an exception block, so a wake failure is a WARNING and the RSVP commits. The
@@ -75,7 +78,7 @@
 -- ROLLBACK (as postgres):
 --   SET lock_timeout = '5s';
 --   SELECT public.issue_4943_b7c_rollback_wake_guards();  -- md5-checked; refuses any mismatch
---   DROP FUNCTION public.ops_wake_rsvp_qr_on_commit() CASCADE;  -- drops the RSVP constraint triggers
+--   DROP FUNCTION public.ops_wake_rsvp_qr_on_change() CASCADE;  -- drops the RSVP triggers
 --   DROP TRIGGER ops_wake_b7c_call_ai_calls_ins ON public.crm_calls;
 --   DROP TRIGGER ops_wake_b7c_call_ai_calls_upd ON public.crm_calls;
 --   DROP TRIGGER ops_wake_b7c_call_ai_settings ON public.ops_settings;
@@ -198,9 +201,9 @@ CREATE TRIGGER ops_wake_b7c_call_ai_settings
         AND NEW.key = 'call_ai')
   EXECUTE FUNCTION public.ops_wake_mark_on_change('issue_4847_call_ai');
 
--- ── 3. orch_1203_rsvp_qr_backfill kick, checked at commit ───────────────────
+-- ── 3. orch_1203_rsvp_qr_backfill kick ──────────────────────────────────────
 -- TG_ARGV[0] = 'rsvp' (NEW is an event_rsvps row) or 'guest' (an event_rsvp_guests row).
-CREATE OR REPLACE FUNCTION public.ops_wake_rsvp_qr_on_commit()
+CREATE OR REPLACE FUNCTION public.ops_wake_rsvp_qr_on_change()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -221,7 +224,7 @@ BEGIN
     ELSE
       v_rsvp := NEW.id;
     END IF;
-    -- The backfill's own selection (backfill_going_rsvp_qr_codes), for this RSVP, as committed.
+    -- The backfill's own selection (backfill_going_rsvp_qr_codes), for this RSVP.
     SELECT EXISTS (
       SELECT 1 FROM public.event_rsvps r JOIN public.events e ON e.id = r.event_id
       WHERE r.id = v_rsvp AND r.rsvp_status = 'going' AND r.approval_status = 'approved' AND e.event_type = 'rsvp'
@@ -247,39 +250,36 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.ops_wake_rsvp_qr_on_commit() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ops_wake_rsvp_qr_on_change() FROM PUBLIC, anon, authenticated, service_role;
 
-COMMENT ON FUNCTION public.ops_wake_rsvp_qr_on_commit() IS
-  'Issue #4943 B7c. Deferred (commit-time) wake: when the written RSVP is still going + approved with a NULL qr on it or a '
+COMMENT ON FUNCTION public.ops_wake_rsvp_qr_on_change() IS
+  'Issue #4943 B7c. RSVP wake: when the written RSVP is going + approved on an rsvp event with a NULL qr on it or a '
   'guest, queues one backfill-rsvp-qr-codes kick (ops_wake_request, once per minute). Errors are WARNINGs; the RSVP commits.';
 
 DROP TRIGGER IF EXISTS ops_wake_b7c_rsvp_qr_ins ON public.event_rsvps;
-CREATE CONSTRAINT TRIGGER ops_wake_b7c_rsvp_qr_ins
+CREATE TRIGGER ops_wake_b7c_rsvp_qr_ins
   AFTER INSERT ON public.event_rsvps
-  DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   WHEN (current_setting('issue_4943.wake_orch_1203_rsvp_qr_backfill', true) IS DISTINCT FROM '1'
         AND NEW.rsvp_status = 'going' AND NEW.approval_status = 'approved' AND NEW.qr_code IS NULL)
-  EXECUTE FUNCTION public.ops_wake_rsvp_qr_on_commit('rsvp');
+  EXECUTE FUNCTION public.ops_wake_rsvp_qr_on_change('rsvp');
 
 DROP TRIGGER IF EXISTS ops_wake_b7c_rsvp_qr_upd ON public.event_rsvps;
-CREATE CONSTRAINT TRIGGER ops_wake_b7c_rsvp_qr_upd
+CREATE TRIGGER ops_wake_b7c_rsvp_qr_upd
   AFTER UPDATE OF rsvp_status, approval_status, qr_code ON public.event_rsvps
-  DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   WHEN (current_setting('issue_4943.wake_orch_1203_rsvp_qr_backfill', true) IS DISTINCT FROM '1'
         AND NEW.rsvp_status = 'going' AND NEW.approval_status = 'approved'
         AND (NEW.qr_code IS NULL OR OLD.rsvp_status IS DISTINCT FROM 'going' OR OLD.approval_status IS DISTINCT FROM 'approved'))
-  EXECUTE FUNCTION public.ops_wake_rsvp_qr_on_commit('rsvp');
+  EXECUTE FUNCTION public.ops_wake_rsvp_qr_on_change('rsvp');
 
 DROP TRIGGER IF EXISTS ops_wake_b7c_rsvp_qr_guest ON public.event_rsvp_guests;
-CREATE CONSTRAINT TRIGGER ops_wake_b7c_rsvp_qr_guest
+CREATE TRIGGER ops_wake_b7c_rsvp_qr_guest
   AFTER INSERT OR UPDATE OF qr_code, rsvp_id ON public.event_rsvp_guests
-  DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   WHEN (current_setting('issue_4943.wake_orch_1203_rsvp_qr_backfill', true) IS DISTINCT FROM '1'
         AND NEW.qr_code IS NULL)
-  EXECUTE FUNCTION public.ops_wake_rsvp_qr_on_commit('guest');
+  EXECUTE FUNCTION public.ops_wake_rsvp_qr_on_change('guest');
 
 -- ── 4. Work evidence: one function per job, found by name ───────────────────
 CREATE OR REPLACE FUNCTION public.ops_wake_did_work(p_job_key text, p_at timestamptz, p_prev timestamptz)

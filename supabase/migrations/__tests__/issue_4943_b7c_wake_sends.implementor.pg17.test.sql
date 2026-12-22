@@ -2,19 +2,18 @@
 --   issue_4847_call_ai (guard): a call queued with a stored recording, a call leaving the queue and
 --   a call_ai settings write each leave one mark per transaction; the cron command runs only when
 --   the guard finds a mark or the switch is off; any guard error runs the job.
---   orch_1203_rsvp_qr_backfill (kick): an RSVP that is still going + approved with a NULL QR at
---   commit queues one backfill kick per minute; the schedule is untouched and always runs.
+--   orch_1203_rsvp_qr_backfill (kick): an RSVP write that leaves it going + approved with a NULL QR
+--   queues one backfill kick per minute; the schedule is untouched and always runs.
 --   A wake failure never fails the RSVP or call write, including a real COMMIT in another session.
 --   Dropped: issue_2290_brand_person_ingest_worker and issue_4073_city_watch_scan are not in ops_wake.
 --   Shadow: safe_to_enforce is false with no data, a not-wanted run that did work is a miss, and a
 --   job with no evidence function is unknown.
 -- Runs after the full chain; BEGIN ... ROLLBACK, except the dblink session in RC-*, which commits
 -- one RSVP fixture and deletes it again. Separate transactions are simulated by clearing the
--- transaction-local flag 'issue_4943.wake_<job>'; commit-time triggers are fired with
--- SET CONSTRAINTS ALL IMMEDIATE (the same deferred-trigger queue COMMIT runs).
+-- transaction-local flag 'issue_4943.wake_<job>'.
 --
--- MINGLA-INVARIANT: I-4943-B7C-RSVP-WAKE-NEVER-FAILS-COMMIT | issue #4943 | ops_wake_rsvp_qr_on_commit (deferred constraint triggers on event_rsvps / event_rsvp_guests) wraps its read and its kick in exception blocks with lock_timeout 50ms; an RSVP transaction always commits.
--- MINGLA-INVARIANT: I-4943-B7C-RSVP-KICK-ONLY-WHEN-DUE | issue #4943 | the RSVP kick fires only when, at commit, the RSVP is going + approved on an rsvp event with a NULL qr on it or a guest (backfill_going_rsvp_qr_codes' own predicate); a row minted later in the same transaction never kicks.
+-- MINGLA-INVARIANT: I-4943-B7C-RSVP-WAKE-NEVER-FAILS-COMMIT | issue #4943 | ops_wake_rsvp_qr_on_change (AFTER ROW triggers on event_rsvps / event_rsvp_guests, never deferred, so no pending trigger events block a later ALTER TABLE) wraps its read and its kick in exception blocks with lock_timeout 50ms; an RSVP transaction always commits.
+-- MINGLA-INVARIANT: I-4943-B7C-RSVP-KICK-ONLY-WHEN-DUE | issue #4943 | the RSVP kick fires only when the written RSVP is going + approved on an rsvp event with a NULL qr on it or a guest (backfill_going_rsvp_qr_codes' own predicate).
 -- MINGLA-INVARIANT: I-4943-B7C-CALL-AI-GUARD | issue #4943 | issue_4847_call_ai's command is its exact prior statement (md5 0e4b8015d08cdd74a0a902e80c9e016a) plus WHERE public.issue_4943_b7a_wake_guard('issue_4847_call_ai'); a call leaving the queue wakes the next run.
 -- MINGLA-INVARIANT: I-4943-B7C-EVIDENCE-FAILS-CLOSED | issue #4943 | a woken job without an ops_wake_work_<job> evidence function is unknown in the shadow and never safe_to_enforce.
 --
@@ -71,12 +70,12 @@ $f$;
 SELECT public.t4943b7c_ok(
   (SELECT count(*) FROM public.ops_wake WHERE job_key IN ('issue_4847_call_ai', 'orch_1203_rsvp_qr_backfill')) = 2
   AND (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'ops\_wake\_b7c\_%' AND NOT tgisinternal) = 6
-  AND (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'ops\_wake\_b7c\_rsvp\_qr\_%' AND tgdeferrable AND tginitdeferred) = 3
-  AND to_regprocedure('public.ops_wake_rsvp_qr_on_commit()') IS NOT NULL
+  AND (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'ops\_wake\_b7c\_rsvp\_qr\_%' AND NOT tgdeferrable) = 3
+  AND to_regprocedure('public.ops_wake_rsvp_qr_on_change()') IS NOT NULL
   AND to_regprocedure('public.ops_wake_did_work(text,timestamptz,timestamptz)') IS NOT NULL
   AND to_regprocedure('public.issue_4943_b7c_guard_commands()') IS NOT NULL
   AND to_regprocedure('public.issue_4943_b7c_rollback_wake_guards()') IS NOT NULL,
-  'W-0 two B7c jobs, six triggers (three deferred to commit), the commit wake, evidence, guard and rollback functions exist');
+  'W-0 two B7c jobs, six triggers (none deferred), the RSVP wake, evidence, guard and rollback functions exist');
 
 SELECT public.t4943b7c_ok(
   (SELECT mode || runs_per_hour FROM public.ops_wake WHERE job_key = 'issue_4847_call_ai') = 'guard12'
@@ -93,7 +92,7 @@ SELECT public.t4943b7c_ok(
 SELECT public.t4943b7c_ok(
   NOT EXISTS (
     SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
-                  unnest(ARRAY['public.ops_wake_rsvp_qr_on_commit()', 'public.ops_wake_did_work(text,timestamptz,timestamptz)',
+                  unnest(ARRAY['public.ops_wake_rsvp_qr_on_change()', 'public.ops_wake_did_work(text,timestamptz,timestamptz)',
                                'public.ops_wake_work_issue_4847_call_ai(timestamptz,timestamptz)',
                                'public.ops_wake_work_orch_1203_rsvp_qr_backfill(timestamptz,timestamptz)',
                                'public.issue_4943_b7c_guard_commands()', 'public.issue_4943_b7c_rollback_wake_guards()',
@@ -101,11 +100,11 @@ SELECT public.t4943b7c_ok(
                                'public.issue_4943_b7a_wake_window(timestamptz,timestamptz)']) f
     WHERE has_function_privilege(r, f, 'execute'))
   AND (SELECT bool_and(p.prosecdef AND p.proconfig @> ARRAY['search_path=""'])
-         FROM pg_proc p WHERE p.oid IN ('public.ops_wake_rsvp_qr_on_commit()'::regprocedure,
+         FROM pg_proc p WHERE p.oid IN ('public.ops_wake_rsvp_qr_on_change()'::regprocedure,
                                         'public.ops_wake_did_work(text,timestamptz,timestamptz)'::regprocedure,
                                         'public.issue_4943_b7c_guard_commands()'::regprocedure))
-  AND (SELECT p.proconfig @> ARRAY['lock_timeout=50ms'] FROM pg_proc p WHERE p.oid = 'public.ops_wake_rsvp_qr_on_commit()'::regprocedure),
-  'W-2 no client role and not service_role may run any B7c function; definer with empty search_path; the commit wake waits at most 50 ms');
+  AND (SELECT p.proconfig @> ARRAY['lock_timeout=50ms'] FROM pg_proc p WHERE p.oid = 'public.ops_wake_rsvp_qr_on_change()'::regprocedure),
+  'W-2 no client role and not service_role may run any B7c function; definer with empty search_path; the RSVP wake waits at most 50 ms');
 
 SELECT public.t4943b7c_ok(
   NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname LIKE 'ops\_wake\_b7c\_%' AND NOT t.tgisinternal
@@ -254,8 +253,7 @@ ALTER TABLE public.event_rsvp_guests ENABLE TRIGGER ops_wake_b7c_rsvp_qr_guest;
 UPDATE public.ops_wake SET kicked_at = NULL WHERE job_key = 'orch_1203_rsvp_qr_backfill';
 DELETE FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill';
 
--- ── Family 1: orch_1203_rsvp_qr_backfill (kick at commit) ───────────────────
-SET CONSTRAINTS ALL IMMEDIATE;
+-- ── Family 1: orch_1203_rsvp_qr_backfill (kick) ─────────────────────────────
 SELECT public.t4943b7c_next_txn('orch_1203_rsvp_qr_backfill');
 UPDATE public.event_rsvps SET approval_status = 'approved' WHERE id = '49430000-0000-4000-b7c7-000000000001';
 SELECT public.t4943b7c_ok(
@@ -284,20 +282,22 @@ SELECT public.t4943b7c_ok(
   AND (SELECT count(*) FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill' AND reason = 'gap') = 1,
   'RQ-3 a wake inside the 1-minute gap is logged, not kicked');
 
--- Not due: minted in the same transaction (deferred check), a ticketed event, a pending RSVP.
-SET CONSTRAINTS ALL DEFERRED;
+-- No deferred trigger events: an ALTER TABLE after an RSVP write in the same transaction works (#4508 suite).
 UPDATE public.ops_wake SET kicked_at = NULL WHERE job_key = 'orch_1203_rsvp_qr_backfill';
 DELETE FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill';
 SELECT public.t4943b7c_next_txn('orch_1203_rsvp_qr_backfill');
 UPDATE public.event_rsvps SET qr_code = NULL WHERE id = '49430000-0000-4000-b7c7-000000000012';
 INSERT INTO public.event_rsvp_guests (id, rsvp_id, name) VALUES
   ('49430000-0000-4000-b7c9-000000000012', '49430000-0000-4000-b7c7-000000000012', 'T4943b7c plus one');
+ALTER TABLE public.event_rsvps DISABLE TRIGGER ops_wake_b7c_rsvp_qr_ins;
+ALTER TABLE public.event_rsvps ENABLE TRIGGER ops_wake_b7c_rsvp_qr_ins;
 UPDATE public.event_rsvps SET qr_code = 't4943b7c-qr-12b' WHERE id = '49430000-0000-4000-b7c7-000000000012';
 UPDATE public.event_rsvp_guests SET qr_code = 't4943b7c-qr-12g' WHERE id = '49430000-0000-4000-b7c9-000000000012';
-SET CONSTRAINTS ALL IMMEDIATE;
-SELECT public.t4943b7c_ok(public.t4943b7c_wakes() = 0,
-  'RQ-4 an RSVP and a guest written without a QR and minted later in the same transaction do not kick (checked at commit)');
+SELECT public.t4943b7c_ok(public.t4943b7c_kicks() = 1 AND public.t4943b7c_wakes() = 1,
+  'RQ-4 a row written without a QR and minted later in the same transaction kicks once (known trade-off), and ALTER TABLE after it is not blocked');
 
+UPDATE public.ops_wake SET kicked_at = NULL WHERE job_key = 'orch_1203_rsvp_qr_backfill';
+DELETE FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill';
 SELECT public.t4943b7c_next_txn('orch_1203_rsvp_qr_backfill');
 UPDATE public.event_rsvps SET approval_status = 'approved' WHERE id = '49430000-0000-4000-b7c7-000000000013';
 UPDATE public.event_rsvps SET rsvp_status = 'waitlisted', approval_status = 'pending'
@@ -329,9 +329,8 @@ SELECT public.t4943b7c_next_txn('orch_1203_rsvp_qr_backfill');
 UPDATE public.event_rsvps SET qr_code = NULL WHERE id = '49430000-0000-4000-b7c7-000000000004';
 SELECT public.t4943b7c_ok(
   (SELECT qr_code IS NULL FROM public.event_rsvps WHERE id = '49430000-0000-4000-b7c7-000000000004'),
-  'RQ-8 when the commit-time read itself errors, the RSVP write still commits (WARNING)');
+  'RQ-8 when the wake''s read itself errors, the RSVP write still commits (WARNING)');
 ROLLBACK TO SAVEPOINT t4943b7c_broken;
-SET CONSTRAINTS ALL DEFERRED;
 
 -- ── Family 2: issue_4847_call_ai (guard) ────────────────────────────────────
 -- Bare CI stacks have no Vault at replay, so the job is scheduled here with the exact M49 command.
