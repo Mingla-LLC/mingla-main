@@ -81,6 +81,7 @@ DECLARE
     'business_public_events_view',
     'discover_v2_event_base',
     'events_public_view',
+    'fetch_user_going_rsvps',  -- #4995: a guest's own RSVP list withholds a hidden address until the host approves.
     'issue_2489_public_theme',
     'issue_4420_backfill_event_withheld_location',  -- #4420: moves a hidden event's exact location out of the theme.
     'issue_4420_backfill_experience_venue_text',  -- #4420: rewrites a hidden experience's stored venue line.
