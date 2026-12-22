@@ -91,17 +91,18 @@ describe("#4226 People: the ticket-buyer tab", () => {
 
   // #4226 Phase 2 (D10): no-account rows are listed with what they bought
   // and open a details panel.
+  // [TEST-MOD #4847] People on one screen: no tabs; ticket buyers and host contacts are the "Buyers and contacts"
+  // view (Who: Ticket buyer, Host contact), in the same columns as everyone; every row opens the panel.
   it("renders the No account yet columns, exports, and opens a panel for every row", () => {
     const page = read("pages/PeoplePage.jsx");
-    const block = page.slice(page.indexOf("  noaccount: ["), page.indexOf("  staff: ["));
-    for (const label of ["Kind", "Bought", "Last purchase or added"]) {
-      assert.match(block, new RegExp(`"${label}"`), `column ${label}`);
+    const filter = read("lib/peopleFilter.js");
+    assert.match(filter, /id: "buyers", label: "Buyers and contacts", filter: Object\.freeze\(\{ who: \["buyer", "contact"\] \}\)/);
+    assert.match(filter, /"ticket-buyers": \{ who: \["buyer"\] \}/, "the old ticket-buyers address still lands");
+    for (const label of ["Person", "Who", "Stage", "Came in via", "Place", "Card", "Email", "Activity"]) {
+      assert.match(page, new RegExp(`"${label}"\\]`), `column ${label}`);
     }
-    for (const column of ["PERSON_COLUMN", "SOURCE_COLUMN", "PLACE_COLUMN"]) assert.match(block, new RegExp(column));
-    assert.match(page, /rowKey=\{\(row\) => row\.row_key\}/);
-    // [TEST-MOD #4847] M60 (spec 6.4): the row opens through openPerson (marked viewed for Previous / Next), which writes the address.
-    assert.match(page, /onRowClick=\{\(row\) => openPerson\(row\.person_key\)\}/);
-    assert.match(page, /const openPerson = \(personKey\) => \{ if \(!personKey\) return; listNav\.viewed\("people", `person:\$\{personKey\}`\); writeHash\(\{ tab: tab\.id, personKey, filter \}\); \};/);
+    assert.match(page, /onClick=\{\(\) => openPerson\(row\.person_key\)\}/);
+    assert.match(page, /const openPerson = \(personKey\) => \{\s*if \(!personKey\) return;\s*listNav\.viewed\("people", `person:\$\{personKey\}`\);\s*go\(\{ filter, personKey \}\);/);
     const drawer = read("components/people/PersonDrawer.jsx");
     assert.match(drawer, /getPersonJourney\(personKey\)/, "the panel reads people with no account by person key");
   });

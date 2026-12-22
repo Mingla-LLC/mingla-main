@@ -67,6 +67,42 @@ const safeIsoDate = (value) => {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 };
 
+// #4572 — a link preview, the JSON-LD image and the visible <img> are pictures.
+// A video cover is never one of them: public_search_source_facts hands over the
+// cover's still frame (cover_media_poster_url) for a video cover, and this guard
+// drops anything that is still a video (type "video" or a video file URL), so no
+// crawler is ever pointed at an .mp4. Image and gif covers pass through unchanged.
+const VIDEO_FILE_PATH = /\.(?:mp4|m4v|mov|qt|webm|m3u8|mpd)$/i;
+const IMAGE_MIME_BY_EXTENSION = {
+  avif: "image/avif",
+  gif: "image/gif",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+
+const urlExtension = (url) => {
+  try {
+    const match = new URL(url).pathname.match(/\.([a-z0-9]+)$/i);
+    return match ? match[1].toLowerCase() : "";
+  } catch {
+    return "";
+  }
+};
+
+const previewImageFor = (facts) => {
+  const url = safeHttpsUrl(facts?.imageUrl);
+  if (!url) return { url: "", mimeType: "" };
+  if (text(facts?.imageType).toLowerCase() === "video") return { url: "", mimeType: "" };
+  try {
+    if (VIDEO_FILE_PATH.test(new URL(url).pathname)) return { url: "", mimeType: "" };
+  } catch {
+    return { url: "", mimeType: "" };
+  }
+  return { url, mimeType: IMAGE_MIME_BY_EXTENSION[urlExtension(url)] || "" };
+};
+
 const firstQueryValue = (value) => Array.isArray(value) ? value[0] : value;
 
 const validSegment = (value) => typeof value === "string" && ROUTE_SEGMENT.test(value);
@@ -193,7 +229,7 @@ const entitySchema = (facts, canonicalUrl) => {
     name: text(facts.title),
     description: visibleDescription(facts),
   };
-  const image = safeHttpsUrl(facts.imageUrl);
+  const image = previewImageFor(facts).url;
   if (image) base.image = image;
 
   if (facts.kind === "event") {
@@ -293,7 +329,7 @@ const renderVisibleDocument = ({
   const destinationAction = shareScript ? shareDestinationActionFor(facts) : null;
   const title = documentTitle(facts);
   const description = visibleDescription(facts);
-  const image = safeHttpsUrl(facts.imageUrl);
+  const { url: image, mimeType: imageMimeType } = previewImageFor(facts);
   const indexable = state === INDEXABLE_STATE;
   const notice = lifecycleNotice(state, facts);
   const action = actionForFacts(facts, state, canonicalPath, attributionQuery);
@@ -316,6 +352,7 @@ const renderVisibleDocument = ({
   <meta property="og:description" content="${escapeHtml(description)}" />
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
   ${image ? `<meta property="og:image" content="${escapeHtml(image)}" />` : ""}
+  ${image && imageMimeType ? `<meta property="og:image:type" content="${escapeHtml(imageMimeType)}" />` : ""}
   <meta name="twitter:card" content="${image ? "summary_large_image" : "summary"}" />
   <meta name="twitter:title" content="${escapeHtml(title)}" />
   <meta name="twitter:description" content="${escapeHtml(description)}" />
@@ -616,6 +653,7 @@ module.exports = {
   jsonLdFor,
   publicDocumentCsp,
   publicDocumentCspSources,
+  previewImageFor,
   renderVisibleDocument,
   shareAttributionFromRequest,
 };

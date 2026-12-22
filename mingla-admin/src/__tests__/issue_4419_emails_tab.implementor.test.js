@@ -267,7 +267,10 @@ describe("E-4 one email's page in every state", () => {
   };
   for (const [name, want] of Object.entries(expectations)) {
     it(`${name}: pill, frame label, banner, actions`, () => {
-      const html = h.detail({ status: "ready", detail: STATES[name], isAdmin: true });
+      // [TEST-MOD #4847] Export counts is the Owner's alone (canExport); without it the action is not offered.
+      const html = h.detail({ status: "ready", detail: STATES[name], isAdmin: true, canExport: true });
+      const adminOnly = h.detail({ status: "ready", detail: STATES[name], isAdmin: true });
+      assert.doesNotMatch(adminOnly, /data-actions="[^"]*export/, `${name}: no Export for an admin who is not the Owner`);
       assert.match(html, new RegExp(`>${want.pill}<`));
       assert.match(html, new RegExp(`data-view-label="[a-z]+"[^>]*>${want.label}<`));
       assert.ok(decode(html).includes(want.banner), `${name} banner: ${want.banner}`);

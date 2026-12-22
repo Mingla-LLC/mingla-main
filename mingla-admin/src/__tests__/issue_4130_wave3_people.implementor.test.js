@@ -190,8 +190,9 @@ describe("#4130 W3: People words", () => {
     assert.equal(journeyTabFor("constructor").id, "explorers", "unknown or inherited keys fall back");
     assert.equal(journeyTabFor("incomplete").id, "signing", "the old Didn't finish sign-up address");
     assert.equal(journeyTabFor("internal").id, "staff");
+    // [TEST-MOD #4847] People on one screen: views replace the tabs; their counts come in the one page call.
     const page = read("pages/PeoplePage.jsx");
-    assert.match(page, /getPeopleFilterCounts\(Object\.fromEntries\(JOURNEY_TABS\.map/, "tab counts come from the server filter");
+    assert.match(page, /data\?\.views\?\.\[v\.id\]/, "view counts come from the server filter");
   });
   it("names, sign-in and how far an unfinished sign-up got", () => {
     assert.equal(personDisplayName({ name: "  " }), "No name yet");

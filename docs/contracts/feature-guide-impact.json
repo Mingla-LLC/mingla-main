@@ -45,7 +45,10 @@
         "mingla-business/src/components/checkout/TicketProviderMinimumNotice.tsx",
         "mingla-business/src/components/checkout/QuoteFailureNotice.tsx",
         "mingla-business/src/components/checkout/checkoutConsentGate.ts",
-        "supabase/migrations/20290228004943_issue_4943_checkout_lock_order.sql"
+        "supabase/migrations/20290228004943_issue_4943_checkout_lock_order.sql",
+        "supabase/functions/_shared/paidCheckoutUnfinishedAlert.ts",
+        "supabase/functions/_shared/stripeChargeId.ts",
+        "supabase/migrations/20290313100000_paid_checkout_py_charge_identity.sql"
       ]
     },
     {
@@ -1823,7 +1826,9 @@
         "mingla-business/src/components/guests/TicketLinksSheet.tsx",
         "supabase/migrations/20281127004573_issue_4573_form_request_safeupdate.sql",
         "supabase/migrations/20290111013281_issue_3281_roster_booked_start.sql",
-        "supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql"
+        "supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql",
+        "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
+        "mingla-business/src/utils/guestRosterExportWait.ts"
       ]
     },
     {
@@ -6828,7 +6833,10 @@
         "supabase/functions/_shared/termiiOtpSms.ts",
         "supabase/functions/send-otp/function-policy.issue-4569.patch.json",
         "supabase/functions/send-otp/ngSmsOwnCode.ts",
-        "supabase/migrations/20290218004569_issue_4569_ng_sms_own_codes.sql"
+        "supabase/migrations/20290218004569_issue_4569_ng_sms_own_codes.sql",
+        "supabase/functions/_shared/otpCountry.ts",
+        "supabase/functions/send-otp/deliverOtp.ts",
+        "supabase/migrations/20290309234569_issue_4569_otp_send_caps.sql"
       ]
     },
     {
@@ -8416,6 +8424,52 @@
         "supabase/functions/explorer-save-nudge/nudge.ts",
         "supabase/functions/explorer-save-nudge/wiring.ts",
         "supabase/migrations/20290311004912_issue_4912_explorer_save_nudge.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-work-board",
+      "paths": [
+        "supabase/migrations/20290311104847_issue_4847_ops_reconcile_host_app_cards.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-email",
+      "paths": [
+        "supabase/migrations/20290312004959_issue_4959_list_reaches_everyone.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-people-brands",
+      "paths": [
+        "supabase/migrations/20290312104847_issue_4847_people_one_screen.sql"
+      ]
+    },
+    {
+      "capability_key": "sites-brand-website",
+      "paths": [
+        "mingla-site-cms/package.json",
+        "mingla-sites/package.json"
+      ]
+    },
+    {
+      "capability_key": "checkout-tickets",
+      "paths": [
+        "app-mobile/src/components/purchases/PendingRsvpPass.tsx",
+        "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql",
+        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql"
+      ]
+    },
+    {
+      "capability_key": "checkout-claim-ticket",
+      "paths": [
+        "app-mobile/src/utils/claimLinkOwnership.ts",
+        "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-events",
+      "paths": [
+        "supabase/migrations/20290314000200_issue_4572_video_cover_preview_still.sql"
       ]
     }
   ]

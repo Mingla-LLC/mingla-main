@@ -601,9 +601,9 @@ begin
   perform pg_temp.w3_check('W3-BRAND', 'its log says why, in words',
     (select body from public.crm_activity where record_id = v_rec.id and kind = 'note' and via = 'system' and body like 'Brand % linked by itself%' order by occurred_at desc limit 1),  -- [TEST-MOD #4847] beside M17's stage note
     'Brand W33980 Email Brand linked by itself: same email as this card.');
-  perform pg_temp.w3_check('W3-BRAND', 'a brand nobody matches gets a host card at New lead, with no owner ([TEST-MOD #4847] M17)',
+  perform pg_temp.w3_check('W3-BRAND', 'a brand nobody matches gets a host card at New lead, with no owner, source host_app ([TEST-MOD #4847] M17; host_app: 20290311104847)',
     (select c.name || '/' || c.stage || '/' || coalesce(c.source, '') || '/' || (select count(*) from public.crm_record_owners o where o.record_id = c.id)
-       from public.crm_records c where c.brand_id = '39830000-0000-4000-b400-000000000002'), 'W33980 New Rooftop/prospect/inbound/0');
+       from public.crm_records c where c.brand_id = '39830000-0000-4000-b400-000000000002'), 'W33980 New Rooftop/prospect/host_app/0');
   perform pg_temp.w3_check('W3-BRAND', 'an ambiguous phone (two cards) links nothing',
     (select count(*) from public.crm_records where brand_id = '39830000-0000-4000-b400-000000000003')::text
       || '/' || (select count(*) from public.crm_records where id in ('39830000-0000-4000-c200-000000000002', '39830000-0000-4000-c200-000000000003') and brand_id is not null),

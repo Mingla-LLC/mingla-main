@@ -38,6 +38,7 @@ import {
   hostChecklistView,
   isHostKind,
   panelTabsFor,
+  emailStatusLabel,
   recipientHrefFor,
   sourceLabel,
   stageLabel,
@@ -62,6 +63,8 @@ const KIND_PILL = {
   internal: { label: "Staff and test", variant: "default" },
   no_account_buyer: { label: "No account yet · bought a ticket", variant: "default" },
   no_account_contact: { label: "No account yet · host contact", variant: "default" },
+  // #4847: a lead (form, flow, call, tool, beta or an uploaded list) with no account.
+  lead_no_app: { label: "Lead, no app", variant: "default" },
 };
 
 const APP_NAMES = { explorer: "Explorer app", consumer: "Explorer app", host: "Host app", business: "Host app" };
@@ -316,9 +319,10 @@ export function PersonDrawer({ personKey, onClose, onChanged }) {
     setTab("journey");
   }, [personKey]);
 
+  // #4847: the page refreshes the People rows first, so the panel then reads the change.
   const afterWrite = useCallback(async () => {
+    await onChanged?.();
     await load();
-    onChanged?.();
   }, [load, onChanged]);
 
   const modal = (() => {
@@ -547,6 +551,10 @@ export function PersonDrawer({ personKey, onClose, onChanged }) {
                   rows={[
                     ["Email", person.email],
                     ["Phone", person.phone_e164],
+                    // #4847: how they came in, their card and whether a bulk email reaches them.
+                    ["Came in via", person.via_label || null],
+                    ["Card", person.card_label && person.card_value !== "none" ? person.card_label : "No card"],
+                    ["Bulk email", emailStatusLabel(person.email_status) || null],
                     ["Emails OK", `${marketingConsent(person.marketing_consent).label}${consentBasisLabel(person.consent_basis) ? ` · ${consentBasisLabel(person.consent_basis)}` : ""}`],
                     ["Source", `${sourceLabel(person)} · ${confidenceLabel(person)}`],
                     ...placeRows,

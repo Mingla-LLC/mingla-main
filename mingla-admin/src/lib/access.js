@@ -59,6 +59,14 @@ export function isFullAdmin(access) {
   );
 }
 
+/**
+ * #4847 (Seth, 21 Dec 2026): only the Owner exports. Every Export / CSV button in Admin shows for the active Owner
+ * only, and the export RPCs refuse anyone else on the server (admin_people_export, admin_leads_export).
+ */
+export function isOwner(access) {
+  return isFullAdmin(access) && access.role === "owner";
+}
+
 // Issue #3720 operational capabilities. These are intentionally outside AREA:
 // AREA remains the role-to-area contract pinned by #3802, while these values
 // come from a separate server-owned capability RPC. They can open only the

@@ -411,5 +411,8 @@ module.exports = {
     // useCloseThen runs the next step only after the close.
     "**/__tests__/issue_4969_sheet_handoff.test.ts",
     "**/__tests__/issue_4969_useCloseThen.test.ts",
+    // issue #4995 — a guest waiting for RSVP approval reads Pending (no pass,
+    // no withheld address), and an owner's own pass link opens the pass.
+    "**/__tests__/issue_4995_rsvp_pending_pass.implementor.render.test.tsx",
   ],
 };

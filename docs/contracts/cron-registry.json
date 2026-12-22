@@ -670,6 +670,15 @@
       "status": "live"
     },
     {
+      "jobname": "issue_4569_otp_send_ledger_purge",
+      "schedule": "41 * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290309234569_issue_4569_otp_send_caps.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_4571_crm_cadence_sweep",
       "schedule": "0 20 * * 1-5",
       "active": true,
@@ -757,6 +766,15 @@
       "class": "C",
       "money": false,
       "owner_migration": "20290114164847_issue_4847_m16_upload_history_runs.sql",
+      "status": "live"
+    },
+    {
+      "jobname": "issue_4847_people_cache",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290312104847_issue_4847_people_one_screen.sql",
       "status": "live"
     },
     {
