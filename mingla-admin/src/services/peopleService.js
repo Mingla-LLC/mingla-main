@@ -1,6 +1,7 @@
 // Issue #4130 (Wave 3) — the People page's one data authority.
 //
-// Reads go through the admin-only RPCs: #4226 Phase 2's one People filter
+// Reads go through the admin-only RPCs: #4847's one People call (admin_people_page,
+// admin_people_export for the Owner), #4226 Phase 2's one People filter
 // (admin_people_filter, admin_people_facets, admin_people_filter_counts,
 // admin_person_journey), admin_get_person_activity, and the unified person
 // bundle admin_get_person. Writes are the audited RPCs in
@@ -71,6 +72,80 @@ export async function getPeopleFilterCounts(named) {
   const { data, error } = await supabase.rpc("admin_people_filter_counts", { p_named: named });
   if (error) throw new Error(filterErrorMessage(error, "Couldn't load the counts."));
   return data && typeof data === "object" ? data : {};
+}
+
+// ── #4847: the People screen in one call ────────────────────────────────────
+
+/** EntityListView-style sort keys the page sorts on the server. */
+export const PEOPLE_PAGE_SORTS = Object.freeze(["name", "joined_at", "last_active_at", "via"]);
+
+/**
+ * The People screen: { rows, total, can_receive, facets, views, saved, as_of, live, refresh_requested }, all from
+ * one read of the same rows Email counts (admin_people_page). Throws on error.
+ */
+export async function getPeoplePage(filter, { sortKey = "joined_at", sortDir = "desc", page = 0, pageSize = 50 } = {}) {
+  const { data, error } = await supabase.rpc("admin_people_page", {
+    p_filters: filter || {},
+    p_sort: PEOPLE_PAGE_SORTS.includes(sortKey) ? sortKey : "joined_at",
+    p_dir: sortDir === "asc" ? "asc" : "desc",
+    p_page: page,
+    p_page_size: pageSize,
+  });
+  if (error) throw new Error(filterErrorMessage(error, "Couldn't load people."));
+  const out = data && typeof data === "object" ? data : {};
+  return {
+    rows: Array.isArray(out.rows) ? out.rows : [],
+    total: Number(out.total) || 0,
+    canReceive: Number(out.can_receive) || 0,
+    facets: out.facets && typeof out.facets === "object" ? out.facets : {},
+    views: out.views && typeof out.views === "object" ? out.views : {},
+    saved: Array.isArray(out.saved) ? out.saved : [],
+    asOf: out.as_of || null,
+    refreshRequested: out.refresh_requested === true,
+  };
+}
+
+/** Every row the filter matches, for the CSV. The server refuses anyone but the Owner. Throws on error. */
+export async function exportPeople(filter, { sortKey = "joined_at", sortDir = "desc" } = {}) {
+  const { data, error } = await supabase.rpc("admin_people_export", {
+    p_filters: filter || {},
+    p_sort: PEOPLE_PAGE_SORTS.includes(sortKey) ? sortKey : "joined_at",
+    p_dir: sortDir === "asc" ? "asc" : "desc",
+  });
+  if (error) {
+    const msg = error.message || "";
+    throw new Error(
+      msg.includes("not_authorized")
+        ? "Only the Owner can export people."
+        : msg.includes("export_too_large")
+          ? "That's more than 10,000 people. Narrow the filters and export again."
+          : filterErrorMessage(error, "Couldn't export people."),
+    );
+  }
+  return Array.isArray(data?.rows) ? data.rows : [];
+}
+
+/**
+ * "Refresh" on People: asks for fresh rows. The server only records the request (it never rebuilds everyone inside
+ * a request); the minutely job refreshes People within a minute. Throws on error.
+ */
+export async function requestPeopleRefresh() {
+  const { data, error } = await supabase.rpc("admin_people_cache_request");
+  if (error) throw new Error(error.message || "Couldn't ask for fresh people.");
+  return data || {};
+}
+
+/**
+ * Rebuild only these people's People rows (person keys or emails), e.g. after a write in the person panel, so the
+ * change shows at once. Returns { refreshed, rows } or { refreshed: false, reason: "busy" } when the minutely
+ * refresh is running (it then picks them up). Throws on error.
+ */
+export async function refreshPeopleRows(keys) {
+  const list = [...new Set((Array.isArray(keys) ? keys : []).map((k) => String(k || "").trim()).filter(Boolean))];
+  if (!list.length) return { refreshed: true, rows: 0 };
+  const { data, error } = await supabase.rpc("admin_people_cache_refresh_keys", { p_keys: list });
+  if (error) throw new Error(error.message || "Couldn't refresh this person.");
+  return data || {};
 }
 
 /** One person's journey row, milestones, owned brands and counts. */

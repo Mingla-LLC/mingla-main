@@ -14,6 +14,7 @@ import { LoadError } from "../components/ui/LoadError";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useServerRead } from "../hooks/useServerRead";
 import { exportCsv } from "../lib/exportCsv";
+import { useIsOwner } from "../context/AuthContext";
 import {
   CITY_COLUMNS, EVENT_COLUMNS, PAGE_COPY, PERIODS, cityNameOf, cityNameWords, cityRows, citiesExport, countWords,
   eventRows, eventsExport, noEventsWords, periodWords, preparedWords, repeatedCityNames, stateForPeriod, viewsCoverageWords,
@@ -138,7 +139,8 @@ export function ReportView({ state, cityId = "", onCity, onExportCities, onExpor
             <h2 className="text-[15px] font-semibold text-[var(--color-text-primary)]">{PAGE_COPY.byCity}</h2>
             <p className="text-xs text-[var(--color-text-tertiary)]">{PAGE_COPY.byCityHint}</p>
           </div>
-          <Button variant="secondary" size="sm" icon={Download} onClick={onExportCities}>{PAGE_COPY.exportCities}</Button>
+          {/* #4847: the export buttons are the Owner's alone (the page passes no handler to anyone else). */}
+          {onExportCities ? <Button variant="secondary" size="sm" icon={Download} onClick={onExportCities}>{PAGE_COPY.exportCities}</Button> : null}
         </div>
         <CityTable data={data} selected={cityId} onSelect={onCity} />
       </section>
@@ -155,7 +157,7 @@ export function ReportView({ state, cityId = "", onCity, onExportCities, onExpor
             {cityId ? (
               <Button variant="secondary" size="sm" icon={X} data-report-show-all="" onClick={() => onCity("")}>{PAGE_COPY.showAll}</Button>
             ) : null}
-            <Button variant="secondary" size="sm" icon={Download} onClick={onExportEvents}>{PAGE_COPY.exportEvents}</Button>
+            {onExportEvents ? <Button variant="secondary" size="sm" icon={Download} onClick={onExportEvents}>{PAGE_COPY.exportEvents}</Button> : null}
           </div>
         </div>
         {viewsCoverageWords(data) ? (
@@ -182,6 +184,7 @@ export function ExplorerReportPage() {
   const save = (file) => { if (file) exportCsv(file.columns, file.rows, file.name); };
   const exportCities = () => save(citiesExport(state.data));
   const exportEvents = () => save(eventsExport(state.data, cityId));
+  const canExport = useIsOwner();
   return (
     <div className="flex flex-col gap-6" data-explorer-report-page="">
       <PageHeader title={PAGE_COPY.title} description={PAGE_COPY.description} />
@@ -191,7 +194,7 @@ export function ExplorerReportPage() {
             options={PERIODS.map((p) => ({ value: String(p.value), label: p.label }))} />
         </div>
       </div>
-      <ReportView state={state} cityId={cityId} onCity={setCityId} onExportCities={exportCities} onExportEvents={exportEvents} />
+      <ReportView state={state} cityId={cityId} onCity={setCityId} onExportCities={canExport ? exportCities : undefined} onExportEvents={canExport ? exportEvents : undefined} />
     </div>
   );
 }

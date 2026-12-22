@@ -55,6 +55,10 @@ export const view = (p) => r(<ReportView onCity={() => {}} onExportCities={() =>
     name: "issue4912-explorer-report",
     stubs: {
       "services/explorerReportService": "export const explorerReportErrorWords = (e) => 'WORDS:' + (e?.message || 'x'); export const fetchExplorerReport = () => new Promise(() => {});",
+      // [TEST-MOD-APPROVED #4847] the page now asks AuthContext whether the viewer is the Owner (export is the Owner's
+      // alone). The real AuthContext builds a live supabase client at import, which needs a native WebSocket (Node 22+)
+      // and touches the network; this harness stubs it like the service above, so the suite runs on Node 20 too.
+      "context/AuthContext": "export const useIsOwner = () => true;",
     },
   });
   svc = await buildHarness(`export * from "../../services/explorerReportService.js";`, {
@@ -429,9 +433,24 @@ describe("#4912 ER-7 the page itself", () => {
     assert.match(src, /const save = \(file\) => \{ if \(file\) exportCsv\(file\.columns, file\.rows, file\.name\); \};/);
     assert.match(src, /const exportCities = \(\) => save\(citiesExport\(state\.data\)\);/);
     assert.match(src, /const exportEvents = \(\) => save\(eventsExport\(state\.data, cityId\)\);/);
-    assert.match(src, /onExportCities=\{exportCities\} onExportEvents=\{exportEvents\}/);
+    // [TEST-MOD #4847] the export buttons are the Owner's alone: the page hands no handler to anyone else.
+    assert.match(src, /onExportCities=\{canExport \? exportCities : undefined\} onExportEvents=\{canExport \? exportEvents : undefined\}/);
     assert.match(src, /icon=\{Download\} onClick=\{onExportCities\}>\{PAGE_COPY\.exportCities\}/);
     assert.match(src, /icon=\{Download\} onClick=\{onExportEvents\}>\{PAGE_COPY\.exportEvents\}/);
+  });
+  // [TEST-MOD-APPROVED #4847] Seth's rule: only the Owner exports, on every Admin page. The owner gets both export
+  // buttons; anyone else gets the tables with no export button at all.
+  it("the Owner sees both export buttons; anyone else sees the tables and no export button", () => {
+    const owner = h.view({ state: ready() });
+    assert.ok(owner.includes(M.PAGE_COPY.exportCities), "owner: Export cities");
+    assert.ok(owner.includes(M.PAGE_COPY.exportEvents), "owner: Export events");
+    const other = h.view({ state: ready(), onExportCities: undefined, onExportEvents: undefined });
+    assert.match(other, /<table/);
+    assert.ok(!other.includes(M.PAGE_COPY.exportCities), "non-owner: no Export cities");
+    assert.ok(!other.includes(M.PAGE_COPY.exportEvents), "non-owner: no Export events");
+    const src = readSrc("pages/ExplorerReportPage.jsx");
+    assert.match(src, /import \{ useIsOwner \} from "\.\.\/context\/AuthContext";/);
+    assert.match(src, /const canExport = useIsOwner\(\);/);
   });
   it("the city choice reaches both tables and is cleared when the period changes", () => {
     const src = readSrc("pages/ExplorerReportPage.jsx");

@@ -44,6 +44,7 @@ import { getPeopleFacets } from "../../services/peopleService";
 import {
   clearLegacySavedGroups,
   filterChips,
+  listFromHash,
   peopleFilterFromHash,
   readLegacySavedGroups,
   recipientFromHash,
@@ -58,7 +59,7 @@ import {
   whenWords,
 } from "../../lib/audienceModel";
 import { resolveRestoredSelection } from "../../lib/emailDraftAudience";
-import { archiveAudience, archiveList, listAudiences, rebuildList, saveAudience } from "../../services/audienceService";
+import { addListPeople, archiveAudience, archiveList, listAudiences, rebuildList, saveAudience } from "../../services/audienceService";
 import { AudienceRow } from "./AudienceRow";
 import { AudiencePicker, useDismiss } from "./AudiencePicker";
 import { AddFilterMenu } from "./AddFilterMenu";
@@ -317,15 +318,23 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
   const [leadTarget, setLeadTarget] = useState(() => (editingCampaign || initialDraft ? null : leadTargetFromHash(typeof window !== "undefined" ? window.location.hash : "")));
   const [leadError, setLeadError] = useState(null);
   // #4959 §8.9: #/email?people=<filter> (People's "Email these N people") opens with that filter (mode people,
-  // so the count equals People); #/email?recipient=<email> ("Email this person") opens with that person locked in.
+  // so the count equals People); #/email?recipient=<email> ("Email this person") opens with that person locked in;
+  // #/email?list=<id>&revision=<n> (People's upload, "Add … and continue to send") opens with THAT list as the
+  // audience, so list rules apply and the count equals the upload review's "will receive".
   const [handOff] = useState(() => {
-    if (editingCampaign || initialDraft || typeof window === "undefined") return { people: null, recipient: null };
-    return { people: peopleFilterFromHash(window.location.hash), recipient: recipientFromHash(window.location.hash) };
+    if (editingCampaign || initialDraft || typeof window === "undefined") return { people: null, recipient: null, list: null };
+    const hash = window.location.hash;
+    return { people: peopleFilterFromHash(hash), recipient: recipientFromHash(hash), list: listFromHash(hash) };
   });
   // #4959 §8.10: nothing is chosen by default ("Choose audience").
-  const [selection, setSelection] = useState(() => (handOff.people ? { type: "people", filter: handOff.people } : null));
+  const [selection, setSelection] = useState(() => (handOff.list
+    ? { type: "list", id: handOff.list.id, revision: handOff.list.revision, name: "", kind: "list" }
+    : handOff.people ? { type: "people", filter: handOff.people } : null));
   const [chips, setChips] = useState([]);
   const [audienceNote, setAudienceNote] = useState(null);
+  // #4959: a list whose new people are still being added (progress { done, total }), and its error.
+  const [listAdding, setListAdding] = useState(null);
+  const [listAddError, setListAddError] = useState(null);
   const [audiences, setAudiences] = useState(null);
   const [audiencesLoading, setAudiencesLoading] = useState(false);
   const [audiencesError, setAudiencesError] = useState(null);
@@ -766,6 +775,25 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     const timer = setTimeout(() => { void loadAudiences(); }, 0);
     return () => clearTimeout(timer);
   }, [editingCampaign, loadAudiences]);
+
+  // A list handed over in the address takes its name and current revision once the lists load; a list that is
+  // gone or archived clears the choice and says so (never a silent wrong audience).
+  useEffect(() => {
+    if (!handOff.list || !audiences) return;
+    if (selection?.type !== "list" || selection.id !== handOff.list.id || selection.name) return;
+    const found = (audiences.lists || []).find((l) => l.id === handOff.list.id && !l.archived_at);
+    const timer = setTimeout(() => {
+      if (!found) {
+        setSelection(null);
+        setAudienceNote("That list isn't available any more. Pick an audience.");
+        return;
+      }
+      setSelection((current) => (current?.type === "list" && current.id === found.id
+        ? { ...current, revision: found.revision, name: found.name }
+        : current));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [audiences, handOff.list, selection]);
 
   // The picker's numbers: one audience_counts call, and Everyone's count, each time the picker opens.
   const loadCounts = useCallback(() => {
@@ -1432,6 +1460,8 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     try {
       if (action === "rebuild") {
         const result = await rebuildList({ id: item.id, expectedRevision: item.item.revision });
+        // #4959: the rebuilt rows are added (new people, card notes) before the list is used again.
+        if (Number(result?.list?.to_add) > 0) await addListPeople({ id: result.list.id, revision: result.list.revision, total: result.list.to_add });
         addToast({ variant: "success", title: `Rebuilt: ${Number(result.matched).toLocaleString()} matched (+${result.added}, −${result.removed})` });
       } else if (item.type === "list") {
         await archiveList({ id: item.id, archived: true });
@@ -1451,6 +1481,29 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       addToast({ variant: "error", title: action === "rebuild" ? "Couldn't rebuild" : "Couldn't archive", description: audienceErrorMessage(error) });
     } finally {
       setConfirmBusy(false);
+    }
+  }
+
+  /** #4959: finish adding a list's new people and cards (a list saved or rebuilt but not finished). */
+  async function finishListAdding(list) {
+    if (!list || listAdding) return;
+    setListAddError(null);
+    setListAdding({ done: 0, total: Number(list.to_add || 0) });
+    try {
+      const result = await addListPeople({ id: list.id, revision: list.revision, total: Number(list.to_add || 0), onProgress: setListAdding });
+      addToast({ variant: "success", title: "Everyone on the list is added" });
+      if (Number(result?.failed_total) > 0) {
+        addToast({ variant: "warning", title: `${Number(result.failed_total).toLocaleString()} rows couldn't be added`, description: "Rebuild the list to try them again." });
+      }
+      if (result?.refresh_error) {
+        addToast({ variant: "warning", title: "The new people take up to a minute to count", description: "Wait a minute before you send, so the count includes them." });
+      }
+      await loadAudiences();
+      setEstimateAttempt((n) => n + 1);
+    } catch (error) {
+      setListAddError(audienceErrorMessage(error));
+    } finally {
+      setListAdding(null);
     }
   }
 
@@ -1688,6 +1741,19 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
             />
           )}
           {audienceNote && <p className="mt-2 text-xs text-amber-700" role="status">{audienceNote}</p>}
+          {selection?.type === "list" && Number(selectedItem?.to_add) > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200" role="status" data-list-to-add>
+              <span className="min-w-0 flex-1">
+                {listAdding
+                  ? `Adding people and cards: ${Number(listAdding.done).toLocaleString()} of ${Number(listAdding.total).toLocaleString()}`
+                  : `${Number(selectedItem.to_add).toLocaleString()} rows on this list are not added to People and the pipeline yet, so they won't get this email.`}
+                {listAddError ? ` ${listAddError}` : ""}
+              </span>
+              {isAdmin
+                ? <Button size="sm" variant="secondary" loading={Boolean(listAdding)} onClick={() => void finishListAdding(selectedItem)}>Finish adding</Button>
+                : <span>An admin can finish adding them.</span>}
+            </div>
+          )}
           {usesEmail && !leadsMode && !estimating && selection?.type === "everyone" && byGroup.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-text-tertiary)]" aria-label="Will receive, by group">
               {byGroup.map((group) => <span key={group.key}>{group.label}: <strong className="tabular-nums text-[var(--color-text-secondary)]">{group.count.toLocaleString()}</strong></span>)}
@@ -2040,7 +2106,9 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Unsubscribed</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{estimate?.opted_out.toLocaleString()}</p></div>
               <div><p className="text-xs text-[var(--color-text-tertiary)]">No valid email</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{estimate?.no_contact.toLocaleString()}</p></div>
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Duplicate email</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{estimate?.duplicate.toLocaleString()}</p></div>
-              <div><p className="text-xs text-[var(--color-text-tertiary)]">Didn't agree to marketing</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.no_consent || 0).toLocaleString()}</p></div>
+              {/* #4959: a list send reaches everyone on the list, so there is no marketing-agreement line. */}
+              {selection?.type !== "list" && <div><p className="text-xs text-[var(--color-text-tertiary)]">Didn't agree to marketing</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.no_consent || 0).toLocaleString()}</p></div>}
+              <div><p className="text-xs text-[var(--color-text-tertiary)]">Do not contact or bounced</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.blocked || 0).toLocaleString()}</p></div>
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Staff and test</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.internal || 0).toLocaleString()}</p></div>
               <div><p className="text-xs text-[var(--color-text-tertiary)]">Reached the goal</p><p className="mt-1 font-semibold text-[var(--color-text-primary)]">{Number(estimate?.goal_reached || 0).toLocaleString()}</p></div>
               {listRowLines(estimate).map((line) => (
@@ -2106,10 +2174,18 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       {sheet?.kind === "list" && <ListSheet
         open
         mode={sheet?.listMode || "paste"}
-        onClose={() => setSheet(null)}
-        onSaved={async (list) => {
+        uploaderName={myEmail}
+        onClose={() => { setSheet(null); void loadAudiences(); }}
+        onSaved={async (list, result) => {
           setSheet(null);
-          addToast({ variant: "success", title: `List saved: ${Number(list?.matched || 0).toLocaleString()} matched` });
+          // #4959: everyone with a valid email is now on the list (new people added to People and the pipeline).
+          addToast({ variant: "success", title: `List saved: ${Number(list?.matched || 0).toLocaleString()} people`, description: Number(list?.added) > 0 ? `${Number(list.added).toLocaleString()} new people added to People` : undefined });
+          if (Number(result?.failed_total) > 0) {
+            addToast({ variant: "warning", title: `${Number(result.failed_total).toLocaleString()} rows couldn't be added`, description: "Rebuild the list to try them again." });
+          }
+          if (result?.refresh_error) {
+            addToast({ variant: "warning", title: "The new people take up to a minute to count", description: "Wait a minute before you send, so the count includes them." });
+          }
           await loadAudiences();
           loadCounts();
           setCountTicked(false);

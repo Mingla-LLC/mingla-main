@@ -1,9 +1,10 @@
 -- Issue #4959: Admin email audiences (plays, saved audiences, exact lists) -- implementor suite.
 -- Runs after the full migration chain on PostgreSQL 17. Everything rolls back.
 --
--- MINGLA-INVARIANT: I-4959-LIST-NEVER-WIDENS | issue #4959 | a list or play never reaches anyone outside People:
---   admin_audience_resolve returns People rows only (an unmatched or invalid list row never comes back) and keeps
---   staff/test list members flagged is_internal so the edge snapshot leaves them out and counts them.
+-- I-4959-LIST-NEVER-WIDENS was retired by 20290312004959 (Seth, 21 Dec 2026): an upload now adds its unmatched
+--   emails to People as leads, so a list reaches everyone on it (I-4959-LIST-REACHES-EVERYONE, declared in
+--   issue_4959_list_reaches_everyone.implementor.pg17.test.sql). Resolve still returns People rows only, and staff/test
+--   list members still come back flagged is_internal (T-S5 below).
 -- MINGLA-INVARIANT: I-4959-AUDIENCE-HISTORY | issue #4959 | every audience change (create, edit, archive, unarchive,
 --   restore) writes a revision row and an admin_audit_log row; nothing is hard-deleted.
 --

@@ -85,8 +85,9 @@ describe("META-ORCH-1104 Phase 2 — Support desk + segmentation (happy path)", 
     for (const track of ["explorers", "hosts", "both", "signing_up", "no_account", "internal"]) {
       assert.match(lib, new RegExp(`track:\\s*"${track}"`), `journey tab ${track} present`);
     }
+    // [TEST-MOD #4847] People on one screen: the tabs became views (the same people, server-counted).
     const page = read("src/pages/PeoplePage.jsx");
-    assert.match(page, /JOURNEY_TABS/);
+    assert.match(page, /PEOPLE_VIEWS/);
   });
 
   it("People reads its lists, counts and filter options from the admin RPCs", () => {

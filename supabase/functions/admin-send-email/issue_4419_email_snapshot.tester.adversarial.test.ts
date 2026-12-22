@@ -179,6 +179,8 @@ function fakeDb(options: {
     from: (table: string) => chainFor(table),
     rpc(fn: string, params: Row = {}) {
       state.rpcCalls.push({ fn, params });
+      // #4959: every send reads the blocked addresses (none here).
+      if (fn === "admin_email_blocked_emails") return Promise.resolve({ data: [], error: null });
       if (fn === "claim_admin_email_delivery_batch") {
         // One delivery per batch, so two calls are two batches.
         const next = state.deliveries.find((d) => d.status === "pending");

@@ -126,13 +126,13 @@ export interface AudienceDefinition {
    */
   mode: "everyone" | "segment" | "person" | "leads" | "lead_reply" | "people" | "audience";
   /** #4226 Phase 2: the shared People filter (mode "people"). */
-  people?: Record<string, string>;
+  people?: FilterObject;
   /**
    * #4959: a saved audience or play (kind "saved") or a list (kind "list") at the revision the composer counted,
    * plus up to 5 filters added in the composer. The server expands it (never trusted from the client).
    */
   base?: AudienceBase;
-  rules?: Record<string, string>[];
+  rules?: FilterObject[];
   /** #4959: set by the server only, after expandAudience; normalizeAudience never reads it from a request. */
   expanded?: ExpandedAudience;
   profileId?: string;
@@ -430,12 +430,16 @@ export function documentPlainText(document: EmailContentBlock[]): string {
 }
 
 /**
- * #4226 Phase 2 — the People filter keys (one schema: admin_people_filter_check
- * in migration 20281118024226 and mingla-admin/src/lib/peopleFilter.js). The
+ * #4226 Phase 2 / #4847 — the People filter keys (one schema: admin_people_filter_check
+ * in migration 20290312104847 and mingla-admin/src/lib/peopleFilter.js). The
  * database validates every value again; this rejects anything else early.
  */
 export const PEOPLE_FILTER_KEYS = [
   "track",
+  "who",
+  "via",
+  "upload",
+  "card",
   "explorer_stage",
   "host_next_step",
   "stopped_step",
@@ -453,24 +457,71 @@ export const PEOPLE_FILTER_KEYS = [
   "search",
 ] as const;
 
-export function normalizePeopleFilter(input: unknown): Record<string, string> {
+/**
+ * #4847 — the keys that may hold several values (admin_people_filter_check's v_multi). People saves them as an array
+ * of strings; the database reads a string or an array. Every other key holds one value.
+ */
+export const PEOPLE_MULTI_KEYS = [
+  "who",
+  "explorer_stage",
+  "host_next_step",
+  "stopped_step",
+  "source",
+  "activity_status",
+  "country",
+  "city",
+  "via",
+  "upload",
+  "card",
+  "emails_ok",
+] as const;
+
+/** One filter value: a string, or (a multi-value key) a list of strings. */
+export type FilterValue = string | string[];
+export type FilterObject = Record<string, FilterValue>;
+
+/**
+ * One cleaned value, the shape admin_people_filter_check accepts: a string (trimmed; blank or "all" = no filter), or
+ * for a multi-value key an array of strings (trimmed, no blanks or "all", no repeats, at most 60). Undefined = drop.
+ */
+function cleanFilterValue(key: string, value: unknown): FilterValue | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (Array.isArray(value)) {
+    if (!(PEOPLE_MULTI_KEYS as readonly string[]).includes(key) || value.length > 60) {
+      throw new Error(`audience_filter_invalid:${key}`);
+    }
+    const out: string[] = [];
+    for (const item of value) {
+      if (item === null || item === undefined) continue;
+      if (typeof item !== "string" && typeof item !== "number") throw new Error(`audience_filter_invalid:${key}`);
+      const text = String(item).trim();
+      if (!text || text === "all") continue;
+      if (text.length > 200) throw new Error(`audience_filter_invalid:${key}`);
+      if (!out.includes(text)) out.push(text);
+    }
+    return out.length ? out : undefined;
+  }
+  if (typeof value !== "string" && typeof value !== "number") {
+    throw new Error(`audience_filter_invalid:${key}`);
+  }
+  const text = String(value).trim();
+  if (!text || text === "all") return undefined;
+  if (text.length > 200) throw new Error(`audience_filter_invalid:${key}`);
+  return text;
+}
+
+export function normalizePeopleFilter(input: unknown): FilterObject {
   if (input === undefined || input === null) return {};
   if (typeof input !== "object" || Array.isArray(input)) {
     throw new Error("audience_filter_invalid:people");
   }
-  const out: Record<string, string> = {};
+  const out: FilterObject = {};
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
     if (!(PEOPLE_FILTER_KEYS as readonly string[]).includes(key)) {
       throw new Error(`audience_filter_invalid:${key}`);
     }
-    if (value === null || value === undefined) continue;
-    if (typeof value !== "string" && typeof value !== "number") {
-      throw new Error(`audience_filter_invalid:${key}`);
-    }
-    const text = String(value).trim();
-    if (!text || text === "all") continue;
-    if (text.length > 200) throw new Error(`audience_filter_invalid:${key}`);
-    out[key] = text;
+    const clean = cleanFilterValue(key, value);
+    if (clean !== undefined) out[key] = clean;
   }
   return out;
 }
@@ -487,8 +538,8 @@ export interface AudienceBase {
 export interface ExpandedAudience {
   lists: Array<{ id: string; revision: number }>;
   exclude_lists: Array<{ id: string; revision: number }>;
-  rules: Record<string, string>[];
-  goal: Record<string, string> | null;
+  rules: FilterObject[];
+  goal: FilterObject | null;
 }
 
 /**
@@ -510,26 +561,24 @@ export const MAX_AUDIENCE_RULES = 5;
 
 const ANY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** One audience filter: the People keys plus the five audience keys; the database checks every value again. */
-export function normalizeAudienceFilter(input: unknown): Record<string, string> {
+/**
+ * One audience filter: the People keys plus the five audience keys; the database checks every value again. A
+ * multi-value People key keeps its array exactly as People saved it (#4847), so a view saved from People counts and
+ * sends the same here.
+ */
+export function normalizeAudienceFilter(input: unknown): FilterObject {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("audience_filter_invalid:rule");
   }
   const entries = Object.entries(input as Record<string, unknown>);
   if (entries.length > AUDIENCE_FILTER_KEYS.length) throw new Error("audience_filter_invalid:rule");
-  const out: Record<string, string> = {};
+  const out: FilterObject = {};
   for (const [key, value] of entries) {
     if (!(AUDIENCE_FILTER_KEYS as readonly string[]).includes(key)) {
       throw new Error(`audience_filter_invalid:${key}`);
     }
-    if (value === null || value === undefined) continue;
-    if (typeof value !== "string" && typeof value !== "number") {
-      throw new Error(`audience_filter_invalid:${key}`);
-    }
-    const text = String(value).trim();
-    if (!text || text === "all") continue;
-    if (text.length > 200) throw new Error(`audience_filter_invalid:${key}`);
-    out[key] = text;
+    const clean = cleanFilterValue(key, value);
+    if (clean !== undefined) out[key] = clean;
   }
   return out;
 }

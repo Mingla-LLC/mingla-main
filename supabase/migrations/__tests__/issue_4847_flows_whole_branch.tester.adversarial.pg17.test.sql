@@ -724,7 +724,11 @@ BEGIN
      AND pr.proname NOT IN ('crm_record_create_core', 'crm_duplicate_candidates', 'flows_card_for_response', 'forms_session_make_card',
                             'flows_twin_key', 'crm_record_restore', 'tool_report_card',
                             -- [TEST-MOD #4847] M60: crm_4847_match_leads is dropped; card_make_graded is the one card maker.
-                            'card_make_graded');
+                            'card_make_graded',
+                            -- [TEST-MOD-APPROVED #4959] the list upload's card maker (20290312004959) is a twin maker
+                            -- like card_make_graded: on a name clash it asks crm_record_create_core for a twin through
+                            -- the lead-match channel. It returns only an action word, never the column.
+                            'admin_list_route_to_crm');
   PERFORM pg_temp.chk('RT4-6 only the twin makers and the duplicate pairing name the column; no view reads it',
     v_x IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.view_column_usage WHERE table_name = 'crm_records' AND column_name = 'name_twin')
     AND NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE schemaname = 'public' AND tablename = 'crm_records'), v_x);

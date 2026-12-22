@@ -67,6 +67,8 @@ function world(opts: { canView?: boolean; recent?: number; suppressions?: Array<
     rpc: (fn: string, args: unknown) => {
       rpcCalls.push([fn, args]);
       if (fn === "leads_audience_resolve") return Promise.resolve({ data: opts.resolved ?? LEADS, error: null });
+      // #4959: every send reads the blocked addresses (none here).
+      if (fn === "admin_email_blocked_emails") return Promise.resolve({ data: [], error: null });
       return Promise.resolve({ data: null, error: { message: `unexpected ${fn}` } });
     },
   };
