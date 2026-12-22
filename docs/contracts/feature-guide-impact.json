@@ -8438,6 +8438,26 @@
         "mingla-site-cms/package.json",
         "mingla-sites/package.json"
       ]
+    },
+    {
+      "capability_key": "checkout-tickets",
+      "paths": [
+        "app-mobile/src/components/purchases/PendingRsvpPass.tsx",
+        "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql"
+      ]
+    },
+    {
+      "capability_key": "checkout-claim-ticket",
+      "paths": [
+        "app-mobile/src/utils/claimLinkOwnership.ts",
+        "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-events",
+      "paths": [
+        "supabase/migrations/20290314000200_issue_4572_video_cover_preview_still.sql"
+      ]
     }
   ]
 }

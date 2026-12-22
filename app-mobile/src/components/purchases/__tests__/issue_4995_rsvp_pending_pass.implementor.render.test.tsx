@@ -1,9 +1,8 @@
+// MINGLA-INVARIANT: I-4995-PENDING-NOT-GOING | issue #4995 | an RSVP the host has not approved reads "RSVP · Pending" on the Profile Purchases card, and its pass shows "RSVP · Waiting for approval", a Pending chip, "Your pass appears here once <brand> approves you" in place of the QR, no Valid chip, no QR and a disabled "Show at the door"; its Where row and calendar entry never show a withheld address.
+// MINGLA-INVARIANT: I-4995-OWN-LINK-OPENS-PASS | issue #4995 | a signed-in account opening its own pass link opens the pass in Purchases and never sees "Is this your ticket?"; someone else's link keeps the sheet.
 /**
  * #4995 — a guest waiting for RSVP approval is not shown as going, and an
  * owner's own pass link opens the pass.
- *
- * MINGLA-INVARIANT: I-4995-PENDING-NOT-GOING | issue #4995 | an RSVP the host has not approved reads "RSVP · Pending" on the Profile Purchases card, and its pass shows "RSVP · Waiting for approval", a Pending chip, "Your pass appears here once <brand> approves you" in place of the QR, no Valid chip, no QR and a disabled "Show at the door"; its Where row and calendar entry never show a withheld address.
- * MINGLA-INVARIANT: I-4995-OWN-LINK-OPENS-PASS | issue #4995 | a signed-in account opening its own pass link opens the pass in Purchases and never sees "Is this your ticket?"; someone else's link keeps the sheet.
  *
  * Runs under app-mobile/jest.issue2774.render.cjs (`--maxWorkers=2` locally).
  * FAILS ON REVERT: restore the "RSVP · Going" pill for every RSVP, or the
