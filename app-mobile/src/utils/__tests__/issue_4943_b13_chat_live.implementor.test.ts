@@ -1,0 +1,413 @@
+// Issue #4943 B13 group 2 — the Explorer chat live-update manager (private conv:<id> broadcast
+// beside postgres_changes), the shared user-topic hub, and the #4275 recovery's 'private' source.
+//
+// MINGLA-INVARIANT: I-CHAT-LIVE-CATCHUP | issue #4943 | every join and rejoin of a chat's private
+//   topic runs the #4275 merge-only page catch-up, and a message that arrives by broadcast and by
+//   postgres_changes (or replaces an optimistic bubble) is shown once.
+// MINGLA-INVARIANT: I-CHAT-LIVE-KILL-SWITCH | issue #4943 | feature flag realtime_broadcast_chat =
+//   false means no chat channel; sign-out leaves every chat channel and user topic.
+//
+// FAILS-ON-REVERT: drop the 'private' SUBSCRIBED catch-up in chatChannelRecovery and T1 fails;
+// skip the by-id read (trust the payload) and T3 fails; remove instead of update on a readable
+// deleted hint and T3 fails; drop the 100-id chunk and T4 fails; ignore isEnabled and T5 fails;
+// drop closeAll() from stop and T6 fails; drop the hub's late SUBSCRIBED and T9 fails.
+
+import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import {
+  CHAT_FETCH_BATCH_MS,
+  CHAT_FETCH_IDS_CHUNK,
+  CHAT_REPORT_EVERY_MS,
+  CHAT_SIDE_BY_SIDE_EVENT,
+  chatLiveFor,
+  createChatLive,
+  notePostgresChatMessage,
+  onChatEvent,
+  sendChatTyping,
+  startChatLive,
+  stopAllChatLive,
+  type ChatLiveDeps,
+} from "../chatLive.ts";
+import { createUserTopicHub } from "../userTopicHub.ts";
+import { createChatRecovery } from "../chatChannelRecovery.ts";
+import { mergeMessages } from "../mergeMessages.ts";
+
+const CONV = "c0000000-0000-4000-8000-00000000000a";
+const OTHER = "c0000000-0000-4000-8000-00000000000b";
+
+type Row = { id: string; conversation_id: string; client_id?: string | null; content: string };
+
+interface Rig {
+  deps: ChatLiveDeps<Row>;
+  db: Map<string, Row>;
+  reactions: Map<string, { id: string; message_id: string; user_id: string; emoji: string }>;
+  emit: (event: string, payload: unknown) => void;
+  status: (s: string) => void;
+  advance: (ms: number) => Promise<void>;
+  opened: string[];
+  closed: number;
+  sent: { event: string; payload: Record<string, unknown> }[];
+  reads: string[][];
+  added: Row[];
+  updated: Row[];
+  deleted: string[];
+  reactionChanges: unknown[];
+  statuses: string[];
+  resyncs: number;
+  reports: { event: string; props: Record<string, string | number> }[];
+  setFlag: (on: boolean) => void;
+  failReads: (on: boolean) => void;
+}
+
+const flush = async () => {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+};
+
+function makeRig(conversationId = CONV): Rig {
+  let time = 0;
+  let nextTimer = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let flag = true;
+  let failing = false;
+  let onMessage: ((event: string, payload: unknown) => void) | null = null;
+  let onStatus: ((status: string) => void) | null = null;
+  const rig: Rig = {
+    db: new Map(),
+    reactions: new Map(),
+    opened: [],
+    closed: 0,
+    sent: [],
+    reads: [],
+    added: [],
+    updated: [],
+    deleted: [],
+    reactionChanges: [],
+    statuses: [],
+    resyncs: 0,
+    reports: [],
+    emit: (event, payload) => onMessage?.(event, payload),
+    status: (s) => onStatus?.(s),
+    advance: async (ms) => {
+      const end = time + ms;
+      await flush();
+      for (;;) {
+        const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        time = due[1].at;
+        timers.delete(due[0]);
+        due[1].fn();
+        await flush();
+      }
+      time = end;
+      await flush();
+    },
+    setFlag: (on) => {
+      flag = on;
+    },
+    failReads: (on) => {
+      failing = on;
+    },
+    deps: undefined as unknown as ChatLiveDeps<Row>,
+  };
+  rig.deps = {
+    conversationId,
+    isEnabled: () => Promise.resolve(flag),
+    prepareAuth: () => Promise.resolve(),
+    openChannel: (topic, m, s) => {
+      rig.opened.push(topic);
+      onMessage = m;
+      onStatus = s;
+      return {
+        close: () => {
+          rig.closed += 1;
+          onMessage = null;
+          onStatus = null;
+        },
+        send: (event, payload) => {
+          rig.sent.push({ event, payload });
+        },
+      };
+    },
+    fetchMessagesByIds: (ids) => {
+      rig.reads.push(ids);
+      if (failing) return Promise.reject(new Error("timeout"));
+      return Promise.resolve(ids.map((id) => rig.db.get(id)).filter((r): r is Row => r !== undefined));
+    },
+    fetchReactionsByIds: (ids) =>
+      Promise.resolve(ids.map((id) => rig.reactions.get(id)).filter((r) => r !== undefined) as {
+        id: string;
+        message_id: string;
+        user_id: string;
+        emoji: string;
+      }[]),
+    onMessage: (m) => rig.added.push(m),
+    onMessageUpdated: (m) => rig.updated.push(m),
+    onMessageDeleted: (id) => rig.deleted.push(id),
+    onReaction: (c) => rig.reactionChanges.push(c),
+    onStatus: (s) => rig.statuses.push(s),
+    resync: () => {
+      rig.resyncs += 1;
+    },
+    report: (event, props) => rig.reports.push({ event, props }),
+    now: () => time,
+    setTimer: (fn, ms) => {
+      const id = nextTimer;
+      nextTimer += 1;
+      timers.set(id, { at: time + ms, fn });
+      return id;
+    },
+    clearTimer: (h) => {
+      timers.delete(h as number);
+    },
+  };
+  return rig;
+}
+
+const created = (id: string, conv = CONV) => ({ message_id: id, conversation_id: conv, op: "created", created_at: "2026-12-22T10:00:00Z", id: "rt-" + id });
+
+Deno.test("T0 join: private conv:<id> only after the kill switch is read; statuses go to the recovery", async () => {
+  const rig = makeRig();
+  const live = createChatLive(rig.deps);
+  live.start();
+  await flush();
+  assertEquals(rig.opened, [`conv:${CONV}`]);
+  rig.status("SUBSCRIBED");
+  assertEquals(rig.statuses, ["SUBSCRIBED"]);
+  live.stop();
+});
+
+Deno.test("T1 catch-up after a gap: every private (re)join runs the #4275 merge-only page read", async () => {
+  let time = 0;
+  const catchUps: number[] = [];
+  const rebuilds: string[] = [];
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let n = 1;
+  const state: Record<string, string | null> = { changes: "joined", broadcast: "joined", private: "joined" };
+  const recovery = createChatRecovery({
+    catchUp: () => {
+      catchUps.push(time);
+      return Promise.resolve();
+    },
+    rebuild: (s) => rebuilds.push(s),
+    channelState: (s) => state[s],
+    isActive: () => true,
+    isOnline: () => true,
+    setTimer: (fn, ms) => {
+      timers.set(n, { at: time + ms, fn });
+      return n++;
+    },
+    clearTimer: (h) => timers.delete(h as number),
+    now: () => time,
+    random: () => 0.5,
+  });
+  recovery.onStatus("private", "SUBSCRIBED");
+  await flush();
+  assertEquals(catchUps.length, 1, "first join reads the page");
+  // A 60 s gap: the socket drops and the library rejoins by itself.
+  recovery.onStatus("private", "CHANNEL_ERROR");
+  time += 60_000;
+  recovery.onStatus("private", "SUBSCRIBED");
+  await flush();
+  assertEquals(catchUps.length, 2, "the rejoin reads what the gap missed");
+  assertEquals(rebuilds, [], "a library-recoverable error never re-creates the channel");
+  // The server closed it: rebuilt (through the changes channel's rebuild in the hook).
+  recovery.onStatus("private", "CLOSED");
+  const [first] = [...timers.values()].sort((a, b) => a.at - b.at);
+  time = first.at;
+  first.fn();
+  assertEquals(rebuilds, ["private"]);
+  // Kill switch off: resume never rebuilds a private channel that is 'off'.
+  rebuilds.length = 0;
+  state.private = "off";
+  recovery.onResume();
+  assert(!rebuilds.includes("private"));
+  recovery.dispose();
+});
+
+Deno.test("T2 dedupe across paths: broadcast, postgres echo and the optimistic bubble show one message", async () => {
+  const rig = makeRig();
+  const live = createChatLive(rig.deps);
+  live.start();
+  await flush();
+  rig.status("SUBSCRIBED");
+  // The sender's optimistic bubble, then the server row arrives twice.
+  type M = { id: string; clientId?: string; content: string; isLocal?: boolean; status?: string };
+  let thread: M[] = [{ id: "local-1", clientId: "client-1", content: "hi", status: "sending" }];
+  const write = (row: Row) => {
+    thread = mergeMessages(thread as never[], [{ id: row.id, clientId: row.client_id ?? undefined, content: row.content }] as never[]) as M[];
+  };
+  rig.db.set("m1", { id: "m1", conversation_id: CONV, client_id: "client-1", content: "hi" });
+  rig.emit("message_created", created("m1"));
+  rig.emit("message_created", created("m1"));
+  await rig.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig.added.length, 1, "two hints for one id read once");
+  write(rig.added[0]);
+  // The postgres_changes echo of the same row.
+  live.notePostgres("m1");
+  write(rig.db.get("m1")!);
+  assertEquals(thread.map((m) => m.id), ["m1"], "one bubble, the optimistic copy replaced in place");
+  live.stop();
+  const report = rig.reports.find((r) => r.event === CHAT_SIDE_BY_SIDE_EVENT)!;
+  assertEquals(report.props.both_paths, 1);
+  assertEquals(report.props.first_broadcast, 1);
+  assertEquals(report.props.group, "chat");
+  assert(!JSON.stringify(report.props).includes("m1"), "counts only, no ids");
+});
+
+Deno.test("T3 ids only: rows are read by id; a forged or stale delete never removes a readable message", async () => {
+  const rig = makeRig();
+  const live = createChatLive(rig.deps);
+  live.start();
+  await flush();
+  rig.status("SUBSCRIBED");
+  rig.db.set("m1", { id: "m1", conversation_id: CONV, content: "still here" });
+  rig.emit("message_deleted", { message_id: "m1", conversation_id: CONV, op: "deleted" });
+  rig.emit("message_updated", { message_id: "gone", conversation_id: CONV, op: "updated" });
+  rig.emit("message_created", created("hidden")); // a file still being checked: not readable yet
+  rig.emit("message_created", created("x", OTHER)); // another chat's id on this topic
+  await rig.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig.updated.map((m) => m.id), ["m1"], "readable after a delete hint: patched, kept");
+  assertEquals(rig.deleted, ["gone"], "an update the read no longer returns leaves the chat");
+  assertEquals(rig.added, [], "a created id I cannot read adds nothing");
+  assertEquals(rig.reads, [["m1", "gone", "hidden"]], "one read; the other chat's id is ignored");
+  // Reactions.
+  rig.reactions.set("r1", { id: "r1", message_id: "m1", user_id: "u2", emoji: "🔥" });
+  rig.emit("reaction_changed", { reaction_id: "r1", message_id: "m1", conversation_id: CONV, op: "created" });
+  rig.emit("reaction_changed", { reaction_id: "r2", message_id: "m1", conversation_id: CONV, op: "deleted" });
+  await rig.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig.reactionChanges, [
+    { kind: "reaction_insert", messageId: "m1", row: { id: "r1", user_id: "u2", emoji: "🔥" } },
+    { kind: "reaction_delete", reactionId: "r2" },
+  ]);
+  // A failed read asks the recovery for a page catch-up.
+  rig.failReads(true);
+  rig.emit("message_created", created("m9"));
+  await rig.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig.resyncs, 1);
+  live.stop();
+});
+
+Deno.test("T4 id reads go 100 at a time", async () => {
+  const rig = makeRig();
+  const live = createChatLive(rig.deps);
+  live.start();
+  await flush();
+  rig.status("SUBSCRIBED");
+  for (let i = 0; i < 250; i += 1) {
+    rig.db.set(`m${i}`, { id: `m${i}`, conversation_id: CONV, content: "" });
+    rig.emit("message_created", created(`m${i}`));
+  }
+  await rig.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig.reads.map((r) => r.length), [CHAT_FETCH_IDS_CHUNK, CHAT_FETCH_IDS_CHUNK, 50]);
+  assertEquals(rig.added.length, 250);
+  live.stop();
+});
+
+Deno.test("T5 flag off: no channel; a rejoin that finds the flag off closes it", async () => {
+  const rig = makeRig();
+  rig.setFlag(false);
+  const live = createChatLive(rig.deps);
+  live.start();
+  await flush();
+  assertEquals(rig.opened, []);
+  assertEquals(live.state().status, "off");
+  live.stop();
+
+  const rig2 = makeRig();
+  const live2 = createChatLive(rig2.deps);
+  live2.start();
+  await flush();
+  rig2.status("SUBSCRIBED");
+  rig2.setFlag(false);
+  rig2.status("SUBSCRIBED");
+  await flush();
+  assertEquals(rig2.closed, 1);
+  assertEquals(live2.state().off, true);
+  rig2.emit("message_created", created("late"));
+  await rig2.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig2.reads, []);
+  live2.stop();
+});
+
+Deno.test("T6 logout: stopAllChatLive closes every chat channel and nothing runs after", async () => {
+  const a = makeRig(CONV);
+  const b = makeRig(OTHER);
+  startChatLive(a.deps);
+  startChatLive(b.deps);
+  await flush();
+  a.status("SUBSCRIBED");
+  b.status("SUBSCRIBED");
+  a.emit("message_created", created("m1"));
+  stopAllChatLive();
+  assertEquals([a.closed, b.closed], [1, 1]);
+  assertEquals(chatLiveFor(CONV), null);
+  await a.advance(CHAT_FETCH_BATCH_MS + CHAT_REPORT_EVERY_MS);
+  assertEquals(a.reads, [], "the pending read was dropped");
+  notePostgresChatMessage(CONV, "m1"); // no manager: a no-op
+});
+
+Deno.test("T7 typing: sent only once joined, heard by onChatEvent listeners; signals too", async () => {
+  const rig = makeRig();
+  startChatLive(rig.deps);
+  await flush();
+  sendChatTyping(CONV, "typing_start", { userId: "me" });
+  assertEquals(rig.sent, [], "not before SUBSCRIBED");
+  rig.status("SUBSCRIBED");
+  sendChatTyping(CONV, "typing_start", { userId: "me" });
+  assertEquals(rig.sent, [{ event: "typing_start", payload: { userId: "me" } }]);
+  const heard: string[] = [];
+  const release = onChatEvent(CONV, (event, payload) => heard.push(`${event}:${String(payload.userId ?? "")}`));
+  rig.emit("typing_start", { userId: "them" });
+  rig.emit("presence_changed", { conversation_id: CONV, op: "updated" });
+  rig.emit("presence_changed", { conversation_id: OTHER, op: "updated" });
+  release();
+  rig.emit("typing_stop", { userId: "them" });
+  assertEquals(heard, ["typing_start:them", "presence_changed:"]);
+  stopAllChatLive();
+});
+
+Deno.test("T8 measurement: a message postgres delivered and broadcast missed is counted as missed", async () => {
+  const rig = makeRig();
+  const live = createChatLive(rig.deps);
+  live.start();
+  await flush();
+  rig.status("SUBSCRIBED");
+  live.notePostgres("p1");
+  await rig.advance(CHAT_REPORT_EVERY_MS);
+  const report = rig.reports.find((r) => r.event === CHAT_SIDE_BY_SIDE_EVENT)!;
+  assertEquals(report.props.broadcast_missed, 1);
+  assertEquals(report.props.first_postgres, 1);
+  live.stop();
+});
+
+Deno.test("T9 user-topic hub: one channel for every listener, late joiners hear SUBSCRIBED, last leave closes", async () => {
+  const opens: string[] = [];
+  let closes = 0;
+  let push: ((e: string, p: unknown) => void) | null = null;
+  let status: ((s: string) => void) | null = null;
+  const hub = createUserTopicHub((topic, m, s) => {
+    opens.push(topic);
+    push = m;
+    status = s;
+    return () => {
+      closes += 1;
+    };
+  });
+  const a: string[] = [];
+  const b: string[] = [];
+  const releaseA = hub.acquire("user:1", (e) => a.push(e), (s) => a.push(s));
+  status!("SUBSCRIBED");
+  const releaseB = hub.acquire("user:1", (e) => b.push(e), (s) => b.push(s));
+  await flush();
+  push!("chat_list_changed", {});
+  assertEquals(opens, ["user:1"]);
+  assertEquals(a, ["SUBSCRIBED", "chat_list_changed"]);
+  assertEquals(b, ["SUBSCRIBED", "chat_list_changed"]);
+  releaseA();
+  assertEquals(closes, 0);
+  releaseB();
+  assertEquals(closes, 1);
+  hub.acquire("user:2", () => undefined, () => undefined);
+  hub.closeAll();
+  assertEquals(closes, 2);
+  assertEquals(hub.listenerCount("user:2"), 0);
+});

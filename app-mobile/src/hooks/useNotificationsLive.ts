@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 
 import { supabase } from '../services/supabase';
+import { openPrivateUserChannel, userTopicHub } from '../services/privateRealtime';
 import { postHogService } from '../services/postHogService';
 import { useAppStore } from '../store/appStore';
 import {
@@ -40,39 +41,9 @@ export async function readNotificationsLiveFlag(): Promise<boolean> {
   return data.is_enabled !== false;
 }
 
-// A channel being removed keeps its topic until the removal finishes; supabase.channel() would
-// hand that leaving channel back, so a reopen waits for it (same rule as the Host orders feed).
-let removal: Promise<unknown> | null = null;
-
-export function openPrivateUserChannel(
-  topic: string,
-  onMessage: (event: string, payload: unknown) => void,
-  onStatus: (status: string) => void
-): () => void {
-  let closed = false;
-  let channel: ReturnType<typeof supabase.channel> | null = null;
-  const open = () => {
-    if (closed) return;
-    channel = supabase
-      .channel(topic, { config: { private: true } })
-      .on('broadcast', { event: '*' }, (message: { event?: string; payload?: unknown }) => {
-        onMessage(String(message?.event ?? ''), message?.payload);
-      })
-      .subscribe((status: string) => onStatus(status));
-  };
-  if (removal) removal.then(open, open);
-  else open();
-  return () => {
-    closed = true;
-    if (!channel) return;
-    const leaving = Promise.resolve(supabase.removeChannel(channel)).catch(() => undefined);
-    channel = null;
-    removal = leaving;
-    void leaving.then(() => {
-      if (removal === leaving) removal = null;
-    });
-  };
-}
+// The private user:<uid> channel is shared with the Chats list (#4943 B13 group 2): one hub per
+// topic, see ../services/privateRealtime.ts.
+export { openPrivateUserChannel };
 
 export function useNotificationsLive(userId: string | undefined): void {
   const queryClient = useQueryClient();
@@ -98,7 +69,7 @@ export function useNotificationsLive(userId: string | undefined): void {
         return () => data.subscription.unsubscribe();
       },
       setAuthToken: (token) => supabase.realtime.setAuth(token),
-      openChannel: openPrivateUserChannel,
+      openChannel: userTopicHub.acquire,
       fetchPage: (limit) => fetchNotificationsPage(userId, limit),
       fetchByIds: (ids) => fetchNotificationsByIds(userId, ids),
       apply: (rows, path) => {

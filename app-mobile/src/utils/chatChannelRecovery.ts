@@ -18,7 +18,13 @@
  * channel. Enforced by issue_4275_chat_recovery.implementor.test.ts.
  */
 
-export type ChatChannelSource = 'changes' | 'broadcast';
+/**
+ * #4943 B13: 'private' is the conv:<id> broadcast channel beside postgres_changes. Every return to
+ * SUBSCRIBED on it runs the same merge-only catch-up; a server close rebuilds it. 'off' from its
+ * channelState (the kill switch is off) never triggers a rebuild.
+ */
+export type ChatChannelSource = 'changes' | 'broadcast' | 'private';
+const SOURCES: readonly ChatChannelSource[] = ['changes', 'broadcast', 'private'];
 
 export const CATCH_UP_BACKOFF_MS: readonly number[] = [5000, 10000, 20000, 40000, 60000];
 export const MAX_POLLS_PER_EPISODE = 8;
@@ -70,6 +76,7 @@ export function createChatRecovery(deps: ChatRecoveryDeps): ChatRecovery {
   const sources: Record<ChatChannelSource, SourceState> = {
     changes: { rebuildAttempts: 0, rebuildTimer: null, rebuildWanted: false, stableTimer: null },
     broadcast: { rebuildAttempts: 0, rebuildTimer: null, rebuildWanted: false, stableTimer: null },
+    private: { rebuildAttempts: 0, rebuildTimer: null, rebuildWanted: false, stableTimer: null },
   };
 
   const canWork = (): boolean => !disposed && deps.isActive() && deps.isOnline();
@@ -181,6 +188,9 @@ export function createChatRecovery(deps: ChatRecoveryDeps): ChatRecovery {
           stopPolling();
           // R1. Also closes the gap between the open read and the first join.
           requestCatchUp();
+        } else if (source === 'private') {
+          // #4943 B13: a (re)join of the private topic reads what it may have missed.
+          requestCatchUp();
         }
         return;
       }
@@ -207,7 +217,7 @@ export function createChatRecovery(deps: ChatRecoveryDeps): ChatRecovery {
       stopPolling();
       requestCatchUp();
       if (changesDown) armPoll();
-      for (const source of ['changes', 'broadcast'] as const) {
+      for (const source of SOURCES) {
         const state = sources[source];
         state.rebuildAttempts = 0;
         state.rebuildTimer = clear(state.rebuildTimer);
@@ -226,7 +236,7 @@ export function createChatRecovery(deps: ChatRecoveryDeps): ChatRecovery {
       catchUpQueued = false;
       stopPolling();
       catchUpTimer = clear(catchUpTimer);
-      for (const source of ['changes', 'broadcast'] as const) {
+      for (const source of SOURCES) {
         sources[source].rebuildTimer = clear(sources[source].rebuildTimer);
         clearStable(source);
       }

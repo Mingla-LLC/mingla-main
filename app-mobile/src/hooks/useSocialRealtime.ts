@@ -5,6 +5,8 @@ import { pairingKeys } from "./usePairings";
 import { chatListKeys } from "./queryKeys";
 import { DeviceCalendarService } from "../services/deviceCalendarService";
 import { CalendarService } from "../services/calendarService";
+import { readRealtimeFlag, userTopicHub } from "../services/privateRealtime";
+import { CHAT_LIVE_FLAG } from "../utils/chatLive";
 
 let nextSocialRealtimeOwner = 0;
 
@@ -271,7 +273,33 @@ export function useSocialRealtime(
       )
       .subscribe();
 
+    // #4943 B13 group 2: the same Chats-list refresh from the private user:<uid> topic
+    // (chat_list_changed: a message, my membership, read pointer, mute or lifecycle row), side by
+    // side with the two channels above. Shared with notifications through the hub. Every (re)join
+    // refreshes once, which is this list's catch-up. Kill switch realtime_broadcast_chat.
+    let releaseUserTopic: (() => void) | null = null;
+    let userTopicJoins = 0;
+    let disposed = false;
+    void readRealtimeFlag(CHAT_LIVE_FLAG).then(
+      (on) => {
+        if (!on || disposed) return;
+        releaseUserTopic = userTopicHub.acquire(
+          `user:${userId}`,
+          (event) => {
+            if (event === "chat_list_changed") refreshChatListSoon();
+          },
+          (status) => {
+            // The list's own first read covers the first join; a rejoin may follow a gap.
+            if (status === "SUBSCRIBED" && ++userTopicJoins > 1) refreshChatListSoon();
+          }
+        );
+      },
+      () => undefined
+    );
+
     return () => {
+      disposed = true;
+      releaseUserTopic?.();
       if (chatListTimer) clearTimeout(chatListTimer);
       void supabase.removeChannel(channel);
       void supabase.removeChannel(lifecycleChannel);

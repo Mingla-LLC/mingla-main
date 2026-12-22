@@ -2744,6 +2744,10 @@ function ConnectionsPageRefactored({
         onSystemError: () => {
           chatChannelBus.emit({ kind: 'system_error', source: 'changes', conversationId: realtimeKey });
         },
+        // #4943 B13: the private conv:<id> side (same callbacks above, deduped by the one merge).
+        onPrivateStatus: (status: string) => {
+          chatChannelBus.emit({ kind: 'status', source: 'private', conversationId: realtimeKey, status });
+        },
       }
     ));
   };
@@ -2776,6 +2780,8 @@ function ConnectionsPageRefactored({
       const state: unknown = conversationChannelRef.current?.state;
       return typeof state === 'string' ? state : null;
     },
+    getPrivateChannelState: () =>
+      currentConversationId ? messagingService.getPrivateChannelState(currentConversationId) : 'off',
   });
 
 
