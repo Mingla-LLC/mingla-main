@@ -22,11 +22,7 @@ export const TABLES = [
   "saved_people",
   "collaboration_sessions",
   "session_participants",
-  "boards",
-  "board_cards",
   "board_votes",
-  "board_messages",
-  "board_card_messages",
   "board_card_rsvps",
   "board_saved_cards",
   "board_user_swipe_states",
@@ -39,7 +35,6 @@ export const TABLES = [
   "user_interactions",
   "user_sessions",
   "user_activity",
-  "user_location_history",
   "user_preference_learning",
   "calendar_entries",
   "place_reviews",
@@ -295,7 +290,7 @@ export const TABLE_CATEGORIES = [
   },
   {
     label: "Collaboration & Boards",
-    tables: ["collaboration_sessions", "session_participants", "boards", "board_cards", "board_votes", "board_messages", "board_card_messages", "board_card_rsvps", "board_saved_cards", "board_user_swipe_states"],
+    tables: ["collaboration_sessions", "session_participants", "board_votes", "board_card_rsvps", "board_saved_cards", "board_user_swipe_states"],
   },
   {
     label: "Calendar & Safety",

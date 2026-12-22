@@ -46,16 +46,16 @@
   "shareVideo": "একটি ভিডিও শেয়ার করুন",
   "documentAttach": "ডকুমেন্ট",
   "shareFile": "একটি ফাইল শেয়ার করুন",
-  "addToBoard": "বোর্ডে যোগ করুন",
+  "addToBoard": "গ্রুপে যোগ করুন",
   "boardParticipants": "{{count}} অংশগ্রহণকারী",
-  "selectBoardsSubtitle": "{{name}}-কে যোগ করতে সহযোগিতা বোর্ড নির্বাচন করুন:",
+  "selectBoardsSubtitle": "{{name}}-কে যোগ করতে গ্রুপ বেছে নিন:",
   "cancel": "বাতিল",
-  "addToBoardConfirm": "বোর্ডে যোগ করুন",
-  "noBoardsAvailable": "কোনো বোর্ড উপলব্ধ নেই",
-  "noBoardsMessage": "বন্ধু যোগ করতে আগে একটি সহযোগিতা বোর্ড তৈরি করুন",
-  "addedToBoard": "বোর্ডে যোগ হয়েছে!",
-  "addedToBoardMessage": "{{name}} {{count}}টি সহযোগিতা বোর্ডে যোগ করা হয়েছে",
-  "addedToBoardMessagePlural": "{{name}} {{count}}টি সহযোগিতা বোর্ডে যোগ করা হয়েছে",
+  "addToBoardConfirm": "গ্রুপে যোগ করুন",
+  "noBoardsAvailable": "এখনও কোনো গ্রুপ নেই",
+  "noBoardsMessage": "বন্ধু যোগ করতে আগে একটি গ্রুপ চ্যাট তৈরি করুন",
+  "addedToBoard": "গ্রুপে যোগ হয়েছে!",
+  "addedToBoardMessage": "{{name}}-কে {{count}}টি গ্রুপে যোগ করা হয়েছে",
+  "addedToBoardMessagePlural": "{{name}}-কে {{count}}টি গ্রুপে যোগ করা হয়েছে",
   "friendRemoved": "বন্ধু সরানো হয়েছে",
   "friendRemovedMessage": "{{name}} আপনার বন্ধু তালিকা থেকে সরানো হয়েছে",
   "userBlocked": "ব্যবহারকারী ব্লক",
@@ -441,5 +441,32 @@
   "brandChatMoreBookingsA11y_one": "আরও {{count}}টি বুকিং। আপনার কেনাকাটা খুলুন",
   "brandChatMoreBookingsA11y_other": "আরও {{count}}টি বুকিং। আপনার কেনাকাটা খুলুন",
   "tombstoneHostRemoved": "বার্তাটি {{name}} সরিয়েছে",
-  "tombstoneHostRemovedGeneric": "বার্তাটি হোস্ট সরিয়েছে"
+  "tombstoneHostRemovedGeneric": "বার্তাটি হোস্ট সরিয়েছে",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "{{phone}}-এ টেক্সট পাঠানো যায়নি। এর বদলে তাদের সাথে আমন্ত্রণ লিংক শেয়ার করুন।",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "আমি তোমাকে Mingla-তে \"{{name}}\"-এ যোগ করেছি। এখানে যোগ দাও: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "একটি কার্ড ট্যাগ করুন",
+    "untitled": "শিরোনামহীন",
+    "experience": "অভিজ্ঞতা",
+    "noCardsSaved": "এখনও কোনো কার্ড সেভ হয়নি"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "কাউকে উল্লেখ করুন"
+  },
+  "participantAvatars": {
+    "noParticipants": "কোনো অংশগ্রহণকারী নেই",
+    "participant_one": "{{count}} অংশগ্রহণকারী",
+    "participant_other": "{{count}} অংশগ্রহণকারী"
+  }
 }

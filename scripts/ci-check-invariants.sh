@@ -47,7 +47,7 @@ if [ -n "$AI_VIOLATIONS" ]; then
 fi
 
 # ─── I-GEOCODING-VS-SERVING-BOUNDARY: Google Places only in allow-listed files ───
-ALLOWED_REGEX='supabase/functions/(admin-seed-places|admin-refresh-places|admin-place-search|_shared/placesCache|_shared/textSearchHelper|_shared/photoStorageService|backfill-place-photos|admin-seed-map-strangers)|app-mobile/src/(services/geocodingService|utils/throttledGeocode)'
+ALLOWED_REGEX='supabase/functions/(admin-seed-places|admin-refresh-places|admin-place-search|_shared/placesCache|_shared/textSearchHelper|_shared/photoStorageService|backfill-place-photos)|app-mobile/src/(services/geocodingService|utils/throttledGeocode)'
 GOOGLE_VIOLATIONS=$(git grep -l "places\.googleapis\|maps\.googleapis" \
     supabase/ \
     app-mobile/src/ \
@@ -60,7 +60,7 @@ if [ -n "$GOOGLE_VIOLATIONS" ]; then
   echo "$GOOGLE_VIOLATIONS"
   echo "(Allowed: admin-seed-places, admin-refresh-places, admin-place-search,"
   echo " _shared/placesCache, _shared/textSearchHelper, _shared/photoStorageService,"
-  echo " backfill-place-photos, admin-seed-map-strangers, geocodingService, throttledGeocode)"
+  echo " backfill-place-photos, geocodingService, throttledGeocode)"
   FAIL=1
 fi
 
@@ -99,7 +99,6 @@ echo "Checking I-NO-FABRICATED-DISPLAY-N/A..."
 NA_HITS=$(grep -rEn '\|\|\s*"N/A"' \
     app-mobile/src/components/activity/SavedTab.tsx \
     app-mobile/src/components/activity/CalendarTab.tsx \
-    app-mobile/src/components/SessionViewModal.tsx \
     2>/dev/null \
   | grep -v '__test_gate' \
   || true)

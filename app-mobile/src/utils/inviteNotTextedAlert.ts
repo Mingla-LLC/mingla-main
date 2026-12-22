@@ -23,7 +23,7 @@ export function showInviteNotTextedAlert(
   const message = sessionInviteMessage(t, link, sessionName);
   Alert.alert(
     t("connections:fs_sent_invite_not_texted"),
-    t("board:boardSettingsDropdown.inviteNotTextedBody", { phone: phoneE164 }),
+    t("chat:groupInvite.inviteNotTextedBody", { phone: phoneE164 }),
     [
       { text: t("common:cancel"), style: "cancel" },
       {
@@ -42,7 +42,7 @@ export function showInviteNotTextedAlert(
 /** #4508 2.2 — a session (board) invite's own wording; the friend wording otherwise. */
 export function sessionInviteMessage(t: TFunction, link: string, sessionName?: string): string {
   return sessionName && sessionName.trim().length > 0
-    ? t("board:boardSettingsDropdown.sessionShareMessage", { name: sessionName.trim(), link })
+    ? t("chat:groupInvite.sessionShareMessage", { name: sessionName.trim(), link })
     : t("connections:af_share_message", { link });
 }
 
@@ -57,8 +57,8 @@ export function showInviteTextedAlert(
   inviteLink: string | null,
   sessionName?: string,
 ): void {
-  const title = t("board:boardSettingsDropdown.invited");
-  const body = t("board:boardSettingsDropdown.invitedTextSent", { phone: phoneE164 });
+  const title = t("chat:groupInvite.invited");
+  const body = t("chat:groupInvite.invitedTextSent", { phone: phoneE164 });
   if (!inviteLink) {
     Alert.alert(title, body);
     return;

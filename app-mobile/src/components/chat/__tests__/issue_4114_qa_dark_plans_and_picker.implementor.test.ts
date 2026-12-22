@@ -33,17 +33,13 @@ Deno.test("QA run 2: the Plans sheet is dark", async () => {
   }
 });
 
-// QA run 2 follow-up: Matches is dark too; the session view's deck keeps the light default.
+// QA run 2 follow-up: Matches is dark too.
 Deno.test("QA run 2: the Matches sheet is dark", async () => {
   const matches = strip(await read("components/chat/PlanMatchesSheet.tsx"));
   assert(/theme="dark"/.test(matches), "Matches asks for the dark sheet");
   assert(/backgroundColor: chatTokens\.planCard/.test(matches), "the cards are on the dark plan card surface");
 
-  const deck = strip(await read("components/board/SwipeableSessionCards.tsx"));
-  assert(/tone = "light",\s*\}\) => \{\s*const dark = tone === "dark";/.test(deck), "light by default");
-  const session = strip(await read("components/SessionViewModal.tsx"));
-  const sessionDeck = session.slice(session.indexOf("<SwipeableSessionCards"), session.indexOf("/>", session.indexOf("<SwipeableSessionCards")));
-  assert(!/tone="dark"/.test(sessionDeck), "the session view's deck stays light");
+  // TEST-MOD-APPROVED #4943: SwipeableSessionCards and SessionViewModal (dead Boards UI) are deleted.
 });
 
 Deno.test("QA run 2: the Chats tab country picker is dark, other callers stay light", async () => {

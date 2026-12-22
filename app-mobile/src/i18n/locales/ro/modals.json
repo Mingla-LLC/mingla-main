@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Adaugă to Board",
-    "subtitle": "Adaugă {{friendName}} to existing collaboration boards",
-    "no_boards_title": "Nu Available Boards",
-    "no_boards_text": "{{friendName}} is already in all your active collaboration boards, or you don't have any boards yet.",
-    "select_boards": "Select collaboration boards to add {{friendName}} to:",
+    "title": "Adaugă într-un grup",
+    "subtitle": "Adaugă-l pe {{friendName}} într-unul dintre grupurile tale",
+    "no_boards_title": "Niciun grup disponibil",
+    "no_boards_text": "{{friendName}} este deja în toate grupurile tale sau nu ai încă grupuri.",
+    "select_boards": "Alege grupurile în care să-l adaugi pe {{friendName}}:",
     "all": "All",
     "members_count": "{{count}} members",
     "cards_count": "{{count}} cards",
     "current_members": "Current members",
     "cancel": "Anulează",
     "adding": "Adaugăing...",
-    "select_boards_button": "Select Boards",
-    "add_to_board_button": "Adaugă to Board",
-    "add_to_boards_button": "Adaugă to {{count}} Boards"
+    "select_boards_button": "Alege grupuri",
+    "add_to_board_button": "Adaugă în grup",
+    "add_to_boards_button": "Adaugă în {{count}} grupuri"
   },
   "collaboration": {
     "solo": "Solo",

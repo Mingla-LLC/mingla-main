@@ -459,7 +459,7 @@ test('T12 all nine expanded-card mount owners remain in the typed batch provider
   for (const owner of [
     'DiscoverScreen.tsx',
     'MessageInterface.tsx',
-    'SessionViewModal.tsx',
+    // [TEST-MOD-APPROVED #4943] SessionViewModal (dead Boards view, zero importers) is deleted.
     'SwipeableCards.tsx',
     'CalendarTab.tsx',
     'SavedTab.tsx',

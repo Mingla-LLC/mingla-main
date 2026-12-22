@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // I-LOCALES-LAZY-LOAD — ORCH-0675 Wave 1 RC-2 protection.
 //
-// Only the 'en' locale (28 namespaces) may be statically imported in
+// Only the 'en' locale (26 namespaces since #4943) may be statically imported in
 // src/i18n/index.ts. All other 28 languages MUST be loaded via dynamic
 // import() in the localeLoaders map.
 //
@@ -39,8 +39,10 @@ export function check(read) {
   // twenty-seventh; like `purchases` it is en-only and other locales fall back.
   // [TEST-MOD-APPROVED #4541] `forms` (brand form questions, R2.12) is the
   // twenty-eighth; its 28 other locales are lazy like every other namespace.
-  if (enImports.length !== 28) {
-    failures.push(`I-LOCALES-LAZY-LOAD violation: en has ${enImports.length} static imports (expected exactly 28 namespaces).`);
+  // [TEST-MOD-APPROVED #4943] the dead `map` and `board` namespaces are deleted
+  // (people map and Boards removed; the live board keys moved into `chat`): 26.
+  if (enImports.length !== 26) {
+    failures.push(`I-LOCALES-LAZY-LOAD violation: en has ${enImports.length} static imports (expected exactly 26 namespaces).`);
   }
   const loaderCount = lines.filter((l) => /^[ \t]+[a-z]{2,3}: async \(\) =>/.test(l)).length;
   if (loaderCount < 28) {
@@ -64,14 +66,14 @@ function selfTest() {
     const f = check(read);
     cases.push({ name, ok: (f.length > 0) === shouldFail, f });
   };
-  const en28 = Array.from({ length: 28 }, (_, i) => `import ns${i} from './locales/en/ns${i}.json';`).join("\n");
+  const en28 = Array.from({ length: 26 }, (_, i) => `import ns${i} from './locales/en/ns${i}.json';`).join("\n");
   const loaders28 = Array.from({ length: 28 }, (_, i) => {
     const code = String.fromCharCode(97 + (i % 26)) + String.fromCharCode(97 + ((i + 1) % 26));
     return `  ${code}: async () => import('./locales/x'),`;
   }).join("\n");
-  t("28 en + 28 loaders passes", () => `${en28}\n${loaders28}`, false);
+  t("26 en + 28 loaders passes", () => `${en28}\n${loaders28}`, false);
   t("a non-en static import fails", () => `${en28}\nimport fr from './locales/fr/common.json';\n${loaders28}`, true);
-  t("27 en imports fails", () => `${en28.split("\n").slice(0, 27).join("\n")}\n${loaders28}`, true);
+  t("25 en imports fails", () => `${en28.split("\n").slice(0, 25).join("\n")}\n${loaders28}`, true);
   t("only 27 loaders fails", () => `${en28}\n${loaders28.split("\n").slice(0, 27).join("\n")}`, true);
   t("missing file fails", () => null, true);
   let bad = 0;

@@ -20,7 +20,6 @@ interface SessionRow {
   name: string
   created_by: string | null
   status: string
-  board_id: string | null
   created_at: string
   updated_at: string
   session_type?: string
@@ -275,7 +274,8 @@ export const useSessionManagementController = () => {
             participants,
             createdAt: session.created_at,
             isActive: allAccepted,
-            boardId: session.board_id ?? undefined,
+            // #4943: Boards are removed; sessions no longer carry a board.
+            boardId: undefined,
             status,
             invitedBy: session.created_by || '',
             inviterProfile: formattedInviterProfile,
@@ -370,14 +370,13 @@ export const useSessionManagementController = () => {
           .in('id', ghostSessions.map((s: { id: string }) => s.id));
       }
 
-      // Create the session (no board yet - only created when all accept)
+      // Create the session (#4943: no board; board_id defaults to NULL until PR-B drops it)
       const { data: createdSession, error: sessionError } = await supabase
         .from('collaboration_sessions')
         .insert({
           name: resolvedName,
           created_by: user.id,
           status: 'pending',
-          board_id: null
         })
         .select()
         .single();

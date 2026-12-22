@@ -466,6 +466,19 @@ export const ONE_TIME_PR_ALLOWANCE = Object.freeze([
       "screens; every deliverability component and both services load on intent. The " +
       "threshold and the hard ceiling are unchanged.",
   }),
+  Object.freeze({
+    issue: 4847,
+    pr: 5002,
+    headRef: "4847-host-web-ceiling-after-4998",
+    common: 12_000,
+    expiresAfter: "2027-01-05",
+    approvedBy: "Seth, 2026-12-22",
+    reason:
+      "#4847: hard-ceiling raise after #4998. Main's unrecorded growth from #4998 (+10,212 B " +
+      "__common) is the whole measured movement; this PR changes only CI limits and no app " +
+      "code, and the size record (#4999) cannot merge until the ceiling rises. The threshold " +
+      "is unchanged.",
+  }),
 ]);
 
 /**

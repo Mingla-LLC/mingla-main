@@ -257,9 +257,17 @@ test("discovers the post-#1614 runtime bootstrap and excludes comments/tests", (
   //       arbiter: `uq_mkt_msg_campaign_phone` in
   //       20261203000000_orch_1270_sms_quiet_hours_defer.sql.
   //
+  // #4943 step B retires dead Boards / social code, census -7 (112):
+  //   -2  `board_message_reads` + `board_card_message_reads (message_id,user_id)`
+  //       — app-mobile/src/services/boardMessageService.ts (deleted)
+  //   -1  `board_collaborators (board_id,user_id)` — collaborationInviteService.ts
+  //   -2  `board_collaborators` + `session_participants` — accept-tag-along (deleted)
+  //   -1  `user_taste_matches (user_a_id,user_b_id)` — get-nearby-people (deleted)
+  //   -1  `leaderboard_presence (user_id)` — upsert-leaderboard-presence (deleted)
+  //
   // Every behavioural assertion below is untouched; only the census moves, and
   // the derivation comment above moves with it so the figure stays checkable.
-  assert.equal(sites.length, 119);
+  assert.equal(sites.length, 112);
   assert.equal(
     sites.some((site) =>
       site.table === "brand_follow_email_pending" &&

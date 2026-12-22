@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Toevoegen aan bord",
-    "subtitle": "{{friendName}} toevoegen aan bestaande samenwerkingsborden",
-    "no_boards_title": "Geen beschikbare borden",
-    "no_boards_text": "{{friendName}} zit al in al je actieve samenwerkingsborden, of je hebt er nog geen.",
-    "select_boards": "Selecteer samenwerkingsborden om {{friendName}} aan toe te voegen:",
+    "title": "Toevoegen aan een groep",
+    "subtitle": "Voeg {{friendName}} toe aan een van je groepen",
+    "no_boards_title": "Geen groepen om aan toe te voegen",
+    "no_boards_text": "{{friendName}} zit al in al je groepen, of je hebt nog geen groepen.",
+    "select_boards": "Kies groepen om {{friendName}} aan toe te voegen:",
     "all": "Alles",
     "members_count": "{{count}} leden",
     "cards_count": "{{count}} kaarten",
     "current_members": "Huidige leden",
     "cancel": "Annuleren",
     "adding": "Toevoegen...",
-    "select_boards_button": "Borden selecteren",
-    "add_to_board_button": "Toevoegen aan bord",
-    "add_to_boards_button": "Toevoegen aan {{count}} borden"
+    "select_boards_button": "Groepen kiezen",
+    "add_to_board_button": "Toevoegen aan groep",
+    "add_to_boards_button": "Toevoegen aan {{count}} groepen"
   },
   "collaboration": {
     "solo": "Solo",

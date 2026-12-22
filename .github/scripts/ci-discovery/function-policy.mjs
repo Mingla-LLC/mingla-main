@@ -13,7 +13,8 @@ export const CONFIG_PATH = path.join(REPO_ROOT, "supabase/config.toml");
 // #4656 named malformed-ID errors: contact-import, marketing-send and support-send now log through _shared/structuredLog.ts, which reads SENTRY_DSN and SENTRY_ENVIRONMENT (optional, top level); re-sealed.
 // #4736 partner delete: brand-stripe-detach now reports through _shared/sentryEdge.ts, which reads SENTRY_DSN and SENTRY_ENVIRONMENT (required, top level, as send-otp); re-sealed.
 // #4847 M60 beta retired: beta-access-lead-submit is deleted with its contract entry and config.toml block; re-sealed.
-export const CONTRACT_SHA256 = "e3233d98d52919ed9b9e592c2f8800bc2d9676dd663b7d9ba90c97c53dd2b148";
+// #4943 dead features: send-tag-along, accept-tag-along, decline-tag-along, get-nearby-people, upsert-leaderboard-presence and admin-seed-map-strangers are deleted with their contract entries (no config.toml blocks); re-sealed.
+export const CONTRACT_SHA256 = "1f13a912409040775417616529011666e973d819f1820a915beb02067719f961";
 export const CONFIG_SHA256 = "6dddeaee3f81bcb9f3f9f070cc44ef1d489c9f1c40c04578bd454290b73d805d";
 export const FUNCTION_POLICY_FILE = "function-policy.json";
 export const SHARED_POLICY_SUFFIX = ".function-policy.json";

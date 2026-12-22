@@ -65,7 +65,7 @@
  *
  *   __common raw     > 2,788,000 B   (2,800,000 - 12,000)
  *   __common brotli  >   548,000 B   (  560,000 - 12,000)
- *   eager raw        > 4,037,000 B   (4,062,000 - 25,000)
+ *   eager raw        > 4,047,000 B   (4,072,000 - 25,000)
  *   eager brotli     >   775,000 B   (  800,000 - 25,000)
  *
  * and refuse outright at or above the ceiling itself. That fires roughly one
@@ -118,8 +118,8 @@ const apiVersion = "2022-11-28";
  * proves the copy is still true.
  */
 export const CEILING = Object.freeze({
-  common: Object.freeze({ raw: 3_006_000, brotli: 613_000 }),
-  eager: Object.freeze({ raw: 4_062_000, brotli: 854_000 }),
+  common: Object.freeze({ raw: 3_016_000, brotli: 615_000 }),
+  eager: Object.freeze({ raw: 4_072_000, brotli: 857_000 }),
 });
 
 /**

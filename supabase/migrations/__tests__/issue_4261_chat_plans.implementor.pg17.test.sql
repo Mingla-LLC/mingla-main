@@ -938,3 +938,8 @@ ROLLBACK;
 \ir ../20280708064435_issue_4435_chat_reopen_and_clear.sql
 \ir ../20280709004435_issue_4435_group_qa_fixes.sql
 \ir ../20280710004435_issue_4435_leftovers.sql
+-- [TEST-MOD-APPROVED #4943] 20290311014943 (dead-feature removal M1) redefines
+-- create_group_chat and issue_4435_admit_member after #4435, so the restore ends
+-- with it too; every statement in it is guarded (IF EXISTS / to_regclass), so a
+-- re-run only puts back the head function bodies.
+\ir ../20290311014943_issue_4943_dead_features_m1.sql

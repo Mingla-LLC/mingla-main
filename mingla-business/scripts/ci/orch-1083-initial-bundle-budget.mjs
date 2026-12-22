@@ -218,7 +218,13 @@ const HARD_CEILING = {
   // per-PR allowance (3,005,678 B) had passed the raw ceiling and the brotli
   // record had passed the 600,000 B refusal margin; no record could merge.
   // Smallest raise that fits (Seth approved in chat, toward #4969).
-  common: { raw: 3_006_000, brotli: 613_000 },
+  // 2026-12-22 — __common raw 3_006_000 → 3_016_000 and brotli 613_000 →
+  // 615_000: the record of main at d8da601657 (bot PR #4999, after #4998)
+  // measured 3,003,890 B raw / 602,679 B brotli, so baseline + the 12,000 B
+  // per-PR allowance (3,015,890 B) had passed the raw ceiling and the brotli
+  // record had passed the 601,000 B refusal margin; no record could merge.
+  // Smallest round raise that fits (Seth approved in chat, toward #4847).
+  common: { raw: 3_016_000, brotli: 615_000 },
   // 2026-10-17 — eager brotli 775_000 → 800_000 after #3937 recorded
   // eager.brotli at 750,291 B, which left only 24,709 B beneath the old
   // ceiling. Human limit move only; automation still cannot raise this.
@@ -253,7 +259,13 @@ const HARD_CEILING = {
   // per-PR allowance (4,061,728 B) had passed the raw ceiling and the brotli
   // record had passed the 828,000 B refusal margin. Smallest raise that fits
   // (Seth approved in chat, toward #4969).
-  eager: { raw: 4_062_000, brotli: 854_000 },
+  // 2026-12-22 — eager raw 4_062_000 → 4_072_000 and brotli 854_000 →
+  // 857_000: the record of main at d8da601657 (bot PR #4999, after #4998)
+  // measured 4,046,940 B raw / 831,138 B brotli, so baseline + the 25,000 B
+  // per-PR allowance (4,071,940 B raw) had passed the raw ceiling and the
+  // brotli record had passed the 829,000 B refusal margin. Smallest round
+  // raise that fits (Seth approved in chat, toward #4847).
+  eager: { raw: 4_072_000, brotli: 857_000 },
 };
 
 // How much ONE pull request may add on top of main's measured baseline.
@@ -373,7 +385,8 @@ if (process.argv.includes("--self-test")) {
     // 2026-12-21: entry seventeen is #4969 (PR #4979, chat GIFs and files, share, ended events, Maps choice, 12,000 B), Seth approved in chat.
     // 2026-12-21: entry eighteen is #4969 (PR #4983, hard-ceiling raise after #4979, 12,000 B), Seth approved in chat.
     // 2026-12-21: entry nineteen is #4969 (PR #4985, size-gate test fix after #4983, 12,000 B), Seth approved in chat.
-    checks.push(["one-time allowance: the table holds exactly twenty entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938, #4934 #4940, #4928 #4944, #4764 #4947, #4928 #4952, #4969 #4979, #4969 #4983, #4969 #4985, #4972 #4998)", E.length === 20]);
+    // 2026-12-22: entry twenty-one is #4847 (PR #5002, hard-ceiling raise after #4998, 12,000 B), Seth approved in chat. [TEST-MOD-APPROVED #4847]
+    checks.push(["one-time allowance: the table holds exactly twenty-one entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938, #4934 #4940, #4928 #4944, #4764 #4947, #4928 #4952, #4969 #4979, #4969 #4983, #4969 #4985, #4972 #4998, #4847 #5002)", E.length === 21]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&

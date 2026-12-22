@@ -22,6 +22,10 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
+-- #4943 B5: start from an empty search dirty queue (rows a later migration
+-- queued are not this suite's; production drains it every minute).
+DELETE FROM public.public_search_dirty;
+
 CREATE FUNCTION pg_temp.t3197_reconcile() RETURNS jsonb LANGUAGE plpgsql AS $f$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('issue_3197_public_search_reconcile'));
@@ -415,8 +419,15 @@ DO $h9$
 DECLARE v_fn text;
 BEGIN
   IF (SELECT count(*) FROM cron.job WHERE jobname='issue_3197_public_search_reconcile' AND active
-        AND schedule='* * * * *' AND command='SELECT public.issue_3197_reconcile_public_search();')<>1 THEN
+        AND schedule='* * * * *' AND command='SELECT public.issue_3197_reconcile_public_search_dirty();')<>1 THEN
+    -- #4943 B5 (20290311034943): the minute job calls the scoped (dirty) version,
+    -- which runs this full reconcile itself while its switch is off; the full
+    -- reconcile also runs nightly as issue_3197_public_search_full_sweep.
     RAISE EXCEPTION 'ISSUE-3197 H9 FAIL: the reconcile job is not scheduled every minute with its literal command';
+  END IF;
+  IF (SELECT count(*) FROM cron.job WHERE jobname='issue_3197_public_search_full_sweep' AND active
+        AND schedule='13 3 * * *' AND command='SELECT public.issue_3197_reconcile_public_search_full_sweep();')<>1 THEN
+    RAISE EXCEPTION 'ISSUE-3197 H9 FAIL: the full reconcile has no nightly sweep job';
   END IF;
   IF (SELECT count(*) FROM cron.job WHERE jobname='issue_3197_public_search_converged' AND active
         AND schedule='4,14,24,34,44,54 * * * *' AND command='SELECT public.issue_3197_assert_public_search_converged();')<>1 THEN

@@ -264,7 +264,9 @@ Deno.test("#3969 no client read of profiles names a private column or *", async 
     if (/\.from\(\s*["'`]profiles["'`]\s*\)/.test(raw)) fromChains += 1;
     violations.push(...scanFile(file, raw));
   }
-  assert(fromChains > 30, `expected the scan to see the known profile reads, saw ${fromChains} files`);
+  // TEST-MOD-APPROVED #4943: the dead Boards / people-map files that read profiles are deleted
+  // (30 files remain on the scan), so the vacuity floor moves from >30 to >=28.
+  assert(fromChains >= 28, `expected the scan to see the known profile reads, saw ${fromChains} files`);
   assert(
     violations.length === 0,
     `private profile reads found:\n${violations.map((v) => `  ${v.file}:${v.line} ${v.detail}`).join("\n")}`,
@@ -286,7 +288,7 @@ Deno.test("#3969 people lookups go through the server and pass ids, not emails",
     assert(!source.includes("invitedUserEmail"), `${path} must send the invitee id only`);
   }
   assert((await read("app-mobile/src/hooks/useSessionManagement.ts")).includes("resolvePerson(username)"), "session invite resolves usernames on the server");
-  assert((await read("app-mobile/src/services/boardService.ts")).includes("resolvePerson(userEmail)"), "board invite resolves emails on the server");
+  // TEST-MOD-APPROVED #4943: boardService (dead Boards invite path) is deleted.
 
   const pairing = await read("app-mobile/src/services/pairingService.ts");
   assert(pairing.includes('"issue_3969_pair_partner_details"'), "pairing details come from the scoped server read");

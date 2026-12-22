@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Thêm vào bảng",
-    "subtitle": "Thêm {{friendName}} vào bảng cộng tác hiện có",
-    "no_boards_title": "Không có bảng khả dụng",
-    "no_boards_text": "{{friendName}} đã có trong tất cả bảng cộng tác đang hoạt động, hoặc bạn chưa có bảng nào.",
-    "select_boards": "Chọn bảng cộng tác để thêm {{friendName}}:",
+    "title": "Thêm vào nhóm",
+    "subtitle": "Thêm {{friendName}} vào một nhóm của bạn",
+    "no_boards_title": "Không có nhóm để thêm",
+    "no_boards_text": "{{friendName}} đã ở trong tất cả nhóm của bạn, hoặc bạn chưa có nhóm nào.",
+    "select_boards": "Chọn nhóm để thêm {{friendName}}:",
     "all": "Tất cả",
     "members_count": "{{count}} thành viên",
     "cards_count": "{{count}} thẻ",
     "current_members": "Thành viên hiện tại",
     "cancel": "Hủy",
     "adding": "Đang thêm...",
-    "select_boards_button": "Chọn bảng",
-    "add_to_board_button": "Thêm vào bảng",
-    "add_to_boards_button": "Thêm vào {{count}} bảng"
+    "select_boards_button": "Chọn nhóm",
+    "add_to_board_button": "Thêm vào nhóm",
+    "add_to_boards_button": "Thêm vào {{count}} nhóm"
   },
   "collaboration": {
     "solo": "Cá nhân",

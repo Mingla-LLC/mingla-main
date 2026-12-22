@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Tinye na Bọọdụ",
-    "subtitle": "Tinye {{friendName}} na bọọdụ ndị mmekọrịta",
-    "no_boards_title": "Enweghị Bọọdụ",
-    "no_boards_text": "{{friendName}} nọ na bọọdụ ndị mmekọrịta gị niile, ma ọ bụ ị nweghị bọọdụ ọ bụla.",
-    "select_boards": "Họrọ bọọdụ ndị mmekọrịta iji tinye {{friendName}}:",
+    "title": "Tinye na otu",
+    "subtitle": "Tinye {{friendName}} n'otu n'ime otu gị",
+    "no_boards_title": "Enweghị otu ịtinye",
+    "no_boards_text": "{{friendName}} nọlarị n'otu gị niile, ma ọ bụ na i nwebeghị otu.",
+    "select_boards": "Họrọ otu ị ga-etinye {{friendName}}:",
     "all": "Niile",
     "members_count": "Ndị otu {{count}}",
     "cards_count": "Kaadị {{count}}",
     "current_members": "Ndị otu ugbu a",
     "cancel": "Kagbuo",
     "adding": "Na-etinye...",
-    "select_boards_button": "Họrọ Bọọdụ",
-    "add_to_board_button": "Tinye na Bọọdụ",
-    "add_to_boards_button": "Tinye na Bọọdụ {{count}}"
+    "select_boards_button": "Họrọ otu",
+    "add_to_board_button": "Tinye na otu",
+    "add_to_boards_button": "Tinye n'otu {{count}}"
   },
   "collaboration": {
     "solo": "Naanị",

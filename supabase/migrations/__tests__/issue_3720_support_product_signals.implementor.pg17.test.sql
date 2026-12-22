@@ -173,6 +173,8 @@ BEGIN
     RAISE EXCEPTION 'browser_mutation_privilege_exposed:product_signals_update';
   END IF;
 
+  -- [TEST-MOD #4943 B12] support_product_signals left supabase_realtime (Admin's
+  -- binding went with #4420); support_tickets stays. Pinned by issue_4943_b12_publication_pin.
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime')
      AND (
        NOT EXISTS (
@@ -181,7 +183,7 @@ BEGIN
             AND schemaname = 'public'
             AND tablename = 'support_tickets'
        )
-       OR NOT EXISTS (
+       OR EXISTS (
          SELECT 1 FROM pg_publication_tables
           WHERE pubname = 'supabase_realtime'
             AND schemaname = 'public'

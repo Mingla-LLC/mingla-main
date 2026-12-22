@@ -12,7 +12,6 @@ import { resetAuth401Counter, enterAuth401GracePeriod } from '../config/queryCli
 import { toastManager } from '../components/ui/Toast';
 import { PreferencesService } from '../services/preferencesService';
 import { friendsKeys } from './useFriendsQuery';
-import { boardKeys } from './useBoardQueries';
 import { savedCardKeys } from './queryKeys';
 import { pairingKeys } from './usePairings';
 import { phoneInviteKeys } from './usePhoneInvite';
@@ -29,7 +28,6 @@ import { postHogService } from '../services/postHogService';
 // Discover/map content IS included — these are passive browsing views, not swipe sessions.
 const CRITICAL_QUERY_KEYS = [
   friendsKeys.all,                // friends list, requests, blocked, muted
-  boardKeys.all,                  // collaboration boards
   savedCardKeys.all,              // saved cards + saves + paired saves
   pairingKeys.prefix,             // pairings and pair requests
   phoneInviteKeys.all,            // pending phone invites
@@ -38,10 +36,8 @@ const CRITICAL_QUERY_KEYS = [
   ['userPreferences'],            // user preferences
   // ORCH-0640 ch09: discover-experiences edge fn DELETED (DEC-051 orphan).
   // Discover screen is Ticketmaster-only; no query key to refresh.
-  ['map-cards-singles'],          // map view single cards
-  ['map-cards-curated'],          // map view curated cards
-  ['nearby-people'],              // nearby people on discover map (ORCH-0385)
-  ['map-settings'],               // map visibility & activity status (ORCH-0385)
+  // #4943: the Boards and people-map keys (boards, map-cards-*, nearby-people,
+  // map-settings) are gone with their screens; no query reads them.
 ] as const;
 
 const DEBOUNCE_MS = 200;

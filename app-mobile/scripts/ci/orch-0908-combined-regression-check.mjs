@@ -76,8 +76,16 @@ const boardSessionService = read("app-mobile/src/services/boardSessionService.ts
 const schedSheet = read(
   "app-mobile/src/components/session/LockedCardSchedulingSheet.tsx",
 );
-const swipeable = read("app-mobile/src/components/board/SwipeableSessionCards.tsx");
-const sessionViewModal = read("app-mobile/src/components/SessionViewModal.tsx");
+// TEST-MOD-APPROVED #4943: SwipeableSessionCards and SessionViewModal were the dead
+// Boards UI (zero importers) and are deleted, so §C-3, §C-5 and §C-9 retire. The
+// sheet's live owners (chat PlanMatchesSheet, ProposeDateTimeModal) are covered by
+// §C-4 and the chat-plan suites. This check keeps the dead files from coming back.
+check(
+  "§C-10 (#4943) — the deleted Boards UI stays deleted",
+  read("app-mobile/src/components/board/SwipeableSessionCards.tsx") === null &&
+    read("app-mobile/src/components/SessionViewModal.tsx") === null,
+  "SwipeableSessionCards / SessionViewModal were removed with Boards (#4943); do not restore them.",
+);
 const socialRealtime = read("app-mobile/src/hooks/useSocialRealtime.ts");
 const notifyLock = read("supabase/functions/notify-session-lock/index.ts");
 
@@ -143,24 +151,6 @@ check(
   "Card payload must include card_data + scheduled_at + locker_user_id + event so the chat renderer can show the right preview + locker attribution.",
 );
 
-// ── §C-3: SwipeableSessionCards Lock-it-in opens sheet (no RPC) ─────────
-
-check(
-  "§C-3.1 — SwipeableSessionCards handleLockIn does NOT call BoardSessionService directly",
-  !!swipeable &&
-    !/handleLockIn[\s\S]+?BoardSessionService\.(lockCardManually|lockAndScheduleCard)/.test(swipeable) &&
-    /const \[cardToLock, setCardToLock\] = useState<SavedCard \| null>/.test(swipeable),
-  "Lock-it-in button must NOT fire an RPC on tap; it must open the scheduling sheet via setCardToLock state.",
-);
-
-check(
-  "§C-3.2 — SwipeableSessionCards mounts LockedCardSchedulingSheet locally",
-  !!swipeable &&
-    /import LockedCardSchedulingSheet from ['"]\.\.\/session\/LockedCardSchedulingSheet['"]/.test(swipeable) &&
-    /<LockedCardSchedulingSheet[\s\S]+?cardData=\{cardToLock\.card_data/.test(swipeable),
-  "Sheet mount must live inside SwipeableSessionCards so the per-card cardData is in scope.",
-);
-
 // ── §C-4: scheduling sheet two-step ──────────────────────────────────────
 
 check(
@@ -199,15 +189,6 @@ check(
   "RPC must fire from handleConfirm (summary step), NOT from handleDatePicked (pick step).",
 );
 
-// ── §C-5: locked cards disappear from saved list ────────────────────────
-
-check(
-  "§C-5.1 — SessionViewModal.loadSavedCards filters .eq('is_locked', false)",
-  !!sessionViewModal &&
-    /\.from\(['"]board_saved_cards['"]\)[\s\S]+?\.eq\(['"]is_locked['"], false\)/.test(sessionViewModal),
-  "Locked cards must be filtered out so they disappear from the active swipe list.",
-);
-
 // ── §C-6: useSocialRealtime auto-add to device calendar ─────────────────
 
 check(
@@ -241,29 +222,6 @@ check(
     /Single event variant/.test(notifyLock) &&
     /event === ['"]plan_scheduled['"]/.test(notifyLock),
   "Lock and schedule are atomic now — only one event variant should remain.",
-);
-
-// ── §C-9: SessionViewModal no longer hosts the sheet/modal ──────────────
-
-check(
-  "§C-9.1 — SessionViewModal does NOT import LockedCardSchedulingSheet (moved to SwipeableSessionCards)",
-  !!sessionViewModal &&
-    !/import LockedCardSchedulingSheet from/.test(sessionViewModal),
-  "Sheet moved out of SessionViewModal; should not be imported here anymore.",
-);
-
-check(
-  "§C-9.2 — SessionViewModal does NOT render the Plan Locked In modal (JSX + styles removed)",
-  !!sessionViewModal &&
-    // Negative: no actual rendered string. The literal "Plan Locked In!" as
-    // a JSX text node (e.g., <Text...>Plan Locked In!</Text>). Comments
-    // mentioning the removed feature for traceability are fine.
-    !/>Plan Locked In!</.test(sessionViewModal) &&
-    // Negative: no consumer of the old calendarPromptTitle/calendarPromptCard
-    // style — i.e., no `styles.calendarPrompt` JSX reference. The style
-    // definitions themselves were also removed.
-    !/styles\.calendarPrompt/.test(sessionViewModal),
-  "Plan Locked In modal removed — chat card message + chat banner + auto-add are the announcement vectors now.",
 );
 
 // ── Report ──────────────────────────────────────────────────────────────

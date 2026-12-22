@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Ekle to Board",
-    "subtitle": "Ekle {{friendName}} to existing collaboration boards",
-    "no_boards_title": "Hayır Available Boards",
-    "no_boards_text": "{{friendName}} is already in all your active collaboration boards, or you don't have any boards yet.",
-    "select_boards": "Select collaboration boards to add {{friendName}} to:",
+    "title": "Bir gruba ekle",
+    "subtitle": "{{friendName}} kişisini gruplarından birine ekle",
+    "no_boards_title": "Eklenecek grup yok",
+    "no_boards_text": "{{friendName}} zaten tüm gruplarında ya da henüz grubun yok.",
+    "select_boards": "{{friendName}} kişisini eklemek için grup seç:",
     "all": "All",
     "members_count": "{{count}} members",
     "cards_count": "{{count}} cards",
     "current_members": "Current members",
     "cancel": "İptal",
     "adding": "Ekleing...",
-    "select_boards_button": "Select Boards",
-    "add_to_board_button": "Ekle to Board",
-    "add_to_boards_button": "Ekle to {{count}} Boards"
+    "select_boards_button": "Grup seç",
+    "add_to_board_button": "Gruba ekle",
+    "add_to_boards_button": "{{count}} gruba ekle"
   },
   "collaboration": {
     "solo": "Solo",
