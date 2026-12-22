@@ -972,8 +972,8 @@ export function phase3dContractDigest(manifest) {
 // paid-checkout-py-charge (#4988): migration 20290313100000_paid_checkout_py_charge_identity registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in the #1931 and #2117 lists
 // #4847 tidy-up fix: migration 20290311104847_issue_4847_ops_reconcile_host_app_cards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117.
 // #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; both skipped by EXACT filename in the #1931 and #2117 filtered replays.
-// #4995 + #4572 (PR #4996): migrations 20290314000100, 20290314000200 and 20290314000300 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; 20290314000100 skipped by EXACT filename in the #1931 and #2117 filtered replays (it reads claim_links, the #2489 gate and the #4508 reader those lanes skip).
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5baa0e867127b67813d38e7aaec2380804b744f71fad1a4a0dd83c108534af6d";
+// #4995 + #4572 (PR #4996): migrations 20290314000100, 20290314000200 and 20290314000300 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; 20290314000100 and 20290314000200 skipped by EXACT filename in the #1931 and #2117 filtered replays (they read claim_links, the #2489 gate, the #4508 reader and public_search_source_facts, which those lanes skip).
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "956b0a892d3a31d2edaf7bd8449bb4cda8c6e596c0e483ef8ca1f2ef24264788";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

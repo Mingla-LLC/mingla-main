@@ -7,6 +7,10 @@
 -- FAILS-ON-REVERT: restore the 20281119014508 fetch_user_going_rsvps (pending
 -- rows carry qr_code and the address) -> T1/T2 red; drop the trigger -> T4 red.
 \set ON_ERROR_STOP on
+-- Re-apply this suite's own migration first: in the shared baseline lane an
+-- earlier suite (#4508) re-runs 20281119014508 outside its rollback, which
+-- puts the pre-#4995 fetch_user_going_rsvps back. The migration is idempotent.
+\ir ../20290314000100_issue_4995_rsvp_pending_pass.sql
 
 CREATE OR REPLACE FUNCTION pg_temp.ok(p_ok boolean, p_label text)
 RETURNS void LANGUAGE plpgsql AS $fn$
