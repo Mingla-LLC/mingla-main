@@ -140,8 +140,8 @@ const ICON_MAP = {
   Hand,
   FileText,
   LayoutTemplate,
+  ShieldCheck, // #4962: Email health
   MapPinCheck,
-  ShieldCheck,
 };
 
 // Two letters for the footer avatar, from the sign-in email: "seth.ogieva@…"
