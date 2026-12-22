@@ -28,7 +28,7 @@
 --     statement however many rows it touched (no per-row subtransactions, so a bulk refund cannot
 --     overflow the subtransaction cache).
 --   * Every trigger function is SECURITY DEFINER, search_path '', lock_timeout 50ms, and the whole
---     body after two GUC checks is wrapped: any error (a lock on realtime.messages or
+--     body after the switch check and an empty-statement check is wrapped: any error (a lock on realtime.messages or
 --     feature_flags held past 50 ms, a missing Realtime partition, anything) is a WARNING, sets
 --     mingla.orders_broadcast = 'off' for the rest of the transaction, and the money write
 --     commits. One 50 ms wait per transaction at most.
