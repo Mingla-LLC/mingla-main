@@ -2032,7 +2032,9 @@ begin
           and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'
           -- [TEST-MOD-APPROVED #4943] B7a: the wake triggers that mark crm_reconcile_live wanted when a host's brand may go live
           -- (ops_wake_crm_*; AFTER, exception-wrapped, never fail the write).
-          and tgname not like 'ops\_wake\_crm\_%'
+          -- [TEST-MOD-APPROVED #4943] B7c: the call AI wake triggers on crm_calls (ops_wake_b7c_call_ai_*; AFTER,
+          -- exception-wrapped, never fail the write).
+          and tgname not like 'ops\_wake\_crm\_%' and tgname not like 'ops\_wake\_b7c\_%'
           -- [TEST-MOD #4847] M60: the card-link rechecks (card_link_card on crm_records, card_link_demo on crm_record_demos)
           -- and the graded-card check on crm_records (card_made_graded_check).
           and tgname not like 'card\_link\_%' and tgname <> 'card_made_graded_check'), '0');
