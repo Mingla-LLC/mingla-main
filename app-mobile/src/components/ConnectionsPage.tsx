@@ -2748,7 +2748,14 @@ function ConnectionsPageRefactored({
         onPrivateStatus: (status: string) => {
           chatChannelBus.emit({ kind: 'status', source: 'private', conversationId: realtimeKey, status });
         },
-        // #4943 B13: a stale or replayed "created" older than this never moves the preview.
+        // #4943 B13: a new message that committed out of order (older than the newest held) is
+        // inserted in its place by the one merge; no preview move, no read receipt.
+        onLateMessage: (lateMessage: DirectMessage) => {
+          const conversationId = lateMessage.conversation_id || fallbackConversationId;
+          writeConversationMessages(conversationId, [transformMessage(lateMessage, userId)]);
+          broadcastSeenIds.current.add(lateMessage.id);
+        },
+        // #4943 B13: created_at of the newest message held; a "created" older than this is late.
         newestMessageAt: (conversationId: string) => {
           let newest: string | null = null;
           for (const msg of messagesCacheRef.current[conversationId] ?? []) {

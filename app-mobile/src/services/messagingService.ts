@@ -2319,8 +2319,10 @@ export class MessagingService {
        * A failed by-id read reports SUBSCRIBED again so the recovery runs its page catch-up.
        */
       onPrivateStatus?: (status: string) => void;
-      /** #4943 B13: created_at of the newest message this chat holds (stale-created guard). */
+      /** #4943 B13: created_at of the newest message this chat holds (out-of-order guard). */
       newestMessageAt?: (conversationId: string) => string | null;
+      /** #4943 B13: a new message older than the newest held: insert in place, no side effects. */
+      onLateMessage?: (message: DirectMessage) => void;
     }
   ): RealtimeChannel {
     // Issue #4114 Wave 6: one channel for one chat, or for all of a brand
@@ -2459,6 +2461,7 @@ export class MessagingService {
       onLiveChange?: (change: ChatLiveChange) => void;
       onPrivateStatus?: (status: string) => void;
       newestMessageAt?: (conversationId: string) => string | null;
+      onLateMessage?: (message: DirectMessage) => void;
     }
   ): void {
     this.stopPrivateLive(channelName);
@@ -2506,6 +2509,9 @@ export class MessagingService {
         },
         onMessageUpdated: (message) => {
           if (current()) callbacks.onMessageUpdated?.(message);
+        },
+        onLateMessage: (message) => {
+          if (current()) callbacks.onLateMessage?.(message);
         },
         onMessageDeleted: (messageId) => {
           if (current()) callbacks.onMessageDeleted?.(messageId);

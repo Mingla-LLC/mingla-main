@@ -6,7 +6,7 @@
  *   closes the part for good (no retry loop); typing is sent on typing:<id>, never on conv:<id>.
  *
  * FAILS-ON-REVERT: drop the participant check and J1 fails; ignore the denial and J2 fails; send
- * typing on conv:<id> and J3 fails.
+ * typing on conv:<id> and J3 fails; stop for good on transient errors (or never close) and J4 fails.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
@@ -120,5 +120,40 @@ describe("#4943 B13 Host private chat join", () => {
     a();
     b();
     expect(fake.removed).toBe(2);
+  });
+
+  test("J4 three transient failed joins close the part and re-try after 5 s, then 15 s", async () => {
+    jest.useFakeTimers();
+    try {
+      const leave = live.joinConversationLive(CONV, { onChange: () => undefined });
+      await settle();
+      const convOpens = () => fake.channels.filter((c) => c.topic.startsWith("conv:")).length;
+      const fail3 = () => {
+        const c = fake.channels[fake.channels.length - 1];
+        c.status?.("CHANNEL_ERROR", new Error("socket closed"));
+        c.status?.("CHANNEL_ERROR", new Error("socket closed"));
+        c.status?.("CHANNEL_ERROR", new Error("socket closed"));
+      };
+      fail3();
+      await settle();
+      expect(fake.removed).toBe(1);
+      jest.advanceTimersByTime(4_999);
+      await settle();
+      expect(convOpens()).toBe(1);
+      jest.advanceTimersByTime(1);
+      await settle();
+      expect(convOpens()).toBe(2);
+      fail3();
+      await settle();
+      jest.advanceTimersByTime(15_000);
+      await settle();
+      expect(convOpens()).toBe(3);
+      leave();
+      jest.advanceTimersByTime(600_000);
+      await settle();
+      expect(convOpens()).toBe(3);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

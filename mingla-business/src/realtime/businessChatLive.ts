@@ -14,6 +14,7 @@ import { supabase } from "../services/supabase";
 import { postHogService } from "../services/postHogService";
 import {
   HOST_CHAT_DENIED,
+  HOST_CHAT_JOIN_RETRY_MS,
   HOST_CHAT_LIVE_FLAG,
   HOST_CHAT_MAX_JOIN_ERRORS,
   HOST_CHAT_TOPIC_PREFIX,
@@ -114,6 +115,18 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
   watchSignOut();
   let left = false;
   let leaveInner: (() => void) | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempts = 0;
+  // Three transient failed first joins: close and re-try after 5 s, 15 s, 60 s, then every 5 min.
+  const retryLater = (): void => {
+    if (left || retryTimer !== null) return;
+    const delay = HOST_CHAT_JOIN_RETRY_MS[Math.min(attempts, HOST_CHAT_JOIN_RETRY_MS.length - 1)];
+    attempts += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!left) void joinNow().catch(() => undefined);
+    }, delay);
+  };
   void readChatLiveFlag()
     .catch(() => true)
     .then(async (on) => {
@@ -170,15 +183,20 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
       onOff: () => stop(),
       report: (event, props) => postHogService.capture(event, props),
     });
-    // A policy denial (or three failed first joins) ends this part for good: no retry loop.
+    // Before the first join: an explicit policy denial ends this part for good (no retry loop);
+    // three transient failures close it and re-try later with back-off.
     const guard = () => {
       let joined = false;
       let errors = 0;
-      return (status: string, error?: string): boolean => {
-        if (status === "SUBSCRIBED") joined = true;
-        if (status !== "CHANNEL_ERROR" || joined) return false;
+      return (status: string, error?: string): "ok" | "denied" | "retry" => {
+        if (status === "SUBSCRIBED") {
+          joined = true;
+          attempts = 0;
+        }
+        if (status !== "CHANNEL_ERROR" || joined) return "ok";
+        if (error !== undefined && HOST_CHAT_DENIED.test(error)) return "denied";
         errors += 1;
-        return (error !== undefined && HOST_CHAT_DENIED.test(error)) || errors >= HOST_CHAT_MAX_JOIN_ERRORS;
+        return errors >= HOST_CHAT_MAX_JOIN_ERRORS ? "retry" : "ok";
       };
     };
     const convDenied = guard();
@@ -191,8 +209,12 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
             if (!HOST_CHAT_TYPING_EVENTS.includes(event)) listener.onMessage(event, payload);
           },
           (status, error) => {
-            if (convDenied(status, error)) stop();
-            else listener.onStatus(status);
+            const verdict = convDenied(status, error);
+            if (verdict === "ok") listener.onStatus(status);
+            else {
+              stop();
+              if (verdict === "retry") retryLater();
+            }
           },
         )
       : null;
@@ -203,7 +225,14 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
             if (HOST_CHAT_TYPING_EVENTS.includes(event)) listener.onMessage(event, payload);
           },
           (status, error) => {
-            if (typingDenied(status, error)) typing?.release();
+            const verdict = typingDenied(status, error);
+            if (verdict === "ok") return;
+            if (conv === null) {
+              stop();
+              if (verdict === "retry") retryLater();
+            } else {
+              typing?.release(); // the public channel still carries typing
+            }
           },
         )
       : null;
@@ -216,6 +245,8 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
   };
   return (): void => {
     left = true;
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
     leaveInner?.();
   };
 }

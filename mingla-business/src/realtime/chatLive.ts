@@ -19,8 +19,10 @@
 
 export const HOST_CHAT_TOPIC_PREFIX = "conv:";
 export const HOST_CHAT_TYPING_TOPIC_PREFIX = "typing:";
-/** Failed first joins before a part gives up (a policy denial gives up at once). */
+/** Failed first joins before a part closes and re-tries later (a policy denial stops for good). */
 export const HOST_CHAT_MAX_JOIN_ERRORS = 3;
+/** Back-off between those re-tries; the last value repeats. */
+export const HOST_CHAT_JOIN_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000];
 export const HOST_CHAT_DENIED = /unauthori[sz]ed|permission/i;
 export const HOST_CHAT_LIVE_FLAG = "realtime_broadcast_chat";
 export const HOST_CHAT_REFRESH_MS = 250;

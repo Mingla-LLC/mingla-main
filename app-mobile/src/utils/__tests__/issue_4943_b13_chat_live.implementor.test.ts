@@ -18,6 +18,7 @@ import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.t
 import {
   CHAT_FETCH_BATCH_MS,
   CHAT_FETCH_IDS_CHUNK,
+  CHAT_JOIN_RETRY_MS,
   CHAT_REPORT_EVERY_MS,
   CHAT_SIDE_BY_SIDE_EVENT,
   chatLiveFor,
@@ -30,6 +31,7 @@ import {
   type ChatLiveDeps,
 } from "../chatLive.ts";
 import { createUserTopicHub } from "../userTopicHub.ts";
+import { CHAT_LIST_FANOUT_TRAILING_MS, createChatListRefresher } from "../chatListLive.ts";
 import { createChatRecovery } from "../chatChannelRecovery.ts";
 import { mergeMessages } from "../mergeMessages.ts";
 
@@ -56,6 +58,7 @@ interface Rig {
   reads: string[][];
   added: Row[];
   updated: Row[];
+  late: Row[];
   deleted: string[];
   reactionChanges: unknown[];
   statuses: string[];
@@ -90,6 +93,7 @@ function makeRig(conversationId = CONV): Rig {
     reads: [],
     added: [],
     updated: [],
+    late: [],
     deleted: [],
     reactionChanges: [],
     statuses: [],
@@ -178,6 +182,7 @@ function makeRig(conversationId = CONV): Rig {
       }[]),
     onMessage: (m) => rig.added.push(m),
     onMessageUpdated: (m) => rig.updated.push(m),
+    onLateMessage: (m) => rig.late.push(m),
     onMessageDeleted: (id) => rig.deleted.push(id),
     onReaction: (c) => rig.reactionChanges.push(c),
     onStatus: (s) => rig.statuses.push(s),
@@ -452,7 +457,7 @@ Deno.test("T9 user-topic hub: one channel for every listener, late joiners hear 
   assertEquals(hub.listenerCount("user:2"), 0);
 });
 
-Deno.test("T10 forge (tester case): an old readable id named as created is only patched; unreadable ids change nothing", async () => {
+Deno.test("T10 forge (tester case): an old readable id named as created is inserted quietly; unreadable ids change nothing", async () => {
   const rig = makeRig();
   const live = createChatLive(rig.deps);
   live.start();
@@ -467,7 +472,8 @@ Deno.test("T10 forge (tester case): an old readable id named as created is only 
   rig.emit("message_created", created("new-real"));
   await rig.advance(CHAT_FETCH_BATCH_MS);
   assertEquals(rig.added.map((m) => m.id), ["new-real"], "only a genuinely new message reaches onMessage (preview, read receipt)");
-  assertEquals(rig.updated.map((m) => m.id), ["old-real"], "the old one is only patched in place");
+  assertEquals(rig.late.map((m) => m.id), ["old-real"], "the old one is inserted in place, quietly");
+  assertEquals(rig.updated, [], "never routed to update");
   assertEquals(rig.deleted, [], "an unreadable update never deletes");
   assertEquals(rig.reads.flat().length, 1003, "read by id in chunks");
   assert(rig.reads.every((r) => r.length <= CHAT_FETCH_IDS_CHUNK));
@@ -498,14 +504,110 @@ Deno.test("T11 non-participants never join; a policy denial stops for good with 
   assertEquals(rig.opened.length, 2, "no retry loop");
   b.stop();
 
-  const flaky = makeRig();
-  const c = createChatLive(flaky.deps);
-  c.start();
+});
+
+Deno.test("T12 transient join failures re-try with back-off (5 s, 15 s, 60 s, then every 5 min); only a denial stops", async () => {
+  const rig = makeRig();
+  const live = createChatLive(rig.deps);
+  live.start();
   await flush();
-  flaky.status("CHANNEL_ERROR");
-  flaky.status("CHANNEL_ERROR");
-  assertEquals(c.state().denied, false);
-  flaky.status("CHANNEL_ERROR");
-  assertEquals(c.state().denied, true, "three failed first joins also stop");
-  c.stop();
+  const convOpens = () => rig.opened.filter((t) => t.startsWith("conv:")).length;
+  const fail3 = () => {
+    rig.status("CHANNEL_ERROR", "socket closed");
+    rig.status("CHANNEL_ERROR", "socket closed");
+    rig.status("CHANNEL_ERROR", "socket closed");
+  };
+  fail3();
+  assertEquals(live.state().denied, false, "transient errors never deny");
+  assertEquals(live.state().channelOpen, false, "the failing channel is closed (no 10 s library loop)");
+  assertEquals(live.state().status, "retrying");
+  assertEquals(rig.statuses, ["CHANNEL_ERROR", "CHANNEL_ERROR"], "the third is not a failure the recovery acts on");
+  await rig.advance(CHAT_JOIN_RETRY_MS[0] - 1);
+  assertEquals(convOpens(), 1);
+  await rig.advance(1);
+  assertEquals(convOpens(), 2, "re-tried after 5 s");
+  fail3();
+  await rig.advance(CHAT_JOIN_RETRY_MS[1]);
+  assertEquals(convOpens(), 3, "then after 15 s");
+  fail3();
+  await rig.advance(CHAT_JOIN_RETRY_MS[2]);
+  fail3();
+  await rig.advance(CHAT_JOIN_RETRY_MS[3]);
+  fail3();
+  await rig.advance(CHAT_JOIN_RETRY_MS[3]);
+  assertEquals(convOpens(), 6, "then every 5 min");
+  rig.status("SUBSCRIBED");
+  assertEquals(live.state().status, "SUBSCRIBED", "a later join works normally");
+  live.stop();
+  await rig.advance(CHAT_JOIN_RETRY_MS[3] * 2);
+  assertEquals(convOpens(), 6, "stop cancels every re-try");
+});
+
+Deno.test("T13 tester forge2: a new message that committed out of order is inserted quietly, in created_at order", async () => {
+  const rig = makeRig();
+  const live = createChatLive(rig.deps);
+  live.start();
+  await flush();
+  rig.status("SUBSCRIBED");
+  // A's transaction started at .100, B's at .200; B committed first, so the chat already holds B.
+  rig.setNewest("2026-12-22T12:00:00.200Z");
+  rig.db.set("A", { id: "A", conversation_id: CONV, content: "a", created_at: "2026-12-22T12:00:00.100Z" });
+  rig.db.set("C", { id: "C", conversation_id: CONV, content: "c", created_at: "2026-12-22T12:00:00.300Z" });
+  rig.db.set("A0", { id: "A0", conversation_id: CONV, content: "a0", created_at: "2026-12-22T12:00:00.050Z" });
+  rig.emit("message_created", created("C"));
+  rig.emit("message_created", created("A"));
+  rig.emit("message_created", created("A0"));
+  await rig.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig.late.map((m) => m.id), ["A0", "A"], "inserted, oldest first, with no preview move or read receipt");
+  assertEquals(rig.added.map((m) => m.id), ["C"], "only the newer one is a new message for the preview");
+  assertEquals(rig.updated, [], "never routed to update");
+  // Typing topic: server events and signals there do nothing.
+  const heard: string[] = [];
+  const release = onChatEvent(CONV, (event) => heard.push(event));
+  rig.emitTyping("message_created", { message_id: "X", conversation_id: CONV, op: "created" });
+  rig.emitTyping("presence_changed", { conversation_id: CONV, op: "updated" });
+  await rig.advance(CHAT_FETCH_BATCH_MS);
+  assertEquals(rig.reads.flat().includes("X"), false);
+  release();
+  live.stop();
+});
+
+Deno.test("T14 Chats list: fan-outs at t=0 and t=5.5 then a change at t=7 (held back by the server) is read", async () => {
+  let time = 0;
+  let n = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  const reads: number[] = [];
+  const r = createChatListRefresher({
+    refreshSoon: () => reads.push(time),
+    setTimer: (fn, ms) => {
+      timers.set(n, { at: time + ms, fn });
+      return n++;
+    },
+    clearTimer: (h) => timers.delete(h as number),
+  });
+  const runTo = (end: number) => {
+    for (;;) {
+      const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      time = due[1].at;
+      timers.delete(due[0]);
+      due[1].fn();
+    }
+    time = end;
+  };
+  r.onStatus("SUBSCRIBED");
+  r.onChange(); // fan-out at t=0
+  runTo(5_500);
+  r.onChange(); // fan-out at t=5.5 (the window opened again)
+  runTo(7_000); // a change at t=7: inside the 5.5 window, so the server sends nothing
+  runTo(20_000);
+  assert(reads.some((t) => t > 7_000), "a read after the held-back change");
+  assertEquals(reads.filter((t) => t > 5_500), [5_500 + CHAT_LIST_FANOUT_TRAILING_MS], "one trailing read, restarted by the second fan-out");
+  // Join and rejoin arm the trailing read too.
+  reads.length = 0;
+  r.onStatus("SUBSCRIBED"); // rejoin
+  assertEquals(reads, [20_000], "a rejoin reads at once");
+  runTo(40_000);
+  assertEquals(reads, [20_000, 20_000 + CHAT_LIST_FANOUT_TRAILING_MS], "and once more after the window");
+  r.dispose();
 });

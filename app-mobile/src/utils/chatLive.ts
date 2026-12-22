@@ -11,8 +11,9 @@
 // may join either (realtime.messages policy conv_topic_participant_can_receive).
 //
 // This manager:
-//   - joins only a chat the person is a participant of (isParticipant), and stops for good on a
-//     policy denial (or three failed first joins), staying on postgres_changes with no retry loop;
+//   - joins only a chat the person is a participant of (isParticipant), and stops for good on an
+//     explicit policy denial, staying on postgres_changes; three transient failed first joins close
+//     the channel and re-try it after 5 s, 15 s, 60 s, then every 5 min (CHAT_JOIN_RETRY_MS);
 //   - reads the remote kill switch first (feature_flags.realtime_broadcast_chat; only an explicit
 //     false turns it off) and opens nothing when it is off; re-reads it on every rejoin;
 //   - sends the person's token to Realtime before joining and on every token refresh, then joins
@@ -28,8 +29,10 @@
 //     server just cleared); a message the read no longer returns (deleted, hidden for me, turned
 //     internal) goes to onMessageDeleted. A deleted hint for a row that is still readable is
 //     treated as an update, so a stale event can never remove a visible message; an update for a row
-//     the read does not return is ignored (only a delete removes); a created row OLDER than the
-//     newest message the chat holds is only patched (no preview move, no read receipt);
+//     the read does not return is ignored (only a delete removes); created rows are delivered in
+//     created_at order, and one OLDER than the newest message the chat holds (it committed out of
+//     order) is inserted quietly through onLateMessage: in its place, no preview move, no read
+//     receipt;
 //   - records, per created message id, which path delivered it first (broadcast or postgres) and
 //     how much later the other one came, and reports aggregated counts only (no ids, no content).
 //
@@ -38,8 +41,10 @@
 
 export const CHAT_TOPIC_PREFIX = 'conv:';
 export const CHAT_TYPING_TOPIC_PREFIX = 'typing:';
-/** Failed first joins before the manager gives up (a denial gives up at once). */
+/** Failed first joins before a channel is closed and re-tried later (a denial stops at once). */
 export const CHAT_MAX_JOIN_ERRORS = 3;
+/** Back-off between those re-tries; the last value repeats. */
+export const CHAT_JOIN_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000];
 const DENIED = /unauthori[sz]ed|permission/i;
 export const CHAT_LIVE_FLAG = 'realtime_broadcast_chat';
 export const CHAT_FETCH_BATCH_MS = 150;
@@ -98,6 +103,8 @@ export interface ChatLiveDeps<M extends { id: string; created_at?: string | null
   fetchReactionsByIds: (ids: string[]) => Promise<ChatLiveReaction[]>;
   onMessage: (message: M) => void;
   onMessageUpdated: (message: M) => void;
+  /** A new row older than the newest the chat holds: insert it in place, with no side effects. */
+  onLateMessage?: (message: M) => void;
   onMessageDeleted: (messageId: string) => void;
   onReaction?: (change: ChatLiveReactionChange) => void;
   /** participant_changed, read_changed, presence_changed. */
@@ -159,6 +166,7 @@ const emptyCounts = (): Record<string, number> => ({
   joins: 0,
   resyncs: 0,
   denied: 0,
+  join_retries: 0,
 });
 
 const lagBucket = (ms: number): string =>
@@ -183,6 +191,10 @@ export function createChatLive<M extends { id: string; created_at?: string | nul
   let typingJoined = false;
   let denied = false;
   let joinErrors = 0;
+  let retries = 0;
+  let retryTimer: unknown = null;
+  let typingRetries = 0;
+  let typingRetryTimer: unknown = null;
   let unsubToken: () => void = () => {};
   let joins = 0;
   let lastStatus: string | null = null;
@@ -271,18 +283,25 @@ export function createChatLive<M extends { id: string; created_at?: string | nul
     }
     if (!live || gen !== generation) return;
     const found = new Map(rows.map((row) => [row.id, row]));
+    const createdRows: M[] = [];
     for (const [id, op] of messages) {
       const row = found.get(id);
       if (row === undefined) {
         // Not readable: only a (server-sent) delete removes it; a created or updated id I cannot
         // read changes nothing.
         if (op === 'deleted') deps.onMessageDeleted(id);
-      } else if (op === 'created' && !olderThanCache(row)) {
-        deps.onMessage(row);
+      } else if (op === 'created') {
+        createdRows.push(row);
       } else {
-        // An old row named as new (stale or replayed) only patches: no preview move, no read receipt.
         deps.onMessageUpdated(row);
       }
+    }
+    // New rows in created_at order. One older than the newest the chat already holds committed out
+    // of order (or is stale): it is inserted in place, quietly; only a newer one moves the preview.
+    createdRows.sort((a, b) => timeOf(a) - timeOf(b));
+    for (const row of createdRows) {
+      if (olderThanCache(row)) deps.onLateMessage?.(row);
+      else deps.onMessage(row);
     }
     if (deps.onReaction) {
       const foundReactions = new Map(reactionRows.map((row) => [row.id, row]));
@@ -295,6 +314,11 @@ export function createChatLive<M extends { id: string; created_at?: string | nul
         }
       }
     }
+  };
+
+  const timeOf = (row: M): number => {
+    const at = typeof row.created_at === 'string' ? Date.parse(row.created_at) : NaN;
+    return Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER;
   };
 
   const olderThanCache = (row: M): boolean => {
@@ -352,35 +376,82 @@ export function createChatLive<M extends { id: string; created_at?: string | nul
     typingStatus = status;
     if (status === 'SUBSCRIBED') {
       typingJoined = true;
+      typingRetries = 0;
       return;
     }
     if (status === 'CHANNEL_ERROR' && !typingJoined) {
+      const denial = error !== undefined && DENIED.test(error);
       typingJoinErrors += 1;
-      if ((error !== undefined && DENIED.test(error)) || typingJoinErrors >= CHAT_MAX_JOIN_ERRORS) {
-        // Denied: stop typing on this side for good (the public channel still carries it).
-        if (typingChannel !== null) {
-          const c = typingChannel;
-          typingChannel = null;
-          c.close();
-        }
-        typingStatus = 'off';
+      if (!denial && typingJoinErrors < CHAT_MAX_JOIN_ERRORS) return;
+      if (typingChannel !== null) {
+        const c = typingChannel;
+        typingChannel = null;
+        c.close();
       }
+      typingStatus = 'off';
+      // A denial stops typing on this side for good (the public channel still carries it); a
+      // transient failure re-tries later.
+      if (!denial) typingRetryTimer = armRetry(typingRetries++, openTyping);
+    }
+  };
+
+  const armRetry = (attempt: number, reopen: () => void): unknown => {
+    const gen = generation;
+    return setTimer(() => {
+      if (!live || off || gen !== generation) return;
+      reopen();
+    }, CHAT_JOIN_RETRY_MS[Math.min(attempt, CHAT_JOIN_RETRY_MS.length - 1)]);
+  };
+
+  const openConv = (): void => {
+    retryTimer = null;
+    joinErrors = 0;
+    try {
+      channel = deps.openChannel(topic, onMessage, onStatus);
+    } catch {
+      channel = null;
+      lastStatus = 'off';
+    }
+  };
+
+  const openTyping = (): void => {
+    typingRetryTimer = null;
+    typingJoinErrors = 0;
+    typingJoined = false;
+    if (!deps.openTypingChannel) return;
+    try {
+      typingChannel = deps.openTypingChannel(typingTopic, onTypingMessage, onTypingStatus);
+    } catch {
+      typingChannel = null;
     }
   };
 
   const onStatus = (status: string, error?: string): void => {
     if (!live || off) return;
     if (status === 'CHANNEL_ERROR' && joins === 0) {
-      // Not joined yet: a policy denial (or three failed first joins) ends the private side for
-      // good; postgres_changes keeps delivering, and nothing retries.
-      joinErrors += 1;
-      if ((error !== undefined && DENIED.test(error)) || joinErrors >= CHAT_MAX_JOIN_ERRORS) {
+      // Not joined yet. An explicit policy denial ends the private side for good (postgres_changes
+      // keeps delivering, nothing retries). Three transient failures close the channel and re-try
+      // it with back-off; meanwhile the recovery sees 'retrying' and leaves it alone.
+      if (error !== undefined && DENIED.test(error)) {
         denied = true;
         counts.denied += 1;
         turnOff();
         return;
       }
+      joinErrors += 1;
+      if (joinErrors >= CHAT_MAX_JOIN_ERRORS) {
+        if (channel !== null) {
+          const c = channel;
+          channel = null;
+          c.close();
+        }
+        lastStatus = 'retrying';
+        counts.join_retries += 1;
+        retryTimer = armRetry(retries++, openConv);
+        return;
+      }
     }
+    if (status === 'SUBSCRIBED') retries = 0;
     lastStatus = status;
     if (status === 'SUBSCRIBED') {
       joins += 1;
@@ -419,6 +490,10 @@ export function createChatLive<M extends { id: string; created_at?: string | nul
       c.close();
     }
     typingStatus = null;
+    if (retryTimer !== null) clearTimer(retryTimer);
+    if (typingRetryTimer !== null) clearTimer(typingRetryTimer);
+    retryTimer = null;
+    typingRetryTimer = null;
   };
 
   const turnOff = (): void => {
@@ -467,20 +542,9 @@ export function createChatLive<M extends { id: string; created_at?: string | nul
         unsubToken = () => {};
       }
     }
-    try {
-      channel = deps.openChannel(topic, onMessage, onStatus);
-    } catch {
-      channel = null;
-      lastStatus = 'off';
-      return;
-    }
-    if (deps.openTypingChannel) {
-      try {
-        typingChannel = deps.openTypingChannel(typingTopic, onTypingMessage, onTypingStatus);
-      } catch {
-        typingChannel = null;
-      }
-    }
+    openConv();
+    if (channel === null) return;
+    openTyping();
     armReport();
   };
 
@@ -492,6 +556,8 @@ export function createChatLive<M extends { id: string; created_at?: string | nul
       joins = 0;
       joinErrors = 0;
       typingJoinErrors = 0;
+      retries = 0;
+      typingRetries = 0;
       typingJoined = false;
       denied = false;
       lastStatus = null;

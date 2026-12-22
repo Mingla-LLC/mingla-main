@@ -7,6 +7,7 @@ import { DeviceCalendarService } from "../services/deviceCalendarService";
 import { CalendarService } from "../services/calendarService";
 import { readRealtimeFlag, userTopicHub } from "../services/privateRealtime";
 import { CHAT_LIVE_FLAG } from "../utils/chatLive";
+import { createChatListRefresher } from "../utils/chatListLive";
 
 let nextSocialRealtimeOwner = 0;
 
@@ -45,8 +46,6 @@ export const CHAT_LIFECYCLE_REALTIME_TABLES: readonly string[] = ["conversation_
 export const CHAT_LIST_LIVE_TABLES: readonly string[] = ["conversations"];
 /** Issue #4456: a burst of chat updates refetches the Chats list once. */
 export const CHAT_LIST_LIVE_DEBOUNCE_MS = 750;
-/** #4943 B13: the server's 5 s fan-out window plus a margin; one trailing Chats-list read. */
-export const CHAT_LIST_FANOUT_TRAILING_MS = 6000;
 export function useSocialRealtime(
   userId: string | undefined,
   callbacks?: {
@@ -280,30 +279,19 @@ export function useSocialRealtime(
     // side with the two channels above. Shared with notifications through the hub. Every (re)join
     // refreshes once, which is this list's catch-up. Kill switch realtime_broadcast_chat.
     let releaseUserTopic: (() => void) | null = null;
-    let userTopicJoins = 0;
-    let chatListTrailing: ReturnType<typeof setTimeout> | null = null;
     let disposed = false;
+    // Re-read now and once more after the server's 5 s fan-out window (restarted by every change,
+    // join and rejoin), so a change the window held back is never lost. See ../utils/chatListLive.ts.
+    const chatListLive = createChatListRefresher({ refreshSoon: refreshChatListSoon });
     void readRealtimeFlag(CHAT_LIVE_FLAG).then(
       (on) => {
         if (!on || disposed) return;
         releaseUserTopic = userTopicHub.acquire(
           `user:${userId}`,
           (event) => {
-            if (event !== "chat_list_changed") return;
-            refreshChatListSoon();
-            // The server fans out at most once per conversation per 5 s; one more read after
-            // the window picks up any change it held back, so none is lost.
-            if (chatListTrailing === null) {
-              chatListTrailing = setTimeout(() => {
-                chatListTrailing = null;
-                refreshChatListSoon();
-              }, CHAT_LIST_FANOUT_TRAILING_MS);
-            }
+            if (event === "chat_list_changed") chatListLive.onChange();
           },
-          (status) => {
-            // The list's own first read covers the first join; a rejoin may follow a gap.
-            if (status === "SUBSCRIBED" && ++userTopicJoins > 1) refreshChatListSoon();
-          }
+          (status) => chatListLive.onStatus(status)
         );
       },
       () => undefined
@@ -312,7 +300,7 @@ export function useSocialRealtime(
     return () => {
       disposed = true;
       releaseUserTopic?.();
-      if (chatListTrailing) clearTimeout(chatListTrailing);
+      chatListLive.dispose();
       if (chatListTimer) clearTimeout(chatListTimer);
       void supabase.removeChannel(channel);
       void supabase.removeChannel(lifecycleChannel);
