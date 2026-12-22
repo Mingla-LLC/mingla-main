@@ -9,6 +9,7 @@ const from = jest.fn();
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc, from } }));
 
 import { buyerRowConsentLine } from "../BuyerRow";
+import { toConsentReason } from "../../../services/marketing/marketingAudienceService";
 import { getEventRoster } from "../../../services/marketing/eventRosterService";
 import { resolveBrandBuyers } from "../../../services/marketing/brandRosterService";
 import type { BuyerConsentSummary, BuyerRowData } from "../../../types/marketing";
@@ -36,6 +37,14 @@ describe("#4962 buyerRowConsentLine reads the server's reason", () => {
   test("no usable contact says so", () => {
     expect(buyerRowConsentLine(row({ email_reason: "no_contact", sms_reason: "no_contact" })))
       .toEqual({ text: "no email or phone", tone: "muted" });
+  });
+  test("#4972 a suppressed address says it can't receive email", () => {
+    expect(buyerRowConsentLine(row({ email_reason: "undeliverable", sms_reason: "no_contact" })))
+      .toEqual({ text: "can't receive email", tone: "muted" });
+  });
+  test("#4972 the service keeps the undeliverable reason", () => {
+    expect(toConsentReason("undeliverable")).toBe("undeliverable");
+    expect(toConsentReason("complaint")).toBeUndefined();
   });
   test("unsubscribed lines are unchanged", () => {
     expect(buyerRowConsentLine(row({ unsubscribed_brand_scope: true, email_reason: "unsubscribed" })))
@@ -100,5 +109,19 @@ describe("#4962 the lists carry the reasons", () => {
     const rows = await getEventRoster({ actor_id: BRAND, brand_id: BRAND, event_id: BRAND });
     expect(rows[0].consent).toMatchObject({ unsubscribed_brand_scope: false, email_reason: "withheld", sms_reason: "no_contact" });
     expect(buyerRowConsentLine(rows[0]).text).toBe("said no to marketing");
+  });
+
+  test("#4972 event roster: a bounced buyer reads can't receive email, never no email or phone", async () => {
+    rpc.mockResolvedValueOnce({
+      data: { eventTitle: "Night", rows: [
+        { key: "buyer:b", name: "Ann", role: "buyer", email: "ann@example.test", phone: null, orderCount: 1,
+          totalSpendMinor: 1000, currency: "USD", lastAt: null, emailOk: false, emailRefused: true, smsOk: false,
+          emailReason: "undeliverable", smsReason: "no_contact" },
+      ] },
+      error: null,
+    });
+    const rows = await getEventRoster({ actor_id: BRAND, brand_id: BRAND, event_id: BRAND });
+    expect(rows[0].consent).toMatchObject({ email_reason: "undeliverable", sms_reason: "no_contact" });
+    expect(buyerRowConsentLine(rows[0]).text).toBe("can't receive email");
   });
 });

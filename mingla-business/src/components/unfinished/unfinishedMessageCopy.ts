@@ -74,6 +74,25 @@ export const droppedLines = (result: UnfinishedMessageResult): string[] => {
   if (allowance > 0) lines.push(`${allowance} not sent: this month's allowance is used up.`);
   const unreachable = n("not_reachable");
   if (unreachable > 0) lines.push(`${unreachable} can't be reached any more.`);
+  const cantReceive = n("undeliverable", "opted_out");
+  if (cantReceive > 0) lines.push(`${cantReceive} skipped: can't receive email.`);
+  const eventStarted = n("event_started");
+  if (eventStarted > 0) lines.push(`${eventStarted} not sent: the event had started.`);
+  // #4972 — when the headline already says it (nothing sent yet), the line only adds why.
+  const waiting = result.emailWaitingCount ?? 0;
+  if (result.emailWaiting === "paced") {
+    lines.push(
+      result.sent > 0 && waiting > 0
+        ? `${waiting} more ${waiting === 1 ? "email goes" : "emails go"} out gradually to protect inbox placement. Nobody gets it twice.`
+        : "The emails go out gradually to protect inbox placement. Nobody gets it twice.",
+    );
+  } else if (result.emailWaiting === "held") {
+    lines.push(
+      result.sent > 0 && waiting > 0
+        ? `${waiting} ${waiting === 1 ? "email is" : "emails are"} saved and will send once the pause is lifted.`
+        : "The emails are saved and will send once the pause is lifted.",
+    );
+  }
   const other = n("flag_off", "campaign_closed", "claim_failed");
   if (other > 0) lines.push(`${other} couldn't be sent. Try again.`);
   if (result.failed > 0) lines.push(`${result.failed} didn't go through.`);
@@ -81,9 +100,25 @@ export const droppedLines = (result: UnfinishedMessageResult): string[] => {
   return lines;
 };
 
-/** The result headline. */
-export const sentHeadline = (result: UnfinishedMessageResult): string =>
-  result.sent === 0 ? "Nobody was messaged" : `Sent to ${result.sent} ${result.sent === 1 ? "person" : "people"}`;
+const people = (n: number): string => `${n} ${n === 1 ? "person" : "people"}`;
+
+/**
+ * The result headline. #4972: emails queued by pacing or saved while the brand is paused are
+ * not "Nobody was messaged"; that is said only when nothing was sent, queued or saved.
+ */
+export const sentHeadline = (result: UnfinishedMessageResult): string => {
+  if (result.sent > 0) return `Sent to ${people(result.sent)}`;
+  const waiting = result.emailWaitingCount ?? 0;
+  if (result.emailWaiting === "paced") {
+    return waiting > 0 ? `Emails queued for ${people(waiting)}` : "Emails queued";
+  }
+  if (result.emailWaiting === "held") {
+    return waiting > 0
+      ? `Saved for ${people(waiting)}, sends when the pause lifts`
+      : "Saved, sends when the pause lifts";
+  }
+  return "Nobody was messaged";
+};
 
 /** Quote refused or failed. */
 export const quoteErrorMessage = (forbidden: boolean): string =>

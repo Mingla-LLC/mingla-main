@@ -123,7 +123,8 @@ export function violations(files) {
       "row.sent_at !== null",
       "row.delivery_tracking_eligible_at !== null",
       "row.open_tracking_eligible_at !== null",
-      'row.tracking_sender_domain === "campaigns.usemingla.com"',
+      // #4962 (D12): compared with the domain actually written (campaigns. by default).
+      "row.tracking_sender_domain === senderDomain",
       "email_sent_terminal_update_lost:${messageId}:${safeError}",
       "await persistEmailSentTerminal(",
       "sent += 1;",
@@ -336,20 +337,20 @@ function selfTest() {
     ],
     [
       "sender",
-      'row.tracking_sender_domain === "campaigns.usemingla.com"',
+      "row.tracking_sender_domain === senderDomain",
       'row.tracking_sender_domain === "usemingla.com"',
       "apex tracking domain accepted",
     ],
     [
       "sender",
-      'row.tracking_sender_domain === "campaigns.usemingla.com"',
+      "row.tracking_sender_domain === senderDomain",
       'row.tracking_sender_domain === "campaigns.usemingla.com.evil.test"',
       "lookalike tracking domain accepted",
     ],
     [
       "sender",
-      "await persistEmailSentTerminal(\n        supabase,\n        messageId,\n        sendOutcome.providerId,\n      );\n      sent += 1;",
-      "sent += 1;\n      await persistEmailSentTerminal(\n        supabase,\n        messageId,\n        sendOutcome.providerId,\n      );",
+      "await persistEmailSentTerminal(\n        supabase,\n        messageId,\n        sendOutcome.providerId,\n        brandSender.domain,\n      );\n      sent += 1;",
+      "sent += 1;\n      await persistEmailSentTerminal(\n        supabase,\n        messageId,\n        sendOutcome.providerId,\n        brandSender.domain,\n      );",
       "sent count moved before persistence",
     ],
     [

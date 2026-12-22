@@ -17,6 +17,16 @@ import { verifyUnsubscribeToken } from "../_shared/marketingTokens.ts";
 /** Where the human page for an email unsubscribe token lives. */
 export const EMAIL_OPT_OUT_PAGE = "https://usemingla.com/unsubscribe/email";
 
+const MESSAGE_ALL_PREFIX = "unfinished-message:";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** #4962 — the ledger id of a host "Message all" token's campaign ("unfinished-message:<id>"), else null. */
+export function messageAllLedgerId(campaignId: string): string | null {
+  if (!campaignId.startsWith(MESSAGE_ALL_PREFIX)) return null;
+  const id = campaignId.slice(MESSAGE_ALL_PREFIX.length);
+  return UUID_RE.test(id) ? id : null;
+}
+
 export type EmailOptOutResult =
   | { ok: true; scope: "brand" | "global"; brandName: string | null }
   | { ok: false; error: "link_invalid" | "server" | "unavailable" };
@@ -117,11 +127,22 @@ export async function handleEmailOptOut(
   }
 
   // Only the campaign+recipient pair from the signed payload; never widen.
-  await admin
-    .from("marketing_messages")
-    .update({ status: "unsubscribed" })
-    .eq("campaign_id", payload.campaign_id)
-    .eq("recipient_email", payload.recipient_email);
+  const messageAllLedger = messageAllLedgerId(payload.campaign_id);
+  if (messageAllLedger !== null) {
+    // #4962 — a host "Message all" email: its row holds no contact (D6-B), so it is found through
+    // the signed ledger id. The opt-out above already stands; this only marks the row so the
+    // brand's unsubscribe rate counts it. A failure is logged, never shown to the guest.
+    const { error: rowErr } = await admin.rpc("mkt_unfinished_message_unsubscribed_v1", {
+      p_ledger_id: messageAllLedger,
+    });
+    if (rowErr) console.error("[marketing-unsubscribe] message-all row update failed", rowErr.message);
+  } else {
+    await admin
+      .from("marketing_messages")
+      .update({ status: "unsubscribed" })
+      .eq("campaign_id", payload.campaign_id)
+      .eq("recipient_email", payload.recipient_email);
+  }
 
   let brandName: string | null = null;
   if (scope === "brand") {

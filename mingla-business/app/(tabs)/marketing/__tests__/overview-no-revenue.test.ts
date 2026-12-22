@@ -80,15 +80,16 @@ describe("Marketing Overview tab (ORCH-0863) — Constitution #9 enforcement", (
    * coverage are independent, and an open is measurable only over the tracked
    * delivered cohort while reconciliation is healthy.
    */
+  // [TEST-MOD #4962] D13: the card is the quiet "OPENED (ESTIMATE)" row, with the same coverage guards.
   it("(T-06) renders 'Opened' ONLY behind independent open coverage (#2510)", () => {
     // The label is allowed now...
-    expect(source.includes('label="OPENED"')).toBe(true);
+    expect(source.includes('label="OPENED (ESTIMATE)"')).toBe(true);
     // ...but only guarded by hasOpenCoverage, and only with an unknown
     // fallback. Both halves must be present, or an unmeasured campaign would
     // be shown a fabricated 0%.
     expect(source.includes("snap.funnel.hasEventCoverage")).toBe(false);
     expect(
-      /label="OPENED"[\s\S]{0,240}hasOpenCoverage \? snap\.funnel\.opened : null/
+      /label="OPENED \(ESTIMATE\)"[\s\S]{0,240}hasOpenCoverage \? snap\.funnel\.opened : null/
         .test(source),
     ).toBe(true);
     expect(
@@ -102,7 +103,7 @@ describe("Marketing Overview tab (ORCH-0863) — Constitution #9 enforcement", (
     // The percent prop must be gated too. A `null` value with a live percent
     // would still render "0%" beside the em-dash.
     expect(
-      /label="OPENED"[\s\S]{0,300}hasOpenCoverage \? openedPct : undefined/
+      /label="OPENED \(ESTIMATE\)"[\s\S]{0,300}hasOpenCoverage \? openedPct : undefined/
         .test(source),
     ).toBe(true);
     // Healthy measured coverage may truthfully expose the numeric value even

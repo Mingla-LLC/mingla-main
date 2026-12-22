@@ -52,6 +52,7 @@ import {
   type SentChannelResult,
 } from "../../services/marketing/campaignSendCopy";
 import { CHANNEL_LABEL } from "./ChannelTabs";
+import { HOLD_SAVED_BODY, HOLD_SAVED_TITLE } from "../../features/marketing/deliverabilityLabels";
 
 export interface ComposerSentConfirmationProps {
   visible: boolean;
@@ -66,6 +67,17 @@ export interface ComposerSentConfirmationProps {
   failedRecipientCount?: number;
   /** #4273 — texts skipped because Mingla can't text that country yet. */
   unpricedRecipientCount?: number;
+  /**
+   * #4972 — a send-now email the server paces (deliverabilityCopy.pacedSentNote):
+   * it goes out gradually and says when it should finish, instead of "under a
+   * minute". Null or absent keeps the usual copy.
+   */
+  pacedNote?: string | null;
+  /**
+   * #4972 — the send was saved while the brand's email is paused: it waits like a scheduled
+   * send and goes out once the pause is lifted (deliverabilityCopy.HOLD_SAVED_*).
+   */
+  held?: boolean;
   /**
    * #4656 — one entry per method that went out. With two or more, the sheet
    * shows one row per method (Email · Sending now, SMS · Held) instead of one
@@ -86,6 +98,8 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
   deliveredRecipientCount = 0,
   failedRecipientCount = 0,
   unpricedRecipientCount = 0,
+  pacedNote = null,
+  held = false,
   channelResults = [],
   onDismiss,
   onViewInCampaigns,
@@ -119,7 +133,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       // Defensive: also announce the success for screen-reader users.
       AccessibilityInfo.announceForAccessibility(
-        isSendNow ? "Campaign sent" : "Campaign scheduled",
+        held ? "Campaign saved" : isSendNow ? "Campaign sent" : "Campaign scheduled",
       );
     }
 
@@ -156,6 +170,7 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
     visible,
     reducedMotion,
     isSendNow,
+    held,
     iconScale,
     iconOpacity,
     pulseScale,
@@ -197,6 +212,8 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
           <Text style={styles.title} testID="composer-sent-title">
             {perChannel
               ? sentGroupTitle(channelResults)
+              : held
+              ? HOLD_SAVED_TITLE
               : isSendNow && failedRecipientCount > 0
               ? "Partly sent."
               : isSendNow && deferredRecipientCount > 0
@@ -208,7 +225,12 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
           {perChannel ? (
             <View style={styles.rows} testID="composer-sent-rows">
               {channelResults.map((result) => {
-                const row = sentChannelRow(result);
+                const base = sentChannelRow(result);
+                // #4972 — the paced email row says it goes out gradually and when.
+                const row =
+                  result.channel === "email" && pacedNote !== null && base.status === "Sending now"
+                    ? { ...base, status: "Sending gradually", detail: pacedNote }
+                    : base;
                 return (
                   <View
                     key={result.channel}
@@ -236,13 +258,17 @@ export const ComposerSentConfirmation: React.FC<ComposerSentConfirmationProps> =
               })}
             </View>
           ) : (
-          <Text style={styles.body}>
-            {isSendNow && failedRecipientCount > 0
+          <Text style={styles.body} testID="composer-sent-body">
+            {held
+              ? HOLD_SAVED_BODY
+              : isSendNow && failedRecipientCount > 0
               ? partialSendLine(deliveredRecipientCount, failedRecipientCount)
               : isSendNow && deferredRecipientCount > 0
               ? `${deferredRecipientCount} ${
                   deferredRecipientCount === 1 ? "recipient is" : "recipients are"
                 } held for allowed local messaging hours. Mingla will send automatically when their window opens.`
+              : isSendNow && pacedNote !== null
+              ? pacedNote
               : isSendNow
               ? "Your campaign goes out in under a minute. Refresh Campaigns to watch the status flip to Sent."
               : "We'll fire it off at the time you picked."}

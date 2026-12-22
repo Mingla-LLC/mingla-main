@@ -68,6 +68,12 @@ import {
 } from "../../../../src/services/marketing/marketingCampaignGroupViewService";
 import type { CampaignReport } from "../../../../src/services/marketing/marketingReportService";
 import { campaignFailureCopy } from "../../../../src/features/marketing/campaignFailureCopy";
+import { useCampaignSendProgress } from "../../../../src/hooks/marketing/useEmailDeliverability";
+import type { CampaignSendProgress } from "../../../../src/services/marketing/emailDeliverabilityService";
+import { LazySendProgressBar as SendProgressBar } from "../../../../src/components/marketing/deliverability/LazyDeliverability";
+import { CANT_RECEIVE_NOTE, OPENED_ESTIMATE_LABEL, reportExtraCells, reportProgressStatus, sentFromLine } from "../../../../src/features/marketing/deliverabilityReportCopy";
+import { OPENS_NOTE, openedA11y } from "../../../../src/features/marketing/deliverabilityLabels";
+import { sendProgressKind } from "../../../../src/features/marketing/deliverabilityProgressCopy";
 
 // #4273 — the composer's panes load on demand, through their one owner: the
 // composer route's own chunk (it re-exports the sent-view wrappers). Importing
@@ -157,6 +163,11 @@ export default function CampaignReportRoute(): React.ReactElement {
       : null,
   );
 
+  // #4962 — how far a gradually-sent email has got (counts only; polls while it goes out).
+  const sendProgress = useCampaignSendProgress(
+    active !== null && active.channel === "email" && active.status !== "draft" ? active.campaignId : null,
+  ).data ?? null;
+
   // #4596 — why a failed method (push included) did not go out.
   const failureReason = useCampaignFailureReason(
     active !== null && active.status === "failed" ? active.campaignId : null,
@@ -222,7 +233,22 @@ export default function CampaignReportRoute(): React.ReactElement {
   const primary = view.members.find((member) => member.isHead) ?? view.members[0] ?? active;
   const resolution = previewSourceFor(active, view.brand);
   const started = sendStarted(active);
-  const status = statusCopy(active, failureReason);
+  const baseStatus = statusCopy(active, failureReason);
+  // #4962 — a campaign going out gradually says so, honestly: "Sending gradually",
+  // never "Going out {date}". A finished one keeps its "Sent …" headline and adds
+  // when it went out.
+  const progressKind = active.channel === "email" ? sendProgressKind(sendProgress) : "none";
+  const progressStatus = active.channel === "email"
+    ? reportProgressStatus(sendProgress, Date.now(), sendProgress?.pacedAt ?? null, active.sentAt)
+    : null;
+  const status = progressStatus === null
+    ? baseStatus
+    : progressKind === "finished"
+      ? { headline: baseStatus.headline, detail: progressStatus.detail }
+      : { headline: progressStatus.headline, detail: progressStatus.detail };
+  const fromLine = active.snapshot !== null && active.snapshot.kind === "email"
+    ? sentFromLine(active.snapshot.from_display, active.snapshot.from_address)
+    : null;
   const methodWord = METHOD_LABEL[active.channel].toLowerCase();
   const labelFor = (kind: MarketingChannelKind): string => {
     const member = tabs.find((row) => row.channel === kind);
@@ -235,7 +261,14 @@ export default function CampaignReportRoute(): React.ReactElement {
         <Text style={styles.statusHeadline} accessibilityRole="header">
           {status.headline}
         </Text>
-        {status.detail !== null ? <Text style={styles.statusDetail}>{status.detail}</Text> : null}
+        {status.detail !== null ? (
+          <Text style={styles.statusDetail} accessibilityLiveRegion="polite" testID="campaign-status-detail">
+            {status.detail}
+          </Text>
+        ) : null}
+        {progressKind === "sending" && sendProgress !== null ? (
+          <SendProgressBar progress={sendProgress} height={6} testID="campaign-report-progress" />
+        ) : null}
         {active.status === "draft" ? (
           <Pressable
             onPress={() => handleKeepEditing(active.campaignId)}
@@ -286,7 +319,12 @@ export default function CampaignReportRoute(): React.ReactElement {
           ) : active.channel === "sms" ? (
             <SmsNumbers member={active} report={reportQuery.data} oneColumn={statOneColumn} />
           ) : (
-            <EmailNumbers report={reportQuery.data} oneColumn={statOneColumn} />
+            <EmailNumbers
+              report={reportQuery.data}
+              oneColumn={statOneColumn}
+              progress={sendProgress}
+              fromLine={fromLine}
+            />
           )}
           {started ? (
             // The report page is still dark-only; the list takes its theme so
@@ -337,7 +375,12 @@ export default function CampaignReportRoute(): React.ReactElement {
   );
 }
 
-const EmailNumbers: React.FC<{ report: CampaignReport; oneColumn: boolean }> = ({ report, oneColumn }) => {
+const EmailNumbers: React.FC<{
+  report: CampaignReport;
+  oneColumn: boolean;
+  progress?: CampaignSendProgress | null;
+  fromLine?: string | null;
+}> = ({ report, oneColumn, progress = null, fromLine = null }) => {
   const { campaign, recipientStats, clickStats } = report;
   const isLivePreviewOnly =
     recipientStats.preview_skipped > 0 && recipientStats.accepted === 0;
@@ -345,6 +388,19 @@ const EmailNumbers: React.FC<{ report: CampaignReport; oneColumn: boolean }> = (
     recipientStats.trackedDelivered > 0
       ? (recipientStats.opened / recipientStats.trackedDelivered) * 100
       : undefined;
+  // #4962 (D13) — clicks are measured against what was delivered.
+  const clickedOfDelivered =
+    recipientStats.hasDeliveryCoverage && recipientStats.delivered > 0
+      ? (recipientStats.clicked / recipientStats.delivered) * 100
+      : undefined;
+  const extra = reportExtraCells(progress);
+  const cantReceive = extra.find((cell) => cell.key === "cant_receive");
+  const openedValue = recipientStats.hasOpenCoverage ? recipientStats.opened : null;
+  const openedState = !recipientStats.openHealthy
+    ? "degraded"
+    : recipientStats.hasOpenCoverage
+      ? "measured"
+      : "notMeasured";
   return (
     <View style={styles.numbers}>
       {campaign.audience_name_snapshot ? (
@@ -369,14 +425,14 @@ const EmailNumbers: React.FC<{ report: CampaignReport; oneColumn: boolean }> = (
         </View>
       ) : null}
 
-      {/* Recipient stats */}
+      {/* Recipient stats. #4962 (D13): Delivered, then Clicked a link (the hero),
+          then who clicked and where, then the rest; Opened is a quiet estimate
+          at the end because Apple Mail opens every email automatically. */}
       <Text style={styles.sectionLabel}>WHO IT WENT TO</Text>
       <View style={styles.statsGrid}>
         {/* #2510 — one honest vocabulary. Delivered/Opened render as
             unknown (not 0) for campaigns sent before the webhook existed,
             because a 0% open rate reads as "nobody read it". */}
-        <StatCell label="Total audience" value={recipientStats.total} oneColumn={oneColumn} />
-        <StatCell label="Accepted by provider" value={recipientStats.accepted} tone={color.success} oneColumn={oneColumn} />
         <StatCell
           label="Delivered"
           value={recipientStats.hasDeliveryCoverage ? recipientStats.delivered : null}
@@ -389,47 +445,86 @@ const EmailNumbers: React.FC<{ report: CampaignReport; oneColumn: boolean }> = (
                 : "notMeasured"
           }
           oneColumn={oneColumn}
+          size="wide"
         />
         <StatCell
-          label="Opened"
-          value={recipientStats.hasOpenCoverage ? recipientStats.opened : null}
-          percent={recipientStats.hasOpenCoverage ? openedPct : undefined}
-          state={
-            !recipientStats.openHealthy
-              ? "degraded"
-              : recipientStats.hasOpenCoverage
-                ? "measured"
-                : "notMeasured"
-          }
+          label="Clicked a link"
+          value={recipientStats.clicked}
+          percent={clickedOfDelivered}
+          percentSuffix="of delivered"
           oneColumn={oneColumn}
+          size="hero"
+          testID="campaign-clicked-hero"
         />
-        <StatCell label="Clicked a link" value={recipientStats.clicked} oneColumn={oneColumn} />
-        <StatCell label="Bounced" value={recipientStats.bounced} tone={color.warning} oneColumn={oneColumn} />
-        <StatCell label="Marked as spam" value={recipientStats.complained} tone={color.warning} oneColumn={oneColumn} />
-        <StatCell label="Preview only" value={recipientStats.preview_skipped} tone={color.text3} oneColumn={oneColumn} />
-        <StatCell label="Failed to send" value={recipientStats.failed} tone={color.warning} oneColumn={oneColumn} />
-        <StatCell label="Unsubscribed" value={recipientStats.unsubscribed} tone={color.warning} oneColumn={oneColumn} />
+        <StatCell
+          label="Unique people who clicked"
+          value={clickStats.unique_clickers}
+          oneColumn={oneColumn}
+          size="wide"
+        />
       </View>
 
-      <LinkClicks clickStats={clickStats} oneColumn={oneColumn} totalLabel="Total taps" uniqueLabel="Unique people" />
+      {clickStats.top_links.length > 0 ? (
+        <View style={styles.linksCard}>
+          <Text style={styles.linksHeader}>MOST-CLICKED LINKS</Text>
+          {clickStats.top_links.map((link) => (
+            <View key={link.destination_url} style={styles.linkRow}>
+              <Text style={styles.linkUrl} numberOfLines={1}>
+                {link.destination_url}
+              </Text>
+              <Text style={styles.linkCount}>
+                {link.clicks} {link.clicks === 1 ? "tap" : "taps"}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      <View style={styles.statsGrid}>
+        <StatCell label="Total audience" value={recipientStats.total} oneColumn={oneColumn} />
+        <StatCell label="Accepted by provider" value={recipientStats.accepted} tone={color.success} oneColumn={oneColumn} />
+        {extra.filter((cell) => cell.key === "waiting").map((cell) => (
+          <StatCell key={cell.key} label={cell.label} value={cell.value} tone={color.text3} oneColumn={oneColumn} />
+        ))}
+        <StatCell label="Unsubscribed" value={recipientStats.unsubscribed} tone={color.warning} oneColumn={oneColumn} />
+        <StatCell label="Bounced" value={recipientStats.bounced} tone={color.warning} oneColumn={oneColumn} />
+        <StatCell label="Marked as spam" value={recipientStats.complained} tone={color.warning} oneColumn={oneColumn} />
+        <StatCell label="Failed to send" value={recipientStats.failed} tone={color.warning} oneColumn={oneColumn} />
+        {extra.filter((cell) => cell.key !== "waiting").map((cell) => (
+          <StatCell key={cell.key} label={cell.label} value={cell.value} tone={color.text3} oneColumn={oneColumn} />
+        ))}
+        <StatCell label="Preview only" value={recipientStats.preview_skipped} tone={color.text3} oneColumn={oneColumn} />
+      </View>
+
+      <StatCell
+        label={OPENED_ESTIMATE_LABEL}
+        value={openedValue}
+        percent={recipientStats.hasOpenCoverage ? openedPct : undefined}
+        state={openedState}
+        oneColumn={oneColumn}
+        size="quiet"
+        testID="campaign-opened-estimate"
+        a11yOverride={
+          openedState === "measured" && openedValue !== null
+            ? `${openedA11y(openedValue)}, ${Math.round(openedPct ?? 0)} percent`
+            : undefined
+        }
+      />
 
       {/* Honesty about what we can and can't measure */}
       <View style={styles.honestyNote}>
-        <Text style={styles.honestyTitle}>What these numbers mean</Text>
-        <Text style={styles.honestyText}>
-          Opened is an estimate based on a tiny image in the email. Privacy
-          protections and image settings can hide a real open or register one
-          automatically, so use opens as a trend — not proof that a specific
-          person read it. Link clicks are a stronger signal. Emails sent
-          before open tracking was enabled show — because those opens were
-          never measured.
-        </Text>
+        <Text style={styles.honestyText} testID="campaign-opens-note">{OPENS_NOTE}</Text>
+        {cantReceive !== undefined ? <Text style={styles.honestyText}>{CANT_RECEIVE_NOTE}</Text> : null}
         {!recipientStats.deliveryHealthy || !recipientStats.openHealthy ? (
           <Text style={styles.trackingDegraded}>
             Tracking data is catching up. Check back in a few minutes.
           </Text>
         ) : null}
       </View>
+
+      {fromLine !== null ? (
+        <Text style={styles.sentFrom} testID="campaign-sent-from">{fromLine}</Text>
+      ) : null}
 
     </View>
   );
@@ -551,6 +646,12 @@ interface StatCellProps {
   percent?: number;
   state?: "measured" | "notMeasured" | "degraded";
   oneColumn: boolean;
+  /** #4962 (D13): wide = full row; hero = Clicked (stronger border, bigger value); quiet = the Opened estimate row. */
+  size?: "default" | "wide" | "hero" | "quiet";
+  /** Words after the percentage ("15% of delivered"). */
+  percentSuffix?: string;
+  a11yOverride?: string;
+  testID?: string;
 }
 /**
  * #2510 — `null` means UNKNOWN and renders an em-dash, not "0".
@@ -567,13 +668,19 @@ const StatCell: React.FC<StatCellProps> = ({
   percent,
   state = value === null ? "notMeasured" : "measured",
   oneColumn,
+  size = "default",
+  percentSuffix,
+  a11yOverride,
+  testID,
 }) => {
   const roundedPercent =
     typeof percent === "number" && Number.isFinite(percent)
       ? Math.round(percent)
       : null;
   const a11yLabel =
-    state === "degraded"
+    a11yOverride !== undefined
+      ? a11yOverride
+      : state === "degraded"
       ? `${label}: temporarily unavailable while tracking catches up`
       : value === null
         ? `${label}: not measured`
@@ -585,23 +692,30 @@ const StatCell: React.FC<StatCellProps> = ({
       style={[
         styles.statCell,
         Platform.OS === "android" ? styles.statCellAndroid : null,
-        oneColumn ? styles.statCellOneColumn : null,
+        oneColumn || size !== "default" ? styles.statCellOneColumn : null,
+        size === "hero" ? styles.statCellHero : null,
+        size === "quiet" ? styles.statCellQuiet : null,
       ]}
       accessible
       accessibilityLabel={a11yLabel}
+      testID={testID}
     >
       <Text style={styles.statLabel}>{label}</Text>
       <View style={styles.statValueRow}>
         <Text
           style={[
             styles.statValue,
+            size === "hero" ? styles.statValueHero : null,
+            size === "quiet" ? styles.statValueQuiet : null,
             tone !== undefined ? { color: tone } : null,
           ]}
         >
           {value === null ? "—" : value}
         </Text>
         {roundedPercent !== null && value !== null ? (
-          <Text style={styles.statPercent}>{roundedPercent}%</Text>
+          <Text style={styles.statPercent}>
+            {roundedPercent}%{percentSuffix !== undefined ? ` ${percentSuffix}` : ""}
+          </Text>
         ) : null}
       </View>
     </View>
@@ -815,6 +929,26 @@ const styles = StyleSheet.create({
   },
   statCellOneColumn: {
     flexBasis: "100%",
+  },
+  statCellHero: {
+    borderColor: color.lineStrong,
+  },
+  statCellQuiet: {
+    backgroundColor: "transparent",
+    borderStyle: "dashed",
+    borderColor: color.lineStrong,
+  },
+  statValueHero: {
+    ...type.title,
+  },
+  statValueQuiet: {
+    ...type.body,
+    fontWeight: "600",
+    color: color.text2,
+  },
+  sentFrom: {
+    ...type.small,
+    color: color.text3,
   },
   statLabel: {
     ...type.label,

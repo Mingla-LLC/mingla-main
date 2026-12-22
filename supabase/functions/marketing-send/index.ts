@@ -29,7 +29,11 @@
 import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { logError } from "../_shared/structuredLog.ts";
-import { handleUnfinishedSendAction } from "./unfinishedMessageAction.ts";
+import {
+  handleUnfinishedSendAction,
+  resumeWaitingUnfinishedMessages,
+  unfinishedDeps,
+} from "./unfinishedMessageAction.ts";
 import {
   jsonResponse,
   serviceClient,
@@ -68,7 +72,32 @@ import {
   brandFollowPublicUrl,
   smsBlastBodyWithFollow,
 } from "../_shared/marketingBlastFollow.ts";
-import { brandCampaignSender } from "../_shared/email/brandCampaignSender.ts";
+import {
+  brandCampaignSender,
+  CAMPAIGN_SENDER_DOMAIN,
+} from "../_shared/email/brandCampaignSender.ts";
+import {
+  ChunkPacer,
+  GRANT_FAILURE_RETRY_MS,
+  deliverabilityGateActive,
+  drainDeliverabilityAlerts,
+  enqueueDeliverabilityAlert,
+  type EngagementRow,
+  feedbackHeaders,
+  guardBlocked,
+  hourKey,
+  isCampaignStoppedError,
+  loadDeliverabilityConfig,
+  loadEngagement,
+  orderByEngagement,
+  pacingGateActive,
+  type ParkTarget,
+  pacingEnforcing,
+  parkRecipients,
+  type Provider,
+  resolveSendingDomain,
+  type Tier,
+} from "./deliverability.ts";
 import {
   generateTrackingId,
   signSmsUnsubscribeToken,
@@ -202,6 +231,9 @@ const RESUME_TERMINAL_STATUSES = new Set<string>([
   "failed",
   "unsubscribed",
   "preview_skipped",
+  // #4962 — a spam complaint is final: a resume never re-picks a complained recipient (it used
+  // to be treated as resumable; only the audience's brand unsubscribe stopped a re-send).
+  "complained",
 ]);
 
 interface EmailResumeRow {
@@ -689,7 +721,7 @@ export async function handleMarketingSendRequest(
         );
         if (existing !== null) {
           return jsonResponse(
-            existingBookSendResponse(existing),
+            await withHeldReplayState(supabase, existingBookSendResponse(existing)),
           );
         }
       } catch (error) {
@@ -848,7 +880,7 @@ export async function handleMarketingSendRequest(
         );
         if (existing === null) throw new Error("book_blast_preview_stale");
         return jsonResponse(
-          existingBookSendResponse(existing),
+          await withHeldReplayState(supabase, existingBookSendResponse(existing)),
         );
       } catch (error) {
         return bookRpcErrorResponse(error, "biz_marketing_book_existing_result_v1");
@@ -875,6 +907,21 @@ export async function handleMarketingSendRequest(
         { live: LIVE, resendApiKey: RESEND_API_KEY },
       )
       : null;
+    // #4972 — the claim left this send-now campaign where it was (the brand's email is paused,
+    // or another pass already has it). Nothing was dispatched, so there are no counts to report:
+    // say what really happened instead of a "complete" send with an arithmetic skipped figure.
+    if (directDispatch !== null && directDispatch.processed === 0) {
+      let unclaimed: UnclaimedSendNowState;
+      try {
+        unclaimed = await unclaimedSendNowState(supabase, body.campaign_id);
+      } catch (error) {
+        return bookRpcErrorResponse(error, "send_now_state");
+      }
+      return jsonResponse({
+        ...(confirmed.data as Record<string, unknown>),
+        resultState: unclaimed,
+      });
+    }
     if (directDispatch !== null) {
       const accounted = directDispatch.delivered + directDispatch.deferred +
         directDispatch.recipient_failed + directDispatch.preview_skipped;
@@ -897,6 +944,27 @@ export async function handleMarketingSendRequest(
       ...(directDispatch === null ? {} : { dispatch: directDispatch }),
     });
   }
+  // #4962 — the cron call (service role, no campaign) drains the deliverability alert outbox first
+  // (ops + host hold/lift emails). Best-effort: a failure is logged and never stops the sends.
+  if (isServiceRole && body.campaign_id === undefined && body.action === undefined) {
+    try {
+      await drainDeliverabilityAlerts(supabase, deliverabilityAlertSenders());
+    } catch (error) {
+      logError("marketing-send deliverability alerts", error, { fn: "marketing-send" });
+    }
+    // #4962 (D3) — host "Message all" email that waited for pacing or a hold is resumed here, on
+    // the server (never left to the host's client). Best-effort and time-boxed: a failure is
+    // logged and retried next minute; Blasts below keep their own budget.
+    try {
+      await resumeWaitingUnfinishedMessages(
+        supabase,
+        unfinishedDeps(supabase, { live: LIVE, resendApiKey: RESEND_API_KEY }),
+      );
+    } catch (error) {
+      logError("marketing-send unfinished resume", error, { fn: "marketing-send" });
+    }
+  }
+
   let campaigns: CampaignRow[];
   try {
     campaigns = await claimCampaigns(supabase, body.campaign_id ?? null);
@@ -1593,6 +1661,32 @@ export const SMS_PRICE_RETRY_LIMIT_MS = 24 * 60 * 60 * 1000;
 /** A re-park this close to the execution's own time is the first one. */
 const SMS_PRICE_FIRST_PARK_WINDOW_MS = 5 * 60 * 1000;
 
+/** #4962 — the outbox's senders: ops on the api-health recipients, hosts on the system sender. */
+function deliverabilityAlertSenders() {
+  const opsRecipients = (): string[] => {
+    const value = resolveAlertRecipientValue("api_health", "API_HEALTH_ALERT_EMAILS");
+    return Array.isArray(value)
+      ? value
+      : (value ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
+  };
+  const send = async (
+    recipients: string[],
+    subject: string,
+    paragraphs: string[],
+    idempotencyKey: string,
+  ): Promise<boolean> => {
+    if (recipients.length === 0) return false;
+    const { sendOpsAlertEmail } = await import("../_shared/stripeOpsAlertEmail.ts");
+    const result = await sendOpsAlertEmail({ subject, paragraphs, recipients, idempotencyKey });
+    return result.attempted > 0 && result.failed === 0 && result.succeeded === result.attempted;
+  };
+  return {
+    ops: (subject: string, paragraphs: string[], key: string) => send(opsRecipients(), subject, paragraphs, key),
+    host: (recipients: string[], subject: string, paragraphs: string[], key: string) =>
+      send(recipients, subject, paragraphs, key),
+  };
+}
+
 async function alertSmsPriceTableUnreadable(
   subject: string,
   paragraphs: string[],
@@ -1900,6 +1994,47 @@ export async function combinedHiddenSkips(
   return data;
 }
 
+/**
+ * #4972 — what a confirmed send-now campaign is doing when the direct claim did not pick it up.
+ * "held": the claim left it scheduled with held_at set because the brand's email is paused (it
+ * waits exactly like a scheduled campaign and goes on the first claim after the pause is lifted
+ * or staff let it go). "in_progress": another pass already claimed it. An unreadable row throws:
+ * the host is never told a state nobody checked.
+ */
+export type UnclaimedSendNowState = "held" | "in_progress";
+
+export async function unclaimedSendNowState(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  campaignId: string,
+): Promise<UnclaimedSendNowState> {
+  const { data, error } = await supabase
+    .from("marketing_campaigns")
+    .select("status, held_at")
+    .eq("id", campaignId)
+    .maybeSingle();
+  if (error) throw new Error(`send_now_state:${error.message}`);
+  if (data === null) throw new Error("send_now_state:campaign_missing");
+  const row = data as { status: string; held_at: string | null };
+  return row.status === "scheduled" && typeof row.held_at === "string" ? "held" : "in_progress";
+}
+
+/**
+ * #4972 — a replayed send-now confirm of a campaign that is waiting on the brand's pause answers
+ * "held" (the same answer the first confirm gave), never "in_progress".
+ */
+export async function withHeldReplayState(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  response: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (response.resultState !== "in_progress" || typeof response.campaignId !== "string") {
+    return response;
+  }
+  const state = await unclaimedSendNowState(supabase, response.campaignId);
+  return state === "held" ? { ...response, resultState: "held" } : response;
+}
+
 export function hostVisibleSkipped(
   sealedReachable: number,
   accounted: number,
@@ -2039,6 +2174,23 @@ async function sendEmail(
     cover_media_type?: string | null;
   } | null;
   const brandName: string = brandRowTyped?.name ?? "Mingla brand";
+  // #4962 — the deliverability modes (one read; unreadable reads all-off, which is today).
+  const dlvRead = await loadDeliverabilityConfig(supabase);
+  const dlv = dlvRead.config;
+  if (dlvRead.error !== null) {
+    logError("marketing-send deliverability config", dlvRead.error, {
+      fn: "marketing-send",
+      campaign_id: campaign.id,
+    });
+  }
+  // #4962 (D12) — the sending domain: campaigns. while sending tiers are off (today); else the
+  // domain pinned on this campaign's first pass, so a paced or resumed campaign never changes From.
+  const sendingIdentity = await resolveSendingDomain(
+    supabase,
+    campaign.id,
+    campaign.brand_id,
+    dlv.sending_tiers_mode,
+  );
   // #2485 — a reply must reach a human. The brand's own address when it has
   // one, otherwise Mingla support; never the unmonitored <slug>@usemingla.com
   // From alias, which has no mailbox and bounces.
@@ -2047,7 +2199,7 @@ async function sendEmail(
     name: brandName,
     slug: brandRowTyped?.slug ?? null,
     contactEmail: brandRowTyped?.contact_email ?? null,
-  });
+  }, sendingIdentity.domain);
   const brandReplyTo = brandSender.replyTo;
   const brandSlug: string | null = brandRowTyped?.slug ?? null;
   // Brand cover for the email header — only when it's a still image
@@ -2210,6 +2362,128 @@ async function sendEmail(
     }
   }
 
+  // #4962 — the deliverability gate (spec §4.3 steps 1-4). With every mode off it does nothing and
+  // the loop below walks resolved.rows exactly as before (I-DELIVERABILITY-OFF-IS-TODAY).
+  let sendRows: ResolvedContact[] = resolved.rows;
+  let pacePlan: Array<{ provider: Provider; tier: Tier | null }> | null = null;
+  let pacer: ChunkPacer | null = null;
+  if (deliverabilityGateActive(dlv, campaign.brand_id)) {
+    let candidates = resolved.rows.filter((c) =>
+      c.email_marketing_ok && c.raw_email !== null &&
+      !alreadyHandled.has(c.raw_email.toLowerCase()) &&
+      !isUndeliverableEmailDomain(c.raw_email)
+    );
+    const candidateEmails = Array.from(
+      new Set(candidates.map((c) => (c.raw_email as string).toLowerCase().trim())),
+    );
+    let guardFailed = false;
+    if (dlv.suppression_mode !== "off") {
+      // A read failure: shadow sends as main (named log); on defers everyone 5 minutes with the
+      // named reason and alerts ops (never sends unchecked, never fails the whole campaign).
+      const guard = await guardBlocked(supabase, dlv.suppression_mode, campaign.brand_id, candidateEmails, campaign.id);
+      guardFailed = guard.failed;
+      const blocked = guard.blocked;
+      const hit = candidates.filter((c) => blocked.has((c.raw_email as string).toLowerCase().trim()));
+      if ([...blocked.values()].includes("opted_out")) {
+        // An upstream audience owner missed a consent row: visible, never an address in the log.
+        logError("guard_caught_opted_out", "upstream_consent_gap", {
+          fn: "marketing-send",
+          campaign_id: campaign.id,
+        });
+      }
+      if (dlv.suppression_mode === "on") {
+        candidates = candidates.filter((c) => !blocked.has((c.raw_email as string).toLowerCase().trim()));
+        if (hit.length > 0) {
+          const { error: noteErr } = await supabase.rpc("mkt_campaign_deliverability_note_v1", {
+            p_campaign_id: campaign.id,
+            p_skipped: hit.length,
+          });
+          if (noteErr) {
+            logError("marketing-send deliverability note", noteErr.message ?? "failed", {
+              fn: "marketing-send",
+              campaign_id: campaign.id,
+            });
+          }
+        }
+      } else {
+        console.warn(JSON.stringify({
+          event: "deliverability_guard_shadow",
+          campaign_id: campaign.id,
+          would_skip: hit.length,
+        }));
+      }
+    }
+    if (guardFailed) {
+      await parkRecipients(
+        supabase,
+        campaign.id,
+        candidates.map((c) => ({
+          email: c.raw_email as string,
+          priorId: reusable.get((c.raw_email as string).toLowerCase())?.id ?? null,
+        })),
+        {
+          status: "deferred",
+          reason: "suppression_check_failed",
+          nextAt: new Date(Date.now() + GRANT_FAILURE_RETRY_MS).toISOString(),
+        },
+      );
+      deferredCount += candidates.length;
+      logError("suppression_check_failed", "guard_unreadable", { fn: "marketing-send", campaign_id: campaign.id });
+      await enqueueDeliverabilityAlert(
+        supabase,
+        "suppression_check_failed",
+        `suppression_check_failed:${campaign.id}:${hourKey(Date.now())}`,
+        campaign.brand_id,
+        campaign.id,
+      );
+      candidates = [];
+    }
+    let tiers = new Map<string, EngagementRow>();
+    if (!guardFailed && (dlv.engagement_order_mode !== "off" || pacingGateActive(dlv, campaign.brand_id))) {
+      try {
+        tiers = await loadEngagement(supabase, campaign.brand_id, candidateEmails);
+      } catch (error) {
+        // Order stays as resolved; pacing then treats every address as 'other' (the cautious floor).
+        logError("marketing-send engagement", error, { fn: "marketing-send", campaign_id: campaign.id });
+      }
+    }
+    if (dlv.engagement_order_mode === "on") {
+      candidates = orderByEngagement(candidates, (c) => c.raw_email, tiers);
+    } else if (dlv.engagement_order_mode === "shadow") {
+      const counts = { hot: 0, warm: 0, cold: 0 };
+      for (const c of candidates) counts[tiers.get((c.raw_email as string).toLowerCase().trim())?.tier ?? "cold"] += 1;
+      console.warn(JSON.stringify({ event: "engagement_order_shadow", campaign_id: campaign.id, ...counts }));
+    }
+    sendRows = candidates;
+    if (pacingGateActive(dlv, campaign.brand_id)) {
+      // Tiers reach the grant only when the order really is engaged-first (or nothing is enforced).
+      const passTiers = dlv.engagement_order_mode === "on" ||
+        (dlv.engagement_order_mode === "shadow" && dlv.pacing_mode !== "on");
+      pacePlan = candidates.map((c) => {
+        const info = tiers.get((c.raw_email as string).toLowerCase().trim());
+        return { provider: info?.provider ?? "other", tier: passTiers ? (info?.tier ?? "cold") : null };
+      });
+      pacer = new ChunkPacer({
+        supabase,
+        campaignId: campaign.id,
+        brandId: campaign.brand_id,
+        source: "host_blast",
+        sendingDomain: brandSender.domain,
+        shadowDomain: sendingIdentity.shadowDomain,
+        enforcing: pacingEnforcing(dlv, campaign.brand_id),
+      });
+    }
+  }
+  let pacedNoted = false;
+  const feedback = dlv.feedback_id_header
+    ? feedbackHeaders({
+      campaignId: campaign.id,
+      brandId: campaign.brand_id,
+      stream: "host_blast",
+      sendingDomain: brandSender.domain,
+    })
+    : null;
+
   // #2509 — WALL-CLOCK BUDGET. Both 2026-08-24 runs died at ~196s, mid-loop,
   // with no finalize and no record of where they got to. Stopping ourselves
   // BEFORE the runtime does is what turns "killed and wedged" into "paused and
@@ -2218,8 +2492,9 @@ async function sendEmail(
   const runStartedAt = Date.now();
   let heartbeatCountdown = HEARTBEAT_EVERY;
   let budgetExhausted = false;
+  let stoppedByHost = false;
 
-  for (const contact of resolved.rows) {
+  for (const [rowIndex, contact] of sendRows.entries()) {
     if (
       contact.raw_email !== null &&
       alreadyHandled.has(contact.raw_email.toLowerCase())
@@ -2269,6 +2544,57 @@ async function sendEmail(
     ) {
       continue;
     }
+    // #4962 — pacing and the hold (spec §4.3 steps 4-7): queue, never refuse; never send ungranted.
+    if (pacer !== null && pacePlan !== null) {
+      const verdict = await pacer.admit(pacePlan, rowIndex);
+      if (verdict.kind !== "send") {
+        const target = (c: ResolvedContact): ParkTarget => ({
+          email: c.raw_email as string,
+          priorId: reusable.get((c.raw_email as string).toLowerCase())?.id ?? null,
+        });
+        const whole = verdict.kind !== "paced" || pacer.lastChunkGrantedNothing();
+        const targets = whole ? sendRows.slice(rowIndex).map(target) : [target(contact)];
+        if (verdict.kind === "past_event") {
+          await parkRecipients(supabase, campaign.id, targets, {
+            status: "failed",
+            reason: "paced_past_event",
+            nextAt: null,
+          });
+        } else {
+          await parkRecipients(supabase, campaign.id, targets, {
+            status: "deferred",
+            reason: verdict.kind === "held" ? "held" : "paced",
+            nextAt: verdict.kind === "paced" && whole ? pacer.earliestNextAt() : verdict.nextAt,
+          });
+          deferredCount += targets.length;
+        }
+        if (verdict.kind === "grant_failed") {
+          logError("pacing_grant_failed", "grant_unreadable", { fn: "marketing-send", campaign_id: campaign.id });
+          await enqueueDeliverabilityAlert(
+            supabase,
+            "pacing_grant_failed",
+            `pacing_grant_failed:${campaign.id}:${hourKey(Date.now())}`,
+            campaign.brand_id,
+            campaign.id,
+          );
+        }
+        if ((verdict.kind === "paced" || verdict.kind === "grant_failed") && !pacedNoted) {
+          pacedNoted = true;
+          const { error: noteErr } = await supabase.rpc("mkt_campaign_deliverability_note_v1", {
+            p_campaign_id: campaign.id,
+            p_paced: true,
+          });
+          if (noteErr) {
+            logError("marketing-send deliverability note", noteErr.message ?? "failed", {
+              fn: "marketing-send",
+              campaign_id: campaign.id,
+            });
+          }
+        }
+        if (whole) break;
+        continue;
+      }
+    }
     const variables = buildVariables(contact, brandName, embedded);
     const brandFollowUrl = brandSlug !== null && brandSlug.length > 0
       ? brandFollowPublicUrl(brandSlug)
@@ -2282,6 +2608,8 @@ async function sendEmail(
       brand_name: brandName,
       brand_header_image_url: brandHeaderImageUrl,
       brand_follow_url: brandFollowUrl,
+      // #4962 (D12) — the promo link host from the link_host setting (today's host while off).
+      tracking_link_origin: dlv.link_host,
       reach_reason: isCircleReceiveReason(contact.receive_reason)
         ? circleEmailReason(
           brandName,
@@ -2317,6 +2645,12 @@ async function sendEmail(
           status: "queued",
         });
       if (insMsgErr) {
+        // #4962 — the host stopped this campaign mid-pass: nobody else is queued (the database
+        // refuses it), so the pass ends here and the campaign stays stopped.
+        if (isCampaignStoppedError(insMsgErr)) {
+          stoppedByHost = true;
+          break;
+        }
         throw new Error(`message_insert:${insMsgErr.message}`);
       }
     } else {
@@ -2324,7 +2658,13 @@ async function sendEmail(
         .from("marketing_messages")
         .update({ status: "queued", next_attempt_at: null })
         .eq("id", messageId);
-      if (reErr) throw new Error(`message_resume:${reErr.message}`);
+      if (reErr) {
+        if (isCampaignStoppedError(reErr)) {
+          stoppedByHost = true;
+          break;
+        }
+        throw new Error(`message_resume:${reErr.message}`);
+      }
     }
 
     // INSERT marketing_clicks rows (one per rewritten href). On a resume the
@@ -2417,6 +2757,9 @@ async function sendEmail(
       // pass repeating this request gets the first answer, not a second email.
       idempotencyKey: offeringProviderKey ??
         `campaign:${campaign.id}:${contact.raw_email.toLowerCase()}`,
+      // #4962 — Feedback-ID + tags only when feedback_id_header is on (absent → body as before).
+      feedbackId: feedback?.feedbackId ?? null,
+      tags: feedback?.tags ?? null,
       beforeProviderIo: inviteContext === null || offeringTokenId === null
         ? undefined
         : async () => {
@@ -2434,6 +2777,7 @@ async function sendEmail(
         supabase,
         messageId,
         sendOutcome.providerId,
+        brandSender.domain,
       );
       sent += 1;
     } else if (providerClaimed && inviteContext !== null) {
@@ -2474,7 +2818,7 @@ async function sendEmail(
   // a campaign with deferred recipients to `scheduled` with the earliest
   // `next_attempt_at`; a budget stop needs the same treatment WITHOUT waiting
   // on a provider clock, so it goes back on the very next cron minute.
-  if (budgetExhausted) {
+  if (budgetExhausted && !stoppedByHost) {
     await supabase
       .from("marketing_campaigns")
       .update({
@@ -3813,6 +4157,8 @@ export async function persistEmailSentTerminal(
   supabase: any,
   messageId: string,
   providerMessageId: string,
+  // #4962 (D12) — the domain the email was actually sent from (CHECK allows only Mingla's).
+  senderDomain: string = CAMPAIGN_SENDER_DOMAIN,
 ): Promise<void> {
   const eligibleAt = new Date().toISOString();
   const sentPatch = {
@@ -3821,7 +4167,7 @@ export async function persistEmailSentTerminal(
     provider_message_id: providerMessageId,
     delivery_tracking_eligible_at: eligibleAt,
     open_tracking_eligible_at: eligibleAt,
-    tracking_sender_domain: "campaigns.usemingla.com",
+    tracking_sender_domain: senderDomain,
   };
   let safeError = "write_not_persisted";
 
@@ -3842,7 +4188,7 @@ export async function persistEmailSentTerminal(
       row.sent_at !== null &&
       row.delivery_tracking_eligible_at !== null &&
       row.open_tracking_eligible_at !== null &&
-      row.tracking_sender_domain === "campaigns.usemingla.com"
+      row.tracking_sender_domain === senderDomain
     ) {
       return;
     }
@@ -3888,6 +4234,10 @@ export async function postToResend(input: {
   unsubscribeUrl?: string | null;
   idempotencyKey?: string | null;
   beforeProviderIo?: () => Promise<void>;
+  /** #4962 — Feedback-ID header (feedback_id_header on only). */
+  feedbackId?: string | null;
+  /** #4962 — Resend tags echoed in webhooks (feedback_id_header on only). */
+  tags?: Array<{ name: string; value: string }> | null;
 }): Promise<ResendOutcome> {
   let lastError = "";
   let lastRetryAfterSeconds: number | null = null;
@@ -3926,9 +4276,13 @@ export async function postToResend(input: {
               headers: {
                 "List-Unsubscribe": `<${input.unsubscribeUrl}>`,
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+                ...(input.feedbackId ? { "Feedback-ID": input.feedbackId } : {}),
               },
             }
+            : input.feedbackId
+            ? { headers: { "Feedback-ID": input.feedbackId } }
             : {}),
+          ...(input.tags && input.tags.length > 0 ? { tags: input.tags } : {}),
         }),
       });
     } catch {

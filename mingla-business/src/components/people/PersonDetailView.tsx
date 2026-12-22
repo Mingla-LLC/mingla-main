@@ -46,6 +46,8 @@ export interface PersonDetailViewProps {
   onCheckRecovery?: () => void;
   onRetryRecovery?: () => void;
   onAbandonRecovery?: () => void;
+  /** #4962 — the "Email bounced" note, supplied by the route (it owns the query). */
+  topNote?: React.ReactNode;
 }
 
 export function PersonDetailView({
@@ -73,6 +75,7 @@ export function PersonDetailView({
   onCheckRecovery,
   onRetryRecovery,
   onAbandonRecovery,
+  topNote = null,
 }: PersonDetailViewProps): React.ReactElement {
   if (loading) {
     return (
@@ -183,6 +186,7 @@ export function PersonDetailView({
       {status ? (
         <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>
       ) : null}
+      {topNote}
       <View style={styles.hero}>
         <Avatar
           name={person.displayName}

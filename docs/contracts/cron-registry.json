@@ -864,8 +864,8 @@
       "active": true,
       "class": "A",
       "money": false,
-      "owner_migration": "20290308034962_issue_4962_email_deliverability_cron.sql",
-      "status": "pending"
+      "owner_migration": "20290315144962_issue_4962_email_deliverability_cron.sql",
+      "status": "live"
     },
     {
       "jobname": "keep-functions-warm",

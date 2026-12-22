@@ -38,6 +38,8 @@ const followUps = [
   "20290311004912_issue_4912_explorer_save_nudge.sql",
   // #4847: the minutely People cache refresh, registered by the migration that schedules it.
   "20290312104847_issue_4847_people_one_screen.sql",
+  // #4962: the 5-minute deliverability evaluator, registered by the migration that schedules it.
+  "20290315144962_issue_4962_email_deliverability_cron.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {

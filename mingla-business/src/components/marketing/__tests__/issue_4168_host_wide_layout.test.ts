@@ -62,7 +62,7 @@ describe("#4168 Host wide-screen design contract", () => {
 
   it("retains every Overview metric while removing duplicate route FABs", () => {
     const overview = source("app/(tabs)/marketing/index.tsx");
-    for (const label of ["CAMPAIGNS SENT", "ACCEPTED", "DELIVERED", "OPENED", "CLICKED", "FAILED"]) {
+    for (const label of ["CAMPAIGNS SENT", "SENT", "DELIVERED", "OPENED (ESTIMATE)", "CLICKED", "FAILED"] /* [TEST-MOD #4962] D13: Sent, clicks first, Opened (estimate) */) {
       expect(overview).toContain(label);
     }
     for (const file of [

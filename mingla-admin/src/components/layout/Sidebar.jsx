@@ -53,6 +53,8 @@ import {
   MapPinCheck,
   // #4928 S6: Checkout recovery.
   ShoppingCart,
+  // #4962: Email health.
+  ShieldCheck,
   // #4912: City and event report.
   ChartColumn,
   BellPlus, // #4912: New explorer nudge
@@ -138,6 +140,7 @@ const ICON_MAP = {
   Hand,
   FileText,
   LayoutTemplate,
+  ShieldCheck, // #4962: Email health
   MapPinCheck,
 };
 

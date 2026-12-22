@@ -59,7 +59,7 @@ const MENU = [
   ["Outreach", ["automations:Automations", "flows:Flows", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "team-dashboard:Team dashboard"]] /* [TEST-MOD] #4820 */,
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
   // #4383: what we tell hosts and explorers, each its own screen.
-  ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "feature-guide:Feature guide"]], // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
+  ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "email-health:Email health", "feature-guide:Feature guide"]], // [TEST-MOD #4962] + Email health // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
   ["Business", ["people:People", "brands:Brands", "claims:Venue claims", "business-offerings:Offerings"]], // #4711: + Venue claims
   ["Money", ["mingla-money:Mingla money", "business-payments:Payments", "checkout-recovery:Checkout recovery", "business-orders:Orders", "business-money-ledger:Money ledger", "refund-operations:Refund operations", "subscriptions:Subscriptions", "pricing:Pricing and limits"]],
   ["Explorer app", ["placepool:Place pool", "explorer-report:City and event report", "explorer-save-nudge:New explorer nudge"]], // [TEST-MOD #4912] + City and event report, + New explorer nudge
@@ -128,7 +128,7 @@ describe("#4130 W0-1: the menu is the approved sidebar", () => {
     // #4255 W4: - Notifications (Messages is in the top bar).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(NAV_ITEMS.length, 43); // [TEST-MOD #4912] + City and event report, + New explorer nudge. [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - 4 boards and lists, + Grading, + Automations.
+    assert.equal(NAV_ITEMS.length, 44); // [TEST-MOD #4962] + Email health. [TEST-MOD #4912] + City and event report, + New explorer nudge. [TEST-MOD #4928] S6: + Checkout recovery. // [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - 4 boards and lists, + Grading, + Automations.
     // [TEST-MOD] #4820: + Booking; // #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4517: + Messages; // #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("Needs you, My agent and Guide are not menu entries; My agent and Guide keep their pages in the header", () => {

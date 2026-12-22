@@ -390,7 +390,12 @@ export async function listCampaigns(input: {
     .from("marketing_campaigns")
     .select(
       // #4541 R4.3: failure_reason says "Not sent: form closed" on the card.
-      "id, account_id, brand_id, audience_id, template_id, name, channel, channel_payload, campaign_group_id, status, scheduled_for, sent_at, recipient_count, failure_reason, created_at, updated_at",
+      // #4962: paced_at / held_at say it is going out gradually or is paused;
+      // stopped_at says the host stopped the rest of it. The deliverability
+      // migration ships before this code, so these columns always exist.
+      // #4972: email_resume_at says a "Message all" is waiting (paced or held) between passes.
+      // #4972: event_started_skipped names a Message all the event start ended (see cancelledCampaignLabel).
+      "id, account_id, brand_id, audience_id, template_id, name, channel, channel_payload, campaign_group_id, status, scheduled_for, sent_at, recipient_count, failure_reason, created_at, updated_at, paced_at, held_at, stopped_at, email_resume_at, event_started_skipped",
     )
     .eq("brand_id", input.brand_id)
     .order("created_at", { ascending: false })

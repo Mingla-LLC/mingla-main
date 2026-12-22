@@ -607,3 +607,68 @@ describe("#4656 design: a quieter email toolbar on the phone", () => {
     expect(editor).toContain("formattingShown={formattingShown}");
   });
 });
+
+describe("#4972 a paced send-now email never reads as going out in under a minute", () => {
+  const note = "It goes out gradually, most engaged guests first, finishing by about Tue, Dec 22.";
+  it("one method: the sheet gives the paced note instead", () => {
+    const renderer = mount(
+      <ComposerSentConfirmation visible isSendNow pacedNote={note} onDismiss={jest.fn()} onViewInCampaigns={jest.fn()} />,
+    );
+    const text = treeText(renderer.toJSON());
+    expect(text).toContain(note);
+    expect(text).not.toContain("under a minute");
+  });
+  it("several methods: the email row says Sending gradually with the finish; the others are unchanged", () => {
+    const renderer = mount(
+      <ComposerSentConfirmation
+        visible
+        isSendNow
+        pacedNote={note}
+        channelResults={[emailNow, pushNow]}
+        onDismiss={jest.fn()}
+        onViewInCampaigns={jest.fn()}
+      />,
+    );
+    const email = treeText(byTestId(renderer, "composer-sent-row-email")[0]);
+    expect(email).toContain("Sending gradually");
+    expect(email).toContain(note);
+    expect(email).not.toContain("under a minute");
+  });
+  it("not paced: the usual copy", () => {
+    const renderer = mount(
+      <ComposerSentConfirmation visible isSendNow pacedNote={null} onDismiss={jest.fn()} onViewInCampaigns={jest.fn()} />,
+    );
+    expect(treeText(renderer.toJSON())).toContain("Your campaign goes out in under a minute");
+  });
+});
+
+describe("#4972 a Blast sent while paused is saved, and the sheet says so", () => {
+  it("one method: Saved. It sends once the pause is lifted.", () => {
+    const renderer = mount(
+      <ComposerSentConfirmation visible isSendNow={false} held onDismiss={jest.fn()} onViewInCampaigns={jest.fn()} />,
+    );
+    const text = treeText(renderer.toJSON());
+    expect(text).toContain("Saved.");
+    expect(text).toContain("It sends once the pause is lifted.");
+    expect(text).not.toContain("On the way");
+    expect(text).not.toContain("Scheduled.");
+    expect(text).not.toContain("under a minute");
+  });
+  it("several methods: the paused email row says Paused; push keeps its own row", () => {
+    const renderer = mount(
+      <ComposerSentConfirmation
+        visible
+        isSendNow
+        held={false}
+        channelResults={[{ ...emailNow, delivered: 0, held: true }, pushNow]}
+        onDismiss={jest.fn()}
+        onViewInCampaigns={jest.fn()}
+      />,
+    );
+    const email = treeText(byTestId(renderer, "composer-sent-row-email")[0]);
+    expect(email).toContain("Paused");
+    expect(email).toContain("Saved. It sends once the pause is lifted.");
+    expect(treeText(byTestId(renderer, "composer-sent-row-push")[0])).toContain("Sending now");
+  });
+});
+

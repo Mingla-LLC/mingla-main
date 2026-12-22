@@ -8187,6 +8187,96 @@
       ]
     },
     {
+      "capability_key": "marketing-campaigns",
+      "paths": [
+        "mingla-business/jest.issue1780.render.cjs",
+        "mingla-business/src/components/marketing/BlastPromotionOverview.tsx",
+        "mingla-business/src/components/marketing/deliverability/BrandEmailHealthBanner.tsx",
+        "mingla-business/src/components/marketing/deliverability/CampaignSendingMeta.tsx",
+        "mingla-business/src/components/marketing/deliverability/EmailHealthBanner.tsx",
+        "mingla-business/src/components/marketing/deliverability/LazyDeliverability.tsx",
+        "mingla-business/src/components/marketing/deliverability/PacedSendReviewBlock.tsx",
+        "mingla-business/src/components/marketing/deliverability/SendProgressBar.tsx",
+        "mingla-business/src/components/marketing/deliverability/deliverabilityPalette.ts",
+        "mingla-business/src/components/marketing/deliverability/deliverabilityUi.ts",
+        "mingla-business/src/components/marketing/deliverability/useReduceMotion.ts",
+        "mingla-business/src/constants/designSystem.ts",
+        "mingla-business/src/features/marketing/campaignRowStatus.ts",
+        "mingla-business/src/features/marketing/deliverabilityBannerCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityComposerCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityLabels.ts",
+        "mingla-business/src/features/marketing/deliverabilityListCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityProgressCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityReportCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityTime.ts",
+        "mingla-business/src/features/marketing/notDeliveredReasonCopy.ts",
+        "mingla-business/src/hooks/marketing/deliverabilityKeys.ts",
+        "mingla-business/src/hooks/marketing/useCampaigns.ts",
+        "mingla-business/src/hooks/marketing/useEmailDeliverability.ts",
+        "mingla-business/src/services/marketing/emailDeliverabilityService.ts",
+        "supabase/functions/_shared/email/brandCampaignSender.ts",
+        "supabase/functions/marketing-send/deliverability.ts",
+        "supabase/functions/resend-webhook/index.ts",
+        "supabase/migrations/20290315114962_issue_4962_email_deliverability_foundation.sql",
+        "supabase/migrations/20290315124962_issue_4962_email_deliverability_functions.sql",
+        "supabase/migrations/20290315134962_issue_4962_email_deliverability_backfill.sql",
+        "supabase/migrations/20290315144962_issue_4962_email_deliverability_cron.sql"
+      ]
+    },
+    {
+      "capability_key": "marketing-people",
+      "paths": [
+        "mingla-business/app/(tabs)/people/[personId].tsx",
+        "mingla-business/src/components/marketing/deliverability/PeopleEmailHealthCard.tsx",
+        "mingla-business/src/components/marketing/deliverability/PersonEmailStatusNote.tsx"
+      ]
+    },
+    {
+      "capability_key": "marketing-templates",
+      "paths": [
+        "mingla-business/src/hooks/marketing/useStarterTemplates.ts",
+        "mingla-business/src/hooks/marketing/useTemplate.ts",
+        "mingla-business/src/hooks/marketing/useTemplateMutations.ts",
+        "mingla-business/src/hooks/marketing/useUserTemplates.ts"
+      ]
+    },
+    {
+      "capability_key": "staff-email",
+      "paths": [
+        "mingla-admin/package.json",
+        "mingla-admin/src/App.jsx",
+        "mingla-admin/src/components/layout/Sidebar.jsx",
+        "mingla-admin/src/lib/constants.js"
+      ]
+    },
+    {
+      "capability_key": "checkout-recovery",
+      "paths": [
+        "mingla-business/src/components/unfinished/unfinishedMessageCopy.ts",
+        "mingla-business/src/services/unfinishedMessageService.ts",
+        "supabase/functions/marketing-send/unfinishedMessage.ts",
+        "supabase/functions/marketing-send/unfinishedMessageAction.ts",
+        "supabase/functions/unfinished-checkout-remind/index.ts",
+        "supabase/functions/unfinished-checkout-remind/remind.ts"
+      ]
+    },
+    {
+      "capability_key": "web-unsubscribe",
+      "paths": [
+        "supabase/functions/marketing-unsubscribe/emailOptOut.ts"
+      ]
+    },
+    {
+      "capability_key": "staff-email",
+      "paths": [
+        "mingla-admin/src/components/emailHealth/EmailHealthSections.jsx",
+        "mingla-admin/src/lib/emailHealth.js",
+        "mingla-admin/src/pages/EmailHealthPage.jsx",
+        "mingla-admin/src/services/emailHealthService.js"
+      ]
+    },
+    {
       "capability_key": "staff-crm",
       "paths": [
         "mingla-admin/src/components/entity/EntityListView.jsx",

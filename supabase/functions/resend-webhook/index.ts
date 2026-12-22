@@ -22,14 +22,24 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveGovernedAdField } from "../_shared/governedAdSecret.ts";
 
 /** Events we act on. Anything else is acked and ignored, never 500'd. */
-const HANDLED = new Set([
+export const HANDLED = new Set([
   "email.sent",
   "email.delivered",
   "email.opened",
   "email.clicked",
   "email.bounced",
   "email.complained",
+  // #4962 — stored for the deliverability back-off (status never changes for it).
+  "email.delivery_delayed",
+  // #4962 — Resend dropped the email itself: message failed (provider_suppressed) + a
+  // Mingla-wide suppression when suppression_mode is on.
+  "email.suppressed",
+  // #4962 — Resend's team-wide list grew: stored for Admin counts only (carries no email id).
+  "suppression.added",
 ]);
+
+/** #4962 — notices about Resend's suppression list, not about one email: no email id needed. */
+const LIST_EVENTS = new Set(["suppression.added"]);
 
 /**
  * Svix replay window. A signature stays valid for 5 minutes either side, which
@@ -201,7 +211,7 @@ export async function handleResendWebhook(req: Request): Promise<Response> {
   const eventType = eventTypeOf(payload);
   if (eventType === null || !HANDLED.has(eventType)) {
     // ACK. Returning non-2xx makes Resend retry forever on an event we will
-    // never care about (e.g. email.delivery_delayed, inbound mail).
+    // never care about (e.g. inbound mail).
     return new Response(JSON.stringify({ ok: true, ignored: eventType }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -209,7 +219,7 @@ export async function handleResendWebhook(req: Request): Promise<Response> {
   }
 
   const providerMessageId = providerMessageIdOf(payload);
-  if (providerMessageId === null) {
+  if (providerMessageId === null && !LIST_EVENTS.has(eventType)) {
     return new Response(JSON.stringify({ ok: true, ignored: "no_email_id" }), {
       status: 200,
       headers: { "Content-Type": "application/json" },

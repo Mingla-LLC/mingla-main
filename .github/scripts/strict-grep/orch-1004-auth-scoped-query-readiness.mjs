@@ -210,6 +210,10 @@ const AUTH_SCOPED_HOOK_FILES = [
   "marketing/useCampaignReport.ts",
   "marketing/useTemplate.ts",
   "marketing/useStarterTemplates.ts",
+  // #4962 — the inbox-safe-campaigns reads (brand health, send progress, list health, people
+  // status, pacing estimate, next From address): biz_* RPCs that check brand membership by
+  // auth.uid(). Every hook folds isAuthReady into enabled.
+  "marketing/useEmailDeliverability.ts",
   // ── #873 — reads event-manager-only guest roster RPCs. Both the access
   //    probe and roster query fold isAuthReady into enabled so a cold web
   //    session cannot cache an RLS-empty/forbidden result as guest truth.

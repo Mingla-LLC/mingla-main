@@ -355,9 +355,10 @@ export type UnsubscribeChannel = MarketingChannel | "all";
 
 /**
  * #4962 — why one method can or cannot reach a person, from the send's own
- * verdict (issue_4273_decided_people.consent_reason).
+ * verdict (issue_4273_decided_people.consent_reason). #4972: "undeliverable" means the
+ * address bounced before and the send skips it ("can't receive email").
  */
-export type MarketingConsentReason = "ok" | "withheld" | "no_contact" | "unsubscribed";
+export type MarketingConsentReason = "ok" | "withheld" | "no_contact" | "unsubscribed" | "undeliverable";
 
 export interface BuyerConsentSummary {
   email_marketing_ok: boolean;
@@ -420,7 +421,8 @@ export interface AudienceReachSummary {
 //   sent      = COUNT(messages WHERE status IN ('sent','delivered','clicked','preview_skipped'))
 //   delivered = COUNT(messages WHERE status IN ('delivered','clicked'))
 //   clicked   = COUNT(DISTINCT message_id from marketing_clicks WHERE clicked_at IS NOT NULL)
-//   failed    = COUNT(messages WHERE status IN ('failed','bounced'))
+//   failed    = COUNT(messages WHERE status = 'bounced' OR (status = 'failed' AND failure_reason <> 'stopped_by_host'))
+//               (#4972: a recipient the host stopped is not a failure; Failed % is of sent + failed)
 // All counts windowed to the last 30 days.
 
 export interface MarketingOverviewFunnel {
@@ -453,6 +455,16 @@ export interface MarketingOverviewRecentCampaign {
   scheduled_for: string | null;
   recipient_count: number | null;
   created_at: string;
+  /** #4972 — set when the host stopped the send part-way (reads "Stopped"). */
+  stopped_at: string | null;
+  /** #4972 — people a "Message all" did not message because the event had started. */
+  event_started_skipped?: number | null;
+  /** #4972 — the fields the shared row status (campaignRowStatus) reads, as on Campaigns. */
+  channel?: string | null;
+  failure_reason?: string | null;
+  paced_at?: string | null;
+  held_at?: string | null;
+  email_resume_at?: string | null;
 }
 
 export interface MarketingOverviewSnapshot {

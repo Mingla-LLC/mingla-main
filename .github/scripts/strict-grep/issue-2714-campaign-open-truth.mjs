@@ -22,6 +22,9 @@ const files = {
     "mingla-business/src/services/marketing/marketingReportService.ts",
   overview: "mingla-business/app/(tabs)/marketing/index.tsx",
   report: "mingla-business/app/(tabs)/marketing/campaigns/[id].tsx",
+  // #4962 (D13): the report's opens note now lives in the shared deliverability copy.
+  // #4972: the opens note moved with the always-shown labels (deliverabilityCopy re-exports it).
+  deliverabilityCopy: "mingla-business/src/features/marketing/deliverabilityLabels.ts",
   overviewNoRevenueTest:
     "mingla-business/app/(tabs)/marketing/__tests__/overview-no-revenue.test.ts",
   brandScopeTest:
@@ -171,14 +174,17 @@ function check(sources, migrationEntries, migrationSha) {
     "@campaigns.usemingla.com",
     "delivery_tracking_eligible_at: eligibleAt",
     "open_tracking_eligible_at: eligibleAt",
-    'tracking_sender_domain: "campaigns.usemingla.com"',
+    // #4962 (D12): the domain actually sent from, defaulting to campaigns. (the SQL CHECK allows
+    // only Mingla's three promotional domains).
+    "tracking_sender_domain: senderDomain",
+    "senderDomain: string = CAMPAIGN_SENDER_DOMAIN",
     "id,status,provider_message_id,sent_at,delivery_tracking_eligible_at,open_tracking_eligible_at,tracking_sender_domain",
     "publicEmailAcceptedStatus(row.status)",
     "row.provider_message_id === providerMessageId",
     "row.sent_at !== null",
     "row.delivery_tracking_eligible_at !== null",
     "row.open_tracking_eligible_at !== null",
-    'row.tracking_sender_domain === "campaigns.usemingla.com"',
+    "row.tracking_sender_domain === senderDomain",
   ]);
   requireAbsent("campaign-sender-no-apex", sources.send, [
     "`${fromDisplay} <${fromLocal}@usemingla.com>`",
@@ -227,11 +233,17 @@ function check(sources, migrationEntries, migrationSha) {
     '? "degraded"',
     ': "notMeasured"',
   ]);
+  // #4962 (D13, spec section 18.2): reports lead with clicks and the opens note was rewritten.
+  // The truth this gate pins is unchanged: the open rate is over tracked-delivered mail, a
+  // campaign without open coverage shows no number (a dash, never 0), and the note calls opens
+  // an estimate.
   requireAll("report-ui", compact.report, [
     "recipientStats.opened / recipientStats.trackedDelivered",
-    "What these numbers mean",
-    "Opened is an estimate based on a tiny image in the email.",
-    "Emails sent before open tracking was enabled show — because those opens were never measured.",
+    "recipientStats.hasOpenCoverage ? recipientStats.opened : null",
+    'testID="campaign-opens-note">{OPENS_NOTE}',
+  ]);
+  requireAll("report-ui-opens-note", compact.deliverabilityCopy, [
+    "Opens are an estimate. Apple Mail and some privacy settings open every email automatically, so clicks are the better sign people read it.",
   ]);
   requireAll("privacy", sources.privacy, [
     "December 6, 2026",
@@ -323,7 +335,7 @@ if (process.argv.includes("--self-test")) {
   good.migration =
     "delivery_tracking_eligible_at open_tracking_eligible_at tracking_sender_domain = 'campaigns.usemingla.com' mkt_reconcile_email_event issue_2714_reconcile_provider_events mkt_campaign_email_event_health campaign_unmatched_stale";
   good.send =
-    '@campaigns.usemingla.com delivery_tracking_eligible_at: eligibleAt open_tracking_eligible_at: eligibleAt tracking_sender_domain: "campaigns.usemingla.com" id,status,provider_message_id,sent_at,delivery_tracking_eligible_at,open_tracking_eligible_at,tracking_sender_domain publicEmailAcceptedStatus(row.status) row.provider_message_id === providerMessageId row.sent_at !== null row.delivery_tracking_eligible_at !== null row.open_tracking_eligible_at !== null row.tracking_sender_domain === "campaigns.usemingla.com"';
+    '@campaigns.usemingla.com delivery_tracking_eligible_at: eligibleAt open_tracking_eligible_at: eligibleAt tracking_sender_domain: senderDomain senderDomain: string = CAMPAIGN_SENDER_DOMAIN id,status,provider_message_id,sent_at,delivery_tracking_eligible_at,open_tracking_eligible_at,tracking_sender_domain publicEmailAcceptedStatus(row.status) row.provider_message_id === providerMessageId row.sent_at !== null row.delivery_tracking_eligible_at !== null row.open_tracking_eligible_at !== null row.tracking_sender_domain === senderDomain';
   good.webhook =
     'data === "campaign_unmatched" data === "campaign_unmatched_stale" status: 500 correlationHash';
   good.overviewService =
@@ -333,7 +345,9 @@ if (process.argv.includes("--self-test")) {
   good.overview =
     'snap.funnel.opened / snap.funnel.trackedDelivered ? "degraded" : "notMeasured"';
   good.report =
-    "recipientStats.opened / recipientStats.trackedDelivered What these numbers mean Opened is an estimate based on a tiny image in the email. Emails sent before open tracking was enabled show — because those opens were never measured.";
+    'recipientStats.opened / recipientStats.trackedDelivered recipientStats.hasOpenCoverage ? recipientStats.opened : null testID="campaign-opens-note">{OPENS_NOTE}';
+  good.deliverabilityCopy =
+    "Opens are an estimate. Apple Mail and some privacy settings open every email automatically, so clicks are the better sign people read it.";
   good.privacy =
     "December 6, 2026 Marketing email measurement campaigns.usemingla.com Resend";
   good.ciManifest = migrationPath;

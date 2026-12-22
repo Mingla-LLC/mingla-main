@@ -23,6 +23,8 @@ const mockRouteId = { current: "42730000-0000-4000-8000-0000000000c2" };
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useLocalSearchParams: () => ({ id: mockRouteId.current }),
+  // #4972 (E): the Campaigns list re-reads on screen focus; the test screen is always focused.
+  useFocusEffect: () => undefined,
 }));
 jest.mock("../../../../../src/services/supabase", () => ({ supabase: {} }));
 // The screen reaches the panes through the composer route's chunk; the test
@@ -43,6 +45,11 @@ jest.mock("../../../../../src/hooks/useResponsiveLayout", () => ({
   useResponsiveLayout: () => ({ isWideDesktop: mockWide, isWeb: mockWide, width: mockWide ? 1280 : 390 }),
 }));
 let mockGroupState: Record<string, unknown> = {};
+// [TEST-MOD #4962] the report also reads how far a gradually sent email has got; these sends are not paced.
+jest.mock("../../../../../src/hooks/marketing/useEmailDeliverability", () => ({
+  useCampaignSendProgress: () => ({ data: null, hasResolved: true }),
+  useBrandEmailHealth: () => ({ data: undefined, hasResolved: true }),
+}));
 jest.mock("../../../../../src/hooks/marketing/useCampaignGroupView", () => ({
   useCampaignGroupView: () => mockGroupState,
 }));
@@ -263,7 +270,7 @@ describe("#4273 T-16 a three-method blast", () => {
     expect(text).not.toContain("via Mingla");
     expect(text).toContain("[first name]");
     expect(text).toContain("Words in [brackets] were filled in for each guest.");
-    expect(text).toContain("What these numbers mean");
+    expect(text).toContain("Opens are an estimate."); // [TEST-MOD #4962] D13: the Apple note replaces "What these numbers mean"
     // #4892 — the masked-address list with raw codes is replaced by "Didn't get it".
     expect(text).not.toContain("EVERY RECIPIENT");
     expect(text).not.toContain("gue**@example.test");

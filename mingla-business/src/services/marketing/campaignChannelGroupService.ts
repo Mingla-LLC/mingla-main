@@ -278,6 +278,8 @@ export interface SiblingSendResult {
   deferred?: number;
   /** #4656 — the method was scheduled for later, not sent now. */
   scheduled?: boolean;
+  /** #4972 — saved while the brand's email is paused; it sends once the pause is lifted. */
+  held?: boolean;
   message: string | null;
   /**
    * #4273 (tester P3) — false when a retry cannot help: nobody in the
@@ -339,6 +341,7 @@ export async function confirmSiblingChannels(input: {
         failed: sent.failed,
         deferred: sent.deferred,
         scheduled: sent.mode === "scheduled",
+        held: sent.mode === "held",
         message: sent.failed > 0 ? `${label}: ${partialSendLine(sent.delivered, sent.failed)}` : null,
       });
     } catch (error) {

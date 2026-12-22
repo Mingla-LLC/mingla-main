@@ -39,7 +39,10 @@ Deno.test("adversarial: reclaim is paired with a heartbeat, or it steals live ru
   assertStringIncludes(MIGRATION, "inner_mc.updated_at < now() - v_stale");
   assertStringIncludes(SOURCE, "mkt_heartbeat_campaign");
   // The heartbeat must fire INSIDE the recipient loop, not once per campaign.
-  const loopStart = SOURCE.indexOf("for (const contact of resolved.rows)");
+  // [TEST-MOD #4972] the send loop walks the paced/engagement-ordered sendRows (was resolved.rows).
+  const loopStart = SOURCE.indexOf(
+    "for (const [rowIndex, contact] of sendRows.entries())",
+  );
   const loopEnd = SOURCE.indexOf("writeBlastIntoEventChat", loopStart);
   assert(loopStart > -1 && loopEnd > loopStart);
   assertStringIncludes(
@@ -79,7 +82,8 @@ Deno.test("adversarial: queued and deferred are NOT terminal, or resume does not
 });
 
 Deno.test("adversarial: a budget stop hands the campaign back, never leaves it sending", () => {
-  const idx = SOURCE.indexOf("if (budgetExhausted)");
+  // [TEST-MOD #4972] a host Stop already finalised the campaign, so the handback skips it.
+  const idx = SOURCE.indexOf("if (budgetExhausted && !stoppedByHost)");
   assert(idx > -1, "budget handback block must exist");
   const block = SOURCE.slice(idx, idx + 400);
   assertStringIncludes(block, 'status: "scheduled"');

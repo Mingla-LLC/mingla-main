@@ -11,6 +11,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { color, space, type } from "../../constants/designSystem";
 import { Icon, type IconName } from "../ui/Icon";
+import { CANCELLED_LABEL } from "../../features/marketing/deliverabilityLabels";
+import { campaignStatusWords, emailProgressRow } from "../../features/marketing/campaignRowStatus";
+import { LazyCampaignSendingMeta as CampaignSendingMeta } from "./deliverability/LazyDeliverability";
 import type {
   CampaignStatus,
   MarketingOverviewRecentCampaign,
@@ -28,7 +31,8 @@ const STATUS_VISUAL: Record<CampaignStatus, StatusVisual> = {
   failed: { icon: "close", color: color.warning, label: "Failed" },
   draft: { icon: "edit", color: color.text3, label: "Draft" },
   sending: { icon: "send", color: color.text2, label: "Sending" },
-  cancelled: { icon: "close", color: color.text3, label: "Cancelled" },
+  // #4972: the label comes from cancelledCampaignLabel (Stopped vs Cancelled), as on Campaigns.
+  cancelled: { icon: "close", color: color.text3, label: CANCELLED_LABEL },
 };
 
 function formatRelative(iso: string | null, fallbackIso: string | null): string {
@@ -56,12 +60,15 @@ export interface OverviewRecentCampaignRowProps {
   onPress: (id: string) => void;
   /** Hide hairline separator when this is the last row in the list. */
   isLast?: boolean;
+  /** #4972 — the brand's email is paused: a waiting email campaign reads Paused, as on Campaigns. */
+  brandHeld?: boolean;
 }
 
 export const OverviewRecentCampaignRow: React.FC<OverviewRecentCampaignRowProps> = ({
   campaign,
   onPress,
   isLast,
+  brandHeld = false,
 }) => {
   const visual = STATUS_VISUAL[campaign.status] ?? STATUS_VISUAL.draft;
 
@@ -73,7 +80,10 @@ export const OverviewRecentCampaignRow: React.FC<OverviewRecentCampaignRowProps>
     campaign.status === "scheduled" ? campaign.scheduled_for : campaign.sent_at;
   const relative = formatRelative(dateIso, campaign.created_at);
 
-  const metaSegments: string[] = [visual.label];
+  // #4972 — the same words as the Campaigns list for the same campaign (campaignRowStatus).
+  const statusLabel = campaignStatusWords(campaign, brandHeld) ?? visual.label;
+  const progressRow = emailProgressRow([campaign], brandHeld);
+  const metaSegments: string[] = [statusLabel];
   if (campaign.recipient_count !== null && campaign.recipient_count > 0) {
     metaSegments.push(
       `${campaign.recipient_count} recipient${campaign.recipient_count === 1 ? "" : "s"}`,
@@ -95,12 +105,19 @@ export const OverviewRecentCampaignRow: React.FC<OverviewRecentCampaignRowProps>
           <Icon name={visual.icon} size={18} color={visual.color} />
         </View>
         <View style={styles.textCol}>
-          <Text style={styles.title} numberOfLines={1}>
-            {campaign.name}
-          </Text>
-          <Text style={styles.meta} numberOfLines={1}>
-            {metaText}
-          </Text>
+          {/* #4972: names and meta wrap; nothing is ellipsised. */}
+          <Text style={styles.title}>{campaign.name}</Text>
+          {progressRow === null ? (
+            <Text style={styles.meta}>{metaText}</Text>
+          ) : (
+            <CampaignSendingMeta
+              campaignId={campaign.id}
+              campaignName={campaign.name}
+              held={progressRow.held}
+              stopped={progressRow.stopped}
+              fallback={<Text style={styles.meta}>{metaText}</Text>}
+            />
+          )}
         </View>
         <Icon name="chevR" size={16} color={color.text3} />
       </Pressable>
@@ -129,6 +146,7 @@ const styles = StyleSheet.create({
   },
   textCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   title: {

@@ -122,6 +122,10 @@ jest.mock("../../supabase", () => ({
         });
         return Promise.resolve(result);
       }
+      // #4972 — Overview's send-activity read (which campaigns already sent); none here.
+      if (name === "biz_marketing_campaign_send_activity_v1") {
+        return Promise.resolve({ data: [], error: null });
+      }
       mockRuntime.rpcCalls.push(name);
       return Promise.resolve(mockRuntime.health);
     }),

@@ -105,7 +105,11 @@ export function groupMethods(group: PreparedGroup): UnfinishedMethodsInput {
   return out;
 }
 
-export type ProviderAnswer = { ok: true } | { ok: false; error: string };
+/**
+ * #4962 — `providerId` is Resend's email id (email only). The person's message row carries no contact
+ * (D6-B), so this id is what lets a bounce, complaint or unsubscribe reach the brand's reputation.
+ */
+export type ProviderAnswer = { ok: true; providerId?: string | null } | { ok: false; error: string };
 
 /** Why a person resolved for a campaign was not sent this run. */
 export type UnfinishedSkipReason =
@@ -118,7 +122,12 @@ export type UnfinishedSkipReason =
   | "recently_messaged"
   | "not_reachable"
   | "quiet_hours"
-  | "claim_failed";
+  | "claim_failed"
+  // #4962 — the send-time guard: the address bounced / was suppressed, or opted out.
+  | "undeliverable"
+  | "opted_out"
+  // #4962 (D4) — a paced Message reached its event's start (2 h before): not sent.
+  | "event_started";
 
 export type UnfinishedClaim =
   | { ledgerId: string; messageId: string | null }
@@ -130,13 +139,33 @@ export interface GroupTotals {
   byMethod: Record<UnfinishedMethod, number>;
 }
 
+/**
+ * #4962 — one page's email gate (spec §4.3, D3: host "Message all" is paced and holdable).
+ * `blocked`: lower-cased addresses the send-time guard removes. `allowed`: how many of the page's
+ * email addresses may go now (null = no limit). `stop`: the campaign waits (held, paced) and is not
+ * finalized; the client's repeat of the same request continues it.
+ */
+export interface UnfinishedEmailGate {
+  blocked: Map<string, "undeliverable" | "opted_out">;
+  /** Lower-cased addresses that may go now; null = no pacing limit. */
+  allowed: Set<string> | null;
+  stop: null | "held" | "past_event" | "gate_failed";
+  /** When the ones held back may try again (ISO), when the grant named it. */
+  nextAt?: string | null;
+}
+
+/** #4962 — how long a Message waits when its gate could not be read, or its hold is re-checked. */
+export const UNFINISHED_GATE_RETRY_MS = 5 * 60 * 1000;
+export const UNFINISHED_HELD_RECHECK_MS = 60 * 60 * 1000;
+export const UNFINISHED_PACED_FALLBACK_MS = 60 * 60 * 1000;
+
 export interface UnfinishedDeps {
   prepare(actorId: string, body: UnfinishedSendBody): Promise<PreparedGroup>;
   /** One page of recipients in id order after `after`. */
   recipients(campaignId: string, after: string | null, limit: number): Promise<UnfinishedRecipient[]>;
   /** tokenHash is null for push (no Finish booking link). */
   begin(campaignId: string, unfinishedId: string, tokenHash: string | null): Promise<UnfinishedClaim>;
-  finish(ledgerId: string, ok: boolean, reason: string | null): Promise<void>;
+  finish(ledgerId: string, ok: boolean, reason: string | null, providerMessageId?: string | null): Promise<void>;
   finalize(campaignId: string): Promise<string>;
   groupTotals(groupId: string): Promise<GroupTotals>;
   /** A short link (link_kind 'finish') to the Finish booking URL, tied to the message row. */
@@ -164,10 +193,25 @@ export interface UnfinishedDeps {
   }): Promise<ProviderAnswer>;
   /** True when the number's country marketing window is open now (or its zone is unknown). */
   smsWindowOpen(phone: string, now: Date): boolean;
-  sender(brand: { name: string; slug: string | null; contactEmail: string | null }): {
+  sender(brand: { name: string; slug: string | null; contactEmail: string | null }, domain?: string): {
     fromHeader: string;
     replyTo: string;
   };
+  /** #4962 (D12) — the brand's sending domain (campaigns. when absent or sending tiers are off). */
+  senderDomain?(brandId: string, campaignId: string): Promise<string>;
+  /** #4962 — the page's email gate (absent: no gate, today's behaviour). */
+  emailGate?(campaignId: string, brandId: string, emails: string[]): Promise<UnfinishedEmailGate>;
+  /**
+   * #4962 — records that this Message's email waits (the minute cron resumes it at `nextAt`:
+   * mkt_unfinished_email_wait_v1), or with 'done' that nothing waits, plus how many the event
+   * deadline cut (D4). A failure is logged by the implementation, never thrown.
+   */
+  emailWait?(
+    campaignId: string,
+    reason: "paced" | "held" | "retry" | "done",
+    nextAt: string | null,
+    eventStarted: number,
+  ): Promise<void>;
   live: boolean;
   webOrigin: string;
   unsubscribeOrigin: string;
@@ -332,6 +376,20 @@ export interface UnfinishedSendResult {
   dropped: number;
   droppedReasons: Partial<Record<UnfinishedSkipReason, number>>;
   previewSkipped: number;
+  /** #4962 — the email campaign is waiting (held for review, or paced) and was not finalized. */
+  emailWaiting?: "held" | "paced";
+  /**
+   * #4972 — how many people's email waits (queued by pacing, or saved while the brand's emails are
+   * held), so the result can say "Emails queued for 228" instead of "Nobody was messaged". Set
+   * whenever emailWaiting is.
+   */
+  emailWaitingCount?: number;
+  /**
+   * #4962 — this run stopped before every part was tried (time budget, or recipients unreadable).
+   * The client keeps repeating the same request id while this is true, even when the email waits:
+   * only the waiting email is the server's to resume; texts and pushes are not.
+   */
+  moreToSend?: true;
 }
 
 /** SMS quiet hours (pending Seth): the reminders' 22:00-08:00 rule, plus the country's window. */
@@ -379,6 +437,15 @@ export async function runUnfinishedSend(
     result.dropped += 1;
     result.droppedReasons[reason] = (result.droppedReasons[reason] ?? 0) + 1;
   };
+  const wait = (kind: "held" | "paced", people: number): void => {
+    // A hold outranks pacing in the answer (the host is told it is paused).
+    result.emailWaiting = result.emailWaiting === "held" ? "held" : kind;
+    result.emailWaitingCount = (result.emailWaitingCount ?? 0) + people;
+  };
+  const startedAlready = (person: UnfinishedRecipient): boolean => {
+    const start = person.startsAt === null ? NaN : Date.parse(person.startsAt);
+    return Number.isFinite(start) && start <= deps.now();
+  };
   // Push first, then email, then SMS: the order of the best method. Only campaigns still sending
   // (a replay of a finished group sends nothing and reports its totals).
   const campaigns = [...group.campaigns]
@@ -386,9 +453,20 @@ export async function runUnfinishedSend(
     .sort((a, b) => UNFINISHED_METHOD_ORDER.indexOf(a.channel) - UNFINISHED_METHOD_ORDER.indexOf(b.channel));
   campaignLoop: for (const campaign of campaigns) {
     let after: string | null = null;
+    // #4962 — someone in this campaign waited for pacing: it is continued (by the server), not
+    // finalized. The earliest slot any page's grant named is when the cron picks it up again.
+    let pacedSomeone = false;
+    let pacedCount = 0;
+    // #4972 — people whose email would wait but whose event has already started: a later send is
+    // no use to them (their Finish booking link never outlives the start), so they are counted
+    // now as "not sent: the event had started", never reported as going out gradually.
+    let startedCut = 0;
+    let pacedNextAt: string | null = null;
+    const isoIn = (ms: number): string => new Date(deps.now() + ms).toISOString();
     for (;;) {
       if (outOfTime()) {
         result.done = false;
+        result.moreToSend = true;
         break campaignLoop;
       }
       let page: UnfinishedRecipient[];
@@ -398,12 +476,102 @@ export async function runUnfinishedSend(
         // Not finalized: the campaign stays sending and the client's repeat continues it.
         deps.log(`[marketing-send:unfinished] recipients_failed ${campaign.id} ${String(error)}`);
         result.done = false;
+        result.moreToSend = true;
         break campaignLoop;
       }
       if (page.length === 0) break;
+      // #4962 — the email gate, once per page (guard + pacing / hold). Never sends unchecked.
+      let gate: UnfinishedEmailGate | null = null;
+      if (campaign.channel === "email" && deps.emailGate !== undefined) {
+        const emailPeople = page.filter((p) => p.channel === "email" && p.email !== null);
+        if (emailPeople.length > 0) {
+          try {
+            gate = await deps.emailGate(
+              campaign.id,
+              emailPeople[0].brandId,
+              emailPeople.map((p) => (p.email as string).toLowerCase().trim()),
+            );
+          } catch (error) {
+            deps.log(`[marketing-send:unfinished] email_gate_failed ${campaign.id} ${String(error)}`);
+            gate = { blocked: new Map(), allowed: new Set(), stop: "gate_failed" };
+          }
+          if (gate.stop === "past_event") {
+            // D4: a paced Message reached the event deadline; nobody else is sent this. Everyone
+            // it had not reached is counted by name (the host sees it), then the campaign closes.
+            let cut = 0;
+            let rest: UnfinishedRecipient[] = page;
+            let more = true;
+            while (more) {
+              for (const person of rest) {
+                after = person.unfinishedId;
+                if (person.channel === "email" && person.email !== null) {
+                  cut += 1;
+                  drop("event_started");
+                }
+              }
+              more = rest.length >= pageSize && !outOfTime();
+              if (more) {
+                rest = await deps.recipients(campaign.id, after, pageSize).catch(() => []);
+                more = rest.length > 0;
+              }
+            }
+            await deps.emailWait?.(campaign.id, "done", null, cut);
+            break;
+          }
+          if (gate.stop !== null) {
+            // Held, or the gate is unreadable: nothing more from this campaign now; it waits and the
+            // minute cron resumes it (a hold is checked again hourly, an unreadable gate in 5 min).
+            // Every email person still to go is counted (this page and the rest) for the answer.
+            let waiting = 0;
+            let rest: UnfinishedRecipient[] = page;
+            let more = true;
+            while (more) {
+              for (const person of rest) {
+                after = person.unfinishedId;
+                if (person.channel !== "email" || person.email === null) continue;
+                if (startedAlready(person)) {
+                  // #4972 — a saved email would only go after the start: not sent, said now.
+                  startedCut += 1;
+                  drop("event_started");
+                } else {
+                  waiting += 1;
+                }
+              }
+              more = rest.length >= pageSize && !outOfTime();
+              if (more) {
+                rest = await deps.recipients(campaign.id, after, pageSize).catch(() => []);
+                more = rest.length > 0;
+              }
+            }
+            if (waiting === 0 && !pacedSomeone) {
+              // Everyone left was cut by the event start: nothing waits; close it.
+              await deps.emailWait?.(campaign.id, "done", null, startedCut);
+              await deps.finalize(campaign.id);
+              continue campaignLoop;
+            }
+            result.done = false;
+            // Earlier pages' paced people wait with them (this run ends the campaign here).
+            wait(gate.stop === "held" ? "held" : "paced", waiting + pacedCount);
+            await deps.emailWait?.(
+              campaign.id,
+              gate.stop === "held" ? "held" : "retry",
+              gate.stop === "held"
+                ? (gate.nextAt ?? isoIn(UNFINISHED_HELD_RECHECK_MS))
+                : isoIn(UNFINISHED_GATE_RETRY_MS),
+              startedCut,
+            );
+            continue campaignLoop;
+          }
+          if (gate.allowed !== null && typeof gate.nextAt === "string" &&
+            (pacedNextAt === null || gate.nextAt < pacedNextAt)) {
+            pacedNextAt = gate.nextAt;
+          }
+        }
+      }
       for (const person of page) {
         if (outOfTime()) {
           result.done = false;
+          result.moreToSend = true;
           break campaignLoop;
         }
         after = person.unfinishedId;
@@ -411,6 +579,26 @@ export async function runUnfinishedSend(
         if (campaign.channel === "sms" && smsHeldForQuietHours(person, new Date(deps.now()), deps.smsWindowOpen)) {
           drop("quiet_hours");
           continue;
+        }
+        if (gate !== null && person.channel === "email" && person.email !== null) {
+          const blocked = gate.blocked.get(person.email.toLowerCase().trim());
+          if (blocked !== undefined) {
+            drop(blocked);
+            continue;
+          }
+          if (gate.allowed !== null && !gate.allowed.has(person.email.toLowerCase().trim())) {
+            if (startedAlready(person)) {
+              // #4972 — the event has started: waiting would never reach them. Said at once.
+              startedCut += 1;
+              drop("event_started");
+              continue;
+            }
+            // Queue, never refuse: this person waits for a later run (same request id); not in the
+            // ledger, so the repeat picks them up.
+            pacedSomeone = true;
+            pacedCount += 1;
+            continue;
+          }
         }
         const token = campaign.channel === "push" ? null : deps.randomToken();
         const finishUrl = token === null
@@ -452,7 +640,12 @@ export async function runUnfinishedSend(
               brandName,
               unsubscribeUrl,
             });
-            const sender = deps.sender({ name: brandName, slug: person.brandSlug, contactEmail: person.brandContactEmail });
+            const sender = deps.senderDomain === undefined
+              ? deps.sender({ name: brandName, slug: person.brandSlug, contactEmail: person.brandContactEmail })
+              : deps.sender(
+                { name: brandName, slug: person.brandSlug, contactEmail: person.brandContactEmail },
+                await deps.senderDomain(person.brandId, campaign.id),
+              );
             answer = await deps.sendEmail({
               to: person.email,
               from: sender.fromHeader,
@@ -489,10 +682,23 @@ export async function runUnfinishedSend(
           deps.log(`[marketing-send:unfinished] provider_threw ${String(error)}`);
           answer = { ok: false, error: "provider_failed" };
         }
-        await deps.finish(claim.ledgerId, answer.ok, answer.ok ? null : answer.error);
+        await deps.finish(
+          claim.ledgerId,
+          answer.ok,
+          answer.ok ? null : answer.error,
+          answer.ok ? answer.providerId ?? null : null,
+        );
       }
       if (page.length < pageSize) break;
     }
+    if (pacedSomeone) {
+      result.done = false;
+      wait("paced", pacedCount);
+      await deps.emailWait?.(campaign.id, "paced", pacedNextAt ?? isoIn(UNFINISHED_PACED_FALLBACK_MS), startedCut);
+      continue;
+    }
+    // #4972 — the ones the event start cut are recorded on the campaign (its report shows them).
+    if (startedCut > 0) await deps.emailWait?.(campaign.id, "done", null, startedCut);
     // Everyone this campaign can reach was tried: close it.
     await deps.finalize(campaign.id);
   }

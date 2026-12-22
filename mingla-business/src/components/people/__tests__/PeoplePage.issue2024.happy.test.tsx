@@ -54,6 +54,11 @@ let groupState: {
   refetch: ReturnType<typeof jest.fn>;
 };
 
+// [TEST-MOD #4962] People also reads the email-list counts and per-person labels; none here.
+jest.mock("../../../hooks/marketing/useEmailDeliverability", () => ({
+  useBrandEmailListHealth: () => ({ data: undefined, hasResolved: true }),
+  useBrandPeopleEmailStatus: () => ({ data: undefined }),
+}));
 jest.mock("expo-router", () => ({ useRouter: () => router }));
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => auth }));
 jest.mock("../../../hooks/useCurrentBrand", () => ({ useCurrentBrand: () => brand }));

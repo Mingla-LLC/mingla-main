@@ -79,3 +79,37 @@ export function previewGreetingFirstName(input: {
   const first = (input.firstAudienceName ?? bookName ?? "").trim().split(/\s+/)[0] ?? "";
   return first.length > 0 ? first : PREVIEW_FIRST_NAME_LABEL;
 }
+
+/**
+ * #4972 (A) — the email people a send reaches, for the gradual-send estimate. The sealed quote (or
+ * the lead method's reach) wins once there is one; before it, the server's email reach for the
+ * pick, so a Followers, Friends of followers or Book Blast gets its "Big send" caption up front.
+ * Null when email is not ticked or nothing is known yet (then nothing is estimated).
+ */
+export function composerEmailRecipients(input: {
+  emailTicked: boolean;
+  leadIsEmail: boolean;
+  displayedReachable: number | null;
+  laneReachableEmail: number | null;
+  pickedEmailReachable: number | null;
+}): number | null {
+  if (!input.emailTicked) return null;
+  const known = input.leadIsEmail ? input.displayedReachable : input.laneReachableEmail;
+  return known ?? input.pickedEmailReachable;
+}
+
+/**
+ * #4972 (A) — the email estimate for a circle pick, from the fast counts the screen already shows:
+ * Followers → People's "get your Blasts" (biz_brand_followers_reach_v1); Friends of followers →
+ * the picker's ring count. Never the per-person combined reach. Null for any other pick.
+ */
+export function circleEmailEstimate(input: {
+  sealedAudienceKind: string | null;
+  followersReachable: number | null;
+  extendedCount: number | null;
+}): number | null {
+  if (input.sealedAudienceKind === "brand_followers") return input.followersReachable;
+  if (input.sealedAudienceKind === "brand_circle_extended") return input.extendedCount;
+  return null;
+}
+

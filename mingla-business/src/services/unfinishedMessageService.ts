@@ -128,7 +128,11 @@ export type UnfinishedDropReason =
   | "recently_messaged"
   | "not_reachable"
   | "quiet_hours"
-  | "claim_failed";
+  | "claim_failed"
+  // #4962 — the send-time list check (bounced / opted out) and the event deadline (D4).
+  | "undeliverable"
+  | "opted_out"
+  | "event_started";
 
 export interface UnfinishedMessageResult {
   /** The whole send so far (every run): people reached, sends that failed, by method. */
@@ -142,6 +146,18 @@ export interface UnfinishedMessageResult {
   replay: boolean;
   /** False only when the send stopped part way (see sendUnfinishedMessage). */
   done: boolean;
+  /**
+   * #4962 — the email part waits (paced to protect inbox placement, or held while Mingla reviews
+   * the brand). Mingla's server sends the rest on its own; the host does nothing more.
+   */
+  emailWaiting?: "paced" | "held";
+  /** #4972 — how many people's email waits (queued, or saved while paused). Set with emailWaiting. */
+  emailWaitingCount?: number;
+  /**
+   * #4962 — the run stopped before trying every part (time ran out): repeat the same request id
+   * even when the email waits, so the texts and pushes still go out. Never set on the final result.
+   */
+  moreToSend?: true;
 }
 
 /** Every way the send can be refused; each one has its own words in the composer. */
@@ -184,6 +200,9 @@ const DROP_REASONS: readonly UnfinishedDropReason[] = [
   "not_reachable",
   "quiet_hours",
   "claim_failed",
+  "undeliverable",
+  "opted_out",
+  "event_started",
 ];
 
 export const parseUnfinishedMessageResult = (data: unknown): UnfinishedMessageResult => {
@@ -207,6 +226,10 @@ export const parseUnfinishedMessageResult = (data: unknown): UnfinishedMessageRe
     replay: d.replay === true,
     // Older servers answer without `done`: treat that as finished.
     done: d.done !== false,
+    ...(d.emailWaiting === "paced" || d.emailWaiting === "held"
+      ? { emailWaiting: d.emailWaiting, emailWaitingCount: count(d.emailWaitingCount) }
+      : {}),
+    ...(d.moreToSend === true ? { moreToSend: true as const } : {}),
   };
 };
 
@@ -254,8 +277,14 @@ export const sendUnfinishedMessage = async (
   let previewSkipped = 0;
   let first: UnfinishedMessageResult | null = null;
   let last: UnfinishedMessageResult | null = null;
+  // moreToSend steers the loop only; it never reaches the composer.
+  const withoutMore = (r: UnfinishedMessageResult): UnfinishedMessageResult => {
+    const copy = { ...r };
+    delete copy.moreToSend;
+    return copy;
+  };
   const merged = (base: UnfinishedMessageResult, done: boolean): UnfinishedMessageResult => ({
-    ...base,
+    ...withoutMore(base),
     replay: first?.replay ?? base.replay,
     droppedReasons: { ...droppedReasons },
     dropped: Object.values(droppedReasons).reduce((sum, n) => sum + (n ?? 0), 0),
@@ -279,6 +308,13 @@ export const sendUnfinishedMessage = async (
     }
     last = result;
     if (result.done) return merged(result, true);
+    // #4962 — the email waits for pacing or a hold: the server resumes it (never an error). Stop
+    // repeating only when nothing else is left for this run to send: if time ran out on the texts
+    // or pushes (moreToSend), repeat the same request id so they still go out (the ledger means
+    // nobody is messaged twice).
+    if (result.emailWaiting !== undefined && result.moreToSend !== true) {
+      return { ...merged(result, true), emailWaiting: result.emailWaiting };
+    }
   }
   throw new UnfinishedMessageError(
     "UNFINISHED_MESSAGE_INCOMPLETE",

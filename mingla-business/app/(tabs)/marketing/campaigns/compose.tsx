@@ -120,6 +120,14 @@ import {
 } from "../../../../src/components/marketing/ComposerCommitBar";
 import { ComposerCanvas } from "../../../../src/components/marketing/ComposerV2/ComposerCanvas";
 import { EmailPreviewPane } from "../../../../src/components/marketing/EmailPreviewPane";
+// #4962 — a big send says how it will go out; a paused brand's send waits.
+import { LazyBrandEmailHealthBanner as BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/LazyDeliverability";
+import {
+  useBrandEmailHealth,
+  useBrandSendingAddress,
+  useEmailPacingEstimate,
+} from "../../../../src/hooks/marketing/useEmailDeliverability";
+import { HOLD_WAITS_CAPTION, pacedFooterCaption, pacedReviewBlock, pacedSentNote } from "../../../../src/features/marketing/deliverabilityComposerCopy";
 // ORCH-1281 — phone-text-bubble preview, branched in for channel === 'sms'.
 import { SmsPreviewPane } from "../../../../src/components/marketing/SmsPreviewPane";
 import { SchedulePickerSheet } from "../../../../src/components/marketing/ComposerV2/SchedulePickerSheet";
@@ -165,7 +173,8 @@ import {
   getMarketingAudienceKind,
   getOrCreateMarketingCircleAudience,
 } from "../../../../src/services/marketing/marketingCircleAudienceService";
-import { getTemplate } from "../../../../src/services/marketing/marketingTemplateService";
+// #4972 — loaded when a template is picked, so the template service stays out of the boot bundle.
+const loadTemplates = () => import("../../../../src/services/marketing/marketingTemplateService");
 import { listEventAudiences } from "../../../../src/services/marketing/marketingAudienceService";
 import {
   INVITEES_ONLY_BANNER,
@@ -231,6 +240,8 @@ import {
 } from "../../../../src/features/marketing/blastSendModel";
 import {
   composerAudienceFigures,
+  circleEmailEstimate,
+  composerEmailRecipients,
   previewGreetingFirstName,
   resolveParamForPickedKeys,
 } from "../../../../src/features/marketing/composerAudience";
@@ -304,6 +315,7 @@ import {
   useConfirmBookBlast,
 } from "../../../../src/hooks/marketing/useBookBlastPreview";
 import { useBrandPeople } from "../../../../src/hooks/marketing/useBrandPeople";
+import { useBrandFollowersReach } from "../../../../src/hooks/marketing/useBrandFollowersReach";
 import { useAuth } from "../../../../src/context/AuthContext";
 import { useResponsiveLayout } from "../../../../src/hooks/useResponsiveLayout";
 import { useShareNetworkState } from "../../../../src/components/ui/useShareNetworkState";
@@ -474,6 +486,8 @@ function BlastComposeScreen(): React.ReactElement {
   const brandName = currentBrand?.displayName ?? null;
   const brandSlug = currentBrand?.slug ?? null;
   const brandAddress = currentBrand?.address ?? null;
+  // #4962 — the From address the preview shows (the server's, tier-aware).
+  const sendingAddress = useBrandSendingAddress(brandId);
   const importFlag = useFeatureFlag("contact_import_v1"),
     bookFlag = useFeatureFlag("brand_book_blast_v1"),
     manualGroupFlag = useFeatureFlag("manual_contact_groups_v1"),
@@ -796,6 +810,13 @@ function BlastComposeScreen(): React.ReactElement {
   // #4656 — what happened to each method, for the sent sheet's rows.
   const [sentChannelResults, setSentChannelResults] = useState<readonly SentChannelResult[]>([]);
   const [isSendNowConfirmation, setIsSendNowConfirmation] = useState(false);
+  // #4972 — a send-now email the server paces: the Sent sheet says it goes out
+  // gradually and when it finishes. Taken from the estimate the host confirmed
+  // against (pacedSentNoteRef), never re-read after the send has used the room.
+  const [sentPacedNote, setSentPacedNote] = useState<string | null>(null);
+  // #4972 — the send was saved while the brand's email is paused (it waits for the pause to lift).
+  const [sentHeld, setSentHeld] = useState(false);
+  const pacedSentNoteRef = useRef<string | null>(null);
   const [bookDeferredConfirmationCount, setBookDeferredConfirmationCount] =
     useState(0);
   const [bookSkippedConfirmationCount, setBookSkippedConfirmationCount] =
@@ -1031,7 +1052,7 @@ function BlastComposeScreen(): React.ReactElement {
     let cancelled = false;
     (async () => {
       try {
-        const tmpl = await getTemplate(templateId);
+        const tmpl = await (await loadTemplates()).getTemplate(templateId);
         if (cancelled || tmpl === null) return;
         setSubject(tmpl.subject_template ?? "");
         setBody(tmpl.body_template);
@@ -1402,7 +1423,9 @@ function BlastComposeScreen(): React.ReactElement {
     onSuccess: () => {
       sanctionedExitRef.current = true;
       setShowReview(false);
+      setSentHeld(false);
       setIsSendNowConfirmation(sendMode === "now");
+      setSentPacedNote(sendMode === "now" && channel === "email" ? pacedSentNoteRef.current : null);
       setBookDeferredConfirmationCount(0);
       setBookSkippedConfirmationCount(0);
       setBookUnpricedConfirmationCount(0);
@@ -1460,7 +1483,14 @@ function BlastComposeScreen(): React.ReactElement {
           ];
           setErrorBanner(notes.join(" "));
           if (sent.some((row) => row.ok)) {
-            setIsSendNowConfirmation(scheduledFor === null);
+            const allHeld = sent.filter((row) => row.ok).every((row) => row.held === true);
+            setSentHeld(allHeld);
+            setIsSendNowConfirmation(scheduledFor === null && !allHeld);
+            setSentPacedNote(
+              scheduledFor === null && sent.some((row) => row.ok && row.channel === "email")
+                ? pacedSentNoteRef.current
+                : null,
+            );
             setBookDeferredConfirmationCount(0);
             setBookSkippedConfirmationCount(0);
             setBookDeliveredConfirmationCount(sent.reduce((sum, row) => sum + row.delivered, 0));
@@ -1529,7 +1559,16 @@ function BlastComposeScreen(): React.ReactElement {
               );
               return;
             }
-            setIsSendNowConfirmation(result.mode !== "scheduled");
+            // #4972 — saved while the brand's email is paused: it waits like a scheduled send
+            // and the sheet says it goes out once the pause is lifted.
+            setSentHeld(result.mode === "held");
+            setIsSendNowConfirmation(result.mode !== "scheduled" && result.mode !== "held");
+            setSentPacedNote(
+              result.mode !== "scheduled" && result.mode !== "held" &&
+                (channel === "email" || siblingSent.some((row) => row.ok && row.channel === "email"))
+                ? pacedSentNoteRef.current
+                : null,
+            );
             setBookDeferredConfirmationCount(result.deferred);
             setBookSkippedConfirmationCount(result.skippedAfterConfirm);
             setBookDeliveredConfirmationCount(result.delivered);
@@ -1542,6 +1581,7 @@ function BlastComposeScreen(): React.ReactElement {
                 deferred: result.deferred,
                 failed: result.failed,
                 scheduled: result.mode === "scheduled",
+                held: result.mode === "held",
               },
               ...sentRowsFromSiblings(siblingSent),
             ]);
@@ -2227,6 +2267,19 @@ function BlastComposeScreen(): React.ReactElement {
   const smsReachable = pickedSmsReach?.state === "ready"
     ? pickedSmsReach.count
     : (reach?.reachable_sms ?? null);
+  // #4972 (A) — the email people a Followers or Friends of followers pick reaches, for the
+  // gradual-send estimate before the review's quote exists. Only the fast circle counts the screen
+  // already shows (People's "get your Blasts", the picker's ring count): never the per-person
+  // combined reach, which runs a send verdict per recipient and times out on a large brand.
+  // The Book and saved groups wait for the review's quote (their only cheap count is the quote).
+  const followersPicked = sealedAudienceKind === "brand_followers";
+  const followersReach = useBrandFollowersReach(brandId, followersPicked && sendChannels.has("email"));
+  const [extendedPickCount, setExtendedPickCount] = useState<number | null>(null);
+  const pickedEmailReachable = circleEmailEstimate({
+    sealedAudienceKind,
+    followersReachable: followersReach.data?.reachable ?? null,
+    extendedCount: extendedPickCount,
+  });
   const smsReachCaption = smsReachable !== null
     ? undefined
     : pickedKeys.length === 0
@@ -2296,6 +2349,31 @@ function BlastComposeScreen(): React.ReactElement {
   });
   const displayedReachable = audienceFigures.reachable;
   const displayedAudienceTotal = audienceFigures.total;
+  // #4962 — the email people this send reaches decides whether it will go out
+  // gradually. A small send (or pacing off) returns nothing and looks as before.
+  // #4972 (A) — the sealed quote wins once the review has one; before it, the server's email reach
+  // for the pick (pickedEmailReachable) so a Followers or Book Blast says "Big send" up front too.
+  const emailRecipients = composerEmailRecipients({
+    emailTicked: sendChannels.has("email"),
+    leadIsEmail: channel === "email",
+    displayedReachable,
+    laneReachableEmail: reach?.reachable_email ?? null,
+    pickedEmailReachable,
+  });
+  const pacingEstimate = useEmailPacingEstimate(brandId, emailRecipients, sendChannels.has("email"));
+  // #4972 — coming back to the composer (from a picker, another tab) re-reads the
+  // estimate, so a changed allowance or today's used room never shows a stale finish.
+  const refetchPacingEstimate = pacingEstimate.refetch;
+  useEffect(
+    () => navigation.addListener("focus" as never, () => refetchPacingEstimate()),
+    [navigation, refetchPacingEstimate],
+  );
+  const composerEmailHealth = useBrandEmailHealth(sendChannels.has("email") ? brandId : null);
+  const composerHeld = composerEmailHealth.data?.state === "held";
+  const composerNowMs = Date.now();
+  const pacedBlock = composerHeld ? null : pacedReviewBlock(pacingEstimate.data, composerNowMs);
+  // #4972 — what the Sent sheet says for this send if it goes now (null: not paced).
+  pacedSentNoteRef.current = composerHeld ? null : pacedSentNote(pacingEstimate.data, composerNowMs);
   // #4962 D5 — "48 people · 41 by email · 6 by text": the total and each
   // ticked method's reach, in the method's words.
   // While the server combines a wider pick the line says "Counting…"; a failed
@@ -2333,6 +2411,8 @@ function BlastComposeScreen(): React.ReactElement {
           ? option.kind
           : null;
       setSealedAudienceKind(nextSealedKind);
+      // #4972 (A) — the picker's own ring count, kept for the gradual-send estimate after it closes.
+      setExtendedPickCount(option.kind === "brand_circle_extended" ? circlePickerState.extended.count : null);
       setIsBookAudience(option.kind === "all_brand_people" || option.kind === "manual_group");
       if (option.kind === "brand_followers" || option.kind === "brand_circle_extended") {
         setIsBookAudience(true);
@@ -2374,7 +2454,7 @@ function BlastComposeScreen(): React.ReactElement {
         );
       }
     },
-    [accountId, brandId],
+    [accountId, brandId, circlePickerState.extended.count],
   );
 
   // #4962 — import contacts from the "Who gets this?" sheet. Phones run the
@@ -2513,6 +2593,9 @@ function BlastComposeScreen(): React.ReactElement {
           minute: "2-digit",
         })
       : null;
+  const pacedCaptionText = composerHeld
+    ? HOLD_WAITS_CAPTION
+    : pacedFooterCaption(pacingEstimate.data, composerNowMs, sendMode === "schedule" ? scheduledChipLabel : null);
   const scheduledLongLabel =
     sendMode === "schedule" && scheduledForIso.length > 0
       ? new Date(scheduledForIso).toLocaleString(undefined, {
@@ -2662,6 +2745,7 @@ function BlastComposeScreen(): React.ReactElement {
         variables={previewVariables}
         brandName={brandName}
         brandSlug={brandSlug}
+        fromAddress={sendingAddress.data?.fromAddress ?? null}
         brandHeaderImageUrl={
           currentBrand?.coverMediaType !== "video"
             ? (currentBrand?.coverMediaUrl ?? null)
@@ -2817,6 +2901,14 @@ function BlastComposeScreen(): React.ReactElement {
                     // No per-tab counts: before the quote they are uneven (push
                     // unknown) and can overstate SMS. Ready to send has the real ones.
                   />
+                ) : null}
+
+                {/* #4972 — the pause banner sits in normal flow above the editor and pushes it
+                    down; inside the Send bar it grew upward over the formatting toolbar. */}
+                {composerHeld ? (
+                  <View style={styles.heldBannerSlot} testID="composer-held-banner-slot">
+                    <BrandEmailHealthBanner brandId={brandId} brandName={brandName} compact />
+                  </View>
                 ) : null}
 
                 {sendChannels.has("email") ? (
@@ -3007,6 +3099,7 @@ function BlastComposeScreen(): React.ReactElement {
                 commitDisabled={coreFooterDisabled}
                 blockedReason={blockedReason}
                 submitting={scheduleMutation.isPending}
+                infoCaption={pacedCaptionText}
               />
                 </>
               ) : null}
@@ -3068,6 +3161,7 @@ function BlastComposeScreen(): React.ReactElement {
               ? "Friends of your followers"
               : undefined}
           recipientCount={displayedReachable}
+          pacedBlock={pacedBlock}
           audienceGroups={groupFigures?.audienceSources.map((source) => ({
             key: source.key,
             name: source.name,
@@ -3287,6 +3381,8 @@ function BlastComposeScreen(): React.ReactElement {
           deliveredRecipientCount={bookDeliveredConfirmationCount}
           failedRecipientCount={bookFailedConfirmationCount}
           unpricedRecipientCount={bookUnpricedConfirmationCount}
+          pacedNote={sentPacedNote}
+          held={sentHeld}
           channelResults={sentChannelResults}
           onDismiss={() => {
             setShowSentConfirmation(false);
@@ -3314,6 +3410,7 @@ function sentRowsFromSiblings(sent: readonly SiblingSendResult[]): SentChannelRe
       deferred: row.deferred ?? 0,
       failed: row.failed,
       scheduled: row.scheduled === true,
+      held: row.held === true,
     }));
 }
 
@@ -3378,6 +3475,8 @@ const styles = StyleSheet.create({
   methodCardsUnderEditor: { flex: 0, flexBasis: "50%", flexShrink: 1 },
   methodCardsInFlow: { flexShrink: 0 },
   editorSlot: { flex: 1, minHeight: 0 },
+  // #4972 — in flow, never shrunk: the editor below gives way, nothing overlaps.
+  heldBannerSlot: { flexShrink: 0, marginBottom: space[2] },
   // #4656 — the email editor while another method's tab is on screen.
   // #4656 — NOT display:none. Under the new architecture a display:none view
   // has its native views torn down, so the email WebView was rebuilt empty and

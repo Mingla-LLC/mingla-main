@@ -19,7 +19,7 @@ import {
   View,
 } from "react-native";
 import { showAlert } from "../../../../src/components/ui/showAlert";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import { CampaignCard } from "../../../../src/components/marketing/CampaignCard";
 import {
@@ -30,6 +30,18 @@ import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { color, radius, space } from "../../../../src/constants/designSystem";
 import { useCurrentBrand } from "../../../../src/hooks/useCurrentBrand";
 import { useCampaigns } from "../../../../src/hooks/marketing/useCampaigns";
+import { useBrandEmailHealth } from "../../../../src/hooks/marketing/useEmailDeliverability";
+import type { CampaignSendProgress } from "../../../../src/services/marketing/emailDeliverabilityService";
+
+// #4972 — loaded on the Stop tap, so the service stays out of the boot bundle.
+const loadDeliverabilityService = () => import("../../../../src/services/marketing/emailDeliverabilityService");
+import {
+  STOP_CONFIRM,
+  STOP_KEEP,
+  STOP_TITLE,
+  stopDialogBody,
+} from "../../../../src/features/marketing/deliverabilityLabels";
+import { LazyBrandEmailHealthBanner as BrandEmailHealthBanner } from "../../../../src/components/marketing/deliverability/LazyDeliverability";
 import { useResponsiveLayout } from "../../../../src/hooks/useResponsiveLayout";
 import { cancelScheduled } from "../../../../src/services/marketing/marketingCampaignService";
 import { deleteCampaign } from "../../../../src/services/marketing/campaignDeleteService";
@@ -58,6 +70,18 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
   // #4273 — every status is fetched; the filter applies after grouping, so a
   // blast with a sent email and a failed SMS shows under Sent and Failed.
   const campaignsQuery = useCampaigns({ brand_id: brandId });
+  // #4972 (E) — coming back to Campaigns re-reads the list (a send claimed meanwhile shows as
+  // Sending); while anything is scheduled or sending, the hook also re-reads every 20 s.
+  const refetchCampaigns = campaignsQuery.refetch;
+  useFocusEffect(
+    useCallback(() => {
+      void refetchCampaigns();
+    }, [refetchCampaigns]),
+  );
+  // #4962 — a calm warning or the pause banner above the list; a paused brand's
+  // due email campaigns read "Paused · sends when the review is done".
+  const emailHealth = useBrandEmailHealth(brandId);
+  const brandHeld = emailHealth.data?.state === "held";
 
   const handleResume = useCallback((id: string) => {
     router.push(`/marketing/campaigns/compose?draft=${id}` as never);
@@ -87,6 +111,47 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
     () => filterCampaignGroups(groupCampaignRows(campaignsQuery.data ?? []), statusFilter),
     [campaignsQuery.data, statusFilter],
   );
+
+  // #4962 — Cancel on a send going out gradually (or paused) asks first:
+  // "Stop sending?" with the real counts, focus on "Keep sending".
+  const [pendingStop, setPendingStop] = useState<{ id: string; progress: CampaignSendProgress | null } | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState<string | null>(null);
+
+  const handleStop = useCallback(async (id: string) => {
+    setStopError(null);
+    let progress: CampaignSendProgress | null = null;
+    try {
+      // Fresh counts for the dialog's words (the row's own read may be a minute old).
+      progress = await (await loadDeliverabilityService()).getCampaignSendProgress(id);
+    } catch {
+      // The counts are only words in the dialog; it still opens with the plain sentence.
+      progress = null;
+    }
+    setPendingStop({ id, progress });
+  }, []);
+
+  const closeStop = useCallback(() => {
+    if (stopping) return;
+    setPendingStop(null);
+    setStopError(null);
+  }, [stopping]);
+
+  const confirmStop = useCallback(async () => {
+    if (pendingStop === null) return;
+    setStopping(true);
+    setStopError(null);
+    try {
+      await (await loadDeliverabilityService()).stopCampaignSending(pendingStop.id);
+      setPendingStop(null);
+      // The row turns into "Stopped" from the list itself (stopped_at); its counts follow.
+      await campaignsQuery.refetch();
+    } catch (err) {
+      setStopError(describeUserFacingError(err, { screen: "marketing_campaigns_stop", fallback: "Couldn't stop it. Try again in a moment." }));
+    } finally {
+      setStopping(false);
+    }
+  }, [campaignsQuery, pendingStop]);
 
   // #4273 — Delete asks first: it names the campaign and says it can't be undone.
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; name: string; cancelled: boolean } | null>(null);
@@ -158,6 +223,7 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          <BrandEmailHealthBanner brandId={brandId} brandName={currentBrand?.displayName ?? null} />
           <CampaignFilterPills active={filter} onChange={setFilter} />
           {/* #4420 kit (marketing-campaigns__list): one list card with a
               row per blast and hairlines between, on phone and desktop. */}
@@ -172,6 +238,8 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
                 onCancel={handleCancel}
                 onDelete={handleDelete}
                 onOpenReport={handleOpenReport}
+                brandHeld={brandHeld}
+                onStop={handleStop}
               />
             ))}
           </View>
@@ -197,6 +265,25 @@ export default function MarketingCampaignsRoute(): React.ReactElement {
         testID="delete-campaign-confirm"
         confirmTestID="delete-campaign-confirm-button"
         cancelTestID="delete-campaign-cancel-button"
+        destructive
+      />
+      <ConfirmDialog
+        visible={pendingStop !== null}
+        onClose={closeStop}
+        onConfirm={confirmStop}
+        title={STOP_TITLE}
+        description={stopDialogBody(pendingStop?.progress)}
+        variant="simple"
+        confirmLabel={STOP_CONFIRM}
+        cancelLabel={STOP_KEEP}
+        initialFocus="cancel"
+        confirmLoading={stopping}
+        confirmDisabled={stopping}
+        closeDisabled={stopping}
+        errorMessage={stopError}
+        testID="stop-sending-confirm"
+        confirmTestID="stop-sending-confirm-button"
+        cancelTestID="stop-sending-keep-button"
         destructive
       />
     </View>

@@ -95,6 +95,11 @@ export interface EmailPreviewPaneProps {
   scrollable?: boolean;
   /** #4273 — the From line exactly as sent (the snapshot's display name). */
   fromLabel?: string | null;
+  /**
+   * #4962 — the address the brand's next email goes from, as the server picks
+   * it (biz_brand_sending_address_v1). Null or absent: the name alone.
+   */
+  fromAddress?: string | null;
 }
 
 export const EmailPreviewPane: React.FC<EmailPreviewPaneProps> = ({
@@ -107,6 +112,7 @@ export const EmailPreviewPane: React.FC<EmailPreviewPaneProps> = ({
   brandSlug = null,
   scrollable = true,
   fromLabel = null,
+  fromAddress = null,
 }) => {
   const blocks = previewBlocks(bodyHtml, variables);
   const useBrandBanner = brandHeaderImageUrl !== null &&
@@ -120,9 +126,12 @@ export const EmailPreviewPane: React.FC<EmailPreviewPaneProps> = ({
       ? brandFollowPublicUrl(brandSlug)
       : null;
 
-  // #4273 extra (c) — the From line the guest's inbox shows is the brand name
-  // alone (marketing-send: `${brandName} <slug@campaigns.usemingla.com>`).
+  // #4273 extra (c) — the From line the guest's inbox shows is the brand name.
+  // #4962: the address behind it (campaigns. or updates.) is the server's
+  // answer for this brand's next email, shown quietly under the name; never a
+  // domain typed here. The report's "Sent from" line shows the one used.
   const fromLine = fromLabel ?? brandName ?? "Your brand";
+  const address = typeof fromAddress === "string" && fromAddress.trim().length > 0 ? fromAddress.trim() : null;
   const content = (
     <>
       {/* Email client header strip — "From / Subject" feel */}
@@ -131,6 +140,11 @@ export const EmailPreviewPane: React.FC<EmailPreviewPaneProps> = ({
         <Text style={styles.emailHeaderValue} numberOfLines={1}>
           {fromLine}
         </Text>
+        {address !== null ? (
+          <Text style={styles.emailHeaderAddress} numberOfLines={1} testID="email-preview-from-address">
+            {`<${address}>`}
+          </Text>
+        ) : null}
         <View style={styles.emailHeaderDivider} />
         <Text style={styles.emailHeaderLabel}>SUBJECT</Text>
         <Text style={styles.emailHeaderSubject} numberOfLines={2}>
@@ -348,6 +362,10 @@ const styles = StyleSheet.create({
     ...type.small,
     color: INK,
     fontWeight: "600",
+  },
+  emailHeaderAddress: {
+    ...type.small,
+    color: MUTED,
   },
   emailHeaderSubject: {
     ...type.body,

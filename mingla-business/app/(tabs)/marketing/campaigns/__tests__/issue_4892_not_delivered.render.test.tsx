@@ -40,6 +40,10 @@ jest.mock("../../../../../src/hooks/useResponsiveLayout", () => ({
   useResponsiveLayout: () => ({ isWideDesktop: false, isWeb: false, width: 390 }),
 }));
 let mockGroupState: Record<string, unknown> = {};
+// [TEST-MOD #4962] the report also reads how far a gradually sent email has got; these sends are not paced.
+jest.mock("../../../../../src/hooks/marketing/useEmailDeliverability", () => ({
+  useCampaignSendProgress: () => ({ data: null, hasResolved: true }),
+}));
 jest.mock("../../../../../src/hooks/marketing/useCampaignGroupView", () => ({
   useCampaignGroupView: () => mockGroupState,
 }));

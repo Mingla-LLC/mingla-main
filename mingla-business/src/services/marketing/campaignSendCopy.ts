@@ -1,6 +1,12 @@
 // #3682 wave 3 — the words for a send-now where some recipients were not
 // reached. Pure (no client imports) so screens and services share it.
 
+import {
+  HOLD_SAVED_BODY,
+  HOLD_SAVED_ROW_STATUS,
+  HOLD_SAVED_TITLE,
+} from "../../features/marketing/deliverabilityLabels";
+
 /**
  * Truthful line for a send where some recipients did not get it. #4892: it
  * never blames "the provider" — Mingla itself holds or refuses most of these
@@ -81,6 +87,8 @@ export interface SentChannelResult {
   failed: number;
   /** The host picked a later time; nothing went out yet. */
   scheduled: boolean;
+  /** #4972 — saved while the brand's email is paused; it sends once the pause is lifted. */
+  held?: boolean;
 }
 
 export type SentChannelTone = "ok" | "held" | "warn";
@@ -92,6 +100,9 @@ export interface SentChannelRow {
 }
 
 export function sentChannelRow(result: SentChannelResult): SentChannelRow {
+  if (result.held === true) {
+    return { status: HOLD_SAVED_ROW_STATUS, tone: "held", detail: `${HOLD_SAVED_TITLE} ${HOLD_SAVED_BODY}` };
+  }
   if (result.scheduled) {
     return { status: "Scheduled", tone: "ok", detail: "Goes out at the time you picked." };
   }
@@ -123,7 +134,8 @@ export function sentChannelRow(result: SentChannelResult): SentChannelRow {
 
 /** #4656 — the sheet's title, from every method's result. */
 export function sentGroupTitle(results: readonly SentChannelResult[]): string {
-  if (results.length > 0 && results.every((row) => row.scheduled)) return "Scheduled.";
+  if (results.length > 0 && results.every((row) => row.held === true)) return HOLD_SAVED_TITLE;
+  if (results.length > 0 && results.every((row) => row.scheduled || row.held === true)) return "Scheduled.";
   if (results.some((row) => row.failed > 0)) return "Partly sent.";
   if (results.some((row) => row.deferred > 0)) return "Sending started.";
   return "On the way.";

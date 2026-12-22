@@ -132,7 +132,8 @@ export function audit(base) {
     failures.push("Business Book review flow incomplete");
   }
   if (
-    !c.includes('setIsSendNowConfirmation(result.mode !== "scheduled")') ||
+    // #4972: a send held by an email pause is saved, not sent, so it is not celebrated either.
+    !c.includes('setIsSendNowConfirmation(result.mode !== "scheduled" && result.mode !== "held")') ||
     !c.includes("deferredRecipientCount={bookDeferredConfirmationCount}") ||
     !c.includes(
       "dismissDisabled={isBookAudience && bookConfirmMutation.isPending}",
@@ -230,7 +231,7 @@ function selfTest() {
       ],
       [
         "compose",
-        'setIsSendNowConfirmation(result.mode !== "scheduled")',
+        'setIsSendNowConfirmation(result.mode !== "scheduled" && result.mode !== "held")',
         "setIsSendNowConfirmation(true)",
         "can celebrate or dismiss an unproven send",
       ],

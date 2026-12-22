@@ -16,6 +16,13 @@ import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
 import { resendEmailsUrl } from "../_shared/adapters/emailAdapter.ts";
 import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../_shared/businessWebOrigin.ts";
 import { type ReminderContext, runRemind } from "./remind.ts";
+import {
+  type DeliverabilityConfig,
+  enqueueDeliverabilityAlert,
+  guardBlocked,
+  hourKey,
+  loadDeliverabilityConfig,
+} from "../marketing-send/deliverability.ts";
 
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -38,6 +45,17 @@ export async function handler(req: Request): Promise<Response> {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const env: Record<string, string | undefined> = { LOCAL_RESEND_API_URL: localResend, SUPABASE_URL: url };
+  // #4962 — the deliverability modes, read once per run (unreadable reads all-off: today).
+  let dlv: DeliverabilityConfig | undefined;
+  const config = async (): Promise<DeliverabilityConfig> => {
+    if (dlv === undefined) {
+      const read = await loadDeliverabilityConfig(supabase);
+      if (read.error !== null) console.error("[unfinished-checkout-remind] deliverability_config_unreadable");
+      dlv = read.config;
+    }
+    return dlv;
+  };
+  const brandDomains = new Map<string, string>();
   return await runRemind(req, {
     isServiceBearer(request) {
       const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
@@ -103,6 +121,56 @@ export async function handler(req: Request): Promise<Response> {
       }
     },
     hasProviderKey: () => resendKey.length > 0,
+    deliverability: {
+      async blocked(brandId, email) {
+        const c = await config();
+        if (c.suppression_mode === "off" || email.length === 0) return null;
+        // Shadow never changes a reminder: a read failure there sends as main (named log). On: it
+        // throws, so the reminder waits 5 minutes (remind.ts) and ops are alerted once an hour.
+        const guard = await guardBlocked(supabase, c.suppression_mode, brandId, [email.toLowerCase().trim()], "checkout_reminder");
+        if (guard.failed) {
+          await enqueueDeliverabilityAlert(
+            supabase,
+            "suppression_check_failed",
+            `suppression_check_failed:checkout_reminder:${hourKey(Date.now())}`,
+            brandId,
+            null,
+          );
+          throw new Error("suppression_check_failed");
+        }
+        const reason = guard.blocked.get(email.toLowerCase().trim()) ?? null;
+        if (c.suppression_mode === "shadow") {
+          if (reason !== null) console.warn(JSON.stringify({ event: "deliverability_guard_shadow", source: "checkout_reminder" }));
+          return null;
+        }
+        return reason;
+      },
+      async domain(brandId) {
+        const c = await config();
+        if (c.sending_tiers_mode !== "on") return "campaigns.usemingla.com";
+        const cached = brandDomains.get(brandId);
+        if (cached !== undefined) return cached;
+        const { data, error } = await supabase.rpc("mkt_brand_sending_identity_v1", { p_brand_id: brandId });
+        // An identity read failure sends from campaigns. (today); never a reason to drop mail.
+        const domain = !error && (data as { domain?: unknown } | null)?.domain === "updates.usemingla.com"
+          ? "updates.usemingla.com"
+          : "campaigns.usemingla.com";
+        if (error) console.error("[unfinished-checkout-remind] sending_identity_unreadable");
+        brandDomains.set(brandId, domain);
+        return domain;
+      },
+      async record(brandId, email, domain) {
+        const c = await config();
+        if (c.pacing_mode === "off") return;
+        const { error } = await supabase.rpc("mkt_pacing_record_v1", {
+          p_source: "checkout_reminder",
+          p_brand_id: brandId,
+          p_emails: [email],
+          p_sending_domain: domain,
+        });
+        if (error) throw new Error("pacing_record_failed");
+      },
+    },
     webOrigin,
     now: () => new Date(),
     randomToken: () => base64Url(crypto.getRandomValues(new Uint8Array(32))),

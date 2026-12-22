@@ -177,6 +177,9 @@ export const NAV_GROUPS = [
       { id: "brand-groups",              label: "Brand groups",       icon: "Hand" },
       // #4452 §7.0: the Website pages editor.
       { id: "website-pages",             label: "Website pages",      icon: "LayoutTemplate" },
+      // #4962: every host's sender health, holds and sending addresses (full admins). After Website
+      // pages: Blog stays beside Email (#4137), Links and Brand groups keep their places (#4318, #4452).
+      { id: "email-health",              label: "Email health",       icon: "ShieldCheck" },
       // #4420: moved unchanged out of Community, with the access its tab had.
       { id: "feature-guide",             label: "Feature guide",      icon: "BookOpen" },
     ],

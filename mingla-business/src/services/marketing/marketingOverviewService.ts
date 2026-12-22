@@ -66,9 +66,14 @@ const ACCEPTED: ReadonlySet<string> = new Set([
 // by marketingOverviewService.test.ts. That rule is not part of this issue and
 // widening it here would be scope creep with its own blast radius.
 
+/** #4962 — a waiting recipient the host stopped (biz_campaign_stop_sending_v1). */
+export const STOPPED_BY_HOST = "stopped_by_host";
+
 export interface FunnelRow {
   id?: string;
   status: MessageStatus;
+  /** #4972: 'stopped_by_host' rows were stopped by the host, not failures. */
+  failure_reason?: string | null;
   delivered_at?: string | null;
   opened_at?: string | null;
   delivery_tracking_eligible_at?: string | null;
@@ -105,7 +110,11 @@ export function rollupFunnel(
       trackedDelivered += 1;
       if (row.opened_at != null) opened += 1;
     }
-    if (row.status === "failed" || row.status === "bounced") failed += 1;
+    // #4972: a recipient the host stopped (Stop sending) was never attempted;
+    // it is not a failure, so it is left out of Failed and its denominator.
+    if (row.status === "bounced" || (row.status === "failed" && row.failure_reason !== STOPPED_BY_HOST)) {
+      failed += 1;
+    }
   }
   return {
     sent,
@@ -121,6 +130,61 @@ export function rollupFunnel(
     deliveryHealthy: health.delivery_healthy,
     openHealthy: health.open_healthy,
   };
+}
+
+/**
+ * #4972 — Failed as a share of the emails Mingla tried to send (accepted + failed), so it can
+ * never pass 100%. `sent` counts accepted rows only, and a failed row is never accepted, so
+ * dividing failed by sent read "Failed 228 · 228%" after a stopped send. Undefined when nothing
+ * was attempted.
+ */
+export function failedPercent(funnel: Pick<MarketingOverviewFunnel, "sent" | "failed">): number | undefined {
+  const attempted = funnel.sent + funnel.failed;
+  return attempted > 0 ? (funnel.failed / attempted) * 100 : undefined;
+}
+
+/**
+ * #4972 (C) — a campaign that sent at least one message counts as sent, whatever its status now
+ * (a paced send parked "scheduled" between slots, one still sending, one stopped part-way). The
+ * same rule as brand_promotion_overview's Campaigns row, so the headline never reads 0 beside
+ * "Sent 100". `activity` is biz_marketing_campaign_send_activity_v1 (campaign id → last sent).
+ */
+export function campaignHasSent(
+  c: { id: string; status: string; sent_at: string | null },
+  activity: ReadonlyMap<string, string>,
+): boolean {
+  return (c.status === "sent" && c.sent_at !== null) || activity.has(c.id);
+}
+
+/**
+ * #4972 (C) — the most recent campaigns: by when they last sent (a paced send that already sent
+ * counts from its last message, not from a campaign sent_at it does not have yet), else created.
+ */
+export function pickRecentCampaigns<T extends { id: string; sent_at: string | null; created_at: string }>(
+  rows: readonly T[],
+  activity: ReadonlyMap<string, string>,
+  limit: number,
+): T[] {
+  const at = (row: T): number => Date.parse(activity.get(row.id) ?? row.sent_at ?? row.created_at) || 0;
+  const seen = new Set<string>();
+  return rows
+    .filter((row) => (seen.has(row.id) ? false : (seen.add(row.id), true)))
+    .sort((a, b) => at(b) - at(a))
+    .slice(0, limit);
+}
+
+async function loadSendActivity(brandId: string, sinceIso: string | null): Promise<Map<string, string>> {
+  const { data, error } = await withTimeout(
+    supabase.rpc("biz_marketing_campaign_send_activity_v1", { p_brand_id: brandId, p_since: sinceIso }),
+    DATA_FETCH_TIMEOUT_MS,
+    "getMarketingOverview:activity",
+  );
+  if (error) throw error;
+  const map = new Map<string, string>();
+  for (const row of (data ?? []) as Array<{ campaign_id: string; last_sent_at: string }>) {
+    map.set(row.campaign_id, row.last_sent_at);
+  }
+  return map;
 }
 
 async function loadWindowCampaigns(
@@ -252,19 +316,22 @@ export async function getMarketingOverview(
     windowStartIso,
   );
 
-  const campaignsSentCount = windowCampaigns.filter(
-    (c) => c.status === "sent" && c.sent_at !== null,
-  ).length;
+  // #4972 (C) — every campaign of the brand that sent at least one message (all time: Recent
+  // may reach past the window; the headline counts only the window's campaigns).
+  const sendActivity = await loadSendActivity(input.brand_id, null);
+  const campaignsSentCount = windowCampaigns.filter((c) => campaignHasSent(c, sendActivity)).length;
   const windowCampaignIds = windowCampaigns.map((c) => c.id);
 
   // Query 2 — recent 3 campaigns (broader: not windowed; the operator wants
-  // to see their most recent activity even if older than 30 days).
+  // to see their most recent activity even if older than 30 days). #4972: a campaign that already
+  // sent but has no campaign sent_at yet (paced, between slots) is a candidate too, by its last send.
+  // #4972: the fields campaignRowStatus reads, so each row says what Campaigns says.
+  const RECENT_COLUMNS =
+    "id, name, status, sent_at, scheduled_for, recipient_count, created_at, stopped_at, event_started_skipped, channel, failure_reason, paced_at, held_at, email_resume_at";
   const { data: recentData, error: recentErr } = await withTimeout(
     supabase
       .from("marketing_campaigns")
-      .select(
-        "id, name, status, sent_at, scheduled_for, recipient_count, created_at",
-      )
+      .select(RECENT_COLUMNS)
       .eq("brand_id", input.brand_id)
       .order("sent_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
@@ -273,8 +340,25 @@ export async function getMarketingOverview(
     "getMarketingOverview:recent",
   );
   if (recentErr) throw recentErr;
-  const recentCampaigns = (recentData ??
-    []) as unknown as MarketingOverviewRecentCampaign[];
+  const activeIds = [...sendActivity.entries()]
+    .sort((a, b) => Date.parse(b[1]) - Date.parse(a[1]))
+    .slice(0, RECENT_CAMPAIGN_LIMIT)
+    .map(([id]) => id);
+  let activeRows: MarketingOverviewRecentCampaign[] = [];
+  if (activeIds.length > 0) {
+    const { data: activeData, error: activeErr } = await withTimeout(
+      supabase.from("marketing_campaigns").select(RECENT_COLUMNS).in("id", activeIds),
+      DATA_FETCH_TIMEOUT_MS,
+      "getMarketingOverview:recentActive",
+    );
+    if (activeErr) throw activeErr;
+    activeRows = (activeData ?? []) as unknown as MarketingOverviewRecentCampaign[];
+  }
+  const recentCampaigns = pickRecentCampaigns(
+    [...((recentData ?? []) as unknown as MarketingOverviewRecentCampaign[]), ...activeRows],
+    sendActivity,
+    RECENT_CAMPAIGN_LIMIT,
+  );
 
   // Short-circuit when there are no windowed campaigns: funnel + clicks are
   // both zero and the 3 follow-up queries would return nothing useful.

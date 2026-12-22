@@ -52,8 +52,21 @@ import {
   handleCardSend,
 } from "./cardSend.ts";
 import { makeGmailApi, type SenderChoices } from "./gmailSend.ts";
+import {
+  enqueueDeliverabilityAlert,
+  guardBlocked,
+  hourKey,
+  loadDeliverabilityConfig,
+} from "../marketing-send/deliverability.ts";
+import {
+  CAMPAIGN_SENDER_DOMAIN,
+  isCampaignSenderDomain,
+  NEWS_SENDER_DOMAIN,
+} from "../_shared/email/brandCampaignSender.ts";
 import { parseDriveCredentialBundle } from "../brand-group-files/drive.ts";
 import {
+  adminCampaignDomain,
+  type AdminCampaignDomain,
   type CampaignSenderOption,
   campaignSenderOptions,
   DEFAULT_SENDER_KEY,
@@ -544,6 +557,8 @@ export function draftDefinition(draft: unknown, liveLists: Map<string, number>):
 export async function loadSenderOptions(
   caller: { rpc: (fn: string) => PromiseLike<{ data: unknown; error: { message?: string } | null }> } | null,
   callerEmail: string | null,
+  /** #4962 (Q3) — news. when news_domain_mode is on (adminSendingDomain), else campaigns. */
+  domain: AdminCampaignDomain = adminCampaignDomain(false),
 ): Promise<CampaignSenderOption[]> {
   let choices: SenderChoices | null = null;
   if (caller) {
@@ -555,7 +570,17 @@ export async function loadSenderOptions(
       console.error("[admin-send-email] sender options: own and shared unavailable", error);
     }
   }
-  return campaignSenderOptions({ callerEmail, choices });
+  return campaignSenderOptions({ callerEmail, choices, domain });
+}
+
+/**
+ * #4962 (Q3) — the domain new Admin campaigns are offered on: news. when news_domain_mode is on,
+ * else campaigns. (today). An unreadable setting reads off (today's domain), logged.
+ */
+export async function adminSendingDomain(supabase: ServiceClient): Promise<AdminCampaignDomain> {
+  const read = await loadDeliverabilityConfig(supabase);
+  if (read.error !== null) console.error("[admin-send-email] deliverability_config_unreadable");
+  return adminCampaignDomain(read.config.news_domain_mode === "on");
 }
 
 /** §9.3 facts about the campaign's creator: their address and the shared addresses still switched on. */
@@ -986,7 +1011,11 @@ export async function createCampaign(
   // #4959 §9: the From is one of the server's options for this caller, or nothing is created.
   const sender = resolveCampaignSender(
     raw.fromKey,
-    senderOptions ?? campaignSenderOptions({ callerEmail: null, choices: null }),
+    senderOptions ?? campaignSenderOptions({
+      callerEmail: null,
+      choices: null,
+      domain: await adminSendingDomain(supabase),
+    }),
   );
   const scheduledFor = typeof raw.scheduledFor === "string" && raw.scheduledFor
     ? new Date(raw.scheduledFor)
@@ -1535,6 +1564,46 @@ export async function processClaimedCampaign(
     }
   }
 
+  // #4962 — the deliverability send-time guard (consent is liveSuppressed above): an address that
+  // hard-bounced, complained or keeps soft-bouncing is not sent (D2, Mingla-wide). A read failure
+  // releases the batch for the next run (never sent unchecked). Off: nothing read (today).
+  const dlv = (await loadDeliverabilityConfig(supabase)).config;
+  let undeliverable = new Set<string>();
+  if (dlv.suppression_mode !== "off" && claimedForGoal.length) {
+    // Shadow never changes a send: a read failure there sends as main (named log). On: the batch is
+    // released for the next run (never sent unchecked) and ops are alerted once an hour.
+    const guard = await guardBlocked(
+      supabase,
+      dlv.suppression_mode,
+      ADMIN_BLAST_BRAND_ID,
+      claimedForGoal.map((d) => String(d.recipient_email ?? "").toLowerCase().trim()).filter(Boolean),
+      "admin_campaign",
+    );
+    if (guard.failed) {
+      console.error("[admin-send-email] suppression check failed; batch released");
+      await enqueueDeliverabilityAlert(
+        supabase,
+        "suppression_check_failed",
+        `suppression_check_failed:admin:${hourKey(Date.now())}`,
+        null,
+        null,
+      );
+      for (const d of claimedForGoal) {
+        await supabase.from("admin_email_recipient_deliveries").update({
+          status: "pending",
+          attempts: Math.max(Number(d.attempts ?? 1) - 1, 0),
+          updated_at: new Date().toISOString(),
+        }).eq("id", d.id);
+      }
+      await supabase.from("admin_email_log").update({ status: "queued", processing_started_at: null }).eq("id", campaign.id);
+      return { ok: false, retry: true, error: "suppression_check_failed" };
+    }
+    const hits = new Set([...guard.blocked.entries()].filter(([, r]) => r === "undeliverable").map(([e]) => e));
+    if (dlv.suppression_mode === "on") undeliverable = hits;
+    else if (hits.size > 0) console.warn(JSON.stringify({ event: "deliverability_guard_shadow", source: "admin_campaign", would_skip: hits.size }));
+  }
+  const acceptedEmails: string[] = [];
+
   // One send at a time, each waiting for its slot (paceSend), so the whole
   // drain stays under the share of Resend's rate limit Admin email may use.
   const claimed = (deliveries ?? []) as Array<Record<string, unknown>>;
@@ -1575,6 +1644,15 @@ export async function processClaimedCampaign(
         }).eq("id", delivery.id);
         continue;
       }
+      if (undeliverable.has(recipientEmail)) {
+        // #4962 — not sent, final, with its reason named (never retried).
+        await supabase.from("admin_email_recipient_deliveries").update({
+          status: "failed",
+          last_error: "undeliverable_suppressed",
+          updated_at: new Date().toISOString(),
+        }).eq("id", delivery.id);
+        continue;
+      }
       const result = await sendViaResend({
         deliveryId: String(delivery.id),
         campaignId: String(campaign.id),
@@ -1587,6 +1665,7 @@ export async function processClaimedCampaign(
         replyTo: campaignReplyTo,
       });
       if (result.ok) {
+        acceptedEmails.push(recipientEmail);
         await supabase.from("admin_email_recipient_deliveries").update({
           status: "accepted",
           provider_message_id: result.id ?? null,
@@ -1627,6 +1706,19 @@ export async function processClaimedCampaign(
   }
   } finally {
     await releaseUnsent();
+  }
+  // #4962 (D3) — Admin campaigns are counted for pacing, never paced: the domain's totals stay honest.
+  if (dlv.pacing_mode !== "off" && acceptedEmails.length > 0) {
+    const fromDomain = String(campaignFrom.address ?? "").split("@")[1]?.toLowerCase() ?? "";
+    const { error: recordError } = await supabase.rpc("mkt_pacing_record_v1", {
+      p_source: "admin_campaign",
+      p_brand_id: null,
+      p_emails: acceptedEmails,
+      p_sending_domain: fromDomain === NEWS_SENDER_DOMAIN || isCampaignSenderDomain(fromDomain)
+        ? fromDomain
+        : CAMPAIGN_SENDER_DOMAIN,
+    });
+    if (recordError) console.error("[admin-send-email] pacing record failed", recordError.message);
   }
 
   const countStatuses = (statuses: string[]) =>
@@ -2452,7 +2544,8 @@ function textDeps(
         user.id,
         raw,
         { actorId: user.id, caller: userSupabase, actorEmail: user.email },
-        await loadSenderOptions(userSupabase, user.email),
+        // #4962 (Q3): the email half of a Both send is offered on the same domain as an email-only send.
+        await loadSenderOptions(userSupabase, user.email, await adminSendingDomain(supabase)),
       );
     },
   };
@@ -2655,7 +2748,7 @@ export async function handler(req: Request) {
       return jsonResponse(await audienceCounts(supabase, body.draft));
     }
     if (action === "from_options") {
-      const options = await loadSenderOptions(userSupabase, user.email ?? null);
+      const options = await loadSenderOptions(userSupabase, user.email ?? null, await adminSendingDomain(supabase));
       return jsonResponse({ options, default: DEFAULT_SENDER_KEY, manage_href: MANAGE_SENDERS_HREF });
     }
 
@@ -2718,9 +2811,13 @@ export async function handler(req: Request) {
           : {}),
       } as RecipientProfile;
       // #4959: the preview goes out from the chosen sender (one of this person's options; else Mingla).
-      let previewSender: SenderIdentity = ADMIN_SENDER;
+      // #4962 (Q3) — the default preview From follows news_domain_mode like the options do.
+      let previewSender: SenderIdentity = {
+        name: ADMIN_SENDER.name,
+        address: `hello@${await adminSendingDomain(supabase)}`,
+      };
       if (typeof body.fromKey === "string" && body.fromKey && body.fromKey !== DEFAULT_SENDER_KEY) {
-        const option = (await loadSenderOptions(userSupabase, user.email ?? null)).find((o) => o.key === body.fromKey);
+        const option = (await loadSenderOptions(userSupabase, user.email ?? null, await adminSendingDomain(supabase))).find((o) => o.key === body.fromKey);
         if (option) previewSender = { name: option.from_name, address: option.from_email };
       }
       const rendered = renderCampaignEmail(subject, resolvedBlog.document, sample, undefined, previewSender);
@@ -2739,7 +2836,7 @@ export async function handler(req: Request) {
           user.id,
           body,
           { actorId: user.id, caller: userSupabase, actorEmail: user.email ?? null },
-          await loadSenderOptions(userSupabase, user.email ?? null),
+          await loadSenderOptions(userSupabase, user.email ?? null, await adminSendingDomain(supabase)),
         ),
       }, 201);
     }

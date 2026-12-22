@@ -32,7 +32,11 @@ import { OverviewRecentCampaignRow } from "../../../src/components/marketing/Ove
 import { color, radius, space, type } from "../../../src/constants/designSystem";
 import { useCurrentBrand } from "../../../src/hooks/useCurrentBrand";
 import { useMarketingOverview } from "../../../src/hooks/marketing/useMarketingOverview";
+import { failedPercent } from "../../../src/services/marketing/marketingOverviewService";
 import { useResponsiveLayout } from "../../../src/hooks/useResponsiveLayout";
+import { LazyBrandEmailHealthBanner as BrandEmailHealthBanner } from "../../../src/components/marketing/deliverability/LazyDeliverability";
+import { useBrandEmailHealth } from "../../../src/hooks/marketing/useEmailDeliverability";
+import { OPENS_NOTE, openedA11y } from "../../../src/features/marketing/deliverabilityLabels";
 
 // #3872 round 2 — the promotion section loads through the Creator and
 // Referral program's one lazy owner, so program code stays out of the
@@ -49,6 +53,8 @@ export default function MarketingOverviewRoute(): React.ReactElement {
   const currentBrand = useCurrentBrand();
   const { isWideDesktop } = useResponsiveLayout();
   const overviewQuery = useMarketingOverview(currentBrand?.id ?? null);
+  // #4972 — Recent campaigns read Paused while the brand's email is paused, as Campaigns does.
+  const brandHeld = useBrandEmailHealth(currentBrand?.id ?? null).data?.state === "held";
   const params = useLocalSearchParams<{
     listingKind?: string | string[];
     listingId?: string | string[];
@@ -164,7 +170,8 @@ export default function MarketingOverviewRoute(): React.ReactElement {
       ? (snap.funnel.opened / snap.funnel.trackedDelivered) * 100
       : undefined;
   const clickedPct = sent > 0 ? (snap.funnel.clicked / sent) * 100 : undefined;
-  const failedPct = sent > 0 ? (snap.funnel.failed / sent) * 100 : undefined;
+  // #4972 — of sent + failed (never above 100%); host-stopped rows are not failures.
+  const failedPct = failedPercent(snap.funnel);
 
   const isEmpty =
     snap.campaigns_sent_count === 0 && snap.recent_campaigns.length === 0;
@@ -186,13 +193,14 @@ export default function MarketingOverviewRoute(): React.ReactElement {
                 <Text style={styles.sectionLabel}>RECENT CAMPAIGNS</Text>
                 <View style={styles.recentList}>
                   {snap.recent_campaigns.map((c, idx) => (
-                    <OverviewRecentCampaignRow key={c.id} campaign={c} onPress={handleOpenCampaign} isLast={idx === snap.recent_campaigns.length - 1} />
+                    <OverviewRecentCampaignRow key={c.id} campaign={c} onPress={handleOpenCampaign} isLast={idx === snap.recent_campaigns.length - 1} brandHeld={brandHeld} />
                   ))}
                 </View>
               </>
             ) : null}
           </View>
           <View style={[styles.supportColumn, isWideDesktop && styles.supportColumnWide]}>
+            <BrandEmailHealthBanner brandId={currentBrand?.id ?? null} brandName={currentBrand?.displayName ?? null} />
             <View style={styles.headlineCard}>
               <View style={styles.headlineLabelRow}>
                 <Icon name="send" size={20} color={color.text2} />
@@ -206,7 +214,7 @@ export default function MarketingOverviewRoute(): React.ReactElement {
               and nothing ever wrote 'delivered', so this tile was the CLICK
               count under a Delivered label. It read "DELIVERED 3 (1.5%)" for a
               campaign where 189 emails were accepted. */}
-          <OverviewMetricCard label="ACCEPTED" value={snap.funnel.sent} />
+          <OverviewMetricCard label="SENT" value={snap.funnel.sent} />
           <OverviewMetricCard
             label="DELIVERED"
             value={
@@ -228,8 +236,21 @@ export default function MarketingOverviewRoute(): React.ReactElement {
                   : "Delivered: not measured"
             }
           />
+          {/* #4962 (D13): clicks lead the funnel; opens are a quiet estimate. */}
           <OverviewMetricCard
-            label="OPENED"
+            label="CLICKED"
+            value={snap.funnel.clicked}
+            percent={clickedPct}
+            emphasis="hero"
+          />
+          <OverviewMetricCard
+            label="FAILED"
+            value={snap.funnel.failed}
+            percent={failedPct}
+            tone="warning"
+          />
+          <OverviewMetricCard
+            label="OPENED (ESTIMATE)"
             value={snap.funnel.hasOpenCoverage ? snap.funnel.opened : null}
             percent={snap.funnel.hasOpenCoverage ? openedPct : undefined}
             measurementState={
@@ -239,25 +260,16 @@ export default function MarketingOverviewRoute(): React.ReactElement {
                   ? "measured"
                   : "notMeasured"
             }
-            helper="Tracked emails only."
+            helper={OPENS_NOTE}
+            emphasis="quiet"
+            testID="overview-opened-estimate"
             accessibilityLabel={
               !snap.funnel.openHealthy
-                ? "Opened: temporarily unavailable while tracking catches up. Tracked emails only."
+                ? "Opened, estimate: temporarily unavailable while tracking catches up."
                 : snap.funnel.hasOpenCoverage
-                  ? `Opened: ${snap.funnel.opened} tracked email${snap.funnel.opened === 1 ? "" : "s"} opened, ${Math.round(openedPct ?? 0)} percent. Tracked emails only.`
-                  : "Opened: not measured. Tracked emails only."
+                  ? `${openedA11y(snap.funnel.opened)}, ${Math.round(openedPct ?? 0)} percent`
+                  : "Opened, estimate: not measured."
             }
-          />
-          <OverviewMetricCard
-            label="CLICKED"
-            value={snap.funnel.clicked}
-            percent={clickedPct}
-          />
-          <OverviewMetricCard
-            label="FAILED"
-            value={snap.funnel.failed}
-            percent={failedPct}
-            tone="warning"
           />
             </View>
             {!snap.funnel.deliveryHealthy || !snap.funnel.openHealthy ? (

@@ -477,14 +477,15 @@ function WayCard({
           <View style={styles.wayTile}>
             <Icon name={way.icon} size={20} color={color.text1} />
           </View>
-          <View style={styles.wayText}>
+          <View style={[styles.wayText, action ? null : styles.wayTextChevron]}>
             <View style={styles.wayTitleLine}>
-              <Text style={styles.wayTitle} numberOfLines={1}>
+              {/* #4972: never ellipsised; the cell is wide enough for the title (wayCell minWidth). */}
+              <Text style={styles.wayTitle}>
                 {way.title}
               </Text>
               {way.tag ? <StatusTag label={way.tag.label} tone={way.tag.tone} /> : null}
             </View>
-            <Text style={styles.waySubtitle} numberOfLines={2}>
+            <Text style={styles.waySubtitle}>
               {way.subtitle}
             </Text>
           </View>
@@ -796,6 +797,9 @@ function OverviewSkeleton({ wide }: { wide: boolean }): React.ReactElement {
   );
 }
 
+/** #4972 — the narrowest a desktop way card gets before the grid stacks them. */
+export const WAY_CELL_MIN_WIDTH = 320;
+
 const styles = StyleSheet.create({
   wrap: { gap: 12 },
   wrapWide: { gap: 16, width: "100%", maxWidth: 1120 },
@@ -913,7 +917,9 @@ const styles = StyleSheet.create({
     position: "relative",
     flexGrow: 1,
     flexBasis: "45%",
-    minWidth: 0,
+    // #4972: two cells side by side only when each still fits its title beside the Send
+    // button; narrower, they stack (a 290 px cell left "Campaigns" 46 px and read "Ca…").
+    minWidth: WAY_CELL_MIN_WIDTH,
   },
   wayPress: { flex: 1, borderRadius: radius.lg },
   wayCard: { flex: 1 },
@@ -929,7 +935,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: color.fill.tile,
   },
-  wayText: { flex: 1, minWidth: 0, gap: 2, paddingRight: 28 },
+  wayText: { flex: 1, minWidth: 0, gap: 2 },
+  // Room for the chevron when there is no action (an action card's content already pads for both).
+  wayTextChevron: { paddingRight: 28 },
   wayTitleLine: { flexDirection: "row", alignItems: "center", gap: space[2] },
   wayTitle: {
     color: color.text1,
