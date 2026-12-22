@@ -16,30 +16,44 @@
 -- public.ops_wake_mark_on_change (transaction-local flag 'issue_4943.wake_<job>' first in every WHEN,
 -- lock_timeout 50ms, an EXCEPTION wrapper: a mark never fails or slows a write). Switches
 -- admin_config 'issue_4943_wake_enforce:<job>' are seeded false: both jobs run exactly as today.
+-- With no mark the guard asks public.issue_4943_b7b_wake_due(<job>) (section 3, B7b only):
 --
--- SOURCES (what makes each job have work)
---   rescore <- place_pool: a place inserted, or updated so that it is servable, active and has AI
---                scores, unless it already was and its ai_signal_scores did not change;
---              signal_definitions: a signal inserted or updated that is active with a current version;
---              place_scores: any insert, update or delete. The scorer's own upserts land here, so a
---                sweep that found more than its 500-pair cap (or whose scorer wrote a partial page)
---                wakes the next run; the run that finds nothing writes nothing and the chain stops.
---   thumbs  <- place_pool: a place inserted, or updated in any column the edge backlog probe reads,
---                that is left waiting for thumbnails (servable, parked thumbs_serve_pending, or held
---                with its final check passed; no thumbs_backfilled_at, no thumbs_failed_at, at least
---                one stored photo), exactly the edge function's PENDING_PLACE_SCOPE.
---              CARRY (no write announces it): while the global thumbs run
---                ('ORCH-0957 place-photo thumbs' / 'GLOBAL') is ready or running, the guard says
---                wanted every run. That covers the clock-driven parts of this job: the stale-heartbeat
---                re-kick (> 5 min) and the killed-batch isolation (> 3 min) only touch a running run.
---   Known gaps (P3; the shadow's miss count measures them, enforcing waits on 0):
---     rescore: a new body of pg_meta_orch_1009_sub_d_select_stale_pairs (e.g. lifting the #4276 backlog
---       hold) makes pairs stale with no data write. Whoever changes it inserts one mark
---       (INSERT INTO public.ops_wake_mark (job_key) VALUES ('meta_orch_1009_sub_d_ai_score_rescore_sweep'))
---       or turns the switch off. A scorer that fails every page writes nothing, so its pairs wait for
---       the next source write instead of being retried every 15 minutes.
---     thumbs: an ensure_auto_run refused by the storage headroom guard (507) leaves the backlog with no
---       run; once storage frees, the backlog waits for the next qualifying place write.
+--   thumbs: a pure due predicate (B8 style); marks only make the answer come sooner.
+--     wanted while the global thumbs run ('ORCH-0957 place-photo thumbs' / GLOBAL) is ready or running
+--     (stale-heartbeat re-kick, killed-batch isolation), or while ANY place is pending: the edge
+--     function's PENDING_PLACE_SCOPE (servable, parked thumbs_serve_pending, or held with its final
+--     check passed; no thumbs_backfilled_at, no thumbs_failed_at, at least one stored photo). The edge
+--     retries a failed place on every run until THUMB_MAX_ATTEMPTS (5) sets thumbs_failed_at, with no
+--     backoff, so "pending" is exactly "a retry is due". This closes transient failures (only
+--     thumbs_attempts moves), a place that turns pending while a run is active, and the storage
+--     headroom refusal (507). Three EXISTS, each on a partial index (idx_place_pool_thumbs_pending,
+--     idx_place_pool_serving_hold, and place_pool_thumbs_serve_pending_idx added here): about 0.01 ms in
+--     production instead of a 100 ms scan.
+--   rescore: the stale-pair predicate itself is the 3.1 s scan (it walks every servable place's
+--     ai_signal_scores), so it is not used. Instead a failed scorer call is retried: when the sweep runs,
+--     the guard records the pg_net request id floor; the next guard settles it from net._http_response
+--     (kept 6 hours, read 15 minutes later): any response after the floor within 3 minutes that is an
+--     error (status >= 400, timeout or transport error) means wanted. A scorer that fails every page
+--     is therefore retried every 15 minutes, as today. Responses from other pg_net callers in that
+--     window can only add runs, never drop one. The same settle records whether the run did work
+--     (ops_wake_guard_runs.did_work: a scorer answer or an error in the window) for the shadow.
+--
+-- SOURCES (marks)
+--   rescore <- place_pool: a place inserted, or updated in ANY column (not UPDATE OF: the thumb gate's
+--                BEFORE trigger sets is_servable when thumbs_backfilled_at is written) so that it is
+--                servable, active and has AI scores, unless it already was with the same ai_signal_scores;
+--              signal_definitions: a signal inserted, or updated in any column, that is active with a
+--                current version, unless it already was with the same version;
+--              place_scores: any insert, update, delete or TRUNCATE (statement trigger). The scorer's own
+--                upserts land here, so a sweep over its 500-pair cap wakes the next run.
+--   thumbs  <- place_pool: a place inserted or updated in any column that is left pending.
+--   TRUNCATE of place_pool or signal_definitions creates no work for either job (no trigger).
+--   UPDATE OF audit: no B7b trigger uses UPDATE OF; the B7a UPDATE OF triggers have no BEFORE trigger
+--   that sets one of their columns behind the statement's back (section 2b).
+--   Known gap (P3): a new body of pg_meta_orch_1009_sub_d_select_stale_pairs (e.g. lifting the #4276
+--     backlog hold) makes pairs stale with no data write. Whoever changes it inserts one mark
+--     (INSERT INTO public.ops_wake_mark (job_key) VALUES ('meta_orch_1009_sub_d_ai_score_rescore_sweep'))
+--     or turns the switch off.
 --
 -- NO KICK. Pickup stays the schedule: rescored places reach the deck at most 15 minutes after the AI
 -- result (as today), and a new place's thumbnails start within 10 minutes (as today) while ingest is an
@@ -53,14 +67,12 @@
 --   The other half of 134 (issue_4943_build_serving_tick) is B4's own due-guard. Not touched.
 --
 -- SHADOW (the B7a report, extended): public.issue_4943_b7a_wake_shadow() now lists both jobs.
---   Work evidence (durable tables):
---     rescore: a place_scores row scored within 2 minutes after the run started (the sweep's scorer
---       call lands in seconds; its timeout is 60 s). A scorer write from another path in that window
---       is counted too (conservative: it can only add misses).
---     thumbs: a global thumbs run created within 2 minutes after the run started (only
---       ensure_auto_run creates one).
---   miss = the guard saw no mark (and no carry) and the run did work. safe_to_enforce as B7a: 7
---   snapshot days, covered >= 90 % of expected, 0 misses, 0 unknown.
+--   Work evidence:
+--     rescore: ops_wake_guard_runs.did_work, settled by the next guard from pg_net (no place_scores scan).
+--     thumbs: a global thumbs run created within 2 minutes after the run started (only ensure_auto_run
+--       creates one).
+--   miss = the guard said not wanted and the run did work. safe_to_enforce as B7a: 7 snapshot days,
+--   covered >= 90 % of expected, 0 misses, 0 unknown.
 --
 -- SWITCH ONE GUARD ON only when safe:
 --   UPDATE public.admin_config SET value = 'true'::jsonb, updated_at = now()
@@ -74,16 +86,18 @@
 --     'kick_pending_thumb_backfill']);  -- md5-checked; refuses any mismatch, restores nothing then
 --   DROP TRIGGER ops_wake_rescore_place_pool_ins ON public.place_pool;
 --   DROP TRIGGER ops_wake_rescore_place_pool_upd ON public.place_pool;
---   DROP TRIGGER ops_wake_rescore_signal_definitions ON public.signal_definitions;
+--   DROP TRIGGER ops_wake_rescore_signal_definitions_ins ON public.signal_definitions;
+--   DROP TRIGGER ops_wake_rescore_signal_definitions_upd ON public.signal_definitions;
 --   DROP TRIGGER ops_wake_rescore_place_scores ON public.place_scores;
+--   DROP TRIGGER ops_wake_rescore_place_scores_truncate ON public.place_scores;
 --   DROP TRIGGER ops_wake_thumbs_place_pool ON public.place_pool;
 --   DELETE FROM public.ops_wake WHERE job_key IN ('meta_orch_1009_sub_d_ai_score_rescore_sweep',
 --     'kick_pending_thumb_backfill');  -- cascades to their marks, verdicts and snapshots
 --   DELETE FROM public.admin_config WHERE key IN ('issue_4943_wake_enforce:meta_orch_1009_sub_d_ai_score_rescore_sweep',
 --     'issue_4943_wake_enforce:kick_pending_thumb_backfill');
 --   and restore both registry rows' owner_migration (20260808000000_meta_orch_1009_sub_d_refresh_cron.sql,
---   20280406014275_issue_4275_cron_stagger.sql). The guard's thumbs carry and the window's two evidence
---   branches are inert without the ops_wake rows. A full B7a rollback (its header) runs after this.
+--   20280406014275_issue_4275_cron_stagger.sql). The guard's B7b hooks, issue_4943_b7b_wake_due/_settle,
+--   the two added columns and the index are inert without the ops_wake rows (drop them with the B7a objects).
 -- Production commands before this migration (read 2026-12-22):
 --   meta_orch_1009_sub_d_ai_score_rescore_sweep ' SELECT public.tg_meta_orch_1009_sub_d_kick_rescores(); '
 --     md5 8f7b2c4f273c912d2b575e0e6bc44174;
@@ -108,13 +122,24 @@ BEGIN
 END
 $precheck$;
 
--- ── 1. The two guard jobs ───────────────────────────────────────────────────
+-- ── 1. The two guard jobs, the rescore retry state, the thumbs index ────────
 INSERT INTO public.ops_wake (job_key, mode, runs_per_hour) VALUES
   ('meta_orch_1009_sub_d_ai_score_rescore_sweep', 'guard', 4),
   ('kick_pending_thumb_backfill', 'guard', 6)
 ON CONFLICT (job_key) DO UPDATE SET mode = EXCLUDED.mode, runs_per_hour = EXCLUDED.runs_per_hour;
 
--- ── 2. Triggers (the B7a mark function) ─────────────────────────────────────
+-- Rescore: the pg_net request id before the last run that went, and when (settled by the next guard).
+ALTER TABLE public.ops_wake ADD COLUMN IF NOT EXISTS net_floor bigint;
+ALTER TABLE public.ops_wake ADD COLUMN IF NOT EXISTS net_floor_at timestamptz;
+-- Rescore: whether the run fired the scorer (a response or an error after its floor); null = not settled.
+ALTER TABLE public.ops_wake_guard_runs ADD COLUMN IF NOT EXISTS did_work boolean;
+
+-- The parked branch of the thumbs due predicate (the other two branches already have partial indexes).
+-- Production holds 0 such rows: the build is one pass over place_pool and the index stays tiny.
+CREATE INDEX IF NOT EXISTS place_pool_thumbs_serve_pending_idx ON public.place_pool (id)
+  WHERE thumbs_serve_pending AND thumbs_backfilled_at IS NULL AND thumbs_failed_at IS NULL;
+
+-- ── 2. Triggers (the B7a mark function; no UPDATE OF anywhere) ──────────────
 -- meta_orch_1009_sub_d_ai_score_rescore_sweep
 DROP TRIGGER IF EXISTS ops_wake_rescore_place_pool_ins ON public.place_pool;
 CREATE TRIGGER ops_wake_rescore_place_pool_ins
@@ -124,9 +149,11 @@ CREATE TRIGGER ops_wake_rescore_place_pool_ins
         AND NEW.ai_signal_scores IS NOT NULL AND NEW.is_servable IS TRUE AND NEW.is_active IS TRUE)
   EXECUTE FUNCTION public.ops_wake_mark_on_change('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 
+-- Plain AFTER UPDATE: the thumb gate's BEFORE trigger sets is_servable when only thumbs_backfilled_at
+-- is in the statement, which UPDATE OF ai_signal_scores, is_servable, is_active would never see.
 DROP TRIGGER IF EXISTS ops_wake_rescore_place_pool_upd ON public.place_pool;
 CREATE TRIGGER ops_wake_rescore_place_pool_upd
-  AFTER UPDATE OF ai_signal_scores, is_servable, is_active ON public.place_pool
+  AFTER UPDATE ON public.place_pool
   FOR EACH ROW
   WHEN (current_setting('issue_4943.wake_meta_orch_1009_sub_d_ai_score_rescore_sweep', true) IS DISTINCT FROM '1'
         AND NEW.ai_signal_scores IS NOT NULL AND NEW.is_servable IS TRUE AND NEW.is_active IS TRUE
@@ -135,11 +162,21 @@ CREATE TRIGGER ops_wake_rescore_place_pool_upd
   EXECUTE FUNCTION public.ops_wake_mark_on_change('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 
 DROP TRIGGER IF EXISTS ops_wake_rescore_signal_definitions ON public.signal_definitions;
-CREATE TRIGGER ops_wake_rescore_signal_definitions
-  AFTER INSERT OR UPDATE OF is_active, current_version_id ON public.signal_definitions
+DROP TRIGGER IF EXISTS ops_wake_rescore_signal_definitions_ins ON public.signal_definitions;
+CREATE TRIGGER ops_wake_rescore_signal_definitions_ins
+  AFTER INSERT ON public.signal_definitions
   FOR EACH ROW
   WHEN (current_setting('issue_4943.wake_meta_orch_1009_sub_d_ai_score_rescore_sweep', true) IS DISTINCT FROM '1'
         AND NEW.is_active AND NEW.current_version_id IS NOT NULL)
+  EXECUTE FUNCTION public.ops_wake_mark_on_change('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+
+DROP TRIGGER IF EXISTS ops_wake_rescore_signal_definitions_upd ON public.signal_definitions;
+CREATE TRIGGER ops_wake_rescore_signal_definitions_upd
+  AFTER UPDATE ON public.signal_definitions
+  FOR EACH ROW
+  WHEN (current_setting('issue_4943.wake_meta_orch_1009_sub_d_ai_score_rescore_sweep', true) IS DISTINCT FROM '1'
+        AND NEW.is_active AND NEW.current_version_id IS NOT NULL
+        AND NOT COALESCE(OLD.is_active AND OLD.current_version_id IS NOT DISTINCT FROM NEW.current_version_id, false))
   EXECUTE FUNCTION public.ops_wake_mark_on_change('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 
 DROP TRIGGER IF EXISTS ops_wake_rescore_place_scores ON public.place_scores;
@@ -149,11 +186,18 @@ CREATE TRIGGER ops_wake_rescore_place_scores
   WHEN (current_setting('issue_4943.wake_meta_orch_1009_sub_d_ai_score_rescore_sweep', true) IS DISTINCT FROM '1')
   EXECUTE FUNCTION public.ops_wake_mark_on_change('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 
--- kick_pending_thumb_backfill: the edge function's PENDING_PLACE_SCOPE, row by row.
+-- A TRUNCATE of place_scores makes every pair new.
+DROP TRIGGER IF EXISTS ops_wake_rescore_place_scores_truncate ON public.place_scores;
+CREATE TRIGGER ops_wake_rescore_place_scores_truncate
+  AFTER TRUNCATE ON public.place_scores
+  FOR EACH STATEMENT
+  WHEN (current_setting('issue_4943.wake_meta_orch_1009_sub_d_ai_score_rescore_sweep', true) IS DISTINCT FROM '1')
+  EXECUTE FUNCTION public.ops_wake_mark_on_change('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+
+-- kick_pending_thumb_backfill: the edge function's PENDING_PLACE_SCOPE, row by row (any column).
 DROP TRIGGER IF EXISTS ops_wake_thumbs_place_pool ON public.place_pool;
 CREATE TRIGGER ops_wake_thumbs_place_pool
-  AFTER INSERT OR UPDATE OF is_servable, thumbs_serve_pending, serving_hold, held_final_check_passed,
-                            thumbs_backfilled_at, thumbs_failed_at, stored_photo_urls ON public.place_pool
+  AFTER INSERT OR UPDATE ON public.place_pool
   FOR EACH ROW
   WHEN (current_setting('issue_4943.wake_kick_pending_thumb_backfill', true) IS DISTINCT FROM '1'
         AND NEW.thumbs_backfilled_at IS NULL AND NEW.thumbs_failed_at IS NULL
@@ -162,9 +206,108 @@ CREATE TRIGGER ops_wake_thumbs_place_pool
              OR (NEW.serving_hold IS TRUE AND NEW.held_final_check_passed IS TRUE)))
   EXECUTE FUNCTION public.ops_wake_mark_on_change('kick_pending_thumb_backfill');
 
--- ── 3. The guard, with the thumbs carry ─────────────────────────────────────
--- Same body as B7a plus one branch: with no mark, kick_pending_thumb_backfill is still wanted while the
--- global thumbs run is ready or running. Privileges are kept by CREATE OR REPLACE.
+-- ── 2b. UPDATE OF audit of the live B7a triggers ────────────────────────────
+-- Read 2026-12-22 on the full replay: every BEFORE trigger on events, brands, venue_listings,
+-- stay_settings, stay_offerings, crm_records, crm_record_links and ad_list_audiences, checked for an
+-- assignment to a column named in a B7a UPDATE OF list. One hit: crm_4847_links_sync (BEFORE UPDATE OF
+-- brand_id, place_id ON crm_records) sets NEW.brand_id, but only when brand_id is already in the
+-- statement, so ops_wake_crm_records_upd (UPDATE OF brand_id, ...) fires for that statement too.
+-- No BEFORE trigger sets status, visibility, deleted_at, claim_status, venue_category, booking_state,
+-- stage, pipeline, archived_at, kind, removed_at or members_refreshed_at. No B7a trigger changes here.
+
+-- ── 3. B7b due and settle (called by the guard; B7b jobs only) ──────────────
+-- Is there work no mark announced? Any error propagates to the guard, which then runs the job.
+CREATE OR REPLACE FUNCTION public.issue_4943_b7b_wake_due(p_job_key text)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_floor    bigint;
+  v_floor_at timestamptz;
+BEGIN
+  IF p_job_key = 'kick_pending_thumb_backfill' THEN
+    RETURN EXISTS (SELECT 1 FROM public.photo_backfill_runs r
+                   WHERE r.city = 'ORCH-0957 place-photo thumbs' AND r.country = 'GLOBAL'
+                     AND r.status IN ('ready', 'running'))
+        -- PENDING_PLACE_SCOPE, one EXISTS per branch so each uses its partial index.
+        OR EXISTS (SELECT 1 FROM public.place_pool p
+                   WHERE p.is_servable = true AND p.thumbs_backfilled_at IS NULL AND p.thumbs_failed_at IS NULL
+                     AND cardinality(p.stored_photo_urls) > 0)
+        OR EXISTS (SELECT 1 FROM public.place_pool p
+                   WHERE p.thumbs_serve_pending AND p.thumbs_backfilled_at IS NULL AND p.thumbs_failed_at IS NULL
+                     AND cardinality(p.stored_photo_urls) > 0)
+        OR EXISTS (SELECT 1 FROM public.place_pool p
+                   WHERE p.serving_hold AND p.held_final_check_passed IS TRUE
+                     AND p.thumbs_backfilled_at IS NULL AND p.thumbs_failed_at IS NULL
+                     AND cardinality(p.stored_photo_urls) > 0);
+  ELSIF p_job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN
+    SELECT w.net_floor, w.net_floor_at INTO v_floor, v_floor_at
+    FROM public.ops_wake w WHERE w.job_key = p_job_key;
+    IF v_floor IS NULL THEN
+      RETURN false;
+    END IF;
+    -- The last sweep that went: did a scorer call fail? Retry it, as the 15-minute clock did.
+    RETURN EXISTS (SELECT 1 FROM net._http_response r
+                   WHERE r.id > v_floor AND r.created <= v_floor_at + interval '3 minutes'
+                     AND (r.timed_out IS TRUE OR r.error_msg IS NOT NULL
+                          OR r.status_code IS NULL OR r.status_code >= 400));
+  END IF;
+  RETURN false;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_4943_b7b_wake_due(text) FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.issue_4943_b7b_wake_due(text) IS
+  'Issue #4943 B7b. Asked by issue_4943_b7a_wake_guard when a B7b job has no mark. thumbs: the global run is ready '
+  'or running, or any place is pending (the edge PENDING_PLACE_SCOPE; retries included). rescore: a scorer call after '
+  'the last sweep''s pg_net floor failed. Any error reaches the guard, which runs the job.';
+
+-- After the verdict: settle the previous rescore run's evidence and record this run's floor.
+CREATE OR REPLACE FUNCTION public.issue_4943_b7b_wake_settle(p_job_key text, p_ran boolean)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_floor    bigint;
+  v_floor_at timestamptz;
+  v_last     bigint;
+BEGIN
+  IF p_job_key <> 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN
+    RETURN;
+  END IF;
+  SELECT w.net_floor, w.net_floor_at INTO v_floor, v_floor_at
+  -- NO KEY UPDATE: a writer inserting a mark holds KEY SHARE on this row until it commits.
+  FROM public.ops_wake w WHERE w.job_key = p_job_key FOR NO KEY UPDATE;
+  IF v_floor IS NOT NULL THEN
+    UPDATE public.ops_wake_guard_runs g
+    SET did_work = EXISTS (SELECT 1 FROM net._http_response r
+                           WHERE r.id > v_floor AND r.created <= v_floor_at + interval '3 minutes')
+    -- The previous run that went (this run's verdict row is written after this call).
+    WHERE g.id = (SELECT max(g2.id) FROM public.ops_wake_guard_runs g2 WHERE g2.job_key = p_job_key AND g2.ran);
+  END IF;
+  IF p_ran THEN
+    SELECT pg_catalog.pg_sequence_last_value('net.http_request_queue_id_seq'::regclass) INTO v_last;
+    UPDATE public.ops_wake SET net_floor = coalesce(v_last, 0), net_floor_at = now() WHERE job_key = p_job_key;
+  ELSE
+    UPDATE public.ops_wake SET net_floor = NULL, net_floor_at = NULL WHERE job_key = p_job_key;
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_4943_b7b_wake_settle(text, boolean) FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION public.issue_4943_b7b_wake_settle(text, boolean) IS
+  'Issue #4943 B7b. Called by issue_4943_b7a_wake_guard after the verdict. rescore only: marks the previous run that went '
+  'did_work when a pg_net response followed its floor, and records the floor of this run (or clears it when skipped).';
+
+-- ── 4. The guard: B7a body plus two B7b hooks (marked "B7b hook") ───────────
+-- Privileges are kept by CREATE OR REPLACE.
 CREATE OR REPLACE FUNCTION public.issue_4943_b7a_wake_guard(p_job_key text)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -191,11 +334,9 @@ BEGIN
     WITH gone AS (DELETE FROM public.ops_wake_mark m WHERE m.job_key = p_job_key RETURNING 1)
     SELECT count(*)::integer INTO v_marks FROM gone;
     v_wanted := v_marks > 0;
-    -- #4943 B7b carry: an active global thumbs run needs every run (re-kick, stale heartbeat, killed batch).
-    IF NOT v_wanted AND p_job_key = 'kick_pending_thumb_backfill' THEN
-      v_wanted := EXISTS (SELECT 1 FROM public.photo_backfill_runs r
-                          WHERE r.city = 'ORCH-0957 place-photo thumbs' AND r.country = 'GLOBAL'
-                            AND r.status IN ('ready', 'running'));
+    -- B7b hook 1: work no mark announced (thumbs due predicate, rescore failed-call retry).
+    IF NOT v_wanted AND p_job_key IN ('meta_orch_1009_sub_d_ai_score_rescore_sweep', 'kick_pending_thumb_backfill') THEN
+      v_wanted := public.issue_4943_b7b_wake_due(p_job_key);
     END IF;
   EXCEPTION WHEN OTHERS THEN
     v_marks := NULL;
@@ -221,6 +362,15 @@ BEGIN
 
   v_run := coalesce(v_wanted, true) OR NOT v_enforce;
 
+  -- B7b hook 2 (before this run's verdict row): settle the previous rescore run, record this run's pg_net floor.
+  IF p_job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN
+    BEGIN
+      PERFORM public.issue_4943_b7b_wake_settle(p_job_key, v_run);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'issue_4943 B7b: could not settle %: %', p_job_key, SQLERRM;
+    END;
+  END IF;
+
   BEGIN
     UPDATE public.ops_wake SET last_started_at = now() WHERE job_key = p_job_key;
     INSERT INTO public.ops_wake_guard_runs (job_key, marks, wanted, enforced, ran, reason)
@@ -234,12 +384,12 @@ BEGIN
 END;
 $function$;
 
-COMMENT ON FUNCTION public.issue_4943_b7a_wake_guard(text) IS
+COMMENT ON FUNCTION public.issue_4943_b7a_wake_guard(p_job_key text) IS
   'Issue #4943 B7a/B7b. Called in the WHERE clause of a guarded cron job. Consumes the job''s marks, records the verdict and '
-  'last_started_at, and returns true (run) when a mark was found (or, for kick_pending_thumb_backfill, the global thumbs run '
-  'is ready or running) or the switch (admin_config issue_4943_wake_enforce:<job>) is not jsonb true. Any error = true.';
+  'last_started_at, and returns true (run) when a mark was found, issue_4943_b7b_wake_due says a B7b job has work, or the '
+  'switch (admin_config issue_4943_wake_enforce:<job>) is not jsonb true. Any error = true.';
 
--- ── 4. Shadow window: work evidence for the two jobs ────────────────────────
+-- ── 5. Shadow window: work evidence for the two jobs ────────────────────────
 CREATE OR REPLACE FUNCTION public.issue_4943_b7a_wake_window(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
   job_key              text,
@@ -271,17 +421,10 @@ BEGIN
   ),
   -- Guard jobs: one row per guarded run, with the previous run's time.
   g AS (
-    SELECT r.job_key, r.at, r.marks, r.wanted, r.reason,
+    SELECT r.job_key, r.at, r.marks, r.wanted, r.reason, r.did_work AS settled_work,
            lag(r.at) OVER (PARTITION BY r.job_key ORDER BY r.at) AS prev_at
     FROM public.ops_wake_guard_runs r
     WHERE r.at > p_from - interval '1 day' AND r.at <= p_to
-  ),
-  -- #4943 B7b: place_scores has no scored_at index; read the window's score times once.
-  scored AS MATERIALIZED (
-    SELECT DISTINCT ps.scored_at
-    FROM public.place_scores ps
-    WHERE EXISTS (SELECT 1 FROM g WHERE g.job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep')
-      AND ps.scored_at > p_from AND ps.scored_at <= p_to + interval '2 minutes'
   ),
   g_in AS (
     SELECT g.*,
@@ -296,8 +439,8 @@ BEGIN
                        WHERE (p.updated_at > g.prev_at AND p.updated_at <= g.at) OR (p.created_at > g.prev_at AND p.created_at <= g.at))
                OR EXISTS (SELECT 1 FROM public.seeding_cities c
                        WHERE (c.updated_at > g.prev_at AND c.updated_at <= g.at) OR (c.created_at > g.prev_at AND c.created_at <= g.at)))
-             WHEN 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN EXISTS (
-               SELECT 1 FROM scored s WHERE s.scored_at > g.at AND s.scored_at <= g.at + interval '2 minutes')
+             -- #4943 B7b: settled by the next guard from pg_net (no scan of the score table).
+             WHEN 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN coalesce(g.settled_work, false)
              WHEN 'kick_pending_thumb_backfill' THEN EXISTS (
                SELECT 1 FROM public.photo_backfill_runs b
                WHERE b.city = 'ORCH-0957 place-photo thumbs' AND b.country = 'GLOBAL'
@@ -374,7 +517,9 @@ BEGIN
 END;
 $function$;
 
--- ── 5. Rollback: one md5-checked restore for every guarded job, optionally by key ──
+
+
+-- ── 6. Rollback: one md5-checked restore for every guarded job, optionally by key ──
 CREATE OR REPLACE FUNCTION public.issue_4943_b7a_rollback_wake_guards(p_job_keys text[])
 RETURNS integer
 LANGUAGE plpgsql
@@ -434,13 +579,13 @@ AS $function$
   SELECT public.issue_4943_b7a_rollback_wake_guards(NULL::text[]);
 $function$;
 
--- ── 6. Switches (off = shadow) ──────────────────────────────────────────────
+-- ── 7. Switches (off = shadow) ──────────────────────────────────────────────
 INSERT INTO public.admin_config (key, value, updated_at) VALUES
   ('issue_4943_wake_enforce:meta_orch_1009_sub_d_ai_score_rescore_sweep', 'false'::jsonb, now()),
   ('issue_4943_wake_enforce:kick_pending_thumb_backfill', 'false'::jsonb, now())
 ON CONFLICT (key) DO NOTHING;
 
--- ── 7. Guard the two commands (exact prior statement + WHERE guard) ─────────
+-- ── 8. Guard the two commands (exact prior statement + WHERE guard) ─────────
 DO $guard$
 DECLARE
   v_job      record;
@@ -481,7 +626,7 @@ BEGIN
 END
 $guard$;
 
--- ── 8. Registry: the two guarded commands now live here (schedules unchanged) ──
+-- ── 9. Registry: the two guarded commands now live here (schedules unchanged) ──
 INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status) VALUES
   ('kick_pending_thumb_backfill', '1,11,21,31,41,51 * * * *', true, 'B', false, '20290314124943_issue_4943_b7b_wake_places.sql', 'live'),
   ('meta_orch_1009_sub_d_ai_score_rescore_sweep', '*/15 * * * *', true, 'B', false, '20290314124943_issue_4943_b7b_wake_places.sql', 'live')

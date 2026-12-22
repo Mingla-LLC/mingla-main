@@ -53,14 +53,17 @@ SELECT public.t4943b7b_ok(
   AND (SELECT mode || runs_per_hour FROM public.ops_wake WHERE job_key = 'kick_pending_thumb_backfill') = 'guard6'
   AND NOT EXISTS (SELECT 1 FROM public.ops_wake WHERE job_key = 'city_pipeline_tick')
   AND (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('ops_wake_rescore_place_pool_ins',
-        'ops_wake_rescore_place_pool_upd', 'ops_wake_rescore_signal_definitions', 'ops_wake_rescore_place_scores',
-        'ops_wake_thumbs_place_pool')) = 5
+        'ops_wake_rescore_place_pool_upd', 'ops_wake_rescore_signal_definitions_ins', 'ops_wake_rescore_signal_definitions_upd',
+        'ops_wake_rescore_place_scores', 'ops_wake_rescore_place_scores_truncate', 'ops_wake_thumbs_place_pool')) = 7
+  -- No UPDATE OF: a BEFORE trigger (the thumb gate) can change a column the statement never named.
+  AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname ~ '^ops_wake_(rescore|thumbs)_' AND NOT t.tgisinternal
+                   AND strpos(pg_get_triggerdef(t.oid), 'UPDATE OF') > 0)
   AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname ~ '^ops_wake_(rescore|thumbs)_' AND NOT t.tgisinternal
                    AND (strpos(pg_get_triggerdef(t.oid), 'issue_4943.wake_') = 0
                         OR strpos(pg_get_triggerdef(t.oid), 'ops_wake_mark_on_change') = 0))
   AND (SELECT value FROM public.admin_config WHERE key = 'issue_4943_wake_enforce:meta_orch_1009_sub_d_ai_score_rescore_sweep') = 'false'::jsonb
   AND (SELECT value FROM public.admin_config WHERE key = 'issue_4943_wake_enforce:kick_pending_thumb_backfill') = 'false'::jsonb,
-  'O-0 two guard jobs (4 and 6 runs an hour), five mark triggers short-circuiting on the flag, switches seeded off; 134 not in');
+  'O-0 two guard jobs (4 and 6 runs an hour), seven mark triggers short-circuiting on the flag, none UPDATE OF, switches seeded off; 134 not in');
 
 SELECT public.t4943b7b_ok(
   (SELECT command FROM cron.job WHERE jobname = 'meta_orch_1009_sub_d_ai_score_rescore_sweep')
@@ -83,7 +86,8 @@ SELECT public.t4943b7b_ok(
                   unnest(ARRAY['public.issue_4943_b7a_wake_guard(text)', 'public.issue_4943_b7a_rollback_wake_guards()',
                                'public.issue_4943_b7a_rollback_wake_guards(text[])', 'public.ops_wake_mark_on_change()',
                                'public.issue_4943_b7a_wake_housekeeping()',
-                               'public.issue_4943_b7a_wake_window(timestamptz,timestamptz)']) f
+                               'public.issue_4943_b7a_wake_window(timestamptz,timestamptz)',
+                               'public.issue_4943_b7b_wake_due(text)', 'public.issue_4943_b7b_wake_settle(text,boolean)']) f
     WHERE has_function_privilege(r, f, 'execute'))
   AND NOT EXISTS (
     SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
@@ -159,11 +163,14 @@ SELECT public.t4943b7b_ok(public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_r
   'R-2 a new AI result on a servable place leaves one rescore mark');
 
 SELECT public.t4943b7b_next_txn('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+UPDATE public.signal_definitions SET label = 'T4943b7b renamed' WHERE id = 't4943b7b_sig';  -- unchanged: no mark
+UPDATE public.signal_definitions SET is_active = false WHERE id = 't4943b7b_sig';           -- inactive: no mark
+SELECT public.t4943b7b_next_txn('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 UPDATE public.signal_definitions SET is_active = true WHERE id = 't4943b7b_sig';
 SELECT public.t4943b7b_next_txn('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 DELETE FROM public.place_scores WHERE signal_id = 't4943b7b_sig';  -- no rows: no mark
 SELECT public.t4943b7b_ok(public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_rescore_sweep') = 2,
-  'R-3 an active signal with a current version leaves a mark; a delete of nothing does not');
+  'R-3 a signal turned active with a current version leaves a mark; a rename, a deactivation and a delete of nothing do not');
 
 -- 10,000 score rows in one statement (a scorer page): one mark.
 INSERT INTO public.place_pool (id, name, lat, lng, city, is_active)
@@ -180,6 +187,8 @@ SELECT public.t4943b7b_ok(public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_r
 -- ── Rescore: guard semantics with the real command ──────────────────────────
 DELETE FROM public.ops_wake_mark;
 SELECT public.t4943b7b_enforce('meta_orch_1009_sub_d_ai_score_rescore_sweep', true);
+-- The previous sweep fired no scorer call (no pg_net floor to settle).
+UPDATE public.ops_wake SET net_floor = NULL, net_floor_at = NULL WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
 CREATE TEMP TABLE t4943b7b_cmd (job text, n integer) ON COMMIT DROP;
 CREATE TEMP TABLE t4943b7b_n (job text, before bigint) ON COMMIT DROP;
 INSERT INTO t4943b7b_n VALUES ('rescore', public.t4943b7b_requests('run-signal-scorer'));
@@ -213,6 +222,47 @@ UPDATE public.place_pool SET ai_signal_scores = '{"t4943b7b_sig": {"evaluated_at
  WHERE id = '49430000-0000-4000-b7b2-000000000001';
 SELECT public.t4943b7b_ok(public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_rescore_sweep') = 0,
   'R-7 a qualifying write in the guard''s own transaction leaves no mark');
+
+-- A scorer that fails every page writes nothing (no mark), yet the next sweep retries it.
+-- R-6's run recorded its pg_net floor; its scorer call answered 500 (the response row, placed an hour back).
+UPDATE public.ops_wake SET net_floor_at = now() - interval '1 hour' WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
+INSERT INTO net._http_response (id, status_code, content, created)
+SELECT max(q.id), 500, '{"error":"page failed"}', now() - interval '59 minutes'
+FROM net.http_request_queue q WHERE q.url LIKE '%/functions/v1/run-signal-scorer';
+DELETE FROM public.ops_wake_mark;
+CREATE TEMP TABLE t4943b7b_g (job text, ran boolean) ON COMMIT DROP;
+INSERT INTO t4943b7b_g SELECT 'r7b', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+SELECT public.t4943b7b_ok(
+  (SELECT ran FROM t4943b7b_g WHERE job = 'r7b')
+  AND (SELECT ran AND wanted AND marks = 0 FROM public.t4943b7b_verdict('meta_orch_1009_sub_d_ai_score_rescore_sweep'))
+  AND (SELECT did_work FROM public.ops_wake_guard_runs WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND ran
+        ORDER BY id DESC OFFSET 1 LIMIT 1),
+  'R-7b a scorer call that failed (500) makes the next sweep go with no mark, enforced, and settles the failed run as did_work');
+-- That retry's call answers 200: the next sweep has nothing to retry.
+UPDATE public.ops_wake SET net_floor_at = now() - interval '1 hour' WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
+INSERT INTO net._http_response (id, status_code, content, created)
+VALUES (nextval('net.http_request_queue_id_seq'), 200, '{"success":true,"held_old_result":0}', now() - interval '59 minutes');
+INSERT INTO t4943b7b_g SELECT 'r7c', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+SELECT public.t4943b7b_ok(
+  (SELECT NOT ran FROM t4943b7b_g WHERE job = 'r7c')
+  AND (SELECT did_work FROM public.ops_wake_guard_runs WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND ran
+        ORDER BY id DESC LIMIT 1),
+  'R-7c a scorer call that succeeded is not retried (skip, enforced); its run is settled as did_work');
+
+-- A3: a parked place with AI scores becomes servable when the thumb job writes its flag; only the thumb
+-- gate's BEFORE trigger sets is_servable, the statement names thumbs_backfilled_at alone.
+INSERT INTO public.place_pool (id, name, lat, lng, city, is_active, is_servable, stored_photo_urls)
+VALUES ('49430000-0000-4000-b7b2-000000000003', 'T4943b7b parked', 6.5, 3.4, 'Lagos', true, true,
+        ARRAY['https://x.supabase.co/storage/v1/object/public/place-photos/t4943b7b/a3.jpg']);
+UPDATE public.place_pool SET ai_signal_scores = '{"t4943b7b_sig": {"evaluated_at": "2026-12-05T00:00:00Z"}}'::jsonb
+ WHERE id = '49430000-0000-4000-b7b2-000000000003';
+SELECT public.t4943b7b_next_txn('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+DELETE FROM public.ops_wake_mark;
+UPDATE public.place_pool SET thumbs_backfilled_at = now() WHERE id = '49430000-0000-4000-b7b2-000000000003';
+SELECT public.t4943b7b_ok(
+  (SELECT is_servable FROM public.place_pool WHERE id = '49430000-0000-4000-b7b2-000000000003')
+  AND public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_rescore_sweep') = 1,
+  'A3 a place the thumb gate makes servable (the statement names only thumbs_backfilled_at) wakes the rescore');
 
 -- Any guard error runs the job, even enforced.
 ALTER TABLE public.ops_wake_mark RENAME TO t4943b7b_gone;
@@ -268,6 +318,9 @@ SELECT public.t4943b7b_ok(
   'T-4 10,000 places parked for thumbnails in one statement leave one mark');
 
 -- ── Thumbs: guard semantics with the real command ───────────────────────────
+-- Nothing pending: every test place gets its thumbnails or a terminal failure.
+UPDATE public.place_pool SET thumbs_failed_at = now()
+ WHERE id::text LIKE '49430000-0000-4000-b7b%' AND thumbs_backfilled_at IS NULL AND thumbs_failed_at IS NULL;
 DELETE FROM public.ops_wake_mark;
 SELECT public.t4943b7b_enforce('kick_pending_thumb_backfill', true);
 INSERT INTO t4943b7b_n VALUES ('thumbs', public.t4943b7b_requests('backfill-place-photo-thumbs'));
@@ -277,7 +330,7 @@ SELECT public.t4943b7b_ok(
   (SELECT count(*) FROM t4943b7b_cmd WHERE job = 'thumbs') = 0
   AND public.t4943b7b_requests('backfill-place-photo-thumbs') = (SELECT before FROM t4943b7b_n WHERE job = 'thumbs')
   AND (SELECT NOT ran AND NOT wanted AND enforced FROM public.t4943b7b_verdict('kick_pending_thumb_backfill')),
-  'T-5 enforced with no mark and no active run the guarded kicker skips (no ensure_auto_run call) and the skip is logged');
+  'T-5 enforced with no mark, no active run and no pending place the guarded kicker skips (no ensure_auto_run call), logged');
 
 -- Carry: an active global thumbs run needs every run, mark or not.
 INSERT INTO public.photo_backfill_runs (id, city, country, total_places, total_batches, status, mode)
@@ -307,11 +360,37 @@ UPDATE public.place_pool SET thumbs_failed_at = NULL WHERE id = '49430000-0000-4
 SELECT public.t4943b7b_ok(public.t4943b7b_marks('kick_pending_thumb_backfill') = 0,
   'T-9 a qualifying write in the guard''s own transaction leaves no mark');
 
+-- B: a transient failure (the edge only bumps thumbs_attempts; the place stays pending) is retried with no mark.
+SELECT public.t4943b7b_next_txn('kick_pending_thumb_backfill');
+UPDATE public.place_pool SET thumbs_attempts = coalesce(thumbs_attempts, 0) + 1, thumbs_last_error = 'timeout'
+ WHERE id = '49430000-0000-4000-b7b4-000000000003';
+DELETE FROM public.ops_wake_mark;
+SELECT public.t4943b7b_ok(
+  public.issue_4943_b7a_wake_guard('kick_pending_thumb_backfill') IS TRUE
+  AND (SELECT ran AND wanted AND marks = 0 FROM public.t4943b7b_verdict('kick_pending_thumb_backfill')),
+  'B a place still pending after a failed attempt is retried by the next run (enforced, no mark)');
+
+-- C2: a place turns pending while a run is active; the carry tick consumes its mark; the run completes
+-- without it. The next run still goes.
+UPDATE public.place_pool SET thumbs_failed_at = now() WHERE id = '49430000-0000-4000-b7b4-000000000003';
+UPDATE public.photo_backfill_runs SET status = 'running' WHERE id = '49430000-0000-4000-b7b5-000000000001';
+SELECT public.t4943b7b_next_txn('kick_pending_thumb_backfill');
+UPDATE public.place_pool SET thumbs_failed_at = NULL WHERE id = '49430000-0000-4000-b7b4-000000000003';
+SELECT public.t4943b7b_ok(public.issue_4943_b7a_wake_guard('kick_pending_thumb_backfill') IS TRUE
+  AND public.t4943b7b_marks('kick_pending_thumb_backfill') = 0,
+  'C2-a the carry tick during the run consumes the new place''s mark');
+UPDATE public.photo_backfill_runs SET status = 'completed' WHERE id = '49430000-0000-4000-b7b5-000000000001';
+SELECT public.t4943b7b_ok(
+  public.issue_4943_b7a_wake_guard('kick_pending_thumb_backfill') IS TRUE
+  AND (SELECT ran AND wanted AND marks = 0 FROM public.t4943b7b_verdict('kick_pending_thumb_backfill')),
+  'C2 after the run completes the place still pending is served by the next run (enforced, no mark)');
+UPDATE public.place_pool SET thumbs_failed_at = now() WHERE id = '49430000-0000-4000-b7b4-000000000003';
+
 ALTER TABLE public.photo_backfill_runs RENAME TO t4943b7b_runs_gone;
 SELECT public.t4943b7b_ok(
   public.issue_4943_b7a_wake_guard('kick_pending_thumb_backfill') IS TRUE
   AND (SELECT ran AND wanted IS NULL AND reason = 'guard_error' FROM public.t4943b7b_verdict('kick_pending_thumb_backfill')),
-  'T-10 a guard error (the carry cannot be read) means the kicker runs, enforced, and the error is logged');
+  'T-10 a guard error (the due predicate cannot be read) means the kicker runs, enforced, and the error is logged');
 ALTER TABLE public.t4943b7b_runs_gone RENAME TO photo_backfill_runs;
 
 -- ── Rollback by key, refusing an md5 mismatch ───────────────────────────────
@@ -346,6 +425,13 @@ SELECT public.t4943b7b_ok(
   AND strpos((SELECT command FROM cron.job WHERE jobname = 'crm_reconcile_live'), 'issue_4943_b7a_wake_guard') > 0,
   'RB-4 with matching md5 the B7b rollback restores both exact prior commands and leaves the B7a guards in place');
 
+-- TRUNCATE of place_scores makes every pair new: one mark (statement trigger).
+DELETE FROM public.ops_wake_mark;
+SELECT public.t4943b7b_next_txn('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+TRUNCATE public.place_scores;
+SELECT public.t4943b7b_ok(public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_rescore_sweep') = 1,
+  'TR-1 a TRUNCATE of place_scores leaves one rescore mark');
+
 -- ── Shadow ──────────────────────────────────────────────────────────────────
 DELETE FROM public.ops_wake_shadow_daily;
 SELECT public.t4943b7b_ok(
@@ -359,19 +445,21 @@ DELETE FROM public.ops_wake_guard_runs;
 INSERT INTO public.ops_wake_guard_runs (job_key, at, marks, wanted, enforced, ran) VALUES
   ('meta_orch_1009_sub_d_ai_score_rescore_sweep', now() - interval '40 minutes', 0, false, false, true),
   ('meta_orch_1009_sub_d_ai_score_rescore_sweep', now() - interval '25 minutes', 0, false, false, true),
+  ('meta_orch_1009_sub_d_ai_score_rescore_sweep', now() - interval '10 minutes', 1, true, false, true),
   ('kick_pending_thumb_backfill', now() - interval '40 minutes', 0, false, false, true),
   ('kick_pending_thumb_backfill', now() - interval '25 minutes', 1, true, false, true);
-UPDATE public.place_scores SET scored_at = now() - interval '39 minutes'
- WHERE place_id = '49430000-0000-4000-b7b2-000000000001' AND signal_id = 't4943b7b_sig';
+-- Rescore evidence is the settled did_work (pg_net), not a scan of place_scores.
+UPDATE public.ops_wake_guard_runs SET did_work = true
+ WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND at IN (now() - interval '40 minutes', now() - interval '10 minutes');
 INSERT INTO public.photo_backfill_runs (city, country, total_places, total_batches, status, mode, created_at)
 VALUES ('ORCH-0957 place-photo thumbs', 'GLOBAL', 1, 1, 'completed', 'pre_photo_passed', now() - interval '39 minutes'),
        ('ORCH-0957 place-photo thumbs', 'GLOBAL', 1, 1, 'completed', 'pre_photo_passed', now() - interval '24 minutes');
 SELECT public.t4943b7b_ok(
-  (SELECT misses = 1 AND did_work_runs = 1 AND said_not_wanted = 2 AND backstop_runs = 2
+  (SELECT misses = 1 AND did_work_runs = 2 AND said_not_wanted = 2 AND backstop_runs = 3
      FROM public.issue_4943_b7a_wake_shadow(1) WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep')
   AND (SELECT misses = 1 AND did_work_runs = 2 AND said_not_wanted = 1
      FROM public.issue_4943_b7a_wake_shadow(1) WHERE job_key = 'kick_pending_thumb_backfill'),
-  'SH-2 a not-wanted run followed by a score write or a new global thumbs run is a miss; a wanted run that did work is not');
+  'SH-2 a not-wanted run that fired the scorer or created a global thumbs run is a miss; a wanted run that did work is not');
 
 ROLLBACK;
 
