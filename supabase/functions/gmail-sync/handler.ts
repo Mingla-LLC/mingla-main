@@ -212,15 +212,20 @@ export interface GmailDeps {
   log?: (line: string) => void;
 }
 
+/**
+ * One Gmail read. `call` names the kind of call (never an id or an address), so a failure recorded on the mailbox
+ * (push_error) says which call failed, e.g. "gmail 404 (message)" or "gmail 500 (history page 2)".
+ */
 async function gget(
   deps: GmailDeps,
   token: string,
   url: string,
+  call: string,
 ): Promise<Record<string, unknown>> {
   const res = await fetchWithTimeout(deps.fetcher ?? fetch, url, {
     headers: { authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw Object.assign(new Error(`gmail ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(`gmail ${res.status} (${call})`), { status: res.status });
   return await res.json();
 }
 
@@ -267,7 +272,7 @@ export async function keepSetupAttachments(
     });
     const row = prep.data as { file_id?: string; bucket?: string; path?: string } | null;
     if (prep.error || !row?.file_id) continue;
-    const body = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(f.id)}`);
+    const body = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(f.id)}`, "attachment");
     const bytes = b64urlToBytes(String(body.data ?? ""));
     if (!bytes.length || !(await deps.putObject(String(row.bucket), String(row.path), bytes, f.mime))) continue;
     const done = await deps.rpc("setup_reply_file_done", { p_file: row.file_id });
@@ -284,13 +289,24 @@ async function ingestIds(
 ): Promise<number> {
   let logged = 0;
   for (const id of ids) {
-    const m = await gget(
-      deps,
-      token,
-      `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${
-        encodeURIComponent(id)
-      }?format=full`,
-    ) as unknown as GmailMessage;
+    let m: GmailMessage;
+    try {
+      m = await gget(
+        deps,
+        token,
+        `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${
+          encodeURIComponent(id)
+        }?format=full`,
+        "message",
+      ) as unknown as GmailMessage;
+    } catch (e) {
+      // #4847: Gmail answers 404 for a message deleted after history or a list named it. It no longer exists, so
+      // there is nothing to log: skip it, or every retry stops on the same message and the mailbox never moves on.
+      // Every other error still fails the pass.
+      if ((e as { status?: number }).status !== 404) throw e;
+      (deps.log ?? console.log)(`[gmail-sync] message ${id.slice(0, 6)} is gone (404); skipped`);
+      continue;
+    }
     const r = await deps.rpc("gmail_ingest_message", {
       p_mailbox: mailbox,
       p_msg: parseGmail(m),
@@ -319,7 +335,7 @@ async function recentPass(deps: GmailDeps, token: string, mailbox: string): Prom
   do {
     const q = new URLSearchParams({ q: RECENT_QUERY, maxResults: "100" });
     if (page) q.set("pageToken", page);
-    const list = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages?${q}`) as {
+    const list = await gget(deps, token, `${GMAIL}/${encodeURIComponent(mailbox)}/messages?${q}`, "recent page") as {
       messages?: { id: string }[];
       nextPageToken?: string;
     };
@@ -428,7 +444,7 @@ async function catchupPass(
   for (;;) {
     const q = new URLSearchParams({ q: `after:${Math.floor(Date.parse(c.since) / 1000)}`, maxResults: "100" });
     if (cursor) q.set("pageToken", cursor);
-    const list = await gget(deps, token, `${base}/messages?${q}`) as { messages?: { id: string }[]; nextPageToken?: string };
+    const list = await gget(deps, token, `${base}/messages?${q}`, "catch-up page") as { messages?: { id: string }[]; nextPageToken?: string };
     logged += await ingestIds(deps, token, mailbox, [...new Set((list.messages ?? []).map((m) => m.id))]);
     cursor = list.nextPageToken ?? null;
     if (!cursor) return { history: c.history, more: false, logged, catchup: { ...c, cursor: null, done: true } };
@@ -459,7 +475,7 @@ export async function historyPass(
   const nowMs = deps.now?.() ?? Date.now();
   if (catchup) return await catchupPass(deps, token, mailbox, catchup, deadline);
   const current = async () => {
-    const profile = await gget(deps, token, `${base}/profile`) as { historyId?: string | number };
+    const profile = await gget(deps, token, `${base}/profile`, "profile") as { historyId?: string | number };
     const id = String(profile.historyId ?? "");
     if (!/^[0-9]{1,30}$/.test(id)) throw new Error("gmail profile: no history id");
     return id;
@@ -472,7 +488,9 @@ export async function historyPass(
   let covered: string | null = null;
   let logged = 0;
   let page: string | null = null;
+  let pageNo = 0;
   do {
+    pageNo++;
     const q = new URLSearchParams({
       startHistoryId: start,
       historyTypes: "messageAdded",
@@ -485,7 +503,7 @@ export async function historyPass(
       nextPageToken?: string;
     };
     try {
-      h = await gget(deps, token, `${base}/history?${q}`) as typeof h;
+      h = await gget(deps, token, `${base}/history?${q}`, `history page ${pageNo}`) as typeof h;
     } catch (e) {
       // Gmail answers 404 when startHistoryId is older than the history it keeps.
       if ((e as { status?: number }).status === 404 && page === null) {
@@ -498,6 +516,13 @@ export async function historyPass(
         };
         log(`[gmail-sync] push: history id expired; catching up every message since ${since} (${c.gap_s} s)`);
         return await catchupPass(deps, token, mailbox, c, deadline);
+      }
+      if ((e as { status?: number }).status === 404) {
+        // #4847: a 404 on a later page (Gmail dropped the history between two pages of one pass). Keep what the
+        // earlier pages covered and leave the rest pending: the next pass starts from there on a first page, where
+        // a 404 starts a catch-up. Nothing is skipped and the mailbox does not stick.
+        log(`[gmail-sync] push: history page ${pageNo} is gone (404); the next pass continues from what was covered`);
+        return { history: covered, more: true, logged };
       }
       throw e;
     }
@@ -794,6 +819,7 @@ export async function handleGmail(
           deps,
           token,
           `${GMAIL}/${encodeURIComponent(b.mailbox)}/messages?${q}`,
+          "backfill page",
         ) as { messages?: { id: string }[]; nextPageToken?: string };
         const ids = (list.messages ?? []).map((m) => m.id);
         logged += await ingestIds(deps, token, b.mailbox, ids);
