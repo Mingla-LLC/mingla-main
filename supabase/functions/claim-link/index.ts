@@ -647,8 +647,24 @@ export function createClaimLinkHandler(
       });
       if (error) return json(req, { ok: false, error: "unavailable" }, 503);
       const result = objectResult(data);
-      const response = { ok: true, ...result };
+      const response: Record<string, unknown> = { ok: true, ...result };
       if ((result.status === "active" || result.status === "expired") && code) {
+        // #4995: a signed-in caller learns whether the purchase is already
+        // theirs, so their own link opens the pass instead of asking for a
+        // code. Signed-out answers carry no ownership field.
+        const viewer = await deps.userId(req);
+        if (viewer !== null) {
+          const owner = await deps.rpc("issue_4995_claim_link_owner_view", {
+            p_code: typeof result.code === "string" ? result.code : code,
+            p_user_id: viewer,
+          });
+          const view = owner.error ? {} : objectResult(owner.data);
+          response.ownedByCaller = view.ownedByCaller === true;
+          if (view.ownedByCaller === true) {
+            response.ownedKind = view.ownedKind ?? null;
+            response.ownedId = view.ownedId ?? null;
+          }
+        }
         return json(req, { ...response, appLink: appLink(code, result.noun) });
       }
       return json(req, response);

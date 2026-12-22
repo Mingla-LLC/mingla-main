@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/claim-link/__tests__/issue_4995_claim_link_owned_by_caller.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-4995-claim-link-owned-by-caller-implementor",
+  "profile": "deno-1.46-stripe"
+}
