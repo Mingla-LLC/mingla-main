@@ -221,15 +221,16 @@ BEGIN
      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_temp'
        AND p.prosrc ~* 'set_config\s*\(\s*(''[^'']*''\s*\|\||[^''[:space:]])'
        -- [TEST-MOD-APPROVED #4943] the #4943 wake functions build 'issue_4943.wake_' || <job> (a fixed
-       -- prefix, never mingla.cover_video_apply).
-       AND NOT (n.nspname = 'public' AND p.proname IN ('ops_wake_mark_on_change', 'ops_wake_kick_on_change', 'issue_4943_b7a_wake_guard')
+       -- prefix, never mingla.cover_video_apply). [TEST-MOD-APPROVED #4943] combined step B: B6's
+       -- issue_4943_b6_reach_shadow_note_failure builds 'issue_4943_b6.failed_' || <scope> the same way.
+       AND NOT (n.nspname = 'public' AND p.proname IN ('ops_wake_mark_on_change', 'ops_wake_kick_on_change', 'issue_4943_b7a_wake_guard', 'issue_4943_b6_reach_shadow_note_failure')
                 AND p.prosrc !~* 'mingla\.cover_video_apply')) THEN
     RAISE EXCEPTION 'ISSUE-3801-T T7-02 FAIL: a function sets a setting from a non-literal name: %',
       (SELECT string_agg(n.nspname || '.' || p.proname, ', ') FROM pg_proc p
          JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname !~ '^pg_temp'
           AND p.prosrc ~* 'set_config\s*\(\s*(''[^'']*''\s*\|\||[^''[:space:]])'
-          AND NOT (n.nspname = 'public' AND p.proname IN ('ops_wake_mark_on_change', 'ops_wake_kick_on_change', 'issue_4943_b7a_wake_guard')
+          AND NOT (n.nspname = 'public' AND p.proname IN ('ops_wake_mark_on_change', 'ops_wake_kick_on_change', 'issue_4943_b7a_wake_guard', 'issue_4943_b6_reach_shadow_note_failure')
                    AND p.prosrc !~* 'mingla\.cover_video_apply'));
   END IF;
   IF EXISTS (
