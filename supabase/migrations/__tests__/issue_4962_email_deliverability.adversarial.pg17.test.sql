@@ -11,6 +11,12 @@
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- Demo brands: Harmattan Club, Lantern Room.
 
+
+-- Suites that run earlier in the migrations lane (#4422) re-apply their own older migration, which
+-- re-creates mkt_ingest_email_event and mkt_reconcile_email_event without the deliverability
+-- steps. Re-apply this issue's functions (idempotent) so the suite tests the shipped bodies.
+\ir ../20290315014962_issue_4962_email_deliverability_functions.sql
+
 BEGIN;
 
 CREATE FUNCTION pg_temp.ok(p_ok boolean, p_msg text) RETURNS void LANGUAGE plpgsql AS $$

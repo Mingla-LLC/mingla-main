@@ -23,6 +23,12 @@
 -- FAILS-ON-REVERT: without 20290315014962 every block fails (functions missing); restoring main's
 -- reconcile fails S-ON (no global suppression); restoring main's claim fails C-HELD.
 
+
+-- Suites that run earlier in the migrations lane (#4422) re-apply their own older migration, which
+-- re-creates mkt_ingest_email_event and mkt_reconcile_email_event without the deliverability
+-- steps. Re-apply this issue's functions (idempotent) so the suite tests the shipped bodies.
+\ir ../20290315014962_issue_4962_email_deliverability_functions.sql
+
 BEGIN;
 
 CREATE FUNCTION pg_temp.ok(p_ok boolean, p_msg text) RETURNS void LANGUAGE plpgsql AS $$
