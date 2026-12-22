@@ -389,16 +389,76 @@ SELECT public.t4943b8_ok(
   EXISTS (SELECT 1 FROM public.issue_4943_due_guard_shadow(168) s
           WHERE s.jobname = 'orch_0788_notification_retry_sweeper'
             AND s.runs = 5 AND s.said_due = 1 AND s.said_not_due = 4 AND s.settled = 4
-            AND s.unknown_claim = 1 AND s.missed_work = 1 AND s.due_but_no_work = 0 AND s.enforced_now)
+            AND s.unknown_claim = 1 AND s.missed_work = 1 AND s.due_but_no_work = 0 AND s.enforced_now
+            AND NOT s.safe_to_enforce)
   AND EXISTS (SELECT 1 FROM public.issue_4943_due_guard_shadow(168) s
           WHERE s.jobname = 'issue_4847_recording_retry' AND s.runs = 2 AND s.missed_work = 1),
   'SH-2 the shadow read counts verdicts and names a miss (said not due, function claimed work)');
 
 INSERT INTO public.ops_cron_due_guard_runs(jobname, at, pid, due, enforced, called)
 VALUES ('issue_4847_recording_retry', now() - interval '9 days', 9301, true, false, true);
-SELECT public.issue_4943_b8_settle_due_guard_runs('issue_4847_recording_retry');
+SELECT public.issue_4943_b8_prune_due_guard_runs('issue_4847_recording_retry');
 SELECT public.t4943b8_ok(NOT EXISTS (SELECT 1 FROM public.ops_cron_due_guard_runs WHERE pid = 9301),
   'SH-3 runs older than 8 days are pruned');
+
+-- ── SAFE: safe_to_enforce only when the shadow really measured ─────────────
+DELETE FROM public.ops_cron_due_guard_runs;
+-- 7.3 days of settled runs every 5 minutes for the sweeper, all clean.
+INSERT INTO public.ops_cron_due_guard_runs(jobname, at, pid, due, enforced, called, settled_at, claimed)
+SELECT 'orch_0788_notification_retry_sweeper', now() - make_interval(mins => 5 * g), 1, g % 2 = 0, false, true, now(),
+       CASE WHEN g % 2 = 0 THEN 1 ELSE 0 END
+FROM generate_series(1, 2100) g;
+SELECT public.t4943b8_ok(
+  (SELECT safe_to_enforce AND missed_work = 0 AND unknown_not_due = 0 FROM public.issue_4943_due_guard_shadow(168)
+    WHERE jobname = 'orch_0788_notification_retry_sweeper')
+  AND NOT (SELECT safe_to_enforce FROM public.issue_4943_due_guard_shadow(168) WHERE jobname = 'issue_4847_recording_retry'),
+  'SAFE-1 seven clean, settled days: safe; a job with no runs: not safe');
+UPDATE public.ops_cron_due_guard_runs SET claimed = NULL WHERE id = (
+  SELECT min(id) FROM public.ops_cron_due_guard_runs WHERE NOT due);
+SELECT public.t4943b8_ok(
+  (SELECT NOT safe_to_enforce AND unknown_not_due = 1 AND missed_work = 0 FROM public.issue_4943_due_guard_shadow(168)
+    WHERE jobname = 'orch_0788_notification_retry_sweeper'),
+  'SAFE-2 one "not due" run with an unknown claim: not safe (missed_work alone reads 0)');
+UPDATE public.ops_cron_due_guard_runs SET claimed = 0 WHERE claimed IS NULL;
+UPDATE public.ops_cron_due_guard_runs SET settled_at = NULL WHERE id IN (
+  SELECT id FROM public.ops_cron_due_guard_runs ORDER BY id LIMIT 120);
+SELECT public.t4943b8_ok(
+  (SELECT NOT safe_to_enforce FROM public.issue_4943_due_guard_shadow(168) WHERE jobname = 'orch_0788_notification_retry_sweeper'),
+  'SAFE-3 under 95 % of runs settled: not safe');
+UPDATE public.ops_cron_due_guard_runs SET settled_at = now();
+DELETE FROM public.ops_cron_due_guard_runs WHERE at < now() - interval '6 days';
+SELECT public.t4943b8_ok(
+  (SELECT NOT safe_to_enforce FROM public.issue_4943_due_guard_shadow(168) WHERE jobname = 'orch_0788_notification_retry_sweeper'),
+  'SAFE-4 under 7 days of runs: not safe');
+
+-- ── PRUNE runs even when settle fails ────────────────────────────────────────
+DELETE FROM public.ops_cron_due_guard_runs;
+INSERT INTO public.ops_cron_due_guard_runs(jobname, at, pid, due, enforced, called)
+VALUES ('issue_4847_recording_retry', now() - interval '9 days', 9401, true, false, true);
+ALTER TABLE public.ops_cron_http_requests RENAME TO t4943b8_hidden_requests;
+SELECT public.t4943b8_ok(public.issue_4943_b8_due_guard('issue_4847_recording_retry'),
+  'PRUNE-1a the guard still answers while settle cannot read the request log');
+ALTER TABLE public.t4943b8_hidden_requests RENAME TO ops_cron_http_requests;
+SELECT public.t4943b8_ok(NOT EXISTS (SELECT 1 FROM public.ops_cron_due_guard_runs WHERE pid = 9401),
+  'PRUNE-1b ... and the 9-day-old run was pruned anyway');
+
+-- ── ROLLBACK refuses an unexpected prior command ─────────────────────────────
+CREATE TEMP TABLE t4943b8_cmd AS SELECT jobname, command FROM cron.job;
+UPDATE public.ops_cron_due_guards SET prior_command = 'SELECT 1' WHERE jobname = 'orch_0788_notification_retry_sweeper';
+DO $d$
+DECLARE v_refused boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.issue_4943_b8_rollback_due_guards();
+  EXCEPTION WHEN OTHERS THEN
+    v_refused := SQLERRM LIKE '%rollback refused%';
+  END;
+  PERFORM public.t4943b8_ok(v_refused, 'RB-1 rollback refuses when prior_command md5 is not production''s');
+END
+$d$;
+SELECT public.t4943b8_ok(
+  NOT EXISTS (SELECT 1 FROM cron.job j JOIN t4943b8_cmd c USING (jobname) WHERE j.command IS DISTINCT FROM c.command),
+  'RB-2 ... and no job command changed');
 
 -- ── ACL ──────────────────────────────────────────────────────────────────────
 SELECT public.t4943b8_ok(
@@ -408,6 +468,15 @@ SELECT public.t4943b8_ok(
   AND NOT has_function_privilege('authenticated', 'public.issue_4943_b8_job_due(text,timestamptz,timestamptz)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.issue_4943_b8_settle_due_guard_runs(text)', 'EXECUTE')
   AND has_function_privilege('service_role', 'public.issue_4943_due_guard_shadow(integer)', 'EXECUTE')
+  AND NOT has_function_privilege('service_role', 'public.issue_4943_b8_due_guard(text)', 'EXECUTE')
+  AND NOT has_function_privilege('service_role', 'public.issue_4943_b8_settle_due_guard_runs(text)', 'EXECUTE')
+  AND NOT has_function_privilege('service_role', 'public.issue_4943_b8_prune_due_guard_runs(text)', 'EXECUTE')
+  AND NOT has_function_privilege('service_role', 'public.issue_4943_b8_rollback_due_guards()', 'EXECUTE')
+  AND NOT has_column_privilege('service_role', 'public.ops_cron_due_guards', 'prior_command', 'UPDATE')
+  AND NOT has_table_privilege('service_role', 'public.ops_cron_due_guards', 'INSERT,UPDATE,DELETE,TRUNCATE')
+  AND NOT has_table_privilege('service_role', 'public.ops_cron_due_guard_runs', 'INSERT,UPDATE,DELETE,TRUNCATE')
+  AND NOT has_table_privilege('anon', 'public.ops_cron_due_guard_runs', 'INSERT,UPDATE,DELETE,TRUNCATE')
+  AND has_table_privilege('service_role', 'public.ops_cron_due_guard_runs', 'SELECT')
   AND NOT has_table_privilege('anon', 'public.ops_cron_due_guard_runs', 'SELECT')
   AND NOT has_table_privilege('authenticated', 'public.ops_cron_due_guards', 'SELECT')
   AND (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ops_cron_due_guard_runs'::regclass)

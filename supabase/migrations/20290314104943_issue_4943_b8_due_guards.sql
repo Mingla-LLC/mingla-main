@@ -61,16 +61,26 @@
 -- jobs, pure SQL jobs (no HTTP call to skip), and issue_4111_enquiry_guest_digest
 -- (already guarded in its own command).
 --
--- SWITCH ONE JOB ON (only after its shadow shows misses = 0):
+-- TIMING: a row that changes state while a tick is running (after the guard
+-- read it) is picked up on the next tick, exactly as the function itself would.
+--
+-- SWITCH ONE JOB ON only when the shadow read says safe_to_enforce (no miss, no
+-- unknown claim on a "not due" run, >= 95 % of runs settled, >= 7 days of runs):
 --   UPDATE public.admin_config SET value = 'true'::jsonb, updated_at = now()
---   WHERE key = 'issue_4943_due_guard_enforce:<jobname>';
+--   WHERE key = 'issue_4943_due_guard_enforce:<jobname>'
+--     AND (SELECT s.safe_to_enforce FROM public.issue_4943_due_guard_shadow(168) s
+--          WHERE s.jobname = '<jobname>');
+--   (0 rows updated = not safe yet.)
 -- Instant off: set the value back to 'false'::jsonb.
 --
 -- ROLLBACK (as postgres):
---   SELECT cron.alter_job(job_id := j.jobid, command := g.prior_command)
---   FROM cron.job j JOIN public.ops_cron_due_guards g ON g.jobname = j.jobname;
---   then DROP FUNCTION public.issue_4943_due_guard_shadow(integer),
+--   SELECT public.issue_4943_b8_rollback_due_guards();
+--   It checks md5(prior_command) of every guarded job against the production
+--   md5 below and refuses (changes nothing) on any mismatch; otherwise it puts
+--   each job's prior command back. Then DROP FUNCTION
+--   public.issue_4943_b8_rollback_due_guards(), public.issue_4943_due_guard_shadow(integer),
 --   public.issue_4943_b8_due_guard(text), public.issue_4943_b8_settle_due_guard_runs(text),
+--   public.issue_4943_b8_prune_due_guard_runs(text),
 --   public.issue_4943_b8_job_due(text, timestamptz, timestamptz),
 --   public.issue_4943_b8_guarded_command(text, text);
 --   DROP TABLE public.ops_cron_due_guard_runs, public.ops_cron_due_guards;
@@ -78,8 +88,9 @@
 --   and restore both registry rows' owner_migration
 --   (20280406024275_issue_4275_cron_stagger_more.sql, 20290123004847_issue_4847_m49_call_jobs.sql).
 -- Production commands before this migration: md5 89f2d92522305bcb465f206ab43a5877
--- (notification retry) and 2c987cfa79594ac5de7351ceebbe0996 (recording retry),
--- read 2026-12-21; the prior_command column holds them verbatim.
+-- (orch_0788_notification_retry_sweeper, job 16) and 2c987cfa79594ac5de7351ceebbe0996
+-- (issue_4847_recording_retry, job 166), read 2026-12-21; the prior_command column
+-- holds them verbatim.
 
 DO $precheck$
 BEGIN
@@ -109,7 +120,7 @@ COMMENT ON TABLE public.ops_cron_due_guards IS
   'before the guard (rollback: cron.alter_job(command := prior_command)). Switch: admin_config issue_4943_due_guard_enforce:<jobname>.';
 
 ALTER TABLE public.ops_cron_due_guards ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.ops_cron_due_guards FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.ops_cron_due_guards FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.ops_cron_due_guards TO service_role;
 
 INSERT INTO public.ops_cron_due_guards (jobname, function_path) VALUES
@@ -140,8 +151,8 @@ COMMENT ON TABLE public.ops_cron_due_guard_runs IS
   'at = the cron transaction time, the same value ops_cron_http_requests.at records. Kept 8 days.';
 
 ALTER TABLE public.ops_cron_due_guard_runs ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.ops_cron_due_guard_runs FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON SEQUENCE public.ops_cron_due_guard_runs_id_seq FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.ops_cron_due_guard_runs FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON SEQUENCE public.ops_cron_due_guard_runs_id_seq FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.ops_cron_due_guard_runs TO service_role;
 
 -- ── 3. The predicates ────────────────────────────────────────────────────────
@@ -215,9 +226,6 @@ AS $function$
 DECLARE
   v_settled integer;
 BEGIN
-  DELETE FROM public.ops_cron_due_guard_runs r
-  WHERE r.jobname = p_jobname AND r.at < now() - interval '8 days';
-
   WITH todo AS (
     SELECT r.id, r.at, r.pid, r.called
     FROM public.ops_cron_due_guard_runs r
@@ -272,7 +280,26 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.issue_4943_b8_settle_due_guard_runs(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_b8_settle_due_guard_runs(text) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Retention, on its own so a settle failure never stops it.
+CREATE OR REPLACE FUNCTION public.issue_4943_b8_prune_due_guard_runs(p_jobname text)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_deleted integer;
+BEGIN
+  DELETE FROM public.ops_cron_due_guard_runs r
+  WHERE r.jobname = p_jobname AND r.at < now() - interval '8 days';
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  RETURN v_deleted;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_4943_b8_prune_due_guard_runs(text) FROM PUBLIC, anon, authenticated, service_role;
 
 -- ── 4b. The guard the job command calls ─────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.issue_4943_b8_due_guard(p_jobname text)
@@ -288,6 +315,12 @@ DECLARE
   v_reason  text;
   v_enforce boolean := false;
 BEGIN
+  BEGIN
+    PERFORM public.issue_4943_b8_prune_due_guard_runs(p_jobname);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'issue_4943 B8: could not prune runs of %: %', p_jobname, SQLERRM;
+  END;
+
   BEGIN
     PERFORM public.issue_4943_b8_settle_due_guard_runs(p_jobname);
   EXCEPTION WHEN OTHERS THEN
@@ -322,7 +355,7 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.issue_4943_b8_due_guard(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_b8_due_guard(text) FROM PUBLIC, anon, authenticated, service_role;
 
 COMMENT ON FUNCTION public.issue_4943_b8_due_guard(text) IS
   'Issue #4943 B8. Called in the WHERE clause of a guarded cron job. Records the verdict; returns true (make the call) when the '
@@ -385,7 +418,7 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.issue_4943_b8_guarded_command(text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.issue_4943_b8_guarded_command(text, text) FROM PUBLIC, anon, authenticated, service_role;
 
 DO $guard$
 DECLARE
@@ -424,7 +457,11 @@ END
 $guard$;
 
 -- ── 7. The shadow read ───────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.issue_4943_due_guard_shadow(p_window_hours integer DEFAULT 168)
+-- safe_to_enforce is true only when the shadow actually measured: no miss, no
+-- "not due" run whose claim is unknown, >= 95 % of runs settled, and runs
+-- going back at least 7 days. A job with no measurements is never safe.
+DROP FUNCTION IF EXISTS public.issue_4943_due_guard_shadow(integer);
+CREATE FUNCTION public.issue_4943_due_guard_shadow(p_window_hours integer DEFAULT 168)
 RETURNS TABLE (
   jobname           text,
   enforced_now      boolean,
@@ -434,40 +471,96 @@ RETURNS TABLE (
   skipped_calls     bigint,
   settled           bigint,
   unknown_claim     bigint,
+  unknown_not_due   bigint,
   due_but_no_work   bigint,
   missed_work       bigint,
-  last_missed_at    timestamptz
+  last_missed_at    timestamptz,
+  first_run_at      timestamptz,
+  safe_to_enforce   boolean
 )
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-  SELECT g.jobname,
-         coalesce((SELECT c.value = 'true'::jsonb FROM public.admin_config c
-                   WHERE c.key = 'issue_4943_due_guard_enforce:' || g.jobname), false),
-         count(r.id),
-         count(r.id) FILTER (WHERE r.due),
-         count(r.id) FILTER (WHERE NOT r.due),
-         count(r.id) FILTER (WHERE NOT r.called),
-         count(r.id) FILTER (WHERE r.settled_at IS NOT NULL),
-         count(r.id) FILTER (WHERE r.settled_at IS NOT NULL AND r.called AND r.claimed IS NULL),
-         count(r.id) FILTER (WHERE r.due AND r.claimed = 0),
-         count(r.id) FILTER (WHERE NOT r.due AND r.claimed > 0),
-         max(r.at) FILTER (WHERE NOT r.due AND r.claimed > 0)
-  FROM public.ops_cron_due_guards g
-  LEFT JOIN public.ops_cron_due_guard_runs r
-    ON r.jobname = g.jobname AND r.at > now() - make_interval(hours => GREATEST(p_window_hours, 1))
-  GROUP BY g.jobname
-  ORDER BY g.jobname;
+  WITH agg AS (
+    SELECT g.jobname,
+           coalesce((SELECT c.value = 'true'::jsonb FROM public.admin_config c
+                     WHERE c.key = 'issue_4943_due_guard_enforce:' || g.jobname), false) AS enforced_now,
+           count(r.id) AS runs,
+           count(r.id) FILTER (WHERE r.due) AS said_due,
+           count(r.id) FILTER (WHERE NOT r.due) AS said_not_due,
+           count(r.id) FILTER (WHERE NOT r.called) AS skipped_calls,
+           count(r.id) FILTER (WHERE r.settled_at IS NOT NULL) AS settled,
+           count(r.id) FILTER (WHERE r.settled_at IS NOT NULL AND r.called AND r.claimed IS NULL) AS unknown_claim,
+           count(r.id) FILTER (WHERE r.settled_at IS NOT NULL AND r.called AND NOT r.due AND r.claimed IS NULL) AS unknown_not_due,
+           count(r.id) FILTER (WHERE r.due AND r.claimed = 0) AS due_but_no_work,
+           count(r.id) FILTER (WHERE NOT r.due AND r.claimed > 0) AS missed_work,
+           max(r.at) FILTER (WHERE NOT r.due AND r.claimed > 0) AS last_missed_at,
+           (SELECT min(f.at) FROM public.ops_cron_due_guard_runs f WHERE f.jobname = g.jobname) AS first_run_at
+    FROM public.ops_cron_due_guards g
+    LEFT JOIN public.ops_cron_due_guard_runs r
+      ON r.jobname = g.jobname AND r.at > now() - make_interval(hours => GREATEST(p_window_hours, 1))
+    GROUP BY g.jobname
+  )
+  SELECT a.jobname, a.enforced_now, a.runs, a.said_due, a.said_not_due, a.skipped_calls, a.settled,
+         a.unknown_claim, a.unknown_not_due, a.due_but_no_work, a.missed_work, a.last_missed_at, a.first_run_at,
+         (a.runs > 0
+          AND a.missed_work = 0
+          AND a.unknown_not_due = 0
+          AND a.settled >= 0.95 * a.runs
+          AND a.first_run_at <= now() - interval '7 days')
+  FROM agg a
+  ORDER BY a.jobname;
 $function$;
 
 REVOKE ALL ON FUNCTION public.issue_4943_due_guard_shadow(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_4943_due_guard_shadow(integer) TO service_role;
 
 COMMENT ON FUNCTION public.issue_4943_due_guard_shadow(integer) IS
-  'Issue #4943 B8. Per guarded job over the window: runs, verdicts, skipped calls, and missed_work = runs where the guard said '
-  'not due but the function claimed work. Switch a job on only when missed_work stays 0 for 7 days.';
+  'Issue #4943 B8. Per guarded job over the window: runs, verdicts, skipped calls, missed_work (guard said not due, function '
+  'claimed work) and safe_to_enforce (no miss, no unknown claim on a not-due run, >= 95 % settled, >= 7 days of runs). '
+  'Pass a window of at least 168 hours. Switch a job on only when safe_to_enforce.';
+
+-- ── 7b. Rollback, refusing an unexpected prior command ───────────────────────
+CREATE OR REPLACE FUNCTION public.issue_4943_b8_rollback_due_guards()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_row record;
+  v_restored integer := 0;
+BEGIN
+  -- Check every row first: a single mismatch restores nothing.
+  FOR v_row IN
+    SELECT g.jobname, g.prior_command,
+           CASE g.jobname
+             WHEN 'orch_0788_notification_retry_sweeper' THEN '89f2d92522305bcb465f206ab43a5877'
+             WHEN 'issue_4847_recording_retry' THEN '2c987cfa79594ac5de7351ceebbe0996'
+           END AS expected_md5
+    FROM public.ops_cron_due_guards g
+    WHERE g.prior_command IS NOT NULL
+  LOOP
+    IF v_row.expected_md5 IS NULL OR md5(v_row.prior_command) <> v_row.expected_md5 THEN
+      RAISE EXCEPTION '#4943 B8 rollback refused: prior_command of % has md5 %, expected %',
+        v_row.jobname, md5(v_row.prior_command), coalesce(v_row.expected_md5, '(none)');
+    END IF;
+  END LOOP;
+  FOR v_row IN
+    SELECT j.jobid, g.prior_command
+    FROM public.ops_cron_due_guards g JOIN cron.job j ON j.jobname = g.jobname
+    WHERE g.prior_command IS NOT NULL
+  LOOP
+    PERFORM cron.alter_job(job_id := v_row.jobid, command := v_row.prior_command);
+    v_restored := v_restored + 1;
+  END LOOP;
+  RETURN v_restored;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.issue_4943_b8_rollback_due_guards() FROM PUBLIC, anon, authenticated, service_role;
 
 -- ── 8. Registry: the command now lives here ──────────────────────────────────
 INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status) VALUES
