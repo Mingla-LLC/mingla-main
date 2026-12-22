@@ -38,6 +38,7 @@ const fake = {
   setAuth: [] as (string | null)[],
   authListeners: [] as ((event: string, session: { access_token: string } | null) => void)[],
   authUnsubs: 0,
+  onPageRead: null as null | (() => void),
 };
 
 function builder(table: string) {
@@ -46,6 +47,9 @@ function builder(table: string) {
   const resolve = () => {
     if (table === "feature_flags") {
       return { data: fake.flag === null ? null : { is_enabled: fake.flag }, error: null };
+    }
+    if (calls.some(([n, a]) => n === "order" && (a[1] as { ascending?: boolean } | undefined)?.ascending === false)) {
+      fake.onPageRead?.();
     }
     let rows = fake.server.filter((r) => r.user_id === USER);
     for (const [name, args] of calls) {
@@ -155,6 +159,7 @@ beforeEach(() => {
   fake.setAuth = [];
   fake.authListeners = [];
   fake.authUnsubs = 0;
+  fake.onPageRead = null;
   captured.length = 0;
 });
 
@@ -164,6 +169,33 @@ afterEach(() => {
 });
 
 describe("#4943 B13 Host notifications live", () => {
+  test("R4 a notification added while the page read is in flight is not removed", async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => row("n" + i, i));
+    fake.server = rows;
+    qc.setQueryData(KEY, [...rows].reverse());
+    // postgres_changes (the inbox refetch) lands "fresh" while the catch-up read is on the wire.
+    fake.onPageRead = () => live.upsertBusinessNotifications(qc, KEY, [row("fresh", 50) as never]);
+    const leave = live.joinBusinessNotificationsLive({ userId: USER, queryClient: qc, listKey: KEY });
+    await settle();
+    lastChannel().status?.("SUBSCRIBED");
+    await settle();
+    expect(list().some((r) => r.id === "fresh")).toBe(true);
+    leave();
+  });
+
+  test("R5 rows tied at the full page's oldest created_at are not removed", async () => {
+    const newer = Array.from({ length: core.CATCH_UP_LIMIT - 1 }, (_, i) => row("n" + i, 100 + i));
+    const tied = [row("t1", 50), row("t2", 50), row("t3", 50)];
+    fake.server = [...newer, ...tied];
+    qc.setQueryData(KEY, [...newer].reverse().concat(tied));
+    const leave = live.joinBusinessNotificationsLive({ userId: USER, queryClient: qc, listKey: KEY });
+    await settle();
+    lastChannel().status?.("SUBSCRIBED");
+    await settle();
+    expect(list()).toHaveLength(core.CATCH_UP_LIMIT + 2);
+    leave();
+  });
+
   test("T1 catch-up after a simulated gap delivers the missed notifications once", async () => {
     fake.server = [row("n1", 1)];
     qc.setQueryData(KEY, [row("n1", 1)]);

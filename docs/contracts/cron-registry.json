@@ -45,7 +45,7 @@
       "active": true,
       "class": "A",
       "money": false,
-      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
+      "owner_migration": "20290315104943_issue_4943_b13_notifications_broadcast.sql",
       "status": "live"
     },
     {

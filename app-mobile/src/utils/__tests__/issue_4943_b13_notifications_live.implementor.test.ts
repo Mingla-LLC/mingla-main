@@ -7,6 +7,7 @@
 // MINGLA-INVARIANT: I-NOTIFICATIONS-LIVE-KILL-SWITCH | issue #4943 | feature flag
 //   realtime_broadcast_notifications = false means no broadcast subscription; sign-out leaves it.
 //
+// R4/R5 (tester retest): reconcile from the pre-read snapshot, strictly newer than the page edge.
 // FAILS-ON-REVERT: drop the catchUp() call from onStatus and T1/T1c fail; insert on 'updated' and
 // ADV-1 fails; make apply skip the dedupe
 // and T2 fails; drop closeAll() from stop and T3 fails; ignore isEnabled and T4 fails.
@@ -15,6 +16,7 @@ import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.t
 import {
   CATCH_UP_LIMIT,
   FETCH_BATCH_MS,
+  FETCH_IDS_CHUNK,
   REPORT_EVERY_MS,
   SETTLE_MS,
   SIDE_BY_SIDE_EVENT,
@@ -29,7 +31,7 @@ import {
 
 type Row = { id: string; created_at: string; title?: string };
 
-function rig(opts: { enabled?: boolean | (() => boolean); server?: Row[]; cache?: Row[] } = {}) {
+function rig(opts: { enabled?: boolean | (() => boolean); server?: Row[]; cache?: Row[]; duringPageRead?: (cache: Map<string, Row>) => void } = {}) {
   let t = 1_000_000;
   const timers = new Map<number, { at: number; fn: () => void }>();
   let nextTimer = 1;
@@ -80,6 +82,7 @@ function rig(opts: { enabled?: boolean | (() => boolean); server?: Row[]; cache?
     },
     fetchPage: (limit) => {
       log.pageReads += 1;
+      opts.duringPageRead?.(cache);
       return Promise.resolve(
         [...server].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, limit),
       );
@@ -379,5 +382,50 @@ Deno.test("T4b an unreadable flag is not an OFF; OFF read on a rejoin leaves the
   await r.flush();
   assertEquals(r.log.closed, 1);
   assertEquals(live.state().off, true);
+  live.stop();
+});
+
+Deno.test("R4 a notification another path adds while the page read is in flight is not removed", async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ id: "n" + i, created_at: iso(i) }));
+  const r = rig({
+    cache: rows,
+    server: rows,
+    // postgres_changes delivers "fresh" while the catch-up read is on the wire.
+    duringPageRead: (cache) => cache.set("fresh", { id: "fresh", created_at: iso(50) }),
+  });
+  const live = createNotificationsLive(r.deps);
+  live.start();
+  await r.flush();
+  r.status("SUBSCRIBED");
+  await r.flush();
+  assertEquals(r.cache.has("fresh"), true, "removed: " + r.log.removed.join(","));
+  assertEquals(r.log.removed, []);
+  live.stop();
+});
+
+Deno.test("R5 rows tied at the full page's oldest created_at (past the limit) are not removed", async () => {
+  const newer = Array.from({ length: CATCH_UP_LIMIT - 1 }, (_, i) => ({ id: "n" + i, created_at: iso(100 + i) }));
+  const tied = [{ id: "t1", created_at: iso(50) }, { id: "t2", created_at: iso(50) }, { id: "t3", created_at: iso(50) }];
+  const r = rig({ cache: [...newer, ...tied], server: [...newer, ...tied] });
+  const live = createNotificationsLive(r.deps);
+  live.start();
+  await r.flush();
+  r.status("SUBSCRIBED");
+  await r.flush();
+  assertEquals(r.log.removed, [], "removed live rows: " + r.log.removed.join(","));
+  assertEquals(r.cache.size, CATCH_UP_LIMIT + 2);
+  live.stop();
+});
+
+Deno.test("R6 by-id reads go in chunks of FETCH_IDS_CHUNK ids", async () => {
+  const ids = Array.from({ length: FETCH_IDS_CHUNK * 2 + 5 }, (_, i) => "u" + i);
+  const r = rig({ cache: ids.map((id) => ({ id, created_at: iso(1) })), server: ids.map((id) => ({ id, created_at: iso(1) })) });
+  const live = createNotificationsLive(r.deps);
+  live.start();
+  await r.flush();
+  for (const id of ids) r.msg("notification_updated", { notification_id: id, op: "updated", app: "explorer", created_at: iso(1) });
+  await r.advance(FETCH_BATCH_MS);
+  assertEquals(r.log.fetchByIds.map((c) => c.length), [FETCH_IDS_CHUNK, FETCH_IDS_CHUNK, 5]);
+  assertEquals(r.log.removed, []);
   live.stop();
 });

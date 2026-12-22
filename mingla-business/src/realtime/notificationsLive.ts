@@ -76,6 +76,8 @@ export const NOTIFICATIONS_TOPIC_PREFIX = "user:";
 export const NOTIFICATIONS_LIVE_FLAG = "realtime_broadcast_notifications";
 export const CATCH_UP_LIMIT = 50;
 export const FETCH_BATCH_MS = 200;
+/** Ids per by-id read (they go in the URL). */
+export const FETCH_IDS_CHUNK = 100;
 /** A created id waits this long for the other path before it is counted as missed by it. */
 export const SETTLE_MS = 30_000;
 export const REPORT_EVERY_MS = 600_000;
@@ -232,9 +234,12 @@ export function createNotificationsLive<Row extends LiveRow>(
     const batch = new Map(pending);
     pending.clear();
     const ids = [...batch.keys()];
-    let rows: Row[];
+    let rows: Row[] = [];
     try {
-      rows = await deps.fetchByIds(ids);
+      // Ids travel in the request URL: at most FETCH_IDS_CHUNK per read.
+      for (let i = 0; i < ids.length; i += FETCH_IDS_CHUNK) {
+        rows = rows.concat(await deps.fetchByIds(ids.slice(i, i + FETCH_IDS_CHUNK)));
+      }
     } catch {
       if (live && gen === generation) {
         counts.resyncs += 1;
@@ -317,11 +322,13 @@ export function createNotificationsLive<Row extends LiveRow>(
       return;
     }
     // Rows the page covers (all of them when the page is not full) that it no longer returns.
+    // Judged only against the snapshot taken BEFORE the read, so a row another path added while
+    // the read was in flight is never removed; and when the page is full, only rows strictly
+    // newer than its oldest created_at, so rows tied at that edge (past the limit) stay.
     const inPage = new Set(page.map((r) => r.id));
     const floor = full && oldest !== null ? Date.parse(oldest) : -Infinity;
-    const gone = deps
-      .cachedRows()
-      .filter((r) => !inPage.has(r.id) && Date.parse(r.created_at) >= floor)
+    const gone = before
+      .filter((r) => !inPage.has(r.id) && (full ? Date.parse(r.created_at) > floor : true))
       .map((r) => r.id);
     if (gone.length > 0) deps.remove(gone);
     if (page.length === 0) return;

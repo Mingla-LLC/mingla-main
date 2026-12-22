@@ -54,7 +54,8 @@
 --       +    WHERE EXISTS (SELECT 1 FROM quiet)
 --       +      AND ((expires_at IS NOT NULL AND expires_at < NOW())
 --       +       OR created_at < NOW() - INTERVAL '90 days');
---     Schedule, owner and the rows it deletes are unchanged.
+--     Schedule, role and the rows it deletes are unchanged; its public.ops_cron_registry row now
+--     names this migration as owner_migration (schedule and active unchanged, so drift stays 0).
 --   * Policy "user_topic_owner_can_receive" on realtime.messages (FOR SELECT TO authenticated):
 --     extension 'broadcast' and topic = 'user:' || auth.uid(). Only the owner of the topic may
 --     join it; anon and every other person cannot. There is no INSERT policy: no client may send
@@ -268,6 +269,13 @@ BEGIN
   ELSE
     RAISE EXCEPTION 'issue_4943_b13: cleanup-old-notifications has an unexpected command (md5 %); not changing it', v_md5;
   END IF;
+  -- The cron registry names this migration as the owner of the job's current command (schedule,
+  -- active, class unchanged, so the drift check stays at 0).
+  INSERT INTO public.ops_cron_registry (jobname, schedule, active, class, money, owner_migration, status) VALUES
+    ('cleanup-old-notifications', '0 3 * * 0', true, 'A', false, '20290315104943_issue_4943_b13_notifications_broadcast.sql', 'live')
+  ON CONFLICT (jobname) DO UPDATE
+    SET schedule = EXCLUDED.schedule, active = EXCLUDED.active, class = EXCLUDED.class,
+        money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;
 END;
 $b13_cleanup$;
 

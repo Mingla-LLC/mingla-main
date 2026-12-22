@@ -38,6 +38,8 @@ const followUps = [
   "20290311004912_issue_4912_explorer_save_nudge.sql",
   // #4847: the minutely People cache refresh, registered by the migration that schedules it.
   "20290312104847_issue_4847_people_one_screen.sql",
+  // #4943 B13: cleanup-old-notifications' command now silences its broadcasts; B13 owns it.
+  "20290315104943_issue_4943_b13_notifications_broadcast.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {
@@ -94,7 +96,10 @@ Deno.test("B1-C4 the 12 unowned jobs are owned now, and the reminders start swit
   for (const n of adopted) {
     const j = contract.jobs.find((x) => x.jobname === n);
     assert(j, `${n} is in the contract`);
-    assertEquals(j.owner_migration, "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql");
+    // #4943 B13 changed cleanup-old-notifications' command and took ownership of it.
+    assertEquals(j.owner_migration, n === "cleanup-old-notifications"
+      ? "20290315104943_issue_4943_b13_notifications_broadcast.sql"
+      : "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql");
   }
   for (const t of ["tomorrow", "today", "feedback"]) {
     const j = contract.jobs.find((x) => x.jobname === `notify-calendar-reminder-${t}`);

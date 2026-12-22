@@ -320,6 +320,10 @@ begin
   end if;
   v_cmd := coalesce(v_cmd, E'\r\n    WITH quiet AS (SELECT set_config(\'mingla.notifications_broadcast\', \'off\', true))\r\n    DELETE FROM public.notifications\r\n    WHERE EXISTS (SELECT 1 FROM quiet)\r\n      AND ((expires_at IS NOT NULL AND expires_at < NOW())\r\n       OR created_at < NOW() - INTERVAL \'90 days\');\r\n    ');
   perform pg_temp.chk('QUIET', 'the cleanup job carries the quiet GUC (md5)', md5(v_cmd), '912d5639d58b62e625a6c9805e7ea35d');
+  perform pg_temp.chk('QUIET', 'the registry names B13 as the cleanup job''s owner, with no drift',
+    (select owner_migration from public.ops_cron_registry where jobname = 'cleanup-old-notifications') || '/' ||
+    (select count(*)::text from public.issue_4943_cron_registry_drift() d where d.jobname = 'cleanup-old-notifications'),
+    '20290315104943_issue_4943_b13_notifications_broadcast.sql/0');
   delete from realtime.messages m where m.topic like 'user:49430000-0000-4000-b130-%';
   insert into public.notifications (user_id, type, title, body, created_at) values
     (pg_temp.uid('ada'), 'session_match', 't', 'b', now() - interval '100 days'),
@@ -438,7 +442,7 @@ do $t$
 declare v_fail integer; v_n integer;
 begin
   select count(*) filter (where not ok), count(*) into v_fail, v_n from tx_results;
-  if v_n < 50 then raise exception 'ISSUE-4943 B13 FAIL: only % checks ran; the suite did not execute fully', v_n; end if;
+  if v_n < 51 then raise exception 'ISSUE-4943 B13 FAIL: only % checks ran; the suite did not execute fully', v_n; end if;
   if v_fail > 0 then
     raise exception 'ISSUE-4943 B13 FAIL: % of % checks failed: %', v_fail, v_n,
       (select string_agg(test || ' ' || label || ' (' || detail || ')', '; ' order by seq) from tx_results where not ok);
