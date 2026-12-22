@@ -46,6 +46,12 @@ const followUps = [
   "20290312104847_issue_4847_people_one_screen.sql",
   // #4943 B8: the two due-guarded jobs' commands now live in the guard migration (schedule unchanged).
   "20290314104943_issue_4943_b8_due_guards.sql",
+  // #4943 B7a: the two wake-guarded jobs' commands now live in the B7a migration (schedule unchanged).
+  "20290314114943_issue_4943_b7a_wake_ops.sql",
+  // #4943 B7b [TEST-MOD-APPROVED #4943]: the rescore sweep and thumbs kicker commands now live in the B7b migration (schedules unchanged).
+  "20290314124943_issue_4943_b7b_wake_places.sql",
+  // #4943 B7c [TEST-MOD-APPROVED #4943]: the wake-guarded call AI job's command now lives in the B7c migration (schedule unchanged).
+  "20290314134943_issue_4943_b7c_wake_sends.sql",
   // #4962: the 5-minute deliverability evaluator, registered by the migration that schedules it.
   "20290315144962_issue_4962_email_deliverability_cron.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));

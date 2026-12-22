@@ -72,7 +72,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "owner_migration": "20290314114943_issue_4943_b7a_wake_ops.sql",
       "status": "live"
     },
     {
@@ -693,7 +693,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20290123004847_issue_4847_m49_call_jobs.sql",
+      "owner_migration": "20290314134943_issue_4943_b7c_wake_sends.sql",
       "status": "live"
     },
     {
@@ -864,7 +864,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "owner_migration": "20290314124943_issue_4943_b7b_wake_places.sql",
       "status": "live"
     },
     {
@@ -891,7 +891,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20260808000000_meta_orch_1009_sub_d_refresh_cron.sql",
+      "owner_migration": "20290314124943_issue_4943_b7b_wake_places.sql",
       "status": "live"
     },
     {
@@ -1098,7 +1098,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20280419014276_issue_4276_mv_refresh_slot_comma_minutes.sql",
+      "owner_migration": "20290314114943_issue_4943_b7a_wake_ops.sql",
       "status": "live"
     },
     {
