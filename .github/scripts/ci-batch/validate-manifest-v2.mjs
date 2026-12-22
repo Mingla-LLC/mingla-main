@@ -999,7 +999,8 @@ export function phase3dContractDigest(manifest) {
 // #4943 step B combined, #2492 closure: 20290311034943 (B5) and 20290311114943 (B9) skipped by EXACT filename in the #1931 and #2117 filtered replays (B5 reads public_search_documents, address_visibility and path; B9 triggers on whatsapp_ringing; each lane skips the migrations that create them); re-sealed.
 // #4943 B13 group 4 (door broadcast): migration 20290315174943_issue_4943_b13_door_broadcast registered after 20290315164943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B13 chat suite (byte order) in the #1931 and #2117 lists; skipped by EXACT filename in the #1931 filtered replay (its trigger is on door_pay_codes from #4271, which that lane never creates); the #2117 phase-1 replay applies it cleanly; re-sealed.
 // #4943 step B combined: merged 4943-b13-door-broadcast 2fecd7e0ef (20290315174943, skipped by EXACT filename in the #1931 filtered replay beside the B13 chat skip); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "033757c8e7839d8fda05fc358586cea4529ead5c702feda4f516947d53c7370d";
+// #4943 step B pending-venue repin: migration 20290315184943_issue_4943_venue_dependency_repin (#2099 pin owner; re-pins over the five backup and archive place_pool_id tables 20290311014943 dropped) registered after 20290315174943 in the #1857, #1931 and #2117 inventories, skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays like every earlier repin, the #2099 path scope lists it and 20290311014943; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "3e6f5e47099dbdb46e2cb7803ac9a9878ee74759590e80ad0c3b5c4fe12c7039";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

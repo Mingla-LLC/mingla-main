@@ -747,7 +747,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 step B combined, #2492 closure: 20290311034943 (B5) and 20290311114943 (B9) skipped by EXACT filename in the #1931 and #2117 filtered replays (B5 reads public_search_documents, address_visibility and path; B9 triggers on whatsapp_ringing; each lane skips the migrations that create them); re-sealed.
 // #4943 B13 group 4 (door broadcast): migration 20290315174943_issue_4943_b13_door_broadcast registered after 20290315164943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B13 chat suite (byte order) in the #1931 and #2117 lists; skipped by EXACT filename in the #1931 filtered replay (its trigger is on door_pay_codes from #4271, which that lane never creates); the #2117 phase-1 replay applies it cleanly; re-sealed.
 // #4943 step B combined: merged 4943-b13-door-broadcast 2fecd7e0ef (20290315174943, skipped by EXACT filename in the #1931 filtered replay beside the B13 chat skip); re-sealed.
-export const BOOTSTRAP_SHA256 = "87a2ff9c9031d6c538b7b8b2b2bbf765d343d5f93674d83a9548b056415594dc";
+// #4943 step B pending-venue repin: migration 20290315184943_issue_4943_venue_dependency_repin (#2099 pin owner; re-pins over the five backup and archive place_pool_id tables 20290311014943 dropped) registered after 20290315174943 in the #1857, #1931 and #2117 inventories, skipped by EXACT filename in the #1931 baseline and #2117 phase-1 filtered replays like every earlier repin, the #2099 path scope lists it and 20290311014943; re-sealed.
+export const BOOTSTRAP_SHA256 = "18b079a3d7b533cc3b27499f4fab1bb42bc0cc4e1c1729896d612a517816c0de";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -5,6 +5,8 @@
 -- 20281203684490, have venue_id columns); pin owner 20281203694490.
 -- TEST-MOD-APPROVED #4490 (08-O5 fix 1): the #2099 pending-venue seal moved to ddb56bf5… (the opening hours
 -- history, 20281203734490, has a venue_id column); pin owner 20281203744490.
+-- TEST-MOD-APPROVED #4943 (step B): the #2099 pending-venue seal moved to bbc5f6c1… (step B M1,
+-- 20290311014943, dropped five backup and archive place_pool_id tables); pin owner 20290315184943.
 -- TEST-MOD-APPROVED #4490 (08-O5 part B): the #2099 pending-venue seal moved to ea9536d8… (the daily close
 -- lanes, 20281203704490, have venue_id columns); pin owner 20281203714490.
 -- MINGLA-INVARIANT: I-3872-LOCAL-NOT-PAID-BY-PLACE | issue #3872 | A Local cannot pick a place tied to their own history or paid relationship, and every approved month is funded by Mingla through the shared payee ledger with no brand owner.
@@ -42,7 +44,7 @@ BEGIN
   IF NOT COALESCE(v_live IN (
     -- [TEST-MOD-APPROVED #4490] guest list repin (20281203424490): the guest list lanes (20281203394490) advance the reviewed pin.
     -- [TEST-MOD-APPROVED #4490] 08-O1 repin (20281203524490): the Till lanes (20281203504490) advance the reviewed pin.
-    'ddb56bf5b2b14f26485be131f6ab0c614d03df9dd493d2332069f16851664464'
+    'bbc5f6c17f027971779cd5cfcc75998255ef234dff641ce32c8470852f191c80'
   ),false) THEN RAISE EXCEPTION 'Local pending-venue dependency seal mismatch: %',v_live; END IF;
   SELECT pg_get_functiondef('public.preview_pending_venue_identity_correction(uuid)'::regprocedure) INTO v_def;
   IF position(left(v_live,32) in v_def)=0 OR position('91042e6f4a170c709d016d9a598d0fae' in v_def)>0 OR position('0b2f6691528759d391240f966a45b350' in v_def)>0 THEN RAISE EXCEPTION 'Local preview pin does not match live reviewed seal'; END IF;
