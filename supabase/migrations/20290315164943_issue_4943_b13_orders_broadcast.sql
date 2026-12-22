@@ -100,18 +100,6 @@
 -- they do not know on user:<uid>; postgres_changes and the supabase_realtime publication are
 -- unchanged (B12's allowlist untouched).
 --
--- MINGLA-INVARIANT: I-EVENT-HOST-TOPIC-ORDER-READERS-ONLY | issue #4943 | a private
---   'event:<id>:host' topic is received only by a brand team member who can read that event's
---   orders (biz_is_brand_member_for_read on the event's brand, event not deleted); a non-member,
---   venue staff, a pending or removed member, a buyer and anon cannot, and no client may write it.
---   Enforced by supabase/migrations/__tests__/issue_4943_b13_orders_broadcast.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-ORDERS-BROADCAST-IDS-ONLY | issue #4943 | orders, tickets and passes
---   broadcasts carry row, order and event ids and op only: no amount, email, name, phone or
---   person id. Same suite.
--- MINGLA-INVARIANT: I-ORDERS-BROADCAST-NEVER-TOUCHES-MONEY | issue #4943 | an orders broadcast
---   never fails, waits more than 50 ms once per transaction, or takes a lock a checkout or refund
---   did not already hold (apart from realtime.messages and feature_flags); a checkout and a refund
---   commit with Realtime locked or the kill switch unreadable. Same suite.
 
 BEGIN;
 

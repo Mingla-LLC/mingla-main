@@ -1,9 +1,7 @@
 /**
  * #4943 B13 group 2 — the Host chat live updates (private conv:<id> beside postgres_changes).
  *
- * MINGLA-INVARIANT: I-HOST-CHAT-LIVE-ONE-CHANNEL | issue #4943 | every part of an open Host chat
- *   (thread, typing line, reactions) shares ONE private channel per conversation; the last leave
- *   closes it; sign-out closes all; a rejoin re-reads the thread (catch-up).
+// MINGLA-INVARIANT: I-HOST-CHAT-LIVE-ONE-CHANNEL | issue #4943 | every part of an open Host chat (thread, typing line, reactions) shares ONE private channel per conversation; the last leave closes it; sign-out closes all; a rejoin re-reads the thread (catch-up).
  *
  * FAILS-ON-REVERT: open a channel per acquire and H1 fails; drop the rejoin 'catchup' and H2
  * fails; act on another conversation's event and H3 fails; ignore the kill switch and H4 fails;

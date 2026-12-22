@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4888-ORDERS-FEED-SINGLE | issue #4888, #4943 | Business code opens a realtime channel bound to table "orders" only in src/realtime/ordersFeed.ts, the orders broadcast side (private event:<id>:host topics, #4943 B13) is wired only by that same feed through src/realtime/ordersLive.ts (the only file that names the topic or handles order_changed), and the orders feed, orders broadcast and stripe-status channels are named without Date.now() or Math.random().
+// MINGLA-INVARIANT: I-4888-ORDERS-FEED-SINGLE | issue #4888 | Business code opens a realtime channel bound to table "orders" only in src/realtime/ordersFeed.ts, the orders broadcast side (private event:<id>:host topics, #4943 B13) is wired only by that same feed through src/realtime/ordersLive.ts (the only file that names the topic or handles order_changed), and the orders feed, orders broadcast and stripe-status channels are named without Date.now() or Math.random().
 /**
  * I-4888-ORDERS-FEED-SINGLE (declared on the line above).
  *

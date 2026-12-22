@@ -144,7 +144,6 @@
 -- public.brand_reach_shadow, public.brand_reach_shadow_daily,
 -- public.brand_reach_shadow_faults.
 --
--- MINGLA-INVARIANT: I-4943-B6-1 | issue #4943 | every TTL-only brand reach refresh (scope 'ready', no queued dirty mark) is counted in brand_reach_shadow_daily (via the batch flush) and, when its resolved circle differs from the stored one, named in brand_reach_shadow; dirty, failed and disabled refreshes count nothing; a failing shadow write never fails a refresh or the batch and is always counted (failed_writes or a faults row), so safe_to_switch never reads a lost write as clean; the refresh result is the same with or without the shadow; the shadow tables are readable only by service_role and written only by the owner.
 
 BEGIN;
 

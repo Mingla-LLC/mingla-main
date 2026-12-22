@@ -18,7 +18,7 @@
 //   - sends the person's token to Realtime before the first join and on every token refresh;
 //   - on every join and rejoin of an event asks the feed to re-read that event (catch-up: a sale
 //     may have landed while the socket was away), and turns each order_changed into the same
-//     feed change the postgres_changes path makes; the feed's 5 s throttle (I-4888) does the
+//     feed change the postgres_changes path makes; the feed's 5 s throttle (#4888) does the
 //     reads, so a burst is one read whichever path delivered it;
 //   - shows each change once: a change the other path already delivered is not applied again;
 //     the payload's op is only a hint (the server sends one message per row per transaction, so

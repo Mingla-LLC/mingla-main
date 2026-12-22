@@ -1,18 +1,10 @@
 -- Issue #4943 step B, slice B9 -- the WhatsApp ringing bar is pushed (a private Realtime broadcast
 -- on 'wa-ringing'), not polled. Implementor suite on the fully replayed PG17 schema.
 --
--- MINGLA-INVARIANT: I-WA-RINGING-PUSH-CARRIES-NO-PERSONAL-DATA | issue #4943 | the wa-ringing
---   broadcast payload is only call_id, started_at and kind (plus the message id the real
---   realtime.send adds); who sees a call is decided by whatsapp_ringing_for_me() alone, and its
---   next_check_at hint names no call.
--- MINGLA-INVARIANT: I-WA-RINGING-NEXT-CHECK-ON-SERVER-CLOCK | issue #4943 | whatsapp_ringing_for_me
---   returns server_now and next_check_at (the earliest +10 s of a live call owned by someone else
---   that I have not declined), so the browser times its re-read on the database clock.
--- MINGLA-INVARIANT: I-WA-RINGING-PUSH-NEVER-FAILS-THE-WEBHOOK | issue #4943 | a Realtime error in
---   the whatsapp_ringing trigger is a WARNING; the webhook's insert or update always commits.
--- MINGLA-INVARIANT: I-WA-RINGING-TOPIC-CALLS-ON-ONLY | issue #4943 | only a signed-in person with
---   Hosts and Creators access and WhatsApp calls on (while calls are live) may receive the
---   wa-ringing topic; anon, calls-off people and people without access may not.
+-- MINGLA-INVARIANT: I-WA-RINGING-PUSH-CARRIES-NO-PERSONAL-DATA | issue #4943 | the wa-ringing broadcast payload is only call_id, started_at and kind (plus the message id the real realtime.send adds); who sees a call is decided by whatsapp_ringing_for_me() alone, and its next_check_at hint names no call.
+-- MINGLA-INVARIANT: I-WA-RINGING-NEXT-CHECK-ON-SERVER-CLOCK | issue #4943 | whatsapp_ringing_for_me returns server_now and next_check_at (the earliest +10 s of a live call owned by someone else that I have not declined), so the browser times its re-read on the database clock.
+-- MINGLA-INVARIANT: I-WA-RINGING-PUSH-NEVER-FAILS-THE-WEBHOOK | issue #4943 | a Realtime error in the whatsapp_ringing trigger is a WARNING; the webhook's insert or update always commits.
+-- MINGLA-INVARIANT: I-WA-RINGING-TOPIC-CALLS-ON-ONLY | issue #4943 | only a signed-in person with Hosts and Creators access and WhatsApp calls on (while calls are live) may receive the wa-ringing topic; anon, calls-off people and people without access may not.
 --
 --   TRIG  insert sends 'ring'; answered_by, declined_by and ended_at send answered / declined /
 --         ended (also through whatsapp_call_take); an unrelated update sends nothing; topic is

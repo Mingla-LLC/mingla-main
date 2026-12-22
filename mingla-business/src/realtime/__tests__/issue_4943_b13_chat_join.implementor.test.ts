@@ -1,9 +1,7 @@
 /**
  * #4943 B13 group 2 — who joins the Host's private chat topics, and what a denial does.
  *
- * MINGLA-INVARIANT: I-HOST-CHAT-JOIN-PARTICIPANTS-ONLY | issue #4943 | the Host joins conv:<id> /
- *   typing:<id> only for a chat the person has a conversation_participants row in; a policy denial
- *   closes the part for good (no retry loop); typing is sent on typing:<id>, never on conv:<id>.
+// MINGLA-INVARIANT: I-HOST-CHAT-JOIN-PARTICIPANTS-ONLY | issue #4943 | the Host joins conv:<id> / typing:<id> only for a chat the person has a conversation_participants row in; a policy denial closes the part for good (no retry loop); typing is sent on typing:<id>, never on conv:<id>.
  *
  * FAILS-ON-REVERT: drop the participant check and J1 fails; ignore the denial and J2 fails; send
  * typing on conv:<id> and J3 fails; stop for good on transient errors (or never close) and J4 fails.

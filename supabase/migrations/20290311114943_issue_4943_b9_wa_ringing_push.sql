@@ -47,10 +47,6 @@
 -- Safe to apply while the current Admin client is live: it still polls the same RPC, which is
 -- unchanged.
 --
--- MINGLA-INVARIANT: I-WA-RINGING-PUSH-CARRIES-NO-PERSONAL-DATA | issue #4943 | the wa-ringing
---   broadcast payload is only call_id, started_at and kind (plus the message id Realtime adds); who
---   sees a call is decided by whatsapp_ringing_for_me() alone, whose next_check_at names no call. Enforced by
---   supabase/migrations/__tests__/issue_4943_b9_wa_ringing_push.implementor.pg17.test.sql.
 
 BEGIN;
 

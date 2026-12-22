@@ -2,13 +2,9 @@
 -- 'user:<recipient uid>' for every notification change the apps show. Implementor suite on the
 -- fully replayed PG17 schema.
 --
--- MINGLA-INVARIANT: I-USER-TOPIC-OWNER-ONLY | issue #4943 | a private 'user:<uid>' broadcast is
---   received only by the signed-in person whose uid it names; anon and other people cannot, and no
---   client may send on it.
--- MINGLA-INVARIANT: I-NOTIFICATION-BROADCAST-IDS-ONLY | issue #4943 | the notification broadcast
---   payload is only notification_id, op, app, created_at and the message id.
--- MINGLA-INVARIANT: I-NOTIFICATION-BROADCAST-NEVER-FAILS-THE-WRITE | issue #4943 | a broadcast
---   failure is a WARNING, the write commits, and the rest of the transaction skips the broadcast.
+-- MINGLA-INVARIANT: I-USER-TOPIC-OWNER-ONLY | issue #4943 | a private 'user:<uid>' broadcast is received only by the signed-in person whose uid it names; anon and other people cannot, and no client may send on it.
+-- MINGLA-INVARIANT: I-NOTIFICATION-BROADCAST-IDS-ONLY | issue #4943 | the notification broadcast payload is only notification_id, op, app, created_at and the message id.
+-- MINGLA-INVARIANT: I-NOTIFICATION-BROADCAST-NEVER-FAILS-THE-WRITE | issue #4943 | a broadcast failure is a WARNING, the write commits, and the rest of the transaction skips the broadcast.
 --
 --   LOCK  with ACCESS EXCLUSIVE held on realtime.messages by another session (dblink), 1,000
 --         mark-read rows finish in under 1 s and commit; nothing is broadcast.

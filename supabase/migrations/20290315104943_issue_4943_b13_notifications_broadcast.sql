@@ -84,15 +84,6 @@
 -- Safe to apply while today's apps are live: they do not join user: topics, and postgres_changes
 -- is unchanged.
 --
--- MINGLA-INVARIANT: I-USER-TOPIC-OWNER-ONLY | issue #4943 | a private 'user:<uid>' broadcast is
---   received only by the signed-in person whose uid it names; anon and other people cannot, and no
---   client may send on it. Enforced by
---   supabase/migrations/__tests__/issue_4943_b13_notifications_broadcast.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-NOTIFICATION-BROADCAST-IDS-ONLY | issue #4943 | the notification broadcast
---   payload is only notification_id, op, app, created_at and the message id. Same suite.
--- MINGLA-INVARIANT: I-NOTIFICATION-BROADCAST-NEVER-FAILS-THE-WRITE | issue #4943 | a broadcast
---   failure is a WARNING, the notification write commits, and the rest of that transaction skips
---   the broadcast (one 50 ms wait at most behind a held lock). Same suite.
 
 BEGIN;
 

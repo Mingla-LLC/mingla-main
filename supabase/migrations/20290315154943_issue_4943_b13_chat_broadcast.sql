@@ -100,16 +100,6 @@
 -- Safe to apply while today's apps are live: they do not join conv: topics; postgres_changes and
 -- the supabase_realtime publication are unchanged.
 --
--- MINGLA-INVARIANT: I-CONV-TOPIC-PARTICIPANT-ONLY | issue #4943 | private 'conv:<id>' and
---   'typing:<id>' topics are received only by a current participant of that conversation; a
---   non-participant, a person who left or was removed, and anon cannot. No client may write
---   conv:<id> (server only); a participant may write typing:<id> only.
---   Enforced by supabase/migrations/__tests__/issue_4943_b13_chat_broadcast.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-CHAT-BROADCAST-IDS-ONLY | issue #4943 | chat broadcasts carry row and
---   conversation ids, op and created_at only: no content, no person id. Same suite.
--- MINGLA-INVARIANT: I-CHAT-BROADCAST-NEVER-FAILS-THE-WRITE | issue #4943 | a chat broadcast
---   failure is a WARNING, the chat write commits, and the rest of that transaction skips the
---   broadcast (one 50 ms wait at most behind a held lock). Same suite.
 
 BEGIN;
 

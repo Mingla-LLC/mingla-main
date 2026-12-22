@@ -3,7 +3,7 @@
 --
 -- MINGLA-INVARIANT: I-4943-B8-GUARD-NEVER-NARROWER | issue #4943 | a guarded job's due predicate (issue_4943_b8_job_due) says due whenever its edge function would find work: a row exactly at the function's boundary is due, every eligible arm (retry ladder, deferred, orphan pending, unreached-buyer alert; pending recording) is covered, and an unknown job or a guard error is due.
 -- MINGLA-INVARIANT: I-4943-B8-SHADOW-UNTIL-SWITCHED | issue #4943 | with admin_config issue_4943_due_guard_enforce:<jobname> absent or anything but jsonb true, a guarded job makes its HTTP call on every run exactly as before and only records the verdict; only jsonb true skips the call, and only when nothing is due.
--- MINGLA-INVARIANT: I-4943-B8-CLOCK-KEPT | issue #4943 | a guarded job keeps its schedule and active flag (registry drift stays empty); its command is its exact previous statement plus WHERE public.issue_4943_b8_due_guard('<jobname>'), and prior_command keeps the old text for rollback.
+-- MINGLA-INVARIANT: I-4943-B8-CLOCK-KEPT | issue #4943 | a guarded job keeps its schedule and on/off flag (registry drift stays empty); its command is its exact previous statement plus WHERE public.issue_4943_b8_due_guard('<jobname>'), and prior_command keeps the old text for rollback.
 --
 -- FAILS-ON-REVERT: narrow any predicate (drop an arm, < for <=, drop the 60 s
 -- lookahead, add a condition the function does not have) and the matching DUE-*

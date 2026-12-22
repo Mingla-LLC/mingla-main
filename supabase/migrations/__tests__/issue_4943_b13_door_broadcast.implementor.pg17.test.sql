@@ -2,16 +2,9 @@
 -- event:<event_id>:roster (the event's roster readers) and event:<event_id>:door (the event's door
 -- payment takers). Implementor suite on the fully replayed PG17 schema.
 --
--- MINGLA-INVARIANT: I-EVENT-ROSTER-TOPIC-ROSTER-READERS-ONLY | issue #4943 | a private
---   'event:<id>:roster' topic is received only by someone who can read that event's
---   guest_roster_change_events; no client may write it.
--- MINGLA-INVARIANT: I-EVENT-DOOR-TOPIC-PAYMENT-TAKERS-ONLY | issue #4943 | a private
---   'event:<id>:door' topic is received only by someone who can read that event's door_pay_codes;
---   no client may write it.
--- MINGLA-INVARIANT: I-DOOR-BROADCAST-NEVER-SLOWS-A-SCAN | issue #4943 | a door broadcast never
---   fails a scan, an admit, a comp, an import or a door payment, waits more than 50 ms once per
---   transaction, or takes a lock the door write did not already hold (apart from
---   realtime.messages and feature_flags).
+-- MINGLA-INVARIANT: I-EVENT-ROSTER-TOPIC-ROSTER-READERS-ONLY | issue #4943 | a private 'event:<id>:roster' topic is received only by someone who can read that event's guest_roster_change_events; no client may write it.
+-- MINGLA-INVARIANT: I-EVENT-DOOR-TOPIC-PAYMENT-TAKERS-ONLY | issue #4943 | a private 'event:<id>:door' topic is received only by someone who can read that event's door_pay_codes; no client may write it.
+-- MINGLA-INVARIANT: I-DOOR-BROADCAST-NEVER-SLOWS-A-SCAN | issue #4943 | a door broadcast never fails a scan, an admit, a comp, an import or a door payment, waits more than 50 ms once per transaction, or takes a lock the door write did not already hold (apart from realtime.messages and feature_flags).
 --
 --   SHAPE the rows written match a byte copy of production's realtime.send.
 --   TRIG  roster rows: one roster_changed per event per transaction (a 3-row statement, a second

@@ -18,7 +18,7 @@
  *   H10 a failed access check is asked again after 5 s, 15 s, 60 s, then every 5 min, with no
  *       event-set change (the tester's probe)
  *   H11 a denial after a successful join stops that event for good
- *   H8  I-4888 single feed: one orders feed per account however many subscribers; the broadcast
+ *   H8  single feed: one orders feed per account however many subscribers; the broadcast
  *       side rides it (one event topic per event, no per-hook channel)
  *
  * Fails on revert: drop the echo check in ordersLive note() (H1), the SUBSCRIBED onCatchUp (H2),
@@ -374,7 +374,7 @@ describe("#4943 B13 orders: the Host feed's private event:<id>:host side", () =>
     leave();
   });
 
-  test("H8 I-4888 single feed: 17 subscribers share one orders channel and one topic per event", async () => {
+  test("H8 single feed: 17 subscribers share one orders channel and one topic per event", async () => {
     watch(E(1));
     watch(E(2));
     const leaves = Array.from({ length: 17 }, () => join([E(1), E(2)]));

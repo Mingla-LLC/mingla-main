@@ -354,7 +354,7 @@ const startLive = (entry: FeedEntry): void => {
     },
     setAuthToken: (token) => supabase.realtime.setAuth(token),
     openChannel: openHostTopic,
-    // Both land in the feed's one throttled flush (I-4888): a broadcast order change and a
+    // Both land in the feed's one throttled flush (#4888): a broadcast order change and a
     // (re)join catch-up refresh that event, its brand and the account's list.
     onOrderChange: (eventId) => onChange(entry, { new: { event_id: eventId } }),
     onCatchUp: (eventId) => onChange(entry, { new: { event_id: eventId } }),

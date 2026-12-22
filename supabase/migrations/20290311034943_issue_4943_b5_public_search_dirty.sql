@@ -87,7 +87,6 @@
 -- 6. ops_cron_registry: job 84 now owned here (class C: it carries the review
 --    and sale-window clock), the new sweep job registered.
 --
--- MINGLA-INVARIANT: I-4943-B5-SEARCH-DIRTY-COVERS-READERS | issue #4943 | every table read by public_search_source_facts, public_search_source_is_search_ready and the #3197 candidate query carries a public search dirty trigger; the minute job decides only queued or time-due entities, and while the switch is off the unchanged full reconcile still writes every minute.
 --
 -- SAFE TO APPLY: writes no search document and queues nothing (the triggers are
 -- created after the state row). Job 84 keeps its name, schedule and jobid

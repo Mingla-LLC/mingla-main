@@ -2,13 +2,9 @@
 -- user:<uid> for every chat change the apps show. Implementor suite on the fully replayed PG17
 -- schema.
 --
--- MINGLA-INVARIANT: I-CONV-TOPIC-PARTICIPANT-ONLY | issue #4943 | a private 'conv:<id>' topic is
---   received only by a current participant of that conversation; a non-participant, a person who
---   left or was removed, and anon cannot; clients may send on it only typing events or presence.
--- MINGLA-INVARIANT: I-CHAT-BROADCAST-IDS-ONLY | issue #4943 | chat broadcasts carry row and
---   conversation ids, op and created_at only: no content, no person id.
--- MINGLA-INVARIANT: I-CHAT-BROADCAST-NEVER-FAILS-THE-WRITE | issue #4943 | a chat broadcast
---   failure is a WARNING, the chat write commits, and the rest of that transaction skips it.
+-- MINGLA-INVARIANT: I-CONV-TOPIC-PARTICIPANT-ONLY | issue #4943 | a private 'conv:<id>' topic is received only by a current participant of that conversation; a non-participant, a person who left or was removed, and anon cannot; clients may send on it only typing events or presence.
+-- MINGLA-INVARIANT: I-CHAT-BROADCAST-IDS-ONLY | issue #4943 | chat broadcasts carry row and conversation ids, op and created_at only: no content, no person id.
+-- MINGLA-INVARIANT: I-CHAT-BROADCAST-NEVER-FAILS-THE-WRITE | issue #4943 | a chat broadcast failure is a WARNING, the chat write commits, and the rest of that transaction skips it.
 --
 --   LOCK  with ACCESS EXCLUSIVE held on realtime.messages by another session (dblink), 300 message
 --         inserts finish in under 1 s and commit; nothing is broadcast.

@@ -2,15 +2,9 @@
 -- event:<event_id>:host (the event's order readers) and user:<uid> (my orders, tickets, passes).
 -- Implementor suite on the fully replayed PG17 schema.
 --
--- MINGLA-INVARIANT: I-EVENT-HOST-TOPIC-ORDER-READERS-ONLY | issue #4943 | a private
---   'event:<id>:host' topic is received only by a brand team member who can read that event's
---   orders; a non-member, venue staff, a pending or removed member, a buyer and anon cannot, and no
---   client may write it.
--- MINGLA-INVARIANT: I-ORDERS-BROADCAST-IDS-ONLY | issue #4943 | orders, tickets and passes
---   broadcasts carry row, order and event ids and op only.
--- MINGLA-INVARIANT: I-ORDERS-BROADCAST-NEVER-TOUCHES-MONEY | issue #4943 | an orders broadcast
---   never fails, waits more than 50 ms once per transaction, or takes a lock a checkout or refund
---   did not already hold (apart from realtime.messages and feature_flags).
+-- MINGLA-INVARIANT: I-EVENT-HOST-TOPIC-ORDER-READERS-ONLY | issue #4943 | a private 'event:<id>:host' topic is received only by a brand team member who can read that event's orders; a non-member, venue staff, a pending or removed member, a buyer and anon cannot, and no client may write it.
+-- MINGLA-INVARIANT: I-ORDERS-BROADCAST-IDS-ONLY | issue #4943 | orders, tickets and passes broadcasts carry row, order and event ids and op only.
+-- MINGLA-INVARIANT: I-ORDERS-BROADCAST-NEVER-TOUCHES-MONEY | issue #4943 | an orders broadcast never fails, waits more than 50 ms once per transaction, or takes a lock a checkout or refund did not already hold (apart from realtime.messages and feature_flags).
 --
 --   SHAPE the rows written match a byte copy of production's realtime.send; a stack whose
 --         realtime.send differs from the pinned md5 fails.

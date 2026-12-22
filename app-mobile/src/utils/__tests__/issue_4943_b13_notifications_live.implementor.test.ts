@@ -1,11 +1,8 @@
 // Issue #4943 B13 group 1 — the Explorer notifications live-update manager (private user:<uid>
 // broadcast beside postgres_changes).
 //
-// MINGLA-INVARIANT: I-NOTIFICATIONS-LIVE-CATCHUP-ONCE | issue #4943 | every join and rejoin of the
-//   private user topic runs a catch-up read from the newest created_at seen, and a notification
-//   that arrives by catch-up, broadcast and postgres_changes is shown once.
-// MINGLA-INVARIANT: I-NOTIFICATIONS-LIVE-KILL-SWITCH | issue #4943 | feature flag
-//   realtime_broadcast_notifications = false means no broadcast subscription; sign-out leaves it.
+// MINGLA-INVARIANT: I-NOTIFICATIONS-LIVE-CATCHUP-ONCE | issue #4943 | every join and rejoin of the private user topic runs a catch-up read from the newest created_at seen, and a notification that arrives by catch-up, broadcast and postgres_changes is shown once.
+// MINGLA-INVARIANT: I-NOTIFICATIONS-LIVE-KILL-SWITCH | issue #4943 | feature flag realtime_broadcast_notifications = false means no broadcast subscription; sign-out leaves it.
 //
 // R4/R5 (tester retest): reconcile from the pre-read snapshot, strictly newer than the page edge.
 // FAILS-ON-REVERT: drop the catchUp() call from onStatus and T1/T1c fail; insert on 'updated' and

@@ -112,21 +112,6 @@
 -- Safe to apply while today's apps are live: they do not join these topics; postgres_changes and
 -- the supabase_realtime publication are unchanged (B12's allowlist untouched).
 --
--- MINGLA-INVARIANT: I-EVENT-ROSTER-TOPIC-ROSTER-READERS-ONLY | issue #4943 | a private
---   'event:<id>:roster' topic is received only by someone who can read that event's
---   guest_roster_change_events (event_manager or higher on its brand); a scanner (brand or
---   event-only), venue staff, a lower rank, a pending or removed member, another brand, a buyer
---   and anon cannot, and no client may write it.
---   Enforced by supabase/migrations/__tests__/issue_4943_b13_door_broadcast.implementor.pg17.test.sql.
--- MINGLA-INVARIANT: I-EVENT-DOOR-TOPIC-PAYMENT-TAKERS-ONLY | issue #4943 | a private
---   'event:<id>:door' topic is received only by someone biz_can_take_door_payment allows for that
---   event; a scanner without canAcceptPayments, venue staff, another brand, a buyer and anon
---   cannot, and no client may write it. Same suite.
--- MINGLA-INVARIANT: I-DOOR-BROADCAST-NEVER-SLOWS-A-SCAN | issue #4943 | a door broadcast never
---   fails a scan, an admit, a comp, an import or a door payment, waits more than 50 ms once per
---   transaction, or takes a lock the door write did not already hold (apart from
---   realtime.messages and feature_flags); a scan commits with Realtime locked or the kill switch
---   unreadable. Same suite.
 
 BEGIN;
 
