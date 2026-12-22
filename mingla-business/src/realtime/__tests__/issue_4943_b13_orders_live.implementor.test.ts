@@ -14,6 +14,10 @@
  *   H5  logout (SIGNED_OUT) leaves every event topic at once; the last leave closes them too
  *   H6  flag OFF: no event topic is joined, postgres_changes still flushes; OFF on a rejoin closes
  *   H7  the channels are private, setAuth runs before the first join, and analytics get counts only
+ *   H9  the 20-event cap keeps a live event however old it is: live first, then the soonest
+ *   H10 a failed access check is asked again after 5 s, 15 s, 60 s, then every 5 min, with no
+ *       event-set change (the tester's probe)
+ *   H11 a denial after a successful join stops that event for good
  *   H8  I-4888 single feed: one orders feed per account however many subscribers; the broadcast
  *       side rides it (one event topic per event, no per-hook channel)
  *
@@ -156,12 +160,14 @@ const watch = (eventId: string): void => {
   }).subscribe(() => undefined);
 };
 
+type Ev = { eventId: string; brandId: string; status?: string; nextStartAt?: string | null };
+let meta: Record<string, Partial<Ev>> = {};
 const join = (events: string[]) =>
   feed.subscribeOrdersFeed(ACC, {
     queryClient: client,
     eventOrdersKey,
     brandId: B1,
-    loadEvents: async () => events.map((eventId) => ({ eventId, brandId: B1 })),
+    loadEvents: async () => events.map((eventId): Ev => ({ eventId, brandId: B1, ...meta[eventId] })),
   });
 
 /** Subscribes, lets the feed load its events, the server check answer and the joins settle. */
@@ -185,6 +191,7 @@ beforeEach(() => {
   fake.order = [];
   captured.length = 0;
   reads = {};
+  meta = {};
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
@@ -381,5 +388,90 @@ describe("#4943 B13 orders: the Host feed's private event:<id>:host side", () =>
     await tick(feed.ORDERS_FEED_FLUSH_MS + 100);
     expect(reads[E(1)]).toBe(1);
     for (const l of leaves) l();
+  });
+
+  test("H9 the 20-event cap keeps a live event however old it is: live first, then the soonest", async () => {
+    // 29 events, newest first; the live one (E(29)) is the oldest, and E(28) starts soonest.
+    const events = Array.from({ length: 29 }, (_, i) => E(i + 1));
+    for (const [i, e] of events.entries()) {
+      meta[e] = { status: "scheduled", nextStartAt: new Date(Date.UTC(2027, 0, 1 + 29 - i)).toISOString() };
+    }
+    meta[E(29)] = { status: "live", nextStartAt: null };
+    meta[E(28)] = { status: "scheduled", nextStartAt: new Date(Date.UTC(2026, 11, 31)).toISOString() };
+    const leave = await mount(events);
+    const asked = fake.rpcCalls[fake.rpcCalls.length - 1];
+    expect(asked).toHaveLength(core.ORDERS_LIVE_MAX_EVENTS);
+    expect(asked[0]).toBe(E(29));
+    expect(asked[1]).toBe(E(28));
+    expect(topicOf(E(29))).toBeDefined();
+    // the farthest-away scheduled events are the ones left to postgres_changes
+    expect(asked).not.toContain(E(1));
+    expect(feed.ordersLiveEventOrder([
+      { eventId: "a", brandId: B1, status: "scheduled", nextStartAt: "2027-01-02T00:00:00Z" },
+      { eventId: "b", brandId: B1, status: "scheduled", nextStartAt: null },
+      { eventId: "c", brandId: B1, status: "live" },
+      { eventId: "d", brandId: B1, status: "scheduled", nextStartAt: "2027-01-01T00:00:00Z" },
+    ])).toEqual(["c", "d", "a", "b"]);
+    leave();
+  });
+
+  test("H10 a failed access check is retried with back-off, with no event-set change (tester probe)", async () => {
+    let calls = 0;
+    const opened: string[] = [];
+    const timers: { fn: () => void; ms: number }[] = [];
+    const live = core.createOrdersHostLive({
+      isEnabled: async () => true,
+      canReceive: async (ids) => {
+        calls += 1;
+        if (calls <= 3) throw new Error("network");
+        return ids;
+      },
+      prepareAuth: async () => undefined,
+      openChannel: (t) => {
+        opened.push(t);
+        return () => undefined;
+      },
+      onOrderChange: () => undefined,
+      onCatchUp: () => undefined,
+      report: () => undefined,
+      setTimer: (fn, ms) => {
+        timers.push({ fn, ms });
+        return timers.length;
+      },
+      clearTimer: () => undefined,
+    });
+    live.start();
+    live.setEvents(["e1", "e2"]);
+    await tick(0);
+    const waits: number[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      expect(opened).toHaveLength(0);
+      const next = timers.splice(0).find((t) => t.ms !== core.ORDERS_LIVE_REPORT_EVERY_MS)!;
+      waits.push(next.ms);
+      next.fn();
+      await tick(0);
+    }
+    expect(waits).toEqual([5_000, 15_000, 60_000]);
+    expect(calls).toBe(4);
+    expect(opened.sort()).toEqual(["event:e1:host", "event:e2:host"]);
+    live.stop();
+  });
+
+  test("H11 a denial after a successful join stops that event for good", async () => {
+    const events = [E(1)];
+    const leave = await mount(events);
+    const ch = topicOf(E(1))!;
+    ch.status?.("SUBSCRIBED");
+    ch.status?.("CHANNEL_ERROR", new Error("Unauthorized: You do not have permissions to read from this Channel topic"));
+    expect(topicOf(E(1))).toBeUndefined();
+    await tick(400_000);
+    expect(topicOf(E(1))).toBeUndefined();
+    // the event set changes: the denied event is not asked about again
+    events.push(E(2));
+    feed.setOrdersFeedBrands(ACC, [B1], 3);
+    await tick(50);
+    expect(fake.rpcCalls[fake.rpcCalls.length - 1]).toEqual([E(2)]);
+    expect(topicOf(E(1))).toBeUndefined();
+    leave();
   });
 });

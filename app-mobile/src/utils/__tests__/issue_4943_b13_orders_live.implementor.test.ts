@@ -22,6 +22,7 @@ import {
   createOrdersLive,
   currentOrdersLive,
   notePostgresOrdersChange,
+  ordersLiveListsFor,
   stopOrdersLive,
   type OrdersLiveDeps,
   type OrdersLiveKind,
@@ -371,4 +372,11 @@ Deno.test("T9 the shared user topic: notifications and orders share one channel;
   assertEquals(closes, 0); // notifications still listen
   leaveNotifications();
   assertEquals(closes, 1);
+});
+
+Deno.test("T10 an order change (a hard delete included) re-reads the calendar too; tickets and passes their own lists", () => {
+  assertEquals(ordersLiveListsFor(["order"]).sort(), ["calendar", "circle", "orders", "purchases"]);
+  assertEquals(ordersLiveListsFor(["ticket"]).sort(), ["calendar", "orders"]);
+  assertEquals(ordersLiveListsFor(["pass"]), ["passes"]);
+  assertEquals(ordersLiveListsFor(["order", "ticket", "pass"]).length, 5);
 });

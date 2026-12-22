@@ -21,8 +21,10 @@ import { circleKeys, purchaseKeys } from './queryKeys';
 import {
   ORDERS_LIVE_FLAG,
   acquireOrdersLive,
+  ordersLiveListsFor,
   stopOrdersLive,
   type OrdersLiveKind,
+  type OrdersLiveList,
 } from '../utils/ordersLive';
 
 /**
@@ -36,21 +38,15 @@ export function refreshOrdersLists(
   reason: 'change' | 'catchup',
 ): void {
   const opts = { cancelRefetch: reason === 'change' };
-  const keys = new Map<string, readonly unknown[]>();
-  for (const kind of kinds) {
-    if (kind === 'order') {
-      keys.set('orders', ['businessEventOrders', userId]);
-      keys.set('purchases', purchaseKeys.all);
-      keys.set('circle', circleKeys.all);
-    } else if (kind === 'ticket') {
-      keys.set('orders', ['businessEventOrders', userId]);
-      keys.set('calendar', ['consumerCalendar', userId]);
-    } else {
-      keys.set('passes', ['myGoingRsvps', userId]);
-    }
-  }
-  for (const key of keys.values()) {
-    void queryClient.invalidateQueries({ queryKey: [...key] }, opts);
+  const keyOf: Record<OrdersLiveList, readonly unknown[]> = {
+    orders: ['businessEventOrders', userId],
+    purchases: purchaseKeys.all,
+    circle: circleKeys.all,
+    calendar: ['consumerCalendar', userId],
+    passes: ['myGoingRsvps', userId],
+  };
+  for (const list of ordersLiveListsFor(kinds)) {
+    void queryClient.invalidateQueries({ queryKey: [...keyOf[list]] }, opts);
   }
 }
 

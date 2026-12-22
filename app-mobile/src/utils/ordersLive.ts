@@ -19,6 +19,9 @@
 //     Going RSVPs). The re-read restarts on every event, so a burst (a refund of ten tickets) is
 //     one read, and the lists are re-read through the app's own RLS'd queries: the payload's ids
 //     are never trusted for data, and the order events arrive in does not matter;
+//   - never trusts the payload's op: the server sends one message per row per transaction (the
+//     first change wins), so a row created then deleted in one transaction arrives as "created";
+//     every event, whatever its op, is only a reason to re-read;
 //   - re-reads every list on every join and rejoin (catch-up: something may have changed while
 //     the socket was away), through the same debounce;
 //   - shows each change once: a change the postgres_changes path already applied is not re-read
@@ -46,6 +49,27 @@ export const ORDERS_LIVE_SETTLE_MS = 30_000;
 export const ORDERS_LIVE_REPORT_EVERY_MS = 600_000;
 export const ORDERS_LIVE_WITHIN_MS = 2_000;
 export const ORDERS_LIVE_SIDE_BY_SIDE_EVENT = 'realtime_side_by_side';
+
+export type OrdersLiveList = 'orders' | 'purchases' | 'circle' | 'calendar' | 'passes';
+
+/**
+ * The lists each kind of change re-reads (the same lists the postgres_changes handlers in
+ * useCalendarEntries invalidate). An order also re-reads the calendar: a hard-deleted order takes
+ * its tickets with it, and those ticket deletes reach nobody (no buyer is left to find).
+ */
+export function ordersLiveListsFor(kinds: readonly OrdersLiveKind[]): OrdersLiveList[] {
+  const out = new Set<OrdersLiveList>();
+  for (const kind of kinds) {
+    if (kind === 'order') {
+      out.add('orders').add('purchases').add('circle').add('calendar');
+    } else if (kind === 'ticket') {
+      out.add('orders').add('calendar');
+    } else {
+      out.add('passes');
+    }
+  }
+  return [...out];
+}
 
 export interface OrdersLiveDeps {
   userId: string;

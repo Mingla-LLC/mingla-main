@@ -12,14 +12,18 @@
 //     false turns it off) and opens nothing when it is off; re-reads it on every rejoin;
 //   - joins only events it KNOWS it may hear: the feed's newest ORDERS_LIVE_MAX_EVENTS events,
 //     filtered by one server check (realtime_event_host_topics_for_caller, the policy's own test);
-//     an explicit policy denial stops that event for good, three failed first joins close it and
-//     re-try after 5 s, 15 s, 60 s, then every 5 min;
+//     a failed check is asked again after 5 s, 15 s, 60 s, then every 5 min; an explicit policy
+//     denial (on the first join or any later rejoin) stops that event for good; three failed
+//     first joins close it and re-try after 5 s, 15 s, 60 s, then every 5 min;
 //   - sends the person's token to Realtime before the first join and on every token refresh;
 //   - on every join and rejoin of an event asks the feed to re-read that event (catch-up: a sale
 //     may have landed while the socket was away), and turns each order_changed into the same
 //     feed change the postgres_changes path makes; the feed's 5 s throttle (I-4888) does the
 //     reads, so a burst is one read whichever path delivered it;
 //   - shows each change once: a change the other path already delivered is not applied again;
+//     the payload's op is only a hint (the server sends one message per row per transaction, so
+//     a row created and deleted in one transaction says "created"): the feed re-reads the event
+//     either way and never trusts op for data;
 //   - records, per order id, which path delivered first and how much later the other came, and
 //     reports aggregated counts only (no ids, no amounts, no person data) to analytics.
 //
@@ -141,6 +145,9 @@ export function createOrdersHostLive(deps: OrdersHostLiveDeps): OrdersHostLive {
   let wanted: string[] = [];
   let wantedKey = "";
   let checkedKey: string | null = null;
+  /** A failed access check, asked again with back-off (no event-set change needed). */
+  let checkRetryTimer: unknown = null;
+  let checkRetries = 0;
   const channels = new Map<string, EventChannel>();
   const denied = new Set<string>();
   const arrivals = new Map<string, Arrival>();
@@ -257,15 +264,16 @@ export function createOrdersHostLive(deps: OrdersHostLiveDeps): OrdersHostLive {
 
   const onStatus = (ch: EventChannel, gen: number, status: string, error?: string): void => {
     if (!live || off || gen !== generation || channels.get(ch.eventId) !== ch) return;
+    if (status === "CHANNEL_ERROR" && error !== undefined && DENIED.test(error)) {
+      // Explicit denial, on the first join or a later rejoin (access was taken away): this event
+      // is never tried again (postgres_changes still delivers).
+      denied.add(ch.eventId);
+      counts.denied += 1;
+      closeChannel(ch);
+      channels.delete(ch.eventId);
+      return;
+    }
     if (status === "CHANNEL_ERROR" && ch.joins === 0) {
-      if (error !== undefined && DENIED.test(error)) {
-        // Explicit denial: this event is never tried again (postgres_changes still delivers).
-        denied.add(ch.eventId);
-        counts.denied += 1;
-        closeChannel(ch);
-        channels.delete(ch.eventId);
-        return;
-      }
       ch.joinErrors += 1;
       if (ch.joinErrors >= ORDERS_LIVE_MAX_JOIN_ERRORS) {
         closeChannel(ch);
@@ -332,10 +340,19 @@ export function createOrdersHostLive(deps: OrdersHostLiveDeps): OrdersHostLive {
       try {
         allowed = await deps.canReceive(want);
       } catch {
-        // Unknown access: join nothing new; the next event-set change asks again.
+        // Unknown access: join nothing new now; ask again after 5 s, 15 s, 60 s, then every
+        // 5 min (or sooner, on the next event-set change).
         if (checkedKey === key) checkedKey = null;
+        if (live && !off && gen === generation && checkRetryTimer === null) {
+          const attempt = checkRetries++;
+          checkRetryTimer = setTimer(() => {
+            checkRetryTimer = null;
+            void reconcile(gen).catch(() => undefined);
+          }, ORDERS_LIVE_JOIN_RETRY_MS[Math.min(attempt, ORDERS_LIVE_JOIN_RETRY_MS.length - 1)]);
+        }
         return;
       }
+      checkRetries = 0;
     }
     if (!live || off || gen !== generation || key !== wantedKey) return;
     const keep = new Set(allowed.filter((id) => want.includes(id)));
@@ -359,6 +376,9 @@ export function createOrdersHostLive(deps: OrdersHostLiveDeps): OrdersHostLive {
   };
 
   const closeAll = (): void => {
+    if (checkRetryTimer !== null) clearTimer(checkRetryTimer);
+    checkRetryTimer = null;
+    checkRetries = 0;
     for (const ch of channels.values()) closeChannel(ch);
     channels.clear();
     unsubToken();

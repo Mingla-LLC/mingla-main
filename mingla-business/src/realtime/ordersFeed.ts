@@ -86,7 +86,35 @@ export interface OrdersFeedSubscriber {
 export interface OrdersFeedEventRef {
   eventId: string;
   brandId: string;
+  /** #4943 B13: "live" events are kept first by the capped broadcast side. */
+  status?: string | null;
+  /** The event's next upcoming start, if known. */
+  nextStartAt?: string | null;
 }
+
+/**
+ * #4943 B13 — the order the broadcast side (capped at ORDERS_LIVE_MAX_EVENTS)
+ * keeps events in: live first, then the nearest upcoming start, then the
+ * feed's own order. A live event is never dropped for a newer scheduled one.
+ */
+export const ordersLiveEventOrder = (events: OrdersFeedEventRef[]): string[] => {
+  const at = (e: OrdersFeedEventRef): number => {
+    const t = typeof e.nextStartAt === "string" ? Date.parse(e.nextStartAt) : NaN;
+    return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY;
+  };
+  return events
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => {
+      const la = a.e.status === "live" ? 0 : 1;
+      const lb = b.e.status === "live" ? 0 : 1;
+      if (la !== lb) return la - lb;
+      const ta = at(a.e);
+      const tb = at(b.e);
+      if (ta !== tb) return ta < tb ? -1 : 1;
+      return a.i - b.i;
+    })
+    .map((x) => x.e.eventId);
+};
 
 interface FeedEntry {
   accountId: string;
@@ -105,6 +133,8 @@ interface FeedEntry {
   listVersion: number;
   /** event id -> brand id for the events the open channel listens to. */
   eventBrand: Map<string, string>;
+  /** #4943 B13: the same events in the broadcast side's order (live, then soonest). */
+  liveOrder: string[];
   /** Sorted, comma-joined event ids of the OPEN channel's filter. */
   channelFilterKey: string | null;
   lastLoadKey: string;
@@ -332,7 +362,7 @@ const startLive = (entry: FeedEntry): void => {
   });
   entry.live = live;
   live.start();
-  live.setEvents([...entry.eventBrand.keys()]);
+  live.setEvents(entry.liveOrder);
   watchSignOut();
 };
 
@@ -405,8 +435,9 @@ const applyEvents = (entry: FeedEntry, events: OrdersFeedEventRef[]): void => {
   for (const e of events) next.set(e.eventId, e.brandId);
   const nextKey = [...next.keys()].sort().join(",");
   entry.eventBrand = next;
-  // #4943 B13 — the broadcast side follows the same events, newest first.
-  entry.live?.setEvents([...next.keys()]);
+  // #4943 B13 — the broadcast side follows the same events: live first, then the soonest.
+  entry.liveOrder = ordersLiveEventOrder(events);
+  entry.live?.setEvents(entry.liveOrder);
   if (entry.channel !== null && entry.channelFilterKey === nextKey) return;
   dropChannel(entry);
   openChannel(entry);
@@ -468,6 +499,7 @@ const closeChannel = (entry: FeedEntry): void => {
   entry.pendingChange = false;
   stopLive(entry);
   entry.eventBrand = new Map();
+  entry.liveOrder = [];
   entry.listBrandIds = [];
   entry.lastLoadKey = "";
   entry.loadGeneration += 1;
@@ -506,6 +538,7 @@ export const subscribeOrdersFeed = (
       listBrandIds: [],
       listVersion: 0,
       eventBrand: new Map(),
+      liveOrder: [],
       channelFilterKey: null,
       lastLoadKey: "",
       loadGeneration: 0,
