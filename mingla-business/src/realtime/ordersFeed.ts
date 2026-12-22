@@ -23,8 +23,18 @@
  *     invalidate passes `cancelRefetch: false`, so an in-flight read is never
  *     cancelled and restarted.
  *
+ * #4943 B13 group 3 — side by side with that postgres_changes channel, the feed
+ * also joins the private broadcast topic `event:<event_id>:host` of up to
+ * ORDERS_LIVE_MAX_EVENTS of the same events (./ordersLive.ts). A broadcast
+ * order_changed lands in the same throttled flush; a change both paths deliver
+ * is applied once; every (re)join of an event topic re-reads that event.
+ * Feature flag realtime_broadcast_orders = false (or a sign-out) closes the
+ * broadcast side; the postgres_changes channel is untouched either way.
+ *
  * I-4888-ORDERS-FEED-SINGLE is declared and enforced in
- * src/realtime/__tests__/issue_4888_orders_feed.invariant.test.ts.
+ * src/realtime/__tests__/issue_4888_orders_feed.invariant.test.ts (extended by
+ * #4943 B13 to the broadcast side: only this file opens an orders channel of
+ * either kind).
  */
 
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
@@ -33,6 +43,12 @@ import { supabase } from "../services/supabase";
 import { brandKeys } from "../hooks/brandKeys";
 import { businessRecentKeys } from "../services/businessRecentKeys";
 import { reportNonFatal } from "../diagnostics/reportNonFatal";
+import { postHogService } from "../services/postHogService";
+import {
+  ORDERS_LIVE_FLAG,
+  createOrdersHostLive,
+  type OrdersHostLive,
+} from "./ordersLive";
 
 /** At most one flush per this window per account (SC-2). */
 export const ORDERS_FEED_FLUSH_MS = 5000;
@@ -94,12 +110,21 @@ interface FeedEntry {
   lastLoadKey: string;
   loadGeneration: number;
   refreshTimer: ReturnType<typeof setTimeout> | null;
+  /** #4943 B13 — the private event:<id>:host side of this feed (null when stopped). */
+  live: OrdersHostLive | null;
+  /** Set by a sign-out: this feed opens no broadcast side again. */
+  liveBlocked: boolean;
 }
 
 const feeds = new Map<string, FeedEntry>();
 
 const eventIdOf = (payload: OrderChangePayload | null | undefined): string | null => {
   const raw = payload?.new?.event_id ?? payload?.old?.event_id ?? null;
+  return typeof raw === "string" && raw.length > 0 ? raw : null;
+};
+
+const orderIdOf = (payload: OrderChangePayload | null | undefined): string | null => {
+  const raw = payload?.new?.id ?? payload?.old?.id ?? null;
   return typeof raw === "string" && raw.length > 0 ? raw : null;
 };
 
@@ -212,9 +237,140 @@ const openChannel = (entry: FeedEntry): void => {
         // #4888 B2 — only the brands' scheduled / live events (<= 100).
         filter: `event_id=in.(${eventIds.join(",")})`,
       },
-      (payload: OrderChangePayload) => onChange(entry, payload),
+      (payload: OrderChangePayload) => {
+        // #4943 B13 — a change the broadcast already applied is not applied twice.
+        const orderId = orderIdOf(payload);
+        if (orderId === null || entry.live === null || entry.live.notePostgres(orderId)) {
+          onChange(entry, payload);
+        }
+      },
     )
     .subscribe();
+};
+
+// ── #4943 B13 group 3: the private event:<event_id>:host broadcast side ──
+
+/** Only an explicit false turns the broadcast side off; missing or unreadable means on. */
+const readOrdersLiveFlag = async (): Promise<boolean> => {
+  const { data, error } = await supabase
+    .from("feature_flags")
+    .select("is_enabled")
+    .eq("flag_key", ORDERS_LIVE_FLAG)
+    .maybeSingle<{ is_enabled: boolean }>();
+  if (error !== null || data === null) return true;
+  return data.is_enabled !== false;
+};
+
+/** The events (of these) whose host topic this person may receive: the policy's own check. */
+const readableHostEvents = async (eventIds: string[]): Promise<string[]> => {
+  const { data, error } = await supabase.rpc("realtime_event_host_topics_for_caller", {
+    p_event_ids: eventIds,
+  });
+  if (error) throw error;
+  return Array.isArray(data) ? data.filter((id): id is string => typeof id === "string") : [];
+};
+
+// A channel being removed keeps its topic until the removal finishes and supabase.channel()
+// would hand that leaving channel back, so a reopen of the same topic waits for it.
+const hostTopicRemovals = new Map<string, Promise<unknown>>();
+
+const openHostTopic = (
+  topic: string,
+  onMessage: (event: string, payload: unknown) => void,
+  onStatus: (status: string, error?: string) => void,
+): (() => void) => {
+  let closed = false;
+  let channel: RealtimeChannel | null = null;
+  const open = (): void => {
+    if (closed) return;
+    channel = supabase
+      .channel(topic, { config: { private: true } })
+      .on("broadcast", { event: "*" }, (message: { event?: string; payload?: unknown }) => {
+        onMessage(String(message?.event ?? ""), message?.payload);
+      })
+      .subscribe((status: string, err?: Error) => onStatus(status, err?.message));
+  };
+  const pending = hostTopicRemovals.get(topic);
+  if (pending !== undefined) void pending.then(open, open);
+  else open();
+  return (): void => {
+    closed = true;
+    if (channel === null) return;
+    const leaving = Promise.resolve(supabase.removeChannel(channel)).catch(() => undefined);
+    channel = null;
+    hostTopicRemovals.set(topic, leaving);
+    void leaving.then(() => {
+      if (hostTopicRemovals.get(topic) === leaving) hostTopicRemovals.delete(topic);
+    });
+  };
+};
+
+const startLive = (entry: FeedEntry): void => {
+  if (entry.live !== null || entry.subscribers.size === 0) return;
+  const live = createOrdersHostLive({
+    isEnabled: readOrdersLiveFlag,
+    canReceive: readableHostEvents,
+    prepareAuth: async () => {
+      const { data } = await supabase.auth.getSession();
+      await supabase.realtime.setAuth(data.session?.access_token ?? null);
+    },
+    subscribeTokenRefresh: (onToken) => {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if ((event === "TOKEN_REFRESHED" || event === "SIGNED_IN") && session?.access_token) {
+          onToken(session.access_token);
+        }
+      });
+      return () => data.subscription.unsubscribe();
+    },
+    setAuthToken: (token) => supabase.realtime.setAuth(token),
+    openChannel: openHostTopic,
+    // Both land in the feed's one throttled flush (I-4888): a broadcast order change and a
+    // (re)join catch-up refresh that event, its brand and the account's list.
+    onOrderChange: (eventId) => onChange(entry, { new: { event_id: eventId } }),
+    onCatchUp: (eventId) => onChange(entry, { new: { event_id: eventId } }),
+    report: (event, props) => postHogService.capture(event, props),
+  });
+  entry.live = live;
+  live.start();
+  live.setEvents([...entry.eventBrand.keys()]);
+  watchSignOut();
+};
+
+const stopLive = (entry: FeedEntry): void => {
+  const live = entry.live;
+  entry.live = null;
+  live?.stop();
+};
+
+// Logout stops every broadcast side at once (a SIGNED_OUT from the button or the server),
+// before any screen unmounts; postgres_changes follows the hooks as before.
+let signOutWatched = false;
+const watchSignOut = (): void => {
+  if (signOutWatched) return;
+  try {
+    supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") stopAllOrdersLive();
+      if (event === "SIGNED_IN") {
+        // A new sign-in may open the broadcast side again (the feed's account is checked by
+        // the hooks, which re-subscribe per account).
+        for (const entry of feeds.values()) {
+          entry.liveBlocked = false;
+          startLive(entry);
+        }
+      }
+    });
+    signOutWatched = true;
+  } catch {
+    // No auth events (tests): the hooks' unmount still closes the feed.
+  }
+};
+
+/** Sign-out: every feed's broadcast side closes now. */
+export const stopAllOrdersLive = (): void => {
+  for (const entry of feeds.values()) {
+    stopLive(entry);
+    entry.liveBlocked = true;
+  }
 };
 
 /** Leave the open channel (if any); the removal is awaited by the next open. */
@@ -249,6 +405,8 @@ const applyEvents = (entry: FeedEntry, events: OrdersFeedEventRef[]): void => {
   for (const e of events) next.set(e.eventId, e.brandId);
   const nextKey = [...next.keys()].sort().join(",");
   entry.eventBrand = next;
+  // #4943 B13 — the broadcast side follows the same events, newest first.
+  entry.live?.setEvents([...next.keys()]);
   if (entry.channel !== null && entry.channelFilterKey === nextKey) return;
   dropChannel(entry);
   openChannel(entry);
@@ -308,6 +466,7 @@ const closeChannel = (entry: FeedEntry): void => {
   }
   entry.pendingEventIds.clear();
   entry.pendingChange = false;
+  stopLive(entry);
   entry.eventBrand = new Map();
   entry.listBrandIds = [];
   entry.lastLoadKey = "";
@@ -351,6 +510,8 @@ export const subscribeOrdersFeed = (
       lastLoadKey: "",
       loadGeneration: 0,
       refreshTimer: null,
+      live: null,
+      liveBlocked: false,
     };
     feeds.set(accountId, entry);
   }
@@ -363,6 +524,7 @@ export const subscribeOrdersFeed = (
     feed.releaseTimer = null;
   }
   openChannel(feed);
+  if (!feed.liveBlocked) startLive(feed);
   refreshEvents(feed);
 
   let left = false;
@@ -410,6 +572,8 @@ export const __resetOrdersFeedsForTests = (): void => {
     if (entry.flushTimer !== null) clearTimeout(entry.flushTimer);
     if (entry.releaseTimer !== null) clearTimeout(entry.releaseTimer);
     if (entry.refreshTimer !== null) clearTimeout(entry.refreshTimer);
+    stopLive(entry);
   }
   feeds.clear();
+  hostTopicRemovals.clear();
 };
