@@ -44,10 +44,9 @@ export async function readNotificationsLiveFlag(): Promise<boolean> {
   return data.is_enabled !== false;
 }
 
-/** Catch-up: business rows created at or after sinceIso, oldest first (the inbox filter). */
-export async function fetchBusinessNotificationsSince(
+/** Catch-up: the newest `limit` inbox rows, newest first (the same filter as the inbox read). */
+export async function fetchBusinessNotificationsPage(
   userId: string,
-  sinceIso: string,
   limit: number,
 ): Promise<BusinessNotification[]> {
   // I-PROPOSED-W / I-PROPOSED-BH: the same type-prefix and visibility filter as the inbox read.
@@ -58,8 +57,7 @@ export async function fetchBusinessNotificationsSince(
     .or("type.like.stripe.%,type.like.business.%")
     .is("deleted_at", null)
     .is("in_app_suppressed_at", null)
-    .gte("created_at", sinceIso)
-    .order("created_at", { ascending: true })
+    .order("created_at", { ascending: false })
     .limit(limit)
     .returns<BusinessNotification[]>();
   if (error) throw error;
@@ -168,9 +166,16 @@ export function joinBusinessNotificationsLive({
     },
     setAuthToken: (token) => supabase.realtime.setAuth(token),
     openChannel: openPrivateUserChannel,
-    fetchSince: (since, limit) => fetchBusinessNotificationsSince(userId, since, limit),
+    fetchPage: (limit) => fetchBusinessNotificationsPage(userId, limit),
     fetchByIds: (ids) => fetchBusinessNotificationsByIds(userId, ids),
     apply: (rows) => upsertBusinessNotifications(queryClient, listKey, rows),
+    // An update only patches a row the inbox already shows; it never adds one.
+    patch: (rows) => {
+      const byId = new Map(rows.map((r) => [r.id, r] as const));
+      queryClient.setQueryData<readonly BusinessNotification[]>(listKey, (old) =>
+        old === undefined ? old : old.map((n) => byId.get(n.id) ?? n),
+      );
+    },
     remove: (ids) => {
       queryClient.setQueryData<readonly BusinessNotification[]>(listKey, (old) =>
         old === undefined ? old : old.filter((n) => !ids.includes(n.id)),
@@ -179,14 +184,11 @@ export function joinBusinessNotificationsLive({
     resync: () => {
       void queryClient.invalidateQueries({ queryKey: listKey }, { cancelRefetch: false });
     },
-    maxSeenCreatedAt: () => {
-      const list = queryClient.getQueryData<readonly BusinessNotification[]>(listKey) ?? [];
-      let max: string | null = null;
-      for (const n of list) {
-        if (max === null || Date.parse(n.created_at) > Date.parse(max)) max = n.created_at;
-      }
-      return max;
-    },
+    cachedRows: () =>
+      (queryClient.getQueryData<readonly BusinessNotification[]>(listKey) ?? []).map((n) => ({
+        id: n.id,
+        created_at: n.created_at,
+      })),
     report: (event, props) => postHogService.capture(event, props),
   };
   const release = acquireNotificationsLive(deps);

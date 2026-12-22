@@ -22,8 +22,9 @@ import {
 } from '../utils/notificationsLive';
 import {
   fetchNotificationsByIds,
-  fetchNotificationsSince,
+  fetchNotificationsPage,
   notificationKeys,
+  patchNotificationsInCache,
   upsertNotificationsInCache,
   type ServerNotification,
 } from './useNotifications';
@@ -98,7 +99,7 @@ export function useNotificationsLive(userId: string | undefined): void {
       },
       setAuthToken: (token) => supabase.realtime.setAuth(token),
       openChannel: openPrivateUserChannel,
-      fetchSince: (since, limit) => fetchNotificationsSince(userId, since, limit),
+      fetchPage: (limit) => fetchNotificationsPage(userId, limit),
       fetchByIds: (ids) => fetchNotificationsByIds(userId, ids),
       apply: (rows, path) => {
         const inserted = upsertNotificationsInCache(queryClient, userId, rows);
@@ -107,6 +108,8 @@ export function useNotificationsLive(userId: string | undefined): void {
         }
         return inserted;
       },
+      // An update only patches a row already shown: no insert, no buzz.
+      patch: (rows) => patchNotificationsInCache(queryClient, userId, rows),
       remove: (ids) => {
         queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old) =>
           old ? old.filter((n) => !ids.includes(n.id)) : old
@@ -115,14 +118,11 @@ export function useNotificationsLive(userId: string | undefined): void {
       resync: () => {
         void queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
       },
-      maxSeenCreatedAt: () => {
-        const list = queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? [];
-        let max: string | null = null;
-        for (const n of list) {
-          if (max === null || Date.parse(n.created_at) > Date.parse(max)) max = n.created_at;
-        }
-        return max;
-      },
+      cachedRows: () =>
+        (queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? []).map((n) => ({
+          id: n.id,
+          created_at: n.created_at,
+        })),
       report: (event, props) => postHogService.capture(event, props),
     };
 

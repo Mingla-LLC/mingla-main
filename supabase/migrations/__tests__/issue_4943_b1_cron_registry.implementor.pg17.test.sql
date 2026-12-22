@@ -76,7 +76,8 @@ SELECT public.t4943b1_ok(
 -- ── Adoption ───────────────────────────────────────────────────────────────
 CREATE TEMP TABLE t4943b1_prod(jobname text, schedule text, md5 text) ON COMMIT DROP;
 INSERT INTO t4943b1_prod VALUES
-  ('cleanup-old-notifications', '0 3 * * 0', '6767a09f883e6e4c5677598ab9ef7428'),
+  -- #4943 B13 (20290315104943) changed only this command: the cleanup's delete no longer broadcasts.
+  ('cleanup-old-notifications', '0 3 * * 0', '912d5639d58b62e625a6c9805e7ea35d'),
   ('notify-lifecycle-daily', '0 10 * * *', 'eaea2d90f44ae97ab2ce740f84bcf737'),
   ('notify-holiday-reminder-daily', '0 9 * * *', '71244e413b7fa2487d5c59790bb91a5f'),
   ('compute-engagement-scores-weekly', '0 6 * * 1', '19c837da88d8f2562a7b4b7af915f726'),

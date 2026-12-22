@@ -7,7 +7,8 @@
 // MINGLA-INVARIANT: I-NOTIFICATIONS-LIVE-KILL-SWITCH | issue #4943 | feature flag
 //   realtime_broadcast_notifications = false means no broadcast subscription; sign-out leaves it.
 //
-// FAILS-ON-REVERT: drop the catchUp() call from onStatus and T1 fails; make apply skip the dedupe
+// FAILS-ON-REVERT: drop the catchUp() call from onStatus and T1/T1c fail; insert on 'updated' and
+// ADV-1 fails; make apply skip the dedupe
 // and T2 fails; drop closeAll() from stop and T3 fails; ignore isEnabled and T4 fails.
 
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
@@ -40,7 +41,8 @@ function rig(opts: { enabled?: boolean | (() => boolean); server?: Row[]; cache?
     tokenUnsubs: 0,
     authPrepared: 0,
     tokensSet: [] as string[],
-    fetchSince: [] as string[],
+    pageReads: 0,
+    patched: [] as string[],
     fetchByIds: [] as string[][],
     applied: [] as { ids: string[]; path: LivePath }[],
     removed: [] as string[],
@@ -76,13 +78,10 @@ function rig(opts: { enabled?: boolean | (() => boolean); server?: Row[]; cache?
         log.closed += 1;
       };
     },
-    fetchSince: (since, limit) => {
-      log.fetchSince.push(since);
+    fetchPage: (limit) => {
+      log.pageReads += 1;
       return Promise.resolve(
-        server
-          .filter((r) => Date.parse(r.created_at) >= Date.parse(since))
-          .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-          .slice(0, limit),
+        [...server].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, limit),
       );
     },
     fetchByIds: (ids) => {
@@ -98,6 +97,14 @@ function rig(opts: { enabled?: boolean | (() => boolean); server?: Row[]; cache?
       log.applied.push({ ids: rows.map((r) => r.id), path });
       return inserted;
     },
+    patch: (rows) => {
+      for (const r of rows) {
+        if (cache.has(r.id)) {
+          cache.set(r.id, r);
+          log.patched.push(r.id);
+        }
+      }
+    },
     remove: (ids) => {
       for (const id of ids) cache.delete(id);
       log.removed.push(...ids);
@@ -105,11 +112,7 @@ function rig(opts: { enabled?: boolean | (() => boolean); server?: Row[]; cache?
     resync: () => {
       log.resyncs += 1;
     },
-    maxSeenCreatedAt: () => {
-      let max: string | null = null;
-      for (const r of cache.values()) if (max === null || Date.parse(r.created_at) > Date.parse(max)) max = r.created_at;
-      return max;
-    },
+    cachedRows: () => [...cache.values()].map((r) => ({ id: r.id, created_at: r.created_at })),
     report: (event, props) => {
       log.reports.push({ event, props });
     },
@@ -164,25 +167,23 @@ Deno.test("T1 catch-up after a simulated gap delivers the missed notifications o
   assertEquals(r.log.authPrepared, 1, "setAuth runs before the private join");
   r.status("SUBSCRIBED");
   await r.flush();
-  assertEquals(r.log.fetchSince, [iso(1)], "first join catches up from the newest created_at in the cache");
+  assertEquals(r.log.pageReads, 1, "first join reconciles one page");
 
   // The socket drops; two notifications land while it is down; the channel rejoins.
   r.status("CHANNEL_ERROR");
   r.server.push({ id: "n2", created_at: iso(5) }, { id: "n3", created_at: iso(6) });
   r.status("SUBSCRIBED");
   await r.flush();
-  assertEquals(r.log.fetchSince[1], iso(1));
   assertEquals([...r.cache.keys()].sort(), ["n1", "n2", "n3"]);
 
   // A second rejoin and the late postgres_changes echo do not add them again.
   r.status("SUBSCRIBED");
   await r.flush();
-  assertEquals(r.log.fetchSince[2], iso(6), "the next catch-up starts at the newest seen");
   live.notePostgres("n2");
   assertEquals(r.cache.size, 3);
   assertEquals(live.state().catchUps, 3);
+  assertEquals(r.log.pageReads, 3, "one page-sized query per join");
 
-  // Measurement: n2 and n3 were recovered by catch-up (the broadcast never came).
   await r.advance(SETTLE_MS);
   live.stop();
   const report = r.log.reports.find((x) => x.event === SIDE_BY_SIDE_EVENT);
@@ -190,6 +191,44 @@ Deno.test("T1 catch-up after a simulated gap delivers the missed notifications o
   assertEquals(report.props.catchup_recovered, 2);
   assertEquals(report.props.first_catchup, 2);
   assertEquals(report.props.items, 2);
+});
+
+Deno.test("T1c catch-up recovers an update and a delete missed during the gap", async () => {
+  const r = rig({
+    cache: [{ id: "a", created_at: iso(1) }, { id: "b", created_at: iso(2) }, { id: "c", created_at: iso(3) }],
+    server: [{ id: "a", created_at: iso(1) }, { id: "b", created_at: iso(2) }, { id: "c", created_at: iso(3) }],
+  });
+  const live = createNotificationsLive(r.deps);
+  live.start();
+  await r.flush();
+  r.status("SUBSCRIBED");
+  await r.flush();
+  r.status("CHANNEL_ERROR");
+  // During the gap: b is read elsewhere, c is deleted (or soft-deleted: the filter drops it).
+  r.server.splice(0, r.server.length, { id: "a", created_at: iso(1) }, { id: "b", created_at: iso(2), title: "read" });
+  r.status("SUBSCRIBED");
+  await r.flush();
+  assertEquals([...r.cache.keys()].sort(), ["a", "b"]);
+  assertEquals(r.cache.get("b")?.title, "read");
+  live.stop();
+});
+
+Deno.test("ADV-1 an updated broadcast for a row the list has not loaded is not added (and does not buzz)", async () => {
+  const r = rig({ cache: [{ id: "new1", created_at: iso(30) }], server: [{ id: "new1", created_at: iso(30) }, { id: "old99", created_at: iso(1), title: "read" }] });
+  const live = createNotificationsLive(r.deps);
+  live.start();
+  await r.flush();
+  r.msg("notification_updated", { notification_id: "old99", op: "updated", app: "explorer", created_at: iso(1) });
+  await r.advance(FETCH_BATCH_MS);
+  assertEquals(r.cache.has("old99"), false);
+  assertEquals(r.log.applied.filter((x) => x.path === "broadcast").length, 0, "nothing inserted, so no haptic");
+  // A created + updated pair for the same id in one batch still adds it once.
+  r.server.push({ id: "n7", created_at: iso(40) });
+  r.msg("notification_created", created("n7", iso(40)));
+  r.msg("notification_updated", { notification_id: "n7", op: "updated", app: "explorer", created_at: iso(40) });
+  await r.advance(FETCH_BATCH_MS);
+  assertEquals(r.cache.has("n7"), true);
+  live.stop();
 });
 
 Deno.test("T1b a gap larger than one catch-up page re-reads the whole list", async () => {
@@ -267,6 +306,7 @@ Deno.test("T2b updates are fetched in one batch; a row the filter no longer retu
   await r.advance(FETCH_BATCH_MS);
   assertEquals(r.log.fetchByIds, [["a", "b"]]);
   assertEquals(r.cache.get("a")?.title, "read");
+  assertEquals(r.log.patched, ["a"], "an update patches in place");
   assertEquals(r.cache.has("b"), false);
   live.stop();
 });

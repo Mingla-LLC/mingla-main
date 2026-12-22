@@ -13,11 +13,14 @@
 //     explicit false turns it off) and opens nothing when it is off;
 //   - sends the person's token to Realtime before joining (setAuth) and again on every token
 //     refresh, then joins 'user:<uid>' with private: true;
-//   - on every join and rejoin (SUBSCRIBED) runs a catch-up read of notifications created at or
-//     after the newest created_at it has seen (the database clock, never this device's), and
-//     re-checks the kill switch on a rejoin;
-//   - turns each broadcast into the same cache writes the postgres_changes path makes: created /
-//     updated ids are fetched in one batch (the payload carries no content), deleted ids removed;
+//   - on every join and rejoin (SUBSCRIBED) re-reads the visible page (one page-sized query) and
+//     reconciles it with the cache by id: new rows are added, changed rows patched, and rows the
+//     page no longer holds (deleted, soft-deleted, suppressed) removed, so inserts, updates and
+//     deletes missed during a gap (or skipped by the server under load) are all recovered; a gap
+//     larger than one page re-reads the whole list; the kill switch is re-checked on a rejoin;
+//   - turns each broadcast into the same cache writes the postgres_changes path makes: ids are
+//     fetched in one batch (the payload carries no content); a created row is added, an updated
+//     row is patched ONLY if the list already holds it (never added), a deleted id is removed;
 //     the cache writers dedupe by notification id, so a notification both paths deliver shows once;
 //   - records, per created notification id, which path delivered it first (broadcast, postgres or
 //     catch-up) and how much later the other one came, and reports aggregated counts only (no
@@ -50,17 +53,19 @@ export interface NotificationsLiveDeps<Row extends LiveRow> {
     onMessage: (event: string, payload: unknown) => void,
     onStatus: (status: string) => void,
   ) => () => void;
-  /** Rows created at or after sinceIso, oldest first, at most limit (the app's own filter). */
-  fetchSince: (sinceIso: string, limit: number) => Promise<Row[]>;
+  /** The newest `limit` rows the list shows, newest first (the app's own filter). */
+  fetchPage: (limit: number) => Promise<Row[]>;
   /** The rows with these ids that the app's list shows (the app's own filter). */
   fetchByIds: (ids: string[]) => Promise<Row[]>;
   /** Upsert into the cache, deduped by id. Returns the ids that were not there before. */
   apply: (rows: Row[], path: LivePath) => string[];
+  /** Replace rows the cache already holds; never adds one. */
+  patch: (rows: Row[]) => void;
   remove: (ids: string[]) => void;
-  /** Re-read the whole list (a gap too large for catch-up, or a failed fetch). */
+  /** Re-read the whole list (a gap larger than one page, or a failed fetch). */
   resync: () => void;
-  /** The newest created_at in the cache, or null. */
-  maxSeenCreatedAt: () => string | null;
+  /** What the cache holds now: id and created_at of each row. */
+  cachedRows: () => LiveRow[];
   report: (event: string, props: Record<string, string | number>) => void;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -145,7 +150,8 @@ export function createNotificationsLive<Row extends LiveRow>(
   let joins = 0;
   let catchUps = 0;
   let ownMaxCreatedAt: string | null = null;
-  const pending = new Set<string>();
+  /** id -> what the broadcast said; created wins over updated. */
+  const pending = new Map<string, "created" | "updated">();
   let batchTimer: unknown = null;
   let reportTimer: unknown = null;
   const arrivals = new Map<string, Arrival>();
@@ -223,8 +229,9 @@ export function createNotificationsLive<Row extends LiveRow>(
   const flushBatch = async (gen: number): Promise<void> => {
     batchTimer = null;
     if (!live || gen !== generation || pending.size === 0) return;
-    const ids = [...pending];
+    const batch = new Map(pending);
     pending.clear();
+    const ids = [...batch.keys()];
     let rows: Row[];
     try {
       rows = await deps.fetchByIds(ids);
@@ -237,7 +244,11 @@ export function createNotificationsLive<Row extends LiveRow>(
     }
     if (!live || gen !== generation) return;
     for (const r of rows) seen(r.created_at);
-    if (rows.length > 0) deps.apply(rows, "broadcast");
+    const created = rows.filter((r) => batch.get(r.id) === "created");
+    const updated = rows.filter((r) => batch.get(r.id) === "updated");
+    if (created.length > 0) deps.apply(created, "broadcast");
+    // An update for a row the list has not loaded is not a new notification: patch only.
+    if (updated.length > 0) deps.patch(updated);
     // An id the app's filter no longer returns (soft-deleted, suppressed, deleted) leaves the list.
     const found = new Set(rows.map((r) => r.id));
     const gone = ids.filter((id) => !found.has(id));
@@ -259,32 +270,32 @@ export function createNotificationsLive<Row extends LiveRow>(
     if (op === "created") {
       note(id, "broadcast");
       seen(typeof payload.created_at === "string" ? payload.created_at : null);
-    } else if (op !== "updated") {
+      pending.set(id, "created");
+    } else if (op === "updated") {
+      if (!pending.has(id)) pending.set(id, "updated");
+    } else {
       return;
     }
-    pending.add(id);
     if (batchTimer === null) {
       const gen = generation;
       batchTimer = setTimer(() => void flushBatch(gen).catch(() => undefined), FETCH_BATCH_MS);
     }
   };
 
+  // One page-sized read per join: reconcile the visible page by id (adds, updates, deletes).
   const catchUp = async (gen: number, rejoin: boolean): Promise<void> => {
-    const since = later(deps.maxSeenCreatedAt(), ownMaxCreatedAt);
-    if (since === null) {
-      // Nothing seen yet: the list's own first read is the authority. A rejoin with an empty
-      // list re-reads it, so a notification that landed during the gap still shows.
-      if (rejoin) {
-        counts.resyncs += 1;
-        deps.resync();
-      }
+    const before = deps.cachedRows();
+    let maxSeen = ownMaxCreatedAt;
+    for (const r of before) maxSeen = later(maxSeen, r.created_at);
+    if (maxSeen === null && !rejoin) {
+      // First join with nothing loaded: the list's own first read is the authority.
       return;
     }
     catchUps += 1;
     counts.catch_ups += 1;
-    let rows: Row[];
+    let page: Row[];
     try {
-      rows = await deps.fetchSince(since, CATCH_UP_LIMIT);
+      page = await deps.fetchPage(CATCH_UP_LIMIT);
     } catch {
       if (live && gen === generation) {
         counts.resyncs += 1;
@@ -293,15 +304,28 @@ export function createNotificationsLive<Row extends LiveRow>(
       return;
     }
     if (!live || gen !== generation) return;
-    if (rows.length >= CATCH_UP_LIMIT) {
-      // A gap larger than one page: re-read the list instead of patching it.
+    const full = page.length >= CATCH_UP_LIMIT;
+    let oldest: string | null = null;
+    for (const r of page) {
+      seen(r.created_at);
+      if (oldest === null || Date.parse(r.created_at) < Date.parse(oldest)) oldest = r.created_at;
+    }
+    if (full && (maxSeen === null || (oldest !== null && Date.parse(oldest) > Date.parse(maxSeen)))) {
+      // Everything on the page is newer than anything seen: the gap may be larger than a page.
       counts.resyncs += 1;
       deps.resync();
       return;
     }
-    for (const r of rows) seen(r.created_at);
-    if (rows.length === 0) return;
-    const inserted = deps.apply(rows, "catchup");
+    // Rows the page covers (all of them when the page is not full) that it no longer returns.
+    const inPage = new Set(page.map((r) => r.id));
+    const floor = full && oldest !== null ? Date.parse(oldest) : -Infinity;
+    const gone = deps
+      .cachedRows()
+      .filter((r) => !inPage.has(r.id) && Date.parse(r.created_at) >= floor)
+      .map((r) => r.id);
+    if (gone.length > 0) deps.remove(gone);
+    if (page.length === 0) return;
+    const inserted = deps.apply(page, "catchup");
     for (const id of inserted) note(id, "catchup");
   };
 

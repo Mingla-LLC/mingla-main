@@ -249,27 +249,12 @@ async function fetchNotifications(
 }
 
 /**
- * #4943 B13 — catch-up read for the notifications live-update manager: rows created at or after
- * `sinceIso` (the newest created_at already seen, on the database clock), oldest first.
+ * #4943 B13 — catch-up read for the notifications live-update manager: the newest `limit` rows
+ * of the list (newest first), which it reconciles with the cache by id on every join and rejoin.
  * Same Explorer filter as fetchNotifications.
  */
-export async function fetchNotificationsSince(
-  userId: string,
-  sinceIso: string,
-  limit: number
-): Promise<ServerNotification[]> {
-  const { data, error } = await supabase
-    .from('notifications')
-    .select('*')
-    .eq('user_id', userId)
-    .not('type', 'like', 'stripe.%')
-    .not('type', 'like', 'business.%')
-    .not('type', 'like', 'admin.%')
-    .gte('created_at', sinceIso)
-    .order('created_at', { ascending: true })
-    .limit(limit);
-  if (error) throw error;
-  return (data ?? []) as ServerNotification[];
+export function fetchNotificationsPage(userId: string, limit: number): Promise<ServerNotification[]> {
+  return fetchNotifications(userId, limit);
 }
 
 /** #4943 B13 — the rows a broadcast named (it carries ids only). Same Explorer filter. */
@@ -311,6 +296,22 @@ export function upsertNotificationsInCache(
     return [...byId.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   });
   return inserted;
+}
+
+/**
+ * #4943 B13 — replace rows the list already holds (an `updated` broadcast). Never adds a row: an
+ * update for a notification the list has not loaded is not a new notification.
+ */
+export function patchNotificationsInCache(
+  queryClient: QueryClient,
+  userId: string,
+  rows: ServerNotification[]
+): void {
+  if (rows.length === 0) return;
+  const byId = new Map(rows.map((r) => [r.id, r] as const));
+  queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old) =>
+    old ? old.map((n) => byId.get(n.id) ?? n) : old
+  );
 }
 
 // ── Hook ─────────────────────────────────────────────────────────────────────

@@ -2,7 +2,9 @@
  * #4943 B13 group 1 — the Host notifications live-update manager: the private user:<uid>
  * broadcast beside postgres_changes, wired to the real React Query cache with Supabase faked.
  *
- *   T1  catch-up after a simulated gap delivers the missed notifications once
+ *   T1  catch-up after a simulated gap delivers the missed notifications once (and drops a
+ *       row soft-deleted during the gap)
+ *   ADV-1 an updated broadcast never adds a row the inbox has not loaded
  *   T2  a duplicate from both paths shows once
  *   T3  logout unsubscribes (sign-out stop and the last leave remove the channel)
  *   T4  the flag OFF means no broadcast subscription
@@ -52,7 +54,9 @@ function builder(table: string) {
       if (name === "or") rows = rows.filter((r) => r.type.startsWith("stripe.") || r.type.startsWith("business."));
       if (name === "is") rows = rows.filter((r) => r[args[0] as "deleted_at"] === null);
     }
-    rows = [...rows].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    const order = calls.find(([n]) => n === "order");
+    const asc = !order || (order[1][1] as { ascending?: boolean } | undefined)?.ascending !== false;
+    rows = [...rows].sort((a, b) => (asc ? 1 : -1) * (Date.parse(a.created_at) - Date.parse(b.created_at)));
     const limit = calls.find(([n]) => n === "limit");
     if (limit) rows = rows.slice(0, limit[1][0] as number);
     return { data: rows, error: null };
@@ -181,6 +185,25 @@ describe("#4943 B13 Host notifications live", () => {
     await settle();
     core.notePostgresNotification(USER, "n2");
     expect(list()).toHaveLength(3);
+
+    // During another gap n2 is soft-deleted elsewhere: the rejoin's page read drops it.
+    lastChannel().status?.("CHANNEL_ERROR");
+    fake.server = fake.server.map((r) => (r.id === "n2" ? { ...r, deleted_at: iso(30) } : r));
+    lastChannel().status?.("SUBSCRIBED");
+    await settle();
+    expect(list().map((r) => r.id)).toEqual(["n3", "n1"]);
+    leave();
+  });
+
+  test("ADV-1 an updated broadcast for a row the inbox has not loaded is not added", async () => {
+    fake.server = [row("new1", 30), row("old99", 1)];
+    qc.setQueryData(KEY, [row("new1", 30)]);
+    const leave = live.joinBusinessNotificationsLive({ userId: USER, queryClient: qc, listKey: KEY });
+    await settle();
+    broadcast("notification_updated", { notification_id: "old99", op: "updated", app: "host", created_at: iso(1) });
+    jest.advanceTimersByTime(core.FETCH_BATCH_MS);
+    await settle();
+    expect(list().map((r) => r.id)).toEqual(["new1"]);
     leave();
   });
 
