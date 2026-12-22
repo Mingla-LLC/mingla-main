@@ -168,9 +168,12 @@ const EXPECTED_PLAN = Object.freeze({
   // [TEST-MOD-APPROVED #4736] Re-derived after #4736 registered the OTA
   // critical-index floor module (scripts/ota/served-critical-index.mjs, self-test)
   // and its test (plain) as batch:A, +2 executions. Read off the plan command as above.
-  executions: 1081,
-  loadsSeconds: [296.9, 296.9, 296.9],
-  counts: [34, 531, 516],
+  // [TEST-MOD-APPROVED #4943] Re-derived after #4943 B12 gave the realtime publication gate
+  // (orch-0854-tickets-realtime-publication-paired) a self-test run in batch:A, +1 execution.
+  // Read off the plan command as above.
+  executions: 1082,
+  loadsSeconds: [296.9, 297.0, 296.9],
+  counts: [34, 532, 516],
 });
 
 const tempDir = (label) =>
