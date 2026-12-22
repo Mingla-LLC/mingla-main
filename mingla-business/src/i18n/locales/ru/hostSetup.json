@@ -414,7 +414,10 @@
     "ttpDeviceBodyAndroid": "Для {{name}} нужен телефон Android с включённым NFC и выключенными параметрами разработчика.",
     "ticketCount_few": "{{count}} билета",
     "paidLine_few": "{{count}} билета отмечено · {{how}}",
-    "cashReceiptLine_few": "Оплачено {{total}} наличными за {{count}} билета."
+    "cashReceiptLine_few": "Оплачено {{total}} наличными за {{count}} билета.",
+    "closedTitle": "Продажи на входе закрыты",
+    "closedBody": "Это мероприятие отменено, поэтому продажи на входе недоступны.",
+    "closedCta": "Посмотреть продажи на входе"
   },
   "ariSetup": {
     "items": {

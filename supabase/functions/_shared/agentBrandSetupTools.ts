@@ -252,6 +252,9 @@ export const startDoorSale: AgentToolDefinition = {
         .in("status", ["scheduled", "live"])
         .is("deleted_at", null)
         .gt("event_dates.end_at", now.toISOString())
+        // issue #3281 (bundle 5) — only open dates count: an event whose
+        // every date is cancelled has no row left in the inner join.
+        .is("event_dates.cancelled_at", null)
         .limit(20);
       if (error) throw new ToolError("READ_FAILED", "Ari couldn't read this brand's events right now.");
       const rows = (Array.isArray(data) ? data : []) as Array<{
@@ -278,6 +281,24 @@ export const startDoorSale: AgentToolDefinition = {
         };
       }
       eventId = pool[0].id;
+    } else {
+      // issue #3281 (bundle 5) — an event Ari names must still take door
+      // sales: not cancelled or ended, and not every date cancelled.
+      const { data: event, error: eventError } = await client
+        .from("events")
+        .select("id, status, event_dates(cancelled_at)")
+        .eq("id", eventId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (eventError) throw new ToolError("READ_FAILED", "Ari couldn't read this event right now.");
+      const row = event as { status?: unknown; event_dates?: Array<{ cancelled_at: string | null }> | null } | null;
+      if (row === null || (row.status !== "scheduled" && row.status !== "live")) {
+        return { route: null, message: "This event can't take door sales." };
+      }
+      const dates = Array.isArray(row.event_dates) ? row.event_dates : [];
+      if (dates.length > 0 && dates.every((d) => typeof d?.cancelled_at === "string")) {
+        return { route: null, message: "This event's dates are all cancelled, so it can't take door sales." };
+      }
     }
     let draft = "";
     if (isUuid(args.ticket_type_id)) {

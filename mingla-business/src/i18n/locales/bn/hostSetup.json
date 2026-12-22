@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "বদলে পে কোড ব্যবহার করুন। এটি যেকোনো ফোনে কাজ করে।",
     "ttpDeviceTitle": "এই ফোনে {{name}} উপলব্ধ নয়",
     "ttpDeviceBodyIos": "{{name}}-এর জন্য সর্বশেষ iOS সহ iPhone XS বা নতুন ফোন লাগবে।",
-    "ttpDeviceBodyAndroid": "{{name}}-এর জন্য NFC চালু ও ডেভেলপার অপশন বন্ধ থাকা Android ফোন লাগবে।"
+    "ttpDeviceBodyAndroid": "{{name}}-এর জন্য NFC চালু ও ডেভেলপার অপশন বন্ধ থাকা Android ফোন লাগবে।",
+    "closedTitle": "প্রবেশপথে বিক্রি বন্ধ",
+    "closedBody": "এই ইভেন্টটি বাতিল হয়েছে, তাই এখানে প্রবেশপথে বিক্রি করা যাবে না।",
+    "closedCta": "প্রবেশপথের বিক্রি দেখুন"
   },
   "ariSetup": {
     "items": {

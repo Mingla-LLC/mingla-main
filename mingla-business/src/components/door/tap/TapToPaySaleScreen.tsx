@@ -79,7 +79,9 @@ import { GlassCard } from "../../ui/GlassCard";
 import { IconChrome } from "../../ui/IconChrome";
 import { Spinner } from "../../ui/Spinner";
 import { DoorStatusPill } from "../DoorStatusPill";
+import { DOOR_MODE_COPY } from "../doorModeCopy";
 import { doorPayCodeCreateErrorCopy } from "../doorPaymentOptions";
+import { isDoorSaleOpen } from "../doorSaleCandidates";
 import { TapNotReady, TapStatusView, type TapStatusAction } from "./TapStatusView";
 import { TAP_SAVE_FAILED_PAID_LINE, tapSaleTone } from "./tapSaleTone";
 import { tapLocationReadyForSale } from "../../../services/terminal/tapToPayIosLocation";
@@ -111,6 +113,9 @@ export const TapToPaySaleScreen = ({
   const wideWeb = Platform.OS === "web" && isWideDesktop;
   const queryClient = useQueryClient();
   const route = useManagedEventRoute(eventId);
+  // issue #3281 (bundle 5) — a cancelled event (or every date cancelled)
+  // never starts a tap: /door/tap/new?draft= is gated like Door mode.
+  const closed = route.event !== null && !isDoorSaleOpen(route.event);
   const draft = useMemo<TapToPayDraft | null>(
     () => (saleId === "new" ? parseTapToPayDraft(rawDraft) : null),
     [saleId, rawDraft],
@@ -160,6 +165,7 @@ export const TapToPaySaleScreen = ({
     // set up this brand would be sent back to setup on every cold open).
     if (
       draft !== null &&
+      !closed &&
       availability.available &&
       ((availability.needsSetup && availability.checking !== true) ||
         state.kind === "needs_setup" ||
@@ -170,12 +176,13 @@ export const TapToPaySaleScreen = ({
         `/event/${eventId}/door/tap/setup?draft=${encodeURIComponent(encodeTapToPayDraft(draft))}` as never,
       );
     }
-  }, [draft, availability.available, availability.needsSetup, availability.checking, state.kind, locationReady, router, eventId]);
+  }, [draft, closed, availability.available, availability.needsSetup, availability.checking, state.kind, locationReady, router, eventId]);
 
   // Start the sale once the reader session is ready.
   useEffect(() => {
     if (
       draft === null ||
+      closed ||
       !availability.available ||
       availability.reason === "ios_update_required" ||
       availability.needsSetup ||
@@ -212,7 +219,7 @@ export const TapToPaySaleScreen = ({
     });
     flowRef.current = flow;
     void flow.start();
-  }, [draft, availability.available, availability.needsSetup, locationReady, terminal.status, terminal.client, eventId, queryClient]);
+  }, [draft, closed, availability.available, availability.needsSetup, locationReady, terminal.status, terminal.client, eventId, queryClient]);
 
   // A phone that slept on the ready screen: the flow rechecks the intent's age.
   useEffect(() => {
@@ -365,6 +372,19 @@ export const TapToPaySaleScreen = ({
           title="This sale couldn't be opened"
           body="Nothing was charged. Start the sale again from door sales."
           primary={{ label: "Back to door sales", onPress: goToDoor }}
+        />
+      );
+    }
+    // issue #3281 (bundle 5) — closed before the tap started; a tap already
+    // under way keeps its own states (a charged card is never hidden).
+    if (closed && state.kind === "idle") {
+      return (
+        <TapStatusView
+          tone="neutral"
+          title={DOOR_MODE_COPY.closedTitle}
+          body={DOOR_MODE_COPY.closedBody}
+          primary={{ label: DOOR_MODE_COPY.closedCta, onPress: goToDoor }}
+          testID="tap-state-closed"
         />
       );
     }

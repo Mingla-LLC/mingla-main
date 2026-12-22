@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Pakai kode bayar saja. Bisa di ponsel apa pun.",
     "ttpDeviceTitle": "{{name}} tidak tersedia di ponsel ini",
     "ttpDeviceBodyIos": "{{name}} memerlukan iPhone XS atau lebih baru dengan iOS terbaru.",
-    "ttpDeviceBodyAndroid": "{{name}} memerlukan ponsel Android dengan NFC aktif dan opsi developer nonaktif."
+    "ttpDeviceBodyAndroid": "{{name}} memerlukan ponsel Android dengan NFC aktif dan opsi developer nonaktif.",
+    "closedTitle": "Penjualan di pintu ditutup",
+    "closedBody": "Acara ini dibatalkan, jadi tidak bisa menerima penjualan di pintu.",
+    "closedCta": "Lihat penjualan di pintu"
   },
   "ariSetup": {
     "items": {

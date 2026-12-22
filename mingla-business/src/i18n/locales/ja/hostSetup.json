@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "代わりに支払いコードを使ってください。どのスマホでも使えます。",
     "ttpDeviceTitle": "このスマホでは {{name}} を使えません",
     "ttpDeviceBodyIos": "{{name}} には最新の iOS を入れた iPhone XS 以降が必要です。",
-    "ttpDeviceBodyAndroid": "{{name}} には NFC がオンで開発者オプションがオフの Android スマホが必要です。"
+    "ttpDeviceBodyAndroid": "{{name}} には NFC がオンで開発者オプションがオフの Android スマホが必要です。",
+    "closedTitle": "受付での販売は終了しています",
+    "closedBody": "このイベントはキャンセルされたため、受付で販売できません。",
+    "closedCta": "受付での販売を見る"
   },
   "ariSetup": {
     "items": {

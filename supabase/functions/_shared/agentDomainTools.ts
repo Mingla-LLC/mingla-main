@@ -7913,6 +7913,10 @@ const manageEventGroupChat = writeTool(
   },
 );
 
+/** issue #3281 (bundle 5) — biz_door_sale_record's door_event_unavailable. */
+const DOOR_EVENT_CLOSED_REFUSAL =
+  "This event is cancelled or has ended, so it can't take door sales. Nothing was recorded.";
+
 const manageEventDoorSale = writeTool(
   "manage_event_door_sale",
   "List or record durable in-person door-sale orders (cash/card_reader/manual). Before create, ask for the buyer's mobile for their receipt; it is optional. 'list' is a read; 'create' records and checks in the selected tickets atomically.",
@@ -8026,23 +8030,39 @@ const manageEventDoorSale = writeTool(
           "buyer_phone must be an E.164 mobile number",
         );
       }
-      const sale = await callRpc<Record<string, unknown>>(
-        client,
-        "biz_door_sale_record",
-        {
-          p_event_id: eventId,
-          p_event_date_id: args.event_date_id ?? null,
-          p_lines: lines,
-          p_payment_method: method,
-          p_buyer_name: null,
-          p_buyer_phone_e164: buyerPhone,
-          p_buyer_email: null,
-          p_notes: typeof args.notes === "string" ? args.notes : null,
-          // A confirmed Ari operation is stable across retries, so the RPC's
-          // unique request id makes a repeated execution return the same order.
-          p_client_request_id: requireAgentOperationId(context),
-        },
-      );
+      let sale: Record<string, unknown>;
+      try {
+        sale = await callRpc<Record<string, unknown>>(
+          client,
+          "biz_door_sale_record",
+          {
+            p_event_id: eventId,
+            p_event_date_id: args.event_date_id ?? null,
+            p_lines: lines,
+            p_payment_method: method,
+            p_buyer_name: null,
+            p_buyer_phone_e164: buyerPhone,
+            p_buyer_email: null,
+            p_notes: typeof args.notes === "string" ? args.notes : null,
+            // A confirmed Ari operation is stable across retries, so the RPC's
+            // unique request id makes a repeated execution return the same order.
+            p_client_request_id: requireAgentOperationId(context),
+          },
+        );
+      } catch (err) {
+        // issue #3281 (bundle 5) — the RPC's door_event_unavailable raise
+        // rolled the sale back: a definite "nothing was recorded", never the
+        // ambiguous RPC_FAILED the confirm path reads as "maybe committed".
+        if (
+          err instanceof ToolError && err.code === "RPC_FAILED" &&
+          /(?:^|[^a-z0-9_])door_event_unavailable(?:$|[^a-z0-9_])/.test(
+            err.message,
+          )
+        ) {
+          throw new ToolError(DOMAIN_REFUSED_CODE, DOOR_EVENT_CLOSED_REFUSAL);
+        }
+        throw err;
+      }
       return { sale, recorded: true };
     }
     throw new ToolError("INVALID_ARGS", "action must be list or create");

@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Gebruik in plaats daarvan een betaalcode. Die werkt op elke telefoon.",
     "ttpDeviceTitle": "{{name}} is niet beschikbaar op deze telefoon",
     "ttpDeviceBodyIos": "{{name}} heeft een iPhone XS of nieuwer nodig met de nieuwste iOS.",
-    "ttpDeviceBodyAndroid": "{{name}} heeft een Android-telefoon nodig met NFC aan en ontwikkelaarsopties uit."
+    "ttpDeviceBodyAndroid": "{{name}} heeft een Android-telefoon nodig met NFC aan en ontwikkelaarsopties uit.",
+    "closedTitle": "Verkoop aan de deur is gesloten",
+    "closedBody": "Dit evenement is geannuleerd, dus er kan niet aan de deur worden verkocht.",
+    "closedCta": "Verkopen aan de deur bekijken"
   },
   "ariSetup": {
     "items": {

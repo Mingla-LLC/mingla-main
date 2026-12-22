@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Jiri koodu ịkwụ ụgwọ kama. Ọ na-arụ ọrụ na ekwentị ọ bụla.",
     "ttpDeviceTitle": "{{name}} adịghị na ekwentị a",
     "ttpDeviceBodyIos": "{{name}} chọrọ iPhone XS ma ọ bụ nke ọhụrụ karịa nwere iOS kachasị ọhụrụ.",
-    "ttpDeviceBodyAndroid": "{{name}} chọrọ ekwentị Android nwere NFC gbanyere na nhọrọ ndị mmepe gbanyụrụ."
+    "ttpDeviceBodyAndroid": "{{name}} chọrọ ekwentị Android nwere NFC gbanyere na nhọrọ ndị mmepe gbanyụrụ.",
+    "closedTitle": "Emechiela ahịa n'ọnụ ụzọ",
+    "closedBody": "Akagbuola mmemme a, ya mere ọ gaghị enwe ike ire ahịa n'ọnụ ụzọ.",
+    "closedCta": "Lee ahịa n'ọnụ ụzọ"
   },
   "ariSetup": {
     "items": {

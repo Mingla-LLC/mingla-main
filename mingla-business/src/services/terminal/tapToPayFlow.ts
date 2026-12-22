@@ -286,6 +286,9 @@ const serverMessage = (error: unknown): string => {
         return "These tickets aren't valid on the chosen date.";
       case "invalid_lines":
         return "Pick at least one ticket and try again.";
+      // issue #3281 (bundle 5) — the same sentence as Door mode's closed state.
+      case "door_event_unavailable":
+        return "This event is cancelled, so it can't take door sales.";
       case "buyer_name_invalid":
         return "Check the buyer's name and try again.";
       case "network_error":

@@ -79,6 +79,15 @@ import {
 } from "../../store/liveEventStore";
 import { buildSoldCountContextFromOrders } from "../../services/eventOrdersAggregates";
 import { ticketHoldersForDateChange } from "./ticketHoldersForDateChange";
+// issue #3281 (bundle 5) — what refund-all can refund, decided before any money moves.
+import {
+  planRefundAll,
+  refundAllBlock,
+  type RefundAllBlock,
+  type RefundAllPlan,
+} from "../../services/refundAllPlan";
+import { refundAllBlockCopy } from "./refundAllBlockCopy";
+import type { OrderRecord } from "../../store/orderStore";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import {
   computeRichFieldDiffs,
@@ -221,7 +230,7 @@ import { buildRsvpUpdatePayloadDiff } from "../../utils/serverDraftEventMapper";
 import { rsvpEditNoticeCopy } from "../../utils/rsvpHubMetrics";
 import { businessEventKeys } from "../../hooks/useBusinessEvents";
 import { publicEventKeys } from "../../hooks/usePublicEvents";
-import { useEventReconciliation } from "../../hooks/useEventOrders";
+import { eventOrdersKeys, useEventReconciliation } from "../../hooks/useEventOrders";
 import type { NewTicketPreset } from "../../utils/ticketLinkEligibility";
 // ORCH-1172 — the section model lives in a pure sibling module so the
 // ticketed-vs-RSVP section-list logic is unit-testable without importing this
@@ -1074,6 +1083,52 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
     queryClient,
   ]);
 
+  // issue #3281 (bundle 5) — the dialog that stops refund-all before any money
+  // moves: guest-list bookings (a dropped date is refused while one holds it),
+  // free bookings and cash / manual door sales (refund-order can't refund them).
+  const buildRefundAllBlockDialog = useCallback(
+    (plan: RefundAllPlan, block: RefundAllBlock): RejectDialogContent => {
+      const copy = refundAllBlockCopy(plan, block);
+      return {
+        title: copy.title,
+        body: copy.body,
+        primaryLabel: copy.primaryLabel,
+        primaryAction: () => {
+          setRejectDialog(null);
+          if (block === "guest_list") {
+            // orch-strict-grep-allow route-by-event-type — EditPublishedScreen.tsx edits events only; liveEvent.id is always an event id (ORCH-0859 [Tr2] REWORK 5b)
+            router.push(`/event/${liveEvent.id}/guests` as never);
+          } else {
+            // orch-strict-grep-allow route-by-event-type — EditPublishedScreen.tsx edits events only; liveEvent.id is always an event id (ORCH-0859 [Tr2] REWORK 5b)
+            router.push(`/event/${liveEvent.id}/orders` as never);
+          }
+        },
+      };
+    },
+    [liveEvent.id, router],
+  );
+
+  // issue #3281 (bundle 5) — the event's orders read from the server now, not
+  // the cached list the dialog was built from (a guest-list booking or a sale
+  // can arrive between the dialog and the hold-to-confirm). Throws when the
+  // read fails or did not run.
+  const readFreshServerOrders = useCallback(
+    async (serverEventId: string): Promise<OrderRecord[]> => {
+      const key = eventOrdersKeys.detail(serverEventId);
+      const askedAt = Date.now();
+      await queryClient.refetchQueries(
+        { queryKey: key, exact: true },
+        { throwOnError: true },
+      );
+      const state = queryClient.getQueryState<OrderRecord[]>(key);
+      if (state?.data === undefined || state.dataUpdatedAt < askedAt) {
+        throw new Error("event_orders_not_refreshed");
+      }
+      return state.data;
+    },
+    [queryClient],
+  );
+
   // ORCH-1047 — captured reason for the "Refund all & proceed" path (the
   // reject dialog is presented after the reason sheet closes, so the reason
   // text must be stashed when the save is blocked).
@@ -1086,20 +1141,49 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
   // refunded manually in Orders. This fires REAL refunds — it is only reachable
   // behind the hold-to-confirm destructive dialog.
   const runRefundAllAndProceed = useCallback(
-    async (reason: string): Promise<void> => {
+    async (reason: string, dropsDate: boolean): Promise<void> => {
       setRejectDialog(null);
       if (liveEvent.serverEventId === null) {
         showToast("Can't change — this event is missing its server id.");
         return;
       }
+      const serverEventId = liveEvent.serverEventId;
       setSubmitting(true);
       const patch = currentPatch;
+      // issue #3281 (bundle 5) — the same rule as the dialog, on a fresh read:
+      // stop before any refund when refund-all can't finish the save.
+      let orders: OrderRecord[];
+      try {
+        orders = await readFreshServerOrders(serverEventId);
+      } catch {
+        setSubmitting(false);
+        setModal((prev) => ({ ...prev, visible: false }));
+        showToast("Couldn't check the latest orders. Nothing was refunded. Try again.");
+        return;
+      }
+      const plan = planRefundAll(orders);
+      const block = refundAllBlock(plan, dropsDate);
+      if (block !== null) {
+        setSubmitting(false);
+        setModal((prev) => ({ ...prev, visible: false }));
+        const pendingReject = buildRefundAllBlockDialog(plan, block);
+        setTimeout(
+          () => setRejectDialog(pendingReject),
+          REJECT_DIALOG_HANDOFF_MS,
+        );
+        return;
+      }
       try {
         // #4830 page-size pass — the refund service loads on this confirmed
         // intent (out of the eager web __common chunk); a failed load lands in
         // the catch below like any refund error.
         const { refundAllEventOrders } = await import("../../services/orderRefundService");
-        const refund = await refundAllEventOrders(serverOrders, reason);
+        const refund = await refundAllEventOrders(orders, reason);
+        // issue #3281 (bundle 5) — money may have moved: the next read (a
+        // retry, the Orders screen) must see what was refunded.
+        void queryClient.invalidateQueries({
+          queryKey: eventOrdersKeys.detail(serverEventId),
+        });
         // All-or-nothing (buyer protection): if ANY refund failed, do NOT change
         // the schedule — moving the event would strand the un-refunded buyers.
         // Abort, leave the schedule untouched, and report who still needs a
@@ -1116,7 +1200,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         }
         // Every buyer refunded → now it's safe to apply the schedule change.
         await patchPublishedEventAtomically(
-          liveEvent.serverEventId,
+          serverEventId,
           {
             core: {},
             when: {
@@ -1173,11 +1257,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       }
     },
     [
+      buildRefundAllBlockDialog,
       currentPatch,
       invalidateServerEventCaches,
       liveEvent,
+      queryClient,
+      readFreshServerOrders,
       router,
-      serverOrders,
       showToast,
     ],
   );
@@ -1202,6 +1288,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       const refundAllAndChange = (
         n: number,
         whatChanges: string,
+        dropsDate: boolean,
       ): RejectDialogContent => ({
         title: "Refund all & change?",
         body: `${n} ${n === 1 ? "buyer has" : "buyers have"} tickets for this event. To ${whatChanges}, all ${n} ${n === 1 ? "buyer" : "buyers"} are refunded in full first — this is permanent. If any refund fails, nothing changes and you'll see who still needs refunding. Hold to confirm.`,
@@ -1209,9 +1296,23 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         variant: "holdToConfirm",
         destructive: true,
         primaryAction: () => {
-          void runRefundAllAndProceed(reasonRef.current);
+          void runRefundAllAndProceed(reasonRef.current, dropsDate);
         },
       });
+
+      // issue #3281 (bundle 5) — refund-all only where it can finish the save:
+      // otherwise the blocking dialog, and no money moves. The count is the
+      // buyers refund-all would refund.
+      const scheduleWithSales = (
+        whatChanges: string,
+        dropsDate: boolean,
+      ): RejectDialogContent => {
+        const plan = planRefundAll(serverOrdersRead.data ?? []);
+        const block = refundAllBlock(plan, dropsDate);
+        return block !== null
+          ? buildRefundAllBlockDialog(plan, block)
+          : refundAllAndChange(plan.refundable.length, whatChanges, dropsDate);
+      };
 
       switch (result.reason) {
         case "event_not_found":
@@ -1273,25 +1374,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           };
         }
         case "multi_date_remove_with_sales":
-          return refundAllAndChange(
-            result.affectedOrderCount ?? 0,
-            "change the dates",
-          );
+          return scheduleWithSales("change the dates", true);
         case "time_change_with_sales":
-          return refundAllAndChange(
-            result.affectedOrderCount ?? 0,
-            "change the time",
-          );
+          return scheduleWithSales("change the time", false);
         case "when_mode_drops_active_date":
-          return refundAllAndChange(
-            result.affectedOrderCount ?? 0,
-            "change the schedule",
-          );
+          return scheduleWithSales("change the schedule", true);
         case "recurrence_drops_occurrence":
-          return refundAllAndChange(
-            result.affectedOrderCount ?? 0,
-            "change the recurrence",
-          );
+          return scheduleWithSales("change the recurrence", true);
         case "refund_policy_downgrade_with_sales": {
           // issue #3284 — the server count when it sent one; otherwise this
           // screen's sold-count context (can trail the server by a few orders).
@@ -1310,7 +1399,14 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         }
       }
     },
-    [liveEvent.id, router, runRefundAllAndProceed, soldCountCtx.soldCountForEvent],
+    [
+      buildRefundAllBlockDialog,
+      liveEvent.id,
+      router,
+      runRefundAllAndProceed,
+      serverOrdersRead.data,
+      soldCountCtx.soldCountForEvent,
+    ],
   );
 
   const handleConfirmSave = useCallback(
@@ -1785,6 +1881,26 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           showToast(tierGuardCopy);
           return;
         }
+        // issue #3281 (bundle 5) — the server refused a schedule change that
+        // only guest-list bookings block (this screen's sold count skips
+        // them): the guest-list dialog, not a toast. Same plan as the dialog's.
+        if (
+          serverOrdersRead.data != null &&
+          (code.includes("when_mode_drops_active_date") ||
+            code.includes("recurrence_drops_occurrence") ||
+            code.includes("multi_date_remove_with_sales") ||
+            code.includes("schedule_change_with_sales"))
+        ) {
+          const plan = planRefundAll(serverOrdersRead.data);
+          if (plan.refundable.length === 0 && plan.guestList > 0) {
+            const pendingReject = buildRefundAllBlockDialog(plan, "guest_list");
+            setTimeout(
+              () => setRejectDialog(pendingReject),
+              REJECT_DIALOG_HANDOFF_MS,
+            );
+            return;
+          }
+        }
         const message =
           code.includes("tax_registration_required")
             ? "Set up an active tax registration in Brand > Payments before passing tax to buyers."
@@ -1935,6 +2051,8 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       router,
       showToast,
       buildRejectDialog,
+      buildRefundAllBlockDialog,
+      serverOrdersRead.data,
       disableLocalSaveReason,
       invalidateServerEventCaches,
       rsvpMode,

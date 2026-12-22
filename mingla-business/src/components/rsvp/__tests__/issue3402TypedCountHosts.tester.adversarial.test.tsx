@@ -98,6 +98,9 @@ function loadHost(mode: "create" | "edit"): React.ComponentType<any> {
     if (name.endsWith("/perNightCapacity")) return { isPerNightCapacity: () => false };
     // #3281 — who holds tickets when a When save drops a date (pure).
     if (name.endsWith("/ticketHoldersForDateChange")) return { ticketHoldersForDateChange: () => ({ buyers: 0, guestList: 0 }) };
+    // [TEST-MOD #3281] bundle 5 — the live editor's refund-all plan and its dialog words (pure, not under test here).
+    if (name.endsWith("/refundAllPlan")) return { planRefundAll: () => ({ refundable: [], guestList: 0, free: 0, door: 0 }), refundAllBlock: () => null };
+    if (name.endsWith("/refundAllBlockCopy")) return { refundAllBlockCopy: () => ({ title: "", body: "", primaryLabel: "Open Orders" }) };
     if (name.endsWith("/useEventOrders")) return { useEventReconciliation: () => ({ data: [], status: "ready" }), useEventHasWebPurchases: () => ({ data: false }) };
     if (name.endsWith("/useBusinessEvents")) return { businessEventKeys: { detail: (id: string) => [id], list: (id: string) => [id] } };
     if (name.endsWith("/usePublicEvents")) return { publicEventKeys: { detailById: (id: string) => [id], detailBySlug: (...ids: string[]) => ids, brandBySlug: (id: string) => [id] } };

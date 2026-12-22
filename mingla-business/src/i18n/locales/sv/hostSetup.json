@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Använd en betalkod i stället. Den fungerar på alla telefoner.",
     "ttpDeviceTitle": "{{name}} är inte tillgängligt på den här telefonen",
     "ttpDeviceBodyIos": "{{name}} kräver iPhone XS eller nyare med senaste iOS.",
-    "ttpDeviceBodyAndroid": "{{name}} kräver en Android-telefon med NFC på och utvecklaralternativ av."
+    "ttpDeviceBodyAndroid": "{{name}} kräver en Android-telefon med NFC på och utvecklaralternativ av.",
+    "closedTitle": "Försäljningen i entrén är stängd",
+    "closedBody": "Det här evenemanget är inställt, så det kan inte sälja i entrén.",
+    "closedCta": "Visa försäljningar i entrén"
   },
   "ariSetup": {
     "items": {
