@@ -40,6 +40,8 @@ const followUps = [
   "20290311004943_issue_4943_b3_cron_trims.sql",
   // #4943 dead-feature removal: leaderboard presence and tag-along jobs retired with their tables.
   "20290311014943_issue_4943_dead_features_m1.sql",
+  // #4943 B5: the minute search job now owned by the scoped (dirty) reconcile, and the nightly full sweep.
+  "20290311034943_issue_4943_b5_public_search_dirty.sql",
   // #4847: the minutely People cache refresh, registered by the migration that schedules it.
   "20290312104847_issue_4847_people_one_screen.sql",
   // #4962: the 5-minute deliverability evaluator, registered by the migration that schedules it.

@@ -301,12 +301,21 @@
       "status": "live"
     },
     {
+      "jobname": "issue_3197_public_search_full_sweep",
+      "schedule": "13 3 * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290311034943_issue_4943_b5_public_search_dirty.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_3197_public_search_reconcile",
       "schedule": "* * * * *",
       "active": true,
-      "class": "B",
+      "class": "C",
       "money": false,
-      "owner_migration": "20270706003197_issue_3197_public_search_auto_promotion.sql",
+      "owner_migration": "20290311034943_issue_4943_b5_public_search_dirty.sql",
       "status": "live"
     },
     {
