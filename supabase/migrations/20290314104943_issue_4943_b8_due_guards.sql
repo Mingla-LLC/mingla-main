@@ -86,9 +86,12 @@ BEGIN
   IF to_regclass('public.ops_cron_registry') IS NULL OR to_regclass('public.ops_cron_http_requests') IS NULL THEN
     RAISE EXCEPTION '#4943 B8: the B1 cron registry and request tracking (20290309204943) must be applied first';
   END IF;
-  IF to_regclass('public.ticket_order_notifications') IS NULL OR to_regclass('public.crm_calls') IS NULL
-     OR to_regclass('public.issue_4422_unreached_guest_alerts') IS NULL OR to_regclass('public.admin_config') IS NULL THEN
-    RAISE EXCEPTION '#4943 B8: a table the due predicates read is missing';
+  -- The predicate tables (ticket_order_notifications, crm_calls,
+  -- issue_4422_unreached_guest_alerts) are read only by plpgsql bodies, bound
+  -- at first call, so filtered CI replays that skip their migrations still
+  -- apply this one; a guard that cannot read its table says "due".
+  IF to_regclass('public.admin_config') IS NULL THEN
+    RAISE EXCEPTION '#4943 B8: public.admin_config (the switches) is missing';
   END IF;
 END
 $precheck$;

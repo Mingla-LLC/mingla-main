@@ -227,11 +227,13 @@ SELECT public.t4943b8_ok(NOT public.t4943b8_due('orch_0788_notification_retry_sw
 SELECT public.t4943b8_clear();
 INSERT INTO t4943b8_o VALUES ('c', gen_random_uuid());
 SELECT public.t4943b8_note('failed_terminal', 1, now() - interval '2 days', now(), NULL, (SELECT id FROM t4943b8_o WHERE k = 'c'));
-SELECT public.t4943b8_ok(
-  public.t4943b8_due('orch_0788_notification_retry_sweeper')
-  AND (SELECT count(*) FROM public.issue_4422_claim_unreached_guest_alerts('ticket', 50)) = 1
-  AND NOT public.t4943b8_due('orch_0788_notification_retry_sweeper'),
-  'DUE-D6 due exactly when issue_4422_claim_unreached_guest_alerts claims the order, not due after it did');
+-- (separate statements: a STABLE predicate sees its statement's snapshot)
+SELECT public.t4943b8_ok(public.t4943b8_due('orch_0788_notification_retry_sweeper'),
+  'DUE-D6a an order the claim would alert: due');
+SELECT public.t4943b8_ok((SELECT count(*) FROM public.issue_4422_claim_unreached_guest_alerts('ticket', 50)) = 1,
+  'DUE-D6b issue_4422_claim_unreached_guest_alerts does claim that order');
+SELECT public.t4943b8_ok(NOT public.t4943b8_due('orch_0788_notification_retry_sweeper'),
+  'DUE-D6c after the claim: not due');
 SELECT public.t4943b8_clear();
 
 -- ── DUE: call recording retry ────────────────────────────────────────────────
@@ -286,9 +288,10 @@ SELECT public.t4943b8_ok(NOT public.t4943b8_due('orch_0788_notification_retry_sw
 DELETE FROM public.ops_cron_due_guard_runs;
 SELECT public.t4943b8_ok(
   public.t4943b8_run('orch_0788_notification_retry_sweeper', '/functions/v1/notification-retry-sweeper') = 1
-  AND public.t4943b8_run('issue_4847_recording_retry', '/functions/v1/call-recording-fetch') = 1
-  AND (SELECT count(*) FROM public.ops_cron_due_guard_runs WHERE NOT due AND NOT enforced AND called) = 2,
-  'SW-1 switch OFF (shadow), nothing due: the HTTP call is still made, and the verdict "not due" is recorded');
+  AND public.t4943b8_run('issue_4847_recording_retry', '/functions/v1/call-recording-fetch') = 1,
+  'SW-1a switch OFF (shadow), nothing due: the HTTP call is still made');
+SELECT public.t4943b8_ok((SELECT count(*) FROM public.ops_cron_due_guard_runs WHERE NOT due AND NOT enforced AND called) = 2,
+  'SW-1b ... and the verdict "not due" is recorded for both runs');
 
 DELETE FROM public.admin_config WHERE key = 'issue_4943_due_guard_enforce:orch_0788_notification_retry_sweeper';
 INSERT INTO public.admin_config(key, value) VALUES ('issue_4943_due_guard_enforce:issue_4847_recording_retry', '"true"'::jsonb)
@@ -305,9 +308,10 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 DELETE FROM public.ops_cron_due_guard_runs;
 SELECT public.t4943b8_ok(
   public.t4943b8_run('orch_0788_notification_retry_sweeper', '/functions/v1/notification-retry-sweeper') = 0
-  AND public.t4943b8_run('issue_4847_recording_retry', '/functions/v1/call-recording-fetch') = 0
-  AND (SELECT count(*) FROM public.ops_cron_due_guard_runs WHERE NOT due AND enforced AND NOT called) = 2,
-  'SW-3 switch ON, nothing due: no HTTP call, and the skipped run is still recorded');
+  AND public.t4943b8_run('issue_4847_recording_retry', '/functions/v1/call-recording-fetch') = 0,
+  'SW-3a switch ON, nothing due: no HTTP call');
+SELECT public.t4943b8_ok((SELECT count(*) FROM public.ops_cron_due_guard_runs WHERE NOT due AND enforced AND NOT called) = 2,
+  'SW-3b ... and both skipped runs are still recorded');
 
 SELECT public.t4943b8_note('pending', 0, now() - interval '10 minutes', now());
 UPDATE public.crm_calls SET recording_status = 'pending' WHERE recording_ref = 'rec-due';
@@ -316,12 +320,20 @@ SELECT public.t4943b8_ok(
   AND public.t4943b8_run('issue_4847_recording_retry', '/functions/v1/call-recording-fetch') = 1,
   'SW-4 switch ON, something due: the call is made');
 
+-- The guard itself looks 60 s ahead: a retry that ripens within the minute is due.
+SELECT public.t4943b8_clear();
+SELECT public.t4943b8_note('failed_retryable', 0, now() - interval '1 hour', now());
+SELECT public.t4943b8_ok(
+  public.t4943b8_run('orch_0788_notification_retry_sweeper', '/functions/v1/notification-retry-sweeper') = 1,
+  'SW-6 switch ON, a retry whose 60 s backoff ends within the lookahead: the call is made');
+
 -- A guard that cannot read its predicate still lets the call through.
 ALTER TABLE public.ticket_order_notifications RENAME TO t4943b8_hidden;
 SELECT public.t4943b8_ok(
-  public.t4943b8_run('orch_0788_notification_retry_sweeper', '/functions/v1/notification-retry-sweeper') = 1
-  AND EXISTS (SELECT 1 FROM public.ops_cron_due_guard_runs WHERE reason = 'guard_error' AND due AND called),
-  'SW-5 switch ON and the predicate errors: treated as due, the call is made, reason guard_error');
+  public.t4943b8_run('orch_0788_notification_retry_sweeper', '/functions/v1/notification-retry-sweeper') = 1,
+  'SW-5a switch ON and the predicate errors: treated as due, the call is made');
+SELECT public.t4943b8_ok(EXISTS (SELECT 1 FROM public.ops_cron_due_guard_runs WHERE reason = 'guard_error' AND due AND called),
+  'SW-5b ... recorded with reason guard_error');
 ALTER TABLE public.t4943b8_hidden RENAME TO ticket_order_notifications;
 
 -- ── SH: settle + shadow read ─────────────────────────────────────────────────
