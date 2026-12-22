@@ -2029,6 +2029,9 @@ begin
           -- [TEST-MOD-APPROVED #4943] the stored business line (crm_zz_4943_business_line) and the board change
           -- stamp's insert-only log (crm_4943_board_rev_*) on crm_records and crm_record_owners.
           and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'
+          -- [TEST-MOD-APPROVED #4943] B7a: the wake triggers that kick crm_reconcile_live when a host's brand goes live
+          -- (ops_wake_crm_*; AFTER, exception-wrapped, never fail the write).
+          and tgname not like 'ops\_wake\_crm\_%'
           -- [TEST-MOD #4847] M60: the card-link rechecks (card_link_card on crm_records, card_link_demo on crm_record_demos)
           -- and the graded-card check on crm_records (card_made_graded_check).
           and tgname not like 'card\_link\_%' and tgname <> 'card_made_graded_check'), '0');
