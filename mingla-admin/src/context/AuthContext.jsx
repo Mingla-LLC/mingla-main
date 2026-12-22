@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { supabase } from "../lib/supabase";
-import { normalizeAccess } from "../lib/access";
+import { isOwner, normalizeAccess } from "../lib/access";
 import { runSignOutCleanup } from "../lib/signOutCleanup";
 import { clearEmailDraftStorage } from "../lib/emailDrafts";
 import { decideAuthEvent, sameAccess } from "../lib/authEvents";
@@ -639,6 +639,15 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
+}
+
+/**
+ * #4847: may the signed-in person export (the Owner only)? False outside the provider, so a list rendered without
+ * a signed-in Owner never offers Export.
+ */
+export function useIsOwner() {
+  const context = useContext(AuthContext);
+  return isOwner(context?.access);
 }
 
 export function useAuth() {

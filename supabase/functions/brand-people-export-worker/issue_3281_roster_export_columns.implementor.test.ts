@@ -63,6 +63,14 @@ function service(
           error: null,
         });
       }
+      if (name === "issue_3281_roster_export_rows_keyed") {
+        // #3281 export follow-ups: this harness plays the database from
+        // before 20290312003281, where the keyed feed does not exist.
+        return Promise.resolve({
+          data: null,
+          error: { message: "Could not find the function", code: "PGRST202" },
+        });
+      }
       if (name === "biz_brand_people_export_rows") {
         return Promise.resolve({
           data: rows.map((row_data) => ({ row_data })),

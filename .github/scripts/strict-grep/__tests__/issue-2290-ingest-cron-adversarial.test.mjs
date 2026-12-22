@@ -529,7 +529,10 @@ test("A-5 a non-literal cron.unschedule is NOT modelled — frozen as a tripwire
     // [TEST-MOD #4847] +3, all confirmed re-schedulable: M10 unschedules then reschedules the outreach runner;
     // M42 and M43 (the same crm_call_schedule_set, redefined) drop the #4571 sweep only when a person switches the
     // call schedule off and schedule it again when it is switched on.
-    35,
+    // [TEST-MOD-APPROVED #4943] +1: B1 (20290309214943) unschedules the broken notify-calendar-reminder-hourly by
+    // jobid and, in the same DO block, schedules notify-calendar-reminder-tomorrow/today/feedback against the same
+    // function, so the worker keeps cron callers (reviewed; not a permanent kill).
+    36,
     "the number of unmodelled dynamic cron.unschedule calls changed. Each one is a place " +
       "where this gate cannot see a job being removed. Confirm the new call is the " +
       "unschedule-then-reschedule idiom (and not a permanent removal of a live worker) " +

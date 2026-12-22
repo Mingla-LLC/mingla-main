@@ -6,6 +6,7 @@
 // it leaves Sending, or when you leave the page.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, RotateCcw } from "lucide-react";
+import { useIsOwner } from "../../../context/AuthContext";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { useToast } from "../../../context/ToastContext";
@@ -61,7 +62,7 @@ function BackButton({ onBack }) {
 }
 
 /** What the page shows for a load state. Presentational; tests render it for every state. */
-export function EmailDetailBody({ status, detail, error, isAdmin = false, busy = null, onBack, onRetry, onAction }) {
+export function EmailDetailBody({ status, detail, error, isAdmin = false, canExport = false, busy = null, onBack, onRetry, onAction }) {
   if (status === "loading") {
     return (
       <div className="flex flex-col gap-4" aria-busy="true" data-detail-state="loading">
@@ -111,7 +112,7 @@ export function EmailDetailBody({ status, detail, error, isAdmin = false, busy =
           {/* #4419 (tester P3-4): the subject as the sample (Maya) saw it, like the frame. */}
           <h2 className="break-words text-xl font-bold tracking-[-0.01em] text-[var(--color-text-primary)]">{detail.view?.subject || c.subject}</h2>
         </div>
-        <EmailActionButtons detail={detail} isAdmin={isAdmin} busy={busy} onAction={onAction} />
+        <EmailActionButtons detail={detail} isAdmin={isAdmin} canExport={canExport} busy={busy} onAction={onAction} />
       </div>
       <EmailTimeline detail={detail} />
       <EmailViewBanner detail={detail} />
@@ -129,6 +130,7 @@ export function EmailDetailBody({ status, detail, error, isAdmin = false, busy =
 /** The container: loads the email, polls while sending, runs the actions. */
 export function EmailDetailPage({ campaignId, isAdmin, myEmail, providerConfigured, onBack, onDuplicate, onSessionExpired }) {
   const { addToast } = useToast();
+  const canExport = useIsOwner();
   const [state, setState] = useState({ status: "loading", detail: null, error: null });
   const [busy, setBusy] = useState(null);
   const [dialog, setDialog] = useState(null);
@@ -198,7 +200,7 @@ export function EmailDetailPage({ campaignId, isAdmin, myEmail, providerConfigur
       setDialog("cancel");
     } else if (id === "duplicate") {
       onDuplicate?.(duplicateDraft(detail));
-    } else if (id === "export") {
+    } else if (id === "export" && canExport) {
       exportCsv([{ key: "measure", label: "Measure" }, { key: "count", label: "Count" }], exportRows(detail), `email_${c.id.slice(0, 8)}_counts`);
     }
   }
@@ -252,7 +254,7 @@ export function EmailDetailPage({ campaignId, isAdmin, myEmail, providerConfigur
 
   return (
     <>
-      <EmailDetailBody status={state.status} detail={detail} error={state.error} isAdmin={isAdmin} busy={busy} onBack={onBack} onRetry={() => void load()} onAction={(id) => void onAction(id)} />
+      <EmailDetailBody status={state.status} detail={detail} error={state.error} isAdmin={isAdmin} canExport={canExport} busy={busy} onBack={onBack} onRetry={() => void load()} onAction={(id) => void onAction(id)} />
       {c ? (
         <>
           <ChangeTimeDialog open={dialog === "time"} subject={c.subject} value={later} error={laterError} busy={busy === "change_time"} onChange={setLater} onSave={() => void saveTime()} onClose={() => setDialog(null)} />

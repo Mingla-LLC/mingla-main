@@ -172,6 +172,8 @@ const APP_STATUS_WORDS = Object.freeze({
   incomplete: "Didn't finish sign-up",
   ticket_buyer_no_app: "No app yet",
   host_contact_no_app: "No app yet",
+  // #4847 / #4959: a lead (form, flow, call, tool, beta or an uploaded list) with no Mingla account.
+  lead_no_app: "Lead, no app",
 });
 
 export function appStatusLabel(value) {
@@ -209,6 +211,7 @@ const CONSENT_BASIS_WORDS = Object.freeze({
   consent_record: "Agreed to marketing",
   host_import_attestation: "Host import (host confirmed permission)",
   host_manual_add: "Added by a host",
+  lead_consent: "Agreed to marketing on a form",
 });
 
 export function consentBasisLabel(value) {

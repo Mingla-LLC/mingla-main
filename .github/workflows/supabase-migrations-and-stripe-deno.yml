@@ -57,6 +57,11 @@ on:
       # Issue #1537 — the delivery ledger's only live reader; its provider->tile
       # test runs in the notification Deno job below.
       - "supabase/functions/api-health-probe/**"
+      # #4912: the city report's SQL city rule is held to check-launch-city's
+      # resolveLaunchCity by supabase/migrations/__tests__/issue_4912_launch_city_parity.
+      - "supabase/functions/check-launch-city/**"
+      # #4912: the new-explorer nudge sender; a change to it reruns its suite.
+      - "supabase/functions/explorer-save-nudge/**"
       # Issue #3660 — Host account deletion. The SQL suites ride on
       # `supabase/migrations/**` and the shared module on `_shared/**`, but the
       # edge function, the Host delete screen and its hook live outside both, so
@@ -497,6 +502,11 @@ on:
       # Issue #1537 — the delivery ledger's only live reader; its provider->tile
       # test runs in the notification Deno job below.
       - "supabase/functions/api-health-probe/**"
+      # #4912: the city report's SQL city rule is held to check-launch-city's
+      # resolveLaunchCity by supabase/migrations/__tests__/issue_4912_launch_city_parity.
+      - "supabase/functions/check-launch-city/**"
+      # #4912: the new-explorer nudge sender; a change to it reruns its suite.
+      - "supabase/functions/explorer-save-nudge/**"
       # Issue #3660 — Host account deletion. The SQL suites ride on
       # `supabase/migrations/**` and the shared module on `_shared/**`, but the
       # edge function, the Host delete screen and its hook live outside both, so

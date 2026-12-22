@@ -342,7 +342,7 @@ Deno.test("O-1 I-EMAIL-NO-OPEN-SIGNAL: no ranking, gating or pacing code reads a
   const ts = await Deno.readTextFile(new URL("./deliverability.ts", import.meta.url));
   assert(!forbidden.test(ts.replace(/^\s*\/\/.*$/gm, "")), "deliverability.ts reads an open");
   const sql = await Deno.readTextFile(
-    new URL("../../migrations/20290308014962_issue_4962_email_deliverability_functions.sql", import.meta.url),
+    new URL("../../migrations/20290315014962_issue_4962_email_deliverability_functions.sql", import.meta.url),
   );
   for (
     const fn of [

@@ -118,9 +118,10 @@ describe("#4226 P2: the panel fits the person", () => {
 });
 
 describe("#4226 P2: one filter for People and Email", () => {
+  // [TEST-MOD #4847] the filter check's latest body (who, via, upload, card added) is in the People one-screen migration.
   it("the JS keys mirror admin_people_filter_check in the migration", () => {
-    const sql = fs.readFileSync(path.join(REPO, "supabase/migrations/20281118024226_issue_4226_people_journey.sql"), "utf8");
-    const list = sql.match(/ELSIF v_key NOT IN \(([^)]*)\)/);
+    const sql = fs.readFileSync(path.join(REPO, "supabase/migrations/20290312104847_issue_4847_people_one_screen.sql"), "utf8");
+    const list = sql.match(/IF v_key NOT IN \(([^)]*)\)/);
     assert.ok(list, "the SQL lists its keys");
     const keys = [...list[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
     assert.deepEqual([...PEOPLE_FILTER_KEYS].sort(), keys);
@@ -151,16 +152,17 @@ describe("#4226 P2: one filter for People and Email", () => {
     assert.deepEqual(steps.map((s) => s.value), ["1", "3", "none"], "steps in order, not recorded last");
   });
 
+  // [TEST-MOD #4847] People on one screen: one call (admin_people_page) gives the list, counts and options.
   it("People reads lists, facets and counts from the one filter, and offers Clear filters", () => {
     const page = read("pages/PeoplePage.jsx");
-    assert.match(page, /listPeopleByFilter\(\s*tabFilter\(tab, \{ strip, filters, search \}\)/);
-    assert.match(page, /getPeopleFacets\(f\)/);
-    assert.match(page, /facetOptions\(key, facets\)/);
+    assert.match(page, /getPeoplePage\(JSON\.parse\(filterKey\)/);
+    assert.doesNotMatch(page, /getPeopleFacets|getPeopleFilterCounts|listPeopleByFilter/, "no second People read");
+    assert.match(page, /chipOptions\(key, facets, chosen\)/);
     assert.match(page, /Nobody matches these filters/);
     assert.match(page, /onClick=\{clearAll\}>Clear filters</);
-    assert.match(page, /href=\{emailHrefFor\(emailFilter\)\}/, "Email these N people hands over the same filter");
-    assert.match(page, /disabled=\{!on && s\.count === 0\}/, "a strip button with nobody is not a dead tap");
+    assert.match(page, /href=\{emailHrefFor\(cleanFilter\(filter\)\)\}/, "Email these N people hands over the same filter");
     const service = read("services/peopleService.js");
+    assert.match(service, /rpc\("admin_people_page", \{/);
     assert.match(service, /rpc\("admin_people_filter", \{ p_filters: filter \|\| \{\} \}, \{ count: "exact" \}\)/);
   });
 
@@ -206,9 +208,11 @@ describe("#4226 P2: Email presets send the same filter as People (parity)", () =
     const href = emailHrefFor(filter);
     assert.match(href, /^#\/email\?compose=1&people=/);
     assert.deepEqual(peopleFilterFromHash(href), filter);
+    // [TEST-MOD #4847] People has no tabs: the track comes back as the same people under Who.
     const back = peopleHrefFor(filter);
-    assert.match(back, /^#\/people\?tab=hosts&f=/);
-    assert.deepEqual(decodeFilter(new URLSearchParams(back.split("?")[1]).get("f")), filter);
+    assert.match(back, /^#\/people\?f=/);
+    assert.deepEqual(decodeFilter(new URLSearchParams(back.split("?")[1]).get("f")),
+      { who: ["host"], host_next_step: "connect_bank", search: "ada" });
     assert.equal(peopleFilterFromHash("#/email?people=%7Bnot-json"), null, "an unreadable filter is no filter");
     assert.equal(recipientFromHash(recipientHrefFor("ada@example.org")), "ada@example.org");
   });
@@ -216,7 +220,10 @@ describe("#4226 P2: Email presets send the same filter as People (parity)", () =
   // [TEST-MOD-APPROVED #4959] The preset tabs and the builder are gone (spec §8): one Audience row.
   it("the composer opens People's hand-off as a People filter audience", () => {
     const composer = read("components/email/EmailComposer.jsx");
-    assert.match(composer, /peopleFilterFromHash\(window\.location\.hash\)/, "Email these people preloads the filter");
+    assert.match(composer, /peopleFilterFromHash\(hash\)/, "Email these people preloads the filter");
+    // #4959: an upload's "continue to send" hands over the list itself (list audience), never a People filter.
+    assert.match(composer, /listFromHash\(hash\)/);
+    assert.match(composer, /handOff\.list\s*\? \{ type: "list", id: handOff\.list\.id/);
     assert.match(composer, /handOff\.people \? \{ type: "people", filter: handOff\.people \} : null/);
     assert.match(composer, /<AudienceRow/);
   });
@@ -261,14 +268,14 @@ describe("#4226 P2: saved groups, activity, one owner", () => {
 
 // [TEST-MOD-APPROVED #4959] The starting-point button and the audience pills went with the old picker (spec §8).
 describe("#4226 rework: counts that follow the filter, Email button", () => {
+  // [TEST-MOD #4847] one answer carries the rows, the options, the views and "can receive" together, so no number
+  // can belong to an earlier filter; the search is part of the filter (and of the address).
   it("N4/N5: the strip, dropdown counts and Email button follow the search and every filter, and never keep old numbers", () => {
     const page = fs.readFileSync(path.join(REPO, "mingla-admin/src/pages/PeoplePage.jsx"), "utf8");
-    assert.match(page, /countsFilterKey = JSON\.stringify\(tabFilter\(tab, \{ strip, filters, search: visible\.search \}\)\)/);
-    assert.match(page, /JSON\.parse\(countsFilterKey\)/);
-    const catchBlock = page.slice(page.indexOf("// Never keep numbers that belong to an earlier filter."));
-    assert.match(catchBlock.slice(0, 300), /setFacets\(null\);\s*setStripCounts\(null\);\s*setEmailReach\(null\);/);
+    assert.match(page, /if \(next\) f\.search = next; else delete f\.search;/);
+    assert.match(page, /if \(id === reqId\.current\) \{ setData\(result\); setError\(null\); \}/);
     assert.match(page, /can receive/, "the button says how many can receive");
-    assert.match(page, /emails_ok: "yes"/);
+    assert.match(page, /canReceive/);
   });
 
   it("T-10: a sign-up with no recorded step reads Step not recorded, and the filter option says so", () => {

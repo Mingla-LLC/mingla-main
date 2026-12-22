@@ -311,7 +311,8 @@ describe("S-2 Hosts and creators: one honest board", () => {
     assert.ok(!fs.existsSync(path.join(SRC, "components/crm/PipelineList.jsx")));
     assert.ok(!fs.existsSync(path.join(SRC, "components/crm/PipelineByRegion.jsx")));
     // The agent strip stays on the pages that still use it.
-    assert.match(read("pages/BetaLeadsPage.jsx"), /<AgentPromptStrip/);
+    // [TEST-MOD #4847] M60: Beta leads is retired; Home keeps the strip.
+    assert.match(read("pages/RoleHomePage.jsx"), /<AgentPromptStrip/);
     // Old links still open: a list or region view is the board; the old host toggles are Due choices.
     assert.equal(buildCrmSearch(parseCrmSearch("view=list&filter=nonext&mine=1")), "mine=1&due=nonext");
     assert.equal(buildCrmSearch(parseCrmSearch("view=region")), "");

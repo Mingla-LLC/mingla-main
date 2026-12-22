@@ -47,6 +47,12 @@ import { ExperienceStopsCard } from "../../../src/components/purchases/Experienc
 import { SendTicketSheet } from "../../../src/components/purchases/SendTicketSheet";
 import RsvpPassSheet from "../../../src/components/activity/RsvpPassSheet";
 import { GuestPackCard } from "../../../src/components/purchases/GuestPackCard";
+import {
+  isRsvpAwaitingApproval,
+  PendingRsvpPass,
+  pendingRsvpWhereLine,
+} from "../../../src/components/purchases/PendingRsvpPass";
+import { usePublicRsvpBySlug } from "../../../src/hooks/usePublicRsvpBySlug";
 import { isOrderGuestPackEligible } from "../../../src/utils/guestPackDisplay";
 import { QuestionsCard } from "../../../src/components/forms/QuestionsCard";
 import { EarnBySharingCard } from "../../../src/components/wallet/EarnBySharingCard";
@@ -166,15 +172,26 @@ function explorerOfferingPath(
 function detailRows(
   item: PurchaseTimelineItem,
   t: (key: string, options?: Record<string, unknown>) => string,
+  // #4995: a pending RSVP says it waits for the host and keeps a withheld
+  // address back (the venue name, and that the address comes on approval).
+  pendingRsvp: { venueName: string | null } | null = null,
 ): Array<[string, string]> {
   const rows: Array<[string, string | null]> = [
-    [t("ticket.details.status"), purchaseStatusLabel(item.status)],
+    [
+      t("ticket.details.status"),
+      pendingRsvp ? t("ticket.waitingForHost") : purchaseStatusLabel(item.status),
+    ],
     [t("ticket.details.for"), purchaseCountLabel(item)],
     [
       t("ticket.details.when"),
       formatTicketTimeLine(item.startsAt, item.timezone, null),
     ],
-    [t("ticket.details.where"), item.venueLine],
+    [
+      t("ticket.details.where"),
+      pendingRsvp
+        ? pendingRsvpWhereLine(item.venueLine, pendingRsvp.venueName, t)
+        : item.venueLine,
+    ],
     [
       t("ticket.details.total"),
       purchaseMoneyText(item.amountCents, item.currency),
@@ -292,6 +309,15 @@ export default function PurchaseDetailRoute(): React.ReactElement {
     !shared && item?.kind === "order" ? (item.raw as PurchaseOrderRecord) : null;
   const rsvp =
     !shared && item?.kind === "rsvp" ? (item.raw as ConsumerRsvpRow) : null;
+  // #4995: a guest waiting for the host's approval is not going yet.
+  const rsvpPending = isRsvpAwaitingApproval(rsvp);
+  const pendingPublic = usePublicRsvpBySlug(
+    rsvpPending && rsvp?.brandSlug ? rsvp.brandSlug : null,
+    rsvpPending && rsvp?.eventSlug ? rsvp.eventSlug : null,
+  );
+  const pendingVenueName = rsvpPending
+    ? (pendingPublic.data?.event.venueName ?? null)
+    : null;
   const reservation =
     !shared && item?.kind === "reservation"
       ? (item.raw as MyReservationRow)
@@ -380,7 +406,7 @@ export default function PurchaseDetailRoute(): React.ReactElement {
 
   useEffect(() => {
     let active = true;
-    if (!rsvp || !rsvp.qrCode || rsvp.approvalStatus === "pending") {
+    if (!rsvp || !rsvp.qrCode || isRsvpAwaitingApproval(rsvp)) {
       setRsvpTickets([]);
       return () => {
         active = false;
@@ -534,7 +560,8 @@ export default function PurchaseDetailRoute(): React.ReactElement {
         title: item.title,
         startDate,
         endDate,
-        location: item.venueLine ?? undefined,
+        // #4995: a pending RSVP's calendar entry carries no address.
+        location: rsvpPending ? undefined : (item.venueLine ?? undefined),
         notes: item.brandName ? `From ${item.brandName}` : undefined,
         timeZone: item.timezone,
       };
@@ -554,7 +581,7 @@ export default function PurchaseDetailRoute(): React.ReactElement {
       console.warn("[#4063] add purchase to calendar failed", error);
       toastManager.error(t("ticket.actionFailed"), 3000);
     }
-  }, [captureQuietAction, item, t]);
+  }, [captureQuietAction, item, rsvpPending, t]);
 
   const handleDownloadPdf = useCallback(async (): Promise<void> => {
     captureQuietAction("download_pdf");
@@ -1160,6 +1187,13 @@ export default function PurchaseDetailRoute(): React.ReactElement {
               </View>
             ) : null}
 
+            {rsvpPending ? (
+              <PendingRsvpPass
+                attendeeName={rsvp?.displayName ?? null}
+                brandName={rsvp?.brandName ?? item.brandName ?? null}
+              />
+            ) : null}
+
             {reservation && reservationCanShow ? (
               <View style={styles.passSection}>
                 <Text style={styles.sectionTitle}>
@@ -1213,7 +1247,11 @@ export default function PurchaseDetailRoute(): React.ReactElement {
 
             <View style={styles.detailCard}>
               <Text style={styles.sectionTitle}>{t("link.details")}</Text>
-              {detailRows(item, t).map(([label, value], index, rows) => (
+              {detailRows(
+                item,
+                t,
+                rsvpPending ? { venueName: pendingVenueName } : null,
+              ).map(([label, value], index, rows) => (
                 <View
                   key={label}
                   style={[

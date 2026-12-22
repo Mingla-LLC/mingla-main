@@ -34,6 +34,17 @@ const CI_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GATE_NAME = "orch-1083-initial-bundle-budget.mjs";
 const GATE = join(CI_DIR, GATE_NAME);
 const BASELINE = JSON.parse(readFileSync(join(CI_DIR, "bundle-baseline.json"), "utf8"));
+// [TEST-MOD-APPROVED #4969] 2026-12-21: the product ceiling is READ from the gate,
+// never restated here. Hardcoded "oversized" figures went stale on every human
+// ceiling raise (#4983 put 3,000,000 B under the ceiling and turned the vacuity
+// guard red on the next record, #4984). Every probe below is placed relative to it.
+const CEILING_COMMON_RAW = (() => {
+  const source = readFileSync(join(CI_DIR, "orch-1083-initial-bundle-budget.mjs"), "utf8");
+  const block = /const HARD_CEILING = \{([\s\S]*?)\n\};/.exec(source);
+  const m = block && /common:\s*\{\s*raw:\s*([\d_]+)/.exec(block[1]);
+  if (!m) throw new Error("HARD_CEILING.common.raw is not readable from the gate source");
+  return Number(m[1].replace(/_/g, ""));
+})();
 
 let scratch;
 before(() => {
@@ -142,13 +153,14 @@ describe("#1509 adversarial — the ways someone would try to make this stop com
     // 2,977,000 on 2026-12-05 after #4772 (#4736) [TEST-MOD-APPROVED #4736], and
     // to 2,982,000 on 2026-12-06 after #4790 [TEST-MOD-APPROVED #3643], and to
     // 2,987,000 on 2026-12-08 after #4824 [TEST-MOD-APPROVED #3493], and to
-    // 2,995,000 on 2026-12-17 after #4945 [TEST-MOD-APPROVED #4764].
+    // 2,995,000 on 2026-12-17 after #4945 [TEST-MOD-APPROVED #4764], and to
+    // 3,006,000 on 2026-12-21 after #4982 (#4979) [TEST-MOD-APPROVED #4969].
     const ciDir = cloneCiDir((dir) => {
       const b = JSON.parse(readFileSync(join(dir, "bundle-baseline.json"), "utf8"));
-      b.common.raw = 2_994_000; // just under the 2,995,000 ceiling
+      b.common.raw = CEILING_COMMON_RAW - 1_000; // just under the ceiling
       writeFileSync(join(dir, "bundle-baseline.json"), JSON.stringify(b, null, 2));
     });
-    const r = run(makeBuild({ commonRaw: 3_002_000 }), { ciDir });
+    const r = run(makeBuild({ commonRaw: CEILING_COMMON_RAW + 7_000 }), { ciDir });
     assert.equal(r.status, 1, "the product ceiling must hold regardless of the baseline");
     assert.match(r.stderr, /PRODUCT CEILING/);
     assert.match(r.stderr, /Do NOT raise it to land this PR/);
@@ -166,7 +178,7 @@ describe("#1509 adversarial — the ways someone would try to make this stop com
     // 2,953,000 on 2026-11-27 (3,000,000 is still above it).
     const ciDir = cloneCiDir((dir) => {
       const b = JSON.parse(readFileSync(join(dir, "bundle-baseline.json"), "utf8"));
-      b.common.raw = 3_000_000;
+      b.common.raw = CEILING_COMMON_RAW + 5_000; // impossible: above the ceiling
       writeFileSync(join(dir, "bundle-baseline.json"), JSON.stringify(b, null, 2));
     });
     const r = spawnSync(process.execPath, [join(ciDir, GATE_NAME), "--self-test"], {
@@ -202,7 +214,7 @@ describe("#1509 adversarial — the ways someone would try to make this stop com
 
   test("VACUITY GUARD — the gate provably fails on a bad build", () => {
     // If this ever passes, every other assertion in both suites is worthless.
-    const bad = run(makeBuild({ commonRaw: 3_000_000 }));
+    const bad = run(makeBuild({ commonRaw: CEILING_COMMON_RAW + 1_000 }));
     assert.equal(bad.status, 1, "an oversized payload MUST fail — the gate is falsifiable");
     const good = run(makeBuild({ commonRaw: BASELINE.common.raw }));
     assert.equal(good.status, 0, "...and a good payload MUST pass — the gate is not stuck red");

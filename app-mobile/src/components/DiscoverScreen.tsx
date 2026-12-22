@@ -104,6 +104,8 @@ function DiscoverScreen({ preferencesRefreshKey, accountPreferences, deepLinkPar
   const setFiltersStore = useAppStore((state) => state.setDiscoverFiltersByKind);
   const pendingWatchCity = useAppStore((state) => state.discoverPendingWatchCity);
   const setPendingWatchCity = useAppStore((state) => state.setDiscoverPendingWatchCity);
+  const pendingFilters = useAppStore((state) => state.discoverPendingFilters);
+  const setPendingFilters = useAppStore((state) => state.setDiscoverPendingFilters);
   const coachPills = useCoachMark(4, 18);
   const coachFilters = useCoachMark(5, 18);
   const { skipStep: skipCoachStep, setStepCopyOverride } = useCoachMarkContext();
@@ -338,6 +340,20 @@ function DiscoverScreen({ preferencesRefreshKey, accountPreferences, deepLinkPar
     setAppliedFilters(next);
     setFacetFilters(next);
   }, [filtersStore, selectedKind, setSelectedKindStore, visibleKinds]);
+
+  // #4969 (D3) — a one-shot request to open on a kind with filters (Find
+  // similar from an ended experience: Experiences, same "good for" category).
+  useEffect(() => {
+    if (pendingFilters === null) return;
+    const next = pendingFilters;
+    setPendingFilters(null);
+    setFiltersStore({ ...filtersStore, [next.kind]: next });
+    setSelectedKind(next.kind);
+    setSelectedKindStore(next.kind);
+    setAppliedFilters(next);
+    setFacetFilters(next);
+    setFilterOpen(false);
+  }, [filtersStore, pendingFilters, setFiltersStore, setPendingFilters, setSelectedKindStore]);
 
   useEffect(() => {
     if (coachPills.isActive) pillRowRef.current?.scrollToStart();

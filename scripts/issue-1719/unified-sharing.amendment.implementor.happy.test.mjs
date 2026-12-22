@@ -137,15 +137,18 @@ test('A-H6 public endpoint status/cache semantics never turn renderer faults int
 });
 
 test('A-H7 Consumer and Business gate only native Share while Copy/internal work remain independent', () => {
+  // [TEST-MOD-APPROVED #4969] Host Share is one fixed-height sheet (#4969): readiness words live on the one
+  // reserved status line (no extra row), and Share is never held on the readiness check.
   for (const source of [business]) {
     assert.match(source, /checkContentShareReadiness/);
-    assert.match(source, /Preparing preview…/);
-    assert.match(source, /Checking preview…/);
-    assert.match(source, /Preview is still preparing\./);
-    assert.match(source, /Connect to finish preparing the preview\./);
-    assert.match(source, /Couldn't prepare the preview\./);
+    // #4969 live check: the card check is silent. A working link never shows
+    // a preview line; only a dead link does.
+    assert.doesNotMatch(source, /Checking the preview…/);
+    assert.doesNotMatch(source, /Preview is still preparing\./);
+    assert.doesNotMatch(source, /Connect to finish preparing the preview\./);
+    assert.doesNotMatch(source, /Couldn't prepare the preview\./);
     assert.match(source, /This share is no longer available\./);
-    assert.match(source, /readinessRow:\{minHeight:44/);
+    assert.match(source, /status: \{ height: 20/);
   }
   // [TEST-MOD-APPROVED #4832] Consumer Share is usable the moment the link
   // exists; readiness runs in the background. A tap while it is in flight waits
@@ -159,12 +162,13 @@ test('A-H7 Consumer and Business gate only native Share while Copy/internal work
   // [TEST-MOD-APPROVED #3988] A canonical fallback has no generated preview
   // to await. It is immediately share-ready after a retryable preparation
   // failure, while prepared media keeps the original readiness gate.
-  assert.match(business, /fallback \|\| prepared\?\.media === null \|\| readiness === 'ready'/);
+  // [TEST-MOD-APPROVED #4969] #4969: the full link is the target from frame one; only a refusal removes it.
+  assert.match(business, /const refused = failure !== null && !FULL_LINK_FAILURES\.has\(failure\)/);
   assert.match(consumer, /disabled=\{!shareReady \|\| sending\}/);
   assert.match(consumer, /disabled=\{!prepared \|\| sending\}[\s\S]*copyLink/);
   assert.match(consumer, /No one available in Mingla yet/);
   assert.match(consumer, /Pending requests appear after they're accepted/);
-  assert.match(business, /disabled=\{!shareReady \|\| busy\}/);
+  assert.match(business, /const actionsOff = !shareTarget \|\| busy;/);
   assert.match(business, /shareFlightRef\.current/);
 });
 
@@ -189,9 +193,12 @@ test('A-H8 lifecycle invalidation refreshes an open sheet and transactional inva
   const businessNetinfoSafe = read('mingla-business/src/lib/netinfoSafe.ts');
   assert.match(businessNetinfoSafe, /require\("@react-native-community\/netinfo"\)/);
   assert.match(businessNetinfoSafe, /useNetInfo/);
-  assert.match(businessNetworkNative, /isConnected === true && state\.isInternetReachable !== false/);
+  // [TEST-MOD-APPROVED #4969] NetInfo's first state is unknown (isConnected null) and is not offline: only an explicit false means offline.
+  assert.match(businessNetworkNative, /isConnected !== false && state\.isInternetReachable !== false/);
   assert.match(businessNetworkWeb, /addEventListener\?\.\('online'/);
   assert.match(businessNetworkWeb, /addEventListener\?\.\('offline'/);
   assert.doesNotMatch(businessNetworkWeb, /@react-native-community\/netinfo/);
-  assert.match(business, /disabled=\{readiness === 'offline' && !isOnline\}/);
+  // [TEST-MOD-APPROVED #4969] #4969: the status line offers Retry for the readiness check only while online.
+  // [TEST-MOD-APPROVED #4969] live check: the card check is silent, so there is no offline Retry button; coming back online re-checks on its own.
+  assert.match(business, /else if \(isOnline && prepared\?\.media && readiness === 'offline'\) verifyReadiness\(true\)/);
 });

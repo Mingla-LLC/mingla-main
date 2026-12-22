@@ -124,8 +124,8 @@ BEGIN
     format('SELECT public.admin_leads_list(%L::jsonb, NULL, 50)', '{}'),
     format('SELECT public.admin_lead_get(%L)', v_z),
     format('SELECT public.admin_lead_selection_create(NULL, %L::jsonb)', '{}'),
-    format('SELECT public.admin_leads_export(%L::jsonb)', '{}'),
-    format('SELECT public.admin_lead_link_crm(%L, %L)', v_z, v_z)
+    format('SELECT public.admin_leads_export(%L::jsonb)', '{}')
+    -- [TEST-MOD #4847] M60: admin_lead_link_crm is retired.
   ] LOOP
     PERFORM pg_temp.t_assert(pg_temp.t_state(v_call) = '42501', 'ADV-2 a plain signed-in user is refused: ' || left(v_call, 60));
   END LOOP;

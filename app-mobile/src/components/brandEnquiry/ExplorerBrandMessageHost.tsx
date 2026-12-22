@@ -28,6 +28,7 @@ import {
 import { BrandMessageSheet } from "@mingla/brand-rendering/enquiry/BrandMessageSheet";
 
 import { useMyBrandPlans } from "../../hooks/useBrandEnquiries";
+import { useCloseThen } from "../../hooks/useCloseThen";
 import { cancelMyReservation, myReservationsKeys } from "../../hooks/useMyReservations";
 import { brandEnquiryKeys } from "../../hooks/queryKeys";
 import { sendExplorerEnquiry } from "../../services/brandEnquiryService";
@@ -66,6 +67,8 @@ export default function ExplorerBrandMessageHost({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [visible, setVisible] = useState(false);
+  // #4969: the cancel alert / booking sheet open from this sheet's own dismissal.
+  const handoff = useCloseThen();
   const lastEnquiryId = useRef<string | null>(null);
   const plans = useMyBrandPlans(userId, brand.id);
 
@@ -126,33 +129,37 @@ export default function ExplorerBrandMessageHost({
     (pick: EnquiryPick): void => {
       if (pick.contextKind !== "reservation" || pick.contextId === null) return;
       const reservationId = pick.contextId;
-      setVisible(false);
-      if (onCancelReservation !== undefined) {
-        onCancelReservation(reservationId);
-        return;
-      }
-      Alert.alert(t("enquiry:cancel_title"), t("enquiry:cancel_body", { brand: brand.name }), [
-        { text: t("enquiry:cancel_keep"), style: "cancel" },
-        {
-          text: t("enquiry:cancel_confirm"),
-          style: "destructive",
-          onPress: () => {
-            void cancelMyReservation(reservationId)
-              .then(async () => {
-                await Promise.all([
-                  queryClient.invalidateQueries({ queryKey: myReservationsKeys.byUser(userId) }),
-                  queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.plans(userId, brand.id) }),
-                ]);
-                toastManager.show(t("enquiry:cancel_done"), "success");
-              })
-              .catch(() => {
-                toastManager.show(t("enquiry:cancel_failed", { brand: brand.name }), "error");
-              });
-          },
+      handoff.closeThen(
+        () => setVisible(false),
+        () => {
+          if (onCancelReservation !== undefined) {
+            onCancelReservation(reservationId);
+            return;
+          }
+          Alert.alert(t("enquiry:cancel_title"), t("enquiry:cancel_body", { brand: brand.name }), [
+            { text: t("enquiry:cancel_keep"), style: "cancel" },
+            {
+              text: t("enquiry:cancel_confirm"),
+              style: "destructive",
+              onPress: () => {
+                void cancelMyReservation(reservationId)
+                  .then(async () => {
+                    await Promise.all([
+                      queryClient.invalidateQueries({ queryKey: myReservationsKeys.byUser(userId) }),
+                      queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.plans(userId, brand.id) }),
+                    ]);
+                    toastManager.show(t("enquiry:cancel_done"), "success");
+                  })
+                  .catch(() => {
+                    toastManager.show(t("enquiry:cancel_failed", { brand: brand.name }), "error");
+                  });
+              },
+            },
+          ]);
         },
-      ]);
+      );
     },
-    [brand.id, brand.name, onCancelReservation, queryClient, t, userId],
+    [brand.id, brand.name, handoff, onCancelReservation, queryClient, t, userId],
   );
 
   const requestRefund = useCallback(
@@ -169,6 +176,7 @@ export default function ExplorerBrandMessageHost({
     <BrandMessageSheet
       visible={visible}
       onClose={close}
+      onDismissed={handoff.onNativeDismiss}
       brandName={brand.name}
       theme={brand.theme}
       groups={groups}
@@ -189,8 +197,10 @@ export default function ExplorerBrandMessageHost({
         onBookTable === undefined
           ? undefined
           : (pick) => {
-              setVisible(false);
-              onBookTable(pick);
+              handoff.closeThen(
+                () => setVisible(false),
+                () => onBookTable(pick),
+              );
             }
       }
       testID="explorer-brand-message-sheet"

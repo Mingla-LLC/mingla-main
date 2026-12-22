@@ -204,6 +204,14 @@ BEGIN
          (v_flow, v_ver, 'host', gen_random_uuid(), 'c@m54.example.org', 'Cee', '{}', '/apply/m54-hosts', 'form_page', false, 'C', v_card);
   INSERT INTO public.form_submissions (form_id, form_version_id, lead_label, idempotency_key, email, answers, page_path, placement, ads_allowed, flow_grade, crm_record_id, is_test)
   VALUES (v_flow, v_ver, 'host', gen_random_uuid(), 't@m54.example.org', '{}', '/apply/m54-hosts', 'form_page', false, 'A', v_noemail, true);
+  -- [TEST-MOD #4847] M60: card_links is the one owner of a response's card, so a response is put on its card the way a
+  -- person links it (by hand), never by writing crm_record_id into the row.
+  PERFORM public.card_link_write('form_submissions', x.id,
+                                 public.card_link_resolve('form_submissions', x.id, NULL) || jsonb_build_object('state', 'on_card', 'record_id', x.rec, 'candidates', jsonb_build_array(x.rec)),
+                                 true, 'm54@mingla-fixture.org', 'm54')
+     FROM (VALUES ((SELECT id FROM public.form_submissions WHERE email = 'kemi@harmattan-m54.example.org'), v_card),
+                  ((SELECT id FROM public.form_submissions WHERE email = 'sade@m54.example.org'), v_noemail),
+                  ((SELECT id FROM public.form_submissions WHERE email = 'c@m54.example.org'), v_card)) AS x(id, rec);
   SET LOCAL ROLE authenticated;
   PERFORM pg_temp.as_user(v_web);
   r := public.flows_first_sale_by_grade(v_flow, 90);

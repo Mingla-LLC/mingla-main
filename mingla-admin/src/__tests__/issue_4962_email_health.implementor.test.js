@@ -57,7 +57,7 @@ import { NAV_GROUPS } from "../lib/constants.js";
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
 const MIGRATIONS = path.resolve(SRC, "../../supabase/migrations");
-const MIGRATION = fs.readdirSync(MIGRATIONS).filter((f) => /^20290308014962_.*\.sql$/.test(f)).map((f) => fs.readFileSync(path.join(MIGRATIONS, f), "utf8")).join("\n");
+const MIGRATION = fs.readdirSync(MIGRATIONS).filter((f) => /^20290315014962_.*\.sql$/.test(f)).map((f) => fs.readFileSync(path.join(MIGRATIONS, f), "utf8")).join("\n");
 
 describe("A-1 reasons", () => {
   it("the minimums match the database's", () => {

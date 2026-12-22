@@ -142,6 +142,22 @@ export const uploadBrandCover = async (
     throw uploadError;
   }
 
+  // #4943 — a cover image can be served as a place photo (a venue's hero is mirrored
+  // into its photos), so its thumbnail is made on the device and stored beside it.
+  // No thumbnail, no cover: the original is removed and the upload fails on screen.
+  // Loaded at use so business web's boot chunk stays as it was (#3318).
+  // One import site for the thumbnail module keeps the boot loader stub small.
+  const thumbs = () => import("./brandCoverThumbUpload");
+  try {
+    await (await thumbs()).uploadBrandCoverThumb(BRAND_COVERS_BUCKET, storagePath, input.uri);
+  } catch {
+    await supabase.storage.from(BRAND_COVERS_BUCKET).remove([storagePath]).catch(() => {});
+    throw new BrandCoverError(
+      "upload_failed",
+      "We couldn't prepare that photo. Try a different one.",
+    );
+  }
+
   const { data } = supabase.storage
     .from(BRAND_COVERS_BUCKET)
     .getPublicUrl(storagePath);
@@ -155,7 +171,8 @@ export const uploadBrandCover = async (
   );
   if (previousPath !== null && previousPath !== storagePath) {
     try {
-      await supabase.storage.from(BRAND_COVERS_BUCKET).remove([previousPath]);
+      const { withThumbPaths } = await thumbs();
+      await supabase.storage.from(BRAND_COVERS_BUCKET).remove(withThumbPaths([previousPath]));
     } catch {
       // ignore — orphan cleanup is non-blocking
     }

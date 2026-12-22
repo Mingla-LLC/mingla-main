@@ -23,6 +23,8 @@ import {
 import { isOpenDailyExperience } from "@mingla/offering-rendering/experienceOpenDaily";
 // issue #3281 R3 — DEEP specifier: pure, so a partial barrel mock cannot blank it.
 import { experienceSeatsLabel } from "@mingla/offering-rendering/experienceR3";
+// #4969 — the ONE ended verdict (deep import, no barrel).
+import { offeringAcquisitionState } from "@mingla/offering-rendering/offeringCurrency";
 
 import type {
   PublicExperience,
@@ -254,7 +256,24 @@ export function buildExperienceOfferingData(
     // issue #3284 — section 10 refund terms, straight from the read. The body
     // hides them when unknown, on a free experience, and when closed.
     refundPolicyState: exp.refundPolicyState,
-    offeringClosed: exp.status === "ended" || exp.status === "cancelled",
+    // #4969: the shared verdict (dates' END + status), never status alone —
+    // a natural end never flips `status` (I-4969-ONE-ENDED-RULE).
+    offeringClosed: (() => {
+      const kind = offeringAcquisitionState(
+        {
+          status: exp.status,
+          isRecurring: exp.whenMode === "recurring",
+          occurrences: exp.dates.map((d) => ({
+            id: d.id,
+            startAt: d.startAt,
+            endAt: d.endAt,
+          })),
+        },
+        Date.now(),
+        "fresh",
+      ).kind;
+      return kind === "ended" || kind === "cancelled";
+    })(),
   };
 }
 

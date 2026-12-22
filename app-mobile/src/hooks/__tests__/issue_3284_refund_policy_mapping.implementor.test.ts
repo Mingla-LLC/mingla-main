@@ -308,6 +308,9 @@ describe("#3284 consumer screens pass the state into the shared bodies", () => {
 
     const experienceScreen = read("screens/Experience/ConsumerExperienceDetailScreen.tsx");
     expect(experienceScreen).toMatch(/refundPolicyState: freshDetail\?\.refundPolicyState,/);
-    expect(experienceScreen).toMatch(/offeringClosed: freshDetail\?\.offeringClosed,/);
+    // #4969: the live shared verdict once known, the fresh read's flag before.
+    expect(experienceScreen).toMatch(
+      /offeringClosed:\s*acquisitionState === null\s*\?\s*freshDetail\?\.offeringClosed\s*:/,
+    );
   });
 });

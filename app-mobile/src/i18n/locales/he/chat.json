@@ -215,6 +215,7 @@
   "peopleInChat_other": "{{count}} אנשים בצ'אט",
   "attachCamera": "מצלמה",
   "attachLibrary": "תמונות וסרטונים",
+  "attachLibraryTile": "תמונות",
   "attachFile": "קובץ",
   "attachSend": "שליחת {{count}}",
   "a11yRemoveAttachment": "הסרה",

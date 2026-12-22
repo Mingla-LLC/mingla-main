@@ -20,7 +20,8 @@ const ALLOWED_COLUMNS = new Set<string>(BRAND_BOOK_COLUMNS);
 /**
  * #3281: the guest roster file's columns, in order: [row key, CSV header].
  * biz_offering_guest_roster_export_rows (20290113003281) emits these keys plus
- * personId, which keys the Free and form-answer columns and is not printed.
+ * personId, which keys the Free and form-answer columns and is not printed
+ * (and, since 20290312003281, rosterKey and ord, also not printed).
  * Before this the roster rows were validated against the brand book's keys,
  * which they never carry, so every roster export failed with
  * export_provider_rows_invalid.
@@ -41,12 +42,45 @@ export const ROSTER_COLUMNS = [
 const ROSTER_HEADERS = ROSTER_COLUMNS.map(([, header]) => header);
 // #3281 (decision 1a): free and outsideCapacity carry the offer's free
 // tickets of a guest with no person record, from the row's own orders.
+// #3281 export follow-ups (20290312003281): rosterKey joins the form answers
+// of a guest with no person record, and ord is the row's place in the sort
+// the host chose. Neither is printed. They arrive from
+// issue_3281_roster_export_rows_keyed (see exportRows).
 const ROSTER_ALLOWED = new Set<string>([
   "personId",
   "free",
   "outsideCapacity",
+  "rosterKey",
+  "ord",
   ...ROSTER_COLUMNS.map(([key]) => key),
 ]);
+
+/**
+ * #3281: the guest file keeps the sort the host chose. The database numbers
+ * each row (ord, 1..n) by the list's own rules; when every row carries a whole
+ * number and no two share one, the file follows it. Otherwise (the database
+ * function from before 20290312003281, or a numbering that cannot be trusted)
+ * the rows stay in the order the database returned them. Before this, every
+ * roster row was re-sorted by person id, so no chosen sort survived.
+ */
+export function rosterRowsInOrder(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const seen = new Set<number>();
+  for (const row of rows) {
+    const ord = row.ord;
+    if (
+      typeof ord !== "number" || !Number.isSafeInteger(ord) || ord < 1 ||
+      seen.has(ord)
+    ) {
+      return rows;
+    }
+    seen.add(ord);
+  }
+  return [...rows].sort((left, right) =>
+    (left.ord as number) - (right.ord as number)
+  );
+}
 
 /**
  * #3281 (decision 1a): how many people the roster file leaves out, from
@@ -123,6 +157,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 function validateRows(
   value: unknown,
   allowed: ReadonlySet<string> = ALLOWED_COLUMNS,
+  roster = false,
 ): Record<string, unknown>[] {
   if (!Array.isArray(value)) throw new Error("export_provider_rows_invalid");
   const rows = value.map((entry) => {
@@ -137,6 +172,8 @@ function validateRows(
     }
     return row as Record<string, unknown>;
   });
+  // The brand book has no chosen sort: it stays in person id order.
+  if (roster) return rosterRowsInOrder(rows);
   return rows.sort((left, right) =>
     String(left.personId ?? "").localeCompare(String(right.personId ?? ""))
   );
@@ -154,6 +191,8 @@ function validateRows(
 export async function rosterFormAnswers(service: any, jobId: string): Promise<{
   headers: string[];
   byPerson: Map<string, Record<string, string>>;
+  /** #3281: answers of guests with no person record, by roster key. */
+  byRosterKey: Map<string, Record<string, string>>;
 }> {
   const { data, error } = await service.rpc(
     "brand_form_roster_export_answers",
@@ -162,7 +201,11 @@ export async function rosterFormAnswers(service: any, jobId: string): Promise<{
   if (error || data === null || typeof data !== "object") {
     throw new Error("export_form_answers_failed");
   }
-  const value = data as { columns?: unknown; rows?: unknown };
+  const value = data as {
+    columns?: unknown;
+    rows?: unknown;
+    unlinked?: unknown;
+  };
   const columns = Array.isArray(value.columns) ? value.columns : [];
   const used = new Set<string>([
     ...ROSTER_HEADERS,
@@ -180,23 +223,42 @@ export async function rosterFormAnswers(service: any, jobId: string): Promise<{
     used.add(header);
     headerByKey.set(key, header);
   }
-  const byPerson = new Map<string, Record<string, string>>();
-  const rows = value.rows && typeof value.rows === "object" &&
-      !Array.isArray(value.rows)
-    ? value.rows as Record<string, unknown>
-    : {};
-  for (const [personId, answers] of Object.entries(rows)) {
-    if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
-      continue;
+  const answersBy = (
+    source: unknown,
+  ): Map<string, Record<string, string>> => {
+    const byKey = new Map<string, Record<string, string>>();
+    const rows = source && typeof source === "object" && !Array.isArray(source)
+      ? source as Record<string, unknown>
+      : {};
+    for (const [id, answers] of Object.entries(rows)) {
+      if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
+        continue;
+      }
+      const out: Record<string, string> = {};
+      for (const [key, text] of Object.entries(answers)) {
+        const header = headerByKey.get(key);
+        if (header !== undefined && typeof text === "string") {
+          out[header] = text;
+        }
+      }
+      byKey.set(id, out);
     }
-    const out: Record<string, string> = {};
-    for (const [key, text] of Object.entries(answers)) {
-      const header = headerByKey.get(key);
-      if (header !== undefined && typeof text === "string") out[header] = text;
-    }
-    byPerson.set(personId, out);
+    return byKey;
+  };
+  // #3281 export follow-ups: "unlinked" is absent before 20290312003281 (no
+  // answers for guests with no record, as before). Present, it must be an
+  // object: anything else fails the export rather than dropping answers.
+  if (
+    value.unlinked !== undefined && value.unlinked !== null &&
+    (typeof value.unlinked !== "object" || Array.isArray(value.unlinked))
+  ) {
+    throw new Error("export_form_answers_failed");
   }
-  return { headers: [...headerByKey.values()], byPerson };
+  return {
+    headers: [...headerByKey.values()],
+    byPerson: answersBy(value.rows),
+    byRosterKey: answersBy(value.unlinked),
+  };
 }
 
 /**
@@ -339,6 +401,34 @@ async function persistExportFailure(
     : null;
 }
 
+/**
+ * #3281 export follow-ups: where a job's rows come from. A guest roster job
+ * reads issue_3281_roster_export_rows_keyed (20290312003281), whose rows
+ * carry rosterKey and ord. While that migration is not applied the function
+ * does not exist (PostgREST PGRST202, Postgres 42883), and the job reads the
+ * feed it always did, so this worker and the migration are safe in either
+ * order. Any other error from the keyed feed is the job's error: falling
+ * back then would hide it and ship a file without its sort.
+ */
+export async function exportRows(
+  // deno-lint-ignore no-explicit-any -- Edge client has no generated database types.
+  service: any,
+  job: { id: string; export_kind: string },
+): Promise<{ data: unknown; error: { message: string; code?: string } | null }> {
+  if (job.export_kind === "offering_guest_roster") {
+    const keyed = await service.rpc("issue_3281_roster_export_rows_keyed", {
+      p_job_id: job.id,
+    });
+    const code = String(keyed.error?.code ?? "");
+    if (!(keyed.error && (code === "PGRST202" || code === "42883"))) {
+      return keyed;
+    }
+  }
+  return await service.rpc("biz_brand_people_export_rows", {
+    p_job_id: job.id,
+  });
+}
+
 export async function handleExportWorkerRequest(
   request: Request,
   deps: ExportWorkerDeps = DEFAULT_DEPS,
@@ -368,9 +458,9 @@ export async function handleExportWorkerRequest(
   }
   const job = jobs[0];
   try {
-    const { data: providerRows, error: providerError } = await service.rpc(
-      "biz_brand_people_export_rows",
-      { p_job_id: job.id },
+    const { data: providerRows, error: providerError } = await exportRows(
+      service,
+      job,
     );
     if (providerError) {
       const code = providerError.message.includes("export_provider_not_ready")
@@ -399,6 +489,7 @@ export async function handleExportWorkerRequest(
     const rows = validateRows(
       providerRows,
       roster ? ROSTER_ALLOWED : ALLOWED_COLUMNS,
+      roster,
     );
     const { data: heartbeat, error: heartbeatError } = await service.rpc(
       "biz_heartbeat_brand_people_export",
@@ -412,7 +503,11 @@ export async function handleExportWorkerRequest(
     }
     const answers = roster
       ? await rosterFormAnswers(service, job.id)
-      : { headers: [] as string[], byPerson: new Map() };
+      : {
+        headers: [] as string[],
+        byPerson: new Map<string, Record<string, string>>(),
+        byRosterKey: new Map<string, Record<string, string>>(),
+      };
     const free = roster
       ? await rosterFreeTickets(service, job.id)
       : new Map<string, Record<string, string>>();
@@ -430,7 +525,13 @@ export async function handleExportWorkerRequest(
         ...(typeof row.personId === "string" && row.personId.length > 0
           ? (free.get(row.personId) ?? rowFree(row))
           : rowFree(row)),
-        ...(answers.byPerson.get(String(row.personId ?? "")) ?? {}),
+        // #3281: a guest with a person record reads answers by person; a
+        // guest with none reads their own RSVP's or order's, by roster key.
+        ...(typeof row.personId === "string" && row.personId.length > 0
+          ? (answers.byPerson.get(row.personId) ?? {})
+          : (typeof row.rosterKey === "string"
+            ? (answers.byRosterKey.get(row.rosterKey) ?? {})
+            : {})),
       })),
       roster
         ? [...ROSTER_HEADERS, ...ROSTER_FREE_COLUMNS, ...answers.headers]

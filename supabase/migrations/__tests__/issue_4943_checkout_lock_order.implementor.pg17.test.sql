@@ -613,6 +613,16 @@ BEGIN
 END;
 $fn$;
 
+-- The suite re-applies the #4943 migration in phase 2, which is older than
+-- later migrations that also change these bodies (for example the Link charge
+-- fix, #4988). Save the live bodies here and put them back at the end, so the
+-- suite leaves the database exactly as it found it for the suites after it.
+CREATE TABLE t4943.live_bodies AS
+SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = 'public'
+   AND p.proname IN ('issue_2101_ticket_checkout_access_decision','biz_ticket_checkout_create_session','biz_ticket_checkout_finalize','issue_1930_claim_ticket_provider_attempt','issue_1930_commit_ticket_provider_attempt','issue_1930_ticket_checkout_preflight');
+
 -- ── Phase 1: the pre-#4943 bodies. Never stops; results are asserted later. ──
 \set ON_ERROR_STOP off
 \ir issue_4943_pre_lock_bodies.fixture.sql
@@ -802,6 +812,26 @@ BEGIN
   END LOOP;
 END;
 $cleanup$;
+
+-- Put back the bodies that were live before this suite ran, and prove it.
+DO $restore$
+DECLARE r record; v_n int := 0;
+BEGIN
+  FOR r IN SELECT def FROM t4943.live_bodies LOOP
+    EXECUTE r.def;
+    v_n := v_n + 1;
+  END LOOP;
+  IF v_n < 6 THEN
+    RAISE EXCEPTION 'harness: saved % live checkout bodies, expected at least 6', v_n;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM t4943.live_bodies b
+     WHERE pg_get_functiondef(b.fn::regprocedure) IS DISTINCT FROM b.def
+  ) THEN
+    RAISE EXCEPTION 'harness: a checkout body was not restored to its live definition';
+  END IF;
+END;
+$restore$;
 
 DROP SCHEMA t4943 CASCADE;
 RESET search_path;

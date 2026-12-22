@@ -201,6 +201,7 @@
   "peopleInChat_other": "チャット内{{count}}人",
   "attachCamera": "カメラ",
   "attachLibrary": "写真と動画",
+  "attachLibraryTile": "写真",
   "attachFile": "ファイル",
   "attachSend": "{{count}}件を送信",
   "a11yRemoveAttachment": "削除",

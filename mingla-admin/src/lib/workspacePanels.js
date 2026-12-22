@@ -36,6 +36,8 @@ export const WORKSPACE_KINDS = Object.freeze([
   // #4847 S4: Flows side panels. flowpanel ids are words (host-types, new-host-type, calendars, automations);
   // qset is a question set (id = its rubric); response is one Flows response; flowauto is one flow's automations (id = the flow).
   "flowpanel", "qset", "response", "flowauto", "callgrade",
+  // #4847 M60: a Creator Programme member with no Creators card yet (id = the member's account).
+  "program-creator",
 ]);
 
 /** Kinds whose id is a word, not a uuid. */
@@ -47,7 +49,11 @@ export const WORKSPACE_KIND_WORDS = Object.freeze({
   expected: "Promised event", brand: "Brand", offering: "Offering", request: "Request", inbox: "Messages", chat: "Chat", local: "Local", call: "Call",
   library: "Library", file: "File", setup: "Setup review", "email-thread": "Email thread",
   flowpanel: "Flows panel", qset: "Question set", response: "Response", flowauto: "Automations", callgrade: "Grade on a call",
+  "program-creator": "Creator",
 });
+
+/** #4847 M60: a response panel's id may name its source ("tool_leads:<uuid>"); a plain uuid is a flow response. */
+const RESPONSE_SOURCES = Object.freeze(["form_submissions", "form_sessions", "tool_leads", "explorer_app_leads", "book_call_leads", "creator_profiles"]);
 
 /** Panel width at 900px and up (S14.4). */
 export const PANEL_PX = 440;
@@ -61,6 +67,10 @@ export const PHONE_BELOW_PX = 600;
 function validId(kind, id) {
   if (typeof id !== "string" || !id) return false;
   if (Object.hasOwn(WORD_IDS, kind)) return WORD_IDS[kind].includes(id);
+  if (kind === "response" && id.includes(":")) {
+    const at = id.lastIndexOf(":");
+    return RESPONSE_SOURCES.includes(id.slice(0, at)) && UUID.test(id.slice(at + 1));
+  }
   return UUID.test(id);
 }
 

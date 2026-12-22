@@ -83,3 +83,38 @@ export const deleteLegacyExpoVideoCacheAsync = async (): Promise<void> => {
     idempotent: true,
   });
 };
+
+// #4969 — guest chat file actions (download a document to the cache, save it to a
+// folder the person picks on Android). Here, behind the platform split, so
+// expo-file-system never reaches Host web's startup chunk.
+export const downloadToCacheAsync = async (
+  url: string,
+  fileName: string,
+): Promise<{ status: number; uri: string }> => {
+  const FileSystem = await import("expo-file-system/legacy");
+  const target = `${FileSystem.cacheDirectory ?? ""}${fileName}`;
+  const result = await FileSystem.downloadAsync(url, target);
+  if (result.status < 200 || result.status >= 300) {
+    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => undefined);
+  }
+  return { status: result.status, uri: result.uri };
+};
+
+/** The folder the person picked (Android Storage Access Framework), or null if they backed out. */
+export const pickSaveFolderAsync = async (): Promise<string | null> => {
+  const FileSystem = await import("expo-file-system/legacy");
+  const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+  return permission.granted ? permission.directoryUri : null;
+};
+
+export const saveFileToFolderAsync = async (
+  folderUri: string,
+  localUri: string,
+  baseName: string,
+  mimeType: string,
+): Promise<void> => {
+  const FileSystem = await import("expo-file-system/legacy");
+  const target = await FileSystem.StorageAccessFramework.createFileAsync(folderUri, baseName, mimeType);
+  const data = await FileSystem.readAsStringAsync(localUri, { encoding: FileSystem.EncodingType.Base64 });
+  await FileSystem.writeAsStringAsync(target, data, { encoding: FileSystem.EncodingType.Base64 });
+};

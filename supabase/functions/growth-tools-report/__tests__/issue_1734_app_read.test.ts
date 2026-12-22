@@ -119,6 +119,8 @@ function seed(): Record<string, unknown>[] {
       status: "emailed",
       input: { name: "Web Venue" },
       report: { web: true },
+      // #4847 M60 (G-3): "About your business" is saved, so the full report is returned.
+      about: { icp: "restaurant_bar", answers: {}, country: "NG", region_id: null },
       lane: "web",
       user_id: null,
       brand_id: null,

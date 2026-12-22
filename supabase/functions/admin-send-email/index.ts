@@ -27,6 +27,7 @@ import {
   documentPlainText,
   fallbackPersonalization,
   legacyBodyDocument,
+  type FilterObject,
   normalizeAudience,
   normalizeAudienceFilter,
   normalizedValidEmail,
@@ -332,7 +333,11 @@ export async function loadDirectoryRows(
       : peopleFilter
       ? supabase.rpc("admin_people_filter", { p_filters: audience?.people ?? {} })
       : supabase.rpc("admin_people_directory"))
-      .select(audienceMode ? `${DIRECTORY_COLUMNS},goal_reached` : DIRECTORY_COLUMNS)
+      .select(audienceMode
+        ? `${DIRECTORY_COLUMNS},goal_reached,from_list`
+        : peopleFilter
+        ? `${DIRECTORY_COLUMNS},from_list`
+        : DIRECTORY_COLUMNS)
       .order("person_key", { ascending: true })
       .range(offset, offset + RECIPIENT_PAGE_SIZE - 1);
     if (audience && !peopleFilter && !audienceMode) query = applyDirectoryFilters(query, audience);
@@ -374,8 +379,8 @@ type SavedRow = {
   archived_at?: string | null;
   updated_by?: string | null;
   updated_at?: string | null;
-  definition?: { lists?: string[]; exclude_lists?: string[]; rules?: Record<string, string>[] } | null;
-  goal?: Record<string, string> | null;
+  definition?: { lists?: string[]; exclude_lists?: string[]; rules?: FilterObject[] } | null;
+  goal?: FilterObject | null;
 };
 
 export interface Expansion {
@@ -625,8 +630,10 @@ export async function estimateAudience(
   const { audience, expansion } = await withExpansion(supabase, requested);
   await assertLeadsAccess(leads.caller, audience);
   const { recipients, goalReached } = await loadAudienceProfiles(supabase, audience, leads);
-  const suppressed = await loadSuppressedEmails(supabase, { allOnly: audience.mode === "lead_reply" });
+  const blockedOnly = new Set<string>();
+  const suppressed = await loadSuppressedEmails(supabase, sendSuppression(audience, blockedOnly));
   const snapshot = snapshotFor(recipients, suppressed, audience);
+  const blocked = countBlocked(snapshot.deliveries, blockedOnly);
   const listStats = await listRowStats(supabase, expansion);
   return {
     // #4959: matched counts everyone the audience reached, goal reached included (they are a left-out reason).
@@ -638,7 +645,9 @@ export async function estimateAudience(
     audience_name: expansion?.name ?? null,
     matched: snapshot.matched + goalReached,
     total: snapshot.matched + goalReached,
-    opted_out: snapshot.skippedOptOut,
+    // #4959: unsubscribed or suppressed, and apart from them Do not contact / Warm intro only / bounced / complained.
+    opted_out: snapshot.skippedOptOut - blocked,
+    blocked,
     no_contact: snapshot.noContact,
     duplicate: snapshot.duplicate,
     // #4226: left out, by reason.
@@ -684,15 +693,70 @@ function snapshotFor(
 }
 
 /**
+ * #4959: what a send skips besides opt-outs. Every send skips past permanent bounces and spam complaints; a bulk send
+ * also skips cards marked Do not contact or Warm intro only. A one-to-one send (one person, a lead reply) does not.
+ */
+export function sendSuppression(
+  audience: Pick<AudienceDefinition, "mode">,
+  blockedOnly?: Set<string>,
+): SuppressionOptions {
+  const oneToOne = audience.mode === "person" || audience.mode === "lead_reply";
+  return { allOnly: audience.mode === "lead_reply", oneToOne, blockedOnly };
+}
+
+export type SuppressionOptions = {
+  /** #4452: a lead reply honours only a full opt-out (scope 'all'). */
+  allOnly?: boolean;
+  /** #4959: one person: contact rules on cards do not apply; bounces and complaints still do. */
+  oneToOne?: boolean;
+  /** #4959: filled with the addresses skipped only because they are blocked (not unsubscribed), to count them. */
+  blockedOnly?: Set<string>;
+};
+
+/** #4959: the deliveries skipped only because their address is blocked (Do not contact, bounced...). */
+export function countBlocked(
+  deliveries: Array<{ recipient_email: string; status: string; personalization: { marketing_consent?: string | null } }>,
+  blockedOnly: Set<string>,
+): number {
+  return deliveries.filter((d) =>
+    d.status === "skipped_opt_out" && blockedOnly.has(d.recipient_email) &&
+    d.personalization?.marketing_consent !== "unsubscribed"
+  ).length;
+}
+
+/**
+ * #4959: addresses no Admin send may reach (admin_email_blocked_emails, service role). A failed read fails the send:
+ * nothing goes out on a list we could not check (I-4959-SEND-SKIPS-BLOCKED).
+ */
+export async function loadBlockedEmails(
+  supabase: ServiceClient,
+  options: { oneToOne?: boolean } = {},
+): Promise<Set<string>> {
+  const blocked = new Set<string>();
+  const { data, error } = await supabase.rpc("admin_email_blocked_emails");
+  if (error) throw new Error(`blocked_emails_failed:${error.message}`);
+  for (const row of (data ?? []) as Array<{ email?: unknown; reason?: unknown }>) {
+    const email = typeof row.email === "string" ? row.email.toLowerCase().trim() : "";
+    if (!email) continue;
+    const reason = String(row.reason ?? "");
+    if (options.oneToOne && (reason === "do_not_contact" || reason === "warm_intro_only")) continue;
+    blocked.add(email);
+  }
+  return blocked;
+}
+
+/**
  * Lowercased emails suppressed for marketing/all email channel. #4452: a lead
  * reply (`allOnly`) is blocked only by a full opt-out (scope 'all'); a
- * marketing-only unsubscribe does not block a one-to-one reply.
+ * marketing-only unsubscribe does not block a one-to-one reply. #4959: every
+ * send also skips the addresses admin_email_blocked_emails returns.
  */
 async function loadSuppressedEmails(
   supabase: ServiceClient,
-  options: { allOnly?: boolean } = {},
+  options: SuppressionOptions = {},
 ): Promise<Set<string>> {
   const suppressed = new Set<string>();
+  const blocked = await loadBlockedEmails(supabase, { oneToOne: options.oneToOne });
   const { data: channelRows, error: channelError } = await supabase
     .from("channel_suppressions")
     .select("contact")
@@ -710,7 +774,7 @@ async function loadSuppressedEmails(
       : "";
     if (email) suppressed.add(email);
   }
-  if (options.allOnly) return suppressed;
+  if (options.allOnly) return withBlocked(suppressed, blocked, options.blockedOnly);
 
   const { data: legacyRows, error: legacyError } = await supabase
     .from("marketing_unsubscribes")
@@ -726,6 +790,14 @@ async function loadSuppressedEmails(
       ? row.contact_email.toLowerCase().trim()
       : "";
     if (email) suppressed.add(email);
+  }
+  return withBlocked(suppressed, blocked, options.blockedOnly);
+}
+
+function withBlocked(suppressed: Set<string>, blocked: Set<string>, blockedOnly?: Set<string>): Set<string> {
+  for (const email of blocked) {
+    if (!suppressed.has(email)) blockedOnly?.add(email);
+    suppressed.add(email);
   }
   return suppressed;
 }
@@ -965,7 +1037,7 @@ export async function createCampaign(
     await assertLeadsAccess(leads.caller, audience);
   }
   const { recipients, goalReached } = await loadAudienceProfiles(supabase, audience, leads);
-  const suppressed = await loadSuppressedEmails(supabase, { allOnly: audience.mode === "lead_reply" });
+  const suppressed = await loadSuppressedEmails(supabase, sendSuppression(audience));
   const snapshot = snapshotFor(recipients, suppressed, audience);
   if (audience.mode === "lead_reply" && snapshot.skippedOptOut > 0) {
     throw new Error("lead_reply_blocked");
@@ -1341,19 +1413,19 @@ async function endUnreadableCopy(
 }
 
 /** #4959: the goal a stored audience campaign carries, or null. */
-export function campaignGoal(stored: unknown): Record<string, string> | null {
+export function campaignGoal(stored: unknown): FilterObject | null {
   const audience = stored as { mode?: unknown; expanded?: { goal?: unknown } } | null | undefined;
   if (audience?.mode !== "audience") return null;
   const goal = audience.expanded?.goal;
   return goal && typeof goal === "object" && !Array.isArray(goal) && Object.keys(goal).length
-    ? goal as Record<string, string>
+    ? goal as FilterObject
     : null;
 }
 
 /** #4959: which of these addresses belong to people who now match the goal. Throws when it can't tell. */
 export async function goalReachedAmong(
   supabase: ServiceClient,
-  goal: Record<string, string>,
+  goal: FilterObject,
   emails: string[],
 ): Promise<Set<string>> {
   const { data, error } = await supabase.rpc("admin_audience_resolve", {
@@ -1461,7 +1533,10 @@ export async function processClaimedCampaign(
     throw new Error(`delivery_claim_failed:${claimError.message}`);
   }
   // #4452: re-read right before each batch; a lead reply honours only a full opt-out.
-  const liveSuppressed = await loadSuppressedEmails(supabase, { allOnly: (campaign.audience as { mode?: unknown } | null | undefined)?.mode === "lead_reply" });
+  const liveSuppressed = await loadSuppressedEmails(
+    supabase,
+    sendSuppression({ mode: String((campaign.audience as { mode?: unknown } | null | undefined)?.mode ?? "") } as AudienceDefinition),
+  );
   // #4959 (Seth decision 7): people who reached the goal since the campaign was created are skipped right before
   // their batch. If the goal can't be read, this batch is not sent (fail closed): it is released for the next run.
   // Invariant I-4959-GOAL-AT-SEND (declared in issue_4959_email_audiences.implementor.test.ts).
@@ -2623,14 +2698,17 @@ export async function handler(req: Request) {
       if (searchError) {
         throw new Error(`recipient_search_failed:${searchError.message}`);
       }
-      const suppressed = await loadSuppressedEmails(supabase);
+      const blockedOnly = new Set<string>();
+      const suppressed = await loadSuppressedEmails(supabase, { oneToOne: true, blockedOnly });
       return jsonResponse({
         recipients: ((matches ?? []) as DirectoryRow[]).map((row) => {
           const profile = directoryRowToRecipient(row);
           const email = normalizedValidEmail(profile.email);
           const values = fallbackPersonalization(profile);
-          const exclusion = !email ? "No valid email" : suppressed.has(email) ||
-              profile.marketing_consent === "unsubscribed"
+          const exclusion = !email ? "No valid email" : email && blockedOnly.has(email) &&
+              profile.marketing_consent !== "unsubscribed"
+            ? "Bounced or marked spam before"
+            : suppressed.has(email) || profile.marketing_consent === "unsubscribed"
             ? "Unsubscribed"
             : requiresMarketingConsent({ mode: "person" }, profile) &&
                 profile.marketing_consent !== "yes"

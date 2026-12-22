@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/chat-file-verify/__tests__/issue_4969_chat_file_verify.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4969-chat-file-verify-implementor",
+  "profile": "deno-2-unit"
+}

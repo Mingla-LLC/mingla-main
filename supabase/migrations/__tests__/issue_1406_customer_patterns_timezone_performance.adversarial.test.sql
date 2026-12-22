@@ -964,8 +964,16 @@ BEGIN
   -- PG17 full replay; dropping exactly those three indexes measures
   -- 92 / 2241709009ca02e3a5616ef5de0fcfbb again. The seven fingerprinted
   -- functions are unchanged by #4943 (function_mismatch=<NULL>).
-  IF v_index_count <> 95
-    OR v_index_fingerprint <> 'a5a1884814ba611abd4b105ed9a80e66'
+  -- [TEST-MOD-APPROVED #4912] 20290311004912_issue_4912_explorer_save_nudge adds
+  -- event_rsvps_user_id_issue_4912_idx (partial btree on user_id where it is
+  -- not null; the nudge's "has this person RSVPed" lookup). Count 95 -> 96,
+  -- hash a5a1884814ba611abd4b105ed9a80e66 -> 8620324714b60e5da9ba78ba926e31fb,
+  -- measured by main's CI batch on 18a6bc15d9 (run 50840519216) and on a local
+  -- PG17 full replay; dropping exactly that index measures
+  -- 95 / a5a1884814ba611abd4b105ed9a80e66 again. The fingerprinted functions
+  -- are unchanged by #4912 (function_mismatch=<NULL>).
+  IF v_index_count <> 96
+    OR v_index_fingerprint <> '8620324714b60e5da9ba78ba926e31fb'
     OR v_function_mismatch IS NOT NULL
   THEN
     RAISE EXCEPTION

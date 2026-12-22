@@ -204,7 +204,11 @@ BEGIN
   INSERT INTO auth.users(id, email, email_confirmed_at) VALUES
     (v_admin, 'l4452-admin@mingla-fixture.org', now()), (v_growth, 'l4452-growth@mingla-fixture.org', now()),
     (v_out, 'l4452-out@mingla-fixture.org', now()), (v_web, 'l4452-web@mingla-fixture.org', now());
-  INSERT INTO public.admin_users(email, role, status) VALUES ('l4452-admin@mingla-fixture.org', 'admin', 'active')
+  -- #4847: export is the Owner's alone (I-4847-EXPORT-OWNER-ONLY), so the exporting fixture is the owner; a plain
+  -- admin is refused below.
+  INSERT INTO auth.users(id, email, email_confirmed_at) VALUES ('44520000-0000-4000-c000-000000000005', 'l4452-plain@mingla-fixture.org', now());
+  INSERT INTO public.admin_users(email, role, status) VALUES ('l4452-admin@mingla-fixture.org', 'owner', 'active'),
+    ('l4452-plain@mingla-fixture.org', 'admin', 'active')
   ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role, status = EXCLUDED.status;
   INSERT INTO public.admin_team_members(email, role, status, accepted_at) VALUES ('l4452-growth@mingla-fixture.org', 'growth', 'active', now()),
     ('l4452-web@mingla-fixture.org', 'website', 'active', now());
@@ -263,6 +267,11 @@ BEGIN
     'A1-T-6 A1-SC-19 Submissions for F equals leads_filtered_ids({form_id:F})');
   SET LOCAL ROLE authenticated;
   PERFORM pg_temp.l_as(v_admin);
+  -- #4847: a full admin who is not the owner cannot export.
+  PERFORM pg_temp.l_as('44520000-0000-4000-c000-000000000005');
+  PERFORM pg_temp.l_assert(pg_temp.l_state($$SELECT public.admin_leads_export('{}'::jsonb)$$) = '42501',
+    'I-4847-EXPORT-OWNER-ONLY an admin who is not the owner cannot export leads (42501)');
+  PERFORM pg_temp.l_as(v_admin);
   -- A1-T-8: export.
   v_exp := public.admin_leads_export(jsonb_build_object('form_id', v_form, 'q', 'mix'));
   v_text := v_exp::text;
@@ -307,8 +316,7 @@ BEGIN
   PERFORM pg_temp.l_assert((v->'can'->>'export')::boolean = false AND (v->'can'->>'add_to_pipeline')::boolean = false,
     'A1-T-1f lead access without crm: export and Add to pipeline hidden');
   PERFORM pg_temp.l_assert(pg_temp.l_state($$SELECT public.admin_leads_export('{}'::jsonb)$$) = '42501', 'A1-T-1f lead access without crm cannot export (42501)');
-  PERFORM pg_temp.l_assert(pg_temp.l_state(format($$SELECT public.admin_lead_link_crm(%L, %L)$$, v_lead, gen_random_uuid())) = '42501',
-    'A1-T-1f lead access without crm cannot link a card (42501)');
+  -- [TEST-MOD #4847] M60: admin_lead_link_crm is retired (a lead's card is the card_links mirror).
   PERFORM pg_temp.l_as(v_out);
   PERFORM pg_temp.l_assert(pg_temp.l_state($$SELECT public.admin_leads_list('{}'::jsonb)$$) = '42501', 'A1-T-1f an outsider is refused');
   RESET ROLE;
@@ -318,12 +326,10 @@ BEGIN
   INSERT INTO public.crm_records (pipeline, name, stage, created_by, updated_by) VALUES ('creators', 'Mix Person Two', 'identified', 'x@mingla-fixture.org', 'x@mingla-fixture.org') RETURNING id INTO v_rec2;
   SET LOCAL ROLE authenticated;
   PERFORM pg_temp.l_as(v_admin);
-  v := public.admin_lead_link_crm(v_lead, v_rec);
-  PERFORM pg_temp.l_assert(v->'crm'->>'pipeline' = 'creators', 'A1-T-5f A1-SC-29 linking a creators card');
-  PERFORM pg_temp.l_assert(pg_temp.l_state(format($$SELECT public.admin_lead_link_crm(%L, %L)$$, v_lead, v_rec2)) = 'PT409',
-    'A1-T-5f A1-SC-29 a lead linked elsewhere raises PT409');
+  -- [TEST-MOD #4847] M60: linking a lead by hand is retired (admin_lead_link_crm); the lead's card is the mirror of its
+  -- responses' card links, so the drawer shows both events and no card here.
   v := public.admin_lead_get(v_lead);
-  PERFORM pg_temp.l_assert(v->'crm'->>'id' = v_rec::text AND jsonb_array_length(v->'events') = 2, 'A1 the drawer has the card and both events');
+  PERFORM pg_temp.l_assert(jsonb_array_length(v->'events') = 2, 'A1 the drawer has both events');
   PERFORM pg_temp.l_assert(v::text NOT LIKE '%TESTGCLID123%' AND (SELECT e->>'ad' FROM jsonb_array_elements(v->'events') e WHERE e->>'source' = 'form') = 'meta_click',
     'A1 the drawer ad line is the platform only, never the click id');
   -- A moved call keeps its booked time for the drawer's "Was: <time>" line (the #4339 row it replaces showed it).

@@ -331,7 +331,7 @@ describe("#4959 tester fixes", () => {
     const composer = read("components/email/EmailComposer.jsx");
     assert.match(composer, /setEveryoneCount\(Number\(result\?\.matched \?\? 0\)\)/);
     assert.doesNotMatch(composer, /buttonCount = [^\n]*will_receive/);
-    assert.match(composer, /List saved: [\s\S]{0,200}await loadAudiences\(\);\s*loadCounts\(\);/);
+    assert.match(composer, /List saved: [\s\S]{0,1000}await loadAudiences\(\);\s*loadCounts\(\);/);
   });
 
   it("P3: the preview follows the chosen From", () => {
@@ -359,5 +359,85 @@ describe("#4959 tester fixes", () => {
     assert.equal(whenWords("5m ago"), "5m ago");
     assert.match(read("components/email/EmailComposer.jsx"), /whenWords\(formatRelativeTime\(/);
     assert.match(read("components/email/PlaySheet.jsx"), /whenWords\(formatRelativeTime\(/);
+  });
+});
+
+// ── #4959 (Seth, 21 Dec): a list reaches everyone on it ──────────────────────────────────────────────────────────
+//   T-U4  the CSV carries first name, last name, business name and phone; the upload review's lines, card words and
+//         button; the sheet's rule words, its Who / pipeline / owner fields and batch adding; the composer's list
+//         review (no marketing-agreement line, a Do not contact or bounced line, Finish adding); Lead, no app.
+const listParse = await import("../lib/audienceListParse.js");
+const emailAudience = await import("../lib/emailAudience.js");
+
+describe("#4959 T-U4 a list reaches everyone on it", () => {
+  it("the CSV carries first name, last name, business name and phone", () => {
+    const parsed = listParse.parseCsv("Email,First name,Surname,Company,WhatsApp\nada@x.org,Ada,Obi,Obi Events,+2348030000000\nbo@x.org,,,,\n");
+    const mapping = listParse.autoMapColumns(parsed.header);
+    assert.deepEqual(mapping, ["email", "first_name", "last_name", "business", "phone"]);
+    assert.deepEqual(listParse.csvRows(parsed, mapping).rows, [
+      { email: "ada@x.org", phone: "+2348030000000", first_name: "Ada", last_name: "Obi", business: "Obi Events" },
+      { email: "bo@x.org" },
+    ]);
+    assert.deepEqual(listParse.COLUMN_USES.map((u) => u.label), ["Email", "First name", "Last name", "Business name", "Phone", "Don't use"]);
+  });
+
+  it("the review: who gets the email, who is new, who is left out and why (every line, zeros too)", () => {
+    const review = {
+      rows_total: 1211, gets_email: 1180, already_in_people: 38, already_card_noted: 30, new_people: 1142, people_added: 1173,
+      left_out: { unsubscribed: 4, contact_rule: 2, bounced: 6, invalid: 0, duplicate: 0, phone_only: 0, staff_test: 19 },
+      cards: { made: 1150, noted: 40, over_cap: 0, cap: 2000 },
+    };
+    const lines = listParse.reviewLines(review);
+    assert.equal(lines.receive, 1180);
+    assert.deepEqual(lines.gets.map((l) => `${l.label}: ${l.count}`), ["Already in People (30 cards get a note): 38", "New, added to People: 1142"]);
+    // Found in the browser (#4959): 2 already in People, only 1 with a card. The line never claims more notes than
+    // there are cards, and it never claims a card for everyone.
+    const found = listParse.reviewLines({ already_in_people: 2, already_card_noted: 1, new_people: 18, cards: { made: 18, noted: 1 } });
+    assert.equal(found.gets[0].label, "Already in People (1 card gets a note)");
+    assert.equal(found.gets[0].count, 2);
+    assert.equal(listParse.reviewLines({ already_in_people: 3, already_card_noted: 0 }).gets[0].label, "Already in People");
+    assert.equal(listParse.reviewCardWords({ cards: { made: 18, noted: 1 } }, "Hosts"), "18 new cards in Hosts · 1 existing card gets a note.");
+    assert.deepEqual(lines.out.map((l) => `${l.label}: ${l.count}`), [
+      "Unsubscribed or suppressed: 4", "Do not contact or Warm intro only: 2", "Bounced for good or marked spam before: 6",
+      "Invalid address: 0", "Duplicate rows in the file: 0", "Phone only, no email: 0", "Staff and test: 19",
+    ]);
+    assert.equal(listParse.reviewCardWords(review, "Hosts"), "1,150 new cards in Hosts · 40 existing cards get a note.");
+    assert.equal(listParse.reviewCardWords({ cards: { made: 2000, over_cap: 5 } }, "Hosts"),
+      "2,000 new cards in Hosts. 5 more people are added without a card: one upload makes at most 2,000 new cards.");
+    assert.equal(listParse.reviewButtonWords(review, "host", "Hosts"), "Add 1,173 hosts to Hosts and continue to send");
+    assert.equal(listParse.reviewButtonWords({ people_added: 1 }, "creator", "Creators"), "Add 1 creator to Creators and continue to send");
+    assert.equal(listParse.reviewButtonWords({ people_added: 0 }, "host", "Hosts"), "Save the list and continue to send");
+    assert.deepEqual(listParse.LIST_WHO.map((w) => `${w.label}>${w.pipeline}`), ["Host>hosts", "Creator>creators", "Local>hosts", "Explorer>hosts"]);
+    assert.equal(listParse.addingWords(400, 1173), "Adding people and cards: 400 of 1,173");
+  });
+
+  it("the sheet: the list rule, Who (Host by default), pipeline, card owner, the review and adding in batches", () => {
+    const sheet = read("components/email/ListSheet.jsx");
+    assert.match(sheet, /Everyone on this list gets the email, except people who unsubscribed, are marked Do not contact or Warm intro only, bounced or marked it as spam before, or are staff or test\./);
+    assert.doesNotMatch(sheet, /agreed to it/, "no marketing-agreement rule on a list");
+    assert.match(sheet, /useState\("host"\)/);
+    assert.match(sheet, /useState\("hosts"\)/);
+    for (const words of ["Who are these people?", "Which pipeline gets their cards?", "Card owner", "Will receive this email", "Gets the email", "Left out, and why"]) {
+      assert.ok(sheet.includes(words), words);
+    }
+    assert.match(sheet, /dryRun: true, leadLabel: label, pipeline: pipe/);
+    assert.match(sheet, /addListPeople\(\{ id: list\.id, revision: list\.revision/);
+    assert.match(sheet, /Press the button again to carry on\./, "an interrupted add can carry on, never silent");
+    const service = read("services/audienceService.js");
+    assert.match(service, /p_lead_label: leadLabel,\s*p_pipeline: pipeline/);
+    assert.match(service, /admin_audience_list_add_people/);
+    assert.match(service, /if \(!Number\(last\?\.done\)\) throw new Error/, "a batch that adds nothing never spins");
+    assert.match(service, /admin_audience_list_finish/, "People is refreshed once the list is added, so the send counts the new people");
+  });
+
+  it("the composer: no marketing-agreement line on a list, a Do not contact or bounced line, Finish adding", () => {
+    const composer = read("components/email/EmailComposer.jsx");
+    assert.match(composer, /selection\?\.type !== "list" && <div><p className="text-xs text-\[var\(--color-text-tertiary\)\]">Didn't agree to marketing/);
+    assert.match(composer, /Do not contact or bounced<\/p>[\s\S]{0,120}estimate\?\.blocked/);
+    assert.match(composer, /Finish adding/);
+    assert.deepEqual(leftOutReasons({ opted_out: 1, blocked: 3, no_consent: 0 }).map((r) => `${r.label}: ${r.count}`),
+      ["Unsubscribed: 1", "Do not contact or bounced: 3"]);
+    assert.ok(emailAudience.APP_STATUS_OPTIONS.some((o) => o.value === "lead_no_app" && o.label === "Lead, no app"));
+    assert.deepEqual(emailAudience.exclusionReasons({ blocked: 2 }).map((r) => `${r.count} ${r.label}`), ["2 do not contact or bounced"]);
   });
 });

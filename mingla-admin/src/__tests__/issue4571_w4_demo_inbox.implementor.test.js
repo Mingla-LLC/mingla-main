@@ -103,10 +103,12 @@ describe("D-4 the Calendar", () => {
 });
 
 describe("D-5 where it lives", () => {
-  it("Demos to link is on Leads with its four decisions", () => {
-    assert.match(read("pages/InboundLeadsPage.jsx"), /\{canLinkDemos && <DemosToLink \/>\}/);
-    const c = read("components/leads/DemosToLink.jsx");
-    for (const words of ["Confirm: ", "Pick another host", "Create host card", "Not a host", "Demo booked without a linked demo", "Demos cancelled"]) {
+  it("Demos to link is on Flows › Responses with its four decisions", () => {
+    // [TEST-MOD #4847] M60: the Leads page is retired; Demos to link lives on Flows › Responses (bookings), and
+    // "Make a card" opens the booking's response to grade it (C-2: no direct create).
+    assert.match(read("components/flows/ResponsesTab.jsx"), /\{showDemos && <DemosToLink \/>\}/);
+    const c = read("components/flows/DemosToLink.jsx");
+    for (const words of ["Confirm: ", "Pick another host", "Make a card", "Not a host", "Demo booked without a linked demo", "Demos cancelled"]) {
       assert.ok(c.includes(words), words);
     }
     assert.match(c, /demoLink\(b\.booking_id, recordId, what === "pick" \? "picked" : "confirmed_suggestion"\)/);
@@ -120,10 +122,12 @@ describe("D-5 where it lives", () => {
   });
   it("the seven new RPCs are called from the one crm service only", () => {
     const svc = read("services/crmService.js");
-    for (const fn of ["crm_demo_inbox", "crm_demo_inbox_count", "crm_demo_suggestions", "crm_demo_link", "crm_demo_create_record", "crm_demo_not_a_host", "crm_demo_unlink"]) {
+    // [TEST-MOD #4847] M60 (C-2): crm_demo_create_record is dropped; a booking's card is made graded from its response.
+    for (const fn of ["crm_demo_inbox", "crm_demo_inbox_count", "crm_demo_suggestions", "crm_demo_link", "crm_demo_not_a_host", "crm_demo_unlink"]) {
       assert.ok(svc.includes(`"${fn}"`), fn);
     }
-    for (const f of ["components/leads/DemosToLink.jsx", "components/leads/DemosBanner.jsx", "components/crm/RecordPanel.jsx", "pages/ContentCalendarPage.jsx"]) {
+    assert.ok(!svc.includes('"crm_demo_create_record"'));
+    for (const f of ["components/flows/DemosToLink.jsx", "components/leads/DemosBanner.jsx", "components/crm/RecordPanel.jsx", "pages/ContentCalendarPage.jsx"]) {
       assert.ok(!/supabase\.rpc\(\s*["']crm_demo/.test(read(f)), f);
       assert.ok(!/type="date"/.test(read(f)), `${f}: no typed date field`);
     }

@@ -1,5 +1,6 @@
 /** Discover > Stays feed body. Issue #1423. */
 
+import { usePullToRefresh } from "../../hooks/usePullToRefresh";
 import { useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
 import {
@@ -100,12 +101,13 @@ const StaysContentImpl: React.FC<Props> = ({
     isLoading,
     isError,
     isRefetchError,
-    isFetching,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
     refetch,
   } = useDiscoverStays(filters);
+  // #4969 (I-4969-PULL-ONLY-SPINNER): the spinner only for the user's pull.
+  const pull = usePullToRefresh(refetch);
 
   const updateFilters = useCallback((next: DiscoverStayFilters, field: StayFilterField) => {
     const normalized: DiscoverStayFilters = {
@@ -301,8 +303,8 @@ const StaysContentImpl: React.FC<Props> = ({
         if (hasNextPage && !isFetchingNextPage) fetchNextPage();
       }}
       onEndReachedThreshold={0.5}
-      refreshing={isFetching && !isFetchingNextPage}
-      onRefresh={refetch}
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
       ListFooterComponent={isFetchingNextPage ? (
         <View style={styles.footer}><ActivityIndicator color={glass.chrome.active.glowColor} /></View>
       ) : null}

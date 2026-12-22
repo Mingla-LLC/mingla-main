@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/run-business-place-authoring-pipeline/__tests__/issue4943_host_thumbs.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4943-pipeline-host-thumbs",
+  "profile": "deno-2-unit"
+}

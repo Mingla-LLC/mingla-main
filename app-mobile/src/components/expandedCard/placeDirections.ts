@@ -6,7 +6,7 @@
  * so the coming change has exactly one place to land.
  *
  * It anchors on COORDINATES when the card has them (the address text is only
- * the label), through the app's maps owner `openMapsTarget`, which builds the
+ * the label), through the shared chooser and the app's maps owner `openMapsTarget`, which builds the
  * link with the shared Maps target `packages/offering-rendering/mapsDeepLink.ts`
  * (#4334). The card's Google place id rides along: the Google link then carries
  * `query_place_id`, so Google Maps names the venue on the pin. A missing or
@@ -17,7 +17,7 @@ import {
   normalizeGooglePlaceId,
   normalizeMapsGeo,
 } from '@mingla/offering-rendering/mapsDeepLink';
-import { openMapsTarget } from '../../utils/openMapsTarget';
+import type { OpenInMaps } from '../../hooks/useOpenInMaps';
 
 export interface DirectionsTarget {
   readonly lat?: number | null;
@@ -62,8 +62,17 @@ export function directionsTarget(target: DirectionsTarget): {
   return googlePlaceId === null ? { label, geo } : { label, geo, googlePlaceId };
 }
 
-export function openPlaceDirections(target: DirectionsTarget, options: DirectionsOptions = {}): void {
-  openMapsTarget(directionsTarget(target), {
+/**
+ * #4969 — directions open through the caller's `useOpenInMaps()` (the shared
+ * ask-then-open chooser, I-4969-MAPS-ASK-THEN-OPEN): iPhone asks Apple Maps or
+ * Google Maps instead of always opening Apple Maps.
+ */
+export function openPlaceDirections(
+  openInMaps: OpenInMaps,
+  target: DirectionsTarget,
+  options: DirectionsOptions = {},
+): void {
+  openInMaps(directionsTarget(target), {
     preflight: options.preflight === true,
     onUnavailable: options.onUnavailable ?? null,
   });

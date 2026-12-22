@@ -37,7 +37,10 @@ export function PurchasesCard({
   const next = upcoming[0] ?? null;
   const moreTitles = upcoming.slice(1, 3).map(({ item }) => item.title);
   const itemPill = (item: PurchaseTimelineItem): string => {
-    if (item.kind === "rsvp") return t("pill.rsvp");
+    // #4995: a guest still waiting for the host's approval is not going yet.
+    if (item.kind === "rsvp") {
+      return item.status === "pending" ? t("pill.rsvpPending") : t("pill.rsvp");
+    }
     if (item.kind === "reservation") return t("pill.reservation");
     if (item.source === "comp") return t("pill.guestList");
     if (isVenueKind(item)) return purchaseCountLabel(item);

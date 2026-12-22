@@ -349,5 +349,10 @@
   "deck.tile_time": "Time",
   "deck.tile_away": "Away",
   "deck.away_value": "{{minutes}} min",
-  "deck.price_plus": "{{price}}+"
+  "deck.price_plus": "{{price}}+",
+  "experienceEnded.title": "This has ended",
+  "experienceEnded.findSimilar": "Find similar",
+  "experienceEnded.moreFrom": "More from {{brand}}",
+  "experienceEnded.allFull": "Every date is full right now.",
+  "experienceEnded.noDates": "No dates are open right now."
 }

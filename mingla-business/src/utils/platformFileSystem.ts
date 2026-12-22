@@ -61,3 +61,12 @@ export const createBinaryUploadTask = async (
 export const deleteLegacyExpoVideoCacheAsync = async (): Promise<void> => {
   throw new Error("The expo-video disk cache does not exist on web.");
 };
+
+// #4969 — web stubs for the guest chat file actions (they branch on Platform.OS
+// first and never reach these on web). Signatures mirror the native file.
+const unavailable = async (): Promise<never> => {
+  throw new Error("Native files are unavailable on web.");
+};
+export const downloadToCacheAsync = unavailable as unknown as (url: string, fileName: string) => Promise<{ status: number; uri: string }>;
+export const pickSaveFolderAsync = async (): Promise<string | null> => null;
+export const saveFileToFolderAsync = unavailable as unknown as (folderUri: string, localUri: string, baseName: string, mimeType: string) => Promise<void>;

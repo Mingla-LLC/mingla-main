@@ -486,16 +486,6 @@
         "app.qr_token_pepper"
       ]
     },
-    "beta-access-lead-submit": {
-      "migration_fallback_top_level": [],
-      "optional_top_level": [
-        "BETA_LEAD_IP_SALT"
-      ],
-      "required_bundle_fields": {},
-      "required_top_level": [
-        "RESEND_API_KEY"
-      ]
-    },
     "brand-follow-action": {
       "migration_fallback_top_level": [],
       "optional_top_level": [

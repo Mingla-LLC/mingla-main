@@ -74,7 +74,8 @@ export const EarningsWalletScreen: React.FC = () => {
   const heldFor = (code: string) => held.find((h) => h.currency.toUpperCase() === code.toUpperCase());
   const reversed = (referrals.data?.shares ?? []).filter((x) => x.status === "reversed");
 
-  const refresh = (): void => { void referrals.refetch(); void combined.refetch(); void payout.refetch(); };
+  // #4969: one promise for the pull spinner (usePullToRefresh in ProgramScreen).
+  const refresh = (): Promise<unknown> => Promise.all([referrals.refetch(), combined.refetch(), payout.refetch()]);
 
   if (referrals.isLoading && combined.isLoading) return <ProgramScreen title="Earnings"><ProgramLoading /></ProgramScreen>;
   if (referrals.isError && combined.isError) return <ProgramScreen title="Earnings"><ProgramLoadError text={programErrorText(combined.error)} onRetry={refresh} /></ProgramScreen>;
@@ -82,7 +83,7 @@ export const EarningsWalletScreen: React.FC = () => {
   const showReferralExtras = filter === "all" || filter === "referral";
   const data = referrals.data;
 
-  return <ProgramScreen title="Earnings" refreshing={referrals.isFetching || combined.isFetching} onRefresh={refresh}>
+  return <ProgramScreen title="Earnings" onRefresh={refresh}>
     <Segmented<Filter> value={filter} onChange={setFilter} options={[
       { value: "all", label: "All" }, { value: "gig", label: "Gigs" }, { value: "referral", label: "Referrals" }, { value: "local", label: "Local" },
     ]} />

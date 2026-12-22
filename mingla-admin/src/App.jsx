@@ -74,6 +74,10 @@ import { CampaignsPage } from "./pages/CampaignsPage";
 import { RefundOperationsPage } from "./pages/RefundOperationsPage";
 // #4928 S6: Payments › Checkout recovery (#/checkout-recovery), staff only.
 import { CheckoutRecoveryPage } from "./pages/CheckoutRecoveryPage";
+// #4912: Explorer app › City and event report (#/explorer-report), staff only.
+import { ExplorerReportPage } from "./pages/ExplorerReportPage";
+// #4912: Explorer app › New explorer nudge (#/explorer-save-nudge), staff only.
+import { ExplorerSaveNudgePage } from "./pages/ExplorerSaveNudgePage";
 import { WorkBoardPage } from "./pages/WorkBoardPage";
 import { AGENT_LOG_REDIRECT, AgentLogPage } from "./pages/AgentLogPage";
 // Issue #3802 (Wave 4) — connect your own agent (#/agent).
@@ -167,6 +171,9 @@ const PAGES = {
   // ── Explorer app ── #4130: Launch Cities, Signal Library and Deck tuner
   // folded into Place pool (Cities, Pipeline, a place's score override).
   placepool: PlacePoolPage,
+  // #4912: what explorers did by city and by event (a nightly stored report).
+  "explorer-report": ExplorerReportPage,
+  "explorer-save-nudge": ExplorerSaveNudgePage,
   // ── Growth ── ISSUE-862 WP1: Full Rooms Ad Engine (hash route #/ad-engine).
   "ad-engine": AdEnginePage,
   // ISSUE-864 WP4: Campaign Builder wizard + campaign surface (launch lives

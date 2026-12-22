@@ -95,6 +95,9 @@ import { getCalendarRunway } from "../services/dashboardService";
 import { runwayAction, runwayCardItem, runwayPostTitle, testAnchorIds, visibleRunwayRows } from "../lib/calendarRunway";
 import * as ops from "../services/opsService";
 import { PLAIN_STATES, STATE_LEGEND, dayLong, opsErrorWords, parseEventParam, stateName, todayIso } from "../lib/opsModel";
+import { DEMOS_TO_LINK_HREF } from "../components/leads/demoLinkModel";
+import { ListNavProvider } from "../components/ui/ListNavStrip";
+import { listNav, usePublishList } from "../lib/listNav";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-700)] focus-visible:ring-offset-2";
 const WORDS = "break-normal [overflow-wrap:normal] hyphens-none";
@@ -652,7 +655,7 @@ function CallPanel({ call, zone, loading, onClose, online = true, people = { peo
           {/* 8. Links */}
           <dl className="flex min-w-0 flex-col gap-2">
             {row("Host card", v.record ? <a href={`#/hosts?card=${encodeURIComponent(v.record.id)}`} className={link} data-call-record="">{v.record.name}</a>
-              : v.needsLinking ? <a href="#/inbound" className={link} data-call-needs-linking="">Needs linking: review in Demos to link</a> : null)}
+              : v.needsLinking ? <a href={DEMOS_TO_LINK_HREF} className={link} data-call-needs-linking="">Needs linking: review in Demos to link</a> : null)}
           </dl>
           <div className="flex min-w-0 flex-wrap gap-2">
             <a href={v.leadHash} data-call-lead="" className={PANEL_ACTION}>Open lead</a>
@@ -963,6 +966,10 @@ export function ContentCalendarPage() {
     route.layers.has("work") && workDueRead.error && !workDueRead.data ? { key: "work", title: "Couldn’t load Work due", error: workDueRead.error } : null,
   ].filter(Boolean);
   const retryWeek = (key) => ({ events: opsCal, demos: callsRead, callbacks: callbacksRead, work: workDueRead })[key]?.refetch?.();
+  // #4847 M60 (spec 6.4): in the Week view, Previous / Next walks the week's items in order (day by day), in the panel.
+  usePublishList("calendar-week", { key: `${monday}|${layersParam(route.layers)}|${route.q || ""}`, label: "This week",
+    rows: weekAll.filter((i) => i.open.call || i.open.side).map((i) => ({ kind: "week", id: String(i.id), label: i.title || "" })) });
+  const goWeek = (row) => { const item = weekAll.find((i) => String(i.id) === row.id); if (!item) return; listNav.viewed("calendar-week", `week:${item.id}`); openWeekItem(item); };
   const weekCurrent = stack.side ? weekAll.find((i) => i.open.side && i.open.side.kind === stack.side.kind && i.open.side.id === stack.side.id)?.id : route.call ? `call-${route.call}` : null;
   const nonext = attention.data?.counts?.nonext;
   const monthName = monthWindow(route.month).first.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
@@ -976,9 +983,13 @@ export function ContentCalendarPage() {
     <Drawer open onClose={closeFirst} title={route.event.kind === "expected" ? "Promised event" : "Event"}>
       <EventPanel selection={route.event} onBack={closeFirst} online={online} embedded actions={actionsFor(route.event)} />
     </Drawer>
-  ) : route.call ? (
+  ) : route.call ? (isWeek && weekCurrent ? (
+    <ListNavProvider listId="calendar-week" current={`week:${weekCurrent}`} go={goWeek}>
+      <CallPanel call={openCallRow} zone={zone} loading={!callsRead.data} onClose={closeFirst} online={online} people={people} onChanged={() => callsRead.refetch?.()} />
+    </ListNavProvider>
+  ) : (
     <CallPanel call={openCallRow} zone={zone} loading={!callsRead.data} onClose={closeFirst} online={online} people={people} onChanged={() => callsRead.refetch?.()} />
-  ) : route.day ? (
+  )) : route.day ? (
     <DayPanel day={route.day} entries={dayItems} onClose={closeFirst} onCall={(id) => stack.openSide({ kind: "call", id }, { fresh: true })} currentCall={stack.side?.kind === "call" ? stack.side.id : null} />
   ) : route.undated ? (
     <UndatedPanel items={undated} onOpen={(id) => stack.openSide({ kind: "content", id })} onClose={closeFirst} />
@@ -996,7 +1007,9 @@ export function ContentCalendarPage() {
     <SidePanel key={`${side.kind}:${side.id}`} side={side} onClose={onClose} onChanged={() => { calendar.refetch({ quiet: true }); opsCal.refetch?.({ quiet: true }); }}
       eventActions={side.kind === "event" || side.kind === "expected" ? actionsFor(side) : null} />
   );
-  const second = stack.side ? sidePanel(stack.side, stack.closeSide) : null;
+  const second = stack.side ? (isWeek && weekCurrent ? (
+    <ListNavProvider listId="calendar-week" current={`week:${weekCurrent}`} go={goWeek}>{sidePanel(stack.side, stack.closeSide)}</ListNavProvider>
+  ) : sidePanel(stack.side, stack.closeSide)) : null;
   const third = stack.third ? sidePanel(stack.third, stack.closeThird) : null;
 
   const box = (

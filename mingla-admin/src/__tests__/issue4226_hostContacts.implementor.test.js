@@ -113,12 +113,12 @@ describe("#4226 Email: host contacts and Everyone", () => {
   it("Everyone is the whole list and is broken down by every group", () => {
     assert.deepEqual(audienceRequest({ type: "everyone" }), { mode: "everyone" });
     assert.deepEqual(EVERYONE_GROUPS.map((g) => g.key), [
-      "explorer", "host", "both", "incomplete", "ticket_buyer_no_app", "host_contact_no_app",
+      "explorer", "host", "both", "incomplete", "ticket_buyer_no_app", "host_contact_no_app", "lead_no_app",
     ]);
     const groups = groupBreakdown({ groups: { explorer: 80, host: 60, both: 6, incomplete: 30, ticket_buyer_no_app: 247 } });
     assert.deepEqual(groups.map((g) => `${g.label}: ${g.count}`), [
       "Explorers: 80", "Hosts: 60", "Host and Explorer: 6", "Didn't finish sign-up: 30",
-      "Ticket buyers, no app: 247", "Host contacts, no app: 0",
+      "Ticket buyers, no app: 247", "Host contacts, no app: 0", "Leads, no app: 0",
     ], "a missing group shows as 0, never disappears");
     assert.deepEqual(groupBreakdown(null), []);
     assert.equal(audienceSummary("everyone", {}, { will_receive: 690 }), "Everyone (690)");

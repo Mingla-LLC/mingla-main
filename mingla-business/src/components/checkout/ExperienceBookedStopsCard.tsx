@@ -20,7 +20,8 @@ import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Platform } from "react-native";
 import type { ResolvedTheme } from "@mingla/offering-rendering";
-import { buildMapsDeepLink } from "@mingla/offering-rendering/mapsDeepLink";
+import { mapsChoicesFor } from "@mingla/offering-rendering/VenueMapsActions";
+import { useOpenInMaps } from "../../hooks/useOpenInMaps";
 import {
   EXPERIENCE_HOST_SENDS_MEETING_POINT,
   stopLabelForIndex,
@@ -256,11 +257,14 @@ const StreetLines: React.FC<{
   lng: number | null;
   name: string;
 }> = ({ address, area, lat, lng, name }) => {
-  const link = buildMapsDeepLink({
+  // #4969 (item 9) — through the shared chooser and the app's openMapsTarget
+  // (iPhone asks Apple Maps or Google Maps; it always opened Apple Maps).
+  const openInMaps = useOpenInMaps();
+  const target = {
     geo: lat !== null && lng !== null ? { lat, lng } : null,
     label: address ?? name,
-    platform: Platform.OS,
-  });
+  };
+  const canOpen = mapsChoicesFor(target, Platform.OS).length > 0;
   return (
     <>
       {address !== null ? (
@@ -270,9 +274,9 @@ const StreetLines: React.FC<{
       ) : area !== null ? (
         <Text style={styles.body}>{area}</Text>
       ) : null}
-      {link !== null ? (
+      {canOpen ? (
         <Pressable
-          onPress={() => openExternalUrl(Platform.OS === "web" ? link.fallbackUrl : link.url)}
+          onPress={() => openInMaps(target)}
           accessibilityRole="link"
           accessibilityLabel={`${BOOKED_STOPS_COPY.openInMaps}: ${name}`}
           style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}

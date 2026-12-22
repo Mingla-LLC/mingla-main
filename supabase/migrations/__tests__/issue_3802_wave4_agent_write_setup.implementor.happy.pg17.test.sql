@@ -151,6 +151,13 @@ insert into t3802b_4847 values
   ('crm_review_confirm_unchanged'),
   -- [TEST-MOD-APPROVED #4943] the Admin CRM board paging (20290305304943/20290305314943) adds eight crm_ functions: the client readers crm_board_page and crm_board_stamp (crm_ctx-gated, signed-in callers only, like crm_board_list) and six service-role helpers.
   ('crm_4943_board_bump'),('crm_4943_board_changes_compact'),('crm_4943_board_rows'),('crm_4943_board_stamp_value'),('crm_4943_business_line_refresh'),('crm_4943_business_line_set'),('crm_board_page'),('crm_board_stamp');
+-- [TEST-MOD #4847] M60 retires the beta programme (crm_beta_leads_list, crm_beta_lead_to_host) and the booking's
+-- direct card maker (crm_demo_create_record), so the historical self-check no longer lists them; its two new city-list
+-- helpers (crm_region_choices, crm_region_city_choices) join the #4847 names vetted elsewhere.
+update t3802b_src set sql = replace(replace(sql, E'    ''public.crm_beta_leads_list()'',\n    ''public.crm_beta_lead_to_host(uuid)'',\n', ''),
+  '''public.crm_demo_create_record(uuid)'', ', '') where k = 'check';
+update t3802b_src set sql = regexp_replace(sql, E'  IF has_function_privilege\\(''anon'', ''public\\.admin_beta_leads_list\\(\\)''.*?does not check for a full admin'';\n  END IF;\n', '') where k = 'check';
+insert into t3802b_4847 values ('crm_region_choices'), ('crm_region_city_choices');
 update t3802b_src set sql = replace(sql, 'AND p.proname <> ''crm_team_pulse''',
   'AND p.proname <> ''crm_team_pulse'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t3802b_4847 x)') where k = 'check';
 -- [TEST-MOD #4847] P1 adds crm_record_move_stage(uuid,text,text,text,text,boolean) (a pipeline and the automation
@@ -389,7 +396,8 @@ begin
     perform pg_temp.t3802b_check('B-1', t || ': row security on, no policy, no trigger, nothing for a client role',
       (select c.relrowsecurity::text from pg_class c where c.oid = t::regclass)
         || '/' || (select count(*) from pg_policy where polrelid = t::regclass)
-        || '/' || (select count(*) from pg_trigger where tgrelid = t::regclass and not tgisinternal)
+        -- [TEST-MOD #4847] M60: the card-link recheck (card_link_ident) is the one trigger on the identifiers table.
+        || '/' || (select count(*) from pg_trigger where tgrelid = t::regclass and not tgisinternal and tgname <> 'card_link_ident')
         || '/' || (select count(*) from unnest(array['anon', 'authenticated']) r,
                      unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) p
                     where has_table_privilege(r, t, p)), 'true/0/0/0');
@@ -418,7 +426,7 @@ begin
   -- [TEST-MOD #4847] M25 to M44 add a net 100 more crm_ functions, M47 five (named in issue_3802_normal_form_followup N-1).
   perform pg_temp.t3802b_check('B-1', 'there are exactly 18 team_agent_ functions and 372 crm_ functions (#4571 W3 adds seven, W4 twenty, W6 twenty-six, W7 two, the board speed fix two; [TEST-MOD #4847] the outreach CRM 262 with M50; [TEST-MOD-APPROVED #4943] the CRM board paging eight)',
     (select count(*) filter (where p.proname like 'team\_agent\_%')::text || '/' || count(*) filter (where p.proname like 'crm\_%')
-       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/380');
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'), '18/377'); -- [TEST-MOD #4847] M60: - 5 retired (beta, demo create, lead moves), + 2 city-list helpers
   perform pg_temp.t3802b_check('B-1', 'no agent function takes a person from its caller',
     (select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname like 'team\_agent\_%'
@@ -694,20 +702,10 @@ begin
     public.crm_beta_icp(array['experience_tour']) ->> 'icp', 'experience_host');
   perform pg_temp.t3802b_check('B-3', 'find_records accepts it as a filter',
     pg_temp.t3802b_get(pg_temp.t3802b_gw('growth.claude', 'find_records', '{"pipeline": "hosts", "icp": ["experience_host"]}'), 'result', 'total'), '1');
-  -- The lead's email becomes an identifier of the host; a lead whose email a
-  -- host already holds, under another name, is linked to that host.
-  v := pg_temp.t3802b_person('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-b400-000000000001')::text$q$);
-  perform pg_temp.t3802b_check('B-3', 'a lead added to Hosts carries the ICP and its email as an identifier, in its normal form',
-    pg_temp.t3802b_get(v, 'status') || '/' || pg_temp.t3802b_get(v, 'record', 'icp') || '/' || pg_temp.t3802b_get(v, 'record', 'identifiers', '0', 'key'),
-    'created/experience_host/issue3802b-lead1@test.local');
-  v := pg_temp.t3802b_person('growth', $q$select public.crm_record_create('hosts', '{"name": "B3 Already Here", "identifiers": [{"kind": "email", "value": "issue3802b-lead2@test.local"}]}', 'b3-create-0003')::text$q$);
-  v := pg_temp.t3802b_person('growth', $q$select public.crm_beta_lead_to_host('38020000-0000-4000-b400-000000000002')::text$q$);
-  perform pg_temp.t3802b_check('B-3', 'a lead whose email a host already holds is linked to that host, never a second host',
-    pg_temp.t3802b_get(v, 'status') || '/' || pg_temp.t3802b_get(v, 'record', 'name')
-      || '/' || (select count(*) from public.crm_records where name = 'Issue3802b Other Name')
-      || '/' || (select a.body like 'Linked to a beta lead. Same email as this beta lead. %' from public.crm_activity a
-                  join public.crm_records c on c.id = a.record_id where c.name = 'B3 Already Here' and a.kind = 'note'),
-    'linked/B3 Already Here/0/true');
+  -- [TEST-MOD #4847] M60 retires the beta programme: a beta lead is no longer added to Hosts (a response is graded
+  -- into its card from Flows > Responses), and both beta functions are gone.
+  perform pg_temp.t3802b_check('B-3', 'the beta lead to host move is retired',
+    ((to_regprocedure('public.crm_beta_lead_to_host(uuid)') is null) and (to_regprocedure('public.crm_beta_leads_list()') is null))::text, 'true');
 end;
 $b3$;
 

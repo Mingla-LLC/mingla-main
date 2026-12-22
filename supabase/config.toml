@@ -173,13 +173,6 @@ verify_jwt = true
 [functions.check-launch-city]
 verify_jwt = false
 
-# ORCH-1045 — public "Get Beta Access" lead-submit. The organiser marketing site
-# is unauthenticated; anon callers POST a lead. The fn re-validates all input,
-# soft-throttles by salted IP hash, and writes via the service role (anon has no
-# table policy — deny-by-default). No JWT required. Per SPEC_ORCH-1045 §3.3.3.
-[functions.beta-access-lead-submit]
-verify_jwt = false
-
 # ORCH-1319 — the ORCH-1216 explorer "Get the app" lead-submit edge function was
 # DECOMMISSIONED (the app is now LIVE on both public stores; the marketing CTA
 # links straight to the store / desktop QR, so there is no lead form to POST).

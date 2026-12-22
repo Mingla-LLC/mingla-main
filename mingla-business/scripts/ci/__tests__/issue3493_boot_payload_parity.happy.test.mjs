@@ -273,7 +273,10 @@ describe("#4596/#3493 named one-time entries, as the movement gate reads them", 
     // 2026-12-17: one-time 5,000 B allowance for PR #4944 (#4928 checkout recovery) added (Seth).
     // [TEST-MOD-APPROVED #4764] 2026-12-17: one-time 5,000 B allowance for PR #4947 (raw hard-ceiling correction) added (Seth).
     // 2026-12-18: one-time 3,000 B allowance for PR #4952 (#4928 checkout recovery polish) added (Seth).
-    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 16); // #4596, #4490, #3493, #4677, #3281 (#4738), #4736 (#4772, bridges #4775 and #4777), #3281 (#4784), #4764 (#4868), #4921 (#4930), #4931 (#4938), #4934 (#4940), #4928 (#4944), #4764 (#4947), then #4928 (#4952)
+    // 2026-12-21: one-time 12,000 B allowance for PR #4979 (#4969 chat GIFs and files, share, ended events, Maps choice) added (Seth).
+    // [TEST-MOD-APPROVED #4969] 2026-12-21: one-time 12,000 B allowance for PR #4983 (hard-ceiling raise) added (Seth).
+    // [TEST-MOD-APPROVED #4969] 2026-12-21: one-time 12,000 B allowance for PR #4985 (size-gate test fix) added (Seth).
+    assert.equal(ONE_TIME_PR_ALLOWANCE.length, 19); // #4596, #4490, #3493, #4677, #3281 (#4738), #4736 (#4772, bridges #4775 and #4777), #3281 (#4784), #4764 (#4868), #4921 (#4930), #4931 (#4938), #4934 (#4940), #4928 (#4944), #4764 (#4947), #4928 (#4952), #4969 (#4979), #4969 (#4983), then #4969 (#4985)
     const [only] = ONE_TIME_PR_ALLOWANCE;
     assert.deepEqual(
       { issue: only.issue, pr: only.pr, headRef: only.headRef, common: only.common, expiresAfter: only.expiresAfter, approvedBy: only.approvedBy },

@@ -35,6 +35,7 @@ import VenueExperiencesSection from '../expandedCard/VenueExperiencesSection';
 import { pinnedPrimaryStyles } from '../expandedCard/pinnedPrimary';
 import { PINNED_BAR, PINNED_PRIMARY } from '../expandedCard/spineTokens';
 import { openPlaceDirections } from '../expandedCard/placeDirections';
+import { useOpenInMaps } from '../../hooks/useOpenInMaps';
 import { whenChips, type WhenKey } from '../expandedCard/placeSheetModel';
 import { formatClockMinute } from '../deckCard/useDeckFactLabels';
 import { Icon } from '../ui/Icon';
@@ -196,8 +197,11 @@ export function VenueExplorerBar({
     [handoff, onLeave],
   );
 
+  // #4969 — iPhone asks Apple Maps or Google Maps (the shared chooser).
+  const openInMaps = useOpenInMaps();
   const directions = useCallback((): void => {
     openPlaceDirections(
+      openInMaps,
       {
         lat: hasCoords(venue.lat, venue.lng) ? venue.lat : null,
         lng: hasCoords(venue.lat, venue.lng) ? venue.lng : null,
@@ -209,7 +213,7 @@ export function VenueExplorerBar({
           toastManager.show(t('cards:expanded.directions_unavailable', { defaultValue: "Couldn't open directions" }), 'error'),
       },
     );
-  }, [card.googlePlaceId, t, venue.address, venue.lat, venue.lng, venue.name]);
+  }, [card.googlePlaceId, openInMaps, t, venue.address, venue.lat, venue.lng, venue.name]);
 
   const reserveLabel = context.bookingKind === 'stay' ? context.reserveAction : t('cards:sheet.reserve');
 

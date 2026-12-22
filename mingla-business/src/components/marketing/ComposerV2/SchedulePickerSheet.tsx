@@ -16,6 +16,8 @@ export interface SchedulePickerSheetProps {
   visible: boolean;
   initialIso: string;
   onClose: () => void;
+  /** #4969: fires once the sheet has really gone (the review sheet may then open). */
+  onDismissed?: () => void;
   onContinue: (iso: string) => void;
 }
 
@@ -41,6 +43,7 @@ export const SchedulePickerSheet: React.FC<SchedulePickerSheetProps> = ({
   visible,
   initialIso,
   onClose,
+  onDismissed,
   onContinue,
 }) => {
   const [value, setValue] = useState<Date>(() => parseOrDefault(initialIso));
@@ -52,7 +55,7 @@ export const SchedulePickerSheet: React.FC<SchedulePickerSheetProps> = ({
   const local = toLocalIso(value);
 
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint="half">
+    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} snapPoint="half">
       <View style={styles.host}>
         <View style={styles.headerRow}>
           <Pressable

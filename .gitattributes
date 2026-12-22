@@ -1,2 +1,5 @@
 # Auto-normalize line endings: LF in repo, native on checkout
 * text=auto
+
+# Vendored, minified pdf.js (SHA-pinned): not text for diffs or content searches.
+mingla-business/public/static/pdfjs/** -diff

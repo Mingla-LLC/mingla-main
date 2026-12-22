@@ -582,7 +582,7 @@ describe("#3802 TA-8: the phone menu and sign out", () => {
 });
 
 describe("#3802 TA-9: nothing inside the shell adds a second frame", () => {
-  const LATER = ["AgentPage",  "BetaLeadsPage", "RoleHomePage", "TeamDashboardPage"];
+  const LATER = ["AgentPage", /* [TEST-MOD #4847] M60: BetaLeadsPage retired */ "RoleHomePage", "TeamDashboardPage"];
   const DETAIL = ["OfferingDetailView", "VenueDetailView"];
 
   it("the pages moving later, and the detail views, draw no <main>, no full-screen box and no width token of their own", () => {

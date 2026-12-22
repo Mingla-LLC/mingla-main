@@ -132,20 +132,28 @@ const read = (path: string): string =>
 Deno.test("D-07 send-otp: the Termii try sits after the channel is resolved and before the unchanged Verify call", () => {
   const src = read("send-otp/index.ts");
   const resolved = src.indexOf("const channel: AllowedChannel = requested === 'default'");
-  const termii = src.indexOf("await trySendNgSmsOwnCode(channel, user.id, phone,");
+  // #4569 send caps: index.ts binds both providers into deliverOtpCode, which
+  // tries Termii first and calls Verify only on a fall-through.
+  const termii = src.indexOf("tryNgOwnCode: () => trySendNgSmsOwnCode(channel, user.id, phone,");
   const verify = src.indexOf("https://verify.twilio.com/v2/Services/${serviceSid}/Verifications");
   assert(resolved > 0 && termii > resolved && verify > termii, `${resolved} ${termii} ${verify}`);
-  const between = src.slice(termii, verify);
-  assert(between.includes("JSON.stringify({ success: true, status: 'pending', channel })"));
-  assert(between.includes("JSON.stringify({ error: RATE_LIMITED_TEXT, code: 'rate_limited' })"));
+  const deliver = read("send-otp/deliverOtp.ts");
+  const tryAt = deliver.indexOf("ngOutcome = await deps.tryNgOwnCode()");
+  const verifyAt = deliver.indexOf("twilioResponse = await deps.sendTwilioVerify()");
+  assert(tryAt > 0 && verifyAt > tryAt, `${tryAt} ${verifyAt}`);
+  const between = deliver.slice(tryAt, verifyAt);
+  assert(between.includes("body: { success: true, status: 'pending', channel }"));
+  assert(between.includes("body: { error: RATE_LIMITED_TEXT, code: 'rate_limited' }"));
   assert(between.includes("status: 429"));
-  assert(between.includes(".from('otp_termii_sms_settings')"));
-  assert(between.includes("reportTermiiOtpFailure"));
+  const binding = src.slice(termii, verify);
+  assert(binding.includes(".from('otp_termii_sms_settings')"));
+  assert(binding.includes("reportTermiiOtpFailure"));
   assert(src.includes("new URLSearchParams({ To: phone, Channel: channel })"), "Verify body unchanged");
   // The reviewer bypass still answers before anything is sent.
-  assert(src.indexOf("REVIEWER_TEST_PHONE = '+12015550199'") < termii);
+  const reviewer = src.indexOf("if (phone === REVIEWER_TEST_PHONE)");
+  assert(reviewer > 0 && reviewer < termii);
   // The report carries no number, code or user id.
-  const reporter = src.slice(src.indexOf("function reportTermiiOtpFailure"), src.indexOf("async function readProviderBody"));
+  const reporter = src.slice(src.indexOf("function reportTermiiOtpFailure"), src.indexOf("function reportSendSpike"));
   assertFalse(/phone|user\.id|code\b/.test(reporter.replace(/termii own code/g, "")), reporter);
 });
 

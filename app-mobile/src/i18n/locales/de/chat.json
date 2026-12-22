@@ -208,6 +208,7 @@
   "peopleInChat_other": "{{count}} Personen im Chat",
   "attachCamera": "Kamera",
   "attachLibrary": "Fotos und Videos",
+  "attachLibraryTile": "Fotos",
   "attachFile": "Datei",
   "attachSend": "{{count}} senden",
   "a11yRemoveAttachment": "Entfernen",

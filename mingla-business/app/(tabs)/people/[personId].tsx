@@ -159,6 +159,7 @@ function MaintenanceDetailExperience({
   const openMerge = (): void => {
     setCandidateSearch("");
     setSelectedPersonId(null);
+    // sheet-handoff-ok: runs only while the merge flow is closed, so the review flag is already false and no window is up
     setMergeReviewOpen(false);
     setMergeOpen(true);
     capturePeople("brand_person_merge_started", { surface: "detail" });

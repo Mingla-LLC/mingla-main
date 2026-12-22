@@ -144,6 +144,7 @@ DECLARE
   v_msg uuid;
   v_refused text[] := ARRAY[]::text[];
   v_accepted text[] := ARRAY[]::text[];
+  v_file_sibling_ok boolean;
 BEGIN
   -- The canonical shape is accepted, with the media facts.
   INSERT INTO public.messages(conversation_id, sender_id, content, message_type, file_url, thumb_path,
@@ -187,12 +188,33 @@ BEGIN
     v_accepted := v_accepted || 'file_is_thumb'::text;
   EXCEPTION WHEN check_violation THEN v_refused := v_refused || 'file_is_thumb'::text;
   END;
-  -- A file message cannot carry a thumbnail.
+  -- [TEST-MOD-APPROVED #4969] A file message could not carry a thumbnail. #4969 lets a
+  -- file (a PDF) carry its own first-page preview, so its EXACT sibling thumbnail is now
+  -- accepted (inserted and counted separately); every other thumbnail shape on a file
+  -- is still refused (another file's thumb, another chat's thumb, a once/ thumb).
   BEGIN
     INSERT INTO public.messages(conversation_id, sender_id, content, message_type, file_url, thumb_path)
       VALUES (v_dm, v_ana, '', 'file', v_dm || '/' || v_obj || '.pdf', v_dm || '/' || v_obj || '_thumb.jpg');
-    v_accepted := v_accepted || 'file_type'::text;
-  EXCEPTION WHEN check_violation THEN v_refused := v_refused || 'file_type'::text;
+    v_file_sibling_ok := true;
+  EXCEPTION WHEN check_violation THEN v_file_sibling_ok := false;
+  END;
+  BEGIN
+    INSERT INTO public.messages(conversation_id, sender_id, content, message_type, file_url, thumb_path)
+      VALUES (v_dm, v_ana, '', 'file', v_dm || '/' || v_obj || '.pdf', v_thumb);
+    v_accepted := v_accepted || 'file_not_sibling'::text;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused || 'file_not_sibling'::text;
+  END;
+  BEGIN
+    INSERT INTO public.messages(conversation_id, sender_id, content, message_type, file_url, thumb_path)
+      VALUES (v_dm, v_ana, '', 'file', v_dm || '/' || v_obj || '.pdf', v_other || '/' || v_obj || '_thumb.jpg');
+    v_accepted := v_accepted || 'file_other_conversation'::text;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused || 'file_other_conversation'::text;
+  END;
+  BEGIN
+    INSERT INTO public.messages(conversation_id, sender_id, content, message_type, file_url, thumb_path)
+      VALUES (v_dm, v_ana, '', 'file', v_dm || '/' || v_obj || '.pdf', v_dm || '/once/' || v_obj || '_thumb.jpg');
+    v_accepted := v_accepted || 'file_once_thumb'::text;
+  EXCEPTION WHEN check_violation THEN v_refused := v_refused || 'file_once_thumb'::text;
   END;
   -- Repointing an existing message's thumbnail elsewhere.
   BEGIN
@@ -217,8 +239,11 @@ BEGIN
   IF cardinality(v_accepted) > 0 THEN
     RAISE EXCEPTION 'G-01: refused shapes were accepted: %', v_accepted;
   END IF;
-  IF cardinality(v_refused) <> 9 THEN
-    RAISE EXCEPTION 'G-01: expected 9 refusals, got %', v_refused;
+  IF v_file_sibling_ok IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'G-01: a file must be allowed its exact sibling thumbnail (#4969)';
+  END IF;
+  IF cardinality(v_refused) <> 11 THEN
+    RAISE EXCEPTION 'G-01: expected 11 refusals, got %', v_refused;
   END IF;
 END $g01_messages$;
 RESET ROLE;

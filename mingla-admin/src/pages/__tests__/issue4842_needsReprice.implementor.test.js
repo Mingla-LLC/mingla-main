@@ -19,7 +19,7 @@ test("a matching rate stays Active, and a turned-off rate stays Off", () => {
 });
 
 test("the Rates table shows the status from packageStatus", () => {
-  const page = fs.readFileSync(path.resolve(import.meta.dirname, "../ProgramCreatorsPage.jsx"), "utf8");
+  const page = fs.readFileSync(path.resolve(import.meta.dirname, "../../components/programs/CreatorProgramSection.jsx") /* [TEST-MOD #4847] M60 */, "utf8");
   assert.match(page, /<Badge variant=\{packageStatus\(p\)\.variant\}>\{packageStatus\(p\)\.label\}<\/Badge>/);
   assert.doesNotMatch(page, /p\.active \? "Active" : "Off"/);
 });

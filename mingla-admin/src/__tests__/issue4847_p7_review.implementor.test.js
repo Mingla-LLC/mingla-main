@@ -56,7 +56,8 @@ describe("#4847 P7 Work › Review", () => {
     const s = read("components/work/CardReview.jsx");
     const page = read("pages/WorkReviewPage.jsx");
     assert.match(page, /onClick=\{\(\) => openCard\(r\)\}/);
-    assert.match(page, /ws\.open\(\{ kind: r\.pipeline === "creators" \? "creator" : "host", id: r\.record_id \}\)/);
+    // [TEST-MOD #4847] M60: a row opens its card bound to the Work › Review list (lib/listNav.js).
+    assert.match(page, /openListRow\(REVIEW_LIST, \{ kind: kindOf\(r\.pipeline\), id: r\.record_id \}, ws\.open\)/);
     assert.match(page, /addEventListener\("crm:review-changed"/);
     assert.match(read("components/crm/RecordPanel.jsx"), /<CardReview key=\{`review:\$\{record\.id\}:\$\{pipeline\}`\} recordId=\{record\.id\} pipeline=\{pipeline\} embedded/);
     assert.match(s, /if \(!inQueue && !waiting\) return null;/,
@@ -77,7 +78,8 @@ describe("#4847 P7 Work › Review", () => {
   it("R-4 every write goes through crmService", () => {
     const svc = read("services/crmService.js");
     for (const fn of ["crm_review_queue", "crm_review_card", "crm_review_confirm", "crm_review_confirm_bulk", "crm_review_undo", "crm_review_undo_batch",
-      "crm_4847_move_demo_cards", "crm_4847_match_leads", "crm_4847_lead_link", "crm_4847_move_runs", "crm_4847_move_undo"]) {
+      // [TEST-MOD #4847] M60: the leads move and the by-hand lead link are retired; the link-only catch-up replaces them.
+      "crm_4847_move_demo_cards", "card_links_catch_up", "crm_4847_move_runs", "crm_4847_move_undo"]) {
       assert.ok(svc.includes(`supabase.rpc("${fn}"`), fn);
     }
     assert.ok(!/supabase\.rpc\(/.test(read("pages/WorkReviewPage.jsx")), "the page never calls the server itself");

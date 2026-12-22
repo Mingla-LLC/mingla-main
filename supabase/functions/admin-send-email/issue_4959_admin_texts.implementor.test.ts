@@ -339,6 +339,10 @@ Deno.test("#4959 T-R4 adapter outcomes branch on status, never on ok; retries st
 });
 
 // ─── T-R5 ────────────────────────────────────────────────────────────────────
+// The fake claim below reads the clock the test gave its deps, never the wall clock: a test that
+// read Date.now() passed by day and failed once real time passed the held rows' next_attempt_at.
+const testClocks = new WeakMap<object, () => Date>();
+
 function ctxFor(db: ReturnType<typeof fakeDb>, over: Partial<TextDeps> = {}, admin = true) {
   const backgrounds: Promise<unknown>[] = [];
   const deps: TextDeps = {
@@ -359,6 +363,7 @@ function ctxFor(db: ReturnType<typeof fakeDb>, over: Partial<TextDeps> = {}, adm
     fx: FX,
     ...over,
   };
+  testClocks.set(db, deps.now ?? (() => LAGOS_10));
   return { ctx: { supabase: db, userClient: {}, user: { id: "49590000-0000-4000-a000-0000000000c1", email: "ada@x.org" }, deps }, backgrounds };
 }
 
@@ -507,7 +512,9 @@ function drainDb(deliveries: Row[], campaign: Row = {}) {
       admin_people_directory: () => db.tables.admin_text_recipient_deliveries.map((r) => ({ person_key: r.person_key, marketing_consent: (r as Row).consent_now ?? "yes" })),
       // The real claim's rules (migration 20290307004959): due rows that are pending/retrying under 3 tries, or held.
       claim_admin_text_delivery_batch: () => {
-        const now = Date.now();
+        const clock = testClocks.get(db);
+        if (!clock) throw new Error("drainDb claim ran without a test clock: build the deps with ctxFor(db, ...)");
+        const now = clock().getTime();
         const rows = db.tables.admin_text_recipient_deliveries.filter((r) =>
           Date.parse(String(r.next_attempt_at)) <= now &&
           (r.status === "held" || (["pending", "retrying"].includes(String(r.status)) && Number(r.attempts) < 3))

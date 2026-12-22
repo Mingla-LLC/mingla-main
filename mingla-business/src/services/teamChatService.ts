@@ -10,6 +10,7 @@
  * in the private bucket team-files) and the app uploads there itself; a read
  * is a short signed link made after team_attachment_sign says yes.
  */
+import type { GifRef } from "@mingla/offering-rendering/gif/gifRef";
 import { Linking, Platform } from "react-native";
 
 import { supabase } from "./supabase";
@@ -86,6 +87,8 @@ export interface TeamMessage {
   mine: boolean;
   reactions: TeamReaction[];
   attachments: TeamAttachment[];
+  /** #4969: a GIF's GIPHY reference (the body then reads "GIF"). */
+  gif?: unknown;
 }
 
 export interface TeamMember {
@@ -191,6 +194,17 @@ export async function postTeamMessage(input: {
     p_everyone: input.everyone,
     p_request_key: input.requestKey,
   }, "Couldn't send. Try again.");
+  return data.message;
+}
+
+/** #4969: a GIF from the shared picker, posted by GIPHY reference (I-4969-GIF-BY-REFERENCE). */
+export async function postTeamGif(input: { threadId: string; gif: GifRef; replyToId: string | null; requestKey: string }): Promise<TeamMessage> {
+  const data = await rpc<{ message: TeamMessage }>("team_post_gif", {
+    p_thread_id: input.threadId,
+    p_gif: input.gif,
+    p_reply_to_id: input.replyToId,
+    p_request_key: input.requestKey,
+  }, "Couldn't send that GIF. Try again.");
   return data.message;
 }
 

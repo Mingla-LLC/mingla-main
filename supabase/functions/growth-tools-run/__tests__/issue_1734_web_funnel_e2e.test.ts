@@ -67,6 +67,8 @@ Deno.test("T-W1 — anonymous run → gate → email → token → report, statu
       run_id: runId,
       email: "lead@example.com",
       origin: "https://usemingla.com",
+      // #4847 M60: the unlock carries "About your business" (checked by tool_about_save on the server).
+      about: { icp: "restaurant_bar", answers: {}, country: "NG", region_id: null },
     });
     assertEquals(gate.status, 200);
     assertEquals(gate.body.ok, true);
@@ -100,7 +102,13 @@ Deno.test("T-W1 — anonymous run → gate → email → token → report, statu
       "emailed",
     ]);
 
-    // 4. Report by token (the web branch — untouched).
+    // 4. Report by token (the web branch). #4847 M60: the stubbed tool_about_save stores nothing, so the row has no
+    // About yet and the full report is refused; once About is stored (as tool_about_save does) it opens.
+    const early = await post(reportHandler, { run_id: runId, token });
+    assertEquals(early.status, 409);
+    assertEquals(early.body.error, "about_required");
+    assertEquals(early.body.report, undefined, "no report without About");
+    row.about = { icp: "restaurant_bar", answers: {}, country: "NG", region_id: null };
     const report = await post(reportHandler, { run_id: runId, token });
     assertEquals(report.status, 200);
     assertEquals(report.body.report.meta.schema_version, 1);

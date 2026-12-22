@@ -338,10 +338,8 @@ begin
   values ('m294847:new', 'host', 'events', 'Ngozi Booker P29', 'ngozi@p29.test', 'Harmattan Supper P29', '+2340002949001', 'instagram',
           'https://instagram.com/p29', now() + interval '3 days', 'booked', 'host-demo', 'Africa/Lagos')
   returning id into v_b;
-  v := pg_temp.person('tao', format('select public.crm_demo_create_record(%L::uuid)::text', v_b));
-  perform pg_temp.chk('DEMO', 'a booked demo makes a card named after the booker, the venue its business',
-    concat_ws('|', (v::jsonb)->>'status', (v::jsonb)->'record'->>'name', (v::jsonb)->'record'->>'business', (v::jsonb)->'record'->>'person_known'),
-    'created|Ngozi Booker P29|Harmattan Supper P29|true');
+  -- [TEST-MOD #4847] M60 (C-2): crm_demo_create_record is retired; a booking's card is made graded from its response panel.
+  perform pg_temp.chk('DEMO', 'the booking card maker is retired', coalesce(to_regprocedure('public.crm_demo_create_record(uuid)')::text, 'gone'), 'gone');
   insert into public.book_call_leads (booking_key, audience, icp, name, email, venue, phone_e164, social_platform, social_url, call_at, status, scheduler_key, booker_time_zone)
   values ('m294847:link', 'host', 'events', 'Ifeoma Linker P29', 'ifeoma@p29.test', 'Lantern Rooftop P29', '+2340002949002', 'instagram',
           'https://instagram.com/p29', now() + interval '4 days', 'booked', 'host-demo', 'Africa/Lagos')

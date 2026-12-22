@@ -21,7 +21,7 @@ BEGIN
   RAISE NOTICE 'PASS: %', p_msg;
 END $$;
 
--- The old body (20290308014962 before #4972's speed work): one issue_4273_send_verdict per row.
+-- The old body (20290315014962 before #4972's speed work): one issue_4273_send_verdict per row.
 CREATE FUNCTION pg_temp.issue_4972_old_decided_people(p_actor_id uuid, p_brand_id uuid, p_sources jsonb, p_channel text)
  RETURNS TABLE(person_key text, subject text, brand_person_id uuid, user_id uuid, ring text, buyer_key text, contact_method_id uuid, normalized_contact text, allowed boolean, reason text, consent_reason text)
  LANGUAGE sql

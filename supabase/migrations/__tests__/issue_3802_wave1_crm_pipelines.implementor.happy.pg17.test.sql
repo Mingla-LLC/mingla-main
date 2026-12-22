@@ -154,10 +154,17 @@ insert into t4847_crm_fns values
   ('crm_booking_move_undo'),('crm_engine_book_move'),('crm_round_email_after_call'),('crm_round_email_finish'),
   ('crm_round_email_flow_ok'),('crm_round_email_history'),('crm_round_email_live'),('crm_round_email_live_step'),
   ('crm_round_email_note'),('crm_round_email_on_call'),('crm_round_email_stop'),('crm_round_email_window'),
-  ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name');
+  ('crm_round_email_words'),('crm_round_emails_claim'),('crm_4847_card_tokens'),('crm_4847_greeting_name'),
+  ('crm_region_choices'),('crm_region_city_choices') /* [TEST-MOD #4847] M60: the one city list */;
 update t3802w_selfcheck set sql = replace(sql, 'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%''',
   'WHERE n.nspname = ''public'' AND p.proname LIKE ''crm\_%'' AND p.proname NOT IN (SELECT x.name FROM pg_temp.t4847_crm_fns x)');
 update t3802w_selfcheck set sql = replace(sql, 'IF v_n <> 1 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p', 'IF v_n <> 2 OR (SELECT p.pronargs FROM pg_catalog.pg_proc p');
+-- [TEST-MOD #4847] M60 retires the beta programme (crm_beta_leads_list, crm_beta_lead_to_host, admin_beta_leads_list)
+-- and the booking's direct card maker (crm_demo_create_record): the historical self-check no longer lists or checks
+-- them. Every other check in it is unchanged.
+update t3802w_selfcheck set sql = replace(replace(sql, E'    ''public.crm_beta_leads_list()'',\n    ''public.crm_beta_lead_to_host(uuid)'',\n', ''),
+  '''public.crm_demo_create_record(uuid)'', ', '');
+update t3802w_selfcheck set sql = regexp_replace(sql, E'  IF has_function_privilege\\(''anon'', ''public\\.admin_beta_leads_list\\(\\)''.*?does not check for a full admin'';\n  END IF;\n', '');
 update t3802w_selfcheck set sql = replace(sql, E'AND NOT t.tgisinternal) THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''',
   E'AND NOT t.tgisinternal AND t.tgname <> ''crm_4847_target_icp_valid'') THEN\n    RAISE EXCEPTION ''issue 3802 pr3 self-check: a trigger exists on a closed CRM evidence table''');
 
@@ -543,7 +550,7 @@ begin
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'sources') with ordinality x(s, o))
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'reply_classes') with ordinality x(s, o))
       || '|' || (select string_agg(s->>'id', ',' order by o) from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'agreements') with ordinality x(s, o)),
-    'email,whatsapp,instagram_dm,tiktok_dm,phone,in_person|place_pool,instagram,tiktok,referral,event,inbound,winback,booking,ad,free_tool,unfinished_form,outreach,host_app,scheduler,website,call,agent,qr,flow|interested,question,not_now,wrong_contact|none,sent,signed');  -- [TEST-MOD #4847] the spec'd value; Flows M51 adds the website, call, agent, qr and flow sources (gap 15)
+    'email,whatsapp,instagram_dm,tiktok_dm,phone,in_person|place_pool,instagram,tiktok,referral,event,inbound,winback,booking,ad,free_tool,unfinished_form,outreach,host_app,scheduler,website,call,agent,qr,flow,creator_program|interested,question,not_now,wrong_contact|none,sent,signed');  -- [TEST-MOD #4847] the spec'd value; Flows M51 adds the website, call, agent, qr and flow sources (gap 15); M60 the creator_program source
   perform pg_temp.t3802w_check('W1-1', 'config: regions list live cities first',
     (select string_agg((s->>'name') || '=' || (s->>'is_live'), ',' order by o)
        from jsonb_array_elements(pg_temp.t3802w_jb(r) -> 'regions') with ordinality x(s, o)
@@ -1626,13 +1633,13 @@ declare
     'crm_record_log(uuid,jsonb,text)', 'crm_record_move_stage(uuid,text,text,text)', 'crm_record_restore(uuid)',
     'crm_record_set_owners(uuid,text[])', 'crm_record_undo_stage_move(uuid)', 'crm_record_update(uuid,jsonb)',
     'crm_records_bulk_create(text,jsonb,text)', 'crm_records_list(text)',
-    'crm_beta_lead_to_host(uuid)', 'crm_beta_leads_list()', 'crm_home_summary(date)',
+    /* [TEST-MOD #4847] M60: crm_beta_lead_to_host and crm_beta_leads_list retired */ 'crm_home_summary(date)',
     'crm_target_set(uuid,text,integer)', 'crm_team_summary(date)', 'crm_contact_check(text,jsonb)',
     -- #4571 W3: people on a record, its Work, My calls today, follower counts.
     'crm_record_set_people(uuid,text[],text[],timestamp with time zone)', 'crm_record_work(uuid)', 'crm_calls_queue(date)',
     'crm_identifier_set_followers(uuid,integer)',
     -- #4571 W4: Needs linking and a person's link decisions.
-    'crm_demo_suggestions(uuid)', 'crm_demo_link(uuid,uuid,text)', 'crm_demo_create_record(uuid)', 'crm_demo_not_a_host(uuid)',
+    'crm_demo_suggestions(uuid)', 'crm_demo_link(uuid,uuid,text)', /* [TEST-MOD #4847] M60: crm_demo_create_record retired */ 'crm_demo_not_a_host(uuid)',
     'crm_demo_unlink(uuid)', 'crm_demo_inbox()', 'crm_demo_inbox_count()',
     -- #4571 W6: archive and merge, the email log, the weekly numbers, the cadence.
     'crm_records_archived_list(text)', 'crm_record_archive(uuid,text)', 'crm_record_unarchive(uuid)', 'crm_record_merge(uuid,uuid,text)', 'crm_record_unmerge(uuid)', 'crm_record_merges_json(uuid)', 'crm_duplicate_pairs(text)', 'crm_email_log_ingest(text,jsonb)', 'crm_outreach_numbers(date,date)', 'crm_cadence_state(uuid)', 'crm_cadence_sweep_status(uuid)', 'crm_cadence_sweep_preview()', 'crm_cadence_sweep_configure(text,uuid,text[],date)'];
@@ -1679,7 +1686,9 @@ begin
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and (p.proname like 'crm\_%' or p.proname = 'admin_team_directory')),
     -- [TEST-MOD #4847] + the outreach CRM's 156 crm_ functions (named in issue_3802_normal_form_followup N-1).
+    -- [TEST-MOD #4847] M60 retires crm_4847_lead_link and crm_4847_match_leads and adds the one city list.
     (select string_agg(x, ' ' order by x) from unnest(c_client || c_internal || c_later_readers || array[
+      'crm_region_choices()', 'crm_region_city_choices()',
       'crm_4847_a_lead_raise(uuid,text)',
       'crm_4847_a_lead_sweep()',
       'crm_4847_ad_subject(uuid)',
@@ -1713,9 +1722,7 @@ begin
       'crm_4847_icp_valid()',
       'crm_4847_icps_json(text)',
       'crm_4847_lead_idents(uuid)',
-      'crm_4847_lead_link(uuid,uuid,text)',
       'crm_4847_main_icp_regrade()',
-      'crm_4847_match_leads(boolean)',
       'crm_4847_move_admin()',
       'crm_4847_move_demo_cards(boolean)',
       'crm_4847_move_runs()',
@@ -2021,7 +2028,10 @@ begin
           and tgname <> 'host_library_record_gone'
           -- [TEST-MOD-APPROVED #4943] the stored business line (crm_zz_4943_business_line) and the board change
           -- stamp's insert-only log (crm_4943_board_rev_*) on crm_records and crm_record_owners.
-          and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'), '0');
+          and tgname not like 'crm\_4943\_board\_rev\_%' and tgname <> 'crm_zz_4943_business_line'
+          -- [TEST-MOD #4847] M60: the card-link rechecks (card_link_card on crm_records, card_link_demo on crm_record_demos)
+          -- and the graded-card check on crm_records (card_made_graded_check).
+          and tgname not like 'card\_link\_%' and tgname <> 'card_made_graded_check'), '0');
   end loop;
 
   -- Who writes each table, by name, in every schema.
@@ -2043,8 +2053,12 @@ begin
       -- [TEST-MOD #4847] M41/M43 the next action engine moves a card when a booking moves it (crm_engine_move) and a
       -- person can undo that (crm_booking_move_undo); M42 the call schedule sets a card's due day (crm_call_schedule_plan).
       -- [TEST-MOD-APPROVED #4943] crm_4943_business_line_refresh rewrites crm_records.business_line after a brand or place rename.
-      ('crm_records',       'public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_match_leads,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_4943_business_line_refresh,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_cadence_sweep,public.crm_call_schedule_plan,public.crm_call_undo,public.crm_engine_move,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.flows_card_for_response,public.forms_move_stage,public.forms_session_make_card,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due,public.tool_report_card'),
-      ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge,public.flows_card_for_response,public.flows_step'),  -- #4571 W3
+      -- [TEST-MOD #4847] M60: a graded card is made by card_make_graded alone and linked by card_link_write (History);
+      -- flows_response_make_card / flows_response_link_card note on the card; the retired lead moves
+      -- (crm_beta_lead_to_host, crm_4847_match_leads, crm_4847_lead_link) and the direct makers' writes are gone.
+      -- [TEST-MOD-APPROVED #4959] 20290312004959: the list upload makes a card for a new address through admin_list_route_to_crm (via crm_record_create_core, one card per person).
+      ('crm_records',       'public.admin_list_route_to_crm,public.card_make_graded,public.crm_4571_system_move,public.crm_4847_apply_call_outcome,public.crm_4847_move_undo,public.crm_4847_person_cards_convert,public.crm_4847_record_icp_set_core,public.crm_4847_record_update_fields,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_4943_business_line_refresh,public.crm_apply_brand_link,public.crm_booking_move_undo,public.crm_cadence_sweep,public.crm_call_schedule_plan,public.crm_call_undo,public.crm_engine_move,public.crm_icp_retire,public.crm_identifier_set_followers,public.crm_links_apply_main,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_delete,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_owners_set,public.crm_record_park,public.crm_record_pipeline_add,public.crm_record_restore,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_winback,public.flows_card_for_response,public.forms_move_stage,public.grading_answers_save,public.ops_brand_autolink_one,public.outreach_reset_stale_due'),
+      ('crm_record_owners', 'public.crm_4847_a_lead_raise,public.crm_4847_owner_promote,public.crm_record_create_core,public.crm_record_merge,public.crm_record_owners_set,public.crm_record_pipeline_add,public.crm_record_set_owners,public.crm_record_set_people,public.crm_record_unmerge,public.flows_step'),  -- #4571 W3
       ('crm_record_watchers', 'public.crm_record_merge,public.crm_record_set_people,public.crm_record_unmerge'),  -- #4571 W3
       ('crm_record_demos', 'public.crm_4571_demo_link_core,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_record_merge,public.crm_record_unmerge,public.flows_booking_link,public.flows_staff_book_link'),  -- #4571 W4
       -- #4571 W2: crm_record_log marks a wrong number bad.
@@ -2059,7 +2073,8 @@ begin
       -- [TEST-MOD #4847 M29] setting a card's person writes one History line (crm_4847_set_person_core); so does the one-off conversion (crm_4847_person_cards_convert).
       -- [TEST-MOD #4847] M41/M43 the next action engine's History lines (crm_engine_history), its booking moves and
       -- their undo (crm_engine_move, crm_booking_move_undo); M30 a Host library note (host_library_note).
-      ('crm_activity',      'public.booking_host_confirm,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_lead_link,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_person_cards_convert,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_beta_lead_to_host,public.crm_booking_move_undo,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_duplicate_dismiss,public.crm_duplicate_undismiss,public.crm_engine_history,public.crm_engine_move,public.crm_links_add_core,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_link_remove,public.crm_record_link_set_main,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.flows_card_for_response,public.flows_note,public.flows_staff_book_link,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_sessions_sweep,public.forms_submit_core,public.gmail_ingest_message,public.host_library_note,public.ops_brand_autolink_one,public.ops_work_demo_outcome,public.tool_report_card,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
+      -- [TEST-MOD-APPROVED #4959] 20290312004959: a card already in the pipeline gets one 'On list' note from admin_list_card_note.
+      ('crm_activity',      'public.admin_list_card_note,public.booking_host_confirm,public.card_link_write,public.crm_4571_demo_link_core,public.crm_4571_system_move,public.crm_4847_a_lead_raise,public.crm_4847_apply_call_outcome,public.crm_4847_call_touch,public.crm_4847_move_undo,public.crm_4847_park_core,public.crm_4847_park_returns,public.crm_4847_person_cards_convert,public.crm_4847_regrade,public.crm_4847_review_apply,public.crm_4847_review_undo_core,public.crm_4847_set_person_core,public.crm_apply_brand_link,public.crm_booking_move_undo,public.crm_call_ai_result,public.crm_call_undo,public.crm_demo_set_outcome,public.crm_demo_unlink,public.crm_duplicate_dismiss,public.crm_duplicate_undismiss,public.crm_engine_history,public.crm_engine_move,public.crm_links_add_core,public.crm_links_promote_live,public.crm_reconcile_live,public.crm_record_archive,public.crm_record_create_core,public.crm_record_link_remove,public.crm_record_link_set_main,public.crm_record_log,public.crm_record_merge,public.crm_record_move_stage,public.crm_record_pipeline_add,public.crm_record_set_grade_by_hand,public.crm_record_unarchive,public.crm_record_undo_stage_move,public.crm_record_unmerge,public.crm_record_unpark,public.crm_upload_answer,public.crm_upload_file_done,public.flows_card_for_response,public.flows_note,public.flows_response_link_card,public.flows_response_make_card,public.flows_staff_book_link,public.forms_move_stage,public.forms_route_submission,public.forms_session_finish,public.forms_session_make_card,public.forms_submit_core,public.gmail_ingest_message,public.host_library_note,public.ops_brand_autolink_one,public.ops_work_demo_outcome,public.tool_report_card,public.whatsapp_4847_touch,public.whatsapp_ingest_message'),  -- [TEST-MOD #4794] Phase 2 dropped team_draft_unsend
       ('crm_request_keys',  'public.crm_reconcile_live,public.crm_request_claim,public.crm_request_finish')
     ) as v(tbl, want)
   loop
@@ -2110,7 +2125,7 @@ begin
       where c.contype = 'f'
         and (c.conrelid::regclass::text like 'crm\_%') <> (c.confrelid::regclass::text like 'crm\_%')
         -- #4571 W4: a demo link points at its book_call_leads booking (INVARIANT crm-booking-one-card).
-        and c.conname <> 'crm_record_demos_booking_id_fkey'), '17');  -- [TEST-MOD #4847] the spec'd value; Flows M51 flow_link_tokens and M58 tool_report_cards (to crm_records)
+        and c.conname <> 'crm_record_demos_booking_id_fkey'), '19');  -- [TEST-MOD #4847] M60: card_links and creator_program_cards point at crm_records  -- [TEST-MOD #4847] the spec'd value; Flows M51 flow_link_tokens and M58 tool_report_cards (to crm_records)
   -- [TEST-MOD #4847] 6 to 15: M30 to M43 add host_files, setup_applies, host_upload_links, host_file_shares, the two
   -- host_library_import_folders keys and ops_work_cards.engine_record_id (all to crm_records), crm_upload_tokens.pack_id
   -- (to setup_packs) and crm_booking_moves.booking_id (to book_call_leads).
@@ -2141,26 +2156,9 @@ begin
     perform pg_temp.t3802w_check('W1-12', 'no scheduler on this database (nothing to check)', 'skipped', 'skipped');
   end if;
 
-  -- The Beta leads reader is limited to full admins.
-  insert into public.beta_access_leads (brand_type, brand_name, contact_name, city, email, consent, source)
-  values (array['restaurant'], 'Issue3802w Lead', 'Ada', 'Lagos', 'issue3802w-lead@test.local', true, 'organiser_marketing');
-  -- #4255 (D3): a Founding partner is a full admin and reads them too.
-  foreach v_who in array array['owner', 'admin', 'partner'] loop
-    perform pg_temp.t3802w_check('W1-12', v_who || ' still reads beta leads',
-      pg_temp.t3802w_as(v_who, $q$select count(*)::text from public.admin_beta_leads_list() where brand_name = 'Issue3802w Lead'$q$), '1');
-  end loop;
-  foreach v_who in array array['growth', 'invited', 'revoked', 'consumer', 'service'] loop
-    perform pg_temp.t3802w_check('W1-12', v_who || ' is refused by the full-admin beta leads reader',
-      pg_temp.t3802w_as(v_who, $q$select count(*)::text from public.admin_beta_leads_list()$q$), 'ERR:42501:forbidden');
-  end loop;
-  perform pg_temp.t3802w_like('W1-12', 'anon cannot call the beta leads reader',
-    pg_temp.t3802w_as('anon', $q$select count(*)::text from public.admin_beta_leads_list()$q$), 'ERR:42501:permission denied for function %');
-  perform pg_temp.t3802w_check('W1-12', 'the beta leads reader kept its shape and grants',
-    (select pg_get_function_result(p.oid) || ' | ' || p.prosecdef::text || ' | ' || p.provolatile::text
-            || ' | ' || has_function_privilege('authenticated', p.oid, 'EXECUTE')::text || has_function_privilege('service_role', p.oid, 'EXECUTE')::text
-            || has_function_privilege('anon', p.oid, 'EXECUTE')::text
-       from pg_proc p where p.oid = 'public.admin_beta_leads_list()'::regprocedure),
-    'TABLE(id uuid, created_at timestamp with time zone, brand_type text[], brand_name text, contact_name text, city text, email text, source text, user_agent text, referer text) | true | s | truetruefalse');
+  -- [TEST-MOD #4847] M60 retires the beta programme: the Beta leads reader is gone (its history table stays).
+  perform pg_temp.t3802w_check('W1-12', 'the beta leads reader is retired, its table kept',
+    ((to_regprocedure('public.admin_beta_leads_list()') is null) and (to_regclass('public.beta_access_leads') is not null))::text, 'true');
 end;
 $w12$;
 
@@ -2203,8 +2201,7 @@ begin
       ('row security switched off',                      $q$alter table public.crm_request_keys disable row level security$q$, '%row security is off on public.crm_request_keys%'),
       ('a stray pipeline function',                      $q$create function public.crm_issue3802w_stray() returns int language sql as 'select 1'$q$, '%crm_ function(s) are not in the checked list%'),
       ('the name rule dropped',                          $q$drop index public.crm_records_live_name_key$q$, '%expected 2 valid unique partial indexes%'),
-      ('a non-admin role given the admin console',       $q$create or replace function public.admin_team_role_areas(p_role text) returns text[] language sql immutable set search_path = '' as $f$ select case p_role when 'growth' then array['role_home','crm','admin_console'] else array[]::text[] end $f$$q$, '%a non-admin role was given an admin area%'),
-      ('the beta leads reader opened to anon',           $q$grant execute on function public.admin_beta_leads_list() to anon$q$, '%anon can execute admin_beta_leads_list()%')  -- [TEST-MOD #4847] the 'a stage the table does not accept' mistake left with the stage CHECK (M2: stages are a table)
+      ('a non-admin role given the admin console',       $q$create or replace function public.admin_team_role_areas(p_role text) returns text[] language sql immutable set search_path = '' as $f$ select case p_role when 'growth' then array['role_home','crm','admin_console'] else array[]::text[] end $f$$q$, '%a non-admin role was given an admin area%')  -- [TEST-MOD #4847] M60: the beta leads reader is retired, so its mistake row is gone  -- [TEST-MOD #4847] the 'a stage the table does not accept' mistake left with the stage CHECK (M2: stages are a table)
     ) as v(label, mistake, want)
   loop
     begin
