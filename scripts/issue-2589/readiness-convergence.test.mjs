@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { advertisedPortraitVersion, readinessVerdict } from "../../mingla-marketing/lib/content-share-readiness-verdict.ts";
 import sharing from "../../packages/sharing/index.js";
+import { contentShareCardUrl, warmContentShareCard } from "../../supabase/functions/_shared/contentShareCardWarm.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), "utf8");
@@ -261,3 +262,49 @@ function buildAdoptFromSource(relative, name) {
   // eslint-disable-next-line no-new-func -- the helper's own source, read from disk
   return new Function("buildSharePortraitUrl", "deriveCanonicalShare", body)(sharing.buildSharePortraitUrl, sharing.deriveCanonicalShare);
 }
+
+/**
+ * #4969 live check (21 Dec 2026) — the card is drawn when the share is made.
+ *
+ * The share sheet's check was the first request ever to ask for a version's
+ * card, so it waited while Host web drew it (1.6–2.9 s on a first share, and
+ * seven 4–7 s failures at 10:07–10:08 UTC). shared-card now asks for the card
+ * in the background right after create, so the check and chat apps find it
+ * cached.
+ * FAILS-ON-REVERT: drop the warm call from shared-card's create path, or let
+ * the warm address drift from packages/sharing's builder.
+ */
+test("W4969-1 the warm address is byte-identical to packages/sharing's card address", () => {
+  for (const [code, version] of [["Aa0Bb1Cc2Dd3Ee4F", 1], ["tCjVv5IQPDR8h2ZJ", 2], ["54dQ7kQrV7jwk45N", 100]]) {
+    assert.equal(contentShareCardUrl(code, version), sharing.buildSharePortraitUrl(code, version));
+  }
+  for (const [code, version] of [["short", 1], ["Aa0Bb1Cc2Dd3Ee4F", 0], ["Aa0Bb1Cc2Dd3Ee4F", 1.5], ["Aa0Bb1Cc2Dd3Ee4F/../x", 1]]) {
+    assert.equal(contentShareCardUrl(code, version), null);
+  }
+});
+
+test("W4969-2 a warm fetches the card once, hands the work to waitUntil and never throws", async () => {
+  const calls = [];
+  const kept = [];
+  const started = warmContentShareCard("Aa0Bb1Cc2Dd3Ee4F", 3,
+    async (url, init) => { calls.push([url, init?.method]); return new Response(new Uint8Array([1, 2, 3])); },
+    (promise) => kept.push(promise));
+  assert.equal(started, true);
+  assert.deepEqual(calls, [[sharing.buildSharePortraitUrl("Aa0Bb1Cc2Dd3Ee4F", 3), "GET"]]);
+  assert.equal(kept.length, 1);
+  await kept[0];
+
+  const failing = [];
+  assert.equal(warmContentShareCard("Aa0Bb1Cc2Dd3Ee4F", 3, async () => { throw new Error("offline"); }, (p) => failing.push(p)), true);
+  await assert.doesNotReject(failing[0]);
+  assert.equal(warmContentShareCard("Aa0Bb1Cc2Dd3Ee4F", 3, () => { throw new Error("sync"); }, null), false);
+  assert.equal(warmContentShareCard(undefined, 3, async () => new Response(""), null), false);
+  assert.equal(warmContentShareCard("Aa0Bb1Cc2Dd3Ee4F", "3", async () => new Response(""), null), false);
+});
+
+test("W4969-3 shared-card warms the card on every successful content share create", () => {
+  const source = fs.readFileSync(path.join(ROOT, "supabase/functions/shared-card/index.ts"), "utf8");
+  assert.match(source, /import \{ warmContentShareCard \} from "\.\.\/_shared\/contentShareCardWarm\.ts";/);
+  const create = source.slice(source.indexOf("const created = await createContentShareV1("), source.indexOf("return json(created.body, created.status);") + 1);
+  assert.match(create, /if \(created\.status < 300\) warmContentShareCard\(created\.body\?\.shortCode, created\.body\?\.version\);/);
+});

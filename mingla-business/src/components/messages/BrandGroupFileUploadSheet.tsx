@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { showAlert } from "../ui/showAlert";
 
 import { color, radius, space } from "../../constants/designSystem";
@@ -16,6 +17,7 @@ import {
 } from "../../services/brandGroupFilesService";
 import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
+import { sheetFitHeight } from "../ui/sheetFitHeight";
 import { pickBrandGroupFiles } from "./brandGroupFilePicker";
 import {
   BrandGroupFilePermissionError,
@@ -70,6 +72,8 @@ export function BrandGroupFileUploadSheet({
 }): React.ReactElement {
   const [preparing, setPreparing] = useState(false);
   const [step, setStep] = useState<"menu" | "gif">("menu");
+  const insets = useSafeAreaInsets();
+  const [menuHeight, setMenuHeight] = useState<number | null>(null);
   const pickedGif = useRef<GifRef | null>(null);
   const gifAvailable = Boolean(gifApiKey && onPickGif);
 
@@ -121,7 +125,10 @@ export function BrandGroupFileUploadSheet({
       dismissOnScrimTap={!preparing}
       dismissDisabled={preparing}
       onDismissed={handleDismissed}
-      snapPoint={step === "gif" ? 0.72 : undefined}
+      // #4969 live check: the menu sizes to its measured rows plus the bottom
+      // safe area (sheetFitHeight, #4764). The old fixed "half" height hid the
+      // fourth row (GIF) behind the Android navigation bar on the A72.
+      snapPoint={step === "gif" ? 0.72 : sheetFitHeight(menuHeight, insets.bottom)}
     >
       {step === "gif" && gifAvailable ? (
         <View style={styles.gifStep}>
@@ -138,7 +145,7 @@ export function BrandGroupFileUploadSheet({
           />
         </View>
       ) : (
-      <View style={styles.sheet}>
+      <View style={styles.sheet} onLayout={(event) => setMenuHeight(event.nativeEvent.layout.height)}>
         <View style={styles.header}>
           <View style={styles.headerCopy}>
             <Text style={styles.title}>{copy?.title ?? "Add files"}</Text>

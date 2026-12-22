@@ -46,7 +46,7 @@ jest.mock('../../../services/contentShareAdapter', () => ({
   shareKindLabel: () => 'Place',
   statusLabel: () => '',
   adoptBusinessShareVersion: (value: unknown) => value,
-  checkContentShareReadinessDetailed: (...args: unknown[]) => { mockReadinessCalls(...args); return Promise.resolve({ state: 'ready', version: null }); },
+  checkContentShareReadinessDetailed: (...args: unknown[]) => { mockReadinessCalls(...args); return mockReadinessResult(); },
 }));
 jest.mock('../../../utils/sharePublicUrl', () => ({
   sharePublicUrl: (...args: unknown[]) => (sharePublicUrl as (...a: unknown[]) => unknown)(...args),
@@ -54,6 +54,7 @@ jest.mock('../../../utils/sharePublicUrl', () => ({
 }));
 jest.mock('react-native-qrcode-svg', () => ({ __esModule: true, default: () => null }));
 const mockReadinessCalls = jest.fn();
+let mockReadinessResult: () => Promise<{ state: string; version: number | null }> = () => Promise.resolve({ state: 'ready', version: null });
 let mockOnline = true;
 jest.mock('../useShareNetworkState', () => ({ useShareNetworkState: () => mockOnline }), { virtual: true });
 let mockBottomInset = 34;
@@ -86,6 +87,7 @@ const base = { onClose: () => undefined, url: 'https://host.usemingla.com/b/yond
 
 let tree: Tree | undefined;
 beforeEach(() => {
+  mockReadinessResult = () => Promise.resolve({ state: 'ready', version: null });
   clearPreparedShares();
   prepareBusinessContentShare.mockClear();
   sharePublicUrl.mockClear();
@@ -193,7 +195,10 @@ test('S7 the snap adds the REAL bottom safe area: 48dp Android 3-button nav is n
   Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
 });
 
-test('S8 offline -> online re-runs the readiness check and leaves the offline copy', async () => {
+const PREVIEW_NOISE = ['Checking the preview', "Couldn't prepare the preview", 'Preview is still preparing', 'finish preparing the preview'];
+const expectNoPreviewNoise = (): void => { for (const phrase of PREVIEW_NOISE) expect(allText()).not.toContain(phrase); };
+
+test('S8 offline -> online re-runs the card check silently; the sheet says the link is ready throughout', async () => {
   mockOnline = false;
   const media = { posterUrl: 'https://x/p.jpg' };
   await TestRenderer.act(async () => {
@@ -201,7 +206,8 @@ test('S8 offline -> online re-runs the readiness check and leaves the offline co
     await flush();
   });
   await TestRenderer.act(async () => { resolvePrepare?.({ ...PREPARED, media } as unknown as typeof PREPARED); await flush(); });
-  expect(allText()).toContain('Connect to finish preparing the preview.');
+  expect(allText()).toContain('Short link ready');
+  expectNoPreviewNoise();
   mockReadinessCalls.mockClear();
   mockOnline = true;
   await TestRenderer.act(async () => {
@@ -209,5 +215,45 @@ test('S8 offline -> online re-runs the readiness check and leaves the offline co
     await flush();
   });
   expect(mockReadinessCalls).toHaveBeenCalled();
-  expect(allText()).not.toContain('Connect to finish preparing the preview.');
+  expect(allText()).toContain('Short link ready');
+  expectNoPreviewNoise();
+});
+
+/**
+ * #4969 live check (21 Dec 2026): on iPhone the sheet showed "Checking the
+ * preview…" and then "Couldn't prepare the preview" while the cover was on
+ * screen and Share worked. The link card is now checked silently: a slow,
+ * still-drawing or failed check never shows; only a dead link does.
+ * FAILS-ON-REVERT: bring back any of the preview-check lines.
+ */
+test.each([
+  ['still checking', () => new Promise<never>(() => undefined)],
+  ['still being drawn (503)', () => Promise.resolve({ state: 'waiting', version: null })],
+  ['check failed', () => Promise.resolve({ state: 'transient', version: null })],
+  ['check threw', () => Promise.reject(new Error('network'))],
+])('S9 a working link whose card is %s shows "Short link ready" and no preview line', async (_label, result) => {
+  mockReadinessResult = result as typeof mockReadinessResult;
+  const media = { posterUrl: 'https://x/p.jpg' };
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true }));
+    await flush();
+  });
+  await TestRenderer.act(async () => { resolvePrepare?.({ ...PREPARED, media } as unknown as typeof PREPARED); await flush(); });
+  expect(mockReadinessCalls).toHaveBeenCalled();
+  expect(allText()).toContain('Short link ready');
+  expectNoPreviewNoise();
+  mockReadinessResult = () => Promise.resolve({ state: 'ready', version: null });
+});
+
+test('S10 a link that is gone still says so, with Prepare again', async () => {
+  mockReadinessResult = () => Promise.resolve({ state: 'terminal', version: null });
+  const media = { posterUrl: 'https://x/p.jpg' };
+  await TestRenderer.act(async () => {
+    tree = TestRenderer.create(React.createElement(ShareModal, { ...base, visible: true }));
+    await flush();
+  });
+  await TestRenderer.act(async () => { resolvePrepare?.({ ...PREPARED, media } as unknown as typeof PREPARED); await flush(); });
+  expect(allText()).toContain('This share is no longer available.');
+  expect(allText()).toContain('Prepare again');
+  mockReadinessResult = () => Promise.resolve({ state: 'ready', version: null });
 });
