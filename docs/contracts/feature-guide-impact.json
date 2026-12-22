@@ -8730,6 +8730,12 @@
       "paths": [
         "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql"
       ]
+    },
+    {
+      "capability_key": "discover-events",
+      "paths": [
+        "supabase/migrations/20290315194943_issue_4943_b5_reconcile_bounded_take.sql"
+      ]
     }
   ]
 }
