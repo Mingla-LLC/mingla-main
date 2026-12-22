@@ -2,7 +2,6 @@ import { supabase } from './supabase';
 import { BRAND_REACTION_USER_ID, brandGuestMediaRpcArgs, type BrandGuestMediaArgs } from '../utils/brandGuestMedia';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { blockService } from './blockService';
-import { postHogService } from './postHogService';
 import { getDisplayName } from '../utils/getDisplayName';
 import type { MediaViewRow } from '../utils/chatMedia';
 import type { GifRef } from '../../../packages/offering-rendering/gif/gifRef.ts';
@@ -17,6 +16,7 @@ import {
   setRealtimeAuthToken,
   subscribeRealtimeTokenRefresh,
   userTopicHub,
+  watchPrivateRealtimeSignOut,
 } from './privateRealtime';
 import { idsStillUnread, MARK_READ_CHUNK } from '../utils/threadModel';
 import { markConversationLeft, markConversationRejoined } from '../utils/presenceMembership';
@@ -396,6 +396,15 @@ export interface MentionEntry {
 export interface CardTagEntry {
   savedCardId: string;
   cardPayload: LegacyCardPayload;
+}
+
+// #4943 B13: the chat live manager's side-by-side counts go to PostHog. postHogService is loaded on
+// the first report, not at import: it pulls in the persisted app store, whose hydration write would
+// otherwise start a storage timer in every place that merely loads this service.
+function reportChatLive(event: string, props: Record<string, string | number>): void {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { postHogService } = require('./postHogService') as typeof import('./postHogService');
+  postHogService.capture(event, props);
 }
 
 const COLLAB_TOKEN_USER_ID = '[a-zA-Z0-9_-]+';
@@ -2480,6 +2489,8 @@ export class MessagingService {
         return new Set((data ?? []).map((row) => row.conversation_id));
       }));
     participating.catch(() => undefined); // each manager reads it; an error means "do not join"
+    // Sign-out stops these managers even before their channels open.
+    watchPrivateRealtimeSignOut();
     for (const id of ids) {
       startChatLive<DirectMessage>({
         conversationId: id,
@@ -2527,7 +2538,7 @@ export class MessagingService {
         resync: () => {
           if (current()) callbacks.onPrivateStatus?.('SUBSCRIBED');
         },
-        report: (event, props) => postHogService.capture(event, props),
+        report: reportChatLive,
       });
     }
     let releaseViews: (() => void) | null = null;

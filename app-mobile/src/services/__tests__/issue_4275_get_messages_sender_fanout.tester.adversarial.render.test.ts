@@ -33,9 +33,6 @@ function mockThenable(result: unknown) {
 
 jest.mock("../supabase", () => ({
   supabase: {
-    // [TEST-MOD-APPROVED #4943] B13 privateRealtime (imported by messagingService) registers a
-    // SIGNED_OUT listener at load; the listener is inert here.
-    auth: { onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
     from(table: string) {
       if (table === "messages") return mockThenable({ data: mockMessageRows, error: null });
       if (table === "profiles") {

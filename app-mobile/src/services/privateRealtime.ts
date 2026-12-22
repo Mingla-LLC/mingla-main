@@ -27,13 +27,21 @@ export function openPrivateUserChannel(
 export const userTopicHub = createUserTopicHub(openPrivateUserChannel);
 
 // Logout leaves every private chat channel and user topic at once (a SIGNED_OUT from the button or
-// the server), before any screen unmounts.
-supabase.auth.onAuthStateChange((event) => {
-  if (event === 'SIGNED_OUT') {
-    stopAllChatLive();
-    userTopicHub.closeAll();
-  }
-});
+// the server), before any screen unmounts. Registered once, on the first live-update start (a chat
+// manager starting or any private channel opening), never at import: loading this module does no
+// work and leaves nothing running.
+let signOutWatched = false;
+
+export function watchPrivateRealtimeSignOut(): void {
+  if (signOutWatched) return;
+  signOutWatched = true;
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT') {
+      stopAllChatLive();
+      userTopicHub.closeAll();
+    }
+  });
+}
 
 /** A private conv:<id> channel: every broadcast in, typing out. */
 export function openPrivateChatChannel(
@@ -60,6 +68,7 @@ function openPrivateChannel(
   onStatus: (status: string, error?: string) => void,
   onChannel: (channel: ReturnType<typeof supabase.channel> | null) => void
 ): () => void {
+  watchPrivateRealtimeSignOut();
   let closed = false;
   let channel: ReturnType<typeof supabase.channel> | null = null;
   const open = () => {
