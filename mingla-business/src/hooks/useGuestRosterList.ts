@@ -8,6 +8,8 @@ import { fetchGuestRoster, GuestRosterError } from "../services/guestRosterServi
 import { supabase } from "../services/supabase";
 import { useNetInfoSafe } from "../lib/netinfoSafe";
 import { createGuestRosterRefresher } from "../utils/guestRosterRefresh";
+import { startDoorLive } from "../realtime/doorTopics";
+import { DOOR_LIVE_FRESH_MS, type DoorLive } from "../realtime/doorLive";
 import type { GuestRosterFilter, GuestRosterSort } from "../types/guestRoster";
 import { guestRosterKeys } from "./useGuestRoster";
 
@@ -144,6 +146,28 @@ export function useGuestRoster(input: {
     wasOffline.current = isOffline;
   }, [enabled, refresher, isOffline]);
 
+  // #4943 B13 group 4 — the private event:<id>:roster broadcast beside postgres_changes (see
+  // ../realtime/doorLive.ts). Both paths, every (re)join catch-up and the poll land in the same
+  // coalescing refresher, which re-reads the server's roster: a message is never counted as a
+  // check-in, so a door phone back from offline never double-counts one.
+  const doorLiveRef = useRef<DoorLive | null>(null);
+  useEffect(() => {
+    if (!enabled || input.eventId === null) return;
+    const { live, release } = startDoorLive({
+      eventId: input.eventId,
+      kind: "roster",
+      onChange: () => refresher.request(),
+      onCatchUp: () => refresher.request(),
+      // Opening the screen just read the roster: the first join does not read it again.
+      isFresh: () => dataUpdatedAtRef.current > 0 && Date.now() - dataUpdatedAtRef.current < DOOR_LIVE_FRESH_MS,
+    });
+    doorLiveRef.current = live;
+    return () => {
+      if (doorLiveRef.current === live) doorLiveRef.current = null;
+      release();
+    };
+  }, [enabled, input.eventId, refresher]);
+
   useEffect(() => {
     if (!enabled || input.eventId === null) return;
     const channel = supabase
@@ -156,7 +180,11 @@ export function useGuestRoster(input: {
           table: "guest_roster_change_events",
           filter: `event_id=eq.${input.eventId}`,
         },
-        () => {
+        (payload: { new?: { id?: unknown } | null }) => {
+          // #4943 B13 — a change the broadcast already announced is not refreshed for twice.
+          const id = payload?.new?.id;
+          const live = doorLiveRef.current;
+          if (live !== null && (typeof id === "number" || typeof id === "string") && !live.notePostgres(String(id))) return;
           refresher.request();
         },
       )

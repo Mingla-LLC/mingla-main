@@ -295,38 +295,38 @@ update b130_money set extra = extra || '/' || t_b130.sent('%49430000-0000-4000-b
 -- M4: relation-lock parity: the same checkout and refund with broadcasts on and off, each rolled
 -- back, the locks captured into psql variables before each rollback. One warm-up run first (a
 -- first call loads catalogs and plans, and on a shared database other first-time reads can show),
--- then on/off and off/on, so neither mode always runs first. The chat and notification
--- broadcasts (B13 groups 1 and 2) are quiet in every run, so only this group's broadcast differs.
+-- then on/off and off/on, so neither mode always runs first. The chat, notification and door
+-- broadcasts (B13 groups 1, 2 and 4) are quiet in every run, so only this group's broadcast differs.
 begin;
-select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true), set_config('mingla.door_broadcast', 'off', true);
 
 select t_b130.checkout(t_b130.id('buyer')) as b130_c_warm \gset
 select t_b130.refund(t_b130.id('order4')) as b130_r_warm \gset
 select array_to_string(t_b130.my_locks(), ',') as b130_l_warm, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_warm \gset
 rollback;
 begin;
-select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true), set_config('mingla.door_broadcast', 'off', true);
 
 select t_b130.checkout(t_b130.id('buyer')) as b130_c_on1 \gset
 select t_b130.refund(t_b130.id('order4')) as b130_r_on1 \gset
 select array_to_string(t_b130.my_locks(), ',') as b130_l_on1, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_on1 \gset
 rollback;
 begin;
-select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true), set_config('mingla.door_broadcast', 'off', true);
 select set_config('mingla.orders_broadcast', 'off', true);
 select t_b130.checkout(t_b130.id('buyer')) as b130_c_off1 \gset
 select t_b130.refund(t_b130.id('order4')) as b130_r_off1 \gset
 select array_to_string(t_b130.my_locks(), ',') as b130_l_off1, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_off1 \gset
 rollback;
 begin;
-select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true), set_config('mingla.door_broadcast', 'off', true);
 select set_config('mingla.orders_broadcast', 'off', true);
 select t_b130.checkout(t_b130.id('buyer')) as b130_c_off2 \gset
 select t_b130.refund(t_b130.id('order4')) as b130_r_off2 \gset
 select array_to_string(t_b130.my_locks(), ',') as b130_l_off2, t_b130.sent('%49430000-0000-4000-b130-%') as b130_s_off2 \gset
 rollback;
 begin;
-select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+select set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true), set_config('mingla.door_broadcast', 'off', true);
 
 select t_b130.checkout(t_b130.id('buyer')) as b130_c_on2 \gset
 select t_b130.refund(t_b130.id('order4')) as b130_r_on2 \gset
@@ -722,7 +722,7 @@ declare v_o uuid := '49430000-0000-4000-b130-0000000000a3';
 begin
   perform pg_temp.fresh();
   -- Only this group's sends are counted (the chat and notification groups have their own switch).
-  perform set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true);
+  perform set_config('mingla.chat_broadcast', 'off', true), set_config('mingla.notifications_broadcast', 'off', true), set_config('mingla.door_broadcast', 'off', true);
   insert into public.orders (id, event_id, buyer_user_id, total_cents, currency, payment_status, source)
   values (v_o, pg_temp.ev('e1'), pg_temp.uid('buyer'), 1000, 'GBP', 'paid', 'legacy');
   perform pg_temp.chk('SAFE', 'a failing broadcast does not abort the order insert', (select count(*)::text from public.orders where id = v_o), '1');
@@ -735,7 +735,7 @@ begin
     (select count(*) from public.event_rsvps where user_id = pg_temp.uid('holder'))::text, '1/refunded/1');
   perform pg_temp.chk('SAFE', 'after the first failure the transaction never tries again', currval('pg_temp.b130_attempts')::text, '1');
   perform pg_temp.chk('SAFE', 'the skip is transaction-local', current_setting('mingla.orders_broadcast', true), 'off');
-  perform set_config('mingla.chat_broadcast', '', true), set_config('mingla.notifications_broadcast', '', true);
+  perform set_config('mingla.chat_broadcast', '', true), set_config('mingla.notifications_broadcast', '', true), set_config('mingla.door_broadcast', '', true);
 end;
 $t$;
 drop trigger b130_break on realtime.messages;
