@@ -735,6 +735,7 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4943 step B slice B5: migration 20290311034943_issue_4943_b5_public_search_dirty registered after 20290310054969 in the three full-replay inventories (no filtered-lane skip: it depends only on the #2986/#3197 search tables and functions, admin_config, pg_cron and the B1 registry), and its pg17 suite issue_4943_b5_public_search_dirty.implementor plus sidecar after the B1 suites in the #1931 and #2117 inventories; re-sealed.
 // #4943 step B slice B5 tester: the adversarial pg17 suite issue_4943_b5_public_search_dirty.tester.adversarial plus sidecar registered after the B5 implementor suite in the #1931 and #2117 inventories; re-sealed.
 // #4943 B8 due guards: migration 20290314104943_issue_4943_b8_due_guards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117; re-sealed.
+// #4943 B9 (WhatsApp ringing push): migration 20290311114943_issue_4943_b9_wa_ringing_push (renumbered from 20290311044943 to sort after the production ledger head 20290311104847) registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the #4943 B1 cron suites in the #1931 and #2117 lists; no filtered-replay skip (plpgsql only; the realtime.messages policy is guarded); re-sealed.
 export const BOOTSTRAP_SHA256 = "4e9f2d27d286d7b1e5a178837f6fc07c6e37a2804702679deb5ab1d0edec1e4e";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
