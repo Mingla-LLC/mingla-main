@@ -7966,7 +7966,8 @@
         "supabase/migrations/20290215004943_issue_4943_discover_venues.sql",
         "supabase/migrations/20290216004943_issue_4943_discover_stays.sql",
         "supabase/migrations/20290217004943_issue_4943_discover_city_snapshots.sql",
-        "supabase/migrations/20290217104943_issue_4943_register_discover_point_gate_carrier.sql"
+        "supabase/migrations/20290217104943_issue_4943_register_discover_point_gate_carrier.sql",
+        "supabase/migrations/20290311024943_issue_4943_b4_serving_guard.sql"
       ]
     },
     {
