@@ -59,7 +59,7 @@ const MENU = [
   ["Outreach", ["automations:Automations", "flows:Flows", "program-gigs:Gigs", "program-disputes:Disputes", "content-calendar:Calendar", "team-dashboard:Team dashboard"]] /* [TEST-MOD] #4820 */,
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work.
   // #4383: what we tell hosts and explorers, each its own screen.
-  ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "email-health:Email health", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "feature-guide:Feature guide"]], // [TEST-MOD #4962] + Email health // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
+  ["Communications", ["communications:Overview", "push:Push", "announcements:Announcements", "email:Email", "blog:Blog", "links:Links page", "brand-groups:Brand groups", "website-pages:Website pages", "email-health:Email health", "feature-guide:Feature guide"]], // [TEST-MOD #4962] + Email health // [TEST-MOD #4420] Roadmap retired, Feature guide added // #4452 §7.2; §7.0 Website pages
   ["Business", ["people:People", "brands:Brands", "claims:Venue claims", "business-offerings:Offerings"]], // #4711: + Venue claims
   ["Money", ["mingla-money:Mingla money", "business-payments:Payments", "checkout-recovery:Checkout recovery", "business-orders:Orders", "business-money-ledger:Money ledger", "refund-operations:Refund operations", "subscriptions:Subscriptions", "pricing:Pricing and limits"]],
   ["Explorer app", ["placepool:Place pool", "explorer-report:City and event report", "explorer-save-nudge:New explorer nudge"]], // [TEST-MOD #4912] + City and event report, + New explorer nudge

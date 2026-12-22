@@ -68,7 +68,7 @@ const MENU = [
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work, support roles in Team and roles.
   // #4383: what we tell hosts and explorers, each its own screen.
   // [TEST-MOD #4420] Roadmap retired; the Feature guide is its own screen, last in the group.
-  ["Communications", ["communications", "push", "announcements", "email", "email-health", "blog", "links", "brand-groups", "website-pages", "feature-guide"]], // #4452 §7.2: + Brand groups; §7.0: + Website pages
+  ["Communications", ["communications", "push", "announcements", "email", "blog", "links", "brand-groups", "website-pages", "email-health", "feature-guide"]], // #4452 §7.2: + Brand groups; §7.0: + Website pages
   ["Business", ["people", "brands", "claims", "business-offerings"]], // #4711: + Venue claims
   ["Money", ["mingla-money", "business-payments", "checkout-recovery", "business-orders", "business-money-ledger", "refund-operations", "subscriptions", "pricing"]],
   ["Explorer app", ["placepool", "explorer-report", "explorer-save-nudge"]], // [TEST-MOD #4912] + City and event report, + New explorer nudge

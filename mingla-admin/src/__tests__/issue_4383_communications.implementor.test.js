@@ -66,12 +66,12 @@ const COMMUNICATIONS = [
   ["push", "Push", "Send"],
   ["announcements", "Announcements", "BellRing"],
   ["email", "Email", "Mail"],
-  ["email-health", "Email health", "ShieldCheck"], // [TEST-MOD #4962] sender health, holds, sending addresses
   ["blog", "Blog", "Newspaper"],
   ["links", "Links page", "Link"],
   // #4452 §7.2: Brand groups left Community for its own screen.
   ["brand-groups", "Brand groups", "Hand"],
   ["website-pages", "Website pages", "LayoutTemplate"], // #4452 §7.0
+  ["email-health", "Email health", "ShieldCheck"], // [TEST-MOD #4962] sender health, holds, sending addresses; after Website pages
   ["feature-guide", "Feature guide", "BookOpen"], // #4420
 ];
 

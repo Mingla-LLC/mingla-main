@@ -194,10 +194,11 @@ describe("A-6 the page", () => {
   const PAGE = read("pages/EmailHealthPage.jsx");
   const SECTIONS = read("components/emailHealth/EmailHealthSections.jsx");
   const SERVICE = read("services/emailHealthService.js");
-  it("is in the Communications menu, after Links page (Blog stays beside Email, #4137), and App draws it", () => {
+  it("is in the Communications menu, after Website pages (Blog stays beside Email, #4137), and App draws it", () => {
     const comms = NAV_GROUPS.find((g) => g.label === "Communications");
     const ids = comms.items.map((i) => i.id);
-    assert.equal(ids.indexOf("email-health"), ids.indexOf("links") + 1);
+    assert.equal(ids.indexOf("email-health"), ids.indexOf("website-pages") + 1);
+    assert.equal(ids[ids.length - 1], "feature-guide");
     assert.equal(ids.indexOf("blog"), ids.indexOf("email") + 1);
     assert.match(read("App.jsx"), /"email-health": EmailHealthPage/);
     assert.match(read("components/layout/Sidebar.jsx"), /ShieldCheck/);
