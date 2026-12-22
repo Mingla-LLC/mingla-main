@@ -726,14 +726,20 @@ async function getEventCountsByBrandIds(
 }
 
 // #4888 B2 — the events whose order changes the Host's orders feed listens to:
-// the brands' scheduled or live events (newest first), at most
-// ORDERS_FEED_MAX_EVENTS (the realtime `in` filter limit).
+// the brands' scheduled or live events, at most ORDERS_FEED_MAX_EVENTS (the
+// realtime `in` filter limit). #4943 B13: live events first (a live event is
+// selling now, however old it is), then the newest; each carries its status
+// and its next upcoming start so the broadcast side (capped lower) can keep
+// the live and soonest events.
 export const ORDERS_FEED_EVENT_STATUSES = ["scheduled", "live"] as const;
 export const ORDERS_FEED_MAX_EVENTS = 100;
 
 export interface OrdersFeedEvent {
   eventId: string;
   brandId: string;
+  status?: string | null;
+  /** The earliest start_at still ahead (null: none ahead). */
+  nextStartAt?: string | null;
 }
 
 export async function getOrdersFeedEvents(
@@ -743,17 +749,32 @@ export async function getOrdersFeedEvents(
   // orch-strict-grep-allow events-type-filter — every offering type sells orders; the feed must hear all of them
   const { data, error } = await supabase
     .from("events")
-    .select("id, brand_id")
+    .select("id, brand_id, status, event_dates(start_at)")
     .in("brand_id", brandIds)
     .in("status", [...ORDERS_FEED_EVENT_STATUSES])
     .is("deleted_at", null)
+    .gte("event_dates.start_at", new Date().toISOString())
+    // "live" sorts before "scheduled".
+    .order("status", { ascending: true })
     .order("created_at", { ascending: false })
+    .order("start_at", { referencedTable: "event_dates", ascending: true })
+    .limit(1, { referencedTable: "event_dates" })
     .limit(ORDERS_FEED_MAX_EVENTS);
   if (error) throw error;
   const out: OrdersFeedEvent[] = [];
-  for (const row of (data ?? []) as { id: string | null; brand_id: string | null }[]) {
+  for (const row of (data ?? []) as {
+    id: string | null;
+    brand_id: string | null;
+    status?: string | null;
+    event_dates?: { start_at: string | null }[] | null;
+  }[]) {
     if (row.id === null || row.brand_id === null) continue;
-    out.push({ eventId: row.id, brandId: row.brand_id });
+    out.push({
+      eventId: row.id,
+      brandId: row.brand_id,
+      status: row.status ?? null,
+      nextStartAt: row.event_dates?.[0]?.start_at ?? null,
+    });
   }
   return out;
 }

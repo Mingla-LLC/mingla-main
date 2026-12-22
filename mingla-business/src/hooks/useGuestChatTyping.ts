@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { supabase } from "../services/supabase";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
 
 export const GUEST_TYPING_EXPIRY_MS = 4000;
 
@@ -29,25 +30,41 @@ export function useGuestChatTyping(conversationId: string | null, enabled: boole
       activeTimers.delete(userId);
       setTyping((prev) => prev.filter((id) => id !== userId));
     };
+    const start = (raw: unknown): void => {
+      const userId = typeof raw === "string" ? raw : null;
+      if (userId === null || userId === viewerId) return;
+      setTyping((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
+      const existing = activeTimers.get(userId);
+      if (existing) clearTimeout(existing);
+      activeTimers.set(userId, setTimeout(() => drop(userId), GUEST_TYPING_EXPIRY_MS));
+    };
+    const stop = (raw: unknown): void => {
+      if (typeof raw === "string") drop(raw);
+    };
     const channel = supabase
       .channel(`presence:${conversationId}`)
       .on("broadcast", { event: "typing_start" }, (message: { payload?: { userId?: unknown } }) => {
-        const userId = typeof message.payload?.userId === "string" ? message.payload.userId : null;
-        if (userId === null || userId === viewerId) return;
-        setTyping((prev) => (prev.includes(userId) ? prev : [...prev, userId]));
-        const existing = activeTimers.get(userId);
-        if (existing) clearTimeout(existing);
-        activeTimers.set(userId, setTimeout(() => drop(userId), GUEST_TYPING_EXPIRY_MS));
+        start(message.payload?.userId);
       })
       .on("broadcast", { event: "typing_stop" }, (message: { payload?: { userId?: unknown } }) => {
-        const userId = typeof message.payload?.userId === "string" ? message.payload.userId : null;
-        if (userId !== null) drop(userId);
+        stop(message.payload?.userId);
       })
       .subscribe();
+    // #4943 B13: the same typing from the private typing:<id> topic (side by side until B14). Still
+    // listen only: the Host never sends typing into a Guest chat.
+    const leavePrivate = joinHostRealtime((rt) =>
+      rt.joinConversationLive(conversationId, {
+        onTyping: (event, payload) => {
+          if (event === "typing_start") start(payload.userId);
+          else if (event === "typing_stop") stop(payload.userId);
+        },
+      }),
+    );
     return () => {
       activeTimers.forEach((timer) => clearTimeout(timer));
       activeTimers.clear();
       void supabase.removeChannel(channel);
+      leavePrivate();
     };
   }, [conversationId, enabled, viewerId]);
 

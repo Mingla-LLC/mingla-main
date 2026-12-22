@@ -1,6 +1,7 @@
 import React from 'react';
 import { useSavesRealtimeSync } from '../hooks/useSaveQueries';
 import { useSocialRealtime } from '../hooks/useSocialRealtime';
+import { useNotificationsLive } from '../hooks/useNotificationsLive';
 
 /**
  * Hosts the global Realtime subscription hooks (#4943: the Boards one is gone).
@@ -13,6 +14,10 @@ import { useSocialRealtime } from '../hooks/useSocialRealtime';
  * This is the ONLY place these hooks should be called.
  * Do not duplicate them in AppStateManager, index.tsx, or elsewhere.
  * See ORCH-0336 / ORCH-0337 for the Realtime binding-loss investigation.
+ *
+ * #4943 B13: also hosts the notifications live-update manager (the private
+ * user:<uid> broadcast, side by side with postgres_changes), so the same remount
+ * leaves and rejoins it and its rejoin runs a catch-up read.
  */
 interface Props {
   userId: string;
@@ -21,6 +26,7 @@ interface Props {
 const RealtimeSubscriptions: React.FC<Props> = ({ userId }) => {
   useSavesRealtimeSync();
   useSocialRealtime(userId);
+  useNotificationsLive(userId);
 
   return null;
 };

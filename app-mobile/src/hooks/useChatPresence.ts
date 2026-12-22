@@ -8,6 +8,7 @@ import {
   broadcastTyping,
   ConversationPresenceRecord,
 } from '../services/chatPresenceService';
+import { onChatEvent, sendChatTyping } from '../utils/chatLive';
 import { shouldRebroadcastTyping, TYPING_EXPIRY_MS as RECEIVER_TYPING_EXPIRY_MS } from '../utils/threadModel';
 
 interface ParticipantPresence {
@@ -92,39 +93,66 @@ export function useChatPresence({
 
     // 3. Subscribe to presence channel for typing + presence updates
     const channelName = `presence:${conversationId}`;
+    // #4943 B13: typing arrives on the public presence:<id> channel AND on the private conv:<id>
+    // topic (side by side until B14); both land in the same idempotent state.
+    const onTypingStart = (userId: unknown) => {
+      if (typeof userId !== 'string' || !userId || userId === currentUserId || !isMounted) return;
+
+      setTypingUsers((prev) => {
+        if (prev.includes(userId)) return prev;
+        return [...prev, userId];
+      });
+
+      // Auto-expire typing after TYPING_EXPIRY_MS
+      const existingTimer = typingExpiryTimers.current.get(userId);
+      if (existingTimer) clearTimeout(existingTimer);
+      typingExpiryTimers.current.set(
+        userId,
+        setTimeout(() => {
+          if (!isMounted) return;
+          setTypingUsers((prev) => prev.filter((id) => id !== userId));
+          typingExpiryTimers.current.delete(userId);
+        }, TYPING_EXPIRY_MS)
+      );
+    };
+    const onTypingStop = (userId: unknown) => {
+      if (typeof userId !== 'string' || !userId || userId === currentUserId || !isMounted) return;
+
+      setTypingUsers((prev) => prev.filter((id) => id !== userId));
+      const existingTimer = typingExpiryTimers.current.get(userId);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        typingExpiryTimers.current.delete(userId);
+      }
+    };
+    const refreshPresence = async () => {
+      const records = await getConversationPresence(conversationId);
+      if (!isMounted) return;
+      setParticipants((prev) => {
+        const next = { ...prev };
+        for (const r of records) {
+          if (r.user_id === currentUserId) continue;
+          next[r.user_id] = {
+            isOnline: r.is_online && Date.now() - new Date(r.updated_at).getTime() < STALE_THRESHOLD_MS,
+            lastSeenAt: r.last_seen_at,
+          };
+        }
+        return next;
+      });
+    };
+    const releasePrivate = onChatEvent(conversationId, (event, payload) => {
+      if (event === 'typing_start') onTypingStart(payload.userId);
+      else if (event === 'typing_stop') onTypingStop(payload.userId);
+      else if (event === 'presence_changed') void refreshPresence();
+    });
+
     const channel = supabase
       .channel(channelName)
       .on('broadcast', { event: 'typing_start' }, (payload) => {
-        const { userId } = payload.payload || {};
-        if (!userId || userId === currentUserId || !isMounted) return;
-
-        setTypingUsers((prev) => {
-          if (prev.includes(userId)) return prev;
-          return [...prev, userId];
-        });
-
-        // Auto-expire typing after TYPING_EXPIRY_MS
-        const existingTimer = typingExpiryTimers.current.get(userId);
-        if (existingTimer) clearTimeout(existingTimer);
-        typingExpiryTimers.current.set(
-          userId,
-          setTimeout(() => {
-            if (!isMounted) return;
-            setTypingUsers((prev) => prev.filter((id) => id !== userId));
-            typingExpiryTimers.current.delete(userId);
-          }, TYPING_EXPIRY_MS)
-        );
+        onTypingStart((payload.payload || {}).userId);
       })
       .on('broadcast', { event: 'typing_stop' }, (payload) => {
-        const { userId } = payload.payload || {};
-        if (!userId || userId === currentUserId || !isMounted) return;
-
-        setTypingUsers((prev) => prev.filter((id) => id !== userId));
-        const existingTimer = typingExpiryTimers.current.get(userId);
-        if (existingTimer) {
-          clearTimeout(existingTimer);
-          typingExpiryTimers.current.delete(userId);
-        }
+        onTypingStop((payload.payload || {}).userId);
       })
       // Listen to postgres_changes on conversation_presence for persistent state updates
       .on(
@@ -177,6 +205,7 @@ export function useChatPresence({
 
       // Unsubscribe from channel
       supabase.removeChannel(channel);
+      releasePrivate();
 
       // Clean up app state listener
       appStateSubscription.remove();
@@ -212,6 +241,7 @@ export function useChatPresence({
       isTypingRef.current = true;
       lastTypingBroadcastAtRef.current = now;
       broadcastTyping(conversationId, currentUserId, true);
+      sendChatTyping(conversationId, 'typing_start', { userId: currentUserId });
     }
 
     // Reset the auto-stop timeout
@@ -230,6 +260,7 @@ export function useChatPresence({
       isTypingRef.current = false;
       lastTypingBroadcastAtRef.current = null;
       broadcastTyping(conversationId, currentUserId, false);
+      sendChatTyping(conversationId, 'typing_stop', { userId: currentUserId });
     }
 
     if (typingTimeoutRef.current) {

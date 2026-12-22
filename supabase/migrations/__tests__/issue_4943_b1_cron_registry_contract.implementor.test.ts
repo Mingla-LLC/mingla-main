@@ -52,6 +52,8 @@ const followUps = [
   "20290314124943_issue_4943_b7b_wake_places.sql",
   // #4943 B7c [TEST-MOD-APPROVED #4943]: the wake-guarded call AI job's command now lives in the B7c migration (schedule unchanged).
   "20290314134943_issue_4943_b7c_wake_sends.sql",
+  // #4943 B13: cleanup-old-notifications' command now silences its broadcasts; B13 owns it.
+  "20290315104943_issue_4943_b13_notifications_broadcast.sql",
   // #4962: the 5-minute deliverability evaluator, registered by the migration that schedules it.
   "20290315144962_issue_4962_email_deliverability_cron.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
@@ -123,7 +125,10 @@ Deno.test("B1-C4 the 12 unowned jobs are owned now, and the reminders start swit
   for (const n of adopted) {
     const j = contract.jobs.find((x) => x.jobname === n);
     assert(j, `${n} is in the contract`);
-    assertEquals(j.owner_migration, "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql");
+    // #4943 B13 changed cleanup-old-notifications' command and took ownership of it.
+    assertEquals(j.owner_migration, n === "cleanup-old-notifications"
+      ? "20290315104943_issue_4943_b13_notifications_broadcast.sql"
+      : "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql");
   }
   for (const t of ["tomorrow", "today", "feedback"]) {
     const j = contract.jobs.find((x) => x.jobname === `notify-calendar-reminder-${t}`);

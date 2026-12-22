@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "app-mobile/src/utils/__tests__/issue_4943_b13_notifications_live.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4943-b13-notifications-live-implementor",
+  "profile": "deno-2-unit",
+  "permissions": ["read"]
+}
