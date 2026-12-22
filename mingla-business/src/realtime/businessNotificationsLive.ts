@@ -14,7 +14,13 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { postHogService } from "../services/postHogService";
-import type { BusinessNotification } from "../hooks/useBusinessNotifications";
+// The inbox row shape (hooks/useBusinessNotifications BusinessNotification). Declared here, not
+// imported, so this lazy chunk adds no edge back to the hook (I-PROPOSED-K require cycles).
+interface BusinessNotification {
+  id: string;
+  created_at: string;
+  [column: string]: unknown;
+}
 import {
   NOTIFICATIONS_LIVE_FLAG,
   acquireNotificationsLive,
