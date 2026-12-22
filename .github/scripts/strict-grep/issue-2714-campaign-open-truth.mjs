@@ -23,7 +23,8 @@ const files = {
   overview: "mingla-business/app/(tabs)/marketing/index.tsx",
   report: "mingla-business/app/(tabs)/marketing/campaigns/[id].tsx",
   // #4962 (D13): the report's opens note now lives in the shared deliverability copy.
-  deliverabilityCopy: "mingla-business/src/features/marketing/deliverabilityCopy.ts",
+  // #4972: the opens note moved with the always-shown labels (deliverabilityCopy re-exports it).
+  deliverabilityCopy: "mingla-business/src/features/marketing/deliverabilityLabels.ts",
   overviewNoRevenueTest:
     "mingla-business/app/(tabs)/marketing/__tests__/overview-no-revenue.test.ts",
   brandScopeTest:

@@ -171,10 +171,10 @@ export const NAV_GROUPS = [
       { id: "announcements",             label: "Announcements",      icon: "BellRing" },
       // #4420: the Roadmap screen is retired (#/roadmap opens Announcements).
       { id: "email",                     label: "Email",              icon: "Mail" },
-      // #4962: every host's sender health, holds and sending addresses (full admins).
-      { id: "email-health",              label: "Email health",       icon: "ShieldCheck" },
       { id: "blog",                      label: "Blog",               icon: "Newspaper" },
       { id: "links",                     label: "Links page",         icon: "Link" },
+      // #4962: every host's sender health, holds and sending addresses (full admins), after Links page so Blog stays beside Email (#4137).
+      { id: "email-health",              label: "Email health",       icon: "ShieldCheck" },
       // #4452 §7.2: moved out of Community (old tab addresses redirect).
       { id: "brand-groups",              label: "Brand groups",       icon: "Hand" },
       // #4452 §7.0: the Website pages editor.

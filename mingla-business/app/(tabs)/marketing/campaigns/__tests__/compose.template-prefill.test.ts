@@ -30,8 +30,10 @@ describe("Composer template-prefill wiring (ORCH-0863 T-05)", () => {
     source = fs.readFileSync(COMPOSE_PATH, "utf8");
   });
 
-  it("imports getTemplate from marketingTemplateService", () => {
-    expect(source).toMatch(/import\s*\{\s*getTemplate\s*\}\s*from\s*["'][^"']*marketingTemplateService["']/);
+  // [TEST-MOD #4972] the template service now loads on first use (dynamic import), so it stays out of
+  // the boot bundle; the composer still reads the template through getTemplate.
+  it("loads getTemplate from marketingTemplateService", () => {
+    expect(source).toMatch(/import\(\s*["'][^"']*marketingTemplateService["']\s*\)/);
   });
 
   it("useLocalSearchParams schema declares optional `template?:` field", () => {
@@ -45,7 +47,7 @@ describe("Composer template-prefill wiring (ORCH-0863 T-05)", () => {
   });
 
   it("template hydration effect calls getTemplate(templateId) and sets subject + body", () => {
-    expect(source).toMatch(/await\s+getTemplate\s*\(\s*templateId\s*\)/);
+    expect(source).toMatch(/await\s+\(await\s+loadTemplates\(\)\)\.getTemplate\s*\(\s*templateId\s*\)/);
     expect(source).toMatch(/setSubject\s*\(\s*tmpl\.subject_template\s*\?\?\s*""\s*\)/);
     expect(source).toMatch(/setBody\s*\(\s*tmpl\.body_template\s*\)/);
     expect(source).toMatch(/setIsDirty\s*\(\s*true\s*\)/);
