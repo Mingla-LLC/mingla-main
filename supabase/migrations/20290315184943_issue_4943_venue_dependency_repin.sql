@@ -18,6 +18,9 @@
 -- replaces only text it finds and refuses any definition it does not
 -- recognise.
 --
+-- Reverse (local use only): re-apply 20281203744490_issue_4490_ops_o5_fix1_pending_venue_repin.sql
+-- after restoring the five dropped tables.
+--
 BEGIN;
 
 DO $issue_4943_venue_dependency_repin$
@@ -143,6 +146,3 @@ END;
 $issue_4943_venue_dependency_repin$;
 
 COMMIT;
-
--- Reverse (local use only): re-apply 20281203744490_issue_4490_ops_o5_fix1_pending_venue_repin.sql
--- after restoring the five dropped tables.
