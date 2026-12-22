@@ -8563,6 +8563,12 @@
       "paths": [
         "supabase/migrations/20290314000200_issue_4572_video_cover_preview_still.sql"
       ]
+    },
+    {
+      "capability_key": "marketing-campaigns",
+      "paths": [
+        "mingla-marketing/lib/linkHost.ts"
+      ]
     }
   ]
 }
