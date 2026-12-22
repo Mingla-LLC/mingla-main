@@ -676,14 +676,48 @@ describe("#4473 Is this your ticket?", () => {
     expect(maybeId(renderer, "add-identity-shared-note")).toBeTruthy();
   });
 
-  test("already proven: no code, straight to the result", async () => {
-    mockInvoke.mockResolvedValueOnce({ data: { ok: true, alreadyConfirmed: true, claimed: { count: 0, more: false, claimed: [] } }, error: null });
+  // #4995: an already-proven contact means the pass is this account's, so
+  // the sheet opens it instead of "No tickets on … yet".
+  test("already proven: no code, the linked pass opens", async () => {
+    mockInvoke
+      .mockResolvedValueOnce({ data: { ok: true, alreadyConfirmed: true, claimed: { count: 0, more: false, claimed: [] } }, error: null })
+      .mockResolvedValueOnce({
+        data: {
+          ok: true, status: "active", kind: "rsvp", noun: "pass", title: "Live payment test",
+          ownedByCaller: true, ownedKind: "rsvp", ownedId: "rsvp-own-1",
+        },
+        error: null,
+      });
     mockSweep.mockResolvedValue({ count: 0, eventIds: [], claims: [], claimed: [], more: false, rateLimited: false, throttled: false, reason: "add_identity" });
-    const renderer = landed();
+    const onClose = jest.fn();
+    const renderer = landed({ onClose });
     await press(byId(renderer, "add-identity-landed-send"));
     await flush();
     expect(maybeId(renderer, "otp")).toBeUndefined();
-    expect(maybeId(renderer, "add-identity-none")).toBeTruthy();
+    expect(maybeId(renderer, "add-identity-none")).toBeUndefined();
+    expect(mockInvoke).toHaveBeenLastCalledWith("claim-link", {
+      body: { op: "resolve", code: "AB12CD34EF" },
+    });
+    expect(onClose).toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith("/purchases/rsvp/rsvp-own-1");
+  });
+
+  test("already proven on an owned ticket link: the ticket opens", async () => {
+    mockInvoke
+      .mockResolvedValueOnce({ data: { ok: true, alreadyConfirmed: true, claimed: { count: 0, more: false, claimed: [] } }, error: null })
+      .mockResolvedValueOnce({
+        data: {
+          ok: true, status: "active", kind: "ticket", noun: "ticket", title: "Live payment test",
+          ownedByCaller: true, ownedKind: "order", ownedId: "ticket-own-1",
+        },
+        error: null,
+      });
+    const onClose = jest.fn();
+    const renderer = landed({ onClose });
+    await press(byId(renderer, "add-identity-landed-send"));
+    await flush();
+    expect(maybeId(renderer, "add-identity-none")).toBeUndefined();
+    expect(mockPush).toHaveBeenCalledWith("/purchases/order/ticket-own-1");
   });
 
   test.each([

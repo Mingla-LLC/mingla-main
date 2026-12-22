@@ -62,7 +62,9 @@ import type {
   ClaimedEntry,
   PendingClaim,
 } from "../../services/attendanceClaimService";
+import { resolvePendingClaimCode } from "../../services/attendanceClaimService";
 import { runClaimSweep } from "../../services/claimSweep";
+import { ownedClaimPath } from "../../utils/claimLinkOwnership";
 import {
   claimedEntryMetaLine,
   claimedEntryPath,
@@ -378,8 +380,24 @@ export function AddIdentitySheet({
         channel: linkContact.channel,
       });
       if (result.alreadyConfirmed) {
+        // #4995: the contact on this link is already this account's, so the
+        // pass is too: open it (a pending RSVP opens its pending screen)
+        // rather than "No tickets on … yet".
+        const run = runRef.current;
+        const fresh = await resolvePendingClaimCode(claimLink.code).catch(() => null);
+        if (userId) {
+          await queryClient
+            .invalidateQueries({ queryKey: purchaseKeys.all })
+            .catch(() => undefined);
+        }
+        if (run !== runRef.current) return;
         setBusy(false);
-        await check({ foundCount: result.foundCount, claimed: result.claimed });
+        const path =
+          ownedClaimPath(fresh?.status === "claim" ? fresh.claim : null) ??
+          ownedClaimPath(claimLink) ??
+          "/purchases";
+        onClose();
+        router.push(path as never);
         return;
       }
       if (!result.challengeId) throw new ClaimContactError("unavailable");
@@ -395,7 +413,7 @@ export function AddIdentitySheet({
     } finally {
       setBusy(false);
     }
-  }, [busy, check, claimLink, errorCopy, linkContact]);
+  }, [busy, claimLink, errorCopy, linkContact, onClose, router, userId]);
 
   const send = useCallback(async (): Promise<void> => {
     if (busy) return;
