@@ -12,10 +12,12 @@
 --
 -- What this migration adds
 --   * public.brand_reach_shadow_daily(day, scope, ttl_only_refreshes,
---     changed_digests, failed_writes, flushes, first_at, last_at,
---     last_flush_at): one counter row per UTC day and scope (about 30 rows at
---     the 14-day cap). flushes = batch runs whose shadow flush succeeded that
---     day. Counts only.
+--     changed_digests, failed_writes, flushes, expected_runs, first_at,
+--     last_at, last_flush_at): one counter row per UTC day and scope (about 30
+--     rows at the 14-day cap). flushes = batch runs whose shadow flush
+--     succeeded that day; expected_runs = runs a day under the cron schedule
+--     in force at each flush (the largest seen that day, so a schedule change
+--     mid-day never lowers the bar). Counts only.
 --   * public.brand_reach_shadow(brand_id, scope, at, digest_changed): a row
 --     ONLY for a TTL-only refresh whose circle changed (digest_changed is
 --     always true), naming the brand and scope of the missing trigger.
@@ -60,9 +62,9 @@
 --     when, over today and the 14 UTC days before it, there are 0 changed
 --     digests, 0 failed writes, 0 named rows and 0 flush faults; every one of
 --     the 14 full UTC days before today has TTL-only refreshes and flushes >=
---     98 % of the runs the batch job's cron schedule expects that day (read
---     from cron.job; 1440 for '* * * * *'; an unreadable schedule is unknown,
---     never clean); the newest flush is under 5 minutes old (today, a partial
+--     98 % of that day's own stored expected_runs (read from cron.job at each
+--     flush; 1440 for '* * * * *'; an unreadable schedule is unknown, never
+--     clean); the newest flush is under 5 minutes old (today, a partial
 --     day, is not judged for coverage, but a shadow broken right now is
 --     caught); at least two Saturdays and two Sundays (UTC) have refreshes;
 --     and at least one Blast was sent. service_role may EXECUTE.
@@ -153,6 +155,7 @@ CREATE TABLE IF NOT EXISTS public.brand_reach_shadow_daily(
   changed_digests bigint NOT NULL DEFAULT 0 CHECK (changed_digests>=0 AND changed_digests<=ttl_only_refreshes),
   failed_writes bigint NOT NULL DEFAULT 0 CHECK (failed_writes>=0),
   flushes bigint NOT NULL DEFAULT 0 CHECK (flushes>=0),
+  expected_runs numeric CHECK (expected_runs>0),
   first_at timestamptz,
   last_at timestamptz,
   last_flush_at timestamptz,
@@ -219,7 +222,14 @@ DECLARE
   v_day date:=(statement_timestamp() AT TIME ZONE 'UTC')::date;
   v_ff bigint:=GREATEST(0,COALESCE(NULLIF(current_setting('issue_4943_b6.failed_follower',true),''),'0')::bigint);
   v_fe bigint:=GREATEST(0,COALESCE(NULLIF(current_setting('issue_4943_b6.failed_extended',true),''),'0')::bigint);
+  v_schedule text; v_expected numeric;
 BEGIN
+  -- Runs a day under the batch job's schedule in force now (pg_cron, read as owner).
+  IF to_regclass('cron.job') IS NOT NULL THEN
+    EXECUTE 'SELECT j.schedule FROM cron.job j WHERE j.jobname=$1 AND j.active AND j.command ~ ''issue_1777_refresh_brand_reach_batch'' ORDER BY j.jobid LIMIT 1'
+      INTO v_schedule USING 'issue_1777_brand_reach_refresh';
+  END IF;
+  v_expected:=public.issue_4943_b6_cron_runs_per_day(v_schedule);
   -- Only a tally the refresh created (as postgres) counts; a table another
   -- role created first under this name is refused, and the batch records a fault.
   IF v_tally IS NOT NULL AND (SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid=v_tally)<>'postgres'::regrole THEN
@@ -228,12 +238,12 @@ BEGIN
   CREATE TEMP TABLE IF NOT EXISTS issue_4943_b6_shadow_tally(scope text,day date,changed boolean,at timestamptz) ON COMMIT DROP;
   -- Every flush counts once per scope on today's rows (flushes,
   -- last_flush_at), whether or not it carries refreshes.
-  INSERT INTO public.brand_reach_shadow_daily AS d(day,scope,ttl_only_refreshes,changed_digests,failed_writes,flushes,first_at,last_at,last_flush_at)
-  SELECT x.day,x.scope,sum(x.n),sum(x.c),sum(x.f),sum(x.fl),min(x.at),max(x.at),max(x.fa)
+  INSERT INTO public.brand_reach_shadow_daily AS d(day,scope,ttl_only_refreshes,changed_digests,failed_writes,flushes,expected_runs,first_at,last_at,last_flush_at)
+  SELECT x.day,x.scope,sum(x.n),sum(x.c),sum(x.f),sum(x.fl),max(x.ex),min(x.at),max(x.at),max(x.fa)
     FROM (
-      SELECT t.day,t.scope,1 AS n,CASE WHEN t.changed THEN 1 ELSE 0 END AS c,0::bigint AS f,0 AS fl,t.at,NULL::timestamptz AS fa FROM pg_temp.issue_4943_b6_shadow_tally t
-      UNION ALL SELECT v_day,'follower',0,0,v_ff,1,NULL::timestamptz,statement_timestamp()
-      UNION ALL SELECT v_day,'extended',0,0,v_fe,1,NULL::timestamptz,statement_timestamp()
+      SELECT t.day,t.scope,1 AS n,CASE WHEN t.changed THEN 1 ELSE 0 END AS c,0::bigint AS f,0 AS fl,NULL::numeric AS ex,t.at,NULL::timestamptz AS fa FROM pg_temp.issue_4943_b6_shadow_tally t
+      UNION ALL SELECT v_day,'follower',0,0,v_ff,1,v_expected,NULL::timestamptz,statement_timestamp()
+      UNION ALL SELECT v_day,'extended',0,0,v_fe,1,v_expected,NULL::timestamptz,statement_timestamp()
     ) x
    GROUP BY x.day,x.scope ORDER BY x.day,x.scope
   ON CONFLICT(day,scope) DO UPDATE SET
@@ -241,6 +251,7 @@ BEGIN
     changed_digests=d.changed_digests+EXCLUDED.changed_digests,
     failed_writes=d.failed_writes+EXCLUDED.failed_writes,
     flushes=d.flushes+EXCLUDED.flushes,
+    expected_runs=GREATEST(d.expected_runs,EXCLUDED.expected_runs),
     first_at=LEAST(d.first_at,EXCLUDED.first_at),
     last_at=GREATEST(d.last_at,EXCLUDED.last_at),
     last_flush_at=GREATEST(d.last_flush_at,EXCLUDED.last_flush_at);
@@ -560,7 +571,8 @@ BEGIN
         +(SELECT count(*) FROM public.marketing_send_groups g WHERE g.status IN ('running','completed','partial') AND g.started_at>=((v_today-14)::timestamp AT TIME ZONE 'UTC') AND g.started_at<=statement_timestamp())
     INTO v_blasts14;
   SELECT count(*) INTO v_faults FROM public.brand_reach_shadow_faults f WHERE f.at>=v_bound;
-  -- Runs a day the refresh batch is scheduled for (pg_cron, read as owner).
+  -- Runs a day under the schedule in force now (reported only; each day is
+  -- judged against its own stored expected_runs).
   IF to_regclass('cron.job') IS NOT NULL THEN
     EXECUTE 'SELECT j.schedule FROM cron.job j WHERE j.jobname=$1 AND j.active AND j.command ~ ''issue_1777_refresh_brand_reach_batch'' ORDER BY j.jobid LIMIT 1'
       INTO v_schedule USING 'issue_1777_brand_reach_refresh';
@@ -578,7 +590,7 @@ BEGIN
   ),
   fortnight AS (
     SELECT d.scope AS sc,sum(d.changed_digests)::bigint AS c,sum(d.failed_writes)::bigint AS fw,
-      count(*) FILTER(WHERE d.day BETWEEN v_today-14 AND v_today-1 AND d.ttl_only_refreshes>0 AND d.flushes>=0.98*v_expected) AS full_days,
+      count(*) FILTER(WHERE d.day BETWEEN v_today-14 AND v_today-1 AND d.ttl_only_refreshes>0 AND d.flushes>=0.98*d.expected_runs) AS full_days,
       count(*) FILTER(WHERE d.ttl_only_refreshes>0 AND extract(isodow FROM d.day)=6) AS saturdays,
       count(*) FILTER(WHERE d.ttl_only_refreshes>0 AND extract(isodow FROM d.day)=7) AS sundays
       FROM public.brand_reach_shadow_daily d
@@ -602,7 +614,7 @@ REVOKE ALL ON FUNCTION public.issue_4943_b6_reach_shadow_report(integer) FROM PU
 GRANT EXECUTE ON FUNCTION public.issue_4943_b6_reach_shadow_report(integer) TO service_role;
 ALTER FUNCTION public.issue_4943_b6_reach_shadow_report(integer) OWNER TO postgres;
 COMMENT ON FUNCTION public.issue_4943_b6_reach_shadow_report(integer) IS
-  'Issue #4943 B6 shadow report. Per scope over the last p_days (1..14) UTC days: TTL-only refreshes, changed digests, failed shadow writes, first_at and Blast sends. safe_to_switch needs, over today and the 14 UTC days before: 0 changed, 0 failed writes, 0 named rows, 0 flush faults, refreshes and >= 98 % of the scheduled flushes on each of the 14 full days, a flush in the last 5 minutes, two Saturdays and two Sundays, and at least one Blast.';
+  'Issue #4943 B6 shadow report. Per scope over the last p_days (1..14) UTC days: TTL-only refreshes, changed digests, failed shadow writes, first_at and Blast sends. safe_to_switch needs, over today and the 14 UTC days before: 0 changed, 0 failed writes, 0 named rows, 0 flush faults, refreshes and at least 98 % of the stored expected runs flushed on each of the 14 full days, a flush in the last 5 minutes, two Saturdays and two Sundays, and at least one Blast.';
 
 DO $catalog$
 DECLARE

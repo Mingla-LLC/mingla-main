@@ -40,7 +40,10 @@
 --       rolled-back batch run gives true; day -14 short of runs gives false; a
 --       shadow broken and staying broken (daily, faults and named-row tables
 --       all failing) gives false because the newest flush is stale; a fault
---       at 00:30 on UTC day -14 survives the batch prune and still gives false
+--       at 00:30 on UTC day -14 survives the batch prune and still gives false;
+--       a day with 300 flushes stored under the every-minute schedule stays
+--       false after the job is changed to */5 (each day keeps its own
+--       expected_runs, the larger one when it changed mid-day)
 --   T12 (separate transactions, two sessions via dblink) an ACCESS EXCLUSIVE
 --       lock held on brand_reach_shadow, then on brand_reach_shadow_daily,
 --       delays the batch by under 1 s, the refresh still writes its result,
@@ -53,6 +56,13 @@ DELETE FROM public.brand_reach_refresh_state s WHERE NOT EXISTS(SELECT 1 FROM pu
 DELETE FROM public.brand_reach_shadow;
 DELETE FROM public.brand_reach_shadow_daily;
 DELETE FROM public.brand_reach_shadow_faults;
+-- The batch's cron job, active and every minute, inside this transaction only.
+UPDATE cron.job SET active=true,schedule='* * * * *' WHERE jobname='issue_1777_brand_reach_refresh';
+DO $cronjob$
+BEGIN
+  IF NOT EXISTS(SELECT 1 FROM cron.job WHERE jobname='issue_1777_brand_reach_refresh' AND active AND command ~ 'issue_1777_refresh_brand_reach_batch') THEN RAISE EXCEPTION 'setup: cron job issue_1777_brand_reach_refresh missing'; END IF;
+END;
+$cronjob$;
 INSERT INTO auth.users(id) VALUES ('49430b60-0000-4000-8000-000000000001'),('49430b60-0000-4000-8000-a00000000001'),('49430b60-0000-4000-8000-a00000000002'),('49430b60-0000-4000-8000-a00000000003'),('49430b60-0000-4000-8000-a00000000004'),('49430b60-0000-4000-8000-a00000000005'),('49430b60-0000-4000-8000-b00000000001'),('49430b60-0000-4000-8000-b00000000002'),('49430b60-0000-4000-8000-b00000000003'),('49430b60-0000-4000-8000-b00000000004'),('49430b60-0000-4000-8000-b00000000005');
 INSERT INTO public.creator_accounts(id,email) VALUES('49430b60-0000-4000-8000-000000000001','owner-4943-b6@example.test');
 INSERT INTO public.brands(id,account_id,name,slug,default_currency,created_at,updated_at) VALUES
@@ -405,6 +415,7 @@ BEGIN
   v_left:=ARRAY(SELECT statement_timestamp()-at FROM public.brand_reach_shadow WHERE brand_id='49430b60-2000-4000-8000-000000000005' ORDER BY at);
   IF cardinality(v_left)<>2 OR (SELECT min(at) FROM public.brand_reach_shadow WHERE brand_id='49430b60-2000-4000-8000-000000000005')<>(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+interval '30 minutes' THEN RAISE EXCEPTION 'T5 FAIL: named rows left after prune %',v_left; END IF;
   IF ARRAY(SELECT sql_state FROM public.brand_reach_shadow_faults ORDER BY at)<>ARRAY['T5kept'] THEN RAISE EXCEPTION 'T5 FAIL: faults left after prune %',ARRAY(SELECT sql_state FROM public.brand_reach_shadow_faults ORDER BY at); END IF;
+  IF (SELECT array_agg(DISTINCT expected_runs) FROM public.brand_reach_shadow_daily WHERE day=v_today)<>ARRAY[1440::numeric] THEN RAISE EXCEPTION 'T5 FAIL: the flush did not store the expected runs'; END IF;
   IF (SELECT min(flushes) FROM public.brand_reach_shadow_daily WHERE day=v_today)<1 OR (SELECT min(last_flush_at) FROM public.brand_reach_shadow_daily WHERE day=v_today) IS NULL THEN RAISE EXCEPTION 'T5 FAIL: the flush was not counted on both scopes'; END IF;
   v_days:=ARRAY(SELECT v_today-day FROM public.brand_reach_shadow_daily WHERE day<v_today ORDER BY day);
   IF v_days<>ARRAY[14,3] THEN RAISE EXCEPTION 'T5 FAIL: daily rows left %',v_days; END IF;
@@ -503,8 +514,8 @@ END;
 $t7a$;
 -- 15 clean UTC days (today-14 .. today), 100 refreshes and every scheduled
 -- flush (1440) a day per scope; today's newest flush is now.
-INSERT INTO public.brand_reach_shadow_daily(day,scope,ttl_only_refreshes,changed_digests,flushes,first_at,last_at,last_flush_at)
-SELECT d::date,sc,100,0,1440,d+interval '1 hour',d+interval '23 hours',LEAST(d+interval '23 hours',statement_timestamp())
+INSERT INTO public.brand_reach_shadow_daily(day,scope,ttl_only_refreshes,changed_digests,flushes,expected_runs,first_at,last_at,last_flush_at)
+SELECT d::date,sc,100,0,1440,1440,d+interval '1 hour',d+interval '23 hours',LEAST(d+interval '23 hours',statement_timestamp())
   FROM generate_series(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp,((statement_timestamp() AT TIME ZONE 'UTC')::date)::timestamp,interval '1 day') g(dd)
   CROSS JOIN LATERAL (SELECT g.dd AT TIME ZONE 'UTC' AS d) x
   CROSS JOIN (VALUES('follower'),('extended')) s(sc);
@@ -640,6 +651,20 @@ BEGIN
 END;
 $t13d$;
 ROLLBACK TO SAVEPOINT t13;
+-- A day judged by the schedule in force on that day, not today's.
+SAVEPOINT t13f;
+UPDATE public.brand_reach_shadow_daily SET flushes=300 WHERE scope='follower' AND day=(statement_timestamp() AT TIME ZONE 'UTC')::date-3;
+UPDATE cron.job SET schedule='*/5 * * * *' WHERE jobname='issue_1777_brand_reach_refresh';
+SELECT public.issue_1777_refresh_brand_reach_batch(1);
+DO $t13f$
+BEGIN
+  IF (SELECT max(expected_runs_per_day) FROM public.issue_4943_b6_reach_shadow_report(14))<>288 THEN RAISE EXCEPTION 'T13f setup: schedule not */5'; END IF;
+  IF (SELECT expected_runs FROM public.brand_reach_shadow_daily WHERE scope='follower' AND day=(statement_timestamp() AT TIME ZONE 'UTC')::date)<>1440 THEN RAISE EXCEPTION 'T13f FAIL: a mid-day schedule change lowered today''s expected runs'; END IF;
+  IF pg_temp.t_b6_safe()<>ARRAY[false,true] THEN RAISE EXCEPTION 'T13f FAIL: 300 flushes under an every-minute day gave % after */5',pg_temp.t_b6_safe(); END IF;
+  RAISE NOTICE 'PASS T13f';
+END;
+$t13f$;
+ROLLBACK TO SAVEPOINT t13f;
 -- A fault at 00:30 on UTC day -14 survives the batch prune and keeps it unsafe.
 SAVEPOINT t13e;
 INSERT INTO public.brand_reach_shadow_faults(at,stage,sql_state) VALUES((((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp AT TIME ZONE 'UTC')+interval '30 minutes','flush','T13e');
