@@ -720,8 +720,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // paid-checkout-py-charge (#4988): migration 20290313100000_paid_checkout_py_charge_identity registered after 20290311004912 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in the #1931 and #2117 lists
 // #4847 tidy-up fix: migration 20290311104847_issue_4847_ops_reconcile_host_app_cards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117.
 // #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; both skipped by EXACT filename in the #1931 and #2117 filtered replays (they read leads, lead_events, card_links and CRM tables those lanes skip).
-// #4995 + #4572 (PR #4996): migrations 20290314000100, 20290314000200 and 20290314000300 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117.
-export const BOOTSTRAP_SHA256 = "21bd24b4b2a96af1173446131cfdc02c7a3403e4144327e71a0b12f4ac7cdaf2";
+// #4995 + #4572 (PR #4996): migrations 20290314000100, 20290314000200 and 20290314000300 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; 20290314000100 skipped by EXACT filename in the #1931 and #2117 filtered replays (it reads claim_links, the #2489 gate and the #4508 reader those lanes skip).
+export const BOOTSTRAP_SHA256 = "4e0744b7b01261ea57f8980ed03d3ab370999f9062c06ffbf018836f45fa0c7b";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
