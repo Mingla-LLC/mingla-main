@@ -4,24 +4,40 @@
 // and refund service; only network and chrome leaves are probes (harness of
 // issue_3281_cancelled_past_date_editor_save).
 //
-//   RA-1  a date drop with a guest-list booking → "Cancel the guest list
-//         first" (Open Guests); no refund-order call, no save.
+//   RA-1  a date drop with a guest-list booking whose days are unknown →
+//         "Cancel the guest list first" (Open Guests); no refund, no save.
 //   RA-2  a time change with a guest-list booking → Refund all refunds the
 //         buyer only and saves with acknowledgeSoldImpact.
-//   RA-3  a cash door sale blocks refund-all ("Refund or cancel these first").
-//   RA-4  guest list only, the server refuses the date drop / time change →
-//         the guest-list dialog instead of the toast.
+//   RA-3  a cash door sale does not block a time change (nothing is removed;
+//         it keeps its ticket); a card reader door sale on a dropped day does.
+//   RA-4  guest list only, the server refuses a date drop → the guest-list
+//         dialog; a time change → the no-money confirm → the save with the
+//         acknowledgement and no refund.
 //   RA-5  nobody known, the server refuses → the date-drop toast (T-02 copy).
 //   RA-6  a booking added between the dialog and the confirm (fresh read) →
 //         stops before any refund.
-//   RA-7  the fresh read fails → nothing refunded.
+//   RA-7  the fresh read fails → nothing refunded, the failure is reported.
 //   RA-8  a partial failure → schedule untouched, orders cache invalidated.
+//   RA-9  a comp only on a kept day → refund-all; on the dropped day → block.
+//   RA-10 a paid order with a £0 ticket on the dropped day → block before any
+//         refund.
+//   RA-11 single-date and one-occurrence recurring moves with [paid, comp] →
+//         refund-all + acknowledgement (the row is retimed in place).
+//   RA-12 recurrence and when-mode changes: the pre-save dialog and the
+//         server's refusal map to the same dialogs.
+//   RA-13 a buyer added after the confirm → nothing refunded, the dialog again
+//         with the new count; the no-money confirm turns into refund-all.
+//   RA-14 the no-money save fails → "Nothing was refunded", not "Refunds went
+//         through".
 //
-// FAILS-ON-REVERT: refundAllAndChange back on the four schedule reasons →
-// RA-1/RA-3; the fresh read back to the cached orders → RA-6; the guard after
-// the fresh read → RA-6; the save-catch guest-list branch → RA-4; the orders
-// invalidation → RA-8. (The refund service's own filters are pinned in
-// src/services/__tests__/issue_3281_refund_all_plan.implementor.test.ts.)
+// FAILS-ON-REVERT: refund-all back on every schedule reason → RA-1/RA-3/RA-9;
+// "block only a removed date" back to "any guest list blocks a date drop" →
+// RA-9/RA-11; the one-occurrence exception → RA-11; the fresh read back to the
+// cached orders, or the guard after it → RA-6; the confirmed-set check → RA-13;
+// the save-catch verdict → RA-4/RA-12; the orders invalidation → RA-8; the
+// reported read failure → RA-7. (The plan, the removal and the words are
+// pinned in src/services/__tests__/issue_3281_refund_all_plan.implementor.test.ts
+// and issue_3281_schedule_date_removal.implementor.test.ts.)
 
 import React from "react";
 
@@ -60,8 +76,29 @@ const mockInvoke = jest.fn<(name: string, options: { body: Record<string, unknow
 
 // The REAL refund service (lazy-loaded by the editor) runs on this client:
 // only the edge function call is a probe.
+// The REAL date-keys hook reads event_dates through `from`: `dateRows` is what
+// the server holds (null = the read fails).
+// Only the columns the read selects come back, as from PostgREST.
+let dateRows: Array<Record<string, unknown>> | null = null;
+let selectedColumns: string[] = [];
+const dateRowsQuery = {
+  select: (columns: string) => {
+    selectedColumns = columns.split(",");
+    return dateRowsQuery;
+  },
+  eq: async () =>
+    dateRows === null
+      ? { data: null, error: { message: "offline" } }
+      : {
+          data: dateRows.map((row) =>
+            Object.fromEntries(Object.entries(row).filter(([k]) => selectedColumns.includes(k))),
+          ),
+          error: null,
+        },
+};
 jest.mock("../../../services/supabase", () => ({
   supabase: {
+    from: () => dateRowsQuery,
     rpc: (name: string, args: Record<string, unknown>) => mockRpc(name, args),
     functions: {
       invoke: (name: string, options: { body: Record<string, unknown> }) =>
@@ -333,17 +370,48 @@ const order = (id: string, extra: Partial<OrderRecord> = {}): OrderRecord =>
     ...extra,
   }) as OrderRecord;
 
+const rowsFor = (ids: string[], dates: string[]) =>
+  ids.map((id, i) => ({
+    id,
+    occurrence_key: id,
+    cancelled_at: null,
+    start_at: `${dates[i]}T20:00:00Z`,
+    end_at: `${dates[i]}T23:30:00Z`,
+    timezone: "Europe/London",
+  }));
+const nightRows = rowsFor(["d_fri", "d_sat", "d_sun"], ["2099-12-18", "2099-12-19", "2099-12-20"]);
+
+const pass = (eventDateIds: string[], ticketTypeId = "ticket-ga") => ({
+  ticketId: `pass-${eventDateIds.join("-")}-${ticketTypeId}`,
+  ticketTypeId,
+  eventDateIds,
+  status: "valid",
+  usedAt: null,
+});
+
 const paidA = order("paid-a");
 const paidB = order("paid-b");
 const comp = order("comp-1", { source: "comp", paymentMethod: "free", lines: [line("comp-line", 0)] });
 const cashDoor = order("cash-1", { source: "door_sale", paymentMethod: "cash" });
+const readerDoorSun = order("reader-1", {
+  source: "door_sale",
+  paymentMethod: "card_reader",
+  ticketDays: [pass(["d_sun"])],
+});
+const compOn = (id: string, days: string[]): OrderRecord =>
+  order(id, {
+    source: "comp",
+    paymentMethod: "free",
+    lines: [line(`${id}-line`, 0)],
+    ticketDays: [pass(days)],
+  });
 
 interface Mounted {
   tree: Renderer;
   client: QueryClient;
 }
 
-const mountEditor = async (): Promise<Mounted> => {
+const mountEditor = async (event: LiveEvent = liveEvent): Promise<Mounted> => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
@@ -352,7 +420,7 @@ const mountEditor = async (): Promise<Mounted> => {
     tree = TestRenderer.create(
       <QueryClientProvider client={client}>
         <EditPublishedScreen
-          liveEvent={liveEvent}
+          liveEvent={event}
           disableLocalSaveReason="Server-loaded events are readable here."
           buyerCount={{ count: 1, isLoading: false, isError: false, refetch: jest.fn() } as never}
         />
@@ -422,6 +490,7 @@ const refundOk = async (
 
 beforeEach(() => {
   serverOrders = [];
+  dateRows = nightRows;
   mockFetchOrders.mockClear();
   mockRouter.push.mockClear();
   mockInvoke.mockReset();
@@ -462,6 +531,9 @@ describe("#3281 bundle 5 — refund-all and the guest list", () => {
     expect(dialog?.props.title).toBe("Refund all & change?");
     expect(dialog?.props.variant).toBe("holdToConfirm");
     expect(String(dialog?.props.description)).toMatch(/^1 buyer has tickets/);
+    expect(String(dialog?.props.description)).toContain(
+      "1 guest-list booking keeps its ticket at the new time.",
+    );
     await confirmDialog(tree);
 
     expect(invokedOrders()).toEqual(["paid-a"]);
@@ -474,39 +546,86 @@ describe("#3281 bundle 5 — refund-all and the guest list", () => {
     await act(async () => tree.unmount());
   });
 
-  test("RA-3 a cash door sale blocks refund-all on a time change (refund-order can't refund it)", async () => {
+  test("RA-3a a cash door sale does not block a time change: the buyer is refunded, the door sale keeps its ticket", async () => {
     serverOrders = [paidA, cashDoor];
     const { tree } = await mountEditor();
     await saveChange(tree, laterDoors);
 
     const dialog = rejectDialog(tree);
+    expect(dialog?.props.title).toBe("Refund all & change?");
+    expect(String(dialog?.props.description)).toContain(
+      "1 door sale taken in cash, by card reader or marked as paid keeps its ticket at the new time.",
+    );
+    await confirmDialog(tree);
+    expect(invokedOrders()).toEqual(["paid-a"]);
+    expect(atomicCalls()).toHaveLength(1);
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-3b a card reader door sale on the dropped day blocks before any refund (Open Orders)", async () => {
+    serverOrders = [paidA, readerDoorSun];
+    const { tree } = await mountEditor();
+    await saveChange(tree, dropSunday);
+
+    const dialog = rejectDialog(tree);
     expect(dialog?.props.title).toBe("Refund or cancel these first");
     expect(dialog?.props.confirmLabel).toBe("Open Orders");
-    expect(String(dialog?.props.description)).toContain("1 cash or manual door sale can't be refunded from here.");
+    expect(String(dialog?.props.description)).toBe(
+      "1 door sale taken in cash, by card reader or marked as paid holds tickets for a date this change removes and can't be refunded from here. Refund or cancel it in Orders first. Then saving asks you to refund the buyer in full. No money has moved.",
+    );
     await confirmDialog(tree);
     expect(mockRouter.push).toHaveBeenCalledWith("/event/event-3281/orders");
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(atomicCalls()).toHaveLength(0);
+    await act(async () => tree.unmount());
+  });
+
+  const serverRefuses = (code: string): void => {
+    mockRpc.mockImplementation(async (name, args) => {
+      if (name !== "business_update_live_event_atomic") return { data: 0, error: null };
+      const when = (args.p_patch as { when?: Record<string, unknown> }).when;
+      return when?.acknowledgeSoldImpact === true
+        ? { data: { id: SERVER_EVENT_ID }, error: null }
+        : { data: null, error: { message: code } };
+    });
+  };
+
+  test("RA-4a guest list only, the server refuses a date drop → the guest-list dialog, not a toast", async () => {
+    serverOrders = [comp];
+    serverRefuses("multi_date_remove_with_sales");
+    const { tree } = await mountEditor();
+    await saveChange(tree, dropSunday);
+
+    expect(atomicCalls()).toHaveLength(1);
+    expect(rejectDialog(tree)?.props.title).toBe("Cancel the guest list first");
+    expect(toastMessage(tree)).not.toBe(DATE_DROP_TOAST);
     expect(mockInvoke).not.toHaveBeenCalled();
     await act(async () => tree.unmount());
   });
 
-  test.each([
-    ["a dropped date", dropSunday, "multi_date_remove_with_sales"],
-    ["a time change", laterDoors, "schedule_change_with_sales"],
-  ])("RA-4 guest list only: the server refuses %s → the guest-list dialog, not a toast", async (_label, change, code) => {
-    serverOrders = [comp];
-    mockRpc.mockImplementation(async (name) =>
-      name === "business_update_live_event_atomic"
-        ? { data: null, error: { message: code } }
-        : { data: 0, error: null },
-    );
+  test("RA-4b guest list only, the server refuses a time change → the no-money confirm → saved with the acknowledgement, no refund", async () => {
+    serverOrders = [comp, comp];
+    serverRefuses("schedule_change_with_sales");
     const { tree } = await mountEditor();
-    await saveChange(tree, change);
+    await saveChange(tree, laterDoors);
 
-    expect(atomicCalls()).toHaveLength(1);
     const dialog = rejectDialog(tree);
-    expect(dialog?.props.title).toBe("Cancel the guest list first");
-    expect(toastMessage(tree)).not.toBe(DATE_DROP_TOAST);
+    expect(dialog?.props.title).toBe("Save the change?");
+    expect(dialog?.props.variant).toBe("simple");
+    expect(dialog?.props.destructive).not.toBe(true);
+    expect(dialog?.props.confirmLabel).toBe("Save change");
+    expect(String(dialog?.props.description)).toBe(
+      "Nobody needs a refund. 2 guest-list bookings keep their tickets at the new time. No money moves.",
+    );
+    await confirmDialog(tree);
+
     expect(mockInvoke).not.toHaveBeenCalled();
+    const atomic = atomicCalls();
+    expect(atomic).toHaveLength(2);
+    const when = (atomic[1].p_patch as { when: Record<string, unknown> }).when;
+    expect(when.acknowledgeSoldImpact).toBe(true);
+    expect(when.when).toEqual(expect.objectContaining({ doorsOpen: "21:00" }));
+    expect(toastMessage(tree)).toBe("Schedule updated.");
     await act(async () => tree.unmount());
   });
 
@@ -552,7 +671,10 @@ describe("#3281 bundle 5 — refund-all and the guest list", () => {
 
     expect(mockInvoke).not.toHaveBeenCalled();
     expect(atomicCalls()).toHaveLength(0);
-    expect(toastMessage(tree)).toBe("Couldn't check the latest orders. Nothing was refunded. Try again.");
+    // #4677 A — the words stay; the failure is reported with a reference.
+    expect(String(toastMessage(tree))).toMatch(
+      /^Couldn't check the latest orders\. Nothing was refunded\. Try again\. .*Reference/,
+    );
     await act(async () => tree.unmount());
   });
 
@@ -575,6 +697,170 @@ describe("#3281 bundle 5 — refund-all and the guest list", () => {
     expect(atomicCalls()).toHaveLength(0);
     expect(String(toastMessage(tree))).toMatch(/^Refunds incomplete — 1 failed \(Buyer paid-a\)\. Schedule NOT changed\./);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["event-orders", SERVER_EVENT_ID] });
+    await act(async () => tree.unmount());
+  });
+  test("RA-9 a comp only on a kept day does not block a date drop; on the dropped day it does", async () => {
+    serverOrders = [paidA, compOn("comp-fri", ["d_fri"])];
+    const kept = await mountEditor();
+    await saveChange(kept.tree, dropSunday);
+    expect(rejectDialog(kept.tree)?.props.title).toBe("Refund all & change?");
+    expect(String(rejectDialog(kept.tree)?.props.description)).toContain(
+      "1 guest-list booking keeps its ticket on the dates you keep.",
+    );
+    await confirmDialog(kept.tree);
+    expect(invokedOrders()).toEqual(["paid-a"]);
+    expect(((atomicCalls()[0].p_patch as { when: Record<string, unknown> }).when).acknowledgeSoldImpact).toBe(true);
+    await act(async () => kept.tree.unmount());
+
+    mockInvoke.mockClear();
+    mockRpc.mockClear();
+    serverOrders = [paidA, compOn("comp-sun", ["d_sun"])];
+    const dropped = await mountEditor();
+    await saveChange(dropped.tree, dropSunday);
+    expect(rejectDialog(dropped.tree)?.props.title).toBe("Cancel the guest list first");
+    expect(mockInvoke).not.toHaveBeenCalled();
+    await act(async () => dropped.tree.unmount());
+  });
+
+  test("RA-10 a paid order with a £0 ticket on the dropped day blocks before any refund", async () => {
+    const mixed = order("mixed-1", {
+      lines: [line("mixed-paid", 25), { ...line("mixed-zero", 0), ticketTypeId: "ticket-zero" }],
+      ticketDays: [pass(["d_fri"]), pass(["d_sun"], "ticket-zero")],
+    });
+    serverOrders = [mixed];
+    const { tree } = await mountEditor();
+    await saveChange(tree, dropSunday);
+
+    const dialog = rejectDialog(tree);
+    expect(dialog?.props.title).toBe("Refund or cancel these first");
+    expect(String(dialog?.props.description)).toContain("1 free ticket on a paid order holds tickets for a date this change removes");
+    await confirmDialog(tree);
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(atomicCalls()).toHaveLength(0);
+    await act(async () => tree.unmount());
+  });
+
+  const singleEvent: LiveEvent = { ...liveEvent, whenMode: "single", multiDates: null };
+  const onceRule = { preset: "weekly" as const, byDay: "FR" as const, termination: { kind: "count" as const, count: 1 } };
+  const recurringOnce: LiveEvent = { ...liveEvent, whenMode: "recurring", multiDates: null, recurrenceRule: onceRule };
+
+  test.each([
+    ["a single-date event", singleEvent],
+    ["a one-occurrence recurring event", recurringOnce],
+  ])("RA-11 %s moving day with [paid, comp]: refund-all + acknowledgement, no guest-list dialog", async (_label, event) => {
+    dateRows = rowsFor(["d_only"], ["2099-12-18"]);
+    serverOrders = [paidA, comp];
+    const { tree } = await mountEditor(event);
+    await saveChange(tree, { date: "2099-12-25" });
+
+    const dialog = rejectDialog(tree);
+    expect(dialog?.props.title).toBe("Refund all & change?");
+    expect(String(dialog?.props.description)).toContain("1 guest-list booking keeps its ticket on the new date.");
+    await confirmDialog(tree);
+    expect(invokedOrders()).toEqual(["paid-a"]);
+    const atomic = atomicCalls();
+    expect(atomic).toHaveLength(1);
+    const when = (atomic[0].p_patch as { when: Record<string, unknown> }).when;
+    expect(when.acknowledgeSoldImpact).toBe(true);
+    expect(when.when).toEqual(expect.objectContaining({ date: "2099-12-25" }));
+    await act(async () => tree.unmount());
+  });
+
+  const fourFridays = { preset: "weekly" as const, byDay: "FR" as const, termination: { kind: "count" as const, count: 4 } };
+  const recurringRun: LiveEvent = { ...liveEvent, whenMode: "recurring", multiDates: null, recurrenceRule: fourFridays };
+  const recurrenceCase = {
+    event: recurringRun,
+    change: { recurrenceRule: { ...fourFridays, termination: { kind: "count", count: 2 } } },
+    code: "recurrence_drops_occurrence",
+    words: "To change the recurrence,",
+  };
+  const whenModeCase = {
+    event: liveEvent,
+    change: { whenMode: "single", date: "2099-12-18" },
+    code: "when_mode_drops_active_date",
+    words: "To change the schedule,",
+  };
+
+  test.each([
+    ["recurrence", recurrenceCase],
+    ["when mode", whenModeCase],
+  ])("RA-12 %s: the pre-save dialog names the change, a guest list on a removed date blocks, and the server's refusal gives the same dialog", async (_label, c) => {
+    dateRows = null; // days unknown: every holder reads as on a removed date
+    serverOrders = [paidA];
+    const buyersOnly = await mountEditor(c.event);
+    await saveChange(buyersOnly.tree, c.change);
+    expect(rejectDialog(buyersOnly.tree)?.props.title).toBe("Refund all & change?");
+    expect(String(rejectDialog(buyersOnly.tree)?.props.description)).toContain(c.words);
+    await act(async () => buyersOnly.tree.unmount());
+
+    serverOrders = [paidA, comp];
+    const preSave = await mountEditor(c.event);
+    await saveChange(preSave.tree, c.change);
+    expect(rejectDialog(preSave.tree)?.props.title).toBe("Cancel the guest list first");
+    expect(atomicCalls()).toHaveLength(0);
+    await act(async () => preSave.tree.unmount());
+
+    serverOrders = [comp];
+    serverRefuses(c.code);
+    const refused = await mountEditor(c.event);
+    await saveChange(refused.tree, c.change);
+    expect(atomicCalls()).toHaveLength(1);
+    expect(rejectDialog(refused.tree)?.props.title).toBe("Cancel the guest list first");
+    expect(toastMessage(refused.tree)).not.toBe(DATE_DROP_TOAST);
+    expect(mockInvoke).not.toHaveBeenCalled();
+    await act(async () => refused.tree.unmount());
+  });
+
+  test("RA-13a a buyer added after the confirm: nothing refunded, the dialog again with the new count, then both refunded", async () => {
+    serverOrders = [paidA];
+    const { tree } = await mountEditor();
+    await saveChange(tree, dropSunday);
+    expect(String(rejectDialog(tree)?.props.description)).toMatch(/^1 buyer has tickets/);
+
+    serverOrders = [paidA, paidB];
+    await confirmDialog(tree);
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(atomicCalls()).toHaveLength(0);
+    const again = rejectDialog(tree);
+    expect(again?.props.title).toBe("Refund all & change?");
+    expect(String(again?.props.description)).toMatch(/^2 buyers have tickets/);
+
+    await confirmDialog(tree);
+    expect(invokedOrders()).toEqual(["paid-a", "paid-b"]);
+    expect(atomicCalls()).toHaveLength(1);
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-13b the no-money confirm, then a buyer appears: the refund-all dialog instead, nothing refunded or saved", async () => {
+    serverOrders = [comp];
+    serverRefuses("schedule_change_with_sales");
+    const { tree } = await mountEditor();
+    await saveChange(tree, laterDoors);
+    expect(rejectDialog(tree)?.props.title).toBe("Save the change?");
+
+    serverOrders = [comp, paidA];
+    await confirmDialog(tree);
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(atomicCalls()).toHaveLength(1); // the refused save only
+    expect(rejectDialog(tree)?.props.title).toBe("Refund all & change?");
+    expect(String(rejectDialog(tree)?.props.description)).toMatch(/^1 buyer has tickets/);
+    await act(async () => tree.unmount());
+  });
+  test("RA-14 the no-money save itself fails: the toast says nothing was refunded", async () => {
+    serverOrders = [comp];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_update_live_event_atomic"
+        ? { data: null, error: { message: "schedule_change_with_sales" } }
+        : { data: 0, error: null },
+    );
+    const { tree } = await mountEditor();
+    await saveChange(tree, laterDoors);
+    expect(rejectDialog(tree)?.props.title).toBe("Save the change?");
+    await confirmDialog(tree);
+
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(atomicCalls()).toHaveLength(2);
+    expect(String(toastMessage(tree))).toMatch(/^The schedule change didn't save\. Nothing was refunded\. Try again\./);
     await act(async () => tree.unmount());
   });
 });

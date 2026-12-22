@@ -158,6 +158,8 @@ Deno.test("#3355 D-9 every closed-list refusal code has owner copy and every Hos
       "ticket_currency_must_match_event_currency",
       "paid_currency_not_ready",
       "trip_date_past",
+      // #3281 bundle 5 — the door pricing choke point's closed-event refusal.
+      "door_event_unavailable",
     ]
   ) {
     assert(ARI_REFUSAL_CODES.includes(code), `${code} must be mapped`);

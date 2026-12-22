@@ -211,6 +211,18 @@ export const ARI_REFUSAL_COPY: Readonly<Record<string, AriRefusalCopy>> = Object
       fixRoute: PAYMENTS_ONBOARD,
       who: "admin",
     },
+    // #3281 bundle 5 — the door pricing choke point (issue_4830_door_price,
+    // so biz_door_sale_record / biz_door_sale_quote / the pay code and Tap to
+    // Pay quotes) refuses an event that is cancelled, has ended, or whose
+    // every date is cancelled. The raise rolls the sale back: a definite
+    // "nothing was recorded". Unscoped like every RPC code here (this table
+    // has no per-tool scoping); the token is raised only by the door paths.
+    door_event_unavailable: {
+      message:
+        "This event is cancelled or has ended, so it can't take door sales. Nothing was recorded.",
+      fixRoute: null,
+      who: "anyone",
+    },
   });
 
 export const ARI_REFUSAL_CODES: readonly string[] = Object.freeze(

@@ -347,8 +347,9 @@ const fullRefundLines = (order: OrderRecord): RefundOrderInput["lines"] =>
  * the schedule change and how to report partial failure.
  *
  * issue #3281 (bundle 5) — only the orders planRefundAll calls refundable:
- * guest-list, free and cash / manual door orders are never sent (refund-order
- * can't refund them; the editor blocks the save on them first).
+ * guest-list, free and door-sale orders are never sent (refund-order can't
+ * refund them), nor are a paid order's £0 lines; their tickets stay valid, and
+ * the editor blocks the save first when one holds a date the save removes.
  */
 export const refundAllEventOrders = async (
   orders: OrderRecord[],

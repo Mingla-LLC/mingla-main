@@ -112,8 +112,15 @@ export const useDoorModeTapSale = (input: {
 
   const discard = useCallback((): void => {
     const flow = flowRef.current;
+    const hadPending = pendingRef.current !== null;
     pendingRef.current = null;
-    if (flow === null) return;
+    if (flow === null) {
+      // issue #3281 (bundle 5) — a Charge still waiting for the Terminal
+      // session ("Getting ready…", no flow, no intent yet): nothing to cancel,
+      // but the attempt is over, so the button and Door mode go back to idle.
+      if (hadPending) setState({ kind: "idle" });
+      return;
+    }
     if (!DISCARDABLE.has(flow.getState().kind)) return;
     flowRef.current = null;
     basketRef.current = null;

@@ -16,12 +16,16 @@
  *      stays on screen, the closed state does not;
  *   D4 closed while a tap ended without a charge: Charge never starts a tap,
  *      and (D4b) an event that closes while open closes the tap attempt;
- *   D5 a cash sale refused with door_event_unavailable shows the closed body.
+ *   D5 a cash sale refused with door_event_unavailable shows the closed body;
+ *   D6 the event closes while the Paid confirmation shows (a cash sale, and a
+ *      tap whose approved attempt the closed effect discards back to idle):
+ *      the confirmation stays and the closed state does not cover it.
  *
  * FAILS-ON-REVERT: drop `closed` from the render branch → D2; drop the
  * idle/paid condition → D3; drop the scope or quote `!closed` → D2; drop the
  * handleCharge `closed` guard → D4; drop the closed discard effect → D4b;
- * drop the cash error branch → D5.
+ * drop the cash error branch → D5; drop `&& paid === null` from the closed
+ * render branch → D6.
  *
  *   cd mingla-business && npx jest src/components/door/__tests__/issue_3281_door_closed.implementor.test.tsx
  */
@@ -336,5 +340,48 @@ describe("#3281 bundle 5 — Door mode is closed for a cancelled event", () => {
     const banner = byId(tree, "door-mode-banner");
     expect(banner.length).toBeGreaterThan(0);
     expect(textOf(banner[0] as Node)).toContain(DOOR_MODE_COPY.closedBody);
+  });
+
+  const closeEvent = async (tree: Tree): Promise<void> => {
+    mockEvent = eventWith(ALL_CANCELLED);
+    await act(() => {
+      tree.update(<DoorModeScreen eventId="event-1" source="test" pick={false} rawDraft={DRAFT} methodParam={null} />);
+    });
+    await settle();
+  };
+
+  test("D6: the event closes while a cash sale's Paid confirmation shows → the confirmation stays", async () => {
+    mockRecordSale.mockResolvedValue({ orderId: "order-1", ticketIds: ["t-1"] });
+    const tree = await mount(null);
+    await act(() => {
+      pressable(tree, "door-mode-charge").props.onPress();
+    });
+    await act(() => {
+      pressable(tree, "door-mode-confirm-cash").props.onPress();
+    });
+    await settle();
+    expect(byId(tree, "door-mode-paid").length).toBeGreaterThan(0);
+    await closeEvent(tree);
+    expect(byId(tree, "door-mode-paid").length).toBeGreaterThan(0);
+    expect(textOf(byId(tree, "door-mode-paid")[0] as Node)).toContain(DOOR_MODE_COPY.paid("£10.00"));
+    expect(byId(tree, "door-mode-closed")).toHaveLength(0);
+  });
+
+  test("D6b: the event closes while a tap's Paid confirmation shows → the confirmation stays after the discard", async () => {
+    mockMemory = { method: "tap_to_pay", noted: true };
+    mockTapState = {
+      kind: "approved",
+      amount: AMOUNT,
+      result: { orderId: "order-1", ticketIds: ["t-1"] },
+      cardLabel: "Visa •• 4242",
+    };
+    const tree = await mount(null);
+    expect(byId(tree, "door-mode-paid").length).toBeGreaterThan(0);
+    // The closed effect discards the approved attempt (DISCARDABLE): the hook is idle again.
+    mockTapState = { kind: "idle" };
+    await closeEvent(tree);
+    expect(mockTapDiscard).toHaveBeenCalled();
+    expect(byId(tree, "door-mode-paid").length).toBeGreaterThan(0);
+    expect(byId(tree, "door-mode-closed")).toHaveLength(0);
   });
 });

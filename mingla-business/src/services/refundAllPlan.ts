@@ -1,72 +1,201 @@
 /**
- * issue #3281 (bundle 5) — what "Refund all & change" can and can't refund.
+ * issue #3281 (bundle 5) — what "Refund all & change" can and can't refund,
+ * and whether a schedule save can finish after it.
  *
- * `refund-order` refunds card money only. Over the orders that still hold
- * tickets (paid / part refunded):
+ * `refund-order` refunds card money only, and voids only the lines it is sent.
+ * Over the orders that still hold tickets (paid / part refunded):
  *
- *   guest list (comp)        → `guestList`: no money; cancelled in Guests.
- *   cash / manual door sale  → `door`: money taken by hand; refunded only
- *     through the door refund (the server rejects any other refund path).
- *     Pay code and Tap to Pay are card orders and refund like online ones.
- *   nothing left above 0     → `free`: a free booking; refund-order answers
- *     `refund_lines_required`, so it is cancelled in Orders instead.
- *   otherwise                → `refundable`.
+ *   refundable    an order with a line above 0 cents left: refund-all sends it.
+ *   residual      every holder whose tickets survive refund-all:
+ *     guest_list    a comp (cancelled in Guests);
+ *     door          a door sale (cash, card reader or marked as paid): money
+ *                   taken by hand, refunded only through the door refund;
+ *     free          nothing above 0 cents left (a free booking);
+ *     free_tickets  a paid order's £0 ticket lines that are no "free with"
+ *                   offer: the refund voids only the paid lines it sends, so
+ *                   these tickets stay valid (the order is refundable too).
+ *   Pay code and Tap to Pay are card orders and refund like online ones.
+ *
+ * The server (`business_patch_event_when`, 20290107003281) refuses only a
+ * REMOVED date that something still holds (step 10.5b, ack or not); a
+ * one-occurrence event that moves is retimed in place (P3, W3). So a residual
+ * blocks the save only when it holds a date the save removes.
  *
  * Lean and pure: the live editor imports it eagerly to decide, before any
- * money moves, whether refund-all can finish (orderRefundService itself
- * stays lazy), and refundAllEventOrders refunds only `refundable`.
+ * money moves, what the save needs (orderRefundService itself stays lazy),
+ * and refundAllEventOrders refunds only `refundable`.
  */
 import type { OrderRecord } from "../store/orderStore";
 import { isCompOrder } from "../utils/compOrders";
 import { orderRefundRail } from "../utils/orderRefundActions";
 
+export type RefundAllResidualKind = "guest_list" | "door" | "free" | "free_tickets";
+
+export interface RefundAllResidual {
+  order: OrderRecord;
+  kind: RefundAllResidualKind;
+  /** Tickets that survive refund-all (free_tickets: the £0 ones only). */
+  tickets: number;
+  /**
+   * The event_dates ids those tickets admit; null when unknown or when a pass
+   * admits any day — read as holding every date.
+   */
+  eventDateIds: readonly string[] | null;
+}
+
 export interface RefundAllPlan {
   refundable: OrderRecord[];
-  guestList: number;
-  free: number;
-  door: number;
+  residual: RefundAllResidual[];
 }
+
+/** The pass statuses the server counts as holding a date (issue #3285). */
+const LIVE_PASS = new Set(["valid", "used", "transferred", "refund_pending"]);
 
 const holdsTicket = (order: OrderRecord): boolean =>
   order.status === "paid" || order.status === "refunded_partial";
 
-/** A line refund-order would refund: a paid line with tickets left and cents above 0. */
-const hasRefundableLine = (order: OrderRecord): boolean =>
-  order.lines.some((l) => {
-    const left = l.quantity - l.refundedQuantity;
-    return (
-      left > 0 &&
-      (l.freeWithOrderLineItemId ?? null) === null &&
-      Math.round(left * l.unitPriceGbpAtPurchase * 100) > 0
-    );
-  });
+type Line = OrderRecord["lines"][number];
+
+const left = (l: Line): number => l.quantity - l.refundedQuantity;
+const leftCents = (l: Line): number => Math.round(left(l) * l.unitPriceGbpAtPurchase * 100);
+const isOfferLine = (l: Line): boolean => (l.freeWithOrderLineItemId ?? null) !== null;
+
+/** A line refund-order would refund: tickets left, no offer link, cents above 0. */
+const isRefundableLine = (l: Line): boolean =>
+  left(l) > 0 && !isOfferLine(l) && leftCents(l) > 0;
+
+/** A £0 ticket line the refund never sends, so never voids. */
+const isSurvivingFreeLine = (l: Line): boolean =>
+  left(l) > 0 && !isOfferLine(l) && leftCents(l) <= 0;
+
+type PassFilter = (ticketTypeId: string | null | undefined) => boolean;
+
+const livePasses = (order: OrderRecord, keep: PassFilter) =>
+  (order.ticketDays ?? []).filter((p) => LIVE_PASS.has(p.status) && keep(p.ticketTypeId));
+
+/**
+ * The dates the order's live passes admit (only the passes `keep` accepts);
+ * null when no pass is known or when one admits any day.
+ */
+const datesHeld = (order: OrderRecord, keep: PassFilter): readonly string[] | null => {
+  const passes = livePasses(order, keep);
+  if (passes.length === 0) return null;
+  const ids = new Set<string>();
+  for (const pass of passes) {
+    if (pass.eventDateIds.length === 0) return null;
+    for (const id of pass.eventDateIds) ids.add(id);
+  }
+  return [...ids];
+};
+
+const ticketsLeft = (lines: readonly Line[]): number =>
+  lines.reduce((n, l) => n + Math.max(0, left(l)), 0);
+
+const everyPass: PassFilter = () => true;
 
 export const planRefundAll = (orders: readonly OrderRecord[]): RefundAllPlan => {
-  const plan: RefundAllPlan = { refundable: [], guestList: 0, free: 0, door: 0 };
+  const plan: RefundAllPlan = { refundable: [], residual: [] };
   for (const order of orders) {
     if (!holdsTicket(order)) continue;
-    if (isCompOrder(order)) plan.guestList += 1;
-    else if (orderRefundRail(order) === "door_sale") plan.door += 1;
-    else if (!hasRefundableLine(order)) plan.free += 1;
-    else plan.refundable.push(order);
+    const residual = (kind: RefundAllResidualKind): void => {
+      plan.residual.push({
+        order,
+        kind,
+        tickets: ticketsLeft(order.lines),
+        eventDateIds: datesHeld(order, everyPass),
+      });
+    };
+    if (isCompOrder(order)) residual("guest_list");
+    else if (orderRefundRail(order) === "door_sale") residual("door");
+    else if (!order.lines.some(isRefundableLine)) residual("free");
+    else {
+      plan.refundable.push(order);
+      const freeLines = order.lines.filter(isSurvivingFreeLine);
+      if (freeLines.length === 0) continue;
+      const freeTypes = new Set(freeLines.map((l) => l.ticketTypeId));
+      // A pass with no ticket type could be one of them: counted (safe side).
+      const isFreePass: PassFilter = (t) =>
+        t === null || t === undefined || freeTypes.has(t);
+      const passesKnown = (order.ticketDays ?? []).length > 0;
+      // The £0 lines hold no live pass (an add-on, not a ticket): nothing survives.
+      if (passesKnown && livePasses(order, isFreePass).length === 0) continue;
+      plan.residual.push({
+        order,
+        kind: "free_tickets",
+        tickets: ticketsLeft(freeLines),
+        eventDateIds: datesHeld(order, isFreePass),
+      });
+    }
   }
   return plan;
 };
 
 /**
- * Why refund-all can't finish this save, or null when it can. A save that
- * drops a date is refused while any pass is live on it, so a guest list blocks
- * it (cancel those first); a time change only needs the buyers refunded, so
- * the guest list does not block it. Free bookings and cash / manual door sales
- * block both: refund-all can't refund them, and the server still counts them.
+ * The dates a schedule save removes, as the server would: local days
+ * (YYYY-MM-DD) and each event_dates row's local day. Null = nothing removed
+ * (a time change, an added date, a one-occurrence event that moves).
  */
-export type RefundAllBlock = "guest_list" | "orders";
+export interface DateRemoval {
+  days: ReadonlySet<string>;
+  /** Each event_dates id's local day; null when the rows are unknown. */
+  dayOfDateId: ReadonlyMap<string, string> | null;
+}
 
-export const refundAllBlock = (
-  plan: RefundAllPlan,
-  dropsDate: boolean,
-): RefundAllBlock | null => {
-  if (dropsDate && plan.guestList > 0) return "guest_list";
-  if (plan.free + plan.door > 0) return "orders";
-  return null;
+/** Whether a residual still holds a date the save removes (unknown = yes). */
+export const holdsRemovedDate = (
+  residual: RefundAllResidual,
+  removal: DateRemoval | null,
+): boolean => {
+  if (removal === null || removal.days.size === 0) return false;
+  if (residual.eventDateIds === null || removal.dayOfDateId === null) return true;
+  const dayOf = removal.dayOfDateId;
+  return residual.eventDateIds.some((id) => {
+    const day = dayOf.get(id);
+    return day === undefined || removal.days.has(day);
+  });
 };
+
+/**
+ * What a schedule save with ticket holders needs:
+ *   blocked     a residual holds a removed date: no refund can finish the save
+ *               (the guest list → Guests; otherwise → Orders);
+ *   refund_all  buyers to refund, then save with the acknowledgement;
+ *   no_refund   nobody to refund and nothing blocks: save with the
+ *               acknowledgement (the server's sold count includes comps).
+ */
+export type ScheduleSaveVerdict =
+  | {
+      kind: "blocked";
+      plan: RefundAllPlan;
+      removal: DateRemoval | null;
+      blocking: RefundAllResidual[];
+      by: "guest_list" | "orders";
+    }
+  | { kind: "refund_all"; plan: RefundAllPlan; removal: DateRemoval | null }
+  | { kind: "no_refund"; plan: RefundAllPlan; removal: DateRemoval | null };
+
+export const scheduleSaveVerdict = (
+  orders: readonly OrderRecord[],
+  removal: DateRemoval | null,
+): ScheduleSaveVerdict => {
+  const plan = planRefundAll(orders);
+  const blocking = plan.residual.filter((r) => holdsRemovedDate(r, removal));
+  if (blocking.length > 0) {
+    return {
+      kind: "blocked",
+      plan,
+      removal,
+      blocking,
+      by: blocking.some((r) => r.kind === "guest_list") ? "guest_list" : "orders",
+    };
+  }
+  return plan.refundable.length > 0
+    ? { kind: "refund_all", plan, removal }
+    : { kind: "no_refund", plan, removal };
+};
+
+/** Every order refund-all would refund now is one the host confirmed. */
+export const refundsConfirmed = (
+  plan: RefundAllPlan,
+  confirmedOrderIds: ReadonlySet<string>,
+): boolean => plan.refundable.every((o) => confirmedOrderIds.has(o.id));
