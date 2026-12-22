@@ -36,7 +36,16 @@ export type PendingClaim = {
   expired: boolean;
   /** #4490 N157 — the claim kind the link points at (resolve's `kind`). */
   kind?: string | null;
+  /**
+   * #4995 — signed-in resolves only: the purchase behind the link is already
+   * this account's (holder, or a contact it proved). Absent when signed out.
+   */
+  ownedByCaller?: boolean;
+  /** #4995 — the Purchases route for an owned link ("order" or "rsvp"). */
+  ownedKind?: string | null;
+  ownedId?: string | null;
 };
+
 
 export type ClaimedEntry = {
   kind:
@@ -566,6 +575,13 @@ export async function resolvePendingClaimCode(
       preferredProof: preferredProof(payload.preferredProof),
       expired: payload.status === "expired",
       kind: typeof payload.kind === "string" ? payload.kind : null,
+      ...(typeof payload.ownedByCaller === "boolean"
+        ? {
+          ownedByCaller: payload.ownedByCaller,
+          ownedKind: typeof payload.ownedKind === "string" ? payload.ownedKind : null,
+          ownedId: typeof payload.ownedId === "string" ? payload.ownedId : null,
+        }
+        : {}),
     },
   };
 }
