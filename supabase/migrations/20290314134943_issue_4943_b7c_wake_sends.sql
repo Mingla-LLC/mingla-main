@@ -16,9 +16,10 @@
 --         own transaction, so a run that processed a call wakes the next run: a backlog over the
 --         5-per-run limit keeps draining, and the last wake costs one empty run;
 --       - any write to ops_settings key call_ai (switching it on releases calls a run skipped as off).
---     Not woken (the shadow counts each as a miss; enforcing waits for 0): a run that fails before
---     touching any call (GEMINI_API_KEY missing, the function down, the request lost) consumes the
---     marks and leaves the queue as it was until the next change.
+--     Due predicate (B7c hook in the guard): with no mark the run is still wanted while any call is
+--     queued with a stored recording (crm_calls_ai_due's own claim, minus the call_ai switch, so
+--     wider). A run that fails before touching any call (GEMINI_API_KEY missing, the function down,
+--     the request lost) therefore keeps the job running every 5 minutes, as today.
 --   * orch_1203_rsvp_qr_backfill (prod job 29, '12,27,42,57 * * * *'): mints the QR and sends the
 --     pass of every going + approved RSVP (or guest) of an RSVP event whose qr_code is NULL. Admin
 --     approval (admin_set_rsvp_approval), roster approval (biz_guest_roster_set_rsvp_approval) and
@@ -82,6 +83,8 @@
 --   DROP TRIGGER ops_wake_b7c_call_ai_calls_ins ON public.crm_calls;
 --   DROP TRIGGER ops_wake_b7c_call_ai_calls_upd ON public.crm_calls;
 --   DROP TRIGGER ops_wake_b7c_call_ai_settings ON public.ops_settings;
+--   re-apply 20290314114943's issue_4943_b7a_wake_guard body (drops the B7c due hook);
+--   DROP FUNCTION public.ops_wake_due(text), public.ops_wake_due_issue_4847_call_ai();
 --   DROP FUNCTION public.issue_4943_b7c_rollback_wake_guards(), public.issue_4943_b7c_guard_commands(),
 --     public.ops_wake_work_issue_4847_call_ai(timestamptz, timestamptz),
 --     public.ops_wake_work_orch_1203_rsvp_qr_backfill(timestamptz, timestamptz);
@@ -473,6 +476,129 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.issue_4943_b7a_wake_window(timestamptz, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+
+-- ── 4b. Due predicates: work no mark announced keeps the job wanted ─────────
+-- The guard asks public.ops_wake_due(<job>) when no mark was found; it calls
+-- public.ops_wake_due_<job_key>() when that function exists (NULL = no predicate = marks only).
+CREATE OR REPLACE FUNCTION public.ops_wake_due(p_job_key text)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_name text := 'ops_wake_due_' || p_job_key;
+  v_out  boolean;
+BEGIN
+  IF p_job_key !~ '^[a-z][a-z0-9_]{0,62}$' OR length(v_name) > 63
+     OR to_regprocedure('public.' || v_name || '()') IS NULL THEN
+    RETURN NULL;
+  END IF;
+  -- Errors propagate: inside the guard they are a guard_error, and the job runs.
+  EXECUTE format('SELECT public.%I()', v_name) INTO v_out;
+  RETURN v_out;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.ops_wake_due(text) FROM PUBLIC, anon, authenticated, service_role;
+
+-- call-transcribe claims through crm_calls_ai_due: ai_status = 'queued' AND recording_status = 'stored',
+-- only while ops_settings call_ai.on. The switch is left out here, so this is wider (equal or more runs).
+-- Failures are terminal (ai_status 'failed'): there is no retry counter or attempt limit to mirror.
+-- Index: the existing partial crm_calls_ai_due (created_at) WHERE ai_status = 'queued' (prod: 312 rows, 456 kB).
+CREATE OR REPLACE FUNCTION public.ops_wake_due_issue_4847_call_ai()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.crm_calls x WHERE x.ai_status = 'queued' AND x.recording_status = 'stored')
+$function$;
+
+REVOKE ALL ON FUNCTION public.ops_wake_due_issue_4847_call_ai() FROM PUBLIC, anon, authenticated, service_role;
+
+-- Refuse to install if crm_calls_ai_due no longer claims exactly queued + stored calls
+-- (a change there must revisit ops_wake_due_issue_4847_call_ai).
+DO $due_check$
+BEGIN
+  IF to_regprocedure('public.crm_calls_ai_due(integer)') IS NOT NULL
+     AND strpos(pg_get_functiondef('public.crm_calls_ai_due(integer)'::regprocedure),
+                'x.ai_status = ''queued'' AND x.recording_status = ''stored''') = 0 THEN
+    RAISE EXCEPTION '#4943 B7c: crm_calls_ai_due no longer claims queued + stored calls; revisit ops_wake_due_issue_4847_call_ai';
+  END IF;
+END
+$due_check$;
+
+-- B7a's guard with one B7c hook (marked "B7c hook"): no mark, but the job's due predicate finds work = wanted.
+-- Privileges are kept by CREATE OR REPLACE.
+CREATE OR REPLACE FUNCTION public.issue_4943_b7a_wake_guard(p_job_key text)
+RETURNS boolean
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+SET lock_timeout = '100ms'
+AS $function$
+DECLARE
+  v_marks   integer;
+  v_wanted  boolean;
+  v_reason  text;
+  v_enforce boolean := false;
+  v_run     boolean;
+BEGIN
+  -- The job's own writes in this transaction (a promotion updates crm_records) do not wake it.
+  PERFORM pg_catalog.set_config('issue_4943.wake_' || p_job_key, '1', true);
+
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM public.ops_wake w WHERE w.job_key = p_job_key AND w.mode = 'guard') THEN
+      RAISE EXCEPTION 'not a guard job';
+    END IF;
+    -- Committed marks only: a mark from a transaction still in progress stays for the next run.
+    WITH gone AS (DELETE FROM public.ops_wake_mark m WHERE m.job_key = p_job_key RETURNING 1)
+    SELECT count(*)::integer INTO v_marks FROM gone;
+    v_wanted := v_marks > 0;
+    -- B7c hook: work no mark announced (the job's ops_wake_due_<job> predicate; none = marks only).
+    IF NOT v_wanted THEN
+      v_wanted := coalesce(public.ops_wake_due(p_job_key), false);
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    v_marks := NULL;
+    v_wanted := NULL;
+    v_reason := 'guard_error';
+  END;
+
+  -- After the marks are read: housekeeping prunes marks of jobs with no active cron row.
+  BEGIN
+    PERFORM public.issue_4943_b7a_wake_housekeeping();
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'issue_4943 B7a: housekeeping failed: %', SQLERRM;
+  END;
+
+  BEGIN
+    SELECT c.value = 'true'::jsonb INTO v_enforce
+    FROM public.admin_config c WHERE c.key = 'issue_4943_wake_enforce:' || p_job_key;
+    v_enforce := coalesce(v_enforce, false);
+  EXCEPTION WHEN OTHERS THEN
+    v_enforce := false;
+    v_reason := coalesce(v_reason, 'switch_error');
+  END;
+
+  v_run := coalesce(v_wanted, true) OR NOT v_enforce;
+
+  BEGIN
+    UPDATE public.ops_wake SET last_started_at = now() WHERE job_key = p_job_key;
+    INSERT INTO public.ops_wake_guard_runs (job_key, marks, wanted, enforced, ran, reason)
+    SELECT p_job_key, v_marks, v_wanted, v_enforce, v_run, v_reason
+    WHERE EXISTS (SELECT 1 FROM public.ops_wake w WHERE w.job_key = p_job_key);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'issue_4943 B7a: could not record the verdict for %: %', p_job_key, SQLERRM;
+  END;
+
+  RETURN v_run;
+END;
+$function$;
 
 -- ── 5. Guard issue_4847_call_ai (exact prior statement + WHERE guard) ────────
 -- A function so a stack that schedules the job later (Vault-gated) can guard it the same way.

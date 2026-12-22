@@ -14,7 +14,7 @@
 --
 -- MINGLA-INVARIANT: I-4943-B7C-RSVP-WAKE-NEVER-FAILS-COMMIT | issue #4943 | ops_wake_rsvp_qr_on_change (AFTER ROW triggers on event_rsvps / event_rsvp_guests, never deferred, so no pending trigger events block a later ALTER TABLE) wraps its read and its kick in exception blocks with lock_timeout 50ms; an RSVP transaction always commits.
 -- MINGLA-INVARIANT: I-4943-B7C-RSVP-KICK-ONLY-WHEN-DUE | issue #4943 | the RSVP kick fires only when the written RSVP is going + approved on an rsvp event with a NULL qr on it or a guest (backfill_going_rsvp_qr_codes' own predicate).
--- MINGLA-INVARIANT: I-4943-B7C-CALL-AI-GUARD | issue #4943 | issue_4847_call_ai's command is its exact prior statement (md5 0e4b8015d08cdd74a0a902e80c9e016a) plus WHERE public.issue_4943_b7a_wake_guard('issue_4847_call_ai'); a call leaving the queue wakes the next run.
+-- MINGLA-INVARIANT: I-4943-B7C-CALL-AI-GUARD | issue #4943 | issue_4847_call_ai's command is its exact prior statement (md5 0e4b8015d08cdd74a0a902e80c9e016a) plus WHERE public.issue_4943_b7a_wake_guard('issue_4847_call_ai'); a call leaving the queue wakes the next run, and while any call is queued with a stored recording (crm_calls_ai_due's claim) every run is wanted.
 -- MINGLA-INVARIANT: I-4943-B7C-EVIDENCE-FAILS-CLOSED | issue #4943 | a woken job without an ops_wake_work_<job> evidence function is unknown in the shadow and never safe_to_enforce.
 --
 -- FAILS-ON-REVERT: without 20290314134943 W-0 raises (no B7c jobs, triggers or functions).
@@ -74,7 +74,8 @@ SELECT public.t4943b7c_ok(
   AND to_regprocedure('public.ops_wake_rsvp_qr_on_change()') IS NOT NULL
   AND to_regprocedure('public.ops_wake_did_work(text,timestamptz,timestamptz)') IS NOT NULL
   AND to_regprocedure('public.issue_4943_b7c_guard_commands()') IS NOT NULL
-  AND to_regprocedure('public.issue_4943_b7c_rollback_wake_guards()') IS NOT NULL,
+  AND to_regprocedure('public.issue_4943_b7c_rollback_wake_guards()') IS NOT NULL
+  AND to_regprocedure('public.ops_wake_due_issue_4847_call_ai()') IS NOT NULL,
   'W-0 two B7c jobs, six triggers (none deferred), the RSVP wake, evidence, guard and rollback functions exist');
 
 SELECT public.t4943b7c_ok(
@@ -96,6 +97,7 @@ SELECT public.t4943b7c_ok(
                                'public.ops_wake_work_issue_4847_call_ai(timestamptz,timestamptz)',
                                'public.ops_wake_work_orch_1203_rsvp_qr_backfill(timestamptz,timestamptz)',
                                'public.issue_4943_b7c_guard_commands()', 'public.issue_4943_b7c_rollback_wake_guards()',
+                               'public.ops_wake_due(text)', 'public.ops_wake_due_issue_4847_call_ai()',
                                'public.issue_4943_b7a_rollback_wake_guards()',
                                'public.issue_4943_b7a_wake_window(timestamptz,timestamptz)']) f
     WHERE has_function_privilege(r, f, 'execute'))
@@ -367,7 +369,27 @@ VALUES ('49430000-0000-4000-b7c8-000000000001', 'pressone', 't4943b7c-none', 'ou
 UPDATE public.crm_calls SET recording_status = 'pending' WHERE id = '49430000-0000-4000-b7c8-000000000001';
 SELECT public.t4943b7c_ok(public.t4943b7c_marks() = 0, 'CA-2 a call with no recording to transcribe leaves no mark');
 
--- Enforced with no mark: the real command queues no request.
+-- The due predicate is the claim: compare it with crm_calls_ai_due itself (call_ai on) in each queue state.
+INSERT INTO public.ops_settings (key, value, updated_by) VALUES ('call_ai', '{"on": true}'::jsonb, 't4943b7c')
+ON CONFLICT (key) DO UPDATE SET value = jsonb_set(public.ops_settings.value, '{on}', 'true'::jsonb);
+CREATE TEMP TABLE t4943b7c_eq (state text, due boolean, claims integer) ON COMMIT DROP;
+INSERT INTO t4943b7c_eq SELECT 'ten queued', public.ops_wake_due_issue_4847_call_ai(),
+  jsonb_array_length(public.crm_calls_ai_due(20) -> 'calls');
+UPDATE public.crm_calls SET recording_status = 'pending' WHERE ai_status = 'queued';
+INSERT INTO t4943b7c_eq SELECT 'queued, recording pending', public.ops_wake_due_issue_4847_call_ai(),
+  jsonb_array_length(public.crm_calls_ai_due(20) -> 'calls');
+UPDATE public.crm_calls SET recording_status = 'stored', ai_status = 'done' WHERE ai_status = 'queued';
+INSERT INTO t4943b7c_eq SELECT 'nothing queued', public.ops_wake_due_issue_4847_call_ai(),
+  jsonb_array_length(public.crm_calls_ai_due(20) -> 'calls');
+SELECT public.t4943b7c_ok(
+  (SELECT bool_and(due = (claims > 0)) FROM t4943b7c_eq) AND (SELECT count(*) FROM t4943b7c_eq WHERE due) = 1
+  AND strpos(pg_get_functiondef('public.crm_calls_ai_due(integer)'::regprocedure),
+             'x.ai_status = ''queued'' AND x.recording_status = ''stored''') > 0
+  AND public.ops_wake_due('crm_reconcile_live') IS NULL,
+  'EQ-1 the call AI due predicate says wanted exactly when crm_calls_ai_due would claim a call; B7a jobs keep marks only');
+
+-- Enforced with no mark and an empty queue: the real command queues no request.
+DELETE FROM public.ops_wake_mark WHERE job_key = 'issue_4847_call_ai';
 SELECT public.t4943b7c_enforce(true);
 CREATE TEMP TABLE t4943b7c_n (before bigint) ON COMMIT DROP;
 INSERT INTO t4943b7c_n SELECT public.t4943b7c_calls_queued();
@@ -389,6 +411,14 @@ SELECT public.t4943b7c_ok(
   AND (SELECT ran AND wanted FROM public.ops_wake_guard_runs WHERE job_key = 'issue_4847_call_ai' ORDER BY id DESC LIMIT 1),
   'CA-5 the next run (enforced) sends exactly one call-transcribe request and consumes the mark');
 
+-- The call is still queued (that run failed before touching it): no new mark, and the job still runs.
+SELECT public.t4943b7c_run_call_ai();
+SELECT public.t4943b7c_ok(
+  public.t4943b7c_calls_queued() = (SELECT before FROM t4943b7c_n) + 2
+  AND public.t4943b7c_marks() = 0
+  AND (SELECT ran AND wanted AND marks = 0 FROM public.ops_wake_guard_runs WHERE job_key = 'issue_4847_call_ai' ORDER BY id DESC LIMIT 1),
+  'CA-5b a call still queued with no new mark keeps the enforced job running (due predicate)');
+
 -- A call finished in its own transaction wakes the next run (a backlog over 5 keeps draining).
 SELECT public.t4943b7c_next_txn('issue_4847_call_ai');
 UPDATE public.crm_calls SET ai_status = 'done', updated_at = now() WHERE id = '49430000-0000-4000-b7c8-000000000001';
@@ -409,8 +439,10 @@ UPDATE public.crm_calls SET ai_status = 'queued' WHERE id = '49430000-0000-4000-
 SELECT public.t4943b7c_ok(
   public.t4943b7c_marks() = 1 AND public.issue_4943_b7a_wake_guard('issue_4847_call_ai') IS TRUE,
   'CA-8 a wake landing after a run consumed the marks makes the next run go');
+UPDATE public.crm_calls SET ai_status = 'done' WHERE id = '49430000-0000-4000-b7c8-000000000001';
+DELETE FROM public.ops_wake_mark WHERE job_key = 'issue_4847_call_ai';
 SELECT public.t4943b7c_ok(public.issue_4943_b7a_wake_guard('issue_4847_call_ai') IS FALSE,
-  'CA-9 and the run after that, with nothing new, skips (enforced)');
+  'CA-9 with the queue empty and nothing new, the next run skips (enforced)');
 
 -- A failed mark never fails the call write.
 ALTER TABLE public.ops_wake_mark ADD CONSTRAINT t4943b7c_refuse CHECK (job_key <> 'issue_4847_call_ai') NOT VALID;
