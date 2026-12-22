@@ -40,7 +40,9 @@ Deno.test("adversarial: reclaim is paired with a heartbeat, or it steals live ru
   assertStringIncludes(SOURCE, "mkt_heartbeat_campaign");
   // The heartbeat must fire INSIDE the recipient loop, not once per campaign.
   // [TEST-MOD #4972] the send loop walks the paced/engagement-ordered sendRows (was resolved.rows).
-  const loopStart = SOURCE.indexOf("for (const [rowIndex, contact] of sendRows.entries())");
+  const loopStart = SOURCE.indexOf(
+    "for (const [rowIndex, contact] of sendRows.entries())",
+  );
   const loopEnd = SOURCE.indexOf("writeBlastIntoEventChat", loopStart);
   assert(loopStart > -1 && loopEnd > loopStart);
   assertStringIncludes(
