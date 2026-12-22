@@ -8361,7 +8361,9 @@
         "mingla-business/src/components/ui/shareSessionCache.ts",
         "mingla-business/src/components/ui/shareSheetLayout.ts",
         "mingla-business/src/components/ui/useShareNetworkState.native.ts",
-        "mingla-business/src/components/ui/useSheetHandoff.ts"
+        "mingla-business/src/components/ui/useSheetHandoff.ts",
+        "supabase/functions/shared-card/index.ts",
+        "supabase/functions/_shared/contentShareCardWarm.ts"
       ]
     },
     {
