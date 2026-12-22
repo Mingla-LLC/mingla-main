@@ -545,6 +545,17 @@
         "supabase/functions/discover-cards/index.ts"
       ]
     },
+    "feature_flags": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "B13 private Realtime kill switches: one primary-key row per flag key, read when a live channel starts (the shared reader caches it 60 s).",
+      "pendingCallers": [
+        "app-mobile/src/hooks/useNotificationsLive.ts",
+        "app-mobile/src/services/privateRealtime.ts"
+      ]
+    },
     "fx_rate_snapshots": {
       "kind": "table",
       "class": "shared",

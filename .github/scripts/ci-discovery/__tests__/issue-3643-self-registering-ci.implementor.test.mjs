@@ -1195,9 +1195,11 @@ test("all five strict-grep classes preserve every sealed member and execute the 
   // [TEST-MOD-APPROVED #4736] 2026-12-05: #4775 registered the OTA critical-index
   // floor module (self-test) and its test (plain) as batch:A, +2 sealed gates and
   // a wired self-test floor of 424, re-sealed in load-manifest.mjs.
+  // [TEST-MOD-APPROVED #4943] #4943 B12 gave the orch-0854 Realtime publication gate a
+  // wired self test (no new gate), so the sealed floor is 425, re-sealed in load-manifest.mjs.
   assert.equal(bootstrap.gates.length, 758);
   assert.equal(bootstrap.expectedStrictGrepMjsFiles, 663);
-  assert.equal(bootstrap.selfTestWiredFloor, 424);
+  assert.equal(bootstrap.selfTestWiredFloor, 425);
   // [TEST-MOD-APPROVED #3643] Each sealed gate remains exact, while additive
   // descriptor-owned gates no longer force a mutable effective-total assertion.
   for (const cls of ["A", "B", "C", "D", "E"]) {
