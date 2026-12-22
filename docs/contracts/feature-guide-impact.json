@@ -8529,6 +8529,201 @@
       "paths": [
         "supabase/migrations/20290314000200_issue_4572_video_cover_preview_still.sql"
       ]
+    },
+    {
+      "capability_key": "social-chat",
+      "paths": [
+        "app-mobile/src/components/AddToBoardModal.tsx",
+        "app-mobile/src/components/BoardMemberManagementModal.tsx",
+        "app-mobile/src/components/RealtimeSubscriptions.tsx",
+        "app-mobile/src/components/SessionViewModal.tsx",
+        "app-mobile/src/components/SwipeableBoardCards.tsx",
+        "app-mobile/src/components/activity/BoardCard.tsx",
+        "app-mobile/src/components/board/BoardDiscussionTab.tsx",
+        "app-mobile/src/components/board/BoardSettingsDropdown.tsx",
+        "app-mobile/src/components/board/BoardTabs.tsx",
+        "app-mobile/src/components/board/CardDiscussionModal.tsx",
+        "app-mobile/src/components/board/InlineInviteFriendsList.tsx",
+        "app-mobile/src/components/board/LockedPlanBanner.tsx",
+        "app-mobile/src/components/board/SwipeableSessionCards.tsx",
+        "app-mobile/src/components/chat/CardTagPopover.tsx",
+        "app-mobile/src/components/chat/MentionPopover.tsx",
+        "app-mobile/src/components/chat/ParticipantAvatars.tsx",
+        "app-mobile/src/contexts/NavigationContext.tsx",
+        "app-mobile/src/hooks/useBoardQueries.ts",
+        "app-mobile/src/hooks/useChatPresence.ts",
+        "app-mobile/src/hooks/useForegroundRefresh.ts",
+        "app-mobile/src/i18n/locales/ar/board.json",
+        "app-mobile/src/i18n/locales/bin/board.json",
+        "app-mobile/src/i18n/locales/bn/board.json",
+        "app-mobile/src/i18n/locales/de/board.json",
+        "app-mobile/src/i18n/locales/el/board.json",
+        "app-mobile/src/i18n/locales/en/board.json",
+        "app-mobile/src/i18n/locales/es/board.json",
+        "app-mobile/src/i18n/locales/fr/board.json",
+        "app-mobile/src/i18n/locales/ha/board.json",
+        "app-mobile/src/i18n/locales/he/board.json",
+        "app-mobile/src/i18n/locales/hi/board.json",
+        "app-mobile/src/i18n/locales/id/board.json",
+        "app-mobile/src/i18n/locales/ig/board.json",
+        "app-mobile/src/i18n/locales/it/board.json",
+        "app-mobile/src/i18n/locales/ja/board.json",
+        "app-mobile/src/i18n/locales/ko/board.json",
+        "app-mobile/src/i18n/locales/ms/board.json",
+        "app-mobile/src/i18n/locales/nl/board.json",
+        "app-mobile/src/i18n/locales/pl/board.json",
+        "app-mobile/src/i18n/locales/pt/board.json",
+        "app-mobile/src/i18n/locales/ro/board.json",
+        "app-mobile/src/i18n/locales/ru/board.json",
+        "app-mobile/src/i18n/locales/sv/board.json",
+        "app-mobile/src/i18n/locales/th/board.json",
+        "app-mobile/src/i18n/locales/tr/board.json",
+        "app-mobile/src/i18n/locales/uk/board.json",
+        "app-mobile/src/i18n/locales/vi/board.json",
+        "app-mobile/src/i18n/locales/yo/board.json",
+        "app-mobile/src/i18n/locales/zh/board.json",
+        "app-mobile/src/services/boardCache.ts",
+        "app-mobile/src/services/boardDiscussionService.ts",
+        "app-mobile/src/services/boardErrorHandler.ts",
+        "app-mobile/src/services/boardMessageService.ts",
+        "app-mobile/src/services/boardService.ts",
+        "app-mobile/src/services/privateRealtime.ts",
+        "app-mobile/src/utils/chatListLive.ts",
+        "app-mobile/src/utils/chatLive.ts",
+        "app-mobile/src/utils/userTopicHub.ts",
+        "supabase/migrations/20290311014943_issue_4943_dead_features_m1.sql",
+        "supabase/migrations/20290315154943_issue_4943_b13_chat_broadcast.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-save-and-schedule",
+      "paths": [
+        "app-mobile/src/hooks/useCalendarEntries.ts"
+      ]
+    },
+    {
+      "capability_key": "social-friends",
+      "paths": [
+        "app-mobile/src/hooks/useFriendActions.ts"
+      ]
+    },
+    {
+      "capability_key": "discover-map-nearby",
+      "paths": [
+        "app-mobile/src/hooks/useMapLocation.ts",
+        "app-mobile/src/hooks/usePairedMapSavedCards.ts",
+        "app-mobile/src/i18n/locales/ar/map.json",
+        "app-mobile/src/i18n/locales/bin/map.json",
+        "app-mobile/src/i18n/locales/bn/map.json",
+        "app-mobile/src/i18n/locales/de/map.json",
+        "app-mobile/src/i18n/locales/el/map.json",
+        "app-mobile/src/i18n/locales/en/map.json",
+        "app-mobile/src/i18n/locales/es/map.json",
+        "app-mobile/src/i18n/locales/fr/map.json",
+        "app-mobile/src/i18n/locales/ha/map.json",
+        "app-mobile/src/i18n/locales/he/map.json",
+        "app-mobile/src/i18n/locales/hi/map.json",
+        "app-mobile/src/i18n/locales/id/map.json",
+        "app-mobile/src/i18n/locales/ig/map.json",
+        "app-mobile/src/i18n/locales/it/map.json",
+        "app-mobile/src/i18n/locales/ja/map.json",
+        "app-mobile/src/i18n/locales/ko/map.json",
+        "app-mobile/src/i18n/locales/ms/map.json",
+        "app-mobile/src/i18n/locales/nl/map.json",
+        "app-mobile/src/i18n/locales/pl/map.json",
+        "app-mobile/src/i18n/locales/pt/map.json",
+        "app-mobile/src/i18n/locales/ro/map.json",
+        "app-mobile/src/i18n/locales/ru/map.json",
+        "app-mobile/src/i18n/locales/sv/map.json",
+        "app-mobile/src/i18n/locales/th/map.json",
+        "app-mobile/src/i18n/locales/tr/map.json",
+        "app-mobile/src/i18n/locales/uk/map.json",
+        "app-mobile/src/i18n/locales/vi/map.json",
+        "app-mobile/src/i18n/locales/yo/map.json",
+        "app-mobile/src/i18n/locales/zh/map.json",
+        "app-mobile/src/services/enhancedLocationTrackingService.ts",
+        "supabase/functions/admin-seed-map-strangers/index.ts",
+        "supabase/functions/get-nearby-people/index.ts",
+        "supabase/functions/upsert-leaderboard-presence/index.ts"
+      ]
+    },
+    {
+      "capability_key": "account-notification-settings",
+      "paths": [
+        "app-mobile/src/hooks/useNotifications.ts",
+        "app-mobile/src/hooks/useNotificationsLive.ts",
+        "app-mobile/src/utils/notificationsLive.ts",
+        "mingla-business/src/realtime/businessNotificationsLive.ts",
+        "mingla-business/src/realtime/notificationsLive.ts",
+        "supabase/migrations/20290315104943_issue_4943_b13_notifications_broadcast.sql"
+      ]
+    },
+    {
+      "capability_key": "events-wallet-passes",
+      "paths": [
+        "app-mobile/src/hooks/useOrdersLive.ts",
+        "app-mobile/src/utils/ordersLive.ts",
+        "mingla-business/src/realtime/ordersLive.ts",
+        "supabase/migrations/20290315164943_issue_4943_b13_orders_broadcast.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-crm",
+      "paths": [
+        "mingla-admin/src/components/messages/WaCallBar.jsx",
+        "mingla-admin/src/lib/waRingingLive.js",
+        "supabase/migrations/20290311114943_issue_4943_b9_wa_ringing_push.sql"
+      ]
+    },
+    {
+      "capability_key": "events-door-sales",
+      "paths": [
+        "mingla-business/src/hooks/useGuestRosterList.ts",
+        "mingla-business/src/realtime/doorLive.ts",
+        "mingla-business/src/realtime/doorTopics.ts",
+        "mingla-business/src/realtime/hostRealtime.ts",
+        "supabase/migrations/20290315174943_issue_4943_b13_door_broadcast.sql"
+      ]
+    },
+    {
+      "capability_key": "events-group-chat",
+      "paths": [
+        "mingla-business/src/realtime/businessChatLive.ts",
+        "mingla-business/src/realtime/chatLive.ts"
+      ]
+    },
+    {
+      "capability_key": "social-tag-along",
+      "paths": [
+        "supabase/functions/accept-tag-along/index.ts",
+        "supabase/functions/decline-tag-along/index.ts"
+      ]
+    },
+    {
+      "capability_key": "staff-health",
+      "paths": [
+        "supabase/functions/keep-warm/index.ts",
+        "supabase/migrations/20290310034943_issue_4943_drop_unused_pgjwt.sql",
+        "supabase/migrations/20290311004943_issue_4943_b3_cron_trims.sql",
+        "supabase/migrations/20290313124943_issue_4943_b12_publication_trim.sql",
+        "supabase/migrations/20290314104943_issue_4943_b8_due_guards.sql",
+        "supabase/migrations/20290314114943_issue_4943_b7a_wake_ops.sql",
+        "supabase/migrations/20290314124943_issue_4943_b7b_wake_places.sql",
+        "supabase/migrations/20290314134943_issue_4943_b7c_wake_sends.sql"
+      ]
+    },
+    {
+      "capability_key": "social-follow-brands",
+      "paths": [
+        "supabase/migrations/20290310064943_issue_4943_b2_reach_skip_unchanged.sql",
+        "supabase/migrations/20290314144943_issue_4943_b6_reach_shadow.sql"
+      ]
+    },
+    {
+      "capability_key": "discover-events",
+      "paths": [
+        "supabase/migrations/20290311034943_issue_4943_b5_public_search_dirty.sql"
+      ]
     }
   ]
 }
