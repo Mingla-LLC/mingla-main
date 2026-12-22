@@ -38,6 +38,8 @@ const followUps = [
   "20290311004912_issue_4912_explorer_save_nudge.sql",
   // #4847: the minutely People cache refresh, registered by the migration that schedules it.
   "20290312104847_issue_4847_people_one_screen.sql",
+  // #4943 B8: the two due-guarded jobs' commands now live in the guard migration (schedule unchanged).
+  "20290314104943_issue_4943_b8_due_guards.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {
