@@ -42,7 +42,7 @@ const followUps = [
   "20290314114943_issue_4943_b7a_wake_ops.sql",
   // #4943 B7b [TEST-MOD-APPROVED #4943]: the rescore sweep and thumbs kicker commands now live in the B7b migration (schedules unchanged).
   "20290314124943_issue_4943_b7b_wake_places.sql",
-  // #4943 B7c: the wake-guarded call AI job's command now lives in the B7c migration (schedule unchanged).
+  // #4943 B7c [TEST-MOD-APPROVED #4943]: the wake-guarded call AI job's command now lives in the B7c migration (schedule unchanged).
   "20290314134943_issue_4943_b7c_wake_sends.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 

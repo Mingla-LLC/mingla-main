@@ -36,8 +36,7 @@
 --     enqueue_rsvp_pass write a row with a NULL qr and mint it later in the same transaction, so an
 --     ordinary going + approved submit also kicks once (the backfill then finds nothing; at most
 --     once a minute; prod has about one RSVP a day). ops_wake_rsvp_qr_on_change re-reads the RSVP
---     (event type, guests) and kicks only if
---     it is still due. The ordinary submit therefore never kicks.
+--     (event type, guests) and kicks only if it is due at that moment.
 --
 -- DROPPED (cannot meet the zero-miss rule; the cron rows are untouched)
 --   * issue_2290_brand_person_ingest_worker (job 61): clock-driven. Failed rows retry at

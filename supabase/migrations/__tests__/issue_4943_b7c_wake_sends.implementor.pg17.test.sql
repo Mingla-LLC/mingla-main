@@ -177,6 +177,7 @@ $q$);
 --    foreign key needs KEY SHARE on that row, which the kick's row lock must not block.)
 DELETE FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill';
 UPDATE public.ops_wake SET kicked_at = NULL WHERE job_key = 'orch_1203_rsvp_qr_backfill';
+CREATE TEMP TABLE t4943b7c_rc_start ON COMMIT DROP AS SELECT clock_timestamp() AS at;
 SELECT public.t4943b7c_ok(public.ops_wake_request('orch_1203_rsvp_qr_backfill') IS NOT NULL,
   'RC-0 this session queues a kick and holds the job row');
 CREATE TEMP TABLE t4943b7c_commit (step text, started timestamptz, finished timestamptz, committed boolean) ON COMMIT DROP;
@@ -209,9 +210,13 @@ UPDATE t4943b7c_commit SET finished = clock_timestamp(),
  WHERE step = 'table';
 CREATE TEMP TABLE t4943b7c_commit_log ON COMMIT DROP AS
   SELECT * FROM dblink('t4943b7c_rsvp',
-    $q$SELECT kicked, reason FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill'$q$) AS t(kicked boolean, reason text);
+    format($q$SELECT kicked, reason FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill' AND at > %L$q$,
+           (SELECT at FROM t4943b7c_rc_start))) AS t(kicked boolean, reason text);
+-- Bounded: if a revert left a lock in the way, the cleanup fails within 10 s instead of hanging.
 SELECT dblink_exec('t4943b7c_rsvp', $q$
   BEGIN;
+  SET LOCAL lock_timeout = '10s';
+  SET LOCAL statement_timeout = '10s';
   SET LOCAL session_replication_role = replica;
   DELETE FROM public.ops_wake_log WHERE job_key = 'orch_1203_rsvp_qr_backfill' AND reason = 'locked';
   DELETE FROM public.guest_roster_change_events WHERE event_id = '49430000-0000-4000-b7c5-0000000000c1';
