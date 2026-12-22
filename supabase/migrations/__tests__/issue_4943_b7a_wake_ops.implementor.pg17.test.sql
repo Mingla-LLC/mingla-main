@@ -48,9 +48,12 @@ RETURNS void LANGUAGE sql AS $f$
 $f$;
 
 -- ── Objects, privileges, the rewritten command ──────────────────────────────
+-- [TEST-MOD-APPROVED #4943] B7b adds its own jobs and triggers; count only the B7a ones.
 SELECT public.t4943b7a_ok(
-  (SELECT count(*) FROM public.ops_wake) = 3
-  AND (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'ops\_wake\_%' AND NOT tgisinternal) = 14
+  (SELECT count(*) FROM public.ops_wake
+    WHERE job_key IN ('refresh_admin_place_pool_mv', 'crm_reconcile_live', 'issue_4238_ad_list_audience_removals_hourly')) = 3
+  AND (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'ops\_wake\_%' AND NOT tgisinternal
+        AND tgname !~ '^ops_wake_(rescore|thumbs)_') = 14
   AND to_regprocedure('public.issue_4943_b7a_wake_guard(text)') IS NOT NULL
   AND to_regprocedure('public.issue_4943_b7a_wake_shadow(integer)') IS NOT NULL
   AND to_regprocedure('public.ops_wake_run(text)') IS NULL,
@@ -316,7 +319,9 @@ SELECT public.t4943b7a_ok(
 DELETE FROM public.ops_wake_shadow_daily;
 SELECT public.t4943b7a_ok(
   NOT EXISTS (SELECT 1 FROM public.issue_4943_b7a_wake_shadow(24) WHERE safe_to_enforce)
-  AND (SELECT count(*) FROM public.issue_4943_b7a_wake_shadow(24)) = 3,
+  -- [TEST-MOD-APPROVED #4943] B7b adds two jobs to the report; the three B7a jobs are still there.
+  AND (SELECT count(*) FROM public.issue_4943_b7a_wake_shadow(24)
+        WHERE job_key IN ('refresh_admin_place_pool_mv', 'crm_reconcile_live', 'issue_4238_ad_list_audience_removals_hourly')) = 3,
   'SH-1 with no measured days no job is safe');
 
 INSERT INTO public.ops_wake_shadow_daily (day, job_key, expected_runs, backstop_runs, covered_runs, said_not_wanted, did_work_runs,

@@ -973,7 +973,8 @@ export function phase3dContractDigest(manifest) {
 // #4847 tidy-up fix: migration 20290311104847_issue_4847_ops_reconcile_host_app_cards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117.
 // #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; both skipped by EXACT filename in the #1931 and #2117 filtered replays.
 // #4943 B7a (ops jobs woken by a change): migration 20290314114943_issue_4943_b7a_wake_ops registered after 20290313100000 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B1 suites in the #1931 and #2117 lists; skipped by EXACT filename in both filtered replays (its crm_record_links trigger needs a table they never create); re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "9988c0a1925250e3f44fee1feec36decc554d7f2a8ce58e3af7d138d38e7b4af";
+// #4943 B7b (place pipeline jobs woken by a change): migration 20290314124943_issue_4943_b7b_wake_places registered after 20290314114943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B7a suite in the #1931 and #2117 lists; skipped by EXACT filename in both filtered replays (it extends the B7a objects those replays never create); re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "8213a847ac49babe13acd0a6808e9230d628da0e3a6b8f63848a4181993e5f8a";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

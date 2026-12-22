@@ -882,7 +882,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20280406014275_issue_4275_cron_stagger.sql",
+      "owner_migration": "20290314124943_issue_4943_b7b_wake_places.sql",
       "status": "live"
     },
     {
@@ -909,7 +909,7 @@
       "active": true,
       "class": "B",
       "money": false,
-      "owner_migration": "20260808000000_meta_orch_1009_sub_d_refresh_cron.sql",
+      "owner_migration": "20290314124943_issue_4943_b7b_wake_places.sql",
       "status": "live"
     },
     {

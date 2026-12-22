@@ -721,7 +721,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4847 tidy-up fix: migration 20290311104847_issue_4847_ops_reconcile_host_app_cards registered in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar in #1931 and #2117.
 // #4847 People one screen + #4959 list upload: migrations 20290312004959 and 20290312104847 registered in the #1857, #1931 and #2117 inventories, their pg17 suites and sidecars in #1931 and #2117; both skipped by EXACT filename in the #1931 and #2117 filtered replays (they read leads, lead_events, card_links and CRM tables those lanes skip).
 // #4943 B7a (ops jobs woken by a change): migration 20290314114943_issue_4943_b7a_wake_ops registered after 20290313100000 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B1 suites in the #1931 and #2117 lists; skipped by EXACT filename in both filtered replays (its crm_record_links trigger needs a table they never create); re-sealed.
-export const BOOTSTRAP_SHA256 = "4f7c8ea553ce15f3b75552ce179939c4bf76fb6a953a0e8e9afe631a30145e9f";
+// #4943 B7b (place pipeline jobs woken by a change): migration 20290314124943_issue_4943_b7b_wake_places registered after 20290314114943 in the #1857, #1931 and #2117 inventories, its pg17 suite and sidecar after the B7a suite in the #1931 and #2117 lists; skipped by EXACT filename in both filtered replays (it extends the B7a objects those replays never create); re-sealed.
+export const BOOTSTRAP_SHA256 = "4fc2807bca8a776327e5578923e827ffc771f5f461851b8440a82775f534cf4b";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";
