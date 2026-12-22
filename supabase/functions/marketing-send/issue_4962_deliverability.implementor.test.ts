@@ -3,8 +3,8 @@
 // dispatcher, so the real sendEmail runs against a recording fake client and a stubbed fetch.
 // Demo brand: Lantern Room.
 //
-// MINGLA-INVARIANT: I-DELIVERABILITY-OFF-IS-TODAY | issue #4962 | with every deliverability mode off, sendEmail asks no new rule (only the one config read), writes nothing new and sends the same request bodies as main (D-OFF).
-// MINGLA-INVARIANT: I-PACING-QUEUES-NEVER-REFUSES | issue #4962 | pacing only defers (deferred/paced, or failed/paced_past_event at the event deadline); an ungranted recipient is never sent (D-PACE, D-GRANT-FAIL).
+// Send-path proof of I-DELIVERABILITY-OFF-IS-TODAY (declared in supabase/migrations/__tests__/issue_4962_email_deliverability.implementor.pg17.test.sql): with every deliverability mode off, sendEmail asks no new rule (only the one config read), writes nothing new and sends the same request bodies as main (D-OFF).
+// Send-path proof of I-PACING-QUEUES-NEVER-REFUSES (declared in the same pg17 suite): pacing only defers (deferred/paced, or failed/paced_past_event at the event deadline); an ungranted recipient is never sent (D-PACE, D-GRANT-FAIL).
 //
 // MINGLA-INVARIANT: I-DELIVERABILITY-SHADOW-NEVER-CHANGES | issue #4962 | in shadow (or off) a guard or grant read failure sends exactly as main (same recipients, nothing deferred or failed) and logs a named error; only an enforcing mode defers on it, never failing the whole campaign (SH-*).
 //
