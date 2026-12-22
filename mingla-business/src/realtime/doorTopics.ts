@@ -159,6 +159,7 @@ export const startDoorLive = (input: {
   kind: DoorLiveKind;
   onChange: (id: string) => void;
   onCatchUp: () => void;
+  isFresh?: () => boolean;
 }): { live: DoorLive; release: () => void } => {
   watchSignOut();
   return acquireDoorLive({
@@ -182,6 +183,7 @@ export const startDoorLive = (input: {
     openChannel: openDoorTopic,
     onChange: input.onChange,
     onCatchUp: input.onCatchUp,
+    isFresh: input.isFresh,
     // Loaded on first report (every 10 min at most), so the roster and door hooks stay light.
     report: (event, props) => {
       void import("../services/postHogService")

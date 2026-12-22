@@ -29,6 +29,10 @@ import { doorPayCodeKeys } from "./useEventDoorSales";
 import { startDoorLive } from "../realtime/doorTopics";
 import type { DoorLive } from "../realtime/doorLive";
 
+/** #4943 B13 — one door code state: its status and the moments that change with it. */
+export const doorPayCodeVersion = (row: Pick<DoorPayCodeRow, "status" | "openedAt" | "paidAt" | "orderId" | "failureReason">): string =>
+  [row.status, row.openedAt ?? "", row.paidAt ?? "", row.orderId ?? "", row.failureReason ?? ""].join("|");
+
 /** A late payment on a closed code, and whether its refund has landed. */
 export function useDoorPayLatePayment(codeId: string | null, enabled: boolean) {
   const { isAuthReady } = useAuth();
@@ -95,6 +99,13 @@ export function useDoorPayCode(codeId: string | null) {
     };
   }, [codeId, eventId, queryClient]);
 
+  // The state the screen shows, so a postgres row in that same state is known as an echo.
+  const shownVersion = query.data ? doorPayCodeVersion(query.data) : null;
+  const shownId = query.data?.id ?? null;
+  useEffect(() => {
+    if (shownId !== null && shownVersion !== null) doorLiveRef.current?.noteShown(shownId, shownVersion);
+  }, [shownId, shownVersion, eventId]);
+
   useEffect(() => {
     if (codeId === null || codeId.length === 0 || code === null || code.length === 0) return;
     const channelName = `door-pay-code-${codeId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -113,13 +124,12 @@ export function useDoorPayCode(codeId: string | null) {
           if (cancelled) return;
           const row = payload.new as Parameters<typeof mapDoorPayCodeRow>[0] | null;
           if (row === null || row.id !== codeId) return;
-          // #4943 B13 — a change the broadcast already re-read is not applied twice.
+          // #4943 B13 — a change the broadcast already re-read is not applied twice; a later
+          // state of the same code (opened, then paid) is always applied.
+          const mapped = mapDoorPayCodeRow(row);
           const live = doorLiveRef.current;
-          if (live !== null && !live.notePostgres(row.id)) return;
-          queryClient.setQueryData<DoorPayCodeRow>(
-            doorPayCodeKeys.detail(codeId),
-            mapDoorPayCodeRow(row),
-          );
+          if (live !== null && !live.notePostgres(row.id, doorPayCodeVersion(mapped))) return;
+          queryClient.setQueryData<DoorPayCodeRow>(doorPayCodeKeys.detail(codeId), mapped);
         },
       )
       .subscribe();

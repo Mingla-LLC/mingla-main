@@ -196,6 +196,39 @@ describe("D1 catch-up on every join and rejoin", () => {
   });
 });
 
+describe("D1b no extra roster read on open", () => {
+  test("the first join skips its catch-up when the screen read under 5 s ago; rejoins always catch up", async () => {
+    let readAt = 0;
+    let now = 100_000;
+    const catchUps: number[] = [];
+    const { live, release } = topics.startDoorLive({
+      eventId: EV,
+      kind: "roster",
+      onChange: () => undefined,
+      onCatchUp: () => catchUps.push(now),
+      isFresh: () => readAt > 0 && now - readAt < core.DOOR_LIVE_FRESH_MS,
+    });
+    readAt = now - 1_000; // the screen's own first read, 1 s ago
+    await flush();
+    status(roster(), "SUBSCRIBED");
+    expect(catchUps).toEqual([]);
+    now += 60_000;
+    status(roster(), "SUBSCRIBED");
+    expect(catchUps).toHaveLength(1);
+    expect(live.state().joins).toBe(2);
+    release();
+  });
+
+  test("a first join with stale or no data still catches up", async () => {
+    const catchUps: string[] = [];
+    const a = topics.startDoorLive({ eventId: EV, kind: "roster", onChange: () => undefined, onCatchUp: () => catchUps.push("a"), isFresh: () => false });
+    await flush();
+    status(roster(), "SUBSCRIBED");
+    expect(catchUps).toEqual(["a"]);
+    a.release();
+  });
+});
+
 describe("D2 join gate: the server's access check", () => {
   test("a person who cannot read the roster (a scanner) never joins it, and is not asked again", async () => {
     fake.allowed = ["door"];
@@ -281,6 +314,30 @@ describe("D4 each change once", () => {
     expect(s.live.notePostgres("c2")).toBe(true);
     broadcast(door(), "door_pay_code_changed", { code_id: "c2", event_id: EV, op: "updated" });
     expect(s.changes).toEqual(["c1"]);
+    s.release();
+  });
+
+  test("door (tester probe): a later 'paid' postgres row of the same code within 30 s is applied, not dropped as an echo", async () => {
+    const s = mount("door");
+    await flush();
+    status(door(), "SUBSCRIBED");
+    // The guest opens the pay link: the broadcast arrives first and the screen re-reads "opened".
+    broadcast(door(), "door_pay_code_changed", { code_id: "c1", event_id: EV, op: "updated" });
+    expect(s.changes).toEqual(["c1"]);
+    s.live.noteShown("c1", "opened|t1||||");
+    // 10 s later the guest pays: postgres_changes delivers "paid" before its broadcast.
+    jest.advanceTimersByTime(10_000);
+    expect(s.live.notePostgres("c1", "paid|t1|t2|o1|")).toBe(true);
+    s.release();
+  });
+
+  test("door: the postgres row of the state the broadcast's re-read already shows is an echo", async () => {
+    const s = mount("door");
+    await flush();
+    status(door(), "SUBSCRIBED");
+    broadcast(door(), "door_pay_code_changed", { code_id: "c1", event_id: EV, op: "updated" });
+    s.live.noteShown("c1", "opened|t1||||");
+    expect(s.live.notePostgres("c1", "opened|t1||||")).toBe(false);
     s.release();
   });
 

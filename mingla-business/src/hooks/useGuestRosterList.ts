@@ -9,7 +9,7 @@ import { supabase } from "../services/supabase";
 import { useNetInfoSafe } from "../lib/netinfoSafe";
 import { createGuestRosterRefresher } from "../utils/guestRosterRefresh";
 import { startDoorLive } from "../realtime/doorTopics";
-import type { DoorLive } from "../realtime/doorLive";
+import { DOOR_LIVE_FRESH_MS, type DoorLive } from "../realtime/doorLive";
 import type { GuestRosterFilter, GuestRosterSort } from "../types/guestRoster";
 import { guestRosterKeys } from "./useGuestRoster";
 
@@ -158,6 +158,8 @@ export function useGuestRoster(input: {
       kind: "roster",
       onChange: () => refresher.request(),
       onCatchUp: () => refresher.request(),
+      // Opening the screen just read the roster: the first join does not read it again.
+      isFresh: () => dataUpdatedAtRef.current > 0 && Date.now() - dataUpdatedAtRef.current < DOOR_LIVE_FRESH_MS,
     });
     doorLiveRef.current = live;
     return () => {

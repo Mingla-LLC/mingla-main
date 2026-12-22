@@ -54,6 +54,8 @@ export const DOOR_LIVE_RETRY_MS: readonly number[] = [5_000, 15_000, 60_000, 300
 export const DOOR_LIVE_SETTLE_MS = 30_000;
 export const DOOR_LIVE_REPORT_EVERY_MS = 600_000;
 export const DOOR_LIVE_WITHIN_MS = 2_000;
+/** A first join within this long of the screen's last read skips its catch-up read. */
+export const DOOR_LIVE_FRESH_MS = 5_000;
 export const DOOR_LIVE_SIDE_BY_SIDE_EVENT = "realtime_side_by_side";
 const DENIED = /unauthori[sz]ed|permission/i;
 
@@ -77,6 +79,11 @@ export interface DoorLiveDeps {
   onChange: (id: string) => void;
   /** The topic (re)joined: re-read, something may have changed while the socket was away. */
   onCatchUp: () => void;
+  /**
+   * True when the screen's data is fresh enough (read under DOOR_LIVE_FRESH_MS ago) that the FIRST
+   * join's catch-up would repeat the read the screen just made. Rejoins always catch up.
+   */
+  isFresh?: () => boolean;
   report: (event: string, props: Record<string, string | number>) => void;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -87,7 +94,13 @@ export interface DoorLive {
   start: () => void;
   stop: () => void;
   /** postgres_changes saw this change (roster row id or code id). False: the broadcast already applied it. */
-  notePostgres: (id: string) => boolean;
+  /**
+   * postgres_changes saw this change. `version` names the row's state (door codes: status and
+   * timestamps); a row is only an echo when that exact state was already shown (noteShown).
+   */
+  notePostgres: (id: string, version?: string) => boolean;
+  /** The screen now shows this state of the row (door codes): a later postgres row in it is an echo. */
+  noteShown: (id: string, version: string) => void;
   state: () => {
     live: boolean;
     off: boolean;
@@ -127,6 +140,7 @@ const emptyCounts = (): Counts => ({
   postgres_lag_gt_2s: 0,
   joins: 0,
   catch_ups: 0,
+  fresh_skips: 0,
   denied: 0,
   join_retries: 0,
 });
@@ -159,6 +173,8 @@ export function createDoorLive(deps: DoorLiveDeps): DoorLive {
   const arrivals = new Map<string, Arrival>();
   /** The last roster message: its first change id and when it came. */
   let lastRoster: { no: number; at: number } | null = null;
+  /** Door codes: the states (version) of each code the screen has shown, newest last (at most 8). */
+  const shown = new Map<string, string[]>();
   let counts = emptyCounts();
 
   // ── measurement and dedupe ──
@@ -304,7 +320,16 @@ export function createDoorLive(deps: DoorLiveDeps): DoorLive {
     joinsTotal += 1;
     attempts = 0;
     counts.joins += 1;
-    counts.catch_ups += 1;
+    let fresh = false;
+    if (joined === 1 && deps.isFresh) {
+      try {
+        fresh = deps.isFresh() === true;
+      } catch {
+        fresh = false;
+      }
+    }
+    if (fresh) counts.fresh_skips += 1;
+    else counts.catch_ups += 1;
     if (joined > 1) {
       // The kill switch is re-read on every rejoin, so OFF reaches running apps.
       void Promise.resolve()
@@ -316,6 +341,7 @@ export function createDoorLive(deps: DoorLiveDeps): DoorLive {
           () => undefined,
         );
     }
+    if (fresh) return; // the screen read moments ago: no second full read on open
     try {
       deps.onCatchUp();
     } catch {
@@ -428,10 +454,23 @@ export function createDoorLive(deps: DoorLiveDeps): DoorLive {
       reportTimer = null;
       arrivals.clear();
       lastRoster = null;
+      shown.clear();
     },
-    notePostgres(id: string) {
+    notePostgres(id: string, version?: string) {
       if (!live || off || denied || typeof id !== "string" || id.length === 0) return true;
-      return note(id, "postgres");
+      const echo = !note(id, "postgres");
+      if (!echo) return true;
+      // A door code changes state several times (opened, then paid): the broadcast that came first
+      // may have re-read an earlier state, so a postgres row is an echo only when the screen already
+      // shows that exact state. Without a version (the roster) the arrival match decides.
+      if (version === undefined) return false;
+      return !(shown.get(id) ?? []).includes(version);
+    },
+    noteShown(id: string, version: string) {
+      if (typeof id !== "string" || id.length === 0 || typeof version !== "string") return;
+      const list = (shown.get(id) ?? []).filter((v) => v !== version);
+      list.push(version);
+      shown.set(id, list.slice(-8));
     },
     state: () => ({
       live,
