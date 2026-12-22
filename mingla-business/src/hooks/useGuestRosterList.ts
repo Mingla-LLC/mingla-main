@@ -8,8 +8,8 @@ import { fetchGuestRoster, GuestRosterError } from "../services/guestRosterServi
 import { supabase } from "../services/supabase";
 import { useNetInfoSafe } from "../lib/netinfoSafe";
 import { createGuestRosterRefresher } from "../utils/guestRosterRefresh";
-import { startDoorLive } from "../realtime/doorTopics";
-import { DOOR_LIVE_FRESH_MS, type DoorLive } from "../realtime/doorLive";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
+import type { DoorLive } from "../realtime/doorLive";
 import type { GuestRosterFilter, GuestRosterSort } from "../types/guestRoster";
 import { guestRosterKeys } from "./useGuestRoster";
 
@@ -150,22 +150,28 @@ export function useGuestRoster(input: {
   // ../realtime/doorLive.ts). Both paths, every (re)join catch-up and the poll land in the same
   // coalescing refresher, which re-reads the server's roster: a message is never counted as a
   // check-in, so a door phone back from offline never double-counts one.
+  // The manager loads on intent with the Host realtime chunk (#4888, ../realtime/lazyRealtime.ts),
+  // so the door code stays out of the eager web bundle; until it loads, postgres rows refresh as before.
   const doorLiveRef = useRef<DoorLive | null>(null);
   useEffect(() => {
-    if (!enabled || input.eventId === null) return;
-    const { live, release } = startDoorLive({
-      eventId: input.eventId,
-      kind: "roster",
-      onChange: () => refresher.request(),
-      onCatchUp: () => refresher.request(),
-      // Opening the screen just read the roster: the first join does not read it again.
-      isFresh: () => dataUpdatedAtRef.current > 0 && Date.now() - dataUpdatedAtRef.current < DOOR_LIVE_FRESH_MS,
+    const eventId = input.eventId;
+    if (!enabled || eventId === null) return;
+    return joinHostRealtime((rt) => {
+      const { live, release } = rt.startDoorLive({
+        eventId,
+        kind: "roster",
+        onChange: () => refresher.request(),
+        onCatchUp: () => refresher.request(),
+        // Opening the screen just read the roster: the first join does not read it again.
+        isFresh: () =>
+          dataUpdatedAtRef.current > 0 && Date.now() - dataUpdatedAtRef.current < rt.DOOR_LIVE_FRESH_MS,
+      });
+      doorLiveRef.current = live;
+      return () => {
+        if (doorLiveRef.current === live) doorLiveRef.current = null;
+        release();
+      };
     });
-    doorLiveRef.current = live;
-    return () => {
-      if (doorLiveRef.current === live) doorLiveRef.current = null;
-      release();
-    };
   }, [enabled, input.eventId, refresher]);
 
   useEffect(() => {

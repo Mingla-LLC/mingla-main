@@ -26,7 +26,7 @@ import {
   type DoorPayCodeRow,
 } from "../services/doorPayCodeService";
 import { doorPayCodeKeys } from "./useEventDoorSales";
-import { startDoorLive } from "../realtime/doorTopics";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
 import type { DoorLive } from "../realtime/doorLive";
 
 /** #4943 B13 — one door code state: its status and the moments that change with it. */
@@ -77,31 +77,40 @@ export function useDoorPayCode(codeId: string | null) {
   // #4943 B13 group 4 — the private event:<id>:door broadcast beside postgres_changes (see
   // ../realtime/doorLive.ts). It carries ids only: a code this app already holds is re-read
   // through the RLS'd read, an unknown code is ignored, and every (re)join re-reads this one.
+  // The manager loads on intent with the Host realtime chunk (#4888, ../realtime/lazyRealtime.ts),
+  // so the door code stays out of the eager web bundle; until it loads, postgres rows apply as before.
   const doorLiveRef = useRef<DoorLive | null>(null);
-  useEffect(() => {
-    if (codeId === null || codeId.length === 0 || eventId === null || eventId.length === 0) return;
-    const { live, release } = startDoorLive({
-      eventId,
-      kind: "door",
-      onChange: (changedId) => {
-        const key = doorPayCodeKeys.detail(changedId);
-        if (queryClient.getQueryState(key) === undefined) return;
-        void queryClient.invalidateQueries({ queryKey: key, exact: true });
-      },
-      onCatchUp: () => {
-        void queryClient.invalidateQueries({ queryKey: doorPayCodeKeys.detail(codeId), exact: true });
-      },
-    });
-    doorLiveRef.current = live;
-    return (): void => {
-      if (doorLiveRef.current === live) doorLiveRef.current = null;
-      release();
-    };
-  }, [codeId, eventId, queryClient]);
-
   // The state the screen shows, so a postgres row in that same state is known as an echo.
   const shownVersion = query.data ? doorPayCodeVersion(query.data) : null;
   const shownId = query.data?.id ?? null;
+  const shownRef = useRef<{ id: string; version: string } | null>(null);
+  shownRef.current = shownId !== null && shownVersion !== null ? { id: shownId, version: shownVersion } : null;
+  useEffect(() => {
+    if (codeId === null || codeId.length === 0 || eventId === null || eventId.length === 0) return;
+    return joinHostRealtime((rt) => {
+      const { live, release } = rt.startDoorLive({
+        eventId,
+        kind: "door",
+        onChange: (changedId) => {
+          const key = doorPayCodeKeys.detail(changedId);
+          if (queryClient.getQueryState(key) === undefined) return;
+          void queryClient.invalidateQueries({ queryKey: key, exact: true });
+        },
+        onCatchUp: () => {
+          void queryClient.invalidateQueries({ queryKey: doorPayCodeKeys.detail(codeId), exact: true });
+        },
+      });
+      doorLiveRef.current = live;
+      // A state shown before the chunk loaded is noted now.
+      const shown = shownRef.current;
+      if (shown !== null) live.noteShown(shown.id, shown.version);
+      return (): void => {
+        if (doorLiveRef.current === live) doorLiveRef.current = null;
+        release();
+      };
+    });
+  }, [codeId, eventId, queryClient]);
+
   useEffect(() => {
     if (shownId !== null && shownVersion !== null) doorLiveRef.current?.noteShown(shownId, shownVersion);
   }, [shownId, shownVersion, eventId]);
