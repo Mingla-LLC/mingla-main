@@ -86,7 +86,12 @@ const INELIGIBLE_COPY: Record<string, string> = {
   INVALID_SLUG: "Use 1–32 lowercase letters or numbers for the URL.",
   INVALID_CATEGORY: "Choose one of the listed categories.",
   AUDIT_FAILED: "Mingla couldn't record this correction, so nothing changed.",
+  CATEGORY_LOCKED:
+    "Venue type can't change here once features are set. You can still change the name and web address.",
 };
+
+/** #4572 — shown when the venue already has features, so its type stays as it is. */
+const CATEGORY_LOCKED_LINE = "Venue type can't change here once features are set.";
 
 function safeCodeCopy(code: string | null | undefined): string {
   if (code === null || code === undefined || code.length === 0) {
@@ -159,9 +164,11 @@ export function PendingVenueIdentityCorrectionDialog({
       setProposal((current) => ({
         name: touchedHas(touchedRef.current, "name") ? current.name : next.current.name,
         slug: touchedHas(touchedRef.current, "slug") ? current.slug : next.current.slug,
-        category: touchedHas(touchedRef.current, "category")
-          ? current.category
-          : next.current.category,
+        // #4572 — a type-locked venue always keeps its current type.
+        category:
+          touchedHas(touchedRef.current, "category") && next.category_locked !== true
+            ? current.category
+            : next.current.category,
         reason: current.reason,
       }));
     }
@@ -429,30 +436,42 @@ export function PendingVenueIdentityCorrectionDialog({
               errorId="issue-2099-slug-error"
             />
 
-            <Text style={styles.fieldLabel}>Proposed category</Text>
-            <View style={styles.categoryRow} accessibilityRole="radiogroup">
-              {CORRECTION_CATEGORIES.map((value) => {
-                const selected = proposal.category === value;
-                return (
-                  <Pressable
-                    key={value}
-                    onPress={() => editField("category", value)}
-                    disabled={submitting}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: selected, disabled: submitting }}
-                    accessibilityLabel={`Proposed category ${categoryLabel(value)}`}
-                    testID={`issue-2099-category-${value}`}
-                    style={[styles.categoryChoice, selected ? styles.categoryChoiceOn : null]}
-                  >
-                    {/* Checkmark keeps selection legible without relying on colour alone. */}
-                    <Text style={styles.body}>
-                      {selected ? "✓ " : ""}
-                      {categoryLabel(value)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            {preview?.category_locked === true ? (
+              <View testID="issue-4572-category-locked">
+                <Text style={styles.fieldLabel}>Category</Text>
+                <Text style={styles.body} accessibilityLabel={`Category ${categoryLabel(preview.current.category)}, can't change`}>
+                  {categoryLabel(preview.current.category)}
+                </Text>
+                <Text style={styles.body}>{CATEGORY_LOCKED_LINE}</Text>
+              </View>
+            ) : (
+              <>
+              <Text style={styles.fieldLabel}>Proposed category</Text>
+              <View style={styles.categoryRow} accessibilityRole="radiogroup">
+                {CORRECTION_CATEGORIES.map((value) => {
+                  const selected = proposal.category === value;
+                  return (
+                    <Pressable
+                      key={value}
+                      onPress={() => editField("category", value)}
+                      disabled={submitting}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected, disabled: submitting }}
+                      accessibilityLabel={`Proposed category ${categoryLabel(value)}`}
+                      testID={`issue-2099-category-${value}`}
+                      style={[styles.categoryChoice, selected ? styles.categoryChoiceOn : null]}
+                    >
+                      {/* Checkmark keeps selection legible without relying on colour alone. */}
+                      <Text style={styles.body}>
+                        {selected ? "✓ " : ""}
+                        {categoryLabel(value)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              </>
+            )}
 
             <Text nativeID="issue-2099-reason-label" style={styles.fieldLabel}>
               Reason
@@ -486,9 +505,10 @@ export function PendingVenueIdentityCorrectionDialog({
             <Text style={styles.body}>
               The venue, its owner, its place record and its location do not change.
             </Text>
-            <Text style={styles.body}>
-              Reservations and availability reset to their unbooked defaults, and the
-              listing stays awaiting review.
+            <Text style={styles.body} testID="issue-4572-review-reset">
+              {proposal.category === preview?.current.category
+                ? "Reservations and availability stay as they are, and the listing stays awaiting review."
+                : "Reservations and availability reset to their unbooked defaults, and the listing stays awaiting review."}
             </Text>
             <DependencyCounts counts={dependencyCounts} />
           </View>

@@ -46,8 +46,11 @@ const SLUG_PATTERN = /^[a-z0-9]{1,32}$/;
 
 const CORRECTION_CATEGORY_LABELS = VENUE_CATEGORY_LABELS;
 
+/** #4572 — shown when the venue already has features, so only its name and web address can change. */
+export const CATEGORY_LOCKED_LINE = "Venue type can't change here once features are set.";
+
 /** Safe operator copy for every server code family. Never surfaces SQL or values. */
-const CODE_COPY = {
+export const CODE_COPY = {
   NOT_AUTHENTICATED: "Sign in again to correct this venue.",
   NOT_AUTHORIZED: "Only this brand's owner or a Mingla admin can correct this venue.",
   NOT_FOUND: "This venue no longer exists.",
@@ -67,9 +70,11 @@ const CODE_COPY = {
   INVALID_SLUG: "Use 1–32 lowercase letters or numbers for the URL.",
   INVALID_CATEGORY: "Choose one of the listed categories.",
   AUDIT_FAILED: "Mingla couldn't record this correction, so nothing changed.",
+  CATEGORY_LOCKED:
+    "Venue type can't change here once features are set. You can still change the name and web address.",
 };
 
-function safeCodeCopy(code) {
+export function safeCodeCopy(code) {
   if (!code) return "This venue cannot be corrected right now.";
   return CODE_COPY[code] ?? "This venue cannot be corrected right now.";
 }
@@ -117,9 +122,11 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
       setProposal((current) => ({
         name: touchedRef.current.has("name") ? current.name : next.current.name,
         slug: touchedRef.current.has("slug") ? current.slug : next.current.slug,
-        category: touchedRef.current.has("category")
-          ? current.category
-          : next.current.category,
+        // #4572 — a type-locked venue always keeps its current type.
+        category:
+          touchedRef.current.has("category") && !next.category_locked
+            ? current.category
+            : next.current.category,
       }));
     }
   }, []);
@@ -268,23 +275,11 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
               : ""}
           </p>
 
-          <label className="block text-xs text-[var(--color-text-tertiary)]" htmlFor="issue-2099-admin-category">
-            Proposed category
-            <select
-              id="issue-2099-admin-category"
-              data-testid="issue-2099-admin-category"
-              aria-describedby="issue-2099-admin-status"
-              value={proposal.category}
-              onChange={(e) => editField("category", e.target.value)}
-              className="mt-1 min-h-11 w-full rounded-lg border border-[var(--a-line)] bg-[var(--a-well)] px-2 text-sm text-[var(--color-text-primary)]"
-            >
-              {Object.entries(CORRECTION_CATEGORY_LABELS).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CategoryField
+            preview={preview}
+            value={proposal.category}
+            onChange={(value) => editField("category", value)}
+          />
 
           <DependencyCounts counts={dependencyCounts} testId="issue-2099-admin-dependency-counts" />
 
@@ -345,15 +340,62 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
               → {CORRECTION_CATEGORY_LABELS[proposal.category] ?? proposal.category}
             </div>
             <div>The venue, brand, place record and location are unchanged.</div>
-            <div>
-              Reservations and availability reset to their unbooked defaults, and the listing
-              stays awaiting review.
+            <div data-testid="issue-4572-admin-review-reset">
+              {proposal.category === preview?.current?.category
+                ? "Reservations and availability stay as they are, and the listing stays awaiting review."
+                : "Reservations and availability reset to their unbooked defaults, and the listing stays awaiting review."}
             </div>
             <DependencyCounts counts={dependencyCounts} testId="issue-2099-admin-review-counts" />
           </div>
         </HighRiskActionModal>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * #4572 — the proposed category. Once the venue has features (preview
+ * `category_locked`) the type is shown read-only at its current value with a
+ * plain line saying why; only the name and web address can change.
+ */
+export function CategoryField({ preview, value, onChange }) {
+  const current = preview?.current?.category;
+  if (preview?.category_locked) {
+    return (
+      <div className="block text-xs text-[var(--color-text-tertiary)]" data-testid="issue-4572-admin-category-locked">
+        <div>Category</div>
+        <div
+          className="mt-1 flex min-h-11 w-full items-center rounded-lg border border-[var(--a-line)] bg-[var(--a-well)] px-2 text-sm text-[var(--color-text-secondary)]"
+          aria-readonly="true"
+          aria-describedby="issue-4572-admin-category-locked-line"
+          data-testid="issue-2099-admin-category"
+        >
+          {CORRECTION_CATEGORY_LABELS[current] ?? current}
+        </div>
+        <p id="issue-4572-admin-category-locked-line" className="mt-1 text-xs text-[var(--color-text-secondary)]">
+          {CATEGORY_LOCKED_LINE}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <label className="block text-xs text-[var(--color-text-tertiary)]" htmlFor="issue-2099-admin-category">
+      Proposed category
+      <select
+        id="issue-2099-admin-category"
+        data-testid="issue-2099-admin-category"
+        aria-describedby="issue-2099-admin-status"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 min-h-11 w-full rounded-lg border border-[var(--a-line)] bg-[var(--a-well)] px-2 text-sm text-[var(--color-text-primary)]"
+      >
+        {Object.entries(CORRECTION_CATEGORY_LABELS).map(([key, label]) => (
+          <option key={key} value={key}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
