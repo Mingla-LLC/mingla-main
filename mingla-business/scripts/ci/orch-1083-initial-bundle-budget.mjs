@@ -385,7 +385,8 @@ if (process.argv.includes("--self-test")) {
     // 2026-12-21: entry seventeen is #4969 (PR #4979, chat GIFs and files, share, ended events, Maps choice, 12,000 B), Seth approved in chat.
     // 2026-12-21: entry eighteen is #4969 (PR #4983, hard-ceiling raise after #4979, 12,000 B), Seth approved in chat.
     // 2026-12-21: entry nineteen is #4969 (PR #4985, size-gate test fix after #4983, 12,000 B), Seth approved in chat.
-    checks.push(["one-time allowance: the table holds exactly twenty entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938, #4934 #4940, #4928 #4944, #4764 #4947, #4928 #4952, #4969 #4979, #4969 #4983, #4969 #4985, #4972 #4998)", E.length === 20]);
+    // 2026-12-22: entry twenty-one is #4847 (PR #5002, hard-ceiling raise after #4998, 12,000 B), Seth approved in chat. [TEST-MOD-APPROVED #4847]
+    checks.push(["one-time allowance: the table holds exactly twenty-one entries (#4596, #4490, #3493, #4677, #3281, #4736 x3, #3281 #4784, #4764 #4868, #4921 #4930, #4931 #4938, #4934 #4940, #4928 #4944, #4764 #4947, #4928 #4952, #4969 #4979, #4969 #4983, #4969 #4985, #4972 #4998, #4847 #5002)", E.length === 21]);
     checks.push(["one-time allowance: that entry is PR #4601 / issue #4596 on its own branch, capped at 3,300 B, dated",
       only.pr === 4601 && only.issue === 4596 &&
         only.headRef === "4596-rsvp-event-blast-audience" &&
