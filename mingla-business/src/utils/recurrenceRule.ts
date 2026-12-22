@@ -258,16 +258,10 @@ const HARD_CAP = 52;
  *
  * The first emitted date IS firstDate (assumed to satisfy the rule —
  * validator enforces this with the `recurrence.dayMismatch` check).
- *
- * issue #3281 (bundle 5) — `cap` lifts the 52 for a caller that must see
- * every date the server's walk can reach (issue_3313_recurrence_occurrences:
- * the same day test, the count/until terminations and the same five-year
- * safety); the termination still ends the walk.
  */
 export const expandRecurrenceToDates = (
   rule: RecurrenceRule,
   firstDate: string,
-  cap: number = HARD_CAP,
 ): Date[] => {
   const start = parseIso(firstDate);
   const out: Date[] = [];
@@ -275,8 +269,8 @@ export const expandRecurrenceToDates = (
   // Termination caps
   const maxCount =
     rule.termination.kind === "count"
-      ? Math.min(rule.termination.count, cap)
-      : cap;
+      ? Math.min(rule.termination.count, HARD_CAP)
+      : HARD_CAP;
   const untilDate =
     rule.termination.kind === "until"
       ? parseIso(rule.termination.until)

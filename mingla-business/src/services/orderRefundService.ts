@@ -353,8 +353,7 @@ const fullRefundLines = (order: OrderRecord): RefundOrderInput["lines"] =>
  * (`plan` is planRefundAll's result over the event's orders, made by the
  * caller): guest-list, free and door-sale orders are never sent (refund-order
  * can't refund them), nor are a paid order's £0 lines; their tickets stay
- * valid, and the editor blocks the save first when one holds a date the save
- * removes.
+ * valid, so the editor never runs refund-all while any of them is left.
  */
 export const refundAllEventOrders = async (
   plan: Pick<RefundAllPlan, "refundable">,

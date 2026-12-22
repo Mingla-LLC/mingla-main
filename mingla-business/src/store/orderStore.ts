@@ -205,14 +205,6 @@ export interface OrderRecord {
   /** issue #3281 — open-daily booked start on the order, when set. */
   bookedStartAt?: string | null;
   /**
-   * issue #3281 (bundle 5) — the order's payout anchor, `orders.event_date_id`.
-   * While the order is pending / paid / partial_refund it holds that date: the
-   * server refuses to delete it (issue_3285_event_date_hold_reason
-   * `live_order`). null = no anchor; ABSENT = not read (persisted records,
-   * fixtures, a server before 20290317003281), which is not the same as null.
-   */
-  eventDateId?: string | null;
-  /**
    * issue #3281 3e — the meeting point the host sent this booking (team read of
    * experience_meeting_points). null/absent → none sent yet.
    */

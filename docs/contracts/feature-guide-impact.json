@@ -8178,8 +8178,7 @@
     {
       "capability_key": "events-door-sales",
       "paths": [
-        "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql",
-        "supabase/migrations/20290317003281_issue_3281_orders_page_event_date.sql"
+        "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql"
       ]
     },
     {
@@ -8570,16 +8569,13 @@
       "capability_key": "events-edit-live",
       "paths": [
         "mingla-business/src/components/event/refundAllBlockCopy.ts",
-        "mingla-business/src/components/event/scheduleDateRemoval.ts",
-        "mingla-business/src/services/refundAllPlan.ts",
-        "mingla-business/src/utils/recurrenceRule.ts"
+        "mingla-business/src/services/refundAllPlan.ts"
       ]
     },
     {
       "capability_key": "events-orders-refunds",
       "paths": [
-        "mingla-business/src/services/refundAllPlan.ts",
-        "mingla-business/src/store/orderStore.ts"
+        "mingla-business/src/services/refundAllPlan.ts"
       ]
     }
   ]

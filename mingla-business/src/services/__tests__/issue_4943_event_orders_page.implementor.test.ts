@@ -13,8 +13,6 @@
  *   OVERFLOW  more than EVENT_ORDERS_MAX_PAGES full pages throws rather than
  *             returning a truncated list.
  *   EMPTY     zero rows (not a member, or no orders) is an empty list.
- *   ANCHOR    issue #3281 — event_date_id (the payout anchor) maps to
- *             eventDateId; null stays null, a missing key stays missing.
  *
  * FAILS-ON-REVERT: point fetchEventOrders back at the select (RPC red), drop
  * the cursor (PAGES red), or add a fallback read (ERRORS red).
@@ -250,21 +248,6 @@ describe("#4943 the Host order list reads biz_event_orders_page", () => {
       "event_orders_page_overflow",
     );
     expect(rpcCalls).toHaveLength(EVENT_ORDERS_MAX_PAGES);
-  });
-
-  // issue #3281 (bundle 5) — the payout anchor (20290317003281 adds
-  // event_date_id to the page): read as given, null kept as "no anchor", and
-  // a row from an older server (no key) leaves it absent ("not read").
-  test("ANCHOR: event_date_id maps to eventDateId; null stays null; absent stays absent", () => {
-    const [anchored, none, older] = mapEventOrderRows([
-      { ...orderRow(1), event_date_id: "d-7" },
-      { ...orderRow(2), event_date_id: null },
-      orderRow(3),
-    ]);
-    expect(anchored?.eventDateId).toBe("d-7");
-    expect(none?.eventDateId).toBeNull();
-    expect(none).toHaveProperty("eventDateId", null);
-    expect(older).not.toHaveProperty("eventDateId");
   });
 
   test("EMPTY: zero rows is an empty list (non-members get zero rows)", async () => {

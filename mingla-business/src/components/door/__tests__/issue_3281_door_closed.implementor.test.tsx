@@ -19,13 +19,16 @@
  *   D5 a cash sale refused with door_event_unavailable shows the closed body;
  *   D6 the event closes while the Paid confirmation shows (a cash sale, and a
  *      tap whose approved attempt the closed effect discards back to idle):
- *      the confirmation stays and the closed state does not cover it.
+ *      the confirmation stays and the closed state does not cover it;
+ *   D7 the event closes while a pay code is open (Tap to Pay idle): the code
+ *      can still be paid, so its sheet stays mounted until it settles (the
+ *      Paid confirmation follows) or is cancelled (then the closed state).
  *
  * FAILS-ON-REVERT: drop `closed` from the render branch → D2; drop the
  * idle/paid condition → D3; drop the scope or quote `!closed` → D2; drop the
  * handleCharge `closed` guard → D4; drop the closed discard effect → D4b;
  * drop the cash error branch → D5; drop `&& paid === null` from the closed
- * render branch → D6.
+ * render branch → D6; drop `overlay !== "code"` from it → D7.
  *
  *   cd mingla-business && npx jest src/components/door/__tests__/issue_3281_door_closed.implementor.test.tsx
  */
@@ -84,7 +87,15 @@ jest.mock("../../ui/PhoneField", () => ({
   usePhoneEntry: () => ({ e164: null, isEmpty: true, countryIso: "GB", reset: () => undefined }),
 }));
 jest.mock("../DoorModeBuyerSheet", () => ({ DoorModeBuyerSheet: () => null, isValidDoorEmail: () => true }));
-jest.mock("../DoorModePayCodeSheet", () => ({ DoorModePayCodeSheet: () => null }));
+// The pay code sheet stands in as a node while it is open (D7 presses its callbacks).
+jest.mock("../DoorModePayCodeSheet", () => {
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
+  const R = jest.requireActual<typeof import("react")>("react");
+  return {
+    DoorModePayCodeSheet: (p: { visible: boolean; codeId: string | null; onPaid: unknown; onDone: unknown }) =>
+      p.visible ? R.createElement(View as unknown as string, { testID: "door-mode-pay-code-sheet", codeId: p.codeId, onPaid: p.onPaid, onDone: p.onDone }) : null,
+  };
+});
 jest.mock("../doorModeMethodMemory", () => ({
   readDoorMethodMemory: async () => mockMemory,
   writeDoorMethodMemory: async () => undefined,
@@ -122,7 +133,7 @@ jest.mock("../../../hooks/useTapToPayAvailability", () => ({
 }));
 jest.mock("../../../hooks/useEventDoorSales", () => ({
   useCanTakeDoorPayment: () => ({ data: true }),
-  useCreateDoorPayCode: () => ({ mutateAsync: jest.fn() }),
+  useCreateDoorPayCode: () => ({ mutateAsync: mockCreatePayCode }),
   useDoorPayCodeQuote: (input: { enabled: boolean }) => {
     mockQuoteEnabled.push(input.enabled);
     return { data: null, error: null };
@@ -160,6 +171,7 @@ let mockTapState: Record<string, unknown> = { kind: "idle" };
 const mockTapCharge = jest.fn();
 const mockTapDiscard = jest.fn();
 const mockRecordSale = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockCreatePayCode = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockScopes: unknown[] = [];
 const mockQuoteEnabled: boolean[] = [];
 const mockCashQuoteEnabled: boolean[] = [];
@@ -241,6 +253,7 @@ beforeEach(() => {
   mockTapCharge.mockClear();
   mockTapDiscard.mockClear();
   mockRecordSale.mockReset();
+  mockCreatePayCode.mockReset();
   mockPush.mockClear();
   mockScopes.length = 0;
   mockQuoteEnabled.length = 0;
@@ -383,5 +396,46 @@ describe("#3281 bundle 5 — Door mode is closed for a cancelled event", () => {
     expect(mockTapDiscard).toHaveBeenCalled();
     expect(byId(tree, "door-mode-paid").length).toBeGreaterThan(0);
     expect(byId(tree, "door-mode-closed")).toHaveLength(0);
+  });
+  const openPayCode = async (): Promise<Tree> => {
+    mockMemory = { method: "pay_code", noted: true };
+    mockCreatePayCode.mockResolvedValue({ codeId: "code-1" });
+    const tree = await mount(null);
+    await act(() => {
+      pressable(tree, "door-mode-charge").props.onPress();
+    });
+    await settle();
+    expect(mockCreatePayCode).toHaveBeenCalledTimes(1);
+    expect(byId(tree, "door-mode-pay-code-sheet").length).toBeGreaterThan(0);
+    return tree;
+  };
+  const sheet = (tree: Tree): Node => byId(tree, "door-mode-pay-code-sheet")[0] as Node;
+
+  test("D7: the event closes while a pay code is open → its sheet stays until the code is paid", async () => {
+    const tree = await openPayCode();
+    await closeEvent(tree);
+    expect(byId(tree, "door-mode-pay-code-sheet").length).toBeGreaterThan(0);
+    expect(sheet(tree).props.codeId).toBe("code-1");
+    expect(byId(tree, "door-mode-closed")).toHaveLength(0);
+    // The buyer pays the code after the close: the sale settles and is confirmed.
+    await act(() => {
+      sheet(tree).props.onPaid({ total: "£10.00", ticketCount: 1 });
+    });
+    await settle();
+    expect(byId(tree, "door-mode-pay-code-sheet")).toHaveLength(0);
+    expect(byId(tree, "door-mode-paid").length).toBeGreaterThan(0);
+    expect(byId(tree, "door-mode-closed")).toHaveLength(0);
+  });
+
+  test("D7b: the event closes while a pay code is open → once the code is cancelled, the closed state shows", async () => {
+    const tree = await openPayCode();
+    await closeEvent(tree);
+    expect(byId(tree, "door-mode-pay-code-sheet").length).toBeGreaterThan(0);
+    await act(() => {
+      sheet(tree).props.onDone();
+    });
+    await settle();
+    expect(byId(tree, "door-mode-pay-code-sheet")).toHaveLength(0);
+    expect(byId(tree, "door-mode-closed").length).toBeGreaterThan(0);
   });
 });

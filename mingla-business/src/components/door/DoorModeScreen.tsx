@@ -857,10 +857,12 @@ export const DoorModeScreen = ({
   const permissionDenied = permission.data === false;
   const unknownOrSaveFailed = tap.state.kind === "unknown_result" || tap.state.kind === "save_failed";
 
-  // issue #3281 (bundle 5) — closed, shown only while Tap to Pay is idle and
-  // nothing is being confirmed, so a charged card's recovery (unknown result,
-  // still saving) and the Paid confirmation are never hidden.
-  if (closed && tap.state.kind === "idle" && paid === null) {
+  // issue #3281 (bundle 5) — closed, shown only while Tap to Pay is idle,
+  // no pay code is open and nothing is being confirmed, so a charged card's
+  // recovery (unknown result, still saving), a code the buyer can still pay
+  // (its sheet polls, settles and cancels it) and the Paid confirmation are
+  // never hidden.
+  if (closed && tap.state.kind === "idle" && overlay !== "code" && paid === null) {
     return (
       <View style={[styles.host, { paddingTop: insets.top }]} testID="door-mode-screen">
         {header}
