@@ -131,6 +131,8 @@ function sendingClient(rows: unknown[]) {
       return chain;
     },
     rpc(name: string) {
+      // #4959: every send reads the blocked addresses (none here).
+      if (name === "admin_email_blocked_emails") return Promise.resolve({ data: [], error: null });
       if (name !== "claim_admin_email_delivery_batch") {
         throw new Error(`unexpected_rpc:${name}`);
       }

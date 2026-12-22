@@ -100,6 +100,8 @@ function fakeDb(opts: { campaign: Row; deliveries: Row[]; reserve?: "ok" | "erro
   const client = {
     from: (t: string) => chain(t),
     rpc(fn: string, p: Row = {}) {
+      // #4959: every send reads the blocked addresses (none here).
+      if (fn === "admin_email_blocked_emails") return Promise.resolve({ data: [], error: null });
       if (fn === "claim_admin_email_delivery_batch") {
         const due = state.deliveries.filter((d) => d.status === "pending" || d.status === "retrying");
         for (const d of due) { d.status = "sending"; d.attempts = Number(d.attempts ?? 0) + 1; }

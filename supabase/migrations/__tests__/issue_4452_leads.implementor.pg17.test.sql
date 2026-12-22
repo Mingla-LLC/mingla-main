@@ -204,7 +204,11 @@ BEGIN
   INSERT INTO auth.users(id, email, email_confirmed_at) VALUES
     (v_admin, 'l4452-admin@mingla-fixture.org', now()), (v_growth, 'l4452-growth@mingla-fixture.org', now()),
     (v_out, 'l4452-out@mingla-fixture.org', now()), (v_web, 'l4452-web@mingla-fixture.org', now());
-  INSERT INTO public.admin_users(email, role, status) VALUES ('l4452-admin@mingla-fixture.org', 'admin', 'active')
+  -- #4847: export is the Owner's alone (I-4847-EXPORT-OWNER-ONLY), so the exporting fixture is the owner; a plain
+  -- admin is refused below.
+  INSERT INTO auth.users(id, email, email_confirmed_at) VALUES ('44520000-0000-4000-c000-000000000005', 'l4452-plain@mingla-fixture.org', now());
+  INSERT INTO public.admin_users(email, role, status) VALUES ('l4452-admin@mingla-fixture.org', 'owner', 'active'),
+    ('l4452-plain@mingla-fixture.org', 'admin', 'active')
   ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role, status = EXCLUDED.status;
   INSERT INTO public.admin_team_members(email, role, status, accepted_at) VALUES ('l4452-growth@mingla-fixture.org', 'growth', 'active', now()),
     ('l4452-web@mingla-fixture.org', 'website', 'active', now());
@@ -262,6 +266,11 @@ BEGIN
                          = (SELECT array_agg(x.lead_id ORDER BY x.lead_id::text) FROM public.leads_filtered_ids(jsonb_build_object('form_id', v_form)) x),
     'A1-T-6 A1-SC-19 Submissions for F equals leads_filtered_ids({form_id:F})');
   SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.l_as(v_admin);
+  -- #4847: a full admin who is not the owner cannot export.
+  PERFORM pg_temp.l_as('44520000-0000-4000-c000-000000000005');
+  PERFORM pg_temp.l_assert(pg_temp.l_state($$SELECT public.admin_leads_export('{}'::jsonb)$$) = '42501',
+    'I-4847-EXPORT-OWNER-ONLY an admin who is not the owner cannot export leads (42501)');
   PERFORM pg_temp.l_as(v_admin);
   -- A1-T-8: export.
   v_exp := public.admin_leads_export(jsonb_build_object('form_id', v_form, 'q', 'mix'));

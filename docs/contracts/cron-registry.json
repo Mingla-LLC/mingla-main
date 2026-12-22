@@ -769,6 +769,15 @@
       "status": "live"
     },
     {
+      "jobname": "issue_4847_people_cache",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "A",
+      "money": false,
+      "owner_migration": "20290312104847_issue_4847_people_one_screen.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_4847_pressone_contacts",
       "schedule": "17 * * * *",
       "active": true,

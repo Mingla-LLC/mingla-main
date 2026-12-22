@@ -8433,6 +8433,18 @@
       ]
     },
     {
+      "capability_key": "staff-email",
+      "paths": [
+        "supabase/migrations/20290312004959_issue_4959_list_reaches_everyone.sql"
+      ]
+    },
+    {
+      "capability_key": "staff-people-brands",
+      "paths": [
+        "supabase/migrations/20290312104847_issue_4847_people_one_screen.sql"
+      ]
+    },
+    {
       "capability_key": "sites-brand-website",
       "paths": [
         "mingla-site-cms/package.json",

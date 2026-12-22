@@ -148,6 +148,16 @@ const PEOPLE: Row[] = [
     is_host_contact: true,
     marketing_consent: "yes",
   },
+  {
+    // #4959: a lead with no account (here from a website form, with consent).
+    ...base,
+    person_key: "e:lead@mingla-fixture.org",
+    user_id: null,
+    email: "lead@mingla-fixture.org",
+    app_status: "lead_no_app",
+    segment: "lead_no_app",
+    marketing_consent: "yes",
+  },
 ];
 
 class FakeQuery {
@@ -207,6 +217,7 @@ Deno.test("#4226 Everyone includes every group; a missing group fails", () => {
     incomplete: 1,
     ticket_buyer_no_app: 1,
     host_contact_no_app: 1,
+    lead_no_app: 1,
   });
   assertEquals(EVERYONE_GROUPS, [
     "explorer",
@@ -215,6 +226,7 @@ Deno.test("#4226 Everyone includes every group; a missing group fails", () => {
     "incomplete",
     "ticket_buyer_no_app",
     "host_contact_no_app",
+    "lead_no_app",
   ]);
 });
 
@@ -227,8 +239,9 @@ Deno.test("#4226 Everyone leaves out only what the rules exclude, counted by rea
     "host@mingla-fixture.org",
     "incomplete@mingla-fixture.org",
     "kemi@mingla-fixture.org",
+    "lead@mingla-fixture.org",
   ]);
-  assertEquals(snapshot.willReceive, 6);
+  assertEquals(snapshot.willReceive, 7);
   assertEquals(snapshot.internalExcluded, 1, "staff/test");
   assertEquals(snapshot.noContact, 1, "no valid email");
   assertEquals(snapshot.skippedOptOut, 1, "suppressed by the brand");

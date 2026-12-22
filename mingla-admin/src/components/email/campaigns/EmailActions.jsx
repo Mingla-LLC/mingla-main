@@ -10,8 +10,8 @@ import { actionsFor } from "./campaignModel";
 
 const ICONS = { change_time: Clock, edit_words: Pencil, send_test: Send, cancel: X, duplicate: Copy, export: Download };
 
-export function EmailActionButtons({ detail, isAdmin, busy, onAction }) {
-  const actions = actionsFor(detail, { isAdmin });
+export function EmailActionButtons({ detail, isAdmin, canExport = false, busy, onAction }) {
+  const actions = actionsFor(detail, { isAdmin, canExport });
   if (!actions.length) return null;
   return (
     <div className="flex flex-wrap gap-2" data-actions={actions.map((a) => a.id).join(",")}>

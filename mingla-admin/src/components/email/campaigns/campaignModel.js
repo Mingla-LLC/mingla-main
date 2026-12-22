@@ -308,7 +308,12 @@ export function bannersFor(detail) {
  * The actions that fit the state (approved defaults: no "Send to the rest";
  * "Send test to me" on scheduled and sent emails; export is counts only).
  */
-export function actionsFor(detail, { isAdmin = false } = {}) {
+// #4847: "Export counts" is the Owner's alone (canExport); every other action is unchanged.
+export function actionsFor(detail, { isAdmin = false, canExport = false } = {}) {
+  return actionsForState(detail, { isAdmin }).filter((a) => a.id !== "export" || canExport);
+}
+
+function actionsForState(detail, { isAdmin = false } = {}) {
   const c = detail?.campaign || {};
   switch (c.state) {
     case "scheduled":
