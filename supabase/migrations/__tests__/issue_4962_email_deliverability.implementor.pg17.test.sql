@@ -1,5 +1,7 @@
 -- MINGLA-INVARIANT: I-PACING-QUEUES-NEVER-REFUSES | issue #4962 | mkt_pacing_grant_v1 only answers how many may go now and when the rest has room (or past_event at the event deadline); it never refuses a send and never grants past the provider, brand or domain allowance (P-*).
 -- MINGLA-INVARIANT: I-DELIVERABILITY-OFF-IS-TODAY | issue #4962 | with every mode off: no suppression row is written, complaints and hard bounces still write the brand consent row, the grant writes no ledger row, the claim takes held brands' campaigns, the identity is campaigns. (S-OFF, P-OFF, C-OFF, T-OFF).
+-- MINGLA-INVARIANT: I-EMAIL-HOLD-ENFORCED-IS-SHOWN | issue #4962 | a brand's email hold is enforced (claim, grant) exactly when the host is told it is paused: a staff (manual) hold in every mode, an automatic hold only while reputation_mode is 'on' (pg17 suite blocks HM).
+-- MINGLA-INVARIANT: I-MESSAGE-ALL-WAIT-RESUMES | issue #4962 | a Message all email recipient held back by pacing or a hold is sent by a later server pass (mkt_unfinished_resume_claim_v1 from the marketing-send cron), never dropped and never left to the host's client (pg17 suite block MR, Deno suite R-*).
 \set ON_ERROR_STOP on
 
 -- Issue #4962 — host campaign email deliverability (20290315004962 … 20290315034962).

@@ -76,9 +76,7 @@ AS $fn$
                                         WHERE r.state = 'held' AND r.trigger_metric = 'manual'), '[]'::jsonb));
 $fn$;
 
--- MINGLA-INVARIANT: I-EMAIL-HOLD-ENFORCED-IS-SHOWN | issue #4962 | a brand's email hold is enforced
--- (claim, grant) exactly when the host is told it is paused: a staff (manual) hold in every mode, an
--- automatic hold only while reputation_mode is 'on' (pg17 suite blocks HM).
+-- I-EMAIL-HOLD-ENFORCED-IS-SHOWN (declared in the #4962 pg17 suites): the hold is enforced exactly when it is shown.
 CREATE OR REPLACE FUNCTION public.issue_4962_hold_enforced(p_brand_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -2607,7 +2605,7 @@ $fn$;
 --      live pass keeps it (the worker records what the provider says); a campaign that is not
 --      running (scheduled, or a 'sending' row quiet past the 10-minute reclaim) has no such row in
 --      flight, so its queued rows are stopped too. Idempotent: a second stop answers already=true.
--- MINGLA-INVARIANT: I-STOPPED-CAMPAIGN-STAYS-STOPPED | issue #4962 | after biz_campaign_stop_sending_v1 no write puts the campaign back to scheduled/sending/sent and no recipient of it is queued again (pg17 suite block X).
+-- I-STOPPED-CAMPAIGN-STAYS-STOPPED (declared in the #4962 pg17 suites).
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.issue_4962_stopped_campaign_guard()
 RETURNS trigger
@@ -2836,7 +2834,7 @@ $fn$;
 --      same Message again (the original host, the same request id: nobody gets it twice). A
 --      waiting Message is never closed by the "left part way" finalize. D4 cuts are counted on
 --      the campaign (event_started_skipped) so the campaign report shows them.
--- MINGLA-INVARIANT: I-MESSAGE-ALL-WAIT-RESUMES | issue #4962 | a Message all email recipient held back by pacing or a hold is sent by a later server pass (mkt_unfinished_resume_claim_v1 from the marketing-send cron), never dropped and never left to the host's client (pg17 suite block MR, Deno suite R-*).
+-- I-MESSAGE-ALL-WAIT-RESUMES (declared in the #4962 pg17 suites).
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.mkt_unfinished_email_wait_v1(
   p_campaign_id uuid, p_reason text, p_next_at timestamptz, p_event_started integer DEFAULT 0)

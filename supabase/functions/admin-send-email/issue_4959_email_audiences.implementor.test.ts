@@ -8,7 +8,7 @@
 // I-4959-LIST-NEVER-WIDENS is retired (Seth, 21 Dec 2026): an upload adds its new emails to People as leads.
 // MINGLA-INVARIANT: I-4959-COUNT-TICK | issue #4959 | Everyone, or more than 1,000 people, is created only when confirmedCount equals the server's own will_receive. (T-E5)
 // MINGLA-INVARIANT: I-4959-GOAL-AT-SEND | issue #4959 | A person who matches the campaign's goal before their batch is skipped (skipped_goal) and never sent; if the goal can't be read, that batch sends nothing. (T-E6)
-// MINGLA-INVARIANT: I-4959-CAMPAIGN-DOMAIN | issue #4959, re-declared by #4962 (Q3) | Every Admin campaign From is <local>@news.usemingla.com when news_domain_mode is on, else <local>@campaigns.usemingla.com (never the apex, never a host-controlled domain), chosen from the server-built list for the caller, and re-checked before each batch. (T-E7, T-E8, T-E8b)
+// MINGLA-INVARIANT: I-4959-CAMPAIGN-DOMAIN | issue #4959 | (re-declared by #4962, Q3) Every Admin campaign From is <local>@news.usemingla.com when news_domain_mode is on, else <local>@campaigns.usemingla.com (never the apex, never a host-controlled domain), chosen from the server-built list for the caller, and re-checked before each batch. (T-E7, T-E8, T-E8b)
 import {
   assert,
   assertEquals,
