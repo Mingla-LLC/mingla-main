@@ -3727,6 +3727,7 @@
         "supabase/functions/ticket-checkout-create/doorPayCheckout.ts",
         "supabase/migrations/20280404004271_issue_4271_door_pay.sql",
         "supabase/migrations/20280429004271_issue_4271_tap_buyer_name.sql",
+        "supabase/migrations/20290316003281_issue_3281_door_open_dates.sql",
         "mingla-business/assets/tap-to-pay/awareness-hero.jpg",
         "mingla-business/assets/tap-to-pay/awareness-hero@2x.jpg",
         "mingla-business/assets/tap-to-pay/awareness-hero@3x.jpg",
