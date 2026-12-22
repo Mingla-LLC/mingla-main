@@ -100,6 +100,12 @@ export interface OrderRow {
   payment_status: string;
   confirmed_at: string | null;
   booked_start_at?: string | null;
+  /**
+   * issue #3281 (bundle 5) — the payout anchor (20290317003281 adds it to
+   * biz_event_orders_page). Absent from an older server: left absent on the
+   * record ("not read"), never read as null.
+   */
+  event_date_id?: string | null;
   /** issue #3281 3e — one row per order (PK); PostgREST may return an object or a list. */
   experience_meeting_points?:
     | MeetingPointRow
@@ -394,6 +400,9 @@ export const mapEventOrderRows = (rows: OrderRow[]): OrderRecord[] => {
         status: ticket.status ?? "valid",
         usedAt: ticket.used_at,
       })),
+      ...(order.event_date_id !== undefined
+        ? { eventDateId: order.event_date_id }
+        : {}),
       ...(order.booked_start_at !== null &&
       order.booked_start_at !== undefined &&
       order.booked_start_at.length > 0

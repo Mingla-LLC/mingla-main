@@ -8178,7 +8178,8 @@
     {
       "capability_key": "events-door-sales",
       "paths": [
-        "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql"
+        "supabase/migrations/20290305204943_issue_4943_host_event_orders_page.sql",
+        "supabase/migrations/20290317003281_issue_3281_orders_page_event_date.sql"
       ]
     },
     {

@@ -29,13 +29,29 @@
 //         with the new count; the no-money confirm turns into refund-all.
 //   RA-14 the no-money save fails → "Nothing was refunded", not "Refunds went
 //         through".
+//   RA-15 one occurrence before, three after: not a move in place; a comp on
+//         the old day blocks.
+//   RA-16 a daily run of 82 rows made weekly: a comp on a Sunday past the
+//         client's 52 dates blocks (the server removes every row whose day
+//         the new schedule lacks).
+//   RA-17 the server refuses a recurrence / when-mode change the pre-check let
+//         through (a removed row outside the client's own dates), with one
+//         buyer: "Refund all & change?" in that change's words ("To change
+//         the recurrence," / "To change the schedule,"), then the refund and
+//         the acknowledged save.
+//   RA-18 a double tap on the plain "Save the change?" reads and saves once.
+//   RA-19 an any-day cash door sale with no anchor does not block a date
+//         drop; anchored on the dropped day it does.
 //
 // FAILS-ON-REVERT: refund-all back on every schedule reason → RA-1/RA-3/RA-9;
 // "block only a removed date" back to "any guest list blocks a date drop" →
 // RA-9/RA-11; the one-occurrence exception → RA-11; the fresh read back to the
 // cached orders, or the guard after it → RA-6; the confirmed-set check → RA-13;
 // the save-catch verdict → RA-4/RA-12; the orders invalidation → RA-8; the
-// reported read failure → RA-7. (The plan, the removal and the words are
+// reported read failure → RA-7; the one-AFTER condition of the exception →
+// RA-15; rows matched against the new schedule's days → RA-16; the catch's
+// recurrence / when-mode words → RA-17; the one-run guard → RA-18; the
+// anchor → RA-19. (The plan, the removal and the words are
 // pinned in src/services/__tests__/issue_3281_refund_all_plan.implementor.test.ts
 // and issue_3281_schedule_date_removal.implementor.test.ts.)
 
@@ -846,6 +862,133 @@ describe("#3281 bundle 5 — refund-all and the guest list", () => {
     expect(String(rejectDialog(tree)?.props.description)).toMatch(/^1 buyer has tickets/);
     await act(async () => tree.unmount());
   });
+  test("RA-15 one occurrence before, several after: a comp on the old day blocks (not a move in place)", async () => {
+    dateRows = rowsFor(["d_only"], ["2099-12-18"]);
+    serverOrders = [paidA, compOn("comp-old", ["d_only"])];
+    const { tree } = await mountEditor(recurringOnce);
+    await saveChange(tree, {
+      date: "2099-12-25",
+      recurrenceRule: { ...onceRule, termination: { kind: "count", count: 3 } },
+    });
+
+    expect(rejectDialog(tree)?.props.title).toBe("Cancel the guest list first");
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(atomicCalls()).toHaveLength(0);
+    await act(async () => tree.unmount());
+  });
+
+  // A daily run with 82 rows from Wed 2 Dec 2099: past the 52 dates the client
+  // expands, as a run the server has topped up or materialised in full.
+  const dailyNever = { preset: "daily" as const, termination: { kind: "never" as const } };
+  const dailyRun: LiveEvent = { ...liveEvent, whenMode: "recurring", date: "2099-12-02", multiDates: null, recurrenceRule: dailyNever };
+  const dailyDates = Array.from({ length: 82 }, (_, n) =>
+    new Date(Date.UTC(2099, 11, 2 + n)).toISOString().slice(0, 10),
+  );
+  const dailyRows = rowsFor(dailyDates.map((_, n) => `day${n}`), dailyDates);
+
+  test("RA-16 a daily run made weekly: a comp on a Sunday past the client's 52 dates blocks (the server removes that row)", async () => {
+    dateRows = dailyRows;
+    expect(dailyDates[60]).toBe("2100-01-31");
+    serverOrders = [paidA, compOn("comp-sunday", ["day60"])];
+    const { tree } = await mountEditor(dailyRun);
+    await saveChange(tree, { recurrenceRule: { preset: "weekly", byDay: "WE", termination: { kind: "never" } } });
+
+    expect(rejectDialog(tree)?.props.title).toBe("Cancel the guest list first");
+    expect(mockInvoke).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
+  // Drops the pre-check can't see: its dates come from the client's own
+  // expansion (52 from the first date), the server matches every row.
+  const fourFridays4 = { preset: "weekly" as const, byDay: "FR" as const, termination: { kind: "count" as const, count: 4 } };
+  const fridayRun: LiveEvent = { ...liveEvent, whenMode: "recurring", multiDates: null, recurrenceRule: fourFridays4 };
+  const fridays = ["2099-12-18", "2099-12-25", "2100-01-01", "2100-01-08"];
+  const dropTail = {
+    // daily, open-ended → 52 dates: the same 52 the client expands; the
+    // server's rows 53-82 go
+    recurrence: {
+      event: dailyRun,
+      rows: dailyRows,
+      change: { recurrenceRule: { preset: "daily", termination: { kind: "count", count: 52 } } },
+      code: "recurrence_drops_occurrence",
+      words: "To change the recurrence,",
+    },
+    // four Fridays → the same four as dates; the server also holds a fifth
+    // Friday row the client's rule doesn't list
+    "when mode": {
+      event: fridayRun,
+      rows: rowsFor(["f1", "f2", "f3", "f4", "f5"], [...fridays, "2100-01-15"]),
+      change: {
+        whenMode: "multi_date",
+        multiDates: fridays.map((date, n) => ({ id: `m${n}`, date, startTime: "20:00", endTime: "23:30", overrides: blank })),
+      },
+      code: "when_mode_drops_active_date",
+      words: "To change the schedule,",
+    },
+  };
+
+  test.each(Object.entries(dropTail))(
+    "RA-17 %s: a drop the pre-check can't see (a row outside the client's dates) reaches the server; its refusal gives Refund all & change in that change's words",
+    async (_label, c) => {
+      dateRows = c.rows;
+      serverOrders = [paidA];
+      serverRefuses(c.code);
+      const { tree } = await mountEditor(c.event);
+      await saveChange(tree, c.change);
+
+      // the pre-check let it through: the refused save is the one server call
+      expect(atomicCalls()).toHaveLength(1);
+      const dialog = rejectDialog(tree);
+      expect(dialog?.props.title).toBe("Refund all & change?");
+      expect(dialog?.props.variant).toBe("holdToConfirm");
+      expect(String(dialog?.props.description)).toContain(`1 buyer has tickets for this event. ${c.words} all 1 buyer are refunded in full first`);
+      expect(toastMessage(tree)).not.toBe(DATE_DROP_TOAST);
+      await confirmDialog(tree);
+      expect(invokedOrders()).toEqual(["paid-a"]);
+      expect(atomicCalls()).toHaveLength(2);
+      expect(((atomicCalls()[1].p_patch as { when: Record<string, unknown> }).when).acknowledgeSoldImpact).toBe(true);
+      await act(async () => tree.unmount());
+    },
+  );
+
+  test("RA-18 a double tap on the plain \"Save the change?\" saves once", async () => {
+    serverOrders = [comp, comp];
+    serverRefuses("schedule_change_with_sales");
+    const { tree } = await mountEditor();
+    await saveChange(tree, laterDoors);
+    const dialog = rejectDialog(tree);
+    expect(dialog?.props.title).toBe("Save the change?");
+
+    const reads = mockFetchOrders.mock.calls.length;
+    await act(async () => {
+      (dialog?.props.onConfirm as () => void)();
+      (dialog?.props.onConfirm as () => void)();
+    });
+    await flush(800);
+
+    expect(mockFetchOrders.mock.calls.length - reads).toBe(1);
+    expect(atomicCalls()).toHaveLength(2); // the refused save, then one save with the acknowledgement
+    expect(toastMessage(tree)).toBe("Schedule updated.");
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-19 a cash door sale of an ordinary ticket (any day, no anchor) does not block a date drop; with an anchor on that day it does", async () => {
+    const door = (eventDateId: string | null): OrderRecord =>
+      order("cash-any", { source: "door_sale", paymentMethod: "cash", ticketDays: [pass([])], eventDateId });
+    serverOrders = [paidA, door(null)];
+    const free = await mountEditor();
+    await saveChange(free.tree, dropSunday);
+    expect(rejectDialog(free.tree)?.props.title).toBe("Refund all & change?");
+    await act(async () => free.tree.unmount());
+
+    serverOrders = [paidA, door("d_sun")];
+    const held = await mountEditor();
+    await saveChange(held.tree, dropSunday);
+    expect(rejectDialog(held.tree)?.props.title).toBe("Refund or cancel these first");
+    expect(mockInvoke).not.toHaveBeenCalled();
+    await act(async () => held.tree.unmount());
+  });
+
   test("RA-14 the no-money save itself fails: the toast says nothing was refunded", async () => {
     serverOrders = [comp];
     mockRpc.mockImplementation(async (name) =>

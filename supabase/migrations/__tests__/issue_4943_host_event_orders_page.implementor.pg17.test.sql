@@ -10,7 +10,8 @@
 --   SHAPE      explicit checks on top of parity: the owner sees o1's refund and its line; the event
 --              manager sees o1 with NO refunds but sees the refund they initiated on o2; the scanner
 --              sees no refunds and no link label; the deleted ticket type is null; ticket dates and
---              the meeting point are present; party_lead_name comes from metadata.
+--              the meeting point are present; party_lead_name comes from metadata; the payout
+--              anchor event_date_id is on o1 and null on o3 (issue #3281, 20290317003281).
 --   ISOLATION  another brand's owner, a signed-in stranger, a venue_staff member (rank below read),
 --              a non-member buyer of one order, and a caller with no user id all get ZERO rows for
 --              the event; the owner gets zero for their deleted event and for another brand's event.
@@ -113,6 +114,9 @@ insert into public.refund_line_items (refund_id, order_line_item_id, ticket_type
   ('49430000-0000-4000-8a00-000000000003', '49430000-0000-4000-8800-000000000002', '49430000-0000-4000-8300-000000000001', 1, 200);
 insert into public.experience_meeting_points (order_id, event_id, meeting_point, sent_at, sent_by, source, revision) values
   ('49430000-0000-4000-8700-000000000010', '49430000-0000-4000-8200-000000000001', 'North gate, under the clock', '2026-12-03 09:00:00+00', '49430000-0000-4000-8000-000000000001', 'order', 2);
+-- issue #3281 (20290317003281): o1 carries a payout anchor; the others none.
+update public.orders set event_date_id = '49430000-0000-4000-8400-000000000002'
+ where id = '49430000-0000-4000-8700-000000000001';
 set local session_replication_role = origin;
 
 -- The OLD read, exactly as PostgREST ran it: plain joins, every table under its own row security
@@ -129,7 +133,8 @@ language sql stable as $fn$
         'discount_cents', o.discount_cents, 'buyer_fees_cents', o.buyer_fees_cents, 'tax_cents', o.tax_cents,
         'buyer_total_cents', o.buyer_total_cents, 'currency', o.currency, 'payment_method', o.payment_method,
         'door_payment_method', o.door_payment_method, 'stripe_payment_method_type', o.stripe_payment_method_type,
-        'payment_status', o.payment_status, 'confirmed_at', o.confirmed_at, 'booked_start_at', o.booked_start_at)
+        'payment_status', o.payment_status, 'confirmed_at', o.confirmed_at, 'booked_start_at', o.booked_start_at,
+        'event_date_id', o.event_date_id)
       || jsonb_build_object(
         'created_at', o.created_at, 'cancelled_at', o.cancelled_at, 'cancelled_by', o.cancelled_by,
         'cancellation_reason', o.cancellation_reason, 'refunded_amount_cents', o.refunded_amount_cents,
@@ -258,6 +263,17 @@ begin
   end if;
   if v_o -> 'order_line_items' -> 0 -> 'ticket_types' ->> 'name' is distinct from 'Standard' then
     raise exception 'SHAPE owner: line ticket type missing';
+  end if;
+  -- issue #3281: the payout anchor (event_date_id) is on the order; an order without one says null.
+  if v_o ->> 'event_date_id' is distinct from '49430000-0000-4000-8400-000000000002' then
+    raise exception 'SHAPE owner: o1 payout anchor missing: %', v_o -> 'event_date_id';
+  end if;
+  if not exists (
+    select 1 from t4943_out
+     where who = 'owner' and kind = 'rpc' and row_json ->> 'id' = '49430000-0000-4000-8700-000000000003'
+       and row_json ? 'event_date_id' and row_json -> 'event_date_id' = 'null'::jsonb
+  ) then
+    raise exception 'SHAPE owner: o3 should carry event_date_id null';
   end if;
   -- o8's ticket type is deleted: null for a non-admin, as the ticket_types policies say.
   select row_json into v_o from t4943_out

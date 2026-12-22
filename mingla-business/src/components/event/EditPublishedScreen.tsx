@@ -1196,7 +1196,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
   // change anyway, and surface any buyer whose refund failed so they can be
   // refunded manually in Orders. This fires REAL refunds — it is only reachable
   // behind the hold-to-confirm destructive dialog.
-  const runRefundAllAndProceed = useCallback(
+  const refundAllAndProceedOnce = useCallback(
     async (
       reason: string,
       confirmedOrderIds: ReadonlySet<string>,
@@ -1350,6 +1350,27 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       router,
       showToast,
     ],
+  );
+
+  // issue #3281 (bundle 5) — one run at a time: a second tap on the dialog's
+  // button (the plain "Save the change?" confirm has no hold) lands before the
+  // dialog closes and must not start a second save or a second refund.
+  const scheduleRunRef = useRef<boolean>(false);
+  const runRefundAllAndProceed = useCallback(
+    async (
+      reason: string,
+      confirmedOrderIds: ReadonlySet<string>,
+      change: ScheduleChange,
+    ): Promise<void> => {
+      if (scheduleRunRef.current) return;
+      scheduleRunRef.current = true;
+      try {
+        await refundAllAndProceedOnce(reason, confirmedOrderIds, change);
+      } finally {
+        scheduleRunRef.current = false;
+      }
+    },
+    [refundAllAndProceedOnce],
   );
 
   useEffect(() => {

@@ -21,6 +21,16 @@
  * one-occurrence event that moves is retimed in place (P3, W3). So a residual
  * blocks the save only when it holds a date the save removes.
  *
+ * What a residual holds is what `issue_3285_event_date_hold_reason` counts:
+ * the days its live passes admit (`live_pass`, refund_pending included) AND
+ * its order's anchor, `orders.event_date_id` (`live_order`: the order stays
+ * pending / paid / partial_refund — a free_tickets order too, since the refund
+ * leaves its £0 lines). A pass with no day rows admits any day and holds no
+ * day row itself, so it holds only the anchor (a cash door sale of an ordinary
+ * ticket: no day rows, no anchor, holds nothing). The anchor is optional on
+ * the record: absent means it was not read, and an any-day pass then reads as
+ * holding every date, as no ticket days at all do.
+ *
  * Lean and pure: the live editor imports it eagerly to decide, before any
  * money moves, what the save needs (orderRefundService itself stays lazy),
  * and refundAllEventOrders refunds only `refundable`.
@@ -37,8 +47,9 @@ export interface RefundAllResidual {
   /** Tickets that survive refund-all (free_tickets: the £0 ones only). */
   tickets: number;
   /**
-   * The event_dates ids those tickets admit; null when unknown or when a pass
-   * admits any day — read as holding every date.
+   * The event_dates ids it holds: its passes' days plus its order's anchor;
+   * null when unknown (no ticket days, or an any-day pass with the anchor not
+   * read) — read as holding every date.
    */
   eventDateIds: readonly string[] | null;
 }
@@ -74,17 +85,24 @@ const livePasses = (order: OrderRecord, keep: PassFilter) =>
   (order.ticketDays ?? []).filter((p) => LIVE_PASS.has(p.status) && keep(p.ticketTypeId));
 
 /**
- * The dates the order's live passes admit (only the passes `keep` accepts);
- * null when no pass is known or when one admits any day.
+ * The dates the order holds after refund-all: the days its live passes admit
+ * (only the passes `keep` accepts) plus its anchor. Null (every date) when no
+ * pass is known, or when a pass admits any day and the anchor was not read.
  */
 const datesHeld = (order: OrderRecord, keep: PassFilter): readonly string[] | null => {
   const passes = livePasses(order, keep);
   if (passes.length === 0) return null;
+  const anchor = order.eventDateId;
   const ids = new Set<string>();
   for (const pass of passes) {
-    if (pass.eventDateIds.length === 0) return null;
+    if (pass.eventDateIds.length === 0) {
+      // Any day: no day row of its own; the anchor is all it holds.
+      if (anchor === undefined) return null;
+      continue;
+    }
     for (const id of pass.eventDateIds) ids.add(id);
   }
+  if (typeof anchor === "string") ids.add(anchor);
   return [...ids];
 };
 

@@ -8,6 +8,10 @@
  *          passes admit; a paid order's £0 ticket lines are a residual too
  *          (refund-order voids only the lines it is sent); refunded and
  *          cancelled orders hold nothing.
+ *   A1-A6  what a residual holds (issue_3285_event_date_hold_reason): its
+ *          live passes' days (refund_pending included) plus its order's
+ *          anchor; an any-day pass holds only the anchor (none → nothing; not
+ *          read → every date); a part-refunded free_tickets order keeps it.
  *   V1-V7  scheduleSaveVerdict / holdsRemovedDate / refundsConfirmed: block
  *          only a residual that holds a removed date (unknown days = every
  *          date); nothing removed never blocks; buyers → refund_all; nobody
@@ -20,7 +24,9 @@
  * (comp, free and cash orders are invoked); dropping the 0-cent line filter in
  * fullRefundLines → R3; the refund_lines_required case → R4; the free_tickets
  * residual → P9/V4; "unknown days = every date" → V3; the removal check in
- * holdsRemovedDate → V1/V2.
+ * holdsRemovedDate → V1/V2; the anchor added to a residual's days → A1/A2/A4;
+ * "an any-day pass holds only the anchor" back to "every date" → A1/A3;
+ * refund_pending dropped from the live pass statuses → A6.
  */
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
@@ -228,6 +234,68 @@ describe("#3281 planRefundAll", () => {
       null,
       null,
     ]);
+  });
+});
+
+describe("#3281 what a residual holds: its passes' days, refund_pending included, and its order's anchor", () => {
+  const sunday = removing(["2099-12-20"], DAYS);
+  const compWith = (id: string, extra: Partial<OrderRecord>): OrderRecord => order(id, { ...compFields, ...extra });
+
+  test("A1 an any-day pass holds only its anchor; no anchor → nothing; anchor not read → every date", () => {
+    const anchored = compWith("a1", { ticketDays: [pass([])], eventDateId: "d_sun" });
+    const noAnchor = compWith("a2", { ticketDays: [pass([])], eventDateId: null });
+    const unread = compWith("a3", { ticketDays: [pass([])] });
+    expect(planRefundAll([anchored, noAnchor, unread]).residual.map((r) => r.eventDateIds)).toEqual([
+      ["d_sun"],
+      [],
+      null,
+    ]);
+    expect(scheduleSaveVerdict([anchored], sunday).kind).toBe("blocked");
+    expect(scheduleSaveVerdict([noAnchor], sunday).kind).toBe("no_refund");
+    expect(scheduleSaveVerdict([unread], sunday).kind).toBe("blocked");
+  });
+
+  test("A2 day-bound passes hold their days plus the anchor (a day the passes don't admit)", () => {
+    const comp2 = compWith("a4", { ticketDays: [pass(["d_fri"])], eventDateId: "d_sun" });
+    expect(planRefundAll([comp2]).residual[0]?.eventDateIds).toEqual(["d_fri", "d_sun"]);
+    expect(scheduleSaveVerdict([comp2], sunday).kind).toBe("blocked");
+    expect(scheduleSaveVerdict([comp2], removing(["2099-12-19"], DAYS)).kind).toBe("no_refund");
+  });
+
+  test("A3 a cash door sale of an ordinary ticket (no day rows, no anchor) no longer blocks a date drop", () => {
+    const door = order("door-any", { source: "door_sale", paymentMethod: "cash", ticketDays: [pass([])], eventDateId: null });
+    expect(scheduleSaveVerdict([paid, door], sunday).kind).toBe("refund_all");
+    // the same sale before the anchor was read: every date, as before
+    const unread = order("door-unread", { source: "door_sale", paymentMethod: "cash", ticketDays: [pass([])] });
+    expect(scheduleSaveVerdict([paid, unread], sunday).kind).toBe("blocked");
+  });
+
+  test("A4 an order refund-all leaves part refunded (free tickets) keeps its anchor", () => {
+    const mixed = order("mixed-anchor", {
+      lines: [line("ma-paid", 25), line("ma-zero", 0)],
+      ticketDays: [pass(["d_fri"], { ticketTypeId: "tt-ma-paid" }), pass(["d_fri"], { ticketTypeId: "tt-ma-zero", ticketId: "t-z" })],
+      eventDateId: "d_sun",
+    });
+    const plan = planRefundAll([mixed]);
+    expect(ids(plan.refundable)).toEqual(["mixed-anchor"]);
+    expect(plan.residual).toEqual([
+      { order: mixed, kind: "free_tickets", tickets: 1, eventDateIds: ["d_fri", "d_sun"] },
+    ]);
+    expect(scheduleSaveVerdict([mixed], sunday).kind).toBe("blocked");
+    // a fully refunded order's anchor goes with it
+    expect(scheduleSaveVerdict([order("p-anchor", { eventDateId: "d_sun", ticketDays: [pass(["d_sun"])] })], sunday).kind).toBe("refund_all");
+  });
+
+  test("A5 no ticket days known at all holds every date, anchor or not", () => {
+    expect(planRefundAll([compWith("a5", { ticketDays: [], eventDateId: "d_fri" })]).residual[0]?.eventDateIds).toBeNull();
+  });
+
+  test("A6 a refund_pending pass still holds its day (money in flight, as the server counts it)", () => {
+    const pending = compWith("a6", {
+      ticketDays: [pass(["d_fri"]), pass(["d_sun"], { ticketId: "t-rp", status: "refund_pending" })],
+    });
+    expect(planRefundAll([pending]).residual[0]?.eventDateIds).toEqual(["d_fri", "d_sun"]);
+    expect(scheduleSaveVerdict([pending], sunday).kind).toBe("blocked");
   });
 });
 
