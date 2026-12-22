@@ -8724,6 +8724,12 @@
       "paths": [
         "supabase/migrations/20290311034943_issue_4943_b5_public_search_dirty.sql"
       ]
+    },
+    {
+      "capability_key": "venues-reservations",
+      "paths": [
+        "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql"
+      ]
     }
   ]
 }
