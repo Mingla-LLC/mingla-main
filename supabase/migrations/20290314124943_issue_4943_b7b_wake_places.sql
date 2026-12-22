@@ -30,13 +30,16 @@
 --     idx_place_pool_serving_hold, and place_pool_thumbs_serve_pending_idx added here): about 0.01 ms in
 --     production instead of a 100 ms scan.
 --   rescore: the stale-pair predicate itself is the 3.1 s scan (it walks every servable place's
---     ai_signal_scores), so it is not used. Instead a failed scorer call is retried: when the sweep runs,
---     the guard records the pg_net request id floor; the next guard settles it from net._http_response
---     (kept 6 hours, read 15 minutes later): any response after the floor within 3 minutes that is an
---     error (status >= 400, timeout or transport error) means wanted. A scorer that fails every page
---     is therefore retried every 15 minutes, as today. Responses from other pg_net callers in that
---     window can only add runs, never drop one. The same settle records whether the run did work
---     (ops_wake_guard_runs.did_work: a scorer answer or an error in the window) for the shadow.
+--     ai_signal_scores), so it is not used. Instead a failed scorer call is retried, matched by request id:
+--     tg_meta_orch_1009_sub_d_kick_rescores now records the id net.http_post returns for each scorer call
+--     in public.ops_wake_net_request (section 3a; a recording error is a WARNING and never stops the kick;
+--     the body is otherwise the production body, md5-checked before the swap). The guard reads only those
+--     ids in net._http_response: an answer that is not a 2xx with "success": true (an error status, a
+--     timeout, a transport error, or a 200 whose body reports an error) means wanted. A call with no
+--     answer yet is carried and still means wanted (fail open) until it is answered or 6 hours pass; then
+--     its run is marked reason 'response_unknown' (an unknown in the shadow, never did_work = false).
+--     A scorer that fails every page is therefore retried every 15 minutes, as today. Other jobs' pg_net
+--     answers are never read. did_work (ops_wake_guard_runs, for the shadow) = the run recorded a call.
 --
 -- SOURCES (marks)
 --   rescore <- place_pool: a place inserted, or updated in ANY column (not UPDATE OF: the thumb gate's
@@ -68,7 +71,8 @@
 --
 -- SHADOW (the B7a report, extended): public.issue_4943_b7a_wake_shadow() now lists both jobs.
 --   Work evidence:
---     rescore: ops_wake_guard_runs.did_work, settled by the next guard from pg_net (no place_scores scan).
+--     rescore: ops_wake_guard_runs.did_work = the run recorded a scorer call (no place_scores scan); a run
+--       whose call was never answered within 6 h is an unknown.
 --     thumbs: a global thumbs run created within 2 minutes after the run started (only ensure_auto_run
 --       creates one).
 --   miss = the guard said not wanted and the run did work. safe_to_enforce as B7a: 7 snapshot days,
@@ -96,8 +100,15 @@
 --   DELETE FROM public.admin_config WHERE key IN ('issue_4943_wake_enforce:meta_orch_1009_sub_d_ai_score_rescore_sweep',
 --     'issue_4943_wake_enforce:kick_pending_thumb_backfill');
 --   and restore both registry rows' owner_migration (20260808000000_meta_orch_1009_sub_d_refresh_cron.sql,
---   20280406014275_issue_4275_cron_stagger.sql). The guard's B7b hooks, issue_4943_b7b_wake_due/_settle,
---   the two added columns and the index are inert without the ops_wake rows (drop them with the B7a objects).
+--   20280406014275_issue_4275_cron_stagger.sql); then
+--   DROP FUNCTION public.issue_4943_b7b_wake_due(text), public.issue_4943_b7b_wake_settle(text, boolean);
+--     (first restore the B7a guard body from 20290314114943 section 6, which calls neither)
+--   DROP TABLE public.ops_wake_net_request;
+--     (first restore tg_meta_orch_1009_sub_d_kick_rescores from 20270104000000_orch_1392_security_definer_grant_sweep.sql,
+--     body md5 d2944e5ce0c2dec03af8c2ef2e1ebba7; the recorded body only WARNs when the table is gone)
+--   ALTER TABLE public.ops_wake_guard_runs DROP COLUMN did_work;
+--   DROP INDEX public.place_pool_thumbs_serve_pending_idx;
+--   and put back the B7a shadow window body (20290314114943 section 5).
 -- Production commands before this migration (read 2026-12-22):
 --   meta_orch_1009_sub_d_ai_score_rescore_sweep ' SELECT public.tg_meta_orch_1009_sub_d_kick_rescores(); '
 --     md5 8f7b2c4f273c912d2b575e0e6bc44174;
@@ -128,10 +139,23 @@ INSERT INTO public.ops_wake (job_key, mode, runs_per_hour) VALUES
   ('kick_pending_thumb_backfill', 'guard', 6)
 ON CONFLICT (job_key) DO UPDATE SET mode = EXCLUDED.mode, runs_per_hour = EXCLUDED.runs_per_hour;
 
--- Rescore: the pg_net request id before the last run that went, and when (settled by the next guard).
-ALTER TABLE public.ops_wake ADD COLUMN IF NOT EXISTS net_floor bigint;
-ALTER TABLE public.ops_wake ADD COLUMN IF NOT EXISTS net_floor_at timestamptz;
--- Rescore: whether the run fired the scorer (a response or an error after its floor); null = not settled.
+-- Rescore: the scorer calls a sweep made (its pg_net request ids), until each is answered or 6 h pass.
+-- at = the sweep's transaction time, which is also its ops_wake_guard_runs.at.
+CREATE TABLE IF NOT EXISTS public.ops_wake_net_request (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  job_key    text NOT NULL REFERENCES public.ops_wake (job_key) ON DELETE CASCADE,
+  request_id bigint NOT NULL,
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ops_wake_net_request_job_idx ON public.ops_wake_net_request (job_key, request_id);
+ALTER TABLE public.ops_wake_net_request ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.ops_wake_net_request FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.ops_wake_net_request TO service_role;
+REVOKE ALL ON SEQUENCE public.ops_wake_net_request_id_seq FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON TABLE public.ops_wake_net_request IS
+  'Issue #4943 B7b. pg_net request ids of the scorer calls a guarded rescore sweep made; the wake guard reads only these '
+  'answers. Rows leave once answered, or after 6 hours with no answer (the run is then an unknown).';
+-- Rescore: whether the run made a scorer call (null = not settled yet).
 ALTER TABLE public.ops_wake_guard_runs ADD COLUMN IF NOT EXISTS did_work boolean;
 
 -- The parked branch of the thumbs due predicate (the other two branches already have partial indexes).
@@ -224,9 +248,6 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-DECLARE
-  v_floor    bigint;
-  v_floor_at timestamptz;
 BEGIN
   IF p_job_key = 'kick_pending_thumb_backfill' THEN
     RETURN EXISTS (SELECT 1 FROM public.photo_backfill_runs r
@@ -244,16 +265,12 @@ BEGIN
                      AND p.thumbs_backfilled_at IS NULL AND p.thumbs_failed_at IS NULL
                      AND cardinality(p.stored_photo_urls) > 0);
   ELSIF p_job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN
-    SELECT w.net_floor, w.net_floor_at INTO v_floor, v_floor_at
-    FROM public.ops_wake w WHERE w.job_key = p_job_key;
-    IF v_floor IS NULL THEN
-      RETURN false;
-    END IF;
-    -- The last sweep that went: did a scorer call fail? Retry it, as the 15-minute clock did.
-    RETURN EXISTS (SELECT 1 FROM net._http_response r
-                   WHERE r.id > v_floor AND r.created <= v_floor_at + interval '3 minutes'
-                     AND (r.timed_out IS TRUE OR r.error_msg IS NOT NULL
-                          OR r.status_code IS NULL OR r.status_code >= 400));
+    -- One of this job's own scorer calls has no good answer (failed, or not answered yet: fail open).
+    RETURN EXISTS (SELECT 1 FROM public.ops_wake_net_request q
+                   LEFT JOIN net._http_response r ON r.id = q.request_id
+                   WHERE q.job_key = p_job_key
+                     AND NOT coalesce(r.status_code BETWEEN 200 AND 299 AND r.timed_out IS NOT TRUE AND r.error_msg IS NULL
+                                      AND r.content ~ '"success"\s*:\s*true', false));
   END IF;
   RETURN false;
 END;
@@ -263,48 +280,130 @@ REVOKE ALL ON FUNCTION public.issue_4943_b7b_wake_due(text) FROM PUBLIC, anon, a
 
 COMMENT ON FUNCTION public.issue_4943_b7b_wake_due(text) IS
   'Issue #4943 B7b. Asked by issue_4943_b7a_wake_guard when a B7b job has no mark. thumbs: the global run is ready '
-  'or running, or any place is pending (the edge PENDING_PLACE_SCOPE; retries included). rescore: a scorer call after '
-  'the last sweep''s pg_net floor failed. Any error reaches the guard, which runs the job.';
+  'or running, or any place is pending (the edge PENDING_PLACE_SCOPE; retries included). rescore: one of its own recorded '
+  'scorer calls (ops_wake_net_request) failed or has no answer yet. Any error reaches the guard, which runs the job.';
 
--- After the verdict: settle the previous rescore run's evidence and record this run's floor.
+-- Before this run's verdict row: settle the earlier rescore runs from their own recorded calls.
 CREATE OR REPLACE FUNCTION public.issue_4943_b7b_wake_settle(p_job_key text, p_ran boolean)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-DECLARE
-  v_floor    bigint;
-  v_floor_at timestamptz;
-  v_last     bigint;
 BEGIN
   IF p_job_key <> 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN
     RETURN;
   END IF;
-  SELECT w.net_floor, w.net_floor_at INTO v_floor, v_floor_at
-  -- NO KEY UPDATE: a writer inserting a mark holds KEY SHARE on this row until it commits.
-  FROM public.ops_wake w WHERE w.job_key = p_job_key FOR NO KEY UPDATE;
-  IF v_floor IS NOT NULL THEN
-    UPDATE public.ops_wake_guard_runs g
-    SET did_work = EXISTS (SELECT 1 FROM net._http_response r
-                           WHERE r.id > v_floor AND r.created <= v_floor_at + interval '3 minutes')
-    -- The previous run that went (this run's verdict row is written after this call).
-    WHERE g.id = (SELECT max(g2.id) FROM public.ops_wake_guard_runs g2 WHERE g2.job_key = p_job_key AND g2.ran);
-  END IF;
-  IF p_ran THEN
-    SELECT pg_catalog.pg_sequence_last_value('net.http_request_queue_id_seq'::regclass) INTO v_last;
-    UPDATE public.ops_wake SET net_floor = coalesce(v_last, 0), net_floor_at = now() WHERE job_key = p_job_key;
-  ELSE
-    UPDATE public.ops_wake SET net_floor = NULL, net_floor_at = NULL WHERE job_key = p_job_key;
-  END IF;
+  -- did_work: the run recorded a scorer call (its calls are still here: rows leave only below).
+  UPDATE public.ops_wake_guard_runs g
+  SET did_work = EXISTS (SELECT 1 FROM public.ops_wake_net_request q WHERE q.job_key = g.job_key AND q.at = g.at)
+  WHERE g.job_key = p_job_key AND g.ran AND g.did_work IS NULL;
+  -- No answer after 6 hours (pg_net keeps answers 6 h): the outcome of that run is unknown.
+  UPDATE public.ops_wake_guard_runs g SET reason = 'response_unknown'
+  WHERE g.job_key = p_job_key AND g.reason IS NULL
+    AND EXISTS (SELECT 1 FROM public.ops_wake_net_request q
+                WHERE q.job_key = g.job_key AND q.at = g.at AND q.at < now() - interval '6 hours'
+                  AND NOT EXISTS (SELECT 1 FROM net._http_response r WHERE r.id = q.request_id));
+  -- Answered calls (good or failed: a failure already made this run wanted) and aged-out calls leave.
+  DELETE FROM public.ops_wake_net_request q
+  WHERE q.job_key = p_job_key
+    AND (EXISTS (SELECT 1 FROM net._http_response r WHERE r.id = q.request_id) OR q.at < now() - interval '6 hours');
 END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.issue_4943_b7b_wake_settle(text, boolean) FROM PUBLIC, anon, authenticated, service_role;
 
 COMMENT ON FUNCTION public.issue_4943_b7b_wake_settle(text, boolean) IS
-  'Issue #4943 B7b. Called by issue_4943_b7a_wake_guard after the verdict. rescore only: marks the previous run that went '
-  'did_work when a pg_net response followed its floor, and records the floor of this run (or clears it when skipped).';
+  'Issue #4943 B7b. Called by issue_4943_b7a_wake_guard before the verdict row. rescore only: sets did_work on earlier runs '
+  '(they recorded a scorer call), marks a run response_unknown when a call had no answer for 6 hours, and removes answered '
+  'or aged-out calls. Reads only this job''s recorded request ids.';
+
+-- ── 3a. The rescore kicker records its scorer calls (production body otherwise unchanged) ──
+DO $kick_body$
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_catalog.pg_proc
+      WHERE oid = 'public.tg_meta_orch_1009_sub_d_kick_rescores()'::regprocedure) <> 'd2944e5ce0c2dec03af8c2ef2e1ebba7'
+     AND (SELECT strpos(prosrc, 'ops_wake_net_request') FROM pg_catalog.pg_proc
+          WHERE oid = 'public.tg_meta_orch_1009_sub_d_kick_rescores()'::regprocedure) = 0 THEN
+    RAISE EXCEPTION '#4943 B7b: tg_meta_orch_1009_sub_d_kick_rescores is not the production body (md5 d2944e5c...); not replaced';
+  END IF;
+END
+$kick_body$;
+
+CREATE OR REPLACE FUNCTION public.tg_meta_orch_1009_sub_d_kick_rescores()
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  r RECORD;
+  worker_url text;
+  service_key text;
+  per_signal_chunks jsonb := '{}'::jsonb;
+  sig text;
+  chunk_ids text[];
+  v_req bigint;  -- #4943 B7b
+BEGIN
+  -- Vault secret lookup (same pattern as orch_0788).
+  SELECT decrypted_secret INTO service_key
+    FROM vault.decrypted_secrets WHERE name = 'service_role_key' LIMIT 1;
+  IF service_key IS NULL THEN
+    RAISE NOTICE 'tg_meta_orch_1009_sub_d_kick_rescores: service_role_key not in vault, skipping tick';
+    RETURN;
+  END IF;
+  SELECT decrypted_secret INTO worker_url
+    FROM vault.decrypted_secrets WHERE name = 'supabase_url' LIMIT 1;
+  IF worker_url IS NULL THEN
+    RAISE NOTICE 'tg_meta_orch_1009_sub_d_kick_rescores: supabase_url not in vault, skipping tick';
+    RETURN;
+  END IF;
+  worker_url := worker_url || '/functions/v1/run-signal-scorer';
+
+  -- Gather stale pairs (cap 500 per tick) and bucket by signal_id so we
+  -- fire one HTTP request per signal containing up to N place_ids. Avoids
+  -- 16 separate requests when only 2 signals are dirty; keeps the per-signal
+  -- request bounded for run-signal-scorer's existing 500-place BATCH_SIZE.
+  FOR r IN SELECT * FROM public.pg_meta_orch_1009_sub_d_select_stale_pairs(500)
+  LOOP
+    per_signal_chunks := jsonb_set(
+      per_signal_chunks,
+      ARRAY[r.signal_id],
+      COALESCE(per_signal_chunks -> r.signal_id, '[]'::jsonb) || to_jsonb(r.place_id::text),
+      true
+    );
+  END LOOP;
+
+  -- Empty = nothing stale; quiet exit (no HTTP fires).
+  IF per_signal_chunks = '{}'::jsonb THEN RETURN; END IF;
+
+  -- One HTTP POST per affected signal.
+  FOR sig IN SELECT jsonb_object_keys(per_signal_chunks) LOOP
+    SELECT array_agg(value) INTO chunk_ids
+      FROM jsonb_array_elements_text(per_signal_chunks -> sig);
+    v_req := net.http_post(
+      url := worker_url,
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || service_key
+      ),
+      body := jsonb_build_object(
+        'signal_id', sig,
+        'place_ids', to_jsonb(chunk_ids),
+        'source', 'meta-orch-1009-sub-d-stale-sweep'
+      ),
+      timeout_milliseconds := 60000
+    );
+    -- #4943 B7b: remember this call so the wake guard reads only its own answers. Never stops the kick.
+    BEGIN
+      INSERT INTO public.ops_wake_net_request (job_key, request_id)
+      VALUES ('meta_orch_1009_sub_d_ai_score_rescore_sweep', v_req);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'issue_4943 B7b: scorer call % not recorded: %', v_req, SQLERRM;
+    END;
+  END LOOP;
+END;
+$function$;
 
 -- ── 4. The guard: B7a body plus two B7b hooks (marked "B7b hook") ───────────
 -- Privileges are kept by CREATE OR REPLACE.
@@ -362,7 +461,7 @@ BEGIN
 
   v_run := coalesce(v_wanted, true) OR NOT v_enforce;
 
-  -- B7b hook 2 (before this run's verdict row): settle the previous rescore run, record this run's pg_net floor.
+  -- B7b hook 2 (before this run's verdict row): settle the earlier rescore runs from their recorded calls.
   IF p_job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' THEN
     BEGIN
       PERFORM public.issue_4943_b7b_wake_settle(p_job_key, v_run);

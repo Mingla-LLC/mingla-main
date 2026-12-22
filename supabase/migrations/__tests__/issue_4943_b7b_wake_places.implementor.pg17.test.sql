@@ -91,7 +91,8 @@ SELECT public.t4943b7b_ok(
     WHERE has_function_privilege(r, f, 'execute'))
   AND NOT EXISTS (
     SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r,
-                  unnest(ARRAY['public.ops_wake', 'public.ops_wake_mark', 'public.ops_wake_guard_runs', 'public.ops_wake_shadow_daily']) t,
+                  unnest(ARRAY['public.ops_wake', 'public.ops_wake_mark', 'public.ops_wake_guard_runs', 'public.ops_wake_shadow_daily',
+                               'public.ops_wake_net_request']) t,
                   unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p
     WHERE has_table_privilege(r, t, p))
   AND has_function_privilege('service_role', 'public.issue_4943_b7a_wake_shadow(integer)', 'execute')
@@ -187,8 +188,8 @@ SELECT public.t4943b7b_ok(public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_r
 -- ── Rescore: guard semantics with the real command ──────────────────────────
 DELETE FROM public.ops_wake_mark;
 SELECT public.t4943b7b_enforce('meta_orch_1009_sub_d_ai_score_rescore_sweep', true);
--- The previous sweep fired no scorer call (no pg_net floor to settle).
-UPDATE public.ops_wake SET net_floor = NULL, net_floor_at = NULL WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
+-- No scorer call of this job is waiting for an answer.
+DELETE FROM public.ops_wake_net_request WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
 CREATE TEMP TABLE t4943b7b_cmd (job text, n integer) ON COMMIT DROP;
 CREATE TEMP TABLE t4943b7b_n (job text, before bigint) ON COMMIT DROP;
 INSERT INTO t4943b7b_n VALUES ('rescore', public.t4943b7b_requests('run-signal-scorer'));
@@ -214,8 +215,11 @@ SELECT public.t4943b7b_ok(
   AND EXISTS (SELECT 1 FROM net.http_request_queue q
                WHERE q.url = 'http://wake.invalid/functions/v1/run-signal-scorer'
                  AND convert_from(q.body, 'utf8')::jsonb @> '{"signal_id": "t4943b7b_sig", "place_ids": ["49430000-0000-4000-b7b2-000000000001"]}'::jsonb)
-  AND public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_rescore_sweep') = 0,
-  'R-6 a new AI result wakes the next run: it goes, calls the scorer for the stale pair and consumes the mark');
+  AND public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_rescore_sweep') = 0
+  AND (SELECT array_agg(n.request_id) FROM public.ops_wake_net_request n
+        WHERE n.job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep')
+      = (SELECT array_agg(q.id) FROM net.http_request_queue q WHERE q.url LIKE '%/functions/v1/run-signal-scorer'),
+  'R-6 a new AI result wakes the next run: it goes, calls the scorer for the stale pair (its request id recorded) and consumes the mark');
 
 -- The job's own writes (in the guard's transaction) do not wake it again.
 UPDATE public.place_pool SET ai_signal_scores = '{"t4943b7b_sig": {"evaluated_at": "2026-12-04T00:00:00Z"}}'::jsonb
@@ -223,31 +227,69 @@ UPDATE public.place_pool SET ai_signal_scores = '{"t4943b7b_sig": {"evaluated_at
 SELECT public.t4943b7b_ok(public.t4943b7b_marks('meta_orch_1009_sub_d_ai_score_rescore_sweep') = 0,
   'R-7 a qualifying write in the guard''s own transaction leaves no mark');
 
--- A scorer that fails every page writes nothing (no mark), yet the next sweep retries it.
--- R-6's run recorded its pg_net floor; its scorer call answered 500 (the response row, placed an hour back).
-UPDATE public.ops_wake SET net_floor_at = now() - interval '1 hour' WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
+-- A scorer that fails every page writes nothing (no mark), yet the next sweep retries it: N-3, this job's own 500.
 INSERT INTO net._http_response (id, status_code, content, created)
-SELECT max(q.id), 500, '{"error":"page failed"}', now() - interval '59 minutes'
-FROM net.http_request_queue q WHERE q.url LIKE '%/functions/v1/run-signal-scorer';
+SELECT n.request_id, 500, '{"error":"page failed"}', now()
+FROM public.ops_wake_net_request n WHERE n.job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
 DELETE FROM public.ops_wake_mark;
 CREATE TEMP TABLE t4943b7b_g (job text, ran boolean) ON COMMIT DROP;
-INSERT INTO t4943b7b_g SELECT 'r7b', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+INSERT INTO t4943b7b_g SELECT 'n3', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 SELECT public.t4943b7b_ok(
-  (SELECT ran FROM t4943b7b_g WHERE job = 'r7b')
+  (SELECT ran FROM t4943b7b_g WHERE job = 'n3')
   AND (SELECT ran AND wanted AND marks = 0 FROM public.t4943b7b_verdict('meta_orch_1009_sub_d_ai_score_rescore_sweep'))
   AND (SELECT did_work FROM public.ops_wake_guard_runs WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND ran
-        ORDER BY id DESC OFFSET 1 LIMIT 1),
-  'R-7b a scorer call that failed (500) makes the next sweep go with no mark, enforced, and settles the failed run as did_work');
--- That retry's call answers 200: the next sweep has nothing to retry.
-UPDATE public.ops_wake SET net_floor_at = now() - interval '1 hour' WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
+        ORDER BY id DESC OFFSET 1 LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM public.ops_wake_net_request WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep'),
+  'N-3 this job''s own scorer call answering 500 wakes the next sweep (enforced, no mark); the failed run did work; the answered call leaves');
+
+-- N-1 and N-2: the sweep that just went made no scorer call; another job's pg_net answers (a 200, then a 500)
+-- never count for this job.
 INSERT INTO net._http_response (id, status_code, content, created)
-VALUES (nextval('net.http_request_queue_id_seq'), 200, '{"success":true,"held_old_result":0}', now() - interval '59 minutes');
-INSERT INTO t4943b7b_g SELECT 'r7c', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+VALUES (nextval('net.http_request_queue_id_seq'), 200, '{"success":true}', now());
+INSERT INTO t4943b7b_g SELECT 'n1', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
 SELECT public.t4943b7b_ok(
-  (SELECT NOT ran FROM t4943b7b_g WHERE job = 'r7c')
-  AND (SELECT did_work FROM public.ops_wake_guard_runs WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND ran
+  (SELECT NOT ran FROM t4943b7b_g WHERE job = 'n1')
+  AND (SELECT did_work IS FALSE FROM public.ops_wake_guard_runs WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND ran
         ORDER BY id DESC LIMIT 1),
-  'R-7c a scorer call that succeeded is not retried (skip, enforced); its run is settled as did_work');
+  'N-1 another job''s 200 does not mark the rescore run as having done work (its run settles did_work = false; next skips)');
+-- A sweep goes (a mark) and makes no scorer call; meanwhile another job's call fails.
+INSERT INTO public.ops_wake_mark (job_key) VALUES ('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+INSERT INTO t4943b7b_g SELECT 'n2-run', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+INSERT INTO net._http_response (id, status_code, content, created)
+VALUES (nextval('net.http_request_queue_id_seq'), 500, 'other job', now());
+INSERT INTO t4943b7b_g SELECT 'n2', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+SELECT public.t4943b7b_ok((SELECT ran FROM t4943b7b_g WHERE job = 'n2-run') AND (SELECT NOT ran FROM t4943b7b_g WHERE job = 'n2'),
+  'N-2 another job''s 500 does not wake the rescore (enforced, no mark: skip)');
+
+-- A 200 whose body reports an error is a failed call too.
+INSERT INTO public.ops_wake_net_request (job_key, request_id) VALUES ('meta_orch_1009_sub_d_ai_score_rescore_sweep', nextval('net.http_request_queue_id_seq'));
+INSERT INTO net._http_response (id, status_code, content, created)
+SELECT max(request_id), 200, '{"error":"scorer failed","scored":0}', now() FROM public.ops_wake_net_request;
+INSERT INTO t4943b7b_g SELECT 'n5', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+SELECT public.t4943b7b_ok((SELECT ran FROM t4943b7b_g WHERE job = 'n5'),
+  'N-5 this job''s call answering 200 with an error body wakes the next sweep');
+
+-- N-4: a call with no answer is carried (and wakes, fail open) until answered or 6 h pass; then its run is an unknown.
+INSERT INTO public.ops_wake_guard_runs (job_key, at, marks, wanted, enforced, ran)
+VALUES ('meta_orch_1009_sub_d_ai_score_rescore_sweep', now() - interval '7 hours', 1, true, true, true),
+       ('meta_orch_1009_sub_d_ai_score_rescore_sweep', now() - interval '1 hour', 1, true, true, true);
+INSERT INTO public.ops_wake_net_request (job_key, request_id, at) VALUES
+  ('meta_orch_1009_sub_d_ai_score_rescore_sweep', nextval('net.http_request_queue_id_seq'), now() - interval '7 hours'),
+  ('meta_orch_1009_sub_d_ai_score_rescore_sweep', nextval('net.http_request_queue_id_seq'), now() - interval '1 hour');
+INSERT INTO t4943b7b_g SELECT 'n4', public.issue_4943_b7a_wake_guard('meta_orch_1009_sub_d_ai_score_rescore_sweep');
+SELECT public.t4943b7b_ok(
+  (SELECT ran FROM t4943b7b_g WHERE job = 'n4')
+  AND (SELECT reason = 'response_unknown' AND did_work FROM public.ops_wake_guard_runs
+        WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND at = now() - interval '7 hours')
+  AND (SELECT reason IS NULL AND did_work FROM public.ops_wake_guard_runs
+        WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep' AND at = now() - interval '1 hour')
+  AND (SELECT array_agg(at) FROM public.ops_wake_net_request WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep')
+      = ARRAY[now() - interval '1 hour'],
+  'N-4 an unanswered call wakes the next sweep; after 6 h its run counts as unknown (not did_work = false) and the call leaves; a 1-hour-old one is carried');
+SELECT public.t4943b7b_ok(
+  (SELECT s.unknown >= 1 FROM public.issue_4943_b7a_wake_shadow(8) s WHERE s.job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep'),
+  'N-4b the shadow reports that run as unknown');
+DELETE FROM public.ops_wake_net_request WHERE job_key = 'meta_orch_1009_sub_d_ai_score_rescore_sweep';
 
 -- A3: a parked place with AI scores becomes servable when the thumb job writes its flag; only the thumb
 -- gate's BEFORE trigger sets is_servable, the statement names thumbs_backfilled_at alone.
