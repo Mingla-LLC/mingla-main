@@ -8194,13 +8194,22 @@
         "mingla-business/src/components/marketing/deliverability/BrandEmailHealthBanner.tsx",
         "mingla-business/src/components/marketing/deliverability/CampaignSendingMeta.tsx",
         "mingla-business/src/components/marketing/deliverability/EmailHealthBanner.tsx",
+        "mingla-business/src/components/marketing/deliverability/LazyDeliverability.tsx",
         "mingla-business/src/components/marketing/deliverability/PacedSendReviewBlock.tsx",
         "mingla-business/src/components/marketing/deliverability/SendProgressBar.tsx",
         "mingla-business/src/components/marketing/deliverability/deliverabilityPalette.ts",
+        "mingla-business/src/components/marketing/deliverability/deliverabilityUi.ts",
         "mingla-business/src/components/marketing/deliverability/useReduceMotion.ts",
         "mingla-business/src/constants/designSystem.ts",
         "mingla-business/src/features/marketing/campaignRowStatus.ts",
+        "mingla-business/src/features/marketing/deliverabilityBannerCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityComposerCopy.ts",
         "mingla-business/src/features/marketing/deliverabilityCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityLabels.ts",
+        "mingla-business/src/features/marketing/deliverabilityListCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityProgressCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityReportCopy.ts",
+        "mingla-business/src/features/marketing/deliverabilityTime.ts",
         "mingla-business/src/features/marketing/notDeliveredReasonCopy.ts",
         "mingla-business/src/hooks/marketing/deliverabilityKeys.ts",
         "mingla-business/src/hooks/marketing/useCampaigns.ts",
@@ -8221,6 +8230,15 @@
         "mingla-business/app/(tabs)/people/[personId].tsx",
         "mingla-business/src/components/marketing/deliverability/PeopleEmailHealthCard.tsx",
         "mingla-business/src/components/marketing/deliverability/PersonEmailStatusNote.tsx"
+      ]
+    },
+    {
+      "capability_key": "marketing-templates",
+      "paths": [
+        "mingla-business/src/hooks/marketing/useStarterTemplates.ts",
+        "mingla-business/src/hooks/marketing/useTemplate.ts",
+        "mingla-business/src/hooks/marketing/useTemplateMutations.ts",
+        "mingla-business/src/hooks/marketing/useUserTemplates.ts"
       ]
     },
     {
