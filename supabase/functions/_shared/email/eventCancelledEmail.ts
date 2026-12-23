@@ -201,6 +201,9 @@ export function renderEventCancelledEmail(
                   </tr>
                 </table>`
     : "";
+  const greetingHtml = paragraph(greeting);
+  const sentenceHtml = paragraph(sentence);
+  const moneyLineHtml = paragraph(moneyLine);
   const bodyHtml =
     `<p style="margin:0 0 6px 0;font-size:13px;line-height:1.4;color:${BRAND_MUTED};">Update from ${
       escapeHtml(brand)
@@ -208,10 +211,10 @@ export function renderEventCancelledEmail(
                 <h1 style="margin:0 0 16px 0;font-size:22px;line-height:1.3;color:${BRAND_INK};font-weight:700;">${
       escapeHtml(heading)
     }</h1>
-                ${paragraph(greeting)}
-                ${paragraph(sentence)}
+                ${greetingHtml}
+                ${sentenceHtml}
                 ${reasonHtml}
-                ${paragraph(moneyLine)}
+                ${moneyLineHtml}
                 ${buttonHtml}
                 <p style="margin:24px 0 0 0;font-size:14px;line-height:1.55;color:${BRAND_MUTED};">${
       escapeHtml(helpLine)
