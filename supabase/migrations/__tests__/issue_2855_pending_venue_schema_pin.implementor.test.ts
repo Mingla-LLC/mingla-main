@@ -29,7 +29,16 @@ const ORIGINAL_PATH =
 const FORWARD_PATH =
   "supabase/migrations/20270610002855_issue_2855_pending_venue_schema_pin.sql";
 const CURRENT_PIN_PATH =
-  "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql";
+  "supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql";
+// [TEST-MOD-APPROVED #4572] follow-up: the current pin owner is 20290315214572,
+// which carries every 20290315204572 rewrite and accepts the Host wizard's
+// NULL place_pool_id on availability and reservation settings; same pin.
+// [TEST-MOD-APPROVED #4572] the current pin owner is the wizard-venue rename
+// owner (20290315204572). The dependency schema did not move (pin unchanged);
+// it rewrites the three #2099 function bodies (cover/theme allowed, the
+// features and price-range lanes allowed while they are the venue's own,
+// optional reservation settings, CATEGORY_LOCKED, no reset on a rename) and
+// carries every earlier owner's rewrites, so D4 replays it third.
 // [TEST-MOD-APPROVED #4943] step B: the current pin owner is step B's repin
 // (20290315184943), which advances the pin over the five backup and archive
 // tables (place_pool_id lanes) dropped by 20290311014943; no lane was added. It
@@ -169,6 +178,7 @@ const [
   tester,
   workflow,
   validator,
+  currentPin,
 ] = await Promise.all([
   Deno.readTextFile(ORIGINAL_PATH),
   Deno.readTextFile(FORWARD_PATH),
@@ -179,6 +189,7 @@ const [
   Deno.readTextFile(TESTER_PATH),
   Deno.readTextFile(WORKFLOW_PATH),
   Deno.readTextFile(VALIDATOR_PATH),
+  Deno.readTextFile(CURRENT_PIN_PATH),
 ]);
 
 function count(source: string, token: string): number {
@@ -473,7 +484,7 @@ Deno.test("#2855 workflow runs the forward owner and ordered D4 replay twice", (
   const originalName =
     "20270418002099_issue_2099_pending_venue_identity_correction.sql";
   const forwardName = "20270610002855_issue_2855_pending_venue_schema_pin.sql";
-  const currentPinName = "20290315184943_issue_4943_venue_dependency_repin.sql";
+  const currentPinName = "20290315214572_issue_4572_rename_availability_pool_null.sql";
   assert.equal(count(d4, originalName), 2, "D4 must replay the original twice");
   assert.equal(
     count(d4, forwardName),
@@ -485,7 +496,7 @@ Deno.test("#2855 workflow runs the forward owner and ordered D4 replay twice", (
     2,
     "D4 must replay the current venue-feature pin owner twice",
   );
-  const tokens = [...d4.matchAll(/202(?:7|8|9)\d+_issue_(?:2099|2855|4188|4261|4490|4943)[^\s"]+\.sql/g)]
+  const tokens = [...d4.matchAll(/202(?:7|8|9)\d+_issue_(?:2099|2855|4188|4261|4490|4572|4943)[^\s"]+\.sql/g)]
     .map((match) => match[0]);
   assert.deepEqual(tokens, [
     originalName,
@@ -495,6 +506,52 @@ Deno.test("#2855 workflow runs the forward owner and ordered D4 replay twice", (
     forwardName,
     currentPinName,
   ]);
+});
+
+// #4572 T6 — the current pin owner keeps the seal shape: the one reviewed
+// pin, the reviewed allowlist (the four #2099 tables plus the three wizard
+// setup lanes, which fall back to disallowed unless every row is the venue's
+// own), the default-disallowed classifier, the CATEGORY_LOCKED gate, and
+// COMMIT as its last statement.
+Deno.test("#4572 T6 current pin owner keeps one pin, the reviewed allowlist and the default-disallowed classifier", () => {
+  assert.equal(
+    count(currentPin, "'bbc5f6c17f027971779cd5cfcc75998255ef234dff641ce32c8470852f191c80'"),
+    1,
+    "the reviewed schema value must appear exactly once",
+  );
+  assert.match(currentPin, /v_new_pin := pg_catalog\.format\('\(''%s'' \|\| ''%s''\)', left\(v_live, 32\), substr\(v_live, 33\)\);/);
+  assert.match(currentPin, /IF v_old_count \+ v_new_count <> 1 THEN/);
+  for (
+    const table of [
+      "'brand_hours','brand_place_pipeline_state','venue_availability_config','venue_reservation_settings') THEN 'allowed_baseline'",
+      "WHEN r.relname IN ('venue_features','place_discovery_price_ranges','place_discovery_price_range_revisions') THEN 'wizard_setup'",
+      "THEN 'allowed_baseline' ELSE 'disallowed' END;",
+      "WHEN r.relname='venue_listings' THEN 'identity_self'\n      ELSE 'disallowed' END;",
+      "'brand_id = $3 AND reconciliation_id IS NULL'",
+      "(r.relname<>'place_discovery_price_ranges' OR v_count<=1)",
+      "THEN RETURN jsonb_build_object('ok',false,'code','CATEGORY_LOCKED'); END IF;",
+      "'category_locked',EXISTS (SELECT 1 FROM public.venue_features f WHERE f.venue_id=v_venue.id));",
+      "IF p_new_category IS DISTINCT FROM v_venue.venue_category THEN",
+      "IF v_source.before_state->'settings' IS DISTINCT FROM v_source.after_state->'settings' THEN",
+      "IF v_source.before_state->'availability' IS DISTINCT FROM v_source.after_state->'availability' THEN",
+    ]
+  ) {
+    assert.ok(currentPin.includes(table), `current pin owner missing: ${table}`);
+  }
+  const lists = [...new Set([...currentPin.matchAll(/WHEN r\.relname IN \(([^)]+)\) THEN '(?:allowed_baseline|wizard_setup)'/g)]
+    .flatMap((match) => [...match[1].matchAll(/'([^']+)'/g)].map((m) => m[1])))]
+    .sort();
+  assert.deepEqual(lists, [
+    "brand_hours",
+    "brand_place_pipeline_state",
+    "place_discovery_price_range_revisions",
+    "place_discovery_price_ranges",
+    "venue_availability_config",
+    "venue_features",
+    "venue_reservation_settings",
+  ], "the reviewed allowlist is exactly seven tables");
+  assert.match(currentPin, /\nCOMMIT;\n?$/, "COMMIT must be the last statement");
+  assert.doesNotMatch(currentPin, /\b(?:CREATE|ALTER|DROP|TRUNCATE)\s+TABLE\b/i);
 });
 
 Deno.test("#2855/#3493 SC-4 reuses the universal verdict without a private scope skip", () => {
@@ -731,6 +788,7 @@ const FILES_THIS_GUARD_READS = [
   TESTER_PATH,
   WORKFLOW_PATH,
   VALIDATOR_PATH,
+  CURRENT_PIN_PATH,
 ] as const;
 
 Deno.test("#2648 every file this guard reads can also fire the lane that runs it", () => {
