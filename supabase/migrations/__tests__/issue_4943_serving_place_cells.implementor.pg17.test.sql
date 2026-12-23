@@ -343,11 +343,13 @@ SELECT public.t4943_ok((public.issue_4943_build_serving(1000) ->> 'keys')::int =
 SELECT public.t4943_ok((SELECT updated_at FROM public.serving_state WHERE key = 'places_last_build') = :'t4943_last_build_at'::timestamptz,
   'C-2 an idle tick writes nothing');
 SAVEPOINT c3;
+-- pg_cron's own city_pipeline_tick runs every minute in the replay database. Take the tick's lock BEFORE this
+-- test writes anything: a running tick finishes first, and no tick can then start or wait on rows written here.
+-- (Taking it after the writes let a running tick wait on this transaction's rows while this waited on the
+-- tick's lock: a deadlock that failed unrelated PRs.) The tick's try-lock is re-entrant for this session.
+SELECT pg_advisory_xact_lock(hashtextextended('issue_4943:build_serving_tick', 0));
 SELECT public.issue_4943_enqueue_place_cells('t4943_a', 35.78, -78.64);
 ALTER FUNCTION public.issue_4943_build_place_cell(text, text) RENAME TO t4943_moved_away;
--- pg_cron's own city_pipeline_tick runs every minute in the replay database; wait out any tick it is running
--- (the tick's try-lock is re-entrant for this session) so this tick cannot skip.
-SELECT pg_advisory_xact_lock(hashtextextended('issue_4943:build_serving_tick', 0));
 SELECT public.issue_4943_build_serving_tick();
 SELECT public.t4943_ok((SELECT value ->> 'sqlstate' FROM public.serving_state WHERE key = 'places_last_error') IS NOT NULL,
   'C-3 a builder failure inside the tick is recorded and does not raise into the host job');
