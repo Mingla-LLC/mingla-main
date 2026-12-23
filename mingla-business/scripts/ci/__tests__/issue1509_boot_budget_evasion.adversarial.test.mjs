@@ -155,7 +155,8 @@ describe("#1509 adversarial — the ways someone would try to make this stop com
     // 2,987,000 on 2026-12-08 after #4824 [TEST-MOD-APPROVED #3493], and to
     // 2,995,000 on 2026-12-17 after #4945 [TEST-MOD-APPROVED #4764], and to
     // 3,006,000 on 2026-12-21 after #4982 (#4979) [TEST-MOD-APPROVED #4969], and to
-    // 3,016,000 on 2026-12-22 after #4999 (#4998) [TEST-MOD-APPROVED #4847].
+    // 3,016,000 on 2026-12-22 after #4999 (#4998) [TEST-MOD-APPROVED #4847], and to
+    // 3,028,000 on 2026-12-23 after #5013 (#5004) [TEST-MOD-APPROVED #4847].
     const ciDir = cloneCiDir((dir) => {
       const b = JSON.parse(readFileSync(join(dir, "bundle-baseline.json"), "utf8"));
       b.common.raw = CEILING_COMMON_RAW - 1_000; // just under the ceiling
@@ -206,7 +207,8 @@ describe("#1509 adversarial — the ways someone would try to make this stop com
     // downloads is over the brotli limit — and that is the number that matters.
     // 600,000 -> 615,000 after Seth raised the __common brotli ceiling to 607,000
     // on 2026-12-01, so the payload still sits above it. [TEST-MOD-APPROVED #3493]
-    const r = run(makeBuild({ commonRaw: 615_000, incompressibleCommon: true }));
+    // 615,000 -> 630,000 after the ceiling moved to 618,000 on 2026-12-23. [TEST-MOD-APPROVED #4847]
+    const r = run(makeBuild({ commonRaw: 630_000, incompressibleCommon: true }));
     assert.equal(r.status, 1, "an incompressible payload must fail on brotli alone");
     assert.match(r.stderr, /__common/, "the failure must name the scope that actually broke");
     assert.match(r.stderr, /brotli/);

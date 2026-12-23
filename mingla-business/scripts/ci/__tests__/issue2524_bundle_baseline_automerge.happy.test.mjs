@@ -467,8 +467,11 @@ describe("#2524 guard 4 — ceiling-locked", () => {
         // REPOINTED by issue #4847 [TEST-MOD-APPROVED #4847]: Seth raised
         // common to 3,016,000 / 615,000 and eager to 4,072,000 / 857,000 on
         // 2026-12-22 (thresholds 3,004,000 / 603,000 and 4,047,000 / 832,000).
-        common: { raw: 3_004_000, brotli: 603_000 },
-        eager: { raw: 4_047_000, brotli: 832_000 },
+        // REPOINTED by issue #4847 [TEST-MOD-APPROVED #4847]: Seth raised
+        // common to 3,028,000 / 618,000 and eager to 4,097,000 / 862,000 on
+        // 2026-12-23 (thresholds 3,016,000 / 606,000 and 4,072,000 / 837,000).
+        common: { raw: 3_016_000, brotli: 606_000 },
+        eager: { raw: 4_072_000, brotli: 837_000 },
       },
     );
   });
@@ -537,7 +540,8 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     // REPOINTED by issue #4764 [TEST-MOD-APPROVED #4764]: ceiling 2,995,000 on 2026-12-17.
     // REPOINTED by issue #4969 [TEST-MOD-APPROVED #4969]: ceiling 3,006,000 on 2026-12-21.
     // REPOINTED by issue #4847 [TEST-MOD-APPROVED #4847]: ceiling 3,016,000 on 2026-12-22.
-    assert.equal(CEILING.common.raw - measured.common.raw, 85_685);
+    // REPOINTED by issue #4847 [TEST-MOD-APPROVED #4847]: ceiling 3,028,000 on 2026-12-23.
+    assert.equal(CEILING.common.raw - measured.common.raw, 97_685);
     assert.ok(CEILING.common.raw - measured.common.raw >= REFUSAL_RUNWAY.common);
   });
 
@@ -562,7 +566,7 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     assert.deepEqual(derived.runway, JSON.parse(JSON.stringify(REFUSAL_RUNWAY)));
 
     const drifted = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8")
-      .replace("raw: 3_016_000", "raw: 3_020_000");
+      .replace("raw: 3_028_000", "raw: 3_032_000");
     assert.throws(() => assertCeilingMirrorMatchesBudgetSource(drifted), (error) =>
       error instanceof AutomergeError && error.code === "MIRROR_DRIFTED");
   });
@@ -608,10 +612,13 @@ describe("#2524 guard 4 — ceiling-locked", () => {
     // On 2026-12-22 Seth moved __common 3,006,000 / 613,000 -> 3,016,000 / 615,000
     // and eager 4,062,000 / 854,000 -> 4,072,000 / 857,000 after bot PR #4999
     // measured main (#4998). [TEST-MOD-APPROVED #4847]
+    // On 2026-12-23 Seth moved __common 3,016,000 / 615,000 -> 3,028,000 / 618,000
+    // and eager 4,072,000 / 857,000 -> 4,097,000 / 862,000 after bot PR #5013
+    // measured main (#5004). [TEST-MOD-APPROVED #4847]
     const source = readFileSync(join(ROOT, "mingla-business/scripts/ci/orch-1083-initial-bundle-budget.mjs"), "utf8");
     assert.match(source, /const PR_DELTA_ALLOWANCE = \{ common: 12_000, eager: 25_000 \};/);
-    assert.match(source, /common: \{ raw: 3_016_000, brotli: 615_000 \}/);
-    assert.match(source, /eager: \{ raw: 4_072_000, brotli: 857_000 \}/);
+    assert.match(source, /common: \{ raw: 3_028_000, brotli: 618_000 \}/);
+    assert.match(source, /eager: \{ raw: 4_097_000, brotli: 862_000 \}/);
   });
 });
 
