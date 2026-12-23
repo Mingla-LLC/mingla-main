@@ -41,6 +41,8 @@ export interface PendingVenueIdentityPreview {
   state_fingerprint: string;
   dependency_counts: PendingVenueIdentityDependencyCount[];
   safe_fields?: string[];
+  /** #4572 — true once the venue has features: only name and slug can change. */
+  category_locked?: boolean;
 }
 
 export interface CorrectPendingVenueIdentityInput {
