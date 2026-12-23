@@ -25,8 +25,10 @@
  * refund-reconciliation path (stripe/paystack) exactly once — the fan-out enqueues
  * NOTHING (mirrors admin-refund-order:20-23) to avoid double-notify.
  *
- * #3645 item 6 — cancel-time buyer email is INTENTIONALLY OFF on this path. Host
- * cancel opens an awaiting_review hold; buyers are not emailed "cancelled" here.
+ * THIS PATH NEVER TELLS GUESTS AN EVENT IS CANCELLED. Since #4931 the database
+ * records one notice as the event (or one date) is cancelled and `rsvp-notify`
+ * delivers it, for the brands it is switched on for; a second message from here
+ * would tell people twice. Host cancel opens an awaiting_review hold.
  * After admin release, hosts get `business.cancel_refunds_released` (push+in-app);
  * buyers learn money moved via `buyer_refund_issued` from the webhook path above.
  * Do not enqueue `buyer_order_cancelled` from this function.

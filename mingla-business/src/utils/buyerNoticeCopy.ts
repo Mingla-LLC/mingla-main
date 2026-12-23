@@ -33,6 +33,9 @@ export interface BuyerNoticeStatus {
   noEmail?: number;
   /** Emails are being tested: only allowlisted addresses are emailed. Absent = no. */
   allowlistOnly?: boolean;
+  /** Guests are told when this event, or one of its dates, is cancelled
+   * (#4931). Its own switch. Absent = no, or not known. */
+  cancelLive?: boolean;
   last: {
     state: string;
     holdCode: string | null;
@@ -129,6 +132,7 @@ export const parseBuyerNoticeStatus = (raw: unknown): BuyerNoticeStatus | null =
   const noEmail = count(raw.noEmail);
   if (noEmail > 0) status.noEmail = noEmail;
   if (raw.allowlistOnly === true) status.allowlistOnly = true;
+  if (raw.cancelLive === true) status.cancelLive = true;
   return status;
 };
 

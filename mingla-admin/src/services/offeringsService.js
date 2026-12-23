@@ -295,7 +295,8 @@ export async function cancelOffering(eventId, reason) {
  * event_cancel_refund_runs awaiting_review → pending so fan-out/cron can refund.
  * After a successful release, best-effort kick the fan-out (latency only — cron
  * is correctness). The fan-out tells hosts once (`business.cancel_refunds_released`)
- * and still does NOT enqueue cancel-time buyer email (buyers hear via refund webhook).
+ * and never messages buyers: they hear about the refund from the refund webhook, and
+ * about the cancellation itself from the #4931 notice where that is switched on.
  */
 export async function releaseCancelRefundBatch(eventId, reason) {
   const result = await callAdminWriteRpc("admin_release_event_cancel_refund_batch", {

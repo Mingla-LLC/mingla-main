@@ -572,7 +572,7 @@ const RULES = [
     "cancelDialogDescription({\n              nothingSold: cancelNothingSold,\n              nothingToRefund: cancelNothingToRefund,\n              paidOrderCount: cancelPaidOrderCount,",
     "the hub dialog uses the rule, and with sales says what the cancel does"),
   has("Ej-hub-rsvp-dialog-never-says-nothing-to-refund", F.hubEvents,
-    "? cancelRsvpDescription(null)",
+    "? cancelRsvpDescription(null, guestsToldOfCancel)",
     "the hub does not read chip-ins, so an RSVP's dialog never claims there is nothing to refund"),
   has("Ej-hub-sold-toast-is-known-before-said", F.hubEvents,
     ": cancelDoneToast(cancelPaidOrderCount),",

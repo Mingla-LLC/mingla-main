@@ -12,9 +12,37 @@
  * cannot know what another device sold: that is "may have sold" too.
  *
  * WHEN TICKETS HAVE BEEN SOLD: cancel opens a held refund run for Mingla review.
- * Cancel-time buyer email is intentionally off (#3645 item 6); hosts hear when
- * the batch is released. See the WITH-SALES section below for approved wording.
+ * Hosts hear when the batch is released. See the WITH-SALES section below.
+ *
+ * WHETHER GUESTS ARE TOLD (#4931) is the server's answer for this brand, never
+ * an assumption: see GUESTS_TOLD_ABOUT_CANCEL.
  */
+
+/**
+ * #4931 — the host is told that guests hear about a cancellation only when the
+ * server says cancellation messages are on for this event's brand
+ * (`business_event_buyer_notice_status` → `cancelLive`). Off, loading, failed
+ * or not on the server yet all read as "not known": the copy then says nothing.
+ */
+export const GUESTS_TOLD_ABOUT_CANCEL =
+  "We'll tell your guests by email, text or in the app.";
+
+const FINAL_WORDS = [
+  " You can't undo this.",
+  " This cannot be undone from here.",
+] as const;
+
+/** The same description, plus the promise above when it is known to be true. */
+export const withGuestsTold = (
+  description: string,
+  guestsTold: boolean | undefined,
+): string => {
+  if (guestsTold !== true) return description;
+  const last = FINAL_WORDS.find((words) => description.endsWith(words));
+  return last === undefined
+    ? `${description} ${GUESTS_TOLD_ABOUT_CANCEL}`
+    : `${description.slice(0, -last.length)} ${GUESTS_TOLD_ABOUT_CANCEL}${last}`;
+};
 
 export const CANCEL_EVENT_NOTHING_SOLD_DESCRIPTION =
   "No one has bought a ticket, so there is nothing to refund. You can't undo this.";
@@ -83,10 +111,12 @@ export const cancelEventDoneToast = (
 // refund run that WAITS for a Mingla admin to release it. Nothing is refunded
 // at cancel time.
 //
-// #3645 item 6 — cancel-time buyer email is INTENTIONALLY OFF. Hosts are told
-// when Mingla releases the held batch (`business.cancel_refunds_released`).
-// Buyers learn money moved via the existing `buyer_refund_issued` webhook path.
-// Do not promise a cancel-time buyer email in this copy.
+// Hosts are told when Mingla releases the held batch
+// (`business.cancel_refunds_released`). Buyers learn money moved via the
+// existing `buyer_refund_issued` webhook path. #4931 replaced #3645 item 6 (no
+// cancel-time buyer message): the database now tells guests of a cancelled
+// event, for the brands it is switched on for. Say so only through
+// `withGuestsTold`.
 // ---------------------------------------------------------------------------
 
 /** What the count needs to know about an order. */
@@ -166,6 +196,13 @@ export const CANCEL_TRIP_NOTHING_PAID_DESCRIPTION =
 export const cancelTripDialogDescription = (input: {
   nothingToRefund: boolean;
   paidOrderCount: number | null;
+  /** #4931 — true only when the server says guests are told. */
+  guestsTold?: boolean;
+}): string => withGuestsTold(tripCancelDescription(input), input.guestsTold);
+
+const tripCancelDescription = (input: {
+  nothingToRefund: boolean;
+  paidOrderCount: number | null;
 }): string => {
   if (input.nothingToRefund) return CANCEL_TRIP_NOTHING_PAID_DESCRIPTION;
   if (input.paidOrderCount === null || input.paidOrderCount <= 0) {
@@ -207,7 +244,12 @@ export const cancelDoneToast = (
  * @param paidChipInCount null = not known (still loading, or the read failed);
  *                        0 = known that no guest has paid a chip-in.
  */
-export const cancelRsvpDescription = (paidChipInCount: number | null): string => {
+export const cancelRsvpDescription = (
+  paidChipInCount: number | null,
+  guestsTold?: boolean,
+): string => withGuestsTold(rsvpCancelDescription(paidChipInCount), guestsTold);
+
+const rsvpCancelDescription = (paidChipInCount: number | null): string => {
   if (paidChipInCount === null) {
     return `Guests can no longer respond. Any chip-ins guests paid are ${REVIEW_TAIL}`;
   }
@@ -255,10 +297,17 @@ export const cancelDialogDescription = (input: {
   nothingSoldDescription?: string;
   nothingToRefund: boolean;
   paidOrderCount: number | null;
+  /** #4931 — true only when the server says guests are told. */
+  guestsTold?: boolean;
 }): string => {
+  // Nobody holds a ticket: there is no guest to tell.
   if (input.nothingSold) {
     return input.nothingSoldDescription ?? CANCEL_EVENT_NOTHING_SOLD_DESCRIPTION;
   }
-  if (input.nothingToRefund) return CANCEL_NOTHING_PAID_DESCRIPTION;
-  return cancelWithSalesDescription(input.paidOrderCount);
+  return withGuestsTold(
+    input.nothingToRefund
+      ? CANCEL_NOTHING_PAID_DESCRIPTION
+      : cancelWithSalesDescription(input.paidOrderCount),
+    input.guestsTold,
+  );
 };

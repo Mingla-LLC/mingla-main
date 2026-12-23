@@ -25,6 +25,7 @@ import {
   useCancelBusinessEvent,
 } from "../../hooks/useBusinessEvents";
 import { eventDraftKeys } from "../../hooks/useServerDraftEvents";
+import { useEventBuyerNoticeStatus } from "../../hooks/useEventBuyerNoticeStatus";
 import { cancelDoneToast, cancelRsvpDescription } from "../../utils/cancelEventCopy";
 
 // Loaded on demand, here and in Hub's "Unpublish to draft": a module that two
@@ -78,6 +79,10 @@ export const RsvpLifecycleDialogs: React.FC<RsvpLifecycleDialogsProps> = ({
   onCancelled,
 }) => {
   const cancelMutation = useCancelBusinessEvent();
+  // #4931 — read while the dialog is open; anything but a known yes says nothing.
+  const guestsToldOfCancel = useEventBuyerNoticeStatus(
+    open === "cancel" ? eventId : null,
+  )?.cancelLive === true;
   const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -188,7 +193,7 @@ export const RsvpLifecycleDialogs: React.FC<RsvpLifecycleDialogsProps> = ({
         onClose={handleClose}
         onConfirm={handleCancel}
         title={RSVP_CANCEL_COPY.title}
-        description={cancelRsvpDescription(paidChipIns)}
+        description={cancelRsvpDescription(paidChipIns, guestsToldOfCancel)}
         variant="typeToConfirm"
         confirmText={confirmText}
         confirmLabel={RSVP_CANCEL_COPY.confirmLabel}

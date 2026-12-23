@@ -104,6 +104,7 @@ import {
   useCancelBusinessEvent,
   useEndBusinessEventTicketSales,
 } from "../../../src/hooks/useBusinessEvents";
+import { useEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
 import { useEventOrders } from "../../../src/hooks/useEventOrders";
 // #4928 S3 — Unfinished checkouts: the tile shows only while someone is waiting.
 import { useUnfinishedTileCount } from "../../../src/hooks/useUnfinishedTileCount";
@@ -315,6 +316,10 @@ export default function EventDetailScreen(): React.ReactElement {
   const [endSalesVisible, setEndSalesVisible] = useState<boolean>(false);
   const [cancelDialogVisible, setCancelDialogVisible] = useState<boolean>(false);
   const [cancelSubmitting, setCancelSubmitting] = useState<boolean>(false);
+  // #4931 — read while the dialog is open; anything but a known yes says nothing.
+  const guestsToldOfCancel = useEventBuyerNoticeStatus(
+    cancelDialogVisible && typeof id === "string" ? id : null,
+  )?.cancelLive === true;
   const [toast, setToast] = useState<{
     visible: boolean;
     message: string;
@@ -1571,6 +1576,7 @@ export default function EventDetailScreen(): React.ReactElement {
         title="Cancel this event?"
         description={cancelDialogDescription({
           nothingSold,
+          guestsTold: guestsToldOfCancel,
           // Free tickets are orders with nothing to refund: never "queued".
           nothingToRefund,
           paidOrderCount,

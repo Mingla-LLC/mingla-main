@@ -4,7 +4,8 @@
  * When Mingla admin releases a held cancel-refund batch
  * (`admin_release_event_cancel_refund_batch` → pending), hosts must hear that
  * refunds are moving. Buyer money truth still arrives later via the existing
- * webhook `buyer_refund_issued` path; this module never emails buyers.
+ * webhook `buyer_refund_issued` path; this module never emails buyers. Guests
+ * hear about the cancellation itself from the #4931 notice (`rsvp-notify`).
  *
  * Called from `event-cancel-refund-fanout` once the run is drainable (not
  * `awaiting_review`) and there is refund work. Idempotent per event so cron
