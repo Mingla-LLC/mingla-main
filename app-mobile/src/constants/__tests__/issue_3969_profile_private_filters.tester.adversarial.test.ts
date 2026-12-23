@@ -136,7 +136,10 @@ Deno.test("#3969 adversarial: no client profiles query filters on a private colu
     chains += 1;
     violations.push(...scanFilters(file, raw));
   }
-  assert(chains > 30, `expected the scan to see the known profile queries, saw ${chains} files`);
+  // [TEST-MOD-APPROVED #4943] Step B deleted four dead Boards files that queried profiles
+  // (BoardSettingsDropdown, InlineInviteFriendsList, SwipeableSessionCards, boardMessageService),
+  // so the live count fell from 34 to 30; the anti-vacuity floor keeps the same margin below it.
+  assert(chains > 25, `expected the scan to see the known profile queries, saw ${chains} files`);
   assert(
     violations.length === 0,
     `profiles queries that filter on private columns (refused once only public columns are readable):\n${

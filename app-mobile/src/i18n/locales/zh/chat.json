@@ -46,16 +46,16 @@
   "shareVideo": "分享视频",
   "documentAttach": "文档",
   "shareFile": "分享文件",
-  "addToBoard": "添加到面板",
+  "addToBoard": "添加到群组",
   "boardParticipants": "{{count}} 位参与者",
-  "selectBoardsSubtitle": "选择要将 {{name}} 添加到的协作面板：",
+  "selectBoardsSubtitle": "选择要添加 {{name}} 的群组：",
   "cancel": "取消",
-  "addToBoardConfirm": "添加到面板",
-  "noBoardsAvailable": "没有可用面板",
-  "noBoardsMessage": "请先创建协作面板再添加好友",
-  "addedToBoard": "已添加到面板！",
-  "addedToBoardMessage": "{{name}} 已添加到 {{count}} 个协作面板",
-  "addedToBoardMessagePlural": "{{name}} 已添加到 {{count}} 个协作面板",
+  "addToBoardConfirm": "添加到群组",
+  "noBoardsAvailable": "还没有群组",
+  "noBoardsMessage": "请先创建群聊再添加好友",
+  "addedToBoard": "已添加到群组！",
+  "addedToBoardMessage": "已将 {{name}} 添加到 {{count}} 个群组",
+  "addedToBoardMessagePlural": "已将 {{name}} 添加到 {{count}} 个群组",
   "friendRemoved": "好友已移除",
   "friendRemovedMessage": "{{name}} 已从好友列表中移除",
   "userBlocked": "用户已拉黑",
@@ -426,5 +426,32 @@
   "brandChatBannerError": "无法加载你的活动。点按重试。",
   "brandChatMoreBookingsA11y_other": "还有 {{count}} 个预订。打开你的购买记录",
   "tombstoneHostRemoved": "消息已被 {{name}} 移除",
-  "tombstoneHostRemovedGeneric": "消息已被主办方移除"
+  "tombstoneHostRemovedGeneric": "消息已被主办方移除",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "我们无法向 {{phone}} 发送短信。请改为与对方分享邀请链接。",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "我把你加入了 Mingla 上的“{{name}}”。点这里加入：{{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "标记卡片",
+    "untitled": "无标题",
+    "experience": "体验",
+    "noCardsSaved": "还没有保存的卡片"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "提及某人"
+  },
+  "participantAvatars": {
+    "noParticipants": "没有参与者",
+    "participant_one": "{{count}}位参与者",
+    "participant_other": "{{count}}位参与者"
+  }
 }

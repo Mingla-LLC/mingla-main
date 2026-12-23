@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "添加到看板",
-    "subtitle": "将 {{friendName}} 添加到现有协作看板",
-    "no_boards_title": "没有可用的看板",
-    "no_boards_text": "{{friendName}} 已在你所有活跃的协作看板中，或者你还没有看板。",
-    "select_boards": "选择要添加 {{friendName}} 的协作看板：",
+    "title": "添加到群组",
+    "subtitle": "将 {{friendName}} 添加到你的群组",
+    "no_boards_title": "没有可添加的群组",
+    "no_boards_text": "{{friendName}} 已在你的所有群组中，或你还没有群组。",
+    "select_boards": "选择要添加 {{friendName}} 的群组：",
     "all": "全部",
     "members_count": "{{count}} 名成员",
     "cards_count": "{{count}} 张卡片",
     "current_members": "当前成员",
     "cancel": "取消",
     "adding": "添加中...",
-    "select_boards_button": "选择看板",
-    "add_to_board_button": "添加到看板",
-    "add_to_boards_button": "添加到 {{count}} 个看板"
+    "select_boards_button": "选择群组",
+    "add_to_board_button": "添加到群组",
+    "add_to_boards_button": "添加到 {{count}} 个群组"
   },
   "collaboration": {
     "solo": "个人",

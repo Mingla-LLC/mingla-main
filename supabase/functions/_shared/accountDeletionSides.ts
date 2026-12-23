@@ -151,12 +151,10 @@ export async function userHasActiveExplorerSide(
   ) {
     return true;
   }
-  if (await countOrThrow("boards", countRows("boards").eq("created_by", userId)) > 0) {
-    return true;
-  }
+  // #4943: the boards probe is gone with Boards (dead feature, table dropped in PR-B).
 
   // #2321 / I-2321-SIDE-GATE-IS-FALSIFIABLE — LOAD-BEARING. This was `return true`,
-  // which made all six probes above decorative and made the auth-deletion gate
+  // which made every probe above decorative and made the auth-deletion gate
   // mathematically unable to pass for any user. A predicate that cannot return
   // false is not a check. Do not "simplify" this back.
   return false;

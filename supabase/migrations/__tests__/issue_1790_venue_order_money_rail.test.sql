@@ -1024,13 +1024,16 @@ END $t$;
 -- ---------------------------------------------------------------------------
 -- T-R2 — realtime publication (P-6 / P-66). A postgres_changes subscription on
 -- an unpublished table is silently no-op; it has shipped that way twice.
+-- [TEST-MOD #4943 B12] venue_order_sessions left the publication (no client
+-- binds it; the queue listens on venue_orders). Pinned by
+-- issue_4943_b12_publication_pin.
 -- ---------------------------------------------------------------------------
 DO $t$
 DECLARE
   v_missing text;
 BEGIN
   FOR v_missing IN
-    SELECT t FROM unnest(ARRAY['venue_orders','venue_order_sessions']) t
+    SELECT t FROM unnest(ARRAY['venue_orders']) t
     WHERE NOT EXISTS (
       SELECT 1 FROM pg_publication_tables
       WHERE pubname='supabase_realtime' AND schemaname='public' AND tablename=t)

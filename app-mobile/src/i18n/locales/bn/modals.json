@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "বোর্ডে যোগ করুন",
-    "subtitle": "{{friendName}}-কে বিদ্যমান সহযোগিতা বোর্ডে যোগ করুন",
-    "no_boards_title": "কোনো বোর্ড নেই",
-    "no_boards_text": "{{friendName}} ইতিমধ্যে আপনার সব সক্রিয় সহযোগিতা বোর্ডে আছে, অথবা আপনার কোনো বোর্ড নেই।",
-    "select_boards": "{{friendName}}-কে যোগ করতে সহযোগিতা বোর্ড নির্বাচন করুন:",
+    "title": "গ্রুপে যোগ করুন",
+    "subtitle": "{{friendName}}-কে আপনার কোনো গ্রুপে যোগ করুন",
+    "no_boards_title": "যোগ করার মতো কোনো গ্রুপ নেই",
+    "no_boards_text": "{{friendName}} ইতিমধ্যে আপনার সব গ্রুপে আছেন, অথবা আপনার এখনও কোনো গ্রুপ নেই।",
+    "select_boards": "{{friendName}}-কে যোগ করতে গ্রুপ বেছে নিন:",
     "all": "সব",
     "members_count": "{{count}} সদস্য",
     "cards_count": "{{count}} কার্ড",
     "current_members": "বর্তমান সদস্য",
     "cancel": "বাতিল",
     "adding": "যোগ করা হচ্ছে...",
-    "select_boards_button": "বোর্ড নির্বাচন করুন",
-    "add_to_board_button": "বোর্ডে যোগ করুন",
-    "add_to_boards_button": "{{count}}টি বোর্ডে যোগ করুন"
+    "select_boards_button": "গ্রুপ বেছে নিন",
+    "add_to_board_button": "গ্রুপে যোগ করুন",
+    "add_to_boards_button": "{{count}}টি গ্রুপে যোগ করুন"
   },
   "collaboration": {
     "solo": "একক",

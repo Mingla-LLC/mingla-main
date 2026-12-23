@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Lägg till to Board",
-    "subtitle": "Lägg till {{friendName}} to existing collaboration boards",
-    "no_boards_title": "Nej Available Boards",
-    "no_boards_text": "{{friendName}} is already in all your active collaboration boards, or you don't have any boards yet.",
-    "select_boards": "Select collaboration boards to add {{friendName}} to:",
+    "title": "Lägg till i en grupp",
+    "subtitle": "Lägg till {{friendName}} i en av dina grupper",
+    "no_boards_title": "Inga grupper att lägga till i",
+    "no_boards_text": "{{friendName}} är redan med i alla dina grupper, eller så har du inga grupper än.",
+    "select_boards": "Välj grupper att lägga till {{friendName}} i:",
     "all": "All",
     "members_count": "{{count}} members",
     "cards_count": "{{count}} cards",
     "current_members": "Current members",
     "cancel": "Avbryt",
     "adding": "Lägg tilling...",
-    "select_boards_button": "Select Boards",
-    "add_to_board_button": "Lägg till to Board",
-    "add_to_boards_button": "Lägg till to {{count}} Boards"
+    "select_boards_button": "Välj grupper",
+    "add_to_board_button": "Lägg till i grupp",
+    "add_to_boards_button": "Lägg till i {{count}} grupper"
   },
   "collaboration": {
     "solo": "Solo",

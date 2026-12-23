@@ -18,6 +18,8 @@ export interface UseOpenChatRecoveryOptions {
   catchUp: () => Promise<void>;
   rebuildChanges: () => void;
   getChangesChannelState: () => string | null;
+  /** #4943 B13: the private conv:<id> channel(s): 'off' when not in use (kill switch). */
+  getPrivateChannelState?: () => string | null;
 }
 
 /**
@@ -44,7 +46,8 @@ export function useOpenChatRecovery(options: UseOpenChatRecoveryOptions): void {
     const controller = createChatRecovery({
       catchUp: () => latest.current.catchUp(),
       rebuild: (source: ChatChannelSource) => {
-        if (source === 'changes') {
+        // The private channel lives and is rebuilt with the changes channel (#4943 B13).
+        if (source === 'changes' || source === 'private') {
           latest.current.rebuildChanges();
           return;
         }
@@ -52,7 +55,11 @@ export function useOpenChatRecovery(options: UseOpenChatRecoveryOptions): void {
         if (target) chatChannelBus.emit({ kind: 'rebuild', source: 'broadcast', conversationId: target });
       },
       channelState: (source: ChatChannelSource) =>
-        source === 'changes' ? latest.current.getChangesChannelState() : broadcastStateRef.current,
+        source === 'changes'
+          ? latest.current.getChangesChannelState()
+          : source === 'private'
+            ? latest.current.getPrivateChannelState?.() ?? 'off'
+            : broadcastStateRef.current,
       // Not `=== 'active'`: iOS passes through `inactive` for Control Center, and
       // inactive to active is not a resume, so work parked there would never re-arm.
       isActive: () => AppState.currentState !== 'background',
@@ -66,7 +73,7 @@ export function useOpenChatRecovery(options: UseOpenChatRecoveryOptions): void {
 
     const unsubscribe = chatChannelBus.subscribe((event) => {
       if (event.kind === 'rebuild') return;
-      const expected = event.source === 'changes' ? channelKey : latest.current.conversationId;
+      const expected = event.source === 'broadcast' ? latest.current.conversationId : channelKey;
       if (event.conversationId !== expected) return;
       if (event.kind === 'system_error') {
         controller.onSystemError(event.source);

@@ -171,6 +171,9 @@ BEGIN
     ('bad_sql_noterm', 'sql',     'DELETE FROM t2x', true),
     ('bad_sql_update', 'sql',     'UPDATE t2x SET a = 1', true),
     ('bad_second_stmt', 'plpgsql', 'BEGIN DELETE FROM t2x WHERE a = 1; WITH d AS (UPDATE t2x SET a = 2 RETURNING a) SELECT 1; END;', true),
+    -- #4943 B5 queue take (20290311034943 shape, unbounded; 20290315194943 bounds it).
+    ('bad_b5_take',    'plpgsql', 'DECLARE v int; BEGIN WITH taken AS (DELETE FROM t2x RETURNING a, b) SELECT count(*)::int INTO v FROM taken t; END;', true),
+    ('ok_b5_take_bounded', 'plpgsql', 'DECLARE v int; BEGIN WITH taken AS (DELETE FROM t2x WHERE b <= extract(epoch FROM clock_timestamp()) RETURNING a, b) SELECT count(*)::int INTO v FROM taken t; END;', false),
     ('ok_where_true',  'plpgsql', 'BEGIN DELETE FROM t2x WHERE true; UPDATE t2x SET a = 1 WHERE true; END;', false),
     ('ok_alias_where', 'plpgsql', 'BEGIN DELETE FROM t2x AS d WHERE d.a = 1; UPDATE t2x u SET a = 1 WHERE u.a = 2; END;', false),
     ('ok_using_where', 'plpgsql', 'BEGIN DELETE FROM t2x USING q2 WHERE t2x.a = q2.a; UPDATE t2x SET a = q.a FROM q2 q WHERE q.a = t2x.a; END;', false),

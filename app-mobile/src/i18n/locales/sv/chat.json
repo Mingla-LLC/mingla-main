@@ -46,16 +46,16 @@
   "shareVideo": "Dela a video",
   "documentAttach": "Document",
   "shareFile": "Dela a file",
-  "addToBoard": "Lägg till to Board",
+  "addToBoard": "Lägg till i grupp",
   "boardParticipants": "{{count}} participants",
-  "selectBoardsSubtitle": "Select collaboration boards to add {{name}} to:",
+  "selectBoardsSubtitle": "Välj grupper att lägga till {{name}} i:",
   "cancel": "Avbryt",
-  "addToBoardConfirm": "Lägg till to Board",
-  "noBoardsAvailable": "Nej Boards Available",
-  "noBoardsMessage": "Create a collaboration board first to add friends",
-  "addedToBoard": "Lägg tilled to Board!",
-  "addedToBoardMessage": "{{name}} has been added to {{count}} collaboration board",
-  "addedToBoardMessagePlural": "{{name}} has been added to {{count}} collaboration boards",
+  "addToBoardConfirm": "Lägg till i grupp",
+  "noBoardsAvailable": "Inga grupper än",
+  "noBoardsMessage": "Skapa en gruppchatt först för att lägga till vänner",
+  "addedToBoard": "Tillagd i gruppen!",
+  "addedToBoardMessage": "{{name}} har lagts till i {{count}} grupp",
+  "addedToBoardMessagePlural": "{{name}} har lagts till i {{count}} grupper",
   "friendRemoved": "Vän Removed",
   "friendRemovedMessage": "{{name}} has been removed from your friends list",
   "userBlocked": "Användare Blockeraed",
@@ -443,5 +443,32 @@
   "brandChatMoreBookingsA11y_one": "{{count}} bokning till. Öppna dina köp",
   "brandChatMoreBookingsA11y_other": "{{count}} bokningar till. Öppna dina köp",
   "tombstoneHostRemoved": "Meddelande borttaget av {{name}}",
-  "tombstoneHostRemovedGeneric": "Meddelande borttaget av värden"
+  "tombstoneHostRemovedGeneric": "Meddelande borttaget av värden",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "Vi kunde inte sms:a {{phone}}. Dela inbjudningslänken med dem i stället.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Jag har lagt till dig i ”{{name}}” på Mingla. Gå med här: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tag a card",
+    "untitled": "Untitled",
+    "experience": "Experience",
+    "noCardsSaved": "Nej cards saved yet"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Mention someone"
+  },
+  "participantAvatars": {
+    "noParticipants": "Nej participants",
+    "participant_one": "{{count}} participant",
+    "participant_other": "{{count}} participants"
+  }
 }

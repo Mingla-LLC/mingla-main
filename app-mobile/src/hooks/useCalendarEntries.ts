@@ -9,6 +9,25 @@ import {
   ConsumerRsvpRow,
 } from "../services/calendarService";
 import { circleKeys, purchaseKeys } from "./queryKeys";
+// #4943 B13 group 3: a change the private broadcast already applied is not applied twice.
+import { notePostgresOrdersChange } from "../utils/ordersLive";
+
+// The row's id when the broadcast also targets this person (ownerColumn = their uid), else null:
+// rows they read only as a brand team member (tickets, RSVPs) are applied but not paired, so the
+// side-by-side counts compare like with like.
+const rowIdOf = (
+  payload: { new?: unknown; old?: unknown } | null | undefined,
+  owner?: { column: string; userId: string },
+): string | null => {
+  const pick = (row: unknown, key: string): unknown =>
+    row !== null && typeof row === "object" ? (row as Record<string, unknown>)[key] : undefined;
+  if (owner !== undefined) {
+    const who = pick(payload?.new, owner.column) ?? pick(payload?.old, owner.column);
+    if (who !== owner.userId) return null;
+  }
+  const id = pick(payload?.new, "id") ?? pick(payload?.old, "id");
+  return typeof id === "string" && id.length > 0 ? id : null;
+};
 
 const fetchCalendarEntries = async (
   userId: string | undefined
@@ -102,7 +121,8 @@ export const useOrdersRealtimeSubscription = (userId: string | undefined): void 
           table: "orders",
           filter: `buyer_user_id=eq.${userId}`,
         },
-        () => {
+        (payload) => {
+          if (!notePostgresOrdersChange(userId, "order", rowIdOf(payload))) return;
           queryClient.invalidateQueries({ queryKey: ["businessEventOrders", userId] });
           queryClient.invalidateQueries({ queryKey: purchaseKeys.all });
           queryClient.invalidateQueries({ queryKey: circleKeys.all });
@@ -145,7 +165,8 @@ export const useTicketsRealtimeSubscription = (userId: string | undefined): void
           schema: "public",
           table: "tickets",
         },
-        () => {
+        (payload) => {
+          if (!notePostgresOrdersChange(userId, "ticket", rowIdOf(payload, { column: "holder_user_id", userId }))) return;
           queryClient.invalidateQueries({ queryKey: ["businessEventOrders", userId] });
           queryClient.invalidateQueries({ queryKey: ["consumerCalendar", userId] });
         }
@@ -204,7 +225,8 @@ export const useRsvpsRealtimeSubscription = (
           schema: "public",
           table: "event_rsvps",
         },
-        () => {
+        (payload) => {
+          if (!notePostgresOrdersChange(userId, "pass", rowIdOf(payload, { column: "user_id", userId }))) return;
           queryClient.invalidateQueries({ queryKey: ["myGoingRsvps", userId] });
         }
       )

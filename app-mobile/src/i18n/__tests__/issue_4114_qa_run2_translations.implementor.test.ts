@@ -28,20 +28,20 @@ Deno.test("#4114 QA run 2: every locale carries the new chat and invite strings"
   for await (const entry of Deno.readDir(root)) if (entry.isDirectory) locales.push(entry.name);
   assert(locales.length === 29, `29 locales, got ${locales.length}`);
   const en = JSON.parse(await Deno.readTextFile(new URL("en/chat.json", root)));
-  const enBoard = JSON.parse(await Deno.readTextFile(new URL("en/board.json", root)));
   for (const locale of locales) {
     const chat = JSON.parse(await Deno.readTextFile(new URL(`${locale}/chat.json`, root)));
-    const board = JSON.parse(await Deno.readTextFile(new URL(`${locale}/board.json`, root)));
     for (const [key, placeholders] of Object.entries(chatKeys)) {
       const value = chat[key];
       assert(typeof value === "string" && value.length > 0, `${locale}: chat.${key} missing`);
       for (const p of placeholders) assert(value.includes(p), `${locale}: chat.${key} lost ${p}`);
       if (!ENGLISH_OK.has(locale)) assert(value !== en[key], `${locale}: chat.${key} is still English`);
     }
-    const body = board.boardSettingsDropdown?.inviteNotTextedBody;
-    assert(typeof body === "string" && body.includes("{{phone}}"), `${locale}: board inviteNotTextedBody`);
+    // TEST-MOD-APPROVED #4943: the invite strings moved from the deleted `board`
+    // namespace to chat.groupInvite (same values, every locale).
+    const body = chat.groupInvite?.inviteNotTextedBody;
+    assert(typeof body === "string" && body.includes("{{phone}}"), `${locale}: chat.groupInvite.inviteNotTextedBody`);
     if (!ENGLISH_OK.has(locale)) {
-      assert(body !== enBoard.boardSettingsDropdown.inviteNotTextedBody, `${locale}: inviteNotTextedBody is still English`);
+      assert(body !== en.groupInvite.inviteNotTextedBody, `${locale}: inviteNotTextedBody is still English`);
     }
   }
 });

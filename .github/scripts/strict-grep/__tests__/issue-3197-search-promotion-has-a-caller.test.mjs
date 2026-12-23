@@ -16,8 +16,15 @@ const MIGRATION = "20270706003197_issue_3197_public_search_auto_promotion.sql";
 // Read the chain once; every test below analyses an in-memory copy.
 const MIGRATIONS = loadMigrations();
 
+// [TEST-MOD-APPROVED #4943] #4943 B5 (20290311034943, applied in production) re-points the
+// issue_3197_public_search_reconcile job at issue_3197_reconcile_public_search_dirty, which calls
+// both reconcilers. The reversion proofs below are about the #3197 migration itself, so they run on
+// the chain as it stood before B5; the real-chain test runs on everything.
+const B5_MIGRATION = "20290311034943_issue_4943_b5_public_search_dirty.sql";
+const BEFORE_B5 = MIGRATIONS.filter((m) => m.file < B5_MIGRATION);
+
 const withMigration = (mutate) =>
-  MIGRATIONS.map((m) => (m.file === MIGRATION ? { ...m, sql: mutate(m.sql) } : m));
+  BEFORE_B5.map((m) => (m.file === MIGRATION ? { ...m, sql: mutate(m.sql) } : m));
 
 const removeExactLine = (sql, line) => {
   const lines = sql.split("\n");
@@ -35,7 +42,8 @@ test("the real chain is green: the reconciler writes search_ready and a live cro
   assert.equal(surface.surface.table, "public_search_documents");
   const writer = surface.writers.find((w) => w.name === "issue_3197_reconcile_public_search");
   assert.ok(writer, "the reconciler must be discovered as a search_ready writer");
-  assert.equal(writer.caller, "cron job issue_3197_public_search_reconcile");
+  assert.equal(writer.caller, "called by issue_3197_reconcile_public_search_dirty (cron job issue_3197_public_search_reconcile)");
+  assert.ok(MIGRATIONS.some((m) => m.file === B5_MIGRATION), "anti-vacuity: the B5 migration must be on disk");
   assert.ok(result.reachable.has("issue_3197_assert_public_search_converged"), "the monitor must have a caller");
   assert.ok(
     !surface.writers.some((w) => w.name === "upsert_public_search_document"),
@@ -77,7 +85,7 @@ test("deleting the convergence cron.schedule turns the gate red, naming the moni
 });
 
 test("the tree before #3197 is red: a reader with no writer", () => {
-  const result = analyze(MIGRATIONS.filter((m) => m.file !== MIGRATION));
+  const result = analyze(BEFORE_B5.filter((m) => m.file !== MIGRATION));
   assert.ok(
     result.violations.some((v) => v.rule === "A" && v.message.includes("NO function ever writes")),
     JSON.stringify(result.violations),

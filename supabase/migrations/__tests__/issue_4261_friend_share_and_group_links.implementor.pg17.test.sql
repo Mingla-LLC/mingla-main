@@ -51,7 +51,25 @@
 -- Issue #4423: the re-apply above recreates five policies that Wave 4b later
 -- rewrote; restore their current form for every suite that runs after this one.
 \ir ../20280707304423_issue_4423_w4b_rls_batch1_messaging.sql
-\ir ../20280707334423_issue_4423_w4b_rls_batch4_rest.sql
+-- TEST-MOD-APPROVED #4943: re-running all of 20280707334423 (batch 4) is no longer
+-- possible after 20290311014943 (dead-feature removal), which drops tables that file
+-- alters (_archive_card_pool, board_cards, leaderboard_presence, tag_along_requests,
+-- ...) and rewrites board_votes' bv_select / bv_delete. Only these four of its
+-- statements touch the policies the re-apply above recreates; they are copied
+-- verbatim from 20280707334423 (lines 587-591 and 664-668), so the restore is
+-- exactly what the full \ir did for them, and no dropped table is touched.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL search_path = public;
+ALTER POLICY "friend_share_claims_party_read" ON public."friend_share_claims"
+  USING (((owner_id = ( SELECT auth.uid() AS uid)) OR (claimant_id = ( SELECT auth.uid() AS uid))));
+ALTER POLICY "friend_share_links_owner_read" ON public."friend_share_links"
+  USING ((user_id = ( SELECT auth.uid() AS uid)));
+ALTER POLICY "group_invite_links_member_read" ON public."group_invite_links"
+  USING (is_conversation_participant(conversation_id, ( SELECT auth.uid() AS uid)));
+ALTER POLICY "group_join_requests_member_or_self_read" ON public."group_join_requests"
+  USING ((is_conversation_participant(conversation_id, ( SELECT auth.uid() AS uid)) OR (user_id = ( SELECT auth.uid() AS uid))));
+COMMIT;
 
 BEGIN;
 
@@ -741,3 +759,8 @@ ROLLBACK;
 \ir ../20280708064435_issue_4435_chat_reopen_and_clear.sql
 \ir ../20280709004435_issue_4435_group_qa_fixes.sql
 \ir ../20280710004435_issue_4435_leftovers.sql
+-- [TEST-MOD-APPROVED #4943] 20290311014943 (dead-feature removal M1) redefines
+-- create_group_chat and issue_4435_admit_member after #4435, so the restore ends
+-- with it too; every statement in it is guarded (IF EXISTS / to_regclass), so a
+-- re-run only puts back the head function bodies.
+\ir ../20290311014943_issue_4943_dead_features_m1.sql

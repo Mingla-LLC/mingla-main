@@ -10,6 +10,8 @@ import {
   type EventGroupMessage,
 } from "../services/groupChatService";
 import { describeUserFacingError } from "../utils/paidPublishGuards";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
+import type { ConversationLiveHandle } from "../realtime/businessChatLive";
 
 /** #4459: opened from a listing (its brand's Guest chat) or by brand id (Messages → Guests). */
 export function useEventGroupChat(eventId: string | null, brandId: string | null = null): {
@@ -64,6 +66,7 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
     void refresh();
   }, [refresh]);
 
+  const liveRef = useRef<ConversationLiveHandle | null>(null);
   const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (conversation === null) return;
@@ -77,7 +80,10 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
           table: "messages",
           filter: `conversation_id=eq.${conversation.id}`,
         },
-        () => {
+        (change: { eventType?: string; new?: { id?: unknown } }) => {
+          if (change?.eventType === "INSERT" && typeof change.new?.id === "string") {
+            liveRef.current?.notePostgres(change.new.id);
+          }
           void refresh();
         },
       )
@@ -87,6 +93,27 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
       void supabase.removeChannel(channel);
     };
   }, [conversation?.id, refresh]);
+
+  // #4943 B13 group 2: the brand Guest chat (the team are its participants) also listens on the
+  // private conv:<id> topic, side by side; a message, reaction or rejoin re-reads the thread.
+  // Event chats are read through team policies, not membership, and stay on the channel above.
+  useEffect(() => {
+    if (conversation === null || brandId === null) return undefined;
+    const leave = joinHostRealtime((rt) =>
+      rt.joinConversationLive(conversation.id, {
+        onChange: (kind) => {
+          if (kind === "messages" || kind === "reactions" || kind === "catchup") void refresh();
+        },
+        onReady: (handle) => {
+          liveRef.current = handle;
+        },
+      }),
+    );
+    return () => {
+      liveRef.current = null;
+      leave();
+    };
+  }, [conversation?.id, brandId, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const postMessage = useCallback(
     async (content: string) => {

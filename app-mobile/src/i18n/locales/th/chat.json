@@ -46,16 +46,16 @@
   "shareVideo": "แชร์วิดีโอ",
   "documentAttach": "เอกสาร",
   "shareFile": "แชร์ไฟล์",
-  "addToBoard": "เพิ่มในบอร์ด",
+  "addToBoard": "เพิ่มในกลุ่ม",
   "boardParticipants": "{{count}} ผู้เข้าร่วม",
-  "selectBoardsSubtitle": "เลือกบอร์ดร่วมมือเพื่อเพิ่ม {{name}}:",
+  "selectBoardsSubtitle": "เลือกกลุ่มที่จะเพิ่ม {{name}}:",
   "cancel": "ยกเลิก",
-  "addToBoardConfirm": "เพิ่มในบอร์ด",
-  "noBoardsAvailable": "ไม่มีบอร์ด",
-  "noBoardsMessage": "สร้างบอร์ดร่วมมือก่อนเพื่อเพิ่มเพื่อน",
-  "addedToBoard": "เพิ่มในบอร์ดแล้ว!",
-  "addedToBoardMessage": "{{name}} ถูกเพิ่มใน {{count}} บอร์ดร่วมมือ",
-  "addedToBoardMessagePlural": "{{name}} ถูกเพิ่มใน {{count}} บอร์ดร่วมมือ",
+  "addToBoardConfirm": "เพิ่มในกลุ่ม",
+  "noBoardsAvailable": "ยังไม่มีกลุ่ม",
+  "noBoardsMessage": "สร้างแชทกลุ่มก่อนเพื่อเพิ่มเพื่อน",
+  "addedToBoard": "เพิ่มในกลุ่มแล้ว!",
+  "addedToBoardMessage": "เพิ่ม {{name}} ใน {{count}} กลุ่มแล้ว",
+  "addedToBoardMessagePlural": "เพิ่ม {{name}} ใน {{count}} กลุ่มแล้ว",
   "friendRemoved": "ลบเพื่อนแล้ว",
   "friendRemovedMessage": "{{name}} ถูกลบออกจากรายชื่อเพื่อน",
   "userBlocked": "บล็อกผู้ใช้แล้ว",
@@ -426,5 +426,32 @@
   "brandChatBannerError": "โหลดอีเวนต์ของคุณไม่ได้ แตะเพื่อลองอีกครั้ง",
   "brandChatMoreBookingsA11y_other": "การจองอีก {{count}} รายการ เปิดรายการซื้อของคุณ",
   "tombstoneHostRemoved": "ข้อความถูกนำออกโดย {{name}}",
-  "tombstoneHostRemovedGeneric": "ข้อความถูกนำออกโดยเจ้าภาพ"
+  "tombstoneHostRemovedGeneric": "ข้อความถูกนำออกโดยเจ้าภาพ",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "เราส่ง SMS ถึง {{phone}} ไม่ได้ แชร์ลิงก์คำเชิญให้พวกเขาแทน",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "ฉันเพิ่มคุณใน \"{{name}}\" บน Mingla แล้ว เข้าร่วมที่นี่: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "แท็กการ์ด",
+    "untitled": "ไม่มีชื่อ",
+    "experience": "ประสบการณ์",
+    "noCardsSaved": "ยังไม่มีการ์ดที่บันทึก"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "กล่าวถึงใครสักคน"
+  },
+  "participantAvatars": {
+    "noParticipants": "ไม่มีผู้เข้าร่วม",
+    "participant_one": "{{count}} ผู้เข้าร่วม",
+    "participant_other": "{{count}} ผู้เข้าร่วม"
+  }
 }

@@ -46,16 +46,16 @@
   "shareVideo": "動画を共有",
   "documentAttach": "ドキュメント",
   "shareFile": "ファイルを共有",
-  "addToBoard": "ボードに追加",
+  "addToBoard": "グループに追加",
   "boardParticipants": "{{count}}人の参加者",
-  "selectBoardsSubtitle": "{{name}}を追加するコラボレーションボードを選択：",
+  "selectBoardsSubtitle": "{{name}}さんを追加するグループを選択:",
   "cancel": "キャンセル",
-  "addToBoardConfirm": "ボードに追加",
-  "noBoardsAvailable": "ボードがありません",
-  "noBoardsMessage": "友達を追加するにはまずコラボレーションボードを作成してください",
-  "addedToBoard": "ボードに追加しました！",
-  "addedToBoardMessage": "{{name}}を{{count}}つのコラボレーションボードに追加しました",
-  "addedToBoardMessagePlural": "{{name}}を{{count}}つのコラボレーションボードに追加しました",
+  "addToBoardConfirm": "グループに追加",
+  "noBoardsAvailable": "まだグループがありません",
+  "noBoardsMessage": "友達を追加するには、まずグループチャットを作成してください",
+  "addedToBoard": "グループに追加しました！",
+  "addedToBoardMessage": "{{name}}さんを{{count}}件のグループに追加しました",
+  "addedToBoardMessagePlural": "{{name}}さんを{{count}}件のグループに追加しました",
   "friendRemoved": "友達を削除",
   "friendRemovedMessage": "{{name}}が友達リストから削除されました",
   "userBlocked": "ユーザーをブロック",
@@ -426,5 +426,32 @@
   "brandChatBannerError": "イベントを読み込めませんでした。タップして再試行してください。",
   "brandChatMoreBookingsA11y_other": "ほか{{count}}件の予約。購入履歴を開く",
   "tombstoneHostRemoved": "{{name}}がメッセージを削除しました",
-  "tombstoneHostRemovedGeneric": "ホストがメッセージを削除しました"
+  "tombstoneHostRemovedGeneric": "ホストがメッセージを削除しました",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "{{phone}} にSMSを送信できませんでした。代わりに招待リンクを共有してください。",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Minglaの「{{name}}」に追加したよ。ここから参加してね：{{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "カードをタグ",
+    "untitled": "無題",
+    "experience": "体験",
+    "noCardsSaved": "保存されたカードはまだありません"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "誰かをメンション"
+  },
+  "participantAvatars": {
+    "noParticipants": "参加者なし",
+    "participant_one": "{{count}}人の参加者",
+    "participant_other": "{{count}}人の参加者"
+  }
 }

@@ -59,7 +59,7 @@ const PRICE_SURFACES = [
   "components/expandedCard/CardInfoSection.tsx",
   "components/expandedCard/EventDetailLayout.tsx",
   "components/expandedCard/TimelineSection.tsx",
-  "components/board/SwipeableSessionCards.tsx",
+  // TEST-MOD-APPROVED #4943: components/board/SwipeableSessionCards.tsx (dead Boards UI) is deleted.
   "components/activity/SavedGridCard.tsx",
   "components/activity/SavedTab.tsx",
   "components/activity/CalendarTab.tsx",

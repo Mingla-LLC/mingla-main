@@ -132,10 +132,10 @@ test('H4 the existing Share control owns busy UI while every non-opted-in plate 
   assert.match(plate, /hitSlop=\{8\}/);
 });
 
-test('H5 all ten production render sites have a real controller callback and classified producer', () => {
+test('H5 all nine production render sites have a real controller callback and classified producer', () => {
   const owners = [
     ['app-mobile/src/components/SwipeableCards.tsx', ['explorer_expanded']],
-    ['app-mobile/src/components/SessionViewModal.tsx', ['session_expanded']],
+    // [TEST-MOD-APPROVED #4943] SessionViewModal (dead Boards view, zero importers) is deleted.
     ['app-mobile/src/components/MessageInterface.tsx', ['chat_expanded']],
     ['app-mobile/src/components/activity/CalendarTab.tsx', ['calendar_expanded']],
     ['app-mobile/src/components/activity/SavedTab.tsx', ['saved_expanded']],
@@ -159,7 +159,7 @@ test('H5 all ten production render sites have a real controller callback and cla
       assert.match(source, new RegExp(`shareProducerSurface="${surface}"`), `${relative}: ${surface} classification missing`);
     }
   }
-  assert.equal(renders, 10);
+  assert.equal(renders, 9);
   // The owner list is the whole production population: a tenth mount, or a mount
   // moved to a file not listed above, fails here instead of going unchecked.
   const productionMounts = [];

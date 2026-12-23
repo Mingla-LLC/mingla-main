@@ -29,7 +29,11 @@ const ORIGINAL_PATH =
 const FORWARD_PATH =
   "supabase/migrations/20270610002855_issue_2855_pending_venue_schema_pin.sql";
 const CURRENT_PIN_PATH =
-  "supabase/migrations/20281203744490_issue_4490_ops_o5_fix1_pending_venue_repin.sql";
+  "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql";
+// [TEST-MOD-APPROVED #4943] step B: the current pin owner is step B's repin
+// (20290315184943), which advances the pin over the five backup and archive
+// tables (place_pool_id lanes) dropped by 20290311014943; no lane was added. It
+// carries the P1 owner's rewrites.
 // [TEST-MOD-APPROVED #4490] 08-O5 fix 1: the current pin owner is the O5 fix 1 repin
 // (20281203744490), which advances the pin over the opening hours history added by
 // 20281203734490; it stays disallowed. It carries the P1 owner's rewrites.
@@ -83,7 +87,7 @@ const NEW_PIN =
 // (20281203524490), which advances the pin over the Till lanes added by
 // 20281203504490; they stay disallowed. It carries the P1 owner's rewrites.
 const CURRENT_HASHES = [
-  "ddb56bf5b2b14f26485be131f6ab0c614d03df9dd493d2332069f16851664464",
+  "bbc5f6c17f027971779cd5cfcc75998255ef234dff641ce32c8470852f191c80",
 ] as const;
 const ORIGINAL_SHA256 =
   "8d35452b0237115640d4fcbc9dbc05c12b25ffa1b57a706c85cfc698df0c2bbe";
@@ -469,7 +473,7 @@ Deno.test("#2855 workflow runs the forward owner and ordered D4 replay twice", (
   const originalName =
     "20270418002099_issue_2099_pending_venue_identity_correction.sql";
   const forwardName = "20270610002855_issue_2855_pending_venue_schema_pin.sql";
-  const currentPinName = "20281203744490_issue_4490_ops_o5_fix1_pending_venue_repin.sql";
+  const currentPinName = "20290315184943_issue_4943_venue_dependency_repin.sql";
   assert.equal(count(d4, originalName), 2, "D4 must replay the original twice");
   assert.equal(
     count(d4, forwardName),
@@ -481,7 +485,7 @@ Deno.test("#2855 workflow runs the forward owner and ordered D4 replay twice", (
     2,
     "D4 must replay the current venue-feature pin owner twice",
   );
-  const tokens = [...d4.matchAll(/202(?:7|8)\d+_issue_(?:2099|2855|4188|4261|4490)[^\s"]+\.sql/g)]
+  const tokens = [...d4.matchAll(/202(?:7|8|9)\d+_issue_(?:2099|2855|4188|4261|4490|4943)[^\s"]+\.sql/g)]
     .map((match) => match[0]);
   assert.deepEqual(tokens, [
     originalName,

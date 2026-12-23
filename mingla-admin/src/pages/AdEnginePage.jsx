@@ -16,6 +16,8 @@ import { Spinner } from "../components/ui/Spinner";
 import { Modal, ModalBody, ModalFooter } from "../components/ui/Modal";
 import { SearchInput } from "../components/ui/SearchInput";
 import { useToast } from "../context/ToastContext";
+import * as pageReturn from "../lib/pageReturn";
+import { createPoller } from "../lib/pollGate";
 import { loadFeatureFlags } from "../lib/featureFlags";
 import { invokeWithRefresh } from "../lib/supabase";
 import { AdConnectionsPanel } from "../components/AdConnectionsPanel";
@@ -363,6 +365,10 @@ function AdsOperationsOverview({ onOpenCampaigns, onOpenConnections }) {
 // the library row is made by the server from the finished job. Removing a
 // creative means archiving it; "Delete permanently" is guarded by the server.
 
+// #4943 B9: in-flight uploads elsewhere refresh this often, only while the tab is visible.
+const PENDING_UPLOADS_POLL_MS = 10_000;
+// The shared page-return signal without markRefreshed: these ticks never hold back other hooks.
+const PENDING_UPLOADS_PAGE_RETURN = { subscribePageReturn: pageReturn.subscribePageReturn, markRefreshed: () => {} };
 const IMAGE_ACCEPT = "image/jpeg,image/png";
 const LIBRARY_ACCEPT = `${IMAGE_ACCEPT},${ADMIN_VIDEO_ACCEPT}`;
 const DROP_SUB =
@@ -465,10 +471,19 @@ function CreativeLibraryPanel() {
   });
 
   // In-flight uploads from another tab or browser: refresh while any exist.
+  // #4943 B9: through the shared poller, so a hidden tab makes no loads and the page-return
+  // signal (focus, visible again) catches up once. Its 10 s ticks must not mark the shared
+  // signal refreshed (that would mute every other hook's catch-up, the call bar's included).
   useEffect(() => {
     if (pending.length === 0) return undefined;
-    const timer = setInterval(() => void load(), 10000);
-    return () => clearInterval(timer);
+    const poller = createPoller({
+      refresh: async () => { await load(); return { skipped: false }; },
+      intervalMs: PENDING_UPLOADS_POLL_MS,
+      pageReturn: PENDING_UPLOADS_PAGE_RETURN,
+      initial: false,
+    });
+    poller.start();
+    return () => poller.stop();
   }, [pending.length, load]);
 
   const localOps = new Set(uploads.entries.map((entry) => entry.record?.opId).filter(Boolean));

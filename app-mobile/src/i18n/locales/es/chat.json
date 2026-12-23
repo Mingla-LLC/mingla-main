@@ -46,16 +46,16 @@
   "shareVideo": "Compartir un video",
   "documentAttach": "Documento",
   "shareFile": "Compartir un archivo",
-  "addToBoard": "Añadir al tablero",
+  "addToBoard": "Añadir al grupo",
   "boardParticipants": "{{count}} participantes",
-  "selectBoardsSubtitle": "Selecciona tableros de colaboración para añadir a {{name}}:",
+  "selectBoardsSubtitle": "Elige grupos a los que añadir a {{name}}:",
   "cancel": "Cancelar",
-  "addToBoardConfirm": "Añadir al tablero",
-  "noBoardsAvailable": "No hay tableros disponibles",
-  "noBoardsMessage": "Crea un tablero de colaboración primero para añadir amigos",
-  "addedToBoard": "¡Añadido al tablero!",
-  "addedToBoardMessage": "{{name}} ha sido añadido a {{count}} tablero de colaboración",
-  "addedToBoardMessagePlural": "{{name}} ha sido añadido a {{count}} tableros de colaboración",
+  "addToBoardConfirm": "Añadir al grupo",
+  "noBoardsAvailable": "Aún no hay grupos",
+  "noBoardsMessage": "Crea primero un chat de grupo para añadir amigos",
+  "addedToBoard": "¡Añadido al grupo!",
+  "addedToBoardMessage": "{{name}} se ha añadido a {{count}} grupo",
+  "addedToBoardMessagePlural": "{{name}} se ha añadido a {{count}} grupos",
   "friendRemoved": "Amigo eliminado",
   "friendRemovedMessage": "{{name}} ha sido eliminado de tu lista de amigos",
   "userBlocked": "Usuario bloqueado",
@@ -458,5 +458,32 @@
   "brandChatMoreBookingsA11y_one": "{{count}} reserva más. Abrir tus compras",
   "brandChatMoreBookingsA11y_other": "{{count}} reservas más. Abrir tus compras",
   "tombstoneHostRemoved": "Mensaje eliminado por {{name}}",
-  "tombstoneHostRemovedGeneric": "Mensaje eliminado por el anfitrión"
+  "tombstoneHostRemovedGeneric": "Mensaje eliminado por el anfitrión",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "No pudimos enviar un SMS a {{phone}}. Comparte el enlace de invitación en su lugar.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Te añadí a \"{{name}}\" en Mingla. Únete aquí: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Etiquetar una tarjeta",
+    "untitled": "Sin título",
+    "experience": "Experiencia",
+    "noCardsSaved": "Aún no hay tarjetas guardadas"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Mencionar a alguien"
+  },
+  "participantAvatars": {
+    "noParticipants": "Sin participantes",
+    "participant_one": "{{count}} participante",
+    "participant_other": "{{count}} participantes"
+  }
 }

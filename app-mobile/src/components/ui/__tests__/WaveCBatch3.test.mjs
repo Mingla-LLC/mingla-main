@@ -80,7 +80,6 @@ function code(source) {
     .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
 
-const CARD_DISCUSSION = "app-mobile/src/components/board/CardDiscussionModal.tsx";
 const MESSAGE_INTERFACE = "app-mobile/src/components/MessageInterface.tsx";
 const CONNECTIONS_PAGE = "app-mobile/src/components/ConnectionsPage.tsx";
 const ADD_FRIEND_VIEW = "app-mobile/src/components/connections/AddFriendView.tsx";
@@ -95,32 +94,7 @@ function run() {
   // ════════════════════════════════════════════════════════════════════════
   // 1. CardDiscussionModal
   // ════════════════════════════════════════════════════════════════════════
-  {
-    const src = read(CARD_DISCUSSION);
-    const c = code(src);
-
-    assert.ok(importsBaseBottomSheet(src), "CD-1: must import BaseBottomSheet from ui/BaseBottomSheet");
-    assert.ok(!importsGorhom(src), "CD-1: must NOT import @gorhom/bottom-sheet directly");
-    assert.match(c, /<BaseBottomSheet\b/, "CD-1: must render <BaseBottomSheet>");
-
-    assert.ok(!/<Modal\b/.test(c), "CD-2: no raw RN <Modal> shell may survive");
-    assert.ok(!/^\s*Modal,?\s*$/m.test(c), "CD-2: RN Modal import must be removed");
-    assert.ok(!/KeyboardAwareView/.test(c), "CD-2: KeyboardAwareView (gorhom owns keyboard now) must be removed");
-
-    assert.ok(c.includes('"92%"') || c.includes("'92%'"), "CD-3: fixed ['92%'] snap (near-full-screen chat) must be present");
-    assert.ok(!/enableDynamicSizing/.test(c), "CD-3: must use a FIXED snap, not enableDynamicSizing");
-
-    assert.match(c, /wrapInRNModal/, "CD-4: must wrapInRNModal (mounted in SessionViewModal over the deck)");
-    // Composer must be keyboard-aware: BottomSheetTextInput + interactive behavior.
-    assert.match(c, /<BottomSheetTextInput\b/, "CD-5: composer <TextInput> must become <BottomSheetTextInput>");
-    assert.match(c, /keyboardBehavior=["']interactive["']/, "CD-5: keyboardBehavior must be interactive");
-    assert.match(c, /stickyFooter=/, "CD-5: composer must be pinned via stickyFooter");
-    // The message thread rides BottomSheetScrollView, not a raw RN <ScrollView>.
-    assert.match(c, /<BottomSheetScrollView\b/, "CD-6: message thread must use BottomSheetScrollView");
-    assert.ok(!/<ScrollView\b/.test(c), "CD-6: no raw RN <ScrollView> may survive in the body");
-    // ADVERSARIAL: the old full-screen container style must be gone.
-    assert.ok(!/\bcontainer:\s*\{/.test(c) || /sheetBackground:/.test(c), "CD-A1: sheet canvas now comes from backgroundStyle (sheetBackground), not the old full-screen container");
-  }
+  // TEST-MOD-APPROVED #4943: CardDiscussionModal (dead Boards UI, zero importers) is deleted; its assertions retire.
 
   // 2. FeedbackHistorySheet — RETIRED by #4382 (Help & Support replaced the
   //    beta feedback history; the file is deleted, so there is nothing to pin).

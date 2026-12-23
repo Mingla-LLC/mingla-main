@@ -216,7 +216,7 @@ export function parseDeepLink(url: string): Destination | null {
         // (deck is one tap away via the in-chat CTA). META-ORCH-0929: there is no
         // home-mounted session deck anymore. Accept BOTH shapes:
         //   mingla://session/{id}        (collab lifecycle: invite/accept/match/lock/card-msg)
-        //   mingla://session?id={id}     (tag_along_accepted / tag_along_match)
+        //   mingla://session?id={id}     (query form)
         const sessionId = pathSegments[1] ?? params.id;
         if (!sessionId) {
           // Malformed link with no id → land Home (never a dead tap), but no

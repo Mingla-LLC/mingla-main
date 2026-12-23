@@ -15,6 +15,7 @@ import {
   isCityHubCaseVariantPath,
   routeContractForPath,
 } from './lib/search/route-registry'
+import { LINK_HOST_ROBOTS, linkHostDecision } from './lib/linkHost'
 import {
   CAREERS_HOST,
   SITE_HOST,
@@ -90,6 +91,20 @@ export function middleware(req: NextRequest) {
   // routes receive it in the same atomic rewrite to the server-only handlers.
   const requestHeaders = new Headers(req.headers)
   requestHeaders.delete(INTERNAL_PROXY_HEADER)
+  // #4972 S3 — r.campaigns.usemingla.com serves tracked promo links only (lib/linkHost.ts).
+  const linkHost = linkHostDecision(hostnameFromHeader(host), pathname, search)
+  if (linkHost.kind === 'pass') {
+    return NextResponse.next({ request: { headers: requestHeaders } })
+  }
+  if (linkHost.kind === 'robots') {
+    return new NextResponse(LINK_HOST_ROBOTS, {
+      status: 200,
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    })
+  }
+  if (linkHost.kind === 'redirect') {
+    return NextResponse.redirect(linkHost.location, 308)
+  }
   if (isCareersHost(host)) {
     // Already under the internal prefix → pass through (avoid double-rewrite).
     if (pathname === CAREERS_PREFIX || pathname.startsWith(`${CAREERS_PREFIX}/`)) {

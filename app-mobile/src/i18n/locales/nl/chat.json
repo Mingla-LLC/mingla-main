@@ -46,16 +46,16 @@
   "shareVideo": "Deel een video",
   "documentAttach": "Document",
   "shareFile": "Deel een bestand",
-  "addToBoard": "Toevoegen aan bord",
+  "addToBoard": "Toevoegen aan groep",
   "boardParticipants": "{{count}} deelnemers",
-  "selectBoardsSubtitle": "Selecteer samenwerkingsborden om {{name}} aan toe te voegen:",
+  "selectBoardsSubtitle": "Kies groepen om {{name}} aan toe te voegen:",
   "cancel": "Annuleren",
-  "addToBoardConfirm": "Toevoegen aan bord",
-  "noBoardsAvailable": "Geen borden beschikbaar",
-  "noBoardsMessage": "Maak eerst een samenwerkingsbord aan om vrienden toe te voegen",
-  "addedToBoard": "Toegevoegd aan bord!",
-  "addedToBoardMessage": "{{name}} is toegevoegd aan {{count}} samenwerkingsbord",
-  "addedToBoardMessagePlural": "{{name}} is toegevoegd aan {{count}} samenwerkingsborden",
+  "addToBoardConfirm": "Toevoegen aan groep",
+  "noBoardsAvailable": "Nog geen groepen",
+  "noBoardsMessage": "Maak eerst een groepschat om vrienden toe te voegen",
+  "addedToBoard": "Toegevoegd aan groep!",
+  "addedToBoardMessage": "{{name}} is toegevoegd aan {{count}} groep",
+  "addedToBoardMessagePlural": "{{name}} is toegevoegd aan {{count}} groepen",
   "friendRemoved": "Vriend verwijderd",
   "friendRemovedMessage": "{{name}} is verwijderd uit je vriendenlijst",
   "userBlocked": "Gebruiker geblokkeerd",
@@ -443,5 +443,32 @@
   "brandChatMoreBookingsA11y_one": "Nog {{count}} boeking. Open je aankopen",
   "brandChatMoreBookingsA11y_other": "Nog {{count}} boekingen. Open je aankopen",
   "tombstoneHostRemoved": "Bericht verwijderd door {{name}}",
-  "tombstoneHostRemovedGeneric": "Bericht verwijderd door de host"
+  "tombstoneHostRemovedGeneric": "Bericht verwijderd door de host",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "We konden {{phone}} geen sms sturen. Deel in plaats daarvan de uitnodigingslink.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Ik heb je toegevoegd aan \"{{name}}\" op Mingla. Doe hier mee: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Een kaart taggen",
+    "untitled": "Naamloos",
+    "experience": "Ervaring",
+    "noCardsSaved": "Nog geen kaarten opgeslagen"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Iemand vermelden"
+  },
+  "participantAvatars": {
+    "noParticipants": "Geen deelnemers",
+    "participant_one": "{{count}} deelnemer",
+    "participant_other": "{{count}} deelnemers"
+  }
 }

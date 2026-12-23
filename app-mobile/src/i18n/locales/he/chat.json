@@ -46,16 +46,16 @@
   "shareVideo": "שתף סרטון",
   "documentAttach": "מסמך",
   "shareFile": "שתף קובץ",
-  "addToBoard": "הוסף ללוח",
+  "addToBoard": "הוספה לקבוצה",
   "boardParticipants": "{{count}} משתתפים",
-  "selectBoardsSubtitle": "בחר לוחות שיתוף להוספת {{name}}:",
+  "selectBoardsSubtitle": "בחרו קבוצות להוספת {{name}}:",
   "cancel": "ביטול",
-  "addToBoardConfirm": "הוסף ללוח",
-  "noBoardsAvailable": "אין לוחות זמינים",
-  "noBoardsMessage": "צור לוח שיתוף קודם כדי להוסיף חברים",
-  "addedToBoard": "נוסף ללוח!",
-  "addedToBoardMessage": "{{name}} נוסף ל-{{count}} לוח שיתוף",
-  "addedToBoardMessagePlural": "{{name}} נוסף ל-{{count}} לוחות שיתוף",
+  "addToBoardConfirm": "הוספה לקבוצה",
+  "noBoardsAvailable": "עדיין אין קבוצות",
+  "noBoardsMessage": "צרו קודם צ׳אט קבוצתי כדי להוסיף חברים",
+  "addedToBoard": "נוסף לקבוצה!",
+  "addedToBoardMessage": "{{name}} נוסף/ה ל-{{count}} קבוצה",
+  "addedToBoardMessagePlural": "{{name}} נוסף/ה ל-{{count}} קבוצות",
   "friendRemoved": "חבר הוסר",
   "friendRemovedMessage": "{{name}} הוסר מרשימת החברים שלך",
   "userBlocked": "משתמש חסום",
@@ -458,5 +458,32 @@
   "brandChatMoreBookingsA11y_other": "עוד {{count}} הזמנות. פתיחת הרכישות",
   "brandChatMoreBookingsA11y_two": "עוד {{count}} הזמנות. פתיחת הרכישות",
   "tombstoneHostRemoved": "ההודעה הוסרה על ידי {{name}}",
-  "tombstoneHostRemovedGeneric": "ההודעה הוסרה על ידי המארח"
+  "tombstoneHostRemovedGeneric": "ההודעה הוסרה על ידי המארח",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "לא הצלחנו לשלוח SMS אל {{phone}}. שתפו איתם את קישור ההזמנה במקום.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "הוספתי אותך ל\"{{name}}\" ב-Mingla. הצטרפו כאן: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "תייג כרטיס",
+    "untitled": "ללא כותרת",
+    "experience": "חוויה",
+    "noCardsSaved": "אין כרטיסים שמורים עדיין"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "אזכר מישהו"
+  },
+  "participantAvatars": {
+    "noParticipants": "אין משתתפים",
+    "participant_one": "{{count}} משתתף",
+    "participant_other": "{{count}} משתתפים"
+  }
 }

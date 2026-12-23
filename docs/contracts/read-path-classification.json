@@ -124,49 +124,7 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
-    "board_card_message_reads": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_card_messages": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
     "board_card_rsvps": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_collaborators": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_experiences": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_message_reactions": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_message_reads": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "board_messages": {
       "kind": "table",
       "class": "unreviewed",
       "classifyInStep": 3,
@@ -191,12 +149,6 @@
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
     "board_votes": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "boards": {
       "kind": "table",
       "class": "unreviewed",
       "classifyInStep": 3,
@@ -593,6 +545,17 @@
         "supabase/functions/discover-cards/index.ts"
       ]
     },
+    "feature_flags": {
+      "kind": "table",
+      "class": "shared",
+      "servedBy": "request_path_pending",
+      "pendingStep": "not named by the #4943 spec for step 1; classify before its own step",
+      "note": "B13 private Realtime kill switches: one primary-key row per flag key, read when a live channel starts (the shared reader caches it 60 s).",
+      "pendingCallers": [
+        "app-mobile/src/hooks/useNotificationsLive.ts",
+        "app-mobile/src/services/privateRealtime.ts"
+      ]
+    },
     "fx_rate_snapshots": {
       "kind": "table",
       "class": "shared",
@@ -643,12 +606,6 @@
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
     "get_user_circle": {
-      "kind": "rpc",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "get_user_frequent_locations": {
       "kind": "rpc",
       "class": "unreviewed",
       "classifyInStep": 3,
@@ -1705,12 +1662,6 @@
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
     "user_levels": {
-      "kind": "table",
-      "class": "unreviewed",
-      "classifyInStep": 3,
-      "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
-    },
-    "user_location_history": {
       "kind": "table",
       "class": "unreviewed",
       "classifyInStep": 3,

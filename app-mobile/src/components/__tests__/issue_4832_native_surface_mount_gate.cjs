@@ -34,8 +34,7 @@ const NATIVE_SURFACE_MOUNT_ALLOWLIST = [
   { file: "app/index.tsx", component: "PreferencesSheet", condition: "collabPreferencesShown ? (…) : showPreferences || preferencesSurfaceUp", reason: RETAINED },
   { file: "src/components/MessageInterface.tsx", component: "ExpandedCardModal", condition: "retainedChatCard", reason: RETAINED },
   { file: "src/components/MessageInterface.tsx", component: "PreferencesSheet", condition: "retainedPrefsSessionId", reason: RETAINED },
-  { file: "src/components/SessionViewModal.tsx", component: "CardDiscussionModal", condition: "retainedDiscussionCard", reason: RETAINED },
-  { file: "src/components/SessionViewModal.tsx", component: "ExpandedCardModal", condition: "retainedModalTarget", reason: RETAINED },
+  // [TEST-MOD-APPROVED #4943] SessionViewModal (dead Boards view) is deleted; its two mounts left with it.
   { file: "src/components/activity/CalendarTab.tsx", component: "ProposeDateTimeModal", condition: "retainedRescheduleEntry", reason: RETAINED },
   { file: "src/components/activity/CalendarTab.tsx", component: "ExpandedCardModal", condition: "retainedModalTarget", reason: RETAINED },
   { file: "src/components/activity/SavedTab.tsx", component: "ExpandedCardModal", condition: "retainedModalTarget", reason: RETAINED },

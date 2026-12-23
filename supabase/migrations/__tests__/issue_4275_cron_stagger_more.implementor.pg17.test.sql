@@ -18,6 +18,13 @@
 
 SELECT cron.schedule('issue_3720_product_avengers_reconcile', '*/5 * * * *', 'SELECT 3720');
 SELECT cron.schedule('issue_3872_discount_maintenance', '*/15 * * * *', 'SELECT 3872');
+-- TEST-MOD-APPROVED #4943: B3 (20290311004943, decision D-9) unschedules
+-- issue_2491_counter_shadow_observer, so a full replay no longer has it. It is
+-- seeded at its old cadence like the two jobs above and removed again at the end.
+CREATE TEMP TABLE t4275d_seeded_2491 AS
+  SELECT NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'issue_2491_counter_shadow_observer') AS seeded;
+SELECT cron.schedule('issue_2491_counter_shadow_observer', '*/15 * * * *', 'SELECT public.issue_2491_observe_counter_shadow();')
+ WHERE (SELECT seeded FROM t4275d_seeded_2491);
 
 CREATE TEMP TABLE t4275d_commands AS
   SELECT jobname, command FROM cron.job;
@@ -99,4 +106,12 @@ $t_d3$;
 
 SELECT cron.unschedule('issue_3720_product_avengers_reconcile');
 SELECT cron.unschedule('issue_3872_discount_maintenance');
+SELECT cron.unschedule('issue_2491_counter_shadow_observer') WHERE (SELECT seeded FROM t4275d_seeded_2491);
+DROP TABLE t4275d_seeded_2491;
 DROP TABLE t4275d_commands;
+
+-- [TEST-MOD-APPROVED #4943] The \ir above puts issue_1221_admin_refund_snapshot_cleanup
+-- back on its 5-minute stagger, but 20290311004943 (B3) later moves it to hourly at
+-- :03 and records that in ops_cron_registry. Re-apply B3 (its job changes are by
+-- name and guarded) so every suite after this one sees the head schedule.
+\ir ../20290311004943_issue_4943_b3_cron_trims.sql

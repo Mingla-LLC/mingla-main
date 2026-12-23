@@ -46,16 +46,16 @@
   "shareVideo": "Share a video",
   "documentAttach": "Document",
   "shareFile": "Share a file",
-  "addToBoard": "Add to Board",
+  "addToBoard": "Add to group",
   "boardParticipants": "{{count}} participants",
-  "selectBoardsSubtitle": "Select collaboration boards to add {{name}} to:",
+  "selectBoardsSubtitle": "Choose groups to add {{name}} to:",
   "cancel": "Cancel",
-  "addToBoardConfirm": "Add to Board",
-  "noBoardsAvailable": "No Boards Available",
-  "noBoardsMessage": "Create a collaboration board first to add friends",
-  "addedToBoard": "Added to Board!",
-  "addedToBoardMessage": "{{name}} has been added to {{count}} collaboration board",
-  "addedToBoardMessagePlural": "{{name}} has been added to {{count}} collaboration boards",
+  "addToBoardConfirm": "Add to group",
+  "noBoardsAvailable": "No groups yet",
+  "noBoardsMessage": "Create a group chat first to add friends",
+  "addedToBoard": "Added to group!",
+  "addedToBoardMessage": "{{name}} has been added to {{count}} group",
+  "addedToBoardMessagePlural": "{{name}} has been added to {{count}} groups",
   "noSavedCardsToShareTitle": "No saved cards yet",
   "noSavedCardsToShareBody": "Save cards from the deck to share them with friends.",
   "pickerTitle": "Share a saved card",
@@ -667,5 +667,32 @@
   "fileActionFailed": "Couldn't open that file. Try again.",
   "fileRefused": "This file couldn't be sent. Only PDF, Word, Excel, PowerPoint, text and CSV files can go in chats.",
   "attachHelper": "Up to 10 photos or videos, or one file up to 25 MB",
-  "attachHelperNoFiles": "Up to 10 photos or videos"
+  "attachHelperNoFiles": "Up to 10 photos or videos",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "We couldn't text {{phone}}. Share the invite link with them instead.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "I've added you to \"{{name}}\" on Mingla. Join here: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tag a card",
+    "untitled": "Untitled",
+    "experience": "Experience",
+    "noCardsSaved": "No cards saved yet"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Mention someone"
+  },
+  "participantAvatars": {
+    "noParticipants": "No participants",
+    "participant_one": "{{count}} participant",
+    "participant_other": "{{count}} participants"
+  }
 }

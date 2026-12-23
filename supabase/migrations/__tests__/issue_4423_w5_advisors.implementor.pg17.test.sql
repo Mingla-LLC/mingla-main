@@ -803,7 +803,7 @@ insert into w5_pinned values
   ('_orch1073_enforce_deleted_unservable()'),
   ('_orch1255_venue_belongs_to_brand()'),
   ('accept_pair_request_atomic(p_request_id uuid)'),
-  ('add_board_card()'),
+  -- [TEST-MOD-APPROVED #4943] dropped by 20290311014943 (dead features): ('add_board_card()')
   ('admin_analytics_engagement(p_days integer)'),
   ('admin_analytics_funnel()'),
   ('admin_analytics_geo()'),
@@ -844,7 +844,7 @@ insert into w5_pinned values
   ('check_pairing_allowed(p_user_id uuid)'),
   ('check_session_creation_allowed(p_user_id uuid)'),
   ('cleanup_expired_undo_actions()'),
-  ('compute_taste_match(p_user_a uuid, p_user_b uuid)'),
+  -- [TEST-MOD-APPROVED #4943] dropped by 20290311014943 (dead features): ('compute_taste_match(p_user_a uuid, p_user_b uuid)')
   ('convert_pending_invites_on_phone_verified()'),
   ('convert_pending_pair_invites_on_phone_verified()'),
   ('create_preference_history()'),
@@ -862,14 +862,14 @@ insert into w5_pinned values
   ('get_or_create_direct_conversation(p_user1_id uuid, p_user2_id uuid)'),
   ('get_place_count_per_city()'),
   ('get_saved_card_vote_counts(p_saved_card_id uuid)'),
-  ('get_seed_stats_per_city()'),
+  -- [TEST-MOD-APPROVED #4943] dropped by 20290311014943 (dead features): ('get_seed_stats_per_city()')
   ('get_session_member_limit(p_user_id uuid)'),
   ('get_tier_limits(p_tier text)'),
   ('get_total_unread_card_messages_count(p_session_id uuid, p_user_id uuid)'),
   ('get_undo_actions(p_user_id uuid)'),
   ('get_unread_card_message_count(p_session_id uuid, p_saved_card_id uuid, p_user_id uuid)'),
   ('get_unread_message_count(p_session_id uuid, p_user_id uuid)'),
-  ('get_user_frequent_locations(user_uuid uuid, limit_count integer)'),
+  -- [TEST-MOD-APPROVED #4943] dropped by 20290311014943 (dead features): ('get_user_frequent_locations(user_uuid uuid, limit_count integer)')
   ('handle_new_user()'),
   ('handle_user_blocked()'),
   ('has_block_between(user1 uuid, user2 uuid)'),
@@ -927,7 +927,7 @@ insert into w5_pinned values
   ('tg_venue_reservation_settings_set_updated_at()'),
   ('tg_venue_tables_set_updated_at()'),
   ('tg_venue_waitlist_set_updated_at()'),
-  ('truncate_seed_map_presence()'),
+  -- [TEST-MOD-APPROVED #4943] dropped by 20290311014943 (dead features): ('truncate_seed_map_presence()')
   ('try_advisory_lock_rules_run(p_lock_key bigint)'),
   ('unpair_atomic(p_pairing_id uuid)'),
   ('update_conversation_on_message()'),

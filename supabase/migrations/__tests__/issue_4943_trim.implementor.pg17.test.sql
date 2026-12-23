@@ -1,4 +1,4 @@
--- MINGLA-INVARIANT: I-4943-CRON-HISTORY | issue #4943 | cron run history is purged to 3 days by job issue_1647_cron_log_retention, and the issue_1777_brand_reach_refresh job's history always keeps at least 72 hours
+-- MINGLA-INVARIANT: I-4943-CRON-HISTORY | issue #4943 | cron run history is purged to 2 days (hourly, #4943 B3 / D-14) by job issue_1647_cron_log_retention, and the issue_1777_brand_reach_refresh job's history always keeps at least 72 hours
 \set ON_ERROR_STOP on
 -- #4943 trim (20290305004943 .. 20290305044943), on the fully replayed schema.
 -- Everything is rolled back.
@@ -8,7 +8,8 @@
 --       business-authored places byte-for-byte unchanged; a re-run strips nothing;
 --       the strip does not bump updated_at, an ordinary update still does
 --   T3  the strip tools are not callable by anon or authenticated
---   T4  cron job issue_1647_cron_log_retention runs the purge with (3, 25000)
+--   T4  cron job issue_1647_cron_log_retention runs the purge with (2, 25000)
+--       (TEST-MOD-APPROVED #4943: B3 20290311004943 moved the window from 3 to 2 days, decision D-14)
 --   T5  the purge deletes other jobs' history past the retention, and the
 --       brand reach refresh job keeps at least 72 h even at retention 1
 --   T6  pg_repack is enabled when available. (The three leftover backup tables are NOT dropped here: each
@@ -150,8 +151,8 @@ DECLARE v_cmd text;
 BEGIN
   SELECT command INTO v_cmd FROM cron.job WHERE jobname = 'issue_1647_cron_log_retention';
   IF v_cmd IS NULL THEN RAISE EXCEPTION 'T4: cron job issue_1647_cron_log_retention is missing'; END IF;
-  IF v_cmd !~ 'issue_1647_purge_cron_run_details\(\s*3\s*,\s*25000\s*\)' THEN
-    RAISE EXCEPTION 'T4: retention job runs %, expected (3, 25000)', v_cmd;
+  IF v_cmd !~ 'issue_1647_purge_cron_run_details\(\s*2\s*,\s*25000\s*\)' THEN
+    RAISE EXCEPTION 'T4: retention job runs %, expected (2, 25000)', v_cmd;
   END IF;
 END;
 $t4$;

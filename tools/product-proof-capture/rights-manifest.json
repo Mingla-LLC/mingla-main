@@ -64,7 +64,7 @@
       "device": "ISSUE2979-Consumer-iPhone17Pro",
       "OS": "iOS 26.5",
       "pixels": "1206x2622",
-      "componentPaths": ["app-mobile/src/components/board/BoardDiscussionTab.tsx"],
+      "componentPaths": [],
       "fixtureIds": ["sample-session-3176", "sample-person-ava-3176", "sample-person-noah-3176"],
       "assertedAction": "Open the real collaboration discussion for the sample plan.",
       "assertedResult": "The discussion shows Sample Ava and Sample Noah's response and reply state.",
