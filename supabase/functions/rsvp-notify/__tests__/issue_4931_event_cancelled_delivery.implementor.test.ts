@@ -310,7 +310,7 @@ test("W-05 a page that does not open is replaced by the guest's own order, or le
 });
 
 test("W-06 one date is told while the event is on, and not once the event is off too", async () => {
-  const notice = { ...baseNotice(), kind: "date_cancelled", reason: "The venue flooded" };
+  const notice: Row = { ...baseNotice(), kind: "date_cancelled", reason: "The venue flooded" };
   notice.after_snapshot = { ...(notice.after_snapshot as Row), other_dates_n: 2 };
   await tick({ claims: [claim("email", { money: "host" })], notice, event: { ...baseEvent(), status: "live", event_type: "trip" } });
   const body = String(emails[0].text);
