@@ -34,7 +34,7 @@
  */
 import type { OrderRecord } from "../store/orderStore";
 import { isCompOrder } from "../utils/compOrders";
-import { orderRefundRail } from "../utils/orderRefundActions";
+import { orderRefundRail } from "../utils/orderRefundRail";
 
 export type RefundAllResidualKind = "guest_list" | "door" | "free" | "paid_extras" | "free_tickets";
 

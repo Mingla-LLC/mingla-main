@@ -1,21 +1,11 @@
 /**
  * Which refund actions the order detail screen offers, and which rail refunds
- * the money.
- *
- * Cash and manual door sales (orders.source = 'door_sale') are money the host
- * collected by hand: only `biz_door_sale_refund` may record their refund (the
- * `issue_4063_guard_door_refund_path` trigger rejects any other insert with
- * `door_sale_refund_path_required`). Card money taken at the door (pay code,
- * Tap to Pay) is an online order and refunds through `refund-order` like any
- * other card sale (#4271).
+ * the money (the rail rule itself lives in orderRefundRail).
  */
 import type { OrderRecord } from "../store/orderStore";
+import { orderRefundRail, type OrderRefundRail } from "./orderRefundRail";
 
-export type OrderRefundRail = "provider" | "door_sale";
-
-export const orderRefundRail = (
-  order: Pick<OrderRecord, "source">,
-): OrderRefundRail => (order.source === "door_sale" ? "door_sale" : "provider");
+export { orderRefundRail, type OrderRefundRail };
 
 export interface OrderActionFlags {
   refundRail: OrderRefundRail;
