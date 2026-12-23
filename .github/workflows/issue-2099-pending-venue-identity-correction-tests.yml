@@ -52,9 +52,11 @@ on:
       - "supabase/migrations/20290311014943_issue_4943_dead_features_m1.sql"
       - "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql"
       # issue #4572 — the wizard-venue rename rules (cover, features, price
-      # range, optional reservation settings, type lock) and the current pin
+      # range, optional reservation settings, type lock), and their follow-up
+      # (availability and settings written with no place yet), the current pin
       # owner D4 replays.
       - "supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql"
+      - "supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql"
       # issue #2648 — the four files below are READ by
       # issue_2855_pending_venue_schema_pin.implementor.test.ts, which this
       # workflow runs, and none of them were listed here. So inputs that decide
@@ -396,7 +398,8 @@ jobs:
       # §D4 — the exact ordered current contract (historical original followed
       # by #2855's forward owner, then #4572's current pin owner, which re-pins
       # over Local, Stay, group-chat plan and venue feature dependencies and
-      # step B's table drops and carries the wizard-venue rename rules; the
+      # step B's table drops and carries the wizard-venue rename rules and
+      # their NULL-place follow-up (20290315214572); the
       # #4188, #4261, #4490 and #4943 pin owners refuse the newer schema or
       # lack those rules, so they are no longer replayed)
       # applied a SECOND and THIRD time must
@@ -445,14 +448,14 @@ jobs:
           docker exec -i -e PGPASSWORD="$db_password" "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f - < supabase/migrations/20270610002855_issue_2855_pending_venue_schema_pin.sql
           docker exec -i -e PGPASSWORD="$db_password" "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            -f - < supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql
+            -f - < supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql
           after_second="$(snapshot)"
           docker exec -i -e PGPASSWORD="$db_password" "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f - < supabase/migrations/20270418002099_issue_2099_pending_venue_identity_correction.sql
           docker exec -i -e PGPASSWORD="$db_password" "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
             -f - < supabase/migrations/20270610002855_issue_2855_pending_venue_schema_pin.sql
           docker exec -i -e PGPASSWORD="$db_password" "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
-            -f - < supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql
+            -f - < supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql
           after_third="$(snapshot)"
           test "$before" = "$after_second"
           test "$after_second" = "$after_third"

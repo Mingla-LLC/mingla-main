@@ -69,9 +69,12 @@ INSERT INTO public.brand_hours(brand_id,venue_id,weekday,open_time,close_time,is
 SELECT '45720000-0000-4000-8000-000000000003','45720000-0000-4000-8000-000000000020',d,'09:00','17:00',false FROM generate_series(0,6) d;
 INSERT INTO public.brand_place_pipeline_state(brand_id,place_pool_id,venue_id,status,last_error_message)
 VALUES('45720000-0000-4000-8000-000000000003','45720000-0000-4000-8000-000000000010','45720000-0000-4000-8000-000000000020','processing','');
+-- The Host wizard writes availability before the venue has its place record,
+-- so place_pool_id is NULL (the fixture-shape guard below holds this to the
+-- wizard's real writer).
 INSERT INTO public.venue_availability_config(brand_id,place_pool_id,venue_id,service_periods,turn_times,buffer_minutes,slot_granularity_minutes,
   advance_window_days,min_notice_minutes,iana_timezone,iana_timezone_source)
-VALUES('45720000-0000-4000-8000-000000000003','45720000-0000-4000-8000-000000000010','45720000-0000-4000-8000-000000000020',
+VALUES('45720000-0000-4000-8000-000000000003',NULL,'45720000-0000-4000-8000-000000000020',
   '[{"day":1}]','{"2":90}',20,30,60,120,'Africa/Lagos','operator');
 INSERT INTO public.venue_features(venue_id,brand_id,feature_key,enabled)
 SELECT '45720000-0000-4000-8000-000000000020','45720000-0000-4000-8000-000000000003',k,true
@@ -108,6 +111,49 @@ CREATE FUNCTION pg_temp.t4572_identity() RETURNS jsonb LANGUAGE sql AS $f$
 $f$;
 CREATE TEMP TABLE t4572_mark(k text PRIMARY KEY, v jsonb);
 GRANT SELECT, INSERT, UPDATE ON t4572_mark TO authenticated;
+
+-- Fixture-shape guard: T1's fixture rows must have the shape the Host wizard's
+-- own writer (biz_create_venue_listing, before the place record exists) gives
+-- them. A fixture that is kinder than the wizard (for example an availability
+-- row that already names the place) hid the NULL place_pool_id gap once.
+CREATE FUNCTION pg_temp.t4572_shape(p_venue uuid) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT jsonb_build_object(
+    'hours',(SELECT count(*) FROM public.brand_hours h JOIN public.venue_listings v ON v.id=h.venue_id
+             WHERE h.venue_id=p_venue AND h.brand_id=v.brand_id),
+    'pipeline',(SELECT count(*) FROM public.brand_place_pipeline_state s JOIN public.venue_listings v ON v.id=s.venue_id
+             WHERE s.venue_id=p_venue AND s.brand_id=v.brand_id),
+    'availability',(SELECT jsonb_agg(jsonb_build_object('brand',a.brand_id=v.brand_id,'pool_null',a.place_pool_id IS NULL))
+             FROM public.venue_availability_config a JOIN public.venue_listings v ON v.id=a.venue_id WHERE a.venue_id=p_venue),
+    'settings',(SELECT count(*) FROM public.venue_reservation_settings WHERE venue_id=p_venue),
+    'claim',(SELECT claim_status FROM public.venue_listings WHERE id=p_venue));
+$f$;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','45720000-0000-4000-8000-000000000001',true);
+DO $probe$
+DECLARE v_id uuid;
+BEGIN
+  v_id := public.biz_create_venue_listing(
+    '45720000-0000-4000-8000-000000000003','Shape probe','shapeprobe4572','',
+    '',6.45,3.40,'Lagos','NG','2 Probe Road','play','','',
+    'https://example.test/brand_covers/45720000-0000-4000-8000-000000000003/probe.jpg','image',
+    (SELECT jsonb_agg(jsonb_build_object('weekday',d,'open_time','09:00','close_time','17:00','is_closed',false) ORDER BY d)
+       FROM generate_series(0,6) d),
+    NULL,'exact','#112233','','','',NULL);
+  INSERT INTO t4572_mark VALUES('probe', to_jsonb(v_id::text));
+END
+$probe$;
+RESET ROLE;
+DO $shape$
+DECLARE v_probe jsonb := pg_temp.t4572_shape(((SELECT v FROM t4572_mark WHERE k='probe')#>>'{}')::uuid);
+  v_fixture jsonb := pg_temp.t4572_shape('45720000-0000-4000-8000-000000000020');
+BEGIN
+  IF v_probe IS DISTINCT FROM v_fixture THEN
+    RAISE EXCEPTION '#4572 fixture shape differs from what the Host wizard writes: wizard % vs fixture %', v_probe, v_fixture;
+  END IF;
+END
+$shape$;
+DELETE FROM t4572_mark WHERE k='probe';
+
 INSERT INTO t4572_mark VALUES('protected', pg_temp.t4572_protected()), ('identity', pg_temp.t4572_identity());
 
 -- ── T1 a wizard venue is renamed and rolled back ─────────────────────────────

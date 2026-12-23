@@ -29,7 +29,10 @@ const ORIGINAL_PATH =
 const FORWARD_PATH =
   "supabase/migrations/20270610002855_issue_2855_pending_venue_schema_pin.sql";
 const CURRENT_PIN_PATH =
-  "supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql";
+  "supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql";
+// [TEST-MOD-APPROVED #4572] follow-up: the current pin owner is 20290315214572,
+// which carries every 20290315204572 rewrite and accepts the Host wizard's
+// NULL place_pool_id on availability and reservation settings; same pin.
 // [TEST-MOD-APPROVED #4572] the current pin owner is the wizard-venue rename
 // owner (20290315204572). The dependency schema did not move (pin unchanged);
 // it rewrites the three #2099 function bodies (cover/theme allowed, the
@@ -481,7 +484,7 @@ Deno.test("#2855 workflow runs the forward owner and ordered D4 replay twice", (
   const originalName =
     "20270418002099_issue_2099_pending_venue_identity_correction.sql";
   const forwardName = "20270610002855_issue_2855_pending_venue_schema_pin.sql";
-  const currentPinName = "20290315204572_issue_4572_pending_venue_rename_wizard.sql";
+  const currentPinName = "20290315214572_issue_4572_rename_availability_pool_null.sql";
   assert.equal(count(d4, originalName), 2, "D4 must replay the original twice");
   assert.equal(
     count(d4, forwardName),

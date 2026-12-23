@@ -8730,7 +8730,8 @@
       "capability_key": "venues-reservations",
       "paths": [
         "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql",
-        "supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql"
+        "supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql",
+        "supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql"
       ]
     },
     {
