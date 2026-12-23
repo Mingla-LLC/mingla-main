@@ -97,9 +97,12 @@ SQL
 
 # One AUTHENTICATED correction lane. $1 = request suffix, $2 = new slug,
 # $3 = extra SQL executed INSIDE the same transaction after the RPC (so the
-# transaction's locks are still held), $4 = commit|rollback.
+# transaction's locks are still held), $4 = commit|rollback, $5 = new
+# category (#4572: default stay; 'same' keeps the current type).
 correction_lane() {
   local request_id="20990100-0000-4000-8$1-$RUN_TOKEN" new_slug="$2" inside="$3" finish="$4"
+  local new_category="'${5:-stay}'"
+  [ "${5:-stay}" = "same" ] && new_category="p#>>'{current,category}'"
   psql_soft <<SQL
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -111,7 +114,7 @@ BEGIN
   r := public.correct_pending_venue_identity(
     '$VENUE',(p->>'brand_id')::uuid,(p->>'place_pool_id')::uuid,
     (p#>>'{current,updated_at}')::timestamptz,p#>>'{current,name}',p#>>'{current,slug}',p#>>'{current,category}',
-    'Ramble Away Resort','$new_slug','stay','Race harness correction',
+    'Ramble Away Resort','$new_slug',$new_category,'Race harness correction',
     '$request_id',p->>'schema_fingerprint',p->>'state_fingerprint');
   RAISE NOTICE 'LANE_RESULT %', COALESCE(r->>'code','ok');
 END
@@ -273,12 +276,81 @@ grep -hqE "LANE_RESULT (STALE_VERSION|CORRECTION_BUSY)" /tmp/issue2099-race6-a.o
 ok "race 6: distinct-request writers over one CAS produce one winner and one audit row"
 
 # ---------------------------------------------------------------------------
-# Cleanup — product rows for all six lanes. Audit rows are NEVER deleted: the
+# RACE 7 (#4572 T5) — a wizard venue (features + one price range) renamed
+# while another session edits one of those setup rows. (a) the edit is still
+# open: the correction cannot take its SHARE lock and returns CORRECTION_BUSY;
+# (b) the edit committed after the preview: the state fingerprint moved and
+# the correction returns STALE_VERSION. Neither writes anything.
+# ---------------------------------------------------------------------------
+seed_fixture 7
+psql_raw <<SQL
+INSERT INTO public.venue_features(venue_id,brand_id,feature_key,enabled)
+VALUES('$VENUE','$BRAND','menu',true),('$VENUE','$BRAND','events_here',true);
+INSERT INTO public.place_discovery_price_ranges(place_pool_id,brand_id,venue_id,status,source_min_minor,source_currency_code,source_type)
+VALUES('$POOL','$BRAND','$VENUE','active',500000,'USD','business_authored');
+SQL
+before_identity="$(venue_identity)"
+before_audit="$(audit_count)"
+( psql_soft > /tmp/issue2099-race7-feature.out 2>&1 <<SQL
+BEGIN;
+UPDATE public.venue_features SET settings='{"race":7}'::jsonb WHERE venue_id='$VENUE' AND feature_key='menu';
+SELECT pg_sleep(4);
+COMMIT;
+SQL
+) &
+b_pid=$!
+sleep 1
+correction_lane '77a' 'racesevena' '' 'COMMIT' 'same' > /tmp/issue2099-race7a.out 2>&1
+wait "$b_pid"
+grep -q "LANE_RESULT CORRECTION_BUSY" /tmp/issue2099-race7a.out \
+  || fail "race 7a: expected CORRECTION_BUSY while a feature edit is open, got: $(cat /tmp/issue2099-race7a.out)"
+[ "$(venue_identity)" = "$before_identity" ] || fail "race 7a: the busy correction wrote product state"
+[ "$(audit_count)" = "$before_audit" ] || fail "race 7a: the busy correction wrote an audit row"
+preview_json="$(psql_raw <<SQL
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','$OWNER',true) \\g /dev/null
+SELECT public.preview_pending_venue_identity_correction('$VENUE')::text;
+COMMIT;
+SQL
+)"
+preview_json="$(printf '%s\n' "$preview_json" | grep '^{' | tail -n1)"
+[ "$(printf '%s' "$preview_json" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["eligible"], p["category_locked"])')" = "True True" ] \
+  || fail "race 7b: the wizard venue preview is not eligible and type-locked: $preview_json"
+psql_raw <<SQL
+UPDATE public.place_discovery_price_ranges SET source_max_minor=900000,version=version+1 WHERE place_pool_id='$POOL';
+SQL
+( psql_soft > /tmp/issue2099-race7b.out 2>&1 <<SQL
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','$OWNER',true);
+DO \$lane\$
+DECLARE p jsonb := '$preview_json'::jsonb; r jsonb;
+BEGIN
+  r := public.correct_pending_venue_identity(
+    '$VENUE',(p->>'brand_id')::uuid,(p->>'place_pool_id')::uuid,
+    (p#>>'{current,updated_at}')::timestamptz,p#>>'{current,name}',p#>>'{current,slug}',p#>>'{current,category}',
+    'Ramble Away Resort','racesevenb',p#>>'{current,category}','Race harness correction',
+    '20990100-0000-4000-877b-$RUN_TOKEN',p->>'schema_fingerprint',p->>'state_fingerprint');
+  RAISE NOTICE 'LANE_RESULT %', COALESCE(r->>'code','ok');
+END
+\$lane\$;
+COMMIT;
+SQL
+)
+grep -q "LANE_RESULT STALE_VERSION" /tmp/issue2099-race7b.out \
+  || fail "race 7b: expected STALE_VERSION after a price range edit, got: $(cat /tmp/issue2099-race7b.out)"
+[ "$(venue_identity)" = "$before_identity" ] || fail "race 7b: the stale correction wrote product state"
+[ "$(audit_count)" = "$before_audit" ] || fail "race 7b: the stale correction wrote an audit row"
+ok "race 7: a wizard venue's feature or price range edit wins over a rename (busy, then stale); nothing is written"
+
+# ---------------------------------------------------------------------------
+# Cleanup — product rows for all seven lanes. Audit rows are NEVER deleted: the
 # migration's immutability trigger refuses that for the table owner too, which
 # is the product being right and was the defect that stopped this harness at
 # race 2. The fixture database is disposable, so the rows simply stay.
 # ---------------------------------------------------------------------------
-for lane in 1 2 3 4 5 6; do
+for lane in 1 2 3 4 5 6 7; do
   v="20990020-0000-4000-80${lane}0-$RUN_TOKEN"
   b="20990003-0000-4000-80${lane}0-$RUN_TOKEN"
   pl="20990010-0000-4000-80${lane}0-$RUN_TOKEN"
@@ -287,6 +359,8 @@ DELETE FROM public.brand_hours WHERE venue_id='$v';
 DELETE FROM public.brand_place_pipeline_state WHERE venue_id='$v';
 DELETE FROM public.venue_availability_config WHERE venue_id='$v';
 DELETE FROM public.venue_reservation_settings WHERE venue_id='$v';
+DELETE FROM public.venue_features WHERE venue_id='$v';
+DELETE FROM public.place_discovery_price_ranges WHERE venue_id='$v';
 DELETE FROM public.venue_listings WHERE id='$v';
 DELETE FROM public.place_pool WHERE id='$pl';
 DELETE FROM public.brand_team_members WHERE brand_id='$b';
@@ -294,4 +368,4 @@ DELETE FROM public.brands WHERE id='$b';
 SQL
 done
 
-echo "#2099 §D5 — all six authenticated races passed."
+echo "#2099 §D5 — all seven authenticated races passed."
