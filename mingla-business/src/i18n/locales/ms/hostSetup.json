@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Guna kod bayaran sebaliknya. Ia berfungsi pada mana-mana telefon.",
     "ttpDeviceTitle": "{{name}} tiada pada telefon ini",
     "ttpDeviceBodyIos": "{{name}} memerlukan iPhone XS atau lebih baharu dengan iOS terkini.",
-    "ttpDeviceBodyAndroid": "{{name}} memerlukan telefon Android dengan NFC dihidupkan dan pilihan pembangun dimatikan."
+    "ttpDeviceBodyAndroid": "{{name}} memerlukan telefon Android dengan NFC dihidupkan dan pilihan pembangun dimatikan.",
+    "closedTitle": "Jualan di pintu ditutup",
+    "closedBody": "Acara ini telah dibatalkan, jadi ia tidak boleh menerima jualan di pintu.",
+    "closedCta": "Lihat jualan di pintu"
   },
   "ariSetup": {
     "items": {

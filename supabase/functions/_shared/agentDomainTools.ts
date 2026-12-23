@@ -8026,6 +8026,10 @@ const manageEventDoorSale = writeTool(
           "buyer_phone must be an E.164 mobile number",
         );
       }
+      // issue #3281 (bundle 5) — the RPC's door_event_unavailable raise is
+      // typed by callRpc from the #3355 D-9 table (ariRefusalCopy.ts): a
+      // definite DOMAIN_REFUSED "Nothing was recorded.", on this direct call
+      // and at confirm time (retypeAriRefusal), never the ambiguous RPC_FAILED.
       const sale = await callRpc<Record<string, unknown>>(
         client,
         "biz_door_sale_record",

@@ -89,6 +89,9 @@
     "ttpUnavailableBody": "Use a pay code instead. It works on any phone.",
     "ttpDeviceTitle": "{{name}} isn't available on this phone",
     "ttpDeviceBodyIos": "{{name}} needs iPhone XS or newer with the latest iOS.",
-    "ttpDeviceBodyAndroid": "{{name}} needs an Android phone with NFC turned on and developer options off."
+    "ttpDeviceBodyAndroid": "{{name}} needs an Android phone with NFC turned on and developer options off.",
+    "closedTitle": "Door sales are closed",
+    "closedBody": "This event is cancelled, so it can't take door sales.",
+    "closedCta": "See door sales"
   }
 }

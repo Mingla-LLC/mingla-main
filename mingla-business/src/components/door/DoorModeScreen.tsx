@@ -95,6 +95,7 @@ import { DoorModePayCodeSheet } from "./DoorModePayCodeSheet";
 import { DoorStatusPill } from "./DoorStatusPill";
 import { doorTierUnitPrice } from "./doorListPrice";
 import { DOOR_MODE_COPY, doorModeChipLabel } from "./doorModeCopy";
+import { isDoorSaleOpen } from "./doorSaleCandidates";
 import { readDoorMethodMemory, writeDoorMethodMemory } from "./doorModeMethodMemory";
 import {
   addOneTicket,
@@ -179,6 +180,10 @@ export const DoorModeScreen = ({
   const brand = routeEvent.brand;
   const network = useNetInfoSafe();
   const offline = network?.isConnected === false;
+  // issue #3281 (bundle 5) — an event that is cancelled, or whose every date
+  // is cancelled, takes no door sale: no Tap to Pay scope, no quote, no sale.
+  // Deep links, Ari, the ledger and "Sell another" all land here.
+  const closed = event !== null && !isDoorSaleOpen(event);
   const [isFocused, setIsFocused] = useState<boolean>(true);
   useFocusEffect(
     useCallback(() => {
@@ -192,14 +197,14 @@ export const DoorModeScreen = ({
   const merchantDisplayName = brand?.displayName ?? null;
   const session = useTapToPayTerminal();
   useEffect(() => {
-    if (!isFocused) return undefined;
+    if (!isFocused || closed) return undefined;
     setTapToPayScope({ brandId, eventId, merchantDisplayName });
     return undefined;
-  }, [brandId, eventId, merchantDisplayName, isFocused]);
+  }, [brandId, eventId, merchantDisplayName, isFocused, closed]);
   // Coming back from the Tap to Pay route, its layout clears the scope as it closes.
   useEffect(() => {
-    if (isFocused && session.scope === null) setTapToPayScope({ brandId, eventId, merchantDisplayName });
-  }, [isFocused, session.scope, brandId, eventId, merchantDisplayName]);
+    if (isFocused && !closed && session.scope === null) setTapToPayScope({ brandId, eventId, merchantDisplayName });
+  }, [isFocused, closed, session.scope, brandId, eventId, merchantDisplayName]);
   useEffect(() => () => setTapToPayScope(null), []);
 
   // ---- Data
@@ -306,6 +311,7 @@ export const DoorModeScreen = ({
     lines: cart,
     enabled:
       cardMethod &&
+      !closed &&
       eventCurrencyCode !== null &&
       !offline &&
       permission.data === true &&
@@ -322,6 +328,7 @@ export const DoorModeScreen = ({
     lines: cart,
     enabled:
       !cardMethod &&
+      !closed &&
       eventCurrencyCode !== null &&
       !offline &&
       permission.data === true &&
@@ -374,6 +381,11 @@ export const DoorModeScreen = ({
   const tap = useDoorModeTapSale({ eventId, handOff });
   const { state: tapState, charge: tapCharge, discard: tapDiscard, reset: tapReset, receiptFacts: tapReceiptFacts } = tap;
   tapDiscardRef.current = tapDiscard;
+  // issue #3281 (bundle 5) — closed while a tap is open: close the attempt
+  // (only the states that may be thrown away; a charged card is never dropped).
+  useEffect(() => {
+    if (closed) tapDiscard();
+  }, [closed, tapDiscard]);
   const busy = submitting || tap.busy || overlay === "code";
 
   const finishSale = useCallback(
@@ -540,7 +552,9 @@ export const DoorModeScreen = ({
                 ? DOOR_MODE_COPY.wrongDate
                 : code === "door_access_denied" || code === "42501"
                   ? DOOR_PAYMENTS_NOT_ALLOWED
-                  : DOOR_MODE_COPY.saleFailed,
+                  : code === "door_event_unavailable"
+                    ? DOOR_MODE_COPY.closedBody
+                    : DOOR_MODE_COPY.saleFailed,
         });
       } finally {
         setSubmitting(false);
@@ -589,7 +603,7 @@ export const DoorModeScreen = ({
   }, [createPayCode, eventId, eventDateId, cart, ticketCount]);
 
   const handleCharge = useCallback((): void => {
-    if (method === null || busy || paid !== null) return;
+    if (method === null || busy || paid !== null || closed) return;
     if (offline && isDoorCardMethod(method)) {
       setBanner({ tone: "warn", text: DOOR_MODE_COPY.offline });
       return;
@@ -647,6 +661,7 @@ export const DoorModeScreen = ({
     method,
     busy,
     paid,
+    closed,
     offline,
     cart,
     dateNeeded,
@@ -818,7 +833,7 @@ export const DoorModeScreen = ({
         icon="moreH"
         size={44}
         onPress={() => setOverlay("menu")}
-        disabled={busy}
+        disabled={busy || closed}
         accessibilityLabel={DOOR_MODE_COPY.menuLabel}
         testID="door-mode-menu"
       />
@@ -841,6 +856,22 @@ export const DoorModeScreen = ({
 
   const permissionDenied = permission.data === false;
   const unknownOrSaveFailed = tap.state.kind === "unknown_result" || tap.state.kind === "save_failed";
+
+  // issue #3281 (bundle 5) — closed, shown only while Tap to Pay is idle,
+  // no pay code is open and nothing is being confirmed, so a charged card's
+  // recovery (unknown result, still saving), a code the buyer can still pay
+  // (its sheet polls, settles and cancels it) and the Paid confirmation are
+  // never hidden.
+  if (closed && tap.state.kind === "idle" && overlay !== "code" && paid === null) {
+    return (
+      <View style={[styles.host, { paddingTop: insets.top }]} testID="door-mode-screen">
+        {header}
+        <CenteredState fill title={DOOR_MODE_COPY.closedTitle} body={DOOR_MODE_COPY.closedBody} testID="door-mode-closed">
+          <Button label={DOOR_MODE_COPY.closedCta} onPress={openAllSales} variant="secondary" size="md" testID="door-mode-closed-sales" />
+        </CenteredState>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.host, { paddingTop: insets.top }]} testID="door-mode-screen">

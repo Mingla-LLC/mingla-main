@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Verwende stattdessen einen Zahlcode. Er funktioniert auf jedem Handy.",
     "ttpDeviceTitle": "{{name}} ist auf diesem Handy nicht verfügbar",
     "ttpDeviceBodyIos": "{{name}} braucht ein iPhone XS oder neuer mit dem neuesten iOS.",
-    "ttpDeviceBodyAndroid": "{{name}} braucht ein Android-Handy mit eingeschaltetem NFC und ausgeschalteten Entwickleroptionen."
+    "ttpDeviceBodyAndroid": "{{name}} braucht ein Android-Handy mit eingeschaltetem NFC und ausgeschalteten Entwickleroptionen.",
+    "closedTitle": "Verkauf am Einlass ist geschlossen",
+    "closedBody": "Dieses Event wurde abgesagt, daher sind keine Verkäufe am Einlass möglich.",
+    "closedCta": "Verkäufe am Einlass ansehen"
   },
   "ariSetup": {
     "items": {

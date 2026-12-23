@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Bunun yerine ödeme kodu kullan. Her telefonda çalışır.",
     "ttpDeviceTitle": "{{name}} bu telefonda kullanılamıyor",
     "ttpDeviceBodyIos": "{{name}} için en güncel iOS yüklü iPhone XS veya daha yenisi gerekir.",
-    "ttpDeviceBodyAndroid": "{{name}} için NFC'si açık ve geliştirici seçenekleri kapalı bir Android telefon gerekir."
+    "ttpDeviceBodyAndroid": "{{name}} için NFC'si açık ve geliştirici seçenekleri kapalı bir Android telefon gerekir.",
+    "closedTitle": "Kapı satışları kapalı",
+    "closedBody": "Bu etkinlik iptal edildi, bu yüzden kapıda satış yapılamaz.",
+    "closedCta": "Kapı satışlarını gör"
   },
   "ariSetup": {
     "items": {

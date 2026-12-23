@@ -4,7 +4,7 @@
  * not pull Door mode's state into the eager web __common chunk.
  */
 import type { LiveEvent } from "../../store/liveEventStore";
-import { deriveEventPhase, deriveLiveStatus } from "../../utils/eventLifecycle";
+import { deriveEventPhase, deriveLiveStatus, liveEventPhaseOccurrences } from "../../utils/eventLifecycle";
 import { computeMasterStartAtUtc } from "../../utils/eventDateMath";
 
 export interface DoorSaleCandidate {
@@ -18,6 +18,22 @@ const sameLocalDay = (a: Date, b: Date): boolean =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /**
+ * issue #3281 (bundle 5) — can this event take a door sale at all? No when
+ * the operator cancelled it, or it has dates and every one is cancelled. Read
+ * from the dates themselves, not the clock: an all-cancelled event stays
+ * closed after its last cancelled night would have ended (the phase then
+ * says "past", not "cancelled"). An ended event with live dates stays open
+ * here (a late sale for an event that just ended); the server refuses an
+ * ended or cancelled status itself. Per-event door entry (Door mode, the Tap
+ * to Pay sale route, the door ledger) reads this.
+ */
+export const isDoorSaleOpen = (event: LiveEvent): boolean => {
+  if (event.status === "cancelled") return false;
+  const dates = liveEventPhaseOccurrences(event);
+  return !(dates.length > 0 && dates.every((date) => date.cancelled === true));
+};
+
+/**
  * The events a door sale can be for right now: live, or with a live date
  * starting today, and not cancelled, ended or past. Soonest first. Two or more ask "Which event?".
  */
@@ -25,6 +41,7 @@ export const doorSaleCandidates = (events: readonly LiveEvent[], nowMs: number):
   const now = new Date(nowMs);
   return events
     .flatMap((event): DoorSaleCandidate[] => {
+      if (!isDoorSaleOpen(event)) return [];
       const status = deriveLiveStatus(event, nowMs);
       if (status === "past" || status === "cancelled") return [];
       // issue #3281 — "today" is the running or next LIVE date, never a

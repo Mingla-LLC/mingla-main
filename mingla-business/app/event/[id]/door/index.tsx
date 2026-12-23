@@ -56,6 +56,7 @@ import {
 import { isCardDoorPaymentMethod } from "../../../../src/types/doorSales";
 import { Button } from "../../../../src/components/ui/Button";
 import { doorSaleHref } from "../../../../src/utils/doorSaleHref";
+import { isDoorSaleOpen } from "../../../../src/components/door/doorSaleCandidates";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { Icon } from "../../../../src/components/ui/Icon";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
@@ -153,6 +154,9 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
   );
   const event = routeEvent.event;
   const brand = routeEvent.brand;
+  // issue #3281 (bundle 5) — a cancelled event (or every date cancelled)
+  // takes no door sale: no "Sell at door"; the ledger stays readable.
+  const doorSaleOpen = event === null || isDoorSaleOpen(event);
 
   // Cycle 13 — permission gate for the "View full reconciliation" polish CTA
   // (D-CYCLE13-RECON-FOR-4). Same VIEW_RECONCILIATION rank used by the
@@ -579,12 +583,20 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
             <EmptyState
               illustration="ticket"
               title="No door sales yet"
-              description="Tap Sell at door to take your first one."
-              cta={{
-                label: "Sell at door",
-                onPress: handleNewSale,
-                variant: "primary",
-              }}
+              description={
+                doorSaleOpen
+                  ? "Tap Sell at door to take your first one."
+                  : "This event is cancelled, so it can't take door sales."
+              }
+              cta={
+                doorSaleOpen
+                  ? {
+                      label: "Sell at door",
+                      onPress: handleNewSale,
+                      variant: "primary",
+                    }
+                  : undefined
+              }
             />
           </View>
         ) : (
@@ -600,21 +612,23 @@ export default function EventDoorSalesListRoute(): React.ReactElement {
         )}
       </ScrollView>
 
-      {/* issue #4271 — the primary way to start a sale. */}
-      <View
-        style={[styles.sellBar, { paddingBottom: insets.bottom + space[2] }]}
-        pointerEvents="box-none"
-      >
-        <Button
-          label="Sell at door"
-          onPress={handleNewSale}
-          variant="primary"
-          size="lg"
-          fullWidth
-          accessibilityLabel="Sell at door"
-          testID="door-sell-at-door"
-        />
-      </View>
+      {/* issue #4271 — the primary way to start a sale. issue #3281 (bundle 5): not on a cancelled event. */}
+      {doorSaleOpen ? (
+        <View
+          style={[styles.sellBar, { paddingBottom: insets.bottom + space[2] }]}
+          pointerEvents="box-none"
+        >
+          <Button
+            label="Sell at door"
+            onPress={handleNewSale}
+            variant="primary"
+            size="lg"
+            fullWidth
+            accessibilityLabel="Sell at door"
+            testID="door-sell-at-door"
+          />
+        </View>
+      ) : null}
 
       {/* Toast */}
       <View style={styles.toastWrap} pointerEvents="box-none">

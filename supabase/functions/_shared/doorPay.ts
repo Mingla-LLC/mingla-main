@@ -36,6 +36,9 @@ export type DoorPayErrorCode =
   | "stripe_account_not_ready"
   | "door_tax_added_at_checkout"
   | "invalid_lines"
+  // issue #3281 (bundle 5) — the event is cancelled, ended, or every date is
+  // cancelled: its own code so staff see why, not "pick a ticket".
+  | "door_event_unavailable"
   | "not_found"
   | "door_code_unavailable"
   | "tap_not_available"
@@ -230,9 +233,11 @@ export function doorErrorFromDb(message: string | null | undefined): {
   if (m.includes("ticket_not_valid_on_chosen_days")) {
     return { error: "ticket_not_valid_on_chosen_days", status: 400 };
   }
+  if (m.includes("door_event_unavailable")) {
+    return { error: "door_event_unavailable", status: 400 };
+  }
   if (
-    m.includes("invalid_lines") || m.includes("door_event_unavailable") ||
-    m.includes("door_event_date_invalid")
+    m.includes("invalid_lines") || m.includes("door_event_date_invalid")
   ) {
     return { error: "invalid_lines", status: 400 };
   }

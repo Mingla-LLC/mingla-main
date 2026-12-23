@@ -414,7 +414,10 @@
     "ttpDeviceBodyAndroid": "{{name}} wymaga telefonu z Androidem z włączonym NFC i wyłączonymi opcjami programisty.",
     "ticketCount_few": "{{count}} bilety",
     "paidLine_few": "{{count}} bilety odprawione · {{how}}",
-    "cashReceiptLine_few": "Zapłacono {{total}} gotówką za {{count}} bilety."
+    "cashReceiptLine_few": "Zapłacono {{total}} gotówką za {{count}} bilety.",
+    "closedTitle": "Sprzedaż przy wejściu jest zamknięta",
+    "closedBody": "To wydarzenie zostało odwołane, więc nie można prowadzić sprzedaży przy wejściu.",
+    "closedCta": "Zobacz sprzedaż przy wejściu"
   },
   "ariSetup": {
     "items": {

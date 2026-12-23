@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Hãy dùng mã thanh toán. Mã này dùng được trên mọi điện thoại.",
     "ttpDeviceTitle": "{{name}} không dùng được trên điện thoại này",
     "ttpDeviceBodyIos": "{{name}} cần iPhone XS trở lên với iOS mới nhất.",
-    "ttpDeviceBodyAndroid": "{{name}} cần điện thoại Android bật NFC và tắt tùy chọn nhà phát triển."
+    "ttpDeviceBodyAndroid": "{{name}} cần điện thoại Android bật NFC và tắt tùy chọn nhà phát triển.",
+    "closedTitle": "Đã đóng bán tại cửa",
+    "closedBody": "Sự kiện này đã bị hủy nên không thể bán tại cửa.",
+    "closedCta": "Xem giao dịch tại cửa"
   },
   "ariSetup": {
     "items": {

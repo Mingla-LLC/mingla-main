@@ -165,6 +165,7 @@
         "mingla-business/src/components/refunds/SourceRefundAttentionForm.tsx",
         "mingla-business/src/components/refunds/SourceRefundStatusChip.tsx",
         "mingla-business/src/utils/orderRefundActions.ts",
+        "mingla-business/src/utils/orderRefundRail.ts",
         "mingla-business/src/utils/planOrderScreen.ts",
         "supabase/functions/_shared/paystackRefundRouter.ts",
         "supabase/functions/_shared/email/buyerLifecycleAdapters.ts",
@@ -3692,6 +3693,7 @@
         "supabase/functions/ticket-checkout-create/doorPayCheckout.ts",
         "supabase/migrations/20280404004271_issue_4271_door_pay.sql",
         "supabase/migrations/20280429004271_issue_4271_tap_buyer_name.sql",
+        "supabase/migrations/20290316003281_issue_3281_door_open_dates.sql",
         "mingla-business/assets/tap-to-pay/awareness-hero.jpg",
         "mingla-business/assets/tap-to-pay/awareness-hero@2x.jpg",
         "mingla-business/assets/tap-to-pay/awareness-hero@3x.jpg",
@@ -8744,6 +8746,19 @@
       "capability_key": "marketing-campaigns",
       "paths": [
         "mingla-marketing/lib/linkHost.ts"
+      ]
+    },
+    {
+      "capability_key": "events-edit-live",
+      "paths": [
+        "mingla-business/src/components/event/refundAllBlockCopy.ts",
+        "mingla-business/src/services/refundAllPlan.ts"
+      ]
+    },
+    {
+      "capability_key": "events-orders-refunds",
+      "paths": [
+        "mingla-business/src/services/refundAllPlan.ts"
       ]
     }
   ]

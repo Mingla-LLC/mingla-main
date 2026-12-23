@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Lo kóòdù ìsanwó dípò. Ó ń ṣiṣẹ́ lórí fóònù èyíkéyìí.",
     "ttpDeviceTitle": "{{name}} kò sí lórí fóònù yìí",
     "ttpDeviceBodyIos": "{{name}} nílò iPhone XS tàbí èyí tí ó tuntun jù pẹ̀lú iOS tuntun.",
-    "ttpDeviceBodyAndroid": "{{name}} nílò fóònù Android tí NFC rẹ̀ wà ní títàn, tí àwọn àṣàyàn olùgbéejáde sì wà ní pípa."
+    "ttpDeviceBodyAndroid": "{{name}} nílò fóònù Android tí NFC rẹ̀ wà ní títàn, tí àwọn àṣàyàn olùgbéejáde sì wà ní pípa.",
+    "closedTitle": "Títà ní ẹnu-ọ̀nà ti parí",
+    "closedBody": "Wọ́n ti fagilé ìṣẹ̀lẹ̀ yìí, nítorí náà kò lè ṣe títà ní ẹnu-ọ̀nà.",
+    "closedCta": "Wo títà ní ẹnu-ọ̀nà"
   },
   "ariSetup": {
     "items": {
