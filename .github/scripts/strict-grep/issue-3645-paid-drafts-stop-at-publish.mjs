@@ -70,6 +70,8 @@ const F = {
   hubEvents: `${B}app/(tabs)/hub/events.tsx`,
   statusPill: `${B}src/components/event/EventDetailHeroStatusPill.tsx`,
   eventHooks: `${B}src/hooks/useBusinessEvents.ts`,
+  rsvpLifecycle: `${B}src/components/rsvp/RsvpLifecycleDialogs.tsx`,
+  eventDates: `${B}app/event/[id]/dates.tsx`,
 };
 
 // #3645 (bank setup and truthful copy): the sold-tickets dialog and toast used
@@ -608,6 +610,32 @@ const RULES = [
   has("Ek-date-keeper-used", F.eventHooks,
     "const event = keepEventDatesAcrossLifecycleWrite(published.event, previous);",
     "the cache write goes through the date keeper"),
+  // E-l. #4931 — a cancel dialog says guests are told only from the server's
+  //      own answer for that event (behaviour: issue_4931_cancel_tells_guests…,
+  //      issue_4931_cancel_date_tells_guests…).
+  ...[
+    ["event", F.eventManage],
+    ["hub", F.hubEvents],
+    ["trip", F.tripManage],
+    ["experience", F.experienceManage],
+    ["rsvp", F.rsvpLifecycle],
+  ].flatMap(([name, file]) => [
+    ordered(`El-${name}-asks-the-server`, file, [
+      "const guestsToldOfCancel = useEventBuyerNoticeStatus(",
+      ")?.cancelLive === true;",
+    ], "guests are told only when the server says so"),
+    has(`El-${name}-dialog-uses-the-answer`, file,
+      name === "rsvp"
+        ? "cancelRsvpDescription(paidChipIns, guestsToldOfCancel)"
+        : "guestsTold: guestsToldOfCancel,",
+      "the dialog is given the server's answer"),
+  ]),
+  has("El-date-asks-the-server", F.eventDates,
+    "(status) => status.cancelLive === true,",
+    "cancelling one date asks the server too"),
+  has("El-date-dialog-uses-the-answer", F.eventDates,
+    "})(), cancelPreview.guestsTold)}",
+    "the one-date dialog is given the server's answer"),
 ];
 
 // ---------------------------------------------------------------------------

@@ -4,11 +4,12 @@
  *
  * MINGLA-INVARIANT: I-4931-CANCEL-PROMISE-IS-THE-SERVERS | issue #4931 | No cancel dialog says guests are told unless `business_event_buyer_notice_status` answered `cancelLive: true` for that event; off, unknown, failed and not deployed yet all say nothing.
  *
+ * That every dialog asks the server is held by group E-l of
+ * `.github/scripts/strict-grep/issue-3645-paid-drafts-stop-at-publish.mjs`.
+ *
  * FAILS-ON-REVERT: `withGuestsTold` and `cancelLive` do not exist before #4931.
  */
 import { describe, expect, test } from "@jest/globals";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { parseBuyerNoticeStatus } from "../buyerNoticeCopy";
 import {
@@ -72,20 +73,5 @@ describe("#4931 the words", () => {
     expect(cancelDialogDescription({ ...sold, nothingSold: true, guestsTold: true })).toBe(
       CANCEL_EVENT_NOTHING_SOLD_DESCRIPTION,
     );
-  });
-});
-
-describe("#4931 every cancel dialog asks the server", () => {
-  const read = (path: string): string => readFileSync(join(__dirname, "../../..", path), "utf8");
-  test.each([
-    "app/event/[id]/index.tsx",
-    "app/(tabs)/hub/events.tsx",
-    "app/experience/[id]/index.tsx",
-    "app/trip/[id]/index.tsx",
-    "src/components/rsvp/RsvpLifecycleDialogs.tsx",
-  ])("%s", (path) => {
-    const source = read(path);
-    expect(source).toMatch(/const guestsToldOfCancel = useEventBuyerNoticeStatus\([^;]*\)\?\.cancelLive === true;/);
-    expect(source).toMatch(/guestsTold: guestsToldOfCancel|cancelRsvpDescription\(paidChipIns, guestsToldOfCancel\)/);
   });
 });
