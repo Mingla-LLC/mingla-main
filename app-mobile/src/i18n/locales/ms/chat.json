@@ -46,16 +46,16 @@
   "shareVideo": "Kongsi video",
   "documentAttach": "Dokumen",
   "shareFile": "Kongsi fail",
-  "addToBoard": "Tambah ke Papan",
+  "addToBoard": "Tambah ke kumpulan",
   "boardParticipants": "{{count}} peserta",
-  "selectBoardsSubtitle": "Pilih papan kolaborasi untuk menambah {{name}}:",
+  "selectBoardsSubtitle": "Pilih kumpulan untuk menambah {{name}}:",
   "cancel": "Batal",
-  "addToBoardConfirm": "Tambah ke Papan",
-  "noBoardsAvailable": "Tiada Papan",
-  "noBoardsMessage": "Cipta papan kolaborasi dahulu untuk menambah rakan",
-  "addedToBoard": "Ditambah ke Papan!",
-  "addedToBoardMessage": "{{name}} telah ditambah ke {{count}} papan kolaborasi",
-  "addedToBoardMessagePlural": "{{name}} telah ditambah ke {{count}} papan kolaborasi",
+  "addToBoardConfirm": "Tambah ke kumpulan",
+  "noBoardsAvailable": "Belum ada kumpulan",
+  "noBoardsMessage": "Cipta sembang kumpulan dahulu untuk menambah rakan",
+  "addedToBoard": "Ditambah ke kumpulan!",
+  "addedToBoardMessage": "{{name}} telah ditambah ke {{count}} kumpulan",
+  "addedToBoardMessagePlural": "{{name}} telah ditambah ke {{count}} kumpulan",
   "friendRemoved": "Rakan Dibuang",
   "friendRemovedMessage": "{{name}} telah dibuang dari senarai rakan",
   "userBlocked": "Pengguna Disekat",
@@ -426,5 +426,32 @@
   "brandChatBannerError": "Tidak dapat memuatkan acara anda. Ketik untuk cuba lagi.",
   "brandChatMoreBookingsA11y_other": "{{count}} lagi tempahan. Buka pembelian anda",
   "tombstoneHostRemoved": "Mesej dibuang oleh {{name}}",
-  "tombstoneHostRemovedGeneric": "Mesej dibuang oleh tuan rumah"
+  "tombstoneHostRemovedGeneric": "Mesej dibuang oleh tuan rumah",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "Kami tidak dapat menghantar SMS ke {{phone}}. Kongsi pautan jemputan dengan mereka sebagai gantinya.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "Saya tambah awak ke \"{{name}}\" di Mingla. Sertai di sini: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tandakan kad",
+    "untitled": "Tanpa tajuk",
+    "experience": "Pengalaman",
+    "noCardsSaved": "Belum ada kad disimpan"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Sebut seseorang"
+  },
+  "participantAvatars": {
+    "noParticipants": "Tiada peserta",
+    "participant_one": "{{count}} peserta",
+    "participant_other": "{{count}} peserta"
+  }
 }

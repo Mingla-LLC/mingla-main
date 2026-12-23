@@ -46,16 +46,16 @@
   "shareVideo": "Kekọrịta vidiyo",
   "documentAttach": "Akwụkwọ",
   "shareFile": "Kekọrịta faịlụ",
-  "addToBoard": "Tinye na Bọọdụ",
+  "addToBoard": "Tinye na otu",
   "boardParticipants": "{{count}} ndị sonyere",
-  "selectBoardsSubtitle": "Họrọ bọọdụ njikọ iji tinye {{name}}:",
+  "selectBoardsSubtitle": "Họrọ otu ị ga-etinye {{name}}:",
   "cancel": "Kagbuo",
-  "addToBoardConfirm": "Tinye na Bọọdụ",
-  "noBoardsAvailable": "Enweghị Bọọdụ",
-  "noBoardsMessage": "Mepụta bọọdụ njikọ na mbụ iji tinye enyi",
-  "addedToBoard": "Etinyere na Bọọdụ!",
-  "addedToBoardMessage": "Etinyere {{name}} na bọọdụ njikọ {{count}}",
-  "addedToBoardMessagePlural": "Etinyere {{name}} na bọọdụ njikọ {{count}}",
+  "addToBoardConfirm": "Tinye na otu",
+  "noBoardsAvailable": "Enwebeghị otu",
+  "noBoardsMessage": "Buru ụzọ mepụta nkata otu iji tinye ndị enyi",
+  "addedToBoard": "Etinyela na otu!",
+  "addedToBoardMessage": "Etinyela {{name}} n'otu {{count}}",
+  "addedToBoardMessagePlural": "Etinyela {{name}} n'otu {{count}}",
   "friendRemoved": "Ewepụrụ Enyi",
   "friendRemovedMessage": "Ewepụrụ {{name}} na ndepụta ndị enyi gị",
   "userBlocked": "Egbochiri Onye Ọrụ",
@@ -426,5 +426,32 @@
   "brandChatBannerError": "Enweghị ike ibudata mmemme gị. Pịa ka ịnwaa ọzọ.",
   "brandChatMoreBookingsA11y_other": "Ndebanye {{count}} ọzọ. Mepee ihe ị zụrụ",
   "tombstoneHostRemoved": "{{name}} wepụrụ ozi a",
-  "tombstoneHostRemovedGeneric": "Onye nnabata wepụrụ ozi a"
+  "tombstoneHostRemovedGeneric": "Onye nnabata wepụrụ ozi a",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "We couldn't text {{phone}}. Share the invite link with them instead.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "I've added you to \"{{name}}\" on Mingla. Join here: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "Tụkwasị kaadị",
+    "untitled": "Enweghị Aha",
+    "experience": "Ahụmahụ",
+    "noCardsSaved": "Echekwabeghị kaadị ọ bụla"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "Kpọọ aha mmadụ"
+  },
+  "participantAvatars": {
+    "noParticipants": "Enweghị ndị otu",
+    "participant_one": "Onye otu {{count}}",
+    "participant_other": "Ndị otu {{count}}"
+  }
 }

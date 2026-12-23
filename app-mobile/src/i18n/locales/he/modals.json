@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "הוסף ללוח",
-    "subtitle": "הוסף את {{friendName}} ללוחות שיתוף קיימים",
-    "no_boards_title": "אין לוחות זמינים",
-    "no_boards_text": "{{friendName}} כבר בכל הלוחות הפעילים שלך, או שאין לך לוחות עדיין.",
-    "select_boards": "בחר לוחות שיתוף להוספת {{friendName}}:",
+    "title": "הוספה לקבוצה",
+    "subtitle": "הוסיפו את {{friendName}} לאחת הקבוצות שלכם",
+    "no_boards_title": "אין קבוצות להוספה",
+    "no_boards_text": "{{friendName}} כבר נמצא/ת בכל הקבוצות שלכם, או שעדיין אין לכם קבוצות.",
+    "select_boards": "בחרו קבוצות להוספת {{friendName}}:",
     "all": "הכל",
     "members_count": "{{count}} חברים",
     "cards_count": "{{count}} כרטיסים",
     "current_members": "חברים נוכחיים",
     "cancel": "ביטול",
     "adding": "מוסיף...",
-    "select_boards_button": "בחר לוחות",
-    "add_to_board_button": "הוסף ללוח",
-    "add_to_boards_button": "הוסף ל-{{count}} לוחות"
+    "select_boards_button": "בחירת קבוצות",
+    "add_to_board_button": "הוספה לקבוצה",
+    "add_to_boards_button": "הוספה ל-{{count}} קבוצות"
   },
   "collaboration": {
     "solo": "עצמאי",

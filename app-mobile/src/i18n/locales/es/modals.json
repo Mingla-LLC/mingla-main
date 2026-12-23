@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "Añadir al tablero",
-    "subtitle": "Añadir a {{friendName}} a tableros de colaboración existentes",
-    "no_boards_title": "No hay tableros disponibles",
-    "no_boards_text": "{{friendName}} ya está en todos tus tableros de colaboración activos, o aún no tienes ninguno.",
-    "select_boards": "Selecciona tableros de colaboración para añadir a {{friendName}}:",
+    "title": "Añadir a un grupo",
+    "subtitle": "Añade a {{friendName}} a uno de tus grupos",
+    "no_boards_title": "No hay grupos a los que añadir",
+    "no_boards_text": "{{friendName}} ya está en todos tus grupos, o aún no tienes grupos.",
+    "select_boards": "Elige grupos a los que añadir a {{friendName}}:",
     "all": "Todos",
     "members_count": "{{count}} miembros",
     "cards_count": "{{count}} tarjetas",
     "current_members": "Miembros actuales",
     "cancel": "Cancelar",
     "adding": "Añadiendo...",
-    "select_boards_button": "Seleccionar tableros",
-    "add_to_board_button": "Añadir al tablero",
-    "add_to_boards_button": "Añadir a {{count}} tableros"
+    "select_boards_button": "Elegir grupos",
+    "add_to_board_button": "Añadir al grupo",
+    "add_to_boards_button": "Añadir a {{count}} grupos"
   },
   "collaboration": {
     "solo": "Individual",

@@ -41,7 +41,7 @@ export const CardTagPopover: React.FC<CardTagPopoverProps> = ({
   visible,
   keyboardHeight,
 }) => {
-  const { t } = useTranslation(['board', 'common']);
+  const { t } = useTranslation(['chat', 'common']);
   if (!visible || cards.length === 0) {
     return null;
   }
@@ -52,12 +52,12 @@ export const CardTagPopover: React.FC<CardTagPopoverProps> = ({
 
   const getCardTitle = (card: SavedCard): string => {
     const data = card.card_data || card.experience_data || {};
-    return data.title || data.name || t('board:cardTagPopover.untitled');
+    return data.title || data.name || t('chat:cardTagPopover.untitled');
   };
 
   const getCardCategory = (card: SavedCard): string => {
     const data = card.card_data || card.experience_data || {};
-    return data.category || t('board:cardTagPopover.experience');
+    return data.category || t('chat:cardTagPopover.experience');
   };
 
   const getCardImage = (card: SavedCard): string | undefined => {
@@ -71,7 +71,7 @@ export const CardTagPopover: React.FC<CardTagPopoverProps> = ({
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <Icon name="pricetag" size={16} color="#eb7825" />
-            <Text style={styles.headerText}>{t('board:cardTagPopover.tagACard')}</Text>
+            <Text style={styles.headerText}>{t('chat:cardTagPopover.tagACard')}</Text>
           </View>
           <TouchableOpacity onPress={onClose} style={styles.closeButton}>
             <Icon name="close" size={20} color="#666" />
@@ -120,7 +120,7 @@ export const CardTagPopover: React.FC<CardTagPopoverProps> = ({
         />
         {cards.length === 0 && (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyText}>{t('board:cardTagPopover.noCardsSaved')}</Text>
+            <Text style={styles.emptyText}>{t('chat:cardTagPopover.noCardsSaved')}</Text>
           </View>
         )}
       </View>

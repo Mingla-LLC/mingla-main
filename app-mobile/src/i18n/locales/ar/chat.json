@@ -46,16 +46,16 @@
   "shareVideo": "مشاركة فيديو",
   "documentAttach": "مستند",
   "shareFile": "مشاركة ملف",
-  "addToBoard": "إضافة للوحة",
+  "addToBoard": "إضافة إلى المجموعة",
   "boardParticipants": "{{count}} مشاركين",
-  "selectBoardsSubtitle": "اختر لوحات التعاون لإضافة {{name}} إليها:",
+  "selectBoardsSubtitle": "اختر المجموعات لإضافة {{name}} إليها:",
   "cancel": "إلغاء",
-  "addToBoardConfirm": "إضافة للوحة",
-  "noBoardsAvailable": "لا توجد لوحات متاحة",
-  "noBoardsMessage": "أنشئ لوحة تعاون أولاً لإضافة الأصدقاء",
-  "addedToBoard": "تمت الإضافة للوحة!",
-  "addedToBoardMessage": "تمت إضافة {{name}} إلى {{count}} لوحة تعاون",
-  "addedToBoardMessagePlural": "تمت إضافة {{name}} إلى {{count}} لوحات تعاون",
+  "addToBoardConfirm": "إضافة إلى المجموعة",
+  "noBoardsAvailable": "لا توجد مجموعات بعد",
+  "noBoardsMessage": "أنشئ محادثة جماعية أولاً لإضافة الأصدقاء",
+  "addedToBoard": "تمت الإضافة إلى المجموعة!",
+  "addedToBoardMessage": "تمت إضافة {{name}} إلى {{count}} مجموعة",
+  "addedToBoardMessagePlural": "تمت إضافة {{name}} إلى {{count}} مجموعات",
   "friendRemoved": "تمت إزالة الصديق",
   "friendRemovedMessage": "تمت إزالة {{name}} من قائمة أصدقائك",
   "userBlocked": "تم حظر المستخدم",
@@ -505,5 +505,32 @@
   "brandChatMoreBookingsA11y_two": "{{count}} حجوزات أخرى. افتح مشترياتك",
   "brandChatMoreBookingsA11y_zero": "{{count}} حجوزات أخرى. افتح مشترياتك",
   "tombstoneHostRemoved": "أُزيلت الرسالة بواسطة {{name}}",
-  "tombstoneHostRemovedGeneric": "أُزيلت الرسالة بواسطة المضيف"
+  "tombstoneHostRemovedGeneric": "أُزيلت الرسالة بواسطة المضيف",
+  "groupInvite": {
+    "checkingNumber": "Checking number...",
+    "invite": "Invite",
+    "inviteNotTextedBody": "تعذّر إرسال رسالة نصية إلى {{phone}}. شارك رابط الدعوة معه بدلاً من ذلك.",
+    "inviteSent": "Invite sent",
+    "inviteUser": "Invite {{name}}",
+    "invited": "Invited",
+    "invitedTextSent": "Text message sent to {{phone}}. They'll get a link to join.",
+    "invitedUser": "Invited {{name}}",
+    "sendInviteByPhone": "Send invite by phone",
+    "sendSmsInvite": "Send SMS invite",
+    "sessionShareMessage": "أضفتك إلى \"{{name}}\" على Mingla. انضم من هنا: {{link}}"
+  },
+  "cardTagPopover": {
+    "tagACard": "وسم بطاقة",
+    "untitled": "بدون عنوان",
+    "experience": "تجربة",
+    "noCardsSaved": "لا توجد بطاقات محفوظة بعد"
+  },
+  "mentionPopover": {
+    "mentionSomeone": "الإشارة إلى شخص"
+  },
+  "participantAvatars": {
+    "noParticipants": "لا يوجد مشاركون",
+    "participant_one": "{{count}} مشارك",
+    "participant_other": "{{count}} مشاركين"
+  }
 }

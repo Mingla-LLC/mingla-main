@@ -8,6 +8,16 @@ import type { GifRef } from '../../../packages/offering-rendering/gif/gifRef.ts'
 import type { PlanQuoteSnapshot } from '../types/chatPlans';
 import { conversationChannelKey, conversationRealtimeFilter } from '../utils/conversationSubscription';
 import type { ChatLiveChange } from '../utils/chatLiveModel';
+import { CHAT_LIVE_FLAG, chatLiveFor, notePostgresChatMessage, startChatLive, stopChatLive } from '../utils/chatLive';
+import {
+  openPrivateChatChannel,
+  prepareRealtimeAuth,
+  readRealtimeFlag,
+  setRealtimeAuthToken,
+  subscribeRealtimeTokenRefresh,
+  userTopicHub,
+  watchPrivateRealtimeSignOut,
+} from './privateRealtime';
 import { idsStillUnread, MARK_READ_CHUNK } from '../utils/threadModel';
 import { markConversationLeft, markConversationRejoined } from '../utils/presenceMembership';
 import { announceBrandGuestLeft } from '../utils/brandGuestLeave';
@@ -388,6 +398,15 @@ export interface CardTagEntry {
   cardPayload: LegacyCardPayload;
 }
 
+// #4943 B13: the chat live manager's side-by-side counts go to PostHog. postHogService is loaded on
+// the first report, not at import: it pulls in the persisted app store, whose hydration write would
+// otherwise start a storage timer in every place that merely loads this service.
+function reportChatLive(event: string, props: Record<string, string | number>): void {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { postHogService } = require('./postHogService') as typeof import('./postHogService');
+  postHogService.capture(event, props);
+}
+
 const COLLAB_TOKEN_USER_ID = '[a-zA-Z0-9_-]+';
 // ORCH-1058B: system-ness is now PRIMARILY intrinsic — a collab dead-end banner
 // is posted by rpc_post_collab_dead_end_banner as a row with sender_id=NULL AND
@@ -665,6 +684,8 @@ export function isSystemMessageRow(message: { sender_id?: string | null; sender_
 
 export class MessagingService {
   private channels: Map<string, RealtimeChannel> = new Map();
+  /** #4943 B13: the private conv:<id> side of each conversation channel (by channel name). */
+  private privateLive: Map<string, () => void> = new Map();
   private senderProfileCache: Map<string, { name: string; cachedAt: number }> = new Map();
   // Issue #4275: a cold page holds up to 50 rows from one sender; they share one read.
   private senderNameLookups: Map<string, Promise<string>> = new Map();
@@ -2311,6 +2332,15 @@ export class MessagingService {
       onStatus?: (status: string) => void;
       /** Issue #4275: a `system` error on postgres_changes. The library reports no status for it. */
       onSystemError?: () => void;
+      /**
+       * #4943 B13: every status of the private conv:<id> channel(s) (recovery source 'private').
+       * A failed by-id read reports SUBSCRIBED again so the recovery runs its page catch-up.
+       */
+      onPrivateStatus?: (status: string) => void;
+      /** #4943 B13: created_at of the newest message this chat holds (out-of-order guard). */
+      newestMessageAt?: (conversationId: string) => string | null;
+      /** #4943 B13: a new message older than the newest held: insert in place, no side effects. */
+      onLateMessage?: (message: DirectMessage) => void;
     }
   ): RealtimeChannel {
     // Issue #4114 Wave 6: one channel for one chat, or for all of a brand
@@ -2345,6 +2375,8 @@ export class MessagingService {
           filter,
         },
         async (payload) => {
+          const row = payload.new as { id?: string; conversation_id?: string };
+          if (row?.id && row.conversation_id) notePostgresChatMessage(row.conversation_id, row.id);
           const enrichedMessage = await this.enrichMessageRealtime(payload.new as any);
           callbacks.onMessage?.(enrichedMessage);
         }
@@ -2425,7 +2457,150 @@ export class MessagingService {
       });
 
     this.channels.set(channelName, channel);
+    this.startPrivateLive(channelName, channel, conversationId, userId, callbacks);
     return channel;
+  }
+
+  /**
+   * #4943 B13 group 2: the private conv:<id> broadcast beside postgres_changes, one per chat (a
+   * brand channel opens one per event chat). Rows are fetched by id and enriched exactly like the
+   * realtime path, then go to the same callbacks, so the chat's one merge dedupes them. Media views
+   * of my own messages arrive on my user:<uid> topic. Released with the changes channel.
+   */
+  private startPrivateLive(
+    channelName: string,
+    channel: RealtimeChannel,
+    conversationId: string | readonly string[],
+    userId: string,
+    callbacks: {
+      onMessage?: (message: DirectMessage) => void;
+      onMessageUpdated?: (message: DirectMessage) => void;
+      onMessageDeleted?: (messageId: string) => void;
+      onLiveChange?: (change: ChatLiveChange) => void;
+      onPrivateStatus?: (status: string) => void;
+      newestMessageAt?: (conversationId: string) => string | null;
+      onLateMessage?: (message: DirectMessage) => void;
+    }
+  ): void {
+    this.stopPrivateLive(channelName);
+    const ids = typeof conversationId === 'string' ? [conversationId] : Array.from(new Set(conversationId));
+    const current = () => this.channels.get(channelName) === channel;
+    const onLiveChange = callbacks.onLiveChange;
+    // Only chats this person is a participant of: the team, staff and admins read some chats
+    // through other policies and are refused the private topic, so they never try it.
+    const participating = Promise.resolve(supabase
+      .from('conversation_participants')
+      .select('conversation_id')
+      .eq('user_id', userId)
+      .in('conversation_id', ids)
+      .then(({ data, error }: { data: { conversation_id: string }[] | null; error: unknown }) => {
+        if (error) throw error;
+        return new Set((data ?? []).map((row) => row.conversation_id));
+      }));
+    participating.catch(() => undefined); // each manager reads it; an error means "do not join"
+    // Sign-out stops these managers even before their channels open.
+    watchPrivateRealtimeSignOut();
+    for (const id of ids) {
+      startChatLive<DirectMessage>({
+        conversationId: id,
+        isParticipant: () => participating.then((set) => set.has(id)),
+        newestCachedAt: () => callbacks.newestMessageAt?.(id) ?? null,
+        isEnabled: () => readRealtimeFlag(CHAT_LIVE_FLAG),
+        prepareAuth: prepareRealtimeAuth,
+        subscribeTokenRefresh: subscribeRealtimeTokenRefresh,
+        setAuthToken: setRealtimeAuthToken,
+        openChannel: openPrivateChatChannel,
+        openTypingChannel: openPrivateChatChannel,
+        fetchMessagesByIds: async (messageIds) => {
+          const { data, error } = await supabase.from('messages').select('*').eq('conversation_id', id).in('id', messageIds);
+          if (error) throw error;
+          return Promise.all((data ?? []).map((row: any) => this.enrichMessageRealtime(row)));
+        },
+        fetchReactionsByIds: async (reactionIds) => {
+          const { data, error } = await supabase
+            .from('direct_message_reactions')
+            .select('id, message_id, user_id, emoji')
+            .in('id', reactionIds);
+          if (error) throw error;
+          return (data ?? []) as { id: string; message_id: string; user_id: string; emoji: string }[];
+        },
+        onMessage: (message) => {
+          if (current()) callbacks.onMessage?.(message);
+        },
+        onMessageUpdated: (message) => {
+          if (current()) callbacks.onMessageUpdated?.(message);
+        },
+        onLateMessage: (message) => {
+          if (current()) callbacks.onLateMessage?.(message);
+        },
+        onMessageDeleted: (messageId) => {
+          if (current()) callbacks.onMessageDeleted?.(messageId);
+        },
+        onReaction: onLiveChange
+          ? (change) => {
+              if (current()) onLiveChange(change);
+            }
+          : undefined,
+        onStatus: (status) => {
+          if (current()) callbacks.onPrivateStatus?.(status);
+        },
+        resync: () => {
+          if (current()) callbacks.onPrivateStatus?.('SUBSCRIBED');
+        },
+        report: reportChatLive,
+      });
+    }
+    let releaseViews: (() => void) | null = null;
+    let stopped = false;
+    if (onLiveChange) {
+      void readRealtimeFlag(CHAT_LIVE_FLAG).then((on) => {
+        if (!on || stopped) return;
+        releaseViews = userTopicHub.acquire(
+          `user:${userId}`,
+          (event, raw) => {
+            if (event !== 'media_viewed' || !current()) return;
+            const payload = (raw ?? {}) as { message_id?: unknown; conversation_id?: unknown };
+            if (typeof payload.message_id !== 'string' || typeof payload.conversation_id !== 'string') return;
+            if (!ids.includes(payload.conversation_id)) return;
+            const messageId = payload.message_id;
+            void Promise.resolve(
+              supabase.from('message_media_views').select('user_id, viewed_at').eq('message_id', messageId)
+            ).then(({ data }) => {
+              if (!current()) return;
+              for (const row of (data ?? []) as { user_id: string; viewed_at: string }[]) {
+                onLiveChange({ kind: 'media_view', messageId, row: { user_id: row.user_id, viewed_at: row.viewed_at } });
+              }
+            }, () => undefined);
+          },
+          () => undefined
+        );
+      }, () => undefined);
+    }
+    this.privateLive.set(channelName, () => {
+      stopped = true;
+      for (const id of ids) stopChatLive(id);
+      releaseViews?.();
+    });
+  }
+
+  private stopPrivateLive(channelName: string): void {
+    const stop = this.privateLive.get(channelName);
+    if (!stop) return;
+    this.privateLive.delete(channelName);
+    stop();
+  }
+
+  /** #4943 B13: 'off' when no private channel runs for this conversation channel (flag off). */
+  getPrivateChannelState(conversationKey: string): string {
+    const ids = conversationKey.split(',').filter(Boolean);
+    let state = 'off';
+    for (const id of ids) {
+      const status = chatLiveFor(id)?.state().status ?? null;
+      if (status === null) continue;
+      if (status === 'CLOSED') return 'closed';
+      if (status !== 'off') state = 'joined';
+    }
+    return state;
   }
 
   /**
@@ -2433,6 +2608,7 @@ export class MessagingService {
    */
   unsubscribeFromConversation(conversationId: string): void {
     const channelName = `conversation:${conversationId}`;
+    this.stopPrivateLive(channelName);
     const channel = this.channels.get(channelName);
     if (channel) {
       // Issue #4275: forget it BEFORE removing it. removeChannel fires CLOSED

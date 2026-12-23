@@ -45,20 +45,20 @@
     "position": "{{index}} of {{total}}"
   },
   "add_to_board": {
-    "title": "เพิ่มในบอร์ด",
-    "subtitle": "เพิ่ม {{friendName}} ในบอร์ดร่วมมือที่มีอยู่",
-    "no_boards_title": "ไม่มีบอร์ดที่ใช้ได้",
-    "no_boards_text": "{{friendName}} อยู่ในบอร์ดร่วมมือทั้งหมดของคุณแล้ว หรือคุณยังไม่มีบอร์ด",
-    "select_boards": "เลือกบอร์ดร่วมมือเพื่อเพิ่ม {{friendName}}:",
+    "title": "เพิ่มในกลุ่ม",
+    "subtitle": "เพิ่ม {{friendName}} ในกลุ่มหนึ่งของคุณ",
+    "no_boards_title": "ไม่มีกลุ่มให้เพิ่ม",
+    "no_boards_text": "{{friendName}} อยู่ในทุกกลุ่มของคุณแล้ว หรือคุณยังไม่มีกลุ่ม",
+    "select_boards": "เลือกกลุ่มที่จะเพิ่ม {{friendName}}:",
     "all": "ทั้งหมด",
     "members_count": "{{count}} สมาชิก",
     "cards_count": "{{count}} การ์ด",
     "current_members": "สมาชิกปัจจุบัน",
     "cancel": "ยกเลิก",
     "adding": "กำลังเพิ่ม...",
-    "select_boards_button": "เลือกบอร์ด",
-    "add_to_board_button": "เพิ่มในบอร์ด",
-    "add_to_boards_button": "เพิ่มใน {{count}} บอร์ด"
+    "select_boards_button": "เลือกกลุ่ม",
+    "add_to_board_button": "เพิ่มในกลุ่ม",
+    "add_to_boards_button": "เพิ่มใน {{count}} กลุ่ม"
   },
   "collaboration": {
     "solo": "เดี่ยว",

@@ -20,7 +20,6 @@ interface NavigationContextType {
   
   // Navigation helpers
   navigateToExperience: (experienceId: string) => void;
-  navigateToBoard: (boardId: string) => void;
   navigateToSession: (sessionId: string) => void;
   navigateToConnections: () => void;
   navigateToSaved: () => void;
@@ -57,10 +56,6 @@ export const NavigationProvider: React.FC<NavigationProviderProps> = ({ children
   const closePreferencesModal = useCallback(() => setIsPreferencesModalOpen(false), []);
 
   const navigateToExperience = useCallback((_experienceId: string) => {
-    // Stub — requires stack navigation (not yet built)
-  }, []);
-
-  const navigateToBoard = useCallback((_boardId: string) => {
     // Stub — requires stack navigation (not yet built)
   }, []);
 
@@ -103,7 +98,6 @@ export const NavigationProvider: React.FC<NavigationProviderProps> = ({ children
     openPreferencesModal,
     closePreferencesModal,
     navigateToExperience,
-    navigateToBoard,
     navigateToSession,
     navigateToConnections,
     navigateToSaved,
@@ -122,7 +116,6 @@ export const NavigationProvider: React.FC<NavigationProviderProps> = ({ children
     openPreferencesModal,
     closePreferencesModal,
     navigateToExperience,
-    navigateToBoard,
     navigateToSession,
     navigateToConnections,
     navigateToSaved,

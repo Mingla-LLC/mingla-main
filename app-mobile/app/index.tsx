@@ -63,7 +63,6 @@ const PAYWALL_SURFACE_ID = "paywall:app";
 import { useAppStore } from "../src/store/appStore";
 import { useBottomNavHidden } from "../src/store/bottomNavStore";
 import { messagingService } from "../src/services/messagingService";
-import { BoardMessageService } from "../src/services/boardMessageService";
 import { muteService } from "../src/services/muteService";
 import ShareModal from "../src/components/ShareModal";
 
@@ -410,8 +409,6 @@ function AppContent() {
   const handleOpenTripFromDiscover = useCallback((seed: DiscoverTripRow): void => {
     setViewingTrip({ brandSlug: seed.brandSlug, tripSlug: seed.tripSlug, seed });
   }, []);
-  const [totalUnreadBoardMessages, setTotalUnreadBoardMessages] =
-    useState<number>(0);
   const [isCreatingSession, setIsCreatingSession] = useState<boolean>(false);
   const [showPaywall, setShowPaywall] = useState<boolean>(false);
   const { pendingReview, showReviewModal, dismissReview, deferScheduledPrompt, recheckPending } = usePostExperienceCheck();
@@ -3250,35 +3247,6 @@ function AppContent() {
     fetchUnreadCount();
   }, [isAuthenticated, user?.id]);
 
-  // Fetch unread board messages count on app load
-  useEffect(() => {
-    const fetchUnreadBoardCount = async () => {
-      if (!isAuthenticated || !user?.id) {
-        setTotalUnreadBoardMessages(0);
-        return;
-      }
-
-      try {
-        const { count, error } =
-          await BoardMessageService.getTotalUnreadBoardMessages(user.id);
-        if (!error) {
-          setTotalUnreadBoardMessages(count);
-        }
-      } catch (error) {
-        console.error("Error fetching unread board messages count:", error);
-      }
-    };
-
-    fetchUnreadBoardCount();
-
-    // Set up real-time listener for board messages
-    // This will update when new messages arrive
-    const interval = setInterval(() => {
-      fetchUnreadBoardCount();
-    }, 30000); // Refresh every 30 seconds
-
-    return () => clearInterval(interval);
-  }, [isAuthenticated, user?.id]);
 
 
   // ─── ORCH-0679 Wave 2.6 — Hot-fix: hooks moved here from after early returns ───
@@ -4046,7 +4014,6 @@ function AppContent() {
                             labels={tabLabels}
                             badges={{
                               connections: totalUnreadMessages,
-                              likes: totalUnreadBoardMessages,
                             }}
                           />
                         </View>
