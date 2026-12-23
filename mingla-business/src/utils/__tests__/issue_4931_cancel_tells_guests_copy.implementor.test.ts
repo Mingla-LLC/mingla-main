@@ -1,8 +1,8 @@
+// MINGLA-INVARIANT: I-4931-CANCEL-PROMISE-IS-THE-SERVERS | issue #4931 | No cancel dialog says guests are told unless `business_event_buyer_notice_status` answered `cancelLive: true` for that event; off, unknown, failed and not deployed yet all say nothing.
 /**
  * issue #4931 — the host reads that guests are told about a cancellation only
  * when the server says so for that brand.
  *
- * MINGLA-INVARIANT: I-4931-CANCEL-PROMISE-IS-THE-SERVERS | issue #4931 | No cancel dialog says guests are told unless `business_event_buyer_notice_status` answered `cancelLive: true` for that event; off, unknown, failed and not deployed yet all say nothing.
  *
  * That every dialog asks the server is held by group E-l of
  * `.github/scripts/strict-grep/issue-3645-paid-drafts-stop-at-publish.mjs`.
