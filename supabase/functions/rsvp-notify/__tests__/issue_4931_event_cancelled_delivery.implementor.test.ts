@@ -249,7 +249,7 @@ test("W-02 each guest gets one email, worded for them", async () => {
   same(paid.subject, "Cancelled: Sunset Sessions", "subject");
   same(paid.from, "Mingla <tickets@usemingla.com>", "sender");
   same(paid.reply_to, "hello@casalenta.example", "reply-to");
-  assert(String(paid.text).includes("Casa Lenta has cancelled Sunset Sessions, Sat 16 May 2099, 9:00 PM."), String(paid.text));
+  assert(String(paid.text).includes("Sunset Sessions on Sat 16 May 2099, 9:00 PM has been cancelled."), String(paid.text));
   assert(String(paid.text).includes("your refund is being checked. We'll email you when it's on its way."), "payer words");
   assert(String(free.text).includes("There's nothing you need to do.") && !/refund/i.test(String(free.text)), "free words");
   assert(String(free.html).includes("https://host.usemingla.com/e/casa-lenta/sunset-sessions"), "the event page");
@@ -273,7 +273,7 @@ test("W-04 the in-app copy holds ids only and opens the guest's order", async ()
     [
       "buyer_event_cancelled",
       "Cancelled: Sunset Sessions",
-      "Casa Lenta has cancelled Sunset Sessions, Sat 16 May 2099, 9:00 PM. Your refund is being checked.",
+      "Sunset Sessions on Sat 16 May 2099, 9:00 PM has been cancelled. Your refund is being checked.",
       {
         template_key: "buyer_event_cancelled",
         event_id: EVENT_ID,

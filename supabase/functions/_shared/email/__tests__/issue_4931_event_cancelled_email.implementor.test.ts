@@ -52,7 +52,7 @@ const MONEY: Record<EventCancelledMoney, string> = {
 Deno.test("E-01 a cancelled event names the host, the event and the date", () => {
   const sent = email();
   assertEquals(sent.subject, "Cancelled: Sunset Sessions");
-  assert(sent.text.includes("Casa Lenta has cancelled Sunset Sessions, Sat 19 Dec, 9:00 PM."), sent.text);
+  assert(sent.text.includes("Sunset Sessions on Sat 19 Dec, 9:00 PM has been cancelled."), sent.text);
   assertEquals(sent.replyTo, "hello@casalenta.example");
   assertEquals(sent.from, EMAIL_SENDERS.tickets);
   assert(sent.html.includes('href="https://host.usemingla.com/e/casa-lenta/sunset"'));
@@ -102,10 +102,12 @@ Deno.test("E-05 without a brand address the reply goes to Mingla and does not sa
 });
 
 Deno.test("E-06 several dates, no dates, a trip, and no page to open", () => {
-  assert(email({ datesCount: 3 }).text.includes("Casa Lenta has cancelled Sunset Sessions, all 3 dates."));
-  assert(email({ datesCount: 0, startAt: null }).text.includes("Casa Lenta has cancelled Sunset Sessions."));
+  // Mingla can cancel a whole event: the words must not say the host did.
+  for (const datesCount of [0, 1, 3]) assert(!email({ datesCount }).text.includes("has cancelled"));
+  assert(email({ datesCount: 3 }).text.includes("All 3 dates of Sunset Sessions have been cancelled."));
+  assert(email({ datesCount: 0, startAt: null }).text.includes("Sunset Sessions has been cancelled."));
   const trip = email({ type: "trip", link: null });
-  assert(trip.text.includes("Casa Lenta has cancelled Sunset Sessions, Sat 19 Dec.") && trip.text.includes("This trip is cancelled"));
+  assert(trip.text.includes("Sunset Sessions on Sat 19 Dec has been cancelled.") && trip.text.includes("This trip is cancelled"));
   assert(!trip.html.includes("border-radius:999px"), "no button without a page");
   assert(email({ holdsRsvp: true, type: "rsvp" }).text.includes("because you RSVP'd to this event"));
 });
@@ -123,7 +125,7 @@ Deno.test("E-08 push and in-app never say to reply to an email", () => {
   assertEquals(eventCancelledTitle(input(), NOW), "Cancelled: Sunset Sessions");
   assertEquals(
     eventCancelledShortLine(input(), "review_email", NOW),
-    "Casa Lenta has cancelled Sunset Sessions, Sat 19 Dec, 9:00 PM. Your refund is being checked.",
+    "Sunset Sessions on Sat 19 Dec, 9:00 PM has been cancelled. Your refund is being checked.",
   );
   assertEquals(
     eventCancelledShortLine(input({ scope: "date", otherDatesCount: 2 }), "host", NOW),
@@ -131,7 +133,7 @@ Deno.test("E-08 push and in-app never say to reply to an email", () => {
   );
   assertEquals(
     eventCancelledShortLine(input(), "none", NOW),
-    "Casa Lenta has cancelled Sunset Sessions, Sat 19 Dec, 9:00 PM.",
+    "Sunset Sessions on Sat 19 Dec, 9:00 PM has been cancelled.",
   );
 });
 

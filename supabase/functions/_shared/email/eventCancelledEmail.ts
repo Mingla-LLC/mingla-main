@@ -103,8 +103,11 @@ export function eventCancelledSentence(facts: EventCancelledFacts, now: Date = n
       : "";
     return `${brand} has cancelled ${what} of ${event}.${others}`;
   }
-  if (facts.datesCount > 1) return `${brand} has cancelled ${event}, all ${facts.datesCount} dates.`;
-  return when ? `${brand} has cancelled ${event}, ${when.full}.` : `${brand} has cancelled ${event}.`;
+  // Mingla can cancel a whole event too, so these never say who did it.
+  if (facts.datesCount > 1) {
+    return `All ${facts.datesCount} dates of ${event} have been cancelled.`;
+  }
+  return when ? `${event} on ${when.full} has been cancelled.` : `${event} has been cancelled.`;
 }
 
 /** The last sentence: what happens to the guest's money, or nothing to do. */
