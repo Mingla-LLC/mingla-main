@@ -161,6 +161,7 @@ function gdeps(calls: { name: string; args: Record<string, unknown> }[]) {
       return Promise.resolve({ data: {}, error: null });
     },
     token: () => Promise.resolve("gmail-token"),
+    wanted: (_box: string, heads: { id: string }[]) => Promise.resolve(new Set(heads.map((h) => h.id))),
     fetcher: ((url: string | URL | Request) => {
       const u = String(url);
       if (u.includes("/history?")) {
