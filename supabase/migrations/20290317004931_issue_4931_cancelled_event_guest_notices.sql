@@ -55,7 +55,8 @@
 -- edit notices keep their audience, timing and words. The drift guard refuses
 -- to run over a body it does not know.
 --
--- MINGLA-INVARIANT: I-4931-CANCELLATION-TELLS-EVERY-GUEST-ONCE | issue #4931 | A cancelled event or date records exactly one notice for the people it affects, in the same transaction, never fails the cancellation, and never sends for a brand that was switched off when it was cancelled. | proven by supabase/migrations/__tests__/issue_4931_cancelled_event_guest_notices.implementor.pg17.test.sql
+-- The rule this holds, I-4931-CANCELLATION-TELLS-EVERY-GUEST-ONCE, is declared
+-- in issue_4931_cancelled_event_guest_notices.implementor.pg17.test.sql.
 BEGIN;
 SET LOCAL lock_timeout = '10s';
 
