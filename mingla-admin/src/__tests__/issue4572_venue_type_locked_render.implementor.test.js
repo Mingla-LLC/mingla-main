@@ -7,6 +7,8 @@
 //        no <select> to pick another type
 //   L-2  not locked: the type picker is still offered
 //   L-3  CATEGORY_LOCKED maps to its own plain message (not the generic one)
+//        that reads correctly for a forward correction and a rollback
+//   L-4  the panel's intro says the category is locked once features exist
 //
 // FAILS-ON-REVERT: removing the category_locked branch of CategoryField fails
 // L-1; removing CATEGORY_LOCKED from CODE_COPY fails L-3.
@@ -72,6 +74,13 @@ describe("#4572 Admin venue type lock", () => {
     const message = h.safeCodeCopy("CATEGORY_LOCKED");
     assert.notEqual(message, h.safeCodeCopy("SOMETHING_UNKNOWN"));
     assert.match(message, /Venue type can't change here once features are set/);
-    assert.match(message, /name and web address/);
+    assert.match(message, /nothing was changed/);
+    // It also answers a rollback, so it must not promise a name or web address change.
+    assert.doesNotMatch(message, /name and web address/);
+  });
+
+  it("L-4 the intro says the category is locked once the venue has features", () => {
+    const source = fs.readFileSync(path.join(HERE, "../components/claims/PendingVenueIdentityCorrectionPanel.jsx"), "utf8");
+    assert.match(source, /the category is locked once the venue has features/);
   });
 });

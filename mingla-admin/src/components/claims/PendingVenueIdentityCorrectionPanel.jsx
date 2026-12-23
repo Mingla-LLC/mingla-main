@@ -71,7 +71,7 @@ export const CODE_COPY = {
   INVALID_CATEGORY: "Choose one of the listed categories.",
   AUDIT_FAILED: "Mingla couldn't record this correction, so nothing changed.",
   CATEGORY_LOCKED:
-    "Venue type can't change here once features are set. You can still change the name and web address.",
+    "Venue type can't change here once features are set, so nothing was changed.",
 };
 
 export function safeCodeCopy(code) {
@@ -224,7 +224,7 @@ export function PendingVenueIdentityCorrectionPanel({ venue, onCorrected }) {
       </div>
       <p className="text-xs text-[var(--color-text-secondary)]">
         Keeps the same venue, owner and location. Only the unused pending name, URL and
-        category change.
+        category change, and the category is locked once the venue has features.
       </p>
 
       {!preview ? (

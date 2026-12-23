@@ -10,9 +10,11 @@
 -- T2  type change with features -> CATEGORY_LOCKED, zero writes (the stays row
 --     keeps its version); a venue with no features is not type-locked.
 -- T3  reservation settings on + table_reservations feature on: a rename leaves
---     both alone (no reset, no mirror flip), and its rollback too.
+--     both alone (no reset, no mirror flip), and its rollback too; neither
+--     rewrites the settings or availability row (row address unchanged).
 -- T4  still refused: a space, a price range on this pool for no venue, a price
---     range of another brand, a reconciled revision, a venue video cover job
+--     range of another brand, a price range not active or not host-authored,
+--     a reconciled revision, a venue video cover job
 --     -> DEPENDENCY_NOT_EMPTY; a rejection -> POOL_INELIGIBLE.
 -- T5  a feature edit between preview and correct -> STALE_VERSION, no write.
 --
@@ -20,7 +22,9 @@
 -- POOL_INELIGIBLE; deleting R2 makes it DEPENDENCY_NOT_EMPTY (features lane);
 -- deleting R3 makes it DEPENDENCY_NOT_EMPTY (no settings row); deleting R4
 -- makes T2 succeed and bump the stays row; deleting R5 makes T3's rename turn
--- reservations and the table reservations feature off.
+-- reservations and the table reservations feature off; deleting R5's rollback
+-- guard makes T3h fail (the rollback rewrites both rows); deleting the
+-- active/host-authored price range condition makes T4h and T4i fail.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -256,6 +260,16 @@ INSERT INTO public.venue_reservation_settings(brand_id,place_pool_id,venue_id,re
 VALUES('45720000-0000-4000-8000-000000000003','45720000-0000-4000-8000-000000000010','45720000-0000-4000-8000-000000000020',
   true,true,900,'USD',false,48,'none');
 UPDATE t4572_mark SET v=pg_temp.t4572_protected() WHERE k='protected';
+-- Sentinel: any UPDATE writes a new row version, so the physical row address
+-- (ctid) of the settings and availability rows moves even when the values and
+-- (inside one transaction) now() do not. A rename and its rollback must leave
+-- both rows where they are.
+CREATE FUNCTION pg_temp.t4572_rows() RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT jsonb_build_object(
+    'settings',(SELECT ctid::text FROM public.venue_reservation_settings WHERE venue_id='45720000-0000-4000-8000-000000000020'),
+    'availability',(SELECT ctid::text FROM public.venue_availability_config WHERE venue_id='45720000-0000-4000-8000-000000000020'));
+$f$;
+INSERT INTO t4572_mark VALUES('t3_rows', pg_temp.t4572_rows());
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','45720000-0000-4000-8000-000000000001',true);
 DO $t3$
@@ -282,6 +296,10 @@ BEGIN
      OR NOT (SELECT enabled FROM public.venue_features WHERE venue_id='45720000-0000-4000-8000-000000000020' AND feature_key='table_reservations') THEN
     RAISE EXCEPTION '#4572 T3d table reservations were switched off by a rename';
   END IF;
+  IF pg_temp.t4572_rows() IS DISTINCT FROM (SELECT v FROM t4572_mark WHERE k='t3_rows') THEN
+    RAISE EXCEPTION '#4572 T3g the rename rewrote the settings or availability row: % vs %',
+      pg_temp.t4572_rows(), (SELECT v FROM t4572_mark WHERE k='t3_rows');
+  END IF;
 END
 $t3check$;
 SET LOCAL ROLE authenticated;
@@ -304,6 +322,10 @@ DO $t3after$
 BEGIN
   IF pg_temp.t4572_protected() IS DISTINCT FROM (SELECT v FROM t4572_mark WHERE k='protected') THEN
     RAISE EXCEPTION '#4572 T3f the rollback rewrote reservation settings or availability it never changed';
+  END IF;
+  IF pg_temp.t4572_rows() IS DISTINCT FROM (SELECT v FROM t4572_mark WHERE k='t3_rows') THEN
+    RAISE EXCEPTION '#4572 T3h the rollback rewrote the settings or availability row it never changed: % vs %',
+      pg_temp.t4572_rows(), (SELECT v FROM t4572_mark WHERE k='t3_rows');
   END IF;
 END
 $t3after$;
@@ -377,6 +399,22 @@ BEGIN
       '45720000-0000-4000-8000-000000000020');
     v_code := pg_temp.t4572_code();
     IF v_code <> 'DEPENDENCY_NOT_EMPTY' THEN RAISE EXCEPTION '#4572 T4f a venue video cover job: %', v_code; END IF;
+    RAISE EXCEPTION USING ERRCODE='P4572', MESSAGE='undo';
+  EXCEPTION WHEN SQLSTATE 'P4572' THEN NULL; END;
+
+  BEGIN
+    UPDATE public.place_discovery_price_ranges SET status='reconciliation_required'
+    WHERE place_pool_id='45720000-0000-4000-8000-000000000010';
+    v_code := pg_temp.t4572_code();
+    IF v_code <> 'DEPENDENCY_NOT_EMPTY' THEN RAISE EXCEPTION '#4572 T4h a price range waiting for reconciliation: %', v_code; END IF;
+    RAISE EXCEPTION USING ERRCODE='P4572', MESSAGE='undo';
+  EXCEPTION WHEN SQLSTATE 'P4572' THEN NULL; END;
+
+  BEGIN
+    UPDATE public.place_discovery_price_ranges SET source_type='reconciled_conversion'
+    WHERE place_pool_id='45720000-0000-4000-8000-000000000010';
+    v_code := pg_temp.t4572_code();
+    IF v_code <> 'DEPENDENCY_NOT_EMPTY' THEN RAISE EXCEPTION '#4572 T4i a price range that is not host-authored: %', v_code; END IF;
     RAISE EXCEPTION USING ERRCODE='P4572', MESSAGE='undo';
   EXCEPTION WHEN SQLSTATE 'P4572' THEN NULL; END;
 

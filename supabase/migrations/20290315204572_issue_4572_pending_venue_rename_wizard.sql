@@ -18,8 +18,9 @@
 --   R2  venue_features, place_discovery_price_ranges and
 --       place_discovery_price_range_revisions become allowed baseline lanes
 --       in issue_2099_pending_venue_dependency_inventory, only while every row
---       is this venue's and brand's (at most one price range, no
---       reconciliation_id); their rows join the state fingerprint.
+--       is this venue's and brand's (at most one price range, active and
+--       business_authored, no reconciliation_id); their rows join the state
+--       fingerprint.
 --   R3  reservation settings are 0 or 1 rows (if present: same brand and
 --       pool); a missing row is recorded as null in the audit.
 --   R4  correct returns CATEGORY_LOCKED when the type would change and any
@@ -35,7 +36,10 @@
 -- bbc5f6c1...f191c80. It carries every earlier pin owner's rewrites (pin,
 -- nine venue types, Google place-type mapping) so the #2099 workflow's D4 step
 -- can replay the original, #2855 and this file alone and reach the same
--- definitions. Every rewrite is exact: a fragment already in its new form is
+-- definitions. Before any rewrite each function body's md5 must be one this
+-- file was reviewed against: production's live body (read 2026-12-22), the
+-- body the #2099 workflow's D4 replay leaves (original then #2855), or this
+-- file's own result (a re-run). Every rewrite is exact: a fragment already in its new form is
 -- left alone, an old fragment is replaced only when it occurs the reviewed
 -- number of times, and any other definition is refused. Idempotent.
 --
@@ -132,13 +136,14 @@ $n02$    v_classification := CASE
       ELSE 'disallowed' END;
     -- #4572 R2: the venue wizard's own setup rows (features, one price range and
     -- its history) are allowed only while every row is this venue's and this
-    -- brand's, with at most one price range and no Admin currency
-    -- reconciliation. Anything else in these lanes stays disallowed.
+    -- brand's, with at most one price range (active and host-authored) and no
+    -- Admin currency reconciliation. Anything else in these lanes stays
+    -- disallowed.
     IF v_classification='wizard_setup' THEN
       EXECUTE format('SELECT count(*) FROM %I.%I WHERE (%s) AND NOT COALESCE((%s),false)',r.nspname,r.relname,v_where,
         CASE r.relname
           WHEN 'venue_features' THEN 'venue_id = $1 AND brand_id = $3'
-          WHEN 'place_discovery_price_ranges' THEN 'venue_id = $1 AND place_pool_id = $2 AND brand_id = $3'
+          WHEN 'place_discovery_price_ranges' THEN 'venue_id = $1 AND place_pool_id = $2 AND brand_id = $3 AND status = ''active'' AND source_type = ''business_authored'''
           ELSE 'brand_id = $3 AND reconciliation_id IS NULL' END)
         INTO v_foreign USING p_venue_id,p_place_pool_id,(SELECT v.brand_id FROM public.venue_listings v WHERE v.id=p_venue_id);
       v_classification := CASE WHEN v_foreign=0 AND (r.relname<>'place_discovery_price_ranges' OR v_count<=1)
@@ -200,6 +205,12 @@ $n13$    -- #4572 R5: reservations and availability follow the type, so a name o
 $n13$,
 $n14$'reset',jsonb_build_object('pipeline',true,'reservations',v_before->'settings' IS DISTINCT FROM v_after->'settings','availability',v_before->'availability' IS DISTINCT FROM v_after->'availability'));$n14$
   ];
+  -- Reviewed md5(prosrc) per function: production live, the D4 replay state,
+  -- and this file's own result.
+  v_inventory_md5 constant text[] := ARRAY['9e0d336c903a4685c0f234ff2499c9a7','f9501afc376d41536796c06c0840dc1b'];
+  v_preview_md5 constant text[] := ARRAY['d7618762dd963f201df7d214120597d5','78f65b2a28cf1b168580cbec61014595','0cb6c8c56c8d3647ab44a133225045ae'];
+  v_correct_md5 constant text[] := ARRAY['6c79b6170f47f87f146007392261b583','79a3b56a010bacf1da53b78c090ce957','c7417088d09b29b2c70c2d91cccb6650'];
+  v_md5 text;
   v_function_prefix constant text := 'CREATE OR REPLACE FUNCTION ';
   v_preview constant regprocedure := 'public.preview_pending_venue_identity_correction(uuid)'::regprocedure;
   v_correct constant regprocedure := 'public.correct_pending_venue_identity(uuid,uuid,uuid,timestamptz,text,text,text,text,text,text,text,uuid,text,text,text,uuid)'::regprocedure;
@@ -223,6 +234,15 @@ BEGIN
     RAISE EXCEPTION 'issue_4572_pending_venue_schema_unreviewed:%', v_live;
   END IF;
   v_new_pin := pg_catalog.format('(''%s'' || ''%s'')', left(v_live, 32), substr(v_live, 33));
+
+  -- Refuse any body this file was not reviewed against, before rewriting.
+  FOREACH v_oid IN ARRAY ARRAY[v_inventory, v_preview, v_correct] LOOP
+    SELECT md5(p.prosrc) INTO v_md5 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid;
+    IF v_md5 IS NULL OR NOT v_md5 = ANY (CASE v_oid WHEN v_inventory THEN v_inventory_md5
+        WHEN v_preview THEN v_preview_md5 ELSE v_correct_md5 END) THEN
+      RAISE EXCEPTION 'issue_4572_pending_venue_body_unreviewed:%:%', v_oid, v_md5;
+    END IF;
+  END LOOP;
 
   FOREACH v_oid IN ARRAY ARRAY[v_inventory, v_preview, v_correct] LOOP
     v_fn := CASE v_oid WHEN v_inventory THEN 'inventory' WHEN v_preview THEN 'preview' ELSE 'correct' END;

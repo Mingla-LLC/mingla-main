@@ -87,7 +87,7 @@ const INELIGIBLE_COPY: Record<string, string> = {
   INVALID_CATEGORY: "Choose one of the listed categories.",
   AUDIT_FAILED: "Mingla couldn't record this correction, so nothing changed.",
   CATEGORY_LOCKED:
-    "Venue type can't change here once features are set. You can still change the name and web address.",
+    "Venue type can't change here once features are set, so nothing was changed.",
 };
 
 /** #4572 — shown when the venue already has features, so its type stays as it is. */
