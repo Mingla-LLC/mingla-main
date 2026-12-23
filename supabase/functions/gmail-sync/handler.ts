@@ -7,14 +7,16 @@
 //               lease syncs; a notification during a sync, or during the back-off after a failure, only marks
 //               the mailbox pending and is acknowledged. The lease holder runs one more pass when pending was set
 //               meanwhile. Failures are kept on the mailbox (push_error, back-off) and retried by the scheduled
-//               run, never by Pub/Sub redelivery. The pass reads history.list from the mailbox's history id; each new message is read
-//               (metadata, the plain body and, #4847 M39, the cleaned HTML) and handed to gmail_ingest_message, which keeps only
+//               run, never by Pub/Sub redelivery. The pass reads history.list from the mailbox's history id. #4847: each new
+//               message's headers are read first; only one that may belong on a card (wanted.ts) is read in full
+//               (the plain body and, #4847 M39, the cleaned HTML) and handed to gmail_ingest_message, which keeps only
 //               mail to or from an address on a card, and stops or pauses the card's sequences on a
 //               reply. Attachments are not kept (Q-5 open), only their names.
 // ?mode=renew   (scheduled) users.watch per enabled mailbox: a watch lasts 7 days.
-// ?mode=backfill (scheduled) 12 months per mailbox, 100 a page, 2 mailboxes a run, resumable. #4847 M47: a
-//               mailbox whose back-fill is done gets a `recent` pass in the same run, so the one */5 job keeps
-//               new mail coming while Gmail push (Pub/Sub) is not set up.
+// ?mode=backfill (scheduled) push work owed first, then the `recent` pass for each mailbox whose back-fill is done
+//               (#4847 M47: it also picks up mail that came before its card had the address), then 12 months per
+//               mailbox, 2 mailboxes a run, PAGE_SIZE messages at a time. The place is saved after every page, so a
+//               run that is stopped part-way (CPU limit) still moves on.
 // ?mode=recent  (scheduled) each enabled mailbox: messages newer_than:2d (100 a page, at most 2 pages), ingested
 //               (the mailbox + Gmail id dedupe makes repeats safe); last_ok_at or last_error per mailbox.
 // Auth to Gmail: a service-account JWT with sub = the mailbox (domain-wide delegation, scope
@@ -34,6 +36,7 @@ export function workspaceKeyMissing(): Response {
 }
 import { fetchWithTimeout, json } from "../_shared/outreachHttp.ts";
 import { keepableHtml, messageParts } from "../_shared/email/emailHtml.ts";
+import type { MessageHead } from "./wanted.ts";
 
 export type Rpc = (
   name: string,
@@ -197,6 +200,8 @@ export interface GmailDeps {
   jwks: JwksFetch;
   rpc: Rpc;
   token: (mailbox: string) => Promise<string | null>; // null: no key
+  /** #4847: the ids to read in full, from the headers alone (wanted.ts). Throws when it cannot tell. */
+  wanted: (mailbox: string, heads: MessageHead[]) => Promise<Set<string>>;
   /**
    * #4847 B2: stores bytes in the host library (a reply attachment on a card with an open setup request). Optional:
    * without it attachments stay names only, as before.
@@ -257,8 +262,7 @@ export async function keepSetupAttachments(
   if (!deps.putObject) return 0;
   const files = attachmentsOf(m).slice(0, 10);
   if (!files.length) return 0;
-  const parsed = parseGmail(m);
-  const from = String(parsed.from ?? "");
+  const from = headOf(m).from;
   if (!from || from.endsWith("@usemingla.com")) return 0;
   const match = await deps.rpc("setup_reply_email_match", { p_thread: m.threadId ?? null, p_from: from });
   const record = typeof match.data === "string" ? match.data : null;
@@ -281,32 +285,71 @@ export async function keepSetupAttachments(
   return kept;
 }
 
+/** The addresses and thread of a message, from its headers alone. */
+function headOf(m: GmailMessage): MessageHead & { from: string } {
+  const headers = new Map((m.payload?.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]));
+  const from = addr(headers.get("from"))[0] ?? "";
+  return {
+    id: m.id,
+    thread: m.threadId ?? null,
+    from,
+    addresses: [...new Set([from, ...addr(headers.get("to")), ...addr(headers.get("cc"))].filter(Boolean))],
+  };
+}
+
+/** #4847: messages listed (and saved as done) at a time, for the back-fill and a catch-up. */
+export const PAGE_SIZE = 25;
+/** #4847: header reads in flight at once. */
+export const HEAD_READS = 5;
+/** #4847: back-fill pages a mailbox gets in one run, and the run's time after which no new page starts. */
+export const BACKFILL_PAGES = 4;
+export const BACKFILL_BUDGET_MS = 90_000;
+const HEAD_QUERY = "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc";
+
+/** One message, or null when it is gone. */
+async function readMessage(
+  deps: GmailDeps,
+  token: string,
+  mailbox: string,
+  id: string,
+  query: string,
+): Promise<GmailMessage | null> {
+  try {
+    return await gget(
+      deps,
+      token,
+      `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(id)}?${query}`,
+      "message",
+    ) as unknown as GmailMessage;
+  } catch (e) {
+    // #4847: Gmail answers 404 for a message deleted after history or a list named it. It no longer exists, so
+    // there is nothing to log: skip it, or every retry stops on the same message and the mailbox never moves on.
+    // Every other error still fails the pass.
+    if ((e as { status?: number }).status !== 404) throw e;
+    (deps.log ?? console.log)(`[gmail-sync] message ${id.slice(0, 6)} is gone (404); skipped`);
+    return null;
+  }
+}
+
 async function ingestIds(
   deps: GmailDeps,
   token: string,
   mailbox: string,
   ids: string[],
 ): Promise<number> {
+  const heads: MessageHead[] = [];
+  for (let i = 0; i < ids.length; i += HEAD_READS) {
+    const read = await Promise.all(
+      ids.slice(i, i + HEAD_READS).map((id) => readMessage(deps, token, mailbox, id, HEAD_QUERY)),
+    );
+    for (const m of read) if (m) heads.push(headOf(m));
+  }
+  const wanted = await deps.wanted(mailbox, heads);
   let logged = 0;
-  for (const id of ids) {
-    let m: GmailMessage;
-    try {
-      m = await gget(
-        deps,
-        token,
-        `${GMAIL}/${encodeURIComponent(mailbox)}/messages/${
-          encodeURIComponent(id)
-        }?format=full`,
-        "message",
-      ) as unknown as GmailMessage;
-    } catch (e) {
-      // #4847: Gmail answers 404 for a message deleted after history or a list named it. It no longer exists, so
-      // there is nothing to log: skip it, or every retry stops on the same message and the mailbox never moves on.
-      // Every other error still fails the pass.
-      if ((e as { status?: number }).status !== 404) throw e;
-      (deps.log ?? console.log)(`[gmail-sync] message ${id.slice(0, 6)} is gone (404); skipped`);
-      continue;
-    }
+  for (const { id } of heads) {
+    if (!wanted.has(id)) continue;
+    const m = await readMessage(deps, token, mailbox, id, "format=full");
+    if (!m) continue;
     const r = await deps.rpc("gmail_ingest_message", {
       p_mailbox: mailbox,
       p_msg: parseGmail(m),
@@ -442,7 +485,7 @@ async function catchupPass(
   let cursor = c.cursor;
   let logged = 0;
   for (;;) {
-    const q = new URLSearchParams({ q: `after:${Math.floor(Date.parse(c.since) / 1000)}`, maxResults: "100" });
+    const q = new URLSearchParams({ q: `after:${Math.floor(Date.parse(c.since) / 1000)}`, maxResults: String(PAGE_SIZE) });
     if (cursor) q.set("pageToken", cursor);
     const list = await gget(deps, token, `${base}/messages?${q}`, "catch-up page") as { messages?: { id: string }[]; nextPageToken?: string };
     logged += await ingestIds(deps, token, mailbox, [...new Set((list.messages ?? []).map((m) => m.id))]);
@@ -803,7 +846,10 @@ export async function handleGmail(
   }
   if (mode === "backfill") {
     let pages = 0, logged = 0;
-    // #4847 M47: mailboxes already back-filled get the recent pass in the same run (push is not set up).
+    const deadline = (deps.now?.() ?? Date.now()) + BACKFILL_BUDGET_MS;
+    // #4847: push work owed goes first, so a long back-fill can never keep a failed push from being retried.
+    const push = await sweepPush(deps, boxes);
+    // #4847 M47: mailboxes already back-filled get the recent pass in the same run.
     const recent = await syncRecent(deps, boxes.filter((x) => !!x.backfill_done_at).map((b) => b.mailbox));
     if (recent.keys_missing) return workspaceKeyMissing();
     for (const b of boxes.filter((x) => !x.backfill_done_at).slice(0, 2)) {
@@ -812,29 +858,33 @@ export async function handleGmail(
       const after = (b.backfill_from ??
         new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10))
         .replace(/-/g, "/");
-      const q = new URLSearchParams({ q: `after:${after}`, maxResults: "100" });
-      if (b.backfill_cursor) q.set("pageToken", b.backfill_cursor);
+      let cursor = b.backfill_cursor;
       try {
-        const list = await gget(
-          deps,
-          token,
-          `${GMAIL}/${encodeURIComponent(b.mailbox)}/messages?${q}`,
-          "backfill page",
-        ) as { messages?: { id: string }[]; nextPageToken?: string };
-        const ids = (list.messages ?? []).map((m) => m.id);
-        logged += await ingestIds(deps, token, b.mailbox, ids);
-        pages++;
-        await deps.rpc("gmail_sync_state_set", {
-          p_mailbox: b.mailbox,
-          p_patch: {
-            backfill_cursor: list.nextPageToken ?? null,
-            seen_add: ids.length,
-            ...(list.nextPageToken ? {} : {
-              backfill_done_at: new Date(deps.now?.() ?? Date.now())
-                .toISOString(),
-            }),
-          },
-        });
+        for (let page = 0; page < BACKFILL_PAGES; page++) {
+          const q = new URLSearchParams({ q: `after:${after}`, maxResults: String(PAGE_SIZE) });
+          if (cursor) q.set("pageToken", cursor);
+          const list = await gget(
+            deps,
+            token,
+            `${GMAIL}/${encodeURIComponent(b.mailbox)}/messages?${q}`,
+            "backfill page",
+          ) as { messages?: { id: string }[]; nextPageToken?: string };
+          const ids = (list.messages ?? []).map((m) => m.id);
+          logged += await ingestIds(deps, token, b.mailbox, ids);
+          pages++;
+          cursor = list.nextPageToken ?? null;
+          // Saved after every page: a run stopped later keeps this one.
+          const saved = await deps.rpc("gmail_sync_state_set", {
+            p_mailbox: b.mailbox,
+            p_patch: {
+              backfill_cursor: cursor,
+              seen_add: ids.length,
+              ...(cursor ? {} : { backfill_done_at: new Date(deps.now?.() ?? Date.now()).toISOString() }),
+            },
+          });
+          if (saved.error) throw new Error(`save: ${saved.error.message ?? ""}`);
+          if (!cursor || (deps.now?.() ?? Date.now()) >= deadline) break;
+        }
       } catch (e) {
         await deps.rpc("gmail_sync_state_set", {
           p_mailbox: b.mailbox,
@@ -842,7 +892,6 @@ export async function handleGmail(
         });
       }
     }
-    const push = await sweepPush(deps, boxes);
     return json(200, { ok: true, pages, logged, recent, push });
   }
   return json(400, {

@@ -820,6 +820,7 @@ Deno.test("Gmail: attachments are kept only for a card with an open setup reques
     settings: () => Promise.resolve({}),
     jwks: () => Promise.resolve({ keys: [] }),
     token: () => Promise.resolve("t"),
+    wanted: (_box: string, heads: { id: string }[]) => Promise.resolve(new Set(heads.map((h) => h.id))),
     rpc: (name: string, args: Record<string, unknown>) => {
       rpcCalls.push({ name, args });
       if (name === "setup_reply_email_match") {

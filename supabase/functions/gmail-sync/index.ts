@@ -7,6 +7,7 @@ import { isAuthorizedCronCaller } from "../_shared/cronCallerAuth.ts";
 import { parseDriveCredentialBundle } from "../brand-group-files/drive.ts";
 import { fetchWithTimeout } from "../_shared/outreachHttp.ts";
 import { delegatedToken, GOOGLE_CERTS, handleGmail } from "./handler.ts";
+import { wantedMessages } from "./wanted.ts";
 
 let certs: { at: number; keys: (JsonWebKey & { kid?: string })[] } | null =
   null;
@@ -52,6 +53,32 @@ export async function handler(req: Request): Promise<Response> {
       return { keys: certs.keys };
     },
     rpc: async (name, args) => await service.rpc(name, args),
+    // #4847: three small reads decide which messages are read in full. A read that fails throws, so the pass is
+    // retried instead of skipping mail.
+    wanted: (mailbox, heads) =>
+      wantedMessages({
+        cards: async (addresses) => {
+          const { data, error } = await service.from("crm_record_identifiers").select("record_id, value_key")
+            .eq("kind", "email").in("value_key", addresses);
+          if (error) throw new Error(`cards: ${String(error.message ?? "").slice(0, 120)}`);
+          return (data ?? []).map((r) => ({ address: String(r.value_key), record: String(r.record_id) }));
+        },
+        logged: async (box, ids) => {
+          const { data, error } = await service.from("crm_email_log").select("gmail_id, record_id")
+            .eq("mailbox", box).in("gmail_id", ids);
+          if (error) throw new Error(`logged: ${String(error.message ?? "").slice(0, 120)}`);
+          return (data ?? []).map((r) => ({ id: String(r.gmail_id), record: String(r.record_id) }));
+        },
+        openSetups: async (threads, records) => {
+          const open = service.from("crm_upload_tokens").select("gmail_thread_id, record_id").eq("kind", "setup")
+            .not("sent_at", "is", null).is("revoked_at", null).gt("expires_at", new Date().toISOString());
+          const { data, error } = await (threads.length
+            ? open.in("gmail_thread_id", threads)
+            : open.in("record_id", records));
+          if (error) throw new Error(`setups: ${String(error.message ?? "").slice(0, 120)}`);
+          return (data ?? []).map((r) => ({ thread: r.gmail_thread_id ? String(r.gmail_thread_id) : null, record: String(r.record_id) }));
+        },
+      }, mailbox.toLowerCase(), heads),
     // #4943: Pub/Sub's acknowledgement deadline is short; on the edge runtime the pass continues after the 200.
     background: waitUntil ? (p) => waitUntil(p) : undefined,
     // #4847 B2: a reply attachment on a card with an open setup request goes into the host library (To sort).
