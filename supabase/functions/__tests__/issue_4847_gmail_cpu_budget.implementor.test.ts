@@ -6,6 +6,7 @@
 //
 // FAILS-ON-REVERT: the old handler reads every message with format=full, saves nothing until 100 messages are done,
 // ignores a failed save and runs sweepPush last, so 5 of the 6 handler tests fail on it; wanted.ts does not exist there.
+// MINGLA-INVARIANT: I-GMAIL-FULL-READ-ONLY-WHEN-WANTED | issue #4847 | gmail-sync reads message headers first and downloads a full message only when wantedMessages says a card needs it.
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { BACKFILL_BUDGET_MS, BACKFILL_PAGES, handleGmail, HEAD_READS, PAGE_SIZE } from "../gmail-sync/handler.ts";
 import { LOOKUP_CHUNK, type MessageHead, type WantedLookups, wantedMessages } from "../gmail-sync/wanted.ts";
