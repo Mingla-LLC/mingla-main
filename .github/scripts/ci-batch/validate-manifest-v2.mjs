@@ -1008,7 +1008,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 bundle 5 (door sales closed when every date is cancelled): migration 20290316003281_issue_3281_door_open_dates registered after 20290315144962 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it drift-guards issue_4830_door_price, which S2c defines and both skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #3281 bundle 5 merge of origin/main 97b5fd95a (#5001, #5007, #5010: #4943 step B through 20290315194943): main's rows, suites and filtered-replay skips kept; 20290316003281_issue_3281_door_open_dates listed after 20290315194943 in the #1857, #1931 and #2117 inventories, its EXACT-filename skips kept beside main's in the #1931 baseline and #2117 phase-1 filtered replays, its pg17 suite and sidecar kept in both suite lists; re-sealed.
 // #3281 bundle 5 merge of origin/main a82bfb5dc (#5009: #4572 pending-venue rename 20290315204572 and 20290315214572): main's rows and suites kept, this branch's 20290316003281 row after them; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "c2f0ab02ce5aca61ce34bf8528942ad5c6a840f7f0a021ad2d80a06de2c5ba5f";
+// #4931 cancelled-event guest notices: migration 20290317004931_issue_4931_cancelled_event_guest_notices registered after 20290316003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they skip the #3281 migrations it reads and drift-guards); its pg17 suite, structural test, hunks file and sidecars registered in both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "fefdd1716810601ec395ba46acd93f1d55ba1ae098cbedc2955f1f7ea5b6e89a";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

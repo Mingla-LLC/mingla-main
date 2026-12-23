@@ -48,7 +48,12 @@ export type SmsTemplateKey =
   | "S20L"
   | "S20VL"
   | "S20DL"
-  | "S21";
+  | "S21"
+  | "S22"
+  | "S22N"
+  | "S22A"
+  | "S22D"
+  | "S22O";
 
 export type BuyerSmsNoun = "ticket" | "booking" | "pass" | "receipt";
 
@@ -310,7 +315,30 @@ function render(key: SmsTemplateKey, s: NormalizedSlots): string {
       return `Mingla: ${s.title} has a new venue.`;
     case "S20DL":
       return `Mingla: ${s.title} has changed.`;
+    // Issue #4931 — the event, or one of its dates, is cancelled. `stateWord`
+    // is the money sentence for a guest who paid; the link is optional.
+    case "S22":
+      return cancelled(`${s.title}, ${s.date}, is cancelled.`, s);
+    case "S22N":
+      return cancelled(`${s.title} is cancelled.`, s);
+    case "S22A":
+      return cancelled(`All dates of ${s.title} are cancelled.`, s);
+    case "S22D":
+      return cancelled(
+        `The ${[s.date, s.time].filter(Boolean).join(" ")} date of ${s.title} is cancelled.`,
+        s,
+      );
+    case "S22O":
+      return cancelled(`One date of ${s.title} is cancelled.`, s);
   }
+}
+
+function cancelled(what: string, s: NormalizedSlots): string {
+  return [
+    `Mingla: ${what}`,
+    s.stateWord,
+    s.link.length > 0 ? `Details: ${s.link}` : "",
+  ].filter((part) => part.length > 0).join(" ");
 }
 
 function gsm7Length(text: string): number {
@@ -431,6 +459,26 @@ export function fitTitleToSegment(
   }
   // Shortening cannot make it fit: keep the whole title.
   return full;
+}
+
+/**
+ * Issue #4931 — a cancellation text that never throws for length: when the
+ * link does not fit one segment, the same words go without it.
+ */
+export function renderCancelledSms(
+  key: "S22" | "S22N" | "S22A" | "S22D" | "S22O",
+  slots: BuyerSmsSlots,
+): string {
+  try {
+    return renderBuyerSms(key, slots);
+  } catch (error) {
+    if (
+      !(error instanceof Error &&
+        error.message.startsWith("sms_template_overflow"))
+    ) throw error;
+    console.info(JSON.stringify({ event: "cancel_sms_link_omitted", key }));
+    return renderBuyerSms(key, { ...slots, link: null });
+  }
 }
 
 const CHANGE_NO_LINK = { S20: "S20L", S20V: "S20VL", S20D: "S20DL" } as const;

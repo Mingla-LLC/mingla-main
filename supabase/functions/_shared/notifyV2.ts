@@ -1287,7 +1287,12 @@ export interface RsvpChannelInput {
   contact: string | null;
   // Issue #3827 — `buyer_event_updated` is the email-only category for a
   // ticket or experience buyer told about a live edit.
-  category_key: "rsvp_acknowledgement" | "rsvp_pass" | "buyer_event_updated";
+  // Issue #4931 — `buyer_event_cancelled` is every channel, for any guest.
+  category_key:
+    | "rsvp_acknowledgement"
+    | "rsvp_pass"
+    | "buyer_event_updated"
+    | "buyer_event_cancelled";
   payload: Record<string, unknown>;
   idempotency_key: string;
   title: string;

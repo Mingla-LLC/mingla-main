@@ -100,6 +100,7 @@ function installFixture(scenario: () => Scenario, seen: Observed): () => void {
       if (leaf === "issue_4508_take_guest_notices") return jsonResponse([]);
       if (leaf === "issue_4508_take_friend_going_notices") return jsonResponse([]);
       if (leaf === "issue_4508_list_friend_going_failures") return jsonResponse([]);
+      if (leaf === "event_cancel_notice_list_failures") return jsonResponse([]);
       if (leaf === "issue_4508_list_ceiling_hits") return jsonResponse([]);
       if (leaf === "claim_rsvp_notification_deliveries") {
         return jsonResponse([{
@@ -133,7 +134,10 @@ function installFixture(scenario: () => Scenario, seen: Observed): () => void {
       if (leaf === "issue_4422_claim_unreached_guest_alerts") {
         return jsonResponse([]);
       }
-      if (leaf === "event_edit_notice_fanout") {
+      if (
+        leaf === "event_edit_notice_fanout" ||
+        leaf === "event_cancel_notice_fanout"
+      ) {
         return jsonResponse({ notices: 0, rows: 0 });
       }
       if (leaf === "can_send" || leaf === "mark_rsvp_notification_provider_io") {
