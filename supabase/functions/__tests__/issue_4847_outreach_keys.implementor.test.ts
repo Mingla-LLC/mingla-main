@@ -111,6 +111,7 @@ Deno.test("every channel function answers 503 while its key is missing", async (
       jwks: () => Promise.resolve({ keys: [] }),
       rpc,
       token: () => Promise.resolve(null),
+      wanted: (_box: string, heads: { id: string }[]) => Promise.resolve(new Set(heads.map((h) => h.id))),
     })).status,
   ];
   assertEquals(statuses, [503, 503, 503, 503, 503, 503]);
@@ -133,6 +134,7 @@ Deno.test("Gmail is not in the OUTREACH bundle; its 503 names the drive_storage 
     jwks: () => Promise.resolve({ keys: [] }),
     rpc,
     token: () => Promise.resolve(null),
+    wanted: (_box: string, heads: { id: string }[]) => Promise.resolve(new Set(heads.map((h) => h.id))),
   });
   assertEquals(r.status, 503);
   const b = await r.json();

@@ -8127,6 +8127,7 @@
       "paths": [
         "mingla-admin/src/lib/crmBoardLoader.js",
         "supabase/functions/gmail-sync/index.ts",
+        "supabase/functions/gmail-sync/wanted.ts",
         "supabase/migrations/20290305304943_issue_4943_crm_business_line_stored.sql",
         "supabase/migrations/20290305314943_issue_4943_crm_board_paged.sql",
         "supabase/migrations/20290305324943_issue_4943_crm_sibling_reads.sql",
