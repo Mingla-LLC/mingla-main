@@ -252,7 +252,11 @@ export function ownSenderMessage(
     typeof v === "string" && v.length > 0
   ) ?? "unknown";
   const row = pushKind(kind);
-  const data = withPushLink(kind, { ...raw, type: kind });
+  // recipientId lets the app ignore an old notification left on a phone someone else now uses.
+  const data = {
+    ...withPushLink(kind, { ...raw, type: kind }),
+    recipientId: payload.targetUserId,
+  };
   const key = payload.oneSignalIdempotencyKey ??
     (typeof raw.notificationId === "string" ? raw.notificationId : null) ??
     crypto.randomUUID();
