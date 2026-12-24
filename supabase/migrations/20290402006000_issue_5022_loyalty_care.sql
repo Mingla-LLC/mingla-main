@@ -303,7 +303,7 @@ CREATE FUNCTION public.loyalty_alerts_next(p_sent bigint[] DEFAULT '{}', p_limit
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
   UPDATE public.loyalty_alerts SET sent_at = now() WHERE id = ANY (p_sent) AND sent_at IS NULL;
-  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', a.id, 'kind', a.kind, 'brandId', a.brand_id, 'detail', a.detail, 'at', a.created_at) ORDER BY a.id), '[]')
+  RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', a.id, 'kind', a.kind, 'about', a.about, 'brandId', a.brand_id, 'detail', a.detail, 'at', a.created_at) ORDER BY a.id), '[]')
     FROM (SELECT * FROM public.loyalty_alerts WHERE sent_at IS NULL ORDER BY id LIMIT LEAST(GREATEST(p_limit, 1), 200)) a);
 END $fn$;
 

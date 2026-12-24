@@ -337,3 +337,8 @@ public_referral_landing(p_slug text, p_listing_kind text, p_listing_id uuid)
 # signed-out click can be attributed. Returns the listing target only.
 referral_link_resolve(p_slug text)
 tracking_link_resolve(p_slug text)
+
+# === #5022 Loyalty: what a host's card offers, on a host or event page before
+# sign-in. The brand's name, the public deal and whether the event counts. Null
+# when the brand has no loyalty. No guest, order or money data. ===
+loyalty_offer(p_brand_id uuid, p_event_id uuid)
