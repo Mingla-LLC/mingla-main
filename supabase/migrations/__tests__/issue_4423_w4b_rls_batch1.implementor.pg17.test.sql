@@ -118,7 +118,8 @@ insert into w4b_expected (tablename, policyname, cmd, permissive, roles, qual, w
   ('notification_preferences', 'Users can insert their own preferences', 'INSERT', 'PERMISSIVE', 'public', null, '(auth.uid() = user_id)'),
   ('notification_preferences', 'Users can read their own preferences', 'SELECT', 'PERMISSIVE', 'public', '(auth.uid() = user_id)', null),
   ('notification_preferences', 'Users can update their own preferences', 'UPDATE', 'PERMISSIVE', 'public', '(auth.uid() = user_id)', '(auth.uid() = user_id)'),
-  ('notifications', 'Users can delete own notifications', 'DELETE', 'PERMISSIVE', 'public', '(auth.uid() = user_id)', null),
+  -- #4931: the Explorer app no longer deletes the Host app's rows.
+  ('notifications', 'Users can delete own notifications', 'DELETE', 'PERMISSIVE', 'public', '((auth.uid() = user_id) AND (type !~~ ''business.%''::text) AND (type !~~ ''stripe.%''::text) AND (type !~~ ''admin.%''::text))', null),
   ('notifications', 'Users can read own notifications', 'SELECT', 'PERMISSIVE', 'public', '(auth.uid() = user_id)', null),
   ('notifications', 'Users can update own notifications (mark read)', 'UPDATE', 'PERMISSIVE', 'public', '(auth.uid() = user_id)', '(auth.uid() = user_id)'),
   ('team_mentions', 'team_mentions_recipient_read', 'SELECT', 'PERMISSIVE', 'authenticated', '(target_user_id = auth.uid())', null),
