@@ -5,7 +5,7 @@
  */
 
 import type { BusinessPushData } from "./businessNotificationRouting";
-import { resolvePushOpen, type PushItemCheck } from "./pushTargets";
+import { pushRecipientId, resolvePushOpen, type PushItemCheck } from "./pushTargets";
 
 export type PushRecipient = "mine" | "other" | "unknown";
 
@@ -13,6 +13,7 @@ export interface PushOpenDeps {
   /** Resolves once the stored current brand has loaded. */
   brandStoreReady: () => Promise<void>;
   currentBrandId: () => string | null;
+  currentUserId: () => Promise<string | null>;
   /** Is the inbox row behind this push this person's own? */
   recipient: (notificationId: string) => Promise<PushRecipient>;
   /** null: could not tell. `found: false`: deleted, or not yours to see. */
@@ -39,11 +40,18 @@ const FLOOR_SCREEN = /^\/venue\/[^/?]+(\/till|\?module=orders)/;
 
 export async function openPushData(data: BusinessPushData, deps: PushOpenDeps): Promise<PushOpenOutcome> {
   await deps.brandStoreReady();
-  if (typeof data.notificationId === "string" && data.notificationId.length > 0) {
-    if ((await deps.recipient(data.notificationId)) === "other") {
-      deps.notice(...PUSH_NOTICES.otherPerson);
-      return "other_person";
-    }
+  // The push names its person (#4931); an older one is checked by its inbox row.
+  const addressee = pushRecipientId(data);
+  let forSomeoneElse = false;
+  if (addressee !== null) {
+    const me = await deps.currentUserId();
+    forSomeoneElse = me !== null && me !== addressee;
+  } else if (typeof data.notificationId === "string" && data.notificationId.length > 0) {
+    forSomeoneElse = (await deps.recipient(data.notificationId)) === "other";
+  }
+  if (forSomeoneElse) {
+    deps.notice(...PUSH_NOTICES.otherPerson);
+    return "other_person";
   }
   const plan = resolvePushOpen(data);
   const go = (target: string): void => {

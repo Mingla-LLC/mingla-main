@@ -24,6 +24,7 @@ const CONV = id(5);
 const MSG = id(6);
 const ITEM = id(7);
 const CURRENT = "99999999-9999-4999-8999-999999999999";
+const ME = id(8);
 
 const rows: [string, Record<string, unknown>, string][] = [
   ["business.order_paid", { eventId: EVENT, orderId: ORDER }, `/event/${EVENT}/orders/${ORDER}`],
@@ -95,6 +96,7 @@ describe("openPushData", () => {
     deps = {
       brandStoreReady: async () => { log.push("ready"); },
       currentBrandId: () => CURRENT,
+      currentUserId: async () => ME,
       recipient: async () => "mine",
       readItem: async () => ({ found: true, brandId: BRAND }),
       isOnBrand: async () => true,
@@ -137,6 +139,12 @@ describe("openPushData", () => {
     deps.readItem = async () => null;
     deps.isOnBrand = async () => null;
     await expect(openPushData(paid, deps)).resolves.toBe("opened");
+  });
+
+  test("a push naming another person opens nothing, whatever the inbox says", async () => {
+    await expect(openPushData({ ...paid, recipientId: id(9) }, deps)).resolves.toBe("other_person");
+    expect(log).toEqual(["ready", `notice ${PUSH_NOTICES.otherPerson[0]}`]);
+    await expect(openPushData({ ...paid, recipientId: ME }, deps)).resolves.toBe("opened");
   });
 
   test("someone else's push opens nothing", async () => {

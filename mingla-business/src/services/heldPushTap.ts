@@ -9,6 +9,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { BusinessPushData } from "./businessNotificationRouting";
 import type { PushRecipient } from "./pushOpen";
+import { pushRecipientId } from "./pushTargets";
 
 export const HELD_PUSH_KEY = "mingla-business.heldPushTap.v2";
 export const LAST_PUSH_USER_KEY = "mingla-business.lastPushUser.v1";
@@ -17,7 +18,7 @@ export const HELD_PUSH_TTL_MS = 24 * 60 * 60 * 1000;
 export interface HeldPushTap {
   data: BusinessPushData;
   heldAt: number;
-  /** The signed-in (or last signed-in) person when the push was tapped. */
+  /** Who the push names; else the signed-in (or last signed-in) person. */
   userId: string | null;
 }
 
@@ -29,6 +30,8 @@ export function heldTapAllowed(
   now: number,
 ): boolean {
   if (!(now - held.heldAt >= 0 && now - held.heldAt <= HELD_PUSH_TTL_MS)) return false;
+  const addressee = pushRecipientId(held.data);
+  if (addressee !== null) return addressee === userId;
   // The inbox row is the proof; without it, the person on this phone when tapped.
   if (recipient !== "unknown") return recipient === "mine";
   return held.userId === userId;
@@ -56,7 +59,8 @@ export function holdPushTap(
   now: number = Date.now(),
 ): Promise<void> {
   return inOrder(async () => {
-    const userId = signedInUserId ?? (await AsyncStorage.getItem(LAST_PUSH_USER_KEY));
+    const userId =
+      pushRecipientId(data) ?? signedInUserId ?? (await AsyncStorage.getItem(LAST_PUSH_USER_KEY));
     const held: HeldPushTap = { data, heldAt: now, userId };
     await AsyncStorage.setItem(HELD_PUSH_KEY, JSON.stringify(held));
   }, undefined);

@@ -50,6 +50,16 @@ describe("held push tap", () => {
     await expect(takeHeldPushTap("ben", async () => "mine", at(2_000))).resolves.toEqual(data);
   });
 
+  test("a push that names its person is held for them, not for the last one signed in", async () => {
+    const ADA = "aaaaaaaa-1111-4111-8111-111111111111";
+    const BEN = "bbbbbbbb-1111-4111-8111-111111111111";
+    await rememberPushUser(ADA);
+    await holdPushTap({ ...data, recipientId: BEN }, null, 1_000);
+    await expect(takeHeldPushTap(ADA, unknown, at(2_000))).resolves.toBeNull();
+    await holdPushTap({ ...data, recipientId: BEN }, null, 1_000);
+    await expect(takeHeldPushTap(BEN, unknown, at(2_000))).resolves.toEqual({ ...data, recipientId: BEN });
+  });
+
   test("expires after 24 hours", async () => {
     await holdPushTap(data, "ada", 1_000);
     await expect(takeHeldPushTap("ada", async () => "mine", at(1_001 + HELD_PUSH_TTL_MS))).resolves.toBeNull();

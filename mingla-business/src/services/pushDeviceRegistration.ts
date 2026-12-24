@@ -58,6 +58,8 @@ let last: (PushDevice & { at: number }) | null = null;
 /** The server has no such function: stop asking until the next launch. */
 let unavailable = false;
 let watching = false;
+/** The register call on the wire, if any: sign-out waits for it. */
+let inFlight: Promise<void> | null = null;
 let queue: Promise<void> = Promise.resolve();
 
 function platform(): "ios" | "android" | null {
@@ -85,18 +87,23 @@ async function register(): Promise<void> {
   if (!shouldRegister(last, next, Date.now())) return;
   const { data } = await supabase.auth.getSession();
   if (data.session?.user?.id !== me || userId !== me) return;
-  const { error } = await supabase.rpc("register_push_device", {
-    p_app: "business",
-    p_platform: os,
-    p_token: address,
-    p_permission: next.permission,
-    p_app_build: next.build,
+  const call = Promise.resolve(
+    supabase.rpc("register_push_device", {
+      p_app: "business",
+      p_platform: os,
+      p_token: address,
+      p_permission: next.permission,
+      p_app_build: next.build,
+    }),
+  ).then(({ error }) => {
+    if (error) {
+      if (error.code === "PGRST202") unavailable = true;
+      return;
+    }
+    last = { ...next, at: Date.now() };
   });
-  if (error) {
-    if (error.code === "PGRST202") unavailable = true;
-    return;
-  }
-  last = { ...next, at: Date.now() };
+  inFlight = call.catch(() => {});
+  await call;
 }
 
 /** One report at a time; never rejects. */
@@ -129,18 +136,24 @@ export function setPushDeviceUser(next: string | null): void {
 /** Before sign-out, while the session is still valid. Never hangs sign-out. */
 export async function unregisterPushDevice(): Promise<void> {
   const os = platform();
-  const address = os === null ? null : normalisePushToken(os, token);
-  userId = null;
-  last = null;
-  if (os === null || address === null || unavailable) return;
+  const leaving = userId;
+  userId = null; // a register not yet sent gives up
+  const work = async (): Promise<void> => {
+    // One already sent must land first, or it would re-attach this phone.
+    await inFlight;
+    const address = last?.token ?? (os === null ? null : normalisePushToken(os, token));
+    last = null;
+    if (os === null || address === null || unavailable) return;
+    // Past the time limit someone else may be signed in: leave their phone be.
+    const { data } = await supabase.auth.getSession();
+    if (leaving !== null && data.session?.user?.id !== leaving) return;
+    const { error } = await supabase.rpc("unregister_push_device", { p_app: "business", p_platform: os, p_token: address });
+    if (error?.code === "PGRST202") unavailable = true;
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      Promise.resolve(
-        supabase.rpc("unregister_push_device", { p_app: "business", p_platform: os, p_token: address }),
-      ).then((result) => {
-        if (result.error?.code === "PGRST202") unavailable = true;
-      }),
+      work(),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, UNREGISTER_TIMEOUT_MS);
       }),
@@ -158,5 +171,6 @@ export function __resetPushDeviceRegistrationForTests(): void {
   last = null;
   unavailable = false;
   watching = false;
+  inFlight = null;
   queue = Promise.resolve();
 }

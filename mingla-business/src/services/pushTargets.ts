@@ -219,6 +219,11 @@ function programLinkTarget(link: Link): string | null {
 
 const OUTSIDE_BRANDS = /^\/(support|team|pending-brand-invite|partner|\(tabs\)|messages$)/;
 
+/** The person our sender addressed this push to; older pushes name nobody. */
+export function pushRecipientId(data: BusinessPushData): string | null {
+  return idOf(data, "recipientId");
+}
+
 /** The older routing builds paths from raw values: give it only safe ids. */
 function safeData(data: BusinessPushData): BusinessPushData {
   const safe: BusinessPushData = {};

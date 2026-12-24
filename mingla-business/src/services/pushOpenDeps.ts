@@ -64,6 +64,7 @@ export function pushOpenDeps(
   return {
     brandStoreReady,
     currentBrandId: () => useCurrentBrandStore.getState().currentBrandId,
+    currentUserId: () => within(userId(), null),
     recipient: pushRecipient,
     readItem: (check) =>
       within(

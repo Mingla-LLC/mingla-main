@@ -102,6 +102,29 @@ describe("push device registration", () => {
     expect(mockRpc.mock.calls[1][0]).toBe("unregister_push_device");
   });
 
+  test("sign-out waits for a registration still in flight, then unregisters", async () => {
+    let land: (value: { error: unknown }) => void = () => {};
+    mockRpc.mockReturnValueOnce(new Promise((resolve) => { land = resolve; }));
+    mockUser = "ada";
+    setPushDeviceUser("ada");
+    mockToken?.(TOKEN);
+    for (let i = 0; i < 20 && mockRpc.mock.calls.length === 0; i += 1) await Promise.resolve();
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    const done = unregisterPushDevice();
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    land({ error: null });
+    await done;
+    expect(mockRpc.mock.calls.map((call) => call[0])).toEqual(["register_push_device", "unregister_push_device"]);
+  });
+
+  test("an unregister that runs late never touches the next person's phone", async () => {
+    await start();
+    mockUser = "ben";
+    await unregisterPushDevice();
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+  });
+
   test("sign-out calls it while the session is still valid", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const fs = require("fs") as typeof import("fs");
