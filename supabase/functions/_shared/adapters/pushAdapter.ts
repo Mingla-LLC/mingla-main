@@ -141,6 +141,7 @@ async function send(
   }
   let providerMessageId: string | null = null;
   let rejectionCode: string | null = null;
+  let sentByMingla = false;
   const ok = await sendPush({
     targetUserId: input.userId,
     title: input.title,
@@ -151,8 +152,9 @@ async function send(
     iosBadgeType: "Increase",
     iosBadgeCount: 1,
     oneSignalIdempotencyKey: input.idempotencyKey,
-    onAccepted: (id) => {
+    onAccepted: (id, acceptedBy) => {
       providerMessageId = id;
+      sentByMingla = acceptedBy === "mingla";
     },
     onRejected: (safeCode) => {
       rejectionCode = safeCode;
@@ -169,6 +171,8 @@ async function send(
       ? "skipped"
       : "failed",
     providerMessageId,
+    // Only a push our own sender took is labelled; the default stays the old provider.
+    ...(sentByMingla ? { provider: "mingla" } : {}),
     error: ok ? undefined : rejectionCode ?? "push_not_delivered",
   };
 }

@@ -92,6 +92,8 @@ on:
       # and has been failing on main since #1541 deleted what it asserts).
       - "supabase/functions/sms-delivery-reconcile/**"
       - "supabase/functions/host-push-reconcile/**"
+      # #4931: our own push sender; a change to it reruns its suite.
+      - "supabase/functions/push-sender/**"
       - "supabase/functions/notification-retry-sweeper/**"
       - "supabase/functions/termii-delivery-status/**"
       - "supabase/functions/ticket-confirmation-dispatch/**"
@@ -538,6 +540,8 @@ on:
       # and has been failing on main since #1541 deleted what it asserts).
       - "supabase/functions/sms-delivery-reconcile/**"
       - "supabase/functions/host-push-reconcile/**"
+      # #4931: our own push sender; a change to it reruns its suite.
+      - "supabase/functions/push-sender/**"
       - "supabase/functions/notification-retry-sweeper/**"
       - "supabase/functions/termii-delivery-status/**"
       - "supabase/functions/ticket-confirmation-dispatch/**"

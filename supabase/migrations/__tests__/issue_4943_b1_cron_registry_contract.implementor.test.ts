@@ -56,6 +56,8 @@ const followUps = [
   "20290315104943_issue_4943_b13_notifications_broadcast.sql",
   // #4962: the 5-minute deliverability evaluator, registered by the migration that schedules it.
   "20290315144962_issue_4962_email_deliverability_cron.sql",
+  // #4931: the one-minute push sweep, registered by the migration that schedules it.
+  "20290317104931_issue_4931_push_sender.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {

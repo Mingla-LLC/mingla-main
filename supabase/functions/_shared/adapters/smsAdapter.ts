@@ -111,6 +111,8 @@ export interface AdapterResult {
    * for "retry at this specific time".
    */
   retryAfter?: string;
+  /** #4931: set when a push went through Mingla's own sender. */
+  provider?: string | null;
 }
 
 // #1537 — the provider identities this adapter can select between. These are the

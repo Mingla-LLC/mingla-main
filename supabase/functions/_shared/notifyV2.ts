@@ -899,7 +899,7 @@ export async function dispatchV2(
           client,
           claim,
           r.status,
-          CHANNEL_PROVIDER.push,
+          r.provider ?? CHANNEL_PROVIDER.push,
           r.providerMessageId ?? null,
           r.error ?? null,
         );

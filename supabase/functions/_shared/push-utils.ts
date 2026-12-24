@@ -17,6 +17,9 @@
 // back to the consumer app (a business push delivered to the consumer app
 // reaches nobody — SC-A2).
 
+import { pushRoute, queueOwnPush } from "./push/ownSender.ts";
+import { pushKind, withPushLink } from "./push/pushKinds.ts";
+
 export type OneSignalAppType = "consumer" | "business";
 
 // META-ORCH-1074 Sub-A: credentials are read at CALL time (not module-top) so a
@@ -91,11 +94,16 @@ export interface PushPayload {
   oneSignalIdempotencyKey?: string;
   // Lets the generic adapter retain OneSignal's accepted notification ID
   // without changing the longstanding boolean return contract.
-  onAccepted?: (providerMessageId: string) => void;
+  onAccepted?: (
+    providerMessageId: string,
+    provider: "onesignal" | "mingla",
+  ) => void;
   // Lets generic callers distinguish an expected missing subscription from a
   // provider/config failure without exposing the provider response.
   onRejected?: (safeCode: string) => void;
   beforeProviderIo?: () => Promise<void>;
+  // #4931: arrives without sound (a chat at night). Only our own sender can do this.
+  silent?: boolean;
 }
 
 export interface OfferingPushClaimReceipt {
@@ -195,6 +203,79 @@ interface OneSignalResponse {
   external_id?: string;
 }
 
+// The invitation ledger stores a provider app id (a uuid). This one marks our own sender.
+export const OWN_SENDER_APP_ID = "4d494e47-4c41-4000-8000-000000004931";
+
+function validOffering(payload: OfferingPushPayload): boolean {
+  return UUID.test(payload.offeringAttemptId) &&
+    payload.oneSignalIdempotencyKey === payload.offeringAttemptId &&
+    payload.internalProviderClaimKey ===
+      `offering:${payload.offeringAttemptId}:push:v1` &&
+    payload.targetUserId.length > 0 && payload.title.length > 0 &&
+    payload.body.length > 0;
+}
+
+/** Takes the durable claim just before sending. False when it is not for this exact push. */
+async function claimOffering(payload: OfferingPushPayload): Promise<boolean> {
+  let claim: OfferingPushClaimReceipt;
+  try {
+    claim = await payload.beforeProviderIo();
+  } catch (error) {
+    // A rejected claim never crossed the point of no return; caller returns
+    // a retryable 503 and the database remains queued.
+    if (
+      error instanceof Error &&
+      error.message === "offering_push_claim_ineligible"
+    ) throw error;
+    throw new Error("offering_push_claim_unavailable");
+  }
+  return claim.attemptId === payload.offeringAttemptId &&
+    claim.recipientUserId === payload.targetUserId &&
+    claim.internalProviderClaimKey === payload.internalProviderClaimKey &&
+    sameJson(claim.pushPayload, payload.persistedPushPayload) &&
+    claim.pushPayload.title === payload.title &&
+    claim.pushPayload.body === payload.body &&
+    sameJson(payload.data ?? {}, {
+      event_id: payload.persistedPushPayload.eventId,
+      category_key: "offering_invitation",
+      offering_attempt_id: payload.offeringAttemptId,
+    });
+}
+
+/** What our own sender stores: the text plus everything its kind's row decides. */
+export function ownSenderMessage(
+  payload: PushPayload | OfferingPushPayload,
+  offering: boolean,
+): Record<string, unknown> {
+  const raw = payload.data ?? {};
+  const kind = [raw.type, raw.category_key].find((v): v is string =>
+    typeof v === "string" && v.length > 0
+  ) ?? "unknown";
+  const row = pushKind(kind);
+  const data = withPushLink(kind, { ...raw, type: kind });
+  const key = payload.oneSignalIdempotencyKey ??
+    (typeof raw.notificationId === "string" ? raw.notificationId : null) ??
+    crypto.randomUUID();
+  return {
+    title: payload.title,
+    body: payload.body,
+    data,
+    kind,
+    purpose: row.purpose,
+    urgent: row.loud === "pop",
+    channel: row.channel,
+    dedupe_key: offering ? `offering:${key}` : key,
+    silent: (!offering && (payload as PushPayload).silent === true) ||
+      row.loud === "quiet",
+    picture: row.picture?.(data) ?? null,
+    wide_picture: row.picture?.(data)?.of === "event",
+    group: payload.threadId ?? row.group?.(data) ?? null,
+    collapse: payload.collapseId ?? row.collapse?.(data) ?? null,
+    ...(payload.buttons?.length ? { buttons: payload.buttons } : {}),
+    ...(payload.launchUrl ? { url: payload.launchUrl } : {}),
+  };
+}
+
 /**
  * Sends a push notification to a specific user via OneSignal.
  *
@@ -254,6 +335,51 @@ export async function sendPush(
     retryable: false,
   });
 
+  // #4931: one sender per person per app. While our own sender is switched off (or its migration is
+  // not applied) the route is always "provider" and everything below runs as it always has.
+  const route = await pushRoute(appType, payload.targetUserId);
+  if (route === "unavailable") {
+    return offering
+      ? failed("push_route_unavailable", true)
+      : rejectGeneric("push_route_unavailable");
+  }
+  if (route === "mingla") {
+    if (offering) {
+      if (!validOffering(payload)) return failed("local_payload_invalid", false);
+      const claimed = await claimOffering(payload);
+      if (!claimed) return failed("claim_tuple_mismatch", false);
+    } else if (payload.beforeProviderIo) await payload.beforeProviderIo();
+    const queued = await queueOwnPush(
+      appType,
+      payload.targetUserId,
+      ownSenderMessage(payload, offering),
+    );
+    if (!queued.ok) {
+      return offering
+        ? failed("push_queue_unavailable", true)
+        : rejectGeneric("push_queue_unavailable");
+    }
+    if (queued.phones === 0) {
+      return offering
+        ? failed("provider_no_valid_subscription", false)
+        : rejectGeneric("provider_no_valid_subscription");
+    }
+    if (!offering) {
+      payload.onAccepted?.(queued.messageId, "mingla");
+      return true;
+    }
+    return {
+      outcome: "accepted",
+      ok: true,
+      status: "sent",
+      provider: "onesignal",
+      providerAppId: OWN_SENDER_APP_ID,
+      providerMessageId: queued.messageId,
+      safeCode: null,
+      retryable: false,
+    };
+  }
+
   // SC-A2 (LOCKED): if the SELECTED app's credentials are missing, skip+warn
   // and return false — per-app, never a silent cross-app fallback. A business
   // push delivered to the consumer app reaches nobody.
@@ -266,16 +392,9 @@ export async function sendPush(
       : rejectGeneric("provider_config_missing");
   }
 
-  if (
-    offering && (!UUID.test(appId) || (
-      !UUID.test(payload.offeringAttemptId) ||
-      payload.oneSignalIdempotencyKey !== payload.offeringAttemptId ||
-      payload.internalProviderClaimKey !==
-        `offering:${payload.offeringAttemptId}:push:v1` ||
-      payload.targetUserId.length === 0 || payload.title.length === 0 ||
-      payload.body.length === 0
-    ))
-  ) return offering ? failed("local_payload_invalid", false) : false;
+  if (offering && (!UUID.test(appId) || !validOffering(payload))) {
+    return failed("local_payload_invalid", false);
+  }
   if (
     !offering && payload.oneSignalIdempotencyKey &&
     !UUID.test(payload.oneSignalIdempotencyKey)
@@ -322,31 +441,9 @@ export async function sendPush(
   // The durable caller-owned acceptance marker belongs after all local
   // credential/payload preflight and immediately before external I/O.
   if (offering) {
-    let claim: OfferingPushClaimReceipt;
-    try {
-      claim = await payload.beforeProviderIo();
-    } catch (error) {
-      // A rejected claim never crossed the point of no return; caller returns
-      // a retryable 503 and the database remains queued.
-      if (
-        error instanceof Error &&
-        error.message === "offering_push_claim_ineligible"
-      ) throw error;
-      throw new Error("offering_push_claim_unavailable");
+    if (!(await claimOffering(payload))) {
+      return failed("claim_tuple_mismatch", false);
     }
-    if (
-      claim.attemptId !== payload.offeringAttemptId ||
-      claim.recipientUserId !== payload.targetUserId ||
-      claim.internalProviderClaimKey !== payload.internalProviderClaimKey ||
-      !sameJson(claim.pushPayload, payload.persistedPushPayload) ||
-      claim.pushPayload.title !== payload.title ||
-      claim.pushPayload.body !== payload.body ||
-      !sameJson(payload.data ?? {}, {
-        event_id: payload.persistedPushPayload.eventId,
-        category_key: "offering_invitation",
-        offering_attempt_id: payload.offeringAttemptId,
-      })
-    ) return failed("claim_tuple_mismatch", false);
   } else await payload.beforeProviderIo?.();
 
   let response: Response;
@@ -435,7 +532,7 @@ export async function sendPush(
   // A canonical id is authoritative even if OneSignal also supplies a warning.
   if (body.id && (!offering || UUID.test(body.id))) {
     console.log("[push-utils] push accepted", { app: appType });
-    if (!offering) payload.onAccepted?.(body.id);
+    if (!offering) payload.onAccepted?.(body.id, "onesignal");
     return offering
       ? {
         outcome: "accepted",

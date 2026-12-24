@@ -814,6 +814,15 @@
       "status": "live"
     },
     {
+      "jobname": "issue_4931_push_sweep",
+      "schedule": "* * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290317104931_issue_4931_push_sender.sql",
+      "status": "live"
+    },
+    {
       "jobname": "issue_4943_crm_board_changes_compact",
       "schedule": "17 * * * *",
       "active": true,
