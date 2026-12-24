@@ -10,7 +10,6 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 
 import { Sheet } from "../ui/Sheet";
 import { color, radius, space, type } from "../../constants/designSystem";
-import { formatSmsSendWindows } from "../../utils/marketing/smsSendWindow";
 import type { PacedReviewBlock } from "../../features/marketing/deliverabilityComposerCopy";
 import { LazyPacedSendReviewBlock as PacedSendReviewBlock } from "./deliverability/LazyDeliverability";
 
@@ -29,17 +28,12 @@ export interface ComposerReviewSheetProps {
   onClose: () => void;
   onConfirm: () => void;
   /**
-   * ORCH-1270 F-1 — SMS timing info note (all additive + optional; email and
-   * every existing caller are unaffected). When `isSendNow && smsInfoNote`, an
-   * always-on INFORMATIONAL note ("How SMS timing works") + a "Schedule for …"
-   * secondary CTA render above the actions row. It is NOT a warning — it simply
-   * explains that off-hours recipients are held and auto-sent in their next
-   * morning window (nothing is lost). "Send now" stays primary (RC-1 defers
-   * safely). Undefined ⇒ nothing changes.
+   * ORCH-1270 F-1 — an SMS send-now says when texts go out (#4931: at once, at
+   * any hour) and, when the caller can, offers to schedule them for the morning.
    */
   smsInfoNote?: boolean;
-  nextWindowLabel?: string;
-  onScheduleForNextWindow?: () => void;
+  morningLabel?: string;
+  onScheduleForMorning?: () => void;
   /**
    * ORCH-1281 — channel-aware review row (all additive + optional; email and
    * every existing caller are unaffected). When `channelKind === "sms"` the
@@ -119,8 +113,8 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
   onClose,
   onConfirm,
   smsInfoNote,
-  nextWindowLabel,
-  onScheduleForNextWindow,
+  morningLabel,
+  onScheduleForMorning,
   channelKind,
   messagePreview,
   extraPushPreview,
@@ -151,7 +145,7 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
   // review. Informational (not a warning): it tells the operator that off-hours
   // recipients are held and auto-sent in their next window, nothing is lost.
   const showSmsInfoNote = isSendNow && smsInfoNote === true;
-  const scheduleForLabel = `Schedule for ${nextWindowLabel ?? ""}`.trim();
+  const scheduleForLabel = `Schedule for ${morningLabel ?? ""}`.trim();
   return (
     <Sheet
       visible={visible}
@@ -360,15 +354,12 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
           <View style={styles.infoSection}>
             <Text style={styles.infoTitle}>How SMS timing works</Text>
             <Text style={styles.infoBody}>
-              {
-                `Texts only send during each recipient's local hours (${formatSmsSendWindows()}). Anyone outside that window right now is automatically held and sent in their next morning window — nothing is lost. You can also schedule the whole blast for `
-              }
-              {nextWindowLabel ?? ""}
-              {"."}
+              Texts go out right away, day or night. Nigerian networks may not deliver some texts sent between 8 PM and 8 AM there.
+              {onScheduleForMorning !== undefined ? " You can send in the morning instead." : ""}
             </Text>
-            {onScheduleForNextWindow !== undefined ? (
+            {onScheduleForMorning !== undefined ? (
               <Pressable
-                onPress={onScheduleForNextWindow}
+                onPress={onScheduleForMorning}
                 disabled={submitting}
                 accessibilityRole="button"
                 accessibilityLabel={scheduleForLabel}

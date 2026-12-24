@@ -1845,7 +1845,7 @@ $t$;
 -- T-W4-CONC    two Asks at once: enqueue holds the brand lock, so the second sees the first.
 -- T-W4-QUEUE   pages of at most p_limit; a stale claim is retried, then failed after 3 tries;
 --              a queued row older than 24 hours fails; nobody is blocked for 24 hours.
--- T-W4-QUIET   texts wait for 9am-9pm in the page's time zone; email is not delayed.
+-- T-W4-QUIET   requests go at any hour, to every country (#4931).
 -- T-W4-CAP     over the per-brand daily text limit, texts are off for the send (#4541 R5.4).
 -- T-W4-AUTO    decision 13: push is dropped from the switch; due once per page and date two
 --              days before; a run with nothing left settles; a stuck run fails visibly;
@@ -1867,7 +1867,7 @@ $t$;
 -- T-W4-STARTED a request whose guest date has started is skipped at claim ('event_started') (N4).
 -- T-W4-DATES-0 brand_form_guest_dates is static SQL (no EXECUTE) and the columns it reads exist (N6).
 -- FAILS-ON-REVERT (review fixes): deleting the stale-claim UPDATE in claim_batch fails
--- T-W4-QUEUE-2; deleting the brand_form_text_window delay fails T-W4-QUIET-2; deleting the cap
+-- T-W4-QUEUE-2; holding a text by the hour again fails T-W4-QUIET-2; deleting the cap
 -- texts-off rule fails T-W4-CAP-1; replacing brand_form_guest_dates with the page's next date fails
 -- T-W4-DATES-2 and T-W4-DATES-4; restoring the phone and email person key (the 5-argument
 -- brand_form_person_key and its caller) fails T-W4-AUD-1b; deleting the text-limit split in
@@ -1900,7 +1900,7 @@ BEGIN
 END
 $t$;
 
--- Two time zones for the quiet-hours checks: one where it is now midday, one where it is night.
+-- Two time zones: one where it is now midday, one where it is night. Night changes nothing (#4931).
 CREATE TEMP TABLE f4514_tz AS
 SELECT (SELECT name FROM pg_timezone_names WHERE extract(hour FROM now() AT TIME ZONE name) BETWEEN 11 AND 18
          AND name LIKE 'Etc/GMT%' ORDER BY name LIMIT 1) AS day_tz,
@@ -1910,12 +1910,6 @@ UPDATE public.events SET timezone = (SELECT day_tz FROM f4514_tz) WHERE id = (SE
 
 DO $t$
 BEGIN
-  PERFORM pg_temp.f_assert(public.brand_form_text_window('UTC', '2028-01-01 15:00Z') = '2028-01-01 15:00Z'
-      AND public.brand_form_text_window('UTC', '2028-01-01 23:30Z') = '2028-01-02 09:00Z'
-      AND public.brand_form_text_window('UTC', '2028-01-01 05:00Z') = '2028-01-01 09:00Z'
-      AND public.brand_form_text_window('America/New_York', '2028-01-01 12:00Z') = '2028-01-01 14:00Z'
-      AND public.brand_form_text_window('Not/AZone', '2028-01-01 23:30Z') = '2028-01-02 09:00Z',
-    'T-W4-QUIET-1 the text window: daytime unchanged, night moves to 9am local, an unknown zone reads as UTC');
   PERFORM pg_temp.f_assert(public.brand_form_person_key(NULL, 'rsvp', '00000000-0000-4000-8000-000000000001') = 's:rsvp:00000000-0000-4000-8000-000000000001'
       AND public.brand_form_person_key(NULL, 'order', '00000000-0000-4000-8000-000000000002') = 's:order:00000000-0000-4000-8000-000000000002'
       AND public.brand_form_person_key('00000000-0000-4000-8000-000000000003', 'rsvp', gen_random_uuid()) = 'u:00000000-0000-4000-8000-000000000003'
@@ -2137,23 +2131,29 @@ BEGIN
   v := public.brand_form_request_enqueue(v_em, v_w, v_e10, 'ask', 'everyone', v_ike, ARRAY['sms', 'email']);
   RESET ROLE;
   SELECT id INTO v_send FROM public.brand_form_request_sends WHERE rsvp_id = v_ri AND status = 'queued';
-  PERFORM pg_temp.f_assert((v->>'waitingForMorning')::integer = 1
-      AND (SELECT not_before > now() + interval '1 hour' AND route = ARRAY['sms', 'email'] FROM public.brand_form_request_sends WHERE id = v_send),
-    'T-W4-QUIET-2 at night in the page''s time zone the text waits for 9am (' || v::text || ')');
-  UPDATE public.brand_form_request_sends SET not_before = now() WHERE id = v_send;
-  SET LOCAL ROLE service_role;
-  v := public.brand_form_request_claim_batch(100);
-  RESET ROLE;
-  PERFORM pg_temp.f_assert(NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v) x WHERE (x->>'sendId')::uuid = v_send)
-      AND (SELECT status = 'queued' AND not_before > now() FROM public.brand_form_request_sends WHERE id = v_send),
-    'T-W4-QUIET-3 the drain re-checks the hour and keeps the text queued');
-  UPDATE public.events SET timezone = (SELECT day_tz FROM f4514_tz) WHERE id = v_e10;
-  UPDATE public.brand_form_request_sends SET not_before = now() WHERE id = v_send;
+  PERFORM pg_temp.f_assert((v->>'waitingForMorning')::integer = 0
+      AND (SELECT not_before <= now() AND route = ARRAY['sms', 'email'] FROM public.brand_form_request_sends WHERE id = v_send),
+    'T-W4-QUIET-2 at night where the page is, a text goes now (' || v::text || ')');
   SET LOCAL ROLE service_role;
   v := public.brand_form_request_claim_batch(100);
   RESET ROLE;
   PERFORM pg_temp.f_assert(EXISTS (SELECT 1 FROM jsonb_array_elements(v) x WHERE (x->>'sendId')::uuid = v_send),
-    'T-W4-QUIET-4 in the daytime the text goes out');
+    'T-W4-QUIET-3 and the drain sends it at night');
+  UPDATE public.events SET timezone = (SELECT day_tz FROM f4514_tz) WHERE id = v_e10;
+  -- The same guest with a Nigerian number, with the page in a time zone where it is night.
+  DELETE FROM public.brand_form_request_sends WHERE rsvp_id = v_ri;
+  UPDATE public.events SET timezone = (SELECT night_tz FROM f4514_tz) WHERE id = v_e10;
+  UPDATE public.event_rsvps SET guest_phone = '+2348030000001' WHERE id = v_ri;
+  SET LOCAL ROLE service_role;
+  v := public.brand_form_request_audience(v_em, v_w, v_e10, 'everyone', v_ike, ARRAY['sms', 'email']);
+  PERFORM pg_temp.f_assert(v->'textsWaitUntil' = 'null'::jsonb, 'T-W4-QUIET-4 the preview says no text waits');
+  v := public.brand_form_request_enqueue(v_em, v_w, v_e10, 'ask', 'everyone', v_ike, ARRAY['sms', 'email']);
+  PERFORM pg_temp.f_assert((v->>'waitingForMorning')::integer = 0
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements(public.brand_form_request_claim_batch(100)) x WHERE x->>'phone' = '+2348030000001'),
+    'T-W4-QUIET-5 a Nigerian text goes at night too (' || v::text || ')');
+  RESET ROLE;
+  UPDATE public.events SET timezone = (SELECT day_tz FROM f4514_tz) WHERE id = v_e10;
+  UPDATE public.event_rsvps SET guest_phone = '+12025551003' WHERE id = v_ri;
   -- The daily text limit: 300 texts already today.
   DELETE FROM public.brand_form_request_sends WHERE rsvp_id = v_ri;
   INSERT INTO public.brand_form_request_sends (form_id, event_id, brand_id, rsvp_id, person_key, kind, route, status)
@@ -2460,7 +2460,7 @@ BEGIN
   PERFORM pg_temp.f_assert(jsonb_array_length(v) = 0
       AND (SELECT status = 'skipped' AND safe_reason = 'event_started' FROM public.brand_form_request_sends
             WHERE order_id = v_ox AND kind = 'auto'),
-    'T-W4-STARTED-2 an automatic reminder held past the guest''s start (quiet hours) is skipped, never sent after the event');
+    'T-W4-STARTED-2 an automatic reminder held past the guest''s start is skipped, never sent after the event');
 END
 $t$;
 

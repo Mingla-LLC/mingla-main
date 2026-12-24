@@ -1,6 +1,5 @@
-// Issue #4422 — the REAL rsvp-notify worker parks a held Nigerian text until
-// 08:00 WAT instead of burning its retry ladder, and raises one ops alert for
-// a guest reached on no channel.
+// Issue #4422 — the REAL rsvp-notify worker sends a Nigerian text claimed at 23:00 at once (#4931 ended
+// the hold until 08:00), and raises one ops alert for a guest reached on no channel.
 //
 // MINGLA-INVARIANT: I-4422-UNREACHED-GUEST-ALERTED-ONCE | issue #4422 | A guest with no reached channel and nothing still owed produces exactly one ops alert email to the existing API_HEALTH_ALERT_EMAILS recipients, holding ids and safe codes only, never a contact; a second tick sends nothing.
 //
@@ -11,8 +10,7 @@
 // does not recognise fails the test.
 //
 // fails-on-revert:
-//   - rsvp-notify's `deferred` branch removed  -> T-1 sees finish, not defer
-//   - notifyV2 back to `retryable`             -> T-1 sees failed_retryable
+//   - a night hold put back in the adapter   -> T-1 sees defer, not sent
 //   - the tick's alert call removed            -> T-3 sees no alert email
 //
 // Run: deno test --allow-env --allow-net --allow-read --no-check <this file>
@@ -20,7 +18,6 @@ import {
   importWithStdServe,
   invokeStdServe,
 } from "../../_shared/__tests__/_stdServeHarness.ts";
-import { __setNgEmbargoClock } from "../../_shared/ngSmsEmbargo.ts";
 
 const assert: (condition: unknown, message: string) => asserts condition = (
   condition,
@@ -196,71 +193,47 @@ const scenarioRef: { current: Scenario } = {
 };
 const seen: Seen = { rpc: [], sms: [], emails: [], rejected: [] };
 
+/** The clock only: timers keep running, so the worker behaves as it does at that hour. */
+function clockAt(iso: string): () => void {
+  const RealDate = globalThis.Date;
+  const at = RealDate.parse(iso);
+  globalThis.Date = class extends RealDate {
+    constructor(...args: unknown[]) {
+      // deno-lint-ignore no-explicit-any
+      super(...((args.length > 0 ? args : [at]) as [any]));
+    }
+    static override now(): number {
+      return at;
+    }
+  } as DateConstructor;
+  return () => {
+    globalThis.Date = RealDate;
+  };
+}
+
 Deno.test({
-  name:
-    "T-1/T-2 a text claimed at 23:00 WAT is deferred to 08:00 WAT; at 08:01 it is sent",
+  name: "T-1 a Nigerian text claimed at 23:00 in Lagos is sent at once (#4931)",
   sanitizeOps: false,
   sanitizeResources: false,
   fn: async () => {
     const restore = install(() => scenarioRef.current, seen);
+    const restoreClock = clockAt("2026-11-11T22:00:00.000Z");
     try {
       await loadWorker();
       scenarioRef.current = { claims: [smsClaim()], unreached: [] };
-
-      // 23:00 WAT, 11 Nov.
-      __setNgEmbargoClock(() => new Date("2026-11-11T22:00:00.000Z"));
-      await tick(
-        seen,
-        JSON.stringify({ notificationId: "fixture-notification" }),
-      );
-      const defer = seen.rpc.filter((r) =>
-        r.name === "defer_rsvp_notification_delivery"
-      );
-      same(defer.length, 1, "one defer call");
-      same(defer[0].body, {
-        p_delivery_id: "fixture-delivery",
-        p_lease_id: "fixture-lease",
-        p_safe_error_code: "ng_operator_embargo",
-        p_next_attempt_at: "2026-11-12T07:00:00.000Z",
-      }, "defer carries the 08:00 WAT reopen instant");
-      same(
-        seen.rpc.filter((r) => r.name === "finish_rsvp_notification_delivery")
-          .length,
-        0,
-        "a held text is never finished (no retry ladder)",
-      );
-      same(
-        seen.sms.length,
-        0,
-        "nothing reaches the provider inside the embargo",
-      );
-      same(
-        seen.rpc.some((r) =>
-          r.name === "issue_4422_claim_unreached_guest_alerts"
-        ),
-        false,
-        "a single-notification call never runs the alert",
-      );
-
-      // 08:01 WAT, 12 Nov.
-      __setNgEmbargoClock(() => new Date("2026-11-12T07:01:00.000Z"));
-      await tick(
-        seen,
-        JSON.stringify({ notificationId: "fixture-notification" }),
-      );
-      const finish = seen.rpc.filter((r) =>
-        r.name === "finish_rsvp_notification_delivery"
-      );
-      same(finish.length, 1, "one finish once the window is open");
-      same(finish[0].body.p_status, "sent", "the held text is sent");
+      await tick(seen, JSON.stringify({ notificationId: "fixture-notification" }));
+      const called = (name: string) => seen.rpc.filter((r) => r.name === name);
+      same(called("defer_rsvp_notification_delivery").length, 0, "nothing waits for the morning");
+      const finish = called("finish_rsvp_notification_delivery");
+      same(finish.map((r) => r.body.p_status), ["sent"], "finished once, as sent");
       same(seen.sms.length, 1, "one provider send");
       same(
-        seen.rpc.some((r) => r.name === "defer_rsvp_notification_delivery"),
-        false,
-        "no defer once the window is open",
+        called("issue_4422_claim_unreached_guest_alerts").length,
+        0,
+        "a single-notification call never runs the alert",
       );
     } finally {
-      __setNgEmbargoClock(null);
+      restoreClock();
       restore();
     }
   },

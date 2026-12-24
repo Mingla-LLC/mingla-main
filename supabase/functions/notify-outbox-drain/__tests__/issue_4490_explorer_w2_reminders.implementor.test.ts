@@ -16,7 +16,6 @@ import {
   venueMembershipRenewalSms,
 } from "../../_shared/email/templates/venueMembershipEmails.ts";
 import { dispatchV2, type MinimalClient } from "../../_shared/notifyV2.ts";
-import { __pinNgClockInsideWindow } from "../../_shared/ngSmsEmbargo.ts";
 
 const GROUP = "44943000-0000-4000-8000-0000000000b1";
 const SUB = "44943000-0000-4000-8000-0000000000b2";
@@ -224,7 +223,6 @@ Deno.test("W2-E8 only the same member's link from the service role becomes the t
 });
 
 Deno.test("W2-E9 dispatch sends the renewal text with the pay link and stores it nowhere", async () => {
-  __pinNgClockInsideWindow();
   const owned = [
     "MINGLA_DELIVERY_FLAGS_JSON",
     "TERMII_API_KEY",

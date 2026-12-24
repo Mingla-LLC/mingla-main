@@ -1,12 +1,14 @@
 // MINGLA-INVARIANT: I-4931-PUSH-KEY-REFUSAL-KEEPS-PHONES | issue #4931 | An answer about our own key or project (Apple 403 and key reasons, Google 401/403/404 without UNREGISTERED) is key_refused, never gone, so a bad key can never remove anyone's phone.
 // MINGLA-INVARIANT: I-4931-PUSH-RESEND-REPLACES | issue #4931 | Every push carries its message id as Apple collapse id (or its own collapse key) and as custom.i on Android, so a resend after a lost answer replaces the first copy.
+// MINGLA-INVARIANT: I-4931-APPLE-ONE-TOKEN | issue #4931 | Every copy of the sender gives Apple the same sign-in token for the half hour, whatever is in its memory; Apple refuses pushes when it sees new tokens too often.
 // MINGLA-INVARIANT: I-4931-PUSH-ONE-SENDER | issue #4931 | sendPush asks for the route first: "mingla" queues and never calls the old provider, "provider" never queues, and an unknown route goes to the old provider.
 import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { appleRequest, channelFor, googleMessage, MAX_BODY_BYTES, type OutgoingPush, type PushContent } from "./payload.ts";
-import { appleProvider, googleProvider, type PushKeys, readAppleAnswer, readGoogleAnswer } from "./providers.ts";
+import { appleProvider, forgetAppleToken, googleProvider, type PushKeys, readAppleAnswer, readGoogleAnswer } from "./providers.ts";
 import { lookUpPhones } from "./lookup.ts";
 import { type Finished, type Job, LAST_LOOK_MS, type Lookup, runSender } from "./run.ts";
 import { sendPush } from "../_shared/push-utils.ts";
+import { pushKind } from "../_shared/push/pushKinds.ts";
 import { pushAdapter } from "../_shared/adapters/pushAdapter.ts";
 import { dispatchRsvpChannel, type MinimalClient, type RsvpChannelInput } from "../_shared/notifyV2.ts";
 import { processGenericOutcome } from "../notify-outbox-drain/index.ts";
@@ -123,28 +125,72 @@ Deno.test("Google answers", () => {
   for (const [status, body, want] of cases) assertEquals(readGoogleAnswer(status, body).outcome, want as Any, `${status} ${JSON.stringify(body)}`);
 });
 
-Deno.test("Apple: one signed token is reused, renewed at 40 minutes, and dropped when Apple calls it expired", async () => {
-  let now = NOW;
-  const seen: string[] = [];
-  let next = answer(200, {}, { "apns-id": "A-1" });
-  const apple = appleProvider(KEYS, { now: () => now, fetchImpl: ((url: string, init: RequestInit) => {
+/** Sends one push at a time and reports the token Apple saw. `cold` is a new copy of the function with empty memory. */
+async function tokenAppleSees(at: number, { cold = false, reply = answer(200) } = {}): Promise<string> {
+  if (cold) forgetAppleToken();
+  let seen = "";
+  const apple = appleProvider(KEYS, { now: () => at, fetchImpl: ((url: string, init: RequestInit) => {
     assertStringIncludes(url, "https://api.push.apple.com/3/device/abab");
-    seen.push((init.headers as Record<string, string>).authorization);
-    const r = next; next = answer(200); return Promise.resolve(r);
+    seen = (init.headers as Record<string, string>).authorization.replace("bearer ", "");
+    return Promise.resolve(reply);
   }) as Any });
-  assertEquals((await apple.send(push())).provider_id, "A-1");
   await apple.send(push());
-  assertEquals(seen[0], seen[1]);
-  const [head, claims] = seen[0].replace("bearer ", "").split(".").slice(0, 2).map((x) => JSON.parse(atob(x.replace(/-/g, "+").replace(/_/g, "/"))));
-  assertEquals([head.alg, head.kid, claims.iat], ["ES256", "TESTKEY001", NOW / 1000]);
-  now += 41 * 60_000;
-  await apple.send(push());
-  assert(seen[2] !== seen[1]);
-  next = answer(403, { reason: "ExpiredProviderToken" });
-  assertEquals((await apple.send(push())).outcome, "retry");
-  now += 1000;
-  await apple.send(push());
-  assert(seen[4] !== seen[3]);
+  return seen;
+}
+const b64 = (part: string) => Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const jsonPart = (part: string) => JSON.parse(new TextDecoder().decode(b64(part)));
+const MINUTE = 60_000;
+
+Deno.test("Apple: every cold start in the same half hour sends the identical token, and Apple can check it", async () => {
+  const first = await tokenAppleSees(NOW, { cold: true });
+  for (const at of [NOW + 1, NOW + 7 * MINUTE, NOW + 30 * MINUTE - 1]) {
+    assertEquals(await tokenAppleSees(at, { cold: true }), first, `${(at - NOW) / MINUTE} minutes in`);
+  }
+  assertEquals(await tokenAppleSees(NOW + 5 * MINUTE), first, "a warm copy too");
+  const [head, claims, signature] = first.split(".");
+  assertEquals(jsonPart(head), { alg: "ES256", kid: "TESTKEY001" });
+  assertEquals(jsonPart(claims).iat, NOW / 1000);
+  // Checked with the browser's own crypto, not the library that signed it.
+  const raw = await crypto.subtle.importKey("pkcs8", b64(KEYS.apns_key!.replace(/-----[^-]+-----|\s/g, "")), { name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const { d: _, key_ops: __, ...half } = await crypto.subtle.exportKey("jwk", raw);
+  const open = await crypto.subtle.importKey("jwk", half, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  assert(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, open, b64(signature), new TextEncoder().encode(`${head}.${claims}`)));
+});
+
+Deno.test("Apple: a new token at each half hour, never dated ahead and never older than Apple's hour", async () => {
+  const first = await tokenAppleSees(NOW, { cold: true });
+  const next = await tokenAppleSees(NOW + 30 * MINUTE);
+  assert(next !== first);
+  assertEquals(jsonPart(next.split(".")[1]).iat, NOW / 1000 + 1800);
+  for (let m = 0; m < 120; m += 7) {
+    const age = NOW / 1000 + m * 60 - jsonPart((await tokenAppleSees(NOW + m * MINUTE, { cold: true })).split(".")[1]).iat;
+    assert(age >= 0 && age < 1800, `${m} minutes: ${age}`);
+  }
+});
+
+Deno.test("Apple: an expired answer gets one token with the exact time, never a string of new ones", async () => {
+  const expired = () => answer(403, { reason: "ExpiredProviderToken" });
+  const at = NOW + 10 * MINUTE;
+  const shared = await tokenAppleSees(at, { cold: true, reply: expired() });
+  const exact = await tokenAppleSees(at + 1000, { reply: expired() });
+  assert(exact !== shared);
+  assertEquals(jsonPart(exact.split(".")[1]).iat, at / 1000);
+  // Refused again: signing a third would only make Apple refuse more.
+  assertEquals(await tokenAppleSees(at + 2000), exact);
+  assertEquals(await tokenAppleSees(at + 29 * MINUTE), exact);
+  assert(await tokenAppleSees(at + 31 * MINUTE) !== exact);
+});
+
+Deno.test("a push to everyone makes a sound on both phones, in both apps", () => {
+  for (const kind of ["mingla_updates", "business.mingla_update"]) {
+    const row = pushKind(kind);
+    assertEquals([row.loud, row.purpose], ["pop", "promo"], kind);
+    const content = { channel: row.channel, silent: row.loud === "quiet" };
+    const aps = (appleRequest(push(content))!.body as Any).aps;
+    assertEquals([aps.sound, aps["interruption-level"]], ["default", undefined], kind);
+    assertEquals(channelFor({ title: "a", body: "b", ...content }).id, "mingla_updates", kind);
+    assertEquals((googleMessage(push(content), NOW) as Any).message.android.priority, "HIGH", kind);
+  }
 });
 
 Deno.test("Google: signs in once for many, and a failed sign-in is never blamed on the phone", async () => {
@@ -324,7 +370,7 @@ Deno.test("an RSVP push says what it is and names its order; a queue that is dow
   });
 });
 
-Deno.test("a reminder that waited overnight is asked about again: untrue is taken back, true or no answer is sent", async () => {
+Deno.test("a reminder that waited in the queue is asked about again: untrue is taken back, true or no answer is sent", async () => {
   for (const [still, sent] of [[false, 0], [true, 1], [null, 1]] as const) {
     const original = globalThis.fetch;
     let posts = 0;

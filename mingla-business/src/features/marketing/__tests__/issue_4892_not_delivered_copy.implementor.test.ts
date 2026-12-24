@@ -88,7 +88,7 @@ describe("#4892 drift: every reason the send writes has words", () => {
 
   it("finds the send's reasons (the extraction itself works)", () => {
     for (const code of [
-      "invalid_recipient", "sms_unpriced_country", "quiet_hours_unreachable",
+      "invalid_recipient", "sms_unpriced_country",
       "interrupted_send_unconfirmed", "country_unresolved", "no_device", "can_send_denied", "provider_failed",
     ]) {
       expect(written).toContain(code);

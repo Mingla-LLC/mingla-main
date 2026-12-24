@@ -12,9 +12,6 @@
 // either from teamNotifications IN_APP_SUPPRESSED reds the group and DM tests;
 // removing business.team_group_message from TEAM_NOTIFY_CATEGORIES reds the
 // group test (no Host app push, no names).
-// #4255 rework: quiet hours (22:00 to 07:00 in the person's time zone) hold
-// every team row in the drain: deleting the quiet-hours block from
-// processGeneric reds the R-QUIET tests (the push goes out at 23:00).
 // Decisions and the due notice obey their in-app switch (payload.inapp):
 // deleting the payload check from teamInAppSuppressed reds R-INAPP.
 
@@ -35,7 +32,6 @@ import {
   TEAM_NOTIFY_CATEGORIES,
   teamDeepLinkValid,
   teamInAppSuppressed,
-  teamQuietUntil,
 } from "../teamNotifications.ts";
 
 const SERVICE_KEY = "issue-4255-service-role";
@@ -264,7 +260,6 @@ async function send(
       row,
       SUPABASE_URL,
       SERVICE_KEY,
-      now,
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -678,120 +673,29 @@ const dueRow = (over: AnyRecord = {}): AnyRecord => ({
   },
 });
 
-Deno.test("#4255 R-QUIET a team push queued at 23:00 local is held until 07:00 local, untouched attempts, nothing sent", async () => {
+Deno.test("#4931 every team push goes at once, even at 3 in the morning where the person is", async () => {
   await withEnv(async () => {
-    for (
-      const row of [
-        chatMessageRow({
-          thread_kind: "dm",
-          thread_id: OTHER_THREAD,
-          deep_link: `mingla-business://team/${OTHER_THREAD}`,
-        }),
-        chatMessageRow(),
-        cardMentionRow(),
-        decisionRow(),
-        dueRow(),
-      ]
-    ) {
+    const hour = 3 - new Date().getUTCHours();
+    const offset = hour < -12 ? hour + 24 : hour;
+    const threeAm = offset === 0 ? "Etc/GMT" : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+    for (const row of [chatMessageRow(), cardMentionRow(), decisionRow(), dueRow()]) {
       const world = newWorld();
-      // 23:00 in Lagos = 22:00 UTC.
-      const sent = await send(world, row, new Date("2026-11-11T22:00:00Z"));
-      assertEquals(sent, false, row.category_key);
-      assertEquals(world.dispatchBodies.length, 0, row.category_key);
-      assertEquals(world.onesignal.length, 0, row.category_key);
-      assertEquals(world.outboxUpdates, [{
-        status: "retry_wait",
-        // 07:00 in Lagos the next morning = 06:00 UTC.
-        next_attempt_at: "2026-11-12T06:00:00.000Z",
-        last_error: "quiet_hours",
-      }], row.category_key);
+      world.tables.profiles[USER_ID] = { timezone: threeAm };
+      assertEquals(await send(world, row), true, row.category_key);
+      assertEquals(world.onesignal.length, 1, row.category_key);
+      assertEquals(world.outboxUpdates.at(-1)?.status, "done", row.category_key);
     }
   });
 });
 
-Deno.test("#4255 R-QUIET 06:59:30 waits 30 seconds more; 07:00 sends; 21:59 sends; 22:00 waits", async () => {
-  await withEnv(async () => {
-    let world = newWorld();
-    await send(world, cardMentionRow(), new Date("2026-11-12T05:59:30Z"));
-    assertEquals(
-      world.outboxUpdates[0]?.next_attempt_at,
-      "2026-11-12T06:00:30.000Z",
-      "a minute at least, never a busy loop",
-    );
-    assertEquals(world.onesignal.length, 0);
-    for (const at of ["2026-11-12T06:00:00Z", "2026-11-11T20:59:00Z"]) {
-      world = newWorld();
-      assertEquals(await send(world, cardMentionRow(), new Date(at)), true, at);
-      assertEquals(world.onesignal.length, 1, at);
-      assertEquals(world.outboxUpdates.at(-1)?.status, "done", at);
-    }
-    world = newWorld();
-    assertEquals(
-      await send(world, cardMentionRow(), new Date("2026-11-11T21:00:00Z")),
-      false,
-    );
-    assertEquals(world.outboxUpdates[0]?.last_error, "quiet_hours");
-  });
-});
-
-Deno.test("#4255 R-QUIET the person's own time zone decides (New York 23:00 is Lagos 05:00)", async () => {
-  await withEnv(async () => {
-    const world = newWorld();
-    world.tables.profiles[USER_ID] = { timezone: "America/New_York" };
-    // 2026-11-11 23:00 New York (EST, UTC-5) = 04:00Z.
-    assertEquals(
-      await send(world, cardMentionRow(), new Date("2026-11-12T04:00:00Z")),
-      false,
-    );
-    assertEquals(
-      world.outboxUpdates[0]?.next_attempt_at,
-      "2026-11-12T12:00:00.000Z",
-    );
-    // 10:00 New York = 15:00Z: sent.
-    const day = newWorld();
-    day.tables.profiles[USER_ID] = { timezone: "America/New_York" };
-    assertEquals(
-      await send(day, cardMentionRow(), new Date("2026-11-12T15:00:00Z")),
-      true,
-    );
-  });
-});
-
-Deno.test("#4255 R-QUIET a failed time-zone read retries the row (never sent, never dropped); other categories never read it", async () => {
-  await withEnv(async () => {
-    const world = newWorld({ failTable: "profiles" });
-    assertEquals(
-      await send(world, cardMentionRow(), new Date("2026-11-11T22:00:00Z")),
-      false,
-    );
-    assertEquals(world.onesignal.length, 0);
-    assertEquals(world.outboxUpdates[0]?.status, "retry_wait");
-    assertEquals(world.outboxUpdates[0]?.attempts, 1);
-    assert(
-      String(world.outboxUpdates[0]?.last_error).includes(
-        "team_quiet_hours_lookup_failed",
-      ),
-    );
-    const other = newWorld();
-    await send(other, {
-      ...cardMentionRow(),
-      category_key: "admin.team_mention",
-    }, new Date("2026-11-11T22:00:00Z"));
-    assertEquals((other.reads ?? []).includes("profiles"), false);
-  });
-});
-
-Deno.test("#4255 R-QUIET teamQuietUntil: 22:00 to 07:00 local, to the second; an unknown zone holds an hour", () => {
-  const lagos = (iso: string) => teamQuietUntil("Africa/Lagos", new Date(iso));
-  assertEquals(lagos("2026-11-11T20:59:59Z"), null); // 21:59:59
-  assertEquals(lagos("2026-11-11T21:00:00Z"), "2026-11-12T06:00:00.000Z"); // 22:00
-  assertEquals(lagos("2026-11-11T23:30:00Z"), "2026-11-12T06:00:00.000Z"); // 00:30
-  assertEquals(lagos("2026-11-12T05:59:59Z"), "2026-11-12T06:00:59.000Z"); // 06:59:59, a minute floor
-  assertEquals(lagos("2026-11-12T06:00:00Z"), null); // 07:00
-  assertEquals(
-    teamQuietUntil("Not/AZone", new Date("2026-11-11T12:00:00Z")),
-    "2026-11-11T13:00:00.000Z",
-  );
+Deno.test("#4255 inapp false suppresses the bell only for team categories, only as a real false", () => {
+  assertEquals(teamInAppSuppressed("business.team_decision", { inapp: false }), true);
+  assertEquals(teamInAppSuppressed("business.team_due", { inapp: false }), true);
+  assertEquals(teamInAppSuppressed("business.team_decision", { inapp: "false" }), false);
+  assertEquals(teamInAppSuppressed("business.team_decision", { inapp: true }), false);
+  assertEquals(teamInAppSuppressed("business.team_decision", {}), false);
+  assertEquals(teamInAppSuppressed("business.brand_group_message", { inapp: false }), false);
+  assertEquals(teamInAppSuppressed("admin.team_mention", { inapp: false }), false);
 });
 
 Deno.test("#4255 R-INAPP decisions and the due notice: in-app off pushes without a bell row; in-app on reaches the bell", async () => {

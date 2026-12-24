@@ -1,7 +1,5 @@
 // #4931: the shape of one row in the notification table (see ../pushKinds.ts).
 export type PushChannel = "chats" | "orders" | "tickets" | "money" | "updates" | "news";
-/** now: rings at night too. silent: arrives at night without sound. wait: held until 8 AM. */
-export type NightRule = "now" | "silent" | "wait";
 export interface PushPicture {
   of: "event" | "person" | "brand";
   id: string;
@@ -13,7 +11,6 @@ export interface PushKind {
   purpose: "update" | "promo";
   /** "pop" sounds and pops up; "quiet" does not. */
   loud: "pop" | "quiet";
-  night: NightRule;
   /** The in-app place a tap opens, in the form the installed apps already understand. Leave it out
    *  when the sender's own link is right. Null sends no link: the app's own rule for the kind opens. */
   link?: (data: Data) => string | null;
@@ -68,14 +65,13 @@ export function keyFor(prefix: string, ...keys: string[]): (data: Data) => strin
   };
 }
 
-/** One row, short: where it sits, how loud it is and what happens to it at night. */
+/** One row, short: where it sits and how loud it is. */
 export function row(
   channel: PushChannel,
   loud: PushKind["loud"],
-  night: NightRule,
   more: Partial<PushKind> = {},
 ): PushKind {
-  return { channel, purpose: "update", loud, night, ...more };
+  return { channel, purpose: "update", loud, ...more };
 }
 
 /** The same row for several kinds. */

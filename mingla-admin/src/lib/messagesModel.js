@@ -368,8 +368,8 @@ export function peopleToStart(people, threads, query) {
 }
 
 // #4255 rework 2 (P1): the browser's IANA time zone ("Africa/Lagos"), or null.
-// Admin saves it on the teammate's profile (team_set_my_timezone) so quiet
-// hours (22:00 to 07:00) and the 09:00 due notice follow their own clock.
+// Admin saves it on the teammate's profile (team_set_my_timezone) so the
+// 09:00 due notice follows their own clock.
 export function deviceTimeZone(intl = globalThis.Intl) {
   try {
     const zone = intl?.DateTimeFormat?.().resolvedOptions?.().timeZone;

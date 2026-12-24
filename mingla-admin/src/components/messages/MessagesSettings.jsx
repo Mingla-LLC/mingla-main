@@ -143,7 +143,7 @@ export function MessagesSettings() {
           {/* #4255: Mentions (work card) email is on by default too, so one
               rule covers every alert. */}
           <p className="mt-3 text-[11.5px] text-[var(--color-text-tertiary)]">Every alert emails you unless you switch it off here. Changes on cards you watch stay in the app.</p>
-          {/* #4255 rework 2 (P1): the zone quiet hours and the 09:00 notice use. */}
+          {/* #4255 rework 2 (P1): the zone the 09:00 notice uses. */}
           {zoneLine && <p data-setting-timezone="" className="mt-1 text-[11.5px] text-[var(--color-text-tertiary)]">{zoneLine}</p>}
           <p className="mt-1 text-[11.5px] text-[var(--color-text-tertiary)]"><span aria-hidden="true" className="text-[var(--color-success-600)]">● </span>One set of settings: changing it here changes it in the Host app too.</p>
         </>

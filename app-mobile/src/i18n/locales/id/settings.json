@@ -57,15 +57,6 @@
     "friends_going": "Teman yang pergi",
     "friends_going_hint": "Saat teman dekat pergi ke sebuah acara"
   },
-  "quiet_hours": {
-    "title": "Jam Tenang",
-    "label": "Jam Tenang",
-    "schedule": "22.00 - 08.00",
-    "active": "Aktif",
-    "messages_label": "Pesan saat jam tenang",
-    "messages_hint": "Izinkan DM antara 22.00 - 08.00",
-    "error_update": "Gagal memperbarui pengaturan jam tenang."
-  },
   "app_info": {
     "title": "Informasi Aplikasi",
     "app_version": "Versi Aplikasi"

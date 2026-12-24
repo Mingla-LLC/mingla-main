@@ -68,8 +68,6 @@ export const droppedLines = (result: UnfinishedMessageResult): string[] => {
   if (paid > 0) lines.push(`${paid} paid or left before it went.`);
   const recent = n("recently_messaged", "already_in_group");
   if (recent > 0) lines.push(`${recent} already got a message from you in the last 24 hours.`);
-  const quiet = n("quiet_hours");
-  if (quiet > 0) lines.push(`${quiet} ${quiet === 1 ? "text was" : "texts were"} held: it's night where they are. Try again after 8 am.`);
   const allowance = n("allowance");
   if (allowance > 0) lines.push(`${allowance} not sent: this month's allowance is used up.`);
   const unreachable = n("not_reachable");

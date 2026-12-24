@@ -76,7 +76,6 @@ import { TextCountLine } from "./TextReachPopover";
 import {
   costLine,
   countryName,
-  heldWords,
   previewText,
   startsWithBrand,
   textBlocker,
@@ -249,14 +248,12 @@ function TextReview({ estimate, body, scheduled, ticked, onTick, audienceLabel }
   const fmt = (n) => Number(n || 0).toLocaleString("en-US");
   const lines = textLeftOutLines(estimate);
   const ticks = textTicks(estimate);
-  const held = (estimate?.by_country || []).filter((c) => Number(c.held) > 0);
   const firstRoute = estimate?.by_country?.[0]?.route || "termii";
   return (
     <div className="space-y-3" data-text-review>
       <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--gray-200)] bg-[var(--gray-50)] p-4 sm:grid-cols-3">
         <div><p className="text-xs text-[var(--color-text-tertiary)]">Matched</p><p className="mt-1 font-semibold">{fmt(estimate?.matched)}</p></div>
         <div><p className="text-xs text-[var(--color-text-tertiary)]">Can be texted</p><p className="mt-1 font-semibold">{fmt(estimate?.can_text)}</p></div>
-        <div><p className="text-xs text-[var(--color-text-tertiary)]">Held until daytime</p><p className="mt-1 font-semibold text-[var(--color-warning-700)]">{fmt(estimate?.held)}</p></div>
         {lines.map((line) => (
           <div key={line.key}><p className="text-xs text-[var(--color-text-tertiary)]">{line.label}</p><p className="mt-1 font-semibold">{fmt(line.count)}</p></div>
         ))}
@@ -281,8 +278,6 @@ function TextReview({ estimate, body, scheduled, ticked, onTick, audienceLabel }
         <p className="text-xs text-[var(--color-text-tertiary)]">When</p>
         <p className="font-medium">
           {scheduled || "Now"}
-          {!scheduled && held.length ? `; ${fmt(estimate?.held)} ${Number(estimate?.held) === 1 ? "person is" : "people are"} held and go ${held.map((c) => heldWords(c)).filter(Boolean).join(", ")}` : ""}
-          {scheduled ? ". Anyone outside their daytime then is held and sent when it opens." : ""}
         </p>
       </div>
       {ticks.needed && (
@@ -1276,13 +1271,12 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
       });
       const campaign = result.campaign || {};
       clearSendKey(sessionStore(), draft?.id, sendKeyMessage());
-      const held = Number(campaign.held || 0);
       addToast({
         variant: "success",
         title: channel === "both"
           ? (scheduleMode === "later" ? "Email and text scheduled" : "Email and text on their way")
           : (scheduleMode === "later" ? "Text scheduled" : "Texts on their way"),
-        description: `${Number(campaign.recipient_count || 0).toLocaleString()} texts${held ? `; ${held.toLocaleString()} held until daytime` : ""}.`,
+        description: `${Number(campaign.recipient_count || 0).toLocaleString()} texts.`,
       });
       setReviewOpen(false);
       setSubject("");

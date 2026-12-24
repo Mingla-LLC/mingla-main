@@ -146,15 +146,6 @@
     "friends_going": "Friends going out",
     "friends_going_hint": "When a close friend is going to an event"
   },
-  "quiet_hours": {
-    "title": "Quiet Hours",
-    "label": "Quiet Hours",
-    "schedule": "10 PM - 8 AM",
-    "active": "Active",
-    "messages_label": "Messages during quiet hours",
-    "messages_hint": "Allow DMs between 10 PM - 8 AM",
-    "error_update": "Failed to update quiet hours setting."
-  },
   "app_info": {
     "title": "App Information",
     "app_version": "App Version",
