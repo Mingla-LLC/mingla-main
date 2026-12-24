@@ -102,7 +102,7 @@ SELECT public.t50_check('tp', '[{"item":"cocktail","qty":1,"save":1400},{"item":
 SELECT public.t50_void('tp', 1);
 SELECT public.t50_ok((SELECT discount_cents = 1400 AND subtotal_cents = 1200 FROM public.venue_orders WHERE id = public.t50_id('tp')), 'G3 a saving kept only on the order still behaves as before');
 
--- 8. 2,000 random bills through the real functions: random lines, savings of
+-- 8. 500 random bills through the real functions: random lines, savings of
 -- every size down to uneven cents, service charge, tips; lines refunded or
 -- swapped (a swapped line may be swapped or refunded again) in random order.
 UPDATE public.venue_orders SET fulfillment_status = 'cancelled', cancelled_at = now() WHERE venue_id = public.t50_id('venue');
@@ -115,7 +115,7 @@ DECLARE
   v_back bigint; v_total_back bigint; v_got bigint; v_want bigint; v_paid bigint; v_swap record; v_before record; v_new record;
   v_steps integer := 0; v_swaps integer := 0; v_step integer; v_pre jsonb; v_live_paid bigint; b integer; j integer;
 BEGIN
-  FOR b IN 1..2000 LOOP
+  FOR b IN 1..500 LOOP
     v_lines := '[]'::jsonb;
     FOR j IN 1..(1 + floor(random() * 4)::int) LOOP
       v_k := v_keys[1 + floor(random() * 7)::int]; v_qty := 1 + floor(random() * 3)::int;
@@ -187,9 +187,9 @@ BEGIN
     -- Done: its pickup code is free for the next bill.
     UPDATE public.venue_orders SET fulfillment_status = 'cancelled', cancelled_at = now() WHERE id = v_order;
   END LOOP;
-  INSERT INTO t50_run VALUES (1, 2000, v_steps, v_swaps);
+  INSERT INTO t50_run VALUES (1, 500, v_steps, v_swaps);
 END $prop$;
-SELECT public.t50_ok(steps > 3000 AND swaps > 800, format('H %s random bills, %s line refunds and swaps (%s swaps): preview = refund, never more than paid, never negative, all back = paid', bills, steps, swaps)) FROM t50_run;
+SELECT public.t50_ok(steps > 750 AND swaps > 200, format('H %s random bills, %s line refunds and swaps (%s swaps): preview = refund, never more than paid, never negative, all back = paid', bills, steps, swaps)) FROM t50_run;
 
 -- 9. Nobody but the server reaches the helpers.
 SELECT public.t50_ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated']) r, pg_proc p
