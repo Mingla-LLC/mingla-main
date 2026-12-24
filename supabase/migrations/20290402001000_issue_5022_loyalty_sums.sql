@@ -227,6 +227,22 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT ceil(COALESCE(NULLIF(count(*) FILTER (WHERE ahead), 0), count(*) FILTER (WHERE NOT ahead)) / 3.0)::integer FROM days
 $fn$;
 
+-- What the live programs on a card give back, as an exact share of sales.
+CREATE FUNCTION public.loyalty_live_share(p_brand_id uuid, p_leave_out text[], OUT num numeric, OUT den numeric)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE r record; w jsonb;
+BEGIN
+  num := 0; den := 1;
+  FOR r IN SELECT g.kind, v.visits_needed, v.rewards, v.usual_spend_minor, g.step_minor
+             FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage IN ('live','stopped')
+             JOIN public.loyalty_program_versions v ON v.id = g.live_version_id
+            WHERE c.brand_id = p_brand_id AND NOT g.kind = ANY (p_leave_out) LOOP
+    w := public.loyalty_work_out(r.step_minor, r.usual_spend_minor, 1000, false, jsonb_build_object('kind', r.kind,
+      'visitsNeeded', r.visits_needed, 'rewards', r.rewards, 'freeEvents', r.usual_spend_minor = 0), 0);
+    num := num * (w->>'den')::numeric + (w->>'num')::numeric * den; den := den * (w->>'den')::numeric;
+  END LOOP;
+END $fn$;
+
 -- The card's sums: the programs asked about, plus whatever else is already on
 -- the card, which stays exactly as it is.
 CREATE FUNCTION public.loyalty_sums(p_brand_id uuid, p_programs jsonb) RETURNS jsonb
@@ -235,7 +251,7 @@ DECLARE
   v_currency text := public.loyalty_brand_currency(p_brand_id);
   v_step bigint; v_spend bigint; v_from text; v_usual jsonb; v_giveback integer; v_month integer; v_free boolean;
   v_kinds text[]; v_shared boolean; p jsonb; w jsonb; v_out jsonb := '[]'; v_far boolean := false;
-  a numeric := 0; b numeric := 1; ba numeric := 0; bb numeric := 1; r record;
+  a numeric; b numeric; ba numeric; bb numeric;
 BEGIN
   v_step := public.loyalty_step(v_currency);
   IF v_step IS NULL OR jsonb_typeof(p_programs) <> 'array' OR jsonb_array_length(p_programs) NOT BETWEEN 1 AND 2 THEN
@@ -245,17 +261,8 @@ BEGIN
   IF cardinality(v_kinds) <> jsonb_array_length(p_programs) THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
 
   -- What is already live on the card, as it really works out.
-  FOR r IN SELECT g.kind, v.visits_needed, v.rewards, v.usual_spend_minor, g.step_minor
-             FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage IN ('live','stopped')
-             JOIN public.loyalty_program_versions v ON v.id = g.live_version_id
-            WHERE c.brand_id = p_brand_id LOOP
-    w := public.loyalty_work_out(r.step_minor, r.usual_spend_minor, 1000, false, jsonb_build_object('kind', r.kind,
-      'visitsNeeded', r.visits_needed, 'rewards', r.rewards, 'freeEvents', r.usual_spend_minor = 0), 0);
-    ba := ba * (w->>'den')::numeric + (w->>'num')::numeric * bb; bb := bb * (w->>'den')::numeric;
-    IF NOT r.kind = ANY (v_kinds) THEN
-      a := a * (w->>'den')::numeric + (w->>'num')::numeric * b; b := b * (w->>'den')::numeric;
-    END IF;
-  END LOOP;
+  SELECT num, den INTO ba, bb FROM public.loyalty_live_share(p_brand_id, '{}');
+  SELECT num, den INTO a, b FROM public.loyalty_live_share(p_brand_id, v_kinds);
 
   SELECT count(*) = 2 INTO v_shared FROM (
     SELECT unnest(v_kinds) UNION

@@ -41,6 +41,8 @@ CREATE TABLE public.loyalty_cards (
   updated_at timestamptz NOT NULL DEFAULT now(),
   clock_stopped_since timestamptz NULL,
   host_left_at timestamptz NULL,
+  -- Refusals before this were looked at by Mingla and no longer count.
+  refusals_from timestamptz NULL,
   total_people bigint NOT NULL DEFAULT 0 CHECK (total_people >= 0),
   total_visits bigint NOT NULL DEFAULT 0 CHECK (total_visits >= 0),
   total_points_given bigint NOT NULL DEFAULT 0,
@@ -85,7 +87,7 @@ CREATE TABLE public.loyalty_program_versions (
   counts jsonb NOT NULL CHECK (jsonb_typeof(counts) = 'object'),
   visits_needed integer NULL CHECK (visits_needed BETWEEN 3 AND 12),
   -- [{key,kind,title,worthMinor,price,checkId,swapTitle}]
-  rewards jsonb NOT NULL CHECK (jsonb_typeof(rewards) = 'array' AND jsonb_array_length(rewards) BETWEEN 1 AND 12),
+  rewards jsonb NOT NULL CHECK (jsonb_typeof(rewards) = 'array' AND jsonb_array_length(rewards) BETWEEN 1 AND 24),
   reward_days integer NOT NULL CHECK (reward_days BETWEEN 60 AND 365),
   blackout_days date[] NOT NULL DEFAULT '{}',
   giveback_bps integer NOT NULL CHECK (giveback_bps BETWEEN 0 AND 3000),
@@ -155,7 +157,9 @@ CREATE TABLE public.loyalty_sources (
   reason text NULL,
   removed_at timestamptz NULL,
   stands boolean NOT NULL DEFAULT true,
+  -- paid is what has been turned into points; kept is what is left of it after refunds.
   paid_minor bigint NOT NULL DEFAULT 0 CHECK (paid_minor >= 0),
+  kept_minor bigint NOT NULL DEFAULT 0 CHECK (kept_minor >= 0),
   earned bigint NOT NULL DEFAULT 0 CHECK (earned >= 0),
   taken_back bigint NOT NULL DEFAULT 0,
   free_visit boolean NOT NULL DEFAULT false,
