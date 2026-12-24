@@ -374,8 +374,9 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_result text := replace(lower(btrim(COALESCE(NEW.resolution, ''))), '_', '-');
 BEGIN
   IF (TG_OP = 'INSERT' OR NOT OLD.is_resolved OR OLD.resolution IS DISTINCT FROM NEW.resolution)
-     AND v_result IN ('merchant-accepted','accepted','declined') THEN
-    PERFORM public.host_moment_dispute_result_v1(v_result = 'declined', NEW.brand_id, NEW.paystack_dispute_id, NEW.order_id, NEW.amount_cents, NEW.currency);
+     -- 'declined' only means the host contested it. The bank can still rule either way, so say nothing.
+     AND v_result IN ('merchant-accepted','auto-accepted','accepted') THEN
+    PERFORM public.host_moment_dispute_result_v1(false, NEW.brand_id, NEW.paystack_dispute_id, NEW.order_id, NEW.amount_cents, NEW.currency);
   END IF;
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN

@@ -241,6 +241,9 @@ SELECT pg_temp.fresh();
 UPDATE public.stripe_disputes SET status = 'won' WHERE stripe_dispute_id = 'ondp';
 UPDATE public.paystack_disputes SET is_resolved = true WHERE paystack_dispute_id = 'onps';
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.notification_outbox), 'H-6 a result written again is not news');
+UPDATE public.paystack_disputes SET is_resolved = false, resolution = NULL WHERE paystack_dispute_id = 'onps';
+UPDATE public.paystack_disputes SET is_resolved = true, resolution = 'declined' WHERE paystack_dispute_id = 'onps';
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.notification_outbox), 'H-6 contesting a Paystack dispute is never called a win: the bank still decides');
 
 -- H-7 night, and leaving the team while a row waits
 UPDATE public.profiles SET timezone = pg_temp.zone_at(2) WHERE id IN (pg_temp.u('owner'), pg_temp.u('admin'));
