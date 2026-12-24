@@ -3,14 +3,16 @@
 // entry both open it; #4517 removed the old panel). The numbers come from
 // the one Messages poll (useMessages).
 import { useId } from "react";
-import { MESSAGES_TABS } from "../../lib/messagesModel";
+import { visibleTabs } from "../../lib/messagesModel";
 import { MessagesNotifications } from "./MessagesNotifications";
 import { TeamChats } from "./TeamChats";
 import { MessagesSettings } from "./MessagesSettings";
 import { MessagesActivity } from "./MessagesActivity";
 import { WhatsAppInbox } from "./WhatsAppInbox";
 import { EmailInbox } from "./EmailInbox";
+import { TextsInbox } from "./TextsInbox";
 import { useActivity } from "../../hooks/useActivity";
+import { useStaffMoments, useTextReplies } from "../../hooks/useStaffMoments";
 import { AlertCard } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { STALE_PAUSED_WORDS } from "../../lib/requestCeiling";
@@ -23,6 +25,8 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 
 export function MessagesBody({ messages, tab, threadId, onChange }) {
   const base = useId();
+  const moments = useStaffMoments(messages.userId); // #4931
+  const texts = useTextReplies(messages.userId);
   const activity = useActivity();  // #4398: Mingla activity, Admin-only unread
   // #4847 M47: WhatsApp chats with unread messages (on a card or still needing linking).
   const waUnread = useOpsPoll(() => crm.fetchWhatsAppUnread(), { key: "wa-unread", intervalMs: 60_000 });
@@ -32,13 +36,14 @@ export function MessagesBody({ messages, tab, threadId, onChange }) {
     chats: Number(messages.badge?.chats || 0),
     whatsapp: Number(waUnread.data?.threads || 0),
     email: 0,
+    texts: texts.unread,
     settings: 0,
   };
   const openChat = (id) => onChange("chats", id);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div role="tablist" aria-label="Messages" className="flex shrink-0 flex-wrap gap-1 border-b border-[var(--gray-200)] px-2.5 pb-2">
-        {MESSAGES_TABS.map((t) => (
+        {visibleTabs(moments).map((t) => (
           <button key={t.id} type="button" role="tab" id={`${base}-tab-${t.id}`} aria-selected={tab === t.id ? "true" : "false"} aria-controls={`${base}-panel`}
             data-messages-tab={t.id} onClick={() => onChange(t.id, null)}
             className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-semibold ${t.id === "settings" ? "ml-auto" : ""} ${tab === t.id ? "bg-[var(--a-ink)] text-[var(--a-panel)]" : "text-[var(--a-ink)] hover:bg-[var(--a-well)]"} ${FOCUS}`}>
@@ -62,6 +67,7 @@ export function MessagesBody({ messages, tab, threadId, onChange }) {
         {tab === "chats" && <TeamChats threadId={threadId} onThreadChange={(id) => onChange("chats", id)} />}
         {tab === "whatsapp" && <WhatsAppInbox />}
         {tab === "email" && <EmailInbox />}
+        {tab === "texts" && <TextsInbox texts={texts} />}
         {tab === "settings" && <MessagesSettings />}
       </div>
     </div>

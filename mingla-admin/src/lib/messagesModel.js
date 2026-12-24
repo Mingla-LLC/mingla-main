@@ -18,8 +18,15 @@ export const MESSAGES_TABS = Object.freeze([
   // #4847 S39, S28.6: the Mingla WhatsApp number and every email with a host or creator.
   { id: "whatsapp", label: "WhatsApp" },
   { id: "email", label: "Email" },
+  // #4931: replies to our texts, only while that is switched on for this person.
+  { id: "texts", label: "Texts", moment: "staff_text_replies" },
   { id: "settings", label: "Settings" },
 ]);
+
+/** The tabs this person sees: a tab with a `moment` only once that is on for them. */
+export function visibleTabs(moments) {
+  return MESSAGES_TABS.filter((t) => !t.moment || (moments || []).includes(t.moment));
+}
 
 export const NOTIFICATION_FILTERS = Object.freeze([
   { id: "you", label: "For you" },
@@ -103,13 +110,41 @@ function cardAlertRow(m) {
   };
 }
 
+/**
+ * #4931: a staff notice ("Text from Ada: Is it on?") is stored as one line, its title first. The
+ * title never holds ": " unless a name does, so the first one splits it.
+ */
+function staffNoticeRow(m) {
+  const text = m.body_excerpt || "";
+  const at = text.indexOf(": ");
+  return {
+    key: `m-${m.id}`,
+    group: "mention",
+    kind: "link",
+    label: "For you",
+    source: { type: "mention", id: m.id, read_at: m.read_at },
+    sourceWords: "Mingla",
+    isNew: !m.read_at,
+    at: m.created_at,
+    actor: "",
+    title: at > 0 ? text.slice(0, at) : text || "Something needs you",
+    detail: at > 0 ? text.slice(at + 2) : "",
+    cardId: null,
+    threadId: null,
+    link: m.deep_link || null,
+  };
+}
+
 function mentionRow(m, group) {
+  if (m.source_kind === "ops_activity" && m.event_kind === "alert") return staffNoticeRow(m);
   // #4847 P9: a card alert (a reply, a missed call, a task) and an assignment say what they are.
   if (m.source_kind === "crm_record" && m.event_kind === "alert") return cardAlertRow(m);
   const actor = m.actor_name || "A teammate";
   const chat = m.source_kind === "team_message";
   const assigned = m.source_kind === "crm_record" && m.event_kind === "assigned";
-  const label = group === "decide" ? "Needs your OK" : group === "late" ? "Due and late" : group === "status" ? "Changed" : chat ? "Team chat" : assigned ? "Assigned to you" : "Mentioned you";
+  // #4931: a message on a card you own or watch. Nobody tagged you, so it does not say so.
+  const wrote = m.source_kind === "work_card" && m.event_kind === "edit" && m.action === "note";
+  const label = group === "decide" ? "Needs your OK" : group === "late" ? "Due and late" : group === "status" ? "Changed" : chat ? "Team chat" : assigned ? "Assigned to you" : wrote ? "Card message" : "Mentioned you";
   return {
     key: `m-${m.id}`,
     group,
@@ -118,7 +153,7 @@ function mentionRow(m, group) {
     isNew: !m.read_at,
     at: m.created_at,
     actor,
-    title: group === "decide" ? `${actor} needs your decision` : group === "late" ? "Your cards due and late" : group === "status" ? `${actor} changed a card` : assigned ? `${actor} gave you a card` : `${actor} mentioned you`,
+    title: group === "decide" ? `${actor} needs your decision` : group === "late" ? "Your cards due and late" : group === "status" ? `${actor} changed a card` : assigned ? `${actor} gave you a card` : wrote ? `${actor} wrote on a card` : `${actor} mentioned you`,
     detail: m.body_excerpt || "",
     cardId: m.card_id || null,
     threadId: m.thread_id || null,
