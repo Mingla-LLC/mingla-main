@@ -51,6 +51,7 @@ import { SessionManagementProvider } from "../src/contexts/SessionManagementCont
 import { ToastContainer } from "../src/components/ui/ToastContainer";
 import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
+import { usePushTaps } from "../src/services/push/usePushTaps";
 import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
 import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
 import { usePublishSharedCardArrivalShell } from "../src/components/share/SharedCardArrivalHost";
@@ -87,8 +88,6 @@ import {
   initializeOneSignal,
   loginToOneSignal,
   logoutOneSignal,
-  onNotificationClicked,
-  onForegroundNotification,
   resumeInAppMessages,
 } from "../src/services/oneSignalService";
 import { initializeAppsFlyer, startAppsFlyer, setAppsFlyerUserId, registerAppsFlyerDevice, logAppsFlyerEvent, logAppsFlyerAuthOutcome, subscribeOneLinkDeepLink, triggerAndroidDeferredResolution } from "../src/services/appsFlyerService";
@@ -181,7 +180,7 @@ import { signedInClaimLinkOutcome } from "../src/utils/claimLinkOwnership";
 import { useClaimRecheck } from "../src/hooks/useClaimRecheck";
 import type { OnboardingMode } from "../src/hooks/ticketFirstLogic";
 import * as friendsService from "../src/services/friendsService";
-import { parseDeepLink, executeDeepLink, typeFallbackDestination, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, deferredLinkRecord, type NavigationHandlers } from "../src/services/deepLinkService";
+import { parseDeepLink, executeDeepLink, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, deferredLinkRecord, type NavigationHandlers } from "../src/services/deepLinkService";
 import { redirectSystemPath } from "./+native-intent";
 
 // #4508 — true when expo-router itself opens this OS link (a served route).
@@ -411,7 +410,14 @@ function AppContent() {
   }, []);
   const [isCreatingSession, setIsCreatingSession] = useState<boolean>(false);
   const [showPaywall, setShowPaywall] = useState<boolean>(false);
-  const { pendingReview, showReviewModal, dismissReview, deferScheduledPrompt, recheckPending } = usePostExperienceCheck();
+  const { pendingReview, showReviewModal, dismissReview, deferScheduledPrompt, recheckPending, requestVisitReview } = usePostExperienceCheck();
+  // #4931 — "How was your visit?" opens the review box for that visit, or says why not.
+  const openVisitReviewRef = useRef(async (_visit: { experienceId: string; calendarEntryId?: string }) => {});
+  openVisitReviewRef.current = async (visit) => {
+    const outcome = await requestVisitReview(visit);
+    if (outcome === 'reviewed') toastManager.info(i18n.t('notifications:push.visit_reviewed'));
+    if (outcome === 'missing') toastManager.info(i18n.t('notifications:push.visit_gone'));
+  };
   // #4381 — the request the single prompt RENDERS: it stays set after a cancel
   // or confirm until the prompt has natively dismissed, so the presented modal
   // is not unmounted mid-presentation and the expanded card re-presents only
@@ -1136,8 +1142,6 @@ function AppContent() {
     PLACE_REVIEW_SURFACE_ID,
   );
   const viewShotRef = useRef<any>(null);
-  // V2: pending deep link from push notification received before auth
-  const pendingDeepLinkRef = useRef<string | null>(null);
   // Ref that always holds the current user ID. Allows notification listeners
   // (registered once with [] deps) to read the latest auth state without
   // stale closures — setters from useState are stable, but derived values
@@ -1374,243 +1378,8 @@ function AppContent() {
     }
   }, [user?.id]);
 
-  // V2 Push notification listeners — server-synced notifications.
-  // The server creates notification rows via triggers/edge functions.
-  // Push payloads now include notificationId and deepLink.
-  // Registered once on mount. Uses userIdRef for current auth state.
-  useEffect(() => {
-    // ORCH-1030: the push routing handlers — same NavigationHandlers shape as the
-    // in-app `notificationHandlers`, including setDeepLinkParams +
-    // setViewingFriendProfileId (previously absent here, which is why push
-    // session/profile taps silently failed). All members are React-stable
-    // setState setters, safe to capture in this mount-once effect closure.
-    // ORCH-1080: the session-open handler was removed — session taps now route
-    // to the group chat via setDeepLinkParams({tab:'messages', sessionId}).
-    const pushNavigationHandlers: NavigationHandlers = {
-      setCurrentPage: setCurrentPage as (page: string) => void,
-      setViewingFriendProfileId: (id: string) => setViewingFriendProfileId(id),
-      setShowPaywall: (show: boolean) => setShowPaywall(show),
-      setDeepLinkParams: (params: Record<string, string>) => setDeepLinkParams(params),
-      openRouterPath: (path: string) => router.push(path as never),
-      handleClaimCode: handleIncomingClaimCode,
-    };
-
-    /**
-     * V2 processNotification: handles push data from OneSignal.
-     * Server already created the notification row — we just mark as read and navigate.
-     */
-    function processNotification(data: Record<string, unknown>) {
-      if (!userIdRef.current) {
-        // Stash the deep link for after auth.
-        // ORCH-1030 F-13: ALSO persist to AsyncStorage (same key/shape as the OS
-        // Linking path) so a tap that triggers a COLD launch survives the
-        // auth+onboarding gate and replays at the onboarding-gated effect — the
-        // in-memory ref alone is lost on a cold start. The paired_user_saved_card
-        // synthetic URL is dropped: the typed profile/pairedDeck routes now handle
-        // it from `data.deepLink` (or the type fallback) directly.
-        const stashUrl = (data.deepLink as string | undefined) ?? null;
-        if (stashUrl) {
-          pendingDeepLinkRef.current = stashUrl;
-          AsyncStorage.setItem(
-            'mingla_deferred_deeplink',
-            JSON.stringify({ url: stashUrl, ts: Date.now() })
-          ).catch((err) => {
-            console.warn('[processNotification] Failed to persist cold-start deep link:', err);
-          });
-        }
-        return;
-      }
-
-      const notificationId = data.notificationId as string | undefined;
-      const deepLink = data.deepLink as string | undefined;
-      const actionId = data.actionId as string | undefined;
-
-      // Handle push action buttons (Accept/Decline from system tray)
-      if (actionId === 'accept') {
-        handlePushAccept(data);
-        return;
-      }
-      if (actionId === 'decline') {
-        handlePushDecline(data);
-        return;
-      }
-
-      // Mark as read + record click on server (fire-and-forget)
-      if (notificationId) {
-        supabase
-          .from('notifications')
-          .update({
-            is_read: true,
-            read_at: new Date().toISOString(),
-            push_clicked: true,
-            push_clicked_at: new Date().toISOString(),
-          })
-          .eq('id', notificationId)
-          .then(() => {});
-      }
-
-      // Analytics: track which notification type drove re-engagement
-      mixpanelService.track('Push Notification Clicked', {
-        notification_type: (data.type as string) ?? 'unknown',
-        notification_id: notificationId ?? 'unknown',
-      });
-
-      // ORCH-1030: ONE canonical pipeline, identical to the in-app sheet tap —
-      // server deepLink first, typed fallback second. The paired_user_saved_card
-      // push special-case is DELETED; `data.deepLink` (mingla://discover?paired=
-      // true) routes to the paired deck, and the type fallback resolves a
-      // profile target from actor_id when there is no deepLink. `setPendingSession
-      // Open` + `setViewingFriendProfileId` are now wired so push session/profile
-      // taps actually reach the container (previously missing — push session/
-      // profile taps silently failed). `navigationTarget` (legacy NAV_TARGETS
-      // string) is no longer needed — the typed fallback covers every type.
-      const dest = (deepLink ? parseDeepLink(deepLink) : null)
-        ?? typeFallbackDestination(data.type as string, data);
-      executeDeepLink(dest, pushNavigationHandlers);
-    }
-
-    /**
-     * Resolve entity ID from push data. Push payloads include the full
-     * notification data JSONB plus `notificationId` and `type` added by
-     * notify-dispatch. We check the type-specific key first, then fall
-     * back to `relatedId` (always populated by notify-dispatch).
-     */
-    function resolveEntityId(data: Record<string, unknown>, ...keys: string[]): string {
-      for (const key of keys) {
-        const val = data[key];
-        if (typeof val === 'string' && val) return val;
-      }
-      return '';
-    }
-
-    /** Handle push accept button (from system tray action) */
-    async function handlePushAccept(data: Record<string, unknown>) {
-      const type = data.type as string;
-      const notificationId = data.notificationId as string | undefined;
-
-      try {
-        switch (type) {
-          case 'friend_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            if (requestId) {
-              await supabase.rpc('accept_friend_request_atomic', {
-                p_request_id: requestId,
-              });
-            }
-            break;
-          }
-          case 'pair_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            const { acceptPairRequest: acceptPairSvc } = await import('../src/services/pairingService');
-            await acceptPairSvc(requestId);
-            break;
-          }
-          case 'collaboration_invite_received': {
-            const inviteId = resolveEntityId(data, 'inviteId', 'relatedId');
-            const { acceptCollaborationInvite } = await import('../src/services/collaborationInviteService');
-            await acceptCollaborationInvite({
-              userId: userIdRef.current!,
-              inviteId,
-            });
-            break;
-          }
-        }
-        // Delete the notification after successful action
-        if (notificationId) {
-          await supabase.from('notifications').delete().eq('id', notificationId);
-        }
-      } catch (err) {
-        console.warn('[processNotification] Push accept failed:', err);
-      }
-    }
-
-    /** Handle push decline button (from system tray action) */
-    async function handlePushDecline(data: Record<string, unknown>) {
-      const type = data.type as string;
-      const notificationId = data.notificationId as string | undefined;
-
-      try {
-        switch (type) {
-          case 'friend_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            if (requestId) {
-              await supabase
-                .from('friend_requests')
-                .update({ status: 'declined' })
-                .eq('id', requestId);
-            }
-            break;
-          }
-          case 'pair_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            const { declinePairRequest: declinePairSvc } = await import('../src/services/pairingService');
-            await declinePairSvc(requestId);
-            break;
-          }
-          case 'collaboration_invite_received': {
-            const inviteId = resolveEntityId(data, 'inviteId', 'relatedId');
-            const { declineCollaborationInvite } = await import('../src/services/collaborationInviteService');
-            await declineCollaborationInvite({
-              userId: userIdRef.current!,
-              inviteId,
-            });
-            break;
-          }
-        }
-        if (notificationId) {
-          await supabase.from('notifications').delete().eq('id', notificationId);
-        }
-      } catch (err) {
-        console.warn('[processNotification] Push decline failed:', err);
-      }
-    }
-
-    // ORCH-1030: the legacy `NAV_TARGETS` string→page fallback map is DELETED.
-    // It was the third routing authority (alongside parseDeepLink and the in-app
-    // special-cases) and could disagree with both. Its job is now done by the
-    // typed `typeFallbackDestination(type, data)` in deepLinkService, which
-    // returns the SAME `Destination` kinds the parser produces (so push, in-app,
-    // and deferred replay can never diverge — I-NOTIF-FALLBACK-AGREES).
-
-    // ORCH-0407: NO foreground listener registered. Without a listener, the
-    // OneSignal native SDK auto-displays ALL push notifications in the system
-    // tray, even when the app is foregrounded (RNOneSignal.java:380-382).
-    //
-    // Previously a foregroundWillDisplay listener was registered that called
-    // prevent() on non-message types. This was a design choice (not a bug fix)
-    // to avoid "double notification" (push banner + Realtime in-app). Removed
-    // because: (1) the user wants the app to feel alive, (2) OneSignal SDK v5.3.3
-    // has a timing bug where display() from JS arrives after the native callback
-    // returns — making JS-controlled display impossible.
-    //
-    // If filtering is needed later, use Android notification channels (OS-level
-    // control) instead of the SDK's broken foreground listener.
-    //
-    // History: added in f224813f (Notifications V2), removed in ORCH-0407.
-
-    // Background/tap: user taps a push notification
-    const removeClicked = onNotificationClicked((data) => {
-      if (!data?.type) return;
-      processNotification(data);
-    });
-
-    // ORCH-0448D: Foreground push handler — reacts to pushes while app is active.
-    // Session-deleted pushes now display only; collab decks live in their group chat.
-    // Uses refs to avoid stale closure over state.
-    const removeForeground = onForegroundNotification((data, prevent, display) => {
-      if (data.type === 'session_deleted') {
-        display();
-        return;
-      }
-      // All other notification types: show the system banner as normal
-      display();
-    });
-
-    return () => {
-      removeClicked();
-      removeForeground();
-    };
-  }, []);
+  // #4931 — push taps, buttons, the foreground banner and held taps live in
+  // usePushTaps (below, beside the navigation handlers).
 
   // Load all sessions (including pending invites) on mount
   useEffect(() => {
@@ -1709,31 +1478,6 @@ function AppContent() {
       void supabase.removeChannel(channel);
     };
   }, [user?.id]); // Re-subscribe only when userId changes (login/logout)
-
-  // V2: Process pending deep link after auth resolves (warm-process login —
-  // the user was signed out when the push arrived but did NOT cold-launch, so
-  // the in-memory ref survived). ORCH-1030: routes through the ONE canonical
-  // pipeline with the FULL handler set (setDeepLinkParams +
-  // setViewingFriendProfileId included) so a deferred session/profile tap
-  // reaches its container instead of silently no-op'ing. ORCH-1080: session taps
-  // route to the group chat via setDeepLinkParams. The legacy ORCH-0435
-  // paired→notificationId-lookup branch is removed: no producer emits
-  // `notificationId` in the deepLink, and `mingla://discover?paired=true` now
-  // parses to the typed `pairedDeck` Destination directly.
-  useEffect(() => {
-    if (user?.id && pendingDeepLinkRef.current) {
-      const dest = parseDeepLink(pendingDeepLinkRef.current);
-      executeDeepLink(dest, {
-        setCurrentPage: setCurrentPage as (page: string) => void,
-        setViewingFriendProfileId: (id: string) => setViewingFriendProfileId(id),
-        setShowPaywall: (show: boolean) => setShowPaywall(show),
-        setDeepLinkParams: (params: Record<string, string>) => setDeepLinkParams(params),
-      openRouterPath: (path: string) => router.push(path as never),
-      handleClaimCode: handleIncomingClaimCode,
-      });
-      pendingDeepLinkRef.current = null;
-    }
-  }, [user?.id]);
 
   // OTA update checker — checks on foreground resume, shows banner when ready. ORCH-0406.
   const { isUpdateReady, isDismissed, checkForUpdate, applyUpdate, dismissBanner } = useOtaUpdates();
@@ -1893,7 +1637,7 @@ function AppContent() {
   }, [isAuthenticated, isLoadingAuth, showOnboardingFlow]);
 
   // Get friends from useFriends hook for session creation
-  const { friends: dbFriends, fetchFriends, loadFriendRequests, friendRequests } = useFriends();
+  const { friends: dbFriends, fetchFriends, loadFriendRequests, friendRequests, acceptFriendRequest, declineFriendRequest } = useFriends();
   
   // Fetch friends when component mounts
   useEffect(() => {
@@ -2169,6 +1913,7 @@ function AppContent() {
     setDeepLinkParams: (params: Record<string, string>) => setDeepLinkParams(params),
     openRouterPath: (path: string) => router.push(path as never),
     handleClaimCode: handleIncomingClaimCode,
+    openVisitReview: (visit) => { void openVisitReviewRef.current(visit); },
   }), [
     handleIncomingClaimCode,
     setCurrentPage,
@@ -2234,439 +1979,58 @@ function AppContent() {
   // (Messages tab) via deepLinkService's `session` executor branch; the deck is
   // reached via the in-chat CTA (META-ORCH-0929). No Home seam remains.
 
-  // Handle notification tap → navigate to the relevant page (V2: ServerNotification)
-  // ORCH-0679 Wave 2.5: useCallback-wrapped — all closure deps are setState
-  // setters (React-stable) so identity is permanently stable.
-  const handleNotificationNavigate = useCallback((notification: ServerNotification) => {
-    const deepLink = notification.data?.deepLink as string | undefined;
-    logger.action('Notification tapped', { type: notification.type, deepLink });
+  // #4931 — one tap pipeline for pushes and the in-app list.
+  const { openNotification } = usePushTaps({
+    userId: user?.id ?? null,
+    ready: canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }),
+    handlers: notificationHandlers,
+    closeShell: () => {
+      setViewingTrip(null);
+      setViewingFriendProfileId(null);
+      setShowPaywall(false);
+      setShowPreferences(false);
+      setShowCollabPreferences(false);
+      setShowAccountSettings(false);
+      setShowShareModal(false);
+    },
+    actions: {
+      acceptFriend: acceptFriendRequest,
+      declineFriend: declineFriendRequest,
+      acceptPair: async (requestId) => {
+        await (await import('../src/services/pairingService')).acceptPairRequest(requestId);
+        await queryClient.invalidateQueries({ queryKey: ['pairings'] });
+      },
+      declinePair: async (requestId) => {
+        await (await import('../src/services/pairingService')).declinePairRequest(requestId);
+        await queryClient.invalidateQueries({ queryKey: ['pairings'] });
+      },
+      acceptPlanInvite: async (inviteId) => {
+        const { acceptCollaborationInvite } = await import('../src/services/collaborationInviteService');
+        const result = await acceptCollaborationInvite({ userId: userIdRef.current!, inviteId });
+        if (!result.success) throw new Error(result.error ?? 'accept_failed');
+        await refreshAllSessions({ showLoading: false });
+      },
+      declinePlanInvite: async (inviteId) => {
+        const { declineCollaborationInvite } = await import('../src/services/collaborationInviteService');
+        const result = await declineCollaborationInvite({ userId: userIdRef.current!, inviteId });
+        if (!result.success) throw new Error(result.error ?? 'decline_failed');
+        await refreshAllSessions({ showLoading: false });
+      },
+    },
+  });
 
-    // ORCH-1030: ONE canonical pipeline — server deepLink first, typed
-    // fallback second. The legacy in-app special-cases (paired_user_*,
-    // holiday_reminder, friend_request_*, pair_request_*, direct_message_*)
-    // and the collaboration_/session_ → Connections misroute (F-01) are
-    // DELETED; their targets are expressed as parser routes / typed-fallback
-    // Destinations so the server link is genuinely canonical and the in-app
-    // path can never disagree with the push path.
-    //
-    // `notification.data` carries the entity ids (sessionId, conversationId,
-    // actor_id, …). Fold actor_id into the fallback data so the typed fallback
-    // can resolve a paired/DM/profile target when there is no deepLink.
-    const fallbackData: Record<string, unknown> = {
+  // Handle notification tap → navigate to the relevant page (V2: ServerNotification)
+  // #4931: the in-app list resolves through the same resolver as a push tap, so
+  // both open the same place.
+  const handleNotificationNavigate = useCallback((notification: ServerNotification) => {
+    logger.action('Notification tapped', { type: notification.type });
+    openNotification({
       ...(notification.data ?? {}),
       ...(notification.actor_id ? { actor_id: notification.actor_id } : {}),
-    };
-    const dest = (deepLink ? parseDeepLink(deepLink) : null)
-      ?? typeFallbackDestination(notification.type, fallbackData);
-    executeDeepLink(dest, notificationHandlers);
-  }, [notificationHandlers]);
-
-  // Helper function to refresh all sessions (active + pending)
-  // ORCH-0679 Wave 2A: useCallback-wrapped so its identity is stable across renders.
-  // Without this, every parent re-render rebuilds this fn → all consumers (HomePage,
-  // ConnectionsPage props) see a new ref → memo barriers bust → render storm.
-  const refreshAllSessions = useCallback(async (options?: { showLoading?: boolean }) => {
-    if (!user?.id) {
-      setIsLoadingBoards(false);
-      return;
-    }
-
-    // Increment generation. If two calls race, only the latest-starting one
-    // will find its generation still current when it finishes.
-    const generation = ++refreshGenerationRef.current;
-
-    // Only show loading indicator on explicit request (e.g., initial mount,
-    // user-triggered actions). Foreground resume should NOT flash a loading
-    // state over cached data — cached pills remain visible while refreshing.
-    if (options?.showLoading) {
-      setIsLoadingBoards(true);
-    }
-    // Always clear board-session dedupe before fetching. Realtime-driven refreshes
-    // call refreshAllSessions() without showLoading; if we skipped invalidation,
-    // fetchUserBoardSessions could return a stale list for up to 5s (e.g. after
-    // accepting a collab invite from the notification modal).
-    BoardSessionService.invalidateBoardSessionCache();
-    try {
-      // Fetch all session types in parallel for better performance
-      const [activeBoards, createdResult, invitedResult] = await Promise.all([
-        BoardSessionService.fetchUserBoardSessions(user.id),
-        supabase
-          .from('collaboration_sessions')
-          .select('*, session_participants(user_id, has_accepted)')
-          .eq('created_by', user.id)
-          .eq('status', 'pending'),
-        supabase
-          .from('collaboration_invites')
-          .select(`
-            session_id,
-            inviter_id,
-            status,
-            collaboration_sessions!inner(id, name, status, created_by, created_at)
-          `)
-          .eq('invited_user_id', user.id)
-          .eq('status', 'pending')
-          .eq('pending_friendship', false),
-      ]);
-
-      // Discard this result if a newer call has already started.
-      // This prevents a slow network from causing stale data to overwrite fresh data.
-      if (generation !== refreshGenerationRef.current) {
-        return;
-      }
-
-      const createdPendingSessions = createdResult.data;
-      const invitedSessions = invitedResult.data;
-
-      // ORCH-0437: Fetch profiles for pending session participants so the invite
-      // modal can show names and acceptance status.
-      const allPendingParticipantIds = new Set<string>();
-      for (const s of (createdPendingSessions || [])) {
-        for (const p of (s.session_participants || [])) {
-          if (p.user_id !== user.id) allPendingParticipantIds.add(p.user_id);
-        }
-      }
-      let pendingParticipantProfiles: Record<string, any> = {};
-      if (allPendingParticipantIds.size > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, first_name, last_name, username, avatar_url')
-          .in('id', Array.from(allPendingParticipantIds));
-        for (const p of (profiles || [])) {
-          pendingParticipantProfiles[p.id] = p;
-        }
-      }
-
-      // Transform pending created sessions
-      // Only include sessions where the user is actually a participant (prevents ghost sessions
-      // from failed creation attempts from appearing as duplicate pills)
-      const pendingCreatedSessions = (createdPendingSessions || [])
-        .filter((s: any) =>
-          (s.session_participants || []).some((p: any) => p.user_id === user.id)
-        )
-        .map((s: any) => {
-          const participantsWithProfiles = (s.session_participants || [])
-            .filter((p: any) => p.user_id !== user.id)
-            .map((p: any) => {
-              const profile = pendingParticipantProfiles[p.user_id];
-              const name = profile
-                ? (profile.first_name && profile.last_name
-                    ? `${profile.first_name} ${profile.last_name}`
-                    : profile.first_name || profile.username || 'Invited')
-                : 'Invited';
-              return {
-                user_id: p.user_id,
-                id: p.user_id,
-                name,
-                avatar_url: profile?.avatar_url,
-                has_accepted: p.has_accepted,
-              };
-            });
-
-          return {
-            id: s.id,
-            name: s.name,
-            status: s.status,
-            creatorId: s.created_by,
-            created_by: s.created_by,
-            participants: participantsWithProfiles,
-            createdAt: s.created_at,
-          };
-        });
-
-      // Fetch inviter profiles for invited sessions.
-      // Note: the Supabase query above already filters by status='pending', so the
-      // null-guard (|| []) is the only defence needed here — no redundant .filter().
-      const invitedSessionsList = invitedSessions || [];
-      // filter(Boolean) guards against corrupt rows where inviter_id is null —
-      // prevents SQL `WHERE id IN (null)` which silently matches nothing.
-      const inviterIds = [...new Set(
-        invitedSessionsList
-          .map((inv: any) => inv.inviter_id)
-          .filter(Boolean)
-      )];
-
-      let inviterProfiles: any[] = [];
-      if (inviterIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, username, first_name, last_name, avatar_url')
-          .in('id', inviterIds);
-        inviterProfiles = profiles || [];
-      }
-
-      // Check generation again after the second round of async work.
-      // A Realtime event could have fired during the inviter profile fetch.
-      if (generation !== refreshGenerationRef.current) {
-        return;
-      }
-
-      // Helper to get inviter profile name
-      const getInviterName = (inviterId: string | undefined) => {
-        const profile = inviterProfiles.find((p: any) => p.id === inviterId);
-        if (!profile) return 'Someone';
-        if (profile.first_name && profile.last_name) {
-          return `${profile.first_name} ${profile.last_name}`;
-        }
-        return profile.first_name || profile.username || 'Someone';
-      };
-
-      // Transform pending/accepted invited sessions with inviter profile
-      // Show as grey pills only if the user hasn't accepted yet (status = 'pending')
-      // Once accepted, they will appear in activeBoards instead
-      const pendingInvitedSessions = invitedSessionsList
-        .map((inv: any) => {
-          const inviterId = inv.inviter_id;
-          const inviterProfile = inviterProfiles.find((p: any) => p.id === inviterId);
-          const inviterName = getInviterName(inviterId);
-
-          return {
-            id: inv.collaboration_sessions.id,
-            name: inv.collaboration_sessions.name,
-            status: 'pending',
-            creatorId: inv.collaboration_sessions.created_by,
-            created_by: inv.collaboration_sessions.created_by,
-            invitedBy: inviterId,
-            inviterProfile: {
-              id: inviterId,
-              name: inviterName,
-              username: inviterProfile?.username,
-              avatar: inviterProfile?.avatar_url,
-            },
-            createdAt: inv.collaboration_sessions.created_at,
-          };
-        });
-
-      // Combine and deduplicate by id.
-      // ORCH-0437: pendingCreatedSessions and pendingInvitedSessions come FIRST so their
-      // status='pending' wins dedup over activeBoards (which maps pending→active).
-      // Without this, the creator's pending session appears as 'active' and can be opened
-      // before any invitee has accepted.
-      const allSessions = [...pendingCreatedSessions, ...pendingInvitedSessions, ...activeBoards];
-      const uniqueSessions = allSessions.reduce((acc: any[], session: any) => {
-        if (!acc.find((s: any) => s.id === session.id)) {
-          acc.push(session);
-        }
-        return acc;
-      }, []);
-
-      // ORCH-0666: enrich each session with `pendingInviteeIds` — the friend IDs
-      // for whom the current user has outstanding pending invites. AddToBoardModal
-      // uses this to filter out friends who already have a pending invite to a
-      // given session (CF-2 close — pre-flight idempotency UX).
-      // Caller-scoped only (current user is the inviter); cross-user pending
-      // invitees are not surfaced — the RPC's `already_invited` outcome handles
-      // those cases gracefully at confirm time.
-      let pendingByInviter: { session_id: string; invited_user_id: string }[] = [];
-      try {
-        const { data: pendingRows } = await supabase
-          .from('collaboration_invites')
-          .select('session_id, invited_user_id')
-          .eq('inviter_id', user.id)
-          .eq('status', 'pending');
-        pendingByInviter = pendingRows || [];
-      } catch (e) {
-        // Non-fatal — filter just becomes a no-op.
-        console.warn('[refreshAllSessions] pendingInviteeIds fetch failed:', e);
-      }
-      const pendingMap = new Map<string, string[]>();
-      for (const row of pendingByInviter) {
-        const list = pendingMap.get(row.session_id) ?? [];
-        list.push(row.invited_user_id);
-        pendingMap.set(row.session_id, list);
-      }
-      const enriched = uniqueSessions.map((s: any) => ({
-        ...s,
-        pendingInviteeIds: pendingMap.get(s.id) ?? [],
-      }));
-
-      updateBoardsSessions(enriched);
-    } finally {
-      // Only clear loading if this is still the current generation.
-      // If a newer call took over, it will clear loading when it finishes.
-      if (generation === refreshGenerationRef.current) {
-        setIsLoadingBoards(false);
-      }
-    }
-  }, [user?.id, updateBoardsSessions, setIsLoadingBoards]);
-
-  // ORCH-0679 Wave 2.5: useCallback-wrapped. Body uses handlers.handleModeChange
-  // via handlersRef.current; refreshAllSessions is already useCallback-wrapped
-  // from Wave 2A. Other deps are setState setters (React-stable) and user?.id.
-  const handleCreateGroupChat = useCallback(async (sessionName: string, selectedFriends: Friend[] = [], phoneInvitees?: { phoneE164: string }[]) => {
-    if (!user?.id) throw new Error('You must be signed in to create a group chat.');
-    logger.action('Create session pressed', { name: sessionName, friendCount: selectedFriends.length });
-    setIsCreatingSession(true);
-    let createdSessionId: string | null = null;
-    try {
-      // Issue #4435: one server call creates a live group with its board, the
-      // creator and every picked friend as accepted members (15 cap, friends
-      // only, blocks skipped). No client inserts, no duplicate-name refusal and
-      // no ghost cleanup: the server writes all of it or nothing.
-      const { createGroupChat } = await import('../src/services/groupChatService');
-      const created = await createGroupChat(sessionName, selectedFriends.map((friend) => friend.id));
-      createdSessionId = created.sessionId;
-      const session = { id: created.sessionId };
-      const successfulInvites = created.added.length;
-      // Issue #4435 (Q3): the friends the server actually added get one push.
-      const creatorProfile = useAppStore.getState().profile;
-      const { notifyAddedToGroup } = await import('../src/services/boardNotificationService');
-      notifyAddedToGroup({
-        sessionId: created.sessionId,
-        sessionName,
-        actorId: user.id,
-        actorFirstName: creatorProfile?.first_name || creatorProfile?.display_name || '',
-        addedUserIds: created.added,
-      });
-
-      // Process phone invitees — tie pending invites to this session
-      if (createdSessionId && phoneInvitees && phoneInvitees.length > 0) {
-        const { createPendingSessionInvite } = await import('../src/services/phoneLookupService');
-        for (const invitee of phoneInvitees) {
-          try {
-            await createPendingSessionInvite(createdSessionId, user.id, invitee.phoneE164);
-          } catch (inviteErr) {
-            console.error('Error creating pending session invite for', invitee.phoneE164, inviteErr);
-            // Non-fatal — don't fail session creation for this
-          }
-        }
-      }
-
-      // Refresh all sessions (active + pending)
-      await refreshAllSessions({ showLoading: true });
-
-      const conversation = { id: created.conversationId };
-
-      // Show success toast
-      const friendCount = selectedFriends.length;
-      const message = friendCount > 0
-        ? `"${sessionName}" is live. ${successfulInvites} friend${successfulInvites === 1 ? ' is' : 's are'} in.`
-        : `"${sessionName}" is live.`;
-      toastManager.success(message);
-      captureExplorerSearchOutcome("plan_created", {
-        audience: "explorer",
-        page_family: "explorer_pillar",
-        action_state: "succeeded",
-        content_kind: "plan",
-      });
-
-      return { conversationId: conversation.id, sessionId: session.id };
-    } catch (error) {
-      console.error('Error creating session:', error);
-      const code = error instanceof Error ? error.message : '';
-      toastManager.error(code === 'conflict_group_full'
-        ? 'A group holds up to 15 people. Pick fewer friends.'
-        : "Couldn't create the group. Nothing was created. Try again.");
-      throw error;
-    } finally {
-      setIsCreatingSession(false);
-    }
-  }, [user?.id, refreshAllSessions, setIsCreatingSession]);
-
-  const handleAcceptInvite = useCallback(async (sessionId: string, inviteId?: string) => {
-    if (!user?.id) return;
-    logger.action('Accept invite pressed', { sessionId });
-    try {
-      const { acceptCollaborationInvite } = await import('../src/services/collaborationInviteService');
-      const result = await acceptCollaborationInvite({ userId: user.id, sessionId, inviteId });
-
-      if (!result.success) {
-        toastManager.error(result.error ?? 'Failed to accept invite.');
-        return;
-      }
-
-      await dismissCollaborationInviteNotifications(user.id, queryClient, {
-        sessionId: result.sessionId,
-        inviteId: result.inviteId || undefined,
-      });
-
-      // Refresh all sessions so the pill bar reflects the new active session
-      await refreshAllSessions({ showLoading: true });
-      toastManager.success(`Joined "${result.sessionName}" successfully!`);
-    } catch (error) {
-      console.error('Error accepting invite:', error);
-      toastManager.error('Failed to accept invite.');
-    }
-  }, [user?.id, queryClient, refreshAllSessions]);
-
-  // ORCH-0679 Wave 2.5: useCallback-wrapped.
-  const handleDeclineInvite = useCallback(async (sessionId: string, inviteId?: string) => {
-    if (!user?.id) return;
-    logger.action('Decline invite pressed', { sessionId });
-    try {
-      const { declineCollaborationInvite } = await import('../src/services/collaborationInviteService');
-      const result = await declineCollaborationInvite({ userId: user.id, sessionId, inviteId });
-
-      if (!result.success) {
-        toastManager.error(result.error ?? 'Failed to decline invite.');
-        return;
-      }
-
-      if (result.sessionId) {
-        await dismissCollaborationInviteNotifications(user.id, queryClient, {
-          sessionId: result.sessionId,
-          inviteId: result.inviteId,
-        });
-      }
-
-      // Refresh all sessions so the pill bar removes the declined invite
-      await refreshAllSessions({ showLoading: true });
-      toastManager.success('Invite declined.');
-    } catch (error) {
-      console.error('Error declining invite:', error);
-      toastManager.error('Failed to decline invite.');
-    }
-  }, [user?.id, queryClient, refreshAllSessions]);
-
-  // Handle deep links for OAuth callback + Stripe redirect-flow completion.
-  // ORCH-0837: route incoming URLs to Stripe's handleURLCallback FIRST so any
-  // Stripe redirect-flow payment method (Apple Pay return, 3DS return, future
-  // re-enabled Klarna/Affirm/Cash App/etc.) can complete properly. Stripe's
-  // handleURLCallback returns `true` if it consumed the URL — in that case
-  // we DO NOT fall through to handleDeepLink. If it returns `false`, the URL
-  // is a Mingla deep link (OAuth, invite, etc.) and goes to the existing
-  // handler. The Stripe callback URL is `com.mingla.app.v2://stripe-redirect`
-  // per nativeCheckoutFlow.ts; OAuth uses paths under `auth/callback`;
-  // invites use `/invite/...`. The three are non-overlapping.
-  // The try/catch around handleURLCallback preserves the OAuth/invite flow
-  // if any future Stripe SDK regression causes it to throw (Constitution #3:
-  // no silent failures — the catch logs and falls through, never swallows).
-  // Invariant: I-PROPOSED-STRIPE-CALLBACK-WIRED.
-  useEffect(() => {
-    // Handle initial URL (if app was opened via deep link)
-    Linking.getInitialURL().then(async (url) => {
-      if (!url) return;
-      if (await receiveAttendanceClaimUrl(url)) return;
-      try {
-        const handledByStripe = await handleURLCallback(url);
-        if (!handledByStripe) {
-          handleDeepLink(url, { routerOpened: routerServesLink(url) });
-        }
-      } catch (err) {
-        console.warn('[Deeplink] handleURLCallback threw; falling back to handleDeepLink', err);
-        handleDeepLink(url, { routerOpened: routerServesLink(url) });
-      }
+      type: notification.type,
+      notificationId: notification.id,
     });
-
-    // Listen for deep links while app is running
-    const subscription = Linking.addEventListener("url", async (event) => {
-      if (await receiveAttendanceClaimUrl(event.url)) return;
-      try {
-        const handledByStripe = await handleURLCallback(event.url);
-        if (!handledByStripe) {
-          handleDeepLink(event.url, { routerOpened: routerServesLink(event.url) });
-        }
-      } catch (err) {
-        console.warn('[Deeplink] handleURLCallback threw; falling back to handleDeepLink', err);
-        handleDeepLink(event.url, { routerOpened: routerServesLink(event.url) });
-      }
-    });
-
-    return () => {
-      subscription.remove();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [receiveAttendanceClaimUrl]);
-
+  }, [openNotification]);
   // #4508: `opts.routerOpened` = expo-router serves this exact OS link (+native-intent).
   // W2-N32 (#4490): only the OS link paths pass `opts`, so its presence is the
   // `source` "os" (the OS handed this URL to the app: initial URL or "url"

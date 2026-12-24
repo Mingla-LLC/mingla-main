@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "تم قبول طلب الصداقة",
+    "friend_declined": "تم رفض طلب الصداقة",
+    "pair_accepted": "تم قبول طلب الاقتران",
+    "pair_declined": "تم رفض طلب الاقتران",
+    "plan_accepted": "أنت ضمن الخطة",
+    "plan_declined": "تم رفض دعوة الخطة",
+    "action_failed": "لم يتم ذلك. هذا هو الطلب لتحاول مرة أخرى.",
+    "chat_gone": "لم تعد هذه المحادثة متاحة",
+    "message_gone": "لم تعد هذه الرسالة موجودة",
+    "card_gone": "لم تعد هذه البطاقة موجودة",
+    "plan_gone": "لم تعد هذه الخطة في تقويمك",
+    "visit_gone": "لم تعد هذه الزيارة في تقويمك",
+    "visit_reviewed": "لقد أخبرتنا عن هذه الزيارة من قبل"
   }
 }

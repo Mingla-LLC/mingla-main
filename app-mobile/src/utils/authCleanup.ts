@@ -127,6 +127,17 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
   });
 
   if (includeIntegrations) {
+    // #4931 — take this phone off the person's account while their session
+    // still works (every caller signs out after this cleanup). Bounded, so it
+    // never hangs a sign-out. Lazy require: see the payment clear below.
+    try {
+      const { pushRegistration } =
+        require("../services/push/pushRuntime") as typeof import("../services/push/pushRuntime");
+      await pushRegistration.signOut();
+    } catch (error) {
+      console.warn(`[AUTH_CLEANUP] push phone removal failed (${reason}):`, error);
+    }
+
     try {
       const { logoutOneSignal } = await import("../services/oneSignalService");
       logoutOneSignal();

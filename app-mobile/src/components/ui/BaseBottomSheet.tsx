@@ -106,6 +106,7 @@ export { BottomSheetFlatList };
 
 import { glass } from '../../constants/designSystem';
 import { EnclosingWindowClosingContext, useNativeSurfaceStore } from '../../store/nativeSurfaceStore';
+import { subscribeCloseOnTop } from '../../services/push/closeOnTop';
 
 // ── Snap/settle motion: STOCK gorhom default ────────────────────────────────
 // META-ORCH-0991 Wave A REWORK (operator decision 2026-05-29): the custom
@@ -579,6 +580,13 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     }
     onCloseProp();
   }, [closeInstantlyThen, instantCloseEnabled, onCloseProp, visibleProp]);
+  // #4931 — a notification tap closes what is on top, as a swipe-down would.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    if (!visibleProp) return undefined;
+    return subscribeCloseOnTop(() => onCloseRef.current());
+  }, [visibleProp]);
   const instantCloseRef = props.variant === 'center-dialog' ? undefined : props.instantCloseRef;
   if (instantCloseRef) {
     instantCloseRef.current = instantCloseEnabled && visibleProp

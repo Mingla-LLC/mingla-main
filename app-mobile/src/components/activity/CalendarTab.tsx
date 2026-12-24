@@ -162,6 +162,9 @@ interface CalendarTabProps {
    * selected); no scroll. Null/absent → no selection.
    */
   selectedEntryId?: string | null;
+  /** #4931 — a notification's entry: open it once, or say it is gone. */
+  openEntryId?: string | null;
+  onEntryOpened?: () => void;
   /**
    * ORCH-1189: floating-nav clearance, threaded down from LikesPage
    * (`useAppLayout().bottomNavTotalHeight`). Applied as the INNER scroll content's
@@ -190,6 +193,8 @@ const CalendarTab = ({
   userPreferences,
   accountPreferences,
   selectedEntryId,
+  openEntryId,
+  onEntryOpened,
   bottomNavTotalHeight = 0,
   view,
   typeFilter,
@@ -1284,6 +1289,20 @@ const CalendarTab = ({
   const showSkeleton = allRows.length === 0 &&
     (isLoading || businessOrdersQuery.isLoading || reservationsQuery.isLoading ||
       staysQuery.isLoading || goingRsvpsQuery.isLoading);
+
+  // #4931 — open the entry a notification named, once the list has loaded.
+  const entriesLoading = isLoading || businessOrdersQuery.isLoading || reservationsQuery.isLoading ||
+    staysQuery.isLoading || goingRsvpsQuery.isLoading;
+  useEffect(() => {
+    if (!openEntryId) return;
+    const match = allRows.find(
+      (row) => row.kind === "calendar" && row.entry.id === openEntryId,
+    );
+    if (!match && entriesLoading) return;
+    onEntryOpened?.();
+    if (match) rowHandlersRef.current.openRow(match);
+    else toastManager.info(t("notifications:push.plan_gone"));
+  }, [openEntryId, allRows, entriesLoading, onEntryOpened, t]);
 
   const header = (
     <View style={styles.header}>

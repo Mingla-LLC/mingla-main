@@ -13,7 +13,7 @@
  * calendar starts right under the header. LikesPage owns that choice (the
  * view is persisted per user); CalendarTab owns the data.
  */
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Text,
   View,
@@ -178,12 +178,16 @@ function LikesPage({
   // Calendar tab and select the entry (CalendarTab auto-expands the match);
   // no scroll. The experienceId is carried, never silently dropped (F-11).
   const [deepLinkEntryId, setDeepLinkEntryId] = useState<string | null>(null);
+  // #4931 — a notification tap also opens the entry, not only its day.
+  const [openEntryId, setOpenEntryId] = useState<string | null>(null);
+  const handleEntryOpened = useCallback(() => setOpenEntryId(null), []);
   useEffect(() => {
     if (deepLinkParams?.tab === 'calendar') {
       setActiveTab('calendar');
       // entryId for calendar reminders; experienceId for review links (the
       // review's entry shares the experience id in v1 — carry it forward).
       setDeepLinkEntryId(deepLinkParams.entryId ?? deepLinkParams.experienceId ?? null);
+      if (deepLinkParams.open === '1') setOpenEntryId(deepLinkParams.entryId ?? null);
       onDeepLinkHandled?.();
     }
   }, [deepLinkParams, onDeepLinkHandled]);
@@ -406,6 +410,8 @@ function LikesPage({
             userPreferences={userPreferences}
             accountPreferences={accountPreferences}
             selectedEntryId={deepLinkEntryId}
+            openEntryId={openEntryId}
+            onEntryOpened={handleEntryOpened}
             bottomNavTotalHeight={bottomNavTotalHeight}
             view={calendarView}
             typeFilter={calendarTypeFilter}

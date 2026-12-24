@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Cerere de prietenie acceptată",
+    "friend_declined": "Cerere de prietenie refuzată",
+    "pair_accepted": "Cerere de pereche acceptată",
+    "pair_declined": "Cerere de pereche refuzată",
+    "plan_accepted": "Participi la plan",
+    "plan_declined": "Invitație la plan refuzată",
+    "action_failed": "Nu a mers. Iată cererea, ca să încerci din nou.",
+    "chat_gone": "Acel chat nu mai este disponibil",
+    "message_gone": "Acel mesaj nu mai este aici",
+    "card_gone": "Acel card nu mai este aici",
+    "plan_gone": "Acel plan nu mai este în calendarul tău",
+    "visit_gone": "Acea vizită nu mai este în calendarul tău",
+    "visit_reviewed": "Ne-ai povestit deja despre acea vizită"
   }
 }
