@@ -451,7 +451,10 @@ DECLARE
     -- #3281 3e: the host "send the meeting point" reminder (business.*, in-app and push only).
     'issue_3281_enqueue_meeting_point_due',
     -- #4931 wave 3: grouped team Host notices (business.*, in-app and push only).
-    'issue_4931_enqueue_host_spell'
+    'issue_4931_enqueue_host_spell',
+    -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
+    -- issue_4931_guest_moments.implementor.pg17 proves it.
+    'guest_moment_enqueue_v1'
   ];
   -- Bucket 2: producers exempt because their rows belong to the source-refund
   -- pool, which by #1221's privacy design carries contact NULL and resolves the
@@ -498,7 +501,9 @@ DECLARE
     -- [TEST-MOD-APPROVED #4255] The work card email trigger only DELETEs the
     -- pending admin.team_mention rows an automatic card queued in the same run
     -- it closed in. The writes_outbox assertion below rejects it if it INSERTs.
-    'issue_4255_auto_card_withdraw_email'
+    'issue_4255_auto_card_withdraw_email',
+    -- #4931: takes back a waiting push that is no longer true, by UPDATE only.
+    'guest_moment_withdraw_v1'
   ];
   v_unclassified text;
   v_missing_cc text;
