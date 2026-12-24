@@ -1,9 +1,21 @@
 /** #4931 — on web the focused row is outlined and scrolled into view once; other rows are untouched. */
 import React from "react";
 import { Text } from "react-native";
-import TestRenderer, { act } from "react-test-renderer";
 
 import { FocusRow, useFocusRow } from "../FocusRow.web";
+
+interface Node {
+  props: Record<string, unknown>;
+}
+interface Tree {
+  root: { findAll: (match: (node: Node) => boolean) => Node[] };
+  update: (next: React.ReactElement) => void;
+}
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { act, create } = require("react-test-renderer") as {
+  act: (work: () => void) => void;
+  create: (el: React.ReactElement, options: { createNodeMock: () => unknown }) => Tree;
+};
 
 function List({ focusId, tick }: { focusId: string | null; tick: number }): React.ReactElement {
   const focus = useFocusRow(focusId);
@@ -20,9 +32,9 @@ function List({ focusId, tick }: { focusId: string | null; tick: number }): Reac
 
 function render(focusId: string | null) {
   const scrollIntoView = jest.fn();
-  let tree!: TestRenderer.ReactTestRenderer;
+  let tree!: Tree;
   act(() => {
-    tree = TestRenderer.create(<List focusId={focusId} tick={0} />, { createNodeMock: () => ({ scrollIntoView }) });
+    tree = create(<List focusId={focusId} tick={0} />, { createNodeMock: () => ({ scrollIntoView }) });
   });
   act(() => tree.update(<List focusId={focusId} tick={1} />));
   return { tree, scrollIntoView };
