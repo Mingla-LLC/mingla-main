@@ -1,7 +1,9 @@
 -- Issue #5022: loyalty cards, step 2. Part 2: who may do what, how a call says
 -- no, and the sums. loyalty_quote and saving a program use the same sums.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-SUMS | issue #5022 | visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and nothing over 30% or over 12 usual visits can be saved
+-- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-RIGHTS | issue #5022 | opening a guest's card and giving a reward need scan rights for this event, a current seat the brand gave (or an accepted invitation to this event by name), and the event to be on now
+-- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-LOCK-ORDER | issue #5022 | locks are taken card, then programs by id, then guests by id; nothing that holds a guest waits for a card or a program
+-- MINGLA-INVARIANT: I-5022-LOYALTY-SUMS | issue #5022 | visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and nothing over 30% or over 12 usual visits can be saved, started, started again or brought back from closing
 -- MINGLA-INVARIANT: I-5022-LOYALTY-OWN-SEATS | issue #5022 | a team seat Mingla granted itself (granted_via = 'mingla_admin') never counts as the brand's own seat in a loyalty call
 
 BEGIN;
@@ -17,6 +19,7 @@ LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
     ('bad_request', 'Something in this isn’t right. Check it and try again.'),
     ('changed_elsewhere', 'Someone else saved first. Look at their change, then try again.'),
     ('over_thirty', 'This gives back more than 30% of sales. Lower it to carry on.'),
+    ('not_free', 'People paid for your recent events, so this can’t count as free.'),
     ('too_far', 'The first reward is too many visits away. Pick a smaller one or give back more.'),
     ('too_many_days_off', 'You can block 60 days a year, and not the same weekday every week.'),
     ('has_holders', 'People are collecting on this, so it can’t be deleted. You can close it instead.'),
@@ -26,9 +29,11 @@ LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
     ('own_card', 'You can’t do this on your own card.'),
     ('day_taken', 'That day already has a stamp.'),
     ('nothing_that_day', 'There’s no stamp on that day.'),
+    ('before_start', 'That was before this program started.'),
     ('too_late', 'It’s too late to do this.'),
     ('already_asked', 'You’ve already asked about that day.'),
     ('already_answered', 'This one has been answered.'),
+    ('not_on_now', 'Rewards can only be given while the event is on.'),
     ('not_here', 'This guest isn’t on the list for this event.'),
     ('expired', 'This reward has ended.'),
     ('blackout', 'This reward can’t be used today.'),
@@ -36,6 +41,7 @@ LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
     ('already_held', 'You’re already using a reward. Finish that one first.'),
     ('already_used', 'Already used.'),
     ('nothing_to_undo', 'There’s nothing to undo.'),
+    ('busy', 'Something else was saving. Try again.'),
     ('clock_stopped', 'This host is paused, so nothing can be used right now. Your card is safe.')
   ) AS r(code, words) WHERE code = p_code
 $fn$;
@@ -51,6 +57,18 @@ LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
   SELECT jsonb_build_object('ok', false, 'code', p_code, 'message', public.loyalty_refusal_words(p_code))
       || COALESCE(NULLIF(p_more, '')::jsonb, '{}'::jsonb)
 $fn$;
+
+-- ── Taking turns ────────────────────────────────────────────────────────────
+-- Everything takes its locks in one order: the card, its programs by id, then
+-- guests by id. Hosts and the tidy-up start here. A check-in starts at the
+-- programs (shared) and the door at the guest, so neither waits for the card.
+-- Never a full row lock: rows pointing at the card can still be added.
+CREATE FUNCTION public.loyalty_lock_card(p_card_id uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  PERFORM 1 FROM public.loyalty_cards WHERE id = p_card_id FOR NO KEY UPDATE;
+  PERFORM 1 FROM public.loyalty_programs WHERE card_id = p_card_id ORDER BY id FOR NO KEY UPDATE;
+END $fn$;
 
 -- ── Who may ─────────────────────────────────────────────────────────────────
 -- owner, brand_admin, event_manager, marketing_manager, finance_manager or
@@ -76,15 +94,53 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
     ELSE '{}'::text[] END), false)
 $fn$;
 
--- May this person give a reward at this event? Whoever may check people in
--- there today, unless their only way in is a seat Mingla gave itself.
+-- Is this event on? From the start of the day it begins, in its own time zone,
+-- until 12 hours after it ends. A booked experience goes by its bookings.
+CREATE FUNCTION public.loyalty_on_now(p_event_id uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE e record; v_zone text; d record;
+BEGIN
+  SELECT x.brand_id, NULLIF(btrim(x.timezone), '') AS zone INTO e FROM public.events x WHERE x.id = p_event_id AND x.deleted_at IS NULL AND x.status NOT IN ('draft','cancelled');
+  IF NOT FOUND THEN RETURN false; END IF;
+  -- Two days either side is more than any zone can move a day by.
+  FOR d IN SELECT y.start_at, NULLIF(btrim(y.timezone), '') AS zone FROM public.event_dates y
+            WHERE y.event_id = p_event_id AND y.status <> 'cancelled' AND y.start_at < now() + interval '2 days' AND y.end_at + interval '12 hours' >= now()
+           UNION ALL
+           (SELECT o.booked_start_at, NULL FROM public.orders o WHERE o.event_id = p_event_id AND o.booked_start_at BETWEEN now() - interval '30 days' AND now() + interval '2 days'
+              AND COALESCE(o.booked_end_at, o.booked_start_at) + interval '12 hours' >= now() AND o.payment_status IN ('paid','partial_refund') ORDER BY 1 LIMIT 1) LOOP
+    BEGIN
+      v_zone := COALESCE(d.zone, e.zone, public.loyalty_timezone(e.brand_id));
+      IF now() >= date_trunc('day', d.start_at AT TIME ZONE v_zone) AT TIME ZONE v_zone THEN RETURN true; END IF;
+    EXCEPTION WHEN invalid_parameter_value THEN
+      IF now() >= date_trunc('day', d.start_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' THEN RETURN true; END IF;
+    END;
+  END LOOP;
+  RETURN false;
+END $fn$;
+
+-- May this person open a guest's card and give a reward here? They need scan
+-- rights for this event, and a seat the brand gave them that they still hold,
+-- or an invitation to this event in their own name. A leftover row in
+-- event_scanners is never enough. When it is on is asked separately.
 CREATE FUNCTION public.loyalty_may_give(p_event_id uuid, p_user_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT public.issue_4931_can_check_in(p_event_id, p_user_id)
-     AND (EXISTS (SELECT 1 FROM public.event_scanners s WHERE s.event_id = p_event_id AND s.user_id = p_user_id AND s.removed_at IS NULL)
-       OR EXISTS (SELECT 1 FROM public.events e WHERE e.id = p_event_id
-                   AND public.loyalty_role(e.brand_id, p_user_id) IN ('brand_owner','brand_admin','event_manager','scanner')))
+     AND (EXISTS (SELECT 1 FROM public.events e WHERE e.id = p_event_id
+                   AND (public.loyalty_role(e.brand_id, p_user_id) IN ('brand_owner','brand_admin','event_manager','scanner')
+                     -- Finance and marketing people who were made scanners for the night.
+                     OR public.loyalty_role(e.brand_id, p_user_id) IS NOT NULL AND EXISTS (SELECT 1 FROM public.event_scanners s
+                          WHERE s.event_id = e.id AND s.user_id = p_user_id AND s.removed_at IS NULL)))
+       OR EXISTS (SELECT 1 FROM public.scanner_invitations i JOIN public.event_scanners s ON s.event_id = i.event_id AND s.user_id = i.accepted_by_account_id AND s.removed_at IS NULL
+                   WHERE i.event_id = p_event_id AND i.scope = 'event' AND i.status = 'accepted' AND i.accepted_by_account_id = p_user_id AND i.invited_by <> p_user_id))
 $fn$;
+
+-- The one check behind loyalty_door_card and loyalty_reward_give.
+CREATE FUNCTION public.loyalty_must_give(p_event_id uuid) RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  IF NOT public.loyalty_may_give(p_event_id, auth.uid()) THEN PERFORM public.loyalty_refuse('not_allowed'); END IF;
+  IF NOT public.loyalty_on_now(p_event_id) THEN PERFORM public.loyalty_refuse('not_on_now'); END IF;
+END $fn$;
 
 -- ── Money and words ─────────────────────────────────────────────────────────
 -- One point for every $1, £1, €1, CA$1 or ₦100.
@@ -105,10 +161,12 @@ LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
       || CASE WHEN p_minor % 100 = 0 THEN to_char(p_minor / 100, 'FM999,999,999,990') ELSE to_char(p_minor / 100.0, 'FM999,999,999,990.00') END
 $fn$;
 
--- "A free cocktail" inside a sentence is "a free cocktail".
+-- "A free cocktail" inside a sentence is "a free cocktail", and "Two free
+-- drinks" is "two free drinks". Messages put it after a colon, so one thing
+-- and several both read right.
 CREATE FUNCTION public.loyalty_mid(p_title text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
-  SELECT CASE WHEN p_title ~ '^(A|An|The|Your|Any) ' THEN lower(left(p_title, 1)) || substr(p_title, 2) ELSE p_title END
+  SELECT CASE WHEN p_title ~ '^(A|An|The|Your|Any|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Half|Free|Double|Extra|Some) ' THEN lower(left(p_title, 1)) || substr(p_title, 2) ELSE p_title END
 $fn$;
 CREATE FUNCTION public.loyalty_day_words(p_day date) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$ SELECT to_char(p_day, 'FMMon FMDD') $fn$;
@@ -274,14 +332,17 @@ BEGIN
   FOR p IN SELECT value FROM jsonb_array_elements(p_programs) LOOP
     v_giveback := (p->>'givebackBps')::integer;
     v_free := COALESCE((p->>'freeEvents')::boolean, false);
-    IF v_free THEN
-      v_spend := 0; v_from := 'free';
+    v_usual := COALESCE(v_usual, public.loyalty_usual_spend(p_brand_id, v_currency));
+    -- Free events are only free while nobody has paid for one.
+    IF v_free AND (v_usual->>'minor')::bigint > 0 THEN PERFORM public.loyalty_refuse('not_free'); END IF;
+    IF (v_usual->>'enough')::boolean AND (v_usual->>'minor')::bigint > 0 THEN
+      -- Twenty check-ins say it better than anyone can type it.
+      v_spend := (v_usual->>'minor')::bigint; v_from := 'orders';
+    ELSIF v_free OR (v_usual->>'enough')::boolean AND p->>'kind' = 'visits' THEN
+      v_free := true; v_spend := 0; v_from := 'free';
     ELSIF NULLIF(p->>'usualSpendMinor', '') IS NOT NULL THEN
       v_spend := (p->>'usualSpendMinor')::bigint; v_from := 'typed';
-    ELSE
-      v_usual := COALESCE(v_usual, public.loyalty_usual_spend(p_brand_id, v_currency));
-      IF NOT (v_usual->>'enough')::boolean THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
-      v_spend := (v_usual->>'minor')::bigint; v_from := 'orders';
+    ELSE PERFORM public.loyalty_refuse('bad_request');
     END IF;
     IF NOT COALESCE(p->>'kind' IN ('visits','points') AND v_giveback BETWEEN 100 AND 3000
       AND jsonb_typeof(p->'rewards') = 'array' AND jsonb_array_length(p->'rewards') BETWEEN 1 AND CASE WHEN p->>'kind' = 'visits' THEN 1 ELSE 6 END
@@ -292,7 +353,7 @@ BEGIN
              AND char_length(btrim(x->>'title')) BETWEEN 2 AND 60, false)
               OR NULLIF(x->>'price', '') IS NOT NULL AND NOT ((x->>'price')::bigint BETWEEN 10 AND 100000000 AND (x->>'price')::bigint % 10 = 0)), false)
     THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
-    w := public.loyalty_work_out(v_step, v_spend, v_giveback, v_shared, p, v_month);
+    w := public.loyalty_work_out(v_step, v_spend, v_giveback, v_shared, p || jsonb_build_object('freeEvents', v_free), v_month);
     a := a * (w->>'den')::numeric + (w->>'num')::numeric * b; b := b * (w->>'den')::numeric;
     v_far := v_far OR (w->>'tooFar')::boolean;
     v_out := v_out || (w - 'num' - 'den');
@@ -304,6 +365,19 @@ BEGIN
     'beforeBps', div(20000 * ba + bb, 2 * bb), 'totalBps', div(20000 * a + b, 2 * b),
     'warn', a * 20 > b * 3,
     'blocked', CASE WHEN v_far THEN 'too_far' WHEN a * 10 > b * 3 THEN 'over_thirty' END);
+END $fn$;
+
+-- The 30% check. Everything that can raise what a card gives back asks this
+-- one: saving, starting, starting again, and calling off a closing. Given a
+-- share, it stands in for the program kind it is about.
+CREATE FUNCTION public.loyalty_must_fit(p_brand_id uuid, p_kind text DEFAULT NULL, p_num numeric DEFAULT 0, p_den numeric DEFAULT 1, p_quote jsonb DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE a numeric; b numeric;
+BEGIN
+  SELECT num, den INTO a, b FROM public.loyalty_live_share(p_brand_id, CASE WHEN p_kind IS NULL THEN '{}'::text[] ELSE ARRAY[p_kind] END);
+  IF (a * p_den + p_num * b) * 10 > b * p_den * 3 THEN
+    PERFORM public.loyalty_refuse('over_thirty', CASE WHEN p_quote IS NOT NULL THEN jsonb_build_object('quote', p_quote) END);
+  END IF;
 END $fn$;
 
 CREATE FUNCTION public.loyalty_quote(p_brand_id uuid, p_programs jsonb) RETURNS jsonb

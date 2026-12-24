@@ -27,6 +27,8 @@ BEGIN
 END $f$;
 CREATE FUNCTION pg_temp.as_server() RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
+  -- A suite is one long save; each step gets its own quarter of a second.
+  PERFORM set_config('loyalty.note_ms', '', true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
@@ -97,6 +99,16 @@ BEGIN
   RETURN v;
 END $f$;
 
+-- Someone invited by name to scan at one event, who said yes.
+CREATE FUNCTION pg_temp.invite(p_event text, p_person text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  INSERT INTO public.creator_accounts(id, email, display_name) VALUES (pg_temp.u(p_person), p_person || '@example.test', initcap(p_person)) ON CONFLICT DO NOTHING;
+  INSERT INTO public.scanner_invitations(brand_id, event_id, scope, email, invited_by, token_hash, expires_at, status, accepted_at, accepted_by_account_id)
+  SELECT e.brand_id, e.id, 'event', p_person || '@example.test', b.account_id, md5(random()::text), now() + interval '7 days', 'accepted', now(), pg_temp.u(p_person)
+    FROM public.events e JOIN public.brands b ON b.id = e.brand_id WHERE e.id = pg_temp.u(p_event);
+  INSERT INTO public.event_scanners(event_id, user_id, assigned_by) SELECT e.id, pg_temp.u(p_person), b.account_id FROM public.events e JOIN public.brands b ON b.id = e.brand_id WHERE e.id = pg_temp.u(p_event);
+END $f$;
+
 -- A paid order. Tickets are tagged <tag>1, <tag>2 and so on.
 CREATE FUNCTION pg_temp.buy(p_tag text, p_event text, p_buyer text, p_qty integer DEFAULT 1, p_price integer DEFAULT 2000, p_total integer DEFAULT NULL) RETURNS uuid LANGUAGE plpgsql AS $f$
 DECLARE v uuid := gen_random_uuid(); v_line uuid := gen_random_uuid(); v_ticket uuid; v_currency text; v_total integer := COALESCE(p_total, p_qty * p_price);
@@ -116,12 +128,13 @@ BEGIN
 END $f$;
 -- What every check-in path writes on a ticket, at a moment of its own.
 CREATE FUNCTION pg_temp.come(p_ticket text, p_ago interval DEFAULT interval '0') RETURNS void LANGUAGE sql AS $f$
-  UPDATE public.tickets SET status = 'used', used_at = clock_timestamp() - p_ago WHERE id = pg_temp.u(p_ticket) $f$;
+  SELECT set_config('loyalty.note_ms', '', true); UPDATE public.tickets SET status = 'used', used_at = clock_timestamp() - p_ago WHERE id = pg_temp.u(p_ticket) $f$;
 CREATE FUNCTION pg_temp.uncome(p_ticket text) RETURNS void LANGUAGE sql AS $f$
-  UPDATE public.tickets SET status = 'valid', used_at = NULL WHERE id = pg_temp.u(p_ticket) $f$;
+  SELECT set_config('loyalty.note_ms', '', true); UPDATE public.tickets SET status = 'valid', used_at = NULL WHERE id = pg_temp.u(p_ticket) $f$;
 CREATE FUNCTION pg_temp.refund(p_order text, p_amount integer, p_named boolean DEFAULT true, p_qty integer DEFAULT 1) RETURNS void LANGUAGE plpgsql AS $f$
 DECLARE v uuid := gen_random_uuid();
 BEGIN
+  PERFORM set_config('loyalty.note_ms', '', true);
   INSERT INTO public.refunds(id, order_id, amount_cents, status, reason, currency) SELECT v, o.id, p_amount, 'pending', 'Test refund reason', o.currency FROM public.orders o WHERE o.id = pg_temp.u(p_order);
   IF p_named THEN INSERT INTO public.refund_line_items(refund_id, order_line_item_id, ticket_type_id, quantity, amount_cents)
     SELECT v, l.id, l.ticket_type_id, p_qty, p_amount FROM public.order_line_items l WHERE l.id = pg_temp.u(p_order || ':line'); END IF;
@@ -136,6 +149,15 @@ BEGIN
   END IF;
   RETURN r;
 END $f$;
+
+-- A whole 15-minute round of care: every card, then the sweep and the night.
+CREATE FUNCTION pg_temp.care() RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE r jsonb; v_after uuid;
+BEGIN LOOP r := public.loyalty_care(v_after); v_after := (r->>'next')::uuid; EXIT WHEN v_after IS NULL; END LOOP; RETURN r; END $f$;
+
+-- What the 15-minute job does for a head start the host asked for.
+CREATE FUNCTION pg_temp.head_starts() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN WHILE (public.loyalty_head_starts()->>'more')::boolean LOOP NULL; END LOOP; END $f$;
 
 -- A visits or points program, saved and started by the owner through the calls.
 CREATE FUNCTION pg_temp.draft(p_kind text, p_visits integer DEFAULT NULL, p_price bigint DEFAULT NULL, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$
@@ -201,7 +223,7 @@ BEGIN
   UPDATE public.loyalty_visits v SET host_day = host_day - v_days - 100000 FROM public.loyalty_holders h WHERE h.id = v.holder_id AND h.card_id = v_card;
   UPDATE public.loyalty_visits v SET host_day = host_day + 100000 FROM public.loyalty_holders h WHERE h.id = v.holder_id AND h.card_id = v_card;
   UPDATE public.loyalty_sources s SET checked_in_at = checked_in_at - p_gap FROM public.loyalty_visits v JOIN public.loyalty_holders h ON h.id = v.holder_id WHERE v.id = s.visit_id AND h.card_id = v_card;
-  UPDATE public.loyalty_rewards r SET held_until = held_until - p_gap, expires_at = expires_at - p_gap, used_at = used_at - p_gap FROM public.loyalty_holders h WHERE h.id = r.holder_id AND h.card_id = v_card;
+  UPDATE public.loyalty_rewards r SET held_until = held_until - p_gap, expires_at = expires_at - p_gap, first_ends_at = first_ends_at - p_gap, used_at = used_at - p_gap FROM public.loyalty_holders h WHERE h.id = r.holder_id AND h.card_id = v_card;
   UPDATE public.loyalty_entries e SET created_at = e.created_at - p_gap FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.id = e.balance_id AND h.card_id = v_card;
   UPDATE public.loyalty_reward_events SET created_at = created_at - p_gap WHERE card_id = v_card;
   UPDATE public.loyalty_messages SET created_at = created_at - p_gap, send_after = send_after - p_gap,

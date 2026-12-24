@@ -17,7 +17,10 @@
      "rewardTitle": "$10 off a ticket",
      "rewardsReady": 1,
      "toGo": null,
-     "toGoUnit": null
+     "toGoUnit": null,
+     "kind": "points",
+     "have": 210,
+     "need": 200
     },
     {
      "cardId": "50220000-0000-4000-8000-000000000002",
@@ -32,7 +35,10 @@
      "rewardTitle": "A free cocktail",
      "rewardsReady": 0,
      "toGo": 3,
-     "toGoUnit": "visits"
+     "toGoUnit": "visits",
+     "kind": "visits",
+     "have": 3,
+     "need": 6
     }
    ]
   },
@@ -171,7 +177,13 @@
       "expiresAt": "2027-02-20T00:00:00Z",
       "heldUntil": null,
       "usedAt": "2026-12-14T21:10:00Z",
-      "canSayMissing": true
+      "canSayMissing": true,
+      "lastHold": {
+       "rewardId": "50220000-0000-4000-8000-000000000005",
+       "title": "$10 off",
+       "ended": "given",
+       "at": "2026-12-14T21:10:00Z"
+      }
      }
     ],
     "pointsChoices": [
@@ -205,6 +217,12 @@
      }
     ],
     "quietEndsOn": "2027-12-14",
+    "lastHold": {
+     "rewardId": "50220000-0000-4000-8000-000000000005",
+     "title": "$10 off",
+     "ended": "given",
+     "at": "2026-12-14T21:10:00Z"
+    },
     "now": "2026-12-24T21:00:00Z"
    }
   },
@@ -269,7 +287,10 @@
     "counts": true,
     "mine": {
      "cardId": "50220000-0000-4000-8000-000000000002",
-     "line": "3 of 6 visits"
+     "line": "3 of 6 visits",
+     "kind": "visits",
+     "have": 3,
+     "need": 6
     }
    }
   },
@@ -295,7 +316,13 @@
     "rewardsOwed": 9,
     "owedWorthMinor": 12600,
     "rewardsGiven": 31,
-    "headStartPeople": 44,
+    "headStartPeople": 0,
+    "headStart": {
+     "people": 44,
+     "given": 25,
+     "done": false,
+     "askedAt": "2026-12-16T19:00:00.000Z"
+    },
     "openRequests": 2,
     "whoCame": [
      {
@@ -839,7 +866,8 @@
     "expiresAt": "2027-02-20T00:00:00Z",
     "heldUntil": "2026-12-24T21:10:00Z",
     "usedAt": null,
-    "canSayMissing": false
+    "canSayMissing": false,
+    "lastHold": null
    },
    "now": "2026-12-24T21:00:00Z"
   },
@@ -891,7 +919,13 @@
     "expiresAt": "2027-02-20T00:00:00Z",
     "heldUntil": null,
     "usedAt": "2026-12-22T21:10:00Z",
-    "canSayMissing": false
+    "canSayMissing": false,
+    "lastHold": {
+     "rewardId": "50220000-0000-4000-8000-000000000005",
+     "title": "$10 off",
+     "ended": "given",
+     "at": "2026-12-22T21:10:00Z"
+    }
    },
    "now": "2026-12-24T21:00:00Z"
   },
@@ -921,7 +955,13 @@
     "rewardsOwed": 9,
     "owedWorthMinor": 12600,
     "rewardsGiven": 31,
-    "headStartPeople": 44,
+    "headStartPeople": 0,
+    "headStart": {
+     "people": 44,
+     "given": 25,
+     "done": false,
+     "askedAt": "2026-12-16T19:00:00.000Z"
+    },
     "openRequests": 2,
     "whoCame": [
      {
@@ -1104,6 +1144,10 @@
   "already_held": "You’re already using a reward. Finish that one first.",
   "already_used": "Already used.",
   "nothing_to_undo": "There’s nothing to undo.",
-  "clock_stopped": "This host is paused, so nothing can be used right now. Your card is safe."
+  "clock_stopped": "This host is paused, so nothing can be used right now. Your card is safe.",
+  "busy": "Something else was saving. Try again.",
+  "not_on_now": "Rewards can only be given while the event is on.",
+  "not_free": "People paid for your recent events, so this can’t count as free.",
+  "before_start": "That was before this program started."
  }
 }

@@ -55,7 +55,7 @@ BEGIN
   PERFORM pg_temp.live('b', pg_temp.draft('visits', 6)); PERFORM pg_temp.live('b', pg_temp.draft('points', NULL, 200));
   PERFORM pg_temp.person('ada', 'Ada Okafor'); PERFORM pg_temp.stamps('b', 'ada', 9, 3);
   PERFORM pg_temp.buy('o', 'e', 'ada', 2, 15000); PERFORM pg_temp.come('o1', interval '1 day'); PERFORM pg_temp.buy('t', 'tonight', 'ada'); PERFORM pg_temp.come('t1'); PERFORM pg_temp.work();
-  PERFORM pg_temp.person('ben'); PERFORM pg_temp.buy('bn', 'e', 'ben');
+  PERFORM pg_temp.person('ben'); PERFORM pg_temp.buy('bn', 'tonight', 'ben');
   PERFORM pg_temp.fits('loyalty_program_save', pg_temp.save('b', pg_temp.draft('points', NULL, 320)));
   PERFORM pg_temp.fits('loyalty_program_save', pg_temp.save('b', pg_temp.draft('visits', 5), NULL, true));
   PERFORM pg_temp.fits('loyalty_program_stage', pg_temp.stage('b', 'visits', 'close', NULL, true));
@@ -73,7 +73,7 @@ BEGIN
   v := (SELECT id FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('b', 'ada') AND state = 'ready' ORDER BY created_at LIMIT 1);
   PERFORM pg_temp.fits('loyalty_reward_use', pg_temp.as_a('ada', format('public.loyalty_reward_use(%L)', v)));
   PERFORM pg_temp.fits('loyalty_door_card', pg_temp.as_a('b_scanner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('tonight'), 'ticket:' || pg_temp.u('t1'))));
-  PERFORM pg_temp.fits('loyalty_door_card', pg_temp.as_a('b_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('e'), 'ticket:' || pg_temp.u('bn1'))));
+  PERFORM pg_temp.fits('loyalty_door_card', pg_temp.as_a('b_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('tonight'), 'ticket:' || pg_temp.u('bn1'))));
   PERFORM pg_temp.fits('loyalty_reward_give', pg_temp.as_a('b_scanner', format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('tonight'), v)));
   PERFORM pg_temp.fits('loyalty_reward_missing', pg_temp.as_a('ada', format('public.loyalty_reward_missing(%L)', v)));
   -- Points held, a closing program and a used reward, all on one card.
