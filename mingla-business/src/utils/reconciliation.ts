@@ -39,7 +39,7 @@ import type { OrderRecord } from "../store/orderStore";
 import type { ScanRecord } from "../store/scanStore";
 import { expandDoorTickets } from "./expandDoorTickets";
 import { formatCurrency } from "./currency";
-import { summarizeFullPrice, type FullPriceMoney } from "./fullPriceMoney";
+import { fullPriceCsvLines, summarizeFullPrice, type FullPriceMoney } from "./fullPriceMoney";
 import {
   summarizeEventMoney,
   type CurrencyBreakdown,
@@ -114,6 +114,8 @@ export interface ReconciliationSummary {
    * screen and CSV then show the figures above, as before.
    */
   fullPriceMoney: FullPriceMoney[] | null;
+  /** The same figures as CSV lines, so the shared CSV writer stays small. */
+  moneyCsvLines?: string[];
   currenciesPresent: string[];
   currencyBreakdown: CurrencyBreakdown[];
   currencyMismatches: CurrencyMismatch[];
@@ -434,6 +436,7 @@ export const computeReconciliation = (
     onlineRefunded: round2(onlineRefunded),
     doorRefunded: round2(doorRefunded),
     fullPriceMoney,
+    moneyCsvLines: fullPriceCsvLines(fullPriceMoney),
     currenciesPresent: moneySummary.currenciesPresent,
     currencyBreakdown: moneySummary.byCurrency,
     currencyMismatches,

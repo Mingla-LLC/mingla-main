@@ -20,6 +20,7 @@ import { TAP_TO_PAY_SHORT } from "../constants/tapToPayName";
 import type { OrderRecord } from "../store/orderStore";
 import { isCardDoorPaymentMethod, type DoorSaleRecord } from "../types/doorSales";
 import { refundAmount } from "./moneySummary";
+import { majorFromMinor } from "./currency";
 import type { PayoutScreenReleaseDTO } from "./payoutScreen";
 
 type PayMethod = OrderRecord["paymentMethod"] | DoorSaleRecord["paymentMethod"];
@@ -216,6 +217,21 @@ export function paidByRows(money: FullPriceMoney): Array<{ key: string; label: s
   return PAID_BY_LABELS.flatMap(([key, label]) => {
     const amountMinor = money.paidBy[key] ?? 0;
     return amountMinor === 0 ? [] : [{ key, label, amountMinor }];
+  });
+}
+
+/** The figures as the lines at the top of the reconciliation CSV. */
+export function fullPriceCsvLines(all: readonly FullPriceMoney[] | null): string[] {
+  return (all ?? []).flatMap((money) => {
+    const amount = (minor: number): string => `${majorFromMinor(minor, money.currency).toFixed(2)} ${money.currency}`;
+    return fullPriceRows(money).flatMap((row) => [
+      `# ${row.label}: ${
+        row.amountMinor === null ? "not available" : `${row.minus && row.amountMinor > 0 ? "-" : ""}${amount(row.amountMinor)}`
+      }`,
+      ...(row.key === "buyersPaid"
+        ? paidByRows(money).map((way) => `# Paid by ${way.label}: ${amount(way.amountMinor)}`)
+        : []),
+    ]);
   });
 }
 

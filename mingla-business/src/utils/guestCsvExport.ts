@@ -30,7 +30,6 @@ import {
 import { doorSaleMoney } from "./moneySummary";
 import { isDoorOrder } from "./isDoorOrder";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
-import { fullPriceRows, paidByRows, type FullPriceMoney } from "./fullPriceMoney";
 import type { ReconciliationSummary } from "./reconciliation";
 import type {
   DoorPaymentMethod,
@@ -144,8 +143,8 @@ export interface ReconciliationCsvSummary {
   currency: string | null;
   currenciesPresent?: string[];
   currencyMismatchCount?: number;
-  /** issue #5022 — from full price to what the host gets, per currency. */
-  fullPriceMoney?: readonly FullPriceMoney[] | null;
+  /** issue #5022 — from full price to what the host gets, ready to write (fullPriceCsvLines). */
+  moneyCsvLines?: readonly string[];
 }
 
 const formatMoneyForCsv = (n: number): string => n.toFixed(2);
@@ -284,32 +283,15 @@ export const serializeGuestsToCsv = (
     // #962 G18 — append the currency code ONLY when the brand has one; a
     // pre-bank brand (0 orders, all totals 0) emits no fabricated "GBP".
     const cur = summary.currency ? ` ${summary.currency}` : "";
-    const fullPriceMoney = summary.fullPriceMoney ?? [];
-    if (fullPriceMoney.length === 0) {
+    const moneyLines = summary.moneyCsvLines ?? [];
+    if (moneyLines.length === 0) {
       // #5022 — the older figures: gross here is what is left after refunds.
       stanzaLines.push(`# Revenue: gross ${formatMoneyForCsv(summary.grossRevenue)}${cur}`);
       stanzaLines.push(`# Refunded: ${formatMoneyForCsv(summary.totalRefunded)}${cur}`);
       stanzaLines.push(`# Net: ${formatMoneyForCsv(summary.netRevenue)}${cur}`);
       if (summary.totalRefunded > 0) stanzaLines.push("# Gross and net are after refunds");
     }
-    for (const money of fullPriceMoney) {
-      for (const row of fullPriceRows(money)) {
-        stanzaLines.push(
-          `# ${row.label}: ${
-            row.amountMinor === null
-              ? "not available"
-              : `${row.minus && row.amountMinor > 0 ? "-" : ""}${minorForCsv(row.amountMinor, money.currency)} ${money.currency}`
-          }`,
-        );
-        if (row.key === "buyersPaid") {
-          for (const way of paidByRows(money)) {
-            stanzaLines.push(
-              `# Paid by ${way.label}: ${minorForCsv(way.amountMinor, money.currency)} ${money.currency}`,
-            );
-          }
-        }
-      }
-    }
+    stanzaLines.push(...moneyLines);
     if (summary.currenciesPresent !== undefined && summary.currenciesPresent.length > 1) {
       stanzaLines.push(`# Currencies present: ${summary.currenciesPresent.join(", ")}`);
     }
@@ -621,7 +603,7 @@ export const exportReconciliationCsv = async (
     currency: currencyCodeOrNull(args.event.currency),
     currenciesPresent: args.summary.currenciesPresent,
     currencyMismatchCount: args.summary.currencyMismatches.length,
-    fullPriceMoney: args.summary.fullPriceMoney,
+    moneyCsvLines: args.summary.moneyCsvLines,
   };
 
   // issue #3281 — the same offering zone as the guest export, so one order's
