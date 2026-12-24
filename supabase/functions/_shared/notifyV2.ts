@@ -378,6 +378,13 @@ type ChannelClaim = {
   legacyFallback?: { notificationId: string; channel: string };
 };
 
+/** A reply to a Community post. #4931: the two newer kinds also push. */
+const COMMUNITY_REPLY_CATEGORIES = new Set([
+  "business.community_reply",
+  "business.community_new_reply",
+  "business.community_answer",
+]);
+
 function validDeepLink(
   category: string,
   deepLink: string | null | undefined,
@@ -412,7 +419,7 @@ function validDeepLink(
     return !!id && UUID.test(id) &&
       deepLink === `mingla-business://community/announcement/${id}`;
   }
-  if (category === "business.community_reply") {
+  if (COMMUNITY_REPLY_CATEGORIES.has(category)) {
     const id = deepLink?.replace("mingla-business://community/post/", "");
     return !!id && UUID.test(id) &&
       deepLink === `mingla-business://community/post/${id}`;
@@ -485,7 +492,7 @@ export function providerSafePayload(
   if (category === "business.community_announcement") {
     return pick(["campaign_id", "announcement_id"]);
   }
-  if (category === "business.community_reply") {
+  if (COMMUNITY_REPLY_CATEGORIES.has(category)) {
     return pick(["post_id", "comment_id"]);
   }
   if (category === "business.community_roadmap_updated") {

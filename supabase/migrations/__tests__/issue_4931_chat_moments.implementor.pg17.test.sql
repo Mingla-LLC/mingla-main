@@ -222,13 +222,13 @@ SELECT pg_temp.after('4 the brand reply opens the enquiry', NULL, ARRAY[:'reply'
 
 -- ── 5 a message to an event's guests ────────────────────────────────────────
 CREATE TEMP TABLE copied(n serial, answer text);
-\set copy 'INSERT INTO copied(answer) SELECT public.chat_moment_event_copy_v1(pg_temp.id(351), pg_temp.id(200), ''Doors at 9'')'
+\set copy 'INSERT INTO copied(answer) SELECT public.chat_moment_event_copy_v1(pg_temp.id(351), pg_temp.id(200), ''{event_name}: doors at 9'')'
 \set posts '(SELECT count(*) FROM public.messages WHERE marketing_campaign_id = pg_temp.id(351))'
 SELECT pg_temp.after('5 off: the caller is told to do what it does today', NULL, ARRAY[:'copy'], $$(SELECT answer = 'off' FROM copied)$$, :'posts' || ' = 0');
 SELECT pg_temp.after('5 the copy goes to the Guest chat once, as the brand, with no push', 'event_message_guest_chat', ARRAY[:'copy', :'copy'],
   $$(SELECT array_agg(answer ORDER BY n) = '{posted,already}' FROM copied)$$,
   $$(SELECT count(*) = 1 AND bool_and(conversation_id = pg_temp.id(305) AND sender_id IS NULL AND sender_kind = 'brand' AND sender_display_name_snapshot = 'Night Brand'
-       AND content = E'For guests of Jazz Night\n\nDoors at 9') FROM public.messages WHERE marketing_campaign_id = pg_temp.id(351))$$,
+       AND content = E'For guests of Jazz Night\n\nJazz Night: doors at 9') FROM public.messages WHERE marketing_campaign_id = pg_temp.id(351))$$,
   $$(SELECT author_id = pg_temp.id(1) FROM public.brand_guest_post_authors WHERE conversation_id = pg_temp.id(305))$$, $$pg_temp.waiting() = '{}'$$);
 SELECT pg_temp.after('5 an event chat that is still open keeps its copy', 'event_message_guest_chat', ARRAY[$$UPDATE public.conversations SET is_enabled = true WHERE id = pg_temp.id(304)$$, :'copy'],
   $$(SELECT answer = 'off' FROM copied)$$, :'posts' || ' = 0');

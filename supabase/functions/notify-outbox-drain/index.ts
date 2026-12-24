@@ -180,6 +180,9 @@ const ISSUE_3720_CONTACT_CATEGORIES = new Set([
 const ISSUE_3720_DURABLE_CATEGORIES = new Set([
   ...ISSUE_3720_CONTACT_CATEGORIES,
   "business.community_reply",
+  // #4931: a Community reply, and Mingla's answer, on kinds that also push.
+  "business.community_new_reply",
+  "business.community_answer",
   "business.community_roadmap_updated",
   "business.brand_group_message",
   "admin.team_mention",

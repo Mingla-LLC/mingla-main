@@ -379,7 +379,7 @@ BEGIN
   SELECT mc.brand_id, mc.account_id, b.name INTO v_campaign FROM public.marketing_campaigns mc
     JOIN public.brands b ON b.id = mc.brand_id AND b.deleted_at IS NULL WHERE mc.id = p_campaign_id;
   IF NOT FOUND THEN RETURN 'off'; END IF;
-  SELECT e.title INTO v_title FROM public.events e WHERE e.id = p_event_id AND e.brand_id = v_campaign.brand_id;
+  SELECT COALESCE(NULLIF(btrim(e.title), ''), 'this event') INTO v_title FROM public.events e WHERE e.id = p_event_id AND e.brand_id = v_campaign.brand_id;
   -- An event or trip chat that is still open keeps its copy.
   IF NOT FOUND OR EXISTS (SELECT 1 FROM public.conversations c WHERE c.event_id = p_event_id AND c.is_enabled) THEN
     RETURN 'off';
@@ -401,7 +401,7 @@ BEGIN
   -- The Guest chat is the brand's, not the event's, so the copy says which event it is about.
   INSERT INTO public.messages (conversation_id, sender_id, content, message_type, marketing_campaign_id,
     sender_kind, sender_display_name_snapshot, sender_role_snapshot)
-  VALUES (v_chat, NULL, left('For guests of ' || COALESCE(NULLIF(btrim(v_title), ''), 'an event') || E'\n\n' || btrim(p_content), 4000),
+  VALUES (v_chat, NULL, left('For guests of ' || v_title || E'\n\n' || replace(btrim(p_content), '{event_name}', v_title), 4000),
     'text', p_campaign_id, 'brand', v_campaign.name, 'brand')
   ON CONFLICT (conversation_id, marketing_campaign_id) WHERE marketing_campaign_id IS NOT NULL DO NOTHING
   RETURNING id INTO v_message;

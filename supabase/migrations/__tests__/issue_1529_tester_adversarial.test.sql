@@ -503,7 +503,9 @@ DECLARE
     -- it closed in. The writes_outbox assertion below rejects it if it INSERTs.
     'issue_4255_auto_card_withdraw_email',
     -- #4931: takes back a waiting push that is no longer true, by UPDATE only.
-    'guest_moment_withdraw_v1'
+    'guest_moment_withdraw_v1',
+    -- #4931: an answered customer enquiry closes the alerts still waiting, by UPDATE only.
+    'chat_moment_enquiry_answered_v1'
   ];
   v_unclassified text;
   v_missing_cc text;
