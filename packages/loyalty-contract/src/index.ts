@@ -447,7 +447,7 @@ export interface LoyaltyCalls {
     }
     answer: LoyaltyAnswer<{ requests: LoyaltyRequest[] }>
   }
-  /** p_ref: 'ticket:<id>', 'rsvp:<id>', 'guest:<id>' or 'order:<id>'. */
+  /** p_ref: 'ticket:<id>', 'rsvp:<id>', 'guest:<id>', 'order:<id>', or a roster row's own ref ('person:<id>'). */
   loyalty_door_card: { args: { p_event_id: string; p_ref: string }; answer: LoyaltyAnswer<{ door: LoyaltyDoorCard }> }
   /** p_reward_id for a ready reward. p_program_id and p_reward_key for one bought with points. */
   loyalty_reward_use: {

@@ -107,7 +107,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE r record; v_card uuid;
 BEGIN
   FOR r IN UPDATE public.loyalty_rewards SET held_until = NULL, held_event_id = NULL,
-             state = CASE WHEN points_price IS NOT NULL THEN 'released' WHEN expires_at <= now() THEN 'expired' ELSE 'ready' END
+             state = CASE WHEN points_price IS NOT NULL THEN 'released' WHEN public.loyalty_reward_ends(program_id, expires_at) <= now() THEN 'expired' ELSE 'ready' END
             WHERE holder_id = p_holder_id AND state = 'held' AND held_until <= now()
             RETURNING id, (SELECT o.held_event_id FROM public.loyalty_rewards o WHERE o.id = loyalty_rewards.id) AS event_id LOOP
     SELECT card_id INTO v_card FROM public.loyalty_holders WHERE id = p_holder_id;
@@ -116,11 +116,17 @@ BEGIN
   END LOOP;
 END $fn$;
 
+-- When a reward ends. While the clock is stopped that day keeps moving on.
+CREATE FUNCTION public.loyalty_reward_ends(p_program_id uuid, p_expires_at timestamptz) RETURNS timestamptz
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT p_expires_at + COALESCE(now() - c.clock_stopped_since, interval '0') FROM public.loyalty_programs g JOIN public.loyalty_cards c ON c.id = g.card_id WHERE g.id = p_program_id
+$fn$;
+
 CREATE FUNCTION public.loyalty_guest_reward(p_reward_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT jsonb_build_object('rewardId', r.id, 'programId', r.program_id, 'title', r.reward->>'title', 'worthMinor', r.worth_minor,
-    'state', CASE WHEN r.state = 'ready' AND r.expires_at <= now() THEN 'expired' ELSE r.state END,
-    'checkId', r.reward->'checkId', 'swapTitle', r.reward->'swapTitle', 'pointsPrice', r.points_price, 'expiresAt', r.expires_at,
+    'state', CASE WHEN r.state = 'ready' AND public.loyalty_reward_ends(r.program_id, r.expires_at) <= now() THEN 'expired' ELSE r.state END,
+    'checkId', r.reward->'checkId', 'swapTitle', r.reward->'swapTitle', 'pointsPrice', r.points_price, 'expiresAt', public.loyalty_reward_ends(r.program_id, r.expires_at),
     'heldUntil', CASE WHEN r.state = 'held' THEN r.held_until END, 'usedAt', r.used_at,
     'canSayMissing', r.state = 'used' AND r.missing_at IS NULL AND r.used_at > now() - interval '7 days')
     FROM public.loyalty_rewards r WHERE r.id = p_reward_id

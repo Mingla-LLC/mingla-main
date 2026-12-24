@@ -65,7 +65,7 @@ BEGIN
   SELECT bool_or(p.value->>'stage' IN ('live','stopped')) INTO v_open FROM jsonb_array_elements(v_programs) p;
   v_state := CASE WHEN c.host_left_at IS NOT NULL THEN 'host_left'
     WHEN EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state = 'held' AND r.held_until > now()) THEN 'held'
-    WHEN EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state IN ('ready','held') AND r.expires_at > now())
+    WHEN EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state IN ('ready','held') AND public.loyalty_reward_ends(r.program_id, r.expires_at) > now())
       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_choices) x WHERE (x.value->>'canUse')::boolean) THEN 'ready'
     WHEN v_open THEN 'collecting'
     WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_programs) p WHERE p.value->>'stage' = 'closing') THEN 'closing' ELSE 'closed' END;
@@ -224,7 +224,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
       'photoUrl', (SELECT p.avatar_url FROM public.profiles p WHERE p.id = h.account_id),
       'visits', (SELECT count(DISTINCT v.host_day) FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = h.id),
       'firstVisitOn', h.first_visit_on, 'lastVisitOn', h.last_visit_on,
-      'rewardsReady', (SELECT count(*) FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state IN ('ready','held') AND r.expires_at > now()),
+      'rewardsReady', (SELECT count(*) FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.state IN ('ready','held') AND public.loyalty_reward_ends(r.program_id, r.expires_at) > now()),
       'programs', (SELECT COALESCE(jsonb_agg(jsonb_build_object('programId', g.id, 'kind', g.kind, 'round', b.round, 'have', GREATEST(b.amount, 0),
           'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(v.rewards) END) ORDER BY g.kind DESC), '[]')
         FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id AND g.stage <> 'closed'

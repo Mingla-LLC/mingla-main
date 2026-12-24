@@ -254,7 +254,7 @@ DECLARE
   a numeric; b numeric; ba numeric; bb numeric;
 BEGIN
   v_step := public.loyalty_step(v_currency);
-  IF v_step IS NULL OR jsonb_typeof(p_programs) <> 'array' OR jsonb_array_length(p_programs) NOT BETWEEN 1 AND 2 THEN
+  IF v_step IS NULL OR jsonb_typeof(p_programs) IS DISTINCT FROM 'array' OR jsonb_array_length(p_programs) NOT BETWEEN 1 AND 2 THEN
     PERFORM public.loyalty_refuse('bad_request');
   END IF;
   SELECT array_agg(DISTINCT value->>'kind') INTO v_kinds FROM jsonb_array_elements(p_programs);
