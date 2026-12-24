@@ -351,7 +351,8 @@ SELECT pg_temp.b_assert(pg_temp.not_standard(pg_temp.ticket(:'ev5c'), 100000, NU
 -- The sold row carries a name and limits a Standard reset would wipe.
 SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS ev6 \gset
 SELECT (pg_temp.ticket(:'ev6')).id AS t6 \gset
-UPDATE public.ticket_types SET name = 'Guided walk', description = 'as sold', max_purchase_qty = 4
+UPDATE public.ticket_types SET name = 'Guided walk', description = 'as sold', max_purchase_qty = 4,
+       requires_approval = true, allow_transfers = false
  WHERE id = :'t6';
 SELECT pg_temp.sell(61, :'ev6', :'t6');
 SELECT pg_temp.b_assert((pg_temp.ticket(:'ev6')).sold_count = 1, 'B6 fixture: the ticket row has one sale');
@@ -620,6 +621,7 @@ SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y10 \gset
 SELECT (pg_temp.ticket(:'y10')).id AS ty10 \gset
 SELECT pg_temp.sell(991, :'y10', :'ty10');
 UPDATE public.ticket_types SET name = 'As sold', is_hidden = true, is_disabled = true, available_online = false,
+       available_in_person = false, sale_start_at = now() - interval '2 days',
        sale_end_at = now() - interval '1 day' WHERE id = :'ty10';
 SELECT pg_temp.b_assert((pg_temp.apply(:'y10', 100000)).id = :'ty10', 'Y10 the sold row is kept');
 SELECT pg_temp.b_assert((SELECT NOT r.is_hidden AND NOT r.is_disabled AND r.available_online AND r.available_in_person
