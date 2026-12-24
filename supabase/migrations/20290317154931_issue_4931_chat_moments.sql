@@ -15,12 +15,12 @@
 -- With every switch off and no testers each trigger is one cheap read and changes nothing.
 -- A trigger never stops the message, plan or answer it watches: a failure is a warning in the log.
 --
--- Re-created from its latest definition (20271223004111): issue_4111_enqueue_team_notice.
+-- Re-created from its latest definition (20271221014111): issue_4111_enqueue_team_notice.
 --
 -- Rollback: UPDATE push_moments SET enabled = false WHERE moment IN (the names above).
 -- Down path: drop the chat_moment_* triggers and functions, brand_enquiry_mute_get/_set, the table
 -- brand_enquiry_mutes, the two business.community_* categories and the eight push_moments rows, and
--- restore issue_4111_enqueue_team_notice from 20271223004111.
+-- restore issue_4111_enqueue_team_notice from 20271221014111.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -283,7 +283,7 @@ BEGIN
   RETURN p_muted;
 END $$;
 
--- As 20271223004111, except which mute counts: the enquiry's own once the switch is on for that person.
+-- As 20271221014111, except which mute counts: the enquiry's own once the switch is on for that person.
 CREATE OR REPLACE FUNCTION public.issue_4111_enqueue_team_notice(p_enquiry_id uuid, p_category text, p_message_id uuid, p_body text)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $function$
 DECLARE
