@@ -148,18 +148,23 @@ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $function$
 DECLARE v_user uuid; v_email text := NULLIF(lower(btrim(p_email)), ''); v_phone text := NULLIF(btrim(p_phone), '');
 BEGIN
-  IF v_email IS NOT NULL THEN
-    v_user := public.issue_4063_auth_user_for_email(v_email);
-    IF public.account_owns_contact(v_user, v_email, NULL) THEN RETURN v_user; END IF;
-  END IF;
-  IF v_phone IS NOT NULL THEN
-    FOR v_user IN
-      SELECT v.user_id FROM public.verified_phone_identities v WHERE v.phone_e164 = v_phone
-      UNION
-      SELECT u.id FROM auth.users u WHERE u.phone = ltrim(v_phone, '+')
-    LOOP
-      IF public.account_owns_contact(v_user, NULL, v_phone) THEN RETURN v_user; END IF;
-    END LOOP;
+  FOR v_user IN
+    SELECT x.id FROM (
+      SELECT public.issue_4063_auth_user_for_email(v_email) AS id, 1 AS rank WHERE v_email IS NOT NULL
+      UNION ALL
+      SELECT c.user_id, 2 FROM public.account_claim_contacts c WHERE c.revoked_at IS NULL
+        AND ((c.channel = 'email' AND c.value = v_email) OR (c.channel = 'phone' AND c.value = v_phone))
+      UNION ALL
+      SELECT v.user_id, 3 FROM public.verified_phone_identities v WHERE v.phone_e164 = v_phone
+    ) x WHERE x.id IS NOT NULL ORDER BY x.rank, x.id
+  LOOP
+    IF public.account_owns_contact(v_user, v_email, v_phone) THEN RETURN v_user; END IF;
+  END LOOP;
+  -- People who signed up with this number. The test database has no phone column on auth.users.
+  IF v_phone IS NOT NULL AND EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a
+       WHERE a.attrelid = 'auth.users'::regclass AND a.attname = 'phone' AND NOT a.attisdropped) THEN
+    EXECUTE 'SELECT u.id FROM auth.users u WHERE u.phone = $1 LIMIT 1' INTO v_user USING ltrim(v_phone, '+');
+    IF public.account_owns_contact(v_user, v_email, v_phone) THEN RETURN v_user; END IF;
   END IF;
   RETURN NULL;
 END;
@@ -481,7 +486,8 @@ BEGIN
     END IF;
     PERFORM public.guest_moment_enqueue_v1(
       v_moment, NEW.user_id, NEW.created_at, NEW.idempotency_key, NEW.type, NEW.title, NEW.body,
-      CASE WHEN v_pass THEN jsonb_build_object('eventId', v_event) ELSE NEW.data - 'deepLink' END,
+      CASE WHEN v_pass THEN jsonb_build_object('eventId', v_event)
+           ELSE jsonb_build_object('brandId', NEW.brand_id, 'venueId', NEW.data->>'venue_id') END,
       COALESCE(NEW.deep_link, CASE WHEN v_pass THEN 'mingla://event/' || v_event END),
       NEW.brand_id, '{"on_row": true}');
   EXCEPTION WHEN OTHERS THEN
@@ -807,7 +813,7 @@ BEGIN
     CROSS JOIN LATERAL (
       SELECT count(*) AS n, max(s.created_at) AS last_at FROM public.guest_moment_sends s
       WHERE s.user_id = p.id AND s.moment = 'finish_signup_come_back') sent
-    WHERE p.active AND NOT p.is_seed AND p.explorer_deleted_at IS NULL AND u.deleted_at IS NULL
+    WHERE p.active AND NOT p.is_seed AND p.explorer_deleted_at IS NULL
       AND public.push_moment_on_v1('finish_signup_come_back', p.id)
       AND sent.n < 4 AND (sent.last_at IS NULL OR sent.last_at <= now() - interval '7 days')
       AND CASE WHEN p.has_completed_onboarding IS NOT TRUE THEN p.created_at < now() - interval '1 day'
