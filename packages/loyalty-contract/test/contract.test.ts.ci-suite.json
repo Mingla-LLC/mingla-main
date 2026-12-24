@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "packages/loyalty-contract/test/contract.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-5022-loyalty-contract",
+  "profile": "deno-2-unit"
+}

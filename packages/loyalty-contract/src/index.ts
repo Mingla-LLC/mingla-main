@@ -1,0 +1,481 @@
+/**
+ * Loyalty cards (#5022): what every loyalty_* call takes and gives back.
+ *
+ * MINGLA-INVARIANT: I-5022-LOYALTY-CONTRACT | issue #5022 | the database
+ * answers in exactly these shapes. src/examples.json holds one real-looking
+ * answer per call; the database suite compares every live answer with it.
+ *
+ * Every call answers { ok: true, ... } or { ok: false, code, message }.
+ * `message` is ready to show. Money is a whole number of the smallest unit
+ * (cents, kobo). Dates are YYYY-MM-DD in the host's time zone; times are ISO.
+ */
+
+export type LoyaltyCurrency = 'USD' | 'GBP' | 'EUR' | 'CAD' | 'NGN'
+export type LoyaltyProgramKind = 'visits' | 'points'
+export type LoyaltyStage = 'draft' | 'live' | 'stopped' | 'closing' | 'closed'
+export type LoyaltyRewardKind = 'item' | 'money_off' | 'percent_off' | 'ticket' | 'upgrade' | 'goods'
+export type LoyaltyRewardState = 'ready' | 'held' | 'used' | 'expired' | 'taken_back' | 'released'
+
+/** Every refusal, with the words the database sends in `message`. */
+export const LOYALTY_REFUSALS = {
+  not_signed_in: 'Sign in to see your loyalty cards.',
+  not_available: 'This card isn’t available.',
+  not_allowed: 'You don’t have permission to do this.',
+  off: 'Loyalty isn’t on for this brand yet.',
+  bad_request: 'Something in this isn’t right. Check it and try again.',
+  changed_elsewhere: 'Someone else saved first. Look at their change, then try again.',
+  over_thirty: 'This gives back more than 30% of sales. Lower it to carry on.',
+  too_far: 'The first reward is too many visits away. Pick a smaller one or give back more.',
+  too_many_days_off: 'You can block 60 days a year, and not the same weekday every week.',
+  has_holders: 'People are collecting on this, so it can’t be deleted. You can close it instead.',
+  wrong_stage: 'This program can’t do that right now.',
+  stopped_for_refusals: 'New people are paused because rewards were refused. Contact Mingla to start again.',
+  no_reason: 'Add a reason first.',
+  own_card: 'You can’t do this on your own card.',
+  day_taken: 'That day already has a stamp.',
+  nothing_that_day: 'There’s no stamp on that day.',
+  too_late: 'It’s too late to do this.',
+  already_asked: 'You’ve already asked about that day.',
+  already_answered: 'This one has been answered.',
+  not_here: 'This guest isn’t on the list for this event.',
+  expired: 'This reward has ended.',
+  blackout: 'This reward can’t be used today.',
+  not_enough_points: 'You don’t have enough points yet.',
+  already_held: 'You’re already using a reward. Finish that one first.',
+  already_used: 'Already used.',
+  nothing_to_undo: 'There’s nothing to undo.',
+  clock_stopped: 'This host is paused, so nothing can be used right now. Your card is safe.',
+} as const
+export type LoyaltyRefusalCode = keyof typeof LOYALTY_REFUSALS
+
+export interface LoyaltyRefusal {
+  ok: false
+  code: LoyaltyRefusalCode
+  message: string
+  /** Sent with over_thirty and too_far, so the screen can show the sums. */
+  quote?: LoyaltyQuote
+}
+export type LoyaltyAnswer<T> = ({ ok: true } & T) | LoyaltyRefusal
+
+export interface LoyaltyReward {
+  /** Stays the same for as long as it's the same reward. Send null for a new one. */
+  key: string
+  kind: LoyaltyRewardKind
+  title: string
+  worthMinor: number
+  /** Points needed. Null on a visits program. */
+  price: number | null
+  checkId: boolean
+  /** What to offer instead when the guest is under age. Always set with checkId. */
+  swapTitle: string | null
+}
+
+export interface LoyaltyCounts {
+  all: boolean
+  eventIds: string[]
+  ticketTypeIds: string[]
+}
+
+export interface LoyaltyDeal {
+  kind: LoyaltyProgramKind
+  counts: LoyaltyCounts
+  visitsNeeded: number | null
+  /** One point for every stepMinor spent. Null on a visits program. */
+  stepMinor: number | null
+  freeVisitPoints: number | null
+  rewards: LoyaltyReward[]
+  rewardDays: number
+  blackoutDays: string[]
+}
+
+export interface LoyaltyLook {
+  photoUrl: string | null
+  color: string | null
+}
+
+// ── Guest ──────────────────────────────────────────────────────────────────
+
+/** Rewards first, then nearest to full. */
+export interface LoyaltyCardRow {
+  cardId: string
+  brandId: string
+  brandName: string
+  look: LoyaltyLook
+  state: 'ready' | 'held' | 'collecting' | 'closing' | 'closed' | 'host_left'
+  /** "Ready to use", "3 visits to go". Built from the numbers below; translate from those. */
+  line: string
+  rewardTitle: string | null
+  rewardsReady: number
+  toGo: number | null
+  toGoUnit: 'visits' | 'points' | null
+}
+export interface MyLoyaltyCards { cards: LoyaltyCardRow[]; rewardsReady: number }
+
+export interface LoyaltyGuestProgram {
+  programId: string
+  kind: LoyaltyProgramKind
+  stage: 'live' | 'stopped' | 'closing' | 'closed'
+  /** Stamps in this round, or points. Never below 0. */
+  have: number
+  /** Visits needed, or the nearest reward's price. */
+  need: number
+  toGo: number
+  round: number
+  stampDays: string[]
+  /** This guest's own deal, which can be better than what new people get. */
+  deal: LoyaltyDeal
+  /** A change that will make a points deal worse, and the day it starts. */
+  change: { startsOn: string; deal: LoyaltyDeal } | null
+  lastEarnOn: string | null
+  lastUseOn: string | null
+}
+
+export interface LoyaltyGuestReward {
+  rewardId: string
+  programId: string
+  title: string
+  worthMinor: number
+  state: LoyaltyRewardState
+  checkId: boolean
+  swapTitle: string | null
+  pointsPrice: number | null
+  expiresAt: string
+  /** Set while held. Count down against `now` in the same answer. */
+  heldUntil: string | null
+  usedAt: string | null
+  /** Show "I didn't get it". */
+  canSayMissing: boolean
+}
+
+export interface LoyaltyPointsChoice {
+  programId: string
+  rewardKey: string
+  title: string
+  price: number
+  checkId: boolean
+  canUse: boolean
+  shortBy: number
+}
+
+export interface LoyaltyGuestVisit {
+  on: string
+  title: string
+  how: 'ticket' | 'rsvp' | 'guest' | 'hand' | 'head_start'
+  stamp: boolean
+  points: number
+}
+
+export interface LoyaltyGuestCard {
+  cardId: string
+  brandId: string
+  brandName: string
+  look: LoyaltyLook
+  currency: LoyaltyCurrency
+  state: LoyaltyCardRow['state']
+  hostLeft: boolean
+  /** The host is suspended: nothing earns, every clock is stopped. */
+  paused: boolean
+  programs: LoyaltyGuestProgram[]
+  rewards: LoyaltyGuestReward[]
+  pointsChoices: LoyaltyPointsChoice[]
+  visits: LoyaltyGuestVisit[]
+  requests: LoyaltyRequest[]
+  /** Stamps and points end on this day unless they come back first. */
+  quietEndsOn: string | null
+  now: string
+}
+
+export interface LoyaltyOffer {
+  brandId: string
+  brandName: string
+  /** "A free cocktail on your 6th visit" */
+  line: string
+  programs: LoyaltyDeal[]
+  /** Does the event you asked about count? True when no event was sent. */
+  counts: boolean
+  mine: { cardId: string; line: string } | null
+}
+
+// ── Host ───────────────────────────────────────────────────────────────────
+
+export interface LoyaltyHostProgram {
+  programId: string
+  kind: LoyaltyProgramKind
+  stage: LoyaltyStage
+  /** Send this back as expected when saving. */
+  lockVersion: number
+  givebackBps: number
+  usualSpendMinor: number
+  /** Give-back this program really works out at. */
+  backBps: number
+  /** What new people get today. For a draft, the draft itself. */
+  deal: LoyaltyDeal
+  change: { startsOn: string; deal: LoyaltyDeal } | null
+  stoppedBy: 'host' | 'refusals' | 'mingla' | null
+  people: number
+  cameBackThisMonth: number
+  oneVisitAway: number
+  rewardsOwed: number
+  owedWorthMinor: number
+  lastEarnOn: string | null
+  lastUseOn: string | null
+  canDelete: boolean
+}
+
+export interface LoyaltyHostCard {
+  cardId: string | null
+  brandId: string
+  brandName: string
+  currency: LoyaltyCurrency
+  stepMinor: number
+  look: LoyaltyLook
+  /** False once loyalty was switched off while programs still finish. */
+  on: boolean
+  can: { edit: boolean; fix: boolean; see: boolean }
+  people: number
+  rewardsOwed: number
+  owedWorthMinor: number
+  rewardsGiven: number
+  headStartPeople: number
+  openRequests: number
+  /** Events in the last 7 days with people who weren't checked in. */
+  whoCame: { eventId: string; title: string; on: string; waiting: number }[]
+  usualSpend: { minor: number; checkIns: number; enough: boolean }
+  eventsPerMonth: number
+  totalBackBps: number
+  programs: LoyaltyHostProgram[]
+}
+
+/** What loyalty_quote and loyalty_program_save take. */
+export interface LoyaltyProgramDraft {
+  programId?: string | null
+  kind: LoyaltyProgramKind
+  givebackBps: number
+  /** Null uses the 90-day average, when there are 20 check-ins behind it. */
+  usualSpendMinor: number | null
+  /** No spend to work from, so the host picks the visits. Visits only. */
+  freeEvents?: boolean
+  /** Null lets the sums decide. */
+  visitsNeeded?: number | null
+  counts?: LoyaltyCounts
+  rewards: (Omit<LoyaltyReward, 'key' | 'price' | 'swapTitle'> & { key?: string | null; price?: number | null; swapTitle?: string | null })[]
+  rewardDays?: number
+  blackoutDays?: string[]
+  look?: LoyaltyLook
+}
+
+export interface LoyaltyQuoteProgram {
+  kind: LoyaltyProgramKind
+  visitsNeeded: number | null
+  /** Before the 3 to 12 limit. "This would take 15." */
+  visitsWanted: number | null
+  rewards: { title: string; worthMinor: number; price: number | null; visits: number | null }[]
+  freeVisitPoints: number | null
+  /** One day never earns more than this. */
+  dayCapPoints: number | null
+  backBps: number
+  /** What one filled round, or the dearest reward, costs. */
+  costMinor: number
+  /** "A regular gets there in about 3 months". Null with no events to go by. */
+  months: number | null
+  tooFar: boolean
+}
+
+export interface LoyaltyQuote {
+  currency: LoyaltyCurrency
+  stepMinor: number
+  givebackBps: number
+  shareBps: number
+  usualSpendMinor: number
+  usualSpendFrom: 'orders' | 'typed' | 'free'
+  programs: LoyaltyQuoteProgram[]
+  /** The whole card, with what's already live on it. */
+  beforeBps: number
+  totalBps: number
+  warn: boolean
+  blocked: 'over_thirty' | 'too_far' | null
+}
+
+export interface LoyaltySaved {
+  program: LoyaltyHostProgram
+  /** Ready-made lines: "8 visits instead of 6". */
+  better: string[]
+  worse: string[]
+  /** When the worse part starts. Null for visits: only new rounds get it. */
+  worseStartsOn: string | null
+  people: number
+  quote: LoyaltyQuote
+  /** False when you asked for a preview. */
+  saved: boolean
+}
+
+export type LoyaltyStageAction = 'start' | 'head_start' | 'stop' | 'resume' | 'close' | 'cancel_close' | 'delete'
+export interface LoyaltyStaged {
+  /** Null after a delete. */
+  program: LoyaltyHostProgram | null
+  preview: {
+    people: number
+    lastEarnOn: string | null
+    lastUseOn: string | null
+    rewardsReady: number
+    couldFill: number
+    mostCostMinor: number
+    headStartPeople: number
+  }
+  saved: boolean
+}
+
+export interface LoyaltyPerson {
+  holderId: string
+  name: string
+  photoUrl: string | null
+  visits: number
+  firstVisitOn: string | null
+  lastVisitOn: string | null
+  rewardsReady: number
+  programs: { programId: string; kind: LoyaltyProgramKind; round: number; have: number; need: number }[]
+}
+export interface LoyaltyPersonDetail extends LoyaltyPerson {
+  history: { on: string; title: string; how: LoyaltyGuestVisit['how']; stamp: boolean; points: number; by: string | null; reason: string | null }[]
+  rewards: { rewardId: string; title: string; state: LoyaltyRewardState; usedAt: string | null; expiresAt: string }[]
+}
+export interface LoyaltyPeople {
+  people: LoyaltyPerson[]
+  /** Send back as p_after for the next 50. Null on the last page. */
+  next: string | null
+  person: LoyaltyPersonDetail | null
+}
+
+export interface LoyaltyAttendance {
+  eventId: string
+  title: string
+  on: string
+  closesAt: string
+  guests: {
+    /** 'ticket:<id>', 'rsvp:<id>' or 'guest:<id>' */
+    ref: string
+    name: string
+    checkedIn: boolean
+    stamped: boolean
+    /** False for someone with no Mingla account: nothing can land yet. */
+    canStamp: boolean
+  }[]
+  /** Stamps added by this call. */
+  added: number
+}
+
+export interface LoyaltyRequest {
+  requestId: string
+  visitOn: string
+  words: string | null
+  answer: 'added' | 'not_found' | null
+  askedAt: string
+  /** Hosts only. */
+  name: string | null
+}
+
+// ── Door ───────────────────────────────────────────────────────────────────
+
+export interface LoyaltyDoorCard {
+  /**
+   * nothing: hide it. no_account: no Mingla account on this ticket.
+   * own: this is you, so you can't give it. reward: something is ready.
+   */
+  state: 'nothing' | 'no_account' | 'own' | 'stamp' | 'reward' | 'working'
+  name: string | null
+  /** "Stamp 4 of 6", "+25 points, 210 in all" */
+  lines: string[]
+  programs: { programId: string; kind: LoyaltyProgramKind; added: number; have: number; need: number }[]
+  rewards: {
+    rewardId: string
+    title: string
+    state: 'ready' | 'held' | 'used'
+    checkId: boolean
+    swapTitle: string | null
+    expiresAt: string
+    heldUntil: string | null
+    canGive: boolean
+    /** Set for 10 minutes after Given. */
+    canUndo: boolean
+    whyNot: LoyaltyRefusalCode | null
+  }[]
+  now: string
+}
+
+// ── Calls ──────────────────────────────────────────────────────────────────
+
+/** supabase.rpc(name, args). Args are listed exactly as the database names them. */
+export interface LoyaltyCalls {
+  my_loyalty_cards: { args: Record<string, never>; answer: LoyaltyAnswer<MyLoyaltyCards> }
+  loyalty_card: { args: { p_card_id: string }; answer: LoyaltyAnswer<{ card: LoyaltyGuestCard }> }
+  loyalty_offer: { args: { p_brand_id: string; p_event_id?: string | null }; answer: LoyaltyAnswer<{ offer: LoyaltyOffer | null }> }
+  loyalty_host_card: { args: { p_brand_id: string }; answer: LoyaltyAnswer<{ card: LoyaltyHostCard }> }
+  loyalty_quote: { args: { p_brand_id: string; p_programs: LoyaltyProgramDraft[] }; answer: LoyaltyAnswer<{ quote: LoyaltyQuote }> }
+  loyalty_program_save: {
+    args: { p_brand_id: string; p_program: LoyaltyProgramDraft; p_expected?: number | null; p_preview?: boolean }
+    answer: LoyaltyAnswer<LoyaltySaved>
+  }
+  loyalty_program_stage: {
+    args: { p_program_id: string; p_action: LoyaltyStageAction; p_expected?: number | null; p_preview?: boolean }
+    answer: LoyaltyAnswer<LoyaltyStaged>
+  }
+  loyalty_people: {
+    args: { p_brand_id: string; p_after?: string | null; p_search?: string | null; p_holder_id?: string | null }
+    answer: LoyaltyAnswer<LoyaltyPeople>
+  }
+  loyalty_entry_by_hand: {
+    args: { p_holder_id: string; p_action: 'add' | 'remove'; p_on: string; p_reason: string }
+    answer: LoyaltyAnswer<{ person: LoyaltyPersonDetail }>
+  }
+  /** Leave p_refs out to read the list. Send refs to add their stamps. */
+  loyalty_attendance: { args: { p_event_id: string; p_refs?: string[] | null }; answer: LoyaltyAnswer<{ attendance: LoyaltyAttendance }> }
+  /**
+   * ask: p_card_id, p_on, p_words. answer: p_request_id, p_answer.
+   * list: p_brand_id (hosts). Every one answers with a list.
+   */
+  loyalty_request: {
+    args: {
+      p_action: 'ask' | 'answer' | 'list'
+      p_card_id?: string | null
+      p_on?: string | null
+      p_words?: string | null
+      p_request_id?: string | null
+      p_answer?: 'added' | 'not_found' | null
+      p_brand_id?: string | null
+    }
+    answer: LoyaltyAnswer<{ requests: LoyaltyRequest[] }>
+  }
+  /** p_ref: 'ticket:<id>', 'rsvp:<id>', 'guest:<id>' or 'order:<id>'. */
+  loyalty_door_card: { args: { p_event_id: string; p_ref: string }; answer: LoyaltyAnswer<{ door: LoyaltyDoorCard }> }
+  /** p_reward_id for a ready reward. p_program_id and p_reward_key for one bought with points. */
+  loyalty_reward_use: {
+    args: { p_reward_id?: string | null; p_program_id?: string | null; p_reward_key?: string | null }
+    answer: LoyaltyAnswer<{ reward: LoyaltyGuestReward; now: string }>
+  }
+  loyalty_reward_give: {
+    args: { p_event_id: string; p_reward_id: string; p_action: 'given' | 'cant' | 'undo'; p_reason?: string | null }
+    answer: LoyaltyAnswer<{ door: LoyaltyDoorCard }>
+  }
+  loyalty_reward_missing: { args: { p_reward_id: string }; answer: LoyaltyAnswer<{ reward: LoyaltyGuestReward; now: string }> }
+  loyalty_admin: {
+    args: {
+      p_action: 'look_up' | 'switch' | 'stop_new_people' | 'resume' | 'stop_clock' | 'start_clock' | 'add_visit' | 'remove_visit' | 'uphold_missing'
+      p_reason: string
+      p_brand_id?: string | null
+      p_args?: { phase?: 'dark' | 'pilot' | 'ga'; programId?: string; holderId?: string; rewardId?: string; on?: string }
+    }
+    answer: LoyaltyAnswer<LoyaltyAdminAnswer>
+  }
+}
+
+export interface LoyaltyAdminAnswer {
+  brandId: string
+  phase: 'dark' | 'pilot' | 'ga' | null
+  flagOn: boolean
+  clockStoppedSince: string | null
+  card: LoyaltyHostCard | null
+  /** Newest first, last 30 days. */
+  refused: { rewardId: string; title: string; kind: 'refused' | 'lapsed' | 'missing'; at: string; note: string | null }[]
+  alerts: { kind: string; about: string; at: string }[]
+  queue: { waiting: number; stuck: number }
+}
