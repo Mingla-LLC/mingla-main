@@ -79,7 +79,7 @@ function holdsPrivateLink(value: unknown): boolean {
 /** Words a person typed can hold such a link. The words are kept, the link is not. */
 const withoutPrivateLinks = (text: string) => text.replace(PRIVATE_ADDRESS, "…").trim();
 
-/** An answered request keeps its key under a new kind (20290319004931), so asking twice is a repeat. */
+/** An answered request keeps its key under a new kind (20290320004931), so asking twice is a repeat. */
 const SETTLED: Record<string, string> = {
   friend_request_received: "friend_request_settled",
   pair_request_received: "pair_request_settled",
