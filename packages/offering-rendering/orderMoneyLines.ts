@@ -133,3 +133,15 @@ export function readOrderMoneyLines(value: unknown): OrderMoneyLines | null {
   }
   return money;
 }
+
+/**
+ * `biz_order_disputes(p_kind, p_ids)`: disputed money for each ticket or table
+ * order, keyed by order id, by the rule payouts use. For finance managers and
+ * above; an order the caller may not read is missing.
+ */
+export interface OrderDisputes {
+  openMinor: number;
+  lostMinor: number;
+  /** openMinor + lostMinor: what payouts hold back. */
+  disputedMinor: number;
+}
