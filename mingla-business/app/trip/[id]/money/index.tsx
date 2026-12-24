@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { FocusAnchor, FocusRow, useFocusRow, type FocusHandle } from "../../../../src/components/ui/FocusRow";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import {
@@ -320,13 +321,18 @@ function withServerPlanFigures(
 
 export default function TripMoneyRoute(): React.ReactElement {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id: string | string[] }>();
+  const params = useLocalSearchParams<{ id: string | string[]; order?: string }>();
+  const focusOrderId = typeof params.order === "string" ? params.order : null;
+  const focus = useFocusRow(focusOrderId);
   const eventId = Array.isArray(params.id) ? params.id[0] : params.id;
   const tripQuery = useTrip(typeof eventId === "string" ? eventId : null);
   const ordersQuery = useTripOrders(typeof eventId === "string" ? eventId : null);
   const brandId = tripQuery.data?.brandId ?? null;
   const [moneyFilter, setMoneyFilter] = useState<MoneyFilter>("all");
-  const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
+  // #4931 — the traveller a tapped push is about starts open.
+  const [expandedOrders, setExpandedOrders] = useState<Set<string>>(
+    () => new Set(focusOrderId !== null ? [focusOrderId] : []),
+  );
   const [toast, setToast] = useState<{
     visible: boolean;
     kind: "success" | "warn" | "error" | "info";
@@ -485,10 +491,13 @@ export default function TripMoneyRoute(): React.ReactElement {
         rightSlot={null}
       />
       <ScrollView
+        ref={focus.scrollRef}
         style={styles.body}
         contentContainerStyle={styles.bodyContent}
       >
+        <FocusAnchor focus={focus} />
         <MoneyRouteBody
+          focus={focus}
           installmentsQuery={installmentsQuery}
           ordersQuery={ordersQuery}
           balancesQuery={balancesQuery}
@@ -531,6 +540,7 @@ interface MoneyRouteBodyProps {
   sendReminderMutation: ReturnType<typeof useSendInstallmentReminder>;
   onEditTripPricing: () => void;
   plannerScheduleHeader: InstallmentScheduleDisplaySchedule | null;
+  focus: FocusHandle;
 }
 
 const MoneyRouteBody: React.FC<MoneyRouteBodyProps> = ({
@@ -546,6 +556,7 @@ const MoneyRouteBody: React.FC<MoneyRouteBodyProps> = ({
   chargeNowMutation,
   sendReminderMutation,
   onEditTripPricing,
+  focus,
   plannerScheduleHeader,
 }) => {
   const { width } = useResponsiveLayout();
@@ -697,8 +708,8 @@ const MoneyRouteBody: React.FC<MoneyRouteBodyProps> = ({
       {isPhoneLayout ? (
         <View style={styles.phoneList}>
           {moneyData.rows.map((row) => (
+            <FocusRow key={row.orderId} id={row.orderId} focus={focus}>
             <TravelerMoneyRowCard
-              key={row.orderId}
               row={row}
               expanded={expandedOrders.has(row.orderId)}
               onToggle={() => toggleExpanded(row.orderId)}
@@ -709,6 +720,7 @@ const MoneyRouteBody: React.FC<MoneyRouteBodyProps> = ({
               onCharge={() => setPendingCharge(row)}
               onCancel={() => setCancelSheetOrderId(row.orderId)}
             />
+            </FocusRow>
           ))}
         </View>
       ) : (
@@ -719,8 +731,8 @@ const MoneyRouteBody: React.FC<MoneyRouteBodyProps> = ({
             ))}
           </View>
           {moneyData.rows.map((row) => (
+            <FocusRow key={row.orderId} id={row.orderId} focus={focus}>
             <TravelerMoneyTableRow
-              key={row.orderId}
               row={row}
               expanded={expandedOrders.has(row.orderId)}
               onToggle={() => toggleExpanded(row.orderId)}
@@ -731,6 +743,7 @@ const MoneyRouteBody: React.FC<MoneyRouteBodyProps> = ({
               onCharge={() => setPendingCharge(row)}
               onCancel={() => setCancelSheetOrderId(row.orderId)}
             />
+            </FocusRow>
           ))}
         </View>
       )}

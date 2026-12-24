@@ -52,6 +52,7 @@ import { color, radius, size, space } from "../../src/constants/designSystem";
 import { useAuth } from "../../src/context/AuthContext";
 import { useBrandGroups } from "../../src/hooks/useBrandGroups";
 import { useBrandGuestChats } from "../../src/hooks/useBrandGuestChats";
+import { useReadingChat } from "../../src/utils/activeChat";
 import { brandGuestChatHref } from "../../src/services/brandGuestChatList";
 import { useBrandGroupLive } from "../../src/hooks/useBrandGroupLive";
 import { useBrandGroupUploadQueue } from "../../src/hooks/useBrandGroupUploadQueue";
@@ -193,7 +194,7 @@ function first(value: string | string[] | undefined): string | null {
  * read, send them to the enquiry thread; otherwise it is a Brand group.
  */
 export default function BrandGroupThreadRoute(): React.ReactElement {
-  const params = useLocalSearchParams<{ conversationId?: string | string[] }>();
+  const params = useLocalSearchParams<{ conversationId?: string | string[]; focusMessageId?: string | string[] }>();
   const conversationId = first(params.conversationId);
   const { user, isAuthReady } = useAuth();
   const userId = user?.id ?? null;
@@ -211,7 +212,11 @@ export default function BrandGroupThreadRoute(): React.ReactElement {
   const enquiryId = typeof lookup.data === "string" ? lookup.data : null;
   // Redirect, never import the enquiry screen here: Brand groups must not load
   // the enquiry thread's dialogs and animations just to render a group.
-  if (enquiryId) return <Redirect href={brandEnquiryThreadRoute(enquiryId) as never} />;
+  if (enquiryId) {
+    const focus = first(params.focusMessageId);
+    const href = brandEnquiryThreadRoute(enquiryId);
+    return <Redirect href={(focus ? `${href}?focusMessageId=${focus}` : href) as never} />;
+  }
   if (lookup.isPending === true && lookup.fetchStatus === "fetching") {
     return (
       <SafeScreen edges={["top"]} style={styles.screen}>
@@ -252,6 +257,7 @@ function BrandGroupMessagesShellBody({ conversationId }: { conversationId: strin
   // #4420: the brand Guest chats, joined onto their brand's one row and
   // shown as the Guests side of its thread.
   const guestChats = useBrandGuestChats();
+  const focusParam = first(useLocalSearchParams<{ focusMessageId?: string | string[] }>().focusMessageId);
   const shellActive = React.useContext(HostShellInsetContext);
   const { t } = useBusinessMediaTranslation();
   // #4420 redirect: /messages/<a Guest chat id> lands on its brand's thread
@@ -259,7 +265,8 @@ function BrandGroupMessagesShellBody({ conversationId }: { conversationId: strin
   const inGroups = groups.some((group) => group.conversation_id === conversationId);
   const guestMatch = inGroups ? null : guestChats.chats.find((chat) => chat.conversation_id === conversationId) ?? null;
   if (guestMatch) {
-    return <Redirect href={(guestChatRedirectHref(guestMatch.brand_id, groups) ?? brandGuestChatHref(guestMatch.brand_id)) as never} />;
+    const href = guestChatRedirectHref(guestMatch.brand_id, groups) ?? brandGuestChatHref(guestMatch.brand_id);
+    return <Redirect href={(focusParam ? `${href}${href.includes("?") ? "&" : "?"}focusMessageId=${focusParam}` : href) as never} />;
   }
   if (!inGroups && (loading || guestChats.loading)) {
     return (
@@ -597,6 +604,8 @@ function BrandGroupThreadScreen({
   // #4420 D4: Media is the Team chat's; the Guests side has no Media tab.
   const mediaShown = side === "team";
   const detailTab = (desktopDetailTab === "plan" && !planBrandId) || (desktopDetailTab === "media" && !mediaShown) ? "people" : desktopDetailTab;
+  // #4931 — no banner for the chat on screen (the side you are on).
+  useReadingChat(side === "guests" ? guestChat?.conversation_id : conversationId);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   // #4734 SC-16: `focus` / Show in chat asks the kit's list to land on a
   // message once it is among the rows; `n` repeats a request for the same one.
@@ -870,10 +879,10 @@ function BrandGroupThreadScreen({
   }, [conversationId, messages, t]);
 
   useEffect(() => {
-    if (loading || !requestedFocusMessageId || handledFocusMessageId.current === requestedFocusMessageId) return;
+    if (side === "guests" || loading || !requestedFocusMessageId || handledFocusMessageId.current === requestedFocusMessageId) return;
     handledFocusMessageId.current = requestedFocusMessageId;
     void showInChat(requestedFocusMessageId);
-  }, [loading, requestedFocusMessageId, showInChat]);
+  }, [loading, requestedFocusMessageId, showInChat, side]);
 
   const selectedMessages = useMemo(
     () => messages.filter((message) => selectedIds.includes(message.id)),
@@ -1364,6 +1373,7 @@ function BrandGroupThreadScreen({
             onSendConfirmed: () => setGuestSendConfirmed(true),
             onRead: () => void refreshGuestActivity(),
             // #4420 SC-15 / SC-16: guest messages get the same links and Select text.
+            focusMessageId: requestedFocusMessageId,
             renderText: (content: string) => (
               <kit.HostChatText
                 text={content}

@@ -45,6 +45,7 @@ import {
 } from "../services/oneSignalService";
 // #4549 S1 — push registration check and repair (launch, sign-in).
 import { ensurePushRegistration } from "../services/pushRegistrationHealth";
+import { unregisterPushDevice } from "../services/pushDeviceRegistration";
 import {
   classifyBootSessionProbe,
   deriveBusinessAuthStatus,
@@ -1543,6 +1544,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(
     async (options?: { scope?: "local" | "global" }) => {
       const scope = options?.scope ?? "local";
+      // #4931 — while the session is still valid; bounded and never throws.
+      await unregisterPushDevice();
       const { error } = await supabase.auth.signOut({ scope });
       if (error) {
         throw error;

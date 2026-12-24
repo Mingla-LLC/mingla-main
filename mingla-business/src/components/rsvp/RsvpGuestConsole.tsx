@@ -30,6 +30,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { FocusAnchor, FocusRow, useFocusRow } from "../ui/FocusRow";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -189,6 +190,8 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({ source }) => {
 };
 
 export interface RsvpGuestConsoleProps {
+  /** #4931: the guest a tapped push is about. */
+  focusGuestId?: string | null;
   eventId: string;
   eventTitle?: string | null;
 }
@@ -229,8 +232,7 @@ const CheckCountPill: React.FC<{ guest: RsvpGuest }> = ({ guest }) => {
 
 export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   eventId,
-  eventTitle,
-}) => {
+  eventTitle, focusGuestId = null }) => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useRsvpGuestList(eventId);
@@ -511,8 +513,11 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
 
   // ORCH-1334 — one row: a press-isolated tappable body (avatar + name + source
   // badge, opens the sheet) SIBLING to the trailing action/status cluster.
+  const focus = useFocusRow(focusGuestId);
+
   const renderRow = useCallback(
     (g: RsvpGuest, trailing: React.ReactNode, testID?: string): React.ReactElement => (
+      <FocusRow key={g.id} id={g.id} focus={focus}>
       <View key={g.id} style={styles.guestRow} testID={testID}>
         <Pressable
           style={({ pressed }) => [
@@ -554,8 +559,9 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           {trailing}
         </View>
       </View>
+      </FocusRow>
     ),
-    [contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
+    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
   );
 
   const renderHeader = (): React.ReactElement => (
@@ -607,9 +613,11 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
     <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]}>
       {renderHeader()}
       <ScrollView
+        ref={focus.scrollRef}
         contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + space[7] }]}
         showsVerticalScrollIndicator={false}
       >
+        <FocusAnchor focus={focus} />
         <React.Suspense fallback={null}>
           <RosterAnswersProbe eventId={eventId} onAnswers={setRosterAnswers} />
           <GuestFormRequestRow eventId={eventId} eventTitle={eventTitle} />

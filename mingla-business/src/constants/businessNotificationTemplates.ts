@@ -538,7 +538,7 @@ export const BUSINESS_NOTIFICATION_TEMPLATES: Record<
     inAppBody: "Open Mingla Host to read the update.",
     severity: "info",
     family: "audience",
-    icon: "bell",
+    icon: "megaphone",
     masterCategory: "audienceContent",
     defaultPush: true,
     defaultInApp: true,
@@ -808,6 +808,40 @@ const STRIPE_RISK_TYPES = new Set<string>([
   "stripe.account_restricted",
 ]);
 
+/**
+ * #4931 — kinds the server words itself (no catalog entry), each with its own
+ * icon so the bell is scannable. Matched by exact type, then by prefix.
+ */
+const SERVER_WORDED_VISUALS: readonly (readonly [string, NotificationFamily, IconName])[] = [
+  ["business.brand_guest_message", "audience", "reply"],
+  ["business.brand_enquiry_", "audience", "mail"],
+  ["business.team_mention", "team", "tag"],
+  ["business.team_decision", "team", "check"],
+  ["business.team_due", "team", "clock"],
+  ["business.team_", "team", "send"],
+  ["business.venue_order_placed", "money", "receipt"],
+  ["business.venue_order_unacknowledged", "risk", "clock"],
+  ["business.venue_order_ready", "audience", "tap"],
+  ["business.venue_till_", "money", "tap"],
+  ["business.door_tap_", "risk", "scan"],
+  ["business.stay_", "audience", "calendar"],
+  ["business.rsvp_contribution_received", "money", "gift"],
+  ["business.rsvp_", "audience", "calendarPlus"],
+  ["business.free_ticket_claimed", "audience", "ticket"],
+  ["business.brand_invite_pending", "team", "user"],
+  ["business.gig.", "audience", "video"],
+  ["business.local.review_posted", "audience", "star"],
+  ["business.referral.", "money", "link"],
+  ["business.partner_", "money", "bank"],
+  ["business.meeting_point_due", "audience", "location"],
+  ["business.blast_form_closed", "audience", "list"],
+  ["business.brand_form_reminder_held", "audience", "template"],
+  ["business.venue_details_change_decision", "team", "edit"],
+  ["business.site_", "team", "globe"],
+  ["business.support_", "team", "phone"],
+  ["business.mingla_update", "team", "sparkle"],
+];
+
 export function resolveNotificationVisual(type: string): NotificationVisual {
   if (isBusinessNotificationType(type)) {
     const t = BUSINESS_NOTIFICATION_TEMPLATES[type];
@@ -829,6 +863,10 @@ export function resolveNotificationVisual(type: string): NotificationVisual {
   }
   if (STRIPE_RISK_TYPES.has(type) || type.startsWith("stripe.")) {
     return { family: "risk", icon: "shield", severity: "warning" };
+  }
+  const worded = SERVER_WORDED_VISUALS.find(([prefix]) => type.startsWith(prefix));
+  if (worded !== undefined) {
+    return { family: worded[1], icon: worded[2], severity: "info" };
   }
   // Defensive fallback for any unknown row that slips the prefix filter.
   return { family: "money", icon: "bell", severity: "info" };

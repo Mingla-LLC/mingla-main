@@ -1353,7 +1353,8 @@ export function VenueSuiteShell({
             </View>
           }
         >
-          <LazyVenueOrdersModule brandId={brandId} venueId={venueId} orderEntry={orderEntry} />
+          <LazyVenueOrdersModule brandId={brandId} venueId={venueId} orderEntry={orderEntry}
+            initialOrderId={initialModule === "orders" ? initialItemId : null} />
         </React.Suspense>
       );
     }

@@ -13,7 +13,7 @@ import { RsvpGuestConsole } from "../../../src/components/rsvp/RsvpGuestConsole"
 import { useLiveEventStore } from "../../../src/store/liveEventStore";
 
 export default function RsvpGuestsRoute(): React.ReactElement | null {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
+  const params = useLocalSearchParams<{ id: string | string[]; guest?: string }>();
   const idParam = Array.isArray(params.id) ? params.id[0] : params.id;
   const liveEvent = useLiveEventStore((s) => {
     if (typeof idParam !== "string" || idParam.length === 0) return null;
@@ -23,5 +23,5 @@ export default function RsvpGuestsRoute(): React.ReactElement | null {
   if (typeof idParam !== "string" || idParam.length === 0) return null;
   const resolvedId = liveEvent?.serverEventId ?? idParam;
 
-  return <RsvpGuestConsole eventId={resolvedId} eventTitle={liveEvent?.name ?? null} />;
+  return <RsvpGuestConsole eventId={resolvedId} eventTitle={liveEvent?.name ?? null} focusGuestId={typeof params.guest === "string" ? params.guest : null} />;
 }

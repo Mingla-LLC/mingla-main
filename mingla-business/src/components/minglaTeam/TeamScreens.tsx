@@ -10,6 +10,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { FocusAnchor, FocusRow, useFocusRow } from "../ui/FocusRow";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -257,6 +258,7 @@ function TeamHome({ userId, supportStaff, supportOnly }: { userId: string; suppo
 
   const list = threads.data?.threads ?? [];
   // #4255 rework (P3): the tabs count exactly what the M badge counts.
+  const mentionFocus = useFocusRow(params.mention ?? null); // #4931 — scroll to the tapped card
   const { chats: unreadChats, mentions: unreadMentions } = teamTabCounts(list, mentions.data ?? []);
   const query = find.trim().toLowerCase();
   const shownThreads = query ? list.filter((x) => x.title.toLowerCase().includes(query)) : list;
@@ -362,7 +364,8 @@ function TeamHome({ userId, supportStaff, supportOnly }: { userId: string; suppo
         </ScrollView>
   );
   const updatesPane = (
-        <ScrollView style={styles.flex} contentContainerStyle={styles.listContent}>
+        <ScrollView ref={mentionFocus.scrollRef} style={styles.flex} contentContainerStyle={styles.listContent}>
+          <FocusAnchor focus={mentionFocus} />
           {mentions.isPending ? (
             <View style={styles.state}><ActivityIndicator color={color.text2} accessibilityLabel={t("team.loading")} /></View>
           ) : mentions.isError ? (
@@ -395,7 +398,9 @@ function TeamHome({ userId, supportStaff, supportOnly }: { userId: string; suppo
               {shownUpdates.length === 0 ? (
                 <View style={styles.state}><Text style={styles.stateText}>{t("team.empty_filter")}</Text></View>
               ) : shownUpdates.map((mention) => (
-                <MentionCard key={mention.id} mention={mention} highlighted={params.mention === mention.id} onOpen={() => void openMention(mention)} />
+                <FocusRow key={mention.id} id={mention.id} focus={mentionFocus}>
+                  <MentionCard mention={mention} highlighted={params.mention === mention.id} onOpen={() => void openMention(mention)} />
+                </FocusRow>
               ))}
             </>
           )}
