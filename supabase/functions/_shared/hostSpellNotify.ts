@@ -5,11 +5,13 @@
 //
 // Copy uses first names only: never a surname, phone or email.
 
+import { type SaidWords, say } from "./push/words.ts";
+
 // Structural twin of `RenderedMessage` in notifyTemplates.ts. Kept local so
 // this module does not import notifyTemplates (and, through it, the SMS
 // adapter and its provider secrets) into notify-message's env-scan closure.
 type RenderedMessage = {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 };
@@ -78,7 +80,11 @@ function latest(payload: Record<string, unknown>): Record<string, unknown> {
 }
 
 function rendered(title: string, body: string): RenderedMessage {
-  return { push: { title, body }, email: { subject: title, body }, sms: `Mingla: ${body}` };
+  return same({ title, body });
+}
+/** The email and the text keep the words that shipped; only the push can be reworded. */
+function same(push: RenderedMessage["push"]): RenderedMessage {
+  return { push, email: { subject: push.title, body: push.body }, sms: `Mingla: ${push.body}` };
 }
 
 export function renderHostSpellMessage(
@@ -102,28 +108,44 @@ export function renderHostSpellMessage(
       );
     }
     case "business.rsvp_new":
-      return n > 1
-        ? rendered(`${n} new RSVPs`, `${who} are going to ${event}`)
-        : rendered("New RSVP", `${who} is going to ${event}`);
+      return same(
+        n > 1
+          ? say("business.rsvp_new", "many", { count: String(n), guests: who, event })
+          : say("business.rsvp_new", "one", { guest: who, event }),
+      );
     case "business.rsvp_approval_requested":
-      return n > 1
-        ? rendered(`${n} RSVPs to approve`, `${who} asked to join ${event}`)
-        : rendered("RSVP to approve", `${who} asked to join ${event}`);
+      return same(
+        n > 1
+          ? say("business.rsvp_approval_requested", "many", { count: String(n), guests: who, event })
+          : say("business.rsvp_approval_requested", "one", { guest: who, event }),
+      );
     case "business.rsvp_cancelled":
-      return n > 1
-        ? rendered(`${n} RSVPs cancelled`, `${who} can't make ${event}`)
-        : rendered("RSVP cancelled", `${who} can't make ${event}`);
+      return same(
+        n > 1
+          ? say("business.rsvp_cancelled", "many", { count: String(n), guests: who, event })
+          : say("business.rsvp_cancelled", "one", { guest: who, event }),
+      );
     case "business.free_ticket_claimed":
-      return n > 1
-        ? rendered(`${n} free tickets for ${event}`, `${who} got free tickets`)
-        : rendered("Free ticket", `${who} got a free ticket to ${event}`);
+      return same(
+        n > 1
+          ? say("business.free_ticket_claimed", "many", { count: String(n), guests: who, event })
+          : say("business.free_ticket_claimed", "one", { guest: who, event }),
+      );
     case "business.stay_request_received":
-      return rendered("Stay request", text(payload.body) || "A guest asked to book a stay.");
+      return same(say("business.stay_request_received", "all", {
+        message: text(payload.body) || "A guest asked to book a stay.",
+      }));
     case "business.stay_reconciliation_attention":
-      return rendered("Stay needs attention", text(payload.body) || "A stay payment or refund needs review.");
+      return same(say("business.stay_reconciliation_attention", "all", {
+        message: text(payload.body) || "A stay payment or refund needs review.",
+      }));
     case "business.stay_booking_confirmed": {
       const reference = text(payload.public_reference);
-      return rendered("Stay booked", reference ? `Booking ${reference} is confirmed.` : "A stay booking is confirmed.");
+      return same(
+        reference
+          ? say("business.stay_booking_confirmed", "reference", { reference })
+          : say("business.stay_booking_confirmed", "plain", {}),
+      );
     }
     default:
       return rendered("Mingla", "Open Mingla Host to see what's new.");

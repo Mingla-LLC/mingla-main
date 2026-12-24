@@ -6,6 +6,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { loadProfilesById, type ProfilesReader } from "../_shared/loadProfilesById.ts";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -175,10 +176,9 @@ serve(async (req) => {
         await callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
           userId: holiday.user_id,
           type: "holiday_reminder",
-          title: personName
-            ? `Tomorrow is ${personName}'s ${holiday.name}!`
-            : `Tomorrow: ${holiday.name}`,
-          body: "Don't forget to plan something special.",
+          ...(personName
+            ? say("holiday_reminder", "person", { name: personName, holiday: holiday.name })
+            : say("holiday_reminder", "plain", { holiday: holiday.name })),
           ...(holidayDeepLink ? { deepLink: holidayDeepLink } : {}),
           data: {
             ...(holidayDeepLink ? { deepLink: holidayDeepLink } : {}),

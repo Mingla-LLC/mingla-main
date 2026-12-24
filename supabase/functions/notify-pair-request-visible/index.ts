@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -96,8 +97,7 @@ serve(async (req) => {
         body: JSON.stringify({
           userId: pairRequest.receiver_id,
           type: "pair_request_received",
-          title: `${senderName} wants to pair with you`,
-          body: "Accept to discover experiences for each other.",
+          ...say("pair_request_received", "all", { name: senderName }),
           data: {
             deepLink: `mingla://discover?pairRequest=${pairRequest.id}`,
             type: "pair_request",

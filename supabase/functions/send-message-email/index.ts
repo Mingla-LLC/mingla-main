@@ -88,12 +88,13 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     ) as unknown as InboxClient;
     const saved = await saveInboxRow(inbox, { userId: recipientId, kind, title, body, data, key: null });
-    if (!saved.ok) throw new Error("Notification was not saved");
-    await sendPush({
+    if (!saved.ok && saved.reason !== "off") throw new Error("Notification was not saved");
+    if (saved.ok && saved.push) await sendPush({
       targetUserId: recipientId,
       rowId: saved.id,
-      title: title,
-      body: body,
+      title: saved.title,
+      body: saved.body,
+      loud: saved.loud,
       data,
       androidChannelId: "messages",
     }).catch((err) => console.warn('[send-message-email] Push failed:', err));

@@ -236,7 +236,7 @@ test("no private payment, receipt or sign-in link is ever saved", async () => {
     { any: "https://db.example.test/auth/v1/verify?token=secret&type=magiclink" }, { any: "https://x.test/stay/pay/abc" },
   ]) {
     assertEquals(await save(data), { ok: false, reason: "private_link" }, JSON.stringify(data));
-    assertEquals(await save({}, { keep: data }), "deepLink" in data ? { ok: true, id: id(99), created: true, title: "You're in", body: "See you" } : { ok: false, reason: "private_link" });
+    assertEquals(await save({}, { keep: data }), "deepLink" in data ? { ok: true, id: id(99), created: true, title: "You're in", body: "See you", push: true } : { ok: false, reason: "private_link" });
   }
   assert(!JSON.stringify(saved).includes("/pay/"), "a kept link is dropped, the kind's own is used");
   // Words a person typed are kept; the link in them is not.

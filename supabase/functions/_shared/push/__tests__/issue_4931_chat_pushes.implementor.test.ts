@@ -319,7 +319,7 @@ const client = {
   },
   rpc: (fn: string) =>
     Promise.resolve({
-      data: fn === "can_send" ? true : fn.includes("_claim_") ? { outcome: "claimed", deliveryId: id(95), status: "sending" } : true,
+      data: fn === "push_alert_rule_v1" ? null : fn === "can_send" ? true : fn.includes("_claim_") ? { outcome: "claimed", deliveryId: id(95), status: "sending" } : true,
       error: null,
     }),
 } as unknown as MinimalClient;

@@ -31,6 +31,7 @@ import { dispatchNotification } from "../_shared/stripeEdgeAuth.ts";
 import { SUPPORT_HOST_FACING_AGENT } from "../_shared/supportHostFacing.ts";
 import { availableStaffIds } from "./alertRecipients.ts";
 import { enqueueReplyAlerts } from "./replyAlerts.ts";
+import { say } from "../_shared/push/words.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -153,15 +154,12 @@ serve(async (req) => {
     const supportSender = typeof body?.senderDisplayName === "string" && body.senderDisplayName.trim()
       ? body.senderDisplayName.trim().slice(0, 120)
       : SUPPORT_HOST_FACING_AGENT;
-    const title = body?.senderIsStaff === true
-      ? `${supportSender} · ${SUPPORT_HOST_FACING_AGENT}`
-      : "Support reply";
-    const subj = typeof ticket.subject === "string"
+    const subject = typeof ticket.subject === "string"
       ? ticket.subject
       : "your request";
-    const pushBody = body?.senderIsStaff === true
-      ? `${supportSender} replied on: ${subj}`
-      : `New message on: ${subj}`;
+    const said = body?.senderIsStaff === true
+      ? say(type, "staff", { name: supportSender, subject })
+      : say(type, "plain", { subject });
 
     let dispatched = 0;
     for (const userId of recipients) {
@@ -170,8 +168,7 @@ serve(async (req) => {
           userId,
           brandId: (ticket.brand_id as string | null) ?? null,
           type,
-          title,
-          body: pushBody,
+          ...said,
           // IDs only — no message content in the payload (PII boundary).
           data: { ticketId },
           relatedId: ticketId,

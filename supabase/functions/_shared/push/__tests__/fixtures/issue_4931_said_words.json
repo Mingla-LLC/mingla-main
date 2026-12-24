@@ -1,0 +1,881 @@
+[
+ {
+  "alert": "business.order_paid",
+  "outcome": "plain",
+  "file": "_shared/businessNotifyTriggers.ts",
+  "details": {
+   "event": "Rooftop Sundown"
+  },
+  "title": "New sale",
+  "body": "Rooftop Sundown: sale paid. Open Mingla to see its payout."
+ },
+ {
+  "alert": "business.order_paid",
+  "outcome": "net",
+  "file": "_shared/businessNotifyTriggers.ts",
+  "details": {
+   "event": "Rooftop Sundown",
+   "amount": "₦25,000"
+  },
+  "title": "New sale",
+  "body": "Rooftop Sundown: you'll get ₦25,000, paid out about a day from now."
+ },
+ {
+  "alert": "business.event_sold_out",
+  "outcome": "all",
+  "file": "_shared/businessNotifyTriggers.ts",
+  "details": {
+   "event": "Rooftop Sundown"
+  },
+  "title": "Sold out 🎉",
+  "body": "Rooftop Sundown is sold out — nice work."
+ },
+ {
+  "alert": "business.low_inventory",
+  "outcome": "all",
+  "file": "_shared/businessNotifyTriggers.ts",
+  "details": {
+   "event": "Rooftop Sundown",
+   "left": "8"
+  },
+  "title": "Almost gone",
+  "body": "Rooftop Sundown: only 8 left."
+ },
+ {
+  "alert": "business.refund_processed",
+  "outcome": "all",
+  "file": "_shared/businessNotifyTriggers.ts",
+  "details": {
+   "event": "Rooftop Sundown",
+   "amount": "₦25,000"
+  },
+  "title": "Refund processed",
+  "body": "₦25,000 refunded for Rooftop Sundown."
+ },
+ {
+  "alert": "business.discount_limit_80",
+  "outcome": "all",
+  "file": "_shared/discountNotify.ts",
+  "details": {
+   "discount": "EARLY",
+   "left": "4"
+  },
+  "title": "Discount almost used up",
+  "body": "EARLY has 4 left."
+ },
+ {
+  "alert": "business.discount_ended",
+  "outcome": "all",
+  "file": "_shared/discountNotify.ts",
+  "details": {
+   "discount": "EARLY",
+   "reason": "it sold its limit"
+  },
+  "title": "Discount ended",
+  "body": "EARLY has ended (it sold its limit)."
+ },
+ {
+  "alert": "business.discount_ended",
+  "outcome": "all",
+  "file": "_shared/discountNotify.ts",
+  "details": {
+   "discount": "EARLY",
+   "reason": "all uses are taken"
+  },
+  "title": "Discount ended",
+  "body": "EARLY has ended (all uses are taken)."
+ },
+ {
+  "alert": "business.discount_ended",
+  "outcome": "all",
+  "file": "_shared/discountNotify.ts",
+  "details": {
+   "discount": "EARLY",
+   "reason": "its end date passed"
+  },
+  "title": "Discount ended",
+  "body": "EARLY has ended (its end date passed)."
+ },
+ {
+  "alert": "business.discount_needs_attention",
+  "outcome": "all",
+  "file": "_shared/discountNotify.ts",
+  "details": {
+   "discount": "EARLY",
+   "problem": "no longer matches your currency"
+  },
+  "title": "A discount needs attention",
+  "body": "EARLY no longer matches your currency. Open Discounts to fix it."
+ },
+ {
+  "alert": "business.discount_needs_attention",
+  "outcome": "all",
+  "file": "_shared/discountNotify.ts",
+  "details": {
+   "discount": "EARLY",
+   "problem": "lost an item it applied to"
+  },
+  "title": "A discount needs attention",
+  "body": "EARLY lost an item it applied to. Open Discounts to fix it."
+ },
+ {
+  "alert": "business.venue_order_placed",
+  "outcome": "all",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "amount": "₦9,000",
+   "items": "3 items"
+  },
+  "title": "New order · Table 6",
+  "body": "₦9,000 · 3 items. Tap to say you've got it."
+ },
+ {
+  "alert": "business.venue_order_unacknowledged",
+  "outcome": "first",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "minutes": "5"
+  },
+  "title": "Order waiting · Table 6",
+  "body": "5 min and nobody has picked it up yet. Tap to acknowledge."
+ },
+ {
+  "alert": "business.venue_order_unacknowledged",
+  "outcome": "second",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "minutes": "5"
+  },
+  "title": "Nobody has seen this order · Table 6",
+  "body": "5 min unacknowledged. The guest has been told, and they can cancel for a full refund."
+ },
+ {
+  "alert": "business.venue_order_unacknowledged",
+  "outcome": "last",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "minutes": "5"
+  },
+  "title": "Last alert · Table 6",
+  "body": "5 min unacknowledged. This is the final nudge — the order is still in your queue."
+ },
+ {
+  "alert": "business.venue_order_unacknowledged",
+  "outcome": "till_first",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "minutes": "5"
+  },
+  "title": "Order waiting · Table 6",
+  "body": "5 min and the kitchen hasn't accepted it yet."
+ },
+ {
+  "alert": "business.venue_order_unacknowledged",
+  "outcome": "till_second",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "minutes": "5"
+  },
+  "title": "Nobody has seen this order · Table 6",
+  "body": "5 min and nobody has accepted it. Print the ticket or call the kitchen."
+ },
+ {
+  "alert": "business.venue_order_unacknowledged",
+  "outcome": "sold_out",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "minutes": "5",
+   "item": "Jollof rice"
+  },
+  "title": "Sold out after payment · Table 6",
+  "body": "Jollof rice sold out after the guest paid, 5 min ago. Swap it or refund it."
+ },
+ {
+  "alert": "business.venue_till_paid_late",
+  "outcome": "all",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {},
+  "title": "A cancelled payment was paid",
+  "body": "Refund it or keep it as payment"
+ },
+ {
+  "alert": "business.venue_order_ready",
+  "outcome": "all",
+  "file": "_shared/venueOrderNotify.ts",
+  "details": {
+   "place": "Table 6",
+   "station": "Bar",
+   "items": "1 item"
+  },
+  "title": "Ready · Table 6",
+  "body": "Bar: 1 item to take out."
+ },
+ {
+  "alert": "business.payouts_paused",
+  "outcome": "all",
+  "file": "_shared/organiserPayoutNotify.ts",
+  "details": {
+   "brand": "Harmattan Club"
+  },
+  "title": "Payouts paused",
+  "body": "Harmattan Club: payouts are paused. Your sales keep adding up and will be sent once payouts resume."
+ },
+ {
+  "alert": "business.payouts_resumed",
+  "outcome": "all",
+  "file": "_shared/organiserPayoutNotify.ts",
+  "details": {
+   "brand": "Harmattan Club"
+  },
+  "title": "Payouts resumed",
+  "body": "Harmattan Club: payouts are back on. Money waiting for you will be sent."
+ },
+ {
+  "alert": "business.payout_waiting_for_bank",
+  "outcome": "all",
+  "file": "_shared/organiserPayoutNotify.ts",
+  "details": {},
+  "title": "Add a bank to get paid",
+  "body": "A payout is ready to send, but Mingla is waiting until you add a bank account."
+ },
+ {
+  "alert": "business.payout_paid",
+  "outcome": "bank",
+  "file": "_shared/organiserPayoutNotify.ts",
+  "details": {
+   "amount": "₦25,000"
+  },
+  "title": "Paid to your bank",
+  "body": "₦25,000 reached your bank."
+ },
+ {
+  "alert": "business.payout_failed",
+  "outcome": "all",
+  "file": "_shared/organiserPayoutNotify.ts",
+  "details": {},
+  "title": "Payout couldn't be sent",
+  "body": "We couldn't send a payout to your bank. Check your bank details or contact support."
+ },
+ {
+  "alert": "business.payout_late",
+  "outcome": "all",
+  "file": "_shared/organiserPayoutNotify.ts",
+  "details": {
+   "amount": "₦25,000"
+  },
+  "title": "Payout late",
+  "body": "Your ₦25,000 payout is late. That’s on us, and we’re on it. No action needed."
+ },
+ {
+  "alert": "business.cancel_refunds_released",
+  "outcome": "all",
+  "file": "_shared/cancelRefundReleaseNotify.ts",
+  "details": {
+   "event": "Rooftop Sundown"
+  },
+  "title": "Refunds are on their way",
+  "body": "Rooftop Sundown: Mingla has released the held refunds. Buyers are being refunded."
+ },
+ {
+  "alert": "stripe.kyc_stall_reminder",
+  "outcome": "steps",
+  "file": "stripe-kyc-stall-reminder/index.ts",
+  "details": {
+   "missing steps": "add a bank account, verify your ID"
+  },
+  "title": "Finish Stripe verification",
+  "body": "Stripe still needs you to add a bank account, verify your ID."
+ },
+ {
+  "alert": "stripe.kyc_stall_reminder",
+  "outcome": "plain",
+  "file": "stripe-kyc-stall-reminder/index.ts",
+  "details": {},
+  "title": "Finish Stripe verification",
+  "body": "Stripe still needs information before payouts can be enabled."
+ },
+ {
+  "alert": "stripe.deadline_warning_7d",
+  "outcome": "all",
+  "file": "stripe-kyc-stall-reminder/index.ts",
+  "details": {
+   "brand": "Harmattan Club",
+   "days": "7 days"
+  },
+  "title": "Stripe deadline approaching for Harmattan Club",
+  "body": "Stripe needs information within 7 days to avoid payout restrictions."
+ },
+ {
+  "alert": "stripe.deadline_warning_7d",
+  "outcome": "all",
+  "file": "stripe-kyc-stall-reminder/index.ts",
+  "details": {
+   "brand": "Harmattan Club",
+   "days": "1 day"
+  },
+  "title": "Stripe deadline approaching for Harmattan Club",
+  "body": "Stripe needs information within 1 day to avoid payout restrictions."
+ },
+ {
+  "alert": "installment_reminder",
+  "outcome": "all",
+  "file": "send-installment-reminder/index.ts",
+  "details": {
+   "amount": "$20.00",
+   "event": "Rooftop Sundown",
+   "date": "Jan 4"
+  },
+  "title": "Installment reminder",
+  "body": "$20.00 for Rooftop Sundown is due Jan 4."
+ },
+ {
+  "alert": "business.door_tap_not_completed",
+  "outcome": "all",
+  "file": "door-tap-intent/index.ts",
+  "details": {
+   "event": "Rooftop Sundown"
+  },
+  "title": "Door payment not finished",
+  "body": "A Tap to Pay sale for Rooftop Sundown wasn't approved. No money was taken. Open door sales to take it again."
+ },
+ {
+  "alert": "business.door_tap_paid_unseen",
+  "outcome": "all",
+  "file": "door-tap-intent/index.ts",
+  "details": {
+   "event": "Rooftop Sundown"
+  },
+  "title": "Door card payment went through",
+  "body": "A Tap to Pay payment for Rooftop Sundown went through. It's recorded in door sales. Don't take this payment again."
+ },
+ {
+  "alert": "business.venue_till_tap_paid_unseen",
+  "outcome": "all",
+  "file": "door-tap-intent/tillScope.ts",
+  "details": {},
+  "title": "Till card payment went through",
+  "body": "A Tap to Pay payment on the Till went through. It's on the check. Don't take this payment again."
+ },
+ {
+  "alert": "business.venue_till_tap_not_completed",
+  "outcome": "all",
+  "file": "door-tap-intent/tillScope.ts",
+  "details": {},
+  "title": "Till payment not finished",
+  "body": "A Tap to Pay payment on the Till wasn't approved. No money was taken. Open the Till to take it again."
+ },
+ {
+  "alert": "business.team_member_joined",
+  "outcome": "named",
+  "file": "accept-brand-invitation/index.ts",
+  "details": {
+   "name": "Ada",
+   "brand": "Harmattan Club",
+   "role": "Event manager"
+  },
+  "title": "Teammate joined",
+  "body": "Ada joined Harmattan Club as Event manager."
+ },
+ {
+  "alert": "business.team_member_joined",
+  "outcome": "plain",
+  "file": "accept-brand-invitation/index.ts",
+  "details": {
+   "brand": "Harmattan Club",
+   "role": "Event manager"
+  },
+  "title": "Teammate joined",
+  "body": "Someone joined Harmattan Club as Event manager."
+ },
+ {
+  "alert": "business.partner_transfer_completed",
+  "outcome": "all",
+  "file": "accept-brand-invitation/index.ts",
+  "details": {
+   "brand": "Harmattan Club",
+   "new owner": "Tunde"
+  },
+  "title": "Harmattan Club accepted your invite",
+  "body": "Tunde is now the owner. Keep creating events — you'll earn 0.15% on every ticket sold."
+ },
+ {
+  "alert": "business.claim_decision",
+  "outcome": "approved",
+  "file": "admin-review-venue-claim/index.ts",
+  "details": {
+   "venue": "Lantern Room"
+  },
+  "title": "Claim approved",
+  "body": "Lantern Room is yours. Tap to finish setup."
+ },
+ {
+  "alert": "business.claim_decision",
+  "outcome": "rejected",
+  "file": "admin-review-venue-claim/index.ts",
+  "details": {
+   "venue": "Lantern Room"
+  },
+  "title": "Claim update",
+  "body": "We couldn't approve your Lantern Room claim. Tap for next steps."
+ },
+ {
+  "alert": "business.claim_decision",
+  "outcome": "more",
+  "file": "admin-review-venue-claim/reviewLogic.ts",
+  "details": {
+   "venue": "Lantern Room"
+  },
+  "title": "More info needed",
+  "body": "We need more information about Lantern Room."
+ },
+ {
+  "alert": "business.venue_claim_feedback",
+  "outcome": "all",
+  "file": "admin-review-venue-claim/reviewLogic.ts",
+  "details": {
+   "venue": "Lantern Room"
+  },
+  "title": "Your venue listing needs a few updates",
+  "body": "Lantern Room: tap to see what to fix and re-submit."
+ },
+ {
+  "alert": "business.venue_details_change_decision",
+  "outcome": "approved",
+  "file": "admin-review-venue-claim/venueDetailsChangeReview.ts",
+  "details": {
+   "venue": "Lantern Room"
+  },
+  "title": "Venue details updated",
+  "body": "Mingla approved your changes. Lantern Room now shows the new details."
+ },
+ {
+  "alert": "business.venue_details_change_decision",
+  "outcome": "rejected",
+  "file": "admin-review-venue-claim/venueDetailsChangeReview.ts",
+  "details": {
+   "venue": "Lantern Room"
+  },
+  "title": "Venue details not changed",
+  "body": "Mingla didn't approve the changes to Lantern Room. Tap to see why."
+ },
+ {
+  "alert": "business.venue_details_change_decision",
+  "outcome": "reason",
+  "file": "admin-review-venue-claim/venueDetailsChangeReview.ts",
+  "details": {
+   "venue": "Lantern Room",
+   "reason": "no photo"
+  },
+  "title": "Venue details not changed",
+  "body": "Mingla didn't approve the changes to Lantern Room: no photo"
+ },
+ {
+  "alert": "business.support_message",
+  "outcome": "staff",
+  "file": "notify-support/index.ts",
+  "details": {
+   "name": "Veronica",
+   "subject": "Payout question"
+  },
+  "title": "Veronica · Mingla Support",
+  "body": "Veronica replied on: Payout question"
+ },
+ {
+  "alert": "business.support_message",
+  "outcome": "plain",
+  "file": "notify-support/index.ts",
+  "details": {
+   "subject": "Payout question"
+  },
+  "title": "Support reply",
+  "body": "New message on: Payout question"
+ },
+ {
+  "alert": "paired_user_saved_card",
+  "outcome": "all",
+  "file": "notify-pair-activity/index.ts",
+  "details": {
+   "name": "Ada",
+   "place": "Lantern Room"
+  },
+  "title": "Ada found something for you",
+  "body": "They saved \"Lantern Room\" — take a look."
+ },
+ {
+  "alert": "paired_user_visited",
+  "outcome": "all",
+  "file": "notify-pair-activity/index.ts",
+  "details": {
+   "name": "Ada",
+   "place": "Lantern Room"
+  },
+  "title": "Ada visited a place",
+  "body": "Ada visited Lantern Room"
+ },
+ {
+  "alert": "collaboration_invite_accepted",
+  "outcome": "all",
+  "file": "notify-invite-response/index.ts",
+  "details": {
+   "name": "Ada",
+   "plan": "Friday"
+  },
+  "title": "Ada is in!",
+  "body": "They joined \"Friday.\" Time to plan."
+ },
+ {
+  "alert": "collaboration_invite_declined",
+  "outcome": "all",
+  "file": "notify-invite-response/index.ts",
+  "details": {
+   "name": "Ada",
+   "plan": "Friday"
+  },
+  "title": "Ada can't make it",
+  "body": "They passed on \"Friday.\" Invite someone else?"
+ },
+ {
+  "alert": "friend_request_received",
+  "outcome": "all",
+  "file": "send-friend-request-email/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada wants to connect",
+  "body": "Tap to accept or pass."
+ },
+ {
+  "alert": "friend_request_received",
+  "outcome": "all",
+  "file": "send-pair-request/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada wants to connect",
+  "body": "Tap to accept or pass."
+ },
+ {
+  "alert": "pair_request_received",
+  "outcome": "all",
+  "file": "notify-pair-request-visible/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada wants to pair with you",
+  "body": "Accept to discover experiences for each other."
+ },
+ {
+  "alert": "pair_request_received",
+  "outcome": "all",
+  "file": "send-pair-request/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada wants to pair with you",
+  "body": "Accept to discover experiences for each other."
+ },
+ {
+  "alert": "friend_request_accepted",
+  "outcome": "invite",
+  "file": "send-friend-accepted-notification/acceptedCopy.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada joined from your invite",
+  "body": "You're friends now. Say hi."
+ },
+ {
+  "alert": "friend_request_accepted",
+  "outcome": "accepted",
+  "file": "send-friend-accepted-notification/acceptedCopy.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada accepted your request",
+  "body": "You're now connected — start planning together!"
+ },
+ {
+  "alert": "pair_request_accepted",
+  "outcome": "all",
+  "file": "send-pair-accepted-notification/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada accepted your pair request",
+  "body": "You're now paired — explore together!"
+ },
+ {
+  "alert": "holiday_reminder",
+  "outcome": "person",
+  "file": "notify-holiday-reminder/index.ts",
+  "details": {
+   "name": "Ada",
+   "holiday": "Valentine's Day"
+  },
+  "title": "Tomorrow is Ada's Valentine's Day!",
+  "body": "Don't forget to plan something special."
+ },
+ {
+  "alert": "holiday_reminder",
+  "outcome": "plain",
+  "file": "notify-holiday-reminder/index.ts",
+  "details": {
+   "holiday": "Valentine's Day"
+  },
+  "title": "Tomorrow: Valentine's Day",
+  "body": "Don't forget to plan something special."
+ },
+ {
+  "alert": "birthday_reminder",
+  "outcome": "today",
+  "file": "notify-birthday-reminder/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Happy Birthday to Ada! 🎂",
+  "body": "Today's the day — make it special!"
+ },
+ {
+  "alert": "birthday_reminder",
+  "outcome": "tomorrow",
+  "file": "notify-birthday-reminder/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "Ada's birthday is tomorrow! 🎁",
+  "body": "Last chance to plan something special."
+ },
+ {
+  "alert": "birthday_reminder",
+  "outcome": "soon",
+  "file": "notify-birthday-reminder/index.ts",
+  "details": {
+   "name": "Ada",
+   "how long": "1 month"
+  },
+  "title": "Ada's birthday is in 1 month!",
+  "body": "Start planning something special."
+ },
+ {
+  "alert": "session_card_locked",
+  "outcome": "all",
+  "file": "notify-session-lock/index.ts",
+  "details": {
+   "plan": "Friday",
+   "name": "Ada",
+   "place": "Lantern Room"
+  },
+  "title": "Friday",
+  "body": "Ada locked in Lantern Room"
+ },
+ {
+  "alert": "session_plan_scheduled",
+  "outcome": "all",
+  "file": "notify-session-lock/index.ts",
+  "details": {
+   "plan": "Friday",
+   "time": "Sat, Dec 26, 7:00 PM"
+  },
+  "title": "Friday",
+  "body": "Scheduled for Sat, Dec 26, 7:00 PM"
+ },
+ {
+  "alert": "board_card_matched",
+  "outcome": "all",
+  "file": "notify-session-match/index.ts",
+  "details": {
+   "names": "Ada and Tunde",
+   "place": "a spot"
+  },
+  "title": "It's a match! 🎉",
+  "body": "There's been a match: Ada and Tunde liked a spot"
+ },
+ {
+  "alert": "calendar_reminder_tomorrow",
+  "outcome": "own",
+  "file": "notify-calendar-reminder/index.ts",
+  "details": {
+   "plan": "Dinner",
+   "at time": ""
+  },
+  "title": "Tomorrow: Dinner",
+  "body": "Don't forget — Dinner is tomorrow."
+ },
+ {
+  "alert": "calendar_reminder_today",
+  "outcome": "own",
+  "file": "notify-calendar-reminder/index.ts",
+  "details": {
+   "plan": "Dinner",
+   "at time": ""
+  },
+  "title": "Today: Dinner",
+  "body": "Enjoy your experience!"
+ },
+ {
+  "alert": "calendar_reminder_tomorrow",
+  "outcome": "own",
+  "file": "notify-calendar-reminder/index.ts",
+  "details": {
+   "plan": "Dinner",
+   "at time": "at 2:30 PM"
+  },
+  "title": "Tomorrow: Dinner",
+  "body": "Don't forget — Dinner is tomorrow at 2:30 PM."
+ },
+ {
+  "alert": "calendar_reminder_today",
+  "outcome": "own",
+  "file": "notify-calendar-reminder/index.ts",
+  "details": {
+   "plan": "Dinner",
+   "at time": "at 2:30 PM"
+  },
+  "title": "Today: Dinner",
+  "body": "Enjoy your experience at 2:30 PM!"
+ },
+ {
+  "alert": "visit_feedback_prompt",
+  "outcome": "own",
+  "file": "notify-calendar-reminder/index.ts",
+  "details": {
+   "plan": "Dinner"
+  },
+  "title": "How was Dinner?",
+  "body": "Leave a quick review — it helps your future recommendations."
+ },
+ {
+  "alert": "trial_ending",
+  "outcome": "all",
+  "file": "notify-lifecycle/index.ts",
+  "details": {},
+  "title": "Your trial ends tomorrow",
+  "body": "Upgrade to keep pairing and collaboration features."
+ },
+ {
+  "alert": "weekly_digest",
+  "outcome": "quiet",
+  "file": "notify-lifecycle/index.ts",
+  "details": {},
+  "title": "Your week on Mingla",
+  "body": "New experiences are waiting for you. Start your week fresh."
+ },
+ {
+  "alert": "weekly_digest",
+  "outcome": "active",
+  "file": "notify-lifecycle/index.ts",
+  "details": {
+   "saves": "1 save",
+   "visits": "2 visits",
+   "connections": "0 new connections"
+  },
+  "title": "Your week on Mingla",
+  "body": "1 save, 2 visits, 0 new connections — nice week!"
+ },
+ {
+  "alert": "weekly_digest",
+  "outcome": "active",
+  "file": "notify-lifecycle/index.ts",
+  "details": {
+   "saves": "0 saves",
+   "visits": "1 visit",
+   "connections": "1 new connection"
+  },
+  "title": "Your week on Mingla",
+  "body": "0 saves, 1 visit, 1 new connection — nice week!"
+ },
+ {
+  "alert": "referral_credited",
+  "outcome": "all",
+  "file": "notify-referral-credited/index.ts",
+  "details": {
+   "name": "Ada"
+  },
+  "title": "You earned a free month!",
+  "body": "Ada joined Mingla from your invite."
+ },
+ {
+  "alert": "collaboration_invite_received",
+  "outcome": "all",
+  "file": "send-collaboration-invite/index.ts",
+  "details": {
+   "name": "Ada",
+   "plan": "Friday"
+  },
+  "title": "Ada invited you to plan",
+  "body": "Join \"Friday\" and start swiping together."
+ },
+ {
+  "alert": "rsvp_guest_released",
+  "outcome": "not_them",
+  "file": "claim-link/index.ts",
+  "details": {
+   "for event": "",
+   "last four": "0142"
+  },
+  "title": "Your guest's spot is free",
+  "body": "The number ending 0142 said it isn't them. We won't text it again."
+ },
+ {
+  "alert": "rsvp_guest_released",
+  "outcome": "own",
+  "file": "_shared/rsvpGuestNotice.ts",
+  "details": {
+   "for event": "",
+   "name": "The number ending 0142"
+  },
+  "title": "Your guest's spot is free",
+  "body": "The number ending 0142 RSVPed on their own, so they don't need your spot."
+ },
+ {
+  "alert": "rsvp_guest_pass_removed",
+  "outcome": "all",
+  "file": "_shared/rsvpGuestNotice.ts",
+  "details": {
+   "for event": "",
+   "name": "Ada"
+  },
+  "title": "Your guest pass was cancelled",
+  "body": "Ada is no longer bringing you, so your guest pass was cancelled. You can still RSVP yourself."
+ },
+ {
+  "alert": "rsvp_guest_released",
+  "outcome": "not_them",
+  "file": "claim-link/index.ts",
+  "details": {
+   "for event": "for Rooftop Sundown",
+   "last four": "0142"
+  },
+  "title": "Your guest's spot is free",
+  "body": "The number ending 0142 said it isn't them for Rooftop Sundown. We won't text it again."
+ },
+ {
+  "alert": "rsvp_guest_released",
+  "outcome": "own",
+  "file": "_shared/rsvpGuestNotice.ts",
+  "details": {
+   "for event": "for Rooftop Sundown",
+   "name": "The number ending 0142"
+  },
+  "title": "Your guest's spot is free",
+  "body": "The number ending 0142 RSVPed for Rooftop Sundown on their own, so they don't need your spot."
+ },
+ {
+  "alert": "rsvp_guest_pass_removed",
+  "outcome": "all",
+  "file": "_shared/rsvpGuestNotice.ts",
+  "details": {
+   "for event": "for Rooftop Sundown",
+   "name": "Ada"
+  },
+  "title": "Your guest pass was cancelled",
+  "body": "Ada is no longer bringing you for Rooftop Sundown, so your guest pass was cancelled. You can still RSVP yourself."
+ }
+]

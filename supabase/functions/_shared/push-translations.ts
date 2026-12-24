@@ -369,6 +369,10 @@ const translations: TranslationMap = {
   },
 };
 
+/** True when this language has words of its own, and is not falling back to English. */
+export const hasOwnWords = (type: string, language: string): boolean =>
+  language !== "en" && translations[type]?.[language] !== undefined;
+
 /**
  * Returns translated title and body for a push notification.
  *

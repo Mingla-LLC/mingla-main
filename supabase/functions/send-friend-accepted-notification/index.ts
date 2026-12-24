@@ -120,6 +120,7 @@ serve(async (req) => {
           type: "friend_request_accepted",
           title: copy.title,
           body: copy.body,
+          words: copy.words,
           data: {
             deepLink: `mingla://connections?userId=${accepterId}`,
             type: copy.dataType,

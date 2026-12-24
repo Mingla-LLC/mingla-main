@@ -4,6 +4,7 @@
 // (system/relational). Rename deferred to a separate ORCH.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -123,8 +124,7 @@ serve(async (req) => {
         body: JSON.stringify({
           userId: receiverId,
           type: "friend_request_received",
-          title: `${senderName} wants to connect`,
-          body: "Tap to accept or pass.",
+          ...say("friend_request_received", "all", { name: senderName }),
           data: {
             deepLink: "mingla://connections?tab=requests",
             type: "friend_request",

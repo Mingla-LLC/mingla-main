@@ -2,10 +2,12 @@
 //
 // It takes the same data as the push and runs the same link code on it, so the row in the bell and
 // the push on the phone open the same place. It gives back the row's id, which sendPush needs.
-import { getTranslatedNotification } from "../push-translations.ts";
+import { getTranslatedNotification, hasOwnWords } from "../push-translations.ts";
+import { fill } from "./alerts.ts";
 import type { Data } from "./kinds/types.ts";
 import { pushKind, withPushLink } from "./pushKinds.ts";
 import { shortLineIn } from "./shortLines.ts";
+import type { SaidWords } from "./words.ts";
 
 interface Answer {
   data: unknown;
@@ -29,6 +31,10 @@ export interface InboxRowInput {
   kind: string;
   title: string;
   body: string;
+  /** What the words were made from (say() in words.ts). The team's own wording uses the same details. */
+  words?: SaidWords | null;
+  /** When it was queued. A message from before its alert was switched on is not sent. */
+  happenedAt?: string | null;
   /** Exactly what the push will be given as its data. */
   data: Data;
   /** Kept on the row for the app's list, never sent to the phone. */
@@ -51,13 +57,24 @@ export interface InboxRowInput {
 }
 
 export type InboxRow =
-  | { ok: true; id: string; created: boolean; title: string; body: string }
+  | {
+    ok: true;
+    id: string;
+    created: boolean;
+    title: string;
+    body: string;
+    /** False for an alert the team set to the bell only. */
+    push: boolean;
+    /** Set when the team changed how this alert sounds. */
+    loud?: boolean;
+  }
   | {
     ok: false;
     /** private_link: a link only the push, email or text may carry was handed in.
      *  collision: this key already belongs to another person or another kind.
-     *  unavailable: not saved. unread: saved by someone else, but it could not be read back. */
-    reason: "private_link" | "collision" | "unavailable" | "unread" | "stopped";
+     *  unavailable: not saved. unread: saved by someone else, but it could not be read back.
+     *  off: the team switched this alert off, or it is from before it was switched on. */
+    reason: "private_link" | "collision" | "unavailable" | "unread" | "stopped" | "off";
   };
 
 // MINGLA-INVARIANT: I-4931-NO-PRIVATE-LINK-SAVED | issue #4931 | No saved notification holds a payment, receipt or sign-in link: whoever reads the row must not be able to pay, claim or sign in with it.
@@ -116,6 +133,55 @@ async function pictureUrl(client: InboxClient, kind: string, data: Data): Promis
   }
 }
 
+/** What the team chose for this alert: Off, Sound, Quiet or List only, and its own words. */
+interface Rule {
+  push: boolean;
+  loud?: boolean;
+  words: { title: string; body: string } | null;
+}
+async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule | "off" | "unavailable"> {
+  const { kind, words } = input;
+  const refuse = (why: string) => {
+    console.error("[inbox] refused: alert settings", { kind, why });
+    return "unavailable" as const;
+  };
+  let answer: Answer;
+  try {
+    answer = await client.rpc("push_alert_rule_v1", {
+      p_kind: kind,
+      p_outcome: words?.outcome ?? null,
+      p_happened_at: input.happenedAt ?? null,
+    });
+  } catch {
+    return refuse("not_read");
+  }
+  if (answer.error) return refuse("not_read");
+  // Not an automatic alert: a push the team wrote.
+  if (answer.data === null || answer.data === undefined) return { push: true, words: null };
+  const set = answer.data as {
+    on?: unknown;
+    sound?: unknown;
+    title?: unknown;
+    body?: unknown;
+    needs_words?: unknown;
+  };
+  if (typeof set.on !== "boolean") return refuse("not_read");
+  if (!set.on) return "off";
+  const rule: Rule = {
+    push: set.sound !== "list",
+    ...(set.sound === "sound" || set.sound === "quiet" ? { loud: set.sound === "sound" } : {}),
+    words: null,
+  };
+  if (typeof set.title === "string" && typeof set.body === "string") {
+    const title = fill(set.title, words?.details ?? {});
+    const body = fill(set.body, words?.details ?? {});
+    if (title === null || body === null) return refuse("missing_detail");
+    return { ...rule, words: { title, body } };
+  }
+  // The team reworded this alert, and this sender did not say what its words were made from.
+  return set.needs_words === true ? refuse("words_not_given") : rule;
+}
+
 /** Save this notification, or find the one already saved for the same key. */
 export async function saveInboxRow(client: InboxClient, input: InboxRowInput): Promise<InboxRow> {
   const { kind, key } = input;
@@ -134,11 +200,16 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
     return error ? "failed" : row as Record<string, unknown> | null;
   };
   const words = async () => {
-    const language = await languageOf(client, input.userId);
-    const ready = input.translate && language !== "en"
+    const [language, rule] = await Promise.all([languageOf(client, input.userId), ruleFor(client, input)]);
+    if (typeof rule === "string") return rule;
+    const translated = input.translate && language !== "en"
       ? getTranslatedNotification(kind, language, input.data as Record<string, string>)
       : null;
-    return { title: ready?.title ?? input.title, body: ready?.body ?? input.body, short: shortLineIn(kind, language) };
+    // Someone's own language first, then the team's wording, then the words it came with.
+    const ready = translated && hasOwnWords(kind, language) ? translated : rule.words ?? translated;
+    const { title, body } = ready ?? input;
+    const sounds = { push: rule.push, ...(rule.loud === undefined ? {} : { loud: rule.loud }) };
+    return { title, body, short: shortLineIn(kind, language), sounds };
   };
   const repeat = async (row: Record<string, unknown>): Promise<InboxRow> => {
     if (row.user_id !== input.userId || !sameKind(row.type, kind)) {
@@ -147,6 +218,7 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
     }
     const id = String(row.id);
     const text = await words();
+    if (typeof text === "string") return { ok: false, reason: text };
     const saved = (row.data ?? {}) as Data;
     const seen = Array.isArray(saved.messageIds) ? saved.messageIds : [saved.messageId];
     const message = input.newestMessageId;
@@ -165,7 +237,7 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
         return { ok: false, reason: "unavailable" };
       }
     }
-    return { ok: true, id, created: false, title: text.title, body: text.body };
+    return { ok: true, id, created: false, title: text.title, body: text.body, ...text.sounds };
   };
 
   if (input.mayInsert) {
@@ -176,6 +248,7 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
   }
 
   const [text, picture] = await Promise.all([words(), pictureUrl(client, kind, linked)]);
+  if (typeof text === "string") return { ok: false, reason: text };
   const saved = await client.from("notifications").insert({
     user_id: input.userId,
     type: kind,
@@ -204,5 +277,5 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
     console.error("[inbox] not saved", { kind, code: String((saved?.error as { code?: unknown } | null)?.code ?? "no_id") });
     return { ok: false, reason: "unavailable" };
   }
-  return { ok: true, id, created: true, title: text.title, body: text.body };
+  return { ok: true, id, created: true, title: text.title, body: text.body, ...text.sounds };
 }

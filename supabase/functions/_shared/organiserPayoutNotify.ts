@@ -38,12 +38,14 @@ import {
   postAppsFlyerS2SEvent,
   resolveBrandOwnerUserId,
 } from "./appsFlyerS2S.ts";
+import { type Said, type SaidWords, say } from "./push/words.ts";
 
 export type OrganiserNotifyInput = {
   brandId: string;
   type: string;
   title: string;
   body: string;
+  words?: SaidWords;
   data?: Record<string, unknown>;
   relatedId?: string | null;
   relatedType?: string | null;
@@ -81,6 +83,7 @@ export async function notifyBrandManagers(
       type: input.type,
       title: input.title,
       body: input.body,
+      words: input.words,
       data: input.data,
       relatedId: input.relatedId,
       relatedType: input.relatedType,
@@ -108,33 +111,24 @@ export const organiserPaymentsDeepLink = (brandId: string): string =>
 export function payoutPausedCopy(
   kind: "paused" | "resumed",
   brandName: string,
-): { type: string; title: string; body: string } {
+): Said & { type: string } {
   const name = brandName.trim().length > 0 ? brandName.trim() : "Your brand";
   if (kind === "paused") {
     return {
       type: "business.payouts_paused",
-      title: "Payouts paused",
-      body:
-        `${name}: payouts are paused. Your sales keep adding up and will be sent once payouts resume.`,
+      ...say("business.payouts_paused", "all", { brand: name }),
     };
   }
   return {
     type: "business.payouts_resumed",
-    title: "Payouts resumed",
-    body: `${name}: payouts are back on. Money waiting for you will be sent.`,
+    ...say("business.payouts_resumed", "all", { brand: name }),
   };
 }
 
-export function payoutWaitingForBankCopy(): {
-  type: string;
-  title: string;
-  body: string;
-} {
+export function payoutWaitingForBankCopy(): Said & { type: string } {
   return {
     type: "business.payout_waiting_for_bank",
-    title: "Add a bank to get paid",
-    body:
-      "A payout is ready to send, but Mingla is waiting until you add a bank account.",
+    ...say("business.payout_waiting_for_bank", "all", {}),
   };
 }
 
@@ -194,8 +188,7 @@ export async function notifyPaystackReleaseOutcome(
     await deps.notifyBrandManagers(supabase, {
       brandId: release.brand_id,
       type: "business.payout_paid",
-      title: "Paid to your bank",
-      body: `${formatMoneyCents(amountCents, currency)} reached your bank.`,
+      ...say("business.payout_paid", "bank", { amount: formatMoneyCents(amountCents, currency) }),
       data: {
         releaseId: release.id,
         provider: "paystack",
@@ -221,9 +214,7 @@ export async function notifyPaystackReleaseOutcome(
     await deps.notifyBrandManagers(supabase, {
       brandId: release.brand_id,
       type: "business.payout_failed",
-      title: "Payout couldn't be sent",
-      body:
-        "We couldn't send a payout to your bank. Check your bank details or contact support.",
+      ...say("business.payout_failed", "all", {}),
       data: { releaseId: release.id, provider: "paystack" },
       relatedId: release.id,
       relatedType: "payout_release",
@@ -358,6 +349,7 @@ export async function drainPausedNotices(
         type: copy.type,
         title: copy.title,
         body: copy.body,
+        words: copy.words,
         data: { noticeId: row.notice_id, kind: row.kind },
         relatedId: row.notice_id,
         relatedType: "payout_pause_notice",
@@ -401,13 +393,10 @@ export type LateNoticeRow = {
 export function payoutLateCopy(
   lateTotalCents: number,
   currency: string,
-): { type: string; title: string; body: string } {
+): Said & { type: string } {
   return {
     type: "business.payout_late",
-    title: "Payout late",
-    body: `Your ${
-      formatMoneyCents(lateTotalCents, currency)
-    } payout is late. That’s on us, and we’re on it. No action needed.`,
+    ...say("business.payout_late", "all", { amount: formatMoneyCents(lateTotalCents, currency) }),
   };
 }
 
@@ -453,6 +442,7 @@ export async function drainLateNotices(
         type: copy.type,
         title: copy.title,
         body: copy.body,
+        words: copy.words,
         data: { episodeId: row.episode_id, currency, lateTotalCents },
         relatedId: row.episode_id,
         relatedType: "payout_late_episode",

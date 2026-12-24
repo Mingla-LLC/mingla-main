@@ -7,6 +7,8 @@
 // Host replies keep the legacy business.support_message push from
 // notify-support; everything else for a customer is one of these.
 
+import { type SaidWords, say } from "./push/words.ts";
+
 export const ISSUE_4382_SUPPORT_CATEGORIES = [
   "business.support_status_changed",
   "business.support_product_update",
@@ -104,7 +106,7 @@ export function renderIssue4382Message(
   category: Issue4382SupportCategory,
   payload: Record<string, unknown>,
 ): {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 } {
@@ -113,10 +115,7 @@ export function renderIssue4382Message(
   switch (category) {
     case "explorer.support_reply":
       return {
-        push: {
-          title: "Mingla replied",
-          body: `New reply on ${label}: ${subject}`,
-        },
+        push: say("explorer.support_reply", "reply", { request: label, subject }),
         email: {
           subject: "Mingla replied",
           body: `There is a new reply on ${label}: ${subject}.`,
@@ -128,17 +127,14 @@ export function renderIssue4382Message(
       const kind = text(payload.update_kind, "status");
       if (kind === "opened") {
         return {
-          push: { title: "Mingla opened a request with you", body: subject },
+          push: say(category, "opened", { subject }),
           email: { subject: "Mingla opened a request with you", body: subject },
           sms: `Mingla opened ${label} with you.`,
         };
       }
       if (kind === "next_update") {
         return {
-          push: {
-            title: `Update on ${label}`,
-            body: `Mingla set a time for the next update: ${subject}`,
-          },
+          push: say(category, "next_update", { request: label, subject }),
           email: {
             subject: `Update on ${label}`,
             body: `Mingla set a time for the next update on ${subject}.`,
@@ -148,7 +144,7 @@ export function renderIssue4382Message(
       }
       const words = STATUS_WORDS[text(payload.status, "")] ?? "has changed";
       return {
-        push: { title: `${label} ${words}`, body: subject },
+        push: say(category, "status", { request: label, status: words, subject }),
         email: { subject: `${label} ${words}`, body: subject },
         sms: `Mingla: ${label} ${words}.`,
       };
@@ -161,10 +157,7 @@ export function renderIssue4382Message(
         `${where ? ` in "${where}"` : ""}: ${what}` +
         `${note ? ` Note from the team: ${note}` : ""}`;
       return {
-        push: {
-          title: "Your website change is ready",
-          body: `Have a look before you publish: ${what}`,
-        },
+        push: say("business.website_request_ready", "all", { change: what }),
         email: {
           subject: `Your website change is ready to review (${label})`,
           body,
@@ -175,10 +168,7 @@ export function renderIssue4382Message(
     case "business.support_product_update":
     case "explorer.support_product_update":
       return {
-        push: {
-          title: "It's live",
-          body: `What you reported is fixed: ${subject}`,
-        },
+        push: say(category, "all", { subject }),
         email: {
           subject: "It's live",
           body: `What you reported on ${label} is now live: ${subject}.`,

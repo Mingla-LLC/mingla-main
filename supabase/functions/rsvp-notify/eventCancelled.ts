@@ -13,8 +13,9 @@ import {
   cancelledWhen,
   type EventCancelledFacts,
   type EventCancelledMoney,
-  eventCancelledShortLine,
-  eventCancelledTitle,
+  eventCancelledName,
+  eventCancelledSentence,
+  eventCancelledShortMoney,
   type EventCancelledType,
   renderEventCancelledEmail,
 } from "../_shared/email/eventCancelledEmail.ts";
@@ -31,6 +32,7 @@ import {
   isMissingFunctionError,
   type NoticeAdminClient,
 } from "./eventUpdate.ts";
+import { say } from "../_shared/push/words.ts";
 
 export const EVENT_CANCELLED_TEMPLATE = "buyer_event_cancelled";
 
@@ -227,8 +229,11 @@ export async function buildEventCancelledDispatch(
       payload.linkKind === "ticket")
     ? payload.linkKind
     : null;
-  const title = eventCancelledTitle(facts, now);
-  const body = eventCancelledShortLine(facts, money, now);
+  const said = say("buyer_event_cancelled", "full", {
+    "event and date": eventCancelledName(facts, now),
+    "what was cancelled": eventCancelledSentence(facts, now),
+    "about your money": eventCancelledShortMoney(money),
+  });
 
   if (channel === "in_app" || channel === "push") {
     // Links the Explorer app opens; it does not open host.usemingla.com ones.
@@ -237,7 +242,7 @@ export async function buildEventCancelledDispatch(
       : context.opensInApp
       ? `mingla://event/${encodeURIComponent(context.eventId)}`
       : "mingla://calendar";
-    return { title, body, sms: "", link };
+    return { ...said, sms: "", link };
   }
 
   // The event page while it opens, else the guest's own order, RSVP or ticket.
@@ -256,8 +261,7 @@ export async function buildEventCancelledDispatch(
       })).display
       : ownLink?.display ?? null;
     return {
-      title,
-      body,
+      ...said,
       sms: cancelledSms(facts, money, smsLink, now),
       link: context.pageUrl ?? ownLink?.url ?? "",
     };
@@ -289,8 +293,7 @@ export async function buildEventCancelledDispatch(
     link,
   }, now);
   return {
-    title,
-    body,
+    ...said,
     sms: "",
     link: link?.url ?? "",
     emailOverride: {

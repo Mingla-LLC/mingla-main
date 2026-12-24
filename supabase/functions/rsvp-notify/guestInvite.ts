@@ -12,10 +12,9 @@
 import { fitTitleToSegment, toGsm7Text } from "../_shared/sms/buyerSms.ts";
 import { inviterForText } from "../_shared/rsvpInviterName.ts";
 import { formatMessageTime } from "../_shared/messageTime.ts";
+import { type Said, say } from "../_shared/push/words.ts";
 
-export interface GuestCopy {
-  title: string;
-  body: string;
+export interface GuestCopy extends Said {
   sms: string;
 }
 
@@ -62,7 +61,11 @@ export function parseGuestMessageContext(
   };
 }
 
+export type GuestInviteTemplate = "rsvp_pass" | "rsvp_approved" | "rsvp_waitlist_promoted";
+
 export function buildGuestInviteCopy(input: {
+  /** Which of the pass messages this is; the words are the same for all three. */
+  template?: GuestInviteTemplate;
   inviter: string | null | undefined;
   title: string | null | undefined;
   date: string | null | undefined;
@@ -72,8 +75,7 @@ export function buildGuestInviteCopy(input: {
   const event = (input.title ?? "").trim() || "your event";
   const date = toGsm7Text(input.date ?? "");
   return {
-    title: `${inviter} is bringing you to ${event}`,
-    body: "Your pass is waiting in the Mingla app.",
+    ...say(input.template ?? "rsvp_pass", "guest", { name: inviter, event }),
     sms: fitTitleToSegment(
       (title) =>
         date.length > 0
@@ -92,8 +94,7 @@ export function buildGuestReminderCopy(input: {
   const inviter = inviterForText(input.inviter);
   const event = (input.title ?? "").trim() || "your event";
   return {
-    title: `Your pass for ${event} is waiting`,
-    body: `${inviter} saved you a spot. Get your pass in the Mingla app.`,
+    ...say("rsvp_pass", "waiting", { name: inviter, event }),
     sms: fitTitleToSegment(
       (title) =>
         `Mingla: your pass for ${title} tomorrow is waiting. ${inviter} saved you a spot: ${input.link}`,
@@ -116,13 +117,10 @@ export function isGuestInviteTemplate(
 export function buildFriendGoingCopy(input: {
   actorName: string | null | undefined;
   eventTitle: string | null | undefined;
-}): { title: string; body: string } {
+}): Said {
   const name = (input.actorName ?? "").trim() || "A friend";
   const event = (input.eventTitle ?? "").trim() || "an event";
-  return {
-    title: `${name} is going to ${event}`,
-    body: `${name} is going to ${event}. Join them?`,
-  };
+  return say("friend_going_to_event", "all", { name, event });
 }
 
 export interface GuestMessageDeps {
@@ -229,6 +227,7 @@ export async function resolveGuestMessage(
       link: display,
     })
     : buildGuestInviteCopy({
+      template: input.template as GuestInviteTemplate,
       inviter: ctx.inviterLabel,
       title,
       date,

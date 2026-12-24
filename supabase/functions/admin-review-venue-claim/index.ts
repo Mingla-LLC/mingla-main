@@ -55,6 +55,7 @@ import {
   venueDetailsChangeIdempotencyKey,
   venueDetailsChangeRecipients,
 } from "./venueDetailsChangeReview.ts";
+import { say } from "../_shared/push/words.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -582,6 +583,7 @@ export async function handleAdminReviewVenueClaim(
               type: VENUE_DETAILS_CHANGE_NOTIFICATION_TYPE,
               title: copy.title,
               body: copy.body,
+              words: copy.words,
               data: {
                 decision: receipt.decision,
                 venueId: receipt.venueId,
@@ -687,6 +689,7 @@ export async function handleAdminReviewVenueClaim(
             type: "business.venue_claim_feedback",
             title: copy.title,
             body: copy.body,
+            words: copy.words,
             data: { venueId: parsed.venueId, round },
             relatedId: parsed.venueId,
             relatedType: "venue",
@@ -1084,23 +1087,17 @@ export async function handleAdminReviewVenueClaim(
       const rejectionReason = decision === "rejected"
         ? ((venueRow.rejection_reason as string | null) ?? parsed.rejectionReason ?? "")
         : "";
-      const title = decision === "approved"
-        ? "Claim approved"
-        : decision === "rejected"
-        ? "Claim update"
-        : askCopy.title;
-      const body = decision === "approved"
-        ? `${venueName} is yours. Tap to finish setup.`
-        : decision === "rejected"
-        ? `We couldn't approve your ${venueName} claim. Tap for next steps.`
-        : askCopy.body;
+      const said = say(
+        "business.claim_decision",
+        decision === "more_info" ? "more" : decision,
+        { venue: venueName },
+      );
       try {
         await dispatchNotification({
           userId: brandRow.account_id,
           brandId: brandId,
           type: "business.claim_decision",
-          title,
-          body,
+          ...said,
           data: { decision, rejectionReason: rejectionReason || undefined, venueId: parsed.venueId },
           relatedId: brandId,
           relatedType: "brand",

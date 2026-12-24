@@ -12,6 +12,7 @@ import {
   renderCancelledSms,
   renderChangeSms,
 } from "../_shared/sms/buyerSms.ts";
+import { type Said, say } from "../_shared/push/words.ts";
 
 export type RsvpTemplateKey =
   | "rsvp_acknowledgement"
@@ -28,9 +29,7 @@ export type RsvpTemplateKey =
   // Issue #4508 2.1 — one reminder to a brought guest who has not claimed.
   | "rsvp_guest_reminder";
 
-export interface RsvpCopy {
-  title: string;
-  body: string;
+export interface RsvpCopy extends Said {
   sms: string;
 }
 
@@ -66,13 +65,13 @@ export function copyFor(
   switch (template) {
     case "rsvp_pass":
       return {
-        title: `You're going to ${event}`,
-        body: [
+        // An address the host keeps for approved guests is not in the row. Then the words leave it out.
+        ...say("rsvp_pass", "all", {
           event,
-          text(p.dateLine),
-          text(p.venueLine),
-          `Hosted by ${text(p.brandName) ?? "Mingla"}`,
-        ].filter(Boolean).join("\n\n"),
+          date: text(p.dateLine) ?? "",
+          place: text(p.venueLine) ?? "",
+          host: text(p.brandName) ?? "Mingla",
+        }),
         sms: fitTitleToSegment(
           (title) =>
             `Mingla: Your RSVP for ${title} is confirmed. Open your secure invite: ${smsLink}`,
@@ -82,8 +81,7 @@ export function copyFor(
     case "rsvp_acknowledgement": {
       const label = acknowledgementLabel(p);
       return {
-        title: `${label}: ${event}`,
-        body: `${label}: ${event}.`,
+        ...say("rsvp_acknowledgement", "all", { "your answer": label, event }),
         sms: fitTitleToSegment(
           (title) => `Mingla: ${label}: ${title}. ${smsLink}`,
           event,
@@ -92,30 +90,26 @@ export function copyFor(
     }
     case "rsvp_event_updated":
       return {
-        title: `Plans changed: ${event}`,
-        body: "The host updated this event.",
+        ...say("rsvp_event_updated", "all", { event }),
         sms: renderChangeSms("S20D", { title: event, link: smsLink }),
       };
     // Issue #3827 — only reached without a notice, which the worker refuses
     // before sending; the case keeps the switch exhaustive.
     case "buyer_event_updated":
       return {
-        title: `Details changed: ${event}`,
-        body: "The host changed the details of this event.",
+        ...say("buyer_event_updated", "details", { event }),
         sms: renderChangeSms("S20D", { title: event, link: smsLink }),
       };
     // Issue #4931 — worded from the notice in eventCancelled.ts; a row without
     // one is refused before sending.
     case "buyer_event_cancelled":
       return {
-        title: `Cancelled: ${event}`,
-        body: "The host has cancelled this event.",
+        ...say("buyer_event_cancelled", "plain", { event }),
         sms: renderCancelledSms("S22N", { title: event, link: smsLink }),
       };
     case "rsvp_waitlist_promoted":
       return {
-        title: `You're in! ${event}`,
-        body: "A spot opened, so your RSVP is in.",
+        ...say("rsvp_waitlist_promoted", "all", { event }),
         sms: fitTitleToSegment(
           (title) =>
             `Mingla: A spot opened at ${title}, so your RSVP is in. ${smsLink}`,
@@ -124,8 +118,7 @@ export function copyFor(
       };
     case "rsvp_approved":
       return {
-        title: `You're approved: ${event}`,
-        body: "The host approved your RSVP.",
+        ...say("rsvp_approved", "all", { event }),
         sms: fitTitleToSegment(
           (title) =>
             `Mingla: The host approved your RSVP to ${title}. ${smsLink}`,
@@ -134,8 +127,7 @@ export function copyFor(
       };
     case "rsvp_denied":
       return {
-        title: `RSVP update: ${event}`,
-        body: "The host couldn't fit your RSVP this time.",
+        ...say("rsvp_denied", "all", { event }),
         sms: fitTitleToSegment(
           (title) => `Mingla: The host couldn't fit your RSVP for ${title}.`,
           event,
@@ -143,8 +135,7 @@ export function copyFor(
       };
     case "rsvp_removed":
       return {
-        title: `Update: ${event}`,
-        body: "The host removed you from this event.",
+        ...say("rsvp_removed", "all", { event }),
         sms: fitTitleToSegment(
           (title) => `Mingla: The host removed you from ${title}.`,
           event,
@@ -154,8 +145,7 @@ export function copyFor(
     // the worker normally renders this row from guestInvite.ts.
     case "rsvp_guest_reminder":
       return {
-        title: `Your pass for ${event} is waiting`,
-        body: "Your pass is waiting in the Mingla app.",
+        ...say("rsvp_pass", "waiting_plain", { event }),
         sms: fitTitleToSegment(
           (title) =>
             `Mingla: your pass for ${title} tomorrow is waiting: ${smsLink}`,

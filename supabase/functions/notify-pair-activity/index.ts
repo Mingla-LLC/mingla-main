@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -128,8 +129,7 @@ serve(async (req) => {
       await callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
         userId: recipientId,
         type: "paired_user_saved_card",
-        title: `${pairName} found something for you`,
-        body: `They saved "${cardName}" — take a look.`,
+        ...say("paired_user_saved_card", "all", { name: pairName, place: String(cardName) }),
         data: { deepLink: "mingla://discover?paired=true" },
         actorId,
         relatedId: cardId,
@@ -165,8 +165,7 @@ serve(async (req) => {
       await callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
         userId: recipientId,
         type: "paired_user_visited",
-        title: `${pairName} visited a place`,
-        body: `${pairName} visited ${placeName}`,
+        ...say("paired_user_visited", "all", { name: pairName, place: String(placeName) }),
         data: { deepLink: "mingla://discover?paired=true" },
         actorId,
         relatedId: visitId,

@@ -666,12 +666,11 @@ export function renderEventUpdatedEmail(
   };
 }
 
-/** One sentence for the channels that have no room for the blocks. */
-export function eventUpdateShortLine(
+/** Who changed what, for the channels that have no room for the blocks. */
+export function eventUpdateWhat(
   kind: EventUpdateKind,
   brandName: string,
   changes: EventUpdateChange[],
-): string {
-  const brand = cleanLine(brandName, 80) || "The host";
-  return `${brand} changed the ${vocabulary(kind, changes).what}. Open the page to see what is different.`;
+): { host: string; what: string } {
+  return { host: cleanLine(brandName, 80) || "The host", what: vocabulary(kind, changes).what };
 }

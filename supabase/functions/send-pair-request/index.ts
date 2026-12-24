@@ -14,6 +14,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 // I-PROPOSED-1541-SMS-PROVIDER-EGRESS-ALLOWLIST.
 import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
 import { buildFriendInviteOneLink, buildFriendInviteSms } from "../_shared/friendInviteLink.ts";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -140,8 +141,7 @@ export const handler = async (req: Request): Promise<Response> => {
       callNotifyDispatch({
         userId: targetUserId,
         type: "friend_request_received",
-        title: `${senderName} wants to connect`,
-        body: "Tap to accept or pass.",
+        ...say("friend_request_received", "all", { name: senderName }),
         data: {
           deepLink: "mingla://connections?tab=requests",
           type: "friend_request",
@@ -165,8 +165,7 @@ export const handler = async (req: Request): Promise<Response> => {
       callNotifyDispatch({
         userId: targetUserId,
         type: "pair_request_received",
-        title: `${senderName} wants to pair with you`,
-        body: "Accept to discover experiences for each other.",
+        ...say("pair_request_received", "all", { name: senderName }),
         data: {
           deepLink: `mingla://discover?pairRequest=${pairRequestId}`,
           type: "pair_request",

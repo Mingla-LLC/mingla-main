@@ -712,7 +712,7 @@ export async function processGenericOutcome(
         },
         // #4931: a guest moment is queued before it has an inbox row, so it
         // stores quietHoursRetry: false and notify-dispatch writes the row.
-        body: JSON.stringify({ quietHoursRetry: true, ...stored }),
+        body: JSON.stringify({ quietHoursRetry: true, ...stored, queued_at: row.created_at }),
       });
       const result = await res.json().catch(() => ({})) as {
         reason?: unknown;
@@ -824,6 +824,7 @@ export async function processGenericOutcome(
         contact,
         payload,
         idempotency_key: row.idempotency_key,
+        queued_at: row.created_at,
         country_code: row.country_code ?? null,
         deep_link: deepLink,
         // #3392 — in transit only; see resolveReservationConfirmationDispatch.

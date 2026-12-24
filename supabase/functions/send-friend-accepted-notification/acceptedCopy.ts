@@ -2,6 +2,8 @@
 // "someone joined from your invite link". Pure (no Deno or network imports) so
 // the copy and the idempotency key are unit-testable.
 
+import { type Said, say } from "../_shared/push/words.ts";
+
 export type AcceptedSource = "share_link";
 
 export interface AcceptedCopyInput {
@@ -12,9 +14,7 @@ export interface AcceptedCopyInput {
   source?: AcceptedSource;
 }
 
-export interface AcceptedCopy {
-  title: string;
-  body: string;
+export interface AcceptedCopy extends Said {
   dataType: "friend_accepted" | "friend_share_joined";
   idempotencyKey: string;
 }
@@ -27,15 +27,13 @@ export function parseAcceptedSource(value: unknown): AcceptedSource | undefined 
 export function acceptedNotificationCopy(input: AcceptedCopyInput): AcceptedCopy {
   if (input.source === "share_link") {
     return {
-      title: `${input.accepterName} joined from your invite`,
-      body: "You're friends now. Say hi.",
+      ...say("friend_request_accepted", "invite", { name: input.accepterName }),
       dataType: "friend_share_joined",
       idempotencyKey: `friend_share_joined:${input.accepterId}:${input.senderId}`,
     };
   }
   return {
-    title: `${input.accepterName} accepted your request`,
-    body: "You're now connected — start planning together!",
+    ...say("friend_request_accepted", "accepted", { name: input.accepterName }),
     dataType: "friend_accepted",
     idempotencyKey: `friend_request_accepted:${input.accepterId}:${input.requestId || input.senderId}`,
   };

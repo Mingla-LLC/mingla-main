@@ -57,6 +57,7 @@ import {
   sessionFactsFromTables,
   waitForSessionGone,
 } from "./appCallerGate.ts";
+import { saidWords } from "../_shared/push/words.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
 function visitOriginEnv(name: string): string | undefined {
@@ -711,6 +712,7 @@ serve(async (req) => {
         user_id: payload.user_id ?? payload.userId ?? null,
         contact: payload.contact ?? null,
         category_key: payload.category_key,
+        queued_at: typeof payload.queued_at === "string" ? payload.queued_at : null,
         brand_id: typeof payload.brand_id === "string" ? payload.brand_id : null,
         payload: (payload.payload ?? {}) as Record<string, unknown>,
         idempotency_key: String(
@@ -814,6 +816,8 @@ serve(async (req) => {
       type,
       title,
       body,
+      // #4931: what the words were made from, for the team's own wording.
+      words,
       data = {},
       brandId,
       deepLink,
@@ -904,6 +908,9 @@ serve(async (req) => {
         data: typeof orderId === "string" ? { orderId } : {},
         key: `pay_link:${oneSignalIdempotencyKey}`,
       });
+      if (saved.ok ? !saved.push : saved.reason === "off") {
+        return jsonResponse({ success: true, pushSent: false, reason: "alert_off" });
+      }
       if (!saved.ok) {
         return jsonResponse({ success: false, pushSent: false, reason: "inbox_unavailable" }, 503);
       }
@@ -912,6 +919,7 @@ serve(async (req) => {
         rowId: saved.id,
         title,
         body,
+        loud: saved.loud,
         data: { ...data, type, deepLink },
         launchUrl: deepLink,
         oneSignalIdempotencyKey,
@@ -1010,7 +1018,11 @@ serve(async (req) => {
 
     let notificationId: string | null = null;
     // In the person's language, when we have their wording.
-    let shown = { title: String(title), body: String(body) };
+    let shown: { title: string; body: string; push: boolean; loud?: boolean } = {
+      title: String(title),
+      body: String(body),
+      push: true,
+    };
     // The data also names every id the sender passed beside it. The row and the push both use it.
     const pushData = dispatchPushData({ data, type, brandId, actorId, relatedId, relatedType, deepLink });
 
@@ -1033,6 +1045,8 @@ serve(async (req) => {
         kind: type,
         title,
         body,
+        words: saidWords(words),
+        happenedAt: typeof payload.queued_at === "string" ? payload.queued_at : null,
         data: pushData,
         key: idempotencyKey || null,
         brandId,
@@ -1056,11 +1070,16 @@ serve(async (req) => {
       });
       if (saved.ok) {
         notificationId = saved.id;
-        shown = { title: saved.title, body: saved.body };
+        shown = { title: saved.title, body: saved.body, push: saved.push, loud: saved.loud };
         // #3720: a push re-driven by the outbox MUST fall through to the push
         // path; returning "duplicate" here would make it undeliverable.
         if (!saved.created && !emailTo && quietHoursRetry !== true && !(await updatesChat())) {
           return jsonResponse({ success: true, notificationId, pushSent: false, reason: "duplicate" });
+        }
+      } else if (saved.reason === "off") {
+        // No bell row and no push. An email that came with it still goes.
+        if (!emailTo) {
+          return jsonResponse({ success: true, notificationId: null, pushSent: false, reason: "alert_off" });
         }
       } else if (saved.reason === "stopped") {
         return jsonResponse({ success: true, notificationId: null, pushSent: false, reason: "rate_limited" });
@@ -1114,6 +1133,20 @@ serve(async (req) => {
         emailSent,
         providerAccepted: emailSent,
         reason: "skip_push",
+        // For a sender that saves the row here and sends its own push (explorer-save-nudge).
+        ...(shown.push ? {} : { listOnly: true }),
+        ...(shown.loud === undefined ? {} : { loud: shown.loud }),
+      });
+    }
+
+    if (!shown.push) {
+      return jsonResponse({
+        success: true,
+        notificationId,
+        pushSent: false,
+        emailSent,
+        providerAccepted: emailSent,
+        reason: "list_only",
       });
     }
 
@@ -1231,7 +1264,9 @@ serve(async (req) => {
     const pushPayload: PushPayload = {
       targetUserId: userId,
       rowId: notificationId,
-      ...shown,
+      title: shown.title,
+      body: shown.body,
+      loud: shown.loud,
       data: pushData,
       app: resolveOneSignalApp(type),
     };

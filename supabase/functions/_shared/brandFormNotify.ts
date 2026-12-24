@@ -16,6 +16,8 @@
 // Pure: no env reads, no I/O. Hooked into renderCategoryMessage,
 // providerSafePayload and validDeepLink by one line each.
 
+import { optional, type SaidWords, say } from "./push/words.ts";
+
 export const BRAND_FORM_REQUEST_CATEGORY = "brand_form_request";
 export const BRAND_FORM_REMINDER_HELD_CATEGORY =
   "business.brand_form_reminder_held";
@@ -29,7 +31,7 @@ export function isBrandFormCategory(category: string): boolean {
 }
 
 interface Rendered {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 }
@@ -184,7 +186,7 @@ export function renderBrandFormMessage(
     const form = plain(payload.form_name, 80) || "its form";
     const line = `${campaign} wasn't sent because ${form} is closed. Reopen the form, then send again.`;
     return {
-      push: { title: "Blast not sent", body: line },
+      push: say("business.blast_form_closed", "all", { campaign, form }),
       email: { subject: "Blast not sent", body: line },
       sms: "",
     };
@@ -195,7 +197,9 @@ export function renderBrandFormMessage(
       ? `The reminder for ${form} on ${event} wasn't sent because the form is closed.`
       : `The reminder for ${form} wasn't sent because the form is closed.`;
     return {
-      push: { title: "Reminder held", body: line },
+      push: event
+        ? say("business.brand_form_reminder_held", "event", { form, event })
+        : say("business.brand_form_reminder_held", "plain", { form }),
       email: { subject: "Reminder held", body: line },
       sms: "",
     };
@@ -212,11 +216,10 @@ export function renderBrandFormMessage(
   const pEvent = pushName(payload.event_title);
   const remind = payload.request_kind === "remind" || payload.request_kind === "auto";
   const about = pEvent ? ` about ${pEvent}${day ? ` on ${day}` : ""}` : "";
-  const pushBody = remind
-    ? `Still to answer: a few questions${about}.`
-    : `${pBrand} has a few questions${about}. Tap to answer.`;
   return {
-    push: { title: `Questions from ${pBrand}`, body: pushBody },
+    push: remind
+      ? say("brand_form_request", "remind", { host: pBrand, "about event": optional(about) })
+      : say("brand_form_request", "ask", { host: pBrand, "about event": optional(about) }),
     email: {
       subject: `${brand} has a few questions`,
       body: link

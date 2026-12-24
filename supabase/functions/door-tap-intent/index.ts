@@ -63,6 +63,7 @@ import {
   sweepTillUnfinished,
 } from "./tillScope.ts";
 import { dispatchNotification } from "../_shared/stripeEdgeAuth.ts";
+import { say } from "../_shared/push/words.ts";
 
 export interface DoorTapIntentDeps {
   // deno-lint-ignore no-explicit-any
@@ -556,14 +557,11 @@ async function handleSweepUnfinished(
       if (updateError) throw new Error(updateError.message);
       const rel = row.events as { title?: string } | Array<{ title?: string }> | null;
       const eventTitle = (Array.isArray(rel) ? rel[0]?.title : rel?.title) ?? "your event";
-      const message =
-        `A Tap to Pay sale for ${eventTitle} wasn't approved. No money was taken. Open door sales to take it again.`;
       await notify({
         userId: row.created_by as string,
         brandId: row.brand_id as string,
         type: "business.door_tap_not_completed",
-        title: "Door payment not finished",
-        body: message,
+        ...say("business.door_tap_not_completed", "all", { event: eventTitle }),
         data: { eventId: row.event_id, eventTitle },
         relatedId: row.id as string,
         relatedType: "door_tap_intent",
@@ -644,8 +642,7 @@ async function tellHostPaidUnseen(
     userId: row.created_by as string,
     brandId: row.brand_id as string,
     type: "business.door_tap_paid_unseen",
-    title: "Door card payment went through",
-    body: doorTapPaidUnseenBody(eventTitle),
+    ...say("business.door_tap_paid_unseen", "all", { event: eventTitle }),
     data: { eventId: row.event_id, eventTitle },
     relatedId: row.id as string,
     relatedType: "door_tap_intent",
@@ -654,10 +651,6 @@ async function tellHostPaidUnseen(
   });
   return true;
 }
-
-/** The paid-unseen push body; the same words as the app's template. */
-export const doorTapPaidUnseenBody = (eventTitle: string): string =>
-  `A Tap to Pay payment for ${eventTitle} went through. It's recorded in door sales. Don't take this payment again.`;
 
 /** The card brand and last four of a succeeded card_present charge. */
 export function cardPresentDetails(

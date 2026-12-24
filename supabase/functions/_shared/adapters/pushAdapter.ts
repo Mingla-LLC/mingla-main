@@ -26,6 +26,8 @@ export interface PushSendInput {
   idempotencyKey?: string;
   /** Arrives without sound. Only our own sender can do this (see push-utils). */
   silent?: boolean;
+  /** The team's Sound or Quiet for this alert (see push-utils). */
+  loud?: boolean;
   beforeProviderIo?: () => Promise<void>;
 }
 
@@ -136,6 +138,7 @@ async function send(
       body: input.body,
       data: input.data ?? {},
       app,
+      ...(input.loud === undefined ? {} : { loud: input.loud }),
       threadId: input.threadId,
       iosBadgeType: "Increase",
       iosBadgeCount: 1,
@@ -156,6 +159,7 @@ async function send(
     body: input.body,
     data: input.data ?? {},
     app,
+    ...(input.loud === undefined ? {} : { loud: input.loud }),
     threadId: input.threadId,
     iosBadgeType: "Increase",
     iosBadgeCount: 1,

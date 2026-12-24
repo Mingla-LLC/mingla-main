@@ -91,7 +91,8 @@ import {
 import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMoments.ts";
 
 import { resolveOneSignalApp } from "./push-utils.ts";
-import { type InboxClient, saveInboxRow } from "./push/inboxRow.ts";
+import { type InboxClient, type InboxRow, saveInboxRow } from "./push/inboxRow.ts";
+import type { SaidWords } from "./push/words.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
@@ -124,6 +125,8 @@ export interface MinimalClient {
 }
 
 export interface DispatchV2Input {
+  /** #4931: when the outbox row was made. */
+  queued_at?: string | null;
   user_id?: string | null;
   contact?: string | null; // E.164 or email (anon/guest path)
   category_key: string;
@@ -726,18 +729,31 @@ export async function dispatchV2(
   //    inbox is keyed on user_id NOT NULL).
   let notificationId: string | null = null;
   let duplicate = false;
+  let shown: Extract<InboxRow, { ok: true }>;
   if (input.user_id) {
     const saved = await saveInboxRow(client as unknown as InboxClient, {
       userId: input.user_id,
       kind: input.category_key,
-      title: rendered.push.title,
-      body: rendered.push.body,
+      ...rendered.push,
+      happenedAt: input.queued_at,
       data: pushData,
       keep: inboxSafePayload(input.category_key, input.payload),
       key: input.idempotency_key,
       brandId: input.brand_id ?? hostMomentBrand(input.category_key, input.payload).brand_id,
       suppressed: inappSuppressed,
     });
+    // The alert is off: no bell row and no push. The email and the text have their own switches.
+    if (!saved.ok && saved.reason === "off") {
+      const rest = await dispatchAnon(client, input, cat, rendered);
+      const kept = (["inapp", "push"] as const).filter((channel) => cat.default_channels.includes(channel));
+      return {
+        ...rest,
+        deliveries: [
+          ...kept.map((channel) => ({ channel, status: "suppressed", providerMessageId: null })),
+          ...(rest.deliveries ?? []),
+        ],
+      };
+    }
     if (!saved.ok) {
       return {
         success: false,
@@ -750,6 +766,7 @@ export async function dispatchV2(
     }
     notificationId = saved.id;
     duplicate = !saved.created;
+    shown = saved;
   } else {
     // Anon/guest: no inbox row (notifications.user_id is NOT NULL). Use the
     // idempotency_key against the outbox-side dedupe (already enforced upstream).
@@ -806,13 +823,14 @@ export async function dispatchV2(
     : cat.default_channels;
   // #3988 — the email button for a support or product alert is the Mingla
   // Admin page for the item, derived from the validated link only.
-  const emailCta = input.email_cta ??
-    issue3988EmailCta(input.category_key, input.deep_link, input.payload) ??
-    issue4382EmailCta(input.category_key, input.payload) ??
-    issue4111EmailCta(input.category_key, input.payload) ??
-    brandReachEmailCta(input.category_key, input.payload);
+  const emailCta = accountEmailCta(input);
   for (const channel of requestedChannels) {
     if (channel === "inapp") continue;
+    // The team keeps this alert in the bell only.
+    if (channel === "push" && !shown.push) {
+      deliveries.push({ channel, status: "suppressed", providerMessageId: null });
+      continue;
+    }
     // #3988 — push for a Host reply or a new product signal is decided per
     // recipient by the producer (payload.push). No push attempt otherwise.
     if (
@@ -890,8 +908,9 @@ export async function dispatchV2(
         const r = await pushAdapter.send({
           userId: input.user_id!,
           rowId: nid,
-          title: rendered.push.title,
-          body: rendered.push.body,
+          title: shown.title,
+          body: shown.body,
+          loud: shown.loud,
           data: pushData,
           routingType: input.category_key,
           ...(input.category_key === "business.brand_group_message" &&
@@ -1108,6 +1127,17 @@ async function dispatchPersistedOfferingPush(
     data: { event_id: persisted.eventId, category_key: "offering_invitation" },
     key: internalKey,
   });
+  const switchedOff = inbox.ok ? !inbox.push : inbox.reason === "off";
+  if (switchedOff) {
+    if (!(await recordOfferingPushResult(client, attemptId, "suppressed", null, null, "can_send_denied", false))) {
+      return { success: false, reason: "push_result_persist_failed" };
+    }
+    return {
+      success: true,
+      ...(inbox.ok ? { notificationId: inbox.id } : {}),
+      deliveries: [{ channel: "push", status: "suppressed", providerMessageId: null }],
+    };
+  }
   if (!inbox.ok) {
     // The row could not be read back, so nothing is known yet: record no result.
     if (inbox.reason === "unread") return { success: false, reason: "inbox_unavailable" };
@@ -1164,6 +1194,7 @@ async function dispatchPersistedOfferingPush(
       rowId: notificationId,
       title: persisted.title,
       body: persisted.body,
+      loud: inbox.loud,
       data: {
         event_id: persisted.eventId,
         category_key: "offering_invitation",
@@ -1285,6 +1316,8 @@ export interface RsvpChannelInput {
   idempotency_key: string;
   title: string;
   body: string;
+  /** #4931: what the words were made from. */
+  words?: SaidWords;
   sms_body: string;
   deep_link: string;
   /** Issue #4422 — every file the email carries (the calendar file and the
@@ -1355,6 +1388,7 @@ export async function dispatchRsvpChannel(
       };
     }
     const saved = await saveRsvpRow(client, input, input.user_id);
+    if (!saved.ok && saved.reason === "off") return SWITCHED_OFF;
     return {
       outcome: saved.ok ? "sent" : rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
       providerMessageId: null,
@@ -1379,6 +1413,7 @@ export async function dispatchRsvpChannel(
       };
     }
     const saved = await saveRsvpRow(client, input, input.user_id);
+    if (saved.ok ? !saved.push : saved.reason === "off") return SWITCHED_OFF;
     if (!saved.ok) {
       return {
         outcome: rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
@@ -1390,8 +1425,9 @@ export async function dispatchRsvpChannel(
     result = await pushAdapter.send({
       userId: input.user_id,
       rowId: saved.id,
-      title: input.title,
-      body: input.body,
+      title: saved.title,
+      body: saved.body,
+      loud: saved.loud,
       data: rsvpData(input),
       routingType: input.push_kind ?? input.category_key,
       beforeProviderIo: async () => {
@@ -1500,6 +1536,14 @@ export async function dispatchRsvpChannel(
   };
 }
 
+/** The team switched this alert off, or keeps it in the bell only. */
+const SWITCHED_OFF: RsvpChannelResult = {
+  outcome: "terminal",
+  providerMessageId: null,
+  safeCode: "can_send_denied",
+  nextAttemptAt: null,
+};
+
 /** The kind and the ids only: without them the app cannot open the pass. */
 function rsvpData(input: RsvpChannelInput): Record<string, unknown> {
   return {
@@ -1517,6 +1561,7 @@ function saveRsvpRow(client: MinimalClient, input: RsvpChannelInput, userId: str
     kind: input.push_kind ?? input.category_key,
     title: input.title,
     body: input.body,
+    words: input.words,
     data: rsvpData(input),
     key: `${input.idempotency_key}:in_app`,
   });
@@ -1610,8 +1655,9 @@ export async function dispatchSourceRefundChannel(
     const result = await pushAdapter.send({
       userId: input.user_id,
       rowId: saved.id,
-      title: rendered.push.title,
-      body: `${rendered.push.body}${actionSuffix}`,
+      title: saved.title,
+      body: `${saved.body}${actionSuffix}`,
+      loud: saved.loud,
       data: {
         ...input.payload,
         ...(input.attention_url ? { attention_url: input.attention_url } : {}),
@@ -1670,8 +1716,7 @@ function saveRefundRow(
   return saveInboxRow(client as unknown as InboxClient, {
     userId,
     kind: input.category_key,
-    title: rendered.push.title,
-    body: rendered.push.body,
+    ...rendered.push,
     data: { ...input.payload, category_key: input.category_key },
     key: input.idempotency_key.replace(":push:", ":inapp:"),
   });
@@ -1829,6 +1874,15 @@ function adapterOutcome(result: {
 // UNIQUE(idempotency_key, channel) on guest rows means a duplicated drain tick that
 // re-dispatches the same key gets a 23505 → we skip the provider send entirely (the
 // notifications UNIQUE backstop the user_id path enjoys, now mirrored for guests).
+function accountEmailCta(input: DispatchV2Input) {
+  return input.email_cta ??
+    issue3988EmailCta(input.category_key, input.deep_link, input.payload) ??
+    issue4382EmailCta(input.category_key, input.payload) ??
+    issue4111EmailCta(input.category_key, input.payload) ??
+    brandReachEmailCta(input.category_key, input.payload);
+}
+
+/** Email and text only: a guest with no account, or an alert the team switched off. */
 async function dispatchAnon(
   client: MinimalClient,
   input: DispatchV2Input,
@@ -1842,8 +1896,8 @@ async function dispatchAnon(
     input.payload.brand_name ?? input.payload.brand ?? "Mingla",
   );
 
-  for (const channel of cat.default_channels) {
-    if (channel === "inapp" || channel === "push") continue; // no user → no inbox/push
+  for (const channel of input.requested_channel ? [input.requested_channel] : cat.default_channels) {
+    if (channel === "inapp" || channel === "push") continue;
     const contactForChannel = channel === "email"
       ? contactEmail
       : channel === "sms"
@@ -1852,7 +1906,7 @@ async function dispatchAnon(
     if (!contactForChannel) continue;
 
     const { data: allowedData } = await client.rpc("can_send", {
-      p_user_id: null,
+      p_user_id: input.user_id ?? null,
       p_category_key: input.category_key,
       p_channel: channel,
       p_contact: contactForChannel,
@@ -1912,7 +1966,8 @@ async function dispatchAnon(
         to: contactEmail!,
         ...emailContent(
           rendered,
-          input.email_cta ?? issue4111EmailCta(input.category_key, input.payload) ??
+          (input.user_id ? accountEmailCta(input) : null) ?? input.email_cta ??
+            issue4111EmailCta(input.category_key, input.payload) ??
             // #4514 wave 4: a form request's button is the guest's own form link.
             brandFormEmailCta(input.category_key, input.payload),
         ),

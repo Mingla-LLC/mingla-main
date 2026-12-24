@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -50,8 +51,7 @@ serve(async (req) => {
       body: JSON.stringify({
         userId: referrerId,
         type: "referral_credited",
-        title: "You earned a free month!",
-        body: `${referredName} joined Mingla from your invite.`,
+        ...say("referral_credited", "all", { name: String(referredName) }),
         data: { deepLink: "mingla://profile?tab=subscription" },
         actorId: referredId,
         relatedId: referredId,

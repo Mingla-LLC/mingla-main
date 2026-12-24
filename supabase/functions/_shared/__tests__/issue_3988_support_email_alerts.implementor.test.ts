@@ -285,10 +285,10 @@ Deno.test("#4734 a hand-off alert pushes the new owner, says it was handed over,
     subject: "Payout question",
     handed_off: true,
   });
-  assertEquals(handed.push, {
-    title: "Support chat handed to you",
-    body: "Payout question",
-  });
+  assertEquals([handed.push.title, handed.push.body], [
+    "Support chat handed to you",
+    "Payout question",
+  ]);
   assertEquals(
     renderCategoryMessage("business.support_ticket_reply", {
       ticket_id: TICKET,

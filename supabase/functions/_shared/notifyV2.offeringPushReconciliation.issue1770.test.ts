@@ -109,6 +109,7 @@ function fake(options: {
       if (name === "can_send") {
         return options.policies?.[policyCount++] ?? { data: true, error: null };
       }
+      if (name === "push_alert_rule_v1") return { data: null, error: null };
       return { data: {}, error: null };
     },
   } as unknown as MinimalClient;
@@ -140,7 +141,7 @@ Deno.test("#1770 A12 unavailable category and policy remain queued without proje
     "can_send_unavailable",
   );
   assertEquals(policy.insertCount, 1);
-  assertEquals(policy.calls.map((call) => call.name), ["push_picture_v1", "can_send"]);
+  assertEquals(policy.calls.map((call) => call.name), ["push_alert_rule_v1", "push_picture_v1", "can_send"]);
 });
 
 Deno.test("#1770 A12 proven category and policy denials project suppression", async () => {
@@ -167,7 +168,7 @@ Deno.test("#1770 A12 collision reload distinguishes outage, exact replay, and mi
     (await dispatchV2(outage.client, input)).reason,
     "inbox_unavailable",
   );
-  assertEquals(outage.calls.map((call) => call.name), ["push_picture_v1"]);
+  assertEquals(outage.calls.map((call) => call.name), ["push_alert_rule_v1", "push_picture_v1"]);
 
   Deno.env.delete("ONESIGNAL_APP_ID");
   Deno.env.delete("ONESIGNAL_REST_API_KEY");

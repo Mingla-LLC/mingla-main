@@ -17,6 +17,8 @@
 // provider names.
 // ===========================================================================
 
+import { optional, type SaidWords, say } from "../../push/words.ts";
+
 export const VENUE_BOOKING_CATEGORIES = new Set([
   "venue_booking_confirmed",
   "venue_booking_cancelled",
@@ -216,7 +218,7 @@ function hireFacts(projection: Json, currency: string): Json {
 }
 
 export interface VenueBookingMessage {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 }
@@ -250,10 +252,12 @@ export function renderVenueBookingMessage(
       amount ? ` You paid ${amount}.` : ""
     } One pass lets everyone in: show its code at the gate.${idLine}`;
     return {
-      push: {
-        title: `You're in at ${venue}`,
-        body: `${offer}${on}${who}. Your pass is ready.`,
-      },
+      push: say("venue_booking_confirmed", "all", {
+        venue,
+        booking: offer,
+        "on date": optional(on),
+        "for guests": optional(who),
+      }),
       email: { subject: `You're in: ${offer} at ${venue}${on}`, body },
       // #4490 Explorer W1 (§6): with the app link, the text carries it.
       sms: venueAppLinkDisplay(payload)
@@ -275,7 +279,7 @@ export function renderVenueBookingMessage(
       : "tomorrow";
     const title = `${venue} ${when}`;
     return {
-      push: { title, body: "Your pass is in Purchases." },
+      push: say("venue_visit_reminder", "all", { venue, when }),
       email: {
         subject: title,
         body:
@@ -297,10 +301,7 @@ export function renderVenueBookingMessage(
     const body =
       `Your ${offer} at ${venue}${on} is cancelled.${refLine}${money}`;
     return {
-      push: {
-        title: `${venue} booking cancelled`,
-        body: `${offer}${on} is cancelled.`,
-      },
+      push: say("venue_booking_cancelled", "all", { venue, booking: offer, "on date": optional(on) }),
       email: { subject: `Your ${venue} booking is cancelled`, body },
       sms: `${venue}: your booking${on} is cancelled.${refLine}`,
     };
@@ -324,10 +325,9 @@ export function renderVenueBookingMessage(
         balance ? `${balance} is left to pay. ` : ""
       }You can pay it from your booking page.`;
     return {
-      push: {
-        title: overdue ? `${venue}: balance overdue` : `${venue}: balance due`,
-        body: balance ? `${balance} left to pay${on}.` : `Balance due${on}.`,
-      },
+      push: balance
+        ? say(categoryKey, "amount", { venue, amount: balance, "on date": optional(on) })
+        : say(categoryKey, "plain", { venue, "on date": optional(on) }),
       email: {
         subject: overdue
           ? `Your ${venue} balance is overdue`
@@ -347,7 +347,7 @@ export function renderVenueBookingMessage(
       balanceMinor > 0 ? ` ${text(payload.balance)} is left to pay.` : ""
     } Your pass shows the new details.`;
     return {
-      push: { title: `${venue} booking changed`, body: `${offer}${on}.` },
+      push: say("venue_booking_changed", "all", { venue, booking: offer, "on date": optional(on) }),
       email: { subject: `Your ${venue} booking has changed`, body },
       sms: `${venue}: your booking changed${on}.${refLine}`,
     };
@@ -362,7 +362,7 @@ export function renderVenueBookingMessage(
         : "Nothing more to pay."
     }`;
     return {
-      push: { title: `Payment received by ${venue}`, body: `${offer}${on}.` },
+      push: say("venue_balance_paid", "all", { venue, booking: offer, "on date": optional(on) }),
       email: { subject: `Payment received: ${offer} at ${venue}`, body },
       sms: `${venue}: payment received.${refLine}`,
     };
@@ -378,7 +378,7 @@ export function renderVenueBookingMessage(
       hours > 0 ? ` within ${hours} hours` : " soon"
     }; if they say yes, you pay the deposit to hold your date.`;
     return {
-      push: { title: `Request sent to ${venue}`, body: `${place}${on}.` },
+      push: say("venue_request_received", "all", { venue, booking: place, "on date": optional(on) }),
       email: { subject: `Your request to ${venue} is sent`, body },
       sms: `${venue}: your request${on} is sent. Nothing to pay yet.${refLine}`,
     };
@@ -391,12 +391,10 @@ export function renderVenueBookingMessage(
         guests > 0 ? ` for ${guestsWord(guests)}` : ""
       }.${refLine} Open Requests to answer it before the reply deadline.`;
     return {
-      push: {
-        title: nextInLine
-          ? "A request is next in line"
-          : "New request to answer",
-        body: `${place}${on}.`,
-      },
+      push: say("venue_request_action_needed", nextInLine ? "next" : "new", {
+        booking: place,
+        "on date": optional(on),
+      }),
       email: {
         subject: nextInLine
           ? `${place} is free: a request is next in line`
@@ -423,10 +421,7 @@ export function renderVenueBookingMessage(
       note && !expiring ? `\n\n${venue} says: ${note}` : ""
     }`;
     return {
-      push: {
-        title: expiring ? `${venue}: your hold ends soon` : `${venue} said yes`,
-        body: `Pay ${due || "the deposit"} to hold ${place}${on}.`,
-      },
+      push: say(categoryKey, "all", { venue, amount: due || "the deposit", booking: place, "on date": optional(on) }),
       email: {
         subject: expiring
           ? `Your hold on ${place} ends soon`
@@ -444,7 +439,7 @@ export function renderVenueBookingMessage(
       reason ? ` They said: ${reason}.` : ""
     } Nothing was charged. Your booking page shows any other dates they offered.`;
     return {
-      push: { title: `${venue} can't do that date`, body: `${place}${on}.` },
+      push: say("venue_request_declined", "all", { venue, booking: place, "on date": optional(on) }),
       email: { subject: `${venue} can't do that date`, body },
       sms: `${venue}: they can't do that date. Nothing was charged.${refLine}`,
     };
@@ -457,10 +452,7 @@ export function renderVenueBookingMessage(
       ? `${venue} let go of the hold on ${place}${on}.${refLine} Nothing was charged.`
       : `${venue} didn't reply to your request for ${place}${on} in time.${refLine} Nothing was charged, and they've been told. You can ask again.`;
     return {
-      push: {
-        title: `${venue}: request closed`,
-        body: `${place}${on}. Nothing was charged.`,
-      },
+      push: say("venue_request_expired", "all", { venue, booking: place, "on date": optional(on) }),
       email: { subject: `Your request to ${venue} has closed`, body },
       sms:
         `${venue}: your request${on} has closed. Nothing was charged.${refLine}`,
@@ -471,10 +463,7 @@ export function renderVenueBookingMessage(
     amount || "Your refund"
   } for your ${offer} at ${venue}${on} is on its way back to the card or account you paid with.${refLine} Banks usually take a few working days to show it.`;
   return {
-    push: {
-      title: `Refund from ${venue}`,
-      body: `${amount || "Your refund"} is on its way back to you.`,
-    },
+    push: say("venue_refund_state", "all", { venue, amount: amount || "Your refund" }),
     email: { subject: `Your refund from ${venue}`, body },
     // SMS stays GSM-7 (no currency symbols).
     sms: `${venue}: your refund is on its way back to you.${refLine}`,

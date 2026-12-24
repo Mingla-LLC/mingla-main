@@ -210,6 +210,7 @@ Deno.test("#3720 missing trusted email is terminal and explicit", async () => {
       if (name === "can_send") {
         return Promise.resolve({ data: true, error: null });
       }
+      if (name === "push_alert_rule_v1") return Promise.resolve({ data: null, error: null });
       throw new Error(`unexpected rpc ${name}`);
     },
   } as unknown as MinimalClient;
@@ -304,6 +305,7 @@ Deno.test("#3720 roadmap dispatch pairs bell + business push with one destinatio
       if (name === "can_send") {
         return Promise.resolve({ data: true, error: null });
       }
+      if (name === "push_alert_rule_v1") return Promise.resolve({ data: null, error: null });
       throw new Error(`unexpected rpc ${name}`);
     },
   } as unknown as MinimalClient;

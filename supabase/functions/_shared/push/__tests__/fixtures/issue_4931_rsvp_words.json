@@ -1,0 +1,1325 @@
+{
+ "copy": [
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going: Rooftop Sundown",
+   "body": "You're going: Rooftop Sundown."
+  },
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going: Rooftop Sundown",
+   "body": "You're going: Rooftop Sundown."
+  },
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "Request sent: Rooftop Sundown",
+   "body": "Request sent: Rooftop Sundown."
+  },
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going: Rooftop Sundown",
+   "body": "You're going: Rooftop Sundown."
+  },
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "empty",
+   "payload": {},
+   "title": "You're going: your event",
+   "body": "You're going: your event."
+  },
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "Waitlisted: Rooftop Sundown",
+   "body": "Waitlisted: Rooftop Sundown."
+  },
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "Maybe saved: Rooftop Sundown",
+   "body": "Maybe saved: Rooftop Sundown."
+  },
+  {
+   "template": "rsvp_acknowledgement",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "RSVP updated: Rooftop Sundown",
+   "body": "RSVP updated: Rooftop Sundown."
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going to Rooftop Sundown",
+   "body": "Rooftop Sundown\n\nSat 26 Dec, 7:00 PM\n\nLantern Room, Lagos\n\nHosted by Harmattan Club"
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going to Rooftop Sundown",
+   "body": "Rooftop Sundown\n\nSat 26 Dec, 7:00 PM\n\nHosted by Harmattan Club"
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "You're going to Rooftop Sundown",
+   "body": "Rooftop Sundown\n\nSat 26 Dec, 7:00 PM\n\nHosted by Harmattan Club"
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going to Rooftop Sundown",
+   "body": "Rooftop Sundown\n\nLantern Room, Lagos\n\nHosted by Harmattan Club"
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "empty",
+   "payload": {},
+   "title": "You're going to your event",
+   "body": "your event\n\nHosted by Mingla"
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going to Rooftop Sundown",
+   "body": "Rooftop Sundown\n\nSat 26 Dec, 7:00 PM\n\nLantern Room, Lagos\n\nHosted by Harmattan Club"
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going to Rooftop Sundown",
+   "body": "Rooftop Sundown\n\nSat 26 Dec, 7:00 PM\n\nLantern Room, Lagos\n\nHosted by Harmattan Club"
+  },
+  {
+   "template": "rsvp_pass",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're going to Rooftop Sundown",
+   "body": "Rooftop Sundown\n\nSat 26 Dec, 7:00 PM\n\nLantern Room, Lagos\n\nHosted by Harmattan Club"
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "empty",
+   "payload": {},
+   "title": "Plans changed: your event",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "rsvp_event_updated",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host updated this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Details changed: Rooftop Sundown",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Details changed: Rooftop Sundown",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "Details changed: Rooftop Sundown",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Details changed: Rooftop Sundown",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "empty",
+   "payload": {},
+   "title": "Details changed: your event",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "Details changed: Rooftop Sundown",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "Details changed: Rooftop Sundown",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_updated",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "Details changed: Rooftop Sundown",
+   "body": "The host changed the details of this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "empty",
+   "payload": {},
+   "title": "Cancelled: your event",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "buyer_event_cancelled",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "The host has cancelled this event."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're in! Rooftop Sundown",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're in! Rooftop Sundown",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "You're in! Rooftop Sundown",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're in! Rooftop Sundown",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "empty",
+   "payload": {},
+   "title": "You're in! your event",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "You're in! Rooftop Sundown",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "You're in! Rooftop Sundown",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_waitlist_promoted",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're in! Rooftop Sundown",
+   "body": "A spot opened, so your RSVP is in."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're approved: Rooftop Sundown",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're approved: Rooftop Sundown",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "You're approved: Rooftop Sundown",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're approved: Rooftop Sundown",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "empty",
+   "payload": {},
+   "title": "You're approved: your event",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "You're approved: Rooftop Sundown",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "You're approved: Rooftop Sundown",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_approved",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "You're approved: Rooftop Sundown",
+   "body": "The host approved your RSVP."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "RSVP update: Rooftop Sundown",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "RSVP update: Rooftop Sundown",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "RSVP update: Rooftop Sundown",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "RSVP update: Rooftop Sundown",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "empty",
+   "payload": {},
+   "title": "RSVP update: your event",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "RSVP update: Rooftop Sundown",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "RSVP update: Rooftop Sundown",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_denied",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "RSVP update: Rooftop Sundown",
+   "body": "The host couldn't fit your RSVP this time."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Update: Rooftop Sundown",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Update: Rooftop Sundown",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "Update: Rooftop Sundown",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Update: Rooftop Sundown",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "empty",
+   "payload": {},
+   "title": "Update: your event",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "Update: Rooftop Sundown",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "Update: Rooftop Sundown",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_removed",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "Update: Rooftop Sundown",
+   "body": "The host removed you from this event."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "full",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "no_address",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "pending",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "pending"
+   },
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "no_date",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": null,
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "going",
+    "approvalStatus": "approved"
+   },
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "empty",
+   "payload": {},
+   "title": "Your pass for your event is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "waitlisted",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "waitlisted",
+    "approvalStatus": "approved"
+   },
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "maybe",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "maybe",
+    "approvalStatus": "approved"
+   },
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "template": "rsvp_guest_reminder",
+   "case": "not_going",
+   "payload": {
+    "eventName": "Rooftop Sundown",
+    "dateLine": "Sat 26 Dec, 7:00 PM",
+    "venueLine": "Lantern Room, Lagos",
+    "brandName": "Harmattan Club",
+    "status": "not_going",
+    "approvalStatus": "approved"
+   },
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Your pass is waiting in the Mingla app."
+  }
+ ],
+ "other": [
+  {
+   "from": "invite",
+   "template": "rsvp_pass",
+   "title": "Ada O. is bringing you to Rooftop Sundown",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "from": "invite",
+   "template": "rsvp_approved",
+   "title": "Ada O. is bringing you to Rooftop Sundown",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "from": "invite",
+   "template": "rsvp_waitlist_promoted",
+   "title": "Ada O. is bringing you to Rooftop Sundown",
+   "body": "Your pass is waiting in the Mingla app."
+  },
+  {
+   "from": "reminder",
+   "title": "Your pass for Rooftop Sundown is waiting",
+   "body": "Ada O. saved you a spot. Get your pass in the Mingla app."
+  },
+  {
+   "from": "friend",
+   "title": "Ada is going to Rooftop Sundown",
+   "body": "Ada is going to Rooftop Sundown. Join them?"
+  },
+  {
+   "from": "friend_empty",
+   "title": "A friend is going to an event",
+   "body": "A friend is going to an event. Join them?"
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "none",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown on Sat 26 Dec, 7:00 PM has been cancelled."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "review",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown on Sat 26 Dec, 7:00 PM has been cancelled. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "review_email",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown on Sat 26 Dec, 7:00 PM has been cancelled. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "host",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown on Sat 26 Dec, 7:00 PM has been cancelled. Ask the host about your refund."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "date",
+    "datesCount": 3,
+    "otherDatesCount": 2
+   },
+   "money": "none",
+   "title": "Cancelled: Rooftop Sundown, Sat 26 Dec",
+   "body": "Harmattan Club has cancelled the Sat 26 Dec, 7:00 PM date of Rooftop Sundown. The other dates are still on."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "date",
+    "datesCount": 3,
+    "otherDatesCount": 2
+   },
+   "money": "review",
+   "title": "Cancelled: Rooftop Sundown, Sat 26 Dec",
+   "body": "Harmattan Club has cancelled the Sat 26 Dec, 7:00 PM date of Rooftop Sundown. The other dates are still on. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "date",
+    "datesCount": 3,
+    "otherDatesCount": 2
+   },
+   "money": "review_email",
+   "title": "Cancelled: Rooftop Sundown, Sat 26 Dec",
+   "body": "Harmattan Club has cancelled the Sat 26 Dec, 7:00 PM date of Rooftop Sundown. The other dates are still on. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "event",
+    "scope": "date",
+    "datesCount": 3,
+    "otherDatesCount": 2
+   },
+   "money": "host",
+   "title": "Cancelled: Rooftop Sundown, Sat 26 Dec",
+   "body": "Harmattan Club has cancelled the Sat 26 Dec, 7:00 PM date of Rooftop Sundown. The other dates are still on. Ask the host about your refund."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "trip",
+    "scope": "event",
+    "datesCount": 2,
+    "otherDatesCount": 0
+   },
+   "money": "none",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "All 2 dates of Rooftop Sundown have been cancelled."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "trip",
+    "scope": "event",
+    "datesCount": 2,
+    "otherDatesCount": 0
+   },
+   "money": "review",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "All 2 dates of Rooftop Sundown have been cancelled. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "trip",
+    "scope": "event",
+    "datesCount": 2,
+    "otherDatesCount": 0
+   },
+   "money": "review_email",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "All 2 dates of Rooftop Sundown have been cancelled. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": "2026-12-26T18:00:00Z",
+    "timezone": "Africa/Lagos",
+    "type": "trip",
+    "scope": "event",
+    "datesCount": 2,
+    "otherDatesCount": 0
+   },
+   "money": "host",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "All 2 dates of Rooftop Sundown have been cancelled. Ask the host about your refund."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": null,
+    "timezone": "Africa/Lagos",
+    "type": "rsvp",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "none",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown has been cancelled."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": null,
+    "timezone": "Africa/Lagos",
+    "type": "rsvp",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "review",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown has been cancelled. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": null,
+    "timezone": "Africa/Lagos",
+    "type": "rsvp",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "review_email",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown has been cancelled. Your refund is being checked."
+  },
+  {
+   "from": "cancelled",
+   "facts": {
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "startAt": null,
+    "timezone": "Africa/Lagos",
+    "type": "rsvp",
+    "scope": "event",
+    "datesCount": 1,
+    "otherDatesCount": 0
+   },
+   "money": "host",
+   "title": "Cancelled: Rooftop Sundown",
+   "body": "Rooftop Sundown has been cancelled. Ask the host about your refund."
+  }
+ ]
+}

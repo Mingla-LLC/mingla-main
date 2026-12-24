@@ -165,6 +165,18 @@ Deno.test("D-4: push accepted is one inbox row, one push, sent as push, and no e
   assertEquals(h.calls.emails.length, 0);
 });
 
+Deno.test("#4931: an alert the team switched off or keeps in the bell only is skipped, with no push and no email in its place", async () => {
+  for (const noPush of ["alert_off", "list_only"] as const) {
+    const h = harness({ writeInbox: () => Promise.resolve({ ok: true, notificationId: null, noPush }) });
+    assertEquals((await processRow(row(), h.deps)).kind, "skipped");
+    assertEquals([h.calls.pushes.length, h.calls.emails.length], [0, 0]);
+    assertEquals(h.calls.marks, [[USER, 24, "skipped", null, noPush]]);
+  }
+  const quiet = harness({ writeInbox: () => Promise.resolve({ ok: true, notificationId: "n1", loud: false }) });
+  await processRow(row(), quiet.deps);
+  assertEquals(quiet.calls.pushes[0].loud, false);
+});
+
 Deno.test("D-5: no push subscription falls to email; with email not allowed it is skipped", async () => {
   const noSub = { sendPush: () => Promise.resolve({ accepted: false as const, code: "provider_no_valid_subscription" }) };
   let h = harness(noSub);

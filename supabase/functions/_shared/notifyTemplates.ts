@@ -49,11 +49,17 @@ import {
 } from "./issue4382SupportNotifications.ts";
 // #4931 wave 3 — the team's grouped Host notices and stay notices.
 import { isHostSpellCategory, renderHostSpellMessage } from "./hostSpellNotify.ts";
+import { optional, saidWords, type SaidWords, say } from "./push/words.ts";
 
 export interface RenderedMessage {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string; // WITHOUT the STOP footer — smsAdapter appends it.
+}
+
+function carriedWords(payload: Record<string, unknown>): { words?: SaidWords } {
+  const words = saidWords(payload.words);
+  return words === null ? {} : { words };
 }
 
 function str(v: unknown, fallback = ""): string {
@@ -366,7 +372,7 @@ export function renderCategoryMessage(
     case "business.community_roadmap_updated": {
       const body = "See what’s new in Now, Next and Later.";
       return {
-        push: { title: "Mingla roadmap updated", body },
+        push: say("business.community_roadmap_updated", "all", {}),
         email: { subject: "Mingla roadmap updated", body },
         sms: `Mingla: ${body}`,
       };
@@ -384,12 +390,13 @@ export function renderCategoryMessage(
           ? "The next-update promise on your brand’s support case changed."
           : "Mingla Support opened and took ownership of a case for your brand.";
         return {
-          push: {
-            title: updateKind === "opened"
-              ? "Support case opened"
-              : "Support case updated",
-            body: publicBody,
-          },
+          push: say(
+            "business.support_new_ticket",
+            updateKind === "opened" || updateKind === "owned" || updateKind === "status" || updateKind === "next_update"
+              ? updateKind
+              : "other",
+            { status: status || "updated" },
+          ),
           email: {
             subject: updateKind === "opened"
               ? "Mingla Support opened and took ownership of a case for your brand"
@@ -402,7 +409,7 @@ export function renderCategoryMessage(
       const publicBody = "A new support ticket needs attention.";
       const subject = communityMarkdownToPlainText(payload.subject);
       return {
-        push: { title: "New support request", body: publicBody },
+        push: say("business.support_new_ticket", "new", {}),
         email: {
           subject: "New Mingla support ticket",
           body: subject ? `${publicBody}\n\nSubject: ${subject}` : publicBody,
@@ -419,10 +426,9 @@ export function renderCategoryMessage(
       // staff routing and preferences). English, like every support alert.
       if (payload.handed_off === true) {
         return {
-          push: {
-            title: "Support chat handed to you",
-            body: subject || "A support chat is now yours.",
-          },
+          push: subject
+            ? say("business.support_ticket_reply", "handed", { subject })
+            : say("business.support_ticket_reply", "handed_plain", {}),
           email: {
             subject: "A Mingla support chat was handed to you",
             body: issue3988Lines("A support chat was handed to you.", [
@@ -438,7 +444,9 @@ export function renderCategoryMessage(
         ? `New message on: ${subject}`
         : "A Host replied on a support ticket.";
       return {
-        push: { title: "Support reply", body },
+        push: subject
+          ? say("business.support_ticket_reply", "reply", { subject })
+          : say("business.support_ticket_reply", "reply_plain", {}),
         email: {
           subject: "A Host replied on a Mingla support ticket",
           body: issue3988Lines("A Host replied on a support ticket.", [
@@ -535,10 +543,9 @@ export function renderCategoryMessage(
     case "admin.product_signal_new": {
       const title = communityMarkdownToPlainText(payload.title);
       return {
-        push: {
-          title: "New product signal",
-          body: title || "A new product signal needs review.",
-        },
+        push: title
+          ? say("admin.product_signal_new", "title", { signal: title })
+          : say("admin.product_signal_new", "plain", {}),
         email: {
           subject: "New Mingla product signal",
           body: issue3988Lines("A new product signal needs review.", [
@@ -616,7 +623,7 @@ export function renderCategoryMessage(
         "A Stay reservation needs your attention.",
       );
       return {
-        push: { title: "Stay reservation update", body },
+        push: say(categoryKey, "all", { message: body }),
         email: { subject: "Stay reservation update", body },
         sms: `Mingla: ${body}`,
       };
@@ -627,7 +634,9 @@ export function renderCategoryMessage(
         ? `Your Stay request was approved. Complete payment by ${deadline}.`
         : "Your Stay request was approved. Complete payment to confirm.";
       return {
-        push: { title: "Your Stay is ready for payment", body },
+        push: deadline
+          ? say("stay_payment_required", "deadline", { deadline })
+          : say("stay_payment_required", "plain", {}),
         email: { subject: "Complete your Mingla Stay reservation", body },
         sms: `Mingla: ${body}`,
       };
@@ -635,7 +644,7 @@ export function renderCategoryMessage(
     case "stay_request_declined": {
       const body = "The property declined your Stay reservation request.";
       return {
-        push: { title: "Stay request declined", body },
+        push: say("stay_request_declined", "all", {}),
         email: { subject: "Your Mingla Stay request", body },
         sms: `Mingla: ${body}`,
       };
@@ -643,7 +652,7 @@ export function renderCategoryMessage(
     case "stay_reservation_confirmed": {
       const body = "Your selected Rooms and Places are confirmed.";
       return {
-        push: { title: "Stay confirmed", body },
+        push: say("stay_reservation_confirmed", "all", {}),
         email: { subject: "Your Mingla Stay is confirmed", body },
         sms: `Mingla: ${body}`,
       };
@@ -651,7 +660,7 @@ export function renderCategoryMessage(
     case "stay_reservation_cancelled": {
       const body = "Your selected Rooms and Places were cancelled.";
       return {
-        push: { title: "Stay reservation cancelled", body },
+        push: say("stay_reservation_cancelled", "all", {}),
         email: { subject: "Your Mingla Stay cancellation", body },
         sms: `Mingla: ${body}`,
       };
@@ -662,7 +671,7 @@ export function renderCategoryMessage(
         ? `Your ${amount} Stay refund has been issued.`
         : "Your Stay refund status was updated.";
       return {
-        push: { title: "Stay refund update", body },
+        push: amount ? say("stay_refund_state", "amount", { amount }) : say("stay_refund_state", "plain", {}),
         email: { subject: "Your Mingla Stay refund", body },
         sms: `Mingla: ${body}`,
       };
@@ -673,7 +682,7 @@ export function renderCategoryMessage(
         "Your Mingla Stay reservation is coming up.",
       );
       return {
-        push: { title: "Your Stay is coming up", body },
+        push: say("stay_reservation_reminder", "all", { message: body }),
         email: { subject: "Your Mingla Stay reminder", body },
         sms: `Mingla: ${body}`,
       };
@@ -703,11 +712,12 @@ export function renderCategoryMessage(
       if (context !== null) {
         const venue = str(payload.venue_name, brand);
         return {
-          push: {
-            title: `Booking changed: ${venue}`,
-            body:
-              `Now ${context.when.date}, ${context.when.time}, ${party} people.`,
-          },
+          push: say("buyer_reservation_changed", "day", {
+            venue,
+            date: context.when.date,
+            time: context.when.time,
+            people: party,
+          }),
           email: {
             subject:
               `Changed: ${venue}, now ${context.when.date} at ${context.when.time}`,
@@ -727,10 +737,7 @@ export function renderCategoryMessage(
       }
       // COPY §3.1
       return {
-        push: {
-          title: "Reservation updated",
-          body: `${brand}: now ${date} ${time}, party of ${party}.`,
-        },
+        push: say("buyer_reservation_changed", "plain", { venue: brand, date, time, people: party }),
         email: {
           subject: `Your ${brand} reservation changed`,
           body: `Your reservation at ${brand} has been updated.\n\n` +
@@ -747,11 +754,12 @@ export function renderCategoryMessage(
       if (context !== null) {
         const venue = str(payload.venue_name, brand);
         return {
-          push: {
-            title: `Booked: ${venue}`,
-            body:
-              `${context.when.date}, ${context.when.time}, ${party} people.`,
-          },
+          push: say("buyer_reservation_confirmed", "day", {
+            venue,
+            date: context.when.date,
+            time: context.when.time,
+            people: party,
+          }),
           email: {
             subject:
               `Booked: ${venue}, ${context.when.date} at ${context.when.time}`,
@@ -774,10 +782,7 @@ export function renderCategoryMessage(
         };
       }
       return {
-        push: {
-          title: "Reservation confirmed",
-          body: `${brand}: ${date} ${time}, party of ${party}.`,
-        },
+        push: say("buyer_reservation_confirmed", "plain", { venue: brand, date, time, people: party }),
         email: {
           subject: `Your ${brand} reservation is confirmed`,
           body:
@@ -798,7 +803,7 @@ export function renderCategoryMessage(
           `The venue cancelled your reservation. Your ${amount} refund is on its way.`;
         const body = line(refund);
         return {
-          push: { title: "Reservation cancelled", body },
+          push: say("buyer_reservation_cancelled", "refund", { amount: refund }),
           email: {
             subject: `Your ${brand} reservation was cancelled`,
             body: date ? `${body}\n\nReservation: ${brand}, ${date}.` : body,
@@ -810,10 +815,7 @@ export function renderCategoryMessage(
       }
       // COPY §3.2
       return {
-        push: {
-          title: "Reservation cancelled",
-          body: `${brand}: your ${date} reservation was cancelled.`,
-        },
+        push: say("buyer_reservation_cancelled", "plain", { venue: brand, date }),
         email: {
           subject: `Your ${brand} reservation was cancelled`,
           body:
@@ -1002,12 +1004,11 @@ export function renderCategoryMessage(
       const words = str(payload.meeting_point).trim();
       const link = str(payload.message_link_display, "usemingla.com/download");
       return {
-        push: {
-          title: updated
-            ? `Meeting point updated by ${brand}`
-            : `Meeting point from ${brand}`,
-          body: `For ${eventTitle}${onDate}. Tap to see it.`,
-        },
+        push: say("buyer_meeting_point_sent", updated ? "updated" : "sent", {
+          host: brand,
+          event: eventTitle,
+          "on date": optional(onDate),
+        }),
         email: {
           subject: updated
             ? `Your meeting point for ${eventTitle} has changed`
@@ -1035,10 +1036,12 @@ export function renderCategoryMessage(
           ? "Tomorrow"
           : context.when.date;
         return {
-          push: {
-            title: `${dayWord}, ${context.when.time} · ${reminderHeadline}`,
-            body: `Tap for your ${noun}.`,
-          },
+          push: say("buyer_event_reminder", "day", {
+            day: dayWord,
+            time: context.when.time,
+            event: reminderHeadline,
+            "ticket or booking": noun,
+          }),
           email: {
             subject: `${dayWord}: ${reminderHeadline} at ${context.when.time}`,
             body: `See you ${dayWord.toLowerCase()}.\n\nYour ${noun} ${
@@ -1059,10 +1062,12 @@ export function renderCategoryMessage(
       // COPY §3.3 (24h) / §3.4 (2h). #3281 PR6 names the date override when set.
       if (leadBucket === "2h") {
         return {
-          push: {
-            title: `Starting soon: ${reminderHeadline}`,
-            body: `${brand}: starts in 2h at ${time}${reminderPlace}.`,
-          },
+          push: say("buyer_event_reminder", "soon", {
+            host: brand,
+            event: reminderHeadline,
+            time,
+            place: optional(reminderPlace),
+          }),
           email: {
             subject: `${reminderHeadline} starts in 2 hours`,
             body:
@@ -1074,10 +1079,12 @@ export function renderCategoryMessage(
         };
       }
       return {
-        push: {
-          title: `Tomorrow: ${reminderHeadline}`,
-          body: `${brand}: starts ${time}${reminderPlace}. See you there!`,
-        },
+        push: say("buyer_event_reminder", "tomorrow", {
+          host: brand,
+          event: reminderHeadline,
+          time,
+          place: optional(reminderPlace),
+        }),
         email: {
           subject: `${reminderHeadline} is tomorrow`,
           body:
@@ -1101,10 +1108,12 @@ export function renderCategoryMessage(
           ? "Tomorrow"
           : context.when.date;
         return {
-          push: {
-            title: `${dayWord}, ${context.when.time} · ${venue}`,
-            body: `${party} people. Tap for your booking.`,
-          },
+          push: say("buyer_reservation_reminder", "day", {
+            day: dayWord,
+            time: context.when.time,
+            venue,
+            people: party,
+          }),
           email: {
             subject: `${dayWord}: ${venue} at ${context.when.time}`,
             body: `See you ${dayWord.toLowerCase()}.\n\nYour booking ${
@@ -1126,10 +1135,7 @@ export function renderCategoryMessage(
       // COPY §3.5 (24h) / §3.6 (2h).
       if (leadBucket === "2h") {
         return {
-          push: {
-            title: "Reservation soon",
-            body: `${brand}: in 2h at ${time}, party of ${party}.`,
-          },
+          push: say("buyer_reservation_reminder", "soon", { venue: brand, time, people: party }),
           email: {
             subject: `Your ${brand} reservation is in 2 hours`,
             body:
@@ -1141,10 +1147,7 @@ export function renderCategoryMessage(
         };
       }
       return {
-        push: {
-          title: "Reservation tomorrow",
-          body: `${brand}: ${time}, party of ${party}.`,
-        },
+        push: say("buyer_reservation_reminder", "tomorrow", { venue: brand, time, people: party }),
         email: {
           subject: `Your ${brand} reservation is tomorrow`,
           body:
@@ -1162,11 +1165,7 @@ export function renderCategoryMessage(
       // inapp leg is the net-new add. The sms string is rendered defensively but
       // the seed has no 'sms' channel for this category so it is never used.
       return {
-        push: {
-          title: `You're in for ${eventTitle}`,
-          body:
-            `${brand}: ${date} at ${time} - your tickets are in the Mingla app.`,
-        },
+        push: say("buyer_purchase_confirmation", "all", { host: brand, event: eventTitle, date, time }),
         email: {
           subject: `Your ${brand} tickets for ${eventTitle}`,
           body: `You're confirmed for ${eventTitle}. ` +
@@ -1181,10 +1180,7 @@ export function renderCategoryMessage(
       // COPY §3.9.
       const amount = fmtAmount(payload);
       return {
-        push: {
-          title: "Refund issued",
-          body: `${brand}: ${amount} refunded, 5-10 days to appear.`,
-        },
+        push: say("buyer_refund_issued", "all", { host: brand, amount }),
         email: {
           subject: `Your ${brand} refund has been issued`,
           body: `Your refund of ${amount} from ${brand} has been issued.\n\n` +
@@ -1202,7 +1198,10 @@ export function renderCategoryMessage(
         : "";
       const message = `Your refund of ${fmtAmount(payload)} did not complete. We’re working to resolve it.${cancellation}`;
       return {
-        push: { title, body: message },
+        push: say("buyer_refund_failed", "all", {
+          amount: fmtAmount(payload),
+          "your cancellation": optional(cancellation),
+        }),
         email: { subject: title, body: message },
         sms: message,
       };
@@ -1211,11 +1210,7 @@ export function renderCategoryMessage(
     case "buyer_order_cancelled":
       // COPY §3.10.
       return {
-        push: {
-          title: "Order cancelled",
-          body:
-            `${brand}: your ${eventTitle} order was cancelled; payment refunded.`,
-        },
+        push: say("buyer_order_cancelled", "all", { host: brand, event: eventTitle }),
         email: {
           subject: `Your ${brand} order was cancelled`,
           body: `Your order for ${eventTitle} at ${brand} was cancelled.\n\n` +
@@ -1233,10 +1228,7 @@ export function renderCategoryMessage(
       // channel on the seeded category, so the sms string is defensive only.
       const amount = fmtAmount(payload);
       return {
-        push: {
-          title: "Gift received 💛",
-          body: `Your ${amount} gift to ${eventTitle} is in — thank you!`,
-        },
+        push: say("buyer_contribution_receipt", "all", { amount, event: eventTitle }),
         email: {
           subject: `Thanks for chipping in to ${eventTitle} 💛`,
           body: `Thank you for chipping in ${amount} to ${eventTitle}.\n\n` +
@@ -1255,10 +1247,7 @@ export function renderCategoryMessage(
       const amount = fmtAmount(payload);
       const guest = str(payload.guest_name, "Someone");
       return {
-        push: {
-          title: "You got a gift 🎁",
-          body: `${guest} chipped in ${amount} to ${eventTitle}.`,
-        },
+        push: say("business.rsvp_contribution_received", "all", { guest, amount, event: eventTitle }),
         email: {
           subject: `${guest} chipped in ${amount} to ${eventTitle}`,
           body:
@@ -1275,6 +1264,8 @@ export function renderCategoryMessage(
         push: {
           title: str(payload.title, "Mingla update"),
           body: str(payload.body, ""),
+          // What the database said it with (host moments), so an edit reaches it too.
+          ...carriedWords(payload),
         },
         email: {
           subject: str(payload.title, "Mingla update"),

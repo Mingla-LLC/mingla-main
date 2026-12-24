@@ -16,6 +16,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -97,8 +98,7 @@ serve(async (req: Request) => {
       namesStr = names[0] || "Someone";
     }
 
-    const title = "It's a match! 🎉";
-    const body = `There's been a match: ${namesStr} liked ${cardTitle || "a spot"}`;
+    const said = say("board_card_matched", "all", { names: namesStr, place: cardTitle || "a spot" });
 
     const { data: sessionData } = await adminClient
       .from("collaboration_sessions")
@@ -125,8 +125,7 @@ serve(async (req: Request) => {
               body: {
                 userId: p.user_id,
                 type: "board_card_matched",
-                title,
-                body,
+                ...said,
                 data: {
                   deepLink: `mingla://session/${sessionId}`,
                   sessionId,
@@ -214,7 +213,7 @@ serve(async (req: Request) => {
       success: true,
       participants: participants.length,
       delivered: deliveredCount,
-      message: body,
+      message: said.body,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

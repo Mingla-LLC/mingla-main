@@ -16,6 +16,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { type Said, say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -122,13 +123,10 @@ serve(async (req: Request) => {
       actorRes.data?.display_name || actorRes.data?.username || "Someone";
 
     // Build notification title + body per event variant
-    let title: string;
-    let bodyText: string;
+    let said: Said;
     if (event === "card_locked") {
-      title = sessionName;
-      bodyText = `${actorName} locked in ${cardTitle}`;
+      said = say("session_card_locked", "all", { plan: sessionName, name: actorName, place: cardTitle });
     } else {
-      title = sessionName;
       // Format the scheduled date in a human-readable way (UTC; client may reformat in user TZ)
       const dt = new Date(scheduledAtIso!);
       const formatted = dt.toLocaleString("en-US", {
@@ -139,7 +137,7 @@ serve(async (req: Request) => {
         minute: "2-digit",
         timeZone: "UTC",
       });
-      bodyText = `Scheduled for ${formatted}`;
+      said = say("session_plan_scheduled", "all", { plan: sessionName, time: formatted });
     }
 
     // Fetch accepted participants except the actor
@@ -174,8 +172,7 @@ serve(async (req: Request) => {
               body: {
                 userId: p.user_id,
                 type: notificationType,
-                title,
-                body: bodyText,
+                ...said,
                 data: {
                   deepLink: `mingla://session/${sessionId}`,
                   sessionId,
@@ -225,7 +222,7 @@ serve(async (req: Request) => {
       participants: participants.length,
       delivered: deliveredCount,
       event,
-      message: bodyText,
+      message: said.body,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

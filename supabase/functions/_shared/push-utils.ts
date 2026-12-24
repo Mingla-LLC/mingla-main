@@ -107,6 +107,8 @@ export interface PushPayload {
   beforeProviderIo?: () => Promise<void>;
   // #4931: arrives without sound (a chat at night). Only our own sender can do this.
   silent?: boolean;
+  // #4931: the team chose Sound or Quiet for this alert. Left out, its kind decides.
+  loud?: boolean;
   // #4931: our own sender only. A chat that already made a sound in the last 5 minutes updates
   // quietly, unless this message is meant for this person (a tag or a reply to them).
   alwaysSound?: boolean;
@@ -248,6 +250,7 @@ export function ownSenderMessage(
   // recipientId lets the app ignore an old notification left on a phone someone else now uses.
   const data = { ...linked.data, notificationId: payload.rowId, recipientId: payload.targetUserId };
   const row = pushKind(kind);
+  const loud = payload.loud ?? row.loud === "pop";
   const picture = row.picture?.(data) ?? null;
   const key = (offering ? undefined : (payload as PushPayload).dedupeKey) ??
     payload.oneSignalIdempotencyKey ??
@@ -258,11 +261,10 @@ export function ownSenderMessage(
     data,
     kind,
     purpose: row.purpose,
-    urgent: row.loud === "pop",
+    urgent: loud,
     channel: row.channel,
     dedupe_key: offering ? `offering:${key}` : key,
-    silent: (!offering && (payload as PushPayload).silent === true) ||
-      row.loud === "quiet",
+    silent: (!offering && (payload as PushPayload).silent === true) || !loud,
     picture,
     wide_picture: picture?.of === "event",
     group: payload.threadId ?? row.group?.(data) ?? null,

@@ -66,7 +66,7 @@ export interface NudgeDeps {
   /** Whether the person may be pushed right now (the app's push switch and the Marketing chip). */
   pushStillAllowed(userId: string): Promise<boolean>;
   /** The in-app inbox row (notify-dispatch, push skipped). ok = the call was answered. */
-  writeInbox(input: InboxInput): Promise<{ ok: boolean; notificationId: string | null }>;
+  writeInbox(input: InboxInput): Promise<InboxAnswer>;
   sendPush(input: PushInput): Promise<PushResult>;
   markPushSent(notificationId: string): Promise<void>;
   signUnsubscribe(email: string, campaignId: string, exp: number): Promise<string>;
@@ -74,6 +74,15 @@ export interface NudgeDeps {
   sha256Hex(input: string): Promise<string>;
   now(): Date;
   log(message: string): void;
+}
+
+export interface InboxAnswer {
+  ok: boolean;
+  notificationId: string | null;
+  /** The team switched this alert off, or keeps it in the bell only: there is no push. */
+  noPush?: "alert_off" | "list_only";
+  /** The team's Sound or Quiet. */
+  loud?: boolean;
 }
 
 export interface InboxInput {
@@ -93,6 +102,7 @@ export interface PushInput {
   title: string;
   body: string;
   data: Record<string, unknown>;
+  loud?: boolean;
   idempotencyKey: string;
 }
 
@@ -289,6 +299,11 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
     data,
     idempotencyKey: key,
   });
+  // #4931: the team chose no push here. That is not a reason to write an email instead.
+  if (inbox.ok && inbox.noPush) {
+    await deps.mark(row.userId, row.step, "skipped", null, inbox.noPush);
+    return { kind: "skipped" };
+  }
   // #4931: a push needs its saved row.
   if (!inbox.ok || !inbox.notificationId) {
     await deps.mark(row.userId, row.step, "retry", null, "inbox_failed");
@@ -301,6 +316,7 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
   const push = await deps.sendPush({
     userId: row.userId,
     rowId: inbox.notificationId,
+    ...(inbox.loud === undefined ? {} : { loud: inbox.loud }),
     title: row.pushTitle,
     body: row.pushBody,
     // What notify-dispatch adds to a push: the app routes on type and deepLink and marks

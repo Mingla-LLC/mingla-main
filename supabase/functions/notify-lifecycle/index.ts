@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { say } from "../_shared/push/words.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -122,8 +123,7 @@ export async function handler(
           return callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
             userId: s.user_id,
             type: "trial_ending",
-            title: "Your trial ends tomorrow",
-            body: "Upgrade to keep pairing and collaboration features.",
+            ...say("trial_ending", "all", {}),
             data: { deepLink: "mingla://subscription" },
             idempotencyKey: `trial_ending:${s.user_id}:${trialEndDate}`,
             pushOverrides: {
@@ -196,15 +196,18 @@ export async function handler(
           }
 
           const hasActivity = savesCount > 0 || visitsCount > 0 || connectionsCount > 0;
-          const digestBody = hasActivity
-            ? `${savesCount} save${savesCount !== 1 ? "s" : ""}, ${visitsCount} visit${visitsCount !== 1 ? "s" : ""}, ${connectionsCount} new connection${connectionsCount !== 1 ? "s" : ""} — nice week!`
-            : "New experiences are waiting for you. Start your week fresh.";
+          const digest = hasActivity
+            ? say("weekly_digest", "active", {
+              saves: `${savesCount} save${savesCount !== 1 ? "s" : ""}`,
+              visits: `${visitsCount} visit${visitsCount !== 1 ? "s" : ""}`,
+              connections: `${connectionsCount} new connection${connectionsCount !== 1 ? "s" : ""}`,
+            })
+            : say("weekly_digest", "quiet", {});
 
           return callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
             userId: u.id,
             type: "weekly_digest",
-            title: "Your week on Mingla",
-            body: digestBody,
+            ...digest,
             data: { deepLink: "mingla://home" },
             idempotencyKey: `weekly_digest:${u.id}:${weekNumber}`,
             pushOverrides: {

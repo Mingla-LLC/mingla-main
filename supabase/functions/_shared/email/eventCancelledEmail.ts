@@ -85,9 +85,12 @@ function names(facts: EventCancelledFacts): { event: string; brand: string } {
 
 /** One date says which one: the event itself is still on. */
 export function eventCancelledTitle(facts: EventCancelledFacts, now: Date = new Date()): string {
+  return `Cancelled: ${eventCancelledName(facts, now)}`;
+}
+export function eventCancelledName(facts: EventCancelledFacts, now: Date = new Date()): string {
   const name = cleanLine(facts.eventName, 120) || `your ${NOUN[facts.type]}`;
   const when = facts.scope === "date" ? cancelledWhen(facts, now) : null;
-  return when ? `Cancelled: ${name}, ${when.date}` : `Cancelled: ${name}`;
+  return when ? `${name}, ${when.date}` : name;
 }
 
 /** The sentence that says what was cancelled. */
@@ -134,18 +137,13 @@ export function eventCancelledMoneyLine(
   }
 }
 
-/** Push and in-app: the same facts, without "reply to this email". */
-export function eventCancelledShortLine(
-  facts: EventCancelledFacts,
-  money: EventCancelledMoney,
-  now: Date = new Date(),
-): string {
-  const tail = money === "review_email" || money === "review"
-    ? " Your refund is being checked."
+/** Push and in-app: what happens to the money, without "reply to this email". */
+export function eventCancelledShortMoney(money: EventCancelledMoney): string {
+  return money === "review_email" || money === "review"
+    ? "Your refund is being checked."
     : money === "host"
-    ? " Ask the host about your refund."
+    ? "Ask the host about your refund."
     : "";
-  return `${eventCancelledSentence(facts, now)}${tail}`;
 }
 
 export function renderEventCancelledEmail(

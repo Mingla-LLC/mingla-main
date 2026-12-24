@@ -88,9 +88,24 @@ export function buildDeps(w: WiringInput): NudgeDeps {
           signal: AbortSignal.timeout(callTimeoutMs),
         });
         if (!res.ok) return { ok: false, notificationId: null };
-        const body = await res.json().catch(() => null) as { success?: boolean; notificationId?: unknown } | null;
+        const body = await res.json().catch(() => null) as {
+          success?: boolean;
+          notificationId?: unknown;
+          reason?: unknown;
+          listOnly?: unknown;
+          loud?: unknown;
+        } | null;
         if (body?.success !== true) return { ok: false, notificationId: null };
-        return { ok: true, notificationId: typeof body.notificationId === "string" ? body.notificationId : null };
+        return {
+          ok: true,
+          notificationId: typeof body.notificationId === "string" ? body.notificationId : null,
+          ...(body.reason === "alert_off"
+            ? { noPush: "alert_off" as const }
+            : body.listOnly === true
+            ? { noPush: "list_only" as const }
+            : {}),
+          ...(typeof body.loud === "boolean" ? { loud: body.loud } : {}),
+        };
       } catch {
         return { ok: false, notificationId: null };
       }
@@ -105,6 +120,7 @@ export function buildDeps(w: WiringInput): NudgeDeps {
           title: input.title,
           body: input.body,
           data: input.data,
+          ...(input.loud === undefined ? {} : { loud: input.loud }),
           app: "consumer",
           iosBadgeType: "Increase",
           iosBadgeCount: 1,

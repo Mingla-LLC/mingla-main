@@ -1,6 +1,7 @@
 // Issue #3872 — pure copy and delivery adapter for discount maintenance.
 
 import { notifyBrandRoles } from "./businessNotifyTriggers.ts";
+import { type Said, say } from "./push/words.ts";
 
 export const DISCOUNT_NOTIFICATION_ROLES = [
   "brand_owner",
@@ -21,15 +22,12 @@ export interface DiscountNotice {
   reason?: string | null;
 }
 
-export function discountNoticeCopy(notice: DiscountNotice): {
-  title: string;
-  body: string;
-} {
+export function discountNoticeCopy(notice: DiscountNotice): Said {
   if (notice.type === "business.discount_limit_80") {
-    return {
-      title: "Discount almost used up",
-      body: `${notice.name} has ${Math.max(0, Number(notice.left) || 0)} left.`,
-    };
+    return say(notice.type, "all", {
+      discount: notice.name,
+      left: String(Math.max(0, Number(notice.left) || 0)),
+    });
   }
   if (notice.type === "business.discount_ended") {
     const reason = notice.reason === "count"
@@ -37,31 +35,23 @@ export function discountNoticeCopy(notice: DiscountNotice): {
       : notice.reason === "uses"
       ? "all uses are taken"
       : "its end date passed";
-    return {
-      title: "Discount ended",
-      body: `${notice.name} has ended (${reason}).`,
-    };
+    return say(notice.type, "all", { discount: notice.name, reason });
   }
-  const reason = notice.reason === "currency_mismatch"
+  const problem = notice.reason === "currency_mismatch"
     ? "no longer matches your currency"
     : "lost an item it applied to";
-  return {
-    title: "A discount needs attention",
-    body: `${notice.name} ${reason}. Open Discounts to fix it.`,
-  };
+  return say("business.discount_needs_attention", "all", { discount: notice.name, problem });
 }
 
 export async function sendDiscountNotice(
   client: unknown,
   notice: DiscountNotice,
 ): Promise<void> {
-  const copy = discountNoticeCopy(notice);
   await notifyBrandRoles(client as Parameters<typeof notifyBrandRoles>[0], {
     brandId: notice.brandId,
     roles: DISCOUNT_NOTIFICATION_ROLES,
     type: notice.type,
-    title: copy.title,
-    body: copy.body,
+    ...discountNoticeCopy(notice),
     data: { discountId: notice.discountId },
     relatedId: notice.discountId,
     relatedType: "discount",
