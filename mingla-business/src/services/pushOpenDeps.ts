@@ -47,6 +47,7 @@ export async function pushRecipient(notificationId: string): Promise<PushRecipie
   const read = async (): Promise<PushRecipient> => {
     const me = await userId();
     if (me === null) return "unknown";
+    // orch-strict-grep-allow notifications-cross-app-read — one row by its id, only to learn whose it is
     const { data, error } = await supabase
       .from("notifications")
       .select("user_id")

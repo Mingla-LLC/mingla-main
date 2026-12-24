@@ -187,6 +187,18 @@ SELECT pg_temp.ok(public.push_picture_v1(jsonb_build_object('of','person','id',:
 UPDATE public.profiles SET avatar_url = 'http://x.test/a.jpg' WHERE id = :'a';
 SELECT pg_temp.ok(public.push_picture_v1(jsonb_build_object('of','person','id',:'a')) IS NULL AND public.push_picture_v1('{"of":"event","id":"junk"}') IS NULL AND public.push_picture_v1(NULL) IS NULL
   AND public.push_picture_v1(jsonb_build_object('of','event','id',gen_random_uuid())) IS NULL AND public.push_picture_v1(jsonb_build_object('of','brand','id',gen_random_uuid())) IS NULL, 'P-10 no safe picture means no picture, never an error');
+-- An invitation carries the event's web names, so an unlisted event opens; nothing else gets them.
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.brands (id, account_id, name, slug, default_currency, pricing_currency, payment_provider)
+  VALUES ('49310000-0000-4000-8000-0000000000b1', gen_random_uuid(), 'Push brand', 'push-brand-4931', 'USD', 'USD', 'stripe');
+INSERT INTO public.events (id, brand_id, title, slug, event_type, status, visibility, timezone, currency, created_by)
+  VALUES ('49310000-0000-4000-8000-0000000000e1', '49310000-0000-4000-8000-0000000000b1', 'Night', 'push-night-4931', 'event', 'live', 'unlisted', 'UTC', 'USD', :'b');
+SET LOCAL session_replication_role = origin;
+SELECT pg_temp.q(:'b', 'inv', '{"kind":"offering_invitation","data":{"eventId":"49310000-0000-4000-8000-0000000000e1"}}'),
+       pg_temp.q(:'b', 'inv2', '{"kind":"offering_invitation","data":{"eventId":"junk"}}'),
+       pg_temp.q(:'b', 'inv3', '{"kind":"other_kind","data":{"eventId":"49310000-0000-4000-8000-0000000000e1"}}');
+SELECT pg_temp.ok((SELECT jsonb_object_agg(dedupe_key, content->'data') FROM public.push_messages WHERE dedupe_key LIKE 'inv%')
+  = '{"inv":{"eventId":"49310000-0000-4000-8000-0000000000e1","brand_slug":"push-brand-4931","event_slug":"push-night-4931"},"inv2":{"eventId":"junk"},"inv3":{"eventId":"49310000-0000-4000-8000-0000000000e1"}}', 'P-10 an invitation opens an unlisted event');
 SELECT pg_temp.ok(public.push_keys_v1() = '{"apns_key_id":"TESTKEY001","apns_key":"apple-key","fcm_account":"google-key"}', 'P-10 keys come from Vault');
 
 -- P-11 the sweep and the alerts

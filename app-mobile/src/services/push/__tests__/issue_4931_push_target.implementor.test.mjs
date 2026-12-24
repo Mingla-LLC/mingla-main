@@ -74,6 +74,9 @@ test('an event invite opens unlisted events by their slugs, else by id', () => {
     { kind: 'route', path: '/e/acme/night' });
   assert.deepEqual(go({ type: 'brand_offering_invite', deepLink: 'https://usemingla.com/e/acme/night' }),
     { kind: 'route', path: '/e/acme/night' });
+  assert.deepEqual(go({ type: 'offering_invitation', deepLink: `mingla://event/${E}`, eventId: E, brand_slug: 'acme', event_slug: 'night' }),
+    { kind: 'route', path: '/e/acme/night' });
+  assert.deepEqual(go({ type: 'offering_invitation', deepLink: `mingla://event/${E}`, eventId: E }), { kind: 'route', path: `/event/${E}` });
   assert.deepEqual(go({ type: 'event_invite', eventId: E }), { kind: 'route', path: `/event/${E}` });
 });
 

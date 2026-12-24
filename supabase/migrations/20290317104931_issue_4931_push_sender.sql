@@ -332,6 +332,7 @@ DECLARE
   v_nid text := p_message#>>'{data,notificationId}';
   v_fresh boolean;
   v_picture text;
+  v_slugs jsonb;
   v_n integer;
 BEGIN
   IF public.push_route_v1(p_app, p_user_id) <> 'mingla' THEN
@@ -349,6 +350,15 @@ BEGIN
     -- A push without its picture is still worth sending.
     RAISE WARNING 'push: picture lookup failed (%): %', SQLSTATE, SQLERRM;
   END;
+  -- An unlisted event opens only by its web names, and an invitation may be to one. They are added
+  -- here because the invitation's own data must match its claim word for word.
+  IF p_message->>'kind' = 'offering_invitation'
+     AND p_message#>>'{data,eventId}' ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$' THEN
+    SELECT jsonb_build_object('brand_slug', b.slug, 'event_slug', e.slug) INTO v_slugs
+    FROM public.events e JOIN public.brands b ON b.id = e.brand_id
+    WHERE e.id = (p_message#>>'{data,eventId}')::uuid AND b.slug IS NOT NULL AND e.slug IS NOT NULL;
+    IF v_slugs IS NOT NULL THEN p_message := jsonb_set(p_message, '{data}', (p_message->'data') || v_slugs); END IF;
+  END IF;
 
   INSERT INTO public.push_messages
     (app, user_id, notification_id, kind, purpose, dedupe_key, content, urgent, expires_at)

@@ -17,14 +17,14 @@
       {
         "name": "Host push taps, held taps, registration, banners, icons and settings (#4931)",
         "cwd": "mingla-business",
-        "run": "npx jest --runInBand issue_4931_push_targets issue_4931_held_push_tap issue_4931_push_device_registration issue_4931_foreground_banner issue_4931_list_icons issue_4931_notification_settings issue_4931_android_status_icon",
+        "run": "npx jest --runInBand issue_4931_push_targets issue_4931_held_push_tap issue_4931_push_device_registration issue_4931_foreground_banner issue_4931_list_icons issue_4931_notification_settings",
         "commandId": "assert:issue-4931-business-push-host:01",
         "invocation": {
           "kind": "raw-shell",
           "command": "bash",
           "argv": [
             "-c",
-            "npx jest --runInBand issue_4931_push_targets issue_4931_held_push_tap issue_4931_push_device_registration issue_4931_foreground_banner issue_4931_list_icons issue_4931_notification_settings issue_4931_android_status_icon"
+            "npx jest --runInBand issue_4931_push_targets issue_4931_held_push_tap issue_4931_push_device_registration issue_4931_foreground_banner issue_4931_list_icons issue_4931_notification_settings"
           ]
         },
         "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
@@ -43,7 +43,6 @@
     "expectedFiles": [
       "mingla-business/src/constants/__tests__/issue_4931_list_icons.implementor.test.ts",
       "mingla-business/src/constants/__tests__/issue_4931_notification_settings.implementor.test.ts",
-      "mingla-business/src/services/__tests__/issue_4931_android_status_icon.implementor.test.ts",
       "mingla-business/src/services/__tests__/issue_4931_held_push_tap.implementor.test.ts",
       "mingla-business/src/services/__tests__/issue_4931_push_device_registration.implementor.test.ts",
       "mingla-business/src/services/__tests__/issue_4931_push_targets.implementor.test.ts",

@@ -128,11 +128,12 @@ export function resolvePushDestination(data: PushData, parsers: LinkParsers): De
     }
   }
 
-  // Invited to an event. The slugs open unlisted events too; a web link does
-  // the same in-app.
+  // Invited to an event. The slugs open unlisted events too, so they beat a
+  // link by id; a web link does the same in-app.
   const brandSlug = dataString(data, 'brand_slug') ?? (path[0] === 'e' ? path[1] : undefined);
   const eventSlug = dataString(data, 'event_slug') ?? (path[0] === 'e' ? path[2] : undefined);
-  if (parsed === null && brandSlug && eventSlug && SLUG.test(brandSlug) && SLUG.test(eventSlug)) {
+  const byId = parsed?.kind === 'route' && parsed.path.startsWith('/event/');
+  if ((parsed === null || byId) && brandSlug && eventSlug && SLUG.test(brandSlug) && SLUG.test(eventSlug)) {
     return { kind: 'route', path: `/e/${brandSlug}/${eventSlug}` };
   }
 
