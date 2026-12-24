@@ -1,5 +1,5 @@
 -- #5022 D8: the discount report counts what the host kept, one currency at a time.
--- MINGLA-INVARIANT: I-5022-DISCOUNT-REPORT-AFTER-REFUNDS | issue #5022 | see 20290401050000_issue_5022_discount_report.sql
+-- MINGLA-INVARIANT: I-5022-DISCOUNT-REPORT-AFTER-REFUNDS | issue #5022 | The discount report counts money after refunds, one currency at a time.
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

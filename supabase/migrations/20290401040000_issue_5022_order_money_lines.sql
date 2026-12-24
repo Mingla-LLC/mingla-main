@@ -13,7 +13,7 @@
 --
 -- The JSON contract the apps read is packages/offering-rendering/orderMoneyLines.ts.
 --
--- MINGLA-INVARIANT: I-5022-ORDER-MONEY-ADDS-UP | issue #5022 | enforced by
+-- Invariant I-5022-ORDER-MONEY-ADDS-UP | issue #5022 | enforced by
 --   supabase/migrations/__tests__/issue_5022_order_money_lines.implementor.pg17.test.sql
 --
 -- The builder answers for anyone's order, so only the server may call it. The
@@ -21,6 +21,8 @@
 --   biz_order_money_lines      a host's team (same people who may read the order)
 --   my_order_money_lines       the signed-in buyer
 --   order_money_lines_by_token the server, for a signed-out buyer's order link
+
+BEGIN;
 
 -- What a reduction list says: the names on the order when they add up to what
 -- the order took off, one plain line when they do not.
@@ -506,3 +508,5 @@ END;
 $grants$;
 GRANT EXECUTE ON FUNCTION public.biz_order_money_lines(text, uuid[], boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.my_order_money_lines(text, uuid[], boolean) TO authenticated;
+
+COMMIT;

@@ -20,8 +20,6 @@
  *
  * orderMoneyLines.examples.json has one payload of each kind, as the database
  * test makes them.
- *
- * MINGLA-INVARIANT: I-5022-ORDER-MONEY-ADDS-UP | issue #5022
  */
 
 /** Tickets, trips, experiences and door sales are all `ticket`. */
@@ -114,18 +112,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function readOrderMoneyLines(value: unknown): OrderMoneyLines | null {
   if (!isRecord(value) || value.version !== 1) return null;
-  if (typeof value.kind !== "string" || !KINDS.includes(value.kind)) return null;
-  if (typeof value.id !== "string" || typeof value.currency !== "string") return null;
+  if (typeof value.kind !== "string" || !KINDS.includes(value.kind)) {
+    return null;
+  }
+  if (typeof value.id !== "string" || typeof value.currency !== "string") {
+    return null;
+  }
   if (!AMOUNTS.every((key) => Number.isSafeInteger(value[key]))) return null;
   if (!Array.isArray(value.reductions)) return null;
   if (value.items !== undefined && !Array.isArray(value.items)) return null;
   const money = value as unknown as OrderMoneyLines;
   if (money.listMinor - money.reductionMinor !== money.itemsMinor) return null;
   if (
-    money.itemsMinor + money.serviceMinor + money.feesAndTaxMinor + money.tipMinor !==
+    money.itemsMinor + money.serviceMinor + money.feesAndTaxMinor +
+        money.tipMinor !==
       money.totalMinor
   ) return null;
-  const named = money.reductions.reduce((sum, line) => sum + line.amountMinor, 0);
+  const named = money.reductions.reduce(
+    (sum, line) => sum + line.amountMinor,
+    0,
+  );
   if (named !== money.reductionMinor) return null;
   if (money.items !== undefined) {
     const items = money.items.reduce((sum, line) => sum + line.amountMinor, 0);

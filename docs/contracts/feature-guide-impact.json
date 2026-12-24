@@ -340,7 +340,9 @@
         "mingla-business/api/event-calendar.js",
         "mingla-business/src/components/event/AddToCalendarChooser.tsx",
         "mingla-business/src/components/event/useAddToCalendar.tsx",
-        "mingla-business/src/constants/publicUrls.ts"
+        "mingla-business/src/constants/publicUrls.ts",
+        "packages/offering-rendering/orderMoneyLines.ts",
+        "packages/offering-rendering/orderMoneyLines.examples.json"
       ]
     },
     {
@@ -948,7 +950,9 @@
         "supabase/migrations/20280707424430_issue_4430_gig_money_and_notices.sql",
         "mingla-business/src/components/referrals/PromoterHomeView.tsx",
         "mingla-business/src/components/referrals/ReferralHomeView.tsx",
-        "mingla-business/src/components/referrals/ReferralOfferSheet.tsx"
+        "mingla-business/src/components/referrals/ReferralOfferSheet.tsx",
+        "supabase/migrations/20290401060000_issue_5022_referral_voucher_refused.sql",
+        "packages/offering-rendering/referralOfferRefusalCopy.ts"
       ]
     },
     {
@@ -1818,7 +1822,8 @@
         "mingla-business/app/event/[id]/scanner/index.web.tsx",
         "supabase/functions/scan-ticket/index.ts",
         "mingla-business/src/utils/bookedStart.ts",
-        "supabase/functions/_shared/doorBookedStart.ts"
+        "supabase/functions/_shared/doorBookedStart.ts",
+        "supabase/migrations/20290401000000_issue_5022_check_in_server_writes.sql"
       ]
     },
     {
@@ -3744,7 +3749,8 @@
         "mingla-business/src/realtime/ordersFeed.ts",
         "supabase/migrations/20290227024928_issue_4928_lifetime_revenue_live.sql",
         "supabase/migrations/20290227034928_issue_4928_payout_waiting_sales.sql",
-        "supabase/migrations/20290303004928_issue_4928_paystack_settlement_window.sql"
+        "supabase/migrations/20290303004928_issue_4928_paystack_settlement_window.sql",
+        "supabase/migrations/20290401070000_issue_5022_order_disputes.sql"
       ]
     },
     {
@@ -3953,7 +3959,9 @@
         "app-mobile/src/i18n/locales/uk/discounts.json",
         "app-mobile/src/i18n/locales/vi/discounts.json",
         "app-mobile/src/i18n/locales/yo/discounts.json",
-        "app-mobile/src/i18n/locales/zh/discounts.json"
+        "app-mobile/src/i18n/locales/zh/discounts.json",
+        "supabase/migrations/20290401020000_issue_5022_venue_discount_returns.sql",
+        "supabase/migrations/20290401050000_issue_5022_discount_report.sql"
       ]
     },
     {
@@ -7186,7 +7194,11 @@
         "supabase/migrations/20281203584490_issue_4490_ops_stations.sql",
         "supabase/migrations/20281203604490_issue_4490_ops_o3_floor_alerts.sql",
         "supabase/migrations/20281203704490_issue_4490_ops_close.sql",
-        "supabase/migrations/20281203724490_issue_4490_ops_stock.sql"
+        "supabase/migrations/20281203724490_issue_4490_ops_stock.sql",
+        "supabase/migrations/20290401010000_issue_5022_line_paid_refunds.sql",
+        "supabase/migrations/20290401030000_issue_5022_order_take_stock.sql",
+        "supabase/migrations/20290401040000_issue_5022_order_money_lines.sql",
+        "supabase/functions/_shared/orderMoneyLines.ts"
       ]
     },
     {

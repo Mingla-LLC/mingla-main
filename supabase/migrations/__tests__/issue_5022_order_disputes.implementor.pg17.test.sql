@@ -1,5 +1,5 @@
 -- #5022 D7: disputed money for each order, by the rule payouts use.
--- MINGLA-INVARIANT: I-5022-ORDER-DISPUTES-MATCH-PAYOUTS | issue #5022 | see 20290401070000_issue_5022_order_disputes.sql
+-- MINGLA-INVARIANT: I-5022-ORDER-DISPUTES-MATCH-PAYOUTS | issue #5022 | Disputed money for an order follows the rule payouts use, for finance managers and above.
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

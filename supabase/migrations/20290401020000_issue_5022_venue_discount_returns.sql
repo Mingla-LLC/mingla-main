@@ -19,7 +19,7 @@
 -- No data change here: an older order is brought up to date the next time it
 -- changes.
 --
--- MINGLA-INVARIANT: I-5022-VENUE-USE-RETURNS | issue #5022 | a venue order's discount uses come back exactly once: all of them on a full refund or a cancellation, an item's units when that item is refunded or voided, none on a part refund by amount or a bank reversal.
+-- Invariant I-5022-VENUE-USE-RETURNS | issue #5022 | a venue order's discount uses come back exactly once: all of them on a full refund or a cancellation, an item's units when that item is refunded or voided, none on a part refund by amount or a bank reversal.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

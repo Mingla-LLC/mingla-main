@@ -14,7 +14,8 @@ export const REFERRAL_OFFER_REFUSALS: Readonly<
   Record<string, ReferralOfferRefusalCopy>
 > = Object.freeze({
   voucher_reward_unavailable: {
-    host: "Voucher rewards aren't available yet. Choose cash or a perk instead.",
+    host:
+      "Voucher rewards aren't available yet. Choose cash or a perk instead.",
     ari:
       "Voucher rewards aren't available yet. Tell me a cash share or a perk instead, and ask me again. Nothing was saved.",
   },
@@ -22,5 +23,7 @@ export const REFERRAL_OFFER_REFUSALS: Readonly<
 
 export const REFERRAL_OFFER_ARI_REFUSALS: Readonly<Record<string, string>> =
   Object.freeze(Object.fromEntries(
-    Object.entries(REFERRAL_OFFER_REFUSALS).map(([code, copy]) => [code, copy.ari]),
+    Object.entries(REFERRAL_OFFER_REFUSALS).map((
+      [code, copy],
+    ) => [code, copy.ari]),
   ));

@@ -1,5 +1,5 @@
 -- #5022 D3: a free guest order and a staff pad order take their stock once.
--- MINGLA-INVARIANT: I-5022-FREE-ORDER-TAKES-STOCK | issue #5022 | see 20290401030000_issue_5022_order_take_stock.sql
+-- MINGLA-INVARIANT: I-5022-FREE-ORDER-TAKES-STOCK | issue #5022 | A free or staff order takes its stock once, or is refused.
 -- Real PostgreSQL 17, real functions, one transaction, rolled back.
 \set ON_ERROR_STOP on
 BEGIN;

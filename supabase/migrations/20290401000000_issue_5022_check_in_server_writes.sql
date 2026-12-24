@@ -7,7 +7,7 @@
 -- the SELECT grants stay as they are. rsvp_scan_events already had no client
 -- grants or policies; the revoke below only states the same rule for both.
 --
--- MINGLA-INVARIANT: I-5022-CHECK-IN-SERVER-WRITES | issue #5022 | scan_events and rsvp_scan_events are written only by server functions; anon and authenticated hold no INSERT, UPDATE, DELETE or TRUNCATE on them and no write policy exists.
+-- Invariant I-5022-CHECK-IN-SERVER-WRITES | issue #5022 | scan_events and rsvp_scan_events are written only by server functions; anon and authenticated hold no INSERT, UPDATE, DELETE or TRUNCATE on them and no write policy exists.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

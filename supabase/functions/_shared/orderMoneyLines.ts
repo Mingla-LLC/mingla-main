@@ -33,7 +33,12 @@ export async function orderMoneyLinesByToken(
     const moneyLines = readOrderMoneyLines(data);
     return moneyLines === null ? {} : { moneyLines };
   } catch (error) {
-    console.error("[order-money-lines] read failed", kind, orderId, String(error));
+    console.error(
+      "[order-money-lines] read failed",
+      kind,
+      orderId,
+      String(error),
+    );
     return {};
   }
 }

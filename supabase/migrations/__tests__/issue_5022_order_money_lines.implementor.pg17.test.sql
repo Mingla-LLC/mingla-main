@@ -1,5 +1,5 @@
 -- #5022 D5: one money shape for every order kind, and who may read it.
--- MINGLA-INVARIANT: I-5022-ORDER-MONEY-ADDS-UP | issue #5022 | see 20290401040000_issue_5022_order_money_lines.sql
+-- MINGLA-INVARIANT: I-5022-ORDER-MONEY-ADDS-UP | issue #5022 | For every order kind list - reductions = items and items + service + fees and tax + tip = total, and only the host team, the buyer or the order link can read it.
 -- Real PostgreSQL 17, real functions, one transaction, rolled back. The six
 -- payloads below are the examples in
 -- packages/offering-rendering/orderMoneyLines.examples.json (a Deno test keeps

@@ -8,8 +8,10 @@
 -- entry for each order the caller may read, zero when nothing is disputed; an
 -- order they may not read is left out.
 --
--- MINGLA-INVARIANT: I-5022-ORDER-DISPUTES-MATCH-PAYOUTS | issue #5022 | enforced by
+-- Invariant I-5022-ORDER-DISPUTES-MATCH-PAYOUTS | issue #5022 | enforced by
 --   supabase/migrations/__tests__/issue_5022_order_disputes.implementor.pg17.test.sql
+
+BEGIN;
 
 CREATE FUNCTION public.biz_order_disputes(p_kind text, p_ids uuid[])
 RETURNS jsonb
@@ -77,3 +79,5 @@ COMMENT ON FUNCTION public.biz_order_disputes(text, uuid[]) IS
 
 REVOKE ALL ON FUNCTION public.biz_order_disputes(text, uuid[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.biz_order_disputes(text, uuid[]) TO authenticated, service_role;
+
+COMMIT;

@@ -1,5 +1,4 @@
 -- #5022 D2/D3 under two real sessions at once.
--- MINGLA-INVARIANT: I-5022-FREE-ORDER-TAKES-STOCK, I-5022-VENUE-USE-RETURNS | issue #5022
 -- Real PostgreSQL 17 through dblink. The data has to be committed for the
 -- second session to see it, so this suite removes everything it made.
 \set ON_ERROR_STOP on

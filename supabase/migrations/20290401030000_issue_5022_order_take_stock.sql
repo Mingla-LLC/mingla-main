@@ -16,7 +16,7 @@
 -- An order written by the edge functions before this one is already paid (free)
 -- or simply never asks, so it behaves as it did.
 --
--- MINGLA-INVARIANT: I-5022-FREE-ORDER-TAKES-STOCK | issue #5022 | a free guest order or staff pad order takes its stock exactly once, all lines or none, and is cancelled when too little is left.
+-- Invariant I-5022-FREE-ORDER-TAKES-STOCK | issue #5022 | a free guest order or staff pad order takes its stock exactly once, all lines or none, and is cancelled when too little is left.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -1,5 +1,5 @@
 -- #5022 D2: a table order gives its discount uses back, exactly once.
--- MINGLA-INVARIANT: I-5022-VENUE-USE-RETURNS | issue #5022 | see 20290401020000_issue_5022_venue_discount_returns.sql
+-- MINGLA-INVARIANT: I-5022-VENUE-USE-RETURNS | issue #5022 | A refunded or cancelled table order gives its discount use back once.
 -- Real PostgreSQL 17, real functions, one transaction, rolled back.
 \set ON_ERROR_STOP on
 BEGIN;

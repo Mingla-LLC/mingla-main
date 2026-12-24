@@ -12,7 +12,7 @@
 -- or the one with most orders when nothing was sold in the brand's own. The new
 -- `currency` field says which. Counts and the new-buyer share cover all orders.
 --
--- MINGLA-INVARIANT: I-5022-DISCOUNT-REPORT-AFTER-REFUNDS | issue #5022 | enforced by
+-- Invariant I-5022-DISCOUNT-REPORT-AFTER-REFUNDS | issue #5022 | enforced by
 --   supabase/migrations/__tests__/issue_5022_discount_report.implementor.pg17.test.sql
 
 CREATE OR REPLACE FUNCTION public.brand_discount_report(p_brand_id uuid, p_from timestamp with time zone, p_to timestamp with time zone)

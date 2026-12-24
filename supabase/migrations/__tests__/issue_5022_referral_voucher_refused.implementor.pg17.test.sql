@@ -1,5 +1,5 @@
 -- #5022 D9: a referral offer's reward is cash or a perk.
--- MINGLA-INVARIANT: I-5022-REFERRAL-REWARD-CASH-OR-PERK | issue #5022 | see 20290401060000_issue_5022_referral_voucher_refused.sql
+-- MINGLA-INVARIANT: I-5022-REFERRAL-REWARD-CASH-OR-PERK | issue #5022 | A referral offer is never created, saved or resumed with a voucher reward.
 \set ON_ERROR_STOP on
 BEGIN;
 \ir issue_5022_money.fixture.sql

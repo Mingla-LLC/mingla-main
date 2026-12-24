@@ -6,8 +6,10 @@
 -- cash or perk offer no longer keeps a voucher beside it. Rewards people
 -- already hold are not touched.
 --
--- MINGLA-INVARIANT: I-5022-REFERRAL-REWARD-CASH-OR-PERK | issue #5022 | enforced by
+-- Invariant I-5022-REFERRAL-REWARD-CASH-OR-PERK | issue #5022 | enforced by
 --   supabase/migrations/__tests__/issue_5022_referral_voucher_refused.implementor.pg17.test.sql
+
+BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
@@ -49,3 +51,5 @@ $new$  -- Fields that do not belong to the chosen reward are cleared, so a Host
   -- #5022: neither reward that is left has one.
   v_template := NULL;
 $new$);
+
+COMMIT;

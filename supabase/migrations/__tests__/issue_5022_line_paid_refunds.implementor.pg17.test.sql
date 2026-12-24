@@ -1,5 +1,5 @@
 -- #5022 D1: a table order refund returns what was paid for that item.
--- MINGLA-INVARIANT: I-5022-LINE-REFUND-IS-LINE-PAID | issue #5022 | see 20290401010000_issue_5022_line_paid_refunds.sql
+-- MINGLA-INVARIANT: I-5022-LINE-REFUND-IS-LINE-PAID | issue #5022 | A table order gives back for a line exactly what was paid for that line, never its list price.
 -- Real PostgreSQL 17, real functions, one transaction, rolled back.
 \set ON_ERROR_STOP on
 BEGIN;

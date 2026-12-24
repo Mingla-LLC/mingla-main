@@ -24,7 +24,7 @@
 -- lives there. For a by-line order its callers pass no list price, because the
 -- basis is already money paid.
 --
--- MINGLA-INVARIANT: I-5022-LINE-REFUND-IS-LINE-PAID | issue #5022 | on a venue order whose line savings add up to its discount, a sold-out line refund returns line price less line saving plus its service charge share; a swap returns max(0, paid - new) and the new line's saving is max(0, new - paid); all line refunds together never pass items plus service charge.
+-- Invariant I-5022-LINE-REFUND-IS-LINE-PAID | issue #5022 | on a venue order whose line savings add up to its discount, a sold-out line refund returns line price less line saving plus its service charge share; a swap returns max(0, paid - new) and the new line's saving is max(0, new - paid); all line refunds together never pass items plus service charge.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
