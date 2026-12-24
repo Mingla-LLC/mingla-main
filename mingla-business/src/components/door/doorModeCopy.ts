@@ -124,6 +124,11 @@ export const DOOR_MODE_COPY = {
   get loading(): string { return t("loading"); },
   get notFound(): string { return t("notFound"); },
   get notFoundBody(): string { return t("notFoundBody"); },
+  // issue #3281 (bundle 5) — closed: the event is cancelled (or every date
+  // is). Also the words for the server's door_event_unavailable refusal.
+  get closedTitle(): string { return t("closedTitle"); },
+  get closedBody(): string { return t("closedBody"); },
+  get closedCta(): string { return t("closedCta"); },
   // #4389 S-i — Tap to Pay setup with no card-payment address (T1 entry).
   get addressMissing(): string { return t("addressMissing"); },
   get addAddress(): string { return t("addAddress"); },

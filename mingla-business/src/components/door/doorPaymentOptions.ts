@@ -114,6 +114,13 @@ export const DOOR_PAYMENTS_NOT_ALLOWED =
 export const DOOR_CARD_TAX_REFUSAL =
   "Card payments at the door aren't available for this event yet because tax is added at checkout. Take cash, or send guests to the event page.";
 
+/**
+ * issue #3281 (bundle 5) — the server's door_event_unavailable (the event is
+ * cancelled, or every date is). The same sentence as Door mode's closed state
+ * (DOOR_MODE_COPY.closedBody in English); this module stays English-only.
+ */
+export const DOOR_EVENT_CLOSED = "This event is cancelled, so it can't take door sales.";
+
 /** issue #4271 — every refusal says what happened; nothing was charged yet. */
 export const doorPayCodeCreateErrorCopy = (code: string): string => {
   switch (code) {
@@ -129,6 +136,8 @@ export const doorPayCodeCreateErrorCopy = (code: string): string => {
       return DOOR_CARD_TAX_REFUSAL;
     case "invalid_lines":
       return "Pick at least one ticket.";
+    case "door_event_unavailable":
+      return DOOR_EVENT_CLOSED;
     default:
       return "Couldn't make a pay code. Check your connection and try again.";
   }

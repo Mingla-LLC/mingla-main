@@ -6,6 +6,9 @@
 -- history, 20281203734490, has a venue_id column); pin owner 20281203744490.
 -- TEST-MOD-APPROVED #4943 (step B): the #2099 pending-venue seal moved to bbc5f6c1… (step B M1,
 -- 20290311014943, dropped five backup and archive place_pool_id tables); pin owner 20290315184943.
+-- TEST-MOD-APPROVED #4572: the #2099 seal value is unchanged (bbc5f6c1…); pin owner 20290315204572, which
+-- also rewrites the wizard-venue rename rules (cover, features, price range, optional settings, type lock).
+-- TEST-MOD-APPROVED #4572 (follow-up): seal unchanged; pin owner 20290315214572 (NULL place on availability/settings).
 -- TEST-MOD-APPROVED #4490 (08-O5 part B): the #2099 pending-venue seal moved to ea9536d8… (the daily close
 -- lanes, 20281203704490, have venue_id columns); pin owner 20281203714490.
 -- Tester-owned #2855 adversarial transaction fragment.

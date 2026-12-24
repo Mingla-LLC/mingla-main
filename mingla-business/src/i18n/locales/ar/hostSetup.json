@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "استخدم رمز دفع بدلًا من ذلك. يعمل على أي هاتف.",
     "ttpDeviceTitle": "{{name}} غير متاحة على هذا الهاتف",
     "ttpDeviceBodyIos": "تتطلب {{name}} جهاز iPhone XS أو أحدث مع آخر إصدار من iOS.",
-    "ttpDeviceBodyAndroid": "تتطلب {{name}} هاتف Android مع تشغيل NFC وإيقاف خيارات المطوّر."
+    "ttpDeviceBodyAndroid": "تتطلب {{name}} هاتف Android مع تشغيل NFC وإيقاف خيارات المطوّر.",
+    "closedTitle": "مبيعات المدخل مغلقة",
+    "closedBody": "أُلغيت هذه الفعالية، لذا لا يمكنها قبول مبيعات عند المدخل.",
+    "closedCta": "عرض مبيعات المدخل"
   },
   "ariSetup": {
     "items": {

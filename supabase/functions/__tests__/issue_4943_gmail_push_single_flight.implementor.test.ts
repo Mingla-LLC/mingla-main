@@ -245,6 +245,7 @@ function world(opts: {
       now: () => clock.t,
       rpc,
       token: () => Promise.resolve("gmail-token"),
+      wanted: (_box: string, heads: { id: string }[]) => Promise.resolve(new Set(heads.map((h) => h.id))),
       fetcher,
       log: (l: string) => logs.push(l),
     },

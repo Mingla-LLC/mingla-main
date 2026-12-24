@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Folosește în schimb un cod de plată. Merge pe orice telefon.",
     "ttpDeviceTitle": "{{name}} nu este disponibil pe acest telefon",
     "ttpDeviceBodyIos": "{{name}} are nevoie de un iPhone XS sau mai nou, cu cel mai recent iOS.",
-    "ttpDeviceBodyAndroid": "{{name}} are nevoie de un telefon Android cu NFC pornit și opțiunile pentru dezvoltatori oprite."
+    "ttpDeviceBodyAndroid": "{{name}} are nevoie de un telefon Android cu NFC pornit și opțiunile pentru dezvoltatori oprite.",
+    "closedTitle": "Vânzările la intrare sunt închise",
+    "closedBody": "Acest eveniment este anulat, așa că nu poate face vânzări la intrare.",
+    "closedCta": "Vezi vânzările la intrare"
   },
   "ariSetup": {
     "items": {

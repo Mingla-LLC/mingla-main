@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "대신 결제 코드를 사용하세요. 어떤 휴대폰에서도 돼요.",
     "ttpDeviceTitle": "이 휴대폰에서는 {{name}}을(를) 사용할 수 없어요",
     "ttpDeviceBodyIos": "{{name}}에는 최신 iOS가 설치된 iPhone XS 이상이 필요해요.",
-    "ttpDeviceBodyAndroid": "{{name}}에는 NFC가 켜져 있고 개발자 옵션이 꺼진 Android 휴대폰이 필요해요."
+    "ttpDeviceBodyAndroid": "{{name}}에는 NFC가 켜져 있고 개발자 옵션이 꺼진 Android 휴대폰이 필요해요.",
+    "closedTitle": "입구 판매가 종료되었어요",
+    "closedBody": "이 이벤트는 취소되어 입구에서 판매할 수 없어요.",
+    "closedCta": "입구 판매 보기"
   },
   "ariSetup": {
     "items": {

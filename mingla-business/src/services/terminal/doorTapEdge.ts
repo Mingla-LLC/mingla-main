@@ -35,6 +35,8 @@ export type DoorTapErrorCode =
   | "stripe_account_not_ready"
   | "door_tax_added_at_checkout"
   | "invalid_lines"
+  // issue #3281 (bundle 5) — the event is cancelled, or every date is.
+  | "door_event_unavailable"
   | "network_error"
   | "invalid_response"
   | "unknown";
@@ -55,6 +57,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<DoorTapErrorCode>([
   "stripe_account_not_ready",
   "door_tax_added_at_checkout",
   "invalid_lines",
+  "door_event_unavailable",
   "network_error",
   "invalid_response",
   "unknown",

@@ -13,6 +13,10 @@
 import { supabase } from "./supabase";
 import { randomId } from "../utils/randomId";
 import type { OrderRecord } from "../store/orderStore";
+// issue #3281 (bundle 5) — type only: the editor hands refundAllEventOrders
+// the plan it already made, so this lazy chunk never carries refundAllPlan
+// (a module two async chunks share lands in the eager web __common chunk).
+import type { RefundAllPlan } from "./refundAllPlan";
 
 export interface RefundOrderInput {
   orderId: string;
@@ -48,6 +52,8 @@ export interface RefundOrderError extends Error {
     | "line_item_not_found"
     | "reason_invalid_length"
     | "refund_amount_zero"
+    // issue #3281 (bundle 5) — no line above 0 cents was sent.
+    | "refund_lines_required"
     | "missing_payment_intent"
     | "stripe_declined"
     // issue #4271 — the refund did not go through and nothing was refunded;
@@ -279,6 +285,9 @@ const userMessageFor = (code: string): string => {
       return "Refund reason must be 10–200 characters.";
     case "refund_amount_zero":
       return "Refund amount must be greater than zero.";
+    // issue #3281 (bundle 5) — every line left is 0 (a free booking).
+    case "refund_lines_required":
+      return "This order has nothing left to refund.";
     case "missing_payment_intent":
       return "This order has no payment record. It may be a free order.";
     case "stripe_declined":
@@ -327,7 +336,10 @@ const fullRefundLines = (order: OrderRecord): RefundOrderInput["lines"] =>
       amountCents: Math.round(
         (l.quantity - l.refundedQuantity) * l.unitPriceGbpAtPurchase * 100,
       ),
-    }));
+    }))
+    // issue #3281 (bundle 5) — refund-order drops a 0-cent line (a free add-on
+    // a paid order carries); its tickets go with the paid ones.
+    .filter((l) => l.amountCents > 0);
 
 /**
  * Refund every still-live order for an event in full, sequentially (respects
@@ -336,15 +348,19 @@ const fullRefundLines = (order: OrderRecord): RefundOrderInput["lines"] =>
  * ones simply re-attempt). Returns which orders refunded and which failed; the
  * caller (EditPublishedScreen "Refund all & proceed") decides whether to apply
  * the schedule change and how to report partial failure.
+ *
+ * issue #3281 (bundle 5) — only the orders planRefundAll calls refundable
+ * (`plan` is planRefundAll's result over the event's orders, made by the
+ * caller): guest-list, free and door-sale orders are never sent (refund-order
+ * can't refund them), nor are a paid order's £0 lines; their tickets stay
+ * valid, so the editor never runs refund-all while any of them is left.
  */
 export const refundAllEventOrders = async (
-  orders: OrderRecord[],
+  plan: Pick<RefundAllPlan, "refundable">,
   reason: string,
 ): Promise<BulkRefundResult> => {
   const result: BulkRefundResult = { refundedOrderIds: [], failed: [] };
-  for (const order of orders) {
-    if (order.status !== "paid" && order.status !== "refunded_partial")
-      continue;
+  for (const order of plan.refundable) {
     const lines = fullRefundLines(order);
     if (lines.length === 0) continue;
     try {

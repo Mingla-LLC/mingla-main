@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "אפשר להשתמש בקוד תשלום. הוא עובד בכל טלפון.",
     "ttpDeviceTitle": "{{name}} לא זמין בטלפון הזה",
     "ttpDeviceBodyIos": "{{name}} דורש iPhone XS ומעלה עם גרסת iOS העדכנית.",
-    "ttpDeviceBodyAndroid": "{{name}} דורש טלפון Android עם NFC פעיל ואפשרויות מפתח כבויות."
+    "ttpDeviceBodyAndroid": "{{name}} דורש טלפון Android עם NFC פעיל ואפשרויות מפתח כבויות.",
+    "closedTitle": "המכירות בכניסה סגורות",
+    "closedBody": "האירוע הזה בוטל, ולכן אי אפשר למכור בו בכניסה.",
+    "closedCta": "לצפייה במכירות בכניסה"
   },
   "ariSetup": {
     "items": {

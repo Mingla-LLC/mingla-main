@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Yi amfani da lambar biya a maimakon haka. Tana aiki a kowace waya.",
     "ttpDeviceTitle": "{{name}} babu a wannan waya",
     "ttpDeviceBodyIos": "{{name}} yana buƙatar iPhone XS ko sabo tare da sabuwar iOS.",
-    "ttpDeviceBodyAndroid": "{{name}} yana buƙatar wayar Android da NFC a kunne kuma zaɓuɓɓukan masu haɓakawa a kashe."
+    "ttpDeviceBodyAndroid": "{{name}} yana buƙatar wayar Android da NFC a kunne kuma zaɓuɓɓukan masu haɓakawa a kashe.",
+    "closedTitle": "An rufe sayayya a ƙofa",
+    "closedBody": "An soke wannan taron, don haka ba zai iya yin sayayya a ƙofa ba.",
+    "closedCta": "Duba sayayya a ƙofa"
   },
   "ariSetup": {
     "items": {

@@ -165,6 +165,7 @@
         "mingla-business/src/components/refunds/SourceRefundAttentionForm.tsx",
         "mingla-business/src/components/refunds/SourceRefundStatusChip.tsx",
         "mingla-business/src/utils/orderRefundActions.ts",
+        "mingla-business/src/utils/orderRefundRail.ts",
         "mingla-business/src/utils/planOrderScreen.ts",
         "supabase/functions/_shared/paystackRefundRouter.ts",
         "supabase/functions/_shared/email/buyerLifecycleAdapters.ts",
@@ -3692,6 +3693,7 @@
         "supabase/functions/ticket-checkout-create/doorPayCheckout.ts",
         "supabase/migrations/20280404004271_issue_4271_door_pay.sql",
         "supabase/migrations/20280429004271_issue_4271_tap_buyer_name.sql",
+        "supabase/migrations/20290316003281_issue_3281_door_open_dates.sql",
         "mingla-business/assets/tap-to-pay/awareness-hero.jpg",
         "mingla-business/assets/tap-to-pay/awareness-hero@2x.jpg",
         "mingla-business/assets/tap-to-pay/awareness-hero@3x.jpg",
@@ -6179,7 +6181,8 @@
         "mingla-business/src/components/venue/guestViewHostSession.ts",
         "mingla-business/src/components/venue/venueRail.ts",
         "mingla-business/app/venue/deck-readiness.tsx",
-        "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql"
+        "supabase/migrations/20281228004720_issue_4720_host_demo_polish.sql",
+        "mingla-business/src/services/pendingVenueIdentityCorrectionService.web.ts"
       ]
     },
     {
@@ -8124,6 +8127,7 @@
       "paths": [
         "mingla-admin/src/lib/crmBoardLoader.js",
         "supabase/functions/gmail-sync/index.ts",
+        "supabase/functions/gmail-sync/wanted.ts",
         "supabase/migrations/20290305304943_issue_4943_crm_business_line_stored.sql",
         "supabase/migrations/20290305314943_issue_4943_crm_board_paged.sql",
         "supabase/migrations/20290305324943_issue_4943_crm_sibling_reads.sql",
@@ -8728,13 +8732,34 @@
     {
       "capability_key": "venues-reservations",
       "paths": [
-        "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql"
+        "supabase/migrations/20290315184943_issue_4943_venue_dependency_repin.sql",
+        "supabase/migrations/20290315204572_issue_4572_pending_venue_rename_wizard.sql",
+        "supabase/migrations/20290315214572_issue_4572_rename_availability_pool_null.sql"
       ]
     },
     {
       "capability_key": "discover-events",
       "paths": [
         "supabase/migrations/20290315194943_issue_4943_b5_reconcile_bounded_take.sql"
+      ]
+    },
+    {
+      "capability_key": "marketing-campaigns",
+      "paths": [
+        "mingla-marketing/lib/linkHost.ts"
+      ]
+    },
+    {
+      "capability_key": "events-edit-live",
+      "paths": [
+        "mingla-business/src/components/event/refundAllBlockCopy.ts",
+        "mingla-business/src/services/refundAllPlan.ts"
+      ]
+    },
+    {
+      "capability_key": "events-orders-refunds",
+      "paths": [
+        "mingla-business/src/services/refundAllPlan.ts"
       ]
     }
   ]

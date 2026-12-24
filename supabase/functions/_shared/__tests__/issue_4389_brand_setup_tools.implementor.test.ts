@@ -106,8 +106,11 @@ function query(rows: unknown) {
 }
 
 Deno.test("#4389 4 — start_door_sale hands off to the door sale with tickets prefilled; never takes payment", async () => {
+  // issue #3281 (bundle 5): the named event is read first (status, dates).
   const f = fake(() => ({ data: null, error: null }), (table) =>
-    table === "ticket_types" ? query({ id: TIER }) : query([]));
+    table === "ticket_types"
+      ? query({ id: TIER })
+      : query({ id: EVENT, status: "scheduled", event_dates: [{ cancelled_at: null }] }));
   const r = await startDoorSale.executor({ event_id: EVENT, ticket_type_id: TIER, quantity: 2 }, f.client as never, "u", {} as never) as Record<string, unknown>;
   assertEquals(r.takes_payment, false);
   const route = String(r.route);

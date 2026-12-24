@@ -411,7 +411,10 @@
     "ttpUnavailableBody": "Usa un código de pago. Funciona en cualquier teléfono.",
     "ttpDeviceTitle": "{{name}} no está disponible en este teléfono",
     "ttpDeviceBodyIos": "{{name}} necesita un iPhone XS o posterior con el iOS más reciente.",
-    "ttpDeviceBodyAndroid": "{{name}} necesita un teléfono Android con NFC activado y sin opciones de desarrollador."
+    "ttpDeviceBodyAndroid": "{{name}} necesita un teléfono Android con NFC activado y sin opciones de desarrollador.",
+    "closedTitle": "Las ventas en la puerta están cerradas",
+    "closedBody": "Este evento está cancelado, así que no puede hacer ventas en la puerta.",
+    "closedCta": "Ver ventas en la puerta"
   },
   "ariSetup": {
     "items": {

@@ -63,6 +63,11 @@
 -- PART 1 — one transaction, rolled back.
 -- ===========================================================================
 begin;
+-- [TEST-MOD-APPROVED #4847] pg_cron's own admin_people_cache_tick runs every minute in the replay database and reads
+-- crm_records and auth.users, which this transaction locks one after the other. Take the refresh's own lock BEFORE
+-- anything else: a running refresh finishes first, and a later one skips instead of waiting on this transaction.
+-- (Without it the two could wait on each other: a deadlock at W1-23 that failed unrelated PRs.)
+select pg_advisory_xact_lock(4847, 20291221);
 -- #4571 W4: this suite's fixtures and moves predate the Demo booked rule
 -- (meeting and later need a linked booked demo; that rule is tested in
 -- issue_4571_w4_demo_stage_rule.implementor.pg17.test.sql). Its trigger is off
