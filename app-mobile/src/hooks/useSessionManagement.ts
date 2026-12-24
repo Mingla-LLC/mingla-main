@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../services/supabase';
+import { getSessionUser } from '../services/sessionUser';
 import { resolvePerson } from '../services/profileAccessService';
 import { refreshChatListAfterConversationChange } from '../services/chatListRefresh';
 import { useAppStore } from '../store/appStore';
@@ -594,7 +595,7 @@ export const useSessionManagementController = () => {
       }
     ) => {
       // Verify auth BEFORE creating anything — prevents orphaned sessions on auth failure
-      const { data: { user: authUser } } = await supabase.auth.getUser()
+      const { data: { user: authUser } } = await getSessionUser()
       if (!authUser) return null
 
       // Extract usernames from existing_user participants for the existing flow

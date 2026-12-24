@@ -143,9 +143,9 @@ before(async () => {
   const relativeImports = [...stripComments(raw).matchAll(/from\s+['"](\.[^'"]*)['"]/g)].map((m) => m[1]);
   assert.deepEqual(
     relativeImports,
-    ['./supabase'],
+    ['./supabase', './sessionUser'],
     'VACUITY: visitService.ts gained or lost a relative import; this loader stubs exactly '
-      + `one ('./supabase') and found ${JSON.stringify(relativeImports)}. Stub the new one first.`,
+      + `two ('./supabase', './sessionUser') and found ${JSON.stringify(relativeImports)}. Stub the new one first.`,
   );
 
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'issue1642-adv-'));
@@ -181,14 +181,15 @@ function transport(name) {
 
 export const supabase = {
   functions: { invoke: (...a) => transport('functions.invoke', a) },
-  auth: { getUser: () => Promise.resolve({ data: { user: { id: 'u1' } } }) },
   from: () => { throw new Error('visit WRITES must not touch .from() — they go through the edge function'); },
 };
+export const getSessionUser = () => Promise.resolve({ data: { user: { id: 'u1' } } });
 `,
   );
 
   const stripped = stripTypeScriptTypes(raw, { mode: 'strip' });
-  const rewritten = stripped.replace("from './supabase'", `from ${JSON.stringify(pathToFileURL(stubPath).href)}`);
+  const rewritten = stripped.replace("from './supabase'", `from ${JSON.stringify(pathToFileURL(stubPath).href)}`)
+    .replace("from './sessionUser'", `from ${JSON.stringify(pathToFileURL(stubPath).href)}`);
   assert.notEqual(
     rewritten,
     stripped,

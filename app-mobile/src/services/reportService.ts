@@ -6,6 +6,7 @@
  */
 
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 
 export type ReportReason = 'spam' | 'inappropriate-content' | 'harassment' | 'other';
 export type ReportStatus = 'pending' | 'reviewed' | 'resolved' | 'dismissed';
@@ -50,7 +51,7 @@ export async function submitReport(
   messageId?: string | null,
 ): Promise<{ success: boolean; reportId?: string; error?: string }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { success: false, error: "Not authenticated" };
@@ -118,7 +119,7 @@ export async function getMyReports(): Promise<{
   error?: string;
 }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { data: [], error: "Not authenticated" };
@@ -177,7 +178,7 @@ export async function getMyReports(): Promise<{
  */
 export async function hasReportedUser(userId: string): Promise<boolean> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return false;

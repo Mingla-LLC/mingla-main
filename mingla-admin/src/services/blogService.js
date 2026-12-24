@@ -1,4 +1,5 @@
 import { invokeWithRefresh, SUPABASE_URL, supabase } from "../lib/supabase";
+import { getSessionUser } from "./sessionUser";
 
 export class BlogServiceError extends Error {
   constructor(code, message, { detail = null, failedChecks = [] } = {}) {
@@ -93,7 +94,7 @@ async function jpegForBlog(file) {
 export async function uploadBlogImage(file, { alt, source, sourceRef }) {
   if (!file?.type?.startsWith("image/")) throw new BlogServiceError("image_invalid", "Choose a JPG, PNG or WebP image.");
   if (!String(alt || "").trim() || !String(sourceRef || "").trim()) throw new BlogServiceError("media_details_required", "Alt text and a source reference are required.");
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await getSessionUser();
   if (!user) throw new BlogServiceError("unauthorized", "Sign in again to upload.");
   const mediaId = crypto.randomUUID();
   const path = `${user.id}/${mediaId}.jpg`;

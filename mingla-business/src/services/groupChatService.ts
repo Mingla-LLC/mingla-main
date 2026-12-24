@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 
 // #4459 — the event, trip and RSVP "Group chat" screens now run the brand's ONE
 // Guest chat (linked_entity_type 'brand_guests'), shared by every guest of the
@@ -137,7 +138,7 @@ export async function postPlannerMessage(
   content: string,
   options: GuestChatSendOptions = {},
 ): Promise<{ messageId: string | null; error: string | null }> {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await getSessionUser();
   const userId = auth.user?.id ?? null;
   if (userId === null) return { messageId: null, error: "Not signed in" };
 
@@ -261,7 +262,7 @@ export async function listParticipants(
 export async function markBrandGuestChatRead(
   conversationId: string,
 ): Promise<{ error: string | null }> {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await getSessionUser();
   const userId = auth.user?.id ?? null;
   if (userId === null) return { error: "Not signed in" };
   const { data, error } = await supabase
@@ -283,7 +284,7 @@ export async function markBrandGuestChatRead(
  * failed read so the switch shows an error, never a made-up "on".
  */
 export async function fetchMyGuestChatMuted(conversationId: string): Promise<boolean> {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await getSessionUser();
   const userId = auth.user?.id ?? null;
   if (userId === null) throw new Error("Not signed in");
   const { data, error } = await supabase
@@ -305,7 +306,7 @@ export async function setMyGuestChatMuted(
   conversationId: string,
   muted: boolean,
 ): Promise<{ error: string | null }> {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await getSessionUser();
   const userId = auth.user?.id ?? null;
   if (userId === null) return { error: "Not signed in" };
   const { data, error } = await supabase

@@ -55,6 +55,7 @@ function makeWorld(opts: { optedOut?: boolean; userId?: string | null } = {}) {
         },
       },
     },
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) },
     "./supabase": {
       supabase: {
         auth: {
@@ -573,6 +574,7 @@ async function loadAppsFlyer(optedOut = false) {
   };
   const asyncStore = { default: { getItem: async () => null, setItem: async () => {} } };
   const journey = await loadWithFakes("src/services/peopleJourneyService.ts", {
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) },
     "./supabase": { supabase: db },
     "@react-native-async-storage/async-storage": asyncStore,
   });
@@ -607,6 +609,7 @@ async function loadAppsFlyer(optedOut = false) {
       default: { expoConfig: { extra: { EXPO_PUBLIC_APPSFLYER_DEV_KEY: "k", EXPO_PUBLIC_APPSFLYER_IOS_APP_ID: "1", EXPO_PUBLIC_APPSFLYER_ANDROID_APP_ID: "a" } } },
     },
     "react-native": { Platform: { OS: "ios" } },
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) },
     "./supabase": { supabase: db },
     "./oneLinkResolver": resolver,
     "./nativeAdAttributionService": { captureNativeOneLinkAttribution: async () => {} },

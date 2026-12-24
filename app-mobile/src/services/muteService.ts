@@ -6,6 +6,7 @@
  */
 
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 
 export interface MutedUser {
   id: string;
@@ -30,7 +31,7 @@ export async function muteUser(
   userId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { success: false, error: "Not authenticated" };
@@ -71,7 +72,7 @@ export async function unmuteUser(
   userId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { success: false, error: "Not authenticated" };
@@ -103,7 +104,7 @@ export async function getMutedUsers(): Promise<{
   error?: string;
 }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { data: [], error: "Not authenticated" };
@@ -165,7 +166,7 @@ export async function getMutedUserIds(): Promise<{
   error?: string;
 }> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return { data: [], error: "Not authenticated" };
@@ -198,7 +199,7 @@ export async function getMutedUserIds(): Promise<{
  */
 export async function isUserMuted(userId: string): Promise<boolean> {
   try {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user } } = await getSessionUser();
     
     if (!user) {
       return false;

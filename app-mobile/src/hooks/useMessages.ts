@@ -15,6 +15,7 @@
 import { useState, useCallback } from 'react';
 import { getDisplayName } from '../utils/getDisplayName';
 import { supabase } from '../services/supabase';
+import { getSessionUser } from '../services/sessionUser';
 import { moderateText } from '../services/moderationService';
 import type { CardTagEntry, MentionEntry } from '../services/messagingService';
 import type { BusinessEventCard } from '../types/mergedDiscover';
@@ -87,7 +88,7 @@ export const useMessages = () => {
   const fetchMessages = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await getSessionUser();
       if (!user) return;
 
       // Get conversations where user is a participant
@@ -215,7 +216,7 @@ export const useMessages = () => {
   // Load messages for a specific conversation
   const loadMessages = useCallback(async (conversationId: string) => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await getSessionUser();
       if (!user) return;
 
       const { data: messagesData, error } = await supabase
@@ -292,7 +293,7 @@ export const useMessages = () => {
   const sendMessage = useCallback(async (conversationId: string, content: string, messageType: 'text' | 'image' | 'file' = 'text', fileUrl?: string, fileName?: string, fileSize?: number) => {
     setSending(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await getSessionUser();
       if (!user) return;
 
       // ORCH-0977: moderate text messages before posting (Apple 1.2 / Play UGC policy)
@@ -373,7 +374,7 @@ export const useMessages = () => {
   // Create new conversation
   const createConversation = useCallback(async (participantIds: string[]) => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await getSessionUser();
       if (!user) return;
 
       // Create conversation
