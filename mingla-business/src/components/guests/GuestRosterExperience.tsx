@@ -64,6 +64,7 @@ import {
   visibleRosterRows,
 } from "../../utils/guestRosterPills";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
+import { DoorLoyaltySlot } from "../scanner/loyalty/DoorLoyaltySlot";
 import { loadInvitePeopleStep } from "../invites/LazyInvitePeopleStep";
 import type { PublicEventOccurrence } from "../../services/publicEventOccurrencesService";
 import { GuestDayChips } from "./GuestDayChips";
@@ -692,6 +693,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
 
   // #4931 D6 / G1: tap the circle to check the row in; Undo for 5 s. A failure leaves the circle as it was.
   const [checkInKey, setCheckInKey] = useState<string | null>(null);
+  // #5022 — the guest's loyalty card, once they're in.
+  const [loyaltyFor, setLoyaltyFor] = useState<{ ref: string; key: number } | null>(null);
   const handleCheckIn = useCallback(async (row: GuestRosterRow) => {
     if (checkInKey !== null) return;
     setCheckInKey(row.rosterKey);
@@ -702,6 +705,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         return;
       }
       const checkInId = outcome.checkInId;
+      setLoyaltyFor({ ref: row.rosterKey, key: Date.now() });
       const id = nextToastEntryId();
       useToastStore.getState().upsert({
         id,
@@ -715,6 +719,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
             label: "Undo",
             onPress: () => {
               useToastStore.getState().remove(id);
+              setLoyaltyFor(null);
               void undoRosterCheckIn(checkInId)
                 .then(() => query.refreshFromFirstPage())
                 .catch(() => showToast("info", "Couldn't undo. Try again from the guest's details."));
@@ -896,6 +901,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           </View>
         )}
       </ScrollView>
+
+      <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
 
       <Sheet visible={filtersOpen} onClose={() => setFiltersOpen(false)} snapPoint="half">
         <View style={styles.filterSheet}>

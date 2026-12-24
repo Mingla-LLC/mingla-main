@@ -50,6 +50,7 @@ import { Button } from "../ui/Button";
 import { Pill } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { doorExtrasLine, readDoorExtras } from "./doorExtras";
+import { DoorLoyaltySlot } from "./loyalty/DoorLoyaltySlot";
 import { bookedStartLine, doorBookedLine } from "../../utils/bookedStart";
 
 // issue #3827 — the guest-list client is its own chunk (__common ceiling).
@@ -156,6 +157,8 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
     { orderId: string; admittedDateIds: string[]; at: number } | null
   >(null);
   const [admitError, setAdmitError] = useState<string | null>(null);
+  // #5022 — whose loyalty card to show once they're in.
+  const [loyaltyFor, setLoyaltyFor] = useState<{ ref: string; key: number } | null>(null);
   // #4514 §6 — the last admitted ticket's door line and its scan receipt.
   const [lastDoor, setLastDoor] = useState<
     { line: DoorLine; scanId: string | null; guestName: string } | null
@@ -220,6 +223,11 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         setLastResult(copy);
         setLastDoor(door);
         setLastAdmitted({ orderId: guest.orderId, admittedDateIds, at: Date.now() });
+        setLoyaltyFor(
+          copy !== null && (copy.kind === "success" || copy.kind === "duplicate")
+            ? { ref: tickets.length === 1 ? `ticket:${tickets[0].ticketId}` : `order:${guest.orderId}`, key: Date.now() }
+            : null,
+        );
       } catch (error) {
         setAdmitError(isGuestListError(error) ? error.message : SEARCH_FAILED);
       } finally {
@@ -275,6 +283,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
             setLastResult(null);
             setLastAdmitted(null);
             setLastDoor(null);
+            setLoyaltyFor(null);
             setAdmitError(null);
           }}
           placeholder="Search name or email"
@@ -350,6 +359,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
           ) : null}
         </View>
       ) : null}
+      <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
       {admitError !== null ? (
         <View style={[styles.banner, styles.bannerError]} accessibilityLiveRegion="polite">
           <Text style={styles.bannerText}>{admitError}</Text>

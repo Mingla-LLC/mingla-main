@@ -74,6 +74,7 @@ import { Button } from "../../../../src/components/ui/Button";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { Icon } from "../../../../src/components/ui/Icon";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
+import { DoorLoyaltySlot } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
 import { doorExtrasLine, readDoorExtras } from "../../../../src/components/scanner/doorExtras";
 import { doorBookedLine } from "../../../../src/utils/bookedStart";
 
@@ -295,6 +296,8 @@ export default function ScannerCameraRoute(): React.ReactElement {
   const [findOpen, setFindOpen] = useState<boolean>(false);
   // #4514 wave 6 — the guest whose full answers are open (holds the card open).
   const [answersOpen, setAnswersOpen] = useState<{ scanId: string; guestName: string } | null>(null);
+  // #5022 — whose loyalty card to show. Never read by the scanning path.
+  const [loyaltyFor, setLoyaltyFor] = useState<{ ref: string; key: number } | null>(null);
   const sessionStartRef = useRef<string>(new Date().toISOString());
 
   // Session log — raw subscription + useMemo (selector pattern rule).
@@ -509,6 +512,12 @@ export default function ScannerCameraRoute(): React.ReactElement {
                 : Haptics.NotificationFeedbackType.Error,
             );
           }
+          // #5022 — the result is on screen; the guest card follows by itself.
+          setLoyaltyFor(
+            (kind === "success" || kind === "duplicate") && result.ticketId !== null
+              ? { ref: `ticket:${result.ticketId}`, key: enrichmentGeneration }
+              : null,
+          );
           // issue #3281 PR8 — enrich day copy in the background when the
           // server named an occurrence. Import via DoorGuestSearchSheet so
           // scanResultCopy stays in that one async chunk (__common ceiling).
@@ -661,6 +670,7 @@ export default function ScannerCameraRoute(): React.ReactElement {
             message,
             detail,
           });
+          setLoyaltyFor(null);
           void Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Error,
           );
@@ -996,6 +1006,9 @@ export default function ScannerCameraRoute(): React.ReactElement {
           </Animated.View>
         ) : null}
       </View>
+
+      {/* #5022 — under the camera, so the next scan is always possible */}
+      <DoorLoyaltySlot eventId={event.id} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
 
       {/* issue #3827 — find a guest without their QR */}
       <View style={styles.findWrap}>

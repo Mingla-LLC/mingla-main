@@ -56,6 +56,7 @@ import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Pill } from "../../../../src/components/ui/Pill";
 import { Sheet } from "../../../../src/components/ui/Sheet";
 import { Toast } from "../../../../src/components/ui/Toast";
+import { DoorLoyaltySlot } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
 import { newUuid } from "../../../../src/lib/secureId";
 
 // ---- Helpers --------------------------------------------------------
@@ -379,6 +380,7 @@ export default function GuestDetailRoute(): React.ReactElement {
   // issue #3827 — Admit goes through the SAME server check as a QR scan
   // (guest-list `admit` → biz_ticket_admit_by_id → biz_ticket_scan). It
   // replaces "Mark checked in", which only wrote this phone's scan log.
+  const [loyaltyFor, setLoyaltyFor] = useState<{ ref: string; key: number } | null>(null); // #5022
   const handleAdmit = useCallback(
     async (ticketId: string, guestName: string): Promise<void> => {
       if (typeof eventId !== "string" || admittingId !== null) return;
@@ -391,6 +393,9 @@ export default function GuestDetailRoute(): React.ReactElement {
         else if (res.result === "not_yet_open") showToast("Doors aren't open yet");
         else if (res.result === "event_ended") showToast("This event has ended.");
         else showToast("Ticket not found");
+        if (res.result === "success" || res.result === "duplicate") {
+          setLoyaltyFor({ ref: `ticket:${ticketId}`, key: Date.now() });
+        }
         refreshGuestTruth();
       } catch (error) {
         showToast(guestListMessage(error, "Couldn't reach Mingla. Check your connection and try again."));
@@ -1149,6 +1154,10 @@ export default function GuestDetailRoute(): React.ReactElement {
       ) : null}
 
       {/* Toast */}
+      {typeof eventId === "string" ? (
+        <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
+      ) : null}
+
       <View style={styles.toastWrap} pointerEvents="box-none">
         <Toast
           visible={toast.visible}
