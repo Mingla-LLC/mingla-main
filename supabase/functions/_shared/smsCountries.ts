@@ -1,22 +1,16 @@
-// #4273 — where and when Mingla may send a marketing text, per country.
+// #4273 — where Mingla may send a marketing text, per country. When is not a question here: a text
+// goes at any hour (#4931), except to Nigeria at night (ngSmsEmbargo.ts).
 //
 // One table for every country e164Country can map (the 35 payout countries:
 // 34 Stripe + NG). Each row says:
-//   - zones:  the IANA zones a number in that country can be in. A number is
-//             inside the window only when it is inside it in EVERY listed zone,
-//             so a country or area code that spans zones is held to the
-//             strictest local time (never texted at 7 AM anywhere).
+//   - zones:  the IANA zones a number in that country can be in.
 //             "nanp_area_code" (US, CA) resolves the zone from the area code.
-//   - window: local start/end (minutes after midnight) and, where the law
-//             restricts days, the allowed days (0 = Sunday).
 //   - sender/registrationRequired/replyable: the Twilio sender facts that
 //             decide whether "Reply STOP" can work (replyable) or the message
 //             must carry an opt-out link instead.
 //
-// A country missing from this table has no local time to hold a text to. A
-// guard test fails if e164Country maps a country this table lacks, and the
-// price/switch check refuses any country that cannot be texted before the
-// window is ever consulted.
+// A guard test fails if e164Country maps a country this table lacks, and the
+// price/switch check refuses any country that cannot be texted.
 //
 // Sender facts: Twilio's per-country SMS guidelines
 // (https://www.twilio.com/en-us/guidelines/<iso2>/sms), read 2026-11-08.
@@ -50,7 +44,6 @@ export type SmsSender =
 
 export interface SmsCountryProfile {
   zones: readonly string[] | "nanp_area_code";
-  window: { start: number; end: number; days?: readonly number[] };
   sender: SmsSender;
   /** The alpha sender must be registered with Twilio before the switch goes on. */
   registrationRequired: boolean;
@@ -60,14 +53,11 @@ export interface SmsCountryProfile {
   note?: string;
 }
 
-const H = (hour: number, minute = 0): number => hour * 60 + minute;
-const DAY = { start: H(8), end: H(21) } as const;
 const eu = (
   zones: readonly string[],
   extra: Partial<SmsCountryProfile> = {},
 ): SmsCountryProfile => ({
   zones,
-  window: DAY,
   sender: "alphanumeric",
   registrationRequired: false,
   replyable: false,
@@ -85,21 +75,18 @@ export const TRANSACTIONAL_SERVICE_SID = "MG1942fbb549187fcf77c0e860405abf58";
 export const SMS_COUNTRIES: Readonly<Record<string, SmsCountryProfile>> = {
   US: {
     zones: "nanp_area_code",
-    window: DAY,
     sender: "toll_free",
     registrationRequired: false,
     replyable: true,
   },
   CA: {
     zones: "nanp_area_code",
-    window: DAY,
     sender: "toll_free",
     registrationRequired: false,
     replyable: true,
   },
   NG: {
     zones: ["Africa/Lagos"],
-    window: { start: H(8), end: H(20) },
     sender: "termii",
     registrationRequired: false,
     replyable: true,
@@ -107,10 +94,7 @@ export const SMS_COUNTRIES: Readonly<Record<string, SmsCountryProfile>> = {
   GB: eu(["Europe/London"], {
     note: "generic IDs blocked; protected brand IDs need MEF registration",
   }),
-  // France: 08:00–21:30, never on Sunday.
-  FR: eu(["Europe/Paris"], {
-    window: { start: H(8), end: H(21, 30), days: [1, 2, 3, 4, 5, 6] },
-  }),
+  FR: eu(["Europe/Paris"]),
   DE: eu(["Europe/Berlin"]),
   NL: eu(["Europe/Amsterdam"], {
     note: "guideline table ambiguous; confirm alpha support",
@@ -190,21 +174,17 @@ export function smsCountryProfile(
 export const CA_AREACODE_TZ: Readonly<Record<string, readonly string[]>> =
   nanpZonesFor("CA");
 
-// META-ORCH-1161 / #4892 — US NANP area code → IANA zone(s). FCC/TCPA quiet
-// hours are RECIPIENT-LOCAL (8 AM–9 PM), so the zone comes from the area code,
-// never a fixed Eastern anchor. #4892: derived from NANPA (every in-service
-// code in the 50 states and DC; PR, VI, GU, MP and AS resolve to their own
-// country and are never texted as US). A code spanning zones lists each one;
-// Arizona is America/Phoenix (no DST). An area code missing here has no known
-// local time: marketing-send then sends at once (Seth, 14 Dec 2026).
+// META-ORCH-1161 / #4892 — US NANP area code → IANA zone(s), derived from
+// NANPA (every in-service code in the 50 states and DC; PR, VI, GU, MP and AS
+// resolve to their own country and are never texted as US). A code spanning
+// zones lists each one; Arizona is America/Phoenix (no DST).
 export const US_AREACODE_TZ: Readonly<Record<string, readonly string[]>> =
   nanpZonesFor("US");
 
 /**
  * #4273 — the zones a recipient's number can be in, or null when Mingla
  * cannot establish its local time (an unmapped country, or a US/CA number
- * whose area code is not in the table). #4892: marketing-send no longer
- * fails a text for that; it sends it at once (no window to apply).
+ * whose area code is not in the table). Never a reason to hold or fail a text.
  */
 export function smsLocalZones(
   phone: string,
@@ -221,72 +201,4 @@ export function smsLocalZones(
   }
   const us = US_AREACODE_TZ[areaCode];
   return us === undefined ? null : us;
-}
-
-function localClock(
-  zone: string,
-  at: Date,
-): { minutes: number; day: number } | null {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      hour: "numeric",
-      minute: "numeric",
-      weekday: "short",
-      hour12: false,
-    }).formatToParts(at);
-    const get = (type: string) =>
-      parts.find((part) => part.type === type)?.value;
-    const hour = Number(get("hour")) % 24;
-    const minute = Number(get("minute"));
-    const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(
-      get("weekday") ?? "",
-    );
-    if (!Number.isFinite(hour) || !Number.isFinite(minute) || day < 0) {
-      return null;
-    }
-    return { minutes: hour * 60 + minute, day };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * #4273 — true only when `at` is inside the country's marketing window in
- * EVERY zone the number can be in. Unknown zone or country → false (deny).
- */
-export function isWithinSmsWindow(
-  phone: string,
-  countryCode: string | null,
-  at: Date,
-): boolean {
-  const profile = smsCountryProfile(countryCode);
-  const zones = smsLocalZones(phone, countryCode);
-  if (profile === null || zones === null || zones.length === 0) return false;
-  return zones.every((zone) => {
-    const clock = localClock(zone, at);
-    if (clock === null) return false;
-    const { start, end, days } = profile.window;
-    if (days !== undefined && !days.includes(clock.day)) return false;
-    return clock.minutes >= start && clock.minutes < end;
-  });
-}
-
-/**
- * #4273 — milliseconds until the window next opens for this number, found by
- * stepping forward in 15-minute steps (up to 8 days). Null when it never
- * opens in that time (unknown zone, or no allowed day).
- */
-export function msUntilSmsWindowOpens(
-  phone: string,
-  countryCode: string | null,
-  at: Date,
-): number | null {
-  const step = 15 * 60 * 1000;
-  for (let delta = 0; delta <= 8 * 24 * 60 * 60 * 1000; delta += step) {
-    if (isWithinSmsWindow(phone, countryCode, new Date(at.getTime() + delta))) {
-      return delta;
-    }
-  }
-  return null;
 }

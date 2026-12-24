@@ -285,8 +285,10 @@ Deno.test("#4959 T-R2 'Text only people without email' leaves out who the email 
 
 // ─── T-R3 ────────────────────────────────────────────────────────────────────
 Deno.test("#4959 T-R3 a Nigerian at 21:00 Lagos is held until 08:00 the next day (SC-8)", () => {
-  assertEquals(heldUntilFor("+2348030000001", "NG", LAGOS_21), "2026-12-20T07:00:00.000Z");
-  assertEquals(heldUntilFor("+2348030000001", "NG", LAGOS_10), null);
+  assertEquals(heldUntilFor("NG", LAGOS_21), "2026-12-20T07:00:00.000Z");
+  assertEquals(heldUntilFor("NG", LAGOS_10), null);
+  // 3 AM in New York: nobody else is ever held (#4931).
+  for (const country of ["US", "GB", "FR"]) assertEquals(heldUntilFor(country, new Date("2026-12-20T08:00:00Z")), null, country);
   const reach = textReachFor([person({})], { body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS, now: LAGOS_21 });
   assertEquals(reach.held, 1);
   assertEquals(reach.recipients[0].held_until, "2026-12-20T07:00:00.000Z");

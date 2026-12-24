@@ -89,7 +89,6 @@ function messageAll(people: UnfinishedRecipient[], gate?: (emails: string[]) => 
     },
     sendSms: () => Promise.resolve({ ok: true }),
     sendPush: () => Promise.resolve({ ok: true }),
-    smsWindowOpen: () => true,
     sender: (brand, d) => brandCampaignSender(brand, d),
     ...(domain === undefined ? {} : { senderDomain: () => Promise.resolve(domain) }),
     ...(gate === undefined ? {} : { emailGate: (_c: string, _b: string, emails: string[]) => gate(emails) }),
@@ -491,7 +490,6 @@ Deno.test("P-MIXED held email + 60 texts over several runs: 60/60 texts once, te
       return Promise.resolve({ ok: true });
     },
     sendPush: () => Promise.resolve({ ok: true }),
-    smsWindowOpen: () => true,
     sender: (brand, d) => brandCampaignSender(brand, d),
     emailGate: () => Promise.resolve({ blocked: new Map(), allowed: null, stop: "held" }),
     emailWait: (campaignId) => {

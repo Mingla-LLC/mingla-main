@@ -2512,7 +2512,6 @@
         "mingla-admin/src/pages/MessagesPage.jsx",
         "mingla-admin/src/services/teamChatService.js",
         "mingla-business/app/account/notifications.tsx",
-        "supabase/functions/_shared/quietHours.ts",
         "mingla-business/app/team/index.tsx",
         "mingla-business/app/+native-intent.tsx",
         "mingla-business/src/components/minglaTeam/TeamCommon.tsx",

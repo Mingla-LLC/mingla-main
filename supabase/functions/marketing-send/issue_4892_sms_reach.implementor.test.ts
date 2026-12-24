@@ -2,25 +2,21 @@
 //
 // Run: deno test --allow-read --allow-net --allow-env --no-check supabase/functions/marketing-send/issue_4892_sms_reach.implementor.test.ts
 //
-// MINGLA-INVARIANT: I-4892-UNKNOWN-LOCAL-TIME-SENDS-NOW | issue #4892 | A marketing text whose local time Mingla cannot work out is sent at once, never held or failed for it (Seth, 14 Dec 2026); a known zone keeps the quiet-hours hold.
+// MINGLA-INVARIANT: I-4931-TEXTS-GO-AT-ANY-HOUR | issue #4931 | A text is sent at once at any hour in every country; only a Nigerian one waits, from 8 PM to 8 AM when its networks drop texts, and is then sent.
 // MINGLA-INVARIANT: I-4892-INVALID-PHONE-IS-RECORDED | issue #4892 | A stored phone that is not E.164 is written as failed('invalid_recipient') and counted, never skipped without a row.
 //
-// Drives the real processClaimedCampaigns over a fake database at 07:00 UTC
-// (02:00 Eastern, out of every US window):
-//   - an area code Mingla cannot place (500) is texted now;
-//   - 336 (missing before #4892, Eastern now) and 202 are held for quiet hours;
+// Drives the real processClaimedCampaigns over a fake database at 3 in the morning:
+//   - every US number is texted now, one with an area code Mingla cannot place (500) included;
+//   - a Nigerian number is held at 3 AM in Lagos and sent at 8;
 //   - "(202) 555-0199" (not E.164) gets one failed row, invalid_recipient,
 //     and never reaches the provider — sealed Blast and legacy list alike.
-// FAILS ON REVERT: restore `fail("unknown_timezone")` in decideSmsDisposition
-// (500 is then failed, not texted), or restore the silent `continue` for a
-// non-E.164 phone (no invalid_recipient row).
 
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { FakeTime } from "https://deno.land/std@0.224.0/testing/time.ts";
 
 import { seededSmsSwitches } from "../_shared/__tests__/_issue4273SmsSwitchesFixture.ts";
 import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
-import { decideSmsDisposition, processClaimedCampaigns, SMS_INVALID_RECIPIENT } from "./index.ts";
+import { processClaimedCampaigns, SMS_INVALID_RECIPIENT } from "./index.ts";
 
 const t = (name: string, fn: () => Promise<void> | void) =>
   Deno.test({ name, sanitizeResources: false, sanitizeOps: false, fn });
@@ -29,11 +25,12 @@ const UNPLACED = "+15005550100"; // 500: not a geographic code, still routes as 
 const WAS_MISSING = "+13365550101"; // 336: North Carolina, Eastern
 const KNOWN = "+12025550142"; // 202: DC, Eastern
 const NOT_E164 = "(202) 555-0199";
-const NIGHT = new Date("2026-11-09T07:00:00Z"); // 02:00 EST
+const NIGERIAN = "+2348030000001";
+const NIGHT = new Date("2026-11-09T08:00:00Z"); // 03:00 in New York
 
 type Write = { table: string; op: string; payload: unknown };
 
-function fakeDb(writes: Write[], sealed: boolean) {
+function fakeDb(writes: Write[], sealed: boolean, phones: string[]) {
   const brandId = "48920000-0000-4000-8000-0000000000b1";
   const row = (key: string, phone: string) => ({
     contact_key: key,
@@ -104,12 +101,9 @@ function fakeDb(writes: Write[], sealed: boolean) {
           ? {
             data: {
               brand_id: brandId,
-              reach: { total: 4, reachable_email: 0, reachable_sms: 4 },
+              reach: { total: phones.length, reachable_email: 0, reachable_sms: phones.length },
               rows: [
-                row("unplaced", UNPLACED),
-                row("missing", WAS_MISSING),
-                row("known", KNOWN),
-                row("bad", NOT_E164),
+                ...phones.map((phone, n) => row(`guest-${n}`, phone)),
               ],
             },
             error: null,
@@ -119,11 +113,11 @@ function fakeDb(writes: Write[], sealed: boolean) {
   };
 }
 
-async function runNightSend(sealed: boolean) {
+async function runNightSend(sealed: boolean, at = NIGHT, phones = [UNPLACED, WAS_MISSING, KNOWN, NOT_E164]) {
   const writes: Write[] = [];
   const sentTo: string[] = [];
   const realSend = smsAdapter.send;
-  const time = new FakeTime(NIGHT);
+  const time = new FakeTime(at);
   smsAdapter.send = (input) => {
     sentTo.push(input.to);
     return Promise.resolve({
@@ -138,7 +132,7 @@ async function runNightSend(sealed: boolean) {
   try {
     const summary = await processClaimedCampaigns(
       // deno-lint-ignore no-explicit-any
-      fakeDb(writes, sealed) as any,
+      fakeDb(writes, sealed, phones) as any,
       [{
         id: "48920000-0000-4000-8000-0000000000c1",
         account_id: "48920000-0000-4000-8000-0000000000d1",
@@ -153,7 +147,7 @@ async function runNightSend(sealed: boolean) {
       {
         live: true,
         resendApiKey: "re_test_key",
-        smsRoutes: [{ country: "US", provider: "twilio" }],
+        smsRoutes: [{ country: "US", provider: "twilio" }, { country: "NG", provider: "termii" }],
         smsSwitches: seededSmsSwitches(),
         // deno-lint-ignore no-explicit-any
       } as any,
@@ -167,35 +161,28 @@ async function runNightSend(sealed: boolean) {
 
 const messageRows = (writes: Write[]) =>
   writes.filter((w) => w.table === "marketing_messages" && w.op === "upsert")
-    .map((w) => w.payload as { recipient_phone: string; status: string; failure_reason?: string });
-
-t("#4892 R-1 an unplaceable number is sent now; known zones still wait for quiet hours", () => {
-  assertEquals(decideSmsDisposition(UNPLACED, "US", NIGHT, null).action, "send");
-  assertEquals(decideSmsDisposition(WAS_MISSING, "US", NIGHT, null).action, "defer");
-  assertEquals(decideSmsDisposition(KNOWN, "US", NIGHT, null).action, "defer");
-  // Inside the window everyone goes.
-  const noon = new Date("2026-11-09T17:00:00Z");
-  assertEquals(decideSmsDisposition(WAS_MISSING, "US", noon, null).action, "send");
-});
+    .map((w) => w.payload as { recipient_phone: string; status: string; failure_reason?: string; next_attempt_at?: string });
 
 for (const sealed of [true, false]) {
   const kind = sealed ? "sealed Blast" : "legacy list";
-  t(`#4892 R-2 (${kind}) at 2 AM: 500 is texted, 336 and 202 are held, the bad number is recorded`, async () => {
+  t(`#4931 (${kind}) at 3 AM in New York every US number is texted now, and the bad number is recorded`, async () => {
     const { summary, writes, sentTo } = await runNightSend(sealed);
-    assertEquals(sentTo, [UNPLACED], JSON.stringify(summary));
+    assertEquals(sentTo, [UNPLACED, WAS_MISSING, KNOWN], JSON.stringify(summary));
     const rows = messageRows(writes);
-    const finalFor = (phone: string) => rows.filter((r) => r.recipient_phone === phone).at(-1);
-    assertEquals(finalFor(WAS_MISSING)?.status, "deferred");
-    assertEquals(finalFor(KNOWN)?.status, "deferred");
-    assertEquals(
-      rows.some((r) => r.failure_reason === "unknown_timezone"),
-      false,
-      "unknown_timezone is never written any more",
-    );
+    assertEquals(rows.filter((r) => r.status === "deferred"), []);
     const bad = rows.filter((r) => r.recipient_phone === NOT_E164);
     assertEquals(bad.length, 1, "one row for the number that is not E.164");
     assertEquals(bad[0].status, "failed");
     assertEquals(bad[0].failure_reason, SMS_INVALID_RECIPIENT);
     assertEquals(SMS_INVALID_RECIPIENT, "invalid_recipient");
+  });
+
+  t(`#4931 (${kind}) a Nigerian text at 3 AM in Lagos is held, then sent at 8`, async () => {
+    const night = await runNightSend(sealed, new Date("2026-11-09T02:00:00Z"), [NIGERIAN, KNOWN]);
+    assertEquals(night.sentTo, [KNOWN]);
+    const held = messageRows(night.writes).filter((r) => r.recipient_phone === NIGERIAN).at(-1)!;
+    assertEquals([held.status, held.failure_reason, held.next_attempt_at], ["deferred", "ng_operator_embargo", "2026-11-09T07:00:00.000Z"]);
+    const morning = await runNightSend(sealed, new Date("2026-11-09T07:00:00Z"), [NIGERIAN]);
+    assertEquals(morning.sentTo, [NIGERIAN]);
   });
 }

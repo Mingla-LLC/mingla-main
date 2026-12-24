@@ -1,6 +1,5 @@
 // #4931: the door to Mingla's own push sender. Plain fetch, so no supabase-js types cross into the
 // many functions that send a push.
-import { pushKind } from "./pushKinds.ts";
 
 /** The two apps a push can go to. */
 export type PushApp = "consumer" | "business";
@@ -57,21 +56,6 @@ export async function queueOwnPush(
   const d = answer.data as { route?: unknown; message_id?: unknown; phones?: unknown } | null;
   if (d?.route !== "mingla" || typeof d.message_id !== "string") return { ok: false };
   return { ok: true, messageId: d.message_id, phones: typeof d.phones === "number" ? d.phones : null };
-}
-
-/**
- * What a push of this kind may do during a person's quiet hours: go out now (without sound for a
- * chat), or null to do what the caller does today. Only our own sender can send without sound, so
- * everyone else keeps today's rule.
- */
-export async function nightSend(
-  kind: string,
-  app: PushApp,
-  userId: string,
-): Promise<{ silent: boolean } | null> {
-  const rule = pushKind(kind).night;
-  if (rule === "wait" || (await pushRoute(app, userId)) !== "mingla") return null;
-  return { silent: rule === "silent" };
 }
 
 /** A busy chat makes one sound, then updates quietly for this long. */

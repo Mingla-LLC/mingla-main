@@ -8,7 +8,8 @@
 //
 // Decision 17: a request never creates an invite. The host's send only records
 // intent: brand_form_request_enqueue writes one queued row per person (the
-// 24-hour per-person throttle, the per-brand daily text limit, quiet hours).
+// 24-hour per-person throttle, the per-brand daily text limit). A Nigerian text
+// waits for 8 AM while its networks drop texts; nothing else waits (#4931).
 // The drain claims pages of 25 (brand_form_request_claim_batch mints each
 // guest's personal link) and sends each through the existing notify v2
 // dispatcher: a text to the phone on file, else an email, honouring consent.
@@ -28,6 +29,7 @@ import {
   brandFormRequestPushDeepLink,
 } from "./brandFormNotify.ts";
 import { countryFromE164 } from "./e164Country.ts";
+import { ngEmbargoNow, ngTextHeldUntil } from "./ngSmsEmbargo.ts";
 
 // #4541 R3.1: push is a database switch, not a code constant. BRAND_FORMS_PUSH
 // (off until Seth turns it on) and BRAND_FORMS_PUSH_EMAIL_ALONGSIDE (on during the
@@ -304,7 +306,7 @@ export async function sendClaimed(
   deps: FormRequestDeps,
   c: ClaimedRequest,
   settings: FormRequestPushSettings = PUSH_SETTINGS_OFF,
-): Promise<boolean> {
+): Promise<"sent" | "failed" | "waiting"> {
   const route = c.route.filter((ch) =>
     ch !== "push" || (settings.push && c.userId !== null)
   );
@@ -348,6 +350,19 @@ export async function sendClaimed(
       ? c.email
       : null;
     if (channel !== "push" && contact === null) continue;
+    if (channel === "sms") {
+      // The claim already leaves these for the morning; this is a push that did not deliver, or the
+      // minute the networks close. The guest keeps the text, sent when it can arrive (#4931).
+      const until = ngTextHeldUntil(countryFromE164(c.phone), ngEmbargoNow());
+      if (until !== null) {
+        const waiting = await deps.rpc("brand_form_request_wait", {
+          p_send_id: c.sendId,
+          p_until: until.toISOString(),
+        });
+        if (waiting.error !== null) console.error("[brand-form-request] wait failed", c.sendId);
+        return "waiting";
+      }
+    }
     try {
       const result = channel === "push"
         ? await deps.dispatch({
@@ -391,7 +406,7 @@ export async function sendClaimed(
   if (settled.error !== null) {
     console.error("[brand-form-request] settle failed", c.sendId);
   }
-  return sentOn !== null;
+  return sentOn !== null ? "sent" : "failed";
 }
 
 export interface DrainOutcome {
@@ -449,9 +464,9 @@ export async function drainFormRequests(
       const results = await Promise.all(
         valid.slice(i, i + 5).map((c) => sendClaimed(deps, c, settings)),
       );
-      for (const ok of results) {
-        if (ok) out.sent += 1;
-        else out.failed += 1;
+      for (const result of results) {
+        if (result === "sent") out.sent += 1;
+        else if (result === "failed") out.failed += 1;
       }
     }
     if (rows.length < FORM_REQUEST_PAGE) return out;

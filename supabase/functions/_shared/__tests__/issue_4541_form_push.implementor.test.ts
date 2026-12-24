@@ -17,6 +17,7 @@ import {
   parseClaimed,
   sendClaimed,
 } from "../brandFormRequests.ts";
+import { __setNgEmbargoClock } from "../ngSmsEmbargo.ts";
 import {
   brandFormDeepLinkValid,
   brandFormRequestPushDeepLink,
@@ -102,7 +103,7 @@ Deno.test("T-OFF SC-26 with BRAND_FORMS_PUSH off no form push is sent, even if t
 
 Deno.test("T-ALONGSIDE SC-28 a delivered push is followed by the email, never a text", async () => {
   const h = deps();
-  assert(await sendClaimed(h.d, claim(), { push: true, emailAlongside: true }));
+  assertEquals(await sendClaimed(h.d, claim(), { push: true, emailAlongside: true }), "sent");
   assertEquals(h.sent.map((s) => s.requested_channel ?? (s.contact?.startsWith("+") ? "sms" : "email")), [
     "push",
     "email",
@@ -131,6 +132,33 @@ Deno.test("T-FALLBACK a push that does not deliver continues as today: text, the
   assertEquals(h.sent.length, 2);
   assertEquals(h.sent[1].contact, "+12025550188");
   assertEquals(h.settles[0].p_channel, "sms");
+});
+
+Deno.test("T-NIGHT (#4931) at 3 AM a US text goes at once; a Nigerian one goes back in the queue for 8", async () => {
+  const at3InNewYork = new Date("2028-07-01T07:00:00Z");
+  const at3InLagos = new Date("2028-07-01T02:00:00Z");
+  try {
+    __setNgEmbargoClock(() => at3InNewYork);
+    const us = deps();
+    assertEquals(await sendClaimed(us.d, claim({ route: ["sms", "email"] })), "sent");
+    assertEquals(us.sent.map((s) => s.contact), ["+12025550188"]);
+    __setNgEmbargoClock(() => at3InLagos);
+    const waits: Record<string, unknown>[] = [];
+    const ng = deps();
+    const rpc = ng.d.rpc;
+    ng.d.rpc = (fn, args) => {
+      if (fn === "brand_form_request_wait") waits.push(args);
+      return rpc(fn, args);
+    };
+    const nigerian = claim({ route: ["sms", "email"], phone: "+2348030000001" });
+    assertEquals(await sendClaimed(ng.d, nigerian), "waiting");
+    assertEquals([ng.sent.length, ng.settles.length], [0, 0], "nothing sent, nothing closed");
+    assertEquals(waits, [{ p_send_id: SEND, p_until: "2028-07-01T07:00:00.000Z" }]);
+    __setNgEmbargoClock(() => new Date("2028-07-01T07:00:00Z"));
+    assertEquals(await sendClaimed(ng.d, nigerian), "sent");
+  } finally {
+    __setNgEmbargoClock(null);
+  }
 });
 
 Deno.test("T-LINK SC-27 the push opens what app 1.3.0 understands: the purchase page with the form named", async () => {

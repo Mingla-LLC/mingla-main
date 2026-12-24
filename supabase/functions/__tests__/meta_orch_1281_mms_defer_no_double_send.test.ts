@@ -8,8 +8,7 @@
 // audience. Proves the ORCH-1270 anti-double-send machinery still holds when
 // media rides the send (I-PROPOSED-1270 intact under 1282) and enforces the
 // per-market media rule (I-PROPOSED-1282-MMS-NG-DROPS-MEDIA) end-to-end:
-//   1. A deferred (out-of-window) recipient triggers NO provider call — media is
-//      never sent early.
+//   1. A deferred (held Nigerian) recipient triggers NO provider call.
 //   2. An in-window recipient is dispatched to Twilio EXACTLY ONCE with its
 //      MediaUrl — even after a LOST terminal write leaves the row at the
 //      non-terminal 'queued' status carrying a provider_message_id and cron
@@ -20,7 +19,7 @@
 //
 // This composes the REAL exported functions (no re-implementation):
 //   - shouldSkipDispatchedRecipient  (marketing-send/index.ts)  — the F-DS-1 guard
-//   - decideSmsDisposition           (marketing-send/index.ts)  — defer/send/fail
+//   - decideSmsDisposition           (marketing-send/index.ts)  — defer/send
 //   - smsAdapter.send                (_shared/adapters/smsAdapter.ts) — MediaUrl
 //
 // Run:
@@ -66,10 +65,8 @@ const t = (name: string, fn: () => void | Promise<void>) =>
 const MEDIA_URL =
   "https://x.supabase.co/storage/v1/object/public/brand_covers/brand-1/marketing-mms/tok.jpg";
 
-// Deterministic clocks (UTC). +1 area code 212 → America/New_York.
-//   OUT of window: 05:00 EDT  = 09:00Z (before the 08:00 local open) → DEFER.
-//   IN  window:    10:00 EDT  = 14:00Z (inside 08:00–21:00 local)    → SEND.
-const OUT_OF_WINDOW = new Date("2026-06-15T09:00:00Z");
+// Deterministic clocks (UTC). Only a Nigerian text is ever held, 20:00 to 08:00 in Lagos (#4931).
+const OUT_OF_WINDOW = new Date("2026-06-15T02:00:00Z"); // 03:00 in Lagos, 22:00 in New York
 const IN_WINDOW = new Date("2026-06-15T14:00:00Z");
 
 function setDualEnv() {
@@ -108,11 +105,7 @@ async function sendLoopPass(
   if (shouldSkipDispatchedRecipient(existing)) return "skipped";
 
   // Rules 2–4 — the REAL shipped disposition helper.
-  const disp = decideSmsDisposition(contact.phone, contact.cc, now, existing);
-  if (disp.action === "fail") {
-    store.set(contact.phone, { status: "failed", provider_message_id: null });
-    return "failed";
-  }
+  const disp = decideSmsDisposition(contact.cc, now, existing);
   if (disp.action === "defer") {
     // Deferred rows carry NO provider call and NO media — held for next window.
     store.set(contact.phone, {
@@ -192,14 +185,14 @@ t("MMS media survives defer→send→lost-write→cron-repick with NO double-sen
     const us = { phone: "+12125551234", cc: "US" }; // NY area code → America/New_York
     const ng = { phone: "+2348012345678", cc: "NG" };
 
-    // ── PASS 1 — campaign fires while the US recipient is OUT of window ─────────
-    const p1 = await sendLoopPass(store, us, [MEDIA_URL], OUT_OF_WINDOW);
+    // ── PASS 1 — the campaign fires at night in Lagos: the Nigerian text is held ──
+    const p1 = await sendLoopPass(store, ng, [MEDIA_URL], OUT_OF_WINDOW);
     assertEquals(p1, "defer"); // held; no provider call yet
-    assertEquals(twilioSendsTotal, 0, "deferred recipient must NOT hit Twilio");
-    assertEquals(store.get(us.phone)?.provider_message_id ?? null, null);
+    assertEquals(twilioSendsTotal, 0, "a held recipient must NOT hit a provider");
+    assertEquals(store.get(ng.phone)?.provider_message_id ?? null, null);
 
-    // ── PASS 2 — cron re-pick in-window → send WITH media (the dispatch) ────────
-    const p2 = await sendLoopPass(store, us, [MEDIA_URL], IN_WINDOW);
+    // ── PASS 2 — the US recipient goes at once, at any hour, WITH media ─────────
+    const p2 = await sendLoopPass(store, us, [MEDIA_URL], OUT_OF_WINDOW);
     assertEquals(p2, "sent");
     assertEquals(twilioSendsTotal, 1, "exactly one Twilio dispatch so far");
     assertEquals(twilioMediaUrlSends, 1, "the MMS MediaUrl rode the send once");

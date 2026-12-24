@@ -25,11 +25,8 @@
 // acceptance as delivery, and wrote `sent`.
 //
 // THE RULE NOW: inside the embargo, a Nigerian `generic` send is DEFERRED, not
-// attempted. Deferral is not a new idea in this codebase — `marketing-send` has
-// enforced NG quiet hours of 08:00–20:00 WAT since META-ORCH-1161, which is the
-// EXACT COMPLEMENT of this window. The transactional rail simply never learned
-// it, because transactional was designed to ride `dnd`, which is exempt. Until
-// #1480 lands, both rails share one window and one source of truth: this file.
+// attempted. Until #1480 lands, transactional and marketing texts share one
+// window and one source of truth: this file.
 //
 // A DEFERRED MESSAGE IS NOT A DROPPED ONE. It is held and re-attempted when the
 // window opens, so the buyer's text ARRIVES — late, but real — and the ledger
@@ -142,6 +139,21 @@ export function nextNgGenericWindowOpen(at: Date = new Date()): Date {
   if (driftMinutes > 720) driftMinutes -= 1440;
   if (driftMinutes < -720) driftMinutes += 1440;
   return new Date(candidate.getTime() - driftMinutes * 60_000);
+}
+
+/** A text picked this close to 20:00 WAT waits too, so the network never refuses one part way. */
+const NG_HOLD_LEAD_MS = 60_000;
+
+/**
+ * #4931 — the only reason a text ever waits: its network. Nigerian operators drop ours from 20:00
+ * to 08:00 WAT, so a Nigerian text is held and sent at 08:00. Every other text goes at once, at any
+ * hour; Mingla never decides that it is too late to write to somebody.
+ * Returns when it can go, or null for now.
+ */
+export function ngTextHeldUntil(countryCode: string | null, at: Date): Date | null {
+  if (countryCode?.toUpperCase() !== "NG") return null;
+  if (!isNgGenericEmbargoed(at) && !isNgGenericEmbargoed(new Date(at.getTime() + NG_HOLD_LEAD_MS))) return null;
+  return nextNgGenericWindowOpen(at);
 }
 
 // ===========================================================================

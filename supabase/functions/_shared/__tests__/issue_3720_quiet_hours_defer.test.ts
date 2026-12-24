@@ -1,64 +1,45 @@
 /**
- * #3720 Slice B — quiet-hours defer (not drop) contracts.
+ * #3720 made a queue for pushes that waited for the morning. Nothing waits any more (#4931), but the
+ * queue stayed: every guest notification goes through it. This keeps the queue working and the hold gone.
  */
 import {
   assert,
   assertEquals,
   assertStringIncludes,
 } from "https://deno.land/std@0.168.0/testing/asserts.ts";
-import {
-  isQuietHours,
-  LEGACY_QUIET_HOURS_CATEGORY,
-  nextQuietHoursEnd,
-} from "../quietHours.ts";
 
-const dispatchSrc = Deno.readTextFileSync(
-  new URL("../../notify-dispatch/index.ts", import.meta.url),
-);
-const drainSrc = Deno.readTextFileSync(
-  new URL("../../notify-outbox-drain/index.ts", import.meta.url),
-);
-const migSrc = Deno.readTextFileSync(
-  new URL(
-    "../../../migrations/20271014003720_issue_3720_quiet_hours_outbox_defer.sql",
-    import.meta.url,
-  ),
-);
+const FUNCTIONS = new URL("../../", import.meta.url);
+const read = (path: string) => Deno.readTextFileSync(new URL(path, FUNCTIONS));
+const code = (path: string) => read(path).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 
-Deno.test("#3720 quiet hours: 22:00 local is quiet; 10:00 is not (fixed Instant)", () => {
-  // 2026-10-14 02:00 UTC = 22:00 America/New_York (EDT, UTC-4)
-  const late = new Date("2026-10-14T02:00:00.000Z");
-  assertEquals(isQuietHours("America/New_York", late), true);
-  // 2026-10-14 14:00 UTC = 10:00 America/New_York
-  const day = new Date("2026-10-14T14:00:00.000Z");
-  assertEquals(isQuietHours("America/New_York", day), false);
+Deno.test("#3720 the queue: its category is seeded, claimed and sent by the drain", () => {
+  const migration = read("../migrations/20271014003720_issue_3720_quiet_hours_outbox_defer.sql");
+  for (const word of ["legacy_quiet_hours_push", "retry_wait", "next_attempt_at", "claim_notification_outbox"]) {
+    assertStringIncludes(migration, word);
+  }
+  assertStringIncludes(code("notify-outbox-drain/index.ts"), '"legacy_quiet_hours_push"');
 });
 
-Deno.test("#3720 nextQuietHoursEnd is after now when currently quiet", () => {
-  const late = new Date("2026-10-14T02:00:00.000Z");
-  const next = nextQuietHoursEnd("America/New_York", late);
-  assert(new Date(next).getTime() > late.getTime());
+Deno.test("#4931 the dispatcher and the drain never read the hour to decide whether to send", () => {
+  for (const path of ["notify-dispatch/index.ts", "notify-outbox-drain/index.ts", "_shared/notifyV2.ts", "_shared/push/ownSender.ts"]) {
+    const source = code(path);
+    assert(!/"quiet_hours"|isQuietHours|QuietUntil|nightSend|ringAtNight/.test(source), path);
+  }
 });
 
-Deno.test("#3720 notify-dispatch parks quiet hours on outbox (retryPending)", () => {
-  assertStringIncludes(dispatchSrc, 'reason: "quiet_hours"');
-  assertStringIncludes(dispatchSrc, "retryPending: true");
-  assertStringIncludes(dispatchSrc, "next_attempt_at");
-  assertStringIncludes(dispatchSrc, "LEGACY_QUIET_HOURS_CATEGORY");
-  assertEquals(LEGACY_QUIET_HOURS_CATEGORY, "legacy_quiet_hours_push");
-  assertStringIncludes(dispatchSrc, "quietHoursRetry");
-  assertStringIncludes(dispatchSrc, "quietHoursRetry !== true");
-});
-
-Deno.test("#3720 notify-outbox-drain re-drives legacy_quiet_hours_push", () => {
-  assertStringIncludes(drainSrc, "legacy_quiet_hours_push");
-  assertStringIncludes(drainSrc, "quietHoursRetry: true");
-  assertStringIncludes(drainSrc, 'status: "retry_wait"');
-});
-
-Deno.test("#3720 migration seeds category + claim reclaim of retry_wait", () => {
-  assertStringIncludes(migSrc, "legacy_quiet_hours_push");
-  assertStringIncludes(migSrc, "retry_wait");
-  assertStringIncludes(migSrc, "next_attempt_at");
-  assertStringIncludes(migSrc, "claim_notification_outbox");
+Deno.test("#4931 the Nigerian networks' hours live in one file, and nothing else keeps night hours", () => {
+  const holds: string[] = [];
+  const walk = (dir: URL) => {
+    for (const entry of Deno.readDirSync(dir)) {
+      const url = new URL(entry.name + (entry.isDirectory ? "/" : ""), dir);
+      if (entry.isDirectory) {
+        if (entry.name !== "__tests__" && entry.name !== "node_modules") walk(url);
+      } else if (entry.name.endsWith(".ts") && !entry.name.includes(".test.")) {
+        const path = url.href.slice(FUNCTIONS.href.length);
+        if (/quietHoursUntil|isQuietHours|isWithinQuietHours|isWithinSmsWindow|smsWindowOpen|quiet_hours_unreachable/.test(code(path))) holds.push(path);
+      }
+    }
+  };
+  walk(FUNCTIONS);
+  assertEquals(holds, []);
 });

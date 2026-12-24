@@ -15,8 +15,8 @@
 // Money rules: a text is only ever handed to the SMS adapter once per number per campaign (the unique constraint and
 // a batch claim that never re-sends a row whose send may already have reached the provider:
 // I-ADMIN-TEXT-ONCE-PER-CAMPAIGN), only to marketing 'yes' people (I-ADMIN-TEXT-CONSENT-YES), only on the route the
-// country switches give (I-ADMIN-TEXT-ROUTE-FROM-SWITCHES), and never outside the country's daytime window: such a
-// person is held and sent when the window opens (I-ADMIN-TEXT-HOLD-NOT-SKIP).
+// country switches give (I-ADMIN-TEXT-ROUTE-FROM-SWITCHES), at any hour. Only a Nigerian number waits, from 8 PM
+// to 8 AM when its networks drop texts: held, then sent at 8 AM (I-ADMIN-TEXT-HOLD-NOT-SKIP).
 
 import {
   type SmsAdapterResult,
@@ -569,7 +569,7 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         return { campaign_id: campaign.id, ok: false, retry: true, error: "goal_check_failed" };
       }
     }
-    // Pass 1: opt-outs, goal, switch and daytime, with no read of People.
+    // Pass 1: opt-outs, goal, switch and network hours, with no read of People.
     type Ready = { row: Record<string, unknown>; phone: string; country: string; route: NonNullable<ReturnType<typeof smsMarketingRouteFromSwitches>>; now: Date; personalization: { first_name?: string | null; email?: string | null } };
     const ready: Ready[] = [];
     for (const row of claimed) {
@@ -596,7 +596,7 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         continue;
       }
       const now = nowOf(deps);
-      const heldUntil = heldUntilFor(phone, country, now);
+      const heldUntil = heldUntilFor(country, now);
       if (heldUntil !== null) {
         settled.add(row.id);
         await updateRow(db, row.id, { status: "held", held_until: heldUntil, next_attempt_at: heldUntil, failed_reason: null });

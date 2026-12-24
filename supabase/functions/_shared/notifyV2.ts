@@ -92,9 +92,7 @@ import {
 // #4931 — the new host moments: ids-only push data, filed under their brand.
 import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMoments.ts";
 
-import { nightSend } from "./push/ownSender.ts";
 import { resolveOneSignalApp } from "./push-utils.ts";
-import { isQuietHours } from "./quietHours.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
@@ -460,21 +458,6 @@ function pickIds(payload: Record<string, unknown>, keys: readonly string[]): Rec
   return Object.fromEntries(
     keys.filter((key) => typeof payload[key] === "string").map((key) => [key, payload[key]]),
   );
-}
-
-/** #4931: a chat that arrives in this person's quiet hours makes no sound (our own sender only). */
-async function quietAtNight(client: MinimalClient, input: DispatchV2Input): Promise<boolean> {
-  if (!input.user_id) return false;
-  const night = await nightSend(
-    input.category_key,
-    resolveOneSignalApp(input.category_key),
-    input.user_id,
-  );
-  if (!night?.silent) return false;
-  const { data, error } = await client.from("profiles").select("timezone")
-    .eq("id", input.user_id).maybeSingle();
-  if (error) return false;
-  return isQuietHours((data as { timezone?: string | null } | null)?.timezone ?? null);
 }
 
 /** #4931 wave 3: `{ threadId }` for a grouped team notice, else nothing. */
@@ -954,7 +937,6 @@ export async function dispatchV2(
             : {}),
           // #4931 wave 3: a busy spell stacks as one thread per chat or listing.
           ...hostSpellThread(input.category_key, input.payload),
-          ...(await quietAtNight(client, input) ? { silent: true } : {}),
           idempotencyKey: nid,
         });
         await completeChannel(

@@ -23,7 +23,6 @@ import {
   parseUnfinishedSendBody,
   renderUnfinishedMessageEmail,
   runUnfinishedSend,
-  smsHeldForQuietHours,
   tokenValues,
   type UnfinishedClaim,
   type UnfinishedDeps,
@@ -48,7 +47,6 @@ function person(id: string, channel: UnfinishedMethod, extra: Partial<Unfinished
     email: channel === "email" ? `${id}@guest.test` : null,
     phone: channel === "sms" ? "+2348030000000" : null,
     userId: channel === "push" ? "33333333-3333-4333-8333-333333333333" : null,
-    clientTz: channel === "sms" ? "Africa/Lagos" : null,
     eventId: EVENT,
     eventTitle: "Rooftop Supper",
     eventTimezone: "Africa/Lagos",
@@ -81,6 +79,8 @@ interface Calls {
   pages: Array<{ campaignId: string; after: string | null; limit: number }>;
   finish: Array<{ ledgerId: string; ok: boolean; reason: string | null }>;
   finalized: string[];
+  /** Campaigns the server will finish later: id, reason, when, people the event start cut. */
+  waits: unknown[][];
 }
 
 /**
@@ -99,12 +99,11 @@ function fakeDeps(opts: {
   tick?: number;
   now?: number;
   failRecipients?: boolean;
-  windowOpen?: boolean;
   ledger?: Set<string>;
   /** The words the group was created with (each campaign's channel_payload). Default: BODY's. */
   stored?: UnfinishedMethodsInput;
 }): { deps: UnfinishedDeps; calls: Calls; ledger: Set<string> } {
-  const calls: Calls = { email: [], sms: [], push: [], begin: [], pages: [], finish: [], finalized: [] };
+  const calls: Calls = { email: [], sms: [], push: [], begin: [], pages: [], finish: [], finalized: [], waits: [] };
   const ledger = opts.ledger ?? new Set<string>();
   const sent = new Set<string>();
   let clock = opts.now ?? NOON;
@@ -171,7 +170,10 @@ function fakeDeps(opts: {
       calls.push.push(input);
       return Promise.resolve({ ok: true });
     },
-    smsWindowOpen: () => opts.windowOpen ?? true,
+    emailWait: (campaignId, reason, nextAt, eventStarted) => {
+      calls.waits.push([campaignId, reason, nextAt, eventStarted]);
+      return Promise.resolve();
+    },
     sender: () => ({ fromHeader: "Harmattan Club <harmattan-club@campaigns.usemingla.com>", replyTo: "support@usemingla.com" }),
     live: opts.live ?? true,
     webOrigin: "https://host.usemingla.com",
@@ -337,26 +339,35 @@ Deno.test("U-13 a recipients read that fails leaves the campaign sending (done:f
   assertEquals(calls.finalized, []);
 });
 
-Deno.test("U-14 texts are held in quiet hours (pending Seth): 23:30 in the buyer's zone, or the country window closed", async () => {
-  // 22:30 UTC = 23:30 in Lagos.
-  const night = Date.parse("2026-12-18T22:30:00Z");
+Deno.test("U-14 at 3 AM everything goes at once, except a Nigerian text: the server sends that at 8 (#4931)", async () => {
+  const night = Date.parse("2026-12-18T02:00:00Z"); // 3 AM in Lagos
+  const recipients = {
+    push: [person("pia", "push")],
+    email: [person("sam", "email")],
+    sms: [person("pat", "sms"), person("una", "sms", { phone: "+12125550123" })],
+  };
+  const { deps, calls, ledger } = fakeDeps({ recipients, now: night });
+  const result = await runUnfinishedSend("actor", BODY, deps);
+  assertEquals([calls.push.length, calls.email.length, calls.sms.map((c) => c.to)], [1, 1, ["+12125550123"]]);
+  assertEquals([result.dropped, result.textWaitingCount, result.done], [0, 1, true]);
+  assert(!calls.begin.some((b) => b.unfinishedId === "pat"), "a waiting text is not claimed");
+  assertEquals(calls.waits, [["c-sms", "retry", "2026-12-18T07:00:00.000Z", 0]]);
+  assert(!calls.finalized.includes("c-sms"), "its campaign stays open");
+  // At 8 the server runs the same Message again: only the waiting person is left.
+  const morning = fakeDeps({ recipients, now: Date.parse("2026-12-18T07:00:00Z"), ledger, replay: true });
+  const rest = await runUnfinishedSend("actor", BODY, morning.deps);
+  assertEquals(morning.calls.sms.map((c) => c.to), ["+2348030000000"]);
+  assertEquals([rest.textWaitingCount, morning.calls.waits, morning.calls.finalized.includes("c-sms")], [undefined, [], true]);
+});
+
+Deno.test("U-14b a Nigerian text that would land after the event starts is not sent, and is said now", async () => {
   const { deps, calls } = fakeDeps({
-    recipients: { email: [person("sam", "email")], sms: [person("pat", "sms")] },
-    now: night,
+    recipients: { sms: [person("pat", "sms", { startsAt: "2026-12-18T07:00:00Z" })] },
+    now: Date.parse("2026-12-18T02:00:00Z"),
   });
   const result = await runUnfinishedSend("actor", BODY, deps);
-  assertEquals(calls.sms.length, 0, "no text at night");
-  assertEquals(calls.email.length, 1, "email is not held");
-  assertEquals(result.droppedReasons.quiet_hours, 1);
-  assert(!calls.begin.some((b) => b.unfinishedId === "pat"), "a held text is not claimed (the window and allowance stay free)");
-  // Day in the buyer's zone but the number's country window is shut: still held.
-  const closed = fakeDeps({ recipients: { sms: [person("pat", "sms")] }, windowOpen: false });
-  const r2 = await runUnfinishedSend("actor", BODY, closed.deps);
-  assertEquals(closed.calls.sms.length, 0);
-  assertEquals(r2.droppedReasons.quiet_hours, 1);
-  // The rule itself: the buyer's zone first, else the event's.
-  assert(smsHeldForQuietHours({ phone: "+2348030000000", clientTz: null, eventTimezone: "Africa/Lagos" }, new Date(night), () => true));
-  assert(!smsHeldForQuietHours({ phone: "+2348030000000", clientTz: "Africa/Lagos", eventTimezone: null }, new Date(NOON), () => true));
+  assertEquals([calls.sms.length, result.droppedReasons.event_started, result.textWaitingCount], [0, 1, undefined]);
+  assertEquals(calls.finalized, ["c-sms"]);
 });
 
 Deno.test("U-15 every refusal is counted by its reason, and nothing is sent for it", async () => {

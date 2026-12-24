@@ -3,7 +3,7 @@
 //
 //   validTextNumber   E.164 AND the country's length (R3: a +234 number must be +234 and 10 digits).
 //   textReachFor      who can be texted, who is left out and why (one reason each, in the order Admin shows), who is
-//                     held until daytime, and each person's route, footer and segments.
+//                     held for the Nigerian networks, and each person's route, footer and segments.
 //   validateTextBody  "Mingla:" first, only {first_name}, at most 1,000 characters.
 //   personalizeTextBody / textFooterFor / optOutLinkFor / newOptOutCode.
 //
@@ -16,11 +16,7 @@ import {
   sanitizeGsm7,
 } from "../_shared/adapters/smsAdapter.ts";
 import { normalizeE164, smsMarketingCountry } from "../_shared/e164Country.ts";
-import {
-  isWithinSmsWindow,
-  msUntilSmsWindowOpens,
-  smsLocalZones,
-} from "../_shared/smsCountries.ts";
+import { ngTextHeldUntil } from "../_shared/ngSmsEmbargo.ts";
 import {
   type SmsCountrySwitchesSnapshot,
   type SmsMarketingRoute,
@@ -227,18 +223,9 @@ export interface TextReach {
   encoding: "gsm7" | "ucs2";
 }
 
-/**
- * When a number outside its country's daytime window may be texted (I-ADMIN-TEXT-HOLD-NOT-SKIP): the ISO instant
- * the window next opens, or null to send now. A number with no known local time (a US area code missing from the
- * table) has no window to hold it to and is sent now, exactly as marketing-send does (#4892).
- */
-export function heldUntilFor(phone: string, country: string, now: Date): string | null {
-  const zones = smsLocalZones(phone, country);
-  if (zones === null || zones.length === 0) return null;
-  if (isWithinSmsWindow(phone, country, now)) return null;
-  const ms = msUntilSmsWindowOpens(phone, country, now);
-  // A window that never opens in 8 days (no allowed day) is checked again in a day; it is never sent outside it.
-  return new Date(now.getTime() + (ms ?? 24 * 3_600_000)).toISOString();
+/** When a text has to wait for its network (Nigeria, 8 PM to 8 AM), the ISO time it goes; null is now (#4931). */
+export function heldUntilFor(country: string, now: Date): string | null {
+  return ngTextHeldUntil(country, now)?.toISOString() ?? null;
 }
 
 function emptyReasons(): Record<TextReason, number> {
@@ -312,7 +299,7 @@ export function textReachFor(
     const segments = computeSegments(text);
     if (textEncoding(text) === "ucs2") encoding = "ucs2";
     maxSegments = Math.max(maxSegments, segments);
-    const heldUntil = heldUntilFor(phone, number.country, options.now);
+    const heldUntil = heldUntilFor(number.country, options.now);
     const personKey = typeof row.person_key === "string" && row.person_key ? row.person_key : `p:${phone}`;
     recipients.push({
       person_key: personKey,
