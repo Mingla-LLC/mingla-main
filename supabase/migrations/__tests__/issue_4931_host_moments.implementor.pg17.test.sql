@@ -63,6 +63,8 @@ BEGIN
     INSERT INTO public.reservations (id, brand_id, venue_id, reserved_for, party_size, status, source, created_via, guest_name, consumer_user_id)
     VALUES (md5(tag || k)::uuid, b, v, at, 4, k, 'mingla', 'consumer', 'Ada Obi', pg_temp.u('guest'));
   END LOOP;
+  -- the team already heard of the booking
+  UPDATE public.notification_outbox SET status = 'done' WHERE idempotency_key LIKE 'host_moment:table_booked:%';
   PERFORM pg_temp.sign_in(pg_temp.u('guest'));
   UPDATE public.reservations SET status = 'cancelled_by_guest' WHERE id = md5(tag || 'confirmed')::uuid;
   PERFORM pg_temp.sign_in(NULL);
@@ -201,7 +203,7 @@ SELECT pg_temp.eq(pg_temp.told('campaign_finished') || '/' || pg_temp.told('camp
 SELECT pg_temp.eq(pg_temp.says('campaign_finished', 'marketer'), 'Your campaign finished | "June party" went out: 1,200 messages. | mingla-business://(tabs)/marketing', 'H-4 two methods finish as one');
 SELECT pg_temp.eq(pg_temp.told('role_changed'), 'finance,finance,manager,manager', 'H-4 role changed: the person it is about');
 SELECT pg_temp.eq(pg_temp.told('invite_declined') || ' ' || pg_temp.says('invite_declined', 'admin'), 'admin Invite declined | Bola declined your invite to join Lagos Nights. | mingla-business://brand/' || :'b' || '/team', 'H-4 invite declined: whoever invited them');
-SELECT pg_temp.ok((SELECT bool_and(payload->>'brandId' = :'b' AND brand_id = :'b' AND status = 'pending') FROM public.notification_outbox WHERE idempotency_key LIKE 'host_moment:%'), 'H-4 every row names its brand and goes now');
+SELECT pg_temp.ok((SELECT bool_and(payload->>'brandId' = :'b' AND brand_id = :'b' AND (status = 'pending' OR category_key = 'business.table_booked')) FROM public.notification_outbox WHERE idempotency_key LIKE 'host_moment:%'), 'H-4 every row names its brand and goes now');
 SELECT public.host_moment_refund_stuck_v1(md5('hm-refund')::uuid, id, 'needs_attention', 1), public.host_moment_refund_stuck_v1(md5('hm-refund')::uuid, id, 'needs_attention', 1) FROM who;
 SELECT pg_temp.eq(pg_temp.told('refund_stuck'), 'admin,finance,mingla,owner', 'H-4 stuck refund: the same people who get it in Explorer today, once');
 SELECT pg_temp.eq(pg_temp.says('refund_stuck'), 'A refund is stuck | Afro Night: a ₦10,000 refund can''t finish until someone acts on it. | mingla-business://brand/' || :'b' || '/payments', 'H-4 stuck refund, in its own currency');
@@ -261,6 +263,23 @@ SET LOCAL session_replication_role = replica;
 UPDATE public.brand_team_members SET removed_at = NULL WHERE brand_id = :'b' AND user_id = pg_temp.u('admin');
 SET LOCAL session_replication_role = origin;
 
+-- H-7b what is no longer worth saying is taken back
+SELECT pg_temp.fresh();
+INSERT INTO public.reservations (id, brand_id, venue_id, reserved_for, party_size, status, source, created_via, guest_name, consumer_user_id)
+VALUES (md5('hm-quick')::uuid, :'b', :'v', '2031-06-07 18:30+00', 2, 'confirmed', 'mingla', 'consumer', 'Ada Obi', pg_temp.u('guest'));
+UPDATE public.reservations SET status = 'cancelled_by_guest' WHERE id = md5('hm-quick')::uuid;
+SELECT pg_temp.ok(pg_temp.told('table_cancelled') = '' AND (SELECT count(*) = 3 AND bool_and(status = 'done' AND last_error = 'withdrawn') FROM public.notification_outbox WHERE idempotency_key LIKE 'host_moment:%'), 'H-7b booked and cancelled before anyone heard: neither is sent');
+SELECT pg_temp.fresh();
+INSERT INTO public.notification_outbox (category_key, user_id, brand_id, payload, idempotency_key) VALUES ('business.role_removed', pg_temp.u('door'), :'b', '{}', 'hm-del-1'), ('business.role_removed', pg_temp.u('staff'), :'b', '{}', 'hm-del-2');
+UPDATE public.creator_accounts SET deleted_at = now() WHERE id = pg_temp.u('door');
+SELECT pg_temp.ok((SELECT string_agg(status, ',' ORDER BY idempotency_key) = 'done,pending' FROM public.notification_outbox), 'H-7b deleting your own account does not tell you that you were removed');
+UPDATE public.creator_accounts SET deleted_at = NULL WHERE id = pg_temp.u('door');
+SELECT pg_temp.fresh();
+INSERT INTO public.notification_channel_prefs (user_id, category_key, channel, enabled) VALUES (pg_temp.u('admin'), 'venue_request_action_needed', 'email', false);
+SELECT pg_temp.happen('noemail');
+SELECT pg_temp.eq((SELECT string_agg(contact, ',') FROM public.notification_outbox WHERE category_key = 'venue_request_action_needed' AND contact IS NOT NULL), 'hm-owner@example.test', 'H-7b the request email respects a person''s own email choice');
+DELETE FROM public.notification_channel_prefs WHERE user_id = pg_temp.u('admin');
+
 -- H-8 a notice that cannot be written never stops the thing itself
 SELECT pg_temp.fresh();
 ALTER TABLE public.notification_outbox ADD CONSTRAINT hm_break CHECK (idempotency_key NOT LIKE 'host_moment:%') NOT VALID;
@@ -282,6 +301,15 @@ SELECT pg_temp.ok(pg_temp.says('event_day') LIKE '%Afro Night is tonight | Doors
 SELECT pg_temp.ok(pg_temp.says('event_day') LIKE '%Rooftop Hang is today | Doors at 12:00 PM. 1 person going. | mingla-business://rsvp/' || :'r' || '%', 'H-9 an RSVP event counts who is approved');
 SELECT pg_temp.eq(pg_temp.told('door_duty'), 'door,scanner,scanner', 'H-9 door duty: people put on the door, not every manager and nobody removed');
 SELECT pg_temp.eq(pg_temp.says('door_duty', 'door'), 'You''re on the door tonight | Afro Night. Doors at 7:00 PM. | mingla-business://event/' || :'e', 'H-9 door duty says which event and when');
+SET LOCAL session_replication_role = replica;
+UPDATE public.event_dates SET start_at = start_at + interval '7 days', end_at = end_at + interval '7 days' WHERE id = :'d';
+SET LOCAL session_replication_role = origin;
+DELETE FROM public.notification_outbox WHERE idempotency_key NOT LIKE 'host_moment:event_day:%';
+SELECT pg_temp.clock('2031-06-14 08:05+00');
+SELECT pg_temp.ok((SELECT count(*) = 2 FROM public.notification_outbox WHERE category_key = 'business.event_day' AND user_id = pg_temp.u('owner') AND payload->>'title' LIKE 'Afro Night%'), 'H-9 an event that moved is announced again on its new day');
+SET LOCAL session_replication_role = replica;
+UPDATE public.event_dates SET start_at = start_at - interval '7 days', end_at = end_at - interval '7 days' WHERE id = :'d';
+SET LOCAL session_replication_role = origin;
 
 -- H-10 the morning after
 SELECT pg_temp.fresh();

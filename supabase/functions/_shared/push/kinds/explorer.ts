@@ -126,6 +126,11 @@ export const explorerKinds: Record<string, PushKind> = {
   // To the person who invited them.
   rsvp_guest_released: row("orders", "quiet", "wait", { link: linkTo("eventId", event), picture: eventPicture }),
   rsvp_event_updated: row("orders", "pop", "now", rsvpRow),
+  // The event or one night is cancelled: their order, their RSVP, or the event.
+  buyer_event_cancelled: row("tickets", "pop", "now", {
+    ...rsvpRow,
+    link: (d) => idIn(d, "orderId") ? purchase("order", idIn(d, "orderId")!) : rsvpRow.link!(d),
+  }),
   offering_invitation: row("updates", "pop", "wait", { link: linkTo("eventId", event), picture: eventPicture }),
   brand_form_request: row("tickets", "pop", "wait", { picture: eventPicture }),
   waitlist_spot_open: row("tickets", "pop", "now", { link: linkTo("eventId", event), picture: eventPicture }),

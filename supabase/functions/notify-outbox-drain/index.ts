@@ -695,6 +695,23 @@ export async function processGenericOutcome(
       return "failed";
     }
     try {
+      // #4931: it may have waited overnight. Cancelled since, or no longer going: say nothing.
+      if (stored.type === "event_reminder_guest" || stored.type === "followed_brand_event") {
+        const { data: stillTrue } = await admin.rpc("guest_moment_still_true_v1", {
+          p_type: stored.type,
+          p_user_id: stored.userId,
+          p_data: stored.data ?? {},
+        });
+        if (stillTrue === false) {
+          await admin.from("notification_outbox").update({
+            status: "done",
+            processed_at: new Date().toISOString(),
+            next_attempt_at: null,
+            last_error: "no_longer_true",
+          }).eq("id", id);
+          return "done";
+        }
+      }
       const res = await fetch(`${url}/functions/v1/notify-dispatch`, {
         method: "POST",
         headers: {

@@ -142,6 +142,29 @@ AS $function$
     AND category_key = 'legacy_quiet_hours_push';
 $function$;
 
+-- Asked just before sending, because a push can wait overnight: is it still true? An event that was
+-- cancelled, taken down or has started, and a person who is no longer going, hear nothing.
+CREATE FUNCTION public.guest_moment_still_true_v1(p_type text, p_user_id uuid, p_data jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $function$
+DECLARE v_event public.events%ROWTYPE;
+BEGIN
+  IF p_type NOT IN ('event_reminder_guest', 'followed_brand_event') THEN RETURN true; END IF;
+  SELECT * INTO v_event FROM public.events e WHERE e.id = (p_data->>'eventId')::uuid;
+  IF NOT FOUND OR v_event.deleted_at IS NOT NULL OR v_event.status NOT IN ('scheduled', 'live') THEN RETURN false; END IF;
+  IF p_type = 'followed_brand_event' THEN RETURN v_event.visibility = 'public'; END IF;
+  IF (p_data->>'startsAt')::timestamptz <= now() THEN RETURN false; END IF;
+  IF p_data->>'ticketId' IS NOT NULL THEN
+    RETURN EXISTS (SELECT 1 FROM public.tickets t WHERE t.id = (p_data->>'ticketId')::uuid
+                     AND t.holder_user_id = p_user_id AND t.status = 'valid');
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM public.event_rsvps r WHERE r.id = (p_data->>'registrationId')::uuid
+                   AND r.rsvp_status = 'going' AND r.approval_status = 'approved')
+    AND (p_data->>'guestId' IS NULL OR EXISTS (SELECT 1 FROM public.event_rsvp_guests g
+           WHERE g.id = (p_data->>'guestId')::uuid AND g.matched_user_id = p_user_id));
+END;
+$function$;
+
 -- The account that has proved it owns this email or number, or null.
 CREATE FUNCTION public.guest_moment_account_v1(p_email text, p_phone text)
 RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
@@ -635,12 +658,13 @@ BEGIN
     v_when := public.guest_moment_when_v1(v.start_at, v.tz);
     IF public.guest_moment_enqueue_v1(
          'event_reminder_guests', v.user_id, NULL,
-         'event_reminder_guest:' || v.event_id || ':' || v.date_key || ':' || v.bucket || ':' || v.user_id,
+         'event_reminder_guest:' || v.event_id || ':' || v.date_key || ':' || to_char(v.start_at AT TIME ZONE 'UTC', 'YYYYMMDD') || ':' || v.bucket || ':' || v.user_id,
          'event_reminder_guest',
          CASE WHEN v.bucket = '2h' THEN v.title || ' starts soon' ELSE v.title || ' is coming up' END,
          'It starts ' || v_when || '. Your pass is in Mingla.',
          jsonb_build_object('eventId', v.event_id, 'brandId', v.brand_id, 'ticketId', v.ticket_id,
-           'registrationId', v.registration_id, 'guestId', v.guest_id, 'eventTitle', v.title, 'whenText', v_when),
+           'registrationId', v.registration_id, 'guestId', v.guest_id, 'eventTitle', v.title, 'whenText', v_when,
+           'startsAt', v.start_at),
          v.link, v.brand_id,
          -- Two hours to go rings at night. The day-before one waits for the morning.
          jsonb_build_object('at_night', v.bucket = '2h')) THEN
@@ -862,6 +886,6 @@ BEGIN
   END LOOP;
 END
 $grants$;
-GRANT EXECUTE ON FUNCTION public.guest_moments_tick_v1(timestamptz), public.guest_lifecycle_nudges_v1(integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.guest_moment_still_true_v1(text, uuid, jsonb), public.guest_moments_tick_v1(timestamptz), public.guest_lifecycle_nudges_v1(integer) TO service_role;
 
 COMMIT;

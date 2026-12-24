@@ -6,6 +6,7 @@
  * no call here throws, blocks start-up or blocks sign-out.
  */
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Platform } from "react-native";
 
 import {
@@ -18,6 +19,8 @@ import { supabase } from "./supabase";
 const SDK_READY_TIMEOUT_MS = 20_000;
 export const REGISTER_AGAIN_MS = 24 * 60 * 60 * 1000;
 export const UNREGISTER_TIMEOUT_MS = 2_000;
+/** Whose phone the server thinks this is. Outlives sign-out, so a failed removal is tried again. */
+const REGISTERED_KEY = "push_registered_phone_v1";
 
 export interface PushDevice {
   userId: string;
@@ -58,8 +61,6 @@ let last: (PushDevice & { at: number }) | null = null;
 /** The server has no such function: stop asking until the next launch. */
 let unavailable = false;
 let watching = false;
-/** The register call on the wire, if any: sign-out waits for it. */
-let inFlight: Promise<void> | null = null;
 let queue: Promise<void> = Promise.resolve();
 
 function platform(): "ios" | "android" | null {
@@ -76,6 +77,41 @@ function installedBuild(): string | null {
   }
 }
 
+async function recorded(): Promise<{ userId: string; token: string } | null> {
+  try {
+    const value = JSON.parse((await AsyncStorage.getItem(REGISTERED_KEY)) ?? "null") as { userId?: unknown; token?: unknown } | null;
+    return typeof value?.userId === "string" && typeof value.token === "string" ? { userId: value.userId, token: value.token } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Needs no session. What fails (no signal) is tried again at the next launch or return. */
+async function release(): Promise<void> {
+  const os = platform();
+  const phone = await recorded();
+  if (os === null || phone === null || userId === phone.userId) return;
+  if (!unavailable) {
+    const { error } = await supabase.rpc("unregister_push_device", {
+      p_app: "business", p_platform: os, p_token: phone.token, p_user_id: phone.userId,
+    });
+    if (error && error.code !== "PGRST202") return;
+    if (error) unavailable = true;
+  }
+  await AsyncStorage.removeItem(REGISTERED_KEY);
+}
+
+/** Nobody is signed in on this phone, not even a session still being restored. */
+async function releaseIfSignedOut(): Promise<void> {
+  if (userId !== null || (await supabase.auth.getSession()).data.session) return;
+  await release();
+}
+
+function enqueue(work: () => Promise<void>): Promise<void> {
+  queue = queue.then(work).catch(() => {});
+  return queue;
+}
+
 async function register(): Promise<void> {
   const os = platform();
   const me = userId;
@@ -87,35 +123,35 @@ async function register(): Promise<void> {
   if (!shouldRegister(last, next, Date.now())) return;
   const { data } = await supabase.auth.getSession();
   if (data.session?.user?.id !== me || userId !== me) return;
-  const call = Promise.resolve(
-    supabase.rpc("register_push_device", {
-      p_app: "business",
-      p_platform: os,
-      p_token: address,
-      p_permission: next.permission,
-      p_app_build: next.build,
-    }),
-  ).then(({ error }) => {
-    if (error) {
-      if (error.code === "PGRST202") unavailable = true;
-      return;
-    }
-    last = { ...next, at: Date.now() };
+  // Written first: if the answer is lost, sign-out still knows there may be something to remove.
+  await AsyncStorage.setItem(REGISTERED_KEY, JSON.stringify({ userId: me, token: address }));
+  const { error } = await supabase.rpc("register_push_device", {
+    p_app: "business",
+    p_platform: os,
+    p_token: address,
+    p_permission: next.permission,
+    p_app_build: next.build,
   });
-  inFlight = call.catch(() => {});
-  await call;
+  if (error) {
+    if (error.code === "PGRST202") unavailable = true;
+    return;
+  }
+  if (userId === me) last = { ...next, at: Date.now() };
 }
 
 /** One report at a time; never rejects. */
 export function syncPushDevice(_reason: RegisterReason): Promise<void> {
-  queue = queue.then(register).catch(() => {});
-  return queue;
+  return enqueue(() => (userId === null ? releaseIfSignedOut() : register()));
 }
 
 /** The signed-in person changed. */
 export function setPushDeviceUser(next: string | null): void {
   userId = next;
-  if (next === null) return;
+  if (next === null) {
+    last = null;
+    void enqueue(releaseIfSignedOut);
+    return;
+  }
   if (!watching && platform() !== null) {
     watching = true;
     try {
@@ -133,36 +169,21 @@ export function setPushDeviceUser(next: string | null): void {
   void syncPushDevice("sign_in");
 }
 
-/** Before sign-out, while the session is still valid. Never hangs sign-out. */
+/** Before sign-out. Never hangs it and never throws; what fails is tried again (see `release`). */
 export async function unregisterPushDevice(): Promise<void> {
-  const os = platform();
-  const leaving = userId;
   userId = null; // a register not yet sent gives up
-  const work = async (): Promise<void> => {
-    // One already sent must land first, or it would re-attach this phone.
-    await inFlight;
-    const address = last?.token ?? (os === null ? null : normalisePushToken(os, token));
-    last = null;
-    if (os === null || address === null || unavailable) return;
-    // Past the time limit someone else may be signed in: leave their phone be.
-    const { data } = await supabase.auth.getSession();
-    if (leaving !== null && data.session?.user?.id !== leaving) return;
-    const { error } = await supabase.rpc("unregister_push_device", { p_app: "business", p_platform: os, p_token: address });
-    if (error?.code === "PGRST202") unavailable = true;
-  };
+  last = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      work(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, UNREGISTER_TIMEOUT_MS);
-      }),
-    ]);
-  } catch {
-    // Offline or refused: the server drops dead addresses on its own.
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+  await Promise.race([
+    // After a registration still on its way, or that would undo this.
+    enqueue(async () => {
+      if (userId === null) await release();
+    }),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, UNREGISTER_TIMEOUT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 export function __resetPushDeviceRegistrationForTests(): void {
@@ -171,6 +192,5 @@ export function __resetPushDeviceRegistrationForTests(): void {
   last = null;
   unavailable = false;
   watching = false;
-  inFlight = null;
   queue = Promise.resolve();
 }

@@ -346,6 +346,7 @@ BEGIN
   SELECT array_agg(DISTINCT m.user_id) INTO v_people FROM public.brand_team_members m
    WHERE m.brand_id = NEW.brand_id AND m.user_id IS NOT NULL
      AND public.push_moment_on_v1('enquiry_answered_clears', m.user_id, now());
+  IF v_people IS NULL THEN RETURN NULL; END IF;
   UPDATE public.notification_outbox o
      SET status = 'done', processed_at = now(), next_attempt_at = NULL, last_error = 'answered'
    WHERE o.user_id = ANY (v_people) AND o.category_key = ANY (v_kinds)

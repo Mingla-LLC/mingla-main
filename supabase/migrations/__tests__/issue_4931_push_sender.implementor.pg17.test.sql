@@ -43,7 +43,7 @@ SELECT pg_temp.ok(NOT has_table_privilege('service_role', 'public.push_devices',
 SELECT pg_temp.ok((SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
   AND (p.proname LIKE 'push\_%\_v1' OR p.proname LIKE '%register\_push\_device') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 'register_push_device,unregister_push_device', 'P-1 a signed-in person can only register and unregister');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'push\_%\_v1' OR p.proname LIKE '%register\_push\_device')
-  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR (NOT p.prosecdef AND p.proname <> 'push_moment_stamp_v1') OR NOT ('search_path=""' = ANY (p.proconfig)))), 'P-1 a stranger can call nothing; every function pins its search path');
+  AND ((p.proname <> 'unregister_push_device' AND has_function_privilege('anon', p.oid, 'EXECUTE')) OR (NOT p.prosecdef AND p.proname <> 'push_moment_stamp_v1') OR NOT ('search_path=""' = ANY (p.proconfig)))), 'P-1 a stranger can only take a phone off; every function pins its search path');
 
 -- P-2 the switch
 SELECT pg_temp.ok((SELECT bool_and(percent = 0) FROM public.push_apps) AND NOT EXISTS (SELECT 1 FROM public.push_test_people), 'P-2 ships switched off');
@@ -163,7 +163,7 @@ SELECT public.push_save_lookup_v1('business', :'a', jsonb_build_array(jsonb_buil
 SELECT pg_temp.ok((SELECT user_id = :'b' FROM public.push_devices WHERE platform = 'ios'), 'P-9 a stale answer from the old provider cannot take it back');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.push_devices WHERE user_id = :'a'), 'P-9 a phone the old provider no longer lists is dropped');
 SELECT pg_temp.sign_in(:'a');
-SELECT public.unregister_push_device('business', 'ios', :'ios');
+SELECT public.unregister_push_device('business', 'ios', :'ios', :'a');
 SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.push_devices), 'P-9 nobody can sign out someone else''s phone');
 SELECT pg_temp.sign_in(:'b');
 SELECT public.push_save_lookup_v1('business', :'b', '[]', clock_timestamp());
@@ -171,8 +171,26 @@ SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.push_devices), 'P-9 a phone t
 SELECT public.register_push_device('business', 'ios', :'ios', 'denied');
 SELECT pg_temp.ok(pg_temp.q(:'b', 'k8')->>'phones' = '0', 'P-9 notifications switched off on the phone means no push');
 SELECT pg_temp.ok((SELECT state = 'no_phone' FROM public.push_messages WHERE dedupe_key = 'k8'), 'P-9 notifications switched off on the phone means no push (as stored)');
-SELECT public.unregister_push_device('business', 'ios', upper(:'ios'));
-SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.push_devices), 'P-9 signing out removes the phone');
+SELECT pg_temp.sign_in(NULL);
+SET LOCAL ROLE anon;
+SELECT public.unregister_push_device('business', 'ios', upper(:'ios'), :'b');
+RESET ROLE;
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.push_devices), 'P-9 signing out removes the phone, even after the session is gone');
+
+-- P-9b the sign-in behind a phone ends somewhere else
+CREATE TABLE IF NOT EXISTS auth.sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL);
+SET LOCAL session_replication_role = replica;
+INSERT INTO auth.sessions (id, user_id) VALUES ('49310000-0000-4000-8000-0000000000e1', :'b');
+SET LOCAL session_replication_role = origin;
+SELECT set_config('request.jwt.claim.sub', :'b', true), set_config('request.jwt.claims', json_build_object('sub', :'b', 'role', 'authenticated', 'session_id', '49310000-0000-4000-8000-0000000000e1')::text, true);
+SELECT public.register_push_device('business', 'ios', :'ios', 'granted');
+SELECT pg_temp.ok(pg_temp.q(:'b', 'k9a')->>'phones' = '1', 'P-9b signed in: the phone hears');
+SET LOCAL session_replication_role = replica;
+DELETE FROM auth.sessions WHERE id = '49310000-0000-4000-8000-0000000000e1';
+SET LOCAL session_replication_role = origin;
+SELECT pg_temp.ok(pg_temp.q(:'b', 'k9b')->>'phones' = '0', 'P-9b signed out everywhere: that phone hears nothing more');
+DELETE FROM public.push_devices;
+SELECT pg_temp.sign_in(:'b');
 
 -- P-10 stale pushes, content, pictures
 SELECT public.register_push_device('business', 'ios', :'ios', 'granted');
@@ -192,7 +210,7 @@ SET LOCAL session_replication_role = replica;
 INSERT INTO public.brands (id, account_id, name, slug, default_currency, pricing_currency, payment_provider)
   VALUES ('49310000-0000-4000-8000-0000000000b1', gen_random_uuid(), 'Push brand', 'push-brand-4931', 'USD', 'USD', 'stripe');
 INSERT INTO public.events (id, brand_id, title, slug, event_type, status, visibility, timezone, currency, created_by)
-  VALUES ('49310000-0000-4000-8000-0000000000e1', '49310000-0000-4000-8000-0000000000b1', 'Night', 'push-night-4931', 'event', 'live', 'unlisted', 'UTC', 'USD', :'b');
+  VALUES ('49310000-0000-4000-8000-0000000000e1', '49310000-0000-4000-8000-0000000000b1', 'Night', 'push-night-4931', 'event', 'live', 'hidden', 'UTC', 'USD', gen_random_uuid());
 SET LOCAL session_replication_role = origin;
 SELECT pg_temp.q(:'b', 'inv', '{"kind":"offering_invitation","data":{"eventId":"49310000-0000-4000-8000-0000000000e1"}}'),
        pg_temp.q(:'b', 'inv2', '{"kind":"offering_invitation","data":{"eventId":"junk"}}'),

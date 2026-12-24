@@ -136,8 +136,8 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
     // #4931 — take this phone off the person's account while their session
     // still works (every caller signs out after this cleanup). Bounded, so it
     // never hangs a sign-out. Lazy require: see the payment clear below.
-    // Not after the fact: with no session, or with the next person's, there is
-    // nothing to remove, and a late call would undo their registration.
+    // Not after the fact: setUser() handles a session that ended by itself, and
+    // the next person's registration takes the phone over.
     if (!SESSION_ALREADY_CHANGED_REASONS.includes(reason)) {
       try {
         const { pushRegistration } =

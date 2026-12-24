@@ -453,6 +453,7 @@ function validDeepLink(
 
 const RSVP_PUSH_IDS = [
   "rsvp_id", "rsvpId", "event_id", "eventId", "guest_id", "guestId", "brand_id", "brandId",
+  "order_id", "orderId",
 ];
 
 function pickIds(payload: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
@@ -1343,6 +1344,8 @@ export interface SourceRefundChannelInput extends DispatchV2Input {
 }
 
 export interface RsvpChannelInput {
+  /** #4931: which push this is, when the category covers several. The category still decides consent. */
+  push_kind?: "rsvp_approved" | "rsvp_waitlist_promoted";
   channel: "in_app" | "push" | "email" | "sms";
   user_id: string | null;
   contact: string | null;
@@ -1473,10 +1476,10 @@ export async function dispatchRsvpChannel(
       data: {
         ...pickIds(input.payload, RSVP_PUSH_IDS),
         category_key: input.category_key,
-        type: input.category_key,
+        type: input.push_kind ?? input.category_key,
         deepLink: input.deep_link,
       },
-      routingType: input.category_key,
+      routingType: input.push_kind ?? input.category_key,
       beforeProviderIo: async () => {
         await markRsvpProviderIo(client, input);
       },
@@ -1568,7 +1571,9 @@ export async function dispatchRsvpChannel(
   const terminal = result.status === "skipped" ||
     safe === "invalid_recipient" ||
     safe === "recipient_opted_out" || safe === "provider_rejected";
+  // Queueing again is safe: our sender keeps one push per id.
   const definitiveRetry = safe === "provider_config_missing" ||
+    safe === "push_route_unavailable" || safe === "push_queue_unavailable" ||
     safe === "provider_rate_limited" || input.channel === "email";
   return {
     outcome: terminal
@@ -1855,6 +1860,8 @@ function adapterOutcome(result: {
   }
   if (
     safe === "provider_config_missing" ||
+    safe === "push_route_unavailable" ||
+    safe === "push_queue_unavailable" ||
     safe === "provider_rate_limited" ||
     (channel === "email" &&
       (safe === "provider_unavailable" || safe === "provider_timeout" ||

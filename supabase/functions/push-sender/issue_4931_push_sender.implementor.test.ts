@@ -1,6 +1,6 @@
 // MINGLA-INVARIANT: I-4931-PUSH-KEY-REFUSAL-KEEPS-PHONES | issue #4931 | An answer about our own key or project (Apple 403 and key reasons, Google 401/403/404 without UNREGISTERED) is key_refused, never gone, so a bad key can never remove anyone's phone.
 // MINGLA-INVARIANT: I-4931-PUSH-RESEND-REPLACES | issue #4931 | Every push carries its message id as Apple collapse id (or its own collapse key) and as custom.i on Android, so a resend after a lost answer replaces the first copy.
-// MINGLA-INVARIANT: I-4931-PUSH-ONE-SENDER | issue #4931 | sendPush asks for the route first: "mingla" queues and never calls the old provider, "provider" never queues, and an unknown route sends nowhere.
+// MINGLA-INVARIANT: I-4931-PUSH-ONE-SENDER | issue #4931 | sendPush asks for the route first: "mingla" queues and never calls the old provider, "provider" never queues, and an unknown route goes to the old provider.
 import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { appleRequest, channelFor, googleMessage, MAX_BODY_BYTES, type OutgoingPush, type PushContent } from "./payload.ts";
 import { appleProvider, googleProvider, type PushKeys, readAppleAnswer, readGoogleAnswer } from "./providers.ts";
@@ -8,6 +8,8 @@ import { lookUpPhones } from "./lookup.ts";
 import { type Finished, type Job, LAST_LOOK_MS, type Lookup, runSender } from "./run.ts";
 import { sendPush } from "../_shared/push-utils.ts";
 import { pushAdapter } from "../_shared/adapters/pushAdapter.ts";
+import { dispatchRsvpChannel, type MinimalClient, type RsvpChannelInput } from "../_shared/notifyV2.ts";
+import { processGenericOutcome } from "../notify-outbox-drain/index.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 const MESSAGE = "49310000-0000-4000-8000-000000000001";
@@ -266,14 +268,79 @@ Deno.test("switched on: it is marked, queued once, labelled ours, and the old pr
   });
 });
 
-Deno.test("switched on: no phone is 'skipped', a queue that fails is a failure, an unknown route sends nowhere", async () => {
+Deno.test("switched on: no phone is 'skipped', a queue that fails is a failure, an unknown route goes to the old provider", async () => {
   const send = () => pushAdapter.send({ userId: USER, title: "Hi", body: "There" });
   await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(200, { route: "mingla", message_id: MESSAGE, phones: 0 }) },
     async () => assertEquals((await send()).status, "skipped"));
   await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(500) }, async (calls) => {
     assertEquals([(await send()).error, names(calls).includes("notifications")], ["push_queue_unavailable", false]);
   });
+  // Nothing was queued with us, so the old provider, while it is still set up, sends it instead.
   await withServer({ push_route_v1: () => answer(503) }, async (calls) => {
-    assertEquals([(await send()).error, names(calls).includes("notifications")], ["push_route_unavailable", false]);
+    await send();
+    assertEquals([names(calls).includes("notifications"), names(calls).includes("push_enqueue_v1")], [true, false]);
   });
+});
+
+Deno.test("the old provider's keys gone: someone on our sender still gets theirs, someone on the old one is a plain failure", async () => {
+  const gone = ["ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY"];
+  const send = () => pushAdapter.send({ userId: USER, title: "Hi", body: "There" });
+  await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(200, { route: "mingla", message_id: MESSAGE, phones: 1 }) }, async () => {
+    gone.forEach((k) => Deno.env.delete(k));
+    assertEquals((await send()).status, "sent");
+  });
+  for (const route of [() => answer(200, "provider"), () => answer(503)]) {
+    await withServer({ push_route_v1: route }, async (calls) => {
+      gone.forEach((k) => Deno.env.delete(k));
+      assertEquals([(await send()).ok, names(calls).includes("notifications")], [false, false]);
+    });
+  }
+});
+
+const rsvpInput: RsvpChannelInput = {
+  channel: "push", user_id: USER, contact: null, category_key: "rsvp_acknowledgement", push_kind: "rsvp_approved",
+  payload: { order_id: "49310000-0000-4000-8000-0000000000d1", event_id: "49310000-0000-4000-8000-0000000000d2", guestEmail: "x@y.z" },
+  idempotency_key: "rsvp-1", title: "You're in", body: "See you there", sms_body: "", deep_link: "mingla://purchases",
+  delivery_id: "d", lease_id: "l",
+};
+const rsvpClient = {
+  from: (table: string) => ({
+    select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ error: null, data: table === "notification_categories"
+      ? { key: "rsvp_acknowledgement", active: true, default_channels: ["inapp", "push"] } : null }) }) }),
+    insert: () => Promise.resolve({ data: null, error: null }),
+  }),
+  rpc: () => Promise.resolve({ data: true, error: null }),
+} as unknown as MinimalClient;
+
+Deno.test("an RSVP push says what it is and names its order; a queue that is down is tried again, never lost", async () => {
+  await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(200, { route: "mingla", message_id: MESSAGE, phones: 1 }) }, async (calls) => {
+    assertEquals((await dispatchRsvpChannel(rsvpClient, rsvpInput)).outcome, "sent");
+    const message = calls.find((c) => c.url.endsWith("push_enqueue_v1"))!.body.p_message;
+    assertEquals([message.kind, message.data.order_id, message.data.category_key, "guestEmail" in message.data], ["rsvp_approved", "49310000-0000-4000-8000-0000000000d1", "rsvp_acknowledgement", false]);
+  });
+  await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(500) }, async () => {
+    const result = await dispatchRsvpChannel(rsvpClient, rsvpInput);
+    assertEquals([result.outcome, result.safeCode], ["retryable", "push_queue_unavailable"]);
+  });
+});
+
+Deno.test("a reminder that waited overnight is asked about again: untrue is taken back, true or no answer is sent", async () => {
+  for (const [still, sent] of [[false, 0], [true, 1], [null, 1]] as const) {
+    const original = globalThis.fetch;
+    let posts = 0;
+    const updates: Any[] = [];
+    globalThis.fetch = (() => { posts += 1; return Promise.resolve(answer(200, { success: true })); }) as typeof fetch;
+    const admin = {
+      rpc: (name: string) => Promise.resolve({ data: name === "guest_moment_still_true_v1" ? still : null, error: null }),
+      from: () => ({ update: (row: Any) => { updates.push(row); return { eq: () => Promise.resolve({ error: null }) }; } }),
+    };
+    try {
+      await processGenericOutcome(admin, { id: "r1", category_key: "legacy_quiet_hours_push",
+        payload: { legacy: { userId: USER, type: "event_reminder_guest", title: "t", body: "b", data: {} } } }, "http://db.test", "svc");
+    } finally {
+      globalThis.fetch = original;
+    }
+    assertEquals(posts, sent, String(still));
+    if (still === false) assertEquals([updates[0].status, updates[0].last_error], ["done", "no_longer_true"]);
+  }
 });

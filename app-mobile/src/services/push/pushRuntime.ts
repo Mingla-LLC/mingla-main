@@ -14,6 +14,8 @@ import { createPushRegistration } from './pushRegistration';
 
 export const heldTaps = createHeldTapStore(AsyncStorage);
 
+const REGISTERED_KEY = 'push_registered_phone_v1';
+
 export const pushRegistration = createPushRegistration({
   platform: Platform.OS === 'ios' ? 'ios' : 'android',
   appBuild: () => {
@@ -24,6 +26,12 @@ export const pushRegistration = createPushRegistration({
   permission: getPushPermissionState,
   sessionUserId: async () => (await supabase.auth.getSession()).data.session?.user.id ?? null,
   rpc: (name, args) => supabase.rpc(name, args),
+  // Not `mingla_…`: sign-out clears those keys, and this one must outlive it.
+  store: {
+    get: () => AsyncStorage.getItem(REGISTERED_KEY),
+    set: (value) => AsyncStorage.setItem(REGISTERED_KEY, value),
+    remove: () => AsyncStorage.removeItem(REGISTERED_KEY),
+  },
 });
 
 let started = false;

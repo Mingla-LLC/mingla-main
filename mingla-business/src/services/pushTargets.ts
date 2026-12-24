@@ -217,7 +217,7 @@ function programLinkTarget(link: Link): string | null {
   return root;
 }
 
-const OUTSIDE_BRANDS = /^\/(support|team|pending-brand-invite|partner|\(tabs\)|messages$)/;
+export const OUTSIDE_BRANDS = /^\/(support|team|pending-brand-invite|partner|\(tabs\)\/(home|account)|messages$)/;
 
 /** The person our sender addressed this push to; older pushes name nobody. */
 export function pushRecipientId(data: BusinessPushData): string | null {

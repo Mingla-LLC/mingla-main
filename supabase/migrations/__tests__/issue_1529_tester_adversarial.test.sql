@@ -514,6 +514,9 @@ DECLARE
     'chat_moment_enquiry_answered_v1',
     -- #4931: a former teammate's waiting pushes are closed by UPDATE; "already told?" only reads.
     'host_moment_role_v1',
+    -- They only take waiting rows back; every row they write goes through host_moment_tell_v1.
+    'host_moment_table_v1',
+    'host_moment_account_deleted_v1',
     'host_moment_told_v1'
   ];
   v_unclassified text;

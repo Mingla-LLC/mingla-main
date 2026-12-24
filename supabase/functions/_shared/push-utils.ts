@@ -333,7 +333,9 @@ export async function sendPush(
   // #4931: one sender per person per app. While our own sender is switched off (or its migration is
   // not applied) the route is always "provider" and everything below runs as it always has.
   const route = await pushRoute(appType, payload.targetUserId);
-  if (route === "unavailable") {
+  // Could not find out. While the old provider is still set up it reaches everyone, so it sends this
+  // one; nothing was queued with us, so nobody gets two. Without it, say plainly nothing was sent.
+  if (route === "unavailable" && (offering || !appId || !restKey)) {
     return offering
       ? failed("push_route_unavailable", true)
       : rejectGeneric("push_route_unavailable");

@@ -112,7 +112,7 @@ SET LOCAL session_replication_role = origin;
 -- ── 0 who may call what ─────────────────────────────────────────────────────
 SELECT pg_temp.ok((SELECT count(*) = 12 AND NOT bool_or(enabled) FROM public.push_moments WHERE moment IN ('event_changed_push','event_reminder_guests','instalment_failed_buyer','waitlist_spot_push','venue_order_update','ticket_sent_friend','refund_or_pass_cancelled','plan_reminders','followed_brand_event','membership_stay_updates','payee_payout_failed','finish_signup_come_back')), '0 twelve switches, all off');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_proc p, unnest(ARRAY['anon','authenticated']) r WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'guest\_moment%' OR p.proname = 'guest_lifecycle_nudges_v1') AND has_function_privilege(r, p.oid, 'EXECUTE')), '0 no app user can call any of it');
-SELECT pg_temp.ok((SELECT array_agg(p.proname::text ORDER BY p.proname) = '{guest_lifecycle_nudges_v1,guest_moments_tick_v1}' FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'guest\_moment%' OR p.proname = 'guest_lifecycle_nudges_v1') AND has_function_privilege('service_role', p.oid, 'EXECUTE')), '0 the server can call the two runs only');
+SELECT pg_temp.ok((SELECT array_agg(p.proname::text ORDER BY p.proname) = '{guest_lifecycle_nudges_v1,guest_moment_still_true_v1,guest_moments_tick_v1}' FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'guest\_moment%' OR p.proname = 'guest_lifecycle_nudges_v1') AND has_function_privilege('service_role', p.oid, 'EXECUTE')), '0 the server can call the two runs and the last check only');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'guest\_moment%' OR p.proname = 'guest_lifecycle_nudges_v1') AND NOT ('search_path=""' = ANY (p.proconfig))), '0 every function pins its search path');
 SELECT pg_temp.ok((SELECT relrowsecurity FROM pg_class WHERE oid = 'public.guest_moment_sends'::regclass) AND NOT has_table_privilege('authenticated', 'public.guest_moment_sends', 'SELECT') AND NOT has_table_privilege('service_role', 'public.guest_moment_sends', 'SELECT'), '0 the send record is closed');
 SELECT pg_temp.ok(public.guest_moments_tick_v1() = '{"idle": true}' AND public.guest_lifecycle_nudges_v1() = '{"idle": true}', '0 all off: both runs do nothing');
@@ -146,6 +146,25 @@ SELECT public.guest_moments_tick_v1(now() + interval '22 hours');
 SELECT pg_temp.ok((SELECT count(*) = 6 AND count(*) FILTER (WHERE payload->'legacy'->>'ringAtNight' = 'true' AND payload->'legacy'->>'title' LIKE '% starts soon') = 3
   AND bool_and(payload->'legacy'->>'quietHoursRetry' = 'false') AND bool_and(payload->'legacy'->>'body' LIKE '%' || to_char((now() + interval '24 hours') AT TIME ZONE 'Africa/Lagos', 'FMHH12:MI AM') || '%')
   FROM public.notification_outbox WHERE payload->'legacy'->>'type' = 'event_reminder_guest'), '2 both reminders, only the two-hour one rings at night, in the event''s own time');
+-- 2b asked again just before sending
+CREATE FUNCTION pg_temp.still() RETURNS text LANGUAGE sql AS
+$f$ SELECT string_agg(p.name || ' ' || public.guest_moment_still_true_v1(o.payload->'legacy'->>'type', p.id, o.payload->'legacy'->'data'), ', ' ORDER BY p.name, o.payload->'legacy'->'data'->>'ticketId' NULLS LAST)
+      FROM public.notification_outbox o JOIN (SELECT name, pg_temp.id(n) id FROM people) p ON p.id = (o.payload->'legacy'->>'userId')::uuid
+     WHERE o.payload->'legacy'->>'type' = 'event_reminder_guest' AND o.payload->'legacy'->>'ringAtNight' IS DISTINCT FROM 'true' $f$;
+SELECT pg_temp.ok(pg_temp.still() = 'ben true, ben true, cal true', '2b nothing changed: all are sent');
+SAVEPOINT still;
+SET LOCAL session_replication_role = replica;
+UPDATE public.events SET status = 'cancelled' WHERE id = pg_temp.id(200);
+UPDATE public.event_rsvps SET rsvp_status = 'not_going' WHERE id = pg_temp.id(400);
+SELECT pg_temp.ok(pg_temp.still() = 'ben false, ben false, cal false', '2b cancelled, or no longer going: none are');
+ROLLBACK TO still;
+SET LOCAL session_replication_role = replica;
+UPDATE public.tickets SET status = 'void' WHERE id = pg_temp.id(311);
+UPDATE public.event_rsvp_guests SET matched_user_id = pg_temp.id(7) WHERE id = pg_temp.id(410);
+SELECT pg_temp.ok(pg_temp.still() = 'ben false, ben false, cal true', '2b only the person it stopped being true for');
+SELECT pg_temp.ok(public.guest_moment_still_true_v1('followed_brand_event', pg_temp.id(2), jsonb_build_object('eventId', pg_temp.id(200)))
+  AND NOT public.guest_moment_still_true_v1('followed_brand_event', pg_temp.id(2), jsonb_build_object('eventId', pg_temp.id(203)))
+  AND public.guest_moment_still_true_v1('order_paid', pg_temp.id(2), '{}'), '2b a followed brand''s event must still be on; anything else is not asked');
 ROLLBACK TO two;
 
 -- ── 3 instalment failed ─────────────────────────────────────────────────────

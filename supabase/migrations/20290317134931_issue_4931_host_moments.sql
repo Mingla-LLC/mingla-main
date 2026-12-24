@@ -81,6 +81,8 @@ INSERT INTO public.notification_categories (key, section, is_transactional, urge
 ON CONFLICT (key) DO NOTHING;
 
 -- The daily count reads only the last day of these.
+-- What is still waiting for one person: taken back when they leave a team, delete their account or a reply answers it.
+CREATE INDEX IF NOT EXISTS notification_outbox_4931_waiting_idx ON public.notification_outbox (user_id) WHERE status IN ('pending', 'retry_wait');
 CREATE INDEX IF NOT EXISTS brand_follows_4931_created_idx ON public.brand_follows (created_at);
 CREATE INDEX IF NOT EXISTS brand_form_responses_4931_submitted_idx ON public.brand_form_responses (submitted_at);
 CREATE INDEX IF NOT EXISTS waitlist_entries_4931_created_idx ON public.waitlist_entries (created_at);
@@ -186,6 +188,13 @@ BEGIN
        AND g.access_profile <> 'till_device' AND 'restaurant.manage_reservations' = ANY (g.capabilities)
   LOOP
     CONTINUE WHEN v_user = v_actor OR v_user = NEW.consumer_user_id OR v_user = NEW.booked_by_user_id;
+    IF v_moment = 'table_cancelled' THEN
+      -- Booked and cancelled in the same night: they never heard of it, so they hear neither.
+      UPDATE public.notification_outbox o SET status = 'done', processed_at = now(), next_attempt_at = NULL, last_error = 'withdrawn'
+       WHERE o.idempotency_key IN ('host_moment:table_booked:' || NEW.id || ':' || v_user, 'host_moment:table_requested:' || NEW.id || ':' || v_user)
+         AND o.status IN ('pending', 'retry_wait');
+      CONTINUE WHEN FOUND;
+    END IF;
     PERFORM public.host_moment_tell_v1(v_moment, NEW.brand_id, v_user, NEW.id::text, v_title, v_body,
       'mingla-business://venue/' || NEW.venue_id,
       jsonb_build_object('venueId', NEW.venue_id, 'bookingId', NEW.id), now(), v_zone, NEW.reserved_for);
@@ -228,8 +237,13 @@ BEGIN
        'mingla-business://venue/' || v_group.venue_id || '/requests',
        jsonb_build_object('venueId', v_group.venue_id, 'bookingId', v_group.id), now(),
        public.issue_4490_venue_timezone(v_group.venue_id)) THEN
+    -- Without a person on the row nobody checks their own email choice again, so it is checked here.
+    IF COALESCE(btrim(NEW.contact), '') = ''
+       OR public.can_send(NEW.user_id, NEW.category_key, 'email', NEW.contact) IS NOT TRUE THEN
+      NEW.contact := NULL;
+    END IF;
     NEW.user_id := NULL;
-    IF COALESCE(btrim(NEW.contact), '') = '' THEN
+    IF NEW.contact IS NULL THEN
       NEW.status := 'done';
       NEW.processed_at := now();
     END IF;
@@ -526,6 +540,22 @@ CREATE TRIGGER host_moment_role AFTER UPDATE OF role, removed_at ON public.brand
     AND (NEW.removed_at IS NOT NULL OR OLD.role IS DISTINCT FROM NEW.role))
   EXECUTE FUNCTION public.host_moment_role_v1();
 
+-- Deleting your own Host account takes you off every team first. You did that yourself, so what was
+-- about to say "you were removed" is taken back in the same step.
+CREATE FUNCTION public.host_moment_account_deleted_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  UPDATE public.notification_outbox o SET status = 'done', processed_at = now(), next_attempt_at = NULL, last_error = 'account_deleted'
+   WHERE o.user_id = NEW.id AND o.category_key LIKE 'business.%' AND o.status IN ('pending', 'retry_wait');
+  RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'host moment account deleted failed (%): %', SQLSTATE, SQLERRM;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER host_moment_account_deleted AFTER UPDATE OF deleted_at ON public.creator_accounts
+  FOR EACH ROW WHEN (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL)
+  EXECUTE FUNCTION public.host_moment_account_deleted_v1();
+
 CREATE FUNCTION public.host_moment_invite_declined_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_brand text;
@@ -644,7 +674,7 @@ CREATE FUNCTION public.host_moment_run_event_day_v1(p_now timestamptz)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   r record; v_user uuid; v_n record;
-  v_zone text; v_local timestamp; v_due timestamptz; v_doors text; v_day text; v_team uuid[]; v_link text; v_data jsonb;
+  v_zone text; v_key text; v_local timestamp; v_due timestamptz; v_doors text; v_day text; v_team uuid[]; v_link text; v_data jsonb;
 BEGIN
   FOR r IN
     SELECT d.id AS date_id, d.start_at, COALESCE(NULLIF(btrim(d.override_title), ''), NULLIF(btrim(e.title), ''), 'Your event') AS title,
@@ -655,6 +685,8 @@ BEGIN
   LOOP
     v_zone := public.host_moment_zone_v1(r.date_zone, r.event_zone);
     v_local := r.start_at AT TIME ZONE v_zone;
+    -- The day is in the key, so an event that moves is announced for its new day.
+    v_key := r.date_id || ':' || to_char(v_local, 'YYYYMMDD');
     v_due := LEAST((date_trunc('day', v_local) + interval '9 hours') AT TIME ZONE v_zone, r.start_at - interval '2 hours');
     CONTINUE WHEN p_now < v_due;
     v_doors := to_char(v_local, 'FMHH12:MI AM');
@@ -665,9 +697,9 @@ BEGIN
     v_team := ARRAY(SELECT u FROM public.host_moment_people_v1(r.brand_id,
       ARRAY['brand_owner','brand_admin','event_manager','finance_manager','marketing_manager']) u);
     FOREACH v_user IN ARRAY v_team LOOP
-      CONTINUE WHEN NOT public.push_moment_on_v1('event_day', v_user, v_due) OR public.host_moment_told_v1('event_day', r.date_id::text, v_user);
+      CONTINUE WHEN NOT public.push_moment_on_v1('event_day', v_user, v_due) OR public.host_moment_told_v1('event_day', v_key, v_user);
       IF v_n IS NULL THEN SELECT * INTO v_n FROM public.host_moment_date_numbers_v1(r.event_id, r.date_id); END IF;
-      PERFORM public.host_moment_tell_v1('event_day', r.brand_id, v_user, r.date_id::text, left(r.title, 80) || ' is ' || v_day,
+      PERFORM public.host_moment_tell_v1('event_day', r.brand_id, v_user, v_key, left(r.title, 80) || ' is ' || v_day,
         'Doors at ' || v_doors || '. ' || CASE
           WHEN r.event_type = 'rsvp' THEN public.host_moment_count_v1(v_n.sold, 'person', 'people') || ' going.'
           WHEN v_n.sold = 0 THEN 'No tickets sold yet.'
@@ -687,7 +719,7 @@ BEGIN
                  OR (m.removed_at >= s.assigned_at AND NOT EXISTS (SELECT 1 FROM public.brand_team_members a WHERE a.brand_id = m.brand_id
                        AND a.user_id = m.user_id AND a.accepted_at IS NOT NULL AND a.removed_at IS NULL))))
     LOOP
-      PERFORM public.host_moment_tell_v1('door_duty', r.brand_id, v_user, r.date_id::text, 'You''re on the door ' || v_day,
+      PERFORM public.host_moment_tell_v1('door_duty', r.brand_id, v_user, v_key, 'You''re on the door ' || v_day,
         left(r.title, 80) || '. Doors at ' || v_doors || '.', v_link, v_data, v_due, v_zone, r.start_at, p_now);
     END LOOP;
   END LOOP;

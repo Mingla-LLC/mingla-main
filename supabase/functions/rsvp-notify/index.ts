@@ -814,6 +814,9 @@ async function processClaim(
           : isCancelled
           ? "buyer_event_cancelled"
           : "rsvp_acknowledgement",
+        ...(claim.template_key === "rsvp_approved" || claim.template_key === "rsvp_waitlist_promoted"
+          ? { push_kind: claim.template_key }
+          : {}),
         // #4931 — the inbox and push copies keep only what opens them.
         payload: isCancelled
           ? {

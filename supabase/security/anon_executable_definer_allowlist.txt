@@ -335,3 +335,9 @@ public_referral_landing(p_slug text, p_listing_kind text, p_listing_id uuid)
 # signed-out click can be attributed. Returns the listing target only.
 referral_link_resolve(p_slug text)
 tracking_link_resolve(p_slug text)
+
+# === #4931 signed-out phones ===
+# A phone that signed out with no signal removes itself when next opened, after its
+# session is gone. The caller must send the phone's own push address and whose phone it
+# was; it can only delete that one registration and returns nothing.
+unregister_push_device(p_app text, p_platform text, p_token text, p_user_id uuid)

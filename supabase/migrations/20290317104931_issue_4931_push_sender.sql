@@ -70,6 +70,8 @@ CREATE TABLE public.push_devices (
   -- 'app' = the phone told us itself; 'lookup' = read from the old provider.
   source text NOT NULL CHECK (source IN ('app', 'lookup')),
   registered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- The sign-in that reported this phone. When it ends anywhere, the phone hears nothing more.
+  session_id uuid,
   gone_at timestamptz,
   gone_reason text,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -190,6 +192,7 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
 DECLARE
   v_uid uuid := auth.uid();
+  v_session text := NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'session_id';
   v_calls integer;
 BEGIN
   IF v_uid IS NULL THEN
@@ -214,13 +217,14 @@ BEGIN
     RAISE EXCEPTION 'too_many_requests' USING ERRCODE = 'PT429';
   END IF;
 
-  INSERT INTO public.push_devices AS d (app, user_id, platform, token, permission, app_build, source)
+  INSERT INTO public.push_devices AS d (app, user_id, platform, token, permission, app_build, source, session_id)
   VALUES (p_app, v_uid, p_platform,
           CASE WHEN p_platform = 'ios' THEN lower(p_token) ELSE p_token END,
-          p_permission, left(p_app_build, 64), 'app')
+          p_permission, left(p_app_build, 64), 'app',
+          CASE WHEN v_session ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$' THEN v_session::uuid END)
   ON CONFLICT ON CONSTRAINT push_devices_phone_key DO UPDATE SET
     user_id = EXCLUDED.user_id, permission = EXCLUDED.permission, app_build = EXCLUDED.app_build,
-    source = 'app', registered_at = clock_timestamp(), gone_at = NULL, gone_reason = NULL;
+    session_id = EXCLUDED.session_id, source = 'app', registered_at = clock_timestamp(), gone_at = NULL, gone_reason = NULL;
 
   -- 25 phones per person per app; the oldest go first.
   DELETE FROM public.push_devices d USING (
@@ -231,16 +235,25 @@ BEGIN
 END;
 $function$;
 
-CREATE FUNCTION public.unregister_push_device(p_app text, p_platform text, p_token text)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+-- Works signed out too: a phone that signed out with no signal says so when it is next opened. The
+-- caller must know both the phone's own address and whose phone it was, and can only remove it.
+CREATE FUNCTION public.unregister_push_device(p_app text, p_platform text, p_token text, p_user_id uuid)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = ''
 AS $function$
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'not_authenticated' USING ERRCODE = 'PT401';
-  END IF;
   DELETE FROM public.push_devices
-  WHERE app = p_app AND platform = p_platform AND user_id = auth.uid()
+  WHERE app = p_app AND platform = p_platform AND user_id = p_user_id
     AND token = CASE WHEN p_platform = 'ios' THEN lower(p_token) ELSE p_token END;
+$function$;
+
+-- Is the sign-in that reported a phone still open? Unknown counts as open.
+CREATE FUNCTION public.push_session_open_v1(p_session_id uuid)
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $function$
+DECLARE v_open boolean;
+BEGIN
+  IF p_session_id IS NULL OR to_regclass('auth.sessions') IS NULL THEN RETURN true; END IF;
+  EXECUTE 'SELECT EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id = $1)' INTO v_open USING p_session_id;
+  RETURN v_open;
 END;
 $function$;
 
@@ -312,6 +325,7 @@ BEGIN
   FROM public.push_messages m
   JOIN public.push_devices d ON d.user_id = m.user_id AND d.app = m.app
   WHERE m.id = p_message_id AND d.gone_at IS NULL AND d.permission <> 'denied'
+    AND public.push_session_open_v1(d.session_id)
   ON CONFLICT ON CONSTRAINT push_jobs_once_per_phone DO NOTHING;
   GET DIAGNOSTICS v_n = ROW_COUNT;
   UPDATE public.push_messages SET state = CASE WHEN v_n > 0 THEN 'ready' ELSE 'no_phone' END, lease_until = NULL
@@ -731,7 +745,7 @@ DO $grants$
 DECLARE f regprocedure;
 BEGIN
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-           AND p.proname IN ('push_route_v1','register_push_device','unregister_push_device','push_picture_v1',
+           AND p.proname IN ('push_route_v1','register_push_device','unregister_push_device','push_session_open_v1','push_picture_v1',
              'push_kick_v1','push_make_jobs_v1','push_enqueue_v1','push_claim_lookups_v1','push_save_lookup_v1',
              'push_claim_jobs_v1','push_finish_jobs_v1','push_keys_v1','push_health_v1','push_claim_alert_v1',
              'push_release_alert_v1','push_sweep_v1','push_moment_stamp_v1','push_moment_on_v1',
@@ -740,8 +754,8 @@ BEGIN
   END LOOP;
 END
 $grants$;
-GRANT EXECUTE ON FUNCTION public.register_push_device(text, text, text, text, text),
-  public.unregister_push_device(text, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.register_push_device(text, text, text, text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.unregister_push_device(text, text, text, uuid) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.push_route_v1(text, uuid), public.push_enqueue_v1(text, uuid, jsonb),
   public.push_claim_lookups_v1(integer), public.push_save_lookup_v1(text, uuid, jsonb, timestamptz),
   public.push_claim_jobs_v1(integer), public.push_finish_jobs_v1(jsonb), public.push_keys_v1(),

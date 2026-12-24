@@ -6,13 +6,22 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 const TOKEN = "AB".repeat(32);
 const mockRpc = jest.fn<(name: string, args: Record<string, unknown>) => Promise<{ error: unknown }>>();
-let mockUser = "ada";
+let mockUser: string | null = "ada";
+const mockSaved = new Map<string, string>();
 let mockPermission = "granted";
 let mockToken: ((value: string | null) => void) | null = null;
 
 jest.mock("react-native", () => ({
   Platform: { OS: "ios" },
   AppState: { addEventListener: jest.fn() },
+}));
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  __esModule: true,
+  default: {
+    getItem: async (key: string) => mockSaved.get(key) ?? null,
+    setItem: async (key: string, value: string) => { mockSaved.set(key, value); },
+    removeItem: async (key: string) => { mockSaved.delete(key); },
+  },
 }));
 jest.mock("../oneSignalService", () => ({
   onPushSubscriptionToken: (listener: (value: string | null) => void) => { mockToken = listener; },
@@ -22,7 +31,7 @@ jest.mock("../oneSignalService", () => ({
 jest.mock("../supabase", () => ({
   supabase: {
     rpc: (name: string, args: Record<string, unknown>) => mockRpc(name, args),
-    auth: { getSession: async () => ({ data: { session: { user: { id: mockUser } } } }) },
+    auth: { getSession: async () => ({ data: { session: mockUser === null ? null : { user: { id: mockUser } } } }) },
   },
 }));
 jest.mock("../appVersionIdentity", () => ({ getInstalledNativeBuildVersion: () => "131" }));
@@ -47,6 +56,7 @@ async function start(user = "ada"): Promise<void> {
 describe("push device registration", () => {
   beforeEach(() => {
     __resetPushDeviceRegistrationForTests();
+    mockSaved.clear();
     mockRpc.mockReset().mockResolvedValue({ error: null });
     mockPermission = "granted";
     mockToken = null;
@@ -118,11 +128,39 @@ describe("push device registration", () => {
     expect(mockRpc.mock.calls.map((call) => call[0])).toEqual(["register_push_device", "unregister_push_device"]);
   });
 
-  test("an unregister that runs late never touches the next person's phone", async () => {
+  test("signed out with no signal: the phone is removed the next time the app opens", async () => {
     await start();
-    mockUser = "ben";
+    mockRpc.mockRejectedValueOnce(new Error("offline"));
     await unregisterPushDevice();
+    expect(mockSaved.size).toBe(1);
+    __resetPushDeviceRegistrationForTests();
+    mockUser = null;
+    setPushDeviceUser(null);
+    await syncPushDevice("foreground");
+    expect(mockRpc.mock.calls.at(-1)).toEqual([
+      "unregister_push_device",
+      { p_app: "business", p_platform: "ios", p_token: TOKEN.toLowerCase(), p_user_id: "ada" },
+    ]);
+    expect(mockSaved.size).toBe(0);
+  });
+
+  test("a session that ended by itself removes the phone; one still being restored does not", async () => {
+    await start();
+    setPushDeviceUser(null);
+    await syncPushDevice("foreground");
     expect(mockRpc).toHaveBeenCalledTimes(1);
+    mockUser = null;
+    await syncPushDevice("foreground");
+    expect(mockRpc.mock.calls[1][0]).toBe("unregister_push_device");
+  });
+
+  test("the next person takes the phone over and nothing late removes it from them", async () => {
+    await start();
+    const leaving = unregisterPushDevice();
+    await start("ben");
+    await leaving;
+    expect(mockRpc.mock.calls.at(-1)?.[0]).toBe("register_push_device");
+    expect([...mockSaved.values()][0]).toContain("ben");
   });
 
   test("sign-out calls it while the session is still valid", () => {

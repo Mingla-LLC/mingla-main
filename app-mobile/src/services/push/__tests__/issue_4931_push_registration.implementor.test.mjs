@@ -7,7 +7,7 @@ import { createPushRegistration, REFRESH_AFTER_MS } from '../pushRegistration.ts
 
 const HEX = 'AB'.repeat(32);
 
-function setup({ rpc, platform = 'ios', session = () => 'a', permission = 'granted' } = {}) {
+function setup({ rpc, platform = 'ios', session = () => null, permission = 'granted', saved = { value: null } } = {}) {
   const calls = [];
   const state = { now: 0, permission };
   const reg = createPushRegistration({
@@ -16,10 +16,15 @@ function setup({ rpc, platform = 'ios', session = () => 'a', permission = 'grant
     permission: async () => state.permission,
     sessionUserId: async () => session(),
     rpc: rpc ?? (async (name, args) => { calls.push([name, args]); return { error: null }; }),
+    store: {
+      get: async () => saved.value,
+      set: async (value) => { saved.value = value; },
+      remove: async () => { saved.value = null; },
+    },
     now: () => state.now,
     signOutTimeoutMs: 20,
   });
-  return { reg, calls, state };
+  return { reg, calls, state, saved };
 }
 
 test('registers once signed in and the token is known; iOS token is lowercase', async () => {
@@ -56,24 +61,57 @@ test('another person signing in registers the phone for them', async () => {
   assert.equal(calls.length, 2);
 });
 
-test('sign-out unregisters while the session is still that person', async () => {
-  const { reg, calls } = setup();
+test('sign-out removes the phone by its address and person, so it needs no session', async () => {
+  const { reg, calls, saved } = setup();
   await reg.setToken(HEX);
   await reg.setUser('a');
   await reg.signOut();
-  assert.equal(calls[1][0], 'unregister_push_device');
+  assert.deepEqual(calls[1], ['unregister_push_device', {
+    p_app: 'consumer', p_platform: 'ios', p_token: HEX.toLowerCase(), p_user_id: 'a',
+  }]);
+  assert.equal(saved.value, null);
+  await reg.setUser(null);
   await reg.onForeground();
-  assert.equal(calls.length, 2, 'nothing is re-registered after sign-out');
+  assert.equal(calls.length, 2, 'nothing more after sign-out');
 });
 
-test('a session that already belongs to someone else removes nothing', async () => {
+test('signed out with no signal: the phone is removed the next time the app opens', async () => {
+  const saved = { value: null };
+  let online = true;
+  const first = setup({ saved, rpc: async () => { if (!online) throw new Error('offline'); return { error: null }; } });
+  await first.reg.setToken(HEX);
+  await first.reg.setUser('a');
+  online = false;
+  await first.reg.signOut();
+  assert.ok(saved.value, 'still remembered');
+  const next = setup({ saved });
+  await next.reg.setUser(null);
+  assert.deepEqual(next.calls.map(([name, args]) => [name, args.p_user_id]), [['unregister_push_device', 'a']]);
+  assert.equal(saved.value, null);
+});
+
+test('a session that ended by itself removes the phone; one still being restored does not', async () => {
   let session = 'a';
   const { reg, calls } = setup({ session: () => session });
   await reg.setToken(HEX);
   await reg.setUser('a');
-  session = 'b';
-  await reg.signOut();
-  assert.equal(calls.length, 1);
+  await reg.setUser(null);
+  assert.equal(calls.length, 1, 'the session is still there');
+  session = null;
+  await reg.onForeground();
+  assert.equal(calls[1][0], 'unregister_push_device');
+});
+
+test('the next person takes the phone over; nothing late removes it from them', async () => {
+  const { reg, calls, saved } = setup();
+  await reg.setToken(HEX);
+  await reg.setUser('a');
+  const leaving = reg.signOut();
+  const arriving = reg.setUser('b');
+  await Promise.all([leaving, arriving]);
+  await reg.setUser('b');
+  assert.equal(calls.at(-1)[0], 'register_push_device');
+  assert.equal(JSON.parse(saved.value).userId, 'b');
 });
 
 test('a server without the function stops until next launch, silently', async () => {

@@ -10,6 +10,7 @@ import {
   resolveOneSignalApp,
   sendPush,
 } from "../push-utils.ts";
+import { pushRoute } from "../push/ownSender.ts";
 import type { AdapterResult } from "./smsAdapter.ts";
 
 export interface PushSendInput {
@@ -104,7 +105,8 @@ async function send(
     };
   }
   const app = resolveOneSignalApp(input.routingType ?? null);
-  if (!hasOneSignalCredentials(app)) {
+  // #4931: only someone on the old provider needs its keys.
+  if (!hasOneSignalCredentials(app) && await pushRoute(app, input.userId) !== "mingla") {
     if ("offeringAttemptId" in input) {
       return {
         outcome: "definitive_unsent_retryable",

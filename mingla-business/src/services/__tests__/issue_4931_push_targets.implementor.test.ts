@@ -13,7 +13,7 @@ jest.mock("../mixpanelService", () => ({ mixpanelService: { track: jest.fn() } }
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 
 import { openPushData, PUSH_NOTICES, type PushOpenDeps } from "../pushOpen";
-import { resolvePushOpen } from "../pushTargets";
+import { OUTSIDE_BRANDS, resolvePushOpen } from "../pushTargets";
 
 const id = (n: number): string => `${n}${n}${n}${n}${n}${n}${n}${n}-1111-4111-8111-111111111111`;
 const BRAND = id(1);
@@ -116,6 +116,13 @@ describe("openPushData", () => {
   test("finds the brand from the item when the push names none", async () => {
     await openPushData({ ...paid, brandId: undefined }, deps);
     expect(log).toContain(`switch ${BRAND}`);
+  });
+
+  test("a marketing tab belongs to a brand; Home and Account do not", () => {
+    const at = (deepLink: string) => resolvePushOpen({ type: "x", deepLink });
+    expect(at("mingla-business://account").needsBrand).toBe(false);
+    expect(OUTSIDE_BRANDS.test("/(tabs)/home")).toBe(true);
+    expect(OUTSIDE_BRANDS.test("/(tabs)/marketing/campaigns/1")).toBe(false);
   });
 
   test("not on that brand's team: a plain message, never the item", async () => {
