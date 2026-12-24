@@ -223,6 +223,18 @@ SELECT pg_temp.sign_in(NULL);
 UPDATE public.brand_team_members SET role = 'event_manager', accepted_at = now() WHERE brand_id = :'b' AND user_id = pg_temp.u('marketer');
 SELECT pg_temp.eq(pg_temp.told('role_changed'), '', 'H-5 accepting an invite to a new role tells nobody');
 UPDATE public.brand_team_members SET role = 'marketing_manager', accepted_at = now() - interval '1 day' WHERE brand_id = :'b' AND user_id = pg_temp.u('marketer');
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.brand_invitations (brand_id, email, role, invited_by, token_hash, expires_at, status)
+VALUES (:'b', 'hm-next@example.test', 'brand_owner', pg_temp.u('owner'), md5('hm-handover'), now() + interval '7 days', 'pending');
+SET LOCAL session_replication_role = origin;
+SELECT set_config('app.allow_brand_owner_transfer', 'on', true);
+UPDATE public.brand_team_members SET role = 'brand_admin' WHERE brand_id = :'b' AND user_id = pg_temp.u('owner');
+SELECT set_config('app.allow_brand_owner_transfer', '', true);
+SELECT pg_temp.eq(pg_temp.told('role_changed'), '', 'H-5 an owner who handed the brand over is not told about it');
+SET LOCAL session_replication_role = replica;
+UPDATE public.brand_team_members SET role = 'brand_owner' WHERE brand_id = :'b' AND user_id = pg_temp.u('owner');
+DELETE FROM public.brand_invitations WHERE token_hash = md5('hm-handover');
+SET LOCAL session_replication_role = origin;
 
 -- H-6 once only
 SELECT pg_temp.fresh();
