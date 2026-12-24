@@ -99,7 +99,9 @@ describe("#4931 D8 reply, mentions and reactions as the brand", () => {
   it("the Host only listens for typing; it never broadcasts (adversarial)", () => {
     const hook = read("../../../hooks/useGuestChatTyping.ts");
     const panel = read("../GroupChatPanel.tsx");
-    expect(hook).toContain('channel(`presence:${conversationId}`)');
+    // #4943 B14: only the private typing topic, never a public one.
+    expect(hook).toContain("rt.joinConversationLive(conversationId, {");
+    expect(hook).not.toContain("presence:");
     expect(hook).not.toMatch(/\.send\(/);
     expect(panel).not.toMatch(/broadcastTyping|typing_start/);
     expect(panel).toContain("useGuestChatTyping(conversationId, !broadcastOnly, currentUserId)");

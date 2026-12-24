@@ -120,7 +120,7 @@ describe("#4888 Home shares one throttled orders feed", () => {
     await tick(1_000);
 
     // SC-1
-    expect(realtime.channelCalls).toEqual([`orders-feed:${ACC}`]);
+    expect(realtime.channelCalls).toEqual([`feed:orders-feed:${ACC}`]);
     expect(liveTableChannels("orders")).toHaveLength(1);
 
     const base = {
@@ -183,7 +183,7 @@ describe("#4888 Home shares one throttled orders feed", () => {
     });
     await tick(1_000);
     expect(liveTableChannels("orders")).toHaveLength(1);
-    expect(new Set(realtime.channelCalls)).toEqual(new Set([`orders-feed:${ACC}`]));
+    expect(new Set(realtime.channelCalls)).toEqual(new Set([`feed:orders-feed:${ACC}`]));
     // And it still delivers: a change reaches the remounted Home.
     const before = getBrands.mock.calls.length;
     emitOrderChange(EVENT);

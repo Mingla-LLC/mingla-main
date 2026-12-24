@@ -80,7 +80,7 @@ describe("issue #4720: several Till widgets can watch one venue's orders", () =>
   test("each topic still names the brand and venue it watches", () => {
     useVenueOrders("brand-1", "venue-1");
     const [topic] = [...topics.keys()];
-    expect(topic.startsWith("venue-orders:brand-1:venue-1:")).toBe(true);
+    expect(topic.startsWith("feed:venue-orders:brand-1:venue-1:")).toBe(true);
   });
 
   test("suffixes never repeat", () => {

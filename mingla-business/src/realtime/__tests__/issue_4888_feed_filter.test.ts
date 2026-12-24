@@ -135,7 +135,7 @@ afterEach(() => {
 describe("#4888 B2 the feed is filtered to the brands' live events", () => {
   test("one channel, filtered to exactly the scheduled / live events", async () => {
     const home = await mountHome();
-    expect(realtime.channelCalls).toEqual([`orders-feed:${ACC}`]);
+    expect(realtime.channelCalls).toEqual([`feed:orders-feed:${ACC}`]);
     expect(ordersFilter()).toBe(`event_id=in.(${[EV_A1, EV_B1].sort().join(",")})`);
     // The event lookup is shared by the whole Home, not run once per hook:
     // at most once for the hooks mounting together and once when the brand
@@ -174,7 +174,7 @@ describe("#4888 B2 the feed is filtered to the brands' live events", () => {
     await reloadList(home.client);
     expect(realtime.removeCalls).toBe(1);
     expect(liveTableChannels("orders")).toHaveLength(1);
-    expect(new Set(realtime.channelCalls)).toEqual(new Set([`orders-feed:${ACC}`]));
+    expect(new Set(realtime.channelCalls)).toEqual(new Set([`feed:orders-feed:${ACC}`]));
     expect(ordersFilter()).not.toBe(firstFilter);
     expect(ordersFilter()).toBe(`event_id=in.(${[EV_A1, EV_A2, EV_B1].sort().join(",")})`);
     // The new event's orders are heard.

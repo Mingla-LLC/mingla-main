@@ -218,7 +218,7 @@ describe("#4888 storm: 50 changes, 3 events, every read hangs then times out", (
     expect(emitOrderChange(EVENTS[0])).toBe(1);
     await tick(6_000);
     expect(runs.list).toBe(before + 1);
-    expect(new Set(realtime.channelCalls)).toEqual(new Set([`orders-feed:${ACC}`]));
+    expect(new Set(realtime.channelCalls)).toEqual(new Set([`feed:orders-feed:${ACC}`]));
     await TestRenderer.act(async () => keeper.unmount());
     client.clear();
   });

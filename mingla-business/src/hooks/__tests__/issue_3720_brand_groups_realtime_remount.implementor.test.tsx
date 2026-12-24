@@ -96,8 +96,8 @@ test("rapid route remounts never reuse a subscribed Realtime topic", async () =>
   expect(mockChannel).toHaveBeenCalledTimes(2);
   const firstTopic = mockChannel.mock.calls[0]?.[0];
   const secondTopic = mockChannel.mock.calls[1]?.[0];
-  expect(firstTopic).toEqual(expect.stringMatching(/^brand-groups:list:host-3720:/));
-  expect(secondTopic).toEqual(expect.stringMatching(/^brand-groups:list:host-3720:/));
+  expect(firstTopic).toEqual(expect.stringMatching(/^feed:brand-groups:list:host-3720:/));
+  expect(secondTopic).toEqual(expect.stringMatching(/^feed:brand-groups:list:host-3720:/));
   expect(secondTopic).not.toBe(firstTopic);
 
   await act(async () => {
