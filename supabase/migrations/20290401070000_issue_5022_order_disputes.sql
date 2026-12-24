@@ -40,7 +40,8 @@ BEGIN
     SELECT v.id, v.brand_id FROM public.venue_orders v WHERE p_kind = 'venue_order' AND v.id = ANY (p_ids)
   ), readable AS MATERIALIZED (
     SELECT b.brand_id FROM (SELECT DISTINCT brand_id FROM refs) b
-    WHERE public.biz_brand_effective_rank(b.brand_id, v_uid) >= public.biz_role_rank('finance_manager')
+    -- Who may see the brand's payments and its dispute records today.
+    WHERE public.biz_can_view_payments_for_brand(b.brand_id, v_uid)
   ), mine AS MATERIALIZED (
     SELECT r.id FROM refs r JOIN readable b ON b.brand_id = r.brand_id
   ), plan AS MATERIALIZED (
@@ -75,7 +76,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION public.biz_order_disputes(text, uuid[]) IS
-  '#5022: disputed money of up to 200 ticket or table orders, by the rule payouts use. Finance manager and above.';
+  '#5022: disputed money of up to 200 ticket or table orders, by the rule payouts use. Owner, brand admin and finance manager.';
 
 REVOKE ALL ON FUNCTION public.biz_order_disputes(text, uuid[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.biz_order_disputes(text, uuid[]) TO authenticated, service_role;

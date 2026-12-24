@@ -18,7 +18,7 @@
 --
 -- The builder answers for anyone's order, so only the server may call it. The
 -- doors each check who is asking:
---   biz_order_money_lines      a host's team (same people who may read the order)
+--   biz_order_money_lines      a host's team (only who may read that order today)
 --   my_order_money_lines       the signed-in buyer
 --   order_money_lines_by_token the server, for a signed-out buyer's order link
 
@@ -376,7 +376,17 @@ $function$;
 COMMENT ON FUNCTION public.order_money_lines(text, uuid[], boolean) IS
   '#5022: the one money shape for every order kind, for up to 200 orders in one call. Server only; the doors check who is asking.';
 
--- The host's team. An order they may not read is left out of the answer.
+-- The host's team. An order they may not read is left out of the answer. Each
+-- kind asks exactly what today's own screen or table for it asks, so this door
+-- is never wider than the ones that exist:
+--   ticket               the brand's team; Mingla admins (admin_get_order)
+--   venue_order          the brand's team, or venue staff who see its orders
+--   till                 who sees the check and also the orders on it
+--   stay                 'stay.view' for a stay; who sees the venue for a
+--                        venue booking (offer_kind)
+--   reservation_deposit  who sees the reservation the deposit became
+-- Discount names and codes on tickets and deposits stay with finance managers
+-- and above (order_discount_lines_for_order); others get one plain line.
 CREATE FUNCTION public.biz_order_money_lines(p_kind text, p_ids uuid[], p_with_items boolean DEFAULT true)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -388,6 +398,8 @@ DECLARE
   v_uid uuid := auth.uid();
   v_admin boolean;
   v_ids uuid[];
+  v_plain uuid[];
+  v_result jsonb;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'not_authenticated' USING ERRCODE = '42501';
@@ -398,35 +410,58 @@ BEGIN
   v_admin := public.is_admin_user();
   -- One access check for each brand and venue in the list, not for each order.
   WITH refs AS (
-    SELECT o.id, e.brand_id, NULL::uuid AS venue_id FROM public.orders o JOIN public.events e ON e.id = o.event_id
+    SELECT o.id, e.brand_id, NULL::uuid AS venue_id, false AS booking
+    FROM public.orders o JOIN public.events e ON e.id = o.event_id
     WHERE p_kind = 'ticket' AND o.id = ANY (p_ids) AND e.deleted_at IS NULL
     UNION ALL
-    SELECT o.id, o.brand_id, o.venue_id FROM public.venue_orders o WHERE p_kind = 'venue_order' AND o.id = ANY (p_ids)
+    SELECT o.id, o.brand_id, o.venue_id, false FROM public.venue_orders o
+    WHERE p_kind = 'venue_order' AND o.id = ANY (p_ids)
     UNION ALL
-    SELECT s.id, s.brand_id, s.venue_id FROM public.venue_till_sales s WHERE p_kind = 'till' AND s.id = ANY (p_ids)
+    SELECT s.id, s.brand_id, s.venue_id, false FROM public.venue_till_sales s
+    WHERE p_kind = 'till' AND s.id = ANY (p_ids)
     UNION ALL
-    SELECT g.id, g.brand_id, g.venue_id FROM public.stay_reservation_groups g WHERE p_kind = 'stay' AND g.id = ANY (p_ids)
+    SELECT g.id, g.brand_id, g.venue_id, g.offer_kind IS NOT NULL FROM public.stay_reservation_groups g
+    WHERE p_kind = 'stay' AND g.id = ANY (p_ids)
     UNION ALL
-    SELECT s.id, s.brand_id, s.venue_id FROM public.reservation_checkout_sessions s
+    SELECT s.id, r.brand_id, r.venue_id, false FROM public.reservation_checkout_sessions s
+    JOIN public.reservations r ON r.id = s.reservation_id
     WHERE p_kind = 'reservation_deposit' AND s.id = ANY (p_ids)
   ), places AS MATERIALIZED (
-    SELECT d.brand_id, d.venue_id,
-           v_admin
-           OR public.biz_is_brand_member_for_read(d.brand_id, v_uid)
-           OR (d.venue_id IS NOT NULL AND CASE p_kind
-                 WHEN 'venue_order' THEN public.issue_4188_has_venue_capability(d.venue_id, v_uid, 'restaurant.view_orders')
-                   OR public.issue_4188_has_venue_capability(d.venue_id, v_uid, 'restaurant.manage_orders')
-                   OR public.issue_4188_has_venue_capability(d.venue_id, v_uid, 'venue.kitchen')
-                   OR public.issue_4188_has_venue_capability(d.venue_id, v_uid, 'venue.sell')
-                 WHEN 'till' THEN public.issue_4490_can_view_venue(d.venue_id)
-                 WHEN 'reservation_deposit' THEN public.issue_4188_has_venue_capability(d.venue_id, v_uid, 'restaurant.manage_reservations')
-                 ELSE false END) AS allowed
-    FROM (SELECT DISTINCT r.brand_id, r.venue_id FROM refs r) d
+    SELECT d.brand_id, d.venue_id, d.booking, CASE p_kind
+             WHEN 'ticket' THEN v_admin OR t.member
+             WHEN 'venue_order' THEN t.member OR t.orders
+             WHEN 'till' THEN public.issue_4490_can_view_venue(d.venue_id) AND (t.member OR t.orders)
+             WHEN 'stay' THEN CASE WHEN d.booking THEN public.issue_4490_can_view_venue(d.venue_id)
+               ELSE public.issue_4188_has_stay_permission(d.venue_id, d.brand_id, v_uid, 'view') END
+             WHEN 'reservation_deposit' THEN t.member
+               OR public.issue_4188_has_venue_capability(d.venue_id, v_uid, 'restaurant.manage_reservations')
+             ELSE false END AS allowed,
+           p_kind IN ('ticket', 'reservation_deposit') AND NOT (p_kind = 'ticket' AND v_admin)
+             AND COALESCE(public.biz_brand_effective_rank(d.brand_id, v_uid), 0)
+                 < public.biz_role_rank('finance_manager') AS plain
+    FROM (SELECT DISTINCT r.brand_id, r.venue_id, r.booking FROM refs r) d
+    CROSS JOIN LATERAL (
+      SELECT public.biz_is_brand_member_for_read(d.brand_id, v_uid) AS member,
+             p_kind IN ('venue_order', 'till') AND EXISTS (
+               SELECT 1 FROM unnest(ARRAY['restaurant.view_orders', 'restaurant.manage_orders',
+                                          'venue.kitchen', 'venue.sell']) c(cap)
+               WHERE public.issue_4188_has_venue_capability(d.venue_id, v_uid, c.cap)) AS orders
+    ) t
   )
-  SELECT array_agg(r.id) INTO v_ids
-  FROM refs r JOIN places a ON a.brand_id = r.brand_id AND a.venue_id IS NOT DISTINCT FROM r.venue_id
+  SELECT array_agg(r.id), array_agg(r.id) FILTER (WHERE a.plain) INTO v_ids, v_plain
+  FROM refs r JOIN places a ON a.brand_id = r.brand_id AND a.booking = r.booking
+    AND a.venue_id IS NOT DISTINCT FROM r.venue_id
   WHERE a.allowed;
-  RETURN public.order_money_lines(p_kind, COALESCE(v_ids, '{}'::uuid[]), p_with_items);
+  v_result := public.order_money_lines(p_kind, COALESCE(v_ids, '{}'::uuid[]), p_with_items);
+  IF v_plain IS NOT NULL THEN
+    SELECT COALESCE(jsonb_object_agg(x.key, CASE
+             WHEN x.key::uuid = ANY (v_plain) AND (x.value->>'reductionMinor')::bigint > 0
+             THEN x.value || jsonb_build_object('reductions', jsonb_build_array(jsonb_build_object(
+               'name', 'Discount', 'code', NULL, 'amountMinor', x.value->'reductionMinor')))
+             ELSE x.value END), '{}'::jsonb)
+    INTO v_result FROM jsonb_each(v_result) x;
+  END IF;
+  RETURN v_result;
 END;
 $function$;
 
@@ -449,12 +484,15 @@ BEGIN
     RAISE EXCEPTION 'order_money_too_many' USING ERRCODE = '22023';
   END IF;
   SELECT array_agg(m.id) INTO v_ids FROM (
-    SELECT o.id FROM public.orders o WHERE p_kind = 'ticket' AND o.id = ANY (p_ids) AND o.buyer_user_id = v_uid
+    SELECT o.id FROM public.orders o JOIN public.events e ON e.id = o.event_id
+    WHERE p_kind = 'ticket' AND o.id = ANY (p_ids) AND o.buyer_user_id = v_uid AND e.deleted_at IS NULL
     UNION ALL
     SELECT o.id FROM public.venue_orders o WHERE p_kind = 'venue_order' AND o.id = ANY (p_ids) AND o.buyer_user_id = v_uid
     UNION ALL
     SELECT g.id FROM public.stay_reservation_groups g
-    WHERE p_kind = 'stay' AND g.id = ANY (p_ids) AND v_uid IN (g.user_id, g.booked_by_user_id)
+    WHERE p_kind = 'stay' AND g.id = ANY (p_ids)
+      -- Who placed it for somebody else sees a venue booking, not a stay.
+      AND (g.user_id = v_uid OR (g.booked_by_user_id = v_uid AND g.offer_kind IS NOT NULL))
     UNION ALL
     SELECT s.id FROM public.reservation_checkout_sessions s
     WHERE p_kind = 'reservation_deposit' AND s.id = ANY (p_ids) AND s.consumer_user_id = v_uid

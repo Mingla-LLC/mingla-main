@@ -128,6 +128,10 @@ INSERT INTO public.reservation_checkout_sessions (id, brand_id, venue_id, reserv
   amount_cents, currency, created_via, consumer_user_id, buyer_status_token_hash, status, deposit_list_cents, discount_cents) VALUES
   (public.t50_id('dep'), public.t50_id('brand'), public.t50_id('venue'), now(), 4, 'Ada', 'ada@example.com', '+15550001111', 1881, 'USD', 'web',
    public.t50_id('buyer'), encode(extensions.digest('dep-link', 'sha256'), 'hex'), 'completed', 2000, 200);
+INSERT INTO t50_ids VALUES ('table', '50220000-0000-4000-e000-000000000022');
+INSERT INTO public.reservations (id, brand_id, venue_id, reserved_for, party_size, consumer_user_id)
+VALUES (public.t50_id('table'), public.t50_id('brand'), public.t50_id('venue'), now(), 4, public.t50_id('buyer'));
+UPDATE public.reservation_checkout_sessions SET reservation_id = public.t50_id('table') WHERE id = public.t50_id('dep');
 INSERT INTO public.order_discount_lines (order_kind, order_id, discount_id, brand_id, kind, code_snapshot, name_snapshot, value_type, value_bps,
   units, amount_minor, applied_seq, currency) VALUES
   ('reservation_deposit', public.t50_id('dep'), public.t50_id('d_code'), public.t50_id('brand'), 'code', 'HARMA10', 'Harmattan ten', 'percent', 1000, 1, 200, 1, 'USD');
@@ -383,4 +387,114 @@ SELECT public.t50_ok(bool_and(public.order_money_lines_by_token(k, public.t50_id
 FROM (VALUES ('ticket', 't2', encode(extensions.digest('ada-link', 'sha256'), 'hex')), ('ticket', 't1', repeat('0', 64)), ('ticket', 't2', NULL),
              ('ticket', 't1', ''), ('venue_order', 'r', encode(extensions.digest('v-link', 'sha256'), 'hex')),
              ('stay', 'stay', encode(extensions.digest('hire-link', 'sha256'), 'hex')), ('till', 'sale', repeat('0', 64))) x(k, o, h);
+
+-- ── Every role and every kind: today's own door against this one ──
+SET LOCAL session_replication_role = replica;
+UPDATE public.venue_listings SET venue_category = 'stay' WHERE id = public.t50_id('venue');
+UPDATE public.stay_reservation_groups SET offer_kind = 'private_hire', public_reference = 'VB-' || repeat('B', 20),
+  payment_plan_snapshot = '{"kind":"full"}', booked_by_user_id = public.t50_id('stranger') WHERE id = public.t50_id('hire');
+UPDATE public.stay_reservation_groups SET booked_by_user_id = public.t50_id('stranger') WHERE id = public.t50_id('stay');
+INSERT INTO public.order_discount_lines (order_kind, order_id, discount_id, brand_id, kind, code_snapshot, name_snapshot, value_type, value_bps,
+  units, amount_minor, applied_seq, currency)
+SELECT 'ticket', public.t50_id('t1'), public.t50_id('d_code'), public.t50_id('brand'), 'code', 'HARMA10', 'Harmattan ten', 'percent', 1000, 1, 1000, 1, 'USD'
+WHERE NOT EXISTS (SELECT 1 FROM public.order_discount_lines WHERE order_id = public.t50_id('t1'));
+INSERT INTO public.stripe_disputes (stripe_dispute_id, stripe_charge_id, stripe_account_id, raw_event, brand_id, order_id, amount, currency, reason, status)
+VALUES ('dp_t5022_door', 'ch_t5022_door', 'acct_t5022', '{}', public.t50_id('brand'), public.t50_id('t1'), 500, 'USD', 'general', 'needs_response');
+CREATE TEMP TABLE t50_who (n serial, who text PRIMARY KEY, id uuid, role text, stay_view boolean, caps text[]) ON COMMIT DROP;
+GRANT ALL ON t50_who TO PUBLIC;
+INSERT INTO t50_who (who, role, stay_view, caps) VALUES
+  ('brand_admin', 'brand_admin', NULL, NULL), ('event_manager', 'event_manager', NULL, NULL),
+  ('event_manager, stays off', 'event_manager', false, NULL), ('finance_manager', 'finance_manager', NULL, NULL),
+  ('finance_manager, stays off', 'finance_manager', false, NULL), ('marketing_manager', 'marketing_manager', NULL, NULL),
+  ('scanner', 'scanner', NULL, NULL), ('staff: sell', 'venue_staff', NULL, '{venue.sell}'),
+  ('staff: orders', 'venue_staff', NULL, '{restaurant.view_orders}'), ('staff: stays', 'venue_staff', NULL, '{stay.view_reservations}'),
+  ('staff: tables', 'venue_staff', NULL, '{restaurant.manage_reservations}'), ('staff: check-in', 'venue_staff', NULL, '{venue.check_in}'),
+  ('Mingla admin', NULL, NULL, NULL);
+UPDATE t50_who SET id = ('50220000-0000-4000-8100-' || lpad(n::text, 12, '0'))::uuid;
+INSERT INTO auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+SELECT id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 't5022-who-' || n || '@example.test', now(), now() FROM t50_who;
+INSERT INTO public.brand_team_members (id, brand_id, user_id, role, accepted_at, permissions_override)
+SELECT id, public.t50_id('brand'), id, role, now(), CASE WHEN stay_view IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('stay.view', stay_view) END
+FROM t50_who WHERE role IS NOT NULL;
+INSERT INTO public.brand_team_member_venue_grants (member_id, venue_id, access_profile, capabilities)
+SELECT id, public.t50_id('venue'), 'custom', caps FROM t50_who WHERE caps IS NOT NULL;
+INSERT INTO public.admin_users (email, role, status) SELECT 't5022-who-' || n || '@example.test', 'admin', 'active' FROM t50_who WHERE who = 'Mingla admin';
+INSERT INTO t50_who (who, id) SELECT k, public.t50_id(k) FROM unnest(ARRAY['owner', 'owner2', 'buyer', 'stranger']) k;
+SET LOCAL session_replication_role = origin;
+
+-- Runs one yes-or-no question as the signed-in caller; refused is no.
+CREATE FUNCTION public.t50_asks(p_sql text) RETURNS boolean LANGUAGE plpgsql AS $f$
+DECLARE v boolean;
+BEGIN
+  EXECUTE p_sql INTO v;
+  RETURN COALESCE(v, false);
+EXCEPTION WHEN insufficient_privilege OR raise_exception THEN RETURN false;
+END $f$;
+GRANT EXECUTE ON FUNCTION public.t50_asks(text) TO PUBLIC;
+CREATE TEMP TABLE t50_doors (thing text PRIMARY KEY, n serial, today text, here text) ON COMMIT DROP;
+GRANT ALL ON t50_doors TO PUBLIC;
+INSERT INTO t50_doors (thing, today, here) VALUES
+  ('ticket', $q$SELECT EXISTS (SELECT 1 FROM public.orders WHERE id = public.t50_id('t1'))
+      OR public.t50_asks('SELECT public.admin_get_order(public.t50_id(''t1'')) IS NOT NULL')$q$,
+    $q$SELECT public.biz_order_money_lines('ticket', ARRAY[public.t50_id('t1')]) <> '{}'$q$),
+  ('ticket names', $q$SELECT public.t50_asks('SELECT EXISTS (SELECT 1 FROM public.order_discount_lines_for_order(''ticket'', public.t50_id(''t1'')))')
+      OR public.t50_asks('SELECT public.admin_get_order(public.t50_id(''t1'')) IS NOT NULL')$q$,
+    $q$SELECT public.biz_order_money_lines('ticket', ARRAY[public.t50_id('t1')])::text LIKE '%Harmattan ten%'$q$),
+  ('venue order', $q$SELECT EXISTS (SELECT 1 FROM public.venue_orders WHERE id = public.t50_id('r'))$q$,
+    $q$SELECT public.biz_order_money_lines('venue_order', ARRAY[public.t50_id('r')]) <> '{}'$q$),
+  ('till', $q$SELECT EXISTS (SELECT 1 FROM public.venue_till_sales s JOIN public.venue_till_lines l ON l.sale_id = s.id
+      JOIN public.venue_orders o ON o.id = l.venue_order_id JOIN public.venue_order_items i ON i.venue_order_id = o.id
+      WHERE s.id = public.t50_id('sale'))$q$,
+    $q$SELECT public.biz_order_money_lines('till', ARRAY[public.t50_id('sale')]) <> '{}'$q$),
+  ('stay', $q$SELECT public.t50_asks('SELECT public.issue_1426_staff_group_projection(public.t50_id(''stay'')) IS NOT NULL')
+      OR public.t50_asks('SELECT public.issue_1426_list_staff_stay_reservations(public.t50_id(''venue''))::text LIKE ''%'' || public.t50_id(''stay'') || ''%''')$q$,
+    $q$SELECT public.biz_order_money_lines('stay', ARRAY[public.t50_id('stay')]) <> '{}'$q$),
+  ('booking', $q$SELECT public.issue_4490_get_booking(public.t50_id('hire')) IS NOT NULL$q$,
+    $q$SELECT public.biz_order_money_lines('stay', ARRAY[public.t50_id('hire')]) <> '{}'$q$),
+  ('deposit', $q$SELECT EXISTS (SELECT 1 FROM public.reservations WHERE id = public.t50_id('table'))$q$,
+    $q$SELECT public.biz_order_money_lines('reservation_deposit', ARRAY[public.t50_id('dep')]) <> '{}'$q$),
+  ('deposit names', $q$SELECT EXISTS (SELECT 1 FROM public.order_discount_lines_for_order('reservation_deposit', public.t50_id('dep')))$q$,
+    $q$SELECT public.biz_order_money_lines('reservation_deposit', ARRAY[public.t50_id('dep')])::text LIKE '%Harmattan ten%'$q$),
+  ('disputes', $q$SELECT EXISTS (SELECT 1 FROM public.stripe_disputes WHERE order_id = public.t50_id('t1'))$q$,
+    $q$SELECT public.biz_order_disputes('ticket', ARRAY[public.t50_id('t1')]) <> '{}'$q$),
+  ('buyer ticket', $q$SELECT EXISTS (SELECT 1 FROM public.orders WHERE id = public.t50_id('t1') AND buyer_user_id = auth.uid())$q$,
+    $q$SELECT public.my_order_money_lines('ticket', ARRAY[public.t50_id('t1')]) <> '{}'$q$),
+  ('buyer stay', $q$SELECT public.pg_my_stay_reservation_groups()::text LIKE '%' || public.t50_id('stay') || '%'$q$,
+    $q$SELECT public.my_order_money_lines('stay', ARRAY[public.t50_id('stay')]) <> '{}'$q$),
+  ('buyer booking', $q$SELECT public.issue_4490_my_offer_bookings()::text LIKE '%' || public.t50_id('hire') || '%'$q$,
+    $q$SELECT public.my_order_money_lines('stay', ARRAY[public.t50_id('hire')]) <> '{}'$q$);
+CREATE TEMP TABLE t50_seen (who text, thing text, today boolean, here boolean) ON COMMIT DROP;
+GRANT ALL ON t50_seen TO PUBLIC;
+DO $matrix$
+DECLARE w record; d record; v_today boolean; v_here boolean;
+BEGIN
+  FOR w IN SELECT * FROM t50_who ORDER BY n LOOP
+    FOR d IN SELECT * FROM t50_doors ORDER BY n LOOP
+      PERFORM public.t50_as(w.id);
+      v_today := public.t50_asks(d.today); v_here := public.t50_asks(d.here);
+      PERFORM set_config('role', 'none', true);
+      INSERT INTO t50_seen VALUES (w.who, d.thing, v_today, v_here);
+    END LOOP;
+  END LOOP;
+END $matrix$;
+SELECT public.t50_service();
+SELECT who, string_agg(thing || CASE WHEN today THEN ' yes' ELSE ' no' END || CASE WHEN here THEN '/yes' ELSE '/no' END, ', ' ORDER BY thing) AS "today/here"
+FROM t50_seen GROUP BY who ORDER BY who;
+SELECT public.t50_eq((SELECT string_agg(who || ': ' || thing, '; ') FROM t50_seen WHERE here AND NOT today), NULL::text, 'E1 no role reads through this door what no other door shows it');
+-- A buyer has the order's own page instead; a Mingla admin has the admin pages.
+SELECT public.t50_eq((SELECT string_agg(who || ': ' || thing, '; ' ORDER BY who, thing) FROM t50_seen WHERE today AND NOT here
+    AND who NOT IN ('buyer', 'stranger')), NULL::text, 'E2 and the team loses nothing it has');
+SELECT public.t50_eq((SELECT string_agg(who, ', ' ORDER BY who COLLATE "C") FROM t50_seen WHERE here AND thing = x.thing), x.want, 'E3 ' || x.thing)
+FROM (VALUES
+  ('stay', 'Mingla admin, brand_admin, event_manager, finance_manager, owner, staff: stays'),
+  ('ticket names', 'Mingla admin, brand_admin, event_manager, event_manager, stays off, finance_manager, finance_manager, stays off, owner'),
+  ('deposit', 'brand_admin, event_manager, event_manager, stays off, finance_manager, finance_manager, stays off, marketing_manager, owner, scanner, staff: tables'),
+  ('till', 'brand_admin, event_manager, event_manager, stays off, finance_manager, finance_manager, stays off, marketing_manager, owner, scanner, staff: sell'),
+  ('disputes', 'brand_admin, finance_manager, finance_manager, stays off, owner'),
+  ('buyer stay', 'buyer')) x(thing, want);
+-- A role that may not see names still gets sums that add up.
+SELECT public.t50_as((SELECT id FROM t50_who WHERE who = 'scanner'));
+SELECT public.t50_ok(public.t50_adds_up(m) AND m->'reductions' = '[{"name":"Discount","code":null,"amountMinor":3000}]',
+  'E4 one plain reduction line for a role that may not see discount names')
+FROM (SELECT public.biz_order_money_lines('ticket', ARRAY[public.t50_id('t1')]) -> public.t50_id('t1')::text) x(m);
 ROLLBACK;
