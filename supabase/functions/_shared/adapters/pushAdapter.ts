@@ -22,6 +22,8 @@ export interface PushSendInput {
   threadId?: string;
   idempotencyKey?: string;
   beforeProviderIo?: () => Promise<void>;
+  /** #4931: arrives without sound. Only our own sender can do this. */
+  silent?: boolean;
 }
 
 export interface OfferingPushSendInput
@@ -160,6 +162,7 @@ async function send(
       rejectionCode = safeCode;
     },
     beforeProviderIo: input.beforeProviderIo,
+    ...(input.silent === true ? { silent: true } : {}),
   });
   // sendPush absorbs provider/network failures, but deliberately lets a
   // durable-marker failure escape so the worker can classify it as unsent.

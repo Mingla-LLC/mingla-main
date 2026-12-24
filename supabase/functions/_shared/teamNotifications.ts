@@ -73,8 +73,9 @@ export const TEAM_QUIET_END_HOUR = 7;
 export function teamQuietUntil(
   timezone: string | null,
   now: Date = new Date(),
+  endHour: number = TEAM_QUIET_END_HOUR,
 ): string | null {
-  if (!isQuietHours(timezone, now, TEAM_QUIET_END_HOUR)) return null;
+  if (!isQuietHours(timezone, now, endHour)) return null;
   let hour = 0, minute = 0, second = 0;
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
@@ -93,7 +94,7 @@ export function teamQuietUntil(
     // An unknown zone counts as quiet (isQuietHours fails closed): hold an hour.
     return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
   }
-  const secondsLeft = ((TEAM_QUIET_END_HOUR - hour + 24) % 24) * 3600 -
+  const secondsLeft = ((endHour - hour + 24) % 24) * 3600 -
     minute * 60 - second;
   return new Date(now.getTime() + Math.max(secondsLeft, 60) * 1000)
     .toISOString();

@@ -41,6 +41,11 @@ import {
   TEAM_NOTIFY_CATEGORIES,
   teamQuietUntil,
 } from "../_shared/teamNotifications.ts";
+import {
+  isStaffMomentCategory,
+  STAFF_MOMENT_CATEGORIES,
+  staffMomentNight,
+} from "../_shared/staffMomentNotify.ts";
 // #4382 — customer-facing support notifications.
 import {
   ISSUE_4382_EMAIL_CATEGORIES,
@@ -189,6 +194,8 @@ const ISSUE_3720_DURABLE_CATEGORIES = new Set([
   // #4255 W4: team pushes get durable terminal envelopes, like Brand groups.
   ...TEAM_NOTIFY_CATEGORIES,
   ...ISSUE_4382_SUPPORT_CATEGORIES,
+  // #4931: staff moments, the same way.
+  ...STAFF_MOMENT_CATEGORIES,
 ]);
 const TERMINAL_DELIVERY_STATUSES = new Set([
   "sent",
@@ -760,15 +767,22 @@ export async function processGenericOutcome(
     // 07:00 in the person's time zone) here, before notify-dispatch, whose
     // v2 path has no quiet-hours step. The row is parked, not failed: its
     // attempts are untouched and it is claimed again at 07:00.
-    if (isTeamNotifyCategory(String(row.category_key ?? "")) && row.user_id) {
+    // #4931: a staff moment waits until 08:00, or goes without sound if it is a chat.
+    const category = String(row.category_key ?? "");
+    const staffMoment = isStaffMomentCategory(category);
+    if ((isTeamNotifyCategory(category) || staffMoment) && row.user_id) {
       const { data: profile, error: profileError } = await admin
         .from("profiles").select("timezone").eq("id", row.user_id)
         .maybeSingle();
       if (profileError) throw new Error("team_quiet_hours_lookup_failed");
-      const until = teamQuietUntil(
-        typeof profile?.timezone === "string" ? profile.timezone : null,
-        now,
-      );
+      const timezone = typeof profile?.timezone === "string"
+        ? profile.timezone
+        : null;
+      const night = staffMoment
+        ? staffMomentNight(category, timezone, now)
+        : null;
+      if (night?.silent) payload.silent = true;
+      const until = night ? night.holdUntil : teamQuietUntil(timezone, now);
       if (until) {
         await admin.from("notification_outbox").update({
           status: "retry_wait",
