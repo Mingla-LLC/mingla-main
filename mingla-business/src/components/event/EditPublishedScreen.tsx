@@ -89,7 +89,11 @@ import {
   holdersUnknownCopy,
   refundAllBlockCopy,
   refundAllRefusedCopy,
+  alreadySavedNote,
+  lowerTermsAfterRefundsCopy,
+  type SavedLeg,
 } from "./refundAllBlockCopy";
+import { liveEditRuleCopy } from "../../utils/liveEditRuleCopy";
 import type { OrderRecord } from "../../store/orderStore";
 import { isPerNightCapacity } from "../../utils/perNightCapacity";
 import {
@@ -509,6 +513,8 @@ interface AcknowledgedSave {
     patch: AtomicPublishedEventPatch;
     reason: string;
     clientRevision: number;
+    /** Legs of this edit already saved on their own (they stay saved). */
+    alreadySaved: readonly SavedLeg[];
   }) => Promise<boolean>;
   savedToast: () => string;
   /** The words when it doesn't save (reported, with a reference). */
@@ -1206,10 +1212,10 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
 
   // ORCH-1047 — "Refund all & proceed": refund every buyer for this event in
   // full, then re-apply the schedule change with the server's
-  // acknowledge_sold_impact bypass. Operator-chosen partial-failure policy:
-  // change anyway, and surface any buyer whose refund failed so they can be
-  // refunded manually in Orders. This fires REAL refunds — it is only reachable
-  // behind the hold-to-confirm destructive dialog.
+  // acknowledge_sold_impact bypass. All or nothing: if any refund fails, the
+  // schedule stays as it is and the host is told who still needs refunding.
+  // This fires REAL refunds — it is only reachable behind the hold-to-confirm
+  // destructive dialog.
   const refundAllAndProceedOnce = useCallback(
     async (
       reason: string,
@@ -1275,6 +1281,9 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       };
       const refundFirst: AcknowledgedSave["refundFirst"] = async (save) => {
         if (refundable.length === 0) return true;
+        // Refund terms and visibility save on their own, before this: when the
+        // rest stops here, the host is told those are live.
+        const savedNote = alreadySavedNote(save.alreadySaved);
         // #4830 page-size pass — the refund service loads on this confirmed
         // intent (out of the eager web __common chunk); a failed load stops the
         // save like any other error before money moves.
@@ -1294,7 +1303,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         } catch (error) {
           // #4677 A — the cause goes to reporting; the host gets the words.
           showToast(
-            describeReportedError({
+            savedNote + describeReportedError({
               cause: error,
               screen: "event_live_edit_refund_all_check",
               fallback:
@@ -1309,12 +1318,13 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           const copy = refundAllRefusedCopy(
             check,
             refundable.find((o) => o.id === check.orderId)?.buyer.name ?? null,
+            liveEvent.format === "online",
           );
           setTimeout(
             () =>
               setRejectDialog({
                 title: copy.title,
-                body: copy.body,
+                body: savedNote + copy.body,
                 primaryLabel: copy.primaryLabel,
                 primaryAction: () => {
                   setRejectDialog(null);
@@ -1345,7 +1355,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           const names = refund.failed.map((f) => f.buyerName).join(", ");
           const why = refund.failed[0]?.error ?? "";
           showToast(
-            `Refunds incomplete — ${refund.failed.length} failed (${names}). Schedule NOT changed. ${why}`.trim(),
+            `${savedNote}Refunds incomplete — ${refund.failed.length} failed (${names}). Schedule NOT changed. ${why}`.trim(),
           );
           return stop();
         }
@@ -1728,6 +1738,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       // so on every failure the REST of the patch is deliberately not sent either:
       // the organiser fixes the terms (their edit stays in local state) and saves
       // again, instead of half the save landing.
+      const alreadySaved: SavedLeg[] = [];
       if (patch.refundPolicy !== undefined) {
         const refundResult = await setOfferingRefundPolicy(
           liveEvent.serverEventId,
@@ -1737,6 +1748,23 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         if (!refundResult.ok) {
           setSubmitting(false);
           setModal((prev) => ({ ...prev, visible: false }));
+          if (
+            ack !== undefined &&
+            refundResult.reason === "refund_policy_downgrade_with_sales"
+          ) {
+            // issue #3281 (bundle 7c) — the buyers are still paid here, since
+            // refunds come last: lower terms need a save of their own after.
+            const copy = lowerTermsAfterRefundsCopy();
+            setTimeout(
+              () =>
+                setRejectDialog({
+                  ...copy,
+                  primaryAction: () => setRejectDialog(null),
+                }),
+              REJECT_DIALOG_HANDOFF_MS,
+            );
+            return;
+          }
           if (refundResult.reason === "refund_policy_downgrade_with_sales") {
             const pendingReject = buildRejectDialog({
               ok: false,
@@ -1753,6 +1781,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           return;
         }
         invalidateServerEventCaches();
+        alreadySaved.push("refund_terms");
         const { refundPolicy: _writtenRefundPolicy, ...restOfPatch } = patch;
         patch = restOfPatch;
         // [TRANSITIONAL] issue #3284 — NON-ATOMIC TAIL. The refund terms are now
@@ -1827,6 +1856,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         }
         issue2009VisibilitySuccessToast = outcome.successToast;
         visibilityWritten = true;
+        alreadySaved.push("visibility");
         invalidateServerEventCaches();
       }
 
@@ -1966,6 +1996,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
             patch: atomicPatch,
             reason: validation.trimmedReason,
             clientRevision,
+            alreadySaved,
           }))
         ) {
           return;
@@ -2069,59 +2100,20 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
             return;
           }
         }
+        const ruleCopy = liveEditRuleCopy(code, liveEvent.format === "online");
         const message =
-          code.includes("tax_registration_required")
-            ? "Set up an active tax registration in Brand > Payments before passing tax to buyers."
-            : code.includes("ticket_change_with_sales") ||
-          code.includes("ticket_delete_with_sales")
-            ? "Refund affected buyers before changing or removing that ticket."
-            : code.includes("city_required")
-              ? // issue #2333 — this arm was UNCONDITIONAL, so an online host was told
-                // to "Pick the venue address from the suggestions", naming a field the
-                // online Where step never renders (CreatorStep3Where.tsx:138-140 gates
-                // the ONLY writer of city behind in_person|hybrid). A dead end dressed
-                // as an instruction. After migration 20270427002334 an online event no
-                // longer reaches this guard at all, but a LEGACY online row whose
-                // theme.business_event.format is missing still can — and that host has
-                // no address field either. Branch on the live event's format so the
-                // copy is true for whoever actually sees it; the in_person/hybrid
-                // string is unchanged.
-                // #4677 A — no code on screen: plain words, a reference, reported.
-                liveEvent.format === "online"
-                ? describeReportedError({
-                    cause: code,
-                    code: "city_required",
-                    screen: "event_live_edit",
-                    fallback: "This online event can't be updated right now.",
-                  })
-                : "Pick the venue address from the suggestions so we have a city."
-              : code.includes("party_types_required")
-                ? "Pick at least one event type before saving."
-                : code.includes("party_types_not_canonical") ||
-                    code.includes("vibe_tags_not_canonical") ||
-                    code.includes("music_genres_not_canonical")
-                  ? "One of the selected tags is no longer supported. Pick again."
-                  : code.includes("event_date_dst_invalid")
-                    ? "That local time doesn't exist or occurs twice. Pick another time."
-                    : code.includes("event_date_required")
-                      ? "Set the event date before saving."
-                      : code.includes("event_end_must_differ_from_start")
-                        ? "End time must differ from start time."
-                        : code.includes("when_mode_drops_active_date") ||
-                            code.includes("recurrence_drops_occurrence") ||
-                            code.includes("multi_date_remove_with_sales")
-                          ? "This change would drop a date with active tickets. Cancel or refund those tickets first."
-                          : code.includes("schedule_change_with_sales")
-                            ? "This event has sold tickets. Refund those buyers before changing its time."
-                            : code.includes("stale_client_revision") ||
-                                code.includes("event_not_editable_race")
-                              ? "Someone else updated this event. Tap to reload."
-                              : code.includes("insufficient_event_permission")
-                                ? "You don't have permission to edit this event."
-                                : code.includes("event_not_editable_status") ||
-                                    code.includes("event_deleted")
-                                  ? "This event can't be edited — it may be ended or cancelled."
-                                  : describeUnmappedEditGuard(code);
+          ruleCopy !== null
+            ? ruleCopy
+            : code.includes("when_mode_drops_active_date") ||
+                code.includes("recurrence_drops_occurrence") ||
+                code.includes("multi_date_remove_with_sales")
+              ? "This change would drop a date with active tickets. Cancel or refund those tickets first."
+              : code.includes("schedule_change_with_sales")
+                ? "This event has sold tickets. Refund those buyers before changing its time."
+                : code.includes("stale_client_revision") ||
+                    code.includes("event_not_editable_race")
+                  ? "Someone else updated this event. Tap to reload."
+                  : describeUnmappedEditGuard(code);
         showToast(message);
         return;
       }

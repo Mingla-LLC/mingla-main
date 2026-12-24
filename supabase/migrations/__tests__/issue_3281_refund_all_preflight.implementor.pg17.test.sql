@@ -5,7 +5,7 @@
 -- Migration 20290320003281_issue_3281_refund_all_preflight.sql.
 -- Run after the full migration chain on PostgreSQL 17. Everything rolls back.
 --
--- MINGLA-INVARIANT: I-3281-REFUND-ALL-PREFLIGHT-MATCHES-SAVE | issue #3281 | business_preflight_refund_all_save answers what refunding every given order through its provider's own settlement and then saving would do; it never says ok for a save that refuses.
+-- MINGLA-INVARIANT: I-3281-REFUND-ALL-PREFLIGHT-MATCHES-SAVE | issue #3281 | business_preflight_refund_all_save answers what refunding every given order through its provider's own settlement and then saving would do; it never says ok for a save the database refuses.
 -- MINGLA-INVARIANT: I-3281-REFUND-ALL-PREFLIGHT-KEEPS-NOTHING | issue #3281 | whatever it answers, business_preflight_refund_all_save leaves no refund, attempt, ticket, order, date, event, notice or queued message behind.
 -- MINGLA-INVARIANT: I-3281-REFUND-ALL-PREFLIGHT-WHO | issue #3281 | only a signed-in member who may both refund and edit gets an answer; another brand's member, a missing event and an order of another event get none.
 --
@@ -217,11 +217,13 @@ BEGIN
 END $$;
 
 -- Both ways, and nothing kept. p_expect: 'ok' or a code.
-CREATE FUNCTION pg_temp.pf_both(p_label text, p_event uuid, p_keep text[], p_expect text) RETURNS jsonb
+CREATE FUNCTION pg_temp.pf_both(p_label text, p_event uuid, p_keep text[], p_expect text, p_when jsonb DEFAULT '{}')
+RETURNS jsonb
 LANGUAGE plpgsql AS $$
 DECLARE v_patch jsonb := pg_temp.pf_patch(p_event, p_keep); v_orders jsonb := pg_temp.pf_orders(p_event);
   v_before text := pg_temp.pf_snapshot(); v_ans jsonb; v_got text; v_real text;
 BEGIN
+  v_patch := jsonb_set(v_patch, '{when}', (v_patch -> 'when') || p_when);
   v_ans := pg_temp.pf_ask(p_event, v_patch, v_orders);
   PERFORM pg_temp.pf_assert(pg_temp.pf_snapshot() = v_before, p_label || ': nothing kept');
   v_got := CASE WHEN v_ans = '{"ok": true}'::jsonb THEN 'ok' ELSE concat_ws(' ', v_ans ->> 'code', v_ans ->> 'hold') END;
@@ -278,6 +280,29 @@ BEGIN
       p || ' a used pass names the night and what holds it');
     -- The night that stays is not in the way.
     PERFORM pg_temp.pf_both(p || ' a used pass on a night that stays', f.o_event, ARRAY['k1', 'k3'], 'ok');
+    -- Nor is a new time on the same night; moving it to another day is.
+    PERFORM pg_temp.pf_both(p || ' a used pass, its night retimed', f.o_event, ARRAY['k3'], 'ok',
+      jsonb_build_object('multiDates', (SELECT jsonb_agg(jsonb_build_object('id', occurrence_key,
+        'date', to_char(start_at, 'YYYY-MM-DD'), 'startTime', '19:00', 'endTime', '22:00')) FROM public.event_dates
+        WHERE event_id = f.o_event)));
+    PERFORM pg_temp.pf_both(p || ' a used pass, its night moved a day', f.o_event, ARRAY['k3'], 'multi_date_remove_with_sales',
+      jsonb_build_object('multiDates', (SELECT jsonb_agg(jsonb_build_object('id', occurrence_key,
+        'date', to_char(start_at + interval '1 day', 'YYYY-MM-DD'), 'startTime', '20:00', 'endTime', '23:30'))
+        FROM public.event_dates WHERE event_id = f.o_event AND occurrence_key = 'k3')));
+    -- The whole run becomes one new date.
+    PERFORM pg_temp.pf_both(p || ' a used pass, one date instead', f.o_event, ARRAY['k1'], 'multi_date_remove_with_sales',
+      jsonb_build_object('whenMode', 'single', 'when', jsonb_build_object('date', (SELECT to_char(start_at, 'YYYY-MM-DD')
+        FROM public.event_dates WHERE id = f.o_d1), 'doorsOpen', '20:00', 'endsAt', '23:30')));
+
+    -- One pass for two nights, one of them removed.
+    SELECT * INTO f FROM pg_temp.pf_event('two-nights', p);
+    PERFORM pg_temp.pf_as(f.o_owner);
+    v_o := pg_temp.pf_buyer(f.o_event, f.o_d1, f.o_tier);
+    INSERT INTO public.ticket_event_dates(ticket_id, event_date_id) SELECT id, f.o_d3 FROM public.tickets WHERE order_id = v_o;
+    PERFORM pg_temp.pf_both(p || ' a two-night pass', f.o_event, ARRAY['k1', 'k2'], 'ok');
+    PERFORM pg_temp.pf_both(p || ' every buyer refunded, one date instead', f.o_event, ARRAY['k1'], 'ok',
+      jsonb_build_object('whenMode', 'single', 'when', jsonb_build_object('date', (SELECT to_char(start_at, 'YYYY-MM-DD')
+        FROM public.event_dates WHERE id = f.o_d1), 'doorsOpen', '20:00', 'endsAt', '23:30')));
 
     -- A pass handed to a friend.
     SELECT * INTO f FROM pg_temp.pf_event('sent', p);
@@ -385,6 +410,16 @@ BEGIN
   PERFORM pg_temp.pf_assert(a = jsonb_build_object('ok', false, 'stage', 'refund', 'code', 'missing_payment_intent', 'order_id', v_o),
     'an order with no payment to refund');
   UPDATE public.orders SET stripe_payment_intent_id = 'pi_pf_' || replace(v_o::text, '-', '') WHERE id = v_o;
+
+  UPDATE public.brands SET stripe_connect_id = NULL WHERE id = f.o_brand;
+  a := pg_temp.pf_ask(f.o_event, v_patch, v_orders);
+  PERFORM pg_temp.pf_assert(a = jsonb_build_object('ok', false, 'stage', 'refund', 'code', 'missing_connected_account', 'order_id', v_o),
+    'a brand with nowhere to refund from');
+  UPDATE public.brands SET stripe_connect_id = 'acct_pf_' || replace(f.o_brand::text, '-', '') WHERE id = f.o_brand;
+
+  -- A line the order does not have (SQLSTATE P0004).
+  a := pg_temp.pf_ask(f.o_event, v_patch, jsonb_set(v_orders, '{0,lines,0,order_line_item_id}', to_jsonb(gen_random_uuid())));
+  PERFORM pg_temp.pf_assert(a ->> 'code' = 'line_item_not_found' AND a ->> 'stage' = 'refund', 'a line of no such order');
 
   -- A rule checked only at commit.
   CREATE FUNCTION pg_temp.pf_at_commit() RETURNS trigger LANGUAGE plpgsql AS $t$

@@ -25,6 +25,10 @@
 -- returned. Any other error is raised as it is: the caller must treat it, and
 -- any answer that is not {"ok": true}, as "do not refund".
 --
+-- What it can't see: a refusal by the provider or by refund-order itself
+-- (Stripe's fee evidence, Paystack's smallest refund), and anything that
+-- happens between the check and the save.
+--
 -- Who may ask: a member who may both refund (biz_can_manage_payments_for_brand)
 -- and edit (event_manager and up). A missing event and someone else's event get
 -- one answer. Orders of another event are refused before they are read.
@@ -48,10 +52,14 @@ CREATE FUNCTION public.business_preflight_refund_all_save(
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
- -- The check does every refund in one call (measured beside the suite), so it
- -- may run longer than one refund does. It gives up rather than queue behind a
- -- checkout, and holds no lock once it answers.
- SET statement_timeout TO '60s'
+ -- The check does every refund in one call: about 3 s for 100 orders on a
+ -- laptop-sized Postgres, where one refund's own call takes milliseconds. The
+ -- API applies a function's own statement_timeout to the request (as
+ -- 20280504004276 relies on); SET alone would not stretch a running call.
+ -- While it runs, scans of these orders' passes and checkouts on this event
+ -- wait for it, so it stops at 30 s, and it gives up after 5 s waiting for
+ -- someone else. It holds no lock once it answers.
+ SET statement_timeout TO '30s'
  SET lock_timeout TO '5s'
 AS $function$
 DECLARE
@@ -104,10 +112,13 @@ BEGIN
   END IF;
 
   BEGIN
-    -- The save's own order: the event, its dates, then the orders.
-    PERFORM 1 FROM public.events WHERE id = p_event_id FOR UPDATE;
-    PERFORM 1 FROM public.event_dates WHERE event_id = p_event_id ORDER BY id FOR UPDATE;
+    -- The passes too, before any refund touches a ticket type's counter: a
+    -- door scan holds its pass and then wants that counter, so taking them the
+    -- other way round deadlocks with it. The event's lock lets rows that only
+    -- reference it (a scan, a new order) through until the save.
+    PERFORM 1 FROM public.events WHERE id = p_event_id FOR NO KEY UPDATE;
     PERFORM 1 FROM public.orders WHERE id = ANY (v_order_ids) ORDER BY id FOR UPDATE;
+    PERFORM 1 FROM public.tickets WHERE order_id = ANY (v_order_ids) ORDER BY id FOR UPDATE;
 
     FOR v_entry IN SELECT value FROM jsonb_array_elements(p_orders) LOOP
       v_order_id := (v_entry ->> 'order_id')::uuid;
@@ -157,7 +168,8 @@ BEGIN
     SET CONSTRAINTS ALL IMMEDIATE;
 
     RAISE EXCEPTION 'refund_all_preflight_ok' USING ERRCODE = 'MG3PF';
-  EXCEPTION WHEN OTHERS THEN
+  -- biz_refund_order's line_item_not_found is P0004, which OTHERS leaves out.
+  EXCEPTION WHEN OTHERS OR assert_failure THEN
     GET STACKED DIAGNOSTICS
       v_state = RETURNED_SQLSTATE,
       v_message = MESSAGE_TEXT,

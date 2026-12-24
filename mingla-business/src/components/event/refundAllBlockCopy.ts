@@ -15,7 +15,8 @@ import type {
 } from "../../services/refundAllPlan";
 import type { RefundAllRefusal } from "../../services/businessEvents";
 import { tierEditGuardMessage } from "../../services/tierEditGuardCopy";
-import { describeUnmappedEditGuard, resolvePaidPublishGuardCopy } from "../../utils/paidPublishGuards";
+import { liveEditRuleCopy } from "../../utils/liveEditRuleCopy";
+import { describeReportedError, resolvePaidPublishGuardCopy } from "../../utils/paidPublishGuards";
 
 export interface RefundAllBlockCopy {
   title: string;
@@ -158,6 +159,45 @@ const HELD_BY: Readonly<Record<string, string>> = {
   payout_release: "money from it is already being paid out",
 };
 
+/** What a save writes on its own before "Refund all & change" gets to refunds. */
+export type SavedLeg = "refund_terms" | "visibility";
+
+/** "Your visibility change was saved. " — or "" when nothing was. */
+export const alreadySavedNote = (saved: readonly SavedLeg[]): string => {
+  if (saved.length === 0) return "";
+  const names = saved.map((leg) => (leg === "refund_terms" ? "refund terms" : "visibility"));
+  return `Your ${names.join(" and ")} ${names.length === 1 ? "change was" : "changes were"} saved, but nothing else. `;
+};
+
+/** Lower refund terms can't be saved while the buyers being refunded still hold them. */
+export const lowerTermsAfterRefundsCopy = (): RefundAllRefusedCopy => ({
+  title: "Change the refund terms after",
+  body: "Lower refund terms can't be saved while buyers hold tickets. Put the refund terms back, save this change with Refund all & change, then lower the terms. No money has moved.",
+  primaryLabel: "OK",
+});
+
+/** Why an order (or every order) can't be refunded, by code. */
+const cannotRefund = (code: string, whose: string): RefundAllRefusedCopy => {
+  if (code === "missing_connected_account") {
+    return {
+      title: "Refunds aren't set up",
+      body: "This brand's payment account isn't connected, so buyers can't be refunded. Connect it in Payments, then save again. No money has moved.",
+      primaryLabel: "OK",
+    };
+  }
+  const next =
+    code === "missing_payment_intent"
+      ? "Its card payment can't be found. Ask Mingla Support to refund it, then save again."
+      : code === "add_on_plan_open_use_cancel"
+        ? "It has an extra still being paid in instalments. Cancel the order in Orders, then save again."
+        : "A refund may already be on its way, or part of it may already be refunded. Check it in Orders, then save again.";
+  return {
+    title: "An order can't be refunded",
+    body: `${whose} can't be refunded in full right now. ${next} No money has moved.`,
+    primaryLabel: "Open Orders",
+  };
+};
+
 /**
  * issue #3281 (bundle 7c) — the server checked "Refund all & change" and it
  * would not save. Shown before any refund, so every branch says so.
@@ -165,21 +205,22 @@ const HELD_BY: Readonly<Record<string, string>> = {
 export const refundAllRefusedCopy = (
   refusal: RefundAllRefusal,
   buyerName: string | null,
+  online: boolean,
 ): RefundAllRefusedCopy => {
   if (refusal.stage === "refund") {
     const whose = buyerName === null || buyerName.trim().length === 0 ? "One order" : `${buyerName.trim()}'s order`;
-    return {
-      title: "An order can't be refunded",
-      body: `${whose} can't be refunded in full right now. A refund may already be on its way. Check it in Orders, then save again. No money has moved.`,
-      primaryLabel: "Open Orders",
-    };
+    return cannotRefund(refusal.code, whose);
   }
   const heldBy = refusal.hold === null ? undefined : HELD_BY[refusal.hold];
   if (heldBy !== undefined) {
     const night = heldNight(refusal);
     return {
       title: "This date has to stay",
-      body: `${night ?? "A date you're removing"} can't be removed: ${heldBy}. Keep that date and save again. No money has moved.`,
+      // Ambiguous: the day is still there, but its new times can't be matched to it.
+      body:
+        refusal.code === "event_date_match_ambiguous"
+          ? `${night ?? "One of these dates"} can't be changed this way: ${heldBy}. Put its times back and save again. No money has moved.`
+          : `${night ?? "A date you're removing"} can't be removed: ${heldBy}. Keep that date and save again. No money has moved.`,
       primaryLabel:
         refusal.hold === "live_pass" || refusal.hold === "live_order" ? "Open Orders" : "OK",
     };
@@ -194,7 +235,14 @@ export const refundAllRefusedCopy = (
   const why =
     tierEditGuardMessage(refusal.code) ??
     resolvePaidPublishGuardCopy(refusal.code)?.body ??
-    describeUnmappedEditGuard(refusal.code, "event_live_edit_refund_all_check");
+    liveEditRuleCopy(refusal.code, online) ??
+    // Not describeUnmappedEditGuard: it says the event was not changed, and
+    // refund terms or visibility may just have been saved.
+    describeReportedError({
+      cause: refusal.code,
+      screen: "event_live_edit_refund_all_check",
+      fallback: "This change isn't allowed right now.",
+    });
   return {
     title: "This change can't be saved",
     body: `${why} No money has moved.`,

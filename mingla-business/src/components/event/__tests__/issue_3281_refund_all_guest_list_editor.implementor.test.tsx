@@ -49,6 +49,8 @@
 //   RA-21 every leg saved on its own (visibility, refund terms, the cover's
 //         check, the tax check) runs before the check and the refunds; one
 //         that fails refunds nobody.
+//   RA-22 the save stops after visibility was saved → the host is told so.
+//   RA-23 lower refund terms with the change → told to lower them afterwards.
 //
 // FAILS-ON-REVERT: any residual kind left out of the block (or the block
 // narrowed to date drops) → RA-1/RA-2; the save-catch verdict → RA-3; the
@@ -1059,11 +1061,23 @@ describe("#3281 bundle 5 — refund-all runs only when it refunds every ticket h
     ["a payout, its date unread",
       { stage: "save", code: "event_date_match_ambiguous", hold: "payout_release" },
       "This date has to stay", "OK",
-      "A date you're removing can't be removed: money from it is already being paid out. Keep that date and save again. No money has moved."],
+      "One of these dates can't be changed this way: money from it is already being paid out. Put its times back and save again. No money has moved."],
     ["an order that can't be refunded",
       { stage: "refund", code: "line_overrefund", order_id: "paid-b" },
       "An order can't be refunded", "Open Orders",
-      "Buyer paid-b's order can't be refunded in full right now. A refund may already be on its way. Check it in Orders, then save again. No money has moved."],
+      "Buyer paid-b's order can't be refunded in full right now. A refund may already be on its way, or part of it may already be refunded. Check it in Orders, then save again. No money has moved."],
+    ["a brand with no payment account",
+      { stage: "refund", code: "missing_connected_account", order_id: "paid-a" },
+      "Refunds aren't set up", "OK",
+      "This brand's payment account isn't connected, so buyers can't be refunded. Connect it in Payments, then save again. No money has moved."],
+    ["a time the clocks skip",
+      { stage: "save", code: "event_date_dst_invalid" },
+      "This change can't be saved", "OK",
+      "That local time doesn't exist or occurs twice. Pick another time. No money has moved."],
+    ["the same night twice",
+      { stage: "save", code: "event_date_duplicate" },
+      "This change can't be saved", "OK",
+      "Two of the dates have the same day and time. Change or remove one. No money has moved."],
     ["someone else's edit",
       { stage: "save", code: "stale_client_revision" },
       "This event has changed", "OK",
@@ -1175,6 +1189,62 @@ describe("#3281 bundle 5 — refund-all runs only when it refunds every ticket h
       expect.objectContaining({ cover: { selectionRef: "cover-ref-1" } }),
     );
     expect(toastMessage(tree)).toBe("Refunded all 1 buyer. Schedule updated.");
+    await act(async () => tree.unmount());
+  });
+
+  const lowerTerms = { refundPolicy: { kind: "custom", tiers: [{ days_before_start: 7, refund_pct: 50 }] } };
+  const setVisibility = { eventId: SERVER_EVENT_ID, requestedVisibility: "unlisted", storedVisibility: "hidden" };
+
+  test("RA-22 the save stops after visibility went live: the host is told it was saved", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility" ? { data: setVisibility, error: null } : { data: 0, error: null });
+    mockPreflight.mockImplementationOnce(async () => ({
+      data: { ok: false, stage: "save", code: "a_rule_nobody_mapped" }, error: null,
+    }));
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, visibility: "unlisted" });
+    await confirmDialog(tree);
+    nothingMoved();
+    const body = String(rejectDialog(tree)?.props.description);
+    expect(body).toMatch(
+      /^Your visibility change was saved, but nothing else\. This change isn't allowed right now\. .*Reference.* No money has moved\.$/,
+    );
+    expect(body).not.toMatch(/not changed|a_rule_nobody_mapped/);
+    expect(host(tree, "ChangeSummaryModalProbe")[0].props.visible).toBe(false);
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-22 no answer after visibility went live: the host is told it was saved", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility" ? { data: setVisibility, error: null } : { data: 0, error: null });
+    mockPreflight.mockImplementationOnce(async () => ({ data: null, error: null }));
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, visibility: "unlisted" });
+    await confirmDialog(tree);
+    nothingMoved();
+    expect(String(toastMessage(tree))).toMatch(
+      /^Your visibility change was saved, but nothing else\. Couldn't check that this change can be saved\./,
+    );
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-23 lower refund terms in the same edit: told to lower them after the refunds", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name.includes("refund_policy")
+        ? { data: { ok: false, reason: "refund_policy_downgrade_with_sales", affected_order_count: 1 }, error: null }
+        : { data: 0, error: null });
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, ...lowerTerms });
+    await confirmDialog(tree);
+    expect(mockPreflight).not.toHaveBeenCalled();
+    nothingMoved();
+    expect(rejectDialog(tree)?.props.title).toBe("Change the refund terms after");
+    expect(String(rejectDialog(tree)?.props.description)).toBe(
+      "Lower refund terms can't be saved while buyers hold tickets. Put the refund terms back, save this change with Refund all & change, then lower the terms. No money has moved.",
+    );
     await act(async () => tree.unmount());
   });
 
