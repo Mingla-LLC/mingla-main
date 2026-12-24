@@ -126,7 +126,7 @@ export function VisitPackageFacts({
           {`Extras: ${pkg.extras.map((e) => `${e.qty > 1 ? `${e.qty} × ` : ""}${e.name} ${money(e.amountMinor)}`).join(" · ")}`}
         </Text>
       ) : null}
-      <VisitMoney money={moneyLines} bookingTotalMinor={pkg.totalDueMinor} palette={palette} vatLine={vatLine}>
+      <VisitMoney money={moneyLines} bookingTotalMinor={pkg.totalDueMinor} palette={palette} note={vatLine}>
       <View style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.primaryText }]}>{`${pkg.guests} × ${booking.offer.name}`}</Text>
         <Text style={[styles.small, { color: palette.primaryText }]}>{money(pkg.packageMinor)}</Text>

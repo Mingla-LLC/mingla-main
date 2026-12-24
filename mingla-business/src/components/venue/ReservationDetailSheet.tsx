@@ -17,6 +17,7 @@ import {
   space,
   type,
 } from "../../constants/designSystem";
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Sheet } from "../ui/Sheet";
 import {
   ACTION_LABEL,
@@ -111,6 +112,16 @@ export function ReservationDetailSheet({
           <Text style={styles.statusLabel}>Status:</Text>
           <Text style={styles.statusValue}>{pres.label}</Text>
         </View>
+        {/* #5022 — the deposit, with its discount. Nothing when there is none. */}
+        {(reservation.feeCents ?? 0) > 0 || reservation.paymentStatus !== "none" ? (
+          <View style={styles.deposit} testID="reservation-deposit-money">
+            <LazyHostOrderMoney
+              kind="reservation_deposit"
+              id={reservation.id}
+              version={`${reservation.paymentStatus}|${reservation.refund?.buyerState ?? ""}|${reservation.refund?.amountCents ?? 0}`}
+            />
+          </View>
+        ) : null}
         {reservation.refund ? (
           <SourceRefundStatusChip
             refund={reservation.refund}
@@ -259,6 +270,7 @@ const styles = StyleSheet.create({
     gap: space[1],
     marginTop: 2,
   },
+  deposit: { marginTop: space[2] },
   statusLabel: {
     ...type.small,
     color: color.text3,

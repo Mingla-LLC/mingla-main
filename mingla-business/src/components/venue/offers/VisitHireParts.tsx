@@ -329,7 +329,7 @@ export function HireFacts({
           money={hasParts || edited ? null : moneyLines}
           bookingTotalMinor={totalDueMinor}
           palette={palette}
-          vatLine={vatLine}
+          note={vatLine}
         >
           {moneyRows.map(row)}
         </VisitMoney>

@@ -1,5 +1,6 @@
 /**
- * Issue #5022: what a guest's venue booking cost, on `/visit/<groupId>`. The
+ * Issue #5022: what a guest's booking cost, on pages opened by a link
+ * (`/visit/<groupId>` and `/stay/pay/<token>`). The
  * figures are the server's money lines; the booking's own rows (children) stay
  * when the lines are missing, or when the booking's price was changed after it
  * was booked, because then only those rows carry the new total.
@@ -16,15 +17,15 @@ export function VisitMoney({
   money,
   bookingTotalMinor,
   palette,
-  vatLine = null,
+  note = null,
   children,
 }: {
   money: OrderMoneyLines | null;
   /** The total the booking itself says is due. */
   bookingTotalMinor: number;
   palette: ThemePalette;
-  /** "Includes VAT 7.5%: ₦750", kept beside the lines. */
-  vatLine?: string | null;
+  /** What the lines don't carry: "Includes VAT 7.5%: ₦750", or a stay's dates. */
+  note?: string | null;
   children: React.ReactNode;
 }): React.ReactElement {
   if (money === null || money.totalMinor !== bookingTotalMinor) return <>{children}</>;
@@ -37,11 +38,11 @@ export function VisitMoney({
       >
         {children}
       </LazyBuyerOrderMoney>
-      {vatLine !== null ? (
-        <Text style={[styles.vat, { color: palette.secondaryText }]}>{vatLine}</Text>
+      {note !== null ? (
+        <Text style={[styles.note, { color: palette.secondaryText }]}>{note}</Text>
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({ vat: { ...type.small, marginTop: 4 } });
+const styles = StyleSheet.create({ note: { ...type.small, marginTop: 4 } });

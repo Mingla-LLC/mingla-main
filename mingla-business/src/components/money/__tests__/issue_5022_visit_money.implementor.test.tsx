@@ -5,16 +5,25 @@
  */
 import React from "react";
 import { afterEach, describe, expect, jest, test } from "@jest/globals";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Text } from "react-native";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { createThemePalette, resolveTheme } from "@mingla/offering-rendering";
 import { parseHireBooking } from "@mingla/brand-rendering/venueOffers/hireModel";
 import { parsePackageBooking } from "@mingla/brand-rendering/venueOffers/packageModel";
 
-jest.mock("../../../services/supabase", () => ({ supabase: { rpc: jest.fn() } }));
+const mockRpc = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockInvoke = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+jest.mock("../../../services/supabase", () => ({
+  supabase: { rpc: (...a: unknown[]) => mockRpc(...a), functions: { invoke: (...a: unknown[]) => mockInvoke(...a) } },
+}));
+jest.mock("../../ui/Sheet", () => ({ Sheet: (p: { children?: React.ReactNode }) => p.children }));
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true }) }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 
+import { ReservationDetailSheet } from "../../venue/ReservationDetailSheet";
+import { stayStaffPaymentLinkService } from "../../../services/stayStaffPaymentLinkService";
+import type { Reservation } from "../../../types/venueReservation";
 import { HireFacts } from "../../venue/offers/VisitHireParts";
 import { VisitMoney } from "../../venue/offers/VisitMoney";
 import { VisitPackageFacts } from "../../venue/offers/VisitPackageParts";
@@ -52,7 +61,7 @@ const older = <Text>older rows</Text>;
 describe("#5022 visit money", () => {
   test("the server's lines replace the older rows", async () => {
     const text = await show(
-      <VisitMoney money={lines(15_000_000)} bookingTotalMinor={15_000_000} palette={palette} vatLine="Includes VAT 7.5%: ₦10.00">{older}</VisitMoney>,
+      <VisitMoney money={lines(15_000_000)} bookingTotalMinor={15_000_000} palette={palette} note="Includes VAT 7.5%: ₦10.00">{older}</VisitMoney>,
     );
     expect(text).toContain("Garden lunch");
     expect(text).toContain("₦150,000.00");
@@ -93,5 +102,55 @@ describe("#5022 visit money", () => {
     expect(plain).toContain("Garden lunch");
     expect(plain).toContain("Courtyard");
     expect(plain).not.toContain("390,000");
+  });
+});
+
+describe("#5022 a stay's payment link", () => {
+  const details = { groupId: "g", totalMinor: "15000000", currencyCode: "NGN", lines: [] };
+  const view = (moneyLines: unknown) => {
+    mockInvoke.mockResolvedValue({ data: { kind: "success", data: { ...details, moneyLines } }, error: null });
+    return stayStaffPaymentLinkService.view("tok");
+  };
+  test("carries the server's lines, checked", async () => {
+    expect((await view(lines(15_000_000))).moneyLines).toMatchObject({ totalMinor: 15_000_000 });
+  });
+  test("an older or broken answer has none, so the page keeps its own rows", async () => {
+    expect((await view(undefined)).moneyLines).toBeNull();
+    expect((await view({ ...lines(15_000_000), paidMinor: "a lot" })).moneyLines).toBeNull();
+  });
+});
+
+describe("#5022 a table deposit on the host's reservation", () => {
+  const booking = (patch: Partial<Reservation>): Reservation => ({
+    id: "res-1", status: "confirmed", paymentStatus: "paid", feeCents: 4_500, feeCurrency: "USD", partySize: 2,
+    reservedFor: "2029-06-08T18:00:00Z", guestName: "Ada", guestNotes: null, guestPhoneE164: null, refund: null, ...patch,
+  } as Reservation);
+  const sheet = (patch: Partial<Reservation> = {}): Promise<string> => show(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+      <ReservationDetailSheet visible onClose={jest.fn()} reservation={booking(patch)} tableNames={[]} timeZone="UTC" onAction={jest.fn()} acting={false} />
+    </QueryClientProvider>,
+  );
+  test("asks by the reservation's own id and shows full price, discount and what was paid", async () => {
+    const deposit = lines(4_500, {
+      kind: "reservation_deposit", id: "res-1", currency: "USD", listMinor: 5_000, reductionMinor: 500, itemsMinor: 4_500,
+      reductions: [{ name: "Harmattan ten", code: "HARMA10", amountMinor: 500 }],
+      items: [{ name: "Table deposit", quantity: 1, listMinor: 5_000, reductionMinor: 500, amountMinor: 4_500, addOn: false, free: false }],
+    });
+    mockRpc.mockResolvedValue({ data: { "res-1": deposit }, error: null });
+    const text = await sheet();
+    expect(mockRpc).toHaveBeenCalledWith("biz_order_money_lines", { p_kind: "reservation_deposit", p_ids: ["res-1"], p_with_items: true });
+    expect(text).toContain("−$5.00");
+    expect(text).toContain("Buyer paid $45.00");
+  });
+  test("no deposit asks nothing and shows nothing", async () => {
+    mockRpc.mockReset();
+    expect(await sheet({ feeCents: null, paymentStatus: "none" })).not.toContain("$");
+    expect(mockRpc).not.toHaveBeenCalled();
+  });
+  test("no permission leaves the sheet as it was", async () => {
+    mockRpc.mockResolvedValue({ data: {}, error: null });
+    const text = await sheet();
+    expect(text).toContain("Ada");
+    expect(text).not.toMatch(/Buyer paid|\$/);
   });
 });

@@ -573,7 +573,7 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
           timeZone={booking.venue.timezone}
         />
       ) : pkg.offerKind === "group_package" ? null : (
-        <VisitMoney money={moneyLines} bookingTotalMinor={booking.totalMinor} palette={palette} vatLine={vatLine}>
+        <VisitMoney money={moneyLines} bookingTotalMinor={booking.totalMinor} palette={palette} note={vatLine}>
         <EntrySummaryRows
           palette={palette}
           theme={theme}
