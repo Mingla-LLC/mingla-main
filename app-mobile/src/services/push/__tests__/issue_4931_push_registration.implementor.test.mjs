@@ -114,3 +114,19 @@ test('cleanups that run after the session changed never touch the registration',
   }
   assert.match(source, /!SESSION_ALREADY_CHANGED_REASONS\.includes\(reason\)/);
 });
+
+test('signing out while a registration is still on its way removes the phone after it lands', async () => {
+  const calls = [];
+  const { reg } = setup({
+    rpc: async (name) => {
+      if (name === 'register_push_device') await new Promise((r) => setTimeout(r, 5));
+      calls.push(name);
+      return { error: null };
+    },
+  });
+  await reg.setToken(HEX);
+  void reg.setUser('a');
+  await new Promise((r) => setTimeout(r, 1));
+  await reg.signOut();
+  assert.deepEqual(calls, ['register_push_device', 'unregister_push_device']);
+});

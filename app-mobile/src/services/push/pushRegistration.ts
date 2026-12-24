@@ -62,7 +62,8 @@ export function createPushRegistration(deps: RegistrationDeps) {
       if (error.code === MISSING_FUNCTION) disabled = true;
       return;
     }
-    sent = { signature, userId: forUser, token: forToken, at: now() };
+    // Signed out while this was on its way: signOut removes it, so nothing is on record.
+    if (userId === forUser) sent = { signature, userId: forUser, token: forToken, at: now() };
   }
 
   const schedule = (force = false): Promise<void> => {
@@ -91,18 +92,21 @@ export function createPushRegistration(deps: RegistrationDeps) {
      * timeout whatever happens.
      */
     async signOut(): Promise<void> {
+      const leaving = userId ?? sent?.userId ?? null;
+      const phone = token ?? sent?.token ?? null;
       userId = null;
-      const registered = sent;
       sent = null;
-      if (disabled || !registered) return;
+      if (disabled || !leaving || !phone) return;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const work = (async () => {
+        // A registration still on its way must land first, or it would undo this.
+        await queue;
         // A session that already belongs to someone else must not remove their phone.
-        if ((await deps.sessionUserId()) !== registered.userId) return;
+        if ((await deps.sessionUserId()) !== leaving) return;
         const { error } = await deps.rpc('unregister_push_device', {
           p_app: 'consumer',
           p_platform: deps.platform,
-          p_token: registered.token,
+          p_token: phone,
         });
         if (error?.code === MISSING_FUNCTION) disabled = true;
       })().catch(() => undefined);

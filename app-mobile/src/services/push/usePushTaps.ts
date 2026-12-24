@@ -22,6 +22,7 @@ import { currentOpenChat, shouldSuppressBanner } from './chatAttention';
 import { closeOnTop } from './closeOnTop';
 import { resolvePushDestination } from './pushTarget';
 import { isPushActionId, runPushAction, type PushActionId, type PushActionServices } from './pushActions';
+import { recipientOf } from './heldTap';
 import { heldTaps, pushRegistration, startPushRegistration } from './pushRuntime';
 
 export interface PushTapOptions {
@@ -96,6 +97,9 @@ export function usePushTaps(options: PushTapOptions): { openNotification: (data:
     const removeClicked = onNotificationClicked((data, actionId) => {
       const action = isPushActionId(actionId) ? actionId : null;
       const { ready, userId } = latest.current;
+      const recipient = recipientOf(data);
+      // An old notification for someone else who used this phone: never open it for this person.
+      if (userId && recipient && recipient !== userId) return;
       if (ready && userId) void act(data, action);
       else void heldTaps.hold({ data, signedInUserId: userId, actionId: action });
     });

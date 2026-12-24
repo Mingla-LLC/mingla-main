@@ -33,6 +33,11 @@ export interface HeldTap {
   heldAt: number;
 }
 
+/** The person the server sent this push to; null on pushes sent before it said so. */
+export function recipientOf(data: Record<string, unknown>): string | null {
+  return typeof data.recipientId === 'string' && data.recipientId.length > 0 ? data.recipientId : null;
+}
+
 function parseHeld(raw: string | null): HeldTap | null {
   if (!raw) return null;
   try {
@@ -68,7 +73,7 @@ export function createHeldTapStore(storage: TapStorage, now: () => number = Date
 
     hold: (tap: { data: Record<string, unknown>; signedInUserId: string | null; actionId?: string | null }): Promise<void> =>
       run(async () => {
-        const forUserId = tap.signedInUserId ?? (await storage.getItem(LAST_PERSON_KEY));
+        const forUserId = recipientOf(tap.data) ?? tap.signedInUserId ?? (await storage.getItem(LAST_PERSON_KEY));
         const notificationId = tap.data.notificationId;
         const held: HeldTap = {
           data: tap.data,

@@ -78,3 +78,11 @@ test('a broken stored value or storage never throws, and keys escape the sign-ou
   assert.equal(await broken.take('a'), null);
   for (const key of [HELD_TAP_KEY, LAST_PERSON_KEY]) assert.doesNotMatch(key, /^(@?mingla|sb-)/);
 });
+
+test('a push that names its recipient is held for them, whoever is signed in', async () => {
+  const { store } = setup();
+  await store.hold({ data: { ...data, recipientId: 'b' }, signedInUserId: 'a' });
+  assert.equal(await store.take('a'), null);
+  await store.hold({ data: { ...data, recipientId: 'b' }, signedInUserId: null });
+  assert.ok(await store.take('b'));
+});
