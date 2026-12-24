@@ -215,7 +215,8 @@ describe("#4273 review", () => {
         recipientCount={3}
         weekBlastWarning
         smsInfoNote
-        nextWindowLabel="Nov 6, 8:00 AM"
+        morningLabel="Nov 6, 8:00 AM"
+        onScheduleForMorning={jest.fn()}
         sendingBy={[{ key: "sms", label: "SMS", reachLabel: "3 by text", costLabel: "USD 0.10 estimated" }]}
       />,
     );
@@ -224,6 +225,7 @@ describe("#4273 review", () => {
     expect(text).toContain("Send anyway");
     expect(text).toContain("Not now");
     expect(text).toContain("How SMS timing works");
+    expect(text).toContain("Schedule for Nov 6, 8:00 AM");
     expect(text).not.toContain("One campaign:");
   });
 

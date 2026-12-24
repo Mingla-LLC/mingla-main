@@ -25,6 +25,9 @@ const ENV: Record<string, string> = {
   TERMII_SENDER_ID: "Mingla",
 };
 
+// Set by other suites in the same run: with them, a push first asks the database about our own sender.
+const UNSET = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
+
 // deno-lint-ignore no-explicit-any
 const client: any = {
   from: (table: string) => {
@@ -52,8 +55,9 @@ const client: any = {
 async function sendAt(at: string, channel: "push" | "email" | "sms", contact: string | null, country: string | null = null) {
   const called: string[] = [];
   const realFetch = globalThis.fetch;
-  const before = Object.fromEntries(Object.keys(ENV).map((k) => [k, Deno.env.get(k)]));
+  const before = Object.fromEntries([...Object.keys(ENV), ...UNSET].map((k) => [k, Deno.env.get(k)]));
   for (const [k, v] of Object.entries(ENV)) Deno.env.set(k, v);
+  for (const k of UNSET) Deno.env.delete(k);
   globalThis.fetch = ((input: string | URL | Request) => {
     const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
     called.push(["onesignal", "resend", "twilio", "termii"].find((p) => host.includes(p)) ?? host);
