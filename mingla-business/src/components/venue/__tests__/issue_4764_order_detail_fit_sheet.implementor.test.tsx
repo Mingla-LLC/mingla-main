@@ -5,6 +5,7 @@
  */
 import { describe, expect, jest, test } from "@jest/globals";
 import React from "react";
+import { StyleSheet } from "react-native";
 
 jest.mock("../stock/OrderSoldOutSection", () => ({ OrderSoldOutSection: (): null => null }));
 jest.mock("../../ui/FitSheet", () => ({
@@ -19,6 +20,7 @@ jest.mock("../../ui/FitSheet", () => ({
 }));
 
 /* eslint-disable import/first */
+import { color } from "../../../constants/designSystem";
 import { VenueOrderDetailSheet } from "../VenueOrderDetailSheet";
 import { legalActionsFor, type VenueOrder } from "../venueOrderViews";
 /* eslint-enable import/first */
@@ -63,5 +65,20 @@ describe("#4764 venue order detail", () => {
       try { return legalActionsFor(s as never).length === 0; } catch { return false; }
     })!;
     expect(area(render(status), "FitSheetProbe").props.footer).toBeNull();
+  });
+
+  test("the refund request sits on a tint its light text can be read on, not on a text colour", () => {
+    let tree!: { root: Node };
+    const asked = { ...order("placed"), refundRequestedAt: "2026-12-24T10:00:00.000Z", refundDecision: null } as unknown as VenueOrder;
+    TestRenderer.act(() => {
+      tree = TestRenderer.create(
+        <VenueOrderDetailSheet visible onClose={jest.fn()} order={asked} venueName="Kitchen" onAction={jest.fn()}
+          onRefundDecision={jest.fn()} acting={false} canDecideMoney />,
+      );
+    });
+    const block = tree.root.findAll((n) => n.props.testID === "venue-order-refund-decision")[0]!;
+    const fill = (StyleSheet.flatten(block.props.style as never) as { backgroundColor: string }).backgroundColor;
+    expect(fill).toBe(color.accentTint);
+    expect(fill).not.toBe(color.accentText);
   });
 });

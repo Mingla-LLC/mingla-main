@@ -226,7 +226,7 @@ export function VenueOrderDetailSheet({
                   value={declineNote}
                   onChangeText={setDeclineNote}
                   placeholder="Why not? (needed to decline)"
-                  placeholderTextColor={color.text4}
+                  placeholderTextColor={color.text2}
                   style={styles.noteInput}
                   multiline
                   accessibilityLabel="Reason for declining the refund"
@@ -419,7 +419,10 @@ const styles = StyleSheet.create({
     gap: space[1],
     padding: space[2],
     borderRadius: radius.md,
-    backgroundColor: color.accentText,
+    // #4764: a tint, never a text token, so the light text on it can be read.
+    backgroundColor: color.accentTint,
+    borderWidth: 1,
+    borderColor: color.accentLine,
   },
   refundTitle: {
     ...type.body,

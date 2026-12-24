@@ -4,9 +4,12 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
+import { sheetFitHeight } from "../../components/ui/sheetFitHeight";
+import { SheetScrollLayout } from "../../components/ui/SheetScrollLayout";
 import { useShareNetworkState } from "../../components/ui/useShareNetworkState";
 import { radius, space } from "../../constants/designSystem";
 import { useHostTheme } from "../../hooks/useHostTheme";
@@ -65,6 +68,9 @@ type Step = "checking" | "intro" | "denied" | "loading" | "picker" | "consent" |
 export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactElement | null {
   const t = useHostTheme();
   const online = useShareNetworkState();
+  const insets = useSafeAreaInsets();
+  // Height the current small step needs; null until it is measured.
+  const [natural, setNatural] = useState<number | null>(null);
   const [step, setStep] = useState<Step>("checking");
   const [limited, setLimited] = useState(false);
   const [contacts, setContacts] = useState<PhoneContact[]>([]);
@@ -157,9 +163,20 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
   if (!props.visible) return null;
 
   const textStyle = { color: t.text1 };
-  const smallSheet = (children: React.ReactNode, testID: string): React.ReactElement => (
-    <Sheet visible onClose={props.onClose} snapPoint="half" testID={testID}>
-      <View style={s.sheet}>{children}</View>
+  // #4764: sized to its content, and it scrolls when that is too tall. A plain
+  // Sheet and not FitSheet, so picker -> consent resizes the one open sheet
+  // instead of closing it and opening another.
+  const smallSheet = (children: React.ReactNode, testID: string, buttons: React.ReactNode = null): React.ReactElement => (
+    <Sheet visible onClose={props.onClose} snapPoint={sheetFitHeight(natural, insets.bottom)} testID={testID}>
+      <SheetScrollLayout
+        key={testID}
+        onNaturalHeight={setNatural}
+        contentStyle={s.sheet}
+        footer={buttons === null ? null : <View style={s.foot}>{buttons}</View>}
+        testID={`${testID}-fit`}
+      >
+        {children}
+      </SheetScrollLayout>
     </Sheet>
   );
 
@@ -172,16 +189,21 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
         <>
           <Text style={[s.title, textStyle]}>{PRE_PERMISSION_TITLE}</Text>
           <Text style={[s.body, { color: t.text2 }]}>{PRE_PERMISSION_BODY}</Text>
+        </>,
+        "phone-contacts-intro",
+        <>
           <Button label={ALLOW_CONTACTS} onPress={allow} fullWidth testID="phone-contacts-allow" />
           <Button label={NOT_NOW} variant="ghost" onPress={props.onClose} fullWidth testID="phone-contacts-not-now" />
         </>,
-        "phone-contacts-intro",
       );
     case "denied":
       return smallSheet(
         <>
           <Text style={[s.title, textStyle]}>{DENIED_TITLE}</Text>
           <Text style={[s.body, { color: t.text2 }]}>{DENIED_BODY}</Text>
+        </>,
+        "phone-contacts-denied",
+        <>
           <Button label={OPEN_SETTINGS} onPress={() => void Linking.openSettings()} fullWidth testID="phone-contacts-open-settings" />
           {props.onImportFile ? (
             <Button
@@ -196,7 +218,6 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
             />
           ) : null}
         </>,
-        "phone-contacts-denied",
       );
     case "picker":
       return (
@@ -216,7 +237,6 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
       );
     case "consent":
       return smallSheet(
-        <>
           <Pressable
             onPress={() => setConsentTicked((v) => !v)}
             accessibilityRole="checkbox"
@@ -226,11 +246,12 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
             testID="phone-contacts-consent"
           >
             <Text style={[s.body, textStyle]}>{consentText}</Text>
-          </Pressable>
+          </Pressable>,
+        "phone-contacts-consent-sheet",
+        <>
           <Button label={CONSENT_CONFIRM} onPress={runImport} disabled={!consentTicked || busy || !online} loading={busy} fullWidth testID="phone-contacts-consent-confirm" />
           <Button label={CANCEL} variant="ghost" onPress={props.onClose} fullWidth />
         </>,
-        "phone-contacts-consent-sheet",
       );
     case "importing":
     case "failed": {
@@ -241,9 +262,9 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
           <View style={[s.track, { backgroundColor: t.line }]} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: progress.total, now: progress.done }}>
             <View style={[s.fill, { width: `${Math.round(pct * 100)}%`, backgroundColor: t.text1 }]} />
           </View>
-          {step === "failed" ? <Button label={TRY_AGAIN} onPress={runImport} disabled={!online} fullWidth testID="phone-contacts-try-again" /> : null}
         </>,
         "phone-contacts-importing",
+        step === "failed" ? <Button label={TRY_AGAIN} onPress={runImport} disabled={!online} fullWidth testID="phone-contacts-try-again" /> : null,
       );
     }
     case "confirm":
@@ -267,7 +288,8 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
 }
 
 const s = StyleSheet.create({
-  sheet: { padding: space[5], gap: space[3] },
+  sheet: { paddingHorizontal: space[5], paddingTop: space[5], paddingBottom: space[3], gap: space[3] },
+  foot: { paddingHorizontal: space[5], gap: space[3] },
   title: { fontSize: 20, fontWeight: "600" },
   body: { fontSize: 15, lineHeight: 21 },
   consent: { borderWidth: 1, borderRadius: radius.md, padding: space[3] },

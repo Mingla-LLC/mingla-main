@@ -24,8 +24,7 @@ const MAX_COMPONENT_DEPTH = 2;
 /**
  * Reviewed sheets that neither scroll nor fit. Key: `file::testID`, or
  * `file::EnclosingComponent#n` (n = order among that component's sheets).
- * A reason starting "KNOWN RISK:" means the content can outgrow the sheet and
- * should be converted to FitSheet.
+ * Only for content that cannot outgrow its sheet; anything else uses FitSheet.
  */
 const BASELINE: Readonly<Record<string, string>> = {
   "src/components/analytics/TrafficAnalyticsDashboard.tsx::traffic-selected-page-sheet":
@@ -42,8 +41,6 @@ const BASELINE: Readonly<Record<string, string>> = {
     "Stub bank check: two lines of copy, a 6-digit input and two buttons.",
   "src/components/checkout/intake/IntakeFilePickerChooserSheet.tsx::IntakeFilePickerChooserSheet#1":
     "At most three fixed rows and Cancel in a 360pt sheet.",
-  "src/components/checkoutReminders/CheckoutRemindersSettings.tsx::checkout-reminders-sheet":
-    "KNOWN RISK: the code picker lists every one of the brand's promo codes, one row each, at half height with no scroll.",
   "src/components/event/AddToCalendarChooser.tsx::AddToCalendarChooser#1":
     "A few fixed calendar options and a note; the height changes with the note and follow-up.",
   "src/components/event/CreatorStep2When.tsx::CreatorStep2When#1":
@@ -52,8 +49,6 @@ const BASELINE: Readonly<Record<string, string>> = {
     "One-day confirm: a short paragraph built from two dates and two buttons.",
   "src/components/event/EndSalesSheet.tsx::EndSalesSheet#1":
     "Confirm: a title, one sentence with the event name and two buttons.",
-  "src/components/event/TicketTierEditSheet.tsx::WaitlistEntriesSheet#1":
-    "KNOWN RISK: up to 25 waitlist rows in a full-height sheet with no scroll.",
   "src/components/experience/ActivitiesSnapInput.native.tsx::ActivitiesSnapInput#1":
     "Title, hint, three fixed rows and one status line.",
   "src/components/experience/ActivitiesSnapInput.tsx::ActivitiesSnapInput#1":
@@ -82,10 +77,6 @@ const BASELINE: Readonly<Record<string, string>> = {
     "Fixed discard question, one line of help and two buttons.",
   "src/components/programs/ProgramSheet.tsx::ProgramSheet#1":
     "Forwards every prop to Sheet; each ProgramSheet call site is checked by this guard.",
-  "src/components/sites/website/workspace/EditPanel.tsx::add-section-sheet":
-    "KNOWN RISK: one row per section type the design offers, with descriptions, full height and no scroll.",
-  "src/components/sites/website/workspace/MoreMenu.tsx::more-sheet":
-    "KNOWN RISK: up to a dozen menu rows at full height with no scroll; a small phone or large text can cut the last ones off.",
   "src/components/sites/website/workspace/WorkspaceShell.tsx::section-ari-sheet":
     "Section card: one-line title, one input, a few suggestion chips and two buttons.",
   "src/components/stay/StayStaffReservationCreateSheet.tsx::StayStaffReservationCreateSheet#1":
@@ -108,16 +99,10 @@ const BASELINE: Readonly<Record<string, string>> = {
     "The web implementation of Sheet itself, handing its props to the mobile sheet.",
   "src/components/ui/calendarHostConfig.tsx::HostCalendarSheet#1":
     "Calendar adapter: its children come from packages/calendar, which puts them in a ScrollView.",
-  "src/components/venue/ReservationDetailSheet.tsx::ReservationDetailSheet#1":
-    "KNOWN RISK: shows the guest's own notes unclamped, above the action buttons, in a 0.7 sheet with no scroll.",
   "src/components/venue/features/today/TodayMoneyTiles.tsx::venue-today-money-sheet":
     "At most five fixed money rows, a total, two lines and one button.",
   "src/components/venue/station/StationScreen.tsx::station-mute-sheet":
     "Mute choices: a heading, two buttons and one footnote.",
-  "src/components/waitlist/JoinWaitlistSheet.tsx::JoinWaitlistSheet#1":
-    "KNOWN RISK: a long sign-up form (three fields, quantity, consent, button) with the keyboard up and no scroll.",
-  "src/features/phone-contacts/PhoneContactsFlow.tsx::PhoneContactsFlow#1":
-    "KNOWN RISK: the small steps include consent wording sent by the server, unclamped, at half height with no scroll.",
   "src/screens/hostAds/HostAdCreateScreen.tsx::host-ad-rights-sheet":
     "A heading, three fixed rights choices and Done.",
   "src/screens/hostAds/HostAdCreateScreen.tsx::host-ad-leave-sheet":
