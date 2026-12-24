@@ -1,0 +1,276 @@
+\set ON_ERROR_STOP on
+
+-- #5022: from a check-in to stamps and points. Happy and adversarial.
+-- Everything rolls back.
+--
+-- FAILS-ON-REVERT: drop the trigger loyalty_note_ticket and E-ONE fails; drop
+-- the "removed or refunded" test in loyalty_reconcile and R-FULL fails; drop
+-- EXCEPTION WHEN OTHERS from loyalty_note and B-FIFTY fails; drop the
+-- blocked_users line from loyalty_may_earn and W-BLOCKED fails.
+
+BEGIN;
+\ir issue_5022_loyalty_fixture.sql
+
+-- ── Off means off ───────────────────────────────────────────────────────────
+DO $t$
+DECLARE r jsonb;
+BEGIN
+  PERFORM pg_temp.brand('off', 'Harmattan Club', false);
+  PERFORM pg_temp.event('off_e', 'off');
+  PERFORM pg_temp.person('ola');
+  PERFORM pg_temp.buy('off_o', 'off_e', 'ola');
+  PERFORM pg_temp.come('off_o1');
+  PERFORM pg_temp.ok('O-NOTE a brand with no switch leaves no note', NOT EXISTS (SELECT 1 FROM public.loyalty_queue WHERE brand_id = pg_temp.u('off')));
+  PERFORM pg_temp.eq('O-HOST', pg_temp.as_a('off_owner', format('public.loyalty_host_card(%L)', pg_temp.u('off')))->>'code', 'off');
+  PERFORM pg_temp.eq('O-SAVE', pg_temp.save('off', pg_temp.draft('visits', 6))->>'code', 'off');
+  PERFORM pg_temp.eq('O-QUOTE', pg_temp.as_a('off_owner', format('public.loyalty_quote(%L, %L)', pg_temp.u('off'), jsonb_build_array(pg_temp.draft('visits', 6))))->>'code', 'off');
+  PERFORM pg_temp.eq('O-PEOPLE', pg_temp.as_a('off_owner', format('public.loyalty_people(%L)', pg_temp.u('off')))->>'code', 'off');
+  PERFORM pg_temp.eq('O-GUEST', (pg_temp.as_a('ola', 'public.my_loyalty_cards()')->'cards')::text, '[]');
+  PERFORM pg_temp.ok('O-OFFER signed in and signed out', pg_temp.as_a('ola', format('public.loyalty_offer(%L)', pg_temp.u('off')))->'offer' = 'null'
+    AND pg_temp.as_a('', format('public.loyalty_offer(%L)', pg_temp.u('off')))->'offer' = 'null');
+  PERFORM pg_temp.eq('O-DOOR', pg_temp.as_a('off_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('off_e'), 'ticket:' || pg_temp.u('off_o1')))->'door'->>'state', 'nothing');
+  -- The other programs' switch is untouched: no row still means on for those.
+  PERFORM pg_temp.ok('O-DISCOUNTS', public.issue_3872_discounts_on(pg_temp.u('off')) IS NOT NULL);
+  -- A row, but the flag off.
+  UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled';
+  INSERT INTO public.program_brand_rollouts(brand_id, program, phase) VALUES (pg_temp.u('off'), 'loyalty', 'ga');
+  PERFORM pg_temp.ok('O-FLAG', NOT public.loyalty_on(pg_temp.u('off')) AND NOT public.loyalty_serving(pg_temp.u('off')));
+  UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
+END $t$;
+
+-- ── One check-in, undone, done again ────────────────────────────────────────
+DO $t$
+DECLARE r jsonb;
+BEGIN
+  PERFORM pg_temp.brand('b');
+  PERFORM pg_temp.live('b', pg_temp.draft('visits', 6));
+  PERFORM pg_temp.live('b', pg_temp.draft('points', NULL, 200));
+  PERFORM pg_temp.event('e1', 'b', interval '3 hours'); PERFORM pg_temp.event('e2', 'b', interval '2 hours');
+  PERFORM pg_temp.person('ada', 'Ada Okafor');
+  PERFORM pg_temp.buy('a', 'e1', 'ada', 1, 2550);
+  PERFORM pg_temp.come('a1');
+  PERFORM pg_temp.eq('E-NOTE one note', (SELECT count(*)::text FROM public.loyalty_queue WHERE subject_id = pg_temp.u('a1')), '1');
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('E-ONE one stamp, 25 points, 50 cents kept for next time', pg_temp.has('b', 'ada') = 1 AND pg_temp.has('b', 'ada', 'points') = 25
+    AND (SELECT max(spend_left_minor) = 50 FROM public.loyalty_balances WHERE holder_id = pg_temp.holder('b', 'ada')));
+  PERFORM pg_temp.eq('E-WORDS', pg_temp.told('ada', 'stamp_added'), 'That’s 1 of 6 at Lantern Room. Five more for a free cocktail. +25 points. You have 25.');
+  PERFORM public.loyalty_reconcile('ticket', pg_temp.u('a1')) FROM generate_series(1, 5);
+  PERFORM pg_temp.ok('E-AGAIN working it out five more times changes nothing', pg_temp.has('b', 'ada') = 1 AND pg_temp.has('b', 'ada', 'points') = 25);
+  PERFORM pg_temp.uncome('a1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('E-UNDO both go', pg_temp.has('b', 'ada') = 0 AND pg_temp.has('b', 'ada', 'points') = 0);
+  PERFORM pg_temp.ok('E-UNDO-QUIET the unsent message goes too', pg_temp.told('ada', 'stamp_added') IS NULL);
+  PERFORM pg_temp.come('a1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('E-REDO one stamp, points once', pg_temp.has('b', 'ada') = 1 AND pg_temp.has('b', 'ada', 'points') = 25);
+  -- Undone before the worker looked: nothing is added.
+  PERFORM pg_temp.person('una'); PERFORM pg_temp.buy('un', 'e1', 'una');
+  PERFORM pg_temp.come('un1'); PERFORM pg_temp.uncome('un1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('E-GONE a check-in undone first earns nothing', pg_temp.holder('b', 'una') IS NULL);
+
+  -- Two events on one day.
+  PERFORM pg_temp.buy('a2_', 'e2', 'ada', 1, 1000); PERFORM pg_temp.come('a2_1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('T-TWO two events, one stamp, points for both', pg_temp.has('b', 'ada') = 1 AND pg_temp.has('b', 'ada', 'points') = 35);
+  PERFORM pg_temp.uncome('a1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('T-HOLDS the second event holds the stamp', pg_temp.has('b', 'ada') = 1 AND pg_temp.has('b', 'ada', 'points') = 10);
+  PERFORM pg_temp.uncome('a2_1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('T-BOTH both undone, stamp gone', pg_temp.has('b', 'ada') = 0 AND pg_temp.has('b', 'ada', 'points') = 0);
+
+  -- One day never earns more than the dearest reward.
+  PERFORM pg_temp.person('cap'); PERFORM pg_temp.buy('cap_o', 'e1', 'cap', 2, 15000);
+  PERFORM pg_temp.come('cap_o1'); PERFORM pg_temp.come('cap_o2'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('E-CAP $300 in a day', pg_temp.has('b', 'cap', 'points')::text, '200');
+  -- A free visit: a tenth of the cheapest reward, once a day.
+  PERFORM pg_temp.person('fre'); PERFORM pg_temp.buy('fre_o', 'e1', 'fre', 2, 0);
+  PERFORM pg_temp.come('fre_o1'); PERFORM pg_temp.come('fre_o2'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('E-FREE', pg_temp.has('b', 'fre', 'points') = 20 AND pg_temp.has('b', 'fre') = 1);
+END $t$;
+
+-- ── The real check-in calls ─────────────────────────────────────────────────
+DO $t$
+DECLARE r jsonb; s jsonb; v_door jsonb;
+BEGIN
+  PERFORM pg_temp.person('rose'); PERFORM pg_temp.buy('ro', 'e1', 'rose');
+  r := pg_temp.as_a('b_event_manager', format('public.issue_4931_roster_check_in(%L, %L)', pg_temp.u('e1'), 'order:' || pg_temp.u('ro')));
+  PERFORM pg_temp.ok('C-ROSTER ' || r::text, (r->>'admitted')::integer = 1);
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('C-ROSTER-STAMP', pg_temp.has('b', 'rose') = 1);
+  s := pg_temp.as_a('b_event_manager', format('public.issue_4931_undo_roster_check_in(%L)', COALESCE(r->>'checkInId', r->>'check_in_id')));
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('C-ROSTER-UNDO ' || s::text, pg_temp.has('b', 'rose') = 0);
+
+  -- A cash sale at the door, with and without a phone number.
+  PERFORM pg_temp.person('dora');
+  r := pg_temp.as_a('b_owner', format($q$public.biz_door_sale_record(%L, %L, %L, 'cash', 'Dora', %L, NULL, NULL, gen_random_uuid())$q$, pg_temp.u('e1'), pg_temp.u('e1:date'),
+    jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('e1:type'), 'quantity', 1)), pg_temp.phone('dora')));
+  PERFORM pg_temp.ok('D-SALE ' || r::text, jsonb_typeof(r) = 'object');
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('D-PHONE a door sale with her phone earns', pg_temp.has('b', 'dora') = 1 AND pg_temp.has('b', 'dora', 'points') = 20);
+  r := pg_temp.as_a('b_owner', format($q$public.biz_door_sale_record(%L, %L, %L, 'cash', 'Nobody', NULL, NULL, NULL, gen_random_uuid())$q$, pg_temp.u('e1'), pg_temp.u('e1:date'),
+    jsonb_build_array(jsonb_build_object('ticket_type_id', pg_temp.u('e1:type'), 'quantity', 1))));
+  PERFORM pg_temp.ok('D-SALE-2 ' || r::text, jsonb_typeof(r) = 'object');
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('D-NO-PHONE earns for nobody', (SELECT bool_and(outcome = 'no_account') FROM public.loyalty_queue q JOIN public.tickets t ON t.id = q.subject_id JOIN public.orders o ON o.id = t.order_id WHERE o.buyer_name = 'Nobody'));
+  v_door := pg_temp.as_a('b_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('e1'), 'ticket:' || (SELECT t.id FROM public.tickets t JOIN public.orders o ON o.id = t.order_id WHERE o.buyer_name = 'Nobody')));
+  PERFORM pg_temp.eq('D-NO-ACCOUNT the door card says so', v_door->'door'->>'state', 'no_account');
+
+  -- An RSVP, its named guest who claimed, and one who did not.
+  PERFORM pg_temp.person('rita'); PERFORM pg_temp.person('gus');
+  INSERT INTO k VALUES ('rs', gen_random_uuid()), ('rg1', gen_random_uuid()), ('rg2', gen_random_uuid());
+  INSERT INTO public.event_rsvps(id, event_id, user_id, rsvp_status, approval_status, guest_name) VALUES (pg_temp.u('rs'), pg_temp.u('e1'), pg_temp.u('rita'), 'going', 'approved', 'Rita');
+  INSERT INTO public.event_rsvp_guests(id, rsvp_id, name, matched_user_id, claimed_at) VALUES (pg_temp.u('rg1'), pg_temp.u('rs'), 'Gus', pg_temp.u('gus'), now()), (pg_temp.u('rg2'), pg_temp.u('rs'), 'Someone', NULL, NULL);
+  UPDATE public.event_rsvps SET checked_in_at = clock_timestamp(), checked_in_by = pg_temp.u('b_owner') WHERE id = pg_temp.u('rs');
+  UPDATE public.event_rsvp_guests SET checked_in_at = clock_timestamp(), checked_in_by = pg_temp.u('b_owner') WHERE id IN (pg_temp.u('rg1'), pg_temp.u('rg2'));
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('V-RSVP both have a stamp and free points', pg_temp.has('b', 'rita') = 1 AND pg_temp.has('b', 'gus') = 1 AND pg_temp.has('b', 'rita', 'points') = 20);
+  UPDATE public.event_rsvp_guests SET checked_in_at = NULL, checked_in_by = NULL WHERE id = pg_temp.u('rg1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('V-RSVP-UNDO only his goes', pg_temp.has('b', 'rita') = 1 AND pg_temp.has('b', 'gus') = 0);
+END $t$;
+
+-- ── Groups, late owners, passes ─────────────────────────────────────────────
+DO $t$
+DECLARE v_day2 uuid := gen_random_uuid();
+BEGIN
+  PERFORM pg_temp.person('gina'); PERFORM pg_temp.person('fred'); PERFORM pg_temp.person('late');
+  PERFORM pg_temp.buy('g', 'e1', 'gina', 5);
+  UPDATE public.tickets SET transfer_state = 'claimed', holder_user_id = pg_temp.u('fred') WHERE id = pg_temp.u('g5');
+  PERFORM pg_temp.come('g1'); PERFORM pg_temp.come('g2'); PERFORM pg_temp.come('g3'); PERFORM pg_temp.come('g5'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('G-BUYER one stamp, points for the three that were used', pg_temp.has('b', 'gina') = 1 AND pg_temp.has('b', 'gina', 'points') = 60);
+  PERFORM pg_temp.ok('G-FRIEND a friend who claimed gets their own', pg_temp.has('b', 'fred') = 1 AND pg_temp.has('b', 'fred', 'points') = 20);
+  -- Claimed after it was used: whoever earned it keeps it.
+  UPDATE public.tickets SET transfer_state = 'claimed', holder_user_id = pg_temp.u('late') WHERE id = pg_temp.u('g3'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('G-LATE-CLAIM no double', pg_temp.has('b', 'gina', 'points') = 60 AND pg_temp.has('b', 'late', 'points') = 0);
+  -- Bought signed out, used, then the buyer signs in.
+  PERFORM pg_temp.person('sam'); PERFORM pg_temp.buy('s', 'e1', 'sam');
+  UPDATE public.orders SET buyer_user_id = NULL WHERE id = pg_temp.u('s');
+  PERFORM pg_temp.come('s1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('L-NONE nobody yet', pg_temp.holder('b', 'sam') IS NULL);
+  UPDATE public.orders SET buyer_user_id = pg_temp.u('sam') WHERE id = pg_temp.u('s'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('L-LATE the visit counts once they sign in', pg_temp.has('b', 'sam') = 1 AND pg_temp.has('b', 'sam', 'points') = 20);
+
+  -- A weekend pass scanned on both days.
+  PERFORM pg_temp.event('wk', 'b', interval '1 day'); PERFORM pg_temp.person('wes'); PERFORM pg_temp.buy('w', 'wk', 'wes', 1, 5000);
+  INSERT INTO public.event_dates(id, event_id, start_at, end_at, timezone, is_master, occurrence_key) VALUES (v_day2, pg_temp.u('wk'), now() - interval '1 hour', now() + interval '3 hours', 'UTC', false, 'two');
+  PERFORM pg_temp.come('w1', interval '23 hours'); PERFORM pg_temp.work();
+  UPDATE public.tickets SET used_at = COALESCE(used_at, now()), status = 'used' WHERE id = pg_temp.u('w1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('P-PASS one visit, points once', pg_temp.has('b', 'wes') = 1 AND pg_temp.has('b', 'wes', 'points') = 50);
+
+  -- A trip never counts.
+  PERFORM pg_temp.event('tr', 'b', interval '1 hour', 2000, 'trip'); PERFORM pg_temp.person('tia'); PERFORM pg_temp.buy('t', 'tr', 'tia'); PERFORM pg_temp.come('t1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('X-TRIP', pg_temp.holder('b', 'tia') IS NULL);
+END $t$;
+
+-- ── Money that goes back ────────────────────────────────────────────────────
+DO $t$
+BEGIN
+  PERFORM pg_temp.person('ref'); PERFORM pg_temp.buy('r', 'e1', 'ref', 1, 4000); PERFORM pg_temp.come('r1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('R-START', pg_temp.has('b', 'ref', 'points')::text, '40');
+  PERFORM pg_temp.refund('r', 2000); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('R-HALF half the points go, the stamp stays', pg_temp.has('b', 'ref', 'points') = 20 AND pg_temp.has('b', 'ref') = 1);
+  PERFORM pg_temp.refund('r', 2000); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('R-FULL the rest and the stamp', pg_temp.has('b', 'ref', 'points') = 0 AND pg_temp.has('b', 'ref') = 0);
+  -- An amount with nothing named is spread by price.
+  PERFORM pg_temp.person('spr'); PERFORM pg_temp.buy('sp', 'e1', 'spr', 2, 3000); PERFORM pg_temp.come('sp1'); PERFORM pg_temp.come('sp2'); PERFORM pg_temp.work();
+  PERFORM pg_temp.refund('sp', 1000, false); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('R-SPREAD $10 of $60 back: 25 each', pg_temp.has('b', 'spr', 'points')::text, '50');
+  -- A discounted ticket earns on what was paid.
+  PERFORM pg_temp.person('dis'); PERFORM pg_temp.buy('di', 'e1', 'dis', 1, 1500); PERFORM pg_temp.come('di1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('R-PAID', pg_temp.has('b', 'dis', 'points')::text, '15');
+  -- A bank reversal the host lost.
+  PERFORM pg_temp.person('cb'); PERFORM pg_temp.buy('cbo', 'e1', 'cb', 1, 3000); PERFORM pg_temp.come('cbo1'); PERFORM pg_temp.work();
+  INSERT INTO public.stripe_disputes(stripe_dispute_id, stripe_charge_id, stripe_account_id, order_id, amount, currency, status, reason, raw_event, brand_id)
+  VALUES ('dp_loy_1', 'ch_loy_1', 'acct_loy_1', pg_temp.u('cbo'), 3000, 'usd', 'needs_response', 'fraudulent', '{}', pg_temp.u('b'));
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('R-OPEN an open one takes nothing', pg_temp.has('b', 'cb', 'points')::text, '30');
+  UPDATE public.stripe_disputes SET status = 'lost' WHERE stripe_dispute_id = 'dp_loy_1'; PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('R-LOST a lost one takes it all', pg_temp.has('b', 'cb', 'points') = 0 AND pg_temp.has('b', 'cb') = 0);
+END $t$;
+
+-- ── Who never earns ─────────────────────────────────────────────────────────
+DO $t$
+DECLARE v text;
+BEGIN
+  PERFORM pg_temp.person('staff'); PERFORM pg_temp.person('minl'); PERFORM pg_temp.person('blk');
+  INSERT INTO public.event_scanners(event_id, user_id, assigned_by) VALUES (pg_temp.u('e1'), pg_temp.u('staff'), pg_temp.u('b_owner'));
+  UPDATE public.admin_internal_accounts SET is_internal = true WHERE user_id = pg_temp.u('minl');
+  INSERT INTO public.blocked_users(blocker_id, blocked_id) VALUES (pg_temp.u('blk'), pg_temp.u('b_owner'));
+  FOREACH v IN ARRAY ARRAY['staff','minl','blk','b_owner','b_finance_manager','b_scanner'] LOOP
+    PERFORM pg_temp.buy('no_' || v, 'e1', v); PERFORM pg_temp.come('no_' || v || '1');
+  END LOOP;
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('W-STAFF the person on the door for this event', pg_temp.holder('b', 'staff') IS NULL);
+  PERFORM pg_temp.ok('W-MINGLA Mingla’s own account', pg_temp.holder('b', 'minl') IS NULL);
+  PERFORM pg_temp.ok('W-BLOCKED a guest who blocked the host', pg_temp.holder('b', 'blk') IS NULL);
+  PERFORM pg_temp.ok('W-TEAM the brand’s own team', pg_temp.holder('b', 'b_owner') IS NULL AND pg_temp.holder('b', 'b_finance_manager') IS NULL AND pg_temp.holder('b', 'b_scanner') IS NULL);
+END $t$;
+
+-- ── A full round ────────────────────────────────────────────────────────────
+DO $t$
+BEGIN
+  PERFORM pg_temp.person('ron'); PERFORM pg_temp.stamps('b', 'ron', 5);
+  PERFORM pg_temp.buy('ro6', 'e1', 'ron'); PERFORM pg_temp.come('ro61'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('F-FULL round 2 starts at 0 with one reward ready', pg_temp.has('b', 'ron') = 0 AND (SELECT state FROM public.loyalty_rewards WHERE id = pg_temp.reward('b', 'ron')) = 'ready');
+  PERFORM pg_temp.ok('F-WORDS ' || pg_temp.told('ron', 'reward_ready'), pg_temp.told('ron', 'reward_ready') ~ '^Your free cocktail is ready\. Use it by [A-Z][a-z]{2} \d+\.$');
+  PERFORM pg_temp.eq('F-DOOR it reads 6 of 6', pg_temp.as_a('b_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('e1'), 'ticket:' || pg_temp.u('ro61')))->'door'->'lines'->>0, 'Stamp 6 of 6');
+  PERFORM pg_temp.uncome('ro61'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('F-UNDO back to 5 of 6, the reward taken back', pg_temp.has('b', 'ron') = 5 AND (SELECT count(*) = 1 AND bool_and(state = 'taken_back') FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('b', 'ron')));
+  PERFORM pg_temp.come('ro61'); PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('F-REDO ready once', pg_temp.has('b', 'ron') = 0 AND (SELECT count(*) FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('b', 'ron') AND state = 'ready') = 1);
+END $t$;
+
+-- ── The loyalty code broken on purpose ──────────────────────────────────────
+DO $t$
+DECLARE v_def text := pg_get_functiondef('public.loyalty_reconcile(text,uuid)'::regprocedure); v_serving text := pg_get_functiondef('public.loyalty_serving(uuid)'::regprocedure); r jsonb;
+BEGIN
+  PERFORM pg_temp.event('big', 'b', interval '90 minutes');
+  FOR i IN 1..50 LOOP PERFORM pg_temp.person('p' || i); PERFORM pg_temp.buy('po' || i || '_', 'big', 'p' || i); END LOOP;
+  EXECUTE replace(v_def, 'BEGIN', E'BEGIN\n RAISE EXCEPTION ''broken on purpose'';');
+  EXECUTE $q$CREATE OR REPLACE FUNCTION public.loyalty_serving(p_brand_id uuid) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $x$ BEGIN RAISE EXCEPTION 'broken on purpose'; END $x$ $q$;
+  FOR i IN 1..50 LOOP
+    r := pg_temp.as_a('b_owner', format('public.issue_4931_roster_check_in(%L, %L)', pg_temp.u('big'), 'order:' || pg_temp.u('po' || i || '_')));
+    IF (r->>'admitted')::integer IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'FAIL B-FIFTY guest % was not let in: %', i, r; END IF;
+  END LOOP;
+  PERFORM pg_temp.ok('B-FIFTY all 50 get in', (SELECT count(*) FROM public.tickets WHERE event_id = pg_temp.u('big') AND used_at IS NOT NULL) = 50);
+  EXECUTE v_serving;
+  -- Half fixed: the notes are found, and working them out still fails.
+  PERFORM pg_temp.eq('B-SWEEP', public.loyalty_sweep(pg_temp.u('b'))::text, '50');
+  FOR i IN 1..5 LOOP
+    UPDATE public.loyalty_queue SET next_try_at = now() WHERE done_at IS NULL;
+    PERFORM public.loyalty_run_queue(100);
+  END LOOP;
+  PERFORM pg_temp.ok('B-ALERT five failures raise an alert', (SELECT count(*) FROM public.loyalty_alerts WHERE kind = 'stuck_note' AND brand_id = pg_temp.u('b')) = 50);
+  r := pg_temp.as_a('b_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('big'), 'ticket:' || pg_temp.u('po1_1')));
+  PERFORM pg_temp.eq('B-DOOR the card says it is still working it out', r->'door'->>'state', 'working');
+  EXECUTE v_def;
+  UPDATE public.loyalty_queue SET next_try_at = now() WHERE done_at IS NULL;
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('B-BACK all 50 stamps arrive', (SELECT count(*)::text FROM generate_series(1, 50) i WHERE pg_temp.has('b', 'p' || i) = 1), '50');
+  PERFORM pg_temp.eq('B-SWEEP-AGAIN nothing left to find', public.loyalty_sweep(pg_temp.u('b'))::text, '0');
+END $t$;
+
+-- ── The records hold ────────────────────────────────────────────────────────
+DO $t$
+DECLARE v text; v_out jsonb; q text;
+BEGIN
+  PERFORM pg_temp.eq('N-NIGHT the nightly check finds nothing wrong', public.loyalty_nightly_check()::text, '{}');
+  FOREACH q IN ARRAY ARRAY['UPDATE public.loyalty_entries SET amount = 5', 'DELETE FROM public.loyalty_entries', 'UPDATE public.loyalty_reward_events SET note = ''x''',
+      'DELETE FROM public.loyalty_reward_events', 'UPDATE public.loyalty_program_versions SET visits_needed = 3', 'DELETE FROM public.loyalty_program_versions', 'DELETE FROM public.loyalty_holders',
+      'DELETE FROM public.loyalty_programs', 'DELETE FROM public.loyalty_cards'] LOOP
+    BEGIN EXECUTE q; v := 'worked'; EXCEPTION WHEN OTHERS THEN v := SQLERRM; END;
+    PERFORM pg_temp.ok('N-FINAL ' || q || ' → ' || v, v ~ '^loyalty_');
+  END LOOP;
+  -- Changed behind its back, it is told and never put right.
+  UPDATE public.loyalty_balances SET amount = amount + 3 WHERE holder_id = pg_temp.holder('b', 'rose') AND program_id = pg_temp.prog('b', 'visits');
+  UPDATE public.loyalty_visits SET stamp_on = false WHERE holder_id = pg_temp.holder('b', 'dora') AND program_id = pg_temp.prog('b', 'visits');
+  v_out := public.loyalty_nightly_check();
+  PERFORM pg_temp.ok('N-TELLS ' || v_out::text, v_out ?& ARRAY['balance_differs','stamp_differs','earned_differs'] AND EXISTS (SELECT 1 FROM public.loyalty_alerts WHERE kind = 'balance_differs' AND brand_id = pg_temp.u('b')));
+  PERFORM pg_temp.eq('N-NEVER-CORRECTS', pg_temp.has('b', 'rose')::text, '3');
+  -- Closed to phones.
+  PERFORM pg_temp.ok('N-CLOSED no table is open to a phone', NOT EXISTS (SELECT 1 FROM pg_class c, unnest(ARRAY['anon','authenticated']) r, unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relname LIKE 'loyalty\_%' AND c.relkind = 'r' AND (has_table_privilege(r, c.oid, p) OR NOT c.relrowsecurity)));
+  PERFORM pg_temp.eq('N-CALLS only these can be called signed in', (SELECT string_agg(p.proname, ' ' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+      AND (p.proname LIKE 'loyalty\_%' OR p.proname = 'my_loyalty_cards') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')),
+    'loyalty_admin loyalty_attendance loyalty_card loyalty_door_card loyalty_entry_by_hand loyalty_host_card loyalty_offer loyalty_people loyalty_program_save loyalty_program_stage loyalty_quote loyalty_request loyalty_reward_give loyalty_reward_missing loyalty_reward_use my_loyalty_cards');
+  PERFORM pg_temp.eq('N-ANON and this one signed out', (SELECT string_agg(p.proname, ' ') FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
+      AND (p.proname LIKE 'loyalty\_%' OR p.proname = 'my_loyalty_cards') AND has_function_privilege('anon', p.oid, 'EXECUTE')), 'loyalty_offer');
+END $t$;
+
+ROLLBACK;

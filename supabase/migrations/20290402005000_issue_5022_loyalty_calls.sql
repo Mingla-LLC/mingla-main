@@ -7,7 +7,7 @@ BEGIN;
 
 -- ── The guest's card ────────────────────────────────────────────────────────
 CREATE FUNCTION public.loyalty_quiet_end(p_holder public.loyalty_holders) RETURNS date
-LANGUAGE sql STABLE SET search_path TO '' AS $fn$ SELECT (GREATEST(p_holder.last_visit_on, p_holder.head_start_on) + interval '12 months')::date $fn$;
+LANGUAGE sql STABLE SET search_path TO '' AS $fn$ SELECT (GREATEST(p_holder.last_visit_on, p_holder.head_start_on) + interval '12 months')::date + p_holder.quiet_extra_days $fn$;
 
 CREATE FUNCTION public.loyalty_requests_for(p_card_id uuid, p_account_id uuid, p_for_host boolean) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
@@ -29,7 +29,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
                  CASE WHEN p_for_host THEN max(CASE WHEN s.by_user IS NOT NULL THEN public.loyalty_name(s.by_user) END) END AS by_name, max(s.reason) AS reason
             FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id LEFT JOIN public.events e ON e.id = s.event_id
            WHERE v.holder_id = p_holder_id AND (s.stands OR p_for_host AND s.removed_at IS NOT NULL)
-           GROUP BY v.host_day, s.kind, s.subject_id ORDER BY v.host_day DESC, 2 DESC LIMIT 100) x
+           GROUP BY v.host_day, s.kind, COALESCE(s.event_id, s.subject_id) ORDER BY v.host_day DESC, 2 DESC LIMIT 100) x
 $fn$;
 
 CREATE FUNCTION public.loyalty_guest_card(p_holder_id uuid) RETURNS jsonb
@@ -319,6 +319,9 @@ BEGIN
              UNION ALL
              SELECT 'rsvp', r.id FROM public.events e JOIN public.event_rsvps r ON r.event_id = e.id AND r.user_id = h.account_id AND r.rsvp_status = 'going'
               WHERE e.brand_id = c.brand_id AND EXISTS (SELECT 1 FROM public.event_dates d WHERE d.event_id = e.id AND public.loyalty_host_day(e.id, d.id, NULL, d.start_at) = p_day) LIMIT 20 LOOP
+      -- One that already counted, or was taken off, on another day is not this day's.
+      CONTINUE WHEN EXISTS (SELECT 1 FROM public.loyalty_sources z JOIN public.loyalty_visits y ON y.id = z.visit_id
+        WHERE z.kind = x.kind AND z.subject_id = x.id AND y.holder_id = h.id AND y.host_day <> p_day AND (z.stands OR z.removed_at IS NOT NULL));
       v_any := public.loyalty_tick(c.id, h.account_id, x.kind, x.id, p_day, v_at, p_by, p_reason) OR v_any;
     END LOOP;
   END IF;
@@ -471,6 +474,7 @@ BEGIN
     IF COALESCE(p_args->>'phase', '') NOT IN ('dark','pilot','ga') THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
     INSERT INTO public.program_brand_rollouts(brand_id, program, phase) VALUES (p_brand_id, 'loyalty', p_args->>'phase')
     ON CONFLICT (brand_id, program) DO UPDATE SET phase = EXCLUDED.phase, updated_at = now();
+    IF c.id IS NOT NULL THEN PERFORM public.loyalty_care_card(c.id); END IF;
   ELSIF p_action <> 'look_up' AND c.id IS NULL THEN PERFORM public.loyalty_refuse('not_available');
   ELSIF p_action = 'stop_new_people' THEN
     UPDATE public.loyalty_programs SET stage = 'stopped', stopped_by = 'mingla', new_people_until = now(), lock_version = lock_version + 1, updated_at = now() WHERE card_id = c.id AND stage = 'live';

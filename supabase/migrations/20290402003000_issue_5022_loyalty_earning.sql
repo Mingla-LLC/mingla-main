@@ -277,7 +277,8 @@ END $fn$;
 
 CREATE FUNCTION public.loyalty_visit_dates(p_holder_id uuid) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
-  UPDATE public.loyalty_holders h SET first_visit_on = LEAST(h.first_visit_on, d.first), last_visit_on = COALESCE(d.last, h.last_visit_on)
+  UPDATE public.loyalty_holders h SET first_visit_on = LEAST(h.first_visit_on, d.first), last_visit_on = COALESCE(d.last, h.last_visit_on),
+         quiet_extra_days = CASE WHEN d.last > h.last_visit_on THEN 0 ELSE h.quiet_extra_days END
     FROM (SELECT min(v.host_day) AS first, max(v.host_day) AS last FROM public.loyalty_visits v
            WHERE v.holder_id = p_holder_id AND EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.visit_id = v.id AND s.stands)) d
    WHERE h.id = p_holder_id
@@ -405,6 +406,9 @@ BEGIN
 
   IF v_note <> 'counted' THEN RETURN v_note; END IF;
   PERFORM public.loyalty_visit_dates(h.id);
+  -- A check-in undone before its message went out says nothing.
+  DELETE FROM public.loyalty_messages m WHERE m.account_id = v_owner AND m.kind IN ('stamp_added','points_added') AND m.about = c.id::text || ':' || v_day AND m.sent_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits y JOIN public.loyalty_sources z ON z.visit_id = y.id AND z.stands WHERE y.holder_id = h.id AND y.host_day = v_day);
   IF v_new AND v_came > now() - interval '9 days' THEN
     v_words := public.loyalty_progress_words(h.id, v_day);
     IF v_words IS NOT NULL THEN

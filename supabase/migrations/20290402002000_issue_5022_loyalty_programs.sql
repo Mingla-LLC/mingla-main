@@ -149,7 +149,9 @@ BEGIN
     FROM public.loyalty_cards c LEFT JOIN public.brands b ON b.id = c.brand_id
    WHERE c.id = p_card_id
      AND NOT EXISTS (SELECT 1 FROM public.blocked_users x WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id)
-  ON CONFLICT (account_id, kind, about) DO NOTHING;
+  -- Two tickets worked out one after the other are still one message.
+  ON CONFLICT (account_id, kind, about) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body
+   WHERE public.loyalty_messages.sent_at IS NULL AND EXCLUDED.kind IN ('stamp_added','points_added');
 END $fn$;
 
 -- To the brand's owner and its own admins.
@@ -395,9 +397,9 @@ $fn$;
 
 -- ── Closing ─────────────────────────────────────────────────────────────────
 -- 90 days to finish, then 90 to use. A program nobody holds closes at once.
-CREATE FUNCTION public.loyalty_close_program(p_program_id uuid) RETURNS void
+CREATE FUNCTION public.loyalty_close_program(p_program_id uuid, p_tell boolean DEFAULT true) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE g public.loyalty_programs%ROWTYPE; v_held boolean; x record; v_name text; v_day text;
+DECLARE g public.loyalty_programs%ROWTYPE; v_held boolean;
 BEGIN
   SELECT * INTO g FROM public.loyalty_programs WHERE id = p_program_id FOR UPDATE;
   IF g.stage NOT IN ('live','stopped') THEN RETURN; END IF;
@@ -413,7 +415,7 @@ BEGIN
   -- Never before the program's last day to use.
   UPDATE public.loyalty_rewards SET expires_at = now() + interval '180 days'
    WHERE program_id = g.id AND state IN ('ready','held') AND expires_at < now() + interval '180 days';
-  PERFORM public.loyalty_tell_closing(g.id, 'closing');
+  IF p_tell THEN PERFORM public.loyalty_tell_closing(g.id, 'closing'); END IF;
 END $fn$;
 
 -- "Lantern Room's visits program ends Mar 24. You need 2 more visits."

@@ -112,6 +112,8 @@ CREATE TABLE public.loyalty_holders (
   first_visit_on date NULL,
   last_visit_on date NULL,
   head_start_on date NULL,
+  -- Days a stopped clock added to the 12 months before a quiet card lapses.
+  quiet_extra_days integer NOT NULL DEFAULT 0 CHECK (quiet_extra_days >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (card_id, account_id)
 );
@@ -127,7 +129,9 @@ CREATE TABLE public.loyalty_balances (
   round integer NOT NULL DEFAULT 1 CHECK (round > 0),
   amount bigint NOT NULL DEFAULT 0,
   spend_left_minor bigint NOT NULL DEFAULT 0 CHECK (spend_left_minor >= 0),
+  -- What the clean-up folded away: the whole amount, and the part earned.
   opening_amount bigint NOT NULL DEFAULT 0,
+  opening_earned bigint NOT NULL DEFAULT 0,
   folded_through bigint NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (holder_id, program_id)
@@ -209,7 +213,7 @@ CREATE TABLE public.loyalty_entries (
   balance_id uuid NOT NULL REFERENCES public.loyalty_balances(id) ON DELETE CASCADE,
   amount bigint NOT NULL CHECK (amount <> 0),
   kind text NOT NULL CHECK (kind IN ('stamp','stamp_off','points','points_back','round_filled','round_reopened',
-    'spent','spent_back','lapsed')),
+    'spent','spent_back','lapsed','topped_up')),
   source_id uuid NULL,
   reward_id uuid NULL,
   round integer NOT NULL,
