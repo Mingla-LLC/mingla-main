@@ -1,3 +1,4 @@
+import { toldRefundStuck } from "./hostMoments.ts";
 import {
   deriveSourceRefundAttentionToken,
   hashSourceRefundAttentionToken,
@@ -383,6 +384,7 @@ export async function enqueueSourceRefundNotifications(client: any, input: {
     ),
   ) as string[];
   for (const userId of teamIds) {
+    if (await toldRefundStuck(client, input, userId)) continue;
     rows.push(...buildSourceRefundRecipientRows({
       categoryKey: "source_refund_brand_state",
       idempotencyPrefix: prefix,
