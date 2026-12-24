@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { fetchStopAlternatives, haversineKm } from '../_shared/stopAlternatives.ts';
 import { isValidComboSlug, isKnownRankSignal } from '../_shared/signalRankFetch.ts';
+import { callerId } from '../_shared/callerId.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -34,9 +35,8 @@ serve(async (req) => {
     }
 
     const authClient = createClient(supabaseUrl, anonKey);
-    const token = authHeader.replace('Bearer ', '');
-    const { data: { user }, error: authError } = await authClient.auth.getUser(token);
-    if (authError || !user) {
+    const callerUserId = await callerId(authClient, authHeader);
+    if (!callerUserId) {
       return new Response(
         JSON.stringify({ error: 'Invalid token', alternatives: [] }),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
@@ -99,7 +99,7 @@ serve(async (req) => {
       rankSignal,
     });
 
-    console.log(`[replace-curated-stop] ${categoryId}: ${alternatives.length}/${totalAvailable} alternatives for user ${user.id}`);
+    console.log(`[replace-curated-stop] ${categoryId}: ${alternatives.length}/${totalAvailable} alternatives for user ${callerUserId}`);
 
     return new Response(
       JSON.stringify({
