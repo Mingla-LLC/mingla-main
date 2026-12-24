@@ -1,6 +1,7 @@
 // #4931: the door to Mingla's own push sender. Plain fetch, so no supabase-js types cross into the
 // many functions that send a push.
 import type { OneSignalAppType } from "../push-utils.ts";
+import { pushKind } from "./pushKinds.ts";
 
 export type PushRoute = "mingla" | "provider" | "unavailable";
 export type QueueResult =
@@ -55,4 +56,54 @@ export async function queueOwnPush(
   const d = answer.data as { route?: unknown; message_id?: unknown; phones?: unknown } | null;
   if (d?.route !== "mingla" || typeof d.message_id !== "string") return { ok: false };
   return { ok: true, messageId: d.message_id, phones: typeof d.phones === "number" ? d.phones : null };
+}
+
+/**
+ * What a push of this kind may do during a person's quiet hours: go out now (without sound for a
+ * chat), or null to do what the caller does today. Only our own sender can send without sound, so
+ * everyone else keeps today's rule.
+ */
+export async function nightSend(
+  kind: string,
+  app: OneSignalAppType,
+  userId: string,
+): Promise<{ silent: boolean } | null> {
+  const rule = pushKind(kind).night;
+  if (rule === "wait" || (await pushRoute(app, userId)) !== "mingla") return null;
+  return { silent: rule === "silent" };
+}
+
+/** A busy chat makes one sound, then updates quietly for this long. */
+export const CHAT_SOUND_GAP_MS = 5 * 60 * 1000;
+
+/** True when this chat's notification already made a sound for this person in the last 5 minutes. */
+export async function chatSoundedRecently(
+  app: OneSignalAppType,
+  userId: string,
+  collapse: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  if (!url || !key) return false;
+  const query = new URLSearchParams({
+    select: "id",
+    app: `eq.${app}`,
+    user_id: `eq.${userId}`,
+    "content->>collapse": `eq.${collapse}`,
+    "content->>silent": "eq.false",
+    created_at: `gte.${new Date(now - CHAT_SOUND_GAP_MS).toISOString()}`,
+    limit: "1",
+  });
+  try {
+    const res = await fetch(`${url}/rest/v1/push_messages?${query}`, {
+      headers: { apikey: key, authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(3000),
+    });
+    const rows = await res.json().catch(() => null);
+    return res.ok && Array.isArray(rows) && rows.length > 0;
+  } catch {
+    // An extra sound is better than a missed message.
+    return false;
+  }
 }

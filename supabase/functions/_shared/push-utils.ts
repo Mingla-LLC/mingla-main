@@ -17,8 +17,8 @@
 // back to the consumer app (a business push delivered to the consumer app
 // reaches nobody — SC-A2).
 
-import { pushRoute, queueOwnPush } from "./push/ownSender.ts";
-import { pushKind, withPushLink } from "./push/pushKinds.ts";
+import { chatSoundedRecently, pushRoute, queueOwnPush } from "./push/ownSender.ts";
+import { KINDS_WITH_BUTTONS, pushKind, withPushLink } from "./push/pushKinds.ts";
 
 export type OneSignalAppType = "consumer" | "business";
 
@@ -104,6 +104,11 @@ export interface PushPayload {
   beforeProviderIo?: () => Promise<void>;
   // #4931: arrives without sound (a chat at night). Only our own sender can do this.
   silent?: boolean;
+  // #4931: our own sender only. A chat that already made a sound in the last 5 minutes updates
+  // quietly, unless this message is meant for this person (a tag or a reply to them).
+  alwaysSound?: boolean;
+  // #4931: our own sender only. Names one push per message when several share one saved row.
+  dedupeKey?: string;
 }
 
 export interface OfferingPushClaimReceipt {
@@ -242,18 +247,31 @@ async function claimOffering(payload: OfferingPushPayload): Promise<boolean> {
     });
 }
 
+/** The kind of this push, and the data the phone gets: always its type, its ids and its link. The
+ *  caller's own `data` is never changed, because an invitation's claim compares it exactly. */
+function linkedData(raw: Record<string, unknown>): { kind: string; data: Record<string, unknown> } {
+  const kind = [raw.type, raw.category_key].find((v): v is string =>
+    typeof v === "string" && v.length > 0
+  );
+  return kind ? { kind, data: withPushLink(kind, raw) } : { kind: "unknown", data: raw };
+}
+
+/** Buttons are shown only where tapping one does something. */
+function buttonsFor(kind: string, payload: PushPayload | OfferingPushPayload) {
+  return payload.buttons?.length && KINDS_WITH_BUTTONS.has(kind) ? { buttons: payload.buttons } : {};
+}
+
 /** What our own sender stores: the text plus everything its kind's row decides. */
 export function ownSenderMessage(
   payload: PushPayload | OfferingPushPayload,
   offering: boolean,
 ): Record<string, unknown> {
   const raw = payload.data ?? {};
-  const kind = [raw.type, raw.category_key].find((v): v is string =>
-    typeof v === "string" && v.length > 0
-  ) ?? "unknown";
+  const { kind, data } = linkedData(raw);
   const row = pushKind(kind);
-  const data = withPushLink(kind, { ...raw, type: kind });
-  const key = payload.oneSignalIdempotencyKey ??
+  const picture = row.picture?.(data) ?? null;
+  const key = (offering ? undefined : (payload as PushPayload).dedupeKey) ??
+    payload.oneSignalIdempotencyKey ??
     (typeof raw.notificationId === "string" ? raw.notificationId : null) ??
     crypto.randomUUID();
   return {
@@ -267,11 +285,11 @@ export function ownSenderMessage(
     dedupe_key: offering ? `offering:${key}` : key,
     silent: (!offering && (payload as PushPayload).silent === true) ||
       row.loud === "quiet",
-    picture: row.picture?.(data) ?? null,
-    wide_picture: row.picture?.(data)?.of === "event",
+    picture,
+    wide_picture: picture?.of === "event",
     group: payload.threadId ?? row.group?.(data) ?? null,
     collapse: payload.collapseId ?? row.collapse?.(data) ?? null,
-    ...(payload.buttons?.length ? { buttons: payload.buttons } : {}),
+    ...buttonsFor(kind, payload),
     ...(payload.launchUrl ? { url: payload.launchUrl } : {}),
   };
 }
@@ -349,11 +367,14 @@ export async function sendPush(
       const claimed = await claimOffering(payload);
       if (!claimed) return failed("claim_tuple_mismatch", false);
     } else if (payload.beforeProviderIo) await payload.beforeProviderIo();
-    const queued = await queueOwnPush(
-      appType,
-      payload.targetUserId,
-      ownSenderMessage(payload, offering),
-    );
+    const message = ownSenderMessage(payload, offering);
+    if (
+      !offering && !payload.alwaysSound && message.channel === "chats" &&
+      message.silent === false && typeof message.collapse === "string"
+    ) {
+      message.silent = await chatSoundedRecently(appType, payload.targetUserId, message.collapse);
+    }
+    const queued = await queueOwnPush(appType, payload.targetUserId, message);
     if (!queued.ok) {
       return offering
         ? failed("push_queue_unavailable", true)
@@ -400,6 +421,7 @@ export async function sendPush(
     !UUID.test(payload.oneSignalIdempotencyKey)
   ) return rejectGeneric("local_payload_invalid");
 
+  const { kind, data: phoneData } = linkedData(payload.data ?? {});
   const oneSignalPayload = {
     app_id: appId,
     target_channel: "push",
@@ -408,7 +430,7 @@ export async function sendPush(
     },
     headings: { en: payload.title },
     contents: { en: payload.body },
-    data: payload.data ?? {},
+    data: phoneData,
     ...(payload.launchUrl && { url: payload.launchUrl }),
     ...(payload.oneSignalIdempotencyKey && {
       idempotency_key: payload.oneSignalIdempotencyKey,
@@ -421,9 +443,7 @@ export async function sendPush(
     ...(payload.androidChannelId && {
       android_channel_id: payload.androidChannelId,
     }),
-    ...(payload.buttons && payload.buttons.length > 0 && {
-      buttons: payload.buttons,
-    }),
+    ...buttonsFor(kind, payload),
     ...(payload.collapseId && {
       collapse_id: payload.collapseId,
     }),
