@@ -131,7 +131,8 @@ test("the same notification sent twice is one row and one push", async () => {
   samePlace();
   // Answered since, so the row has its settled kind: still the same request.
   Object.assign(rows()[0], { type: "friend_request_settled", title: "You and Ben are connected" });
-  assertEquals((await post("notify-dispatch", friend())).reason, "duplicate");
+  const again = await post("notify-dispatch", friend());
+  assertEquals([again.reason, again.notificationId], ["duplicate", rows()[0].id]);
   assertEquals([queued.length, rows().length, rows()[0].title], [1, 1, "You and Ben are connected"]);
 });
 
