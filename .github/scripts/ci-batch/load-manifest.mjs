@@ -759,7 +759,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4931 cancelled-event guest notices: migration 20290317004931_issue_4931_cancelled_event_guest_notices registered after 20290316003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they skip the #3281 migrations it reads and drift-guards); its pg17 suite, structural test, hunks file and sidecars registered in both suite lists; re-sealed.
 // #4931 push sender and moments: migrations 20290317104931, 124931, 134931, 144931 and 154931 registered after 20290317004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; five pg17 suites added to both suite lists.
 // #3281 bundle 6 (card from price): migration 20290318003281_issue_3281_card_from_price registered after 20290317154931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards four public readers that 20270707003426 and 20280719004420 define, and both replays skip those); its pg17 suite and sidecar registered in both suite lists; re-sealed.
-export const BOOTSTRAP_SHA256 = "c6ada05c3b7a858f4a2e9ee1e78bf171092649678770e6b1914331ef61315a17";
+// #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290318003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; three pg17 suites and their shared fixture added to both suite lists.
+export const BOOTSTRAP_SHA256 = "70a35f36fd88ba8ec3fc8f4c312afa96aec706c848fd888adbbfd5b531bddd08";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

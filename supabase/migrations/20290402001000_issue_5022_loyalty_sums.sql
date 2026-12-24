@@ -90,6 +90,7 @@ $fn$;
 -- One point for every $1, £1, €1, CA$1 or ₦100.
 CREATE FUNCTION public.loyalty_step(p_currency text) RETURNS bigint
 LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
+  -- orch-strict-grep-allow offering-currency-list: how much one point costs in each currency, not a list of allowed ones
   SELECT CASE WHEN p_currency IN ('USD','GBP','EUR','CAD') THEN 100 WHEN p_currency = 'NGN' THEN 10000 END::bigint
 $fn$;
 
