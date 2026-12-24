@@ -5,7 +5,8 @@
 -- after its own work and unable to stop it. No new timer.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-CHECK-NEVER-CORRECTS | issue #5022 | loyalty_nightly_check only reads and raises an alert; it never changes a balance, a visit or a reward
--- MINGLA-INVARIANT: I-5022-LOYALTY-LEAVING-NEVER-BLOCKED | issue #5022 | removing a brand or an account succeeds even when every loyalty function fails
+-- MINGLA-INVARIANT: I-5022-LOYALTY-BRAND-WAITS-FOR-CARDS | issue #5022 | a brand people are collecting with, or hold a usable reward from, is not deleted until its card's last day to use; the refused attempt starts the closing in the same commit
+-- MINGLA-INVARIANT: I-5022-LOYALTY-ACCOUNT-NEVER-BLOCKED | issue #5022 | a host deleting their account succeeds even when every loyalty function fails, and so does deleting a brand with nobody collecting
 
 BEGIN;
 
@@ -52,7 +53,145 @@ BEGIN
     FROM public.loyalty_holders h WHERE h.card_id = c.id;
 END $fn$;
 
--- Never stands in the way. If it fails, the 15-minute job finds the card.
+-- ── A brand people are still collecting with ────────────────────────────────
+-- What is in the way of deleting this brand, in the words the host reads, or
+-- null. Nothing is once the card's last day to use has passed.
+CREATE FUNCTION public.loyalty_delete_blocker(p_brand_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_people integer; v_last timestamptz; v_open boolean; v_day date;
+BEGIN
+  SELECT count(DISTINCT h.id), max(COALESCE(public.loyalty_reward_ends(g.id, g.last_use_at), now() + interval '180 days')), bool_or(g.stage <> 'closing')
+    INTO v_people, v_last, v_open
+    FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id JOIN public.loyalty_holders h ON h.card_id = c.id
+   WHERE c.brand_id = p_brand_id AND c.host_left_at IS NULL AND g.stage IN ('live','stopped','closing')
+     AND (g.last_use_at IS NULL OR public.loyalty_reward_ends(g.id, g.last_use_at) > now())
+     AND (EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id AND b.amount > 0)
+       OR EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.program_id = g.id AND r.state IN ('ready','held')
+                     AND public.loyalty_reward_ends(g.id, r.expires_at) > now()));
+  IF COALESCE(v_people, 0) = 0 THEN RETURN NULL; END IF;
+  v_day := (v_last AT TIME ZONE public.loyalty_timezone(p_brand_id))::date;
+  RETURN jsonb_build_object('code', 'loyalty_collecting', 'count', v_people, 'last_use_on', v_day, 'closing', NOT v_open,
+    'message', format(CASE WHEN v_open THEN 'People are collecting on your loyalty card. Deleting the brand closes the card first, and you can delete the brand after %s.'
+      ELSE 'People are collecting on your loyalty card. It’s closing now, and you can delete the brand after %s.' END, public.loyalty_day_words(v_day) || to_char(v_day, ', YYYY')));
+END $fn$;
+
+-- An attempt to delete the brand: closes the card and says when the brand can
+-- go. Null when nobody is collecting. The caller hands the answer back rather
+-- than raising it, so the closing is kept.
+CREATE FUNCTION public.loyalty_close_for_delete(p_brand_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_card uuid; x record; v jsonb;
+BEGIN
+  SELECT id INTO v_card FROM public.loyalty_cards WHERE brand_id = p_brand_id FOR UPDATE;
+  IF NOT FOUND OR public.loyalty_delete_blocker(p_brand_id) IS NULL THEN RETURN NULL; END IF;
+  FOR x IN SELECT id FROM public.loyalty_programs WHERE card_id = v_card AND stage IN ('live','stopped') ORDER BY id LOOP
+    PERFORM public.loyalty_close_program(x.id);
+  END LOOP;
+  v := public.loyalty_delete_blocker(p_brand_id);
+  -- Also as a message: an installed app can't show words it has never seen.
+  PERFORM public.loyalty_say_host(v_card, 'brand_delete_waits', v_card::text || ':' || (v->>'last_use_on'), 'Your brand can’t be deleted yet', v->>'message');
+  RETURN v;
+END $fn$;
+
+-- The same answer for a database call: an error to the app, while everything
+-- written so far is kept (the API reads response.status; nothing is raised).
+CREATE FUNCTION public.loyalty_delete_refusal(p_blocker jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  PERFORM set_config('response.status', '409', true);
+  RETURN jsonb_build_object('code', 'loyalty_collecting', 'message', p_blocker->>'message', 'details', p_blocker->>'last_use_on', 'hint', NULL);
+END $fn$;
+
+-- Every way a brand is deleted ends in this one write, old app versions'
+-- included. A host closing their account (biz_delete_host_account) is let by.
+CREATE FUNCTION public.loyalty_guard_brand_delete() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v jsonb;
+BEGIN
+  IF COALESCE(current_setting('mingla.brand_delete_via', true), '') = 'issue_3660' THEN RETURN NEW; END IF;
+  v := public.loyalty_delete_blocker(NEW.id);
+  IF v IS NULL THEN RETURN NEW; END IF;
+  -- Only someone who may delete the brand can start its closing.
+  IF auth.uid() IS NOT NULL AND auth.uid() IS DISTINCT FROM NEW.account_id AND NOT public.is_admin_user() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  -- The brand-delete service has more to undo, so it is told with an error
+  -- and starts the closing itself.
+  IF COALESCE(current_setting('mingla.brand_delete_via', true), '') = 'issue_4389' THEN
+    RAISE EXCEPTION 'delete_blocked' USING ERRCODE = 'PT409', DETAIL = jsonb_build_array(v)::text;
+  END IF;
+  PERFORM public.loyalty_delete_refusal(public.loyalty_close_for_delete(NEW.id));
+  RETURN NULL;
+END $fn$;
+CREATE TRIGGER loyalty_guard_brand_delete BEFORE UPDATE OF deleted_at ON public.brands
+  FOR EACH ROW WHEN (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION public.loyalty_guard_brand_delete();
+
+-- One fragment of a function's live text, found exactly once, is replaced.
+-- Signatures, owners, search_path and grants stay as they are.
+CREATE FUNCTION pg_temp.issue_5022_patch(p_signature text, p_old text, p_new text) RETURNS void
+LANGUAGE plpgsql AS $patch$
+DECLARE v_def text := pg_get_functiondef(p_signature::regprocedure); v_found integer;
+BEGIN
+  v_found := (length(v_def) - length(replace(v_def, p_old, ''))) / length(p_old);
+  IF v_found <> 1 THEN RAISE EXCEPTION 'issue #5022 shape mismatch: % expected 1 match, found % for [%]', p_signature, v_found, left(p_old, 60); END IF;
+  EXECUTE replace(v_def, p_old, p_new);
+END $patch$;
+
+-- The app and Ari: one more reason in the list the brand-delete service reads.
+SELECT pg_temp.issue_5022_patch('public.issue_4389_brand_deletion_blockers_internal(uuid,uuid)',
+$o$  SELECT * INTO v_sca FROM public.stripe_connect_accounts
+$o$, $n$  -- #5022: people are collecting on the brand's loyalty card.
+  IF public.loyalty_delete_blocker(p_brand_id) IS NOT NULL THEN
+    v_blockers := v_blockers || jsonb_build_array(public.loyalty_delete_blocker(p_brand_id));
+  END IF;
+  SELECT * INTO v_sca FROM public.stripe_connect_accounts
+$n$);
+-- A host's own account always closes.
+SELECT pg_temp.issue_5022_patch('public.biz_delete_host_account(uuid)',
+$o$  UPDATE public.brands
+     SET deleted_at = v_now,
+         paystack_subaccount_code = NULL
+   WHERE id = ANY (v_brand_ids);
+$o$, $n$  -- #5022: loyalty cards close with the account; they never hold it back.
+  PERFORM set_config('mingla.brand_delete_via', 'issue_3660', true);
+  UPDATE public.brands
+     SET deleted_at = v_now,
+         paystack_subaccount_code = NULL
+   WHERE id = ANY (v_brand_ids);
+  PERFORM set_config('mingla.brand_delete_via', '', true);
+$n$);
+-- Mingla's admin.
+SELECT pg_temp.issue_5022_patch('public.admin_set_brand_deleted(uuid,boolean,text)',
+$o$   WHERE id = p_brand_id RETURNING to_jsonb(brands) INTO v_after;
+$o$, $n$   WHERE id = p_brand_id RETURNING to_jsonb(brands) INTO v_after;
+  -- #5022: people are collecting; the card is closing and the brand stays.
+  IF v_after IS NULL THEN
+    PERFORM public.admin_write_audit('brand.delete_refused', 'brand', p_brand_id::text, p_reason, public.loyalty_delete_blocker(p_brand_id));
+    RETURN public.loyalty_delete_refusal(public.loyalty_delete_blocker(p_brand_id));
+  END IF;
+$n$);
+-- A partner taking back a brand its new owner has not accepted yet.
+SELECT pg_temp.issue_5022_patch('public.partner_cancel_pending_link(uuid)',
+$o$  -- 6. Stamp the link BEFORE touching the invitation$o$, $n$  -- #5022: people are collecting on the brand's loyalty card. Nothing has been
+  -- written yet, so the answer goes back while the closing is kept.
+  IF EXISTS (SELECT 1 FROM public.brands b WHERE b.id = v_link.brand_id AND b.deleted_at IS NULL AND b.account_id = v_caller)
+     AND public.loyalty_delete_blocker(v_link.brand_id) IS NOT NULL THEN
+    RETURN public.loyalty_delete_refusal(public.loyalty_close_for_delete(v_link.brand_id));
+  END IF;
+
+  -- 6. Stamp the link BEFORE touching the invitation$n$);
+-- Ari's database call.
+SELECT pg_temp.issue_5022_patch('public.ari_execute_brand_operation(uuid,text,jsonb)',
+$o$    v_deleted_at := statement_timestamp();
+$o$, $n$    -- #5022: as above; no receipt is written, so nothing counts as done.
+    IF public.loyalty_delete_blocker(v_brand_id) IS NOT NULL THEN
+      RETURN public.loyalty_delete_refusal(public.loyalty_close_for_delete(v_brand_id));
+    END IF;
+
+    v_deleted_at := statement_timestamp();
+$n$);
+
+-- After a brand is gone. Never stands in the way. If it fails, the 15-minute job finds the card.
 CREATE FUNCTION public.loyalty_note_brand() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '500ms' AS $fn$
 DECLARE v_card uuid;

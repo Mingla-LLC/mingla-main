@@ -22,6 +22,7 @@ function deps(over: Partial<BrandDeleteDeps> & { log?: string[]; draft?: boolean
         paystack_subaccount_code: over.paystack === undefined ? "ACCT_P" : over.paystack,
       });
     },
+    closeLoyalty: () => { log.push("close_loyalty"); return Promise.resolve(null); },
     stripeBalance: () => { log.push("balance"); return Promise.resolve([{ currency: "USD", amount_minor: 0 }]); },
     paystackSetActive: (_c, active) => { log.push(active ? "paystack_on" : "paystack_off"); return Promise.resolve(); },
     stripeDeleteAccount: () => { log.push("stripe_del"); return Promise.resolve(); },

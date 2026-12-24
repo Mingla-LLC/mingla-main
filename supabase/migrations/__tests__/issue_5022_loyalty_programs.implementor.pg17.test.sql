@@ -8,7 +8,9 @@
 -- merged deal in loyalty_balances.promise and P-ADA fails; drop "granted_via"
 -- from loyalty_role and A-MINGLA fails; drop loyalty_free_holds from
 -- loyalty_reward_use and H-LAPSED fails; drop the warning test from the quiet
--- lapse in loyalty_care_card and Q-WARN-FIRST fails.
+-- lapse in loyalty_care_card and Q-WARN-FIRST fails; drop the trigger
+-- loyalty_guard_brand_delete and D-OLD-APP fails; raise instead of returning
+-- in it and D-KEPT fails.
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql
@@ -397,18 +399,105 @@ BEGIN
   PERFORM pg_temp.eq('O-RECORDS still add up', public.loyalty_nightly_check()::text, '{}');
   PERFORM public.loyalty_fold(); PERFORM pg_temp.eq('O-AGAIN', pg_temp.has('q', 'quinn')::text, '2');
 
-  -- The brand goes. Even with every loyalty function failing it could.
-  UPDATE public.events SET deleted_at = now(), status = 'cancelled' WHERE id = pg_temp.u('qe');
-  PERFORM set_config('mingla.brand_delete_via', 'issue_4389', true);
-  UPDATE public.brands SET deleted_at = now() WHERE id = pg_temp.u('q');
-  PERFORM pg_temp.ok('G-LEFT programs close and guests are told', (SELECT host_left_at IS NOT NULL FROM public.loyalty_cards WHERE id = pg_temp.card('q')) AND (SELECT stage = 'closing' FROM public.loyalty_programs WHERE id = pg_temp.prog('q', 'visits'))
-    AND pg_temp.told('quinn', 'host_left') LIKE 'Lantern Room has left Mingla%' AND pg_temp.told('quinn', 'closing') IS NULL);
-  PERFORM pg_temp.eq('G-CARD', pg_temp.as_a('quinn', 'public.my_loyalty_cards()')->'cards'->0->>'line', 'This host has left Mingla');
-  PERFORM pg_temp.brand('q2'); PERFORM pg_temp.live('q2', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('quill'); PERFORM pg_temp.stamps('q2', 'quill', 2);
+END $t$;
+
+-- ── Deleting a brand, and an account ────────────────────────────────────────
+-- What an installed app does: writes deleted_at on its own row, as itself.
+CREATE FUNCTION pg_temp.drop_brand(p_by text, p_brand text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_rows integer; v_status text;
+BEGIN
+  PERFORM set_config('response.status', '', true);
+  PERFORM set_config('request.jwt.claim.sub', pg_temp.u(p_by)::text, true), set_config('request.jwt.claim.role', 'authenticated', true),
+          set_config('request.jwt.claims', json_build_object('sub', pg_temp.u(p_by), 'role', 'authenticated')::text, true), set_config('role', 'authenticated', true);
+  UPDATE public.brands SET deleted_at = now() WHERE id = (SELECT id FROM k WHERE tag = p_brand) AND deleted_at IS NULL;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  PERFORM set_config('role', 'postgres', true); PERFORM pg_temp.as_server();
+  v_status := COALESCE(current_setting('response.status', true), '');
+  RETURN v_rows || ':' || v_status;
+EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ' ' || SQLERRM; END $f$;
+CREATE FUNCTION pg_temp.gone(p_brand text) RETURNS boolean LANGUAGE sql AS $f$ SELECT deleted_at IS NOT NULL FROM public.brands WHERE id = pg_temp.u(p_brand) $f$;
+CREATE FUNCTION pg_temp.at(p_brand text) RETURNS text LANGUAGE sql AS $f$ SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog(p_brand, 'visits') $f$;
+-- A card with one guest halfway.
+CREATE FUNCTION pg_temp.collecting(p_brand text, p_guest text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM pg_temp.brand(p_brand); PERFORM pg_temp.live(p_brand, pg_temp.draft('visits', 6)); PERFORM pg_temp.person(p_guest); PERFORM pg_temp.stamps(p_brand, p_guest, 2);
+END $f$;
+
+DO $t$
+DECLARE r jsonb; v text; v_words text; v_admin uuid := gen_random_uuid(); v_link uuid := gen_random_uuid(); v_op uuid := gen_random_uuid(); v_args jsonb;
+BEGIN
+  -- Nobody collecting: as today, with a card or without one.
+  PERFORM pg_temp.brand('d0'); PERFORM pg_temp.eq('D-PLAIN no card', pg_temp.drop_brand('d0_owner', 'd0'), '1:');
+  PERFORM pg_temp.brand('d1'); PERFORM pg_temp.live('d1', pg_temp.draft('visits', 6));
+  PERFORM pg_temp.eq('D-NOBODY a live card nobody has started', pg_temp.drop_brand('d1_owner', 'd1') || pg_temp.at('d1'), '1:closed');
+
+  -- An installed app's own write.
+  PERFORM pg_temp.collecting('d2', 'dora');
+  v := pg_temp.drop_brand('d2_event_manager', 'd2');
+  PERFORM pg_temp.ok('D-SEAT someone who can’t delete it starts nothing: ' || v, v NOT LIKE '1:%' AND NOT pg_temp.gone('d2') AND pg_temp.at('d2') = 'live');
+  INSERT INTO public.brand_team_members(brand_id, user_id, role, invited_at, accepted_at) SELECT pg_temp.u('d2'), pg_temp.person('d2_admin'), 'brand_admin', now(), now();
+  v := pg_temp.drop_brand('d2_admin', 'd2');
+  PERFORM pg_temp.ok('D-ADMIN-SEAT nor does an admin of the brand: ' || v, v NOT LIKE '1:%' AND NOT pg_temp.gone('d2') AND pg_temp.at('d2') = 'live');
+  PERFORM pg_temp.eq('D-OLD-APP refused as an error, nothing raised', pg_temp.drop_brand('d2_owner', 'd2'), '0:409');
+  PERFORM pg_temp.ok('D-KEPT the closing is kept and the guest is told', NOT pg_temp.gone('d2') AND pg_temp.at('d2') = 'closing' AND pg_temp.told('dora', 'closing') IS NOT NULL
+    AND pg_temp.told('dora', 'host_left') IS NULL AND (SELECT host_left_at IS NULL FROM public.loyalty_cards WHERE id = pg_temp.card('d2')));
+  v_words := format('People are collecting on your loyalty card. It’s closing now, and you can delete the brand after %s.', to_char((now() + interval '180 days') AT TIME ZONE public.loyalty_timezone(pg_temp.u('d2')), 'FMMon FMDD, YYYY'));
+  PERFORM pg_temp.eq('D-WORDS', pg_temp.told('d2_owner', 'brand_delete_waits'), v_words);
+  PERFORM pg_temp.eq('D-AGAIN still refused, still one message', pg_temp.drop_brand('d2_owner', 'd2') || (SELECT count(*) FROM public.loyalty_messages WHERE account_id = pg_temp.u('d2_owner') AND kind = 'brand_delete_waits'), '0:4091');
+  PERFORM pg_temp.later('d2', interval '179 days');
+  PERFORM pg_temp.eq('D-LAST-DAY not before', pg_temp.drop_brand('d2_owner', 'd2'), '0:409');
+  PERFORM pg_temp.later('d2', interval '2 days');
+  PERFORM pg_temp.eq('D-AFTER the last day to use it goes, even before the next round', pg_temp.drop_brand('d2_owner', 'd2'), '1:');
+
+  -- Only a reward left to use counts too.
+  PERFORM pg_temp.collecting('d3', 'dele'); PERFORM pg_temp.stamps('d3', 'dele', 4, 3);
+  PERFORM pg_temp.ok('D-REWARD', pg_temp.has('d3', 'dele') = 0 AND pg_temp.reward('d3', 'dele') IS NOT NULL AND public.loyalty_delete_blocker(pg_temp.u('d3'))->>'count' = '1');
+
+  -- The app and Ari: brand-delete reads the reasons, then closes, then answers.
+  r := public.issue_4389_brand_deletion_blockers_internal(pg_temp.u('d3'), pg_temp.u('d3_owner'));
+  PERFORM pg_temp.ok('D-REASONS looking closes nothing', r->'blockers'->0->>'code' = 'loyalty_collecting' AND r->'blockers'->0->>'message' LIKE '%Deleting the brand closes the card first%' AND pg_temp.at('d3') = 'live');
+  BEGIN
+    PERFORM public.issue_4389_finish_brand_delete(pg_temp.u('d3'), pg_temp.u('d3_owner')); v := 'deleted';
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v = PG_EXCEPTION_DETAIL; END;
+  PERFORM pg_temp.ok('D-FINISH is refused with the reason', v LIKE '%loyalty_collecting%' AND NOT pg_temp.gone('d3'));
+  r := public.loyalty_close_for_delete(pg_temp.u('d3'));
+  PERFORM pg_temp.ok('D-CLOSE ' || (r->>'message'), r->>'closing' = 'true' AND r->>'message' LIKE '%It’s closing now%' AND pg_temp.at('d3') = 'closing');
+  PERFORM pg_temp.ok('D-CLOSE-CALL is the server’s', pg_temp.as_a('d3_owner', format('public.loyalty_close_for_delete(%L)', pg_temp.u('d3'))) #>> '{}' LIKE '42501%');
+
+  -- A stopped clock moves the day on.
+  PERFORM public.loyalty_stop_clock(pg_temp.card('d3')); PERFORM pg_temp.later('d3', interval '200 days');
+  PERFORM pg_temp.eq('D-PAUSED a stopped clock never lets it through', pg_temp.drop_brand('d3_owner', 'd3'), '0:409');
+
+  -- Mingla's admin sees the words, and it is written down.
+  PERFORM pg_temp.collecting('d4', 'dapo'); PERFORM pg_temp.person('d_ming');
+  INSERT INTO public.admin_users(id, email, role, status) VALUES (v_admin, (SELECT email FROM auth.users WHERE id = pg_temp.u('d_ming')), 'owner', 'active');
+  r := pg_temp.as_a('d_ming', format('public.admin_set_brand_deleted(%L, true, ''Test'')', pg_temp.u('d4')));
+  PERFORM pg_temp.ok('D-ADMIN ' || (r->>'message'), r->>'code' = 'loyalty_collecting' AND r->>'message' LIKE '%It’s closing now%' AND current_setting('response.status', true) = '409' AND NOT pg_temp.gone('d4') AND pg_temp.at('d4') = 'closing');
+  PERFORM pg_temp.ok('D-ADMIN-LOG', EXISTS (SELECT 1 FROM public.admin_audit_log WHERE action = 'brand.delete_refused' AND target_id = pg_temp.u('d4')::text));
+
+  -- A partner taking back a brand not yet accepted: nothing else is undone.
+  PERFORM pg_temp.collecting('d5', 'dami');
+  INSERT INTO public.partner_brand_links(id, brand_id, partner_account_id, invited_owner_email) VALUES (v_link, pg_temp.u('d5'), pg_temp.u('d5_owner'), 'new-owner@example.test');
+  r := pg_temp.as_a('d5_owner', format('public.partner_cancel_pending_link(%L)', v_link));
+  PERFORM pg_temp.ok('D-PARTNER ' || (r->>'message'), r->>'code' = 'loyalty_collecting' AND pg_temp.at('d5') = 'closing' AND NOT pg_temp.gone('d5')
+    AND (SELECT cancelled_at IS NULL FROM public.partner_brand_links WHERE id = v_link));
+
+  -- A host's own account always closes, and the card takes the "host left" way.
+  PERFORM pg_temp.collecting('d6', 'dayo');
+  r := public.biz_delete_host_account(pg_temp.u('d6_owner'));
+  PERFORM pg_temp.eq('D-ACCOUNT', r->>'status' || pg_temp.gone('d6')::text || pg_temp.at('d6'), 'deletedtrueclosing');
+  PERFORM pg_temp.ok('G-LEFT guests are told once', pg_temp.told('dayo', 'host_left') LIKE 'Lantern Room has left Mingla%' AND pg_temp.told('dayo', 'closing') IS NULL);
+  PERFORM pg_temp.eq('G-CARD', pg_temp.as_a('dayo', 'public.my_loyalty_cards()')->'cards'->0->>'line', 'This host has left Mingla');
+  PERFORM pg_temp.ok('D-ACCOUNT-MARK is taken down again', COALESCE(current_setting('mingla.brand_delete_via', true), '') = '');
+
+  -- Even with loyalty broken.
+  PERFORM pg_temp.collecting('d7', 'quill');
   ALTER FUNCTION public.loyalty_host_leaves(uuid) RENAME TO loyalty_host_leaves_away;
-  UPDATE public.brands SET deleted_at = now() WHERE id = pg_temp.u('q2');
-  PERFORM pg_temp.ok('G-NEVER-BLOCKED', (SELECT deleted_at IS NOT NULL FROM public.brands WHERE id = pg_temp.u('q2')) AND pg_temp.told('quill', 'host_left') IS NULL);
+  ALTER FUNCTION public.loyalty_delete_blocker(uuid) RENAME TO loyalty_delete_blocker_away;
+  PERFORM pg_temp.eq('G-NEVER-BLOCKED', public.biz_delete_host_account(pg_temp.u('d7_owner'))->>'status' || pg_temp.gone('d7')::text, 'deletedtrue');
+  PERFORM pg_temp.ok('G-NOT-YET', pg_temp.told('quill', 'host_left') IS NULL);
   ALTER FUNCTION public.loyalty_host_leaves_away(uuid) RENAME TO loyalty_host_leaves;
+  ALTER FUNCTION public.loyalty_delete_blocker_away(uuid) RENAME TO loyalty_delete_blocker;
   PERFORM public.loyalty_care();
   PERFORM pg_temp.ok('G-FOUND the next round finds it', pg_temp.told('quill', 'host_left') IS NOT NULL);
 END $t$;

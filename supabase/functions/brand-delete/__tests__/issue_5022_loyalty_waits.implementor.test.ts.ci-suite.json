@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/brand-delete/__tests__/issue_5022_loyalty_waits.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-5022-loyalty-waits-implementor",
+  "profile": "deno-2-unit"
+}
