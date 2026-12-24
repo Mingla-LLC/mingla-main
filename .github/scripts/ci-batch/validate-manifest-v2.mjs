@@ -1011,8 +1011,8 @@ export function phase3dContractDigest(manifest) {
 // #4931 cancelled-event guest notices: migration 20290317004931_issue_4931_cancelled_event_guest_notices registered after 20290316003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they skip the #3281 migrations it reads and drift-guards); its pg17 suite, structural test, hunks file and sidecars registered in both suite lists; re-sealed.
 // #4931 push sender and moments: migrations 20290317104931, 124931, 134931, 144931 and 154931 registered after 20290317004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; five pg17 suites added to both suite lists.
 // #3281 bundle 6 (card from price): migration 20290318003281_issue_3281_card_from_price registered after 20290317154931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards four public readers that 20270707003426 and 20280719004420 define, and both replays skip those); its pg17 suite and sidecar registered in both suite lists; re-sealed.
-// #5022 (discount money): migrations 20290401000000-20290401070000 registered after 20290318003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "81e50095d3abf3f829bac0cc040b8fc0095cdc76d3cd18bd1b1f0ebea9c52f0f";
+// #5022 (discount money): migrations 20290401000000-20290401080000 registered after 20290318003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "62f888bbfa677a31df5e024253c24d145bacdfe2ed0e8293258e404065e81462";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

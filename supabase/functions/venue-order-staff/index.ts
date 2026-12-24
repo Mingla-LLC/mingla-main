@@ -980,6 +980,11 @@ async function billToPhone(
   const money = computeVenueOrderMoney({
     subtotalCents: input.subtotalCents,
     serviceChargeBps: input.serviceChargeBps,
+    // Issue #5022 — a tab's bill carries the service charge its kept rounds
+    // were taken with, the amount the pad shows. One order prices it by rate.
+    ...(input.tabSessionId !== null
+      ? { serviceChargeCentsOverride: input.serviceChargeCents }
+      : {}),
     tipBps: null,
     tipFlatCents: input.tipCents > 0 ? input.tipCents : null,
     switches,
@@ -1260,20 +1265,20 @@ async function handleTabClose(
   // failed Stripe tab bill's PaymentIntent is still payable; reaching that
   // refusal means the caller may close this tab (rank, Till and tab state
   // were checked first). Cancel it at Stripe, then close once more. A phone
-  // close never cancels anything.
-  const answer = method === "venue_collected"
-    ? await closeTabForCash(
-      close,
-      () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),
-    )
-    : await close();
+  // close meets that refusal only when nothing is left to pay (#5022: every
+  // round was cancelled), where the tab closes at zero.
+  const answer = await closeTabForCash(
+    close,
+    () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),
+  );
   if ("refusal" in answer) return fail(answer.refusal);
   const { data, error } = answer;
   if (error) return mapTabRpcError(error.message);
   const result = (data ?? {}) as Record<string, unknown>;
 
-  if (method === "venue_collected") {
+  if (method === "venue_collected" || result.tabState === "closed") {
     // Closed already, with no provider call, no fee, and no payout row.
+    // Issue #5022 — so is a phone close with nothing to pay: no bill goes out.
     return jsonResponse({ kind: "tab_closed", ...result });
   }
 
@@ -1486,6 +1491,10 @@ function mapQueueRpcError(message: string): Response {
   }
   if (message.includes("transition_not_allowed")) {
     return fail("transition_not_allowed");
+  }
+  // Issue #5022 — the guest can pay a bill with this round on it right now.
+  if (message.includes("round_on_sent_bill")) {
+    return fail("round_on_sent_bill");
   }
   if (message.includes("refund_window_closed")) {
     return fail("refund_window_closed");

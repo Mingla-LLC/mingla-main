@@ -7213,6 +7213,7 @@
         "supabase/migrations/20290401010000_issue_5022_line_paid_refunds.sql",
         "supabase/migrations/20290401030000_issue_5022_order_take_stock.sql",
         "supabase/migrations/20290401040000_issue_5022_order_money_lines.sql",
+        "supabase/migrations/20290401080000_issue_5022_tab_bill_kept_rounds.sql",
         "supabase/functions/_shared/orderMoneyLines.ts"
       ]
     },

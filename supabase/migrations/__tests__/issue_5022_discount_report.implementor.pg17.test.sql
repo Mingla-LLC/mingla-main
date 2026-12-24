@@ -120,7 +120,7 @@ SELECT public.t50_eq(public.t50_brief('dropped'), 'cancelled 0 0 0 2080', 'G1 a 
 SELECT public.t50_as(public.t50_id('owner'));
 SELECT public.biz_venue_tab_close((SELECT session_id FROM public.venue_orders WHERE id = public.t50_id('kept')), 'venue_collected');
 SELECT public.t50_service();
-SELECT public.t50_eq((SELECT payment_status || ' ' || fulfillment_status FROM public.venue_orders WHERE id = public.t50_id('dropped')), 'paid cancelled', 'G2 closing the tab in cash marks it paid');
+SELECT public.t50_eq((SELECT payment_status || ' ' || fulfillment_status FROM public.venue_orders WHERE id = public.t50_id('dropped')), 'cancelled cancelled', 'G2 closing the tab in cash never marks it paid');
 SELECT public.t50_eq(public.t50_brief('dropped'), 'cancelled 0 0 0 2080', 'G3 but nobody paid for it');
 SELECT public.t50_eq(public.t50_brief('kept'), 'paid 2080 0 0 2080', 'G4 the round that was served is paid');
 SELECT public.t50_ok(r @> '{"orders":2,"revenueCents":4160,"amountGivenAwayCents":1040}', 'G5 the report leaves the cancelled round out') FROM public.t50_tab() r;

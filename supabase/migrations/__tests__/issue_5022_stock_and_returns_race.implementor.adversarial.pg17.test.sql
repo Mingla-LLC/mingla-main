@@ -9,6 +9,17 @@ CREATE TEMP TABLE t50_flags AS SELECT flag_key, is_enabled FROM public.feature_f
 
 BEGIN;
 \ir issue_5022_money.fixture.sql
+-- Two tabs, each closing by phone with two rounds and a bill not sent yet,
+-- taken before the Till is on (the Till bills its own checks).
+SELECT public.t50_order(k, '[{"item":"meal","qty":1}]', '{"path":"venue_collected","source":"staff","use_channel":"staff"}')
+FROM unnest(ARRAY['pa1', 'pa2', 'pa_bill', 'pb1', 'pb2', 'pb_bill']) k;
+UPDATE public.venue_orders o SET session_id = f.session_id FROM t50_ids i, public.venue_orders f
+WHERE o.id = i.v AND i.k IN ('pa2', 'pa_bill', 'pb2', 'pb_bill') AND f.id = public.t50_id(left(i.k, 2) || '1');
+UPDATE public.venue_orders SET subtotal_cents = 5200, list_subtotal_cents = NULL, buyer_subtotal_cents = 5200, total_cents = 5200,
+  metadata = '{"tab_settlement":true}' WHERE id IN (public.t50_id('pa_bill'), public.t50_id('pb_bill'));
+UPDATE public.venue_order_sessions SET tab_state = 'settling', settlement_method = 'bill_to_phone', opened_by_user_id = public.t50_id('owner')
+WHERE id IN (SELECT session_id FROM public.venue_orders WHERE id IN (public.t50_id('pa1'), public.t50_id('pb1')));
+INSERT INTO t50_ids SELECT left(i.k, 2) || '_tab', o.session_id FROM t50_ids i JOIN public.venue_orders o ON o.id = i.v WHERE i.k IN ('pa1', 'pb1');
 SELECT public.t50_as(public.t50_id('owner'));
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'menu', true, NULL, NULL, NULL, 't5022-menu-on', true);
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'till', true, NULL, NULL, NULL, 't5022-till-on', true);
@@ -29,6 +40,16 @@ UPDATE public.venue_orders SET session_id = (SELECT session_id FROM public.venue
 WHERE id IN (public.t50_id('tb1'), public.t50_id('tb2'), public.t50_id('tbill'));
 UPDATE public.venue_orders SET fulfillment_status = 'payment_only', payment_status = 'paid', confirmed_at = now() WHERE id = public.t50_id('tbill');
 UPDATE t50_ids t SET v = x.v FROM (SELECT 'tb' || row_number() OVER (ORDER BY v) AS k, v FROM t50_ids WHERE k IN ('tb1', 'tb2')) x WHERE t.k = x.k;
+CREATE FUNCTION public.t50_race_send(p_tab uuid, p_bill uuid) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT public.issue_3645_tab_send_bill(p_tab, p_bill, '{"money_path":"mingla","provider":"stripe","stripe_account_id":"acct_t5022","currency":"USD","subtotal_cents":5200,"service_charge_cents":0,"tip_cents":0,"buyer_subtotal_cents":5200,"total_cents":5200,"buyer_name":"Ada","buyer_email":"ada@example.com","buyer_phone_e164":"+15550001111"}') $f$;
+CREATE FUNCTION public.t50_race_cancel(p_order uuid, p_user uuid) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', p_user::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  PERFORM public.biz_venue_order_transition(p_order, 'cancelled', NULL);
+  RETURN 'cancelled';
+EXCEPTION WHEN raise_exception THEN RETURN SQLERRM;
+END $f$;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
 COMMIT;
 
@@ -92,6 +113,26 @@ BEGIN
   PERFORM public.t50_ok((SELECT payment_status = 'refunded' FROM public.venue_orders WHERE id = (v_id->>'tbill')::uuid)
     AND (SELECT count(*) = 2 AND bool_and(returned_units = units AND returned_at IS NOT NULL) FROM public.discount_uses
          WHERE checkout_ref_id IN ((v_id->>'tb1')::uuid, (v_id->>'tb2')::uuid)), 'R8 both finish, and each use is back once');
+
+  -- 5. A round is cancelled while the tab's bill is going out, and the reverse.
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_race_send(%L, %L)', v_id->>'pa_tab', v_id->>'pa_bill')) t(r jsonb);
+  PERFORM dblink_send_query('t50_b', format('SELECT to_jsonb(public.t50_race_cancel(%L, %L))', v_id->>'pa2', v_id->>'owner'));
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R9 the cancel waits for the bill');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM public.t50_ok(v_a = '{"ok":true}' AND v_b = '"round_on_sent_bill"', 'R10 the bill is out, so the round is not cancelled');
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', format('SELECT to_jsonb(public.t50_race_cancel(%L, %L))', v_id->>'pb2', v_id->>'owner')) t(r jsonb);
+  PERFORM dblink_send_query('t50_b', format('SELECT public.t50_race_send(%L, %L)', v_id->>'pb_tab', v_id->>'pb_bill'));
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R11 the bill waits for the cancel');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM public.t50_ok(v_a = '"cancelled"' AND v_b->>'reason' = 'totals_changed', 'R12 the round is gone, so the old amount is not sent');
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;

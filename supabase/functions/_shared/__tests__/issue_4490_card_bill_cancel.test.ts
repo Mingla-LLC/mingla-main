@@ -270,12 +270,12 @@ function between(start: string, end: string): string {
   return source.slice(a, b);
 }
 
-Deno.test("#4490 venue-order-staff: only the cash close goes through closeTabForCash", () => {
+Deno.test("#4490 venue-order-staff: a close goes through closeTabForCash once", () => {
   const close = between("async function handleTabClose(", "function mapTabRpcError(");
-  const call = close.indexOf("? await closeTabForCash(");
-  assert(close.indexOf('const answer = method === "venue_collected"') > 0 && call > 0);
-  assert(close.slice(call).startsWith("? await closeTabForCash(\n      close,\n      () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),"));
-  assert(close.includes(": await close();"), "a phone close never cancels");
+  // #5022: both methods, since a phone close with nothing to pay closes at
+  // zero. The database refuses tab_card_bill_open only for a close that ends
+  // the tab, so a phone close with a bill to send still cancels nothing.
+  assert(close.includes("const answer = await closeTabForCash(\n    close,\n    () => cancelOpenCardBills(supabase, sessionId, cardBillCancelDeps()),\n  );"));
   assert(close.includes('if ("refusal" in answer) return fail(answer.refusal);'));
   assertEquals(close.split("cancelOpenCardBills(").length, 2, "one cancel site");
   assertEquals(TAB_CARD_BILL_OPEN, "tab_card_bill_open");

@@ -18337,6 +18337,7 @@
         "supabase/migrations/20290401050000_issue_5022_discount_report.sql",
         "supabase/migrations/20290401060000_issue_5022_referral_voucher_refused.sql",
         "supabase/migrations/20290401070000_issue_5022_order_disputes.sql",
+        "supabase/migrations/20290401080000_issue_5022_tab_bill_kept_rounds.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20616,6 +20617,7 @@
         "supabase/migrations/20290401050000_issue_5022_discount_report.sql",
         "supabase/migrations/20290401060000_issue_5022_referral_voucher_refused.sql",
         "supabase/migrations/20290401070000_issue_5022_order_disputes.sql",
+        "supabase/migrations/20290401080000_issue_5022_tab_bill_kept_rounds.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -23210,6 +23212,8 @@
         "supabase/migrations/__tests__/issue_5022_referral_voucher_refused.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_stock_and_returns_race.implementor.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_stock_and_returns_race.implementor.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_5022_tab_bill_kept_rounds.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_5022_tab_bill_kept_rounds.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_venue_discount_returns.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_venue_discount_returns.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
@@ -27473,6 +27477,7 @@
         "supabase/migrations/20290401050000_issue_5022_discount_report.sql",
         "supabase/migrations/20290401060000_issue_5022_referral_voucher_refused.sql",
         "supabase/migrations/20290401070000_issue_5022_order_disputes.sql",
+        "supabase/migrations/20290401080000_issue_5022_tab_bill_kept_rounds.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -30067,6 +30072,8 @@
         "supabase/migrations/__tests__/issue_5022_referral_voucher_refused.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_stock_and_returns_race.implementor.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_stock_and_returns_race.implementor.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_5022_tab_bill_kept_rounds.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_5022_tab_bill_kept_rounds.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5022_venue_discount_returns.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5022_venue_discount_returns.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
@@ -57396,5 +57403,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "81e50095d3abf3f829bac0cc040b8fc0095cdc76d3cd18bd1b1f0ebea9c52f0f"
+  "phase3eContractSha256": "62f888bbfa677a31df5e024253c24d145bacdfe2ed0e8293258e404065e81462"
 }
