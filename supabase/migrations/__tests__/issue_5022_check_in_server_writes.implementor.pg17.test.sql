@@ -1,3 +1,4 @@
+-- MINGLA-INVARIANT: I-5022-CHECK-IN-SERVER-WRITES | issue #5022 | Check-in records are written by the server only; no client role can insert, change or remove one.
 -- #5022 step 1a (20290401000000): check-in records are written by the server
 -- only. Happy: a scan, a name admit, a roster check-in and undo, a door sale and
 -- an RSVP scan still work and leave their records; the team still reads them.
