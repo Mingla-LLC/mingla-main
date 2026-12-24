@@ -335,6 +335,24 @@ export async function handler(
     }
     : null;
 
+  // #4931: guests, plans with friends, followed brands and stays. Last, so it
+  // never changes or holds up anything above. Every switch off: nothing is sent
+  // and the response is unchanged.
+  const { data: moments, error: momentsError } = await admin.rpc(
+    "guest_moments_tick_v1",
+    {},
+  );
+  const guestMoments = momentsError
+    ? { errors: [momentsError.message] }
+    : moments as { idle?: boolean; errors?: string[] } | null;
+  if (guestMoments?.errors) {
+    hadError = true;
+    console.error(
+      "[notify-reminders] guest moments:",
+      guestMoments.errors.join("; "),
+    );
+  }
+
   // Surface partial failure (no silent failure) but never throw — the cron should
   // keep running and retry next tick; idempotency makes retries safe.
   return json(
@@ -344,6 +362,7 @@ export async function handler(
       windowMinutes,
       ...(formReminders === null ? {} : { formReminders }),
       ...(formsOpsOut === null ? {} : { formsOps: formsOpsOut }),
+      ...(guestMoments && !guestMoments.idle ? { guestMoments } : {}),
     },
     hadError ? 207 : 200,
   );

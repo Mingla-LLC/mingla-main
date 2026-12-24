@@ -1,4 +1,120 @@
 // #4931: notification kinds buyers and guests used to hear nothing about.
-import type { PushKind } from "./types.ts";
+import { type Data, type PushKind, str } from "./types.ts";
 
-export const guestMomentsKinds: Record<string, PushKind> = {};
+const event = (data: Data) => {
+  const id = str(data, "eventId");
+  return id ? { of: "event" as const, id } : null;
+};
+const brand = (data: Data) => {
+  const id = str(data, "brandId");
+  return id ? { of: "brand" as const, id } : null;
+};
+const eventGroup = (data: Data) => {
+  const id = str(data, "eventId");
+  return id ? `event:${id}` : null;
+};
+const eventLink = (data: Data) => {
+  const id = str(data, "eventId");
+  return id ? `mingla://event/${id}` : null;
+};
+const order = (data: Data) => {
+  const id = str(data, "venueOrderId");
+  return id ? `venue-order:${id}` : null;
+};
+// Stays have no page of their own to open from a push; they are listed here.
+const plans = () => "mingla://likes?tab=calendar";
+
+export const guestMomentsKinds: Record<string, PushKind> = {
+  // Tomorrow and in two hours. The later one replaces the earlier one.
+  "event_reminder_guest": {
+    channel: "tickets",
+    purpose: "update",
+    loud: "pop",
+    night: "now",
+    link: (data) => {
+      const pass = str(data, "guestId", "registrationId");
+      return pass ? `mingla://purchases/rsvp/${pass}` : eventLink(data);
+    },
+    picture: event,
+    group: eventGroup,
+    collapse: (data) => {
+      const id = str(data, "eventId");
+      return id ? `event-reminder:${id}` : null;
+    },
+  },
+  "ticket_from_friend": {
+    channel: "tickets",
+    purpose: "update",
+    loud: "pop",
+    night: "wait",
+    link: eventLink,
+    picture: event,
+    group: eventGroup,
+  },
+  "ticket_claimed_by_friend": {
+    channel: "tickets",
+    purpose: "update",
+    loud: "quiet",
+    night: "wait",
+    link: (data) => {
+      const id = str(data, "orderId");
+      return id ? `mingla://purchases/order/${id}` : null;
+    },
+    picture: event,
+    group: eventGroup,
+  },
+  "venue_order_ready": {
+    channel: "orders",
+    purpose: "update",
+    loud: "pop",
+    night: "now",
+    link: (data) => {
+      const id = str(data, "venueOrderId");
+      return id ? `mingla://purchases/venue_order/${id}` : null;
+    },
+    picture: brand,
+    group: order,
+    collapse: order,
+  },
+  "venue_order_cancelled": {
+    channel: "orders",
+    purpose: "update",
+    loud: "pop",
+    night: "now",
+    link: (data) => {
+      const id = str(data, "venueOrderId");
+      return id ? `mingla://purchases/venue_order/${id}` : null;
+    },
+    picture: brand,
+    group: order,
+    collapse: order,
+  },
+  "followed_brand_event": {
+    channel: "news",
+    purpose: "promo",
+    loud: "quiet",
+    night: "wait",
+    link: eventLink,
+    picture: event,
+    group: (data) => {
+      const id = str(data, "brandId");
+      return id ? `brand:${id}` : null;
+    },
+  },
+  "stay_request_expired": {
+    channel: "tickets",
+    purpose: "update",
+    loud: "pop",
+    night: "wait",
+    link: plans,
+    picture: brand,
+  },
+  "stay_check_in_tomorrow": {
+    channel: "tickets",
+    purpose: "update",
+    loud: "pop",
+    night: "wait",
+    link: plans,
+    picture: brand,
+  },
+};

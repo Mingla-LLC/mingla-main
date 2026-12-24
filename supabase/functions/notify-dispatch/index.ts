@@ -401,6 +401,11 @@ const typeToPreference: Record<string, string> = {
   "re_engagement_3d": "marketing",
   "re_engagement_7d": "marketing",
   "weekly_digest": "marketing",
+  // #4931 — the moments guests and buyers used to hear nothing about.
+  "onboarding_incomplete": "marketing",
+  "followed_brand_event": "marketing",
+  "event_reminder_guest": "reminders",
+  "stay_check_in_tomorrow": "reminders",
   // ORCH-1080 S-2: referral_credited was missing from the map, so it bypassed
   // the opt-out gate (typeToPreference[type] === undefined → always sent).
   // "marketing" is the closest existing bucket (no dedicated referral pref
@@ -823,6 +828,7 @@ serve(async (req) => {
       emailCta,
       // #3720 Slice B — outbox drain re-drive after quiet-hours deferral.
       quietHoursRetry = false,
+      ringAtNight = false,
       // #3645 — tokenized pay links are provider-transient and never become a
       // notification row or quiet-hours outbox payload.
       transientPayLinkPush = false,
@@ -1243,7 +1249,12 @@ serve(async (req) => {
 
     const userTimezone = userProfile?.timezone || null;
 
-    if (isQuietHours(userTimezone)) {
+    // #4931: a push that cannot wait until morning (a food order is ready, an
+    // event starts in two hours) says so. Only the server itself may ask.
+    const ringsNow = ringAtNight === true &&
+      isExactServiceBearer(authHeader, SUPABASE_SERVICE_ROLE_KEY);
+
+    if (!ringsNow && isQuietHours(userTimezone)) {
       // #3720 Slice B — defer (do not drop). Park a legacy-payload outbox row
       // with next_attempt_at ≈ next local 08:00; notify-outbox-drain re-drives
       // with quietHoursRetry=true. In-app row above already exists.
