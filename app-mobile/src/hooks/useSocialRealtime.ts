@@ -76,7 +76,7 @@ export function useSocialRealtime(
     };
 
     const channel = supabase
-      .channel(`social-realtime-${userId}:${ownerRef.current}:${channelEpoch}`)
+      .channel(`feed:social-realtime-${userId}:${ownerRef.current}:${channelEpoch}`, { config: { private: true } })
       // conversation_participants
       .on(
         "postgres_changes",
@@ -238,7 +238,7 @@ export function useSocialRealtime(
     // binding can never silence it again (QA F-1 on #4435: a channel with a
     // binding the server cannot serve delivers no events at all).
     const lifecycleChannel = supabase
-      .channel(`chat-lifecycle-${userId}:${ownerRef.current}:${channelEpoch}`)
+      .channel(`feed:chat-lifecycle-${userId}:${ownerRef.current}:${channelEpoch}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {
@@ -260,7 +260,7 @@ export function useSocialRealtime(
     // No filter: RLS delivers only conversations I am in. Debounced so a burst
     // refetches once. On its own channel (the #4435 trap above).
     const chatListChannel = supabase
-      .channel(`chat-list-live-${userId}:${ownerRef.current}:${channelEpoch}`)
+      .channel(`feed:chat-list-live-${userId}:${ownerRef.current}:${channelEpoch}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

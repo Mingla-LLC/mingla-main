@@ -257,7 +257,7 @@ const openChannel = (entry: FeedEntry): void => {
   const eventIds = sortedEventIds(entry);
   entry.channelFilterKey = eventIds.join(",");
   entry.channel = supabase
-    .channel(ordersFeedChannelName(entry.accountId))
+    .channel(`feed:${ordersFeedChannelName(entry.accountId)}`, { config: { private: true } })
     .on(
       "postgres_changes",
       {

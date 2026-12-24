@@ -56,7 +56,7 @@ export const useOrderRealtimeSubscription = ({
     let cancelled = false;
 
     const channel = supabase
-      .channel(channelName)
+      .channel(`feed:${channelName}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

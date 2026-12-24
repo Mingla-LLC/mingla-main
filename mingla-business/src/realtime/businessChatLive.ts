@@ -135,8 +135,8 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
     })
     .catch(() => undefined); // no private channel this time: postgres_changes still delivers
   const joinNow = async (): Promise<void> => {
-    // Only participants may join; team members, staff and admins who read a chat through other
-    // policies never try (they stay on postgres_changes).
+    // Only participants may join conv:<id>; team members, staff and admins who read a chat through
+    // other policies never try (they stay on postgres_changes).
     const { data: session } = await supabase.auth.getSession();
     const uid = session.session?.user?.id ?? null;
     if (uid === null || left) return;
@@ -146,7 +146,9 @@ export function joinConversationLive(conversationId: string, handlers: Conversat
       .eq("conversation_id", conversationId)
       .eq("user_id", uid)
       .maybeSingle();
-    if (meError !== null || me === null || left) return;
+    // A typing line that only listens is also open to the brand's team, so the topic's policy decides.
+    const listensOnly = handlers.onChange === undefined && handlers.sendsTyping !== true;
+    if (left || (!listensOnly && (meError !== null || me === null))) return;
     try {
       const { data } = await supabase.auth.getSession();
       await supabase.realtime.setAuth(data.session?.access_token ?? null);

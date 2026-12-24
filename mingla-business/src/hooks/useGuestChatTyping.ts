@@ -1,7 +1,7 @@
 /**
  * #4931 D8 — "<name> is typing…" in a brand Guest chat, Open chat only.
  *
- * The Host LISTENS ONLY on Explorer's `presence:<conversationId>` channel
+ * The Host LISTENS ONLY on Explorer's private `typing:<conversationId>` topic
  * (typing_start / typing_stop, payload { userId }). It never sends: a typing
  * broadcast carries the sender's user id, and a team member's id must never
  * reach guests (#4459 brand post privacy). Each indicator expires 4 s after
@@ -9,7 +9,6 @@
  */
 import { useEffect, useRef, useState } from "react";
 
-import { supabase } from "../services/supabase";
 import { joinHostRealtime } from "../realtime/lazyRealtime";
 
 export const GUEST_TYPING_EXPIRY_MS = 4000;
@@ -41,17 +40,8 @@ export function useGuestChatTyping(conversationId: string | null, enabled: boole
     const stop = (raw: unknown): void => {
       if (typeof raw === "string") drop(raw);
     };
-    const channel = supabase
-      .channel(`presence:${conversationId}`)
-      .on("broadcast", { event: "typing_start" }, (message: { payload?: { userId?: unknown } }) => {
-        start(message.payload?.userId);
-      })
-      .on("broadcast", { event: "typing_stop" }, (message: { payload?: { userId?: unknown } }) => {
-        stop(message.payload?.userId);
-      })
-      .subscribe();
-    // #4943 B13: the same typing from the private typing:<id> topic (side by side until B14). Still
-    // listen only: the Host never sends typing into a Guest chat.
+    // #4943 B14: private only; participants and the brand's team may listen (the Realtime policy
+    // decides). The Host never sends typing into a Guest chat.
     const leavePrivate = joinHostRealtime((rt) =>
       rt.joinConversationLive(conversationId, {
         onTyping: (event, payload) => {
@@ -63,7 +53,6 @@ export function useGuestChatTyping(conversationId: string | null, enabled: boole
     return () => {
       activeTimers.forEach((timer) => clearTimeout(timer));
       activeTimers.clear();
-      void supabase.removeChannel(channel);
       leavePrivate();
     };
   }, [conversationId, enabled, viewerId]);

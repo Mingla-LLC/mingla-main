@@ -36,7 +36,7 @@ export function useDmCollabSession(conversationId: string | null | undefined): {
   useEffect(() => {
     if (!watchedSessionId || !conversationId) return undefined;
     const channel = supabase
-      .channel(`dm_collab_session:${watchedSessionId}`)
+      .channel(`feed:dm_collab_session:${watchedSessionId}`, { config: { private: true } })
       .on(
         'postgres_changes',
         // Keyed on the chat (conversation_id), never the primary key: realtime

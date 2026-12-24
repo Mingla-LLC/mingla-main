@@ -50,7 +50,7 @@ export function useSupportThread(ticketId: string) {
       void queryClient.invalidateQueries({ queryKey: supportKeys.list(userId) });
     };
     const channel = supabase
-      .channel(`support:${ticketId}`)
+      .channel(`feed:support:${ticketId}`, { config: { private: true } })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` },

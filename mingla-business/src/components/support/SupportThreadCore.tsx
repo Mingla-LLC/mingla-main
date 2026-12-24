@@ -342,7 +342,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   useEffect(() => {
     if (conversationId === null) return;
     const channel = supabase
-      .channel(`conversation:${conversationId}:${channelNonce.current}`)
+      .channel(`feed:conversation:${conversationId}:${channelNonce.current}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

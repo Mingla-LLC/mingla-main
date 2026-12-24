@@ -139,7 +139,7 @@ export function useBrandGroupLive(input: {
       }),
     );
     const channel = supabase
-      .channel(`brand-group-live:${conversationId}`)
+      .channel(`brand-group-live:${conversationId}`, { config: { private: true } })
       .on("broadcast", { event: "typing" }, (message: { payload?: TypingPayload }) => {
         onTyping(message.payload ?? {});
       })

@@ -150,7 +150,7 @@ export function useVenueReservations(
     // META-ORCH-1255 — venue-scoped realtime (still a non-PK filter — no
     // ORCH-0931 silent-drop).
     const channel = supabase
-      .channel(`venue:reservations:${venueId}`)
+      .channel(`feed:venue:reservations:${venueId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

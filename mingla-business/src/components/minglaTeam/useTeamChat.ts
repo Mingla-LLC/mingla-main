@@ -139,7 +139,7 @@ export function useTeamRealtime(userId: string | null, threadId: string | null, 
     };
     const open = (): void => {
       const name = `${threadId ? `team:${threadId}` : `team:list:${userId}`}:${instanceId.current}`;
-      let channel = supabase.channel(name);
+      let channel = supabase.channel(`feed:${name}`, { config: { private: true } });
       if (threadId) {
         channel = channel
           .on("postgres_changes", { event: "*", schema: "public", table: "team_messages", filter: `thread_id=eq.${threadId}` }, refresh)

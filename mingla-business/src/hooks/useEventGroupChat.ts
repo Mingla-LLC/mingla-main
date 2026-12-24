@@ -71,7 +71,7 @@ export function useEventGroupChat(eventId: string | null, brandId: string | null
   useEffect(() => {
     if (conversation === null) return;
     const channel = supabase
-      .channel(`conversation:${conversation.id}:${channelNonce.current}`)
+      .channel(`feed:conversation:${conversation.id}:${channelNonce.current}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

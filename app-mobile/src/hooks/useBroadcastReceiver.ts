@@ -53,7 +53,7 @@ export function useBroadcastReceiver({
     let released = false;
     const channelName = `chat:${conversationId}`;
     const channel = supabase
-      .channel(channelName)
+      .channel(channelName, { config: { private: true } })
       .on('broadcast', { event: 'new_message' }, (payload) => {
         const msg = payload.payload as DirectMessage;
 

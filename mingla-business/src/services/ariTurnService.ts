@@ -116,7 +116,7 @@ export function subscribeAriTurnActivity(
   ) => void,
 ): () => void {
   let channel: RealtimeChannel | null = supabase
-    .channel(`ari-turn-${clientTurnId}`)
+    .channel(`feed:ari-turn-${clientTurnId}`, { config: { private: true } })
     .on(
       "postgres_changes",
       {

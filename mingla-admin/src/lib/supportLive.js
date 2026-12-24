@@ -15,11 +15,11 @@
 // app's Supabase client, so the node tests drive it with a fake client.
 
 /** The old desk's queue channel name (one per tab). */
-export const REQUEST_LIST_CHANNEL = "admin-support-queue";
+export const REQUEST_LIST_CHANNEL = "feed:admin-support-queue";
 
-/** The old desk's thread channel name: one per conversation, shared by every staff tab (presence). */
+/** One private room per conversation, shared by every staff tab (presence); only support staff may join (#4943 B14). */
 export function conversationChannelName(conversationId) {
-  return `admin-support-thread-${conversationId}`;
+  return `support-room:${conversationId}`;
 }
 
 /**
@@ -47,7 +47,7 @@ export function subscribeRequestList(client, onChange, { waitMs = 800 } = {}) {
     timer = setTimeout(() => { timer = null; if (live) onChange(); }, waitMs);
   };
   const channel = client
-    .channel(REQUEST_LIST_CHANNEL)
+    .channel(REQUEST_LIST_CHANNEL, { config: { private: true } })
     .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets" }, fire)
     .on("postgres_changes", { event: "*", schema: "public", table: APP_ERROR_SIGNAL_TABLE }, fire)
     .subscribe();
@@ -94,7 +94,7 @@ export function subscribeConversation(client, { conversationId, ticketId, me = n
   if (!client || typeof client.channel !== "function" || !conversationId) return () => {};
   let live = true;
   const changed = () => { if (live) onChange?.(); };
-  const channel = client.channel(conversationChannelName(conversationId), me ? { config: { presence: { key: me } } } : undefined);
+  const channel = client.channel(conversationChannelName(conversationId), { config: { private: true, ...(me ? { presence: { key: me } } : {}) } });
   channel.on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` }, changed);
   if (ticketId) channel.on("postgres_changes", { event: "*", schema: "public", table: "support_attachments", filter: `ticket_id=eq.${ticketId}` }, changed);
   if (me) {

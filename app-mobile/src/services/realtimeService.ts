@@ -87,114 +87,6 @@ export class RealtimeService {
   private isOnline: boolean = true;
   private queueProcessing: boolean = false;
 
-  // Session collaboration
-  subscribeToSession(
-    sessionId: string,
-    callbacks: {
-      onParticipantJoined?: (participant: any) => void;
-      onParticipantLeft?: (participant: any) => void;
-      onSessionUpdated?: (session: CollaborationSession) => void;
-      onMessage?: (message: any) => void;
-    }
-  ) {
-    const channelName = `session:${sessionId}`;
-
-    if (this.channels.has(channelName)) {
-      return this.channels.get(channelName);
-    }
-
-    if (__DEV__) logger.realtime(`subscribing to channel: ${channelName}`);
-
-    const channel = supabase
-      .channel(channelName)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "session_participants",
-          filter: `session_id=eq.${sessionId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${sessionId} | INSERT session_participants`, { new: payload.new });
-          callbacks.onParticipantJoined?.(payload.new);
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "DELETE",
-          schema: "public",
-          table: "session_participants",
-          filter: `session_id=eq.${sessionId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${sessionId} | DELETE session_participants`, { old: payload.old });
-          callbacks.onParticipantLeft?.(payload.old);
-        }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "collaboration_sessions",
-          filter: `id=eq.${sessionId}`,
-        },
-        (payload) => {
-          if (__DEV__) logger.realtime(`${sessionId} | UPDATE collaboration_sessions`);
-          callbacks.onSessionUpdated?.(payload.new as CollaborationSession);
-        }
-      )
-      .on("broadcast", { event: "message" }, (payload) => {
-        if (__DEV__) logger.realtime(`${sessionId} | broadcast message`);
-        callbacks.onMessage?.(payload);
-      })
-      .subscribe();
-
-    this.channels.set(channelName, channel);
-    return channel;
-  }
-
-  // Send message to session
-  sendSessionMessage(
-    sessionId: string,
-    message: {
-      type: "text" | "experience_shared" | "board_created" | "status_update";
-      content: string;
-      data?: any;
-    }
-  ) {
-    const channel = this.channels.get(`session:${sessionId}`);
-    if (channel) {
-      channel.send({
-        type: "broadcast",
-        event: "message",
-        payload: {
-          ...message,
-          timestamp: new Date().toISOString(),
-          sessionId,
-        },
-      });
-    }
-  }
-
-  // Send board update
-  sendBoardUpdate(
-    boardId: string,
-    event: "experience_added" | "experience_removed",
-    data: any
-  ) {
-    const channel = this.channels.get(`board:${boardId}`);
-    if (channel) {
-      channel.send({
-        type: "broadcast",
-        event,
-        payload: data,
-      });
-    }
-  }
-
   // Unsubscribe from channel
   /**
    * Remove a specific callback set from a board session channel without destroying the channel.
@@ -313,7 +205,7 @@ export class RealtimeService {
         return typeof id === "string" ? id : null;
       };
       const channel = supabase
-        .channel(channelName)
+        .channel(`feed:${channelName}`, { config: { private: true } })
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "chat_plans", filter: `conversation_id=eq.${conversationId}` },

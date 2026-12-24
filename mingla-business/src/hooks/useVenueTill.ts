@@ -77,7 +77,7 @@ export function useTillSale(venueId: string | null, saleId: string | null): UseQ
   useEffect(() => {
     if (!enabled) return undefined;
     const channel = supabase
-      .channel(`venue-till:${venueId}:${saleId}`)
+      .channel(`feed:venue-till:${venueId}:${saleId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "venue_till_sales", filter: `venue_id=eq.${venueId}` },

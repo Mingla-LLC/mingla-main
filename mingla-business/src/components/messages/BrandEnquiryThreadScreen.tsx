@@ -132,7 +132,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   useEffect(() => {
     if (!conversationId) return;
     const channel = supabase
-      .channel(`brand-enquiry:${enquiryId}:${channelNonce.current}`)
+      .channel(`feed:brand-enquiry:${enquiryId}:${channelNonce.current}`, { config: { private: true } })
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },

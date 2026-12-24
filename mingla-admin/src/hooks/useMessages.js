@@ -118,7 +118,7 @@ function start() {
   // Rows reach this browser only for chats this person may read (RLS).
   try {
     channel = supabase
-      .channel(`admin-messages-${owner}`)
+      .channel(`feed:admin-messages-${owner}`, { config: { private: true } })
       .on("postgres_changes", { event: "*", schema: "public", table: "team_messages" }, soon)
       .on("postgres_changes", { event: "*", schema: "public", table: "team_threads" }, soon)
       .on("postgres_changes", { event: "*", schema: "public", table: "team_thread_members" }, soon)

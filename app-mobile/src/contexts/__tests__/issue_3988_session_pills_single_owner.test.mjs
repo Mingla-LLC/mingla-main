@@ -103,7 +103,7 @@ test("#3988 global social subscriptions survive keyed realtime remounts", () => 
 
   assert.match(
     social,
-    /`social-realtime-\$\{userId\}:\$\{ownerRef\.current\}:\$\{channelEpoch\}`/,
+    /`feed:social-realtime-\$\{userId\}:\$\{ownerRef\.current\}:\$\{channelEpoch\}`/,
     "social realtime must not reuse an asynchronously-removing topic",
   );
   assert.match(social, /void supabase\.removeChannel\(channel\)/);

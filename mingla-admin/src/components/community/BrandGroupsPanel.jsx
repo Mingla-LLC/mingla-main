@@ -356,7 +356,7 @@ export function BrandGroupsPanel({ onCounts }) {
 
   useEffect(() => {
     const channel = supabase
-      .channel("admin-brand-groups")
+      .channel("feed:admin-brand-groups", { config: { private: true } })
       .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, (event) => {
         lightRefresh();
         if (selectedId && event.new?.conversation_id === selectedId) {

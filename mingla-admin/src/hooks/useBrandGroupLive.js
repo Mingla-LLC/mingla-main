@@ -93,7 +93,7 @@ export function useBrandGroupLive({ conversationId, viewerId, viewerName, messag
   useEffect(() => {
     if (!conversationId) return undefined;
     const channel = supabase
-      .channel(`brand-group-live:${conversationId}`)
+      .channel(`brand-group-live:${conversationId}`, { config: { private: true } })
       .on("broadcast", { event: "typing" }, (message) => {
         const entry = typingEntry(message?.payload, viewerId);
         if (!entry) return;

@@ -191,7 +191,7 @@ export const OnboardingFriendsAndPairingStep: React.FC<OnboardingFriendsAndPairi
     if (!userId) return
 
     const channel = supabase
-      .channel(`onboarding-pair-requests:${userId}`)
+      .channel(`feed:onboarding-pair-requests:${userId}`, { config: { private: true } })
       .on(
         'postgres_changes',
         {

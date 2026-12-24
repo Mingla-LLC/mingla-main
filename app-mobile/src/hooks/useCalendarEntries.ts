@@ -112,7 +112,7 @@ export const useOrdersRealtimeSubscription = (userId: string | undefined): void 
     if (!userId) return;
 
     const channel = supabase
-      .channel(`orders:buyer_user_id=eq.${userId}`)
+      .channel(`feed:orders:buyer_user_id=eq.${userId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {
@@ -157,7 +157,7 @@ export const useTicketsRealtimeSubscription = (userId: string | undefined): void
     if (!userId) return;
 
     const channel = supabase
-      .channel(`tickets:buyer=${userId}`)
+      .channel(`feed:tickets:buyer=${userId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {
@@ -217,7 +217,7 @@ export const useRsvpsRealtimeSubscription = (
     if (!userId) return;
 
     const channel = supabase
-      .channel(`event_rsvps:user=${userId}`)
+      .channel(`feed:event_rsvps:user=${userId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

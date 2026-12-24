@@ -126,7 +126,7 @@ export function useSessionDiscussion(
     if (!conversationId) return;
 
     const channel = supabase
-      .channel(`conversation:${conversationId}`)
+      .channel(`feed:conversation:${conversationId}`, { config: { private: true } })
       .on(
         'postgres_changes',
         {

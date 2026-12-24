@@ -54,7 +54,7 @@ const openChannel = (key: string, bind: BindTables): SharedChannel => {
     }, SHARED_CHANNEL_FLUSH_MS);
   };
   openings += 1;
-  const channel = bind(supabase.channel(`${key}:${runId}-${openings}`), onChange);
+  const channel = bind(supabase.channel(`feed:${key}:${runId}-${openings}`, { config: { private: true } }), onChange);
   channel.subscribe();
   entry.close = () => {
     if (entry.timer !== null) clearTimeout(entry.timer);

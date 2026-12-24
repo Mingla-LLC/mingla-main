@@ -277,9 +277,7 @@ export function useVenueOrders(
     // an already-subscribed channel throws, which crashed Orders > New order.
     // Every subscription gets its own topic, like useGuestRoster/useBrandGroups.
     const channel = supabase
-      .channel(
-        `venue-orders:${brandId}:${venueId ?? "brand"}:${nextVenueOrdersChannelSuffix()}`,
-      )
+      .channel(`feed:venue-orders:${brandId}:${venueId ?? "brand"}:${nextVenueOrdersChannelSuffix()}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

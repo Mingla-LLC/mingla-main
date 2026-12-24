@@ -131,7 +131,7 @@ function ChatList({ onOpen }) {
   // #4847: the list can be on the page and in a panel at once; each has its own channel.
   const channelName = useRef(`admin-team-list-${Math.random().toString(36).slice(2, 10)}`).current;
   useEffect(() => {
-    const ch = supabase.channel(channelName)
+    const ch = supabase.channel(`feed:${channelName}`, { config: { private: true } })
       .on("postgres_changes", { event: "*", schema: "public", table: "team_messages" }, () => { void load(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "team_threads" }, () => { void load(); })
       .subscribe();
@@ -274,7 +274,7 @@ function Thread({ threadId, onBack, allowEveryone }) {
     team.markThreadRead(threadId).then(announceMessagesChange).catch((error) => console.warn("[Messages] chat not marked read:", error?.message || error));
   }, [threadId, data.status, data.value?.messages?.length]);
   useEffect(() => {
-    const ch = supabase.channel(`admin-team-thread-${threadId}`)
+    const ch = supabase.channel(`feed:admin-team-thread-${threadId}`, { config: { private: true } })
       .on("postgres_changes", { event: "*", schema: "public", table: "team_messages", filter: `thread_id=eq.${threadId}` }, () => { void load({ quiet: true }); })
       .on("postgres_changes", { event: "*", schema: "public", table: "team_message_reactions" }, () => { void load({ quiet: true }); })
       .subscribe();

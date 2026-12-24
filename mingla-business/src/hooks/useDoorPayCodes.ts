@@ -120,7 +120,7 @@ export function useDoorPayCode(codeId: string | null) {
     const channelName = `door-pay-code-${codeId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let cancelled = false;
     const channel = supabase
-      .channel(channelName)
+      .channel(`feed:${channelName}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

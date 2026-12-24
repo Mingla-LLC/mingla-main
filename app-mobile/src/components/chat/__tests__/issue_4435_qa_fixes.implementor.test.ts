@@ -29,8 +29,8 @@ function between(source: string, from: string, to: string): string {
 
 Deno.test("F-1 the chat-list lifecycle listener has its own channel, apart from tables the server does not publish", () => {
   const hook = strip(read("src/hooks/useSocialRealtime.ts"));
-  const combined = between(hook, ".channel(`social-realtime-", ".subscribe();");
-  const lifecycle = between(hook, ".channel(`chat-lifecycle-", ".subscribe();");
+  const combined = between(hook, ".channel(`feed:social-realtime-", ".subscribe();");
+  const lifecycle = between(hook, ".channel(`feed:chat-lifecycle-", ".subscribe();");
   assert(!/conversation_participant_lifecycle/.test(combined), "lifecycle is not on the combined channel");
   // #4435 leftovers (#4275): the three unpublished tables are no longer bound
   // anywhere (they silenced the whole social channel); see
@@ -40,7 +40,7 @@ Deno.test("F-1 the chat-list lifecycle listener has its own channel, apart from 
   }
   assert(/table: "conversation_participant_lifecycle",\s*filter: `user_id=eq\.\$\{userId\}`/.test(lifecycle), "my rows only");
   assert(/invalidateQueries\(\{ queryKey: chatListKeys\.all \}\)/.test(lifecycle), "the Chats list refetches");
-  assert(/`chat-lifecycle-\$\{userId\}:\$\{ownerRef\.current\}:\$\{channelEpoch\}`/.test(hook), "keyed like the social channel (#3988 remounts)");
+  assert(/`feed:chat-lifecycle-\$\{userId\}:\$\{ownerRef\.current\}:\$\{channelEpoch\}`/.test(hook), "keyed like the social channel (#3988 remounts)");
   assert(/void supabase\.removeChannel\(channel\);\s*void supabase\.removeChannel\(lifecycleChannel\);/.test(hook), "both channels are removed on cleanup");
 });
 

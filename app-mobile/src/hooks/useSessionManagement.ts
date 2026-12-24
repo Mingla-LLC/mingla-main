@@ -931,7 +931,7 @@ export const useSessionManagementController = () => {
     };
 
     const channel = supabase
-      .channel(channelName)
+      .channel(`feed:${channelName}`, { config: { private: true } })
       .on(
         'postgres_changes',
         {

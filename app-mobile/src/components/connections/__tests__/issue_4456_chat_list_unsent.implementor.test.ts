@@ -56,7 +56,7 @@ function strip(source: string): string {
 
 Deno.test("#4456 the Chats list listens for conversation updates on its own channel", async () => {
   const hook = strip(await Deno.readTextFile(new URL("../../../hooks/useSocialRealtime.ts", import.meta.url)));
-  const start = hook.indexOf(".channel(`chat-list-live-");
+  const start = hook.indexOf(".channel(`feed:chat-list-live-");
   assert(start >= 0, "chat-list-live channel");
   const body = hook.slice(start, hook.indexOf(".subscribe();", start));
   assertEquals([...body.matchAll(/table:\s*"([a-z_]+)"/g)].map((m) => m[1]), ["conversations"], "binds conversations only");
@@ -65,7 +65,7 @@ Deno.test("#4456 the Chats list listens for conversation updates on its own chan
   assert(/refreshChatListSoon\(\)/.test(body), "debounced list refetch");
   assert(/const refreshChatListSoon = \(\) => \{\s*if \(chatListTimer\) clearTimeout\(chatListTimer\);\s*chatListTimer = setTimeout\(\(\) => \{\s*chatListTimer = null;\s*void queryClient\.invalidateQueries\(\{ queryKey: chatListKeys\.all \}\);\s*\}, CHAT_LIST_LIVE_DEBOUNCE_MS\);/.test(hook), "one 750 ms debounce");
   assert(/removeChannel\(chatListChannel\)/.test(hook) && /clearTimeout\(chatListTimer\)/.test(hook), "cleaned up");
-  const social = hook.slice(hook.indexOf(".channel(`social-realtime-"), hook.indexOf(".subscribe();", hook.indexOf(".channel(`social-realtime-")));
+  const social = hook.slice(hook.indexOf(".channel(`feed:social-realtime-"), hook.indexOf(".subscribe();", hook.indexOf(".channel(`feed:social-realtime-")));
   assert(!/table: "conversations"/.test(social), "not on the shared social channel (#4435 trap)");
   // Tester F-3: read receipts change membership rows, so this is debounced too.
   assert(/table: "conversation_participants"[\s\S]*?refreshChatListSoon\(\);/.test(social), "membership refreshes the list, debounced");

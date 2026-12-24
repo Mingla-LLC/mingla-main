@@ -87,7 +87,7 @@ export function useMyEnquiryRows(userId: string | null) {
     if (userId === null) return undefined;
     // RLS scopes these events to the guest's own enquiries.
     const channel = supabase
-      .channel(`explorer-enquiries:${userId}:${suffix}`)
+      .channel(`feed:explorer-enquiries:${userId}:${suffix}`, { config: { private: true } })
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "brand_enquiries", filter: `guest_user_id=eq.${userId}` },
@@ -136,7 +136,7 @@ export function useEnquiryThread(userId: string | null, enquiryId: string | null
       void queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.list(userId) });
     };
     const channel = supabase
-      .channel(`explorer-enquiry:${enquiryId}:${suffix}`)
+      .channel(`feed:explorer-enquiry:${enquiryId}:${suffix}`, { config: { private: true } })
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },

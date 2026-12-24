@@ -2347,7 +2347,7 @@ export class MessagingService {
     }
 
     const channel = supabase
-      .channel(channelName)
+      .channel(`feed:${channelName}`, { config: { private: true } })
       .on('system', {}, (payload: { extension?: string; status?: string }) => {
         if (
           payload?.extension === 'postgres_changes' &&

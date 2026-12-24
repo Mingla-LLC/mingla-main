@@ -90,35 +90,3 @@ export async function getConversationPresence(
     return [];
   }
 }
-
-// --- Typing ---
-
-/**
- * Broadcast typing indicator via a Supabase Realtime channel.
- * No DB write — typing is ephemeral, broadcast-only.
- *
- * IMPORTANT: The channel must already be subscribed to for broadcast to work.
- * This function uses supabase.channel() which returns an existing channel if
- * one with the same name is already subscribed.
- */
-export function broadcastTyping(
-  conversationId: string,
-  userId: string,
-  isTyping: boolean
-): void {
-  try {
-    const channelName = `presence:${conversationId}`;
-    const channel = supabase.channel(channelName);
-    channel.send({
-      type: 'broadcast',
-      event: isTyping ? 'typing_start' : 'typing_stop',
-      payload: {
-        userId,
-        timestamp: new Date().toISOString(),
-      },
-    });
-  } catch (err) {
-    // Typing is non-critical — never throw
-    console.error('Error broadcasting typing:', err);
-  }
-}

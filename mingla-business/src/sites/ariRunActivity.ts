@@ -41,7 +41,7 @@ export function followAriRun(
     onEvents([...seen.values()].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)));
   };
   const channel = supabase
-    .channel(`site-run-${clientTurnId}`)
+    .channel(`feed:site-run-${clientTurnId}`, { config: { private: true } })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "agent_activity_events", filter: `client_turn_id=eq.${clientTurnId}` }, (payload) => push([payload.new]))
     .subscribe();
   const poll = () => {

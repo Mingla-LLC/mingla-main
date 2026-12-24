@@ -168,7 +168,7 @@ export function useVenueWaitlist(
     if (!enabled) return;
     // META-ORCH-1255 — venue-scoped realtime (non-PK filter — no ORCH-0931 drop).
     const channel = supabase
-      .channel(`venue:waitlist:${venueId}`)
+      .channel(`feed:venue:waitlist:${venueId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

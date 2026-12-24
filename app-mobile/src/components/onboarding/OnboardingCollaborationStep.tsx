@@ -122,7 +122,7 @@ export const OnboardingCollaborationStep: React.FC<OnboardingCollaborationStepPr
     if (!userId) return
 
     const channel = supabase
-      .channel(`onboarding-collab-invites:${userId}`)
+      .channel(`feed:onboarding-collab-invites:${userId}`, { config: { private: true } })
       .on(
         'postgres_changes',
         {

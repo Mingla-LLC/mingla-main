@@ -56,8 +56,8 @@ Deno.test("only published tables are bound, on every channel the hook opens", ()
 
 Deno.test("the social channel keeps every published listener; the lifecycle listener stays on its own channel", () => {
   const source = strip(Deno.readTextFileSync(HOOK));
-  const social = tablesOf(channelBody(source, "social-realtime-"));
-  const lifecycle = tablesOf(channelBody(source, "chat-lifecycle-"));
+  const social = tablesOf(channelBody(source, "feed:social-realtime-"));
+  const lifecycle = tablesOf(channelBody(source, "feed:chat-lifecycle-"));
   const expected = ["conversation_participants", "friends", "calendar_entries", "pair_requests", "pair_requests", "pairings", "pairings"];
   assert(JSON.stringify(social) === JSON.stringify(expected), `social channel binds ${social.join(", ")}`);
   assert(JSON.stringify(lifecycle) === JSON.stringify(["conversation_participant_lifecycle"]), "lifecycle channel");
@@ -68,7 +68,7 @@ Deno.test("the social channel keeps every published listener; the lifecycle list
 });
 
 Deno.test("the listeners still refresh the same caches", () => {
-  const social = channelBody(strip(Deno.readTextFileSync(HOOK)), "social-realtime-");
+  const social = channelBody(strip(Deno.readTextFileSync(HOOK)), "feed:social-realtime-");
   // Issue #4456: chat membership refreshes the Chats list (["messages"] had no query).
   assert(/table: "conversation_participants"[\s\S]*?refreshChatListSoon\(\);/.test(social), "chat membership refreshes the Chats list (debounced, #4456)");
   assert(/table: "friends"[\s\S]*?queryKey: \["friends"\][\s\S]*?onFriendListChange/.test(social), "friends refresh");

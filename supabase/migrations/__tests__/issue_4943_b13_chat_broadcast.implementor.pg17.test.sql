@@ -537,7 +537,7 @@ declare
 begin
   perform pg_temp.chk('POL', 'the policies: SELECT and INSERT to authenticated only',
     (select string_agg(policyname || ':' || cmd || '/' || roles::text, ',' order by policyname) from pg_policies
-      where schemaname = 'realtime' and tablename = 'messages' and (policyname like 'conv_topic_%' or policyname like 'typing_topic_%')),
+      where schemaname = 'realtime' and tablename = 'messages' and (policyname like 'conv_topic_%' or policyname like 'typing_topic_participant_%')),
     'conv_topic_participant_can_receive:SELECT/{authenticated},typing_topic_participant_can_send:INSERT/{authenticated}');
   perform pg_temp.chk('POL', 'RLS is on for realtime.messages', (select relrowsecurity::text from pg_class where oid = 'realtime.messages'::regclass), 'true');
   perform pg_temp.chk('POL', 'a participant receives conv:A broadcast and presence', pg_temp.as_('ada', v_q), '2');
@@ -580,8 +580,8 @@ begin
     left(pg_temp.as_('ada', format(v_ins, 'typing:' || upper(pg_temp.conv_a()::text), 'broadcast', 'typing_start')), 10) || '|' ||
     left(pg_temp.as_('ada', format(v_ins, v_ta || ',' || pg_temp.conv_b()::text, 'broadcast', 'typing_start')), 10) || '|' ||
     left(pg_temp.as_('ada', format(v_ins, v_ta || 'x', 'broadcast', 'typing_start')), 10), 'ERR:42501:|ERR:42501:|ERR:42501:');
-  perform pg_temp.chk('POL', 'the only INSERT policy on realtime.messages is the typing one',
-    (select string_agg(policyname, ',') from pg_policies where schemaname = 'realtime' and tablename = 'messages' and cmd in ('INSERT', 'ALL', 'UPDATE')),
+  perform pg_temp.chk('POL', 'the only INSERT policy on realtime.messages is the typing one (and B14''s rooms, which its own suite pins)',
+    (select string_agg(policyname, ',') from pg_policies where schemaname = 'realtime' and tablename = 'messages' and cmd in ('INSERT', 'ALL', 'UPDATE') and policyname <> 'live_room_member_can_send'),
     'typing_topic_participant_can_send');
   perform pg_temp.chk('POL', 'the B13 user-topic policy is unchanged',
     (select replace(qual, 'auth.uid()', 'uid()') from pg_policies where schemaname = 'realtime' and tablename = 'messages' and policyname = 'user_topic_owner_can_receive'),

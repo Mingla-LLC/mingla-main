@@ -63,7 +63,7 @@ export const useSupportQueue = (active: boolean): UseSupportQueueResult => {
   useEffect(() => {
     if (!enabled) return;
     const channel = supabase
-      .channel(`support:queue:${channelNonce.current}`)
+      .channel(`feed:support:queue:${channelNonce.current}`, { config: { private: true } })
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "support_tickets" },

@@ -177,7 +177,7 @@ export function useGuestRoster(input: {
   useEffect(() => {
     if (!enabled || input.eventId === null) return;
     const channel = supabase
-      .channel(`guest-roster-changes-${input.eventId}-${mountNonce.current}`)
+      .channel(`feed:guest-roster-changes-${input.eventId}-${mountNonce.current}`, { config: { private: true } })
       .on(
         "postgres_changes",
         {

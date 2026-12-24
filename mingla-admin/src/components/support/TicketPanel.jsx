@@ -80,7 +80,7 @@ export function TicketPanel({
   useEffect(() => {
     if (!ticket.conversation_id) return undefined;
     const channel = supabase
-      .channel(`admin-support-thread-${ticket.conversation_id}`)
+      .channel(`feed:admin-support-thread-${ticket.conversation_id}`, { config: { private: true } })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${ticket.conversation_id}` }, () => void load())
       .on("postgres_changes", { event: "*", schema: "public", table: "support_attachments", filter: `ticket_id=eq.${ticket.id}` }, () => void load())
       .subscribe();

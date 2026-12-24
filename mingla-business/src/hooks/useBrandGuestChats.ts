@@ -68,7 +68,7 @@ export function useBrandGuestChats(): {
   useEffect(() => {
     if (!hasChats) return undefined;
     const channel = supabase
-      .channel(`brand-guest-activity:${channelNonce.current}`)
+      .channel(`feed:brand-guest-activity:${channelNonce.current}`, { config: { private: true } })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => {
         void refreshActivity();
       })

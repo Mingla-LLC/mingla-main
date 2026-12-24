@@ -304,9 +304,9 @@ Deno.test("#4459 retest: no presence write for a Guest chat just left; a rejoin 
 
 Deno.test("#4459 retest: every enquiries channel is unique per mount", () => {
   const hooks = read("hooks/useBrandEnquiries.ts");
-  assert(hooks.includes(".channel(`explorer-enquiries:${userId}:${suffix}`)"), "the list channel");
-  assert(hooks.includes(".channel(`explorer-enquiry:${enquiryId}:${suffix}`)"), "the thread channel");
-  assert(!/\.channel\(`explorer-enquir(?:y|ies):\$\{(?:userId|enquiryId)\}`\)/.test(hooks), "no fixed topic left");
+  assert(hooks.includes(".channel(`feed:explorer-enquiries:${userId}:${suffix}`, { config: { private: true } })"), "the list channel");
+  assert(hooks.includes(".channel(`feed:explorer-enquiry:${enquiryId}:${suffix}`, { config: { private: true } })"), "the thread channel");
+  assert(!/\.channel\(`feed:explorer-enquir(?:y|ies):\$\{(?:userId|enquiryId)\}`/.test(hooks), "no fixed topic left");
 });
 
 Deno.test("#4459 retest 3: every successful Guest chat leave is announced (the booking status refreshes)", () => {

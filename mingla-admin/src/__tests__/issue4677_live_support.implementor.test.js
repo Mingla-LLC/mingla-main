@@ -115,8 +115,8 @@ describe("#4677 live support L-2: an open thread follows its conversation, with 
     const stop = subscribeConversation(client, { conversationId: "c-1", ticketId: "t-1", me: "u-ray", name: "Ray Okafor", onChange: () => { changes += 1; }, onViewers: (v) => { viewers = v; } });
     const ch = client.channels[0];
     assert.equal(ch.name, conversationChannelName("c-1"));
-    assert.equal(ch.name, "admin-support-thread-c-1");
-    assert.deepEqual(ch.opts, { config: { presence: { key: "u-ray" } } });
+    assert.equal(ch.name, "support-room:c-1");
+    assert.deepEqual(ch.opts, { config: { private: true, presence: { key: "u-ray" } } });
     const pg = ch.handlers.filter((h) => h.type === "postgres_changes").map((h) => h.filter);
     assert.deepEqual(pg, [
       { event: "INSERT", schema: "public", table: "messages", filter: "conversation_id=eq.c-1" },

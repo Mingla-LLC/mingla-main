@@ -60,7 +60,7 @@ const openStripeStatusChannel = (brandId: string, entry: StripeStatusEntry): voi
     return;
   }
   entry.channel = supabase
-    .channel(stripeStatusChannelName(brandId))
+    .channel(`feed:${stripeStatusChannelName(brandId)}`, { config: { private: true } })
     .on(
       "postgres_changes",
       {

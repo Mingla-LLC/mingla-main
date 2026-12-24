@@ -3100,7 +3100,7 @@ function ConnectionsPageRefactored({
       // existing subscribed instance, enabling the send.
       try {
         const channelName = `chat:${conversationId}`;
-        const broadcastChannel = supabase.channel(channelName);
+        const broadcastChannel = supabase.channel(channelName, { config: { private: true } });
         broadcastChannel.send({
           type: "broadcast",
           event: "new_message",

@@ -155,7 +155,7 @@ export function ProgramConversationPanel({ programKind, targetUserId, recipientN
     const conversationId = thread?.conversation_id;
     if (!conversationId) return undefined;
     const channel = supabase
-      .channel(`admin-program-conversation-${conversationId}`)
+      .channel(`feed:admin-program-conversation-${conversationId}`, { config: { private: true } })
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "messages", filter: `conversation_id=eq.${conversationId}` },

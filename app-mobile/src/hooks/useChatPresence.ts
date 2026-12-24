@@ -5,7 +5,6 @@ import {
   upsertPresence,
   markAllConversationsOffline,
   getConversationPresence,
-  broadcastTyping,
   ConversationPresenceRecord,
 } from '../services/chatPresenceService';
 import { onChatEvent, sendChatTyping } from '../utils/chatLive';
@@ -91,10 +90,9 @@ export function useChatPresence({
     // 2. Upsert own presence as online
     upsertPresence(conversationId, currentUserId, true);
 
-    // 3. Subscribe to presence channel for typing + presence updates
+    // 3. Subscribe to presence rows; typing arrives on the private topic below
     const channelName = `presence:${conversationId}`;
-    // #4943 B13: typing arrives on the public presence:<id> channel AND on the private conv:<id>
-    // topic (side by side until B14); both land in the same idempotent state.
+    // #4943 B14: typing travels only on the private typing:<id> topic (participants only).
     const onTypingStart = (userId: unknown) => {
       if (typeof userId !== 'string' || !userId || userId === currentUserId || !isMounted) return;
 
@@ -147,13 +145,7 @@ export function useChatPresence({
     });
 
     const channel = supabase
-      .channel(channelName)
-      .on('broadcast', { event: 'typing_start' }, (payload) => {
-        onTypingStart((payload.payload || {}).userId);
-      })
-      .on('broadcast', { event: 'typing_stop' }, (payload) => {
-        onTypingStop((payload.payload || {}).userId);
-      })
+      .channel(`feed:${channelName}`, { config: { private: true } })
       // Listen to postgres_changes on conversation_presence for persistent state updates
       .on(
         'postgres_changes',
@@ -240,7 +232,6 @@ export function useChatPresence({
     if (!isTypingRef.current || shouldRebroadcastTyping(lastTypingBroadcastAtRef.current, now)) {
       isTypingRef.current = true;
       lastTypingBroadcastAtRef.current = now;
-      broadcastTyping(conversationId, currentUserId, true);
       sendChatTyping(conversationId, 'typing_start', { userId: currentUserId });
     }
 
@@ -259,7 +250,6 @@ export function useChatPresence({
     if (isTypingRef.current) {
       isTypingRef.current = false;
       lastTypingBroadcastAtRef.current = null;
-      broadcastTyping(conversationId, currentUserId, false);
       sendChatTyping(conversationId, 'typing_stop', { userId: currentUserId });
     }
 

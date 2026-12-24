@@ -75,7 +75,7 @@ export function useStationBoard(
     if (!enabled) return undefined;
     const key = venueOrdersKeys.station(venueId as string, station);
     const channel = supabase
-      .channel(`venue-station:${venueId}:${station}`)
+      .channel(`feed:venue-station:${venueId}:${station}`, { config: { private: true } })
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "venue_orders", filter: `venue_id=eq.${venueId}` },
