@@ -320,13 +320,13 @@ CREATE TRIGGER staff_beside_email AFTER INSERT ON public.notification_outbox
   FOR EACH ROW WHEN (NEW.category_key IN ('admin.team_mention','admin.support_assigned','admin.support_overdue')) EXECUTE FUNCTION public.staff_beside_email_v1();
 
 -- ── 7. Support: a customer's ticket given to you, and an internal note ──
--- At commit: a hand-off queues its own push first (business.support_ticket_reply), and wins.
+-- At commit: a hand-off already sends the new owner its own push (business.support_ticket_reply), and wins.
 CREATE FUNCTION public.staff_ticket_given_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
 BEGIN
   IF NOT public.push_moment_live_v1('staff_support') THEN RETURN NULL; END IF;
-  IF EXISTS (SELECT 1 FROM public.notification_outbox o WHERE o.category_key = 'business.support_ticket_reply' AND o.user_id = NEW.assigned_staff_id
-              AND o.created_at >= now() AND o.payload->>'ticket_id' = NEW.id::text AND o.payload->>'handed_off' = 'true') THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM public.support_audit_log a WHERE a.ticket_id = NEW.id AND a.created_at >= now()
+              AND a.metadata->>'handed_off' = 'true' AND a.metadata->>'to' = NEW.assigned_staff_id::text) THEN RETURN NULL; END IF;
   PERFORM public.staff_moment_tell_v1('staff_support', 'admin.ticket_given', NEW.assigned_staff_id, NULL, now(),
     NEW.id::text || ':' || NEW.assigned_staff_id::text || ':' || extract(epoch FROM now())::text, 'Support request for you', NEW.subject,
     public.issue_3988_admin_link('support_ticket', NEW.id), jsonb_build_object('ticketId', NEW.id));
@@ -348,7 +348,8 @@ BEGIN
    ORDER BY x.created_at DESC LIMIT 1;
   IF NOT FOUND THEN RETURN NULL; END IF;
   -- The line a hand-off writes is not a note: its new owner has the hand-off's own push.
-  IF EXISTS (SELECT 1 FROM public.notification_outbox o WHERE o.idempotency_key = 'business.support_ticket_reply:handed:' || st.id::text || ':' || NEW.id::text) THEN RETURN NULL; END IF;
+  IF EXISTS (SELECT 1 FROM public.support_audit_log a WHERE a.ticket_id = st.id AND a.created_at >= now()
+              AND a.metadata->>'handed_off' = 'true' AND a.metadata->>'from' = NEW.sender_id::text) THEN RETURN NULL; END IF;
   PERFORM public.staff_moment_tell_v1('staff_support', 'admin.ticket_note', st.assigned_staff_id, NEW.sender_id, now(), NEW.id::text,
     COALESCE(NULLIF(btrim(NEW.sender_display_name_snapshot), ''), 'A teammate') || ' left a note', st.subject,
     public.issue_3988_admin_link('support_ticket', st.id), jsonb_build_object('ticketId', st.id));
