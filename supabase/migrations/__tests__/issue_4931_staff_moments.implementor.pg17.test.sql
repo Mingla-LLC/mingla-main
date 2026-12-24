@@ -15,7 +15,9 @@ INSERT INTO auth.users (id, email, aud, role, email_confirmed_at) SELECT id, ema
 INSERT INTO public.profiles (id, display_name, timezone) SELECT id, initcap(n), 'UTC' FROM who
   ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name, timezone = 'UTC';
 -- Only our own people are Admin here, whatever else the database holds.
+SET LOCAL session_replication_role = replica; -- an owner another suite left cannot be revoked otherwise
 UPDATE public.admin_users SET status = 'revoked';
+SET LOCAL session_replication_role = origin;
 INSERT INTO public.admin_users (email, role, status, accepted_at)
   SELECT email, CASE n WHEN 'own' THEN 'owner' ELSE 'admin' END, CASE n WHEN 'rev' THEN 'revoked' ELSE 'active' END, now() FROM who WHERE n IN ('own','ada','ben','rev');
 INSERT INTO public.support_staff (user_id, enabled) SELECT id, true FROM who WHERE n IN ('own','ada','ben') ON CONFLICT DO NOTHING;
