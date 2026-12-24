@@ -7,6 +7,8 @@
  *
  * Anonymous: the booking token from this device rides with every call.
  */
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { VisitMoney } from "./VisitMoney";
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
@@ -101,7 +103,14 @@ export function VisitBalanceCard({
 }
 
 /** Choices, extras and what is still owed, for the summary card. */
-export function VisitPackageFacts({ booking, pkg, palette, exponent }: Omit<Common, "theme">): React.ReactElement | null {
+export function VisitPackageFacts({
+  booking,
+  pkg,
+  palette,
+  exponent,
+  moneyLines = null,
+  vatLine = null,
+}: Omit<Common, "theme"> & { moneyLines?: OrderMoneyLines | null; vatLine?: string | null }): React.ReactElement | null {
   const money = (m: number): string => formatVenueMoney(m, booking.currencyCode, exponent);
   if (pkg.offerKind !== "group_package") return null;
   return (
@@ -117,6 +126,7 @@ export function VisitPackageFacts({ booking, pkg, palette, exponent }: Omit<Comm
           {`Extras: ${pkg.extras.map((e) => `${e.qty > 1 ? `${e.qty} × ` : ""}${e.name} ${money(e.amountMinor)}`).join(" · ")}`}
         </Text>
       ) : null}
+      <VisitMoney money={moneyLines} bookingTotalMinor={pkg.totalDueMinor} palette={palette} vatLine={vatLine}>
       <View style={styles.moneyRow}>
         <Text style={[styles.small, styles.grow, { color: palette.primaryText }]}>{`${pkg.guests} × ${booking.offer.name}`}</Text>
         <Text style={[styles.small, { color: palette.primaryText }]}>{money(pkg.packageMinor)}</Text>
@@ -133,6 +143,7 @@ export function VisitPackageFacts({ booking, pkg, palette, exponent }: Omit<Comm
         <Text style={[styles.row, styles.grow, { color: palette.primaryText }]}>Still to pay</Text>
         <Text style={[styles.row, { color: palette.primaryText }]} testID="issue-4490-visit-still-to-pay">{money(pkg.balanceDueMinor)}</Text>
       </View>
+      </VisitMoney>
     </View>
   );
 }
