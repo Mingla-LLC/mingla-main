@@ -745,7 +745,6 @@ function GuestVenueReservationBody({
           shortUrl: result.claim?.shortUrl ?? null,
           code: result.claim?.code ?? null,
           manageHref: guestReservationManageHref(brandId, result.reservationId, result.guestCancelToken ?? null),
-          money: readOrderMoneyLines(result.moneyLines),
         });
         captureWeb("venue_reservation_completed", {
           surface: analyticsSurface,
