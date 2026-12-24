@@ -323,9 +323,9 @@ import { useShareNetworkState } from "../../../../src/components/ui/useShareNetw
 // On native this resolves to the no-op `.ts` sibling; web picks the
 // .web.ts implementation that installs the global keydown listener.
 import { useComposerKeyboardShortcuts } from "../../../../src/hooks/useComposerKeyboardShortcuts";
-// ORCH-1270 F-1 — SMS timing helper: the soonest global send window, used to
-// label + drive the "Schedule for …" secondary CTA in the review sheet's
-// always-on "How SMS timing works" info note.
+// ORCH-1270 F-1 — the next 8 AM, used to label + drive the "Schedule for …"
+// secondary CTA in the review sheet's always-on "How SMS timing works" note.
+import { nextMorning } from "../../../../src/utils/marketing/nextMorning";
 import type {
   BrandCircleAvailability,
 } from "../../../../src/types/brandCircleReach";
@@ -785,9 +785,10 @@ function BlastComposeScreen(): React.ReactElement {
   const [campaignId, setCampaignId] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [showReview, setShowReview] = useState(false);
-  // ORCH-1270 F-1 — soonest global send window, captured at the Send-now tap
+  // ORCH-1270 F-1 — the next 8 AM, captured at the Send-now tap
   // (no live re-render needed) to label the "Schedule for …" CTA. Only
   // meaningful for channel === 'sms'.
+  const [nextMorningIso, setNextMorningIso] = useState<string | null>(null);
   // F.10b: preview modal + schedule-picker sheet — both live in compose.tsx
   // so the footer buttons can drive them directly.
   const [showPreview, setShowPreview] = useState(false);
@@ -1814,6 +1815,29 @@ function BlastComposeScreen(): React.ReactElement {
     setGroupFigures(null);
   }, [siblings]);
 
+  // ORCH-1270 F-1 — capture the next 8 AM at the moment the operator taps Send
+  // now (SMS only), to label the review sheet's "Schedule for …" secondary CTA.
+  // #4931: texts go at any hour; waiting for the morning is the host's choice.
+  const captureNextMorning = useCallback((): void => {
+    setNextMorningIso(sendChannels.has("sms") ? nextMorning(new Date()).toISOString() : null);
+  }, [sendChannels]);
+
+  // ORCH-1270 RC-3 — the "Schedule for …" secondary CTA: schedules the blast for
+  // the time its label shows.
+  const handleScheduleForMorning = useCallback((): void => {
+    if (campaignId === null || nextMorningIso === null) return;
+    setSendMode("schedule");
+    setScheduledForIso(nextMorningIso);
+    setShowReview(false);
+    Keyboard.dismiss();
+    scheduleMutation.mutate({
+      campaign_id: campaignId,
+      scheduled_for: nextMorningIso,
+      name: campaignName,
+      channel_payload: buildPayload(),
+    });
+  }, [campaignId, campaignName, buildPayload, nextMorningIso, scheduleMutation]);
+
   // Back-block — intercept exits if dirty.
   //
   // ORCH-1100 RC-3: `Alert.alert` is a NO-OP on react-native-web. On web the
@@ -2595,6 +2619,18 @@ function BlastComposeScreen(): React.ReactElement {
     return "Write your message.";
   }, [coreFooterDisabled, audienceId, audiencePending, body, pushBody, sendChannels, smsBody, subject]);
 
+  // ORCH-1270 RC-3 — short human label for the "Schedule for …" affordance,
+  // same locale format as scheduledLabel.
+  const morningLabel =
+    nextMorningIso !== null
+      ? new Date(nextMorningIso).toLocaleString(undefined, {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : "";
+
   // ORCH-0891 M3 D-3: install web composer keyboard shortcuts. Hook is
   // unconditional (Rules of Hooks) and a no-op on native. Handlers are
   // stable closures over the same setters used by the footer buttons.
@@ -2617,6 +2653,7 @@ function BlastComposeScreen(): React.ReactElement {
         return;
       }
       if (coreFooterDisabled) return;
+      captureNextMorning();
       // #2262: no `setSendMode("now")` here. The mode is what the chip says;
       // silently resetting it would discard a time the operator has already
       // picked and is looking at.
@@ -3044,7 +3081,8 @@ function BlastComposeScreen(): React.ReactElement {
                     setErrorBanner(missing);
                     return;
                   }
-                  // ORCH-1270 RC-3 — snapshot the send window at tap time (SMS).
+                  // ORCH-1270 RC-3 — snapshot the next morning at tap time (SMS).
+                  captureNextMorning();
                   if (isBookAudience) void openReviewWithServerPreview();
                   else setShowReview(true);
                 }}
@@ -3133,6 +3171,10 @@ function BlastComposeScreen(): React.ReactElement {
           onClose={closeReview}
           onConfirm={handleConfirmSchedule}
           smsInfoNote={sendChannels.has("sms")}
+          morningLabel={morningLabel}
+          onScheduleForMorning={
+            isBookAudience ? undefined : handleScheduleForMorning
+          }
           // ORCH-1281 — SMS shows a MESSAGE row (wire body) instead of SUBJECT.
           channelKind={channel}
           messagePreview={channel === "push"

@@ -91,10 +91,6 @@ export const droppedLines = (result: UnfinishedMessageResult): string[] => {
         : "The emails are saved and will send once the pause is lifted.",
     );
   }
-  const texts = result.textWaitingCount ?? 0;
-  if (texts > 0) {
-    lines.push(`${texts} ${texts === 1 ? "text goes" : "texts go"} out at 8 AM Nigerian time: networks there don't deliver our texts at night. Nothing more to do.`);
-  }
   const other = n("flag_off", "campaign_closed", "claim_failed");
   if (other > 0) lines.push(`${other} couldn't be sent. Try again.`);
   if (result.failed > 0) lines.push(`${result.failed} didn't go through.`);
@@ -119,8 +115,6 @@ export const sentHeadline = (result: UnfinishedMessageResult): string => {
       ? `Saved for ${people(waiting)}, sends when the pause lifts`
       : "Saved, sends when the pause lifts";
   }
-  const texts = result.textWaitingCount ?? 0;
-  if (texts > 0) return `Texts queued for ${people(texts)}`;
   return "Nobody was messaged";
 };
 

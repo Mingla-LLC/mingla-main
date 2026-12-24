@@ -26,8 +26,6 @@ import {
   validatePersistedOfferingPushV1,
 } from "./offeringInviteQuote.ts";
 import { notificationSafeError } from "./notificationSafeError.ts";
-// #4422 — the reopen instant for an RSVP text held by the operator embargo.
-import { nextNgGenericWindowOpen, ngEmbargoNow } from "./ngSmsEmbargo.ts";
 // #1529 — the single source of truth for E.164 → ISO-2, replacing the
 // two-country ternary that used to sit at the RSVP SMS call site below.
 import { countryFromE164 } from "./e164Country.ts";
@@ -1543,8 +1541,7 @@ export async function dispatchRsvpChannel(
       outcome: "deferred",
       providerMessageId: null,
       safeCode: notificationSafeError(result.error ?? "ng_operator_embargo"),
-      nextAttemptAt: result.retryAfter ??
-        nextNgGenericWindowOpen(ngEmbargoNow()).toISOString(),
+      nextAttemptAt: result.retryAfter ?? null,
     };
   }
   const safe = result.error

@@ -361,7 +361,7 @@ export function unfinishedDeps(supabase: any, options: { live: boolean; resendAp
   return deps;
 }
 
-/** One waiting Message the minute cron claimed. `subject` is an email's only. */
+/** One waiting Message the minute cron claimed (mkt_unfinished_resume_claim_v1). */
 export interface UnfinishedResumeRow {
   campaign_id: string;
   group_id: string;
@@ -377,7 +377,7 @@ export const UNFINISHED_RESUME_BUDGET_MS = 20_000;
 
 /**
  * #4962 (D3) — the server path that resumes host "Message all" email held back by pacing or a hold:
- * and Nigerian texts held for 8 AM (#4931). The marketing-send minute cron claims due Messages and runs each again as its own host with the
+ * the marketing-send minute cron claims due Messages and runs each again as its own host with the
  * same request id (the ledger means nobody gets it twice). Out of time with people left: the next
  * minute continues it. The host lost the right to send, or checkout recovery is off: it closes.
  */
@@ -385,13 +385,9 @@ export async function resumeWaitingUnfinishedMessages(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   deps: UnfinishedDeps,
-  options: { limit?: number; budgetMs?: number; channel?: "email" | "sms" } = {},
+  options: { limit?: number; budgetMs?: number } = {},
 ): Promise<{ claimed: number; resumed: number; closed: number }> {
-  const texts = options.channel === "sms";
-  const { data, error } = await supabase.rpc(
-    texts ? "mkt_unfinished_text_resume_claim_v1" : "mkt_unfinished_resume_claim_v1",
-    { p_limit: options.limit ?? 2 },
-  );
+  const { data, error } = await supabase.rpc("mkt_unfinished_resume_claim_v1", { p_limit: options.limit ?? 2 });
   if (error) throw new Error("unfinished_resume_claim_failed");
   const rows = (Array.isArray(data) ? data : []) as UnfinishedResumeRow[];
   let resumed = 0;
@@ -400,7 +396,7 @@ export async function resumeWaitingUnfinishedMessages(
   const budget = options.budgetMs ?? UNFINISHED_RESUME_BUDGET_MS;
   for (const row of rows) {
     const left = budget - (deps.now() - started);
-    if (row.event_id === null || (!texts && row.subject === null) || row.body === null || left <= 0) {
+    if (row.event_id === null || row.subject === null || row.body === null || left <= 0) {
       // Not runnable now: try again next minute (never dropped).
       await deps.emailWait?.(row.campaign_id, "retry", new Date(deps.now() + 60_000).toISOString(), 0);
       continue;
@@ -409,13 +405,12 @@ export async function resumeWaitingUnfinishedMessages(
       event_id: row.event_id,
       client_request_id: row.group_id,
       unfinished_ids: row.unfinished_ids,
-      methods: texts ? { sms: { body: row.body } } : { email: { subject: row.subject ?? "", body: row.body } },
+      methods: { email: { subject: row.subject, body: row.body } },
     };
     try {
       const result = await runUnfinishedSend(row.account_id, body, deps, { budgetMs: left });
       resumed += 1;
-      // A waiting email recorded its own time. A text campaign did too, unless the run stopped early.
-      if (texts ? result.moreToSend === true : !result.done && result.emailWaiting === undefined) {
+      if (!result.done && result.emailWaiting === undefined) {
         await deps.emailWait?.(row.campaign_id, "retry", new Date(deps.now() + 60_000).toISOString(), 0);
       }
     } catch (error) {

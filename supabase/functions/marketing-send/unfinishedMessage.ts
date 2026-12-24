@@ -13,8 +13,7 @@
 //   3. each person is claimed under the brand's blast_cap lock and their record's lock just before
 //      the provider call (still waiting, unpaid, still this method, inside the allowance, one per
 //      person per group and per window), which writes the ledger row, a marketing_messages row
-//      with NO contact, and skips their next automatic reminder; a Nigerian text waits for
-//      8 AM while its networks drop texts, and the server then sends it (#4931);
+//      with NO contact, and skips their next automatic reminder; texts go at any hour (#4931);
 //   4. the provider answer is recorded (a failure puts the skipped reminder back), and a campaign
 //      with nobody left is closed: sent, failed (every try failed) or cancelled (nobody to try).
 // A run stops starting new people when its time budget is spent and answers done:false; the
@@ -28,8 +27,6 @@ import {
   formatReminderWhen,
   renderSolidButton,
 } from "../_shared/email/templates/unfinishedCheckoutReminder.ts";
-import { smsMarketingCountry } from "../_shared/e164Country.ts";
-import { ngTextHeldUntil } from "../_shared/ngSmsEmbargo.ts";
 
 export type UnfinishedMethod = "push" | "email" | "sms";
 export const UNFINISHED_METHOD_ORDER: readonly UnfinishedMethod[] = ["push", "email", "sms"];
@@ -381,11 +378,6 @@ export interface UnfinishedSendResult {
    */
   emailWaitingCount?: number;
   /**
-   * #4931 — Nigerian texts waiting for 8 AM, when their networks carry texts again. The server sends
-   * them, so `done` stays true and the client does not repeat the request for them.
-   */
-  textWaitingCount?: number;
-  /**
    * #4962 — this run stopped before every part was tried (time budget, or recipients unreadable).
    * The client keeps repeating the same request id while this is true, even when the email waits:
    * only the waiting email is the server's to resume; texts and pushes are not.
@@ -453,9 +445,6 @@ export async function runUnfinishedSend(
     // now as "not sent: the event had started", never reported as going out gradually.
     let startedCut = 0;
     let pacedNextAt: string | null = null;
-    // #4931 — Nigerian texts waiting for their networks, and when those carry texts again.
-    let textsWaiting = 0;
-    let textsGoAt: Date | null = null;
     const isoIn = (ms: number): string => new Date(deps.now() + ms).toISOString();
     for (;;) {
       if (outOfTime()) {
@@ -570,21 +559,6 @@ export async function runUnfinishedSend(
         }
         after = person.unfinishedId;
         if (person.channel !== campaign.channel) continue;
-        if (campaign.channel === "sms" && person.phone !== null) {
-          const until = ngTextHeldUntil(smsMarketingCountry(person.phone), new Date(deps.now()));
-          if (until !== null) {
-            const start = person.startsAt === null ? NaN : Date.parse(person.startsAt);
-            if (Number.isFinite(start) && start <= until.getTime()) {
-              // It would only arrive after the event has started: not sent, said now.
-              startedCut += 1;
-              drop("event_started");
-            } else {
-              textsWaiting += 1;
-              textsGoAt = until;
-            }
-            continue;
-          }
-        }
         if (gate !== null && person.channel === "email" && person.email !== null) {
           const blocked = gate.blocked.get(person.email.toLowerCase().trim());
           if (blocked !== undefined) {
@@ -700,11 +674,6 @@ export async function runUnfinishedSend(
       result.done = false;
       wait("paced", pacedCount);
       await deps.emailWait?.(campaign.id, "paced", pacedNextAt ?? isoIn(UNFINISHED_PACED_FALLBACK_MS), startedCut);
-      continue;
-    }
-    if (textsGoAt !== null) {
-      result.textWaitingCount = (result.textWaitingCount ?? 0) + textsWaiting;
-      await deps.emailWait?.(campaign.id, "retry", textsGoAt.toISOString(), startedCut);
       continue;
     }
     // #4972 — the ones the event start cut are recorded on the campaign (its report shows them).

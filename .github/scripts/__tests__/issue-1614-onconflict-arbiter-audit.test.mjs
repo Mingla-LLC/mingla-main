@@ -270,14 +270,15 @@ test("discovers the post-#1614 runtime bootstrap and excludes comments/tests", (
   //       — mingla-business/src/hooks/useNotificationTypePrefs.ts saves a whole
   //       group of switches in one write; arbiter: the table's primary key.
   //
-  // #4931 — no quiet hours: census -3 (110). Gone with the holds they wrote:
+  // #4931 — no quiet hours: census -4 (109). Gone with the holds they wrote:
   //   -1  `notification_outbox (idempotency_key)` — notify-dispatch
   //   -1  `marketing_messages (campaign_id,recipient_phone)` — marketing-send (the give-up row)
+  //   -1  the same target — marketing-send (the held Nigerian row)
   //   -1  `notification_preferences (user_id)` — AccountSettings.tsx (the quiet-hours switch)
   //
   // Every behavioural assertion below is untouched; only the census moves, and
   // the derivation comment above moves with it so the figure stays checkable.
-  assert.equal(sites.length, 110);
+  assert.equal(sites.length, 109);
   assert.equal(
     sites.some((site) =>
       site.table === "brand_follow_email_pending" &&

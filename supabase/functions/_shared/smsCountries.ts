@@ -1,5 +1,5 @@
 // #4273 — where Mingla may send a marketing text, per country. When is not a question here: a text
-// goes at any hour (#4931), except to Nigeria at night (ngSmsEmbargo.ts).
+// goes at any hour (#4931).
 //
 // One table for every country e164Country can map (the 35 payout countries:
 // 34 Stripe + NG). Each row says:

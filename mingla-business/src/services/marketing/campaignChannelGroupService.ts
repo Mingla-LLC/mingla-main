@@ -274,7 +274,7 @@ export interface SiblingSendResult {
   ok: boolean;
   delivered: number;
   failed: number;
-  /** #4656 — Nigerian texts waiting for 8 AM, when the networks there carry them (#4931). */
+  /** #4656 — people the server still has to send to. */
   deferred?: number;
   /** #4656 — the method was scheduled for later, not sent now. */
   scheduled?: boolean;

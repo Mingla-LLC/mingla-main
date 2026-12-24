@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4931-NOTHING-WAITS-FOR-MORNING | issue #4931 | Mingla never holds, drops or mutes a push, an email or a text because it is night; only a Nigerian text waits, from 8 PM to 8 AM when its networks drop texts, and is then sent.
+// MINGLA-INVARIANT: I-4931-NOTHING-WAITS-FOR-MORNING | issue #4931 | Mingla never holds, drops or mutes a push, an email or a text because it is night, in any country, Nigeria included.
 // Drives the real dispatcher and adapters at 3 in the morning, with fake providers. Campaigns are
 // checked the same way in marketing-send/issue_4892_sms_reach, the queue in issue_4255_team_push,
 // booking reminders in unfinished-checkout-remind, and the database in issue_4931_no_quiet_hours (pg17).
@@ -87,10 +87,9 @@ Deno.test("#4931 at 3 AM a push, an email and a US text all go at once", async (
   assertEquals(await sendAt(threeInNewYork, "sms", "+12125550123", "US"), { called: ["twilio"], status: "sent" });
 });
 
-Deno.test("#4931 a Nigerian text at 3 AM in Lagos waits, and goes at 8", async () => {
-  assertEquals(await sendAt("2026-12-24T02:00:00Z", "sms", "+2348030000001", "NG"), { called: [], status: "deferred" });
-  assertEquals(await sendAt("2026-12-24T07:00:00Z", "sms", "+2348030000001", "NG"), { called: ["termii"], status: "sent" });
-  // The same hour changes nothing for a push or an email to Nigeria.
-  assertEquals((await sendAt("2026-12-24T02:00:00Z", "push", null)).status, "sent");
-  assertEquals((await sendAt("2026-12-24T02:00:00Z", "email", "ada@example.test")).status, "sent");
+Deno.test("#4931 at 3 AM in Lagos a push, an email and a Nigerian text all go at once", async () => {
+  const threeInLagos = "2026-12-24T02:00:00Z";
+  assertEquals(await sendAt(threeInLagos, "push", null), { called: ["onesignal"], status: "sent" });
+  assertEquals(await sendAt(threeInLagos, "email", "ada@example.test"), { called: ["resend"], status: "sent" });
+  assertEquals(await sendAt(threeInLagos, "sms", "+2348030000001", "NG"), { called: ["termii"], status: "sent" });
 });

@@ -27,7 +27,7 @@ Deno.test("#4931 the dispatcher and the drain never read the hour to decide whet
   }
 });
 
-Deno.test("#4931 the Nigerian networks' hours live in one file, and nothing else keeps night hours", () => {
+Deno.test("#4931 no server code keeps night hours, Nigerian ones included", () => {
   const holds: string[] = [];
   const walk = (dir: URL) => {
     for (const entry of Deno.readDirSync(dir)) {
@@ -36,7 +36,7 @@ Deno.test("#4931 the Nigerian networks' hours live in one file, and nothing else
         if (entry.name !== "__tests__" && entry.name !== "node_modules") walk(url);
       } else if (entry.name.endsWith(".ts") && !entry.name.includes(".test.")) {
         const path = url.href.slice(FUNCTIONS.href.length);
-        if (/quietHoursUntil|isQuietHours|isWithinQuietHours|isWithinSmsWindow|smsWindowOpen|quiet_hours_unreachable/.test(code(path))) holds.push(path);
+        if (/quietHoursUntil|isQuietHours|isWithinQuietHours|isWithinSmsWindow|smsWindowOpen|quiet_hours_unreachable|NgGeneric|lagosWallClock/.test(code(path))) holds.push(path);
       }
     }
   };

@@ -2,12 +2,12 @@
 //
 // Run: deno test --allow-read --allow-net --allow-env --no-check supabase/functions/marketing-send/issue_4892_sms_reach.implementor.test.ts
 //
-// MINGLA-INVARIANT: I-4931-TEXTS-GO-AT-ANY-HOUR | issue #4931 | A text is sent at once at any hour in every country; only a Nigerian one waits, from 8 PM to 8 AM when its networks drop texts, and is then sent.
+// MINGLA-INVARIANT: I-4931-TEXTS-GO-AT-ANY-HOUR | issue #4931 | A text is sent at once at any hour in every country, Nigeria included.
 // MINGLA-INVARIANT: I-4892-INVALID-PHONE-IS-RECORDED | issue #4892 | A stored phone that is not E.164 is written as failed('invalid_recipient') and counted, never skipped without a row.
 //
 // Drives the real processClaimedCampaigns over a fake database at 3 in the morning:
 //   - every US number is texted now, one with an area code Mingla cannot place (500) included;
-//   - a Nigerian number is held at 3 AM in Lagos and sent at 8;
+//   - so is a Nigerian number at 3 AM in Lagos;
 //   - "(202) 555-0199" (not E.164) gets one failed row, invalid_recipient,
 //     and never reaches the provider — sealed Blast and legacy list alike.
 
@@ -161,7 +161,7 @@ async function runNightSend(sealed: boolean, at = NIGHT, phones = [UNPLACED, WAS
 
 const messageRows = (writes: Write[]) =>
   writes.filter((w) => w.table === "marketing_messages" && w.op === "upsert")
-    .map((w) => w.payload as { recipient_phone: string; status: string; failure_reason?: string; next_attempt_at?: string });
+    .map((w) => w.payload as { recipient_phone: string; status: string; failure_reason?: string });
 
 for (const sealed of [true, false]) {
   const kind = sealed ? "sealed Blast" : "legacy list";
@@ -177,12 +177,9 @@ for (const sealed of [true, false]) {
     assertEquals(SMS_INVALID_RECIPIENT, "invalid_recipient");
   });
 
-  t(`#4931 (${kind}) a Nigerian text at 3 AM in Lagos is held, then sent at 8`, async () => {
+  t(`#4931 (${kind}) a Nigerian text at 3 AM in Lagos is texted now`, async () => {
     const night = await runNightSend(sealed, new Date("2026-11-09T02:00:00Z"), [NIGERIAN, KNOWN]);
-    assertEquals(night.sentTo, [KNOWN]);
-    const held = messageRows(night.writes).filter((r) => r.recipient_phone === NIGERIAN).at(-1)!;
-    assertEquals([held.status, held.failure_reason, held.next_attempt_at], ["deferred", "ng_operator_embargo", "2026-11-09T07:00:00.000Z"]);
-    const morning = await runNightSend(sealed, new Date("2026-11-09T07:00:00Z"), [NIGERIAN]);
-    assertEquals(morning.sentTo, [NIGERIAN]);
+    assertEquals(night.sentTo, [NIGERIAN, KNOWN]);
+    assertEquals(messageRows(night.writes).filter((r) => r.status === "deferred"), []);
   });
 }

@@ -339,35 +339,16 @@ Deno.test("U-13 a recipients read that fails leaves the campaign sending (done:f
   assertEquals(calls.finalized, []);
 });
 
-Deno.test("U-14 at 3 AM everything goes at once, except a Nigerian text: the server sends that at 8 (#4931)", async () => {
-  const night = Date.parse("2026-12-18T02:00:00Z"); // 3 AM in Lagos
+Deno.test("U-14 at 3 AM everything goes at once, Nigerian texts included (#4931)", async () => {
   const recipients = {
     push: [person("pia", "push")],
     email: [person("sam", "email")],
     sms: [person("pat", "sms"), person("una", "sms", { phone: "+12125550123" })],
   };
-  const { deps, calls, ledger } = fakeDeps({ recipients, now: night });
+  const { deps, calls } = fakeDeps({ recipients, now: Date.parse("2026-12-18T02:00:00Z") }); // 3 AM in Lagos
   const result = await runUnfinishedSend("actor", BODY, deps);
-  assertEquals([calls.push.length, calls.email.length, calls.sms.map((c) => c.to)], [1, 1, ["+12125550123"]]);
-  assertEquals([result.dropped, result.textWaitingCount, result.done], [0, 1, true]);
-  assert(!calls.begin.some((b) => b.unfinishedId === "pat"), "a waiting text is not claimed");
-  assertEquals(calls.waits, [["c-sms", "retry", "2026-12-18T07:00:00.000Z", 0]]);
-  assert(!calls.finalized.includes("c-sms"), "its campaign stays open");
-  // At 8 the server runs the same Message again: only the waiting person is left.
-  const morning = fakeDeps({ recipients, now: Date.parse("2026-12-18T07:00:00Z"), ledger, replay: true });
-  const rest = await runUnfinishedSend("actor", BODY, morning.deps);
-  assertEquals(morning.calls.sms.map((c) => c.to), ["+2348030000000"]);
-  assertEquals([rest.textWaitingCount, morning.calls.waits, morning.calls.finalized.includes("c-sms")], [undefined, [], true]);
-});
-
-Deno.test("U-14b a Nigerian text that would land after the event starts is not sent, and is said now", async () => {
-  const { deps, calls } = fakeDeps({
-    recipients: { sms: [person("pat", "sms", { startsAt: "2026-12-18T07:00:00Z" })] },
-    now: Date.parse("2026-12-18T02:00:00Z"),
-  });
-  const result = await runUnfinishedSend("actor", BODY, deps);
-  assertEquals([calls.sms.length, result.droppedReasons.event_started, result.textWaitingCount], [0, 1, undefined]);
-  assertEquals(calls.finalized, ["c-sms"]);
+  assertEquals([calls.push.length, calls.email.length, calls.sms.map((c) => c.to)], [1, 1, ["+2348030000000", "+12125550123"]]);
+  assertEquals([result.dropped, result.done, calls.waits], [0, true, []]);
 });
 
 Deno.test("U-15 every refusal is counted by its reason, and nothing is sent for it", async () => {

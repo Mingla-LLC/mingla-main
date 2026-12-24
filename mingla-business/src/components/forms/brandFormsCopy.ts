@@ -293,7 +293,6 @@ export const FORM_REQUEST_COPY = {
   segmentsLine: (parts: number): string => `Each text is ${parts} parts (emoji and some letters make a text longer).`,
   unpricedConfirm: "Send these texts even though a price isn't available yet",
   capLine: (today: number, cap: number): string => `${today} of ${cap} form texts used in the last 24 hours.`,
-  waitLine: (time: string): string => `Texts to Nigerian numbers go out ${time}: networks there don't deliver them between 8pm and 8am.`,
   noCost: "No paid channel cost",
   askNow: "Ask them now",
   sendReminder: "Send reminder",
@@ -306,7 +305,6 @@ export const FORM_REQUEST_COPY = {
   sentToast: (n: number): string => `Sent to ${n} ${n === 1 ? "guest" : "guests"}.`,
   queuedToast: (queued: number, sent: number): string =>
     `Sending to ${queued} ${queued === 1 ? "guest" : "guests"}. ${sent} sent so far; the rest go out shortly.`,
-  waitingToast: (n: number): string => `${n} ${n === 1 ? "text goes" : "texts go"} out at 8am Nigerian time.`,
   unreachableToast: (n: number): string => `${n} can't be reached: no phone or email on file.`,
   partialToast: (sent: number, failed: number): string =>
     `Sent to ${sent}. ${failed} couldn't be reached; try them again later.`,

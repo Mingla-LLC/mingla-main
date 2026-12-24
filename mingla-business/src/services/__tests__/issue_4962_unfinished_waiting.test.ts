@@ -147,17 +147,3 @@ describe("#4972 Message all result headline", () => {
     expect(lines.join(" ")).not.toMatch(/gradually/);
   });
 });
-
-describe("#4931 Nigerian texts that wait for 8 AM", () => {
-  test("the host is told they go out on their own; nobody else's text is ever held", async () => {
-    invoke.mockResolvedValueOnce({ data: { ...base, byMethod: { push: 0, email: 40, sms: 0 }, textWaitingCount: 2, done: true }, error: null });
-    const result = await sendUnfinishedMessage(INPUT);
-    expect(result.textWaitingCount).toBe(2);
-    expect(sentHeadline(result)).toBe("Sent to 40 people");
-    expect(droppedLines(result)).toEqual([
-      "2 texts go out at 8 AM Nigerian time: networks there don't deliver our texts at night. Nothing more to do.",
-    ]);
-    expect(sentHeadline({ ...result, sent: 0 })).toBe("Texts queued for 2 people");
-    expect(parseUnfinishedMessageResult(base).textWaitingCount).toBeUndefined();
-  });
-});

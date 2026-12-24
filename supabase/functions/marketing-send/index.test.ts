@@ -39,7 +39,7 @@ Deno.test("marketing-send: dispatchByKind uses switch with default throw (I-PROP
 });
 
 // META-ORCH-1161 Sub-B — SMS dispatch structural invariants.
-Deno.test("marketing-send: SMS leg dispatches via smsAdapter with marketing SID + the Nigerian hold + branded links", () => {
+Deno.test("marketing-send: SMS leg dispatches via smsAdapter with marketing SID + branded links", () => {
   // Uses the Sub-A adapter (no new provider).
   assert(SOURCE.includes('from "../_shared/adapters/smsAdapter.ts"'));
   assert(/smsAdapter\.send\(/.test(SOURCE), "must call smsAdapter.send");
@@ -49,10 +49,6 @@ Deno.test("marketing-send: SMS leg dispatches via smsAdapter with marketing SID 
   assert(!SOURCE.includes("TWILIO_MARKETING_MESSAGING_SERVICE_SID"));
   assert(SOURCE.includes("switches?.marketingServiceSid"));
   assert(SOURCE.includes("marketingRoute,"));
-  // #4931: only a Nigerian text waits, and it is written deferred, never failed.
-  assert(/decideSmsDisposition\(countryCode, ngEmbargoNow\(\), existing\)/.test(SOURCE));
-  assert(SOURCE.includes("ng_operator_embargo"));
-  assert(SOURCE.includes('status: "deferred"'));
   // Branded short links via the Mingla /m redirect, never a public shortener.
   assert(SOURCE.includes("marketing-track-click"));
   assert(/rewriteSmsLinks\(/.test(SOURCE));

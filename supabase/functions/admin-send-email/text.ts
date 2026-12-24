@@ -5,7 +5,7 @@
 // (claim_due_admin_email_campaign filters channel = 'email', migration 20290307004959).
 //
 // Actions (all need an active teammate, checked in index.ts before dispatch):
-//   text_estimate          who can be texted, who is left out and why, who is held, segments, cost, senders.
+//   text_estimate          who can be texted, who is left out and why, segments, cost, senders.
 //   create_campaign        with channel 'text' or 'both' — full admins only (D3, I-ADMIN-TEXT-ADMIN-ONLY-SEND).
 //   list_messages          the Emails tab with the All · Email · Text filter (D16).
 //   text_campaign_detail   one text campaign: its words, its delivery summary and its pair.
@@ -15,8 +15,7 @@
 // Money rules: a text is only ever handed to the SMS adapter once per number per campaign (the unique constraint and
 // a batch claim that never re-sends a row whose send may already have reached the provider:
 // I-ADMIN-TEXT-ONCE-PER-CAMPAIGN), only to marketing 'yes' people (I-ADMIN-TEXT-CONSENT-YES), only on the route the
-// country switches give (I-ADMIN-TEXT-ROUTE-FROM-SWITCHES), at any hour. Only a Nigerian number waits, from 8 PM
-// to 8 AM when its networks drop texts: held, then sent at 8 AM (I-ADMIN-TEXT-HOLD-NOT-SKIP).
+// country switches give (I-ADMIN-TEXT-ROUTE-FROM-SWITCHES), at any hour (I-4931-TEXTS-GO-AT-ANY-HOUR).
 
 import {
   type SmsAdapterResult,
@@ -49,7 +48,6 @@ import {
   costConfirmationError,
   costTickNeeded,
   finalTextFor,
-  heldUntilFor,
   NATIONAL_LENGTHS,
   newOptOutCode,
   optOutLinkFor,
@@ -259,7 +257,6 @@ export async function buildTextPlan(ctx: TextActionContext, raw: Record<string, 
     body,
     switches,
     suppressions,
-    now,
     onlyWithoutEmail,
     hasEmail: (row) => normalizedValidEmail(row.email) !== null,
   });
@@ -278,11 +275,10 @@ export async function buildTextPlan(ctx: TextActionContext, raw: Record<string, 
       reach.countryOff[u.target.country] = (reach.countryOff[u.target.country] ?? 0) + 1;
     }
     reach.recipients = reach.recipients.filter((r) => !unpricedKeys.has(r.person_key));
-    reach.held = reach.recipients.filter((r) => r.held_until !== null).length;
     reach.byCountry = reach.byCountry
       .map((entry) => {
         const left = reach.recipients.filter((r) => r.country === entry.country);
-        return { ...entry, can_text: left.length, held: left.filter((r) => r.held_until !== null).length };
+        return { ...entry, can_text: left.length };
       })
       .filter((entry) => entry.can_text > 0);
     reach.maxSegments = reach.recipients.reduce((max, r) => Math.max(max, r.segments), 0);
@@ -323,7 +319,6 @@ export function estimateResponse(plan: TextPlan) {
     left_out: leftOut,
     reasons: plan.reach.reasons,
     country_off: plan.reach.countryOff,
-    held: plan.reach.held,
     by_country: plan.reach.byCountry,
     sends_as: sendsAsRows(plan.reach.byCountry),
     max_segments: plan.reach.maxSegments,
@@ -424,8 +419,6 @@ export async function createTextCampaign(ctx: TextActionContext, raw: Record<str
     route: r.route,
     personalization: r.personalization,
     segments: r.segments,
-    // A scheduled text is checked against the window when it starts; one sent now is held up front.
-    held_until: status === "queued" ? r.held_until : null,
     optout_code: routeTakesStop(r.route) ? null : newCode(),
   }));
   const { data: created, error } = await db.rpc("admin_text_campaign_create", { p_campaign: campaign, p_recipients: rows });
@@ -569,8 +562,8 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         return { campaign_id: campaign.id, ok: false, retry: true, error: "goal_check_failed" };
       }
     }
-    // Pass 1: opt-outs, goal, switch and network hours, with no read of People.
-    type Ready = { row: Record<string, unknown>; phone: string; country: string; route: NonNullable<ReturnType<typeof smsMarketingRouteFromSwitches>>; now: Date; personalization: { first_name?: string | null; email?: string | null } };
+    // Pass 1: opt-outs, goal and switch, with no read of People.
+    type Ready = { row: Record<string, unknown>; phone: string; country: string; route: NonNullable<ReturnType<typeof smsMarketingRouteFromSwitches>>; personalization: { first_name?: string | null; email?: string | null } };
     const ready: Ready[] = [];
     for (const row of claimed) {
       if (Date.now() >= deadline) break;
@@ -595,17 +588,10 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         await updateRow(db, row.id, { status: "skipped_switch_off", failed_reason: "country_switched_off" });
         continue;
       }
-      const now = nowOf(deps);
-      const heldUntil = heldUntilFor(country, now);
-      if (heldUntil !== null) {
-        settled.add(row.id);
-        await updateRow(db, row.id, { status: "held", held_until: heldUntil, next_attempt_at: heldUntil, failed_reason: null });
-        continue;
-      }
-      ready.push({ row, phone, country, route, now, personalization });
+      ready.push({ row, phone, country, route, personalization });
     }
-    // D6: consent is read again (a held or scheduled row can wait hours), once per drain run and only for the people
-    // about to be texted: a run that only holds or skips reads nothing. If it can't be read, nobody here is texted;
+    // D6: consent is read again (a scheduled row can wait hours), once per drain run and only for the people
+    // about to be texted: a run that only skips reads nothing. If it can't be read, nobody here is texted;
     // they go back to pending for the next run.
     let consentNow = new Map<string, string>();
     if (ready.length) {
@@ -617,7 +603,7 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
       }
     }
     // Pass 2: send.
-    for (const { row, phone, country, route, now, personalization } of ready) {
+    for (const { row, phone, country, route, personalization } of ready) {
       if (Date.now() >= deadline) break;
       settled.add(row.id);
       if (consentNow.get(String(row.person_key ?? "")) !== "yes") {
@@ -639,7 +625,6 @@ export async function processClaimedTextCampaign(db: Db, campaign: TextCampaignR
         messagingServiceSid: marketingServiceSidFor(country, switches),
         stopFooterOwnLine: true,
         ...(routeTakesStop(route) || code === null ? {} : { optOutLink: optOutLinkFor(code) }),
-        now,
         // Recorded before any provider call, so a run cut off mid-send never sends this number again.
         beforeProviderIo: async () => {
           await updateRow(db, row.id, { attempts: attemptsUsed, provider_attempted_at: new Date().toISOString() });
@@ -809,10 +794,8 @@ export async function sendTextTest(ctx: TextActionContext, raw: Record<string, u
     stopFooterOwnLine: true,
     // The test's opt-out line is labelled a sample: its code belongs to no delivery.
     ...(routeTakesStop(route) ? {} : { optOutLink: `${optOutLinkFor(TEST_OPTOUT_CODE)} (sample link in this test)` }),
-    now: nowOf(deps),
   });
   if (result.status === "sent") return { sent: true, to: maskPhone(number.phone) };
-  if (result.status === "deferred") return { sent: false, held_until: result.retryAfter ?? null, to: maskPhone(number.phone) };
   throw new TextError(`text_test_failed`, { reason: result.error ?? result.status });
 }
 

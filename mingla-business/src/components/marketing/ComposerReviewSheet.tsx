@@ -27,8 +27,13 @@ export interface ComposerReviewSheetProps {
   onBack: () => void;
   onClose: () => void;
   onConfirm: () => void;
-  /** ORCH-1270 F-1 — an SMS send-now says when texts go out (#4931: now; Nigerian ones by 8 AM). */
+  /**
+   * ORCH-1270 F-1 — an SMS send-now says when texts go out (#4931: at once, at
+   * any hour) and, when the caller can, offers to schedule them for the morning.
+   */
   smsInfoNote?: boolean;
+  morningLabel?: string;
+  onScheduleForMorning?: () => void;
   /**
    * ORCH-1281 — channel-aware review row (all additive + optional; email and
    * every existing caller are unaffected). When `channelKind === "sms"` the
@@ -108,6 +113,8 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
   onClose,
   onConfirm,
   smsInfoNote,
+  morningLabel,
+  onScheduleForMorning,
   channelKind,
   messagePreview,
   extraPushPreview,
@@ -138,6 +145,7 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
   // review. Informational (not a warning): it tells the operator that off-hours
   // recipients are held and auto-sent in their next window, nothing is lost.
   const showSmsInfoNote = isSendNow && smsInfoNote === true;
+  const scheduleForLabel = `Schedule for ${morningLabel ?? ""}`.trim();
   return (
     <Sheet
       visible={visible}
@@ -346,8 +354,25 @@ export const ComposerReviewSheet: React.FC<ComposerReviewSheetProps> = ({
           <View style={styles.infoSection}>
             <Text style={styles.infoTitle}>How SMS timing works</Text>
             <Text style={styles.infoBody}>
-              Texts go out right away, at any hour. Nigerian numbers are the one exception: networks there don’t deliver our texts between 8 PM and 8 AM, so those wait and go out at 8 AM.
+              Texts go out right away, day or night. Nigerian networks may not deliver some texts sent between 8 PM and 8 AM there.
+              {onScheduleForMorning !== undefined ? " You can send in the morning instead." : ""}
             </Text>
+            {onScheduleForMorning !== undefined ? (
+              <Pressable
+                onPress={onScheduleForMorning}
+                disabled={submitting}
+                accessibilityRole="button"
+                accessibilityLabel={scheduleForLabel}
+                style={({ pressed }) => [
+                  styles.scheduleForBtn,
+                  pressed && !submitting ? styles.ghostBtnPressed : null,
+                ]}
+              >
+                <Text style={styles.scheduleForBtnLabel}>
+                  {scheduleForLabel}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
         <View style={styles.actionsRow}>

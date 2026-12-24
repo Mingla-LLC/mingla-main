@@ -112,7 +112,6 @@ import {
 // #1529 — the single source of truth for E.164 → ISO-2. Replaces the
 // module-private copy that used to sit next to the SMS dispatch below.
 import { smsMarketingCountry } from "../_shared/e164Country.ts";
-import { ngEmbargoNow, ngTextHeldUntil } from "../_shared/ngSmsEmbargo.ts";
 import { smsCountryProfile } from "../_shared/smsCountries.ts";
 import {
   loadMmsRates,
@@ -384,7 +383,7 @@ export const SMS_INVALID_RECIPIENT = "invalid_recipient";
 // ORCH-1270 — a marketing_messages row in any of these statuses is TERMINAL:
 // the sendSms loop SKIPS it entirely (no write, no send) so a recipient is never
 // re-dispatched under cron re-invocation (idempotency guard, SPEC §5.1 rule 1).
-// The pure decideSmsDisposition helper is only called for fresh / 'deferred' rows.
+// Fresh and 'deferred' rows are sent.
 const SMS_TERMINAL_STATUSES = [
   "sent",
   "delivered",
@@ -431,29 +430,6 @@ export function isInterruptedSmsRow(
 ): boolean {
   return existing !== null && existing.status === "queued" &&
     (existing.provider_message_id ?? null) === null;
-}
-
-export type SmsDisposition =
-  | { action: "send" }
-  | { action: "defer"; next_attempt_at: string; attempt_count: number };
-
-/**
- * #4931 — a text goes at once, at any hour, in every country. Only a Nigerian one waits, and only
- * while its networks drop texts (20:00 to 08:00 WAT); the minute cron then sends it. The caller has
- * already skipped rows that are finished, so `existing` is null or a 'deferred' row.
- */
-export function decideSmsDisposition(
-  countryCode: string | null,
-  now: Date,
-  existing: { attempt_count?: number | null } | null,
-): SmsDisposition {
-  const until = ngTextHeldUntil(countryCode, now);
-  if (until === null) return { action: "send" };
-  return {
-    action: "defer",
-    next_attempt_at: until.toISOString(),
-    attempt_count: (existing?.attempt_count ?? 0) + 1,
-  };
 }
 
 interface CampaignRow {
@@ -893,20 +869,16 @@ export async function handleMarketingSendRequest(
     } catch (error) {
       logError("marketing-send deliverability alerts", error, { fn: "marketing-send" });
     }
-    // #4962 (D3) — host "Message all" email that waited for pacing or a hold, and Nigerian texts
-    // that waited for 8 AM (#4931), are resumed here, on the server (never left to the host's
-    // client). Best-effort and time-boxed: a failure is logged and retried next minute; Blasts
-    // below keep their own budget.
-    for (const channel of ["email", "sms"] as const) {
-      try {
-        await resumeWaitingUnfinishedMessages(
-          supabase,
-          unfinishedDeps(supabase, { live: LIVE, resendApiKey: RESEND_API_KEY }),
-          { channel },
-        );
-      } catch (error) {
-        logError(`marketing-send unfinished ${channel} resume`, error, { fn: "marketing-send" });
-      }
+    // #4962 (D3) — host "Message all" email that waited for pacing or a hold is resumed here, on
+    // the server (never left to the host's client). Best-effort and time-boxed: a failure is
+    // logged and retried next minute; Blasts below keep their own budget.
+    try {
+      await resumeWaitingUnfinishedMessages(
+        supabase,
+        unfinishedDeps(supabase, { live: LIVE, resendApiKey: RESEND_API_KEY }),
+      );
+    } catch (error) {
+      logError("marketing-send unfinished resume", error, { fn: "marketing-send" });
     }
   }
 
@@ -2821,7 +2793,7 @@ interface SmsContact {
   receive_reason?: string | null;
 }
 
-// Region derivation (for the Nigerian hold + kill-switch routing) comes from the
+// Region derivation (for kill-switch routing) comes from the
 // E.164 phone prefix, since orders carry no buyer country column.
 //
 // #1529 — the module-private copy that used to live HERE has been DELETED in
@@ -3208,9 +3180,8 @@ async function sendSms(
       // already TERMINAL *or* already DISPATCHED (non-null provider_message_id), SKIP
       // entirely: no write, no send, no clicks — so cron re-invocation can never
       // re-dispatch a recipient who already sent/failed OR whose message already
-      // reached Twilio (even if a lost terminal write left the row at 'queued'). The
-      // decideSmsDisposition helper is only consulted for a fresh (null) or retryable
-      // 'deferred' row.
+      // reached Twilio (even if a lost terminal write left the row at 'queued'). Only a
+      // fresh (null) or 'deferred' row goes on.
       const { data: existing, error: selErr } = await supabase
         .from("marketing_messages")
         .select("id, status, attempt_count, created_at, provider_message_id")
@@ -3250,8 +3221,8 @@ async function sendSms(
         : null;
       if (unpricedReason !== null) {
         unpricedSkipped += 1;
-        // #4273 tester: a sealed recipient who already has a row (deferred by
-        // the Nigerian hold on an earlier pass) must be closed out, or the deferred
+        // #4273 tester: a sealed recipient who already has a row (deferred
+        // on an earlier pass) must be closed out, or the deferred
         // row keeps the campaign re-scheduled forever once their country can
         // no longer be texted. A fresh sealed recipient still writes nothing.
         // An unreadable price table is transient: leave the row for a retry.
@@ -3296,30 +3267,7 @@ async function sendSms(
         continue;
       }
 
-      const disposition = decideSmsDisposition(countryCode, ngEmbargoNow(), existing);
-
-      if (disposition.action === "defer") {
-        // Held until the Nigerian networks carry texts again. failure_reason is a
-        // label; status='deferred' carries the meaning.
-        const { error: upDeferErr } = await supabase
-          .from("marketing_messages")
-          .upsert(
-            {
-              campaign_id: campaign.id,
-              recipient_phone: phone,
-              channel: "sms",
-              status: "deferred",
-              next_attempt_at: disposition.next_attempt_at,
-              attempt_count: disposition.attempt_count,
-              failure_reason: "ng_operator_embargo",
-            },
-            { onConflict: "campaign_id,recipient_phone" },
-          );
-        if (upDeferErr) throw new Error(`message_upsert:${upDeferErr.message}`);
-        deferred += 1;
-        continue;
-      }
-
+      // #4931 — a text goes at once, at any hour, in every country; so does a row held before that.
       // Branded links + per-link click rows.
       // #4656 — photo inside (MMS) or photo as a link (same words + one
       // "See the photo" line, built exactly as the quote measured it).
@@ -3550,8 +3498,8 @@ async function sendSms(
         }).eq("id", inviteContext.attempt_id);
         failed += 1;
       } else if (result.status === "deferred") {
-        // The adapter's own Nigerian check, one step later than decideSmsDisposition's. Nothing was
-        // sent: the text waits with the rest and keeps its invite link.
+        // The provider named a time to try again. Nothing was sent: the text waits and keeps its
+        // invite link.
         await supabase
           .from("marketing_messages")
           .update({

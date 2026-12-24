@@ -2,8 +2,8 @@
 // tested on its own (issue_4959_admin_texts.implementor.test.ts) and the estimate and the send can never disagree.
 //
 //   validTextNumber   E.164 AND the country's length (R3: a +234 number must be +234 and 10 digits).
-//   textReachFor      who can be texted, who is left out and why (one reason each, in the order Admin shows), who is
-//                     held for the Nigerian networks, and each person's route, footer and segments.
+//   textReachFor      who can be texted, who is left out and why (one reason each, in the order Admin shows), and
+//                     each person's route, footer and segments. A text goes at any hour (#4931).
 //   validateTextBody  "Mingla:" first, only {first_name}, at most 1,000 characters.
 //   personalizeTextBody / textFooterFor / optOutLinkFor / newOptOutCode.
 //
@@ -16,7 +16,6 @@ import {
   sanitizeGsm7,
 } from "../_shared/adapters/smsAdapter.ts";
 import { normalizeE164, smsMarketingCountry } from "../_shared/e164Country.ts";
-import { ngTextHeldUntil } from "../_shared/ngSmsEmbargo.ts";
 import {
   type SmsCountrySwitchesSnapshot,
   type SmsMarketingRoute,
@@ -206,7 +205,6 @@ export interface TextRecipient {
   recipient_phone: string;
   country: string;
   route: SmsMarketingRoute;
-  held_until: string | null;
   segments: number;
   personalization: { first_name: string | null; email: string | null };
 }
@@ -217,15 +215,9 @@ export interface TextReach {
   /** People per country that cannot be texted because the country is not switched on (§5.3.4 sub-line). */
   countryOff: Record<string, number>;
   recipients: TextRecipient[];
-  held: number;
-  byCountry: Array<{ country: string; route: SmsMarketingRoute; can_text: number; held: number; held_until: string | null }>;
+  byCountry: Array<{ country: string; route: SmsMarketingRoute; can_text: number }>;
   maxSegments: number;
   encoding: "gsm7" | "ucs2";
-}
-
-/** When a text has to wait for its network (Nigeria, 8 PM to 8 AM), the ISO time it goes; null is now (#4931). */
-export function heldUntilFor(country: string, now: Date): string | null {
-  return ngTextHeldUntil(country, now)?.toISOString() ?? null;
 }
 
 function emptyReasons(): Record<TextReason, number> {
@@ -242,7 +234,6 @@ export function textReachFor(
     body: string;
     switches: SmsCountrySwitchesSnapshot | null;
     suppressions: TextSuppressions;
-    now: Date;
     /** D11: "Text only people without email". */
     onlyWithoutEmail?: boolean;
     hasEmail?: (row: TextPersonRow) => boolean;
@@ -252,7 +243,7 @@ export function textReachFor(
   const countryOff: Record<string, number> = {};
   const seen = new Set<string>();
   const recipients: TextRecipient[] = [];
-  const countries = new Map<string, { route: SmsMarketingRoute; can_text: number; held: number; held_until: string | null }>();
+  const countries = new Map<string, { route: SmsMarketingRoute; can_text: number }>();
   let maxSegments = 0;
   let encoding: "gsm7" | "ucs2" = "gsm7";
   for (const row of rows) {
@@ -299,7 +290,6 @@ export function textReachFor(
     const segments = computeSegments(text);
     if (textEncoding(text) === "ucs2") encoding = "ucs2";
     maxSegments = Math.max(maxSegments, segments);
-    const heldUntil = heldUntilFor(number.country, options.now);
     const personKey = typeof row.person_key === "string" && row.person_key ? row.person_key : `p:${phone}`;
     recipients.push({
       person_key: personKey,
@@ -307,19 +297,14 @@ export function textReachFor(
       recipient_phone: phone,
       country: number.country,
       route,
-      held_until: heldUntil,
       segments,
       personalization: {
         first_name: typeof row.first_name === "string" && row.first_name.trim() ? row.first_name.trim() : null,
         email: typeof row.email === "string" ? row.email.toLowerCase().trim() || null : null,
       },
     });
-    const entry = countries.get(number.country) ?? { route, can_text: 0, held: 0, held_until: null };
+    const entry = countries.get(number.country) ?? { route, can_text: 0 };
     entry.can_text += 1;
-    if (heldUntil !== null) {
-      entry.held += 1;
-      if (entry.held_until === null || heldUntil < entry.held_until) entry.held_until = heldUntil;
-    }
     countries.set(number.country, entry);
   }
   const byCountry = [...countries.entries()]
@@ -330,7 +315,6 @@ export function textReachFor(
     reasons,
     countryOff,
     recipients,
-    held: recipients.filter((r) => r.held_until !== null).length,
     byCountry,
     maxSegments,
     encoding,

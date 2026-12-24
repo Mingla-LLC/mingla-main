@@ -17,7 +17,7 @@ import {
   parseClaimed,
   sendClaimed,
 } from "../brandFormRequests.ts";
-import { __setNgEmbargoClock } from "../ngSmsEmbargo.ts";
+import { FakeTime } from "https://deno.land/std@0.224.0/testing/time.ts";
 import {
   brandFormDeepLinkValid,
   brandFormRequestPushDeepLink,
@@ -103,7 +103,7 @@ Deno.test("T-OFF SC-26 with BRAND_FORMS_PUSH off no form push is sent, even if t
 
 Deno.test("T-ALONGSIDE SC-28 a delivered push is followed by the email, never a text", async () => {
   const h = deps();
-  assertEquals(await sendClaimed(h.d, claim(), { push: true, emailAlongside: true }), "sent");
+  assert(await sendClaimed(h.d, claim(), { push: true, emailAlongside: true }));
   assertEquals(h.sent.map((s) => s.requested_channel ?? (s.contact?.startsWith("+") ? "sms" : "email")), [
     "push",
     "email",
@@ -134,30 +134,16 @@ Deno.test("T-FALLBACK a push that does not deliver continues as today: text, the
   assertEquals(h.settles[0].p_channel, "sms");
 });
 
-Deno.test("T-NIGHT (#4931) at 3 AM a US text goes at once; a Nigerian one goes back in the queue for 8", async () => {
-  const at3InNewYork = new Date("2028-07-01T07:00:00Z");
-  const at3InLagos = new Date("2028-07-01T02:00:00Z");
-  try {
-    __setNgEmbargoClock(() => at3InNewYork);
-    const us = deps();
-    assertEquals(await sendClaimed(us.d, claim({ route: ["sms", "email"] })), "sent");
-    assertEquals(us.sent.map((s) => s.contact), ["+12025550188"]);
-    __setNgEmbargoClock(() => at3InLagos);
-    const waits: Record<string, unknown>[] = [];
-    const ng = deps();
-    const rpc = ng.d.rpc;
-    ng.d.rpc = (fn, args) => {
-      if (fn === "brand_form_request_wait") waits.push(args);
-      return rpc(fn, args);
-    };
-    const nigerian = claim({ route: ["sms", "email"], phone: "+2348030000001" });
-    assertEquals(await sendClaimed(ng.d, nigerian), "waiting");
-    assertEquals([ng.sent.length, ng.settles.length], [0, 0], "nothing sent, nothing closed");
-    assertEquals(waits, [{ p_send_id: SEND, p_until: "2028-07-01T07:00:00.000Z" }]);
-    __setNgEmbargoClock(() => new Date("2028-07-01T07:00:00Z"));
-    assertEquals(await sendClaimed(ng.d, nigerian), "sent");
-  } finally {
-    __setNgEmbargoClock(null);
+Deno.test("T-NIGHT (#4931) at 3 AM a US text and a Nigerian one go at once", async () => {
+  for (const [at, phone] of [["2028-07-01T07:00:00Z", "+12025550188"], ["2028-07-01T02:00:00Z", "+2348030000001"]]) {
+    const time = new FakeTime(at);
+    try {
+      const h = deps();
+      assertEquals(await sendClaimed(h.d, claim({ route: ["sms", "email"], phone })), true);
+      assertEquals(h.sent.map((s) => s.contact), [phone]);
+    } finally {
+      time.restore();
+    }
   }
 });
 

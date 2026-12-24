@@ -54,8 +54,6 @@ export interface FormRequestPreview {
   textsToday: number;
   textCap: number;
   overTextCap: boolean;
-  /** When texts to Nigerian numbers go out (8am in Lagos), or null (#4931). */
-  textsWaitUntil: string | null;
   /** #4541 R3.1: the server's push switch is on (else "Push: not available yet"). */
   pushAvailable: boolean;
   /** #4541 R5.5: the monthly text allowance shared with Blast (null: no limit). */
@@ -73,9 +71,8 @@ export interface FormRequestResult {
   queued: number;
   sent: number;
   failed: number;
-  /** Queued and still going out (the rest of a big send, or Nigerian texts waiting for 8am). */
+  /** Queued and still going out (the rest of a big send). */
   pending: number;
-  waitingForMorning: number;
   throttled: number;
   answered: number;
   unreachable: number;
@@ -299,7 +296,6 @@ export function parseFormRequestPreview(data: Record<string, unknown>): FormRequ
     textsToday: num(data.textsToday),
     textCap: num(data.textCap),
     overTextCap: data.overTextCap === true,
-    textsWaitUntil: typeof data.textsWaitUntil === "string" ? data.textsWaitUntil : null,
     pushAvailable: data.pushAvailable === true,
     monthlyTextCap: numOrNull(data.monthlyTextCap),
     textsLeftThisMonth: numOrNull(data.textsLeftThisMonth),
@@ -346,7 +342,6 @@ export async function sendFormRequest(input: FormRequestSendInput): Promise<Form
     sent: num(data.sent),
     failed: num(data.failed),
     pending: num(data.pending),
-    waitingForMorning: num(data.waitingForMorning),
     throttled: num(skipped.throttled),
     answered: num(skipped.answered),
     unreachable: num(skipped.unreachable),
