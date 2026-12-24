@@ -292,3 +292,23 @@ describe("#4522 G-7 the Host order screen for a plan order", () => {
     await act(async () => tree.unmount());
   });
 });
+
+// #5022 — with large text the buyer's name takes the full width under the
+// avatar, so a word is never split. FAILS ON REVERT: drop the wrap or the basis.
+describe("#5022 the buyer's name at large text sizes", () => {
+  const styleWith = (tree: Renderer, key: string, value: unknown): Record<string, unknown>[] =>
+    tree.root.findAll(() => true)
+      .map((node) => Object.assign({}, ...[node.props.style].flat(5).filter((x) => typeof x === "object" && x !== null)) as Record<string, unknown>)
+      .filter((style) => style[key] === value);
+  test.each([1, 1.6, 3])("text at %s× asks for room in step with its size", async (fontScale) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const spy = jest.spyOn(require("react-native"), "useWindowDimensions").mockReturnValue({ width: 390, height: 844, scale: 2, fontScale });
+    mockOrder = planOrder();
+    const tree = await mount();
+    const [column] = styleWith(tree, "flexBasis", 160 * fontScale);
+    expect(column).toMatchObject({ flexGrow: 1, flexShrink: 1 });
+    expect(styleWith(tree, "flexWrap", "wrap").length).toBeGreaterThan(0);
+    await act(async () => tree.unmount());
+    spy.mockRestore();
+  });
+});

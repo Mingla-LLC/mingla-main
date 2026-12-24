@@ -8,7 +8,7 @@ import { useBrandPayoutScreen } from "../../hooks/useBrandPayoutScreen";
 import type { Brand } from "../../store/currentBrandStore";
 import { formatCurrency } from "../../utils/currency";
 import { exportCsvText } from "../../utils/guestCsvExport";
-import type { PayoutScreenReleaseDTO } from "../../utils/payoutScreen";
+import { payoutSalesLabel, type PayoutScreenReleaseDTO } from "../../utils/payoutScreen";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { IconChrome } from "../ui/IconChrome";
@@ -134,7 +134,7 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
     <>
       <Text style={styles.eyebrow}>PAYOUTS</Text>
       <GlassCard variant="base" padding={0}>
-        {releases.map((row, index) => <View key={row.id} style={[styles.reportRow, index > 0 ? styles.rowDivider : null]}><View style={styles.reportText}><Text style={styles.reportTitle}>{row.offeringName}</Text><Text style={styles.body}>{row.salesCount} {row.salesCount === 1 ? "sale" : "sales"} · {row.hostState.replaceAll("_", " ")}</Text></View><Text style={styles.reportAmount}>{formatCurrency(row.netReleaseCents, row.currency, true)}</Text></View>)}
+        {releases.map((row, index) => <View key={row.id} style={[styles.reportRow, index > 0 ? styles.rowDivider : null]}><View style={styles.reportText}><Text style={styles.reportTitle}>{row.offeringName}</Text><Text style={styles.body}>{[payoutSalesLabel(row.salesCount), row.hostState.replaceAll("_", " ")].filter(Boolean).join(" · ")}</Text></View><Text style={styles.reportAmount}>{formatCurrency(row.netReleaseCents, row.currency, true)}</Text></View>)}
       </GlassCard>
     </>
   );

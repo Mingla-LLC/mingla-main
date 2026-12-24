@@ -16,7 +16,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
@@ -186,6 +186,7 @@ const newResendRequestId = (): string => newUuid();
 
 export default function OrderDetailRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id: string | string[];
@@ -627,7 +628,8 @@ export default function OrderDetailRoute(): React.ReactElement {
             >
               <Text style={styles.avatarText}>{initials}</Text>
             </View>
-            <View style={styles.heroCol}>
+            {/* #5022 — with large text the name drops under the picture and gets the full width. */}
+            <View style={[styles.heroCol, { flexBasis: 160 * fontScale }]}>
               <Text style={styles.heroName}>
                 {order.buyer.name.trim().length > 0
                   ? order.buyer.name
@@ -1190,6 +1192,7 @@ const styles = StyleSheet.create({
   },
   heroRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: space[2] + 4,
     marginBottom: space[4],
@@ -1208,8 +1211,8 @@ const styles = StyleSheet.create({
     color: color.text1,
   },
   heroCol: {
-    flex: 1,
-    minWidth: 0,
+    flexGrow: 1,
+    flexShrink: 1,
   },
   heroName: {
     fontSize: 18,

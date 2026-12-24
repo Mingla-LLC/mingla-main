@@ -44,7 +44,7 @@ const payoutTiming = (release: PayoutScreenReleaseDTO): string => {
     case "paid":
       return release.releasedAt === null
         ? PAYOUT_STATE_COPY.paid.detail
-        : `Paid ${dateTime(release.releasedAt)}${release.bankMask === null ? "" : ` to ${release.bankMask}`}`;
+        : `Paid ${dateTime(release.releasedAt)}${release.bankMask ? ` to ${release.bankMask}` : ""}`;
     case "late_on_us":
       return `Was due ${dateTime(release.dueAt)}. The hold-up is on Mingla’s side, not yours. Your money is safe, and we’ll tell you the moment it leaves.`;
     case "scheduled":
@@ -58,7 +58,7 @@ const payoutTiming = (release: PayoutScreenReleaseDTO): string => {
           ? "A new account’s first payout takes a few extra days to clear. It goes out by itself once it clears, then reaches your bank in 1–2 business days. Nothing for you to do."
           : `A new account’s first payout takes a few extra days to clear. This one clears ${formatClearDate(release.clearsAt, "row")} and goes out by itself, then reaches your bank in 1–2 business days. Nothing for you to do.`;
       }
-      return `Sent${release.bankMask === null ? "" : ` to ${release.bankMask}`}. Usually arrives in minutes, sometimes up to 1 business day.`;
+      return `Sent${release.bankMask ? ` to ${release.bankMask}` : ""}. Usually arrives in minutes, sometimes up to 1 business day.`;
     default:
       return PAYOUT_STATE_COPY[release.hostState].detail;
   }
@@ -242,7 +242,7 @@ export const BrandPayoutDetailView: React.FC<BrandPayoutDetailViewProps> = ({
 
             <GlassCard variant="base" padding={space[6]}>
               <Text style={styles.sectionTitle}>Bank & timing</Text>
-              <Text style={styles.body}>{release.bankMask === null ? "No bank is shown for this payout." : `Destination ${release.bankMask}`}</Text>
+              <Text style={styles.body}>{release.bankMask ? `Destination ${release.bankMask}` : "No bank is shown for this payout."}</Text>
               <Text style={styles.body}>{release.provider === "paystack" ? "Transferred to your verified bank." : "Paid from your connected balance."}</Text>
             </GlassCard>
           </>

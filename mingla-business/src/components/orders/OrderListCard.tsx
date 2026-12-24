@@ -16,7 +16,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { radius as radiusTokens, color, space } from "../../constants/designSystem";
 import type { OrderRecord } from "../../store/orderStore";
 import { buyerOrderReference } from "../../constants/buyerClaimCopy";
-import { formatCurrency, formatPrice } from "../../utils/currency";
+import { formatCurrency } from "../../utils/currency";
 
 import { Pill } from "../ui/Pill";
 
@@ -129,7 +129,7 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
   meetingPoint = null,
   money = null,
 }) => {
-  const { spec, hue, initials, amountLabel, subline, offLabel } = useMemo(() => {
+  const { spec, hue, initials, amountLabel, ofTotalLabel, subline, offLabel } = useMemo(() => {
     const offMinor = money?.reductionMinor ?? order.discountCents ?? 0;
     const offCurrency = money?.currency ?? order.currency;
     return {
@@ -140,12 +140,16 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
         ? `−${formatCurrency(offMinor, offCurrency, true)} off`
         : null,
       amountLabel: money !== null
-        ? money.totalMinor === 0 ? "Free" : formatPrice(money.paidMinor / 100, money.currency)
+        ? money.totalMinor === 0 ? "Free" : formatCurrency(money.paidMinor, money.currency, true)
         : order.totalGbpAtPurchase === 0
         ? "Free"
         : order.currency === null
           ? "—"
-          : formatPrice(order.totalGbpAtPurchase, order.currency),
+          : formatCurrency(order.totalGbpAtPurchase, order.currency),
+      // A plan or a part-paid order: paid so far, out of the whole price.
+      ofTotalLabel: money !== null && money.dueMinor > 0
+        ? `of ${formatCurrency(money.totalMinor, money.currency, true)}`
+        : null,
       // #4420 — the short reference the guest's receipt shows ("Order
       // 531147C7"), so host and guest read the same thing; never the raw id.
       subline: `${buyerOrderReference(order.id) ?? order.id} · ${summarizeLines(order.lines)} · ${formatRelativeTime(order.paidAt)}`,
@@ -156,7 +160,7 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}, ${spec.label}${offLabel === null ? "" : `, discount ${offLabel}`}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
+      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}${ofTotalLabel === null ? "" : ` ${ofTotalLabel}`}, ${spec.label}${offLabel === null ? "" : `, discount ${offLabel}`}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
       style={({ pressed }) => [styles.host, pressed && styles.hostPressed]}
     >
       <View
@@ -200,6 +204,7 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
         >
           {amountLabel}
         </Text>
+        {ofTotalLabel !== null ? <Text style={styles.ofTotal}>{ofTotalLabel}</Text> : null}
         <View style={styles.pillSlot}>
           <Pill variant={spec.variant}>{spec.label}</Pill>
         </View>
@@ -264,6 +269,11 @@ const styles = StyleSheet.create({
   amount: {
     fontSize: 14,
     fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  ofTotal: {
+    fontSize: 12,
+    color: color.text2,
     fontVariant: ["tabular-nums"],
   },
   amountStrike: {

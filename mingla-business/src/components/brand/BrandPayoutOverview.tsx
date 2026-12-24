@@ -13,6 +13,7 @@ import {
   formatClearDate,
   isProviderHold,
   PAYOUT_STATE_COPY,
+  payoutSalesLabel,
   waitingForBankCents,
   type HostPayoutState,
   type PayoutMoneyMapDTO,
@@ -78,7 +79,7 @@ const rowTiming = (release: PayoutScreenReleaseDTO): string => {
     case "paid":
       return release.releasedAt === null
         ? PAYOUT_STATE_COPY.paid.detail
-        : `Paid ${formatDate(release.releasedAt)}${release.bankMask === null ? "" : ` to ${release.bankMask}`}`;
+        : `Paid ${formatDate(release.releasedAt)}${release.bankMask ? ` to ${release.bankMask}` : ""}`;
     case "late_on_us":
       return `Was due ${formatDate(release.dueAt)}. Running late on our side`;
     case "scheduled":
@@ -92,7 +93,7 @@ const rowTiming = (release: PayoutScreenReleaseDTO): string => {
           ? "Your first payout takes a few extra days to clear"
           : `Clears ${formatClearDate(release.clearsAt, "row")}, then heads to your bank`;
       }
-      return `Sent${release.bankMask === null ? "" : ` to ${release.bankMask}`}. Usually arrives in minutes, sometimes up to 1 business day`;
+      return `Sent${release.bankMask ? ` to ${release.bankMask}` : ""}. Usually arrives in minutes, sometimes up to 1 business day`;
     default:
       return PAYOUT_STATE_COPY[release.hostState].detail;
   }
@@ -161,9 +162,9 @@ const WaitingRow: React.FC<{ group: WaitingSaleGroupDTO; noBank: boolean }> = ({
         <Icon name="clock" size={16} color={tone.fg} />
       </View>
       <View style={styles.payoutText}>
-        <Text style={styles.payoutTitle} numberOfLines={1}>{group.offeringName}</Text>
+        <Text style={styles.payoutTitle}>{group.offeringName}</Text>
         <Text style={styles.payoutMeta} numberOfLines={2}>
-          {group.salesCount} {group.salesCount === 1 ? "sale" : "sales"} · sold {formatDate(group.lastSoldAt)}
+          {[payoutSalesLabel(group.salesCount), `sold ${formatDate(group.lastSoldAt)}`].filter(Boolean).join(" · ")}
         </Text>
         <Text style={styles.payoutTiming} numberOfLines={2}>{waitingRowTiming(group, noBank)}</Text>
       </View>
@@ -293,10 +294,12 @@ const PayoutRow: React.FC<{
         />
       </View>
       <View style={styles.payoutText}>
-        <Text style={styles.payoutTitle} numberOfLines={1}>{release.offeringName}</Text>
+        <Text style={styles.payoutTitle}>{release.offeringName}</Text>
         <Text style={styles.payoutMeta} numberOfLines={2}>
-          {release.salesCount} {release.salesCount === 1 ? "sale" : "sales"}
-          {release.lastSaleAt === null ? "" : ` · sold ${formatDate(release.lastSaleAt)}`}
+          {[
+            payoutSalesLabel(release.salesCount),
+            release.lastSaleAt ? `sold ${formatDate(release.lastSaleAt)}` : null,
+          ].filter(Boolean).join(" · ")}
         </Text>
         <Text style={styles.payoutTiming} numberOfLines={2}>{timing}</Text>
         {release.olderPricing ? (
@@ -421,7 +424,7 @@ export const BrandPayoutOverview: React.FC<BrandPayoutOverviewProps> = ({
   const otherLine = otherCurrencyLine(data?.lifetimeSalesCents ?? {}, currency);
   const showMap = map !== null && map.lifetimeCents + map.refundedCents > 0;
   const latestBank = bankAccountLabel ??
-    data?.releases.find((release) => release.bankMask !== null)?.bankMask ?? null;
+    data?.releases.find((release) => Boolean(release.bankMask))?.bankMask ?? null;
   const hasSuccessfulPayout = data?.releases.some((release) => release.hostState === "paid") ?? false;
   const renderMoney = (cents: number): string => currency === null
     ? "—"
@@ -631,7 +634,7 @@ const styles = StyleSheet.create({
   headingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: space[1] },
   // #4420 — the fee line is a quiet pane (the mockup), not a dashed box.
   rateLine: { minHeight: 44, paddingVertical: space[3], paddingHorizontal: space[4], borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: color.line, backgroundColor: color.card, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: space[2] },
-  rateText: { flex: 1, minWidth: 220, fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, color: color.text2 },
+  rateText: { flexGrow: 1, flexShrink: 1, flexBasis: 220, fontSize: type.small.fontSize, lineHeight: type.small.lineHeight, color: color.text2 },
   learnText: { fontSize: type.btnSm.fontSize, lineHeight: type.btnSm.lineHeight, fontWeight: type.btnSm.fontWeight, color: color.text1 },
   payoutRow: { minHeight: 88, padding: space[4], flexDirection: "row", alignItems: "center", gap: space[2] },
   pressed: { backgroundColor: color.fill.tile },
