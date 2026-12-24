@@ -429,7 +429,16 @@ export default function NotificationsSheet({
 
   const header = (
     <View style={styles.header}>
-      <Text style={styles.headerTitle} accessibilityRole="header">{t('notifications:header.title')}</Text>
+      {/* One long word in some languages: it gets smaller rather than break in the middle. */}
+      <Text
+        style={[styles.headerTitle, large && styles.headerTitleAlone]}
+        accessibilityRole="header"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.3}
+      >
+        {t('notifications:header.title')}
+      </Text>
       <View style={styles.headerButtons}>
         {unreadCount > 0 && !isOffline ? (
           <HeaderButton
@@ -577,6 +586,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
     color: '#FFFFFF',
   },
+  headerTitleAlone: { width: '100%', lineHeight: undefined, paddingEnd: 8 },
   headerButtons: { flexDirection: 'row', marginStart: 'auto' },
   headerButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   sectionHeader: {

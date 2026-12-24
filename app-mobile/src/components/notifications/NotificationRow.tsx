@@ -86,7 +86,8 @@ export function useRowTitle(): (item: BellItem) => string {
   const { t } = useTranslation(['notifications']);
   return useCallback(({ row, news }: BellItem): string => {
     if (news) {
-      return `${t('notifications:news.title')} · ${t('notifications:news.updates', { count: news.length })}`;
+      // The count is kept apart, or Arabic and Hebrew would draw it before the word Mingla.
+      return `${t('notifications:news.title')} · \u2068${t('notifications:news.updates', { count: news.length })}\u2069`;
     }
     const settled = settledAnswer(row);
     if (settled && !settled.accepted) return t('notifications:settled.declined');
@@ -254,8 +255,10 @@ function NotificationRowView({
 
   // ── the words a screen reader says, and what it can do ──
   const label = [title, line, open ? text.reason : null, spokenTime, row.is_read ? null : t('notifications:actions.unread')]
-    .filter(Boolean)
-    .join('. ');
+    .filter((part): part is string => !!part)
+    // A message that ends its own sentence needs no second full stop.
+    .map((part) => (/[.!?。！？؟।]$/u.test(part) ? part : `${part}.`))
+    .join(' ');
   const actions = [
     { name: 'activate' },
     ...(request && !offline && !answering

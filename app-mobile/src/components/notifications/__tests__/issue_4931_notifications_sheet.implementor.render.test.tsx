@@ -351,7 +351,7 @@ describe('#4931 what is on screen', () => {
     }));
     // The same kind without a stack is an ordinary row.
     await open([...news, fakeRow({ id: 'imp', type: 'mingla_updates', title: 'Important', created_at: iso(2) })]);
-    expect(texts()).toEqual(expect.arrayContaining(['From Mingla · 3 updates', 'Tips and news to read later', 'Important']));
+    expect(texts()).toEqual(expect.arrayContaining(['From Mingla · \u20683 updates\u2069', 'Tips and news to read later', 'Important']));
     expect(texts()).not.toContain('News 1');
     await press('notification-main-from-mingla');
     expect(texts()).toEqual(expect.arrayContaining(['News 0', 'All about 2']));
@@ -392,8 +392,8 @@ describe('#4931 what is on screen', () => {
   });
 
   it('a screen reader hears the title, line, date, unread and open state, and every action', async () => {
-    await open([fakeRow({ id: 'a', type: 'ticket_confirmed', title: 'Your ticket', short_line: 'Friday', data: { order_id: 'o' }, created_at: '2026-12-20T18:30:00.000Z' })]);
-    expect(label('a')).toMatch(/^Your ticket\. Friday\. .*December 20, 2026.*\. Unread$/);
+    await open([fakeRow({ id: 'a', type: 'ticket_confirmed', title: 'Your ticket', short_line: 'Friday!', data: { order_id: 'o' }, created_at: '2026-12-20T18:30:00.000Z' })]);
+    expect(label('a')).toMatch(/^Your ticket\. Friday! .*December 20, 2026.*\. Unread\.$/);
     const main = byId('notification-main-a')!;
     expect(main.props.accessibilityState.expanded).toBe(false);
     expect(main.props.accessibilityActions).toEqual([
@@ -412,7 +412,10 @@ describe('#4931 what is on screen', () => {
     ]);
     await press('notification-main-a');
     for (const node of tree.root.findAllByType(Text)) {
-      expect(node.props.numberOfLines).toBeUndefined();
+      // Only the list's own title is one line: it shrinks to fit, so a long word is not broken in two.
+      const isHeader = node.props.children === 'Notifications';
+      expect(node.props.numberOfLines).toBe(isHeader ? 1 : undefined);
+      expect(!!node.props.adjustsFontSizeToFit).toBe(isHeader);
       expect(node.props.ellipsizeMode).toBeUndefined();
       const style = StyleSheet.flatten(node.props.style) as Record<string, unknown>;
       expect(style.height).toBeUndefined();
