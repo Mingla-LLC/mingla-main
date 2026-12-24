@@ -4,7 +4,7 @@
  * things to say when something went wrong.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyGuestCard, LoyaltyGuestReward } from "@mingla/loyalty-contract";
 
@@ -31,6 +31,7 @@ import {
   LoyaltySection,
   useLoyaltyWords,
 } from "./loyaltyParts";
+import { LoyaltyText as Text } from "./loyaltyText";
 import { MissingStampSheet, NotGivenSheet, UseRewardSheet, type UseChoice } from "./LoyaltySheets";
 import { useLoyaltyColors } from "./loyaltyTheme";
 

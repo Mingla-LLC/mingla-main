@@ -9,7 +9,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
@@ -19,9 +18,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePullToRefresh } from "../../hooks/usePullToRefresh";
 import i18n from "../../i18n";
 import { getUserLocale } from "../../utils/localeUtils";
-import { keepLastWords, lastSeenText, type LoyaltyWords } from "../../utils/loyaltyModel";
+import { lastSeenText, oneFullStop, type LoyaltyWords } from "../../utils/loyaltyModel";
 import { BaseBottomSheet } from "../ui/BaseBottomSheet";
 import { Icon } from "../ui/Icon";
+import { LoyaltyText as Text } from "./loyaltyText";
 import { useLoyaltyColors } from "./loyaltyTheme";
 
 export function useLoyaltyWords(): {
@@ -32,7 +32,7 @@ export function useLoyaltyWords(): {
 } {
   const { t: translate } = useTranslation("loyalty");
   const t = (key: string, params: Record<string, string | number> = {}): string =>
-    keepLastWords(translate(key, params));
+    oneFullStop(translate(key, params));
   const say = (words: LoyaltyWords): string => t(words.key, words.params);
   return { t, say, locale: getUserLocale(), language: i18n.language };
 }

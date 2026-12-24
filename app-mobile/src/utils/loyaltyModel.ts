@@ -16,11 +16,65 @@ export interface LoyaltyWords {
   params?: Record<string, string | number>;
 }
 
-/** A sentence that wraps never leaves one short word alone on its last line. */
-export function keepLastWords(text: string): string {
-  // A date that ends in its own full stop ("2027 г.") doesn't get a second one.
-  const tidy = text.replace(/\.\.(?=\s|$)/g, ".");
-  return tidy.length < 20 ? tidy : tidy.replace(/ (\S{1,10})$/, "\u00a0$1");
+/** A date that ends in its own full stop ("2027 г.") doesn't get a second one. */
+export function oneFullStop(text: string): string {
+  return text.replace(/\.\.(?=\s|$)/g, ".");
+}
+
+const NBSP = "\u00a0";
+/** Holds two letters together without showing. */
+const JOIN = "\u2060";
+const KATAKANA = /[\u30a1-\u30fa\u30fc]{2,8}/g;
+const NO_SPACES = /[\u3040-\u30ff\u3400-\u9fff]/;
+
+/**
+ * Keeps the end of a sentence together, so its last line is never one or two
+ * stray words: joins words from the end until they fill a fair part of a line,
+ * and never more than fits. Japanese and Chinese have no spaces: their last few
+ * letters stay together, and a borrowed word ("カード") isn't cut in two.
+ */
+export function keepLastWords(text: string, lineChars: number): string {
+  if (NO_SPACES.test(text)) {
+    const letters = [...text.replace(KATAKANA, (word) => [...word].join(JOIN))];
+    const plain = letters.filter((letter) => letter !== JOIN).length;
+    if (plain < 9) return letters.join("");
+    let out = letters.join("");
+    const tail = [...text].slice(-4).join("");
+    if (!/\s/.test(tail)) {
+      const at = letters.length - [...tail.replace(KATAKANA, (w) => [...w].join(JOIN))].length;
+      out = letters.slice(0, at).join("") + [...tail].join(JOIN);
+    }
+    return out;
+  }
+  const enough = Math.min(14, lineChars * 0.45);
+  const most = Math.min(20, lineChars * 0.7);
+  return text
+    .split("\n")
+    .map((line) => {
+      const words = line.split(" ");
+      let end = words.pop() ?? "";
+      while (words.length > 1 && end.length < enough) {
+        const longer = `${words[words.length - 1]}${NBSP}${end}`;
+        if (longer.length > most) break;
+        end = longer;
+        words.pop();
+      }
+      return [...words, end].join(" ");
+    })
+    .join("\n");
+}
+
+/** The longest unbreakable run in a text, in units of its font size. */
+export function widestWordEm(text: string): number {
+  return Math.max(
+    0,
+    ...text.split(/[\s-]+/).map((word) => {
+      if (NO_SPACES.test(word)) {
+        return Math.max(1, ...(word.match(KATAKANA) ?? []).map((run) => run.length));
+      }
+      return [...word].length * 0.62;
+    }),
+  );
 }
 
 /** A date stays on one line, in the same digits as the numbers around it. */
@@ -228,8 +282,7 @@ export function refusalKey(code: string | null): string {
 }
 
 /** White words on a host's own colour: how much black goes over it. */
-export function heroShade(color: string | null, hasPhoto: boolean): number {
-  if (hasPhoto) return 0.58;
+export function heroShade(color: string | null): number {
   const match = /^#([0-9a-f]{6})$/i.exec(color ?? "");
   if (match === null) return 0;
   const value = parseInt(match[1], 16);

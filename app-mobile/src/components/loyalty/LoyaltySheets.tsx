@@ -4,7 +4,7 @@
  * the reader's language, by its code.
  */
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { LoyaltyGuestCard, LoyaltyGuestReward } from "@mingla/loyalty-contract";
 
 import { useAskAboutStamp, useHoldReward, useRewardMissing } from "../../hooks/useLoyalty";
@@ -12,6 +12,7 @@ import { LoyaltyRefusedError, type LoyaltyUseTarget } from "../../services/loyal
 import { daysToAskAbout, loyaltyDay, refusalKey } from "../../utils/loyaltyModel";
 import { BottomSheetTextInput } from "../ui/BaseBottomSheet";
 import { LoyaltyButton, LoyaltySheet, useLoyaltyWords } from "./loyaltyParts";
+import { LoyaltyText as Text } from "./loyaltyText";
 import { useLoyaltyColors } from "./loyaltyTheme";
 
 export interface UseChoice {
@@ -284,6 +285,7 @@ const styles = StyleSheet.create({
     minHeight: 76,
     paddingHorizontal: 14,
     paddingVertical: 12,
+    textAlign: "left",
     textAlignVertical: "top",
   },
   pressed: { opacity: 0.72 },

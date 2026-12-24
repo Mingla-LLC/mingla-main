@@ -4,11 +4,12 @@
  * "Check now", the card is read again and says what happened.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { LoyaltyGuestReward } from "@mingla/loyalty-contract";
 
 import { clockText, holdLeftMs } from "../../utils/loyaltyModel";
 import { LoyaltyButton, useLoyaltyWords } from "./loyaltyParts";
+import { LoyaltyText as Text } from "./loyaltyText";
 import { useLoyaltyColors } from "./loyaltyTheme";
 
 export function LoyaltyHeldPanel({

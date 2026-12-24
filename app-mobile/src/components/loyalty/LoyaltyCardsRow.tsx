@@ -4,7 +4,7 @@
  * same here, which is nothing at all.
  */
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 import { useLoyaltyCards } from "../../hooks/useLoyalty";
 import { rewardsReadyWords } from "../../utils/loyaltyModel";
@@ -12,6 +12,7 @@ import { PROFILE_SERVER_DRIVEN_STALE_MS } from "../profile/profileFreshness";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
 import { useLoyaltyWords } from "./loyaltyParts";
+import { LoyaltyText as Text } from "./loyaltyText";
 
 export function LoyaltyCardsRow({
   userId,

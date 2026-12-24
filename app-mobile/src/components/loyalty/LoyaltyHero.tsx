@@ -4,7 +4,8 @@
  * several programs share the card as rows of dots and bars.
  */
 import React, { useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Image, StyleSheet, View } from "react-native";
 import type {
   LoyaltyGuestCard,
   LoyaltyGuestProgram,
@@ -15,9 +16,12 @@ import type {
 import { dealWords, heroShade, loyaltyDay } from "../../utils/loyaltyModel";
 import { Icon } from "../ui/Icon";
 import { useLoyaltyWords } from "./loyaltyParts";
+import { LoyaltyText as Text } from "./loyaltyText";
 
 const FALLBACK = "#12100E";
 const ACCENT = "#eb7825";
+/** Dark enough that the host's photo is a mood behind the words, never a shape under them. */
+const PHOTO_SHADE = ["rgba(16,9,4,0.66)", "rgba(16,9,4,0.9)"] as const;
 
 /** Photo or colour behind white words, dark enough to read whatever the host picked. */
 export function HostBackdrop({
@@ -40,12 +44,16 @@ export function HostBackdrop({
           style={StyleSheet.absoluteFill}
         />
       ) : null}
-      <View
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: `rgba(0,0,0,${heroShade(look.color ?? FALLBACK, photo !== null)})` },
-        ]}
-      />
+      {photo !== null ? (
+        <LinearGradient colors={PHOTO_SHADE} locations={[0, 0.55]} style={StyleSheet.absoluteFill} />
+      ) : (
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: `rgba(0,0,0,${heroShade(look.color ?? FALLBACK)})` },
+          ]}
+        />
+      )}
       <View style={styles.heroBody}>{children}</View>
     </View>
   );

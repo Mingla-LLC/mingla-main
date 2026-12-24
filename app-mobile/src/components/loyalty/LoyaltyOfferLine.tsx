@@ -5,7 +5,7 @@
  * nothing. Someone who already has the card opens it from here.
  */
 import React, { useEffect, useState } from "react";
-import { InteractionManager, LayoutAnimation, Pressable, StyleSheet, Text, View } from "react-native";
+import { InteractionManager, LayoutAnimation, Pressable, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import type { LoyaltyOffer } from "@mingla/loyalty-contract";
 import type { ThemePalette } from "@mingla/offering-rendering";
@@ -15,6 +15,7 @@ import { useAppStore } from "../../store/appStore";
 import { dealWords, visitsWords } from "../../utils/loyaltyModel";
 import { PROFILE_SERVER_DRIVEN_STALE_MS } from "../profile/profileFreshness";
 import { useLoyaltyWords } from "./loyaltyParts";
+import { LoyaltyText as Text } from "./loyaltyText";
 
 export interface LoyaltyLineColors {
   card: string;

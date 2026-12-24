@@ -1,6 +1,6 @@
 /** #5022 — every loyalty card you have, in the order the server sends them. */
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import type { LoyaltyCardRow } from "@mingla/loyalty-contract";
 
@@ -16,6 +16,7 @@ import {
   LoyaltyPage,
   useLoyaltyWords,
 } from "./loyaltyParts";
+import { LoyaltyText as Text } from "./loyaltyText";
 
 function CardTile({
   row,

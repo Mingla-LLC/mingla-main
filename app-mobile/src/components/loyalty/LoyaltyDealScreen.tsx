@@ -12,7 +12,7 @@ import { useIsOnline, useLoyaltyCard } from "../../hooks/useLoyalty";
 import { useReturnToStartOnSignOut } from "../../hooks/useReturnToStartOnSignOut";
 import { useAppStore } from "../../store/appStore";
 import { loyaltyDay } from "../../utils/loyaltyModel";
-import { purchaseMoneyText } from "../../utils/purchaseMoney";
+import { formatMoney } from "../../utils/programFormat";
 import {
   LoyaltyFact,
   LoyaltyFreshness,
@@ -47,7 +47,7 @@ function DealFacts({
     facts.push({
       label: t("dealSpend"),
       value: t("dealSpendValue", {
-        money: purchaseMoneyText(deal.stepMinor ?? 0, currency) ?? "",
+        money: formatMoney(deal.stepMinor ?? 0, currency, `${locale}-u-nu-latn`),
       }),
       note: t("dealSpendNote"),
     });
