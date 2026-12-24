@@ -40,7 +40,7 @@ const pointsProgram: LoyaltyHostProgram = {
 const hostCard: LoyaltyHostCard = {
   cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', currency: 'USD', stepMinor: 100, look, on: true,
   can: { edit: true, fix: true, see: true }, people: 210, rewardsOwed: 9, owedWorthMinor: 12600, rewardsGiven: 31,
-  headStartPeople: 44, openRequests: 2, whoCame: [{ eventId: EVENT, title: 'Wine tasting', on: '2026-12-14', waiting: 24 }],
+  headStartPeople: 0, headStart: { people: 44, given: 25, done: false, askedAt: '2026-12-16T19:00:00.000Z' }, openRequests: 2, whoCame: [{ eventId: EVENT, title: 'Wine tasting', on: '2026-12-14', waiting: 24 }],
   usualSpend: { minor: 4800, checkIns: 212, enough: true }, eventsPerMonth: 4, totalBackBps: 986,
   programs: [visitsProgram, pointsProgram],
 }
@@ -62,8 +62,9 @@ const person: LoyaltyPersonDetail = {
 }
 const reward: LoyaltyGuestReward = {
   rewardId: REWARD, programId: POINTS, title: '$10 off', worthMinor: 1000, state: 'held', checkId: false, swapTitle: null, pointsPrice: 200,
-  expiresAt: '2027-02-20T00:00:00Z', heldUntil: '2026-12-24T21:10:00Z', usedAt: null, canSayMissing: false,
+  expiresAt: '2027-02-20T00:00:00Z', heldUntil: '2026-12-24T21:10:00Z', usedAt: null, canSayMissing: false, lastHold: null,
 }
+const given = { rewardId: REWARD, title: '$10 off', ended: 'given', at: '2026-12-14T21:10:00Z' } as const
 const door: LoyaltyDoorCard = {
   state: 'reward', name: 'Ada O.', lines: ['Stamp 6 of 6'],
   programs: [{ programId: VISITS, kind: 'visits', added: 1, have: 6, need: 6 }],
@@ -77,8 +78,8 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   my_loyalty_cards: {
     ok: true, rewardsReady: 1,
     cards: [
-      { cardId: id(9), brandId: id(10), brandName: 'Harmattan Club', look, state: 'ready', line: 'Ready to use', rewardTitle: '$10 off a ticket', rewardsReady: 1, toGo: null, toGoUnit: null },
-      { cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', look, state: 'collecting', line: '3 visits to go', rewardTitle: 'A free cocktail', rewardsReady: 0, toGo: 3, toGoUnit: 'visits' },
+      { cardId: id(9), brandId: id(10), brandName: 'Harmattan Club', look, state: 'ready', line: 'Ready to use', rewardTitle: '$10 off a ticket', rewardsReady: 1, toGo: null, toGoUnit: null, kind: 'points', have: 210, need: 200 },
+      { cardId: CARD, brandId: BRAND, brandName: 'Lantern Room', look, state: 'collecting', line: '3 visits to go', rewardTitle: 'A free cocktail', rewardsReady: 0, toGo: 3, toGoUnit: 'visits', kind: 'visits', have: 3, need: 6 },
     ],
   },
   loyalty_card: {
@@ -91,15 +92,15 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
         { programId: POINTS, kind: 'points', stage: 'live', have: 210, need: 200, toGo: 0, round: 1, stampDays: [],
           deal: pointsDeal, change: { startsOn: '2027-03-24', deal: pointsLater }, lastEarnOn: null, lastUseOn: null },
       ],
-      rewards: [{ ...reward, state: 'used', heldUntil: null, usedAt: '2026-12-14T21:10:00Z', canSayMissing: true }],
+      rewards: [{ ...reward, state: 'used', heldUntil: null, usedAt: '2026-12-14T21:10:00Z', canSayMissing: true, lastHold: given }],
       pointsChoices: [{ programId: POINTS, rewardKey: 'r1', title: '$10 off', price: 200, checkId: false, canUse: true, shortBy: 0 }],
       visits: [{ on: '2026-12-14', title: 'Wine tasting', how: 'rsvp', stamp: true, points: 20 }],
-      requests: [request], quietEndsOn: '2027-12-14', now: '2026-12-24T21:00:00Z',
+      requests: [request], quietEndsOn: '2027-12-14', lastHold: given, now: '2026-12-24T21:00:00Z',
     },
   },
   loyalty_offer: {
     ok: true,
-    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits' } },
+    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits', kind: 'visits', have: 3, need: 6 } },
   },
   loyalty_host_card: { ok: true, card: hostCard },
   loyalty_quote: { ok: true, quote },
@@ -126,7 +127,7 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   loyalty_reward_give: {
     ok: true, door: { ...door, rewards: [{ ...door.rewards[0], state: 'used', canGive: false, canUndo: true, whyNot: 'already_used' }] },
   },
-  loyalty_reward_missing: { ok: true, reward: { ...reward, state: 'used', heldUntil: null, usedAt: '2026-12-22T21:10:00Z' }, now: '2026-12-24T21:00:00Z' },
+  loyalty_reward_missing: { ok: true, reward: { ...reward, state: 'used', heldUntil: null, usedAt: '2026-12-22T21:10:00Z', lastHold: { ...given, at: '2026-12-22T21:10:00Z' } }, now: '2026-12-24T21:00:00Z' },
   loyalty_admin: {
     ok: true, brandId: BRAND, phase: 'pilot', flagOn: true, clockStoppedSince: null, card: hostCard,
     refused: [{ rewardId: REWARD, title: 'A free cocktail', kind: 'refused', at: '2026-12-20T21:10:00Z', note: 'Bar closed early' }],

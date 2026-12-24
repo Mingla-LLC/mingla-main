@@ -12,6 +12,7 @@
 -- MINGLA-INVARIANT: I-5022-LOYALTY-CLOSED | issue #5022 | every loyalty_* table has RLS on, no policies, and no privilege for anon or authenticated
 -- MINGLA-INVARIANT: I-5022-LOYALTY-OFF-BY-DEFAULT | issue #5022 | loyalty_on(brand) is false unless the loyalty_enabled flag is on AND the brand has a loyalty rollout row in pilot or ga
 -- MINGLA-INVARIANT: I-5022-LOYALTY-APPEND-ONLY | issue #5022 | loyalty_entries, loyalty_reward_events and published loyalty_program_versions cannot be edited, and entries leave only after they are counted in an opening total or with the guest's own card
+-- MINGLA-INVARIANT: I-5022-LOYALTY-COUNTED-ONCE | issue #5022 | a ticket or RSVP counts once on a program, ever: an account deletion leaves its id (never the person) in loyalty_counted, and a head start marks every night it stood for
 -- MINGLA-INVARIANT: I-5022-LOYALTY-NO-DELETE-WITH-HOLDERS | issue #5022 | a loyalty program or card that anyone holds cannot be deleted, by any caller
 
 BEGIN;
@@ -43,6 +44,12 @@ CREATE TABLE public.loyalty_cards (
   host_left_at timestamptz NULL,
   -- Refusals before this were looked at by Mingla and no longer count.
   refusals_from timestamptz NULL,
+  -- The host asked for the head start. The 15-minute job gives it, in batches.
+  head_start_asked_at timestamptz NULL,
+  head_start_by uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
+  head_start_people integer NOT NULL DEFAULT 0 CHECK (head_start_people >= 0),
+  head_start_given integer NOT NULL DEFAULT 0 CHECK (head_start_given >= 0),
+  head_start_done_at timestamptz NULL,
   total_people bigint NOT NULL DEFAULT 0 CHECK (total_people >= 0),
   total_visits bigint NOT NULL DEFAULT 0 CHECK (total_visits >= 0),
   total_points_given bigint NOT NULL DEFAULT 0,
@@ -50,6 +57,21 @@ CREATE TABLE public.loyalty_cards (
   total_worth_given_minor bigint NOT NULL DEFAULT 0 CHECK (total_worth_given_minor >= 0),
   total_people_erased bigint NOT NULL DEFAULT 0 CHECK (total_people_erased >= 0)
 );
+
+-- What the totals above have moved by since last night. A check-in or a given
+-- reward adds a row here and never touches the card's own row, so nothing at
+-- the door waits for a host's save. loyalty_fold_totals adds them up at night.
+CREATE TABLE public.loyalty_tallies (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  card_id uuid NOT NULL REFERENCES public.loyalty_cards(id) ON DELETE CASCADE,
+  people integer NOT NULL DEFAULT 0,
+  visits integer NOT NULL DEFAULT 0,
+  points bigint NOT NULL DEFAULT 0,
+  rewards integer NOT NULL DEFAULT 0,
+  worth_minor bigint NOT NULL DEFAULT 0,
+  erased integer NOT NULL DEFAULT 0
+);
+CREATE INDEX loyalty_tallies_card_idx ON public.loyalty_tallies(card_id);
 
 CREATE TABLE public.loyalty_programs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -175,6 +197,16 @@ CREATE TABLE public.loyalty_sources (
 CREATE INDEX loyalty_sources_visit_idx ON public.loyalty_sources(visit_id);
 CREATE INDEX loyalty_sources_subject_idx ON public.loyalty_sources(kind, subject_id);
 
+-- Tickets and RSVPs that have already counted on a program and whose card has
+-- gone with its owner's account. No person and no date, only "this one is
+-- spent", so the same night never counts again on a new account.
+CREATE TABLE public.loyalty_counted (
+  program_id uuid NOT NULL REFERENCES public.loyalty_programs(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('ticket','rsvp','rsvp_guest')),
+  subject_id uuid NOT NULL,
+  PRIMARY KEY (program_id, kind, subject_id)
+);
+
 CREATE TABLE public.loyalty_rewards (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   holder_id uuid NOT NULL REFERENCES public.loyalty_holders(id) ON DELETE CASCADE,
@@ -192,6 +224,8 @@ CREATE TABLE public.loyalty_rewards (
   held_until timestamptz NULL,
   held_event_id uuid NULL,
   expires_at timestamptz NOT NULL,
+  -- When it was first due to end. "Can't give" never adds more than 30 days to this.
+  first_ends_at timestamptz NOT NULL,
   used_at timestamptz NULL,
   given_by uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
   event_id uuid NULL,
@@ -263,6 +297,8 @@ CREATE TABLE public.loyalty_queue (
   subject_kind text NOT NULL CHECK (subject_kind IN ('ticket','rsvp','rsvp_guest','order')),
   subject_id uuid NOT NULL,
   action text NOT NULL CHECK (action IN ('earn','undo','owner','money','sweep')),
+  -- Whose ticket it was at that check-in. The stamp is theirs, whoever holds it later.
+  account_id uuid NULL REFERENCES auth.users(id) ON DELETE SET NULL,
   source text NOT NULL,
   tries integer NOT NULL DEFAULT 0,
   next_try_at timestamptz NOT NULL DEFAULT now(),
@@ -272,6 +308,7 @@ CREATE TABLE public.loyalty_queue (
   done_at timestamptz NULL,
   UNIQUE (subject_kind, subject_id, action, source)
 );
+CREATE INDEX loyalty_queue_account_idx ON public.loyalty_queue(account_id) WHERE account_id IS NOT NULL;
 CREATE INDEX loyalty_queue_waiting_idx ON public.loyalty_queue(next_try_at, id) WHERE done_at IS NULL;
 
 CREATE TABLE public.loyalty_messages (
@@ -332,24 +369,26 @@ CREATE TABLE public.loyalty_job_runs (
 
 -- Closed to phones before anything else: the database grants new tables to
 -- everyone by default.
-REVOKE ALL ON TABLE public.loyalty_cards, public.loyalty_programs, public.loyalty_program_versions,
-  public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources,
+REVOKE ALL ON TABLE public.loyalty_cards, public.loyalty_tallies, public.loyalty_programs, public.loyalty_program_versions,
+  public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources, public.loyalty_counted,
   public.loyalty_rewards, public.loyalty_entries, public.loyalty_reward_events, public.loyalty_requests,
   public.loyalty_queue, public.loyalty_messages, public.loyalty_head_starts, public.loyalty_keys,
   public.loyalty_alerts, public.loyalty_job_runs FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON SEQUENCE public.loyalty_entries_id_seq, public.loyalty_reward_events_id_seq,
-  public.loyalty_queue_id_seq, public.loyalty_alerts_id_seq FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON TABLE public.loyalty_cards, public.loyalty_programs, public.loyalty_program_versions,
-  public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources,
+  public.loyalty_queue_id_seq, public.loyalty_alerts_id_seq, public.loyalty_tallies_id_seq FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.loyalty_cards, public.loyalty_tallies, public.loyalty_programs, public.loyalty_program_versions,
+  public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources, public.loyalty_counted,
   public.loyalty_rewards, public.loyalty_entries, public.loyalty_reward_events, public.loyalty_requests,
   public.loyalty_queue, public.loyalty_messages, public.loyalty_alerts, public.loyalty_job_runs TO service_role;
 ALTER TABLE public.loyalty_cards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.loyalty_tallies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_programs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_program_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_holders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_balances ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_visits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.loyalty_counted ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_rewards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_reward_events ENABLE ROW LEVEL SECURITY;
@@ -471,11 +510,29 @@ BEGIN
   IF EXISTS (SELECT 1 FROM auth.users u WHERE u.id = OLD.account_id) THEN
     RAISE EXCEPTION 'loyalty_holder_is_kept' USING ERRCODE = '55000';
   END IF;
-  UPDATE public.loyalty_cards SET total_people_erased = total_people_erased + 1 WHERE id = OLD.card_id;
+  INSERT INTO public.loyalty_tallies(card_id, erased) VALUES (OLD.card_id, 1);
   RETURN OLD;
 END $fn$;
 CREATE TRIGGER loyalty_holders_kept BEFORE DELETE ON public.loyalty_holders
   FOR EACH ROW EXECUTE FUNCTION public.loyalty_guard_holder_delete();
+
+-- A check-in leaves only with the whole card. What it was for stays spent.
+CREATE FUNCTION public.loyalty_remember_counted() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  INSERT INTO public.loyalty_counted(program_id, kind, subject_id) VALUES (OLD.program_id, OLD.kind, OLD.subject_id) ON CONFLICT DO NOTHING;
+  RETURN NULL;
+END $fn$;
+CREATE TRIGGER loyalty_sources_counted AFTER DELETE ON public.loyalty_sources
+  FOR EACH ROW WHEN (OLD.kind IN ('ticket','rsvp','rsvp_guest') AND (OLD.stands OR OLD.removed_at IS NOT NULL))
+  EXECUTE FUNCTION public.loyalty_remember_counted();
+
+-- Has this ticket or RSVP already counted on this card, for a card that is gone
+-- or as part of a head start?
+CREATE FUNCTION public.loyalty_spent(p_card_id uuid, p_kind text, p_subject_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.loyalty_programs g JOIN public.loyalty_counted k ON k.program_id = g.id AND k.kind = p_kind AND k.subject_id = p_subject_id WHERE g.card_id = p_card_id)
+$fn$;
 
 -- ── loyalty_on and loyalty_serving ──────────────────────────────────────────
 -- May this brand start and grow loyalty? No row means no.
@@ -512,6 +569,8 @@ REVOKE ALL ON FUNCTION public.loyalty_guard_versions() FROM PUBLIC, anon, authen
 REVOKE ALL ON FUNCTION public.loyalty_guard_program_delete() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_guard_card_delete() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_guard_holder_delete() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.loyalty_remember_counted() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.loyalty_spent(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_on(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_serving(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.loyalty_on(uuid) TO service_role;

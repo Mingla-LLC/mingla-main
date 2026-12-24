@@ -11,13 +11,19 @@ const post = () => new Request("https://example.test", { method: "POST" });
 
 Deno.test("the round empties the queue, does its care, emails and marks", async () => {
   const calls: Call[] = [];
-  const batches = [50, 50, 3];
+  const batches = [20, 20, 3];
+  const more = [true, false];
+  const pages = ["card-5", null];
   const subjects: string[] = [];
   const outcome = await runLoyaltyRound({
     rpc: (name, args) => {
       calls.push([name, args]);
       const data = name === "loyalty_run_queue"
         ? { ok: true, done: batches.shift(), failed: 0 }
+        : name === "loyalty_head_starts"
+        ? { ok: true, given: 25, more: more.shift() }
+        : name === "loyalty_care"
+        ? { ok: true, next: pages.shift() }
         : name === "loyalty_alerts_next" &&
             (args.p_sent as number[]).length === 0
         ? [{ id: 9, kind: "refusals", brandId: "b", about: "x" }, {
@@ -36,17 +42,28 @@ Deno.test("the round empties the queue, does its care, emails and marks", async 
     },
     recipients: () => ["ops@example.test"],
   });
-  assertEquals(outcome, { queue: "ok", care: "ok", alerts: "sent" });
+  assertEquals(outcome, {
+    queue: "ok",
+    headStarts: "ok",
+    care: "ok",
+    alerts: "sent",
+  });
   assertEquals(subjects, ["Loyalty needs a look (2)"]);
   assertEquals(calls.map((c) => c[0]), [
     "loyalty_run_queue",
     "loyalty_run_queue",
     "loyalty_run_queue",
+    "loyalty_head_starts",
+    "loyalty_head_starts",
+    "loyalty_care",
     "loyalty_care",
     "loyalty_alerts_next",
     "loyalty_alerts_next",
   ]);
-  assertEquals(calls[5][1].p_sent, [7, 9]);
+  assertEquals([calls[5][1], calls[6][1]], [{ p_after: null }, {
+    p_after: "card-5",
+  }]);
+  assertEquals(calls[8][1].p_sent, [7, 9]);
 });
 
 Deno.test("a failed email leaves its alerts for the next tick", async () => {
@@ -76,24 +93,41 @@ Deno.test("each step still runs when the one before it fails, and a long queue s
       return Promise.resolve({ data: null, error: { message: "broken" } });
     },
   });
-  assertEquals(broken, { queue: "failed", care: "failed", alerts: "failed" });
+  assertEquals(broken, {
+    queue: "failed",
+    headStarts: "failed",
+    care: "failed",
+    alerts: "failed",
+  });
   assertEquals(calls, [
     "loyalty_run_queue",
+    "loyalty_head_starts",
     "loyalty_care",
     "loyalty_alerts_next",
   ]);
-  let clock = 0, batches = 0;
+  let clock = 0, batches = 0, starts = 0;
+  const after: unknown[] = [];
   await runLoyaltyRound({
-    rpc: (name) => {
+    rpc: (name, args) => {
       if (name === "loyalty_run_queue") batches += 1;
+      if (name === "loyalty_head_starts") starts += 1;
+      if (name === "loyalty_care") after.push(args.p_after);
       return Promise.resolve({
-        data: name === "loyalty_run_queue" ? { done: 50 } : [],
+        data: name === "loyalty_run_queue"
+          ? { done: 20 }
+          : name === "loyalty_head_starts"
+          ? { more: true }
+          : name === "loyalty_care" && !String(args.p_after).startsWith("ffff")
+          ? { next: "card" }
+          : [],
         error: null,
       });
     },
     now: () => (clock += 15_000),
   });
-  assertEquals(batches, 3);
+  assertEquals([batches, starts], [3, 2]);
+  // Out of time: the rest of the cards wait, the sweep and the night do not.
+  assertEquals(after, [null, "card", "ffffffff-ffff-ffff-ffff-ffffffffffff"]);
 });
 
 Deno.test("a loyalty problem never changes what the discount job answers, and a discount problem never stops loyalty", async () => {
