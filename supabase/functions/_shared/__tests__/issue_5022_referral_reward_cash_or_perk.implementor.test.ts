@@ -102,7 +102,9 @@ Deno.test("#5022 a voucher proposal from before is refused in Ari's words", asyn
     )
   );
   assert(
-    String(error).includes("Voucher rewards aren't available yet"),
+    String(error).includes(
+      "Voucher rewards aren't available yet, so changes to this offer can't be saved. Tell me a cash share or a perk to use as the reward, and ask me again. Nothing was saved.",
+    ),
     String(error),
   );
   assert(!("voucherTemplate" in sent));
