@@ -108,6 +108,23 @@ export function useTeamTimeZoneSync(userId: string, staff: boolean): void {
   }, [staff, userId]);
 }
 
+/** How often staff see new unread counts without a push. */
+const STAFF_BADGE_POLL_MS = 60 * 1000;
+/** How long "not staff" stands before a new screen asks again. */
+const NOT_STAFF_STALE_MS = 30 * 60 * 1000;
+
+/**
+ * #4943 B10: only staff poll. Every host's top bar mounts this, and "are you
+ * staff" is answered by team_badge itself, so a host who is not staff asks once
+ * and is not asked again for NOT_STAFF_STALE_MS.
+ */
+export const teamBadgePolling = {
+  staleTime: (query: { state: { data?: TeamBadge } }): number =>
+    query.state.data?.staff === false ? NOT_STAFF_STALE_MS : 30 * 1000,
+  refetchInterval: (query: { state: { data?: TeamBadge } }): number | false =>
+    query.state.data?.staff === true ? STAFF_BADGE_POLL_MS : false,
+};
+
 /**
  * The top bar slot: nothing until team_badge says staff (or, #4734 D14, the
  * person is on the support rota), then the M. Rota-only staff land on the
@@ -119,8 +136,7 @@ export default function MinglaTeamSlot({ userId }: { userId: string }): React.Re
   const badge = useQuery({
     queryKey: teamChatKey(userId, "badge"),
     queryFn: fetchTeamBadge,
-    staleTime: 30 * 1000,
-    refetchInterval: 60 * 1000,
+    ...teamBadgePolling,
   });
   const support = useSupportStaff();
   useTeamTimeZoneSync(userId, badge.data?.staff === true);

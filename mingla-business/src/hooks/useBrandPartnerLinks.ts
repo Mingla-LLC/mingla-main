@@ -64,6 +64,5 @@ export function useBrandPartnerLinks(
     queryFn: () => listBrandPartnerLinks(brandId as string),
     enabled,
     staleTime: 30_000,
-    refetchOnWindowFocus: true,
   });
 }

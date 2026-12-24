@@ -28,7 +28,6 @@ export const useUnfinishedMessageQuote = (eventId: string | null, personId: stri
     queryFn: () => fetchUnfinishedMessageQuote(eventId as string, personId),
     enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: UNFINISHED_STALE_MS,
-    refetchOnWindowFocus: true,
   });
 };
 

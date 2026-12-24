@@ -47,8 +47,8 @@ export function usePlaceDiscoveryPriceRange(
       if (error) throw error;
       return (data ?? null) as PlaceDiscoveryPriceRangeRow | null;
     },
+    // Read on the venue price screens only; a save elsewhere may have just changed it.
     staleTime: 0,
-    refetchOnWindowFocus: true,
   });
 }
 
@@ -72,7 +72,7 @@ export function useBrandReconciliationPriceRanges(
       if (error) throw error;
       return (data ?? []) as PlaceDiscoveryPriceRangeRow[];
     },
+    // Read on the venue price screens only; a save elsewhere may have just changed it.
     staleTime: 0,
-    refetchOnWindowFocus: true,
   });
 }

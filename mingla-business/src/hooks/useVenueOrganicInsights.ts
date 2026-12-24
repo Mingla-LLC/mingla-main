@@ -26,7 +26,6 @@ export function useVenueOrganicInsights(
         : venueOrganicInsightsKeys.disabled,
     enabled,
     staleTime: STALE_TIME_MS,
-    refetchOnWindowFocus: true,
     placeholderData: (previous) =>
       enabled &&
         previous?.brandId === brandId &&

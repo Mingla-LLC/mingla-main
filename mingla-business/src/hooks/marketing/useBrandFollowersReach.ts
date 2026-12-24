@@ -16,8 +16,7 @@ export function useBrandFollowersReach(brandId: string | null, active = true) {
     queryFn: async () =>
       (await import("../../services/marketing/brandFollowersReachService")).getBrandFollowersReach(brandId as string),
     enabled,
-    staleTime: 0,
-    refetchOnWindowFocus: "always",
+    staleTime: 60_000,
     retry: 1,
   });
 }

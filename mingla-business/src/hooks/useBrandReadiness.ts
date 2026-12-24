@@ -14,8 +14,11 @@ import type {
 } from "../services/brandReadinessService";
 import { brandReadinessKeys } from "./brandReadinessKeys";
 
-/** Spec 10.2: readiness is cheap but composite; 30 s keeps Home snappy. */
-export const BRAND_READINESS_STALE_TIME_MS = 30 * 1000;
+/**
+ * #4943 B10: readiness is one of the heaviest Host reads. Every write that can
+ * change it already refreshes it (brandReadinessKeys), so a minute is safe.
+ */
+export const BRAND_READINESS_STALE_TIME_MS = 60 * 1000;
 
 const DISABLED_KEY = ["brand-readiness-disabled"] as const;
 

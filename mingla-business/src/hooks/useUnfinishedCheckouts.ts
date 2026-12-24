@@ -30,7 +30,6 @@ export const useUnfinishedSummary = (eventId: string | null, enabled: boolean) =
     queryFn: () => fetchUnfinishedSummary(eventId as string),
     enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: STALE_MS,
-    refetchOnWindowFocus: true,
   });
 };
 
@@ -40,7 +39,6 @@ export const useUnfinishedList = (eventId: string | null, query: string, enabled
     queryKey: eventId !== null && enabled ? unfinishedKeys.list(eventId, query) : unfinishedKeys.idle(),
     enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: STALE_MS,
-    refetchOnWindowFocus: true,
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage): string | null => lastPage.nextCursor,
     queryFn: async ({ pageParam }) =>
@@ -96,6 +94,5 @@ export const useUnfinishedMessageQuote = (eventId: string | null, personId: stri
     queryFn: () => fetchUnfinishedMessageQuote(eventId as string, personId),
     enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: STALE_MS,
-    refetchOnWindowFocus: true,
   });
 };

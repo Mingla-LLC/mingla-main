@@ -38,7 +38,6 @@ export function usePartnerBrandLinks(
     queryFn: () => listPartnerBrandLinks({ includeCancelled }),
     enabled,
     staleTime: 30_000,
-    refetchOnWindowFocus: true,
   });
 }
 
