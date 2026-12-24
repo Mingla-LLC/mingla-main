@@ -144,6 +144,7 @@
     {
       "capability_key": "events-orders-refunds",
       "paths": [
+        "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "supabase/functions/_shared/stripeWebhookRouter.ts",
         "supabase/functions/_shared/businessNotifyTriggers.ts",
@@ -1914,6 +1915,7 @@
     {
       "capability_key": "events-edit-live",
       "paths": [
+        "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20280523003281_issue_3281_cancelled_dates_and_live_save.sql",
         "mingla-business/app/event/[id]/dates.tsx",
         "supabase/migrations/20280216003281_issue_3281_cancel_event_date.sql",
