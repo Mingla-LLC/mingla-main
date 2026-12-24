@@ -35,6 +35,7 @@ import {
 } from "../services/adminMoneyActService";
 import { timeAgo, formatDateTime } from "../lib/formatters";
 import { PageHeader } from "../components/ui/PageHeader";
+import { LoyaltyPanel } from "../components/loyalty/LoyaltyPanel";
 
 // Order payment_status values (DB enum) an admin may refund.
 const REFUNDABLE_STATUSES = ["paid", "partial_refund"];
@@ -916,6 +917,9 @@ export function BusinessOrdersPage() {
       />
 
       <OrdersOverviewCards />
+
+      {/* #5022: loyalty sits with the other money hosts give away. */}
+      <LoyaltyPanel />
 
       <EntityListView
         title="All orders"
