@@ -403,6 +403,11 @@ const typeToPreference: Record<string, string> = {
   "re_engagement_3d": "marketing",
   "re_engagement_7d": "marketing",
   "weekly_digest": "marketing",
+  // #4931 — the moments guests and buyers used to hear nothing about.
+  "onboarding_incomplete": "marketing",
+  "followed_brand_event": "marketing",
+  "event_reminder_guest": "reminders",
+  "stay_check_in_tomorrow": "reminders",
   // ORCH-1080 S-2: referral_credited was missing from the map, so it bypassed
   // the opt-out gate (typeToPreference[type] === undefined → always sent).
   // "marketing" is the closest existing bucket (no dedicated referral pref
@@ -829,6 +834,7 @@ serve(async (req) => {
       emailCta,
       // #3720 Slice B — outbox drain re-drive after quiet-hours deferral.
       quietHoursRetry = false,
+      ringAtNight,
       // #3645 — tokenized pay links are provider-transient and never become a
       // notification row or quiet-hours outbox payload.
       transientPayLinkPush = false,
@@ -1263,9 +1269,13 @@ serve(async (req) => {
 
     const userTimezone = userProfile?.timezone || null;
 
-    // #4931: null keeps the wait below. Only our own sender can send without sound.
-    const quietNow = isQuietHours(userTimezone);
-    const night = quietNow
+    // #4931: a push that cannot wait until morning (a food order is ready, an event starts in two
+    // hours) says so; one that can wait although its kind usually rings says false. Only the server
+    // itself may ask.
+    const asked = isExactServiceBearer(authHeader, SUPABASE_SERVICE_ROLE_KEY) ? ringAtNight : undefined;
+    // null keeps the wait below. Only our own sender can send without sound.
+    const quietNow = asked !== true && isQuietHours(userTimezone);
+    const night = quietNow && asked !== false
       ? await nightSend(type, resolveOneSignalApp(type), userId)
       : null;
     if (quietNow && !night) {

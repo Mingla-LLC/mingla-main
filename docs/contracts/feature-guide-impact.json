@@ -5386,6 +5386,7 @@
         "supabase/functions/push-sender/providers.ts",
         "supabase/functions/push-sender/run.ts",
         "supabase/migrations/20290317104931_issue_4931_push_sender.sql",
+        "supabase/migrations/20290317124931_issue_4931_guest_moments.sql",
         "supabase/migrations/20290317134931_issue_4931_host_moments.sql",
         "supabase/migrations/20281124004549_issue_4549_host_push_device_health.sql"
       ]

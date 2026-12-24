@@ -190,7 +190,8 @@ export const explorerKinds: Record<string, PushKind> = {
   "consumer.referral.paid": row("money", "pop", "wait", { link: earnings }),
   ...each(
     ["consumer.referral.payout_account_needed", "payee.payout_account_needed", "payee.payout_account_needs_attention"],
-    row("money", "pop", "wait"),
+    // The senders' own link names a page no installed app has.
+    row("money", "pop", "wait", { link: earnings }),
   ),
   ...each(
     ["consumer.local.application_update", "consumer.local.changes_requested", "consumer.local.pick_open", "consumer.local.pick_reminder", "consumer.local.submit_reminder"],

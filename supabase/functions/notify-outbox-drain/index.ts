@@ -691,7 +691,9 @@ export async function processGenericOutcome(
           "Content-Type": "application/json",
           Authorization: `Bearer ${key}`,
         },
-        body: JSON.stringify({ ...stored, quietHoursRetry: true }),
+        // #4931: a guest moment is queued before it has an inbox row, so it
+        // stores quietHoursRetry: false and notify-dispatch writes the row.
+        body: JSON.stringify({ quietHoursRetry: true, ...stored }),
       });
       const result = await res.json().catch(() => ({})) as {
         reason?: unknown;

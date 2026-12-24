@@ -66,7 +66,7 @@ export interface ReminderAdmin {
   rpc: (
     fn: string,
     args: Record<string, unknown>,
-  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  ) => PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
 }
 
 export interface ReminderDeps {
@@ -336,9 +336,26 @@ export async function handler(
     }
     : null;
 
-  // #4931: host moments that depend on the clock, last and on their own: nothing here changes what
-  // the reminders above did or answer.
+  // #4931: guest and host moments that depend on the clock, last, so they never change or hold up
+  // anything above. Every switch off, or their migrations not applied yet: nothing is sent and the
+  // response is unchanged.
   await runHostMoments(admin);
+  const { data: moments, error: momentsError } = await admin.rpc(
+    "guest_moments_tick_v1",
+    {},
+  );
+  const guestMoments = momentsError?.code === "PGRST202"
+    ? null
+    : momentsError
+    ? { errors: [momentsError.message] }
+    : moments as { idle?: boolean; errors?: string[] } | null;
+  if (guestMoments?.errors) {
+    hadError = true;
+    console.error(
+      "[notify-reminders] guest moments:",
+      guestMoments.errors.join("; "),
+    );
+  }
 
   // Surface partial failure (no silent failure) but never throw — the cron should
   // keep running and retry next tick; idempotency makes retries safe.
@@ -349,6 +366,7 @@ export async function handler(
       windowMinutes,
       ...(formReminders === null ? {} : { formReminders }),
       ...(formsOpsOut === null ? {} : { formsOps: formsOpsOut }),
+      ...(guestMoments && !guestMoments.idle ? { guestMoments } : {}),
     },
     hadError ? 207 : 200,
   );

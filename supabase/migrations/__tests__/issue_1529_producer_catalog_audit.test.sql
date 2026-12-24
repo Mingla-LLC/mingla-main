@@ -341,7 +341,10 @@ DECLARE
     'issue_3281_enqueue_meeting_point_due',
     -- #4931 wave 3: the team's grouped Host notices (business.*, in-app and
     -- push only, no contact); issue_4931_host_notifications.implementor.pg17 proves them.
-    'issue_4931_enqueue_host_spell'
+    'issue_4931_enqueue_host_spell',
+    -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
+    -- issue_4931_guest_moments.implementor.pg17 proves it.
+    'guest_moment_enqueue_v1'
   ];
   drain_derived text[] := ARRAY[
     'admin_request_source_refund_attention_recovery'

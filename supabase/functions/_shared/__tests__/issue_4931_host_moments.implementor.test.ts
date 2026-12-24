@@ -195,10 +195,10 @@ Deno.test("#4931 the reminder run asks last, and its answer never changes the re
         },
       }),
     });
-    return { last: calls.at(-1), status: res.status, body: await res.text() };
+    return { last: calls.slice(-2), status: res.status, body: await res.text() };
   };
   const idle = await run({ data: { idle: true }, error: null });
-  assertEquals([idle.last, idle.status], ["host_moments_tick_v1", 200]);
+  assertEquals([idle.last, idle.status], [["host_moments_tick_v1", "guest_moments_tick_v1"], 200]);
   for (const bad of ["throw" as const, { data: null, error: { message: "no such function" } }, { data: { failed: ["event_day"] }, error: null }]) {
     assertEquals(await run(bad), idle);
   }

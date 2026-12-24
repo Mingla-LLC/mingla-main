@@ -196,6 +196,127 @@ const translations: TranslationMap = {
   },
 
   // ── Re-engagement / marketing ────────────────────────────────────────────
+  // ── #4931: moments guests and buyers used to hear nothing about ──────────
+  buyer_event_updated: {
+    en: {
+      title: "{{eventTitle}} has changed",
+      body: "The host updated the details. Check the date, time and place before you go.",
+    },
+    es: {
+      title: "{{eventTitle}} ha cambiado",
+      body: "El anfitrión actualizó los detalles. Revisa la fecha, la hora y el lugar antes de ir.",
+    },
+  },
+  installment_payment_failed: {
+    en: {
+      title: "Your payment didn't go through",
+      body: "We couldn't take your payment for {{eventTitle}}. Open your booking to sort it out.",
+    },
+    es: {
+      title: "Tu pago no se completó",
+      body: "No pudimos cobrar tu pago de {{eventTitle}}. Abre tu reserva para resolverlo.",
+    },
+  },
+  event_reminder_guest: {
+    en: {
+      title: "{{eventTitle}} is coming up",
+      body: "It starts {{whenText}}. Your pass is in Mingla.",
+    },
+    es: {
+      title: "{{eventTitle}} se acerca",
+      body: "Tu pase está en Mingla. Revisa la hora y el lugar antes de salir.",
+    },
+  },
+  ticket_from_friend: {
+    en: {
+      title: "{{friendName}} sent you a ticket",
+      body: "{{eventTitle}}. Open Mingla to add it to your tickets.",
+    },
+    es: {
+      title: "{{friendName}} te envió una entrada",
+      body: "{{eventTitle}}. Abre Mingla para guardarla con tus entradas.",
+    },
+  },
+  ticket_claimed_by_friend: {
+    en: {
+      title: "{{friendName}} has your ticket",
+      body: "The ticket you sent for {{eventTitle}} is in their Mingla account.",
+    },
+    es: {
+      title: "{{friendName}} ya tiene tu entrada",
+      body: "La entrada que enviaste para {{eventTitle}} está en su cuenta de Mingla.",
+    },
+  },
+  waitlist_spot_open: {
+    en: {
+      title: "A spot opened for {{eventTitle}}",
+      body: "We're holding it for you for 24 hours. Get your ticket before it goes.",
+    },
+    es: {
+      title: "Hay un lugar para {{eventTitle}}",
+      body: "Te lo guardamos 24 horas. Consigue tu entrada antes de que se acabe.",
+    },
+  },
+  venue_order_ready: {
+    en: {
+      title: "Your order is ready",
+      body: "{{venueName}} has your order ready.",
+    },
+    es: {
+      title: "Tu pedido está listo",
+      body: "{{venueName}} ya tiene tu pedido.",
+    },
+  },
+  venue_order_cancelled: {
+    en: {
+      title: "Your order was cancelled",
+      body: "{{venueName}} cancelled your order. Ask the team there if you need a hand.",
+    },
+    es: {
+      title: "Tu pedido fue cancelado",
+      body: "{{venueName}} canceló tu pedido. Pregunta al equipo si necesitas ayuda.",
+    },
+  },
+  followed_brand_event: {
+    en: {
+      title: "New from {{brandName}}",
+      body: "{{eventTitle}}",
+    },
+    es: {
+      title: "Novedad de {{brandName}}",
+      body: "{{eventTitle}}",
+    },
+  },
+  stay_request_expired: {
+    en: {
+      title: "Your stay request ran out",
+      body: "Your request for {{venueName}} ran out. You can ask again.",
+    },
+    es: {
+      title: "Tu solicitud de estancia venció",
+      body: "Tu solicitud para {{venueName}} venció. Puedes volver a pedirla.",
+    },
+  },
+  stay_check_in_tomorrow: {
+    en: {
+      title: "Check-in is tomorrow",
+      body: "Your stay at {{venueName}} starts {{whenText}}.",
+    },
+    es: {
+      title: "Tu llegada es mañana",
+      body: "Tu estancia en {{venueName}} empieza mañana.",
+    },
+  },
+  onboarding_incomplete: {
+    en: {
+      title: "You're almost there",
+      body: "Finish setting up and start finding things to do.",
+    },
+    es: {
+      title: "Ya casi terminas",
+      body: "Completa tu perfil y empieza a encontrar planes.",
+    },
+  },
   re_engagement: {
     en: {
       title: "You're almost there",
