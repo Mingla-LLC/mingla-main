@@ -31,6 +31,8 @@ export const brandEnquiryKeys = {
     ["brandEnquiries", "list", userId, filter, brandId ?? "all-brands"] as const,
   thread: (userId: string, enquiryId: string) =>
     ["brandEnquiries", "thread", userId, enquiryId] as const,
+  muted: (userId: string, enquiryId: string) =>
+    ["brandEnquiries", "muted", userId, enquiryId] as const,
   byConversation: (userId: string, conversationId: string) =>
     ["brandEnquiries", "byConversation", userId, conversationId] as const,
 };

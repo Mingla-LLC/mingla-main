@@ -457,7 +457,10 @@ DECLARE
     'issue_4931_enqueue_host_spell',
     -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
     -- issue_4931_guest_moments.implementor.pg17 proves it.
-    'guest_moment_enqueue_v1'
+    'guest_moment_enqueue_v1',
+    -- #4931: the one writer behind the host moments (business.*, in-app and push only);
+    -- issue_4931_host_moments.implementor.pg17 proves it.
+    'host_moment_tell_v1'
   ];
   -- Bucket 2: producers exempt because their rows belong to the source-refund
   -- pool, which by #1221's privacy design carries contact NULL and resolves the
@@ -508,7 +511,10 @@ DECLARE
     -- #4931: takes back a waiting push that is no longer true, by UPDATE only.
     'guest_moment_withdraw_v1',
     -- #4931: an answered customer enquiry closes the alerts still waiting, by UPDATE only.
-    'chat_moment_enquiry_answered_v1'
+    'chat_moment_enquiry_answered_v1',
+    -- #4931: a former teammate's waiting pushes are closed by UPDATE; "already told?" only reads.
+    'host_moment_role_v1',
+    'host_moment_told_v1'
   ];
   v_unclassified text;
   v_missing_cc text;

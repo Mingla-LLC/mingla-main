@@ -267,6 +267,8 @@ BEGIN
                    AND public.issue_4111_is_enquiry_team_member(e.brand_id, auth.uid())) THEN
     RAISE EXCEPTION 'enquiry_unavailable' USING ERRCODE = '42501';
   END IF;
+  -- Null while the mute would do nothing for this person: the app then shows no button.
+  IF NOT public.push_moment_on_v1('enquiry_own_mute', auth.uid(), now()) THEN RETURN NULL; END IF;
   RETURN EXISTS (SELECT 1 FROM public.brand_enquiry_mutes m WHERE m.enquiry_id = p_enquiry_id AND m.user_id = auth.uid());
 END $$;
 

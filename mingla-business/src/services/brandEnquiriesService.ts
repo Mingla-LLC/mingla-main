@@ -140,3 +140,14 @@ export async function reportBrandEnquiry(enquiryId: string, reason: string): Pro
   if (error) throw new Error(brandEnquiryErrorMessage(error, "Couldn't report this enquiry"));
 }
 
+
+/** #4931 — this person's own mute for one enquiry. null: not available, so show no button. */
+export async function getBrandEnquiryMuted(enquiryId: string): Promise<boolean | null> {
+  const { data, error } = await supabase.rpc("brand_enquiry_mute_get", { p_enquiry_id: enquiryId });
+  return !error && typeof data === "boolean" ? data : null;
+}
+
+export async function setBrandEnquiryMuted(enquiryId: string, muted: boolean): Promise<void> {
+  const { error } = await supabase.rpc("brand_enquiry_mute_set", { p_enquiry_id: enquiryId, p_muted: muted });
+  if (error) throw new Error(brandEnquiryErrorMessage(error, "Couldn't change alerts for this enquiry"));
+}

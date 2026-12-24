@@ -191,13 +191,16 @@ SELECT pg_temp.moment('4 muting this enquiry silences it for that person only, a
   '{"events business.brand_enquiry_message","owner business.brand_enquiry_message","staff business.brand_enquiry_message"}',
   '{"admin business.brand_enquiry_message","owner business.brand_enquiry_message","staff business.brand_enquiry_message"}', NULL, NULL,
   $$SELECT pg_temp.as_user(10, 'SELECT public.brand_enquiry_mute_set(pg_temp.id(330), true)')$$, :'guest');
-SELECT pg_temp.after('4 mute, read it back, unmute', NULL, ARRAY[$$CREATE TEMP TABLE got(k text, v boolean)$$,
+SELECT pg_temp.after('4 mute, read it back, unmute', 'enquiry_own_mute', ARRAY[$$CREATE TEMP TABLE got(k text, v boolean)$$,
     $$SELECT pg_temp.as_user(10, 'INSERT INTO got SELECT ''on'', public.brand_enquiry_mute_set(pg_temp.id(330), true)')$$,
     $$SELECT pg_temp.as_user(10, 'INSERT INTO got SELECT ''read'', public.brand_enquiry_mute_get(pg_temp.id(330))')$$,
     $$SELECT pg_temp.as_user(1, 'INSERT INTO got SELECT ''other'', public.brand_enquiry_mute_get(pg_temp.id(330))')$$,
     $$SELECT pg_temp.as_user(10, 'SELECT public.brand_enquiry_mute_set(pg_temp.id(330), false)')$$,
     $$SELECT pg_temp.as_user(10, 'INSERT INTO got SELECT ''after'', public.brand_enquiry_mute_get(pg_temp.id(330))')$$],
   $$(SELECT jsonb_object_agg(k, v) = '{"on": true, "read": true, "other": false, "after": false}' FROM got)$$);
+SELECT pg_temp.after('4 off: the app is told there is nothing to mute', NULL, ARRAY[$$CREATE TEMP TABLE got(k text, v boolean)$$,
+    $$SELECT pg_temp.as_user(10, 'INSERT INTO got SELECT ''read'', public.brand_enquiry_mute_get(pg_temp.id(330))')$$],
+  $$(SELECT v IS NULL FROM got)$$);
 CREATE FUNCTION pg_temp.refused(n integer) RETURNS boolean LANGUAGE plpgsql AS
 $f$ BEGIN PERFORM pg_temp.as_user(n, 'SELECT public.brand_enquiry_mute_set(pg_temp.id(330), true)'); RETURN false;
   EXCEPTION WHEN insufficient_privilege THEN RETURN true; END $f$;
