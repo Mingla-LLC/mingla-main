@@ -237,7 +237,7 @@ export function violations(files) {
     '"biz_record_offering_push_dispatch_result"',
     "if (categoryError)",
     'reason: "category_lookup_unavailable"',
-    "if (existing.error)",
+    'if (inbox.reason === "unread")',
     'reason: "inbox_unavailable"',
     "if (policy.error)",
     'reason: "can_send_unavailable"',
@@ -405,7 +405,7 @@ function selfTest() {
     ["notify", 'input.category_key === "offering_invitation"', "offering-only push seam"],
     ["notify", "if (categoryError)", "category lookup outage"],
     ["notify", "if (policy.error)", "policy lookup outage"],
-    ["notify", "if (existing.error)", "inbox collision reload outage"],
+    ["notify", 'if (inbox.reason === "unread")', "inbox collision reload outage"],
   ];
   for (const [key, line, label] of reversions) {
     if (!clean[key].includes(line)) throw new Error(`self-test fixture missing: ${label}`);

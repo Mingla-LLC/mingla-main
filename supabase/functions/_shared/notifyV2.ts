@@ -1109,7 +1109,7 @@ async function dispatchPersistedOfferingPush(
     key: internalKey,
   });
   if (!inbox.ok) {
-    // Another worker has it; its own result is the one to keep.
+    // The row could not be read back, so nothing is known yet: record no result.
     if (inbox.reason === "unread") return { success: false, reason: "inbox_unavailable" };
     const collision = inbox.reason === "collision";
     const reason = collision ? "inbox_idempotency_collision" : "inbox_unavailable";

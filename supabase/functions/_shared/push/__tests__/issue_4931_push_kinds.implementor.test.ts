@@ -13,6 +13,7 @@ import { guestMomentsKinds } from "../kinds/guestMoments.ts";
 import { hostMomentsKinds } from "../kinds/hostMoments.ts";
 import { staffMomentsKinds } from "../kinds/staffMoments.ts";
 import { saveInboxRow } from "../inboxRow.ts";
+import { SHORT_LINES } from "../shortLines.ts";
 import { ownSenderMessage, resolveOneSignalApp } from "../../push-utils.ts";
 import { parseDeepLink, typeFallbackDestination } from "../../../../../app-mobile/src/services/deepLinkService.ts";
 
@@ -319,4 +320,13 @@ Deno.test("Host and staff rows go to the Host app, except those still routed by 
     "venue_request_action_needed", "venue_request_received",
   ]);
   assertEquals(Object.keys(explorerKinds).filter((k) => resolveOneSignalApp(k) === "business"), []);
+});
+
+Deno.test("every short line is written in each of the app's languages, and fits", () => {
+  const english = [...new Set(Object.values(PUSH_KINDS).map((kind) => kind.short))].sort();
+  assertEquals(Object.keys(SHORT_LINES).length, 27);
+  for (const [language, lines] of Object.entries(SHORT_LINES)) {
+    assertEquals(Object.keys(lines).sort(), english, language);
+    for (const line of Object.values(lines)) assert(line.trim() === line && line.length > 0 && line.length <= 45, `${language}: ${line}`);
+  }
 });

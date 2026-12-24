@@ -45,9 +45,8 @@ $backfill$;
 
 -- ── 2. One app never changes the other's rows ───────────────────────────────
 -- Only the Explorer app deletes here. The Host app hides a row with deleted_at.
-DROP POLICY IF EXISTS "Users can delete own notifications" ON public.notifications;
-CREATE POLICY "Users can delete own notifications" ON public.notifications
-  FOR DELETE USING (
+ALTER POLICY "Users can delete own notifications" ON public.notifications
+  USING (
     (SELECT auth.uid()) = user_id
     AND type NOT LIKE 'business.%' AND type NOT LIKE 'stripe.%' AND type NOT LIKE 'admin.%');
 
