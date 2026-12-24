@@ -10,6 +10,7 @@ import { dispatchV2, type MinimalClient } from "../notifyV2.ts";
 const USER = "49310000-0000-4000-8000-000000000001";
 const FORM = "49310000-0000-4000-8000-0000000000f1";
 const EVENT = "49310000-0000-4000-8000-0000000000e1";
+// The test sees only these: other suites in the same run leave settings behind that change the route.
 const ENV: Record<string, string> = {
   DENO_TESTING: "1",
   ONESIGNAL_APP_ID: "app",
@@ -24,9 +25,6 @@ const ENV: Record<string, string> = {
   TERMII_BASE_URL: "https://v3.api.termii.com",
   TERMII_SENDER_ID: "Mingla",
 };
-
-// Set by other suites in the same run: with them, a push first asks the database about our own sender.
-const UNSET = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
 
 // deno-lint-ignore no-explicit-any
 const client: any = {
@@ -55,9 +53,8 @@ const client: any = {
 async function sendAt(at: string, channel: "push" | "email" | "sms", contact: string | null, country: string | null = null) {
   const called: string[] = [];
   const realFetch = globalThis.fetch;
-  const before = Object.fromEntries([...Object.keys(ENV), ...UNSET].map((k) => [k, Deno.env.get(k)]));
-  for (const [k, v] of Object.entries(ENV)) Deno.env.set(k, v);
-  for (const k of UNSET) Deno.env.delete(k);
+  const realGet = Deno.env.get;
+  Deno.env.get = (name: string) => ENV[name];
   globalThis.fetch = ((input: string | URL | Request) => {
     const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
     called.push(["onesignal", "resend", "twilio", "termii"].find((p) => host.includes(p)) ?? host);
@@ -80,7 +77,7 @@ async function sendAt(at: string, channel: "push" | "email" | "sms", contact: st
   } finally {
     time.restore();
     globalThis.fetch = realFetch;
-    for (const [k, v] of Object.entries(before)) v === undefined ? Deno.env.delete(k) : Deno.env.set(k, v);
+    Deno.env.get = realGet;
   }
 }
 
