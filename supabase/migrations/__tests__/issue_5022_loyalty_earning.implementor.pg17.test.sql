@@ -184,6 +184,20 @@ BEGIN
   PERFORM pg_temp.ok('R-LOST a lost one takes it all', pg_temp.has('b', 'cb', 'points') = 0 AND pg_temp.has('b', 'cb') = 0);
 END $t$;
 
+-- ── A payment plan earns as the money comes in ──────────────────────────────
+DO $t$
+BEGIN
+  PERFORM pg_temp.person('plan'); PERFORM pg_temp.buy('pl', 'e1', 'plan', 1, 9000, 3000);
+  UPDATE public.orders SET installment_plan_root = true WHERE id = pg_temp.u('pl');
+  INSERT INTO public.order_installments(order_id, ordinal, amount_cents, currency, due_at) SELECT pg_temp.u('pl'), i, 3000, 'USD', now() + make_interval(days => 30 * i) FROM generate_series(1, 2) i;
+  PERFORM pg_temp.come('pl1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('I-DEPOSIT only what was paid', pg_temp.has('b', 'plan', 'points')::text, '30');
+  UPDATE public.order_installments SET status = 'collected', collected_at = now(), stripe_payment_intent_id = 'pi_loy_1' WHERE order_id = pg_temp.u('pl') AND ordinal = 1; PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('I-NEXT the next payment adds its own', pg_temp.has('b', 'plan', 'points')::text, '60');
+  UPDATE public.order_installments SET refunded_amount_cents = 3000, status = 'refunded' WHERE order_id = pg_temp.u('pl') AND ordinal = 1; PERFORM pg_temp.work();
+  PERFORM pg_temp.ok('I-BACK and takes them away', pg_temp.has('b', 'plan', 'points') = 30 AND pg_temp.has('b', 'plan') = 1);
+END $t$;
+
 -- ── Who never earns ─────────────────────────────────────────────────────────
 DO $t$
 DECLARE v text;

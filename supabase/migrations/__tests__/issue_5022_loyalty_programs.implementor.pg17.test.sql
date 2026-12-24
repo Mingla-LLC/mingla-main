@@ -415,21 +415,27 @@ END $t$;
 
 -- ── Currency, payment plans, what the senders read ──────────────────────────
 DO $t$
-DECLARE r jsonb; v_ids bigint[]; m public.loyalty_messages%ROWTYPE; v_n integer;
+DECLARE r jsonb; v_ids bigint[]; m public.loyalty_messages%ROWTYPE;
 BEGIN
   PERFORM pg_temp.brand('n', 'Harmattan Club', true, 'NGN'); PERFORM pg_temp.event('ne', 'n', interval '1 hour', 1000000);
   PERFORM pg_temp.live('n', '{"kind":"points","givebackBps":1000,"usualSpendMinor":2000000,"rewards":[{"key":null,"kind":"item","title":"A free drink","worthMinor":400000,"price":null}]}');
   PERFORM pg_temp.person('nk'); PERFORM pg_temp.buy('nko', 'ne', 'nk', 1, 1000000); PERFORM pg_temp.come('nko1'); PERFORM pg_temp.work();
   PERFORM pg_temp.eq('C-NAIRA one point for ₦100', pg_temp.has('n', 'nk', 'points')::text, '100');
+  INSERT INTO public.paystack_disputes(paystack_dispute_id, transaction_reference, brand_id, order_id, amount_cents, currency, status) VALUES ('ps_loy_1', 'ref_loy_1', pg_temp.u('n'), pg_temp.u('nko'), 1000000, 'ngn', 'awaiting-merchant-feedback');
+  PERFORM pg_temp.work(); PERFORM pg_temp.eq('C-DISPUTE an open one takes nothing', pg_temp.has('n', 'nk', 'points')::text, '100');
+  UPDATE public.paystack_disputes SET status = 'resolved', is_resolved = true, resolution = 'declined' WHERE paystack_dispute_id = 'ps_loy_1'; PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('C-WON nor one the host won', pg_temp.has('n', 'nk', 'points')::text, '100');
+  UPDATE public.paystack_disputes SET resolution = 'merchant-accepted' WHERE paystack_dispute_id = 'ps_loy_1'; PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('C-LOST a lost one takes them all', pg_temp.has('n', 'nk', 'points')::text, '0');
   UPDATE public.brands SET default_currency = 'USD', pricing_currency = 'USD' WHERE id = pg_temp.u('n');
   PERFORM public.loyalty_care();
   PERFORM pg_temp.eq('C-CHANGED points close', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('n', 'points')), 'closing');
 
   SELECT array_agg((x.value->>'id')::bigint) INTO v_ids FROM jsonb_array_elements(public.loyalty_alerts_next()) x;
   PERFORM pg_temp.ok('I-ALERTS each is handed over until it is marked', cardinality(v_ids) > 0 AND jsonb_array_length(public.loyalty_alerts_next(v_ids, 200)) = 0);
-  UPDATE public.loyalty_messages SET send_after = now() - interval '3 days' WHERE account_id = pg_temp.u('nk') AND kind = 'closing';
-  SELECT count(*) INTO v_n FROM public.loyalty_messages_next('{}', 500) x WHERE x.send_after < now() - interval '2 days';
-  PERFORM pg_temp.eq('I-STALE old news is never handed over', v_n::text, '0');
+  SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
+  UPDATE public.loyalty_messages SET send_after = now() - interval '3 days' WHERE id = m.id;
+  PERFORM pg_temp.ok('I-STALE old news is never handed over', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next('{}', 500) x WHERE x.id = m.id));
   SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
   PERFORM pg_temp.ok('I-SENT', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next(ARRAY[m.id], 500) x WHERE x.id = m.id));
   PERFORM pg_temp.ok('I-PRIVATE the lock-screen line never names a host', NOT EXISTS (SELECT 1 FROM public.loyalty_messages WHERE private_body ~* 'lantern|harmattan'));
