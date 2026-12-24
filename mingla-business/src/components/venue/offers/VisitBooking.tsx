@@ -92,7 +92,7 @@ import {
   EntrySummaryRows,
   entryStyles,
 } from "./EntryUi";
-import { VisitMoney } from "./VisitMoney";
+import { VisitMoney, visitReceiptLine } from "./VisitMoney";
 import { VenueOfferPassQr } from "./VenueOfferPassQr";
 import { VenueClaimCard, VenuePassInAppBlock, parseVenueHandoff } from "./VenueAppHandoff";
 import { PayModeChoice } from "./PayModeChoice";
@@ -543,6 +543,11 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
   }).find((line) => line.total !== true);
   const vatLine = vatRow === undefined ? null : `${vatRow.muted ? "" : "Includes "}${vatRow.label}: ${vatRow.value}`;
 
+  // The same figures as the rows above it: the server's lines when they are shown.
+  const receiptMoney = moneyLines !== null && moneyLines.totalMinor === pkg.totalDueMinor
+    ? moneyLines
+    : { paidMinor: pkg.paidOnlineMinor + pkg.paidAtVenueMinor, dueMinor: pkg.balanceDueMinor };
+
   const summary = (
     <View
       style={[entryStyles.card, { backgroundColor: palette.card, borderColor: palette.panelBorder }]}
@@ -612,7 +617,7 @@ export function VisitBooking({ groupId, paidReturn, safeTop, safeBottom }: Visit
       {hire === null ? <VisitPackageFacts moneyLines={moneyLines} vatLine={vatLine} booking={booking} pkg={pkg} palette={palette} exponent={exponent} /> : null}
       {view.kind === "confirmed" && booking.paidMinor > 0 && booking.guest.email !== null ? (
         <Text style={[styles.small, { color: palette.secondaryText }]} testID="issue-4490-visit-receipt">
-          {`Paid · receipt sent to ${booking.guest.email}`}
+          {visitReceiptLine({ email: booking.guest.email, paidMinor: receiptMoney.paidMinor, dueMinor: receiptMoney.dueMinor, format: money })}
         </Text>
       ) : view.kind === "confirmed" && booking.paymentCollection === "property" ? (
         <Text style={[styles.small, { color: palette.secondaryText }]}>Paid at the venue</Text>

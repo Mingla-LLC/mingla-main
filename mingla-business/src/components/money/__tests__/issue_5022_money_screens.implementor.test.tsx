@@ -123,23 +123,22 @@ describe("#5022 order list", () => {
   } as OrderRecord;
   test("the tag and amount are the server's; without them there is no tag", async () => {
     const withMoney = await show(<OrderListCard order={order} onPress={jest.fn()} money={readOrderMoneyLines(examples.ticket)} />);
-    expect(withMoney).toContain("−$30.00 off");
+    expect(withMoney).toContain("−$30 off");
     expect(withMoney).toContain("$92.69");
     await TestRenderer.act(() => tree?.unmount());
     expect(await show(<OrderListCard order={order} onPress={jest.fn()} />)).not.toContain("off");
   });
-  test("a plan shows what is paid so far of the total, with the same decimals", async () => {
+  test("a plan shows what is paid so far of the total, whole amounts without decimals (#4557)", async () => {
     const plan = readOrderMoneyLines(examples.paymentPlan)!;
-    expect(plan.paidMinor % 100).toBe(0); // a whole amount used to lose its ".00"
     const text = await show(<OrderListCard order={{ ...order, totalGbpAtPurchase: plan.paidMinor / 100 }} onPress={jest.fn()} money={plan} />);
-    expect(text).toContain("$548.00");
-    expect(text).toContain("of $1,104.00");
+    expect(text).toMatch(/\$548 .*of \$1,104(?!\.)/);
   });
   test("nothing left to pay, or no lines, means no 'of'", async () => {
     expect(await show(<OrderListCard order={order} onPress={jest.fn()} money={readOrderMoneyLines(examples.ticket)} />)).not.toContain(" of ");
     await TestRenderer.act(() => tree?.unmount());
     const older = await show(<OrderListCard order={{ ...order, totalGbpAtPurchase: 548 }} onPress={jest.fn()} />);
-    expect(older).toContain("$548.00");
+    expect(older).toContain("$548");
+    expect(older).not.toContain("$548.00");
     expect(older).not.toContain(" of ");
   });
 });

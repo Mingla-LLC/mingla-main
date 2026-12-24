@@ -10,6 +10,7 @@ import { Text } from "react-native";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { createThemePalette, resolveTheme } from "@mingla/offering-rendering";
 import { parseHireBooking } from "@mingla/brand-rendering/venueOffers/hireModel";
+import { formatVenueMoney } from "@mingla/brand-rendering/venueMoney";
 import { parsePackageBooking } from "@mingla/brand-rendering/venueOffers/packageModel";
 
 const mockRpc = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -25,7 +26,7 @@ import { ReservationDetailSheet } from "../../venue/ReservationDetailSheet";
 import { stayStaffPaymentLinkService } from "../../../services/stayStaffPaymentLinkService";
 import type { Reservation } from "../../../types/venueReservation";
 import { HireFacts } from "../../venue/offers/VisitHireParts";
-import { VisitMoney } from "../../venue/offers/VisitMoney";
+import { VisitMoney, visitReceiptLine } from "../../venue/offers/VisitMoney";
 import { VisitPackageFacts } from "../../venue/offers/VisitPackageParts";
 
 interface Node { children: Array<Node | string> }
@@ -102,6 +103,18 @@ describe("#5022 visit money", () => {
     expect(plain).toContain("Garden lunch");
     expect(plain).toContain("Courtyard");
     expect(plain).not.toContain("390,000");
+  });
+});
+
+describe("#5022 the receipt line", () => {
+  const line = (paidMinor: number, dueMinor: number): string =>
+    visitReceiptLine({ email: "ada@example.com", paidMinor, dueMinor, format: (m) => formatVenueMoney(m, "NGN", 2) });
+  test("something still owed says how much was paid", () => {
+    expect(line(5_000_000, 10_000_000)).toBe("₦50,000 paid. Receipt sent to ada@example.com");
+    expect(line(14_999_900, 100)).not.toMatch(/^Paid/); // even the last naira
+  });
+  test("fully paid keeps today's words", () => {
+    expect(line(15_000_000, 0)).toBe("Paid · receipt sent to ada@example.com");
   });
 });
 

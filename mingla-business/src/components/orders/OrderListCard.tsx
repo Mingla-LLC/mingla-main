@@ -16,7 +16,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { radius as radiusTokens, color, space } from "../../constants/designSystem";
 import type { OrderRecord } from "../../store/orderStore";
 import { buyerOrderReference } from "../../constants/buyerClaimCopy";
-import { formatCurrency } from "../../utils/currency";
+import { formatPrice } from "../../utils/currency";
 
 import { Pill } from "../ui/Pill";
 
@@ -137,18 +137,18 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
       hue: hashStringToHue(order.id),
       initials: getInitials(order.buyer.name),
       offLabel: offMinor > 0 && offCurrency !== null
-        ? `−${formatCurrency(offMinor, offCurrency, true)} off`
+        ? `−${formatPrice(offMinor, offCurrency, true)} off`
         : null,
       amountLabel: money !== null
-        ? money.totalMinor === 0 ? "Free" : formatCurrency(money.paidMinor, money.currency, true)
+        ? money.totalMinor === 0 ? "Free" : formatPrice(money.paidMinor, money.currency, true)
         : order.totalGbpAtPurchase === 0
         ? "Free"
         : order.currency === null
           ? "—"
-          : formatCurrency(order.totalGbpAtPurchase, order.currency),
+          : formatPrice(order.totalGbpAtPurchase, order.currency),
       // A plan or a part-paid order: paid so far, out of the whole price.
       ofTotalLabel: money !== null && money.dueMinor > 0
-        ? `of ${formatCurrency(money.totalMinor, money.currency, true)}`
+        ? `of ${formatPrice(money.totalMinor, money.currency, true)}`
         : null,
       // #4420 — the short reference the guest's receipt shows ("Order
       // 531147C7"), so host and guest read the same thing; never the raw id.

@@ -271,6 +271,7 @@ describe("#4557 single prices are always exact", () => {
       "components/event/PreviewEventView.tsx",
       "components/event/CreatorStep7Preview.tsx",
       "components/brand/ExperienceMiniCard.tsx",
+      "components/orders/OrderListCard.tsx",
     ]) {
       const source = fs.readFileSync(path.join(root, rel), "utf8");
       expect({
@@ -279,10 +280,5 @@ describe("#4557 single prices are always exact", () => {
         exact: /\bformatPrice\(/.test(source),
       }).toEqual({ rel, rounds: false, exact: true });
     }
-    // #5022: a list of orders is read down a column, so every total there has
-    // the same decimals ("$548.00" beside "$92.69"). Still never rounded.
-    const orders = fs.readFileSync(path.join(root, "components/orders/OrderListCard.tsx"), "utf8");
-    expect(orders).not.toContain("formatCurrencyRound");
-    expect(orders).toMatch(/\bformatCurrency\(order\.totalGbpAtPurchase/);
   });
 });
