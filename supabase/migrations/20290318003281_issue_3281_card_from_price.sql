@@ -19,8 +19,8 @@
 -- The window edges match checkout and public search: a start equal to now()
 -- is open, an end equal to now() is closed. A tier with no window behaves as
 -- before, and an event with no tier still answers NULL.
--- Not part of the rule, unchanged: sold-out tiers and tiers sold only at the
--- door still count. is_free is untouched.
+-- Not part of the rule, unchanged: sold-out tiers, tiers that need approval
+-- and tiers sold only at the door still count. is_free is untouched.
 --
 -- The readers. Each one's live definition is pinned by md5, then rewritten in
 -- place: the old price subquery, found exactly once, becomes a call to the
@@ -39,8 +39,10 @@
 --   - pg_brand_experiences_for_place: a place's experiences in Explorer.
 --
 -- Safe before or after the merge: no app change, the same row shapes.
--- Undo: restore the four readers first, then drop the helper (a SQL body
--- records no dependency, so dropping the helper first would break them).
+-- Undo: replace the helper's body with the old plain minimum over the same
+-- tiers (one statement; the readers then answer as before). Never drop the
+-- helper while a reader calls it: a SQL body records no dependency, so the
+-- drop succeeds and every reader then fails.
 -- Gate: __tests__/issue_3281_card_from_price.implementor.pg17.test.sql.
 
 BEGIN;
@@ -89,7 +91,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.issue_3281_card_from_price_cents(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_card_from_price_cents(uuid) TO service_role;
 COMMENT ON FUNCTION public.issue_3281_card_from_price_cents(uuid) IS
-  'Issue #3281: the one owner of a card''s "From" price (I-3281-CARD-FROM-PRICE). Lowest price_cents among tiers not deleted, hidden or paused: first those on sale now, else those whose sales have not ended, else all. Read by pg_public_brand_offering_section, pg_public_brand_upcoming, pg_public_experiences_by_brand and pg_brand_experiences_for_place.';
+  'Issue #3281: the "From" price of the four readers named below (I-3281-CARD-FROM-PRICE). Lowest price_cents among tiers not deleted, hidden or paused: first those on sale now, else those whose sales have not ended, else all. Read by pg_public_brand_offering_section, pg_public_brand_upcoming, pg_public_experiences_by_brand and pg_brand_experiences_for_place.';
 
 -- Swap the old price subquery for the helper call in one reader. The old
 -- subquery must be there exactly once, and gone afterwards.

@@ -4,11 +4,13 @@
 -- pg_public_brand_offering_section, pg_public_brand_upcoming,
 -- pg_public_experiences_by_brand and pg_brand_experiences_for_place.
 -- Run after the full chain on PostgreSQL 17; everything rolls back.
---   P1 the price rule, case by case (c01-c22), on the helper AND on each of
+--   P1 the price rule, case by case (c01-c25), on the helper AND on each of
 --      the four readers called as anon (one experience per case, so every
 --      reader returns it): open tiers first, then tiers not yet ended, then
---      all; window edges; hidden, paused and deleted tiers ignored; free
---      tiers; no tier.
+--      all; window edges in both steps; hidden, paused and deleted tiers
+--      ignored; free tiers; no tier. Unchanged on purpose and pinned: a
+--      door-only tier (c21), a sold-out tier (c24) and an approval tier
+--      (c25) still count.
 --   P2 is_free is unchanged for every case.
 --   P3 an 'event' row and a tier-less RSVP row through the two brand readers;
 --      the happening_now and past sections.
@@ -20,12 +22,16 @@
 --   P6 the four readers keep SECURITY DEFINER, STABLE, search_path, their
 --      exact grants and their result columns; authenticated reads them too.
 --   P7 the case set tells the old rule from the new one: the old subquery
---      answers differently on c02, c03, c06, c08, c10, c16 and c22.
--- MINGLA-INVARIANT: I-3281-CARD-FROM-PRICE | issue #3281 | price_from_cents on a public card comes from issue_3281_card_from_price_cents: over tiers not deleted, hidden or paused, the lowest price among tiers on sale now (sale_start_at NULL or <= now(), sale_end_at NULL or > now()); if none, among tiers whose sales have not ended; if none, among all. The four readers above call it and never take min(price_cents) themselves.
+--      answers differently on c02, c03, c06, c08, c10, c16, c22 and c23.
+--   P8 the Mingla Sites offerings feed, which reads the Experiences rail's
+--      price, carries the new price for an experience.
+-- MINGLA-INVARIANT: I-3281-CARD-FROM-PRICE | issue #3281 | price_from_cents from pg_public_brand_offering_section, pg_public_brand_upcoming, pg_public_experiences_by_brand and pg_brand_experiences_for_place comes from issue_3281_card_from_price_cents: over tiers not deleted, hidden or paused, the lowest price among tiers on sale now (sale_start_at NULL or <= now(), sale_end_at NULL or > now()); if none, among tiers whose sales have not ended; if none, among all. Those four readers call it and never take min(price_cents) themselves.
 -- FAILS-ON-REVERT: a reader back on min(tt.price_cents) -> P1 c02, c03, c06,
 -- c08, c10, c16, c22 for that reader; step 2 (not yet ended) removed -> c06,
--- c22; start made exclusive -> c07; end made inclusive -> c08; the helper
--- granted to anon -> P5; a reader's grants or definer flag changed -> P6.
+-- c22; start made exclusive -> c07; end made inclusive in step 1 -> c08,
+-- in step 2 -> c23; sold-out or approval tiers left out -> c24, c25; the
+-- helper granted to anon -> P5; a reader's grants, definer flag or
+-- search_path changed -> P6; pg_public_experiences_by_brand reverted -> P8.
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -76,7 +82,8 @@ INSERT INTO p_events(slug, expect, expect_free) VALUES
   ('c13', 8000, false), ('c14', 8000, false), ('c15', 5000, false),
   ('c16', 8000, false), ('c17', 0, false),    ('c18', 0, true),
   ('c19', NULL, true),  ('c20', NULL, false), ('c21', 1000, false),
-  ('c22', 8000, false);
+  ('c22', 8000, false), ('c23', 8000, false), ('c24', 5000, false),
+  ('c25', 5000, false);
 INSERT INTO p_events(slug, kind, expect, expect_free) VALUES
   ('e02', 'event', 8000, false), ('r19', 'rsvp', NULL, true);
 INSERT INTO p_events(slug, date_at, expect, expect_free) VALUES
@@ -167,6 +174,21 @@ SELECT p.id, t.name, t.price, 'GBP', t.price = 0, t.s, t.e, t.hidden, t.disabled
     ('b-paid',     'GA', 8000, NULL, NULL, false, false, false, true),
     ('b-free',     'Free',  0, NULL, NULL, false, false, false, true)
   ) AS t(slug, name, price, s, e, hidden, disabled, deleted, online)
+  JOIN p_events p ON p.slug = t.slug;
+-- c23: the early tier ends at this instant and the other opens tomorrow, so
+-- nothing is on sale now and step 2 must already treat the early tier as
+-- ended. c24: a sold-out cheaper tier. c25: a cheaper tier that needs the
+-- host's approval. Both still count (the rule is about sale windows only).
+INSERT INTO public.ticket_types(event_id, name, price_cents, currency, is_free, sale_start_at, sale_end_at, quantity_total, sold_count, requires_approval)
+SELECT p.id, t.name, t.price, 'GBP', false, t.s, t.e, t.total, t.sold, t.approval
+  FROM (VALUES
+    ('c23', 'Early', 5000, NULL::timestamptz, now(), NULL::integer, 0, false),
+    ('c23', 'GA',    8000, now() + interval '1 day', NULL, NULL, 0, false),
+    ('c24', 'Early', 5000, NULL, NULL, 10, 10, false),
+    ('c24', 'GA',    8000, NULL, NULL, NULL, 0, false),
+    ('c25', 'Apply', 5000, NULL, NULL, NULL, 0, true),
+    ('c25', 'GA',    8000, NULL, NULL, NULL, 0, false)
+  ) AS t(slug, name, price, s, e, total, sold, approval)
   JOIN p_events p ON p.slug = t.slug;
 
 -- What each reader answers, read as anon (the role a signed-out buyer has).
@@ -265,7 +287,7 @@ SELECT pg_temp.p_assert(
 
 -- ------------------------------------------------------ P5: the helper
 SELECT pg_temp.p_assert(
-  (SELECT NOT p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=""']
+  (SELECT NOT p.prosecdef AND p.provolatile = 's' AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=""']
           AND p.prorettype = 'bigint'::regtype
      FROM pg_proc p WHERE p.oid = 'public.issue_3281_card_from_price_cents(uuid)'::regprocedure),
   'P5 the helper is not SECURITY DEFINER, is STABLE, has an empty search_path and returns bigint');
@@ -299,7 +321,7 @@ $p5$;
 -- ------------------------------------------------- P6: the four readers
 SELECT pg_temp.p_assert(
   (SELECT bool_and(p.prosecdef AND p.provolatile = 's'
-                   AND p.proconfig = ARRAY['search_path=public, pg_temp']
+                   AND p.proconfig IS NOT DISTINCT FROM ARRAY['search_path=public, pg_temp']
                    AND pg_get_userbyid(p.proowner) = 'postgres') AND count(*) = 4
      FROM pg_proc p
     WHERE p.oid IN (
@@ -356,7 +378,22 @@ SELECT pg_temp.p_assert(
             WHERE tt.event_id = p.id AND tt.deleted_at IS NULL
               AND tt.is_hidden IS NOT TRUE AND tt.is_disabled IS NOT TRUE)
           IS DISTINCT FROM p.expect)
-    = ARRAY['c02', 'c03', 'c06', 'c08', 'c10', 'c16', 'c22'],
-  'P7 the old minimum differs from the new price on exactly c02, c03, c06, c08, c10, c16 and c22');
+    = ARRAY['c02', 'c03', 'c06', 'c08', 'c10', 'c16', 'c22', 'c23'],
+  'P7 the old minimum differs from the new price on exactly c02, c03, c06, c08, c10, c16, c22 and c23');
+
+-- ------------------------------------------ P8: the Mingla Sites feed
+DO $p8$
+DECLARE v_feed jsonb; v_got jsonb;
+BEGIN
+  SET LOCAL ROLE service_role;
+  v_feed := public.brand_site_offerings_feed_for_brand('32816f00-0000-4000-8100-000000000001');
+  RESET ROLE;
+  SELECT o INTO v_got FROM jsonb_array_elements(v_feed->'offerings') o
+   WHERE o->>'kind' = 'experience' AND o->>'slug' = 'i3281-cfp-c02';
+  PERFORM pg_temp.p_assert(v_got IS NOT NULL, 'P8 the Sites feed lists experience c02');
+  PERFORM pg_temp.p_assert((v_got->>'min_price_minor')::bigint = 8000,
+    format('P8 the Sites feed prices experience c02 at 8000, got %s', v_got->>'min_price_minor'));
+END;
+$p8$;
 
 ROLLBACK;
