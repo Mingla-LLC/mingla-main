@@ -7765,7 +7765,8 @@
       "paths": [
         "mingla-business/src/hooks/useBrandEnquiries.ts",
         "mingla-business/src/services/brandEnquiryList.ts",
-        "mingla-business/src/utils/brandEnquiryWaiting.ts"
+        "mingla-business/src/utils/brandEnquiryWaiting.ts",
+        "mingla-business/src/services/brandEnquiriesService.ts"
       ]
     },
     {
@@ -7908,7 +7909,8 @@
       "paths": [
         "mingla-business/src/components/forms/RosterAnswersProbe.tsx",
         "mingla-business/src/components/ui/ScreenHeader.tsx",
-        "mingla-business/src/utils/guestRosterPills.ts"
+        "mingla-business/src/utils/guestRosterPills.ts",
+        "mingla-business/app/rsvp/[id]/guests.tsx"
       ]
     },
     {
@@ -8643,7 +8645,8 @@
     {
       "capability_key": "discover-save-and-schedule",
       "paths": [
-        "app-mobile/src/hooks/useCalendarEntries.ts"
+        "app-mobile/src/hooks/useCalendarEntries.ts",
+        "app-mobile/src/hooks/usePostExperienceCheck.ts"
       ]
     },
     {
@@ -8709,7 +8712,48 @@
         "app-mobile/src/utils/notificationsLive.ts",
         "mingla-business/src/realtime/businessNotificationsLive.ts",
         "mingla-business/src/realtime/notificationsLive.ts",
-        "supabase/migrations/20290315104943_issue_4943_b13_notifications_broadcast.sql"
+        "supabase/migrations/20290315104943_issue_4943_b13_notifications_broadcast.sql",
+        "app-mobile/src/components/profile/notificationPrefsMatrix.ts",
+        "app-mobile/src/i18n/locales/ar/notifications.json",
+        "app-mobile/src/i18n/locales/bin/notifications.json",
+        "app-mobile/src/i18n/locales/bn/notifications.json",
+        "app-mobile/src/i18n/locales/de/notifications.json",
+        "app-mobile/src/i18n/locales/el/notifications.json",
+        "app-mobile/src/i18n/locales/en/notifications.json",
+        "app-mobile/src/i18n/locales/es/notifications.json",
+        "app-mobile/src/i18n/locales/fr/notifications.json",
+        "app-mobile/src/i18n/locales/ha/notifications.json",
+        "app-mobile/src/i18n/locales/he/notifications.json",
+        "app-mobile/src/i18n/locales/hi/notifications.json",
+        "app-mobile/src/i18n/locales/id/notifications.json",
+        "app-mobile/src/i18n/locales/ig/notifications.json",
+        "app-mobile/src/i18n/locales/it/notifications.json",
+        "app-mobile/src/i18n/locales/ja/notifications.json",
+        "app-mobile/src/i18n/locales/ko/notifications.json",
+        "app-mobile/src/i18n/locales/ms/notifications.json",
+        "app-mobile/src/i18n/locales/nl/notifications.json",
+        "app-mobile/src/i18n/locales/pl/notifications.json",
+        "app-mobile/src/i18n/locales/pt/notifications.json",
+        "app-mobile/src/i18n/locales/ro/notifications.json",
+        "app-mobile/src/i18n/locales/ru/notifications.json",
+        "app-mobile/src/i18n/locales/sv/notifications.json",
+        "app-mobile/src/i18n/locales/th/notifications.json",
+        "app-mobile/src/i18n/locales/tr/notifications.json",
+        "app-mobile/src/i18n/locales/uk/notifications.json",
+        "app-mobile/src/i18n/locales/vi/notifications.json",
+        "app-mobile/src/i18n/locales/yo/notifications.json",
+        "app-mobile/src/i18n/locales/zh/notifications.json",
+        "mingla-business/assets/ic_onesignal_large_icon_default.png",
+        "mingla-business/assets/ic_stat_onesignal_default.png",
+        "mingla-business/src/hooks/useNotificationTypePrefs.ts",
+        "mingla-business/src/utils/brandGroupNotificationForeground.ts",
+        "supabase/functions/_shared/adapters/pushAdapter.ts",
+        "supabase/functions/_shared/notificationSafeError.ts",
+        "supabase/functions/_shared/push-translations.ts",
+        "supabase/functions/_shared/push-utils.ts",
+        "supabase/functions/_shared/push/offeringClaim.ts",
+        "supabase/functions/_shared/stripeEdgeAuth.ts",
+        "supabase/functions/notify-lifecycle/index.ts"
       ]
     },
     {
