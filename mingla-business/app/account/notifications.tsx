@@ -53,14 +53,12 @@ import {
   type NotificationPrefs,
 } from "../../src/store/notificationPrefsStore";
 import {
+  useNotificationChannelPrefs,
   useNotificationTypePrefs,
+  type ChannelPrefChannel,
   type PrefChannel,
 } from "../../src/hooks/useNotificationTypePrefs";
 import { HOST_CHANNEL_GROUPS } from "../../src/constants/hostChannelPrefKinds";
-import {
-  useNotificationChannelPrefs,
-  type ChannelPrefChannel,
-} from "../../src/hooks/useNotificationChannelPrefs";
 import { useAuth } from "../../src/context/AuthContext";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
