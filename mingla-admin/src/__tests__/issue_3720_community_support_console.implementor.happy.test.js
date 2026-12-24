@@ -86,11 +86,9 @@ describe("#3720 F — console tabs and embeds", () => {
 });
 
 describe("#3720 F — communityService wires Slice E RPCs", () => {
-  it("calls the announcement / roadmap / staff / online RPCs", () => {
+  it("calls the roadmap / staff / online RPCs", () => {
     for (const name of [
-      "community_upsert_announcement",
-      "community_publish_announcement",
-      "community_archive_announcement",
+      // [TEST-MOD #4931] the announcement calls left with their page.
       "community_upsert_roadmap_card",
       "community_reorder_roadmap",
       "community_set_staff",

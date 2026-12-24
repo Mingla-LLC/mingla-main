@@ -10,7 +10,7 @@
 //         the Community area, and keeps its capability-contract row
 //   W6-5  the inbox counts come from the inbox's own rows (staff-created
 //         threads included), so a count always matches the list
-//   W6-6  failed announcement pushes are found and retried through the
+//   W6-6  failed pushes are found and retried through the
 //         existing retry path, Admin-only
 //   W6-7  Roadmap links (Work cards) open Community, old links still count
 //
@@ -50,7 +50,6 @@ import {
 import { communitySupportTabsForAccess } from "../lib/communitySupportAccess.js";
 import { COMMUNITY_SUPPORT_TAB_CONTRACT } from "../lib/communitySupportCapabilityContract.js";
 import { conversationRow, needsReplyCount, splitInbox } from "../lib/supportInboxModel.js";
-import { announcementsWithFailedPushes, pushDelivery } from "../lib/announcementDelivery.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
@@ -70,8 +69,8 @@ const OLD_TAB_HOME = {
   email: "#/email?x=1",
   blog: "#/blog?x=1",
   team: "#/admin",
-  announcements: "#/announcements?x=1",
-  roadmap: "#/announcements",
+  announcements: "#/push?tab=sent", // [TEST-MOD #4931] retired; what was sent is in Push, Sent
+  roadmap: "#/push?tab=sent",
   ideas: "#/work-board?support=open",
   questions: "#/work-board?support=open",
   moderation: "#/work-board?support=open",
@@ -102,7 +101,7 @@ describe("W6-1 old console addresses", () => {
     assert.equal(redirectHash(`#/support?conversation=${id}`), `#/work-board?support=open&conversation=${id}`);
     // [TEST-MOD #4420] the Product board and Roadmap screen are retired.
     assert.equal(redirectHash(`#/community-support?tab=product&signal=${id}`), "#/work-board?type=tickets");
-    assert.equal(redirectHash(`#/community-support?tab=roadmap&card=${id}`), "#/announcements");
+    assert.equal(redirectHash(`#/community-support?tab=roadmap&card=${id}`), "#/push?tab=sent"); // [TEST-MOD #4931]
     assert.equal(redirectHash("#/community-support?tab=team"), "#/admin"); // [TEST-MOD #4677]
   });
 });
@@ -156,7 +155,7 @@ describe("W6-3 access is unchanged", () => {
   // [TEST-MOD #4677] the Support page's inbox and People and roles tabs are now
   // Work's Support panel (the Support area and admins) and Team and roles.
   const NOW = {
-    admin: ["announcements", "blog", "brand-groups", "email", "feature-guide", "links"],
+    admin: ["blog", "brand-groups", "email", "feature-guide", "links", "push"], // [TEST-MOD #4931] Push holds what Announcements did
     supportTeammate: ["blog", "brand-groups", "email", "feature-guide", "links"],
     supportOnly: ["blog", "brand-groups", "email", "feature-guide", "links"],
     communityOnly: ["blog", "email"],
@@ -166,7 +165,7 @@ describe("W6-3 access is unchanged", () => {
   it("each person sees exactly the surviving tabs and screens they saw before", () => {
     // #4383: a moved tab is now its own screen, opened by canOpenPage.
     assert.equal(/\n\s+community: /.test(read("App.jsx")), false, "Community is retired: no route");
-    const SCREENS = ["email", "blog", "links", "announcements", "brand-groups", "feature-guide"]; // #4452: + Brand groups; #4420: + Feature guide
+    const SCREENS = ["email", "blog", "links", "push", "brand-groups", "feature-guide"]; // #4452: + Brand groups; #4420: + Feature guide
     for (const [who, access] of Object.entries(PEOPLE)) {
       const support = ids(communitySupportTabsForAccess(access, SUPPORT_PAGE_TABS));
       const opensSupport = canOpenPage(access, "support");
@@ -178,7 +177,7 @@ describe("W6-3 access is unchanged", () => {
   });
 
   it("Admin-only tabs stay Admin-only; Email and Blog are every teammate's", () => {
-    for (const tab of ["team", "announcements"]) { // [TEST-MOD #4420] roadmap and product rows retired
+    for (const tab of ["team", "push"]) { // [TEST-MOD #4420] roadmap and product rows retired
       assert.equal(COMMUNITY_SUPPORT_TAB_CONTRACT[tab].area, AREA.ADMIN_CONSOLE, tab);
     }
     assert.equal(COMMUNITY_SUPPORT_TAB_CONTRACT.email.area, AREA.EMAIL_DRAFTS);
@@ -246,48 +245,28 @@ describe("W6-5 the inbox counts match the inbox", () => {
   });
 });
 
-describe("W6-6 failed announcement pushes", () => {
-  const delivery = (campaign, channels) => ({ campaign_id: campaign, channels });
-  const rows = [
-    { id: "a2", title: "Payouts", published_at: "2026-10-18T10:00:00Z", delivery: delivery("c2", { push_accepted: 13, push_failed: 23, push_retrying: 0 }) },
-    { id: "a1", title: "Older", published_at: "2026-10-01T10:00:00Z", delivery: delivery("c1", { push_accepted: 5, push_failed: 2 }) },
-    { id: "a3", title: "Healthy", published_at: "2026-10-20T10:00:00Z", delivery: delivery("c3", { push_accepted: 30, push_failed: 0 }) },
-    { id: "a4", title: "Draft", published_at: null, delivery: null },
-  ];
-
-  it("lists announcements with failed pushes, newest first, with what was tried", () => {
-    const failed = announcementsWithFailedPushes(rows);
-    assert.deepEqual(failed.map((row) => [row.id, row.failed, row.tried, row.campaignId]), [["a2", 23, 36, "c2"], ["a1", 2, 7, "c1"]]);
-    assert.deepEqual(announcementsWithFailedPushes(null), []);
-    assert.equal(pushDelivery({ delivery: delivery("c", { push_failed: "x" }) }).failed, 0);
-    assert.deepEqual(announcementsWithFailedPushes([{ id: "n", delivery: { channels: { push_failed: 3 } } }]), [], "no campaign, nothing to retry");
-  });
-
-  it("the Announcements screen (Admins only) shows the banner, and Retry reuses the Announcements path", () => {
-    // #4383: the banner moved with the announcements to their own screen.
-    const page = read("pages/communications/AnnouncementsPage.jsx");
-    assert.match(page, /<FailedPushBanner \/>/);
-    const banner = read("components/community/FailedPushBanner.jsx");
-    assert.match(banner, /retryAnnouncementDelivery\(confirming\.campaignId\)/);
-    assert.match(banner, /<LoadError/);
-    assert.match(banner, /<Modal open=\{Boolean\(confirming\)\}/);
-    assert.equal(/\.rpc\(|invokeWithRefresh|functions\.invoke/.test(banner), false, "no new sender");
-    const announcements = read("components/community/AnnouncementsPanel.jsx");
-    assert.match(announcements, /<th className="p-3">Push failed<\/th>/);
-    assert.match(announcements, /Retry failed/);
+// [TEST-MOD #4931] the banner left with the Announcements page: Push, Sent marks
+// what failed and its Retry uses the same server call.
+describe("W6-6 failed pushes", () => {
+  it("Sent offers Retry for what failed, through the one retry call", () => {
+    assert.match(read("components/push/SentTab.jsx"), /Retry \{count\(r\.failed\)\}/);
+    assert.match(read("pages/communications/PushPage.jsx"), /retryPushDelivery\(push\.campaign_id\)/);
+    for (const gone of ["pages/communications/AnnouncementsPage.jsx", "components/community/AnnouncementsPanel.jsx", "components/community/FailedPushBanner.jsx", "lib/announcementDelivery.js"]) {
+      assert.equal(fs.existsSync(path.join(SRC, gone)), false, gone);
+    }
   });
 });
 
 // [TEST-MOD #4420] the Roadmap screen is retired: Work cards no longer link to
-// it (the wording is approved on the card), and old Roadmap links open
-// Announcements; the Write an announcement link stays.
+// it (the wording is approved on the card). [TEST-MOD #4931] old Roadmap links
+// open Push on Sent, and the card links to Push.
 describe("W6-7 Roadmap links", () => {
   const id = "00000000-0000-4000-8000-0000000000aa";
-  it("old Roadmap, Community and console links open Announcements; Work cards keep the announcement link", () => {
+  it("old Roadmap, Community and console links open Push on Sent; Work cards link to Push", () => {
     for (const hash of [`#/roadmap?card=${id}`, `#/community?tab=roadmap&card=${id}`, `#/community-support?tab=roadmap&card=${id}`]) {
-      assert.equal(redirectHash(hash), "#/announcements", hash);
+      assert.equal(redirectHash(hash), "#/push?tab=sent", hash);
     }
     assert.equal(read("lib/opsModel.js").includes("roadmapDraftHref"), false);
-    assert.equal(read("components/ops/WordingQueue.jsx").includes('href="#/announcements"'), true);
+    assert.equal(read("components/ops/WordingQueue.jsx").includes('href="#/push"'), true);
   });
 });

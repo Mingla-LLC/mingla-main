@@ -52,7 +52,7 @@ export const ROLE_TABLE = Object.freeze([
   ["Brand groups and Feature Guide", "Yes", "Yes", "Yes", "—"],
   ["Available switch and support alerts", "Alerts if on", "Yes", "Yes", "—"],
   ["Approve support issue → product work", "Yes", "—", "Yes", "—"],
-  ["Announcements, Roadmap, Email, Product Inbox", "Yes", "—", "—", "—"],
+  ["Push, Roadmap, Email, Product Inbox", "Yes", "—", "—", "—"],
   ["People and roles (grant / remove)", "Yes", "—", "—", "—"],
 ]);
 
@@ -67,7 +67,7 @@ export const ROLE_EXPLAINER = Object.freeze([
   }),
   Object.freeze({
     title: "Owners and Admins.",
-    body: "Can already do all of it, plus Announcements, Roadmap and Email. Turning the rota on just adds them to alerts and availability.",
+    body: "Can already do all of it, plus Push, Roadmap and Email. Turning the rota on just adds them to alerts and availability.",
   }),
 ]);
 

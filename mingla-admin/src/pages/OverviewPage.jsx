@@ -5,7 +5,7 @@
 //     summary), hosts with a next event (and how many have none), and the Work
 //     cards due today for you, with the overdue count (#4270).
 //   - "Needs you today": Money, Platform health, Work, Support and Inbound
-//     leads, plus failed announcement pushes for admins, in one list
+//     leads, plus pushes that need a look for admins, in one list
 //     (lib/dashboardToday.js). A source that failed to load
 //     says so with Retry; it is never read as "nothing needs you". #4711:
 //     venue claims waiting for review join it, with a Review claims button.
@@ -26,7 +26,7 @@ import { getDashboardSummary } from "../services/dashboardService";
 import { getMinglaMoneySummary } from "../services/adminMoneyService";
 import { getApiHealth } from "../services/apiHealthService";
 import { getQueueHealth } from "../services/queueHealthService";
-import { listAnnouncementDeliveries } from "../services/communityService";
+import { getPushHome } from "../services/communicationsService";
 import { useAuth } from "../context/AuthContext";
 import { AREA } from "../lib/access";
 import { useReviewCount } from "../hooks/useReviewCount";
@@ -76,11 +76,11 @@ export function OverviewPage() {
   const loadMoney = useCallback(() => getMinglaMoneySummary(null, null), []);
   const loadHealth = useCallback(() => getApiHealth(), []);
   const loadQueue = useCallback(() => getQueueHealth(), []);
-  // #4130 (integration): failed announcement pushes, for admins only (the
-  // delivery list is an admin RPC); nobody else's dashboard reads it.
+  // #4931: pushes that need a look, for admins only (it is an admin RPC);
+  // nobody else's dashboard reads it.
   const { access } = useAuth();
   const isAdmin = Array.isArray(access?.areas) && access.areas.includes(AREA.ADMIN_CONSOLE);
-  const loadPushes = useCallback(() => (isAdmin ? listAnnouncementDeliveries() : Promise.resolve(null)), [isAdmin]);
+  const loadPushes = useCallback(() => (isAdmin ? getPushHome() : Promise.resolve(null)), [isAdmin]);
 
   const summary = useServerRead(loadSummary);
   const profit = useServerRead(loadProfit);
@@ -100,8 +100,8 @@ export function OverviewPage() {
   const signups = s ? weekTrend(s.signups?.last7, s.signups?.prev7) : null;
   const tickets = s ? weekTrend(s.paid_tickets?.last7, s.paid_tickets?.prev7) : null;
   const profitUsd = profit.data ? headline(profit.data).profit.usdTotal : null;
-  const items = needsYouToday({ work, money, health, queue, summary, announcements: isAdmin ? pushes : undefined, claims });
-  const retryFor = { money: money.retry, health: health.retry, queue: queue.retry, summary: summary.retry, work: () => review.refetch?.(), announcements: pushes.retry, claims: () => claims.refetch?.() };
+  const items = needsYouToday({ work, money, health, queue, summary, pushes: isAdmin ? pushes : undefined, claims });
+  const retryFor = { money: money.retry, health: health.retry, queue: queue.retry, summary: summary.retry, work: () => review.refetch?.(), pushes: pushes.retry, claims: () => claims.refetch?.() };
   const weekly = s ? weeklyRows(s) : [];
   const stillChecking = [money, health, summary, work, claims].some((x) => x.status === "loading");
 

@@ -2,8 +2,8 @@
  * #3988 — the Community & Support tab contract. #4383: the screen and tab
  * contract — every row names the `page` that shows it: "support" for a tab
  * of the Support page, or the row's own page id for a Communications screen
- * (Email, Blog, Links page, Announcements, Overview, Push, Brand groups,
- * Feature guide).
+ * (Email, Blog, Links page, Overview, Push, Brand groups, Feature guide).
+ * #4931: Announcements is retired; the push row holds what replaced it.
  *
  * #4420: Community and the Roadmap screen are retired, so their rows (ideas,
  * questions, moderation, enquiry-reports, product, roadmap) are gone; the
@@ -33,24 +33,6 @@ const EMAIL_DRAFTS = "email_drafts";
 const BLOG = "blog";
 
 export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
-  announcements: Object.freeze({
-    page: "announcements",
-    area: ADMIN,
-    panel: "components/community/AnnouncementsPanel.jsx",
-    rpcs: Object.freeze([
-      "community_archive_announcement",
-      "community_publish_announcement",
-      "community_upsert_announcement",
-      "issue_3720_admin_announcement_deliveries",
-      "issue_3720_admin_list_roadmap_cards",
-      "issue_3720_admin_retry_announcement",
-      "issue_3720_admin_upsert_announcement",
-      // #4383: Publish now or Schedule, and Unschedule.
-      "issue_4383_announcement_schedule",
-      "issue_4383_announcement_unschedule",
-    ]),
-    functions: Object.freeze([]),
-  }),
   support: Object.freeze({
     // #4677: Support lives in Work. The Support page and its desk are retired;
     // requests (a Work ticket card and its host conversation) are listed and
@@ -185,7 +167,6 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
     // through admin-send-email (any active teammate, its own fetch helper).
     rpcs: Object.freeze([
       "issue_3720_admin_retry_announcement",
-      "issue_4383_announcement_unschedule",
       "issue_4383_communications_failures",
       "issue_4383_push_cancel",
       "issue_4383_roadmap_cancel_notice",
@@ -200,11 +181,23 @@ export const COMMUNITY_SUPPORT_TAB_CONTRACT = Object.freeze({
     area: ADMIN,
     panel: "pages/communications/PushPage.jsx",
     rpcs: Object.freeze([
+      "admin_custom_alert_count_v1",
+      "admin_custom_alert_delete_v1",
+      "admin_custom_alert_save_v1",
+      "admin_custom_alert_test_v1",
+      "admin_push_alert_save_v1",
+      "admin_push_alert_skip_v1",
+      "admin_push_alert_test_v1",
+      "admin_push_alerts_v1",
+      "admin_push_home_v1",
+      "admin_push_save_v1",
+      "admin_push_schedule_v1",
+      "admin_push_sent_v1",
+      "admin_push_stop_v1",
       "issue_3720_admin_retry_announcement",
       "issue_4383_push_cancel",
       "issue_4383_push_list",
       "issue_4383_push_preview",
-      "issue_4383_push_save",
       "issue_4383_push_send_now",
       "issue_4383_push_test_to_me",
     ]),

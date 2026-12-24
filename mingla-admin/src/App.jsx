@@ -39,7 +39,6 @@ import { PricingPage } from "./pages/PricingPage";
 // #4383 — Communications: what we tell hosts and explorers, each its own screen.
 import { CommunicationsOverviewPage } from "./pages/communications/CommunicationsOverviewPage";
 import { PushPage } from "./pages/communications/PushPage";
-import { AnnouncementsPage } from "./pages/communications/AnnouncementsPage";
 // #4420 — the Feature guide's own screen (the Roadmap screen is retired).
 import { FeatureGuidePage } from "./pages/communications/FeatureGuidePage";
 import { EmailPage } from "./pages/EmailPage";
@@ -133,12 +132,11 @@ const PAGES = {
   // and support roles in Team and roles; #/support, #/community and
   // #/community-support redirect (lib/adminRoutes.js).
   // ── Communications ── #4383: Email, Blog and Links page came out of
-  // Support, Announcements out of Community; their old tab addresses
-  // redirect here (lib/adminRoutes.js). #4420: the Roadmap screen is retired
-  // (#/roadmap opens Announcements) and the Feature guide is its own screen.
+  // Support; their old tab addresses redirect here (lib/adminRoutes.js).
+  // #4420: the Feature guide is its own screen. #4931: Announcements are
+  // pushes now, so their page is retired (its address opens Push on Sent).
   communications: CommunicationsOverviewPage,
   push: PushPage,
-  announcements: AnnouncementsPage,
   "feature-guide": FeatureGuidePage,
   email: EmailPage,
   // #4962: sender health, holds and sending addresses.

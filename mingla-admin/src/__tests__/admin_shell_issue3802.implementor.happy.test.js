@@ -68,7 +68,7 @@ const MENU = [
   // [TEST-MOD #4677] the Support group is retired: Support lives in Work, support roles in Team and roles.
   // #4383: what we tell hosts and explorers, each its own screen.
   // [TEST-MOD #4420] Roadmap retired; the Feature guide is its own screen, last in the group.
-  ["Communications", ["communications", "push", "announcements", "email", "blog", "links", "brand-groups", "website-pages", "email-health", "feature-guide"]], // #4452 §7.2: + Brand groups; §7.0: + Website pages
+  ["Communications", ["communications", "push", "email", "blog", "links", "brand-groups", "website-pages", "email-health", "feature-guide"]], // [TEST-MOD #4931] - Announcements; #4452 §7.2: + Brand groups; §7.0: + Website pages
   ["Business", ["people", "brands", "claims", "business-offerings"]], // #4711: + Venue claims
   ["Money", ["mingla-money", "business-payments", "checkout-recovery", "business-orders", "business-money-ledger", "refund-operations", "subscriptions", "pricing"]],
   ["Explorer app", ["placepool", "explorer-report", "explorer-save-nudge"]], // [TEST-MOD #4912] + City and event report, + New explorer nudge
@@ -85,7 +85,7 @@ const LABELS = {
   // #4130 + #3872: the Creator Program pages keep their #3872 labels.
   "program-gigs": "Gigs", "program-disputes": "Disputes", automations: "Automations", // [TEST-MOD #4847] S1
   flows: "Flows", "content-calendar": "Calendar", "team-dashboard": "Team dashboard", // #4452 A1.8: Leads; [TEST-MOD #4847] S4: Flows
-  communications: "Overview", push: "Push", announcements: "Announcements", email: "Email", "email-health": "Email health", blog: "Blog", links: "Links page", "brand-groups": "Brand groups", "feature-guide": "Feature guide", "website-pages": "Website pages",
+  communications: "Overview", push: "Push", email: "Email", "email-health": "Email health", blog: "Blog", links: "Links page", "brand-groups": "Brand groups", "feature-guide": "Feature guide", "website-pages": "Website pages",
   people: "People", brands: "Brands", claims: "Venue claims", "business-offerings": "Offerings",
   "mingla-money": "Mingla money", "business-payments": "Payments", "checkout-recovery": "Checkout recovery", "business-orders": "Orders", "business-money-ledger": "Money ledger",
   "refund-operations": "Refund operations", subscriptions: "Subscriptions", pricing: "Pricing and limits",
@@ -158,7 +158,7 @@ describe("#3802 S-2: every page is in the menu exactly once", () => {
     // #4517: + Messages (menu entry under Dashboard; its top-bar button opens the same page).
     // #4383: + the Communications group (Overview, Push, Announcements,
     // Roadmap, Email, Blog, Links page).
-    assert.equal(ids.length, 44); // [TEST-MOD #4962] + Email health. [TEST-MOD #4912] + City and event report, + New explorer nudge. [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations. [TEST-MOD #4928] S6: + Checkout recovery.
+    assert.equal(ids.length, 43); // [TEST-MOD #4931] - Announcements. [TEST-MOD #4962] + Email health. [TEST-MOD #4912] + City and event report, + New explorer nudge. [TEST-MOD #4847] S4: + Flows, - Grading, - Forms, - Booking. S1: - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations. [TEST-MOD #4928] S6: + Checkout recovery.
     // [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; #4294: + Company tools; #4273: + SMS countries; #4452: + Brand groups, + Forms, + Website pages
   });
   it("the menu plus governed Ads deep links are the app's pages (the role Home aside)", () => {

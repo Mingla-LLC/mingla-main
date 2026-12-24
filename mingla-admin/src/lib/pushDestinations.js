@@ -36,9 +36,9 @@ export const PUSH_AUDIENCES = Object.freeze([
 ]);
 
 export const PUSH_TITLE_MAX = 65;
-export const PUSH_BODY_MAX = 178;
-// The drain sends a broadcast at 12 a minute (the migration's pacing).
-export const PUSH_ROWS_PER_MINUTE = 12;
+export const PUSH_BODY_MAX = 1000;
+export const PUSH_TODO_MAX = 500;
+export const PUSH_BUTTON_MAX = 24;
 
 export function audienceLabel(value) {
   return PUSH_AUDIENCES.find((a) => a.value === value)?.label || "Unknown audience";
@@ -67,19 +67,24 @@ export function hostDestinationLabel(value) {
 /** "Explorer app: Discover · Host app: Home" for the review modal and lists. */
 export function opensLabel(push) {
   const parts = [];
-  if (sendsToExplorers(push?.audience)) parts.push(`Explorer app: ${explorerDestinationLabel(push.explorer_target) || "Explore"}`);
-  if (sendsToHosts(push?.audience)) parts.push(`Host app: ${hostDestinationLabel(push.host_target) || "Community"}`);
-  return parts.join(" · ");
+  if (sendsToExplorers(push?.audience)) parts.push(`${explorerDestinationLabel(push.explorer_target) || "Explore"} in the Explorer app`);
+  if (sendsToHosts(push?.audience)) parts.push(`${hostDestinationLabel(push.host_target) || "Help & Support"} in the Host app`);
+  return parts.join(" and ");
 }
 
 /**
- * How many outbox rows a push makes (each person once per app they are sent
- * in), from the live counts, and roughly how long the paced send takes.
+ * Who a push reaches, from the live counts, and how long it takes at the
+ * server's pace (admin_push_schedule_v1 pace_per_minute). Both send one to
+ * each app, so a host with both apps counts twice in `rows`, never in
+ * `people`. A count that isn't here yet is null, never 0.
  */
-export function pushReach(audience, counts) {
-  const hosts = Number(counts?.hosts) || 0;
-  const explorers = Number(counts?.explorers) || 0;
-  const people = audience === "hosts" ? hosts : audience === "explorers" ? explorers : (Number(counts?.both) || 0);
-  const rows = (sendsToHosts(audience) ? hosts : 0) + (sendsToExplorers(audience) ? explorers : 0);
-  return { people, rows, minutes: Math.max(1, Math.ceil(rows / PUSH_ROWS_PER_MINUTE)) };
+export function pushReach(audience, counts, pace = null) {
+  const known = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  const hosts = known(counts?.hosts);
+  const explorers = known(counts?.explorers);
+  const people = audience === "hosts" ? hosts : audience === "explorers" ? explorers : known(counts?.both);
+  const parts = [sendsToHosts(audience) ? hosts : 0, sendsToExplorers(audience) ? explorers : 0];
+  const rows = parts.includes(null) ? null : parts[0] + parts[1];
+  const perMinute = known(pace);
+  return { people, rows, minutes: rows === null || !perMinute ? null : Math.max(1, Math.ceil(rows / perMinute)) };
 }

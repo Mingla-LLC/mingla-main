@@ -68,6 +68,13 @@ async function reachedBy(panel: string): Promise<Reached> {
       }
     }
   }
+  // [TEST-MOD #4931] Push is a component family with one hook, walked like Blog.
+  if (panel === "pages/communications/PushPage.jsx") {
+    for await (const entry of Deno.readDir(new URL("components/push/", SRC))) {
+      if (entry.isFile) source += `\n${await read(`components/push/${entry.name}`)}`;
+    }
+    source += `\n${await read("hooks/useSentPushes.js")}`;
+  }
   callsIn(source, reached);
   const panelDir = new URL(panel, SRC);
   for (const m of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"([^"]*(?:services|lib)\/[A-Za-z]+)"/g)) {
@@ -105,7 +112,7 @@ Deno.test("every rendered tab and Communications screen has exactly one contract
   assertEquals(CONTRACT.team.page, "admin");
   for (const retired of ["ideas", "questions", "moderation", "enquiry-reports", "product", "roadmap"]) assert(!(retired in CONTRACT), retired);
   const comms = NAV_ITEMS.filter((item: { id: string }) =>
-    ["communications", "push", "announcements", "email", "blog", "links", "brand-groups", "feature-guide"].includes(item.id)).map((item: { id: string }) => item.id);
+    ["communications", "push", "email", "blog", "links", "brand-groups", "feature-guide"].includes(item.id)).map((item: { id: string }) => item.id);
   assertEquals([...COMMUNICATIONS_SCREEN_ROWS].sort(), [...comms].sort(), "every Communications menu entry has a row");
   for (const id of COMMUNICATIONS_SCREEN_ROWS) assertEquals(CONTRACT[id].page, id);
 });

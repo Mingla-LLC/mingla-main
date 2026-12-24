@@ -169,11 +169,11 @@ export const PAGE_ACCESS_UNION = Object.freeze({
   // #4383: the Communications Overview is open to whoever can open any of
   // its screens, and lists only the kinds that person may open. #4420: the
   // Roadmap screen is retired. The Overview keeps its own access: Roadmap was
-  // full admins only (the default), and full admins still open Push and
-  // Announcements, so nobody loses the Overview. The Feature guide joins the
+  // full admins only (the default), and full admins still open Push (#4931:
+  // Announcements are part of it), so nobody loses the Overview. The Feature guide joins the
   // list; it is the Support area, which Links page already admits, so
   // nobody gains it either (tested).
-  communications: Object.freeze(["push", "announcements", "email", "blog", "links", "feature-guide"]),
+  communications: Object.freeze(["push", "email", "blog", "links", "feature-guide"]),
 });
 
 export const TEAM_NAV_GROUP = {

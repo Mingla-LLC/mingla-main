@@ -64,7 +64,7 @@ const SIDEBAR = read("components/layout/Sidebar.jsx");
 const COMMUNICATIONS = [
   ["communications", "Overview", "RadioTower"],
   ["push", "Push", "Send"],
-  ["announcements", "Announcements", "BellRing"],
+  // [TEST-MOD #4931] Announcements are pushes now.
   ["email", "Email", "Mail"],
   ["blog", "Blog", "Newspaper"],
   ["links", "Links page", "Link"],
@@ -84,7 +84,7 @@ describe("C-1 the Communications menu group", () => {
     const group = NAV_GROUPS.find((g) => g.label === "Communications");
     assert.deepEqual(group.items.map((item) => [item.id, item.label, item.icon]), COMMUNICATIONS);
     // #4255 W4 took Notifications out of the menu (Messages is in the top bar): 33 + 7.
-    assert.equal(NAV_ITEMS.length, 44, "[TEST-MOD #4962] + Email health; [TEST-MOD #4912] + City and event report, + New explorer nudge; [TEST-MOD #4847 S4] Forms is Flows; - Grading, - Booking (Flows tabs now); [TEST-MOD #4928] + Checkout recovery; [TEST-MOD #4847] - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations; [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
+    assert.equal(NAV_ITEMS.length, 43, "[TEST-MOD #4931] - Announcements; [TEST-MOD #4962] + Email health; [TEST-MOD #4912] + City and event report, + New explorer nudge; [TEST-MOD #4847 S4] Forms is Flows; - Grading, - Booking (Flows tabs now); [TEST-MOD #4928] + Checkout recovery; [TEST-MOD #4847] - Hosts and creators, - Creators, - Mingla Locals, - Leads, + Grading, + Automations; [TEST-MOD] #4820: + Booking; #4711: + Venue claims; [TEST-MOD #4677] - Support; [TEST-MOD #4420] - Community, - Roadmap, + Feature guide; 35 entries (#4517: + Messages; #4452: + Forms) + the nine Communications screens (#4452: + Brand groups, + Website pages)");
   });
 
   it("each screen is a page App draws, and its icon is registered", () => {
@@ -106,8 +106,7 @@ describe("C-1 the Communications menu group", () => {
     for (const gone of ["<EmailPage", "<BlogPanel", "<LinksPagePanel", "<AnnouncementsPanel", "<RoadmapPanel", "<FailedPushBanner", "community:new-announcement"]) {
       assert.equal(console.includes(gone), false, gone);
     }
-    assert.match(read("pages/communications/AnnouncementsPage.jsx"), /<AnnouncementsPanel \/>/);
-    assert.match(read("pages/communications/AnnouncementsPage.jsx"), /<FailedPushBanner \/>/);
+    assert.equal(fs.existsSync(path.join(SRC, "pages/communications/AnnouncementsPage.jsx")), false); // [TEST-MOD #4931]
     // [TEST-MOD #4420] the Roadmap screen is retired; the Feature guide is a screen.
     assert.equal(fs.existsSync(path.join(SRC, "pages/communications/RoadmapPage.jsx")), false);
     assert.match(read("pages/communications/FeatureGuidePage.jsx"), /<FeatureGuidePanel canManage=\{isAdmin\} \/>/);
@@ -125,15 +124,15 @@ describe("C-2 old addresses land on the new screens", () => {
     [`#/support?tab=blog&view=editor&post=${POST}`, `#/blog?view=editor&post=${POST}`],
     [`#/support?view=editor&tab=blog&post=${POST}`, `#/blog?view=editor&post=${POST}`],
     ["#/support?tab=links", "#/links"],
-    ["#/community?tab=announcements", "#/announcements"],
-    // [TEST-MOD #4420] the Roadmap screen is retired: its addresses open Announcements.
-    [`#/community?tab=roadmap&card=${CARD}`, "#/announcements"],
-    [`#/community?card=${CARD}&tab=roadmap`, "#/announcements"],
+    ["#/community?tab=announcements", "#/push?tab=sent"],
+    // [TEST-MOD #4420] the Roadmap screen is retired; [TEST-MOD #4931] so is Announcements: both open Push on Sent.
+    [`#/community?tab=roadmap&card=${CARD}`, "#/push?tab=sent"],
+    [`#/community?card=${CARD}&tab=roadmap`, "#/push?tab=sent"],
     ["#/community-support?tab=email&x=1", "#/email?x=1"],
     [`#/community-support?tab=blog&view=editor&post=${POST}`, `#/blog?view=editor&post=${POST}`],
     ["#/community-support?tab=links", "#/links"],
-    ["#/community-support?tab=announcements", "#/announcements"],
-    [`#/community-support?x=1&tab=roadmap&card=${CARD}`, "#/announcements"],
+    ["#/community-support?tab=announcements", "#/push?tab=sent"],
+    [`#/community-support?x=1&tab=roadmap&card=${CARD}`, "#/push?tab=sent"],
     [`#/community-support?tab=support&ticket=${CARD}`, "#/work-board?support=open"], // [TEST-MOD #4677]
     // #4452 §7.2: Brand groups' old Community tab keeps the group and the rest.
     [`#/community?tab=brand-groups&group=${CARD}`, `#/brand-groups?group=${CARD}`],
@@ -146,7 +145,7 @@ describe("C-2 old addresses land on the new screens", () => {
 
   // [TEST-MOD #4420] Community and Roadmap are retired addresses now; the Feature guide is live.
   it("the new screens, Support and #/email are live addresses", () => {
-    for (const live of ["#/email", "#/email?view=sent", "#/blog?view=editor&post=x", "#/links", "#/brand-groups", "#/brand-groups?group=x", "#/announcements", "#/feature-guide", "#/communications"]) { // [TEST-MOD #4677] #/support redirects now
+    for (const live of ["#/email", "#/email?view=sent", "#/blog?view=editor&post=x", "#/links", "#/brand-groups", "#/brand-groups?group=x", "#/push?tab=sent", "#/feature-guide", "#/communications"]) { // [TEST-MOD #4677] #/support redirects now
       assert.equal(redirectHash(live), null, live);
     }
     assert.equal(isRetiredPageId("email"), false);
@@ -164,19 +163,18 @@ describe("C-2 old addresses land on the new screens", () => {
 
   it("in-app links point at the new screens", () => {
     assert.match(read("components/blog/BlogPanel.jsx"), /window\.location\.hash = `#\/blog\$\{query \? `\?\$\{query\}` : ""\}`;/);
-    assert.match(read("lib/dashboardToday.js"), /href: "#\/announcements",/);
-    assert.match(read("components/ops/WordingQueue.jsx"), /href="#\/announcements"/);
-    assert.match(read("components/community/FailedPushBanner.jsx"), /see Communications, Announcements\./);
+    assert.match(read("lib/dashboardToday.js"), /"#\/push\?tab=sent"/);
+    assert.match(read("components/ops/WordingQueue.jsx"), /href="#\/push"/);
   });
 });
 
 // [TEST-MOD #4420] the Roadmap screen is retired: Work cards no longer link to
-// a roadmap card, and every old roadmap address opens Announcements.
+// a roadmap card, and ([TEST-MOD #4931]) every old roadmap address opens Push on Sent.
 describe("C-3 roadmap card links", () => {
   const id = "00000000-0000-4000-8000-0000000000aa";
-  it("the new form and both older forms open Announcements", () => {
+  it("the new form and both older forms open Push on Sent", () => {
     for (const hash of [`#/roadmap?card=${id}`, `#/community?tab=roadmap&card=${id}`, `#/community-support?tab=roadmap&card=${id}`]) {
-      assert.equal(redirectHash(hash), "#/announcements", hash);
+      assert.equal(redirectHash(hash), "#/push?tab=sent", hash);
     }
     assert.equal(read("lib/opsModel.js").includes("roadmapDraftHref"), false);
   });
@@ -221,8 +219,9 @@ describe("C-4 nobody gains or loses a panel (I-4383-COMMS-ACCESS-UNCHANGED)", ()
   // [TEST-MOD #4420] Community's tabs and the Roadmap screen are retired
   // (Reported enquiries arrive in the Support inbox, which the "support" panel
   // is); every surviving panel opens for exactly the personas it did.
+  // [TEST-MOD #4931] Announcements became Push, for the same people.
   const RETIRED = ["enquiry-reports", "ideas", "moderation", "product", "questions", "roadmap"];
-  const after = (who) => BEFORE[who].filter((id) => !RETIRED.includes(id));
+  const after = (who) => BEFORE[who].filter((id) => !RETIRED.includes(id)).map((id) => (id === "announcements" ? "push" : id)).sort();
   function panelsAfter(access) {
     const out = [];
     // [TEST-MOD #4677] the Support page is retired: its inbox is Work's Support panel
@@ -231,7 +230,7 @@ describe("C-4 nobody gains or loses a panel (I-4383-COMMS-ACCESS-UNCHANGED)", ()
     const admin = areas.includes(AREA.ADMIN_CONSOLE);
     if (canOpenPage(access, "work-board") && (admin || areas.includes(SUPPORT_OPERATIONS_AREA))) out.push("support");
     if (canOpenPage(access, "admin") && admin) out.push("team");
-    for (const screen of [...Object.values(COMMUNICATIONS_TAB_PAGES), "feature-guide"]) if (canOpenPage(access, screen)) out.push(screen);
+    for (const screen of [...Object.values(COMMUNICATIONS_TAB_PAGES), "push", "feature-guide"]) if (canOpenPage(access, screen)) out.push(screen);
     return out.sort();
   }
 
@@ -245,7 +244,7 @@ describe("C-4 nobody gains or loses a panel (I-4383-COMMS-ACCESS-UNCHANGED)", ()
     const known = NAV_ITEMS.map((i) => i.id);
     for (const [who, access] of Object.entries(PERSONAS)) {
       if (!access || access.status !== "active") continue;
-      for (const screen of ["announcements", "email", "blog", "links", "feature-guide"]) {
+      for (const screen of ["push", "email", "blog", "links", "feature-guide"]) {
         const route = resolveRoute(screen, access, known);
         assert.equal(route.pageId === screen, after(who).includes(screen), `${who} -> ${screen}`);
       }
@@ -254,7 +253,7 @@ describe("C-4 nobody gains or loses a panel (I-4383-COMMS-ACCESS-UNCHANGED)", ()
 
   it("Overview opens for whoever opens any Communications screen, and nobody else", () => {
     for (const [who, access] of Object.entries(PERSONAS)) {
-      const any = ["announcements", "email", "blog", "links", "feature-guide"].some((id) => canOpenPage(access, id)); // [TEST-MOD #4420]
+      const any = ["push", "email", "blog", "links", "feature-guide"].some((id) => canOpenPage(access, id)); // [TEST-MOD #4420]
       assert.equal(canOpenPage(access, "communications"), any, who);
     }
   });
@@ -345,15 +344,16 @@ describe("C-8 the Push composer's wording", () => {
   it("offers exactly the twelve approved screens, by their on-screen names", () => {
     assert.deepEqual(EXPLORER_DESTINATIONS.map((d) => d.label), ["Explore", "Discover", "Likes", "Their tickets", "Profile"]);
     assert.deepEqual(HOST_DESTINATIONS.map((d) => d.value), ["home", "create_event", "payments", "website", "discounts", "followers", "community"]);
-    assert.equal(opensLabel({ audience: "both", explorer_target: "discover", host_target: "home" }), "Explorer app: Discover · Host app: Home");
-    assert.equal(opensLabel({ audience: "hosts", explorer_target: "discover", host_target: "community" }), "Host app: Help & Support");
+    assert.equal(opensLabel({ audience: "both", explorer_target: "discover", host_target: "home" }), "Discover in the Explorer app and Home in the Host app");
+    assert.equal(opensLabel({ audience: "hosts", explorer_target: "discover", host_target: "community" }), "Help & Support in the Host app");
   });
-  it("reach: people for the review, rows paced 12 a minute", () => {
+  it("reach: people for the review, rows at the server's pace", () => {
     const counts = { hosts: 49, explorers: 243, both: 243 };
-    assert.deepEqual(pushReach("hosts", counts), { people: 49, rows: 49, minutes: 5 });
-    assert.deepEqual(pushReach("explorers", counts), { people: 243, rows: 243, minutes: 21 });
-    assert.deepEqual(pushReach("both", counts), { people: 243, rows: 292, minutes: 25 });
-    assert.deepEqual(pushReach("hosts", null), { people: 0, rows: 0, minutes: 1 });
+    assert.deepEqual(pushReach("hosts", counts, 12), { people: 49, rows: 49, minutes: 5 });
+    assert.deepEqual(pushReach("explorers", counts, 12), { people: 243, rows: 243, minutes: 21 });
+    assert.deepEqual(pushReach("both", counts, 12), { people: 243, rows: 292, minutes: 25 });
+    assert.deepEqual(pushReach("hosts", null, 12), { people: null, rows: null, minutes: null }); // [TEST-MOD #4931] no count is never 0
+    assert.equal(pushReach("hosts", counts).minutes, null, "no pace from the server, no made-up time");
   });
   it("server refusals become plain words with the code kept", () => {
     const err = { code: "PT409", message: "already_sending" };
@@ -376,25 +376,27 @@ describe("C-9 the screens and the server", () => {
   it("every issue_4383 RPC the migration grants to authenticated has one service call", () => {
     const sql = fs.readFileSync(path.join(SRC, "../../supabase/migrations/20280608004383_issue_4383_communications_scheduling.sql"), "utf8");
     const granted = [...sql.matchAll(/GRANT EXECUTE ON FUNCTION public\.(issue_4383_[a-z_]+)\([^)]*\) TO authenticated;/g)].map((m) => m[1])
-      .filter((name) => !["issue_4383_push_deep_link", "issue_4383_check_schedule"].includes(name));
+      // [TEST-MOD #4931] admin_push_save_v1 replaced push_save, and announcements retired (20290321034931).
+      .filter((name) => !["issue_4383_push_deep_link", "issue_4383_check_schedule", "issue_4383_push_save", "issue_4383_announcement_schedule", "issue_4383_announcement_unschedule"].includes(name));
     for (const name of granted) assert.match(SERVICE, new RegExp(`supabase\\.rpc\\("${name}"`), name);
   });
-  // [TEST-MOD #4420] the Roadmap screen is retired; Push and Announcements still check.
-  it("Push and Announcements check a Later time in its zone at submit", () => {
-    const push = read("pages/communications/PushPage.jsx");
-    assert.ok((push.match(/checkLaterTime\(form\.later\)/g) || []).length >= 2, "checked at review and again at confirm");
-    assert.match(read("components/community/AnnouncementsPanel.jsx"), /checkLaterTime\(editor\.later\)/);
+  // [TEST-MOD #4931] the check is in lib/pushPage.js pushTime; the drawer runs it before it saves.
+  it("Push checks a Later time in its zone at submit", () => {
+    assert.match(read("lib/pushPage.js"), /checkLaterTime\(form\.later/);
+    assert.match(read("components/push/PushDrawer.jsx"), /const time = pushTime\(form\);\n\s+if \(time\.problem\)/);
   });
   it("every load has an error state with Retry, and no load error is swallowed", () => {
-    for (const file of ["pages/communications/PushPage.jsx", "pages/communications/CommunicationsOverviewPage.jsx", "components/community/AnnouncementsPanel.jsx"]) { // [TEST-MOD #4420] RoadmapPanel retired
+    // [TEST-MOD #4931] each Push tab says what didn't load, with Try again.
+    for (const file of ["components/push/ScheduleTab.jsx", "components/push/AutomaticTab.jsx", "components/push/SentTab.jsx", "pages/communications/CommunicationsOverviewPage.jsx"]) {
       const src = read(file);
-      assert.match(src, /<LoadError/, file);
+      assert.match(src, /<LoadError|didn’t load"[\s\S]{0,200}Try again/, file);
       assert.equal(/catch\s*\(\)\s*\{\s*\}/.test(src), false, `${file}: empty catch`);
     }
   });
-  it("Review shows To, Apps, Opens and When before anything sends", () => {
-    const push = read("pages/communications/PushPage.jsx");
-    for (const term of [">To<", ">Apps<", ">Opens<", ">When<", "Send test to me", "Review and send", "Review and schedule"]) assert.ok(push.includes(term), term);
+  // [TEST-MOD #4931] the approved drawer: sending now asks first; a schedule can be undone.
+  it("Sending now says who gets it and what opens before anything sends", () => {
+    const push = read("components/push/PushDrawer.jsx");
+    for (const term of ["Send this now?", "reachWords(form.audience, counts)", "It opens {opensLabel(", "Test to me", "Review and send"]) assert.ok(push.includes(term), term);
   });
 });
 
@@ -442,6 +444,9 @@ describe("C-11 tester rework (P2-3, P3-1, P3-3)", () => {
     for (const zone of timeZoneOptions(["America/Coyhaique", "Mars/Olympus"])) assert.ok(SERVER_TIME_ZONES.includes(zone), zone);
   });
   it("each audience button has an accessible name", () => {
-    assert.match(read("pages/communications/PushPage.jsx"), /aria-label=\{`\$\{a\.label\}\$\{n === null \? "" : `, \$\{n\} people`\}/);
+    // [TEST-MOD #4931] a named radio group whose buttons read their own words; the count is said beside it.
+    assert.match(read("components/push/PushDrawer.jsx"), /<Choice label="Who gets it" options=\{WHO\}/);
+    assert.match(read("components/push/parts.jsx"), /role="radiogroup" aria-label=\{label\}/);
+    assert.match(read("components/push/parts.jsx"), /role="radio" aria-checked=\{on\}/);
   });
 });

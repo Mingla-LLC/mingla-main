@@ -3,7 +3,7 @@
 // WordingCard is drawn on the work card by CardPersonPanels) the GitHub bridge drafted, with its wording
 // editable here. Publish saves it through the roadmap editor's own path and
 // closes the approval; Not needed archives the draft and closes the
-// approval; Write an announcement opens the announcements tab. Nothing
+// approval; Write a push opens the Push page. Nothing
 // reaches hosts until a person publishes it.
 import { useState } from "react";
 import { Button } from "../ui/Button";
@@ -20,7 +20,7 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 
 // #4130 (Wave 1): also opened inside a roadmap wording card's Work drawer.
 // #4270 W7 rework (D-1): inside the Brand group panel (`onOpenSide` set) the
-// link to Announcements, another page, is not shown.
+// link to Push, another page, is not shown.
 export function WordingCard({ card, myName, onDone, onOpenSide = null }) {
   const { addToast } = useToast();
   const draft = card.roadmap || {};
@@ -71,7 +71,7 @@ export function WordingCard({ card, myName, onDone, onOpenSide = null }) {
         )}
         <div className="flex min-w-0 flex-wrap gap-2">
           {draft.id && <Button className="min-h-11" loading={busy === "publish"} disabled={!!busy || title.trim().length < 1} onClick={publish}>Publish</Button>}
-          <PageLink href="#/announcements" onOpenSide={onOpenSide} hide className={`inline-flex min-h-11 items-center rounded-lg border border-[var(--gray-300)] px-3 text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`}>Write an announcement</PageLink>
+          <PageLink href="#/push" onOpenSide={onOpenSide} hide className={`inline-flex min-h-11 items-center rounded-lg border border-[var(--gray-300)] px-3 text-[13px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--gray-50)] ${FOCUS}`}>Write a push</PageLink>
           <Button variant="ghost" className="min-h-11" loading={busy === "decline"} disabled={!!busy} onClick={notNeeded}>Not needed</Button>
         </div>
       </div>

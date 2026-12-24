@@ -1,370 +1,294 @@
-// #4383 — Communications › Push: a push and a bell item to hosts, explorers
-// or both, now or at a time you pick. Full admins only (lib/access.js
-// default, the same as announcements). Hosts get it in the Host app
-// (business.mingla_update), explorers in the Explorer app
-// (mingla_updates); the server fans it out at 12 a minute so order and
-// payout pushes are never held up. A push only opens a screen in the
-// destination table (supabase/functions/_shared/adminPushDestinations.ts).
+// Issue #4931 — Communications › Push: everything Mingla sends, by hand or by
+// itself. Schedule is the next seven days, Automatic is every alert with its
+// words, time, sound and switch, and Sent is what went out, past announcements
+// included. Full admins only (lib/access.js); the server checks every call.
+//
+// The tab, the day and who it is for live in the address, so a reload or a
+// pasted link shows the same thing.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pencil, RefreshCw, Send, X } from "lucide-react";
-import { PageHeader } from "../../components/ui/PageHeader";
-import { SectionCard } from "../../components/ui/Card";
+import { Plus } from "lucide-react";
 import { Button } from "../../components/ui/Button";
-import { Badge } from "../../components/ui/Badge";
-import { Input, Textarea } from "../../components/ui/Input";
-import { Modal, ModalBody, ModalFooter } from "../../components/ui/Modal";
-import { Spinner } from "../../components/ui/Spinner";
-import { LoadError } from "../../components/ui/LoadError";
+import { Modal, ModalBody } from "../../components/ui/Modal";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { SearchInput } from "../../components/ui/SearchInput";
+import { Tabs } from "../../components/ui/Tabs";
+import { AlertBuilder } from "../../components/push/AlertBuilder";
+import { AlertDrawer } from "../../components/push/AlertDrawer";
+import { AskDialog } from "../../components/push/AskDialog";
+import { AutomaticTab } from "../../components/push/AutomaticTab";
+import { PushDrawer } from "../../components/push/PushDrawer";
+import { PushStrip } from "../../components/push/PushStrip";
+import { ScheduleTab } from "../../components/push/ScheduleTab";
+import { SentTab } from "../../components/push/SentTab";
 import { useToast } from "../../context/ToastContext";
-import { LaterInputs, SELECT_CLASS, WhenSegment } from "../../components/communications/SchedulePicker";
-import { ScheduleTime } from "../../components/communications/ScheduleTime";
-import { ConfirmCancel } from "../../components/communications/ConfirmCancel";
-import {
-  DEFAULT_EXPLORER_DESTINATION,
-  DEFAULT_HOST_DESTINATION,
-  EXPLORER_DESTINATIONS,
-  HOST_DESTINATIONS,
-  PUSH_AUDIENCES,
-  PUSH_BODY_MAX,
-  PUSH_TITLE_MAX,
-  audienceApps,
-  audienceLabel,
-  opensLabel,
-  pushReach,
-  sendsToExplorers,
-  sendsToHosts,
-} from "../../lib/pushDestinations";
-import { browserTimeZone, checkLaterTime, formatInZone, utcToZonedInputs } from "../../lib/scheduleTime";
+import { useHashQuery } from "../../hooks/useHashQuery";
+import { useSentPushes } from "../../hooks/useSentPushes";
+import { useServerRead } from "../../hooks/useServerRead";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
-import { pushDelivery } from "../../lib/announcementDelivery";
+import { reachesTooMany, ruleOf } from "../../lib/customAlerts";
+import { subscribePageReturn } from "../../lib/pageReturn";
+import { turnOffAsk } from "../../lib/pushAlerts";
+import { PUSH_TABS, attentionItems, blankPush, count, dayKey, formFromPush, plural, pushAgain, pushPayload, readPushQuery, withLater, writePushQuery } from "../../lib/pushPage";
 import {
-  cancelPush,
-  getPushAudienceCounts,
-  listPushes,
-  retryPushDelivery,
-  savePush,
-  sendPushNow,
-  sendPushTestToMe,
+  cancelPush, getPushAlerts, getPushAudienceCounts, getPushHome, getPushSchedule, getSentPushes, listPushes, retryPushDelivery, savePush, savePushAlert, sendPushNow, skipPushAlert, stopPush,
 } from "../../services/communicationsService";
+import { countCustomAlert, customAlertsReady, deleteCustomAlert, saveCustomAlert } from "../../services/customAlertsService";
 
-const blankForm = () => ({
-  id: null,
-  revision: null,
-  title: "",
-  body: "",
-  audience: "hosts",
-  explorerTarget: DEFAULT_EXPLORER_DESTINATION,
-  hostTarget: DEFAULT_HOST_DESTINATION,
-  when: "now",
-  later: { date: "", time: "", zone: browserTimeZone() },
-});
+const SENDING_REFRESH_MS = 15_000;
 
-const STATUS = {
-  draft: ["Draft", "default"],
-  scheduled: ["Scheduled", "info"],
-  sending: ["Sending", "warning"],
-  sent: ["Sent", "success"],
-  failed: ["Failed", "error"],
-  cancelled: ["Cancelled", "default"],
-};
-
-function PhonePreview({ app, title, body, when }) {
-  return (
-    <div className="rounded-2xl bg-[var(--gray-100)] p-3">
-      <div className="flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-text-tertiary)]">
-        <span>{app === "host" ? "Mingla Business" : "Mingla"}</span>
-        <span>{when}</span>
-      </div>
-      <p className="mt-1 text-[13px] font-semibold text-[var(--color-text-primary)] break-words">{title || "Your title"}</p>
-      <p className="text-[12.5px] text-[var(--color-text-secondary)] break-words">{body || "Your message"}</p>
-    </div>
-  );
+/** The seven days, every push after them, and how far one that is going out has got. */
+async function loadSchedule() {
+  const [schedule, pushes] = await Promise.all([getPushSchedule(), listPushes()]);
+  const all = withLater(schedule, pushes);
+  if (!all.pushes.some((p) => p.status === "sending")) return all;
+  const { items } = await getSentPushes();
+  const waiting = new Map(items.map((r) => [r.id, r.waiting]));
+  return { ...all, pushes: all.pushes.map((p) => (p.status === "sending" ? { ...p, waiting: waiting.get(p.id) ?? null } : p)) };
 }
+const nothing = async () => null;
+
+/** The list from the server, with this person's own newer saves on top. */
+const newest = (list, own) => list.map((a) => (own[a.id]?.revision > a.revision ? own[a.id] : a));
 
 export function PushPage() {
   const { addToast } = useToast();
-  const [form, setForm] = useState(blankForm);
-  const [counts, setCounts] = useState({ state: "loading", data: null, error: null });
-  const [list, setList] = useState({ state: "loading", rows: [], error: null });
-  const [busy, setBusy] = useState(null);
-  const [reviewing, setReviewing] = useState(null);
-  const [laterError, setLaterError] = useState(null);
-  const [cancelling, setCancelling] = useState(null);
+  const [address, setAddress] = useHashQuery("push");
+  const { tab, who, day } = useMemo(() => readPushQuery(address), [address]);
+  const go = useCallback((next, replace = false) => setAddress(writePushQuery({ tab, who, day, ...next }), { replace }), [setAddress, tab, who, day]);
+  const [search, setSearch] = useState("");
 
-  const loadCounts = useCallback(async () => {
-    setCounts((c) => ({ ...c, state: "loading", error: null }));
-    try { setCounts({ state: "ready", data: await getPushAudienceCounts(), error: null }); }
-    catch (error) { setCounts({ state: "error", data: null, error }); }
-  }, []);
-  const loadList = useCallback(async () => {
-    setList((l) => ({ ...l, state: "loading", error: null }));
-    try { setList({ state: "ready", rows: await listPushes(), error: null }); }
-    catch (error) { setList({ state: "error", rows: [], error }); }
-  }, []);
-  useEffect(() => { queueMicrotask(() => { void loadCounts(); void loadList(); }); }, [loadCounts, loadList]);
+  // The list of alerts is long, so it is read when someone first needs it.
+  const [needAlerts, setNeedAlerts] = useState(tab === "automatic");
+  if (tab === "automatic" && !needAlerts) setNeedAlerts(true);
+  const home = useServerRead(getPushHome);
+  const schedule = useServerRead(loadSchedule);
+  const alerts = useServerRead(needAlerts ? getPushAlerts : nothing);
+  const sent = useSentPushes({ who, search, enabled: tab === "sent" });
 
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const reach = useMemo(() => pushReach(form.audience, counts.data), [form.audience, counts.data]);
-  const scheduled = list.rows.filter((r) => r.status === "scheduled" || r.status === "draft" || r.status === "sending");
-  const sent = list.rows.filter((r) => ["sent", "failed", "cancelled"].includes(r.status));
-  const editing = Boolean(form.id);
+  const [own, setOwn] = useState({}); // this person's own saves of alerts, by id
+  const [ownCustom, setOwnCustom] = useState({}); // null = deleted
+  const [open, setOpen] = useState(null); // { push } | { alert } | { custom }
+  const [counts, setCounts] = useState(null);
+  const [ask, setAsk] = useState(null);
+  const [asking, setAsking] = useState(false);
+  const [listing, setListing] = useState(false);
+  const [busy, setBusy] = useState("");
 
-  function payload(scheduledFor) {
-    return {
-      id: form.id,
-      revision: form.revision,
-      title: form.title.trim(),
-      body: form.body.trim(),
-      audience: form.audience,
-      explorerTarget: form.explorerTarget,
-      hostTarget: form.hostTarget,
-      scheduledFor,
-      timezone: form.when === "later" ? form.later.zone : browserTimeZone(),
-    };
-  }
+  const builtIn = useMemo(() => (alerts.data ? { ...alerts.data, alerts: newest(alerts.data.alerts, own) } : null), [alerts.data, own]);
+  const custom = useMemo(() => {
+    const known = alerts.data?.custom || [];
+    const fresh = Object.values(ownCustom).filter((c) => c && !known.some((k) => k.id === c.id));
+    return [...fresh, ...newest(known, ownCustom).filter((c) => ownCustom[c.id] !== null)];
+  }, [alerts.data, ownCustom]);
+  const canBuild = customAlertsReady(alerts.data);
+  const items = useMemo(() => attentionItems(home.data, schedule.data), [home.data, schedule.data]);
+  const now = schedule.data?.now || new Date().toISOString();
 
-  // Keep the saved row's id and revision so the next save edits it.
-  function remember(row) {
-    if (row?.id) setForm((f) => ({ ...f, id: row.id, revision: row.revision }));
-    return row;
-  }
+  const { retry: readHome } = home;
+  const { retry: readSchedule } = schedule;
+  const { retry: readAlerts } = alerts;
+  const { retry: readSent } = sent;
+  const refresh = useCallback(() => { readHome(); readSchedule(); readSent(); }, [readHome, readSchedule, readSent]);
+  useEffect(() => subscribePageReturn(refresh), [refresh]);
+  const sending = schedule.data?.pushes.some((p) => p.status === "sending") || sent.items?.some((r) => r.status === "sending");
+  useEffect(() => {
+    if (!sending) return undefined;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") refresh(); }, SENDING_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [sending, refresh]);
 
-  async function sendTest() {
-    if (!form.title.trim() || !form.body.trim()) { addToast({ variant: "error", title: "Add a title and a message first." }); return; }
-    setBusy("test");
-    try {
-      // A test needs a saved push. A scheduled one keeps its time.
-      const keep = form.when === "later" ? checkLaterTime(form.later) : null;
-      const row = remember(await savePush(payload(keep?.ok ? keep.at.toISOString() : null)));
-      const result = await sendPushTestToMe(row.id);
-      addToast({ variant: "success", title: "Test sent to you only", description: `${result?.queued ?? 0} test push${result?.queued === 1 ? "" : "es"} queued for your own phone.` });
-      void loadList();
-    } catch (error) {
-      addToast({ variant: "error", title: "Couldn't send the test", description: communicationsErrorMessage(error) });
-    } finally { setBusy(null); }
-  }
+  const failed = (error) => addToast({ variant: "error", title: communicationsErrorMessage(error) });
+  const say = (title, undo, duration) => addToast({ variant: "success", title, duration, action: undo ? { label: "Undo", onClick: undo } : undefined });
+  /** Runs one change; a refusal says why and the page shows what is really there. */
+  const run = async (key, work) => { setBusy(key); try { return await work(); } catch (error) { failed(error); refresh(); return null; } finally { setBusy(""); } };
+  const confirm = (question) => setAsk({ ...question, run: async () => { setAsking(true); try { await question.run(); } finally { setAsking(false); setAsk(null); } } });
 
-  function review() {
-    if (!form.title.trim() || !form.body.trim()) { addToast({ variant: "error", title: "Add a title and a message first." }); return; }
-    if (form.when === "later") {
-      const check = checkLaterTime(form.later);
-      setLaterError(check.ok ? null : check.message);
-      if (!check.ok) return;
-      setReviewing({ at: check.at });
+  // ── Pushes ───────────────────────────────────────────────────────────────
+  const openPush = (form, status = null) => {
+    setOpen({ push: { form, status } });
+    // Without the counts the drawer still works; it just doesn't say how many.
+    getPushAudienceCounts().then(setCounts, () => setCounts(null));
+  };
+  const cancel = (push) => run(push.id, async () => {
+    await cancelPush(push.id);
+    refresh();
+    say("Cancelled. It will not go out.", () => run(push.id, async () => { await savePush(null, null, pushAgain(push)); refresh(); say("Scheduled again"); }));
+  });
+  const stop = (push) => confirm({
+    title: `Stop “${push.title}”?`,
+    body: "Everyone it hasn’t reached is left out. It can’t take back what already arrived.",
+    no: "Keep sending", yes: "Stop", danger: true,
+    run: () => run(push.id, async () => { const done = await stopPush(push.id); refresh(); say(`Stopped. ${plural(done.left_out, "person", "people")} won’t get it.`); }),
+  });
+  const retryMissed = (push) => run(push.id, async () => { const n = await retryPushDelivery(push.campaign_id); refresh(); say(`Trying again for ${plural(n, "person", "people")}`); });
+  const latestPush = async (id) => {
+    const found = (await listPushes()).find((p) => p.id === id);
+    if (!found) throw new Error("not_found");
+    return found;
+  };
+
+  // ── Mingla's own alerts ──────────────────────────────────────────────────
+  const openAlert = (id) => { setNeedAlerts(true); setOpen({ alert: id }); };
+  const saveAlert = async (alert, changes) => {
+    const next = await savePushAlert(alert.id, alert.revision, changes);
+    setOwn((o) => ({ ...o, [next.id]: next }));
+    readSchedule();
+    return next;
+  };
+  const flip = (alert, on) => run(alert.id, async () => {
+    const next = await saveAlert(alert, { on });
+    say(`${alert.name} is ${on ? "on" : "off"}`, () => run(alert.id, async () => { await saveAlert(next, { on: !on }); say(`${alert.name} is ${on ? "off" : "on"}`); }));
+  });
+  const switchAlert = async (alert, on) => {
+    const people = on ? null : turnOffAsk(alert, schedule.data);
+    if (people) return confirm({ title: `Turn off “${alert.name}”?`, body: people, no: "Keep it on", yes: "Turn off", run: () => flip(alert, on) });
+    const done = await flip(alert, on);
+    if (done === null) readAlerts();
+    return done;
+  };
+  const latestAlert = async (id) => {
+    const found = (await getPushAlerts()).alerts.find((a) => a.id === id);
+    if (!found) throw new Error("alert_not_found");
+    return found;
+  };
+  const skip = (alert, event) => run(`${alert.alert_id}:${event.event_date_id}`, async () => { await skipPushAlert(alert.alert_id, event.event_date_id, !event.skipped); readSchedule(); });
+
+  // ── Alerts the team builds ───────────────────────────────────────────────
+  const keepCustom = (alert) => { setOwnCustom((o) => ({ ...o, [alert.id]: alert })); readAlerts(); return alert; };
+  const setCustom = (alert, state) => run(alert.id, async () => {
+    const next = keepCustom(await saveCustomAlert(alert.id, alert.revision, { state }));
+    say(`${alert.name} is ${state === "on" ? "on" : "off"}`, next.dropped > 0 ? undefined : () => setCustom(next, state === "on" ? "paused" : "on"));
+  });
+  const switchCustom = async (id, on) => {
+    const alert = custom.find((c) => c.id === id);
+    if (!on && alert.waiting > 0) {
+      return confirm({ title: `${plural(alert.waiting, "person", "people")} ${alert.waiting === 1 ? "is" : "are"} in the wait`, body: "Pausing drops them. Turning it back on starts fresh.", no: "Keep it on", yes: "Pause", run: () => setCustom(alert, "paused") });
+    }
+    if (on) {
+      // A count that can't be made never stops someone turning it on.
+      const counted = await countCustomAlert(ruleOf(alert)).catch(() => null);
+      if (reachesTooMany(counted)) {
+        return confirm({ title: `This would go to about ${count(counted.people_per_day)} people a day`, body: "Add a condition, or turn it on anyway.", no: "Add a condition", onNo: () => setOpen({ custom: id }), yes: "Turn on", run: () => setCustom(alert, "on") });
+      }
+    }
+    return setCustom(alert, on ? "on" : "paused");
+  };
+  const latestCustom = async (id) => {
+    const found = (await getPushAlerts()).custom.find((a) => a.id === id);
+    if (!found) throw new Error("alert_not_found");
+    return found;
+  };
+
+  // ── Needs attention ──────────────────────────────────────────────────────
+  const look = (item) => {
+    setListing(false);
+    if (item.kind === "custom_alert") { setNeedAlerts(true); go({ tab: "automatic", who: "everyone" }); setOpen({ custom: item.id }); return; }
+    if (item.problem === "push_failed") { go({ tab: "sent", who: "everyone" }); addToast({ variant: "info", title: item.words }); return; }
+    if (item.problem === "failed") {
+      // One that failed can't be sent again as it is, so its words open as a new push.
+      const push = schedule.data?.failed.find((p) => p.id === item.id);
+      go({ tab: "schedule", who: "everyone" });
+      if (push) openPush({ ...formFromPush({ ...push, scheduled_for: null }), id: null, revision: null });
+      addToast({ variant: "info", title: item.words, description: push ? "Its words are here to send again." : undefined });
       return;
     }
-    setLaterError(null);
-    setReviewing({ at: null });
-  }
+    const today = dayKey(now, schedule.data?.zone);
+    const at = dayKey(item.at, schedule.data?.zone);
+    go({ tab: "schedule", who: "everyone", day: at > today ? at : "" });
+    addToast({ variant: "info", title: item.words });
+  };
 
-  async function confirm() {
-    if (!reviewing) return;
-    setBusy("confirm");
-    try {
-      if (reviewing.at) {
-        // Checked again at the moment of saving, in the chosen timezone.
-        const check = checkLaterTime(form.later);
-        if (!check.ok) { setLaterError(check.message); setReviewing(null); return; }
-        await savePush(payload(check.at.toISOString()));
-        addToast({ variant: "success", title: editing ? "Push updated" : "Push scheduled", description: `${formatInZone(check.at.toISOString(), form.later.zone)} ${form.later.zone}. It is listed under Scheduled and on Overview.` });
-      } else {
-        const row = remember(await savePush(payload(null)));
-        const result = await sendPushNow(row.id, row.revision);
-        addToast({ variant: "success", title: "Sending now", description: `${result?.audience_count ?? 0} pushes queued; everyone is reached in about ${reach.minutes} minute${reach.minutes === 1 ? "" : "s"}.` });
-      }
-      setReviewing(null);
-      setForm(blankForm());
-      setLaterError(null);
-      void loadList();
-    } catch (error) {
-      addToast({ variant: "error", title: reviewing.at ? "Couldn't schedule the push" : "Couldn't send the push", description: communicationsErrorMessage(error) });
-      setReviewing(null);
-      void loadList();
-    } finally { setBusy(null); }
-  }
-
-  function edit(row) {
-    const later = row.scheduled_for ? { ...utcToZonedInputs(row.scheduled_for, row.timezone), zone: row.timezone } : { date: "", time: "", zone: browserTimeZone() };
-    setForm({
-      id: row.id, revision: row.revision, title: row.title, body: row.body, audience: row.audience,
-      explorerTarget: row.explorer_target, hostTarget: row.host_target,
-      when: row.status === "scheduled" ? "later" : "now", later,
-    });
-    setLaterError(null);
-    window.scrollTo?.({ top: 0, behavior: "smooth" });
-    addToast({ variant: "info", title: "Loaded into the composer", description: "Review to save the change." });
-  }
-
-  async function doCancel() {
-    if (!cancelling) return;
-    setBusy(`cancel:${cancelling.id}`);
-    try {
-      await cancelPush(cancelling.id);
-      addToast({ variant: "success", title: "Cancelled. It will not go out." });
-      if (form.id === cancelling.id) setForm(blankForm());
-      setCancelling(null);
-      void loadList();
-    } catch (error) {
-      addToast({ variant: "error", title: "Couldn't cancel the push", description: communicationsErrorMessage(error) });
-      setCancelling(null);
-      void loadList();
-    } finally { setBusy(null); }
-  }
-
-  async function retry(row) {
-    setBusy(`retry:${row.id}`);
-    try {
-      const n = await retryPushDelivery(row.campaign_id);
-      addToast({ variant: "success", title: "Retrying the failed pushes now", description: `${n} failed push${n === 1 ? "" : "es"} will go again.` });
-      void loadList();
-    } catch (error) {
-      addToast({ variant: "error", title: "Couldn't retry", description: communicationsErrorMessage(error) });
-    } finally { setBusy(null); }
-  }
-
-  const nowLabel = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date());
-  const previewWhen = form.when === "later" && form.later.time ? form.later.time : nowLabel;
+  const changeTab = (next) => { setSearch(""); go({ tab: next, who: "everyone" }); };
+  const newButton = tab === "automatic" && canBuild
+    ? <Button className="min-h-11" icon={Plus} onClick={() => setOpen({ custom: null })}>New alert</Button>
+    : <Button className="min-h-11" icon={Plus} onClick={() => openPush(blankPush())}>New push</Button>;
+  const read = { schedule, automatic: alerts, sent }[tab];
+  const stale = read.status === "error" && Boolean(tab === "sent" ? sent.items : read.data);
+  const alertOpen = open?.alert ? builtIn?.alerts.find((a) => a.id === open.alert) : null;
+  const customOpen = open && "custom" in open ? custom.find((c) => c.id === open.custom) || null : null;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Push"
-        description="Send a push and a bell item to hosts, explorers or both, now or at a time you pick."
-      />
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <SectionCard title={editing ? "Edit push" : "New push"} subtitle="Each person also gets it in their in-app bell."
-          action={editing ? <Button size="sm" variant="ghost" icon={X} onClick={() => { setForm(blankForm()); setLaterError(null); }}>Start over</Button> : null}>
-          <div className="space-y-4">
-            <div>
-              <p className="mb-1.5 text-sm font-medium text-[var(--color-text-primary)]">Who gets it</p>
-              {counts.state === "error" ? (
-                <LoadError title="Couldn't count who gets it" message={communicationsErrorMessage(counts.error)} onRetry={() => void loadCounts()} />
-              ) : (
-                <div role="group" aria-label="Who gets it" className="grid gap-2 sm:grid-cols-3">
-                  {PUSH_AUDIENCES.map((a) => {
-                    const n = counts.data ? pushReach(a.value, counts.data).people : null;
-                    return (
-                      <button key={a.value} type="button" aria-pressed={form.audience === a.value} onClick={() => set({ audience: a.value })}
-                        aria-label={`${a.label}${n === null ? "" : `, ${n} people`}, ${a.value === "both" ? "hosts get both apps" : a.app}`}
-                        className={`rounded-lg border p-3 text-left transition-colors ${form.audience === a.value ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)]" : "border-[var(--gray-300)] hover:bg-[var(--gray-50)]"}`}>
-                        <span className="block text-sm font-semibold text-[var(--color-text-primary)]">{a.label}</span>
-                        <span className="block text-xs text-[var(--color-text-secondary)]">
-                          {counts.state === "loading" ? "Counting…" : `${n} people`} · {a.value === "both" ? "hosts get both apps" : a.app}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-            <Input label="Title" value={form.title} maxLength={PUSH_TITLE_MAX} onChange={(e) => set({ title: e.target.value })} helper={`${form.title.length}/${PUSH_TITLE_MAX}`} />
-            <Textarea label="Message" value={form.body} maxLength={PUSH_BODY_MAX} rows={3} onChange={(e) => set({ body: e.target.value })} helper={`${form.body.length}/${PUSH_BODY_MAX}`} />
-            <div className="grid gap-3 sm:grid-cols-2">
-              {sendsToExplorers(form.audience) ? (
-                <label className="block text-sm font-medium text-[var(--color-text-primary)]">
-                  Opens in the Explorer app
-                  <select className={`${SELECT_CLASS} mt-1.5`} value={form.explorerTarget} onChange={(e) => set({ explorerTarget: e.target.value })}>
-                    {EXPLORER_DESTINATIONS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
-                  </select>
-                </label>
-              ) : null}
-              {sendsToHosts(form.audience) ? (
-                <label className="block text-sm font-medium text-[var(--color-text-primary)]">
-                  Opens in the Host app
-                  <select className={`${SELECT_CLASS} mt-1.5`} value={form.hostTarget} onChange={(e) => set({ hostTarget: e.target.value })}>
-                    {HOST_DESTINATIONS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
-                  </select>
-                </label>
-              ) : null}
-            </div>
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">When</p>
-              <WhenSegment value={form.when} onChange={(when) => { set({ when }); setLaterError(null); }} nowLabel="Send now" laterLabel="Schedule" />
-              {form.when === "later" ? (
-                <LaterInputs value={form.later} onChange={(later) => set({ later })} error={laterError}
-                  hint="Everyone gets it at this time, at any hour where they are. Typed text is not translated." />
-              ) : null}
-            </div>
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="secondary" loading={busy === "test"} disabled={Boolean(busy)} onClick={() => void sendTest()}>Send test to me</Button>
-              <Button icon={Send} disabled={Boolean(busy) || counts.state !== "ready"} onClick={review}>
-                {form.when === "now" ? "Review and send" : "Review and schedule"}
-              </Button>
-            </div>
+    <div className="flex min-w-0 flex-col gap-3">
+      <PageHeader title="Push" actions={newButton} />
+      <PushStrip home={home} now={now} items={items} checked={schedule.data ? "ready" : schedule.status} onAttention={() => (items.length === 1 ? look(items[0]) : setListing(true))} />
+      <div className="relative flex flex-wrap items-end justify-between gap-x-3">
+        <Tabs tabs={[...PUSH_TABS]} activeTab={tab} onChange={changeTab} className="flex-1 basis-60" />
+        {tab === "schedule" ? null : (
+          <div className="w-full pb-1.5 max-[699.98px]:order-first min-[700px]:absolute min-[700px]:end-0 min-[700px]:top-0 min-[700px]:w-[240px]">
+            <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} inputClassName="!h-11" className="[&_button]:right-0 [&_button]:grid [&_button]:h-11 [&_button]:w-11 [&_button]:place-items-center" placeholder={tab === "automatic" ? "Search alerts" : "Search sent"} aria-label={tab === "automatic" ? "Search alerts" : "Search sent"} />
           </div>
-        </SectionCard>
-
-        <SectionCard title="Lock-screen preview" subtitle={counts.data ? `${reach.people} people` : " "}>
-          <div className="space-y-3">
-            {sendsToExplorers(form.audience) ? <PhonePreview app="explorer" title={form.title} body={form.body} when={previewWhen} /> : null}
-            {sendsToHosts(form.audience) ? <PhonePreview app="host" title={form.title} body={form.body} when={previewWhen} /> : null}
+        )}
+      </div>
+      <div role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} className="-mt-3 min-w-0">
+        {stale ? (
+          <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--color-error-50)] px-3.5 py-1.5 text-[13.5px] text-[var(--color-error-700)]">
+            <span>This didn’t refresh, so it may be out of date.</span>
+            <Button variant="secondary" size="sm" className="min-h-11" onClick={read.retry}>Try again</Button>
           </div>
-        </SectionCard>
+        ) : null}
+        {tab === "schedule" ? (
+          <ScheduleTab
+            read={schedule} day={day} who={who} busy={busy}
+            onDay={(next) => go({ day: next }, true)} onWho={(next) => go({ who: next }, true)} onNew={() => openPush(blankPush())}
+            onEdit={(push) => openPush(formFromPush(push), push.status)} onCancel={cancel} onStop={stop} onEditAlert={openAlert} onSkip={skip}
+          />
+        ) : null}
+        {tab === "automatic" ? (
+          <AutomaticTab
+            read={{ ...alerts, data: builtIn }} custom={custom} who={who} search={search} onWho={(next) => go({ who: next }, true)}
+            onOpen={openAlert} onSwitch={switchAlert} onOpenCustom={(id) => setOpen({ custom: id })} onSwitchCustom={switchCustom}
+            onClear={() => { setSearch(""); go({ who: "everyone" }, true); }}
+          />
+        ) : null}
+        {tab === "sent" ? (
+          <SentTab sent={sent} who={who} search={search} now={now} busy={busy} onWho={(next) => go({ who: next }, true)} onRetry={retryMissed} onStop={stop} onClear={() => { setSearch(""); go({ who: "everyone" }, true); }} />
+        ) : null}
       </div>
 
-      <SectionCard title="Scheduled" subtitle="Edit or cancel until it starts sending." action={<Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => void loadList()}>Refresh</Button>}>
-        {list.state === "loading" ? <div className="flex justify-center py-8"><Spinner /></div>
-          : list.state === "error" ? <LoadError title="Couldn't load scheduled pushes" message={communicationsErrorMessage(list.error)} onRetry={() => void loadList()} />
-          : scheduled.length === 0 ? <p className="text-sm text-[var(--color-text-secondary)]">Nothing scheduled. Pick Schedule above to send one later.</p>
-          : <ul className="divide-y divide-[var(--gray-100)]">{scheduled.map((row) => (
-            <li key={row.id} className="flex flex-wrap items-start gap-3 py-3">
-              <Badge variant={STATUS[row.status]?.[1] || "default"}>{STATUS[row.status]?.[0] || row.status}</Badge>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[var(--color-text-primary)] break-words">{row.title}</p>
-                <p className="text-xs text-[var(--color-text-secondary)]">{audienceLabel(row.audience)} · {opensLabel(row)}{row.created_by_name ? ` · by ${row.created_by_name}` : ""}</p>
-              </div>
-              {row.scheduled_for ? <ScheduleTime at={row.scheduled_for} zone={row.timezone} /> : null}
-              <div className="flex gap-2">
-                {row.status === "draft" || row.status === "scheduled" ? <Button size="sm" variant="secondary" icon={Pencil} disabled={Boolean(busy)} onClick={() => edit(row)}>Edit</Button> : null}
-                {row.status === "scheduled" ? <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => setCancelling(row)}>Cancel</Button> : null}
-              </div>
-            </li>))}</ul>}
-      </SectionCard>
-
-      <SectionCard title="Sent" subtitle="Bell items always land; push depends on the phone.">
-        {list.state === "loading" ? <div className="flex justify-center py-8"><Spinner /></div>
-          : list.state === "error" ? <LoadError title="Couldn't load sent pushes" message={communicationsErrorMessage(list.error)} onRetry={() => void loadList()} />
-          : sent.length === 0 ? <p className="text-sm text-[var(--color-text-secondary)]">No pushes sent yet.</p>
-          : <ul className="divide-y divide-[var(--gray-100)]">{sent.map((row) => {
-            const channels = row.delivery?.channels || {};
-            const failed = pushDelivery(row).failed;
-            return (
-              <li key={row.id} className="flex flex-wrap items-start gap-3 py-3">
-                <Badge variant={row.status === "sent" && failed ? "error" : STATUS[row.status]?.[1] || "default"}>{row.status === "sent" && failed ? "Some failed" : STATUS[row.status]?.[0] || row.status}</Badge>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-[var(--color-text-primary)] break-words">{row.title}</p>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    {audienceLabel(row.audience)}
-                    {row.status === "sent" ? ` · bell ${channels.inapp_delivered ?? 0} · push accepted ${channels.push_accepted ?? 0} · push failed ${channels.push_failed ?? 0}${row.delivery?.state === "queued" || row.delivery?.state === "processing" ? " · still sending" : ""}` : ""}
-                    {row.status === "failed" && row.last_error ? ` · ${row.last_error}` : ""}
-                  </p>
-                </div>
-                <ScheduleTime at={row.fired_at || row.cancelled_at || row.updated_at} zone={row.timezone} />
-                {failed && row.campaign_id ? <Button size="sm" variant="secondary" icon={RefreshCw} loading={busy === `retry:${row.id}`} disabled={Boolean(busy)} onClick={() => void retry(row)}>Retry failed</Button> : null}
-              </li>
-            );
-          })}</ul>}
-      </SectionCard>
-
-      <Modal open={Boolean(reviewing)} onClose={() => (busy ? null : setReviewing(null))} title={reviewing?.at ? "Schedule this push?" : "Send this push now?"}>
+      {open?.push ? (
+        <PushDrawer
+          start={open.push.form} status={open.push.status} counts={counts} pace={schedule.data?.pace_per_minute ?? null} onClose={() => { setOpen(null); refresh(); }}
+          onSave={(form, at) => savePush(form.id, form.revision, pushPayload(form, at))}
+          onSend={(push) => sendPushNow(push.id, push.revision)}
+          onDone={(words, push) => {
+            setOpen(null);
+            refresh();
+            say(words);
+            // Show the day it landed on, when it is one of these seven.
+            if (push?.scheduled_for) go({ tab: "schedule", who: "everyone", day: dayKey(push.scheduled_for, schedule.data?.zone) });
+          }}
+          onLatest={latestPush}
+        />
+      ) : null}
+      {alertOpen ? (
+        <AlertDrawer
+          key={alertOpen.id} alert={alertOpen} own={own[alertOpen.id]} asking={Boolean(ask)} onClose={() => setOpen(null)} onSwitch={switchAlert} onLatest={latestAlert}
+          onSave={async (alert, changes) => { await saveAlert(alert, changes); say("Saved. The next one uses these words."); }}
+        />
+      ) : null}
+      {open && "custom" in open && canBuild ? (
+        <AlertBuilder
+          key={open.custom || "new"} alert={customOpen} names={(id) => builtIn?.alerts.find((a) => a.id === id)?.name || "it"} onClose={() => setOpen(null)}
+          onSaved={keepCustom} onSee={openAlert} onLatest={latestCustom}
+          onDeleted={(alert) => {
+            setOwnCustom((o) => ({ ...o, [alert.id]: null }));
+            say(`${alert.name} deleted`, () => run(alert.id, async () => { keepCustom(await deleteCustomAlert(alert.id, false)); }), 10_000);
+          }}
+        />
+      ) : null}
+      <AskDialog ask={ask} busy={asking} onClose={() => setAsk(null)} />
+      <Modal open={listing} onClose={() => setListing(false)} title="Needs attention" size="sm">
         <ModalBody>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-            <dt className="text-[var(--color-text-tertiary)]">To</dt><dd className="text-[var(--color-text-primary)]">{audienceLabel(form.audience)} · {reach.people} people</dd>
-            <dt className="text-[var(--color-text-tertiary)]">Apps</dt><dd className="text-[var(--color-text-primary)]">{audienceApps(form.audience)}</dd>
-            <dt className="text-[var(--color-text-tertiary)]">Opens</dt><dd className="text-[var(--color-text-primary)]">{opensLabel({ audience: form.audience, explorer_target: form.explorerTarget, host_target: form.hostTarget })}</dd>
-            <dt className="text-[var(--color-text-tertiary)]">When</dt><dd className="text-[var(--color-text-primary)]">{reviewing?.at ? `${formatInZone(reviewing.at.toISOString(), form.later.zone)} · ${form.later.zone}` : `Now (about ${reach.minutes} minute${reach.minutes === 1 ? "" : "s"} to reach everyone)`}</dd>
-            <dt className="text-[var(--color-text-tertiary)]">Title</dt><dd className="text-[var(--color-text-primary)] break-words">{form.title.trim()}</dd>
-          </dl>
-          <p className="mt-3 text-xs text-[var(--color-text-secondary)]">Everyone also gets it in their bell.</p>
+          <ul className="-mt-1">
+            {items.map((item) => (
+              <li key={item.key} className="flex items-center justify-between gap-3 border-t border-[var(--a-line)] py-2 first:border-t-0">
+                <span className="min-w-0 break-words text-sm text-[var(--a-text)]">{item.words}</span>
+                <Button variant="secondary" size="sm" className="min-h-11 shrink-0" aria-label={`Look at ${item.words}`} onClick={() => look(item)}>Look</Button>
+              </li>
+            ))}
+          </ul>
         </ModalBody>
-        <ModalFooter>
-          <Button variant="secondary" disabled={busy === "confirm"} onClick={() => setReviewing(null)}>Back</Button>
-          <Button loading={busy === "confirm"} onClick={() => void confirm()}>{reviewing?.at ? "Schedule" : `Send to ${reach.people} people`}</Button>
-        </ModalFooter>
       </Modal>
-
-      <ConfirmCancel target={cancelling} kindLabel="push" busy={busy === `cancel:${cancelling?.id}`} onConfirm={() => void doCancel()} onClose={() => setCancelling(null)} />
     </div>
   );
 }

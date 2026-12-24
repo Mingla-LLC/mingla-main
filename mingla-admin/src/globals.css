@@ -117,6 +117,19 @@
   --a-line-us-bg:#dbeafe;
   --a-line-ng-ink:#0b6b40;
   --a-line-ng-bg:#d9f5e6;
+  /* #4931: the phone in Push's previews. A drawing of the apps' own dark look, the same in light and dark. */
+  --a-phone-sky:#4a5a70;
+  --a-phone-dusk:#1b2331;
+  --a-phone-night:#10151e;
+  --a-phone-glass:rgba(255,255,255,.2);
+  --a-phone-bell:#0f0f11;
+  --a-phone-row:#1a1a1d;
+  --a-phone-tile:#2b2b30;
+  --a-phone-ink:#ffffff;
+  --a-phone-dim:#c4c4c9;
+  --a-phone-mark:#f59e0b;
+  --a-phone-go:#f3f3f5;
+  --a-phone-go-ink:#0a0a0a;
   /* The primary button's hover is ink on orange (6.4:1), not white (3.0:1): §12 Q-10. */
   --a-hover-ink:#141413;
   --a-hover-bg:#eb7825;

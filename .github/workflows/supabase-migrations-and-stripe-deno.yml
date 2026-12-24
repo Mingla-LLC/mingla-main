@@ -299,7 +299,6 @@ on:
       # reads that are not already listed here.
       - "mingla-admin/src/__tests__/issue_4130_wave6_support_community.implementor.test.js"
       - "mingla-admin/src/lib/supportCommunityTabs.js"
-      - "mingla-admin/src/lib/announcementDelivery.js"
       - "mingla-admin/src/lib/supportTicketMetrics.js"
       - "mingla-admin/src/lib/communitySupportAccess.js"
       - "mingla-admin/src/lib/communitySupportCapabilityContract.js"
@@ -360,7 +359,6 @@ on:
       - "mingla-admin/src/lib/paymentReadiness.js"
       - "mingla-admin/src/lib/peopleSegments.js"
       - "mingla-admin/src/lib/access.js"
-      - "mingla-admin/src/lib/announcementDelivery.js"
       - "supabase/migrations/20280118004130_issue_4130_integration.sql"
       # #4130 rework (tester FAIL findings): the suite and the files it reads
       # that are not already listed here.
@@ -723,7 +721,6 @@ on:
       # reads that are not already listed here.
       - "mingla-admin/src/__tests__/issue_4130_wave6_support_community.implementor.test.js"
       - "mingla-admin/src/lib/supportCommunityTabs.js"
-      - "mingla-admin/src/lib/announcementDelivery.js"
       - "mingla-admin/src/lib/supportTicketMetrics.js"
       - "mingla-admin/src/lib/communitySupportAccess.js"
       - "mingla-admin/src/lib/communitySupportCapabilityContract.js"
@@ -784,7 +781,6 @@ on:
       - "mingla-admin/src/lib/paymentReadiness.js"
       - "mingla-admin/src/lib/peopleSegments.js"
       - "mingla-admin/src/lib/access.js"
-      - "mingla-admin/src/lib/announcementDelivery.js"
       - "supabase/migrations/20280118004130_issue_4130_integration.sql"
       # #4130 rework (tester FAIL findings): the suite and the files it reads
       # that are not already listed here.

@@ -1,7 +1,7 @@
 // Issue #4130 (Wave 4a) — the Dashboard's founder numbers and "Needs you
 // today". Pure: no React, no Supabase.
 
-import { announcementsWithFailedPushes, failedPushTitle } from "./announcementDelivery.js";
+import { attentionItems } from "./pushPage.js";
 import { venueClaimsWaitingTitle } from "./venueClaimsWaiting.js";
 //
 // Each source (Work, Money, Platform health, Support, Inbound) is passed in as
@@ -88,14 +88,14 @@ export function queueHealthItem(source) {
  *   sources.health   admin_get_api_health services
  *   sources.queue    admin_get_queue_health (only its failure matters here)
  *   sources.summary  admin_dashboard_summary (support and inbound)
- *   sources.announcements  issue_3720_admin_announcement_deliveries rows
- *                    (admins only: the page leaves it out for anyone else)
+ *   sources.pushes   admin_push_home_v1 (#4931; admins only: the page leaves
+ *                    it out for anyone else)
  *   sources.claims   { status, count } venue claims waiting for review
  *                    (#4711, useVenueClaimsWaiting)
  */
 export function needsYouToday(sources = {}) {
   const items = [];
-  const { work, money, health, queue, summary, announcements, claims } = sources;
+  const { work, money, health, queue, summary, pushes, claims } = sources;
 
   if (money?.status === "error") items.push(failed("money", "money", "money", "money"));
   else if (money?.status === "ready") {
@@ -176,21 +176,22 @@ export function needsYouToday(sources = {}) {
     }
   }
 
-  // #4130 (integration): failed announcement pushes, the same reading as the
-  // Support banner (lib/announcementDelivery.js, Wave 6).
-  if (announcements?.status === "error") {
-    items.push(failed("announcements", "community", "announcement pushes", "announcements"));
-  } else if (announcements?.status === "ready") {
-    const pushes = announcementsWithFailedPushes(announcements.data);
-    const latest = pushes[0];
+  // #4931: a push that failed, ran late or missed some phones, in the Push
+  // page's own words. What missed phones is retried from Sent.
+  if (pushes?.status === "error") {
+    items.push(failed("pushes", "community", "pushes", "pushes"));
+  } else if (pushes?.status === "ready") {
+    const list = attentionItems(pushes.data);
+    const latest = list[0];
     if (latest) {
-      const others = pushes.length - 1;
+      const missed = latest.problem === "push_failed";
+      const others = list.length - 1;
       items.push({
-        id: "announcement-push-failed", area: "community", areaLabel: AREA_LABEL.community, tone: "bad",
-        title: failedPushTitle(latest),
-        detail: `${latest.title ? `"${latest.title}": t` : "T"}hose hosts did not get it on their phone.`
-          + (others > 0 ? ` ${plural(others, "older announcement has", "older announcements have")} failed pushes too.` : ""),
-        href: "#/announcements",
+        id: "push-attention", area: "community", areaLabel: AREA_LABEL.community, tone: "bad",
+        title: latest.words,
+        detail: (missed ? "Open Sent to try those phones again." : "Open Push to send it again or fix it.")
+          + (others > 0 ? ` ${plural(others, "more push needs", "more pushes need")} a look too.` : ""),
+        href: missed ? "#/push?tab=sent" : "#/push",
       });
     }
   }

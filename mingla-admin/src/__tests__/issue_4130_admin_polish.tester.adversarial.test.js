@@ -152,10 +152,10 @@ describe("T-DASH: a failed read is never 'nothing needs you today'", () => {
   const quiet = { status: "ready", data: { support: { waiting_first_reply: 0 }, inbound: { days_since_last: 1 } } };
 
   it("every source failing at once gives one Retry item per source and nothing else", () => {
-    const items = needsYouToday({ work: err, money: err, health: err, queue: err, summary: err, announcements: err });
+    const items = needsYouToday({ work: err, money: err, health: err, queue: err, summary: err, pushes: err }); // [TEST-MOD #4931] pushes replaced announcements
     const retries = items.filter((i) => i.retry);
     assert.ok(retries.length >= 5, `only ${retries.length} retry items: ${JSON.stringify(items.map((i) => i.id))}`);
-    for (const key of ["work", "money", "health", "summary", "announcements"]) {
+    for (const key of ["work", "money", "health", "summary", "pushes"]) {
       assert.ok(retries.some((i) => i.retry === key), `no Retry for ${key}`);
     }
   });
@@ -166,9 +166,9 @@ describe("T-DASH: a failed read is never 'nothing needs you today'", () => {
       money: { status: "ready", data: { exceptions: { late_on_mingla: { count: 2 } } } },
       health: ok,
       summary: quiet,
-      announcements: err,
+      pushes: err,
     });
-    assert.equal(items[0].retry, "announcements");
+    assert.equal(items[0].retry, "pushes");
     assert.ok(items.some((i) => i.id === "money-late"));
   });
 
@@ -180,7 +180,7 @@ describe("T-DASH: a failed read is never 'nothing needs you today'", () => {
 
   it("the Dashboard page wires a Retry for every source it reads", () => {
     const page = fs.readFileSync(path.join(SRC, "pages", "OverviewPage.jsx"), "utf8");
-    for (const key of ["money", "health", "queue", "summary", "announcements"]) {
+    for (const key of ["money", "health", "queue", "summary", "pushes"]) {
       assert.match(page, new RegExp(`${key}:\\s*\\w+\\.retry`), `no retry wired for ${key}`);
     }
     assert.match(page, /KpiFailed/);
@@ -401,7 +401,7 @@ describe("T-DROOM and T-SUPP: who sees what", () => {
     assert.equal(canOpenPage(acc.support, "work-board"), true);
     // #4383: Email, Blog and Links page are Communications screens now.
     for (const screen of ["email", "blog", "links", "feature-guide"]) assert.equal(canOpenPage(acc.support, screen), true, screen);
-    for (const adminOnly of ["announcements", "push"]) assert.equal(canOpenPage(acc.support, adminOnly), false, `support teammate opens ${adminOnly}`);
+    for (const adminOnly of ["push"]) assert.equal(canOpenPage(acc.support, adminOnly), false, `support teammate opens ${adminOnly}`);
     assert.equal(canOpenPage(acc.growth, "support"), false);
     assert.equal(canOpenPage(acc.growth, "feature-guide"), false);
     for (const screen of ["email", "blog"]) assert.equal(canOpenPage(acc.growth, screen), true, screen);
