@@ -159,8 +159,7 @@ $ratchet$;
 --       issue_1389_enqueue_stay_event       → explicit NULL on the email legs;
 --                                             mingla_e164_country over the
 --                                             NORMALISED handset on the SMS legs
---       issue_4383_publish_announcement_internal → explicit NULL (no SMS channel;
---                                             community_publish_announcement calls it)
+--       admin_push_alert_test_v1            → explicit NULL (#4931 test of an alert: bell + push)
 --       issue_4383_notify_roadmap_internal  → explicit NULL (no SMS channel;
 --                                             community_notify_roadmap_change calls it)
 --       issue_4383_fire_push_internal       → explicit NULL (#4383 Admin push: bell + push)
@@ -242,7 +241,7 @@ DECLARE
     'issue_1389_enqueue_stay_event',
     -- #4383: the public publish / notify RPCs are now an admin gate in front
     -- of these internals, which hold the INSERTs; plus the Admin push fan-out.
-    'issue_4383_publish_announcement_internal',
+    'admin_push_alert_test_v1',
     'issue_4383_notify_roadmap_internal',
     'issue_4383_fire_push_internal',
     'issue_4383_push_test_to_me',
@@ -450,7 +449,7 @@ DECLARE
     'issue_1389_enqueue_stay_event',
     -- #4383: the public publish / notify RPCs are now an admin gate in front
     -- of these internals, which hold the INSERTs; plus the Admin push fan-out.
-    'issue_4383_publish_announcement_internal',
+    'admin_push_alert_test_v1',
     'issue_4383_notify_roadmap_internal',
     'issue_4383_fire_push_internal',
     'issue_4383_push_test_to_me',

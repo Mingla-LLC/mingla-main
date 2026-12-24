@@ -330,7 +330,7 @@ DECLARE
     'issue_1389_enqueue_stay_event',
     -- #4383: the public publish / notify RPCs are now an admin gate in front
     -- of these internals, which hold the INSERTs; plus the Admin push fan-out.
-    'issue_4383_publish_announcement_internal',
+    'admin_push_alert_test_v1',
     'issue_4383_notify_roadmap_internal',
     'issue_4383_fire_push_internal',
     'issue_4383_push_test_to_me',
@@ -487,6 +487,9 @@ DECLARE
     -- #3720: re-queues a failed announcement by UPDATE only; never inserts
     -- (the writes_outbox check below proves it).
     'issue_3720_admin_retry_announcement',
+    -- #4931: the push schedule reads what is still queued; Stop marks queued rows as done.
+    'admin_push_schedule_v1',
+    'push_leave_out_v1',
     -- #2079/#1221: resolves who a source-refund status notice goes to. It READS
     -- one notification_outbox row to reach the refund behind a delivery and
     -- never inserts, which the writes_outbox check below independently proves —
