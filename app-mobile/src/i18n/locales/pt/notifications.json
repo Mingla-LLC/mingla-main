@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Pedido de amizade aceito",
+    "friend_declined": "Pedido de amizade recusado",
+    "pair_accepted": "Pedido de par aceito",
+    "pair_declined": "Pedido de par recusado",
+    "plan_accepted": "Você está no plano",
+    "plan_declined": "Convite para o plano recusado",
+    "action_failed": "Não deu certo. Aqui está o pedido para você tentar de novo.",
+    "chat_gone": "Essa conversa não está mais disponível",
+    "message_gone": "Essa mensagem não está mais aqui",
+    "card_gone": "Esse cartão não está mais aqui",
+    "plan_gone": "Esse plano não está mais no seu calendário",
+    "visit_gone": "Essa visita não está mais no seu calendário",
+    "visit_reviewed": "Você já nos contou sobre essa visita"
   }
 }

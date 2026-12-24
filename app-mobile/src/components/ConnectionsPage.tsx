@@ -64,6 +64,9 @@ import { invalidateContentShareRecipients } from "../services/contentShareDelive
 import type { CollabDeadEndBannerPayload } from "../services/collabDeadEndBannerService";
 import { blockService, BlockReason } from "../services/blockService";
 import { muteService } from "../services/muteService";
+import { requestChatFocus } from "../services/push/chatAttention";
+import { toastManager } from "./ui/Toast";
+import i18n from "../i18n";
 import { reportService, ReportReason } from "../services/reportService";
 import { supabase } from "../services/supabase";
 import { mixpanelService } from "../services/mixpanelService";
@@ -747,7 +750,7 @@ function ConnectionsPageRefactored({
   // #4459: the Guest chat rate limit (the composer shows the amber countdown).
   const [brandGuestRateLimit, setBrandGuestRateLimit] = useState<{ conversationId: string; until: number } | null>(null);
   // #4459: a deep-linked chat waiting for the list to load it (see the resolver).
-  const [pendingDeepLinkChat, setPendingDeepLinkChat] = useState<{ id: string; refreshed: boolean } | null>(null);
+  const [pendingDeepLinkChat, setPendingDeepLinkChat] = useState<{ id: string; refreshed: boolean; fromPush?: boolean } | null>(null);
   // #4459: the words of a send the rate limit refused, put back in the composer.
   const [restoreDraft, setRestoreDraft] = useState<{ conversationId: string; text: string; nonce: number } | null>(null);
   const refreshListIfMissing = useCallback((conversationId: string) => {
@@ -2242,6 +2245,17 @@ function ConnectionsPageRefactored({
     if (deepLinkParams.tab !== 'messages') return;
 
     let cancelled = false;
+    // #4931 — a notification tap may name a message or a card inside the chat,
+    // and says so plainly when the chat is gone.
+    const fromPush = deepLinkParams.fromPush === '1';
+    const focusInChat = (id: string): void => {
+      if (deepLinkParams.messageId || deepLinkParams.card) {
+        requestChatFocus({ conversationId: id, messageId: deepLinkParams.messageId, cardId: deepLinkParams.card });
+      }
+    };
+    const sayChatGone = (): void => {
+      if (fromPush) toastManager.info(i18n.t('notifications:push.chat_gone'));
+    };
     (async () => {
       try {
         let conversationId = deepLinkParams.conversationId ?? null;
@@ -2332,7 +2346,8 @@ function ConnectionsPageRefactored({
         }
         if (!cancelled && !rawConversation && conversationId && !deepLinkParams.eventId && !deepLinkParams.sessionId) {
           const target = conversationId;
-          setPendingDeepLinkChat({ id: target, refreshed: false });
+          focusInChat(target);
+          setPendingDeepLinkChat({ id: target, refreshed: false, fromPush });
           onDeepLinkHandled?.();
           void fetchConversations(user.id).finally(() => {
             setPendingDeepLinkChat((prev) => (prev && prev.id === target ? { ...prev, refreshed: true } : prev));
@@ -2341,6 +2356,7 @@ function ConnectionsPageRefactored({
         }
 
         if (!cancelled && rawConversation) {
+          focusInChat(rawConversation.id);
           await handleSelectConversation(rawConversation);
           onDeepLinkHandled?.();
         } else if (!cancelled) {
@@ -2348,11 +2364,15 @@ function ConnectionsPageRefactored({
           // the session, or a malformed link with no id/eventId). Land on the
           // Messages tab without crashing and clear the pending deep link so it
           // doesn't re-fire — no infinite spinner, no stuck deepLinkParams.
+          sayChatGone();
           onDeepLinkHandled?.();
         }
       } catch (err) {
         console.warn('[ConnectionsPage] Failed to open trip/event chat deep link:', err);
-        if (!cancelled) onDeepLinkHandled?.();
+        if (!cancelled) {
+          sayChatGone();
+          onDeepLinkHandled?.();
+        }
       }
     })();
 
@@ -2377,11 +2397,13 @@ function ConnectionsPageRefactored({
     if (!pendingDeepLinkChat.refreshed) return;
     setPendingDeepLinkChat(null);
     const targetId = pendingDeepLinkChat.id;
+    const fromPush = pendingDeepLinkChat.fromPush === true;
     const userId = user.id;
     void (async () => {
       const { conversation, error } = await messagingService.getConversation(targetId, userId);
       if (error || !conversation) {
         console.warn('[ConnectionsPage] deep-linked chat could not be read:', error);
+        if (fromPush) toastManager.info(i18n.t('notifications:push.chat_gone'));
         return;
       }
       // The by-id read carries participant rows (user_id); the page keys people by id.

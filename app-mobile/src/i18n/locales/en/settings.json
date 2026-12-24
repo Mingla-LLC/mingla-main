@@ -50,7 +50,10 @@
         "Reservations": "Reservations",
         "Reminders": "Reminders",
         "Marketing": "Marketing",
-        "Social": "Social"
+        "Social": "Social",
+        "RSVP": "RSVPs",
+        "Venue bookings": "Venue bookings",
+        "Messages": "Messages"
       },
       "channel": {
         "inapp": "In-app",
@@ -105,7 +108,39 @@
         "reminders": "Activity reminders",
         "reminders_hint": "Nudges about your activity.",
         "brand_form_request": "Questions from hosts",
-        "brand_form_request_hint": "When a host asks you to answer their questions. Email stays on for these, because it carries your own link. Texts follow your text settings."
+        "brand_form_request_hint": "When a host asks you to answer their questions. Email stays on for these, because it carries your own link. Texts follow your text settings.",
+        "rsvp_acknowledgement": "RSVP received",
+        "rsvp_pass": "RSVP passes",
+        "rsvp_event_updated": "RSVP event changes",
+        "rsvp_waitlist_promoted": "Off the waitlist",
+        "rsvp_approved": "RSVP approved",
+        "rsvp_denied": "RSVP not approved",
+        "rsvp_removed": "RSVP removed",
+        "venue_booking_confirmed": "Booking confirmed",
+        "venue_booking_cancelled": "Booking cancelled",
+        "venue_booking_changed": "Booking changed",
+        "venue_refund_state": "Booking refunds",
+        "venue_balance_due": "Balance due",
+        "venue_balance_overdue": "Balance overdue",
+        "venue_balance_paid": "Balance paid",
+        "venue_payment_required": "Payment needed",
+        "venue_hold_expiring": "Hold about to expire",
+        "venue_request_declined": "Request declined",
+        "venue_request_expired": "Request expired",
+        "venue_waitlist_joined": "Waitlist joined",
+        "venue_table_opened": "A table opened",
+        "venue_waitlist_ready": "Your table is ready",
+        "venue_membership_renewal": "Membership renewal",
+        "venue_membership_lapsed": "Membership lapsed",
+        "venue_membership_paid": "Membership paid",
+        "venue_membership_ended": "Membership ended",
+        "venue_visit_reminder": "Visit reminders",
+        "explorer": {
+          "brand_enquiry_reply": "Replies from hosts and places",
+          "support_reply": "Support replies",
+          "support_status_changed": "Support request updates",
+          "support_product_update": "Fixes and new features you asked for"
+        }
       }
     },
     "friends_going": "Friends going out",

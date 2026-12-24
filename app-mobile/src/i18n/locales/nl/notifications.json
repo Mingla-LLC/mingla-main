@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Vriendschapsverzoek geaccepteerd",
+    "friend_declined": "Vriendschapsverzoek afgewezen",
+    "pair_accepted": "Koppelverzoek geaccepteerd",
+    "pair_declined": "Koppelverzoek afgewezen",
+    "plan_accepted": "Je doet mee met het plan",
+    "plan_declined": "Uitnodiging voor het plan afgewezen",
+    "action_failed": "Dat is niet gelukt. Hier is het verzoek, zodat je het opnieuw kunt proberen.",
+    "chat_gone": "Die chat is niet meer beschikbaar",
+    "message_gone": "Dat bericht is er niet meer",
+    "card_gone": "Die kaart is er niet meer",
+    "plan_gone": "Dat plan staat niet meer in je agenda",
+    "visit_gone": "Dat bezoek staat niet meer in je agenda",
+    "visit_reviewed": "Je hebt ons al over dat bezoek verteld"
   }
 }

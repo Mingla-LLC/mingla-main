@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Đã chấp nhận lời mời kết bạn",
+    "friend_declined": "Đã từ chối lời mời kết bạn",
+    "pair_accepted": "Đã chấp nhận lời mời ghép đôi",
+    "pair_declined": "Đã từ chối lời mời ghép đôi",
+    "plan_accepted": "Bạn đã tham gia kế hoạch",
+    "plan_declined": "Đã từ chối lời mời tham gia kế hoạch",
+    "action_failed": "Chưa thực hiện được. Đây là lời mời để bạn thử lại.",
+    "chat_gone": "Cuộc trò chuyện đó không còn nữa",
+    "message_gone": "Tin nhắn đó không còn ở đây",
+    "card_gone": "Thẻ đó không còn ở đây",
+    "plan_gone": "Kế hoạch đó không còn trong lịch của bạn",
+    "visit_gone": "Lần ghé thăm đó không còn trong lịch của bạn",
+    "visit_reviewed": "Bạn đã cho chúng tôi biết về lần ghé thăm đó rồi"
   }
 }

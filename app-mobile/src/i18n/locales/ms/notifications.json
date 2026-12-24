@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Permintaan rakan diterima",
+    "friend_declined": "Permintaan rakan ditolak",
+    "pair_accepted": "Permintaan pasangan diterima",
+    "pair_declined": "Permintaan pasangan ditolak",
+    "plan_accepted": "Anda menyertai rancangan itu",
+    "plan_declined": "Jemputan rancangan ditolak",
+    "action_failed": "Ia tidak berjaya. Ini permintaannya supaya anda boleh cuba lagi.",
+    "chat_gone": "Sembang itu tidak lagi tersedia",
+    "message_gone": "Mesej itu tidak lagi ada",
+    "card_gone": "Kad itu tidak lagi ada",
+    "plan_gone": "Rancangan itu tidak lagi dalam kalendar anda",
+    "visit_gone": "Lawatan itu tidak lagi dalam kalendar anda",
+    "visit_reviewed": "Anda sudah beritahu kami tentang lawatan itu"
   }
 }
