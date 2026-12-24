@@ -162,6 +162,16 @@ function WorkCardSheet({ update, onClose, onOpenAdmin }: { update: WorkUpdate | 
   const card = update?.card ?? null;
   return (
     <FitSheet visible={update !== null} onClose={onClose} testID="team-card-sheet"
+      header={update ? (
+        <View style={[styles.sheetTop, styles.sheetHead]}>
+          <Text style={styles.sheetCrumb} numberOfLines={2}>
+            {card ? `#${card.number}${card.parent ? ` · ↳ #${card.parent.number} ${card.parent.title}` : ""}` : mentionKindLabel(update, t)}
+          </Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("team.close")} onPress={onClose} hitSlop={8} style={styles.iconButton} testID="team-card-sheet-close">
+            <Icon name="close" size={18} color={brandGroupChat.textPrimary} />
+          </Pressable>
+        </View>
+      ) : null}
       footer={update ? (
         <View style={styles.sheetFoot}>
           <Pressable accessibilityRole="link" accessibilityLabel={t("team.open_admin")} onPress={() => onOpenAdmin(update)}
@@ -174,14 +184,6 @@ function WorkCardSheet({ update, onClose, onOpenAdmin }: { update: WorkUpdate | 
       ) : null}>
       {update ? (
         <View style={[styles.sheetBody, styles.sheetBodyAboveFoot]}>
-          <View style={styles.sheetTop}>
-            <Text style={styles.sheetCrumb} numberOfLines={2}>
-              {card ? `#${card.number}${card.parent ? ` · ↳ #${card.parent.number} ${card.parent.title}` : ""}` : mentionKindLabel(update, t)}
-            </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={t("team.close")} onPress={onClose} hitSlop={8} style={styles.iconButton} testID="team-card-sheet-close">
-              <Icon name="close" size={18} color={brandGroupChat.textPrimary} />
-            </Pressable>
-          </View>
           {card ? <Text style={styles.sheetTitle}>{card.title}</Text> : null}
           {card ? (
             <View style={styles.sheetMeta}>
@@ -814,6 +816,8 @@ const styles = StyleSheet.create({
   // #4764: air between "What changed" and the foot's hairline.
   sheetBodyAboveFoot: { paddingBottom: space[3] },
   sheetFoot: { paddingTop: space[1], paddingHorizontal: space[4], paddingBottom: space[4], gap: space[4] },
+  // #4764: the number and Close stay put while a long update scrolls.
+  sheetHead: { paddingTop: space[4], paddingHorizontal: space[4] },
   sheetTop: { flexDirection: "row", alignItems: "center", gap: space[2] },
   sheetCrumb: { flex: 1, color: brandGroupChat.textSoft, fontSize: 12 },
   sheetTitle: { color: brandGroupChat.textPrimary, fontSize: 18, fontWeight: "700", lineHeight: 24 },

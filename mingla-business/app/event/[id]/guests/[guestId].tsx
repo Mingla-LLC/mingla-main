@@ -1435,7 +1435,7 @@ const styles = StyleSheet.create({
     paddingBottom: space[7],
   },
   removeSheetAboveFoot: {
-    paddingBottom: 0,
+    paddingBottom: space[2],
   },
   removeFoot: {
     paddingHorizontal: space[6],

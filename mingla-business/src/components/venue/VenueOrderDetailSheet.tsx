@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
     gap: space[2],
   },
   bodyAboveFoot: {
-    paddingBottom: 0,
+    paddingBottom: space[2],
   },
   foot: {
     paddingHorizontal: space[4],

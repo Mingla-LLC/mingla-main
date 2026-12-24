@@ -38,8 +38,9 @@ jest.mock("../../ui/FitSheet", () => ({
   FitSheet: (props: Record<string, unknown>) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const react = require("react") as typeof import("react");
-    // The two areas FitSheet draws: the scrolling body, and the pinned footer.
+    // The three areas FitSheet draws: the pinned header, the scrolling body, the pinned footer.
     return react.createElement("FitSheetProbe", props,
+      react.createElement("FitHeader", null, props.header as React.ReactNode),
       react.createElement("FitScroll", null, props.children as React.ReactNode),
       react.createElement("FitFooter", null, props.footer as React.ReactNode));
   },
@@ -59,7 +60,7 @@ const within = (root: Node, type: string, id: string): number =>
   root.findAll((n) => n.type === type)[0]!.findAll((n) => n.props.testID === id).length;
 
 describe("#4764 Work update card sheet", () => {
-  test("Open in Mingla Admin and the footnote are pinned, not in the scroll area", async () => {
+  test("Close, Open in Mingla Admin and the footnote are pinned, not in the scroll area", async () => {
     let tree!: { root: Node };
     await TestRenderer.act(async () => {
       tree = TestRenderer.create(<QueryClientProvider client={new QueryClient()}><TeamScreen /></QueryClientProvider>);
@@ -69,7 +70,8 @@ describe("#4764 Work update card sheet", () => {
     expect(tree.root.findAll((n) => n.type === "FitSheetProbe")[0]!.props.visible).toBe(true);
     expect(within(tree.root, "FitFooter", "team-card-sheet-admin")).toBeGreaterThan(0);
     expect(within(tree.root, "FitScroll", "team-card-sheet-admin")).toBe(0);
-    expect(within(tree.root, "FitScroll", "team-card-sheet-close")).toBeGreaterThan(0);
+    expect(within(tree.root, "FitHeader", "team-card-sheet-close")).toBeGreaterThan(0);
+    expect(within(tree.root, "FitScroll", "team-card-sheet-close")).toBe(0);
     const footer = tree.root.findAll((n) => n.type === "FitFooter")[0]!;
     expect(footer.findAll((n) => n.type === "Text").length).toBe(2);
   });
