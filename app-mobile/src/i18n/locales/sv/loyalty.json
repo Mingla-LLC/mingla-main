@@ -127,5 +127,6 @@
   "refused_already_held": "Du använder redan en belöning. Gör klart den först.",
   "refused_already_used": "Det här har redan använts.",
   "refused_clock_stopped": "Den här arrangören är pausad, så inget kan användas just nu. Ditt kort är säkert.",
+  "refused_busy": "Något annat sparades just då. Försök igen.",
   "refused_other": "Det gick inte. Kontrollera anslutningen och försök igen."
 }

@@ -127,5 +127,6 @@
   "refused_already_held": "你正在使用另一个奖励，请先完成。",
   "refused_already_used": "已经使用过了。",
   "refused_clock_stopped": "该主办方已暂停，目前无法使用。你的卡很安全。",
+  "refused_busy": "正在保存其他内容。请重试。",
   "refused_other": "没有成功。请检查网络后重试。"
 }

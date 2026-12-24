@@ -127,5 +127,6 @@
   "refused_already_held": "Anda sedang menggunakan ganjaran lain. Selesaikannya dahulu.",
   "refused_already_used": "Ini sudah digunakan.",
   "refused_clock_stopped": "Penganjur ini dijeda, jadi tiada apa yang boleh digunakan sekarang. Kad anda selamat.",
+  "refused_busy": "Ada perkara lain sedang disimpan. Cuba lagi.",
   "refused_other": "Itu tidak berjaya. Semak sambungan anda dan cuba lagi."
 }

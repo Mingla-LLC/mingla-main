@@ -127,5 +127,6 @@
   "refused_already_held": "Você já está usando uma recompensa. Termine essa primeiro.",
   "refused_already_used": "Isto já foi usado.",
   "refused_clock_stopped": "Este anfitrião está em pausa, então nada pode ser usado agora. Seu cartão está seguro.",
+  "refused_busy": "Outra coisa estava sendo salva. Tente de novo.",
   "refused_other": "Não funcionou. Confira sua conexão e tente de novo."
 }

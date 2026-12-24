@@ -127,5 +127,6 @@
   "refused_already_held": "すでに特典を使用中です。先にそちらを終えてください。",
   "refused_already_used": "すでに使用済みです。",
   "refused_clock_stopped": "この主催者は休止中のため、今は使えません。カードは無事です。",
+  "refused_busy": "別の保存処理中でした。もう一度お試しください。",
   "refused_other": "うまくいきませんでした。接続を確認して、もう一度お試しください。"
 }

@@ -127,5 +127,6 @@
   "refused_already_held": "Du löst schon eine Prämie ein. Schließ das zuerst ab.",
   "refused_already_used": "Das wurde schon eingelöst.",
   "refused_clock_stopped": "Dieser Gastgeber pausiert, deshalb kann gerade nichts eingelöst werden. Deine Karte ist sicher.",
+  "refused_busy": "Es wurde gerade etwas anderes gespeichert. Versuche es erneut.",
   "refused_other": "Das hat nicht geklappt. Prüfe deine Verbindung und versuche es erneut."
 }

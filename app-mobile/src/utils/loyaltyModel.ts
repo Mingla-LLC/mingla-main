@@ -9,6 +9,7 @@ import type {
   LoyaltyDeal,
   LoyaltyGuestCard,
   LoyaltyGuestReward,
+  LoyaltyOffer,
 } from "@mingla/loyalty-contract";
 
 export interface LoyaltyWords {
@@ -18,40 +19,44 @@ export interface LoyaltyWords {
 
 /** A date that ends in its own full stop ("2027 г.") doesn't get a second one. */
 export function oneFullStop(text: string): string {
-  return text.replace(/\.\.(?=\s|$)/g, ".");
+  return text.replace(/([^.])\.\.(?=\s|$)/g, "$1.");
 }
 
 const NBSP = "\u00a0";
 /** Holds two letters together without showing. */
 const JOIN = "\u2060";
 const KATAKANA = /[\u30a1-\u30fa\u30fc]{2,8}/g;
+const THAI = /[\u0e00-\u0e7f]/;
 const NO_SPACES = /[\u3040-\u30ff\u3400-\u9fff]/;
+
+/** "3 visits": the number stays with the word it counts. */
+const NUMBER_THEN_WORD = /(?<=^| )(\d[\d.,]*) (?=\p{L})/gu;
 
 /**
  * Keeps the end of a sentence together, so its last line is never one or two
- * stray words: joins words from the end until they fill a fair part of a line,
- * and never more than fits. Japanese and Chinese have no spaces: their last few
+ * stray words: joins words from the end until they fill two fifths of a line,
+ * and never more than two thirds. Japanese and Chinese have no spaces: their last few
  * letters stay together, and a borrowed word ("カード") isn't cut in two.
  */
 export function keepLastWords(text: string, lineChars: number): string {
   if (NO_SPACES.test(text)) {
     const letters = [...text.replace(KATAKANA, (word) => [...word].join(JOIN))];
     const plain = letters.filter((letter) => letter !== JOIN).length;
-    if (plain < 9) return letters.join("");
+    if (plain < 12) return letters.join("");
     let out = letters.join("");
-    const tail = [...text].slice(-4).join("");
+    const tail = [...text].slice(-6).join("");
     if (!/\s/.test(tail)) {
       const at = letters.length - [...tail.replace(KATAKANA, (w) => [...w].join(JOIN))].length;
       out = letters.slice(0, at).join("") + [...tail].join(JOIN);
     }
     return out;
   }
-  const enough = Math.min(14, lineChars * 0.45);
-  const most = Math.min(20, lineChars * 0.7);
+  const enough = lineChars * 0.4;
+  const most = lineChars * 0.65;
   return text
     .split("\n")
     .map((line) => {
-      const words = line.split(" ");
+      const words = line.replace(NUMBER_THEN_WORD, `$1${NBSP}`).split(" ");
       let end = words.pop() ?? "";
       while (words.length > 1 && end.length < enough) {
         const longer = `${words[words.length - 1]}${NBSP}${end}`;
@@ -72,14 +77,17 @@ export function widestWordEm(text: string): number {
       if (NO_SPACES.test(word)) {
         return Math.max(1, ...(word.match(KATAKANA) ?? []).map((run) => run.length));
       }
-      return [...word].length * 0.62;
+      const letters = [...word].length * 0.62;
+      // Thai has no spaces either; the phone knows its words, and none is this long.
+      return THAI.test(word) ? Math.min(8, letters) : letters;
     }),
   );
 }
 
 /** A date stays on one line, in the same digits as the numbers around it. */
 const DATE_DIGITS = { numberingSystem: "latn" } as const;
-const wholeDate = (text: string): string => text.replace(/\s/g, "\u00a0");
+const wholeDate = (text: string): string =>
+  NO_SPACES.test(text) ? [...text].join(JOIN) : text.replace(/\s/g, NBSP);
 
 /** "6th" in English; other languages place the bare number in their own words. */
 export function nthVisit(n: number, language: string): string {
@@ -177,6 +185,15 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
   }
 }
 
+/** Where someone is on a program, from the numbers an event or brand page gets. */
+export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
+  // An older server sends only its own English line.
+  if (typeof mine?.have !== "number" || typeof mine.need !== "number") return null;
+  const left = mine.need - mine.have;
+  if (mine.kind === "visits") return left > 0 ? visitsWords(left) : { key: "ready" };
+  return left > 0 ? { key: "pointsToGo", params: { n: left } } : { key: "ready" };
+}
+
 export function rewardsReadyWords(n: number): LoyaltyWords | null {
   if (n <= 0) return null;
   return n === 1 ? { key: "rewardReadyOne" } : { key: "rewardsReady", params: { n } };
@@ -224,17 +241,19 @@ export type HoldEnding = "given" | "ran_out" | "refused";
 
 /**
  * What became of a reward this phone last saw held. Null while it's still held,
- * or when it's too long ago to be news.
+ * or when it's too long ago to be news. The server says how it ended; a server
+ * that doesn't say yet leaves it to the state and the clock.
  */
 export function holdEnding(
   last: Pick<LoyaltyGuestReward, "rewardId" | "heldUntil">,
-  card: Pick<LoyaltyGuestCard, "rewards" | "now">,
+  card: Pick<LoyaltyGuestCard, "rewards" | "now"> & Partial<Pick<LoyaltyGuestCard, "lastHold">>,
 ): HoldEnding | null {
   const current = card.rewards.find((reward) => reward.rewardId === last.rewardId);
   if (current?.state === "held" || last.heldUntil === null) return null;
   const heldUntil = Date.parse(last.heldUntil);
   const now = Date.parse(card.now);
   if (now - heldUntil > 24 * 60 * 60 * 1000) return null;
+  if (card.lastHold?.rewardId === last.rewardId) return card.lastHold.ended;
   if (current?.state === "used") return "given";
   return now >= heldUntil ? "ran_out" : "refused";
 }
@@ -274,6 +293,7 @@ const GUEST_REFUSALS = new Set([
   "already_held",
   "already_used",
   "clock_stopped",
+  "busy",
 ]);
 
 export function refusalKey(code: string | null): string {

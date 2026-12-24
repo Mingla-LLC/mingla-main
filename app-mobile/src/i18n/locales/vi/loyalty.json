@@ -127,5 +127,6 @@
   "refused_already_held": "Bạn đang dùng một phần thưởng. Hãy hoàn tất trước.",
   "refused_already_used": "Đã được dùng rồi.",
   "refused_clock_stopped": "Chủ sự kiện này đang tạm dừng nên hiện không dùng được gì. Thẻ của bạn vẫn an toàn.",
+  "refused_busy": "Đang lưu một mục khác. Hãy thử lại.",
   "refused_other": "Không thành công. Kiểm tra kết nối rồi thử lại."
 }

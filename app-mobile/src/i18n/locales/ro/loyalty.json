@@ -127,5 +127,6 @@
   "refused_already_held": "Folosești deja o recompensă. Termină cu ea mai întâi.",
   "refused_already_used": "A fost deja folosită.",
   "refused_clock_stopped": "Acest organizator este în pauză, deci nu se poate folosi nimic acum. Cardul tău e în siguranță.",
+  "refused_busy": "Se salva altceva. Încearcă din nou.",
   "refused_other": "Nu a mers. Verifică conexiunea și încearcă din nou."
 }

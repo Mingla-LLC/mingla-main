@@ -127,5 +127,6 @@
   "refused_already_held": "Je gebruikt al een beloning. Rond die eerst af.",
   "refused_already_used": "Dit is al gebruikt.",
   "refused_clock_stopped": "Deze host is gepauzeerd, dus je kunt nu niets gebruiken. Je kaart is veilig.",
+  "refused_busy": "Er werd net iets anders opgeslagen. Probeer het opnieuw.",
   "refused_other": "Dat lukte niet. Controleer je verbinding en probeer het opnieuw."
 }

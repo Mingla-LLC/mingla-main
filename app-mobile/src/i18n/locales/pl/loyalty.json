@@ -127,5 +127,6 @@
   "refused_already_held": "Używasz już jednej nagrody. Najpierw ją dokończ.",
   "refused_already_used": "To zostało już użyte.",
   "refused_clock_stopped": "Ten organizator jest wstrzymany, więc teraz nic nie można użyć. Twoja karta jest bezpieczna.",
+  "refused_busy": "Właśnie zapisywało się coś innego. Spróbuj ponownie.",
   "refused_other": "Nie udało się. Sprawdź połączenie i spróbuj ponownie."
 }

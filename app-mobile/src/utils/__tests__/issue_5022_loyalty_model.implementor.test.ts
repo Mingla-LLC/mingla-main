@@ -16,8 +16,11 @@ import {
   loyaltyDay,
   loyaltyTicketEventId,
   nthVisit,
+  oneFullStop,
+  progressWords,
   refusalKey,
   rewardsReadyWords,
+  widestWordEm,
 } from "../loyaltyModel";
 
 const copy = require("../../i18n/locales/en/loyalty.json") as Record<string, string>;
@@ -69,6 +72,11 @@ describe("what became of a held reward", () => {
   it("still says so for a points reward, which leaves the list", () => {
     expect(holdEnding(last, { rewards: [], now: now("20:11") })).toBe("ran_out");
   });
+  it("takes the server's word over the clock, for this reward only", () => {
+    const lastHold = { rewardId: "r1", title: "x", ended: "refused" as const, at: now("20:09") };
+    expect(holdEnding(last, { rewards: [], now: now("20:11"), lastHold })).toBe("refused");
+    expect(holdEnding(last, { rewards: [], now: now("20:11"), lastHold: { ...lastHold, rewardId: "r2" } })).toBe("ran_out");
+  });
   it("is not news two days later", () => {
     expect(holdEnding(last, { rewards: [], now: "2026-12-26T21:00:00Z" })).toBeNull();
   });
@@ -102,9 +110,46 @@ describe("words from numbers", () => {
     expect(loyaltyDay("2026-12-31", "en-US", 2026)).toBe("Dec\u00a031");
     expect(loyaltyDay("2027-01-01", "en-US", 2026)).toBe("Jan\u00a01,\u00a02027");
   });
-  it("leaves no lonely last word and no doubled full stop", () => {
-    expect(keepLastWords("Do this in front of the staff now")).toBe("Do this in front of the staff\u00a0now");
-    expect(keepLastWords("до 14 дек. 2027 г.. Любой визит")).not.toContain("..");
+  it("never ends on one or two stray words, and never glues more than fits", () => {
+    const tail = (text: string, chars: number): string =>
+      keepLastWords(text, chars).split(" ").pop()!.replace(/\u00a0/g, " ");
+    expect(tail("They find your name on their list and mark it given.", 45)).toBe("and mark it given.");
+    expect(tail("You can leave this screen. The time keeps running.", 45)).toBe("time keeps running.");
+    for (const text of Object.values(copy)) {
+      for (const chars of [16, 24, 45]) {
+        const end = tail(text, chars);
+        expect(end.length <= chars * 0.7 || !end.includes(" ")).toBe(true);
+        // Only the spaces change.
+        expect(keepLastWords(text, chars).replace(/\u00a0/g, " ")).toBe(text.replace(/\u00a0/g, " "));
+      }
+    }
+  });
+  it("keeps a number with the word it counts, and a Japanese date whole", () => {
+    expect(keepLastWords("A free cocktail · 3 visits to go", 20)).toContain("3\u00a0visits");
+    expect(keepLastWords("Good for 60 days once it is full and more", 40)).toContain("60\u00a0days");
+    expect(loyaltyDay("2027-03-24", "ja-JP", 2026)).toBe([..."2027年3月24日"].join("\u2060"));
+  });
+  it("keeps a borrowed Japanese word whole", () => {
+    expect(keepLastWords("ポイントカード", 12)).toBe([..."ポイントカード"].join("\u2060"));
+    expect(keepLastWords("使えます", 12)).toBe("使えます");
+  });
+  it("knows how wide the longest word is", () => {
+    expect(widestWordEm("Сначала проверьте документ")).toBeCloseTo(9 * 0.62);
+    expect(widestWordEm("ポイントカード")).toBe(7);
+    expect(widestWordEm("คุณกำลังใช้รางวัลอยู่ทำรายการนั้นให้เสร็จก่อน")).toBe(8);
+    expect(widestWordEm("")).toBe(0);
+  });
+  it("has no doubled full stop after a date that ends in one", () => {
+    expect(oneFullStop("до 14 дек. 2027 г.. Любой визит")).toBe("до 14 дек. 2027 г. Любой визит");
+    expect(oneFullStop("Wait...")).toBe("Wait...");
+  });
+  it("says where someone is from the offer's numbers, and nothing without them", () => {
+    const mine = { cardId: "c", line: "SERVER WORDS", kind: "visits" as const, have: 5, need: 6 };
+    expect(progressWords(mine)).toEqual({ key: "visitsToGoOne" });
+    expect(progressWords({ ...mine, kind: "points", have: 160, need: 200 })).toEqual({ key: "pointsToGo", params: { n: 40 } });
+    expect(progressWords({ ...mine, kind: "points", have: 210, need: 200 })).toEqual({ key: "ready" });
+    expect(progressWords({ cardId: "c", line: "x" } as never)).toBeNull();
+    expect(progressWords(null)).toBeNull();
   });
 });
 
@@ -115,6 +160,7 @@ describe("refusals", () => {
     }
   });
   it("falls back plainly on a code it doesn't know, or none at all", () => {
+    expect(refusalKey("busy")).toBe("refused_busy");
     expect(refusalKey("something_new")).toBe("refused_other");
     expect(refusalKey(null)).toBe("refused_other");
   });

@@ -127,5 +127,6 @@
   "refused_already_held": "Stai già usando un premio. Prima finisci quello.",
   "refused_already_used": "È già stato usato.",
   "refused_clock_stopped": "Questo organizzatore è in pausa, quindi ora non si può usare nulla. La tua carta è al sicuro.",
+  "refused_busy": "Era in corso un altro salvataggio. Riprova.",
   "refused_other": "Non ha funzionato. Controlla la connessione e riprova."
 }

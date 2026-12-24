@@ -127,5 +127,6 @@
   "refused_already_held": "Kamu sedang memakai hadiah lain. Selesaikan itu dulu.",
   "refused_already_used": "Ini sudah pernah dipakai.",
   "refused_clock_stopped": "Penyelenggara ini sedang dijeda, jadi tidak ada yang bisa dipakai sekarang. Kartumu aman.",
+  "refused_busy": "Ada hal lain yang sedang disimpan. Coba lagi.",
   "refused_other": "Itu gagal. Periksa koneksimu lalu coba lagi."
 }

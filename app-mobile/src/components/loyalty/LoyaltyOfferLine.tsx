@@ -12,7 +12,7 @@ import type { ThemePalette } from "@mingla/offering-rendering";
 
 import { useLoyaltyCards, useLoyaltyOffer } from "../../hooks/useLoyalty";
 import { useAppStore } from "../../store/appStore";
-import { dealWords, visitsWords } from "../../utils/loyaltyModel";
+import { dealWords, progressWords, visitsWords } from "../../utils/loyaltyModel";
 import { PROFILE_SERVER_DRIVEN_STALE_MS } from "../profile/profileFreshness";
 import { useLoyaltyWords } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
@@ -64,21 +64,35 @@ export function LoyaltyOfferLine({
     setOffer(data);
   }, [data]);
   const mine = offer?.mine ?? null;
-  const cards = useLoyaltyCards(mine === null ? null : userId, PROFILE_SERVER_DRIVEN_STALE_MS);
+  const counted = progressWords(mine);
+  // Only for a server that doesn't send the numbers with the offer.
+  const cards = useLoyaltyCards(
+    mine === null || counted !== null ? null : userId,
+    PROFILE_SERVER_DRIVEN_STALE_MS,
+  );
   if (offer === null) return null;
 
   const row = mine === null ? null : cards.data?.cards.find((card) => card.cardId === mine.cardId);
   const deal = offer.programs[0] ? dealWords(offer.programs[0], language) : null;
+  // Points prices are the same for everyone. A visits card keeps the deal it was
+  // started on, so its reward is named on the card and not guessed here.
+  const nearest =
+    mine?.kind === "points"
+      ? offer.programs
+          .find((program) => program.kind === "points")
+          ?.rewards.find((reward) => reward.price === mine.need)?.title
+      : undefined;
   const progress =
-    row?.state === "ready"
+    counted ??
+    (row?.state === "ready"
       ? { key: "ready" }
       : row?.toGo != null && row.toGoUnit === "visits"
         ? visitsWords(row.toGo)
         : row?.toGo != null && row.toGoUnit === "points"
           ? { key: "pointsToGo", params: { n: row.toGo } }
-          : null;
+          : null);
   const second = progress
-    ? [row?.rewardTitle, say(progress)].filter(Boolean).join(" · ")
+    ? [nearest ?? row?.rewardTitle, say(progress)].filter(Boolean).join(" · ")
     : deal
       ? say(deal)
       : null;

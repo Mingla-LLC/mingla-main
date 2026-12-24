@@ -127,5 +127,6 @@
   "refused_already_held": "Vous utilisez déjà une récompense. Terminez-la d'abord.",
   "refused_already_used": "Cela a déjà été utilisé.",
   "refused_clock_stopped": "Cet organisateur est en pause, rien ne peut être utilisé pour le moment. Votre carte est en sécurité.",
+  "refused_busy": "Autre chose était en cours d'enregistrement. Réessayez.",
   "refused_other": "Cela n'a pas marché. Vérifiez votre connexion et réessayez."
 }

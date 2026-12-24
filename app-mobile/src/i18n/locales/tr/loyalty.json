@@ -127,5 +127,6 @@
   "refused_already_held": "Zaten bir ödül kullanıyorsun. Önce onu bitir.",
   "refused_already_used": "Bu zaten kullanıldı.",
   "refused_clock_stopped": "Bu düzenleyici duraklatıldı, şu anda bir şey kullanılamaz. Kartın güvende.",
+  "refused_busy": "Başka bir şey kaydediliyordu. Tekrar dene.",
   "refused_other": "Olmadı. Bağlantını kontrol edip tekrar dene."
 }

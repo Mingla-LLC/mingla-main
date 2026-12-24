@@ -127,5 +127,6 @@
   "refused_already_held": "이미 리워드를 사용 중이에요. 먼저 끝내 주세요.",
   "refused_already_used": "이미 사용했어요.",
   "refused_clock_stopped": "이 호스트는 일시 중지되어 지금은 사용할 수 없어요. 카드는 안전해요.",
+  "refused_busy": "다른 내용을 저장하는 중이었어요. 다시 시도하세요.",
   "refused_other": "실패했어요. 연결을 확인하고 다시 시도하세요."
 }

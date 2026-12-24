@@ -127,5 +127,6 @@
   "refused_already_held": "You're already using a reward. Finish that one first.",
   "refused_already_used": "This has already been used.",
   "refused_clock_stopped": "This host is paused, so nothing can be used right now. Your card is safe.",
+  "refused_busy": "Something else was saving. Try again.",
   "refused_other": "That didn't work. Check your connection and try again."
 }

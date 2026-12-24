@@ -8,7 +8,7 @@ import { useIsOnline, useLoyaltyCards } from "../../hooks/useLoyalty";
 import { useReturnToStartOnSignOut } from "../../hooks/useReturnToStartOnSignOut";
 import { useAppStore } from "../../store/appStore";
 import { cardRowWords } from "../../utils/loyaltyModel";
-import { HostBackdrop } from "./LoyaltyHero";
+import { HostBackdrop, StampDots } from "./LoyaltyHero";
 import {
   LoyaltyFreshness,
   LoyaltyLoading,
@@ -28,6 +28,8 @@ function CardTile({
   const { say } = useLoyaltyWords();
   const line = say(cardRowWords(row));
   const loud = row.state === "ready" || row.state === "held";
+  const collecting = row.state === "collecting" || row.state === "closing";
+  const under = [row.rewardTitle, loud ? null : line].filter(Boolean).join(" · ");
   return (
     <Pressable
       accessibilityRole="button"
@@ -38,14 +40,14 @@ function CardTile({
     >
       <HostBackdrop look={row.look}>
         <Text style={styles.name}>{row.brandName}</Text>
-        {row.rewardTitle !== null ? <Text style={styles.reward}>{row.rewardTitle}</Text> : null}
+        {under !== "" ? <Text style={styles.reward}>{under}</Text> : null}
         {loud ? (
           <View style={styles.pill}>
             <Text style={styles.pillText}>{line}</Text>
           </View>
-        ) : (
-          <Text style={styles.line}>{line}</Text>
-        )}
+        ) : collecting && row.kind === "visits" && row.have != null && row.need != null ? (
+          <StampDots have={row.have} need={row.need} />
+        ) : null}
       </HostBackdrop>
     </Pressable>
   );
@@ -105,12 +107,12 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
   name: { color: "#ffffff", fontSize: 20, fontWeight: "800", lineHeight: 26 },
   reward: { color: "#ffffff", fontSize: 16, lineHeight: 22, marginTop: 2 },
-  line: { color: "rgba(255,255,255,0.86)", fontSize: 15, lineHeight: 21, marginTop: 2 },
   pill: {
     alignSelf: "flex-start",
     backgroundColor: "#eb7825",
     borderRadius: 9,
     marginTop: 8,
+    maxWidth: "100%",
     paddingHorizontal: 11,
     paddingVertical: 5,
   },

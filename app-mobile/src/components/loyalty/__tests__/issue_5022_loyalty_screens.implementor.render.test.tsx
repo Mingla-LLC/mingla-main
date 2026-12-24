@@ -41,16 +41,16 @@ jest.mock("../../../store/appStore", () => ({
   useAppStore: (pick: (state: unknown) => unknown) => pick(mockState),
 }));
 const mockPush = jest.fn();
+const mockParams: { cardId: string; program?: string } = { cardId: "50220000-0000-4000-8000-000000000002" };
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
-  useLocalSearchParams: () => ({ cardId: "50220000-0000-4000-8000-000000000002" }),
+  useLocalSearchParams: () => mockParams,
 }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("../../../hooks/useReturnToStartOnSignOut", () => ({ useReturnToStartOnSignOut: () => undefined }));
 jest.mock("../../../hooks/usePullToRefresh", () => ({ usePullToRefresh: () => ({}) }));
-jest.mock("../../../utils/purchaseMoney", () => ({ purchaseMoneyText: (minor: number) => `$${minor / 100}` }));
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 jest.mock("../../ui/GlassCard", () => ({
   GlassCard: ({ children }: { children: React.ReactNode }) => children,
@@ -64,6 +64,7 @@ jest.mock("@mingla/offering-rendering", () => ({}));
 
 const { LoyaltyCardsRow } = require("../LoyaltyCardsRow");
 const { LoyaltyCardsScreen } = require("../LoyaltyCardsScreen");
+const { StampDots } = require("../LoyaltyHero");
 const { LoyaltyCardScreen } = require("../LoyaltyCardScreen");
 const { LoyaltyDealScreen } = require("../LoyaltyDealScreen");
 const { LoyaltyOfferLine } = require("../LoyaltyOfferLine");
@@ -185,6 +186,21 @@ describe("off means invisible", () => {
     (answers.loyalty_offer as any).offer.counts = false;
     expect((await showLine()).toJSON()).toBeNull();
   });
+  it("the page line tells a holder where they are, from the offer alone", async () => {
+    const offer = (answers.loyalty_offer as any).offer;
+    offer.mine.line = "SERVER WORDS";
+    const words = text(await showLine());
+    expect(words).toContain("3 visits to go");
+    expect(words).not.toContain("SERVER WORDS");
+    expect(mockRpc.mock.calls.some(([name]) => name === "my_loyalty_cards")).toBe(false);
+    // Their stamps keep the deal they started on, so today's reward isn't promised to them.
+    expect(words).not.toContain(offer.programs[0].rewards[0].title);
+  });
+  it("the page line still finds the progress when the server doesn't send the numbers", async () => {
+    const { mine } = (answers.loyalty_offer as any).offer;
+    for (const key of ["kind", "have", "need"]) delete mine[key];
+    expect(text(await showLine())).toContain("A free cocktail · 3 visits to go");
+  });
   it("the page line speaks from the numbers, never the server's own line", async () => {
     const offer = (answers.loyalty_offer as any).offer;
     offer.line = "SERVER WORDS";
@@ -203,6 +219,19 @@ describe("the list", () => {
     expect(words.indexOf(rows[0].brandName)).toBeLessThan(words.indexOf(rows[1].brandName));
     await press(find(mounted[0], `loyalty-card-${rows[0].cardId}`)[0]);
     expect(mockPush).toHaveBeenCalledWith(`/loyalty/${rows[0].cardId}`);
+  });
+  const dots = (screen: Renderer): number =>
+    screen.root.findAll((node: Node) => node.type === StampDots).length;
+  it("draws the stamps so far under a visits card, and nothing when the numbers aren't there", async () => {
+    const screen = await show(<LoyaltyCardsScreen />);
+    expect(text(screen)).toContain("A free cocktail · 3 visits to go");
+    expect(dots(screen)).toBe(1); // The ready points card has its label instead.
+    const rows = (answers.my_loyalty_cards as any).cards;
+    for (const key of ["kind", "have", "need"]) delete rows[1][key];
+    client.clear();
+    const older = await show(<LoyaltyCardsScreen />);
+    expect(text(older)).toContain("A free cocktail · 3 visits to go");
+    expect(dots(older)).toBe(0);
   });
   it("is empty, signed out, or didn't load with a way to try again", async () => {
     answers.my_loyalty_cards = { ok: true, cards: [], rewardsReady: 0 };
@@ -254,7 +283,7 @@ describe("the card", () => {
       screen.root.findAll(
         (node: Node) =>
           node.props.accessibilityLabel ===
-          `${visits.have} of ${visits.need} visits stamped. ${visits.deal.rewards[0].title} when it's\u00a0full.`,
+          `${visits.have} of ${visits.need} visits stamped. ${visits.deal.rewards[0].title} when it's full.`,
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -313,6 +342,18 @@ describe("the card", () => {
     await press(find(screen, "loyalty-check-now")[0]);
     expect(text(screen)).toContain(title);
   });
+  it("believes the server about how it ended", async () => {
+    withReward(HELD);
+    const screen = await show(<LoyaltyCardScreen />);
+    // Back on the card a minute after the time was up, but staff had said no before that.
+    withReward({});
+    const card = (answers.loyalty_card as any).card;
+    card.now = "2026-12-24T20:11:00Z";
+    card.lastHold = { rewardId: "r-1", title: "A free cocktail", ended: "refused", at: "2026-12-24T20:09:00Z" };
+    await press(find(screen, "loyalty-check-now")[0]);
+    expect(text(screen)).toContain("Staff couldn't give it this time");
+    expect(text(screen)).not.toContain("Time ran out");
+  });
 
   it("asks again by itself when the time is up, and says it ran out", async () => {
     withReward(HELD);
@@ -360,6 +401,26 @@ it("the deal hides nothing: what counts, how long, the days it can't be used, th
   for (const part of ["What counts", "Good for", "Can't be used on", "Dec 31", "12 months from your last visit", "This is locked in for you"]) {
     expect(words).toContain(part);
   }
+});
+
+it("money reads the short way, like the rewards beside it", async () => {
+  mockParams.program = (answers.loyalty_card as any).card.programs[1].programId;
+  const words = text(await show(<LoyaltyDealScreen />));
+  mockParams.program = undefined;
+  expect(words).toContain("$1");
+  expect(words).not.toMatch(/US\$|\$1\.00/);
+});
+
+describe("every word on these screens", () => {
+  it("starts on the same side, whatever the language", async () => {
+    const screen = await show(<LoyaltyCardScreen />);
+    const words = screen.root.findAll(
+      (node: Node) => typeof node.type === "string" && node.children.some((c) => typeof c === "string"),
+    );
+    expect(words.length).toBeGreaterThan(10);
+    const loose = words.filter((node: Node) => !/textAlign/.test(String(node.props.className)));
+    expect(loose).toHaveLength(0);
+  });
 });
 
 describe("what stays on the phone", () => {
