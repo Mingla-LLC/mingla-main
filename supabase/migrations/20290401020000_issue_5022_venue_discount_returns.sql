@@ -6,6 +6,8 @@
 --   * a refunded or voided item gives back that item's units. A swap is not a
 --     refund: the use stays with the item that replaced it, and comes back
 --     if that one is refunded;
+--   * an item whose refund failed for good was not refunded: its units count
+--     as used again;
 --   * a refund by amount gives nothing back until everything is refunded
 --     (the order, the Till check it was on, or the tab bill that paid it);
 --   * an unpaid staff order that is cancelled or voided gives its uses back
@@ -94,15 +96,24 @@ BEGIN
   END IF;
 
   -- Each line the order was placed with, and whether it is gone: the line and
-  -- every line it was swapped for are voided.
-  WITH RECURSIVE chain AS (
+  -- every line it was swapped for are voided, and no refund for one of them
+  -- failed for good (the guest was not given the money back).
+  WITH RECURSIVE failed AS (
+    SELECT x.item_id FROM public.source_refunds sr
+    JOIN LATERAL jsonb_each(COALESCE(v_order.metadata->'sold_out_resolutions', '{}'::jsonb)) s
+      ON s.value->>'refundId' = sr.id::text AND s.value->>'resolution' = 'refund'
+    CROSS JOIN LATERAL jsonb_array_elements_text(s.value->'orderItemIds') x(item_id)
+    WHERE sr.source_type = 'venue_menu_order' AND sr.source_id = v_order.id
+      AND sr.buyer_state IN ('failed_terminal', 'cancelled_no_refund_due')
+  ), chain AS (
     SELECT i.line_no, i.id, i.prep_state FROM public.venue_order_items i
     WHERE i.venue_order_id = v_order.id AND i.swapped_from_item_id IS NULL
     UNION ALL
     SELECT c.line_no, i.id, i.prep_state FROM chain c
     JOIN public.venue_order_items i ON i.swapped_from_item_id = c.id AND i.venue_order_id = v_order.id
   ), gone AS (
-    SELECT line_no::text AS ref FROM chain GROUP BY line_no HAVING bool_and(prep_state = 'voided')
+    SELECT line_no::text AS ref FROM chain GROUP BY line_no
+    HAVING bool_and(prep_state = 'voided') AND NOT bool_or(id::text IN (SELECT f.item_id FROM failed f))
   ), back AS (
     SELECT d.discount_id, sum(d.units)::integer AS units
     FROM public.order_discount_lines d
@@ -131,7 +142,8 @@ REVOKE ALL ON FUNCTION public.discount_sync_venue_returns(uuid) FROM PUBLIC, ano
 GRANT EXECUTE ON FUNCTION public.discount_sync_venue_returns(uuid) TO service_role;
 
 -- ===========================================================================
--- 2. What runs it: the order, its items, and the Till check it was on.
+-- 2. What runs it: the order, its items, the Till check it was on, and a
+--    refund for one of its items.
 -- ===========================================================================
 -- A refund reaches the order as payment_status 'refunded' (once everything is
 -- back) and a Till refund reaches the check as state 'refunded' the same way,
@@ -159,6 +171,8 @@ BEGIN
     END IF;
   ELSIF TG_TABLE_NAME = 'venue_order_items' THEN
     PERFORM public.discount_sync_venue_returns(NEW.venue_order_id);
+  ELSIF TG_TABLE_NAME = 'source_refunds' THEN
+    PERFORM public.discount_sync_venue_returns(NEW.source_id);
   ELSE
     FOR v_id IN
       SELECT l.venue_order_id FROM public.venue_till_lines l
@@ -196,6 +210,16 @@ FOR EACH ROW
 WHEN (NEW.state IS DISTINCT FROM OLD.state AND 'refunded' IN (NEW.state, OLD.state))
 EXECUTE FUNCTION public.discount_sync_venue_returns_trigger();
 
+-- A refund that failed for good, or one that is tried again after that.
+DROP TRIGGER IF EXISTS issue_5022_source_refund_use_return ON public.source_refunds;
+CREATE TRIGGER issue_5022_source_refund_use_return
+AFTER UPDATE OF buyer_state ON public.source_refunds
+FOR EACH ROW
+WHEN (NEW.source_type = 'venue_menu_order'
+  AND (NEW.buyer_state IN ('failed_terminal', 'cancelled_no_refund_due'))
+      IS DISTINCT FROM (OLD.buyer_state IN ('failed_terminal', 'cancelled_no_refund_due')))
+EXECUTE FUNCTION public.discount_sync_venue_returns_trigger();
+
 -- ===========================================================================
 -- 3. A failed or cancelled unpaid order also releases uses recorded before
 --    payment (staff orders).
@@ -215,5 +239,5 @@ SELECT pg_temp.issue_5022_patch(
 
 COMMIT;
 
--- Reverse (local use only): drop the three triggers and the two functions and
+-- Reverse (local use only): drop the four triggers and the two functions and
 -- the index, and apply the patch above with old and new swapped. No data changes.

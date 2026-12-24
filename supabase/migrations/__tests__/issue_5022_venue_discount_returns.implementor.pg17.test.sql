@@ -156,6 +156,35 @@ UPDATE public.stripe_disputes SET status = 'lost' WHERE stripe_dispute_id = 'dp_
 SELECT public.discount_sync_venue_returns(public.t50_id('n'));
 SELECT public.t50_eq(public.t50_use('n', 'd_code'), 'consumed 0/1', 'J1 the bank took the money back: the use stays used');
 
+-- M. An item refund that fails for good did not give the money back.
+CREATE FUNCTION public.t50_refund_state(p_refund uuid, p_state text) RETURNS void LANGUAGE sql AS $f$
+  UPDATE public.source_refunds SET buyer_state = p_state WHERE id = p_refund $f$;
+SELECT public.t50_order('p', '[{"item":"meal","qty":2,"save":520,"discount":"d_code"},{"item":"soda","qty":1,"save":30,"discount":"d_code"}]');
+SELECT public.t50_pay(public.t50_id('p'));
+SELECT public.t50_out(public.t50_id('p'), 1), public.t50_out(public.t50_id('p'), 2);
+INSERT INTO t50_ids SELECT 'p_refund', (public.t50_resolve(public.t50_id('p'), 1, NULL, 'p-1-refund')->>'refundId')::uuid;
+INSERT INTO t50_ids SELECT 'p_refund2', (public.t50_resolve(public.t50_id('p'), 2, NULL, 'p-2-refund')->>'refundId')::uuid;
+SELECT public.t50_eq(public.t50_use('p', 'd_code'), 'consumed 3/3 back', 'M1 both items refunded: 3 of 3 back');
+SELECT public.t50_refund_state(public.t50_id('p_refund'), 'failed_retryable');
+SELECT public.t50_eq(public.t50_use('p', 'd_code'), 'consumed 3/3 back', 'M2 a refund that will be tried again changes nothing');
+SELECT public.t50_refund_state(public.t50_id('p_refund'), 'failed_terminal');
+SELECT public.t50_eq(public.t50_use('p', 'd_code'), 'consumed 1/3', 'M3 failed for good: its 2 units count as used again, the other item''s 1 stays back');
+SELECT public.t50_refund_state(public.t50_id('p_refund'), 'queued');
+SELECT public.t50_eq(public.t50_use('p', 'd_code'), 'consumed 3/3 back', 'M4 tried again after all: back');
+SELECT public.t50_refund_state(public.t50_id('p_refund'), 'failed_terminal');
+UPDATE public.venue_orders SET payment_status = 'refunded', refunded_amount_cents = total_cents WHERE id = public.t50_id('p');
+SELECT public.t50_eq(public.t50_use('p', 'd_code'), 'consumed 3/3 back', 'M5 the whole order refunded instead: back');
+-- A swapped item whose replacement's refund fails.
+SELECT public.t50_order('q', '[{"item":"cocktail","qty":1,"save":700,"discount":"d_code"},{"item":"meal","qty":1}]');
+SELECT public.t50_pay(public.t50_id('q'));
+SELECT public.t50_out(public.t50_id('q'), 1);
+SELECT public.t50_resolve(public.t50_id('q'), 1, 'bread', 'q-1-swap');
+SELECT public.t50_out(public.t50_id('q'), 3);
+INSERT INTO t50_ids SELECT 'q_refund', (public.t50_resolve(public.t50_id('q'), 3, NULL, 'q-3-refund')->>'refundId')::uuid;
+SELECT public.t50_eq(public.t50_use('q', 'd_code'), 'consumed 1/1 back', 'M6 the replacement refunded: back');
+SELECT public.t50_refund_state(public.t50_id('q_refund'), 'failed_terminal');
+SELECT public.t50_eq(public.t50_use('q', 'd_code'), 'consumed 0/1', 'M7 that refund failed for good: used');
+
 -- K. Units limits: 5 left counts the returned ones only.
 UPDATE public.brand_discounts SET ends_after_count = (SELECT sum(units - returned_units) FROM public.discount_uses
   WHERE discount_id = public.t50_id('d_code') AND status = 'consumed') WHERE id = public.t50_id('d_code');
