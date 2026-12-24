@@ -13,15 +13,6 @@
       "status": "live"
     },
     {
-      "jobname": "brand-site-plan-reminders",
-      "schedule": "37 14 * * *",
-      "active": true,
-      "class": "A",
-      "money": false,
-      "owner_migration": "20280119182829_issue_2829_plan_reminders.sql",
-      "status": "live"
-    },
-    {
       "jobname": "chat-file-verify-retry",
       "schedule": "*/2 * * * *",
       "active": true,
@@ -316,15 +307,6 @@
       "class": "C",
       "money": false,
       "owner_migration": "20290311034943_issue_4943_b5_public_search_dirty.sql",
-      "status": "live"
-    },
-    {
-      "jobname": "issue_3200_stripe_kyc_stall_reminder",
-      "schedule": "15 10 * * *",
-      "active": true,
-      "class": "A",
-      "money": true,
-      "owner_migration": "20270623003200_issue_3200_kyc_stall_reminder_cron.sql",
       "status": "live"
     },
     {
@@ -960,15 +942,6 @@
     {
       "jobname": "notify-holiday-reminder-daily",
       "schedule": "0 9 * * *",
-      "active": true,
-      "class": "A",
-      "money": false,
-      "owner_migration": "20290309214943_issue_4943_adopt_unowned_cron_jobs.sql",
-      "status": "live"
-    },
-    {
-      "jobname": "notify-lifecycle-daily",
-      "schedule": "0 10 * * *",
       "active": true,
       "class": "A",
       "money": false,

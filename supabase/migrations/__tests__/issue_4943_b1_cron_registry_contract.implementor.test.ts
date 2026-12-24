@@ -58,6 +58,8 @@ const followUps = [
   "20290315144962_issue_4962_email_deliverability_cron.sql",
   // #4931: the one-minute push sweep, registered by the migration that schedules it.
   "20290317104931_issue_4931_push_sender.sql",
+  // #4931: three daily reminders now go from the minute runner, at a time the team picks; their jobs are retired.
+  "20290321024931_issue_4931_alert_times.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {
@@ -112,7 +114,7 @@ Deno.test("B1-C3 class C keeps a clock (I-4943-B-CLASS-C-KEEPS-CLOCK)", () => {
 
 Deno.test("B1-C4 the 12 unowned jobs are owned now, and the reminders start switched off", () => {
   const adopted = [
-    "cleanup-old-notifications", "notify-lifecycle-daily", "notify-holiday-reminder-daily",
+    "cleanup-old-notifications", "notify-holiday-reminder-daily",
     "compute-engagement-scores-weekly", "notify-birthday-reminder-daily",
     "orch_0558_match_telemetry_purge", "issue_4402_gig_timers",
     "issue_4847_gmail_backfill", "issue_4847_gmail_renew",
@@ -120,7 +122,8 @@ Deno.test("B1-C4 the 12 unowned jobs are owned now, and the reminders start swit
   // TEST-MOD-APPROVED #4943: the dead-feature removal (20290311014943) retires the two adopted
   // jobs that only tended dropped tables; they must be out of the contract and still be adopted
   // by name in 20290309214943 (history), not silently lost.
-  for (const n of ["cleanup-stale-leaderboard-presence", "expire-tag-along-requests"]) {
+  // #4931: notify-lifecycle-daily is retired too: the minute runner sends it at the time the team picks.
+  for (const n of ["cleanup-stale-leaderboard-presence", "expire-tag-along-requests", "notify-lifecycle-daily"]) {
     assert(!contract.jobs.some((x) => x.jobname === n), `${n} is retired from the contract`);
     assert(m2.includes(`'${n}'`), `${n} is still named by the adoption migration`);
   }

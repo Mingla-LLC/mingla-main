@@ -78,7 +78,6 @@ CREATE TEMP TABLE t4943b1_prod(jobname text, schedule text, md5 text) ON COMMIT 
 INSERT INTO t4943b1_prod VALUES
   -- #4943 B13 (20290315104943) changed only this command: the cleanup's delete no longer broadcasts.
   ('cleanup-old-notifications', '0 3 * * 0', '912d5639d58b62e625a6c9805e7ea35d'),
-  ('notify-lifecycle-daily', '0 10 * * *', 'eaea2d90f44ae97ab2ce740f84bcf737'),
   ('notify-holiday-reminder-daily', '0 9 * * *', '71244e413b7fa2487d5c59790bb91a5f'),
   ('compute-engagement-scores-weekly', '0 6 * * 1', '19c837da88d8f2562a7b4b7af915f726'),
   ('notify-birthday-reminder-daily', '0 9 * * *', '5fb488c3e0157fb95f28ef9eecc1ea06'),
@@ -88,12 +87,15 @@ INSERT INTO t4943b1_prod VALUES
   ('issue_4847_gmail_renew', '20 4 * * *', '56eeeb55e3f18d3c7e396c025f8eccdf');
 SELECT public.t4943b1_ok(
   (SELECT count(*) FROM t4943b1_prod p JOIN cron.job j
-     ON j.jobname = p.jobname AND j.schedule = p.schedule AND md5(j.command) = p.md5 AND j.active) = 9
+     ON j.jobname = p.jobname AND j.schedule = p.schedule AND md5(j.command) = p.md5 AND j.active) = 8
   -- TEST-MOD-APPROVED #4943: the dead-feature removal (20290311014943) retires the two
   -- adopted jobs that only tended dropped tables (leaderboard presence, tag-along).
   AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('cleanup-stale-leaderboard-presence', 'expire-tag-along-requests'))
-  AND NOT EXISTS (SELECT 1 FROM public.ops_cron_registry WHERE jobname IN ('cleanup-stale-leaderboard-presence', 'expire-tag-along-requests')),
-  'ADOPT-1 the 9 adopted jobs still in use exist, active, with production''s schedule and byte-identical command; the 2 for removed features are gone');
+  AND NOT EXISTS (SELECT 1 FROM public.ops_cron_registry WHERE jobname IN ('cleanup-stale-leaderboard-presence', 'expire-tag-along-requests'))
+  -- #4931: these three go from the minute runner now, at the time the team picks.
+  AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname IN ('notify-lifecycle-daily', 'issue_3200_stripe_kyc_stall_reminder', 'brand-site-plan-reminders'))
+  AND NOT EXISTS (SELECT 1 FROM public.ops_cron_registry WHERE jobname IN ('notify-lifecycle-daily', 'issue_3200_stripe_kyc_stall_reminder', 'brand-site-plan-reminders')),
+  'ADOPT-1 the 8 adopted jobs still in use exist, active, with production''s schedule and byte-identical command; the 2 for removed features are gone');
 
 SELECT public.t4943b1_ok(
   NOT EXISTS (SELECT 1 FROM cron.job WHERE command ~ 'eyJ[A-Za-z0-9_-]{10,}'),
