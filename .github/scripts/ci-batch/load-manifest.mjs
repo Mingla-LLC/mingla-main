@@ -760,7 +760,7 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #4931 push sender and moments: migrations 20290317104931, 124931, 134931, 144931 and 154931 registered after 20290317004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; five pg17 suites added to both suite lists.
 // #3281 bundle 6 (card from price): migration 20290318003281_issue_3281_card_from_price registered after 20290317154931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it md5-guards four public readers that 20270707003426 and 20280719004420 define, and both replays skip those); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #5022 (discount money): migrations 20290401000000-20290401070000 registered after 20290318003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
-export const BOOTSTRAP_SHA256 = "5e791149bfe8053982b4f063a8144856cb89e6b87143f84fd934ddb0c7acaeb9";
+export const BOOTSTRAP_SHA256 = "a44274155ff3bafddaaac81aedf07f53cb8b626bddda6b78790599c7f1516f21";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

@@ -1834,7 +1834,8 @@
         "supabase/functions/scan-ticket/index.ts",
         "mingla-business/src/utils/bookedStart.ts",
         "supabase/functions/_shared/doorBookedStart.ts",
-        "supabase/migrations/20290401000000_issue_5022_check_in_server_writes.sql"
+        "supabase/migrations/20290401000000_issue_5022_check_in_server_writes.sql",
+        "supabase/migrations/20290401000100_issue_5022_check_in_marks_server_only.sql"
       ]
     },
     {
