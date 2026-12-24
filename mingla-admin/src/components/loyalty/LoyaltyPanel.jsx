@@ -37,7 +37,7 @@ export function LoyaltyPanel() {
   const [found, setFound] = useState(null);
   const [searchError, setSearchError] = useState(null);
   const [picked, setPicked] = useState(null);
-  const [looking, setLooking] = useState(false);
+  const [asking, setAsking] = useState(null);
   const [brand, setBrand] = useState(null);
   const [act, setAct] = useState(null);
   const asked = useRef(0);
@@ -62,6 +62,10 @@ export function LoyaltyPanel() {
   const rows = text.trim().length < 2 ? null : found;
   const run = async ({ action, reason, args }) => {
     setBrand(await loyaltyAdmin({ action, brandId: picked.id, reason, args }));
+  };
+  const look = async ({ reason }) => {
+    setBrand(await loyaltyAdmin({ action: "look_up", brandId: asking.id, reason }));
+    setPicked(asking);
   };
 
   return (
@@ -95,7 +99,7 @@ export function LoyaltyPanel() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      onClick={() => { setPicked(row); setLooking(true); }}
+                      onClick={() => setAsking(row)}
                       aria-label={`Open loyalty for ${row.name}`}
                     >
                       Open
@@ -117,13 +121,13 @@ export function LoyaltyPanel() {
       ) : null}
 
       <HighRiskActionModal
-        open={looking}
-        onClose={() => { setLooking(false); if (!brand) setPicked(null); }}
-        title={`Open loyalty for ${picked?.name ?? "this brand"}`}
+        open={asking !== null}
+        onClose={() => setAsking(null)}
+        title={`Open loyalty for ${asking?.name ?? "this brand"}`}
         description="Looking at a brand's loyalty is written down, so say why."
         confirmLabel="Open"
         successMessage={null}
-        onConfirm={({ reason }) => run({ action: "look_up", reason })}
+        onConfirm={look}
       />
       {act ? <LoyaltyAct act={act} name={picked?.name} brand={brand} onRun={run} onClose={() => setAct(null)} /> : null}
     </section>

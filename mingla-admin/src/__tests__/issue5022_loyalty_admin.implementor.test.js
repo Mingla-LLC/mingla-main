@@ -139,6 +139,17 @@ describe("asking the server", () => {
   });
 });
 
+describe("opening a brand", () => {
+  // The modal calls onClose after a good answer too, with the screen as it was
+  // before that answer. Anything but closing there once threw the brand away.
+  it("closing the question never lets go of the brand that just opened", () => {
+    const source = fs.readFileSync(path.join(HERE, "../components/loyalty/LoyaltyPanel.jsx"), "utf8");
+    const modal = source.slice(source.indexOf("open={asking !== null}"), source.indexOf("onConfirm={look}"));
+    assert.match(modal, /onClose=\{\(\) => setAsking\(null\)\}/);
+    assert.match(source, /const look = async[\s\S]{0,200}setPicked\(asking\)/);
+  });
+});
+
 describe("small words", () => {
   it("a guest is found from their page address or their id, and nothing else", () => {
     const id = "50220000-0000-4000-8000-000000000006";
