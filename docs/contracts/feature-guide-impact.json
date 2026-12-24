@@ -139,7 +139,8 @@
         "app-mobile/src/services/explorerFunnelAnalytics.ts",
         "app-mobile/src/services/explorerFunnelLogic.ts",
         "supabase/migrations/20290122004912_issue_4912_explorer_activation.sql",
-        "app-mobile/src/hooks/linkCitySeed.ts"
+        "app-mobile/src/hooks/linkCitySeed.ts",
+        "app-mobile/src/components/onboarding/OnboardingCollaborationStep.tsx"
       ]
     },
     {
@@ -175,7 +176,9 @@
         "mingla-business/src/hooks/useMeetingPoint.ts",
         "mingla-business/src/services/meetingPointService.ts",
         "mingla-business/src/hooks/useMeetingPointStops.ts",
-        "mingla-business/src/services/meetingPointStops.ts"
+        "mingla-business/src/services/meetingPointStops.ts",
+        "mingla-business/src/hooks/useOrderRealtimeSubscription.ts",
+        "mingla-business/src/realtime/ordersFeed.ts"
       ]
     },
     {
@@ -872,7 +875,9 @@
         "app-mobile/src/services/sessionMembershipService.ts",
         "app-mobile/src/hooks/useConversationParticipants.ts",
         "app-mobile/src/services/muteService.ts",
-        "app-mobile/src/services/sessionMuteService.ts"
+        "app-mobile/src/services/sessionMuteService.ts",
+        "app-mobile/src/hooks/useDmCollabSession.ts",
+        "supabase/migrations/20290319114943_issue_4943_b14_private_topics.sql"
       ]
     },
     {
@@ -1776,7 +1781,8 @@
         "mingla-business/src/sites/previewRefresh.ts",
         "mingla-business/src/sites/previewRefusalListener.ts",
         "mingla-business/src/sites/usePublishingPaused.ts",
-        "mingla-business/src/sites/brandLibraryApi.ts"
+        "mingla-business/src/sites/brandLibraryApi.ts",
+        "mingla-business/src/sites/ariRunActivity.ts"
       ]
     },
     {
@@ -1808,7 +1814,8 @@
         "supabase/migrations/20290111013281_issue_3281_roster_booked_start.sql",
         "supabase/migrations/20290111023281_issue_3281_roster_cursor_zone.sql",
         "supabase/migrations/20290312003281_issue_3281_roster_export_followups.sql",
-        "mingla-business/src/utils/guestRosterExportWait.ts"
+        "mingla-business/src/utils/guestRosterExportWait.ts",
+        "mingla-business/src/hooks/useEventWaitlist.ts"
       ]
     },
     {
@@ -3986,7 +3993,9 @@
       "paths": [
         "mingla-business/app/account/support.tsx",
         "mingla-business/src/components/support/SupportThreadCore.tsx",
-        "mingla-business/src/constants/supportHostFacing.ts"
+        "mingla-business/src/constants/supportHostFacing.ts",
+        "app-mobile/src/hooks/useSupportRequests.ts",
+        "mingla-business/src/hooks/useSupportQueue.ts"
       ]
     },
     {
@@ -4458,7 +4467,10 @@
         "supabase/migrations/20281215004490_issue_4490_venue_refund_reference.sql",
         "mingla-business/src/components/venue/qrSpots.ts",
         "mingla-business/src/components/venue/qrSpotSearch.ts",
-        "mingla-business/src/components/venue/host/venueHostScreens.ts"
+        "mingla-business/src/components/venue/host/venueHostScreens.ts",
+        "mingla-business/src/hooks/useStationBoard.ts",
+        "mingla-business/src/hooks/useVenueOrders.ts",
+        "mingla-business/src/hooks/useVenueTill.ts"
       ]
     },
     {
@@ -4536,7 +4548,8 @@
         "packages/brand-rendering/venueFloor/guestTableRead.ts",
         "packages/brand-rendering/venueTableErrorCopy.ts",
         "mingla-business/src/components/venue/offers/waitlistCopy.ts",
-        "mingla-business/src/hooks/useVenueReservations.ts"
+        "mingla-business/src/hooks/useVenueReservations.ts",
+        "mingla-business/src/hooks/useVenueWaitlist.ts"
       ]
     },
     {
@@ -5638,7 +5651,9 @@
         "mingla-business/src/components/stripe/connect-pages/ConnectTaxRegistrationsBody.web.tsx",
         "mingla-business/src/components/stripe/connectAppearance.ts",
         "mingla-business/src/components/stripe/connectEmbeddedPageHelpers.ts",
-        "mingla-business/src/services/brandStripeService.ts"
+        "mingla-business/src/services/brandStripeService.ts",
+        "mingla-business/src/hooks/useBrandStripeBankVerification.ts",
+        "mingla-business/src/realtime/stripeStatusChannel.ts"
       ]
     },
     {
@@ -5688,7 +5703,8 @@
         "mingla-admin/src/lib/supportRequests.js",
         "mingla-admin/src/pages/SupportDeskPage.jsx",
         "supabase/migrations/20281223004677_issue_4677_app_error_requests.sql",
-        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql"
+        "supabase/migrations/20281223014677_issue_4677_support_requests_in_work.sql",
+        "mingla-admin/src/lib/supportLive.js"
       ]
     },
     {
