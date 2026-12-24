@@ -90,6 +90,11 @@ export function communityMarkdownToPlainText(value: unknown): string {
     .trim();
 }
 
+/** Plain text that keeps the line breaks the team typed. */
+function plainLines(value: unknown): string {
+  return str(value).split("\n").map(communityMarkdownToPlainText).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function communityExcerpt(value: unknown, maxLength = 180): string {
   const plain = communityMarkdownToPlainText(value);
   if (plain.length <= maxLength) return plain;
@@ -349,15 +354,18 @@ export function renderCategoryMessage(
         sms: `Mingla: ${communityExcerpt(body)}`,
       };
     }
-    // #4383 — an Admin push (Communications > Push). The copy is exactly what
-    // the admin typed, as plain text; bell + push only (no email, no SMS).
+    // #4383 — a push the team wrote on Admin's Push page, as plain text. #4931: the person's list
+    // keeps all of it; notifyV2 puts the first part on the lock screen. Hosts may also get an email.
     case "mingla_updates":
     case "business.mingla_update": {
-      const title = communityMarkdownToPlainText(payload.title) || "Mingla update";
-      const body = communityExcerpt(payload.body, 178);
+      const title = communityExcerpt(communityMarkdownToPlainText(payload.title) || "Mingla update", 65);
+      const body = plainLines(payload.body);
+      const todo = plainLines(payload.todo);
       return {
-        push: { title: communityExcerpt(title, 65), body },
-        email: { subject: "", body: "" },
+        push: { title, body },
+        email: categoryKey === "business.mingla_update" && payload.also_email === true
+          ? { subject: title, body: todo ? `${body}\n\nWhat you need to do\n${todo}` : body }
+          : { subject: "", body: "" },
         sms: "",
       };
     }

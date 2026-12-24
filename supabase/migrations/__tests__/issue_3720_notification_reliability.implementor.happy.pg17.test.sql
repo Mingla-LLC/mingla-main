@@ -185,10 +185,11 @@ declare
   v_after integer;
   v_all uuid[];
 begin
-  v_announcement := public.community_upsert_announcement(
-    null, 'Reliable announcement', '### Clean **content**'
-  );
-  v_publish := public.community_publish_announcement(v_announcement);
+  -- #4931: a message to hosts is a push now; announcements cannot be published.
+  v_publish := public.admin_push_save_v1(null, null,
+    '{"title": "Reliable announcement", "body": "Clean content", "audience": "hosts"}');
+  v_announcement := (v_publish->>'id')::uuid;
+  v_publish := public.issue_4383_push_send_now(v_announcement, 1);
   insert into t3720n_ids(key, id)
   values ('announcement', v_announcement);
 
@@ -207,11 +208,12 @@ begin
     and (v_announcement_status->'channels'->>'inapp_delivered')::integer = 0,
     v_announcement_status::text
   );
-  v_publish := public.community_publish_announcement(v_announcement);
-  perform pg_temp.ok(
-    'announcement_publish_idempotent',
-    (v_publish->>'duplicate')::boolean
-  );
+  begin
+    perform public.issue_4383_push_send_now(v_announcement, 2);
+    perform pg_temp.ok('announcement_publish_idempotent', false);
+  exception when others then
+    perform pg_temp.ok('announcement_publish_idempotent', sqlerrm = 'already_sending', sqlerrm);
+  end;
 
   select count(*) into v_before
   from public.notification_outbox
@@ -272,19 +274,19 @@ begin
     (
       select count(*) = 3 and count(distinct user_id) = 3
       from public.notification_outbox
-      where category_key = 'business.community_announcement'
-        and payload->>'announcement_id' = v_announcement::text
+      where category_key = 'business.mingla_update'
+        and payload->>'push_id' = v_announcement::text
     )
   );
   perform pg_temp.ok(
     'announcement_exact_destination',
     not exists (
       select 1 from public.notification_outbox
-      where category_key = 'business.community_announcement'
-        and payload->>'announcement_id' = v_announcement::text
+      where category_key = 'business.mingla_update'
+        and payload->>'push_id' = v_announcement::text
         and (
           payload->>'deep_link' <>
-            'mingla-business://community/announcement/' || v_announcement::text
+            'mingla-business://community'
           or country_code is not null
         )
     )
@@ -435,7 +437,7 @@ do $seed_bell_read$
 declare
   v_announcement uuid;
 begin
-  select id into v_announcement from t3720n_ids where key = 'announcement';
+  v_announcement := '43720000-0000-4000-8000-000000000121';
   insert into public.notifications(
     id, user_id, type, title, body, data, idempotency_key
   ) values (
@@ -468,9 +470,8 @@ select pg_temp.ok(
   exists (
     select 1
     from public.community_read_receipts r
-    join t3720n_ids i on i.key = 'announcement'
     where r.user_id = 'b3720000-0000-4000-8000-000000000102'
-      and r.announcement_id = i.id
+      and r.announcement_id = '43720000-0000-4000-8000-000000000121'
   )
 );
 

@@ -80,7 +80,7 @@ import {
   staffMomentProviderSafeKeys,
 } from "./staffMomentNotify.ts";
 // #4383: where an Admin push may open (the one destination table).
-import { ADMIN_PUSH_CATEGORIES, adminPushDeepLinkValid } from "./adminPushDestinations.ts";
+import { ADMIN_PUSH_CATEGORIES, adminPushDeepLinkValid, adminPushEmailCta, lockScreenText } from "./adminPushDestinations.ts";
 // #4931 wave 3 — grouped team notices: ids-only push data and one thread.
 import {
   hostSpellProviderSafeKeys,
@@ -283,8 +283,8 @@ export function inboxSafePayload(
   category: string,
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
-  const drop = EMAIL_ONLY_PAYLOAD_KEYS[category];
-  if (!drop) return payload;
+  // `words` is only how the sentence was made. The row keeps the sentence.
+  const drop = ["words", ...(EMAIL_ONLY_PAYLOAD_KEYS[category] ?? [])];
   return Object.fromEntries(
     Object.entries(payload).filter(([key]) => !drop.includes(key)),
   );
@@ -839,6 +839,10 @@ export async function dispatchV2(
     ) {
       continue;
     }
+    // A push the team wrote is emailed only when they said so.
+    if (channel === "email" && ADMIN_PUSH_CATEGORIES.has(input.category_key) && input.payload.also_email !== true) {
+      continue;
+    }
     const claim = await claimChannel(client, nid, channel);
     if (claim.outcome !== "claimed") {
       deliveries.push({
@@ -909,7 +913,7 @@ export async function dispatchV2(
           userId: input.user_id!,
           rowId: nid,
           title: shown.title,
-          body: shown.body,
+          body: ADMIN_PUSH_CATEGORIES.has(input.category_key) ? lockScreenText(shown.body) : shown.body,
           loud: shown.loud,
           data: pushData,
           routingType: input.category_key,
@@ -999,6 +1003,7 @@ export async function dispatchV2(
       // Channel allowed but no contact for it — record skipped (no silent drop).
       const missingReason = channel === "email" &&
           (input.category_key === "business.community_announcement" ||
+            input.category_key === "business.mingla_update" ||
             input.category_key === "business.support_new_ticket" ||
             ISSUE_3988_EMAIL_CATEGORIES.includes(input.category_key) ||
             ISSUE_4111_EMAIL_CATEGORIES.includes(input.category_key) ||
@@ -1879,6 +1884,7 @@ function accountEmailCta(input: DispatchV2Input) {
     issue3988EmailCta(input.category_key, input.deep_link, input.payload) ??
     issue4382EmailCta(input.category_key, input.payload) ??
     issue4111EmailCta(input.category_key, input.payload) ??
+    adminPushEmailCta(input.category_key, input.payload, input.deep_link) ??
     brandReachEmailCta(input.category_key, input.payload);
 }
 

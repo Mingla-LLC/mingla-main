@@ -217,7 +217,10 @@ export async function resolveIssue3720Contact(
   const category = String(row.category_key ?? "");
   const existing = typeof row.contact === "string" ? row.contact.trim() : "";
   if (existing) return existing;
-  if (!ISSUE_3720_CONTACT_CATEGORIES.has(category) || !row.user_id) return null;
+  // #4931: a push the team wrote is emailed only when they said so.
+  const alsoEmail = category === "business.mingla_update" &&
+    (row.payload as { also_email?: unknown } | null)?.also_email === true;
+  if (!(alsoEmail || ISSUE_3720_CONTACT_CATEGORIES.has(category)) || !row.user_id) return null;
   const { data, error } = await admin.rpc("issue_3720_notification_email", {
     p_user_id: row.user_id,
   });

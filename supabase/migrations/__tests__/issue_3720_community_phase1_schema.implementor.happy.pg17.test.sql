@@ -114,18 +114,24 @@ begin
   end if;
   perform pg_temp.ok('admin_jwt', true);
 
-  v_id := public.community_upsert_announcement(null, 'Hello hosts', 'Body for hosts');
+  -- #4931: a message to hosts is a push now. Writing an announcement is refused with its reason.
+  begin
+    perform public.community_upsert_announcement(null, 'Hello hosts', 'Body for hosts');
+    perform pg_temp.ok('announcement_retired_4931', false);
+  exception when others then
+    perform pg_temp.ok('announcement_retired_4931', sqlerrm = 'announcements_retired', sqlerrm);
+  end;
+  v_publish := public.admin_push_save_v1(null, null, '{"title": "Hello hosts", "body": "Body for hosts", "audience": "hosts"}');
+  v_id := (v_publish->>'id')::uuid;
   insert into t3720e_ids(key, id) values ('announcement', v_id);
   perform pg_temp.ok('upsert_id', v_id is not null);
 
-  v_publish := public.community_publish_announcement(v_id);
+  v_publish := public.issue_4383_push_send_now(v_id, 1);
   perform pg_temp.ok(
     'publish_enqueued',
     (v_publish->>'audience_count')::integer >= 1,
     'result=' || v_publish::text
   );
-  v_publish := public.community_publish_announcement(v_id);
-  perform pg_temp.ok('publish_idempotent', (v_publish->>'duplicate')::boolean);
 
   perform public.community_upsert_roadmap_card(
     null, 'Public title', 'Public body', 'SECRET note', 'now', 'published'
@@ -146,12 +152,15 @@ begin
     exists (
       select 1 from public.notification_outbox o
       where o.idempotency_key =
-        'business.community_announcement:' || v_id::text || ':b3720000-0000-4000-8000-000000000002'
-        and o.category_key = 'business.community_announcement'
+        'business.mingla_update:' || v_id::text || ':b3720000-0000-4000-8000-000000000002'
+        and o.category_key = 'business.mingla_update'
     )
   );
 end;
 $outbox$;
+
+-- One that was published before #4931 stays readable.
+insert into public.community_announcements (title, body_md, status, published_at) values ('Hello hosts', 'Body for hosts', 'published', now());
 
 select set_config('request.jwt.claim.sub', 'b3720000-0000-4000-8000-000000000002', true);
 set local role authenticated;
@@ -186,10 +195,10 @@ begin
   perform public.community_set_email_pref(false);
   perform pg_temp.ok(
     'email_pref_off',
-    exists (
-      select 1 from public.notification_channel_prefs p
+    2 = (
+      select count(*) from public.notification_channel_prefs p
       where p.user_id = 'b3720000-0000-4000-8000-000000000002'
-        and p.category_key = 'business.community_announcement'
+        and p.category_key in ('business.community_announcement', 'business.mingla_update')
         and p.channel = 'email'
         and p.enabled = false
     )

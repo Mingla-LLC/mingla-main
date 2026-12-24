@@ -19,6 +19,7 @@ import {
   ADMIN_PUSH_DESTINATIONS,
   adminPushDeepLink,
   adminPushDeepLinkValid,
+  lockScreenText,
 } from "../adminPushDestinations.ts";
 import {
   EXPLORER_DESTINATIONS,
@@ -26,9 +27,12 @@ import {
 } from "../../../../mingla-admin/src/lib/pushDestinations.js";
 
 const MIGRATION = new URL(
-  "../../../migrations/20280608004383_issue_4383_communications_scheduling.sql",
+  "../../../migrations/20290321034931_issue_4931_pushes.sql",
   import.meta.url,
 );
+
+/** The link as one host gets it. */
+const linkOf = (row: { deepLink: string }) => row.deepLink.replace("<brand>", "00000000-0000-4000-8000-000000000002");
 
 Deno.test("T20 the copy is what the admin typed, plain text, bell and push only", () => {
   for (const category of Object.values(ADMIN_PUSH_CATEGORY)) {
@@ -43,8 +47,11 @@ Deno.test("T20 the copy is what the admin typed, plain text, bell and push only"
     assertEquals(rendered.email, { subject: "", body: "" }, `${category}: no email`);
     assertEquals(rendered.sms, "", `${category}: no SMS`);
   }
-  const long = renderCategoryMessage("mingla_updates", { title: "t", body: "x".repeat(400) });
-  assert(long.push.body.length <= 178, "body excerpted to the composer's limit");
+  // #4931: the list keeps the whole message; only the lock screen is cut, at a word.
+  const words = "All of it stays. ".repeat(60).trim();
+  assertEquals(renderCategoryMessage("mingla_updates", { title: "t", body: words }).push.body, words);
+  const shown = lockScreenText(words);
+  assert(shown.length <= 178 && words.startsWith(shown) && words[shown.length] === " ", shown);
   assertEquals(renderCategoryMessage("mingla_updates", {}).push.title, "Mingla update");
 });
 
@@ -62,11 +69,12 @@ Deno.test("T20 the provider data bag carries only campaign_id and push_id", () =
 
 Deno.test("T20 a deep link outside the destination table is refused, never rewritten", async () => {
   for (const row of ADMIN_PUSH_DESTINATIONS) {
-    assert(adminPushDeepLinkValid(ADMIN_PUSH_CATEGORY[row.app], row.deepLink), row.deepLink);
+    assert(adminPushDeepLinkValid(ADMIN_PUSH_CATEGORY[row.app], linkOf(row)), row.deepLink);
     const other = row.app === "explorer" ? "host" : "explorer";
-    assertEquals(adminPushDeepLinkValid(ADMIN_PUSH_CATEGORY[other], row.deepLink), false, `${row.deepLink} in the other app`);
+    assertEquals(adminPushDeepLinkValid(ADMIN_PUSH_CATEGORY[other], linkOf(row)), false, `${row.deepLink} in the other app`);
   }
-  for (const bad of ["mingla://connections", "mingla://saved", "mingla://profile", "mingla-business://home", "https://evil.test", "", null]) {
+  for (const bad of ["mingla://connections", "mingla://saved", "mingla-business://home", "mingla-business://payments",
+    "mingla-business://brand/<brand>/website", "mingla-business://brand/x/website", "https://evil.test", "", null]) {
     assertEquals(adminPushDeepLinkValid("mingla_updates", bad), false, String(bad));
     assertEquals(adminPushDeepLinkValid("business.mingla_update", bad), false, String(bad));
   }
@@ -100,14 +108,15 @@ Deno.test("T21 each category reaches its own app", () => {
 Deno.test("D the destination table, the migration and the Admin composer agree", async () => {
   const sql = await Deno.readTextFile(MIGRATION);
   // The SQL CASE in issue_4383_push_deep_link.
-  const caseRows = [...sql.matchAll(/WHEN p_app = '(explorer|host)' AND p_target = '([a-z]+)' THEN '([^']+)'/g)]
+  const caseRows = [...sql.matchAll(/WHEN p_app = '(explorer|host)' AND p_target = '([a-z_]+)' THEN '([^']+)'/g)]
     .map((m) => `${m[1]}:${m[2]}=${m[3]}`).sort();
   assertEquals(caseRows, ADMIN_PUSH_DESTINATIONS.map((r) => `${r.app}:${r.value}=${r.deepLink}`).sort());
-  // The CHECK constraints on admin_push_campaigns.
+  // The CHECK constraints on admin_push_campaigns, and the defaults of a new push.
   const check = (column: string) => {
-    const m = sql.match(new RegExp(`${column} text NOT NULL DEFAULT '([a-z]+)' CHECK \\(${column} IN \\(([^)]*)\\)\\)`));
-    assert(m, `${column} CHECK found`);
-    return { def: m[1], values: [...m[2].matchAll(/'([a-z]+)'/g)].map((v) => v[1]) };
+    const m = sql.match(new RegExp(`CHECK \\(${column} IN \\(([^)]*)\\)\\)`));
+    const def = sql.match(new RegExp(`v\\.${column} := '([a-z]+)'`));
+    assert(m && def, `${column} CHECK and default found`);
+    return { def: def[1], values: [...m[1].matchAll(/'([a-z_]+)'/g)].map((v) => v[1]) };
   };
   const explorer = check("explorer_target");
   const host = check("host_target");
@@ -121,6 +130,8 @@ Deno.test("D the destination table, the migration and the Admin composer agree",
   assertEquals(HOST_DESTINATIONS.map((d: { value: string }) => d.value), rows("host").map((r) => r.value));
   assertEquals(adminPushDeepLink("explorer", "connections"), null);
   assertEquals(adminPushDeepLink("host", "home"), "mingla-business://(tabs)/home");
+  assertEquals(EXPLORER_DESTINATIONS.map((d: { label: string }) => d.label), rows("explorer").map((r) => r.label));
+  assertEquals(HOST_DESTINATIONS.map((d: { label: string }) => d.label), rows("host").map((r) => r.label));
   // The categories the SQL fans out to are the module's.
   for (const category of Object.values(ADMIN_PUSH_CATEGORY)) assert(sql.includes(`'${category}'`), category);
 });

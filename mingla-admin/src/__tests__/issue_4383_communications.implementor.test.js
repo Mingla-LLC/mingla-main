@@ -342,11 +342,11 @@ describe("C-7 Later pickers (T24)", () => {
 });
 
 describe("C-8 the Push composer's wording", () => {
-  it("offers exactly the five approved screens, by their on-screen names", () => {
-    assert.deepEqual(EXPLORER_DESTINATIONS.map((d) => d.label), ["Explore", "Discover", "Likes"]);
-    assert.deepEqual(HOST_DESTINATIONS.map((d) => d.value), ["community", "home"]);
+  it("offers exactly the twelve approved screens, by their on-screen names", () => {
+    assert.deepEqual(EXPLORER_DESTINATIONS.map((d) => d.label), ["Explore", "Discover", "Likes", "Their tickets", "Profile"]);
+    assert.deepEqual(HOST_DESTINATIONS.map((d) => d.value), ["home", "create_event", "payments", "website", "discounts", "followers", "community"]);
     assert.equal(opensLabel({ audience: "both", explorer_target: "discover", host_target: "home" }), "Explorer app: Discover · Host app: Home");
-    assert.equal(opensLabel({ audience: "hosts", explorer_target: "discover", host_target: "community" }), "Host app: Community (Account, Support)");
+    assert.equal(opensLabel({ audience: "hosts", explorer_target: "discover", host_target: "community" }), "Host app: Help & Support");
   });
   it("reach: people for the review, rows paced 12 a minute", () => {
     const counts = { hosts: 49, explorers: 243, both: 243 };

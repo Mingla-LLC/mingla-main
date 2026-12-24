@@ -9,9 +9,7 @@
 -- FAILS-ON-REVERT: delete the is_admin_user() gate from any issue_4383_* RPC
 -- -> A1 fails; delete the issue_4383_push_deep_link check in push_save -> A3
 -- fails; delete issue_4383_check_schedule from any schedule RPC -> A4 fails;
--- delete the status='scheduled' filter in the announcement loop of the runner,
--- or the published early-return in issue_4383_publish_announcement_internal
--- -> A6 fails.
+-- let any announcement function write again -> A6 fails.
 --
 -- Run from the repository root as supabase_admin. Everything is rolled back.
 
@@ -109,7 +107,6 @@ begin
       $$select public.issue_3720_admin_retry_announcement(gen_random_uuid())$$,
       $$select public.issue_4383_fire_due_communications()$$,
       $$select public.issue_4383_fire_push_internal('43839999-0000-4000-c000-000000000001')$$,
-      $$select public.issue_4383_publish_announcement_internal('43839999-0000-4000-e000-000000000001', null)$$,
       $$select public.issue_4383_notify_roadmap_internal(gen_random_uuid(), null)$$,
       $$select public.issue_4383_person_label('43839999-0000-4000-a000-000000000001')$$,
       $$select count(*) from public.admin_push_campaigns$$,
@@ -176,7 +173,7 @@ begin
   set local role authenticated;
   foreach v_args in array array[
     $$'connections', 'community'$$, $$'Discover', 'community'$$, $$' likes', 'community'$$,
-    $$'saved', 'community'$$, $$'profile', 'community'$$, $$'mingla://home', 'community'$$, $$'', 'community'$$,
+    $$'saved', 'community'$$, $$'profiles', 'community'$$, $$'explore', 'brand'$$, $$'mingla://home', 'community'$$, $$'', 'community'$$,
     $$'explore', 'Home'$$, $$'explore', 'home '$$, $$'explore', 'connections'$$, $$'explore', '(tabs)/home'$$,
     $$'explore', 'mingla-business://home'$$, $$'explore', 'community/announcement/x'$$
   ] loop
@@ -188,12 +185,13 @@ begin
       end;
     end loop;
   end loop;
-  perform pg_temp.chk('A3', 'every destination outside the five-row table is refused, whatever the audience', v_bad = '', v_bad);
+  perform pg_temp.chk('A3', 'every destination outside the table is refused, whatever the audience', v_bad = '', v_bad);
   reset role;
-  perform pg_temp.chk('A3', 'the SQL table maps only the five §4.6 rows',
+  perform pg_temp.chk('A3', 'the SQL table maps only the twelve places (#4931 added seven)',
     (select count(*) from (values ('explorer','explore'),('explorer','discover'),('explorer','likes'),('explorer','connections'),('explorer','saved'),
-       ('host','community'),('host','home'),('host','explore'),('explorer','home'),('host','likes'),(null,'home'),('host',null)) v(a, t)
-     where public.issue_4383_push_deep_link(a, t) is not null) = 5, null);
+       ('explorer','tickets'),('explorer','profile'),('host','create_event'),('host','payments'),('host','website'),('host','discounts'),('host','followers'),
+       ('explorer','website'),('host','tickets'),('host','community'),('host','home'),('host','explore'),('explorer','home'),('host','likes'),(null,'home'),('host',null)) v(a, t)
+     where public.issue_4383_push_deep_link(a, t) is not null) = 12, null);
   -- A row forced past the RPC (only the service can) is refused at the table.
   perform pg_temp.chk('A3', 'the table CHECK refuses explorer_target connections',
     pg_temp.err($$insert into public.admin_push_campaigns (title, body, audience, explorer_target) values ('a', 'b', 'explorers', 'connections')$$) like '23514%', null);
@@ -209,18 +207,18 @@ begin
   perform pg_temp.act('admin');
   set local role authenticated;
   foreach v_sql in array array[
-    -- past, now, 59 s ahead
-    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() - interval '1 hour', 'UTC')|scheduled_time_past$$,
-    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now(), 'UTC')|scheduled_time_past$$,
-    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() + interval '59 seconds', 'UTC')|scheduled_time_past$$,
-    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', null, 'UTC')|scheduled_time_past$$,
+    -- #4931: announcements are retired, so scheduling one is refused outright.
+    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() - interval '1 hour', 'UTC')|announcements_retired$$,
+    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now(), 'UTC')|announcements_retired$$,
+    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() + interval '59 seconds', 'UTC')|announcements_retired$$,
+    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', null, 'UTC')|announcements_retired$$,
     $$select public.issue_4383_roadmap_schedule_card('43839999-0000-4000-f000-000000000001', now() - interval '1 second', 'UTC')|scheduled_time_past$$,
     -- #4420: the roadmap updated notice is retired, so scheduling one is refused outright.
     $$select public.issue_4383_roadmap_schedule_notice(now() - interval '1 day', 'UTC')|retired$$,
     $$select public.issue_4383_push_save('43839999-0000-4000-c000-000000000001', 'x', 'y', 'both', 'explore', 'community', now() - interval '1 day', 'UTC', 1)|scheduled_time_past$$,
     -- zones
-    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() + interval '1 day', 'Lagos')|invalid_timezone$$,
-    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() + interval '1 day', null)|invalid_timezone$$,
+    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() + interval '1 day', 'Lagos')|announcements_retired$$,
+    $$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() + interval '1 day', null)|announcements_retired$$,
     $$select public.issue_4383_roadmap_schedule_card('43839999-0000-4000-f000-000000000001', now() + interval '1 day', 'africa/lagos')|invalid_timezone$$,
     $$select public.issue_4383_roadmap_schedule_notice(now() + interval '1 day', '+01:00')|retired$$,
     $$select public.issue_4383_roadmap_schedule_notice(now() + interval '1 day', 'UTC; drop table x')|retired$$,
@@ -263,36 +261,28 @@ begin
   -- with full parity, so the brand has two hosts: one row each, no repeats.
   perform pg_temp.chk('A5', 'exactly one row per host (owner and Mingla admin) and nothing for explorers', v_n = 2
     and not exists (select 1 from public.notification_outbox where payload->>'push_id' = '43839999-0000-4000-c000-000000000002' and category_key <> 'business.mingla_update'), v_n::text);
-  perform pg_temp.chk('A5', 'the outbox payload carries exactly body, campaign_id, deep_link, push_id, title',
+  perform pg_temp.chk('A5', 'the outbox payload carries exactly body, campaign_id, deep_link, importance, push_id, title',
     not exists (select 1 from public.notification_outbox where payload->>'push_id' = '43839999-0000-4000-c000-000000000002'
-      and (select array_agg(k order by k) from jsonb_object_keys(payload) k) <> array['body','campaign_id','deep_link','push_id','title']), null);
+      and (select array_agg(k order by k) from jsonb_object_keys(payload) k) <> array['body','campaign_id','deep_link','importance','push_id','title']), null);
 end;
 $t$;
 
--- ───────────── A6 a scheduled announcement raced by Publish now publishes once ─────────────
+-- ───────────── A6 an announcement left scheduled never goes out (#4931) ─────────────
 do $t$
-declare v jsonb; v_rows int; v_hosts int; v_camp int;
+declare v jsonb; v_e text;
 begin
   update public.community_announcements set scheduled_at = now() - interval '1 second' where id = '43839999-0000-4000-e000-000000000001';
   perform pg_temp.act('admin');
   set local role authenticated;
-  v := public.community_publish_announcement('43839999-0000-4000-e000-000000000001');
+  v_e := pg_temp.err($$select public.community_publish_announcement('43839999-0000-4000-e000-000000000001')$$);
   reset role;
-  perform pg_temp.chk('A6', 'Publish now on a scheduled announcement publishes it', v->>'duplicate' = 'false', v::text);
+  perform pg_temp.chk('A6', 'Publish now is retired', v_e like '22023 announcements_retired%', v_e);
   v := public.issue_4383_fire_due_communications();
-  perform pg_temp.chk('A6', 'the runner then publishes nothing more', (v->>'announcements_published')::int = 0 and (v->>'announcements_failed')::int = 0, v::text);
-  select count(*) into v_rows from public.notification_outbox where payload->>'announcement_id' = '43839999-0000-4000-e000-000000000001';
-  select count(distinct btm.user_id) into v_hosts from public.brand_team_members btm join auth.users u on u.id = btm.user_id where btm.accepted_at is not null and btm.removed_at is null;
-  select count(*) into v_camp from public.community_notification_campaigns where kind = 'announcement' and source_id = '43839999-0000-4000-e000-000000000001';
-  perform pg_temp.chk('A6', 'one outbox row per host and one campaign', v_rows = v_hosts and v_camp = 1, v_rows || ' rows / ' || v_hosts || ' hosts / ' || v_camp || ' campaigns');
-  perform pg_temp.chk('A6', 'it is published with its schedule cleared',
-    (select status = 'published' and scheduled_at is null from public.community_announcements where id = '43839999-0000-4000-e000-000000000001'), null);
-  perform pg_temp.act('admin');
-  set local role authenticated;
-  perform pg_temp.chk('A6', 'a published announcement can no longer be edited', pg_temp.err($$select public.issue_3720_admin_upsert_announcement('43839999-0000-4000-e000-000000000001', 'x', 'y', null, null)$$) like '22023 not_editable%', null);
-  perform pg_temp.chk('A6', 'nor scheduled again', pg_temp.err($$select public.issue_4383_announcement_schedule('43839999-0000-4000-e000-000000000001', now() + interval '1 day', 'UTC')$$) like 'PT409 already_published%', null);
-  perform pg_temp.chk('A6', 'nor unscheduled', pg_temp.err($$select public.issue_4383_announcement_unschedule('43839999-0000-4000-e000-000000000001')$$) like 'PT409%', null);
-  reset role;
+  perform pg_temp.chk('A6', 'and the runner sends nothing for it',
+    not exists (select 1 from public.notification_outbox where payload->>'announcement_id' = '43839999-0000-4000-e000-000000000001')
+    and not exists (select 1 from public.community_notification_campaigns where source_id = '43839999-0000-4000-e000-000000000001')
+    and (select status = 'scheduled' from public.community_announcements where id = '43839999-0000-4000-e000-000000000001'), v::text);
+  perform pg_temp.chk('A6', 'the function that published them is gone', to_regproc('public.issue_4383_publish_announcement_internal') is null, null);
 end;
 $t$;
 

@@ -12,11 +12,18 @@ export const EXPLORER_DESTINATIONS = Object.freeze([
   Object.freeze({ value: "explore", label: "Explore" }),
   Object.freeze({ value: "discover", label: "Discover" }),
   Object.freeze({ value: "likes", label: "Likes" }),
+  Object.freeze({ value: "tickets", label: "Their tickets" }),
+  Object.freeze({ value: "profile", label: "Profile" }),
 ]);
 
 export const HOST_DESTINATIONS = Object.freeze([
-  Object.freeze({ value: "community", label: "Community (Account, Support)" }),
   Object.freeze({ value: "home", label: "Home" }),
+  Object.freeze({ value: "create_event", label: "Create an event" }),
+  Object.freeze({ value: "payments", label: "Payments" }),
+  Object.freeze({ value: "website", label: "Website" }),
+  Object.freeze({ value: "discounts", label: "Discounts" }),
+  Object.freeze({ value: "followers", label: "Followers" }),
+  Object.freeze({ value: "community", label: "Help & Support" }),
 ]);
 
 export const DEFAULT_EXPLORER_DESTINATION = "explore";

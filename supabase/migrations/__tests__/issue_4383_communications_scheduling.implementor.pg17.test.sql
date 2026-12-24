@@ -16,8 +16,8 @@
 --   T12  running twice fires once (one campaign, no duplicate rows)
 --   T13  cancel after the runner has it -> PT409 already_sending
 --   T14  one push forced to fail is failed with last_error; the good one sends
---   T15  a scheduled announcement is invisible to hosts until it fires, then
---        published once with the Publish-now audience
+--   T15  nothing publishes an announcement any more (#4931); hosts still read
+--        the published ones
 --   T16  a draft roadmap card with a past go-live time is published
 --   T17  a roadmap notice due within 60 s of another stays scheduled
 --   T18  every teammate sees scheduled emails, with no body and no recipient email
@@ -332,60 +332,38 @@ end;
 $t$;
 
 -- ───────────────────────────── T15 announcements ─────────────────────────────
+-- #4931: one kind of message. Nothing publishes an announcement any more, and the
+-- ones that went out can still be read and archived by an app that has not updated.
 do $t$
-declare v jsonb; v_id uuid; v_e text; v_seen int;
+declare v jsonb; v_id uuid := '43830000-0000-4000-e000-000000000015'; v_sql text; v_e text; v_bad text := ''; v_seen int;
 begin
+  insert into public.community_announcements (id, title, body_md, status, scheduled_at, scheduled_timezone, scheduled_by)
+  values (v_id, 'Left behind', 'Body', 'scheduled', now() - interval '1 second', 'UTC', pg_temp.uid('admin'));
   perform pg_temp.act('admin');
   set local role authenticated;
-  v_id := public.issue_3720_admin_upsert_announcement(null, 'Payouts arrive a day after each sale', 'Here is what changed.', null, null);
-  v_e := pg_temp.err(format($$select public.issue_4383_announcement_schedule(%L, now() - interval '1 minute', 'Africa/Lagos')$$, v_id));
-  perform pg_temp.chk('T15', 'scheduling in the past is refused', v_e like '22023 scheduled_time_past%', v_e);
-  v := public.issue_4383_announcement_schedule(v_id, now() + interval '1 day', 'Africa/Lagos');
-  perform pg_temp.chk('T15', 'scheduled with its zone', v->>'status' = 'scheduled' and v->>'scheduled_timezone' = 'Africa/Lagos', v::text);
-  perform public.issue_3720_admin_upsert_announcement(v_id, 'Payouts arrive about a day after each sale', 'Here is what changed.', null, null);
-  perform pg_temp.chk('T15', 'a scheduled announcement can still be edited',
-    (select title from public.community_announcements where id = v_id) = 'Payouts arrive about a day after each sale', null);
+  foreach v_sql in array array[
+    $$select public.issue_3720_admin_upsert_announcement(null, 'Payouts', 'Here is what changed.', null, null)$$,
+    $$select public.community_upsert_announcement(null, 'Payouts', 'Here is what changed.')$$,
+    $$select public.community_publish_announcement('43830000-0000-4000-e000-000000000015')$$,
+    $$select public.issue_4383_announcement_schedule('43830000-0000-4000-e000-000000000015', now() + interval '1 day', 'UTC')$$,
+    $$select public.issue_4383_announcement_unschedule('43830000-0000-4000-e000-000000000015')$$
+  ] loop
+    v_e := pg_temp.err(v_sql);
+    if v_e not like '22023 announcements_retired%' then v_bad := v_bad || v_sql || ' -> ' || v_e || '; '; end if;
+  end loop;
   reset role;
-
-  -- A host cannot see it.
+  perform pg_temp.chk('T15', 'writing, publishing and scheduling an announcement all answer announcements_retired', v_bad = '', v_bad);
+  v := public.issue_4383_fire_due_communications();
+  perform pg_temp.chk('T15', 'the runner publishes none and does not count any',
+    not (v ? 'announcements_published') and not (v ? 'announcements_failed')
+    and (select status = 'scheduled' from public.community_announcements where id = v_id)
+    and not exists (select 1 from public.notification_outbox where payload->>'announcement_id' = v_id::text), v::text);
   perform pg_temp.act('host1');
   set local role authenticated;
-  select count(*) into v_seen from public.community_announcements where id = v_id;
+  select count(*) into v_seen from public.community_announcements where id in (v_id, '43830000-0000-4000-e000-000000000099');
   reset role;
-  perform pg_temp.chk('T15', 'hosts cannot see a scheduled announcement', v_seen = 0, v_seen::text);
-
-  -- Make it due, then fire.
-  update public.community_announcements set scheduled_at = now() - interval '1 second' where id = v_id;
-  v := public.issue_4383_fire_due_communications();
-  perform pg_temp.chk('T15', 'the runner publishes it', (v->>'announcements_published')::int = 1, v::text);
-  perform pg_temp.chk('T15', 'published, scheduled_at cleared',
-    (select status = 'published' and published_at is not null and scheduled_at is null from public.community_announcements where id = v_id), null);
-  perform pg_temp.chk('T15', 'the Publish-now audience: one business.community_announcement row per accepted host',
-    (select count(*) from public.notification_outbox where category_key = 'business.community_announcement' and payload->>'announcement_id' = v_id::text) = 3, null);
-  perform pg_temp.chk('T15', 'the campaign is credited to whoever scheduled it',
-    (select actor_user_id from public.community_notification_campaigns where kind = 'announcement' and source_id = v_id) = pg_temp.uid('admin'), null);
-  v := public.issue_4383_fire_due_communications();
-  perform pg_temp.chk('T15', 'and publishes exactly once', (v->>'announcements_published')::int = 0
-    and (select count(*) from public.community_notification_campaigns where kind = 'announcement' and source_id = v_id) = 1, v::text);
-
-  perform pg_temp.act('host1');
-  set local role authenticated;
-  select count(*) into v_seen from public.community_announcements where id = v_id;
-  reset role;
-  perform pg_temp.chk('T15', 'hosts see it once it fires', v_seen = 1, v_seen::text);
-
-  perform pg_temp.act('admin');
-  set local role authenticated;
-  v_e := pg_temp.err(format($$select public.issue_3720_admin_upsert_announcement(%L, 'Changed', 'After publish', null, null)$$, v_id));
-  perform pg_temp.chk('T15', 'a published announcement can no longer be edited', v_e like '22023 not_editable%', v_e);
-  v_e := pg_temp.err(format($$select public.issue_4383_announcement_unschedule(%L)$$, v_id));
-  perform pg_temp.chk('T15', 'unschedule after it published is PT409', v_e like 'PT409 already_published%', v_e);
-  v_id := public.issue_3720_admin_upsert_announcement(null, 'Another', 'Body', null, null);
-  perform public.issue_4383_announcement_schedule(v_id, now() + interval '2 days', 'UTC');
-  v := public.issue_4383_announcement_unschedule(v_id);
-  perform pg_temp.chk('T15', 'unschedule goes back to draft', v->>'status' = 'draft'
-    and (select scheduled_at is null from public.community_announcements where id = v_id), v::text);
-  reset role;
+  perform pg_temp.chk('T15', 'a host still reads the published ones, and only those', v_seen = 1, v_seen::text);
+  delete from public.community_announcements where id = v_id;
 end;
 $t$;
 
@@ -518,9 +496,11 @@ begin
       where n.nspname = 'public' and p.proname like 'issue_4383_%' and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%')), null);
   perform pg_temp.chk('categories', 'the Explorer category is in the Marketing section (where Explorer Settings lists it)',
     (select section = 'Marketing' and is_transactional from public.notification_categories where key = 'mingla_updates'), null);
-  perform pg_temp.chk('categories', 'both categories exist, inapp + push, default on (transactional)',
-    (select count(*) from public.notification_categories where key in ('mingla_updates', 'business.mingla_update')
-      and is_transactional and default_channels = array['inapp', 'push']::text[] and active) = 2, null);
+  -- #4931: a message to hosts can be emailed too.
+  perform pg_temp.chk('categories', 'both categories exist, inapp + push (hosts also email), default on (transactional)',
+    (select count(*) from public.notification_categories where is_transactional and active
+      and ((key = 'mingla_updates' and default_channels = array['inapp', 'push']::text[])
+        or (key = 'business.mingla_update' and default_channels = array['inapp', 'push', 'email']::text[]))) = 2, null);
 end;
 $t$;
 
