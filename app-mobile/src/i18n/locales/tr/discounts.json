@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Tam fiyat",
+    "discount": "İndirim",
+    "service": "Servis ücreti",
+    "fees_tax": "Ücretler ve vergi",
+    "tip": "Bahşiş",
+    "total": "Toplam",
+    "order_total": "Sipariş toplamı",
+    "you_paid": "Ödediğin",
+    "paid_so_far": "Şimdiye kadar ödenen",
+    "still_to_pay": "Kalan ödeme",
+    "refunded": "İade edildi",
+    "taken_off": "Ödemeden sonra çıkarıldı",
+    "add_on": "Ek: {{name}}",
+    "free": "Ücretsiz",
+    "full_price_was": "Tam fiyat {{amount}}",
+    "next_payment": "Sonraki ödeme {{date}}"
   }
 }

@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Precio completo",
+    "discount": "Descuento",
+    "service": "Cargo por servicio",
+    "fees_tax": "Cargos e impuestos",
+    "tip": "Propina",
+    "total": "Total",
+    "order_total": "Total del pedido",
+    "you_paid": "Pagaste",
+    "paid_so_far": "Pagado hasta ahora",
+    "still_to_pay": "Falta por pagar",
+    "refunded": "Reembolsado",
+    "taken_off": "Quitado después de pagar",
+    "add_on": "Extra: {{name}}",
+    "free": "Gratis",
+    "full_price_was": "Precio completo {{amount}}",
+    "next_payment": "Próximo pago {{date}}"
   }
 }

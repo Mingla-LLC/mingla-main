@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Plein tarif",
+    "discount": "Réduction",
+    "service": "Frais de service",
+    "fees_tax": "Frais et taxes",
+    "tip": "Pourboire",
+    "total": "Total",
+    "order_total": "Total de la commande",
+    "you_paid": "Tu as payé",
+    "paid_so_far": "Payé jusqu'ici",
+    "still_to_pay": "Reste à payer",
+    "refunded": "Remboursé",
+    "taken_off": "Retiré après le paiement",
+    "add_on": "Option : {{name}}",
+    "free": "Gratuit",
+    "full_price_was": "Plein tarif {{amount}}",
+    "next_payment": "Prochain paiement {{date}}"
   }
 }

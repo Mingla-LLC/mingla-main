@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "পূর্ণ মূল্য",
+    "discount": "ছাড়",
+    "service": "সার্ভিস চার্জ",
+    "fees_tax": "ফি ও কর",
+    "tip": "টিপ",
+    "total": "মোট",
+    "order_total": "অর্ডারের মোট",
+    "you_paid": "আপনি দিয়েছেন",
+    "paid_so_far": "এ পর্যন্ত দেওয়া হয়েছে",
+    "still_to_pay": "এখনও বাকি",
+    "refunded": "ফেরত দেওয়া হয়েছে",
+    "taken_off": "পেমেন্টের পরে বাদ দেওয়া হয়েছে",
+    "add_on": "অ্যাড-অন: {{name}}",
+    "free": "ফ্রি",
+    "full_price_was": "পূর্ণ মূল্য {{amount}}",
+    "next_payment": "পরবর্তী পেমেন্ট {{date}}"
   }
 }

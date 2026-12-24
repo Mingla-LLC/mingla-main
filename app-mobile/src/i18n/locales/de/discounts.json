@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Voller Preis",
+    "discount": "Rabatt",
+    "service": "Servicegebühr",
+    "fees_tax": "Gebühren und Steuern",
+    "tip": "Trinkgeld",
+    "total": "Gesamt",
+    "order_total": "Bestellsumme",
+    "you_paid": "Du hast bezahlt",
+    "paid_so_far": "Bisher bezahlt",
+    "still_to_pay": "Noch zu zahlen",
+    "refunded": "Erstattet",
+    "taken_off": "Nach der Zahlung abgezogen",
+    "add_on": "Extra: {{name}}",
+    "free": "Kostenlos",
+    "full_price_was": "Voller Preis {{amount}}",
+    "next_payment": "Nächste Zahlung {{date}}"
   }
 }

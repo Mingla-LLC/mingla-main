@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Πλήρης τιμή",
+    "discount": "Έκπτωση",
+    "service": "Χρέωση υπηρεσίας",
+    "fees_tax": "Χρεώσεις και φόροι",
+    "tip": "Φιλοδώρημα",
+    "total": "Σύνολο",
+    "order_total": "Σύνολο παραγγελίας",
+    "you_paid": "Πλήρωσες",
+    "paid_so_far": "Πληρωμένα μέχρι τώρα",
+    "still_to_pay": "Απομένει να πληρωθεί",
+    "refunded": "Επιστράφηκε",
+    "taken_off": "Αφαιρέθηκε μετά την πληρωμή",
+    "add_on": "Πρόσθετο: {{name}}",
+    "free": "Δωρεάν",
+    "full_price_was": "Πλήρης τιμή {{amount}}",
+    "next_payment": "Επόμενη πληρωμή {{date}}"
   }
 }

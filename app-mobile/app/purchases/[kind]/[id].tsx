@@ -42,6 +42,8 @@ import {
   isVenuePurchaseKind,
   VenuePurchaseDetail,
 } from "../../../src/components/purchases/VenuePurchaseDetail";
+import { PurchaseMoneyLines } from "../../../src/components/purchases/PurchaseMoneyLines";
+import { useMyOrderMoney } from "../../../src/hooks/useMyOrderMoney";
 import { TripBalanceCard } from "../../../src/components/purchases/TripBalanceCard";
 import { ExperienceStopsCard } from "../../../src/components/purchases/ExperienceStopsCard";
 import { SendTicketSheet } from "../../../src/components/purchases/SendTicketSheet";
@@ -307,6 +309,12 @@ export default function PurchaseDetailRoute(): React.ReactElement {
   const shared = item?.shared === true;
   const order =
     !shared && item?.kind === "order" ? (item.raw as PurchaseOrderRecord) : null;
+  const orderMoney = useMyOrderMoney(
+    userId,
+    "ticket",
+    order?.id ?? null,
+    `${order?.paymentStatus ?? ""}:${order?.refundedAmountCents ?? 0}`,
+  );
   const rsvp =
     !shared && item?.kind === "rsvp" ? (item.raw as ConsumerRsvpRow) : null;
   // #4995: a guest waiting for the host's approval is not going yet.
@@ -1270,6 +1278,12 @@ export default function PurchaseDetailRoute(): React.ReactElement {
             {order?.lineItems.length ? (
               <View style={styles.detailCard}>
                 <Text style={styles.sectionTitle}>{t("ticket.receipt")}</Text>
+                {orderMoney !== null ? (
+                  <View style={styles.moneyLines}>
+                    <PurchaseMoneyLines money={orderMoney} />
+                  </View>
+                ) : (
+                  <>
                 {order.lineItems.map((line, index) => {
                   // #4830 — an offer's free tickets: their own row at zero in
                   // the order's currency, never the word "Free" as a price.
@@ -1309,7 +1323,23 @@ export default function PurchaseDetailRoute(): React.ReactElement {
                     </View>
                   );
                 })}
-                {order.discountCents > 0 ? (
+                {/* #5022: the lines above are what was paid, so the discount
+                    comes off the full price, never off them again. */}
+                {order.discountCents > 0 && order.listSubtotalCents > 0 ? (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>
+                      {t("discounts:money.full_price")}
+                    </Text>
+                    <Text style={styles.detailValue}>
+                      {moneyOrFree(
+                        order.listSubtotalCents,
+                        item.currency ?? "USD",
+                        t("ticket.free"),
+                      )}
+                    </Text>
+                  </View>
+                ) : null}
+                {order.discountCents > 0 && order.listSubtotalCents > 0 ? (
                   <View style={styles.detailRow}>
                     <Text style={styles.detailLabel}>
                       {t("ticket.discountLine", { name: t("ticket.discount") })}
@@ -1365,6 +1395,8 @@ export default function PurchaseDetailRoute(): React.ReactElement {
                     </Text>
                   </View>
                 ) : null}
+                  </>
+                )}
                 <Text style={styles.orderLine}>
                   {cardDisplay(order)
                     ? t("ticket.orderLine", {
@@ -1730,6 +1762,7 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     marginTop: 24,
   },
+  moneyLines: { paddingTop: 10 },
   detailRow: {
     flexDirection: "row",
     justifyContent: "space-between",

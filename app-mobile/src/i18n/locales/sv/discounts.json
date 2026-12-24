@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "Fullt pris",
+    "discount": "Rabatt",
+    "service": "Serviceavgift",
+    "fees_tax": "Avgifter och skatt",
+    "tip": "Dricks",
+    "total": "Totalt",
+    "order_total": "Beställningens summa",
+    "you_paid": "Du betalade",
+    "paid_so_far": "Betalat hittills",
+    "still_to_pay": "Kvar att betala",
+    "refunded": "Återbetalat",
+    "taken_off": "Borttaget efter betalning",
+    "add_on": "Tillägg: {{name}}",
+    "free": "Gratis",
+    "full_price_was": "Fullt pris {{amount}}",
+    "next_payment": "Nästa betalning {{date}}"
   }
 }

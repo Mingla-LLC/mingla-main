@@ -22,6 +22,8 @@ import {
 } from "@mingla/offering-rendering";
 import * as WebBrowser from "expo-web-browser";
 
+import { useMyOrderMoney } from "../../src/hooks/useMyOrderMoney";
+import { useAppStore } from "../../src/store/appStore";
 import { useStayReservationGroup } from "../../src/hooks/useStayGuest";
 import { postHogService } from "../../src/services/postHogService";
 import { stayGuestService } from "../../src/services/stayGuestService";
@@ -55,6 +57,13 @@ export default function StayReservationRoute(): React.ReactElement {
   const raw = Array.isArray(params.groupId) ? params.groupId[0] : params.groupId;
   const groupId = typeof raw === "string" && UUID.test(raw) ? raw : null;
   const query = useStayReservationGroup(groupId);
+  const userId = useAppStore((state) => state.user?.id ?? null);
+  const moneyLines = useMyOrderMoney(
+    userId,
+    "stay",
+    query.data?.groupId ?? null,
+    query.data?.state ?? "",
+  );
   const theme = useMemo(() => resolveTheme(null, null), []);
   const palette = useMemo(() => createThemePalette(theme), [theme]);
   const { initPaymentSheet, presentPaymentSheet, isPaymentSheetSupported } =
@@ -197,6 +206,7 @@ export default function StayReservationRoute(): React.ReactElement {
         loading={query.isLoading}
         error={error ?? (query.isError ? "This reservation could not load." : null)}
         palette={palette}
+        moneyLines={moneyLines}
         busy={busy}
         onRetry={() => {
           void query.refetch();

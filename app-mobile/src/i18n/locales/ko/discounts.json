@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "정가",
+    "discount": "할인",
+    "service": "서비스 요금",
+    "fees_tax": "수수료 및 세금",
+    "tip": "팁",
+    "total": "합계",
+    "order_total": "주문 합계",
+    "you_paid": "결제한 금액",
+    "paid_so_far": "지금까지 결제",
+    "still_to_pay": "남은 결제 금액",
+    "refunded": "환불됨",
+    "taken_off": "결제 후 제외됨",
+    "add_on": "추가 항목: {{name}}",
+    "free": "무료",
+    "full_price_was": "정가 {{amount}}",
+    "next_payment": "다음 결제 {{date}}"
   }
 }

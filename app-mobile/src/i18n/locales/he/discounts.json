@@ -33,5 +33,23 @@
   },
   "review": {
     "title": "Your total changed"
+  },
+  "money": {
+    "full_price": "מחיר מלא",
+    "discount": "הנחה",
+    "service": "דמי שירות",
+    "fees_tax": "עמלות ומס",
+    "tip": "טיפ",
+    "total": "סה״כ",
+    "order_total": "סה״כ ההזמנה",
+    "you_paid": "שילמת",
+    "paid_so_far": "שולם עד כה",
+    "still_to_pay": "נותר לתשלום",
+    "refunded": "הוחזר",
+    "taken_off": "הוסר אחרי התשלום",
+    "add_on": "תוספת: {{name}}",
+    "free": "חינם",
+    "full_price_was": "מחיר מלא {{amount}}",
+    "next_payment": "התשלום הבא {{date}}"
   }
 }

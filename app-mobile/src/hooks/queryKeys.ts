@@ -105,6 +105,9 @@ export const purchaseKeys = {
   // "Message {Brand}" fallbacks. Under the purchases prefix: logout drops them.
   experienceStops: (userId: string, orderId: string) =>
     [...purchaseKeys.all, "experienceStops", userId, orderId] as const,
+  // Issue #5022 — an order's money lines from the server.
+  money: (userId: string, kind: string, id: string, version: string) =>
+    [...purchaseKeys.all, "money", userId, kind, id, version] as const,
   brandChannels: (userId: string, brandId: string) =>
     [...purchaseKeys.all, "brandChannels", userId, brandId] as const,
 };
