@@ -65,6 +65,12 @@ function keptOnSweep(key: string, reason: string): boolean {
   return reason === "initial-no-session" && (key === DEFERRED_DEEPLINK_KEY || key === LINK_CITY_KEY);
 }
 
+const SESSION_ALREADY_CHANGED_REASONS: readonly string[] = [
+  "auth-user-switch",
+  "initial-no-session",
+  "auth-state-signed-out",
+];
+
 export async function performPrivateAuthCleanup(options: CleanupOptions): Promise<void> {
   const { reason, currentUserId = null, includeIntegrations = true } = options;
 
@@ -127,6 +133,21 @@ export async function performPrivateAuthCleanup(options: CleanupOptions): Promis
   });
 
   if (includeIntegrations) {
+    // #4931 — take this phone off the person's account while their session
+    // still works (every caller signs out after this cleanup). Bounded, so it
+    // never hangs a sign-out. Lazy require: see the payment clear below.
+    // Not after the fact: setUser() handles a session that ended by itself, and
+    // the next person's registration takes the phone over.
+    if (!SESSION_ALREADY_CHANGED_REASONS.includes(reason)) {
+      try {
+        const { pushRegistration } =
+          require("../services/push/pushRuntime") as typeof import("../services/push/pushRuntime");
+        await pushRegistration.signOut();
+      } catch (error) {
+        console.warn(`[AUTH_CLEANUP] push phone removal failed (${reason}):`, error);
+      }
+    }
+
     try {
       const { logoutOneSignal } = await import("../services/oneSignalService");
       logoutOneSignal();

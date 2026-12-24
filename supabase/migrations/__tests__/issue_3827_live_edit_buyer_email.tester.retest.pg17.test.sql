@@ -764,7 +764,8 @@ BEGIN
   UPDATE public.events SET timezone = 'America/Chicago' WHERE id = g.v_event;
   UPDATE public.events SET status = 'cancelled' WHERE id = g.v_event;
   PERFORM pg_temp.t3827r_settle();
-  IF EXISTS (SELECT 1 FROM public.event_edit_notices WHERE event_id = g.v_event) THEN
+  -- #4931: the cancel records its own notice; the edit still records none.
+  IF EXISTS (SELECT 1 FROM public.event_edit_notices WHERE event_id = g.v_event AND kind = 'edit') THEN
     RAISE EXCEPTION 'RU-01 FAIL: an edit then a cancel in one transaction recorded an edit';
   END IF;
 

@@ -265,9 +265,14 @@ test("discovers the post-#1614 runtime bootstrap and excludes comments/tests", (
   //   -1  `user_taste_matches (user_a_id,user_b_id)` — get-nearby-people (deleted)
   //   -1  `leaderboard_presence (user_id)` — upsert-leaderboard-presence (deleted)
   //
+  // #4931 — census +1 (113):
+  //   +1  `business_notification_type_preferences (user_id,category_key,channel)`
+  //       — mingla-business/src/hooks/useNotificationTypePrefs.ts saves a whole
+  //       group of switches in one write; arbiter: the table's primary key.
+  //
   // Every behavioural assertion below is untouched; only the census moves, and
   // the derivation comment above moves with it so the figure stays checkable.
-  assert.equal(sites.length, 112);
+  assert.equal(sites.length, 113);
   assert.equal(
     sites.some((site) =>
       site.table === "brand_follow_email_pending" &&

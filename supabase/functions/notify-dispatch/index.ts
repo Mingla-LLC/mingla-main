@@ -2,6 +2,8 @@ import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unle
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveOneSignalApp, sendPush } from "../_shared/push-utils.ts";
+import { nightSend, pushRoute } from "../_shared/push/ownSender.ts";
+import { dispatchPushData } from "../_shared/push/pushKinds.ts";
 import { getTranslatedNotification } from "../_shared/push-translations.ts";
 import {
   HOST_AD_NOTICE_TYPES,
@@ -373,6 +375,9 @@ const typeToPreference: Record<string, string> = {
   "session_member_joined": "collaboration_invites",
   "session_member_left": "collaboration_invites",
   "session_deleted": "collaboration_invites",
+  "plan_cancelled": "collaboration_invites",
+  "plan_moved": "collaboration_invites",
+  "group_join_request": "collaboration_invites",
   "board_card_saved": "collaboration_invites",
   "board_card_voted": "collaboration_invites",
   "board_card_rsvp": "collaboration_invites",
@@ -401,6 +406,11 @@ const typeToPreference: Record<string, string> = {
   "re_engagement_3d": "marketing",
   "re_engagement_7d": "marketing",
   "weekly_digest": "marketing",
+  // #4931 — the moments guests and buyers used to hear nothing about.
+  "onboarding_incomplete": "marketing",
+  "followed_brand_event": "marketing",
+  "event_reminder_guest": "reminders",
+  "stay_check_in_tomorrow": "reminders",
   // ORCH-1080 S-2: referral_credited was missing from the map, so it bypassed
   // the opt-out gate (typeToPreference[type] === undefined → always sent).
   // "marketing" is the closest existing bucket (no dedicated referral pref
@@ -706,6 +716,7 @@ serve(async (req) => {
         user_id: payload.user_id ?? payload.userId ?? null,
         contact: payload.contact ?? null,
         category_key: payload.category_key,
+        brand_id: typeof payload.brand_id === "string" ? payload.brand_id : null,
         payload: (payload.payload ?? {}) as Record<string, unknown>,
         idempotency_key: String(
           payload.idempotency_key ?? payload.idempotencyKey ?? "",
@@ -819,10 +830,14 @@ serve(async (req) => {
       expiresAt,
       pushOverrides = {},
       skipPush = false,
+      // #4931: this person was tagged. When skipPush says they muted the chat, our own sender still
+      // tells them, once; on the old provider the mute holds, as it always has.
+      tagged = false,
       emailVariant,
       emailCta,
       // #3720 Slice B — outbox drain re-drive after quiet-hours deferral.
       quietHoursRetry = false,
+      ringAtNight,
       // #3645 — tokenized pay links are provider-transient and never become a
       // notification row or quiet-hours outbox payload.
       transientPayLinkPush = false,
@@ -988,6 +1003,16 @@ serve(async (req) => {
 
     let notificationId: string | null = null;
 
+    // #4931: messages in a group chat share one saved row per 5 minutes. On our own sender every
+    // message still updates the chat's one notification; each message is its own push.
+    const groupMessageId = type === "board_message_received" &&
+        typeof data?.messageId === "string"
+      ? data.messageId as string
+      : null;
+    const updatesChat = async (): Promise<boolean> =>
+      groupMessageId !== null && !!userId &&
+      (await pushRoute(resolveOneSignalApp(type), userId)) === "mingla";
+
     // ── Idempotency check ───────────────────────────────────────────────────
     if (idempotencyKey && userId) {
       const { data: existing } = await adminClient
@@ -1000,7 +1025,7 @@ serve(async (req) => {
         notificationId = existing.id;
         // #3720: a quiet-hours retry MUST fall through to the push path —
         // returning "duplicate" here is what made deferred pushes undeliverable.
-        if (!emailTo && quietHoursRetry !== true) {
+        if (!emailTo && quietHoursRetry !== true && !(await updatesChat())) {
           return jsonResponse({
             success: true,
             notificationId: existing.id,
@@ -1069,7 +1094,7 @@ serve(async (req) => {
 
       if (insertError) {
         if (insertError.code === "23505") {
-          if (!emailTo) {
+          if (!emailTo && !(await updatesChat())) {
             return jsonResponse({
               success: true,
               notificationId: null,
@@ -1130,7 +1155,11 @@ serve(async (req) => {
     }
 
     // ── Skip push early return ──────────────────────────────────────────────
-    if (skipPush || !userId || !notificationId) {
+    if (
+      !userId || !notificationId ||
+      (skipPush && !(tagged === true && type === "board_message_mention" &&
+        (await pushRoute(resolveOneSignalApp(type), userId)) === "mingla"))
+    ) {
       return jsonResponse({
         success: true,
         notificationId,
@@ -1243,7 +1272,16 @@ serve(async (req) => {
 
     const userTimezone = userProfile?.timezone || null;
 
-    if (isQuietHours(userTimezone)) {
+    // #4931: a push that cannot wait until morning (a food order is ready, an event starts in two
+    // hours) says so; one that can wait although its kind usually rings says false. Only the server
+    // itself may ask.
+    const asked = isExactServiceBearer(authHeader, SUPABASE_SERVICE_ROLE_KEY) ? ringAtNight : undefined;
+    // null keeps the wait below. Only our own sender can send without sound.
+    const quietNow = asked !== true && isQuietHours(userTimezone);
+    const night = quietNow && asked !== false
+      ? await nightSend(type, resolveOneSignalApp(type), userId)
+      : null;
+    if (quietNow && !night) {
       // #3720 Slice B — defer (do not drop). Park a legacy-payload outbox row
       // with next_attempt_at ≈ next local 08:00; notify-outbox-drain re-drives
       // with quietHoursRetry=true. In-app row above already exists.
@@ -1308,8 +1346,8 @@ serve(async (req) => {
     }
 
     // ── Send push ───────────────────────────────────────────────────────────
-    // Merge notificationId and type into push data so client can mark-as-read and route
-    const pushData = { ...data, notificationId, type };
+    // The data also names the notification (mark as read) and every id the sender passed beside it.
+    const pushData = dispatchPushData({ data, type, notificationId, brandId, actorId, relatedId, relatedType, deepLink });
 
     // META-ORCH-1074 Sub-A: route the push to the correct OneSignal application
     // by notification `type` prefix (business.*/stripe.* → business app; else
@@ -1340,6 +1378,10 @@ serve(async (req) => {
     if (pushOverrides?.threadId) {
       pushPayload.threadId = pushOverrides.threadId;
     }
+    // #4931: read by our own sender only.
+    if (night?.silent) pushPayload.silent = true;
+    if (pushOverrides?.alwaysSound === true) pushPayload.alwaysSound = true;
+    if (groupMessageId) pushPayload.dedupeKey = `chat:${groupMessageId}`;
 
     // ── Translate push for non-English users ──────────────────────────────
     const userLanguage = userProfile?.preferred_language || "en";

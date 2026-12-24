@@ -292,6 +292,7 @@ async function notifyHostFailure(
         nextRetryAt ? ` on ${nextRetryAt.slice(0, 10)}` : ""
       }.`,
     data: {
+      eventId: ctx.eventId,
       orderId: ctx.orderId,
       installmentId: ctx.installmentId,
       retryCount,

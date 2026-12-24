@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "已接受好友请求",
+    "friend_declined": "已拒绝好友请求",
+    "pair_accepted": "已接受配对请求",
+    "pair_declined": "已拒绝配对请求",
+    "plan_accepted": "你已加入计划",
+    "plan_declined": "已拒绝计划邀请",
+    "action_failed": "没有成功。请求已为你打开，可以再试一次。",
+    "chat_gone": "该聊天已不可用",
+    "message_gone": "该消息已不存在",
+    "card_gone": "该卡片已不存在",
+    "plan_gone": "该计划已不在你的日历中",
+    "visit_gone": "该行程已不在你的日历中",
+    "visit_reviewed": "你已经评价过那次到访了"
   }
 }

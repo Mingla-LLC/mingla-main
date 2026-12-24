@@ -71,6 +71,7 @@ import {
 import { ExperienceStopsGalleryTile } from "../../../src/components/offering/ExperienceStopsGalleryTile";
 import { useExperienceDetail } from "../../../src/hooks/useExperienceDetail";
 import { useCancelBusinessEvent } from "../../../src/hooks/useBusinessEvents";
+import { useEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
 import { useEventOrders } from "../../../src/hooks/useEventOrders";
 import { useOfferingPayoutMoney } from "../../../src/hooks/useOfferingPayoutMoney";
 import { useCurrentBrandRole } from "../../../src/hooks/useCurrentBrandRole";
@@ -86,7 +87,6 @@ import { unpublishExperienceToDraft } from "../../../src/services/experienceDeta
 // #3645 — cancelling an experience goes through the same cancel function as an
 // event, so the same true wording applies.
 import {
-  CANCEL_EXPERIENCE_NOTHING_SOLD_DESCRIPTION,
   cancelDialogDescription,
   cancelDoneToast,
   knownPaidOrderCount,
@@ -181,6 +181,10 @@ export default function ExperienceDashboardRoute(): React.ReactElement {
   const [manageMenuVisible, setManageMenuVisible] = useState(false);
   const [cancelDialogVisible, setCancelDialogVisible] = useState(false);
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
+  // #4931 — read while the dialog is open; anything but a known yes says nothing.
+  const guestsToldOfCancel = useEventBuyerNoticeStatus(
+    cancelDialogVisible && typeof eventId === "string" ? eventId : null,
+  )?.cancelLive === true;
   const [unpublishDialogVisible, setUnpublishDialogVisible] = useState(false);
   const [unpublishSubmitting, setUnpublishSubmitting] = useState(false);
   const [toast, setToast] = useState<{
@@ -825,9 +829,11 @@ export default function ExperienceDashboardRoute(): React.ReactElement {
         title="Cancel this experience?"
         description={cancelDialogDescription({
           nothingSold: cancelNothingSold,
-          nothingSoldDescription: CANCEL_EXPERIENCE_NOTHING_SOLD_DESCRIPTION,
+          // It sells bookings, not tickets.
+          nothingSoldDescription: "No one has booked, so there is nothing to refund. You can't undo this.",
           nothingToRefund: cancelNothingToRefund,
           paidOrderCount: cancelPaidOrderCount,
+          guestsTold: guestsToldOfCancel,
         })}
         variant="typeToConfirm"
         confirmText={experience.title.length > 0 ? experience.title : experience.slug}

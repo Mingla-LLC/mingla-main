@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Anabatala arịrịọ enyi",
+    "friend_declined": "Ajụla arịrịọ enyi",
+    "pair_accepted": "Anabatala arịrịọ njikọ",
+    "pair_declined": "Ajụla arịrịọ njikọ",
+    "plan_accepted": "Ị so na atụmatụ ahụ",
+    "plan_declined": "Ajụla ọkpụkpọ atụmatụ",
+    "action_failed": "O gaghị. Lee arịrịọ ahụ ka ị nwaa ọzọ.",
+    "chat_gone": "Mkparịta ụka ahụ adịghịzi",
+    "message_gone": "Ozi ahụ anọghịzi ebe a",
+    "card_gone": "Kaadị ahụ anọghịzi ebe a",
+    "plan_gone": "Atụmatụ ahụ anọghịzi na kalenda gị",
+    "visit_gone": "Nleta ahụ anọghịzi na kalenda gị",
+    "visit_reviewed": "Ị gwabuola anyị banyere nleta ahụ"
   }
 }

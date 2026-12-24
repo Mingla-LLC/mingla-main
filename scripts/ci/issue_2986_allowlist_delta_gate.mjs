@@ -554,8 +554,51 @@ const expectedAfter4847 = (base) => {
     .replace(`${I4847_ANCHOR}\n`, `${I4847_ANCHOR}\n${I4847_BLOCK}\n`);
 };
 
+// #4931 — nineteenth binding amendment. Exactly ONE intended-public function: a
+// signed-out phone removing its own push registration. It sits directly after the
+// #4847 reader and advances the intended-public count by one.
+// Applied LAST, like #4847: a base that already carries it is first rewound.
+const I4931_OLD_HEADER = I4847_NEW_HEADER;
+const I4931_NEW_HEADER =
+  "# Signature count: 222 (intended-public 48, internally-gated 108, predicate/read-helper 63, PostGIS 3).";
+const I4931_ANCHOR = I4847_SIGNATURES[0];
+const I4931_SIGNATURES = ["unregister_push_device(p_app text, p_platform text, p_token text, p_user_id uuid)"];
+const I4931_BLOCK = [
+  "# #4931: a signed-out phone takes itself off push notifications. The caller must send the phone's own push address and whose phone it was; it can only delete that one registration and returns nothing.",
+  I4931_SIGNATURES[0],
+].join("\n");
+const I4931_NAMES = ["unregister_push_device("];
+const has4931Lookalike = (text) => I4931_NAMES.some((name) => text.includes(name)) || text.includes("# #4931");
+const rewind4931 = (base) => {
+  if (
+    I4931_SIGNATURES.every((signature) => countExactLine(base, signature) === 1) &&
+    base.includes(`${I4931_ANCHOR}\n${I4931_BLOCK}\n`) &&
+    countExactLine(base, I4931_NEW_HEADER) === 1
+  ) {
+    return base
+      .replace(`${I4931_ANCHOR}\n${I4931_BLOCK}\n`, `${I4931_ANCHOR}\n`)
+      .replace(I4931_NEW_HEADER, I4931_OLD_HEADER);
+  }
+  if (has4931Lookalike(base) || countExactLine(base, I4931_NEW_HEADER) !== 0) {
+    throw new Error("base contains a partial or lookalike #4931 phone removal");
+  }
+  return base;
+};
+const expectedAfter4931 = (base) => {
+  if (has4931Lookalike(base)) throw new Error("base contains a partial or lookalike #4931 phone removal");
+  if (countExactLine(base, I4931_OLD_HEADER) !== 1) {
+    throw new Error("base #4931 count-header anchor is absent or duplicated");
+  }
+  if (countExactLine(base, I4931_ANCHOR) !== 1) {
+    throw new Error("base #4931 insertion anchor is absent or duplicated");
+  }
+  return base
+    .replace(I4931_OLD_HEADER, I4931_NEW_HEADER)
+    .replace(`${I4931_ANCHOR}\n`, `${I4931_ANCHOR}\n${I4931_BLOCK}\n`);
+};
+
 // The count header every later amendment leaves in place.
-const CURRENT_HEADER = I4847_NEW_HEADER;
+const CURRENT_HEADER = I4931_NEW_HEADER;
 
 const countExactLine = (source, expected) => source.split(/\r?\n/).filter((line) => line.trim() === expected).length;
 
@@ -796,8 +839,8 @@ const expectedAfter4318Cities = (base) => {
 };
 
 export const expectedAllowlist = (input) => {
-  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(rewind4943(rewind4847(input))))));
-  return expectedAfter4847(expectedAfter4943(expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
+  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(rewind4943(rewind4847(rewind4931(input)))))));
+  return expectedAfter4931(expectedAfter4847(expectedAfter4943(expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
     expectedAfter2829(
       expectedAfter3872Public(
         expectedAfter4111(
@@ -809,7 +852,7 @@ export const expectedAllowlist = (input) => {
         ),
       ),
     ),
-  )))))))));
+  ))))))))));
 };
 
 export const validate = ({ baseAllowlist, currentAllowlist }) => {
@@ -822,7 +865,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
   }
   if (expected && currentAllowlist !== expected) {
     failures.push(
-      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers, the #4943 serving readers, and the #4847 moved-form reader",
+      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers, the #4943 serving readers, the #4847 moved-form reader, and the #4931 phone removal",
     );
   }
   for (const signature of [
@@ -846,6 +889,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
     ...I4636_SIGNATURES,
     ...I4943_SIGNATURES,
     ...I4847_SIGNATURES,
+    ...I4931_SIGNATURES,
   ]) {
     if (countExactLine(currentAllowlist, signature) !== 1) failures.push(`signature must occur exactly once: ${signature}`);
   }
@@ -1081,6 +1125,15 @@ const runSelfTest = () => {
     ["#4847 lookalike overload", `${head}site_public_form_now(p_key text, p_draft boolean)\n`, false],
     ["#4847 plus a forged neighbour", head.replace(`${I4847_BLOCK}\n`, `${I4847_BLOCK}\nforged_neighbour_function()\n`), false],
     ["#4847 count not corrected", head.replace(CURRENT_HEADER, I4847_OLD_HEADER), false],
+    // #4931 — the nineteenth amendment is exactly one function and its comment.
+    ["#4931 block missing", head.replace(`${I4931_BLOCK}\n`, ""), false],
+    ["#4931 block missing, count kept", head.replace(`${I4931_BLOCK}\n`, "").replace(CURRENT_HEADER, I4931_OLD_HEADER), false],
+    ["#4931 phone removal dropped", head.replace(`\n${I4931_SIGNATURES[0]}\n`, "\n"), false],
+    ["#4931 comment substituted", head.replace("# #4931: a signed-out phone takes itself off", "# #4931: approved somehow"), false],
+    ["#4931 signature changed", head.replace(`\n${I4931_SIGNATURES[0]}\n`, "\nunregister_push_device(p_app text, p_platform text, p_token text)\n"), false],
+    ["#4931 lookalike overload", `${head}unregister_push_device(p_user_id uuid)\n`, false],
+    ["#4931 plus a forged neighbour", head.replace(`${I4931_BLOCK}\n`, `${I4931_BLOCK}\nforged_neighbour_function()\n`), false],
+    ["#4931 count not corrected", head.replace(CURRENT_HEADER, I4931_OLD_HEADER), false],
   ];
   for (const [name, candidate, shouldPass] of cases) {
     const passed = validate({ baseAllowlist: base, currentAllowlist: candidate }).length === 0;

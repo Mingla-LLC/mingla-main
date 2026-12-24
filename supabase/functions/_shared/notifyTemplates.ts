@@ -42,6 +42,7 @@ import {
   isTeamNotifyCategory,
   renderTeamMessage,
 } from "./teamNotifications.ts";
+import { isStaffMomentCategory, renderStaffMoment } from "./staffMomentNotify.ts";
 import {
   isIssue4382SupportCategory,
   renderIssue4382Message,
@@ -301,6 +302,7 @@ export function renderCategoryMessage(
   if (isTeamNotifyCategory(categoryKey)) {
     return renderTeamMessage(categoryKey, payload);
   }
+  if (isStaffMomentCategory(categoryKey)) return renderStaffMoment(payload);
   // #4931 wave 3 — "<Brand> Guests", "3 new RSVPs", stays (first names only).
   if (isHostSpellCategory(categoryKey)) {
     return renderHostSpellMessage(categoryKey, payload);

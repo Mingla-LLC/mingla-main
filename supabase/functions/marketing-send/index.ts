@@ -2830,11 +2830,13 @@ async function sendEmail(
   }
 
   try {
-    await writeBlastIntoEventChat(supabase, campaign, audience, {
-      subject,
-      bodyHtml,
-      bodyText,
-    });
+    await writeBlastIntoEventChat(
+      supabase,
+      campaign,
+      audience,
+      { subject, bodyHtml, bodyText },
+      buildVariables(SNAPSHOT_NO_GUEST, brandName, embedded),
+    );
   } catch (err) {
     console.error(
       `[ORCH-0897] marketing-send chat fan-out threw for campaign=${campaign.id}: ${
@@ -3732,16 +3734,59 @@ if (import.meta.main) {
   serve(handleMarketingSendRequest);
 }
 
-async function writeBlastIntoEventChat(
+/** #4931: the words everyone in a chat can read: no blanks left to fill, and no gap where a name went. */
+export function chatCopyForEveryone(text: string, variables: MarketingVariables): string {
+  // Without an event card the name is not known here; chat_moment_event_copy_v1 fills it in.
+  const known = { ...variables, event_name: variables.event_name ?? "{event_name}" };
+  return substituteString(text, known).replace(/[ \t]+([,.!?])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+/**
+ * #4931: puts the copy in the brand's Guest chat. False means "do what we did before": the switch
+ * is off, the event's own chat is still open, or the database could not do it.
+ */
+async function wroteToGuestChat(
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
+  campaignId: string,
+  eventId: string,
+  content: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc("chat_moment_event_copy_v1", {
+      p_campaign_id: campaignId,
+      p_event_id: eventId,
+      p_content: content,
+    });
+    if (!error) return data === "posted" || data === "already";
+    console.warn(`[marketing-send] guest chat copy unavailable for campaign=${campaignId}: ${error.message}`);
+  } catch (err) {
+    console.warn(
+      `[marketing-send] guest chat copy threw for campaign=${campaignId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return false;
+}
+
+export async function writeBlastIntoEventChat(
   // deno-lint-ignore no-explicit-any
   supabase: any,
   campaign: CampaignRow,
   audience: AudienceRow,
   contentInput: { subject: string; bodyHtml: string; bodyText: string },
+  variables: MarketingVariables,
 ): Promise<void> {
   // #4596 — a single-event blast on the combined lane keeps its chat copy.
   const eventId = eventChatEventId(audience.query_definition);
   if (eventId === null) return;
+  if (
+    await wroteToGuestChat(
+      supabase,
+      campaign.id,
+      eventId,
+      chatCopyForEveryone(buildBlastChatContent(campaign.name, contentInput), variables),
+    )
+  ) return;
   const { data: conversation, error: conversationError } = await supabase
     .from("conversations")
     .select("id")

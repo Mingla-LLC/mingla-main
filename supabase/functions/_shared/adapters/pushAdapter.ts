@@ -10,6 +10,7 @@ import {
   resolveOneSignalApp,
   sendPush,
 } from "../push-utils.ts";
+import { pushRoute } from "../push/ownSender.ts";
 import type { AdapterResult } from "./smsAdapter.ts";
 
 export interface PushSendInput {
@@ -21,6 +22,8 @@ export interface PushSendInput {
   routingType?: string;
   threadId?: string;
   idempotencyKey?: string;
+  /** Arrives without sound. Only our own sender can do this (see push-utils). */
+  silent?: boolean;
   beforeProviderIo?: () => Promise<void>;
 }
 
@@ -102,7 +105,8 @@ async function send(
     };
   }
   const app = resolveOneSignalApp(input.routingType ?? null);
-  if (!hasOneSignalCredentials(app)) {
+  // #4931: only someone on the old provider needs its keys.
+  if (!hasOneSignalCredentials(app) && await pushRoute(app, input.userId) !== "mingla") {
     if ("offeringAttemptId" in input) {
       return {
         outcome: "definitive_unsent_retryable",
@@ -141,6 +145,7 @@ async function send(
   }
   let providerMessageId: string | null = null;
   let rejectionCode: string | null = null;
+  let sentByMingla = false;
   const ok = await sendPush({
     targetUserId: input.userId,
     title: input.title,
@@ -151,8 +156,10 @@ async function send(
     iosBadgeType: "Increase",
     iosBadgeCount: 1,
     oneSignalIdempotencyKey: input.idempotencyKey,
-    onAccepted: (id) => {
+    ...(input.silent ? { silent: true } : {}),
+    onAccepted: (id, acceptedBy) => {
       providerMessageId = id;
+      sentByMingla = acceptedBy === "mingla";
     },
     onRejected: (safeCode) => {
       rejectionCode = safeCode;
@@ -169,6 +176,8 @@ async function send(
       ? "skipped"
       : "failed",
     providerMessageId,
+    // Only a push our own sender took is labelled; the default stays the old provider.
+    ...(sentByMingla ? { provider: "mingla" } : {}),
     error: ok ? undefined : rejectionCode ?? "push_not_delivered",
   };
 }

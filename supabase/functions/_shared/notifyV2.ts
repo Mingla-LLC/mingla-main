@@ -75,6 +75,12 @@ import {
   teamInAppSuppressed,
   teamProviderSafeKeys,
 } from "./teamNotifications.ts";
+import {
+  isStaffMomentCategory,
+  STAFF_MOMENT_CATEGORIES,
+  staffMomentDeepLinkValid,
+  staffMomentProviderSafeKeys,
+} from "./staffMomentNotify.ts";
 // #4383: where an Admin push may open (the one destination table).
 import { ADMIN_PUSH_CATEGORIES, adminPushDeepLinkValid } from "./adminPushDestinations.ts";
 // #4931 wave 3 — grouped team notices: ids-only push data and one thread.
@@ -83,6 +89,12 @@ import {
   hostSpellThreadId,
   isHostSpellCategory,
 } from "./hostSpellNotify.ts";
+// #4931 — the new host moments: ids-only push data, filed under their brand.
+import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMoments.ts";
+
+import { nightSend } from "./push/ownSender.ts";
+import { resolveOneSignalApp } from "./push-utils.ts";
+import { isQuietHours } from "./quietHours.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
@@ -118,6 +130,8 @@ export interface DispatchV2Input {
   user_id?: string | null;
   contact?: string | null; // E.164 or email (anon/guest path)
   category_key: string;
+  /** #4931: the brand this notice is about. It goes on the push so a tap opens the right brand. */
+  brand_id?: string | null;
   payload: Record<string, unknown>;
   idempotency_key: string;
   country_code?: string | null;
@@ -370,6 +384,13 @@ type ChannelClaim = {
   legacyFallback?: { notificationId: string; channel: string };
 };
 
+/** A reply to a Community post. #4931: the two newer kinds also push. */
+const COMMUNITY_REPLY_CATEGORIES = new Set([
+  "business.community_reply",
+  "business.community_new_reply",
+  "business.community_answer",
+]);
+
 function validDeepLink(
   category: string,
   deepLink: string | null | undefined,
@@ -404,7 +425,7 @@ function validDeepLink(
     return !!id && UUID.test(id) &&
       deepLink === `mingla-business://community/announcement/${id}`;
   }
-  if (category === "business.community_reply") {
+  if (COMMUNITY_REPLY_CATEGORIES.has(category)) {
     const id = deepLink?.replace("mingla-business://community/post/", "");
     return !!id && UUID.test(id) &&
       deepLink === `mingla-business://community/post/${id}`;
@@ -424,7 +445,36 @@ function validDeepLink(
   if (isTeamNotifyCategory(category)) {
     return teamDeepLinkValid(category, deepLink, payload);
   }
+  if (isStaffMomentCategory(category)) {
+    return staffMomentDeepLinkValid(deepLink, payload);
+  }
   return true;
+}
+
+const RSVP_PUSH_IDS = [
+  "rsvp_id", "rsvpId", "event_id", "eventId", "guest_id", "guestId", "brand_id", "brandId",
+  "order_id", "orderId",
+];
+
+function pickIds(payload: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(
+    keys.filter((key) => typeof payload[key] === "string").map((key) => [key, payload[key]]),
+  );
+}
+
+/** #4931: a chat that arrives in this person's quiet hours makes no sound (our own sender only). */
+async function quietAtNight(client: MinimalClient, input: DispatchV2Input): Promise<boolean> {
+  if (!input.user_id) return false;
+  const night = await nightSend(
+    input.category_key,
+    resolveOneSignalApp(input.category_key),
+    input.user_id,
+  );
+  if (!night?.silent) return false;
+  const { data, error } = await client.from("profiles").select("timezone")
+    .eq("id", input.user_id).maybeSingle();
+  if (error) return false;
+  return isQuietHours((data as { timezone?: string | null } | null)?.timezone ?? null);
 }
 
 /** #4931 wave 3: `{ threadId }` for a grouped team notice, else nothing. */
@@ -452,7 +502,7 @@ export function providerSafePayload(
   if (category === "business.community_announcement") {
     return pick(["campaign_id", "announcement_id"]);
   }
-  if (category === "business.community_reply") {
+  if (COMMUNITY_REPLY_CATEGORIES.has(category)) {
     return pick(["post_id", "comment_id"]);
   }
   if (category === "business.community_roadmap_updated") {
@@ -475,9 +525,16 @@ export function providerSafePayload(
   if (isTeamNotifyCategory(category)) {
     return pick(teamProviderSafeKeys());
   }
+  if (isStaffMomentCategory(category)) {
+    return pick(staffMomentProviderSafeKeys());
+  }
   // #4931 wave 3: ids only; first names and message previews stay with Mingla.
   if (isHostSpellCategory(category)) {
     return pick(hostSpellProviderSafeKeys());
+  }
+  // #4931: ids only.
+  if (isHostMoment(category)) {
+    return pick(HOST_MOMENT_SAFE_KEYS);
   }
   if (isIssue3988AlertCategory(category)) {
     return pick(issue3988ProviderSafeKeys(category));
@@ -522,6 +579,7 @@ const ISSUE_3720_CATEGORIES = new Set([
   ...ISSUE_3988_ALERT_CATEGORIES,
   ...ISSUE_4111_ENQUIRY_CATEGORIES,
   ...ISSUE_4382_SUPPORT_CATEGORIES,
+  ...STAFF_MOMENT_CATEGORIES,
 ]);
 const SAFE_DENIAL_REASONS = new Set([
   "category_inactive",
@@ -690,9 +748,11 @@ export async function dispatchV2(
         data: inboxData,
         deep_link: input.deep_link ?? null,
         idempotency_key: input.idempotency_key,
+        ...hostMomentBrand(input.category_key, input.payload),
         // #4255 W4: a team mention lives in the Mingla team Mentions tab, not
         // the Host app bell.
-        ...(teamInAppSuppressed(input.category_key, input.payload)
+        ...(teamInAppSuppressed(input.category_key, input.payload) ||
+            isStaffMomentCategory(input.category_key)
           ? { in_app_suppressed_at: new Date().toISOString() }
           : {}),
       })
@@ -752,7 +812,7 @@ export async function dispatchV2(
   const inappSuppressed = teamInAppSuppressed(
     input.category_key,
     input.payload,
-  );
+  ) || isStaffMomentCategory(input.category_key);
   if (inappClaim.outcome === "claimed") {
     await completeChannel(
       client,
@@ -872,6 +932,7 @@ export async function dispatchV2(
     if (channel === "push") {
       tasks.push((async () => {
         const pushData = {
+          ...(input.brand_id ? { brandId: input.brand_id } : {}),
           ...providerSafePayload(input.category_key, input.payload),
           category_key: input.category_key,
           type: input.category_key,
@@ -893,13 +954,14 @@ export async function dispatchV2(
             : {}),
           // #4931 wave 3: a busy spell stacks as one thread per chat or listing.
           ...hostSpellThread(input.category_key, input.payload),
+          ...(await quietAtNight(client, input) ? { silent: true } : {}),
           idempotencyKey: nid,
         });
         await completeChannel(
           client,
           claim,
           r.status,
-          CHANNEL_PROVIDER.push,
+          r.provider ?? CHANNEL_PROVIDER.push,
           r.providerMessageId ?? null,
           r.error ?? null,
         );
@@ -1282,12 +1344,19 @@ export interface SourceRefundChannelInput extends DispatchV2Input {
 }
 
 export interface RsvpChannelInput {
+  /** #4931: which push this is, when the category covers several. The category still decides consent. */
+  push_kind?: "rsvp_approved" | "rsvp_waitlist_promoted";
   channel: "in_app" | "push" | "email" | "sms";
   user_id: string | null;
   contact: string | null;
   // Issue #3827 — `buyer_event_updated` is the email-only category for a
   // ticket or experience buyer told about a live edit.
-  category_key: "rsvp_acknowledgement" | "rsvp_pass" | "buyer_event_updated";
+  // Issue #4931 — `buyer_event_cancelled` is every channel, for any guest.
+  category_key:
+    | "rsvp_acknowledgement"
+    | "rsvp_pass"
+    | "buyer_event_updated"
+    | "buyer_event_cancelled";
   payload: Record<string, unknown>;
   idempotency_key: string;
   title: string;
@@ -1403,8 +1472,14 @@ export async function dispatchRsvpChannel(
       userId: input.user_id,
       title: input.title,
       body: input.body,
-      data: { ...input.payload, deepLink: input.deep_link },
-      routingType: input.category_key,
+      // The kind and the ids only: without them the app cannot open the pass.
+      data: {
+        ...pickIds(input.payload, RSVP_PUSH_IDS),
+        category_key: input.category_key,
+        type: input.push_kind ?? input.category_key,
+        deepLink: input.deep_link,
+      },
+      routingType: input.push_kind ?? input.category_key,
       beforeProviderIo: async () => {
         await markRsvpProviderIo(client, input);
       },
@@ -1496,7 +1571,9 @@ export async function dispatchRsvpChannel(
   const terminal = result.status === "skipped" ||
     safe === "invalid_recipient" ||
     safe === "recipient_opted_out" || safe === "provider_rejected";
+  // Queueing again is safe: our sender keeps one push per id.
   const definitiveRetry = safe === "provider_config_missing" ||
+    safe === "push_route_unavailable" || safe === "push_queue_unavailable" ||
     safe === "provider_rate_limited" || input.channel === "email";
   return {
     outcome: terminal
@@ -1629,6 +1706,7 @@ export async function dispatchSourceRefundChannel(
       data: {
         ...input.payload,
         ...(input.attention_url ? { attention_url: input.attention_url } : {}),
+        type: input.category_key,
       },
       routingType: input.category_key,
     });
@@ -1782,6 +1860,8 @@ function adapterOutcome(result: {
   }
   if (
     safe === "provider_config_missing" ||
+    safe === "push_route_unavailable" ||
+    safe === "push_queue_unavailable" ||
     safe === "provider_rate_limited" ||
     (channel === "email" &&
       (safe === "provider_unavailable" || safe === "provider_timeout" ||

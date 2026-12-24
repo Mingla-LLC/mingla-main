@@ -105,9 +105,10 @@ describe("P3 signed out and cold start keep the staff mode", () => {
 });
 
 describe("P4 the notifications list routes through the same resolver (SC-11-Web)", () => {
-  test("app/notifications.tsx resolves taps with resolveBusinessNavTarget and passes the row's type", () => {
+  test("app/notifications.tsx resolves taps with the shared push resolver and passes the row's type", () => {
     const screen = readFileSync(join(__dirname, "..", "..", "..", "app", "notifications.tsx"), "utf8");
-    expect(screen).toMatch(/resolveBusinessNavTarget\(data\)/);
+    // #4931: openPushData → resolvePushOpen, which keeps resolveBusinessNavTarget for these.
+    expect(screen).toMatch(/openPushData\(data,/);
     // The row's type must ride into the resolver, or every row would open host view.
     expect(screen).toMatch(/type:\s*[a-zA-Z_.]*type/);
   });

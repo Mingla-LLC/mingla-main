@@ -17,19 +17,22 @@ import { MessagesActivity } from "../components/messages/MessagesActivity";
 import { TeamChats } from "../components/messages/TeamChats";
 import { WhatsAppInbox } from "../components/messages/WhatsAppInbox";
 import { EmailInbox } from "../components/messages/EmailInbox";
+import { TextsInbox } from "../components/messages/TextsInbox";
+import { DesktopAlertsRow } from "../components/messages/DesktopAlertsRow";
 import { MessagesSettings } from "../components/messages/MessagesSettings";
 import { AlertCard } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
 import { useMessages } from "../hooks/useMessages";
 import { useActivity } from "../hooks/useActivity";
+import { useTextReplies } from "../hooks/useStaffMoments";
 import { useHashQuery } from "../hooks/useHashQuery";
 import { MESSAGES_TABS, threadFromSearch } from "../lib/messagesModel";
 import { STALE_PAUSED_WORDS } from "../lib/requestCeiling";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--a-acc)] focus-visible:ring-offset-1";
 // S13.2: the inboxes, in the design's order; Settings sits apart, behind the gear.
-const INBOX_WORDS = { notifications: "Alerts", whatsapp: "WhatsApp", email: "Email", chats: "Team", activity: "Mingla activity" };
-const INBOXES = ["notifications", "whatsapp", "email", "chats", "activity"].filter((id) => MESSAGES_TABS.some((t) => t.id === id));
+const INBOX_WORDS = { notifications: "Alerts", whatsapp: "WhatsApp", email: "Email", texts: "Texts", chats: "Team", activity: "Mingla activity" };
+const INBOXES = ["notifications", "whatsapp", "email", "texts", "chats", "activity"].filter((id) => MESSAGES_TABS.some((t) => t.id === id));
 
 function tabFromSearch(search, thread) {
   let tab = "";
@@ -41,6 +44,7 @@ function tabFromSearch(search, thread) {
 export function MessagesPage() {
   const base = useId();
   const messages = useMessages();
+  const texts = useTextReplies(messages.userId); // #4931
   const activity = useActivity(); // #4398: Mingla activity, Admin-only unread
   const [search, setSearch] = useHashQuery("messages");
   // The address is the one truth for the open inbox and chat.
@@ -58,6 +62,7 @@ export function MessagesPage() {
     chats: Number(messages.badge?.chats || 0),
     whatsapp: 0,
     email: 0,
+    texts: texts.unread,
   };
   const item = (id, words, extra = "") => (
     <button key={id} type="button" role="tab" id={`${base}-tab-${id}`} aria-selected={tab === id ? "true" : "false"} aria-controls={`${base}-panel`}
@@ -73,7 +78,7 @@ export function MessagesPage() {
       className="flex min-h-0 min-w-0 flex-1 bg-[var(--a-panel)] max-[599.98px]:flex-col">
       <nav role="tablist" aria-label="Inboxes" aria-orientation="vertical" data-messages-rail=""
         className="flex w-[208px] shrink-0 flex-col gap-0.5 border-r-[1.5px] border-[var(--a-rule)] p-2 max-[599.98px]:w-full max-[599.98px]:flex-row max-[599.98px]:overflow-x-auto max-[599.98px]:border-b-[1.5px] max-[599.98px]:border-r-0">
-        {INBOXES.map((id) => item(id, INBOX_WORDS[id]))}
+        {INBOXES.filter((id) => id !== "texts" || texts.live).map((id) => item(id, INBOX_WORDS[id]))}
         {item("settings", "Settings", "min-[600px]:mt-auto")}
       </nav>
       <div data-messages-page="" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -87,11 +92,13 @@ export function MessagesPage() {
           </div>
         )}
         <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${tab}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {tab === "notifications" && <DesktopAlertsRow userId={messages.userId} prompt />}
           {tab === "notifications" && <AlertsInbox messages={messages} onOpenChat={(id) => write("chats", id)} onOpenInbox={(id) => write(id, null)} />}
           {tab === "activity" && <MessagesActivity activity={activity} />}
           {tab === "chats" && <TeamChats threadId={threadId} onThreadChange={(id) => write("chats", id)} />}
           {tab === "whatsapp" && <WhatsAppInbox />}
           {tab === "email" && <EmailInbox />}
+          {tab === "texts" && <TextsInbox texts={texts} />}
           {tab === "settings" && <div className="relative min-h-0 flex-1 overflow-y-auto"><MessagesSettings /></div>}
         </div>
       </div>

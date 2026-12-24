@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4931",
+  "suite": {
+    "id": "issue-4931-push-target-app-mobile",
+    "class": "app-node22-install",
+    "originPaths": [
+      "app-mobile/src/services/push/__tests__/issue_4931_push_target.implementor.test.mjs"
+    ],
+    "steps": [
+      {
+        "name": "Explorer notification taps open the exact item",
+        "cwd": "app-mobile",
+        "run": "node --experimental-strip-types --no-warnings --test src/services/push/__tests__/issue_4931_push_target.implementor.test.mjs",
+        "commandId": "assert:issue-4931-push-target-app-mobile:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "node --experimental-strip-types --no-warnings --test src/services/push/__tests__/issue_4931_push_target.implementor.test.mjs"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4931",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "app-node22-install",
+    "cwd": "app-mobile",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "app-mobile/src/services/push/__tests__/issue_4931_push_target.implementor.test.mjs"
+    ],
+    "externalReferenceFiles": [],
+    "requiredContext": "CI batch: app-node22-install",
+    "timingSeconds": {
+      "p50": 1,
+      "p95": 2,
+      "evidence": "Local targeted run 2026-12-10"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 120
+  }
+}

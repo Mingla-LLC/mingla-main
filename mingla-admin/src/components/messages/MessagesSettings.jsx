@@ -18,6 +18,7 @@ import { announceMessagesChange } from "../../hooks/useMessages";
 import * as collaboration from "../../services/teamCollaborationService";
 import * as team from "../../services/teamChatService";
 import { emailAlertRows } from "../../lib/emailAlerts";
+import { DesktopAlertsRow } from "./DesktopAlertsRow";
 import { SETTING_ROWS, deviceTimeZone, settingHint, teamPrefOn, timeZoneLine } from "../../lib/messagesModel";
 import { opsErrorWords } from "../../lib/opsModel";
 
@@ -88,6 +89,7 @@ export function MessagesSettings() {
           <a href={HOST_APP_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 font-semibold text-[var(--color-brand-700)] hover:underline">Get the Host app<ExternalLink aria-hidden="true" className="h-3 w-3" /></a>
         </span>
       </div>
+      <DesktopAlertsRow userId={userId} />
       {error ? (
         <LoadError title="Couldn’t load your settings" message={opsErrorWords(error)} onRetry={retry} />
       ) : loading && !prefRows && !emailRows ? (

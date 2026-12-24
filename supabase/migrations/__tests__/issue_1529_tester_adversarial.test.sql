@@ -373,6 +373,9 @@ DECLARE
     -- [TEST-MOD-APPROVED #4255] the rework's 09:00 due notice, the same way;
     -- issue_4255_team_rework.implementor.pg17 asserts it.
     'ops_due_digest',
+    -- [TEST-MOD-APPROVED #4931] staff moments (in-app/push only, explicit NULL
+    -- country_code): issue_4931_staff_moments.implementor.pg17 asserts it.
+    'staff_moment_tell_v1',
     -- [TEST-MOD-APPROVED #4420] the email-only Stay booking-link resend
     -- writes an explicit NULL country_code;
     -- issue_4420_stay_other_contact_recovery.implementor.pg17 asserts it.
@@ -451,7 +454,13 @@ DECLARE
     -- #3281 3e: the host "send the meeting point" reminder (business.*, in-app and push only).
     'issue_3281_enqueue_meeting_point_due',
     -- #4931 wave 3: grouped team Host notices (business.*, in-app and push only).
-    'issue_4931_enqueue_host_spell'
+    'issue_4931_enqueue_host_spell',
+    -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
+    -- issue_4931_guest_moments.implementor.pg17 proves it.
+    'guest_moment_enqueue_v1',
+    -- #4931: the one writer behind the host moments (business.*, in-app and push only);
+    -- issue_4931_host_moments.implementor.pg17 proves it.
+    'host_moment_tell_v1'
   ];
   -- Bucket 2: producers exempt because their rows belong to the source-refund
   -- pool, which by #1221's privacy design carries contact NULL and resolves the
@@ -498,7 +507,17 @@ DECLARE
     -- [TEST-MOD-APPROVED #4255] The work card email trigger only DELETEs the
     -- pending admin.team_mention rows an automatic card queued in the same run
     -- it closed in. The writes_outbox assertion below rejects it if it INSERTs.
-    'issue_4255_auto_card_withdraw_email'
+    'issue_4255_auto_card_withdraw_email',
+    -- #4931: takes back a waiting push that is no longer true, by UPDATE only.
+    'guest_moment_withdraw_v1',
+    -- #4931: an answered customer enquiry closes the alerts still waiting, by UPDATE only.
+    'chat_moment_enquiry_answered_v1',
+    -- #4931: a former teammate's waiting pushes are closed by UPDATE; "already told?" only reads.
+    'host_moment_role_v1',
+    -- They only take waiting rows back; every row they write goes through host_moment_tell_v1.
+    'host_moment_table_v1',
+    'host_moment_account_deleted_v1',
+    'host_moment_told_v1'
   ];
   v_unclassified text;
   v_missing_cc text;

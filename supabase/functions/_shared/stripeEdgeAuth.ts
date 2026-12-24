@@ -2,6 +2,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 // @ts-ignore — Deno ESM import
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { withMoneyAdmins } from "./hostMoments.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -129,7 +130,8 @@ export async function getBrandTeamUserIdsByRoles(
     console.error("[stripeEdgeAuth] brand team-by-roles lookup failed:", error);
     return [];
   }
-  return Array.from(new Set((data ?? []).map((row) => String(row.user_id))));
+  const userIds = Array.from(new Set((data ?? []).map((row) => String(row.user_id))));
+  return await withMoneyAdmins(supabase, brandId, roles, userIds);
 }
 
 /**
@@ -155,7 +157,8 @@ export async function getBrandTeamUserIdsByRolesOrThrow(
       `brand team-by-roles lookup failed: ${error.message ?? String(error)}`,
     );
   }
-  return Array.from(new Set((data ?? []).map((row) => String(row.user_id))));
+  const userIds = Array.from(new Set((data ?? []).map((row) => String(row.user_id))));
+  return await withMoneyAdmins(supabase, brandId, roles, userIds);
 }
 
 // Payout notices still reach the view audience (owner/admin/FM), not mutate-only.

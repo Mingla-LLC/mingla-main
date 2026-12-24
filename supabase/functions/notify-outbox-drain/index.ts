@@ -41,6 +41,12 @@ import {
   TEAM_NOTIFY_CATEGORIES,
   teamQuietUntil,
 } from "../_shared/teamNotifications.ts";
+import { nightSend } from "../_shared/push/ownSender.ts";
+import {
+  isStaffMomentCategory,
+  STAFF_MOMENT_CATEGORIES,
+  STAFF_NIGHT_END_HOUR,
+} from "../_shared/staffMomentNotify.ts";
 // #4382 — customer-facing support notifications.
 import {
   ISSUE_4382_EMAIL_CATEGORIES,
@@ -179,6 +185,9 @@ const ISSUE_3720_CONTACT_CATEGORIES = new Set([
 const ISSUE_3720_DURABLE_CATEGORIES = new Set([
   ...ISSUE_3720_CONTACT_CATEGORIES,
   "business.community_reply",
+  // #4931: a Community reply, and Mingla's answer, on kinds that also push.
+  "business.community_new_reply",
+  "business.community_answer",
   "business.community_roadmap_updated",
   "business.brand_group_message",
   "admin.team_mention",
@@ -189,6 +198,8 @@ const ISSUE_3720_DURABLE_CATEGORIES = new Set([
   // #4255 W4: team pushes get durable terminal envelopes, like Brand groups.
   ...TEAM_NOTIFY_CATEGORIES,
   ...ISSUE_4382_SUPPORT_CATEGORIES,
+  // #4931: staff moments, the same way.
+  ...STAFF_MOMENT_CATEGORIES,
 ]);
 const TERMINAL_DELIVERY_STATUSES = new Set([
   "sent",
@@ -684,13 +695,32 @@ export async function processGenericOutcome(
       return "failed";
     }
     try {
+      // #4931: it may have waited overnight. Cancelled since, or no longer going: say nothing.
+      if (stored.type === "event_reminder_guest" || stored.type === "followed_brand_event") {
+        const { data: stillTrue } = await admin.rpc("guest_moment_still_true_v1", {
+          p_type: stored.type,
+          p_user_id: stored.userId,
+          p_data: stored.data ?? {},
+        });
+        if (stillTrue === false) {
+          await admin.from("notification_outbox").update({
+            status: "done",
+            processed_at: new Date().toISOString(),
+            next_attempt_at: null,
+            last_error: "no_longer_true",
+          }).eq("id", id);
+          return "done";
+        }
+      }
       const res = await fetch(`${url}/functions/v1/notify-dispatch`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${key}`,
         },
-        body: JSON.stringify({ ...stored, quietHoursRetry: true }),
+        // #4931: a guest moment is queued before it has an inbox row, so it
+        // stores quietHoursRetry: false and notify-dispatch writes the row.
+        body: JSON.stringify({ quietHoursRetry: true, ...stored }),
       });
       const result = await res.json().catch(() => ({})) as {
         reason?: unknown;
@@ -760,7 +790,10 @@ export async function processGenericOutcome(
     // 07:00 in the person's time zone) here, before notify-dispatch, whose
     // v2 path has no quiet-hours step. The row is parked, not failed: its
     // attempts are untouched and it is claimed again at 07:00.
-    if (isTeamNotifyCategory(String(row.category_key ?? "")) && row.user_id) {
+    // #4931: a staff moment waits until 08:00.
+    const category = String(row.category_key ?? "");
+    const staffMoment = isStaffMomentCategory(category);
+    if ((isTeamNotifyCategory(category) || staffMoment) && row.user_id) {
       const { data: profile, error: profileError } = await admin
         .from("profiles").select("timezone").eq("id", row.user_id)
         .maybeSingle();
@@ -768,8 +801,10 @@ export async function processGenericOutcome(
       const until = teamQuietUntil(
         typeof profile?.timezone === "string" ? profile.timezone : null,
         now,
+        staffMoment ? STAFF_NIGHT_END_HOUR : undefined,
       );
-      if (until) {
+      // #4931: a team or staff chat arrives without sound instead of late, on our own sender only.
+      if (until && !(await nightSend(category, "business", String(row.user_id)))) {
         await admin.from("notification_outbox").update({
           status: "retry_wait",
           next_attempt_at: until,
@@ -833,6 +868,7 @@ export async function processGenericOutcome(
       body: JSON.stringify({
         category_key: row.category_key,
         user_id: row.user_id ?? null,
+        ...(row.brand_id ? { brand_id: row.brand_id } : {}),
         contact,
         payload,
         idempotency_key: row.idempotency_key,

@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "友達リクエストを承認しました",
+    "friend_declined": "友達リクエストを辞退しました",
+    "pair_accepted": "ペアリクエストを承認しました",
+    "pair_declined": "ペアリクエストを辞退しました",
+    "plan_accepted": "プランに参加しました",
+    "plan_declined": "プランの招待を辞退しました",
+    "action_failed": "完了できませんでした。こちらのリクエストからもう一度お試しください。",
+    "chat_gone": "そのチャットは利用できなくなりました",
+    "message_gone": "そのメッセージはもうありません",
+    "card_gone": "そのカードはもうありません",
+    "plan_gone": "その予定はカレンダーにありません",
+    "visit_gone": "その訪問はカレンダーにありません",
+    "visit_reviewed": "その訪問についてはすでに回答済みです"
   }
 }

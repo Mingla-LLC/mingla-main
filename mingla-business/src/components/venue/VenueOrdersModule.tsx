@@ -37,7 +37,7 @@
  * member, exactly like the ack.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ClipboardList } from "lucide-react-native";
 import { router } from "expo-router";
@@ -103,6 +103,8 @@ const VIEW_EMPTY: Record<VenueOrderView, string> = {
 };
 
 export interface VenueOrdersModuleProps {
+  /** #4931: the order a tapped push is about. */
+  initialOrderId?: string | null;
   brandId: string | null;
   /** The venue this module was opened from — its immutable operational scope. */
   venueId?: string | null;
@@ -121,6 +123,7 @@ export function VenueOrdersModule({
   venueId = null,
   orderEntry = "pad",
   testID,
+  initialOrderId = null,
 }: VenueOrdersModuleProps): React.ReactElement {
   const usesPad = orderEntry === "pad";
   const { rank } = useCurrentBrandRole(brandId);
@@ -161,6 +164,16 @@ export function VenueOrdersModule({
   const [billTab, setBillTab] = useState<OrderPadTab | null>(null);
 
   const allOrders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data]);
+  // #4931 — a tapped push names one order: open it once the list has loaded.
+  const openedOrder = useRef<string | null>(null);
+  useEffect(() => {
+    if (initialOrderId === null || openedOrder.current === initialOrderId) return;
+    if (ordersQuery.data === undefined) return;
+    openedOrder.current = initialOrderId;
+    const order = ordersQuery.data.find((o) => o.id === initialOrderId && o.venueId === venueId);
+    if (order !== undefined) setSelected(order);
+    else setScopeError("That order isn't in this list any more.");
+  }, [initialOrderId, ordersQuery.data, venueId]);
   const scoped = useMemo(
     () => filterVenueOrdersForVenue(allOrders, venueId, zoneFilter),
     [allOrders, venueId, zoneFilter],

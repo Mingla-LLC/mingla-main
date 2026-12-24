@@ -55,6 +55,9 @@ export function initializeOneSignal(): void {
     if (__DEV__) logger.push('initialized')
     // #4238 W6-5 — hand the push token to listeners registered before init.
     attachPushTokenListeners()
+    // #4931 — attach tap, banner and permission listeners registered before a
+    // successful init (a first start-up that failed must not lose a tap).
+    attachPendingListeners()
     // ORCH-1243: seed the OS-permission tag as soon as the SDK is up so the
     // launch In-App Message audience can read TRUE permission, not OneSignal's
     // async subscription state. Fire-and-forget; self-guards on _initialized.
@@ -135,6 +138,57 @@ export function onPushSubscriptionToken(listener: PushTokenListener): void {
     return
   }
   attachPushTokenListeners()
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// #4931 — listeners registered before the SDK is up, and the permission state
+// ─────────────────────────────────────────────────────────────────────────────
+
+const _pendingListeners = new Set<() => void>()
+
+/** Attach now, or as soon as init succeeds. Returns the remover. */
+function whenReady(attach: () => () => void): () => void {
+  if (_initialized) return attach()
+  let detach: (() => void) | null = null
+  const run = (): void => { detach = attach() }
+  _pendingListeners.add(run)
+  return () => {
+    _pendingListeners.delete(run)
+    detach?.()
+  }
+}
+
+function attachPendingListeners(): void {
+  const waiting = Array.from(_pendingListeners)
+  _pendingListeners.clear()
+  for (const run of waiting) {
+    try {
+      run()
+    } catch (e) {
+      console.warn('[OneSignal] listener attach failed:', e)
+    }
+  }
+}
+
+/** #4931 — the OS permission, or null when it cannot be read yet. */
+export async function getPushPermissionState(): Promise<'granted' | 'denied' | 'not_determined' | null> {
+  if (!_initialized) return null
+  try {
+    if (await OneSignal.Notifications.getPermissionAsync()) return 'granted'
+    return (await OneSignal.Notifications.canRequestPermission()) ? 'not_determined' : 'denied'
+  } catch (e) {
+    console.warn('[OneSignal] permission read failed:', e)
+    return null
+  }
+}
+
+/** #4931 — called whenever the OS permission changes. */
+export function onPushPermissionChange(listener: () => void): () => void {
+  return whenReady(() => {
+    const handler = (): void => listener()
+    OneSignal.Notifications.addEventListener?.('permissionChange', handler)
+    return () => OneSignal.Notifications.removeEventListener?.('permissionChange', handler)
+  })
 }
 
 /** Returns true if the SDK has been successfully initialized. */
@@ -410,11 +464,6 @@ export interface OneSignalNotificationData {
 export function onForegroundNotification(
   callback: (data: OneSignalNotificationData, prevent: () => void, display: () => void) => void
 ): () => void {
-  if (!_initialized) {
-    console.warn('[OneSignal] onForegroundNotification called before init — listener not registered')
-    return () => {}
-  }
-
   const handler = (event: any) => {
     const notification = event.getNotification()
     const data = (notification.additionalData ?? {}) as OneSignalNotificationData
@@ -432,10 +481,12 @@ export function onForegroundNotification(
     )
   }
 
-  OneSignal.Notifications.addEventListener('foregroundWillDisplay', handler)
-  return () => {
-    OneSignal.Notifications.removeEventListener('foregroundWillDisplay', handler)
-  }
+  return whenReady(() => {
+    OneSignal.Notifications.addEventListener('foregroundWillDisplay', handler)
+    return () => {
+      OneSignal.Notifications.removeEventListener('foregroundWillDisplay', handler)
+    }
+  })
 }
 
 /**
@@ -445,13 +496,8 @@ export function onForegroundNotification(
  * Returns a cleanup function to remove the listener.
  */
 export function onNotificationClicked(
-  callback: (data: OneSignalNotificationData) => void
+  callback: (data: OneSignalNotificationData, actionId?: string) => void
 ): () => void {
-  if (!_initialized) {
-    console.warn('[OneSignal] onNotificationClicked called before init — listener not registered')
-    return () => {}
-  }
-
   const handler = (event: any) => {
     const data = (event.notification.additionalData ?? {}) as OneSignalNotificationData
     if (__DEV__) {
@@ -460,11 +506,16 @@ export function onNotificationClicked(
         data,
       })
     }
-    callback(data)
+    // #4931 — the button pressed (accept / decline) is on the click result,
+    // never in the data.
+    const actionId: unknown = event.result?.actionId
+    callback(data, typeof actionId === 'string' && actionId ? actionId : undefined)
   }
 
-  OneSignal.Notifications.addEventListener('click', handler)
-  return () => {
-    OneSignal.Notifications.removeEventListener('click', handler)
-  }
+  return whenReady(() => {
+    OneSignal.Notifications.addEventListener('click', handler)
+    return () => {
+      OneSignal.Notifications.removeEventListener('click', handler)
+    }
+  })
 }

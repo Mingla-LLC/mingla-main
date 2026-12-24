@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/push/__tests__/issue_4931_chat_pushes.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4931-chat-pushes",
+  "profile": "deno-2-unit"
+}

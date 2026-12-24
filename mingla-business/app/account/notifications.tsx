@@ -53,9 +53,12 @@ import {
   type NotificationPrefs,
 } from "../../src/store/notificationPrefsStore";
 import {
+  useNotificationChannelPrefs,
   useNotificationTypePrefs,
+  type ChannelPrefChannel,
   type PrefChannel,
 } from "../../src/hooks/useNotificationTypePrefs";
+import { HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
@@ -82,7 +85,8 @@ const LazyTeamNotificationPrefs = React.lazy(async () => ({
   default: (await import("../messages/[conversationId]")).TeamNotificationPrefs,
 }));
 
-export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
+/** Whether this person is Mingla staff; false until the server says so. */
+function useMinglaStaff(userId: string | null): boolean {
   const badge = useQuery({
     queryKey: teamChatKey(userId ?? "signed-out", "badge"),
     // The staff check is the top bar's small lazy chunk (teamBadge.tsx).
@@ -90,7 +94,12 @@ export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): Rea
     enabled: userId !== null,
     staleTime: 30 * 1000,
   });
-  if (userId === null || badge.data?.staff !== true) return null;
+  return userId !== null && badge.data?.staff === true;
+}
+
+export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
+  const staff = useMinglaStaff(userId);
+  if (userId === null || !staff) return null;
   return (
     <React.Suspense fallback={null}>
       <LazyTeamNotificationPrefs userId={userId} />
@@ -100,22 +109,21 @@ export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): Rea
 
 // ── Master + child config (SUB-C_DESIGN §8.2) ────────────────────────────────
 
-interface ChildType {
-  readonly type: BusinessNotificationType;
+interface CardRow<T extends string> {
+  readonly type: T;
   readonly label: string;
   readonly description?: string;
 }
+type ChildType = CardRow<BusinessNotificationType>;
 
 const ORDER_CHILDREN: readonly ChildType[] = [
   { type: "business.order_paid", label: "New sale" },
   { type: "business.event_sold_out", label: "Sold out" },
   { type: "business.low_inventory", label: "Almost gone" },
   { type: "business.refund_processed", label: "Refunds" },
-  {
-    type: "business.cancel_refunds_released",
-    label: "Cancel refunds released",
-    description: "When Mingla releases held refunds after a cancelled listing",
-  },
+  { type: "business.discount_limit_80", label: "Discount nearly used up" },
+  { type: "business.discount_ended", label: "Discount ended" },
+  { type: "business.discount_needs_attention", label: "Discount needs attention" },
 ];
 
 const PAYMENTS_CHILDREN: readonly ChildType[] = [
@@ -124,6 +132,10 @@ const PAYMENTS_CHILDREN: readonly ChildType[] = [
   { type: "business.dispute_opened", label: "Disputes opened" },
   { type: "business.dispute_action_needed", label: "Evidence due" },
   { type: "business.payout_paid", label: "Payouts" },
+  { type: "business.payout_failed", label: "Payout failed" },
+  { type: "business.payout_waiting_for_bank", label: "Payout waiting for your bank" },
+  { type: "business.payouts_paused", label: "Payouts paused" },
+  { type: "business.payouts_resumed", label: "Payouts resumed" },
   { type: "business.account_status_changed", label: "Account status", description: "When payments are paused or restored" },
 ];
 
@@ -158,6 +170,8 @@ export default function NotificationsRoute(): React.ReactElement {
     (s) => s.hydrateMarketingFromBackend,
   );
   const typePrefs = useNotificationTypePrefs(userId);
+  const channelPrefs = useNotificationChannelPrefs(userId);
+  const staff = useMinglaStaff(userId);
 
   // META-ORCH-1187 — analytics opt-out. Toggle ON = sharing usage data
   // (analyticsOptOut=false). Flipping OFF calls postHogService.optOut() so
@@ -232,6 +246,23 @@ export default function NotificationsRoute(): React.ReactElement {
     }
   }, [typePrefs.query.errorUpdatedAt, typePrefs.query.isError, showToast]);
 
+  useEffect(() => {
+    if (channelPrefs.isError) {
+      showToast("Couldn't load notification settings. Reopen this screen to try again.");
+    }
+  }, [channelPrefs.isError, showToast]);
+
+  const saveChannel = useCallback(
+    async (kinds: readonly string[], channels: readonly ChannelPrefChannel[], value: boolean): Promise<void> => {
+      try {
+        await channelPrefs.set(kinds, channels, value);
+      } catch {
+        showToast("Couldn't save. Tap to try again.");
+      }
+    },
+    [channelPrefs, showToast],
+  );
+
   const handleBack = useCallback((): void => {
     if (router.canGoBack()) {
       router.back();
@@ -244,7 +275,7 @@ export default function NotificationsRoute(): React.ReactElement {
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  // Zustand master toggle (Order / Scanner / Brand team / Marketing).
+  // Zustand master toggle (Order / Brand team / Marketing).
   const handleZustandToggle = useCallback(
     async (key: keyof NotificationPrefs, value: boolean): Promise<void> => {
       setPref(key, value);
@@ -343,7 +374,7 @@ export default function NotificationsRoute(): React.ReactElement {
         {/* Order activity (master ON gates 4 children) */}
         <MasterCard
           label="Order activity"
-          description="Sales, sold-out, low inventory, and refunds"
+          description="Sales, sold-out, low inventory, refunds and discounts"
           masterOn={prefs.orderActivity}
           expanded={!!expanded.order}
           onToggleExpand={() => toggleExpand("order")}
@@ -414,15 +445,31 @@ export default function NotificationsRoute(): React.ReactElement {
           preferencesDisabled={typePrefsUnavailable}
         />
 
-        {/* Scanner activity (existing, no v1 children) */}
-        <GlassCard variant="elevated" radius="md" padding={space[4]}>
-          <SimpleToggleRow
-            label="Scanner activity"
-            description="When scanners check in guests at the door"
-            value={prefs.scannerActivity}
-            onToggle={(v) => void handleZustandToggle("scannerActivity", v)}
+        {/* #4931 — a switch for every other kind the sender checks. */}
+        {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((group) => (
+          <MasterCard
+            key={group.id}
+            label={group.label}
+            description={group.description}
+            masterOn={group.rows.some(
+              (row) => channelPrefs.isOn(row.kinds, "push") || (!group.pushOnly && channelPrefs.isOn(row.kinds, "inapp")),
+            )}
+            pushOnly={group.pushOnly}
+            expanded={!!expanded[group.id]}
+            onToggleExpand={() => toggleExpand(group.id)}
+            onToggleMaster={(value) =>
+              void saveChannel(group.rows.flatMap((row) => row.kinds), group.pushOnly ? ["push"] : ["push", "inapp"], value)
+            }
+            children_={group.rows.map((row) => ({ type: row.id, label: row.label, description: row.description }))}
+            isOn={(id, channel) =>
+              channelPrefs.isOn(group.rows.find((row) => row.id === id)?.kinds ?? [], channel === "in_app" ? "inapp" : "push")
+            }
+            onChild={(id, channel, value) =>
+              void saveChannel(group.rows.find((row) => row.id === id)?.kinds ?? [], [channel === "in_app" ? "inapp" : "push"], value)
+            }
+            preferencesDisabled={channelPrefs.unavailable}
           />
-        </GlassCard>
+        ))}
 
         {/* Marketing (existing, creator_accounts-backed) */}
         <GlassCard variant="elevated" radius="md" padding={space[4]}>
@@ -460,24 +507,25 @@ export default function NotificationsRoute(): React.ReactElement {
 
 // ── Master card with expandable children ─────────────────────────────────────
 
-interface MasterCardProps {
+interface MasterCardProps<T extends string> {
   label: string;
   description: string;
   masterOn: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
   onToggleMaster: (value: boolean) => void;
-  children_: readonly ChildType[];
-  isOn: (type: BusinessNotificationType, channel: PrefChannel) => boolean;
+  children_: readonly CardRow<T>[];
+  isOn: (type: T, channel: PrefChannel) => boolean;
   onChild: (
-    type: BusinessNotificationType,
+    type: T,
     channel: PrefChannel,
     value: boolean,
   ) => void;
   preferencesDisabled: boolean;
+  pushOnly?: boolean;
 }
 
-const MasterCard: React.FC<MasterCardProps> = ({
+function MasterCard<T extends string>({
   label,
   description,
   masterOn,
@@ -488,7 +536,9 @@ const MasterCard: React.FC<MasterCardProps> = ({
   isOn,
   onChild,
   preferencesDisabled,
-}) => (
+  pushOnly = false,
+}: MasterCardProps<T>): React.ReactElement {
+  return (
   <GlassCard variant="elevated" radius="md" padding={space[4]}>
     <View style={styles.masterRow}>
       <Pressable
@@ -540,9 +590,7 @@ const MasterCard: React.FC<MasterCardProps> = ({
             <View style={styles.childTextCol}>
               <Text style={styles.childLabel}>{child.label}</Text>
               {child.description !== undefined ? (
-                <Text style={styles.childDescription} numberOfLines={1}>
-                  {child.description}
-                </Text>
+                <Text style={styles.childDescription}>{child.description}</Text>
               ) : null}
             </View>
             <View style={styles.childToggles}>
@@ -553,20 +601,23 @@ const MasterCard: React.FC<MasterCardProps> = ({
                 onToggle={(v) => onChild(child.type, "push", v)}
                 a11y={`${child.label} push`}
               />
-              <ChannelToggle
-                label="IN-APP"
-                value={isOn(child.type, "in_app")}
-                disabled={!masterOn || preferencesDisabled}
-                onToggle={(v) => onChild(child.type, "in_app", v)}
-                a11y={`${child.label} in-app`}
-              />
+              {pushOnly ? null : (
+                <ChannelToggle
+                  label="IN-APP"
+                  value={isOn(child.type, "in_app")}
+                  disabled={!masterOn || preferencesDisabled}
+                  onToggle={(v) => onChild(child.type, "in_app", v)}
+                  a11y={`${child.label} in-app`}
+                />
+              )}
             </View>
           </View>
         ))}
       </View>
     ) : null}
   </GlassCard>
-);
+  );
+}
 
 interface ChannelToggleProps {
   label: string;
@@ -594,7 +645,7 @@ const ChannelToggle: React.FC<ChannelToggleProps> = ({
   </View>
 );
 
-// ── Simple single-toggle row (Scanner / Marketing) ───────────────────────────
+// ── Simple single-toggle row (Brand group / Marketing) ───────────────────────────
 
 interface SimpleToggleRowProps {
   label: string;

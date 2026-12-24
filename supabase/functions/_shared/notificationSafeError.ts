@@ -6,6 +6,9 @@ export const NOTIFICATION_SAFE_CODES = [
   "provider_rejected",
   "provider_rate_limited",
   "provider_unavailable",
+  // #4931: our own push sender could not be reached, so nothing was sent.
+  "push_route_unavailable",
+  "push_queue_unavailable",
   "provider_timeout",
   "provider_protocol_error",
   "can_send_denied",

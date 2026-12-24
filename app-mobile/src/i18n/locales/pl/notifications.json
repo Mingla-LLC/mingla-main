@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Zaproszenie do znajomych przyjęte",
+    "friend_declined": "Zaproszenie do znajomych odrzucone",
+    "pair_accepted": "Prośba o parę przyjęta",
+    "pair_declined": "Prośba o parę odrzucona",
+    "plan_accepted": "Bierzesz udział w planie",
+    "plan_declined": "Zaproszenie do planu odrzucone",
+    "action_failed": "Nie udało się. Oto prośba, możesz spróbować ponownie.",
+    "chat_gone": "Ten czat nie jest już dostępny",
+    "message_gone": "Tej wiadomości już tu nie ma",
+    "card_gone": "Tej karty już tu nie ma",
+    "plan_gone": "Tego planu nie ma już w Twoim kalendarzu",
+    "visit_gone": "Tej wizyty nie ma już w Twoim kalendarzu",
+    "visit_reviewed": "Ta wizyta została już przez Ciebie oceniona"
   }
 }

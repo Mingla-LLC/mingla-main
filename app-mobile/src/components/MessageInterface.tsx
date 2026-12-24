@@ -224,6 +224,7 @@ import {
 } from "./chat/planModel";
 import { PlanPlaceSuggestSheet } from "./chat/PlanPlaceSuggestSheet";
 import { toastManager } from "./ui/Toast";
+import { useChatFocus } from "../services/push/useChatFocus";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
@@ -1073,6 +1074,8 @@ function MessageInterfaceInner({
 
   // Issue #4114 Wave 3: one stable card-open handler for bubbles and the
   // "Photos, videos and cards" sheet.
+  // #4931 — lets a notification tap open a message's card once the thread has it.
+  const cardBubbleTapRef = useRef<((payload: CardPayload, messageId: string) => Promise<void>) | null>(null);
   const handleCardBubbleTap = useCallback(async (payload: CardPayload, messageId: string): Promise<void> => {
     if (isContentShareCardPayload(payload)) {
       const descriptor = validateNativeContentCardDescriptorV1(payload.nativeCard);
@@ -1118,6 +1121,7 @@ function MessageInterfaceInner({
     // ORCH-0685 cycle-3: sharedCardIsSaved now derived via useEffect against
     // savedCardsQuery.data — no manual reset needed.
   }, [isOffline, router]);
+  cardBubbleTapRef.current = handleCardBubbleTap;
 
   // Issue #4114 Wave 3: the stable setter, so this handler (and the list's
   // renderItem that passes it) does not change on every keystroke.
@@ -2723,6 +2727,30 @@ function MessageInterfaceInner({
   ]);
   const threadRowsRef = useRef(threadRows);
   threadRowsRef.current = threadRows;
+
+  // #4931 — a notification tap lands on its message, with its card open.
+  const focusRevision = useMemo(
+    () => ({ threadRows, collabSessionId, cards: scheduledCardsQuery.rows }),
+    [threadRows, collabSessionId, scheduledCardsQuery.rows],
+  );
+  useChatFocus({
+    conversationId,
+    revision: focusRevision,
+    showMessage: (messageId, openCard) => {
+      const index = threadRowsRef.current.findIndex(
+        (row) => row.message.id === messageId || row.message.albumItems?.some((item) => item.id === messageId) === true,
+      );
+      if (index < 0) return false;
+      const payload = threadRowsRef.current[index].message.cardPayload as CardPayload | undefined;
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+        if (openCard && payload) void cardBubbleTapRef.current?.(payload, messageId);
+      });
+      return true;
+    },
+    openCard: (cardId) => openCollabPlanCardRef.current(cardId),
+    sayGone: (what) => toastManager.info(t(`notifications:push.${what}_gone`)),
+  });
 
   const closeContextMenu = useCallback(() => setContextMenu(CLOSED_CONTEXT_MENU), []);
 

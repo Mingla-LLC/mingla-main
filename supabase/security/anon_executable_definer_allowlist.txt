@@ -14,7 +14,7 @@
 # INVESTIGATION_ORCH-1392 bucket (definer_privilege_gate_inventory.csv). Format:
 # `proname(identity_args)` exactly as pg_get_function_identity_arguments renders.
 #
-# Signature count: 221 (intended-public 47, internally-gated 108, predicate/read-helper 63, PostGIS 3).
+# Signature count: 222 (intended-public 48, internally-gated 108, predicate/read-helper 63, PostGIS 3).
 # (#1931 recomputed this line from the file itself AFTER its one appended signature, by
 #  counting non-comment, non-blank lines per section. The previous value of 194/25/109/57
 #  was already stale by two against the 192 lines then present; the count is not gate-
@@ -61,6 +61,8 @@ issue_4943_serving_discover(p_name text, p_country text)
 issue_4943_serving_place_cell(p_signal_id text, p_cell_id text)
 # #4847: one live moved form's entry of the public site_public_content projection (question wording and answer labels only, no points, grades, rules or owner); NULL for any key that is not a live moved form. Read only after a refused Send, through a 5-second shared cache.
 site_public_form_now(p_key text)
+# #4931: a signed-out phone takes itself off push notifications. The caller must send the phone's own push address and whose phone it was; it can only delete that one registration and returns nothing.
+unregister_push_device(p_app text, p_platform text, p_token text, p_user_id uuid)
 check_username_availability(check_username text)
 is_username_available(p_username text)
 # #1384: static active currency metadata is required before sign-in and carries no user or brand data.

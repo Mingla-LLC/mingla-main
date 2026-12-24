@@ -41,7 +41,7 @@ export type Destination =
   // not Home. `card` (from `mingla://session/{id}?card={cardId}`) is carried through
   // so it survives into ConnectionsPage's deepLinkParams (board_card_message). The
   // deck stays one tap away via the in-chat CTA (META-ORCH-0929 immutable).
-  | { kind: 'session'; sessionId: string; card?: string }
+  | { kind: 'session'; sessionId: string; card?: string; messageId?: string }
   | {
       kind: 'conversation';
       conversationId?: string;
@@ -49,14 +49,19 @@ export type Destination =
       orderId?: string;
       claimToken?: string;
       chatType?: 'direct' | 'group';
+      /** #4931 — open the chat at this message, with this card open. */
+      messageId?: string;
+      cardId?: string;
     }
   // #4111 — a brand enquiry thread (push `explorer.brand_enquiry_reply`). It is
   // its own expo-router file route (`app/enquiry/[enquiryId].tsx`), never the
   // Friends-tab DM pipeline: enquiries are not friend conversations.
   | { kind: 'enquiry'; enquiryId: string; conversationId?: string }
   | { kind: 'profile'; userId: string }
-  | { kind: 'calendarEntry'; entryId: string }
-  | { kind: 'review'; experienceId: string }
+  // #4931 — `open` / `ask` are set by the notification resolver only: open the
+  // entry itself, or the review box for that visit.
+  | { kind: 'calendarEntry'; entryId: string; open?: boolean }
+  | { kind: 'review'; experienceId: string; calendarEntryId?: string; ask?: boolean }
   | {
       kind: 'purchase';
       purchaseKind: PurchaseDeepLinkKind;
@@ -94,6 +99,8 @@ export interface NavigationHandlers {
   setDeepLinkParams?: (params: Record<string, string>) => void;
   openRouterPath?: (path: string) => void;
   handleClaimCode?: (code: string) => void;
+  /** #4931 — present the review box for one visit. */
+  openVisitReview?: (visit: { experienceId: string; calendarEntryId?: string }) => void;
 }
 
 const PROGRAM_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -595,6 +602,7 @@ export function executeDeepLink(
       // (META-ORCH-0929: the deck sheet is reached from inside the group chat).
       const params: Record<string, string> = { tab: 'messages', sessionId: dest.sessionId };
       if (dest.card) params.card = dest.card;
+      if (dest.messageId) params.messageId = dest.messageId;
       handlers.setDeepLinkParams?.(params);
       handlers.setCurrentPage('connections');
       break;
@@ -610,6 +618,8 @@ export function executeDeepLink(
       }
       if (dest.claimToken) params.claimToken = dest.claimToken;
       if (dest.chatType) params.chatType = dest.chatType;
+      if (dest.messageId) params.messageId = dest.messageId;
+      if (dest.cardId) params.card = dest.cardId;
       handlers.setDeepLinkParams?.(params);
       handlers.setCurrentPage('connections');
       break;
@@ -625,7 +635,11 @@ export function executeDeepLink(
       break;
 
     case 'calendarEntry':
-      handlers.setDeepLinkParams?.({ tab: 'calendar', entryId: dest.entryId });
+      handlers.setDeepLinkParams?.({
+        tab: 'calendar',
+        entryId: dest.entryId,
+        ...(dest.open ? { open: '1' } : {}),
+      });
       handlers.setCurrentPage('likes');
       break;
 
@@ -635,6 +649,12 @@ export function executeDeepLink(
       // forward (no silent drop).
       handlers.setDeepLinkParams?.({ tab: 'calendar', experienceId: dest.experienceId });
       handlers.setCurrentPage('likes');
+      if (dest.ask) {
+        handlers.openVisitReview?.({
+          experienceId: dest.experienceId,
+          ...(dest.calendarEntryId ? { calendarEntryId: dest.calendarEntryId } : {}),
+        });
+      }
       break;
 
     case 'purchase': {

@@ -7,7 +7,11 @@
 // is case-changed, and each text is fitted to one GSM-7 segment by shortening
 // the event title (see fitTitleToSegment).
 
-import { fitTitleToSegment, renderChangeSms } from "../_shared/sms/buyerSms.ts";
+import {
+  fitTitleToSegment,
+  renderCancelledSms,
+  renderChangeSms,
+} from "../_shared/sms/buyerSms.ts";
 
 export type RsvpTemplateKey =
   | "rsvp_acknowledgement"
@@ -15,6 +19,8 @@ export type RsvpTemplateKey =
   | "rsvp_event_updated"
   // Issue #3827 — a ticket or experience buyer told about a live edit.
   | "buyer_event_updated"
+  // Issue #4931 — any guest told that the event or a date is cancelled.
+  | "buyer_event_cancelled"
   | "rsvp_waitlist_promoted"
   | "rsvp_approved"
   | "rsvp_denied"
@@ -97,6 +103,14 @@ export function copyFor(
         title: `Details changed: ${event}`,
         body: "The host changed the details of this event.",
         sms: renderChangeSms("S20D", { title: event, link: smsLink }),
+      };
+    // Issue #4931 — worded from the notice in eventCancelled.ts; a row without
+    // one is refused before sending.
+    case "buyer_event_cancelled":
+      return {
+        title: `Cancelled: ${event}`,
+        body: "The host has cancelled this event.",
+        sms: renderCancelledSms("S22N", { title: event, link: smsLink }),
       };
     case "rsvp_waitlist_promoted":
       return {

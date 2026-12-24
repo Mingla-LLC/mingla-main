@@ -99,6 +99,34 @@ interface AccountSettingsProps {
   onNotificationsToggle?: (enabled: boolean) => void;
 }
 
+/** #4931 — push switches backed by a notification_preferences column. */
+const FLAT_PUSH_SWITCHES = [
+  { column: 'messages', label: 'settings:notifications.messages', hint: 'settings:notifications.messages_hint' },
+  { column: 'friend_requests', label: 'settings:notifications.friends_pairing', hint: 'settings:notifications.friends_pairing_hint' },
+  { column: 'collaboration_invites', label: 'settings:notifications.sessions', hint: 'settings:notifications.sessions_hint' },
+  { column: 'reminders', label: 'settings:notifications.prefs.cat.reminders', hint: 'settings:notifications.prefs.cat.reminders_hint' },
+  { column: 'marketing', label: 'settings:notifications.tips_reengagement', hint: 'settings:notifications.tips_hint' },
+] as const;
+
+/**
+ * #4931 — the matrix rows that only wrote a preference no sender reads are
+ * replaced by the switches above; the tips row keeps its email and text chips.
+ */
+const REPLACED_BY_FLAT_SWITCH = new Set(['messages', 'friend_requests', 'collaboration_invites', 'reminders']);
+
+function visiblePrefSections<S extends { rows: MatrixCategoryRow[] }>(sections: readonly S[]): S[] {
+  return sections
+    .map((section) => ({
+      ...section,
+      rows: section.rows
+        .filter((row) => !REPLACED_BY_FLAT_SWITCH.has(row.key))
+        .map((row) => row.key === 'marketing'
+          ? { ...row, channels: row.channels.filter((cell) => cell.channel !== 'push') }
+          : row),
+    }))
+    .filter((section) => section.rows.length > 0);
+}
+
 export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle }: AccountSettingsProps) {
   const router = useRouter();
   const { t } = useTranslation(['settings', 'common']);
@@ -199,6 +227,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
     messages: true,
     collaboration_invites: true,
     marketing: true,
+    reminders: true,
     friends_going: true,
   });
   const [dmBypassQuietHours, setDmBypassQuietHours] = useState(false);
@@ -355,6 +384,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
             messages: data.messages ?? true,
             collaboration_invites: data.collaboration_invites ?? true,
             marketing: data.marketing ?? true,
+            reminders: (data as { reminders?: boolean | null }).reminders ?? true,
             // #4508 2.3 — absent on a server without the column: on (the default).
             friends_going: (data as { friends_going?: boolean | null }).friends_going ?? true,
           });
@@ -968,6 +998,21 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                 />
               </View>
 
+              {/* #4931 — the kinds whose switch the server reads from
+                  notification_preferences. */}
+              {FLAT_PUSH_SWITCHES.map(({ column, label, hint }) => (
+                <View key={column} style={[styles.row, styles.rowMultiline]} testID={`issue-4931-switch-${column}`}>
+                  <View style={styles.rowLabelWrap}>
+                    <Text style={styles.rowLabel}>{t(label)}</Text>
+                    <Text style={styles.rowHint}>{t(hint)}</Text>
+                  </View>
+                  <Toggle
+                    value={notifPrefs[column] ?? true}
+                    onToggle={() => updateNotifPref(column, !(notifPrefs[column] ?? true))}
+                  />
+                </View>
+              ))}
+
               {/* #4508 2.3 — "{Name} is going to {event}" pushes from close friends. */}
               <View style={[styles.row, styles.rowMultiline]} testID="issue-4508-friends-going-row">
                 <View style={styles.rowLabelWrap}>
@@ -1005,7 +1050,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
                   ))}
                 </View>
               ) : (
-                prefSections.map((sec) => (
+                visiblePrefSections(prefSections).map((sec) => (
                   <View key={sec.section}>
                     <View style={styles.prefSectionHeader}>
                       <Text

@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Friend request accepted",
+    "friend_declined": "Friend request declined",
+    "pair_accepted": "Pair request accepted",
+    "pair_declined": "Pair request declined",
+    "plan_accepted": "You're in on the plan",
+    "plan_declined": "Plan invite declined",
+    "action_failed": "That didn't go through. Here's the request so you can try again.",
+    "chat_gone": "That chat isn't available anymore",
+    "message_gone": "That message isn't here anymore",
+    "card_gone": "That card isn't here anymore",
+    "plan_gone": "That plan isn't on your calendar anymore",
+    "visit_gone": "That visit isn't on your calendar anymore",
+    "visit_reviewed": "You've already told us about that visit"
   }
 }

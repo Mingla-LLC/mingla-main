@@ -31,6 +31,8 @@ const mockReport = jest.fn(async (..._args: unknown[]) => undefined);
 type ListData = { items: Record<string, unknown>[]; counts: Record<string, number> } | undefined;
 let mockOpenList: ListData;
 let mockResolvedList: ListData;
+let mockMuted: boolean | null = null;
+const mockSetMuted = jest.fn(async (..._args: unknown[]) => undefined);
 let mockThread: Record<string, unknown> | undefined;
 
 // #4734: the thread is the Host chat kit's FlatList; this one renders its rows.
@@ -49,7 +51,7 @@ let mockKeyboardHeight = 0;
 jest.mock("../../../wrappers/useKeyboardHeight", () => ({ useKeyboardHeight: () => mockKeyboardHeight }));
 jest.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: readonly unknown[] }) => ({
-    data: options.queryKey[1] === "thread" ? mockThread : undefined,
+    data: options.queryKey[1] === "thread" ? mockThread : options.queryKey[1] === "muted" ? mockMuted : undefined,
     isPending: false,
     isError: false,
     error: null,
@@ -62,6 +64,7 @@ jest.mock("../../../hooks/useBrandEnquiries", () => ({
   brandEnquiryKeys: {
     all: ["brandEnquiries"],
     thread: (userId: string, enquiryId: string) => ["brandEnquiries", "thread", userId, enquiryId],
+    muted: (userId: string, enquiryId: string) => ["brandEnquiries", "muted", userId, enquiryId],
   },
   useBrandEnquiries: (filter: string, options: { enabled?: boolean } = {}) => ({
     data: filter === "resolved" ? (options.enabled === false ? undefined : mockResolvedList) : mockOpenList,
@@ -72,6 +75,8 @@ jest.mock("../../../hooks/useBrandEnquiries", () => ({
 }));
 jest.mock("../../../services/brandEnquiriesService", () => ({
   getBrandEnquiryThread: jest.fn(),
+  getBrandEnquiryMuted: jest.fn(),
+  setBrandEnquiryMuted: (...args: unknown[]) => mockSetMuted(...args),
   replyToBrandEnquiry: (...args: unknown[]) => mockReply(...args),
   setBrandEnquiryStatus: (...args: unknown[]) => mockSetStatus(...args),
   blockBrandEnquirySender: (...args: unknown[]) => mockBlock(...args),
@@ -309,6 +314,24 @@ describe("Enquiry thread", () => {
     expect(mockSetStatus).toHaveBeenCalledWith(ENQUIRY, "resolve");
     expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["brandEnquiries"] });
     await TestRenderer.act(async () => renderer.unmount());
+  });
+
+  it("#4931 Mute shows only once it works, and calls the mute RPC", async () => {
+    mockThread = thread();
+    mockMuted = null;
+    let renderer = await mount(<BrandEnquiryThreadScreen enquiryId={ENQUIRY} />);
+    expect(byTestId(renderer, "brand-enquiry-mute")).toHaveLength(0);
+    await TestRenderer.act(async () => renderer.unmount());
+    for (const muted of [false, true]) {
+      mockMuted = muted;
+      renderer = await mount(<BrandEnquiryThreadScreen enquiryId={ENQUIRY} />);
+      const button = byTestId(renderer, "brand-enquiry-mute")[0];
+      expect(button.props.label).toBe(muted ? "Unmute" : "Mute");
+      await press(button);
+      expect(mockSetMuted).toHaveBeenLastCalledWith(ENQUIRY, !muted);
+      await TestRenderer.act(async () => renderer.unmount());
+    }
+    mockMuted = null;
   });
 
   it("Reopen on a resolved enquiry calls the status RPC with reopen", async () => {

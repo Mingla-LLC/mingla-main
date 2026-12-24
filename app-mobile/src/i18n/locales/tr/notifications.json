@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Arkadaşlık isteği kabul edildi",
+    "friend_declined": "Arkadaşlık isteği reddedildi",
+    "pair_accepted": "Eşleşme isteği kabul edildi",
+    "pair_declined": "Eşleşme isteği reddedildi",
+    "plan_accepted": "Plana katıldın",
+    "plan_declined": "Plan daveti reddedildi",
+    "action_failed": "İşlem tamamlanamadı. Tekrar denemen için istek burada.",
+    "chat_gone": "Bu sohbet artık kullanılamıyor",
+    "message_gone": "Bu mesaj artık burada değil",
+    "card_gone": "Bu kart artık burada değil",
+    "plan_gone": "Bu plan artık takviminde değil",
+    "visit_gone": "Bu ziyaret artık takviminde değil",
+    "visit_reviewed": "Bu ziyareti bize zaten anlattın"
   }
 }

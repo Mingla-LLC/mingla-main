@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "A ti gba ìbéèrè ọ̀rẹ́",
+    "friend_declined": "A ti kọ ìbéèrè ọ̀rẹ́",
+    "pair_accepted": "A ti gba ìbéèrè ìsopọ̀",
+    "pair_declined": "A ti kọ ìbéèrè ìsopọ̀",
+    "plan_accepted": "O ti wà nínú ètò náà",
+    "plan_declined": "A ti kọ ìpè ètò náà",
+    "action_failed": "Kò ṣeé ṣe. Ìbéèrè náà nìyí kí o tún gbìyànjú.",
+    "chat_gone": "Ìfọ̀rọ̀wérọ̀ yẹn kò sí mọ́",
+    "message_gone": "Iṣẹ́ yẹn kò sí mọ́",
+    "card_gone": "Káàdì yẹn kò sí mọ́",
+    "plan_gone": "Ètò yẹn kò sí nínú kàlẹ́ńdà rẹ mọ́",
+    "visit_gone": "Àbẹ̀wò yẹn kò sí nínú kàlẹ́ńdà rẹ mọ́",
+    "visit_reviewed": "O ti sọ fún wa nípa àbẹ̀wò yẹn"
   }
 }

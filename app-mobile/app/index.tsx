@@ -51,6 +51,7 @@ import { SessionManagementProvider } from "../src/contexts/SessionManagementCont
 import { ToastContainer } from "../src/components/ui/ToastContainer";
 import { toastManager } from "../src/components/ui/Toast";
 import { ToastProvider } from "../src/components/ToastManager";
+import { usePushTaps } from "../src/services/push/usePushTaps";
 import { canReplayDeferredLink } from "../src/utils/deferredLinkGate";
 import { DEFERRED_DEEPLINK_KEY } from "../src/utils/authCleanup";
 import { usePublishSharedCardArrivalShell } from "../src/components/share/SharedCardArrivalHost";
@@ -87,8 +88,6 @@ import {
   initializeOneSignal,
   loginToOneSignal,
   logoutOneSignal,
-  onNotificationClicked,
-  onForegroundNotification,
   resumeInAppMessages,
 } from "../src/services/oneSignalService";
 import { initializeAppsFlyer, startAppsFlyer, setAppsFlyerUserId, registerAppsFlyerDevice, logAppsFlyerEvent, logAppsFlyerAuthOutcome, subscribeOneLinkDeepLink, triggerAndroidDeferredResolution } from "../src/services/appsFlyerService";
@@ -181,7 +180,7 @@ import { signedInClaimLinkOutcome } from "../src/utils/claimLinkOwnership";
 import { useClaimRecheck } from "../src/hooks/useClaimRecheck";
 import type { OnboardingMode } from "../src/hooks/ticketFirstLogic";
 import * as friendsService from "../src/services/friendsService";
-import { parseDeepLink, executeDeepLink, typeFallbackDestination, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, deferredLinkRecord, type NavigationHandlers } from "../src/services/deepLinkService";
+import { parseDeepLink, executeDeepLink, registerOpenDirectMessageSink, registerShellDestinationSink, shellSkipsRouterLink, deferredLinkRecord, type NavigationHandlers } from "../src/services/deepLinkService";
 import { redirectSystemPath } from "./+native-intent";
 
 // #4508 — true when expo-router itself opens this OS link (a served route).
@@ -411,7 +410,14 @@ function AppContent() {
   }, []);
   const [isCreatingSession, setIsCreatingSession] = useState<boolean>(false);
   const [showPaywall, setShowPaywall] = useState<boolean>(false);
-  const { pendingReview, showReviewModal, dismissReview, deferScheduledPrompt, recheckPending } = usePostExperienceCheck();
+  const { pendingReview, showReviewModal, dismissReview, deferScheduledPrompt, recheckPending, requestVisitReview } = usePostExperienceCheck();
+  // #4931 — "How was your visit?" opens the review box for that visit, or says why not.
+  const openVisitReviewRef = useRef(async (_visit: { experienceId: string; calendarEntryId?: string }) => {});
+  openVisitReviewRef.current = async (visit) => {
+    const outcome = await requestVisitReview(visit);
+    if (outcome === 'reviewed') toastManager.info(i18n.t('notifications:push.visit_reviewed'));
+    if (outcome === 'missing') toastManager.info(i18n.t('notifications:push.visit_gone'));
+  };
   // #4381 — the request the single prompt RENDERS: it stays set after a cancel
   // or confirm until the prompt has natively dismissed, so the presented modal
   // is not unmounted mid-presentation and the expanded card re-presents only
@@ -1136,8 +1142,6 @@ function AppContent() {
     PLACE_REVIEW_SURFACE_ID,
   );
   const viewShotRef = useRef<any>(null);
-  // V2: pending deep link from push notification received before auth
-  const pendingDeepLinkRef = useRef<string | null>(null);
   // Ref that always holds the current user ID. Allows notification listeners
   // (registered once with [] deps) to read the latest auth state without
   // stale closures — setters from useState are stable, but derived values
@@ -1374,243 +1378,8 @@ function AppContent() {
     }
   }, [user?.id]);
 
-  // V2 Push notification listeners — server-synced notifications.
-  // The server creates notification rows via triggers/edge functions.
-  // Push payloads now include notificationId and deepLink.
-  // Registered once on mount. Uses userIdRef for current auth state.
-  useEffect(() => {
-    // ORCH-1030: the push routing handlers — same NavigationHandlers shape as the
-    // in-app `notificationHandlers`, including setDeepLinkParams +
-    // setViewingFriendProfileId (previously absent here, which is why push
-    // session/profile taps silently failed). All members are React-stable
-    // setState setters, safe to capture in this mount-once effect closure.
-    // ORCH-1080: the session-open handler was removed — session taps now route
-    // to the group chat via setDeepLinkParams({tab:'messages', sessionId}).
-    const pushNavigationHandlers: NavigationHandlers = {
-      setCurrentPage: setCurrentPage as (page: string) => void,
-      setViewingFriendProfileId: (id: string) => setViewingFriendProfileId(id),
-      setShowPaywall: (show: boolean) => setShowPaywall(show),
-      setDeepLinkParams: (params: Record<string, string>) => setDeepLinkParams(params),
-      openRouterPath: (path: string) => router.push(path as never),
-      handleClaimCode: handleIncomingClaimCode,
-    };
-
-    /**
-     * V2 processNotification: handles push data from OneSignal.
-     * Server already created the notification row — we just mark as read and navigate.
-     */
-    function processNotification(data: Record<string, unknown>) {
-      if (!userIdRef.current) {
-        // Stash the deep link for after auth.
-        // ORCH-1030 F-13: ALSO persist to AsyncStorage (same key/shape as the OS
-        // Linking path) so a tap that triggers a COLD launch survives the
-        // auth+onboarding gate and replays at the onboarding-gated effect — the
-        // in-memory ref alone is lost on a cold start. The paired_user_saved_card
-        // synthetic URL is dropped: the typed profile/pairedDeck routes now handle
-        // it from `data.deepLink` (or the type fallback) directly.
-        const stashUrl = (data.deepLink as string | undefined) ?? null;
-        if (stashUrl) {
-          pendingDeepLinkRef.current = stashUrl;
-          AsyncStorage.setItem(
-            'mingla_deferred_deeplink',
-            JSON.stringify({ url: stashUrl, ts: Date.now() })
-          ).catch((err) => {
-            console.warn('[processNotification] Failed to persist cold-start deep link:', err);
-          });
-        }
-        return;
-      }
-
-      const notificationId = data.notificationId as string | undefined;
-      const deepLink = data.deepLink as string | undefined;
-      const actionId = data.actionId as string | undefined;
-
-      // Handle push action buttons (Accept/Decline from system tray)
-      if (actionId === 'accept') {
-        handlePushAccept(data);
-        return;
-      }
-      if (actionId === 'decline') {
-        handlePushDecline(data);
-        return;
-      }
-
-      // Mark as read + record click on server (fire-and-forget)
-      if (notificationId) {
-        supabase
-          .from('notifications')
-          .update({
-            is_read: true,
-            read_at: new Date().toISOString(),
-            push_clicked: true,
-            push_clicked_at: new Date().toISOString(),
-          })
-          .eq('id', notificationId)
-          .then(() => {});
-      }
-
-      // Analytics: track which notification type drove re-engagement
-      mixpanelService.track('Push Notification Clicked', {
-        notification_type: (data.type as string) ?? 'unknown',
-        notification_id: notificationId ?? 'unknown',
-      });
-
-      // ORCH-1030: ONE canonical pipeline, identical to the in-app sheet tap —
-      // server deepLink first, typed fallback second. The paired_user_saved_card
-      // push special-case is DELETED; `data.deepLink` (mingla://discover?paired=
-      // true) routes to the paired deck, and the type fallback resolves a
-      // profile target from actor_id when there is no deepLink. `setPendingSession
-      // Open` + `setViewingFriendProfileId` are now wired so push session/profile
-      // taps actually reach the container (previously missing — push session/
-      // profile taps silently failed). `navigationTarget` (legacy NAV_TARGETS
-      // string) is no longer needed — the typed fallback covers every type.
-      const dest = (deepLink ? parseDeepLink(deepLink) : null)
-        ?? typeFallbackDestination(data.type as string, data);
-      executeDeepLink(dest, pushNavigationHandlers);
-    }
-
-    /**
-     * Resolve entity ID from push data. Push payloads include the full
-     * notification data JSONB plus `notificationId` and `type` added by
-     * notify-dispatch. We check the type-specific key first, then fall
-     * back to `relatedId` (always populated by notify-dispatch).
-     */
-    function resolveEntityId(data: Record<string, unknown>, ...keys: string[]): string {
-      for (const key of keys) {
-        const val = data[key];
-        if (typeof val === 'string' && val) return val;
-      }
-      return '';
-    }
-
-    /** Handle push accept button (from system tray action) */
-    async function handlePushAccept(data: Record<string, unknown>) {
-      const type = data.type as string;
-      const notificationId = data.notificationId as string | undefined;
-
-      try {
-        switch (type) {
-          case 'friend_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            if (requestId) {
-              await supabase.rpc('accept_friend_request_atomic', {
-                p_request_id: requestId,
-              });
-            }
-            break;
-          }
-          case 'pair_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            const { acceptPairRequest: acceptPairSvc } = await import('../src/services/pairingService');
-            await acceptPairSvc(requestId);
-            break;
-          }
-          case 'collaboration_invite_received': {
-            const inviteId = resolveEntityId(data, 'inviteId', 'relatedId');
-            const { acceptCollaborationInvite } = await import('../src/services/collaborationInviteService');
-            await acceptCollaborationInvite({
-              userId: userIdRef.current!,
-              inviteId,
-            });
-            break;
-          }
-        }
-        // Delete the notification after successful action
-        if (notificationId) {
-          await supabase.from('notifications').delete().eq('id', notificationId);
-        }
-      } catch (err) {
-        console.warn('[processNotification] Push accept failed:', err);
-      }
-    }
-
-    /** Handle push decline button (from system tray action) */
-    async function handlePushDecline(data: Record<string, unknown>) {
-      const type = data.type as string;
-      const notificationId = data.notificationId as string | undefined;
-
-      try {
-        switch (type) {
-          case 'friend_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            if (requestId) {
-              await supabase
-                .from('friend_requests')
-                .update({ status: 'declined' })
-                .eq('id', requestId);
-            }
-            break;
-          }
-          case 'pair_request_received': {
-            const requestId = resolveEntityId(data, 'requestId', 'relatedId');
-            const { declinePairRequest: declinePairSvc } = await import('../src/services/pairingService');
-            await declinePairSvc(requestId);
-            break;
-          }
-          case 'collaboration_invite_received': {
-            const inviteId = resolveEntityId(data, 'inviteId', 'relatedId');
-            const { declineCollaborationInvite } = await import('../src/services/collaborationInviteService');
-            await declineCollaborationInvite({
-              userId: userIdRef.current!,
-              inviteId,
-            });
-            break;
-          }
-        }
-        if (notificationId) {
-          await supabase.from('notifications').delete().eq('id', notificationId);
-        }
-      } catch (err) {
-        console.warn('[processNotification] Push decline failed:', err);
-      }
-    }
-
-    // ORCH-1030: the legacy `NAV_TARGETS` string→page fallback map is DELETED.
-    // It was the third routing authority (alongside parseDeepLink and the in-app
-    // special-cases) and could disagree with both. Its job is now done by the
-    // typed `typeFallbackDestination(type, data)` in deepLinkService, which
-    // returns the SAME `Destination` kinds the parser produces (so push, in-app,
-    // and deferred replay can never diverge — I-NOTIF-FALLBACK-AGREES).
-
-    // ORCH-0407: NO foreground listener registered. Without a listener, the
-    // OneSignal native SDK auto-displays ALL push notifications in the system
-    // tray, even when the app is foregrounded (RNOneSignal.java:380-382).
-    //
-    // Previously a foregroundWillDisplay listener was registered that called
-    // prevent() on non-message types. This was a design choice (not a bug fix)
-    // to avoid "double notification" (push banner + Realtime in-app). Removed
-    // because: (1) the user wants the app to feel alive, (2) OneSignal SDK v5.3.3
-    // has a timing bug where display() from JS arrives after the native callback
-    // returns — making JS-controlled display impossible.
-    //
-    // If filtering is needed later, use Android notification channels (OS-level
-    // control) instead of the SDK's broken foreground listener.
-    //
-    // History: added in f224813f (Notifications V2), removed in ORCH-0407.
-
-    // Background/tap: user taps a push notification
-    const removeClicked = onNotificationClicked((data) => {
-      if (!data?.type) return;
-      processNotification(data);
-    });
-
-    // ORCH-0448D: Foreground push handler — reacts to pushes while app is active.
-    // Session-deleted pushes now display only; collab decks live in their group chat.
-    // Uses refs to avoid stale closure over state.
-    const removeForeground = onForegroundNotification((data, prevent, display) => {
-      if (data.type === 'session_deleted') {
-        display();
-        return;
-      }
-      // All other notification types: show the system banner as normal
-      display();
-    });
-
-    return () => {
-      removeClicked();
-      removeForeground();
-    };
-  }, []);
+  // #4931 — push taps, buttons, the foreground banner and held taps live in
+  // usePushTaps (below, beside the navigation handlers).
 
   // Load all sessions (including pending invites) on mount
   useEffect(() => {
@@ -1709,31 +1478,6 @@ function AppContent() {
       void supabase.removeChannel(channel);
     };
   }, [user?.id]); // Re-subscribe only when userId changes (login/logout)
-
-  // V2: Process pending deep link after auth resolves (warm-process login —
-  // the user was signed out when the push arrived but did NOT cold-launch, so
-  // the in-memory ref survived). ORCH-1030: routes through the ONE canonical
-  // pipeline with the FULL handler set (setDeepLinkParams +
-  // setViewingFriendProfileId included) so a deferred session/profile tap
-  // reaches its container instead of silently no-op'ing. ORCH-1080: session taps
-  // route to the group chat via setDeepLinkParams. The legacy ORCH-0435
-  // paired→notificationId-lookup branch is removed: no producer emits
-  // `notificationId` in the deepLink, and `mingla://discover?paired=true` now
-  // parses to the typed `pairedDeck` Destination directly.
-  useEffect(() => {
-    if (user?.id && pendingDeepLinkRef.current) {
-      const dest = parseDeepLink(pendingDeepLinkRef.current);
-      executeDeepLink(dest, {
-        setCurrentPage: setCurrentPage as (page: string) => void,
-        setViewingFriendProfileId: (id: string) => setViewingFriendProfileId(id),
-        setShowPaywall: (show: boolean) => setShowPaywall(show),
-        setDeepLinkParams: (params: Record<string, string>) => setDeepLinkParams(params),
-      openRouterPath: (path: string) => router.push(path as never),
-      handleClaimCode: handleIncomingClaimCode,
-      });
-      pendingDeepLinkRef.current = null;
-    }
-  }, [user?.id]);
 
   // OTA update checker — checks on foreground resume, shows banner when ready. ORCH-0406.
   const { isUpdateReady, isDismissed, checkForUpdate, applyUpdate, dismissBanner } = useOtaUpdates();
@@ -1893,7 +1637,7 @@ function AppContent() {
   }, [isAuthenticated, isLoadingAuth, showOnboardingFlow]);
 
   // Get friends from useFriends hook for session creation
-  const { friends: dbFriends, fetchFriends, loadFriendRequests, friendRequests } = useFriends();
+  const { friends: dbFriends, fetchFriends, loadFriendRequests, friendRequests, acceptFriendRequest, declineFriendRequest } = useFriends();
   
   // Fetch friends when component mounts
   useEffect(() => {
@@ -2169,6 +1913,7 @@ function AppContent() {
     setDeepLinkParams: (params: Record<string, string>) => setDeepLinkParams(params),
     openRouterPath: (path: string) => router.push(path as never),
     handleClaimCode: handleIncomingClaimCode,
+    openVisitReview: (visit) => { void openVisitReviewRef.current(visit); },
   }), [
     handleIncomingClaimCode,
     setCurrentPage,
@@ -2234,32 +1979,58 @@ function AppContent() {
   // (Messages tab) via deepLinkService's `session` executor branch; the deck is
   // reached via the in-chat CTA (META-ORCH-0929). No Home seam remains.
 
-  // Handle notification tap → navigate to the relevant page (V2: ServerNotification)
-  // ORCH-0679 Wave 2.5: useCallback-wrapped — all closure deps are setState
-  // setters (React-stable) so identity is permanently stable.
-  const handleNotificationNavigate = useCallback((notification: ServerNotification) => {
-    const deepLink = notification.data?.deepLink as string | undefined;
-    logger.action('Notification tapped', { type: notification.type, deepLink });
+  // #4931 — one tap pipeline for pushes and the in-app list.
+  const { openNotification } = usePushTaps({
+    userId: user?.id ?? null,
+    ready: canReplayDeferredLink({ isAuthenticated, isLoadingAuth, showOnboardingFlow, profile }),
+    handlers: notificationHandlers,
+    closeShell: () => {
+      setViewingTrip(null);
+      setViewingFriendProfileId(null);
+      setShowPaywall(false);
+      setShowPreferences(false);
+      setShowCollabPreferences(false);
+      setShowAccountSettings(false);
+      setShowShareModal(false);
+    },
+    actions: {
+      acceptFriend: acceptFriendRequest,
+      declineFriend: declineFriendRequest,
+      acceptPair: async (requestId) => {
+        await (await import('../src/services/pairingService')).acceptPairRequest(requestId);
+        await queryClient.invalidateQueries({ queryKey: ['pairings'] });
+      },
+      declinePair: async (requestId) => {
+        await (await import('../src/services/pairingService')).declinePairRequest(requestId);
+        await queryClient.invalidateQueries({ queryKey: ['pairings'] });
+      },
+      acceptPlanInvite: async (inviteId) => {
+        const { acceptCollaborationInvite } = await import('../src/services/collaborationInviteService');
+        const result = await acceptCollaborationInvite({ userId: userIdRef.current!, inviteId });
+        if (!result.success) throw new Error(result.error ?? 'accept_failed');
+        await refreshAllSessions({ showLoading: false });
+      },
+      declinePlanInvite: async (inviteId) => {
+        const { declineCollaborationInvite } = await import('../src/services/collaborationInviteService');
+        const result = await declineCollaborationInvite({ userId: userIdRef.current!, inviteId });
+        if (!result.success) throw new Error(result.error ?? 'decline_failed');
+        await refreshAllSessions({ showLoading: false });
+      },
+    },
+  });
 
-    // ORCH-1030: ONE canonical pipeline — server deepLink first, typed
-    // fallback second. The legacy in-app special-cases (paired_user_*,
-    // holiday_reminder, friend_request_*, pair_request_*, direct_message_*)
-    // and the collaboration_/session_ → Connections misroute (F-01) are
-    // DELETED; their targets are expressed as parser routes / typed-fallback
-    // Destinations so the server link is genuinely canonical and the in-app
-    // path can never disagree with the push path.
-    //
-    // `notification.data` carries the entity ids (sessionId, conversationId,
-    // actor_id, …). Fold actor_id into the fallback data so the typed fallback
-    // can resolve a paired/DM/profile target when there is no deepLink.
-    const fallbackData: Record<string, unknown> = {
+  // Handle notification tap → navigate to the relevant page (V2: ServerNotification)
+  // #4931: the in-app list resolves through the same resolver as a push tap, so
+  // both open the same place.
+  const handleNotificationNavigate = useCallback((notification: ServerNotification) => {
+    logger.action('Notification tapped', { type: notification.type });
+    openNotification({
       ...(notification.data ?? {}),
       ...(notification.actor_id ? { actor_id: notification.actor_id } : {}),
-    };
-    const dest = (deepLink ? parseDeepLink(deepLink) : null)
-      ?? typeFallbackDestination(notification.type, fallbackData);
-    executeDeepLink(dest, notificationHandlers);
-  }, [notificationHandlers]);
+      type: notification.type,
+      notificationId: notification.id,
+    });
+  }, [openNotification]);
 
   // Helper function to refresh all sessions (active + pending)
   // ORCH-0679 Wave 2A: useCallback-wrapped so its identity is stable across renders.

@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "친구 요청을 수락했어요",
+    "friend_declined": "친구 요청을 거절했어요",
+    "pair_accepted": "페어 요청을 수락했어요",
+    "pair_declined": "페어 요청을 거절했어요",
+    "plan_accepted": "플랜에 참여했어요",
+    "plan_declined": "플랜 초대를 거절했어요",
+    "action_failed": "처리되지 않았어요. 다시 시도할 수 있게 요청을 열었어요.",
+    "chat_gone": "그 채팅은 더 이상 볼 수 없어요",
+    "message_gone": "그 메시지는 더 이상 없어요",
+    "card_gone": "그 카드는 더 이상 없어요",
+    "plan_gone": "그 일정은 캘린더에 더 이상 없어요",
+    "visit_gone": "그 방문은 캘린더에 더 이상 없어요",
+    "visit_reviewed": "그 방문은 이미 알려주셨어요"
   }
 }

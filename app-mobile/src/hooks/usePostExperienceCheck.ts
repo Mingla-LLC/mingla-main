@@ -45,6 +45,8 @@ export function usePostExperienceCheck() {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isCheckingRef = useRef(false);
+  /** #4931 — set while a notification's visit holds the prompt. */
+  const requestedRef = useRef(false);
   const hasCheckedRef = useRef(false);
   /**
    * #1687 rework (P2-2) — read by `deferScheduledPrompt`, which must not be
@@ -56,6 +58,23 @@ export function usePostExperienceCheck() {
   useEffect(() => {
     pendingReviewRef.current = pendingReview;
   }, [pendingReview]);
+
+  /** The scheduled prompt's shape for one calendar entry. */
+  const reviewFor = (entry: { id: string; card_id: string | null; card_data: any; scheduled_at: string }): PendingExperienceReview => {
+    const cardData = entry.card_data || {};
+    return {
+      calendarEntryId: entry.id,
+      cardId: entry.card_id || '',
+      placeName: cardData.title || cardData.experience_title || 'your experience',
+      placeAddress: cardData.address || undefined,
+      placeCategory: cardData.category || undefined,
+      placeImage: cardData.image || (Array.isArray(cardData.images) ? cardData.images[0] : undefined),
+      placePoolId: cardData.place_pool_id || undefined,
+      googlePlaceId: cardData.placeId || cardData.id || cardData.googlePlaceId || undefined,
+      scheduledAt: entry.scheduled_at,
+      cardData,
+    };
+  };
 
   // ── Core check function ─────────────────────────────────────────────────
   const checkForPendingReviews = useCallback(async () => {
@@ -88,21 +107,10 @@ export function usePostExperienceCheck() {
         return;
       }
 
-      const oldest = entries[0];
-      const cardData = oldest.card_data || {};
+      // #4931 — a visit a notification asked about is already on screen.
+      if (requestedRef.current) return;
 
-      setPendingReview({
-        calendarEntryId: oldest.id,
-        cardId: oldest.card_id || '',
-        placeName: cardData.title || cardData.experience_title || 'your experience',
-        placeAddress: cardData.address || undefined,
-        placeCategory: cardData.category || undefined,
-        placeImage: cardData.image || (Array.isArray(cardData.images) ? cardData.images[0] : undefined),
-        placePoolId: cardData.place_pool_id || undefined,
-        googlePlaceId: cardData.placeId || cardData.id || cardData.googlePlaceId || undefined,
-        scheduledAt: oldest.scheduled_at,
-        cardData,
-      });
+      setPendingReview(reviewFor(entries[0]));
 
       if (timerRef.current) {
         clearTimeout(timerRef.current);
@@ -177,6 +185,7 @@ export function usePostExperienceCheck() {
 
   // ── Dismiss ─────────────────────────────────────────────────────────────
   const dismissReview = useCallback(() => {
+    requestedRef.current = false;
     setShowReviewModal(false);
     setPendingReview(null);
 
@@ -217,6 +226,7 @@ export function usePostExperienceCheck() {
 
   // ── Recheck (called after a review is submitted) ────────────────────────
   const recheckPending = useCallback(async () => {
+    requestedRef.current = false;
     setPendingReview(null);
     setShowReviewModal(false);
     hasCheckedRef.current = false;
@@ -232,6 +242,46 @@ export function usePostExperienceCheck() {
     await checkForPendingReviews();
   }, [checkForPendingReviews]);
 
+  // ── #4931: the visit a notification is about ────────────────────────────
+  const requestVisitReview = useCallback(async (
+    visit: { experienceId: string; calendarEntryId?: string },
+  ): Promise<'shown' | 'reviewed' | 'missing' | 'error'> => {
+    if (!user?.id) return 'error';
+    // The push names the visit by its calendar entry, or by the card visited.
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const byEntry = visit.calendarEntryId ?? (uuid.test(visit.experienceId) ? visit.experienceId : null);
+    const columns = 'id, card_id, card_data, scheduled_at, status, feedback_status';
+    const read = async (column: 'id' | 'card_id', value: string) => {
+      const { data, error } = await supabase
+        .from('calendar_entries')
+        .select(columns)
+        .eq('user_id', user.id)
+        .eq(column, value)
+        .is('archived_at', null)
+        .order('scheduled_at', { ascending: false })
+        .limit(1);
+      if (error) throw new Error(error.message);
+      return data?.[0] ?? null;
+    };
+    try {
+      const entry = (byEntry ? await read('id', byEntry) : null)
+        ?? (await read('card_id', visit.experienceId));
+      if (!entry) return 'missing';
+      if (entry.feedback_status !== null) return 'reviewed';
+      requestedRef.current = true;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      setPendingReview(reviewFor(entry));
+      setShowReviewModal(true);
+      return 'shown';
+    } catch (err) {
+      console.warn('[usePostExperienceCheck] could not open that visit:', err);
+      return 'error';
+    }
+  }, [user?.id]);
+
   // ── Return ──────────────────────────────────────────────────────────────
   return {
     pendingReview,
@@ -239,5 +289,6 @@ export function usePostExperienceCheck() {
     dismissReview,
     deferScheduledPrompt,
     recheckPending,
+    requestVisitReview,
   };
 }

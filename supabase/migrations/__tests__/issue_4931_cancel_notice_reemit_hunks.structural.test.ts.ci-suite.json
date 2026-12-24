@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4931_cancel_notice_reemit_hunks.structural.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-4931-cancel-notice-reemit-hunks",
+  "profile": "deno-1.46-stripe"
+}

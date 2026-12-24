@@ -220,6 +220,51 @@ export function storedMentionUserIds(mentions: unknown): string[] {
   return ids;
 }
 
+/**
+ * #4931: who a group message reaches. People tagged in it get the mention, even when they muted the
+ * chat (notify-dispatch decides what a mute means); everyone else gets the message unless muted. No
+ * one is in both lists, so nobody is told twice.
+ */
+export function groupRecipients(input: {
+  senderId: string;
+  members: readonly { user_id: string; notifications_muted: boolean | null }[];
+  mentionedUserIds: readonly string[];
+}): { tagged: string[]; others: string[] } {
+  const mentioned = new Set(input.mentionedUserIds.map((id) => id.toLowerCase()));
+  const tagged: string[] = [];
+  const others: string[] = [];
+  for (const member of input.members) {
+    if (member.user_id === input.senderId) continue;
+    if (mentioned.has(member.user_id.toLowerCase())) tagged.push(member.user_id);
+    else if (member.notifications_muted !== true) others.push(member.user_id);
+  }
+  return { tagged, others };
+}
+
+/**
+ * #4931: has this person muted the chat, or the friend writing in it? A failed read does not hide a
+ * message.
+ */
+export async function hasMuted(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  input: { recipientId: string; senderId: string; conversationId?: string },
+): Promise<boolean> {
+  const [person, chat] = await Promise.all([
+    admin.from("muted_users").select("id")
+      .eq("muter_id", input.recipientId).eq("muted_id", input.senderId).maybeSingle(),
+    input.conversationId
+      ? admin.from("conversation_participants").select("notifications_muted")
+        .eq("conversation_id", input.conversationId).eq("user_id", input.recipientId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (person.error || chat.error) {
+    console.warn("[notify-message] mute lookup failed:", (person.error ?? chat.error).code ?? "error");
+  }
+  return Boolean(person.data) ||
+    (chat.data as { notifications_muted?: boolean } | null)?.notifications_muted === true;
+}
+
 export function chunked<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   for (let index = 0; index < items.length; index += size) out.push(items.slice(index, index + size));

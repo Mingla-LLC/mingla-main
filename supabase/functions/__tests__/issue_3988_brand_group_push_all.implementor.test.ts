@@ -79,7 +79,13 @@ Deno.test("#3988 Brand-group push gets a thread key and never a collapse key", a
     "39880000-0000-4000-bc00-000000000003",
   );
   Deno.env.set("ONESIGNAL_BUSINESS_REST_API_KEY", "issue-3988-test-key");
-  globalThis.fetch = ((_input, init) => {
+  globalThis.fetch = ((input, init) => {
+    // #4931: the "whose sender?" lookup is not a push. Not installed here, so the provider sends.
+    if (String(input).includes("/rest/v1/rpc/")) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 }),
+      );
+    }
     pushes.push(JSON.parse(String(init?.body ?? "{}")) as Json);
     return Promise.resolve(
       new Response(JSON.stringify({ id: `push-${pushes.length}` }), {

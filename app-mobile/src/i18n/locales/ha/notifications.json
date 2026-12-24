@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "An karɓi buƙatar abota",
+    "friend_declined": "An ƙi buƙatar abota",
+    "pair_accepted": "An karɓi buƙatar haɗi",
+    "pair_declined": "An ƙi buƙatar haɗi",
+    "plan_accepted": "Kana cikin shirin",
+    "plan_declined": "An ƙi gayyatar shirin",
+    "action_failed": "Bai yiwu ba. Ga buƙatar nan don ka sake gwadawa.",
+    "chat_gone": "Wannan hirar ba ta samuwa kuma",
+    "message_gone": "Wannan saƙon ba ya nan kuma",
+    "card_gone": "Wannan katin ba ya nan kuma",
+    "plan_gone": "Wannan shirin ba ya cikin kalandarka kuma",
+    "visit_gone": "Wannan ziyarar ba ta cikin kalandarka kuma",
+    "visit_reviewed": "Ka riga ka ba mu labarin wannan ziyarar"
   }
 }

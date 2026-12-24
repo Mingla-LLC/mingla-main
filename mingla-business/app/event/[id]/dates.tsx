@@ -28,7 +28,9 @@ import { TopBar } from "../../../src/components/ui/TopBar";
 import { Button } from "../../../src/components/ui/Button";
 import { Toast } from "../../../src/components/ui/Toast";
 import { useUnsavedChangesGuard } from "../../../src/hooks/useUnsavedChangesGuard";
+import { fetchEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
 import { supabase } from "../../../src/services/supabase";
+import { withGuestsTold } from "../../../src/utils/cancelEventCopy";
 import { formatCurrency } from "../../../src/utils/currency";
 import {
   color,
@@ -49,6 +51,8 @@ type CancelPreview = {
   buyerCount: number;
   amountCents: number;
   currency: string;
+  /** #4931 — true only when the server says guests are told. */
+  guestsTold: boolean;
 };
 
 type DateRow = {
@@ -205,15 +209,21 @@ export default function EventDatesScreen(): React.ReactElement {
     if (row === undefined || row.status === "cancelled") return;
     setSavingId(rowId);
     const reason = "Host cancelled this date for guests and buyers.";
-    const { data: preview, error: previewError } = await supabase.rpc(
-      "business_cancel_event_date",
-      {
-        p_event_id: id,
-        p_event_date_id: rowId,
-        p_reason: reason,
-        p_preview: true,
-      },
-    );
+    // #4931 — whether guests hear about it. Not knowing never stops the
+    // cancel; the dialog then says nothing about telling guests.
+    const [{ data: preview, error: previewError }, guestsTold] =
+      await Promise.all([
+        supabase.rpc("business_cancel_event_date", {
+          p_event_id: id,
+          p_event_date_id: rowId,
+          p_reason: reason,
+          p_preview: true,
+        }),
+        fetchEventBuyerNoticeStatus(id).then(
+          (status) => status.cancelLive === true,
+          () => false,
+        ),
+      ]);
     setSavingId(null);
     if (previewError) {
       setToast(
@@ -231,6 +241,7 @@ export default function EventDatesScreen(): React.ReactElement {
       amountCents:
         typeof preview?.amountCents === "number" ? preview.amountCents : 0,
       currency: typeof preview?.currency === "string" ? preview.currency : "",
+      guestsTold,
     });
   };
 
@@ -445,7 +456,7 @@ export default function EventDatesScreen(): React.ReactElement {
             visible
             destructive
             title="Cancel this date?"
-            description={(() => {
+            description={withGuestsTold((() => {
               const money = formatLiability(
                 cancelPreview.amountCents,
                 cancelPreview.currency,
@@ -456,7 +467,7 @@ export default function EventDatesScreen(): React.ReactElement {
               return money !== null
                 ? `${cancelPreview.buyerCount} buyer${cancelPreview.buyerCount === 1 ? "" : "s"} cover this date. Estimated refund liability ${money}. Cancelling hides the date from new buyers; refunds are not issued by this action.`
                 : `${cancelPreview.buyerCount} buyer${cancelPreview.buyerCount === 1 ? "" : "s"} cover this date. Cancelling hides the date from new buyers; refunds are not issued by this action.`;
-            })()}
+            })(), cancelPreview.guestsTold)}
             confirmLabel="Cancel date"
             cancelLabel="Keep date"
             confirmLoading={confirmingCancel}

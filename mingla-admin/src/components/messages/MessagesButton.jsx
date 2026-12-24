@@ -8,6 +8,7 @@
 // Below 768px only the icon and the badge show, so the top bar never wraps.
 import { MessageSquareText } from "lucide-react";
 import { useMessages, useTeamTimeZoneSync } from "../../hooks/useMessages";
+import { useDesktopAlerts } from "../../hooks/useStaffMoments";
 import { messagesButtonLabel } from "../../lib/messagesModel";
 import { workspace } from "../../hooks/useWorkspacePanels";
 
@@ -17,6 +18,7 @@ export function MessagesButton({ active = false }) {
   const messages = useMessages();
   // #4255 rework 2 (P1): Admin loading for a teammate saves their device zone.
   useTeamTimeZoneSync(messages.enabled ? messages.userId : null);
+  useDesktopAlerts(); // #4931: only for someone who turned it on, on this computer
 
   if (!messages.enabled) return null;
   const count = messages.count || 0;

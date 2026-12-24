@@ -41,6 +41,7 @@ export function VenueTillRouteScreen({ params }: VenueHostRouteProps): React.Rea
   const checks = Array.isArray(params.checks) ? params.checks[0] : params.checks;
   const signout = Array.isArray(params.signout) ? params.signout[0] : params.signout;
   return <TillGate venueId={venueId} prefill={tillPrefillFrom(params)} openChecksOnStart={checks === "1"}
+    initialCheckId={tillUuid(params.check)}
     startSigningOut={signout === "1"} />;
 }
 

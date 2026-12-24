@@ -23,6 +23,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useReadingChat } from "../../utils/activeChat";
 import {
   ActivityIndicator,
   Image,
@@ -215,6 +216,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
   const queryClient = useQueryClient();
   const threadKey = supportTicketKeys.thread(ticketId);
 
+  useReadingChat(ticketId); // #4931 — no banner for the chat on screen
   const [composer, setComposer] = useState("");
   const [images, setImages] = useState<SupportPickedImage[]>([]);
   const [noteMode, setNoteMode] = useState(false);

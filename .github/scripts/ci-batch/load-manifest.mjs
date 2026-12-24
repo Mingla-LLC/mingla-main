@@ -756,7 +756,9 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 bundle 5 (door sales closed when every date is cancelled): migration 20290316003281_issue_3281_door_open_dates registered after 20290315144962 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it drift-guards issue_4830_door_price, which S2c defines and both skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #3281 bundle 5 merge of origin/main 97b5fd95a (#5001, #5007, #5010: #4943 step B through 20290315194943): main's rows, suites and filtered-replay skips kept; 20290316003281_issue_3281_door_open_dates listed after 20290315194943 in the #1857, #1931 and #2117 inventories, its EXACT-filename skips kept beside main's in the #1931 baseline and #2117 phase-1 filtered replays, its pg17 suite and sidecar kept in both suite lists; re-sealed.
 // #3281 bundle 5 merge of origin/main a82bfb5dc (#5009: #4572 pending-venue rename 20290315204572 and 20290315214572): main's rows and suites kept, this branch's 20290316003281 row after them; re-sealed.
-export const BOOTSTRAP_SHA256 = "63916bd3f13b52a2612416bc2054e04aebd89db1000f1c542c900ef886342888";
+// #4931 cancelled-event guest notices: migration 20290317004931_issue_4931_cancelled_event_guest_notices registered after 20290316003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they skip the #3281 migrations it reads and drift-guards); its pg17 suite, structural test, hunks file and sidecars registered in both suite lists; re-sealed.
+// #4931 push sender and moments: migrations 20290317104931, 124931, 134931, 144931 and 154931 registered after 20290317004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; five pg17 suites added to both suite lists.
+export const BOOTSTRAP_SHA256 = "b7e94b4a5ed95960b549f364b80e731df02db922ec71123de256b26ae71432d4";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

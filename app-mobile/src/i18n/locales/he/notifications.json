@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "בקשת החברות אושרה",
+    "friend_declined": "בקשת החברות נדחתה",
+    "pair_accepted": "בקשת הצימוד אושרה",
+    "pair_declined": "בקשת הצימוד נדחתה",
+    "plan_accepted": "הצטרפת לתוכנית",
+    "plan_declined": "ההזמנה לתוכנית נדחתה",
+    "action_failed": "זה לא עבר. הנה הבקשה כדי לנסות שוב.",
+    "chat_gone": "הצ'אט הזה כבר לא זמין",
+    "message_gone": "ההודעה הזו כבר לא כאן",
+    "card_gone": "הכרטיס הזה כבר לא כאן",
+    "plan_gone": "התוכנית הזו כבר לא ביומן שלך",
+    "visit_gone": "הביקור הזה כבר לא ביומן שלך",
+    "visit_reviewed": "כבר סיפרת לנו על הביקור הזה"
   }
 }

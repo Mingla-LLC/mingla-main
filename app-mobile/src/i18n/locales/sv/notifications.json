@@ -41,5 +41,20 @@
     "sessions": "Plans",
     "messages": "Chats",
     "all": "System"
+  },
+  "push": {
+    "friend_accepted": "Vänförfrågan accepterad",
+    "friend_declined": "Vänförfrågan avböjd",
+    "pair_accepted": "Parförfrågan accepterad",
+    "pair_declined": "Parförfrågan avböjd",
+    "plan_accepted": "Du är med på planen",
+    "plan_declined": "Inbjudan till planen avböjd",
+    "action_failed": "Det gick inte. Här är förfrågan så att du kan försöka igen.",
+    "chat_gone": "Den chatten är inte längre tillgänglig",
+    "message_gone": "Det meddelandet finns inte kvar",
+    "card_gone": "Det kortet finns inte kvar",
+    "plan_gone": "Den planen finns inte längre i din kalender",
+    "visit_gone": "Det besöket finns inte längre i din kalender",
+    "visit_reviewed": "Du har redan berättat om det besöket"
   }
 }

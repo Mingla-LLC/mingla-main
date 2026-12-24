@@ -1543,6 +1543,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(
     async (options?: { scope?: "local" | "global" }) => {
       const scope = options?.scope ?? "local";
+      // #4931 — while the session is still valid; bounded and never throws.
+      // Required here so none of it is in the web bundle.
+      if (Platform.OS !== "web") {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const push = require("../services/pushDeviceRegistration") as typeof import("../services/pushDeviceRegistration");
+        await push.unregisterPushDevice();
+      }
       const { error } = await supabase.auth.signOut({ scope });
       if (error) {
         throw error;

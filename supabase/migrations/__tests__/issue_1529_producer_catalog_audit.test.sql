@@ -268,6 +268,9 @@ DECLARE
     'issue_4271_door_pay_code_text_link',
     'team_chat_enqueue',
     'ops_due_digest',
+    -- [TEST-MOD-APPROVED #4931] staff moments (in-app/push only, explicit NULL
+    -- country_code): issue_4931_staff_moments.implementor.pg17 asserts it.
+    'staff_moment_tell_v1',
     'issue_4420_stay_group_resend_link',
     'issue_4453_website_request_ready',
     -- [TEST-MOD-APPROVED #4490] N150: the three #4490 venue-offer writers
@@ -341,7 +344,13 @@ DECLARE
     'issue_3281_enqueue_meeting_point_due',
     -- #4931 wave 3: the team's grouped Host notices (business.*, in-app and
     -- push only, no contact); issue_4931_host_notifications.implementor.pg17 proves them.
-    'issue_4931_enqueue_host_spell'
+    'issue_4931_enqueue_host_spell',
+    -- #4931: the one writer behind the guest moments (inbox row and push only, no contact);
+    -- issue_4931_guest_moments.implementor.pg17 proves it.
+    'guest_moment_enqueue_v1',
+    -- #4931: the one writer behind the host moments (business.*, in-app and push only);
+    -- issue_4931_host_moments.implementor.pg17 proves it.
+    'host_moment_tell_v1'
   ];
   drain_derived text[] := ARRAY[
     'admin_request_source_refund_attention_recovery'
@@ -465,6 +474,9 @@ DECLARE
     'issue_4271_door_pay_code_text_link',
     'team_chat_enqueue',
     'ops_due_digest',
+    -- [TEST-MOD-APPROVED #4931] staff moments (in-app/push only, explicit NULL
+    -- country_code): issue_4931_staff_moments.implementor.pg17 asserts it.
+    'staff_moment_tell_v1',
     'issue_4420_stay_group_resend_link',
     'issue_4453_website_request_ready',
     -- [TEST-MOD-APPROVED #4490] N150: the three #4490 venue-offer writers

@@ -3,8 +3,8 @@
  *
  * Reached from the Messages list, the Brand-group card, Home's To-do and a
  * push (all through /messages/enquiry/{id}, or /messages/{conversationId}
- * which resolves to the same screen). Text only: no Media, files, mentions or
- * mute in this mode. Every read and write is an enquiry RPC, so scanner-only
+ * which resolves to the same screen). Text only: no Media, files or mentions
+ * in this mode. Every read and write is an enquiry RPC, so scanner-only
  * members and Mingla staff (D8) get the "no access" state.
  */
 
@@ -18,7 +18,8 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useReadingChat } from "../../utils/activeChat";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -27,10 +28,12 @@ import { useAuth } from "../../context/AuthContext";
 import { brandEnquiryKeys } from "../../hooks/useBrandEnquiries";
 import {
   blockBrandEnquirySender,
+  getBrandEnquiryMuted,
   getBrandEnquiryThread,
   type BrandEnquiryThreadMessage,
   replyToBrandEnquiry,
   reportBrandEnquiry,
+  setBrandEnquiryMuted,
   setBrandEnquiryStatus,
 } from "../../services/brandEnquiriesService";
 import { supabase } from "../../services/supabase";
@@ -64,7 +67,7 @@ export const BRAND_ENQUIRY_REPORT_REASONS: ReadonlyArray<{ key: string; label: s
   { key: "Something else", label: "Something else" },
 ];
 
-type Busy = "reply" | "status" | "block" | "report" | null;
+type Busy = "reply" | "status" | "mute" | "block" | "report" | null;
 
 /**
  * #4734 — what the chat kit needs to group an enquiry message. The brand
@@ -112,7 +115,17 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
     staleTime: 5_000,
   });
   const enquiry = thread.data?.enquiry ?? null;
+  // #4931 — this person's own alerts for this enquiry; null shows no button.
+  const muted = useQuery({
+    queryKey: userId ? brandEnquiryKeys.muted(userId, enquiryId) : (["brandEnquiries", "muted-disabled", enquiryId] as const),
+    enabled: isAuthReady === true && userId !== null,
+    queryFn: () => getBrandEnquiryMuted(enquiryId),
+    staleTime: 60_000,
+  }).data ?? null;
   const conversationId = enquiry?.conversation_id ?? null;
+  // #4931 — no banner for the chat on screen; a push may name a message.
+  useReadingChat(enquiryId, conversationId);
+  const focusParam = useLocalSearchParams<{ focusMessageId?: string }>().focusMessageId;
 
   const refetchThread = thread.refetch;
   const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
@@ -176,6 +189,24 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
       await settle();
     } catch (cause) {
       fail(cause, "Couldn't update this enquiry. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function toggleMuted(): Promise<void> {
+    if (muted === null || busy !== null) return;
+    setBusy("mute");
+    try {
+      await setBrandEnquiryMuted(enquiryId, !muted);
+      setToast({
+        visible: true,
+        kind: "success",
+        message: muted ? "You'll get alerts for this enquiry again." : "Muted. You won't get alerts for this enquiry.",
+      });
+      await settle();
+    } catch (cause) {
+      fail(cause, "Couldn't change alerts for this enquiry. Try again.");
     } finally {
       setBusy(null);
     }
@@ -310,6 +341,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
               newestMessageId={newest?.id ?? null}
               newestIsMine={newest?.mine ?? false}
               testID="brand-enquiry-message-list"
+              focusMessageId={typeof focusParam === "string" ? focusParam : null}
               empty={collapsed ? (
                 <View style={styles.spamCard} testID="brand-enquiry-spam-collapsed">
                   <View style={styles.contextCopy}>
@@ -363,6 +395,18 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
                     onPress={() => void toggleResolved()}
                     testID="brand-enquiry-toggle-resolved"
                   />
+                  {muted === null ? null : (
+                    <Button
+                      label={muted ? "Unmute" : "Mute"}
+                      variant="secondary"
+                      size="sm"
+                      loading={busy === "mute"}
+                      disabled={busy !== null}
+                      onPress={() => void toggleMuted()}
+                      accessibilityLabel={muted ? "Get alerts for this enquiry" : "Mute alerts for this enquiry"}
+                      testID="brand-enquiry-mute"
+                    />
+                  )}
                   <Button label="Block sender" variant="secondary" size="sm" disabled={busy !== null} onPress={() => setBlockOpen(true)} testID="brand-enquiry-block" />
                   <Button
                     label={enquiry.reported ? "Reported" : "Report"}
