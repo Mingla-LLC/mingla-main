@@ -79,19 +79,20 @@ SET session_replication_role = replica;
 DO $clean$
 DECLARE
   v_brands uuid[] := ARRAY(SELECT v FROM public.t50_race_ids WHERE k IN ('brand', 'brand2'));
-  v_users uuid[] := ARRAY(SELECT v FROM public.t50_race_ids WHERE k IN ('owner', 'owner2', 'stranger', 'seller', 'buyer'));
+  v_all uuid[] := ARRAY(SELECT v FROM public.t50_race_ids);
   t record;
 BEGIN
   DELETE FROM public.venue_till_lines WHERE sale_id IN (SELECT id FROM public.venue_till_sales WHERE brand_id = ANY (v_brands));
   DELETE FROM public.venue_order_items WHERE venue_order_id IN (SELECT id FROM public.venue_orders WHERE brand_id = ANY (v_brands));
-  DELETE FROM public.brand_team_member_venue_grants WHERE venue_id IN (SELECT id FROM public.venue_listings WHERE brand_id = ANY (v_brands));
-  FOR t IN SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name)
-           WHERE c.table_schema = 'public' AND c.column_name = 'brand_id' AND c.udt_name = 'uuid' AND x.table_type = 'BASE TABLE' LOOP
-    EXECUTE format('DELETE FROM public.%I WHERE brand_id = ANY ($1)', t.table_name) USING v_brands;
+  -- Any row that names one of this suite's own ids (brands, venues, people,
+  -- items, discounts, orders).
+  FOR t IN SELECT c.table_name, string_agg(format('%I::text = ANY ($1::text[])', c.column_name), ' OR ') AS hit
+           FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name)
+           WHERE c.table_schema = 'public' AND c.udt_name IN ('uuid', 'text') AND x.table_type = 'BASE TABLE'
+             AND c.table_name <> 't50_race_ids' GROUP BY c.table_name LOOP
+    EXECUTE format('DELETE FROM public.%I WHERE %s', t.table_name, t.hit) USING v_all;
   END LOOP;
-  DELETE FROM public.brands WHERE id = ANY (v_brands);
-  DELETE FROM public.creator_accounts WHERE id = ANY (v_users);
-  DELETE FROM auth.users WHERE id = ANY (v_users);
+  DELETE FROM auth.users WHERE id = ANY (v_all);
   DELETE FROM public.feature_flags f WHERE NOT EXISTS (SELECT 1 FROM t50_flags s WHERE s.flag_key = f.flag_key);
   UPDATE public.feature_flags f SET is_enabled = s.is_enabled FROM t50_flags s WHERE s.flag_key = f.flag_key AND f.is_enabled <> s.is_enabled;
 END $clean$;

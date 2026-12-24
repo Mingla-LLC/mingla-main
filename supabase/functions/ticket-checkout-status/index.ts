@@ -20,6 +20,7 @@ import {
 // confirm your payment yet." On bank transfer the webhook took 4m 06s, so the
 // native buyer was guaranteed that message on a fully paid charge. Verify here
 // too; the resolver is a no-op on every non-Paystack session.
+import { orderMoneyLinesByToken } from "../_shared/orderMoneyLines.ts";
 import { paystackVerifyTransaction } from "../_shared/paystack.ts";
 import { resolvePaystackTicketReturn } from "../_shared/paystackTicketReturnVerify.ts";
 
@@ -265,6 +266,13 @@ serve(wrapEdgeHandler("ticket-checkout-status", async (req) => {
       // #3281 — keep the provider-return reload field explicit and auditable.
       bookedStartAt: confirmation.bookedStartAt,
       notificationStatus: "queued",
+      // Issue #5022 — list price, named reductions, fees, paid, still due.
+      ...await orderMoneyLinesByToken(
+        supabase,
+        "ticket",
+        orderId,
+        String(session.buyer_status_token_hash),
+      ),
     },
   });
 }, {

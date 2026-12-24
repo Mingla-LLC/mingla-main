@@ -13,6 +13,7 @@
 // this endpoint an order-id oracle.
 // ===========================================================================
 
+import { orderMoneyLinesByToken } from "../_shared/orderMoneyLines.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { wrapEdgeHandler } from "../_shared/structuredLog.ts";
 import {
@@ -270,6 +271,8 @@ serve(wrapEdgeHandler("venue-order-status", async (req) => {
     canRequestRefund,
     soldOut,
     ...(includePaymentContinuation ? { paymentContinuation } : {}),
+    // Issue #5022 — list price, named reductions, service, tip, paid, refunded.
+    ...await orderMoneyLinesByToken(supabase, "venue_order", String(order.id), stored),
     // Every charge the guest paid, itemised — the venue's service charge stays
     // its own line and the tip stays outside every fee
     // (I-PROPOSED-1767-EVERY-CHARGE-IS-VISIBLE).
