@@ -3,7 +3,7 @@
 --
 -- MINGLA-INVARIANT: I-4943-ROOM-MEMBERS-ONLY | issue #4943 | chat:<id> admits only that chat's participants, brand-group-live:<id> only those who can open the group, support-room:<id> only support staff; anon joins nothing, and nobody can send on feed:.
 --
--- FAILS-ON-REVERT: without 20290318104943 the \ir fails; drop any one policy and its ROOM, FEED or
+-- FAILS-ON-REVERT: without 20290319114943 the \ir fails; drop any one policy and its ROOM, FEED or
 -- TYPING rows fail.
 \set ON_ERROR_STOP on
 
@@ -26,7 +26,7 @@ end
 $s$;
 
 \ir ../20290315154943_issue_4943_b13_chat_broadcast.sql
-\ir ../20290318104943_issue_4943_b14_private_topics.sql
+\ir ../20290319114943_issue_4943_b14_private_topics.sql
 
 begin;
 select set_config('mingla.chat_broadcast', 'off', true);

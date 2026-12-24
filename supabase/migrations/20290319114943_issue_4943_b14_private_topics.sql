@@ -1,9 +1,7 @@
 -- Issue #4943 step B, slice B14: every channel the apps open can be private, so the project can
 -- stop accepting public Realtime channels.
 --
--- Before: most channels in Explorer, Host and Admin were public. Anyone holding the public app key
--- could join chat:<id>, presence:<id>, brand-group-live:<id> or admin-support-thread-<id> and
--- listen or send.
+-- Before: most channels in Explorer, Host and Admin were public.
 -- Now each channel is one of:
 --   feed:<name>                    carries postgres_changes only. Any signed-in person may join; the
 --                                  tables' own RLS decides which rows arrive. There is no INSERT

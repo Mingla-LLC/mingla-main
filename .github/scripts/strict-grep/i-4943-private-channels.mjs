@@ -3,7 +3,7 @@
 //
 // A public channel lets anyone with the public app key listen or send, and stops working when the
 // project turns public channels off. Database updates go on `feed:<name>`; anything a client sends
-// goes on a room with a membership policy (supabase/migrations/20290318104943_*).
+// goes on a room with a membership policy (supabase/migrations/20290319114943_*).
 //
 // Checked for each `.channel(<topic>, <options>)` call: `private: true` is in its options, and a
 // topic written in place starts with a known family.
