@@ -1,3 +1,4 @@
+import { REFERRAL_OFFER_REFUSALS } from "@mingla/offering-rendering/referralOfferRefusalCopy";
 import { supabase } from "./supabase";
 
 export type ReferralAudience = "buyers" | "invited" | "both";
@@ -153,6 +154,14 @@ const camel = (value: unknown): ReferralOffer => {
   };
 };
 
+/** #5022 — a refusal the server put in words for the host. */
+export class ReferralOfferRefusal extends Error {
+  constructor(code: string, readonly words: string) {
+    super(code);
+    this.name = "ReferralOfferRefusal";
+  }
+}
+
 async function invoke<T>(name: string, body: unknown): Promise<T> {
   const { data, error } = await supabase.functions.invoke(name, {
     body: body as Record<string, unknown>,
@@ -160,17 +169,23 @@ async function invoke<T>(name: string, body: unknown): Promise<T> {
   if (error) {
     const context = (error as { context?: Response }).context;
     let detail = error.message;
+    let words: string | undefined;
     try {
       const parsed = context
         ? ((await context.clone().json()) as {
             detail?: string;
             error?: string;
+            message?: string;
           })
         : null;
       detail = parsed?.detail ?? parsed?.error ?? detail;
+      if (Object.prototype.hasOwnProperty.call(REFERRAL_OFFER_REFUSALS, detail)) {
+        words = parsed?.message ?? REFERRAL_OFFER_REFUSALS[detail].host;
+      }
     } catch {
       /* keep provider message */
     }
+    if (words !== undefined) throw new ReferralOfferRefusal(detail, words);
     throw new Error(detail);
   }
   return data as T;

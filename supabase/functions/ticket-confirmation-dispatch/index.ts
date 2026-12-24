@@ -1662,6 +1662,10 @@ export const handler = async (req: Request): Promise<Response> => {
           feesAndTaxCents: confirmation.receipt.feesAndTaxCents,
           paidCents: confirmation.receipt.paidCents,
           orderId: order.id,
+          // #5022 — the same lines the buyer's page shows.
+          ...(confirmation.receipt.moneyLines === undefined
+            ? {}
+            : { moneyLines: confirmation.receipt.moneyLines }),
         },
       });
     const initialMessage = buildMessage(defaultButtonUrl);

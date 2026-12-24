@@ -50,6 +50,7 @@ import { formatCurrency } from "../../utils/currency";
 import { useDoorRefundQuote, useRefundDoorSale } from "../../hooks/useEventDoorSales";
 import { refundReasonHelper, refundReasonSendGate } from "../../utils/refundReason";
 
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Button } from "../ui/Button";
 import { IconChrome } from "../ui/IconChrome";
 import { Sheet } from "../ui/Sheet";
@@ -279,6 +280,12 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
+          {/* #5022 — what this guest paid and why, before choosing a refund. */}
+          <LazyHostOrderMoney
+            kind="ticket"
+            id={sale.id}
+            version={`${sale.status}:${sale.refundedAmountGbp}`}
+          />
           {/* Refund line picker */}
           {fullyRefunded ? (
             <View style={styles.lineRow}>

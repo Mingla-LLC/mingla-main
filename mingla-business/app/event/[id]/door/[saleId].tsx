@@ -29,6 +29,7 @@ import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute
 import { useEventDoorSales } from "../../../../src/hooks/useEventDoorSales";
 import { formatCurrency } from "../../../../src/utils/currency";
 import { deferAfterDismiss } from "../../../../src/utils/deferAfterDismiss";
+import { LazyHostOrderMoney } from "../../../../src/components/money/LazyOrderMoney";
 import { PAYMENT_METHOD_LABELS } from "../../../../src/utils/paymentMethodLabels";
 import { isCardDoorPaymentMethod } from "../../../../src/types/doorSales";
 import { expandDoorTickets } from "../../../../src/utils/expandDoorTickets";
@@ -352,6 +353,14 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
               <Text style={styles.summaryValue}>{cardLine}</Text>
             </View>
           ) : null}
+          {/* Issue #5022 — items, discounts, what the buyer paid and what went
+              back, as the server has them. The two rows inside show only when
+              those lines can't be read. */}
+          <LazyHostOrderMoney
+            kind="ticket"
+            id={sale.id}
+            version={`${sale.status}:${sale.refundedAmountGbp}`}
+          >
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Total</Text>
             <Text style={styles.summaryValue}>
@@ -366,6 +375,7 @@ export default function DoorSaleDetailRoute(): React.ReactElement {
               </Text>
             </View>
           ) : null}
+          </LazyHostOrderMoney>
           {money.minglaFee > 0 ? (
             <View style={styles.summaryRow}>
               <Text style={styles.summaryLabel}>Mingla fee</Text>

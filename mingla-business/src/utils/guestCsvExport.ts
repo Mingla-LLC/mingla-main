@@ -18,7 +18,7 @@
 
 import { Platform, Share } from "react-native";
 
-import { currencyCodeOrNull } from "./currency";
+import { currencyCodeOrNull, majorFromMinor } from "./currency";
 import { csvCell, csvTextCell } from "./csvCell";
 import type { LiveEvent } from "../store/liveEventStore";
 import type { OrderRecord } from "../store/orderStore";
@@ -29,6 +29,8 @@ import {
 } from "./paymentMethodLabels";
 import { doorSaleMoney } from "./moneySummary";
 import { isDoorOrder } from "./isDoorOrder";
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { fullPriceRows, type FullPriceMoney } from "./fullPriceMoney";
 import type { ReconciliationSummary } from "./reconciliation";
 import type {
   DoorPaymentMethod,
@@ -52,8 +54,9 @@ export type ExportGuestRow =
 // typed name, a note or a link label that starts with = + - @ is written as
 // text, never run as a spreadsheet formula. The four number columns (Quantity,
 // Gross, Refunded, Net) stay csvCell, so a negative amount stays a number.
+// #5022 — Full price (19), Discounts (20) and Buyers paid (21) are numbers.
 // #4830 — Free (17) and Outside capacity (18) are counts, so numbers too.
-const NUMBER_COLUMNS: ReadonlySet<number> = new Set([5, 11, 13, 15, 17, 18]);
+const NUMBER_COLUMNS: ReadonlySet<number> = new Set([5, 11, 13, 15, 17, 18, 19, 20, 21]);
 
 /** #4830 — the server's free tickets per order (issue_4830_event_free_tickets). */
 export type CsvFreeTicketsByOrder = ReadonlyMap<
@@ -141,9 +144,15 @@ export interface ReconciliationCsvSummary {
   currency: string | null;
   currenciesPresent?: string[];
   currencyMismatchCount?: number;
+  /** issue #5022 — from full price to what the host gets, per currency. */
+  fullPriceMoney?: readonly FullPriceMoney[] | null;
 }
 
 const formatMoneyForCsv = (n: number): string => n.toFixed(2);
+
+/** A server amount in the currency's smallest unit, as the other cells read. */
+const minorForCsv = (minor: number, currency: string): string =>
+  formatMoneyForCsv(majorFromMinor(minor, currency));
 
 /**
  * issue #2160 — the "Day" cell for one ONLINE order.
@@ -196,7 +205,22 @@ export const serializeGuestsToCsv = (
    * => blank cells, never a guessed 0.
    */
   freeByOrderId?: CsvFreeTicketsByOrder,
+  /**
+   * issue #5022 — the server's money per order id. Absent, or an order it did
+   * not answer for => blank cells, never a guess.
+   */
+  moneyLines?: ReadonlyMap<string, OrderMoneyLines> | null,
 ): string => {
+  const moneyCells = (orderId: string): [string, string, string] => {
+    const money = moneyLines?.get(orderId);
+    return money === undefined
+      ? ["", "", ""]
+      : [
+          minorForCsv(money.listMinor, money.currency),
+          minorForCsv(money.reductionMinor, money.currency),
+          minorForCsv(money.paidMinor, money.currency),
+        ];
+  };
   const freeCells = (orderId: string): [string, string] => {
     if (freeByOrderId === undefined) return ["", ""];
     const entry = freeByOrderId.get(orderId);
@@ -231,6 +255,11 @@ export const serializeGuestsToCsv = (
     // Day) keep their place from the end.
     "Free",
     "Outside capacity",
+    // issue #5022 — the server's own figures, in "Currency". Inserted here for
+    // the same reason: earlier and last columns keep their place.
+    "Full price",
+    "Discounts",
+    "Buyers paid",
     // issue #3827 — the guest a named plus-one came with. Inserted BEFORE
     // "Day" so the first 17 columns keep their index and "Day" stays last.
     "Via link",
@@ -258,6 +287,17 @@ export const serializeGuestsToCsv = (
     stanzaLines.push(`# Revenue: gross ${formatMoneyForCsv(summary.grossRevenue)}${cur}`);
     stanzaLines.push(`# Refunded: ${formatMoneyForCsv(summary.totalRefunded)}${cur}`);
     stanzaLines.push(`# Net: ${formatMoneyForCsv(summary.netRevenue)}${cur}`);
+    for (const money of summary.fullPriceMoney ?? []) {
+      for (const row of fullPriceRows(money)) {
+        stanzaLines.push(
+          `# ${row.label}: ${
+            row.amountMinor === null
+              ? "not available"
+              : `${row.minus && row.amountMinor > 0 ? "-" : ""}${minorForCsv(row.amountMinor, money.currency)} ${money.currency}`
+          }`,
+        );
+      }
+    }
     if (summary.currenciesPresent !== undefined && summary.currenciesPresent.length > 1) {
       stanzaLines.push(`# Currencies present: ${summary.currenciesPresent.join(", ")}`);
     }
@@ -291,6 +331,7 @@ export const serializeGuestsToCsv = (
         "0.00",
         "",
         ...freeCells(o.id),
+        "", "", "",
         o.viaLinkLabel ?? "",
         o.partyLeadOrderId !== null && o.partyLeadOrderId !== undefined ? o.partyLeadName ?? "" : "",
         bookedCell(o.bookedStartAt),
@@ -321,6 +362,7 @@ export const serializeGuestsToCsv = (
         formatMoneyForCsv(net),
         o.currency,
         ...freeCells(o.id),
+        ...moneyCells(o.id),
         o.viaLinkLabel ?? "",
         "",
         bookedCell(o.bookedStartAt),
@@ -352,6 +394,7 @@ export const serializeGuestsToCsv = (
         money.net === null ? "" : formatMoneyForCsv(money.net),
         s.currency,
         ...freeCells(s.id),
+        ...moneyCells(s.id),
         // A door sale is rung up on the night, so its day is the night it was
         // rung up on — not a chosen occurrence. Left blank rather than guessed.
         // Via link, Came with, Booked start, Day.
@@ -503,6 +546,8 @@ export interface ExportReconciliationCsvArgs {
    * importing it here would be a require cycle). Absent => blank cells.
    */
   bookedCell?: (iso: string | null | undefined) => string;
+  /** issue #5022 — the server's money per order id; blank cells without it. */
+  moneyLines?: ReadonlyMap<string, OrderMoneyLines> | null;
 }
 
 /**
@@ -564,11 +609,12 @@ export const exportReconciliationCsv = async (
     currency: currencyCodeOrNull(args.event.currency),
     currenciesPresent: args.summary.currenciesPresent,
     currencyMismatchCount: args.summary.currencyMismatches.length,
+    fullPriceMoney: args.summary.fullPriceMoney,
   };
 
   // issue #3281 — the same offering zone as the guest export, so one order's
   // booked start reads the same in both files.
-  const csv = serializeGuestsToCsv(rows, stanza, undefined, args.bookedCell);
+  const csv = serializeGuestsToCsv(rows, stanza, undefined, args.bookedCell, undefined, args.moneyLines);
   const filename = `${args.event.eventSlug}-reconciliation-${formatYmdToday()}.csv`;
   if (Platform.OS === "web") {
     downloadCsvWeb(csv, filename);

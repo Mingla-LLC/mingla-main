@@ -63,14 +63,28 @@ export type SwapChoice =
  * whether the row can be picked and what it says.
  */
 export function swapChoice(
-  line: { quantity: number; lineTotalMinor: number; station: string | null },
-  option: { priceMinor: number; station: string | null },
+  line: {
+    quantity: number;
+    lineTotalMinor: number;
+    station: string | null;
+    paidMinor?: number | null;
+    swapBackMinor?: Readonly<Record<string, number>> | null;
+  },
+  option: { menuItemId?: string; priceMinor: number; station: string | null },
 ): SwapChoice {
   if (line.station !== option.station) return { kind: "other_station" };
   const swapTotal = option.priceMinor * line.quantity;
   if (swapTotal > line.lineTotalMinor) return { kind: "dearer" };
-  if (swapTotal === line.lineTotalMinor) return { kind: "same" };
-  return { kind: "cheaper", backMinor: line.lineTotalMinor - swapTotal };
+  // #5022: the server's own figure for this swap, so staff see what goes back.
+  const serverBack = option.menuItemId === undefined
+    ? undefined
+    : line.swapBackMinor?.[option.menuItemId];
+  if (serverBack !== undefined) {
+    return serverBack > 0 ? { kind: "cheaper", backMinor: serverBack } : { kind: "same" };
+  }
+  const paid = line.paidMinor ?? line.lineTotalMinor;
+  if (swapTotal >= paid) return { kind: "same" };
+  return { kind: "cheaper", backMinor: paid - swapTotal };
 }
 
 /**

@@ -32,6 +32,7 @@ import type {
   ThemePalette,
 } from "@mingla/offering-rendering";
 
+import { OrderMoneyReceipt } from "../OrderMoneyReceipt";
 import { formatMenuPrice } from "../PublicMenuSections";
 import type { VenueOrderLiveStatus } from "./venueOrderingTypes";
 import {
@@ -118,44 +119,59 @@ export const VenueOrderStatusPane: React.FC<VenueOrderStatusPaneProps> = ({
       </View>
 
       <View style={[styles.card, surface.card, styles.block]}>
-        <MoneyLine
-          label="Items"
-          value={money(live.totals.subtotalCents)}
-          palette={palette}
-        />
-        {live.totals.serviceChargeCents > 0 ? (
-          <MoneyLine
-            label="Service charge"
-            value={money(live.totals.serviceChargeCents)}
-            palette={palette}
+        {live.moneyLines ? (
+          <OrderMoneyReceipt
+            money={live.moneyLines}
+            formatAmount={(minor, currency) =>
+              formatMenuPrice(minor, currency) ?? "—"}
+            colors={{
+              text: palette.primaryText,
+              muted: palette.secondaryText,
+              line: palette.panelBorder,
+            }}
           />
-        ) : null}
-        <MoneyLine
-          label="Fees & tax"
-          value={money(live.totals.feesAndTaxCents)}
-          palette={palette}
-        />
-        {live.totals.tipCents > 0 ? (
-          <MoneyLine
-            label="Tip"
-            value={money(live.totals.tipCents)}
-            palette={palette}
-          />
-        ) : null}
-        <View style={[styles.rule, { backgroundColor: palette.panelBorder }]} />
-        <MoneyLine
-          label={awaitingPayment ? "Total" : "Paid"}
-          value={money(live.totals.totalCents)}
-          palette={palette}
-          strong
-        />
-        {live.totals.refundedAmountCents > 0 ? (
-          <MoneyLine
-            label="Refunded"
-            value={money(live.totals.refundedAmountCents)}
-            palette={palette}
-          />
-        ) : null}
+        ) : (
+          <>
+            <MoneyLine
+              label="Items"
+              value={money(live.totals.subtotalCents)}
+              palette={palette}
+            />
+            {live.totals.serviceChargeCents > 0 ? (
+              <MoneyLine
+                label="Service charge"
+                value={money(live.totals.serviceChargeCents)}
+                palette={palette}
+              />
+            ) : null}
+            <MoneyLine
+              label="Fees & tax"
+              value={money(live.totals.feesAndTaxCents)}
+              palette={palette}
+            />
+            {live.totals.tipCents > 0 ? (
+              <MoneyLine
+                label="Tip"
+                value={money(live.totals.tipCents)}
+                palette={palette}
+              />
+            ) : null}
+            <View style={[styles.rule, { backgroundColor: palette.panelBorder }]} />
+            <MoneyLine
+              label={awaitingPayment ? "Total" : "Paid"}
+              value={money(live.totals.totalCents)}
+              palette={palette}
+              strong
+            />
+            {live.totals.refundedAmountCents > 0 ? (
+              <MoneyLine
+                label="Refunded"
+                value={money(live.totals.refundedAmountCents)}
+                palette={palette}
+              />
+            ) : null}
+          </>
+        )}
       </View>
 
       {live.refundRequestedAt !== null && live.refundDecision === null ? (

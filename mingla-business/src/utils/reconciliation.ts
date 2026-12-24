@@ -31,6 +31,7 @@
  * Per Cycle 13 SPEC §4.2.1.
  */
 
+import type { OrderDisputes, OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { guestListTicketCount, isCompOrder } from "./compOrders";
 import type { DoorSaleRecord } from "../types/doorSales";
 import { isDoorOrder } from "./isDoorOrder";
@@ -38,6 +39,7 @@ import type { OrderRecord } from "../store/orderStore";
 import type { ScanRecord } from "../store/scanStore";
 import { expandDoorTickets } from "./expandDoorTickets";
 import { formatCurrency } from "./currency";
+import { summarizeFullPrice, type FullPriceMoney } from "./fullPriceMoney";
 import {
   summarizeEventMoney,
   type CurrencyBreakdown,
@@ -106,6 +108,12 @@ export interface ReconciliationSummary {
   onlineRefunded: number;
   /** Door refund subtotal; for break-down rendering. */
   doorRefunded: number;
+  /**
+   * Issue #5022 — from full price down to what the host gets, one entry per
+   * currency. Null when the server's money lines are not available: the
+   * screen and CSV then show the figures above, as before.
+   */
+  fullPriceMoney: FullPriceMoney[] | null;
   currenciesPresent: string[];
   currencyBreakdown: CurrencyBreakdown[];
   currencyMismatches: CurrencyMismatch[];
@@ -135,6 +143,9 @@ export interface ReconciliationInputs {
   orderEntries: OrderRecord[];
   doorEntries: DoorSaleRecord[];
   scanEntries: ScanRecord[];
+  /** Issue #5022 — the server's money lines and disputes, keyed by order id. */
+  moneyLines?: ReadonlyMap<string, OrderMoneyLines> | null;
+  disputes?: ReadonlyMap<string, OrderDisputes> | null;
 }
 
 // ---- Constants -------------------------------------------------------
@@ -174,6 +185,7 @@ export const EMPTY_SUMMARY: ReconciliationSummary = {
   doorCardMinglaFee: 0,
   onlineRefunded: 0,
   doorRefunded: 0,
+  fullPriceMoney: null,
   currenciesPresent: [],
   currencyBreakdown: [],
   currencyMismatches: [],
@@ -411,6 +423,12 @@ export const computeReconciliation = (
     doorCardMinglaFee,
     onlineRefunded: round2(onlineRefunded),
     doorRefunded: round2(doorRefunded),
+    fullPriceMoney: summarizeFullPrice({
+      orders: eventSales,
+      doorSales: eventDoorSales,
+      moneyLines: inputs.moneyLines,
+      disputes: inputs.disputes,
+    }),
     currenciesPresent: moneySummary.currenciesPresent,
     currencyBreakdown: moneySummary.byCurrency,
     currencyMismatches: moneySummary.mismatches,

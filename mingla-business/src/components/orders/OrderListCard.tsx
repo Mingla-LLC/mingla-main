@@ -10,12 +10,13 @@
  */
 
 import React, { useMemo } from "react";
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { radius as radiusTokens, color, space } from "../../constants/designSystem";
 import type { OrderRecord } from "../../store/orderStore";
 import { buyerOrderReference } from "../../constants/buyerClaimCopy";
-import { formatPrice } from "../../utils/currency";
+import { formatCurrency, formatPrice } from "../../utils/currency";
 
 import { Pill } from "../ui/Pill";
 
@@ -28,6 +29,8 @@ export interface OrderListCardProps {
    * "Meeting point sent" one. Absent → nothing (every other order).
    */
   meetingPoint?: "needs" | "sent" | null;
+  /** Issue #5022 — the server's money for this order; absent keeps the older amount. */
+  money?: OrderMoneyLines | null;
 }
 
 const RELATIVE_TIME_MS = {
@@ -124,13 +127,21 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
   order,
   onPress,
   meetingPoint = null,
+  money = null,
 }) => {
-  const { spec, hue, initials, amountLabel, subline } = useMemo(() => {
+  const { spec, hue, initials, amountLabel, subline, offLabel } = useMemo(() => {
+    const offMinor = money?.reductionMinor ?? order.discountCents ?? 0;
+    const offCurrency = money?.currency ?? order.currency;
     return {
       spec: statusPillSpec(order.status),
       hue: hashStringToHue(order.id),
       initials: getInitials(order.buyer.name),
-      amountLabel: order.totalGbpAtPurchase === 0
+      offLabel: offMinor > 0 && offCurrency !== null
+        ? `−${formatCurrency(offMinor, offCurrency, true)} off`
+        : null,
+      amountLabel: money !== null
+        ? money.totalMinor === 0 ? "Free" : formatPrice(money.paidMinor / 100, money.currency)
+        : order.totalGbpAtPurchase === 0
         ? "Free"
         : order.currency === null
           ? "—"
@@ -139,13 +150,13 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
       // 531147C7"), so host and guest read the same thing; never the raw id.
       subline: `${buyerOrderReference(order.id) ?? order.id} · ${summarizeLines(order.lines)} · ${formatRelativeTime(order.paidAt)}`,
     };
-  }, [order]);
+  }, [order, money]);
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}, ${spec.label}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
+      accessibilityLabel={`Order from ${order.buyer.name}, ${summarizeLines(order.lines)}, ${amountLabel}, ${spec.label}${offLabel === null ? "" : `, discount ${offLabel}`}${meetingPoint === "needs" ? ", needs meeting point" : ""}`}
       style={({ pressed }) => [styles.host, pressed && styles.hostPressed]}
     >
       <View
@@ -163,6 +174,11 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
         <Text style={styles.subline} numberOfLines={1}>
           {subline}
         </Text>
+        {offLabel !== null ? (
+          <Text style={styles.off} testID={`order-${order.id}-discount`}>
+            {offLabel}
+          </Text>
+        ) : null}
         {meetingPoint !== null ? (
           <View style={styles.chips}>
             <Pill
@@ -232,6 +248,12 @@ const styles = StyleSheet.create({
   subline: {
     fontSize: 12,
     color: color.text3,
+    marginTop: 2,
+  },
+  off: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: color.success,
     marginTop: 2,
   },
   right: {

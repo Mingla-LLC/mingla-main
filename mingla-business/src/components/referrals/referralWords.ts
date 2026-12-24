@@ -132,3 +132,7 @@ export function rankLeaderboard(
 export function slugIsValid(slug: string): boolean {
   return /^[a-z0-9][a-z0-9_-]{5,47}$/.test(slug);
 }
+
+/** #5022 — a voucher offer from before: it can be paused, ended or switched. */
+export const VOUCHER_OFFER_NOTE =
+  "This offer gives a voucher, and voucher rewards aren't available yet. Pause or end it, or edit it to give cash or a perk.";

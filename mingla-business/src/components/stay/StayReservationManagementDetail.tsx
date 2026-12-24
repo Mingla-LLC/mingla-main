@@ -29,6 +29,7 @@ import type {
 import { stayReservationService } from "../../services/stayReservationService";
 import { copyAddressText } from "../../utils/copyAddressText";
 import { ScrollView } from "../../wrappers/SmartScrollView";
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Button } from "../ui/Button";
 import { GlassCard } from "../ui/GlassCard";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -723,6 +724,11 @@ export function StayReservationManagementDetail({
 
             <GlassCard variant="elevated" contentStyle={styles.card}>
               <Text style={styles.sectionTitle}>Money</Text>
+              <LazyHostOrderMoney
+                kind="stay"
+                id={group.groupId}
+                version={`${group.state}:${group.payment?.state ?? ""}:${group.refunds.map((refund) => refund.state).join(",")}`}
+              >
               <View style={styles.rowBetween}>
                 <Text style={styles.meta}>Room & Place subtotal</Text>
                 <Text style={styles.value}>
@@ -751,6 +757,7 @@ export function StayReservationManagementDetail({
                   {formatStayMoney(group.totalMinor, group.currencyCode)}
                 </Text>
               </View>
+              </LazyHostOrderMoney>
               <Text style={styles.helper}>
                 {group.paymentCollection === "property"
                   ? "Payment handled by property · no Mingla charge"

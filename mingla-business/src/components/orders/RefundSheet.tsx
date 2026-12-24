@@ -69,6 +69,7 @@ import {
   refundReasonSendGate,
 } from "../../utils/refundReason";
 
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Sheet } from "../ui/Sheet";
@@ -489,6 +490,12 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
+          {/* #5022 — what this buyer paid and why, before choosing a refund. */}
+          <LazyHostOrderMoney
+            kind="ticket"
+            id={order.id}
+            version={`${order.status}:${order.refundedAmountGbp}`}
+          />
           {mode === "full" ? (
             <View style={styles.summaryCard}>
               <View style={styles.summaryRow}>
@@ -526,10 +533,11 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
                               moneyCurrency,
                             )}{" "}
                         each
-                        {line.listUnitPriceGbpAtPurchase !== undefined &&
+                        {moneyCurrency !== null &&
+                        line.listUnitPriceGbpAtPurchase !== undefined &&
                         line.listUnitPriceGbpAtPurchase >
                           line.unitPriceGbpAtPurchase
-                          ? ` (was ${formatCurrency(line.listUnitPriceGbpAtPurchase, moneyCurrency ?? "GBP")})`
+                          ? ` (was ${formatCurrency(line.listUnitPriceGbpAtPurchase, moneyCurrency)})`
                           : ""}
                       </Text>
                     </View>

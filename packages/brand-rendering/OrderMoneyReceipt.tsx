@@ -1,0 +1,148 @@
+/**
+ * Issue #5022: one order's money for a guest, on the themed surfaces and in
+ * the guest app. Every amount is the server's; this formats, never adds up.
+ * Words come from the caller when it translates them. Nothing is shortened:
+ * long names wrap, and the list price sits under what was paid.
+ */
+import { StyleSheet, Text, View } from "react-native";
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import {
+  type OrderMoneyRow,
+  orderMoneyRowLabel,
+  orderMoneyRows,
+} from "@mingla/offering-rendering/orderMoneyRows";
+
+import {
+  type BrandRenderingReactElement,
+} from "./PublicVenueTabs";
+
+export interface OrderMoneyWords {
+  label: (row: OrderMoneyRow, settled: boolean) => string;
+  free: string;
+  fullPrice: (amount: string) => string;
+  nextPayment: (iso: string) => string;
+}
+
+const ENGLISH: OrderMoneyWords = {
+  label: (row, settled) => orderMoneyRowLabel(row, { buyer: true, settled }),
+  free: "Free",
+  fullPrice: (amount) => `Full price ${amount}`,
+  nextPayment: (iso) => {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime())
+      ? ""
+      : `Next payment ${
+        date.toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        })
+      }`;
+  },
+};
+
+export function OrderMoneyReceipt({
+  money,
+  formatAmount,
+  colors,
+  words = ENGLISH,
+  testID = "order-money-receipt",
+}: {
+  money: OrderMoneyLines;
+  formatAmount: (minor: number, currency: string) => string;
+  colors: { text: string; muted: string; line: string };
+  words?: OrderMoneyWords;
+  testID?: string;
+}): BrandRenderingReactElement {
+  const rows = orderMoneyRows(money);
+  const line = (row: OrderMoneyRow) => {
+    const strong = row.kind === "total";
+    const label = words.label(row, rows.settled);
+    const amount = formatAmount(row.amountMinor, money.currency);
+    // #4830: a Buy X, get Y line reads zero in the order's currency, never "Free".
+    const value = row.amountMinor === 0 && row.item?.free !== true ? words.free : row.minus ? `−${amount}` : amount;
+    const was = row.wasMinor === null
+      ? null
+      : formatAmount(row.wasMinor, money.currency);
+    const next = row.dueAt === null ? "" : words.nextPayment(row.dueAt);
+    return (
+      <View
+        key={row.key}
+        accessible
+        accessibilityLabel={[
+          `${label}: ${value}`,
+          was === null ? "" : words.fullPrice(was),
+          next,
+        ].filter(Boolean).join(", ")}
+        style={styles.row}
+        testID={`${testID}-${row.kind}`}
+      >
+        <View style={styles.label}>
+          <Text
+            style={[
+              strong ? styles.strong : styles.text,
+              { color: strong ? colors.text : colors.muted },
+            ]}
+          >
+            {label}
+          </Text>
+          {next !== ""
+            ? <Text style={[styles.small, { color: colors.muted }]}>{next}</Text>
+            : null}
+        </View>
+        <View style={styles.value}>
+          <Text
+            style={[
+              strong ? styles.strong : styles.amount,
+              styles.end,
+              { color: colors.text },
+            ]}
+          >
+            {value}
+          </Text>
+          {was !== null
+            ? (
+              <Text
+                style={[styles.small, styles.end, styles.was, {
+                  color: colors.muted,
+                }]}
+              >
+                {was}
+              </Text>
+            )
+            : null}
+        </View>
+      </View>
+    );
+  };
+  const rule = <View style={[styles.rule, { backgroundColor: colors.line }]} />;
+  return (
+    <View testID={testID}>
+      {rows.items.map(line)}
+      {rows.items.length > 0 && rows.sums.length > 0 ? rule : null}
+      {rows.sums.map(line)}
+      {rows.items.length > 0 || rows.sums.length > 0 ? rule : null}
+      {line(rows.total)}
+      {rows.after.map(line)}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 16,
+    paddingVertical: 4,
+  },
+  label: { flex: 1, minWidth: 0 },
+  value: { flexShrink: 0, maxWidth: "60%", alignItems: "flex-end" },
+  text: { fontSize: 14, lineHeight: 20 },
+  amount: { fontSize: 14, lineHeight: 20, fontWeight: "700" },
+  strong: { fontSize: 17, lineHeight: 23, fontWeight: "800" },
+  small: { fontSize: 12, lineHeight: 17 },
+  end: { textAlign: "right" },
+  was: { textDecorationLine: "line-through" },
+  rule: { height: StyleSheet.hairlineWidth, marginVertical: 8 },
+});

@@ -5,6 +5,8 @@ import { space } from "../../constants/designSystem";
 import { checkoutStyles, color } from "./checkoutTheme";
 import { BUYER_CLAIM_COPY } from "../../constants/buyerClaimCopy";
 import { formatCurrency } from "../../utils/currency";
+import { readOrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
+import { LazyBuyerOrderMoney } from "../money/LazyOrderMoney";
 import type { BuyerConfirmationReceipt } from "./CartContext";
 import { GlassCard } from "../ui/GlassCard";
 
@@ -33,30 +35,10 @@ export function BuyerCheckoutReceipt({
     .filter((value): value is string => value !== null && value.length > 0)
     .join(" · ");
 
-  return (
-    <GlassCard
-      variant="base"
-      radius="lg"
-      padding={space[4]}
-      style={styles.card}
-      testID="buyer-checkout-receipt"
-    >
-      <View style={styles.header}>
-        <Text style={styles.eventName} numberOfLines={2}>
-          {eventName}
-        </Text>
-        {contextLine.length > 0 ? (
-          <Text
-            style={styles.context}
-            numberOfLines={2}
-            testID="issue-2338-summary-date-line"
-          >
-            {contextLine}
-          </Text>
-        ) : null}
-      </View>
-
-      <View style={styles.divider} />
+  const moneyLines = readOrderMoneyLines(receipt.moneyLines);
+  // What an older server answers with: shown when it sends no money lines.
+  const earlier = (
+    <>
       {receipt.lines.map((line, index) =>
         line.free === true ? (
           // #4830 — "Free × 1 · £0.00" on its own line, in the order's
@@ -112,6 +94,45 @@ export function BuyerCheckoutReceipt({
           {money(receipt.paidCents, receipt.currency)}
         </Text>
       </View>
+    </>
+  );
+
+  return (
+    <GlassCard
+      variant="base"
+      radius="lg"
+      padding={space[4]}
+      style={styles.card}
+      testID="buyer-checkout-receipt"
+    >
+      <View style={styles.header}>
+        <Text style={styles.eventName} numberOfLines={2}>
+          {eventName}
+        </Text>
+        {contextLine.length > 0 ? (
+          <Text
+            style={styles.context}
+            numberOfLines={2}
+            testID="issue-2338-summary-date-line"
+          >
+            {contextLine}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={styles.divider} />
+      {moneyLines === null ? (
+        earlier
+      ) : (
+        // Issue #5022 — the server's own lines, laid out as on every screen.
+        <LazyBuyerOrderMoney
+          money={moneyLines}
+          colors={{ text: color.text1, muted: color.text2, line: color.lineStrong }}
+          testID="buyer-receipt-money"
+        >
+          {earlier}
+        </LazyBuyerOrderMoney>
+      )}
       <Text
         style={styles.orderRef}
         accessibilityLabel={`Order ${orderId}, full reference`}

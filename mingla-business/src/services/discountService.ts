@@ -146,7 +146,7 @@ export interface BrandDiscountPreviewRow {
   allInNetCents: number;
 }
 
-export interface DiscountReport {
+export interface DiscountReportTotals {
   orders: number;
   revenueCents: number;
   amountGivenAwayCents: number;
@@ -157,6 +157,15 @@ export interface DiscountReport {
     orders: number;
     amountGivenAwayCents: number;
   }>;
+}
+
+/**
+ * Issue #5022: `byCurrency` has one set of totals per currency. An older
+ * database sends only the flat totals, with no currency.
+ */
+export interface DiscountReport extends DiscountReportTotals {
+  currency?: string | null;
+  byCurrency?: Array<DiscountReportTotals & { currency: string }>;
 }
 
 export interface OrderDiscountLine {

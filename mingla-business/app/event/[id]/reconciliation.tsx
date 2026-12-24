@@ -58,6 +58,9 @@ import {
   gateCaptionFor,
 } from "../../../src/utils/permissionGates";
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
+import { isCompOrder } from "../../../src/utils/compOrders";
+import { fullPriceRows, type FullPriceMoney } from "../../../src/utils/fullPriceMoney";
+import { useOrderDisputes, useOrderMoney } from "../../../src/hooks/useOrderMoney";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
 import {
@@ -108,6 +111,27 @@ export default function ReconciliationRoute(): React.ReactElement {
   const allDoorEntries = doorSalesRead.data ?? [];
   const allScanEntries = useScanStore((s) => s.entries);
 
+  // issue #5022 — the server's money for every sale, one call for the event.
+  const saleIds = useMemo(() => {
+    const online = (allOrderEntriesRead.data ?? []).filter((order) => !isCompOrder(order));
+    return [...online, ...(doorSalesRead.data ?? [])]
+      .filter((sale) => sale.eventId === eventId)
+      .map((sale) => sale.id);
+  }, [allOrderEntriesRead.data, doorSalesRead.data, eventId]);
+  const saleVersion = useMemo(
+    () =>
+      [...(allOrderEntriesRead.data ?? []), ...(doorSalesRead.data ?? [])]
+        .map((sale) => `${sale.status}:${sale.refundedAmountGbp}`)
+        .join(","),
+    [allOrderEntriesRead.data, doorSalesRead.data],
+  );
+  const moneyLines = useOrderMoney({ kind: "ticket", ids: saleIds, withItems: false, version: saleVersion }).data;
+  const disputes = useOrderDisputes({
+    kind: "ticket",
+    ids: saleIds,
+    enabled: canPerformAction(rank, "VIEW_RECONCILIATION"),
+  }).data;
+
   const summary = useMemo<ReconciliationSummary>(() => {
     if (event === null || typeof eventId !== "string") return EMPTY_SUMMARY;
     return computeReconciliation({
@@ -122,6 +146,8 @@ export default function ReconciliationRoute(): React.ReactElement {
       orderEntries: allOrderEntries,
       doorEntries: allDoorEntries,
       scanEntries: allScanEntries,
+      moneyLines,
+      disputes,
     });
   }, [
     event,
@@ -129,6 +155,8 @@ export default function ReconciliationRoute(): React.ReactElement {
     allOrderEntries,
     allDoorEntries,
     allScanEntries,
+    moneyLines,
+    disputes,
   ]);
 
   // Pre-filtered arrays for CSV export (avoids re-filtering inside exportReconciliationCsv)
@@ -225,6 +253,7 @@ export default function ReconciliationRoute(): React.ReactElement {
         orders: eventOrders,
         doorSales: eventDoorSales,
         summary,
+        moneyLines,
         bookedCell: (iso) => bookedStartCsvCell(iso, event.timezone),
       });
       if (result.method === "downloaded") {
@@ -243,6 +272,7 @@ export default function ReconciliationRoute(): React.ReactElement {
     eventOrders,
     eventDoorSales,
     summary,
+    moneyLines,
     hasAnyData,
     exportReady,
     exporting,
@@ -562,6 +592,35 @@ interface RevenueSectionProps {
   } | null;
 }
 
+/** Issue #5022 — from full price to what the host gets, in one currency. */
+const FullPriceBlock: React.FC<{ money: FullPriceMoney }> = ({ money }) => (
+  <View testID={`reconciliation-money-${money.currency}`}>
+    <SectionDivider />
+    {fullPriceRows(money).map((row) => {
+      const amount = row.amountMinor;
+      const value =
+        amount === null
+          ? "Not available"
+          : `${row.minus && amount > 0 ? "−" : ""}${formatCurrency(amount, money.currency, true)}`;
+      return (
+        <React.Fragment key={row.key}>
+          <SectionRow
+            label={row.total ? row.label.toUpperCase() : row.label}
+            value={value}
+            variant={row.key === "buyersPaid" ? "big" : row.key === "youGet" ? "mid" : undefined}
+            hint={
+              row.key === "youGet" && amount === null
+                ? "Shown once open payment plans, refunds and disputes are worked out"
+                : undefined
+            }
+          />
+          {row.key === "buyersPaid" ? <SectionDivider /> : null}
+        </React.Fragment>
+      );
+    })}
+  </View>
+);
+
 const RevenueSection: React.FC<RevenueSectionProps> = ({
   summary,
   hasAnyData,
@@ -614,6 +673,26 @@ const RevenueSection: React.FC<RevenueSectionProps> = ({
         label="Manual (door)"
         value={fmt(summary.revenueByMethod.manual)}
       />
+      {hasAnyData && summary.fullPriceMoney !== null && summary.fullPriceMoney.length > 0 ? (
+        <>
+          {summary.fullPriceMoney.map((money) => (
+            <FullPriceBlock key={money.currency} money={money} />
+          ))}
+          {currency !== null && payoutMoney !== null ? (
+            <SectionRow
+              label="In your payouts"
+              value={formatCurrency(payoutMoney.hostGetsCents, currency, true)}
+              variant="muted"
+              hint={
+                payoutMoney.bankFeeCents > 0
+                  ? `Cash you took yourself isn't in payouts. Bank transfer fee shown on payout: ${formatCurrency(payoutMoney.bankFeeCents, currency, true)}`
+                  : "Cash you took yourself isn't in payouts."
+              }
+            />
+          ) : null}
+        </>
+      ) : (
+        <>
       <SectionDivider />
       <SectionRow label="Gross" value={fmt(summary.grossRevenue)} />
       <SectionRow
@@ -661,6 +740,8 @@ const RevenueSection: React.FC<RevenueSectionProps> = ({
             : `Bank transfer fee shown on payout: ${formatCurrency(payoutMoney.bankFeeCents, currency, true)}`
           : "Bank transfer fee is shown on the payout when one applies"}
       />
+        </>
+      )}
     </View>
   );
 };
@@ -866,7 +947,7 @@ const SectionRow: React.FC<SectionRowProps> = ({
       <View style={styles.rowLabelCol}>
         <Text style={labelStyle}>{label}</Text>
         {hint !== undefined ? (
-          <Text style={styles.rowLabelHint} numberOfLines={1}>
+          <Text style={styles.rowLabelHint}>
             ({hint})
           </Text>
         ) : null}

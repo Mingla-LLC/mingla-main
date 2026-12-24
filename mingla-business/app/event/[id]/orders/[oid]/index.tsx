@@ -76,6 +76,7 @@ import { orderFreeLineCapacitySuffix } from "../../../../../src/services/eventFr
 import type { DoorSaleRecord } from "../../../../../src/types/doorSales";
 import { newUuid } from "../../../../../src/lib/secureId";
 import { orderPaymentMethodLabel } from "../../../../../src/utils/paymentMethodLabels";
+import { LazyHostOrderMoney } from "../../../../../src/components/money/LazyOrderMoney";
 
 const loadDiscountService = () =>
   import("../../../../../src/services/discountService");
@@ -678,6 +679,13 @@ export default function OrderDetailRoute(): React.ReactElement {
           {bookedTime !== null ? (
             <DetailRow label="Booked time" value={bookedTime} />
           ) : null}
+          {/* Issue #5022 — the server's own lines. What sits inside is shown only
+              when they can't be read (an older database or order). */}
+          <LazyHostOrderMoney
+            kind="ticket"
+            id={order.id}
+            version={`${order.status}:${order.refundedAmountCents ?? 0}`}
+          >
           {order.lines.map((line) =>
             line.freeWithOrderLineItemId != null ? (
               // #4830 — the offer's free tickets, on their own line at the
@@ -727,7 +735,21 @@ export default function OrderDetailRoute(): React.ReactElement {
             />
             ),
           )}
-          {(discountLinesQuery.data ?? []).map((line) => (
+          {/* #5022 — taken off the full price, never off a line that already
+              shows what was paid. */}
+          {(discountLinesQuery.data ?? []).length > 0 &&
+          order.listSubtotalCents !== undefined &&
+          order.currency !== null ? (
+            <DetailRow
+              label="Full price"
+              value={formatCurrency(order.listSubtotalCents, order.currency, true)}
+              mono
+            />
+          ) : null}
+          {(order.listSubtotalCents === undefined
+            ? []
+            : discountLinesQuery.data ?? []
+          ).map((line) => (
             <DetailRow
               key={line.id}
               label={line.name}
@@ -787,6 +809,7 @@ export default function OrderDetailRoute(): React.ReactElement {
               />
             </>
           )}
+          </LazyHostOrderMoney>
           <DetailRow
             label="Method"
             value={
@@ -1083,7 +1106,7 @@ const DetailRow: React.FC<DetailRowProps> = ({
   previousValue,
 }) => (
   <View style={[styles.detailRow, last && styles.detailRowLast]}>
-    <Text style={styles.detailLabel} numberOfLines={1}>
+    <Text style={styles.detailLabel}>
       {label}
     </Text>
     <View style={styles.detailValueGroup}>

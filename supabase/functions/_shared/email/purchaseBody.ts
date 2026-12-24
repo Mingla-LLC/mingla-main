@@ -4,6 +4,11 @@ import { formatMoneyFromCents, formatMoneyOrFree } from "./currency.ts";
 import { MINGLA_APP_LINK_URL } from "./appLink.ts";
 import { escapeHtml } from "./escape.ts";
 import { GUEST_PACK_POINTER_LINE } from "../guestPackPointer.ts";
+import type { OrderMoneyLines } from "../../../../packages/offering-rendering/orderMoneyLines.ts";
+import {
+  orderMoneyRowLabel,
+  orderMoneyRows,
+} from "../../../../packages/offering-rendering/orderMoneyRows.ts";
 import type { PurchaseEmailCopy } from "./purchaseCopy.ts";
 import { SHELL_TOKENS } from "./shell.ts";
 
@@ -58,6 +63,11 @@ export interface PurchaseReceipt {
   orderId?: string | null;
   orderLabel?: string | null;
   cardDisplay?: string | null;
+  /**
+   * Issue #5022 — the order's money from the server. When set, these are the
+   * lines shown and the item, discount, fee and total fields are not used.
+   */
+  moneyLines?: OrderMoneyLines | null;
 }
 
 export interface PurchaseBodyInput {
@@ -175,7 +185,24 @@ function renderDetails(
   };
 }
 
-function receiptRows(receipt: PurchaseReceipt): PurchaseReceiptRow[] {
+function moneyLineRows(money: OrderMoneyLines): PurchaseReceiptRow[] {
+  const { items, sums, total, settled, after } = orderMoneyRows(money);
+  return [...items, ...sums, total, ...after].map((row) => {
+    // #4830: a Buy X, get Y line reads zero in the order's currency.
+    const amount = row.item?.free === true
+      ? formatMoneyFromCents(row.amountMinor, money.currency)
+      : formatMoneyOrFree(row.amountMinor, money.currency);
+    const was = row.wasMinor === null
+      ? ""
+      : ` (full price ${formatMoneyFromCents(row.wasMinor, money.currency)})`;
+    return {
+      label: `${orderMoneyRowLabel(row, { buyer: true, settled })}${was}`,
+      value: row.minus ? `−${amount}` : amount,
+    };
+  });
+}
+
+function earlierReceiptRows(receipt: PurchaseReceipt): PurchaseReceiptRow[] {
   const rows: PurchaseReceiptRow[] = [];
   for (const item of receipt.items ?? []) {
     const quantity = Number.isFinite(item.quantity) && (item.quantity ?? 0) > 0
@@ -220,6 +247,13 @@ function receiptRows(receipt: PurchaseReceipt): PurchaseReceiptRow[] {
       },
     );
   }
+  return rows;
+}
+
+function receiptRows(receipt: PurchaseReceipt): PurchaseReceiptRow[] {
+  const rows = receipt.moneyLines
+    ? [...moneyLineRows(receipt.moneyLines), ...(receipt.extraRows ?? [])]
+    : earlierReceiptRows(receipt);
   const orderLabel = receipt.orderLabel?.trim() ||
     (receipt.orderId ? `Order ${orderReference(receipt.orderId)}` : "");
   if (orderLabel) {

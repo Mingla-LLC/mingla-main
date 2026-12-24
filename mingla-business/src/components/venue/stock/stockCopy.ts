@@ -54,6 +54,8 @@ export const STOCK_COPY = {
   swapSub: "Same price or less, from the kitchen. The guest is told by text and email.",
   swapCheaper: (price: string, back: string): string => `${price} · ${back} goes back to the guest`,
   swapSame: (price: string): string => `${price} · same price`,
+  // #5022: dearer than what a discounted line cost, never dearer than its full price.
+  swapNothingBack: (price: string): string => `${price} · nothing to pay, nothing goes back`,
   swapDearer: (price: string): string => `${price} · costs more, can't swap`,
   swapCheaperNeedsRefund: (price: string): string => `${price} · gives money back, ask someone who can refund`,
   swapSameNeedsSeller: (price: string): string => `${price} · same price, ask someone who sells or runs the kitchen`,

@@ -153,7 +153,11 @@ function OrderSoldOutBody({ venueId, orderId, currency }: OrderSoldOutSectionPro
       </View>
       {data.lines.map((line) => (
         <View key={line.orderItemId} style={styles.line} testID={`order-sold-out-line-${line.orderItemId}`}>
-          <Text style={styles.lineName}>{`${line.quantity} × ${line.name} · ${money(line.lineTotalMinor)}`}</Text>
+          <Text style={styles.lineName}>{`${line.quantity} × ${line.name} · ${money(line.paidMinor ?? line.lineTotalMinor)}`}</Text>
+          {/* #5022: the list price, only when a discount made it different. */}
+          {line.paidMinor != null && line.paidMinor !== line.lineTotalMinor ? (
+            <Text style={styles.caption}>{`Full price ${money(line.lineTotalMinor)}`}</Text>
+          ) : null}
           {line.resolution === "swap" ? (
             <Text style={styles.done}>{STOCK_COPY.swapped(line.swappedToName ?? "")}
               {line.refundedMinor !== null && line.refundedMinor > 0 ? ` · ${STOCK_COPY.refunded(money(line.refundedMinor))}` : ""}
@@ -188,7 +192,7 @@ function OrderSoldOutBody({ venueId, orderId, currency }: OrderSoldOutSectionPro
                     const sub = choice.kind === "cheaper"
                       ? (data.canRefund ? STOCK_COPY.swapCheaper(price, money(choice.backMinor)) : STOCK_COPY.swapCheaperNeedsRefund(price))
                       : choice.kind === "same"
-                      ? (data.canSwapEven ? STOCK_COPY.swapSame(price) : STOCK_COPY.swapSameNeedsSeller(price))
+                      ? (data.canSwapEven ? (option.priceMinor * line.quantity === (line.paidMinor ?? line.lineTotalMinor) ? STOCK_COPY.swapSame(price) : STOCK_COPY.swapNothingBack(price)) : STOCK_COPY.swapSameNeedsSeller(price))
                       : choice.kind === "dearer"
                       ? STOCK_COPY.swapDearer(price)
                       : STOCK_COPY.swapOtherStation(price);

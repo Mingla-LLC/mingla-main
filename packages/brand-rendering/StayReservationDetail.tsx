@@ -7,11 +7,13 @@ import {
   View,
 } from "react-native";
 import type { ThemePalette } from "@mingla/offering-rendering";
+import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 
 import {
   type StayCancelPreview,
   type StayReservationGroup,
 } from "./stayGuest";
+import { OrderMoneyReceipt } from "./OrderMoneyReceipt";
 import { formatStayMoney } from "./stayGuestMoney";
 import {
   BrandRenderingReact as React,
@@ -28,6 +30,7 @@ export function StayReservationDetail({
   error,
   palette,
   busy = false,
+  moneyLines = null,
   onRetry,
   onPay,
   onCancelPreview,
@@ -38,6 +41,8 @@ export function StayReservationDetail({
   error: string | null;
   palette: ThemePalette;
   busy?: boolean;
+  /** Issue #5022 — the stay's money from the server; null keeps the older rows. */
+  moneyLines?: OrderMoneyLines | null;
   onRetry: () => void;
   onPay: (group: StayReservationGroup) => void | Promise<void>;
   onCancelPreview: (
@@ -142,6 +147,19 @@ export function StayReservationDetail({
         <Text style={[styles.sectionTitle, { color: palette.primaryText }]}>
           Reservation receipt
         </Text>
+        {moneyLines !== null ? (
+          <OrderMoneyReceipt
+            money={moneyLines}
+            formatAmount={(minor, currency) =>
+              formatStayMoney(String(minor), currency)}
+            colors={{
+              text: palette.primaryText,
+              muted: palette.secondaryText,
+              line: palette.panelBorder,
+            }}
+          />
+        ) : (
+          <>
         <ReceiptRow
           label="Rooms and Places"
           amount={group.sourceSubtotalMinor}
@@ -167,6 +185,8 @@ export function StayReservationDetail({
           palette={palette}
           strong
         />
+          </>
+        )}
         <Text style={[styles.meta, { color: palette.tertiaryText }]}>
           Created {new Date(group.createdAt).toLocaleString()}
         </Text>

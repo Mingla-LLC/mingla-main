@@ -17,6 +17,7 @@
 // guest a machine code where the other shows the sentence P-29 wrote for them.
 // ===========================================================================
 
+import { readOrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import type {
   VenueOrderBuyerDraft,
   VenueOrderCartLine,
@@ -392,5 +393,6 @@ export function parseVenueOrderStatus(
       totalCents: Number(totals.totalCents ?? 0),
       refundedAmountCents: Number(totals.refundedAmountCents ?? 0),
     },
+    moneyLines: readOrderMoneyLines(data.moneyLines),
   };
 }

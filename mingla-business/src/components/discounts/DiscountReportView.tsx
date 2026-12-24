@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { radius, space, color } from "../../constants/designSystem";
 import { captureDiscountEvent } from "../../analytics/discountAnalytics";
 import { exportCsvText } from "../../utils/guestCsvExport";
+import { currencyCodeOrNull, formatCurrency } from "../../utils/currency";
+import type { DiscountReportTotals } from "../../services/discountService";
 import { Button } from "../ui/Button";
 
 const loadDiscountService = () => import("../../services/discountService");
@@ -87,40 +89,19 @@ export const DiscountReportView: React.FC<DiscountReportViewProps> = ({
         />
       </View>
     );
+  // #5022 — one section per currency: naira and dollars never share a total.
+  const sections: ReportSectionTotals[] =
+    report.byCurrency !== undefined && report.byCurrency.length > 0
+      ? report.byCurrency
+      : [{ ...report, currency: report.currency ?? null }];
   return (
     <View style={styles.wrap}>
       <Text style={styles.caption}>
         Last 30 days · server-confirmed paid orders only
       </Text>
-      <View style={styles.totals}>
-        <Metric label="Orders" value={String(report.orders)} />
-        <Metric
-          label="Revenue"
-          value={(report.revenueCents / 100).toFixed(2)}
-        />
-        <Metric
-          label="Given away"
-          value={(report.amountGivenAwayCents / 100).toFixed(2)}
-        />
-        <Metric label="New buyers" value={`${report.firstTimeBuyerPercent}%`} />
-      </View>
-      <View style={styles.table}>
-        <Text style={styles.heading}>By discount</Text>
-        {report.discounts.map((row) => (
-          <View key={row.discountId} style={styles.row}>
-            <View style={styles.rowCopy}>
-              <Text style={styles.name}>{row.name}</Text>
-              <Text style={styles.sub}>{row.orders} orders</Text>
-            </View>
-            <Text style={styles.amount}>
-              −{(row.amountGivenAwayCents / 100).toFixed(2)}
-            </Text>
-          </View>
-        ))}
-        {report.discounts.length === 0 ? (
-          <Text style={styles.state}>No discounted orders in this period.</Text>
-        ) : null}
-      </View>
+      {sections.map((section) => (
+        <ReportSection key={section.currency ?? "none"} section={section} />
+      ))}
       {rank >= 40 ? (
         <Button
           label="Export buyer CSV"
@@ -137,11 +118,57 @@ export const DiscountReportView: React.FC<DiscountReportViewProps> = ({
   );
 };
 
+type ReportSectionTotals = DiscountReportTotals & { currency: string | null };
+
+const ReportSection: React.FC<{ section: ReportSectionTotals }> = ({ section }) => {
+  const currency = currencyCodeOrNull(section.currency);
+  const money = (cents: number): string =>
+    currency === null ? (cents / 100).toFixed(2) : formatCurrency(cents, currency, true);
+  return (
+    <View
+      style={styles.section}
+      testID={`discount-report-${currency ?? "none"}`}
+    >
+      <View style={styles.totals}>
+        <Metric label="Orders" value={String(section.orders)} />
+        <Metric label="Buyers paid" value={money(section.revenueCents)} />
+        <Metric label="Discounts given" value={money(section.amountGivenAwayCents)} />
+        <Metric label="New buyers" value={`${section.firstTimeBuyerPercent}%`} />
+      </View>
+      <View style={styles.table}>
+        <Text style={styles.heading} accessibilityRole="header">
+          {currency === null ? "By discount" : `By discount, ${currency}`}
+        </Text>
+        {section.discounts.map((row) => (
+          <View
+            key={row.discountId}
+            style={styles.row}
+            accessible
+            accessibilityLabel={`${row.name}, ${ordersLabel(row.orders)}, ${money(row.amountGivenAwayCents)} off`}
+          >
+            <View style={styles.rowCopy}>
+              <Text style={styles.name}>{row.name}</Text>
+              <Text style={styles.sub}>{ordersLabel(row.orders)}</Text>
+            </View>
+            <Text style={styles.amount}>−{money(row.amountGivenAwayCents)}</Text>
+          </View>
+        ))}
+        {section.discounts.length === 0 ? (
+          <Text style={styles.state}>No discounted orders in this period.</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+};
+
+const ordersLabel = (orders: number): string =>
+  `${orders} ${orders === 1 ? "order" : "orders"}`;
+
 const Metric: React.FC<{ label: string; value: string }> = ({
   label,
   value,
 }) => (
-  <View style={styles.metric}>
+  <View style={styles.metric} accessible accessibilityLabel={`${label}: ${value}`}>
     <Text style={styles.metricValue}>{value}</Text>
     <Text style={styles.sub}>{label}</Text>
   </View>
@@ -149,6 +176,7 @@ const Metric: React.FC<{ label: string; value: string }> = ({
 const styles = StyleSheet.create({
   wrap: { padding: space[4], gap: space[4] },
   caption: { color: color.text2, fontSize: 12, lineHeight: 18 },
+  section: { gap: space[4] },
   totals: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   metric: {
     minWidth: 130,
@@ -172,7 +200,8 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
+    gap: space[4],
     paddingVertical: space[2],
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: color.line,

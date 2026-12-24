@@ -95,7 +95,6 @@ const PayoutBreakdown: React.FC<{ release: PayoutScreenReleaseDTO }> = ({ releas
   return (
     <GlassCard variant="base" padding={space[6]}>
       <Text style={styles.sectionTitle}>How we got to this number</Text>
-      {(release.discountCents ?? 0) > 0 ? <BreakdownLine label="Discounts you gave" value={`−${money(release.discountCents ?? 0)}`} /> : null}
       <BreakdownLine label="Buyers paid" value={money(release.grossCents)} />
       {release.refundedCents > 0 ? <BreakdownLine label="Refunds" value={`−${money(release.refundedCents)}`} /> : null}
       {release.disputedCents > 0 ? <BreakdownLine label="Disputes" value={`−${money(release.disputedCents)}`} /> : null}
@@ -113,6 +112,10 @@ const PayoutBreakdown: React.FC<{ release: PayoutScreenReleaseDTO }> = ({ releas
       ) : null}
       {!arithmetic.hostNetReconciles || !arithmetic.cashReconciles ? (
         <Text style={styles.reconcileWarning}>This stored payout needs an operations review before a number can be explained.</Text>
+      ) : null}
+      {/* #5022 — a note, not a line: what buyers paid is already after discounts. */}
+      {(release.discountCents ?? 0) > 0 ? (
+        <Text style={styles.note} testID="payout-discount-note">You gave {money(release.discountCents ?? 0)} in discounts. It’s already out of what buyers paid.</Text>
       ) : null}
       <Text style={styles.note}>Card processing: Mingla pays. Only lines that changed the number are shown, and they always add up.</Text>
     </GlassCard>

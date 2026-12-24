@@ -162,6 +162,8 @@ export interface BuyerConfirmationReceipt {
   dateLine: string | null;
   /** First eight hex characters of the order UUID, upper case. */
   orderRef: string;
+  /** Issue #5022 — the order's money (readOrderMoneyLines). Absent on an older server. */
+  moneyLines?: unknown;
 }
 
 export interface BuyerConfirmationClaim {

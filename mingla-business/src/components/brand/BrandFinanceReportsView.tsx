@@ -34,9 +34,41 @@ const cutoffFor = (period: TimeRange): number => {
 
 const escapeCsv = (value: unknown): string => `"${String(value ?? "").replaceAll('"', '""')}"`;
 const rowsToCsv = (rows: readonly PayoutScreenReleaseDTO[]): string => [
-  ["payout_id", "offering", "provider", "currency", "status", "due_at", "paid_at", "buyers_paid_cents", "refunds_cents", "disputes_cents", "mingla_fee_cents", "earlier_refund_withheld_cents", "maturity_recredit_cents", "host_gets_cents", "bank_transfer_fee_cents", "stamp_duty_cents", "transfer_fee_credit_owed_cents", "sent_to_bank_cents"],
-  ...rows.map((row) => [row.id, row.offeringName, row.provider, row.currency, row.hostState, row.dueAt, row.releasedAt ?? "", row.grossCents, row.refundedCents, row.disputedCents, row.minglaFeeCents, row.permanentDebtWithheldCents + row.temporaryDebtWithheldCents, row.maturityRecreditCents, row.netReleaseCents, row.transferFeeCents, row.stampDutyCents, row.transferFeeCreditCents, row.cashToBankCents]),
+  ["payout_id", "offering", "provider", "currency", "status", "due_at", "paid_at", "buyers_paid_cents", "refunds_cents", "disputes_cents", "mingla_fee_cents", "earlier_refund_withheld_cents", "maturity_recredit_cents", "host_gets_cents", "bank_transfer_fee_cents", "stamp_duty_cents", "transfer_fee_credit_owed_cents", "sent_to_bank_cents", "discounts_given_cents"],
+  ...rows.map((row) => [row.id, row.offeringName, row.provider, row.currency, row.hostState, row.dueAt, row.releasedAt ?? "", row.grossCents, row.refundedCents, row.disputedCents, row.minglaFeeCents, row.permanentDebtWithheldCents + row.temporaryDebtWithheldCents, row.maturityRecreditCents, row.netReleaseCents, row.transferFeeCents, row.stampDutyCents, row.transferFeeCreditCents, row.cashToBankCents, row.discountCents ?? 0]),
 ].map((row) => row.map(escapeCsv).join(",")).join("\n");
+
+interface FinanceSummary {
+  currency: string;
+  gross: number; discounts: number; refunds: number; disputes: number; fee: number; debt: number;
+  recredit: number; bankFee: number; stampDuty: number; creditsOwed: number; host: number; paid: number;
+  hasStripe: boolean;
+}
+
+const summarizeReleases = (rows: readonly PayoutScreenReleaseDTO[]): FinanceSummary[] => {
+  const byCurrency = new Map<string, FinanceSummary>();
+  for (const row of rows) {
+    const currency = row.currency.toUpperCase();
+    const sum = byCurrency.get(currency) ?? { currency, gross: 0, discounts: 0, refunds: 0, disputes: 0, fee: 0, debt: 0, recredit: 0, bankFee: 0, stampDuty: 0, creditsOwed: 0, host: 0, paid: 0, hasStripe: false };
+    byCurrency.set(currency, {
+      currency,
+      gross: sum.gross + row.grossCents,
+      discounts: sum.discounts + (row.discountCents ?? 0),
+      refunds: sum.refunds + row.refundedCents,
+      disputes: sum.disputes + row.disputedCents,
+      fee: sum.fee + row.minglaFeeCents,
+      debt: sum.debt + row.permanentDebtWithheldCents + row.temporaryDebtWithheldCents,
+      recredit: sum.recredit + row.maturityRecreditCents,
+      bankFee: sum.bankFee + row.transferFeeCents,
+      stampDuty: sum.stampDuty + row.stampDutyCents,
+      creditsOwed: sum.creditsOwed + row.transferFeeCreditCents,
+      host: sum.host + row.netReleaseCents,
+      paid: sum.paid + (row.hostState === "paid" ? row.cashToBankCents : 0),
+      hasStripe: sum.hasStripe || row.provider === "stripe",
+    });
+  }
+  return [...byCurrency.values()];
+};
 
 const MoneyLine: React.FC<{ label: string; value: string; total?: boolean }> = ({ label, value, total = false }) => (
   <View style={[styles.moneyLine, total ? styles.totalLine : null]}>
@@ -56,22 +88,8 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
     const cutoff = cutoffFor(period);
     return (query.data?.releases ?? []).filter((row) => new Date(row.lastSaleAt ?? row.dueAt).getTime() >= cutoff);
   }, [period, query.data?.releases]);
-  const summary = useMemo(() => releases.reduce((sum, row) => ({
-    gross: sum.gross + row.grossCents,
-    refunds: sum.refunds + row.refundedCents,
-    disputes: sum.disputes + row.disputedCents,
-    fee: sum.fee + row.minglaFeeCents,
-    debt: sum.debt + row.permanentDebtWithheldCents + row.temporaryDebtWithheldCents,
-    recredit: sum.recredit + row.maturityRecreditCents,
-    bankFee: sum.bankFee + row.transferFeeCents,
-    stampDuty: sum.stampDuty + row.stampDutyCents,
-    creditsOwed: sum.creditsOwed + row.transferFeeCreditCents,
-    host: sum.host + row.netReleaseCents,
-    paid: sum.paid + (row.hostState === "paid" ? row.cashToBankCents : 0),
-  }), { gross: 0, refunds: 0, disputes: 0, fee: 0, debt: 0, recredit: 0, bankFee: 0, stampDuty: 0, creditsOwed: 0, host: 0, paid: 0 }), [releases]);
-  const hasStripe = releases.some((row) => row.provider === "stripe");
-  const currency = query.data?.currency ?? brand?.defaultCurrency ?? null;
-  const money = (cents: number): string => currency === null ? "—" : formatCurrency(cents, currency, true);
+  // #5022 — one set of totals per currency: naira and dollars never add up together.
+  const summaries = useMemo(() => summarizeReleases(releases), [releases]);
   const exportRows = useCallback(async (): Promise<void> => {
     await exportCsvText(
       rowsToCsv(releases),
@@ -84,15 +102,17 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
     return <View style={styles.host}><TopBar leftKind="back" title="Finance" onBack={onBack} rightSlot={<View />} /><View style={styles.scroll}><GlassCard variant="base" padding={space[6]}><Text style={styles.title}>Brand not found</Text><Text style={styles.body}>Go back and choose another brand.</Text></GlassCard></View></View>;
   }
 
-  const heroCard = (
-    <GlassCard variant="elevated" padding={space[6]}>
+  const heroCard = summaries.map((summary) => (
+    <GlassCard key={summary.currency} variant="elevated" padding={space[6]}>
       <Text style={styles.eyebrow}>YOU GET · {PERIOD_LABEL[period].toUpperCase()}</Text>
-      <Text style={styles.hero}>{money(summary.host)}</Text>
-      <Text style={styles.body}>From the payout ledger in {currency?.toUpperCase()}.</Text>
+      <Text style={styles.hero}>{formatCurrency(summary.host, summary.currency, true)}</Text>
+      <Text style={styles.body}>From the payout ledger in {summary.currency}.</Text>
     </GlassCard>
-  );
-  const breakdown = (
-    <GlassCard variant="base" padding={space[4]}>
+  ));
+  const breakdown = summaries.map((summary) => {
+    const money = (cents: number): string => formatCurrency(cents, summary.currency, true);
+    return (
+    <GlassCard key={summary.currency} variant="base" padding={space[4]}>
       <MoneyLine label="Buyers paid" value={money(summary.gross)} />
       {summary.refunds > 0 ? <MoneyLine label="Refunds" value={`−${money(summary.refunds)}`} /> : null}
       {summary.disputes > 0 ? <MoneyLine label="Disputes" value={`−${money(summary.disputes)}`} /> : null}
@@ -100,19 +120,21 @@ export const BrandFinanceReportsView: React.FC<BrandFinanceReportsViewProps> = (
       <MoneyLine label="Mingla fee" value={`−${money(summary.fee)}`} />
       {summary.recredit > 0 ? <MoneyLine label="Returned from an earlier hold" value={`+${money(summary.recredit)}`} /> : null}
       <MoneyLine label="Card processing" value="Mingla pays" />
-      {hasStripe ? <MoneyLine label="Stripe automatic-tax fee (~0.5%)" value="Paid by you" /> : null}
+      {summary.hasStripe ? <MoneyLine label="Stripe automatic-tax fee (~0.5%)" value="Paid by you" /> : null}
       <MoneyLine label="You get" value={money(summary.host)} total />
       {summary.bankFee > 0 ? <MoneyLine label="Bank transfer fee" value={`−${money(summary.bankFee)}`} /> : null}
       {summary.stampDuty > 0 ? <MoneyLine label="Stamp duty" value={`−${money(summary.stampDuty)}`} /> : null}
       <MoneyLine label="Paid to bank" value={money(summary.paid)} />
       {summary.creditsOwed > 0 ? <MoneyLine label="Mingla owes back" value={money(summary.creditsOwed)} /> : null}
+      {summary.discounts > 0 ? <Text style={styles.body} testID={`finance-discount-note-${summary.currency}`}>You gave {money(summary.discounts)} in discounts. It’s already out of what buyers paid.</Text> : null}
     </GlassCard>
-  );
+    );
+  });
   const payouts = (
     <>
       <Text style={styles.eyebrow}>PAYOUTS</Text>
       <GlassCard variant="base" padding={0}>
-        {releases.map((row, index) => <View key={row.id} style={[styles.reportRow, index > 0 ? styles.rowDivider : null]}><View style={styles.reportText}><Text style={styles.reportTitle}>{row.offeringName}</Text><Text style={styles.body}>{row.salesCount} {row.salesCount === 1 ? "sale" : "sales"} · {row.hostState.replaceAll("_", " ")}</Text></View><Text style={styles.reportAmount}>{money(row.netReleaseCents)}</Text></View>)}
+        {releases.map((row, index) => <View key={row.id} style={[styles.reportRow, index > 0 ? styles.rowDivider : null]}><View style={styles.reportText}><Text style={styles.reportTitle}>{row.offeringName}</Text><Text style={styles.body}>{row.salesCount} {row.salesCount === 1 ? "sale" : "sales"} · {row.hostState.replaceAll("_", " ")}</Text></View><Text style={styles.reportAmount}>{formatCurrency(row.netReleaseCents, row.currency, true)}</Text></View>)}
       </GlassCard>
     </>
   );

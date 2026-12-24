@@ -1,5 +1,6 @@
 // Issue #4063 — pure adapter from order facts to the unified buyer email/SMS.
 
+import type { OrderMoneyLines } from "../../../packages/offering-rendering/orderMoneyLines.ts";
 import type { PurchaseBodyInput } from "./email/purchaseBody.ts";
 import { purchaseEmailCopy } from "./email/purchaseCopy.ts";
 import { renderBuyerSms, type SmsTemplateKey } from "./sms/buyerSms.ts";
@@ -31,6 +32,8 @@ export interface OrderConfirmationMessageInput {
     feesAndTaxCents: number;
     paidCents: number;
     orderId: string;
+    /** Issue #5022 — shown instead of the fields above when the server has it. */
+    moneyLines?: OrderMoneyLines;
   };
 }
 
@@ -92,6 +95,9 @@ export function buildOrderConfirmationMessage(
         feesAndTaxCents: input.receipt.feesAndTaxCents,
         paidCents: input.receipt.paidCents,
         orderId: input.receipt.orderId,
+        ...(input.receipt.moneyLines === undefined
+          ? {}
+          : { moneyLines: input.receipt.moneyLines }),
       },
     },
     sms: renderBuyerSms(smsTemplateFor(input), {

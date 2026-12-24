@@ -26,6 +26,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
+import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { Sheet } from "../ui/Sheet";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import {
@@ -159,6 +160,11 @@ export function VenueOrderDetailSheet({
           ))}
         </View>
 
+        <LazyHostOrderMoney
+          kind="venue_order"
+          id={order.id}
+          version={`${order.paymentStatus}:${order.fulfillmentStatus}:${order.totalCents}:${order.lines.length}`}
+        >
         <View style={styles.moneyRow}>
           <Text style={styles.moneyLabel}>Total</Text>
           <Text style={styles.moneyValue}>
@@ -175,6 +181,7 @@ export function VenueOrderDetailSheet({
             </Text>
           </View>
         ) : null}
+        </LazyHostOrderMoney>
 
         {order.soldOutAfterPayment === true ? (
           // #4490 O5 part C (T16): swap or refund, never dropped silently.

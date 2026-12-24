@@ -21,6 +21,7 @@ import {
   type OrderRecord,
 } from "../../../../src/store/orderStore";
 import { useManagedEventRoute } from "../../../../src/hooks/useManagedEventRoute";
+import { useOrderMoney } from "../../../../src/hooks/useOrderMoney";
 import { useEventOrders } from "../../../../src/hooks/useEventOrders";
 import { withoutCompOrders } from "../../../../src/utils/compOrders";
 import {
@@ -106,6 +107,17 @@ export default function EventOrdersListRoute(): React.ReactElement {
     () => withoutCompOrders(ordersQuery.data ?? []),
     [ordersQuery.data],
   );
+
+  // issue #5022 — every row's money in one call, never one call per row.
+  const moneyQuery = useOrderMoney({
+    kind: "ticket",
+    ids: useMemo(() => orders.map((order) => order.id), [orders]),
+    withItems: false,
+    version: useMemo(
+      () => orders.map((order) => `${order.status}:${order.refundedAmountGbp}`).join(","),
+      [orders],
+    ),
+  });
 
   // issue #3281 3e — an "I'll send it" experience's rows carry the meeting
   // point pill. Other offerings never ask (the query stays disabled).
@@ -429,6 +441,7 @@ export default function EventOrdersListRoute(): React.ReactElement {
                   order={order}
                   onPress={() => handleOpenOrder(order.id)}
                   meetingPoint={meetingPointPill(order)}
+                  money={moneyQuery.data?.get(order.id) ?? null}
                 />
                 {recoveredIds.has(order.id) ? (
                   <View style={styles.afterReminder} testID={`order-${order.id}-after-reminder`}>
