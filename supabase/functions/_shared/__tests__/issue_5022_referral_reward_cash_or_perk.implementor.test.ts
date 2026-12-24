@@ -36,7 +36,7 @@ Deno.test("#5022 a voucher reward is refused with words a host understands", asy
       error: "offer_write_failed",
       detail: "voucher_reward_unavailable",
       message:
-        "Voucher rewards aren't available yet. Choose cash or a perk instead.",
+        "Voucher rewards aren't available yet. Change the reward to cash or a perk, then save your changes.",
     },
   });
   // Other refusals answer as they did.

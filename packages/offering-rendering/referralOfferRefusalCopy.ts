@@ -15,9 +15,9 @@ export const REFERRAL_OFFER_REFUSALS: Readonly<
 > = Object.freeze({
   voucher_reward_unavailable: {
     host:
-      "Voucher rewards aren't available yet. Choose cash or a perk instead.",
+      "Voucher rewards aren't available yet. Change the reward to cash or a perk, then save your changes.",
     ari:
-      "Voucher rewards aren't available yet. Tell me a cash share or a perk instead, and ask me again. Nothing was saved.",
+      "Voucher rewards aren't available yet, so changes to this offer can't be saved. Tell me a cash share or a perk to use as the reward, and ask me again. Nothing was saved.",
   },
 });
 
