@@ -1,6 +1,7 @@
 /** #4931 — every kind in the bell has its own icon, not the money bell. */
 import { describe, expect, test } from "@jest/globals";
 
+import { HOST_CHANNEL_GROUPS } from "../hostChannelPrefKinds";
 import { resolveNotificationVisual } from "../businessNotificationTemplates";
 
 const KINDS = [
@@ -20,6 +21,12 @@ describe("notification list icons", () => {
   test("the kinds do not share icons", () => {
     const icons = KINDS.map((type) => resolveNotificationVisual(type).icon);
     expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  test("every kind with a switch has an icon", () => {
+    for (const kind of HOST_CHANNEL_GROUPS.flatMap((group) => group.rows.flatMap((row) => row.kinds))) {
+      expect([kind, resolveNotificationVisual(kind).icon]).not.toEqual([kind, "bell"]);
+    }
   });
 
   test("an unknown kind still has an icon", () => {

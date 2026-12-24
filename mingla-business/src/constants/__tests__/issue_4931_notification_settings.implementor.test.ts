@@ -6,7 +6,7 @@ import { describe, expect, test } from "@jest/globals";
 import * as fs from "fs";
 import * as path from "path";
 
-import { HOST_CHANNEL_GROUPS } from "../hostChannelPrefKinds";
+import { HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP } from "../hostChannelPrefKinds";
 
 const root = path.resolve(__dirname, "../../..");
 const screen = fs.readFileSync(path.join(root, "app/account/notifications.tsx"), "utf8");
@@ -16,7 +16,8 @@ const sql = fs
   .filter((file) => file.endsWith(".sql"))
   .map((file) => fs.readFileSync(path.join(migrationsDir, file), "utf8"))
   .join("\n");
-const kinds = HOST_CHANNEL_GROUPS.flatMap((group) => group.rows.flatMap((row) => row.kinds));
+const groups = [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP];
+const kinds = groups.flatMap((group) => group.rows.flatMap((row) => row.kinds));
 
 describe("notification settings", () => {
   test.each(kinds)("%s is a registered category, so saving it cannot fail", (kind) => {
@@ -34,13 +35,25 @@ describe("notification settings", () => {
     expect(kinds.includes(`business.${name}`)).toBe(name === "rsvp_new");
   });
 
+  test.each(["hostMoments", "staffMoments"])("every new kind in %s has a switch", (file) => {
+    const source = fs.readFileSync(path.resolve(root, `../supabase/functions/_shared/push/kinds/${file}.ts`), "utf8");
+    const sent = [...source.matchAll(/^ {2}"((?:business|admin)\.[a-z_.]+)":/gm)].map((match) => match[1]);
+    expect(sent.length).toBeGreaterThan(10);
+    expect(sent.filter((kind) => !kinds.includes(kind))).toEqual([]);
+  });
+
+  test("staff alerts are push only and shown to staff only", () => {
+    expect(STAFF_CHANNEL_GROUP.pushOnly).toBe(true);
+    expect(screen).toContain("(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS)");
+  });
+
   test("switches that controlled nothing are gone", () => {
     expect(screen).not.toContain('label="Scanner activity"');
     expect(screen).not.toContain("business.cancel_refunds_released");
   });
 
   test("row ids are unique", () => {
-    const ids = HOST_CHANNEL_GROUPS.flatMap((group) => group.rows.map((row) => row.id));
+    const ids = groups.flatMap((group) => group.rows.map((row) => row.id));
     expect(new Set(ids).size).toBe(ids.length);
   });
 });

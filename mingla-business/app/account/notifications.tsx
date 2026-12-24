@@ -58,7 +58,7 @@ import {
   type ChannelPrefChannel,
   type PrefChannel,
 } from "../../src/hooks/useNotificationTypePrefs";
-import { HOST_CHANNEL_GROUPS } from "../../src/constants/hostChannelPrefKinds";
+import { HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
@@ -85,7 +85,8 @@ const LazyTeamNotificationPrefs = React.lazy(async () => ({
   default: (await import("../messages/[conversationId]")).TeamNotificationPrefs,
 }));
 
-export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
+/** Whether this person is Mingla staff; false until the server says so. */
+function useMinglaStaff(userId: string | null): boolean {
   const badge = useQuery({
     queryKey: teamChatKey(userId ?? "signed-out", "badge"),
     // The staff check is the top bar's small lazy chunk (teamBadge.tsx).
@@ -93,7 +94,12 @@ export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): Rea
     enabled: userId !== null,
     staleTime: 30 * 1000,
   });
-  if (userId === null || badge.data?.staff !== true) return null;
+  return userId !== null && badge.data?.staff === true;
+}
+
+export function MinglaTeamPrefsGroup({ userId }: { userId: string | null }): React.ReactElement | null {
+  const staff = useMinglaStaff(userId);
+  if (userId === null || !staff) return null;
   return (
     <React.Suspense fallback={null}>
       <LazyTeamNotificationPrefs userId={userId} />
@@ -165,6 +171,7 @@ export default function NotificationsRoute(): React.ReactElement {
   );
   const typePrefs = useNotificationTypePrefs(userId);
   const channelPrefs = useNotificationChannelPrefs(userId);
+  const staff = useMinglaStaff(userId);
 
   // META-ORCH-1187 — analytics opt-out. Toggle ON = sharing usage data
   // (analyticsOptOut=false). Flipping OFF calls postHogService.optOut() so
@@ -439,16 +446,19 @@ export default function NotificationsRoute(): React.ReactElement {
         />
 
         {/* #4931 — a switch for every other kind the sender checks. */}
-        {HOST_CHANNEL_GROUPS.map((group) => (
+        {(staff ? [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP] : HOST_CHANNEL_GROUPS).map((group) => (
           <MasterCard
             key={group.id}
             label={group.label}
             description={group.description}
-            masterOn={group.rows.some((row) => channelPrefs.isOn(row.kinds, "push") || channelPrefs.isOn(row.kinds, "inapp"))}
+            masterOn={group.rows.some(
+              (row) => channelPrefs.isOn(row.kinds, "push") || (!group.pushOnly && channelPrefs.isOn(row.kinds, "inapp")),
+            )}
+            pushOnly={group.pushOnly}
             expanded={!!expanded[group.id]}
             onToggleExpand={() => toggleExpand(group.id)}
             onToggleMaster={(value) =>
-              void saveChannel(group.rows.flatMap((row) => row.kinds), ["push", "inapp"], value)
+              void saveChannel(group.rows.flatMap((row) => row.kinds), group.pushOnly ? ["push"] : ["push", "inapp"], value)
             }
             children_={group.rows.map((row) => ({ type: row.id, label: row.label, description: row.description }))}
             isOn={(id, channel) =>
@@ -512,6 +522,7 @@ interface MasterCardProps<T extends string> {
     value: boolean,
   ) => void;
   preferencesDisabled: boolean;
+  pushOnly?: boolean;
 }
 
 function MasterCard<T extends string>({
@@ -525,6 +536,7 @@ function MasterCard<T extends string>({
   isOn,
   onChild,
   preferencesDisabled,
+  pushOnly = false,
 }: MasterCardProps<T>): React.ReactElement {
   return (
   <GlassCard variant="elevated" radius="md" padding={space[4]}>
@@ -578,9 +590,7 @@ function MasterCard<T extends string>({
             <View style={styles.childTextCol}>
               <Text style={styles.childLabel}>{child.label}</Text>
               {child.description !== undefined ? (
-                <Text style={styles.childDescription} numberOfLines={1}>
-                  {child.description}
-                </Text>
+                <Text style={styles.childDescription}>{child.description}</Text>
               ) : null}
             </View>
             <View style={styles.childToggles}>
@@ -591,13 +601,15 @@ function MasterCard<T extends string>({
                 onToggle={(v) => onChild(child.type, "push", v)}
                 a11y={`${child.label} push`}
               />
-              <ChannelToggle
-                label="IN-APP"
-                value={isOn(child.type, "in_app")}
-                disabled={!masterOn || preferencesDisabled}
-                onToggle={(v) => onChild(child.type, "in_app", v)}
-                a11y={`${child.label} in-app`}
-              />
+              {pushOnly ? null : (
+                <ChannelToggle
+                  label="IN-APP"
+                  value={isOn(child.type, "in_app")}
+                  disabled={!masterOn || preferencesDisabled}
+                  onToggle={(v) => onChild(child.type, "in_app", v)}
+                  a11y={`${child.label} in-app`}
+                />
+              )}
             </View>
           </View>
         ))}
