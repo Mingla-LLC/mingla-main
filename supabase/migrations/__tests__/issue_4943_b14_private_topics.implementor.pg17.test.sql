@@ -53,10 +53,10 @@ insert into public.events (id, brand_id, created_by, title, slug) values (pg_tem
 insert into public.brand_team_members (brand_id, user_id, role, invited_at, accepted_at, removed_at) values
   (pg_temp.i('brand'), pg_temp.i('team'), 'event_manager', now(), now(), null),
   (pg_temp.i('brand'), pg_temp.i('left'), 'event_manager', now(), now(), now());
-insert into public.conversations (id, type, created_by, linked_entity_type, event_id, brand_id, is_enabled) values
-  (pg_temp.i('chat'), 'group', pg_temp.i('team'), 'event', pg_temp.i('event'), null, true),
-  (pg_temp.i('group'), 'group', pg_temp.i('team'), 'brand', null, pg_temp.i('brand'), true),
-  (pg_temp.i('support'), 'group', pg_temp.i('guest'), 'support', null, null, true);
+insert into public.conversations (id, type, name, created_by, linked_entity_type, event_id, brand_id, is_enabled) values
+  (pg_temp.i('chat'), 'group', 'B14 room', pg_temp.i('team'), 'event', pg_temp.i('event'), null, true),
+  (pg_temp.i('group'), 'group', 'B14 room', pg_temp.i('team'), 'brand', null, pg_temp.i('brand'), true),
+  (pg_temp.i('support'), 'group', 'B14 room', pg_temp.i('guest'), 'support', null, null, true);
 insert into public.conversation_participants (conversation_id, user_id) values
   (pg_temp.i('chat'), pg_temp.i('guest')), (pg_temp.i('chat'), pg_temp.i('other')), (pg_temp.i('support'), pg_temp.i('guest'));
 set local session_replication_role = origin;
