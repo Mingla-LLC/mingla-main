@@ -1,4 +1,6 @@
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
+import { FocusAnchor, FocusRow, useFocusRow } from "../ui/FocusRow";
+import { showAlert } from "../ui/showAlert";
 import {
   Pressable,
   ScrollView,
@@ -59,6 +61,8 @@ const FILTERS: [
 ];
 
 export interface DiscountListViewProps {
+  /** #4931: the code a tapped push is about. */
+  focusDiscountId?: string | null;
   brandId: string;
   rank: number;
   currencyCode: string | null;
@@ -74,6 +78,7 @@ export const DiscountListView: React.FC<DiscountListViewProps> = ({
   onOpenReport,
   onOpenRoute,
   onShareBlast,
+  focusDiscountId = null,
 }) => {
   const client = useQueryClient();
   const { isWideDesktop } = useResponsiveLayout();
@@ -134,6 +139,26 @@ export const DiscountListView: React.FC<DiscountListViewProps> = ({
     if (row) action.mutate({ row, op: "end" });
   };
   const rows = list.data ?? [];
+  // #4931 — a push names one code: look in each filter until it is found.
+  const focus = useFocusRow(focusDiscountId);
+  const searched = useRef<Set<DiscountFilter>>(new Set());
+  const found = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusDiscountId === null || found.current === focusDiscountId) return;
+    if (list.isLoading || list.isError || list.data === undefined) return;
+    if (list.data.some((row) => row.id === focusDiscountId)) {
+      found.current = focusDiscountId;
+      return;
+    }
+    searched.current.add(filter);
+    const next = FILTERS.find(([value]) => !searched.current.has(value));
+    if (next !== undefined) {
+      setFilter(next[0]);
+      return;
+    }
+    found.current = focusDiscountId;
+    showAlert("We can't find that discount", "It may have been removed.");
+  }, [filter, focusDiscountId, list.data, list.isError, list.isLoading]);
   const priceRows = prices.data ?? [];
   return (
     <View style={styles.page}>
@@ -156,7 +181,8 @@ export const DiscountListView: React.FC<DiscountListViewProps> = ({
           onPress={onOpenReport}
         />
       </View>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView ref={focus.scrollRef} contentContainerStyle={styles.scroll}>
+        <FocusAnchor focus={focus} />
         {saved ? (
           <View style={styles.saved}>
             <Text style={styles.savedText}>Saved</Text>
@@ -240,14 +266,15 @@ export const DiscountListView: React.FC<DiscountListViewProps> = ({
               </View>
             ) : (
               rows.map((row) => (
+                <FocusRow key={row.id} id={row.id} focus={focus}>
                 <DiscountRow
-                  key={row.id}
                   row={row}
                   rank={rank}
                   onEdit={() => setEditing(row)}
                   onAction={(op) => run(row, op)}
                   onBlast={() => onShareBlast(row.id)}
                 />
+                </FocusRow>
               ))
             )}
           </>

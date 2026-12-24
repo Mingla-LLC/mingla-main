@@ -18,7 +18,8 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
+import { useReadingChat } from "../../utils/activeChat";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -113,6 +114,9 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
   });
   const enquiry = thread.data?.enquiry ?? null;
   const conversationId = enquiry?.conversation_id ?? null;
+  // #4931 — no banner for the chat on screen; a push may name a message.
+  useReadingChat(enquiryId, conversationId);
+  const focusParam = useLocalSearchParams<{ focusMessageId?: string }>().focusMessageId;
 
   const refetchThread = thread.refetch;
   const channelNonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
@@ -310,6 +314,7 @@ export function BrandEnquiryThreadScreen({ enquiryId }: { enquiryId: string }): 
               newestMessageId={newest?.id ?? null}
               newestIsMine={newest?.mine ?? false}
               testID="brand-enquiry-message-list"
+              focusMessageId={typeof focusParam === "string" ? focusParam : null}
               empty={collapsed ? (
                 <View style={styles.spamCard} testID="brand-enquiry-spam-collapsed">
                   <View style={styles.contextCopy}>

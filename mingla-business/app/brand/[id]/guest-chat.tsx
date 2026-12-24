@@ -23,12 +23,13 @@ function guestsSideHref(brandId: string, groups: readonly { brand_id: string; co
 }
 
 export default function BrandGuestChatRoute(): React.ReactElement | null {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
+  const params = useLocalSearchParams<{ id: string | string[]; focusMessageId?: string }>();
+  const focus = typeof params.focusMessageId === "string" ? params.focusMessageId : null;
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
   const { groups, loading } = useBrandGroups();
   if (typeof id !== "string" || id.length === 0) return null;
   const href = guestsSideHref(id, groups);
-  if (href) return <Redirect href={href as never} />;
+  if (href) return <Redirect href={(focus ? `${href}&focusMessageId=${focus}` : href) as never} />;
   if (loading) {
     return (
       <View style={styles.loading} accessibilityLabel="Opening the Guests room">
@@ -36,7 +37,7 @@ export default function BrandGuestChatRoute(): React.ReactElement | null {
       </View>
     );
   }
-  return <LazyGroupChatPanel brandId={id} teamUnavailable />;
+  return <LazyGroupChatPanel brandId={id} teamUnavailable focusMessageId={focus} />;
 }
 
 const styles = StyleSheet.create({

@@ -29,6 +29,8 @@ import {
 } from "react-native";
 import { showAlert } from "../ui/showAlert";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusMessage } from "../../hooks/useFocusMessage";
+import { useReadingChat } from "../../utils/activeChat";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -136,9 +138,10 @@ function docType(name: string): string {
 }
 
 export function TeamThreadScreen(): React.ReactElement {
-  const params = useLocalSearchParams<{ thread?: string }>();
+  const params = useLocalSearchParams<{ thread?: string; focusMessageId?: string }>();
   const threadId = typeof params.thread === "string" ? params.thread : null;
-  return <TeamAccessGate>{(userId) => <TeamThread userId={userId} threadId={threadId} />}</TeamAccessGate>;
+  const focusMessageId = typeof params.focusMessageId === "string" ? params.focusMessageId : null;
+  return <TeamAccessGate>{(userId) => <TeamThread userId={userId} threadId={threadId} focusMessageId={focusMessageId} />}</TeamAccessGate>;
 }
 
 function TeamImage({ userId, attachment, style }: { userId: string; attachment: TeamAttachment; style: StyleProp<ViewStyle> }): React.ReactElement {
@@ -194,7 +197,7 @@ function messageFacts(message: TeamMessage): HostChatMessageFacts {
   return { id: message.id, senderKey: message.author_id ?? message.id, createdAt: message.created_at, mine: message.mine, kind: "message" };
 }
 
-function TeamThread({ userId, threadId }: { userId: string; threadId: string | null }): React.ReactElement {
+function TeamThread({ userId, threadId, focusMessageId }: { userId: string; threadId: string | null; focusMessageId: string | null }): React.ReactElement {
   const kit = teamChatKit();
   const { HostChatThread, HostChatComposer, HostChatKeyboardFrame } = kit;
   const { t, language } = useTeamText();
@@ -204,6 +207,15 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
   const keyboardHeight = useKeyboardHeight();
   const { query, messages, thread, members } = useTeamMessages(userId, threadId, threadId !== null);
   useTeamRealtime(userId, threadId, threadId !== null);
+  useReadingChat(threadId); // #4931 — no banner for the chat on screen
+  const messageIds = useMemo(() => messages.map((message) => message.id), [messages]);
+  useFocusMessage({
+    messageId: focusMessageId,
+    loadedIds: messageIds,
+    hasEarlier: Boolean(query.hasNextPage),
+    loading: query.isPending || Boolean(query.isFetchingNextPage),
+    loadEarlier: () => void query.fetchNextPage(),
+  });
 
   const [body, setBody] = useState("");
   const [replyTo, setReplyTo] = useState<TeamMessage | null>(null);
@@ -575,6 +587,7 @@ function TeamThread({ userId, threadId }: { userId: string; threadId: string | n
           newestMessageId={newestMessage?.id ?? null}
           newestIsMine={newestMessage?.mine ?? false}
           testID="team-message-scroll"
+          focusMessageId={focusMessageId}
         />
 
         <HostChatComposer

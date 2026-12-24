@@ -22,7 +22,7 @@ const LazyDiscountList = React.lazy(async () => {
 export default function DiscountsRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const params = useLocalSearchParams<{ id: string | string[] }>();
+  const params = useLocalSearchParams<{ id: string | string[]; focus?: string }>();
   const brandId = Array.isArray(params.id) ? params.id[0] : params.id;
   const { rank } = useCurrentBrandRole(brandId ?? null);
   const { data: brand } = useBrand(brandId ?? null);
@@ -84,6 +84,7 @@ export default function DiscountsRoute(): React.ReactElement {
       {brandId ? (
         <Suspense fallback={null}>
           <LazyDiscountList
+          focusDiscountId={typeof params.focus === "string" ? params.focus : null}
             brandId={brandId}
             rank={rank}
             currencyCode={

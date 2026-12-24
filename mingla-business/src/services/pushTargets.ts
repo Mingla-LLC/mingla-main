@@ -141,7 +141,7 @@ function exactTarget(type: string, data: BusinessPushData, link: Link, brandId: 
     case "business.venue_order_placed":
     case "business.venue_order_unacknowledged": {
       const order = idOf(data, "venueOrderId", "orderId");
-      return venueId ? withQuery(`/venue/${venueId}?module=orders`, { order }) : null;
+      return venueId ? withQuery(`/venue/${venueId}?module=orders`, { item: order }) : null;
     }
 
     case "business.venue_order_ready":

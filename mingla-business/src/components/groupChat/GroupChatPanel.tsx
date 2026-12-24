@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useReadingChat } from "../../utils/activeChat";
 import { showAlert } from "../ui/showAlert";
 // Library-recommended primitive for sticky-composer-above-keyboard pattern.
 // react-native-keyboard-controller is the canonical Mingla keyboard library
@@ -145,6 +146,8 @@ export interface GroupChatThreadBinding {
   onSendConfirmed: () => void;
   /** The guest side was read (the inbox and switcher badges refresh). */
   onRead?: () => void;
+  /** #4931: the message a tapped push named. */
+  focusMessageId?: string | null;
   /** #4420 SC-15: message text with tappable links, from the thread. */
   renderText?: (content: string, mine: boolean) => React.ReactNode;
 }
@@ -160,9 +163,11 @@ export interface GroupChatPanelProps {
   thread?: GroupChatThreadBinding;
   /** #4420: a brand with a Guest chat but no Team chat says why Team is missing. */
   teamUnavailable?: boolean;
+  /** #4931: the message to show, when there is no surrounding thread. */
+  focusMessageId?: string | null;
 }
 
-export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId, embedded = false, thread, teamUnavailable = false }) => {
+export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId, embedded = false, thread, teamUnavailable = false, focusMessageId = null }) => {
   const router = useRouter();
   const { t, language } = useBusinessMediaTranslation();
   const kit = groupChatKit();
@@ -247,6 +252,18 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   // `inverted` alone. See the SmartScrollView import note for the trap that
   // rule exists to avoid.
   const invertedMessages = useMemo(() => sortedMessages.slice().reverse(), [sortedMessages]);
+
+  // #4931 — no banner for this chat while it is on screen; show the message a push named.
+  useReadingChat(chat.conversation?.id);
+  const focusId = thread?.focusMessageId ?? focusMessageId;
+  const focusedId = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusId === null || focusId === undefined || focusedId.current === focusId) return;
+    const index = invertedMessages.findIndex((message) => message.id === focusId);
+    if (index < 0) return;
+    focusedId.current = focusId;
+    listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
+  }, [focusId, invertedMessages]);
 
   // #4420: the team member has now seen the Guests side (inbox + switcher
   // badges). A failed mark only leaves a badge up, so it is logged.
@@ -745,6 +762,9 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
         contentContainerStyle={styles.messagesContent}
         showsVerticalScrollIndicator={false}
         inverted
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+        }}
         data={invertedMessages}
         keyExtractor={(message) => message.id}
         ListEmptyComponent={guestCount === 0 ? (

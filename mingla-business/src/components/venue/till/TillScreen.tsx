@@ -137,6 +137,8 @@ export interface TillScreenProps {
   prefill?: TillPrefill | null;
   /** Open on the Open checks list (from Orders › Open checks). */
   openChecksOnStart?: boolean;
+  /** #4931: the check a tapped push is about. */
+  initialCheckId?: string | null;
   /** #4490 O5: on a Till device, "{name} is selling · Switch" (TillGate). */
   sellerSlot?: React.ReactNode;
   /** #4490 O5: who may approve a refund or a sent void on the spot (TillGate). */
@@ -160,6 +162,7 @@ export function TillScreen({
   venueId,
   prefill = null,
   openChecksOnStart = false,
+  initialCheckId = null,
   sellerSlot = null,
   stepUpApprovers = NO_APPROVERS,
   soldOutSlot = null,
@@ -180,6 +183,16 @@ export function TillScreen({
   const [checksOpen, setChecksOpen] = useState(openChecksOnStart);
 
   const checksQuery = useTillChecks(venueId, true);
+  // #4931 — open the named check once it is known; otherwise the list stays up.
+  const openedCheck = useRef(false);
+  useEffect(() => {
+    const checks = checksQuery.data;
+    if (initialCheckId === null || openedCheck.current || checks === undefined || checks === null) return;
+    openedCheck.current = true;
+    if (![...checks.open, ...checks.paid].some((c) => c.id === initialCheckId)) return;
+    setSaleId(initialCheckId);
+    setChecksOpen(false);
+  }, [checksQuery.data, initialCheckId]);
   const actions = useTillActions(venueId);
 
   const [tab, setTab] = useState<"menu" | "entry" | "hour" | "tables">(prefill?.tab ?? "menu");
