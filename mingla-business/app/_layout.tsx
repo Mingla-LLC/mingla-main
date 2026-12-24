@@ -112,9 +112,15 @@ import {
   onNotificationClicked,
 } from "../src/services/oneSignalService";
 import { ensurePushRegistrationOnForeground } from "../src/services/pushRegistrationHealth";
+import { setPushDeviceUser } from "../src/services/pushDeviceRegistration";
+import {
+  HELD_PUSH_TTL_MS,
+  holdHostPush,
+  openHostPush,
+  replayHeldHostPush,
+} from "../src/services/pushTap";
 import {
   processBusinessNotification,
-  type BusinessNavTarget,
 } from "../src/services/businessNotificationRouting";
 import {
   consumeBusinessPushLaunchTarget,
@@ -167,9 +173,9 @@ installWebDocumentCss();
 const WEB_MEDIA_ROUTE =
   Platform.OS === "web" && typeof window !== "undefined" ? buyerMediaRoute : null;
 
-// Sub-B: a tap that arrives before auth is stashed here + replayed post-login
-// (mirrors the consumer deferred-deeplink pattern). Keyed in AsyncStorage so a
-// cold-launch from a tap survives the auth gate.
+// A content link opened signed out is stashed here and replayed after sign-in.
+// #4931: an entry older than 24 hours is dropped (push taps are held by
+// `heldPushTap`, which also checks whose they are).
 const DEFERRED_PUSH_TARGET_KEY = "mingla-business.deferredPushTarget.v1";
 
 // ORCH-1318 (§B.3/§E.1, business B1) — AppsFlyer OneLink referral capture key.
@@ -756,22 +762,21 @@ function RootLayoutInner(): React.ReactElement {
       },
     );
 
-    // Tap (tray / lock screen / banner): mark read + track + navigate. When
-    // unauthenticated, stash the resolved target for post-login replay. When
-    // authenticated but boot index → Home can still win, hold the target.
+    // Tap (tray / lock screen / banner): mark read + track + open. A tap that
+    // cannot open yet (signed out, starting up) is held for this person only,
+    // for 24 hours (#4931).
     const removeClicked = onNotificationClicked((data) => {
       if (typeof data.type !== "string") return;
+      if (userId === null || !navigationStartupSettled) {
+        holdHostPush(data, userId);
+        return;
+      }
       processBusinessNotification(data, {
-        router,
+        router: { push: () => openHostPush(data, router) },
         isAuthenticated: userId !== null,
         navigationStartupSettled,
         holdLaunchTarget: holdBusinessPushLaunchTarget,
-        stashDeferred: (target: BusinessNavTarget) => {
-          void AsyncStorage.setItem(
-            DEFERRED_PUSH_TARGET_KEY,
-            JSON.stringify({ target, ts: Date.now() }),
-          );
-        },
+        stashDeferred: () => {},
       });
     });
 
@@ -781,21 +786,27 @@ function RootLayoutInner(): React.ReactElement {
     };
   }, [router, userId, navigationStartupSettled, pathname]);
 
-  // #3720 — flush a held authenticated push target once startup navigation
-  // has settled (auth ready and no longer on boot `/`), so index → Home cannot
-  // overwrite Community → Roadmap.
+  // #3720 + #4931 — open a held tap once signed in and startup has settled, so
+  // index → Home cannot overwrite it. `replayHeldHostPush` checks its age and
+  // whose it is, and takes it exactly once.
   useEffect(() => {
-    if (!navigationStartupSettled) return;
+    if (userId === null || !navigationStartupSettled) return;
+    // In memory: a content link. A push tap is persisted, with its ids.
     const target = consumeBusinessPushLaunchTarget();
-    if (target !== null) {
-      router.push(target as never);
-    }
-  }, [navigationStartupSettled, router]);
+    if (target !== null) router.push(target as never);
+    replayHeldHostPush(userId, (data) => {
+      processBusinessNotification(data, {
+        router: { push: () => openHostPush(data, router) },
+        isAuthenticated: true,
+        navigationStartupSettled: true,
+        holdLaunchTarget: holdBusinessPushLaunchTarget,
+        stashDeferred: () => {},
+      });
+    });
+  }, [userId, navigationStartupSettled, router]);
 
-  // META-ORCH-1074 Sub-B — replay a deferred push target once auth is ready.
-  // A tap while logged out stashed a path; after sign-in, push only once
-  // startup is settled (same cold-start Home race). If storage resolves after
-  // settle, push immediately; otherwise hold for the flush effect above.
+  // Replay a stashed content link once signed in and startup has settled (the
+  // same cold-start Home race); hold it if storage resolves first.
   useEffect(() => {
     if (userId === null) return;
     let cancelled = false;
@@ -804,10 +815,11 @@ function RootLayoutInner(): React.ReactElement {
         const raw = await AsyncStorage.getItem(DEFERRED_PUSH_TARGET_KEY);
         if (raw === null || cancelled) return;
         await AsyncStorage.removeItem(DEFERRED_PUSH_TARGET_KEY);
-        const parsed = JSON.parse(raw) as { target?: string };
+        const parsed = JSON.parse(raw) as { target?: string; ts?: number };
         if (typeof parsed.target !== "string" || parsed.target.length === 0) {
           return;
         }
+        if (Date.now() - (parsed.ts ?? 0) > HELD_PUSH_TTL_MS) return;
         if (navigationStartupSettled) {
           router.push(parsed.target as never);
         } else {
@@ -816,7 +828,7 @@ function RootLayoutInner(): React.ReactElement {
       } catch (err) {
         if (__DEV__) {
           // eslint-disable-next-line no-console
-          console.warn("[_layout] deferred push replay failed:", err);
+          console.warn("[_layout] deferred link replay failed:", err);
         }
       }
     })();
@@ -824,6 +836,11 @@ function RootLayoutInner(): React.ReactElement {
       cancelled = true;
     };
   }, [userId, navigationStartupSettled, router]);
+
+  // #4931 — report this phone for Mingla's own push sender (no-op on web).
+  useEffect(() => {
+    setPushDeviceUser(userId);
+  }, [userId]);
 
   // Cycle 17d §C — TTL evict ended-event entries from phone stores (30d post end_at).
   // Runs once after auth bootstrap completes (signal that Zustand persist hydration is done).

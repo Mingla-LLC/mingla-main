@@ -45,6 +45,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCloseOnPushTap } from "../../utils/closeOverlaysBus";
 import {
   BackHandler,
   Dimensions,
@@ -228,6 +229,7 @@ const TopSheetNative: React.FC<TopSheetProps> = ({
   const closedY = -panelHeight; // hidden above its anchor (slid up behind topbar)
   const openY = 0;
 
+  useCloseOnPushTap(visible, onClose); // #4931 — a tapped push clears the screen
   const [mounted, setMounted] = useState<boolean>(visible);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 

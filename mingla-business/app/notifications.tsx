@@ -28,10 +28,9 @@ import { LazyPushOffBanner } from "../src/components/notifications/LazyPushOffBa
 import { useBusinessNotificationsInbox } from "../src/hooks/useBusinessNotifications";
 import { useAuth } from "../src/context/AuthContext";
 import { useCurrentBrand } from "../src/hooks/useCurrentBrand";
-import {
-  resolveBusinessNavTarget,
-  type BusinessPushData,
-} from "../src/services/businessNotificationRouting";
+import type { BusinessPushData } from "../src/services/businessNotificationRouting";
+import { openPushData } from "../src/services/pushOpen";
+import { pushOpenDeps } from "../src/services/pushOpenDeps";
 import { HapticFeedback } from "../src/utils/hapticFeedback";
 import type { BusinessNotification } from "../src/hooks/useBusinessNotifications";
 
@@ -86,9 +85,8 @@ export default function NotificationsRoute(): React.ReactElement {
       ? "This removes 1 read notification from your inbox. Unread ones stay. You can’t undo this here."
       : `This removes ${frozenReadCount} read notifications from your inbox. Unread ones stay. You can’t undo this here.`;
 
-  // Tap on a row → resolve the row's deep link / type to an expo-router path
-  // and navigate (the same routing map Sub-B's push tap uses). The screen
-  // already marked the row read optimistically.
+  // Tap on a row → the same resolver as a push tap (#4931): the item's brand
+  // first, then the exact item. Back returns to this list, so nothing is closed.
   const handleOpenDeepLink = useCallback(
     (deepLink: string, n: BusinessNotification): void => {
       const data: BusinessPushData = {
@@ -97,8 +95,9 @@ export default function NotificationsRoute(): React.ReactElement {
         brandId: n.brand_id ?? undefined,
         ...(n.data ?? {}),
       };
-      const target = resolveBusinessNavTarget(data);
-      router.push(target as never);
+      // The row is this person's own, so there is no recipient to check.
+      delete data.notificationId;
+      void openPushData(data, { ...pushOpenDeps(router), closeOnTop: () => {} });
     },
     [router],
   );
