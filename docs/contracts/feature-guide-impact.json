@@ -341,6 +341,15 @@
         "mingla-business/src/components/event/AddToCalendarChooser.tsx",
         "mingla-business/src/components/event/useAddToCalendar.tsx",
         "mingla-business/src/constants/publicUrls.ts",
+        "app-mobile/src/components/purchases/PurchaseMoneyLines.tsx",
+        "app-mobile/src/hooks/useMyOrderMoney.ts",
+        "app-mobile/src/services/orderMoneyService.ts",
+        "mingla-business/src/components/money/LazyOrderMoney.tsx",
+        "mingla-business/src/components/money/OrderMoneyLinesView.tsx",
+        "mingla-business/src/hooks/useOrderMoney.ts",
+        "mingla-business/src/services/orderMoneyService.ts",
+        "packages/brand-rendering/OrderMoneyReceipt.tsx",
+        "packages/offering-rendering/orderMoneyRows.ts",
         "packages/offering-rendering/orderMoneyLines.ts",
         "packages/offering-rendering/orderMoneyLines.examples.json"
       ]
@@ -950,6 +959,8 @@
         "supabase/migrations/20280707424430_issue_4430_gig_money_and_notices.sql",
         "mingla-business/src/components/referrals/PromoterHomeView.tsx",
         "mingla-business/src/components/referrals/ReferralHomeView.tsx",
+        "mingla-business/src/components/referrals/referralWords.ts",
+        "mingla-business/src/services/referralService.ts",
         "mingla-business/src/components/referrals/ReferralOfferSheet.tsx",
         "supabase/migrations/20290401060000_issue_5022_referral_voucher_refused.sql",
         "packages/offering-rendering/referralOfferRefusalCopy.ts"
@@ -3689,6 +3700,7 @@
         "mingla-business/src/utils/isDoorOrder.ts",
         "mingla-business/src/utils/moneySummary.ts",
         "mingla-business/src/utils/paymentMethodLabels.ts",
+        "mingla-business/src/utils/fullPriceMoney.ts",
         "mingla-business/src/utils/reconciliation.ts",
         "mingla-business/src/utils/tapToPayBrandEligible.ts",
         "supabase/functions/_shared/doorPay.ts",
@@ -4340,6 +4352,7 @@
     {
       "capability_key": "stays-hosting",
       "paths": [
+        "app-mobile/app/stay/[groupId].tsx",
         "packages/brand-rendering/StayReservationDetail.tsx",
         "mingla-business/app/stay/[groupId].tsx",
         "mingla-business/src/components/stay/StayActionBar.tsx",

@@ -29,6 +29,8 @@ module.exports = {
     ),
   },
   testMatch: [
+    // #5022 — a guest's purchase money lines, in their own language.
+    "**/__tests__/issue_5022_*.render.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.happy.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.adversarial.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2788.singleReactOwner.test.cjs",

@@ -68,6 +68,8 @@ export interface GuestReservationConfirmResult {
   guestCancelToken?: string;
   buyerContact?: { email: string; phoneLast4: string | null };
   claim?: { shortUrl: string | null; code: string | null };
+  /** #5022 — the deposit's money, from the server; read it before showing it. */
+  moneyLines?: unknown;
 }
 
 export interface GuestVenueRefundSummary {

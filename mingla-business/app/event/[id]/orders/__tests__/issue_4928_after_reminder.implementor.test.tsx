@@ -146,7 +146,8 @@ describe("#4928 S3 — After reminder in Orders", () => {
     rank = 10;
     rpc.mockResolvedValue({ data: [O_BACK], error: null });
     const t = await mount();
-    expect(rpc).not.toHaveBeenCalled();
+    // #5022: the list also asks for its orders' money lines, in one call.
+    expect(rpc.mock.calls.map((call) => call[0])).not.toContain("biz_event_recovered_order_ids");
     expect(t.root.findAllByProps({ testID: `order-${O_BACK}-after-reminder` })).toHaveLength(0);
   });
 

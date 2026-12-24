@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/email/__tests__/issue_5022_receipt_money.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-5022-05-receipt-money",
+  "profile": "deno-2-unit"
+}

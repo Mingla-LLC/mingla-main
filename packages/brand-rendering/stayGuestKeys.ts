@@ -1,5 +1,8 @@
 export const stayGuestKeys = {
   all: ["stayGuest"] as const,
+  // Issue #5022 — the signed-in guest's money lines for one stay.
+  money: (userId: string, groupId: string, state: string) =>
+    ["stayGuest", "money", userId, groupId, state] as const,
   detail: (venueId: string) => [...stayGuestKeys.all, "detail", venueId] as const,
   search: (
     venueId: string,

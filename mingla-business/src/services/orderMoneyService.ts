@@ -56,7 +56,25 @@ export async function fetchOrderMoney(
     if (money === null) console.warn("[order-money] not readable", kind, id);
     else result.set(id, money);
   }
+  const missing = ids.filter((id) => !(id in answer)).length;
+  if (missing > 0) console.warn(`[order-money] no lines for ${missing} ${kind} order(s)`);
   return result;
+}
+
+/** A signed-in buyer's own order; throws when there are no lines to show. */
+export async function fetchMyOrderMoney(
+  kind: OrderMoneyKind,
+  id: string,
+): Promise<OrderMoneyLines> {
+  const { data, error } = await supabase.rpc("my_order_money_lines", {
+    p_kind: kind,
+    p_ids: [id],
+    p_with_items: true,
+  });
+  if (error !== null) throw new Error(error.message);
+  const money = readOrderMoneyLines(isMap(data) ? data[id] : null);
+  if (money === null) throw new Error("order_money_unreadable");
+  return money;
 }
 
 export async function fetchOrderDisputes(

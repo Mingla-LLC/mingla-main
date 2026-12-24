@@ -55,7 +55,7 @@ export function OrderMoneyLinesView({
     const label = orderMoneyRowLabel(row, { buyer, settled: rows.settled });
     const strong = row.kind === "total";
     // #4830: a Buy X, get Y line reads zero in the order's currency, never "Free".
-    const nothing = row.amountMinor === 0 && row.item?.free !== true && (row.kind === "total" || row.wasMinor === null);
+    const nothing = row.amountMinor === 0 && row.item?.free !== true;
     const value = nothing ? "Free" : `${row.minus ? "−" : ""}${amount(row.amountMinor)}`;
     const was = row.wasMinor === null ? null : amount(row.wasMinor);
     const due = row.dueAt === null ? null : dayOf(row.dueAt);
