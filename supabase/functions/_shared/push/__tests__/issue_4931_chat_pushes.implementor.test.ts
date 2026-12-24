@@ -288,12 +288,12 @@ test("a pay link opens the order in the app and still opens the payment page", a
   }
 });
 
-test("a Host notice carries its brand, and its saved row keeps the link it always had", async () => {
+test("a Host notice carries its brand, and its saved row opens the same page", async () => {
   reset({ route: "provider" });
   const deepLink = "mingla-business://payments";
   await dispatch({ userId: ANNA, brandId: id(40), type: "business.payout_paid", title: "Paid", body: "Money sent", data: { payoutId: id(41) }, deepLink, idempotencyKey: "p1" });
   assertEquals([oldProvider[0].data.brandId, oldProvider[0].data.deepLink], [id(40), `mingla-business://brand/${id(40)}/payments`]);
-  assertEquals([db.notifications[0].deep_link, db.notifications[0].data.deepLink, db.notifications[0].data.brandId], [deepLink, deepLink, undefined]);
+  assertEquals([db.notifications[0].deep_link, db.notifications[0].data.deepLink, db.notifications[0].data.brandId], [oldProvider[0].data.deepLink, oldProvider[0].data.deepLink, id(40)]);
 });
 
 // ── Notices that come through the outbox ──────────────────────────────────────────────────

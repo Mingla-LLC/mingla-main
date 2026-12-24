@@ -2,7 +2,7 @@
 //
 // A row with no `link` keeps the sender's own link, which was run through the installed app's link
 // code and opens the right place. The coverage test repeats that for every row.
-import { type Data, each, idIn, keyFor, linkTo, pictureOf, type PushKind, row, str } from "./types.ts";
+import { type Data, each, idIn, keyFor, linkTo, pictureOf, type PushKind, row, str, withShort } from "./types.ts";
 
 /** The other person's profile. */
 const profile = (d: Data) => {
@@ -58,7 +58,7 @@ const planRow: Partial<PushKind> = {
 };
 const personRow: Partial<PushKind> = { picture: senderPicture };
 
-export const explorerKinds: Record<string, PushKind> = {
+const rows: Record<string, PushKind> = {
   // ── Chats ──────────────────────────────────────────────────────────────────
   direct_message_received: row("chats", "pop", { picture: senderPicture, group: keyFor("dm", "conversationId") }),
   direct_card_message: row("chats", "pop", { picture: senderPicture, group: keyFor("dm", "conversationId") }),
@@ -126,10 +126,15 @@ export const explorerKinds: Record<string, PushKind> = {
   // To the person who invited them.
   rsvp_guest_released: row("orders", "quiet", { link: linkTo("eventId", event), picture: eventPicture }),
   rsvp_event_updated: row("orders", "pop", rsvpRow),
-  // The event or one night is cancelled: their order, their RSVP, or the event.
+  // The event or one night is cancelled: their order, their RSVP, or the page the sender chose,
+  // because a hidden event's page no longer opens.
   buyer_event_cancelled: row("tickets", "pop", {
     ...rsvpRow,
-    link: (d) => idIn(d, "orderId") ? purchase("order", idIn(d, "orderId")!) : rsvpRow.link!(d),
+    link: (d) => {
+      const order = idIn(d, "orderId");
+      if (order) return purchase("order", order);
+      return idIn(d, "registrationId") ? rsvpRow.link!(d) : str(d, "deepLink") ?? rsvpRow.link!(d);
+    },
   }),
   offering_invitation: row("updates", "pop", { link: linkTo("eventId", event), picture: eventPicture }),
   brand_form_request: row("tickets", "pop", { picture: eventPicture }),
@@ -219,7 +224,106 @@ export const explorerKinds: Record<string, PushKind> = {
     { ...row("news", "quiet"), purpose: "promo" },
   ),
   // What Mingla staff send to everyone from Admin. It makes a sound, and the news channel never does.
-  mingla_updates: row("updates", "pop", { purpose: "promo" }),
+  mingla_updates: row("updates", "pop", { purpose: "promo", stack: "mingla_news" }),
   // The page these open comes from the names of the brand and the event, not from ids.
   ...each(["brand_offering_invite", "brand_campaign_push"], { ...row("news", "quiet", { picture: brandPicture }), purpose: "promo" }),
 };
+
+// The line under the title in both apps: 32 characters or fewer.
+export const explorerKinds = withShort(rows, {
+  "Sent you a message": "direct_message_received message",
+  "Shared a card with you": "direct_card_message",
+  "New messages in this chat": "board_message_received",
+  "Mentioned you in a chat": "board_message_mention mention",
+  "Commented on a card": "board_card_message",
+  "Replied to your question": "explorer.brand_enquiry_reply",
+  "Wants to be friends": "friend_request_received",
+  "Wants to pair with you": "pair_request_received",
+  "You’re friends now": "friend_request_accepted",
+  "You’re paired now": "pair_request_accepted",
+  "Saved a new place": "paired_user_saved_card",
+  "Went somewhere new": "paired_user_visited",
+  "See what they’re going to": "friend_going_to_event",
+  "Plan something for them": "birthday_reminder",
+  "Plan something together": "holiday_reminder",
+  "Invited you to a plan": "collaboration_invite_received",
+  "A pick is locked in": "session_card_locked",
+  "The time is set": "session_plan_scheduled",
+  "You all liked the same place": "board_card_matched",
+  "Joined your plan": "collaboration_invite_accepted session_member_joined",
+  "Can’t make your plan": "collaboration_invite_declined",
+  "Left your plan": "session_member_left",
+  "Something new in your plan": "board_card_saved board_card_voted board_card_rsvp",
+  "This plan was removed": "session_deleted",
+  "It’s today": "calendar_reminder_today",
+  "It’s tomorrow": "calendar_reminder_tomorrow",
+  "How was it?": "visit_feedback_prompt",
+  "Your ticket is ready": "buyer_purchase_confirmation",
+  "Coming up soon": "buyer_event_reminder",
+  "See where to meet": "buyer_meeting_point_sent",
+  "Your order was cancelled": "buyer_order_cancelled",
+  "Your refund is on its way": "buyer_refund_issued",
+  "Your refund needs attention": "buyer_refund_failed",
+  "Your refund was updated": "source_refund_buyer_state stay_refund_state venue_refund_state",
+  "Your money was sent": "payout_paid creator.gig.released creator.referral.paid consumer.referral.paid consumer.local.paid",
+  "Thanks for chipping in": "buyer_contribution_receipt",
+  "A payment is due": "installment_reminder installment_pay_link stay_payment_required venue_payment_required venue_balance_due",
+  "Your bank needs your OK": "installment_approval_required",
+  "Your pass is ready": "rsvp_pass",
+  "You’re approved": "rsvp_approved",
+  "You’re off the waitlist": "rsvp_waitlist_promoted",
+  "Your reply is in": "rsvp_acknowledgement",
+  "Your request wasn’t approved": "rsvp_denied",
+  "You’re no longer on the list": "rsvp_removed",
+  "Your guest can’t make it": "rsvp_guest_released",
+  "The details changed": "rsvp_event_updated",
+  "This event is cancelled": "buyer_event_cancelled",
+  "You’re invited": "offering_invitation",
+  "The host needs a few details": "brand_form_request",
+  "A spot just opened": "waitlist_spot_open",
+  "Claim your attendance": "attendance_claim_available",
+  "Your booking is confirmed": "buyer_reservation_confirmed stay_reservation_confirmed venue_booking_confirmed",
+  "Your booking changed": "buyer_reservation_changed venue_booking_changed",
+  "Your booking was cancelled": "buyer_reservation_cancelled stay_reservation_cancelled venue_booking_cancelled",
+  "Your booking is coming up": "buyer_reservation_reminder stay_reservation_reminder venue_visit_reminder",
+  "Your request was sent": "stay_request_received",
+  "Your request wasn’t accepted": "stay_request_declined venue_request_declined",
+  "Your request ran out of time": "venue_request_expired",
+  "Your hold ends soon": "venue_hold_expiring",
+  "A payment is overdue": "venue_balance_overdue",
+  "Your balance is paid": "venue_balance_paid",
+  "Your membership renews soon": "venue_membership_renewal",
+  "Your table is ready": "venue_table_opened venue_waitlist_ready",
+  "This gig is off": "creator.gig.cancelled creator.gig.offer_cancelled",
+  "Your gig was updated": "creator.gig.counter_answered creator.gig.script_locked creator.gig.shoot_confirmed creator.gig.video_approved",
+  "There’s a problem with this gig": "creator.gig.dispute",
+  "Your gig needs a change": "creator.gig.fix_requested creator.gig.posts_failed",
+  "You have a new offer": "creator.gig.offer",
+  "This offer ends soon": "creator.gig.offer_expiring",
+  "You missed a post": "creator.gig.post_missed",
+  "Your post is due": "creator.gig.post_reminder consumer.local.submit_reminder",
+  "A gig that suits you": "creator.gig.match",
+  "Rate this gig": "creator.gig.rate",
+  "Your creator check was updated": "creator.verify.state",
+  "You earned something": "creator.referral.sale consumer.referral.earned referral_credited",
+  "You reached a new level": "creator.referral.tier_up",
+  "You can earn with this host": "creator.referral.invite",
+  "An earning was taken back": "creator.referral.reversed",
+  "Your payout didn’t go through": "creator.referral.payout_failed",
+  "Claim your reward": "consumer.referral.claim consumer.referral.voucher",
+  "Tell us where to pay you": "consumer.referral.payout_account_needed payee.payout_account_needed",
+  "Check your payout details": "payee.payout_account_needs_attention",
+  "Your application was updated": "consumer.local.application_update",
+  "Your pick needs a change": "consumer.local.changes_requested",
+  "Choose your next pick": "consumer.local.pick_open consumer.local.pick_reminder",
+  "Your pick is live": "consumer.local.published",
+  "The Mingla team replied": "explorer.support_reply",
+  "Your request was updated": "explorer.support_status_changed",
+  "Something you asked for is here": "explorer.support_product_update",
+  "Finish setting up": "onboarding_incomplete",
+  "Your trial ends soon": "trial_ending",
+  "See what’s on near you": "re_engagement re_engagement_3d re_engagement_7d weekly_digest discover_city_plans_live",
+  "Still thinking about it?": "explorer_save_nudge",
+  "News from Mingla": "community_announcement mingla_updates",
+  "From a host": "brand_offering_invite brand_campaign_push",
+});

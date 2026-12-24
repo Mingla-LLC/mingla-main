@@ -18,6 +18,7 @@ const persisted = {
 function input() {
   return {
     userId,
+    rowId: "49310000-0000-4000-8000-0000000000c1",
     title: persisted.title,
     body: persisted.body,
     routingType: "offering_invitation" as const,

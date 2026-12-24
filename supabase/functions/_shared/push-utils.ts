@@ -75,6 +75,8 @@ export function resolveOneSignalApp(
 
 export interface PushPayload {
   targetUserId: string; // Supabase UUID — maps to OneSignal external_id
+  // MINGLA-INVARIANT: I-4931-PUSH-HAS-ITS-ROW | issue #4931 | A push cannot be sent without the id of its saved notification (saveInboxRow in push/inboxRow.ts); a sender without one does not compile.
+  rowId: string;
   title: string;
   body: string;
   data?: Record<string, unknown>;
@@ -244,13 +246,12 @@ export function ownSenderMessage(
   const linked = linkedData(raw);
   const kind = linked.kind;
   // recipientId lets the app ignore an old notification left on a phone someone else now uses.
-  const data = { ...linked.data, recipientId: payload.targetUserId };
+  const data = { ...linked.data, notificationId: payload.rowId, recipientId: payload.targetUserId };
   const row = pushKind(kind);
   const picture = row.picture?.(data) ?? null;
   const key = (offering ? undefined : (payload as PushPayload).dedupeKey) ??
     payload.oneSignalIdempotencyKey ??
-    (typeof raw.notificationId === "string" ? raw.notificationId : null) ??
-    crypto.randomUUID();
+    payload.rowId;
   return {
     title: payload.title,
     body: payload.body,
@@ -409,7 +410,7 @@ export async function sendPush(
     },
     headings: { en: payload.title },
     contents: { en: payload.body },
-    data: phoneData,
+    data: { ...phoneData, notificationId: payload.rowId },
     ...(payload.launchUrl && { url: payload.launchUrl }),
     ...(payload.oneSignalIdempotencyKey && {
       idempotency_key: payload.oneSignalIdempotencyKey,
@@ -589,11 +590,11 @@ export async function sendPush(
 }
 
 /**
- * Sends a push to multiple users. Fires in parallel, never throws.
- * Returns an array of booleans (one per user) indicating success/failure.
+ * Sends a push to several people, each with their own saved row. Fires in parallel, never throws.
+ * Returns an array of booleans (one per person) indicating success/failure.
  */
 export async function sendPushToMany(
-  userIds: string[],
+  recipients: ReadonlyArray<{ userId: string; rowId: string }>,
   title: string,
   body: string,
   data?: Record<string, unknown>,
@@ -603,9 +604,10 @@ export async function sendPushToMany(
   app?: OneSignalAppType,
 ): Promise<boolean[]> {
   return Promise.all(
-    userIds.map((userId) =>
+    recipients.map(({ userId, rowId }) =>
       sendPush({
         targetUserId: userId,
+        rowId,
         title,
         body,
         data,

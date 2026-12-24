@@ -1,10 +1,10 @@
 import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unless MINGLA_SEND_ALLOWLIST is set)
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { resolveOneSignalApp, sendPush } from "../_shared/push-utils.ts";
+import { type PushPayload, resolveOneSignalApp, sendPush } from "../_shared/push-utils.ts";
 import { pushRoute } from "../_shared/push/ownSender.ts";
 import { dispatchPushData } from "../_shared/push/pushKinds.ts";
-import { getTranslatedNotification } from "../_shared/push-translations.ts";
+import { type InboxClient, saveInboxRow } from "../_shared/push/inboxRow.ts";
 import {
   HOST_AD_NOTICE_TYPES,
   type HostAdNoticeType,
@@ -832,8 +832,8 @@ serve(async (req) => {
       emailCta,
       // The outbox drain re-drives a push whose inbox row may already exist.
       quietHoursRetry = false,
-      // #3645 — tokenized pay links are provider-transient and never become a
-      // notification row or outbox payload.
+      // #3645 — a tokenized pay link goes in the push only. Its notification row (#4931) names the
+      // order and never holds the link.
       transientPayLinkPush = false,
       oneSignalIdempotencyKey,
     } = payload;
@@ -895,8 +895,21 @@ serve(async (req) => {
           reason: "invalid_transient_pay_link_push",
         }, 400);
       }
+      const orderId = data.orderId ?? data.order_id;
+      const saved = await saveInboxRow(adminClient as unknown as InboxClient, {
+        userId,
+        kind: type,
+        title,
+        body: String(body).replace(/\bTap to pay securely\b/, "We sent you a link to pay"),
+        data: typeof orderId === "string" ? { orderId } : {},
+        key: `pay_link:${oneSignalIdempotencyKey}`,
+      });
+      if (!saved.ok) {
+        return jsonResponse({ success: false, pushSent: false, reason: "inbox_unavailable" }, 503);
+      }
       const pushSent = await sendPush({
         targetUserId: userId,
+        rowId: saved.id,
         title,
         body,
         data: { ...data, type, deepLink },
@@ -996,6 +1009,10 @@ serve(async (req) => {
     }
 
     let notificationId: string | null = null;
+    // In the person's language, when we have their wording.
+    let shown = { title: String(title), body: String(body) };
+    // The data also names every id the sender passed beside it. The row and the push both use it.
+    const pushData = dispatchPushData({ data, type, brandId, actorId, relatedId, relatedType, deepLink });
 
     // #4931: messages in a group chat share one saved row per 5 minutes. On our own sender every
     // message still updates the chat's one notification; each message is its own push.
@@ -1007,120 +1024,56 @@ serve(async (req) => {
       groupMessageId !== null && !!userId &&
       (await pushRoute(resolveOneSignalApp(type), userId)) === "mingla";
 
-    // ── Idempotency check ───────────────────────────────────────────────────
-    if (idempotencyKey && userId) {
-      const { data: existing } = await adminClient
-        .from("notifications")
-        .select("id")
-        .eq("idempotency_key", idempotencyKey)
-        .maybeSingle();
-
-      if (existing) {
-        notificationId = existing.id;
-        // #3720: a push re-driven by the outbox MUST fall through to the push
-        // path; returning "duplicate" here would make it undeliverable.
-        if (!emailTo && quietHoursRetry !== true && !(await updatesChat())) {
-          return jsonResponse({
-            success: true,
-            notificationId: existing.id,
-            pushSent: false,
-            reason: "duplicate",
-          });
-        }
-      }
-    }
-
-    // ── Rate limiting BEFORE insert (prevents in-app spam too) ──────────────
-    // Uses the notification `type` field (not idempotency key prefix) for accurate matching
-    if (idempotencyKey && userId && !notificationId) {
-      const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-
-      const { count } = await adminClient
-        .from("notifications")
-        .select("*", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .eq("type", type)
-        .gte("created_at", fiveMinutesAgo);
-
-      // Allow up to 10 notifications of the same type per 5-minute window
-      if ((count || 0) > 10) {
-        return jsonResponse({
-          success: true,
-          notificationId: null,
-          pushSent: false,
-          reason: "rate_limited",
-        });
-      }
-    }
-
-    // ── Insert notification record (in-app) ────────────────────────────────
-    if (userId && !notificationId) {
-      const insertPayload: Record<string, unknown> = {
-        user_id: userId,
-        type,
+    // ── Save the notification, or find the one already saved for this key ───
+    // MINGLA-INVARIANT: I-4931-FLOOD-SAVED-NOT-PUSHED | issue #4931 | Past 10 of one kind in 5 minutes a notification is still saved but not pushed; past 60 neither happens.
+    let flooded = false;
+    if (userId) {
+      const saved = await saveInboxRow(adminClient as unknown as InboxClient, {
+        userId,
+        kind: type,
         title,
         body,
-        // ORCH-1030 CONTRACT: callers MUST pass the deep link as the TOP-LEVEL
-        // `deepLink` field, NOT only nested inside `data`. This line OVERRIDES
-        // `data.deepLink` with the top-level value (or null) — so a caller that
-        // sets only `data: { deepLink }` and omits the top-level field gets its
-        // deep link SILENTLY NULLED in both `data.deepLink` (what the consumer
-        // app routes on) and the `deep_link` column. Pass both: `deepLink, data:
-        // { deepLink }`. (Bug fixed for birthday/holiday/board-message producers.)
-        data: { ...data, deepLink: deepLink || null },
-        brand_id: brandId || null,
-        deep_link: deepLink || null,
-        actor_id: actorId || null,
-        related_id: relatedId || null,
-        related_type: relatedType || null,
-        idempotency_key: idempotencyKey || null,
-        expires_at: expiresAt || null,
-        in_app_suppressed_at: businessChannels?.in_app === false
-          ? new Date().toISOString()
-          : null,
-      };
-
-      const { data: notification, error: insertError } = await adminClient
-        .from("notifications")
-        .insert(insertPayload)
-        .select("id")
-        .single();
-
-      if (insertError) {
-        if (insertError.code === "23505") {
-          if (!emailTo && !(await updatesChat())) {
-            return jsonResponse({
-              success: true,
-              notificationId: null,
-              pushSent: false,
-              emailSent: false,
-              reason: "duplicate",
-            });
-          }
-          const { data: concurrent } = await adminClient
+        data: pushData,
+        key: idempotencyKey || null,
+        brandId,
+        actorId,
+        relatedId,
+        relatedType,
+        expiresAt,
+        translate: true,
+        newestMessageId: groupMessageId,
+        mayInsert: async () => {
+          if (!idempotencyKey) return true;
+          const { count } = await adminClient
             .from("notifications")
-            .select("id")
-            .eq("idempotency_key", idempotencyKey)
-            .maybeSingle();
-          if (!concurrent?.id) {
-            return jsonResponse(
-              {
-                success: false,
-                reason: "notification_idempotency_lookup_failed",
-              },
-              500,
-            );
-          }
-          notificationId = concurrent.id;
-        } else {
-          console.error("[notify-dispatch] Insert error:", insertError);
-          return jsonResponse(
-            { success: false, reason: "Failed to insert notification" },
-            500,
-          );
+            .select("*", { count: "exact", head: true })
+            .eq("user_id", userId)
+            .eq("type", type)
+            .gte("created_at", new Date(Date.now() - 5 * 60 * 1000).toISOString());
+          flooded = (count || 0) >= 10;
+          return (count || 0) < 60;
+        },
+      });
+      if (saved.ok) {
+        notificationId = saved.id;
+        shown = { title: saved.title, body: saved.body };
+        // #3720: a push re-driven by the outbox MUST fall through to the push
+        // path; returning "duplicate" here would make it undeliverable.
+        if (!saved.created && !emailTo && quietHoursRetry !== true && !(await updatesChat())) {
+          return jsonResponse({ success: true, notificationId, pushSent: false, reason: "duplicate" });
+        }
+      } else if (saved.reason === "stopped") {
+        return jsonResponse({ success: true, notificationId: null, pushSent: false, reason: "rate_limited" });
+      } else if (saved.reason === "collision") {
+        // The key already belongs to another notification. An email that came with it still goes.
+        if (!emailTo) {
+          return jsonResponse({ success: true, notificationId: null, pushSent: false, reason: "duplicate" });
         }
       } else {
-        notificationId = notification.id;
+        return jsonResponse(
+          { success: false, reason: saved.reason === "private_link" ? "private_link" : "Failed to insert notification" },
+          saved.reason === "private_link" ? 400 : 500,
+        );
       }
     }
 
@@ -1161,6 +1114,17 @@ serve(async (req) => {
         emailSent,
         providerAccepted: emailSent,
         reason: "skip_push",
+      });
+    }
+
+    if (flooded) {
+      return jsonResponse({
+        success: true,
+        notificationId,
+        pushSent: false,
+        emailSent,
+        providerAccepted: emailSent,
+        reason: "rate_limited",
       });
     }
 
@@ -1257,26 +1221,17 @@ serve(async (req) => {
       }
     }
 
-    const { data: userProfile } = await adminClient
-      .from("profiles")
-      .select("preferred_language")
-      .eq("id", userId)
-      .maybeSingle();
-
     // ── Send push ───────────────────────────────────────────────────────────
-    // The data also names the notification (mark as read) and every id the sender passed beside it.
-    const pushData = dispatchPushData({ data, type, notificationId, brandId, actorId, relatedId, relatedType, deepLink });
-
     // META-ORCH-1074 Sub-A: route the push to the correct OneSignal application
     // by notification `type` prefix (business.*/stripe.* → business app; else
     // consumer). The in-app `notifications` row written above is identical
     // regardless of app — the inbox is a shared table and the client
     // prefix-filters at read time per I-PROPOSED-W. Only the push DELIVERY
     // target is parameterized here. — https://documentation.onesignal.com/docs/keys-and-ids
-    const pushPayload: Record<string, unknown> = {
+    const pushPayload: PushPayload = {
       targetUserId: userId,
-      title,
-      body,
+      rowId: notificationId,
+      ...shown,
       data: pushData,
       app: resolveOneSignalApp(type),
     };
@@ -1300,20 +1255,6 @@ serve(async (req) => {
     if (pushOverrides?.alwaysSound === true) pushPayload.alwaysSound = true;
     if (groupMessageId) pushPayload.dedupeKey = `chat:${groupMessageId}`;
 
-    // ── Translate push for non-English users ──────────────────────────────
-    const userLanguage = userProfile?.preferred_language || "en";
-    if (userLanguage !== "en") {
-      const translated = getTranslatedNotification(
-        type,
-        userLanguage,
-        (data ?? {}) as Record<string, string>,
-      );
-      if (translated) {
-        pushPayload.title = translated.title;
-        pushPayload.body = translated.body;
-      }
-    }
-
     // iOS badge increment — every push adds 1 to the app icon badge (Block 3 Pass 2 — hardened 2026-03-21)
     // Android ignores these fields. Badge resets to 0 when user opens NotificationsModal.
     pushPayload.iosBadgeType = "Increase";
@@ -1321,9 +1262,7 @@ serve(async (req) => {
 
     let pushSent = false;
     try {
-      pushSent = await sendPush(
-        pushPayload as unknown as Parameters<typeof sendPush>[0],
-      );
+      pushSent = await sendPush(pushPayload);
     } catch (pushErr) {
       console.warn("[notify-dispatch] Push send failed:", pushErr);
     }

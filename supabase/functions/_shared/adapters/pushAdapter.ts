@@ -15,6 +15,8 @@ import type { AdapterResult } from "./smsAdapter.ts";
 
 export interface PushSendInput {
   userId: string;
+  /** The saved notification this push belongs to (push/inboxRow.ts). */
+  rowId: string;
   title: string;
   body: string;
   data?: Record<string, unknown>;
@@ -129,6 +131,7 @@ async function send(
   if ("offeringAttemptId" in input) {
     return await sendPush({
       targetUserId: input.userId,
+      rowId: input.rowId,
       title: input.title,
       body: input.body,
       data: input.data ?? {},
@@ -148,6 +151,7 @@ async function send(
   let sentByMingla = false;
   const ok = await sendPush({
     targetUserId: input.userId,
+    rowId: input.rowId,
     title: input.title,
     body: input.body,
     data: input.data ?? {},

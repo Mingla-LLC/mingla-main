@@ -286,7 +286,8 @@ async function withServer(rpc: Record<string, () => Response>, run: (calls: Call
   }
 }
 const names = (calls: Call[]) => calls.map((c) => c.url.split("/").pop());
-const text = { targetUserId: USER, title: "Hi", body: "There" };
+const ROW = "49310000-0000-4000-8000-0000000000c1";
+const text = { targetUserId: USER, rowId: ROW, title: "Hi", body: "There" };
 
 Deno.test("switched off, or migration not applied: the old provider sends, nothing is queued", async () => {
   for (const route of [() => answer(200, "provider"), () => answer(404, { code: "PGRST202" })]) {
@@ -304,18 +305,18 @@ Deno.test("switched on: it is marked, queued once, labelled ours, and the old pr
   }, async (calls) => {
     const order: string[] = [];
     const r = await pushAdapter.send({ userId: USER, title: "Hi", body: "There", routingType: "business.order_paid",
-      data: { notificationId: "49310000-0000-4000-8000-0000000000c1", type: "business.order_paid" }, threadId: "event:e1",
+      rowId: ROW, data: { type: "business.order_paid" }, threadId: "event:e1",
       beforeProviderIo: () => { order.push(names(calls).join()); return Promise.resolve(); } });
     assertEquals([r.status, r.providerMessageId, r.provider], ["sent", MESSAGE, "mingla"]);
     assertEquals(names(calls), ["push_route_v1", "push_enqueue_v1"]);
     assertEquals(order, ["push_route_v1"], "marked after the route is known and before the push is queued");
     const { p_app, p_message } = calls[1].body;
-    assertEquals([p_app, p_message.kind, p_message.dedupe_key, p_message.group], ["business", "business.order_paid", "49310000-0000-4000-8000-0000000000c1", "event:e1"]);
+    assertEquals([p_app, p_message.kind, p_message.dedupe_key, p_message.data.notificationId, p_message.group], ["business", "business.order_paid", ROW, ROW, "event:e1"]);
   });
 });
 
 Deno.test("switched on: no phone is 'skipped', a queue that fails is a failure, an unknown route goes to the old provider", async () => {
-  const send = () => pushAdapter.send({ userId: USER, title: "Hi", body: "There" });
+  const send = () => pushAdapter.send({ userId: USER, rowId: ROW, title: "Hi", body: "There" });
   await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(200, { route: "mingla", message_id: MESSAGE, phones: 0 }) },
     async () => assertEquals((await send()).status, "skipped"));
   await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(500) }, async (calls) => {
@@ -330,7 +331,7 @@ Deno.test("switched on: no phone is 'skipped', a queue that fails is a failure, 
 
 Deno.test("the old provider's keys gone: someone on our sender still gets theirs, someone on the old one is a plain failure", async () => {
   const gone = ["ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY"];
-  const send = () => pushAdapter.send({ userId: USER, title: "Hi", body: "There" });
+  const send = () => pushAdapter.send({ userId: USER, rowId: ROW, title: "Hi", body: "There" });
   await withServer({ push_route_v1: () => answer(200, "mingla"), push_enqueue_v1: () => answer(200, { route: "mingla", message_id: MESSAGE, phones: 1 }) }, async () => {
     gone.forEach((k) => Deno.env.delete(k));
     assertEquals((await send()).status, "sent");
@@ -353,7 +354,7 @@ const rsvpClient = {
   from: (table: string) => ({
     select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ error: null, data: table === "notification_categories"
       ? { key: "rsvp_acknowledgement", active: true, default_channels: ["inapp", "push"] } : null }) }) }),
-    insert: () => Promise.resolve({ data: null, error: null }),
+    insert: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: ROW }, error: null }) }) }),
   }),
   rpc: () => Promise.resolve({ data: true, error: null }),
 } as unknown as MinimalClient;

@@ -15,9 +15,7 @@ Deno.test("preference lookup failure stops every durable or provider side effect
   const lookupFailure = position(
     '"business_notification_preference_lookup_failed"',
   );
-  const notificationInsert = position(
-    '.from("notifications")\n        .insert(insertPayload)',
-  );
+  const notificationInsert = SRC.indexOf("await saveInboxRow(adminClient", lookup);
   const userEmailDispatch = SRC.indexOf(
     "dispatchDurableLegacyEmail",
     lookupFailure,
@@ -34,18 +32,12 @@ Deno.test("preference lookup failure stops every durable or provider side effect
   );
 });
 
-Deno.test("in-app suppression and push veto are independent channel decisions", () => {
-  const suppression = position("businessChannels?.in_app === false");
-  const insert = position(
-    '.from("notifications")\n        .insert(insertPayload)',
-  );
+Deno.test("push OFF keeps the notice in the bell (#4931: the bell has no switch)", () => {
+  const insert = SRC.indexOf("await saveInboxRow(adminClient", position('.from("business_notification_type_preferences")'));
   const pushVeto = position("businessChannels?.push === false");
   const coarseVeto = position("pref.push_enabled === false");
 
-  assert(
-    suppression < insert,
-    "suppression timestamp must be part of the durable insert",
-  );
+  assertEquals(SRC.includes("businessChannels?.in_app"), false, "nothing hides a notice from the bell");
   assert(
     insert < pushVeto,
     "push OFF must retain the auditable notification row",
@@ -53,13 +45,6 @@ Deno.test("in-app suppression and push veto are independent channel decisions", 
   assert(
     pushVeto < coarseVeto,
     "legacy coarse preference remains an additional veto",
-  );
-  assertEquals(
-    SRC.slice(suppression - 80, suppression + 180).includes(
-      "businessChannels?.push",
-    ),
-    false,
-    "push state must not control inbox suppression",
   );
   assertEquals(
     SRC.slice(pushVeto - 40, pushVeto + 220).includes(

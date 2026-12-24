@@ -1,5 +1,5 @@
 // #4931: notification kinds buyers and guests used to hear nothing about.
-import { type Data, type PushKind, str } from "./types.ts";
+import { type Data, type PushKind, str, withShort } from "./types.ts";
 
 const event = (data: Data) => {
   const id = str(data, "eventId");
@@ -24,7 +24,7 @@ const order = (data: Data) => {
 // Stays have no page of their own to open from a push; they are listed here.
 const plans = () => "mingla://likes?tab=calendar";
 
-export const guestMomentsKinds: Record<string, PushKind> = {
+const rows: Record<string, PushKind> = {
   // Tomorrow and in two hours. The later one replaces the earlier one.
   "event_reminder_guest": {
     channel: "tickets",
@@ -137,3 +137,19 @@ export const guestMomentsKinds: Record<string, PushKind> = {
   "venue_membership_ended": { channel: "updates", purpose: "update", loud: "pop", picture: brand },
   "venue_membership_lapsed": { channel: "updates", purpose: "update", loud: "pop", picture: brand },
 };
+
+// The line under the title in both apps: 32 characters or fewer.
+export const guestMomentsKinds = withShort(rows, {
+  "Coming up soon": "event_reminder_guest",
+  "A friend sent you a ticket": "ticket_from_friend",
+  "Your friend has their ticket": "ticket_claimed_by_friend",
+  "Your order is ready": "venue_order_ready",
+  "Your order was cancelled": "venue_order_cancelled",
+  "New from a host you follow": "followed_brand_event",
+  "Your request ran out of time": "stay_request_expired",
+  "Check-in is tomorrow": "stay_check_in_tomorrow",
+  "The details changed": "buyer_event_updated",
+  "Your payment didn’t go through": "installment_payment_failed",
+  "You’re no longer on the list": "rsvp_guest_pass_removed",
+  "Your membership has ended": "venue_membership_ended venue_membership_lapsed",
+});

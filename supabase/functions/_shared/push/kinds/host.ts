@@ -2,7 +2,7 @@
 //
 // Every link names its brand or its item. A link that would open whichever brand is on screen is
 // never sent: without the brand's id there is no link and the app's own rule for the kind opens.
-import { type Data, each, idIn, keyFor, linkTo, pictureOf, type PushKind, row, str } from "./types.ts";
+import { type Data, each, idIn, keyFor, linkTo, pictureOf, type PushKind, row, str, withShort } from "./types.ts";
 
 const HOST = "mingla-business://";
 const eventPicture = pictureOf("event", "eventId");
@@ -50,7 +50,7 @@ const enquiryRow: Partial<PushKind> = {
   group: keyFor("brand_enquiry", "conversationId"),
 };
 
-export const hostKinds: Record<string, PushKind> = {
+const rows: Record<string, PushKind> = {
   // ── Sales and orders ───────────────────────────────────────────────────────
   "business.order_paid": row("orders", "quiet", {
     ...saleRow,
@@ -137,7 +137,7 @@ export const hostKinds: Record<string, PushKind> = {
     row("orders", "pop", { link: venuePage("requests"), group: keyFor("venue", "venueId") }),
   ),
   ...each(
-    ["business.claim_decision", "venue_claim_review", "venue_claim_feedback"],
+    ["business.claim_decision", "business.venue_claim_feedback"],
     row("updates", "pop", { link: venueListing }),
   ),
   "business.venue_details_change_decision": row("updates", "pop", { link: venuePage("settings") }),
@@ -190,3 +190,87 @@ function adLink(d: Data): string | null {
   const plan = idIn(d, "planId", "plan_id");
   return brandPage(plan ? `/ads/${plan}` : "/ads")(d);
 }
+
+// The line under the title in both apps: 32 characters or fewer.
+export const hostKinds = withShort(rows, {
+  "You made a sale": "business.order_paid",
+  "Every spot is gone": "business.event_sold_out",
+  "Only a few spots left": "business.low_inventory",
+  "A refund went out": "business.refund_processed business.cancel_refunds_released",
+  "Tell guests where to meet": "business.meeting_point_due",
+  "A free ticket was claimed": "business.free_ticket_claimed",
+  "A door payment needs a check": "business.door_tap_not_completed business.door_tap_paid_unseen",
+  "A guest is coming": "business.rsvp_new",
+  "A guest can’t make it": "business.rsvp_cancelled",
+  "Waiting for your approval": "business.rsvp_approval_requested",
+  "A guest chipped in": "business.rsvp_contribution_received",
+  "Money is on its way": "business.payout_paid",
+  "Payouts are running again": "business.payouts_resumed",
+  "Your payout didn’t go through": "business.payout_failed stripe.payout_failed",
+  "Your payout is running late": "business.payout_late",
+  "Part of a payout was held back": "business.payout_debt_withheld",
+  "Payouts are paused": "business.payouts_paused",
+  "Your payment account changed": "business.account_status_changed stripe.account_deauthorized stripe.detach_completed stripe.partner_detach_completed",
+  "Check your bank details": "stripe.bank_verification_failed",
+  "Add a bank to get paid": "business.payout_waiting_for_bank stripe.payout_release_blocked_kyc",
+  "Finish your payment set-up": "stripe.kyc_stall_reminder stripe.deadline_warning_7d stripe.deadline_warning_3d stripe.deadline_warning_1d",
+  "A guest disputed a payment": "business.dispute_opened",
+  "Send your answer": "business.dispute_action_needed",
+  "A trip payment was missed": "business.installment_failed",
+  "A trip booking is at risk": "business.installment_at_risk",
+  "A refund was updated": "source_refund_brand_state",
+  "Your share is in": "business.partner_first_split business.partner_transfer_completed",
+  "Most uses are gone": "business.discount_limit_80",
+  "This discount has ended": "business.discount_ended",
+  "This discount needs attention": "business.discount_needs_attention",
+  "New messages in your team": "business.brand_group_message",
+  "A guest sent a message": "business.brand_guest_message business.brand_enquiry_message",
+  "A new question from a guest": "business.brand_enquiry_new",
+  "The Mingla team replied": "business.support_message",
+  "A host replied": "business.support_ticket_reply",
+  "A host needs help": "business.support_new_ticket",
+  "Your request was updated": "business.support_status_changed",
+  "Something you asked for is here": "business.support_product_update",
+  "A new order to make": "business.venue_order_placed",
+  "This order is still waiting": "business.venue_order_unacknowledged",
+  "Ready to take out": "business.venue_order_ready",
+  "A till payment needs a check": "business.venue_till_paid_late business.venue_till_tap_paid_unseen business.venue_till_tap_not_completed",
+  "Waiting for your answer": "business.stay_request_received",
+  "A booking needs a check": "business.stay_reconciliation_attention stay_reconciliation_attention",
+  "A new booking": "business.stay_booking_confirmed",
+  "Your team has a request": "stay_request_action_needed venue_request_received venue_request_action_needed",
+  "We’ve reviewed your venue": "business.claim_decision",
+  "Your venue needs a few changes": "business.venue_claim_feedback",
+  "We’ve reviewed your changes": "business.venue_details_change_decision",
+  "A new review": "business.new_review business.local.review_posted",
+  "New on your team": "business.team_member_joined",
+  "Join this team": "business.brand_invite_pending",
+  "Your ad needs a change": "business.ad_rejected business.ad_part_rejected",
+  "Your ad is paused": "business.ad_paused",
+  "Your ad credit is low": "business.ad_credit_low",
+  "Your ad has ended": "business.ad_ended",
+  "Your ad is live": "business.ad_live",
+  "Your ad could do better": "business.ad_slow_sales business.ad_creative_tired",
+  "Last tickets: push your ad": "business.ad_last_tickets",
+  "Your form has closed": "business.blast_form_closed",
+  "Your reminder is on hold": "business.brand_form_reminder_held",
+  "A creator is interested": "business.gig.interest",
+  "Your gig was updated": "business.gig.accepted business.gig.shoot_confirmed business.gig.auto_approved business.gig.posts_live",
+  "A creator suggested a change": "business.gig.counter",
+  "This gig is off": "business.gig.cancelled business.gig.declined_refunded",
+  "There’s a problem with this gig": "business.gig.dispute",
+  "A post is due soon": "business.gig.post_due_soon",
+  "A post was missed": "business.gig.post_missed",
+  "Ready for your review": "business.gig.posts_submitted business.gig.script_ready business.gig.video_ready",
+  "Rate this creator": "business.gig.rate",
+  "Your referral budget is used up": "business.referral.budget_reached",
+  "Check a referral": "business.referral.flagged",
+  "Your referral budget is low": "business.referral.budget_80",
+  "You made a referral sale": "business.referral.sale",
+  "New in your referral group": "business.referral.member_joined",
+  "Your team needs your OK": "business.site_admin_requested",
+  "Your website is waiting": "business.site_plan_reminder business.site_start_requested",
+  "Your web address was updated": "business.site_domain",
+  "Your website change is ready": "business.website_request_ready",
+  "News from Mingla": "business.community_announcement business.community_roadmap_updated business.mingla_update",
+});

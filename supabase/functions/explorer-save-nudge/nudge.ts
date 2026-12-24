@@ -88,6 +88,8 @@ export interface InboxInput {
 
 export interface PushInput {
   userId: string;
+  /** The inbox row this push belongs to. */
+  rowId: string;
   title: string;
   body: string;
   data: Record<string, unknown>;
@@ -287,7 +289,8 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
     data,
     idempotencyKey: key,
   });
-  if (!inbox.ok) {
+  // #4931: a push needs its saved row.
+  if (!inbox.ok || !inbox.notificationId) {
     await deps.mark(row.userId, row.step, "retry", null, "inbox_failed");
     return { kind: "retried", trouble: true };
   }
@@ -297,21 +300,20 @@ export async function processRow(row: NudgeRow, deps: NudgeDeps): Promise<Outcom
   if (!(await deps.pushStillAllowed(row.userId))) return await sendEmailLeg(row, deps);
   const push = await deps.sendPush({
     userId: row.userId,
+    rowId: inbox.notificationId,
     title: row.pushTitle,
     body: row.pushBody,
     // What notify-dispatch adds to a push: the app routes on type and deepLink and marks
     // the inbox row read by notificationId.
-    data: { ...data, type: NUDGE_TYPE, ...(inbox.notificationId ? { notificationId: inbox.notificationId } : {}) },
+    data: { ...data, type: NUDGE_TYPE, notificationId: inbox.notificationId },
     idempotencyKey: await pushIdempotencyKey(row, deps.sha256Hex),
   });
   if (push.accepted) {
     await deps.mark(row.userId, row.step, "sent", "push", null);
-    if (inbox.notificationId) {
-      try {
-        await deps.markPushSent(inbox.notificationId);
-      } catch {
-        deps.log("[explorer-save-nudge] push_sent_flag_failed");
-      }
+    try {
+      await deps.markPushSent(inbox.notificationId);
+    } catch {
+      deps.log("[explorer-save-nudge] push_sent_flag_failed");
     }
     return { kind: "push" };
   }

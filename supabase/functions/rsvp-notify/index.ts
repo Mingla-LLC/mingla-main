@@ -57,6 +57,7 @@ import {
   type NoticeAdminClient,
   type NoticeLoader,
 } from "./eventUpdate.ts";
+import { PUSH_KINDS } from "../_shared/push/pushKinds.ts";
 // Issue #4931 — guests are told when an event or one of its dates is cancelled.
 import {
   alertCancelNoticeFailures,
@@ -814,9 +815,8 @@ async function processClaim(
           : isCancelled
           ? "buyer_event_cancelled"
           : "rsvp_acknowledgement",
-        ...(claim.template_key === "rsvp_approved" || claim.template_key === "rsvp_waitlist_promoted"
-          ? { push_kind: claim.template_key }
-          : {}),
+        // The real kind, so its row and its push say what happened. A reminder is still the pass.
+        ...(claim.template_key in PUSH_KINDS ? { push_kind: claim.template_key } : {}),
         // #4931 — the inbox and push copies keep only what opens them.
         payload: isCancelled
           ? {

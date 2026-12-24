@@ -10,6 +10,7 @@ const notificationId = "44444444-4444-4444-8444-444444444444";
 function input() {
   return {
     userId,
+    rowId: "49310000-0000-4000-8000-0000000000c1",
     title: "A Host update",
     body: "Open Community for the full announcement.",
     routingType: "business.community_announcement",

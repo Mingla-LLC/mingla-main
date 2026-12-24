@@ -22,6 +22,7 @@ export interface WiringInput {
   /** _shared/push-utils.ts sendPush. */
   sendPushImpl(payload: {
     targetUserId: string;
+    rowId: string;
     title: string;
     body: string;
     data: Record<string, unknown>;
@@ -100,6 +101,7 @@ export function buildDeps(w: WiringInput): NudgeDeps {
       try {
         const accepted = await w.sendPushImpl({
           targetUserId: input.userId,
+          rowId: input.rowId,
           title: input.title,
           body: input.body,
           data: input.data,

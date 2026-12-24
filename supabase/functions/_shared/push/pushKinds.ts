@@ -4,7 +4,7 @@
 // A sender names the kind and the item; it never writes its own link.
 
 export * from "./kinds/types.ts";
-import { type Data, type PushKind, str } from "./kinds/types.ts";
+import { type Data, type NamedKind, str } from "./kinds/types.ts";
 import { chatMomentsKinds } from "./kinds/chatMoments.ts";
 import { explorerKinds } from "./kinds/explorer.ts";
 import { guestMomentsKinds } from "./kinds/guestMoments.ts";
@@ -13,7 +13,7 @@ import { hostMomentsKinds } from "./kinds/hostMoments.ts";
 import { staffKinds } from "./kinds/staff.ts";
 import { staffMomentsKinds } from "./kinds/staffMoments.ts";
 
-export const PUSH_KINDS: Record<string, PushKind> = {
+export const PUSH_KINDS: Record<string, NamedKind> = {
   ...explorerKinds,
   ...hostKinds,
   ...staffKinds,
@@ -24,9 +24,9 @@ export const PUSH_KINDS: Record<string, PushKind> = {
 };
 
 /** A kind with no row still arrives, as a plain update. The coverage test keeps this unreachable. */
-const FALLBACK: PushKind = { channel: "updates", purpose: "update", loud: "pop" };
+const FALLBACK: NamedKind = { channel: "updates", purpose: "update", loud: "pop", short: "" };
 
-export function pushKind(kind: string): PushKind {
+export function pushKind(kind: string): NamedKind {
   return Object.hasOwn(PUSH_KINDS, kind) ? PUSH_KINDS[kind] : FALLBACK;
 }
 
@@ -87,7 +87,6 @@ const RELATED_ID_NAMES: Record<string, string> = {
 export function dispatchPushData(input: {
   data: Data;
   type: string;
-  notificationId: string | null;
   brandId?: unknown;
   actorId?: unknown;
   relatedId?: unknown;
@@ -101,7 +100,7 @@ export function dispatchPushData(input: {
   for (const [name, value] of Object.entries(beside)) {
     if (typeof value === "string" && value && str(out, name) === null) out[name] = value;
   }
-  return { ...out, notificationId: input.notificationId, type: input.type };
+  return { ...out, type: input.type };
 }
 
 /** The data the phone receives: its kind, its ids under one set of names, and this kind's link. */

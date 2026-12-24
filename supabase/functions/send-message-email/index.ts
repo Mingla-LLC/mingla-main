@@ -3,7 +3,9 @@
 // (transactional) or `notify-dispatch` with `emailVariant: "generic_notification"`
 // (system/relational). Rename deferred to a separate ORCH.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendPush } from "../_shared/push-utils.ts";
+import { type InboxClient, saveInboxRow } from "../_shared/push/inboxRow.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -79,14 +81,20 @@ serve(async (req) => {
     const body = truncatedPreview;
 
     // Send push notification via OneSignal
+    const kind = isMention ? "mention" : "message";
+    const data = { type: kind, conversationId };
+    const inbox = createClient(
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    ) as unknown as InboxClient;
+    const saved = await saveInboxRow(inbox, { userId: recipientId, kind, title, body, data, key: null });
+    if (!saved.ok) throw new Error("Notification was not saved");
     await sendPush({
       targetUserId: recipientId,
+      rowId: saved.id,
       title: title,
       body: body,
-      data: {
-        type: isMention ? "mention" : "message",
-        conversationId: conversationId,
-      },
+      data,
       androidChannelId: "messages",
     }).catch((err) => console.warn('[send-message-email] Push failed:', err));
 
@@ -103,8 +111,8 @@ serve(async (req) => {
     console.error("Error sending message notification:", error);
     return new Response(
       JSON.stringify({
-        error: error.message || "Failed to send notification",
-        details: error.toString(),
+        error: error instanceof Error ? error.message : "Failed to send notification",
+        details: String(error),
       }),
       {
         status: 500,

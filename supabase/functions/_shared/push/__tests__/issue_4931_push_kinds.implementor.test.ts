@@ -1,5 +1,7 @@
 // MINGLA-INVARIANT: I-4931-PUSH-KIND-HAS-ROW | issue #4931 | Every notification kind the code or a migration can send has exactly one row in the push kinds table; a new kind without a row fails here.
 // MINGLA-INVARIANT: I-4931-PUSH-LINK-INSTALLED-APPS | issue #4931 | Every push link opens in the app versions already on phones: each row's link is run through the apps' own link code, with full and with minimal data.
+// MINGLA-INVARIANT: I-4931-ROW-OPENS-LIKE-ITS-PUSH | issue #4931 | For every kind, the saved row and the push open the same place in the app that shows them. (The two payment kinds also carry a private web page, in the push only.)
+// MINGLA-INVARIANT: I-4931-SHORT-LINE | issue #4931 | Every kind has a line under its title of 32 characters or fewer.
 // MINGLA-INVARIANT: I-4931-PUSH-NAMES-ITS-BRAND | issue #4931 | A Host push never opens "whichever brand is on screen": its link names a brand or an item, or there is no link.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { dispatchPushData, PUSH_KINDS, withPushLink } from "../pushKinds.ts";
@@ -10,6 +12,7 @@ import { chatMomentsKinds } from "../kinds/chatMoments.ts";
 import { guestMomentsKinds } from "../kinds/guestMoments.ts";
 import { hostMomentsKinds } from "../kinds/hostMoments.ts";
 import { staffMomentsKinds } from "../kinds/staffMoments.ts";
+import { saveInboxRow } from "../inboxRow.ts";
 import { ownSenderMessage, resolveOneSignalApp } from "../../push-utils.ts";
 import { parseDeepLink, typeFallbackDestination } from "../../../../../app-mobile/src/services/deepLinkService.ts";
 
@@ -185,7 +188,7 @@ Deno.test("Host: every link opens in the installed app and names its brand or it
 Deno.test("Host: a push about a brand carries the brand's id", () => {
   const perPerson = /^business\.(support_|community_|mingla_update|team_(message|group|mention|decision|due)|partner_)|^stripe\.partner_/;
   for (const kind of Object.keys(hostKinds).filter((k) => !perPerson.test(k))) {
-    const legacy = dispatchPushData({ data: {}, type: kind, notificationId: id(99), brandId: ID.brandId });
+    const legacy = dispatchPushData({ data: {}, type: kind, brandId: ID.brandId });
     assertEquals(withPushLink(kind, legacy).brandId, ID.brandId, kind);
     assertEquals(withPushLink(kind, { brand_id: ID.brandId }).brandId, ID.brandId, kind);
   }
@@ -195,9 +198,40 @@ Deno.test("Host: a push about a brand carries the brand's id", () => {
   assert(read("supabase/functions/_shared/notifyV2.ts").includes("{ brandId: input.brand_id }"));
 });
 
+Deno.test("every kind has a short line that fits, and only news and staff alerts share a row", () => {
+  for (const [kind, row] of Object.entries(PUSH_KINDS)) {
+    assert(row.short.trim().length > 0 && [...row.short].length <= 32, `${kind}: "${row.short}"`);
+    assertEquals(row.stack, kind === "mingla_updates" ? "mingla_news" : kind in staffKinds || kind in staffMomentsKinds ? "mingla_team" : undefined, kind);
+  }
+});
+
+Deno.test("every kind: the saved row and the push open the same place", async () => {
+  for (const kind of Object.keys(PUSH_KINDS)) {
+    for (const ids of [ID, {}]) {
+      const data = { ...ids, type: kind };
+      // deno-lint-ignore no-explicit-any
+      let row: any = null;
+      const saved = await saveInboxRow({
+        from: () => ({
+          select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }),
+          insert: (r) => ({ select: () => ({ single: () => Promise.resolve({ data: { id: id(99), ...(row = r) }, error: null }) }) }),
+        }),
+        rpc: () => Promise.resolve({ data: null, error: null }),
+      }, { userId: ID.userId, kind, title: "t", body: "b", data, key: null });
+      assert(saved.ok, kind);
+      const push = ownSenderMessage({ targetUserId: ID.userId, rowId: saved.id, title: "t", body: "b", data }, false).data as Record<string, unknown>;
+      assertEquals([row.type, row.data.deepLink, row.deep_link], [kind, push.deepLink, push.deepLink ?? null], kind);
+      const { notificationId, recipientId: _phone, ...shared } = push;
+      assertEquals([notificationId, row.data], [id(99), shared], kind);
+      const opens = resolveOneSignalApp(kind) === "business" ? opensInHost : opensInExplorer;
+      assertEquals(opens(row.data), opens(push), kind);
+    }
+  }
+});
+
 // ── 3. The plan's destinations ───────────────────────────────────────────────────────────
 const dispatched = (type: string, data: Record<string, unknown>, beside: Record<string, unknown> = {}) =>
-  withPushLink(type, dispatchPushData({ data, type, notificationId: id(99), ...beside }));
+  withPushLink(type, dispatchPushData({ data, type, ...beside }));
 
 Deno.test("Explorer: the taps this fixes on the server", () => {
   const page = (kind: string, id: string) => ({ kind: "purchase", purchaseKind: kind, purchaseId: id, door: false });
@@ -243,10 +277,10 @@ Deno.test("Host: the taps this fixes on the server", () => {
 
 Deno.test("the sender's own data wins over what it passed beside it, and an unsafe id never reaches a link", () => {
   const data = dispatchPushData({
-    data: { orderId: "mine", brandId: null }, type: "business.order_paid", notificationId: "n1",
+    data: { orderId: "mine", brandId: null }, type: "business.order_paid",
     brandId: ID.brandId, relatedId: ID.orderId, relatedType: "order",
   });
-  assertEquals([data.orderId, data.brandId, data.type, data.notificationId], ["mine", ID.brandId, "business.order_paid", "n1"]);
+  assertEquals([data.orderId, data.brandId, data.type], ["mine", ID.brandId, "business.order_paid"]);
   const link = withPushLink("business.order_paid", { eventId: ID.eventId, orderId: "x/../../payments?a=1" }).deepLink;
   assertEquals(link, `mingla-business://event/${ID.eventId}`);
 });
@@ -254,7 +288,7 @@ Deno.test("the sender's own data wins over what it passed beside it, and an unsa
 // ── 4. Buttons, pictures and the invitation's claim ───────────────────────────────────────────
 Deno.test("Accept and Decline only where they do something", () => {
   const buttons = [{ id: "accept", text: "Accept" }, { id: "decline", text: "Decline" }];
-  const message = (type: string) => ownSenderMessage({ targetUserId: ID.userId, title: "t", body: "b", buttons, data: { ...ID, type } }, false);
+  const message = (type: string) => ownSenderMessage({ targetUserId: ID.userId, rowId: id(99), title: "t", body: "b", buttons, data: { ...ID, type } }, false);
   for (const type of ["friend_request_received", "pair_request_received", "collaboration_invite_received"]) {
     assertEquals(message(type).buttons, buttons, type);
   }
@@ -263,7 +297,7 @@ Deno.test("Accept and Decline only where they do something", () => {
 
 Deno.test("pictures: the person who wrote, the brand when it writes, the event for an order, none for money", () => {
   const picture = (type: string, data: Record<string, unknown> = ID) =>
-    ownSenderMessage({ targetUserId: ID.userId, title: "t", body: "b", data: { ...data, type } }, false).picture;
+    ownSenderMessage({ targetUserId: ID.userId, rowId: id(99), title: "t", body: "b", data: { ...data, type } }, false).picture;
   assertEquals(picture("direct_message_received"), { of: "person", id: ID.actorId });
   assertEquals(picture("board_message_received", { brandId: ID.brandId }), { of: "brand", id: ID.brandId });
   assertEquals(picture("business.order_paid"), { of: "event", id: ID.eventId });
@@ -273,7 +307,7 @@ Deno.test("pictures: the person who wrote, the brand when it writes, the event f
 Deno.test("an invitation's own data is left exactly as it was claimed", () => {
   const data = { event_id: ID.eventId, category_key: "offering_invitation", offering_attempt_id: id(50) };
   const before = JSON.stringify(data);
-  const message = ownSenderMessage({ targetUserId: ID.userId, title: "t", body: "b", data }, false);
+  const message = ownSenderMessage({ targetUserId: ID.userId, rowId: id(99), title: "t", body: "b", data }, false);
   assertEquals(JSON.stringify(data), before);
   assertEquals((message.data as Record<string, unknown>).deepLink, `mingla://event/${ID.eventId}`);
 });
@@ -281,8 +315,8 @@ Deno.test("an invitation's own data is left exactly as it was claimed", () => {
 Deno.test("Host and staff rows go to the Host app, except those still routed by name to Explorer", () => {
   const throughExplorer = Object.keys({ ...hostKinds, ...staffKinds }).filter((k) => resolveOneSignalApp(k) !== "business").sort();
   assertEquals(throughExplorer, [
-    "source_refund_brand_state", "stay_reconciliation_attention", "stay_request_action_needed", "venue_claim_feedback",
-    "venue_claim_review", "venue_request_action_needed", "venue_request_received",
+    "source_refund_brand_state", "stay_reconciliation_attention", "stay_request_action_needed",
+    "venue_request_action_needed", "venue_request_received",
   ]);
   assertEquals(Object.keys(explorerKinds).filter((k) => resolveOneSignalApp(k) === "business"), []);
 });

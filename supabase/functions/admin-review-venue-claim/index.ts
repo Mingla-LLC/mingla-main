@@ -16,7 +16,6 @@ import {
   formatSenderHeader,
   renderTransactionalEmail,
 } from "../_shared/email/index.ts";
-import { sendPush } from "../_shared/push-utils.ts";
 // META-ORCH-1062 Phase 2 — the batch bouncer edge fns (run-bouncer /
 // run-pre-photo-bouncer) ONLY accept city_id/all_cities (they 400 on a single
 // place), so SPEC option (a) is not viable. Per SPEC §2.2 option (b) we import
@@ -681,27 +680,29 @@ export async function handleAdminReviewVenueClaim(
         const copy = feedbackPushCopy(
           (fbVenue?.name as string | null) ?? (fbBrand.name as string) ?? "Your venue",
         );
-        pushSent = await sendPush({
-          targetUserId: fbBrand.account_id,
-          title: copy.title,
-          body: copy.body,
-          data: {
-            type: "venue_claim_feedback",
-            brand_id: fbBrandId,
-            venue_id: parsed.venueId,
-            round,
+        try {
+          await dispatchNotification({
+            userId: fbBrand.account_id,
+            brandId: fbBrandId,
+            type: "business.venue_claim_feedback",
+            title: copy.title,
+            body: copy.body,
+            data: { venueId: parsed.venueId, round },
+            relatedId: parsed.venueId,
+            relatedType: "venue",
+            // One notice per round of feedback.
+            idempotencyKey: `business.venue_claim_feedback:${parsed.venueId}:${round}`,
             // ORCH-1082 Gap VC + META-ORCH-1255: land on the venue-scoped
             // listing (the kept alias route forwards, Leg B #13).
             deepLink: `mingla-business://brand/${fbBrandId}/listing?venue=${parsed.venueId}&focus=feedback`,
-          },
-          androidChannelId: "system",
-          // ORCH-1082 Gap VC: this is a direct sendPush (bypasses notify-dispatch),
-          // so resolveOneSignalApp is never invoked. The target is the organiser
-          // (brand owner = a business-app user); without app:"business" sendPush
-          // defaults to the consumer app and the push reaches nobody.
-          //   - https://documentation.onesignal.com/docs/keys-and-ids
-          app: "business",
-        });
+          });
+          pushSent = true;
+        } catch (feedbackNotifyErr) {
+          console.warn(
+            "[admin-review-venue-claim] feedback notice failed (non-fatal):",
+            feedbackNotifyErr instanceof Error ? feedbackNotifyErr.message : String(feedbackNotifyErr),
+          );
+        }
       }
 
       return json({ ok: true, round, item_count: itemCount, push_sent: pushSent });
@@ -884,7 +885,7 @@ export async function handleAdminReviewVenueClaim(
     const { data: venueRow, error: venueErr } = await admin
       .from("venue_listings")
       .select(
-        "id, name, slug, brand_id, claim_status, contact_email, rejection_reason, claim_decision_emailed_at, place_pool_id",
+        "id, name, slug, brand_id, claim_status, contact_email, rejection_reason, claim_decision_emailed_at, place_pool_id, updated_at",
       )
       .eq("id", parsed.venueId)
       .maybeSingle();
@@ -1068,43 +1069,31 @@ export async function handleAdminReviewVenueClaim(
       }
     }
 
-    const pushCopy = pushCopyForReview(parsed.action, venueName);
-    if (pushCopy && !noop && typeof brandRow.account_id === "string") {
-      pushSent = await sendPush({
-        targetUserId: brandRow.account_id,
-        title: pushCopy.title,
-        body: pushCopy.body,
-        data: {
-          type: "venue_claim_review",
-          brand_id: brandId,
-          venue_id: parsed.venueId,
-          action: parsed.action,
-          // ORCH-1082 Gap VC + META-ORCH-1255: land on the venue-scoped
-          // listing (the kept alias route forwards, Leg B #13).
-          deepLink: `mingla-business://brand/${brandId}/listing?venue=${parsed.venueId}`,
-        },
-        androidChannelId: "system",
-        // ORCH-1082 Gap VC: direct sendPush (bypasses notify-dispatch) targeting
-        // the organiser (brand owner = a business-app user). Without app:"business"
-        // sendPush defaults to the consumer app and the push reaches nobody.
-        //   - https://documentation.onesignal.com/docs/keys-and-ids
-        app: "business",
-      });
-    }
-
     // META-ORCH-1074 Sub-A: business.claim_decision — write an inbox row +
     // business-app push for the brand owner. Branches copy on the decision
-    // (approve → info; reject → warning). Idempotent on brandId:decision so a
-    // re-run of the same decision collapses. Non-fatal — never fails the review.
-    if (!noop && typeof brandRow.account_id === "string") {
-      const decision = parsed.action === "approve" ? "approved" : "rejected";
+    // (approve → info; reject → warning). Non-fatal — never fails the review.
+    // #4931: this is the only notice a decision sends. Asking for more details says so, and noting
+    // a phone call is not a decision.
+    const askCopy = pushCopyForReview(parsed.action, venueName);
+    if (askCopy && !noop && typeof brandRow.account_id === "string") {
+      const decision = parsed.action === "approve"
+        ? "approved"
+        : parsed.action === "reject"
+        ? "rejected"
+        : "more_info";
       const rejectionReason = decision === "rejected"
         ? ((venueRow.rejection_reason as string | null) ?? parsed.rejectionReason ?? "")
         : "";
-      const title = decision === "approved" ? "Claim approved" : "Claim update";
+      const title = decision === "approved"
+        ? "Claim approved"
+        : decision === "rejected"
+        ? "Claim update"
+        : askCopy.title;
       const body = decision === "approved"
         ? `${venueName} is yours. Tap to finish setup.`
-        : `We couldn't approve your ${venueName} claim. Tap for next steps.`;
+        : decision === "rejected"
+        ? `We couldn't approve your ${venueName} claim. Tap for next steps.`
+        : askCopy.body;
       try {
         await dispatchNotification({
           userId: brandRow.account_id,
@@ -1115,10 +1104,12 @@ export async function handleAdminReviewVenueClaim(
           data: { decision, rejectionReason: rejectionReason || undefined, venueId: parsed.venueId },
           relatedId: brandId,
           relatedType: "brand",
-          // META-ORCH-1255 (R-7): idempotent once per VENUE per decision.
-          idempotencyKey: `business.claim_decision:${parsed.venueId}:${decision}`,
+          // META-ORCH-1255 (R-7): once per VENUE per decision. The venue's own change time keeps a
+          // second decision, after the host resubmits, from being taken for the first.
+          idempotencyKey: `business.claim_decision:${parsed.venueId}:${decision}:${venueRow.updated_at}`,
           deepLink: `mingla-business://brand/${brandId}/listing?venue=${parsed.venueId}`,
         });
+        pushSent = true;
       } catch (claimNotifyErr) {
         console.warn(
           "[admin-review-venue-claim] business.claim_decision dispatch threw (non-fatal):",

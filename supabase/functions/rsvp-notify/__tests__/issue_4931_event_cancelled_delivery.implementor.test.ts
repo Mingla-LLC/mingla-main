@@ -137,6 +137,8 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
         case "mark_rsvp_notification_provider_io":
         case "finish_rsvp_notification_delivery":
           return json(true);
+        case "push_picture_v1":
+          return json(null);
         case "rsvp_enqueue_guest_reminders":
           return json(0);
         case "issue_4422_claim_unreached_guest_alerts":
@@ -159,9 +161,10 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
       return world.notice === "error" ? json({ code: "57014", message: "cancelled" }, 500) : json(world.notice);
     }
     if (leaf === "events") return json(world.event);
+    if (leaf === "profiles") return json({ preferred_language: "en" });
     if (leaf === "notifications") {
       inbox.push(body as Row);
-      return new Response(null, { status: 201 });
+      return json({ id: "49310000-0000-4000-8000-0000000000e1" }, 201);
     }
   }
   if (url.href === "https://api.resend.com/emails") {
@@ -275,17 +278,20 @@ test("W-04 the in-app copy holds ids only and opens the guest's order", async ()
       "Cancelled: Sunset Sessions",
       "Sunset Sessions on Sat 16 May 2099, 9:00 PM has been cancelled. Your refund is being checked.",
       {
-        template_key: "buyer_event_cancelled",
         event_id: EVENT_ID,
         order_id: ORDER_ID,
-        deepLink: `mingla://purchases/order/${ORDER_ID}`,
+        category_key: "buyer_event_cancelled",
+        type: "buyer_event_cancelled",
+        deepLink: `com.mingla.app.v2://purchases/order/${ORDER_ID}`,
+        eventId: EVENT_ID,
+        orderId: ORDER_ID,
       },
     ],
     "inbox row",
   );
   for (
     const [payload, event, link] of [
-      [{ linkKind: "rsvp" }, baseEvent(), `mingla://purchases/rsvp/${ORDER_ID}`],
+      [{ linkKind: "rsvp" }, baseEvent(), `com.mingla.app.v2://purchases/rsvp/${ORDER_ID}`],
       [{ linkKind: "ticket" }, baseEvent(), `mingla://event/${EVENT_ID}`],
       [{ linkKind: "ticket" }, { ...baseEvent(), event_type: "trip" }, "mingla://calendar"],
       [{ linkKind: "ticket" }, { ...baseEvent(), event_type: "rsvp", visibility: "hidden" }, "mingla://calendar"],

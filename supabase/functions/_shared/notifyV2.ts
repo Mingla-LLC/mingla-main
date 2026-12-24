@@ -91,6 +91,7 @@ import {
 import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMoments.ts";
 
 import { resolveOneSignalApp } from "./push-utils.ts";
+import { type InboxClient, saveInboxRow } from "./push/inboxRow.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
@@ -707,11 +708,18 @@ export async function dispatchV2(
     input.category_key,
     input.payload,
   );
-  const inboxData = {
-    ...inboxSafePayload(input.category_key, input.payload),
+  // The push gets ids only; the row keeps the fuller payload as well. Both open the same link.
+  const pushData = {
+    ...(input.brand_id ? { brandId: input.brand_id } : {}),
+    ...providerSafePayload(input.category_key, input.payload),
     category_key: input.category_key,
+    type: input.category_key,
     ...(input.deep_link ? { deepLink: input.deep_link } : {}),
   };
+  // #4255 W4: a team mention lives in the Mingla team Mentions tab, not
+  // the Host app bell.
+  const inappSuppressed = teamInAppSuppressed(input.category_key, input.payload) ||
+    isStaffMomentCategory(input.category_key);
 
   // 3. Idempotent insert into notifications (the inbox). Reuse the existing
   //    23505 UNIQUE(idempotency_key) path. Only when we have a user_id (the
@@ -719,53 +727,29 @@ export async function dispatchV2(
   let notificationId: string | null = null;
   let duplicate = false;
   if (input.user_id) {
-    const insertRes = await client
-      .from("notifications")
-      .insert({
-        user_id: input.user_id,
-        type: input.category_key,
-        title: rendered.push.title,
-        body: rendered.push.body,
-        data: inboxData,
-        deep_link: input.deep_link ?? null,
-        idempotency_key: input.idempotency_key,
-        ...hostMomentBrand(input.category_key, input.payload),
-        // #4255 W4: a team mention lives in the Mingla team Mentions tab, not
-        // the Host app bell.
-        ...(teamInAppSuppressed(input.category_key, input.payload) ||
-            isStaffMomentCategory(input.category_key)
-          ? { in_app_suppressed_at: new Date().toISOString() }
-          : {}),
-      })
-      // deno-lint-ignore no-explicit-any
-      .select?.("id")
-      .single() as unknown as {
-        data: { id: string } | null;
-        error: { code?: string } | null;
+    const saved = await saveInboxRow(client as unknown as InboxClient, {
+      userId: input.user_id,
+      kind: input.category_key,
+      title: rendered.push.title,
+      body: rendered.push.body,
+      data: pushData,
+      keep: inboxSafePayload(input.category_key, input.payload),
+      key: input.idempotency_key,
+      brandId: input.brand_id ?? hostMomentBrand(input.category_key, input.payload).brand_id,
+      suppressed: inappSuppressed,
+    });
+    if (!saved.ok) {
+      return {
+        success: false,
+        reason: saved.reason === "collision"
+          ? "inbox_idempotency_collision"
+          : saved.reason === "private_link"
+          ? "private_link"
+          : "inbox_unavailable",
       };
-    if (insertRes.error) {
-      if (insertRes.error.code === "23505") {
-        const existing = await client.from("notifications").select("*")
-          .eq("idempotency_key", input.idempotency_key).maybeSingle();
-        if (existing.error || !existing.data) {
-          return { success: false, reason: "inbox_unavailable" };
-        }
-        const row = existing.data as Record<string, unknown>;
-        if (
-          row.user_id !== input.user_id || row.type !== input.category_key ||
-          row.idempotency_key !== input.idempotency_key ||
-          (row.deep_link ?? null) !== (input.deep_link ?? null)
-        ) {
-          return { success: false, reason: "inbox_idempotency_collision" };
-        }
-        notificationId = String(row.id);
-        duplicate = true;
-      } else {
-        return { success: false, reason: "notification_insert_failed" };
-      }
-    } else {
-      notificationId = insertRes.data?.id ?? null;
     }
+    notificationId = saved.id;
+    duplicate = !saved.created;
   } else {
     // Anon/guest: no inbox row (notifications.user_id is NOT NULL). Use the
     // idempotency_key against the outbox-side dedupe (already enforced upstream).
@@ -778,11 +762,6 @@ export async function dispatchV2(
     return await dispatchAnon(client, input, cat, rendered);
   }
 
-  // A successful insert with no id is a contract violation — surface it, never
-  // proceed with a null FK (no silent failure).
-  if (!notificationId) {
-    return { success: false, reason: "notification_insert_no_id" };
-  }
   const nid: string = notificationId;
 
   // 4. ALWAYS establish the in-app delivery before provider I/O. The claim RPC
@@ -790,10 +769,6 @@ export async function dispatchV2(
   const deliveries: NonNullable<DispatchV2Result["deliveries"]> = [];
   const inappClaim = await claimChannel(client, nid, "inapp");
   // #4255 W4: a suppressed in-app row is recorded as suppressed, not delivered.
-  const inappSuppressed = teamInAppSuppressed(
-    input.category_key,
-    input.payload,
-  ) || isStaffMomentCategory(input.category_key);
   if (inappClaim.outcome === "claimed") {
     await completeChannel(
       client,
@@ -912,16 +887,9 @@ export async function dispatchV2(
 
     if (channel === "push") {
       tasks.push((async () => {
-        const pushData = {
-          ...(input.brand_id ? { brandId: input.brand_id } : {}),
-          ...providerSafePayload(input.category_key, input.payload),
-          category_key: input.category_key,
-          type: input.category_key,
-          notificationId: nid,
-          ...(input.deep_link ? { deepLink: input.deep_link } : {}),
-        };
         const r = await pushAdapter.send({
           userId: input.user_id!,
+          rowId: nid,
           title: rendered.push.title,
           body: rendered.push.body,
           data: pushData,
@@ -1132,57 +1100,32 @@ async function dispatchPersistedOfferingPush(
     };
   }
 
-  let notificationId: string | null = null;
-  const inserted = await client.from("notifications").insert({
-    user_id: input.user_id,
-    type: "offering_invitation",
+  const inbox = await saveInboxRow(client as unknown as InboxClient, {
+    userId: input.user_id!,
+    kind: "offering_invitation",
     title: persisted.title,
     body: persisted.body,
     data: { event_id: persisted.eventId, category_key: "offering_invitation" },
-    idempotency_key: internalKey,
-  }).select?.("id").single() as unknown as {
-    data: { id: string } | null;
-    error: { code?: string } | null;
-  };
-  if (inserted.error?.code === "23505") {
-    const existing = await client.from("notifications").select("*")
-      .eq("idempotency_key", internalKey).maybeSingle();
-    if (existing.error) {
-      return { success: false, reason: "inbox_unavailable" };
-    }
-    const row = existing.data as Record<string, unknown> | null;
-    if (
-      !row || row.user_id !== input.user_id ||
-      row.type !== "offering_invitation" || row.idempotency_key !== internalKey
-    ) {
-      const saved = await recordOfferingPushResult(
-        client,
-        attemptId,
-        "definitive_unsent_terminal",
-        null,
-        null,
-        "inbox_idempotency_collision",
-        false,
-      );
-      if (!saved) {
-        return { success: false, reason: "push_result_persist_failed" };
-      }
-      return { success: false, reason: "inbox_idempotency_collision" };
-    }
-    notificationId = String(row.id);
-  } else if (inserted.error || !inserted.data?.id) {
+    key: internalKey,
+  });
+  if (!inbox.ok) {
+    // Another worker has it; its own result is the one to keep.
+    if (inbox.reason === "unread") return { success: false, reason: "inbox_unavailable" };
+    const collision = inbox.reason === "collision";
+    const reason = collision ? "inbox_idempotency_collision" : "inbox_unavailable";
     const saved = await recordOfferingPushResult(
       client,
       attemptId,
-      "definitive_unsent_retryable",
+      collision ? "definitive_unsent_terminal" : "definitive_unsent_retryable",
       null,
       null,
-      "inbox_unavailable",
-      true,
+      reason,
+      !collision,
     );
     if (!saved) return { success: false, reason: "push_result_persist_failed" };
-    return { success: false, reason: "inbox_unavailable" };
-  } else notificationId = inserted.data.id;
+    return { success: false, reason };
+  }
+  const notificationId = inbox.id;
 
   const policy = await client.rpc("can_send", {
     p_user_id: input.user_id,
@@ -1218,6 +1161,7 @@ async function dispatchPersistedOfferingPush(
   try {
     const result = await pushAdapter.send({
       userId: input.user_id!,
+      rowId: notificationId,
       title: persisted.title,
       body: persisted.body,
       data: {
@@ -1324,8 +1268,8 @@ export interface SourceRefundChannelInput extends DispatchV2Input {
 }
 
 export interface RsvpChannelInput {
-  /** #4931: which push this is, when the category covers several. The category still decides consent. */
-  push_kind?: "rsvp_approved" | "rsvp_waitlist_promoted";
+  /** #4931: which notification this is, when the category covers several. The category still decides consent. */
+  push_kind?: string;
   channel: "in_app" | "push" | "email" | "sms";
   user_id: string | null;
   contact: string | null;
@@ -1410,27 +1354,13 @@ export async function dispatchRsvpChannel(
         nextAttemptAt: null,
       };
     }
-    const inserted = await client.from("notifications").insert({
-      user_id: input.user_id,
-      type: input.category_key,
-      title: input.title,
-      body: input.body,
-      data: { ...input.payload, deepLink: input.deep_link },
-      idempotency_key: `${input.idempotency_key}:in_app`,
-    }) as unknown as { error: { code?: string } | null };
-    return !inserted.error || inserted.error.code === "23505"
-      ? {
-        outcome: "sent",
-        providerMessageId: null,
-        safeCode: null,
-        nextAttemptAt: null,
-      }
-      : {
-        outcome: "retryable",
-        providerMessageId: null,
-        safeCode: "dispatch_unavailable",
-        nextAttemptAt: null,
-      };
+    const saved = await saveRsvpRow(client, input, input.user_id);
+    return {
+      outcome: saved.ok ? "sent" : rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
+      providerMessageId: null,
+      safeCode: saved.ok ? null : rowWorthRetrying(saved.reason) ? "dispatch_unavailable" : "dispatch_rejected",
+      nextAttemptAt: null,
+    };
   }
   let result: {
     ok: boolean;
@@ -1448,17 +1378,21 @@ export async function dispatchRsvpChannel(
         nextAttemptAt: null,
       };
     }
+    const saved = await saveRsvpRow(client, input, input.user_id);
+    if (!saved.ok) {
+      return {
+        outcome: rowWorthRetrying(saved.reason) ? "retryable" : "terminal",
+        providerMessageId: null,
+        safeCode: rowWorthRetrying(saved.reason) ? "dispatch_unavailable" : "dispatch_rejected",
+        nextAttemptAt: null,
+      };
+    }
     result = await pushAdapter.send({
       userId: input.user_id,
+      rowId: saved.id,
       title: input.title,
       body: input.body,
-      // The kind and the ids only: without them the app cannot open the pass.
-      data: {
-        ...pickIds(input.payload, RSVP_PUSH_IDS),
-        category_key: input.category_key,
-        type: input.push_kind ?? input.category_key,
-        deepLink: input.deep_link,
-      },
+      data: rsvpData(input),
       routingType: input.push_kind ?? input.category_key,
       beforeProviderIo: async () => {
         await markRsvpProviderIo(client, input);
@@ -1566,6 +1500,28 @@ export async function dispatchRsvpChannel(
   };
 }
 
+/** The kind and the ids only: without them the app cannot open the pass. */
+function rsvpData(input: RsvpChannelInput): Record<string, unknown> {
+  return {
+    ...pickIds(input.payload, RSVP_PUSH_IDS),
+    category_key: input.category_key,
+    type: input.push_kind ?? input.category_key,
+    deepLink: input.deep_link,
+  };
+}
+
+/** The push and the bell run as separate steps, in either order. Both ask for the same row. */
+function saveRsvpRow(client: MinimalClient, input: RsvpChannelInput, userId: string) {
+  return saveInboxRow(client as unknown as InboxClient, {
+    userId,
+    kind: input.push_kind ?? input.category_key,
+    title: input.title,
+    body: input.body,
+    data: rsvpData(input),
+    key: `${input.idempotency_key}:in_app`,
+  });
+}
+
 async function markRsvpProviderIo(
   client: MinimalClient,
   input: RsvpChannelInput,
@@ -1634,39 +1590,10 @@ export async function dispatchSourceRefundChannel(
         safeCode: "no_contact",
       };
     }
-    const result = await client.from("notifications").insert({
-      user_id: input.user_id,
-      type: input.category_key,
-      title: rendered.push.title,
-      body: rendered.push.body,
-      data: {
-        ...input.payload,
-        category_key: input.category_key,
-        ...(input.attention_url ? { attention_url: input.attention_url } : {}),
-      },
-      idempotency_key: input.idempotency_key,
-    }) as unknown as { error: { code?: string } | null };
-    if (result.error?.code === "23505") {
-      return {
-        success: true,
-        outcome: "accepted",
-        providerMessageId: null,
-        safeCode: null,
-      };
-    }
-    return result.error
-      ? {
-        success: false,
-        outcome: "definitive_unsent_retryable",
-        providerMessageId: null,
-        safeCode: "dispatch_unavailable",
-      }
-      : {
-        success: true,
-        outcome: "accepted",
-        providerMessageId: null,
-        safeCode: null,
-      };
+    const saved = await saveRefundRow(client, input, input.user_id, rendered);
+    return saved.ok
+      ? { success: true, outcome: "accepted", providerMessageId: null, safeCode: null }
+      : refundRowFailed(saved.reason);
   }
   if (channel === "push") {
     if (!input.user_id) {
@@ -1677,9 +1604,12 @@ export async function dispatchSourceRefundChannel(
         safeCode: "no_contact",
       };
     }
+    const saved = await saveRefundRow(client, input, input.user_id, rendered);
+    if (!saved.ok) return refundRowFailed(saved.reason);
     await markSourceRefundProviderIo(client, input);
     const result = await pushAdapter.send({
       userId: input.user_id,
+      rowId: saved.id,
       title: rendered.push.title,
       body: `${rendered.push.body}${actionSuffix}`,
       data: {
@@ -1727,6 +1657,36 @@ export async function dispatchSourceRefundChannel(
     },
   });
   return adapterOutcome(result, channel);
+}
+
+/** The push and the bell are separate deliveries of one refund. Both ask for the same row, which
+ *  never holds the private "Continue securely" address. */
+function saveRefundRow(
+  client: MinimalClient,
+  input: SourceRefundChannelInput,
+  userId: string,
+  rendered: RenderedMessage,
+) {
+  return saveInboxRow(client as unknown as InboxClient, {
+    userId,
+    kind: input.category_key,
+    title: rendered.push.title,
+    body: rendered.push.body,
+    data: { ...input.payload, category_key: input.category_key },
+    key: input.idempotency_key.replace(":push:", ":inapp:"),
+  });
+}
+
+const rowWorthRetrying = (reason: string) => reason === "unavailable" || reason === "unread";
+
+function refundRowFailed(reason: string) {
+  const again = rowWorthRetrying(reason);
+  return {
+    success: false,
+    outcome: again ? "definitive_unsent_retryable" as const : "terminal_unsent" as const,
+    providerMessageId: null,
+    safeCode: again ? "dispatch_unavailable" : "dispatch_rejected",
+  };
 }
 
 async function markSourceRefundProviderIo(

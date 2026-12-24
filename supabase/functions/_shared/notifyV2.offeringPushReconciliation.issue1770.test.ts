@@ -15,7 +15,7 @@ Deno.test("#1770 offering push owns late claim, result projection, and concurren
     const required of [
       'input.category_key === "offering_invitation"',
       "validatePersistedOfferingPushV1",
-      '.from("notifications").insert(',
+      "await saveInboxRow(",
       'client.rpc("can_send"',
       "beforeProviderIo: async () =>",
       'client.rpc("biz_claim_offering_push_provider_io"',
@@ -140,7 +140,7 @@ Deno.test("#1770 A12 unavailable category and policy remain queued without proje
     "can_send_unavailable",
   );
   assertEquals(policy.insertCount, 1);
-  assertEquals(policy.calls.map((call) => call.name), ["can_send"]);
+  assertEquals(policy.calls.map((call) => call.name), ["push_picture_v1", "can_send"]);
 });
 
 Deno.test("#1770 A12 proven category and policy denials project suppression", async () => {
@@ -167,7 +167,7 @@ Deno.test("#1770 A12 collision reload distinguishes outage, exact replay, and mi
     (await dispatchV2(outage.client, input)).reason,
     "inbox_unavailable",
   );
-  assertEquals(outage.calls.length, 0);
+  assertEquals(outage.calls.map((call) => call.name), ["push_picture_v1"]);
 
   Deno.env.delete("ONESIGNAL_APP_ID");
   Deno.env.delete("ONESIGNAL_REST_API_KEY");

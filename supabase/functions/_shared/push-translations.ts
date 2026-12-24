@@ -377,6 +377,8 @@ const translations: TranslationMap = {
  *   (caller should use the original English strings).
  * - Replaces all {{variable}} placeholders with values from `variables`.
  *   Missing variables are replaced with empty string to avoid broken templates.
+ * - Returns null when a name or a title the wording needs is missing, so nobody reads
+ *   " wants to connect": the caller's own words are used instead.
  * - Never throws — all errors are caught and logged, returning null.
  */
 export function getTranslatedNotification(
@@ -395,6 +397,9 @@ export function getTranslatedNotification(
     if (!entry) {
       return null;
     }
+
+    const needed = `${entry.title}${entry.body}`.matchAll(/\{\{(\w+)\}\}/g);
+    if ([...needed].some(([, key]) => !variables[key])) return null;
 
     const interpolate = (template: string): string =>
       template.replace(/\{\{(\w+)\}\}/g, (_match, key) => variables[key] ?? "");

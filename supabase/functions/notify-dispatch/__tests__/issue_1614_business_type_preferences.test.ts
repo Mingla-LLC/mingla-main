@@ -45,9 +45,7 @@ Deno.test("all twenty Business types have independent locked channel defaults", 
 
 Deno.test("lookup fails closed before durable insert and redacts the structured event", () => {
   const lookup = SRC.indexOf('.from("business_notification_type_preferences")');
-  const insert = SRC.indexOf(
-    '.from("notifications")\n        .insert(insertPayload)',
-  );
+  const insert = SRC.indexOf("await saveInboxRow(adminClient", lookup);
   assert(
     lookup > 0 && insert > lookup,
     "Business preference lookup must precede insert",
@@ -68,8 +66,8 @@ Deno.test("lookup fails closed before durable insert and redacts the structured 
   );
 });
 
-Deno.test("push and in-app gates remain independent and coarse push stays dominant", () => {
-  assertStringIncludes(SRC, "businessChannels?.in_app === false");
+Deno.test("only the push has a switch (#4931), and coarse push stays dominant", () => {
+  assert(!SRC.includes("businessChannels?.in_app"), "every notice is kept in the bell");
   assertStringIncludes(SRC, "businessChannels?.push === false");
   assertStringIncludes(SRC, 'reason: "user_disabled_type"');
   assertStringIncludes(SRC, "pref.push_enabled === false");
