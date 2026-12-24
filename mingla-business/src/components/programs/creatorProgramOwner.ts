@@ -23,6 +23,14 @@ export {
 } from "../creators/screens/BlastRedirectScreens";
 export { BlastProgramTab } from "../marketing/BlastProgramTab";
 export { BlastPromotionOverview } from "../marketing/BlastPromotionOverview";
+// #5022 — the loyalty card's screens share this program's kit, so they live here too.
+export { default as LoyaltyCardScreen } from "../loyalty/screens/LoyaltyCardScreen";
+export { default as LoyaltyProgramScreen } from "../loyalty/screens/LoyaltyProgramScreen";
+export { default as LoyaltyEditScreen } from "../loyalty/screens/LoyaltyEditScreen";
+export { default as LoyaltyRegularsScreen } from "../loyalty/screens/LoyaltyRegularsScreen";
+export { default as LoyaltyPersonScreen } from "../loyalty/screens/LoyaltyPersonScreen";
+export { default as LoyaltyRequestsScreen } from "../loyalty/screens/LoyaltyRequestsScreen";
+export { default as LoyaltyCameScreen } from "../loyalty/screens/LoyaltyCameScreen";
 export { LocalReviewsManager } from "../venue/LocalReviewsManager";
 export { fetchCreatorGigsAccess } from "../../services/creatorGigsService";
 export { fetchReferralAccess } from "../../services/referralService";

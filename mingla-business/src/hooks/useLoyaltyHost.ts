@@ -59,6 +59,10 @@ export function useLoyaltyHostCard(brandId: string | null): UseQueryResult<Loyal
   });
 }
 
+/** The card, unless the last answer was a refusal: switched off means gone, not out of date. */
+export const cardOf = (query: { data?: LoyaltyHostCard; error: Error | null }): LoyaltyHostCard | undefined =>
+  query.error instanceof LoyaltyRefusedError ? undefined : query.data;
+
 /** The sums for a draft. Null draft: not ready to ask yet. */
 export function useLoyaltyQuote(
   brandId: string,

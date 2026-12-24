@@ -157,3 +157,11 @@ export function howWords(how: LoyaltyPersonHistoryHow): string {
   }
 }
 type LoyaltyPersonHistoryHow = "ticket" | "rsvp" | "guest" | "hand" | "head_start";
+
+/** The Loyalty row in Blast. */
+export function loyaltyRowWords(card: LoyaltyHostCard): string {
+  if (card.programs.length === 0) return "Your card for regulars";
+  if (card.programs.every((program) => program.stage === "draft")) return "Not started yet";
+  const owed = card.rewardsOwed > 0 ? ` · ${count(card.rewardsOwed, "reward", "rewards")} owed` : "";
+  return `${people(card.people)} collecting${owed}`;
+}

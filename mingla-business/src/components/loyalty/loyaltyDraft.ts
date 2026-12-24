@@ -45,9 +45,13 @@ export const REWARD_DAY_CHOICES = [60, 90, 180, 365] as const;
 export const MAX_REWARDS: Record<LoyaltyProgramKind, number> = { visits: 1, points: 6 };
 const FREE_VISITS_START = 6;
 
+/** Twenty or more people checked in and nobody paid: there is no spend to work from. */
+export const spendIsZero = (card: LoyaltyHostCard): boolean => card.usualSpend.enough && card.usualSpend.minor === 0;
+export const POINTS_NEED_SPEND =
+  "Points come from what people spend, and nobody has paid at your recent events. Visits works better for free events.";
+
 export function newForm(kind: LoyaltyProgramKind, card: LoyaltyHostCard): ProgramForm {
-  // Twenty people checked in and nobody paid: there is no spend to work from.
-  const free = kind === "visits" && card.usualSpend.enough && card.usualSpend.minor === 0;
+  const free = kind === "visits" && spendIsZero(card);
   return {
     programId: null,
     kind,
@@ -63,17 +67,17 @@ export function newForm(kind: LoyaltyProgramKind, card: LoyaltyHostCard): Progra
 }
 
 export function formOf(program: LoyaltyHostProgram, card: LoyaltyHostCard, today: string): ProgramForm {
-  const free = program.kind === "visits" && program.usualSpendMinor === 0;
-  const fromOrders = card.usualSpend.enough && card.usualSpend.minor === program.usualSpendMinor;
+  const free =
+    program.kind === "visits" && (card.usualSpend.enough ? card.usualSpend.minor === 0 : program.usualSpendMinor === 0);
   // A change already on its way is what the host last asked for.
   const deal = program.change?.deal ?? program.deal;
   return {
     programId: program.programId,
     kind: program.kind,
     givebackBps: program.givebackBps,
-    usualSpendMinor: free || fromOrders ? null : program.usualSpendMinor,
+    usualSpendMinor: free || card.usualSpend.enough ? null : program.usualSpendMinor,
     freeEvents: free,
-    visitsNeeded: deal.visitsNeeded,
+    visitsNeeded: deal.visitsNeeded ?? (free ? FREE_VISITS_START : null),
     counts: deal.counts,
     rewards: deal.rewards.map((reward) => ({ ...reward, swapTitle: reward.swapTitle ?? "" })),
     rewardDays: deal.rewardDays,
@@ -122,12 +126,14 @@ export function rewardProblems(reward: RewardForm, kind: LoyaltyProgramKind): Re
 
 /** The first thing missing, or null when the server can be asked. */
 export function formGap(form: ProgramForm, card: LoyaltyHostCard): string | null {
+  if (spendIsZero(card) && !form.freeEvents) {
+    return form.kind === "points" ? POINTS_NEED_SPEND : "Turn on “My events are free” to see the sums.";
+  }
   if (form.rewards.length === 0) return "Add a reward to see the sums.";
   if (form.rewards.some((reward) => Object.keys(rewardProblems(reward, form.kind)).length > 0)) {
     return "Finish the reward to see the sums.";
   }
-  const spendKnown = card.usualSpend.enough && card.usualSpend.minor > 0;
-  if (!form.freeEvents && form.usualSpendMinor === null && !spendKnown) {
+  if (!form.freeEvents && form.usualSpendMinor === null && !card.usualSpend.enough) {
     return "Add what people usually spend to see the sums.";
   }
   if (!form.counts.all && form.counts.eventIds.length + form.counts.ticketTypeIds.length === 0) {
