@@ -3,41 +3,26 @@
 //
 // A sender names the kind and the item; it never writes its own link.
 
-export type PushChannel = "chats" | "orders" | "tickets" | "money" | "updates" | "news";
-/** now: rings at night too. silent: arrives at night without sound. wait: held until 8 AM. */
-export type NightRule = "now" | "silent" | "wait";
-export interface PushPicture {
-  of: "event" | "person" | "brand";
-  id: string;
-}
-type Data = Record<string, unknown>;
+export * from "./kinds/types.ts";
+import type { Data, PushKind } from "./kinds/types.ts";
+import { chatMomentsKinds } from "./kinds/chatMoments.ts";
+import { explorerKinds } from "./kinds/explorer.ts";
+import { guestMomentsKinds } from "./kinds/guestMoments.ts";
+import { hostKinds } from "./kinds/host.ts";
+import { hostMomentsKinds } from "./kinds/hostMoments.ts";
+import { staffKinds } from "./kinds/staff.ts";
+import { staffMomentsKinds } from "./kinds/staffMoments.ts";
 
-export interface PushKind {
-  channel: PushChannel;
-  purpose: "update" | "promo";
-  /** "pop" sounds and pops up; "quiet" does not. */
-  loud: "pop" | "quiet";
-  night: NightRule;
-  /** The in-app place a tap opens, in the form the installed apps already understand. Null keeps
-   *  the app's own rule for this kind. */
-  link?: (data: Data) => string | null;
-  picture?: (data: Data) => PushPicture | null;
-  /** Same group = stacked together. */
-  group?: (data: Data) => string | null;
-  /** Same key = the newer one replaces the older one. */
-  collapse?: (data: Data) => string | null;
-}
+export const PUSH_KINDS: Record<string, PushKind> = {
+  ...explorerKinds,
+  ...hostKinds,
+  ...staffKinds,
+  ...guestMomentsKinds,
+  ...chatMomentsKinds,
+  ...hostMomentsKinds,
+  ...staffMomentsKinds,
+};
 
-/** First non-empty string among these keys. */
-export function str(data: Data, ...keys: string[]): string | null {
-  for (const k of keys) {
-    const v = data[k];
-    if (typeof v === "string" && v.length > 0) return v;
-  }
-  return null;
-}
-
-export const PUSH_KINDS: Record<string, PushKind> = {};
 
 /** A kind with no row still arrives, as a plain update. The coverage test keeps this unreachable. */
 const FALLBACK: PushKind = { channel: "updates", purpose: "update", loud: "pop", night: "wait" };
