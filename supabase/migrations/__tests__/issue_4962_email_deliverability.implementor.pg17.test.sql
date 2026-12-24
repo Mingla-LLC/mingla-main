@@ -131,11 +131,12 @@ BEGIN
   PERFORM pg_temp.ok((SELECT count(*) FROM public.email_deliverability_suppressions WHERE email_normalized = 't4962-sup-3@gmail.com') = 1,
     'S-ON a repeated svix id writes one row');
 
+  -- Timed from the start of today in UTC: "an hour ago" is yesterday when this runs just after midnight.
   -- Soft bounces: 3 on one day → not paused; MessageTooLarge never counts; 3 on two days → 30-day pause.
-  PERFORM pg_temp.event('t4962-s4a', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"MailboxFull"}', p_at => now() - interval '1 hour');
-  PERFORM pg_temp.event('t4962-s4b', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"MailboxFull"}', p_at => now() - interval '50 minutes');
-  PERFORM pg_temp.event('t4962-s4c', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"MessageTooLarge"}', p_at => now() - interval '40 minutes');
-  PERFORM pg_temp.event('t4962-s4d', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"General"}', p_at => now() - interval '30 minutes');
+  PERFORM pg_temp.event('t4962-s4a', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"MailboxFull"}', p_at => date_trunc('day', now(), 'UTC') + interval '1 microseconds');
+  PERFORM pg_temp.event('t4962-s4b', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"MailboxFull"}', p_at => date_trunc('day', now(), 'UTC') + interval '2 microseconds');
+  PERFORM pg_temp.event('t4962-s4c', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"MessageTooLarge"}', p_at => date_trunc('day', now(), 'UTC') + interval '3 microseconds');
+  PERFORM pg_temp.event('t4962-s4d', 'email.bounced', 't4962-x', 't4962-soft@icloud.com', '{"type":"Transient","subType":"General"}', p_at => date_trunc('day', now(), 'UTC') + interval '4 microseconds');
   PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.email_deliverability_suppressions WHERE email_normalized = 't4962-soft@icloud.com'),
     'S-SOFT three counted soft bounces on ONE day do not pause the address (MessageTooLarge never counts)');
   -- Move two of them to two days ago (the stored created_at is what counts), then one more today.
