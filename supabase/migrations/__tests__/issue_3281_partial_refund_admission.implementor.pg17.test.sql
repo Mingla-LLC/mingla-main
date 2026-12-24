@@ -16,7 +16,8 @@
 --       refund, void or transferred is still void; a used one is a duplicate.
 --   A6  a cancelled booking that kept a deposit (partial_refund with
 --       cancelled_at set) admits nobody.
---   A7  a paid order with cancelled_at set behaves as it did before.
+--   A7  a cancelled booking that is still paid (nothing refunded yet) admits
+--       nobody. New: it scanned in before this change.
 --   A8  name check-in on a partly refunded order, by order and by person.
 --   A9  name check-in when the kept ticket is already used, or is a day pass.
 --   A10 a refund of only the add-on, Stripe path: no ticket is set aside.
@@ -31,12 +32,14 @@
 --   A18 the three patched functions keep their attributes and grants, and
 --       their live text carries the change.
 --   A19 the refusals for a scanner or host with no authority are unchanged.
--- MINGLA-INVARIANT: I-3281-PARTIAL-REFUND-ADMITS | issue #3281 | biz_ticket_scan and issue_4931_roster_check_in admit a ticket only when issue_3281_order_admits(orders.payment_status, orders.cancelled_at) is true (paid, or partial_refund on an order that is not cancelled) and the ticket itself is valid; issue_2097_record_buyer_refund sets aside every valid ticket of an order only for a refund that has no ticket line and either no add-on line or refund_request_manifest.is_full_refund = true.
+-- MINGLA-INVARIANT: I-3281-PARTIAL-REFUND-ADMITS | issue #3281 | biz_ticket_scan and issue_4931_roster_check_in admit a ticket only when issue_3281_order_admits(orders.payment_status, orders.cancelled_at) is true (paid or partial_refund, on an order that is not cancelled) and the ticket itself is valid; issue_2097_record_buyer_refund sets aside every valid ticket of an order only for a refund that has no ticket line and either no add-on line or refund_request_manifest.is_full_refund = true.
 -- FAILS-ON-REVERT: each line was run on a fresh database (first failure shown).
 --   the scan gate back on payment_status <> 'paid'
 --     -> A2 kept ticket scans in
 --   the helper without the cancelled test
 --     -> A6 a valid ticket on a cancelled partial_refund order scans void
+--   the helper's cancelled test only for partial_refund
+--     -> A7 a valid ticket on a cancelled paid order scans void
 --   the helper true for 'refunded'
 --     -> A4 a valid ticket on a refunded order scans void
 --   the name check-in's "used" test back on payment_status = 'paid'
@@ -47,6 +50,10 @@
 --     -> A10 an add-on-only refund sets no ticket aside
 --   the refund fallback without its is_full_refund half
 --     -> A14 both free tickets and the order are refunded
+--   the name check-in's "used" test ignoring the cancelled mark
+--     -> X1
+--   a refund with no manifest treated as a full refund
+--     -> X2
 --   the refund fallback removed
 --     -> A13 a refund with no lines sets both tickets aside
 --   the helper granted to anon
@@ -295,17 +302,22 @@ SELECT pg_temp.a_assert(pg_temp.a_roster('order:' || pg_temp.a_id('8400', 6)) = 
 SELECT pg_temp.a_assert(pg_temp.a_state(6) = 'partial_refund/2000 tickets=valid,valid',
   'A6 the cancelled booking and its tickets are untouched');
 
--- ------ A7: a paid order with cancelled_at set answers as it always did
+-- ------ A7: a cancelled booking that is still paid admits nobody
+-- Cancelling a trip booking with nothing refunded (or with the refund still
+-- on its way) leaves the order paid, cancelled_at set and its tickets valid.
 -- Before this change the scan and the name check-in read payment_status
--- only, so such an order admitted its tickets. That is kept.
+-- only, so it admitted its tickets.
 SELECT pg_temp.a_order(7);
 SELECT pg_temp.a_order(8);
 UPDATE public.orders SET cancelled_at = now(), cancellation_reason = 'marked cancelled'
  WHERE id IN (pg_temp.a_id('8400', 7), pg_temp.a_id('8400', 8));
-SELECT pg_temp.a_assert(pg_temp.a_scan(pg_temp.a_ticket(7, 1)) = 'success',
-  'A7 a paid order with cancelled_at set still scans in, as before');
-SELECT pg_temp.a_assert(pg_temp.a_roster('order:' || pg_temp.a_id('8400', 8)) = 'success/2',
-  'A7 a paid order with cancelled_at set still checks in by name, as before');
+SELECT pg_temp.a_assert(pg_temp.a_scan(pg_temp.a_ticket(7, 1)) = 'void',
+  'A7 a valid ticket on a cancelled paid order scans void');
+SELECT pg_temp.a_assert(pg_temp.a_roster('order:' || pg_temp.a_id('8400', 8)) = 'not_eligible/0',
+  format('A7 a cancelled paid order is not eligible for name check-in, got %s',
+         pg_temp.a_roster('order:' || pg_temp.a_id('8400', 8))));
+SELECT pg_temp.a_assert(pg_temp.a_state(7) = 'paid/0 tickets=valid,valid' AND pg_temp.a_state(8) = 'paid/0 tickets=valid,valid',
+  'A7 the cancelled paid orders and their tickets are untouched');
 
 -- --------------- A8: name check-in on a partly refunded order
 SELECT pg_temp.a_order(9);
@@ -436,6 +448,12 @@ SELECT pg_temp.a_assert(pg_temp.a_set_aside(19) = 0,
   'A15 known gap: one free ticket handed back sets neither ticket aside');
 SELECT pg_temp.a_assert(pg_temp.a_state(19) = 'partial_refund/500 tickets=valid,valid',
   format('A15 known gap: the order is partial_refund and both free tickets stay valid, got %s', pg_temp.a_state(19)));
+-- So the handed-back free ticket still scans in along with the kept one
+-- (before this change both were refused). Pinned so the follow-up that gives
+-- the return its own record has to change this on purpose.
+SELECT pg_temp.a_assert(pg_temp.a_scan(pg_temp.a_ticket(19, 1)) = 'success'
+    AND pg_temp.a_scan(pg_temp.a_ticket(19, 2)) = 'success',
+  'A15 known gap: both free tickets, the handed-back one included, still scan in');
 
 -- ---- A16: a refund made from the provider dashboard (webhook commit)
 SELECT pg_temp.a_order(20);
@@ -459,7 +477,7 @@ SELECT pg_temp.a_assert(pg_temp.a_scan(pg_temp.a_ticket(21, 1)) = 'void'
 SELECT pg_temp.a_assert(
   (SELECT bool_and(public.issue_3281_order_admits(c.status, c.cancelled) IS NOT DISTINCT FROM c.want) AND count(*) = 9
      FROM (VALUES
-       ('paid', NULL::timestamptz, true), ('paid', now(), true),
+       ('paid', NULL::timestamptz, true), ('paid', now(), false),
        ('partial_refund', NULL, true), ('partial_refund', now(), false),
        ('refunded', NULL, false), ('pending', NULL, false), ('failed', NULL, false),
        ('cancelled', NULL, false), (NULL, NULL, false)) c(status, cancelled, want)),
@@ -571,5 +589,51 @@ BEGIN
     format('A19 name check-in with nobody signed in is refused with 42501, got %s %s', v_state, v_msg));
 END;
 $a19$;
+
+-- ---- A20: further cases from the independent review (labels X1 to X8)
+-- A19 cleared the host's sign-in; set it again first.
+SELECT set_config('request.jwt.claim.sub', '32817a00-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claims', json_build_object('sub', '32817a00-0000-4000-8000-000000000001', 'role', 'authenticated')::text, true);
+-- X1 cancelled deposit booking with an already-used ticket
+SELECT pg_temp.a_order(60);
+SELECT pg_temp.a_assert(pg_temp.a_scan(pg_temp.a_ticket(60, 1)) = 'success', 'X1 fixture');
+UPDATE public.orders SET cancelled_at = now(), cancellation_reason = 'traveller cancelled', payment_status = 'partial_refund', refunded_amount_cents = 2000 WHERE id = pg_temp.a_id('8400', 60);
+SELECT pg_temp.a_assert(pg_temp.a_roster('order:' || pg_temp.a_id('8400', 60)) = 'not_eligible/0', 'X1 name check-in on a cancelled partial_refund order with a used ticket is not_eligible, not duplicate');
+-- X2 add-on-only refund without a manifest
+SELECT pg_temp.a_order(61);
+SELECT pg_temp.a_request(61, 0, 1) AS r61 \gset
+UPDATE public.refunds SET metadata = metadata - 'refund_request_manifest' WHERE id = :'r61';
+SELECT pg_temp.a_assert(pg_temp.a_settle(:'r61', 'x2') = 'partial_refund' AND pg_temp.a_set_aside(61) = 0 AND pg_temp.a_state(61) = 'partial_refund/500 tickets=valid,valid', 'X2 an add-on-only refund whose request carries no manifest sets no ticket aside');
+-- X3 payload + ledger
+SELECT pg_temp.a_order(62);
+SELECT public.biz_refund_order_commit(pg_temp.a_request(62, 1, 0), 're_pra_62', 0, 'succeeded', NULL);
+SELECT public.biz_ticket_scan('32817a00-0000-4000-8200-000000000001', public.biz_ticket_checkout_qr_payload(t.id, t.qr_token_hash, 'pepper-pra-0123456789abcdef0123456789abcdef'), '32817a00-0000-4000-8000-000000000001', 'pepper-pra-0123456789abcdef0123456789abcdef') AS x3 FROM public.tickets t WHERE t.id = pg_temp.a_ticket(62, 2) \gset
+SELECT pg_temp.a_assert((:'x3'::jsonb - 'scanId') = jsonb_build_object('result','success','ticketId',pg_temp.a_ticket(62,2),'orderId',pg_temp.a_id('8400',62),'buyerName','Guest 62','ticketName','GA','nextStartAt',NULL,'lastEndAt',NULL,'eventDateId','32817a00-0000-4000-8250-000000000001'), 'X3 the scan answer for a kept ticket carries order, buyer, ticket name and day');
+SELECT pg_temp.a_assert((SELECT count(*) = 1 FROM public.scan_events se WHERE se.id = (:'x3'::jsonb->>'scanId')::uuid AND se.ticket_id = pg_temp.a_ticket(62,2) AND se.scan_result='success' AND se.event_date_id='32817a00-0000-4000-8250-000000000001' AND se.scanner_user_id='32817a00-0000-4000-8000-000000000001'), 'X3 one success scan_events row is written for the kept ticket');
+-- X4 free tickets kept, every Parking refunded
+SELECT pg_temp.a_order(63, false, true);
+SELECT pg_temp.a_assert(pg_temp.a_settle(pg_temp.a_request(63, 0, 2), 'x4') = 'partial_refund' AND pg_temp.a_set_aside(63) = 0 AND pg_temp.a_state(63) = 'partial_refund/1000 tickets=valid,valid', 'X4 refunding every add-on of an order of free tickets keeps the tickets');
+SELECT pg_temp.a_assert(pg_temp.a_scan(pg_temp.a_ticket(63, 1)) = 'success', 'X4 kept free ticket scans in');
+-- X5 ticket first, then add-on only
+SELECT pg_temp.a_order(64);
+SELECT pg_temp.a_assert(pg_temp.a_settle(pg_temp.a_request(64, 1, 0), 'x5a') = 'partial_refund', 'X5 fixture');
+SELECT pg_temp.a_assert(pg_temp.a_settle((public.biz_refund_order(pg_temp.a_id('8400', 64), jsonb_build_array(jsonb_build_object('order_add_on_line_item_id', pg_temp.a_id('8420', 64), 'quantity', 1)), 'Requested by the guest at the door', 'x5-second') ->> 'refund_id')::uuid, 'x5b') = 'partial_refund' AND pg_temp.a_set_aside(64) = 1 AND pg_temp.a_state(64) = 'partial_refund/2000 tickets=refunded,valid', 'X5 a second, add-on-only refund on a partial_refund order keeps the remaining ticket');
+-- X6 day passes
+SELECT pg_temp.a_order(65, true);
+SELECT pg_temp.a_assert(pg_temp.a_settle(pg_temp.a_request(65, 0, 1), 'x6') = 'partial_refund' AND pg_temp.a_set_aside(65) = 0 AND pg_temp.a_scan(pg_temp.a_ticket(65, 1)) = 'success' AND pg_temp.a_scan(pg_temp.a_ticket(65, 1)) = 'duplicate', 'X6 add-on-only refund on day passes: pass scans in once');
+-- X8 roster counts
+SELECT pg_temp.a_order(66);
+INSERT INTO public.ticket_event_dates(ticket_id, event_date_id) VALUES (pg_temp.a_ticket(66,1), '32817a00-0000-4000-8250-000000000001');
+SELECT pg_temp.a_settle(pg_temp.a_request(66, 0, 1), 'x8');
+SELECT pg_temp.a_assert((public.issue_4931_roster_check_in('32817a00-0000-4000-8200-000000000001','order:' || pg_temp.a_id('8400', 66)) - 'checkInId') = '{"result":"success","admitted":1,"scanNeeded":1}'::jsonb, 'X8 name check-in counts on a partial_refund order: 1 admitted, 1 scan needed');
+
+-- X9 a ticket line whose tickets are all used already, plus the add-on: nothing is set aside
+SELECT pg_temp.a_order(69);
+UPDATE public.tickets SET status = 'used', used_at = now() WHERE order_id = pg_temp.a_id('8400', 69);
+SELECT pg_temp.a_request(69, 1, 1) AS r69 \gset
+SELECT pg_temp.a_record(pg_temp.a_prepare(:'r69', 'x9')) AS x9_record \gset
+SELECT pg_temp.a_assert(pg_temp.a_set_aside(69) = 0
+    AND (SELECT string_agg(status, ',') FROM public.tickets WHERE order_id = pg_temp.a_id('8400', 69)) = 'used,used',
+  'X9 a refund naming a ticket line with no valid ticket left, plus an add-on, sets nothing aside and leaves used tickets used');
 
 ROLLBACK;

@@ -19,8 +19,12 @@
 --     person and has no sale window).
 --     So are its validity window, day list and password hash.
 --   - A kept row that already has a live ticket is never repriced: a
---     different total raises price_change_with_sales, the error the options
---     branch already raises; the same total updates the capacity only.
+--     different total, or a row sold per group or per block (a per-stop
+--     ticket is per person), raises price_change_with_sales, the error the
+--     options branch already raises; otherwise the capacity is updated and
+--     the row is made buyable again (shown, not paused, no sale window),
+--     because a per-stop experience has no control to undo those. Its name,
+--     price and limits stay as sold.
 --   - A second row that also has a live ticket is never retired: that too
 --     raises price_change_with_sales (the options branch refuses to remove a
 --     sold option the same way).
@@ -34,7 +38,8 @@
 -- 20290318003281_issue_3281_card_from_price.sql).
 -- This does not re-attach add-ons a draft already lost. Their link rows still
 -- exist, pointing at the retired ticket.
--- Safe before or after the merge.
+-- Safe before or after the merge. Undo: restore this function's previous
+-- definition (md5 above); nothing else depends on the change.
 -- Gate: __tests__/issue_3281_per_stop_keeps_ticket.implementor.pg17.test.sql.
 
 BEGIN;
@@ -53,7 +58,11 @@ END;
 $drift$;
 
 -- Invariant I-3281-PER-STOP-KEEPS-TICKET (declared in __tests__/issue_3281_per_stop_keeps_ticket.implementor.pg17.test.sql).
-DO $patch$
+-- (A function, not a bare DO block: the static gate that reads every
+-- migration's DDL refuses an EXECUTE it cannot see the text of in a DO block.)
+CREATE FUNCTION pg_temp.issue_3281_per_stop_patch() RETURNS void
+LANGUAGE plpgsql
+AS $patch$
 DECLARE
   c_sig constant text := 'public.issue_3281_apply_experience_price_options(uuid,text,text,integer,integer,jsonb,boolean)';
   c_old constant text := $old$    UPDATE public.ticket_types
@@ -78,7 +87,11 @@ DECLARE
         FROM public.tickets t
        WHERE t.ticket_type_id = v_first
          AND t.status NOT IN ('void', 'refunded');
-      IF v_sold > 0 AND v_old.price_cents IS DISTINCT FROM p_legacy_total_cents THEN
+      IF v_sold > 0 AND (
+           v_old.price_cents IS DISTINCT FROM p_legacy_total_cents
+           OR v_old.price_basis IS DISTINCT FROM 'person'
+           OR v_old.block_minutes IS NOT NULL OR v_old.min_blocks IS NOT NULL
+           OR v_old.max_blocks IS NOT NULL OR v_old.group_max IS NOT NULL) THEN
         RAISE EXCEPTION 'price_change_with_sales';
       END IF;
       IF EXISTS (
@@ -94,7 +107,12 @@ DECLARE
       IF v_sold > 0 THEN
         UPDATE public.ticket_types
            SET quantity_total = CASE WHEN p_capacity IS NULL OR p_capacity <= 0 THEN NULL ELSE p_capacity END,
-               is_unlimited = (p_capacity IS NULL OR p_capacity <= 0)
+               is_unlimited = (p_capacity IS NULL OR p_capacity <= 0),
+               -- A per-stop experience has no control for these, so a kept
+               -- row must not stay hidden, paused or outside a sale window.
+               is_hidden = false, is_disabled = false,
+               available_online = true, available_in_person = true,
+               sale_start_at = NULL, sale_end_at = NULL
          WHERE id = v_first;
       ELSE
         UPDATE public.ticket_types
@@ -127,5 +145,8 @@ BEGIN
   EXECUTE replace(v_def, c_old, c_new);
 END;
 $patch$;
+
+SELECT pg_temp.issue_3281_per_stop_patch();
+DROP FUNCTION pg_temp.issue_3281_per_stop_patch();
 
 COMMIT;

@@ -14,11 +14,14 @@
 -- 2. The roster name check-in (issue_4931_roster_check_in) skipped the same
 --    tickets and did not count their already-used ones.
 --    Both now ask one helper, issue_3281_order_admits(payment_status,
---    cancelled_at): 'paid' as before, or 'partial_refund' on an order that is
---    not cancelled. The cancelled test matters: cancelling a trip booking
---    with a kept deposit sets orders.cancelled_at, leaves the order
---    'partial_refund' and never touches the tickets, and that booking must
---    stay refused. A 'paid' order behaves exactly as before.
+--    cancelled_at): 'paid' or 'partial_refund', on an order that is not
+--    cancelled. The cancelled test matters: cancelling a trip booking sets
+--    orders.cancelled_at and never touches the tickets, and leaves the order
+--    'partial_refund' (a kept deposit) or still 'paid' (nothing refunded, or
+--    the refund still on its way). A cancelled booking is refused in both
+--    states. The second is new: until now a cancelled booking that was still
+--    'paid' scanned in. Only a trip booking cancel can produce it (the other
+--    two writers of cancelled_at also set payment_status 'cancelled').
 -- 3. On the Stripe path, issue_2097_record_buyer_refund sets aside one valid
 --    ticket per refunded ticket line and, when the refund has no ticket line
 --    at all, falls back to setting aside EVERY valid ticket on the order (a
@@ -32,7 +35,9 @@
 --    ticket line). Everything else in the function is untouched.
 --    Not changed here: a free ticket handed back while another is kept
 --    writes no line naming it, so neither is set aside (the Paystack path
---    already behaves this way); that needs its own record.
+--    already behaves this way). Until that return gets its own record, the
+--    handed-back free ticket still scans in along with the kept one; before
+--    this change both were refused.
 --
 -- Technique: each function's live definition is pinned by md5, then one
 -- fragment, found exactly once, is replaced in place (as in
@@ -42,8 +47,10 @@
 -- Signatures, SECURITY DEFINER, search_path and grants do not move.
 --
 -- This does not repair tickets an earlier add-on-only refund already voided.
--- Safe before or after the merge. Undo: replace the helper's body with
--- "p_payment_status = 'paid'" (scan and check-in then answer as before).
+-- Safe before or after the merge. Undo for the scan and the name check-in:
+-- replace the helper's body with "p_payment_status = 'paid'" (both then
+-- answer as before). That does not undo the refund change; for that, restore
+-- issue_2097_record_buyer_refund's previous definition (md5 below).
 -- Gate: __tests__/issue_3281_partial_refund_admission.implementor.pg17.test.sql.
 
 BEGIN;
@@ -75,15 +82,14 @@ IMMUTABLE
 SET search_path TO ''
 AS $function$
   SELECT COALESCE(
-    p_payment_status = 'paid'
-    OR (p_payment_status = 'partial_refund' AND p_cancelled_at IS NULL),
+    p_payment_status IN ('paid', 'partial_refund') AND p_cancelled_at IS NULL,
     false)
 $function$;
 
 REVOKE ALL ON FUNCTION public.issue_3281_order_admits(text, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_3281_order_admits(text, timestamptz) TO service_role;
 COMMENT ON FUNCTION public.issue_3281_order_admits(text, timestamptz) IS
-  'Issue #3281: may a ticket on an order in this state be admitted, before its own status is checked (I-3281-PARTIAL-REFUND-ADMITS). True for paid, and for partial_refund on an order that is not cancelled. Read by biz_ticket_scan and issue_4931_roster_check_in.';
+  'Issue #3281: may a ticket on an order in this state be admitted, before its own status is checked (I-3281-PARTIAL-REFUND-ADMITS). True for paid or partial_refund on an order that is not cancelled. Read by biz_ticket_scan and issue_4931_roster_check_in.';
 
 -- Replace one fragment of a function's live definition. The fragment must be
 -- there exactly once.

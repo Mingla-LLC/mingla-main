@@ -40,6 +40,18 @@
 --     -> B5 a row with a live ticket is kept ahead of a row with an add-on link
 --   the sold guard removed
 --     -> B6 a new total on a sold row is refused with price_change_with_sales
+--   the sold row left hidden, paused or outside its sale window
+--     -> Y10 a kept sold row is shown, not paused and has no sale window
+--   the sold guard without its per-person test
+--     -> Y9 a sold row priced per group is refused at the same total
+--   "live ticket" narrowed to valid only (used, pending refund, transferred dropped)
+--     -> Y1 a row whose ticket is used is never repriced
+--   refunded or void tickets counted as live
+--     -> Y2 a row whose only ticket is refunded can be repriced
+--   a retired row's tickets counted in the second-sold-row refusal
+--     -> Y3
+--   capacity 0 no longer read as unlimited
+--     -> Y4
 --   the refusal to retire a second sold row removed
 --     -> B6 a second row with a live ticket is never retired: price_change_with_sales
 --   the reset without the validity window
@@ -531,5 +543,89 @@ SELECT pg_temp.b_assert(
   (SELECT s.revoked_at IS NOT NULL FROM public.ticket_checkout_sessions s
     WHERE s.id = '32817c00-0000-4000-8900-000000000013'),
   'B13 a capacity change still revokes the open checkout');
+
+-- ---- B14: further cases from the independent review (labels Y1 to Y9)
+-- Y1 a used ticket is live
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y1 \gset
+SELECT (pg_temp.ticket(:'y1')).id AS ty1 \gset
+SELECT pg_temp.sell(901, :'y1', :'ty1', 'used');
+SELECT pg_temp.b_assert((pg_temp.apply(:'y1', 80000)).refusal IS NOT DISTINCT FROM 'price_change_with_sales', 'Y1 a row whose ticket is used is never repriced');
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y1b \gset
+SELECT (pg_temp.ticket(:'y1b')).id AS ty1b \gset
+SELECT pg_temp.add_on('32817c00-0000-4000-8350-0000000000c1', :'y1b', :'ty1b');
+INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, is_free, is_unlimited, display_order)
+VALUES ('32817c00-0000-4000-8300-0000000000c1', :'y1b', 'Used option', 100000, 'NGN', false, true, 1);
+SELECT pg_temp.sell(902, :'y1b', '32817c00-0000-4000-8300-0000000000c1', 'used');
+SELECT pg_temp.b_assert((pg_temp.apply(:'y1b', 100000)).id = '32817c00-0000-4000-8300-0000000000c1', 'Y1 a row with a used ticket is kept ahead of a row with an add-on link');
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y1c \gset
+SELECT (pg_temp.ticket(:'y1c')).id AS ty1c \gset
+SELECT pg_temp.sell(903, :'y1c', :'ty1c');
+INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, is_free, is_unlimited, display_order)
+VALUES ('32817c00-0000-4000-8300-0000000000c2', :'y1c', 'Used option', 100000, 'NGN', false, true, 1);
+SELECT pg_temp.sell(904, :'y1c', '32817c00-0000-4000-8300-0000000000c2', 'used');
+SELECT pg_temp.b_assert((pg_temp.apply(:'y1c', 100000)).refusal IS NOT DISTINCT FROM 'price_change_with_sales' AND pg_temp.active(:'y1c') = 2, 'Y1 a second row whose ticket is used is never retired');
+-- Y2 refunded / void only tickets are not live for the price guard
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y2 \gset
+SELECT (pg_temp.ticket(:'y2')).id AS ty2 \gset
+SELECT pg_temp.sell(905, :'y2', :'ty2', 'refunded');
+SELECT pg_temp.b_assert((pg_temp.apply(:'y2', 80000)).id = :'ty2', 'Y2 a row whose only ticket is refunded can be repriced');
+SELECT pg_temp.b_assert(pg_temp.not_standard(pg_temp.ticket(:'y2'), 80000, NULL) IS NULL, 'Y2 and carries the new total');
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y2b \gset
+SELECT (pg_temp.ticket(:'y2b')).id AS ty2b \gset
+SELECT pg_temp.sell(906, :'y2b', :'ty2b', 'void');
+SELECT pg_temp.b_assert((pg_temp.apply(:'y2b', 80000)).id = :'ty2b', 'Y2 a row whose only ticket is void can be repriced');
+SELECT pg_temp.b_assert((pg_temp.ticket(:'y2b')).price_cents = 80000, 'Y2 void: carries the new total');
+-- Y3 a retired row that still holds a live ticket does not block the save
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y3 \gset
+SELECT (pg_temp.ticket(:'y3')).id AS ty3 \gset
+INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, is_free, is_unlimited, display_order, deleted_at)
+VALUES ('32817c00-0000-4000-8300-0000000000c3', :'y3', 'Standard', 100000, 'NGN', false, true, 0, now());
+SELECT pg_temp.sell(907, :'y3', '32817c00-0000-4000-8300-0000000000c3');
+SELECT pg_temp.b_assert((pg_temp.apply(:'y3', 120000)).id = :'ty3', 'Y3 a retired row with a live ticket does not block repricing the active row');
+SELECT pg_temp.b_assert((pg_temp.ticket(:'y3')).price_cents = 120000, 'Y3 the active row carries the new total');
+-- Y4 capacity 0 means unlimited
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000)) AS y4 \gset
+SELECT pg_temp.b_assert((pg_temp.apply(:'y4', 100000, 0)).refusal IS NULL, 'Y4 a capacity of 0 is accepted');
+SELECT pg_temp.b_assert((SELECT r.quantity_total IS NULL AND r.is_unlimited FROM pg_temp.ticket(:'y4') r), 'Y4 a capacity of 0 makes the row unlimited');
+SELECT pg_temp.sell(908, :'y4', (pg_temp.ticket(:'y4')).id);
+SELECT pg_temp.b_assert((pg_temp.apply(:'y4', 100000, 9)).refusal IS NULL AND (pg_temp.apply(:'y4', 100000, 0)).refusal IS NULL, 'Y4 a capacity of 0 is accepted on a sold row');
+SELECT pg_temp.b_assert((SELECT r.quantity_total IS NULL AND r.is_unlimited FROM pg_temp.ticket(:'y4') r), 'Y4 a capacity of 0 makes the sold row unlimited');
+-- Y6 display_order beats created_at; created_at beats id
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000)) AS y6 \gset
+UPDATE public.ticket_types SET display_order = 5, created_at = now() - interval '2 days' WHERE event_id = :'y6';
+INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, is_free, is_unlimited, display_order, created_at)
+VALUES ('32817c00-0000-4000-8300-0000000000c6', :'y6', 'Shown first', 40000, 'NGN', false, true, 2, now());
+SELECT pg_temp.b_assert((pg_temp.apply(:'y6', 100000)).id = '32817c00-0000-4000-8300-0000000000c6', 'Y6 the lowest display_order is kept even when another row is older');
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000)) AS y6b \gset
+UPDATE public.ticket_types SET display_order = 0, created_at = now() - interval '1 day' WHERE event_id = :'y6b';
+INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, is_free, is_unlimited, display_order, created_at)
+VALUES ('00000000-0000-4000-8300-0000000000c7', :'y6b', 'Newer, lower id', 40000, 'NGN', false, true, 0, now());
+SELECT pg_temp.b_assert((pg_temp.apply(:'y6b', 100000)).id <> '00000000-0000-4000-8300-0000000000c7', 'Y6 at the same display_order the older row is kept');
+-- Y8 three saves, add-on for all options
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y8 \gset
+SELECT (pg_temp.ticket(:'y8')).id AS ty8 \gset
+SELECT pg_temp.add_on('32817c00-0000-4000-8350-0000000000c8', :'y8', :'ty8', true);
+SELECT pg_temp.b_assert(pg_temp.save(:'y8', pg_temp.payload(false, 70000, 30000), true) IS NULL AND pg_temp.save(:'y8', pg_temp.payload(false, 70000, 30000), true) IS NULL AND pg_temp.save(:'y8', pg_temp.payload(false, 80000, 30000), true) IS NULL, 'Y8 fixture');
+SELECT pg_temp.b_assert(pg_temp.links('32817c00-0000-4000-8350-0000000000c8') = ARRAY[:'ty8'::uuid] AND pg_temp.active(:'y8') = 1 AND pg_temp.retired(:'y8') = 0, 'Y8 created published, saved three times: one row, one link');
+-- Y9 a sold row priced per group is not accepted as a per-stop ticket, even at the same total
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y9 \gset
+SELECT (pg_temp.ticket(:'y9')).id AS ty9 \gset
+UPDATE public.ticket_types SET price_basis = 'group', group_max = 6 WHERE id = :'ty9';
+SELECT pg_temp.sell(990, :'y9', :'ty9');
+SELECT pg_temp.b_assert((pg_temp.apply(:'y9', 100000)).refusal IS NOT DISTINCT FROM 'price_change_with_sales', 'Y9 a sold row priced per group is refused at the same total');
+SELECT pg_temp.b_assert((SELECT r.price_basis = 'group' AND r.group_max = 6 AND r.deleted_at IS NULL FROM pg_temp.ticket(:'y9') r), 'Y9 the sold per-group row is left as it was');
+
+-- Y10 a sold row that was hidden, paused and past its sale window is buyable again, and keeps its name and price
+SELECT pg_temp.make(pg_temp.payload(false, 70000, 30000), true) AS y10 \gset
+SELECT (pg_temp.ticket(:'y10')).id AS ty10 \gset
+SELECT pg_temp.sell(991, :'y10', :'ty10');
+UPDATE public.ticket_types SET name = 'As sold', is_hidden = true, is_disabled = true, available_online = false,
+       sale_end_at = now() - interval '1 day' WHERE id = :'ty10';
+SELECT pg_temp.b_assert((pg_temp.apply(:'y10', 100000)).id = :'ty10', 'Y10 the sold row is kept');
+SELECT pg_temp.b_assert((SELECT NOT r.is_hidden AND NOT r.is_disabled AND r.available_online AND r.available_in_person
+                                AND r.sale_start_at IS NULL AND r.sale_end_at IS NULL
+                                AND r.name = 'As sold' AND r.price_cents = 100000 AND r.sold_count = 1
+                           FROM pg_temp.ticket(:'y10') r),
+  'Y10 a kept sold row is shown, not paused and has no sale window, with its name, price and sold count as they were');
 
 ROLLBACK;
