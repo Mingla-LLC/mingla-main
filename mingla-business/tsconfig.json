@@ -5,6 +5,7 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "@/*": ["./*"],
+      "@mingla/loyalty-contract": ["../packages/loyalty-contract/src"],
       "@mingla/brand-rendering": ["../packages/brand-rendering"],
       "@mingla/brand-rendering/*": ["../packages/brand-rendering/*"],
       "expo-video": ["./node_modules/expo-video"],

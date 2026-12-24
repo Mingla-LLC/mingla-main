@@ -1,0 +1,240 @@
+/**
+ * #5022 — the host's loyalty server state. Reads refresh on opening a screen;
+ * nothing a host does here waits in a queue for signal and lands later on its
+ * own. A refusal is an answer, so it's never retried.
+ */
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import type {
+  LoyaltyAttendance,
+  LoyaltyHostCard,
+  LoyaltyPeople,
+  LoyaltyPersonDetail,
+  LoyaltyProgramDraft,
+  LoyaltyQuote,
+  LoyaltyRequest,
+  LoyaltySaved,
+  LoyaltyStageAction,
+  LoyaltyStaged,
+} from "@mingla/loyalty-contract";
+
+import {
+  answerLoyaltyRequest,
+  changeLoyaltyVisit,
+  fetchLoyaltyAttendance,
+  fetchLoyaltyCountables,
+  fetchLoyaltyHostCard,
+  fetchLoyaltyPeople,
+  fetchLoyaltyPerson,
+  fetchLoyaltyRequests,
+  LoyaltyRefusedError,
+  quoteLoyalty,
+  saveLoyaltyProgram,
+  stageLoyaltyProgram,
+  tickLoyaltyAttendance,
+} from "../services/loyaltyHostService";
+import { loyaltyHostKeys } from "./loyaltyHostKeys";
+
+const retryUnlessRefused = (count: number, error: Error): boolean =>
+  !(error instanceof LoyaltyRefusedError) && count < 1;
+
+const READ = { staleTime: 0, networkMode: "always", retry: retryUnlessRefused } as const;
+const WRITE = { networkMode: "always", retry: false } as const;
+
+export function useLoyaltyHostCard(brandId: string | null): UseQueryResult<LoyaltyHostCard, Error> {
+  return useQuery<LoyaltyHostCard, Error>({
+    ...READ,
+    queryKey: loyaltyHostKeys.card(brandId ?? "none"),
+    queryFn: () => fetchLoyaltyHostCard(brandId as string),
+    enabled: brandId !== null,
+  });
+}
+
+/** The sums for a draft. Null draft: not ready to ask yet. */
+export function useLoyaltyQuote(
+  brandId: string,
+  draft: LoyaltyProgramDraft | null,
+): UseQueryResult<LoyaltyQuote, Error> {
+  return useQuery<LoyaltyQuote, Error>({
+    ...READ,
+    queryKey: loyaltyHostKeys.quote(brandId, JSON.stringify(draft)),
+    queryFn: () => quoteLoyalty(brandId, draft as LoyaltyProgramDraft),
+    enabled: draft !== null,
+    placeholderData: draft === null ? undefined : keepPreviousData,
+  });
+}
+
+function useRefreshBrand(brandId: string): () => Promise<void> {
+  const client = useQueryClient();
+  return () => client.invalidateQueries({ queryKey: loyaltyHostKeys.brand(brandId) });
+}
+
+export function useSaveLoyaltyProgram(brandId: string): UseMutationResult<
+  LoyaltySaved,
+  Error,
+  { draft: LoyaltyProgramDraft; expected: number | null; preview: boolean }
+> {
+  const refresh = useRefreshBrand(brandId);
+  return useMutation({
+    ...WRITE,
+    mutationFn: (input) => saveLoyaltyProgram({ brandId, ...input }),
+    onSuccess: (answer) => {
+      if (answer.saved) void refresh();
+    },
+    // The sheet or the form shows why, in the server's words.
+    onError: (error: Error) => {
+      if (error instanceof LoyaltyRefusedError && error.code === "changed_elsewhere") void refresh();
+    },
+  });
+}
+
+/** What an action would do, before it's done. Asked again each time the sheet opens. */
+export function useLoyaltyStagePreview(
+  brandId: string,
+  target: { programId: string; action: LoyaltyStageAction; expected: number } | null,
+): UseQueryResult<LoyaltyStaged, Error> {
+  return useQuery<LoyaltyStaged, Error>({
+    ...READ,
+    gcTime: 0,
+    queryKey: [...loyaltyHostKeys.brand(brandId), "stage", target?.programId, target?.action, target?.expected],
+    queryFn: () => stageLoyaltyProgram({ ...(target as NonNullable<typeof target>), preview: true }),
+    enabled: target !== null,
+  });
+}
+
+export function useStageLoyaltyProgram(brandId: string): UseMutationResult<
+  LoyaltyStaged,
+  Error,
+  { programId: string; action: LoyaltyStageAction; expected: number }
+> {
+  const refresh = useRefreshBrand(brandId);
+  return useMutation({
+    ...WRITE,
+    mutationFn: (input) => stageLoyaltyProgram({ ...input, preview: false }),
+    onSettled: () => void refresh(),
+  });
+}
+
+export function useLoyaltyPeople(
+  brandId: string | null,
+  search: string,
+): UseInfiniteQueryResult<InfiniteData<LoyaltyPeople, string | null>, Error> {
+  return useInfiniteQuery<
+    LoyaltyPeople,
+    Error,
+    InfiniteData<LoyaltyPeople, string | null>,
+    readonly unknown[],
+    string | null
+  >({
+    ...READ,
+    queryKey: loyaltyHostKeys.people(brandId ?? "none", search),
+    queryFn: ({ pageParam }) => fetchLoyaltyPeople(brandId as string, pageParam, search === "" ? null : search),
+    initialPageParam: null,
+    getNextPageParam: (page) => page.next,
+    enabled: brandId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useLoyaltyPerson(
+  brandId: string | null,
+  holderId: string | null,
+): UseQueryResult<LoyaltyPersonDetail, Error> {
+  return useQuery<LoyaltyPersonDetail, Error>({
+    ...READ,
+    queryKey: loyaltyHostKeys.person(brandId ?? "none", holderId ?? "none"),
+    queryFn: () => fetchLoyaltyPerson(brandId as string, holderId as string),
+    enabled: brandId !== null && holderId !== null,
+  });
+}
+
+export function useChangeLoyaltyVisit(
+  brandId: string,
+  holderId: string,
+): UseMutationResult<LoyaltyPersonDetail, Error, { action: "add" | "remove"; on: string; reason: string }> {
+  const client = useQueryClient();
+  const refresh = useRefreshBrand(brandId);
+  return useMutation({
+    ...WRITE,
+    mutationFn: (input) => changeLoyaltyVisit({ holderId, ...input }),
+    onSuccess: (person) => {
+      client.setQueryData(loyaltyHostKeys.person(brandId, holderId), person);
+      void refresh();
+    },
+  });
+}
+
+export function useLoyaltyRequests(brandId: string | null): UseQueryResult<LoyaltyRequest[], Error> {
+  return useQuery<LoyaltyRequest[], Error>({
+    ...READ,
+    queryKey: loyaltyHostKeys.requests(brandId ?? "none"),
+    queryFn: () => fetchLoyaltyRequests(brandId as string),
+    enabled: brandId !== null,
+  });
+}
+
+export function useAnswerLoyaltyRequest(
+  brandId: string,
+): UseMutationResult<LoyaltyRequest[], Error, { requestId: string; answer: "added" | "not_found" }> {
+  const client = useQueryClient();
+  const refresh = useRefreshBrand(brandId);
+  return useMutation({
+    ...WRITE,
+    mutationFn: ({ requestId, answer }) => answerLoyaltyRequest(requestId, answer),
+    onSuccess: (requests) => {
+      client.setQueryData(loyaltyHostKeys.requests(brandId), requests);
+      void refresh();
+    },
+    onError: () => void refresh(),
+  });
+}
+
+export function useLoyaltyAttendance(
+  brandId: string | null,
+  eventId: string | null,
+): UseQueryResult<LoyaltyAttendance, Error> {
+  return useQuery<LoyaltyAttendance, Error>({
+    ...READ,
+    queryKey: loyaltyHostKeys.attendance(brandId ?? "none", eventId ?? "none"),
+    queryFn: () => fetchLoyaltyAttendance(eventId as string),
+    enabled: brandId !== null && eventId !== null,
+  });
+}
+
+export function useTickLoyaltyAttendance(
+  brandId: string,
+  eventId: string,
+): UseMutationResult<LoyaltyAttendance, Error, string[]> {
+  const client = useQueryClient();
+  const refresh = useRefreshBrand(brandId);
+  return useMutation({
+    ...WRITE,
+    mutationFn: (refs) => tickLoyaltyAttendance(eventId, refs),
+    onSuccess: (attendance) => {
+      client.setQueryData(loyaltyHostKeys.attendance(brandId, eventId), attendance);
+      void refresh();
+    },
+    onError: () => void refresh(),
+  });
+}
+
+export function useLoyaltyCountables(
+  brandId: string,
+  enabled: boolean,
+): UseQueryResult<Awaited<ReturnType<typeof fetchLoyaltyCountables>>, Error> {
+  return useQuery({
+    ...READ,
+    queryKey: loyaltyHostKeys.countables(brandId),
+    queryFn: () => fetchLoyaltyCountables(brandId),
+    enabled,
+  });
+}
