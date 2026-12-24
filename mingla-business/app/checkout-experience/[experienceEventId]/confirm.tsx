@@ -46,6 +46,7 @@ import { BuyerClaimCard } from "../../../src/components/offering/LazyPublicParts
 import { ExperienceBookedStopsCard } from "../../../src/components/checkout/ExperienceBookedStopsCard";
 import { resolveTheme } from "@mingla/offering-rendering/themeResolver";
 import { LazyYoureInFollowCard as YoureInFollowCard } from "../../../src/components/checkout/LazyYoureInFollowCard";
+import { BuyerLoyaltySlot, placesInReceipt } from "../../../src/components/buyer/BuyerLoyaltySlot";
 
 // #4514 wave 5 — "After they purchase": the hand-off to the page's form loads
 // through the ONE forms lazy owner, never in the eager bundle.
@@ -637,6 +638,18 @@ function CheckoutExperienceConfirmScreenInner({
             brandSlug: experience?.brandSlug ?? "",
             entitySlug: experience?.slug ?? "",
           }}
+        />
+        {/* #5022 — only when this counts toward the host's loyalty card. */}
+        <BuyerLoyaltySlot
+          brandId={purchaseBrandId}
+          eventId={experienceEventId}
+          colors={{
+            card: color.card,
+            border: color.lineStrong,
+            text: color.textStrong,
+            textSoft: color.text2,
+          }}
+          confirmed={{ people: placesInReceipt(result.receipt) }}
         />
         <YoureInFollowCard
           brandId={experience?.brandId ?? experienceBrand?.id ?? null}
