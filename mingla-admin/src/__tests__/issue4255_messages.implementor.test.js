@@ -356,7 +356,7 @@ describe("R-2 the 09:00 due notice is its own group (rework)", () => {
   });
 });
 
-describe("R2-1 this browser's time zone is saved for quiet hours and the 09:00 notice (rework 2)", () => {
+describe("R2-1 this browser's time zone is saved for the 09:00 notice (rework 2)", () => {
   it("reads the IANA zone, or null when the browser cannot tell", () => {
     assert.equal(deviceTimeZone({ DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: " Africa/Lagos " }) }) }), "Africa/Lagos");
     assert.equal(deviceTimeZone({ DateTimeFormat: () => ({ resolvedOptions: () => ({}) }) }), null);

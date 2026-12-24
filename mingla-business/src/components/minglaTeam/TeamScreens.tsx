@@ -723,7 +723,7 @@ export function TeamNotificationPrefs({ userId }: { userId: string }): React.Rea
           })}
         </View>
       ))}
-      {/* #4255 rework 2 (P1): the zone quiet hours and the 09:00 notice use,
+      {/* #4255 rework 2 (P1): the zone the 09:00 notice uses,
           saved from this device (teamBadge.tsx, team_set_my_timezone). */}
       {zone ? <Text style={styles.footnote} testID="team-prefs-timezone">{t("team.timezone_line", { zone })}</Text> : null}
       <Text style={styles.footnote}>{t("team.prefs_sync")}</Text>

@@ -66,10 +66,10 @@ Deno.test("the words keep their lines", () => {
   assertEquals(chatCopyForEveryone("{event_name} is on", { ...words, event_name: null }), "{event_name} is on");
 });
 
-Deno.test("plans and join requests open their chat, pop, and wait for morning", () => {
+Deno.test("plans and join requests open their chat and pop", () => {
   for (const kind of ["plan_cancelled", "plan_moved", "group_join_request"]) {
     const row = pushKind(kind);
-    assertEquals([row.channel, row.loud, row.night], ["updates", "pop", "wait"]);
+    assertEquals([row.channel, row.loud], ["updates", "pop"]);
     const link = `mingla://chat/${OLD_CHAT}?type=group&messageId=${EVENT}`;
     assertEquals((withPushLink(kind, { deepLink: link, conversationId: OLD_CHAT }) as Any).deepLink, link);
     assertEquals(row.group?.({ conversationId: OLD_CHAT }), `group:${OLD_CHAT}`);

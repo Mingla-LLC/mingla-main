@@ -13,8 +13,7 @@
 //   3. each person is claimed under the brand's blast_cap lock and their record's lock just before
 //      the provider call (still waiting, unpaid, still this method, inside the allowance, one per
 //      person per group and per window), which writes the ledger row, a marketing_messages row
-//      with NO contact, and skips their next automatic reminder; texts are held in quiet hours
-//      (the reminders' 22:00-08:00 rule and the country's marketing window);
+//      with NO contact, and skips their next automatic reminder; texts go at any hour (#4931);
 //   4. the provider answer is recorded (a failure puts the skipped reminder back), and a campaign
 //      with nobody left is closed: sent, failed (every try failed) or cancelled (nobody to try).
 // A run stops starting new people when its time budget is spent and answers done:false; the
@@ -28,7 +27,6 @@ import {
   formatReminderWhen,
   renderSolidButton,
 } from "../_shared/email/templates/unfinishedCheckoutReminder.ts";
-import { quietHoursUntil } from "../unfinished-checkout-remind/remind.ts";
 
 export type UnfinishedMethod = "push" | "email" | "sms";
 export const UNFINISHED_METHOD_ORDER: readonly UnfinishedMethod[] = ["push", "email", "sms"];
@@ -53,8 +51,6 @@ export interface UnfinishedRecipient {
   email: string | null;
   phone: string | null;
   userId: string | null;
-  /** SMS only: the buyer's zone, for quiet hours. */
-  clientTz?: string | null;
   eventId: string;
   eventTitle: string | null;
   eventTimezone: string | null;
@@ -121,7 +117,6 @@ export type UnfinishedSkipReason =
   | "already_in_group"
   | "recently_messaged"
   | "not_reachable"
-  | "quiet_hours"
   | "claim_failed"
   // #4962 — the send-time guard: the address bounced / was suppressed, or opted out.
   | "undeliverable"
@@ -191,8 +186,6 @@ export interface UnfinishedDeps {
     eventSlug: string | null;
     campaignId: string;
   }): Promise<ProviderAnswer>;
-  /** True when the number's country marketing window is open now (or its zone is unknown). */
-  smsWindowOpen(phone: string, now: Date): boolean;
   sender(brand: { name: string; slug: string | null; contactEmail: string | null }, domain?: string): {
     fromHeader: string;
     replyTo: string;
@@ -392,16 +385,6 @@ export interface UnfinishedSendResult {
   moreToSend?: true;
 }
 
-/** SMS quiet hours (pending Seth): the reminders' 22:00-08:00 rule, plus the country's window. */
-export function smsHeldForQuietHours(
-  person: Pick<UnfinishedRecipient, "phone" | "clientTz" | "eventTimezone">,
-  now: Date,
-  windowOpen: (phone: string, now: Date) => boolean,
-): boolean {
-  if (quietHoursUntil(now, person.clientTz ?? null, person.eventTimezone) !== null) return true;
-  return person.phone !== null && !windowOpen(person.phone, now);
-}
-
 /**
  * Runs one Message / Message all, or continues it (same request id). Throws only before anything
  * is sent (prepare); every per-person outcome is recorded and counted, never thrown.
@@ -576,10 +559,6 @@ export async function runUnfinishedSend(
         }
         after = person.unfinishedId;
         if (person.channel !== campaign.channel) continue;
-        if (campaign.channel === "sms" && smsHeldForQuietHours(person, new Date(deps.now()), deps.smsWindowOpen)) {
-          drop("quiet_hours");
-          continue;
-        }
         if (gate !== null && person.channel === "email" && person.email !== null) {
           const blocked = gate.blocked.get(person.email.toLowerCase().trim());
           if (blocked !== undefined) {

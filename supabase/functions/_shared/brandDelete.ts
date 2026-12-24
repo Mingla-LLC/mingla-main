@@ -12,6 +12,9 @@
  *      with payment_account_close_refused; nothing is deleted.
  *   5. issue_4389_finish_brand_delete (one transaction, re-checks blockers)
  *
+ * #5022: when people are collecting on the brand's loyalty card, the refusal
+ * also starts closing that card (its own commit, before the answer is sent).
+ *
  * `mode: "discard_draft"` (S-12): owner only, no name typing, refused with
  * not_a_draft once the brand is no longer a draft. "Already gone" is done.
  *
@@ -43,6 +46,8 @@ export interface BrandDeleteDeps {
     stripe_account_id: string | null;
     paystack_subaccount_code: string | null;
   }>;
+  /** Starts closing the loyalty card; the blocker with its day, or null when nobody is collecting. */
+  closeLoyalty: (brandId: string) => Promise<Record<string, unknown> | null>;
   stripeBalance: (accountId: string) => Promise<BalanceAmount[]>;
   stripeDeleteAccount: (accountId: string, brandId: string) => Promise<void>;
   paystackSetActive: (subaccountCode: string, active: boolean) => Promise<void>;
@@ -90,6 +95,37 @@ function sameName(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
+const LOYALTY_BLOCKER = "loyalty_collecting";
+const isLoyaltyBlocker = (b: unknown): boolean =>
+  typeof b === "object" && b !== null && (b as { code?: unknown }).code === LOYALTY_BLOCKER;
+
+/** The refusal, once the closing is saved. Never says "closing" when it isn't. */
+async function refuseBlocked(
+  deps: BrandDeleteDeps,
+  brandId: string,
+  blockers: unknown[],
+): Promise<BrandDeleteResult> {
+  if (!blockers.some(isLoyaltyBlocker)) {
+    return { status: 409, body: { error: "delete_blocked", blockers } };
+  }
+  let loyalty: Record<string, unknown> | null;
+  try {
+    loyalty = await deps.closeLoyalty(brandId);
+  } catch (err) {
+    console.error("[brand-delete] loyalty closing failed:", errText(err));
+    return { status: 500, body: { error: "internal_error" } };
+  }
+  const rest = blockers.filter((b) => !isLoyaltyBlocker(b));
+  return {
+    status: 409,
+    body: {
+      error: "delete_blocked",
+      blockers: loyalty ? [...rest, loyalty] : rest,
+      ...(loyalty ? { message: loyalty.message } : {}),
+    },
+  };
+}
+
 export async function runBrandDelete(
   deps: BrandDeleteDeps,
   input: BrandDeleteInput,
@@ -117,7 +153,7 @@ export async function runBrandDelete(
     return { status: 409, body: { error: "not_a_draft" } };
   }
   if (check.blockers.length > 0) {
-    return { status: 409, body: { error: "delete_blocked", blockers: check.blockers } };
+    return await refuseBlocked(deps, input.brandId, check.blockers);
   }
 
   const stripeId = check.stripe_account_id;
@@ -192,7 +228,8 @@ export async function runBrandDelete(
     const message = errText(err);
     console.error("[brand-delete] finish failed:", message);
     if (message.includes("delete_blocked")) {
-      return { status: 409, body: { error: "delete_blocked", blockers: [] } };
+      // Someone started collecting between the check and the delete.
+      return await refuseBlocked(deps, input.brandId, message.includes(LOYALTY_BLOCKER) ? [{ code: LOYALTY_BLOCKER }] : []);
     }
     if (message.includes("not_a_draft")) return { status: 409, body: { error: "not_a_draft" } };
     // The payment accounts are closed; the brand row is not. A retry finishes

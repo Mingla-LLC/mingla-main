@@ -57,15 +57,6 @@
     "friends_going": "Amici che escono",
     "friends_going_hint": "Quando un amico stretto va a un evento"
   },
-  "quiet_hours": {
-    "title": "Ore di Silenzio",
-    "label": "Ore di Silenzio",
-    "schedule": "10 PM - 8 AM",
-    "active": "Attivo",
-    "messages_label": "Messaggi during quiet hours",
-    "messages_hint": "Tuttiow DMs between 10 PM - 8 AM",
-    "error_update": "Fallito to update quiet hours setting."
-  },
   "app_info": {
     "title": "Informazioni App",
     "app_version": "Versione App"

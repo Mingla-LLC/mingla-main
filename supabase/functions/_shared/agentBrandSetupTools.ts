@@ -415,17 +415,20 @@ export async function executeDeleteBrandViaCore(
   });
   if (error) {
     let code: string | null = null;
+    let words: string | null = null;
     try {
       const ctx = (error as { context?: { clone?: () => { json?: () => Promise<unknown> } } }).context;
       const body = ctx && typeof ctx.clone === "function"
-        ? await ctx.clone().json?.() as { error?: unknown } | undefined
+        ? await ctx.clone().json?.() as { error?: unknown; message?: unknown } | undefined
         : undefined;
       code = typeof body?.error === "string" ? body.error : null;
+      // #5022 — the reason and the day, when people are collecting on its card.
+      if (code === "delete_blocked" && typeof body?.message === "string") words = body.message;
     } catch {
       code = null;
     }
     if (code && Object.hasOwn(DELETE_REFUSALS, code)) {
-      throw new ToolError(code.toUpperCase(), DELETE_REFUSALS[code]);
+      throw new ToolError(code.toUpperCase(), words ?? DELETE_REFUSALS[code]);
     }
     throw new ToolError("WRITE_FAILED", "The brand wasn't deleted. Try again in a moment.");
   }

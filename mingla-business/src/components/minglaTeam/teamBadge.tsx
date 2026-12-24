@@ -70,8 +70,8 @@ const savedZones = new Map<string, string>();
 
 /**
  * #4255 rework 2 (P1): saves the device time zone on the staff member's
- * profile (team_set_my_timezone), so quiet hours (22:00 to 07:00) and the
- * 09:00 due notice follow their own clock. Returns the zone saved, or null
+ * profile (team_set_my_timezone), so the 09:00 due notice
+ * follows their own clock. Returns the zone saved, or null
  * when there was nothing to do. Throws when the save fails.
  */
 export async function syncTeamTimeZone(userId: string, zone: string | null = deviceTimeZone()): Promise<string | null> {
@@ -90,8 +90,8 @@ export function resetSavedTimeZones(): void {
 
 function syncQuietly(userId: string): void {
   syncTeamTimeZone(userId).catch((err: unknown) => {
-    // Not shown to the person (nothing for them to do); quiet hours keep the
-    // last saved zone. Logged so a broken save is seen.
+    // Not shown to the person (nothing for them to do); the notice keeps
+    // the last saved zone. Logged so a broken save is seen.
     console.warn("[#4255] could not save the device time zone:", err instanceof Error ? err.message : String(err));
   });
 }

@@ -8,7 +8,9 @@
 -- merged deal in loyalty_balances.promise and P-ADA fails; drop "granted_via"
 -- from loyalty_role and A-MINGLA fails; drop loyalty_free_holds from
 -- loyalty_reward_use and H-LAPSED fails; drop the warning test from the quiet
--- lapse in loyalty_care_card and Q-WARN-FIRST fails.
+-- lapse in loyalty_care_card and Q-WARN-FIRST fails; drop the trigger
+-- loyalty_guard_brand_delete and D-OLD-APP fails; raise instead of returning
+-- in it and D-KEPT fails.
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql
@@ -42,7 +44,7 @@ BEGIN
 
   -- At the door.
   PERFORM pg_temp.stamps('b', 'ada', 6); PERFORM pg_temp.buy('o', 'e', 'ada'); PERFORM pg_temp.person('bar'); PERFORM pg_temp.person('bar2');
-  INSERT INTO public.event_scanners(event_id, user_id, assigned_by) VALUES (pg_temp.u('e'), pg_temp.u('bar'), pg_temp.u('b_owner')), (pg_temp.u('e_two'), pg_temp.u('bar2'), pg_temp.u('b2_owner'));
+  PERFORM pg_temp.invite('e', 'bar'); PERFORM pg_temp.invite('e_two', 'bar2');
   FOREACH v IN ARRAY ARRAY['bar2','b_finance_manager','ming','ada','stranger'] LOOP
     PERFORM pg_temp.eq('A-GIVE ' || v, pg_temp.as_a(v, format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('e'), pg_temp.reward('b', 'ada')))->>'code', 'not_allowed');
     PERFORM pg_temp.eq('A-DOOR ' || v, pg_temp.as_a(v, format('public.loyalty_door_card(%L, %L)', pg_temp.u('e'), 'ticket:' || pg_temp.u('o1')))->>'code', 'not_allowed');
@@ -73,12 +75,13 @@ BEGIN
   PERFORM pg_temp.eq('H-TWICE the second sees already used', pg_temp.as_a('b_owner', format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('e'), v))->>'code', 'already_used');
   PERFORM pg_temp.eq('H-USED', pg_temp.as_a('ada', format('public.loyalty_reward_use(%L)', v))->>'code', 'already_used');
   r := pg_temp.as_a('bar', format('public.loyalty_reward_give(%L, %L, ''undo'')', pg_temp.u('e'), v));
+  PERFORM public.loyalty_fold_totals(pg_temp.card('b'));
   PERFORM pg_temp.ok('H-UNDO', r->>'ok' = 'true' AND (SELECT state = 'ready' FROM public.loyalty_rewards WHERE id = v)
     AND (SELECT total_rewards_given = 0 AND total_worth_given_minor = 0 FROM public.loyalty_cards WHERE id = pg_temp.card('b')));
   SELECT expires_at INTO v_ends FROM public.loyalty_rewards WHERE id = v;
   r := pg_temp.as_a('bar', format('public.loyalty_reward_give(%L, %L, ''cant'', ''Bar is closed'')', pg_temp.u('e'), v));
   PERFORM pg_temp.ok('H-CANT back at once with 30 more days', (SELECT state = 'ready' AND expires_at = v_ends + interval '30 days' FROM public.loyalty_rewards WHERE id = v));
-  PERFORM pg_temp.eq('H-CANT-WORDS', pg_temp.told('ada', 'cant_give'), 'Your free cocktail is back on your card, with 30 more days.');
+  PERFORM pg_temp.ok('H-CANT-WORDS ' || pg_temp.told('ada', 'cant_give'), pg_temp.told('ada', 'cant_give') ~ '^Back on your card: a free cocktail, until [A-Z][a-z]{2} \d+\.$');
   PERFORM pg_temp.ok('H-GIVE-AGAIN', pg_temp.as_a('bar', format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('e'), v))->>'ok' = 'true');
   UPDATE public.loyalty_rewards SET used_at = now() - interval '11 minutes' WHERE id = v;
   PERFORM pg_temp.eq('H-LATE-UNDO', pg_temp.as_a('bar', format('public.loyalty_reward_give(%L, %L, ''undo'')', pg_temp.u('e'), v))->>'code', 'nothing_to_undo');
@@ -131,7 +134,7 @@ BEGIN
   -- Raise the price to 320, then lower it to 250 while that waits.
   r := pg_temp.save('b2', pg_temp.draft('points', NULL, 320));
   PERFORM pg_temp.ok('W-RAISE waits 90 days ' || (r->'worse')::text, (r->>'worseStartsOn')::date = current_date + 90 AND r->'program'->'deal'->'rewards'->0->>'price' = '280' AND r->'program'->'change'->'deal'->'rewards'->0->>'price' = '320');
-  PERFORM pg_temp.ok('W-WORDS ' || pg_temp.told('pat', 'deal_worse'), pg_temp.told('pat', 'deal_worse') ~ '^From [A-Z][a-z]{2} \d+, a free cocktail is 320 points\. It’s 280 until then\.$');
+  PERFORM pg_temp.ok('W-WORDS ' || pg_temp.told('pat', 'deal_worse'), pg_temp.told('pat', 'deal_worse') ~ '^From [A-Z][a-z]{2} \d+, a free cocktail will cost 320 points\. Until then, 280\.$');
   PERFORM pg_temp.later('b2', interval '30 days');
   r := pg_temp.save('b2', pg_temp.draft('points', NULL, 250));
   PERFORM pg_temp.ok('W-LOWER starts now and nothing worse waits', r->'program'->'deal'->'rewards'->0->>'price' = '250' AND r->'program'->'change' = 'null' AND r->'worse' = '[]');
@@ -140,12 +143,12 @@ BEGIN
   PERFORM pg_temp.later('b2', interval '40 days');
   r := pg_temp.save('b2', pg_temp.draft('points', NULL, 310));
   PERFORM pg_temp.ok('W-REPLACED one waiting change, 90 days again', r->>'worseStartsOn' = (current_date + 90)::text AND (SELECT count(*) = 1 FROM public.loyalty_program_versions WHERE program_id = pg_temp.prog('b2', 'points') AND status = 'waiting'));
-  PERFORM pg_temp.later('b2', interval '84 days'); PERFORM public.loyalty_care();
+  PERFORM pg_temp.later('b2', interval '84 days'); PERFORM pg_temp.care();
   PERFORM pg_temp.ok('W-SOON told again 7 days before', pg_temp.told('pat', 'deal_worse_soon') IS NOT NULL);
   PERFORM pg_temp.eq('W-STILL', public.loyalty_deal(public.loyalty_version_now(pg_temp.prog('b2', 'points')))->'rewards'->0->>'price', '250');
   PERFORM pg_temp.later('b2', interval '7 days');
   PERFORM pg_temp.eq('W-THEN on the day, before any tidy-up', public.loyalty_deal(public.loyalty_version_now(pg_temp.prog('b2', 'points')))->'rewards'->0->>'price', '310');
-  PERFORM public.loyalty_care();
+  PERFORM pg_temp.care();
   PERFORM pg_temp.eq('W-LIVE', (SELECT v0.status FROM public.loyalty_program_versions v0 WHERE v0.id = public.loyalty_version_now(pg_temp.prog('b2', 'points'))), 'live');
 END $t$;
 
@@ -207,15 +210,15 @@ BEGIN
   PERFORM pg_temp.eq('L-KEEP', pg_temp.stage('p', 'visits', 'cancel_close')->'program'->>'stage', 'live');
   PERFORM pg_temp.ok('L-KEEP-WORDS', pg_temp.told('mid', 'closing_cancelled') IS NOT NULL);
   PERFORM pg_temp.stage('p', 'visits', 'close');
-  PERFORM pg_temp.later('p', interval '61 days'); PERFORM public.loyalty_care(); PERFORM pg_temp.ok('L-30', pg_temp.told('mid', 'closing_30_days') IS NOT NULL AND pg_temp.told('mid', 'closing_7_days') IS NULL);
-  PERFORM pg_temp.later('p', interval '23 days'); PERFORM public.loyalty_care(); PERFORM pg_temp.ok('L-7', pg_temp.told('mid', 'closing_7_days') IS NOT NULL);
+  PERFORM pg_temp.later('p', interval '61 days'); PERFORM pg_temp.care(); PERFORM pg_temp.ok('L-30', pg_temp.told('mid', 'closing_30_days') IS NOT NULL AND pg_temp.told('mid', 'closing_7_days') IS NULL);
+  PERFORM pg_temp.later('p', interval '23 days'); PERFORM pg_temp.care(); PERFORM pg_temp.ok('L-7', pg_temp.told('mid', 'closing_7_days') IS NOT NULL);
   PERFORM pg_temp.later('p', interval '7 days');
   PERFORM pg_temp.eq('L-TOO-LATE', pg_temp.stage('p', 'visits', 'cancel_close')->>'code', 'wrong_stage');
   UPDATE public.event_dates SET start_at = now() - interval '200 days', end_at = now() - interval '199 days' WHERE event_id = pg_temp.u('pe');
-  PERFORM public.loyalty_care();
+  PERFORM pg_temp.care();
   PERFORM pg_temp.ok('L-HALFWAY nothing was on: 3 of 5 gets the reward, 1 of 7 doesn’t', (SELECT state = 'ready' AND reward->>'title' = 'A free cocktail' FROM public.loyalty_rewards WHERE id = pg_temp.reward('p', 'mid'))
     AND NOT EXISTS (SELECT 1 FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('p', 'newy')));
-  PERFORM pg_temp.later('p', interval '90 days'); PERFORM public.loyalty_care();
+  PERFORM pg_temp.later('p', interval '90 days'); PERFORM pg_temp.care();
   PERFORM pg_temp.eq('L-CLOSED', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('p', 'visits')), 'closed');
   PERFORM pg_temp.ok('L-HISTORY it stays on her card', pg_temp.as_a('mid', format('public.loyalty_card(%L)', pg_temp.card('p')))->'card'->'programs'->0->>'stage' = 'closed');
   PERFORM pg_temp.eq('L-RECORDS', public.loyalty_nightly_check()::text, '{}');
@@ -254,7 +257,7 @@ BEGIN
     AND (SELECT used_at IS NULL AND status = 'valid' FROM public.tickets WHERE id = pg_temp.u('iv1')));
   r := pg_temp.as_a('h_event_manager', format('public.loyalty_attendance(%L, ARRAY[%L])', pg_temp.u('he'), 'ticket:' || pg_temp.u('iv1')));
   PERFORM pg_temp.ok('N-AGAIN', (r->'attendance'->>'added')::integer = 0 AND pg_temp.has('h', 'ivy') = 1 AND pg_temp.has('h', 'ivy', 'points') = 40);
-  PERFORM public.loyalty_care(); PERFORM pg_temp.work();
+  PERFORM pg_temp.care(); PERFORM pg_temp.work();
   PERFORM pg_temp.eq('N-STANDS the tidy-up leaves a ticked guest alone', pg_temp.has('h', 'ivy')::text, '1');
   UPDATE public.event_dates SET start_at = now() - interval '9 days', end_at = now() - interval '8 days' WHERE event_id = pg_temp.u('he');
   PERFORM pg_temp.eq('N-LATE', pg_temp.as_a('h_event_manager', format('public.loyalty_attendance(%L)', pg_temp.u('he')))->>'code', 'too_late');
@@ -286,7 +289,7 @@ BEGIN
   PERFORM pg_temp.come('r2_o1'); PERFORM pg_temp.work();
   PERFORM pg_temp.as_a('r2', format('public.loyalty_reward_use(%L)', pg_temp.reward('r', 'r2')));
   UPDATE public.loyalty_rewards SET held_until = now() - interval '1 minute' WHERE id = pg_temp.reward('r', 'r2');
-  PERFORM public.loyalty_care();
+  PERFORM pg_temp.care();
   PERFORM pg_temp.eq('R-TWO', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('r', 'visits')), 'live');
   PERFORM pg_temp.as_a('r_owner', format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('re'), pg_temp.reward('r', 'r3')));
   PERFORM pg_temp.as_a('r3', format('public.loyalty_reward_missing(%L)', pg_temp.reward('r', 'r3')));
@@ -332,7 +335,7 @@ BEGIN
   PERFORM pg_temp.eq('X-USE', pg_temp.as_a('r1', format('public.loyalty_reward_use(%L)', pg_temp.reward('r', 'r1')))->>'code', 'clock_stopped');
   PERFORM pg_temp.buy('xr', 're', 'r1'); PERFORM pg_temp.come('xr1', interval '-1 second'); PERFORM pg_temp.work();
   PERFORM pg_temp.eq('X-EARN', pg_temp.has('r', 'r1')::text, '1');
-  PERFORM pg_temp.later('r', interval '200 days'); PERFORM public.loyalty_care();
+  PERFORM pg_temp.later('r', interval '200 days'); PERFORM pg_temp.care();
   PERFORM pg_temp.eq('X-SHOWN her card still shows it ready', pg_temp.as_a('r1', 'public.my_loyalty_cards()')->'cards'->0->>'rewardsReady', '1');
   PERFORM pg_temp.ok('X-SAFE nothing ran out', (SELECT state = 'ready' FROM public.loyalty_rewards WHERE id = pg_temp.reward('r', 'r1')));
   PERFORM pg_temp.admin(format('public.loyalty_admin(''start_clock'', ''Back'', %L)', pg_temp.u('r')));
@@ -357,9 +360,9 @@ BEGIN
   r := pg_temp.stage('s', 'visits', 'start'); PERFORM pg_temp.eq('U-OFFER twelve could have one', r->'preview'->>'headStartPeople', '12');
   PERFORM pg_temp.stage('s', 'points', 'start');
   r := pg_temp.stage('s', 'visits', 'head_start', NULL, true); PERFORM pg_temp.ok('U-PREVIEW gives nothing', r->'preview'->>'headStartPeople' = '12' AND NOT EXISTS (SELECT 1 FROM public.loyalty_holders WHERE card_id = pg_temp.card('s')));
-  r := pg_temp.stage('s', 'visits', 'head_start'); PERFORM pg_temp.eq('U-FIRST', r->'preview'->>'headStartPeople', '12');
+  r := pg_temp.stage('s', 'visits', 'head_start'); PERFORM pg_temp.eq('U-FIRST', r->'preview'->>'headStartPeople', '12'); PERFORM pg_temp.head_starts();
   PERFORM pg_temp.ok('U-WORTH one stamp and a usual visit’s points', pg_temp.has('s', 's1') = 1 AND pg_temp.has('s', 's1', 'points') = 48);
-  r := pg_temp.stage('s', 'visits', 'head_start'); PERFORM pg_temp.ok('U-SECOND adds nothing', r->'preview'->>'headStartPeople' = '0' AND pg_temp.has('s', 's1') = 1 AND pg_temp.has('s', 's1', 'points') = 48);
+  r := pg_temp.stage('s', 'visits', 'head_start'); PERFORM pg_temp.head_starts(); PERFORM pg_temp.ok('U-SECOND adds nothing', r->'preview'->>'headStartPeople' = '0' AND pg_temp.has('s', 's1') = 1 AND pg_temp.has('s', 's1', 'points') = 48);
   PERFORM pg_temp.ok('U-NOT six months ago and no-shows', pg_temp.holder('s', 'ages') IS NULL AND pg_temp.holder('s', 'noshow') IS NULL);
 
   -- Closes the account and comes back with the same phone and email.
@@ -367,6 +370,7 @@ BEGIN
   DELETE FROM public.verified_phone_identities WHERE user_id = v_old;
   UPDATE public.orders SET buyer_user_id = NULL WHERE buyer_user_id = v_old;
   DELETE FROM auth.users WHERE id = v_old;
+  PERFORM public.loyalty_fold_totals(pg_temp.card('s'));
   PERFORM pg_temp.ok('U-ERASED the card goes with the account, the count stays', NOT EXISTS (SELECT 1 FROM public.loyalty_holders WHERE account_id = v_old) AND (SELECT total_people_erased = 1 FROM public.loyalty_cards WHERE id = pg_temp.card('s')));
   PERFORM pg_temp.person('back'); UPDATE auth.users SET email = v_email WHERE id = pg_temp.u('back'); UPDATE public.verified_phone_identities SET phone_e164 = v_phone WHERE user_id = pg_temp.u('back');
   UPDATE public.orders SET buyer_user_id = pg_temp.u('back') WHERE id = pg_temp.u('so1_');
@@ -380,11 +384,11 @@ DECLARE v_n bigint; v_sum bigint; v_left integer;
 BEGIN
   PERFORM pg_temp.brand('q'); PERFORM pg_temp.event('qe', 'q'); PERFORM pg_temp.live('q', pg_temp.draft('visits', 6));
   PERFORM pg_temp.person('quinn'); PERFORM pg_temp.stamps('q', 'quinn', 9);
-  PERFORM pg_temp.later('q', interval '330 days'); PERFORM public.loyalty_care();
+  PERFORM pg_temp.later('q', interval '330 days'); PERFORM pg_temp.care();
   PERFORM pg_temp.ok('Q-NOT-YET no warning at eleven months less a day', pg_temp.told('quinn', 'quiet_warning') IS NULL AND pg_temp.has('q', 'quinn') = 3);
-  PERFORM pg_temp.later('q', interval '50 days'); PERFORM public.loyalty_care();
+  PERFORM pg_temp.later('q', interval '50 days'); PERFORM pg_temp.care();
   PERFORM pg_temp.ok('Q-WARN-FIRST even when the month was missed', pg_temp.told('quinn', 'quiet_warning') IS NOT NULL AND pg_temp.has('q', 'quinn') = 3);
-  PERFORM pg_temp.later('q', interval '8 days'); PERFORM public.loyalty_care();
+  PERFORM pg_temp.later('q', interval '8 days'); PERFORM pg_temp.care();
   PERFORM pg_temp.eq('Q-LAPSED', pg_temp.has('q', 'quinn')::text, '0');
   PERFORM pg_temp.eq('Q-RECORDS', public.loyalty_nightly_check()::text, '{}');
 
@@ -397,21 +401,113 @@ BEGIN
   PERFORM pg_temp.eq('O-RECORDS still add up', public.loyalty_nightly_check()::text, '{}');
   PERFORM public.loyalty_fold(); PERFORM pg_temp.eq('O-AGAIN', pg_temp.has('q', 'quinn')::text, '2');
 
-  -- The brand goes. Even with every loyalty function failing it could.
-  UPDATE public.events SET deleted_at = now(), status = 'cancelled' WHERE id = pg_temp.u('qe');
-  PERFORM set_config('mingla.brand_delete_via', 'issue_4389', true);
-  UPDATE public.brands SET deleted_at = now() WHERE id = pg_temp.u('q');
-  PERFORM pg_temp.ok('G-LEFT programs close and guests are told', (SELECT host_left_at IS NOT NULL FROM public.loyalty_cards WHERE id = pg_temp.card('q')) AND (SELECT stage = 'closing' FROM public.loyalty_programs WHERE id = pg_temp.prog('q', 'visits'))
-    AND pg_temp.told('quinn', 'host_left') LIKE 'Lantern Room has left Mingla%' AND pg_temp.told('quinn', 'closing') IS NULL);
-  PERFORM pg_temp.eq('G-CARD', pg_temp.as_a('quinn', 'public.my_loyalty_cards()')->'cards'->0->>'line', 'This host has left Mingla');
-  PERFORM pg_temp.brand('q2'); PERFORM pg_temp.live('q2', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('quill'); PERFORM pg_temp.stamps('q2', 'quill', 2);
+END $t$;
+
+-- ── Deleting a brand, and an account ────────────────────────────────────────
+-- What an installed app does: writes deleted_at on its own row, as itself.
+CREATE FUNCTION pg_temp.drop_brand(p_by text, p_brand text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_rows integer; v_status text;
+BEGIN
+  PERFORM set_config('response.status', '', true);
+  PERFORM set_config('request.jwt.claim.sub', pg_temp.u(p_by)::text, true), set_config('request.jwt.claim.role', 'authenticated', true),
+          set_config('request.jwt.claims', json_build_object('sub', pg_temp.u(p_by), 'role', 'authenticated')::text, true), set_config('role', 'authenticated', true);
+  UPDATE public.brands SET deleted_at = now() WHERE id = (SELECT id FROM k WHERE tag = p_brand) AND deleted_at IS NULL;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  PERFORM set_config('role', 'postgres', true); PERFORM pg_temp.as_server();
+  v_status := COALESCE(current_setting('response.status', true), '');
+  RETURN v_rows || ':' || v_status;
+EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE || ' ' || SQLERRM; END $f$;
+CREATE FUNCTION pg_temp.gone(p_brand text) RETURNS boolean LANGUAGE sql AS $f$ SELECT deleted_at IS NOT NULL FROM public.brands WHERE id = pg_temp.u(p_brand) $f$;
+CREATE FUNCTION pg_temp.at(p_brand text) RETURNS text LANGUAGE sql AS $f$ SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog(p_brand, 'visits') $f$;
+-- A card with one guest halfway.
+CREATE FUNCTION pg_temp.collecting(p_brand text, p_guest text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM pg_temp.brand(p_brand); PERFORM pg_temp.live(p_brand, pg_temp.draft('visits', 6)); PERFORM pg_temp.person(p_guest); PERFORM pg_temp.stamps(p_brand, p_guest, 2);
+END $f$;
+
+DO $t$
+DECLARE r jsonb; v text; v_words text; v_admin uuid := gen_random_uuid(); v_link uuid := gen_random_uuid(); v_op uuid := gen_random_uuid(); v_args jsonb;
+BEGIN
+  -- Nobody collecting: as today, with a card or without one.
+  PERFORM pg_temp.brand('d0'); PERFORM pg_temp.eq('D-PLAIN no card', pg_temp.drop_brand('d0_owner', 'd0'), '1:');
+  PERFORM pg_temp.brand('d1'); PERFORM pg_temp.live('d1', pg_temp.draft('visits', 6));
+  PERFORM pg_temp.eq('D-NOBODY a live card nobody has started', pg_temp.drop_brand('d1_owner', 'd1') || pg_temp.at('d1'), '1:closed');
+
+  -- An installed app's own write.
+  PERFORM pg_temp.collecting('d2', 'dora');
+  v := pg_temp.drop_brand('d2_event_manager', 'd2');
+  PERFORM pg_temp.ok('D-SEAT someone who can’t delete it starts nothing: ' || v, v NOT LIKE '1:%' AND NOT pg_temp.gone('d2') AND pg_temp.at('d2') = 'live');
+  INSERT INTO public.brand_team_members(brand_id, user_id, role, invited_at, accepted_at) SELECT pg_temp.u('d2'), pg_temp.person('d2_admin'), 'brand_admin', now(), now();
+  v := pg_temp.drop_brand('d2_admin', 'd2');
+  PERFORM pg_temp.ok('D-ADMIN-SEAT nor does an admin of the brand: ' || v, v NOT LIKE '1:%' AND NOT pg_temp.gone('d2') AND pg_temp.at('d2') = 'live');
+  PERFORM pg_temp.eq('D-OLD-APP refused as an error, nothing raised', pg_temp.drop_brand('d2_owner', 'd2'), '0:409');
+  PERFORM pg_temp.ok('D-KEPT the closing is kept and the guest is told', NOT pg_temp.gone('d2') AND pg_temp.at('d2') = 'closing' AND pg_temp.told('dora', 'closing') IS NOT NULL
+    AND pg_temp.told('dora', 'host_left') IS NULL AND (SELECT host_left_at IS NULL FROM public.loyalty_cards WHERE id = pg_temp.card('d2')));
+  v_words := format('People are collecting on your loyalty card. It’s closing now, and you can delete the brand after %s.', to_char((now() + interval '180 days') AT TIME ZONE public.loyalty_timezone(pg_temp.u('d2')), 'FMMon FMDD, YYYY'));
+  PERFORM pg_temp.eq('D-WORDS', pg_temp.told('d2_owner', 'brand_delete_waits'), v_words);
+  PERFORM pg_temp.eq('D-AGAIN still refused, still one message', pg_temp.drop_brand('d2_owner', 'd2') || (SELECT count(*) FROM public.loyalty_messages WHERE account_id = pg_temp.u('d2_owner') AND kind = 'brand_delete_waits'), '0:4091');
+  PERFORM pg_temp.later('d2', interval '179 days');
+  PERFORM pg_temp.eq('D-LAST-DAY not before', pg_temp.drop_brand('d2_owner', 'd2'), '0:409');
+  PERFORM pg_temp.later('d2', interval '2 days');
+  PERFORM pg_temp.eq('D-AFTER the last day to use it goes, even before the next round', pg_temp.drop_brand('d2_owner', 'd2'), '1:');
+
+  -- Only a reward left to use counts too.
+  PERFORM pg_temp.collecting('d3', 'dele'); PERFORM pg_temp.stamps('d3', 'dele', 4, 3);
+  PERFORM pg_temp.ok('D-REWARD', pg_temp.has('d3', 'dele') = 0 AND pg_temp.reward('d3', 'dele') IS NOT NULL AND public.loyalty_delete_blocker(pg_temp.u('d3'))->>'count' = '1');
+
+  -- The app and Ari: brand-delete reads the reasons, then closes, then answers.
+  r := public.issue_4389_brand_deletion_blockers_internal(pg_temp.u('d3'), pg_temp.u('d3_owner'));
+  PERFORM pg_temp.ok('D-REASONS looking closes nothing', r->'blockers'->0->>'code' = 'loyalty_collecting' AND r->'blockers'->0->>'message' LIKE '%Deleting the brand closes the card first%' AND pg_temp.at('d3') = 'live');
+  BEGIN
+    PERFORM public.issue_4389_finish_brand_delete(pg_temp.u('d3'), pg_temp.u('d3_owner')); v := 'deleted';
+  EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS v = PG_EXCEPTION_DETAIL; END;
+  PERFORM pg_temp.ok('D-FINISH is refused with the reason', v LIKE '%loyalty_collecting%' AND NOT pg_temp.gone('d3'));
+  r := public.loyalty_close_for_delete(pg_temp.u('d3'));
+  PERFORM pg_temp.ok('D-CLOSE ' || (r->>'message'), r->>'closing' = 'true' AND r->>'message' LIKE '%It’s closing now%' AND pg_temp.at('d3') = 'closing');
+  PERFORM pg_temp.ok('D-CLOSE-CALL is the server’s', pg_temp.as_a('d3_owner', format('public.loyalty_close_for_delete(%L)', pg_temp.u('d3'))) #>> '{}' LIKE '42501%');
+
+  -- A stopped clock moves the day on.
+  PERFORM public.loyalty_stop_clock(pg_temp.card('d3')); PERFORM pg_temp.later('d3', interval '200 days');
+  PERFORM pg_temp.eq('D-PAUSED a stopped clock never lets it through', pg_temp.drop_brand('d3_owner', 'd3'), '0:409');
+
+  -- Mingla's admin sees the words, and it is written down.
+  PERFORM pg_temp.collecting('d4', 'dapo'); PERFORM pg_temp.person('d_ming');
+  INSERT INTO public.admin_users(id, email, role, status) VALUES (v_admin, (SELECT email FROM auth.users WHERE id = pg_temp.u('d_ming')), 'owner', 'active');
+  r := pg_temp.as_a('d_ming', format('public.admin_set_brand_deleted(%L, true, ''Test'')', pg_temp.u('d4')));
+  PERFORM pg_temp.ok('D-ADMIN ' || (r->>'message'), r->>'code' = 'loyalty_collecting' AND r->>'message' LIKE '%It’s closing now%' AND current_setting('response.status', true) = '409' AND NOT pg_temp.gone('d4') AND pg_temp.at('d4') = 'closing');
+  PERFORM pg_temp.ok('D-ADMIN-LOG', EXISTS (SELECT 1 FROM public.admin_audit_log WHERE action = 'brand.delete_refused' AND target_id = pg_temp.u('d4')::text));
+
+  -- A partner taking back a brand not yet accepted: nothing else is undone.
+  PERFORM pg_temp.collecting('d5', 'dami');
+  INSERT INTO public.partner_brand_links(id, brand_id, partner_account_id, invited_owner_email) VALUES (v_link, pg_temp.u('d5'), pg_temp.u('d5_owner'), 'new-owner@example.test');
+  r := pg_temp.as_a('d5_owner', format('public.partner_cancel_pending_link(%L)', v_link));
+  PERFORM pg_temp.ok('D-PARTNER ' || (r->>'message'), r->>'code' = 'loyalty_collecting' AND pg_temp.at('d5') = 'closing' AND NOT pg_temp.gone('d5')
+    AND (SELECT cancelled_at IS NULL FROM public.partner_brand_links WHERE id = v_link));
+
+  -- A host's own account always closes, and the card takes the "host left" way.
+  PERFORM pg_temp.collecting('d6', 'dayo');
+  r := public.biz_delete_host_account(pg_temp.u('d6_owner'));
+  PERFORM pg_temp.eq('D-ACCOUNT', r->>'status' || pg_temp.gone('d6')::text || pg_temp.at('d6'), 'deletedtrueclosing');
+  PERFORM pg_temp.ok('G-LEFT guests are told once', pg_temp.told('dayo', 'host_left') LIKE 'Lantern Room has left Mingla%' AND pg_temp.told('dayo', 'closing') IS NULL);
+  PERFORM pg_temp.eq('G-CARD', pg_temp.as_a('dayo', 'public.my_loyalty_cards()')->'cards'->0->>'line', 'This host has left Mingla');
+  PERFORM pg_temp.ok('D-ACCOUNT-MARK is taken down again', COALESCE(current_setting('mingla.brand_delete_via', true), '') = '');
+
+  -- Even with loyalty broken.
+  PERFORM pg_temp.collecting('d7', 'quill');
   ALTER FUNCTION public.loyalty_host_leaves(uuid) RENAME TO loyalty_host_leaves_away;
-  UPDATE public.brands SET deleted_at = now() WHERE id = pg_temp.u('q2');
-  PERFORM pg_temp.ok('G-NEVER-BLOCKED', (SELECT deleted_at IS NOT NULL FROM public.brands WHERE id = pg_temp.u('q2')) AND pg_temp.told('quill', 'host_left') IS NULL);
+  ALTER FUNCTION public.loyalty_delete_blocker(uuid) RENAME TO loyalty_delete_blocker_away;
+  PERFORM pg_temp.eq('G-NEVER-BLOCKED', public.biz_delete_host_account(pg_temp.u('d7_owner'))->>'status' || pg_temp.gone('d7')::text, 'deletedtrue');
+  PERFORM pg_temp.ok('G-NOT-YET', pg_temp.told('quill', 'host_left') IS NULL);
   ALTER FUNCTION public.loyalty_host_leaves_away(uuid) RENAME TO loyalty_host_leaves;
-  PERFORM public.loyalty_care();
+  ALTER FUNCTION public.loyalty_delete_blocker_away(uuid) RENAME TO loyalty_delete_blocker;
+  PERFORM pg_temp.care();
   PERFORM pg_temp.ok('G-FOUND the next round finds it', pg_temp.told('quill', 'host_left') IS NOT NULL);
 END $t$;
+
+-- The title is the argument after the "about" one in every loyalty_say call.
+CREATE FUNCTION pg_temp.titles() RETURNS SETOF text LANGUAGE sql AS $f$
+  SELECT DISTINCT q.t[1] FROM pg_catalog.pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, $r$'((?:Your|You|Points|Stamp|About|Good|New|A guest|This host|Come)[^'%.]*)'$r$, 'g') q(t)
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'loyalty\_%' AND p.prosrc ~ 'loyalty_(say|say_host|tell_holders)\(' $f$;
 
 -- ── Currency, payment plans, what the senders read ──────────────────────────
 DO $t$
@@ -428,7 +524,7 @@ BEGIN
   UPDATE public.paystack_disputes SET resolution = 'merchant-accepted' WHERE paystack_dispute_id = 'ps_loy_1'; PERFORM pg_temp.work();
   PERFORM pg_temp.eq('C-LOST a lost one takes them all', pg_temp.has('n', 'nk', 'points')::text, '0');
   UPDATE public.brands SET default_currency = 'USD', pricing_currency = 'USD' WHERE id = pg_temp.u('n');
-  PERFORM public.loyalty_care();
+  PERFORM pg_temp.care();
   PERFORM pg_temp.eq('C-CHANGED points close', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('n', 'points')), 'closing');
 
   SELECT array_agg((x.value->>'id')::bigint) INTO v_ids FROM jsonb_array_elements(public.loyalty_alerts_next()) x;
@@ -438,6 +534,9 @@ BEGIN
   PERFORM pg_temp.ok('I-STALE old news is never handed over', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next('{}', 500) x WHERE x.id = m.id));
   SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
   PERFORM pg_temp.ok('I-SENT', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next(ARRAY[m.id], 500) x WHERE x.id = m.id));
+  -- Every title written anywhere in loyalty, not only the ones sent above.
+  PERFORM pg_temp.ok('I-TITLES fit a phone: ' || COALESCE((SELECT string_agg(x.t, ' / ') FROM pg_temp.titles() x(t) WHERE length(x.t) > 32), 'all'),
+    (SELECT count(*) >= 15 AND max(length(x.t)) <= 32 FROM pg_temp.titles() x(t)) AND (SELECT max(length(title)) <= 32 FROM public.loyalty_messages));
   PERFORM pg_temp.ok('I-PRIVATE the lock-screen line never names a host', NOT EXISTS (SELECT 1 FROM public.loyalty_messages WHERE private_body ~* 'lantern|harmattan'));
 END $t$;
 

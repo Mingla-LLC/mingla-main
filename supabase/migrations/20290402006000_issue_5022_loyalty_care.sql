@@ -5,7 +5,8 @@
 -- after its own work and unable to stop it. No new timer.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-CHECK-NEVER-CORRECTS | issue #5022 | loyalty_nightly_check only reads and raises an alert; it never changes a balance, a visit or a reward
--- MINGLA-INVARIANT: I-5022-LOYALTY-LEAVING-NEVER-BLOCKED | issue #5022 | removing a brand or an account succeeds even when every loyalty function fails
+-- MINGLA-INVARIANT: I-5022-LOYALTY-BRAND-WAITS-FOR-CARDS | issue #5022 | a brand people are collecting with, or hold a usable reward from, is not deleted until its card's last day to use; the refused attempt starts the closing in the same commit
+-- MINGLA-INVARIANT: I-5022-LOYALTY-ACCOUNT-NEVER-BLOCKED | issue #5022 | a host deleting their account succeeds even when every loyalty function fails, and so does deleting a brand with nobody collecting
 
 BEGIN;
 
@@ -26,13 +27,15 @@ CREATE FUNCTION public.loyalty_start_clock(p_card_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE c public.loyalty_cards%ROWTYPE; v_gap interval;
 BEGIN
-  SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id AND clock_stopped_since IS NOT NULL FOR UPDATE;
+  PERFORM public.loyalty_lock_card(p_card_id);
+  SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id AND clock_stopped_since IS NOT NULL;
   IF NOT FOUND THEN RETURN; END IF;
+  PERFORM 1 FROM public.loyalty_holders WHERE card_id = c.id ORDER BY id FOR UPDATE;
   v_gap := now() - c.clock_stopped_since;
   UPDATE public.loyalty_programs SET last_earn_at = last_earn_at + v_gap, last_use_at = last_use_at + v_gap, updated_at = now()
    WHERE card_id = c.id AND stage = 'closing';
   UPDATE public.loyalty_program_versions v SET starts_at = v.starts_at + v_gap FROM public.loyalty_programs g WHERE g.id = v.program_id AND g.card_id = c.id AND v.status = 'waiting';
-  UPDATE public.loyalty_rewards r SET expires_at = r.expires_at + v_gap FROM public.loyalty_holders h WHERE h.id = r.holder_id AND h.card_id = c.id AND r.state IN ('ready','held');
+  UPDATE public.loyalty_rewards r SET expires_at = r.expires_at + v_gap, first_ends_at = r.first_ends_at + v_gap FROM public.loyalty_holders h WHERE h.id = r.holder_id AND h.card_id = c.id AND r.state IN ('ready','held');
   UPDATE public.loyalty_holders SET quiet_extra_days = quiet_extra_days + ceil(extract(epoch FROM v_gap) / 86400)::integer WHERE card_id = c.id;
   UPDATE public.loyalty_cards SET clock_stopped_since = NULL, updated_at = now() WHERE id = c.id;
 END $fn$;
@@ -42,6 +45,7 @@ CREATE FUNCTION public.loyalty_host_leaves(p_card_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE c public.loyalty_cards%ROWTYPE; x record;
 BEGIN
+  PERFORM public.loyalty_lock_card(p_card_id);
   UPDATE public.loyalty_cards SET host_left_at = now(), updated_at = now() WHERE id = p_card_id AND host_left_at IS NULL RETURNING * INTO c;
   IF NOT FOUND THEN RETURN; END IF;
   FOR x IN SELECT id FROM public.loyalty_programs WHERE card_id = c.id AND stage IN ('live','stopped') ORDER BY id LOOP
@@ -52,7 +56,146 @@ BEGIN
     FROM public.loyalty_holders h WHERE h.card_id = c.id;
 END $fn$;
 
--- Never stands in the way. If it fails, the 15-minute job finds the card.
+-- ── A brand people are still collecting with ────────────────────────────────
+-- What is in the way of deleting this brand, in the words the host reads, or
+-- null. Nothing is once the card's last day to use has passed.
+CREATE FUNCTION public.loyalty_delete_blocker(p_brand_id uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_people integer; v_last timestamptz; v_open boolean; v_day date;
+BEGIN
+  SELECT count(DISTINCT h.id), max(COALESCE(public.loyalty_reward_ends(g.id, g.last_use_at), now() + interval '180 days')), bool_or(g.stage <> 'closing')
+    INTO v_people, v_last, v_open
+    FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id JOIN public.loyalty_holders h ON h.card_id = c.id
+   WHERE c.brand_id = p_brand_id AND c.host_left_at IS NULL AND g.stage IN ('live','stopped','closing')
+     AND (g.last_use_at IS NULL OR public.loyalty_reward_ends(g.id, g.last_use_at) > now())
+     AND (EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id AND b.amount > 0)
+       OR EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id AND r.program_id = g.id AND r.state IN ('ready','held')
+                     AND public.loyalty_reward_ends(g.id, r.expires_at) > now()));
+  IF COALESCE(v_people, 0) = 0 THEN RETURN NULL; END IF;
+  v_day := (v_last AT TIME ZONE public.loyalty_timezone(p_brand_id))::date;
+  RETURN jsonb_build_object('code', 'loyalty_collecting', 'count', v_people, 'last_use_on', v_day, 'closing', NOT v_open,
+    'message', format(CASE WHEN v_open THEN 'People are collecting on your loyalty card. Deleting the brand closes the card first, and you can delete the brand after %s.'
+      ELSE 'People are collecting on your loyalty card. It’s closing now, and you can delete the brand after %s.' END, public.loyalty_day_words(v_day) || to_char(v_day, ', YYYY')));
+END $fn$;
+
+-- An attempt to delete the brand: closes the card and says when the brand can
+-- go. Null when nobody is collecting. The caller hands the answer back rather
+-- than raising it, so the closing is kept.
+CREATE FUNCTION public.loyalty_close_for_delete(p_brand_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_card uuid; x record; v jsonb;
+BEGIN
+  SELECT id INTO v_card FROM public.loyalty_cards WHERE brand_id = p_brand_id;
+  PERFORM public.loyalty_lock_card(v_card);
+  IF v_card IS NULL OR public.loyalty_delete_blocker(p_brand_id) IS NULL THEN RETURN NULL; END IF;
+  FOR x IN SELECT id FROM public.loyalty_programs WHERE card_id = v_card AND stage IN ('live','stopped') ORDER BY id LOOP
+    PERFORM public.loyalty_close_program(x.id);
+  END LOOP;
+  v := public.loyalty_delete_blocker(p_brand_id);
+  -- Also as a message: an installed app can't show words it has never seen.
+  PERFORM public.loyalty_say_host(v_card, 'brand_delete_waits', v_card::text || ':' || (v->>'last_use_on'), 'Your brand can’t be deleted yet', v->>'message');
+  RETURN v;
+END $fn$;
+
+-- The same answer for a database call: an error to the app, while everything
+-- written so far is kept (the API reads response.status; nothing is raised).
+CREATE FUNCTION public.loyalty_delete_refusal(p_blocker jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  PERFORM set_config('response.status', '409', true);
+  RETURN jsonb_build_object('code', 'loyalty_collecting', 'message', p_blocker->>'message', 'details', p_blocker->>'last_use_on', 'hint', NULL);
+END $fn$;
+
+-- Every way a brand is deleted ends in this one write, old app versions'
+-- included. A host closing their account (biz_delete_host_account) is let by.
+CREATE FUNCTION public.loyalty_guard_brand_delete() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v jsonb;
+BEGIN
+  IF COALESCE(current_setting('mingla.brand_delete_via', true), '') = 'issue_3660' THEN RETURN NEW; END IF;
+  v := public.loyalty_delete_blocker(NEW.id);
+  IF v IS NULL THEN RETURN NEW; END IF;
+  -- Only someone who may delete the brand can start its closing.
+  IF auth.uid() IS NOT NULL AND auth.uid() IS DISTINCT FROM NEW.account_id AND NOT public.is_admin_user() THEN
+    RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
+  END IF;
+  -- The brand-delete service has more to undo, so it is told with an error
+  -- and starts the closing itself.
+  IF COALESCE(current_setting('mingla.brand_delete_via', true), '') = 'issue_4389' THEN
+    RAISE EXCEPTION 'delete_blocked' USING ERRCODE = 'PT409', DETAIL = jsonb_build_array(v)::text;
+  END IF;
+  PERFORM public.loyalty_delete_refusal(public.loyalty_close_for_delete(NEW.id));
+  RETURN NULL;
+END $fn$;
+CREATE TRIGGER loyalty_guard_brand_delete BEFORE UPDATE OF deleted_at ON public.brands
+  FOR EACH ROW WHEN (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION public.loyalty_guard_brand_delete();
+
+-- One fragment of a function's live text, found exactly once, is replaced.
+-- Signatures, owners, search_path and grants stay as they are.
+CREATE FUNCTION pg_temp.issue_5022_patch(p_signature text, p_old text, p_new text) RETURNS void
+LANGUAGE plpgsql AS $patch$
+DECLARE v_def text := pg_get_functiondef(p_signature::regprocedure); v_found integer;
+BEGIN
+  v_found := (length(v_def) - length(replace(v_def, p_old, ''))) / length(p_old);
+  IF v_found <> 1 THEN RAISE EXCEPTION 'issue #5022 shape mismatch: % expected 1 match, found % for [%]', p_signature, v_found, left(p_old, 60); END IF;
+  EXECUTE replace(v_def, p_old, p_new);
+END $patch$;
+
+-- The app and Ari: one more reason in the list the brand-delete service reads.
+SELECT pg_temp.issue_5022_patch('public.issue_4389_brand_deletion_blockers_internal(uuid,uuid)',
+$o$  SELECT * INTO v_sca FROM public.stripe_connect_accounts
+$o$, $n$  -- #5022: people are collecting on the brand's loyalty card.
+  IF public.loyalty_delete_blocker(p_brand_id) IS NOT NULL THEN
+    v_blockers := v_blockers || jsonb_build_array(public.loyalty_delete_blocker(p_brand_id));
+  END IF;
+  SELECT * INTO v_sca FROM public.stripe_connect_accounts
+$n$);
+-- A host's own account always closes.
+SELECT pg_temp.issue_5022_patch('public.biz_delete_host_account(uuid)',
+$o$  UPDATE public.brands
+     SET deleted_at = v_now,
+         paystack_subaccount_code = NULL
+   WHERE id = ANY (v_brand_ids);
+$o$, $n$  -- #5022: loyalty cards close with the account; they never hold it back.
+  PERFORM set_config('mingla.brand_delete_via', 'issue_3660', true);
+  UPDATE public.brands
+     SET deleted_at = v_now,
+         paystack_subaccount_code = NULL
+   WHERE id = ANY (v_brand_ids);
+  PERFORM set_config('mingla.brand_delete_via', '', true);
+$n$);
+-- Mingla's admin.
+SELECT pg_temp.issue_5022_patch('public.admin_set_brand_deleted(uuid,boolean,text)',
+$o$   WHERE id = p_brand_id RETURNING to_jsonb(brands) INTO v_after;
+$o$, $n$   WHERE id = p_brand_id RETURNING to_jsonb(brands) INTO v_after;
+  -- #5022: people are collecting; the card is closing and the brand stays.
+  IF v_after IS NULL THEN
+    PERFORM public.admin_write_audit('brand.delete_refused', 'brand', p_brand_id::text, p_reason, public.loyalty_delete_blocker(p_brand_id));
+    RETURN public.loyalty_delete_refusal(public.loyalty_delete_blocker(p_brand_id));
+  END IF;
+$n$);
+-- A partner taking back a brand its new owner has not accepted yet.
+SELECT pg_temp.issue_5022_patch('public.partner_cancel_pending_link(uuid)',
+$o$  -- 6. Stamp the link BEFORE touching the invitation$o$, $n$  -- #5022: people are collecting on the brand's loyalty card. Nothing has been
+  -- written yet, so the answer goes back while the closing is kept.
+  IF EXISTS (SELECT 1 FROM public.brands b WHERE b.id = v_link.brand_id AND b.deleted_at IS NULL AND b.account_id = v_caller)
+     AND public.loyalty_delete_blocker(v_link.brand_id) IS NOT NULL THEN
+    RETURN public.loyalty_delete_refusal(public.loyalty_close_for_delete(v_link.brand_id));
+  END IF;
+
+  -- 6. Stamp the link BEFORE touching the invitation$n$);
+-- Ari's database call.
+SELECT pg_temp.issue_5022_patch('public.ari_execute_brand_operation(uuid,text,jsonb)',
+$o$    v_deleted_at := statement_timestamp();
+$o$, $n$    -- #5022: as above; no receipt is written, so nothing counts as done.
+    IF public.loyalty_delete_blocker(v_brand_id) IS NOT NULL THEN
+      RETURN public.loyalty_delete_refusal(public.loyalty_close_for_delete(v_brand_id));
+    END IF;
+
+    v_deleted_at := statement_timestamp();
+$n$);
+
+-- After a brand is gone. Never stands in the way. If it fails, the 15-minute job finds the card.
 CREATE FUNCTION public.loyalty_note_brand() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '500ms' AS $fn$
 DECLARE v_card uuid;
@@ -82,7 +225,8 @@ CREATE FUNCTION public.loyalty_care_card(p_card_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; x record; v_low bigint; v_counts jsonb; v_zone text; v_owed jsonb;
 BEGIN
-  SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id FOR UPDATE;
+  PERFORM public.loyalty_lock_card(p_card_id);
+  SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id;
   IF NOT FOUND THEN RETURN; END IF;
   IF c.host_left_at IS NULL AND NOT EXISTS (SELECT 1 FROM public.brands b WHERE b.id = c.brand_id AND b.deleted_at IS NULL) THEN
     PERFORM public.loyalty_host_leaves(c.id);
@@ -92,7 +236,7 @@ BEGIN
   IF c.clock_stopped_since IS NOT NULL THEN RETURN; END IF;
   v_zone := public.loyalty_timezone(c.brand_id);
 
-  FOR g IN SELECT * FROM public.loyalty_programs WHERE card_id = c.id AND stage IN ('live','stopped','closing') ORDER BY id FOR UPDATE LOOP
+  FOR g IN SELECT * FROM public.loyalty_programs WHERE card_id = c.id AND stage IN ('live','stopped','closing') ORDER BY id LOOP
     IF g.stage <> 'closing' THEN
       PERFORM public.loyalty_promote_waiting(g.id);
       -- The brand was switched off, or its money changed under a points program.
@@ -132,16 +276,17 @@ BEGIN
   END LOOP;
 
   -- Holds that ran out, and rewards that ended.
-  FOR x IN SELECT DISTINCT h.id FROM public.loyalty_holders h JOIN public.loyalty_rewards r ON r.holder_id = h.id AND r.state = 'held' AND r.held_until <= now() WHERE h.card_id = c.id ORDER BY h.id LOOP
-    PERFORM 1 FROM public.loyalty_holders WHERE id = x.id FOR UPDATE;
+  FOR x IN SELECT h.id FROM public.loyalty_holders h WHERE h.card_id = c.id AND EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id
+      AND (r.state = 'held' AND r.held_until <= now() OR r.state = 'ready' AND r.expires_at <= now())) ORDER BY h.id FOR UPDATE OF h LOOP
     PERFORM public.loyalty_free_holds(x.id);
   END LOOP;
+  IF c.host_left_at IS NULL THEN PERFORM public.loyalty_check_refusals(c.id); END IF;
   WITH ended AS (UPDATE public.loyalty_rewards r SET state = 'expired' FROM public.loyalty_holders h
                   WHERE h.id = r.holder_id AND h.card_id = c.id AND r.state = 'ready' AND r.expires_at <= now() RETURNING r.id)
   INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) SELECT id, c.id, 'expired' FROM ended;
   IF c.host_left_at IS NOT NULL THEN RETURN; END IF;
-  PERFORM public.loyalty_say(h.account_id, c.id, 'reward_ending', r.id::text, 'Your reward ends soon', format('Your %s ends in %s.',
-      regexp_replace(r.reward->>'title', '^(A|An|The|Your) ', ''), public.loyalty_count(GREATEST(1, ceil(extract(epoch FROM r.expires_at - now()) / 86400))::bigint, 'day', 'days')),
+  PERFORM public.loyalty_say(h.account_id, c.id, 'reward_ending', r.id::text, 'Your reward ends soon', format('Ends in %s: %s.',
+      public.loyalty_count(GREATEST(1, ceil(extract(epoch FROM r.expires_at - now()) / 86400))::bigint, 'day', 'days'), public.loyalty_mid(r.reward->>'title')),
       'A reward on one of your loyalty cards ends soon.', ARRAY['push','email'], jsonb_build_object('rewardId', r.id), true)
     FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id WHERE h.card_id = c.id AND r.state = 'ready' AND r.expires_at <= now() + interval '7 days';
 
@@ -167,7 +312,7 @@ BEGIN
     SELECT jsonb_build_object('rewards', COALESCE(sum((j->>'rewardsOwed')::bigint), 0)) INTO v_owed FROM (
       SELECT public.loyalty_host_program(p.id) AS j FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft') q;
     IF (v_owed->>'rewards')::bigint > 0 THEN
-      PERFORM public.loyalty_say_host(c.id, 'owed_nothing_on', c.id::text || ':' || to_char(now(), 'YYYY-MM'), 'You owe rewards and nothing is on',
+      PERFORM public.loyalty_say_host(c.id, 'owed_nothing_on', c.id::text || ':' || to_char(now(), 'YYYY-MM'), 'You owe rewards with nothing on',
         format('You owe %s, but you have nothing on in the next 30 days. Add an event so people can use them.', public.loyalty_count((v_owed->>'rewards')::bigint, 'reward', 'rewards')));
       PERFORM public.loyalty_alert('owed_nothing_on', c.id::text || ':' || to_char(now(), 'YYYY-MM'), c.brand_id, v_owed);
     END IF;
@@ -193,6 +338,22 @@ BEGIN
     v_n := v_n + 1;
   END LOOP;
   RETURN v_n;
+END $fn$;
+
+-- Adds up what the day's check-ins and rewards noted on the side.
+CREATE FUNCTION public.loyalty_fold_totals(p_card_id uuid DEFAULT NULL) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_card uuid;
+BEGIN
+  FOR v_card IN SELECT id FROM public.loyalty_cards c WHERE (p_card_id IS NULL OR c.id = p_card_id) AND EXISTS (SELECT 1 FROM public.loyalty_tallies t WHERE t.card_id = c.id)
+                 ORDER BY id FOR NO KEY UPDATE SKIP LOCKED LOOP
+    WITH gone AS (DELETE FROM public.loyalty_tallies WHERE card_id = v_card RETURNING *),
+    t AS (SELECT COALESCE(sum(people), 0) AS people, COALESCE(sum(visits), 0) AS visits, COALESCE(sum(points), 0) AS points, COALESCE(sum(rewards), 0) AS rewards,
+                 COALESCE(sum(worth_minor), 0) AS worth, COALESCE(sum(erased), 0) AS erased FROM gone)
+    UPDATE public.loyalty_cards c SET total_people = total_people + t.people, total_visits = total_visits + t.visits, total_points_given = total_points_given + t.points,
+           total_rewards_given = total_rewards_given + t.rewards, total_worth_given_minor = total_worth_given_minor + t.worth, total_people_erased = total_people_erased + t.erased
+      FROM t WHERE c.id = v_card;
+  END LOOP;
 END $fn$;
 
 -- Compares entries with balances, stamps and points with the check-ins behind
@@ -233,7 +394,15 @@ BEGIN
           UNION ALL SELECT 'rsvp_guest', q.id, q.checked_in_at FROM public.event_rsvps r JOIN public.event_rsvp_guests q ON q.rsvp_id = r.id WHERE r.event_id = e.id) z
        WHERE z.at BETWEEN GREATEST(l.since, now() - interval '30 days') AND now() - interval '1 day'
          AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = z.kind AND s.subject_id = z.id)
-         AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = z.kind AND q.subject_id = z.id AND q.done_at IS NOT NULL) GROUP BY l.brand_id)
+         AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = z.kind AND q.subject_id = z.id AND q.done_at IS NOT NULL) GROUP BY l.brand_id
+      UNION ALL
+      -- Money that went back a day ago or more while its points stayed.
+      SELECT 'refund_not_taken_back', c.brand_id, count(*), min(s.id::text)
+        FROM (SELECT f.order_id FROM public.refunds f WHERE f.status = 'succeeded' AND f.created_at BETWEEN now() - interval '60 days' AND now() - interval '1 day'
+              UNION SELECT d.order_id FROM public.stripe_disputes d WHERE d.status = 'lost' AND d.updated_at < now() - interval '1 day'
+              UNION SELECT COALESCE(d.order_id, i.order_id) FROM public.paystack_disputes d LEFT JOIN public.order_installments i ON i.id = d.order_installment_id WHERE d.is_resolved AND d.updated_at < now() - interval '1 day') o
+        CROSS JOIN LATERAL public.loyalty_order_money(o.order_id) m JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = m.ticket_id AND s.stands AND s.kept_minor > m.kept
+        JOIN public.loyalty_programs g ON g.id = s.program_id AND g.kind = 'points' AND g.stage <> 'closed' JOIN public.loyalty_cards c ON c.id = g.card_id GROUP BY c.brand_id)
     SELECT * FROM wrong
   LOOP
     PERFORM public.loyalty_alert(x.kind, x.brand_id::text || ':' || v_day, x.brand_id, jsonb_build_object('count', x.n, 'example', x.example));
@@ -249,6 +418,7 @@ BEGIN
   INSERT INTO public.loyalty_job_runs(job, day) VALUES ('nightly', current_date) ON CONFLICT (job, day) DO NOTHING;
   IF NOT FOUND THEN RETURN NULL; END IF;
   v_out := jsonb_build_object('folded', public.loyalty_fold(), 'found', public.loyalty_nightly_check());
+  PERFORM public.loyalty_fold_totals();
   DELETE FROM public.loyalty_queue WHERE done_at < now() - interval '60 days';
   DELETE FROM public.loyalty_job_runs WHERE day < current_date - 90;
   UPDATE public.loyalty_job_runs SET result = v_out, ran_at = now() WHERE job = 'nightly' AND day = current_date;
@@ -256,14 +426,17 @@ BEGIN
 END $fn$;
 
 -- ── The 15-minute round ─────────────────────────────────────────────────────
--- One bad card never stops the others, or the night's work.
-CREATE FUNCTION public.loyalty_care() RETURNS jsonb
+-- One bad card never stops the others, or the night's work. A call does five
+-- cards and says where to go on from ("next"), so no card is held while the
+-- others are worked on. The last call finds what was missed and does the night.
+CREATE FUNCTION public.loyalty_care(p_after uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '2s' AS $fn$
-DECLARE x record; v_ok integer := 0; v_failed integer := 0; v_night jsonb; v_error text; v_found integer := 0;
+DECLARE x record; v_ok integer := 0; v_failed integer := 0; v_night jsonb; v_error text; v_found integer := 0; v_next uuid;
 BEGIN
-  IF NOT public.loyalty_flag() THEN RETURN jsonb_build_object('ok', true, 'cards', 0, 'failed', 0, 'found', 0, 'nightly', NULL); END IF;
-  FOR x IN SELECT c.id, c.brand_id FROM public.loyalty_cards c WHERE EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing'))
-      OR EXISTS (SELECT 1 FROM public.loyalty_holders h JOIN public.loyalty_rewards r ON r.holder_id = h.id AND r.state IN ('ready','held') WHERE h.card_id = c.id) ORDER BY c.id LOOP
+  IF NOT public.loyalty_flag() THEN RETURN jsonb_build_object('ok', true, 'cards', 0, 'failed', 0, 'found', 0, 'nightly', NULL, 'next', NULL); END IF;
+  FOR x IN SELECT c.id, c.brand_id FROM public.loyalty_cards c WHERE (p_after IS NULL OR c.id > p_after) AND (EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing'))
+      OR EXISTS (SELECT 1 FROM public.loyalty_holders h JOIN public.loyalty_rewards r ON r.holder_id = h.id AND r.state IN ('ready','held') WHERE h.card_id = c.id)) ORDER BY c.id LIMIT 5 LOOP
+    v_next := x.id;
     BEGIN
       PERFORM public.loyalty_care_card(x.id);
       v_ok := v_ok + 1;
@@ -275,6 +448,7 @@ BEGIN
         PERFORM public.loyalty_alert('care_failed', x.id::text || ':' || current_date, x.brand_id, jsonb_build_object('error', left(v_error, 200)));
     END;
   END LOOP;
+  IF v_ok + v_failed = 5 THEN RETURN jsonb_build_object('ok', true, 'cards', v_ok, 'failed', v_failed, 'found', 0, 'nightly', NULL, 'next', v_next); END IF;
   BEGIN
     v_found := public.loyalty_sweep();
     v_night := public.loyalty_nightly();
@@ -283,7 +457,7 @@ BEGIN
     v_failed := v_failed + 1;
     PERFORM public.loyalty_alert('nightly_failed', current_date::text, NULL, jsonb_build_object('error', left(v_error, 200)));
   END;
-  RETURN jsonb_build_object('ok', true, 'cards', v_ok, 'failed', v_failed, 'found', v_found, 'nightly', v_night);
+  RETURN jsonb_build_object('ok', true, 'cards', v_ok, 'failed', v_failed, 'found', v_found, 'nightly', v_night, 'next', NULL);
 END $fn$;
 
 -- ── What the senders read ───────────────────────────────────────────────────

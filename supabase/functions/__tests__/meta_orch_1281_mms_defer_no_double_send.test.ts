@@ -2,25 +2,22 @@
 //
 // ANGLE (different from the implementor's source-contract tests AND from the
 // existing ORCH-1270 fds1 unit, neither of which ever threads MMS media): drive
-// the REAL shipped idempotency + disposition helpers together with the REAL
-// smsAdapter across a full defer → in-window-send → lost-terminal-write →
+// the REAL shipped idempotency helper together with the REAL
+// smsAdapter across a send → lost-terminal-write →
 // cron-re-pick sequence, WITH an MMS media_url present, over a mixed US/NG
 // audience. Proves the ORCH-1270 anti-double-send machinery still holds when
 // media rides the send (I-PROPOSED-1270 intact under 1282) and enforces the
 // per-market media rule (I-PROPOSED-1282-MMS-NG-DROPS-MEDIA) end-to-end:
-//   1. A deferred (out-of-window) recipient triggers NO provider call — media is
-//      never sent early.
-//   2. An in-window recipient is dispatched to Twilio EXACTLY ONCE with its
+//   1. A recipient is dispatched to Twilio EXACTLY ONCE with its
 //      MediaUrl — even after a LOST terminal write leaves the row at the
 //      non-terminal 'queued' status carrying a provider_message_id and cron
 //      re-picks the campaign. The MediaUrl is transmitted exactly ONCE (no
 //      double MMS-send).
-//   3. The NG recipient in the same audience routes to Termii and NEVER carries
+//   2. The NG recipient in the same audience routes to Termii and NEVER carries
 //      any media param (SMS-only).
 //
 // This composes the REAL exported functions (no re-implementation):
 //   - shouldSkipDispatchedRecipient  (marketing-send/index.ts)  — the F-DS-1 guard
-//   - decideSmsDisposition           (marketing-send/index.ts)  — defer/send/fail
 //   - smsAdapter.send                (_shared/adapters/smsAdapter.ts) — MediaUrl
 //
 // Run:
@@ -41,36 +38,14 @@
 
 import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 
-import {
-  decideSmsDisposition,
-  shouldSkipDispatchedRecipient,
-} from "../marketing-send/index.ts";
+import { shouldSkipDispatchedRecipient } from "../marketing-send/index.ts";
 import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
-
-// ===========================================================================
-// #2218 — PIN THE CLOCK. ADDITIVE; NO ASSERTION BELOW IS CHANGED OR REMOVED.
-// ===========================================================================
-// Since #2218 the adapter DEFERS a Nigerian send between 20:00 and 08:00 WAT,
-// because Nigerian operators do not carry Termii's `generic` route then
-// (https://developers.termii.com/campaign). Any assertion here about what a
-// +234 send does at the provider was therefore also, silently, an assertion
-// about the hour CI happens to run. Pinning to 12:00 WAT makes it mean what it
-// was written to mean.
-import { __pinNgClockInsideWindow } from "../_shared/ngSmsEmbargo.ts";
-__pinNgClockInsideWindow();
-
 
 const t = (name: string, fn: () => void | Promise<void>) =>
   Deno.test({ name, sanitizeResources: false, sanitizeOps: false, fn });
 
 const MEDIA_URL =
   "https://x.supabase.co/storage/v1/object/public/brand_covers/brand-1/marketing-mms/tok.jpg";
-
-// Deterministic clocks (UTC). +1 area code 212 → America/New_York.
-//   OUT of window: 05:00 EDT  = 09:00Z (before the 08:00 local open) → DEFER.
-//   IN  window:    10:00 EDT  = 14:00Z (inside 08:00–21:00 local)    → SEND.
-const OUT_OF_WINDOW = new Date("2026-06-15T09:00:00Z");
-const IN_WINDOW = new Date("2026-06-15T14:00:00Z");
 
 function setDualEnv() {
   Deno.env.set("SMS_LIVE_ENABLED_US", "true");
@@ -86,8 +61,6 @@ function setDualEnv() {
 interface MsgRow {
   status: string;
   provider_message_id: string | null;
-  attempt_count?: number | null;
-  created_at?: string | null;
 }
 
 /**
@@ -100,31 +73,13 @@ async function sendLoopPass(
   store: Map<string, MsgRow>,
   contact: { phone: string; cc: string },
   mediaUrls: string[],
-  now: Date,
 ): Promise<string> {
   const existing = store.get(contact.phone) ?? null;
 
   // Rule 1 (F-DS-1) — the REAL shipped guard. Terminal OR already-dispatched → skip.
   if (shouldSkipDispatchedRecipient(existing)) return "skipped";
 
-  // Rules 2–4 — the REAL shipped disposition helper.
-  const disp = decideSmsDisposition(contact.phone, contact.cc, now, existing);
-  if (disp.action === "fail") {
-    store.set(contact.phone, { status: "failed", provider_message_id: null });
-    return "failed";
-  }
-  if (disp.action === "defer") {
-    // Deferred rows carry NO provider call and NO media — held for next window.
-    store.set(contact.phone, {
-      status: "deferred",
-      provider_message_id: null,
-      attempt_count: disp.attempt_count,
-      created_at: existing?.created_at ?? now.toISOString(),
-    });
-    return "defer";
-  }
-
-  // action === "send" — media rides here (US) / is dropped by the adapter (NG).
+  // Media rides here (US) / is dropped by the adapter (NG).
   const result = await smsAdapter.send({
     to: contact.phone,
     brandName: "Test Brand",
@@ -149,7 +104,7 @@ async function sendLoopPass(
   return result.status;
 }
 
-t("MMS media survives defer→send→lost-write→cron-repick with NO double-send; NG drops media", async () => {
+t("MMS media survives send→lost-write→cron-repick with NO double-send; NG drops media", async () => {
   setDualEnv();
 
   // Instrument the provider HTTP. Count how many Twilio POSTs carried a MediaUrl,
@@ -192,15 +147,9 @@ t("MMS media survives defer→send→lost-write→cron-repick with NO double-sen
     const us = { phone: "+12125551234", cc: "US" }; // NY area code → America/New_York
     const ng = { phone: "+2348012345678", cc: "NG" };
 
-    // ── PASS 1 — campaign fires while the US recipient is OUT of window ─────────
-    const p1 = await sendLoopPass(store, us, [MEDIA_URL], OUT_OF_WINDOW);
-    assertEquals(p1, "defer"); // held; no provider call yet
-    assertEquals(twilioSendsTotal, 0, "deferred recipient must NOT hit Twilio");
-    assertEquals(store.get(us.phone)?.provider_message_id ?? null, null);
-
-    // ── PASS 2 — cron re-pick in-window → send WITH media (the dispatch) ────────
-    const p2 = await sendLoopPass(store, us, [MEDIA_URL], IN_WINDOW);
-    assertEquals(p2, "sent");
+    // ── PASS 1 — the US recipient goes WITH media ─────────────────────────────
+    const p1 = await sendLoopPass(store, us, [MEDIA_URL]);
+    assertEquals(p1, "sent");
     assertEquals(twilioSendsTotal, 1, "exactly one Twilio dispatch so far");
     assertEquals(twilioMediaUrlSends, 1, "the MMS MediaUrl rode the send once");
 
@@ -210,10 +159,9 @@ t("MMS media survives defer→send→lost-write→cron-repick with NO double-sen
     assert(dispatchedId !== null, "dispatch must have produced a provider_message_id");
     store.set(us.phone, { status: "queued", provider_message_id: dispatchedId });
 
-    // ── PASS 3 — a deferred sibling re-parked the campaign to 'scheduled'; cron
-    //    re-picks it IN-WINDOW. The orphan MUST be skipped (never re-texted). ───
-    const p3 = await sendLoopPass(store, us, [MEDIA_URL], IN_WINDOW);
-    assertEquals(p3, "skipped", "already-dispatched (provider_id) orphan must be SKIPPED");
+    // ── PASS 2 — cron re-picks the campaign. The orphan MUST be skipped (never re-texted). ───
+    const p2 = await sendLoopPass(store, us, [MEDIA_URL]);
+    assertEquals(p2, "skipped", "already-dispatched (provider_id) orphan must be SKIPPED");
 
     // The core anti-double-send + media invariant: across the whole sequence the
     // US recipient hit Twilio ONCE and the MediaUrl was transmitted ONCE.
@@ -221,7 +169,7 @@ t("MMS media survives defer→send→lost-write→cron-repick with NO double-sen
     assertEquals(twilioMediaUrlSends, 1, "the MMS media rode Twilio EXACTLY once (no duplicate MMS)");
 
     // ── NG recipient in the same audience → Termii, SMS-only, no media ─────────
-    const ngResult = await sendLoopPass(store, ng, [MEDIA_URL], IN_WINDOW);
+    const ngResult = await sendLoopPass(store, ng, [MEDIA_URL]);
     assertEquals(ngResult, "sent");
     assertEquals(ngHitTwilio, false, "NG must NOT route through Twilio");
     assertEquals(ngMediaParamSeen, false, "NG/Termii must carry NO media param (SMS-only)");

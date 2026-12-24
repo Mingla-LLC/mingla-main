@@ -12,6 +12,11 @@ BEGIN;
 \ir issue_5022_loyalty_fixture.sql
 
 -- ── Off means off ───────────────────────────────────────────────────────────
+-- A guest list asks this for everyone on it. Measured with 600 guests: as an SQL
+-- function it plans every call afresh and takes four times the work.
+SELECT pg_temp.eq('MAY-KEEPS-PLANS', (SELECT l.lanname FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid = p.prolang WHERE p.oid = 'public.loyalty_may_earn(uuid,uuid,uuid)'::regprocedure), 'plpgsql');
+SELECT pg_temp.ok('MAY-NOBODY', public.loyalty_may_earn(gen_random_uuid(), NULL, NULL) IS FALSE AND public.loyalty_may_earn(gen_random_uuid(), NULL, gen_random_uuid()) IS FALSE);
+
 DO $t$
 DECLARE r jsonb;
 BEGIN
@@ -222,7 +227,7 @@ BEGIN
   PERFORM pg_temp.person('ron'); PERFORM pg_temp.stamps('b', 'ron', 5);
   PERFORM pg_temp.buy('ro6', 'e1', 'ron'); PERFORM pg_temp.come('ro61'); PERFORM pg_temp.work();
   PERFORM pg_temp.ok('F-FULL round 2 starts at 0 with one reward ready', pg_temp.has('b', 'ron') = 0 AND (SELECT state FROM public.loyalty_rewards WHERE id = pg_temp.reward('b', 'ron')) = 'ready');
-  PERFORM pg_temp.ok('F-WORDS ' || pg_temp.told('ron', 'reward_ready'), pg_temp.told('ron', 'reward_ready') ~ '^Your free cocktail is ready\. Use it by [A-Z][a-z]{2} \d+\.$');
+  PERFORM pg_temp.ok('F-WORDS ' || pg_temp.told('ron', 'reward_ready'), pg_temp.told('ron', 'reward_ready') ~ '^Ready to use: a free cocktail, until [A-Z][a-z]{2} \d+\.$');
   PERFORM pg_temp.eq('F-DOOR it reads 6 of 6', pg_temp.as_a('b_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('e1'), 'ticket:' || pg_temp.u('ro61')))->'door'->'lines'->>0, 'Stamp 6 of 6');
   PERFORM pg_temp.uncome('ro61'); PERFORM pg_temp.work();
   PERFORM pg_temp.ok('F-UNDO back to 5 of 6, the reward taken back', pg_temp.has('b', 'ron') = 5 AND (SELECT count(*) = 1 AND bool_and(state = 'taken_back') FROM public.loyalty_rewards WHERE holder_id = pg_temp.holder('b', 'ron')));
@@ -248,7 +253,7 @@ BEGIN
   PERFORM pg_temp.eq('B-SWEEP', public.loyalty_sweep(pg_temp.u('b'))::text, '50');
   FOR i IN 1..5 LOOP
     UPDATE public.loyalty_queue SET next_try_at = now() WHERE done_at IS NULL;
-    PERFORM public.loyalty_run_queue(100);
+    FOR j IN 1..3 LOOP PERFORM public.loyalty_run_queue(); END LOOP;
   END LOOP;
   PERFORM pg_temp.ok('B-ALERT five failures raise an alert', (SELECT count(*) FROM public.loyalty_alerts WHERE kind = 'stuck_note' AND brand_id = pg_temp.u('b')) = 50);
   r := pg_temp.as_a('b_owner', format('public.loyalty_door_card(%L, %L)', pg_temp.u('big'), 'ticket:' || pg_temp.u('po1_1')));
@@ -281,7 +286,7 @@ BEGIN
   PERFORM pg_temp.work();
   PERFORM pg_temp.as_a('mon', format('public.loyalty_reward_use(%L)', pg_temp.reward('b', 'mon')));
   PERFORM pg_temp.as_a('b_owner', format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('e1'), pg_temp.reward('b', 'mon')));
-  PERFORM public.loyalty_care(); PERFORM public.loyalty_nightly();
+  PERFORM pg_temp.care(); PERFORM public.loyalty_nightly();
   v_is := pg_temp.others();
   PERFORM pg_temp.eq('M-GIVEN', (SELECT state FROM public.loyalty_rewards WHERE id = pg_temp.reward('b', 'mon')), 'used');
   PERFORM pg_temp.ok(format('M-MONEY %s other tables, changed: %s', (SELECT count(*) FROM jsonb_object_keys(v_was)), (SELECT string_agg(key, ', ') FROM jsonb_each_text(v_was) w WHERE w.value IS DISTINCT FROM v_is->>w.key)), v_was = v_is AND v_was ?& ARRAY['orders','refunds','tickets','order_line_items']);

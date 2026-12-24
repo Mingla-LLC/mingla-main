@@ -95,7 +95,6 @@ const preview = (over: Partial<Preview> = {}): Preview => ({
   textsToday: 12,
   textCap: 300,
   overTextCap: false,
-  textsWaitUntil: null,
   pushAvailable: false,
   monthlyTextCap: 500,
   textsLeftThisMonth: 412,

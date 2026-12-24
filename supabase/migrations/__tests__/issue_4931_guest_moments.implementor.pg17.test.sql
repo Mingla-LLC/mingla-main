@@ -145,7 +145,7 @@ SELECT public.guest_moments_tick_v1();
 SELECT public.guest_moments_tick_v1(now() + interval '22 hours');
 SELECT pg_temp.ok((SELECT count(*) = 6 AND count(*) FILTER (WHERE payload->'legacy'->>'ringAtNight' = 'true' AND payload->'legacy'->>'title' LIKE '% starts soon') = 3
   AND bool_and(payload->'legacy'->>'quietHoursRetry' = 'false') AND bool_and(payload->'legacy'->>'body' LIKE '%' || to_char((now() + interval '24 hours') AT TIME ZONE 'Africa/Lagos', 'FMHH12:MI AM') || '%')
-  FROM public.notification_outbox WHERE payload->'legacy'->>'type' = 'event_reminder_guest'), '2 both reminders, only the two-hour one rings at night, in the event''s own time');
+  FROM public.notification_outbox WHERE payload->'legacy'->>'type' = 'event_reminder_guest'), '2 both reminders, in the event''s own time');
 -- 2b asked again just before sending
 CREATE FUNCTION pg_temp.still() RETURNS text LANGUAGE sql AS
 $f$ SELECT string_agg(p.name || ' ' || public.guest_moment_still_true_v1(o.payload->'legacy'->>'type', p.id, o.payload->'legacy'->'data'), ', ' ORDER BY p.name, o.payload->'legacy'->'data'->>'ticketId' NULLS LAST)

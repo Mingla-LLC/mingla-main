@@ -17,6 +17,7 @@ import {
   parseClaimed,
   sendClaimed,
 } from "../brandFormRequests.ts";
+import { FakeTime } from "https://deno.land/std@0.224.0/testing/time.ts";
 import {
   brandFormDeepLinkValid,
   brandFormRequestPushDeepLink,
@@ -131,6 +132,19 @@ Deno.test("T-FALLBACK a push that does not deliver continues as today: text, the
   assertEquals(h.sent.length, 2);
   assertEquals(h.sent[1].contact, "+12025550188");
   assertEquals(h.settles[0].p_channel, "sms");
+});
+
+Deno.test("T-NIGHT (#4931) at 3 AM a US text and a Nigerian one go at once", async () => {
+  for (const [at, phone] of [["2028-07-01T07:00:00Z", "+12025550188"], ["2028-07-01T02:00:00Z", "+2348030000001"]]) {
+    const time = new FakeTime(at);
+    try {
+      const h = deps();
+      assertEquals(await sendClaimed(h.d, claim({ route: ["sms", "email"], phone })), true);
+      assertEquals(h.sent.map((s) => s.contact), [phone]);
+    } finally {
+      time.restore();
+    }
+  }
 });
 
 Deno.test("T-LINK SC-27 the push opens what app 1.3.0 understands: the purchase page with the form named", async () => {

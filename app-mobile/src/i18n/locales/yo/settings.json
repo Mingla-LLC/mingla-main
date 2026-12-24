@@ -57,15 +57,6 @@
     "friends_going": "Friends going out",
     "friends_going_hint": "When a close friend is going to an event"
   },
-  "quiet_hours": {
-    "title": "Àwọn Wákàtí Ìdákẹ́rọ́rọ́",
-    "label": "Àwọn Wákàtí Ìdákẹ́rọ́rọ́",
-    "schedule": "10 PM - 8 AM",
-    "active": "Ṣíṣiṣẹ́",
-    "messages_label": "Ìfiránṣẹ́ ní àwọn wákàtí ìdákẹ́rọ́rọ́",
-    "messages_hint": "Gba DM láàárín 10 PM - 8 AM",
-    "error_update": "Kò lè ṣe ìmúdójúìwọ̀n ètò àwọn wákàtí ìdákẹ́rọ́rọ́."
-  },
   "app_info": {
     "title": "Àlàyé Ohun Èlò",
     "app_version": "Ẹ̀dà Ohun Èlò"

@@ -1,8 +1,9 @@
 // Issue #5022 — the loyalty round, run after the discount work of the same tick.
 //
-// Three steps: work out waiting check-ins in small batches, let time do its
-// work (closing days, holds, the nightly check), then email what Mingla should
-// look at. Nothing here can throw: a loyalty problem never fails the job it
+// Four steps: work out waiting check-ins in small batches, give the head starts
+// hosts asked for, let time do its work (closing days, holds, the nightly
+// check), then email what Mingla should look at. Every call is small, so
+// nobody at a door waits for a long one. Nothing here can throw: a loyalty problem never fails the job it
 // rides on.
 //
 // MINGLA-INVARIANT: an alert is marked sent only after its email went out, so
@@ -24,13 +25,20 @@ export interface LoyaltyRoundDeps {
 }
 export interface LoyaltyRoundOutcome {
   queue: "ok" | "failed";
+  headStarts: "ok" | "failed";
   care: "ok" | "failed";
   alerts: "none" | "sent" | "failed";
 }
 
-const BATCH = 50;
+/** The most loyalty_run_queue takes in one call. */
+const BATCH = 20;
+const ALERTS = 50;
 /** Stop taking new batches after this long; the rest wait for the next tick. */
 const QUEUE_BUDGET_MS = 40_000;
+const HEAD_START_BUDGET_MS = 30_000;
+const CARE_BUDGET_MS = 30_000;
+/** After every card: the last care call, which does the sweep and the night. */
+const LAST_CARD = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -48,6 +56,7 @@ const TITLES: Record<string, string> = {
   stamp_differs: "A stamp and its records differ",
   stamp_without_check_in: "A stamp has no check-in behind it",
   check_in_without_answer: "A check-in was never worked out",
+  refund_not_taken_back: "Money went back and its points did not",
 };
 
 async function call(
@@ -81,7 +90,7 @@ async function sendAlerts(
 ): Promise<LoyaltyRoundOutcome["alerts"]> {
   const data = await call(deps, "loyalty_alerts_next", {
     p_sent: [],
-    p_limit: BATCH,
+    p_limit: ALERTS,
   });
   const alerts = (Array.isArray(data) ? data : []).filter(isObject);
   if (alerts.length === 0) return "none";
@@ -106,6 +115,7 @@ export async function runLoyaltyRound(
   const now = deps.now ?? Date.now;
   const outcome: LoyaltyRoundOutcome = {
     queue: "ok",
+    headStarts: "ok",
     care: "ok",
     alerts: "none",
   };
@@ -123,7 +133,24 @@ export async function runLoyaltyRound(
     failed("queue", error);
   }
   try {
-    await call(deps, "loyalty_care", {});
+    const until = now() + HEAD_START_BUDGET_MS;
+    for (;;) {
+      const data = await call(deps, "loyalty_head_starts", {});
+      if (!isObject(data) || data.more !== true || now() >= until) break;
+    }
+  } catch (error) {
+    outcome.headStarts = "failed";
+    failed("head_starts", error);
+  }
+  try {
+    const until = now() + CARE_BUDGET_MS;
+    let after: string | null = null;
+    for (;;) {
+      const data = await call(deps, "loyalty_care", { p_after: after });
+      const next = isObject(data) ? data.next : null;
+      if (typeof next !== "string") break;
+      after = now() >= until ? LAST_CARD : next;
+    }
   } catch (error) {
     outcome.care = "failed";
     failed("care", error);

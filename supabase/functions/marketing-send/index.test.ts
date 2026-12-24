@@ -39,7 +39,7 @@ Deno.test("marketing-send: dispatchByKind uses switch with default throw (I-PROP
 });
 
 // META-ORCH-1161 Sub-B — SMS dispatch structural invariants.
-Deno.test("marketing-send: SMS leg dispatches via smsAdapter with marketing SID + quiet hours + branded links", () => {
+Deno.test("marketing-send: SMS leg dispatches via smsAdapter with marketing SID + branded links", () => {
   // Uses the Sub-A adapter (no new provider).
   assert(SOURCE.includes('from "../_shared/adapters/smsAdapter.ts"'));
   assert(/smsAdapter\.send\(/.test(SOURCE), "must call smsAdapter.send");
@@ -49,14 +49,6 @@ Deno.test("marketing-send: SMS leg dispatches via smsAdapter with marketing SID 
   assert(!SOURCE.includes("TWILIO_MARKETING_MESSAGING_SERVICE_SID"));
   assert(SOURCE.includes("switches?.marketingServiceSid"));
   assert(SOURCE.includes("marketingRoute,"));
-  // Quiet hours gate (marketing only).
-  // [TEST-MOD-APPROVED ORCH-1270] SMS quiet-hours now DEFERS (retryable) instead
-  // of terminal-failing. `quiet_hours_deferred` survives as an informational
-  // failure_reason on the DEFERRED row, so this string still holds — but the row
-  // is now written status:"deferred", so we additionally require that literal.
-  assert(/isWithinQuietHours\(/.test(SOURCE));
-  assert(SOURCE.includes("quiet_hours_deferred"));
-  assert(SOURCE.includes('status: "deferred"'), "quiet-hours recipients must defer, not terminal-fail (ORCH-1270)");
   // Branded short links via the Mingla /m redirect, never a public shortener.
   assert(SOURCE.includes("marketing-track-click"));
   assert(/rewriteSmsLinks\(/.test(SOURCE));

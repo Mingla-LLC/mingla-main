@@ -6,7 +6,7 @@
 -- every check-in call that exists today or later is covered and none of them
 -- had to be re-created: their answers are untouched.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-NEVER-WAITS | issue #5022 | every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 100 ms for any lock, and writes at most one queue row
+-- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-NEVER-WAITS | issue #5022 | every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 100 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most
 -- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-STAMP-A-DAY | issue #5022 | a stamp belongs to a person, program and host day, and is on exactly while at least one check-in behind it stands
 -- MINGLA-INVARIANT: I-5022-LOYALTY-MONEY-FROM-RECORDS | issue #5022 | points kept after a refund or bank reversal come from refund, dispute and instalment records, never from ticket status
 
@@ -138,14 +138,17 @@ END $fn$;
 -- May this person earn here? Never the host's own team, never anyone who may
 -- check people in for that event, never Mingla's own accounts, never someone
 -- who has blocked the host.
+-- plpgsql, one test at a time: the plans are kept between guests, so a guest
+-- list of hundreds asks this for everyone without planning it afresh each time.
 CREATE FUNCTION public.loyalty_may_earn(p_brand_id uuid, p_event_id uuid, p_account_id uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  SELECT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_account_id)
-     AND public.biz_brand_effective_rank(p_brand_id, p_account_id) = 0
-     AND (p_event_id IS NULL OR NOT public.issue_4931_can_check_in(p_event_id, p_account_id))
-     AND NOT public.admin_account_is_internal(p_account_id)
-     AND NOT EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id)
-$fn$;
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  IF p_account_id IS NULL OR public.admin_account_is_internal(p_account_id) THEN RETURN false; END IF;
+  IF public.biz_brand_effective_rank(p_brand_id, p_account_id) <> 0 THEN RETURN false; END IF;
+  IF p_event_id IS NOT NULL AND public.issue_4931_can_check_in(p_event_id, p_account_id) THEN RETURN false; END IF;
+  RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_account_id)
+    AND NOT EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id);
+END $fn$;
 
 -- ── Rounds ──────────────────────────────────────────────────────────────────
 -- A full round becomes a reward and the next one starts on today's deal. If an
@@ -164,14 +167,14 @@ BEGIN
     v_need := (b.promise->>'visitsNeeded')::bigint;
     IF b.amount >= v_need THEN
       v_ends := GREATEST(now() + make_interval(days => (b.promise->>'rewardDays')::integer), g.last_use_at);
-      INSERT INTO public.loyalty_rewards(holder_id, balance_id, program_id, version_id, round, promise, reward, worth_minor, currency, state, expires_at)
-      VALUES (b.holder_id, b.id, g.id, g.live_version_id, b.round, b.promise, b.promise->'rewards'->0, (b.promise->'rewards'->0->>'worthMinor')::bigint, g.currency, 'ready', v_ends)
+      INSERT INTO public.loyalty_rewards(holder_id, balance_id, program_id, version_id, round, promise, reward, worth_minor, currency, state, expires_at, first_ends_at)
+      VALUES (b.holder_id, b.id, g.id, g.live_version_id, b.round, b.promise, b.promise->'rewards'->0, (b.promise->'rewards'->0->>'worthMinor')::bigint, g.currency, 'ready', v_ends, v_ends)
       RETURNING id INTO v_id;
       INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (v_id, h.card_id, 'ready');
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, reward_id, round) VALUES (b.id, -v_need, 'round_filled', v_id, b.round);
       UPDATE public.loyalty_balances SET round = round + 1, promise = public.loyalty_deal(public.loyalty_version_now(g.id)) WHERE id = b.id;
       PERFORM public.loyalty_say(h.account_id, h.card_id, 'reward_ready', v_id::text, 'Your reward is ready',
-        format('Your %s is ready. Use it by %s.', regexp_replace(b.promise->'rewards'->0->>'title', '^(A|An|The|Your) ', ''),
+        format('Ready to use: %s, until %s.', public.loyalty_mid(b.promise->'rewards'->0->>'title'),
           public.loyalty_day_words((v_ends AT TIME ZONE public.loyalty_timezone(h.brand_id))::date)),
         'A reward is ready on one of your loyalty cards.', ARRAY['push','email'], jsonb_build_object('rewardId', v_id));
       v_filled := v_filled + 1;
@@ -244,7 +247,7 @@ BEGIN
     END IF;
   END LOOP;
   IF v_change <> 0 THEN
-    UPDATE public.loyalty_cards c SET total_points_given = total_points_given + v_change FROM public.loyalty_holders h WHERE h.id = y.holder_id AND c.id = h.card_id;
+    INSERT INTO public.loyalty_tallies(card_id, points) SELECT h.card_id, v_change FROM public.loyalty_holders h WHERE h.id = y.holder_id;
   END IF;
 END $fn$;
 
@@ -254,7 +257,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE h public.loyalty_holders%ROWTYPE;
 BEGIN
   INSERT INTO public.loyalty_holders(card_id, account_id) VALUES (p_card_id, p_account_id) ON CONFLICT (card_id, account_id) DO NOTHING;
-  IF FOUND THEN UPDATE public.loyalty_cards SET total_people = total_people + 1 WHERE id = p_card_id; END IF;
+  IF FOUND THEN INSERT INTO public.loyalty_tallies(card_id, people) VALUES (p_card_id, 1); END IF;
   SELECT * INTO h FROM public.loyalty_holders WHERE card_id = p_card_id AND account_id = p_account_id FOR UPDATE;
   RETURN h;
 END $fn$;
@@ -270,7 +273,7 @@ BEGIN
   INSERT INTO public.loyalty_visits(holder_id, program_id, host_day) VALUES (p_holder_id, p_program_id, p_day) ON CONFLICT (holder_id, program_id, host_day) DO NOTHING;
   SELECT id INTO v_id FROM public.loyalty_visits WHERE holder_id = p_holder_id AND program_id = p_program_id AND host_day = p_day;
   IF v_new_day THEN
-    UPDATE public.loyalty_cards c SET total_visits = total_visits + 1 FROM public.loyalty_holders h WHERE h.id = p_holder_id AND c.id = h.card_id;
+    INSERT INTO public.loyalty_tallies(card_id, visits) SELECT h.card_id, 1 FROM public.loyalty_holders h WHERE h.id = p_holder_id;
   END IF;
   RETURN v_id;
 END $fn$;
@@ -302,6 +305,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT NULLIF(concat_ws(' ', (SELECT words FROM s), (SELECT words FROM p)), '')
 $fn$;
 
+-- A check-in undone before its message went out says nothing.
+CREATE FUNCTION public.loyalty_unsay(p_holder_id uuid, p_day date) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
+  DELETE FROM public.loyalty_messages m USING public.loyalty_holders h
+   WHERE h.id = p_holder_id AND m.account_id = h.account_id AND m.kind IN ('stamp_added','points_added') AND m.about = h.card_id::text || ':' || p_day AND m.sent_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits y JOIN public.loyalty_sources z ON z.visit_id = y.id AND z.stands WHERE y.holder_id = h.id AND y.host_day = p_day)
+$fn$;
+
+-- Was the check-in we counted undone before this later one? A second scan of a
+-- weekend pass is not an undo.
+CREATE FUNCTION public.loyalty_undone_since(p_kind text, p_id uuid, p_came_at timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.loyalty_sources z JOIN public.loyalty_queue q ON q.subject_kind = z.kind AND q.subject_id = z.subject_id AND q.action = 'undo'
+      AND q.source = (extract(epoch FROM z.checked_in_at) * 1000000)::bigint::text WHERE z.kind = p_kind AND z.subject_id = p_id AND z.checked_in_at <> p_came_at AND NOT z.by_hand)
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id AND (z.removed_at IS NOT NULL OR z.by_hand))
+$fn$;
+
 -- ── The worker's one step ───────────────────────────────────────────────────
 -- Reads what is true now and makes the card match. Safe to run any number of
 -- times, in any order. Says what it did.
@@ -325,6 +345,12 @@ BEGIN
   SELECT * INTO c FROM public.loyalty_cards k WHERE k.brand_id = f.brand_id;
   IF NOT FOUND THEN RETURN 'no_card'; END IF;
 
+  -- The stamp is for whoever held the ticket when it was checked in. The note
+  -- says who that was, even if it has changed hands since.
+  IF f.came_at IS NOT NULL THEN
+    f.account_id := COALESCE((SELECT q.account_id FROM public.loyalty_queue q WHERE q.subject_kind = p_kind AND q.subject_id = p_id AND q.action = 'earn'
+      AND q.source = (extract(epoch FROM f.came_at) * 1000000)::bigint::text), f.account_id);
+  END IF;
   -- Whoever earned it first keeps it. If everything it gave has been undone it
   -- can go to a new owner.
   SELECT y.account_id, bool_or(z.stands) INTO v_owner, v_known FROM public.loyalty_sources z JOIN public.loyalty_visits v ON v.id = z.visit_id
@@ -332,9 +358,22 @@ BEGIN
   IF v_owner IS NOT NULL AND NOT v_known AND f.came_at IS NOT NULL AND f.account_id IS NOT NULL AND f.account_id <> v_owner
      AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id AND z.removed_at IS NOT NULL) THEN
     v_moved := true; v_owner := NULL;
+  ELSIF v_owner IS NOT NULL AND v_known AND f.came_at IS NOT NULL AND f.account_id <> v_owner AND public.loyalty_undone_since(p_kind, p_id, f.came_at) THEN
+    -- Undone, passed on and checked in again before anyone looked: the first
+    -- one goes back, then the new one counts.
+    PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
+    PERFORM 1 FROM public.loyalty_holders y WHERE y.card_id = c.id AND y.account_id = v_owner FOR UPDATE;
+    UPDATE public.loyalty_sources z SET stands = false WHERE z.kind = p_kind AND z.subject_id = p_id;
+    FOR x IN SELECT v.id, v.holder_id, v.host_day FROM public.loyalty_visits v WHERE v.id IN (SELECT z.visit_id FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id) LOOP
+      PERFORM public.loyalty_settle_visit(x.id);
+      PERFORM public.loyalty_visit_dates(x.holder_id);
+      PERFORM public.loyalty_unsay(x.holder_id, x.host_day);
+    END LOOP;
+    v_moved := true; v_owner := NULL;
   END IF;
   IF v_owner IS NULL THEN
     IF f.came_at IS NULL THEN RETURN 'not_checked_in'; END IF;
+    IF NOT v_moved AND public.loyalty_spent(c.id, p_kind, p_id) THEN RETURN 'already_counted'; END IF;
     IF f.event_type = 'trip' THEN RETURN 'trip'; END IF;
     IF f.account_id IS NULL THEN RETURN 'no_account'; END IF;
     IF c.clock_stopped_since IS NOT NULL AND f.came_at >= c.clock_stopped_since THEN RETURN 'paused'; END IF;
@@ -373,6 +412,16 @@ BEGIN
                free_visit = false, created_at = now() WHERE id = s.id RETURNING * INTO s;
       END IF;
       v_new := true;
+    ELSIF g.stage <> 'closed' AND NOT s.by_hand AND f.came_at <> s.checked_in_at AND f.host_day <> (SELECT y.host_day FROM public.loyalty_visits y WHERE y.id = s.visit_id)
+      AND (NOT s.stands AND s.removed_at IS NULL OR s.stands AND public.loyalty_undone_since(p_kind, p_id, f.came_at)) THEN
+      -- Undone and checked in again on another day (the event moved, or the
+      -- first scan was a mistake): the day is the new one.
+      UPDATE public.loyalty_sources SET stands = false WHERE id = s.id;
+      PERFORM public.loyalty_settle_visit(s.visit_id);
+      SELECT y.host_day INTO v_day FROM public.loyalty_visits y WHERE y.id = s.visit_id;
+      v_visit := public.loyalty_open_visit(h.id, g.id, f.host_day);
+      UPDATE public.loyalty_sources SET visit_id = v_visit WHERE id = s.id RETURNING * INTO s;
+      PERFORM public.loyalty_unsay(h.id, v_day);
     END IF;
 
     -- It stands while the guest is checked in (or was ticked by hand), nobody
@@ -406,9 +455,7 @@ BEGIN
 
   IF v_note <> 'counted' THEN RETURN v_note; END IF;
   PERFORM public.loyalty_visit_dates(h.id);
-  -- A check-in undone before its message went out says nothing.
-  DELETE FROM public.loyalty_messages m WHERE m.account_id = v_owner AND m.kind IN ('stamp_added','points_added') AND m.about = c.id::text || ':' || v_day AND m.sent_at IS NULL
-     AND NOT EXISTS (SELECT 1 FROM public.loyalty_visits y JOIN public.loyalty_sources z ON z.visit_id = y.id AND z.stands WHERE y.holder_id = h.id AND y.host_day = v_day);
+  PERFORM public.loyalty_unsay(h.id, v_day);
   IF v_new AND v_came > now() - interval '9 days' THEN
     v_words := public.loyalty_progress_words(h.id, v_day);
     IF v_words IS NOT NULL THEN
@@ -423,29 +470,37 @@ END $fn$;
 -- ── The queue ───────────────────────────────────────────────────────────────
 -- Leaves one note. Never fails and never waits: whatever goes wrong in here,
 -- the check-in or refund that called it carries on, and the sweep finds it.
+-- All the notes of one save share a quarter of a second at most: once one has
+-- had to give up, or they have taken 150 ms between them, the rest are left
+-- for the sweep.
 CREATE FUNCTION public.loyalty_note() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '100ms' AS $fn$
-DECLARE v_brand uuid; v_kind text; v_id uuid; v_action text; v_source text; n jsonb;
+DECLARE v_brand uuid; v_kind text; v_id uuid; v_action text; v_source text; v_account uuid; n jsonb;
+  v_start timestamptz := clock_timestamp(); v_ms numeric := COALESCE(NULLIF(current_setting('loyalty.note_ms', true), ''), '0')::numeric;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.flag_key = 'loyalty_enabled' AND f.is_enabled) THEN RETURN NULL; END IF;
+  IF v_ms >= 150 THEN RETURN NULL; END IF;
+  <<note>>
+  BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.flag_key = 'loyalty_enabled' AND f.is_enabled) THEN EXIT note; END IF;
   CASE TG_TABLE_NAME
   WHEN 'tickets' THEN
     v_kind := 'ticket'; v_id := NEW.id;
     IF TG_OP = 'UPDATE' AND NEW.used_at IS NULL THEN v_action := 'undo'; v_source := (extract(epoch FROM OLD.used_at) * 1000000)::bigint;
     ELSIF TG_OP = 'UPDATE' AND NEW.used_at IS NOT DISTINCT FROM OLD.used_at THEN v_action := 'owner'; v_source := NEW.transfer_state || ':' || COALESCE(NEW.holder_user_id::text, '');
     ELSE v_action := 'earn'; v_source := (extract(epoch FROM NEW.used_at) * 1000000)::bigint; END IF;
+    IF v_action = 'earn' THEN v_account := CASE WHEN NEW.transfer_state = 'claimed' THEN NEW.holder_user_id ELSE (SELECT o.buyer_user_id FROM public.orders o WHERE o.id = NEW.order_id) END; END IF;
     SELECT e.brand_id INTO v_brand FROM public.events e WHERE e.id = NEW.event_id;
   WHEN 'event_rsvps' THEN
     v_kind := 'rsvp'; v_id := NEW.id;
     IF TG_OP = 'UPDATE' AND NEW.checked_in_at IS NULL THEN v_action := 'undo'; v_source := (extract(epoch FROM OLD.checked_in_at) * 1000000)::bigint;
     ELSIF TG_OP = 'UPDATE' AND NEW.checked_in_at IS NOT DISTINCT FROM OLD.checked_in_at THEN v_action := 'owner'; v_source := COALESCE(NEW.user_id::text, '');
-    ELSE v_action := 'earn'; v_source := (extract(epoch FROM NEW.checked_in_at) * 1000000)::bigint; END IF;
+    ELSE v_action := 'earn'; v_source := (extract(epoch FROM NEW.checked_in_at) * 1000000)::bigint; v_account := NEW.user_id; END IF;
     SELECT e.brand_id INTO v_brand FROM public.events e WHERE e.id = NEW.event_id;
   WHEN 'event_rsvp_guests' THEN
     v_kind := 'rsvp_guest'; v_id := NEW.id;
     IF TG_OP = 'UPDATE' AND NEW.checked_in_at IS NULL THEN v_action := 'undo'; v_source := (extract(epoch FROM OLD.checked_in_at) * 1000000)::bigint;
     ELSIF TG_OP = 'UPDATE' AND NEW.checked_in_at IS NOT DISTINCT FROM OLD.checked_in_at THEN v_action := 'owner'; v_source := COALESCE(NEW.matched_user_id::text, '');
-    ELSE v_action := 'earn'; v_source := (extract(epoch FROM NEW.checked_in_at) * 1000000)::bigint; END IF;
+    ELSE v_action := 'earn'; v_source := (extract(epoch FROM NEW.checked_in_at) * 1000000)::bigint; IF NEW.claimed_at IS NOT NULL THEN v_account := NEW.matched_user_id; END IF; END IF;
     SELECT e.brand_id INTO v_brand FROM public.event_rsvps r JOIN public.events e ON e.id = r.event_id WHERE r.id = NEW.rsvp_id;
   ELSE
     -- orders, refunds, disputes and instalments all come back to the order.
@@ -459,9 +514,12 @@ BEGIN
     ELSE v_source := TG_TABLE_NAME || ':' || (n->>'id') || ':' || COALESCE(n->>'status', '') || ':' || COALESCE(n->>'refunded_amount_cents', '') || ':' || COALESCE(n->>'resolution', ''); END IF;
     SELECT e.brand_id INTO v_brand FROM public.orders o JOIN public.events e ON e.id = o.event_id WHERE o.id = v_id;
   END CASE;
-  IF v_brand IS NULL OR v_id IS NULL OR NOT public.loyalty_serving(v_brand) THEN RETURN NULL; END IF;
-  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source) VALUES (v_brand, v_kind, v_id, v_action, COALESCE(v_source, ''))
+  IF v_brand IS NULL OR v_id IS NULL OR NOT public.loyalty_serving(v_brand) THEN EXIT note; END IF;
+  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source, account_id) VALUES (v_brand, v_kind, v_id, v_action, COALESCE(v_source, ''), v_account)
   ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
+  EXCEPTION WHEN OTHERS THEN v_ms := 150;
+  END note;
+  PERFORM set_config('loyalty.note_ms', round(v_ms + extract(epoch FROM clock_timestamp() - v_start) * 1000, 2)::text, true);
   RETURN NULL;
 EXCEPTION WHEN OTHERS THEN
   RETURN NULL;
@@ -521,7 +579,8 @@ BEGIN
   RETURN false;
 END $fn$;
 
--- Finds check-ins, undos and refunds from the last week that left no note.
+-- Finds check-ins and undos from the last week, refunds from the last 60 days
+-- and lost bank reversals that left no note.
 CREATE FUNCTION public.loyalty_sweep(p_brand_id uuid DEFAULT NULL) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_n integer := 0; v_total integer := 0;
@@ -558,7 +617,20 @@ BEGIN
   INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
   SELECT DISTINCT c.brand_id, 'order', f.order_id, 'money', 'refunds:' || f.id || ':succeeded::'
     FROM public.refunds f JOIN public.orders o ON o.id = f.order_id JOIN public.events e ON e.id = o.event_id JOIN public.loyalty_cards c ON c.brand_id = e.brand_id
-   WHERE f.created_at > now() - interval '8 days' AND f.status = 'succeeded' AND (p_brand_id IS NULL OR c.brand_id = p_brand_id)
+   WHERE f.created_at > now() - interval '60 days' AND f.status = 'succeeded' AND (p_brand_id IS NULL OR c.brand_id = p_brand_id)
+     AND EXISTS (SELECT 1 FROM public.tickets t JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = t.id WHERE t.order_id = o.id)
+  ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
+
+  -- Bank reversals the host lost, however long loyalty was off. There are few.
+  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
+  SELECT DISTINCT c.brand_id, 'order', o.id, 'money', x.source
+    FROM (SELECT d.order_id, 'stripe_disputes:' || d.id || ':lost::' AS source FROM public.stripe_disputes d WHERE d.status = 'lost'
+          UNION ALL
+          SELECT COALESCE(d.order_id, i.order_id), 'paystack_disputes:' || d.id || ':' || d.status || '::' || COALESCE(d.resolution, '')
+            FROM public.paystack_disputes d LEFT JOIN public.order_installments i ON i.id = d.order_installment_id WHERE d.is_resolved) x
+    JOIN public.orders o ON o.id = x.order_id JOIN public.events e ON e.id = o.event_id JOIN public.loyalty_cards c ON c.brand_id = e.brand_id
+   WHERE (p_brand_id IS NULL OR c.brand_id = p_brand_id)
      AND EXISTS (SELECT 1 FROM public.tickets t JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = t.id WHERE t.order_id = o.id)
   ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
   GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
@@ -566,7 +638,9 @@ BEGIN
 END $fn$;
 
 -- The server only. Two runs at once share the work and never do it twice.
-CREATE FUNCTION public.loyalty_run_queue(p_limit integer DEFAULT 200) RETURNS jsonb
+-- One call is one save, and holds every guest it touched until it ends, so it
+-- takes at most 20 notes: someone at the door is never kept waiting for long.
+CREATE FUNCTION public.loyalty_run_queue(p_limit integer DEFAULT 20) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '500ms' AS $fn$
 DECLARE v_id bigint; v_done integer := 0; v_failed integer := 0; v_ok boolean;
 BEGIN
@@ -574,7 +648,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'done', 0, 'failed', 0, 'waiting', 0);
   END IF;
   FOR v_id IN SELECT id FROM public.loyalty_queue WHERE done_at IS NULL AND next_try_at <= now()
-               ORDER BY next_try_at, id LIMIT LEAST(GREATEST(p_limit, 1), 1000) LOOP
+               ORDER BY next_try_at, id LIMIT LEAST(GREATEST(p_limit, 1), 20) LOOP
     v_ok := public.loyalty_work_note(v_id);
     IF v_ok THEN v_done := v_done + 1; ELSIF NOT v_ok THEN v_failed := v_failed + 1; END IF;
   END LOOP;

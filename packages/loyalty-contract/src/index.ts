@@ -45,6 +45,10 @@ export const LOYALTY_REFUSALS = {
   already_used: 'Already used.',
   nothing_to_undo: 'There’s nothing to undo.',
   clock_stopped: 'This host is paused, so nothing can be used right now. Your card is safe.',
+  busy: 'Something else was saving. Try again.',
+  not_on_now: 'Rewards can only be given while the event is on.',
+  not_free: 'People paid for your recent events, so this can’t count as free.',
+  before_start: 'That was before this program started.',
 } as const
 export type LoyaltyRefusalCode = keyof typeof LOYALTY_REFUSALS
 
@@ -108,6 +112,18 @@ export interface LoyaltyCardRow {
   rewardsReady: number
   toGo: number | null
   toGoUnit: 'visits' | 'points' | null
+  /** The program `line` is about, and where they are on it. All null once nothing is running. */
+  kind: LoyaltyProgramKind | null
+  have: number | null
+  need: number | null
+}
+
+/** How a hold ended. Null while one is running, or once a given reward came back. */
+export interface LoyaltyHoldEnd {
+  ended: 'given' | 'refused' | 'ran_out'
+  at: string
+  rewardId: string
+  title: string
 }
 export interface MyLoyaltyCards { cards: LoyaltyCardRow[]; rewardsReady: number }
 
@@ -145,6 +161,8 @@ export interface LoyaltyGuestReward {
   usedAt: string | null
   /** Show "I didn't get it". */
   canSayMissing: boolean
+  /** How this reward's last hold ended. */
+  lastHold: LoyaltyHoldEnd | null
 }
 
 export interface LoyaltyPointsChoice {
@@ -182,6 +200,8 @@ export interface LoyaltyGuestCard {
   requests: LoyaltyRequest[]
   /** Stamps and points end on this day unless they come back first. */
   quietEndsOn: string | null
+  /** How this card's last hold ended. Points rewards that went back are only found here. */
+  lastHold: LoyaltyHoldEnd | null
   now: string
 }
 
@@ -193,7 +213,7 @@ export interface LoyaltyOffer {
   programs: LoyaltyDeal[]
   /** Does the event you asked about count? True when no event was sent. */
   counts: boolean
-  mine: { cardId: string; line: string } | null
+  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; need: number } | null
 }
 
 // ── Host ───────────────────────────────────────────────────────────────────
@@ -236,7 +256,10 @@ export interface LoyaltyHostCard {
   rewardsOwed: number
   owedWorthMinor: number
   rewardsGiven: number
+  /** How many could get a head start if asked now. 0 while one is being given. */
   headStartPeople: number
+  /** The last head start asked for, or null. It is given a few at a time over the next minutes: show "given of people" until done. */
+  headStart: { people: number; given: number; done: boolean; askedAt: string } | null
   openRequests: number
   /** Events in the last 7 days with people who weren't checked in. */
   whoCame: { eventId: string; title: string; on: string; waiting: number }[]
