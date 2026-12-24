@@ -16,8 +16,7 @@ import type { OrderRecord } from "../store/orderStore";
 // issue #3281 (bundle 5) — type only: the editor hands refundAllEventOrders
 // the plan it already made, so this lazy chunk never carries refundAllPlan
 // (a module two async chunks share lands in the eager web __common chunk).
-import type { RefundAllPlan } from "./refundAllPlan";
-import type { RefundAllRequest } from "./businessEvents";
+import type { RefundAllPlan, RefundAllRequest } from "./refundAllPlan";
 
 export interface RefundOrderInput {
   orderId: string;

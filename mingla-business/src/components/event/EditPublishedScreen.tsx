@@ -1318,7 +1318,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
           const copy = refundAllRefusedCopy(
             check,
             refundable.find((o) => o.id === check.orderId)?.buyer.name ?? null,
-            liveEvent.format === "online",
+            liveEvent.format,
           );
           setTimeout(
             () =>
@@ -1851,7 +1851,8 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         if (!outcome.ok) {
           setSubmitting(false);
           setModal((prev) => ({ ...prev, visible: false }));
-          showToast(outcome.toast);
+          // Refund terms may just have been saved by this same run.
+          showToast((ack === undefined ? "" : alreadySavedNote(alreadySaved)) + outcome.toast);
           return;
         }
         issue2009VisibilitySuccessToast = outcome.successToast;
@@ -2037,7 +2038,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
         // moved (the refund-all run's words), never open its dialog again.
         if (ack !== undefined) {
           showToast(
-            describeReportedError({
+            alreadySavedNote(alreadySaved) + describeReportedError({
               cause: error,
               screen: "event_live_edit_refund_and_save",
               fallback: ack.failedFallback(),

@@ -112,13 +112,14 @@ BEGIN
   END IF;
 
   BEGIN
-    -- The passes too, before any refund touches a ticket type's counter: a
-    -- door scan holds its pass and then wants that counter, so taking them the
-    -- other way round deadlocks with it. The event's lock lets rows that only
-    -- reference it (a scan, a new order) through until the save.
-    PERFORM 1 FROM public.events WHERE id = p_event_id FOR NO KEY UPDATE;
+    -- Orders, passes, then the event, all before a refund touches a ticket
+    -- type's counter. A door scan holds its pass, then needs the event and the
+    -- counter: with the passes first it finishes before this goes on. A tap
+    -- sale's new order references the event, then needs the counter: the full
+    -- event lock makes it wait at the order, holding nothing this needs.
     PERFORM 1 FROM public.orders WHERE id = ANY (v_order_ids) ORDER BY id FOR UPDATE;
     PERFORM 1 FROM public.tickets WHERE order_id = ANY (v_order_ids) ORDER BY id FOR UPDATE;
+    PERFORM 1 FROM public.events WHERE id = p_event_id FOR UPDATE;
 
     FOR v_entry IN SELECT value FROM jsonb_array_elements(p_orders) LOOP
       v_order_id := (v_entry ->> 'order_id')::uuid;

@@ -14,6 +14,7 @@ import type {
   ScheduleSaveVerdict,
 } from "../../services/refundAllPlan";
 import type { RefundAllRefusal } from "../../services/businessEvents";
+import type { LiveEvent } from "../../store/liveEventStore";
 import { tierEditGuardMessage } from "../../services/tierEditGuardCopy";
 import { liveEditRuleCopy } from "../../utils/liveEditRuleCopy";
 import { describeReportedError, resolvePaidPublishGuardCopy } from "../../utils/paidPublishGuards";
@@ -162,11 +163,11 @@ const HELD_BY: Readonly<Record<string, string>> = {
 /** What a save writes on its own before "Refund all & change" gets to refunds. */
 export type SavedLeg = "refund_terms" | "visibility";
 
-/** "Your visibility change was saved. " — or "" when nothing was. */
+/** "Your visibility change was saved. " or "" when nothing was. */
 export const alreadySavedNote = (saved: readonly SavedLeg[]): string => {
   if (saved.length === 0) return "";
   const names = saved.map((leg) => (leg === "refund_terms" ? "refund terms" : "visibility"));
-  return `Your ${names.join(" and ")} ${names.length === 1 ? "change was" : "changes were"} saved, but nothing else. `;
+  return `Your ${names.join(" and ")} ${names.length === 1 ? "change was" : "changes were"} saved. `;
 };
 
 /** Lower refund terms can't be saved while the buyers being refunded still hold them. */
@@ -205,7 +206,7 @@ const cannotRefund = (code: string, whose: string): RefundAllRefusedCopy => {
 export const refundAllRefusedCopy = (
   refusal: RefundAllRefusal,
   buyerName: string | null,
-  online: boolean,
+  format: LiveEvent["format"],
 ): RefundAllRefusedCopy => {
   if (refusal.stage === "refund") {
     const whose = buyerName === null || buyerName.trim().length === 0 ? "One order" : `${buyerName.trim()}'s order`;
@@ -235,7 +236,7 @@ export const refundAllRefusedCopy = (
   const why =
     tierEditGuardMessage(refusal.code) ??
     resolvePaidPublishGuardCopy(refusal.code)?.body ??
-    liveEditRuleCopy(refusal.code, online) ??
+    liveEditRuleCopy(refusal.code, format === "online") ??
     // Not describeUnmappedEditGuard: it says the event was not changed, and
     // refund terms or visibility may just have been saved.
     describeReportedError({

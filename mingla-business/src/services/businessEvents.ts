@@ -70,6 +70,7 @@ import { logAppsFlyerEvent } from "./appsFlyerService";
 // through refundPolicyWrites, ORCH-1083) and the pure shape check (deep
 // specifier: a partial barrel mock cannot blank it).
 import type { RefundPolicy } from "./refundPolicyModel";
+import type { RefundAllRequest } from "./refundAllPlan";
 import { setOfferingRefundPolicy } from "./refundPolicyWrites";
 import { parseOfferingRefundPolicy } from "@mingla/offering-rendering/offeringRefundPolicy";
 import { OfferingRefundTermsError } from "../utils/refundPolicyTerms";
@@ -1429,12 +1430,6 @@ export const patchPublishedEventAtomically = (
     "business_update_live_event_atomic",
     atomicSaveArgs(eventId, patch, reason, clientRevision),
   );
-
-/** One order of a refund-all, as biz_refund_order takes it. */
-export interface RefundAllRequest {
-  order_id: string;
-  lines: Array<{ order_line_item_id: string; quantity: number; amount_cents: number }>;
-}
 
 /** Why "Refund all & change" would not save; no money has moved. */
 export interface RefundAllRefusal {

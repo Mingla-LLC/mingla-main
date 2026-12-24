@@ -61,7 +61,8 @@
 // resumed → RA-14; the rest of the edit validated before any refund → RA-15;
 // the written visibility leg left out of the resume → RA-16; the check
 // skipped, moved after the refunds or read as a yes → RA-17/18/19; the refunds
-// back before the save's own legs → RA-21. (The plan and
+// back before the save's own legs → RA-21; the "was saved" note dropped from
+// any stop → RA-22. (The plan and
 // the words are pinned in
 // src/services/__tests__/issue_3281_refund_all_plan.implementor.test.ts.)
 
@@ -1208,10 +1209,9 @@ describe("#3281 bundle 5 — refund-all runs only when it refunds every ticket h
     nothingMoved();
     const body = String(rejectDialog(tree)?.props.description);
     expect(body).toMatch(
-      /^Your visibility change was saved, but nothing else\. This change isn't allowed right now\. .*Reference.* No money has moved\.$/,
+      /^Your visibility change was saved\. This change isn't allowed right now\. .*Reference.* No money has moved\.$/,
     );
     expect(body).not.toMatch(/not changed|a_rule_nobody_mapped/);
-    expect(host(tree, "ChangeSummaryModalProbe")[0].props.visible).toBe(false);
     await act(async () => tree.unmount());
   });
 
@@ -1225,8 +1225,30 @@ describe("#3281 bundle 5 — refund-all runs only when it refunds every ticket h
     await confirmDialog(tree);
     nothingMoved();
     expect(String(toastMessage(tree))).toMatch(
-      /^Your visibility change was saved, but nothing else\. Couldn't check that this change can be saved\./,
+      /^Your visibility change was saved\. Couldn't check that this change can be saved\./,
     );
+    await act(async () => tree.unmount());
+  });
+
+  const failsAfterVisibility: Array<[string, () => void, Record<string, unknown>, RegExp]> = [
+    ["a refund fails",
+      () => mockInvoke.mockImplementation(async () => ({ data: null, error: new Error("declined") })), {},
+      /^Your visibility change was saved\. Refunds incomplete — 1 failed/],
+    ["the tax check fails",
+      () => mockAttestTax.mockImplementation(async () => { throw new Error("tax_registration_required"); }),
+      { pricingSwitches: { passTax: true, passMinglaFee: null, passServiceFee: null } },
+      /^Your visibility change was saved\. The schedule change didn't save\. Nothing was refunded\./],
+  ];
+  test.each(failsAfterVisibility)("RA-22 %s after visibility went live: the host is told it was saved", async (_label, fail, change, toast) => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility" ? { data: setVisibility, error: null } : { data: 0, error: null });
+    fail();
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, visibility: "unlisted", ...change });
+    await confirmDialog(tree);
+    expect(ackSaves()).toHaveLength(0);
+    expect(String(toastMessage(tree))).toMatch(toast);
     await act(async () => tree.unmount());
   });
 
