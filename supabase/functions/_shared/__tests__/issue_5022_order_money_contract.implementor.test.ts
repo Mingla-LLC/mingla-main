@@ -8,6 +8,10 @@ import {
   readOrderMoneyLines,
 } from "../../../../packages/offering-rendering/orderMoneyLines.ts";
 import { orderMoneyLinesByToken } from "../orderMoneyLines.ts";
+import {
+  handleStayStaffPaymentLink,
+  resetStayStaffPaymentLinkRateLimitForTests,
+} from "../../stay-staff-payment-link/index.ts";
 
 const examples = JSON.parse(
   await Deno.readTextFile(
@@ -122,4 +126,64 @@ Deno.test("#5022 the order link door passes only the token's hash, and never fai
     ),
     {},
   );
+});
+
+Deno.test("#5022 a stay's payment link answers with the stay's money lines", async () => {
+  Deno.env.set("SUPABASE_URL", "http://127.0.0.1:54321");
+  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "test-service-role-key");
+  resetStayStaffPaymentLinkRateLimitForTests();
+  const details = { groupId: examples.stay.id, totalMinor: "45900" };
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const view = async (
+    page: unknown,
+    pageError: { message: string } | null,
+    money: unknown,
+  ) => {
+    calls.length = 0;
+    const response = await handleStayStaffPaymentLink(
+      new Request("http://local/stay-staff-payment-link", {
+        method: "POST",
+        body: JSON.stringify({ action: "view", token: "A".repeat(43) }),
+      }),
+      {
+        createServiceRpcClient: () => ({
+          rpc: (name, params) => {
+            calls.push([name, params]);
+            return Promise.resolve(
+              name === "issue_4188_staff_payment_link_details"
+                ? { data: page, error: pageError }
+                : { data: money, error: null },
+            );
+          },
+        }),
+      },
+    );
+    return { status: response.status, body: await response.json() };
+  };
+
+  const shown = await view(details, null, examples.stay);
+  assertEquals(shown.body, {
+    kind: "success",
+    data: { ...details, moneyLines: examples.stay },
+  });
+  const pageHash = String(calls[0][1].p_token_hash);
+  assertEquals(calls[1], ["order_money_lines_by_token", {
+    p_kind: "stay",
+    p_id: examples.stay.id,
+    p_token_hash: pageHash.slice(2),
+  }]);
+  assert(/^[0-9a-f]{64}$/.test(pageHash.slice(2)));
+
+  // No lines: the answer is as it was. A refused link asks for no money.
+  assertEquals((await view(details, null, null)).body, {
+    kind: "success",
+    data: details,
+  });
+  const refused = await view(
+    null,
+    { message: "stay_payment_link_expired" },
+    examples.stay,
+  );
+  assertEquals([refused.status, calls.length], [409, 1]);
+  assertEquals("data" in refused.body, false);
 });

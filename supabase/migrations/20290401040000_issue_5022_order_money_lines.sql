@@ -21,6 +21,7 @@
 --   biz_order_money_lines      a host's team (only who may read that order today)
 --   my_order_money_lines       the signed-in buyer
 --   order_money_lines_by_token the server, for a signed-out buyer's order link
+--                              or a stay's payment link
 
 BEGIN;
 
@@ -399,7 +400,9 @@ COMMENT ON FUNCTION public.order_money_lines(text, uuid[], boolean) IS
 --   till                 who sees the check and also the orders on it
 --   stay                 'stay.view' for a stay; who sees the venue for a
 --                        venue booking (offer_kind)
---   reservation_deposit  who sees the reservation the deposit became
+--   reservation_deposit  who sees the reservation the deposit became; ask with
+--                        the reservation's id (or the deposit's own)
+-- The answer is keyed by the id asked with, and `id` repeats it.
 -- Discount names and codes on tickets and deposits stay with finance managers
 -- and above (order_discount_lines_for_order); others get one plain line.
 CREATE FUNCTION public.biz_order_money_lines(p_kind text, p_ids uuid[], p_with_items boolean DEFAULT true)
@@ -414,6 +417,7 @@ DECLARE
   v_admin boolean;
   v_ids uuid[];
   v_plain uuid[];
+  v_asked jsonb;
   v_result jsonb;
 BEGIN
   IF v_uid IS NULL THEN
@@ -425,22 +429,29 @@ BEGIN
   v_admin := public.is_admin_user();
   -- One access check for each brand and venue in the list, not for each order.
   WITH refs AS (
-    SELECT o.id, e.brand_id, NULL::uuid AS venue_id, false AS booking
+    SELECT o.id, o.id AS asked, e.brand_id, NULL::uuid AS venue_id, false AS booking
     FROM public.orders o JOIN public.events e ON e.id = o.event_id
     WHERE p_kind = 'ticket' AND o.id = ANY (p_ids) AND e.deleted_at IS NULL
     UNION ALL
-    SELECT o.id, o.brand_id, o.venue_id, false FROM public.venue_orders o
+    SELECT o.id, o.id, o.brand_id, o.venue_id, false FROM public.venue_orders o
     WHERE p_kind = 'venue_order' AND o.id = ANY (p_ids)
     UNION ALL
-    SELECT s.id, s.brand_id, s.venue_id, false FROM public.venue_till_sales s
+    SELECT s.id, s.id, s.brand_id, s.venue_id, false FROM public.venue_till_sales s
     WHERE p_kind = 'till' AND s.id = ANY (p_ids)
     UNION ALL
-    SELECT g.id, g.brand_id, g.venue_id, g.offer_kind IS NOT NULL FROM public.stay_reservation_groups g
+    SELECT g.id, g.id, g.brand_id, g.venue_id, g.offer_kind IS NOT NULL FROM public.stay_reservation_groups g
     WHERE p_kind = 'stay' AND g.id = ANY (p_ids)
     UNION ALL
-    SELECT s.id, r.brand_id, r.venue_id, false FROM public.reservation_checkout_sessions s
+    SELECT s.id, s.id, r.brand_id, r.venue_id, false FROM public.reservation_checkout_sessions s
     JOIN public.reservations r ON r.id = s.reservation_id
     WHERE p_kind = 'reservation_deposit' AND s.id = ANY (p_ids)
+    UNION ALL
+    SELECT d.id, r.id, r.brand_id, r.venue_id, false FROM public.reservations r
+    CROSS JOIN LATERAL (
+      SELECT s.id FROM public.reservation_checkout_sessions s WHERE s.reservation_id = r.id
+      ORDER BY s.status = 'completed' DESC, s.created_at DESC, s.id LIMIT 1
+    ) d
+    WHERE p_kind = 'reservation_deposit' AND r.id = ANY (p_ids)
   ), places AS MATERIALIZED (
     SELECT d.brand_id, d.venue_id, d.booking, CASE p_kind
              WHEN 'ticket' THEN v_admin OR t.member
@@ -463,7 +474,8 @@ BEGIN
                WHERE public.issue_4188_has_venue_capability(d.venue_id, v_uid, c.cap)) AS orders
     ) t
   )
-  SELECT array_agg(r.id), array_agg(r.id) FILTER (WHERE a.plain) INTO v_ids, v_plain
+  SELECT array_agg(DISTINCT r.id), array_agg(r.id) FILTER (WHERE a.plain), jsonb_object_agg(r.asked, r.id)
+  INTO v_ids, v_plain, v_asked
   FROM refs r JOIN places a ON a.brand_id = r.brand_id AND a.booking = r.booking
     AND a.venue_id IS NOT DISTINCT FROM r.venue_id
   WHERE a.allowed;
@@ -476,9 +488,17 @@ BEGIN
              ELSE x.value END), '{}'::jsonb)
     INTO v_result FROM jsonb_each(v_result) x;
   END IF;
+  IF p_kind = 'reservation_deposit' AND v_asked IS NOT NULL THEN
+    SELECT COALESCE(jsonb_object_agg(q.key, v_result -> q.value || jsonb_build_object('id', q.key)), '{}'::jsonb)
+    INTO v_result FROM jsonb_each_text(v_asked) q WHERE v_result ? q.value;
+  END IF;
   RETURN v_result;
 END;
 $function$;
+
+-- A reservation's deposit is looked up by the reservation.
+CREATE INDEX reservation_checkout_sessions_reservation_idx
+  ON public.reservation_checkout_sessions (reservation_id) WHERE reservation_id IS NOT NULL;
 
 -- The signed-in buyer. Till checks have no buyer, so they are not offered.
 CREATE FUNCTION public.my_order_money_lines(p_kind text, p_ids uuid[], p_with_items boolean DEFAULT true)
@@ -518,6 +538,8 @@ $function$;
 
 -- A signed-out buyer's order link. The server has the token; the database
 -- holds only its SHA-256 (hex), and answers NULL unless it is this order's.
+-- The payment link staff send for a stay opens it too, for as long as that
+-- link shows the stay (issue_4188_staff_payment_link_details).
 CREATE FUNCTION public.order_money_lines_by_token(p_kind text, p_id uuid, p_token_hash text)
 RETURNS jsonb
 LANGUAGE sql
@@ -533,6 +555,11 @@ AS $function$
        WHERE o.id = p_id AND o.buyer_status_token_hash = p_token_hash))
     OR (p_kind = 'stay' AND EXISTS (SELECT 1 FROM public.stay_reservation_groups g
        WHERE g.id = p_id AND g.buyer_token_hash = decode(p_token_hash, 'hex')))
+    OR (p_kind = 'stay' AND EXISTS (SELECT 1 FROM public.stay_staff_payment_links l
+       JOIN public.stay_reservation_groups g ON g.id = l.group_id
+       WHERE l.group_id = p_id AND l.token_hash = decode(p_token_hash, 'hex')
+         AND l.revoked_at IS NULL AND l.expires_at > now()
+         AND g.state IN ('instant_payment_pending', 'approved_payment_required', 'finalizing', 'confirmed')))
     OR (p_kind = 'reservation_deposit' AND EXISTS (SELECT 1 FROM public.reservation_checkout_sessions s
        WHERE s.id = p_id AND s.buyer_status_token_hash = p_token_hash)))
 $function$;

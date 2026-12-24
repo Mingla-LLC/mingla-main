@@ -6,9 +6,13 @@
  *   - `my_order_money_lines(p_kind, p_ids, p_with_items)`: the signed-in buyer.
  *   - `moneyLines` on the ticket-checkout-status and venue-order-status
  *     answers: a signed-out buyer with their order link.
+ *   - `data.moneyLines` on the stay-staff-payment-link `view` answer: a guest
+ *     with the payment link staff sent for a stay.
  *
  * The two calls take up to 200 ids and answer an object keyed by order id. An
- * order the caller may not read is simply missing from it. Pass
+ * order the caller may not read is simply missing from it. A host asks for a
+ * `reservation_deposit` with the reservation's id; the answer's key and `id`
+ * are then that id. A reservation with no deposit is missing. Pass
  * `p_with_items: false` for a list: `items` and `takenOffMinor` are left out.
  *
  * Every amount is a whole number in the currency's smallest unit. Show the

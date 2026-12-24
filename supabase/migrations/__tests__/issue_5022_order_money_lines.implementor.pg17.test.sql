@@ -388,6 +388,34 @@ FROM (VALUES ('ticket', 't2', encode(extensions.digest('ada-link', 'sha256'), 'h
              ('ticket', 't1', ''), ('venue_order', 'r', encode(extensions.digest('v-link', 'sha256'), 'hex')),
              ('stay', 'stay', encode(extensions.digest('hire-link', 'sha256'), 'hex')), ('till', 'sale', repeat('0', 64))) x(k, o, h);
 
+-- The payment link staff send for a stay: this stay only, while that link shows it.
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.stay_staff_payment_links (group_id, token_hash, expires_at, created_by_user_id)
+VALUES (public.t50_id('stay'), extensions.digest('staff-link', 'sha256'), now() + interval '1 day', public.t50_id('owner'));
+SET LOCAL session_replication_role = origin;
+CREATE FUNCTION public.t50_link(p_key text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v_page jsonb; v_money jsonb;
+BEGIN
+  v_money := public.order_money_lines_by_token('stay', public.t50_id(p_key), encode(extensions.digest('staff-link', 'sha256'), 'hex'));
+  BEGIN
+    v_page := public.issue_4188_staff_payment_link_details(extensions.digest('staff-link', 'sha256'));
+  EXCEPTION WHEN OTHERS THEN v_page := NULL;
+  END;
+  RETURN COALESCE(v_page->>'totalMinor', 'no page') || ' ' || COALESCE(v_money->>'totalMinor', 'no lines');
+END $f$;
+SELECT public.t50_eq(public.t50_link('stay'), '45900 45900', 'D3 a stay''s payment link gives the total its page shows');
+SELECT public.t50_eq(public.t50_link('hire'), '45900 no lines', 'D4 and no other booking''s');
+UPDATE public.stay_staff_payment_links SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day';
+SELECT public.t50_eq(public.t50_link('stay'), 'no page no lines', 'D5 nothing once the link has expired');
+UPDATE public.stay_staff_payment_links SET expires_at = now() + interval '1 day', revoked_at = now();
+SELECT public.t50_eq(public.t50_link('stay'), 'no page no lines', 'D6 nor once it is replaced');
+UPDATE public.stay_staff_payment_links SET revoked_at = NULL;
+SET LOCAL session_replication_role = replica;
+UPDATE public.stay_reservation_groups SET state = 'cancelled' WHERE id = public.t50_id('stay');
+SELECT public.t50_eq(public.t50_link('stay'), 'no page no lines', 'D7 nor once the stay is cancelled');
+UPDATE public.stay_reservation_groups SET state = 'confirmed' WHERE id = public.t50_id('stay');
+SET LOCAL session_replication_role = origin;
+
 -- ── Every role and every kind: today's own door against this one ──
 SET LOCAL session_replication_role = replica;
 UPDATE public.venue_listings SET venue_category = 'stay' WHERE id = public.t50_id('venue');
@@ -455,6 +483,10 @@ INSERT INTO t50_doors (thing, today, here) VALUES
     $q$SELECT public.biz_order_money_lines('reservation_deposit', ARRAY[public.t50_id('dep')]) <> '{}'$q$),
   ('deposit names', $q$SELECT EXISTS (SELECT 1 FROM public.order_discount_lines_for_order('reservation_deposit', public.t50_id('dep')))$q$,
     $q$SELECT public.biz_order_money_lines('reservation_deposit', ARRAY[public.t50_id('dep')])::text LIKE '%Harmattan ten%'$q$),
+  ('deposit by reservation', $q$SELECT EXISTS (SELECT 1 FROM public.reservations WHERE id = public.t50_id('table'))$q$,
+    $q$SELECT public.biz_order_money_lines('reservation_deposit', ARRAY[public.t50_id('table')]) <> '{}'$q$),
+  ('deposit names by reservation', $q$SELECT EXISTS (SELECT 1 FROM public.order_discount_lines_for_order('reservation_deposit', public.t50_id('dep')))$q$,
+    $q$SELECT public.biz_order_money_lines('reservation_deposit', ARRAY[public.t50_id('table')])::text LIKE '%Harmattan ten%'$q$),
   ('disputes', $q$SELECT EXISTS (SELECT 1 FROM public.stripe_disputes WHERE order_id = public.t50_id('t1'))$q$,
     $q$SELECT public.biz_order_disputes('ticket', ARRAY[public.t50_id('t1')]) <> '{}'$q$),
   ('buyer ticket', $q$SELECT EXISTS (SELECT 1 FROM public.orders WHERE id = public.t50_id('t1') AND buyer_user_id = auth.uid())$q$,
@@ -489,6 +521,7 @@ FROM (VALUES
   ('stay', 'Mingla admin, brand_admin, event_manager, finance_manager, owner, staff: stays'),
   ('ticket names', 'Mingla admin, brand_admin, event_manager, event_manager, stays off, finance_manager, finance_manager, stays off, owner'),
   ('deposit', 'brand_admin, event_manager, event_manager, stays off, finance_manager, finance_manager, stays off, marketing_manager, owner, scanner, staff: tables'),
+  ('deposit by reservation', 'brand_admin, event_manager, event_manager, stays off, finance_manager, finance_manager, stays off, marketing_manager, owner, scanner, staff: tables'),
   ('till', 'brand_admin, event_manager, event_manager, stays off, finance_manager, finance_manager, stays off, marketing_manager, owner, scanner, staff: sell'),
   ('disputes', 'brand_admin, finance_manager, finance_manager, stays off, owner'),
   ('buyer stay', 'buyer')) x(thing, want);
@@ -497,4 +530,24 @@ SELECT public.t50_as((SELECT id FROM t50_who WHERE who = 'scanner'));
 SELECT public.t50_ok(public.t50_adds_up(m) AND m->'reductions' = '[{"name":"Discount","code":null,"amountMinor":3000}]',
   'E4 one plain reduction line for a role that may not see discount names')
 FROM (SELECT public.biz_order_money_lines('ticket', ARRAY[public.t50_id('t1')]) -> public.t50_id('t1')::text) x(m);
+-- A deposit asked for with its reservation.
+SELECT public.t50_service();
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.reservation_checkout_sessions (id, brand_id, venue_id, reserved_for, party_size, buyer_name, buyer_email, buyer_phone_e164,
+  amount_cents, currency, created_via, status, reservation_id)
+SELECT gen_random_uuid(), public.t50_id('brand'), public.t50_id('venue'), now(), 4, 'Ada', 'ada@example.com', '+15550001111', 999, 'USD', 'web', 'expired',
+  public.t50_id('table');
+INSERT INTO public.reservations (id, brand_id, venue_id, reserved_for, party_size)
+VALUES ('50220000-0000-4000-e000-000000000023', public.t50_id('brand'), public.t50_id('venue'), now(), 2);
+SET LOCAL session_replication_role = origin;
+SELECT public.t50_as(public.t50_id('owner'));
+SELECT public.t50_ok(m->public.t50_id('table')::text = (m->public.t50_id('dep')::text) || jsonb_build_object('id', public.t50_id('table'))
+  AND m->public.t50_id('table')::text @> '{"totalMinor":1881,"paidMinor":1881,"reductions":[{"name":"Harmattan ten"}]}'
+  AND (SELECT count(*) FROM jsonb_object_keys(m)) = 2, 'E5 the reservation''s id gives the paid deposit''s lines under that id; one with no deposit is left out')
+FROM (SELECT public.biz_order_money_lines('reservation_deposit',
+  ARRAY[public.t50_id('table'), public.t50_id('dep'), '50220000-0000-4000-e000-000000000023'])) x(m);
+SELECT public.t50_as((SELECT id FROM t50_who WHERE who = 'staff: tables'));
+SELECT public.t50_ok(m = (m || jsonb_build_object('reductions', '[{"name":"Discount","code":null,"amountMinor":200}]'::jsonb, 'id', public.t50_id('table'))),
+  'E6 table staff get one plain reduction line')
+FROM (SELECT public.biz_order_money_lines('reservation_deposit', ARRAY[public.t50_id('table')]) -> public.t50_id('table')::text) x(m);
 ROLLBACK;
