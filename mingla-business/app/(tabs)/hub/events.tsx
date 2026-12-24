@@ -51,6 +51,7 @@ import {
   useLiveEventsForBrand,
 } from "../../../src/store/liveEventStore";
 import type { LiveEvent } from "../../../src/store/liveEventStore";
+import { useEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
 import { useEventOrders } from "../../../src/hooks/useEventOrders";
 import {
   cancelDialogDescription,
@@ -235,6 +236,12 @@ export default function EventsTab(): React.ReactElement {
       ? cancelEvent.id
       : null,
   );
+  // #4931 — read while the dialog is open; anything but a known yes says nothing.
+  const guestsToldOfCancel = useEventBuyerNoticeStatus(
+    cancelEvent !== null && serverBackedEventIds.has(cancelEvent.id)
+      ? cancelEvent.id
+      : null,
+  )?.cancelLive === true;
   const cancelNothingSold =
     cancelEvent !== null &&
     nothingSoldIsKnown({
@@ -1054,11 +1061,12 @@ export default function EventsTab(): React.ReactElement {
         title={cancellingRsvp ? "Cancel this RSVP?" : "Cancel this event?"}
         description={
           cancellingRsvp
-            ? cancelRsvpDescription(null)
+            ? cancelRsvpDescription(null, guestsToldOfCancel)
             : cancelDialogDescription({
               nothingSold: cancelNothingSold,
               nothingToRefund: cancelNothingToRefund,
               paidOrderCount: cancelPaidOrderCount,
+              guestsTold: guestsToldOfCancel,
             })
         }
         variant="typeToConfirm"

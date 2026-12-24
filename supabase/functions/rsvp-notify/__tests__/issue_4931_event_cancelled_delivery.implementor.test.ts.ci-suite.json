@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/rsvp-notify/__tests__/issue_4931_event_cancelled_delivery.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4931-event-cancelled-delivery",
+  "profile": "deno-2-unit"
+}

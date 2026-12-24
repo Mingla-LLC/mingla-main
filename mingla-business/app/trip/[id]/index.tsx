@@ -52,6 +52,7 @@ import {
 } from "../../../src/components/offering/offeringDashboardTiles";
 import { summarizeEventMoney } from "../../../src/utils/moneySummary";
 import { currencyCodeOrNull } from "../../../src/utils/currency";
+import { useEventBuyerNoticeStatus } from "../../../src/hooks/useEventBuyerNoticeStatus";
 import { useEventOrders } from "../../../src/hooks/useEventOrders";
 import { useCancelBusinessEvent } from "../../../src/hooks/useBusinessEvents";
 import { useOfferingPayoutMoney } from "../../../src/hooks/useOfferingPayoutMoney";
@@ -239,6 +240,10 @@ export default function TripDashboardRoute(): React.ReactElement {
   const [manageMenuVisible, setManageMenuVisible] = useState<boolean>(false);
   const [cancelDialogVisible, setCancelDialogVisible] = useState<boolean>(false);
   const [cancelSubmitting, setCancelSubmitting] = useState<boolean>(false);
+  // #4931 — read while the dialog is open; anything but a known yes says nothing.
+  const guestsToldOfCancel = useEventBuyerNoticeStatus(
+    cancelDialogVisible && typeof eventId === "string" ? eventId : null,
+  )?.cancelLive === true;
   const [cancelError, setCancelError] = useState<string | null>(null);
   const softDeleteMutation = useSoftDeleteTrip();
   const cancelMutation = useCancelBusinessEvent();
@@ -943,6 +948,7 @@ export default function TripDashboardRoute(): React.ReactElement {
             : cancelTripDialogDescription({
                 nothingToRefund: cancelNothingToRefund,
                 paidOrderCount: cancelPaidOrderCount,
+                guestsTold: guestsToldOfCancel,
               })
         }
         variant="typeToConfirm"

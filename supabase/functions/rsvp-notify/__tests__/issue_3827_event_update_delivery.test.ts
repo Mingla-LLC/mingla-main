@@ -229,6 +229,9 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
       }
       return jsonResponse({ notices: 0, rows: 0 });
     }
+    // #4931 — the tick also asks for cancelled events; none in these fixtures.
+    if (leaf === "event_cancel_notice_fanout") return jsonResponse({ notices: 0, rows: 0 });
+    if (leaf === "event_cancel_notice_list_failures") return jsonResponse([]);
     if (leaf === "event_edit_notice_send_check") {
       seen.sendChecks.push(body);
       if (world.sendCheck === "error") {

@@ -57,6 +57,17 @@ import {
   type NoticeAdminClient,
   type NoticeLoader,
 } from "./eventUpdate.ts";
+// Issue #4931 — guests are told when an event or one of its dates is cancelled.
+import {
+  alertCancelNoticeFailures,
+  buildEventCancelledDispatch,
+  type CancelLoader,
+  checkCancelSend,
+  createCancelLoader,
+  EVENT_CANCELLED_TEMPLATE,
+  type EventCancelledDispatch,
+  fanOutEventCancelNotices,
+} from "./eventCancelled.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -336,10 +347,60 @@ async function prepareGuestMessage(
   return { copy: decision.copy, link: decision.link };
 }
 
+/** Issue #4931 — the words for one `buyer_event_cancelled` row, or null when
+ * the row was completed without a send. */
+async function prepareCancelled(
+  admin: AdminClient,
+  claim: Claim,
+  loadCancel: CancelLoader,
+): Promise<EventCancelledDispatch | null> {
+  const finish = async (
+    status: "failed_retryable" | "failed_terminal",
+    code: string,
+  ): Promise<null> => {
+    await complete(admin, claim, status, null, code);
+    return null;
+  };
+  const noticeId = text(claim.payload?.noticeId);
+  if (!noticeId) return await finish("failed_terminal", "event_notice_missing");
+  const loaded = await loadCancel(noticeId);
+  if (loaded.state === "unavailable") {
+    return await finish("failed_retryable", "event_notice_unavailable");
+  }
+  if (loaded.state === "not_cancelled") {
+    return await finish("failed_terminal", "event_not_cancelled");
+  }
+  const check = await checkCancelSend(
+    admin as unknown as NoticeAdminClient,
+    noticeId,
+  );
+  if (check === "unavailable") {
+    return await finish("failed_retryable", "event_notice_check_unavailable");
+  }
+  if (check !== "ok") {
+    return await finish(
+      "failed_terminal",
+      check === "notice_missing" ? "event_notice_missing" : check,
+    );
+  }
+  try {
+    return await buildEventCancelledDispatch(
+      loaded.context,
+      claim.payload,
+      claim.channel,
+      admin,
+    );
+  } catch {
+    // Configuration (for example a missing footer address): keep and retry.
+    return await finish("failed_retryable", "event_notice_render_failed");
+  }
+}
+
 async function processClaim(
   admin: AdminClient,
   claim: Claim,
   loadNotice: NoticeLoader,
+  loadCancel: CancelLoader,
 ): Promise<void> {
   const p = claim.payload ?? {};
   const guestMessage = await prepareGuestMessage(admin, claim, p);
@@ -348,8 +409,12 @@ async function processClaim(
   // A buyer row with no notice has nothing truthful to say and is not sent.
   // Legacy `rsvp_event_updated` rows (no notice id) skip this block entirely.
   const noticeId = text(p.noticeId);
-  let update: EventUpdateDispatch | null = null;
-  if (noticeId) {
+  let update: EventUpdateDispatch | EventCancelledDispatch | null = null;
+  const isCancelled = claim.template_key === EVENT_CANCELLED_TEMPLATE;
+  if (isCancelled) {
+    update = await prepareCancelled(admin, claim, loadCancel);
+    if (!update) return;
+  } else if (noticeId) {
     const loaded = await loadNotice(noticeId);
     if (loaded.state === "unavailable") {
       await complete(
@@ -746,8 +811,18 @@ async function processClaim(
           ? "rsvp_pass"
           : claim.template_key === "buyer_event_updated"
           ? "buyer_event_updated"
+          : isCancelled
+          ? "buyer_event_cancelled"
           : "rsvp_acknowledgement",
-        payload: p,
+        // #4931 — the inbox and push copies keep only what opens them.
+        payload: isCancelled
+          ? {
+            template_key: EVENT_CANCELLED_TEMPLATE,
+            event_id: p.event_id,
+            ...(p.linkKind === "order" ? { order_id: p.linkId } : {}),
+            ...(p.linkKind === "rsvp" ? { rsvp_id: p.linkId } : {}),
+          }
+          : p,
         idempotency_key: claim.idempotency_key,
         title: copy.title,
         body: copy.body,
@@ -895,11 +970,16 @@ serve(async (req: Request): Promise<Response> => {
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false },
   });
+  let cancelFanOut: "ran" | "missing" | "failed" = "missing";
   // Issue #3827 — on the every-minute tick (no single notification asked for),
   // turn due edit notices into delivery rows before claiming. A database that
   // does not have the function yet is "nothing to do".
   if (!notificationId) {
     await fanOutEventEditNotices(admin as unknown as NoticeAdminClient);
+    // Issue #4931 — the same for cancelled events and dates.
+    cancelFanOut = await fanOutEventCancelNotices(
+      admin as unknown as NoticeAdminClient,
+    );
     // Issue #4508 2.1 — queue the one reminder per unclaimed guest; the
     // delivery rows are claimed below like any other RSVP row.
     const { error: reminderError } = await admin.rpc(
@@ -926,15 +1006,16 @@ serve(async (req: Request): Promise<Response> => {
   // never opens fifty provider calls at once. Every other row is processed
   // exactly as before.
   const loadNotice = createNoticeLoader(admin as unknown as NoticeAdminClient);
+  const loadCancel = createCancelLoader(admin as unknown as NoticeAdminClient);
   const isEditNotice = (claim: Claim): boolean =>
     text(claim.payload?.noticeId) !== null;
   await Promise.all([
     ...claims.filter((claim) => !isEditNotice(claim))
-      .map((claim) => processClaim(admin, claim, loadNotice)),
+      .map((claim) => processClaim(admin, claim, loadNotice, loadCancel)),
     inGroupsOf(
       claims.filter(isEditNotice),
       5,
-      (claim) => processClaim(admin, claim, loadNotice),
+      (claim) => processClaim(admin, claim, loadNotice, loadCancel),
     ),
   ]);
   // Issue #4422 — on the every-minute tick, one ops alert for any guest this
@@ -948,6 +1029,11 @@ serve(async (req: Request): Promise<Response> => {
     // Issue #4508 N-8 — one ops alert the first time a day the signed-out
     // guest text ceiling holds a guest.
     await alertSignedOutCeilingHits(admin);
+    // Issue #4931 — one ops alert for a cancellation whose guests could not
+    // be told. Nothing to ask before the migration is applied.
+    if (cancelFanOut !== "missing") {
+      await alertCancelNoticeFailures(admin as unknown as NoticeAdminClient);
+    }
   }
   return json(200, { ok: true, claimed: claims.length });
 });

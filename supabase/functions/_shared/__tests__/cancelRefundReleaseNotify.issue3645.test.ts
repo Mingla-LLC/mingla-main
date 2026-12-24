@@ -193,8 +193,9 @@ Deno.test("#3645 item 6 — fan-out source never enqueues buyer cancel email", a
     "fan-out must call host release notify",
   );
   assert(
-    fanout.includes("INTENTIONALLY OFF"),
-    "fan-out must document cancel-time buyer email as off",
+    // #4931: guests are told by the cancellation notice, never from here too.
+    fanout.includes("THIS PATH NEVER TELLS GUESTS AN EVENT IS CANCELLED"),
+    "fan-out must say who tells guests, so nobody adds a second message here",
   );
   assert(
     !fanout.includes('"buyer_order_cancelled"'),

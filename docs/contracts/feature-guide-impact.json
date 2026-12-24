@@ -8811,6 +8811,24 @@
       "paths": [
         "mingla-business/src/services/refundAllPlan.ts"
       ]
+    },
+    {
+      "capability_key": "events-edit-live",
+      "paths": [
+        "mingla-business/src/components/rsvp/RsvpLifecycleDialogs.tsx",
+        "mingla-business/src/utils/buyerNoticeCopy.ts",
+        "mingla-business/src/utils/cancelEventCopy.ts",
+        "supabase/functions/_shared/email/eventCancelledEmail.ts",
+        "supabase/functions/rsvp-notify/eventCancelled.ts",
+        "supabase/migrations/20290317004931_issue_4931_cancelled_event_guest_notices.sql"
+      ]
+    },
+    {
+      "capability_key": "events-cancel-refund-all",
+      "paths": [
+        "mingla-admin/src/services/offeringsService.js",
+        "supabase/functions/_shared/cancelRefundReleaseNotify.ts"
+      ]
     }
   ]
 }

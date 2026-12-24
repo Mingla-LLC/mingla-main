@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/migrations/__tests__/issue_4931_cancelled_event_guest_notices.implementor.pg17.test.sql",
+  "lane": "migrations",
+  "orderKey": "issue-4931-cancelled-event-guest-notices",
+  "profile": "psql-pg17-post-replay",
+  "database": {
+    "database": "postgres",
+    "user": "supabase_admin",
+    "reset": "suite-owned"
+  }
+}
