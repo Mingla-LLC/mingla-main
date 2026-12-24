@@ -2031,6 +2031,413 @@ function AppContent() {
       notificationId: notification.id,
     });
   }, [openNotification]);
+
+  // Helper function to refresh all sessions (active + pending)
+  // ORCH-0679 Wave 2A: useCallback-wrapped so its identity is stable across renders.
+  // Without this, every parent re-render rebuilds this fn → all consumers (HomePage,
+  // ConnectionsPage props) see a new ref → memo barriers bust → render storm.
+  const refreshAllSessions = useCallback(async (options?: { showLoading?: boolean }) => {
+    if (!user?.id) {
+      setIsLoadingBoards(false);
+      return;
+    }
+
+    // Increment generation. If two calls race, only the latest-starting one
+    // will find its generation still current when it finishes.
+    const generation = ++refreshGenerationRef.current;
+
+    // Only show loading indicator on explicit request (e.g., initial mount,
+    // user-triggered actions). Foreground resume should NOT flash a loading
+    // state over cached data — cached pills remain visible while refreshing.
+    if (options?.showLoading) {
+      setIsLoadingBoards(true);
+    }
+    // Always clear board-session dedupe before fetching. Realtime-driven refreshes
+    // call refreshAllSessions() without showLoading; if we skipped invalidation,
+    // fetchUserBoardSessions could return a stale list for up to 5s (e.g. after
+    // accepting a collab invite from the notification modal).
+    BoardSessionService.invalidateBoardSessionCache();
+    try {
+      // Fetch all session types in parallel for better performance
+      const [activeBoards, createdResult, invitedResult] = await Promise.all([
+        BoardSessionService.fetchUserBoardSessions(user.id),
+        supabase
+          .from('collaboration_sessions')
+          .select('*, session_participants(user_id, has_accepted)')
+          .eq('created_by', user.id)
+          .eq('status', 'pending'),
+        supabase
+          .from('collaboration_invites')
+          .select(`
+            session_id,
+            inviter_id,
+            status,
+            collaboration_sessions!inner(id, name, status, created_by, created_at)
+          `)
+          .eq('invited_user_id', user.id)
+          .eq('status', 'pending')
+          .eq('pending_friendship', false),
+      ]);
+
+      // Discard this result if a newer call has already started.
+      // This prevents a slow network from causing stale data to overwrite fresh data.
+      if (generation !== refreshGenerationRef.current) {
+        return;
+      }
+
+      const createdPendingSessions = createdResult.data;
+      const invitedSessions = invitedResult.data;
+
+      // ORCH-0437: Fetch profiles for pending session participants so the invite
+      // modal can show names and acceptance status.
+      const allPendingParticipantIds = new Set<string>();
+      for (const s of (createdPendingSessions || [])) {
+        for (const p of (s.session_participants || [])) {
+          if (p.user_id !== user.id) allPendingParticipantIds.add(p.user_id);
+        }
+      }
+      let pendingParticipantProfiles: Record<string, any> = {};
+      if (allPendingParticipantIds.size > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, first_name, last_name, username, avatar_url')
+          .in('id', Array.from(allPendingParticipantIds));
+        for (const p of (profiles || [])) {
+          pendingParticipantProfiles[p.id] = p;
+        }
+      }
+
+      // Transform pending created sessions
+      // Only include sessions where the user is actually a participant (prevents ghost sessions
+      // from failed creation attempts from appearing as duplicate pills)
+      const pendingCreatedSessions = (createdPendingSessions || [])
+        .filter((s: any) =>
+          (s.session_participants || []).some((p: any) => p.user_id === user.id)
+        )
+        .map((s: any) => {
+          const participantsWithProfiles = (s.session_participants || [])
+            .filter((p: any) => p.user_id !== user.id)
+            .map((p: any) => {
+              const profile = pendingParticipantProfiles[p.user_id];
+              const name = profile
+                ? (profile.first_name && profile.last_name
+                    ? `${profile.first_name} ${profile.last_name}`
+                    : profile.first_name || profile.username || 'Invited')
+                : 'Invited';
+              return {
+                user_id: p.user_id,
+                id: p.user_id,
+                name,
+                avatar_url: profile?.avatar_url,
+                has_accepted: p.has_accepted,
+              };
+            });
+
+          return {
+            id: s.id,
+            name: s.name,
+            status: s.status,
+            creatorId: s.created_by,
+            created_by: s.created_by,
+            participants: participantsWithProfiles,
+            createdAt: s.created_at,
+          };
+        });
+
+      // Fetch inviter profiles for invited sessions.
+      // Note: the Supabase query above already filters by status='pending', so the
+      // null-guard (|| []) is the only defence needed here — no redundant .filter().
+      const invitedSessionsList = invitedSessions || [];
+      // filter(Boolean) guards against corrupt rows where inviter_id is null —
+      // prevents SQL `WHERE id IN (null)` which silently matches nothing.
+      const inviterIds = [...new Set(
+        invitedSessionsList
+          .map((inv: any) => inv.inviter_id)
+          .filter(Boolean)
+      )];
+
+      let inviterProfiles: any[] = [];
+      if (inviterIds.length > 0) {
+        const { data: profiles } = await supabase
+          .from('profiles')
+          .select('id, username, first_name, last_name, avatar_url')
+          .in('id', inviterIds);
+        inviterProfiles = profiles || [];
+      }
+
+      // Check generation again after the second round of async work.
+      // A Realtime event could have fired during the inviter profile fetch.
+      if (generation !== refreshGenerationRef.current) {
+        return;
+      }
+
+      // Helper to get inviter profile name
+      const getInviterName = (inviterId: string | undefined) => {
+        const profile = inviterProfiles.find((p: any) => p.id === inviterId);
+        if (!profile) return 'Someone';
+        if (profile.first_name && profile.last_name) {
+          return `${profile.first_name} ${profile.last_name}`;
+        }
+        return profile.first_name || profile.username || 'Someone';
+      };
+
+      // Transform pending/accepted invited sessions with inviter profile
+      // Show as grey pills only if the user hasn't accepted yet (status = 'pending')
+      // Once accepted, they will appear in activeBoards instead
+      const pendingInvitedSessions = invitedSessionsList
+        .map((inv: any) => {
+          const inviterId = inv.inviter_id;
+          const inviterProfile = inviterProfiles.find((p: any) => p.id === inviterId);
+          const inviterName = getInviterName(inviterId);
+
+          return {
+            id: inv.collaboration_sessions.id,
+            name: inv.collaboration_sessions.name,
+            status: 'pending',
+            creatorId: inv.collaboration_sessions.created_by,
+            created_by: inv.collaboration_sessions.created_by,
+            invitedBy: inviterId,
+            inviterProfile: {
+              id: inviterId,
+              name: inviterName,
+              username: inviterProfile?.username,
+              avatar: inviterProfile?.avatar_url,
+            },
+            createdAt: inv.collaboration_sessions.created_at,
+          };
+        });
+
+      // Combine and deduplicate by id.
+      // ORCH-0437: pendingCreatedSessions and pendingInvitedSessions come FIRST so their
+      // status='pending' wins dedup over activeBoards (which maps pending→active).
+      // Without this, the creator's pending session appears as 'active' and can be opened
+      // before any invitee has accepted.
+      const allSessions = [...pendingCreatedSessions, ...pendingInvitedSessions, ...activeBoards];
+      const uniqueSessions = allSessions.reduce((acc: any[], session: any) => {
+        if (!acc.find((s: any) => s.id === session.id)) {
+          acc.push(session);
+        }
+        return acc;
+      }, []);
+
+      // ORCH-0666: enrich each session with `pendingInviteeIds` — the friend IDs
+      // for whom the current user has outstanding pending invites. AddToBoardModal
+      // uses this to filter out friends who already have a pending invite to a
+      // given session (CF-2 close — pre-flight idempotency UX).
+      // Caller-scoped only (current user is the inviter); cross-user pending
+      // invitees are not surfaced — the RPC's `already_invited` outcome handles
+      // those cases gracefully at confirm time.
+      let pendingByInviter: { session_id: string; invited_user_id: string }[] = [];
+      try {
+        const { data: pendingRows } = await supabase
+          .from('collaboration_invites')
+          .select('session_id, invited_user_id')
+          .eq('inviter_id', user.id)
+          .eq('status', 'pending');
+        pendingByInviter = pendingRows || [];
+      } catch (e) {
+        // Non-fatal — filter just becomes a no-op.
+        console.warn('[refreshAllSessions] pendingInviteeIds fetch failed:', e);
+      }
+      const pendingMap = new Map<string, string[]>();
+      for (const row of pendingByInviter) {
+        const list = pendingMap.get(row.session_id) ?? [];
+        list.push(row.invited_user_id);
+        pendingMap.set(row.session_id, list);
+      }
+      const enriched = uniqueSessions.map((s: any) => ({
+        ...s,
+        pendingInviteeIds: pendingMap.get(s.id) ?? [],
+      }));
+
+      updateBoardsSessions(enriched);
+    } finally {
+      // Only clear loading if this is still the current generation.
+      // If a newer call took over, it will clear loading when it finishes.
+      if (generation === refreshGenerationRef.current) {
+        setIsLoadingBoards(false);
+      }
+    }
+  }, [user?.id, updateBoardsSessions, setIsLoadingBoards]);
+
+  // ORCH-0679 Wave 2.5: useCallback-wrapped. Body uses handlers.handleModeChange
+  // via handlersRef.current; refreshAllSessions is already useCallback-wrapped
+  // from Wave 2A. Other deps are setState setters (React-stable) and user?.id.
+  const handleCreateGroupChat = useCallback(async (sessionName: string, selectedFriends: Friend[] = [], phoneInvitees?: { phoneE164: string }[]) => {
+    if (!user?.id) throw new Error('You must be signed in to create a group chat.');
+    logger.action('Create session pressed', { name: sessionName, friendCount: selectedFriends.length });
+    setIsCreatingSession(true);
+    let createdSessionId: string | null = null;
+    try {
+      // Issue #4435: one server call creates a live group with its board, the
+      // creator and every picked friend as accepted members (15 cap, friends
+      // only, blocks skipped). No client inserts, no duplicate-name refusal and
+      // no ghost cleanup: the server writes all of it or nothing.
+      const { createGroupChat } = await import('../src/services/groupChatService');
+      const created = await createGroupChat(sessionName, selectedFriends.map((friend) => friend.id));
+      createdSessionId = created.sessionId;
+      const session = { id: created.sessionId };
+      const successfulInvites = created.added.length;
+      // Issue #4435 (Q3): the friends the server actually added get one push.
+      const creatorProfile = useAppStore.getState().profile;
+      const { notifyAddedToGroup } = await import('../src/services/boardNotificationService');
+      notifyAddedToGroup({
+        sessionId: created.sessionId,
+        sessionName,
+        actorId: user.id,
+        actorFirstName: creatorProfile?.first_name || creatorProfile?.display_name || '',
+        addedUserIds: created.added,
+      });
+
+      // Process phone invitees — tie pending invites to this session
+      if (createdSessionId && phoneInvitees && phoneInvitees.length > 0) {
+        const { createPendingSessionInvite } = await import('../src/services/phoneLookupService');
+        for (const invitee of phoneInvitees) {
+          try {
+            await createPendingSessionInvite(createdSessionId, user.id, invitee.phoneE164);
+          } catch (inviteErr) {
+            console.error('Error creating pending session invite for', invitee.phoneE164, inviteErr);
+            // Non-fatal — don't fail session creation for this
+          }
+        }
+      }
+
+      // Refresh all sessions (active + pending)
+      await refreshAllSessions({ showLoading: true });
+
+      const conversation = { id: created.conversationId };
+
+      // Show success toast
+      const friendCount = selectedFriends.length;
+      const message = friendCount > 0
+        ? `"${sessionName}" is live. ${successfulInvites} friend${successfulInvites === 1 ? ' is' : 's are'} in.`
+        : `"${sessionName}" is live.`;
+      toastManager.success(message);
+      captureExplorerSearchOutcome("plan_created", {
+        audience: "explorer",
+        page_family: "explorer_pillar",
+        action_state: "succeeded",
+        content_kind: "plan",
+      });
+
+      return { conversationId: conversation.id, sessionId: session.id };
+    } catch (error) {
+      console.error('Error creating session:', error);
+      const code = error instanceof Error ? error.message : '';
+      toastManager.error(code === 'conflict_group_full'
+        ? 'A group holds up to 15 people. Pick fewer friends.'
+        : "Couldn't create the group. Nothing was created. Try again.");
+      throw error;
+    } finally {
+      setIsCreatingSession(false);
+    }
+  }, [user?.id, refreshAllSessions, setIsCreatingSession]);
+
+  const handleAcceptInvite = useCallback(async (sessionId: string, inviteId?: string) => {
+    if (!user?.id) return;
+    logger.action('Accept invite pressed', { sessionId });
+    try {
+      const { acceptCollaborationInvite } = await import('../src/services/collaborationInviteService');
+      const result = await acceptCollaborationInvite({ userId: user.id, sessionId, inviteId });
+
+      if (!result.success) {
+        toastManager.error(result.error ?? 'Failed to accept invite.');
+        return;
+      }
+
+      await dismissCollaborationInviteNotifications(user.id, queryClient, {
+        sessionId: result.sessionId,
+        inviteId: result.inviteId || undefined,
+      });
+
+      // Refresh all sessions so the pill bar reflects the new active session
+      await refreshAllSessions({ showLoading: true });
+      toastManager.success(`Joined "${result.sessionName}" successfully!`);
+    } catch (error) {
+      console.error('Error accepting invite:', error);
+      toastManager.error('Failed to accept invite.');
+    }
+  }, [user?.id, queryClient, refreshAllSessions]);
+
+  // ORCH-0679 Wave 2.5: useCallback-wrapped.
+  const handleDeclineInvite = useCallback(async (sessionId: string, inviteId?: string) => {
+    if (!user?.id) return;
+    logger.action('Decline invite pressed', { sessionId });
+    try {
+      const { declineCollaborationInvite } = await import('../src/services/collaborationInviteService');
+      const result = await declineCollaborationInvite({ userId: user.id, sessionId, inviteId });
+
+      if (!result.success) {
+        toastManager.error(result.error ?? 'Failed to decline invite.');
+        return;
+      }
+
+      if (result.sessionId) {
+        await dismissCollaborationInviteNotifications(user.id, queryClient, {
+          sessionId: result.sessionId,
+          inviteId: result.inviteId,
+        });
+      }
+
+      // Refresh all sessions so the pill bar removes the declined invite
+      await refreshAllSessions({ showLoading: true });
+      toastManager.success('Invite declined.');
+    } catch (error) {
+      console.error('Error declining invite:', error);
+      toastManager.error('Failed to decline invite.');
+    }
+  }, [user?.id, queryClient, refreshAllSessions]);
+
+  // Handle deep links for OAuth callback + Stripe redirect-flow completion.
+  // ORCH-0837: route incoming URLs to Stripe's handleURLCallback FIRST so any
+  // Stripe redirect-flow payment method (Apple Pay return, 3DS return, future
+  // re-enabled Klarna/Affirm/Cash App/etc.) can complete properly. Stripe's
+  // handleURLCallback returns `true` if it consumed the URL — in that case
+  // we DO NOT fall through to handleDeepLink. If it returns `false`, the URL
+  // is a Mingla deep link (OAuth, invite, etc.) and goes to the existing
+  // handler. The Stripe callback URL is `com.mingla.app.v2://stripe-redirect`
+  // per nativeCheckoutFlow.ts; OAuth uses paths under `auth/callback`;
+  // invites use `/invite/...`. The three are non-overlapping.
+  // The try/catch around handleURLCallback preserves the OAuth/invite flow
+  // if any future Stripe SDK regression causes it to throw (Constitution #3:
+  // no silent failures — the catch logs and falls through, never swallows).
+  // Invariant: I-PROPOSED-STRIPE-CALLBACK-WIRED.
+  useEffect(() => {
+    // Handle initial URL (if app was opened via deep link)
+    Linking.getInitialURL().then(async (url) => {
+      if (!url) return;
+      if (await receiveAttendanceClaimUrl(url)) return;
+      try {
+        const handledByStripe = await handleURLCallback(url);
+        if (!handledByStripe) {
+          handleDeepLink(url, { routerOpened: routerServesLink(url) });
+        }
+      } catch (err) {
+        console.warn('[Deeplink] handleURLCallback threw; falling back to handleDeepLink', err);
+        handleDeepLink(url, { routerOpened: routerServesLink(url) });
+      }
+    });
+
+    // Listen for deep links while app is running
+    const subscription = Linking.addEventListener("url", async (event) => {
+      if (await receiveAttendanceClaimUrl(event.url)) return;
+      try {
+        const handledByStripe = await handleURLCallback(event.url);
+        if (!handledByStripe) {
+          handleDeepLink(event.url, { routerOpened: routerServesLink(event.url) });
+        }
+      } catch (err) {
+        console.warn('[Deeplink] handleURLCallback threw; falling back to handleDeepLink', err);
+        handleDeepLink(event.url, { routerOpened: routerServesLink(event.url) });
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receiveAttendanceClaimUrl]);
+
   // #4508: `opts.routerOpened` = expo-router serves this exact OS link (+native-intent).
   // W2-N32 (#4490): only the OS link paths pass `opts`, so its presence is the
   // `source` "os" (the OS handed this URL to the app: initial URL or "url"

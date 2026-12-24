@@ -580,13 +580,6 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
     }
     onCloseProp();
   }, [closeInstantlyThen, instantCloseEnabled, onCloseProp, visibleProp]);
-  // #4931 — a notification tap closes what is on top, as a swipe-down would.
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    if (!visibleProp) return undefined;
-    return subscribeCloseOnTop(() => onCloseRef.current());
-  }, [visibleProp]);
   const instantCloseRef = props.variant === 'center-dialog' ? undefined : props.instantCloseRef;
   if (instantCloseRef) {
     instantCloseRef.current = instantCloseEnabled && visibleProp
@@ -768,6 +761,11 @@ function BaseBottomSheetComponent(props: BaseBottomSheetProps): React.ReactEleme
   const openedRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // #4931 — a notification tap closes what is on top, as a swipe-down would.
+  useEffect(() => {
+    if (!visibleProp) return undefined;
+    return subscribeCloseOnTop(() => onCloseRef.current());
+  }, [visibleProp]);
   useEffect(() => {
     if (!visible) {
       openedRef.current = false;
