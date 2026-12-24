@@ -456,8 +456,9 @@ select set_config(
 );
 set local role authenticated;
 
+-- #4931: the Host app marks read with read_at alone; is_read follows by itself.
 update public.notifications
-set read_at = now(), is_read = true
+set read_at = now()
 where id = '73720000-0000-4000-8000-000000000151';
 
 reset role;
