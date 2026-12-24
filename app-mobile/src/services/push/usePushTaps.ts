@@ -38,12 +38,20 @@ export interface PushTapOptions {
 function markOpened(data: Record<string, unknown>): void {
   const notificationId = typeof data.notificationId === 'string' ? data.notificationId : undefined;
   if (notificationId) {
-    const stamp = new Date().toISOString();
+    supabase
+      .rpc('inbox_read_v1', { p_app: 'explorer', p_ids: [notificationId] })
+      .then(({ error }) => {
+        if (error) console.warn('[push] could not mark the notification read:', error.message);
+      });
+    // Only that the push was tapped: push_health_v1 alerts the team when nobody taps, and no
+    // server function records it yet.
     supabase
       .from('notifications')
-      .update({ is_read: true, read_at: stamp, push_clicked: true, push_clicked_at: stamp })
+      .update({ push_clicked: true, push_clicked_at: new Date().toISOString() })
       .eq('id', notificationId)
-      .then(() => {});
+      .then(({ error }) => {
+        if (error) console.warn('[push] could not record the tap:', error.message);
+      });
   }
   mixpanelService.track('Push Notification Clicked', {
     notification_type: typeof data.type === 'string' ? data.type : 'unknown',
@@ -81,10 +89,8 @@ export function usePushTaps(options: PushTapOptions): { openNotification: (data:
     if (actionId) {
       const result = await runPushAction(actionId, data, latest.current.actions);
       if (result.status === 'done') {
+        // The database settles the row with the answer; the list shows the result.
         toastManager.success(i18n.t(`notifications:push.${result.kind}_${result.action}ed`));
-        if (typeof data.notificationId === 'string') {
-          supabase.from('notifications').delete().eq('id', data.notificationId).then(() => {});
-        }
         return;
       }
       if (result.status === 'failed') toastManager.error(i18n.t('notifications:push.action_failed'));

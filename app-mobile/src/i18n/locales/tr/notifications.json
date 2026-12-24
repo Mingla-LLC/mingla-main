@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Bildirimler",
-    "unread": "{{count}} unread",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Clear all",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Tümünü okundu işaretle",
+    "more": "Daha fazla"
   },
   "timeAgo": {
-    "justNow": "Şimdi"
+    "justNow": "Şimdi",
+    "m": "{{n}} dk",
+    "h": "{{n}} sa",
+    "d": "{{n}} g",
+    "w": "{{n}} hf"
   },
   "dateGroups": {
+    "needsYou": "Seni bekliyor",
     "today": "Bugün",
     "yesterday": "Dün",
     "thisWeek": "This Week",
@@ -20,21 +22,24 @@
     "accept": "Kabul Et",
     "decline": "Reddet",
     "join": "Katıl",
-    "upgrade": "Upgrade",
-    "review": "Review",
-    "actionFailed": "Action failed. Tap to retry."
+    "failed": "Bu işlem tamamlanmadı.",
+    "undo": "Geri al",
+    "remove": "Kaldır",
+    "clearRead": "Okunanları kaldır",
+    "settings": "Bildirim ayarları",
+    "fold": "Daralt",
+    "unread": "Okunmadı"
   },
   "emptyState": {
-    "title": "You're all caught up",
-    "subtitle": "New activity will show up here."
+    "title": "Hepsini gördün",
+    "subtitle": "Biletler, planlar ve mesajlar buraya gelecek."
   },
   "errorState": {
-    "title": "Bir şeyler ters gitti",
-    "subtitle": "Couldn't load notifications.",
+    "title": "Bildirimlerin yüklenemedi",
     "tryAgain": "Try Again"
   },
   "offline": {
-    "banner": "You're offline — showing cached notifications"
+    "banner": "Çevrimdışısın"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "Bu plan artık takviminde değil",
     "visit_gone": "Bu ziyaret artık takviminde değil",
     "visit_reviewed": "Bu ziyareti bize zaten anlattın"
+  },
+  "removed": {
+    "one": "Kaldırıldı",
+    "nothing": "Kaldırılacak okunmuş yok",
+    "failed": "Kaldırılamadı. Tekrar dene.",
+    "count_one": "{{count}} kaldırıldı",
+    "count_other": "{{count}} kaldırıldı"
+  },
+  "news": {
+    "title": "Mingla’dan",
+    "line": "Sonra okumalık ipuçları ve haberler",
+    "updates_one": "{{count}} haber",
+    "updates_other": "{{count}} haber"
+  },
+  "settled": {
+    "friend": "{{name}} ile bağlantı kurdunuz",
+    "pair": "{{name}} ile eşleştiniz",
+    "plan": "{{name}} planına katıldın",
+    "declined": "İstek reddedildi"
+  },
+  "buttons": {
+    "viewTicket": "Bileti gör",
+    "viewOrder": "Siparişi gör",
+    "viewPass": "Geçiş kartını gör",
+    "viewBooking": "Rezervasyonu gör",
+    "viewSpot": "Yerini gör",
+    "viewMembership": "Üyeliği gör",
+    "viewEvent": "Etkinliği gör",
+    "viewExperience": "Deneyimi gör",
+    "viewTrip": "Geziyi gör",
+    "viewProfile": "Profili gör",
+    "seeRequests": "İstekleri gör",
+    "openChat": "Sohbeti aç",
+    "openPlan": "Planı aç",
+    "openCalendar": "Takvimi aç",
+    "openGig": "İşi aç",
+    "viewEarnings": "Kazancı gör",
+    "openReply": "Yanıtı aç",
+    "openDiscover": "Keşfet’i aç",
+    "openLikes": "Beğeniler’i aç",
+    "viewHost": "Ev sahibini gör",
+    "payoutDetails": "Ödeme bilgileri",
+    "openCreators": "Creators’ı aç",
+    "openLocals": "Locals’ı aç",
+    "fillForm": "Doldur",
+    "viewPurchases": "Satın alımları gör",
+    "getHelp": "Yardım al",
+    "viewPlace": "Yeri gör",
+    "seeMore": "Daha fazlasını gör",
+    "upgrade": "Upgrade",
+    "review": "Review"
   }
 }

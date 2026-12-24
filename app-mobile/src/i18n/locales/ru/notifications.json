@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Уведомления",
-    "unread": "{{count}} unread",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Clear all",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Отметить все как прочитанные",
+    "more": "Ещё"
   },
   "timeAgo": {
-    "justNow": "Только что"
+    "justNow": "Только что",
+    "m": "{{n}} мин",
+    "h": "{{n}} ч",
+    "d": "{{n}} д",
+    "w": "{{n}} нед"
   },
   "dateGroups": {
+    "needsYou": "Ждут вас",
     "today": "Сегодня",
     "yesterday": "Вчера",
     "thisWeek": "This Week",
@@ -20,21 +22,24 @@
     "accept": "Принять",
     "decline": "Отклонить",
     "join": "Присоединиться",
-    "upgrade": "Upgrade",
-    "review": "Review",
-    "actionFailed": "Action failed. Tap to retry."
+    "failed": "Не получилось.",
+    "undo": "Вернуть",
+    "remove": "Удалить",
+    "clearRead": "Удалить прочитанные",
+    "settings": "Настройки уведомлений",
+    "fold": "Свернуть",
+    "unread": "Не прочитано"
   },
   "emptyState": {
-    "title": "You're all caught up",
-    "subtitle": "New activity will show up here."
+    "title": "Вы всё посмотрели",
+    "subtitle": "Здесь появятся билеты, планы и сообщения."
   },
   "errorState": {
-    "title": "Что-то пошло не так",
-    "subtitle": "Couldn't load notifications.",
+    "title": "Не удалось загрузить уведомления",
     "tryAgain": "Try Again"
   },
   "offline": {
-    "banner": "You're offline — showing cached notifications"
+    "banner": "Вы не в сети"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,60 @@
     "plan_gone": "Этого плана больше нет в вашем календаре",
     "visit_gone": "Этого визита больше нет в вашем календаре",
     "visit_reviewed": "Вы уже рассказали нам об этом визите"
+  },
+  "removed": {
+    "one": "Удалено",
+    "nothing": "Нет прочитанных",
+    "failed": "Не удалось удалить. Попробуйте ещё раз.",
+    "count_one": "Удалено: {{count}}",
+    "count_few": "Удалено: {{count}}",
+    "count_many": "Удалено: {{count}}",
+    "count_other": "Удалено: {{count}}"
+  },
+  "news": {
+    "title": "От Mingla",
+    "line": "Советы и новости на потом",
+    "updates_one": "{{count}} новость",
+    "updates_few": "{{count}} новости",
+    "updates_many": "{{count}} новостей",
+    "updates_other": "{{count}} новости"
+  },
+  "settled": {
+    "friend": "Вы и {{name}} теперь на связи",
+    "pair": "Вы и {{name}} теперь пара",
+    "plan": "Вы присоединились: {{name}}",
+    "declined": "Запрос отклонён"
+  },
+  "buttons": {
+    "viewTicket": "Смотреть билет",
+    "viewOrder": "Смотреть заказ",
+    "viewPass": "Смотреть пропуск",
+    "viewBooking": "Смотреть бронь",
+    "viewSpot": "Ваше место",
+    "viewMembership": "Смотреть абонемент",
+    "viewEvent": "Смотреть событие",
+    "viewExperience": "Смотреть впечатление",
+    "viewTrip": "Смотреть поездку",
+    "viewProfile": "Смотреть профиль",
+    "seeRequests": "Смотреть запросы",
+    "openChat": "Открыть чат",
+    "openPlan": "Открыть план",
+    "openCalendar": "Открыть календарь",
+    "openGig": "Открыть заказ",
+    "viewEarnings": "Смотреть доход",
+    "openReply": "Открыть ответ",
+    "openDiscover": "Открыть «Открытия»",
+    "openLikes": "Открыть «Нравится»",
+    "viewHost": "Об организаторе",
+    "payoutDetails": "Данные для выплат",
+    "openCreators": "Открыть Creators",
+    "openLocals": "Открыть Locals",
+    "fillForm": "Заполнить",
+    "viewPurchases": "Смотреть покупки",
+    "getHelp": "Получить помощь",
+    "viewPlace": "Смотреть место",
+    "seeMore": "Ещё",
+    "upgrade": "Upgrade",
+    "review": "Review"
   }
 }

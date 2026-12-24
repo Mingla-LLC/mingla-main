@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Meldingen",
-    "unread": "{{count}} ongelezen",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Alles wissen",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Alles als gelezen markeren",
+    "more": "Meer"
   },
   "timeAgo": {
-    "justNow": "Zojuist"
+    "justNow": "Zojuist",
+    "m": "{{n}} min",
+    "h": "{{n}} u",
+    "d": "{{n}} d",
+    "w": "{{n}} w"
   },
   "dateGroups": {
+    "needsYou": "Wacht op jou",
     "today": "Vandaag",
     "yesterday": "Gisteren",
     "thisWeek": "Deze week",
@@ -20,21 +22,24 @@
     "accept": "Accepteren",
     "decline": "Weigeren",
     "join": "Deelnemen",
-    "upgrade": "Upgraden",
-    "review": "Beoordelen",
-    "actionFailed": "Actie mislukt. Tik om opnieuw te proberen."
+    "failed": "Dat is niet gelukt.",
+    "undo": "Ongedaan maken",
+    "remove": "Verwijderen",
+    "clearRead": "Gelezen verwijderen",
+    "settings": "Meldingsinstellingen",
+    "fold": "Inklappen",
+    "unread": "Ongelezen"
   },
   "emptyState": {
-    "title": "Helemaal bij",
-    "subtitle": "Nieuwe activiteit verschijnt hier."
+    "title": "Je bent helemaal bij",
+    "subtitle": "Tickets, plannen en berichten komen hier."
   },
   "errorState": {
-    "title": "Er is iets misgegaan",
-    "subtitle": "Meldingen konden niet worden geladen.",
+    "title": "Je meldingen konden niet worden geladen",
     "tryAgain": "Opnieuw proberen"
   },
   "offline": {
-    "banner": "Je bent offline — gecachte meldingen worden getoond"
+    "banner": "Je bent offline"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "Dat plan staat niet meer in je agenda",
     "visit_gone": "Dat bezoek staat niet meer in je agenda",
     "visit_reviewed": "Je hebt ons al over dat bezoek verteld"
+  },
+  "removed": {
+    "one": "Verwijderd",
+    "nothing": "Niets gelezen om te verwijderen",
+    "failed": "Verwijderen is niet gelukt. Probeer het opnieuw.",
+    "count_one": "{{count}} verwijderd",
+    "count_other": "{{count}} verwijderd"
+  },
+  "news": {
+    "title": "Van Mingla",
+    "line": "Tips en nieuws voor later",
+    "updates_one": "{{count}} update",
+    "updates_other": "{{count}} updates"
+  },
+  "settled": {
+    "friend": "Jij en {{name}} zijn verbonden",
+    "pair": "Jij en {{name}} zijn gekoppeld",
+    "plan": "Je doet mee met {{name}}",
+    "declined": "Verzoek afgewezen"
+  },
+  "buttons": {
+    "viewTicket": "Bekijk ticket",
+    "viewOrder": "Bekijk bestelling",
+    "viewPass": "Bekijk pas",
+    "viewBooking": "Bekijk boeking",
+    "viewSpot": "Bekijk je plek",
+    "viewMembership": "Bekijk lidmaatschap",
+    "viewEvent": "Bekijk evenement",
+    "viewExperience": "Bekijk ervaring",
+    "viewTrip": "Bekijk reis",
+    "viewProfile": "Bekijk profiel",
+    "seeRequests": "Bekijk verzoeken",
+    "openChat": "Open chat",
+    "openPlan": "Open plan",
+    "openCalendar": "Open agenda",
+    "openGig": "Open opdracht",
+    "viewEarnings": "Bekijk inkomsten",
+    "openReply": "Open antwoord",
+    "openDiscover": "Open Verkennen",
+    "openLikes": "Open Likes",
+    "viewHost": "Bekijk host",
+    "payoutDetails": "Uitbetalingsgegevens",
+    "openCreators": "Open Creators",
+    "openLocals": "Open Locals",
+    "fillForm": "Invullen",
+    "viewPurchases": "Bekijk aankopen",
+    "getHelp": "Hulp krijgen",
+    "viewPlace": "Bekijk plek",
+    "seeMore": "Bekijk meer",
+    "upgrade": "Upgraden",
+    "review": "Beoordelen"
   }
 }

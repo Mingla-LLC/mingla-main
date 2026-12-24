@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Ìfitónilétí",
-    "unread": "{{count}} tí a kò kà",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Pa gbogbo rẹ́",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Fi àmì sí gbogbo rẹ̀ pé a ti kà á",
+    "more": "Síi"
   },
   "timeAgo": {
-    "justNow": "Ní báyìí"
+    "justNow": "Ní báyìí",
+    "m": "ìṣẹ́jú {{n}}",
+    "h": "wákàtí {{n}}",
+    "d": "ọjọ́ {{n}}",
+    "w": "ọ̀sẹ̀ {{n}}"
   },
   "dateGroups": {
+    "needsYou": "Ó ń dúró dè ọ́",
     "today": "Lónìí",
     "yesterday": "Lánàá",
     "thisWeek": "Ọ̀sẹ̀ Yìí",
@@ -20,21 +22,24 @@
     "accept": "Gba",
     "decline": "Kọ̀",
     "join": "Darapọ̀",
-    "upgrade": "Gbéga",
-    "review": "Ṣàyẹ̀wò",
-    "actionFailed": "Iṣẹ́ kùnà. Fọwọ́ kàn láti tún gbìyànjú."
+    "failed": "Ìyẹn kò yọrí.",
+    "undo": "Dá padà",
+    "remove": "Yọ kúrò",
+    "clearRead": "Yọ èyí tí a ti kà",
+    "settings": "Ètò ìfitónilétí",
+    "fold": "Ká pọ̀",
+    "unread": "A kò tíì kà á"
   },
   "emptyState": {
-    "title": "Gbogbo ẹ̀ ti parí",
-    "subtitle": "Iṣẹ́ tuntun yóò hàn níbí."
+    "title": "O ti rí gbogbo rẹ̀",
+    "subtitle": "Tíkẹ́ẹ̀tì, ètò àti ìfiránṣẹ́ yóò wá síbí."
   },
   "errorState": {
-    "title": "Nǹkan kan kò tọ́",
-    "subtitle": "Kò lè gbéyọ ìfitónilétí.",
+    "title": "A kò lè gbé ìfitónilétí rẹ wá",
     "tryAgain": "Tún Gbìyànjú"
   },
   "offline": {
-    "banner": "O kò sí lórí ayélujára — ń ṣàfihàn àwọn ìfitónilétí tí a tọ́jú"
+    "banner": "O kò sí lórí ayélujára"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "Ètò yẹn kò sí nínú kàlẹ́ńdà rẹ mọ́",
     "visit_gone": "Àbẹ̀wò yẹn kò sí nínú kàlẹ́ńdà rẹ mọ́",
     "visit_reviewed": "O ti sọ fún wa nípa àbẹ̀wò yẹn"
+  },
+  "removed": {
+    "one": "A ti yọ ọ́",
+    "nothing": "Kò sí èyí tí a ti kà",
+    "failed": "A kò lè yọ ọ́. Gbìyànjú lẹ́ẹ̀kan síi.",
+    "count_other": "A yọ {{count}} kúrò"
+  },
+  "news": {
+    "title": "Láti Mingla",
+    "line": "Ìmọ̀ràn àti ìròyìn fún ìgbà míì",
+    "updates_other": "ìròyìn {{count}}"
+  },
+  "settled": {
+    "friend": "Ìwọ àti {{name}} ti so pọ̀",
+    "pair": "Ìwọ àti {{name}} ti di méjì",
+    "plan": "O ti darapọ̀ mọ́ {{name}}",
+    "declined": "A kọ ìbéèrè náà"
+  },
+  "buttons": {
+    "viewTicket": "Wo tíkẹ́ẹ̀tì",
+    "viewOrder": "Wo ọ́dà",
+    "viewPass": "Wo pasì",
+    "viewBooking": "Wo ìfipamọ́",
+    "viewSpot": "Wo ipò rẹ",
+    "viewMembership": "Wo ìdarapọ̀",
+    "viewEvent": "Wo ayẹyẹ",
+    "viewExperience": "Wo ìrírí",
+    "viewTrip": "Wo ìrìn àjò",
+    "viewProfile": "Wo prófáìlì",
+    "seeRequests": "Wo ìbéèrè",
+    "openChat": "Ṣí ìjíròrò",
+    "openPlan": "Ṣí ètò",
+    "openCalendar": "Ṣí kàlẹ́ńdà",
+    "openGig": "Ṣí iṣẹ́",
+    "viewEarnings": "Wo owó tí o rí",
+    "openReply": "Ṣí ìdáhùn",
+    "openDiscover": "Ṣí Rí",
+    "openLikes": "Ṣí Àwọn Ìfẹ́ràn",
+    "viewHost": "Wo olùgbàlejò",
+    "payoutDetails": "Àlàyé owó sísan",
+    "openCreators": "Ṣí Creators",
+    "openLocals": "Ṣí Locals",
+    "fillForm": "Kún un",
+    "viewPurchases": "Wo ohun tí o rà",
+    "getHelp": "Gba ìrànlọ́wọ́",
+    "viewPlace": "Wo ibi náà",
+    "seeMore": "Wo síi",
+    "upgrade": "Gbéga",
+    "review": "Ṣàyẹ̀wò"
   }
 }

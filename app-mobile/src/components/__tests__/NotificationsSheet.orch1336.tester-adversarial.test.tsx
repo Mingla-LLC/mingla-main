@@ -72,7 +72,7 @@ function flexOneOwners(src) {
 }
 
 function runTesterAdversarial1336() {
-  const sheet = stripComments(readSource('src/components/NotificationsSheet.tsx'));
+  const sheet = stripComments(readSource('src/components/notifications/NotificationsSheet.tsx'));
   const body = sliceRenderBody(sheet);
 
   assert.equal(

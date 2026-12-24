@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "알림",
-    "unread": "{{count}}개 읽지 않음",
-    "markAllRead": "Mark all as read",
-    "clearAll": "모두 지우기",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "모두 읽음으로 표시",
+    "more": "더보기"
   },
   "timeAgo": {
-    "justNow": "방금"
+    "justNow": "방금",
+    "m": "{{n}}분",
+    "h": "{{n}}시간",
+    "d": "{{n}}일",
+    "w": "{{n}}주"
   },
   "dateGroups": {
+    "needsYou": "확인이 필요해요",
     "today": "오늘",
     "yesterday": "어제",
     "thisWeek": "이번 주",
@@ -20,21 +22,24 @@
     "accept": "수락",
     "decline": "거절",
     "join": "참여",
-    "upgrade": "업그레이드",
-    "review": "확인",
-    "actionFailed": "작업 실패. 다시 시도하려면 탭하세요."
+    "failed": "완료되지 않았어요.",
+    "undo": "실행 취소",
+    "remove": "삭제",
+    "clearRead": "읽은 알림 삭제",
+    "settings": "알림 설정",
+    "fold": "접기",
+    "unread": "읽지 않음"
   },
   "emptyState": {
-    "title": "모두 확인했습니다",
-    "subtitle": "새로운 활동이 여기에 표시됩니다."
+    "title": "모두 확인했어요",
+    "subtitle": "티켓, 플랜, 메시지가 여기에 도착해요."
   },
   "errorState": {
-    "title": "문제가 발생했습니다",
-    "subtitle": "알림을 불러올 수 없습니다.",
+    "title": "알림을 불러오지 못했어요",
     "tryAgain": "다시 시도"
   },
   "offline": {
-    "banner": "오프라인 상태 — 캐시된 알림 표시 중"
+    "banner": "오프라인 상태예요"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "그 일정은 캘린더에 더 이상 없어요",
     "visit_gone": "그 방문은 캘린더에 더 이상 없어요",
     "visit_reviewed": "그 방문은 이미 알려주셨어요"
+  },
+  "removed": {
+    "one": "삭제했어요",
+    "nothing": "삭제할 읽은 알림이 없어요",
+    "failed": "삭제하지 못했어요. 다시 시도하세요.",
+    "count_other": "{{count}}개 삭제했어요"
+  },
+  "news": {
+    "title": "Mingla 소식",
+    "line": "나중에 읽을 팁과 소식",
+    "updates_other": "소식 {{count}}개"
+  },
+  "settled": {
+    "friend": "{{name}}님과 연결됐어요",
+    "pair": "{{name}}님과 페어가 됐어요",
+    "plan": "{{name}}에 참여했어요",
+    "declined": "요청을 거절했어요"
+  },
+  "buttons": {
+    "viewTicket": "티켓 보기",
+    "viewOrder": "주문 보기",
+    "viewPass": "패스 보기",
+    "viewBooking": "예약 보기",
+    "viewSpot": "내 순서 보기",
+    "viewMembership": "멤버십 보기",
+    "viewEvent": "이벤트 보기",
+    "viewExperience": "체험 보기",
+    "viewTrip": "여행 보기",
+    "viewProfile": "프로필 보기",
+    "seeRequests": "요청 보기",
+    "openChat": "채팅 열기",
+    "openPlan": "플랜 열기",
+    "openCalendar": "캘린더 열기",
+    "openGig": "작업 열기",
+    "viewEarnings": "수익 보기",
+    "openReply": "답변 열기",
+    "openDiscover": "발견 열기",
+    "openLikes": "좋아요 열기",
+    "viewHost": "호스트 보기",
+    "payoutDetails": "지급 정보",
+    "openCreators": "Creators 열기",
+    "openLocals": "Locals 열기",
+    "fillForm": "작성하기",
+    "viewPurchases": "구매 내역 보기",
+    "getHelp": "도움 받기",
+    "viewPlace": "장소 보기",
+    "seeMore": "더 보기",
+    "upgrade": "업그레이드",
+    "review": "확인"
   }
 }

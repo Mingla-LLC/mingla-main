@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Notificaciones",
-    "unread": "{{count}} sin leer",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Borrar todo",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Marcar todas como leídas",
+    "more": "Más"
   },
   "timeAgo": {
-    "justNow": "Ahora mismo"
+    "justNow": "Ahora mismo",
+    "m": "{{n}} min",
+    "h": "{{n}} h",
+    "d": "{{n}} d",
+    "w": "{{n}} sem"
   },
   "dateGroups": {
+    "needsYou": "Te esperan",
     "today": "Hoy",
     "yesterday": "Ayer",
     "thisWeek": "Esta semana",
@@ -20,21 +22,24 @@
     "accept": "Aceptar",
     "decline": "Rechazar",
     "join": "Unirse",
-    "upgrade": "Mejorar plan",
-    "review": "Reseñar",
-    "actionFailed": "La acción falló. Toca para reintentar."
+    "failed": "No se pudo completar.",
+    "undo": "Deshacer",
+    "remove": "Quitar",
+    "clearRead": "Quitar leídas",
+    "settings": "Ajustes de notificaciones",
+    "fold": "Contraer",
+    "unread": "Sin leer"
   },
   "emptyState": {
     "title": "Estás al día",
-    "subtitle": "La nueva actividad aparecerá aquí."
+    "subtitle": "Aquí llegarán entradas, planes y mensajes."
   },
   "errorState": {
-    "title": "Algo salió mal",
-    "subtitle": "No se pudieron cargar las notificaciones.",
+    "title": "No se pudieron cargar tus notificaciones",
     "tryAgain": "Intentar de nuevo"
   },
   "offline": {
-    "banner": "Estás sin conexión — mostrando notificaciones en caché"
+    "banner": "Estás sin conexión"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,58 @@
     "plan_gone": "Ese plan ya no está en tu calendario",
     "visit_gone": "Esa visita ya no está en tu calendario",
     "visit_reviewed": "Ya nos contaste sobre esa visita"
+  },
+  "removed": {
+    "one": "Quitada",
+    "nothing": "No hay leídas que quitar",
+    "failed": "No se pudo quitar. Inténtalo de nuevo.",
+    "count_one": "{{count}} quitada",
+    "count_many": "{{count}} quitadas",
+    "count_other": "{{count}} quitadas"
+  },
+  "news": {
+    "title": "De Mingla",
+    "line": "Consejos y novedades para luego",
+    "updates_one": "{{count}} novedad",
+    "updates_many": "{{count}} novedades",
+    "updates_other": "{{count}} novedades"
+  },
+  "settled": {
+    "friend": "Tú y {{name}} ya están conectados",
+    "pair": "Tú y {{name}} ya están emparejados",
+    "plan": "Te uniste a {{name}}",
+    "declined": "Solicitud rechazada"
+  },
+  "buttons": {
+    "viewTicket": "Ver entrada",
+    "viewOrder": "Ver pedido",
+    "viewPass": "Ver pase",
+    "viewBooking": "Ver reserva",
+    "viewSpot": "Ver tu lugar",
+    "viewMembership": "Ver membresía",
+    "viewEvent": "Ver evento",
+    "viewExperience": "Ver experiencia",
+    "viewTrip": "Ver viaje",
+    "viewProfile": "Ver perfil",
+    "seeRequests": "Ver solicitudes",
+    "openChat": "Abrir chat",
+    "openPlan": "Abrir plan",
+    "openCalendar": "Abrir calendario",
+    "openGig": "Abrir encargo",
+    "viewEarnings": "Ver ganancias",
+    "openReply": "Abrir respuesta",
+    "openDiscover": "Abrir Descubrir",
+    "openLikes": "Abrir Favoritos",
+    "viewHost": "Ver anfitrión",
+    "payoutDetails": "Datos de pago",
+    "openCreators": "Abrir Creators",
+    "openLocals": "Abrir Locals",
+    "fillForm": "Completar",
+    "viewPurchases": "Ver compras",
+    "getHelp": "Pedir ayuda",
+    "viewPlace": "Ver lugar",
+    "seeMore": "Ver más",
+    "upgrade": "Mejorar plan",
+    "review": "Reseñar"
   }
 }

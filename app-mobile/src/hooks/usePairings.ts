@@ -21,7 +21,7 @@ import { logAppsFlyerEvent } from "../services/appsFlyerService";
 import { mixpanelService } from "../services/mixpanelService";
 import { useAppStore } from "../store/appStore";
 import { trackedInvoke } from "../services/supabase";
-import { dismissNotificationByEntity } from "./useNotifications";
+import { settleNotificationByEntity } from "./useNotifications";
 import { circleKeys } from "./queryKeys";
 
 // ── Query Keys ──────────────────────────────────────────────────────────────
@@ -289,7 +289,7 @@ export function useAcceptPairRequest() {
       }
       // Clear the corresponding notification (fire-and-forget — DB trigger also handles this)
       if (userId) {
-        dismissNotificationByEntity(userId, queryClient, {
+        settleNotificationByEntity(userId, queryClient, {
           relatedId: requestId,
           type: 'pair_request_received',
         }).catch(() => {});
@@ -341,7 +341,7 @@ export function useDeclinePairRequest() {
       mixpanelService.trackPairRequestDeclined({});
       // Clear the corresponding notification (fire-and-forget — DB trigger also handles this)
       if (userId) {
-        dismissNotificationByEntity(userId, queryClient, {
+        settleNotificationByEntity(userId, queryClient, {
           relatedId: requestId,
           type: 'pair_request_received',
         }).catch(() => {});

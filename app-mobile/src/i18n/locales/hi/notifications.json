@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "सूचनाएं",
-    "unread": "{{count}} अपठित",
-    "markAllRead": "Mark all as read",
-    "clearAll": "सभी साफ़ करें",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "सभी को पढ़ा हुआ करें",
+    "more": "और"
   },
   "timeAgo": {
-    "justNow": "अभी"
+    "justNow": "अभी",
+    "m": "{{n}} मि",
+    "h": "{{n}} घं",
+    "d": "{{n}} दि",
+    "w": "{{n}} सप्ताह"
   },
   "dateGroups": {
+    "needsYou": "आपका इंतज़ार है",
     "today": "आज",
     "yesterday": "कल",
     "thisWeek": "इस सप्ताह",
@@ -20,21 +22,24 @@
     "accept": "स्वीकार",
     "decline": "अस्वीकार",
     "join": "शामिल हों",
-    "upgrade": "अपग्रेड",
-    "review": "समीक्षा",
-    "actionFailed": "कार्रवाई विफल। फिर से प्रयास करने के लिए टैप करें।"
+    "failed": "यह पूरा नहीं हुआ।",
+    "undo": "वापस लाएं",
+    "remove": "हटाएं",
+    "clearRead": "पढ़ी हुई हटाएं",
+    "settings": "सूचना सेटिंग",
+    "fold": "समेटें",
+    "unread": "नहीं पढ़ी"
   },
   "emptyState": {
-    "title": "सब देख लिया",
-    "subtitle": "नई गतिविधि यहां दिखेगी।"
+    "title": "आपने सब देख लिया",
+    "subtitle": "टिकट, प्लान और संदेश यहां आएंगे।"
   },
   "errorState": {
-    "title": "कुछ गड़बड़ हो गई",
-    "subtitle": "सूचनाएं लोड नहीं हो पाईं।",
+    "title": "आपकी सूचनाएं लोड नहीं हुईं",
     "tryAgain": "फिर से प्रयास"
   },
   "offline": {
-    "banner": "आप ऑफलाइन हैं — कैश्ड सूचनाएं दिखा रहे हैं"
+    "banner": "आप ऑफ़लाइन हैं"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "वह प्लान अब आपके कैलेंडर में नहीं है",
     "visit_gone": "वह विज़िट अब आपके कैलेंडर में नहीं है",
     "visit_reviewed": "आप उस विज़िट के बारे में पहले ही बता चुके हैं"
+  },
+  "removed": {
+    "one": "हटाया गया",
+    "nothing": "हटाने के लिए कुछ पढ़ा हुआ नहीं",
+    "failed": "हटाया नहीं जा सका। फिर कोशिश करें।",
+    "count_one": "{{count}} हटाई गई",
+    "count_other": "{{count}} हटाई गईं"
+  },
+  "news": {
+    "title": "Mingla की ओर से",
+    "line": "बाद में पढ़ने की बातें",
+    "updates_one": "{{count}} अपडेट",
+    "updates_other": "{{count}} अपडेट"
+  },
+  "settled": {
+    "friend": "आप और {{name}} अब जुड़ गए हैं",
+    "pair": "आप और {{name}} अब जोड़ी हैं",
+    "plan": "आप {{name}} में शामिल हुए",
+    "declined": "अनुरोध अस्वीकार किया गया"
+  },
+  "buttons": {
+    "viewTicket": "टिकट देखें",
+    "viewOrder": "ऑर्डर देखें",
+    "viewPass": "पास देखें",
+    "viewBooking": "बुकिंग देखें",
+    "viewSpot": "अपनी जगह देखें",
+    "viewMembership": "सदस्यता देखें",
+    "viewEvent": "इवेंट देखें",
+    "viewExperience": "अनुभव देखें",
+    "viewTrip": "यात्रा देखें",
+    "viewProfile": "प्रोफ़ाइल देखें",
+    "seeRequests": "अनुरोध देखें",
+    "openChat": "चैट खोलें",
+    "openPlan": "प्लान खोलें",
+    "openCalendar": "कैलेंडर खोलें",
+    "openGig": "काम खोलें",
+    "viewEarnings": "कमाई देखें",
+    "openReply": "जवाब खोलें",
+    "openDiscover": "खोजें खोलें",
+    "openLikes": "पसंद खोलें",
+    "viewHost": "होस्ट देखें",
+    "payoutDetails": "भुगतान विवरण",
+    "openCreators": "क्रिएटर्स खोलें",
+    "openLocals": "लोकल्स खोलें",
+    "fillForm": "इसे भरें",
+    "viewPurchases": "खरीदारी देखें",
+    "getHelp": "मदद लें",
+    "viewPlace": "जगह देखें",
+    "seeMore": "और देखें",
+    "upgrade": "अपग्रेड",
+    "review": "समीक्षा"
   }
 }

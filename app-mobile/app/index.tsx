@@ -134,7 +134,7 @@ import {
 // ORCH-1125: PersistQueryClientProvider + AnimatedSplashScreen + asyncStoragePersister
 // + shouldDehydrateMinglaQuery imports were removed here when the provider/gate/splash
 // apparatus moved to app/_layout.tsx. `queryClient` is retained — it is still used by
-// this route (prefetchQuery + dismissCollaborationInviteNotifications).
+// this route (prefetchQuery + settleCollaborationInviteNotifications).
 import { queryClient } from "../src/config/queryClient";
 import { BoardSessionService } from "../src/services/boardSessionService";
 import {
@@ -187,8 +187,7 @@ import { redirectSystemPath } from "./+native-intent";
 const routerServesLink = (url: string): boolean =>
   redirectSystemPath({ path: url, initial: false }) !== "/";
 import {
-  dismissCollaborationInviteNotifications,
-  type ServerNotification,
+  settleCollaborationInviteNotifications,
 } from "../src/hooks/useNotifications";
 
 type Friend = {
@@ -2022,15 +2021,21 @@ function AppContent() {
   // Handle notification tap → navigate to the relevant page (V2: ServerNotification)
   // #4931: the in-app list resolves through the same resolver as a push tap, so
   // both open the same place.
-  const handleNotificationNavigate = useCallback((notification: ServerNotification) => {
-    logger.action('Notification tapped', { type: notification.type });
-    openNotification({
-      ...(notification.data ?? {}),
-      ...(notification.actor_id ? { actor_id: notification.actor_id } : {}),
-      type: notification.type,
-      notificationId: notification.id,
-    });
+  const handleNotificationNavigate = useCallback((data: Record<string, unknown>) => {
+    logger.action('Notification tapped', { type: data.type });
+    openNotification(data);
   }, [openNotification]);
+
+  // #4931: "Notification settings" in the list. The list's window goes first, then Profile opens
+  // with its settings on Notifications.
+  const [settingsAtNotifications, setSettingsAtNotifications] = useState(false);
+  const handleOpenNotificationSettings = useCallback(() => {
+    runAfterClosingWindowsGone(() => {
+      setSettingsAtNotifications(true);
+      setCurrentPage('profile');
+    });
+  }, [setCurrentPage]);
+  const handleNotificationSettingsOpened = useCallback(() => setSettingsAtNotifications(false), []);
 
   // Helper function to refresh all sessions (active + pending)
   // ORCH-0679 Wave 2A: useCallback-wrapped so its identity is stable across renders.
@@ -2345,7 +2350,7 @@ function AppContent() {
         return;
       }
 
-      await dismissCollaborationInviteNotifications(user.id, queryClient, {
+      await settleCollaborationInviteNotifications(user.id, queryClient, {
         sessionId: result.sessionId,
         inviteId: result.inviteId || undefined,
       });
@@ -2373,7 +2378,7 @@ function AppContent() {
       }
 
       if (result.sessionId) {
-        await dismissCollaborationInviteNotifications(user.id, queryClient, {
+        await settleCollaborationInviteNotifications(user.id, queryClient, {
           sessionId: result.sessionId,
           inviteId: result.inviteId,
         });
@@ -3608,6 +3613,7 @@ function AppContent() {
                                       generateNewMockCard={handleGenerateNewMockCard}
                                       refreshKey={preferencesRefreshKey}
                                       onNotificationNavigate={handleNotificationNavigate}
+                                      onOpenNotificationSettings={handleOpenNotificationSettings}
                                       userId={user?.id}
                                       finishSetupRequired={profile.setup_deferred_at != null}
                                       onFinishSetup={beginFinishSetup}
@@ -3712,6 +3718,8 @@ function AppContent() {
                                       onNotificationsToggle={stableHandleNotificationsToggle}
                                       userIdentity={userIdentity}
                                       onFinishSetup={beginFinishSetup}
+                                      openSettingsAtNotifications={settingsAtNotifications}
+                                      onSettingsOpened={handleNotificationSettingsOpened}
                                     />
                                   );
                                 default:

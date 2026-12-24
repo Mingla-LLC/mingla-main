@@ -61,7 +61,7 @@ function run() {
   const BASE = "app-mobile/src/components/ui/BaseBottomSheet.tsx";
   const baseCode = stripComments(read(BASE));
 
-  const NOTIF = "app-mobile/src/components/NotificationsSheet.tsx";
+  const NOTIF = "app-mobile/src/components/notifications/NotificationsSheet.tsx";
   const notifCode = stripComments(read(NOTIF));
 
   const FRIEND = "app-mobile/src/components/FriendRequestsModal.tsx";

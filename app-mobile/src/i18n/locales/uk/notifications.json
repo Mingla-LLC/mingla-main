@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Сповіщення",
-    "unread": "{{count}} unread",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Clear all",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Позначити всі як прочитані",
+    "more": "Більше"
   },
   "timeAgo": {
-    "justNow": "Щойно"
+    "justNow": "Щойно",
+    "m": "{{n}} хв",
+    "h": "{{n}} год",
+    "d": "{{n}} д",
+    "w": "{{n}} тиж"
   },
   "dateGroups": {
+    "needsYou": "Чекають на вас",
     "today": "Сьогодні",
     "yesterday": "Вчора",
     "thisWeek": "This Week",
@@ -20,21 +22,24 @@
     "accept": "Прийняти",
     "decline": "Відхилити",
     "join": "Приєднатися",
-    "upgrade": "Upgrade",
-    "review": "Review",
-    "actionFailed": "Action failed. Tap to retry."
+    "failed": "Не вдалося.",
+    "undo": "Повернути",
+    "remove": "Видалити",
+    "clearRead": "Видалити прочитані",
+    "settings": "Налаштування сповіщень",
+    "fold": "Згорнути",
+    "unread": "Не прочитано"
   },
   "emptyState": {
-    "title": "You're all caught up",
-    "subtitle": "New activity will show up here."
+    "title": "Ви все переглянули",
+    "subtitle": "Тут з’являться квитки, плани й повідомлення."
   },
   "errorState": {
-    "title": "Щось пішло не так",
-    "subtitle": "Couldn't load notifications.",
+    "title": "Не вдалося завантажити сповіщення",
     "tryAgain": "Try Again"
   },
   "offline": {
-    "banner": "You're offline — showing cached notifications"
+    "banner": "Ви офлайн"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,60 @@
     "plan_gone": "Цього плану більше немає у вашому календарі",
     "visit_gone": "Цього візиту більше немає у вашому календарі",
     "visit_reviewed": "Ви вже розповіли нам про цей візит"
+  },
+  "removed": {
+    "one": "Видалено",
+    "nothing": "Немає прочитаних",
+    "failed": "Не вдалося видалити. Спробуйте ще раз.",
+    "count_one": "Видалено: {{count}}",
+    "count_few": "Видалено: {{count}}",
+    "count_many": "Видалено: {{count}}",
+    "count_other": "Видалено: {{count}}"
+  },
+  "news": {
+    "title": "Від Mingla",
+    "line": "Поради й новини на потім",
+    "updates_one": "{{count}} новина",
+    "updates_few": "{{count}} новини",
+    "updates_many": "{{count}} новин",
+    "updates_other": "{{count}} новини"
+  },
+  "settled": {
+    "friend": "Ви і {{name}} тепер на зв’язку",
+    "pair": "Ви і {{name}} тепер пара",
+    "plan": "Ви приєдналися: {{name}}",
+    "declined": "Запит відхилено"
+  },
+  "buttons": {
+    "viewTicket": "Дивитися квиток",
+    "viewOrder": "Дивитися замовлення",
+    "viewPass": "Дивитися перепустку",
+    "viewBooking": "Дивитися бронювання",
+    "viewSpot": "Ваше місце",
+    "viewMembership": "Дивитися членство",
+    "viewEvent": "Дивитися подію",
+    "viewExperience": "Дивитися враження",
+    "viewTrip": "Дивитися поїздку",
+    "viewProfile": "Дивитися профіль",
+    "seeRequests": "Дивитися запити",
+    "openChat": "Відкрити чат",
+    "openPlan": "Відкрити план",
+    "openCalendar": "Відкрити календар",
+    "openGig": "Відкрити завдання",
+    "viewEarnings": "Дивитися заробіток",
+    "openReply": "Відкрити відповідь",
+    "openDiscover": "Відкрити «Відкриття»",
+    "openLikes": "Відкрити «Вподобання»",
+    "viewHost": "Про організатора",
+    "payoutDetails": "Дані для виплат",
+    "openCreators": "Відкрити Creators",
+    "openLocals": "Відкрити Locals",
+    "fillForm": "Заповнити",
+    "viewPurchases": "Дивитися покупки",
+    "getHelp": "Отримати допомогу",
+    "viewPlace": "Дивитися місце",
+    "seeMore": "Ще",
+    "upgrade": "Upgrade",
+    "review": "Review"
   }
 }

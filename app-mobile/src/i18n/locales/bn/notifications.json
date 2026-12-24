@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "বিজ্ঞপ্তি",
-    "unread": "{{count}} অপঠিত",
-    "markAllRead": "Mark all as read",
-    "clearAll": "সব মুছুন",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "সব পড়া হিসেবে চিহ্নিত করুন",
+    "more": "আরও"
   },
   "timeAgo": {
-    "justNow": "এইমাত্র"
+    "justNow": "এইমাত্র",
+    "m": "{{n}} মি",
+    "h": "{{n}} ঘ",
+    "d": "{{n}} দি",
+    "w": "{{n}} স"
   },
   "dateGroups": {
+    "needsYou": "আপনার অপেক্ষায়",
     "today": "আজ",
     "yesterday": "গতকাল",
     "thisWeek": "এই সপ্তাহ",
@@ -20,21 +22,24 @@
     "accept": "গ্রহণ",
     "decline": "প্রত্যাখ্যান",
     "join": "যোগ দিন",
-    "upgrade": "আপগ্রেড",
-    "review": "রিভিউ",
-    "actionFailed": "কাজটি ব্যর্থ। আবার চেষ্টা করতে ট্যাপ করুন।"
+    "failed": "এটি সম্পন্ন হয়নি।",
+    "undo": "ফিরিয়ে আনুন",
+    "remove": "সরান",
+    "clearRead": "পড়াগুলি সরান",
+    "settings": "বিজ্ঞপ্তি সেটিংস",
+    "fold": "গুটিয়ে নিন",
+    "unread": "অপঠিত"
   },
   "emptyState": {
-    "title": "সব দেখা হয়ে গেছে",
-    "subtitle": "নতুন কার্যকলাপ এখানে দেখা যাবে।"
+    "title": "আপনি সব দেখে নিয়েছেন",
+    "subtitle": "টিকিট, প্ল্যান ও বার্তা এখানে আসবে।"
   },
   "errorState": {
-    "title": "কিছু ভুল হয়েছে",
-    "subtitle": "বিজ্ঞপ্তি লোড করা যায়নি।",
+    "title": "আপনার বিজ্ঞপ্তি লোড করা যায়নি",
     "tryAgain": "আবার চেষ্টা করুন"
   },
   "offline": {
-    "banner": "আপনি অফলাইন — ক্যাশ করা বিজ্ঞপ্তি দেখাচ্ছে"
+    "banner": "আপনি অফলাইনে আছেন"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "সেই পরিকল্পনাটি আর আপনার ক্যালেন্ডারে নেই",
     "visit_gone": "সেই ভিজিটটি আর আপনার ক্যালেন্ডারে নেই",
     "visit_reviewed": "আপনি সেই ভিজিট সম্পর্কে আগেই জানিয়েছেন"
+  },
+  "removed": {
+    "one": "সরানো হয়েছে",
+    "nothing": "সরানোর মতো পড়া কিছু নেই",
+    "failed": "সরানো যায়নি। আবার চেষ্টা করুন।",
+    "count_one": "{{count}}টি সরানো হয়েছে",
+    "count_other": "{{count}}টি সরানো হয়েছে"
+  },
+  "news": {
+    "title": "Mingla থেকে",
+    "line": "পরে পড়ার টিপস ও খবর",
+    "updates_one": "{{count}}টি আপডেট",
+    "updates_other": "{{count}}টি আপডেট"
+  },
+  "settled": {
+    "friend": "আপনি ও {{name}} এখন সংযুক্ত",
+    "pair": "আপনি ও {{name}} এখন জুটি",
+    "plan": "আপনি {{name}}-এ যোগ দিয়েছেন",
+    "declined": "অনুরোধ প্রত্যাখ্যান করা হয়েছে"
+  },
+  "buttons": {
+    "viewTicket": "টিকিট দেখুন",
+    "viewOrder": "অর্ডার দেখুন",
+    "viewPass": "পাস দেখুন",
+    "viewBooking": "বুকিং দেখুন",
+    "viewSpot": "আপনার স্থান দেখুন",
+    "viewMembership": "সদস্যপদ দেখুন",
+    "viewEvent": "ইভেন্ট দেখুন",
+    "viewExperience": "অভিজ্ঞতা দেখুন",
+    "viewTrip": "ট্রিপ দেখুন",
+    "viewProfile": "প্রোফাইল দেখুন",
+    "seeRequests": "অনুরোধ দেখুন",
+    "openChat": "চ্যাট খুলুন",
+    "openPlan": "প্ল্যান খুলুন",
+    "openCalendar": "ক্যালেন্ডার খুলুন",
+    "openGig": "কাজ খুলুন",
+    "viewEarnings": "উপার্জন দেখুন",
+    "openReply": "উত্তর খুলুন",
+    "openDiscover": "আবিষ্কার খুলুন",
+    "openLikes": "পছন্দ খুলুন",
+    "viewHost": "হোস্ট দেখুন",
+    "payoutDetails": "পেআউটের বিবরণ",
+    "openCreators": "ক্রিয়েটর খুলুন",
+    "openLocals": "লোকাল খুলুন",
+    "fillForm": "পূরণ করুন",
+    "viewPurchases": "কেনাকাটা দেখুন",
+    "getHelp": "সাহায্য নিন",
+    "viewPlace": "জায়গা দেখুন",
+    "seeMore": "আরও দেখুন",
+    "upgrade": "আপগ্রেড",
+    "review": "রিভিউ"
   }
 }

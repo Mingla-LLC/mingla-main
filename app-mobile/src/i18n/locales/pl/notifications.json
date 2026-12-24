@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Powiadomienia",
-    "unread": "{{count}} unread",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Clear all",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Oznacz wszystkie jako przeczytane",
+    "more": "Więcej"
   },
   "timeAgo": {
-    "justNow": "Właśnie teraz"
+    "justNow": "Właśnie teraz",
+    "m": "{{n}} min",
+    "h": "{{n}} godz.",
+    "d": "{{n}} d",
+    "w": "{{n}} tyg."
   },
   "dateGroups": {
+    "needsYou": "Czeka na ciebie",
     "today": "Dziś",
     "yesterday": "Wczoraj",
     "thisWeek": "Ten tydzień",
@@ -20,21 +22,24 @@
     "accept": "Akceptuj",
     "decline": "Odrzuć",
     "join": "Dołącz",
-    "upgrade": "Upgrade",
-    "review": "Review",
-    "actionFailed": "Action failed. Tap to retry."
+    "failed": "Nie udało się.",
+    "undo": "Cofnij",
+    "remove": "Usuń",
+    "clearRead": "Usuń przeczytane",
+    "settings": "Ustawienia powiadomień",
+    "fold": "Zwiń",
+    "unread": "Nieprzeczytane"
   },
   "emptyState": {
-    "title": "You're all caught up",
-    "subtitle": "New activity will show up here."
+    "title": "Wszystko na bieżąco",
+    "subtitle": "Tu trafią bilety, plany i wiadomości."
   },
   "errorState": {
-    "title": "Coś poszło nie tak",
-    "subtitle": "Couldn't load notifications.",
+    "title": "Nie udało się wczytać powiadomień",
     "tryAgain": "Spróbuj ponownie"
   },
   "offline": {
-    "banner": "You're offline — showing cached notifications"
+    "banner": "Jesteś offline"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,60 @@
     "plan_gone": "Tego planu nie ma już w Twoim kalendarzu",
     "visit_gone": "Tej wizyty nie ma już w Twoim kalendarzu",
     "visit_reviewed": "Ta wizyta została już przez Ciebie oceniona"
+  },
+  "removed": {
+    "one": "Usunięto",
+    "nothing": "Brak przeczytanych do usunięcia",
+    "failed": "Nie udało się usunąć. Spróbuj ponownie.",
+    "count_one": "Usunięto {{count}}",
+    "count_few": "Usunięto {{count}}",
+    "count_many": "Usunięto {{count}}",
+    "count_other": "Usunięto {{count}}"
+  },
+  "news": {
+    "title": "Od Mingla",
+    "line": "Porady i nowości na później",
+    "updates_one": "{{count}} nowość",
+    "updates_few": "{{count}} nowości",
+    "updates_many": "{{count}} nowości",
+    "updates_other": "{{count}} nowości"
+  },
+  "settled": {
+    "friend": "Ty i {{name}} macie już kontakt",
+    "pair": "Ty i {{name}} jesteście parą",
+    "plan": "Dołączasz do {{name}}",
+    "declined": "Prośba odrzucona"
+  },
+  "buttons": {
+    "viewTicket": "Zobacz bilet",
+    "viewOrder": "Zobacz zamówienie",
+    "viewPass": "Zobacz przepustkę",
+    "viewBooking": "Zobacz rezerwację",
+    "viewSpot": "Zobacz swoje miejsce",
+    "viewMembership": "Zobacz członkostwo",
+    "viewEvent": "Zobacz wydarzenie",
+    "viewExperience": "Zobacz atrakcję",
+    "viewTrip": "Zobacz wyjazd",
+    "viewProfile": "Zobacz profil",
+    "seeRequests": "Zobacz prośby",
+    "openChat": "Otwórz czat",
+    "openPlan": "Otwórz plan",
+    "openCalendar": "Otwórz kalendarz",
+    "openGig": "Otwórz zlecenie",
+    "viewEarnings": "Zobacz zarobki",
+    "openReply": "Otwórz odpowiedź",
+    "openDiscover": "Otwórz Odkrywaj",
+    "openLikes": "Otwórz Polubienia",
+    "viewHost": "Zobacz organizatora",
+    "payoutDetails": "Dane do wypłaty",
+    "openCreators": "Otwórz Creators",
+    "openLocals": "Otwórz Locals",
+    "fillForm": "Wypełnij",
+    "viewPurchases": "Zobacz zakupy",
+    "getHelp": "Uzyskaj pomoc",
+    "viewPlace": "Zobacz miejsce",
+    "seeMore": "Zobacz więcej",
+    "upgrade": "Upgrade",
+    "review": "Review"
   }
 }

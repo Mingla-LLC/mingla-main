@@ -97,6 +97,8 @@ interface AccountSettingsProps {
   onClose: () => void;
   notificationsEnabled?: boolean;
   onNotificationsToggle?: (enabled: boolean) => void;
+  /** The part that is open when the sheet opens. */
+  initialSection?: SectionId;
 }
 
 /** #4931 — push switches backed by a notification_preferences column. */
@@ -127,7 +129,7 @@ function visiblePrefSections<S extends { rows: MatrixCategoryRow[] }>(sections: 
     .filter((section) => section.rows.length > 0);
 }
 
-export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle }: AccountSettingsProps) {
+export default function AccountSettings({ user, onSignOut, visible, onClose, notificationsEnabled = true, onNotificationsToggle, initialSection = "basics" }: AccountSettingsProps) {
   const router = useRouter();
   const { t } = useTranslation(['settings', 'common']);
   const VISIBILITY_LABELS: Record<string, string> = {
@@ -215,9 +217,9 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
   // Reset accordion state when sheet opens
   useEffect(() => {
     if (visible) {
-      setExpandedSections(new Set(["basics"]));
+      setExpandedSections(new Set([initialSection]));
     }
-  }, [visible]);
+  }, [visible, initialSection]);
 
   // ── Notification Preferences (V2) ──
   const [notifPrefs, setNotifPrefs] = useState<Partial<NotificationPreferences>>({

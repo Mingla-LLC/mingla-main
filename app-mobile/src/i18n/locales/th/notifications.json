@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "การแจ้งเตือน",
-    "unread": "{{count}} ยังไม่ได้อ่าน",
-    "markAllRead": "Mark all as read",
-    "clearAll": "ล้างทั้งหมด",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "ทำเครื่องหมายว่าอ่านทั้งหมดแล้ว",
+    "more": "เพิ่มเติม"
   },
   "timeAgo": {
-    "justNow": "เมื่อสักครู่"
+    "justNow": "เมื่อสักครู่",
+    "m": "{{n}} นาที",
+    "h": "{{n}} ชม.",
+    "d": "{{n}} วัน",
+    "w": "{{n}} สัปดาห์"
   },
   "dateGroups": {
+    "needsYou": "รอคุณอยู่",
     "today": "วันนี้",
     "yesterday": "เมื่อวาน",
     "thisWeek": "สัปดาห์นี้",
@@ -20,21 +22,24 @@
     "accept": "ยอมรับ",
     "decline": "ปฏิเสธ",
     "join": "เข้าร่วม",
-    "upgrade": "อัปเกรด",
-    "review": "ตรวจสอบ",
-    "actionFailed": "ดำเนินการไม่สำเร็จ แตะเพื่อลองใหม่"
+    "failed": "ดำเนินการไม่สำเร็จ",
+    "undo": "เลิกทำ",
+    "remove": "ลบออก",
+    "clearRead": "ลบที่อ่านแล้ว",
+    "settings": "ตั้งค่าการแจ้งเตือน",
+    "fold": "ย่อ",
+    "unread": "ยังไม่ได้อ่าน"
   },
   "emptyState": {
-    "title": "คุณตามข่าวทันแล้ว",
-    "subtitle": "กิจกรรมใหม่จะแสดงที่นี่"
+    "title": "คุณดูครบแล้ว",
+    "subtitle": "ตั๋ว แผน และข้อความจะมาที่นี่"
   },
   "errorState": {
-    "title": "เกิดข้อผิดพลาด",
-    "subtitle": "ไม่สามารถโหลดการแจ้งเตือน",
+    "title": "โหลดการแจ้งเตือนไม่ได้",
     "tryAgain": "ลองใหม่"
   },
   "offline": {
-    "banner": "คุณออฟไลน์ — แสดงการแจ้งเตือนที่บันทึกไว้"
+    "banner": "คุณออฟไลน์อยู่"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "แผนนั้นไม่อยู่ในปฏิทินของคุณแล้ว",
     "visit_gone": "การเยี่ยมชมนั้นไม่อยู่ในปฏิทินของคุณแล้ว",
     "visit_reviewed": "คุณบอกเราเกี่ยวกับการเยี่ยมชมนั้นแล้ว"
+  },
+  "removed": {
+    "one": "ลบออกแล้ว",
+    "nothing": "ไม่มีรายการที่อ่านแล้ว",
+    "failed": "ลบออกไม่ได้ ลองอีกครั้ง",
+    "count_other": "ลบออก {{count}} รายการ"
+  },
+  "news": {
+    "title": "จาก Mingla",
+    "line": "เคล็ดลับและข่าวไว้อ่านทีหลัง",
+    "updates_other": "{{count}} ข่าว"
+  },
+  "settled": {
+    "friend": "คุณกับ {{name}} เชื่อมต่อกันแล้ว",
+    "pair": "คุณกับ {{name}} จับคู่กันแล้ว",
+    "plan": "คุณเข้าร่วม {{name}} แล้ว",
+    "declined": "ปฏิเสธคำขอแล้ว"
+  },
+  "buttons": {
+    "viewTicket": "ดูตั๋ว",
+    "viewOrder": "ดูคำสั่งซื้อ",
+    "viewPass": "ดูบัตรผ่าน",
+    "viewBooking": "ดูการจอง",
+    "viewSpot": "ดูคิวของคุณ",
+    "viewMembership": "ดูสมาชิก",
+    "viewEvent": "ดูอีเวนต์",
+    "viewExperience": "ดูประสบการณ์",
+    "viewTrip": "ดูทริป",
+    "viewProfile": "ดูโปรไฟล์",
+    "seeRequests": "ดูคำขอ",
+    "openChat": "เปิดแชต",
+    "openPlan": "เปิดแผน",
+    "openCalendar": "เปิดปฏิทิน",
+    "openGig": "เปิดงาน",
+    "viewEarnings": "ดูรายได้",
+    "openReply": "เปิดคำตอบ",
+    "openDiscover": "เปิดค้นพบ",
+    "openLikes": "เปิดถูกใจ",
+    "viewHost": "ดูโฮสต์",
+    "payoutDetails": "รายละเอียดการรับเงิน",
+    "openCreators": "เปิด Creators",
+    "openLocals": "เปิด Locals",
+    "fillForm": "กรอกข้อมูล",
+    "viewPurchases": "ดูการซื้อ",
+    "getHelp": "ขอความช่วยเหลือ",
+    "viewPlace": "ดูสถานที่",
+    "seeMore": "ดูเพิ่มเติม",
+    "upgrade": "อัปเกรด",
+    "review": "ตรวจสอบ"
   }
 }

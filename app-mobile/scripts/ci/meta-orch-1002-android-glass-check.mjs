@@ -10,7 +10,7 @@
  * Asserts the consumer-side contract of SPEC_META-ORCH-1002_ANDROID_GLASS_FIRST_STRIKE.md:
  *   T-01  S2 shared gate exists      (designSystem.ts exports the opaque-fallback boolean)
  *   T-02  S2 gate adopted            (glass-owning chrome files import it; NO live Platform.Version<31 gate)
- *   T-03  S1 clip + opaque unread    (NotificationsSheet clipped; cardUnreadBg Android #FFFAF4)
+ *   T-03  S1 clip + opaque unread    (NotificationsSheet solid; cardUnreadBg Android #FFFAF4)
  *   T-04  S3 chat capsule guarded    (MessageInterface routes Android to opaque fallback)
  *   T-07  iOS frozen (consumer)      (every Platform.select kept its ios/default original value)
  *
@@ -101,23 +101,22 @@ for (const rel of CHROME_FILES) {
 }
 
 // ─── T-03: S1 clip + opaque unread ──────────────────────────────────────────
-const notif = readMaybe(path.join(root, "src/components/NotificationsSheet.tsx"));
+// #4931: the notifications list lost its cards. What has to hold on Android now is
+// the sheet itself: a solid fill, no blur, and round corners that cut their fill.
+const notif = readMaybe(path.join(root, "src/components/notifications/NotificationsSheet.tsx"));
 const notifCode = notif ? stripComments(notif) : "";
 check(
-  "T-03 NotificationsSheet notificationCard has overflow: 'hidden'",
+  "T-03 NotificationsSheet background is the solid friends sheet colour, with no blur",
   notif !== null &&
-    /notificationCard:\s*\{[\s\S]*?overflow:\s*['"]hidden['"][\s\S]*?\},/.test(
-      notifCode,
-    ),
-  "notificationCard must clip fill+border to the radius (kills the corner ring).",
+    /sheetBackground:\s*\{\s*backgroundColor:\s*friendsSheet\.sheetBg,/.test(notifCode) &&
+    !/BlurView/.test(notifCode) &&
+    /friendsSheet:\s*\{\s*sheetBg:\s*['"]#[0-9A-Fa-f]{6}['"]/.test(designCode),
+  "The list must sit on an opaque colour; Android shows the edges of see-through layers.",
 );
 check(
-  "T-03 NotificationsSheet skeletonCard has overflow: 'hidden'",
-  notif !== null &&
-    /skeletonCard:\s*\{[\s\S]*?overflow:\s*['"]hidden['"][\s\S]*?\},/.test(
-      notifCode,
-    ),
-  "skeletonCard must clip to the radius (mirror notificationCard).",
+  "T-03 NotificationsSheet menu has overflow: 'hidden'",
+  notif !== null && /\bmenu:\s*\{[^}]*overflow:\s*['"]hidden['"]/.test(notifCode),
+  "The menu's rows must clip to its round corners.",
 );
 check(
   "T-03 designSystem cardUnreadBg is a Platform.select with android: '#FFFAF4'",

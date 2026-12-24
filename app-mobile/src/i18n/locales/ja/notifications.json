@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "通知",
-    "unread": "{{count}}件の未読",
-    "markAllRead": "Mark all as read",
-    "clearAll": "すべてクリア",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "すべて既読にする",
+    "more": "その他"
   },
   "timeAgo": {
-    "justNow": "たった今"
+    "justNow": "たった今",
+    "m": "{{n}}分",
+    "h": "{{n}}時間",
+    "d": "{{n}}日",
+    "w": "{{n}}週間"
   },
   "dateGroups": {
+    "needsYou": "対応が必要",
     "today": "今日",
     "yesterday": "昨日",
     "thisWeek": "今週",
@@ -20,21 +22,24 @@
     "accept": "承認",
     "decline": "拒否",
     "join": "参加",
-    "upgrade": "アップグレード",
-    "review": "確認",
-    "actionFailed": "操作に失敗しました。タップして再試行。"
+    "failed": "完了できませんでした。",
+    "undo": "元に戻す",
+    "remove": "削除",
+    "clearRead": "既読を削除",
+    "settings": "通知の設定",
+    "fold": "折りたたむ",
+    "unread": "未読"
   },
   "emptyState": {
-    "title": "すべて確認済みです",
-    "subtitle": "新しいアクティビティがここに表示されます。"
+    "title": "すべて確認しました",
+    "subtitle": "チケット、プラン、メッセージはここに届きます。"
   },
   "errorState": {
-    "title": "問題が発生しました",
-    "subtitle": "通知を読み込めませんでした。",
+    "title": "通知を読み込めませんでした",
     "tryAgain": "再試行"
   },
   "offline": {
-    "banner": "オフラインです — キャッシュされた通知を表示中"
+    "banner": "オフラインです"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "その予定はカレンダーにありません",
     "visit_gone": "その訪問はカレンダーにありません",
     "visit_reviewed": "その訪問についてはすでに回答済みです"
+  },
+  "removed": {
+    "one": "削除しました",
+    "nothing": "削除できる既読はありません",
+    "failed": "削除できませんでした。もう一度お試しください。",
+    "count_other": "{{count}}件を削除しました"
+  },
+  "news": {
+    "title": "Minglaから",
+    "line": "あとで読むヒントとお知らせ",
+    "updates_other": "お知らせ{{count}}件"
+  },
+  "settled": {
+    "friend": "{{name}}さんとつながりました",
+    "pair": "{{name}}さんとペアになりました",
+    "plan": "{{name}}に参加しました",
+    "declined": "リクエストを辞退しました"
+  },
+  "buttons": {
+    "viewTicket": "チケットを見る",
+    "viewOrder": "注文を見る",
+    "viewPass": "パスを見る",
+    "viewBooking": "予約を見る",
+    "viewSpot": "順番を見る",
+    "viewMembership": "メンバーシップを見る",
+    "viewEvent": "イベントを見る",
+    "viewExperience": "体験を見る",
+    "viewTrip": "旅行を見る",
+    "viewProfile": "プロフィールを見る",
+    "seeRequests": "リクエストを見る",
+    "openChat": "チャットを開く",
+    "openPlan": "プランを開く",
+    "openCalendar": "カレンダーを開く",
+    "openGig": "仕事を開く",
+    "viewEarnings": "収益を見る",
+    "openReply": "返信を開く",
+    "openDiscover": "「発見」を開く",
+    "openLikes": "いいねを開く",
+    "viewHost": "ホストを見る",
+    "payoutDetails": "支払い先の詳細",
+    "openCreators": "Creatorsを開く",
+    "openLocals": "Localsを開く",
+    "fillForm": "入力する",
+    "viewPurchases": "購入履歴を見る",
+    "getHelp": "ヘルプを見る",
+    "viewPlace": "場所を見る",
+    "seeMore": "もっと見る",
+    "upgrade": "アップグレード",
+    "review": "確認"
   }
 }

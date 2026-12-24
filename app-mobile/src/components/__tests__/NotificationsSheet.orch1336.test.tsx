@@ -46,7 +46,7 @@ function readSource(relPath) {
 }
 
 function runOrch1336Test() {
-  const sheet = readSource('src/components/NotificationsSheet.tsx');
+  const sheet = readSource('src/components/notifications/NotificationsSheet.tsx');
 
   // G1 — POSITIVE: the populated branch returns null when ONLINE (not offline),
   // so it contributes no flex space above the list. This is the top-align fix.

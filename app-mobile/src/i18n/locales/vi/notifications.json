@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Thông báo",
-    "unread": "{{count}} chưa đọc",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Xóa tất cả",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Đánh dấu tất cả đã đọc",
+    "more": "Thêm"
   },
   "timeAgo": {
-    "justNow": "Vừa xong"
+    "justNow": "Vừa xong",
+    "m": "{{n}} phút",
+    "h": "{{n}} giờ",
+    "d": "{{n}} ngày",
+    "w": "{{n}} tuần"
   },
   "dateGroups": {
+    "needsYou": "Đang chờ bạn",
     "today": "Hôm nay",
     "yesterday": "Hôm qua",
     "thisWeek": "Tuần này",
@@ -20,21 +22,24 @@
     "accept": "Chấp nhận",
     "decline": "Từ chối",
     "join": "Tham gia",
-    "upgrade": "Nâng cấp",
-    "review": "Xem lại",
-    "actionFailed": "Thao tác thất bại. Nhấn để thử lại."
+    "failed": "Chưa thực hiện được.",
+    "undo": "Hoàn tác",
+    "remove": "Xóa",
+    "clearRead": "Xóa mục đã đọc",
+    "settings": "Cài đặt thông báo",
+    "fold": "Thu gọn",
+    "unread": "Chưa đọc"
   },
   "emptyState": {
-    "title": "Bạn đã cập nhật hết",
-    "subtitle": "Hoạt động mới sẽ hiển thị ở đây."
+    "title": "Bạn đã xem hết",
+    "subtitle": "Vé, kế hoạch và tin nhắn sẽ đến đây."
   },
   "errorState": {
-    "title": "Đã xảy ra lỗi",
-    "subtitle": "Không thể tải thông báo.",
+    "title": "Không tải được thông báo của bạn",
     "tryAgain": "Thử lại"
   },
   "offline": {
-    "banner": "Bạn đang ngoại tuyến — hiển thị thông báo đã lưu"
+    "banner": "Bạn đang ngoại tuyến"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "Kế hoạch đó không còn trong lịch của bạn",
     "visit_gone": "Lần ghé thăm đó không còn trong lịch của bạn",
     "visit_reviewed": "Bạn đã cho chúng tôi biết về lần ghé thăm đó rồi"
+  },
+  "removed": {
+    "one": "Đã xóa",
+    "nothing": "Không có mục đã đọc để xóa",
+    "failed": "Không xóa được. Thử lại nhé.",
+    "count_other": "Đã xóa {{count}}"
+  },
+  "news": {
+    "title": "Từ Mingla",
+    "line": "Mẹo và tin để đọc sau",
+    "updates_other": "{{count}} tin"
+  },
+  "settled": {
+    "friend": "Bạn và {{name}} đã kết nối",
+    "pair": "Bạn và {{name}} đã ghép đôi",
+    "plan": "Bạn đã tham gia {{name}}",
+    "declined": "Đã từ chối yêu cầu"
+  },
+  "buttons": {
+    "viewTicket": "Xem vé",
+    "viewOrder": "Xem đơn hàng",
+    "viewPass": "Xem thẻ vào cửa",
+    "viewBooking": "Xem đặt chỗ",
+    "viewSpot": "Xem lượt của bạn",
+    "viewMembership": "Xem gói thành viên",
+    "viewEvent": "Xem sự kiện",
+    "viewExperience": "Xem trải nghiệm",
+    "viewTrip": "Xem chuyến đi",
+    "viewProfile": "Xem hồ sơ",
+    "seeRequests": "Xem yêu cầu",
+    "openChat": "Mở trò chuyện",
+    "openPlan": "Mở kế hoạch",
+    "openCalendar": "Mở lịch",
+    "openGig": "Mở công việc",
+    "viewEarnings": "Xem thu nhập",
+    "openReply": "Mở câu trả lời",
+    "openDiscover": "Mở Tìm kiếm",
+    "openLikes": "Mở Yêu thích",
+    "viewHost": "Xem chủ sự kiện",
+    "payoutDetails": "Thông tin nhận tiền",
+    "openCreators": "Mở Creators",
+    "openLocals": "Mở Locals",
+    "fillForm": "Điền thông tin",
+    "viewPurchases": "Xem mục đã mua",
+    "getHelp": "Nhận trợ giúp",
+    "viewPlace": "Xem địa điểm",
+    "seeMore": "Xem thêm",
+    "upgrade": "Nâng cấp",
+    "review": "Xem lại"
   }
 }

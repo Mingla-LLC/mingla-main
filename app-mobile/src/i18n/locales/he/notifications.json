@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "התראות",
-    "unread": "{{count}} לא נקראו",
-    "markAllRead": "Mark all as read",
-    "clearAll": "נקה הכל",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "סימון הכול כנקרא",
+    "more": "עוד"
   },
   "timeAgo": {
-    "justNow": "הרגע"
+    "justNow": "הרגע",
+    "m": "{{n}} דק׳",
+    "h": "{{n}} שע׳",
+    "d": "{{n}} י׳",
+    "w": "{{n}} שב׳"
   },
   "dateGroups": {
+    "needsYou": "ממתין לך",
     "today": "היום",
     "yesterday": "אתמול",
     "thisWeek": "השבוע",
@@ -20,21 +22,24 @@
     "accept": "אשר",
     "decline": "דחה",
     "join": "הצטרף",
-    "upgrade": "שדרג",
-    "review": "בדוק",
-    "actionFailed": "הפעולה נכשלה. הקש כדי לנסות שוב."
+    "failed": "זה לא הצליח.",
+    "undo": "ביטול",
+    "remove": "הסרה",
+    "clearRead": "הסרת מה שנקרא",
+    "settings": "הגדרות התראות",
+    "fold": "קיפול",
+    "unread": "לא נקרא"
   },
   "emptyState": {
-    "title": "אתה מעודכן",
-    "subtitle": "פעילות חדשה תופיע כאן."
+    "title": "ראית הכול",
+    "subtitle": "כרטיסים, תוכניות והודעות יופיעו כאן."
   },
   "errorState": {
-    "title": "משהו השתבש",
-    "subtitle": "לא ניתן לטעון התראות.",
+    "title": "לא הצלחנו לטעון את ההתראות",
     "tryAgain": "נסה שוב"
   },
   "offline": {
-    "banner": "אתה לא מחובר — מציג התראות שמורות"
+    "banner": "אין חיבור לאינטרנט"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,58 @@
     "plan_gone": "התוכנית הזו כבר לא ביומן שלך",
     "visit_gone": "הביקור הזה כבר לא ביומן שלך",
     "visit_reviewed": "כבר סיפרת לנו על הביקור הזה"
+  },
+  "removed": {
+    "one": "הוסר",
+    "nothing": "אין מה להסיר",
+    "failed": "ההסרה לא הצליחה. אפשר לנסות שוב.",
+    "count_one": "הוסר אחד",
+    "count_two": "הוסרו שניים",
+    "count_other": "הוסרו {{count}}"
+  },
+  "news": {
+    "title": "מ-Mingla",
+    "line": "טיפים וחדשות לקריאה אחר כך",
+    "updates_one": "עדכון אחד",
+    "updates_two": "שני עדכונים",
+    "updates_other": "{{count}} עדכונים"
+  },
+  "settled": {
+    "friend": "נוצר חיבור בינך לבין {{name}}",
+    "pair": "נוצר זיווג בינך לבין {{name}}",
+    "plan": "הצטרפת אל {{name}}",
+    "declined": "הבקשה נדחתה"
+  },
+  "buttons": {
+    "viewTicket": "לצפייה בכרטיס",
+    "viewOrder": "לצפייה בהזמנה",
+    "viewPass": "לצפייה באישור הכניסה",
+    "viewBooking": "לצפייה בהזמנת המקום",
+    "viewSpot": "לצפייה במקום שלך",
+    "viewMembership": "לצפייה בחברות",
+    "viewEvent": "לצפייה באירוע",
+    "viewExperience": "לצפייה בחוויה",
+    "viewTrip": "לצפייה בטיול",
+    "viewProfile": "לצפייה בפרופיל",
+    "seeRequests": "לצפייה בבקשות",
+    "openChat": "פתיחת הצ׳אט",
+    "openPlan": "פתיחת התוכנית",
+    "openCalendar": "פתיחת היומן",
+    "openGig": "פתיחת העבודה",
+    "viewEarnings": "לצפייה ברווחים",
+    "openReply": "פתיחת התשובה",
+    "openDiscover": "פתיחת ״חקור״",
+    "openLikes": "פתיחת הלייקים",
+    "viewHost": "לצפייה במארח",
+    "payoutDetails": "פרטי תשלום",
+    "openCreators": "פתיחת Creators",
+    "openLocals": "פתיחת Locals",
+    "fillForm": "מילוי הפרטים",
+    "viewPurchases": "לצפייה ברכישות",
+    "getHelp": "קבלת עזרה",
+    "viewPlace": "לצפייה במקום הזה",
+    "seeMore": "לצפייה בעוד",
+    "upgrade": "שדרג",
+    "review": "בדוק"
   }
 }

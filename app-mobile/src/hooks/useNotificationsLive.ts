@@ -26,6 +26,7 @@ import {
   fetchNotificationsPage,
   notificationKeys,
   patchNotificationsInCache,
+  removeNotificationsFromCache,
   upsertNotificationsInCache,
   type ServerNotification,
 } from './useNotifications';
@@ -79,15 +80,12 @@ export function useNotificationsLive(userId: string | undefined): void {
         }
         return inserted;
       },
-      // An update only patches a row already shown: no insert, no buzz.
+      // An update is not a new notification: no buzz.
       patch: (rows) => patchNotificationsInCache(queryClient, userId, rows),
-      remove: (ids) => {
-        queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old) =>
-          old ? old.filter((n) => !ids.includes(n.id)) : old
-        );
-      },
+      remove: (ids) => removeNotificationsFromCache(queryClient, userId, ids),
       resync: () => {
         void queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.news(userId) });
       },
       cachedRows: () =>
         (queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? []).map((n) => ({

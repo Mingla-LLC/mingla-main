@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "通知",
-    "unread": "{{count}} 条未读",
-    "markAllRead": "Mark all as read",
-    "clearAll": "清除全部",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "全部标为已读",
+    "more": "更多"
   },
   "timeAgo": {
-    "justNow": "刚刚"
+    "justNow": "刚刚",
+    "m": "{{n}}分钟",
+    "h": "{{n}}小时",
+    "d": "{{n}}天",
+    "w": "{{n}}周"
   },
   "dateGroups": {
+    "needsYou": "等你处理",
     "today": "今天",
     "yesterday": "昨天",
     "thisWeek": "本周",
@@ -20,21 +22,24 @@
     "accept": "接受",
     "decline": "拒绝",
     "join": "加入",
-    "upgrade": "升级",
-    "review": "查看",
-    "actionFailed": "操作失败。点击重试。"
+    "failed": "未能完成。",
+    "undo": "撤销",
+    "remove": "移除",
+    "clearRead": "移除已读",
+    "settings": "通知设置",
+    "fold": "收起",
+    "unread": "未读"
   },
   "emptyState": {
     "title": "全部看完了",
-    "subtitle": "新活动将显示在这里。"
+    "subtitle": "门票、计划和消息都会出现在这里。"
   },
   "errorState": {
-    "title": "出了点问题",
-    "subtitle": "无法加载通知。",
+    "title": "无法加载你的通知",
     "tryAgain": "重试"
   },
   "offline": {
-    "banner": "你已离线 — 显示缓存通知"
+    "banner": "你已离线"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,54 @@
     "plan_gone": "该计划已不在你的日历中",
     "visit_gone": "该行程已不在你的日历中",
     "visit_reviewed": "你已经评价过那次到访了"
+  },
+  "removed": {
+    "one": "已移除",
+    "nothing": "没有可移除的已读通知",
+    "failed": "无法移除，请重试。",
+    "count_other": "已移除 {{count}} 条"
+  },
+  "news": {
+    "title": "来自 Mingla",
+    "line": "留着慢慢看的贴士和消息",
+    "updates_other": "{{count}} 条消息"
+  },
+  "settled": {
+    "friend": "你和{{name}}已成为好友",
+    "pair": "你和{{name}}已配对",
+    "plan": "你已加入{{name}}",
+    "declined": "已拒绝请求"
+  },
+  "buttons": {
+    "viewTicket": "查看门票",
+    "viewOrder": "查看订单",
+    "viewPass": "查看通行证",
+    "viewBooking": "查看预订",
+    "viewSpot": "查看你的位置",
+    "viewMembership": "查看会员",
+    "viewEvent": "查看活动",
+    "viewExperience": "查看体验",
+    "viewTrip": "查看行程",
+    "viewProfile": "查看个人资料",
+    "seeRequests": "查看请求",
+    "openChat": "打开聊天",
+    "openPlan": "打开计划",
+    "openCalendar": "打开日历",
+    "openGig": "打开任务",
+    "viewEarnings": "查看收入",
+    "openReply": "打开回复",
+    "openDiscover": "打开发现",
+    "openLikes": "打开喜欢",
+    "viewHost": "查看主办方",
+    "payoutDetails": "收款详情",
+    "openCreators": "打开 Creators",
+    "openLocals": "打开 Locals",
+    "fillForm": "填写信息",
+    "viewPurchases": "查看购买记录",
+    "getHelp": "获取帮助",
+    "viewPlace": "查看地点",
+    "seeMore": "查看更多",
+    "upgrade": "升级",
+    "review": "查看"
   }
 }

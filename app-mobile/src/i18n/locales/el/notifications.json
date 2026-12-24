@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Ειδοποιήσεις",
-    "unread": "{{count}} αδιάβαστες",
-    "markAllRead": "Mark all as read",
-    "clearAll": "Εκκαθάριση όλων",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "markAllRead": "Σήμανση όλων ως αναγνωσμένων",
+    "more": "Περισσότερα"
   },
   "timeAgo": {
-    "justNow": "Μόλις τώρα"
+    "justNow": "Μόλις τώρα",
+    "m": "{{n}} λ",
+    "h": "{{n}} ώ",
+    "d": "{{n}} η",
+    "w": "{{n}} εβδ"
   },
   "dateGroups": {
+    "needsYou": "Σε περιμένουν",
     "today": "Σήμερα",
     "yesterday": "Χθες",
     "thisWeek": "Αυτή την Εβδομάδα",
@@ -20,21 +22,24 @@
     "accept": "Αποδοχή",
     "decline": "Απόρριψη",
     "join": "Συμμετοχή",
-    "upgrade": "Αναβάθμιση",
-    "review": "Αξιολόγηση",
-    "actionFailed": "Η ενέργεια απέτυχε. Πάτα για επανάληψη."
+    "failed": "Δεν ολοκληρώθηκε.",
+    "undo": "Αναίρεση",
+    "remove": "Αφαίρεση",
+    "clearRead": "Αφαίρεση διαβασμένων",
+    "settings": "Ρυθμίσεις ειδοποιήσεων",
+    "fold": "Σύμπτυξη",
+    "unread": "Μη αναγνωσμένο"
   },
   "emptyState": {
-    "title": "Είσαι ενημερωμένος",
-    "subtitle": "Η νέα δραστηριότητα θα εμφανιστεί εδώ."
+    "title": "Τα είδες όλα",
+    "subtitle": "Εισιτήρια, σχέδια και μηνύματα θα έρχονται εδώ."
   },
   "errorState": {
-    "title": "Κάτι πήγε στραβά",
-    "subtitle": "Αδυναμία φόρτωσης ειδοποιήσεων.",
+    "title": "Δεν φορτώθηκαν οι ειδοποιήσεις σου",
     "tryAgain": "Δοκίμασε Ξανά"
   },
   "offline": {
-    "banner": "Είσαι εκτός σύνδεσης — εμφανίζονται αποθηκευμένες ειδοποιήσεις"
+    "banner": "Είσαι εκτός σύνδεσης"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "Αυτό το σχέδιο δεν είναι πια στο ημερολόγιό σου",
     "visit_gone": "Αυτή η επίσκεψη δεν είναι πια στο ημερολόγιό σου",
     "visit_reviewed": "Μας έχεις ήδη πει για αυτή την επίσκεψη"
+  },
+  "removed": {
+    "one": "Αφαιρέθηκε",
+    "nothing": "Δεν υπάρχουν διαβασμένα",
+    "failed": "Δεν αφαιρέθηκε. Δοκίμασε ξανά.",
+    "count_one": "Αφαιρέθηκε {{count}}",
+    "count_other": "Αφαιρέθηκαν {{count}}"
+  },
+  "news": {
+    "title": "Από το Mingla",
+    "line": "Συμβουλές και νέα για αργότερα",
+    "updates_one": "{{count}} νέο",
+    "updates_other": "{{count}} νέα"
+  },
+  "settled": {
+    "friend": "Εσύ και {{name}} συνδεθήκατε",
+    "pair": "Εσύ και {{name}} γίνατε ζευγάρι",
+    "plan": "Μπήκες στο {{name}}",
+    "declined": "Το αίτημα απορρίφθηκε"
+  },
+  "buttons": {
+    "viewTicket": "Δες το εισιτήριο",
+    "viewOrder": "Δες την παραγγελία",
+    "viewPass": "Δες το πάσο",
+    "viewBooking": "Δες την κράτηση",
+    "viewSpot": "Δες τη θέση σου",
+    "viewMembership": "Δες τη συνδρομή",
+    "viewEvent": "Δες την εκδήλωση",
+    "viewExperience": "Δες την εμπειρία",
+    "viewTrip": "Δες το ταξίδι",
+    "viewProfile": "Δες το προφίλ",
+    "seeRequests": "Δες τα αιτήματα",
+    "openChat": "Άνοιξε τη συνομιλία",
+    "openPlan": "Άνοιξε το σχέδιο",
+    "openCalendar": "Άνοιξε το ημερολόγιο",
+    "openGig": "Άνοιξε τη δουλειά",
+    "viewEarnings": "Δες τα έσοδα",
+    "openReply": "Άνοιξε την απάντηση",
+    "openDiscover": "Άνοιξε την Ανακάλυψη",
+    "openLikes": "Άνοιξε το «Μου Αρέσει»",
+    "viewHost": "Δες τον διοργανωτή",
+    "payoutDetails": "Στοιχεία πληρωμής",
+    "openCreators": "Άνοιξε τους Creators",
+    "openLocals": "Άνοιξε τους Locals",
+    "fillForm": "Συμπλήρωσέ το",
+    "viewPurchases": "Δες τις αγορές",
+    "getHelp": "Ζήτα βοήθεια",
+    "viewPlace": "Δες το μέρος",
+    "seeMore": "Δες περισσότερα",
+    "upgrade": "Αναβάθμιση",
+    "review": "Αξιολόγηση"
   }
 }

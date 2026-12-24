@@ -1,16 +1,18 @@
 {
   "header": {
     "title": "Ẹmwẹ Ne Ọ Rre",
-    "unread": "{{count}} a i re ghee",
     "markAllRead": "Mark all as read",
-    "clearAll": "Rhan hia kua",
-    "subtitle": "Stay updated on what matters.",
-    "newCount": "{{count}} new"
+    "more": "More"
   },
   "timeAgo": {
-    "justNow": "Nẹ nẹ"
+    "justNow": "Nẹ nẹ",
+    "m": "{{n}}m",
+    "h": "{{n}}h",
+    "d": "{{n}}d",
+    "w": "{{n}}w"
   },
   "dateGroups": {
+    "needsYou": "Needs you",
     "today": "Ẹdẹ Na",
     "yesterday": "Nodẹ",
     "thisWeek": "Ọse Na",
@@ -20,21 +22,24 @@
     "accept": "Mwẹ",
     "decline": "Giẹ",
     "join": "Bẹghe",
-    "upgrade": "Mu ga",
-    "review": "Ghee",
-    "actionFailed": "Ẹre i ru ẹre. Kẹ ne u gha ke gberra."
+    "failed": "That didn’t go through.",
+    "undo": "Undo",
+    "remove": "Remove",
+    "clearRead": "Clear read",
+    "settings": "Notification settings",
+    "fold": "Fold",
+    "unread": "Unread"
   },
   "emptyState": {
-    "title": "Emwi hia e khin",
-    "subtitle": "Emwi nọhọ ma gha kẹ vbe iha."
+    "title": "You’re all caught up",
+    "subtitle": "Tickets, plans and messages will land here."
   },
   "errorState": {
-    "title": "Emwi ọkpa i gha khin vbe ọ ma",
-    "subtitle": "I gha rhan ẹmwẹ ne ọ rre.",
+    "title": "Couldn’t load your notifications",
     "tryAgain": "Ke Gberra"
   },
   "offline": {
-    "banner": "U i vbe ẹrọ — a ya kẹ ẹmwẹ ne a sẹ"
+    "banner": "You’re offline"
   },
   "categoryLabels": {
     "social": "Social",
@@ -56,5 +61,56 @@
     "plan_gone": "That plan isn't on your calendar anymore",
     "visit_gone": "That visit isn't on your calendar anymore",
     "visit_reviewed": "You've already told us about that visit"
+  },
+  "removed": {
+    "one": "Removed",
+    "nothing": "Nothing read to clear",
+    "failed": "Couldn’t remove that. Try again.",
+    "count_one": "{{count}} cleared",
+    "count_other": "{{count}} cleared"
+  },
+  "news": {
+    "title": "From Mingla",
+    "line": "Tips and news to read later",
+    "updates_one": "{{count}} update",
+    "updates_other": "{{count}} updates"
+  },
+  "settled": {
+    "friend": "You and {{name}} are connected",
+    "pair": "You and {{name}} are paired",
+    "plan": "You joined {{name}}",
+    "declined": "Request declined"
+  },
+  "buttons": {
+    "viewTicket": "View ticket",
+    "viewOrder": "View order",
+    "viewPass": "View pass",
+    "viewBooking": "View booking",
+    "viewSpot": "View your spot",
+    "viewMembership": "View membership",
+    "viewEvent": "View event",
+    "viewExperience": "View experience",
+    "viewTrip": "View trip",
+    "viewProfile": "View profile",
+    "seeRequests": "See requests",
+    "openChat": "Open chat",
+    "openPlan": "Open plan",
+    "openCalendar": "Open calendar",
+    "openGig": "Open gig",
+    "viewEarnings": "View earnings",
+    "openReply": "Open reply",
+    "openDiscover": "Open Mwẹ",
+    "openLikes": "Open Emwi ne i hẹnmwẹ",
+    "viewHost": "View host",
+    "payoutDetails": "Payout details",
+    "openCreators": "Open Creators",
+    "openLocals": "Open Locals",
+    "fillForm": "Fill it in",
+    "viewPurchases": "View purchases",
+    "getHelp": "Get help",
+    "viewPlace": "View place",
+    "seeMore": "See more",
+    "upgrade": "Mu ga",
+    "review": "Ghee"
   }
 }

@@ -114,8 +114,7 @@ const BUSINESS_INCLUSION_PATTERNS = [
 
 /** Direct writes still waiting for their app's new bell, by file. */
 const DIRECT_WRITES = {
-  "app-mobile/src/hooks/useNotifications.ts": 6,
-  "app-mobile/src/services/push/usePushTaps.ts": 2,
+  "app-mobile/src/services/push/usePushTaps.ts": 1,
   "mingla-business/src/hooks/useBusinessNotifications.ts": 4,
   "mingla-business/src/services/businessNotificationRouting.ts": 1,
 };

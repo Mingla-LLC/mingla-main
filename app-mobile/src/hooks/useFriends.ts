@@ -13,7 +13,7 @@ import {
   useBlockedUsers,
   friendsKeys,
 } from "./useFriendsQuery";
-import { dismissNotificationByEntity } from "./useNotifications";
+import { settleNotificationByEntity } from "./useNotifications";
 import { resolvePerson } from "../services/profileAccessService";
 
 // Re-export types from service so existing imports work
@@ -302,7 +302,7 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
 
         // Clear the corresponding notification (fire-and-forget — DB trigger also handles this)
         if (userId) {
-          dismissNotificationByEntity(userId, queryClient, {
+          settleNotificationByEntity(userId, queryClient, {
             relatedId: requestId,
             type: 'friend_request_received',
           }).catch(() => {});
@@ -329,7 +329,7 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
 
         // Clear the corresponding notification (fire-and-forget — DB trigger also handles this)
         if (userId) {
-          dismissNotificationByEntity(userId, queryClient, {
+          settleNotificationByEntity(userId, queryClient, {
             relatedId: requestId,
             type: 'friend_request_received',
           }).catch(() => {});

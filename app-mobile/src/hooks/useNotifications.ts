@@ -5,19 +5,30 @@
  * Uses React Query for fetching/caching and Supabase Realtime for live updates.
  */
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useQuery, useQueryClient, useMutation, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { supabase } from '../services/supabase';
 import * as Haptics from 'expo-haptics';
 import { mixpanelService } from '../services/mixpanelService';
 import { clearNotificationBadge } from '../services/oneSignalService';
 import { circleKeys } from './queryKeys';
 import { notePostgresNotification } from '../utils/notificationsLive';
+import {
+  INBOX_PAGE,
+  INBOX_READ_MAX,
+  InboxLedger,
+  NEWS_LIMIT,
+  NEWS_STACK,
+  PAYMENT_KINDS,
+  REQUEST_KINDS,
+  asRead,
+  isExplorerNotificationType,
+  isWaitingRequest,
+  mergeRows,
+  newestFirst,
+  placeOf,
+} from '../utils/notificationInbox';
 
-/** #4943 B13 — the types the Explorer list shows (the same filter as fetchNotifications). */
-export function isExplorerNotificationType(type: string | null | undefined): boolean {
-  const t = type ?? '';
-  return !(t.startsWith('stripe.') || t.startsWith('business.') || t.startsWith('admin.'));
-}
+export { isExplorerNotificationType };
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -36,6 +47,24 @@ export interface ServerNotification {
   push_sent: boolean;
   created_at: string;
   expires_at: string | null;
+  // #4931 — filled when the row is saved. Absent on rows cached by an older version.
+  /** The line under the title while the row is closed, in the person's language. */
+  short_line?: string | null;
+  picture_url?: string | null;
+  /** Empty: the row stands alone and counts. 'mingla_news': the From Mingla row. */
+  stack?: string | null;
+  deleted_at?: string | null;
+  in_app_suppressed_at?: string | null;
+}
+
+/** #4931 — rows taken out of the list, and the way back. */
+export interface NotificationRemoval {
+  /** The rows that left the list at once. */
+  count: number;
+  /** ok is false when nothing was removed and the rows are back. */
+  settled: Promise<{ ok: boolean; count: number }>;
+  /** Brings back exactly what was removed. False when it could not. */
+  undo: () => Promise<boolean>;
 }
 
 export interface UseNotificationsOptions {
@@ -47,7 +76,10 @@ export interface UseNotificationsOptions {
 }
 
 export interface UseNotificationsReturn {
+  /** Rows that stand alone, newest first. */
   notifications: ServerNotification[];
+  /** The latest "From Mingla" rows. They never count. */
+  news: ServerNotification[];
   unreadCount: number;
   isLoading: boolean;
   isError: boolean;
@@ -55,8 +87,12 @@ export interface UseNotificationsReturn {
   // Mutations
   markAsRead: (notificationId: string) => Promise<void>;
   markAllAsRead: () => Promise<void>;
-  deleteNotification: (notificationId: string) => Promise<void>;
-  clearAll: () => Promise<void>;
+  markNewsRead: () => Promise<void>;
+  removeNotifications: (ids: string[]) => NotificationRemoval;
+  /** Removes every read row of this app, except a request still waiting. */
+  clearRead: () => NotificationRemoval;
+  /** Removes the whole "From Mingla" row. */
+  removeNews: () => NotificationRemoval;
 
   // Pagination
   hasMore: boolean;
@@ -65,164 +101,132 @@ export interface UseNotificationsReturn {
   // Refresh
   refresh: () => Promise<void>;
 
-  // Actions (for button handlers in notification cards)
+  // Answers. Each rejects when the request still waits, so the row can offer Try again.
   acceptFriendRequest: (requestId: string, notificationId: string) => Promise<void>;
   declineFriendRequest: (requestId: string, notificationId: string) => Promise<void>;
   acceptPairRequest: (requestId: string, notificationId: string) => Promise<void>;
   declinePairRequest: (requestId: string, notificationId: string) => Promise<void>;
   acceptCollaborationInvite: (inviteId: string, notificationId: string) => Promise<void>;
   declineCollaborationInvite: (inviteId: string, notificationId: string) => Promise<void>;
-  acceptLinkRequest: (linkId: string, notificationId: string) => Promise<void>;
-  declineLinkRequest: (linkId: string, notificationId: string) => Promise<void>;
 
   // Action state tracking
   pendingActions: Set<string>;
 }
 
-// ── Constants ────────────────────────────────────────────────────────────────
-
-const PAGE_SIZE = 50;
-const INITIAL_FETCH_LIMIT = 100;
-
 // ── Query key factory ────────────────────────────────────────────────────────
 
+// `all` holds a FLAT array of rows. #4943's friend-request watcher reads it, so paging must not
+// change its shape.
 export const notificationKeys = {
   all: (userId: string) => ['notifications', userId] as const,
+  news: (userId: string) => ['notifications-news', userId] as const,
   unreadCount: (userId: string) => ['notifications', 'unread', userId] as const,
 };
+
+// ── What happened since a read started (one per signed-in person) ────────────
+
+let ledger: { userId: string; book: InboxLedger<ServerNotification> } | null = null;
+
+function ledgerOf(userId: string): InboxLedger<ServerNotification> {
+  if (ledger?.userId !== userId) ledger = { userId, book: new InboxLedger<ServerNotification>() };
+  return ledger.book;
+}
+
+type Lists = (rows: ServerNotification[], place: 'list' | 'news') => ServerNotification[];
+
+/** Change both cached lists. A list that has not loaded yet is left alone. */
+function changeLists(queryClient: QueryClient, userId: string, change: Lists): void {
+  queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old) => (old ? change(old, 'list') : old));
+  queryClient.setQueryData<ServerNotification[]>(notificationKeys.news(userId), (old) => (old ? change(old, 'news') : old));
+}
+
+function heldRows(queryClient: QueryClient, userId: string): ServerNotification[] {
+  return [
+    ...(queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? []),
+    ...(queryClient.getQueryData<ServerNotification[]>(notificationKeys.news(userId)) ?? []),
+  ];
+}
+
+function takeOut(queryClient: QueryClient, userId: string, ids: string[]): void {
+  if (ids.length === 0) return;
+  changeLists(queryClient, userId, (rows) => rows.filter((n) => !ids.includes(n.id)));
+}
+
+/** Put rows in the list they belong to, and out of the other one. */
+function putIn(queryClient: QueryClient, userId: string, rows: ServerNotification[]): void {
+  if (rows.length === 0) return;
+  const ids = new Set(rows.map((r) => r.id));
+  changeLists(queryClient, userId, (held, place) => {
+    const next = mergeRows(held.filter((n) => !ids.has(n.id)), rows.filter((r) => placeOf(r) === place));
+    return place === 'news' ? next.slice(0, NEWS_LIMIT) : next;
+  });
+}
+
+/** The server deleted, removed or hid these rows. */
+export function removeNotificationsFromCache(queryClient: QueryClient, userId: string, ids: string[]): void {
+  for (const id of ids) ledgerOf(userId).gone(id);
+  takeOut(queryClient, userId, ids);
+}
 
 const COLLABORATION_INVITE_NOTIFICATION_TYPE = 'collaboration_invite_received';
 
 /**
- * Deletes in-app notification rows for a collaboration invite after the user
- * accepted or declined via another surface (e.g. home session pill), so the
- * modal does not keep showing Join / Decline.
+ * A request was answered. The database settles its row in the same step, so read the row again and
+ * show what it says now. It never deletes anything.
  */
-export async function dismissCollaborationInviteNotifications(
+async function rereadRows(queryClient: QueryClient, userId: string, ids: string[]): Promise<ServerNotification[]> {
+  const rows = await fetchNotificationsByIds(userId, ids);
+  const found = new Set(rows.map((r) => r.id));
+  removeNotificationsFromCache(queryClient, userId, ids.filter((id) => !found.has(id)));
+  patchNotificationsInCache(queryClient, userId, rows);
+  return rows;
+}
+
+async function settleRows(queryClient: QueryClient, userId: string, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  try {
+    await rereadRows(queryClient, userId, ids);
+  } catch (error) {
+    console.warn('[useNotifications] could not re-read an answered request:', error);
+    await queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
+  }
+}
+
+/** A plan invite was answered outside the bell. */
+export function settleCollaborationInviteNotifications(
   userId: string,
   queryClient: QueryClient,
   opts: { sessionId: string; inviteId?: string }
 ): Promise<void> {
-  const key = notificationKeys.all(userId);
-  const list = queryClient.getQueryData<ServerNotification[]>(key) ?? [];
-  const matching = list.filter((n) => {
+  const ids = heldRows(queryClient, userId).filter((n) => {
     if (n.type !== COLLABORATION_INVITE_NOTIFICATION_TYPE) return false;
-    const d = (n.data || {}) as Record<string, unknown>;
-    const related = String(n.related_id ?? '');
-    const dataSession = String(d.sessionId ?? '');
-    const dataInvite = String(d.inviteId ?? '');
-    if (opts.inviteId && (related === opts.inviteId || dataInvite === opts.inviteId)) return true;
-    if (opts.sessionId && (related === opts.sessionId || dataSession === opts.sessionId)) return true;
-    return false;
-  });
-
-  let ids = matching.map((m) => m.id);
-
-  if (ids.length === 0) {
-    const orParts: string[] = [];
-    if (opts.inviteId) orParts.push(`related_id.eq.${opts.inviteId}`);
-    if (opts.sessionId) orParts.push(`related_id.eq.${opts.sessionId}`);
-    if (orParts.length === 0) return;
-
-    const { data: fromDb, error: fetchErr } = await supabase
-      .from('notifications')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('type', COLLABORATION_INVITE_NOTIFICATION_TYPE)
-      .or(orParts.join(','));
-
-    if (fetchErr) {
-      console.warn('[useNotifications] dismissCollaborationInviteNotifications fetch:', fetchErr.message);
-      await queryClient.invalidateQueries({ queryKey: key });
-      return;
-    }
-    ids = (fromDb ?? []).map((r) => r.id);
-    if (ids.length === 0 && opts.sessionId) {
-      const { data: byDataSession, error: dsErr } = await supabase
-        .from('notifications')
-        .select('id')
-        .eq('user_id', userId)
-        .eq('type', COLLABORATION_INVITE_NOTIFICATION_TYPE)
-        .filter('data->>sessionId', 'eq', opts.sessionId);
-      if (dsErr) {
-        console.warn('[useNotifications] dismissCollaborationInviteNotifications data filter:', dsErr.message);
-        await queryClient.invalidateQueries({ queryKey: key });
-        return;
-      }
-      ids = (byDataSession ?? []).map((r) => r.id);
-    }
-  }
-
-  if (ids.length === 0) return;
-  const { error } = await supabase.from('notifications').delete().in('id', ids);
-  if (error) {
-    console.warn('[useNotifications] dismissCollaborationInviteNotifications:', error.message);
-    await queryClient.invalidateQueries({ queryKey: key });
-    return;
-  }
-
-  queryClient.setQueryData<ServerNotification[]>(
-    key,
-    (old = []) => old.filter((n) => !ids.includes(n.id))
-  );
+    const about = [n.related_id, n.data?.sessionId, n.data?.inviteId];
+    return about.includes(opts.sessionId) || (opts.inviteId !== undefined && about.includes(opts.inviteId));
+  }).map((n) => n.id);
+  return settleRows(queryClient, userId, ids);
 }
 
-/**
- * Dismiss notification(s) matching a specific entity by related_id and type.
- * Call from out-of-sheet action handlers (useFriends, usePairings, etc.)
- * after the entity is resolved, so the notification sheet updates instantly
- * without waiting for the DB trigger's Realtime DELETE event.
- */
-export async function dismissNotificationByEntity(
+/** A friend or pair request was answered outside the bell (useFriends, usePairings). */
+export function settleNotificationByEntity(
   userId: string,
   queryClient: QueryClient,
   opts: { relatedId: string; type: string }
 ): Promise<void> {
-  const key = notificationKeys.all(userId);
-  const list = queryClient.getQueryData<ServerNotification[]>(key) ?? [];
-
-  // Find matching notification(s) in cache
-  const matching = list.filter(
-    (n) => n.type === opts.type && n.related_id === opts.relatedId
-  );
-
-  let ids = matching.map((m) => m.id);
-
-  // If not in cache (e.g., cache stale or paginated out), query DB
-  if (ids.length === 0) {
-    const { data, error } = await supabase
-      .from('notifications')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('type', opts.type)
-      .eq('related_id', opts.relatedId);
-
-    if (error || !data || data.length === 0) return;
-    ids = data.map((r) => r.id);
-  }
-
-  // Delete from DB (fire-and-forget — the DB trigger will also clean up)
-  supabase
-    .from('notifications')
-    .delete()
-    .in('id', ids)
-    .then(({ error }) => {
-      if (error) console.warn('[dismissNotificationByEntity]', error.message);
-    });
-
-  // Optimistic cache removal (instant UX)
-  queryClient.setQueryData<ServerNotification[]>(
-    key,
-    (old = []) => old.filter((n) => !ids.includes(n.id))
-  );
+  const ids = heldRows(queryClient, userId)
+    .filter((n) => n.type === opts.type && n.related_id === opts.relatedId)
+    .map((n) => n.id);
+  return settleRows(queryClient, userId, ids);
 }
 
 // ── Fetch functions ──────────────────────────────────────────────────────────
 
+type Cursor = { created_at: string; id: string };
+
+/** Rows that stand alone, newest first. Rows made in the same instant are told apart by id. */
 async function fetchNotifications(
   userId: string,
-  limit: number = INITIAL_FETCH_LIMIT,
-  cursor?: string
+  limit: number = INBOX_PAGE,
+  cursor?: Cursor
 ): Promise<ServerNotification[]> {
   let query = supabase
     .from('notifications')
@@ -231,11 +235,17 @@ async function fetchNotifications(
     .not('type', 'like', 'stripe.%')
     .not('type', 'like', 'business.%')
     .not('type', 'like', 'admin.%')
+    .is('stack', null)
+    .is('deleted_at', null)
+    .is('in_app_suppressed_at', null)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(limit);
 
   if (cursor) {
-    query = query.lt('created_at', cursor);
+    query = query.or(
+      `created_at.lt."${cursor.created_at}",and(created_at.eq."${cursor.created_at}",id.lt."${cursor.id}")`
+    );
   }
 
   const { data, error } = await query;
@@ -248,6 +258,100 @@ async function fetchNotifications(
   return (data ?? []) as ServerNotification[];
 }
 
+/** Requests and payments older than the first page that still need the person. */
+async function fetchOlderNeedsYou(userId: string, before: Cursor): Promise<ServerNotification[]> {
+  const older = (kinds: readonly string[], unreadOnly: boolean) => {
+    const query = supabase
+      .from('notifications')
+      .select('*')
+      .eq('user_id', userId)
+      .not('type', 'like', 'stripe.%')
+      .not('type', 'like', 'business.%')
+      .not('type', 'like', 'admin.%')
+      .in('type', [...kinds])
+      .is('stack', null)
+      .is('deleted_at', null)
+      .is('in_app_suppressed_at', null)
+      .lt('created_at', before.created_at)
+      .order('created_at', { ascending: false })
+      .limit(INBOX_PAGE);
+    return unreadOnly ? query.eq('is_read', false) : query;
+  };
+  const answers = await Promise.all([older(REQUEST_KINDS, false), older(PAYMENT_KINDS, true)]);
+  return answers.flatMap(({ data, error }) => {
+    if (error) throw error;
+    return (data ?? []) as ServerNotification[];
+  });
+}
+
+/** The list as far as it was loaded, corrected for what happened while it was read. */
+async function readList(userId: string): Promise<ServerNotification[]> {
+  const book = ledgerOf(userId);
+  const since = book.start();
+  let whole = false;
+  try {
+    const limit = Math.min(INBOX_READ_MAX, Math.max(INBOX_PAGE, book.window?.size ?? 0));
+    const page = await fetchNotifications(userId, limit);
+    const oldest = page[page.length - 1] ?? null;
+    const complete = page.length < limit;
+    const extra = complete || !oldest ? [] : await fetchOlderNeedsYou(userId, oldest);
+    book.window = { size: page.length, oldest, complete };
+    whole = true;
+    return book.reconcile(mergeRows(page, extra), since, 'list');
+  } finally {
+    book.finish(since, whole);
+  }
+}
+
+async function readNews(userId: string): Promise<ServerNotification[]> {
+  const book = ledgerOf(userId);
+  const since = book.start();
+  try {
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('*')
+      .eq('user_id', userId)
+      .not('type', 'like', 'stripe.%')
+      .not('type', 'like', 'business.%')
+      .not('type', 'like', 'admin.%')
+      .eq('stack', NEWS_STACK)
+      .is('deleted_at', null)
+      .is('in_app_suppressed_at', null)
+      .order('created_at', { ascending: false })
+      .limit(NEWS_LIMIT);
+    if (error) throw error;
+    return book.reconcile((data ?? []) as ServerNotification[], since, 'news').slice(0, NEWS_LIMIT);
+  } finally {
+    book.finish(since, false);
+  }
+}
+
+/** Every "From Mingla" id, for removing the whole row. */
+async function fetchNewsIds(userId: string): Promise<string[]> {
+  const ids: string[] = [];
+  let before: string | null = null;
+  for (;;) {
+    let query = supabase
+      .from('notifications')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('stack', NEWS_STACK)
+      .not('type', 'like', 'stripe.%')
+      .not('type', 'like', 'business.%')
+      .not('type', 'like', 'admin.%')
+      .is('deleted_at', null)
+      .order('id', { ascending: false })
+      .limit(INBOX_READ_MAX);
+    if (before) query = query.lt('id', before);
+    const { data, error } = await query;
+    if (error) throw error;
+    const page = ((data ?? []) as { id: string }[]).map((r) => r.id);
+    ids.push(...page);
+    if (page.length < INBOX_READ_MAX) return ids;
+    before = page[page.length - 1];
+  }
+}
+
 /**
  * #4943 B13 — catch-up read for the notifications live-update manager: the newest `limit` rows
  * of the list (newest first), which it reconciles with the cache by id on every join and rejoin.
@@ -257,7 +361,7 @@ export function fetchNotificationsPage(userId: string, limit: number): Promise<S
   return fetchNotifications(userId, limit);
 }
 
-/** #4943 B13 — the rows a broadcast named (it carries ids only). Same Explorer filter. */
+/** #4943 B13 — the rows a broadcast named (it carries ids only), From Mingla rows included. */
 export async function fetchNotificationsByIds(
   userId: string,
   ids: string[]
@@ -270,6 +374,8 @@ export async function fetchNotificationsByIds(
     .not('type', 'like', 'stripe.%')
     .not('type', 'like', 'business.%')
     .not('type', 'like', 'admin.%')
+    .is('deleted_at', null)
+    .is('in_app_suppressed_at', null)
     .in('id', ids);
   if (error) throw error;
   return (data ?? []) as ServerNotification[];
@@ -279,28 +385,29 @@ export async function fetchNotificationsByIds(
  * #4943 B13 — upsert rows into the notification list cache, deduped by id and kept newest first.
  * Both live paths (postgres_changes and the private broadcast) and catch-up write through this,
  * so a notification delivered twice shows once. Returns the ids that were not in the list before.
+ * #4931: Host rows never enter, and From Mingla rows go to their own list.
  */
 export function upsertNotificationsInCache(
   queryClient: QueryClient,
   userId: string,
   rows: ServerNotification[]
 ): string[] {
-  const inserted: string[] = [];
-  if (rows.length === 0) return inserted;
-  queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old = []) => {
-    const byId = new Map(old.map((n) => [n.id, n] as const));
-    for (const row of rows) {
-      if (!byId.has(row.id)) inserted.push(row.id);
-      byId.set(row.id, row);
-    }
-    return [...byId.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  });
-  return inserted;
+  const book = ledgerOf(userId);
+  const shown = rows.map((row) => book.arrived(row)).filter((row): row is ServerNotification => row !== null);
+  const list = shown.filter((row) => placeOf(row) === 'list');
+  const held = new Set((queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? []).map((n) => n.id));
+  // A live row can come before the first read; the read that follows keeps it.
+  if (list.length > 0) {
+    queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old = []) => old);
+  }
+  putIn(queryClient, userId, shown);
+  return list.filter((row) => !held.has(row.id)).map((row) => row.id);
 }
 
 /**
- * #4943 B13 — replace rows the list already holds (an `updated` broadcast). Never adds a row: an
- * update for a notification the list has not loaded is not a new notification.
+ * #4943 B13 — rows the server changed (an `updated` broadcast or a postgres UPDATE). Not a new
+ * notification, so no buzz. #4931: a row that left the list comes back when it was restored on
+ * another device or got a new message, but only within the part of the list that has loaded.
  */
 export function patchNotificationsInCache(
   queryClient: QueryClient,
@@ -308,10 +415,30 @@ export function patchNotificationsInCache(
   rows: ServerNotification[]
 ): void {
   if (rows.length === 0) return;
-  const byId = new Map(rows.map((r) => [r.id, r] as const));
-  queryClient.setQueryData<ServerNotification[]>(notificationKeys.all(userId), (old) =>
-    old ? old.map((n) => byId.get(n.id) ?? n) : old
-  );
+  const book = ledgerOf(userId);
+  const held = new Set(heldRows(queryClient, userId).map((n) => n.id));
+  const oldest = book.window && !book.window.complete ? book.window.oldest : null;
+  const news = queryClient.getQueryData<ServerNotification[]>(notificationKeys.news(userId)) ?? [];
+  const loaded = (row: ServerNotification): boolean => {
+    if (held.has(row.id)) return true;
+    if (placeOf(row) === 'news') {
+      return news.length < NEWS_LIMIT || Date.parse(row.created_at) >= Date.parse(news[news.length - 1].created_at);
+    }
+    return isWaitingRequest(row) || (book.window !== null && (oldest === null || newestFirst(row, oldest) <= 0));
+  };
+  const hidden = rows.filter((row) => placeOf(row) === 'hidden').map((row) => row.id);
+  const shown = rows.map((row) => book.arrived(row)).filter((row): row is ServerNotification => row !== null);
+  takeOut(queryClient, userId, hidden);
+  putIn(queryClient, userId, shown.filter(loaded));
+}
+
+/** The answer already went through; a failed refresh of the plans must not read as a failed answer. */
+async function refreshSessions(onResolved: (() => void | Promise<void>) | undefined): Promise<void> {
+  try {
+    await onResolved?.();
+  } catch (error) {
+    console.warn('[useNotifications] could not refresh plans after an answer:', error);
+  }
 }
 
 // ── Hook ─────────────────────────────────────────────────────────────────────
@@ -321,27 +448,48 @@ export function useNotifications(
   options?: UseNotificationsOptions
 ): UseNotificationsReturn {
   const queryClient = useQueryClient();
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
   const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
   const realtimeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const onCollaborationInviteResolvedRef = useRef(options?.onCollaborationInviteResolved);
   onCollaborationInviteResolvedRef.current = options?.onCollaborationInviteResolved;
 
-  // ── Main query ──
+  // ── The two lists ──
   const {
-    data: notifications = [],
+    data: cached,
+    dataUpdatedAt,
     isLoading,
     isError,
     refetch,
   } = useQuery<ServerNotification[]>({
     queryKey: notificationKeys.all(userId ?? ''),
-    queryFn: () => fetchNotifications(userId!),
+    queryFn: () => readList(userId!),
     enabled: !!userId,
     staleTime: 30_000, // 30 seconds
     refetchOnWindowFocus: false,
   });
+  const { data: cachedNews, refetch: refetchNews } = useQuery<ServerNotification[]>({
+    queryKey: notificationKeys.news(userId ?? ''),
+    queryFn: () => readNews(userId!),
+    enabled: !!userId,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
 
-  // ── Unread count (derived) ──
+  // A cache saved by an older version can still hold Host rows.
+  const notifications = useMemo(() => (cached ?? []).filter((n) => placeOf(n) === 'list'), [cached]);
+  const news = useMemo(() => (cachedNews ?? []).filter((n) => placeOf(n) === 'news'), [cachedNews]);
+
+  // Logout clears everything, including what this phone still remembers about the list.
+  useEffect(() => {
+    if (!userId) ledger = null;
+  }, [userId]);
+
+  useEffect(() => {
+    if (userId) setHasMore(ledgerOf(userId).window?.complete === false);
+  }, [userId, dataUpdatedAt]);
+
+  // ── Unread count: rows that stand alone ──
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.is_read).length,
     [notifications]
@@ -363,22 +511,13 @@ export function useNotifications(
         },
         (payload) => {
           const newNotification = payload.new as ServerNotification;
+          // #4931: this channel carries every row of the person; the Host app's stay out.
+          if (!newNotification?.id || !isExplorerNotificationType(newNotification.type)) return;
           // #4943 B13 side by side: record that postgres_changes delivered it (timing only).
-          if (isExplorerNotificationType(newNotification?.type)) {
-            notePostgresNotification(userId, newNotification.id);
-          }
-          let isNew = false;
-          queryClient.setQueryData<ServerNotification[]>(
-            notificationKeys.all(userId),
-            (old = []) => {
-              // Deduplicate (the private broadcast may have delivered it first)
-              if (old.some((n) => n.id === newNotification.id)) return old;
-              isNew = true;
-              return [newNotification, ...old];
-            }
-          );
+          notePostgresNotification(userId, newNotification.id);
+          const inserted = upsertNotificationsInCache(queryClient, userId, [newNotification]);
           // Haptic feedback for a notification shown for the first time
-          if (isNew) {
+          if (inserted.length > 0) {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch((e) => console.warn('[useNotifications] Haptic feedback failed:', e));
           }
         }
@@ -393,10 +532,8 @@ export function useNotifications(
         },
         (payload) => {
           const updated = payload.new as ServerNotification;
-          queryClient.setQueryData<ServerNotification[]>(
-            notificationKeys.all(userId),
-            (old = []) => old.map((n) => (n.id === updated.id ? updated : n))
-          );
+          if (!updated?.id || !isExplorerNotificationType(updated.type)) return;
+          patchNotificationsInCache(queryClient, userId, [updated]);
         }
       )
       .on(
@@ -409,11 +546,7 @@ export function useNotifications(
         },
         (payload) => {
           const deletedId = (payload.old as { id?: string })?.id;
-          if (!deletedId) return;
-          queryClient.setQueryData<ServerNotification[]>(
-            notificationKeys.all(userId),
-            (old = []) => old.filter((n) => n.id !== deletedId)
-          );
+          if (deletedId) removeNotificationsFromCache(queryClient, userId, [deletedId]);
         }
       )
       .subscribe();
@@ -426,394 +559,275 @@ export function useNotifications(
     };
   }, [userId, queryClient]);
 
-  // ── Mutations ──
+  // ── Read ──
 
-  const markAsRead = useCallback(
-    async (notificationId: string) => {
+  /** `ids` null marks every row of this app. The server never touches the Host app's rows. */
+  const read = useCallback(
+    async (ids: string[] | null) => {
       if (!userId) return;
-      // Optimistic update
-      queryClient.setQueryData<ServerNotification[]>(
-        notificationKeys.all(userId),
-        (old = []) =>
-          old.map((n) =>
-            n.id === notificationId
-              ? { ...n, is_read: true, read_at: new Date().toISOString() }
-              : n
-          )
-      );
+      const book = ledgerOf(userId);
+      const marked = heldRows(queryClient, userId)
+        .filter((n) => !n.is_read && (ids === null || ids.includes(n.id)))
+        .map((n) => n.id);
+      book.reading(marked);
+      changeLists(queryClient, userId, (rows) => rows.map((n) => (marked.includes(n.id) ? asRead(n) : n)));
 
-      // Update iOS badge count to match new unread count
-      const cached = queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId));
-      const unreadCount = cached?.filter(n => !n.is_read).length ?? 0;
-      if (unreadCount === 0) {
-        clearNotificationBadge();
-      }
+      const list = queryClient.getQueryData<ServerNotification[]>(notificationKeys.all(userId)) ?? [];
       // Note: OneSignal RN SDK v5 doesn't expose setBadgeCount for non-zero values.
       // Badge increments via push payload; clearAll resets to 0 when all are read.
+      if (!list.some((n) => !n.is_read && placeOf(n) === 'list')) clearNotificationBadge();
 
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_read: true, read_at: new Date().toISOString() })
-        .eq('id', notificationId);
+      const { error } = await supabase.rpc('inbox_read_v1', { p_app: 'explorer', p_ids: ids });
+      book.readDone(marked, !error);
       if (error) {
-        console.warn('[useNotifications] markAsRead error:', error.message);
-        queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
+        console.warn('[useNotifications] mark read error:', error.message);
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.news(userId) });
       }
     },
     [userId, queryClient]
   );
 
-  const markAllAsRead = useCallback(async () => {
-    if (!userId) return;
-    // Optimistic update
-    queryClient.setQueryData<ServerNotification[]>(
-      notificationKeys.all(userId),
-      (old = []) =>
-        old.map((n) => ({ ...n, is_read: true, read_at: n.read_at ?? new Date().toISOString() }))
-    );
-    // Reset iOS badge count (Block 3 Pass 2 — hardened 2026-03-21)
-    clearNotificationBadge();
-    const { error } = await supabase
-      .from('notifications')
-      .update({ is_read: true, read_at: new Date().toISOString() })
-      .eq('user_id', userId)
-      .eq('is_read', false);
-    if (error) {
-      console.warn('[useNotifications] markAllAsRead error:', error.message);
-      queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
-    }
-  }, [userId, queryClient]);
+  const markAsRead = useCallback((notificationId: string) => read([notificationId]), [read]);
+  const markAllAsRead = useCallback(() => read(null), [read]);
+  const markNewsRead = useCallback(async () => {
+    const unread = news.filter((n) => !n.is_read).map((n) => n.id);
+    if (unread.length > 0) await read(unread);
+  }, [news, read]);
 
-  const deleteNotification = useCallback(
-    async (notificationId: string) => {
-      if (!userId) return;
-      // Optimistic update
-      queryClient.setQueryData<ServerNotification[]>(
-        notificationKeys.all(userId),
-        (old = []) => old.filter((n) => n.id !== notificationId)
-      );
-      const { error } = await supabase
-        .from('notifications')
-        .delete()
-        .eq('id', notificationId);
-      if (error) {
-        console.warn('[useNotifications] deleteNotification error:', error.message);
-        queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
-      }
+  // ── Remove, and Undo ──
+
+  const remove = useCallback(
+    (rows: ServerNotification[], serverIds: () => Promise<string[] | null>): NotificationRemoval => {
+      if (!userId) return { count: 0, settled: Promise.resolve({ ok: true, count: 0 }), undo: async () => true };
+      const book = ledgerOf(userId);
+      const ids = rows.map((r) => r.id);
+      book.removing(ids);
+      takeOut(queryClient, userId, ids);
+
+      let removed: string[] = [];
+      const settled = (async (): Promise<{ ok: boolean; count: number }> => {
+        try {
+          const { data, error } = await supabase.rpc('inbox_remove_v1', { p_app: 'explorer', p_ids: await serverIds() });
+          if (error) throw error;
+          removed = (data ?? []) as string[];
+          book.removalDone([...new Set([...ids, ...removed])]);
+          takeOut(queryClient, userId, removed);
+          return { ok: true, count: removed.length };
+        } catch (error) {
+          console.warn('[useNotifications] remove error:', error);
+          book.back(rows);
+          putIn(queryClient, userId, rows);
+          // It may have gone through all the same: show what the table says.
+          void queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
+          void queryClient.invalidateQueries({ queryKey: notificationKeys.news(userId) });
+          return { ok: false, count: 0 };
+        }
+      })();
+
+      const undo = async (): Promise<boolean> => {
+        const { ok } = await settled;
+        if (!ok || removed.length === 0) return ok;
+        const { data, error } = await supabase.rpc('inbox_restore_v1', { p_app: 'explorer', p_ids: removed });
+        if (error) {
+          console.warn('[useNotifications] undo error:', error.message);
+          return false;
+        }
+        const back = new Set((data ?? []) as string[]);
+        const mine = rows.filter((r) => back.has(r.id));
+        book.back(mine);
+        putIn(queryClient, userId, mine);
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.news(userId) });
+        return true;
+      };
+
+      return { count: rows.length, settled, undo };
     },
     [userId, queryClient]
   );
 
-  const clearAll = useCallback(async () => {
-    if (!userId) return;
-    // Optimistic update
-    queryClient.setQueryData<ServerNotification[]>(
-      notificationKeys.all(userId),
-      () => []
-    );
-    const { error } = await supabase
-      .from('notifications')
-      .delete()
-      .eq('user_id', userId);
-    if (error) {
-      console.warn('[useNotifications] clearAll error:', error.message);
-      queryClient.invalidateQueries({ queryKey: notificationKeys.all(userId) });
-    }
-  }, [userId, queryClient]);
+  const removeNotifications = useCallback(
+    (ids: string[]) => remove([...notifications, ...news].filter((n) => ids.includes(n.id)), async () => ids),
+    [notifications, news, remove]
+  );
+
+  const clearRead = useCallback(
+    () => remove([...notifications, ...news].filter((n) => n.is_read && !isWaitingRequest(n)), async () => null),
+    [notifications, news, remove]
+  );
+
+  const removeNews = useCallback(() => remove(news, () => fetchNewsIds(userId!)), [news, remove, userId]);
 
   // ── Pagination ──
 
+  const loadingMoreRef = useRef(false);
   const loadMore = useCallback(async () => {
-    if (!userId || !hasMore || notifications.length === 0) return;
-    const lastItem = notifications[notifications.length - 1];
+    if (!userId || loadingMoreRef.current) return;
+    const book = ledgerOf(userId);
+    const from = book.window;
+    if (!from || from.complete || !from.oldest) return;
+    loadingMoreRef.current = true;
+    const since = book.start();
     try {
-      const moreItems = await fetchNotifications(userId, PAGE_SIZE, lastItem.created_at);
-      if (moreItems.length < PAGE_SIZE) {
-        setHasMore(false);
-      }
-      if (moreItems.length > 0) {
-        queryClient.setQueryData<ServerNotification[]>(
-          notificationKeys.all(userId),
-          (old = []) => {
-            const existingIds = new Set(old.map((n) => n.id));
-            const newItems = moreItems.filter((n) => !existingIds.has(n.id));
-            return [...old, ...newItems];
-          }
-        );
-      }
+      const page = await fetchNotifications(userId, INBOX_PAGE, from.oldest);
+      // A refresh finished meanwhile: it owns the window now.
+      if (book.window !== from) return;
+      const complete = page.length < INBOX_PAGE;
+      book.window = { size: from.size + page.length, oldest: page[page.length - 1] ?? from.oldest, complete };
+      putIn(queryClient, userId, book.reconcile(page, since, 'list'));
+      setHasMore(!complete);
     } catch (err) {
       console.warn('[useNotifications] loadMore error:', err);
+    } finally {
+      book.finish(since, false);
+      loadingMoreRef.current = false;
     }
-  }, [userId, hasMore, notifications, queryClient]);
+  }, [userId, queryClient]);
 
   // ── Refresh ──
 
   const refresh = useCallback(async () => {
     if (!userId) return;
-    setHasMore(true);
-    await refetch();
-  }, [userId, refetch]);
+    await Promise.all([refetch(), refetchNews()]);
+  }, [userId, refetch, refetchNews]);
 
-  // ── Action helpers ──
+  // ── Answering a request ──
 
-  const addPendingAction = useCallback((notificationId: string) => {
-    setPendingActions((prev) => new Set(prev).add(notificationId));
-  }, []);
+  const answeringRef = useRef<Set<string>>(new Set());
 
-  const removePendingAction = useCallback((notificationId: string) => {
-    setPendingActions((prev) => {
-      const next = new Set(prev);
-      next.delete(notificationId);
-      return next;
-    });
-  }, []);
-
-  // ── Accept/Decline Friend Request ──
-
-  const acceptFriendRequestAction = useCallback(
-    async (requestId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
+  /**
+   * One answer at a time per row: a second tap, on either button, does nothing while the first is
+   * on its way. Whatever comes back, the row is read again. Settled or gone means it is answered,
+   * here or elsewhere. Still waiting after a failure means it failed, and the row stays.
+   */
+  const answer = useCallback(
+    async (notificationId: string, send: (uid: string) => Promise<void>) => {
+      if (!userId || answeringRef.current.has(notificationId)) return;
+      answeringRef.current.add(notificationId);
+      setPendingActions(new Set(answeringRef.current));
       try {
-        // Use atomic RPC — creates bidirectional friends rows, triggers pair visibility, etc.
-        const { error } = await supabase.rpc('accept_friend_request_atomic', {
-          p_request_id: requestId,
-        });
-        if (error) throw error;
-
-        // Invalidate friends + pairings cache (RPC may reveal hidden pair requests)
-        queryClient.invalidateQueries({ queryKey: ['friends'] });
-        queryClient.invalidateQueries({ queryKey: ['pairings'] });
-        queryClient.invalidateQueries({ queryKey: circleKeys.all });
-        // Track in Mixpanel
-        mixpanelService.trackFriendRequestAccepted({
-          requestId,
-          senderName: '',
-        });
-        // Delete the notification
-        await deleteNotification(notificationId);
-      } catch (err) {
-        // Entity already resolved (accepted/declined elsewhere) — clear stale notification.
-        console.warn('[useNotifications] acceptFriendRequest: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
+        try {
+          await send(userId);
+        } catch (failure) {
+          let row: ServerNotification | undefined;
+          try {
+            row = (await rereadRows(queryClient, userId, [notificationId]))[0];
+          } catch {
+            throw failure;
+          }
+          if (row && isWaitingRequest(row)) throw failure;
+          return;
+        }
+        await settleRows(queryClient, userId, [notificationId]);
       } finally {
-        removePendingAction(notificationId);
+        answeringRef.current.delete(notificationId);
+        setPendingActions(new Set(answeringRef.current));
       }
     },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction]
+    [userId, queryClient]
+  );
+
+  const acceptFriendRequestAction = useCallback(
+    (requestId: string, notificationId: string) => answer(notificationId, async () => {
+      // Use atomic RPC — creates bidirectional friends rows, triggers pair visibility, etc.
+      const { error } = await supabase.rpc('accept_friend_request_atomic', { p_request_id: requestId });
+      if (error) throw error;
+      // Invalidate friends + pairings cache (RPC may reveal hidden pair requests)
+      queryClient.invalidateQueries({ queryKey: ['friends'] });
+      queryClient.invalidateQueries({ queryKey: ['pairings'] });
+      queryClient.invalidateQueries({ queryKey: circleKeys.all });
+      mixpanelService.trackFriendRequestAccepted({ requestId, senderName: '' });
+    }),
+    [answer, queryClient]
   );
 
   const declineFriendRequestAction = useCallback(
-    async (requestId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
-      try {
-        const { error } = await supabase
-          .from('friend_requests')
-          .update({ status: 'declined' })
-          .eq('id', requestId);
-        if (error) throw error;
-
-        queryClient.invalidateQueries({ queryKey: ['friends'] });
-        await deleteNotification(notificationId);
-      } catch (err) {
-        console.warn('[useNotifications] declineFriendRequest: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
-      } finally {
-        removePendingAction(notificationId);
-      }
-    },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction]
+    (requestId: string, notificationId: string) => answer(notificationId, async () => {
+      const { error } = await supabase
+        .from('friend_requests')
+        .update({ status: 'declined' })
+        .eq('id', requestId)
+        // Accepted elsewhere a moment ago: declining must not undo it.
+        .eq('status', 'pending');
+      if (error) throw error;
+      queryClient.invalidateQueries({ queryKey: ['friends'] });
+    }),
+    [answer, queryClient]
   );
 
-  // ── Accept/Decline Pair Request ──
-
   const acceptPairRequestAction = useCallback(
-    async (requestId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
-      try {
-        // Use the same service function as the existing code
-        const { acceptPairRequest: acceptPairSvc } = await import('../services/pairingService');
-        const result = await acceptPairSvc(requestId);
-        queryClient.invalidateQueries({ queryKey: ['pairings'] });
-        queryClient.invalidateQueries({ queryKey: circleKeys.all });
-        // Fire-and-forget notification to the sender
-        try {
-          const senderId = result?.pairedWithUserId
-            || notifications.find(n => n.id === notificationId)?.actor_id;
-          if (senderId && userId) {
-            const { trackedInvoke } = await import('../services/supabase');
-            trackedInvoke('send-pair-accepted-notification', {
-              body: { accepterId: userId, senderId, requestId },
-            }).catch(err => console.warn('[useNotifications] pair accepted notification failed:', err));
-          }
-        } catch (notifyErr) {
-          console.warn('[useNotifications] pair accepted notification setup failed:', notifyErr);
-        }
-        // Track in Mixpanel
-        mixpanelService.trackPairRequestAccepted({
-          sender_name: '',
-        });
-        await deleteNotification(notificationId);
-      } catch (err) {
-        console.warn('[useNotifications] acceptPairRequest: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
-      } finally {
-        removePendingAction(notificationId);
+    (requestId: string, notificationId: string) => answer(notificationId, async (uid) => {
+      const { acceptPairRequest: acceptPairSvc } = await import('../services/pairingService');
+      const result = await acceptPairSvc(requestId);
+      queryClient.invalidateQueries({ queryKey: ['pairings'] });
+      queryClient.invalidateQueries({ queryKey: circleKeys.all });
+      // Fire-and-forget notification to the sender
+      const senderId = result?.pairedWithUserId
+        || heldRows(queryClient, uid).find((n) => n.id === notificationId)?.actor_id;
+      if (senderId) {
+        void import('../services/supabase')
+          .then(({ trackedInvoke }) => trackedInvoke('send-pair-accepted-notification', {
+            body: { accepterId: uid, senderId, requestId },
+          }))
+          .catch((err) => console.warn('[useNotifications] pair accepted notification failed:', err));
       }
-    },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction, notifications]
+      mixpanelService.trackPairRequestAccepted({ sender_name: '' });
+    }),
+    [answer, queryClient]
   );
 
   const declinePairRequestAction = useCallback(
-    async (requestId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
-      try {
-        const { declinePairRequest: declinePairSvc } = await import('../services/pairingService');
-        await declinePairSvc(requestId);
-        queryClient.invalidateQueries({ queryKey: ['pairings'] });
-        await deleteNotification(notificationId);
-      } catch (err) {
-        console.warn('[useNotifications] declinePairRequest: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
-      } finally {
-        removePendingAction(notificationId);
-      }
-    },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction]
+    (requestId: string, notificationId: string) => answer(notificationId, async () => {
+      const { declinePairRequest: declinePairSvc } = await import('../services/pairingService');
+      await declinePairSvc(requestId);
+      queryClient.invalidateQueries({ queryKey: ['pairings'] });
+    }),
+    [answer, queryClient]
   );
 
-  // ── Accept/Decline Collaboration Invite ──
-  // Uses the shared service that handles the FULL acceptance flow:
-  // invite status → participant upsert → session activation → board creation → preferences seed.
-  // The old implementation only updated the invite status, which caused the session to vanish
-  // from the pill bar (invite no longer 'pending', but user never added as participant).
-
+  // Uses the shared service that handles the FULL acceptance flow: invite status, participant,
+  // session activation, board creation.
   const acceptCollaborationInviteAction = useCallback(
-    async (inviteId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
-      try {
-        const { acceptCollaborationInvite } = await import('../services/collaborationInviteService');
-        const result = await acceptCollaborationInvite({ userId, inviteId });
-        if (!result.success) {
-          // Invite already processed — still clear the stale notification
-          await deleteNotification(notificationId);
-          return;
-        }
-
-        mixpanelService.trackCollaborationSessionJoined({
-          session_id: result.sessionId ?? inviteId,
-          session_name: result.sessionName ?? '',
-        });
-
-        // Invalidate all session-related caches so the pill bar and board views refresh
-        queryClient.invalidateQueries({ queryKey: ['collaboration'] });
-        queryClient.invalidateQueries({ queryKey: ['boards'] });
-        const onResolved = onCollaborationInviteResolvedRef.current;
-        if (onResolved) {
-          await Promise.resolve(onResolved());
-        }
-        await deleteNotification(notificationId);
-      } catch (err) {
-        console.warn('[useNotifications] acceptCollaborationInvite: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
-      } finally {
-        removePendingAction(notificationId);
-      }
-    },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction]
+    (inviteId: string, notificationId: string) => answer(notificationId, async (uid) => {
+      const { acceptCollaborationInvite } = await import('../services/collaborationInviteService');
+      const result = await acceptCollaborationInvite({ userId: uid, inviteId });
+      if (!result.success) throw new Error(result.error ?? 'invite not accepted');
+      mixpanelService.trackCollaborationSessionJoined({
+        session_id: result.sessionId ?? inviteId,
+        session_name: result.sessionName ?? '',
+      });
+      // Invalidate all session-related caches so the pill bar and board views refresh
+      queryClient.invalidateQueries({ queryKey: ['collaboration'] });
+      queryClient.invalidateQueries({ queryKey: ['boards'] });
+      await refreshSessions(onCollaborationInviteResolvedRef.current);
+    }),
+    [answer, queryClient]
   );
 
   const declineCollaborationInviteAction = useCallback(
-    async (inviteId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
-      try {
-        const { declineCollaborationInvite } = await import('../services/collaborationInviteService');
-        const result = await declineCollaborationInvite({ userId, inviteId });
-        if (!result.success) {
-          // Invite already processed — still clear the stale notification
-          await deleteNotification(notificationId);
-          return;
-        }
-
-        queryClient.invalidateQueries({ queryKey: ['collaboration'] });
-        const onResolved = onCollaborationInviteResolvedRef.current;
-        if (onResolved) {
-          await Promise.resolve(onResolved());
-        }
-        await deleteNotification(notificationId);
-      } catch (err) {
-        console.warn('[useNotifications] declineCollaborationInvite: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
-      } finally {
-        removePendingAction(notificationId);
-      }
-    },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction]
-  );
-
-  // ── Accept/Decline Link Request ──
-  // Link requests don't exist in the current codebase, but stub for future use.
-
-  const acceptLinkRequestAction = useCallback(
-    async (linkId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
-      try {
-        const { error } = await supabase
-          .from('link_requests')
-          .update({ status: 'accepted' })
-          .eq('id', linkId);
-        if (error) throw error;
-
-        queryClient.invalidateQueries({ queryKey: ['links'] });
-        await deleteNotification(notificationId);
-      } catch (err) {
-        console.warn('[useNotifications] acceptLinkRequest: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
-      } finally {
-        removePendingAction(notificationId);
-      }
-    },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction]
-  );
-
-  const declineLinkRequestAction = useCallback(
-    async (linkId: string, notificationId: string) => {
-      if (!userId) return;
-      addPendingAction(notificationId);
-      try {
-        const { error } = await supabase
-          .from('link_requests')
-          .update({ status: 'declined' })
-          .eq('id', linkId);
-        if (error) throw error;
-
-        queryClient.invalidateQueries({ queryKey: ['links'] });
-        await deleteNotification(notificationId);
-      } catch (err) {
-        console.warn('[useNotifications] declineLinkRequest: entity likely already resolved, clearing notification:', err);
-        await deleteNotification(notificationId);
-      } finally {
-        removePendingAction(notificationId);
-      }
-    },
-    [userId, queryClient, deleteNotification, addPendingAction, removePendingAction]
+    (inviteId: string, notificationId: string) => answer(notificationId, async (uid) => {
+      const { declineCollaborationInvite } = await import('../services/collaborationInviteService');
+      const result = await declineCollaborationInvite({ userId: uid, inviteId });
+      if (!result.success) throw new Error(result.error ?? 'invite not declined');
+      queryClient.invalidateQueries({ queryKey: ['collaboration'] });
+      await refreshSessions(onCollaborationInviteResolvedRef.current);
+    }),
+    [answer, queryClient]
   );
 
   return {
     notifications,
+    news,
     unreadCount,
     isLoading,
     isError,
     markAsRead,
     markAllAsRead,
-    deleteNotification,
-    clearAll,
+    markNewsRead,
+    removeNotifications,
+    clearRead,
+    removeNews,
     hasMore,
     loadMore,
     refresh,
@@ -823,8 +837,6 @@ export function useNotifications(
     declinePairRequest: declinePairRequestAction,
     acceptCollaborationInvite: acceptCollaborationInviteAction,
     declineCollaborationInvite: declineCollaborationInviteAction,
-    acceptLinkRequest: acceptLinkRequestAction,
-    declineLinkRequest: declineLinkRequestAction,
     pendingActions,
   };
 }

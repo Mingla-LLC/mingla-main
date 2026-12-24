@@ -19,7 +19,7 @@
  * hug the top. The offline banner still renders ABOVE the list, in its own
  * intrinsic-height View (no flex:1), when offline.
  *
- * Over app-mobile/src/components/NotificationsSheet.tsx (COMMENT-STRIPPED) REQUIRE:
+ * Over app-mobile/src/components/notifications/NotificationsSheet.tsx (COMMENT-STRIPPED) REQUIRE:
  *   C1: the populated branch returns null when online —
  *       `if (!(isOffline && notifications.length > 0)) {` immediately followed by
  *       `return null;`.
@@ -47,7 +47,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
-const TARGET = "app-mobile/src/components/NotificationsSheet.tsx";
+const TARGET = "app-mobile/src/components/notifications/NotificationsSheet.tsx";
 
 // Strip block + line comments. The `[^:]` before `//` preserves `://` (e.g.
 // `mingla://`, `https://`) so real code is never mangled.
