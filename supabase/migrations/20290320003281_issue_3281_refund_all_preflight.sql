@@ -112,11 +112,15 @@ BEGIN
   END IF;
 
   BEGIN
-    -- Orders, passes, then the event, all before a refund touches a ticket
-    -- type's counter. A door scan holds its pass, then needs the event and the
+    -- Referral shares, orders, passes, then the event, all before a refund
+    -- touches a ticket type's counter. A refund the provider reports takes the
+    -- share before the order. A door scan holds its pass, then needs the event and the
     -- counter: with the passes first it finishes before this goes on. A tap
     -- sale's new order references the event, then needs the counter: the full
     -- event lock makes it wait at the order, holding nothing this needs.
+    PERFORM 1 FROM public.payee_shares
+      WHERE order_kind = 'ticket' AND order_id = ANY (v_order_ids) AND payee_kind = 'referral'
+      ORDER BY id FOR UPDATE;
     PERFORM 1 FROM public.orders WHERE id = ANY (v_order_ids) ORDER BY id FOR UPDATE;
     PERFORM 1 FROM public.tickets WHERE order_id = ANY (v_order_ids) ORDER BY id FOR UPDATE;
     PERFORM 1 FROM public.events WHERE id = p_event_id FOR UPDATE;

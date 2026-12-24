@@ -1153,6 +1153,8 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
   // patch; after a server refusal, without the legs already written), which
   // "Refund all & change" saves with the acknowledgement. handleConfirmSave (below) runs that save.
   const pendingSavePatchRef = useRef<Partial<EditableLiveEventFields> | null>(null);
+  // issue #3281 (bundle 7c) — what that stopped save had already written.
+  const pendingSavedLegsRef = useRef<readonly SavedLeg[]>([]);
   const acknowledgedSaveRef = useRef<(reason: string, ack: AcknowledgedSave) => Promise<void>>(
     async () => undefined,
   );
@@ -1544,6 +1546,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       setSubmitting(true);
       if (ack === undefined) {
         pendingSavePatchRef.current = null;
+        pendingSavedLegsRef.current = [];
         await sleep(SAVE_PROCESSING_MS);
       }
       // issue #3284 — `let`: the refund leg below strips the refund terms once the
@@ -1738,7 +1741,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
       // so on every failure the REST of the patch is deliberately not sent either:
       // the organiser fixes the terms (their edit stays in local state) and saves
       // again, instead of half the save landing.
-      const alreadySaved: SavedLeg[] = [];
+      const alreadySaved: SavedLeg[] = ack === undefined ? [] : [...pendingSavedLegsRef.current];
       if (patch.refundPolicy !== undefined) {
         const refundResult = await setOfferingRefundPolicy(
           liveEvent.serverEventId,
@@ -2093,6 +2096,7 @@ export const EditPublishedScreen: React.FC<EditPublishedScreenProps> = ({
             // are already written), for the dialog's save.
             const { visibility: _visibilityWritten, ...withoutVisibility } = patch;
             pendingSavePatchRef.current = visibilityWritten ? withoutVisibility : patch;
+            pendingSavedLegsRef.current = alreadySaved;
             const pendingReject = buildScheduleDialog(verdict, scheduleChange);
             setTimeout(
               () => setRejectDialog(pendingReject),

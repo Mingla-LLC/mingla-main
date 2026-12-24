@@ -1215,6 +1215,27 @@ describe("#3281 bundle 5 — refund-all runs only when it refunds every ticket h
     await act(async () => tree.unmount());
   });
 
+  test("RA-22 visibility saved by the first save, then the resumed one stops: the host is still told", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility"
+        ? { data: setVisibility, error: null }
+        : name === "business_update_live_event_atomic"
+          ? { data: null, error: { message: "recurrence_drops_occurrence" } }
+          : { data: 0, error: null });
+    mockPreflight.mockImplementationOnce(async () => ({
+      data: { ok: false, stage: "save", code: "event_date_dst_invalid" }, error: null,
+    }));
+    const { tree } = await mountEditor(dailyRun);
+    await saveChange(tree, { ...to52, visibility: "unlisted" });
+    await confirmDialog(tree);
+    nothingMoved();
+    expect(String(rejectDialog(tree)?.props.description)).toBe(
+      "Your visibility change was saved. That local time doesn't exist or occurs twice. Pick another time. No money has moved.",
+    );
+    await act(async () => tree.unmount());
+  });
+
   test("RA-22 no answer after visibility went live: the host is told it was saved", async () => {
     serverOrders = [paidA];
     mockRpc.mockImplementation(async (name) =>

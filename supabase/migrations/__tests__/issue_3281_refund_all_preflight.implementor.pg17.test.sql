@@ -458,16 +458,17 @@ END $rules$;
 
 -- ═══ Who may ask ════════════════════════════════════════════════════════════
 -- The order of its locks. Two sessions are needed to see a deadlock, and this
--- suite is one, so it pins the order that was raced by hand: orders, passes,
--- the whole event, and only then a refund (which takes a ticket type's counter).
+-- suite is one, so it pins the order that was raced by hand: referral shares,
+-- orders, passes, the whole event, and only then a refund (which takes a ticket type's counter).
 DO $locks$
 DECLARE v text := pg_get_functiondef('public.business_preflight_refund_all_save(uuid,jsonb,text,integer,jsonb)'::regprocedure);
+  s integer := position('FROM public.payee_shares' IN v);
   o integer := position('FROM public.orders WHERE id = ANY (v_order_ids) ORDER BY id FOR UPDATE;' IN v);
   t integer := position('FROM public.tickets WHERE order_id = ANY (v_order_ids) ORDER BY id FOR UPDATE;' IN v);
   e integer := position('FROM public.events WHERE id = p_event_id FOR UPDATE;' IN v);
   r integer := position('public.biz_refund_order(' IN v);
 BEGIN
-  PERFORM pg_temp.pf_assert(o > 0 AND o < t AND t < e AND e < r, 'locks: orders, passes, the event, then refunds');
+  PERFORM pg_temp.pf_assert(s > 0 AND s < o AND o < t AND t < e AND e < r, 'locks: referral shares, orders, passes, the event, then refunds');
 END $locks$;
 
 DO $who$
