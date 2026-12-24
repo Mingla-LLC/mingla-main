@@ -155,7 +155,7 @@ describe("#4764 — keyboard room and existing callers", () => {
     expect(keyboardSheetHeight(400, 0, 852, 59, 300)).toBe(400);
   });
 
-  test("SheetScrollLayout without onNaturalHeight adds no wrapper and measures nothing", () => {
+  test("SheetScrollLayout without onPart adds no wrapper and measures nothing", () => {
     TestRenderer.act(() => {
       tree = TestRenderer.create(<SheetScrollLayout footer={<Text>Go</Text>}><Text testID="child">x</Text></SheetScrollLayout>);
     });

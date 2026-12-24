@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Sheet";
 import { sheetFitHeight } from "../../components/ui/sheetFitHeight";
-import { SheetScrollLayout } from "../../components/ui/SheetScrollLayout";
+import { MeasuredSheetLayout } from "../../components/ui/MeasuredSheetLayout";
 import { useShareNetworkState } from "../../components/ui/useShareNetworkState";
 import { radius, space } from "../../constants/designSystem";
 import { useHostTheme } from "../../hooks/useHostTheme";
@@ -168,7 +168,7 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
   // instead of closing it and opening another.
   const smallSheet = (children: React.ReactNode, testID: string, buttons: React.ReactNode = null): React.ReactElement => (
     <Sheet visible onClose={props.onClose} snapPoint={sheetFitHeight(natural, insets.bottom)} testID={testID}>
-      <SheetScrollLayout
+      <MeasuredSheetLayout
         key={testID}
         onNaturalHeight={setNatural}
         contentStyle={s.sheet}
@@ -176,7 +176,7 @@ export function PhoneContactsFlow(props: PhoneContactsFlowProps): React.ReactEle
         testID={`${testID}-fit`}
       >
         {children}
-      </SheetScrollLayout>
+      </MeasuredSheetLayout>
     </Sheet>
   );
 

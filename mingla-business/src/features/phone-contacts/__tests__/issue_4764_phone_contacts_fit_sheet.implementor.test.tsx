@@ -17,8 +17,8 @@ jest.mock("../../../components/ui/Sheet", () => ({
     return react.createElement("SheetProbe", props, props.children as React.ReactNode);
   },
 }));
-jest.mock("../../../components/ui/SheetScrollLayout", () => ({
-  SheetScrollLayout: (props: Record<string, unknown>) => {
+jest.mock("../../../components/ui/MeasuredSheetLayout", () => ({
+  MeasuredSheetLayout: (props: Record<string, unknown>) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const react = require("react") as typeof import("react");
     return react.createElement("LayoutProbe", props,

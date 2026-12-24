@@ -254,10 +254,10 @@ export function PhoneField({
   return (
     <View>
       <PhoneInput
+        smartEntry
         // #4764 — the app's own Done bar covers every field; the package's
         // iOS bar stacked a second one under it.
         showDoneAccessory={false}
-        smartEntry
         pickerPresentation={pickerPresentation}
         value={entry.text}
         countryCode={entry.countryIso}
