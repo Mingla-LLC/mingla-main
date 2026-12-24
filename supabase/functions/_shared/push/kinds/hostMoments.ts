@@ -7,11 +7,12 @@ import { type Data, type PushKind, str } from "./types.ts";
 
 const at = (head: "brand" | "venue", id: "brandId" | "venueId", sub = "") => (data: Data) => {
   const value = str(data, id);
-  return value ? `mingla-business://${head}/${value}${sub}` : null;
+  // Without the id, the sender's own link stays.
+  return value ? `mingla-business://${head}/${value}${sub}` : str(data, "deepLink");
 };
 const eventLink = (data: Data) => {
   const id = str(data, "eventId");
-  return id ? `mingla-business://${str(data, "eventKind") === "rsvp" ? "rsvp" : "event"}/${id}` : null;
+  return id ? `mingla-business://${str(data, "eventKind") === "rsvp" ? "rsvp" : "event"}/${id}` : str(data, "deepLink");
 };
 const brandPicture = (data: Data) => {
   const id = str(data, "brandId");
@@ -43,7 +44,6 @@ const money: PushKind = {
   loud: "pop",
   night: "wait",
   link: at("brand", "brandId", "/payments"),
-  picture: brandPicture,
   group: keyed("money", "brandId"),
 };
 const dispute: PushKind = { ...money, collapse: keyed("dispute", "disputeId") };

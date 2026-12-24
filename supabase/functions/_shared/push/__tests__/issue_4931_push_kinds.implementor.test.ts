@@ -6,6 +6,10 @@ import { dispatchPushData, PUSH_KINDS, withPushLink } from "../pushKinds.ts";
 import { explorerKinds } from "../kinds/explorer.ts";
 import { hostKinds } from "../kinds/host.ts";
 import { staffKinds } from "../kinds/staff.ts";
+import { chatMomentsKinds } from "../kinds/chatMoments.ts";
+import { guestMomentsKinds } from "../kinds/guestMoments.ts";
+import { hostMomentsKinds } from "../kinds/hostMoments.ts";
+import { staffMomentsKinds } from "../kinds/staffMoments.ts";
 import { ownSenderMessage, resolveOneSignalApp } from "../../push-utils.ts";
 import { parseDeepLink, typeFallbackDestination } from "../../../../../app-mobile/src/services/deepLinkService.ts";
 
@@ -142,7 +146,7 @@ Deno.test("every kind the code or a migration can send has one row", () => {
 
 Deno.test("no kind has two rows, and news is the only promo", () => {
   assertEquals(Object.keys(PUSH_KINDS).length,
-    [explorerKinds, hostKinds, staffKinds].reduce((n, rows) => n + Object.keys(rows).length, 0));
+    [explorerKinds, hostKinds, staffKinds, guestMomentsKinds, chatMomentsKinds, hostMomentsKinds, staffMomentsKinds].reduce((n, rows) => n + Object.keys(rows).length, 0));
   for (const [kind, row] of Object.entries(PUSH_KINDS)) {
     assertEquals(row.purpose === "promo", row.channel === "news", kind);
     if (row.channel === "chats") assertEquals(row.night, "silent", kind);
