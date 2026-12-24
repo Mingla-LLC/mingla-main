@@ -30,6 +30,7 @@ import type {
   FormDispatchInput as DispatchV2Input,
   FormDispatchResult as DispatchV2Result,
 } from "../_shared/brandFormDispatchTypes.ts";
+import { runHostMoments } from "../_shared/hostMoments.ts";
 import { isExactServiceBearer } from "../_shared/legacyEmailIdempotency.ts";
 // #4541 R7.2: the existing delivery-health recipients and the existing ops
 // alert email (the unreachedGuestAlert.ts pattern). No new secret names.
@@ -334,6 +335,10 @@ export async function handler(
       errors: formsOps.errors.length,
     }
     : null;
+
+  // #4931: host moments that depend on the clock, last and on their own: nothing here changes what
+  // the reminders above did or answer.
+  await runHostMoments(admin);
 
   // Surface partial failure (no silent failure) but never throw — the cron should
   // keep running and retry next tick; idempotency makes retries safe.

@@ -5368,6 +5368,7 @@
         "supabase/functions/host-push-reconcile/index.ts",
         "supabase/functions/host-push-reconcile/logic.ts",
         "supabase/functions/host-push-reconcile/run.ts",
+        "supabase/functions/_shared/hostMoments.ts",
         "supabase/functions/_shared/push/kinds/chatMoments.ts",
         "supabase/functions/_shared/push/kinds/explorer.ts",
         "supabase/functions/_shared/push/kinds/guestMoments.ts",
@@ -5385,6 +5386,7 @@
         "supabase/functions/push-sender/providers.ts",
         "supabase/functions/push-sender/run.ts",
         "supabase/migrations/20290317104931_issue_4931_push_sender.sql",
+        "supabase/migrations/20290317134931_issue_4931_host_moments.sql",
         "supabase/migrations/20281124004549_issue_4549_host_push_device_health.sql"
       ]
     },

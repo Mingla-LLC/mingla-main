@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_4931_host_moments.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4931-host-moments-implementor",
+  "profile": "deno-2-unit",
+  "permissions": [
+    "read",
+    "env"
+  ]
+}

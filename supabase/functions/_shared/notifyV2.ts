@@ -83,6 +83,8 @@ import {
   hostSpellThreadId,
   isHostSpellCategory,
 } from "./hostSpellNotify.ts";
+// #4931 — the new host moments: ids-only push data, filed under their brand.
+import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMoments.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
@@ -479,6 +481,10 @@ export function providerSafePayload(
   if (isHostSpellCategory(category)) {
     return pick(hostSpellProviderSafeKeys());
   }
+  // #4931: ids only.
+  if (isHostMoment(category)) {
+    return pick(HOST_MOMENT_SAFE_KEYS);
+  }
   if (isIssue3988AlertCategory(category)) {
     return pick(issue3988ProviderSafeKeys(category));
   }
@@ -690,6 +696,7 @@ export async function dispatchV2(
         data: inboxData,
         deep_link: input.deep_link ?? null,
         idempotency_key: input.idempotency_key,
+        ...hostMomentBrand(input.category_key, input.payload),
         // #4255 W4: a team mention lives in the Mingla team Mentions tab, not
         // the Host app bell.
         ...(teamInAppSuppressed(input.category_key, input.payload)
