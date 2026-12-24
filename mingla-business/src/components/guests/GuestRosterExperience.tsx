@@ -44,6 +44,7 @@ import { Pill, type PillVariant } from "../ui/Pill";
 import { ScreenHeader, type ScreenHeaderMenuItem } from "../ui/ScreenHeader";
 import { useEventFreeTickets, useEventGuestCapacity } from "../../hooks/useEventFreeTickets";
 import { guestFreeTagForOrders, guestsCapacityFooter } from "../../services/eventFreeTicketsDisplay";
+import { FitSheet } from "../ui/FitSheet";
 import { Sheet } from "../ui/Sheet";
 import { bookedStartLine, formatBookedStart } from "../../utils/bookedStart";
 import {
@@ -897,7 +898,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         )}
       </ScrollView>
 
-      <Sheet visible={filtersOpen} onClose={() => setFiltersOpen(false)} snapPoint="half">
+      <FitSheet visible={filtersOpen} onClose={() => setFiltersOpen(false)}>
         <View style={styles.filterSheet}>
           <Text style={styles.sheetTitle}>Filter guests</Text>
           <View style={styles.optionWrap}>
@@ -916,7 +917,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
             ))}
           </View>
         </View>
-      </Sheet>
+      </FitSheet>
 
       <GuestDetailSheet row={selected} eventId={eventId} timeZone={timeZone ?? null} freeTag={selected === null ? null : guestFreeTagForOrders(freeTickets.data, selected.orderIds)} onClose={() => { setSelected(null); setActionPreview(null); setActionMessage(null); }} onOpenOrder={onOpenOrder}
         onOpenGuestListOrder={onOpenGuestListOrder ?? onOpenOrder}

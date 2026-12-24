@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4764",
+  "suite": {
+    "id": "issue-4764-host-sheets-fit-or-scroll",
+    "class": "business-node22-ignore-scripts",
+    "originPaths": [
+      "mingla-business/src/**",
+      "mingla-business/app/**",
+      "mingla-business/jest.config.cjs"
+    ],
+    "steps": [
+      {
+        "name": "Host bottom sheets fit their content or scroll (I-4764-SHEETS-FIT-OR-SCROLL)",
+        "cwd": "mingla-business",
+        "run": "npx jest src/components/ui/__tests__/issue_4764_sheets_scroll_or_fit.implementor.test.ts --runInBand",
+        "commandId": "assert:issue-4764-host-sheets-fit-or-scroll:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "npx jest src/components/ui/__tests__/issue_4764_sheets_scroll_or_fit.implementor.test.ts --runInBand"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4764",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "business-node22-ignore-scripts",
+    "cwd": "mingla-business",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-business/src/components/ui/__tests__/issue_4764_sheets_scroll_or_fit.implementor.test.ts"
+    ],
+    "externalReferenceFiles": [
+      "mingla-business/jest.config.cjs"
+    ],
+    "requiredContext": "CI batch: business-node22-ignore-scripts",
+    "timingSeconds": {
+      "p50": 20,
+      "p95": 90,
+      "evidence": "Local targeted run 2026-12-24"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 300
+  }
+}

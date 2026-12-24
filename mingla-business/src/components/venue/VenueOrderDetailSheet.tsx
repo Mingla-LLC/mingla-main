@@ -26,7 +26,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
-import { Sheet } from "../ui/Sheet";
+import { FitSheet } from "../ui/FitSheet";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import {
   VENUE_ORDER_ACTION_LABEL,
@@ -113,13 +113,43 @@ export function VenueOrderDetailSheet({
   const declineReady = declineNote.trim().length >= DECLINE_MIN_CHARS;
 
   return (
-    <Sheet
+    <FitSheet
       visible={visible}
       onClose={onClose}
-      snapPoint={0.85}
+      keyboardAware
       testID={testID ?? "venue-order-detail-sheet"}
+      footer={actions.length === 0 ? null : (
+        <View style={styles.foot}>
+          {safe.length > 0 ? (
+            <View style={styles.actionRow}>
+              {safe.map((a) => (
+                <ActionButton
+                  key={a}
+                  action={a}
+                  armed={false}
+                  onPress={handlePress}
+                  disabled={acting}
+                />
+              ))}
+            </View>
+          ) : null}
+          {destructive.length > 0 ? (
+            <View style={styles.actionRow}>
+              {destructive.map((a) => (
+                <ActionButton
+                  key={a}
+                  action={a}
+                  armed={armedAction === a}
+                  onPress={handlePress}
+                  disabled={acting}
+                />
+              ))}
+            </View>
+          ) : null}
+        </View>
+      )}
     >
-      <View style={styles.body}>
+      <View style={[styles.body, actions.length > 0 ? styles.bodyAboveFoot : null]}>
         <Text style={styles.destination}>{destination}</Text>
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
@@ -253,38 +283,9 @@ export function VenueOrderDetailSheet({
           <Text style={styles.terminalNote}>
             This order is {presentation.label.toLowerCase()} — nothing left to do.
           </Text>
-        ) : (
-          <>
-            {safe.length > 0 ? (
-              <View style={styles.actionRow}>
-                {safe.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={false}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-            {destructive.length > 0 ? (
-              <View style={styles.actionRow}>
-                {destructive.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={armedAction === a}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-          </>
-        )}
+        ) : null}
       </View>
-    </Sheet>
+    </FitSheet>
   );
 }
 
@@ -329,6 +330,14 @@ function ActionButton({
 const styles = StyleSheet.create({
   body: {
     padding: space[4],
+    gap: space[2],
+  },
+  bodyAboveFoot: {
+    paddingBottom: 0,
+  },
+  foot: {
+    paddingHorizontal: space[4],
+    paddingBottom: space[4],
     gap: space[2],
   },
   destination: {

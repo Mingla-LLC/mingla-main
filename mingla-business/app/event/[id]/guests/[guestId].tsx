@@ -54,7 +54,7 @@ import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { GlassCard } from "../../../../src/components/ui/GlassCard";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Pill } from "../../../../src/components/ui/Pill";
-import { Sheet } from "../../../../src/components/ui/Sheet";
+import { FitSheet } from "../../../../src/components/ui/FitSheet";
 import { Toast } from "../../../../src/components/ui/Toast";
 import { newUuid } from "../../../../src/lib/secureId";
 
@@ -1079,12 +1079,39 @@ export default function GuestDetailRoute(): React.ReactElement {
 
       {/* issue #3827 — cancel confirm (inline Sheet: ConfirmDialog has no reason field) */}
       {isGuestList ? (
-        <Sheet
+        <FitSheet
           visible={cancelOpen}
           onClose={() => (cancelling ? undefined : setCancelOpen(false))}
-          snapPoint="half"
+          dismissDisabled={cancelling}
+          keyboardAware
+          footer={(
+            <View style={styles.removeFoot}>
+              <View style={styles.removeActions}>
+                <Button
+                  label="Cancel ticket"
+                  variant="destructive"
+                  size="lg"
+                  fullWidth
+                  loading={cancelling}
+                  disabled={cancelling || cancelReasonTooLong}
+                  onPress={() => { void handleCancelConfirm(); }}
+                  accessibilityLabel="Cancel ticket"
+                />
+                <View style={styles.removeActionSpacer} />
+                <Button
+                  label="Keep ticket"
+                  variant="ghost"
+                  size="md"
+                  fullWidth
+                  disabled={cancelling}
+                  onPress={() => setCancelOpen(false)}
+                  accessibilityLabel="Keep ticket"
+                />
+              </View>
+            </View>
+          )}
         >
-          <View style={styles.removeSheet}>
+          <View style={[styles.removeSheet, styles.removeSheetAboveFoot]}>
             <Text style={styles.removeTitle}>{`Cancel ${name}'s guest-list ticket?`}</Text>
             <Text style={styles.removeSubhead}>
               {brought.length > 0
@@ -1110,30 +1137,8 @@ export default function GuestDetailRoute(): React.ReactElement {
               <Text style={styles.cancelError}>Keep the reason under 200 characters.</Text>
             ) : null}
             {cancelError !== null ? <Text style={styles.cancelError}>{cancelError}</Text> : null}
-            <View style={styles.removeActions}>
-              <Button
-                label="Cancel ticket"
-                variant="destructive"
-                size="lg"
-                fullWidth
-                loading={cancelling}
-                disabled={cancelling || cancelReasonTooLong}
-                onPress={() => { void handleCancelConfirm(); }}
-                accessibilityLabel="Cancel ticket"
-              />
-              <View style={styles.removeActionSpacer} />
-              <Button
-                label="Keep ticket"
-                variant="ghost"
-                size="md"
-                fullWidth
-                disabled={cancelling}
-                onPress={() => setCancelOpen(false)}
-                accessibilityLabel="Keep ticket"
-              />
-            </View>
           </View>
-        </Sheet>
+        </FitSheet>
       ) : null}
 
       {/* Cycle 12 — door refund sheet (door only).
@@ -1427,6 +1432,13 @@ const styles = StyleSheet.create({
   removeSheet: {
     paddingHorizontal: space[6],
     paddingTop: space[4],
+    paddingBottom: space[7],
+  },
+  removeSheetAboveFoot: {
+    paddingBottom: 0,
+  },
+  removeFoot: {
+    paddingHorizontal: space[6],
     paddingBottom: space[7],
   },
   removeTitle: {
