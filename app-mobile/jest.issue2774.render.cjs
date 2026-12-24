@@ -29,6 +29,10 @@ module.exports = {
     ),
   },
   testMatch: [
+    // issue #5022 — loyalty cards: the words and clock, and the screens through
+    // the real service and hooks (off means invisible; use, held, refused).
+    "**/__tests__/issue_5022_*.test.ts",
+    "**/__tests__/issue_5022_*.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.happy.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.adversarial.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2788.singleReactOwner.test.cjs",

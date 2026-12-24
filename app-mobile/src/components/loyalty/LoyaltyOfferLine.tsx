@@ -5,8 +5,9 @@
  * nothing. Someone who already has the card opens it from here.
  */
 import React, { useEffect, useState } from "react";
-import { InteractionManager, Pressable, StyleSheet, Text, View } from "react-native";
+import { InteractionManager, LayoutAnimation, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import type { LoyaltyOffer } from "@mingla/loyalty-contract";
 import type { ThemePalette } from "@mingla/offering-rendering";
 
 import { useLoyaltyCards, useLoyaltyOffer } from "../../hooks/useLoyalty";
@@ -50,10 +51,20 @@ export function LoyaltyOfferLine({
     const task = InteractionManager.runAfterInteractions(() => setSettled(true));
     return () => task.cancel();
   }, []);
-  const { data: offer } = useLoyaltyOffer(userId, brandId, eventId, settled);
+  const { data } = useLoyaltyOffer(userId, brandId, eventId, settled);
+  const [offer, setOffer] = useState<LoyaltyOffer | null>(null);
+  useEffect(() => {
+    if (!data) {
+      setOffer(null);
+      return;
+    }
+    // What's below slides down gently instead of jumping.
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setOffer(data);
+  }, [data]);
   const mine = offer?.mine ?? null;
   const cards = useLoyaltyCards(mine === null ? null : userId, PROFILE_SERVER_DRIVEN_STALE_MS);
-  if (!offer) return null;
+  if (offer === null) return null;
 
   const row = mine === null ? null : cards.data?.cards.find((card) => card.cardId === mine.cardId);
   const deal = offer.programs[0] ? dealWords(offer.programs[0], language) : null;
