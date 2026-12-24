@@ -20,6 +20,15 @@ SELECT public.t50_order('y', '[{"item":"cocktail","qty":1,"save":1400,"discount"
 SELECT public.t50_order('z', '[{"item":"soda","qty":1,"save":300,"discount":"d_free"}]');
 SELECT public.t50_order('w', '[{"item":"meal","qty":1,"save":260,"discount":"d_code"},{"item":"bread","qty":1,"save":90,"discount":"d_code"}]');
 SELECT public.t50_pay(public.t50_id('w'));
+-- Two paid rounds of one tab and the bill that paid them; tb1 has the lower id.
+SELECT public.t50_order(k, '[{"item":"meal","qty":1,"save":520,"discount":"d_auto"}]', '{"path":"venue_collected","source":"staff","use_channel":"staff","status":"paid"}')
+FROM unnest(ARRAY['tb1', 'tb2']) k;
+SELECT public.t50_order('tbill', '[{"item":"meal","qty":1}]');
+UPDATE public.venue_orders SET session_id = (SELECT session_id FROM public.venue_orders WHERE id = public.t50_id('tb1')),
+  metadata = CASE WHEN id = public.t50_id('tbill') THEN '{"tab_settlement":"true"}'::jsonb ELSE jsonb_build_object('settled_by_venue_order_id', public.t50_id('tbill')) END
+WHERE id IN (public.t50_id('tb1'), public.t50_id('tb2'), public.t50_id('tbill'));
+UPDATE public.venue_orders SET fulfillment_status = 'payment_only', payment_status = 'paid', confirmed_at = now() WHERE id = public.t50_id('tbill');
+UPDATE t50_ids t SET v = x.v FROM (SELECT 'tb' || row_number() OVER (ORDER BY v) AS k, v FROM t50_ids WHERE k IN ('tb1', 'tb2')) x WHERE t.k = x.k;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
 COMMIT;
 
@@ -69,6 +78,20 @@ BEGIN
   PERFORM * FROM dblink_get_result('t50_b') t(r text);
   PERFORM public.t50_ok((SELECT returned_units = 2 AND returned_at IS NOT NULL FROM public.discount_uses WHERE checkout_ref_id = (v_id->>'w')::uuid),
     'R6 both are counted: 2 of 2 back');
+
+  -- 4. Two rounds cancelled, the later one first, while their bill is refunded.
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  PERFORM dblink_exec('t50_a', format('UPDATE public.venue_orders SET fulfillment_status = ''cancelled'', cancelled_at = now() WHERE id = %L', v_id->>'tb2'));
+  PERFORM dblink_send_query('t50_b', format('UPDATE public.venue_orders SET payment_status = ''refunded'', refunded_amount_cents = total_cents WHERE id = %L', v_id->>'tbill'));
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R7 the refund waits for the cancel');
+  PERFORM dblink_exec('t50_a', format('UPDATE public.venue_orders SET fulfillment_status = ''cancelled'', cancelled_at = now() WHERE id = %L', v_id->>'tb1'));
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  PERFORM * FROM dblink_get_result('t50_b') t(r text);
+  PERFORM * FROM dblink_get_result('t50_b') t(r text);
+  PERFORM public.t50_ok((SELECT payment_status = 'refunded' FROM public.venue_orders WHERE id = (v_id->>'tbill')::uuid)
+    AND (SELECT count(*) = 2 AND bool_and(returned_units = units AND returned_at IS NOT NULL) FROM public.discount_uses
+         WHERE checkout_ref_id IN ((v_id->>'tb1')::uuid, (v_id->>'tb2')::uuid)), 'R8 both finish, and each use is back once');
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;

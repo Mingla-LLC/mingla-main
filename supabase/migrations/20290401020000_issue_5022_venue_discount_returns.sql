@@ -14,7 +14,9 @@
 --
 -- discount_sync_venue_returns works the answer out again from the order each
 -- time, so running it twice, or refunding twice, returns a use once. It locks
--- the order first: two changes at once end on the same answer.
+-- the uses of the whole table (session) first, always in the same order: two
+-- changes at once end on the same answer, and one that touches several rounds
+-- never waits in a circle with the refund of the bill that paid them.
 --
 -- No data change here: an older order is brought up to date the next time it
 -- changes.
@@ -60,7 +62,14 @@ BEGIN
     WHERE u.checkout_kind = 'venue_order' AND u.checkout_ref_id = p_order_id AND u.status = 'consumed') THEN
     RETURN 0;
   END IF;
-  SELECT * INTO v_order FROM public.venue_orders WHERE id = p_order_id FOR UPDATE;
+  PERFORM 1 FROM public.discount_uses u
+  JOIN public.venue_orders o ON o.id = u.checkout_ref_id
+  WHERE u.checkout_kind = 'venue_order' AND u.status = 'consumed'
+    AND o.session_id = (SELECT x.session_id FROM public.venue_orders x WHERE x.id = p_order_id)
+  ORDER BY u.id
+  FOR UPDATE OF u;
+  -- Read after the lock, so it sees what the change before this one did.
+  SELECT * INTO v_order FROM public.venue_orders WHERE id = p_order_id;
   IF NOT FOUND THEN
     RETURN 0;
   END IF;
