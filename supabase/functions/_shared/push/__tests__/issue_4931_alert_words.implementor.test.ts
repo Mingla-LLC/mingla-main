@@ -110,6 +110,7 @@ Deno.test("every push kind is one alert, with words or a reason, and a sample fo
     assertEquals(Boolean(row.fixed_reason), !wordsFor(alert.id), `${alert.id}: words in the table, or a reason`);
     for (const w of row.originals ?? []) {
       if (!("details" in w)) continue;
+      assert(w.title && w.body, `${alert.id}: words`);
       assert(w.title.length <= 65, `${alert.id}: title`);
       assert(w.body.length <= 300, `${alert.id}: message`);
       for (const { name, sample } of w.details) assert(sample, `${alert.id}: no sample for {${name}}`);
