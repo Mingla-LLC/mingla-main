@@ -30,7 +30,7 @@ import {
 import { doorSaleMoney } from "./moneySummary";
 import { isDoorOrder } from "./isDoorOrder";
 import type { OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
-import { fullPriceRows, type FullPriceMoney } from "./fullPriceMoney";
+import { fullPriceRows, paidByRows, type FullPriceMoney } from "./fullPriceMoney";
 import type { ReconciliationSummary } from "./reconciliation";
 import type {
   DoorPaymentMethod,
@@ -284,10 +284,15 @@ export const serializeGuestsToCsv = (
     // #962 G18 — append the currency code ONLY when the brand has one; a
     // pre-bank brand (0 orders, all totals 0) emits no fabricated "GBP".
     const cur = summary.currency ? ` ${summary.currency}` : "";
-    stanzaLines.push(`# Revenue: gross ${formatMoneyForCsv(summary.grossRevenue)}${cur}`);
-    stanzaLines.push(`# Refunded: ${formatMoneyForCsv(summary.totalRefunded)}${cur}`);
-    stanzaLines.push(`# Net: ${formatMoneyForCsv(summary.netRevenue)}${cur}`);
-    for (const money of summary.fullPriceMoney ?? []) {
+    const fullPriceMoney = summary.fullPriceMoney ?? [];
+    if (fullPriceMoney.length === 0) {
+      // #5022 — the older figures: gross here is what is left after refunds.
+      stanzaLines.push(`# Revenue: gross ${formatMoneyForCsv(summary.grossRevenue)}${cur}`);
+      stanzaLines.push(`# Refunded: ${formatMoneyForCsv(summary.totalRefunded)}${cur}`);
+      stanzaLines.push(`# Net: ${formatMoneyForCsv(summary.netRevenue)}${cur}`);
+      if (summary.totalRefunded > 0) stanzaLines.push("# Gross and net are after refunds");
+    }
+    for (const money of fullPriceMoney) {
       for (const row of fullPriceRows(money)) {
         stanzaLines.push(
           `# ${row.label}: ${
@@ -296,6 +301,13 @@ export const serializeGuestsToCsv = (
               : `${row.minus && row.amountMinor > 0 ? "-" : ""}${minorForCsv(row.amountMinor, money.currency)} ${money.currency}`
           }`,
         );
+        if (row.key === "buyersPaid") {
+          for (const way of paidByRows(money)) {
+            stanzaLines.push(
+              `# Paid by ${way.label}: ${minorForCsv(way.amountMinor, money.currency)} ${money.currency}`,
+            );
+          }
+        }
       }
     }
     if (summary.currenciesPresent !== undefined && summary.currenciesPresent.length > 1) {

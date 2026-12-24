@@ -16,13 +16,21 @@ import type {
   OrderMoneyLines,
 } from "@mingla/offering-rendering/orderMoneyLines";
 
+import { TAP_TO_PAY_SHORT } from "../constants/tapToPayName";
 import type { OrderRecord } from "../store/orderStore";
 import { isCardDoorPaymentMethod, type DoorSaleRecord } from "../types/doorSales";
 import { refundAmount } from "./moneySummary";
 import type { PayoutScreenReleaseDTO } from "./payoutScreen";
 
+type PayMethod = OrderRecord["paymentMethod"] | DoorSaleRecord["paymentMethod"];
+
 export interface FullPriceMoney {
   currency: string;
+  /** What buyers paid each way, before refunds: these add up to `buyersPaidMinor`. */
+  paidBy: Partial<Record<PayMethod, number>>;
+  /** The same total split by where it was sold. */
+  onlinePaidMinor: number;
+  doorPaidMinor: number;
   fullPriceMinor: number;
   discountsMinor: number;
   serviceMinor: number;
@@ -88,8 +96,8 @@ export function summarizeFullPrice(input: {
     // Never paid and nothing given back: not a sale.
     ...input.orders
       .filter((order) => order.status !== "cancelled" || order.refunds.length > 0)
-      .map((order) => ({ id: order.id, fee: (money: OrderMoneyLines) => orderFee(order, money) })),
-    ...input.doorSales.map((sale) => ({ id: sale.id, fee: () => doorFee(sale) })),
+      .map((order) => ({ id: order.id, door: false, method: order.paymentMethod as PayMethod, fee: (money: OrderMoneyLines) => orderFee(order, money) })),
+    ...input.doorSales.map((sale) => ({ id: sale.id, door: true, method: sale.paymentMethod as PayMethod, fee: () => doorFee(sale) })),
   ];
 
   const byCurrency = new Map<string, FullPriceMoney>();
@@ -99,6 +107,9 @@ export function summarizeFullPrice(input: {
     if (money.paidMinor === 0 && money.totalMinor > 0) continue;
     const sum: FullPriceMoney = byCurrency.get(money.currency) ?? {
       currency: money.currency,
+      paidBy: {},
+      onlinePaidMinor: 0,
+      doorPaidMinor: 0,
       fullPriceMinor: 0,
       discountsMinor: 0,
       serviceMinor: 0,
@@ -128,6 +139,11 @@ export function summarizeFullPrice(input: {
 
     byCurrency.set(money.currency, {
       currency: money.currency,
+      paidBy: money.paidMinor === 0
+        ? sum.paidBy
+        : { ...sum.paidBy, [sale.method]: (sum.paidBy[sale.method] ?? 0) + money.paidMinor },
+      onlinePaidMinor: sum.onlinePaidMinor + (sale.door ? 0 : money.paidMinor),
+      doorPaidMinor: sum.doorPaidMinor + (sale.door ? money.paidMinor : 0),
       fullPriceMinor: sum.fullPriceMinor + money.listMinor,
       discountsMinor: sum.discountsMinor + money.reductionMinor,
       serviceMinor: sum.serviceMinor + money.serviceMinor,
@@ -181,6 +197,26 @@ export function fullPriceRows(money: FullPriceMoney): FullPriceRow[] {
     row("minglaFee", "Mingla fee", money.minglaFeeMinor, true),
     row("youGet", "You get", money.youGetMinor, false, true),
   ];
+}
+
+const PAID_BY_LABELS: ReadonlyArray<readonly [PayMethod, string]> = [
+  ["card", "Card (online)"],
+  ["apple_pay", "Apple Pay"],
+  ["google_pay", "Google Pay"],
+  ["free", "Free (online)"],
+  ["cash", "Cash (door)"],
+  ["pay_code", "Buyer's phone (door)"],
+  ["tap_to_pay", `${TAP_TO_PAY_SHORT} (door)`],
+  ["card_reader", "Card reader (door)"],
+  ["manual", "Manual (door)"],
+];
+
+/** How buyers paid, before refunds. The rows add up to "Buyers paid". */
+export function paidByRows(money: FullPriceMoney): Array<{ key: string; label: string; amountMinor: number }> {
+  return PAID_BY_LABELS.flatMap(([key, label]) => {
+    const amountMinor = money.paidBy[key] ?? 0;
+    return amountMinor === 0 ? [] : [{ key, label, amountMinor }];
+  });
 }
 
 export interface EventPayoutMoney {

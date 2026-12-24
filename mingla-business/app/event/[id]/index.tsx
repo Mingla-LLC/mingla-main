@@ -1388,9 +1388,9 @@ export default function EventDetailScreen(): React.ReactElement {
               ) : null}
               {moneySummary.mismatches.length > 0 ? (
                 <GlassCard variant="base" radius="md" padding={space[4]}>
-                  <Text style={styles.currencyWarningTitle}>Currency review needed</Text>
+                  <Text style={styles.currencyWarningTitle}>Sales in another currency</Text>
                   <Text style={styles.currencyWarningBody}>
-                    {`${moneySummary.mismatches.length} stale row(s) in ${moneySummary.currenciesPresent.join(", ")} were excluded from ${moneySummary.expectedCurrency} totals.`}
+                    {`${moneySummary.mismatches.length} ${moneySummary.mismatches.length === 1 ? "sale" : "sales"} in ${[...new Set(moneySummary.mismatches.map((row) => row.actualCurrency))].join(", ")} ${moneySummary.mismatches.length === 1 ? "isn't" : "aren't"} in the ${moneySummary.expectedCurrency} figures on this page. See Reconciliation for each currency.`}
                   </Text>
                 </GlassCard>
               ) : null}

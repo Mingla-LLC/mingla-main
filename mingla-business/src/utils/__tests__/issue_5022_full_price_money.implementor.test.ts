@@ -8,9 +8,10 @@ import type { OrderDisputes, OrderMoneyLines } from "@mingla/offering-rendering/
 
 import type { OrderRecord } from "../../store/orderStore";
 import type { DoorSaleRecord } from "../../types/doorSales";
-import { eventPayoutMoney, fullPriceRows, summarizeFullPrice, type FullPriceMoney } from "../fullPriceMoney";
+import { eventPayoutMoney, fullPriceRows, paidByRows, summarizeFullPrice, type FullPriceMoney } from "../fullPriceMoney";
 import type { PayoutScreenReleaseDTO } from "../payoutScreen";
 import { serializeGuestsToCsv } from "../guestCsvExport";
+import { computeReconciliation } from "../reconciliation";
 
 const order = (id: string, patch: Partial<OrderRecord> = {}): OrderRecord => ({
   id,
@@ -153,6 +154,68 @@ describe("#5022 full price down to what the host gets", () => {
     expect(fullPriceRows(m).map((row) => row.label)).toEqual([
       "At full price", "Discounts", "Buyers paid", "Refunds", "Disputes", "Mingla fee", "You get",
     ]);
+  });
+});
+
+describe("#5022 how buyers paid adds up to Buyers paid", () => {
+  const sumOf = (m: FullPriceMoney): number => paidByRows(m).reduce((total, row) => total + row.amountMinor, 0);
+  const door = {
+    id: "d", eventId: "event-1", brandId: "brand-1", ticketTypeId: "t", recordedBy: "u", buyerName: "", buyerEmail: "",
+    buyerPhone: "", paymentMethod: "cash", currency: "USD", lines: [], totalGbpAtSale: 60, refundedAmountGbp: 0,
+    status: "completed", refunds: [], notes: "", recordedAt: "2028-05-01T10:00:00.000Z",
+  } as unknown as DoorSaleRecord;
+
+  test("the rows are before refunds, and refunds come off once, below", () => {
+    const [m] = run(
+      [order("a", { status: "refunded_partial" }), order("b", { status: "refunded_full", paymentMethod: "apple_pay" })],
+      [lines("a", { refundedMinor: 2_000 }), lines("b", { refundedMinor: 8_000 }), lines("d")],
+      undefined,
+      [door],
+    )!;
+    expect(paidByRows(m).map((row) => [row.label, row.amountMinor])).toEqual([
+      ["Card (online)", 8_000], ["Apple Pay", 8_000], ["Cash (door)", 8_000],
+    ]);
+    expect(sumOf(m)).toBe(m.buyersPaidMinor);
+    expect(m.onlinePaidMinor + m.doorPaidMinor).toBe(m.buyersPaidMinor);
+    expect(m.doorPaidMinor).toBe(8_000);
+  });
+
+  test("each currency has its own rows, and a free order adds none", () => {
+    const both = run(
+      [order("a"), order("b", { currency: "NGN" }), order("c", { paymentMethod: "free" })],
+      [
+        lines("a"),
+        lines("b", { currency: "NGN", listMinor: 500_000, reductions: [], reductionMinor: 0, totalMinor: 500_000, paidMinor: 500_000 }),
+        lines("c", { reductions: [{ name: "Guest", code: null, amountMinor: 10_000 }], reductionMinor: 10_000, itemsMinor: 0, totalMinor: 0, paidMinor: 0 }),
+      ],
+    )!;
+    expect(both.map((m) => [m.currency, sumOf(m), paidByRows(m).length])).toEqual([["NGN", 500_000, 1], ["USD", 8_000, 1]]);
+    both.forEach((m) => expect(sumOf(m)).toBe(m.buyersPaidMinor));
+  });
+
+  const reconcile = (money: Map<string, OrderMoneyLines> | undefined) => computeReconciliation({
+    eventId: "event-1", status: "live", eventName: "Night", currency: "USD",
+    orderEntries: [order("a"), order("b", { currency: "NGN" })], doorEntries: [], scanEntries: [],
+    moneyLines: money, disputes: new Map([["a", none], ["b", none]]),
+  });
+  const naira = lines("b", { currency: "NGN", totalMinor: 8_000 });
+
+  test("a naira order with its own section is not reported as left out", () => {
+    const summary = reconcile(new Map([lines("a"), naira]));
+    expect(summary.fullPriceMoney?.map((m) => m.currency)).toEqual(["NGN", "USD"]);
+    expect(summary.currencyMismatches).toEqual([]);
+    expect(JSON.stringify(summary.discrepancies)).not.toContain("excluded");
+    const csv = serializeGuestsToCsv([], { ...summary, eventName: "Night" } as never);
+    expect(csv).toContain("# Paid by Card (online): 80.00 NGN");
+    expect(csv).toContain("# Paid by Card (online): 80.00 USD");
+    expect(csv).not.toMatch(/# Revenue: gross/);
+  });
+
+  test("when the naira order really is left out, it still says so", () => {
+    const summary = reconcile(undefined);
+    expect(summary.fullPriceMoney).toBeNull();
+    expect(summary.currencyMismatches).toHaveLength(1);
+    expect(JSON.stringify(summary.discrepancies)).toContain("NGN order excluded");
   });
 });
 

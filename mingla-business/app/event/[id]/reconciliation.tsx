@@ -59,7 +59,7 @@ import {
 } from "../../../src/utils/permissionGates";
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
 import { isCompOrder } from "../../../src/utils/compOrders";
-import { eventPayoutMoney, fullPriceRows, type FullPriceMoney } from "../../../src/utils/fullPriceMoney";
+import { eventPayoutMoney, fullPriceRows, paidByRows, type EventPayoutMoney, type FullPriceMoney } from "../../../src/utils/fullPriceMoney";
 import { useOrderDisputes, useOrderMoney } from "../../../src/hooks/useOrderMoney";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
@@ -178,6 +178,10 @@ export default function ReconciliationRoute(): React.ReactElement {
   const payoutMoney = useMemo(
     () => eventPayoutMoney(payoutData?.releases, eventId, currencyCodeOrNull(event?.currency ?? null)),
     [event?.currency, eventId, payoutData],
+  );
+  const payoutFor = useCallback(
+    (code: string) => eventPayoutMoney(payoutData?.releases, eventId, code),
+    [eventId, payoutData],
   );
 
   // ---- UI state ----
@@ -421,6 +425,7 @@ export default function ReconciliationRoute(): React.ReactElement {
           hasAnyData={hasAnyData}
           currency={currencyCodeOrNull(event.currency)}
           payoutMoney={payoutMoney}
+          payoutFor={payoutFor}
         />
 
         {/* SCANS section */}
@@ -497,7 +502,7 @@ const HeadlineBanner: React.FC<HeadlineBannerProps> = ({
 }) => (
   <View style={styles.headlineBanner}>
     <Text style={styles.headlineText}>{headline}</Text>
-    <Text style={styles.headlineSubline} numberOfLines={1}>
+    <Text style={styles.headlineSubline}>
       {eventName}
       {dateLine.length > 0 ? ` · ${dateLine}` : ""}
     </Text>
@@ -516,6 +521,28 @@ interface TicketsSectionProps {
   currency: string | null;
 }
 
+/**
+ * #5022 — what was paid for the tickets on this row, one line per currency.
+ * The count leaves refunded tickets out, so the amount says when it does not.
+ */
+const soldAmount = (
+  summary: ReconciliationSummary,
+  part: "onlinePaidMinor" | "doorPaidMinor",
+  older: number,
+  currency: string,
+): string => {
+  const all = summary.fullPriceMoney ?? [];
+  if (all.length === 0) {
+    return `${formatCurrency(older, currency)}${summary.totalRefunded > 0 ? " after refunds" : ""}`;
+  }
+  const anyRefund = all.some((money) => money.refundsMinor > 0);
+  return all
+    .filter((money) => money[part] > 0 || all.length === 1)
+    .map((money) =>
+      `${formatCurrency(money[part], money.currency, true)}${money[part] > 0 && anyRefund ? " before refunds" : ""}`)
+    .join("\n");
+};
+
 const TicketsSection: React.FC<TicketsSectionProps> = ({
   summary,
   hasAnyData,
@@ -528,7 +555,7 @@ const TicketsSection: React.FC<TicketsSectionProps> = ({
       value={hasAnyData ? `${summary.onlineLiveTickets}` : "—"}
       subValue={
         hasAnyData && currency !== null
-          ? formatCurrency(summary.onlineRevenue, currency)
+          ? soldAmount(summary, "onlinePaidMinor", summary.onlineRevenue, currency)
           : ""
       }
     />
@@ -537,7 +564,7 @@ const TicketsSection: React.FC<TicketsSectionProps> = ({
       value={hasAnyData ? `${summary.doorLiveTickets}` : "—"}
       subValue={
         hasAnyData && currency !== null
-          ? formatCurrency(summary.doorRevenue, currency)
+          ? soldAmount(summary, "doorPaidMinor", summary.doorRevenue, currency)
           : ""
       }
     />
@@ -571,12 +598,19 @@ interface RevenueSectionProps {
     bankFeeCents: number;
     provider: "stripe" | "paystack" | null;
   } | null;
+  /** #5022 — this event's payouts in one currency. */
+  payoutFor: (currency: string) => EventPayoutMoney | null;
 }
 
 /** Issue #5022 — from full price to what the host gets, in one currency. */
-const FullPriceBlock: React.FC<{ money: FullPriceMoney }> = ({ money }) => (
-  <View testID={`reconciliation-money-${money.currency}`}>
-    <SectionDivider />
+const FullPriceBlock: React.FC<{
+  money: FullPriceMoney;
+  /** Named when the event has sales in more than one currency. */
+  named: boolean;
+  payout: EventPayoutMoney | null;
+}> = ({ money, named, payout }) => (
+  <View testID={`reconciliation-money-${money.currency}`} style={named ? styles.currencyBlock : undefined}>
+    {named ? <Text style={styles.currencyHeading}>{money.currency}</Text> : null}
     {fullPriceRows(money).map((row) => {
       const amount = row.amountMinor;
       const value =
@@ -595,10 +629,37 @@ const FullPriceBlock: React.FC<{ money: FullPriceMoney }> = ({ money }) => (
                 : undefined
             }
           />
-          {row.key === "buyersPaid" ? <SectionDivider /> : null}
+          {row.key === "buyersPaid" ? (
+            <>
+              {paidByRows(money).length > 0 ? (
+                <View style={styles.paidBy}>
+                  <Text style={styles.paidByHeading}>How buyers paid</Text>
+                  {paidByRows(money).map((way) => (
+                    <SectionRow
+                      key={way.key}
+                      label={way.label}
+                      value={formatCurrency(way.amountMinor, money.currency, true)}
+                    />
+                  ))}
+                </View>
+              ) : null}
+              <SectionDivider />
+            </>
+          ) : null}
         </React.Fragment>
       );
     })}
+    {payout !== null ? (
+      <SectionRow
+        label="In your payouts"
+        value={formatCurrency(payout.hostGetsCents, money.currency, true)}
+        hint={
+          payout.bankFeeCents > 0
+            ? `Cash you took yourself isn't in payouts. Bank transfer fee shown on payout: ${formatCurrency(payout.bankFeeCents, money.currency, true)}`
+            : "Cash you took yourself isn't in payouts."
+        }
+      />
+    ) : null}
   </View>
 );
 
@@ -607,7 +668,26 @@ const RevenueSection: React.FC<RevenueSectionProps> = ({
   hasAnyData,
   currency,
   payoutMoney,
+  payoutFor,
 }) => {
+  if (hasAnyData && summary.fullPriceMoney !== null && summary.fullPriceMoney.length > 0) {
+    const all = summary.fullPriceMoney;
+    return (
+      <View style={styles.section}>
+        <Text style={styles.sectionHeading}>REVENUE</Text>
+        {all.map((money) => (
+          <FullPriceBlock
+            key={money.currency}
+            money={money}
+            named={all.length > 1}
+            payout={payoutFor(money.currency)}
+          />
+        ))}
+      </View>
+    );
+  }
+  // The older figures below are what is left after refunds, and say so.
+  const refunded = summary.totalRefunded > 0;
   // #962 G4 — hide the money glyph when the brand has no established currency.
   const fmt = (v: number): string =>
     currency === null ? "—" : formatCurrency(v, currency);
@@ -654,49 +734,29 @@ const RevenueSection: React.FC<RevenueSectionProps> = ({
         label="Manual (door)"
         value={fmt(summary.revenueByMethod.manual)}
       />
-      {hasAnyData && summary.fullPriceMoney !== null && summary.fullPriceMoney.length > 0 ? (
-        <>
-          {summary.fullPriceMoney.map((money) => (
-            <FullPriceBlock key={money.currency} money={money} />
-          ))}
-          {currency !== null && payoutMoney !== null ? (
-            <SectionRow
-              label="In your payouts"
-              value={formatCurrency(payoutMoney.hostGetsCents, currency, true)}
-              variant="muted"
-              hint={
-                payoutMoney.bankFeeCents > 0
-                  ? `Cash you took yourself isn't in payouts. Bank transfer fee shown on payout: ${formatCurrency(payoutMoney.bankFeeCents, currency, true)}`
-                  : "Cash you took yourself isn't in payouts."
-              }
-            />
-          ) : null}
-        </>
-      ) : (
-        <>
       <SectionDivider />
-      <SectionRow label="Gross" value={fmt(summary.grossRevenue)} />
+      <SectionRow label={refunded ? "Gross, after refunds" : "Gross"} value={fmt(summary.grossRevenue)} />
       <SectionRow
-        label="Refunded (online)"
+        label={refunded ? "Refunded (online), already taken off" : "Refunded (online)"}
         value={
           currency === null
             ? "—"
-            : `−${formatCurrency(summary.onlineRefunded, currency)}`
+            : `${summary.onlineRefunded > 0 ? "−" : ""}${formatCurrency(summary.onlineRefunded, currency)}`
         }
         variant="warn"
       />
       <SectionRow
-        label="Refunded (door)"
+        label={refunded ? "Refunded (door), already taken off" : "Refunded (door)"}
         value={
           currency === null
             ? "—"
-            : `−${formatCurrency(summary.doorRefunded, currency)}`
+            : `${summary.doorRefunded > 0 ? "−" : ""}${formatCurrency(summary.doorRefunded, currency)}`
         }
         variant="warn"
       />
       <SectionDivider />
       <SectionRow
-        label="BUYERS PAID"
+        label={refunded ? "LEFT AFTER REFUNDS" : "BUYERS PAID"}
         value={hasAnyData ? fmt(summary.grossRevenue) : "—"}
         variant="big"
       />
@@ -721,8 +781,6 @@ const RevenueSection: React.FC<RevenueSectionProps> = ({
             : `Bank transfer fee shown on payout: ${formatCurrency(payoutMoney.bankFeeCents, currency, true)}`
           : "Bank transfer fee is shown on the payout when one applies"}
       />
-        </>
-      )}
     </View>
   );
 };
@@ -835,10 +893,10 @@ const DiscrepanciesSection: React.FC<DiscrepanciesSectionProps> = ({
           <Icon name="flag" size={16} color={color.text1} />
         </View>
         <View style={styles.discrepancyCol}>
-          <Text style={styles.discrepancyCopy} numberOfLines={2}>
+          <Text style={styles.discrepancyCopy}>
             {entry.copy}
           </Text>
-          <Text style={styles.discrepancyHint} numberOfLines={3}>
+          <Text style={styles.discrepancyHint}>
             {entry.followupHint}
           </Text>
         </View>
@@ -927,11 +985,6 @@ const SectionRow: React.FC<SectionRowProps> = ({
     <View style={styles.row}>
       <View style={styles.rowLabelCol}>
         <Text style={labelStyle}>{label}</Text>
-        {hint !== undefined ? (
-          <Text style={styles.rowLabelHint}>
-            ({hint})
-          </Text>
-        ) : null}
       </View>
       <View style={styles.rowValueCol}>
         <Text style={valueStyle}>{value}</Text>
@@ -939,6 +992,7 @@ const SectionRow: React.FC<SectionRowProps> = ({
           <Text style={styles.rowSubValue}>{subValue}</Text>
         ) : null}
       </View>
+      {hint !== undefined ? <Text style={styles.rowHint}>{hint}</Text> : null}
     </View>
   );
 };
@@ -1045,19 +1099,22 @@ const styles = StyleSheet.create({
   // Section row ------------------------------------------------------
   row: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: space[4],
     justifyContent: "space-between",
     alignItems: "baseline",
     paddingVertical: 4,
   },
+  // With large text the amount drops under its name instead of squeezing it.
   rowLabelCol: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: 6,
+    flexGrow: 1,
     flexShrink: 1,
+    flexBasis: 110,
   },
   rowValueCol: {
     alignItems: "flex-end",
-    flexShrink: 0,
+    marginLeft: "auto",
+    maxWidth: "100%",
   },
   rowLabel: {
     fontSize: 13,
@@ -1068,9 +1125,34 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: color.text1,
   },
-  rowLabelHint: {
-    fontSize: 11,
-    color: color.text4,
+  rowHint: {
+    width: "100%",
+    fontSize: 13,
+    lineHeight: 18,
+    color: color.text2,
+    marginTop: 2,
+  },
+  currencyBlock: {
+    marginTop: space[2],
+    paddingBottom: space[4],
+  },
+  currencyHeading: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: color.text1,
+    marginBottom: space[1],
+  },
+  paidBy: {
+    marginTop: space[1],
+    paddingLeft: space[4],
+    borderLeftWidth: 2,
+    borderLeftColor: color.line,
+  },
+  paidByHeading: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: color.text1,
+    marginBottom: 2,
   },
   rowValue: {
     fontSize: 14,
@@ -1102,8 +1184,9 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   rowSubValue: {
-    fontSize: 11,
-    color: color.text3,
+    fontSize: 12,
+    color: color.text2,
+    textAlign: "right",
     fontVariant: ["tabular-nums"],
     marginTop: 2,
   },

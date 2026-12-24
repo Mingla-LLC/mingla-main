@@ -374,7 +374,17 @@ export const computeReconciliation = (
     });
   }
 
-  for (const mismatch of moneySummary.mismatches) {
+  const fullPriceMoney = summarizeFullPrice({
+    orders: eventSales,
+    doorSales: eventDoorSales,
+    moneyLines: inputs.moneyLines,
+    disputes: inputs.disputes,
+  });
+
+  // #5022 — with the server's money every currency has its own totals, so no
+  // sale is left out. Only the older one-currency totals leave any out.
+  const currencyMismatches = fullPriceMoney === null ? moneySummary.mismatches : [];
+  for (const mismatch of currencyMismatches) {
     discrepancies.push({
       kind: "method_sum_mismatch",
       copy: `${mismatch.actualCurrency} ${mismatch.source === "order" ? "order" : "door sale"} excluded from ${moneySummary.expectedCurrency ?? "unavailable-currency"} totals`,
@@ -423,15 +433,10 @@ export const computeReconciliation = (
     doorCardMinglaFee,
     onlineRefunded: round2(onlineRefunded),
     doorRefunded: round2(doorRefunded),
-    fullPriceMoney: summarizeFullPrice({
-      orders: eventSales,
-      doorSales: eventDoorSales,
-      moneyLines: inputs.moneyLines,
-      disputes: inputs.disputes,
-    }),
+    fullPriceMoney,
     currenciesPresent: moneySummary.currenciesPresent,
     currencyBreakdown: moneySummary.byCurrency,
-    currencyMismatches: moneySummary.mismatches,
+    currencyMismatches,
     uniqueScannedTickets,
     scanDups,
     scanWrongEvent,
