@@ -191,6 +191,16 @@ BEGIN
 END $prop$;
 SELECT public.t50_ok(steps > 750 AND swaps > 200, format('H %s random bills, %s line refunds and swaps (%s swaps): preview = refund, never more than paid, never negative, all back = paid', bills, steps, swaps)) FROM t50_run;
 
+-- 8b. Extras on a discounted line are part of what was paid for it: two meals
+-- at 26.00 with 1.50 of extras each, 5.20 off, is 49.80; two sodas are 6.00.
+SELECT public.t50_order('ex2', '[{"item":"meal","qty":2,"save":520},{"item":"meal","qty":2,"save":520}]');
+UPDATE public.venue_order_items SET modifiers_total_cents = 150, line_total_cents = line_total_cents + 300 WHERE venue_order_id = public.t50_id('ex2');
+UPDATE public.venue_orders SET list_subtotal_cents = 11000, subtotal_cents = 9960, buyer_subtotal_cents = 9960, total_cents = 9960, mingla_fee_cents = round(9960 * effective_take_rate_bps / 10000.0) WHERE id = public.t50_id('ex2');
+SELECT public.t50_pay(public.t50_id('ex2'));
+SELECT public.t50_out(public.t50_id('ex2'), 1), public.t50_out(public.t50_id('ex2'), 2);
+SELECT public.t50_eq((public.t50_resolve(public.t50_id('ex2'), 1, NULL, 'ex2-1-refund')->>'refundMinor')::int, 4980, 'H9 refunded with its extras: 49.80');
+SELECT public.t50_eq((public.t50_resolve(public.t50_id('ex2'), 2, 'soda', 'ex2-2-swap')->>'refundMinor')::int, 4380, 'H10 swapped for sodas: 43.80 back');
+
 -- 9. Nobody but the server reaches the helpers.
 SELECT public.t50_ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated']) r, pg_proc p
   WHERE p.proname IN ('issue_5022_venue_savings_by_line', 'issue_5022_sold_out_give_back')

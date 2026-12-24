@@ -40,6 +40,10 @@ SELECT public.t50_ok((SELECT idempotency_key <> 't5022:b' FROM public.venue_orde
 SELECT public.t50_ok(public.t50_take('b') @> '{"ok":false,"replayed":true,"reason":"item_sold_out","left":2}', 'B6 a repeat gets the same refusal');
 SELECT public.t50_eq((SELECT count(*)::int FROM public.notification_outbox WHERE payload->>'venue_order_id' = public.t50_id('b')::text), 0, 'B7 the guest is not told an order was cancelled');
 
+-- The longest request key a guest can send is still given up.
+SELECT public.t50_order(repeat('k', 230), '[{"item":"cocktail","qty":9,"save":12600,"discount":"d_free"}]');
+SELECT public.t50_eq(public.t50_take(repeat('k', 230))->>'reason', 'item_sold_out', 'B8 a very long request key: refused in the same way');
+
 -- The staff pad.
 SELECT public.t50_order('c', '[{"item":"cocktail","qty":2}]', '{"path":"venue_collected","source":"staff"}');
 SELECT public.t50_eq(public.t50_take('c'), '{"ok":true,"replayed":false}'::jsonb, 'C1 a pad order of the last 2');

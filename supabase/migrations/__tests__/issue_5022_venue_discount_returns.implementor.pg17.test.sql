@@ -185,6 +185,14 @@ SELECT public.t50_eq(public.t50_use('q', 'd_code'), 'consumed 1/1 back', 'M6 the
 SELECT public.t50_refund_state(public.t50_id('q_refund'), 'failed_terminal');
 SELECT public.t50_eq(public.t50_use('q', 'd_code'), 'consumed 0/1', 'M7 that refund failed for good: used');
 
+-- N. A full refund that is taken back.
+SELECT public.t50_order('s', '[{"item":"meal","qty":1,"save":260,"discount":"d_code"}]');
+SELECT public.t50_pay(public.t50_id('s'));
+UPDATE public.venue_orders SET payment_status = 'refunded', refunded_amount_cents = total_cents WHERE id = public.t50_id('s');
+SELECT public.t50_eq(public.t50_use('s', 'd_code'), 'consumed 1/1 back', 'N1 refunded: back');
+UPDATE public.venue_orders SET payment_status = 'paid', refunded_amount_cents = 0 WHERE id = public.t50_id('s');
+SELECT public.t50_eq(public.t50_use('s', 'd_code'), 'consumed 0/1', 'N2 paid again: used again');
+
 -- K. Units limits: 5 left counts the returned ones only.
 UPDATE public.brand_discounts SET ends_after_count = (SELECT sum(units - returned_units) FROM public.discount_uses
   WHERE discount_id = public.t50_id('d_code') AND status = 'consumed') WHERE id = public.t50_id('d_code');
