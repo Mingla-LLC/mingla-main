@@ -268,6 +268,9 @@ DECLARE
     'issue_4271_door_pay_code_text_link',
     'team_chat_enqueue',
     'ops_due_digest',
+    -- [TEST-MOD-APPROVED #4931] staff moments (in-app/push only, explicit NULL
+    -- country_code): issue_4931_staff_moments.implementor.pg17 asserts it.
+    'staff_moment_tell_v1',
     'issue_4420_stay_group_resend_link',
     'issue_4453_website_request_ready',
     -- [TEST-MOD-APPROVED #4490] N150: the three #4490 venue-offer writers
@@ -468,6 +471,9 @@ DECLARE
     'issue_4271_door_pay_code_text_link',
     'team_chat_enqueue',
     'ops_due_digest',
+    -- [TEST-MOD-APPROVED #4931] staff moments (in-app/push only, explicit NULL
+    -- country_code): issue_4931_staff_moments.implementor.pg17 asserts it.
+    'staff_moment_tell_v1',
     'issue_4420_stay_group_resend_link',
     'issue_4453_website_request_ready',
     -- [TEST-MOD-APPROVED #4490] N150: the three #4490 venue-offer writers

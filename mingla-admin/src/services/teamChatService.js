@@ -95,3 +95,8 @@ export const setTeamPref = (userId, categoryKey, channel, enabled) =>
  * writes only when the saved zone is empty or different.
  */
 export const setMyTimeZone = (zone) => rpc("team_set_my_timezone", { p_timezone: zone });
+
+// #4931: which new notices are on for me, and the replies to our texts.
+export const fetchMyMoments = () => rpc("staff_moments_mine");
+export const fetchTextReplies = () => rpc("sms_replies_inbox");
+export const markTextsRead = (number) => rpc("sms_replies_mark_read", { p_number: number });

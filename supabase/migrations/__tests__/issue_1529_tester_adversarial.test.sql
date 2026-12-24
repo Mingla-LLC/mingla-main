@@ -373,6 +373,9 @@ DECLARE
     -- [TEST-MOD-APPROVED #4255] the rework's 09:00 due notice, the same way;
     -- issue_4255_team_rework.implementor.pg17 asserts it.
     'ops_due_digest',
+    -- [TEST-MOD-APPROVED #4931] staff moments (in-app/push only, explicit NULL
+    -- country_code): issue_4931_staff_moments.implementor.pg17 asserts it.
+    'staff_moment_tell_v1',
     -- [TEST-MOD-APPROVED #4420] the email-only Stay booking-link resend
     -- writes an explicit NULL country_code;
     -- issue_4420_stay_other_contact_recovery.implementor.pg17 asserts it.

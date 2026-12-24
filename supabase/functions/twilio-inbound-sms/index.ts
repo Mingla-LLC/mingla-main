@@ -14,6 +14,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { recordSmsReply } from "../_shared/smsReplies.ts";
 
 // The 7 FCC keywords + the standard Twilio Advanced Opt-Out set.
 const STOP_KEYWORDS = new Set([
@@ -106,6 +107,8 @@ serve(async (req) => {
     );
   }
 
-  // Any other inbound message — no action (no auto-reply on arbitrary inbound).
+  // Any other inbound message is a person writing to us: kept for Admin messages once
+  // that is switched on (#4931). Never an auto-reply.
+  await recordSmsReply(admin, form);
   return twiml(null);
 });

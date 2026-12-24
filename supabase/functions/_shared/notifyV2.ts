@@ -75,6 +75,12 @@ import {
   teamInAppSuppressed,
   teamProviderSafeKeys,
 } from "./teamNotifications.ts";
+import {
+  isStaffMomentCategory,
+  STAFF_MOMENT_CATEGORIES,
+  staffMomentDeepLinkValid,
+  staffMomentProviderSafeKeys,
+} from "./staffMomentNotify.ts";
 // #4383: where an Admin push may open (the one destination table).
 import { ADMIN_PUSH_CATEGORIES, adminPushDeepLinkValid } from "./adminPushDestinations.ts";
 // #4931 wave 3 — grouped team notices: ids-only push data and one thread.
@@ -432,6 +438,9 @@ function validDeepLink(
   if (isTeamNotifyCategory(category)) {
     return teamDeepLinkValid(category, deepLink, payload);
   }
+  if (isStaffMomentCategory(category)) {
+    return staffMomentDeepLinkValid(deepLink, payload);
+  }
   return true;
 }
 
@@ -508,6 +517,9 @@ export function providerSafePayload(
   if (isTeamNotifyCategory(category)) {
     return pick(teamProviderSafeKeys());
   }
+  if (isStaffMomentCategory(category)) {
+    return pick(staffMomentProviderSafeKeys());
+  }
   // #4931 wave 3: ids only; first names and message previews stay with Mingla.
   if (isHostSpellCategory(category)) {
     return pick(hostSpellProviderSafeKeys());
@@ -559,6 +571,7 @@ const ISSUE_3720_CATEGORIES = new Set([
   ...ISSUE_3988_ALERT_CATEGORIES,
   ...ISSUE_4111_ENQUIRY_CATEGORIES,
   ...ISSUE_4382_SUPPORT_CATEGORIES,
+  ...STAFF_MOMENT_CATEGORIES,
 ]);
 const SAFE_DENIAL_REASONS = new Set([
   "category_inactive",
@@ -730,7 +743,8 @@ export async function dispatchV2(
         ...hostMomentBrand(input.category_key, input.payload),
         // #4255 W4: a team mention lives in the Mingla team Mentions tab, not
         // the Host app bell.
-        ...(teamInAppSuppressed(input.category_key, input.payload)
+        ...(teamInAppSuppressed(input.category_key, input.payload) ||
+            isStaffMomentCategory(input.category_key)
           ? { in_app_suppressed_at: new Date().toISOString() }
           : {}),
       })
@@ -790,7 +804,7 @@ export async function dispatchV2(
   const inappSuppressed = teamInAppSuppressed(
     input.category_key,
     input.payload,
-  );
+  ) || isStaffMomentCategory(input.category_key);
   if (inappClaim.outcome === "claimed") {
     await completeChannel(
       client,
