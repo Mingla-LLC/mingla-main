@@ -306,7 +306,7 @@ BEGIN
     SELECT jsonb_build_object('rewards', COALESCE(sum((j->>'rewardsOwed')::bigint), 0)) INTO v_owed FROM (
       SELECT public.loyalty_host_program(p.id) AS j FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft') q;
     IF (v_owed->>'rewards')::bigint > 0 THEN
-      PERFORM public.loyalty_say_host(c.id, 'owed_nothing_on', c.id::text || ':' || to_char(now(), 'YYYY-MM'), 'You owe rewards and nothing is on',
+      PERFORM public.loyalty_say_host(c.id, 'owed_nothing_on', c.id::text || ':' || to_char(now(), 'YYYY-MM'), 'You owe rewards with nothing on',
         format('You owe %s, but you have nothing on in the next 30 days. Add an event so people can use them.', public.loyalty_count((v_owed->>'rewards')::bigint, 'reward', 'rewards')));
       PERFORM public.loyalty_alert('owed_nothing_on', c.id::text || ':' || to_char(now(), 'YYYY-MM'), c.brand_id, v_owed);
     END IF;

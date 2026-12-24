@@ -284,7 +284,7 @@ CREATE TABLE public.loyalty_messages (
   target text NOT NULL,
   channels text[] NOT NULL CHECK (cardinality(channels) > 0 AND channels <@ ARRAY['push','email']),
   promo boolean NOT NULL DEFAULT false,
-  title text NOT NULL,
+  title text NOT NULL,  -- 32 characters at most, so a phone shows all of it
   body text NOT NULL,
   private_body text NOT NULL,
   data jsonb NOT NULL DEFAULT '{}'::jsonb,

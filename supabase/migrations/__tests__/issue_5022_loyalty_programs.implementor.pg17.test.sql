@@ -502,6 +502,11 @@ BEGIN
   PERFORM pg_temp.ok('G-FOUND the next round finds it', pg_temp.told('quill', 'host_left') IS NOT NULL);
 END $t$;
 
+-- The title is the argument after the "about" one in every loyalty_say call.
+CREATE FUNCTION pg_temp.titles() RETURNS SETOF text LANGUAGE sql AS $f$
+  SELECT DISTINCT q.t[1] FROM pg_catalog.pg_proc p CROSS JOIN LATERAL regexp_matches(p.prosrc, $r$'((?:Your|You|Points|Stamp|About|Good|New|A guest|This host|Come)[^'%.]*)'$r$, 'g') q(t)
+   WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'loyalty\_%' AND p.prosrc ~ 'loyalty_(say|say_host|tell_holders)\(' $f$;
+
 -- ── Currency, payment plans, what the senders read ──────────────────────────
 DO $t$
 DECLARE r jsonb; v_ids bigint[]; m public.loyalty_messages%ROWTYPE;
@@ -527,6 +532,9 @@ BEGIN
   PERFORM pg_temp.ok('I-STALE old news is never handed over', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next('{}', 500) x WHERE x.id = m.id));
   SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
   PERFORM pg_temp.ok('I-SENT', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next(ARRAY[m.id], 500) x WHERE x.id = m.id));
+  -- Every title written anywhere in loyalty, not only the ones sent above.
+  PERFORM pg_temp.ok('I-TITLES fit a phone: ' || COALESCE((SELECT string_agg(x.t, ' / ') FROM pg_temp.titles() x(t) WHERE length(x.t) > 32), 'all'),
+    (SELECT count(*) >= 15 AND max(length(x.t)) <= 32 FROM pg_temp.titles() x(t)) AND (SELECT max(length(title)) <= 32 FROM public.loyalty_messages));
   PERFORM pg_temp.ok('I-PRIVATE the lock-screen line never names a host', NOT EXISTS (SELECT 1 FROM public.loyalty_messages WHERE private_body ~* 'lantern|harmattan'));
 END $t$;
 
