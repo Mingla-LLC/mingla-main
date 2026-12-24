@@ -19,6 +19,7 @@ import type {
 import type { OrderRecord } from "../store/orderStore";
 import { isCardDoorPaymentMethod, type DoorSaleRecord } from "../types/doorSales";
 import { refundAmount } from "./moneySummary";
+import type { PayoutScreenReleaseDTO } from "./payoutScreen";
 
 export interface FullPriceMoney {
   currency: string;
@@ -180,4 +181,35 @@ export function fullPriceRows(money: FullPriceMoney): FullPriceRow[] {
     row("minglaFee", "Mingla fee", money.minglaFeeMinor, true),
     row("youGet", "You get", money.youGetMinor, false, true),
   ];
+}
+
+export interface EventPayoutMoney {
+  minglaFeeCents: number;
+  disputesCents: number;
+  hostGetsCents: number;
+  bankFeeCents: number;
+  provider: PayoutScreenReleaseDTO["provider"] | null;
+}
+
+/** One event's payouts, in the event's own currency only: two currencies never share a sum. */
+export function eventPayoutMoney(
+  releases: readonly PayoutScreenReleaseDTO[] | undefined,
+  eventId: string | undefined,
+  currency: string | null,
+): EventPayoutMoney | null {
+  const rows = (releases ?? []).filter(
+    (row) =>
+      row.eventId === eventId &&
+      (currency === null || row.currency.toUpperCase() === currency.toUpperCase()),
+  );
+  if (rows.length === 0) return null;
+  const sum = (pick: (row: PayoutScreenReleaseDTO) => number): number =>
+    rows.reduce((total, row) => total + pick(row), 0);
+  return {
+    minglaFeeCents: sum((row) => row.minglaFeeCents),
+    disputesCents: sum((row) => row.disputedCents),
+    hostGetsCents: sum((row) => row.netReleaseCents),
+    bankFeeCents: sum((row) => row.transferFeeCents + row.stampDutyCents),
+    provider: rows[0]?.provider ?? null,
+  };
 }

@@ -59,7 +59,7 @@ import {
 } from "../../../src/utils/permissionGates";
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
 import { isCompOrder } from "../../../src/utils/compOrders";
-import { fullPriceRows, type FullPriceMoney } from "../../../src/utils/fullPriceMoney";
+import { eventPayoutMoney, fullPriceRows, type FullPriceMoney } from "../../../src/utils/fullPriceMoney";
 import { useOrderDisputes, useOrderMoney } from "../../../src/hooks/useOrderMoney";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
@@ -175,35 +175,10 @@ export default function ReconciliationRoute(): React.ReactElement {
     [allDoorEntries, event],
   );
   const payoutData = payoutScreen.data;
-  const payoutMoney = useMemo(() => {
-    // #5022 — shown in the event's currency, so another currency never joins the sum.
-    const eventCurrency = currencyCodeOrNull(event?.currency ?? null);
-    const rows = (payoutData?.releases ?? []).filter(
-      (row) =>
-        row.eventId === eventId &&
-        (eventCurrency === null || currencyCodeOrNull(row.currency) === eventCurrency),
-    );
-    if (payoutData == null || rows.length === 0) return null;
-    return rows.reduce((sum, row) => ({
-      minglaFeeCents: sum.minglaFeeCents + row.minglaFeeCents,
-      disputesCents: sum.disputesCents + row.disputedCents,
-      hostGetsCents: sum.hostGetsCents + row.netReleaseCents,
-      bankFeeCents: sum.bankFeeCents + row.transferFeeCents + row.stampDutyCents,
-      provider: row.provider,
-    }), {
-      minglaFeeCents: 0,
-      disputesCents: 0,
-      hostGetsCents: 0,
-      bankFeeCents: 0,
-      provider: rows[0]?.provider ?? null,
-    } as {
-      minglaFeeCents: number;
-      disputesCents: number;
-      hostGetsCents: number;
-      bankFeeCents: number;
-      provider: "stripe" | "paystack" | null;
-    });
-  }, [event?.currency, eventId, payoutData]);
+  const payoutMoney = useMemo(
+    () => eventPayoutMoney(payoutData?.releases, eventId, currencyCodeOrNull(event?.currency ?? null)),
+    [event?.currency, eventId, payoutData],
+  );
 
   // ---- UI state ----
   const [byScannerExpanded, setByScannerExpanded] = useState<boolean>(false);

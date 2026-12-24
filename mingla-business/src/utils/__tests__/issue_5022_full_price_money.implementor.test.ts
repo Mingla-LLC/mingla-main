@@ -8,7 +8,8 @@ import type { OrderDisputes, OrderMoneyLines } from "@mingla/offering-rendering/
 
 import type { OrderRecord } from "../../store/orderStore";
 import type { DoorSaleRecord } from "../../types/doorSales";
-import { fullPriceRows, summarizeFullPrice, type FullPriceMoney } from "../fullPriceMoney";
+import { eventPayoutMoney, fullPriceRows, summarizeFullPrice, type FullPriceMoney } from "../fullPriceMoney";
+import type { PayoutScreenReleaseDTO } from "../payoutScreen";
 import { serializeGuestsToCsv } from "../guestCsvExport";
 
 const order = (id: string, patch: Partial<OrderRecord> = {}): OrderRecord => ({
@@ -172,5 +173,23 @@ describe("#5022 guest CSV money columns", () => {
     const [head, body] = cells(serializeGuestsToCsv([row] as never));
     expect(body[head.indexOf("Full price")]).toBe("");
     expect(body[head.indexOf("Buyers paid")]).toBe("");
+  });
+});
+
+describe("#5022 an event's payouts", () => {
+  const release = (currency: string, netReleaseCents: number, eventId = "e1"): PayoutScreenReleaseDTO =>
+    ({ eventId, currency, netReleaseCents, minglaFeeCents: 10, disputedCents: 1, transferFeeCents: 2, stampDutyCents: 3, provider: "stripe" }) as PayoutScreenReleaseDTO;
+
+  test("adds up the event's own payouts, whatever the letter case of the currency", () => {
+    expect(eventPayoutMoney([release("usd", 6909), release("USD", 100), release("USD", 999, "e2")], "e1", "USD")).toEqual({
+      minglaFeeCents: 20, disputesCents: 2, hostGetsCents: 7009, bankFeeCents: 10, provider: "stripe",
+    });
+  });
+  test("a naira payout never joins a dollar sum", () => {
+    expect(eventPayoutMoney([release("USD", 6909), release("NGN", 167275000)], "e1", "USD")?.hostGetsCents).toBe(6909);
+  });
+  test("nothing to show is null, not zero", () => {
+    expect(eventPayoutMoney([release("NGN", 5)], "e1", "USD")).toBeNull();
+    expect(eventPayoutMoney(undefined, "e1", "USD")).toBeNull();
   });
 });
