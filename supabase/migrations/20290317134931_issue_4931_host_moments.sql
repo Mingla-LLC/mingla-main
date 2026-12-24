@@ -601,7 +601,7 @@ BEGIN
        ELSE v_master END);
   -- An order that covers several dates counts on the first of them.
   SELECT string_agg(public.host_moment_money_v1(m.net, m.cur), ' and ' ORDER BY m.net DESC) INTO sales FROM (
-    SELECT o.currency AS cur, sum(o.total_cents::bigint - COALESCE(o.refunded_amount_cents, 0)) AS net
+    SELECT o.currency AS cur, sum(o.total_cents::bigint - COALESCE(o.refunded_amount_cents, 0))::bigint AS net
       FROM public.orders o
      WHERE o.event_id = p_event_id AND o.payment_status IN ('paid','partial_refund')
        AND (v_only OR COALESCE(o.event_date_id,
