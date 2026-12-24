@@ -190,6 +190,7 @@ export function GuestWaitlistForm({
       <Text style={[styles.label, { color: palette.tertiaryText }]}>NAME · REQUIRED</Text>
       <Input value={name} onChangeText={setName} placeholder="Name" accessibilityLabel="Name, required" onFocus={revealFocusedField} testID={`${testID}-name`} />
       <PhoneInput
+        showDoneAccessory={false}
         smartEntry
         value={phone}
         countryCode={country}

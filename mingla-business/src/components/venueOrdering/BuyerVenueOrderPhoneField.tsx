@@ -62,6 +62,7 @@ export const BuyerVenueOrderPhoneField: React.FC<{
   return (
     <View>
       <PhoneInput
+        showDoneAccessory={false}
         smartEntry
         required
         pickerPresentation="overlay"
