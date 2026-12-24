@@ -709,7 +709,11 @@ delete from w4b_expected where (tablename, policyname) in (
   ('venue_order_sessions', 'venue order sessions scoped staff can read'),
   ('venue_orders', 'venue orders scoped staff can read'));
 
-select pg_temp.w4b_mechanical('W4b batch 4', 363);
+-- TEST-MOD-APPROVED #5022: 20290401000000 makes check-in records server-written and
+-- drops this client insert policy (its own suite, issue_5022_check_in_server_writes, pins it).
+delete from w4b_expected where (tablename, policyname) = ('scan_events', 'Scanners insert own scan_events');
+
+select pg_temp.w4b_mechanical('W4b batch 4', 362);
 select pg_temp.w4b_parity('W4b batch 4');
 select pg_temp.w4b_report('W4b batch 4', 9);
 
