@@ -115,9 +115,8 @@ export function usePushTaps(options: PushTapOptions): { openNotification: (data:
   const { userId, ready } = options;
 
   useEffect(() => {
-    if (!userId) return;
-    void heldTaps.rememberPerson(userId);
     void pushRegistration.setUser(userId);
+    if (userId) void heldTaps.rememberPerson(userId);
   }, [userId]);
 
   useEffect(() => {

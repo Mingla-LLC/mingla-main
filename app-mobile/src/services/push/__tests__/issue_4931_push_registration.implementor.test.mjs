@@ -105,3 +105,12 @@ test('sign-out order: the phone is removed before the OneSignal logout and the c
   const remove = source.indexOf('await pushRegistration.signOut()');
   assert.ok(remove > 0 && remove < source.indexOf('logoutOneSignal }'));
 });
+
+test('cleanups that run after the session changed never touch the registration', () => {
+  const source = readFileSync(new URL('../../../utils/authCleanup.ts', import.meta.url), 'utf8');
+  const list = source.slice(source.indexOf('const SESSION_ALREADY_CHANGED_REASONS'), source.indexOf('export async function performPrivateAuthCleanup'));
+  for (const reason of ['auth-user-switch', 'initial-no-session', 'auth-state-signed-out']) {
+    assert.ok(list.includes(`"${reason}"`), reason);
+  }
+  assert.match(source, /!SESSION_ALREADY_CHANGED_REASONS\.includes\(reason\)/);
+});
