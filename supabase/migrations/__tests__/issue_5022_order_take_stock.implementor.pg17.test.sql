@@ -1,5 +1,6 @@
 -- #5022 D3: a free guest order and a staff pad order take their stock once.
 -- MINGLA-INVARIANT: I-5022-FREE-ORDER-TAKES-STOCK | issue #5022 | A free or staff order takes its stock once, or is refused.
+-- MINGLA-INVARIANT: I-5022-CANCELLED-ORDER-STOCK-RETURNS | issue #5022 | An order cancelled before the kitchen starts gives its stock back exactly once.
 -- Real PostgreSQL 17, real functions, one transaction, rolled back.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -68,4 +69,76 @@ SELECT public.t50_take('g');
 SELECT public.t50_ok( public.t50_state('g') = 'paid placed' AND public.t50_left('soda') = 4, 'D6 and finished once they are there');
 SELECT public.t50_ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated']) r
   WHERE has_function_privilege(r, 'public.issue_5022_order_take_stock(uuid)', 'EXECUTE')), 'E1 server only');
+
+-- ── Cancelled before the kitchen starts: the stock comes back once ──
+SELECT public.t50_set('cocktail', 10), public.t50_set('bread', 10);
+CREATE FUNCTION public.t50_counts() RETURNS text LANGUAGE sql AS $f$ SELECT public.t50_left('cocktail') || ' ' || public.t50_left('bread') $f$;
+CREATE FUNCTION public.t50_guest_cancel(p_order text) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT public.pg_venue_order_guest_action(public.t50_id(p_order), NULL, 'cancel', NULL, public.t50_id('buyer')) $f$;
+CREATE FUNCTION public.t50_host(p_order text, p_to text) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM public.t50_as(public.t50_id('owner'));
+  PERFORM public.biz_venue_order_transition(public.t50_id(p_order), p_to, NULL);
+  PERFORM public.t50_service();
+END $f$;
+-- The guest, a free order and a paid one.
+SELECT public.t50_order('ga', '[{"item":"cocktail","qty":1,"save":1400,"discount":"d_free"},{"item":"bread","qty":2,"save":1800,"discount":"d_free"}]', '{"user":"50220000-0000-4000-8000-000000000004"}');
+SELECT public.t50_take('ga');
+SELECT public.t50_eq(public.t50_counts(), '9 8', 'F1 a free order takes 1 and 2');
+SELECT public.t50_guest_cancel('ga');
+SELECT public.t50_eq(public.t50_counts(), '10 10', 'F2 the guest cancels it: both are back');
+SELECT public.t50_eq((public.t50_guest_cancel('ga')->>'replayed')::boolean, true, 'F3a a second tap');
+UPDATE public.venue_orders SET fulfillment_status = 'cancelled' WHERE id = public.t50_id('ga');
+SELECT public.t50_eq(public.t50_counts(), '10 10', 'F3 gives nothing back twice');
+SELECT public.t50_eq((public.t50_take('ga')->>'ok')::boolean, true, 'F4a the create call repeated after the cancel');
+SELECT public.t50_ok(public.t50_counts() = '10 10' AND public.t50_state('ga') = 'paid cancelled', 'F4 takes nothing again and changes nothing');
+SELECT public.t50_order('gb', '[{"item":"cocktail","qty":3}]', '{"user":"50220000-0000-4000-8000-000000000004"}');
+SELECT public.t50_pay(public.t50_id('gb'));
+SELECT public.t50_eq(public.t50_counts(), '7 10', 'F5 a paid order takes 3 when it is paid');
+SELECT public.t50_guest_cancel('gb');
+SELECT public.t50_eq(public.t50_counts(), '10 10', 'F6 cancelled and refunded: back');
+SELECT public.t50_order('gc', '[{"item":"cocktail","qty":3}]', '{"user":"50220000-0000-4000-8000-000000000004"}');
+SELECT public.t50_guest_cancel('gc');
+SELECT public.t50_eq(public.t50_counts(), '10 10', 'F7 an order never paid took nothing and gives nothing');
+-- The host, before and after the kitchen starts.
+SELECT public.t50_order('ha', '[{"item":"cocktail","qty":2}]'), public.t50_order('hb', '[{"item":"cocktail","qty":2}]'), public.t50_order('hc', '[{"item":"cocktail","qty":1}]');
+SELECT public.t50_pay(public.t50_id('ha')), public.t50_pay(public.t50_id('hb')), public.t50_pay(public.t50_id('hc'));
+SELECT public.t50_host('ha', 'cancelled');
+SELECT public.t50_eq(public.t50_counts(), '7 10', 'G1 the host cancels a new order: its 2 are back');
+SELECT public.t50_host('hb', 'acknowledged'), public.t50_host('hb', 'cancelled');
+SELECT public.t50_eq(public.t50_counts(), '9 10', 'G2 accepted but not started: back too');
+SELECT public.t50_host('hc', 'acknowledged'), public.t50_host('hc', 'in_progress'), public.t50_host('hc', 'cancelled');
+SELECT public.t50_eq(public.t50_counts(), '9 10', 'G3 being made: the count stays');
+SELECT public.t50_order('hd', '[{"item":"cocktail","qty":1},{"item":"bread","qty":1}]');
+SELECT public.t50_pay(public.t50_id('hd'));
+UPDATE public.venue_order_items SET prep_state = 'fired', fired_at = now() WHERE venue_order_id = public.t50_id('hd') AND line_no = 1;
+SELECT public.t50_host('hd', 'cancelled');
+SELECT public.t50_eq(public.t50_counts(), '8 10', 'G4 a line a screen already fired stays taken');
+-- A staff pad round, cancelled where a round is cancelled: at the Till.
+CREATE FUNCTION public.t50_void(p_order text, p_restock boolean) RETURNS void LANGUAGE sql AS $f$
+  SELECT public.issue_4490_till_void(l.sale_id, l.id, NULL, public.t50_id('owner'), 'Changed mind', p_restock, s.version)
+  FROM public.venue_till_lines l JOIN public.venue_till_sales s ON s.id = l.sale_id WHERE l.venue_order_id = public.t50_id(p_order) $f$;
+SELECT public.t50_order('pa', '[{"item":"cocktail","qty":2}]', '{"path":"venue_collected","source":"staff"}'), public.t50_order('pb', '[{"item":"cocktail","qty":2}]', '{"path":"venue_collected","source":"staff"}');
+SELECT public.t50_take('pa'), public.t50_take('pb');
+SELECT public.t50_eq(public.t50_counts(), '4 10', 'H1 two pad rounds of 2');
+SELECT public.t50_void('pa', true);
+SELECT public.t50_eq(public.t50_counts(), '6 10', 'H2 voided with "put it back": 2 back, not 4');
+SELECT public.t50_void('pb', false);
+SELECT public.t50_eq(public.t50_counts(), '6 10', 'H3 voided without it: the choice stands');
+-- With no Till, the pad order is cancelled from the order list.
+SELECT public.t50_order('pc', '[{"item":"cocktail","qty":2}]', '{"path":"venue_collected","source":"staff"}');
+SELECT public.t50_take('pc');
+UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'VENUE_TILL';
+SELECT public.t50_host('pc', 'cancelled');
+SELECT public.t50_eq(public.t50_counts(), '6 10', 'H4 cancelled from the order list: back');
+-- Refused for too little stock: nothing was taken, nothing comes back.
+SELECT public.t50_order('ra', '[{"item":"bread","qty":1,"save":900},{"item":"cocktail","qty":7,"save":9800}]');
+SELECT public.t50_eq((public.t50_take('ra')->>'ok')::boolean, false, 'J1 7 asked, 6 left: refused');
+SELECT public.t50_eq(public.t50_counts(), '6 10', 'J2 the counts are as they were');
+-- A line that ran short when it was paid gives back only what it got.
+SELECT public.t50_order('sa', '[{"item":"cocktail","qty":8}]');
+SELECT public.t50_pay(public.t50_id('sa'));
+SELECT public.t50_eq(public.t50_counts(), '0 10', 'J3 paid for 8 with 6 left');
+SELECT public.t50_host('sa', 'cancelled');
+SELECT public.t50_eq(public.t50_counts(), '6 10', 'J4 cancelled: 6 back, not 8');
 ROLLBACK;

@@ -13,9 +13,13 @@
 --     a new order.
 -- A retry gets the first answer. Two orders for the last item: one gets it.
 --
+-- And back: an order cancelled before the kitchen starts on it gives back what
+-- its lines took, free or paid, whoever cancels it (section 2).
+--
 -- An order written by the edge functions before this one is already paid (free)
 -- or simply never asks, so it behaves as it did.
 --
+-- Invariant I-5022-CANCELLED-ORDER-STOCK-RETURNS | issue #5022 | an order cancelled before the kitchen starts gives its stock back exactly once.
 -- Invariant I-5022-FREE-ORDER-TAKES-STOCK | issue #5022 | a free guest order or staff pad order takes its stock exactly once, all lines or none, and is cancelled when too little is left.
 
 BEGIN;
@@ -95,7 +99,46 @@ COMMENT ON FUNCTION public.issue_5022_order_take_stock(uuid) IS
 REVOKE ALL ON FUNCTION public.issue_5022_order_take_stock(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_5022_order_take_stock(uuid) TO service_role;
 
+-- ===========================================================================
+-- 2. Cancelled before the kitchen starts: the stock comes back.
+-- ===========================================================================
+-- One place for every way to cancel (the guest, the order list, the Till).
+-- Not started is: the order was only placed or accepted, and no screen has
+-- fired the line. Once it is being made, the count stays as it is. A line
+-- voided at the Till is left alone: there the person voiding chooses.
+-- issue_4490_stock_give_back empties stock_taken, so a line's units come back
+-- once; an order refused for too little stock has none to give.
+CREATE OR REPLACE FUNCTION public.issue_5022_cancelled_order_stock()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_item uuid;
+BEGIN
+  FOR v_item IN
+    SELECT i.id FROM public.venue_order_items i
+    WHERE i.venue_order_id = NEW.id AND i.stock_taken > 0
+      AND i.prep_state <> 'voided' AND i.fired_at IS NULL
+    ORDER BY i.menu_item_id, i.id -- the order issue_4490_stock_take takes them in
+  LOOP
+    PERFORM public.issue_4490_stock_give_back(v_item);
+  END LOOP;
+  RETURN NULL;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_cancelled_order_stock() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS issue_5022_cancelled_order_stock ON public.venue_orders;
+CREATE TRIGGER issue_5022_cancelled_order_stock
+AFTER UPDATE OF fulfillment_status ON public.venue_orders
+FOR EACH ROW
+WHEN (NEW.fulfillment_status = 'cancelled' AND OLD.fulfillment_status IN ('placed', 'acknowledged'))
+EXECUTE FUNCTION public.issue_5022_cancelled_order_stock();
+
 COMMIT;
 
--- Reverse (local use only): drop issue_5022_order_take_stock, after the two
+-- Reverse (local use only): drop the trigger and its function, then
+-- issue_5022_order_take_stock, after the two
 -- edge functions no longer call it. No data changes.
