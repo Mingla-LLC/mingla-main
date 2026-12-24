@@ -1326,7 +1326,10 @@ export const duplicateBusinessEventAsDraft = (
 // reach and what they carry. Sharing the envelope check keeps one definition
 // of "the server answered with a usable patch result".
 const callLiveEventPatchRpc = async (
-  rpc: "business_update_live_event" | "business_update_live_event_atomic",
+  rpc:
+    | "business_update_live_event"
+    | "business_update_live_event_atomic"
+    | "business_preflight_refund_all_save",
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> => {
   const { data, error } = await supabase.rpc(rpc, args);
@@ -1390,30 +1393,93 @@ const withThemeGradient = (
   };
 };
 
+// The save as the server takes it: one shape for the save and for the check
+// "Refund all & change" makes before it (issue #3281, bundle 7c).
+const atomicSaveArgs = (
+  eventId: string,
+  patch: AtomicPublishedEventPatch,
+  reason: string,
+  clientRevision: number,
+): Record<string, unknown> => ({
+  p_event_id: eventId,
+  p_patch: withThemeGradient(
+    // issue #3281 — every date goes, cancelled ones too, without the
+    // display-only flag.
+    patch.when === undefined
+      ? patch
+      : {
+          ...patch,
+          when: {
+            ...patch.when,
+            multiDates: multiDatesWithoutCancelledFlag(patch.when.multiDates),
+          },
+        },
+  ),
+  p_reason: reason,
+  p_client_revision: clientRevision,
+});
+
 export const patchPublishedEventAtomically = (
   eventId: string,
   patch: AtomicPublishedEventPatch,
   reason: string,
   clientRevision: number,
 ): Promise<Record<string, unknown>> =>
-  callLiveEventPatchRpc("business_update_live_event_atomic", {
-    p_event_id: eventId,
-    p_patch: withThemeGradient(
-      // issue #3281 — every date goes, cancelled ones too, without the
-      // display-only flag.
-      patch.when === undefined
-        ? patch
-        : {
-            ...patch,
-            when: {
-              ...patch.when,
-              multiDates: multiDatesWithoutCancelledFlag(patch.when.multiDates),
-            },
-          },
-    ),
-    p_reason: reason,
-    p_client_revision: clientRevision,
+  callLiveEventPatchRpc(
+    "business_update_live_event_atomic",
+    atomicSaveArgs(eventId, patch, reason, clientRevision),
+  );
+
+/** One order of a refund-all, as biz_refund_order takes it. */
+export interface RefundAllRequest {
+  order_id: string;
+  lines: Array<{ order_line_item_id: string; quantity: number; amount_cents: number }>;
+}
+
+/** Why "Refund all & change" would not save; no money has moved. */
+export interface RefundAllRefusal {
+  ok: false;
+  /** An order couldn't be refunded, or the save would refuse after it. */
+  stage: "refund" | "save";
+  code: string;
+  orderId: string | null;
+  /** issue_3285_event_date_hold_reason, when a removed date is held. */
+  hold: string | null;
+  heldStartAt: string | null;
+  heldTimezone: string | null;
+}
+
+/**
+ * issue #3281 (bundle 7c) — would this save go through once these orders are
+ * refunded? The server runs both and undoes them; no money moves. Throws on
+ * anything that is not a clear answer, so a caller can't read one as a yes.
+ */
+export const preflightRefundAllSave = async (
+  eventId: string,
+  patch: AtomicPublishedEventPatch,
+  reason: string,
+  clientRevision: number,
+  orders: RefundAllRequest[],
+): Promise<{ ok: true } | RefundAllRefusal> => {
+  const answer = await callLiveEventPatchRpc("business_preflight_refund_all_save", {
+    ...atomicSaveArgs(eventId, patch, reason, clientRevision),
+    p_orders: orders,
   });
+  if (answer.ok === true) return { ok: true };
+  if (answer.ok !== false || typeof answer.code !== "string") {
+    throw new Error("business_preflight_refund_all_save_unclear");
+  }
+  const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
+  return {
+    ok: false,
+    stage: answer.stage === "refund" ? "refund" : "save",
+    code: answer.code,
+    orderId: text(answer.order_id),
+    hold: text(answer.hold),
+    heldStartAt: text(answer.held_start_at),
+    heldTimezone: text(answer.held_timezone),
+  };
+};
 
 export const endBusinessEventTicketSales = async (
   eventId: string,
