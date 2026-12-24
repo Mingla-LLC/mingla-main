@@ -148,7 +148,7 @@ export function reportMarkdown(fixture, live, diff) {
   const lines = [
     `NANPA's area-code list (file date ${live.fileDate ?? "unknown"}) no longer matches the copy Mingla checks against (\`${fixture.file}\`, file date ${fixture.fileDate}).`,
     "",
-    "Marketing texts use this list to hold a text to the guest's local 8 AM to 9 PM. A code missing from it is sent at once with no quiet-hours hold; a wrong zone can text outside the window.",
+    "This list says where a US or Canadian number is. It never decides when a text goes: texts go at any hour (#4931).",
     "",
   ];
   if (diff.added.length > 0) {
