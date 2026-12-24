@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/_shared/__tests__/issue_5022_referral_reward_cash_or_perk.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-5022-referral-reward-cash-or-perk",
+  "profile": "deno-2-unit"
+}

@@ -23,6 +23,7 @@ import {
   DISCOUNT_WRITE_REFUSAL_COPY,
   DOMAIN_REFUSED_CODE,
 } from "./ariRefusalCopy.ts";
+import { REFERRAL_OFFER_ARI_REFUSALS } from "../../../packages/offering-rendering/referralOfferRefusalCopy.ts";
 import {
   applyTierPatch,
   loadEventTicketState,
@@ -3738,15 +3739,14 @@ const listReferralOffers = writeTool(
 
 const createReferralOffer = writeTool(
   "create_referral_offer",
-  "Propose a buyer, invited-promoter, or combined referral offer. Cash offers still require a finance manager at execution.",
+  "Propose a buyer, invited-promoter, or combined referral offer. The reward is a cash share of each sale or a perk; voucher rewards are not available. Cash offers still require a finance manager at execution.",
   {
     brand_id: UUID,
     name: { type: "string", minLength: 1, maxLength: 60 },
     audience: { type: "string", enum: ["buyers", "invited", "both"] },
     scope_kind: { type: "string", enum: ["brand", "listings"] },
-    reward_kind: { type: "string", enum: ["cash", "voucher", "perk"] },
+    reward_kind: { type: "string", enum: ["cash", "perk"] },
     share_bps: { type: "integer", minimum: 100, maximum: 5000 },
-    voucher_template: { type: "object" },
     perk_text: { type: "string", minLength: 1, maxLength: 80 },
     perk_threshold: { type: "integer", minimum: 1 },
     budget_minor: { type: "integer", minimum: 1 },
@@ -3791,7 +3791,6 @@ const createReferralOffer = writeTool(
         scopeKind: args.scope_kind,
         rewardKind: args.reward_kind,
         shareBps: args.share_bps,
-        voucherTemplate: args.voucher_template,
         perkText: args.perk_text,
         perkThreshold: args.perk_threshold,
         budgetMinor: args.budget_minor,
@@ -3813,7 +3812,7 @@ const createReferralOffer = writeTool(
           })
           : [],
       },
-    });
+    }, undefined, { refusals: REFERRAL_OFFER_ARI_REFUSALS });
   },
 );
 

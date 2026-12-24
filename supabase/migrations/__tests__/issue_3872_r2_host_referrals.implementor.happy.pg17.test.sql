@@ -70,14 +70,14 @@ BEGIN
     jsonb_build_object(
       'brandId','38724000-0000-4000-8400-000000000010',
       'name','Invited advocates','audience','invited','scopeKind','brand',
-      'rewardKind','voucher','currency','USD','status','active',
-      'voucherTemplate',jsonb_build_object(
-        'value_type','percent','value_bps',1000,'expires_days',30
-      ),'listings','[]'::jsonb,'tiers','[]'::jsonb
+      -- #5022: voucher rewards are refused; marketing can still offer a perk.
+      'rewardKind','perk','currency','USD','status','active',
+      'perkText','Free drink','perkThreshold',3,
+      'listings','[]'::jsonb,'tiers','[]'::jsonb
     )
   );
-  IF v->>'reward_kind'<>'voucher' THEN
-    RAISE EXCEPTION 'B4 marketing voucher offer response drifted: %',v;
+  IF v->>'reward_kind'<>'perk' THEN
+    RAISE EXCEPTION 'B4 marketing perk offer response drifted: %',v;
   END IF;
 END;
 $test$;
