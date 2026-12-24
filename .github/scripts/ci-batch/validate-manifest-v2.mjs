@@ -1015,7 +1015,7 @@ export function phase3dContractDigest(manifest) {
 // #4931 no quiet hours merge of origin/main 6643947857 (#5021: #3281 card from price 20290318003281): main's row, suite and filtered-replay skips kept, this branch's 20290318004931 row after them; re-sealed.
 // #3281 bundle 7a (partial refund admission, per stop keeps ticket): migrations 20290319003281_issue_3281_partial_refund_admission and 20290319013281_issue_3281_per_stop_keeps_ticket registered after 20290318004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (each md5-guards and rewrites live function bodies that migrations skipped there define); their two pg17 suites and sidecars registered in both suite lists; re-sealed.
 // #4931 notifications: migrations 20290320004931_issue_4931_notification_inbox, 20290321004931_issue_4931_push_alerts, 20290321014931_issue_4931_database_alert_words, 20290321024931_issue_4931_alert_times, 20290321034931_issue_4931_pushes, 20290321044931_issue_4931_push_page registered after 20290319013281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they rewrite push functions those replays skip); pg17 suites issue_4931_alert_settings, issue_4931_database_alert_words, issue_4931_notification_inbox, issue_4931_pushes added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "474f633dd137e701e78a2d168b6b69799de2037cd034fafb21d01883e5a89fa7";
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "e83c3b6ea6510a45151f2c20efb08926a5e1bb9261063a1e1b47c5751cdd10fc";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

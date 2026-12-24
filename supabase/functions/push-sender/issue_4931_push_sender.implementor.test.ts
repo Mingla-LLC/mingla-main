@@ -356,7 +356,7 @@ const rsvpClient = {
       ? { key: "rsvp_acknowledgement", active: true, default_channels: ["inapp", "push"] } : null }) }) }),
     insert: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: ROW }, error: null }) }) }),
   }),
-  rpc: () => Promise.resolve({ data: true, error: null }),
+  rpc: (name: string) => Promise.resolve({ data: name === "push_alert_rule_v1" ? { on: true, sound: "sound" } : true, error: null }),
 } as unknown as MinimalClient;
 
 Deno.test("an RSVP push says what it is and names its order; a queue that is down is tried again, never lost", async () => {

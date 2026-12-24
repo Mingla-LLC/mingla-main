@@ -3,6 +3,7 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { ANNA, db, id, post, queued, reset, type Row, rpcs, start, test } from "./issue_4931_inbox_harness.ts";
 import { ADMIN_PUSH_DESTINATIONS, adminPushEmailCta, lockScreenText } from "../../adminPushDestinations.ts";
+import { parseDeepLink } from "../../../../../app-mobile/src/services/deepLinkService.ts";
 import { renderCategoryMessage } from "../../notifyTemplates.ts";
 import { resolveIssue3720Contact } from "../../../notify-outbox-drain/index.ts";
 
@@ -70,4 +71,13 @@ test("the lock screen cut never splits a word or an emoji", async () => {
   assertEquals(lockScreenText("a".repeat(200)).length, 178);
   const cut = lockScreenText("🎉".repeat(100), 177);
   assertEquals(cut, "🎉".repeat(88));
+});
+
+test("the Explorer app opens every place a push can name", async () => {
+  const opened = ADMIN_PUSH_DESTINATIONS.filter((d) => d.app === "explorer").map((d) => {
+    // deno-lint-ignore no-explicit-any
+    const to = parseDeepLink(d.deepLink) as any;
+    return `${d.value}: ${to?.kind} ${to?.page}${to?.params?.tab ? ` ${to.params.tab}` : ""}`;
+  });
+  assertEquals(opened, ["explore: page home", "discover: page discover", "likes: page likes", "tickets: page likes calendar", "profile: page profile"]);
 });

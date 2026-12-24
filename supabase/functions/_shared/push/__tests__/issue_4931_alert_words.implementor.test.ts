@@ -15,6 +15,17 @@ import translated from "./fixtures/issue_4931_translated_words.json" with { type
 type Loose = any;
 const speak = say as (alert: string, outcome: string, details: Record<string, string>) => ReturnType<typeof say>;
 
+/** The samples were recorded on 24 December, and some say "tomorrow". */
+function onTheDay<T>(run: () => T): T {
+  const Real = Date, day = Real.parse("2026-12-24T12:00:00Z");
+  globalThis.Date = class extends Real {
+    // deno-lint-ignore constructor-super
+    constructor(...a: unknown[]) { super(...(a.length ? a : [day]) as [number]); }
+    static override now() { return day; }
+  } as DateConstructor;
+  try { return run(); } finally { globalThis.Date = Real; }
+}
+
 /** The words a message carries must make the very same sentence again, or an edit would lose a detail. */
 function again(alert: string, words: unknown, want: { title: string; body: string }) {
   const carried = saidWords(words);
@@ -25,7 +36,7 @@ function again(alert: string, words: unknown, want: { title: string; body: strin
 
 Deno.test("messages rendered from the queue read exactly as before", () => {
   for (const { kind, payload, title, body, email, sms } of rendered as Loose[]) {
-    const now = renderCategoryMessage(kind, payload);
+    const now = onTheDay(() => renderCategoryMessage(kind, payload));
     assertEquals({ title: now.push.title, body: now.push.body, email: now.email, sms: now.sms }, { title, body, email, sms }, kind);
     if (now.push.words) again(kind, now.push.words, { title, body });
   }

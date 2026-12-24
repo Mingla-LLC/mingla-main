@@ -1881,10 +1881,10 @@ function adapterOutcome(result: {
 // notifications UNIQUE backstop the user_id path enjoys, now mirrored for guests).
 function accountEmailCta(input: DispatchV2Input) {
   return input.email_cta ??
+    adminPushEmailCta(input.category_key, input.payload, input.deep_link) ??
     issue3988EmailCta(input.category_key, input.deep_link, input.payload) ??
     issue4382EmailCta(input.category_key, input.payload) ??
     issue4111EmailCta(input.category_key, input.payload) ??
-    adminPushEmailCta(input.category_key, input.payload, input.deep_link) ??
     brandReachEmailCta(input.category_key, input.payload);
 }
 

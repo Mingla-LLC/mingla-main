@@ -137,6 +137,8 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
         case "mark_rsvp_notification_provider_io":
         case "finish_rsvp_notification_delivery":
           return json(true);
+        case "push_alert_rule_v1":
+          return json({ on: true, sound: "sound" });
         case "push_picture_v1":
           return json(null);
         case "rsvp_enqueue_guest_reminders":
