@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 // issue #3281 — add-ons default on since the switch-on; this suite does not
 // test the Add-ons card, so its lazy chunk (Sheet, haptics) is stubbed here.
 // #5023: the City report card reads through React Query, which this wizard mount does not provide.
-jest.mock("../../cityReport/CityReportWizardCard", () => ({ CityReportWizardCard: (): null => null }));
+jest.mock("../../cityReport/CityReportChunk", () => ({ CityReportWizardCard: (): null => null }));
 jest.mock("../../addOns/AddOnsEntry", () => ({
   __esModule: true,
   default: (): null => null,

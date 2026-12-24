@@ -1,7 +1,7 @@
 -- Issue #5023: City report. One shared weekly report per city of what else is on.
 --
 -- A city has one report, shared by every host there. It opens when Mingla launches the city or when a
--- host has something on in it. Each Monday at 4 AM local time the worker spends 12 searches on it. A date
+-- host has something on in it. Each Monday at 4 AM local time the worker spends 14 searches on it. A date
 -- further out gets 2 searches, once, for everyone. Public Mingla listings are read live and never stored.
 --
 -- Rules (declared in issue_5023_city_report.implementor.pg17.test.sql):
@@ -24,9 +24,9 @@ CREATE TABLE public.city_report_settings (
   visible boolean NOT NULL DEFAULT false,          -- hosts see the report
   scanning boolean NOT NULL DEFAULT true,          -- the worker may spend
   monthly_cap_microusd bigint NOT NULL DEFAULT 10000000 CHECK (monthly_cap_microusd BETWEEN 0 AND 10000000),
-  scan_reserve_microusd bigint NOT NULL DEFAULT 24000 CHECK (scan_reserve_microusd > 0),
+  scan_reserve_microusd bigint NOT NULL DEFAULT 27000 CHECK (scan_reserve_microusd > 0),
   date_reserve_microusd bigint NOT NULL DEFAULT 8000 CHECK (date_reserve_microusd > 0),
-  scan_typical_microusd bigint NOT NULL DEFAULT 14000 CHECK (scan_typical_microusd > 0),
+  scan_typical_microusd bigint NOT NULL DEFAULT 16000 CHECK (scan_typical_microusd > 0),
   date_checks_per_brand_day integer NOT NULL DEFAULT 5 CHECK (date_checks_per_brand_day BETWEEN 0 AND 50),
   new_cities_per_brand_day integer NOT NULL DEFAULT 2 CHECK (new_cities_per_brand_day BETWEEN 0 AND 20),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -38,7 +38,7 @@ CREATE TABLE public.city_report_search_sets (
   country_code text CHECK (country_code ~ '^[A-Z]{2}$'),   -- set = the default list for that country
   city_name text,                                          -- set = the list for that city
   language text NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'fr')),
-  searches jsonb NOT NULL CHECK (jsonb_typeof(searches) = 'array' AND jsonb_array_length(searches) = 12),
+  searches jsonb NOT NULL CHECK (jsonb_typeof(searches) = 'array' AND jsonb_array_length(searches) = 14),
   date_searches jsonb NOT NULL CHECK (jsonb_typeof(date_searches) = 'array' AND jsonb_array_length(date_searches) = 2)
 );
 
@@ -153,49 +153,53 @@ END
 $lock$;
 
 -- 2. Search lists -----------------------------------------------------------------------------------------
--- {city}, {w1}..{w4} = the next four Saturdays, {m1}/{m2} = this scan's months, {date} = the date checked.
--- Tuned in Serper on 24 Dec 2026. Four whole-web searches first, then eight on the platforms that work there.
+-- {city}, {w1}..{w4} = the next four Saturdays, {m1}/{m2} = this scan's months, {m} = the one most of
+-- its days fall in, {date} = the date checked.
+-- Tuned in Serper on 24 Dec 2026. Four whole-web searches first, two for the big nights a
+-- plain search misses (headline concerts, then arenas and stadiums), then eight on the platforms that work there.
 
 CREATE FUNCTION pg_temp.city_set(p_key text, p_country text, p_city text, p_lang text, p_own text[], p_date text) RETURNS void LANGUAGE sql AS $f$
   INSERT INTO public.city_report_search_sets (key, country_code, city_name, language, searches, date_searches)
   SELECT p_key, p_country, p_city, p_lang,
-         to_jsonb(CASE p_lang WHEN 'fr' THEN ARRAY['événements soirée concert {city} {w1}', 'événements soirée concert {city} {w2}', 'événements soirée concert {city} {w3}', 'événements soirée concert {city} {w4}']
-                  ELSE ARRAY['events in {city} {w1}', 'events in {city} {w2}', 'events in {city} {w3}', 'events in {city} {w4}'] END || p_own),
+         to_jsonb(CASE p_lang WHEN 'fr' THEN ARRAY['événements soirée concert {city} {w1}', 'événements soirée concert {city} {w2}', 'événements soirée concert {city} {w3}', 'événements soirée concert {city} {w4}',
+                    'concerts et festivals à {city} {w1}', '{city} arena et stade programme {m} matchs concerts billets']
+                  ELSE ARRAY['events in {city} {w1}', 'events in {city} {w2}', 'events in {city} {w3}', 'events in {city} {w4}',
+                    'concerts and festivals in {city} {w1}', '{city} arena and stadium schedule {m} home games tickets'] END || p_own),
          to_jsonb(ARRAY[CASE p_lang WHEN 'fr' THEN 'événements soirée concert {city} {date}' ELSE 'events in {city} {date}' END, p_date]);
 $f$;
 
 SELECT pg_temp.city_set('ng-lagos', NULL, 'Lagos', 'en', ARRAY[
   'site:eventbrite.com/e Lagos {m1}', 'site:eventbrite.com/e Lagos {m2}', 'site:tix.africa Lagos {m1}', 'site:tix.africa Lagos {m2}', 'site:jetronticket.com Lagos {m1}',
-  'Lagos {m1} (site:egotickets.com OR site:tikkets.co OR site:ariiyatickets.com OR site:fixr.co)', 'Lagos {m2} (site:egotickets.com OR site:tikkets.co OR site:ariiyatickets.com OR site:fixr.co)',
+  'Lagos {m1} (site:egotickets.com OR site:tikkets.io OR site:ariiyatickets.com OR site:fixr.co)', 'Lagos {m2} (site:egotickets.com OR site:tikkets.io OR site:ariiyatickets.com OR site:fixr.co)',
   'site:instagram.com Lagos event tickets {m1}'], 'Lagos {date} (site:eventbrite.com OR site:tix.africa OR site:jetronticket.com OR site:egotickets.com OR site:instagram.com)');
 SELECT pg_temp.city_set('ng-' || lower(c), NULL, c, 'en', ARRAY[
   'site:tix.africa {city} {m1}', 'site:tix.africa {city} {m2}', 'site:eventbrite.com/e {city} {m1}', 'site:eventbrite.com/e {city} {m2}',
-  '{city} {m1} (site:egotickets.com OR site:tikkets.co OR site:jetronticket.com OR site:ariiyatickets.com)', '{city} {m2} (site:egotickets.com OR site:tikkets.co OR site:jetronticket.com OR site:ariiyatickets.com)',
+  '{city} {m1} (site:egotickets.com OR site:tikkets.io OR site:jetronticket.com OR site:ariiyatickets.com)', '{city} {m2} (site:egotickets.com OR site:tikkets.io OR site:jetronticket.com OR site:ariiyatickets.com)',
   'site:instagram.com {city} event tickets {m1}', 'site:instagram.com {city} party concert {w2}'], '{city} {date} (site:tix.africa OR site:eventbrite.com OR site:egotickets.com OR site:instagram.com)')
 FROM unnest(ARRAY['Abuja', 'Ibadan']) c;
 SELECT pg_temp.city_set('ng', 'NG', NULL, 'en', ARRAY[
   'site:tix.africa {city} {m1}', 'site:eventbrite.com/e {city} {m1}',
-  '{city} {m1} (site:egotickets.com OR site:tikkets.co OR site:jetronticket.com OR site:ariiyatickets.com)', '{city} {m2} (site:egotickets.com OR site:tikkets.co OR site:jetronticket.com OR site:ariiyatickets.com)',
+  '{city} {m1} (site:egotickets.com OR site:tikkets.io OR site:jetronticket.com OR site:ariiyatickets.com)', '{city} {m2} (site:egotickets.com OR site:tikkets.io OR site:jetronticket.com OR site:ariiyatickets.com)',
   'site:instagram.com {city} event tickets {m1}', 'site:instagram.com {city} event tickets {m2}', 'site:instagram.com {city} party concert {w1}', 'site:instagram.com {city} festival show {w3}'],
   '{city} {date} (site:tix.africa OR site:eventbrite.com OR site:egotickets.com OR site:instagram.com)');
 SELECT pg_temp.city_set('us', 'US', NULL, 'en', ARRAY[
-  'site:eventbrite.com/e {city} {m1}', 'site:eventbrite.com/e {city} {m2}', 'site:posh.vip/e {city} {m1}', 'site:posh.vip/e {city} {m2}', 'site:ticketmaster.com {city} {m1}',
-  '{city} {m1} (site:axs.com OR site:etix.com OR site:luma.com OR site:partiful.com)', 'site:facebook.com/events {city} {m1}', 'site:instagram.com {city} event tickets {m1}'],
+  'site:eventbrite.com/e {city} {m1}', 'site:eventbrite.com/e {city} {m2}', 'site:posh.vip/e {city} {m1}', 'site:posh.vip/e {city} {m2}', 'site:ticketmaster.com {city} {m}',
+  '{city} {m1} (site:axs.com OR site:etix.com OR site:luma.com OR site:partiful.com)', 'biggest concerts and shows in {city} {m}', 'site:instagram.com {city} event tickets {m1}'],
   '{city} {date} (site:eventbrite.com OR site:posh.vip OR site:ticketmaster.com OR site:etix.com OR site:facebook.com/events)');
 SELECT pg_temp.city_set('us-durham', NULL, 'Durham', 'en', ARRAY[
-  'site:eventbrite.com/e Durham NC {m1}', 'site:eventbrite.com/e Durham NC {m2}', 'site:eventbrite.com/e Durham NC {w2}', 'site:posh.vip/e Durham NC {m1}', 'site:ticketmaster.com Durham NC {m1}',
-  'Durham NC {m1} (site:axs.com OR site:etix.com OR site:luma.com OR site:partiful.com)', 'site:facebook.com/events Durham NC {m1}', 'site:instagram.com Durham NC event tickets {m1}'],
+  'site:eventbrite.com/e Durham NC {m1}', 'site:eventbrite.com/e Durham NC {m2}', 'site:eventbrite.com/e Durham NC {w2}', 'site:posh.vip/e Durham NC {m1}', 'site:ticketmaster.com Durham NC {m}',
+  'Durham NC {m1} (site:axs.com OR site:etix.com OR site:luma.com OR site:partiful.com)', 'biggest concerts and shows in Durham NC {m}', 'site:instagram.com Durham NC event tickets {m1}'],
   'Durham NC {date} (site:eventbrite.com OR site:posh.vip OR site:ticketmaster.com OR site:etix.com OR site:facebook.com/events)');
 SELECT pg_temp.city_set('us-washington', NULL, 'Washington', 'en', ARRAY[
-  'site:posh.vip/e Washington DC {m1}', 'site:posh.vip/e Washington DC {m2}', 'site:eventbrite.com/e Washington DC {m1}', 'site:eventbrite.com/e Washington DC {m2}', 'site:ticketmaster.com Washington DC {m1}',
+  'site:posh.vip/e Washington DC {m1}', 'site:posh.vip/e Washington DC {m2}', 'site:eventbrite.com/e Washington DC {m1}', 'site:eventbrite.com/e Washington DC {m2}', 'site:ticketmaster.com Washington DC {m}',
   'Washington DC {w1} (site:dice.fm OR site:ra.co OR site:luma.com OR site:partiful.com)', 'Washington DC {w3} (site:dice.fm OR site:ra.co OR site:luma.com OR site:partiful.com)', 'site:instagram.com Washington DC event tickets {m1}'],
   'Washington DC {date} (site:eventbrite.com OR site:posh.vip OR site:dice.fm OR site:ticketmaster.com)');
 SELECT pg_temp.city_set('us-fort-lauderdale', NULL, 'Fort Lauderdale', 'en', ARRAY[
-  'site:posh.vip/e Fort Lauderdale {m1}', 'site:posh.vip/e Fort Lauderdale {m2}', 'site:posh.vip/e Fort Lauderdale {w2}', 'site:eventbrite.com/e Fort Lauderdale {m1}', 'site:eventbrite.com/e Fort Lauderdale {m2}', 'site:ticketmaster.com Fort Lauderdale {m1}',
+  'site:posh.vip/e Fort Lauderdale {m1}', 'site:posh.vip/e Fort Lauderdale {m2}', 'site:posh.vip/e Fort Lauderdale {w2}', 'site:eventbrite.com/e Fort Lauderdale {m1}', 'site:eventbrite.com/e Fort Lauderdale {m2}', 'site:ticketmaster.com Fort Lauderdale {m}',
   'Fort Lauderdale {m1} (site:dice.fm OR site:ra.co OR site:luma.com OR site:partiful.com)', 'site:instagram.com Fort Lauderdale event tickets {m1}'],
   'Fort Lauderdale {date} (site:eventbrite.com OR site:posh.vip OR site:dice.fm OR site:ticketmaster.com)');
 SELECT pg_temp.city_set('us-new-york', NULL, 'New York', 'en', ARRAY[
-  'site:posh.vip/e New York {m1}', 'site:posh.vip/e New York {m2}', 'site:posh.vip/e Brooklyn {m1}', 'site:eventbrite.com/e New York {m1}', 'site:eventbrite.com/e New York {m2}', 'site:ticketmaster.com New York {m1}',
+  'site:posh.vip/e New York {m1}', 'site:posh.vip/e New York {m2}', 'site:posh.vip/e Brooklyn {m1}', 'site:eventbrite.com/e New York {m1}', 'site:eventbrite.com/e New York {m2}', 'site:ticketmaster.com New York {m}',
   'New York {w1} (site:dice.fm OR site:ra.co OR site:luma.com OR site:partiful.com OR site:shotgun.live)', 'New York {w3} (site:dice.fm OR site:ra.co OR site:luma.com OR site:partiful.com OR site:shotgun.live)'],
   'New York {date} (site:eventbrite.com OR site:posh.vip OR site:dice.fm OR site:ra.co)');
 SELECT pg_temp.city_set('gb', 'GB', NULL, 'en', ARRAY[
@@ -905,5 +909,16 @@ BEGIN
         money = EXCLUDED.money, owner_migration = EXCLUDED.owner_migration, status = EXCLUDED.status;
 END
 $registry$;
+
+-- The address-privacy register (#2489, #3081): every object that applies the shared rule is on it.
+DO $carrier$
+BEGIN
+  IF to_regclass('public.issue_2489_gate_carriers') IS NOT NULL THEN
+    INSERT INTO public.issue_2489_gate_carriers (object_name, object_kind) VALUES
+      ('city_report_night', 'function')
+    ON CONFLICT (object_name) DO NOTHING;
+  END IF;
+END
+$carrier$;
 
 COMMIT;

@@ -161,7 +161,7 @@ import { createDeferredTurnoutIntelProvider } from "../intel/createDeferredTurno
 
 // #5023 — City report while the date is being chosen; loads with the step that shows it.
 const LazyCityReportWizardCard = React.lazy(async () => ({
-  default: (await import("../cityReport/CityReportWizardCard")).CityReportWizardCard,
+  default: (await import("../cityReport/CityReportChunk")).CityReportWizardCard,
 }));
 
 // #1742 / ORCH-1083 — creator intelligence is loaded only inside a creator.

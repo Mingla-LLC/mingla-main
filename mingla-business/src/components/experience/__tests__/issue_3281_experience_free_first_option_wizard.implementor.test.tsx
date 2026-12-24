@@ -19,7 +19,7 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 // The Add-ons card is a probe here: the test reads the props the Pricing step
 // gives it (beforeOpen is the wizard's "write the options first").
 // #5023: the City report card reads through React Query, which this wizard mount does not provide.
-jest.mock("../../cityReport/CityReportWizardCard", () => ({ CityReportWizardCard: (): null => null }));
+jest.mock("../../cityReport/CityReportChunk", () => ({ CityReportWizardCard: (): null => null }));
 jest.mock("../../addOns/AddOnsEntry", () => {
   const Probe = (props: Record<string, unknown>) =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports

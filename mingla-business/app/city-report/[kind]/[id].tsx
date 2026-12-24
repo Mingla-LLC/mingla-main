@@ -23,7 +23,7 @@ import {
 import { ScrollView } from "../../../src/wrappers/SmartScrollView";
 
 const LazyCityReportScreen = React.lazy(() =>
-  import("../../../src/components/cityReport/CityReportScreen").then((m) => ({ default: m.CityReportScreen })),
+  import("../../../src/components/cityReport/CityReportChunk").then((m) => ({ default: m.CityReportScreen })),
 );
 
 const one = (value: string | string[] | undefined): string | null =>

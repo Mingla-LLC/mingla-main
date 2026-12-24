@@ -24,6 +24,9 @@ Deno.test("#5023 searches carry this scan's weekends, months and language", () =
   assertEquals(cityReportQueries(job({ kind: "date", target_date: "2027-03-06", window_start: "2027-03-06", searches: ["{city} {date}"] })), ["Lagos 6 March 2027"]);
   assertEquals(cityReportQueries(job({ city: "Paris", language: "fr", searches: ["{city} {w2}", "{city} {m2}"] })), ["Paris 2 janvier 2027", "Paris janvier 2027"]);
   // Two days before the month ends, the old month is not worth a search, and the same search is never paid for twice.
+  // {m} is the month most of the window falls in, which is where the big shows are looked for.
+  const big = (from: string, to: string) => cityReportQueries(job({ window_start: from, window_end: to, searches: ["{m}"] }));
+  assertEquals([big("2026-12-24", "2027-01-17"), big("2027-01-04", "2027-01-31"), big("2027-01-11", "2027-02-07")], [["January 2027"], ["January 2027"], ["January 2027"]]);
   assertEquals(cityReportQueries(job({ window_start: "2026-12-30" })).filter((q) => q.includes("tix.africa")), ["site:tix.africa Lagos January 2027"]);
 });
 
@@ -140,7 +143,7 @@ Deno.test("#5023 a far-off date with nothing listed is an answer, not a failure"
 
 Deno.test("#5023 no job can cost more than was held for it", () => {
   const long = Array.from({ length: 140 }, (_, i) => hit("T".repeat(200), `https://a${i}.com/${"p".repeat(200)}`, "s".repeat(400)));
-  for (const [kind, searches, held, n] of [["first", 12, 24_000, 140], ["date", 2, 8_000, 20]] as const) {
+  for (const [kind, searches, held, n] of [["first", 14, 27_000, 140], ["date", 2, 8_000, 20]] as const) {
     const params = aiParams({ job: job({ kind }), hits: long.slice(0, n), searches });
     const tokensIn = (params.messages[0].content.length + params.system.length) / 3 + 1_000; // three letters a token is a high guess
     assert(searches * 1_000 + tokensIn * 0.1 + params.max_tokens * 0.5 <= held, kind);
@@ -182,4 +185,10 @@ Deno.test("#5023 the database and the scanner call each platform by the same nam
   const alone = new Set([...sql.matchAll(/'site:([a-z.]+)/g)].map((m) => m[1]));
   assert(alone.size >= 10);
   for (const host of alone) assertEquals(names.get(host), siteOf(`https://${host}/e/1`)?.name, host);
+});
+
+Deno.test("#5023 the same page found twice keeps what each search saw", () => {
+  const page = (snippet: string, link = "https://fest.example/?utm_source=x") => ({ title: "Harbour Fest", link, snippet });
+  const merged = mergeHits([[page("18-30 December")], [page("Asha Bell headlines on 27 December", "https://www.fest.example/")], [page("18-30 December")]]);
+  assertEquals(merged.map((hit) => hit.snippet), ["18-30 December … Asha Bell headlines on 27 December"]);
 });

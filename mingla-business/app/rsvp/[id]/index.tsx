@@ -112,7 +112,7 @@ const guestQuestionsTileLoading = (
 
 // #5023 — the City report tile loads on demand (route-local, so it stays out of the boot chunk).
 const CityReportTile = React.lazy(() =>
-  import("../../../src/components/cityReport/CityReportTile").then((m) => ({ default: m.CityReportTile })),
+  import("../../../src/components/cityReport/CityReportChunk").then((m) => ({ default: m.CityReportTile })),
 );
 
 export default function RsvpDetailScreen(): React.ReactElement {

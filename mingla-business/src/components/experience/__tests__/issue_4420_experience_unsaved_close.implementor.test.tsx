@@ -45,7 +45,7 @@ const mockRpc = jest.fn<(name: string, args: Record<string, unknown>) => Promise
 const mockFrom = jest.fn<(table: string) => unknown>();
 
 // #5023: the City report card reads through React Query, which this wizard mount does not provide.
-jest.mock("../../cityReport/CityReportWizardCard", () => ({ CityReportWizardCard: (): null => null }));
+jest.mock("../../cityReport/CityReportChunk", () => ({ CityReportWizardCard: (): null => null }));
 jest.mock("../../../services/supabase", () => ({
   supabase: {
     rpc: (name: string, args: Record<string, unknown>) => mockRpc(name, args),

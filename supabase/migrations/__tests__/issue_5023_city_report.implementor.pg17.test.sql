@@ -92,9 +92,9 @@ SELECT pg_temp.ok(public.city_report_read(pg_temp.u(11), pg_temp.u(117)) ->> 'st
 CREATE TEMP TABLE jobs (j jsonb);
 UPDATE public.city_report_jobs SET run_after = now() + interval '1 day' WHERE report_id <> (SELECT id FROM lagos);
 INSERT INTO jobs SELECT public.city_report_claim();
-SELECT pg_temp.ok((SELECT j ->> 'city' = 'Lagos' AND jsonb_array_length(j -> 'searches') = 12 AND (j ->> 'attempt')::int = 1 AND (j ->> 'window_end')::date - (j ->> 'window_start')::date BETWEEN 20 AND 27 FROM jobs), 'the scan is 12 searches over four weeks');
+SELECT pg_temp.ok((SELECT j ->> 'city' = 'Lagos' AND jsonb_array_length(j -> 'searches') = 14 AND (j ->> 'attempt')::int = 1 AND (j ->> 'window_end')::date - (j ->> 'window_start')::date BETWEEN 20 AND 27 FROM jobs), 'the scan is 12 searches over four weeks');
 SELECT pg_temp.ok(public.city_report_claim() IS NULL, 'a second worker finds nothing to do');
-SELECT pg_temp.ok(public.city_report_spent(date_trunc('month', now() AT TIME ZONE 'UTC')::date) = 24000, 'the cost is held before any search');
+SELECT pg_temp.ok(public.city_report_spent(date_trunc('month', now() AT TIME ZONE 'UTC')::date) = 27000, 'the cost is held before any search');
 CREATE FUNCTION pg_temp.web(p_title text, p_day date, p_extra jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$ SELECT jsonb_build_object('title', p_title, 'venue', 'Eko Hotel', 'category', 'concert', 'starts_on', p_day, 'start_time', '20:00', 'price', 'From ₦10,000', 'confidence', 'one_source', 'big', true, 'links', jsonb_build_array(jsonb_build_object('name', 'Tix Africa', 'url', 'https://tix.africa/' || md5(p_title)))) || p_extra $f$;
 SELECT pg_temp.ok(public.city_report_finish((j ->> 'id')::uuid, 1, jsonb_build_array(pg_temp.web('Afro Nation Lagos', d), pg_temp.web('Lagoon Sessions Live', d), pg_temp.web('Our Own Party!', d), pg_temp.web('Bad link', d, '{"links":[{"name":"X","url":"javascript:alert(1)"}]}'),
   pg_temp.web('Long exhibition', d - 1, jsonb_build_object('ends_on', d + 5, 'category', 'arts', 'start_time', null)), pg_temp.web('Too far', far)), 14500, 12) = 4, 'good events are kept; bad links and wrong dates are not') FROM jobs, t;
@@ -144,7 +144,7 @@ SELECT pg_temp.ok(public.city_report_claim() IS NULL OR (SELECT public.city_repo
 SELECT pg_temp.ok((SELECT r #>> '{dates,0,coverage}' = 'budget_limit' AND r ->> 'budget_resets_on' IS NOT NULL FROM (SELECT public.city_report_read(pg_temp.u(11), NULL, NULL, '{"city":"Lagos","country_code":"NG","lat":6.45,"lng":3.4}', ARRAY[(SELECT far + 40 FROM t)]) r) x), 'and the host is told when it resets');
 SELECT pg_temp.ok(pg_temp.denied('UPDATE public.city_report_settings SET monthly_cap_microusd = 10000001', '23514'), 'ten dollars is the most it can be');
 UPDATE public.city_report_settings SET monthly_cap_microusd = 10000000;
-SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 14000 FROM public.city_reports WHERE state = 'active') AND public.city_report_monday_money('2026-12-28 12:00+00') = 0, 'the remaining Mondays are kept back');
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 16000 FROM public.city_reports WHERE state = 'active') AND public.city_report_monday_money('2026-12-28 12:00+00') = 0, 'the remaining Mondays are kept back');
 UPDATE public.city_report_settings SET monthly_cap_microusd = public.city_report_spent('2026-12-01') + public.city_report_monday_money('2026-12-01 12:00+00') + 7999;
 SELECT pg_temp.ok(NOT public.city_report_can_afford('date', '2026-12-01 12:00+00') AND public.city_report_can_afford('weekly', '2026-12-01 12:00+00'), 'a date check cannot take a Monday''s money');
 UPDATE public.city_report_settings SET monthly_cap_microusd = 10000000;
@@ -160,7 +160,7 @@ UPDATE public.city_report_jobs SET lease_until = now() - interval '1 minute' WHE
 SELECT public.city_report_tick();
 SELECT pg_temp.ok((SELECT state = 'queued' AND error = 'worker_stopped' FROM public.city_report_jobs WHERE report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham') ORDER BY week_start DESC LIMIT 1), 'a worker that died gives the job back');
 SELECT pg_temp.ok((SELECT string_agg(public.city_report_fail((j ->> 'id')::uuid, 3, 'x'), '') = 'failed' FROM (SELECT public.city_report_claim() j) x), 'the third failure stops until next week');
-SELECT pg_temp.ok((SELECT count(*) = 3 AND sum(COALESCE(actual_microusd, reserved_microusd)) = 51000 FROM public.city_report_spend s JOIN public.city_report_jobs j ON j.id = s.job_id WHERE j.report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham')), 'every try is on the books');
+SELECT pg_temp.ok((SELECT count(*) = 3 AND sum(COALESCE(actual_microusd, reserved_microusd)) = 57000 FROM public.city_report_spend s JOIN public.city_report_jobs j ON j.id = s.job_id WHERE j.report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham')), 'every try is on the books');
 
 -- 10. Next Monday, and cities nobody needs
 SELECT public.city_report_tick(now() + interval '7 days');
@@ -195,7 +195,7 @@ SELECT pg_temp.ok(public.city_report_claim() IS NULL, 'a scan for a week that ha
 SELECT public.city_report_tick();
 SELECT pg_temp.ok((SELECT bool_or(state = 'failed' AND error = 'too_late') FROM public.city_report_jobs WHERE report_id = (SELECT id FROM lagos)), 'it is closed instead');
 DELETE FROM public.city_report_jobs WHERE kind = 'weekly'; INSERT INTO public.city_report_jobs (report_id, kind, week_start) SELECT id, 'weekly', '2026-12-28' FROM lagos;
-SELECT pg_temp.ok(public.city_report_monday_money('2026-12-28 12:00+00') = 24000, 'a Monday scan still to run keeps its money on the Monday itself');
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-28 12:00+00') = 27000, 'a Monday scan still to run keeps its money on the Monday itself');
 
 -- 13. One event, one row; two events, two rows
 CREATE FUNCTION pg_temp.same(a text, va text, ta time, b text, vb text, tb time) RETURNS boolean LANGUAGE sql AS $f$ SELECT public.city_report_same(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) $f$;

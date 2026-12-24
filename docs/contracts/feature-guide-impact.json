@@ -6271,7 +6271,25 @@
         "supabase/functions/_shared/cityReportWorker.ts",
         "mingla-business/app/city-report/[kind]/[id].tsx",
         "mingla-business/src/components/cityReport/CityReportScreen.tsx",
-        "mingla-admin/src/components/CityReportPanel.jsx"
+        "mingla-admin/src/components/CityReportPanel.jsx",
+        "mingla-admin/src/lib/cityReportAdmin.js",
+        "mingla-admin/src/pages/PlatformHealthPage.jsx",
+        "mingla-admin/src/services/cityReportAdminService.js",
+        "mingla-business/src/components/cityReport/CityReportChunk.ts",
+        "mingla-business/src/components/cityReport/CityReportCurve.tsx",
+        "mingla-business/src/components/cityReport/CityReportSheets.tsx",
+        "mingla-business/src/components/cityReport/CityReportTile.tsx",
+        "mingla-business/src/components/cityReport/CityReportWizardCard.tsx",
+        "mingla-business/src/components/cityReport/cityReportParts.tsx",
+        "mingla-business/src/components/cityReport/cityReportTheme.ts",
+        "mingla-business/src/hooks/cityReportKeys.ts",
+        "mingla-business/src/hooks/useCityReport.ts",
+        "mingla-business/src/services/cityReportService.ts",
+        "mingla-business/src/types/cityReport.ts",
+        "mingla-business/src/utils/cityReport.ts",
+        "mingla-business/src/utils/cityReportLinks.ts",
+        "mingla-business/src/utils/cityReportRoute.ts",
+        "supabase/functions/city-report-worker/function-policy.json"
       ]
     },
     {

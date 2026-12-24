@@ -6,16 +6,6 @@ const KINDS: readonly CityReportKind[] = ["event", "rsvp", "experience", "venue"
 export const parseCityReportKind = (value: string | null): CityReportKind | null =>
   KINDS.find((kind) => kind === value) ?? null;
 
-export const cityReportHref = (input: {
-  kind: CityReportKind;
-  id: string;
-  brandId: string;
-  view?: CityReportView;
-}): string =>
-  `/city-report/${input.kind}/${encodeURIComponent(input.id)}?brand=${encodeURIComponent(input.brandId)}${
-    input.view === "dates" ? "&view=dates" : ""
-  }`;
-
 /** The page the report was opened from. */
 export const cityReportHomeHref = (kind: CityReportKind, id: string): string => `/${kind}/${encodeURIComponent(id)}`;
 

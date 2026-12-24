@@ -26,7 +26,8 @@ import {
   tileCopy,
   weekHeadline,
 } from "../../utils/cityReport";
-import { cityReportHref, type CityReportKind } from "../../utils/cityReportRoute";
+import { cityReportHref } from "../../utils/cityReportLinks";
+import type { CityReportKind } from "../../utils/cityReportRoute";
 import { Icon } from "../ui/Icon";
 import { CityReportCurve } from "./CityReportCurve";
 import { CityGlyph, ReportButton } from "./cityReportParts";

@@ -25,8 +25,8 @@ import {
   lateTablesAdvice, nightHeadline, nightHour, openLaterAdvice, partFor, promoteDatesLine,
   dateCheckedLine, reportNotes, summariseDates, tileCopy, timelineItems, venueDayHeadline, weekHeadline, whySentence,
 } from "../cityReport";
-import { itemLinks } from "../cityReportLinks";
-import { cityReportHref, parseCityReportKind } from "../cityReportRoute";
+import { cityReportHref, itemLinks } from "../cityReportLinks";
+import { parseCityReportKind } from "../cityReportRoute";
 
 const report = (over: Record<string, unknown> = {}): CityReport => decodeCityReport(wireReport(over));
 const only = (events: unknown[], over: Record<string, unknown> = {}, date: Record<string, unknown> = {}): CityReport =>

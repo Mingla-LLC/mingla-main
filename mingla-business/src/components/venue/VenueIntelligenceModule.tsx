@@ -85,7 +85,7 @@ import { venueTimezoneLabel } from "./venueTimezoneLabel";
 
 // #5023 — the City report tile, on demand.
 const CityReportTile = React.lazy(() =>
-  import("../cityReport/CityReportTile").then((m) => ({ default: m.CityReportTile })),
+  import("../cityReport/CityReportChunk").then((m) => ({ default: m.CityReportTile })),
 );
 
 const MANAGER_PLUS_RANK = BRAND_ROLE_RANK.event_manager; // 40

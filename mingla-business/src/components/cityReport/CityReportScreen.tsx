@@ -407,6 +407,7 @@ export const CityReportScreen: React.FC<CityReportScreenProps> = ({
             key={item.key}
             onPress={() => onItem(item)}
             accessibilityRole="button"
+            accessibilityLabel={`${item.title}${item.venue === null ? "" : ` at ${item.venue}`}. Open its details`}
             style={({ pressed }) => [styles.newRow, pressed ? styles.pressed : null]}
           >
             <View style={styles.grow}>

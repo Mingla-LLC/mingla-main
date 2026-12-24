@@ -229,7 +229,7 @@ const loadPrePublishGateSheet = async () => {
 const LazyPrePublishGateSheet = React.lazy(loadPrePublishGateSheet);
 // #5023 — City report while the date is being chosen; loads with the step that shows it.
 const LazyCityReportWizardCard = React.lazy(async () => ({
-  default: (await import("../cityReport/CityReportWizardCard")).CityReportWizardCard,
+  default: (await import("../cityReport/CityReportChunk")).CityReportWizardCard,
 }));
 
 const LazyTurnoutIntelProvider = createDeferredTurnoutIntelProvider(
