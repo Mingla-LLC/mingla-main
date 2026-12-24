@@ -2,7 +2,7 @@
 //
 // Every link names its brand or its item. A link that would open whichever brand is on screen is
 // never sent: without the brand's id there is no link and the app's own rule for the kind opens.
-import { type Data, each, idIn, keyFor, linkTo, pictureOf, type PushKind, row, str, withShort } from "./types.ts";
+import { type Data, each, idIn, keyFor, linkTo, newsUnlessImportant, pictureOf, type PushKind, row, str, withShort } from "./types.ts";
 
 const HOST = "mingla-business://";
 const eventPicture = pictureOf("event", "eventId");
@@ -183,7 +183,7 @@ const rows: Record<string, PushKind> = {
     { ...row("news", "quiet"), purpose: "promo" },
   ),
   // What Mingla staff send to everyone from Admin. It makes a sound, and the news channel never does.
-  "business.mingla_update": row("updates", "pop", { purpose: "promo" }),
+  "business.mingla_update": row("updates", "pop", { purpose: "promo", stack: newsUnlessImportant }),
 };
 
 function adLink(d: Data): string | null {

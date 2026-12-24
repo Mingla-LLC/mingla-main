@@ -1046,6 +1046,8 @@ serve(async (req) => {
         title,
         body,
         words: saidWords(words),
+        // The queue passes on a saved row this way (guest_moment_inbox_row).
+        asSaved: quietHoursRetry === true && !words,
         happenedAt: typeof payload.queued_at === "string" ? payload.queued_at : null,
         data: pushData,
         key: idempotencyKey || null,

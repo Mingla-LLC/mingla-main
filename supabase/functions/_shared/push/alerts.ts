@@ -1,5 +1,6 @@
 // #4931: every automatic alert Mingla sends, with its original words. `push_alerts` in the database
 // is filled from here, and Admin's Push page shows it.
+import { languagesOf } from "../push-translations.ts";
 import { explorerAlerts, explorerWords } from "./alerts/explorer.ts";
 import { hostAlerts, hostWords } from "./alerts/host.ts";
 import { teamAlerts, teamWords } from "./alerts/team.ts";
@@ -41,7 +42,7 @@ export const detailsIn = (...texts: string[]): string[] =>
  *  takes the space before it along. Null when a detail is missing. `push_fill_v1` does the same. */
 export function fill(text: string, details: Record<string, unknown>): string | null {
   let missing = false;
-  const out = text.replace(/\s*\{([^{}]+)\}/g, (whole, name: string) => {
+  const out = text.replace(/[ \t\r\n]*\{([^{}]+)\}/g, (whole, name: string) => {
     const value = Object.hasOwn(details, name) ? details[name] : undefined;
     if (typeof value !== "string") {
       missing = true;
@@ -186,6 +187,8 @@ export function alertRow(alert: Alert, sort: number) {
     opens: alert.opens,
     originals: texts,
     fixed_reason: alert.fixed ?? null,
+    // Changing the words on the page changes the English only.
+    translated: [...new Set(alert.kinds.flatMap(languagesOf))].sort(),
     original_sound: BELL_ONLY.has(alert.id) ? "list" : pushKind(first).loud === "pop" ? "sound" : "quiet",
     always_on: alert.always ?? false,
     moment: alert.moment ?? null,

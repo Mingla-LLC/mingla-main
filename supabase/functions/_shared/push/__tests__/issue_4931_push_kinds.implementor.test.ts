@@ -202,7 +202,13 @@ Deno.test("Host: a push about a brand carries the brand's id", () => {
 Deno.test("every kind has a short line that fits, and only news and staff alerts share a row", () => {
   for (const [kind, row] of Object.entries(PUSH_KINDS)) {
     assert(row.short.trim().length > 0 && [...row.short].length <= 32, `${kind}: "${row.short}"`);
-    assertEquals(row.stack, kind === "mingla_updates" ? "mingla_news" : kind in staffKinds || kind in staffMomentsKinds ? "mingla_team" : undefined, kind);
+    // A push the team wrote joins the one news row, unless it is Important.
+    if (kind === "mingla_updates" || kind === "business.mingla_update") {
+      assert(typeof row.stack === "function");
+      assertEquals([row.stack({}), row.stack({ importance: "news" }), row.stack({ importance: "important" })], ["mingla_news", "mingla_news", null], kind);
+      continue;
+    }
+    assertEquals(row.stack, kind in staffKinds || kind in staffMomentsKinds ? "mingla_team" : undefined, kind);
   }
 });
 

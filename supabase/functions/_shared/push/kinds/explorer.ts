@@ -2,7 +2,7 @@
 //
 // A row with no `link` keeps the sender's own link, which was run through the installed app's link
 // code and opens the right place. The coverage test repeats that for every row.
-import { type Data, each, idIn, keyFor, linkTo, pictureOf, type PushKind, row, str, withShort } from "./types.ts";
+import { type Data, each, idIn, keyFor, linkTo, newsUnlessImportant, pictureOf, type PushKind, row, str, withShort } from "./types.ts";
 
 /** The other person's profile. */
 const profile = (d: Data) => {
@@ -224,7 +224,7 @@ const rows: Record<string, PushKind> = {
     { ...row("news", "quiet"), purpose: "promo" },
   ),
   // What Mingla staff send to everyone from Admin. It makes a sound, and the news channel never does.
-  mingla_updates: row("updates", "pop", { purpose: "promo", stack: "mingla_news" }),
+  mingla_updates: row("updates", "pop", { purpose: "promo", stack: newsUnlessImportant }),
   // The page these open comes from the names of the brand and the event, not from ids.
   ...each(["brand_offering_invite", "brand_campaign_push"], { ...row("news", "quiet", { picture: brandPicture }), purpose: "promo" }),
 };

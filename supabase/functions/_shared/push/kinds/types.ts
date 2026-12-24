@@ -20,8 +20,13 @@ export interface PushKind {
   /** Same key = the newer one replaces the older one. */
   collapse?: (data: Data) => string | null;
   /** The single row the bell shows it in. Left out: it stands alone. */
-  stack?: "mingla_news" | "mingla_team";
+  stack?: Stack | ((data: Data) => Stack | null);
 }
+
+export type Stack = "mingla_news" | "mingla_team";
+
+/** A push the team wrote: news shares one row; an important one stands alone. */
+export const newsUnlessImportant = (data: Data): Stack | null => data.importance === "important" ? null : "mingla_news";
 
 /** A kind in the table: what it does, and its line under the title. */
 export interface NamedKind extends PushKind {

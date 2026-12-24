@@ -369,6 +369,10 @@ const translations: TranslationMap = {
   },
 };
 
+/** The languages, besides English, that have their own words for this kind. */
+export const languagesOf = (type: string): string[] =>
+  Object.keys(translations[type] ?? {}).filter((language) => language !== "en").sort();
+
 /** True when this language has words of its own, and is not falling back to English. */
 export const hasOwnWords = (type: string, language: string): boolean =>
   language !== "en" && translations[type]?.[language] !== undefined;

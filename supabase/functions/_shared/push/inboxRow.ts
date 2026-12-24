@@ -33,6 +33,8 @@ export interface InboxRowInput {
   body: string;
   /** What the words were made from (say() in words.ts). The team's own wording uses the same details. */
   words?: SaidWords | null;
+  /** These words were read back from a saved row, so they already are what the team wants. */
+  asSaved?: boolean;
   /** When it was queued. A message from before its alert was switched on is not sent. */
   happenedAt?: string | null;
   /** Exactly what the push will be given as its data. */
@@ -172,6 +174,7 @@ async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule 
     ...(set.sound === "sound" || set.sound === "quiet" ? { loud: set.sound === "sound" } : {}),
     words: null,
   };
+  if (input.asSaved) return rule;
   if (typeof set.title === "string" && typeof set.body === "string") {
     const title = fill(set.title, words?.details ?? {});
     const body = fill(set.body, words?.details ?? {});
@@ -247,6 +250,7 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
     if (!(await input.mayInsert())) return { ok: false, reason: "stopped" };
   }
 
+  const { stack } = pushKind(kind);
   const [text, picture] = await Promise.all([words(), pictureUrl(client, kind, linked)]);
   if (typeof text === "string") return { ok: false, reason: text };
   const saved = await client.from("notifications").insert({
@@ -256,7 +260,7 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
     body: withoutPrivateLinks(text.body),
     short_line: text.short,
     picture_url: picture,
-    stack: pushKind(kind).stack ?? null,
+    stack: typeof stack === "function" ? stack(data) : stack ?? null,
     data,
     deep_link: link,
     ...(input.brandId ? { brand_id: input.brandId } : {}),
