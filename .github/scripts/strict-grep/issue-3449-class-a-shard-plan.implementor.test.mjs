@@ -171,9 +171,12 @@ const EXPECTED_PLAN = Object.freeze({
   // [TEST-MOD-APPROVED #4943] Re-derived after #4943 B12 gave the realtime publication gate
   // (orch-0854-tickets-realtime-publication-paired) a self-test run in batch:A, +1 execution.
   // Read off the plan command as above.
-  executions: 1082,
-  loadsSeconds: [296.9, 297.0, 296.9],
-  counts: [34, 532, 516],
+  // [TEST-MOD-APPROVED #4931] Re-derived after #4931 added the locally declared Host push
+  // switches and icon gate (issue-4931-host-push-switches-and-icon, +2 batch:A executions:
+  // self-test and plain). Read off the plan command as above.
+  executions: 1084,
+  loadsSeconds: [297.0, 297.0, 297.0],
+  counts: [35, 532, 517],
 });
 
 const tempDir = (label) =>

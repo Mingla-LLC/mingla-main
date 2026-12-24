@@ -148,6 +148,7 @@ jest.mock("../../store/appStore", () => ({
   __esModule: true,
   useAppStore: Object.assign((selector: (state: unknown) => unknown) => selector(mockState), { getState: () => mockState }),
 }));
+jest.mock("../../i18n", () => ({ __esModule: true, default: { t: (key: string) => key } }));
 jest.mock("../../services/supabase", () => ({
   __esModule: true,
   supabase: {

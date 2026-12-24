@@ -1414,6 +1414,11 @@
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
     },
+    "register_push_device": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "#4931: writes this person's own phone for Mingla's push sender; never read back."
+    },
     "remove_friend_atomic": {
       "kind": "rpc",
       "class": "unreviewed",
@@ -1630,6 +1635,11 @@
       "class": "unreviewed",
       "classifyInStep": 3,
       "note": "Explorer app read; classify shared or per_user with gate G3 (step 3)."
+    },
+    "unregister_push_device": {
+      "kind": "rpc",
+      "class": "per_user",
+      "note": "#4931: writes this person's own phone for Mingla's push sender; never read back."
     },
     "unsend_messages": {
       "kind": "rpc",

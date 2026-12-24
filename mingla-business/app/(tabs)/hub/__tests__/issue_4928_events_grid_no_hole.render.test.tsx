@@ -34,6 +34,7 @@ jest.mock("../../../../src/hooks/useResponsiveLayout", () => ({ useResponsiveLay
 jest.mock("../../../../src/hooks/useCurrentBrand", () => ({ useCurrentBrand: () => mockBrand }));
 jest.mock("../../../../src/hooks/useBrandOfferingCounts", () => ({ useBrandOfferingCounts: () => ({ data: { events: 3, trips: 0, experiences: 1 } }) }));
 jest.mock("../../../../src/hooks/useEventOrders", () => ({ useEventOrders: () => ({ data: [], status: "ready", isRefreshing: false }) }));
+jest.mock("../../../../src/hooks/useEventBuyerNoticeStatus", () => ({ useEventBuyerNoticeStatus: () => null }));
 jest.mock("../../../../src/hooks/useCurrentBrandRole", () => ({ useCurrentBrandRole: () => ({ role: "owner" }) }));
 jest.mock("../../../../src/hooks/useDraftMultiSelect", () => ({
   useDraftMultiSelect: () => ({ selectionMode: false, isSelected: () => false, toggle: jest.fn(), enterWith: jest.fn(), selectedIds: [], clear: jest.fn(), count: 0 }),

@@ -90,7 +90,11 @@ const row = (category = "business.team_message"): AnyRecord => ({
 
 async function drain(world: World, r: AnyRecord, now: Date): Promise<boolean> {
   const original = globalThis.fetch;
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    // #4931: the "whose sender?" lookup is not a send. Not installed: today's quiet hours apply.
+    if (String(input).includes("/rpc/push_route_v1")) {
+      return new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 });
+    }
     world.dispatched++;
     return new Response(JSON.stringify({ success: true, deliveries: [{ channel: "push", status: "sent" }] }), { status: 200 });
   }) as typeof fetch;

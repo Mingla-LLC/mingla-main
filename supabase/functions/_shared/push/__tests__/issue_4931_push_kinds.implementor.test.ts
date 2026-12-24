@@ -18,7 +18,9 @@ const read = (path: string) => Deno.readTextFileSync(new URL(path, ROOT));
 
 // ── The Host app's own link code, without its router, store and database ──────────────────
 async function hostRouting() {
-  const at = (path: string) => new URL(`mingla-business/src/${path}`, ROOT).href;
+  // In memory: this lane may read but not write.
+  const inline = (code: string) => `data:application/typescript,${encodeURIComponent(code)}`;
+  const at = (path: string) => inline(read(`mingla-business/src/${path}`));
   const source = read("mingla-business/src/services/businessNotificationRouting.ts")
     .replace(/^import \{ useRouter \}.*$/m, "const useRouter: any = null;")
     .replace(/^import \{ supabase \}.*$/m, "const supabase: any = null;")
@@ -26,16 +28,10 @@ async function hostRouting() {
     .replace(/^import \{ useCurrentBrandStore \}.*$/m, "const useCurrentBrandStore: any = { getState: () => ({ currentBrand: null }) };")
     .replace('"../utils/routeForEventRow"', `"${at("utils/routeForEventRow.ts")}"`)
     .replace('"../constants/supportHostFacing"', `"${at("constants/supportHostFacing.ts")}"`);
-  const file = await Deno.makeTempFile({ suffix: ".ts" });
-  try {
-    await Deno.writeTextFile(file, source);
-    return await import(`file://${file}`) as {
-      parseBusinessDeepLink: (link: string) => string | null;
-      resolveBusinessNavTarget: (data: Record<string, unknown>) => string;
-    };
-  } finally {
-    await Deno.remove(file);
-  }
+  return await import(inline(source)) as {
+    parseBusinessDeepLink: (link: string) => string | null;
+    resolveBusinessNavTarget: (data: Record<string, unknown>) => string;
+  };
 }
 const host = await hostRouting();
 const opensInHost = (data: Record<string, unknown>) => host.resolveBusinessNavTarget(data);
