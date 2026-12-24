@@ -248,15 +248,15 @@ export function LoyaltyFact({
   note,
 }: {
   label: string;
-  value: string;
+  value?: string;
   note?: string;
 }): React.ReactElement {
   const c = useLoyaltyColors();
   return (
-    <View accessible accessibilityLabel={`${label}: ${value}${note ? `. ${note}` : ""}`} style={styles.row}>
+    <View accessible accessibilityLabel={[value ? `${label}: ${value}` : label, note].filter(Boolean).join(". ")} style={styles.row}>
       <View style={styles.fact}>
         <Text style={[styles.rowTitle, { color: c.text }]}>{label}</Text>
-        <Text style={[styles.body, { color: c.textSoft }]}>{value}</Text>
+        {value ? <Text style={[styles.body, { color: c.textSoft }]}>{value}</Text> : null}
       </View>
       {note ? <Text style={[styles.body, { color: c.textSoft }]}>{note}</Text> : null}
     </View>

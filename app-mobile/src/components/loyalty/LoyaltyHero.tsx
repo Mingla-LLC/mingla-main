@@ -171,7 +171,12 @@ export function LoyaltyHero({ card }: { card: LoyaltyGuestCard }): React.ReactEl
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: 22, overflow: "hidden" },
+  hero: {
+    borderColor: "rgba(255,255,255,0.12)",
+    borderRadius: 22,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
   heroBody: { padding: 18 },
   name: { color: "#ffffff", fontSize: 22, fontWeight: "800", lineHeight: 28 },
   sub: { color: "rgba(255,255,255,0.86)", flexShrink: 1, fontSize: 15, lineHeight: 21 },
@@ -186,7 +191,14 @@ const styles = StyleSheet.create({
   dotFull: { backgroundColor: ACCENT, borderColor: ACCENT },
   stamps: { flexDirection: "row", flexWrap: "wrap", marginTop: 16, rowGap: 14 },
   stampCell: { alignItems: "center", width: "33.33%" },
-  stamp: { alignItems: "center", borderRadius: 27, height: 54, justifyContent: "center", width: 54 },
+  stamp: {
+    alignItems: "center",
+    aspectRatio: 1,
+    borderRadius: 27,
+    justifyContent: "center",
+    maxWidth: 54,
+    width: "86%",
+  },
   stampFull: { backgroundColor: ACCENT },
   stampOpen: { borderColor: "rgba(255,255,255,0.6)", borderStyle: "dashed", borderWidth: 1.5 },
   stampGift: { borderColor: "#ffffff", borderWidth: 1.5 },

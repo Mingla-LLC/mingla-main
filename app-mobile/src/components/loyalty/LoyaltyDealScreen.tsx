@@ -40,7 +40,7 @@ function DealFacts({
   const everything =
     deal.counts.all ||
     (deal.counts.eventIds.length === 0 && deal.counts.ticketTypeIds.length === 0);
-  const facts: { label: string; value: string; note?: string }[] = [];
+  const facts: { label: string; value?: string; note?: string }[] = [];
   if (visits) {
     facts.push({ label: t("dealStamp"), value: t("dealStampValue") });
   } else {
@@ -72,13 +72,14 @@ function DealFacts({
   if (visits) {
     facts.push({ label: t("dealGoodFor"), value: t("goodForDays", { n: deal.rewardDays }) });
   }
-  facts.push({
-    label: t("dealNotOn"),
-    value:
-      deal.blackoutDays.length === 0
-        ? t("anyDay")
-        : deal.blackoutDays.map((day) => loyaltyDay(day, locale, year)).join(", "),
-  });
+  facts.push(
+    deal.blackoutDays.length === 0
+      ? { label: t("anyDay") }
+      : {
+          label: t("dealNotOn"),
+          value: deal.blackoutDays.map((day) => loyaltyDay(day, locale, year)).join(", "),
+        },
+  );
   facts.push({ label: t(visits ? "dealLast" : "dealLastPoints"), value: t("lastValue") });
   return (
     <LoyaltySection title={title}>

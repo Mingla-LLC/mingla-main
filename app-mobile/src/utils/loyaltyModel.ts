@@ -18,9 +18,14 @@ export interface LoyaltyWords {
 
 /** A sentence that wraps never leaves one short word alone on its last line. */
 export function keepLastWords(text: string): string {
-  if (text.length < 30) return text;
-  return text.replace(/ (\S{1,10})$/, "\u00a0$1");
+  // A date that ends in its own full stop ("2027 г.") doesn't get a second one.
+  const tidy = text.replace(/\.\.(?=\s|$)/g, ".");
+  return tidy.length < 20 ? tidy : tidy.replace(/ (\S{1,10})$/, "\u00a0$1");
 }
+
+/** A date stays on one line, in the same digits as the numbers around it. */
+const DATE_DIGITS = { numberingSystem: "latn" } as const;
+const wholeDate = (text: string): string => text.replace(/\s/g, "\u00a0");
 
 /** "6th" in English; other languages place the bare number in their own words. */
 export function nthVisit(n: number, language: string): string {
@@ -34,29 +39,36 @@ export function nthVisit(n: number, language: string): string {
 export function loyaltyDay(ymd: string, locale: string, thisYear?: number): string {
   const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
   const other = thisYear !== undefined && y !== thisYear;
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(locale, {
-    timeZone: "UTC",
-    month: "short",
-    day: "numeric",
-    ...(other ? { year: "numeric" } : {}),
-  });
+  return wholeDate(
+    new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(locale, {
+      ...DATE_DIGITS,
+      timeZone: "UTC",
+      month: "short",
+      day: "numeric",
+      ...(other ? { year: "numeric" } : {}),
+    }),
+  );
 }
 
 /** A moment (ISO with a time) on the reader's own clock. */
 export function loyaltyMoment(iso: string, locale: string, thisYear?: number): string {
   const at = new Date(iso);
   const other = thisYear !== undefined && at.getFullYear() !== thisYear;
-  return at.toLocaleDateString(locale, {
-    month: "short",
-    day: "numeric",
-    ...(other ? { year: "numeric" } : {}),
-  });
+  return wholeDate(
+    at.toLocaleDateString(locale, {
+      ...DATE_DIGITS,
+      month: "short",
+      day: "numeric",
+      ...(other ? { year: "numeric" } : {}),
+    }),
+  );
 }
 
 export function lastSeenText(updatedAt: number, nowMs: number, locale: string): string {
   const at = new Date(updatedAt);
   const sameDay = at.toDateString() === new Date(nowMs).toDateString();
   return at.toLocaleString(locale, {
+    ...DATE_DIGITS,
     ...(sameDay ? {} : { month: "short", day: "numeric" }),
     hour: "numeric",
     minute: "2-digit",
