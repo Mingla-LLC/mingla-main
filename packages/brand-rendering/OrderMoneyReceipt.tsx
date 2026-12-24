@@ -81,13 +81,14 @@ export function OrderMoneyReceipt({
           <Text
             style={[
               strong ? styles.strong : styles.text,
+              styles.start,
               { color: strong ? colors.text : colors.muted },
             ]}
           >
             {label}
           </Text>
           {next !== ""
-            ? <Text style={[styles.small, { color: colors.muted }]}>{next}</Text>
+            ? <Text style={[styles.small, styles.start, { color: colors.muted }]}>{next}</Text>
             : null}
         </View>
         <View style={styles.value}>
@@ -133,15 +134,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    gap: 16,
+    columnGap: 16,
+    // With large text and a long amount, the amount drops under its name.
+    flexWrap: "wrap",
     paddingVertical: 4,
   },
-  label: { flex: 1, minWidth: 0 },
-  value: { flexShrink: 0, maxWidth: "60%", alignItems: "flex-end" },
+  label: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
+  value: { marginLeft: "auto", maxWidth: "100%", alignItems: "flex-end" },
   text: { fontSize: 14, lineHeight: 20 },
   amount: { fontSize: 14, lineHeight: 20, fontWeight: "700" },
   strong: { fontSize: 17, lineHeight: 23, fontWeight: "800" },
   small: { fontSize: 12, lineHeight: 17 },
+  // Follows the layout's direction on phones: right in a right-to-left layout.
+  start: { textAlign: "left" },
   end: { textAlign: "right" },
   was: { textDecorationLine: "line-through" },
   rule: { height: StyleSheet.hairlineWidth, marginVertical: 8 },

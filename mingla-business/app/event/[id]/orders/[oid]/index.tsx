@@ -628,12 +628,12 @@ export default function OrderDetailRoute(): React.ReactElement {
               <Text style={styles.avatarText}>{initials}</Text>
             </View>
             <View style={styles.heroCol}>
-              <Text style={styles.heroName} numberOfLines={1}>
+              <Text style={styles.heroName}>
                 {order.buyer.name.trim().length > 0
                   ? order.buyer.name
                   : "Anonymous"}
               </Text>
-              <Text style={styles.heroEmail} numberOfLines={1}>
+              <Text style={styles.heroEmail}>
                 {order.buyer.email}
               </Text>
             </View>
@@ -667,7 +667,7 @@ export default function OrderDetailRoute(): React.ReactElement {
             ]}
           >
             <Icon name={banner.iconName} size={16} color={banner.iconColor} />
-            <Text style={styles.statusCopy} numberOfLines={2}>
+            <Text style={styles.statusCopy}>
               {banner.copy}
             </Text>
           </Pressable>
@@ -1111,7 +1111,7 @@ const DetailRow: React.FC<DetailRowProps> = ({
     </Text>
     <View style={styles.detailValueGroup}>
       {previousValue !== undefined ? (
-        <Text style={styles.detailPreviousValue} numberOfLines={1}>
+        <Text style={styles.detailPreviousValue}>
           {previousValue}
         </Text>
       ) : null}
@@ -1121,7 +1121,6 @@ const DetailRow: React.FC<DetailRowProps> = ({
           mono && styles.detailValueMono,
           bold && styles.detailValueBold,
         ]}
-        numberOfLines={1}
       >
         {value}
       </Text>
@@ -1252,8 +1251,10 @@ const styles = StyleSheet.create({
   detailLabel: {
     fontSize: 14,
     color: color.text2,
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
     marginRight: space[2],
+    maxWidth: "60%",
   },
   detailValue: {
     fontSize: 14,
@@ -1262,6 +1263,7 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   detailValueGroup: {
+    flexShrink: 1,
     alignItems: "flex-end",
   },
   detailPreviousValue: {

@@ -281,11 +281,13 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
           showsVerticalScrollIndicator={false}
         >
           {/* #5022 — what this guest paid and why, before choosing a refund. */}
-          <LazyHostOrderMoney
-            kind="ticket"
-            id={sale.id}
-            version={`${sale.status}:${sale.refundedAmountGbp}`}
-          />
+          <View style={styles.paidLines}>
+            <LazyHostOrderMoney
+              kind="ticket"
+              id={sale.id}
+              version={`${sale.status}:${sale.refundedAmountGbp}`}
+            />
+          </View>
           {/* Refund line picker */}
           {fullyRefunded ? (
             <View style={styles.lineRow}>
@@ -457,6 +459,7 @@ export const DoorRefundSheet: React.FC<DoorRefundSheetProps> = ({
 const STEPPER_BUTTON = 44;
 
 const styles = StyleSheet.create({
+  paidLines: { marginBottom: space[4] },
   body: {
     // #4420: the Sheet owns the 20 side padding.
     paddingTop: space[4],

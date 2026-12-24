@@ -176,7 +176,13 @@ export default function ReconciliationRoute(): React.ReactElement {
   );
   const payoutData = payoutScreen.data;
   const payoutMoney = useMemo(() => {
-    const rows = (payoutData?.releases ?? []).filter((row) => row.eventId === eventId);
+    // #5022 — shown in the event's currency, so another currency never joins the sum.
+    const eventCurrency = currencyCodeOrNull(event?.currency ?? null);
+    const rows = (payoutData?.releases ?? []).filter(
+      (row) =>
+        row.eventId === eventId &&
+        (eventCurrency === null || currencyCodeOrNull(row.currency) === eventCurrency),
+    );
     if (payoutData == null || rows.length === 0) return null;
     return rows.reduce((sum, row) => ({
       minglaFeeCents: sum.minglaFeeCents + row.minglaFeeCents,
@@ -197,7 +203,7 @@ export default function ReconciliationRoute(): React.ReactElement {
       bankFeeCents: number;
       provider: "stripe" | "paystack" | null;
     });
-  }, [eventId, payoutData]);
+  }, [event?.currency, eventId, payoutData]);
 
   // ---- UI state ----
   const [byScannerExpanded, setByScannerExpanded] = useState<boolean>(false);

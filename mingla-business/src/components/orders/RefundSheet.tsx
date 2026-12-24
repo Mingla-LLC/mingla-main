@@ -491,11 +491,13 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
           showsVerticalScrollIndicator={false}
         >
           {/* #5022 — what this buyer paid and why, before choosing a refund. */}
-          <LazyHostOrderMoney
-            kind="ticket"
-            id={order.id}
-            version={`${order.status}:${order.refundedAmountGbp}`}
-          />
+          <View style={styles.paidLines}>
+            <LazyHostOrderMoney
+              kind="ticket"
+              id={order.id}
+              version={`${order.status}:${order.refundedAmountGbp}`}
+            />
+          </View>
           {mode === "full" ? (
             <View style={styles.summaryCard}>
               <View style={styles.summaryRow}>
@@ -731,6 +733,7 @@ export const RefundSheet: React.FC<RefundSheetProps> = ({
 };
 
 const styles = StyleSheet.create({
+  paidLines: { marginBottom: space[4] },
   body: {
     paddingHorizontal: space[6],
     paddingTop: space[4],

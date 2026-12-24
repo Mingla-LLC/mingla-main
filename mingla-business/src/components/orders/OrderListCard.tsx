@@ -168,10 +168,10 @@ export const OrderListCard: React.FC<OrderListCardProps> = ({
         <Text style={styles.avatarText}>{initials}</Text>
       </View>
       <View style={styles.body}>
-        <Text style={styles.name} numberOfLines={1}>
+        <Text style={styles.name}>
           {order.buyer.name.trim().length > 0 ? order.buyer.name : "Anonymous"}
         </Text>
-        <Text style={styles.subline} numberOfLines={1}>
+        <Text style={styles.subline}>
           {subline}
         </Text>
         {offLabel !== null ? (
