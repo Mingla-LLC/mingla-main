@@ -17,10 +17,10 @@
 // back to the consumer app (a business push delivered to the consumer app
 // reaches nobody — SC-A2).
 
-import { chatSoundedRecently, pushRoute, queueOwnPush } from "./push/ownSender.ts";
+import { chatSoundedRecently, type PushApp, pushRoute, queueOwnPush } from "./push/ownSender.ts";
 import { KINDS_WITH_BUTTONS, pushKind, withPushLink } from "./push/pushKinds.ts";
 
-export type OneSignalAppType = "consumer" | "business";
+export type OneSignalAppType = PushApp;
 
 // META-ORCH-1074 Sub-A: credentials are read at CALL time (not module-top) so a
 // secret change between invocations is picked up, and so each app's pair is

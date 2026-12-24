@@ -1,8 +1,9 @@
 // #4931: the door to Mingla's own push sender. Plain fetch, so no supabase-js types cross into the
 // many functions that send a push.
-import type { OneSignalAppType } from "../push-utils.ts";
 import { pushKind } from "./pushKinds.ts";
 
+/** The two apps a push can go to. */
+export type PushApp = "consumer" | "business";
 export type PushRoute = "mingla" | "provider" | "unavailable";
 export type QueueResult =
   /** phones is null when the person's phones are still being read; 0 means they have none. */
@@ -38,7 +39,7 @@ async function rpc(name: string, args: Record<string, unknown>): Promise<{ data:
 }
 
 /** Which one sender this person's pushes go through. Never guesses when it cannot find out. */
-export async function pushRoute(app: OneSignalAppType, userId: string): Promise<PushRoute> {
+export async function pushRoute(app: PushApp, userId: string): Promise<PushRoute> {
   if (!UUID.test(userId)) return "provider";
   const answer = await rpc("push_route_v1", { p_app: app, p_user_id: userId });
   if (answer === "missing") return "provider";
@@ -47,7 +48,7 @@ export async function pushRoute(app: OneSignalAppType, userId: string): Promise<
 }
 
 export async function queueOwnPush(
-  app: OneSignalAppType,
+  app: PushApp,
   userId: string,
   message: Record<string, unknown>,
 ): Promise<QueueResult> {
@@ -65,7 +66,7 @@ export async function queueOwnPush(
  */
 export async function nightSend(
   kind: string,
-  app: OneSignalAppType,
+  app: PushApp,
   userId: string,
 ): Promise<{ silent: boolean } | null> {
   const rule = pushKind(kind).night;
@@ -78,7 +79,7 @@ export const CHAT_SOUND_GAP_MS = 5 * 60 * 1000;
 
 /** True when this chat's notification already made a sound for this person in the last 5 minutes. */
 export async function chatSoundedRecently(
-  app: OneSignalAppType,
+  app: PushApp,
   userId: string,
   collapse: string,
   now: number = Date.now(),
