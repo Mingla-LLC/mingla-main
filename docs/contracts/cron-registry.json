@@ -859,6 +859,15 @@
       "status": "live"
     },
     {
+      "jobname": "issue_5023_city_report_tick",
+      "schedule": "11-59/15 * * * *",
+      "active": true,
+      "class": "C",
+      "money": false,
+      "owner_migration": "20290319055023_issue_5023_city_report.sql",
+      "status": "live"
+    },
+    {
       "jobname": "keep-functions-warm",
       "schedule": "1,6,11,16,21,26,31,36,41,46,51,56 * * * *",
       "active": true,

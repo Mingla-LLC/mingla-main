@@ -21,6 +21,7 @@ import { Badge } from "../components/ui/Badge";
 import { Skeleton } from "../components/ui/Skeleton";
 import { Drawer } from "../components/ui/Drawer";
 import { LoadError } from "../components/ui/LoadError";
+import { CityReportPanel } from "../components/CityReportPanel";
 import { EmbeddedPageContext } from "../components/layout/embeddedPage";
 import { useToast } from "../context/ToastContext";
 import { useHashTab } from "../hooks/useHashTab";
@@ -270,6 +271,11 @@ export function PlatformHealthPage() {
             </ul>
           )}
         </SectionCard>
+      </section>
+
+      {/* #5023: City report: switches, spend and every city's last scan. */}
+      <section id="health-city-report" aria-label="City report">
+        <CityReportPanel />
       </section>
 
       {/* 4. Queue health */}

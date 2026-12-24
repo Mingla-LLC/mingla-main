@@ -159,6 +159,11 @@ import { RsvpStep7Preview } from "./RsvpStep7Preview";
 import { MINGLA_BUSINESS_LOGO } from "@mingla/brand-assets";
 import { createDeferredTurnoutIntelProvider } from "../intel/createDeferredTurnoutIntelProvider";
 
+// #5023 — City report while the date is being chosen; loads with the step that shows it.
+const LazyCityReportWizardCard = React.lazy(async () => ({
+  default: (await import("../cityReport/CityReportWizardCard")).CityReportWizardCard,
+}));
+
 // #1742 / ORCH-1083 — creator intelligence is loaded only inside a creator.
 const LazyTurnoutIntelProvider = createDeferredTurnoutIntelProvider(
   async () => {
@@ -1592,6 +1597,26 @@ export const RsvpCreatorWizard: React.FC<RsvpCreatorWizardProps> = ({
         <View style={styles.stepBodyWrap} onLayout={handleStepBodyLayout}>
           {renderStepBody()}
         </View>
+        {/* #5023 — When comes before Where, so a new draft first sees this on Where; When shows it
+            too once the place is known. */}
+        {(currentStep === 1 || currentStep === 2) && liveDraft.format !== "online" ? (
+          <View style={styles.cityReport}>
+            <React.Suspense fallback={null}>
+              <LazyCityReportWizardCard
+                brandId={liveDraft.brandId}
+                place={{
+                  city: liveDraft.city,
+                  countryCode: null,
+                  lat: liveDraft.locationGeo?.lat ?? null,
+                  lng: liveDraft.locationGeo?.lng ?? null,
+                  timezone: liveDraft.timezone,
+                }}
+                schedule={liveDraft}
+                startTime={liveDraft.doorsOpen}
+              />
+            </React.Suspense>
+          </View>
+        ) : null}
       </ScrollView>
 
       {/* Dock — sleek + compact (rework v3). Tight vertical padding,
@@ -1931,6 +1956,7 @@ const styles = StyleSheet.create({
     color: color.text2,
     marginBottom: space[6],
   },
+  cityReport: { marginTop: space[4] },
   stepBodyWrap: {
     // step body content
   },

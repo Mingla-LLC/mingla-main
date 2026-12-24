@@ -6261,7 +6261,14 @@
         "mingla-business/src/components/venue/venueIntelligence.ts",
         "mingla-business/src/components/venue/venueReviewsSummary.ts",
         "mingla-business/src/services/venueIntelligenceService.ts",
-        "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql"
+        "supabase/migrations/20281205004596_issue_4596_event_audience_rsvp_guests.sql",
+        "supabase/migrations/20290319055023_issue_5023_city_report.sql",
+        "supabase/functions/city-report-worker/index.ts",
+        "supabase/functions/_shared/cityReportScan.ts",
+        "supabase/functions/_shared/cityReportWorker.ts",
+        "mingla-business/app/city-report/[kind]/[id].tsx",
+        "mingla-business/src/components/cityReport/CityReportScreen.tsx",
+        "mingla-admin/src/components/CityReportPanel.jsx"
       ]
     },
     {

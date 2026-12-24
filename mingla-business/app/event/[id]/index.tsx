@@ -185,6 +185,11 @@ const guestQuestionsTileLoading = (
   <ActionTile fill disabled icon="list" label="Guest questions" sub="Loading…" onPress={() => undefined} />
 );
 
+// #5023 — the City report tile loads on demand (route-local, so it stays out of the boot chunk).
+const CityReportTile = React.lazy(() =>
+  import("../../../src/components/cityReport/CityReportTile").then((m) => ({ default: m.CityReportTile })),
+);
+
 export default function EventDetailScreen(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const { isWideDesktop } = useResponsiveLayout();
@@ -1118,6 +1123,11 @@ export default function EventDetailScreen(): React.ReactElement {
 
                 </>
               )}
+              {isServerBackedEvent && canShowListingInsights ? (
+                <React.Suspense fallback={null}>
+                  <CityReportTile kind="event" id={event.serverEventId ?? event.id} brandId={event.brandId} />
+                </React.Suspense>
+              ) : null}
               {/* #4420 (round-3 item 10, TILE_MATRIX) — the shared tile page: the
                   core tiles, then "More for this event"; the old editing CTA is gone. */}
               {(() => {

@@ -227,6 +227,11 @@ const loadPrePublishGateSheet = async () => {
   return { default: module.PrePublishGateSheet };
 };
 const LazyPrePublishGateSheet = React.lazy(loadPrePublishGateSheet);
+// #5023 — City report while the date is being chosen; loads with the step that shows it.
+const LazyCityReportWizardCard = React.lazy(async () => ({
+  default: (await import("../cityReport/CityReportWizardCard")).CityReportWizardCard,
+}));
+
 const LazyTurnoutIntelProvider = createDeferredTurnoutIntelProvider(
   async () => {
     const module = await import("../intel/TurnoutIntelProvider");
@@ -2545,6 +2550,21 @@ export const ExperienceCreatorWizard: React.FC<
                 onChangeMinNotice: setMinNoticeMinutes,
               }}
             />
+            {/* #5023 — Stops comes before When, so the place is already known here. */}
+            <React.Suspense fallback={null}>
+              <LazyCityReportWizardCard
+                brandId={brandId}
+                place={{
+                  city: stops[0]?.city ?? null,
+                  countryCode: stops[0]?.countryCode ?? null,
+                  lat: stops[0]?.lat ?? null,
+                  lng: stops[0]?.lng ?? null,
+                  timezone: whenAdapter.whenState.timezone,
+                }}
+                schedule={whenAdapter.whenState}
+                startTime={whenAdapter.whenState.doorsOpen}
+              />
+            </React.Suspense>
           </View>
         ) : null}
 
