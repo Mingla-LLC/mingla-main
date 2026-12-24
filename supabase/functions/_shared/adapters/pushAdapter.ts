@@ -21,6 +21,8 @@ export interface PushSendInput {
   routingType?: string;
   threadId?: string;
   idempotencyKey?: string;
+  /** Arrives without sound. Only our own sender can do this (see push-utils). */
+  silent?: boolean;
   beforeProviderIo?: () => Promise<void>;
 }
 
@@ -152,6 +154,7 @@ async function send(
     iosBadgeType: "Increase",
     iosBadgeCount: 1,
     oneSignalIdempotencyKey: input.idempotencyKey,
+    ...(input.silent ? { silent: true } : {}),
     onAccepted: (id, acceptedBy) => {
       providerMessageId = id;
       sentByMingla = acceptedBy === "mingla";

@@ -21,12 +21,10 @@ import { type Finished, type Job, type Lookup, runSender } from "./run.ts";
 
 type Rpc = (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 
-function caller(rpc: Rpc) {
-  return async <T>(fn: string, args: Record<string, unknown> = {}): Promise<T> => {
-    const { data, error } = await rpc(fn, args);
-    if (error) throw new Error(`${fn}: ${error.message}`);
-    return data as T;
-  };
+async function done<T>(step: string, answer: ReturnType<Rpc>): Promise<T> {
+  const { data, error } = await answer;
+  if (error) throw new Error(`${step}: ${error.message}`);
+  return data as T;
 }
 
 /** A test copy of production must never reach a real phone. */
@@ -42,11 +40,10 @@ serve(async (req) => {
   }
   const body = await req.json().catch(() => ({})) as { action?: unknown };
   const db = serviceClient() as unknown as { rpc: Rpc };
-  const call = caller((fn, args) => db.rpc(fn, args));
 
   try {
     if (body.action === "health") {
-      const problems = await call<string[]>("push_claim_alert_v1");
+      const problems = await done<string[]>("claim_alert", db.rpc("push_claim_alert_v1"));
       if (problems.length === 0) return jsonResponse({ ok: true, problems: 0 });
       const sent = await sendOpsAlertEmail({
         subject: "Mingla pushes need attention",
@@ -54,23 +51,23 @@ serve(async (req) => {
         recipients: apiHealthAlertRecipients(),
       });
       // Nobody was told, so the next check offers it again.
-      if (sent.succeeded === 0) await call("push_release_alert_v1");
+      if (sent.succeeded === 0) await done("release_alert", db.rpc("push_release_alert_v1"));
       return jsonResponse({ ok: sent.succeeded > 0, problems: problems.length });
     }
     if (body.action !== "run") return jsonResponse({ error: "unknown_action" }, 400);
 
-    const keys = await call<PushKeys>("push_keys_v1");
+    const keys = await done<PushKeys>("keys", db.rpc("push_keys_v1"));
     const locked = allowlistFromEnv() !== null;
     const providerDeps = { fetchImpl: fetch, now: Date.now };
     const summary = await runSender({
       store: {
-        claimLookups: (n) => call<Lookup[]>("push_claim_lookups_v1", { p_limit: n }),
+        claimLookups: (n) => done<Lookup[]>("claim_lookups", db.rpc("push_claim_lookups_v1", { p_limit: n })),
         saveLookup: async (app, userId, phones, checkedAt) => {
-          await call("push_save_lookup_v1", { p_app: app, p_user_id: userId, p_phones: phones, p_checked_at: checkedAt });
+          await done("save_lookup", db.rpc("push_save_lookup_v1", { p_app: app, p_user_id: userId, p_phones: phones, p_checked_at: checkedAt }));
         },
-        claimJobs: (n) => call<Job[]>("push_claim_jobs_v1", { p_limit: n }),
+        claimJobs: (n) => done<Job[]>("claim_jobs", db.rpc("push_claim_jobs_v1", { p_limit: n })),
         finishJobs: async (results: Finished[]) => {
-          await call("push_finish_jobs_v1", { p_results: results });
+          await done("finish_jobs", db.rpc("push_finish_jobs_v1", { p_results: results }));
         },
       },
       lookUp: (app, userId) =>

@@ -13,6 +13,8 @@ import {
   checkedFilePlan,
   type CheckedFileRow,
   chunked,
+  groupRecipients,
+  hasMuted,
   messagePushData,
   pushMessageId,
   resolveReplyAuthor,
@@ -270,6 +272,8 @@ async function handleBrandGuestsMessage(
     recipientIsTeam: team.has(recipientId),
   });
   const deepLink = `mingla://chat/${conv.id}?type=group`;
+  const personal = new Set(recipientInput.mentionedUserIds);
+  if (replyToAuthorId) personal.add(replyToAuthorId);
 
   for (const batch of chunked(recipients, BRAND_GUESTS_PUSH_CHUNK)) {
     await Promise.allSettled(batch.map((recipientId) => {
@@ -286,7 +290,12 @@ async function handleBrandGuestsMessage(
         relatedId: conv.id,
         relatedType: "conversation",
         idempotencyKey: brandGuestsIdempotencyKey(id, recipientId),
-        pushOverrides: { androidChannelId: "messages", collapseId: `brand_guests:${conv.id}` },
+        pushOverrides: {
+          androidChannelId: "messages",
+          collapseId: `brand_guests:${conv.id}`,
+          // #4931: a tag or a reply is for this person; other posts in a busy chat update quietly.
+          alwaysSound: personal.has(recipientId),
+        },
       });
     }));
   }
@@ -374,20 +383,48 @@ async function handleUnifiedMessage(
     return await handleBrandGuestsMessage(adminClient, supabaseUrl, serviceRoleKey, senderId, conv, messageId);
   }
 
-  // Fetch recipients (active, non-muted, non-sender).
-  const { data: recipients, error: recipErr } = await adminClient
+  const isGroup = conv.type === "group";
+  const { data: members, error: membersErr } = await adminClient
     .from("conversation_participants")
     .select("user_id, notifications_muted")
     .eq("conversation_id", conversationId)
-    .neq("user_id", senderId)
-    .eq("notifications_muted", false);
+    .neq("user_id", senderId);
+  if (membersErr || !members) return { notified: 0 };
 
-  if (recipErr || !recipients || recipients.length === 0) {
-    return { notified: 0 };
+  // #4931: the stored message says who is tagged. They get the mention and nothing else. The app
+  // asks for the same mention itself; both use one key, so it goes out once.
+  const storedId = isGroup ? pushMessageId(messageId) : null;
+  const { data: stored } = storedId
+    ? await adminClient.from("messages").select("mentions, sender_id, conversation_id")
+      .eq("id", storedId).maybeSingle()
+    : { data: null };
+  const mentions = stored?.sender_id === senderId && stored?.conversation_id === conversationId
+    ? storedMentionUserIds(stored.mentions)
+    : [];
+  const { tagged, others } = groupRecipients({ senderId, members, mentionedUserIds: mentions });
+  const mentioned = tagged.length > 0
+    ? await handleUnifiedMention(
+      supabaseUrl,
+      serviceRoleKey,
+      adminClient,
+      senderId,
+      senderName,
+      conversationId,
+      storedId as string,
+      messagePreview,
+      tagged,
+    )
+    : { notified: 0 };
+
+  // #4931: in a friend chat, muting the person mutes their messages.
+  const recipients: string[] = [];
+  for (const userId of others) {
+    if (!isGroup && await hasMuted(adminClient, { recipientId: userId, senderId })) continue;
+    recipients.push(userId);
   }
+  if (recipients.length === 0) return mentioned;
 
   // Render title + deep-link based on conversation type.
-  const isGroup = conv.type === "group";
   const titleSenderName = await brandChatSenderName(
     { linkedEntityType: conv.linked_entity_type, brandId: conv.brand_id, senderId, fallback: senderName },
     brandSenderNameLookup(adminClient),
@@ -413,12 +450,12 @@ async function handleUnifiedMessage(
   // one (#4114: a send retry re-notifies and must not push twice); see messageKeys.ts.
   const messageTimestamp = Date.now();
 
-  const dispatches = recipients.map((r: { user_id: string; notifications_muted: boolean }) => {
+  const dispatches = recipients.map((recipientId) => {
     const idempotencyKey = unifiedMessageIdempotencyKey({
       isGroup,
       conversationId,
       senderId,
-      recipientId: r.user_id,
+      recipientId,
       messageId,
       nowMs: messageTimestamp,
     });
@@ -433,7 +470,7 @@ async function handleUnifiedMessage(
     }
 
     return callNotifyDispatch(supabaseUrl, serviceRoleKey, {
-      userId: r.user_id,
+      userId: recipientId,
       type: isGroup ? "board_message_received" : "direct_message_received",
       title,
       body: truncate(messagePreview, 100),
@@ -453,7 +490,7 @@ async function handleUnifiedMessage(
   });
 
   await Promise.allSettled(dispatches);
-  return { notified: recipients.length };
+  return { notified: recipients.length + mentioned.notified };
 }
 
 /**
@@ -509,9 +546,9 @@ async function handleUnifiedMention(
 
   const dedupedMentionedUserIds = [...new Set(mentionedUserIds)].filter((uid) => uid !== senderId);
 
-  // ORCH-0908 I-PROPOSED-CHAT-MENTION-MUTE-RESPECTED: conversation-level mute
-  // suppresses push delivery for mentioned users while preserving the in-app
-  // notification row inserted by notify-dispatch.
+  // ORCH-0908 I-PROPOSED-CHAT-MENTION-MUTE-RESPECTED: on the old provider a muted chat
+  // suppresses the push for tagged people and keeps the in-app row. #4931: on our own sender a
+  // tag is told once even when the chat is muted. notify-dispatch knows which sender it is.
   const { data: muteRows, error: muteErr } = await adminClient
     .from("conversation_participants")
     .select("user_id, notifications_muted")
@@ -543,6 +580,7 @@ async function handleUnifiedMention(
       relatedType: "message",
       idempotencyKey: `mention:${messageId}:${mentionedUserId}`,
       skipPush: mutedSet.has(mentionedUserId),
+      tagged: true,
       pushOverrides: {
         androidChannelId: "messages",
       },
@@ -863,8 +901,12 @@ serve(async (req) => {
         return jsonResponse({ success: true, notified: 0 });
       }
 
+      // #4931: a shared card follows the chat's mute, and the friend's.
+      if (await hasMuted(adminClient, { recipientId, senderId, conversationId })) {
+        return jsonResponse({ success: true, notified: 0 });
+      }
+
       const titleTrunc = truncate(cardTitle, 60);
-      const messageTimestamp = Date.now();
 
       await callNotifyDispatch(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
         userId: recipientId,

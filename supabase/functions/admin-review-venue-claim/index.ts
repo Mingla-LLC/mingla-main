@@ -1112,7 +1112,7 @@ export async function handleAdminReviewVenueClaim(
           type: "business.claim_decision",
           title,
           body,
-          data: { decision, rejectionReason: rejectionReason || undefined },
+          data: { decision, rejectionReason: rejectionReason || undefined, venueId: parsed.venueId },
           relatedId: brandId,
           relatedType: "brand",
           // META-ORCH-1255 (R-7): idempotent once per VENUE per decision.

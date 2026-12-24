@@ -84,6 +84,10 @@ import {
   isHostSpellCategory,
 } from "./hostSpellNotify.ts";
 
+import { nightSend } from "./push/ownSender.ts";
+import { resolveOneSignalApp } from "./push-utils.ts";
+import { isQuietHours } from "./quietHours.ts";
+
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
 // is unit-testable with a fake client.
 export interface MinimalClient {
@@ -118,6 +122,8 @@ export interface DispatchV2Input {
   user_id?: string | null;
   contact?: string | null; // E.164 or email (anon/guest path)
   category_key: string;
+  /** #4931: the brand this notice is about. It goes on the push so a tap opens the right brand. */
+  brand_id?: string | null;
   payload: Record<string, unknown>;
   idempotency_key: string;
   country_code?: string | null;
@@ -425,6 +431,31 @@ function validDeepLink(
     return teamDeepLinkValid(category, deepLink, payload);
   }
   return true;
+}
+
+const RSVP_PUSH_IDS = [
+  "rsvp_id", "rsvpId", "event_id", "eventId", "guest_id", "guestId", "brand_id", "brandId",
+];
+
+function pickIds(payload: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(
+    keys.filter((key) => typeof payload[key] === "string").map((key) => [key, payload[key]]),
+  );
+}
+
+/** #4931: a chat that arrives in this person's quiet hours makes no sound (our own sender only). */
+async function quietAtNight(client: MinimalClient, input: DispatchV2Input): Promise<boolean> {
+  if (!input.user_id) return false;
+  const night = await nightSend(
+    input.category_key,
+    resolveOneSignalApp(input.category_key),
+    input.user_id,
+  );
+  if (!night?.silent) return false;
+  const { data, error } = await client.from("profiles").select("timezone")
+    .eq("id", input.user_id).maybeSingle();
+  if (error) return false;
+  return isQuietHours((data as { timezone?: string | null } | null)?.timezone ?? null);
 }
 
 /** #4931 wave 3: `{ threadId }` for a grouped team notice, else nothing. */
@@ -872,6 +903,7 @@ export async function dispatchV2(
     if (channel === "push") {
       tasks.push((async () => {
         const pushData = {
+          ...(input.brand_id ? { brandId: input.brand_id } : {}),
           ...providerSafePayload(input.category_key, input.payload),
           category_key: input.category_key,
           type: input.category_key,
@@ -893,6 +925,7 @@ export async function dispatchV2(
             : {}),
           // #4931 wave 3: a busy spell stacks as one thread per chat or listing.
           ...hostSpellThread(input.category_key, input.payload),
+          ...(await quietAtNight(client, input) ? { silent: true } : {}),
           idempotencyKey: nid,
         });
         await completeChannel(
@@ -1403,7 +1436,13 @@ export async function dispatchRsvpChannel(
       userId: input.user_id,
       title: input.title,
       body: input.body,
-      data: { ...input.payload, deepLink: input.deep_link },
+      // The kind and the ids only: without them the app cannot open the pass.
+      data: {
+        ...pickIds(input.payload, RSVP_PUSH_IDS),
+        category_key: input.category_key,
+        type: input.category_key,
+        deepLink: input.deep_link,
+      },
       routingType: input.category_key,
       beforeProviderIo: async () => {
         await markRsvpProviderIo(client, input);
@@ -1629,6 +1668,7 @@ export async function dispatchSourceRefundChannel(
       data: {
         ...input.payload,
         ...(input.attention_url ? { attention_url: input.attention_url } : {}),
+        type: input.category_key,
       },
       routingType: input.category_key,
     });

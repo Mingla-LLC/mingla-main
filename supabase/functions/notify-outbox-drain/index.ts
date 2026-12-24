@@ -41,6 +41,7 @@ import {
   TEAM_NOTIFY_CATEGORIES,
   teamQuietUntil,
 } from "../_shared/teamNotifications.ts";
+import { nightSend } from "../_shared/push/ownSender.ts";
 // #4382 — customer-facing support notifications.
 import {
   ISSUE_4382_EMAIL_CATEGORIES,
@@ -769,7 +770,11 @@ export async function processGenericOutcome(
         typeof profile?.timezone === "string" ? profile.timezone : null,
         now,
       );
-      if (until) {
+      // #4931: a team chat arrives without sound instead of late, on our own sender only.
+      if (
+        until &&
+        !(await nightSend(String(row.category_key), "business", String(row.user_id)))
+      ) {
         await admin.from("notification_outbox").update({
           status: "retry_wait",
           next_attempt_at: until,
@@ -833,6 +838,7 @@ export async function processGenericOutcome(
       body: JSON.stringify({
         category_key: row.category_key,
         user_id: row.user_id ?? null,
+        ...(row.brand_id ? { brand_id: row.brand_id } : {}),
         contact,
         payload,
         idempotency_key: row.idempotency_key,

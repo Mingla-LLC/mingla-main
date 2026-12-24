@@ -265,7 +265,8 @@ Deno.test("#4734 a hand-off alert pushes the new owner, says it was handed over,
       Object.keys(push.data).filter((k) =>
         !["type", "category_key", "deepLink", "notificationId"].includes(k)
       ).sort(),
-      ["message_id", "ticket_id"],
+      // #4931: the same two ids, also under the names the apps read.
+      ["messageId", "message_id", "ticketId", "ticket_id"],
     );
     assertEquals(push.data.type, "business.support_ticket_reply");
     assertEquals(push.data.deepLink, `mingla-business://support/${TICKET}`);

@@ -106,6 +106,9 @@ CREATE TABLE public.push_messages (
 );
 CREATE INDEX push_messages_lookup_idx ON public.push_messages (next_attempt_at) WHERE state = 'lookup';
 CREATE INDEX push_messages_created_idx ON public.push_messages (created_at);
+-- One sound per chat every 5 minutes: has this chat already made one?
+CREATE INDEX push_messages_chat_sound_idx ON public.push_messages (user_id, (content->>'collapse'), created_at)
+  WHERE content->>'collapse' IS NOT NULL;
 
 CREATE TABLE public.push_jobs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
