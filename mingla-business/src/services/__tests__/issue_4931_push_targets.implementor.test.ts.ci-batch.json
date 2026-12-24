@@ -47,6 +47,7 @@
       "mingla-business/src/services/__tests__/issue_4931_held_push_tap.implementor.test.ts",
       "mingla-business/src/services/__tests__/issue_4931_push_device_registration.implementor.test.ts",
       "mingla-business/src/services/__tests__/issue_4931_push_targets.implementor.test.ts",
+      "mingla-business/src/services/__tests__/issue_4931_push_targets.implementor.test.ts.ci-batch.json",
       "mingla-business/src/utils/__tests__/issue_4931_foreground_banner.implementor.test.ts"
     ],
     "externalReferenceFiles": [

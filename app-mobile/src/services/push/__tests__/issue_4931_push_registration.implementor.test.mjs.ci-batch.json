@@ -22,7 +22,7 @@
             "node --experimental-strip-types --no-warnings --test src/services/push/__tests__/issue_4931_push_registration.implementor.test.mjs"
           ]
         },
-        "exceptionRationale": "Runs a pure module under node:test with type stripping."
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
       }
     ],
     "lifecycle": "batched-active",

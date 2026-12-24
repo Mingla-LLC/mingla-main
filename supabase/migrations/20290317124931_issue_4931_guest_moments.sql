@@ -529,6 +529,15 @@ $function$;
 CREATE TRIGGER guest_moment_stay_expired AFTER INSERT ON public.stay_reservation_events
   FOR EACH ROW WHEN (NEW.event_type = 'stay_request_expired') EXECUTE FUNCTION public.guest_moment_stay_expired();
 
+-- An amount in words, also used by the host and staff moments. Some currencies have no cents.
+CREATE FUNCTION public.host_moment_money_v1(p_minor bigint, p_currency text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  -- orch-strict-grep-allow offering-currency-list: how to print an amount (currencies with no cents), not which are allowed
+  SELECT CASE WHEN upper(p_currency) IN ('BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF')
+    THEN upper(p_currency) || ' ' || to_char(p_minor, 'FM999,999,999,990')
+    ELSE public.issue_4430_money_words(p_minor, p_currency) END
+$$;
+
 -- A payout that will not be tried again, or that came back. A payout still being retried says
 -- nothing. The key is the one the payout run uses, so nobody hears the same failure twice; people
 -- whose referral payout already has its own notice are left to that one.
@@ -546,9 +555,9 @@ BEGIN
       'payee_payout_failed', NEW.payee_user_id, now(), 'payee-payout-failed:' || NEW.id,
       'payee.payout_account_needs_attention',
       'Your payout didn''t arrive',
-      public.issue_4430_money_words(NEW.amount_minor, NEW.currency) || ' couldn''t be sent. The money is still yours. Check your payout details.',
+      public.host_moment_money_v1(NEW.amount_minor, NEW.currency) || ' couldn''t be sent. The money is still yours. Check your payout details.',
       jsonb_build_object('payoutId', NEW.id,
-        'amountText', public.issue_4430_money_words(NEW.amount_minor, NEW.currency)),
+        'amountText', public.host_moment_money_v1(NEW.amount_minor, NEW.currency)),
       'mingla://earnings');
   EXCEPTION WHEN OTHERS THEN
     RAISE WARNING 'guest moment payee_payout_failed: % %', SQLSTATE, SQLERRM;
@@ -848,7 +857,7 @@ DO $grants$
 DECLARE v_fn regprocedure;
 BEGIN
   FOR v_fn IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
-      AND (p.proname LIKE 'guest\_moment\_%' OR p.proname IN ('guest_moments_tick_v1', 'guest_lifecycle_nudges_v1')) LOOP
+      AND (p.proname LIKE 'guest\_moment\_%' OR p.proname IN ('host_moment_money_v1', 'guest_moments_tick_v1', 'guest_lifecycle_nudges_v1')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', v_fn);
   END LOOP;
 END

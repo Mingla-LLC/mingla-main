@@ -452,7 +452,7 @@ BEGIN
       IF v_row->'raw_event'->>'livemode' = 'false' THEN RETURN NULL; END IF;
       v_kind := 'admin.dispute'; v_ids := jsonb_build_object('disputeId', NEW.id);
       v_due := COALESCE(v_row->>'evidence_due_by', v_row->>'response_due_by')::timestamptz;
-      v_title := 'Customer dispute: ' || public.issue_4430_money_words(COALESCE(v_row->>'amount', v_row->>'amount_cents')::bigint, v_row->>'currency');
+      v_title := 'Customer dispute: ' || public.host_moment_money_v1(COALESCE(v_row->>'amount', v_row->>'amount_cents')::bigint, v_row->>'currency');
       v_body := concat_ws('. ', v_brand, 'Answer by ' || to_char(v_due AT TIME ZONE 'UTC', 'FMDD Mon'));
       v_body := COALESCE(NULLIF(v_body, ''), 'Open Admin to answer it.');
     WHEN 'payout_release_alert_outbox' THEN

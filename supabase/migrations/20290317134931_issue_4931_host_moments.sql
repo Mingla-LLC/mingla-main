@@ -105,13 +105,6 @@ BEGIN
   RETURN 'America/New_York';
 END $$;
 
-CREATE FUNCTION public.host_moment_money_v1(p_minor bigint, p_currency text)
-RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
-  SELECT CASE WHEN upper(p_currency) IN ('BIF','CLP','DJF','GNF','JPY','KMF','KRW','MGA','PYG','RWF','UGX','VND','VUV','XAF','XOF','XPF')
-    THEN upper(p_currency) || ' ' || to_char(p_minor, 'FM999,999,999,990')
-    ELSE public.issue_4430_money_words(p_minor, p_currency) END
-$$;
-
 CREATE FUNCTION public.host_moment_count_v1(p_n bigint, p_one text, p_many text)
 RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
   SELECT to_char(p_n, 'FM999,999,999,990') || ' ' || CASE WHEN p_n = 1 THEN p_one ELSE p_many END
