@@ -1,0 +1,108 @@
+/**
+ * #5022 — "Counts toward your loyalty card" on an event, brand or ticket page.
+ * Asked for after the page has settled, and drawn only on a yes: a host with no
+ * loyalty, an event that doesn't count, a failed read and a slow one all show
+ * nothing. Someone who already has the card opens it from here.
+ */
+import React, { useEffect, useState } from "react";
+import { InteractionManager, Pressable, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import type { ThemePalette } from "@mingla/offering-rendering";
+
+import { useLoyaltyCards, useLoyaltyOffer } from "../../hooks/useLoyalty";
+import { useAppStore } from "../../store/appStore";
+import { dealWords, visitsWords } from "../../utils/loyaltyModel";
+import { PROFILE_SERVER_DRIVEN_STALE_MS } from "../profile/profileFreshness";
+import { useLoyaltyWords } from "./loyaltyParts";
+
+export interface LoyaltyLineColors {
+  card: string;
+  border: string;
+  text: string;
+  textSoft: string;
+}
+
+/** The page's own light or dark theme. */
+export function loyaltyLineColors(palette: ThemePalette): LoyaltyLineColors {
+  return {
+    card: palette.panel,
+    border: palette.panelBorder,
+    text: palette.primaryText,
+    textSoft: palette.secondaryText,
+  };
+}
+
+export function LoyaltyOfferLine({
+  brandId,
+  eventId,
+  colors,
+}: {
+  brandId: string | null;
+  /** Null on a brand page: anything of theirs may count. */
+  eventId: string | null;
+  colors: LoyaltyLineColors;
+}): React.ReactElement | null {
+  const { t, say, language } = useLoyaltyWords();
+  const router = useRouter();
+  const userId = useAppStore((state) => state.user?.id ?? null);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const task = InteractionManager.runAfterInteractions(() => setSettled(true));
+    return () => task.cancel();
+  }, []);
+  const { data: offer } = useLoyaltyOffer(userId, brandId, eventId, settled);
+  const mine = offer?.mine ?? null;
+  const cards = useLoyaltyCards(mine === null ? null : userId, PROFILE_SERVER_DRIVEN_STALE_MS);
+  if (!offer) return null;
+
+  const row = mine === null ? null : cards.data?.cards.find((card) => card.cardId === mine.cardId);
+  const deal = offer.programs[0] ? dealWords(offer.programs[0], language) : null;
+  const progress =
+    row?.state === "ready"
+      ? { key: "ready" }
+      : row?.toGo != null && row.toGoUnit === "visits"
+        ? visitsWords(row.toGo)
+        : row?.toGo != null && row.toGoUnit === "points"
+          ? { key: "pointsToGo", params: { n: row.toGo } }
+          : null;
+  const second = progress
+    ? [row?.rewardTitle, say(progress)].filter(Boolean).join(" · ")
+    : deal
+      ? say(deal)
+      : null;
+  const words = (
+    <>
+      <Text style={[styles.title, { color: colors.text }]}>{t("countsLine")}</Text>
+      {second !== null ? (
+        <Text style={[styles.body, { color: colors.textSoft }]}>{second}</Text>
+      ) : null}
+    </>
+  );
+  const box = [styles.box, { backgroundColor: colors.card, borderColor: colors.border }];
+  const spoken = [t("countsLine"), second].filter(Boolean).join(". ");
+  if (mine === null) {
+    return (
+      <View accessible accessibilityLabel={spoken} style={box} testID="loyalty-line">
+        {words}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      onPress={() => router.push(`/loyalty/${encodeURIComponent(mine.cardId)}` as never)}
+      style={({ pressed }) => [...box, pressed && styles.pressed]}
+      testID="loyalty-line"
+    >
+      {words}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: { borderRadius: 14, borderWidth: 1, marginTop: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  title: { fontSize: 15, fontWeight: "700", lineHeight: 21 },
+  body: { fontSize: 14, lineHeight: 20, marginTop: 1 },
+  pressed: { opacity: 0.72 },
+});
