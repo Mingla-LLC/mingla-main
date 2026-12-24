@@ -1,0 +1,147 @@
+/**
+ * #4931 — every Host push in the plan's table opens its exact item, and a
+ * missing id never dead-ends. A tap switches brand first, or says plainly why
+ * it cannot.
+ */
+import { beforeEach, describe, expect, jest, test } from "@jest/globals";
+
+jest.mock("../../store/currentBrandStore", () => ({
+  useCurrentBrandStore: { getState: () => ({ currentBrandId: "99999999-9999-4999-8999-999999999999" }) },
+}));
+jest.mock("../supabase", () => ({ supabase: {} }));
+jest.mock("../mixpanelService", () => ({ mixpanelService: { track: jest.fn() } }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+
+import { openPushData, PUSH_NOTICES, type PushOpenDeps } from "../pushOpen";
+import { resolvePushOpen } from "../pushTargets";
+
+const id = (n: number): string => `${n}${n}${n}${n}${n}${n}${n}${n}-1111-4111-8111-111111111111`;
+const BRAND = id(1);
+const EVENT = id(2);
+const ORDER = id(3);
+const VENUE = id(4);
+const CONV = id(5);
+const MSG = id(6);
+const ITEM = id(7);
+const CURRENT = "99999999-9999-4999-8999-999999999999";
+
+const rows: [string, Record<string, unknown>, string][] = [
+  ["business.order_paid", { eventId: EVENT, orderId: ORDER }, `/event/${EVENT}/orders/${ORDER}`],
+  ["business.refund_processed", { eventId: EVENT, orderId: ORDER }, `/event/${EVENT}/orders/${ORDER}`],
+  ["business.event_sold_out", { eventId: EVENT }, `/event/${EVENT}`],
+  ["business.free_ticket_claimed", { eventId: EVENT, orderId: ORDER }, `/event/${EVENT}/guests/order-${ORDER}`],
+  ["business.free_ticket_claimed", { eventId: EVENT, guestId: `door-${ITEM}` }, `/event/${EVENT}/guests/door-${ITEM}`],
+  ["business.rsvp_new", { eventId: EVENT, rsvp_id: ITEM }, `/rsvp/${EVENT}/guests?guest=${ITEM}`],
+  ["business.rsvp_approval_requested", { eventId: EVENT, guestId: ITEM }, `/rsvp/${EVENT}/guests?guest=${ITEM}`],
+  ["business.installment_failed", { eventId: EVENT, orderId: ORDER }, `/trip/${EVENT}/money?order=${ORDER}`],
+  ["business.payout_paid", { brandId: BRAND, releaseId: ITEM, payoutId: "po_1" }, `/brand/${BRAND}/payments/${ITEM}`],
+  ["business.dispute_opened", { brandId: BRAND, disputeId: "dp_1" }, `/brand/${BRAND}/payments`],
+  ["business.discount_limit_80", { brandId: BRAND, discountId: ITEM }, `/brand/${BRAND}/discounts?focus=${ITEM}`],
+  ["business.claim_decision", { brandId: BRAND, deepLink: `mingla-business://brand/${BRAND}/listing?venue=${VENUE}` }, `/brand/${BRAND}/listing?venue=${VENUE}`],
+  ["business.brand_guest_message", { conversationId: CONV, messageId: MSG }, `/messages/${CONV}?focusMessageId=${MSG}`],
+  ["business.brand_group_message", { conversationId: CONV, messageId: MSG }, `/messages/${CONV}?focusMessageId=${MSG}`],
+  ["business.brand_enquiry_message", { enquiryId: ITEM, messageId: MSG }, `/messages/enquiry/${ITEM}?focusMessageId=${MSG}`],
+  ["business.team_message", { threadId: ITEM, messageId: MSG }, `/team?thread=${ITEM}&focusMessageId=${MSG}`],
+  ["business.team_mention", { deepLink: `mingla-business://team/mention/${ITEM}` }, `/team?tab=mentions&mention=${ITEM}`],
+  ["business.venue_order_placed", { venueId: VENUE, orderId: ORDER }, `/venue/${VENUE}?module=orders&item=${ORDER}`],
+  ["business.venue_order_unacknowledged", { venueId: VENUE, venueOrderId: ORDER }, `/venue/${VENUE}?module=orders&item=${ORDER}`],
+  ["business.venue_order_ready", { venueId: VENUE, saleId: ITEM }, `/venue/${VENUE}/till?checks=1&check=${ITEM}`],
+  ["business.stay_request_received", { venueId: VENUE, stay_group_id: ITEM }, `/venue/${VENUE}?module=requests&item=${ITEM}`],
+  ["business.door_tap_not_completed", { eventId: EVENT, saleId: ITEM }, `/event/${EVENT}/door/${ITEM}`],
+  ["business.gig.interest", { brandId: BRAND, gig_id: ITEM }, `/brand/${BRAND}/creators/${ITEM}/interest`],
+  ["business.gig.script_ready", { brandId: BRAND, contract_id: ITEM }, `/brand/${BRAND}/creators/contract/${ITEM}`],
+  ["business.local.review_posted", { brandId: BRAND, creatorId: ITEM }, `/brand/${BRAND}/creators/profile/${ITEM}`],
+  ["business.referral.sale", { brandId: BRAND }, `/brand/${BRAND}/referrals`],
+  ["business.brand_invite_pending", { invitationId: ITEM }, `/pending-brand-invite?invitationId=${ITEM}`],
+  ["business.new_review", { venueId: VENUE }, `/venue/${VENUE}?module=reviews`],
+  ["business.partner_transfer_completed", {}, "/partner/earnings"],
+];
+
+describe("resolvePushOpen", () => {
+  test.each(rows)("%s with its ids opens the item", (type, data, target) => {
+    expect(resolvePushOpen({ type, ...data }).target).toBe(target);
+  });
+
+  test.each(rows)("%s with no ids still opens somewhere", (type) => {
+    const target = resolvePushOpen({ type }).target;
+    expect(target.startsWith("/")).toBe(true);
+    expect(target).not.toMatch(/undefined|null/);
+  });
+
+  test.each(rows)("%s ignores ids that are not ids", (type) => {
+    const junk = Object.fromEntries(
+      ["brandId", "eventId", "orderId", "venueId", "conversationId", "releaseId", "discountId"].map((key) => [key, "../x?y=1"]),
+    );
+    expect(resolvePushOpen({ type, ...junk }).target).not.toContain("..");
+  });
+
+  test("old link shapes keep working, including the new creator and referral links", () => {
+    expect(resolvePushOpen({ deepLink: `mingla-business://brand/${BRAND}/referrals` }).target).toBe(`/brand/${BRAND}/referrals`);
+    expect(resolvePushOpen({ deepLink: `mingla-business://brand/${BRAND}/creators/contract/${ITEM}` }).target).toBe(`/brand/${BRAND}/creators/contract/${ITEM}`);
+    expect(resolvePushOpen({ deepLink: `mingla-business://support/${ITEM}` }).target).toBe(`/support/${ITEM}`);
+  });
+
+  test("an item push asks for that item to be checked first", () => {
+    expect(resolvePushOpen({ type: "business.order_paid", eventId: EVENT, orderId: ORDER }).check).toEqual({ table: "events", id: EVENT });
+    expect(resolvePushOpen({ type: "business.new_review", venueId: VENUE }).check).toEqual({ table: "venue_listings", id: VENUE });
+  });
+});
+
+describe("openPushData", () => {
+  let log: string[];
+  let deps: PushOpenDeps;
+  beforeEach(() => {
+    log = [];
+    deps = {
+      brandStoreReady: async () => { log.push("ready"); },
+      currentBrandId: () => CURRENT,
+      recipient: async () => "mine",
+      readItem: async () => ({ found: true, brandId: BRAND }),
+      isOnBrand: async () => true,
+      switchBrand: (brand) => log.push(`switch ${brand}`),
+      closeOnTop: () => log.push("close"),
+      push: (target) => log.push(`push ${target}`),
+      notice: (title) => log.push(`notice ${title}`),
+    };
+  });
+  const paid = { type: "business.order_paid", brandId: BRAND, eventId: EVENT, orderId: ORDER, notificationId: ITEM };
+
+  test("switches brand, closes what is on top, then opens", async () => {
+    await expect(openPushData(paid, deps)).resolves.toBe("opened");
+    expect(log).toEqual(["ready", `switch ${BRAND}`, "close", `push /event/${EVENT}/orders/${ORDER}`]);
+  });
+
+  test("finds the brand from the item when the push names none", async () => {
+    await openPushData({ ...paid, brandId: undefined }, deps);
+    expect(log).toContain(`switch ${BRAND}`);
+  });
+
+  test("not on that brand's team: a plain message, never the item", async () => {
+    deps.isOnBrand = async () => false;
+    await expect(openPushData(paid, deps)).resolves.toBe("not_on_team");
+    expect(log).toEqual(["ready", "close", "push /(tabs)/home", `notice ${PUSH_NOTICES.notOnTeam[0]}`]);
+  });
+
+  test("floor staff still reach their venue's till", async () => {
+    deps.isOnBrand = async () => false;
+    await expect(openPushData({ type: "business.venue_order_ready", brandId: BRAND, venueId: VENUE }, deps)).resolves.toBe("opened");
+  });
+
+  test("a deleted item gets a plain message and Home", async () => {
+    deps.readItem = async () => ({ found: false, brandId: null });
+    await expect(openPushData(paid, deps)).resolves.toBe("missing");
+    expect(log).toContain(`notice ${PUSH_NOTICES.missing[0]}`);
+  });
+
+  test("a read that fails does not block the tap", async () => {
+    deps.readItem = async () => null;
+    deps.isOnBrand = async () => null;
+    await expect(openPushData(paid, deps)).resolves.toBe("opened");
+  });
+
+  test("someone else's push opens nothing", async () => {
+    deps.recipient = async () => "other";
+    await expect(openPushData(paid, deps)).resolves.toBe("other_person");
+    expect(log).toEqual(["ready", `notice ${PUSH_NOTICES.otherPerson[0]}`]);
+  });
+});

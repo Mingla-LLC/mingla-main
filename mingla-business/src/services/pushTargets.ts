@@ -219,6 +219,16 @@ function programLinkTarget(link: Link): string | null {
 
 const OUTSIDE_BRANDS = /^\/(support|team|pending-brand-invite|partner|\(tabs\)|messages$)/;
 
+/** The older routing builds paths from raw values: give it only safe ids. */
+function safeData(data: BusinessPushData): BusinessPushData {
+  const safe: BusinessPushData = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (/(Id|_id)$/.test(key) && typeof value === "string" && !/^[\w-]+$/.test(value)) continue;
+    safe[key] = value;
+  }
+  return safe;
+}
+
 /** Where `data` opens, the brand it belongs to, and what to check first. */
 export function resolvePushOpen(data: BusinessPushData): PushOpenPlan {
   const type = data.type ?? "";
@@ -227,7 +237,7 @@ export function resolvePushOpen(data: BusinessPushData): PushOpenPlan {
   const target =
     exactTarget(type, data, link, named) ??
     programLinkTarget(link) ??
-    resolveBusinessNavTarget(data);
+    resolveBusinessNavTarget(safeData(data));
   const brandInPath = /^\/brand\/([^/?]+)/.exec(target)?.[1];
   const brandId = named ?? uuid(brandInPath);
   const item = /^\/(event|rsvp|trip|experience|venue)\/([^/?]+)/.exec(target);
