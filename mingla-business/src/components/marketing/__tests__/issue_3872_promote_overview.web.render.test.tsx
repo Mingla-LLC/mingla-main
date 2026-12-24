@@ -76,6 +76,10 @@ jest.mock("../../programs/ProgramSheet", () => ({
 jest.mock("../../../hooks/useResponsiveLayout", () => ({
   useResponsiveLayout: () => ({ isWideDesktop: mockWide, isWeb: true, width: mockWide ? 1440 : 390, isShort: false }),
 }));
+// #5022 — the page also asks whether the brand has a loyalty card; here it hasn't.
+jest.mock("../../../services/supabase", () => ({
+  supabase: { rpc: async () => ({ data: { ok: false, code: "off", message: "Off" }, error: null }) },
+}));
 jest.mock("../../../services/promotionOverviewService", () => {
   class PromotionOverviewError extends Error {
     readonly code: string;

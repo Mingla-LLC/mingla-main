@@ -10,6 +10,7 @@ import { Input } from "../ui/Input";
 import { currencySymbol } from "../ui/fieldModels";
 import type { InputVariant } from "../ui/Input.variants";
 import { loyaltyText } from "./LoyaltyPieces";
+import { keepLastWords } from "./loyaltyWords";
 
 export function WordsField({
   label,
@@ -41,7 +42,7 @@ export function WordsField({
         accessibilityLabel={label}
         testID={testID}
       />
-      {help ? <Text style={loyaltyText.soft}>{help}</Text> : null}
+      {help ? <Text style={loyaltyText.soft}>{keepLastWords(help)}</Text> : null}
       <FieldError message={error} />
     </View>
   );

@@ -196,7 +196,7 @@ describe("the camera", () => {
     await dismiss();
     expect(words()).toContain("Stamp 6 of 6");
     expect(words()).toContain("Check ID first");
-    expect(words()).toContain("Under age? Give this instead: A free soft drink and snack");
+    expect(words()).toContain("Under age? Give this instead:\nA free soft drink and snack");
     await press("door-loyalty-close");
     expect(words()).not.toContain("Stamp 6 of 6");
   });

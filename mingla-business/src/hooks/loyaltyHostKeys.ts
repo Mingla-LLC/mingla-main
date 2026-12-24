@@ -4,6 +4,9 @@ export const loyaltyHostKeys = {
   brand: (brandId: string) => [...loyaltyHostKeys.all, brandId] as const,
   card: (brandId: string) => [...loyaltyHostKeys.brand(brandId), "card"] as const,
   quote: (brandId: string, draft: string) => [...loyaltyHostKeys.brand(brandId), "quote", draft] as const,
+  /** Outside brand(): doing the thing must not ask again what it would do. */
+  stage: (brandId: string, programId?: string, action?: string, version?: number) =>
+    [...loyaltyHostKeys.all, "stage", brandId, programId, action, version] as const,
   people: (brandId: string, search: string) => [...loyaltyHostKeys.brand(brandId), "people", search] as const,
   person: (brandId: string, holderId: string) => [...loyaltyHostKeys.brand(brandId), "person", holderId] as const,
   requests: (brandId: string) => [...loyaltyHostKeys.brand(brandId), "requests"] as const,

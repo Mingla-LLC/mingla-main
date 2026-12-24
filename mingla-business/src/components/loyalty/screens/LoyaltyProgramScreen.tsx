@@ -147,7 +147,7 @@ function ProgramBody({
 
   const terms = (
     <>
-      <SectionLabel>{stage === "draft" ? "What guests will get" : "What new people get"}</SectionLabel>
+      <SectionLabel>{stage === "draft" ? "What guests will get" : stage === "live" ? "What new people get" : "The deal"}</SectionLabel>
       <ListGroup>
         {deal.rewards.map((reward) => (
           <Row

@@ -109,7 +109,7 @@ export function useLoyaltyStagePreview(
   return useQuery<LoyaltyStaged, Error>({
     ...READ,
     gcTime: 0,
-    queryKey: [...loyaltyHostKeys.brand(brandId), "stage", target?.programId, target?.action, target?.expected],
+    queryKey: loyaltyHostKeys.stage(brandId, target?.programId, target?.action, target?.expected),
     queryFn: () => stageLoyaltyProgram({ ...(target as NonNullable<typeof target>), preview: true }),
     enabled: target !== null,
   });

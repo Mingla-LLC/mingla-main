@@ -274,7 +274,7 @@ function EditForm({
         label="How much to give back"
         options={GIVE_BACK_CHOICES.map((bps) => ({
           value: bps as number,
-          label: bps === 1000 ? "10%, suggested" : percent(bps),
+          label: percent(bps),
         }))}
         value={pickedGiveBack ? form.givebackBps : -1}
         onChange={(givebackBps) => putAndAsk({ givebackBps })}
@@ -289,7 +289,7 @@ function EditForm({
         testID="loyalty-giveback-exact"
       />
       <Text style={loyaltyText.soft}>
-        {keepLastWords("This is for your whole card. With Visits and Points both on, each gets half.")}
+        {keepLastWords("10% suits most hosts. It’s for your whole card, so with Visits and Points both on, each gets half.")}
       </Text>
     </>
   );
@@ -331,10 +331,10 @@ function EditForm({
           testID="loyalty-days"
         />
       </ListGroup>
-      <Text style={loyaltyText.label}>How long a reward lasts</Text>
+      <Text style={loyaltyText.label}>Days to use a reward</Text>
       <Choices
-        label="How long a reward lasts"
-        options={dayChoices.map((days) => ({ value: days, label: days === 365 ? "A year" : `${days} days` }))}
+        label="Days to use a reward"
+        options={dayChoices.map((days) => ({ value: days, label: String(days) }))}
         value={form.rewardDays}
         onChange={(rewardDays) => put({ rewardDays })}
         testID="loyalty-reward-days"
@@ -362,15 +362,18 @@ function EditForm({
       onBack={() => (dirty ? setLeaving(true) : leave())}
       testID="loyalty-edit-screen"
       footer={
-        <Button
-          label={running ? "See what changes" : "Save"}
-          size="lg"
-          fullWidth
-          disabled={!ready || save.isPending}
-          loading={save.isPending && change === null}
-          onPress={() => send(running)}
-          testID="loyalty-save"
-        />
+        <>
+          {problem}
+          <Button
+            label={running ? "See what changes" : "Save"}
+            size="lg"
+            fullWidth
+            disabled={!ready || save.isPending}
+            loading={save.isPending && change === null}
+            onPress={() => send(running)}
+            testID="loyalty-save"
+          />
+        </>
       }
       overlay={
         <>
@@ -445,7 +448,6 @@ function EditForm({
         <ProgramColumns
           primary={
             <>
-              {problem}
               {rewards}
               {spend}
               {giveBack}
@@ -457,7 +459,6 @@ function EditForm({
         />
       ) : (
         <>
-          {problem}
           {rewards}
           {spend}
           {giveBack}
@@ -535,7 +536,7 @@ function Sums({
                 <SummaryLine label="A regular gets there in" value={`About ${count(mine.months, "month", "months")}`} />
               ) : null}
               <SummaryLine
-                label={kind === "visits" ? "Each filled card costs you" : "Your dearest reward costs you"}
+                label={kind === "visits" ? "A full card costs you" : "Your top reward costs you"}
                 value={programMoney(mine.costMinor, currency)}
               />
               {mine.freeVisitPoints !== null ? (
@@ -548,7 +549,7 @@ function Sums({
                 <>
                   <SummaryLine label={`${kindName(kind)} gives back`} value={`About ${percent(mine.backBps)}`} />
                   {split || quote.totalBps !== mine.backBps ? (
-                    <SummaryLine label="Your whole card gives back" value={`About ${percent(quote.totalBps)}`} strong />
+                    <SummaryLine label="Whole card gives back" value={`About\u00a0${percent(quote.totalBps)}`} strong />
                   ) : null}
                 </>
               ) : null}

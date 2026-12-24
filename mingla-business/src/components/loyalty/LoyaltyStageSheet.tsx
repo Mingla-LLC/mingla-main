@@ -168,6 +168,7 @@ export function LoyaltyStageSheet({
       onClose={onClose}
       title={words.title(name)}
       tall={action === "close"}
+      short={action !== "close"}
       testID={`loyalty-stage-${action}`}
       footer={
         <>

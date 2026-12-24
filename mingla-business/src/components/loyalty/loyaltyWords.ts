@@ -12,9 +12,18 @@ import type {
   LoyaltyStage,
 } from "@mingla/loyalty-contract";
 
-/** A sentence that wraps never leaves one short word alone on its last line. */
+/**
+ * A sentence that wraps never leaves a scrap alone on its last line: its last
+ * few short words, up to about 20 letters, hold together.
+ */
 export function keepLastWords(text: string): string {
-  return text.length < 20 ? text : text.replace(/ (\S{1,12})$/, "\u00a0$1");
+  if (text.length < 24) return text;
+  const words = text.split(" ");
+  let tail = words.pop() as string;
+  while (words.length > 1 && tail.length < 12 && tail.length + words[words.length - 1].length < 20) {
+    tail = `${words.pop() as string}\u00a0${tail}`;
+  }
+  return `${words.join(" ")} ${tail.replace(/-/g, "\u2011")}`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -163,5 +172,5 @@ export function loyaltyRowWords(card: LoyaltyHostCard): string {
   if (card.programs.length === 0) return "Your card for regulars";
   if (card.programs.every((program) => program.stage === "draft")) return "Not started yet";
   const owed = card.rewardsOwed > 0 ? ` · ${count(card.rewardsOwed, "reward", "rewards")} owed` : "";
-  return `${people(card.people)} collecting${owed}`;
+  return `${people(card.people)}${owed}`;
 }

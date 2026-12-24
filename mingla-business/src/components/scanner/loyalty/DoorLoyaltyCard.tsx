@@ -25,7 +25,7 @@ export function whyNotWords(code: LoyaltyRefusalCode | null): string | null {
     case "already_used":
       return "Given";
     case "own_card":
-      return "This is your own card. Ask someone else on the team to give it.";
+      return "This is your own card. Ask someone else on the\u00a0team\u00a0to\u00a0give\u00a0it.";
     case "blackout":
       return "It can’t be used today. It’s one of the days off.";
     case "clock_stopped":
@@ -91,7 +91,7 @@ export default function DoorLoyaltyCard({
         <View style={styles.headWords} accessibilityLiveRegion="polite">
           <Text style={styles.name}>{name ?? "Loyalty card"}</Text>
           {state === "no_account" ? (
-            <Text style={styles.line}>No Mingla account on this ticket, so no stamp yet.</Text>
+            <Text style={styles.line}>{"No Mingla account on this ticket, so no\u00a0stamp\u00a0yet."}</Text>
           ) : null}
           {lines.map((line) => (
             <Text key={line} style={styles.line}>
@@ -99,7 +99,7 @@ export default function DoorLoyaltyCard({
             </Text>
           ))}
           {working ? <Text style={styles.line}>Their card is still catching up.</Text> : null}
-          {state === "own" ? <Text style={styles.line}>This is your own card.</Text> : null}
+          {state === "own" && rewards.length === 0 ? <Text style={styles.line}>This is your own card.</Text> : null}
         </View>
         <Pressable
           onPress={onClose}
@@ -185,7 +185,7 @@ function DoorReward({
         <View style={styles.age} testID="door-loyalty-age">
           <Text style={styles.ageTitle}>Check ID first</Text>
           {reward.swapTitle ? (
-            <Text style={styles.ageWords}>{`Under age? Give this instead: ${reward.swapTitle}`}</Text>
+            <Text style={styles.ageWords}>{`Under age? Give this instead:\n${reward.swapTitle}`}</Text>
           ) : null}
         </View>
       ) : null}

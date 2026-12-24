@@ -103,7 +103,7 @@ export function StatGrid({ items }: { items: { value: string; label: string }[] 
   return (
     <View style={styles.grid}>
       {items.map((item) => (
-        <GlassCard key={item.label} variant="base" radius="lg" padding={space[4]} style={styles.gridCell}>
+        <GlassCard key={item.label} variant="base" radius="lg" padding={space[4]} style={[styles.gridCell, item.value.length > 8 ? styles.gridWide : null]}>
           <View accessible accessibilityLabel={`${item.label}: ${item.value}`}>
             <Text style={styles.gridValue}>{item.value}</Text>
             <Text style={styles.gridLabel}>{item.label}</Text>
@@ -154,16 +154,18 @@ export function Row({
             <Icon name={icon} size={20} color={color.text1} />
           </View>
         ) : null)}
-      <View style={styles.rowText}>
-        <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{title}</Text>
-        {detail ? <Text style={styles.rowDetail}>{keepLastWords(detail)}</Text> : null}
-        {tag ? (
-          <View style={styles.rowTag}>
-            <StatusTag label={tag.label} tone={tag.tone} />
-          </View>
-        ) : null}
+      <View style={styles.rowWords}>
+        <View style={styles.rowText}>
+          <Text style={[styles.rowTitle, danger ? styles.rowDanger : null]}>{keepLastWords(title)}</Text>
+          {detail ? <Text style={styles.rowDetail}>{keepLastWords(detail)}</Text> : null}
+          {tag ? (
+            <View style={styles.rowTag}>
+              <StatusTag label={tag.label} tone={tag.tone} />
+            </View>
+          ) : null}
+        </View>
+        {value ? <Text style={styles.rowValue}>{value}</Text> : null}
       </View>
-      {value ? <Text style={styles.rowValue}>{value}</Text> : null}
       {onPress && !tick ? <Icon name="chevR" size={16} color={color.text3} /> : null}
     </View>
   );
@@ -240,6 +242,7 @@ export function LoyaltySheet({
   footer,
   typing = false,
   tall = false,
+  short = false,
   testID,
 }: {
   visible: boolean;
@@ -249,10 +252,12 @@ export function LoyaltySheet({
   footer: React.ReactNode;
   typing?: boolean;
   tall?: boolean;
+  /** A question and its buttons, nothing to fill in. */
+  short?: boolean;
   testID?: string;
 }): React.ReactElement {
   return (
-    <ProgramSheet visible={visible} onClose={onClose} snapPoint={tall ? "full" : 0.75}>
+    <ProgramSheet visible={visible} onClose={onClose} snapPoint={tall ? "full" : short ? 0.55 : 0.75}>
       <SheetScrollLayout footer={footer} keyboardAware={typing} testID={testID}>
         <Text style={styles.sheetTitle} accessibilityRole="header">
           {title}
@@ -274,7 +279,15 @@ export const loyaltyText = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  face: { borderRadius: radius.xl, overflow: "hidden", padding: space[5], gap: space[3], backgroundColor: color.card3 },
+  face: {
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: color.line,
+    overflow: "hidden",
+    padding: space[5],
+    gap: space[3],
+    backgroundColor: color.card3,
+  },
   faceName: { ...type.h1, color: color.textOnPhoto },
   faceProgram: { gap: space[2] },
   faceLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.fill.pager, paddingTop: space[3] },
@@ -286,6 +299,8 @@ const styles = StyleSheet.create({
   bar: { height: 8, borderRadius: radius.full, backgroundColor: color.fill.pager },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space[2] },
   gridCell: { flexGrow: 1, flexBasis: "46%", minWidth: 128 },
+  /** A long sum gets a line to itself, so its digits never break apart. */
+  gridWide: { flexBasis: "100%" },
   gridValue: { ...type.stat, color: color.text1, fontVariant: ["tabular-nums"] },
   gridLabel: { ...type.small, color: color.text2 },
   row: { flexDirection: "row", alignItems: "center", gap: space[3], paddingVertical: space[3], minHeight: 56 },
@@ -297,12 +312,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: color.fill.tile,
   },
-  rowText: { flex: 1, minWidth: 0, gap: 2 },
+  /** The value drops under the words when there isn't room for both. */
+  rowWords: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space[3], rowGap: 2 },
+  rowText: { flexGrow: 1, flexShrink: 1, flexBasis: 130, gap: 2 },
   rowTitle: { ...type.row, color: color.text1 },
   rowDanger: { color: color.errorText },
   rowDetail: { ...type.small, color: color.text2 },
   rowTag: { flexDirection: "row", paddingTop: 4 },
-  rowValue: { ...type.row, color: color.text1, maxWidth: "50%", textAlign: "right" },
+  rowValue: { ...type.row, color: color.text1 },
   tick: {
     width: 24,
     height: 24,
