@@ -611,9 +611,9 @@ $f$;
 
 CREATE FUNCTION public.city_report_price(p_minor bigint, p_currency text)
 RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO '' AS $f$
-  -- orch-strict-grep-allow offering-currency-list: a map from the four supported currencies to their symbols, not an allow-list
+  -- A symbol where there is one, else the currency's own code; a listing with no currency shows no price.
   SELECT CASE WHEN p_minor = 0 THEN 'Free'
-    WHEN p_minor > 0 AND upper(p_currency) IN ('USD', 'GBP', 'EUR', 'NGN') THEN 'From ' || (CASE upper(p_currency) WHEN 'USD' THEN '$' WHEN 'GBP' THEN '£' WHEN 'EUR' THEN '€' ELSE '₦' END)
+    WHEN p_minor > 0 THEN 'From ' || (CASE upper(p_currency) WHEN 'USD' THEN '$' WHEN 'GBP' THEN '£' WHEN 'EUR' THEN '€' WHEN 'NGN' THEN '₦' ELSE upper(p_currency) || ' ' END)
       || CASE WHEN p_minor % 100 = 0 THEN to_char(p_minor / 100, 'FM999,999,999,990') ELSE to_char(p_minor / 100.0, 'FM999,999,999,990.00') END END;
 $f$;
 
