@@ -3975,6 +3975,7 @@
     {
       "capability_key": "brand-profile",
       "paths": [
+        "supabase/migrations/20290318003281_issue_3281_card_from_price.sql",
         "app-mobile/src/components/brandEnquiry/PresentedByFollowAndMessage.tsx",
         "app-mobile/src/theme/useConsumerThemeFont.ts",
         "app-mobile/tsconfig.json",
