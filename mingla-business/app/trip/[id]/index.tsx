@@ -107,10 +107,10 @@ import {
 } from "../../../src/utils/tripDashboardDisplay";
 import {
   cancelDoneToast,
-  cancelTripDialogDescription,
   knownPaidOrderCount,
   nothingToRefundIsKnown,
 } from "../../../src/utils/cancelEventCopy";
+import { cancelTripDialogDescription } from "../../../src/utils/cancelTripCopy";
 // #3372 — naira shows "₦", not "NGN", on the host trip screen (#3341 rule).
 import { withCurrencyGlyph } from "@mingla/offering-rendering/currencyGlyph";
 

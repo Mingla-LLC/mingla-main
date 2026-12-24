@@ -58,11 +58,11 @@ import {
   cancelDoneToast,
   cancelEventDoneToast,
   cancelRsvpDescription,
-  countSoldTickets,
   knownPaidOrderCount,
   nothingSoldIsKnown,
   nothingToRefundIsKnown,
 } from "../../../src/utils/cancelEventCopy";
+import { countSoldTickets } from "../../../src/utils/countSoldTickets";
 
 import {
   EventListCard,

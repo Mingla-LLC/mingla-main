@@ -45,7 +45,6 @@ import {
 } from "../services/oneSignalService";
 // #4549 S1 — push registration check and repair (launch, sign-in).
 import { ensurePushRegistration } from "../services/pushRegistrationHealth";
-import { unregisterPushDevice } from "../services/pushDeviceRegistration";
 import {
   classifyBootSessionProbe,
   deriveBusinessAuthStatus,
@@ -1545,7 +1544,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (options?: { scope?: "local" | "global" }) => {
       const scope = options?.scope ?? "local";
       // #4931 — while the session is still valid; bounded and never throws.
-      await unregisterPushDevice();
+      // Required here so none of it is in the web bundle.
+      if (Platform.OS !== "web") {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const push = require("../services/pushDeviceRegistration") as typeof import("../services/pushDeviceRegistration");
+        await push.unregisterPushDevice();
+      }
       const { error } = await supabase.auth.signOut({ scope });
       if (error) {
         throw error;

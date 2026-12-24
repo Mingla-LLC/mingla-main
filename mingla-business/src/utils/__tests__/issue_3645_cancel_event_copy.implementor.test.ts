@@ -24,9 +24,9 @@ import {
   CANCEL_EVENT_NOTHING_SOLD_TOAST,
   cancelEventDialogDescription,
   cancelEventDoneToast,
-  countSoldTickets,
   nothingSoldIsKnown,
 } from "../cancelEventCopy";
+import { countSoldTickets } from "../countSoldTickets";
 
 const EXISTING_DIALOG =
   "This is serious. Buyers will be notified by email and refunded automatically when those wire up (B-cycle). You can't undo this.";

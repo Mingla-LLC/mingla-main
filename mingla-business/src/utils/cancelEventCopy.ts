@@ -27,50 +27,23 @@
 export const GUESTS_TOLD_ABOUT_CANCEL =
   "We'll tell your guests by email, text or in the app.";
 
-const FINAL_WORDS = [
-  " You can't undo this.",
-  " This cannot be undone from here.",
-] as const;
-
-/** The same description, plus the promise above when it is known to be true. */
+/** The same description, plus the promise above when it is known to be true.
+ * A closing "can't be undone" sentence stays last. */
 export const withGuestsTold = (
   description: string,
   guestsTold: boolean | undefined,
-): string => {
-  if (guestsTold !== true) return description;
-  const last = FINAL_WORDS.find((words) => description.endsWith(words));
-  return last === undefined
-    ? `${description} ${GUESTS_TOLD_ABOUT_CANCEL}`
-    : `${description.slice(0, -last.length)} ${GUESTS_TOLD_ABOUT_CANCEL}${last}`;
-};
+): string =>
+  guestsTold === true
+    ? description.replace(
+        /( You can't undo this\.| This cannot be undone from here\.)?$/,
+        ` ${GUESTS_TOLD_ABOUT_CANCEL}$1`,
+      )
+    : description;
 
 export const CANCEL_EVENT_NOTHING_SOLD_DESCRIPTION =
   "No one has bought a ticket, so there is nothing to refund. You can't undo this.";
 
 export const CANCEL_EVENT_NOTHING_SOLD_TOAST = "Event cancelled.";
-
-interface SoldLine {
-  quantity: number;
-  refundedQuantity: number;
-}
-interface SoldOrder {
-  status: string;
-  lines: readonly SoldLine[];
-}
-
-/** Tickets currently held by buyers across paid (or partly refunded) orders. */
-export const countSoldTickets = (orders: readonly SoldOrder[]): number =>
-  orders.reduce((sum, order) => {
-    if (order.status !== "paid" && order.status !== "refunded_partial") return sum;
-    return (
-      sum +
-      order.lines.reduce(
-        (lineSum, line) =>
-          lineSum + Math.max(0, line.quantity - line.refundedQuantity),
-        0,
-      )
-    );
-  }, 0);
 
 export interface NothingSoldInput {
   /** The orders read's status. Only "ready" counts as known. */
@@ -171,7 +144,7 @@ export const knownPaidOrderCount = (
   return count > 0 ? count : null;
 };
 
-const REVIEW_TAIL =
+export const REVIEW_TAIL =
   "queued for a full refund, and Mingla reviews the batch before the money is sent. You can't undo this.";
 
 /** The cancel dialog body when sales exist, or may exist. */
@@ -185,37 +158,6 @@ export const cancelWithSalesDescription = (
     ? `Sales stop straight away. The 1 paid order is ${REVIEW_TAIL}`
     : `Sales stop straight away. The ${paidOrderCount} paid orders are ${REVIEW_TAIL}`;
 };
-
-export const CANCEL_TRIP_NOTHING_PAID_DESCRIPTION =
-  "Sales and bookings stop straight away. No one has paid, so there is nothing to refund. You can't undo this.";
-
-/**
- * Trips stop both the public sale and new bookings. The paid-order branch is
- * otherwise the same held-for-review refund flow as Events and Experiences.
- */
-export const cancelTripDialogDescription = (input: {
-  nothingToRefund: boolean;
-  paidOrderCount: number | null;
-  /** #4931 — true only when the server says guests are told. */
-  guestsTold?: boolean;
-}): string => withGuestsTold(tripCancelDescription(input), input.guestsTold);
-
-const tripCancelDescription = (input: {
-  nothingToRefund: boolean;
-  paidOrderCount: number | null;
-}): string => {
-  if (input.nothingToRefund) return CANCEL_TRIP_NOTHING_PAID_DESCRIPTION;
-  if (input.paidOrderCount === null || input.paidOrderCount <= 0) {
-    return `Sales and bookings stop straight away. Any paid orders are ${REVIEW_TAIL}`;
-  }
-  return input.paidOrderCount === 1
-    ? `Sales and bookings stop straight away. The 1 paid order is ${REVIEW_TAIL}`
-    : `Sales and bookings stop straight away. The ${input.paidOrderCount} paid orders are ${REVIEW_TAIL}`;
-};
-
-/** The experience dashboard's "nothing to refund" body (it sells bookings). */
-export const CANCEL_EXPERIENCE_NOTHING_SOLD_DESCRIPTION =
-  "No one has booked, so there is nothing to refund. You can't undo this.";
 
 export const CANCEL_EVENT_WITH_SALES_TOAST =
   "Event cancelled. Refunds are with Mingla for review.";

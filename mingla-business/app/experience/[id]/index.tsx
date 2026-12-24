@@ -87,7 +87,6 @@ import { unpublishExperienceToDraft } from "../../../src/services/experienceDeta
 // #3645 — cancelling an experience goes through the same cancel function as an
 // event, so the same true wording applies.
 import {
-  CANCEL_EXPERIENCE_NOTHING_SOLD_DESCRIPTION,
   cancelDialogDescription,
   cancelDoneToast,
   knownPaidOrderCount,
@@ -830,7 +829,8 @@ export default function ExperienceDashboardRoute(): React.ReactElement {
         title="Cancel this experience?"
         description={cancelDialogDescription({
           nothingSold: cancelNothingSold,
-          nothingSoldDescription: CANCEL_EXPERIENCE_NOTHING_SOLD_DESCRIPTION,
+          // It sells bookings, not tickets.
+          nothingSoldDescription: "No one has booked, so there is nothing to refund. You can't undo this.",
           nothingToRefund: cancelNothingToRefund,
           paidOrderCount: cancelPaidOrderCount,
           guestsTold: guestsToldOfCancel,

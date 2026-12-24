@@ -7,10 +7,12 @@
  */
 
 import {
-  CANCEL_TRIP_NOTHING_PAID_DESCRIPTION,
   cancelDoneToast,
-  cancelTripDialogDescription,
 } from "../cancelEventCopy";
+import {
+  CANCEL_TRIP_NOTHING_PAID_DESCRIPTION,
+  cancelTripDialogDescription,
+} from "../cancelTripCopy";
 
 describe("#3645 Trip cancellation copy", () => {
   it("uses the approved singular, plural, unknown, and nothing-paid bodies", () => {

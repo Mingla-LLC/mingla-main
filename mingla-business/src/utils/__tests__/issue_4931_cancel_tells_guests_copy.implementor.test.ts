@@ -16,10 +16,10 @@ import {
   CANCEL_EVENT_NOTHING_SOLD_DESCRIPTION,
   cancelDialogDescription,
   cancelRsvpDescription,
-  cancelTripDialogDescription,
   GUESTS_TOLD_ABOUT_CANCEL,
   withGuestsTold,
 } from "../cancelEventCopy";
+import { cancelTripDialogDescription } from "../cancelTripCopy";
 
 const TOLD = "We'll tell your guests by email, text or in the app.";
 

@@ -167,6 +167,6 @@ describe("push device registration", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const fs = require("fs") as typeof import("fs");
     const source = fs.readFileSync(`${__dirname}/../../context/AuthContext.tsx`, "utf8");
-    expect(source).toMatch(/await unregisterPushDevice\(\);\s+const \{ error \} = await supabase\.auth\.signOut\(\{ scope \}\);/);
+    expect(source).toMatch(/if \(Platform\.OS !== "web"\) \{[^}]*await push\.unregisterPushDevice\(\);\s+\}\s+const \{ error \} = await supabase\.auth\.signOut\(\{ scope \}\);/);
   });
 });
