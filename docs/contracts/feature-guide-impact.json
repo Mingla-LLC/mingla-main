@@ -144,6 +144,7 @@
     {
       "capability_key": "events-orders-refunds",
       "paths": [
+        "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "supabase/functions/_shared/stripeWebhookRouter.ts",
         "supabase/functions/_shared/businessNotifyTriggers.ts",
         "supabase/functions/_shared/orderRefundWebhookOutcome.ts",
@@ -1801,6 +1802,7 @@
     {
       "capability_key": "events-check-in",
       "paths": [
+        "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "mingla-business/app/event/[id]/scanner/index.tsx",
         "mingla-business/src/components/scanner/DoorGuestSearchSheet.tsx",
         "mingla-business/src/components/scanner/scanResultCopy.ts",
@@ -3521,6 +3523,7 @@
     {
       "capability_key": "experiences-create",
       "paths": [
+        "supabase/migrations/20290319013281_issue_3281_per_stop_keeps_ticket.sql",
         "mingla-business/app/experience/create.tsx",
         "mingla-business/src/components/experience/ExperienceCreatorWizard.tsx",
         "supabase/migrations/20280428003645_issue_3645_sell_publish_integrity.sql",
