@@ -13,7 +13,7 @@
 --   * Between 10 PM and 8 AM where the person is, a row waits until 8 AM unless the thing it is
 --     about happens within 12 hours. Waiting rows are dropped if the person leaves the team.
 --
--- MINGLA-INVARIANT markers live in the pg17 suite issue_4931_host_moments.implementor.
+-- The rules it keeps are declared in the pg17 suite issue_4931_host_moments.implementor.
 -- Rollback: UPDATE push_moments SET enabled = false for the moments below. Down path: drop the
 -- host_moment_* triggers, then the host_moment* functions, then the categories and moments.
 

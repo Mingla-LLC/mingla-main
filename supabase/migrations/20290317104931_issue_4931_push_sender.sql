@@ -21,7 +21,7 @@
 --     since the job was claimed. A refused key never removes phones: it holds the jobs.
 --   * Each job says whether it is an event update or a promo (purpose).
 --
--- MINGLA-INVARIANT markers live in the pg17 suite issue_4931_push_sender.implementor.
+-- The rules it keeps are declared in the pg17 suite issue_4931_push_sender.implementor.
 -- Rollback: UPDATE push_apps SET percent = 0; DELETE FROM push_test_people; (back to the old
 -- provider at once). Down path: unschedule issue_4931_push_sweep, delete its ops_cron_registry row,
 -- drop the push_* functions, then the tables above in reverse order.

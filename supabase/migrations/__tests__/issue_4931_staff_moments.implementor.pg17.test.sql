@@ -1,5 +1,5 @@
 -- MINGLA-INVARIANT: I-4931-STAFF-OFF | issue #4931 | With its switch off and no testers, no staff moment writes a notice, a push or a stored text.
--- MINGLA-INVARIANT: I-4931-STAFF-RIGHT-PERSON | issue #4931 | A staff moment reaches active Mingla staff only: never the person who did it, a revoked teammate or a host.
+-- MINGLA-INVARIANT: I-4931-STAFF-RIGHT-PERSON | issue #4931 | A staff moment reaches current Mingla staff only: never the person who did it, a revoked teammate or a host.
 -- MINGLA-INVARIANT: I-4931-STAFF-ONCE | issue #4931 | One event is told once per person, and someone already tagged is never told twice.
 -- issue #4931 — staff moments (20290317144931_issue_4931_staff_moments.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
