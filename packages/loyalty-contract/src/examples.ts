@@ -48,9 +48,9 @@ const quote: LoyaltyQuote = {
   currency: 'USD', stepMinor: 100, givebackBps: 1000, shareBps: 500, usualSpendMinor: 4800, usualSpendFrom: 'orders',
   programs: [
     { kind: 'visits', visitsNeeded: 6, visitsWanted: 6, rewards: [{ title: 'A free cocktail', worthMinor: 1400, price: null, visits: 6 }],
-      freeVisitPoints: null, dayCapPoints: null, backBps: 486, costMinor: 1400, months: 2, tooFar: false },
+      freeVisitPoints: null, freeVisitCostMinor: 0, dayCapPoints: null, backBps: 486, costMinor: 1400, months: 2, tooFar: false },
     { kind: 'points', visitsNeeded: null, visitsWanted: null, rewards: [{ title: '$10 off', worthMinor: 1000, price: 200, visits: 5 }],
-      freeVisitPoints: 20, dayCapPoints: 200, backBps: 500, costMinor: 1000, months: 2, tooFar: false },
+      freeVisitPoints: 20, freeVisitCostMinor: 100, dayCapPoints: 200, backBps: 500, costMinor: 1000, months: 2, tooFar: false },
   ],
   beforeBps: 0, totalBps: 986, warn: false, blocked: null,
 }

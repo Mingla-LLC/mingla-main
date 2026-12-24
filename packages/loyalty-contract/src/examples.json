@@ -453,6 +453,7 @@
        }
       ],
       "freeVisitPoints": null,
+      "freeVisitCostMinor": 0,
       "dayCapPoints": null,
       "backBps": 486,
       "costMinor": 1400,
@@ -472,6 +473,7 @@
        }
       ],
       "freeVisitPoints": 20,
+      "freeVisitCostMinor": 100,
       "dayCapPoints": 200,
       "backBps": 500,
       "costMinor": 1000,
@@ -561,6 +563,7 @@
        }
       ],
       "freeVisitPoints": null,
+      "freeVisitCostMinor": 0,
       "dayCapPoints": null,
       "backBps": 486,
       "costMinor": 1400,
@@ -580,6 +583,7 @@
        }
       ],
       "freeVisitPoints": 20,
+      "freeVisitCostMinor": 100,
       "dayCapPoints": 200,
       "backBps": 500,
       "costMinor": 1000,

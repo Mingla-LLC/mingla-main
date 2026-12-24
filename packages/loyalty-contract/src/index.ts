@@ -271,6 +271,8 @@ export interface LoyaltyQuoteProgram {
   visitsWanted: number | null
   rewards: { title: string; worthMinor: number; price: number | null; visits: number | null }[]
   freeVisitPoints: number | null
+  /** What one free visit adds on top of backBps, at most. 0 on a visits program. */
+  freeVisitCostMinor: number
   /** One day never earns more than this. */
   dayCapPoints: number | null
   backBps: number
