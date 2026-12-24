@@ -145,7 +145,6 @@ export const FormRequestSheet: React.FC<FormRequestSheetProps> = ({
       {
         onSuccess: (r) => {
           if (r.queued === 0 && r.sent === 0) notify("error", r.unreachable > 0 ? COPY.unreachableToast(r.unreachable) : COPY.noneSentToast);
-          else if (r.waitingForMorning > 0) notify("success", COPY.waitingToast(r.waitingForMorning));
           else if (r.pending > 0) notify("success", COPY.queuedToast(r.queued, r.sent));
           else if (r.failed > 0) notify("success", COPY.partialToast(r.sent, r.failed));
           else notify("success", r.textsOff !== null ? COPY.sentNoTextsToast(r.sent) : COPY.sentToast(r.sent));
@@ -230,11 +229,6 @@ export const FormRequestSheet: React.FC<FormRequestSheetProps> = ({
         ) : null}
         <Text style={styles.line}>{costLine(p)}</Text>
         {p.smsCount > 0 && p.smsSegments > 1 ? <Text style={styles.muted}>{COPY.segmentsLine(p.smsSegments)}</Text> : null}
-        {p.textsWaitUntil !== null ? (
-          <Text style={styles.muted}>
-            {COPY.waitLine(new Date(p.textsWaitUntil).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }))}
-          </Text>
-        ) : null}
         {unpriced ? (
           <View style={styles.switchRow}>
             <Text style={[styles.muted, styles.switchText]}>{COPY.unpricedConfirm}</Text>

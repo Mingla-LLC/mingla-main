@@ -19,7 +19,6 @@ import type { UnfinishedEmailGate } from "./unfinishedMessage.ts";
 import { signUnsubscribeToken } from "../_shared/marketingTokens.ts";
 import { smsAdapter } from "../_shared/adapters/smsAdapter.ts";
 import { smsMarketingCountry } from "../_shared/e164Country.ts";
-import { isWithinSmsWindow, smsLocalZones } from "../_shared/smsCountries.ts";
 import {
   loadSmsCountrySwitches,
   smsMarketingRouteFromSwitches,
@@ -253,13 +252,6 @@ export function unfinishedDeps(supabase: any, options: { live: boolean; resendAp
       return result?.success && push && ["sent", "delivered"].includes(push.status)
         ? { ok: true }
         : { ok: false, error: push?.status === "suppressed" ? "can_send_denied" : "no_device" };
-    },
-    // Blast's own rule (#4892): a number whose local time Mingla cannot place has no window.
-    smsWindowOpen(phone, now) {
-      const countryCode = smsMarketingCountry(phone);
-      const zones = smsLocalZones(phone, countryCode);
-      if (zones === null || zones.length === 0) return true;
-      return isWithinSmsWindow(phone, countryCode, now);
     },
     sender: (brand, domain) => brandCampaignSender(brand, domain),
     // #4962 (D12) — Message all follows the brand's tier (campaigns. while sending tiers are off).

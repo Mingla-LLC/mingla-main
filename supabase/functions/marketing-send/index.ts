@@ -112,12 +112,7 @@ import {
 // #1529 — the single source of truth for E.164 → ISO-2. Replaces the
 // module-private copy that used to sit next to the SMS dispatch below.
 import { smsMarketingCountry } from "../_shared/e164Country.ts";
-import {
-  isWithinSmsWindow,
-  smsCountryProfile,
-  msUntilSmsWindowOpens,
-  smsLocalZones,
-} from "../_shared/smsCountries.ts";
+import { smsCountryProfile } from "../_shared/smsCountries.ts";
 import {
   loadMmsRates,
   loadSmsRates,
@@ -378,20 +373,6 @@ function inertOfferingUrl(eventUrl: string): string {
   return url.toString();
 }
 
-// META-ORCH-1161 Sub-B — marketing quiet hours (SPEC §6.6 / §8.2). Marketing SMS
-// is blocked outside recipient-local windows. Transactional SMS is NOT gated
-// here (this function is marketing-only). #4273 — the per-country windows live
-// in _shared/smsCountries.ts (SMS_COUNTRIES), one row per mapped country.
-
-// ORCH-1270 — quiet-hours DEFER termination bounds (SPEC §5.1). An out-of-window
-// recipient with a RESOLVABLE tz is held (status='deferred') and re-attempted by
-// the existing cron until it either sends in-window OR crosses a bound below, at
-// which point it becomes terminal failed('quiet_hours_unreachable') so a
-// perpetually-unreachable recipient can never loop forever.
-const MAX_DEFER_AGE_MS = 24 * 60 * 60 * 1000; // 24 h — guarantees every resolvable tz had ≥1 in-window shot.
-const MAX_DEFER_ATTEMPTS = 30; // belt-and-suspenders attempt cap.
-const MIN_DEFER_INTERVAL_MS = 5 * 60 * 1000; // never re-check sooner than 5 min.
-
 /**
  * #4892 — the failure_reason for a stored phone that is not E.164 (it can never
  * be texted). A defensive backstop: upstream validation refuses such numbers
@@ -402,7 +383,7 @@ export const SMS_INVALID_RECIPIENT = "invalid_recipient";
 // ORCH-1270 — a marketing_messages row in any of these statuses is TERMINAL:
 // the sendSms loop SKIPS it entirely (no write, no send) so a recipient is never
 // re-dispatched under cron re-invocation (idempotency guard, SPEC §5.1 rule 1).
-// The pure decideSmsDisposition helper is only called for fresh / 'deferred' rows.
+// Fresh and 'deferred' rows are sent.
 const SMS_TERMINAL_STATUSES = [
   "sent",
   "delivered",
@@ -449,70 +430,6 @@ export function isInterruptedSmsRow(
 ): boolean {
   return existing !== null && existing.status === "queued" &&
     (existing.provider_message_id ?? null) === null;
-}
-
-// ORCH-1270 — SMS dispatch disposition (SPEC §5.1). Pure, DB-free, unit-testable.
-export type SmsDisposition =
-  | { action: "send" }
-  | { action: "defer"; next_attempt_at: string; attempt_count: number }
-  | { action: "fail"; reason: "quiet_hours_unreachable" };
-
-/**
- * ORCH-1270 — decide what to do with ONE SMS recipient (SPEC §5.1 rules 2-4).
- * Rule 1 (already-terminal skip) is enforced by the caller BEFORE this is
- * called, so `existing` here is either null (fresh) or a 'deferred' row.
- *
- *  2. Unknown timezone (unresolvable area code) → send now. #4892 (Seth,
- *     14 Dec 2026): a host's Blast goes out; Mingla never holds or fails a
- *     text because it cannot work out the guest's local time. Never deferred
- *     either: there is no window to wait for. `unknown_timezone` is no longer
- *     written; it survives only on older rows.
- *  3. In window → send.
- *  4. Out of window, resolvable tz → defer with an approximate next_attempt_at,
- *     UNLESS the row has aged past MAX_DEFER_AGE_MS or exceeded MAX_DEFER_ATTEMPTS,
- *     in which case fail('quiet_hours_unreachable'). The estimate is self-correcting:
- *     the next pass re-runs isWithinQuietHours, so a slightly-early guess re-defers.
- */
-export function decideSmsDisposition(
-  phone: string,
-  countryCode: string | null,
-  now: Date,
-  existing:
-    | {
-      status?: string | null;
-      attempt_count?: number | null;
-      created_at?: string | null;
-    }
-    | null,
-): SmsDisposition {
-  // Rule 2 — #4892: no known local time → no window to hold it to: send now.
-  const tz = resolveRecipientTz(phone, countryCode);
-  if (tz === null) return { action: "send" };
-
-  // Rule 3 — inside the recipient-local window → send now.
-  if (isWithinQuietHours(phone, countryCode, now)) return { action: "send" };
-
-  // Rule 4 — out of window with a resolvable tz → defer (bounded).
-  const attempt = (existing?.attempt_count ?? 0) + 1;
-  const ageMs = existing?.created_at
-    ? now.getTime() - new Date(existing.created_at).getTime()
-    : 0;
-  if (ageMs > MAX_DEFER_AGE_MS || attempt > MAX_DEFER_ATTEMPTS) {
-    return { action: "fail", reason: "quiet_hours_unreachable" };
-  }
-
-  // #4273 — the next instant the window opens in every zone the number can
-  // be in (never sooner than MIN_DEFER_INTERVAL_MS; the next pass re-checks).
-  const untilOpen = msUntilSmsWindowOpens(phone, countryCode, now);
-  if (untilOpen === null) {
-    return { action: "fail", reason: "quiet_hours_unreachable" };
-  }
-  const deltaMs = Math.max(untilOpen, MIN_DEFER_INTERVAL_MS);
-  return {
-    action: "defer",
-    next_attempt_at: new Date(now.getTime() + deltaMs).toISOString(),
-    attempt_count: attempt,
-  };
 }
 
 interface CampaignRow {
@@ -2876,7 +2793,7 @@ interface SmsContact {
   receive_reason?: string | null;
 }
 
-// Region derivation (for quiet-hours + kill-switch routing) comes from the
+// Region derivation (for kill-switch routing) comes from the
 // E.164 phone prefix, since orders carry no buyer country column.
 //
 // #1529 — the module-private copy that used to live HERE has been DELETED in
@@ -2886,9 +2803,8 @@ interface SmsContact {
 // pipeline ended up with a country column that no two layers agreed on.
 //
 // #4273 — every payout country now maps (and Canada splits from +1 by area
-// code). Each has its own quiet-hours window (SMS_COUNTRIES) and its own
-// SMS switch (sms_live_enabled.<cc>, off until set). An unmapped prefix still
-// returns null and is refused by the price/switch check before quiet hours.
+// code). Each has its own SMS switch (sms_live_enabled.<cc>, off until set).
+// An unmapped prefix still returns null and is refused by the price/switch check.
 
 /**
  * Branded short links (SPEC §6.7): rewrite every http(s) URL in the SMS body
@@ -2896,36 +2812,6 @@ interface SmsContact {
  * — NEVER a public shortener. Each rewritten link gets a marketing_clicks row so
  * attribution + per-campaign click tracking works identically to email.
  */
-// #4273 — the US/CA area-code zone tables moved to _shared/smsCountries.ts,
-// beside every other country's window.
-
-/**
- * Resolve the recipient-local IANA timezone(s) for quiet-hours evaluation.
- * #4273 — every mapped country has a row in SMS_COUNTRIES; US and CA resolve
- * the zone from the NANP area code; a country or area code Mingla cannot
- * place returns null (#4892: sent at once, no window). A number that can be in
- * several zones returns the first; the window check uses all of them.
- */
-function resolveRecipientTz(
-  phone: string,
-  countryCode: string | null,
-): string | null {
-  return smsLocalZones(phone, countryCode)?.[0] ?? null;
-}
-
-/**
- * Marketing quiet hours. True only when it is INSIDE the country's local
- * window in every zone the number can be in (FR also never on a Sunday). An
- * unknown market or zone conservatively DENIES.
- */
-function isWithinQuietHours(
-  phone: string,
-  countryCode: string | null,
-  now: Date,
-): boolean {
-  return isWithinSmsWindow(phone, countryCode, now);
-}
-
 /**
  * #4273 — is this campaign a sealed Blast (it has a confirmed execution)?
  * A read error counts as sealed: the cautious answer writes no extra rows.
@@ -3099,7 +2985,6 @@ async function sendSms(
   let deferred = 0;
   let failed = 0;
   let previewSkipped = 0;
-  const now = new Date();
   // #4273 — never attempt a phone the quote could not price. The quote sealed
   // such a phone as skipped (sms_unpriced_country); this guard holds the same
   // line at send with the same rule (smsRateForPhone, rate routes + the
@@ -3206,7 +3091,7 @@ async function sendSms(
         nowMs - scheduledAt > SMS_PRICE_RETRY_LIMIT_MS
       ) {
         // Retest 4: ops also hear when the wait ends (the first-park alert
-        // can be missed when quiet hours had already moved the campaign's
+        // can be missed when a hold had already moved the campaign's
         // time; no per-execution "alerted" marker exists to key it on).
         try {
           await (options.opsAlert ?? alertSmsPriceTableUnreadable)(
@@ -3295,9 +3180,8 @@ async function sendSms(
       // already TERMINAL *or* already DISPATCHED (non-null provider_message_id), SKIP
       // entirely: no write, no send, no clicks — so cron re-invocation can never
       // re-dispatch a recipient who already sent/failed OR whose message already
-      // reached Twilio (even if a lost terminal write left the row at 'queued'). The
-      // decideSmsDisposition helper is only consulted for a fresh (null) or retryable
-      // 'deferred' row.
+      // reached Twilio (even if a lost terminal write left the row at 'queued'). Only a
+      // fresh (null) or 'deferred' row goes on.
       const { data: existing, error: selErr } = await supabase
         .from("marketing_messages")
         .select("id, status, attempt_count, created_at, provider_message_id")
@@ -3337,8 +3221,8 @@ async function sendSms(
         : null;
       if (unpricedReason !== null) {
         unpricedSkipped += 1;
-        // #4273 tester: a sealed recipient who already has a row (deferred by
-        // quiet hours on an earlier pass) must be closed out, or the deferred
+        // #4273 tester: a sealed recipient who already has a row (deferred
+        // on an earlier pass) must be closed out, or the deferred
         // row keeps the campaign re-scheduled forever once their country can
         // no longer be texted. A fresh sealed recipient still writes nothing.
         // An unreadable price table is transient: leave the row for a retry.
@@ -3383,60 +3267,7 @@ async function sendSms(
         continue;
       }
 
-      // ORCH-1270 RC-1 — quiet-hours DEFER (not terminal fail). TZ is derived
-      // from the phone (US area code; NG = Lagos), not a fixed Eastern anchor.
-      const disposition = decideSmsDisposition(
-        phone,
-        countryCode,
-        now,
-        existing,
-      );
-
-      if (disposition.action === "fail") {
-        // Terminal + honest: unresolvable tz OR aged/attempt-capped past the
-        // defer bound. No provider call. UPSERT so a re-pick over an existing
-        // 'deferred' row transitions it cleanly (double-send guarded by the
-        // uq_mkt_msg_campaign_phone unique index).
-        const { error: upFailErr } = await supabase
-          .from("marketing_messages")
-          .upsert(
-            {
-              campaign_id: campaign.id,
-              recipient_phone: phone,
-              channel: "sms",
-              status: "failed",
-              failure_reason: disposition.reason,
-            },
-            { onConflict: "campaign_id,recipient_phone" },
-          );
-        if (upFailErr) throw new Error(`message_upsert:${upFailErr.message}`);
-        failed += 1;
-        continue;
-      }
-
-      if (disposition.action === "defer") {
-        // Held for the next in-window pass. failure_reason kept as an
-        // informational label; status='deferred' carries the real meaning.
-        const { error: upDeferErr } = await supabase
-          .from("marketing_messages")
-          .upsert(
-            {
-              campaign_id: campaign.id,
-              recipient_phone: phone,
-              channel: "sms",
-              status: "deferred",
-              next_attempt_at: disposition.next_attempt_at,
-              attempt_count: disposition.attempt_count,
-              failure_reason: "quiet_hours_deferred",
-            },
-            { onConflict: "campaign_id,recipient_phone" },
-          );
-        if (upDeferErr) throw new Error(`message_upsert:${upDeferErr.message}`);
-        deferred += 1;
-        continue;
-      }
-
-      // disposition.action === "send" — in-window: existing send path.
+      // #4931 — a text goes at once, at any hour, in every country; so does a row held before that.
       // Branded links + per-link click rows.
       // #4656 — photo inside (MMS) or photo as a link (same words + one
       // "See the photo" line, built exactly as the quote measured it).
@@ -3666,6 +3497,18 @@ async function sendSms(
           is_retryable: false,
         }).eq("id", inviteContext.attempt_id);
         failed += 1;
+      } else if (result.status === "deferred") {
+        // The provider named a time to try again. Nothing was sent: the text waits and keeps its
+        // invite link.
+        await supabase
+          .from("marketing_messages")
+          .update({
+            status: "deferred",
+            failure_reason: result.error ?? "ng_operator_embargo",
+            next_attempt_at: result.retryAfter ?? null,
+          })
+          .eq("id", messageId);
+        deferred += 1;
       } else {
         if (inviteContext !== null && offeringTokenId !== null) {
           await supabase.from("brand_offering_invite_tokens").update({
@@ -3677,40 +3520,14 @@ async function sendSms(
         // reached Twilio (skipped = kill-switch, no HTTP; failed = adapter reported
         // no dispatch), so a lost write here can only cause a RETRY of an unsent
         // recipient on the next pass, never a double-send (F-DS-1 is send-only).
-        // #2218 — `deferred` maps to this table's EXISTING deferred state, the
-        // one ORCH-1270 built for quiet hours, and counts as neither sent nor
-        // failed. In practice the adapter's Nigerian embargo guard cannot fire
-        // here: marketing SMS is already confined to 08:00–20:00 WAT, the exact
-        // complement of the 20:00–08:00 embargo. The arm exists anyway because
-        // the alternative — falling through to `failed` — would burn a campaign
-        // recipient over a window change, and "unreachable today" is not a
-        // reason to write a branch that lies tomorrow.
-        //
-        // NAMED SO IT IS NOT A SURPRISE IF THE WINDOWS EVER DIVERGE: this arm
-        // shares the else-branch that revokes an offering invite token, and a
-        // deferral is not a failure that should cost a token. It is harmless
-        // today only because the guard cannot fire here. If NG marketing hours
-        // are ever widened past 20:00 WAT, split this arm out ABOVE the token
-        // revocation before doing so.
         await supabase
           .from("marketing_messages")
           .update({
-            status: result.status === "skipped"
-              ? "preview_skipped"
-              : result.status === "deferred"
-              ? "deferred"
-              : "failed",
+            status: result.status === "skipped" ? "preview_skipped" : "failed",
             failure_reason: result.error ?? "sms_unknown_error",
-            // The column ORCH-1270 already uses to schedule a held recipient.
-            // Written only on the deferred arm, so no other outcome acquires a
-            // due-date it should not have.
-            ...(result.status === "deferred" && result.retryAfter
-              ? { next_attempt_at: result.retryAfter }
-              : {}),
           })
           .eq("id", messageId);
         if (result.status === "skipped") previewSkipped += 1;
-        else if (result.status === "deferred") deferred += 1;
         else failed += 1;
       }
     }

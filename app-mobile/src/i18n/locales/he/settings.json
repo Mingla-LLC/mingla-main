@@ -57,15 +57,6 @@
     "friends_going": "חברים יוצאים",
     "friends_going_hint": "כשחבר קרוב הולך לאירוע"
   },
-  "quiet_hours": {
-    "title": "שעות שקט",
-    "label": "שעות שקט",
-    "schedule": "22:00 - 08:00",
-    "active": "פעיל",
-    "messages_label": "הודעות בשעות שקט",
-    "messages_hint": "אפשר הודעות ישירות בין 22:00 ל-08:00",
-    "error_update": "עדכון הגדרת שעות שקט נכשל."
-  },
   "app_info": {
     "title": "מידע על האפליקציה",
     "app_version": "גרסת אפליקציה"

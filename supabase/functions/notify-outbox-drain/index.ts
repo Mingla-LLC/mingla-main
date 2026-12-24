@@ -39,13 +39,10 @@ import {
   isTeamNotifyCategory,
   resolveTeamPushText,
   TEAM_NOTIFY_CATEGORIES,
-  teamQuietUntil,
 } from "../_shared/teamNotifications.ts";
-import { nightSend } from "../_shared/push/ownSender.ts";
 import {
   isStaffMomentCategory,
   STAFF_MOMENT_CATEGORIES,
-  STAFF_NIGHT_END_HOUR,
 } from "../_shared/staffMomentNotify.ts";
 // #4382 — customer-facing support notifications.
 import {
@@ -654,10 +651,8 @@ export async function resolveGenericBuyerMessageLink(
   };
 }
 
-// #4255 rework 2 (P4): what happened to one generic row. "held" is a row
-// parked until quiet hours end (retry_wait, attempts untouched): not sent and
-// not failed, so the drain's answer counts it apart from failures.
-export type GenericOutcome = "done" | "failed" | "held";
+// What happened to one generic row.
+export type GenericOutcome = "done" | "failed";
 
 // deno-lint-ignore no-explicit-any
 export async function processGeneric(
@@ -665,10 +660,8 @@ export async function processGeneric(
   row: Record<string, unknown>,
   url: string,
   key: string,
-  // #4255 rework: the clock the team quiet hours read (tests pin it).
-  now: Date = new Date(),
 ): Promise<boolean> {
-  return (await processGenericOutcome(admin, row, url, key, now)) === "done";
+  return (await processGenericOutcome(admin, row, url, key)) === "done";
 }
 
 // deno-lint-ignore no-explicit-any
@@ -677,12 +670,11 @@ export async function processGenericOutcome(
   row: Record<string, unknown>,
   url: string,
   key: string,
-  now: Date = new Date(),
 ): Promise<GenericOutcome> {
   const id = row.id as string;
-  // #3720 Slice B — deferred legacy push after quiet hours. Payload carries the
-  // original type/title/body body under `legacy`; re-drive the legacy contract
-  // (not v2 category_key) with quietHoursRetry so the in-app row is reused.
+  // The queue every guest moment goes through (guest_moment_enqueue_v1), named after the hold it
+  // was first made for (#3720). Nothing waits for the morning any more (#4931). The payload carries
+  // the original type/title/body under `legacy`; it is sent on the legacy contract.
   if (row.category_key === "legacy_quiet_hours_push") {
     const stored = (row.payload as { legacy?: Record<string, unknown> } | null)
       ?.legacy;
@@ -695,7 +687,7 @@ export async function processGenericOutcome(
       return "failed";
     }
     try {
-      // #4931: it may have waited overnight. Cancelled since, or no longer going: say nothing.
+      // #4931: it may have waited in the queue. Cancelled since, or no longer going: say nothing.
       if (stored.type === "event_reminder_guest" || stored.type === "followed_brand_event") {
         const { data: stillTrue } = await admin.rpc("guest_moment_still_true_v1", {
           p_type: stored.type,
@@ -728,19 +720,6 @@ export async function processGenericOutcome(
         next_attempt_at?: unknown;
         success?: unknown;
       };
-      if (
-        result.reason === "quiet_hours" && result.retryPending === true
-      ) {
-        const nextAt = typeof result.next_attempt_at === "string"
-          ? result.next_attempt_at
-          : new Date(Date.now() + 60 * 60 * 1000).toISOString();
-        await admin.from("notification_outbox").update({
-          status: "retry_wait",
-          next_attempt_at: nextAt,
-          last_error: "quiet_hours",
-        }).eq("id", id);
-        return "held";
-      }
       if (!res.ok || result.success === false) {
         throw new Error(
           `notify-dispatch ${res.status}: ${
@@ -764,7 +743,7 @@ export async function processGenericOutcome(
         last_error: err instanceof Error ? err.message : String(err),
       }).eq("id", id);
       console.error(
-        "[notify-outbox-drain] quiet-hours retry failed for",
+        "[notify-outbox-drain] guest moment failed for",
         id,
         err,
       );
@@ -786,33 +765,6 @@ export async function processGenericOutcome(
   let contact = (row.contact as string | null | undefined) ?? null;
   let reservationManageUrl: string | null = null;
   try {
-    // #4255 rework (P1): Mingla team notices wait out quiet hours (22:00 to
-    // 07:00 in the person's time zone) here, before notify-dispatch, whose
-    // v2 path has no quiet-hours step. The row is parked, not failed: its
-    // attempts are untouched and it is claimed again at 07:00.
-    // #4931: a staff moment waits until 08:00.
-    const category = String(row.category_key ?? "");
-    const staffMoment = isStaffMomentCategory(category);
-    if ((isTeamNotifyCategory(category) || staffMoment) && row.user_id) {
-      const { data: profile, error: profileError } = await admin
-        .from("profiles").select("timezone").eq("id", row.user_id)
-        .maybeSingle();
-      if (profileError) throw new Error("team_quiet_hours_lookup_failed");
-      const until = teamQuietUntil(
-        typeof profile?.timezone === "string" ? profile.timezone : null,
-        now,
-        staffMoment ? STAFF_NIGHT_END_HOUR : undefined,
-      );
-      // #4931: a team or staff chat arrives without sound instead of late, on our own sender only.
-      if (until && !(await nightSend(category, "business", String(row.user_id)))) {
-        await admin.from("notification_outbox").update({
-          status: "retry_wait",
-          next_attempt_at: until,
-          last_error: "quiet_hours",
-        }).eq("id", id);
-        return "held";
-      }
-    }
     contact = await resolveIssue3720Contact(admin, row);
     // #4255 W4: names and excerpts for a team push, resolved from the ids
     // (the outbox row itself keeps ids only). A failed read retries the row.
@@ -1295,21 +1247,17 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   }
   let processed = 0;
   let failed = 0;
-  let held = 0;
   for (const item of interleave(generic, source)) {
-    // #4255 rework 2 (P4): a row parked for quiet hours is "held", not failed.
     const outcome: GenericOutcome = item.kind === "generic"
       ? await processGenericOutcome(admin, item.row, url, key)
       : (await processSource(admin, item.row, url, key) ? "done" : "failed");
     if (outcome === "done") processed++;
-    else if (outcome === "held") held++;
     else failed++;
   }
   return json({
     ok: true,
     processed,
     failed,
-    held,
     generic_claimed: generic.length,
     source_claimed: source.length,
   });

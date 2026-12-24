@@ -54,7 +54,6 @@ const preview = (over: Partial<FormRequestPreview> = {}): FormRequestPreview => 
   textsToday: 0,
   textCap: 300,
   overTextCap: false,
-  textsWaitUntil: null,
   pushAvailable: false,
   monthlyTextCap: 500,
   textsLeftThisMonth: 500,
@@ -83,7 +82,7 @@ describe("brandFormRequestService (#4514 wave 4)", () => {
 
   it("a named guest goes as a subject; the send carries the previewed cost and the unpriced tick; the result says what is still on the way", async () => {
     invoke.mockResolvedValueOnce({
-      data: { ok: true, status: "queued", queued: 3, sent: 1, failed: 0, pending: 2, waitingForMorning: 2, skipped: { throttled: 1, unreachable: 1 } },
+      data: { ok: true, status: "queued", queued: 3, sent: 1, failed: 0, pending: 2, skipped: { throttled: 1, unreachable: 1 } },
       error: null,
     });
     const r = await sendFormRequest({
@@ -94,7 +93,7 @@ describe("brandFormRequestService (#4514 wave 4)", () => {
       operation: "form_send", eventId: EVENT, formId: FORM, kind: "ask", audience: "everyone", channels: ["email", "sms"],
       subjects: [{ kind: "rsvp", id: EVENT }], expectedCostMinor: null, currency: null, confirmUnpriced: true,
     });
-    expect(r).toEqual({ queued: 3, sent: 1, failed: 0, pending: 2, waitingForMorning: 2, throttled: 1, answered: 0, unreachable: 1, textsOff: null });
+    expect(r).toEqual({ queued: 3, sent: 1, failed: 0, pending: 2, throttled: 1, answered: 0, unreachable: 1, textsOff: null });
   });
 
   it("a refusal reads the server's code from the reply body (never a guessed reason)", async () => {

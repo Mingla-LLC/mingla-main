@@ -32,13 +32,11 @@ import {
   assertEquals,
   assertStringIncludes,
 } from "https://deno.land/std@0.168.0/testing/asserts.ts";
-import { __pinNgClockInsideWindow } from "../_shared/ngSmsEmbargo.ts";
 import {
   buildFriendInviteOneLink,
   buildFriendInviteSms,
   FRIEND_INVITE_SMS_TEMPLATE,
 } from "../_shared/friendInviteLink.ts";
-__pinNgClockInsideWindow();
 
 let twilioFails = false;
 

@@ -12,11 +12,11 @@ const by = (prefix: string, ...keys: string[]) => (d: Data): string | null => {
   return id ? `${prefix}:${id}` : null;
 };
 /** Someone is waiting for this person. */
-const pops: PushKind = { channel: "updates", purpose: "update", loud: "pop", night: "wait", link: mention };
+const pops: PushKind = { channel: "updates", purpose: "update", loud: "pop", link: mention };
 /** Good to know. */
 const quiet: PushKind = { ...pops, loud: "quiet" };
-/** A chat: at night it arrives without sound instead of late. */
-const chat: PushKind = { ...pops, channel: "chats", night: "silent" };
+/** A chat. */
+const chat: PushKind = { ...pops, channel: "chats" };
 
 export const staffMomentsKinds: Record<string, PushKind> = {
   // Chats

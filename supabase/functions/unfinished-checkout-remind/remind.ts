@@ -13,8 +13,7 @@
 //   7. no host message sent after the previous reminder;
 //   8. caps: at most 2 reminders to one address per event, at most 4 to one address in 7 days
 //      (all events); begin_send enforces both again under one lock per address (SC-C6).
-// Quiet hours: a reminder due 22:00–08:00 in the buyer's zone (else the event's) moves to 08:00
-// and stays scheduled. Otherwise it mints a Finish booking token (only its sha256 is stored),
+// It is never held because it is night (#4931). It mints a Finish booking token (only its sha256 is stored),
 // re-checks under a lock (unfinished_checkout_begin_send) and sends ONE email as the brand
 // (brandCampaignSender: From, Reply-To) in the fixed frame with one-click unsubscribe headers.
 
@@ -75,8 +74,7 @@ export interface ReminderContext {
 
 export type ReminderDecision =
   | { action: "send" }
-  | { action: "skip"; state: "skipped_rule" | "skipped_host_message"; reason: string }
-  | { action: "defer"; dueAt: string };
+  | { action: "skip"; state: "skipped_rule" | "skipped_host_message"; reason: string };
 
 export const MAX_PER_RECORD = 2;
 export const MAX_PER_ADDRESS_7D = 4;
@@ -92,45 +90,6 @@ export function quoteSkipReason(error: string): string {
     return "sales_closed";
   }
   return "not_buyable";
-}
-
-function validZone(tz: string | null | undefined): string | null {
-  if (!tz) return null;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz }).format(0);
-    return tz;
-  } catch {
-    return null;
-  }
-}
-
-function localParts(now: Date, tz: string): { y: number; mo: number; d: number; h: number; mi: number } {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    hour: "numeric",
-    minute: "numeric",
-    hour12: false,
-  }).formatToParts(now);
-  const n = (t: string): number => Number(parts.find((p) => p.type === t)?.value ?? "0");
-  return { y: n("year"), mo: n("month"), d: n("day"), h: n("hour") % 24, mi: n("minute") };
-}
-
-/**
- * SC-C3: null outside quiet hours; inside 22:00–08:00 local, the next 08:00 local as ISO.
- * The zone is the buyer's, else the event's, else UTC.
- */
-export function quietHoursUntil(now: Date, clientTz: string | null, eventTz: string | null): string | null {
-  const tz = validZone(clientTz) ?? validZone(eventTz) ?? "UTC";
-  const l = localParts(now, tz);
-  if (l.h >= 8 && l.h < 22) return null;
-  // The zone's offset now: local wall clock read as UTC, minus the real instant.
-  const offsetMs = Date.UTC(l.y, l.mo - 1, l.d, l.h, l.mi) - Math.floor(now.getTime() / 60000) * 60000;
-  const dayShift = l.h >= 22 ? 1 : 0;
-  const target = Date.UTC(l.y, l.mo - 1, l.d + dayShift, 8, 0) - offsetMs;
-  return new Date(target).toISOString();
 }
 
 export function decideReminder(ctx: ReminderContext, now: Date): ReminderDecision {
@@ -162,9 +121,6 @@ export function decideReminder(ctx: ReminderContext, now: Date): ReminderDecisio
   // 8
   if (ctx.remindersSentThisRecord >= MAX_PER_RECORD) return skip("cap_event");
   if (ctx.remindersSentToAddress7d >= MAX_PER_ADDRESS_7D) return skip("cap_week");
-  // Quiet hours
-  const until = quietHoursUntil(now, ctx.clientTz, ctx.eventTimezone);
-  if (until !== null) return { action: "defer", dueAt: until };
   return { action: "send" };
 }
 
@@ -311,11 +267,6 @@ export async function runRemind(req: Request, deps: RemindDeps): Promise<Respons
       if (decision.action === "skip") {
         await deps.mark(ctx.messageId, decision.state, decision.reason);
         counts.skipped += 1;
-        continue;
-      }
-      if (decision.action === "defer") {
-        await deps.mark(ctx.messageId, "scheduled", null, decision.dueAt);
-        counts.deferred += 1;
         continue;
       }
       // #4962 — the send-time guard, then the brand's sending domain.

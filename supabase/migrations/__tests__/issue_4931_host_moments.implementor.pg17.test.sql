@@ -247,13 +247,12 @@ UPDATE public.paystack_disputes SET is_resolved = false, resolution = NULL WHERE
 UPDATE public.paystack_disputes SET is_resolved = true, resolution = 'declined' WHERE paystack_dispute_id = 'onps';
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.notification_outbox), 'H-6 contesting a Paystack dispute is never called a win: the bank still decides');
 
--- H-7 night, and leaving the team while a row waits
+-- H-7 at 2 AM nothing waits (#4931), and leaving the team while a row waits
 UPDATE public.profiles SET timezone = pg_temp.zone_at(2) WHERE id IN (pg_temp.u('owner'), pg_temp.u('admin'));
 INSERT INTO public.reservations (brand_id, venue_id, reserved_for, party_size, status, source, created_via, guest_name) VALUES
   (:'b', :'v', now() + interval '3 days', 2, 'confirmed', 'mingla', 'guest', 'Later'), (:'b', :'v', now() + interval '5 hours', 2, 'confirmed', 'mingla', 'guest', 'Soon');
-SELECT pg_temp.ok((SELECT count(*) = 2 AND bool_and(status = 'retry_wait' AND (next_attempt_at AT TIME ZONE pg_temp.zone_at(2))::time = '08:00' AND next_attempt_at BETWEEN now() + interval '5 hours' AND now() + interval '6 hours')
-  FROM public.notification_outbox WHERE user_id <> pg_temp.u('staff') AND payload->>'body' LIKE 'Later%'), 'H-7 at night a booking days away waits until 8 AM where they are');
-SELECT pg_temp.ok((SELECT count(*) = 2 AND bool_and(status = 'pending') FROM public.notification_outbox WHERE user_id <> pg_temp.u('staff') AND payload->>'body' LIKE 'Soon%'), 'H-7 a booking in the next 12 hours goes now');
+SELECT pg_temp.ok((SELECT count(*) = 4 AND bool_and(status = 'pending' AND next_attempt_at <= now()) FROM public.notification_outbox
+  WHERE user_id <> pg_temp.u('staff') AND (payload->>'body' LIKE 'Later%' OR payload->>'body' LIKE 'Soon%')), 'H-7 at 2 AM where they are, a booking for today or for next week goes now');
 SELECT pg_temp.sign_in(pg_temp.u('owner'));
 UPDATE public.brand_team_members SET removed_at = now() WHERE brand_id = :'b' AND user_id = pg_temp.u('admin');
 SELECT pg_temp.sign_in(NULL);

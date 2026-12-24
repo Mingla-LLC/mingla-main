@@ -1,10 +1,9 @@
-// MINGLA-INVARIANT: I-4928-REMIND-GATES | issue #4928 | A reminder email is sent only when every spec §4.2 check passes in order (flag; event/brand and person reminders on; not paid; not sold out, closed or started; not within 2 h of start; not unsubscribed or suppressed; no host message since; max 2 per address per event and 4 in 7 days), outside 22:00-08:00 buyer time, after begin_send re-confirms under a lock; sent as the brand in the fixed frame with one button and one-click unsubscribe.
+// MINGLA-INVARIANT: I-4928-REMIND-GATES | issue #4928 | A reminder email is sent only when every spec §4.2 check passes in order (flag; event/brand and person reminders on; not paid; not sold out, closed or started; not within 2 h of start; not unsubscribed or suppressed; no host message since; max 2 per address per event and 4 in 7 days), at any hour (#4931), after begin_send re-confirms under a lock; sent as the brand in the fixed frame with one button and one-click unsubscribe.
 // #4928 S2 unfinished-checkout-remind.
 import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   buildReminderEmail,
   decideReminder,
-  quietHoursUntil,
   type ReminderContext,
   resumeExpiresAt,
   runRemind,
@@ -93,16 +92,10 @@ Deno.test("SC-C2: each rule skips with its reason, in order", () => {
   assertEquals(decideReminder(ctx({ remindersSentToAddress7d: 3 }), NOW), { action: "send" });
 });
 
-Deno.test("SC-C3: due 23:30 in the buyer's zone goes out at 08:00 there; 07:59 too; 08:00 sends", () => {
-  assertEquals(quietHoursUntil(new Date("2026-12-20T22:30:00Z"), "Africa/Lagos", null), "2026-12-21T07:00:00.000Z");
-  assertEquals(quietHoursUntil(new Date("2026-12-21T06:59:00Z"), "Africa/Lagos", null), "2026-12-21T07:00:00.000Z");
-  assertEquals(quietHoursUntil(new Date("2026-12-21T07:00:00Z"), "Africa/Lagos", null), null);
-  // Falls back to the event's zone, then UTC, when the buyer's is unusable.
-  assertEquals(quietHoursUntil(new Date("2026-12-20T23:30:00Z"), "Not/AZone", "Europe/London"), "2026-12-21T08:00:00.000Z");
-  assertEquals(
-    decideReminder(ctx(), new Date("2026-12-20T22:30:00Z")),
-    { action: "defer", dueAt: "2026-12-21T07:00:00.000Z" },
-  );
+Deno.test("SC-C3: a reminder due at night goes at night (#4931)", () => {
+  for (const at of ["2026-12-20T22:30:00Z", "2026-12-21T02:00:00Z", "2026-12-21T06:59:00Z"]) {
+    assertEquals(decideReminder(ctx(), new Date(at)), { action: "send" }, at);
+  }
 });
 
 Deno.test("Q6: the link lasts 24 h after Reminder 2, capped at the start", () => {
@@ -241,10 +234,10 @@ Deno.test("run: a send goes to the address as the brand with one-click unsubscri
   const fail = deps([ctx()], { sendEmail: () => Promise.resolve({ ok: false, error: "provider_500" }) });
   await runRemind(post(), fail.d);
   assertEquals(fail.marks[0].slice(1, 3), ["failed", "provider_500"]);
-  const deferred = deps([ctx()], { now: () => new Date("2026-12-20T22:30:00Z") });
-  await runRemind(post(), deferred.d);
-  assertEquals(deferred.marks[0], [ctx().messageId, "scheduled", null, "2026-12-21T07:00:00.000Z"]);
-  assertEquals(deferred.sends.length, 0);
+  // #4931: 3 AM in Lagos is no different.
+  const night = deps([ctx()], { now: () => new Date("2026-12-20T02:00:00Z") });
+  await runRemind(post(), night.d);
+  assertEquals([night.sends.length, night.marks], [1, h.marks]);
 });
 
 // #4928 S2 rework (P3): a code that stopped applying between the claim and the send (the brand's

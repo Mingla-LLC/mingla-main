@@ -57,15 +57,6 @@
     "friends_going": "친구들의 외출",
     "friends_going_hint": "친한 친구가 이벤트에 갈 때"
   },
-  "quiet_hours": {
-    "title": "조용한 시간",
-    "label": "조용한 시간",
-    "schedule": "오후 10시 - 오전 8시",
-    "active": "활성",
-    "messages_label": "조용한 시간 중 메시지",
-    "messages_hint": "오후 10시~오전 8시 DM 허용",
-    "error_update": "조용한 시간 설정 업데이트에 실패했습니다."
-  },
   "app_info": {
     "title": "앱 정보",
     "app_version": "앱 버전"

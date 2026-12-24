@@ -1,4 +1,4 @@
-// MINGLA-INVARIANT: I-4931-GUEST-MOMENTS-WIRING | issue #4931 | The daily nudge job runs with no type; a queued guest moment gets its inbox row; only the server can ask to ring at night; with every switch off no response changes.
+// MINGLA-INVARIANT: I-4931-GUEST-MOMENTS-WIRING | issue #4931 | The daily nudge job runs with no type; a queued guest moment gets its inbox row; with every switch off no response changes.
 import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import { handler as lifecycle } from "./index.ts";
 import { handler as reminders } from "../notify-reminders/index.ts";
@@ -59,7 +59,7 @@ Deno.test("the reminder run: idle moments change nothing, sent ones and failures
   assertEquals((await run({ error: { message: "gone" } })).status, 207);
 });
 
-Deno.test("the drain: a new moment asks for its inbox row; a held push reuses the one it has", async () => {
+Deno.test("the drain: a new moment asks for its inbox row; a push that already has one reuses it", async () => {
   const real = globalThis.fetch;
   const sent: Record<string, unknown>[] = [];
   globalThis.fetch = ((_url: string, init: RequestInit) => {
@@ -68,7 +68,7 @@ Deno.test("the drain: a new moment asks for its inbox row; a held push reuses th
   }) as typeof fetch;
   const db = { from: () => ({ update: () => ({ eq: () => Promise.resolve({ error: null }) }) }) };
   try {
-    for (const extra of [{ quietHoursRetry: false, ringAtNight: true }, { quietHoursRetry: true }, {}]) {
+    for (const extra of [{ quietHoursRetry: false }, { quietHoursRetry: true }, {}]) {
       const row = { id: "1", category_key: "legacy_quiet_hours_push", payload: { legacy: { type: "t", ...extra } } };
       assertEquals(await processGenericOutcome(db, row, "http://supabase.test", "k"), "done");
     }
@@ -76,16 +76,10 @@ Deno.test("the drain: a new moment asks for its inbox row; a held push reuses th
     globalThis.fetch = real;
   }
   assertEquals(sent.map((s) => s.quietHoursRetry), [false, true, true]);
-  assertEquals(sent[0].ringAtNight, true);
 });
 
-Deno.test("only the server can ask a push to ring at night, and it never skips the person's settings", () => {
+Deno.test("each new kind obeys the person's own switch", () => {
   const src = Deno.readTextFileSync(new URL("../notify-dispatch/index.ts", import.meta.url));
-  assert(src.includes("const asked = isExactServiceBearer(authHeader, SUPABASE_SERVICE_ROLE_KEY) ? ringAtNight : undefined;"));
-  assert(src.includes("const quietNow = asked !== true && isQuietHours(userTimezone);"));
-  // Every other read of the flag goes through that one line.
-  assertEquals(src.match(/\bringAtNight\b/g)?.length, 2);
-  assert(src.indexOf('reason: "user_disabled"') < src.indexOf("const asked ="));
   for (const [type, pref] of [
     ["event_reminder_guest", "reminders"], ["stay_check_in_tomorrow", "reminders"],
     ["followed_brand_event", "marketing"], ["onboarding_incomplete", "marketing"],
@@ -112,5 +106,5 @@ Deno.test("each new kind opens something the installed app knows, and only the f
     const es = getTranslatedNotification(k, "es", { eventTitle: "E", venueName: "V", brandName: "B", friendName: "F", whenText: "W" });
     assert(es && es.title && es.body, k);
   }
-  assertEquals([guestMomentsKinds.followed_brand_event.loud, guestMomentsKinds.followed_brand_event.night], ["quiet", "wait"]);
+  assertEquals(guestMomentsKinds.followed_brand_event.loud, "quiet");
 });

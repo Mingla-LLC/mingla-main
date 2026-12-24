@@ -24,7 +24,7 @@ export const PUSH_KINDS: Record<string, PushKind> = {
 };
 
 /** A kind with no row still arrives, as a plain update. The coverage test keeps this unreachable. */
-const FALLBACK: PushKind = { channel: "updates", purpose: "update", loud: "pop", night: "wait" };
+const FALLBACK: PushKind = { channel: "updates", purpose: "update", loud: "pop" };
 
 export function pushKind(kind: string): PushKind {
   return Object.hasOwn(PUSH_KINDS, kind) ? PUSH_KINDS[kind] : FALLBACK;

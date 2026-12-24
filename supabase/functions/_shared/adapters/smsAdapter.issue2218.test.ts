@@ -1,25 +1,14 @@
 // ===========================================================================
-// #2218 T-3 — THE ADAPTER DOES NOT HAND A MESSAGE TO A ROUTE THAT CANNOT CARRY IT.
+// #2218 / #4931 — A NIGERIAN TEXT GOES TO TERMII AT ONCE, AT ANY HOUR.
 // ===========================================================================
-// The defect in one line: at 06:10 WAT the adapter POSTed a Nigerian ticket
-// confirmation to Termii's `generic` channel, Termii accepted it, and the
-// network never moved it — Nigerian operators refuse `generic` traffic
-// 20:00-08:00 WAT (https://developers.termii.com/campaign). The ledger recorded
-// `sent`, provider `termii`, no error.
-//
-// EVERY CASE HERE PINS ITS OWN INSTANT through `input.now`, so nothing in this
-// file depends on the hour CI happens to run — and, deliberately, nothing here
-// depends on the module clock either, so a leaked pin from a neighbouring file
-// can neither rescue nor break it.
-//
-// THE ZERO-HTTP ASSERTIONS ARE THE POINT. A deferral that still calls Termii
-// would spend money, consume a provider-io claim, and — worst — produce an
-// accept-id we would then record. "It returned deferred" is not the invariant;
-// "it returned deferred AND the provider was never contacted" is.
+// #2218 held these texts from 20:00 to 08:00 WAT, because operators there may drop Termii's `generic`
+// route then. Seth ended that on 24 Dec 2026: they go at once, and what Termii could not confirm is
+// reported (T-3f). FAILS-ON-REVERT: any hour check put back in the adapter fails T-3c.
 import {
   assert,
   assertEquals,
 } from "https://deno.land/std@0.168.0/testing/asserts.ts";
+import { FakeTime } from "https://deno.land/std@0.224.0/testing/time.ts";
 import { smsAdapter } from "./smsAdapter.ts";
 
 const TERMII_HOST = "termii.test.local";
@@ -104,109 +93,42 @@ const wat = (hour: number, minute = 0): Date =>
 const termiiCalls = () => captures.filter((c) => c.url.includes(TERMII_HOST));
 const twilioCalls = () => captures.filter((c) => c.url.includes(TWILIO_HOST));
 
-Deno.test("#2218 T-3a: the exact production send DEFERS, with ZERO provider HTTP", async () => {
+Deno.test("#2218 T-3b: a Nigerian text goes to Termii, on `generic`, never to Twilio", async () => {
   await withHarness(async () => {
     const result = await smsAdapter.send({
       to: NG,
       brandName: "Mingla",
       message: "Mingla: your 2 tickets are confirmed. Order ABC123.",
-      // 2026-08-18 05:10:39Z — 06:10:39 WAT. The instant in the report.
-      now: new Date("2026-08-18T05:10:39Z"),
-    });
-    assertEquals(result.status, "deferred");
-    assertEquals(result.ok, false);
-    assertEquals(result.error, "ng_operator_embargo");
-    assertEquals(
-      result.providerMessageId,
-      null,
-      "a deferral must never carry an accept-id — that id is what made the row read `sent`",
-    );
-    assertEquals(
-      result.provider,
-      "termii",
-      "the market is still attributable; #1537's skip-attribution rule applies to a hold too",
-    );
-    assertEquals(
-      result.retryAfter,
-      "2026-08-18T07:00:00.000Z",
-      "held until the next 08:00 WAT, so the buyer's text arrives late rather than never",
-    );
-    assertEquals(
-      captures.length,
-      0,
-      "ZERO HTTP: no naira spent, no accept-id created, nothing to reconcile",
-    );
-  });
-});
-
-Deno.test("#2218 T-3b: the same call SENDS once the window opens", async () => {
-  await withHarness(async () => {
-    const result = await smsAdapter.send({
-      to: NG,
-      brandName: "Mingla",
-      message: "Mingla: your 2 tickets are confirmed. Order ABC123.",
-      now: wat(9),
     });
     assertEquals(result.status, "sent");
     assertEquals(result.provider, "termii");
     assertEquals(result.providerMessageId, "3017858407816658717238173");
-    assertEquals(termiiCalls().length, 1, "in-window, Termii IS contacted");
+    assertEquals(termiiCalls().length, 1, "Termii IS contacted");
     assertEquals(twilioCalls().length, 0, "NG never routes to Twilio (#1227)");
     // ORCH-1227 is not weakened by any of this: the route and the channel are
     // exactly what #1518 left behind.
     assert(
       termiiCalls()[0].body.includes('"channel":"generic"'),
-      "still `generic`; #2218 changes WHEN we send, never WHERE",
+      "still `generic`",
     );
   });
 });
 
-Deno.test("#2218 T-3c: both halves of the wrapped window defer, both edges send", async () => {
-  await withHarness(async () => {
-    // A vacuous `hour >= 20 && hour < 8` passes nothing here; an unwrapped
-    // evening-only check passes 21:00 and fails 03:00.
-    for (const h of [20, 21, 23, 0, 3, 7]) {
-      captures = [];
-      const r = await smsAdapter.send({
-        to: NG,
-        brandName: "Mingla",
-        message: "held",
-        now: wat(h),
-      });
-      assertEquals(r.status, "deferred", `${h}:00 WAT must defer`);
-      assertEquals(captures.length, 0, `${h}:00 WAT must make no HTTP call`);
-    }
-    for (const h of [8, 12, 19]) {
-      captures = [];
-      const r = await smsAdapter.send({
-        to: NG,
-        brandName: "Mingla",
-        message: "carried",
-        now: wat(h),
-      });
-      assertEquals(r.status, "sent", `${h}:00 WAT must send`);
-      assertEquals(termiiCalls().length, 1, `${h}:00 WAT must reach Termii`);
-    }
-  });
-});
-
-Deno.test("#2218 T-3d: the embargo is NIGERIAN — a US handset is untouched at 03:00 WAT", async () => {
-  await withHarness(async () => {
-    const result = await smsAdapter.send({
-      to: US,
-      brandName: "Mingla",
-      message: "US confirmation",
-      now: wat(3),
+Deno.test("#4931 T-3c: every hour of the day in Lagos sends at once, to Nigeria and to the US", async () => {
+  for (let h = 0; h < 24; h += 1) {
+    await withHarness(async () => {
+      const time = new FakeTime(wat(h, 10));
+      try {
+        for (const to of [NG, US]) {
+          const r = await smsAdapter.send({ to, brandName: "Mingla", message: "tickets" });
+          assertEquals([r.status, r.retryAfter], ["sent", undefined], `${to} at ${h}:10 WAT`);
+        }
+      } finally {
+        time.restore();
+      }
+      assertEquals([termiiCalls().length, twilioCalls().length], [1, 1], `${h}:10 WAT`);
     });
-    assertEquals(
-      result.status,
-      "sent",
-      "a window that quietly gated the American rail would be a far bigger outage than the one it fixes",
-    );
-    assertEquals(result.provider, "twilio");
-    assertEquals(twilioCalls().length, 1);
-    assertEquals(termiiCalls().length, 0);
-  });
+  }
 });
 
 Deno.test("#2218 T-3e: the kill switch still wins — a dark market reports dark, not held", async () => {
@@ -223,7 +145,6 @@ Deno.test("#2218 T-3e: the kill switch still wins — a dark market reports dark
       to: NG,
       brandName: "Mingla",
       message: "dark",
-      now: wat(3), // inside the embargo AND with NG switched off
     });
     assertEquals(
       result.status,
@@ -265,8 +186,7 @@ Deno.test("#2218 T-3f: an unreconcilable accept-id is announced at the moment it
       const result = await smsAdapter.send({
         to: NG,
         brandName: "Mingla",
-        message: "in window",
-        now: wat(12),
+        message: "tickets",
       });
       // It IS a send — Termii accepted it, and pretending otherwise would be
       // its own fabrication. What must not happen is that it passes silently.
@@ -296,8 +216,7 @@ Deno.test("#2218 T-3g: a numeric accept-id raises nothing", async () => {
       const result = await smsAdapter.send({
         to: NG,
         brandName: "Mingla",
-        message: "in window",
-        now: wat(12),
+        message: "tickets",
       });
       assertEquals(result.status, "sent");
       assertEquals(

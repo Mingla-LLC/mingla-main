@@ -9,8 +9,9 @@
 //
 // Matrix: 7 destinations (US, NG, GB, BE, CA, an invalid number, an unmapped
 // calling code) x bundle US/NG on/off (4) x with/without a Messaging Service
-// override x with/without media x NG inside/outside the operator embargo
-// = 224 cases.
+// override x with/without media x day/night in Lagos
+// = 224 cases. The golden's night cases equal its daytime ones since #4931: a Nigerian text is no
+// longer held at night.
 //
 // Golden generation (never from the anchor checkout):
 //   T=$(mktemp -d) && git worktree add --detach "$T/base" 28f88fea6d
@@ -33,6 +34,7 @@
 //     supabase/functions/_shared/secretBundle.ts
 // is empty.
 import { assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
+import { FakeTime } from "https://deno.land/std@0.224.0/testing/time.ts";
 import { smsAdapter } from "./smsAdapter.ts";
 
 const GOLDEN_PATH = new URL(
@@ -71,10 +73,10 @@ const BUNDLES: Array<[boolean, boolean]> = [
   [true, false],
   [false, true],
 ];
-// 12:00 WAT (inside the NG window) and 22:00 WAT (inside the embargo).
+// 12:00 and 22:00 in Lagos. The hour changes nothing (#4931).
 const NOWS: Array<[string, string]> = [
-  ["ng_open", "2026-11-09T11:00:00.000Z"],
-  ["ng_embargo", "2026-11-09T21:00:00.000Z"],
+  ["day", "2026-11-09T11:00:00.000Z"],
+  ["night", "2026-11-09T21:00:00.000Z"],
 ];
 
 interface CapturedRequest {
@@ -154,14 +156,14 @@ async function runMatrix(): Promise<Record<string, unknown>> {
               Deno.env.set("TERMII_BASE_URL", "https://termii.parity.test");
               Deno.env.set("TERMII_SENDER_ID", "Mingla");
               captures = [];
+              const time = new FakeTime(nowIso);
               const result = await smsAdapter.send({
                 to,
                 brandName: "Harmattan Club",
                 message: "Your ticket’s ready — doors at 9…",
                 ...(sid === null ? {} : { messagingServiceSid: sid }),
                 ...(media === undefined ? {} : { mediaUrls: media }),
-                now: new Date(nowIso),
-              });
+              }).finally(() => time.restore());
               const caseKey = `${destName}|us:${us}|ng:${ng}|sid:${
                 sid === null ? "none" : "override"
               }|media:${media === undefined ? "none" : "one"}|${nowName}`;

@@ -223,7 +223,7 @@ describe("#4273 T-16 a three-method blast", () => {
     expect(text).toContain("Each guest got their own short link.");
     expect(text).toMatch(/Segments sent:\s+4/);
     expect(text).toContain("Cost: USD 4.12 estimated");
-    expect(text).toContain("Held for quiet hours");
+    expect(text).toContain("Waiting to send");
     expect(text).toContain("Link taps");
     expect(text).not.toContain("EVERY RECIPIENT");
     expect(text).not.toContain("Opened");

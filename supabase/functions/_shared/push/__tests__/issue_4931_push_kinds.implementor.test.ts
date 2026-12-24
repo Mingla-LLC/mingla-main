@@ -70,7 +70,7 @@ const NOT_A_PUSH = new Set([
   "venue_membership_lapsed", "venue_membership_paid", "venue_membership_ended",
   // The older name some senders keep inside `data`; the push's own type replaces it.
   "friend_request", "pair_request", "pair_accepted", "collaboration_invite_response",
-  // Settings a person switches, and the holder for a push that waits until morning.
+  // Settings a person switches, and the queue guest moments go through.
   "friend_requests", "messages", "collaboration_invites", "reminders", "marketing", "legacy_quiet_hours_push",
   // Not notifications: audit words, web addresses, a sign-in link, the start of a name.
   "admin.provider_read.succeeded", "admin.provider_read.success", "admin.edge_probe", "stripe.com",
@@ -140,12 +140,14 @@ Deno.test("every kind the code or a migration can send has one row", () => {
   assert(PUSH_KINDS[nudge], nudge);
 });
 
-Deno.test("no kind has two rows, and news is the only promo", () => {
+/** Pushes Mingla sends to everyone. They make a sound (Seth, 24 Dec 2026); the marketing switch still stops them. */
+const TO_EVERYONE = ["mingla_updates", "business.mingla_update"];
+
+Deno.test("no kind has two rows; only news and pushes to everyone are promos", () => {
   assertEquals(Object.keys(PUSH_KINDS).length,
     [explorerKinds, hostKinds, staffKinds, guestMomentsKinds, chatMomentsKinds, hostMomentsKinds, staffMomentsKinds].reduce((n, rows) => n + Object.keys(rows).length, 0));
   for (const [kind, row] of Object.entries(PUSH_KINDS)) {
-    assertEquals(row.purpose === "promo", row.channel === "news", kind);
-    if (row.channel === "chats") assertEquals(row.night, "silent", kind);
+    assertEquals(row.purpose === "promo", row.channel === "news" || TO_EVERYONE.includes(kind), kind);
   }
 });
 

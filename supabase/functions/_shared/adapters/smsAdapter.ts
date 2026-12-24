@@ -46,6 +46,8 @@
 //   (a) NIGHTLY MTN BLACKOUT. Termii restricts `generic` for Nigerian MTN
 //       numbers 20:00-08:00 WAT. Transactional SMS to MTN recipients WILL FAIL
 //       every night inside that window. Expected behaviour here, not a bug.
+//       #4931 (Seth, 2026-12-24): the text is sent anyway, at any hour. It is
+//       never held for the morning.
 //   (b) DND-REGISTERED RECIPIENTS MAY NEVER BE REACHED. `generic` is NOT the
 //       NCC Do-Not-Disturb corporate route. Recipients on the DND register may
 //       not receive transactional texts at all. Nothing in this file makes NG
@@ -76,14 +78,7 @@ import { resolveDeliveryFlagValue } from "../secretBundle.ts";
 // marketing send carrying it is refused below.
 import { smsCountryProfile, TRANSACTIONAL_SERVICE_SID } from "../smsCountries.ts";
 import { resolveRuntimeConfigValue } from "../runtimeConfig.ts";
-// #2218 — the ONE definition of the Nigerian `generic` operator embargo. Both
-// rails read it from here; see the essay at the top of that file.
-import {
-  isNgGenericEmbargoed,
-  isReconcilableTermiiMessageId,
-  nextNgGenericWindowOpen,
-  ngEmbargoNow,
-} from "../ngSmsEmbargo.ts";
+import { isReconcilableTermiiMessageId } from "../ngSmsEmbargo.ts";
 // #1529 — the single source of truth for E.164 → ISO-2. The DESTINATION NUMBER
 // is the routing authority (operator decision, Seth 2026-08-03).
 import {
@@ -93,6 +88,8 @@ import {
 } from "../e164Country.ts";
 
 export interface AdapterResult {
+  // #4931 — no adapter holds a message for the hour any more. The state stays for
+  // rows held before that, and for a provider that one day names its own time.
   // #2218 — `deferred` joins the vocabulary: HELD, not sent, not skipped, not
   // failed. It means the destination network is refusing this class of traffic
   // right now and will accept it at a known future instant, so the message is
@@ -165,13 +162,6 @@ export interface SmsSendInput {
   // the NG/Termii path IGNORES media and sends SMS-only (Termii `/api/sms/send`
   // `type:"plain"` carries no media param). ORCH-1289 — up to 10 per message.
   mediaUrls?: string[];
-  // #2218 — CLOCK INJECTION for the Nigerian operator-embargo guard. Production
-  // never passes it (the guard reads the real clock); tests pass a fixed
-  // instant so "21:00 WAT defers" and "09:00 WAT sends" are both executable
-  // assertions rather than statements about a window nobody can enter on
-  // demand. An untestable time guard is how a wrap-around window ships as
-  // `hour >= 20 && hour < 8` and silently never fires.
-  now?: Date;
   // ORCH-1289 — marketing sends render the STOP footer on its OWN line (blank
   // line + STOP line) so the delivered SMS matches the composer preview.
   // Transactional sends omit this (default false → single-space footer,
@@ -698,50 +688,6 @@ export const smsAdapter = {
           providerMessageId: null,
           provider: selectedProvider,
           error: "marketing_sender_mismatch",
-        };
-      }
-    }
-
-    // =====================================================================
-    // #2218 — DO NOT HAND A MESSAGE TO A ROUTE THAT CANNOT CARRY IT.
-    // =====================================================================
-    // Nigerian operators refuse `generic` traffic 20:00–08:00 WAT
-    // (https://developers.termii.com/campaign). Every NG send rides `generic`
-    // today because `dnd` 400s "Country Inactive" on this account (#1518,
-    // pending #1480). Inside that window Termii still ACCEPTS the request and
-    // returns an id — which is exactly how a Nigerian buyer's 06:10 WAT ticket
-    // confirmation came to be recorded `sent` with no error and no text.
-    //
-    // ORDER MATTERS, TWICE OVER:
-    //   • AFTER the kill switch, so a dark market still reads as
-    //     `provider_kill_switch_off` and the #1529/#1537 skip attribution is
-    //     untouched.
-    //   • BEFORE `beforeProviderIo` and before any HTTP, so a deferral consumes
-    //     no provider-io claim, no idempotency lease and no ₦. Nothing is spent
-    //     on a message the network will not carry.
-    //
-    // This is a HOLD, not a drop: `retryAfter` is the next 08:00 WAT and the
-    // callers re-attempt there, so the buyer's text arrives.
-    // KEYED ON THE PROVIDER, NOT ON A SECOND COUNTRY TEST — deliberately.
-    // #1537's rule is that a second, independent country→behaviour derivation
-    // re-creates the split-brain it removed, so this reuses `selectedProvider`,
-    // the same value that picks the sender and labels the ledger. That is exact
-    // today because `smsProviderForCountry` maps ONLY NG to Termii, so
-    // "the Termii route" and "the Nigerian market" are the same predicate. The
-    // WINDOW, however, is Nigerian. If Termii is ever given a second country,
-    // this must become per-market — and it will not slip by: T-3h in
-    // ngSmsEmbargo.issue2218.test.ts asserts the one-country mapping and goes
-    // red the moment it widens.
-    if (selectedProvider === "termii") {
-      const now = input.now ?? ngEmbargoNow();
-      if (isNgGenericEmbargoed(now)) {
-        return {
-          ok: false,
-          status: "deferred",
-          providerMessageId: null,
-          provider: selectedProvider,
-          retryAfter: nextNgGenericWindowOpen(now).toISOString(),
-          error: "ng_operator_embargo",
         };
       }
     }

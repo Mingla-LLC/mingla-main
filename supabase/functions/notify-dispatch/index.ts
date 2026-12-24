@@ -2,7 +2,7 @@ import "../_shared/sendGuardInstall.ts"; // #4847 test send lock (no effect unle
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveOneSignalApp, sendPush } from "../_shared/push-utils.ts";
-import { nightSend, pushRoute } from "../_shared/push/ownSender.ts";
+import { pushRoute } from "../_shared/push/ownSender.ts";
 import { dispatchPushData } from "../_shared/push/pushKinds.ts";
 import { getTranslatedNotification } from "../_shared/push-translations.ts";
 import {
@@ -57,11 +57,6 @@ import {
   sessionFactsFromTables,
   waitForSessionGone,
 } from "./appCallerGate.ts";
-import {
-  isQuietHours,
-  LEGACY_QUIET_HOURS_CATEGORY,
-  nextQuietHoursEnd,
-} from "../_shared/quietHours.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
 function visitOriginEnv(name: string): string | undefined {
@@ -835,11 +830,10 @@ serve(async (req) => {
       tagged = false,
       emailVariant,
       emailCta,
-      // #3720 Slice B — outbox drain re-drive after quiet-hours deferral.
+      // The outbox drain re-drives a push whose inbox row may already exist.
       quietHoursRetry = false,
-      ringAtNight,
       // #3645 — tokenized pay links are provider-transient and never become a
-      // notification row or quiet-hours outbox payload.
+      // notification row or outbox payload.
       transientPayLinkPush = false,
       oneSignalIdempotencyKey,
     } = payload;
@@ -1023,8 +1017,8 @@ serve(async (req) => {
 
       if (existing) {
         notificationId = existing.id;
-        // #3720: a quiet-hours retry MUST fall through to the push path —
-        // returning "duplicate" here is what made deferred pushes undeliverable.
+        // #3720: a push re-driven by the outbox MUST fall through to the push
+        // path; returning "duplicate" here would make it undeliverable.
         if (!emailTo && quietHoursRetry !== true && !(await updatesChat())) {
           return jsonResponse({
             success: true,
@@ -1263,87 +1257,11 @@ serve(async (req) => {
       }
     }
 
-    // ── Quiet hours check ───────────────────────────────────────────────────
     const { data: userProfile } = await adminClient
       .from("profiles")
-      .select("timezone, preferred_language")
+      .select("preferred_language")
       .eq("id", userId)
       .maybeSingle();
-
-    const userTimezone = userProfile?.timezone || null;
-
-    // #4931: a push that cannot wait until morning (a food order is ready, an event starts in two
-    // hours) says so; one that can wait although its kind usually rings says false. Only the server
-    // itself may ask.
-    const asked = isExactServiceBearer(authHeader, SUPABASE_SERVICE_ROLE_KEY) ? ringAtNight : undefined;
-    // null keeps the wait below. Only our own sender can send without sound.
-    const quietNow = asked !== true && isQuietHours(userTimezone);
-    const night = quietNow && asked !== false
-      ? await nightSend(type, resolveOneSignalApp(type), userId)
-      : null;
-    if (quietNow && !night) {
-      // #3720 Slice B — defer (do not drop). Park a legacy-payload outbox row
-      // with next_attempt_at ≈ next local 08:00; notify-outbox-drain re-drives
-      // with quietHoursRetry=true. In-app row above already exists.
-      const nextAttemptAt = nextQuietHoursEnd(userTimezone);
-      const quietKey = idempotencyKey
-        ? `quiet_hours:${idempotencyKey}`
-        : (notificationId ? `quiet_hours:notif:${notificationId}` : null);
-      if (quietKey && userId && skipPush !== true) {
-        const legacyPayload = {
-          userId,
-          type,
-          title,
-          body,
-          data,
-          brandId: brandId || null,
-          deepLink: deepLink || null,
-          actorId: actorId || null,
-          relatedId: relatedId || null,
-          relatedType: relatedType || null,
-          idempotencyKey: idempotencyKey || null,
-          expiresAt: expiresAt || null,
-          pushOverrides,
-          skipPush: false,
-          emailVariant: emailVariant || null,
-          emailCta: emailCta || null,
-          quietHoursRetry: true,
-        };
-        const { error: outboxErr } = await adminClient
-          .from("notification_outbox")
-          .upsert(
-            {
-              category_key: LEGACY_QUIET_HOURS_CATEGORY,
-              user_id: userId,
-              brand_id: brandId || null,
-              payload: { legacy: legacyPayload },
-              idempotency_key: quietKey,
-              status: "retry_wait",
-              next_attempt_at: nextAttemptAt,
-              last_error: "quiet_hours",
-            },
-            { onConflict: "idempotency_key" },
-          );
-        if (outboxErr) {
-          console.error({
-            event: "quiet_hours_outbox_enqueue_failed",
-            code: typeof outboxErr.code === "string"
-              ? outboxErr.code
-              : "unknown",
-          });
-        }
-      }
-      return jsonResponse({
-        success: true,
-        notificationId,
-        pushSent: false,
-        emailSent,
-        providerAccepted: emailSent,
-        retryPending: true,
-        reason: "quiet_hours",
-        next_attempt_at: nextAttemptAt,
-      });
-    }
 
     // ── Send push ───────────────────────────────────────────────────────────
     // The data also names the notification (mark as read) and every id the sender passed beside it.
@@ -1379,7 +1297,6 @@ serve(async (req) => {
       pushPayload.threadId = pushOverrides.threadId;
     }
     // #4931: read by our own sender only.
-    if (night?.silent) pushPayload.silent = true;
     if (pushOverrides?.alwaysSound === true) pushPayload.alwaysSound = true;
     if (groupMessageId) pushPayload.dedupeKey = `chat:${groupMessageId}`;
 
