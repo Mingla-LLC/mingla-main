@@ -131,7 +131,19 @@ describe("words from numbers", () => {
   });
   it("keeps a borrowed Japanese word whole", () => {
     expect(keepLastWords("ポイントカード", 12)).toBe([..."ポイントカード"].join("\u2060"));
-    expect(keepLastWords("使えます", 12)).toBe("使えます");
+    expect(keepLastWords("使えます", 12)).toBe("使えま\u2060す");
+  });
+  it("never cuts a Korean word in two", () => {
+    const shown = keepLastWords("그 전에 방문하면 연장돼요.", 24);
+    expect(shown).toContain([..."방문하면"].join("\u2060"));
+    expect(keepLastWords("Mingla를 떠났어요", 24)).toContain([..."Mingla를"].join("\u2060"));
+    expect(shown.replace(/\u2060/g, "").replace(/\u00a0/g, " ")).toBe("그 전에 방문하면 연장돼요.");
+  });
+  it("changes nothing a reader sees in Japanese or Chinese", () => {
+    for (const text of ["来場：あなたの特典内容", "スタッフの前で操作してください。制限時間は10分です。", "渡したと記録しました：A free cocktail。", "重试", "使"]) {
+      expect(keepLastWords(text, 12).replace(/\u2060/g, "").replace(/\u00a0/g, " ")).toBe(text);
+    }
+    expect(keepLastWords("来場：あなたの特典内容", 12)).toMatch(/特\u2060典\u2060内\u2060容$/);
   });
   it("knows how wide the longest word is", () => {
     expect(widestWordEm("Сначала проверьте документ")).toBeCloseTo(9 * 0.62);

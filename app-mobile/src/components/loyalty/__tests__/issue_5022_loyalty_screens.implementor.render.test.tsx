@@ -420,6 +420,9 @@ describe("every word on these screens", () => {
     expect(words.length).toBeGreaterThan(10);
     const loose = words.filter((node: Node) => !/textAlign/.test(String(node.props.className)));
     expect(loose).toHaveLength(0);
+    // What keeps words together on screen is not read out.
+    const labels = screen.root.findAll((node: Node) => typeof node.type === "string").map((node: Node) => String(node.props["aria-label"] ?? ""));
+    expect(labels).toContain("210 points");
   });
 });
 

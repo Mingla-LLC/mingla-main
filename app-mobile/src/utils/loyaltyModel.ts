@@ -26,33 +26,45 @@ const NBSP = "\u00a0";
 /** Holds two letters together without showing. */
 const JOIN = "\u2060";
 const KATAKANA = /[\u30a1-\u30fa\u30fc]{2,8}/g;
+const HANGUL = /\S*[\uac00-\ud7a3]\S*/g;
 const THAI = /[\u0e00-\u0e7f]/;
 const NO_SPACES = /[\u3040-\u30ff\u3400-\u9fff]/;
 
 /** "3 visits": the number stays with the word it counts. */
 const NUMBER_THEN_WORD = /(?<=^| )(\d[\d.,]*) (?=\p{L})/gu;
 
+const joined = (word: string): string => [...word].join(JOIN);
+
+/** Japanese and Chinese: a borrowed word stays whole, and so do the last letters. */
+function keepLastLetters(text: string): string {
+  const letters = [...text];
+  const tail = Math.min(6, Math.floor(letters.length / 2));
+  const end = letters.slice(-tail).join("");
+  const at = letters.length - tail;
+  // A word in Latin letters is already whole; it takes the one before it along.
+  if (/[A-Za-z]/.test(end)) return text.replace(/ (?=[^ ]*$)/, NBSP).replace(KATAKANA, joined);
+  return [...text.matchAll(KATAKANA)]
+    .reduceRight(
+      (all, run) => {
+        for (let i = run.index + run[0].length - 1; i > run.index; i -= 1) all[i] = JOIN + all[i];
+        return all;
+      },
+      letters.map((letter, i) => (i > at ? JOIN + letter : letter)),
+    )
+    .join("")
+    .replace(/\u2060{2,}/g, JOIN);
+}
+
 /**
  * Keeps the end of a sentence together, so its last line is never one or two
  * stray words: joins words from the end until they fill two fifths of a line,
- * and never more than two thirds. Japanese and Chinese have no spaces: their last few
- * letters stay together, and a borrowed word ("カード") isn't cut in two.
+ * and never more than about two thirds. Japanese and Chinese have no spaces:
+ * their last few letters stay together. A Korean word is never cut in two.
  */
 export function keepLastWords(text: string, lineChars: number): string {
-  if (NO_SPACES.test(text)) {
-    const letters = [...text.replace(KATAKANA, (word) => [...word].join(JOIN))];
-    const plain = letters.filter((letter) => letter !== JOIN).length;
-    if (plain < 12) return letters.join("");
-    let out = letters.join("");
-    const tail = [...text].slice(-6).join("");
-    if (!/\s/.test(tail)) {
-      const at = letters.length - [...tail.replace(KATAKANA, (w) => [...w].join(JOIN))].length;
-      out = letters.slice(0, at).join("") + [...tail].join(JOIN);
-    }
-    return out;
-  }
+  if (NO_SPACES.test(text)) return keepLastLetters(text);
   const enough = lineChars * 0.4;
-  const most = lineChars * 0.65;
+  const most = lineChars * 0.7;
   return text
     .split("\n")
     .map((line) => {
@@ -66,7 +78,8 @@ export function keepLastWords(text: string, lineChars: number): string {
       }
       return [...words, end].join(" ");
     })
-    .join("\n");
+    .join("\n")
+    .replace(HANGUL, joined);
 }
 
 /** The longest unbreakable run in a text, in units of its font size. */
@@ -77,7 +90,7 @@ export function widestWordEm(text: string): number {
       if (NO_SPACES.test(word)) {
         return Math.max(1, ...(word.match(KATAKANA) ?? []).map((run) => run.length));
       }
-      const letters = [...word].length * 0.62;
+      const letters = [...word].length * (/[\uac00-\ud7a3]/.test(word) ? 0.95 : 0.62);
       // Thai has no spaces either; the phone knows its words, and none is this long.
       return THAI.test(word) ? Math.min(8, letters) : letters;
     }),

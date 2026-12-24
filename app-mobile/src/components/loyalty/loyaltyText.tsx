@@ -38,15 +38,18 @@ export function LoyaltyText({ children, style, ...props }: TextProps): React.Rea
   const fits = room / (size * Math.max(1, widestWordEm(words ?? "")));
   const most = Math.max(1, size >= HEADING_SIZE ? Math.min(HEADING_GROWTH, fits) : fits);
   const lineChars = room / (size * Math.min(fontScale, most) * 0.5);
+  const shown = words === null ? null : keepLastWords(words, lineChars);
   return (
     <Text
+      // Spoken without the invisible marks that keep words together.
+      accessibilityLabel={shown !== words ? (words ?? undefined) : undefined}
       lineBreakStrategyIOS="standard"
       textBreakStrategy="balanced"
       maxFontSizeMultiplier={most}
       {...props}
       style={[styles.start, style]}
     >
-      {words === null ? children : keepLastWords(words, lineChars)}
+      {shown ?? children}
     </Text>
   );
 }
