@@ -138,14 +138,17 @@ END $fn$;
 -- May this person earn here? Never the host's own team, never anyone who may
 -- check people in for that event, never Mingla's own accounts, never someone
 -- who has blocked the host.
+-- plpgsql, one test at a time: the plans are kept between guests, so a guest
+-- list of hundreds asks this for everyone without planning it afresh each time.
 CREATE FUNCTION public.loyalty_may_earn(p_brand_id uuid, p_event_id uuid, p_account_id uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-  SELECT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_account_id)
-     AND public.biz_brand_effective_rank(p_brand_id, p_account_id) = 0
-     AND (p_event_id IS NULL OR NOT public.issue_4931_can_check_in(p_event_id, p_account_id))
-     AND NOT public.admin_account_is_internal(p_account_id)
-     AND NOT EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id)
-$fn$;
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  IF p_account_id IS NULL OR public.admin_account_is_internal(p_account_id) THEN RETURN false; END IF;
+  IF public.biz_brand_effective_rank(p_brand_id, p_account_id) <> 0 THEN RETURN false; END IF;
+  IF p_event_id IS NOT NULL AND public.issue_4931_can_check_in(p_event_id, p_account_id) THEN RETURN false; END IF;
+  RETURN EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_account_id)
+    AND NOT EXISTS (SELECT 1 FROM public.blocked_users x JOIN public.brands b ON b.id = p_brand_id WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id);
+END $fn$;
 
 -- ── Rounds ──────────────────────────────────────────────────────────────────
 -- A full round becomes a reward and the next one starts on today's deal. If an

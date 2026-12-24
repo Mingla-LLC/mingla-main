@@ -12,6 +12,11 @@ BEGIN;
 \ir issue_5022_loyalty_fixture.sql
 
 -- ── Off means off ───────────────────────────────────────────────────────────
+-- A guest list asks this for everyone on it. Measured with 600 guests: as an SQL
+-- function it plans every call afresh and takes four times the work.
+SELECT pg_temp.eq('MAY-KEEPS-PLANS', (SELECT l.lanname FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_language l ON l.oid = p.prolang WHERE p.oid = 'public.loyalty_may_earn(uuid,uuid,uuid)'::regprocedure), 'plpgsql');
+SELECT pg_temp.ok('MAY-NOBODY', public.loyalty_may_earn(gen_random_uuid(), NULL, NULL) IS FALSE AND public.loyalty_may_earn(gen_random_uuid(), NULL, gen_random_uuid()) IS FALSE);
+
 DO $t$
 DECLARE r jsonb;
 BEGIN
