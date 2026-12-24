@@ -304,7 +304,7 @@ BEGIN
   WITH done AS (
     UPDATE public.notifications n SET is_read = true, read_at = COALESCE(n.read_at, now())
      WHERE n.user_id = v_me AND n.deleted_at IS NULL
-       AND n.read_at IS NULL AND n.is_read IS NOT TRUE
+       AND (n.read_at IS NULL OR n.is_read IS NOT TRUE)
        AND public.inbox_owns_v1(p_app, n.type, n.stack)
        AND CASE WHEN p_ids IS NOT NULL THEN n.id = ANY (p_ids)
                 ELSE p_app = 'explorer' OR p_brand IS NULL OR n.brand_id IS NULL OR n.brand_id = p_brand END

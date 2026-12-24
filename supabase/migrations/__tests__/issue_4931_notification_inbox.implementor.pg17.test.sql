@@ -129,6 +129,16 @@ SELECT pg_temp.ok(public.inbox_read_v1('host', '{}') = '{}', 'I-5 an empty list 
 SELECT pg_temp.ok((SELECT array_agg(x ORDER BY x) FROM unnest(public.inbox_read_v1('host', NULL, pg_temp.id(80))) x) = ARRAY[pg_temp.id(102), pg_temp.id(105)],
   'I-5 Host mark all read: this brand''s rows and the rows about no brand');
 SELECT pg_temp.ok(public.inbox_read_v1('host', NULL, pg_temp.id(80)) = '{}', 'I-5 only the rows it changed come back');
+-- An old Explorer "mark all read" could leave is_read without read_at. Either one missing means not read yet.
+SAVEPOINT half_read;
+RESET ROLE;
+SET LOCAL session_replication_role = replica;
+UPDATE public.notifications SET is_read = true, read_at = NULL WHERE id = pg_temp.id(102);
+SET LOCAL session_replication_role = origin;
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.ok(public.inbox_read_v1('host', ARRAY[pg_temp.id(102)]) = ARRAY[pg_temp.id(102)]
+  AND (pg_temp.row_of(102)).read_at IS NOT NULL AND (pg_temp.row_of(102)).is_read, 'I-5 a half-read row is read in full');
+ROLLBACK TO half_read;
 SELECT pg_temp.ok((SELECT array_agg(x ORDER BY x) FROM unnest(public.inbox_remove_v1('host', NULL, pg_temp.id(80))) x) = ARRAY[pg_temp.id(102), pg_temp.id(105)],
   'I-5 Host clear read leaves unread rows and the other brand''s');
 
