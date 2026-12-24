@@ -12,6 +12,8 @@
 -- by that code and issue_4931_push_alerts.implementor.test.ts fails when the two differ. A new alert
 -- needs a row there and a migration that calls private.push_alerts_load_v1 with its JSON.
 --
+-- Down path: undo the four later 20290321 files first, then drop the functions and the five tables below.
+--
 -- Down path: drop the functions, then the tables, named below. Nothing older reads them.
 
 BEGIN;
