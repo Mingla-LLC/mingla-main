@@ -7,6 +7,7 @@
 --   push_lookups      when we last asked the old provider for a person's phones
 --   push_messages     one row per push per person, written once per dedupe key
 --   push_jobs         one row per message per phone, with every provider answer
+--   push_moments      one switch per new moment, all off; push_moment_testers = who sees them early
 --   push_sender_state worker kick time, provider holds and the last alert sent
 --
 -- RULES
@@ -628,6 +629,57 @@ CREATE FUNCTION public.push_release_alert_v1()
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = ''
 AS $function$ UPDATE public.push_sender_state SET alert_fingerprint = NULL, alert_at = NULL WHERE id; $function$;
 
+-- ── 10b. New moments, each switched off on its own ──────────────────────────
+-- A moment is something people used to hear nothing about ("table_booked", "event_day_team"). Its
+-- code runs only for people push_moment_on_v1 says yes to: everyone once enabled, else the testers.
+CREATE TABLE public.push_moments (
+  moment text PRIMARY KEY CHECK (moment ~ '^[a-z][a-z0-9_]{2,63}$'),
+  about text NOT NULL,
+  enabled boolean NOT NULL DEFAULT false,
+  -- Nothing that happened before this instant is ever announced.
+  enabled_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.push_moment_testers (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.push_moments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_moment_testers ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.push_moments, public.push_moment_testers FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.push_moments TO service_role;
+
+CREATE FUNCTION public.push_moment_stamp_v1()
+RETURNS trigger LANGUAGE plpgsql SET search_path = ''
+AS $function$
+BEGIN
+  NEW.updated_at := now();
+  IF NEW.enabled AND NOT OLD.enabled THEN NEW.enabled_at := now(); END IF;
+  IF NOT NEW.enabled THEN NEW.enabled_at := NULL; END IF;
+  RETURN NEW;
+END;
+$function$;
+CREATE TRIGGER push_moments_stamp BEFORE UPDATE ON public.push_moments
+  FOR EACH ROW EXECUTE FUNCTION public.push_moment_stamp_v1();
+
+-- p_happened_at: when the thing happened; leave it out for reminders that are due now.
+CREATE FUNCTION public.push_moment_on_v1(p_moment text, p_user_id uuid, p_happened_at timestamptz DEFAULT NULL)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $function$
+  SELECT EXISTS (
+    SELECT 1 FROM public.push_moments m WHERE m.moment = p_moment
+      AND ((m.enabled AND (p_happened_at IS NULL OR p_happened_at >= m.enabled_at))
+           OR EXISTS (SELECT 1 FROM public.push_moment_testers t WHERE t.user_id = p_user_id)));
+$function$;
+
+-- True when anyone could be told, so a trigger or job can leave early.
+CREATE FUNCTION public.push_moment_live_v1(p_moment text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $function$
+  SELECT EXISTS (SELECT 1 FROM public.push_moments m WHERE m.moment = p_moment
+                   AND (m.enabled OR EXISTS (SELECT 1 FROM public.push_moment_testers)));
+$function$;
+
 -- ── 11. The one-minute sweep ────────────────────────────────────────────────
 CREATE FUNCTION public.push_sweep_v1()
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -669,7 +721,8 @@ BEGIN
            AND p.proname IN ('push_route_v1','register_push_device','unregister_push_device','push_picture_v1',
              'push_kick_v1','push_make_jobs_v1','push_enqueue_v1','push_claim_lookups_v1','push_save_lookup_v1',
              'push_claim_jobs_v1','push_finish_jobs_v1','push_keys_v1','push_health_v1','push_claim_alert_v1',
-             'push_release_alert_v1','push_sweep_v1') LOOP
+             'push_release_alert_v1','push_sweep_v1','push_moment_stamp_v1','push_moment_on_v1',
+             'push_moment_live_v1') LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', f);
   END LOOP;
 END
@@ -679,7 +732,8 @@ GRANT EXECUTE ON FUNCTION public.register_push_device(text, text, text, text, te
 GRANT EXECUTE ON FUNCTION public.push_route_v1(text, uuid), public.push_enqueue_v1(text, uuid, jsonb),
   public.push_claim_lookups_v1(integer), public.push_save_lookup_v1(text, uuid, jsonb, timestamptz),
   public.push_claim_jobs_v1(integer), public.push_finish_jobs_v1(jsonb), public.push_keys_v1(),
-  public.push_claim_alert_v1(), public.push_release_alert_v1() TO service_role;
+  public.push_claim_alert_v1(), public.push_release_alert_v1(),
+  public.push_moment_on_v1(text, uuid, timestamptz), public.push_moment_live_v1(text) TO service_role;
 
 -- ── 13. Schedule ────────────────────────────────────────────────────────────
 SELECT cron.schedule('issue_4931_push_sweep', '* * * * *', $job$SELECT public.push_sweep_v1()$job$);

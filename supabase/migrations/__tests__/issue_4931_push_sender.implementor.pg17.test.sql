@@ -43,7 +43,7 @@ SELECT pg_temp.ok(NOT has_table_privilege('service_role', 'public.push_devices',
 SELECT pg_temp.ok((SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace
   AND (p.proname LIKE 'push\_%\_v1' OR p.proname LIKE '%register\_push\_device') AND has_function_privilege('authenticated', p.oid, 'EXECUTE')) = 'register_push_device,unregister_push_device', 'P-1 a signed-in person can only register and unregister');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND (p.proname LIKE 'push\_%\_v1' OR p.proname LIKE '%register\_push\_device')
-  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR NOT p.prosecdef OR NOT ('search_path=""' = ANY (p.proconfig)))), 'P-1 a stranger can call nothing; every function pins its search path');
+  AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR (NOT p.prosecdef AND p.proname <> 'push_moment_stamp_v1') OR NOT ('search_path=""' = ANY (p.proconfig)))), 'P-1 a stranger can call nothing; every function pins its search path');
 
 -- P-2 the switch
 SELECT pg_temp.ok((SELECT bool_and(percent = 0) FROM public.push_apps) AND NOT EXISTS (SELECT 1 FROM public.push_test_people), 'P-2 ships switched off');
@@ -210,6 +210,15 @@ UPDATE public.push_sender_state SET alert_kicked_at = NULL;
 SELECT pg_temp.ok(public.push_sweep_v1()->>'deleted' = '1', 'P-11 old pushes are cleared after 30 days');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.push_jobs), 'P-11 old pushes are cleared after 30 days (as stored)');
 SELECT pg_temp.ok((SELECT count(*) = 1 FROM cron.job WHERE jobname = 'issue_4931_push_sweep' AND schedule = '* * * * *') AND EXISTS (SELECT 1 FROM public.ops_cron_registry WHERE jobname = 'issue_4931_push_sweep' AND NOT money), 'P-11 the job and its registry row');
+
+-- P-13 one switch per new moment
+INSERT INTO public.push_moments (moment, about) VALUES ('test_moment', 'x');
+SELECT pg_temp.ok(NOT public.push_moment_on_v1('test_moment', :'a') AND NOT public.push_moment_live_v1('test_moment') AND NOT public.push_moment_on_v1('no_such', :'a'), 'P-13 a new moment starts off');
+INSERT INTO public.push_moment_testers VALUES (:'a');
+SELECT pg_temp.ok(public.push_moment_on_v1('test_moment', :'a', now() - interval '1 day') AND NOT public.push_moment_on_v1('test_moment', :'b') AND public.push_moment_live_v1('test_moment'), 'P-13 a tester sees it, nobody else');
+UPDATE public.push_moments SET enabled = true WHERE moment = 'test_moment';
+SELECT pg_temp.ok(public.push_moment_on_v1('test_moment', :'b') AND public.push_moment_on_v1('test_moment', :'b', now()) AND NOT public.push_moment_on_v1('test_moment', :'b', now() - interval '1 second'), 'P-13 on: everyone, but nothing from before the switch');
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated']) r, unnest(ARRAY['push_moments','push_moment_testers']) t, unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) v WHERE has_table_privilege(r, 'public.' || t, v)), 'P-13 no app user can read or flip a switch');
 
 -- P-12 deleting an account leaves nothing
 SELECT pg_temp.q(:'b', 'k12');
