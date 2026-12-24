@@ -86,6 +86,7 @@ import {
   markVenueOrderFailed,
   resolveOrderContext,
   routeGuestOrder,
+  takeVenueOrderStock,
 } from "../_shared/venueOrderCore.ts";
 import { venueOrderPaystackReference } from "../_shared/venueOrderWebhook.ts";
 // Issue #1791 — the T0 leg of the notification triple for the one order shape
@@ -134,7 +135,21 @@ function fail(
     venueOrderErrorStatus(code),
   );
 }
-
+/**
+ * Issue #5022: too few left when a free order took its stock. The same code an
+ * item that came off the menu answers, so every installed client shows it.
+ */
+function failSoldOut(answer: { item: string; left: number }): Response {
+  if (answer.left <= 0) return fail("item_not_orderable", { item: answer.item });
+  return jsonResponse(
+    {
+      error: "item_not_orderable",
+      message: `Only ${answer.left} ${answer.item} left.`,
+      left: answer.left,
+    },
+    venueOrderErrorStatus("item_not_orderable"),
+  );
+}
 
 serve(wrapEdgeHandler("venue-order-create", async (req) => {
   if (req.method === "OPTIONS") {
@@ -745,6 +760,26 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
       venueId: ctx.servingVenueId,
       idempotencyKey,
     });
+    // Issue #5022: a free order whose first request stopped before its stock
+    // was taken is finished here; the database gives a repeat the first answer.
+    if (
+      existing && Number(existing.total_cents) === 0 &&
+      existing.payment_status === "pending"
+    ) {
+      try {
+        const stock = await takeVenueOrderStock(supabase, String(existing.id));
+        if (stock.kind === "sold_out") return failSoldOut(stock);
+        if (stock.kind === "ok") {
+          if (!stock.replayed) {
+            await fireVenueOrderPlacedForOrder(supabase, String(existing.id));
+          }
+          existing.payment_status = "paid";
+        }
+      } catch (err) {
+        console.error("[venue-order-create] free order stock failed", err);
+        return fail("order_total_invalid");
+      }
+    }
     if (existing) {
       const continuation = await resolveVenueOrderPaymentContinuation(
         existing,
@@ -1014,10 +1049,12 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
     referral_attribution_snapshot: referralAttribution,
     provider: routing.provider,
     stripe_account_id: routing.provider === "stripe" ? stripeAccountId : null,
-    // A zero-total order is complete on arrival: nothing to charge, so nothing
-    // to wait for. total_cents = 0 keeps it out of the payout sweep by predicate.
-    payment_status: movesMoney ? "pending" : "paid",
-    confirmed_at: movesMoney ? null : new Date().toISOString(),
+    // Issue #5022: a zero-total order has nothing to charge, but it still has
+    // stock to take. It is written as pending and `takeVenueOrderStock` below
+    // turns it paid in the same step that takes the stock. total_cents = 0
+    // keeps it out of the payout sweep by predicate.
+    payment_status: "pending",
+    confirmed_at: null,
     buyer_status_token_hash: await sha256Hex(buyerStatusToken),
     guest_cancel_token_hash: `v1:${await sha256Hex(guestCancelToken)}`,
     idempotency_key: idempotencyKey,
@@ -1041,6 +1078,16 @@ serve(wrapEdgeHandler("venue-order-create", async (req) => {
   }
 
   if (!movesMoney) {
+    try {
+      const stock = await takeVenueOrderStock(supabase, orderId);
+      if (stock.kind === "sold_out") return failSoldOut(stock);
+      if (stock.kind !== "ok") throw new Error("venue_order_stock_not_ready");
+    } catch (err) {
+      // The order is still pending under its key: the same request again
+      // finishes it.
+      console.error("[venue-order-create] free order stock failed", err);
+      return fail("order_total_invalid");
+    }
     // Issue #1791 (P-53) — a zero-total order is complete on arrival, so its T0
     // alert fires HERE: there is no webhook coming for it. A free round still
     // has a guest standing at a table waiting for something, and "no money

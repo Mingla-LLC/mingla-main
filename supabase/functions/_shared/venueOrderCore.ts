@@ -700,6 +700,43 @@ export async function insertVenueOrderRow(
   return orderId;
 }
 
+export type VenueOrderStockAnswer =
+  | { kind: "ok"; replayed: boolean }
+  | { kind: "sold_out"; item: string; left: number }
+  /** The order's lines are still being written by another request. */
+  | { kind: "not_ready" };
+
+/**
+ * Issue #5022: a free guest order or a staff pad order takes its stock here,
+ * once (public.issue_5022_order_take_stock). A free order is written as pending
+ * and becomes paid in the same step. When too little is left the database has
+ * already cancelled the order, returned its discount uses and given up its
+ * request key, so the next attempt is a new order. Throws when the answer is
+ * unknown.
+ */
+export async function takeVenueOrderStock(
+  supabase: ServiceClient,
+  orderId: string,
+): Promise<VenueOrderStockAnswer> {
+  const { data, error } = await supabase.rpc("issue_5022_order_take_stock", {
+    p_order_id: orderId,
+  });
+  if (error) throw new Error(`venue_order_stock_failed: ${error.message}`);
+  const row = (data ?? {}) as Record<string, unknown>;
+  if (row.ok === true) return { kind: "ok", replayed: row.replayed === true };
+  if (row.reason === "item_sold_out") {
+    return {
+      kind: "sold_out",
+      item: typeof row.itemName === "string" && row.itemName.trim()
+        ? row.itemName
+        : "That item",
+      left: typeof row.left === "number" ? row.left : 0,
+    };
+  }
+  if (row.reason === "order_not_ready") return { kind: "not_ready" };
+  throw new Error("venue_order_stock_failed: unexpected answer");
+}
+
 export async function markVenueOrderFailed(
   supabase: ServiceClient,
   orderId: string,

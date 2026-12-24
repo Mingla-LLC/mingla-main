@@ -130,6 +130,7 @@ import {
   markVenueOrderFailed,
   mergedVenueOrderMetadata,
   resolveOrderContext,
+  takeVenueOrderStock,
 } from "../_shared/venueOrderCore.ts";
 import { paystackInitializeTransaction } from "../_shared/paystack.ts";
 import {
@@ -375,6 +376,31 @@ function padGuardRefusal(verdict: PadGuardVerdict): Response {
   return jsonResponse({ error: "not_authorized" }, 403);
 }
 
+/**
+ * Issue #5022: a pad order takes its stock once it is written. Too few left:
+ * the database has cancelled it, and the pad is told which item and how many.
+ * If the answer is unknown the order stands, as it always did: the kitchen
+ * already has the ticket, and an error here would bring a second one.
+ */
+async function staffOrderStockRefusal(
+  supabase: ServiceClient,
+  orderId: string,
+): Promise<Response | null> {
+  try {
+    const stock = await takeVenueOrderStock(supabase, orderId);
+    if (stock.kind !== "sold_out") return null;
+    if (stock.left <= 0) return fail("item_not_orderable", { item: stock.item });
+    return jsonResponse({
+      error: "item_not_orderable",
+      message: `Only ${stock.left} ${stock.item} left.`,
+      left: stock.left,
+    }, 409);
+  } catch (error) {
+    console.error("[venue-order-staff] stock check failed", error);
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // create — the waiter's order pad. Identical pricing to the guest path.
 // ---------------------------------------------------------------------------
@@ -569,6 +595,8 @@ async function handleStaffCreate(
       idempotencyKey,
     });
     if (existing !== null) {
+      const refused = await staffOrderStockRefusal(supabase, String(existing.id));
+      if (refused !== null) return refused;
       return jsonResponse({
         kind: "staff_order_created",
         orderId: existing.id,
@@ -705,6 +733,8 @@ async function handleStaffCreate(
     await releaseDiscountUses();
     return fail("order_total_invalid");
   }
+  const refused = await staffOrderStockRefusal(supabase, orderId);
+  if (refused !== null) return refused;
   return jsonResponse({
     kind: "staff_order_created",
     orderId,
