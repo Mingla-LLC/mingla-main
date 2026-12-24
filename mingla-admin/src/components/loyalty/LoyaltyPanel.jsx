@@ -130,7 +130,7 @@ export function LoyaltyPanel() {
   );
 }
 
-function LoyaltyBrand({ name, brand, mayChange, onAct, onClose }) {
+export function LoyaltyBrand({ name, brand, mayChange, onAct, onClose }) {
   const can = loyaltyActions(brand);
   const { card, refused, alerts, queue } = brand;
   const button = (action, label, extra = {}) => (
