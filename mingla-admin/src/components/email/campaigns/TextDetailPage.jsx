@@ -161,7 +161,7 @@ export function TextDetailPage({ campaignId, onBack, onDuplicate, onSessionExpir
       const result = await callEdgeFunction({ action: "text_send_test", campaignId });
       addToast(result?.sent
         ? { variant: "success", title: `Test sent to ${result.to}` }
-        : { variant: "info", title: `Test held until daytime for ${result?.to || "your number"}` });
+        : { variant: "info", title: `Test held until 8 AM in Nigeria for ${result?.to || "your number"}` });
     } catch (error) {
       if (error?.name === "SessionExpiredError") onSessionExpired?.();
       const words = { text_test_phone_missing: "Add and verify a phone number on your Mingla account first.", text_test_country_off: "Texts to your number's country are switched off.", test_send_limit: "You've sent 5 tests this hour. Try again later." };

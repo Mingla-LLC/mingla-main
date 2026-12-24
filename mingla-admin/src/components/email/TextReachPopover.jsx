@@ -1,5 +1,6 @@
 // Issue #4959 §5.3 row 1 and §5.3.4 — the count line for texts ("1,402 can be texted · 318 left out (why) · 26
-// held") and the why popover: matched, each left-out reason in the server's order, who is held until daytime, and
+// held") and the why popover: matched, each left-out reason in the server's order, who is held until 8 AM in
+// Nigeria, and
 // a By country table. Every number is the server's (text_estimate).
 import { useRef, useState } from "react";
 import { useDismiss } from "./AudiencePicker";
@@ -28,7 +29,7 @@ function TextWhy({ estimate, onClose }) {
       {Number(estimate?.held) > 0 && (
         <>
           <div className="border-t border-[var(--gray-200)]" />
-          <b className="text-[var(--color-warning-700)]">{fmt(estimate.held)} held until daytime</b>
+          <b className="text-[var(--color-warning-700)]">{fmt(estimate.held)} held until 8 AM in Nigeria</b>
           {held.map((c) => <p key={c.country} className="text-xs text-[var(--color-text-secondary)]">{heldWords(c)}</p>)}
         </>
       )}

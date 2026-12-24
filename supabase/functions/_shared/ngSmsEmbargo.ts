@@ -151,6 +151,7 @@ const NG_HOLD_LEAD_MS = 60_000;
  * Returns when it can go, or null for now.
  */
 export function ngTextHeldUntil(countryCode: string | null, at: Date): Date | null {
+  // orch-strict-grep-allow stripe-country-out-of-scope — a text message destination, not a payout country
   if (countryCode?.toUpperCase() !== "NG") return null;
   if (!isNgGenericEmbargoed(at) && !isNgGenericEmbargoed(new Date(at.getTime() + NG_HOLD_LEAD_MS))) return null;
   return nextNgGenericWindowOpen(at);

@@ -82,7 +82,7 @@ GRANT EXECUTE ON FUNCTION public.brand_form_text_hold(text, timestamptz),
   public.brand_form_request_wait(uuid, timestamptz),
   public.mkt_unfinished_text_resume_claim_v1(integer) TO service_role;
 
-DO $edit$
+CREATE FUNCTION pg_temp.issue_4931_edit() RETURNS void LANGUAGE plpgsql AS $edit$
 DECLARE
   e record;
   v_def text;
@@ -155,16 +155,41 @@ BEGIN$new$),
     IF length(v_def) - length(replace(v_def, e.was, '')) <> length(e.was) THEN
       RAISE EXCEPTION '#4931: % changed since this was written (step %)', e.sig, e.step;
     END IF;
-    v_def := replace(v_def, e.was, e.new);
     -- A function is replaced once, with all its edits in.
     IF e.next_sig IS DISTINCT FROM e.sig THEN
-      EXECUTE v_def;
+      EXECUTE replace(v_def, e.was, e.new);
       v_def := NULL;
+    ELSE
+      v_def := replace(v_def, e.was, e.new);
     END IF;
   END LOOP;
 END
 $edit$;
+SELECT pg_temp.issue_4931_edit();
 
 DROP FUNCTION public.brand_form_text_window(text, timestamptz);
+
+-- The Feature Guide says the same (words only: no claim, status or review date changes).
+UPDATE public.product_capabilities p
+   SET how_to = g.how_to, limitations = g.limitations, outcome_summary = g.outcome_summary
+  FROM jsonb_to_recordset($guide$
+[
+  {
+    "capability_key": "account-settings",
+    "outcome_summary": "Explorers manage language, country and currency units, birthday, privacy, activity sharing, analytics and notifications. On iPhone and Android, the bottom of Profile also shows the installed Mingla version and build.",
+    "how_to": "Open Mingla Explorer, tap Profile, then Account Settings to change language, country, birthday, profile visibility, activity sharing, analytics and notifications. Return to Profile and scroll to the bottom to read Mingla · v{version} ({build}) on a native install.",
+    "limitations": "Explorer settings only; Host settings are separate. Currency and distance units follow the selected country. Mingla has no quiet hours: notifications arrive at any hour, so use Do Not Disturb on the phone, or switch off the kinds you don't want. An app that has not been updated can still show a Quiet Hours section; it no longer does anything. The installed version footer is native-only and is hidden when native version metadata is unavailable."
+  }
+]
+$guide$::jsonb) AS g(capability_key text, outcome_summary text, how_to text, limitations text)
+ WHERE p.capability_key = g.capability_key;
+
+UPDATE public.product_capabilities
+   SET limitations = replace(replace(limitations,
+         ' and are held until the recipient''s local daytime window (8am to 9pm US, 8am to 8pm Nigeria), then fail if they cannot be sent within 24 hours.',
+         ', at any hour. Texts to Nigerian numbers between 8pm and 8am there wait and go out at 8am, because the networks do not deliver them at night.'),
+         ' and are held until the recipient''s local daytime window (8am to 9pm US, 8am to 8pm Nigeria).',
+         ', at any hour. Texts to Nigerian numbers between 8pm and 8am there wait and go out at 8am, because the networks do not deliver them at night.')
+ WHERE capability_key IN ('marketing-campaigns', 'marketing-buyer-blasts');
 
 COMMIT;

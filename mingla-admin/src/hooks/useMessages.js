@@ -202,8 +202,8 @@ export function useMessages() {
 }
 
 // #4255 rework 2 (P1): save this browser's time zone on the teammate's profile
-// when Admin loads for them and whenever the tab comes back, so quiet hours
-// and the 09:00 due notice follow their own clock. One save per zone per
+// when Admin loads for them and whenever the tab comes back, so the 09:00
+// due notice follows their own clock. One save per zone per
 // person in this tab; the server writes only when empty or different.
 export const syncTeamTimeZone = createTimeZoneSync((zone) => setMyTimeZone(zone));
 
@@ -212,7 +212,7 @@ export function useTeamTimeZoneSync(userId) {
     if (!userId) return undefined;
     const run = () => {
       syncTeamTimeZone(userId, deviceTimeZone()).catch((err) => {
-        // Nothing for the person to do; quiet hours keep the last saved zone.
+        // Nothing for the person to do; the notice keeps the last saved zone.
         console.warn("[#4255] could not save this browser's time zone:", err?.message || err);
       });
     };

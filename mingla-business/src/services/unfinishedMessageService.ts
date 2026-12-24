@@ -127,7 +127,6 @@ export type UnfinishedDropReason =
   | "already_in_group"
   | "recently_messaged"
   | "not_reachable"
-  | "quiet_hours"
   | "claim_failed"
   // #4962 — the send-time list check (bounced / opted out) and the event deadline (D4).
   | "undeliverable"
@@ -153,6 +152,8 @@ export interface UnfinishedMessageResult {
   emailWaiting?: "paced" | "held";
   /** #4972 — how many people's email waits (queued, or saved while paused). Set with emailWaiting. */
   emailWaitingCount?: number;
+  /** #4931 — Nigerian texts waiting for 8 AM, when the networks there carry them. The server sends them. */
+  textWaitingCount?: number;
   /**
    * #4962 — the run stopped before trying every part (time ran out): repeat the same request id
    * even when the email waits, so the texts and pushes still go out. Never set on the final result.
@@ -198,7 +199,6 @@ const DROP_REASONS: readonly UnfinishedDropReason[] = [
   "already_in_group",
   "recently_messaged",
   "not_reachable",
-  "quiet_hours",
   "claim_failed",
   "undeliverable",
   "opted_out",
@@ -229,6 +229,7 @@ export const parseUnfinishedMessageResult = (data: unknown): UnfinishedMessageRe
     ...(d.emailWaiting === "paced" || d.emailWaiting === "held"
       ? { emailWaiting: d.emailWaiting, emailWaitingCount: count(d.emailWaitingCount) }
       : {}),
+    ...(count(d.textWaitingCount) > 0 ? { textWaitingCount: count(d.textWaitingCount) } : {}),
     ...(d.moreToSend === true ? { moreToSend: true as const } : {}),
   };
 };
@@ -271,8 +272,8 @@ export const UNFINISHED_SEND_MAX_RUNS = 25;
 export const sendUnfinishedMessage = async (
   input: UnfinishedMessageInput,
 ): Promise<UnfinishedMessageResult> => {
-  // A continuation looks again at everyone the send has not reached, so the same held person
-  // (quiet hours, say) is counted by every run: keep the largest count seen for each reason.
+  // A continuation looks again at everyone the send has not reached, so the same skipped
+  // person is counted by every run: keep the largest count seen for each reason.
   const droppedReasons: Partial<Record<UnfinishedDropReason, number>> = {};
   let previewSkipped = 0;
   let first: UnfinishedMessageResult | null = null;

@@ -274,7 +274,7 @@ export interface SiblingSendResult {
   ok: boolean;
   delivered: number;
   failed: number;
-  /** #4656 — held for allowed local messaging hours (SMS quiet hours). */
+  /** #4656 — Nigerian texts waiting for 8 AM, when the networks there carry them (#4931). */
   deferred?: number;
   /** #4656 — the method was scheduled for later, not sent now. */
   scheduled?: boolean;

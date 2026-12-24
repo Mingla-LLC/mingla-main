@@ -120,7 +120,6 @@ export type UnfinishedSkipReason =
   | "already_in_group"
   | "recently_messaged"
   | "not_reachable"
-  | "quiet_hours"
   | "claim_failed"
   // #4962 — the send-time guard: the address bounced / was suppressed, or opted out.
   | "undeliverable"

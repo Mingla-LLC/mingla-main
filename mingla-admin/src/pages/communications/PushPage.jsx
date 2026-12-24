@@ -283,7 +283,7 @@ export function PushPage() {
               <WhenSegment value={form.when} onChange={(when) => { set({ when }); setLaterError(null); }} nowLabel="Send now" laterLabel="Schedule" />
               {form.when === "later" ? (
                 <LaterInputs value={form.later} onChange={(later) => set({ later })} error={laterError}
-                  hint="Pushes due in someone's quiet hours wait until the quiet hours end. Typed text is not translated." />
+                  hint="Everyone gets it at this time, at any hour where they are. Typed text is not translated." />
               ) : null}
             </div>
             <div className="flex flex-wrap justify-end gap-2">

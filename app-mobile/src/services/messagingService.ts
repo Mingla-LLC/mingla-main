@@ -2707,7 +2707,7 @@ export class MessagingService {
    * notification center via Realtime) AND sends a push notification via OneSignal.
    *
    * Previously this called `send-message-email` which only sent a push — no DB row,
-   * no in-app notification, no preference/quiet-hours checks.
+   * no in-app notification, no preference checks.
    */
   private async fetchConversationParticipantsExcluding(
     conversationId: string,
@@ -2791,7 +2791,7 @@ export class MessagingService {
       // notify-message → notify-dispatch handles:
       //   1. Insert into `notifications` table (in-app notification via Realtime)
       //   2. Push notification via OneSignal (with deepLink for tap-to-navigate)
-      //   3. Notification preference checks + quiet hours
+      //   3. Notification preference checks
       //   4. Idempotency (2-min bucket prevents duplicate notifications)
       for (const recipientId of recipientIds) {
         supabase.functions.invoke('notify-message', {

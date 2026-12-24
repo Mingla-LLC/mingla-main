@@ -54,7 +54,7 @@ export interface FormRequestPreview {
   textsToday: number;
   textCap: number;
   overTextCap: boolean;
-  /** Texts wait until this time (9am on the page's own clock), or null. */
+  /** When texts to Nigerian numbers go out (8am in Lagos), or null (#4931). */
   textsWaitUntil: string | null;
   /** #4541 R3.1: the server's push switch is on (else "Push: not available yet"). */
   pushAvailable: boolean;
@@ -73,7 +73,7 @@ export interface FormRequestResult {
   queued: number;
   sent: number;
   failed: number;
-  /** Queued and still going out (the rest of a big send, or texts waiting for 9am). */
+  /** Queued and still going out (the rest of a big send, or Nigerian texts waiting for 8am). */
   pending: number;
   waitingForMorning: number;
   throttled: number;

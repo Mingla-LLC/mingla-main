@@ -338,8 +338,8 @@ export type MessageStatus =
   /** Live-broadcast gate (MARKETING_SEND_LIVE_ENABLED=false). */
   | "preview_skipped"
   /**
-   * ORCH-1270 — SMS recipient held OUT of the recipient-local quiet-hours
-   * window; re-attempted in-window by the cron. Neither delivered nor failed
+   * ORCH-1270 — a Nigerian text waiting for 8 AM, when the networks there carry
+   * it (#4931); the cron sends it. Neither delivered nor failed
    * (the Marketing Overview funnel counts it as pending in NEITHER bucket).
    * The deferred cohort's campaign reuses CampaignStatus='scheduled'.
    */

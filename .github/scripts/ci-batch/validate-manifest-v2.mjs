@@ -1010,7 +1010,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 bundle 5 merge of origin/main a82bfb5dc (#5009: #4572 pending-venue rename 20290315204572 and 20290315214572): main's rows and suites kept, this branch's 20290316003281 row after them; re-sealed.
 // #4931 cancelled-event guest notices: migration 20290317004931_issue_4931_cancelled_event_guest_notices registered after 20290316003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they skip the #3281 migrations it reads and drift-guards); its pg17 suite, structural test, hunks file and sidecars registered in both suite lists; re-sealed.
 // #4931 push sender and moments: migrations 20290317104931, 124931, 134931, 144931 and 154931 registered after 20290317004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; five pg17 suites added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "5580eeeb375cee5065e3eb87acb88564c9cf82ed17dcc347ab75037c35b1906c";
+// #4931 no quiet hours: migration 20290318004931_issue_4931_no_quiet_hours registered after 20290317154931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits the push sender and moments functions they skip); one pg17 suite added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "5a0a44c4d8ab551d4affd3900ff5988299a7a9a21592402cede510d8b28a8503";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

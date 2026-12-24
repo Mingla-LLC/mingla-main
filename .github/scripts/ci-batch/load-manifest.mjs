@@ -758,7 +758,8 @@ export const BOOTSTRAP_PATH = path.join(ROOT, ".github/ci-batch/MANIFEST.json");
 // #3281 bundle 5 merge of origin/main a82bfb5dc (#5009: #4572 pending-venue rename 20290315204572 and 20290315214572): main's rows and suites kept, this branch's 20290316003281 row after them; re-sealed.
 // #4931 cancelled-event guest notices: migration 20290317004931_issue_4931_cancelled_event_guest_notices registered after 20290316003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (they skip the #3281 migrations it reads and drift-guards); its pg17 suite, structural test, hunks file and sidecars registered in both suite lists; re-sealed.
 // #4931 push sender and moments: migrations 20290317104931, 124931, 134931, 144931 and 154931 registered after 20290317004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; five pg17 suites added to both suite lists.
-export const BOOTSTRAP_SHA256 = "b7e94b4a5ed95960b549f364b80e731df02db922ec71123de256b26ae71432d4";
+// #4931 no quiet hours: migration 20290318004931_issue_4931_no_quiet_hours registered after 20290317154931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits the push sender and moments functions they skip); one pg17 suite added to both suite lists.
+export const BOOTSTRAP_SHA256 = "b65e0bd943190b56b68be844b8c0a71007e9802af02cb3e4c8c04e74db1b377b";
 export const DESCRIPTOR_SUFFIX = ".ci-batch.json";
 export const PATCH_SUFFIX = ".ci-batch.patch.json";
 export const PATCH_DIRECTORY = ".github/ci-batch/patches";

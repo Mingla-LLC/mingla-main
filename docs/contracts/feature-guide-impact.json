@@ -2070,7 +2070,6 @@
         "supabase/functions/marketing-send/pushCampaign.ts",
         "supabase/migrations/20280401043682_issue_3682_push_campaigns.sql",
         "supabase/migrations/20280405004273_issue_4273_blast_combined_audience.sql",
-        "mingla-business/src/utils/marketing/smsSendWindow.ts",
         "supabase/migrations/20280422004273_issue_4273_buyer_and_follower_auto_optin.sql",
         "supabase/migrations/20280422014273_issue_4273_quote_matches_send_and_honest_count.sql",
         "supabase/migrations/20280424004273_issue_4273_quote_judges_everyone_and_account_optouts.sql",
@@ -5411,6 +5410,7 @@
         "supabase/migrations/20290317124931_issue_4931_guest_moments.sql",
         "supabase/migrations/20290317134931_issue_4931_host_moments.sql",
         "supabase/migrations/20290317154931_issue_4931_chat_moments.sql",
+        "supabase/migrations/20290318004931_issue_4931_no_quiet_hours.sql",
         "supabase/migrations/20281124004549_issue_4549_host_push_device_health.sql"
       ]
     },

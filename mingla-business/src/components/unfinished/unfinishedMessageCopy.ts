@@ -68,8 +68,6 @@ export const droppedLines = (result: UnfinishedMessageResult): string[] => {
   if (paid > 0) lines.push(`${paid} paid or left before it went.`);
   const recent = n("recently_messaged", "already_in_group");
   if (recent > 0) lines.push(`${recent} already got a message from you in the last 24 hours.`);
-  const quiet = n("quiet_hours");
-  if (quiet > 0) lines.push(`${quiet} ${quiet === 1 ? "text was" : "texts were"} held: it's night where they are. Try again after 8 am.`);
   const allowance = n("allowance");
   if (allowance > 0) lines.push(`${allowance} not sent: this month's allowance is used up.`);
   const unreachable = n("not_reachable");
@@ -92,6 +90,10 @@ export const droppedLines = (result: UnfinishedMessageResult): string[] => {
         ? `${waiting} ${waiting === 1 ? "email is" : "emails are"} saved and will send once the pause is lifted.`
         : "The emails are saved and will send once the pause is lifted.",
     );
+  }
+  const texts = result.textWaitingCount ?? 0;
+  if (texts > 0) {
+    lines.push(`${texts} ${texts === 1 ? "text goes" : "texts go"} out at 8 AM Nigerian time: networks there don't deliver our texts at night. Nothing more to do.`);
   }
   const other = n("flag_off", "campaign_closed", "claim_failed");
   if (other > 0) lines.push(`${other} couldn't be sent. Try again.`);
@@ -117,6 +119,8 @@ export const sentHeadline = (result: UnfinishedMessageResult): string => {
       ? `Saved for ${people(waiting)}, sends when the pause lifts`
       : "Saved, sends when the pause lifts";
   }
+  const texts = result.textWaitingCount ?? 0;
+  if (texts > 0) return `Texts queued for ${people(texts)}`;
   return "Nobody was messaged";
 };
 

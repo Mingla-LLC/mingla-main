@@ -326,7 +326,6 @@ import { useComposerKeyboardShortcuts } from "../../../../src/hooks/useComposerK
 // ORCH-1270 F-1 — SMS timing helper: the soonest global send window, used to
 // label + drive the "Schedule for …" secondary CTA in the review sheet's
 // always-on "How SMS timing works" info note.
-import { nextGlobalSendWindowOpen } from "../../../../src/utils/marketing/smsSendWindow";
 import type {
   BrandCircleAvailability,
 } from "../../../../src/types/brandCircleReach";
@@ -789,7 +788,6 @@ function BlastComposeScreen(): React.ReactElement {
   // ORCH-1270 F-1 — soonest global send window, captured at the Send-now tap
   // (no live re-render needed) to label the "Schedule for …" CTA. Only
   // meaningful for channel === 'sms'.
-  const [nextWindowIso, setNextWindowIso] = useState<string | null>(null);
   // F.10b: preview modal + schedule-picker sheet — both live in compose.tsx
   // so the footer buttons can drive them directly.
   const [showPreview, setShowPreview] = useState(false);
@@ -1816,38 +1814,6 @@ function BlastComposeScreen(): React.ReactElement {
     setGroupFigures(null);
   }, [siblings]);
 
-  // ORCH-1270 F-1 — capture the soonest global send window at the moment the
-  // operator taps Send now (SMS only), to label the review sheet's "Schedule
-  // for …" secondary CTA. The info note itself is always shown for an SMS
-  // send-now — it's informational (off-hours recipients are held, not lost),
-  // not a conditional warning.
-  const captureSmsSendWindow = useCallback((): void => {
-    if (!sendChannels.has("sms")) {
-      setNextWindowIso(null);
-      return;
-    }
-    setNextWindowIso(nextGlobalSendWindowOpen(new Date()).toISOString());
-  }, [sendChannels]);
-
-  // ORCH-1270 RC-3 — "Schedule for {next window}" secondary CTA. Schedules the
-  // blast for the soonest sending window instead of firing into a currently
-  // out-of-hours send. Uses the freshly-computed ISO directly (not the async
-  // state) so there's no stale-closure race with handleConfirmSchedule.
-  const handleScheduleForNextWindow = useCallback((): void => {
-    if (campaignId === null) return;
-    const iso = nextGlobalSendWindowOpen(new Date()).toISOString();
-    setSendMode("schedule");
-    setScheduledForIso(iso);
-    setShowReview(false);
-    Keyboard.dismiss();
-    scheduleMutation.mutate({
-      campaign_id: campaignId,
-      scheduled_for: iso,
-      name: campaignName,
-      channel_payload: buildPayload(),
-    });
-  }, [campaignId, campaignName, buildPayload, scheduleMutation]);
-
   // Back-block — intercept exits if dirty.
   //
   // ORCH-1100 RC-3: `Alert.alert` is a NO-OP on react-native-web. On web the
@@ -2629,18 +2595,6 @@ function BlastComposeScreen(): React.ReactElement {
     return "Write your message.";
   }, [coreFooterDisabled, audienceId, audiencePending, body, pushBody, sendChannels, smsBody, subject]);
 
-  // ORCH-1270 RC-3 — short human label for the "Schedule for …" affordance,
-  // same locale format as scheduledLabel.
-  const nextWindowLabel =
-    nextWindowIso !== null
-      ? new Date(nextWindowIso).toLocaleString(undefined, {
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      : "";
-
   // ORCH-0891 M3 D-3: install web composer keyboard shortcuts. Hook is
   // unconditional (Rules of Hooks) and a no-op on native. Handlers are
   // stable closures over the same setters used by the footer buttons.
@@ -2663,7 +2617,6 @@ function BlastComposeScreen(): React.ReactElement {
         return;
       }
       if (coreFooterDisabled) return;
-      captureSmsSendWindow();
       // #2262: no `setSendMode("now")` here. The mode is what the chip says;
       // silently resetting it would discard a time the operator has already
       // picked and is looking at.
@@ -3092,7 +3045,6 @@ function BlastComposeScreen(): React.ReactElement {
                     return;
                   }
                   // ORCH-1270 RC-3 — snapshot the send window at tap time (SMS).
-                  captureSmsSendWindow();
                   if (isBookAudience) void openReviewWithServerPreview();
                   else setShowReview(true);
                 }}
@@ -3181,10 +3133,6 @@ function BlastComposeScreen(): React.ReactElement {
           onClose={closeReview}
           onConfirm={handleConfirmSchedule}
           smsInfoNote={sendChannels.has("sms")}
-          nextWindowLabel={nextWindowLabel}
-          onScheduleForNextWindow={
-            isBookAudience ? undefined : handleScheduleForNextWindow
-          }
           // ORCH-1281 — SMS shows a MESSAGE row (wire body) instead of SUBJECT.
           channelKind={channel}
           messagePreview={channel === "push"
