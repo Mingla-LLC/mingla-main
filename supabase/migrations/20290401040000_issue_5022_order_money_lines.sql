@@ -159,6 +159,19 @@ AS $function$
   WHERE o.id = ANY (p_ids)
 $function$;
 
+-- A round the venue cancelled before the tab was paid. Closing a tab as paid in
+-- cash marks every open round paid, this one too, but nobody paid for it.
+CREATE FUNCTION public.issue_5022_round_never_paid(p_order public.venue_orders)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path TO ''
+AS $function$
+  SELECT p_order.fulfillment_status = 'cancelled' AND p_order.money_path = 'venue_collected'
+    AND (p_order.confirmed_at IS NULL OR p_order.cancelled_at IS NULL
+         OR p_order.cancelled_at <= p_order.confirmed_at)
+$function$;
+
 -- Table, counter and room orders.
 CREATE FUNCTION public.issue_5022_venue_money(p_ids uuid[], p_with_items boolean)
 RETURNS TABLE (id uuid, money jsonb)
@@ -175,14 +188,16 @@ AS $function$
     public.issue_5022_named_reductions('venue_order', o.id, o.discount_cents), o.discount_cents,
     o.subtotal_cents, o.service_charge_cents,
     o.buyer_subtotal_cents - o.subtotal_cents - o.service_charge_cents + o.tax_amount_cents, o.tip_cents,
-    CASE WHEN o.payment_status IN ('paid', 'partial_refund', 'refunded') THEN o.total_cents ELSE 0 END,
+    CASE WHEN o.payment_status IN ('paid', 'partial_refund', 'refunded') AND NOT np.never THEN o.total_cents ELSE 0 END,
     CASE WHEN o.payment_status = 'pending' AND o.fulfillment_status <> 'cancelled' THEN o.total_cents ELSE 0 END,
     -- The venue's own money goes back through the till, so the order itself
     -- records only what a sold-out item gave back.
-    CASE WHEN o.money_path = 'mingla' THEN o.refunded_amount_cents
+    CASE WHEN np.never THEN 0
+         WHEN o.money_path = 'mingla' THEN o.refunded_amount_cents
          WHEN o.payment_status IN ('paid', 'partial_refund', 'refunded') THEN LEAST(COALESCE(l.sold_out, 0), o.total_cents)
-         ELSE 0 END, o.payment_status, NULL, p_with_items)
+         ELSE 0 END, CASE WHEN np.never THEN 'cancelled' ELSE o.payment_status END, NULL, p_with_items)
   FROM public.venue_orders o
+  CROSS JOIN LATERAL (SELECT public.issue_5022_round_never_paid(o) AS never) np
   CROSS JOIN LATERAL (
     SELECT count(*) AS n, sum(i.sold_out_refund_minor)::bigint AS sold_out,
            (sum(i.line_total_cents::bigint - i.discount_cents) FILTER (WHERE i.prep_state <> 'voided'))::bigint AS net,
@@ -530,6 +545,7 @@ BEGIN
     'public.issue_5022_named_reductions(text, uuid, bigint)',
     'public.issue_5022_money_shape(text, uuid, text, jsonb, bigint, jsonb, bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, text, jsonb, boolean)',
     'public.issue_5022_ticket_money(uuid[], boolean)',
+    'public.issue_5022_round_never_paid(public.venue_orders)',
     'public.issue_5022_venue_money(uuid[], boolean)',
     'public.issue_5022_till_money(uuid[], boolean)',
     'public.issue_5022_stay_money(uuid[], boolean)',

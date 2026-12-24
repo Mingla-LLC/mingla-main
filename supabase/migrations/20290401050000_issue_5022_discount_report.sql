@@ -39,6 +39,10 @@ BEGIN
       NULLIF(btrim(v.buyer_phone_e164),''),v.created_at,true
     FROM public.venue_orders v
     WHERE v.brand_id=p_brand_id AND v.created_at<p_to AND v.payment_status IN ('paid','partial_refund')
+      -- A cancelled round on a tab closed in cash, and a cancelled free order,
+      -- were never served: nothing was sold or given away.
+      AND NOT public.issue_5022_round_never_paid(v)
+      AND NOT (v.fulfillment_status='cancelled' AND v.total_cents=0)
     UNION ALL
     SELECT 'reservation_deposit',s.id,s.consumer_user_id,lower(NULLIF(btrim(s.buyer_email),'')),
       NULLIF(btrim(s.buyer_phone_e164),''),s.created_at,true

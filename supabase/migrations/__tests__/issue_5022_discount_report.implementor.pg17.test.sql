@@ -103,6 +103,37 @@ SELECT public.t50_ok(NOT public.t50_new('w7'), 'D4 the same account bought at a 
 SELECT public.t50_ok(r @> '{"currency":"NGN","orders":1,"revenueCents":4500000}', 'E1 with nothing in its own currency the old totals say the one they hold')
 FROM public.brand_discount_report(public.t50_id('brand'), now() - interval '73 hours', now() - interval '71 hours') r;
 
+-- A tab closed in cash with one of its rounds cancelled before that.
+SELECT public.t50_order(k, '[{"item":"meal","qty":1,"save":520,"discount":"d_auto"}]', '{"path":"venue_collected","source":"staff","use_channel":"staff"}') FROM unnest(ARRAY['kept', 'dropped', 'late']) k;
+UPDATE public.venue_orders SET session_id = (SELECT session_id FROM public.venue_orders WHERE id = public.t50_id('kept')) WHERE id IN (public.t50_id('dropped'), public.t50_id('late'));
+UPDATE public.venue_orders SET created_at = now() - interval '8 days 12 hours' WHERE id IN (public.t50_id('kept'), public.t50_id('dropped'), public.t50_id('late'));
+UPDATE public.venue_order_sessions SET tab_state = 'open', opened_by_user_id = public.t50_id('owner') WHERE id = (SELECT session_id FROM public.venue_orders WHERE id = public.t50_id('kept'));
+CREATE FUNCTION public.t50_tab() RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT public.brand_discount_report(public.t50_id('brand'), now() - interval '8 days 13 hours', now() - interval '8 days 11 hours') $f$;
+CREATE FUNCTION public.t50_brief(p_key text) RETURNS text LANGUAGE sql AS $f$
+  SELECT concat_ws(' ', m->>'status', m->>'paidMinor', m->>'dueMinor', m->>'refundedMinor', m->>'totalMinor')
+  FROM (SELECT public.order_money_lines('venue_order', ARRAY[public.t50_id(p_key)]) -> public.t50_id(p_key)::text) x(m) $f$;
+SELECT public.t50_as(public.t50_id('owner'));
+SELECT public.biz_venue_order_transition(public.t50_id('dropped'), 'cancelled', NULL);
+SELECT public.t50_service();
+SELECT public.t50_eq(public.t50_brief('dropped'), 'cancelled 0 0 0 2080', 'G1 a cancelled round owes nothing');
+SELECT public.t50_as(public.t50_id('owner'));
+SELECT public.biz_venue_tab_close((SELECT session_id FROM public.venue_orders WHERE id = public.t50_id('kept')), 'venue_collected');
+SELECT public.t50_service();
+SELECT public.t50_eq((SELECT payment_status || ' ' || fulfillment_status FROM public.venue_orders WHERE id = public.t50_id('dropped')), 'paid cancelled', 'G2 closing the tab in cash marks it paid');
+SELECT public.t50_eq(public.t50_brief('dropped'), 'cancelled 0 0 0 2080', 'G3 but nobody paid for it');
+SELECT public.t50_eq(public.t50_brief('kept'), 'paid 2080 0 0 2080', 'G4 the round that was served is paid');
+SELECT public.t50_ok(r @> '{"orders":2,"revenueCents":4160,"amountGivenAwayCents":1040}', 'G5 the report leaves the cancelled round out') FROM public.t50_tab() r;
+-- Cancelled after it was paid: the money was taken, and the order has no refund.
+UPDATE public.venue_orders SET fulfillment_status = 'cancelled', cancelled_at = confirmed_at + interval '1 minute' WHERE id = public.t50_id('late');
+SELECT public.t50_ok(public.t50_brief('late') = 'paid 2080 0 0 2080' AND (public.t50_tab()->>'orders')::int = 2, 'G6 a round cancelled after it was paid still counts as paid');
+-- A free guest order, served and cancelled.
+SELECT public.t50_order(k, '[{"item":"cocktail","qty":1,"save":1400,"discount":"d_free"}]', '{"status":"paid"}') FROM unnest(ARRAY['free1', 'free2']) k;
+UPDATE public.venue_orders SET created_at = now() - interval '7 days 12 hours' WHERE id IN (public.t50_id('free1'), public.t50_id('free2'));
+UPDATE public.venue_orders SET fulfillment_status = 'cancelled', cancelled_at = now() WHERE id = public.t50_id('free2');
+SELECT public.t50_ok(r @> '{"orders":1,"revenueCents":0,"amountGivenAwayCents":1400}', 'G7 a cancelled free order gave nothing away')
+FROM public.brand_discount_report(public.t50_id('brand'), now() - interval '7 days 13 hours', now() - interval '7 days 11 hours') r;
+
 -- Who may read it: as before.
 SELECT public.t50_as(public.t50_id('owner'));
 SELECT public.t50_ok((public.t50_report()->>'orders')::int > 0, 'F1 the owner reads it');
