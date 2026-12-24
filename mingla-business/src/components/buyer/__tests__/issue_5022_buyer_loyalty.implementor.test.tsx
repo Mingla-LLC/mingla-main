@@ -155,5 +155,5 @@ it("gives a points deal its nearest reward", () => {
       ],
     },
   ];
-  expect(buyerLoyaltyDeal(offer)).toBe("$10 off at 1,200 points");
+  expect(buyerLoyaltyDeal(offer)).toBe("$10 off at 1,200\u00a0points");
 });

@@ -16,14 +16,15 @@ function nth(n: number): string {
   return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 }
 
-/** "A free cocktail on your 6th visit", or null when the numbers aren't there. */
+/** "A free cocktail on your 6th visit", or null when the numbers aren't there.
+ *  The number and its word stay on one line. */
 export function buyerLoyaltyDeal(offer: LoyaltyOffer): string | null {
   const deal = offer.programs[0];
   if (deal === undefined) return null;
   if (deal.kind === "visits") {
     const reward = deal.rewards[0];
     return reward !== undefined && deal.visitsNeeded !== null
-      ? `${reward.title} on your ${nth(deal.visitsNeeded)} visit`
+      ? `${reward.title} on your ${nth(deal.visitsNeeded)}\u00a0visit`
       : null;
   }
   const nearest = deal.rewards
@@ -31,7 +32,7 @@ export function buyerLoyaltyDeal(offer: LoyaltyOffer): string | null {
     .sort((a, b) => Number(a.price) - Number(b.price))[0];
   return nearest === undefined
     ? null
-    : `${nearest.title} at ${Number(nearest.price).toLocaleString("en")} points`;
+    : `${nearest.title} at ${Number(nearest.price).toLocaleString("en")}\u00a0points`;
 }
 
 export interface BuyerLoyaltyConfirmed {
