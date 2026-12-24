@@ -4,18 +4,18 @@
  *   T-R1  numbers: E.164 and the country's length (a +234 number must be 14 characters), NANP area codes.
  *   T-R2  reach: every left-out reason counted once, in Admin's order; consent 'yes' for every app status;
  *         opt-outs by number and by account; US by toll-free; Canada off; staff, goal, same number twice.
- *   T-R3  hold: a Nigerian at 21:00 Lagos is held until 08:00 the next day; 09:00 sends now.
+ *   T-R3  no hold: a Nigerian at 21:00 Lagos is texted at once (#4931).
  *   T-R4  the cost tick and its server check; adapter outcomes (branch on status, retry cap 3).
  *   T-R5  create: full admins only; count tick; cost tick; a forged route is ignored; "Both" pairs two rows and a
  *         failed email leaves no text behind.
- *   T-R6  drain: held is held (never failed or skipped) and sent once the window opens without anyone acting;
- *         re-running the drain never texts a number twice; an MTN deferral is held; retries stop at 3; a STOP
+ *   T-R6  drain: a Nigerian text at night is sent at once (#4931);
+ *         re-running the drain never texts a number twice; a text the provider asks to send later is held; retries stop at 3; a STOP
  *         failure suppresses the number; an opt-out made after review is honoured.
  */
 // MINGLA-INVARIANT: I-ADMIN-TEXT-ROUTE-FROM-SWITCHES | issue #4959 | an Admin text's route comes only from public.sms_country_switches (smsMarketingRouteFromSwitches); a route or sender in the request is ignored. (T-R5 forged route)
 // MINGLA-INVARIANT: I-ADMIN-TEXT-CONSENT-YES | issue #4959 | an Admin text reaches only people whose marketing_consent is 'yes', whatever their app status. (T-R2)
 // MINGLA-INVARIANT: I-ADMIN-TEXT-ADMIN-ONLY-SEND | issue #4959 | create_campaign with channel text or both is refused (403 text_admin_only) for anyone but a full admin; every teammate can still count and write one. (T-R5)
-// MINGLA-INVARIANT: I-ADMIN-TEXT-HOLD-NOT-SKIP | issue #4959 | a person outside their country's daytime window is held with held_until set and sent when it opens, never failed or skipped for the hour. (T-R3, T-R6)
+// MINGLA-INVARIANT: I-ADMIN-TEXT-HOLD-NOT-SKIP | issue #4959 | a text the provider asks to send later is held with held_until set and sent then, never failed or skipped; the hour is never a reason to hold (#4931).
 import {
   assert,
   assertEquals,
@@ -25,7 +25,6 @@ import {
   costConfirmationError,
   costTickNeeded,
   finalTextFor,
-  heldUntilFor,
   newOptOutCode,
   personalizeTextBody,
   TEXT_REASONS,
@@ -228,7 +227,6 @@ Deno.test("#4959 T-R2 every left-out reason is counted once, in Admin's order (S
     body: BODY,
     switches: SWITCHES,
     suppressions: { phones: new Set(["+2348030000005"]), userIds: new Set([optedUser]) },
-    now: LAGOS_10,
   });
   assertEquals(reach.matched, 15);
   assertEquals(reach.reasons, {
@@ -251,7 +249,7 @@ Deno.test("#4959 T-R2 every left-out reason is counted once, in Admin's order (S
 Deno.test("#4959 T-R2 consent 'yes' is needed for every app status (SC-4, D4)", () => {
   for (const status of ["explorer", "host", "both", "incomplete", "ticket_buyer_no_app", "host_contact_no_app"]) {
     const reach = textReachFor([person({ app_status: status, marketing_consent: "no" })], {
-      body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS, now: LAGOS_10,
+      body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS,
     });
     assertEquals(reach.reasons.no_consent, 1, status);
     assertEquals(reach.recipients.length, 0, status);
@@ -260,7 +258,7 @@ Deno.test("#4959 T-R2 consent 'yes' is needed for every app status (SC-4, D4)", 
 
 Deno.test("#4959 T-R2 US numbers go by the toll-free number on marketing 'yes'; Canada follows its switch (SC-5, D5)", () => {
   const reach = textReachFor([person({ phone_e164: "+12125550123" }), person({ phone_e164: "+14165550123" })], {
-    body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS, now: US_NY_NOON,
+    body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS,
   });
   assertEquals(reach.recipients.map((r) => r.route), ["toll_free"]);
   assertEquals(reach.countryOff, { CA: 1 });
@@ -270,13 +268,13 @@ Deno.test("#4959 T-R2 US numbers go by the toll-free number on marketing 'yes'; 
     marketingServiceSid: MARKETING_SID,
     countries: [{ country: "CA", marketingEnabled: true, sender: "toll_free", registrationRequired: false, registrationDone: false }],
   }, { US: true, NG: true });
-  assertEquals(textReachFor([person({ phone_e164: "+14165550123" })], { body: BODY, switches: caOn, suppressions: NO_SUPPRESSIONS, now: US_NY_NOON }).recipients.length, 0);
-  assertEquals(textReachFor([person({ phone_e164: "+14165550123" })], { body: BODY, switches: caSnap, suppressions: NO_SUPPRESSIONS, now: US_NY_NOON }).recipients.length, 1);
+  assertEquals(textReachFor([person({ phone_e164: "+14165550123" })], { body: BODY, switches: caOn, suppressions: NO_SUPPRESSIONS }).recipients.length, 0);
+  assertEquals(textReachFor([person({ phone_e164: "+14165550123" })], { body: BODY, switches: caSnap, suppressions: NO_SUPPRESSIONS }).recipients.length, 1);
 });
 
 Deno.test("#4959 T-R2 'Text only people without email' leaves out who the email reaches (D11)", () => {
   const reach = textReachFor([person({ email: "a@x.org" }), person({ phone_e164: "+2348030000011" })], {
-    body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS, now: LAGOS_10,
+    body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS,
     onlyWithoutEmail: true, hasEmail: (row) => typeof row.email === "string",
   });
   assertEquals(reach.reasons.has_email, 1);
@@ -284,15 +282,6 @@ Deno.test("#4959 T-R2 'Text only people without email' leaves out who the email 
 });
 
 // ─── T-R3 ────────────────────────────────────────────────────────────────────
-Deno.test("#4959 T-R3 a Nigerian at 21:00 Lagos is held until 08:00 the next day (SC-8)", () => {
-  assertEquals(heldUntilFor("+2348030000001", "NG", LAGOS_21), "2026-12-20T07:00:00.000Z");
-  assertEquals(heldUntilFor("+2348030000001", "NG", LAGOS_10), null);
-  const reach = textReachFor([person({})], { body: BODY, switches: SWITCHES, suppressions: NO_SUPPRESSIONS, now: LAGOS_21 });
-  assertEquals(reach.held, 1);
-  assertEquals(reach.recipients[0].held_until, "2026-12-20T07:00:00.000Z");
-  assertEquals(reach.byCountry[0].held, 1);
-});
-
 Deno.test("#4959 T-R3 the text and its footer: link where STOP can't reach us, STOP for the toll-free number", () => {
   assertEquals(personalizeTextBody(BODY, "  Maya Okafor "), "Mingla: hi Maya, what's on this weekend");
   assertEquals(personalizeTextBody(BODY, null), "Mingla: hi there, what's on this weekend");
@@ -329,7 +318,7 @@ Deno.test("#4959 T-R4 the cost tick: $25 or more, or 2+ texts each; the server c
 
 Deno.test("#4959 T-R4 adapter outcomes branch on status, never on ok; retries stop at 3", () => {
   assertEquals(textOutcome({ status: "sent", providerMessageId: "m1", segments: 1, provider: "termii" }, 1).kind, "accepted");
-  assertEquals(textOutcome({ status: "deferred", retryAfter: "2026-12-20T07:00:00.000Z", error: "ng_operator_embargo" }, 1), { kind: "held", until: "2026-12-20T07:00:00.000Z", reason: "ng_operator_embargo" });
+  assertEquals(textOutcome({ status: "deferred", retryAfter: "2026-12-20T07:00:00.000Z", error: "provider_asked_to_wait" }, 1), { kind: "held", until: "2026-12-20T07:00:00.000Z", reason: "provider_asked_to_wait" });
   assertEquals(textOutcome({ status: "skipped", error: "provider_kill_switch_off" }, 1).kind, "skipped_switch_off");
   const refused503: ProviderObservation = { kind: "http", status: 503, body: "busy" };
   assertEquals(textOutcome({ status: "failed", error: "provider_unavailable" }, 1, refused503).kind, "retry");
@@ -547,21 +536,12 @@ function sender(results: Array<Partial<{ status: string; error: string; retryAft
   return { calls, send };
 }
 
-Deno.test("#4959 T-R6 held is held, then sent when the window opens without anyone acting (SC-8, I-ADMIN-TEXT-HOLD-NOT-SKIP)", async () => {
+Deno.test("#4931 T-R6 a Nigerian text at 21:00 in Lagos is sent at once", async () => {
   const db = drainDb([{ recipient_phone: "+2348030000001" }]);
   const out = sender();
   const night = ctxFor(db, { now: () => LAGOS_21, send: out.send }).ctx.deps;
   await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, night);
   const row = db.tables.admin_text_recipient_deliveries[0];
-  assertEquals(row.status, "held");
-  assertEquals(row.held_until, "2026-12-20T07:00:00.000Z");
-  assertEquals(out.calls.length, 0, "nothing is sent at night");
-  assertEquals(db.tables.admin_email_log[0].status, "sending", "the campaign stays sending while people are held");
-  assertEquals(db.tables.admin_email_log[0].held_count, 1);
-  // The next morning the drain picks it up by itself.
-  row.next_attempt_at = "2026-12-19T00:00:00Z";
-  const morning = ctxFor(db, { now: () => new Date("2026-12-20T07:30:00Z"), send: out.send }).ctx.deps;
-  await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, morning);
   assertEquals(out.calls.length, 1);
   assertEquals(row.status, "accepted");
   assertEquals(row.cost_minor, 500);
@@ -586,10 +566,10 @@ Deno.test("#4959 T-R6 re-running the drain never texts a number twice (SC-7)", a
   assert(attempted.length >= 2);
 });
 
-Deno.test("#4959 T-R6 an MTN night deferral is held; retries stop at 3; a STOP failure suppresses the number", async () => {
+Deno.test("#4959 T-R6 a text the provider asks to send later is held; retries stop at 3; a STOP failure suppresses the number", async () => {
   const db = drainDb([{ recipient_phone: "+2348030000001" }, { recipient_phone: "+2348030000002" }, { recipient_phone: "+2348030000003" }]);
   const out = sender([
-    { status: "deferred", error: "ng_operator_embargo", retryAfter: "2026-12-20T07:00:00.000Z" },
+    { status: "deferred", error: "provider_asked_to_wait", retryAfter: "2026-12-20T07:00:00.000Z" },
     { status: "failed", error: "provider_unavailable", observed: { kind: "http", status: 503, body: "Service Unavailable" } },
     { status: "failed", error: "recipient_opted_out" },
   ]);
@@ -781,7 +761,7 @@ Deno.test("#4959 T-R14 a text test goes only to the sending admin's own verified
   assertEquals(out.calls.length, 1);
 });
 
-Deno.test("#4959 T-R16 consent is read once per drain, only for the people about to be texted; a run that only holds reads nothing", async () => {
+Deno.test("#4959 T-R16 consent is read once per drain, only for the people about to be texted; a run that only skips reads nothing", async () => {
   const db = drainDb([
     { recipient_phone: "+2348030000001" },
     { recipient_phone: "+12125550123", country: "US", route: "toll_free", optout_code: null },
@@ -791,11 +771,11 @@ Deno.test("#4959 T-R16 consent is read once per drain, only for the people about
   const reads: string[][] = [];
   const readConsent = (_db: unknown, keys: string[]) => { reads.push(keys); return Promise.resolve(new Map(keys.map((k) => [k, "yes"]))); };
   const out = sender();
-  // 20:00 UTC: 21:00 Lagos (held), 15:00 New York (open).
   await processClaimedTextCampaign(db, db.tables.admin_email_log[0] as Row & { id: string }, ctxFor(db, { now: () => LAGOS_21, send: out.send, readConsent }).ctx.deps);
-  assertEquals(reads, [["u:2"]], "one read, for the one person texted");
-  assertEquals(out.calls.map((c) => c.to), ["+12125550123"]);
+  assertEquals(reads, [["u:1", "u:2"]], "one read, for the two people texted");
+  assertEquals(out.calls.map((c) => c.to), ["+2348030000001", "+12125550123"]);
   const night = drainDb([{ recipient_phone: "+2348030000001" }]);
+  night.tables.channel_suppressions.push({ contact: "+2348030000001", channel: "sms", scope: "marketing", reason: "admin_text_link" });
   const reads2: string[][] = [];
   await processClaimedTextCampaign(night, night.tables.admin_email_log[0] as Row & { id: string }, ctxFor(night, { now: () => LAGOS_21, send: out.send, readConsent: (_d: unknown, k: string[]) => { reads2.push(k); return Promise.resolve(new Map()); } }).ctx.deps);
   assertEquals(reads2, [], "nobody to text, nothing read");

@@ -70,7 +70,7 @@ import { FormRequestSheet } from "../FormRequestSheet";
 const data = {
   selectedCount: 4, reachableCount: 4, throttledCount: 0, smsOptedOutCount: 0, unreachableCount: 0,
   perChannelReachable: { push: 0, sms: 0, email: 4 }, smsCount: 0, smsSegments: 0, estimatedCostMinor: 0,
-  currency: "NGN", textsToday: 0, textCap: 300, overTextCap: false, textsWaitUntil: null, pushAvailable: false,
+  currency: "NGN", textsToday: 0, textCap: 300, overTextCap: false, pushAvailable: false,
   monthlyTextCap: 500, textsLeftThisMonth: 500, textsThisSendUses: 0, textsTodayUsed: 0, dailyTextCap: 300, textsOff: null,
 } as unknown as Preview;
 

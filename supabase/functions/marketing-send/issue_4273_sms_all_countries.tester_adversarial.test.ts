@@ -17,7 +17,7 @@ import {
 import { FakeTime } from "https://deno.land/std@0.224.0/testing/time.ts";
 import { buildMarketingBookQuote } from "../_shared/marketingBookQuote.ts";
 import { smsRatesFromRows } from "../_shared/smsPriceTable.ts";
-import { isWithinSmsWindow, smsLocalZones } from "../_shared/smsCountries.ts";
+import { smsLocalZones } from "../_shared/smsCountries.ts";
 import { processClaimedCampaigns } from "./index.ts";
 import { MAPPED_COUNTRIES } from "../_shared/e164Country.ts";
 import { SMS_COUNTRIES } from "../_shared/smsCountries.ts";
@@ -495,60 +495,7 @@ Deno.test("#4273 X-4 a sealed fresh recipient in a switched-off country still wr
 });
 
 Deno.test("#4273 X-5 New Brunswick (506 and its 428 overlay) is in Atlantic time", () => {
-  // 21:30 Atlantic = 20:30 Eastern: closed in New Brunswick.
-  const at = new Date("2026-11-10T01:30:00Z");
   for (const phone of ["+15065550123", "+14285550123"]) {
     assertEquals(smsLocalZones(phone, "CA"), ["America/Halifax"], phone);
-    assertEquals(isWithinSmsWindow(phone, "CA", at), false, phone);
   }
-  // Toronto is still open at the same instant (20:30 local).
-  assertEquals(isWithinSmsWindow("+14165550123", "CA", at), true);
-});
-
-Deno.test("#4273 X-6 Europe and multi-zone North America windows", () => {
-  // Sunday 2026-11-08 11:00 Paris: France never on a Sunday; Berlin is open.
-  const sundayMorning = new Date("2026-11-08T10:00:00Z");
-  assertEquals(isWithinSmsWindow(FR, "FR", sundayMorning), false);
-  assertEquals(isWithinSmsWindow(DE, "DE", sundayMorning), true);
-  // Saturday 21:15 Paris is open, 21:30 is closed.
-  assertEquals(
-    isWithinSmsWindow(FR, "FR", new Date("2026-11-07T20:15:00Z")),
-    true,
-  );
-  assertEquals(
-    isWithinSmsWindow(FR, "FR", new Date("2026-11-07T20:30:00Z")),
-    false,
-  );
-  // 20:59 London open, 21:00 closed.
-  assertEquals(
-    isWithinSmsWindow(GB, "GB", new Date("2026-11-09T20:59:00Z")),
-    true,
-  );
-  assertEquals(
-    isWithinSmsWindow(GB, "GB", new Date("2026-11-09T21:00:00Z")),
-    false,
-  );
-  // 807 spans Eastern and Central: 08:30 Eastern is 07:30 Central → closed.
-  // A summer date: from 2026-11-01 Manitoba (and the 807 areas that follow
-  // America/Winnipeg) keep UTC-5 all year (IANA tzdata 2026e/2026f), so a
-  // November date no longer shows the one-hour split on current tz data.
-  assertEquals(
-    isWithinSmsWindow("+18075550123", "CA", new Date("2026-06-08T12:30:00Z")),
-    false,
-  );
-  assertEquals(
-    isWithinSmsWindow("+18075550123", "CA", new Date("2026-06-08T13:30:00Z")),
-    true,
-  );
-  // Canary Islands are an hour behind Madrid; Spain needs both open.
-  assertEquals(
-    isWithinSmsWindow("+34612345678", "ES", new Date("2026-11-09T07:30:00Z")),
-    false,
-    "08:30 Madrid, 07:30 Canaries",
-  );
-  // An unmapped +1 area code (Caribbean NANP) is never in a window.
-  assertEquals(
-    isWithinSmsWindow("+18765550123", "US", new Date("2026-11-09T17:00:00Z")),
-    false,
-  );
 });

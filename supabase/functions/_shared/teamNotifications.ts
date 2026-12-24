@@ -11,11 +11,8 @@
 //   * teamInAppSuppressed     which category never makes a Host app bell row
 //   * renderTeamMessage       push words from the resolved names (templates)
 //   * resolveTeamPushText     names and excerpts looked up from the ids (drain)
-//   * teamQuietUntil         quiet hours 22:00 to 07:00 local (drain)
 // Pushes go to the business (Host) OneSignal app: every category here starts
 // with "business.", which resolveOneSignalApp routes there.
-
-import { isQuietHours } from "./quietHours.ts";
 
 export const TEAM_NOTIFY_CATEGORIES = [
   "business.team_message",
@@ -59,45 +56,6 @@ export function teamInAppSuppressed(
   // in-app notices off still pushes (when push is on) but makes no bell row.
   // The producer reads the switch (can_send) and says so in the payload.
   return isTeamNotifyCategory(category) && payload.inapp === false;
-}
-
-// ---------------------------------------------------------------------------
-// Quiet hours (spec rev 3: "Quiet hours 22:00 to 07:00 hold pushes, which stay
-// waiting in Messages"). The drain holds a team row until 07:00 in the
-// person's own time zone (profiles.timezone, the source the legacy path
-// reads); the Mentions tab and Admin Messages already have it.
-// ---------------------------------------------------------------------------
-export const TEAM_QUIET_END_HOUR = 7;
-
-/** The instant quiet hours end (07:00:00 local), or null when it is not quiet. */
-export function teamQuietUntil(
-  timezone: string | null,
-  now: Date = new Date(),
-  endHour: number = TEAM_QUIET_END_HOUR,
-): string | null {
-  if (!isQuietHours(timezone, now, endHour)) return null;
-  let hour = 0, minute = 0, second = 0;
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      hour: "numeric",
-      minute: "numeric",
-      second: "numeric",
-      hour12: false,
-      timeZone: timezone || "America/New_York",
-    }).formatToParts(now);
-    const part = (type: string): number =>
-      Number(parts.find((p) => p.type === type)?.value ?? "0");
-    hour = part("hour") % 24;
-    minute = part("minute");
-    second = part("second");
-  } catch {
-    // An unknown zone counts as quiet (isQuietHours fails closed): hold an hour.
-    return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
-  }
-  const secondsLeft = ((endHour - hour + 24) % 24) * 3600 -
-    minute * 60 - second;
-  return new Date(now.getTime() + Math.max(secondsLeft, 60) * 1000)
-    .toISOString();
 }
 
 const UUID =

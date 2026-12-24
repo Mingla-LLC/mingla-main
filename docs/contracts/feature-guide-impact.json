@@ -144,6 +144,7 @@
     {
       "capability_key": "events-orders-refunds",
       "paths": [
+        "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "supabase/functions/_shared/stripeWebhookRouter.ts",
         "supabase/functions/_shared/businessNotifyTriggers.ts",
         "supabase/functions/_shared/orderRefundWebhookOutcome.ts",
@@ -1801,6 +1802,7 @@
     {
       "capability_key": "events-check-in",
       "paths": [
+        "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "mingla-business/app/event/[id]/scanner/index.tsx",
         "mingla-business/src/components/scanner/DoorGuestSearchSheet.tsx",
         "mingla-business/src/components/scanner/scanResultCopy.ts",
@@ -2031,6 +2033,10 @@
         "mingla-business/src/components/marketing/ComposerMethodCards.tsx",
         "mingla-business/src/components/marketing/ComposerPreviewTabs.tsx",
         "mingla-business/src/components/marketing/ComposerReviewSheet.tsx",
+        "mingla-business/src/utils/marketing/nextMorning.ts",
+        "mingla-business/src/utils/marketing/smsSendWindow.ts",
+        "supabase/functions/_shared/ngSmsEmbargo.ts",
+        "supabase/functions/_shared/quietHours.ts",
         "mingla-business/src/components/marketing/ComposerSentConfirmation.tsx",
         "mingla-business/src/components/marketing/ComposerStepWho.tsx",
         "mingla-business/src/components/marketing/EmailPreviewPane.tsx",
@@ -2070,7 +2076,6 @@
         "supabase/functions/marketing-send/pushCampaign.ts",
         "supabase/migrations/20280401043682_issue_3682_push_campaigns.sql",
         "supabase/migrations/20280405004273_issue_4273_blast_combined_audience.sql",
-        "mingla-business/src/utils/marketing/smsSendWindow.ts",
         "supabase/migrations/20280422004273_issue_4273_buyer_and_follower_auto_optin.sql",
         "supabase/migrations/20280422014273_issue_4273_quote_matches_send_and_honest_count.sql",
         "supabase/migrations/20280424004273_issue_4273_quote_judges_everyone_and_account_optouts.sql",
@@ -2512,7 +2517,6 @@
         "mingla-admin/src/pages/MessagesPage.jsx",
         "mingla-admin/src/services/teamChatService.js",
         "mingla-business/app/account/notifications.tsx",
-        "supabase/functions/_shared/quietHours.ts",
         "mingla-business/app/team/index.tsx",
         "mingla-business/app/+native-intent.tsx",
         "mingla-business/src/components/minglaTeam/TeamCommon.tsx",
@@ -3519,6 +3523,7 @@
     {
       "capability_key": "experiences-create",
       "paths": [
+        "supabase/migrations/20290319013281_issue_3281_per_stop_keeps_ticket.sql",
         "mingla-business/app/experience/create.tsx",
         "mingla-business/src/components/experience/ExperienceCreatorWizard.tsx",
         "supabase/migrations/20280428003645_issue_3645_sell_publish_integrity.sql",
@@ -5413,6 +5418,7 @@
         "supabase/migrations/20290317124931_issue_4931_guest_moments.sql",
         "supabase/migrations/20290317134931_issue_4931_host_moments.sql",
         "supabase/migrations/20290317154931_issue_4931_chat_moments.sql",
+        "supabase/migrations/20290318004931_issue_4931_no_quiet_hours.sql",
         "supabase/migrations/20281124004549_issue_4549_host_push_device_health.sql"
       ]
     },

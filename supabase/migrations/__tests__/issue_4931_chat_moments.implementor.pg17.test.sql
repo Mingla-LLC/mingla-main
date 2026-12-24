@@ -257,10 +257,8 @@ SELECT pg_temp.moment('7 a reply gets its own quiet kind', 'community_reply_push
 \set answer 'WITH c AS (INSERT INTO public.community_post_comments (id, post_id, author_user_id, body, staff_answer) VALUES (pg_temp.id(341), pg_temp.id(340), pg_temp.id(9), ''Here is how'', true)) SELECT 1'
 \set tell 'INSERT INTO public.notification_outbox (category_key, user_id, payload, idempotency_key) VALUES (''business.community_reply'', pg_temp.id(1), jsonb_build_object(''comment_id'', pg_temp.id(341), ''title'', ''Mingla answered your question''), ''business.community.staff_answer:cm'')'
 SELECT pg_temp.moment('7 Mingla''s answer gets the normal kind', 'community_reply_push', '{"owner business.community_answer"}', '{"owner business.community_reply"}', NULL, NULL, :'answer', :'tell');
-SELECT pg_temp.after('7 at night it waits for 8 AM, by day it goes now', 'community_reply_push', ARRAY[:'comment'],
-  $$(SELECT payload->>'type' = 'business.community_new_reply' AND CASE WHEN (now() AT TIME ZONE 'UTC')::time >= '22:00' OR (now() AT TIME ZONE 'UTC')::time < '08:00'
-       THEN status = 'retry_wait' AND (next_attempt_at AT TIME ZONE 'UTC')::time = '08:00' AND next_attempt_at BETWEEN now() AND now() + interval '10 hours'
-       ELSE status = 'pending' END FROM public.notification_outbox WHERE user_id = pg_temp.id(1))$$);
+SELECT pg_temp.after('7 it goes now, at any hour (#4931)', 'community_reply_push', ARRAY[:'comment'],
+  $$(SELECT payload->>'type' = 'business.community_new_reply' AND status = 'pending' AND next_attempt_at IS NULL FROM public.notification_outbox WHERE user_id = pg_temp.id(1))$$);
 
 -- ── 8 nothing here can stop what it watches ─────────────────────────────────
 ALTER FUNCTION public.push_moment_live_v1(text) RENAME TO push_moment_live_away;

@@ -83,7 +83,6 @@ Deno.test("#4959 ADV-3 malformed and switched-off numbers never become recipient
     body: "Mingla: hi",
     switches: SWITCHES,
     suppressions: { phones: new Set(), userIds: new Set() },
-    now: new Date("2026-12-19T12:00:00Z"),
   });
   assertEquals(reach.recipients.map((r) => r.recipient_phone), ["+2348030000009"]);
   assertEquals(reach.reasons.number_wrong, bad.length);
@@ -195,29 +194,16 @@ function recorder(result: Partial<{ status: string; error: string }> = { status:
   return { calls, send };
 }
 
-Deno.test("#4959 ADV-4 a scheduled text started at night holds every row and texts nobody", async () => {
+Deno.test("#4959 ADV-4 a text started at night in Lagos goes to everyone at once (#4931)", async () => {
   const db = drainDb([
     { recipient_phone: "+2348030000001", country: "NG", route: "termii" },
     { recipient_phone: "+12125550123", country: "US", route: "toll_free" },
   ]);
   const out = recorder();
-  // 20:30 UTC = 21:30 Lagos and 15:30 New York: Lagos is closed, New York open.
+  // 20:30 UTC = 21:30 in Lagos.
   await processClaimedTextCampaign(db as never, db.tables.admin_email_log[0] as Row & { id: string }, deps(new Date("2026-12-19T20:30:00Z"), out.send));
-  const [ng, us] = db.tables.admin_text_recipient_deliveries;
-  assertEquals(ng.status, "held");
-  assertEquals(ng.held_until, "2026-12-20T07:00:00.000Z");
-  assertEquals(out.calls.map((c) => c.to), ["+12125550123"], "only the open window is texted");
-  assertEquals(us.status, "accepted");
-  // 08:00 UTC = 03:00 New York, 09:00 Lagos: a fresh US row is held, the Lagos row goes.
-  db.tables.admin_text_recipient_deliveries.push({
-    id: "d-9", person_key: "u:9", campaign_id: "c-1", status: "pending", attempts: 0, next_attempt_at: "2026-01-01T00:00:00Z",
-    recipient_phone: "+13105550123", country: "US", route: "toll_free", personalization: {}, optout_code: null,
-  });
-  ng.next_attempt_at = "2026-01-01T00:00:00Z";
-  await processClaimedTextCampaign(db as never, db.tables.admin_email_log[0] as Row & { id: string }, deps(new Date("2026-12-20T08:00:00Z"), out.send));
-  const la = db.tables.admin_text_recipient_deliveries[2];
-  assertEquals(la.status, "held", "03:00/00:00 in the US is held, never sent");
-  assertEquals(out.calls.map((c) => c.to), ["+12125550123", "+2348030000001"]);
+  assertEquals(db.tables.admin_text_recipient_deliveries.map((r) => [r.status, r.held_until]), [["accepted", null], ["accepted", null]]);
+  assertEquals(out.calls.map((c) => c.to), ["+2348030000001", "+12125550123"]);
 });
 
 Deno.test("#4959 ADV-5 an account opt-out after review is honoured; a last try never becomes a 4th send", async () => {

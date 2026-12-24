@@ -30,7 +30,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "tickets",
     purpose: "update",
     loud: "pop",
-    night: "now",
     link: (data) => {
       const pass = str(data, "guestId", "registrationId");
       return pass ? `mingla://purchases/rsvp/${pass}` : eventLink(data);
@@ -46,7 +45,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "tickets",
     purpose: "update",
     loud: "pop",
-    night: "wait",
     link: eventLink,
     picture: event,
     group: eventGroup,
@@ -55,7 +53,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "tickets",
     purpose: "update",
     loud: "quiet",
-    night: "wait",
     link: (data) => {
       const id = str(data, "orderId");
       return id ? `mingla://purchases/order/${id}` : null;
@@ -67,7 +64,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "orders",
     purpose: "update",
     loud: "pop",
-    night: "now",
     link: (data) => {
       const id = str(data, "venueOrderId");
       return id ? `mingla://purchases/venue_order/${id}` : null;
@@ -80,7 +76,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "orders",
     purpose: "update",
     loud: "pop",
-    night: "now",
     link: (data) => {
       const id = str(data, "venueOrderId");
       return id ? `mingla://purchases/venue_order/${id}` : null;
@@ -93,7 +88,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "news",
     purpose: "promo",
     loud: "quiet",
-    night: "wait",
     link: eventLink,
     picture: event,
     group: (data) => {
@@ -105,7 +99,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "tickets",
     purpose: "update",
     loud: "pop",
-    night: "wait",
     link: plans,
     picture: brand,
   },
@@ -113,7 +106,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "tickets",
     purpose: "update",
     loud: "pop",
-    night: "wait",
     link: plans,
     picture: brand,
   },
@@ -122,7 +114,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "tickets",
     purpose: "update",
     loud: "pop",
-    night: "now",
     picture: event,
     group: eventGroup,
   },
@@ -130,7 +121,6 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "money",
     purpose: "update",
     loud: "pop",
-    night: "wait",
     link: (data) => {
       const id = str(data, "orderId");
       return id ? `mingla://purchases/order/${id}` : str(data, "deepLink");
@@ -140,11 +130,10 @@ export const guestMomentsKinds: Record<string, PushKind> = {
     channel: "tickets",
     purpose: "update",
     loud: "pop",
-    night: "wait",
     link: eventLink,
     picture: event,
     group: eventGroup,
   },
-  "venue_membership_ended": { channel: "updates", purpose: "update", loud: "pop", night: "wait", picture: brand },
-  "venue_membership_lapsed": { channel: "updates", purpose: "update", loud: "pop", night: "wait", picture: brand },
+  "venue_membership_ended": { channel: "updates", purpose: "update", loud: "pop", picture: brand },
+  "venue_membership_lapsed": { channel: "updates", purpose: "update", loud: "pop", picture: brand },
 };

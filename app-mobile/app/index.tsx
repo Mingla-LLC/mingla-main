@@ -1366,7 +1366,7 @@ function AppContent() {
   useTrialExpiryTracking(user?.id);
   // ───────────────────────────────────────────────────────────────────────────
 
-  // V2: Update user timezone on authentication for server-side quiet hours
+  // V2: Update user timezone on authentication for messages sent at a local time
   useEffect(() => {
     if (user?.id) {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;

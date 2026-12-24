@@ -7,7 +7,7 @@
 //     read by any send path since #4273 country switches) still parses per
 //     country; marketing switches now live in public.sms_country_switches
 //     (issue_4273_sms_country_switches.implementor.test.ts).
-// T-D every mapped country has a quiet-hours window and a sender route.
+// T-D every mapped country has a sender route.
 // T-E windows: France never on Sunday and until 21:30; Toronto 07:30 is held;
 //     a number that can be in two zones is held to the stricter one.
 // T-F a text to an alphanumeric-sender country ends with the opt-out link, the
@@ -32,8 +32,6 @@ import {
   smsMarketingCountry,
 } from "../e164Country.ts";
 import {
-  isWithinSmsWindow,
-  msUntilSmsWindowOpens,
   SMS_COUNTRIES,
 } from "../smsCountries.ts";
 import {
@@ -249,13 +247,8 @@ Deno.test("#4273 T-C one switch per country; absent is off; US carries nobody el
   assertEquals(resolveSmsCountryLive("GB", bad), false);
 });
 
-Deno.test("#4273 T-D every mapped country has a window and a sender route", () => {
+Deno.test("#4273 T-D every mapped country has a sender route", () => {
   assertEquals(Object.keys(SMS_COUNTRIES).sort(), PAYOUT);
-  for (const country of PAYOUT) {
-    assert(
-      SMS_COUNTRIES[country].window.start < SMS_COUNTRIES[country].window.end,
-    );
-  }
   // #4273 country switches: every mapped country has a sender route once
   // switched on in public.sms_country_switches (except a needs-number one).
   const snap = (over: Record<string, string>, sid: string | null) =>
@@ -292,44 +285,6 @@ Deno.test("#4273 T-D every mapped country has a window and a sender route", () =
     "needs a local number",
   );
   assertEquals(smsMarketingRouteFromSwitches("HU", all), null);
-});
-
-Deno.test("#4273 T-E windows: France, Canada, and two-zone countries", () => {
-  // Sunday 2026-11-08 10:00 Paris (09:00 UTC) is never allowed.
-  assertEquals(
-    isWithinSmsWindow(SAMPLE.FR, "FR", new Date("2026-11-08T09:00:00Z")),
-    false,
-  );
-  // Saturday 2026-11-07 21:15 Paris (20:15 UTC) is allowed; 21:45 is not.
-  assertEquals(
-    isWithinSmsWindow(SAMPLE.FR, "FR", new Date("2026-11-07T20:15:00Z")),
-    true,
-  );
-  assertEquals(
-    isWithinSmsWindow(SAMPLE.FR, "FR", new Date("2026-11-07T20:45:00Z")),
-    false,
-  );
-  // Toronto 416 at 07:30 EST (12:30 UTC) is held; at 08:00 it opens.
-  const toronto = "+14165550142";
-  assertEquals(
-    isWithinSmsWindow(toronto, "CA", new Date("2026-11-09T12:30:00Z")),
-    false,
-  );
-  assertEquals(
-    msUntilSmsWindowOpens(toronto, "CA", new Date("2026-11-09T12:30:00Z")),
-    30 * 60 * 1000,
-  );
-  // Portugal: 08:30 Lisbon is 07:30 in the Azores, so it is held.
-  assertEquals(
-    isWithinSmsWindow(SAMPLE.PT, "PT", new Date("2026-11-09T08:30:00Z")),
-    false,
-  );
-  assertEquals(
-    isWithinSmsWindow(SAMPLE.PT, "PT", new Date("2026-11-09T09:30:00Z")),
-    true,
-  );
-  // An unmapped country has no window.
-  assertEquals(isWithinSmsWindow("+233241234567", null, new Date()), false);
 });
 
 Deno.test("#4273 T-F the opt-out link replaces STOP where no reply works, and the quote measures it", async () => {

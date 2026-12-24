@@ -6,7 +6,7 @@
  * the primary user action. Failures are logged but never thrown.
  *
  * Routes through notify-dispatch via the notify-message edge function,
- * which handles: DB row insert, preference checks, quiet hours,
+ * which handles: DB row insert, preference checks,
  * rate limiting, idempotency, and OneSignal push delivery.
  */
 import { supabase } from './supabase';

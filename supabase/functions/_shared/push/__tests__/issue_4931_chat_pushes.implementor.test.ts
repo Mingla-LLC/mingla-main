@@ -1,6 +1,5 @@
 // MINGLA-INVARIANT: I-4931-CHAT-ONE-NOTIFICATION | issue #4931 | On our own sender a group chat is one notification: every message updates it, one sound per 5 minutes, and a tag always sounds once.
 // MINGLA-INVARIANT: I-4931-CHAT-MUTE-HOLDS | issue #4931 | Muting a chat or a friend stops their messages and shared cards; only a tag gets through, and only on our own sender.
-// MINGLA-INVARIANT: I-4931-NIGHT-RULE | issue #4931 | At night only our own sender may send: chats without sound, urgent kinds as normal. Everyone on the old provider waits until morning, as before.
 //
 // Runs the real notify-message and notify-dispatch over HTTP against a small in-memory database.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
@@ -257,27 +256,23 @@ test("muting a friend stops their messages and shared cards; so does muting the 
   }
 });
 
-test("at night our own sender delivers a chat without sound and an urgent push with it; the rest waits", async () => {
-  const waiting = () => (db.notification_outbox ?? []).map((r) => r.payload.legacy.type);
+test("at 2 in the morning a push goes at once, with its usual sound, on either sender", async () => {
   const notice = (type: string) => dispatch({ userId: ANNA, type, title: "Title", body: "Body", data: {}, idempotencyKey: type });
-
-  reset({ night: true });
-  await say(M1, DM);
-  await notice("calendar_reminder_today");
-  await notice("friend_request_received");
-  assertEquals(to(ANNA).map((p) => [p.kind, p.silent]), [["direct_message_received", true], ["calendar_reminder_today", false]]);
-  assertEquals(waiting(), ["friend_request_received"]);
-
-  reset({ night: true, route: "provider" });
-  await say(M1, DM);
-  await notice("calendar_reminder_today");
-  await notice("friend_request_received");
-  assertEquals([queued, oldProvider], [[], []]);
-  assertEquals(waiting(), ["direct_message_received", "calendar_reminder_today", "friend_request_received"]);
-
-  reset();
-  await say(M1, DM);
-  assertEquals(to(ANNA).map((p) => p.silent), [false], "by day a chat sounds");
+  for (const sender of ["mingla", "provider"] as const) {
+    const sent: unknown[] = [];
+    for (const night of [true, false]) {
+      reset({ night, route: sender });
+      await say(M1, DM);
+      await notice("calendar_reminder_today");
+      await notice("friend_request_received");
+      assertEquals(db.notification_outbox ?? [], [], "nothing waits");
+      sent.push(sender === "mingla" ? to(ANNA).map((p) => [p.kind, p.silent]) : oldProvider.map((p) => p.data.type));
+    }
+    assertEquals(sent[0], sent[1], "night is the same as day");
+    assertEquals(sent[0], sender === "mingla"
+      ? [["direct_message_received", false], ["calendar_reminder_today", false], ["friend_request_received", false]]
+      : ["direct_message_received", "calendar_reminder_today", "friend_request_received"]);
+  }
 });
 
 test("a pay link opens the order in the app and still opens the payment page", async () => {
@@ -336,7 +331,7 @@ const groupMessage = (messageId: string, more: Row = {}): DispatchV2Input => ({
 });
 const category = (key: string) => ({ key, is_transactional: true, urgency: "high", active: true, default_channels: ["inapp", "push"] });
 
-test("a brand group chat: one notification that updates, quiet follow-ups, a tag that sounds, silent at night", async () => {
+test("a brand group chat: one notification that updates, quiet follow-ups, a tag that sounds, at night too", async () => {
   reset();
   db.notification_categories = [category("business.brand_group_message")];
   for (const input of [groupMessage(M1), groupMessage(M2), groupMessage(M3, { mentioned: true })]) {
@@ -353,18 +348,19 @@ test("a brand group chat: one notification that updates, quiet follow-ups, a tag
   reset({ night: true });
   db.notification_categories = [category("business.brand_group_message")];
   await dispatchV2(client, groupMessage(M3, { mentioned: true }));
-  assertEquals(queued.map((p) => p.silent), [true]);
+  assertEquals(queued.map((p) => p.silent), [false]);
 });
 
-test("a team chat waits for morning on the old provider and goes out at night on ours", async () => {
+test("team pushes go out at night, on either sender", async () => {
   for (const sender of ["mingla", "provider"] as const) {
     reset({ night: true, route: sender });
     db.notification_categories = [category("business.team_message"), category("business.team_due")];
     const drain = (key: string, payload: Row) =>
       processGenericOutcome(client, { id: id(97), category_key: key, user_id: ANNA, payload, idempotency_key: key }, BASE, SERVICE);
     const message = { thread_id: id(50), message_id: M1, deep_link: `mingla-business://team/${id(50)}` };
-    assertEquals(await drain("business.team_message", message), sender === "mingla" ? "done" : "held");
-    assertEquals(queued.map((p) => [p.kind, p.silent, p.data.threadId]), sender === "mingla" ? [["business.team_message", true, id(50)]] : []);
-    assertEquals(await drain("business.team_due", {}), "held", "a due date waits on both");
+    assertEquals(await drain("business.team_message", message), "done");
+    if (sender === "mingla") {
+      assertEquals(queued.map((p) => [p.kind, p.silent, p.data.threadId]), [["business.team_message", false, id(50)]]);
+    } else assertEquals(oldProvider.length, 1);
   }
 });

@@ -57,15 +57,6 @@
     "friends_going": "Vrienden die uitgaan",
     "friends_going_hint": "Als een goede vriend naar een evenement gaat"
   },
-  "quiet_hours": {
-    "title": "Stille uren",
-    "label": "Stille uren",
-    "schedule": "22:00 - 08:00",
-    "active": "Actief",
-    "messages_label": "Berichten tijdens stille uren",
-    "messages_hint": "Sta DM's toe tussen 22:00 en 08:00",
-    "error_update": "Instelling voor stille uren kon niet worden bijgewerkt."
-  },
   "app_info": {
     "title": "App-informatie",
     "app_version": "App-versie"

@@ -136,8 +136,8 @@ describe("#4959 T-A3 the review ticks (SC-10)", () => {
 describe("#4959 T-A4 counts, reasons and blockers", () => {
   it("the count line per channel", () => {
     const text = { can_text: 1402, left_out: 318, held: 26 };
-    assert.deepEqual(countLine("text", { text }), { main: "1,402 can be texted", extra: "318 left out", held: "26 held" });
-    assert.deepEqual(countLine("text", { text: { can_text: 0, left_out: 9, held: 0 } }), { main: "0 can be texted", extra: "everyone is left out", held: null });
+    assert.deepEqual(countLine("text", { text }), { main: "1,402 can be texted", extra: "318 left out" });
+    assert.deepEqual(countLine("text", { text: { can_text: 0, left_out: 9, held: 0 } }), { main: "0 can be texted", extra: "everyone is left out" });
     assert.equal(countLine("both", { email: { will_receive: 461, matched: 515 }, text }).main, "461 emails · 1,402 texts");
     assert.equal(countLine("email", { email: { will_receive: 461, matched: 515 } }).extra, "54 left out");
   });
@@ -392,7 +392,7 @@ describe("#4959 retest items 1, 4, 5 (layout)", () => {
     const text = read("components/email/TextReachPopover.jsx");
     assert.match(row, /min-\[1280px\]:flex-nowrap \[&>\*:not\(\[data-audience-summary\]\)\]:shrink-0" data-audience-row/);
     assert.match(row, /<span className="min-w-0 truncate" title=\{`\$\{fmt\(state\.willReceive\)\} will receive · \$\{fmt\(state\.leftOut\)\} left out`\}>/);
-    assert.match(text, /<span className="min-w-0 truncate" title=\{\[line\.main, line\.extra, line\.held\]/);
+    assert.match(text, /<span className="min-w-0 truncate" title=\{\[line\.main, line\.extra\]/);
     assert.match(text, /className="shrink-0 whitespace-nowrap text-\[var\(--color-text-primary\)\] underline">\(why\)/);
   });
   it("5: the toolbar never scrolls sideways; every insert tool is also in the More menu", () => {
