@@ -246,6 +246,33 @@ BEGIN
   PERFORM pg_temp.eq('B-SWEEP-AGAIN nothing left to find', public.loyalty_sweep(pg_temp.u('b'))::text, '0');
 END $t$;
 
+-- ── Nothing but loyalty is written ──────────────────────────────────────────
+-- Orders, refunds, payouts, tickets and everything else read the same before
+-- and after a check-in is worked out, a reward is given and time passes.
+CREATE FUNCTION pg_temp.others() RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE r record; v jsonb := '{}'; x text;
+BEGIN
+  FOR r IN SELECT c.oid::regclass AS t, c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname NOT LIKE 'loyalty\_%' LOOP
+    EXECUTE format('SELECT md5(string_agg(h, ''-'' ORDER BY h)) FROM (SELECT md5(t::text) h FROM %s t) z', r.t) INTO x;
+    v := v || jsonb_build_object(r.relname, x);
+  END LOOP;
+  RETURN v;
+END $f$;
+DO $t$
+DECLARE v_was jsonb; v_is jsonb;
+BEGIN
+  PERFORM pg_temp.person('mon'); PERFORM pg_temp.stamps('b', 'mon', 5); PERFORM pg_temp.buy('mo', 'e1', 'mon', 2, 4000);
+  PERFORM pg_temp.come('mo1'); PERFORM pg_temp.refund('mo', 1000);
+  v_was := pg_temp.others();
+  PERFORM pg_temp.work();
+  PERFORM pg_temp.as_a('mon', format('public.loyalty_reward_use(%L)', pg_temp.reward('b', 'mon')));
+  PERFORM pg_temp.as_a('b_owner', format('public.loyalty_reward_give(%L, %L, ''given'')', pg_temp.u('e1'), pg_temp.reward('b', 'mon')));
+  PERFORM public.loyalty_care(); PERFORM public.loyalty_nightly();
+  v_is := pg_temp.others();
+  PERFORM pg_temp.eq('M-GIVEN', (SELECT state FROM public.loyalty_rewards WHERE id = pg_temp.reward('b', 'mon')), 'used');
+  PERFORM pg_temp.ok(format('M-MONEY %s other tables, changed: %s', (SELECT count(*) FROM jsonb_object_keys(v_was)), (SELECT string_agg(key, ', ') FROM jsonb_each_text(v_was) w WHERE w.value IS DISTINCT FROM v_is->>w.key)), v_was = v_is AND v_was ?& ARRAY['orders','refunds','tickets','order_line_items']);
+END $t$;
+
 -- ── The records hold ────────────────────────────────────────────────────────
 DO $t$
 DECLARE v text; v_out jsonb; q text;

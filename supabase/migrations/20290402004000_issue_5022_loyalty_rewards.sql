@@ -36,11 +36,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
     UNION ALL
     SELECT x.matched_user_id, x.checked_in_at, e.id, NULL, NULL FROM c JOIN public.events e ON e.brand_id = c.brand_id JOIN public.event_rsvps r ON r.event_id = e.id
       JOIN public.event_rsvp_guests x ON x.rsvp_id = r.id AND x.claimed_at IS NOT NULL AND x.checked_in_at >= now() - interval '6 months' AND x.checked_in_at < c.until),
-  latest AS (SELECT DISTINCT ON (came.account_id) came.* FROM came WHERE came.account_id IS NOT NULL ORDER BY came.account_id, came.at DESC)
+  latest AS (SELECT DISTINCT ON (came.account_id) came.* FROM came WHERE came.account_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM c JOIN public.loyalty_holders h ON h.card_id = c.id WHERE h.account_id = came.account_id AND h.head_start_on IS NOT NULL) ORDER BY came.account_id, came.at DESC)
   SELECT l.account_id, l.at, public.loyalty_host_day(l.event_id, l.event_date_id, l.booked_start_at, l.at)
     FROM latest l, c
    WHERE public.loyalty_may_earn(c.brand_id, l.event_id, l.account_id)
-     AND NOT EXISTS (SELECT 1 FROM public.loyalty_head_starts s WHERE s.card_id = c.id AND s.fingerprint = ANY (public.loyalty_fingerprints(l.account_id)))
+     -- One look per fingerprint; comparing every person with every past head start takes minutes.
+     AND NOT EXISTS (SELECT 1 FROM unnest(public.loyalty_fingerprints(l.account_id)) f JOIN public.loyalty_head_starts s ON s.card_id = c.id AND s.fingerprint = f)
 $fn$;
 
 CREATE FUNCTION public.loyalty_head_start_people(p_card_id uuid) RETURNS integer
