@@ -82,6 +82,7 @@ CREATE TEMP TABLE got AS SELECT public.city_report_read(pg_temp.u(11), pg_temp.u
 SELECT pg_temp.ok((SELECT r ->> 'state' = 'first_scan' AND r ->> 'city' = 'Lagos' AND r #>> '{self,start_time}' = '22:00' AND r #>> '{self,category}' = 'nightlife' FROM got), 'before the first scan the report still opens');
 SELECT pg_temp.ok((SELECT string_agg(i ->> 'title', ',' ORDER BY i ->> 'title') = 'Brunch list,Island tasting,Lagoon Sessions,Name only' FROM got, jsonb_array_elements(r #> '{dates,0,events}') i), 'every public listing that night and nothing else');
 SELECT pg_temp.ok((SELECT i ->> 'venue' IS NULL AND (i ->> 'address_hidden')::boolean FROM got, jsonb_array_elements(r #> '{dates,0,events}') i WHERE i ->> 'title' = 'Lagoon Sessions'), 'a hidden address stays hidden');
+SELECT pg_temp.ok((SELECT i ->> 'venue' = 'Nok' FROM got, jsonb_array_elements(r #> '{dates,0,events}') i WHERE i ->> 'title' = 'Island tasting'), 'an experience shows its stop''s name, never the street');
 SELECT pg_temp.ok((SELECT i ->> 'price' = 'Free' AND (i ->> 'daytime')::boolean AND i #>> '{mingla_path,brand_slug}' = 'lagoon-5023' FROM got, jsonb_array_elements(r #> '{dates,0,events}') i WHERE i ->> 'title' = 'Brunch list'), 'an RSVP reads as free, with its link');
 SELECT pg_temp.ok(public.city_report_read(pg_temp.u(11), pg_temp.u(114)) ->> 'state' = 'online', 'online has no city');
 SELECT pg_temp.ok(public.city_report_read(pg_temp.u(11), pg_temp.u(115)) ->> 'state' = 'no_location', 'no place yet');

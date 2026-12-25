@@ -730,7 +730,9 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $f$
   mingla AS (
     SELECT DISTINCT ON (e.id) e.id, e.title, public.city_report_norm(e.title) AS norm, e.event_type, e.brand_id = p_brand AS yours, b.slug AS brand_slug, e.slug,
            public.issue_2489_address_withheld(e.theme) AS withheld,
-           CASE WHEN public.issue_2489_address_withheld(e.theme) THEN NULL ELSE COALESCE(NULLIF(btrim(e.location_text), ''),
+           CASE WHEN public.issue_2489_address_withheld(e.theme) THEN NULL ELSE COALESCE(
+             -- An experience's own location line can hold a street its host shares only after booking; a stop's place name is always public.
+             CASE WHEN e.event_type <> 'experience' THEN NULLIF(btrim(e.location_text), '') END,
              (SELECT s.place_name FROM public.experience_stops s WHERE s.event_id = e.id ORDER BY s.stop_order, s.id LIMIT 1)) END AS venue,
            public.city_report_category(e.party_types, e.event_type) AS category, (d.start_at AT TIME ZONE COALESCE(d.timezone, r.timezone))::time AS at,
            CASE WHEN e.event_type = 'rsvp' THEN 'Free' ELSE public.city_report_price(public.discover_v2_from_price_minor(e.id)::bigint, COALESCE(e.currency::text, b.pricing_currency)) END AS price,
