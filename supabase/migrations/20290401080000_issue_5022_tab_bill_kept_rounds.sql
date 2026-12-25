@@ -10,6 +10,8 @@
 --     (round_on_sent_bill). A bill that failed no longer holds its rounds; if
 --     it is paid late and covers more than the rounds kept, it is refunded in
 --     full and the tab stays open for payment.
+--   * The staff screen's figures also carry what the phone would charge, with
+--     the fees and tax the brand passes on (issue_5022_tab_phone_bill).
 -- A guest's own order cancelled before its payment arrived follows the same
 -- rule as a late bill: the payment is refunded in full, once, on either
 -- provider, and it takes no stock, uses no discount and earns no referral.
@@ -224,6 +226,40 @@ BEGIN
 END;
 $function$;
 
+-- What a bill to the guest's phone charges for these amounts, line by line:
+-- billToPhone's pricing (venue-order-staff, computeVenueOrderMoney), through
+-- the same pricing inputs and the shared compute_all_in_cents. Null when the
+-- brand has no currency to charge in: the bill is refused then too.
+CREATE OR REPLACE FUNCTION public.issue_5022_tab_phone_bill(
+  p_brand_id uuid, p_venue_id uuid, p_subtotal_cents integer, p_service_charge_cents integer, p_tip_cents integer)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT jsonb_build_object(
+    'subtotalCents', p_subtotal_cents,
+    'serviceChargeCents', p_service_charge_cents,
+    'feesAndTaxCents', b.buyer - p_subtotal_cents - p_service_charge_cents + t.tax,
+    'tipCents', p_tip_cents,
+    'totalCents', b.buyer + t.tax + p_tip_cents,
+    'currency', upper(btrim(i.pricing_currency)))
+  FROM public.resolve_brand_pricing_inputs(p_brand_id, p_venue_id) i
+  -- 300: MINGLA_SERVICE_FEE_BPS.
+  CROSS JOIN LATERAL (SELECT public.compute_all_in_cents(
+    p_subtotal_cents + p_service_charge_cents, i.pass_mingla_fee, i.pass_service_fee,
+    i.effective_take_rate_bps, 300) AS buyer) b
+  -- Only Nigerian VAT (Paystack) is added on top; elsewhere tax is inside the price.
+  CROSS JOIN LATERAL (SELECT CASE
+    WHEN i.pass_tax AND lower(btrim(i.payment_provider)) = 'paystack'
+      THEN round(b.buyer::numeric * coalesce(i.vat_rate_bps, 0) / 10000)::integer
+    ELSE 0 END AS tax) t
+  WHERE length(btrim(i.pricing_currency)) = 3;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_tab_phone_bill(uuid, uuid, integer, integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_5022_tab_phone_bill(uuid, uuid, integer, integer, integer) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.biz_venue_tab_summaries(p_brand_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -256,7 +292,12 @@ BEGIN
       coalesce(agg.subtotal_cents, 0)        AS "outstandingSubtotalCents",
       coalesce(agg.service_charge_cents, 0)  AS "outstandingServiceChargeCents",
       coalesce(agg.tip_cents, 0)             AS "outstandingTipCents",
-      coalesce(agg.total_cents, 0)           AS "outstandingTotalCents"
+      coalesce(agg.total_cents, 0)           AS "outstandingTotalCents",
+      -- #5022: what the guest's phone is charged. A bill already out says so
+      -- itself; otherwise it is priced as the bill would be.
+      coalesce(bill.sent, public.issue_5022_tab_phone_bill(
+        s.brand_id, s.venue_id, coalesce(agg.subtotal_cents, 0),
+        coalesce(agg.service_charge_cents, 0), coalesce(agg.tip_cents, 0))) AS "phoneBill"
     FROM public.venue_order_sessions s
     LEFT JOIN public.qr_spots spot ON spot.id = s.qr_spot_id
     LEFT JOIN LATERAL (
@@ -271,6 +312,21 @@ BEGIN
          -- The rule the close and the phone bill use (#5022).
          AND public.issue_5022_round_on_tab_bill(o)
     ) agg ON true
+    LEFT JOIN LATERAL (
+      SELECT jsonb_build_object(
+               'subtotalCents', b.subtotal_cents,
+               'serviceChargeCents', b.service_charge_cents,
+               'feesAndTaxCents', b.buyer_subtotal_cents - b.subtotal_cents - b.service_charge_cents + b.tax_amount_cents,
+               'tipCents', b.tip_cents,
+               'totalCents', b.total_cents,
+               'currency', b.currency) AS sent
+        FROM public.venue_orders b
+       WHERE b.session_id = s.id AND s.tab_state = 'settling'
+         AND b.metadata->>'tab_settlement' = 'true'
+         AND b.money_path = 'mingla' AND b.payment_status = 'pending'
+       ORDER BY b.created_at DESC
+       LIMIT 1
+    ) bill ON true
     WHERE s.brand_id = p_brand_id
       AND s.tab_state IN ('open','settling')
   ) t;

@@ -152,6 +152,36 @@ Deno.test("#5022 only a worded refusal is passed on: no sentence, a server fault
   assertEquals(other.code, "EDGE_FAILED");
 });
 
+Deno.test("#5022 the staff screen's phone amount is what the bill charges", () => {
+  // G2 and G8 to G10 of issue_5022_tab_bill_kept_rounds.implementor.pg17.test.sql.
+  const charged = (
+    amounts: [number, number, number],
+    region: "US" | "NG",
+    fees: boolean,
+    tax: boolean,
+  ) => {
+    const money = computeVenueOrderMoney({
+      subtotalCents: amounts[0],
+      serviceChargeBps: 0,
+      serviceChargeCentsOverride: amounts[1],
+      tipBps: null,
+      tipFlatCents: amounts[2] > 0 ? amounts[2] : null,
+      switches: { pass_tax: tax, pass_mingla_fee: fees, pass_service_fee: fees },
+      region,
+      currency: region === "NG" ? "NGN" : "USD",
+      effectiveTakeRateBps: 150,
+      takeRateSource: "brand_override",
+      serviceFeeBps: 300,
+      vatRateBps: region === "NG" ? 750 : 0,
+    });
+    return [money.feesAndTaxCents, money.totalCents];
+  };
+  assertEquals(charged([3480, 348, 200], "US", true, true), [172, 4200]);
+  assertEquals(charged([500000, 50000, 1000], "NG", true, true), [67856, 618856]);
+  assertEquals(charged([20, 0, 0], "NG", false, true), [2, 22]);
+  assertEquals(charged([500000, 50000, 1000], "NG", false, false), [0, 551000]);
+});
+
 /** A webhook client: what finalize answers, and every table that is read. */
 const webhookClient = (answer: Record<string, unknown>) => {
   const reads: string[] = [];

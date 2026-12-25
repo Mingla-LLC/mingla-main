@@ -164,6 +164,47 @@ SELECT public.t50_close('i', 'venue_collected');
 SELECT public.t50_cancel('i3');
 SELECT public.t50_eq(public.t50_states(ARRAY['i3']), 'paid', 'E1 a paid round that is cancelled stays paid');
 
+-- G. What the phone would be charged, beside the tab's own figures. The same
+-- amounts are priced by the edge engine in
+-- issue_5022_tab_bill_kept_rounds.implementor.test.ts.
+CREATE FUNCTION public.t50_phone(p_tab text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE v text;
+BEGIN
+  PERFORM public.t50_as(public.t50_id('owner'));
+  SELECT public.t50_lines(t->'phoneBill') INTO v
+  FROM jsonb_array_elements(public.biz_venue_tab_summaries(public.t50_id('brand'))->'tabs') t
+  WHERE t->>'sessionId' = public.t50_s(p_tab)::text;
+  PERFORM public.t50_service();
+  RETURN v;
+END $f$;
+CREATE FUNCTION public.t50_lines(p jsonb) RETURNS text LANGUAGE sql AS $f$
+  SELECT concat_ws(' ', p->>'subtotalCents', p->>'serviceChargeCents', p->>'feesAndTaxCents', p->>'tipCents', p->>'totalCents', p->>'currency') $f$;
+SELECT public.t50_tab('q', '[{"k":"1","lines":[{"item":"meal","qty":1,"save":520,"discount":"d_auto"}],"opts":{"sc_bps":1000}},{"k":"2","lines":[{"item":"cocktail","qty":1}],"opts":{"sc_bps":1000,"tip":200}},{"k":"3","lines":[{"item":"fish","qty":1}]}]');
+SELECT public.t50_cancel('q3');
+UPDATE public.brands SET take_rate_bps_override = 150, default_pass_mingla_fee = false, default_pass_service_fee = false, default_pass_tax = false
+WHERE id IN (public.t50_id('brand'), public.t50_id('brand2'));
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 0 200 4028 USD', 'G1 nothing passed on: the phone is charged what the tab shows');
+UPDATE public.brands SET default_pass_mingla_fee = true, default_pass_service_fee = true, default_pass_tax = true WHERE id = public.t50_id('brand');
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G2 fees passed on: they are on their own line and in the total');
+SELECT public.t50_eq(public.t50_screen('q'), '2 3480 348 200 4028', 'G3 the tab''s own figures are as they were');
+-- The bill goes out at 4200; then the brand stops passing fees on.
+CREATE TEMP TABLE t50_q AS SELECT public.t50_close('q', 'bill_to_phone') AS owed;
+INSERT INTO t50_ids SELECT 'bill_q', public.t50_bill('q', owed) FROM t50_q;
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G4 a bill not sent yet is priced, not read');
+SELECT public.t50_ok((public.t50_send('q', public.t50_id('bill_q'), owed, '{"buyer_subtotal_cents":4000,"total_cents":4200,"pass_mingla_fee":true,"pass_service_fee":true,"effective_take_rate_bps":150,"service_fee_bps":300,"mingla_fee_cents":57,"platform_service_fee_cents":115}')->>'ok')::boolean, 'G5 the bill is sent') FROM t50_q;
+UPDATE public.brands SET default_pass_mingla_fee = false, default_pass_service_fee = false WHERE id = public.t50_id('brand');
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G6 a bill already out shows what it charges, whatever changed since');
+SELECT public.t50_tab('r', '[{"k":"1","lines":[{"item":"meal","qty":1}]}]');
+SELECT public.t50_cancel('r1');
+SELECT public.t50_eq(public.t50_phone('r'), '0 0 0 0 0 USD', 'G7 nothing to pay: nothing to charge');
+-- Naira: VAT goes on top of the fees; a half rounds up.
+UPDATE public.brands SET default_pass_mingla_fee = true, default_pass_service_fee = true, default_pass_tax = true WHERE id = public.t50_id('brand2');
+SELECT public.t50_eq(public.t50_lines(public.issue_5022_tab_phone_bill(public.t50_id('brand2'), public.t50_id('venue2'), 500000, 50000, 1000)), '500000 50000 67856 1000 618856 NGN', 'G8 fees and VAT');
+UPDATE public.brands SET default_pass_mingla_fee = false, default_pass_service_fee = false WHERE id = public.t50_id('brand2');
+SELECT public.t50_eq(public.t50_lines(public.issue_5022_tab_phone_bill(public.t50_id('brand2'), public.t50_id('venue2'), 20, 0, 0)), '20 0 2 0 22 NGN', 'G9 VAT alone, half up');
+UPDATE public.brands SET default_pass_tax = false WHERE id = public.t50_id('brand2');
+SELECT public.t50_eq(public.t50_lines(public.issue_5022_tab_phone_bill(public.t50_id('brand2'), public.t50_id('venue2'), 500000, 50000, 1000)), '500000 50000 0 1000 551000 NGN', 'G10 nothing passed on');
+
 -- H. A guest's order cancelled before its payment arrived.
 SELECT public.t50_as(public.t50_id('owner'));
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'menu', true, NULL, NULL, NULL, 't5022-menu-on', true);
@@ -233,7 +274,7 @@ SELECT public.t50_eq(public.t50_late('wrong'), 'failed cancelled 0 0 released0 0
 
 -- F. Who may call the new pieces.
 SELECT public.t50_ok(NOT has_function_privilege(r, f, 'EXECUTE'), 'F1 ' || r || ' cannot call ' || split_part(f, '(', 1))
-FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)']) f;
+FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)', 'public.issue_5022_tab_phone_bill(uuid,uuid,integer,integer,integer)']) f;
 SELECT public.t50_as(public.t50_id('stranger'));
 SELECT public.t50_raises(format('SELECT public.biz_venue_order_transition(%L, ''cancelled'', NULL)', public.t50_id('d1')), 'not_authorized', 'F2 a stranger cancels nothing');
 SELECT public.t50_raises(format('SELECT public.biz_venue_tab_close(%L, ''bill_to_phone'')', public.t50_s('d')), 'not_authorized', 'F3 nor closes a tab');
