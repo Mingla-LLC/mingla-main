@@ -534,6 +534,7 @@ test("a paid order with every ticket held works as before", async () => {
   reset({ orderOver: { payment_status: "paid" }, tickets });
   const first = await downloadPdf();
   assertEquals([first.path, first.codes], [FULL_PATH, ["qr:a", "qr:b"]]);
+  assert(first.text.includes("22 Aug"), first.text);
   assertEquals(world.order!.ticket_pdf_path, FULL_PATH);
   await downloadPdf();
   assertEquals(uploads().length, 1);
