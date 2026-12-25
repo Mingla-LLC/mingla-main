@@ -441,9 +441,9 @@ export const RULES = [
   },
   {
     file: "app/account/support.tsx",
-    why: "spec 4.3: the route statically imports only the shell; Ari's chat and the conversation load lazily",
-    has: ["AnnouncementsPanel", "SupportColumn", "HelpSupportHubTabs", "resolveHelpSupportEntry", "useCommunityUnreadCount"],
-    lacks: [/from "[^"]*(?:AriChatScreen|SupportThread|SupportPersonPane|SupportTabPanel|supportService|supportRequestModel|supportHandoverService|helpSupportLastTab|CommunityTabPanel|GuidesTabPanel)"/, /React\.lazy\(/, /\bTextInput\b/, "community-floating-action"],
+    why: "spec 4.3: the route statically imports only the shell; Ari's chat and the conversation load lazily. #4931: it is support only, and an old announcement link goes to the notifications list",
+    has: ["SupportColumn", "resolveHelpSupportEntry", "notificationsLinkFor(", "<Redirect href={"],
+    lacks: [/AnnouncementsPanel|HelpSupportHubTabs|useCommunityUnreadCount/, /from "[^"]*(?:AriChatScreen|SupportThread|SupportPersonPane|SupportTabPanel|supportService|supportRequestModel|supportHandoverService|helpSupportLastTab|CommunityTabPanel|GuidesTabPanel)"/, /React\.lazy\(/, /\bTextInput\b/, "community-floating-action"],
   },
   {
     file: "src/components/support/LazySupportScreens.tsx",
@@ -452,8 +452,6 @@ export const RULES = [
     lacks: [/React\.lazy\(/, /from "[^"]*AriChatScreen"/],
   },
   ...[
-    "src/components/support/AnnouncementsPanel.tsx",
-    "src/components/support/HelpSupportHubTabs.tsx",
     "src/components/support/helpSupportRoute.ts",
     "src/components/support/helpSupportHubCopy.ts",
     "src/components/support/supportHandover.ts",
