@@ -203,7 +203,7 @@ jest.mock("expo-router", () => ({
 }));
 
 jest.mock("../../../services/supabase", () => ({
-  supabase: { auth: { getUser: async () => ({ data: { user: { id: "u-1890" } } }) } },
+  supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "u-1890" } } } }) } },
 }));
 
 jest.mock("../../../utils/platformImagePicker", () => ({

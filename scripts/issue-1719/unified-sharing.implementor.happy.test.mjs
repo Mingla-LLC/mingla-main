@@ -415,6 +415,8 @@ test('H19 concurrent identical sends single-flight and conflicting notes seriali
       if (specifier === '@react-native-async-storage/async-storage') return { __esModule:true, default:asyncStorage };
       if (specifier === '@mingla/sharing') return sharing;
       if (specifier === './supabase') return { supabase };
+      // #4943: who is signed in comes from the held session; sending a share never asks.
+      if (specifier === './sessionUser') return { getSessionUser: async () => assert.fail('unexpected sign-in read') };
       // #4656: the one secure id owner; Node has crypto.randomUUID.
       if (specifier === '../lib/secureId.ts') return { newUuid: () => globalThis.crypto.randomUUID() };
       throw new Error(`unexpected test dependency: ${specifier}`);

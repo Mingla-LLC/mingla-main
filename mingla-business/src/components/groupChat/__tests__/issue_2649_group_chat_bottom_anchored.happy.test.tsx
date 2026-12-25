@@ -143,7 +143,7 @@ jest.mock("../../messages/BrandGroupBubbleGestures", () => ({
   BrandGroupBubbleGestures: ({ children }: { children: unknown }) => children,
 }));
 jest.mock("../../../services/supabase", () => ({
-  supabase: { auth: { getUser: async () => ({ data: { user: { id: "me" } } }) } },
+  supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "me" } } } }) } },
 }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: () => {}, push: () => {} }) }));
 // #4931: the panel now imports the shared Segmented (Pill) and the message-options Sheet.

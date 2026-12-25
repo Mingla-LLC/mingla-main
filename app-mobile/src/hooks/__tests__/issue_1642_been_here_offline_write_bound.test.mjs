@@ -146,9 +146,9 @@ before(async () => {
   const relativeImports = [...stripComments(raw).matchAll(/from\s+['"](\.[^'"]*)['"]/g)].map(m => m[1]);
   assert.deepEqual(
     relativeImports,
-    ['./supabase'],
+    ['./supabase', './sessionUser'],
     'VACUITY: visitService.ts gained or lost a relative import. This loader stubs '
-      + `exactly one ('./supabase'); found ${JSON.stringify(relativeImports)}. Stub the new `
+      + `exactly two ('./supabase', './sessionUser'); found ${JSON.stringify(relativeImports)}. Stub the new `
       + 'one before trusting this suite.',
   );
 
@@ -160,13 +160,15 @@ before(async () => {
 // Simulated network partition. This is the shape the #1609 Android tester
 // observed on a physical Samsung in airplane mode: the request does not reject,
 // it simply never settles until connectivity returns.
-export const calls = { invoke: 0, getUser: 0 };
+export const calls = { invoke: 0, sessionUser: 0 };
 const NEVER = () => new Promise(() => {});
 export const supabase = {
   functions: { invoke: (...a) => { calls.invoke++; return NEVER(a); } },
-  auth: { getUser: () => { calls.getUser++; return NEVER(); } },
+  auth: {},
   from: () => { throw new Error('unreachable under partition'); },
 };
+// #4943: the held session needs a token refresh here, which hangs offline too.
+export const getSessionUser = () => { calls.sessionUser++; return NEVER(); };
 `,
   );
 
@@ -174,7 +176,7 @@ export const supabase = {
   const rewritten = stripped.replace(
     "from './supabase'",
     `from ${JSON.stringify(pathToFileURL(stubPath).href)}`,
-  );
+  ).replace("from './sessionUser'", `from ${JSON.stringify(pathToFileURL(stubPath).href)}`);
   assert.notEqual(
     rewritten,
     stripped,
@@ -389,7 +391,7 @@ test('T-3 offline tap on Been here reaches a FAILED state within the bound', asy
 test('T-4 offline un-press (removeVisit) is bounded the same way', async () => {
   const mode = configuredNetworkMode('useRemoveVisit');
   const bound = visitService.VISIT_WRITE_TIMEOUT_MS;
-  const before = supabaseStub.calls.getUser;
+  const before = supabaseStub.calls.sessionUser;
 
   const run = await runUnderPartition({
     networkMode: mode,
@@ -398,7 +400,7 @@ test('T-4 offline un-press (removeVisit) is bounded the same way', async () => {
   });
 
   assert.ok(
-    supabaseStub.calls.getUser > before,
+    supabaseStub.calls.sessionUser > before,
     'VACUITY: removeVisit never reached its auth preamble, so nothing was bounded.',
   );
   assert.equal(

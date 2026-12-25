@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 import { adoptBrandCurrencyForDraft } from "../utils/draftFollowsBrandCurrency";
 import {
   getPricesClearedNote,
@@ -165,7 +166,7 @@ const serverDraftSlug = (): string =>
   generateEventSlug("draft", new Set<string>());
 
 const requireUserId = async (): Promise<string> => {
-  const { data, error } = await supabase.auth.getUser();
+  const { data, error } = await getSessionUser();
   if (error !== null) throw toBusinessAuthNotReadyError(error) ?? error;
   const userId = data.user?.id;
   if (typeof userId !== "string" || userId.length === 0) {

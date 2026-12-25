@@ -1,0 +1,620 @@
+{
+  "app-mobile/app/creator/contract/[contractId].tsx": {
+    "refetchInterval": 1
+  },
+  "app-mobile/app/creator/setup/showcase.tsx": {
+    "refetchInterval": 1
+  },
+  "app-mobile/app/index.tsx": {
+    "appState": 1
+  },
+  "app-mobile/app/purchases/missing.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/components/AppStateManager.tsx": {
+    "appState": 1
+  },
+  "app-mobile/src/components/ExpandedCardModal.tsx": {
+    "appState": 2
+  },
+  "app-mobile/src/components/MandatoryUpdateGate.tsx": {
+    "appState": 1
+  },
+  "app-mobile/src/components/MessageInterface.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/components/MobileFeaturesProvider.tsx": {
+    "appState": 1
+  },
+  "app-mobile/src/components/OnboardingFlow.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/components/OtaAcknowledgementLayer.tsx": {
+    "appState": 1
+  },
+  "app-mobile/src/components/SwipeableCards.tsx": {
+    "setInterval": 1,
+    "appState": 1
+  },
+  "app-mobile/src/components/chat/GroupInfoSheet.tsx": {
+    "appState": 1
+  },
+  "app-mobile/src/components/creator/setupNav.ts": {
+    "staleZero": 1
+  },
+  "app-mobile/src/components/deckCard/deckCardHooks.ts": {
+    "setInterval": 1
+  },
+  "app-mobile/src/components/profile/AccountSettings.tsx": {
+    "setInterval": 1,
+    "appState": 1
+  },
+  "app-mobile/src/components/programs/useProgramRefresh.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/components/share/UnifiedShareProvider.tsx": {
+    "staleZero": 1,
+    "appState": 1
+  },
+  "app-mobile/src/components/signIn/WelcomeScreen.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/components/signIn/WelcomeVideoBackground.tsx": {
+    "appState": 1
+  },
+  "app-mobile/src/components/support/SupportNewRequestScreen.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/components/venueOrdering/useConsumerVenueOrdering.ts": {
+    "setInterval": 1,
+    "staleZero": 1
+  },
+  "app-mobile/src/components/wallet/PayoutConnect.tsx": {
+    "staleZero": 1
+  },
+  "app-mobile/src/config/queryClient.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/hooks/useCalendarEntries.ts": {
+    "focusRefetch": 3,
+    "unfilteredLive": 2
+  },
+  "app-mobile/src/hooks/useChatPresence.ts": {
+    "setInterval": 1,
+    "appState": 1
+  },
+  "app-mobile/src/hooks/useClaimRecheck.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/hooks/useConversationParticipants.ts": {
+    "refetchInterval": 1
+  },
+  "app-mobile/src/hooks/useEventGuestList.ts": {
+    "staleZero": 1
+  },
+  "app-mobile/src/hooks/useForegroundRefresh.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/hooks/useFriendsQuery.ts": {
+    "refetchInterval": 3
+  },
+  "app-mobile/src/hooks/useIsPlaceOpen.ts": {
+    "setInterval": 1
+  },
+  "app-mobile/src/hooks/useMyEventGuestPack.ts": {
+    "staleZero": 1
+  },
+  "app-mobile/src/hooks/useOpenChatRecovery.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/hooks/usePairings.ts": {
+    "refetchInterval": 2
+  },
+  "app-mobile/src/hooks/usePostExperienceCheck.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/hooks/usePurchases.ts": {
+    "refetchInterval": 1,
+    "focusRefetch": 8,
+    "staleZero": 1
+  },
+  "app-mobile/src/hooks/useSessionDiscussion.ts": {
+    "unfilteredLive": 2
+  },
+  "app-mobile/src/hooks/useSocialRealtime.ts": {
+    "unfilteredLive": 1
+  },
+  "app-mobile/src/hooks/useStayGuest.ts": {
+    "refetchInterval": 1
+  },
+  "app-mobile/src/hooks/useTicketQuote.ts": {
+    "staleZero": 1
+  },
+  "app-mobile/src/hooks/useVenueAvailability.ts": {
+    "focusRefetch": 1
+  },
+  "app-mobile/src/hooks/useVenueReservable.ts": {
+    "focusRefetch": 1,
+    "staleZero": 1
+  },
+  "app-mobile/src/screens/Event/ConsumerEventDetailScreen.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/screens/Experience/ConsumerExperienceDetailScreen.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/screens/Trip/ConsumerTripDetailScreen.tsx": {
+    "setInterval": 1
+  },
+  "app-mobile/src/services/messagingService.ts": {
+    "unfilteredLive": 3
+  },
+  "app-mobile/src/services/offlineService.ts": {
+    "setInterval": 1
+  },
+  "app-mobile/src/services/permissionOrchestrator.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/services/push/pushRuntime.ts": {
+    "appState": 1
+  },
+  "app-mobile/src/store/deckSessionHistoryStore.ts": {
+    "appState": 1
+  },
+  "mingla-business/app/(tabs)/home.tsx": {
+    "refetchInterval": 1
+  },
+  "mingla-business/app/(tabs)/marketing/campaigns/compose.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/app/_layout.tsx": {
+    "setInterval": 1,
+    "appState": 2
+  },
+  "mingla-business/app/checkout/[eventId]/queue.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/app/index.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/app/rsvp/[id]/index.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/ari/AriTurnHeader.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/attendance/ContinueOnPhoneSheet.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/auth/WelcomeVideoBackground.native.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/auth/WelcomeVideoBackground.web.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/auth/welcome/useWelcomeFlow.ts": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/brand/BrandCreationFlow.tsx": {
+    "staleZero": 1
+  },
+  "mingla-business/src/components/brand/FollowByEmailSheet.tsx": {
+    "setInterval": 2
+  },
+  "mingla-business/src/components/brand/OfferingChooser.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/brand/offeringRowVisibility.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/brandContact/GuestThreadScreen.tsx": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/components/brandContact/PinnedBottomBar.web.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/creators/screens/HostGigContractScreen.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/door/DoorModePayCodeSheet.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/door/DoorPayCodeScreen.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/door/tap/TapToPaySaleScreen.tsx": {
+    "appState": 2
+  },
+  "mingla-business/src/components/door/tap/TapToPayTerminalHost.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/door/useDoorModeTapSale.ts": {
+    "appState": 2
+  },
+  "mingla-business/src/components/event/EventCreatorWizard.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/event/FoundationRsvpPreview.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/event/PublicEventPage.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/intel/IntelProgress.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/intel/TurnoutCompactCard.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/minglaTeam/teamBadge.tsx": {
+    "refetchInterval": 1,
+    "appState": 1
+  },
+  "mingla-business/src/components/minglaTeam/useTeamChat.ts": {
+    "appState": 1,
+    "unfilteredLive": 4
+  },
+  "mingla-business/src/components/people/BrandBookExportSheet.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/programs/useScreenLifecycle.ts": {
+    "appState": 1
+  },
+  "mingla-business/src/components/rsvp/RsvpAdmissionScanner.native.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/rsvp/RsvpCreatorWizard.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/scanner/DoorGuestSearchSheet.tsx": {
+    "staleZero": 1
+  },
+  "mingla-business/src/components/sites/setup/WebsiteSetupScreen.tsx": {
+    "setInterval": 2,
+    "staleZero": 1
+  },
+  "mingla-business/src/components/sites/website/sections/PublishSection.tsx": {
+    "setInterval": 2
+  },
+  "mingla-business/src/components/sites/website/useWebsiteController.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/components/sites/website/workspace/PublishPanel.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/sites/website/workspace/WorkspaceShell.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/sites/website/workspace/usePreviewFrames.ts": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/sites/website/workspace/useWorkspace.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/components/team/TillPinSection.tsx": {
+    "staleZero": 2
+  },
+  "mingla-business/src/components/ui/CoverPicker.tsx": {
+    "setInterval": 1,
+    "appState": 1
+  },
+  "mingla-business/src/components/ui/OtaAcknowledgementLayer.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/ui/ShareModalContent.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/ui/StatusBar.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/ui/coverPickerElapsed.ts": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/VenueCardSnapshot.tsx": {
+    "refetchInterval": 3
+  },
+  "mingla-business/src/components/venue/VenueMenuModule.tsx": {
+    "appState": 1
+  },
+  "mingla-business/src/components/venue/VenuePitchField.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/close/DayCloseGate.tsx": {
+    "setInterval": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/components/venue/features/requests/VenueRequestsModule.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/insights/SiteCheckInstrument.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/offers/HourCheckout.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/offers/OfferCheckout.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/offers/PackageCheckout.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/offers/VisitBooking.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/offers/VisitWaitlist.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/station/StationScreen.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venue/till/TillGate.tsx": {
+    "setInterval": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/components/venue/till/TillScanPanel.tsx": {
+    "setInterval": 2
+  },
+  "mingla-business/src/components/venue/till/TillScreen.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/components/venueOrdering/useBuyerVenueOrdering.ts": {
+    "setInterval": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/features/contact-import/ContactImportFlow.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/hooks/marketing/useBrandCircleReach.ts": {
+    "focusRefetch": 1,
+    "staleZero": 1,
+    "appState": 1
+  },
+  "mingla-business/src/hooks/marketing/useBrandFollowersReach.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/marketing/useBrandPersonMaintenance.ts": {
+    "staleZero": 2
+  },
+  "mingla-business/src/hooks/marketing/useCampaigns.ts": {
+    "refetchInterval": 1,
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/marketing/useEmailDeliverability.ts": {
+    "refetchInterval": 1,
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/marketing/useEventAudienceCount.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useAccountDeletion.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useAgentChat.ts": {
+    "setInterval": 1,
+    "staleZero": 1,
+    "appState": 1
+  },
+  "mingla-business/src/hooks/useBankCountryChangeStatus.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useBrandDiscoveryCurrency.ts": {
+    "staleZero": 1,
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useBrandEnquiries.ts": {
+    "unfilteredLive": 1
+  },
+  "mingla-business/src/hooks/useBrandForms.ts": {
+    "staleZero": 2
+  },
+  "mingla-business/src/hooks/useBrandGroupLive.ts": {
+    "setInterval": 1,
+    "unfilteredLive": 2
+  },
+  "mingla-business/src/hooks/useBrandGroups.ts": {
+    "unfilteredLive": 2
+  },
+  "mingla-business/src/hooks/useBrandGuestChats.ts": {
+    "unfilteredLive": 1
+  },
+  "mingla-business/src/hooks/useBrandPartnerLinks.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useBrandPayoutScreen.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useBrandSetupChecklist.ts": {
+    "focusRefetch": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useBrandSite.ts": {
+    "refetchInterval": 2,
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useBrandStripeBalances.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useBrandStripeStatus.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useBusinessEvents.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useBusinessNotifications.ts": {
+    "focusRefetch": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useBusinessRecentReader.ts": {
+    "appState": 1
+  },
+  "mingla-business/src/hooks/useCommunity.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useCompetitorIntelligence.ts": {
+    "refetchInterval": 2
+  },
+  "mingla-business/src/hooks/useContactImport.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useDoorPayCodes.ts": {
+    "refetchInterval": 2
+  },
+  "mingla-business/src/hooks/useEventBuyerCount.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useEventBuyerNoticeStatus.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useEventDoorSales.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useEventTicketCheckoutAccess.ts": {
+    "staleZero": 2
+  },
+  "mingla-business/src/hooks/useFirstRunStage.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useGuestRosterList.ts": {
+    "refetchInterval": 1,
+    "setInterval": 2,
+    "appState": 1
+  },
+  "mingla-business/src/hooks/useInviteSendProgress.ts": {
+    "refetchInterval": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useInviteTextAllowance.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useOfferingAddOns.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useOfferingInvitePlan.ts": {
+    "appState": 2
+  },
+  "mingla-business/src/hooks/usePartnerBrandLinks.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/usePartnerPaystack.ts": {
+    "focusRefetch": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/usePartnerStripe.ts": {
+    "focusRefetch": 1,
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/usePlaceDiscoveryPriceRange.ts": {
+    "staleZero": 2,
+    "focusRefetch": 2
+  },
+  "mingla-business/src/hooks/usePushHealth.ts": {
+    "appState": 1
+  },
+  "mingla-business/src/hooks/useRefundFreePreview.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useRefundPreview.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useServerCoverAdoption.ts": {
+    "setInterval": 1,
+    "appState": 1
+  },
+  "mingla-business/src/hooks/useStationBoard.ts": {
+    "refetchInterval": 3
+  },
+  "mingla-business/src/hooks/useStayFrontDesk.ts": {
+    "refetchInterval": 1,
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useStayGuest.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useStayStaffReservations.ts": {
+    "refetchInterval": 2
+  },
+  "mingla-business/src/hooks/useSupportQueue.ts": {
+    "unfilteredLive": 1
+  },
+  "mingla-business/src/hooks/useTicketQuote.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/hooks/useTrips.ts": {
+    "staleZero": 2
+  },
+  "mingla-business/src/hooks/useUnfinishedCheckouts.ts": {
+    "focusRefetch": 3
+  },
+  "mingla-business/src/hooks/useUnfinishedMessage.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useUnfinishedTileCount.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useVenueCheckIns.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useVenueClaimRefresh.ts": {
+    "appState": 1
+  },
+  "mingla-business/src/hooks/useVenueDay.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useVenueDayClose.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useVenueGuestList.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useVenueHire.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useVenueListings.ts": {
+    "focusRefetch": 2
+  },
+  "mingla-business/src/hooks/useVenueOrderTabs.ts": {
+    "refetchInterval": 3
+  },
+  "mingla-business/src/hooks/useVenueOrders.ts": {
+    "refetchInterval": 3
+  },
+  "mingla-business/src/hooks/useVenueOrganicInsights.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useVenueTables.ts": {
+    "refetchInterval": 1
+  },
+  "mingla-business/src/hooks/useVenueTill.ts": {
+    "refetchInterval": 2
+  },
+  "mingla-business/src/screens/ari/AriChatScreen.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/screens/hostAds/HostAdCreateScreen.tsx": {
+    "setInterval": 1
+  },
+  "mingla-business/src/services/eventCoverVideoProcessingService.ts": {
+    "setInterval": 1
+  },
+  "mingla-business/src/services/pushDeviceRegistration.ts": {
+    "appState": 1
+  },
+  "mingla-business/src/services/rsvpGoingCount.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/sites/ariRunActivity.ts": {
+    "setInterval": 1
+  },
+  "mingla-business/src/sites/contentApi.ts": {
+    "refetchInterval": 1,
+    "staleZero": 5
+  },
+  "mingla-business/src/sites/planApi.ts": {
+    "staleZero": 1
+  },
+  "mingla-business/src/sites/setupApi.ts": {
+    "refetchInterval": 1,
+    "setInterval": 2,
+    "staleZero": 1
+  }
+}

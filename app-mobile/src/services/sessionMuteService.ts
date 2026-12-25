@@ -15,6 +15,7 @@
  * caller (i.e., the user tapping the bell).
  */
 import { supabase } from './supabase';
+import { getSessionUser } from './sessionUser';
 
 export interface SetSessionMuteResult {
   success: boolean;
@@ -34,7 +35,7 @@ export async function setSessionMute(
     return { success: false, error: 'Session ID is required' };
   }
 
-  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const { data: authData, error: authError } = await getSessionUser();
   if (authError || !authData?.user) {
     return { success: false, error: 'Not authenticated' };
   }

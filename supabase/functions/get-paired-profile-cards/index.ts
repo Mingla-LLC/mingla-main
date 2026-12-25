@@ -8,6 +8,7 @@ import {
   type Card,
   type PersonHeroSectionRequest,
 } from "../_shared/personHeroCards.ts";
+import { callerId } from "../_shared/callerId.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -56,8 +57,8 @@ serve(async (req: Request) => {
     const userClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
       global: { headers: { Authorization: authHeader } },
     });
-    const { data: { user }, error: authError } = await userClient.auth.getUser();
-    if (authError || !user) {
+    const callerUserId = await callerId(userClient, authHeader);
+    if (!callerUserId) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
         status: 401,
@@ -105,7 +106,7 @@ serve(async (req: Request) => {
     }
 
     const adminClient = createClient(supabaseUrl, supabaseServiceKey);
-    const friendLocation = await resolveFriendLocation(adminClient, user.id, body.pairedUserId);
+    const friendLocation = await resolveFriendLocation(adminClient, callerUserId, body.pairedUserId);
     if (!friendLocation) {
       return new Response(JSON.stringify({ locationStatus: "missing", sections: {} }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -126,7 +127,7 @@ serve(async (req: Request) => {
             adminClient,
             authHeader,
             supabaseUrl,
-            viewerId: user.id,
+            viewerId: callerUserId,
             pairedUserId: body.pairedUserId,
             section,
             location,
@@ -166,7 +167,7 @@ serve(async (req: Request) => {
       };
       await recordPersonCardImpressions({
         adminClient,
-        viewerId: user.id,
+        viewerId: callerUserId,
         pairedUserId: body.pairedUserId,
         holidayKey: entry.section.holidayKey,
         cards,
