@@ -47,6 +47,7 @@ export const COMMUNICATIONS_ERROR_COPY = Object.freeze({
   already_sending: "This push already started sending, so it can't be changed.",
   push_rate_limited: "Another push went out less than a minute ago. Try again in a minute.",
   test_rate_limited: "You already sent a test this minute. Try again in a minute.",
+  not_a_draft: "Only a draft can be deleted.",
   already_published: "It already went out, so it can't be changed.",
   already_sent: "This notice already went out, so it can't be cancelled.",
   not_schedulable: "Only a draft can be scheduled.",

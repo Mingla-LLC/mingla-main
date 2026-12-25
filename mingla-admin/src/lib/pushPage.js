@@ -289,6 +289,12 @@ export function pushPayload(form, scheduledFor) {
   };
 }
 
+/** The unsaved words "Test to me" sends: nothing about when, and never an email. */
+export function pushTestPayload(form) {
+  const { title, body, audience, importance, todo, button, explorer_target, host_target } = pushPayload(form, null);
+  return { title, body, audience, importance, todo, button, explorer_target, host_target };
+}
+
 /** A push as it was, for putting a cancelled one back. */
 export const pushAgain = (push) => ({ ...pushPayload(formFromPush(push), push.scheduled_for), also_email: push.also_email, timezone: push.timezone });
 

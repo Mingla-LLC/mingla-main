@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   LAGOS, addSentPage, alertClock, alertSub, alertTime, attentionItems, blankPush, dayAgenda, dayCounts, formFromPush,
-  lockScreenText, orNoCount, previewApps, pushAgain, pushPayload, pushProblem, pushSub, pushTime, reachWords, readPushQuery,
+  lockScreenText, orNoCount, previewApps, pushAgain, pushPayload, pushProblem, pushSub, pushTestPayload, pushTime, reachWords, readPushQuery,
   sendingProgress, sentLine, sentSub, speedWords, stripView, weekDays, withLater, writePushQuery,
 } from "../lib/pushPage.js";
 import { pushReach } from "../lib/pushDestinations.js";
@@ -128,6 +128,24 @@ describe("New push", () => {
     const p = pushPayload(typed({ audience: "explorers" }), null);
     assert.deepEqual([p.also_email, p.title, p.todo, p.button, p.scheduled_for], [false, "New door screen", null, null, null]);
   });
+  it("a test of unsaved words says nothing about when or email, and saves nothing", () => {
+    assert.deepEqual(pushTestPayload(typed({ later: { date: "2026-12-25", time: "09:00", zone: LAGOS } })), {
+      title: "New door screen", body: "It is faster.", audience: "hosts", importance: "news", todo: null, button: null, explorer_target: "explore", host_target: "home",
+    });
+    const drawer = read("components/push/PushDrawer.jsx");
+    const test = drawer.slice(drawer.indexOf("const test = () =>"), drawer.indexOf("const seeTheirs"));
+    assert.ok(test.length > 200, "found the test button's code");
+    assert.equal(/keep\(|onSave\(/.test(test), false, "a test never saves a draft");
+    assert.match(test, /if \(unsaved && !canTestWords\) return stop\(/);
+  });
+  it("deleting a draft and testing words wait for the server to say it can", () => {
+    assert.match(read("services/communicationsService.js"), /pushExtrasReady = \(schedule\) => schedule\?\.push_ready === true;/);
+    const page = read("pages/communications/PushPage.jsx");
+    assert.match(page, /onDelete=\{pushExtrasReady\(schedule\.data\) \? deleteDraft : null\}/);
+    assert.match(page, /canTestWords=\{pushExtrasReady\(schedule\.data\)\}/);
+    assert.match(page, /deletePushDraft\(push\.id, false\)/, "Undo puts it back");
+    assert.match(read("components/push/ScheduleTab.jsx"), /\{onDelete \? <Button/);
+  });
   it("a cancelled push goes back exactly as it was", () => {
     const was = push({ body: "Come out", importance: "news", todo: null, button: "See it", explorer_target: "explore", host_target: "home", also_email: false, revision: 4 });
     const again = pushAgain(was);
@@ -176,5 +194,24 @@ describe("the page keeps what was typed and says what went wrong", () => {
     const drawer = read("components/push/PushDrawer.jsx");
     assert.match(drawer, /Send this now\?/);
     for (const file of ["PushDrawer", "AlertDrawer", "AlertBuilder"]) assert.match(read(`components/push/${file}.jsx`), /Leave without saving\?/, file);
+  });
+});
+
+describe("on a phone nothing is cut and nothing jumps", () => {
+  it("all seven days share the width, with no sideways scroll", () => {
+    const tab = read("components/push/ScheduleTab.jsx");
+    const strip = tab.slice(tab.indexOf("function DayStrip"), tab.indexOf("export function Progress"));
+    assert.match(strip, /aria-label="Day" className="grid grid-cols-7 /);
+    assert.equal(/overflow-x|scrollLeft/.test(strip), false);
+  });
+  it("search comes after the tabs at every width, so the tabs stay put", () => {
+    const page = read("pages/communications/PushPage.jsx");
+    assert.equal(/order-first/.test(page), false);
+    assert.ok(page.indexOf("<Tabs ") < page.indexOf("<SearchInput "));
+  });
+  it("the header's trail is never cut: without room for all of it, only the page's name shows", () => {
+    const crumbs = read("components/ui/Breadcrumbs.jsx");
+    assert.equal(/className=[^\n]*truncate/.test(crumbs), false);
+    assert.match(crumbs, /const shown = oneLine && !fits \? items\.slice\(-1\) : items;/);
   });
 });

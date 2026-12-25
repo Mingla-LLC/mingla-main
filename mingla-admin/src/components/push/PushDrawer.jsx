@@ -9,8 +9,8 @@ import { TimeZoneCombobox } from "../ui/TimeZoneCombobox";
 import { useToast } from "../../context/ToastContext";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
 import { EXPLORER_DESTINATIONS, HOST_DESTINATIONS, PUSH_BODY_MAX, PUSH_BUTTON_MAX, PUSH_TITLE_MAX, PUSH_TODO_MAX, opensLabel, sendsToExplorers, sendsToHosts } from "../../lib/pushDestinations";
-import { LAGOS, LOCK_SCREEN_MAX, audienceWords, count, formFromPush, previewApps, pushProblem, pushTime, reachWords, sameForm, sentWhen, speedWords } from "../../lib/pushPage";
-import { sendPushTestToMe } from "../../services/communicationsService";
+import { LAGOS, LOCK_SCREEN_MAX, audienceWords, count, formFromPush, previewApps, pushProblem, pushTestPayload, pushTime, reachWords, sameForm, sentWhen, speedWords } from "../../lib/pushPage";
+import { sendPushTestToMe, testPushWords } from "../../services/communicationsService";
 import { AskDialog } from "./AskDialog";
 import { PushPreview } from "./PushPreview";
 import { SavedFirst } from "./SavedFirst";
@@ -37,9 +37,10 @@ const zoneName = (zone) => (zone === LAGOS ? "Lagos time" : `${zone.split("/").p
 /**
  * `start` is a form (lib/pushPage.js blankPush or formFromPush); `status` is
  * the saved push's, or null. onSave(form, at) answers the push as saved;
- * onSend(push) starts it.
+ * onSend(push) starts it. `canTestWords`: the server can
+ * test words that aren't saved; without it, only a saved push can be tested.
  */
-export function PushDrawer({ start, status = null, counts, pace, onClose, onSave, onSend, onDone, onLatest }) {
+export function PushDrawer({ start, status = null, counts, pace, canTestWords, onClose, onSave, onSend, onDone, onLatest }) {
   const { addToast } = useToast();
   const [saved, setSaved] = useState(start);
   const [form, setForm] = useState(start);
@@ -108,13 +109,12 @@ export function PushDrawer({ start, status = null, counts, pace, onClose, onSave
   const test = () => {
     const wrong = pushProblem(form);
     if (wrong) return stop(wrong);
-    if (scheduled && dirty) return stop("Save your changes first, then test");
+    const unsaved = !form.id || dirty;
+    // A test never saves anything: it would leave a draft nobody asked for.
+    if (unsaved && !canTestWords) return stop(scheduled ? "Save your changes first, then test" : "Save it as a draft first, then test");
     return run("test", async () => {
-      // A test needs a saved push, so an unsaved one becomes a draft first.
-      const fresh = !form.id || dirty;
-      const push = fresh ? await keep(null) : { id: form.id };
-      await sendPushTestToMe(push.id);
-      addToast({ variant: "success", title: "Test sent to your phone only", description: fresh ? "This push is saved as a draft." : undefined });
+      await (unsaved ? testPushWords(pushTestPayload(form)) : sendPushTestToMe(form.id));
+      addToast({ variant: "success", title: "Test sent to your phone only" });
     });
   };
   const seeTheirs = async () => {

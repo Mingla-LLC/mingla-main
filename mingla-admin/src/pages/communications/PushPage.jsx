@@ -5,7 +5,7 @@
 //
 // The tab, the day and who it is for live in the address, so a reload or a
 // pasted link shows the same thing.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Modal, ModalBody } from "../../components/ui/Modal";
@@ -30,7 +30,7 @@ import { subscribePageReturn } from "../../lib/pageReturn";
 import { turnOffAsk } from "../../lib/pushAlerts";
 import { PUSH_TABS, attentionItems, blankPush, count, dayKey, formFromPush, plural, pushAgain, pushPayload, readPushQuery, withLater, writePushQuery } from "../../lib/pushPage";
 import {
-  cancelPush, getPushAlerts, getPushAudienceCounts, getPushHome, getPushSchedule, getSentPushes, listPushes, retryPushDelivery, savePush, savePushAlert, sendPushNow, skipPushAlert, stopPush,
+  cancelPush, deletePushDraft, getPushAlerts, getPushAudienceCounts, getPushHome, getPushSchedule, getSentPushes, listPushes, pushExtrasReady, retryPushDelivery, savePush, savePushAlert, sendPushNow, skipPushAlert, stopPush,
 } from "../../services/communicationsService";
 import { countCustomAlert, customAlertsReady, deleteCustomAlert, saveCustomAlert } from "../../services/customAlertsService";
 
@@ -40,7 +40,8 @@ const SENDING_REFRESH_MS = 15_000;
 async function loadSchedule() {
   const [schedule, pushes] = await Promise.all([getPushSchedule(), listPushes()]);
   const all = withLater(schedule, pushes);
-  if (!all.pushes.some((p) => p.status === "sending")) return all;
+  // Once the server counts who is waiting in the schedule itself, Sent isn't read for it.
+  if (pushExtrasReady(schedule) || !all.pushes.some((p) => p.status === "sending")) return all;
   const { items } = await getSentPushes();
   const waiting = new Map(items.map((r) => [r.id, r.waiting]));
   return { ...all, pushes: all.pushes.map((p) => (p.status === "sending" ? { ...p, waiting: waiting.get(p.id) ?? null } : p)) };
@@ -56,6 +57,7 @@ export function PushPage() {
   const { tab, who, day } = useMemo(() => readPushQuery(address), [address]);
   const go = useCallback((next, replace = false) => setAddress(writePushQuery({ tab, who, day, ...next }), { replace }), [setAddress, tab, who, day]);
   const [search, setSearch] = useState("");
+  const panel = useRef(null);
 
   // The list of alerts is long, so it is read when someone first needs it.
   const [needAlerts, setNeedAlerts] = useState(tab === "automatic");
@@ -113,6 +115,12 @@ export function PushPage() {
     await cancelPush(push.id);
     refresh();
     say("Cancelled. It will not go out.", () => run(push.id, async () => { await savePush(null, null, pushAgain(push)); refresh(); say("Scheduled again"); }));
+  });
+  const deleteDraft = (push) => run(push.id, async () => {
+    await deletePushDraft(push.id);
+    panel.current?.focus({ preventScroll: true }); // its row, and the button pressed, are about to go
+    refresh();
+    say("Draft deleted", () => run(push.id, async () => { await deletePushDraft(push.id, false); refresh(); say("Draft put back"); }), 10_000);
   });
   const stop = (push) => confirm({
     title: `Stop “${push.title}”?`,
@@ -214,12 +222,12 @@ export function PushPage() {
       <div className="relative flex flex-wrap items-end justify-between gap-x-3">
         <Tabs tabs={[...PUSH_TABS]} activeTab={tab} onChange={changeTab} className="flex-1 basis-60" />
         {tab === "schedule" ? null : (
-          <div className="w-full pb-1.5 max-[699.98px]:order-first min-[700px]:absolute min-[700px]:end-0 min-[700px]:top-0 min-[700px]:w-[240px]">
+          <div className="w-full pt-2.5 min-[700px]:absolute min-[700px]:pt-0 min-[700px]:pb-1.5 min-[700px]:end-0 min-[700px]:top-0 min-[700px]:w-[240px]">
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} inputClassName="!h-11" className="[&_button]:right-0 [&_button]:grid [&_button]:h-11 [&_button]:w-11 [&_button]:place-items-center" placeholder={tab === "automatic" ? "Search alerts" : "Search sent"} aria-label={tab === "automatic" ? "Search alerts" : "Search sent"} />
           </div>
         )}
       </div>
-      <div role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} className="-mt-3 min-w-0">
+      <div ref={panel} tabIndex={-1} role="tabpanel" id={`tabpanel-${tab}`} aria-labelledby={`tab-${tab}`} className="-mt-3 min-w-0 outline-none">
         {stale ? (
           <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--color-error-50)] px-3.5 py-1.5 text-[13.5px] text-[var(--color-error-700)]">
             <span>This didn’t refresh, so it may be out of date.</span>
@@ -231,6 +239,7 @@ export function PushPage() {
             read={schedule} day={day} who={who} busy={busy}
             onDay={(next) => go({ day: next }, true)} onWho={(next) => go({ who: next }, true)} onNew={() => openPush(blankPush())}
             onEdit={(push) => openPush(formFromPush(push), push.status)} onCancel={cancel} onStop={stop} onEditAlert={openAlert} onSkip={skip}
+            onDelete={pushExtrasReady(schedule.data) ? deleteDraft : null}
           />
         ) : null}
         {tab === "automatic" ? (
@@ -247,7 +256,7 @@ export function PushPage() {
 
       {open?.push ? (
         <PushDrawer
-          start={open.push.form} status={open.push.status} counts={counts} pace={schedule.data?.pace_per_minute ?? null} onClose={() => { setOpen(null); refresh(); }}
+          start={open.push.form} status={open.push.status} counts={counts} pace={schedule.data?.pace_per_minute ?? null} canTestWords={pushExtrasReady(schedule.data)} onClose={() => { setOpen(null); refresh(); }}
           onSave={(form, at) => savePush(form.id, form.revision, pushPayload(form, at))}
           onSend={(push) => sendPushNow(push.id, push.revision)}
           onDone={(words, push) => {

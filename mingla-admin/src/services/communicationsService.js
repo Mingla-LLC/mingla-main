@@ -39,6 +39,23 @@ export async function sendPushTestToMe(id) {
   return unwrap(await supabase.rpc("issue_4383_push_test_to_me", { p_id: id }));
 }
 
+/**
+ * Can the server test unsaved words, delete a draft and count who is still
+ * waiting? `schedule` is admin_push_schedule_v1's answer. Until it says so,
+ * Admin offers neither (the same way as customAlertsReady).
+ */
+export const pushExtrasReady = (schedule) => schedule?.push_ready === true;
+
+/** One to your own phone with these unsaved words (lib/pushPage.js pushTestPayload). Saves nothing. */
+export async function testPushWords(push) {
+  return unwrap(await supabase.rpc("admin_push_test_v1", { p_push: push }));
+}
+
+/** Deletes a draft, or puts it back as it was (Undo). */
+export async function deletePushDraft(id, deleted = true) {
+  return unwrap(await supabase.rpc("admin_push_draft_delete_v1", { p_id: id, p_deleted: deleted }));
+}
+
 /** Leaves out everyone it hasn't reached. Answers the push plus `left_out`. */
 export async function stopPush(id) {
   return unwrap(await supabase.rpc("admin_push_stop_v1", { p_id: id }));

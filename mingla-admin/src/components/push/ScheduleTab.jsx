@@ -1,7 +1,7 @@
 // Issue #4931 — Push › Schedule: seven days, and one day in the order it
 // happens. Pushes the team set and automatic alerts with a set time share the
 // list; an event alert opens to its events, each of which can be skipped.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { Button } from "../ui/Button";
 import { alertClock, alertSub, alertTime, clock, count, dayAgenda, dayCounts, dayKey, plural, pushSub, sendingProgress, shortDay, weekDays } from "../../lib/pushPage";
@@ -12,15 +12,8 @@ const ACTIONS = "relative z-10 flex flex-wrap items-center gap-1.5 max-[699.98px
 const bar = (n, step) => (n ? Math.min(30, 4 + n * step) : 2);
 
 function DayStrip({ days, counts, value, onChange }) {
-  const box = useRef(null);
-  // On a phone the chosen day may be off to the side.
-  useEffect(() => {
-    const strip = box.current;
-    const chosen = strip?.querySelector("[aria-pressed=true]");
-    if (chosen) strip.scrollLeft = chosen.offsetLeft - strip.offsetLeft - (strip.clientWidth - chosen.clientWidth) / 2;
-  }, [value]);
   return (
-    <div ref={box} role="group" aria-label="Day" className="admin-control-scroll -mx-1 grid grid-cols-[repeat(7,58px)] gap-1.5 overflow-x-auto px-1 pb-1.5 pt-3.5 min-[700px]:grid-cols-7">
+    <div role="group" aria-label="Day" className="grid grid-cols-7 gap-1 pb-1.5 pt-3.5 min-[700px]:gap-1.5">
       {days.map((d) => {
         const c = counts[d.key] || { pushes: 0, alerts: 0 };
         const on = d.key === value;
@@ -28,7 +21,7 @@ function DayStrip({ days, counts, value, onChange }) {
           <button
             key={d.key} type="button" data-day={d.key} aria-pressed={on} onClick={() => onChange(d.key)}
             aria-label={`${d.name}, ${plural(c.pushes, "push", "pushes")}, ${plural(c.alerts, "automatic alert")}`}
-            className={`cursor-pointer rounded-[13px] border px-2 pb-2 pt-[7px] transition-colors duration-150 hover:bg-[var(--a-soft)] min-[700px]:px-2.5 ${FOCUS} ${on ? "border-[var(--a-text)] shadow-[inset_0_0_0_1px_var(--a-text)]" : "border-[var(--a-line)]"}`}
+            className={`cursor-pointer min-w-0 rounded-[13px] border px-1 pb-2 pt-[7px] transition-colors duration-150 hover:bg-[var(--a-soft)] min-[700px]:px-2.5 ${FOCUS} ${on ? "border-[var(--a-text)] shadow-[inset_0_0_0_1px_var(--a-text)]" : "border-[var(--a-line)]"}`}
           >
             <span className="flex flex-col items-center text-[13px] leading-[18px] text-[var(--a-muted)] min-[700px]:flex-row min-[700px]:justify-between">{d.weekday} <b className="font-semibold text-[var(--a-text)]">{d.date}</b></span>
             <span aria-hidden="true" className="mt-1.5 flex h-[30px] items-end gap-0.5">
@@ -106,7 +99,7 @@ function AlertRow({ alert, open, busyDate, onOpen, onEdit, onSkip }) {
   );
 }
 
-export function ScheduleTab({ read, day, who, onDay, onWho, onNew, onEdit, onCancel, onStop, onEditAlert, onSkip, busy }) {
+export function ScheduleTab({ read, day, who, onDay, onWho, onNew, onEdit, onCancel, onStop, onEditAlert, onSkip, onDelete, busy }) {
   const [open, setOpen] = useState("");
   const schedule = read.data;
   if (!schedule) {
@@ -153,6 +146,7 @@ export function ScheduleTab({ read, day, who, onDay, onWho, onNew, onEdit, onCan
               <RowName name={d.title} sub={pushSub(d, schedule)} onClick={() => onEdit(d)} aria-label={`Edit draft ${d.title}`} />
               <div className={ACTIONS}>
                 <Button variant="secondary" size="sm" className={ROW_BUTTON} tabIndex={-1} aria-hidden="true" onClick={() => onEdit(d)}>Edit</Button>
+                {onDelete ? <Button variant="ghost" size="sm" className={ROW_BUTTON} loading={busy === d.id} aria-label={`Delete draft ${d.title}`} onClick={() => onDelete(d)}>Delete</Button> : null}
               </div>
             </div>
           ))}
