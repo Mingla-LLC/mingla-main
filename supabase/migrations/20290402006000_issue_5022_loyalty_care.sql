@@ -584,7 +584,8 @@ BEGIN
     v_found := public.loyalty_sweep();
     v_night := public.loyalty_nightly();
   EXCEPTION
-    -- Someone else was saving: the next round does it, so nobody is told.
+    -- Someone else was saving: the next round does it, so nobody is told, unless
+    -- it goes on for too long (loyalty_night_overdue).
     WHEN lock_not_available OR deadlock_detected OR serialization_failure OR SQLSTATE 'PT409' THEN v_failed := v_failed + 1;
     WHEN OTHERS THEN
       GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
@@ -607,10 +608,32 @@ BEGIN
     ORDER BY m.send_after, m.id LIMIT LEAST(GREATEST(p_limit, 1), 500);
 END $fn$;
 
+-- The night's work is due once a day, in the first round after midnight UTC, and
+-- is tried again every 15 minutes until it is done. So a day and two hours since
+-- it was last done (or since loyalty came back on, or the first card, if later)
+-- means about eight rounds in a row have missed it, for whatever reason: always
+-- busy, cut short, or never reached. That is told once, until it is done again,
+-- and not if a failure since then has been told already.
+CREATE FUNCTION public.loyalty_night_overdue() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_since timestamptz;
+BEGIN
+  IF NOT public.loyalty_flag() THEN RETURN; END IF;
+  v_since := GREATEST((SELECT max(j.ran_at) FROM public.loyalty_job_runs j WHERE j.job = 'nightly'),
+    (SELECT max(o.on_at) FROM public.loyalty_off_times o), (SELECT min(c.created_at) FROM public.loyalty_cards c));
+  IF v_since < now() - interval '26 hours'
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_alerts a WHERE a.kind = 'nightly_failed' AND a.brand_id IS NULL AND a.created_at > v_since) THEN
+    PERFORM public.loyalty_alert('nightly_failed', 'overdue:' || current_date, NULL, jsonb_build_object('error', 'not done for over 26 hours', 'since', v_since));
+  END IF;
+END $fn$;
+
+-- Asked for at the end of every round, after the night's work had its turn, so
+-- this is where it is noticed when that work has not been done.
 CREATE FUNCTION public.loyalty_alerts_next(p_sent bigint[] DEFAULT '{}', p_limit integer DEFAULT 50) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
   UPDATE public.loyalty_alerts SET sent_at = now() WHERE id = ANY (p_sent) AND sent_at IS NULL;
+  PERFORM public.loyalty_night_overdue();
   RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', a.id, 'kind', a.kind, 'about', a.about, 'brandId', a.brand_id, 'detail', a.detail, 'at', a.created_at) ORDER BY a.id), '[]')
     FROM (SELECT * FROM public.loyalty_alerts WHERE sent_at IS NULL ORDER BY id LIMIT LEAST(GREATEST(p_limit, 1), 200)) a);
 END $fn$;

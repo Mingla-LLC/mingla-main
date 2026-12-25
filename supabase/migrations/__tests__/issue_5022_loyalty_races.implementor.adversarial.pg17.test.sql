@@ -8,16 +8,52 @@
 -- the first and S-AGAIN fails; drop its account lock and S-ACCOUNT fails.
 --
 -- Real PostgreSQL 17 through dblink. The data has to be committed for the
--- second session to see it, so this suite removes everything it made.
+-- second session to see it, so this suite removes everything it made and puts
+-- the switch back: at the end, after a failure too, and at the start if a run
+-- before it was cut short. What there is to remove is saved with the data.
 \set ON_ERROR_STOP on
 \getenv issue5022_dblink_password PGPASSWORD
 SET issue_5022.dblink_password TO :'issue5022_dblink_password';
 CREATE EXTENSION IF NOT EXISTS dblink;
-CREATE TEMP TABLE was_flags AS SELECT flag_key, is_enabled FROM public.feature_flags;
-CREATE TEMP TABLE was_off AS SELECT * FROM public.loyalty_off_times;
-CREATE TEMP TABLE was_runs AS SELECT * FROM public.loyalty_job_runs;
+CREATE FUNCTION pg_temp.clean() RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v_all text[]; v_cards uuid[]; v_was jsonb; t record;
+BEGIN
+  -- Nothing the other sessions were in the middle of may land after this.
+  PERFORM dblink_disconnect(c) FROM unnest(dblink_get_connections()) c;
+  PERFORM pg_terminate_backend(pid, 10000) FROM pg_stat_activity WHERE application_name = 'loyalty_races' AND datname = current_database();
+  IF to_regclass('public.loyalty_races_left') IS NULL THEN RETURN; END IF;
+  SELECT was INTO v_was FROM public.loyalty_races_left WHERE was IS NOT NULL;
+  v_cards := ARRAY(SELECT c.id FROM public.loyalty_cards c JOIN public.loyalty_races_left k ON k.id = c.brand_id);
+  -- Any row that names something this suite made: its people, brands, events and
+  -- orders, and what their cards hold.
+  v_all := ARRAY(SELECT id::text FROM public.loyalty_races_left WHERE id IS NOT NULL UNION SELECT unnest(v_cards)::text
+    UNION SELECT id::text FROM public.loyalty_programs WHERE card_id = ANY (v_cards) UNION SELECT id::text FROM public.loyalty_holders WHERE card_id = ANY (v_cards)
+    UNION SELECT b.id::text FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id WHERE g.card_id = ANY (v_cards));
+  DROP TABLE public.loyalty_races_left;
+  SET LOCAL session_replication_role = replica;
+  FOR t IN SELECT c.table_name, string_agg(format('%I::text = ANY ($1)', c.column_name), ' OR ') AS hit
+           FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name)
+           WHERE c.table_schema = 'public' AND c.udt_name IN ('uuid', 'text') AND x.table_type = 'BASE TABLE' GROUP BY c.table_name LOOP
+    EXECUTE format('DELETE FROM public.%I WHERE %s', t.table_name, t.hit) USING v_all;
+  END LOOP;
+  DELETE FROM auth.users WHERE id::text = ANY (v_all);
+  DELETE FROM public.ad_conversions a WHERE a.event_id = ANY (SELECT 'host_signup:' || x FROM unnest(v_all) x);
+  -- Any alert this suite was raising when it failed.
+  DELETE FROM public.loyalty_alerts WHERE id > (v_was->>'alert')::bigint;
+  DELETE FROM public.loyalty_off_times WHERE true; INSERT INTO public.loyalty_off_times SELECT * FROM jsonb_populate_recordset(NULL::public.loyalty_off_times, v_was->'off');
+  DELETE FROM public.loyalty_job_runs WHERE true; INSERT INTO public.loyalty_job_runs SELECT * FROM jsonb_populate_recordset(NULL::public.loyalty_job_runs, v_was->'runs');
+  UPDATE public.feature_flags SET is_enabled = (v_was->>'on')::boolean WHERE flag_key = 'loyalty_enabled';
+  SET LOCAL session_replication_role = origin;
+END $f$;
+SELECT pg_temp.clean();
 
 BEGIN;
+CREATE TABLE public.loyalty_races_left AS SELECT NULL::text AS tag, NULL::uuid AS id, jsonb_build_object(
+  'on', (SELECT is_enabled FROM public.feature_flags WHERE flag_key = 'loyalty_enabled'),
+  'alert', (SELECT COALESCE(max(id), 0) FROM public.loyalty_alerts),
+  'off', (SELECT COALESCE(jsonb_agg(o), '[]') FROM public.loyalty_off_times o),
+  'runs', (SELECT COALESCE(jsonb_agg(j), '[]') FROM public.loyalty_job_runs j)) AS was;
+REVOKE ALL ON public.loyalty_races_left FROM PUBLIC, anon, authenticated;
 \ir issue_5022_loyalty_fixture.sql
 DO $made$
 DECLARE b text; t record;
@@ -44,6 +80,7 @@ BEGIN
   IF to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NULL THEN
     ALTER TABLE public.collaboration_sessions ENABLE TRIGGER tr_collaboration_sessions_broadcast_session_updated;
   END IF;
+  INSERT INTO public.loyalty_races_left(tag, id) SELECT tag, id FROM k;
 END $made$;
 COMMIT;
 
@@ -62,9 +99,11 @@ END $f$;
 CREATE FUNCTION pg_temp.ends(p_person text) RETURNS timestamptz LANGUAGE sql AS $f$
   SELECT min(r.expires_at) FROM public.loyalty_rewards r JOIN public.loyalty_holders h ON h.id = r.holder_id WHERE h.account_id = pg_temp.u(p_person) AND r.state = 'ready' $f$;
 
+-- A failure here is held until everything is cleaned up, then fails the suite.
+\set ON_ERROR_STOP off
 DO $race$
 DECLARE
-  v_conn text := format('dbname=%L user=%L password=%L host=%L port=%L', current_database(), current_user,
+  v_conn text := format('application_name=loyalty_races dbname=%L user=%L password=%L host=%L port=%L', current_database(), current_user,
     current_setting('issue_5022.dblink_password'), host(inet_server_addr()), current_setting('port'));
   v_card uuid := (SELECT id FROM public.loyalty_cards WHERE brand_id = pg_temp.u('lo'));
   v_press text := $q$UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled' RETURNING 'on'$q$;
@@ -135,26 +174,10 @@ BEGIN
   PERFORM dblink_disconnect('one'); PERFORM dblink_disconnect('two');
 END $race$;
 
-SET session_replication_role = replica;
-DO $clean$
-DECLARE v_all text[]; v_cards uuid[] := ARRAY(SELECT c.id FROM public.loyalty_cards c JOIN k ON k.id = c.brand_id); t record;
-BEGIN
-  -- Any row that names something this suite made: its people, brands, events and
-  -- orders, and what their cards hold.
-  v_all := ARRAY(SELECT id::text FROM k UNION SELECT unnest(v_cards)::text
-    UNION SELECT id::text FROM public.loyalty_programs WHERE card_id = ANY (v_cards) UNION SELECT id::text FROM public.loyalty_holders WHERE card_id = ANY (v_cards)
-    UNION SELECT b.id::text FROM public.loyalty_balances b JOIN public.loyalty_programs g ON g.id = b.program_id WHERE g.card_id = ANY (v_cards));
-  FOR t IN SELECT c.table_name, string_agg(format('%I::text = ANY ($1)', c.column_name), ' OR ') AS hit
-           FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name)
-           WHERE c.table_schema = 'public' AND c.udt_name IN ('uuid', 'text') AND x.table_type = 'BASE TABLE' GROUP BY c.table_name LOOP
-    EXECUTE format('DELETE FROM public.%I WHERE %s', t.table_name, t.hit) USING v_all;
-  END LOOP;
-  DELETE FROM auth.users WHERE id::text = ANY (v_all);
-  DELETE FROM public.ad_conversions a WHERE a.event_id = ANY (SELECT 'host_signup:' || x FROM unnest(v_all) x);
-  DELETE FROM public.loyalty_off_times WHERE true; INSERT INTO public.loyalty_off_times SELECT * FROM was_off;
-  DELETE FROM public.loyalty_job_runs WHERE true; INSERT INTO public.loyalty_job_runs SELECT * FROM was_runs;
-  DELETE FROM public.feature_flags f WHERE NOT EXISTS (SELECT 1 FROM was_flags s WHERE s.flag_key = f.flag_key);
-  UPDATE public.feature_flags f SET is_enabled = s.is_enabled FROM was_flags s WHERE s.flag_key = f.flag_key AND f.is_enabled <> s.is_enabled;
-END $clean$;
-SET session_replication_role = origin;
+\set race_failed :ERROR
+\set ON_ERROR_STOP on
+SELECT pg_temp.clean();
+\if :race_failed
+DO $f$ BEGIN RAISE EXCEPTION 'issue #5022 loyalty races: FAILED (the reason is above)'; END $f$;
+\endif
 \echo 'issue #5022 loyalty races: PASS'
