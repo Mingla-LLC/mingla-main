@@ -30,8 +30,10 @@ import {
   type,
 } from "../../../constants/designSystem";
 import { formatCurrency } from "../../../utils/currency";
+import { staffMoneyErrorWords } from "../../../utils/venueStaffRefusal";
 import { useCloseVenueTab } from "../../../hooks/useVenueOrderTabs";
 import { GlassCard } from "../../ui/GlassCard";
+import { useOneClose } from "./useOneClose";
 import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
 import {
   tabAcceptsRounds,
@@ -73,6 +75,7 @@ export function VenueTabsCard({
   testID,
 }: VenueTabsCardProps): React.ReactElement | null {
   const closeTab = useCloseVenueTab(brandId);
+  const closeOnce = useOneClose(closeTab.mutate);
   const [closing, setClosing] = useState<string | null>(null);
 
   const visible = venueLocalTabs(tabs, venueId);
@@ -83,12 +86,12 @@ export function VenueTabsCard({
 
   const handleVenueCollected = useCallback(
     (tab: OrderPadTab): void => {
-      closeTab.mutate(
+      closeOnce(
         { sessionId: tab.sessionId, method: "venue_collected" },
         { onSuccess: resetChooser },
       );
     },
-    [closeTab, resetChooser],
+    [closeOnce, resetChooser],
   );
 
   if (visible.length === 0) return null;
@@ -119,8 +122,10 @@ export function VenueTabsCard({
                 </Text>
                 <Text style={styles.meta}>
                   {tabRoundsLabel(tab)}
-                  {tab.phoneBillFailed === true
+                  {tab.phoneBillState === "failed"
                     ? " · bill didn't go through"
+                    : tab.phoneBillState === "paid"
+                    ? " · bill changed"
                     : tab.tabState === "settling" ? " · bill sent" : ""}
                 </Text>
               </View>
@@ -145,22 +150,25 @@ export function VenueTabsCard({
 
             {!isClosing ? (
               <View style={styles.actions}>
-                <Pressable
-                  onPress={() => onAddRound(tab)}
-                  disabled={!tabAcceptsRounds(tab)}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !tabAcceptsRounds(tab) }}
-                  accessibilityLabel={`Add another round to ${tabDestinationLabel(tab)}`}
-                  style={[
-                    styles.actionBtn,
-                    !tabAcceptsRounds(tab) ? styles.actionOff : null,
-                  ]}
-                  testID={`venue-tab-add-round-${tab.sessionId}`}
-                >
-                  <Text style={styles.actionLabel}>
-                    {tabAcceptsRounds(tab) ? "Another round" : "Bill already sent"}
-                  </Text>
-                </Pressable>
+                {/* No round joins a tab whose bill is over, and "sent" would be wrong. */}
+                {tab.phoneBillState === "failed" || tab.phoneBillState === "paid" ? null : (
+                  <Pressable
+                    onPress={() => onAddRound(tab)}
+                    disabled={!tabAcceptsRounds(tab)}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !tabAcceptsRounds(tab) }}
+                    accessibilityLabel={`Add another round to ${tabDestinationLabel(tab)}`}
+                    style={[
+                      styles.actionBtn,
+                      !tabAcceptsRounds(tab) ? styles.actionOff : null,
+                    ]}
+                    testID={`venue-tab-add-round-${tab.sessionId}`}
+                  >
+                    <Text style={styles.actionLabel}>
+                      {tabAcceptsRounds(tab) ? "Another round" : "Bill already sent"}
+                    </Text>
+                  </Pressable>
+                )}
                 {canCloseTabs ? (
                   <Pressable
                     onPress={() => setClosing(tab.sessionId)}
@@ -209,8 +217,7 @@ export function VenueTabsCard({
                 ))}
                 {closeTab.isError ? (
                   <Text style={styles.warn} testID={`venue-tab-close-error-${tab.sessionId}`}>
-                    {closeTab.error?.message ??
-                      "That didn't go through. Nothing has been charged — try it again."}
+                    {staffMoneyErrorWords(closeTab.error)}
                   </Text>
                 ) : null}
                 <Pressable

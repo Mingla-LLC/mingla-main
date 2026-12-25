@@ -16,6 +16,7 @@ jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...args: unkn
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true }) }));
 
 import { fetchOrderMoney } from "../../../services/orderMoneyService";
+import { useOrderMoney } from "../../../hooks/useOrderMoney";
 import { HostOrderMoney, OrderMoneyLinesView } from "../OrderMoneyLinesView";
 
 interface Node { props: Record<string, unknown> }
@@ -101,7 +102,7 @@ describe("#5022 order money lines", () => {
 describe("#5022 host screens", () => {
   const host = (): React.ReactElement => (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retryDelay: 0, gcTime: 0 } } })}>
-      <HostOrderMoney kind="ticket" id={examples.ticket.id} version="1">
+      <HostOrderMoney kind="ticket" id={examples.ticket.id} version="1" useMoney={useOrderMoney}>
         <Text accessibilityLabel="earlier display">earlier</Text>
       </HostOrderMoney>
     </QueryClientProvider>

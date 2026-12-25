@@ -44,3 +44,17 @@ export function staffRefusalWords(error: Error | null, fallback: string): string
     ? error.message
     : fallback;
 }
+
+/**
+ * Words for money that was sent for closing and came back as an error. A
+ * refusal is a refusal. With no answer nobody knows, so it says so (#5022).
+ */
+export function staffMoneyErrorWords(error: Error | null): string {
+  const status = (error as { context?: { status?: unknown } } | null)?.context?.status;
+  return staffRefusalWords(
+    error,
+    typeof status === "number" && status >= 400 && status < 500
+      ? "That didn't go through. Try it again."
+      : "We didn't hear back, so that may have gone through. Check the tab before you try again.",
+  );
+}

@@ -7,6 +7,7 @@
 import React from "react";
 import type { OrderMoneyReceiptProps } from "@mingla/brand-rendering/OrderMoneyReceipt";
 
+import { useOrderMoney } from "../../hooks/useOrderMoney";
 import { RetryableLazyErrorBoundary } from "../ui/RetryableLazyBoundary";
 import { Skeleton } from "../ui/Skeleton";
 import type { HostOrderMoneyProps, OrderMoneyLinesViewProps } from "./OrderMoneyLinesView";
@@ -37,13 +38,13 @@ class KeepEarlier extends React.Component<
 export function LazyHostOrderMoney(props: HostOrderMoneyProps): React.ReactElement {
   if (props.children == null) {
     return (
-      <RetryableLazyErrorBoundary loader={loadHost} componentProps={props} loadingLabel="Loading what was paid…" />
+      <RetryableLazyErrorBoundary loader={loadHost} componentProps={{ ...props, useMoney: useOrderMoney }} loadingLabel="Loading what was paid…" />
     );
   }
   return (
     // The same placeholder the lines show while the server answers.
     <KeepEarlier earlier={props.children} loading={<Skeleton width="100%" height={96} radius="md" />}>
-      <Host {...props} />
+      <Host {...props} useMoney={useOrderMoney} />
     </KeepEarlier>
   );
 }

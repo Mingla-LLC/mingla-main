@@ -12,6 +12,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { color, space, type } from "../../../constants/designSystem";
 import { formatCurrency } from "../../../utils/currency";
 import {
+  PAID_EARLIER_BILL,
   tabPhoneBillIsEarlier,
   tabPhoneBillToShow,
   type OrderPadTab,
@@ -25,6 +26,22 @@ export function VenueTabPhoneBill({
   /** Someone who can't close a tab is told who can. */
   canCloseTabs?: boolean;
 }): React.ReactElement | null {
+  const take = canCloseTabs
+    ? "Take payment here, then close the tab."
+    : "Ask a manager to take payment.";
+  const next = tab.outstandingTotalCents > 0
+    ? `The tab is now ${formatCurrency(tab.outstandingTotalCents, tab.currency, true)}. ${take}`
+    : `Nothing is owed now, so ${
+      canCloseTabs ? "close the tab" : "ask a manager to close the tab"}.`;
+  if (tab.phoneBillState === "paid" || tab.phoneBillState === "failed") {
+    return (
+      <Text style={styles.earlier} testID={`venue-tab-phone-bill-over-${tab.sessionId}`}>
+        {tab.phoneBillState === "paid"
+          ? `${PAID_EARLIER_BILL} ${next}`
+          : tab.outstandingTotalCents > 0 ? take : next}
+      </Text>
+    );
+  }
   const bill = tabPhoneBillToShow(tab);
   if (bill === null) return null;
   const extras = [
@@ -53,14 +70,7 @@ export function VenueTabPhoneBill({
       </Text>
       {earlier ? (
         <Text style={styles.earlier} testID={`venue-tab-phone-bill-earlier-${tab.sessionId}`}>
-          {tab.outstandingTotalCents > 0
-            ? `Their link still shows the earlier sum. The tab is now ${
-              formatCurrency(tab.outstandingTotalCents, tab.currency, true)
-            }. ${canCloseTabs
-              ? "Take payment here, then close the tab."
-              : "Ask a manager to take payment."}`
-            : `Their link still shows the earlier sum. Nothing is owed now, so ${
-              canCloseTabs ? "close the tab" : "ask a manager to close the tab"}.`}
+          {`Their link still shows the earlier sum. ${next}`}
         </Text>
       ) : null}
     </View>

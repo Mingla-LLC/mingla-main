@@ -61,32 +61,47 @@ export const venueTabKeys = {
     ["venueTabs", brandId, venueId] as const,
 };
 
+/** How long the tab list waits for the status of the bills already sent. */
+export const SENT_BILLS_WAIT_MS = 4_000;
+
 /**
- * Issue #5022 — the tabs whose sent bill the server will not send again: the
- * settlement order is on the Mingla rail and failed or cancelled, the state
- * `issue_3645_tab_send_bill` answers with `order_failed`. Read from the order
- * itself, as the queue is. When it can't be read nothing is turned off: the
- * server still refuses, with its reason.
+ * Issue #5022 — how each bill already sent stands, where the server will not
+ * send it again. `issue_3645_tab_send_bill` sends or resumes a bill on the
+ * Mingla rail only while it is pending: a failed or cancelled one is refused,
+ * and so is one paid without closing the tab. Read from the order itself, as
+ * the queue is. No answer in time, or an error, is "unknown" for every tab
+ * asked about: the tabs still show, and nothing is offered that may be refused.
  */
-const fetchFailedBillSessions = async (
+const fetchSentBillStates = async (
   brandId: string,
   sessionIds: string[],
-): Promise<ReadonlySet<string>> => {
-  if (sessionIds.length === 0) return new Set();
+): Promise<ReadonlyMap<string, NonNullable<OrderPadTab["phoneBillState"]>>> => {
+  if (sessionIds.length === 0) return new Map();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { data, error } = await supabase
-      .from("venue_orders")
-      .select("session_id")
-      .eq("brand_id", brandId)
-      .in("session_id", sessionIds)
-      .eq("metadata->>tab_settlement", "true")
-      .eq("money_path", "mingla")
-      .in("payment_status", ["failed", "cancelled"]);
+    const { data, error } = await Promise.race([
+      supabase
+        .from("venue_orders")
+        .select("session_id,payment_status")
+        .eq("brand_id", brandId)
+        .in("session_id", sessionIds)
+        .eq("metadata->>tab_settlement", "true")
+        .eq("money_path", "mingla")
+        .neq("payment_status", "pending"),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error("no answer in time")), SENT_BILLS_WAIT_MS);
+      }),
+    ]);
     if (error !== null) throw error;
-    return new Set((data ?? []).map((row) => String(row.session_id)));
+    return new Map((data ?? []).map((row) => [
+      String(row.session_id),
+      row.payment_status === "failed" || row.payment_status === "cancelled" ? "failed" : "paid",
+    ]));
   } catch (error) {
     console.warn("[venue-tabs] sent bills not readable", error);
-    return new Set();
+    return new Map(sessionIds.map((id) => [id, "unknown"]));
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -122,12 +137,14 @@ export const fetchVenueTabs = async (
       lastOrderAt: typeof row.lastOrderAt === "string" ? row.lastOrderAt : null,
     };
   }).filter((tab) => venueId === null || tab.venueId === venueId);
-  const failed = await fetchFailedBillSessions(
+  const states = await fetchSentBillStates(
     brandId,
     tabs.filter((tab) => tab.tabState === "settling").map((tab) => tab.sessionId),
   );
-  return tabs.map((tab) =>
-    failed.has(tab.sessionId) ? { ...tab, phoneBillFailed: true } : tab);
+  return tabs.map((tab) => {
+    const phoneBillState = states.get(tab.sessionId);
+    return phoneBillState === undefined ? tab : { ...tab, phoneBillState };
+  });
 };
 
 /** Exported as data so the poll floor is provable without a React tree. */

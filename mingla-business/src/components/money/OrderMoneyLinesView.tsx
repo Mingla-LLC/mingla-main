@@ -17,7 +17,6 @@ import {
 } from "@mingla/offering-rendering/orderMoneyRows";
 
 import { color, space, type } from "../../constants/designSystem";
-import { useOrderMoney } from "../../hooks/useOrderMoney";
 import { formatCurrency } from "../../utils/currency";
 import { Skeleton } from "../ui/Skeleton";
 
@@ -109,6 +108,14 @@ export interface HostOrderMoneyProps {
   children?: React.ReactNode;
 }
 
+/** useOrderMoney, handed in by LazyOrderMoney: it loads the chunk this file is in. */
+export type UseMoney = (input: {
+  kind: OrderMoneyKind;
+  ids: readonly string[];
+  withItems: boolean;
+  version: string;
+}) => { data: ReadonlyMap<string, OrderMoneyLines> | undefined; isLoading: boolean };
+
 /**
  * A host screen's order money. When the server's lines can't be read (an older
  * database, an older order, no access) the screen keeps its earlier display.
@@ -118,8 +125,9 @@ export function HostOrderMoney({
   id,
   version,
   children = null,
-}: HostOrderMoneyProps): React.ReactElement {
-  const query = useOrderMoney({ kind, ids: [id], withItems: true, version });
+  useMoney,
+}: HostOrderMoneyProps & { useMoney: UseMoney }): React.ReactElement {
+  const query = useMoney({ kind, ids: [id], withItems: true, version });
   const money = query.data?.get(id);
   if (money !== undefined) {
     return (

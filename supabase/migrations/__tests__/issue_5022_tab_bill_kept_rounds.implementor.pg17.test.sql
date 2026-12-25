@@ -125,7 +125,9 @@ SELECT public.t50_ok(r->>'tabClosed' = 'false' AND (r->'lateRefund'->>'amountCen
 SELECT public.t50_eq((SELECT buyer_notice_code FROM public.source_refunds WHERE source_id = public.t50_id('bill_c')), 'bill_changed', 'C6b and the guest is told a round was cancelled');
 SELECT public.t50_eq((SELECT metadata->'provider_money_review'->>'reason' FROM public.venue_orders WHERE id = public.t50_id('bill_c')), 'paid_for_cancelled_rounds', 'C7 and says why');
 SELECT public.t50_eq(public.t50_states(ARRAY['c1', 'c2', 'c3']), 'pending pending pending', 'C8 no round was paid by it');
+SELECT public.t50_eq(public.t50_screen('c'), '2 3480 348 200 4028', 'C8b and the screen asks for the kept rounds');
 SELECT public.t50_eq(public.t50_close('c', 'venue_collected')->>'tabState', 'closed', 'C9 the two kept rounds are paid at the venue');
+SELECT public.t50_eq((SELECT sum(total_cents)::int FROM public.venue_orders WHERE session_id = public.t50_s('c') AND payment_status = 'paid' AND coalesce(metadata->>'tab_settlement', '') <> 'true'), 4028, 'C9b for that same sum, not the 5219 on the old bill');
 SELECT public.t50_eq(public.t50_states(ARRAY['c1', 'c2', 'c3']), 'paid paid cancelled', 'C10 the cancelled one never');
 -- Cancelled between the close and the send.
 SELECT public.t50_tab('d', :rounds);
@@ -211,6 +213,21 @@ SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G6g a 
 ROLLBACK TO retry;
 SELECT public.t50_ok(r->>'status' = 'finalized' AND (r->>'tabClosed')::boolean, 'G6h the guest tries again, is charged the amount shown, and the tab closes')
 FROM (SELECT public.pg_venue_order_finalize_payment(public.t50_id('bill_q'), 'stripe', split_part(public.t50_phone('q'), ' ', 5)::int, 'USD', 'pi_t5022_' || public.t50_id('bill_q')) AS r) x;
+-- What staff are shown to take is what is recorded when they take it: the kept
+-- rounds, with their discount, not what the phone charged (4200).
+CREATE FUNCTION public.t50_recorded(p_tab text) RETURNS integer LANGUAGE sql AS $f$
+  SELECT sum(total_cents)::int FROM public.venue_orders WHERE session_id = public.t50_s(p_tab) AND payment_status = 'paid'
+    AND confirmed_at IS NOT NULL AND coalesce(metadata->>'tab_settlement', '') <> 'true' $f$;
+SELECT public.t50_tab('s', '[{"k":"1","lines":[{"item":"meal","qty":1,"save":520,"discount":"d_auto"}],"opts":{"sc_bps":1000}},{"k":"2","lines":[{"item":"cocktail","qty":1}],"opts":{"sc_bps":1000,"tip":200}}]');
+UPDATE public.brands SET default_pass_mingla_fee = true, default_pass_service_fee = true WHERE id = public.t50_id('brand');
+CREATE TEMP TABLE t50_s2 AS SELECT public.t50_close('s', 'bill_to_phone') AS owed;
+INSERT INTO t50_ids SELECT 'bill_s', public.t50_bill('s', owed) FROM t50_s2;
+SELECT public.t50_eq(public.t50_send('s', public.t50_id('bill_s'), owed)->>'ok', 'true', 'S1 a bill with a discount goes out') FROM t50_s2;
+UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now() WHERE id = public.t50_id('bill_s');
+SELECT public.t50_eq(split_part(public.t50_screen('s'), ' ', 5) || ' ' || split_part(public.t50_phone('s'), ' ', 5), '4028 4200', 'S2 it fails: 4028 to take, though a phone would be charged 4200');
+SELECT public.t50_close('s', 'venue_collected');
+SELECT public.t50_eq(public.t50_recorded('s'), 4028, 'S3 staff take the money: 4028 is recorded');
+UPDATE public.brands SET default_pass_mingla_fee = false, default_pass_service_fee = false WHERE id = public.t50_id('brand');
 SELECT public.t50_tab('r', '[{"k":"1","lines":[{"item":"meal","qty":1}]}]');
 SELECT public.t50_cancel('r1');
 SELECT public.t50_eq(public.t50_phone('r'), '0 0 0 0 0 USD', 'G7 nothing to pay: nothing to charge');

@@ -6,9 +6,9 @@ import { ariRuntimeIdentity } from "../runtime-identity.ts";
 const EXPECTED_IDENTITY = {
   prompt_version: "v48",
   model_id: "gemini-3.6-flash",
-  // #4599 R4: list_brands takes an offset (next page of the stable order).
+  // #5022: create_referral_offer rewards with cash or a perk, no voucher.
   tool_registry_digest:
-    "260a2168a03a0b3aaa05e3431ce2436c21159e5c2379a79f492e8d0a25b97016",
+    "d66b7de4e1e2f257ed93ea21207d31423026eaea52b8a0cd0c820af22a7106ce",
   tool_count: 200,
 };
 

@@ -544,14 +544,24 @@ export const ORDER_PAD_SETTLEMENT_OPTIONS: readonly OrderPadSettlementOption[] =
   },
 ];
 
+/** A changed tab's old link was paid: the server refunds it in full (#5022). */
+export const PAID_EARLIER_BILL = "They paid an earlier bill, and that money goes back to them.";
+
 /** Why a tab's bill can't go to the phone again; null when it still can (#5022). */
 export function tabPhoneBillOffReason(tab: OrderPadTab): string | null {
-  return tab.phoneBillFailed === true
-    ? "Their last bill didn't go through, so it can't be sent again."
-    : null;
+  switch (tab.phoneBillState) {
+    case "paid":
+      return `${PAID_EARLIER_BILL} A new one can't be sent.`;
+    case "failed":
+      return "Their last bill didn't go through, so it can't be sent again.";
+    case "unknown":
+      return "We couldn't check the bill already sent. Try again in a moment.";
+    default:
+      return null;
+  }
 }
 
-/** The settlement table for one tab: the phone is off once its bill failed. */
+/** The settlement table for one tab: the phone is off once its bill is over. */
 export function tabSettlementOptions(tab: OrderPadTab): readonly OrderPadSettlementOption[] {
   const reason = tabPhoneBillOffReason(tab);
   return reason === null
@@ -636,10 +646,12 @@ export interface OrderPadTab {
   /** Null or missing when the server did not price one. */
   phoneBill?: TabPhoneBill | null;
   /**
-   * The server's status of the bill already sent: its payment failed or was
-   * cancelled, and such a bill is never sent again (`tab_bill_failed`, #5022).
+   * Why the bill already sent can't be sent again, from the server's own
+   * status of it: it failed, it was paid without closing the tab (a round had
+   * been cancelled), or its status couldn't be read (#5022). Missing while the
+   * server would send it.
    */
-  phoneBillFailed?: boolean;
+  phoneBillState?: "failed" | "paid" | "unknown";
   openedAt: string;
   lastOrderAt: string | null;
 }
@@ -682,6 +694,8 @@ export function tabPhoneBillIsEarlier(tab: OrderPadTab): boolean {
 /** The phone bill, when there is one to send. A tab owing nothing sends none. */
 export function tabPhoneBillToShow(tab: OrderPadTab): TabPhoneBill | null {
   const bill = tab.phoneBill ?? null;
+  // The sum to take is the tab's own, so a bill that is over shows none beside it.
+  if (tabPhoneBillOffReason(tab) !== null) return null;
   return bill !== null && bill.totalCents > 0 ? bill : null;
 }
 

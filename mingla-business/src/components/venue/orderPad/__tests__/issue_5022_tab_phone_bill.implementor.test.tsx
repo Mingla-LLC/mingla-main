@@ -18,6 +18,8 @@ import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 let mockRow: Record<string, unknown>;
 let mockOrders: Record<string, unknown>[] = [];
 let mockOrdersFail = false;
+let mockOrdersHang = false;
+let mockCloseError: Error | null = null;
 const mockClose = jest.fn();
 jest.mock("../../../../services/supabase", () => ({
   supabase: {
@@ -30,9 +32,10 @@ jest.mock("../../../../services/supabase", () => ({
       const chain = {
         select: () => chain,
         eq: (key: string, want: unknown) => { rows = rows.filter((r) => value(r, key) === want); return chain; },
+        neq: (key: string, not: unknown) => { rows = rows.filter((r) => value(r, key) !== not); return chain; },
         in: (key: string, want: unknown[]) => { rows = rows.filter((r) => want.includes(value(r, key))); return chain; },
         then: (done: (answer: unknown) => unknown) =>
-          done(mockOrdersFail ? { data: null, error: { message: "no answer" } } : { data: rows, error: null }),
+          mockOrdersHang ? undefined : done(mockOrdersFail ? { data: null, error: { message: "no answer" } } : { data: rows, error: null }),
       };
       return chain;
     },
@@ -43,7 +46,7 @@ jest.mock("../../../../hooks/useVenueOrderTabs", () => {
   const idle = () => ({ mutate: jest.fn(), isPending: false, isError: false });
   return {
     ...(jest.requireActual("../../../../hooks/useVenueOrderTabs") as Record<string, unknown>),
-    useCloseVenueTab: () => ({ ...idle(), mutate: mockClose }),
+    useCloseVenueTab: () => ({ ...idle(), mutate: mockClose, isError: mockCloseError !== null, error: mockCloseError }),
     useOpenVenueTab: idle,
   };
 });
@@ -69,7 +72,7 @@ jest.mock("../../../ui/PhoneField", () => ({
   }),
 }));
 
-import { fetchVenueTabs } from "../../../../hooks/useVenueOrderTabs";
+import { fetchVenueTabs, SENT_BILLS_WAIT_MS } from "../../../../hooks/useVenueOrderTabs";
 import { VenueOrderPadSheet } from "../VenueOrderPadSheet";
 import { VenueTabsCard } from "../VenueTabsCard";
 
@@ -99,7 +102,7 @@ const row = (phoneBill: unknown, patch: Record<string, unknown> = {}): Record<st
   ...(phoneBill === undefined ? {} : { phoneBill }), ...patch,
 });
 
-beforeEach(() => { mockOrders = []; mockOrdersFail = false; mockClose.mockClear(); });
+beforeEach(() => { mockOrders = []; mockOrdersFail = false; mockOrdersHang = false; mockCloseError = null; mockClose.mockClear(); });
 
 async function open(
   screen: "card" | "step", raw: Record<string, unknown>, canCloseTabs = true,
@@ -233,7 +236,10 @@ describe("#5022 P8 a bill that failed is never offered to the phone again", () =
   test.each(["failed", "cancelled"])("%s: the choice is off and says why; taking the money works", async (payment_status) => {
     mockOrders = [bill({ payment_status })];
     const tree = await open("card", settling);
-    expect(tree.root.findAll((n) => n.type === Text).map(textOf)).toContain("2 rounds · bill didn't go through");
+    const copy = tree.root.findAll((n) => n.type === Text).map(textOf);
+    expect(copy).toContain("2 rounds · bill didn't go through");
+    expect(copy).toContain("Take payment here, then close the tab.");
+    expect(copy).not.toContain("Bill already sent");
     press(tree, "venue-tab-close-session-1");
     expect(byId(tree, "venue-tab-settle-bill_to_phone-session-1")?.props.disabled).toBe(true);
     expect(textOf(byId(tree, "venue-tab-settle-bill_to_phone-session-1")!)).toContain(REASON);
@@ -262,24 +268,170 @@ describe("#5022 P8 a bill that failed is never offered to the phone again", () =
     expect(byId(tree, "venue-order-pad-tab-paid-here")?.props.label).toBe("Close the tab");
   });
 
-  test.each<[string, Record<string, unknown>[], Record<string, unknown>, boolean]>([
-    ["an open tab", [], row(BILL), false],
-    ["a bill still waiting for payment", [bill({ payment_status: "pending" })], settling, false],
-    ["a bill that never left the venue's own rail", [bill({ money_path: "venue_collected", payment_status: "cancelled" })], settling, false],
-    ["a guest's own order that failed", [bill({ tab_settlement: null })], settling, false],
-    ["another tab's failed bill", [bill({ session_id: "session-2" })], settling, false],
+  test.each<[string, Record<string, unknown>[], Record<string, unknown>]>([
+    ["an open tab", [], row(BILL)],
+    ["a bill still waiting for payment", [bill({ payment_status: "pending" })], settling],
+    ["a bill that never left the venue's own rail", [bill({ money_path: "venue_collected", payment_status: "cancelled" })], settling],
+    ["a guest's own order that failed", [bill({ tab_settlement: null })], settling],
+    ["another tab's failed bill", [bill({ session_id: "session-2" })], settling],
     // The sums differ, but the server has not said the bill failed.
-    ["sums that differ on their own", [], { ...settling, outstandingSubtotalCents: 3200 }, false],
-    ["a status that can't be read", [bill()], settling, true],
-  ])("%s keeps the phone choice, the form and the button", async (_name, orders, raw, unreadable) => {
-    jest.spyOn(console, "warn").mockImplementation(() => undefined);
-    mockOrders = orders; mockOrdersFail = unreadable;
+    ["sums that differ on their own", [], { ...settling, outstandingSubtotalCents: 3200 }],
+  ])("%s keeps the phone choice, the form and the button", async (_name, orders, raw) => {
+    mockOrders = orders;
     const card = await open("card", raw);
     press(card, "venue-tab-close-session-1");
     expect(byId(card, "venue-tab-settle-bill_to_phone-session-1")?.props.disabled).toBe(false);
     const step = await open("step", raw);
     for (const id of FORM) expect(byId(step, id)).toBeDefined();
     expect(byId(step, "venue-order-pad-tab-paid-here")).toBeUndefined();
+  });
+});
+
+describe("#5022 P10 a round was cancelled, then the guest paid the old link", () => {
+  const PAID = "They paid an earlier bill, and that money goes back to them.";
+  // The server prices the tab afresh once the old bill is paid.
+  const changed = row({ ...BILL, subtotalCents: 2000, serviceChargeCents: 200, feesAndTaxCents: 180, tipCents: 400, totalCents: 2780 }, {
+    tabState: "settling", roundCount: 1, outstandingSubtotalCents: 2000,
+    outstandingServiceChargeCents: 200, outstandingTipCents: 400, outstandingTotalCents: 2600,
+  });
+  const nothingOwed = { ...changed, roundCount: 0, outstandingSubtotalCents: 0,
+    outstandingServiceChargeCents: 0, outstandingTipCents: 0, outstandingTotalCents: 0 };
+  const byId = (tree: Awaited<ReturnType<typeof open>>, id: string): Node | undefined =>
+    tree.root.findAll((n) => n.props.testID === id)[0];
+  const press = (tree: Awaited<ReturnType<typeof open>>, id: string): void =>
+    TestRenderer.act(() => { (byId(tree, id)!.props.onPress as () => void)(); });
+  beforeEach(() => {
+    mockOrders = [{ session_id: "session-1", brand_id: "brand-1", tab_settlement: "true", money_path: "mingla", payment_status: "paid" }];
+  });
+
+  test.each(["paid", "partial_refund", "refunded"])("%s: sending is off with the reason, taking the money works", async (payment_status) => {
+    mockOrders[0]!.payment_status = payment_status;
+    const tree = await open("card", changed);
+    const copy = tree.root.findAll((n) => n.type === Text).map(textOf);
+    expect(copy).toContain("1 round · bill changed");
+    expect(copy).toContain(`${PAID} The tab is now $26.00. Take payment here, then close the tab.`);
+    expect(copy).not.toContain("Bill already sent");
+    // Nothing is on their phone any more, so no phone amount is shown.
+    expect(copy.join(" ")).not.toContain("On their phone");
+    press(tree, "venue-tab-close-session-1");
+    const send = byId(tree, "venue-tab-settle-bill_to_phone-session-1")!;
+    expect(send.props.disabled).toBe(true);
+    expect(textOf(send)).toContain(`${PAID} A new one can't be sent.`);
+    press(tree, "venue-tab-settle-venue_collected-session-1");
+    expect(mockClose.mock.calls[0]?.[0]).toEqual({ sessionId: "session-1", method: "venue_collected" });
+  });
+
+  test("the bill step has no form or send button", async () => {
+    const tree = await open("step", changed);
+    for (const id of ["venue-order-pad-tab-bill-name", "venue-order-pad-tab-bill-email", "venue-order-pad-tab-bill-send"]) {
+      expect(byId(tree, id)).toBeUndefined();
+    }
+    expect(textOf(byId(tree, "venue-order-pad-tab-owed")!)).toBe("$26.00");
+    expect(textOf(byId(tree, "venue-order-pad-tab-bill-off")!)).toBe(`${PAID} A new one can't be sent.`);
+    expect(byId(tree, "venue-order-pad-tab-paid-here")?.props.label).toBe("You took the money");
+  });
+
+  test("the words fit someone who can't close tabs, and a tab owing nothing", async () => {
+    expect(await copyOf("card", changed, false)).toContain(`${PAID} The tab is now $26.00. Ask a manager to take payment.`);
+    expect(await copyOf("card", nothingOwed)).toContain(`${PAID} Nothing is owed now, so close the tab.`);
+  });
+});
+
+describe("#5022 P11 a sent bill whose state isn't known", () => {
+  const settling = row(BILL, { tabState: "settling" });
+  const settle = (tree: Awaited<ReturnType<typeof open>>, id: string): Node =>
+    tree.root.findAll((n) => n.props.testID === id)[0]!;
+  const offered = async (): Promise<void> => {
+    const card = await open("card", settling);
+    TestRenderer.act(() => { (settle(card, "venue-tab-close-session-1").props.onPress as () => void)(); });
+    const send = settle(card, "venue-tab-settle-bill_to_phone-session-1");
+    expect(send.props.disabled).toBe(true);
+    expect(textOf(send)).toContain("We couldn't check the bill already sent. Try again in a moment.");
+    expect(settle(card, "venue-tab-settle-venue_collected-session-1").props.disabled).toBe(false);
+    const step = await open("step", settling);
+    expect(settle(step, "venue-order-pad-tab-bill-send")).toBeUndefined();
+  };
+  beforeEach(() => { jest.spyOn(console, "warn").mockImplementation(() => undefined); });
+
+  test("a read that fails: the tab shows, sending is off", async () => {
+    mockOrdersFail = true;
+    await offered();
+  });
+
+  test("a read that never answers: the tabs still show, sending is off", async () => {
+    mockOrdersHang = true;
+    mockRow = settling;
+    jest.useFakeTimers();
+    try {
+      const waiting = fetchVenueTabs("brand-1", "venue-1");
+      await jest.advanceTimersByTimeAsync(SENT_BILLS_WAIT_MS);
+      const tabs = await waiting;
+      expect(tabs).toHaveLength(1);
+      expect(tabs[0]).toMatchObject({ sessionId: "session-1", outstandingTotalCents: 6000, phoneBillState: "unknown" });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("an open tab asks for no status and waits for nothing", async () => {
+    mockOrdersHang = true;
+    mockRow = row(BILL);
+    expect((await fetchVenueTabs("brand-1", "venue-1"))[0]).not.toHaveProperty("phoneBillState");
+  });
+});
+
+describe("#5022 P12 the only sum shown is the one recorded when staff take the money", () => {
+  // Tab "s" of issue_5022_tab_bill_kept_rounds.implementor.pg17.test.sql: a 520
+  // discount, service charge and tip. S3 there proves the close records 4028.
+  const discounted = row({ ...BILL, subtotalCents: 3480, serviceChargeCents: 348, feesAndTaxCents: 172, tipCents: 200, totalCents: 4200 }, {
+    tabState: "settling", outstandingSubtotalCents: 3480, outstandingServiceChargeCents: 348,
+    outstandingTipCents: 200, outstandingTotalCents: 4028,
+  });
+  const sums = (copy: string[]): string[] => [...new Set(copy.join(" ").match(/\$[\d,.]*\d/g))].sort();
+
+  test.each(["failed", "cancelled", "paid", "refunded"])("%s", async (payment_status) => {
+    mockOrders = [{ session_id: "session-1", brand_id: "brand-1", tab_settlement: "true", money_path: "mingla", payment_status }];
+    // The card also says how much of it is tip.
+    expect(sums(await copyOf("card", discounted))).toEqual(["$2.00", "$40.28"]);
+    expect(sums(await copyOf("step", discounted))).toEqual(["$40.28"]);
+  });
+});
+
+describe("#5022 P13 taking the money", () => {
+  const failedTab = (): Record<string, unknown> => {
+    mockOrders = [{ session_id: "session-1", brand_id: "brand-1", tab_settlement: "true", money_path: "mingla", payment_status: "failed" }];
+    return row(BILL, { tabState: "settling" });
+  };
+  const button = async (screen: "card" | "step"): Promise<{ tree: Awaited<ReturnType<typeof open>>; tap: () => void }> => {
+    const tree = await open(screen, failedTab());
+    const find = (id: string): Node => tree.root.findAll((n) => n.props.testID === id)[0]!;
+    if (screen === "card") TestRenderer.act(() => { (find("venue-tab-close-session-1").props.onPress as () => void)(); });
+    const id = screen === "card" ? "venue-tab-settle-venue_collected-session-1" : "venue-order-pad-tab-paid-here";
+    return { tree, tap: () => (find(id).props.onPress as () => void)() };
+  };
+
+  test.each(["card", "step"] as const)("on the %s, two taps in one instant send one close, and it can be tried again after", async (screen) => {
+    const { tap } = await button(screen);
+    TestRenderer.act(() => { tap(); tap(); });
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    TestRenderer.act(() => { (mockClose.mock.calls[0]![1] as { onSettled: () => void }).onSettled(); });
+    TestRenderer.act(() => { tap(); });
+    expect(mockClose).toHaveBeenCalledTimes(2);
+  });
+
+  const lost = "We didn't hear back, so that may have gone through. Check the tab before you try again.";
+  test.each<[string, Error, string]>([
+    ["no answer", Object.assign(new Error("Failed to send a request to the Edge Function"), { name: "FunctionsFetchError" }), lost],
+    ["a server error without words", Object.assign(new Error("non-2xx"), { context: { status: 502 } }), lost],
+    ["a refusal without words", Object.assign(new Error("non-2xx"), { context: { status: 404 } }), "That didn't go through. Try it again."],
+    ["a refusal in the server's words", Object.assign(new Error("This tab is already closed."), { serverWords: true }), "This tab is already closed."],
+  ])("%s", async (_name, error, words) => {
+    mockCloseError = error;
+    for (const screen of ["card", "step"] as const) {
+      const { tree } = await button(screen);
+      const id = screen === "card" ? "venue-tab-close-error-session-1" : "venue-order-pad-tab-bill-error";
+      expect(textOf(tree.root.findAll((n) => n.props.testID === id)[0]!)).toBe(words);
+    }
   });
 });
 
