@@ -63,7 +63,8 @@ BEGIN
 
   -- The limits people must be told.
   SELECT string_agg(word, ', ') INTO v_bad FROM unnest(ARRAY[
-    'Switched off Mingla-wide', 'at most 30% of sales', 'Guests keep what they''ve been promised', 'does not work yet',
+    'Switched off Mingla-wide', 'past 30% of sales can''t start, and no change can push it higher',
+    'can still drift above 30%', 'Guests keep what they''ve been promised', 'does not work yet',
     'checkout', 'tills and menus', 'venue check-in', 'trips and stays', 'only the brand owner and brand admins']) word
    WHERE position(word IN e.limitations) = 0;
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'i5022fg: the limits do not say: %', v_bad; END IF;
