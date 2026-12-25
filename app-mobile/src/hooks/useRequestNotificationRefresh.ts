@@ -7,7 +7,7 @@ import { notificationKeys } from "./useNotifications";
 type NotificationRow = { id: string; type: string };
 
 /**
- * MINGLA-INVARIANT: I-4943-EXPLORER-NO-FORCED-REQUEST-INTERVAL | issue #4943 |
+ * I-4943-EXPLORER-NO-FORCED-REQUEST-INTERVAL (#4943):
  * Friend and pair requests are re-read when a request notification arrives or
  * changes state, never on a forced timer. friend_requests is not in the live-update
  * publication, so the notification the server writes for each request is the signal.

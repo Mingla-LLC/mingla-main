@@ -34,7 +34,7 @@ export interface PendingExperienceReview {
 
 const MODAL_DELAY_MS = 3_000;
 /**
- * MINGLA-INVARIANT: I-4943-EXPLORER-VISIT-PROMPT-ON-TIME | issue #4943 |
+ * I-4943-EXPLORER-VISIT-PROMPT-ON-TIME (#4943):
  * The prompt keeps its clock without polling: one read returns the earliest
  * unreviewed visit; if it is still ahead, a timer waits for that moment. The read
  * runs again on resume and when the calendar changes.

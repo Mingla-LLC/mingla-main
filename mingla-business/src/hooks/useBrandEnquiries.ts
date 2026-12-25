@@ -14,7 +14,7 @@
  */
 
 import { useEffect } from "react";
-import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
 import { subscribeSharedTables } from "../realtime/sharedTableChannel";
@@ -38,9 +38,6 @@ export const brandEnquiryKeys = {
   byConversation: (userId: string, conversationId: string) =>
     ["brandEnquiries", "byConversation", userId, conversationId] as const,
 };
-
-/** The last live flush each client was refreshed for (one refresh for all mounts). */
-const refreshedFor = new WeakMap<QueryClient, number>();
 
 export function useBrandEnquiries(
   filter: BrandEnquiryListFilter = "open",
@@ -72,11 +69,7 @@ export function useBrandEnquiries(
       `brand-enquiries:${userId}`,
       (channel, onChange) => channel
         .on("postgres_changes", { event: "*", schema: "public", table: "brand_enquiries" }, onChange),
-      (flush) => {
-        if (refreshedFor.get(queryClient) === flush) return;
-        refreshedFor.set(queryClient, flush);
-        void queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.all });
-      },
+      () => void queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.all }),
     );
   }, [enabled, loaded, queryClient, userId]);
 

@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-3988-SESSION-PILLS-SINGLE-OWNER | issue #3988 | The Explorer Home route mounts one session-management controller; RecommendationsProvider, SwipeableCards, and onboarding consumers read it from context and cannot independently subscribe to session_pills.
+// MINGLA-INVARIANT: I-4943-ONE-SESSION-CHANNEL | issue #4943 | Explorer session data has one live channel and one settled refresh per burst of changes, shared by every reader.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

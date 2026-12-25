@@ -877,7 +877,7 @@
         "app-mobile/src/services/muteService.ts",
         "app-mobile/src/services/sessionMuteService.ts",
         "app-mobile/src/hooks/useDmCollabSession.ts",
-        "supabase/migrations/20290319114943_issue_4943_b14_private_topics.sql"
+        "supabase/migrations/20290322104943_issue_4943_b14_private_topics.sql"
       ]
     },
     {

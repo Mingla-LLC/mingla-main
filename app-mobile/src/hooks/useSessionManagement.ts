@@ -909,9 +909,9 @@ export const useSessionManagementController = () => {
 
   // Realtime: refetch sessions when invites or participations change for this user,
   // or a session this user created changes (including its cascade deletes).
-  // MINGLA-INVARIANT: I-4943-ONE-SESSION-CHANNEL | issue #4943 | one channel, one
-  // settled refresh per burst, shared by every reader of session data.
-  // Gate: src/contexts/__tests__/issue_3988_session_pills_single_owner.test.mjs
+  // #4943: one channel, one settled refresh per burst, shared by every reader of
+  // session data (I-4943-ONE-SESSION-CHANNEL), enforced by
+  // src/contexts/__tests__/issue_3988_session_pills_single_owner.test.mjs
   useEffect(() => {
     if (!user?.id) return;
 
