@@ -145,6 +145,12 @@ export function LoyaltyStageSheet({
     if (program === null) reset();
   }, [program, reset]);
 
+  // A second tap can land before this sheet closes: one visit to the form is enough.
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (program !== null) leaving.current = false;
+  }, [program]);
+
   const words = STAGE_WORDS[action];
   const name = shown ? kindName(shown.kind) : "";
   const problem = change.error ?? (preview.data ? null : preview.error);
@@ -187,6 +193,8 @@ export function LoyaltyStageSheet({
                 size="lg"
                 fullWidth
                 onPress={() => {
+                  if (leaving.current) return;
+                  leaving.current = true;
                   onClose();
                   onEdit();
                 }}

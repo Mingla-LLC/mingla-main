@@ -107,6 +107,12 @@ export function stageRefusal(
       edit: true,
     };
   }
+  if (action === "start" && code === "too_many_rewards") {
+    return {
+      words: "You’ve swapped rewards too many times in 90 days. Edit it to keep some of the ones you have, or start it later.",
+      edit: true,
+    };
+  }
   if (code !== "over_thirty") return null;
   if (card.totalBackBps > MOST_BPS) {
     const why = `Your card gives back ${aboutPercent(card.totalBackBps)}, because of deals guests still have.`;
