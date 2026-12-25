@@ -71,7 +71,7 @@ test("a user switch cannot inherit another operator's explicit preferences", () 
 
 test("a stale-cache background error keeps the last confirmed values", () => {
   const confirmed = [{
-    channel: "in_app",
+    channel: "push",
     type: "business.new_review",
     opt_in: false,
   }];
@@ -82,7 +82,7 @@ test("a stale-cache background error keeps the last confirmed values", () => {
     error: new Error("background offline"),
   };
   const hook = useNotificationTypePrefs(USER_A);
-  expect(hook.isOn("business.new_review", "in_app")).toBe(false);
+  expect(hook.isOn("business.new_review", "push")).toBe(false);
   expect(hook.query.isError).toBe(true);
 });
 
@@ -105,7 +105,7 @@ test("a failed bulk write restores every row exactly and rejects", async () => {
   ).rejects.toThrow("bulk offline");
   expect(cache.get(keyFor(USER_A))).toBe(prior);
   expect(upsert).toHaveBeenCalledTimes(1);
-  expect((upsert.mock.calls as unknown[][])[0][0]).toHaveLength(4);
+  expect((upsert.mock.calls as unknown[][])[0][0]).toHaveLength(2);
 });
 
 test("null auth state performs no write and creates no shared cache entry", async () => {

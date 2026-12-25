@@ -266,7 +266,7 @@ describe("#4255 W5 a host who is not staff", () => {
     expect(mockFrom).not.toHaveBeenCalled();
   });
 
-  test("staff get the group: In app and Push for mentions, decisions and due and late; Push alone for direct and group messages (rework)", async () => {
+  test("staff get the group with a push switch on every row and no in-app switch (#4931)", async () => {
     badge({ staff: true });
     const select = { select: () => select, eq: () => select, in: async () => ({ data: [{ category_key: "business.team_message", channel: "push", enabled: true }], error: null }) };
     mockFrom.mockReturnValue(select);
@@ -274,19 +274,14 @@ describe("#4255 W5 a host who is not staff", () => {
     await TestRenderer.act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(byTestId(view.root, "team-prefs")).toHaveLength(1);
     expect(mockFrom).toHaveBeenCalledWith("notification_channel_prefs");
-    for (const key of ["business.team_mention", "business.team_decision", "business.team_due"]) {
-      for (const channel of ["inapp", "push"]) expect(byTestId(view.root, `team-pref-${key}-${channel}`)).toHaveLength(1);
+    for (const key of ["mention", "decision", "message", "group_message", "due"]) {
+      expect(byTestId(view.root, `team-pref-business.team_${key}-push`)).toHaveLength(1);
+      expect(byTestId(view.root, `team-pref-business.team_${key}-inapp`)).toHaveLength(0);
     }
-    // #4255 rework (orchestrator decision, 11 Nov): a DM never made an in-app notice, so the switch is gone.
-    expect(byTestId(view.root, "team-pref-business.team_message-push")).toHaveLength(1);
-    expect(byTestId(view.root, "team-pref-business.team_message-inapp")).toHaveLength(0);
-    expect(byTestId(view.root, "team-pref-business.team_message-inapp-none")).toHaveLength(1);
+    expect(allText(view.root)).not.toContain("In app");
     expect(byTestId(view.root, "team-pref-business.team_message-push")[0].props.value).toBe(true);
     // #4255 fix-up: groups are their own switch, off by default (a DM switch row does not turn it on).
-    expect(byTestId(view.root, "team-pref-business.team_group_message-push")).toHaveLength(1);
     expect(byTestId(view.root, "team-pref-business.team_group_message-push")[0].props.value).toBe(false);
-    expect(byTestId(view.root, "team-pref-business.team_group_message-inapp")).toHaveLength(0);
-    expect(byTestId(view.root, "team-pref-business.team_group_message-inapp-none")).toHaveLength(1);
     expect(allText(view.root)).toContain("Group messages");
     expect(allText(view.root)).toContain("Direct messages");
   });
@@ -319,14 +314,13 @@ describe("#4255 W5 a host who is not staff", () => {
   });
 
   test("defaults match the database: everything on except group message pushes", () => {
-    expect(teamPrefOn([], "business.team_mention", "push")).toBe(true);
-    expect(teamPrefOn([], "business.team_decision", "inapp")).toBe(true);
-    expect(teamPrefOn([], "business.team_message", "inapp")).toBe(true);
+    expect(teamPrefOn([], "business.team_mention")).toBe(true);
+    expect(teamPrefOn([], "business.team_decision")).toBe(true);
     // #4255 fix-up: a DM pushes by default; a group only once switched on.
-    expect(teamPrefOn([], "business.team_message", "push")).toBe(true);
-    expect(teamPrefOn([], "business.team_group_message", "push")).toBe(false);
-    expect(teamPrefOn([{ category_key: "business.team_group_message", channel: "push", enabled: true }], "business.team_group_message", "push")).toBe(true);
-    expect(teamPrefOn([{ category_key: "business.team_mention", channel: "push", enabled: false }], "business.team_mention", "push")).toBe(false);
+    expect(teamPrefOn([], "business.team_message")).toBe(true);
+    expect(teamPrefOn([], "business.team_group_message")).toBe(false);
+    expect(teamPrefOn([{ category_key: "business.team_group_message", channel: "push", enabled: true }], "business.team_group_message")).toBe(true);
+    expect(teamPrefOn([{ category_key: "business.team_mention", channel: "push", enabled: false }], "business.team_mention")).toBe(false);
   });
 });
 

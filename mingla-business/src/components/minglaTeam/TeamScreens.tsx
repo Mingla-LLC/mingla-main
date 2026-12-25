@@ -599,43 +599,39 @@ function TeamNewChat({ userId }: { userId: string }): React.ReactElement {
 
 // #4255 fix-up: direct messages and group messages are switched apart
 // (business.team_message, business.team_group_message). A group message only
-// ever pushes (team chat lives in Mingla team, never the bell), so its row has
-// a push switch alone.
-type TeamPrefChannel = "inapp" | "push";
-// #4255 rework: a DM never makes an in-app notice (it is read in its chat),
-// so its row has the push switch alone (orchestrator decision, 11 Nov); "My
-// cards due and late" is the 09:00 push (design contract). The group row's
-// words follow its push switch (hintOn).
+// ever pushes (team chat lives in Mingla team).
+// #4931: every row is a push switch alone; what happened always stays in the
+// notifications list. "My cards due and late" is the 09:00 push (design
+// contract). The group row's words follow its push switch (hintOn).
 export const TEAM_PREF_ROWS: readonly {
   key: "business.team_mention" | "business.team_decision" | "business.team_message" | "business.team_group_message" | "business.team_due";
   label: "team.pref_mentions" | "team.pref_decisions" | "team.pref_messages" | "team.pref_group_messages" | "team.pref_due";
   hint: "team.pref_mentions_hint" | "team.pref_decisions_hint" | "team.pref_messages_hint" | "team.pref_group_messages_hint" | "team.pref_due_hint";
   hintOn?: "team.pref_group_messages_hint_on";
-  channels: readonly TeamPrefChannel[];
 }[] = [
-  { key: "business.team_mention", label: "team.pref_mentions", hint: "team.pref_mentions_hint", channels: ["inapp", "push"] },
-  { key: "business.team_decision", label: "team.pref_decisions", hint: "team.pref_decisions_hint", channels: ["inapp", "push"] },
-  { key: "business.team_message", label: "team.pref_messages", hint: "team.pref_messages_hint", channels: ["push"] },
-  { key: "business.team_group_message", label: "team.pref_group_messages", hint: "team.pref_group_messages_hint", hintOn: "team.pref_group_messages_hint_on", channels: ["push"] },
-  { key: "business.team_due", label: "team.pref_due", hint: "team.pref_due_hint", channels: ["inapp", "push"] },
+  { key: "business.team_mention", label: "team.pref_mentions", hint: "team.pref_mentions_hint" },
+  { key: "business.team_decision", label: "team.pref_decisions", hint: "team.pref_decisions_hint" },
+  { key: "business.team_message", label: "team.pref_messages", hint: "team.pref_messages_hint" },
+  { key: "business.team_group_message", label: "team.pref_group_messages", hint: "team.pref_group_messages_hint", hintOn: "team.pref_group_messages_hint_on" },
+  { key: "business.team_due", label: "team.pref_due", hint: "team.pref_due_hint" },
 ];
 type TeamPrefKey = (typeof TEAM_PREF_ROWS)[number]["key"];
 interface TeamPrefRow { category_key: string; channel: string; enabled: boolean }
 
 /**
- * Whether a switch is on. No row means the category's default: in-app and
- * push on, except group message pushes, which stay off until switched on
- * (a group pushes only on a mention; team_chat_enqueue).
+ * Whether a switch is on. No row means the category's default: push on, except
+ * group messages, which stay off until switched on (a group pushes only on a
+ * mention; team_chat_enqueue).
  */
-export function teamPrefOn(rows: readonly TeamPrefRow[], key: TeamPrefKey, channel: TeamPrefChannel): boolean {
-  const row = rows.find((r) => r.category_key === key && r.channel === channel);
+export function teamPrefOn(rows: readonly TeamPrefRow[], key: TeamPrefKey): boolean {
+  const row = rows.find((r) => r.category_key === key && r.channel === "push");
   if (row) return row.enabled;
   return key !== "business.team_group_message";
 }
 
 /** The words under a setting, following its push switch (#4255 rework). */
 export function teamPrefHintKey(row: (typeof TEAM_PREF_ROWS)[number], rows: readonly TeamPrefRow[]): (typeof TEAM_PREF_ROWS)[number]["hint"] | "team.pref_group_messages_hint_on" {
-  return row.hintOn && teamPrefOn(rows, row.key, "push") ? row.hintOn : row.hint;
+  return row.hintOn && teamPrefOn(rows, row.key) ? row.hintOn : row.hint;
 }
 
 /** One set of settings for Admin and the Host app: notification_channel_prefs. */
@@ -657,11 +653,11 @@ export function TeamNotificationPrefs({ userId }: { userId: string }): React.Rea
     staleTime: 60 * 1000,
   });
   const save = useMutation({
-    mutationFn: async ({ key, channel, on }: { key: TeamPrefKey; channel: TeamPrefChannel; on: boolean }): Promise<void> => {
+    mutationFn: async ({ key, on }: { key: TeamPrefKey; on: boolean }): Promise<void> => {
       // Group message pushes off = back to the default (mentions only).
-      const result = key === "business.team_group_message" && channel === "push" && !on
-        ? await supabase.from("notification_channel_prefs").delete().eq("user_id", userId).eq("category_key", key).eq("channel", channel)
-        : await supabase.from("notification_channel_prefs").upsert({ user_id: userId, category_key: key, channel, enabled: on, updated_at: new Date().toISOString() });
+      const result = key === "business.team_group_message" && !on
+        ? await supabase.from("notification_channel_prefs").delete().eq("user_id", userId).eq("category_key", key).eq("channel", "push")
+        : await supabase.from("notification_channel_prefs").upsert({ user_id: userId, category_key: key, channel: "push", enabled: on, updated_at: new Date().toISOString() });
       if (result.error) throw new Error(result.error.message || t("team.save_failed"));
     },
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: teamChatKey(userId, "prefs") }); },
@@ -694,7 +690,6 @@ export function TeamNotificationPrefs({ userId }: { userId: string }): React.Rea
       ) : null}
       <View style={styles.prefsHead}>
         <Text style={styles.prefsHeadLabel} />
-        <Text style={styles.prefsCol}>{t("team.col_inapp")}</Text>
         <Text style={styles.prefsCol}>{t("team.col_push")}</Text>
       </View>
       {TEAM_PREF_ROWS.map((row) => (
@@ -703,24 +698,18 @@ export function TeamNotificationPrefs({ userId }: { userId: string }): React.Rea
             <Text style={styles.prefsLabel}>{t(row.label)}</Text>
             <Text style={styles.prefsRowHint} testID={`team-pref-${row.key}-hint`}>{t(teamPrefHintKey(row, rows))}</Text>
           </View>
-          {(["inapp", "push"] as const).map((channel) => {
-            if (!row.channels.includes(channel)) return <View key={channel} style={styles.prefsSwitch} testID={`team-pref-${row.key}-${channel}-none`} />;
-            const on = teamPrefOn(rows, row.key, channel);
-            return (
-              <View key={channel} style={styles.prefsSwitch}>
-                <Switch
-                  value={on}
-                  disabled={busy || prefs.isError}
-                  onValueChange={(next) => save.mutate({ key: row.key, channel, on: next })}
-                  trackColor={{ false: color.fill.step, true: color.paper }}
-                  thumbColor={color.textStrong}
-                  accessibilityLabel={`${t(row.label)}: ${channel === "push" ? t("team.col_push") : t("team.col_inapp")}`}
-                  accessibilityState={{ checked: on, disabled: busy }}
-                  testID={`team-pref-${row.key}-${channel}`}
-                />
-              </View>
-            );
-          })}
+          <View style={styles.prefsSwitch}>
+            <Switch
+              value={teamPrefOn(rows, row.key)}
+              disabled={busy || prefs.isError}
+              onValueChange={(next) => save.mutate({ key: row.key, on: next })}
+              trackColor={{ false: color.fill.step, true: color.paper }}
+              thumbColor={color.textStrong}
+              accessibilityLabel={`${t(row.label)}: ${t("team.col_push")}`}
+              accessibilityState={{ checked: teamPrefOn(rows, row.key), disabled: busy }}
+              testID={`team-pref-${row.key}-push`}
+            />
+          </View>
         </View>
       ))}
       {/* #4255 rework 2 (P1): the zone the 09:00 notice uses,

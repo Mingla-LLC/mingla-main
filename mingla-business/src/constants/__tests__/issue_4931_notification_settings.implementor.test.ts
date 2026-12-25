@@ -1,14 +1,14 @@
 /**
- * #4931 — the switches on the Host settings screen: no kind has two, and staff
- * alerts are push only. That each one is registered and that every new push has
+ * #4931 — the switches on the Host settings screen: no kind has two, and
+ * staff alerts stay apart. That each one is registered and that every new push has
  * one is held by .github/scripts/strict-grep/issue-4931-host-push-switches-and-icon.mjs.
  */
 import { describe, expect, test } from "@jest/globals";
 
-import { HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP } from "../hostChannelPrefKinds";
+import { HOST_CHANNEL_GROUPS, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../hostChannelPrefKinds";
 
 const groups = [...HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP];
-const kinds = groups.flatMap((group) => group.rows.flatMap((row) => row.kinds));
+const kinds = [...groups.flatMap((group) => group.rows.flatMap((row) => row.kinds)), ...NEWS_KINDS];
 
 describe("notification settings", () => {
   test("no kind has two switches", () => {
@@ -26,8 +26,7 @@ describe("notification settings", () => {
     expect(kinds).not.toContain("business.venue_order_placed");
   });
 
-  test("staff alerts are push only and never mixed into the host groups", () => {
-    expect(STAFF_CHANNEL_GROUP.pushOnly).toBe(true);
+  test("staff alerts are never mixed into the host groups", () => {
     expect(HOST_CHANNEL_GROUPS.flatMap((g) => g.rows.flatMap((r) => r.kinds)).filter((k) => k.startsWith("admin."))).toEqual([]);
   });
 });

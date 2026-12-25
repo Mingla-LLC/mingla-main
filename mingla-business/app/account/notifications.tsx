@@ -13,7 +13,7 @@
  *   - Marketing (existing, creator_accounts-backed) — unchanged
  *
  * Master-with-children rows expand to reveal per-type child rows, each with a
- * Push + In-app toggle persisting to `business_notification_type_preferences` (so
+ * push toggle (#4931: the list itself has no switch) persisting to `business_notification_type_preferences` (so
  * notify-dispatch honors them — NOT only Zustand). Master OFF disables +
  * writes opt_in=false for every child (SUB-C_DESIGN §8.1). The two NEW masters
  * (Payments & trust, Audience & content) are derived ON when any child is on.
@@ -55,11 +55,10 @@ import {
 import {
   useNotificationChannelPrefs,
   useNotificationTypePrefs,
-  type ChannelPrefChannel,
-  type PrefChannel,
 } from "../../src/hooks/useNotificationTypePrefs";
-import { HOST_CHANNEL_GROUPS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
+import { HOST_CHANNEL_GROUPS, NEWS_KINDS, STAFF_CHANNEL_GROUP } from "../../src/constants/hostChannelPrefKinds";
 import { useAuth } from "../../src/context/AuthContext";
+import { useCommunityEmailPref } from "../../src/hooks/useCommunity";
 import type { BusinessNotificationType } from "../../src/constants/businessNotificationTemplates";
 // META-ORCH-1187 [Growth Analytics Hub] §4.F(b) — in-app analytics opt-out.
 // This account/settings screen (reachable from the Settings hub) is the
@@ -141,7 +140,7 @@ const PAYMENTS_CHILDREN: readonly ChildType[] = [
 
 const AUDIENCE_CHILDREN: readonly ChildType[] = [
   { type: "business.new_review", label: "New reviews" },
-  // #4238 W6b — Host ad notices (push + in-app; the server sends them in each person's language).
+  // #4238 W6b — Host ad notices (push; the server sends them in each person's language).
   { type: "business.ad_live", label: "Ad is live", description: "When an app approves your ad" },
   { type: "business.ad_rejected", label: "Ad not approved", description: "When an app turns down your ad" },
   { type: "business.ad_part_rejected", label: "Some videos not approved", description: "When an app turns down part of your ad" },
@@ -253,9 +252,9 @@ export default function NotificationsRoute(): React.ReactElement {
   }, [channelPrefs.isError, showToast]);
 
   const saveChannel = useCallback(
-    async (kinds: readonly string[], channels: readonly ChannelPrefChannel[], value: boolean): Promise<void> => {
+    async (kinds: readonly string[], value: boolean): Promise<void> => {
       try {
-        await channelPrefs.set(kinds, channels, value);
+        await channelPrefs.set(kinds, value);
       } catch {
         showToast("Couldn't save. Tap to try again.");
       }
@@ -292,7 +291,7 @@ export default function NotificationsRoute(): React.ReactElement {
   );
 
   // A master with children gates them: master OFF writes opt_in=false for
-  // every child (push + in_app) so the backend honors the master too.
+  // every child's push so the backend honors the master too.
   const handleMasterWithChildren = useCallback(
     async (
       zustandKey: keyof NotificationPrefs | null,
@@ -318,11 +317,10 @@ export default function NotificationsRoute(): React.ReactElement {
   const handleChildToggle = useCallback(
     async (
       type: BusinessNotificationType,
-      channel: PrefChannel,
       value: boolean,
     ): Promise<void> => {
       try {
-        await typePrefs.setPref(type, channel, value);
+        await typePrefs.setPref(type, "push", value);
       } catch {
         showToast("Couldn't save. Tap to try again.");
       }
@@ -330,11 +328,19 @@ export default function NotificationsRoute(): React.ReactElement {
     [typePrefs, showToast],
   );
 
-  // Derived master-ON for the two NEW masters: ON when ANY child push/in-app on.
-  const anyChildOn = (children: readonly ChildType[]): boolean =>
-    children.some(
-      (c) => typePrefs.isOn(c.type, "push") || typePrefs.isOn(c.type, "in_app"),
-    );
+  // Derived master-ON for the two NEW masters: ON when ANY child push is on.
+  const pushOn = (type: BusinessNotificationType): boolean => typePrefs.isOn(type, "push");
+  const anyChildOn = (children: readonly ChildType[]): boolean => children.some((c) => pushOn(c.type));
+
+  // #4931 — "News from Mingla": on your phone, and by email.
+  const newsEmail = useCommunityEmailPref();
+  const handleNewsEmail = async (value: boolean): Promise<void> => {
+    try {
+      await newsEmail.setEnabled(value);
+    } catch {
+      showToast("Couldn't save. Tap to try again.");
+    }
+  };
 
   const paymentsMasterOn = anyChildOn(PAYMENTS_CHILDREN);
   const audienceMasterOn = anyChildOn(AUDIENCE_CHILDREN);
@@ -382,7 +388,7 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren("orderActivity", ORDER_CHILDREN, v)
           }
           children_={ORDER_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
@@ -398,7 +404,7 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren(null, PAYMENTS_CHILDREN, v)
           }
           children_={PAYMENTS_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
@@ -414,7 +420,7 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren(null, AUDIENCE_CHILDREN, v)
           }
           children_={AUDIENCE_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
@@ -440,7 +446,7 @@ export default function NotificationsRoute(): React.ReactElement {
             void handleMasterWithChildren("brandTeam", TEAM_CHILDREN, v)
           }
           children_={TEAM_CHILDREN}
-          isOn={typePrefs.isOn}
+          isOn={pushOn}
           onChild={handleChildToggle}
           preferencesDisabled={typePrefsUnavailable}
         />
@@ -451,25 +457,39 @@ export default function NotificationsRoute(): React.ReactElement {
             key={group.id}
             label={group.label}
             description={group.description}
-            masterOn={group.rows.some(
-              (row) => channelPrefs.isOn(row.kinds, "push") || (!group.pushOnly && channelPrefs.isOn(row.kinds, "inapp")),
-            )}
-            pushOnly={group.pushOnly}
+            masterOn={group.rows.some((row) => channelPrefs.isOn(row.kinds))}
             expanded={!!expanded[group.id]}
             onToggleExpand={() => toggleExpand(group.id)}
-            onToggleMaster={(value) =>
-              void saveChannel(group.rows.flatMap((row) => row.kinds), group.pushOnly ? ["push"] : ["push", "inapp"], value)
-            }
+            onToggleMaster={(value) => void saveChannel(group.rows.flatMap((row) => row.kinds), value)}
             children_={group.rows.map((row) => ({ type: row.id, label: row.label, description: row.description }))}
-            isOn={(id, channel) =>
-              channelPrefs.isOn(group.rows.find((row) => row.id === id)?.kinds ?? [], channel === "in_app" ? "inapp" : "push")
-            }
-            onChild={(id, channel, value) =>
-              void saveChannel(group.rows.find((row) => row.id === id)?.kinds ?? [], [channel === "in_app" ? "inapp" : "push"], value)
-            }
+            isOn={(id) => channelPrefs.isOn(group.rows.find((row) => row.id === id)?.kinds ?? [])}
+            onChild={(id, value) => void saveChannel(group.rows.find((row) => row.id === id)?.kinds ?? [], value)}
             preferencesDisabled={channelPrefs.unavailable}
           />
         ))}
+
+        <GlassCard variant="elevated" radius="md" padding={space[4]}>
+          <Text style={styles.toggleLabel} accessibilityRole="header">News from Mingla</Text>
+          <SimpleToggleRow
+            label="On your phone"
+            description="A push when there's news"
+            accessibilityLabel="News from Mingla on your phone"
+            value={channelPrefs.isOn(NEWS_KINDS)}
+            disabled={channelPrefs.unavailable}
+            onToggle={(value) => void saveChannel(NEWS_KINDS, value)}
+          />
+          <SimpleToggleRow
+            label="By email"
+            description="The same news in your inbox"
+            accessibilityLabel="News from Mingla by email"
+            value={newsEmail.enabled}
+            disabled={newsEmail.isLoading || newsEmail.isSaving}
+            onToggle={(value) => void handleNewsEmail(value)}
+          />
+          <Text style={styles.toggleDescription}>
+            Updates always stay in your notifications, so you can read them later.
+          </Text>
+        </GlassCard>
 
         {/* Marketing (existing, creator_accounts-backed) */}
         <GlassCard variant="elevated" radius="md" padding={space[4]}>
@@ -515,14 +535,9 @@ interface MasterCardProps<T extends string> {
   onToggleExpand: () => void;
   onToggleMaster: (value: boolean) => void;
   children_: readonly CardRow<T>[];
-  isOn: (type: T, channel: PrefChannel) => boolean;
-  onChild: (
-    type: T,
-    channel: PrefChannel,
-    value: boolean,
-  ) => void;
+  isOn: (type: T) => boolean;
+  onChild: (type: T, value: boolean) => void;
   preferencesDisabled: boolean;
-  pushOnly?: boolean;
 }
 
 function MasterCard<T extends string>({
@@ -536,7 +551,6 @@ function MasterCard<T extends string>({
   isOn,
   onChild,
   preferencesDisabled,
-  pushOnly = false,
 }: MasterCardProps<T>): React.ReactElement {
   return (
   <GlassCard variant="elevated" radius="md" padding={space[4]}>
@@ -548,9 +562,7 @@ function MasterCard<T extends string>({
         style={styles.masterText}
       >
         <Text style={styles.toggleLabel}>{label}</Text>
-        <Text style={styles.toggleDescription} numberOfLines={2}>
-          {description}
-        </Text>
+        <Text style={styles.toggleDescription}>{description}</Text>
       </Pressable>
       <Pressable
         onPress={onToggleExpand}
@@ -596,20 +608,11 @@ function MasterCard<T extends string>({
             <View style={styles.childToggles}>
               <ChannelToggle
                 label="PUSH"
-                value={isOn(child.type, "push")}
+                value={isOn(child.type)}
                 disabled={!masterOn || preferencesDisabled}
-                onToggle={(v) => onChild(child.type, "push", v)}
+                onToggle={(v) => onChild(child.type, v)}
                 a11y={`${child.label} push`}
               />
-              {pushOnly ? null : (
-                <ChannelToggle
-                  label="IN-APP"
-                  value={isOn(child.type, "in_app")}
-                  disabled={!masterOn || preferencesDisabled}
-                  onToggle={(v) => onChild(child.type, "in_app", v)}
-                  a11y={`${child.label} in-app`}
-                />
-              )}
             </View>
           </View>
         ))}
@@ -650,6 +653,8 @@ const ChannelToggle: React.FC<ChannelToggleProps> = ({
 interface SimpleToggleRowProps {
   label: string;
   description: string;
+  /** Said by a screen reader when the label alone is not enough. */
+  accessibilityLabel?: string;
   value: boolean;
   disabled?: boolean;
   onToggle: (value: boolean) => void;
@@ -658,6 +663,7 @@ interface SimpleToggleRowProps {
 const SimpleToggleRow: React.FC<SimpleToggleRowProps> = ({
   label,
   description,
+  accessibilityLabel = label,
   value,
   disabled = false,
   onToggle,
@@ -666,20 +672,18 @@ const SimpleToggleRow: React.FC<SimpleToggleRowProps> = ({
     onPress={() => onToggle(!value)}
     disabled={disabled}
     accessibilityRole="switch"
-    accessibilityLabel={label}
+    accessibilityLabel={accessibilityLabel}
     style={styles.toggleRow}
   >
     <View style={styles.toggleCol}>
       <Text style={styles.toggleLabel}>{label}</Text>
-      <Text style={styles.toggleDescription} numberOfLines={2}>
-        {description}
-      </Text>
+      <Text style={styles.toggleDescription}>{description}</Text>
     </View>
     <Switch
       value={value}
       onValueChange={onToggle}
       disabled={disabled}
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
     />
   </Pressable>
 );

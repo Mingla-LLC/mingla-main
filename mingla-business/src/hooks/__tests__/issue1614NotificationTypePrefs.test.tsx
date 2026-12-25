@@ -57,7 +57,6 @@ test("empty rows use template defaults including team-member push default OFF", 
   const hook = useNotificationTypePrefs(USER);
   expect(hook.isOn("business.order_paid", "push")).toBe(defaultOptIn("business.order_paid", "push"));
   expect(hook.isOn("business.team_member_joined", "push")).toBe(false);
-  expect(hook.isOn("business.team_member_joined", "in_app")).toBe(true);
 });
 
 test("single and bulk writes use the distinct table and survive a cache-backed remount", async () => {
@@ -81,12 +80,10 @@ test("single and bulk writes use the distinct table and survive a cache-backed r
   const remounted = useNotificationTypePrefs(USER);
   expect(remounted.isOn("business.order_paid", "push")).toBe(false);
 
+  // #4931: only the push is written; the list has no switch.
   await remounted.setMany(["business.new_review"], false);
   expect(upsert).toHaveBeenLastCalledWith(
-    expect.arrayContaining([
-      expect.objectContaining({ type: "business.new_review", channel: "push", opt_in: false }),
-      expect.objectContaining({ type: "business.new_review", channel: "in_app", opt_in: false }),
-    ]),
+    [expect.objectContaining({ type: "business.new_review", channel: "push", opt_in: false })],
     { onConflict: "user_id,channel,type" },
   );
 });
@@ -100,9 +97,8 @@ test("failed mutation restores the exact prior cache and rejects to the route", 
   expect(cache.get(JSON.stringify(key))).toBe(prior);
 });
 
-test("route exposes exact loading/error controls and inbox excludes suppressed rows", () => {
+test("route exposes exact loading/error controls", () => {
   const route = fs.readFileSync(path.resolve(process.cwd(), "app/account/notifications.tsx"), "utf8");
-  const inbox = fs.readFileSync(path.resolve(process.cwd(), "src/hooks/useBusinessNotifications.ts"), "utf8");
   expect(route).toContain("typePrefs.query.isPending || typePrefs.query.isError");
   expect(route).toContain("Couldn't load notification settings. Reopen this screen to try again.");
   // [TEST-MOD-APPROVED #4420] — the route's toggles are the ui Switch, which
@@ -110,6 +106,4 @@ test("route exposes exact loading/error controls and inbox excludes suppressed r
   const uiSwitch = fs.readFileSync(path.resolve(process.cwd(), "src/components/ui/Switch.tsx"), "utf8");
   expect(route).toContain('import { Switch } from "../../src/components/ui/Switch";');
   expect(uiSwitch).toContain("accessibilityState={{ checked: value, disabled }}");
-  expect(inbox).toContain('.is("in_app_suppressed_at", null)');
-  expect(inbox).toContain("updated.in_app_suppressed_at !== null");
 });
