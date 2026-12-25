@@ -140,20 +140,18 @@ function isPrivateIpv4(host: string): boolean {
   const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (!match) return false;
   const [a, b] = match.slice(1).map(Number);
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) ||
+  return a === 10 || a === 127 || a === 0 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) || (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
 function isPrivateIpv6(host: string): boolean {
   const normalized = host.toLowerCase().replace(/^\[|\]$/g, "");
-  return normalized === "::" || normalized === "::1" ||
-    normalized.startsWith("fc") || normalized.startsWith("fd") ||
-    /^fe[89ab]/.test(normalized) ||
-    normalized.startsWith("::ffff:127.") ||
-    normalized.startsWith("::ffff:10.") ||
-    normalized.startsWith("::ffff:192.168.") ||
-    /^::ffff:172\.(1[6-9]|2\d|3[01])\./.test(normalized) ||
-    normalized.startsWith("::ffff:169.254.");
+  if (!normalized.includes(":")) return false;
+  // The public internet is 2000::/3. Everything else is private, reserved, or
+  // an IPv4 address in another spelling; 2002: and 2001:0: carry one too.
+  return !/^[23][0-9a-f]{3}:/.test(normalized) ||
+    /^(2002|2001:0{0,4}):/.test(normalized);
 }
 
 export function isPrivateIpAddress(host: string): boolean {

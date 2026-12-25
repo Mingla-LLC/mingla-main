@@ -279,6 +279,8 @@ jest.mock("../ui/GlassCard", () => ({
 }));
 jest.mock("../event/CreatorStep2When", () => ({ CreatorStep2When: (): null => null }));
 jest.mock("../experience/ExperienceCoverStep", () => ({ ExperienceCoverStep: (): null => null }));
+// #5023: the City report card reads through React Query, which this wizard mount does not provide.
+jest.mock("../cityReport/CityReportChunk", () => ({ CityReportWizardCard: (): null => null }));
 jest.mock("../experience/ExperienceStopsStep", () => ({ ExperienceStopsStep: (): null => null }));
 // [TEST-MOD-APPROVED #4490] fix round 2: the venue / space choice on the
 // Where step is its own lazy module (it reads venues); inert here, as in the

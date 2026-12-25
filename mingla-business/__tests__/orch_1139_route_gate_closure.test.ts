@@ -161,6 +161,8 @@ const EXPECTED: Record<string, Bucket> = {
   attendance: "gated-default",
   auth: "gated-default",
   brand: "gated-default",
+  // #5023: the City report is a signed-in host's page, in no public, connect or invite set.
+  "city-report": "gated-default",
   event: "gated-default",
   experience: "gated-default",
   // #3872 decision 1: the creator side lives in Explorer only; the Host app

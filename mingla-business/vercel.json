@@ -142,6 +142,12 @@
       ]
     },
     {
+      "source": "/city-report/:path*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
       "source": "/connect-account-management/:path*",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
