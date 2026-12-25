@@ -115,10 +115,20 @@ const PROBLEM = Object.freeze({
   late: (x) => `“${x.title}” is late and has not gone out`,
   push_failed: (x) => `“${x.title}” missed some phones`,
   needs_fixing: (x) => `“${x.title}” paused itself`,
+  settings_unread: (x) => x.title,
 });
 
-/** Everything that needs someone, the server's list first, then pushes that will run late. */
-export function attentionItems(home, schedule) {
+/** Under the alerts that wait for their settings: since when, and what becomes of them. Nobody has to do anything. */
+function waitingNote(x, now) {
+  const since = dayKey(x.at) === dayKey(now) ? clock(x.at) : sentWhen(x.at, LAGOS, now);
+  const rest = Number(x.count) === 1
+    ? "It goes out by itself once the settings can be read. Emails and texts are not held. If its moment passes first, as with “Starts in 2 hours”, it is dropped."
+    : "They go out by themselves once the settings can be read. Emails and texts are not held. Any whose moment passes first, as with “Starts in 2 hours”, are dropped.";
+  return `${since ? `Since ${since}. ` : ""}${rest}`;
+}
+
+/** Everything that needs someone, the server's list first, then pushes that will run late. One with a `note` has nothing to open. */
+export function attentionItems(home, schedule, now = new Date().toISOString()) {
   const listed = (home?.attention || []).map((x) => ({
     key: `${x.kind}:${x.id}:${x.problem}`,
     kind: x.kind,
@@ -126,6 +136,7 @@ export function attentionItems(home, schedule) {
     problem: x.problem,
     at: x.at,
     words: (PROBLEM[x.problem] || PROBLEM.failed)(x),
+    ...(x.problem === "settings_unread" ? { note: waitingNote(x, now) } : {}),
   }));
   const late = (schedule?.pushes || []).filter((p) => p.late).map((p) => ({
     key: `push:${p.id}:runs_late`,

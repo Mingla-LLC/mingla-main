@@ -97,11 +97,12 @@ export function PushPage() {
   const refresh = useCallback(() => { readHome(); readSchedule(); readSent(); }, [readHome, readSchedule, readSent]);
   useEffect(() => subscribePageReturn(refresh), [refresh]);
   const sending = schedule.data?.pushes.some((p) => p.status === "sending") || sent.items?.some((r) => r.status === "sending");
+  const waiting = items.some((i) => i.note); // read again too, so it goes when they have gone out
   useEffect(() => {
-    if (!sending) return undefined;
+    if (!sending && !waiting) return undefined;
     const timer = setInterval(() => { if (document.visibilityState === "visible") refresh(); }, SENDING_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [sending, refresh]);
+  }, [sending, waiting, refresh]);
 
   const failed = (error) => messages.fail(communicationsErrorMessage(error));
   const say = (title, undo, duration) => messages.say({ title, duration, action: undo ? { label: "Undo", onClick: undo } : undefined });
@@ -222,7 +223,7 @@ export function PushPage() {
   return (
     <div className="flex min-w-0 flex-col gap-3 pb-40">{/* room to scroll the last row clear of two messages */}
       <PageHeader title="Push" actions={newButton} />
-      <PushStrip home={home} now={now} items={items} checked={schedule.data ? "ready" : schedule.status} onAttention={() => (items.length === 1 ? look(items[0]) : setListing(true))} />
+      <PushStrip home={home} now={now} items={items} checked={schedule.data ? "ready" : schedule.status} onAttention={() => (items.length === 1 && !items[0].note ? look(items[0]) : setListing(true))} />
       <div className="relative flex flex-wrap items-end justify-between gap-x-3">
         <Tabs tabs={[...PUSH_TABS]} activeTab={tab} onChange={changeTab} className="flex-1 basis-60" />
         {tab === "schedule" ? null : (
@@ -291,13 +292,16 @@ export function PushPage() {
         />
       ) : null}
       <AskDialog ask={ask} busy={asking} onClose={() => setAsk(null)} />
-      <Modal open={listing} onClose={() => setListing(false)} title="Needs attention" size="sm">
+      <Modal open={listing && items.length > 0} onClose={() => setListing(false)} title="Needs attention" size="sm">
         <ModalBody>
           <ul className="-mt-1">
             {items.map((item) => (
               <li key={item.key} className="flex items-center justify-between gap-3 border-t border-[var(--a-line)] py-2 first:border-t-0">
-                <span className="min-w-0 text-balance break-words text-sm text-[var(--a-text)]">{item.words}</span>
-                <Button variant="secondary" size="sm" className="min-h-11 shrink-0" aria-label={`Look at ${item.words}`} onClick={() => look(item)}>Look</Button>
+                <div className="min-w-0 text-sm text-[var(--a-text)]">
+                  <p className="text-balance break-words">{item.words}</p>
+                  {item.note ? <p className="mt-1 text-pretty text-[13px] leading-[18px] text-[var(--a-muted)]">{item.note}</p> : null}
+                </div>
+                {item.note ? null : <Button variant="secondary" size="sm" className="min-h-11 shrink-0" aria-label={`Look at ${item.words}`} onClick={() => look(item)}>Look</Button>}
               </li>
             ))}
           </ul>

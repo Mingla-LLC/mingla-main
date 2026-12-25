@@ -181,7 +181,10 @@ export function needsYouToday(sources = {}) {
   if (pushes?.status === "error") {
     items.push(failed("pushes", "community", "pushes", "pushes"));
   } else if (pushes?.status === "ready") {
-    const list = attentionItems(pushes.data);
+    const all = attentionItems(pushes.data);
+    // Alerts that wait go out by themselves: said on their own line, with nothing to open.
+    for (const x of all.filter((i) => i.note)) items.push({ id: "alerts-waiting", area: "community", areaLabel: AREA_LABEL.community, tone: "bad", title: x.words, detail: x.note });
+    const list = all.filter((i) => !i.note);
     const latest = list[0];
     if (latest) {
       const missed = latest.problem === "push_failed";

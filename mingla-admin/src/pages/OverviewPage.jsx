@@ -183,7 +183,7 @@ export function OverviewPage() {
                   <span className="mt-0.5 shrink-0"><Badge variant={TONE_BADGE[item.tone] || "default"}>{item.areaLabel}</Badge></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold text-[var(--color-text-primary)]">{item.title}</span>
-                    {item.detail && <span className="mt-0.5 block text-xs text-[var(--color-text-tertiary)]">{item.detail}</span>}
+                    {item.detail && <span className="mt-0.5 block text-pretty text-xs text-[var(--color-text-tertiary)]">{item.detail}</span>}
                   </span>
                   {item.retry ? (
                     <Button variant="secondary" size="sm" icon={RotateCcw} onClick={() => retryFor[item.retry]?.()}>Retry</Button>
