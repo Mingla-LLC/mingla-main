@@ -476,7 +476,7 @@ export async function runWizardAccountInvites(
           idempotency_key:
             `wizard-account-invite:${job.outboxJobId}:${item.userId}`,
           requested_channel: item.channel,
-          may_wait: true,
+          may_wait: item.channel === "push",
         });
         const delivery = result.deliveries?.find((row) =>
           row.channel === item.channel

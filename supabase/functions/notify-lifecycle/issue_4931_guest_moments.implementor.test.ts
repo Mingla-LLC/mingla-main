@@ -66,7 +66,8 @@ Deno.test("the drain: a new moment asks for its inbox row; a push that already h
     sent.push(JSON.parse(String(init.body)));
     return Promise.resolve(new Response('{"success":true}'));
   }) as typeof fetch;
-  const db = { from: () => ({ update: () => ({ eq: () => Promise.resolve({ error: null }) }) }) };
+  const updated: { eq: () => unknown } = Object.assign(Promise.resolve({ error: null }), { eq: () => updated });
+  const db = { from: () => ({ update: () => updated }) };
   try {
     for (const extra of [{ quietHoursRetry: false }, { quietHoursRetry: true }, {}]) {
       const row = { id: "1", category_key: "legacy_quiet_hours_push", payload: { legacy: { type: "t", ...extra } } };

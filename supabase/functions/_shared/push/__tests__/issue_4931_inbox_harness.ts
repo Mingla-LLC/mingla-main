@@ -132,7 +132,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 setEnv({
   SUPABASE_URL: "https://db.example.test", SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: SERVICE,
   ONESIGNAL_APP_ID: id(90), ONESIGNAL_REST_API_KEY: "test", ONESIGNAL_BUSINESS_APP_ID: id(91), ONESIGNAL_BUSINESS_REST_API_KEY: "test",
-  RESEND_API_KEY: "test", MINGLA_LOGO_URL: "https://mingla.example.test/logo.png", MINGLA_FOOTER_ADDRESS: "1 Test Street", SMS_LIVE_ENABLED_US: "true",
+  RESEND_API_KEY: "test", MINGLA_LOGO_URL: "https://mingla.example.test/logo.png", MINGLA_FOOTER_ADDRESS: "1 Test Street", SMS_LIVE_ENABLED_US: "true", MINGLA_DELIVERY_FLAGS_JSON: "",
   TWILIO_ACCOUNT_SID: `AC${"0".repeat(32)}`, TWILIO_AUTH_TOKEN: "test", TWILIO_MESSAGING_SERVICE_SID: `MG${"0".repeat(32)}`,
 });
 
