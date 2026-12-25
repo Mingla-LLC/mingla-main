@@ -63,6 +63,7 @@ import { useVenueListing } from "../../../hooks/useVenueListings";
 import { Button } from "../../ui/Button";
 import { HintInput } from "../../ui/HintInput";
 import { PhoneField, usePhoneEntry } from "../../ui/PhoneField";
+import { usePhoneHintBox } from "../../ui/usePhoneHintBox";
 import { Sheet } from "../../ui/Sheet";
 import { useOneClose } from "./useOneClose";
 import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
@@ -160,6 +161,7 @@ export function VenueOrderPadSheet({
   // server guessed "+1" for ten digits: a Lagos guest's bill went to America.
   const venueForPhone = useVenueListing(venueId).data ?? null;
   const brandForPhone = useCurrentBrand();
+  const phoneHintBox = usePhoneHintBox();
   const billPhone = usePhoneEntry({
     startCountries: [venueForPhone?.countryCode, brandForPhone?.countryCode],
   });
@@ -603,7 +605,7 @@ export function VenueOrderPadSheet({
                       testID="venue-order-pad-tab-bill-email"
                     />
                     <PhoneField
-                      wrapHint
+                      hintBox={phoneHintBox}
                       entry={billPhone}
                       required
                       placeholder="Guest's mobile"
@@ -1111,7 +1113,7 @@ export function VenueOrderPadSheet({
                   testID="venue-order-pad-bill-email"
                 />
                 <PhoneField
-                  wrapHint
+                  hintBox={phoneHintBox}
                   entry={billPhone}
                   required
                   placeholder="Guest's mobile"

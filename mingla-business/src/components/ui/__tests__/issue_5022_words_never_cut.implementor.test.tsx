@@ -43,6 +43,7 @@ jest.mock("@mingla/phone-input", () => ({
 import { Button } from "../Button";
 import { HintInput } from "../HintInput";
 import { PhoneField, type PhoneEntry } from "../PhoneField";
+import { usePhoneHintBox } from "../usePhoneHintBox";
 
 interface Node {
   type: unknown;
@@ -74,6 +75,10 @@ const input = (root: Node): Node => root.findAll((node) => node.type === "TextIn
 const hint = (root: Node): Node[] => root.findAll((node) => node.type === "Text" && node.children[0] === HINT);
 const draw = (root: Node, height: number): void =>
   TestRenderer.act(() => hint(root)[0].props.onLayout({ nativeEvent: { layout: { height } } }));
+
+const WholePhoneField = (props: React.ComponentProps<typeof PhoneField>): React.ReactElement => (
+  <PhoneField {...props} hintBox={usePhoneHintBox()} />
+);
 
 describe("#5022 words are never cut", () => {
   it("a button asked to wrap has no line limit, and the others keep theirs", () => {
@@ -111,7 +116,7 @@ describe("#5022 words are never cut", () => {
     expect(mockPhone.inputComponent).toBeUndefined();
     const usual = mockPhone.metrics.height as number;
     const root = render(
-      <PhoneField entry={entry} accessibilityLabel="Phone" placeholder={HINT} wrapHint />,
+      <WholePhoneField entry={entry} accessibilityLabel="Phone" placeholder={HINT} />,
     );
     expect(mockPhone.metrics.height).toBe(usual);
     draw(root, 96);
@@ -130,7 +135,7 @@ describe("#5022 words are never cut", () => {
       expect(source).not.toMatch(/<TextInput\b/);
       const tags = (name: string): string[] => source.match(new RegExp(`<${name}\\n[\\s\\S]*?\\n\\s*/>`, "g")) ?? [];
       for (const tag of tags("Button")) expect(tag).toContain("wrapLabel");
-      for (const tag of tags("PhoneField")) expect(tag).toContain("wrapHint");
+      for (const tag of tags("PhoneField")) expect(tag).toContain("hintBox");
       expect(tags("HintInput").length).toBeGreaterThan(0);
     },
   );
