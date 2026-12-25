@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4943-EXPLORER-VISIT-PROMPT-ON-TIME | issue #4943 | the Explorer post-visit prompt waits for the visit's own time with one timer and never polls.
 // #4943 B11: the "how was it?" prompt keeps its clock without polling.
 // FAILS-ON-REVERT: put the 60 s interval back and "asks once" fails; drop the
 // waiting timer and "falls due" fails; drop the calendar watch and "moved" fails.

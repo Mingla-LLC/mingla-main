@@ -1,3 +1,4 @@
+// MINGLA-INVARIANT: I-4943-EXPLORER-NO-FORCED-REQUEST-INTERVAL | issue #4943 | Explorer friend and pair requests refresh from their notification, never from a repeating timer.
 // #4943 B11: friend and pair requests refresh from their notification, not a timer.
 // FAILS-ON-REVERT: empty the hook's subscriber and every "refreshes" test fails;
 // compare ids only and "settled" fails.
