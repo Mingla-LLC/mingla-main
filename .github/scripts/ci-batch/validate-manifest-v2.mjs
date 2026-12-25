@@ -1014,7 +1014,8 @@ export function phase3dContractDigest(manifest) {
 // #4931 no quiet hours: migration 20290318004931_issue_4931_no_quiet_hours registered after 20290317154931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits the push sender and moments functions they skip); one pg17 suite added to both suite lists.
 // #4931 no quiet hours merge of origin/main 6643947857 (#5021: #3281 card from price 20290318003281): main's row, suite and filtered-replay skips kept, this branch's 20290318004931 row after them; re-sealed.
 // #3281 bundle 7a (partial refund admission, per stop keeps ticket): migrations 20290319003281_issue_3281_partial_refund_admission and 20290319013281_issue_3281_per_stop_keeps_ticket registered after 20290318004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (each md5-guards and rewrites live function bodies that migrations skipped there define); their two pg17 suites and sidecars registered in both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "6d4562e94794ce79eb43161dd58c13a4a35d3aa92703e7375b3825ade0379e7b";
+// #3281 bundle 7c (refund-all preflight): migration 20290320003281_issue_3281_refund_all_preflight registered after 20290319013281 in the #1857, #1931 and #2117 inventories; it adds one plpgsql function and guards no existing body, so neither filtered replay skips it; its pg17 suite and sidecar registered in both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "6300e1ff2b6aaa0fb1f18948fcc7bf430352d95868824afe15fb5e4d7056dd8e";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
