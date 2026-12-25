@@ -96,6 +96,7 @@ import {
 } from "../../../src/analytics/publicParityWebAdapter";
 import { buildAdViewContentPayload } from "../../../src/analytics/adViewContentPayload";
 import { ExperiencePreview } from "../../../src/components/experience/ExperiencePreview";
+import { BuyerLoyaltySlot, buyerLoyaltyColors } from "../../../src/components/buyer/BuyerLoyaltySlot";
 import {
   publicAddOnsPickSlot,
   type PageAddOnPicks,
@@ -1165,6 +1166,7 @@ const ResolvedExperiencePage: React.FC<{
         onShare={handleShareTap}
         onViewBrand={handleViewBrand}
         presentedByFollow={
+          <>
           <React.Suspense fallback={null}>
             <PresentedByFollowAndMessage
               brandId={brand.id}
@@ -1176,6 +1178,13 @@ const ResolvedExperiencePage: React.FC<{
               resumePath={`/exp/${brand.slug}/${experience.slug}`}
             />
           </React.Suspense>
+          {/* #5022 — only when this experience counts toward the host's loyalty card. */}
+          <BuyerLoyaltySlot
+            brandId={brand.id}
+            eventId={experience.id}
+            colors={buyerLoyaltyColors(palette)}
+          />
+          </>
         }
         presentedByFollowerCount={
           followerCountQuery.isError ? null : (followerCountQuery.data ?? null)

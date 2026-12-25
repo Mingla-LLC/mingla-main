@@ -36,6 +36,12 @@ import type { OrderRecord } from "../store/orderStore";
 import { isCompOrder } from "../utils/compOrders";
 import { orderRefundRail } from "../utils/orderRefundRail";
 
+/** One order of a refund-all, as biz_refund_order takes it. */
+export interface RefundAllRequest {
+  order_id: string;
+  lines: Array<{ order_line_item_id: string; quantity: number; amount_cents: number }>;
+}
+
 export type RefundAllResidualKind = "guest_list" | "door" | "free" | "paid_extras" | "free_tickets";
 
 export interface RefundAllResidual {

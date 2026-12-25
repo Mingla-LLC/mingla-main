@@ -16,7 +16,7 @@ import type { OrderRecord } from "../store/orderStore";
 // issue #3281 (bundle 5) — type only: the editor hands refundAllEventOrders
 // the plan it already made, so this lazy chunk never carries refundAllPlan
 // (a module two async chunks share lands in the eager web __common chunk).
-import type { RefundAllPlan } from "./refundAllPlan";
+import type { RefundAllPlan, RefundAllRequest } from "./refundAllPlan";
 
 export interface RefundOrderInput {
   orderId: string;
@@ -105,16 +105,20 @@ const refundOrderError = (
   return err;
 };
 
+const refundLineBody = (
+  line: RefundOrderInput["lines"][number],
+): RefundAllRequest["lines"][number] => ({
+  order_line_item_id: line.orderLineItemId,
+  quantity: line.quantity,
+  amount_cents: line.amountCents,
+});
+
 export const issueOrderRefund = async (
   input: RefundOrderInput,
 ): Promise<RefundOrderResult> => {
   const body = {
     order_id: input.orderId,
-    lines: input.lines.map((line) => ({
-      order_line_item_id: line.orderLineItemId,
-      quantity: line.quantity,
-      amount_cents: line.amountCents,
-    })),
+    lines: input.lines.map(refundLineBody),
     reason: input.reason,
   };
 
@@ -340,6 +344,21 @@ const fullRefundLines = (order: OrderRecord): RefundOrderInput["lines"] =>
     // issue #3281 (bundle 5) — refund-order drops a 0-cent line (a free add-on
     // a paid order carries); its tickets go with the paid ones.
     .filter((l) => l.amountCents > 0);
+
+/**
+ * issue #3281 (bundle 7c) — what refund-all will send, order by order, as the
+ * refund RPC takes it. business_preflight_refund_all_save rehearses exactly
+ * these, so both come from fullRefundLines.
+ */
+export const refundAllRequests = (
+  plan: Pick<RefundAllPlan, "refundable">,
+): RefundAllRequest[] =>
+  plan.refundable
+    .map((order) => ({
+      order_id: order.id,
+      lines: fullRefundLines(order).map(refundLineBody),
+    }))
+    .filter((request) => request.lines.length > 0);
 
 /**
  * Refund every still-live order for an event in full, sequentially (respects

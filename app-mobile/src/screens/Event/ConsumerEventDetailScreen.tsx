@@ -235,6 +235,7 @@ import { toastManager } from "../../components/ui/Toast";
 import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
 import { useFollowerCountLabels } from "../../hooks/useFollowerCountLabels";
 import { PresentedByFollowAndMessage } from "../../components/brandEnquiry/PresentedByFollowAndMessage";
+import { LoyaltyOfferLine, loyaltyLineColors } from "../../components/loyalty/LoyaltyOfferLine";
 import { EventWhenYoudGo } from "../../components/expandedCard/EventWhenYoudGo";
 import { useAppStore } from "../../store/appStore";
 // META-ORCH-1187 [Growth Analytics Hub] — purchase conversion capture (PostHog
@@ -2387,6 +2388,12 @@ export default function ConsumerEventDetailScreen({
           brandSlug={seed.brandSlug}
           eventSlug={seed.eventSlug}
           palette={palette}
+        />
+        {/* #5022 — only when this event counts toward the host's loyalty card. */}
+        <LoyaltyOfferLine
+          brandId={seed.brandId ?? null}
+          eventId={seed.eventId}
+          colors={loyaltyLineColors(palette)}
         />
       </>
     ) : undefined;

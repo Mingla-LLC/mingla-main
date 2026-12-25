@@ -100,7 +100,7 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   },
   loyalty_offer: {
     ok: true,
-    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits', kind: 'visits', have: 3, need: 6 } },
+    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits', kind: 'visits', have: 3, need: 6, rewardTitle: 'A free cocktail' } },
   },
   loyalty_host_card: { ok: true, card: hostCard },
   loyalty_quote: { ok: true, quote },

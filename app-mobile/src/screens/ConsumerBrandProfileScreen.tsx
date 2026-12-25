@@ -57,6 +57,7 @@ import { BrandsYouFollowManageSheet } from "../components/profile/BrandsYouFollo
 import type { BrandFollowRow } from "../services/brandFollowsService";
 import { resolveExplorerPublicPath } from "../services/publicParityNativeAdapter";
 import { useExplorerBrandMessage } from "../components/brandEnquiry/useExplorerBrandMessage";
+import { LoyaltyOfferLine, loyaltyLineColors } from "../components/loyalty/LoyaltyOfferLine";
 import { useOpenInMingla } from "../components/InAppBrowserProvider";
 import {
   BRAND_CUSTOM_LINK_TAPPED,
@@ -379,8 +380,16 @@ export default function ConsumerBrandProfileScreen(): React.ReactElement {
         chromeTopOffset={insets.top}
         contentBottomInset={insets.bottom + 24}
         foot={
-          brandMessage.available && footPalette !== null ? (
-            <>
+          <>
+            {/* #5022 — only when this host has a loyalty card. */}
+            {footPalette !== null ? (
+              <LoyaltyOfferLine
+                brandId={detail.brand.id}
+                eventId={null}
+                colors={loyaltyLineColors(footPalette)}
+              />
+            ) : null}
+            {brandMessage.available && footPalette !== null ? (
               <BrandPageFoot
                 brandName={detail.brand.displayName}
                 palette={footPalette}
@@ -390,11 +399,9 @@ export default function ConsumerBrandProfileScreen(): React.ReactElement {
                   replyMinutes: brandMessage.replyMinutes,
                 }}
               />
-              {showFriendsReachRow ? friendsReachRow : null}
-            </>
-          ) : showFriendsReachRow ? (
-            friendsReachRow
-          ) : null
+            ) : null}
+            {showFriendsReachRow ? friendsReachRow : null}
+          </>
         }
         callbacks={{
           // #4737 — a tap on one of the brand's own links (About tab): counted
