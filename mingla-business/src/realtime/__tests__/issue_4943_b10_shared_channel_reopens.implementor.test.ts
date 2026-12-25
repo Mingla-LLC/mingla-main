@@ -45,7 +45,7 @@ jest.mock("../../services/supabase", () => ({
 }));
 
 // eslint-disable-next-line import/first
-import { SHARED_CHANNEL_FLUSH_MS, SHARED_CHANNEL_REOPEN_MS, subscribeSharedTables, type BindTables } from "../sharedTableChannel";
+import { reopenWaitMs, SHARED_CHANNEL_FLUSH_MS, subscribeSharedTables, type BindTables } from "../sharedTableChannel";
 
 const bind: BindTables = (channel, onChange) =>
   channel.on("postgres_changes", { event: "*", schema: "public", table: "brand_enquiries" }, onChange);
@@ -94,7 +94,7 @@ test("a closed channel is reopened for the screens still listening, and one refr
   expect(mockJoins).toHaveLength(1);
 
   serverCloses();
-  await wait(SHARED_CHANNEL_REOPEN_MS[0] - 1);
+  await wait(reopenWaitMs(0) - 1);
   expect(mockJoins).toHaveLength(1);
   expect(refresh).not.toHaveBeenCalled();
 
@@ -115,14 +115,15 @@ test("a screen that opens after a close reopens the channel at once, and only on
   join(jest.fn());
   await wait(100);
   expect(mockJoins).toHaveLength(2);
-  await wait(SHARED_CHANNEL_REOPEN_MS[0] * 2);
+  await wait(reopenWaitMs(0) * 2);
   expect(mockJoins).toHaveLength(2);
 });
 
 test("a server that keeps closing is asked less and less often", async () => {
   join(jest.fn());
   await wait(100);
-  for (const [tries, pause] of SHARED_CHANNEL_REOPEN_MS.entries()) {
+  for (const [tries, pause] of [5_000, 15_000, 45_000, 135_000, 300_000, 300_000].entries()) {
+    expect(reopenWaitMs(tries)).toBe(pause);
     serverCloses();
     await wait(pause - 1);
     expect(mockJoins).toHaveLength(tries + 1);
@@ -136,13 +137,13 @@ test("nothing reopens once the last screen has left", async () => {
   await wait(100);
   serverCloses();
   leaveClosed();
-  await wait(SHARED_CHANNEL_REOPEN_MS[0] * 2);
+  await wait(reopenWaitMs(0) * 2);
   expect(mockJoins).toHaveLength(1);
 
   const leaveOpen = join(jest.fn());
   await wait(100);
   expect(mockJoins).toHaveLength(2);
   leaveOpen(); // our own close also reports "closed"
-  await wait(SHARED_CHANNEL_REOPEN_MS[0] * 2);
+  await wait(reopenWaitMs(0) * 2);
   expect(mockJoins).toHaveLength(2);
 });

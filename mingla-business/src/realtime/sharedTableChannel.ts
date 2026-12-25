@@ -30,8 +30,8 @@ type RealtimeChannel = ReturnType<typeof supabase.channel>;
  */
 export type BindTables = (channel: RealtimeChannel, onChange: () => void) => RealtimeChannel;
 
-/** Waits before reopening a closed channel; the last one repeats. */
-export const SHARED_CHANNEL_REOPEN_MS = [5_000, 15_000, 60_000, 300_000];
+/** The wait before reopening a closed channel: 5 s, tripling with each close, at most 5 min. */
+export const reopenWaitMs = (closes: number): number => Math.min(5_000 * 3 ** closes, 300_000);
 /** A channel that lived this long starts again from the shortest wait. */
 const STEADY_MS = 60_000;
 
@@ -78,10 +78,7 @@ const createShared = (key: string, bind: BindTables): SharedChannel => {
         channel = null;
         missed = true;
         if (Date.now() - openedAt >= STEADY_MS) closes = 0;
-        reopenTimer = setTimeout(
-          ensureOpen,
-          SHARED_CHANNEL_REOPEN_MS[Math.min(closes, SHARED_CHANNEL_REOPEN_MS.length - 1)],
-        );
+        reopenTimer = setTimeout(ensureOpen, reopenWaitMs(closes));
         closes += 1;
       }
     });
