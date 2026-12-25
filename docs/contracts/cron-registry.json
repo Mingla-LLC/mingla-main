@@ -864,7 +864,7 @@
       "active": true,
       "class": "C",
       "money": false,
-      "owner_migration": "20290319055023_issue_5023_city_report.sql",
+      "owner_migration": "20290320004023_issue_5023_city_report.sql",
       "status": "live"
     },
     {

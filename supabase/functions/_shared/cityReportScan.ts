@@ -13,7 +13,8 @@ export const CITY_REPORT_CATEGORIES = [
 
 export interface CityReportJob {
   id: string;
-  kind: "weekly" | "first" | "date";
+  /** "manual" is Admin's "Scan now"; "try" looks at one site before Admin adds it. */
+  kind: "weekly" | "first" | "date" | "manual" | "try";
   attempt: number;
   reserved_microusd: number;
   target_date: string | null;
@@ -25,6 +26,11 @@ export interface CityReportJob {
   window_end: string;
   language: "en" | "fr";
   searches: string[];
+  /** Finds "what's on" pages to read. Whole scans only. */
+  page_search?: string | null;
+  /** Pages Admin chose for this city. */
+  pages?: string[];
+  site?: string | null;
 }
 
 export interface SearchHit {
@@ -32,6 +38,8 @@ export interface SearchHit {
   link: string;
   snippet: string;
   date?: string;
+  /** The snippet is a whole page we opened, not a line from the search. */
+  page?: true;
 }
 
 export interface CityReportEvent {
@@ -61,8 +69,8 @@ function dayText(at: Date, language: "en" | "fr", month = false): string {
   }).format(at);
 }
 
-/** Fills the stored search list with this scan's city, weekends and months. */
-export function cityReportQueries(job: CityReportJob): string[] {
+/** Fills stored searches with this scan's city, weekends and months. */
+export function cityReportQueries(job: CityReportJob, searches = job.searches): string[] {
   const start = utc(job.window_start);
   const saturday = new Date(start.getTime() + ((6 - start.getUTCDay() + 7) % 7) * DAY);
   const weekend = (n: number) => new Date(saturday.getTime() + n * 7 * DAY);
@@ -78,7 +86,7 @@ export function cityReportQueries(job: CityReportJob): string[] {
   };
   // When a scan starts in a month's last days, its first month is all but over: search the next one instead.
   if (job.kind !== "date" && next.getTime() - start.getTime() <= 5 * DAY) words.m1 = words.m2;
-  return [...new Set(job.searches.map((q) => q.replace(/\{(\w+)\}/g, (all, key) => words[key] ?? all)))];
+  return [...new Set(searches.map((q) => q.replace(/\{(\w+)\}/g, (all, key) => words[key] ?? all)))];
 }
 
 const SITES: [RegExp, string][] = [
@@ -91,6 +99,15 @@ const SITES: [RegExp, string][] = [
   [/(^|\.)allevents\.in$/, "AllEvents"], [/(^|\.)bandsintown\.com$/, "Bandsintown"], [/(^|\.)songkick\.com$/, "Songkick"], [/(^|\.)seatgeek\.com$/, "SeatGeek"], [/(^|\.)timeout\.com$/, "Time Out"],
 ];
 
+/** Ticket and social sites are only ever searched; their pages are never opened. */
+export const isTicketOrSocial = (hostname: string) => {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return SITES.some(([re, name]) => name !== "Time Out" && re.test(host)) ||
+    // Most ticket shops say so in their name, whichever country they are in.
+    /ticket|billet|tix/.test(host) ||
+    /(^|\.)(x\.com|twitter\.com|threads\.(net|com)|youtube\.com|youtu\.be|linkedin\.com|lnkd\.in|pinterest\.[a-z.]+|pin\.it|reddit\.com|snapchat\.com|whatsapp\.com|wa\.me|t\.me|telegram\.(me|org)|bsky\.app|tumblr\.com|vk\.com|discord\.(gg|com)|fb\.(me|com|watch)|instagr\.am|linktr\.ee|beacons\.ai|stubhub\.[a-z.]+|viagogo\.[a-z.]+|vividseats\.com|meetup\.com|universe\.com|evbuc\.com|eventim\.[a-z.]+|fnacspectacles\.com|feverup\.com|quicket\.[a-z.]+|weezevent\.com|utick\.[a-z.]+|yurplan\.com|showpass\.com|eventzilla\.net|bookmyshow\.com|nairabox\.com|hustlesasa\.shop|selar\.(co|com)|reservix\.[a-z.]+|gigantic\.com|sympla\.com\.br)$/.test(host);
+};
+
 /** The site's own name, or null when the link cannot be shown. Mingla's own pages come from the database instead. */
 export function siteOf(link: string): { name: string; host: string } | null {
   let url: URL;
@@ -99,7 +116,7 @@ export function siteOf(link: string): { name: string; host: string } | null {
   } catch {
     return null;
   }
-  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const host = url.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
   if (url.protocol !== "https:" || link.length > 900 || /[\s"<>]/.test(link)) return null;
   if (/(^|\.)(google\.(com|[a-z]{2}|com?\.[a-z]{2})|usemingla\.com|mingla\.[a-z]+)$/.test(host)) return null;
   return { name: SITES.find(([re]) => re.test(host))?.[1] ?? host.slice(0, 40), host };
@@ -125,7 +142,7 @@ export function mergeHits(lists: SearchHit[][]): SearchHit[] {
     seen.set(key, kept);
     out.push(kept);
   }
-  return out.slice(0, 140);
+  return out.slice(0, Math.max(1, lists.length) * 10);
 }
 
 export const CITY_REPORT_SYSTEM = `You turn web search results into a clean list of real events for event hosts.
@@ -140,11 +157,13 @@ Rules
 - title: the event's own name, tidied. Drop the city, date, site name and words like "Tickets". When the name does not say who is performing and a result does, add the headline act, as in "Harbour Nights with Asha Bell".
 - When a result gives one night of a longer festival its own headline act and date, return that night as its own event as well as the festival.
 - Merge results about the same event into one entry and list every result number in "results".
+- A result marked WHOLE PAGE is the text of a page listing many events: go through it to its end and return every named event with a date in the window that is in the given city.
 - If a result gives a weekday or a day and month without a year, use the date inside the window that fits it. If nothing fits, leave the event out.
 - date_certain: true only when the results state the calendar date itself.
 - ends_on: only for an event running over several days, else null.
 - start_time: 24-hour HH:MM.
 - price: short, as shown, such as "From ₦10,000" or "Free".
+- Return at most 120 events. When there are more, keep every big one first, then the rest in date order.
 - big: true only for events likely to draw a crowd across the city: major artists, arenas and large venues, festivals, fairs, big sports fixtures.`;
 
 export function cityReportPrompt(job: CityReportJob, hits: SearchHit[]): string {
@@ -153,7 +172,7 @@ Today: ${job.today}
 Window: ${job.window_start} to ${job.window_end}
 
 Search results
-${hits.map((h, i) => `[${i + 1}] ${siteOf(h.link)?.name ?? ""} | ${h.title} | ${h.snippet}${h.date ? ` | page date: ${h.date}` : ""} | ${new URL(h.link).pathname.slice(0, 90)}`).join("\n")}`;
+${hits.map((h, i) => `[${i + 1}] ${siteOf(h.link)?.name ?? ""} | ${h.page ? "WHOLE PAGE | " : ""}${h.title} | ${h.snippet}${h.date ? ` | page date: ${h.date}` : ""} | ${new URL(h.link).pathname.slice(0, 90)}`).join("\n")}`;
 }
 
 const nullable = { type: ["string", "null"] };
@@ -190,6 +209,26 @@ function timeShown(time: string, text: string): boolean {
     new RegExp(`(^|\\D)0?${h12}${m === 0 ? "([:.]00)?" : `[:.]${mm}`}\\s?${half}\\.?m`).test(text);
 }
 
+/** The part of a page that names this event, or null when none does. */
+function around(title: string, page: string): string | null {
+  const named = [...new Set(words(title))];
+  const text = fold(page);
+  if (!named.length) {
+    const at = text.indexOf(fold(title));
+    return at < 0 ? null : page.slice(Math.max(0, at - 350), at + 450);
+  }
+  let best = 0;
+  let where = -1;
+  for (const word of named) {
+    for (let at = text.indexOf(word), n = 0; at >= 0 && n < 60; at = text.indexOf(word, at + 1), n++) {
+      const span = text.slice(at, at + 140);
+      const found = named.filter((w) => span.includes(w)).length;
+      if (found > best) [best, where] = [found, at];
+    }
+  }
+  return best < Math.ceil(named.length / 2) ? null : text.slice(Math.max(0, where - 350), where + 450);
+}
+
 /** Checks every event the AI returned against the search results it says it used. */
 export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unknown): CityReportEvent[] {
   const list = (answer as { events?: unknown })?.events;
@@ -197,7 +236,13 @@ export function acceptEvents(job: CityReportJob, hits: SearchHit[], answer: unkn
   const out: CityReportEvent[] = [];
   for (const raw of list.slice(0, 200) as Record<string, unknown>[]) {
     const title = typeof raw?.title === "string" ? cut(raw.title, 160) : "";
-    const used = [...new Set(Array.isArray(raw?.results) ? raw.results : [])].map((n) => hits[Number(n) - 1]).filter(Boolean);
+    // A whole page names dozens of events, so only its words around this one count for or against it.
+    const used = [...new Set(Array.isArray(raw?.results) ? raw.results : [])].map((n) => hits[Number(n) - 1]).filter(Boolean)
+      .flatMap((hit) => {
+        if (!hit.page) return [hit];
+        const near = around(title, hit.snippet);
+        return near ? [{ ...hit, title: "", link: hit.link, snippet: near }] : [];
+      });
     if (title.length < 2 || !used.length || !isDay(raw.starts_on)) continue;
     const ends = isDay(raw.ends_on) && raw.ends_on > raw.starts_on ? raw.ends_on : null;
     if (raw.starts_on > job.window_end || (ends ?? raw.starts_on) < job.window_start) continue;

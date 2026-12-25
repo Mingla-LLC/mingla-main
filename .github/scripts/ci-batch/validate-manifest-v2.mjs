@@ -1014,8 +1014,8 @@ export function phase3dContractDigest(manifest) {
 // #4931 no quiet hours: migration 20290318004931_issue_4931_no_quiet_hours registered after 20290317154931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it edits the push sender and moments functions they skip); one pg17 suite added to both suite lists.
 // #4931 no quiet hours merge of origin/main 6643947857 (#5021: #3281 card from price 20290318003281): main's row, suite and filtered-replay skips kept, this branch's 20290318004931 row after them; re-sealed.
 // #3281 bundle 7a (partial refund admission, per stop keeps ticket): migrations 20290319003281_issue_3281_partial_refund_admission and 20290319013281_issue_3281_per_stop_keeps_ticket registered after 20290318004931 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (each md5-guards and rewrites live function bodies that migrations skipped there define); their two pg17 suites and sidecars registered in both suite lists; re-sealed.
-// #5023 City report: migration 20290319055023_issue_5023_city_report registered after 20290319013281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it reads the private-event, address-privacy, card-price and brand-visibility functions they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "eaca640fd662c590e6343693725236d6dcf6a62815a50d397e49d218986cdd21";
+// #5023 City report: migration 20290320004023_issue_5023_city_report registered after 20290319013281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays (it reads the private-event, address-privacy, card-price and brand-visibility functions they skip); its pg17 suite and sidecar registered in both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "0f946c6fe1b1ddeb52be769ef6a0f0c98a904b82acb6aa00bd4cab986e1c3752";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];

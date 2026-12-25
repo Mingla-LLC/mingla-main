@@ -2,10 +2,12 @@
  * Issue #5023: City report. One worker run: collect finished Monday batches, take queued scans, search, read, save.
  *
  * Money: a job's cost is reserved in the database before it is handed over, and a run cannot spend more than
- * that reservation: a fixed number of searches at a fixed price and one AI answer with a fixed length.
+ * that reservation: a fixed number of searches at a fixed
+ * price, one AI answer with a fixed length (sent twice at most), and at most six pages of fixed length to read.
  * An attempt that fails reports what it really spent.
  */
-import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, mergeHits, type SearchHit } from "./cityReportScan.ts";
+import type { CityPage } from "./cityReportPages.ts";
+import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, type SearchHit, siteOf } from "./cityReportScan.ts";
 
 export const CITY_REPORT_MODEL = "claude-haiku-5-5";
 const SEARCH_MICROUSD = 1_000;
@@ -24,10 +26,12 @@ export type BatchResult = { id: string; answer: AiAnswer } | { id: string; error
 export interface CityReportDeps {
   // deno-lint-ignore no-explicit-any
   rpc: (name: string, args?: Record<string, unknown>) => Promise<any>;
-  /** One paid search. Throws when it fails; a failed search is not billed. */
+  /** One paid search. Throws when it fails: `serper_<status>` when it was refused, which is not billed. */
   search: (query: string, job: CityReportJob) => Promise<SearchHit[]>;
   /** Turns Google's own redirect links into real ones. Free. Never throws. */
   resolve: (hits: SearchHit[]) => Promise<SearchHit[]>;
+  /** Opens one public page. Free. Throws a short reason when it cannot, or may not. */
+  readPage: (link: string) => Promise<CityPage>;
   // deno-lint-ignore no-explicit-any
   ask: (params: any) => Promise<AiAnswer>;
   // deno-lint-ignore no-explicit-any
@@ -42,6 +46,14 @@ interface Prepared {
   job: CityReportJob;
   hits: SearchHit[];
   searches: number;
+  /** What was opened, for Admin: the page, and why not when it could not be read. */
+  pages?: PageRead[];
+}
+interface PageRead {
+  url: string;
+  title: string | null;
+  chosen: boolean;
+  error: string | null;
 }
 
 const code = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 160);
@@ -49,38 +61,96 @@ const code = (error: unknown) => (error instanceof Error ? error.message : Strin
 export function aiParams({ job, hits }: Prepared) {
   return {
     model: CITY_REPORT_MODEL,
-    max_tokens: job.kind === "date" ? 6_000 : 16_000,
+    max_tokens: job.kind === "date" || job.kind === "try" ? 6_000 : 16_000,
     system: CITY_REPORT_SYSTEM,
     messages: [{ role: "user", content: cityReportPrompt(job, hits) }],
     output_config: { effort: "low", format: { type: "json_schema", schema: CITY_REPORT_SCHEMA } },
   };
 }
 
-export function costOf(searches: number, answer: AiAnswer | null, batch: boolean): number {
+/** `tries` counts the batches sent for one answer: an earlier one we lost track of was still paid for. */
+export function costOf(searches: number, answer: AiAnswer | null, batch: boolean, tries = 1): number {
   const ai = answer ? answer.inputTokens * IN_MICROUSD + answer.outputTokens * OUT_MICROUSD : 0;
-  return Math.ceil(searches * SEARCH_MICROUSD + ai * (batch ? 0.5 : 1));
+  return Math.ceil(searches * SEARCH_MICROUSD + ai * (batch ? 0.5 * Math.max(1, tries) : 1));
+}
+
+/** Admin's pages, and the first two useful ones this scan found by itself. A page that cannot be read never stops a scan. */
+async function readPages(deps: CityReportDeps, job: CityReportJob, found: SearchHit[]): Promise<{ hits: SearchHit[]; pages: PageRead[] }> {
+  const hits: SearchHit[] = [];
+  const pages: PageRead[] = [];
+  const open = (links: string[], chosen: boolean) =>
+    Promise.all(links.map(async (url) => {
+      try {
+        const page = await deps.readPage(url);
+        return { url, chosen, page, error: null };
+      } catch (error) {
+        return { url, chosen, page: null, error: code(error) };
+      }
+    }));
+  const keep = (reads: Awaited<ReturnType<typeof open>>) => {
+    for (const { url, chosen, page, error } of reads) {
+      pages.push({ url, chosen, title: page?.title ?? null, error });
+      if (page) hits.push({ title: page.title, link: url, snippet: page.text, page: true });
+    }
+  };
+  const chosen = (job.pages ?? []).slice(0, 4);
+  const hosts = new Set(chosen.map((url) => siteOf(url)?.host));
+  const others = found.map((hit) => hit.link).filter((url) => {
+    const site = siteOf(url);
+    if (!site || isTicketOrSocial(site.host) || hosts.has(site.host)) return false;
+    hosts.add(site.host);
+    return true;
+  });
+  const [ours, first] = await Promise.all([open(chosen, true), open(others.slice(0, 2), false)]);
+  keep(ours);
+  keep(first);
+  const short = first.filter((read) => !read.page).length;
+  if (short) keep(await open(others.slice(2, 2 + short), false));
+  return { hits, pages };
 }
 
 async function gather(deps: CityReportDeps, job: CityReportJob): Promise<Prepared> {
   const queries = cityReportQueries(job);
   const lists: SearchHit[][] = [];
   const failures: string[] = [];
-  // Four at a time, in order, so a long list never floods the search service.
-  for (let i = 0; i < queries.length; i += 4) {
-    for (const got of await Promise.allSettled(queries.slice(i, i + 4).map((q) => deps.search(q, job)))) {
-      if (got.status === "fulfilled") lists.push(got.value);
-      else failures.push(code(got.reason));
+  let paid = 0;
+  // Only a search the service refused is surely free; one that timed out may still be billed.
+  const count = (error: unknown) => {
+    if (!/^serper_\d/.test(code(error))) paid++;
+  };
+  // Six at a time, in order, so a long list never floods the search service.
+  for (let i = 0; i < queries.length; i += 6) {
+    for (const got of await Promise.allSettled(queries.slice(i, i + 6).map((q) => deps.search(q, job)))) {
+      if (got.status === "fulfilled") {
+        lists.push(got.value);
+        paid++;
+      } else {
+        failures.push(code(got.reason));
+        count(got.reason);
+      }
     }
   }
   // A scan with most of its searches missing would read as a quiet city, which is worse than none.
   if (lists.length < Math.ceil(queries.length * 0.75)) {
-    throw Object.assign(new Error(`search_failed:${failures[0] ?? "none"}`), { spent: lists.length * SEARCH_MICROUSD });
+    throw Object.assign(new Error(`search_failed:${failures[0] ?? "none"}`), { spent: paid * SEARCH_MICROUSD });
   }
-  return { job, hits: mergeHits(await Promise.all(lists.map((hits) => deps.resolve(hits)))), searches: lists.length };
+  if (!job.page_search) return { job, hits: mergeHits(await Promise.all(lists.map((hits) => deps.resolve(hits)))), searches: paid };
+  // One search more finds pages that list the whole month. Without it the scan simply reads Admin's pages.
+  const found = await deps.search(cityReportQueries(job, [job.page_search])[0], job).catch((error) => {
+    count(error);
+    return null;
+  });
+  if (found) {
+    lists.push(found);
+    paid++;
+  }
+  const resolved = await Promise.all(lists.map((hits) => deps.resolve(hits)));
+  const read = await readPages(deps, job, found ? resolved[resolved.length - 1] : []);
+  return { job, hits: [...mergeHits(resolved), ...read.hits], searches: paid, pages: read.pages };
 }
 
-async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, answer: AiAnswer, batch: boolean, searchesToCount: number): Promise<void> {
-  const cost = costOf(prepared.searches, answer, batch);
+async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, answer: AiAnswer, batch: boolean, searchesToCount: number, tries = 1): Promise<void> {
+  const cost = costOf(prepared.searches, answer, batch, tries);
   let events;
   try {
     if (answer.stopReason !== "end_turn") throw new Error(`ai_stopped:${answer.stopReason}`);
@@ -91,13 +161,37 @@ async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, a
   }
   let kept;
   try {
-    kept = await deps.rpc("city_report_finish", { p_job: prepared.job.id, p_attempt: attempt, p_events: events, p_actual_microusd: cost, p_searches: searchesToCount });
+    kept = await deps.rpc("city_report_finish", { p_job: prepared.job.id, p_attempt: attempt, p_events: events, p_actual_microusd: cost, p_searches: searchesToCount, p_pages: prepared.pages ?? null });
   } catch (error) {
     // Paid for but not saved: the whole cost still goes on the books.
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
   deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost });
+}
+
+/** One search on one site, answered for the Admin page. Nothing goes into a report. */
+async function runTry(deps: CityReportDeps, job: CityReportJob): Promise<void> {
+  let spent = 0;
+  try {
+    const prepared = await gather(deps, job);
+    spent = prepared.searches * SEARCH_MICROUSD;
+    let events: { title: string; starts_on: string; venue: string | null }[] = [];
+    if (prepared.hits.length) {
+      const answer = await deps.ask(aiParams(prepared)).catch((error) => {
+        throw Object.assign(new Error(`ai_failed:${code(error)}`), { spent: null });
+      });
+      spent = costOf(prepared.searches, answer, false);
+      if (answer.stopReason !== "end_turn") throw new Error(`ai_stopped:${answer.stopReason}`);
+      events = acceptEvents(job, prepared.hits, JSON.parse(answer.text)).map(({ title, starts_on, venue }) => ({ title, starts_on, venue }));
+    }
+    await deps.rpc("city_report_tried", {
+      p_job: job.id, p_attempt: job.attempt, p_result: { results: prepared.hits.length, events: events.slice(0, 12), found: events.length }, p_actual_microusd: spent, p_searches: prepared.searches,
+    });
+  } catch (error) {
+    const own = error as { spent?: number | null };
+    await deps.rpc("city_report_fail", { p_job: job.id, p_attempt: job.attempt, p_error: code(error), p_actual_microusd: own?.spent === undefined ? spent : own.spent });
+  }
 }
 
 async function runJob(deps: CityReportDeps, job: CityReportJob): Promise<void> {
@@ -130,15 +224,15 @@ async function runJob(deps: CityReportDeps, job: CityReportJob): Promise<void> {
 }
 
 async function collectBatches(deps: CityReportDeps): Promise<void> {
-  const waiting: { id: string; attempt: number; candidates: Prepared; batch_id: string }[] = await deps.rpc("city_report_waiting") ?? [];
+  const waiting: { id: string; attempt: number; candidates: Prepared; batch_id: string; batch_tries: number }[] = await deps.rpc("city_report_waiting") ?? [];
   for (const batchId of new Set(waiting.map((w) => w.batch_id))) {
     try {
       const results = await deps.batchResults(batchId);
       if (!results) continue;
       for (const w of waiting.filter((x) => x.batch_id === batchId)) {
         const got = results.find((r) => r.id === w.id);
-        if (got && "answer" in got) await save(deps, w.candidates, w.attempt, got.answer, true, 0);
-        else await deps.rpc("city_report_fail", { p_job: w.id, p_attempt: w.attempt, p_error: `ai_batch:${got && "error" in got ? got.error : "missing"}`, p_actual_microusd: costOf(w.candidates.searches, null, true) });
+        if (got && "answer" in got) await save(deps, w.candidates, w.attempt, got.answer, true, 0, w.batch_tries);
+        else await deps.rpc("city_report_fail", { p_job: w.id, p_attempt: w.attempt, p_error: `ai_batch:${got && "error" in got ? got.error : "missing"}`, p_actual_microusd: w.batch_tries > 1 ? null : costOf(w.candidates.searches, null, true) });
       }
     } catch (error) {
       // The next run asks again, and after a day the database starts the scan over.
@@ -159,9 +253,9 @@ async function submitBatch(deps: CityReportDeps): Promise<void> {
   }
 }
 
-/** Takes new work for 100 seconds; the slowest job then still ends well inside the 400 the platform allows and its 8-minute hold.
+/** Takes new work for 90 seconds; the slowest job then still ends well inside the 400 the platform allows and its 8-minute hold.
  * Runs until the queue is empty or the time is up. Returns how many jobs it took. */
-export async function runCityReportWorker(deps: CityReportDeps, budgetMs = 100_000): Promise<number> {
+export async function runCityReportWorker(deps: CityReportDeps, budgetMs = 90_000): Promise<number> {
   const stop = deps.now() + budgetMs;
   let taken = 0;
   await collectBatches(deps);
@@ -174,7 +268,7 @@ export async function runCityReportWorker(deps: CityReportDeps, budgetMs = 100_0
     }
     if (!jobs.length) break;
     taken += jobs.length;
-    await Promise.all(jobs.map((job) => runJob(deps, job)));
+    await Promise.all(jobs.map((job) => (job.kind === "try" ? runTry : runJob)(deps, job)));
   }
   await submitBatch(deps);
   if (taken && deps.now() >= stop) await deps.rpc("city_report_kick");

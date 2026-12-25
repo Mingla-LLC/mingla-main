@@ -1,7 +1,8 @@
 // MINGLA-INVARIANT: I-5023-CITY-GROUNDED | issue #5023 | Nothing the AI returns reaches a report unless the search results show it.
 // Issue #5023: City report scanner. No network: every outside call is a stand-in.
 import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { acceptEvents, type CityReportJob, cityReportPrompt, cityReportQueries, mergeHits, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
+import { PAGE_CHARS, pageLines, pageText, readCityPage, robotsAllow } from "../../_shared/cityReportPages.ts";
+import { acceptEvents, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
 import { aiParams, type AiAnswer, type CityReportDeps, runCityReportWorker } from "../../_shared/cityReportWorker.ts";
 import { handleCityReportWorker } from "../index.ts";
 
@@ -87,7 +88,7 @@ function world(over: Partial<CityReportDeps> = {}, queue: CityReportJob[] = [job
       }
       return Promise.resolve(name === "city_report_waiting" ? [] : null);
     },
-    search: () => Promise.resolve(HITS), resolve: (hits) => Promise.resolve(hits), ask: () => Promise.resolve(answer),
+    search: () => Promise.resolve(HITS), resolve: (hits) => Promise.resolve(hits), readPage: () => Promise.reject(new Error("page_empty")), ask: () => Promise.resolve(answer),
     batchCreate: () => Promise.resolve("batch_1"), batchResults: () => Promise.resolve(null), now: () => clock += 10, log: () => {}, ...over,
   };
   return { deps, answer, calls, only: (name: string) => calls.filter(([n]) => n === name).map(([, a]) => a!) };
@@ -120,6 +121,21 @@ Deno.test("#5023 a finished batch is saved at half price, and a lost answer is t
   assertEquals([w.only("city_report_fail")[0].p_error, w.only("city_report_fail")[0].p_actual_microusd], ["ai_batch:expired", 12_000]);
 });
 
+Deno.test("#5023 a batch we lost track of and a search that timed out are both counted as paid", async () => {
+  const w = world({}, []);
+  const candidates = { job: job({ kind: "weekly" }), hits: HITS, searches: 12 };
+  const rpc = w.deps.rpc;
+  w.deps.rpc = (name, args) => name === "city_report_waiting" ? Promise.resolve(["j1", "j2"].map((id) => ({ id, attempt: 1, candidates, batch_id: "b", batch_tries: 2 }))) : rpc(name, args);
+  w.deps.batchResults = () => Promise.resolve([{ id: "j1", answer: w.answer }, { id: "j2", error: "expired" }]);
+  await runCityReportWorker(w.deps);
+  assertEquals(w.only("city_report_finish")[0].p_actual_microusd, 12_000 + 3_000);
+  assertEquals(w.only("city_report_fail")[0].p_actual_microusd, null);
+  let n = 0;
+  const late = world({ search: () => n++ === 0 ? Promise.reject(new Error("The signal has been aborted")) : Promise.resolve(HITS) });
+  await runCityReportWorker(late.deps);
+  assertEquals([late.only("city_report_finish")[0].p_actual_microusd, late.only("city_report_finish")[0].p_searches], [4_000 + 3_000, 4]);
+});
+
 Deno.test("#5023 failures say why and what they cost", async () => {
   const fail = async (over: Partial<CityReportDeps>, j = job()) => {
     const w = world(over, [j]);
@@ -142,9 +158,11 @@ Deno.test("#5023 a far-off date with nothing listed is an answer, not a failure"
 });
 
 Deno.test("#5023 no job can cost more than was held for it", () => {
-  const long = Array.from({ length: 140 }, (_, i) => hit("T".repeat(200), `https://a${i}.com/${"p".repeat(200)}`, "s".repeat(400)));
-  for (const [kind, searches, held, n] of [["first", 14, 27_000, 140], ["date", 2, 8_000, 20]] as const) {
-    const params = aiParams({ job: job({ kind }), hits: long.slice(0, n), searches });
+  const long = Array.from({ length: 210 }, (_, i) => hit("T".repeat(200), `https://a${i}.com/${"p".repeat(200)}`, "s".repeat(400)));
+  const pages = Array.from({ length: 6 }, (_, i): SearchHit => ({ ...hit("T".repeat(200), `https://b${i}.com/`, "s".repeat(PAGE_CHARS)), page: true }));
+  // What city_report_scan_cost holds: 10,000 and 1,400 a search, for the shortest list, the usual one and the longest.
+  for (const [kind, searches, held, read] of [["first", 2, 12_800, 6], ["first", 15, 31_000, 6], ["manual", 21, 39_400, 6], ["date", 2, 8_000, 0], ["try", 1, 8_000, 0]] as const) {
+    const params = aiParams({ job: job({ kind }), hits: [...long.slice(0, searches * 10), ...pages.slice(0, read)], searches });
     const tokensIn = (params.messages[0].content.length + params.system.length) / 3 + 1_000; // three letters a token is a high guess
     assert(searches * 1_000 + tokensIn * 0.1 + params.max_tokens * 0.5 <= held, kind);
   }
@@ -180,15 +198,132 @@ Deno.test("#5023 an answer that cannot be saved still goes on the books", async 
 });
 
 Deno.test("#5023 the database and the scanner call each platform by the same name", async () => {
-  const sql = await Deno.readTextFile(new URL("../../../migrations/20290319055023_issue_5023_city_report.sql", import.meta.url));
-  const names = new Map([...sql.matchAll(/\('([a-z.]+\.[a-z]+)', '([A-Za-z ]+)'\)/g)].map((m) => [m[1], m[2]]));
-  const alone = new Set([...sql.matchAll(/'site:([a-z.]+)/g)].map((m) => m[1]));
-  assert(alone.size >= 10);
-  for (const host of alone) assertEquals(names.get(host), siteOf(`https://${host}/e/1`)?.name, host);
+  const sql = await Deno.readTextFile(new URL("../../../migrations/20290320004023_issue_5023_city_report.sql", import.meta.url));
+  const names = new Map([...sql.matchAll(/\('([a-z.]+\.[a-z]+)', '([A-Za-z ]+)', (?:NULL|'[a-z./]+')\)/g)].map((m) => [m[1], m[2]]));
+  assert(names.size >= 35);
+  for (const [host, name] of names) {
+    assertEquals(name, siteOf(`https://${host}/e/1`)?.name, host);
+    assert(isTicketOrSocial(host), `${host} is searched, never opened`);
+  }
+  const listed = new Set([...sql.matchAll(/'([a-z.]+\.[a-z]+)(?:\/[a-z]+)?\|\d/g)].map((m) => m[1]));
+  assert(listed.size >= 20);
+  for (const host of listed) assert(names.has(host), host);
 });
 
 Deno.test("#5023 the same page found twice keeps what each search saw", () => {
   const page = (snippet: string, link = "https://fest.example/?utm_source=x") => ({ title: "Harbour Fest", link, snippet });
   const merged = mergeHits([[page("18-30 December")], [page("Asha Bell headlines on 27 December", "https://www.fest.example/")], [page("18-30 December")]]);
   assertEquals(merged.map((hit) => hit.snippet), ["18-30 December … Asha Bell headlines on 27 December"]);
+});
+
+// Pages ------------------------------------------------------------------------------------------------------------
+
+const LIST = `<html><head><title>December in Lagos &amp; beyond</title><script>var x = "</div>Secret Rave 24 December";</script></head><body><nav><a>Menu Party 25 December</a></nav>
+<h2>Flytime Fest</h2><p>25 December, 7PM at Eko Convention Centre</p><h2>Palmwine Fest</h2><p>28 December, Landmark</p>${"<p>More about the city and its many evenings out.</p>".repeat(12)}</body></html>`;
+const web = (pages: Record<string, [number, string, string?] | { to: string }>) => {
+  const asked: string[] = [];
+  return {
+    asked,
+    deps: {
+      resolveDns: (host: string) => Promise.resolve([host === "inside.example" ? "10.0.0.4" : "93.184.216.34"]),
+      fetch: ((input: URL | string) => {
+        const url = String(input);
+        asked.push(url);
+        const page = pages[url] ?? [404, ""];
+        if (!Array.isArray(page)) return Promise.resolve(new Response(null, { status: 302, headers: { location: page.to } }));
+        return Promise.resolve(new Response(page[1], { status: page[0], headers: { "content-type": page[2] ?? "text/html; charset=utf-8" } }));
+      }) as typeof fetch,
+    },
+  };
+};
+const reason = (link: string, pages: Parameters<typeof web>[0]) => {
+  const { asked, deps } = web(pages);
+  return readCityPage(link, deps).then(() => "read", (error) => error.message).then((why) => ({ why, asked }));
+};
+
+Deno.test("#5023 a page becomes its own words: no scripts, no menus, no broken mark-up", async () => {
+  const page = await readCityPage("https://news.example/list", web({ "https://news.example/list": [200, LIST] }).deps);
+  assertEquals(page.title, "December in Lagos & beyond");
+  assertStringIncludes(page.text, "Flytime Fest / 25 December, 7PM at Eko Convention Centre / Palmwine Fest");
+  assert(!/Secret Rave|Menu Party/.test(page.text));
+  // Two megabytes of tags that never close still take one pass.
+  const started = Date.now();
+  pageLines("<svg ".repeat(400_000));
+  pageLines("<!--".repeat(400_000));
+  pageLines("&#".repeat(900_000));
+  assert(Date.now() - started < 3_000);
+});
+
+Deno.test("#5023 a long page keeps its dated parts to the end", () => {
+  const lines = [...Array.from({ length: 200 }, () => "A long introduction about why this city is a wonderful place to be all year round."), "Last Show", "31 December at the Stadium"];
+  assertStringIncludes(pageText([...lines, ...Array.from({ length: 60 }, (_, i) => `Show ${i} on ${1 + i % 28} December`)]), "Last Show / 31 December at the Stadium");
+});
+
+Deno.test("#5023 a site's robots rules are kept", () => {
+  assertEquals(robotsAllow("", "/a"), true);
+  assertEquals(robotsAllow("User-agent: *\nDisallow: /", "/a"), false);
+  assertEquals(robotsAllow("User-agent: *\nDisallow: /private\nAllow: /private/events", "/private/events/1"), true);
+  assertEquals(robotsAllow("User-agent: *\nDisallow: /*.pdf$", "/x.pdf"), false);
+  assertEquals(robotsAllow("User-agent: *\nDisallow: /*.pdf$", "/x.pdf?a"), true);
+  assertEquals(robotsAllow("User-agent: Other\nUser-agent: *\nDisallow: /a # note", "/a/b"), false);
+  assertEquals(robotsAllow("User-agent: Mingla-CityReport\nDisallow: /\n\nUser-agent: *\nAllow: /", "/a"), false);
+  assertEquals(robotsAllow("User-agent: GPTBot\nDisallow: /", "/a"), true);
+});
+
+Deno.test("#5023 pages we may not open are never asked for", async () => {
+  for (const link of ["https://www.eventbrite.com/d/lagos/events/", "https://instagram.com/x", "https://x.com/a", "http://news.example/list", "https://127.0.0.1/a", "https://localhost/a", "https://inside.example/a", "https://usemingla.com/a", "https://see.tickets/a", "https://wl.seetickets.us/a", "https://www.tixr.com/a", "https://www.eventim.de/a", "https://www.billetreduc.com/a", "https://feverup.com/a", "https://wa.me/1", "https://www.eventbrite.com./a", "https://[::ffff:127.0.0.1]/a", "https://[::ffff:a9fe:a9fe]/a", "https://100.64.0.1/a", "https://[fd00::1]/a", "https://[2002:7f00:1::]/a"]) {
+    const { why, asked } = await reason(link, {});
+    assertEquals([why, asked], ["page_refused", []], link);
+  }
+  const no = await reason("https://news.example/list", { "https://news.example/robots.txt": [200, "User-agent: *\nDisallow: /list"], "https://news.example/list": [200, LIST] });
+  assertEquals(no, { why: "page_not_allowed", asked: ["https://news.example/robots.txt"] });
+  assertEquals((await reason("https://news.example/list", { "https://news.example/robots.txt": [403, ""], "https://news.example/list": [200, LIST] })).why, "page_not_allowed");
+  // Nor may a robots file send us inside, or off https.
+  for (const to of ["https://[::ffff:127.0.0.1]:8080/latest", "http://news.example/robots.txt", "https://inside.example/robots.txt"]) {
+    const sent = await reason("https://news.example/list", { "https://news.example/robots.txt": { to }, "https://news.example/list": [200, LIST] });
+    assertEquals(sent, { why: "page_refused", asked: ["https://news.example/robots.txt"] }, to);
+  }
+  // A redirect is a new page, with the same rules.
+  const moved = await reason("https://news.example/go", { "https://news.example/go": { to: "https://www.eventbrite.com/e/1" } });
+  assertEquals([moved.why, moved.asked.some((url) => url.includes("eventbrite"))], ["page_refused", false]);
+  assertEquals((await reason("https://news.example/go", { "https://news.example/go": { to: "https://inside.example/a" } })).why, "page_refused");
+  assertEquals((await reason("https://news.example/go", { "https://news.example/go": { to: "https://other.example/a" }, "https://other.example/robots.txt": [200, "User-agent: *\nDisallow: /"] })).why, "page_not_allowed");
+  assertEquals((await reason("https://news.example/gone", {})).why, "page_http_404");
+  assertEquals((await reason("https://news.example/a.pdf", { "https://news.example/a.pdf": [200, "%PDF", "application/pdf"] })).why, "page_not_text");
+  assertEquals((await reason("https://news.example/js", { "https://news.example/js": [200, "<div id=app></div>"] })).why, "page_empty");
+});
+
+Deno.test("#5023 a scan reads Admin's pages and two more, and carries on without the ones it cannot read", async () => {
+  const opened: string[] = [];
+  const found = ["https://www.eventbrite.com/x", "https://guide.example/a", "https://slow.example/b", "https://city.example/chosen", "https://news.example/c", "https://spare.example/d"].map((link) => hit("List", link));
+  const w = world({
+    search: (query) => Promise.resolve(query === "Lagos full list December 2026" ? found : HITS),
+    readPage: (link) => {
+      opened.push(link);
+      return link.includes("slow") || link.includes("broken") ? Promise.reject(new Error("page_too_slow")) : Promise.resolve({ title: "A list", text: "Harbour Night, 26 December at Marina" });
+    },
+    ask: (params) => (assertStringIncludes(params.messages[0].content, "WHOLE PAGE | A list | Harbour Night"), Promise.resolve(w.answer)),
+  }, [job({ page_search: "{city} full list {m1}", pages: ["https://city.example/chosen", "https://broken.example/"] })]);
+  await runCityReportWorker(w.deps);
+  assertEquals(opened, ["https://city.example/chosen", "https://broken.example/", "https://guide.example/a", "https://slow.example/b", "https://news.example/c"]);
+  const [done] = w.only("city_report_finish");
+  assertEquals((done.p_pages as { url: string; chosen: boolean; error: string | null }[]).map((p) => [p.url.slice(8, 13), p.chosen, p.error]), [["city.", true, null], ["broke", true, "page_too_slow"], ["guide", false, null], ["slow.", false, "page_too_slow"], ["news.", false, null]]);
+  assertEquals(done.p_searches, 5);
+});
+
+Deno.test("#5023 a page only backs an event it names, with the date beside it", () => {
+  const filler = "Many other fine evenings are planned across the city this season. ".repeat(20);
+  const page: SearchHit = { title: "Full list", link: "https://news.example/list", snippet: `Flytime Fest 25 December Eko Convention Centre ${filler} Palmwine Fest 28 December Landmark`, page: true };
+  const got = (title: string, starts_on: string) => acceptEvents(job(), [page], { events: [event({ title, starts_on, venue: null, start_time: null, price: null })] })[0]?.confidence;
+  assertEquals([got("Flytime Fest", "2026-12-25"), got("Flytime Fest", "2026-12-28"), got("Asha Bell Live", "2026-12-28")], ["one_source", "needs_check", undefined]);
+});
+
+Deno.test("#5023 trying a site answers Admin and never touches a report", async () => {
+  const w = world({}, [job({ kind: "try", site: "tix.africa", searches: ["site:tix.africa {city} {m1}"] })]);
+  await runCityReportWorker(w.deps);
+  assertEquals(w.only("city_report_tried")[0].p_result, { results: 2, events: [{ title: "Flytime Fest", starts_on: "2026-12-25", venue: "Eko Convention Centre" }], found: 1 });
+  assertEquals([w.only("city_report_tried")[0].p_actual_microusd, w.only("city_report_finish").length], [4_000, 0]);
+  const lost = world({ ask: () => Promise.reject(new Error("timeout")) }, [job({ kind: "try", site: "tix.africa" })]);
+  await runCityReportWorker(lost.deps);
+  assertEquals([lost.only("city_report_fail")[0].p_error, lost.only("city_report_fail")[0].p_actual_microusd], ["ai_failed:timeout", null]);
 });

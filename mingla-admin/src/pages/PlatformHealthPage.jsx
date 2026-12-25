@@ -273,7 +273,7 @@ export function PlatformHealthPage() {
         </SectionCard>
       </section>
 
-      {/* #5023: City report: switches, spend and every city's last scan. */}
+      {/* #5023: the Host city report has its own page; this says how it is doing. */}
       <section id="health-city-report" aria-label="City report">
         <CityReportPanel />
       </section>

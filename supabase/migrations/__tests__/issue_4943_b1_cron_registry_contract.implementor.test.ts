@@ -59,7 +59,7 @@ const followUps = [
   // #4931: the one-minute push sweep, registered by the migration that schedules it.
   "20290317104931_issue_4931_push_sender.sql",
   // #5023: the 15-minute City report job, registered by the migration that schedules it.
-  "20290319055023_issue_5023_city_report.sql",
+  "20290320004023_issue_5023_city_report.sql",
 ].map((f) => Deno.readTextFileSync(new URL(f, dir)));
 
 function seedRows(sql: string): Job[] {

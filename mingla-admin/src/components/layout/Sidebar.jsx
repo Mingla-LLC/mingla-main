@@ -58,6 +58,7 @@ import {
   // #4912: City and event report.
   ChartColumn,
   BellPlus, // #4912: New explorer nudge
+  ScanSearch, // #5023: Host city report
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -142,6 +143,7 @@ const ICON_MAP = {
   LayoutTemplate,
   ShieldCheck, // #4962: Email health
   MapPinCheck,
+  ScanSearch,
 };
 
 // Two letters for the footer avatar, from the sign-in email: "seth.ogieva@…"

@@ -2,7 +2,7 @@
 -- MINGLA-INVARIANT: I-5023-CITY-PUBLIC-ONLY | issue #5023 | A report shows another host's listing only when the public can already find it, and never a hidden address.
 -- MINGLA-INVARIANT: I-5023-CITY-SPEND-STOP | issue #5023 | Every paid attempt reserves its cost first; nothing starts past the monthly cap, and date checks cannot use the Mondays' money.
 -- MINGLA-INVARIANT: I-5023-CITY-BRAND-GATE | issue #5023 | Only a brand's own team reads its report, and only through the functions.
--- issue #5023: City report (20290319055023_issue_5023_city_report.sql).
+-- issue #5023: City report (20290320004023_issue_5023_city_report.sql).
 -- Run after the full migration chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -73,7 +73,7 @@ SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.city_report_read(%L, %L)'
 SELECT pg_temp.be(NULL);
 SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.city_report_read(%L, %L)', pg_temp.u(11), pg_temp.u(101)), '42501'), 'signed out is refused');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_proc p, unnest(ARRAY['anon', 'authenticated']) r WHERE p.pronamespace = 'public'::regnamespace AND p.proname ~ '^(admin_)?city_report_' AND has_function_privilege(r, p.oid, 'EXECUTE')
-  AND NOT (r = 'authenticated' AND p.proname IN ('city_report_read', 'city_report_hide_item', 'admin_city_report_overview', 'admin_city_report_set', 'admin_city_report_retry'))), 'only the five app functions can be called');
+  AND NOT (r = 'authenticated' AND p.proname IN ('city_report_read', 'city_report_hide_item', 'admin_city_report_overview', 'admin_city_report_set', 'admin_city_report_retry', 'admin_city_report_switch', 'admin_city_report_save', 'admin_city_report_save_list', 'admin_city_report_follow', 'admin_city_report_scan', 'admin_city_report_add', 'admin_city_report_undo', 'admin_city_report_try', 'admin_city_report_try_result'))), 'only the app functions can be called');
 SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_class c, unnest(ARRAY['anon', 'authenticated']) r WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname ~ '^city_report' AND (NOT c.relrowsecurity OR has_table_privilege(r, c.oid, 'SELECT, INSERT, UPDATE, DELETE'))), 'no table is open to an app');
 
 -- 3. Mingla listings: live, public only
@@ -92,9 +92,9 @@ SELECT pg_temp.ok(public.city_report_read(pg_temp.u(11), pg_temp.u(117)) ->> 'st
 CREATE TEMP TABLE jobs (j jsonb);
 UPDATE public.city_report_jobs SET run_after = now() + interval '1 day' WHERE report_id <> (SELECT id FROM lagos);
 INSERT INTO jobs SELECT public.city_report_claim();
-SELECT pg_temp.ok((SELECT j ->> 'city' = 'Lagos' AND jsonb_array_length(j -> 'searches') = 14 AND (j ->> 'attempt')::int = 1 AND (j ->> 'window_end')::date - (j ->> 'window_start')::date BETWEEN 20 AND 27 FROM jobs), 'the scan is 12 searches over four weeks');
+SELECT pg_temp.ok((SELECT j ->> 'city' = 'Lagos' AND jsonb_array_length(j -> 'searches') = 14 AND (j ->> 'attempt')::int = 1 AND (j ->> 'window_end')::date - (j ->> 'window_start')::date BETWEEN 20 AND 27 FROM jobs), 'the scan is 14 searches over four weeks');
 SELECT pg_temp.ok(public.city_report_claim() IS NULL, 'a second worker finds nothing to do');
-SELECT pg_temp.ok(public.city_report_spent(date_trunc('month', now() AT TIME ZONE 'UTC')::date) = 27000, 'the cost is held before any search');
+SELECT pg_temp.ok(public.city_report_spent(date_trunc('month', now() AT TIME ZONE 'UTC')::date) = 31000, 'the cost is held before any search');
 CREATE FUNCTION pg_temp.web(p_title text, p_day date, p_extra jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$ SELECT jsonb_build_object('title', p_title, 'venue', 'Eko Hotel', 'category', 'concert', 'starts_on', p_day, 'start_time', '20:00', 'price', 'From ₦10,000', 'confidence', 'one_source', 'big', true, 'links', jsonb_build_array(jsonb_build_object('name', 'Tix Africa', 'url', 'https://tix.africa/' || md5(p_title)))) || p_extra $f$;
 SELECT pg_temp.ok(public.city_report_finish((j ->> 'id')::uuid, 1, jsonb_build_array(pg_temp.web('Afro Nation Lagos', d), pg_temp.web('Lagoon Sessions Live', d), pg_temp.web('Our Own Party!', d), pg_temp.web('Bad link', d, '{"links":[{"name":"X","url":"javascript:alert(1)"}]}'),
   pg_temp.web('Long exhibition', d - 1, jsonb_build_object('ends_on', d + 5, 'category', 'arts', 'start_time', null)), pg_temp.web('Too far', far)), 14500, 12) = 4, 'good events are kept; bad links and wrong dates are not') FROM jobs, t;
@@ -144,7 +144,7 @@ SELECT pg_temp.ok(public.city_report_claim() IS NULL OR (SELECT public.city_repo
 SELECT pg_temp.ok((SELECT r #>> '{dates,0,coverage}' = 'budget_limit' AND r ->> 'budget_resets_on' IS NOT NULL FROM (SELECT public.city_report_read(pg_temp.u(11), NULL, NULL, '{"city":"Lagos","country_code":"NG","lat":6.45,"lng":3.4}', ARRAY[(SELECT far + 40 FROM t)]) r) x), 'and the host is told when it resets');
 SELECT pg_temp.ok(pg_temp.denied('UPDATE public.city_report_settings SET monthly_cap_microusd = 10000001', '23514'), 'ten dollars is the most it can be');
 UPDATE public.city_report_settings SET monthly_cap_microusd = 10000000;
-SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 16000 FROM public.city_reports WHERE state = 'active') AND public.city_report_monday_money('2026-12-28 12:00+00') = 0, 'the remaining Mondays are kept back');
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 18000 FROM public.city_reports WHERE state = 'active') AND public.city_report_monday_money('2026-12-28 12:00+00') = 0, 'the remaining Mondays are kept back');
 UPDATE public.city_report_settings SET monthly_cap_microusd = public.city_report_spent('2026-12-01') + public.city_report_monday_money('2026-12-01 12:00+00') + 7999;
 SELECT pg_temp.ok(NOT public.city_report_can_afford('date', '2026-12-01 12:00+00') AND public.city_report_can_afford('weekly', '2026-12-01 12:00+00'), 'a date check cannot take a Monday''s money');
 UPDATE public.city_report_settings SET monthly_cap_microusd = 10000000;
@@ -160,7 +160,7 @@ UPDATE public.city_report_jobs SET lease_until = now() - interval '1 minute' WHE
 SELECT public.city_report_tick();
 SELECT pg_temp.ok((SELECT state = 'queued' AND error = 'worker_stopped' FROM public.city_report_jobs WHERE report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham') ORDER BY week_start DESC LIMIT 1), 'a worker that died gives the job back');
 SELECT pg_temp.ok((SELECT string_agg(public.city_report_fail((j ->> 'id')::uuid, 3, 'x'), '') = 'failed' FROM (SELECT public.city_report_claim() j) x), 'the third failure stops until next week');
-SELECT pg_temp.ok((SELECT count(*) = 3 AND sum(COALESCE(actual_microusd, reserved_microusd)) = 57000 FROM public.city_report_spend s JOIN public.city_report_jobs j ON j.id = s.job_id WHERE j.report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham')), 'every try is on the books');
+SELECT pg_temp.ok((SELECT count(*) = 3 AND sum(COALESCE(actual_microusd, reserved_microusd)) = 65000 FROM public.city_report_spend s JOIN public.city_report_jobs j ON j.id = s.job_id WHERE j.report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham')), 'every try is on the books');
 
 -- 10. Next Monday, and cities nobody needs
 SELECT public.city_report_tick(now() + interval '7 days');
@@ -176,10 +176,15 @@ SELECT pg_temp.ok(public.city_report_week('America/New_York', '2026-12-28 08:59+
 UPDATE public.city_report_jobs SET state = 'done'; UPDATE public.city_report_jobs SET state = 'queued', kind = 'weekly', run_after = now() WHERE report_id = (SELECT id FROM lagos) AND kind <> 'date';
 TRUNCATE jobs; INSERT INTO jobs SELECT public.city_report_claim();
 SELECT pg_temp.ok((SELECT public.city_report_prepared((j ->> 'id')::uuid, (j ->> 'attempt')::int, '{"results": []}', 12) FROM jobs), 'searches are put by');
+UPDATE public.city_reports SET is_on = false WHERE id = (SELECT id FROM lagos);
+SELECT pg_temp.ok((SELECT count(*) = 0 FROM public.city_report_take_prepared()), 'a city turned off meanwhile is not sent to the AI');
+UPDATE public.city_reports SET is_on = true WHERE id = (SELECT id FROM lagos); UPDATE public.city_report_settings SET scanning = false;
+SELECT pg_temp.ok((SELECT count(*) = 0 FROM public.city_report_take_prepared()), 'nor is anything while every scan is stopped');
+UPDATE public.city_report_settings SET scanning = true;
 SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.city_report_take_prepared()), 'one worker takes them');
 SELECT pg_temp.ok((SELECT count(*) = 0 FROM public.city_report_take_prepared()), 'and the next takes none');
 SELECT pg_temp.ok((SELECT public.city_report_batched(ARRAY[(j ->> 'id')::uuid], 'batch_1') = 1 FROM jobs), 'the batch is on record');
-SELECT pg_temp.ok((SELECT count(*) = 0 FROM public.city_report_waiting()) AND (SELECT count(*) = 1 FROM public.city_report_waiting(now() + interval '6 minutes') WHERE batch_id = 'batch_1'), 'and collected later');
+SELECT pg_temp.ok((SELECT count(*) = 0 FROM public.city_report_waiting()) AND (SELECT count(*) = 1 FROM public.city_report_waiting(now() + interval '6 minutes') WHERE batch_id = 'batch_1' AND batch_tries = 1), 'and collected later, with how often it was paid for');
 SELECT pg_temp.ok((SELECT public.city_report_finish((j ->> 'id')::uuid, (j ->> 'attempt')::int, '[]', 13000) = 0 FROM jobs), 'then finished');
 
 UPDATE public.city_report_jobs SET state = 'failed' WHERE report_id = (SELECT id FROM public.city_reports WHERE name = 'Durham');
@@ -195,7 +200,7 @@ SELECT pg_temp.ok(public.city_report_claim() IS NULL, 'a scan for a week that ha
 SELECT public.city_report_tick();
 SELECT pg_temp.ok((SELECT bool_or(state = 'failed' AND error = 'too_late') FROM public.city_report_jobs WHERE report_id = (SELECT id FROM lagos)), 'it is closed instead');
 DELETE FROM public.city_report_jobs WHERE kind = 'weekly'; INSERT INTO public.city_report_jobs (report_id, kind, week_start) SELECT id, 'weekly', '2026-12-28' FROM lagos;
-SELECT pg_temp.ok(public.city_report_monday_money('2026-12-28 12:00+00') = 27000, 'a Monday scan still to run keeps its money on the Monday itself');
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-28 12:00+00') = 31000, 'a Monday scan still to run keeps its money on the Monday itself');
 
 -- 13. One event, one row; two events, two rows
 CREATE FUNCTION pg_temp.same(a text, va text, ta time, b text, vb text, tb time) RETURNS boolean LANGUAGE sql AS $f$ SELECT public.city_report_same(public.city_report_norm(a), va, ta, public.city_report_norm(b), vb, tb) $f$;
@@ -231,4 +236,106 @@ SELECT pg_temp.ok((public.admin_city_report_set(false) ->> 'visible') = 'false',
 SELECT pg_temp.ok((SELECT NOT visible AND scanning FROM public.city_report_settings), 'and only that switch moves');
 SELECT pg_temp.ok(public.admin_city_report_retry((SELECT id FROM public.city_reports WHERE name = 'Durham')) AND NOT public.admin_city_report_retry((SELECT id FROM lagos)), 'and retry a failed scan');
 SELECT pg_temp.ok((SELECT count(*) = 1 FROM cron.job WHERE jobname = 'issue_5023_city_report_tick' AND schedule = '11-59/15 * * * *'), 'one job every 15 minutes');
+
+-- 17. One city's switch
+CREATE TEMP TABLE o AS SELECT public.admin_city_report_overview() AS v;
+CREATE FUNCTION pg_temp.city(p_name text) RETURNS jsonb LANGUAGE sql AS $f$ SELECT c FROM jsonb_array_elements(public.admin_city_report_overview() -> 'cities') c WHERE c ->> 'name' = p_name $f$;
+CREATE FUNCTION pg_temp.list(p_key text) RETURNS jsonb LANGUAGE sql AS $f$ SELECT c FROM jsonb_array_elements(public.admin_city_report_overview() -> 'lists') c WHERE c ->> 'key' = p_key $f$;
+CREATE FUNCTION pg_temp.id(p_name text) RETURNS uuid LANGUAGE sql AS $f$ SELECT id FROM public.city_reports WHERE name = p_name $f$;
+CREATE FUNCTION pg_temp.last() RETURNS bigint LANGUAGE sql AS $f$ SELECT max(id) FROM public.city_report_changes $f$;
+SELECT public.admin_city_report_set(true, true);
+SELECT pg_temp.ok((SELECT jsonb_array_length(v -> 'cities') = (SELECT count(*) FROM public.city_reports) AND jsonb_array_length(v -> 'lists') = 6 FROM o), 'Admin sees every city and the six country lists');
+SELECT pg_temp.ok(pg_temp.city('Raleigh') ->> 'shared_with' = 'Cary', 'and who shares one');
+SELECT public.admin_city_report_switch(pg_temp.id('Lagos'), false);
+SELECT pg_temp.be(pg_temp.u(1));
+SELECT pg_temp.ok(public.city_report_read(pg_temp.u(11), pg_temp.u(101)) ->> 'state' = 'off', 'a city that is off is hidden from its hosts');
+SELECT pg_temp.ok(public.city_report_read(pg_temp.u(11), NULL, NULL, '{"city":"Lagos","country_code":"NG","lat":6.45,"lng":3.4}', ARRAY[(SELECT far + 50 FROM t)]) ->> 'state' = 'off' AND NOT EXISTS (SELECT 1 FROM public.city_report_jobs j, t WHERE j.target_date = t.far + 50), 'and hosting there does not start it');
+DELETE FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND kind <> 'date';
+SELECT public.city_report_tick();
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND kind <> 'date') AND (SELECT NOT is_on FROM public.city_reports WHERE id = pg_temp.id('Lagos')), 'nor does it get its Monday scan, or come back by itself');
+SELECT pg_temp.be(pg_temp.u(3));
+SELECT pg_temp.ok(public.city_report_monday_money('2026-12-01 12:00+00') = (SELECT count(*) * 4 * 18000 FROM public.city_reports WHERE state = 'active' AND is_on), 'no money is kept back for it');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_scan(%L)', pg_temp.id('Lagos')), '22023'), 'nor can it be scanned by hand');
+SELECT public.admin_city_report_undo(pg_temp.last());
+SELECT pg_temp.ok((pg_temp.city('Lagos') ->> 'is_on')::boolean AND EXISTS (SELECT 1 FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND kind = 'first' AND state = 'queued'), 'undo turns it back on, with a scan');
+SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.city_report_changes WHERE undone) AND (SELECT kind = 'undo' FROM public.city_report_changes WHERE id = pg_temp.last()), 'an undo is written down, not wiped');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_undo(%s)', pg_temp.last() - 1), '40001'), 'and is done once');
+
+-- 18. Site lists
+SELECT pg_temp.ok((SELECT string_agg(c ->> 'name', ',' ORDER BY c ->> 'name') FROM jsonb_array_elements(pg_temp.list('ng') -> 'used_by') c) LIKE '%Enugu%' AND pg_temp.city('Lagos') ->> 'list' = 'ng-lagos' AND pg_temp.city('Lagos') ->> 'country_list' = 'ng', 'which city uses which list');
+SELECT pg_temp.ok((SELECT (x ->> 'events')::int >= 1 FROM jsonb_array_elements(pg_temp.city('Lagos') -> 'sites') x WHERE x ->> 'host' = 'tix.africa'), 'what each site gave');
+SELECT pg_temp.ok((public.city_report_searches(s, false)) = (SELECT public.city_report_searches(z, false) FROM public.city_report_search_sets z WHERE z.key = 'ng-lagos') AND jsonb_array_length(public.city_report_searches(s, false)) = 14, 'a list writes its own searches') FROM public.city_report_search_sets s WHERE s.key = 'ng-lagos';
+SELECT pg_temp.ok(bool_and(jsonb_array_length(public.city_report_searches(s, false)) = public.city_report_count(s.general, s.shared, s.sites) AND jsonb_array_length(public.city_report_searches(s, true)) = 2), 'and the count shown is the count made') FROM public.city_report_search_sets s;
+CREATE FUNCTION pg_temp.sites(p_from jsonb, p_add jsonb DEFAULT '[]', p_drop text DEFAULT '') RETURNS jsonb LANGUAGE sql AS $f$ SELECT COALESCE(jsonb_agg(jsonb_build_object('host', x -> 'host', 'searches', x -> 'searches')), '[]') FROM jsonb_array_elements(p_from || p_add) x WHERE x ->> 'host' <> p_drop $f$;
+CREATE TEMP TABLE was AS SELECT pg_temp.city('Enugu') AS e, pg_temp.list('ng') AS ng;
+SELECT public.admin_city_report_save(pg_temp.id('Enugu'), e ->> 'rev', pg_temp.sites(e -> 'sites', '[{"host":"enugutickets.example","searches":1}]', 'ariiyatickets.com'), '["https://enugu.example/whats-on"]') FROM was;
+SELECT pg_temp.ok(pg_temp.city('Enugu') ->> 'list' = 'r-' || pg_temp.id('Enugu') AND pg_temp.list('ng') ->> 'rev' = ng ->> 'rev', 'a changed city gets its own list, and the country''s stays') FROM was;
+SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.city_report_search_sets s, jsonb_array_elements_text(public.city_report_searches(s, false)) q WHERE s.key = 'r-' || pg_temp.id('Enugu') AND q = 'site:enugutickets.example {city} {m1}'), 'the new site is searched');
+SELECT pg_temp.ok((SELECT jsonb_array_length(e -> 'slots') IS NULL AND e ->> 'q' = 'eventbrite.com/e' FROM public.city_report_search_sets s, jsonb_array_elements(s.sites) e WHERE s.key = 'r-' || pg_temp.id('Enugu') AND e ->> 'host' = 'eventbrite.com'), 'and the rest keep how they were tuned');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_save(%L, %L, ''[]'')', pg_temp.id('Enugu'), e ->> 'rev'), '40001'), 'a save from an old page is refused') FROM was;
+SELECT pg_temp.ok(bool_and(pg_temp.denied(format('SELECT public.admin_city_report_save(%L, %L, %L)', pg_temp.id('Enugu'), pg_temp.city('Enugu') ->> 'rev', x), '22023')), 'bad, repeated or too many sites are refused') FROM unnest(ARRAY[
+  '[{"host":"not a site","searches":1}]', '[{"host":"google.com","searches":1}]', '[{"host":"events.usemingla.com","searches":1}]', '[{"host":"a.com OR site:b.com","searches":1}]', '[{"host":"a.com","searches":9}]', '[{"host":"a.com"}]',
+  '[{"host":"a.com","searches":1},{"host":"a.com","searches":2}]', '[{"host":"a.com","searches":4},{"host":"b.com","searches":4},{"host":"c.com","searches":4},{"host":"d.com","searches":4}]']) x;
+SELECT pg_temp.ok(bool_and(pg_temp.denied(format('SELECT public.admin_city_report_save(%L, %L, NULL, %L)', pg_temp.id('Enugu'), pg_temp.city('Enugu') ->> 'rev', x), '22023')), 'a ticket site''s page, a plain-http page and a repeat are refused') FROM unnest(ARRAY[
+  '["https://www.eventbrite.com/d/nigeria--lagos/events/"]', '["https://instagram.com/x"]', '["http://a.com/x"]', '["https://a.com/x","https://a.com/x"]', '["https://127.0.0.1/x"]', '["https://localhost/x"]', '[1]']) x;
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_follow(%L, %L)', pg_temp.id('Enugu'), e ->> 'rev'), '40001'), 'nor can an old page drop a newer list') FROM was;
+SELECT public.admin_city_report_follow(pg_temp.id('Enugu'), pg_temp.city('Enugu') ->> 'rev');
+SELECT pg_temp.ok(pg_temp.city('Enugu') ->> 'list' = 'ng' AND pg_temp.city('Enugu') -> 'pages' = '["https://enugu.example/whats-on"]', 'back to the country''s list; its pages stay');
+SELECT public.admin_city_report_undo(pg_temp.last());
+SELECT pg_temp.ok(pg_temp.city('Enugu') -> 'sites' @> '[{"host":"enugutickets.example"}]', 'and undo brings its own list back');
+SELECT public.admin_city_report_save_list('ng', ng ->> 'rev', pg_temp.sites(ng -> 'sites', '[{"host":"naijalist.example","searches":0}]')) FROM was;
+SELECT pg_temp.ok((SELECT count(*) >= 1 AND bool_and(c -> 'sites' @> '[{"host":"naijalist.example"}]') FROM jsonb_array_elements(public.admin_city_report_overview() -> 'cities') c WHERE c ->> 'list' = 'ng') AND NOT pg_temp.city('Lagos') -> 'sites' @> '[{"host":"naijalist.example"}]', 'a country''s list changes every city on it, and no other');
+SELECT pg_temp.ok(pg_temp.denied('SELECT public.admin_city_report_save_list(''ng-lagos'', ''x'', ''[]'')', 'P0002'), 'a city''s own list is changed on the city');
+
+-- 19. Scan now, a try, and adding a city
+DELETE FROM public.city_report_jobs;
+SELECT public.admin_city_report_scan(pg_temp.id('Lagos'));
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_scan(%L)', pg_temp.id('Lagos')), '22023'), 'one scan at a time');
+TRUNCATE jobs; INSERT INTO jobs SELECT public.city_report_claim();
+SELECT pg_temp.ok((SELECT j ->> 'kind' = 'manual' AND j ->> 'page_search' LIKE '{city} concerts%' AND j -> 'sites' @> '["tix.africa"]' FROM jobs), 'it is a whole scan, pages too');
+SELECT public.city_report_finish((j ->> 'id')::uuid, 1, '[]', 20000, 15, '[{"url":"https://news.example/list","title":"List","chosen":false,"error":null}]') FROM jobs;
+SELECT pg_temp.ok(pg_temp.city('Lagos') #>> '{pages_read,0,url}' = 'https://news.example/list' AND (pg_temp.city('Lagos') ->> 'scanned_today')::boolean, 'the pages it read are shown');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_scan(%L)', pg_temp.id('Lagos')), '22023'), 'once a day');
+SELECT public.city_report_tick();
+SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND kind = 'weekly'), 'and Monday''s own scan still comes');
+DELETE FROM public.city_report_jobs WHERE kind <> 'manual';
+CREATE TEMP TABLE try AS SELECT public.admin_city_report_try(pg_temp.id('Lagos'), 'newsite.example') AS id;
+TRUNCATE jobs; INSERT INTO jobs SELECT public.city_report_claim();
+SELECT pg_temp.ok((SELECT j ->> 'kind' = 'try' AND j ->> 'site' = 'newsite.example' AND j -> 'searches' = '["site:newsite.example {city} {m1}"]' AND j ->> 'page_search' IS NULL FROM jobs), 'a try is one search on that site');
+SELECT pg_temp.ok((SELECT public.city_report_finish((j ->> 'id')::uuid, 1, '[]', 1) IS NULL FROM jobs), 'and can never replace a report');
+SELECT public.city_report_tried((j ->> 'id')::uuid, 1, '{"results":8,"events":[]}', 1000, 1) FROM jobs;
+SELECT pg_temp.ok((SELECT public.admin_city_report_try_result(id) @> '{"state":"done","result":{"results":8}}' FROM try) AND pg_temp.city('Lagos') #>> '{scan,state}' = 'done', 'its answer comes back');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_try(%L, %L)', pg_temp.id('Lagos'), 'usemingla.com'), '22023'), 'Mingla is always in, so it is not a site to try');
+SET LOCAL session_replication_role = replica;
+INSERT INTO public.seeding_cities (id, google_place_id, name, country, country_code, center_lat, center_lng, coverage_radius_km, tile_radius_m, status, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng, is_live_for_consumers)
+VALUES (pg_temp.u(31), 'p5023-31', 'Chicago', 'US', 'US', 41.8781, -87.6298, 10, 1500, 'draft', 41.7, -87.8, 42.0, -87.5, false), (pg_temp.u(32), 'p5023-32', 'Toronto', 'CA', 'CA', 43.6532, -79.3832, 10, 1500, 'draft', 43.5, -79.6, 43.8, -79.1, false);
+SET LOCAL session_replication_role = origin;
+SELECT pg_temp.ok((SELECT string_agg((a ->> 'name') || '=' || (a ->> 'list'), ',') = 'Chicago=us,Toronto=any' FROM jsonb_array_elements(public.admin_city_report_overview() -> 'addable') a), 'the cities that can be added');
+SELECT public.admin_city_report_add(pg_temp.u(32), false);
+SELECT pg_temp.ok(NOT (pg_temp.city('Toronto') ->> 'is_on')::boolean AND pg_temp.city('Toronto') ->> 'origin' = 'admin' AND pg_temp.city('Toronto') ->> 'timezone' = 'America/Toronto', 'added, but kept off');
+SELECT public.admin_city_report_add(pg_temp.u(31), true, pg_temp.id('New York'));
+SELECT pg_temp.ok((SELECT NOT public.city_report_searches(s, false)::text LIKE '%Brooklyn%' AND public.city_report_searches(s, false)::text LIKE '%posh.vip/e {city} {w2}%' FROM public.city_report_search_sets s WHERE s.key = 'r-' || pg_temp.id('Chicago')), 'a copied list leaves the other city''s streets behind');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_add(%L, true)', pg_temp.u(31)), '22023'), 'the same city is not added twice');
+UPDATE public.city_reports SET last_needed_at = now() - interval '60 days' WHERE name = 'Chicago';
+SELECT public.city_report_tick();
+SELECT pg_temp.ok((SELECT state = 'active' FROM public.city_reports WHERE name = 'Chicago'), 'and it is scanned though nobody hosts there');
+-- A list two cities share: taking one city back never undoes what was changed for the other since.
+UPDATE public.city_reports SET search_set = 'us-durham' WHERE name IN ('Chicago', 'Durham');
+SELECT public.admin_city_report_save(pg_temp.id('Chicago'), pg_temp.city('Chicago') ->> 'rev', '[{"host":"a.example","searches":1}]');
+CREATE TEMP TABLE shared AS SELECT pg_temp.last() AS id;
+SELECT public.admin_city_report_undo(id) FROM shared;
+SELECT pg_temp.ok(pg_temp.city('Chicago') ->> 'list' = 'us-durham' AND pg_temp.city('Chicago') -> 'sites' = pg_temp.city('Durham') -> 'sites', 'undo goes back to the shared list');
+SELECT public.admin_city_report_save(pg_temp.id('Chicago'), pg_temp.city('Chicago') ->> 'rev', '[{"host":"a.example","searches":1}]');
+UPDATE shared SET id = pg_temp.last();
+SELECT public.admin_city_report_save(pg_temp.id('Durham'), pg_temp.city('Durham') ->> 'rev', '[{"host":"b.example","searches":1}]');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_undo(%s)', id), '40001') AND pg_temp.city('Durham') -> 'sites' @> '[{"host":"b.example"}]', 'but not over the other city''s newer change') FROM shared;
+-- An off city stays off for a host who names another country for the same spot.
+SELECT pg_temp.be(pg_temp.u(2));
+SELECT pg_temp.ok(public.city_report_read(pg_temp.u(12), NULL, NULL, '{"city":"Toronto","country_code":"US","lat":43.66,"lng":-79.39}') ->> 'state' = 'off' AND (SELECT count(*) = 1 FROM public.city_reports WHERE name = 'Toronto'), 'naming another country does not reopen it');
+
+-- 20. Only Mingla admins
+SELECT pg_temp.be(pg_temp.u(1));
+SELECT pg_temp.ok(bool_and(pg_temp.denied(q, '42501')), 'a host can do none of it') FROM unnest(ARRAY['SELECT public.admin_city_report_switch(gen_random_uuid(), false)', 'SELECT public.admin_city_report_save(gen_random_uuid(), ''x'')', 'SELECT public.admin_city_report_save_list(''ng'', ''x'', ''[]'')',
+  'SELECT public.admin_city_report_follow(gen_random_uuid(), ''x'')', 'SELECT public.admin_city_report_scan(gen_random_uuid())', 'SELECT public.admin_city_report_add(gen_random_uuid(), true)', 'SELECT public.admin_city_report_undo(1)',
+  'SELECT public.admin_city_report_try(gen_random_uuid(), ''a.com'')', 'SELECT public.admin_city_report_try_result(gen_random_uuid())']) q;
 ROLLBACK;

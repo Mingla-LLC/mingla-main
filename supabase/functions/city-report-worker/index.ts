@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import Anthropic from "npm:@anthropic-ai/sdk@1.16.0";
 import { recordApiCall } from "../_shared/apiHealthLog.ts";
 import { ariProviderApiKey } from "../_shared/ariProviderCommon.ts";
+import { readCityPage } from "../_shared/cityReportPages.ts";
 import { type AiAnswer, type BatchResult, type CityReportDeps, runCityReportWorker } from "../_shared/cityReportWorker.ts";
 import type { CityReportJob, SearchHit } from "../_shared/cityReportScan.ts";
 import { isAuthorizedCronCaller } from "../_shared/cronCallerAuth.ts";
@@ -93,6 +94,7 @@ export function liveDeps(): CityReportDeps {
       return Array.isArray(got.organic) ? got.organic as SearchHit[] : [];
     },
     resolve: resolveLinks,
+    readPage: (link) => readCityPage(link),
     async ask(params) {
       const call = () => timed(async () => answerOf(await claude().messages.create({ ...params, stream: false }) as Anthropic.Message));
       try {
