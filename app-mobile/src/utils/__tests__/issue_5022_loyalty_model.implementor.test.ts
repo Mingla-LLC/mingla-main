@@ -4,6 +4,9 @@
  * FAILS ON REVERT: count the hold on the phone's own clock, or read a refusal's
  * server words, and these go red.
  */
+import { readdirSync, readFileSync } from "fs";
+import { join } from "path";
+
 import examples from "../../../../packages/loyalty-contract/src/examples.json";
 import {
   cardRowWords,
@@ -104,6 +107,9 @@ describe("words from numbers", () => {
       }
     }
     expect(cardRowWords({ ...row, state: "collecting", have: 5, need: 6 }).key).toBe("visitsToGoOne");
+    // A state from a newer server still gets words this app has.
+    expect(cardRowWords({ ...row, state: "brand_new" as never })).toEqual({ key: "cardTitle" });
+    expect(typeof copy.cardTitle).toBe("string");
     expect(rewardsReadyWords(0)).toBeNull();
     expect(rewardsReadyWords(1)?.key).toBe("rewardReadyOne");
   });
@@ -192,8 +198,28 @@ describe("refusals", () => {
   });
   it("falls back plainly on a code it doesn't know, or none at all", () => {
     expect(refusalKey("busy")).toBe("refused_busy");
-    expect(refusalKey("something_new")).toBe("refused_other");
+    expect(refusalKey("something_new")).toBe("errorBody");
     expect(refusalKey(null)).toBe("refused_other");
+  });
+  it("blames the connection only when nobody answered, in every language", () => {
+    for (const code of [...Object.keys((examples as any).refusals), "something_new"]) {
+      expect(refusalKey(code)).not.toBe("refused_other");
+    }
+    expect(refusalKey("already_answered")).toBe("refused_already_answered");
+    expect(refusalKey("off")).toBe("refused_not_available");
+    expect(refusalKey("bad_request")).toBe("errorBody");
+    const locales = join(__dirname, "../../i18n/locales");
+    const read = (name: string) => JSON.parse(readFileSync(join(locales, name, "loyalty.json"), "utf8"));
+    const names = readdirSync(locales);
+    expect(names.length).toBeGreaterThanOrEqual(29);
+    for (const name of names) {
+      const words = read(name);
+      for (const key of ["refused_already_answered", "refused_not_available", "errorBody", "useUnsure"]) {
+        expect(words[key]?.length).toBeGreaterThan(3);
+        expect(words[key]).not.toBe(words.refused_other);
+        if (name !== "en") expect(words[key]).not.toBe(copy[key]);
+      }
+    }
   });
 });
 

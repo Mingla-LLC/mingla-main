@@ -364,6 +364,69 @@ describe("the card", () => {
     expect(text(screen)).not.toContain("SERVER WORDS");
   });
 
+  const holds = (): number => mockRpc.mock.calls.filter(([name]) => name === "loyalty_reward_use").length;
+  const openUse = async () => {
+    withReward({});
+    const screen = await show(<LoyaltyCardScreen />);
+    await press(byLabel(screen, "Use: A free cocktail")[0]);
+    return screen;
+  };
+
+  it("two taps in the same instant start one reward", async () => {
+    const screen = await openUse();
+    answers.loyalty_reward_use = { ok: false, code: "busy", message: "x" };
+    const [button] = find(screen, "loyalty-start-use");
+    await act(async () => {
+      button.props.onPress();
+      button.props.onPress();
+    });
+    await settle();
+    expect(holds()).toBe(1);
+    await press(find(screen, "loyalty-start-use")[0]);
+    expect(holds()).toBe(2);
+  });
+
+  it("the answer was lost but it started: shows the reward running, never Use again", async () => {
+    const screen = await openUse();
+    answers.loyalty_reward_use = () => {
+      withReward(HELD);
+      return broken();
+    };
+    await press(find(screen, "loyalty-start-use")[0]);
+    await settle(200);
+    expect(text(screen)).toContain("Show this to the staff");
+    expect(find(screen, "loyalty-start-use")).toHaveLength(0);
+    expect(holds()).toBe(1);
+  });
+
+  it("the answer was lost and the card can't be read: says so, and checks before offering it again", async () => {
+    const screen = await openUse();
+    const card = answers.loyalty_card;
+    answers.loyalty_reward_use = broken();
+    answers.loyalty_card = broken();
+    await press(find(screen, "loyalty-start-use")[0]);
+    await settle(3_000);
+    expect(text(screen)).toContain("this may have gone through");
+    expect(find(screen, "loyalty-start-use")).toHaveLength(0);
+    // Still no answer: still no button.
+    await press(find(screen, "loyalty-check-use")[0]);
+    await settle(3_000);
+    expect(find(screen, "loyalty-start-use")).toHaveLength(0);
+    answers.loyalty_card = card;
+    await press(find(screen, "loyalty-check-use")[0]);
+    await settle(3_000);
+    expect(find(screen, "loyalty-start-use").length).toBeGreaterThan(0);
+    expect(holds()).toBe(1);
+  });
+
+  it("a refusal nobody taught this app about never blames the connection", async () => {
+    const screen = await openUse();
+    answers.loyalty_reward_use = { ok: false, code: "bad_request", message: "SERVER WORDS" };
+    await press(find(screen, "loyalty-start-use")[0]);
+    expect(text(screen)).toContain("It's us, not you.");
+    expect(text(screen)).not.toMatch(/connection|SERVER WORDS/);
+  });
+
   it("never lines a hold up for later: with no signal it fails now and stays failed", async () => {
     withReward({});
     const screen = await show(<LoyaltyCardScreen />);

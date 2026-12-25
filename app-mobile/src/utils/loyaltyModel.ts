@@ -197,8 +197,10 @@ export function cardRowWords(row: LoyaltyCardRow): LoyaltyWords {
       return unit === "visits" ? visitsWords(left) : { key: "pointsToGo", params: { n: left } };
     }
     default: {
-      const never: never = row.state;
-      return never;
+      // A newer server can send a state this version hasn't met.
+      const unknown: never = row.state;
+      void unknown;
+      return { key: "cardTitle" };
     }
   }
 }
@@ -305,12 +307,13 @@ export function daysToAskAbout(
 
 // ── Refusals ───────────────────────────────────────────────────────────────
 
-/** The refusals a guest can meet; anything else gets the plain fallback. */
+/** The refusals a guest can meet; for any other, the fault is ours. */
 const GUEST_REFUSALS = new Set([
   "not_available",
   "day_taken",
   "too_late",
   "already_asked",
+  "already_answered",
   "expired",
   "blackout",
   "not_enough_points",
@@ -321,8 +324,11 @@ const GUEST_REFUSALS = new Set([
 ]);
 
 export function refusalKey(code: string | null): string {
+  // No answer at all is the only time the connection is to blame.
+  if (code === null) return "refused_other";
   if (code === "not_signed_in") return "signedOutTitle";
-  return code !== null && GUEST_REFUSALS.has(code) ? `refused_${code}` : "refused_other";
+  if (code === "off") return "refused_not_available";
+  return GUEST_REFUSALS.has(code) ? `refused_${code}` : "errorBody";
 }
 
 /** White words on a host's own colour: how much black goes over it. */

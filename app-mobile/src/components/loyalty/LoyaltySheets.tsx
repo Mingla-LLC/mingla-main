@@ -7,8 +7,8 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { LoyaltyGuestCard, LoyaltyGuestReward } from "@mingla/loyalty-contract";
 
-import { useAskAboutStamp, useHoldReward, useRewardMissing } from "../../hooks/useLoyalty";
-import { LoyaltyRefusedError, type LoyaltyUseTarget } from "../../services/loyaltyService";
+import { useAskAboutStamp, useHoldReward, useLoyaltyCard, useRewardMissing } from "../../hooks/useLoyalty";
+import { LoyaltyRefusedError, LoyaltyUnsureError, type LoyaltyUseTarget } from "../../services/loyaltyService";
 import { daysToAskAbout, loyaltyDay, refusalKey } from "../../utils/loyaltyModel";
 import { BottomSheetTextInput } from "../ui/BaseBottomSheet";
 import { LoyaltyButton, LoyaltySheet, useLoyaltyWords } from "./loyaltyParts";
@@ -26,6 +26,7 @@ export interface UseChoice {
 function useRefusal(error: Error | null): string | null {
   const { t } = useLoyaltyWords();
   if (error === null) return null;
+  if (error instanceof LoyaltyUnsureError) return t("useUnsure");
   return t(refusalKey(error instanceof LoyaltyRefusedError ? error.code : null));
 }
 
@@ -75,6 +76,15 @@ export function UseRewardSheet({
     onClose();
   };
   const reward = choice?.title ?? "";
+  const unsure = hold.error instanceof LoyaltyUnsureError;
+  const card = useLoyaltyCard(userId, cardId);
+  /** Is it running? The card behind this sheet shows it, so the sheet steps aside. */
+  const check = async (): Promise<void> => {
+    const { data, isSuccess } = await card.refetch();
+    if (!isSuccess) return;
+    if (data.rewards.some((row) => row.state === "held")) close();
+    else hold.reset();
+  };
   return (
     <LoyaltySheet visible={choice !== null} label={t("useSpoken", { reward })} onClose={close}>
       {choice !== null ? (
@@ -90,13 +100,23 @@ export function UseRewardSheet({
             ]}
             problem={problem}
           />
-          <LoyaltyButton
-            busy={hold.isPending}
-            label={t("startUse")}
-            onPress={() => hold.mutate(choice.target, { onSuccess: close })}
-            style={styles.action}
-            testID="loyalty-start-use"
-          />
+          {unsure ? (
+            <LoyaltyButton
+              busy={card.isFetching}
+              label={t("checkNow")}
+              onPress={() => void check()}
+              style={styles.action}
+              testID="loyalty-check-use"
+            />
+          ) : (
+            <LoyaltyButton
+              busy={hold.isPending}
+              label={t("startUse")}
+              onPress={() => hold.mutate(choice.target, { onSuccess: close })}
+              style={styles.action}
+              testID="loyalty-start-use"
+            />
+          )}
           <LoyaltyButton quiet label={t("notYet")} onPress={close} style={styles.second} />
         </View>
       ) : null}

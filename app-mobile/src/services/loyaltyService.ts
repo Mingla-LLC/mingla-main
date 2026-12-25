@@ -35,6 +35,14 @@ export class LoyaltyMissingError extends Error {
   }
 }
 
+/** Nobody answered, and the card couldn't be read either: it may have gone through. */
+export class LoyaltyUnsureError extends Error {
+  constructor() {
+    super("loyalty_unsure");
+    this.name = "LoyaltyUnsureError";
+  }
+}
+
 type GuestCall =
   | "my_loyalty_cards"
   | "loyalty_card"

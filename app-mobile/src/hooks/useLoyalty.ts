@@ -4,12 +4,13 @@
  * a queue for the network: a reward must not start its ten minutes later, on
  * its own, when a phone finds signal.
  */
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import {
   onlineManager,
   useMutation,
   useQuery,
   useQueryClient,
+  type UseMutationOptions,
   type UseMutationResult,
   type UseQueryResult,
 } from "@tanstack/react-query";
@@ -28,7 +29,9 @@ import {
   getLoyaltyOffer,
   getMyLoyaltyCards,
   holdLoyaltyReward,
+  LoyaltyMissingError,
   LoyaltyRefusedError,
+  LoyaltyUnsureError,
   sayRewardMissing,
   type LoyaltyUseTarget,
 } from "../services/loyaltyService";
@@ -130,15 +133,64 @@ function useAfterChange(userId: string, cardId: string): {
   };
 }
 
+/**
+ * One tap, one call. React hears about a tap only when it next draws, so two
+ * taps in the same instant would both send: this says no to the second at once.
+ */
+function useWrite<Answer, Input>(
+  options: UseMutationOptions<Answer, Error, Input> & { mutationFn: (input: Input) => Promise<Answer> },
+): UseMutationResult<Answer, Error, Input> {
+  const sending = useRef(false);
+  const mutation = useMutation<Answer, Error, Input>({
+    ...options,
+    networkMode: "always",
+    retry: false,
+    mutationFn: async (input) => {
+      try {
+        return await options.mutationFn(input);
+      } finally {
+        sending.current = false;
+      }
+    },
+  });
+  const { mutate: send } = mutation;
+  const mutate = useCallback(
+    (...tap: Parameters<typeof send>): void => {
+      if (sending.current) return;
+      sending.current = true;
+      send(...tap);
+    },
+    [send],
+  );
+  return { ...mutation, mutate } as UseMutationResult<Answer, Error, Input>;
+}
+
 export function useHoldReward(
   userId: string,
   cardId: string,
 ): UseMutationResult<RewardAnswer, Error, LoyaltyUseTarget> {
   const { put, refresh } = useAfterChange(userId, cardId);
-  return useMutation<RewardAnswer, Error, LoyaltyUseTarget>({
-    networkMode: "always",
-    retry: false,
-    mutationFn: holdLoyaltyReward,
+  return useWrite<RewardAnswer, LoyaltyUseTarget>({
+    mutationFn: async (target) => {
+      try {
+        return await holdLoyaltyReward(target);
+      } catch (error) {
+        if (error instanceof LoyaltyRefusedError || error instanceof LoyaltyMissingError) throw error;
+        // No answer came. The card says whether it went through, before the
+        // button is offered again.
+        const card = await getLoyaltyCard(cardId).catch(() => null);
+        if (card === null) throw new LoyaltyUnsureError();
+        const held = card.rewards.find(
+          (reward) =>
+            reward.state === "held" &&
+            ("rewardId" in target
+              ? reward.rewardId === target.rewardId
+              : reward.programId === target.programId),
+        );
+        if (held === undefined) throw error;
+        return { reward: held, now: card.now };
+      }
+    },
     onSuccess: (answer) => {
       put((card) => withReward(card, answer));
       void refresh();
@@ -153,9 +205,7 @@ export function useRewardMissing(
   cardId: string,
 ): UseMutationResult<RewardAnswer, Error, string> {
   const { put, refresh } = useAfterChange(userId, cardId);
-  return useMutation<RewardAnswer, Error, string>({
-    networkMode: "always",
-    retry: false,
+  return useWrite<RewardAnswer, string>({
     mutationFn: sayRewardMissing,
     onSuccess: (answer) => {
       put((card) => withReward(card, answer));
