@@ -243,7 +243,7 @@ BEGIN
   UPDATE public.loyalty_visits v SET host_day = host_day - v_days - 100000 FROM public.loyalty_holders h WHERE h.id = v.holder_id AND h.card_id = v_card;
   UPDATE public.loyalty_visits v SET host_day = host_day + 100000 FROM public.loyalty_holders h WHERE h.id = v.holder_id AND h.card_id = v_card;
   UPDATE public.loyalty_sources s SET checked_in_at = checked_in_at - p_gap FROM public.loyalty_visits v JOIN public.loyalty_holders h ON h.id = v.holder_id WHERE v.id = s.visit_id AND h.card_id = v_card;
-  UPDATE public.loyalty_rewards r SET held_until = held_until - p_gap, expires_at = expires_at - p_gap, first_ends_at = first_ends_at - p_gap, used_at = used_at - p_gap FROM public.loyalty_holders h WHERE h.id = r.holder_id AND h.card_id = v_card;
+  UPDATE public.loyalty_rewards r SET held_until = held_until - p_gap, expires_at = expires_at - p_gap, first_ends_at = first_ends_at - p_gap, used_at = used_at - p_gap, missing_at = missing_at - p_gap FROM public.loyalty_holders h WHERE h.id = r.holder_id AND h.card_id = v_card;
   UPDATE public.loyalty_entries e SET created_at = e.created_at - p_gap FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.id = e.balance_id AND h.card_id = v_card;
   UPDATE public.loyalty_reward_events SET created_at = created_at - p_gap WHERE card_id = v_card;
   UPDATE public.loyalty_messages SET created_at = created_at - p_gap, send_after = send_after - p_gap,

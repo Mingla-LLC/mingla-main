@@ -5,7 +5,8 @@
 -- Everything rolls back.
 --
 -- FAILS-ON-REVERT: make loyalty_program_save store v_deal instead of the
--- merged deal in loyalty_balances.promise and P-ADA fails; drop "granted_via"
+-- merged deal in loyalty_balances.promise and P-ADA fails; take the check out of loyalty_must_fit and
+-- P-THIRTY-START fails; drop "granted_via"
 -- from loyalty_role and A-MINGLA fails; drop loyalty_free_holds from
 -- loyalty_reward_use and H-LAPSED fails; drop the warning test from the quiet
 -- lapse in loyalty_care_card and Q-WARN-FIRST fails; drop the trigger
@@ -13,7 +14,7 @@
 -- in it and D-KEPT fails.
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-NO-DELETE-WITH-HOLDERS | issue #5022 | a loyalty program or card that anyone holds cannot be deleted, by any caller (D-CALL, D-DATABASE)
--- MINGLA-INVARIANT: I-5022-LOYALTY-PROMISE | issue #5022 | a guest partway through a visits round is never moved to worse terms: a save can only merge the better parts into loyalty_balances.promise (the P- checks)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-PROMISE | issue #5022 | a guest partway through a visits round is never moved to worse terms: a save can only add the better parts to the newest round they have begun, and a round that opens again keeps the deal it ran on (the P- checks, U-TWIN in the rules suite)
 -- MINGLA-INVARIANT: I-5022-LOYALTY-NOTICE | issue #5022 | a points change that is worse for guests waits 90 days, and saving again replaces it with a fresh 90 days (W-RAISE to W-LIVE)
 -- MINGLA-INVARIANT: I-5022-LOYALTY-USED-ONCE | issue #5022 | every change to a reward happens while the guest's card row is held, so of two people giving it at once one works and the other is told it is already used (H-TWICE, H-USED)
 -- MINGLA-INVARIANT: I-5022-LOYALTY-HEAD-START-ONCE | issue #5022 | a head start is given once per person per card, ever, by scrambled fingerprint, which outlives the account (U-SECOND, U-BACK)
@@ -187,6 +188,10 @@ BEGIN
   PERFORM pg_temp.eq('P-STALE', pg_temp.as_a('p_owner', format('public.loyalty_program_save(%L, %L, 1)', pg_temp.u('p'), pg_temp.draft('visits', 6) || jsonb_build_object('programId', pg_temp.prog('p', 'visits'))))->>'code', 'changed_elsewhere');
   -- Limits.
   PERFORM pg_temp.eq('P-THIRTY', pg_temp.save('p', pg_temp.draft('visits', 3, NULL, '{"rewards":[{"key":null,"kind":"item","title":"A free coffee","worthMinor":5000,"price":null}]}'))->>'code', 'over_thirty');
+  -- Two drafts, each of about 19%. One can start, and the other can't start beside it.
+  PERFORM pg_temp.brand('pth'); PERFORM pg_temp.save('pth', pg_temp.draft('points', NULL, 80, '{"usualSpendMinor":2500}')); PERFORM pg_temp.save('pth', pg_temp.draft('visits', 3, NULL, '{"usualSpendMinor":2500}'));
+  PERFORM pg_temp.eq('P-THIRTY-START', (pg_temp.stage('pth', 'visits', 'start')->>'ok') || ' ' || (pg_temp.stage('pth', 'points', 'start')->>'code'), 'true over_thirty');
+  PERFORM pg_temp.eq('P-THIRTY-STILL a draft', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('pth', 'points')), 'draft');
   PERFORM pg_temp.eq('P-SHORT a reward lasts 60 days at least', pg_temp.save('p', pg_temp.draft('visits', 6, NULL, '{"rewardDays":59}'))->>'code', 'bad_request');
   PERFORM pg_temp.eq('P-WEEKDAY never the same weekday every week', pg_temp.save('p', pg_temp.draft('visits', 6, NULL, jsonb_build_object('blackoutDays', (SELECT jsonb_agg(current_date + 7 * i) FROM generate_series(1, 6) i))))->>'code', 'too_many_days_off');
   PERFORM pg_temp.eq('P-SIXTY', pg_temp.save('p', pg_temp.draft('visits', 6, NULL, jsonb_build_object('blackoutDays', (SELECT jsonb_agg(current_date + i) FROM generate_series(1, 61) i WHERE i % 7 <> 0) || (SELECT jsonb_agg(current_date + 100 + i) FROM generate_series(1, 12) i))))->>'code', 'too_many_days_off');
