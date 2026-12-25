@@ -5,7 +5,8 @@
  * the real refresh-on-return rule; only the clock, the app's state and the
  * server's answers are set by the test.
  * FAILS ON REVERT: look every 5 s for ever, look in the background, look twice
- * on coming back, or stop without saying so -> red.
+ * on coming back, stop without saying so, or wait for ever on a look nobody
+ * answers -> red.
  */
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -111,6 +112,9 @@ const MINUTE = 60 * SECOND;
 
 let headStart: object | null;
 let down: Error | null;
+/** Looks nobody has answered yet, when `hang` is on. */
+let hang: boolean;
+let unanswered: ((given: number) => void)[];
 let screen: Renderer;
 const looks = (): number => mockRpc.mock.calls.filter(([name]) => name === "loyalty_host_card").length;
 const pass = async (ms: number): Promise<void> => {
@@ -153,10 +157,20 @@ beforeEach(async () => {
   mockApp.currentState = "active";
   headStart = { people: 44, given: 25, done: false, askedAt: "2028-12-25T10:00:00Z" };
   down = null;
+  hang = false;
+  unanswered = [];
   mockRpc.mockReset().mockImplementation(async (name: string) => {
     if (down) return { data: null, error: down };
     const data = JSON.parse(JSON.stringify((examples as any).answers[name]));
     data.card.headStart = headStart;
+    if (hang) {
+      return new Promise((done) => {
+        unanswered.push((given) => {
+          data.card.headStart = { ...headStart, given };
+          done({ data, error: null });
+        });
+      });
+    }
     return { data, error: null };
   });
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retryDelay: 1 } } });
@@ -229,6 +243,66 @@ describe("#5022 watching a head start", () => {
     await pass(100);
     expect(words()).not.toContain("This might be out of date.");
     expect(await looksIn(MINUTE)).toBe(2);
+  });
+
+  const button = (words: string): Found | undefined =>
+    screen.root.findAll((node) => node.type === "Button" && node.props.label === words)[0];
+  const tap = async (words: string): Promise<void> => {
+    await act(async () => button(words)?.props.onPress());
+  };
+
+  it("Check again shows it's checking at once, and no answer in about 20 s is a failed look", async () => {
+    await pass(16 * MINUTE);
+    hang = true;
+    const before = looks();
+    await tap("Check again");
+    await pass(1);
+    expect(looks() - before).toBe(1);
+    expect(button("Checking now")?.props.disabled).toBe(true);
+    expect(button("Check again")).toBeUndefined();
+    await pass(15 * SECOND);
+    expect(button("Checking now")).toBeDefined();
+    expect(words()).not.toContain("This might be out of date.");
+    await pass(7 * SECOND);
+    // One automatic retry, and never a second question beside the first.
+    expect(looks() - before).toBe(2);
+    expect(words()).toContain("This might be out of date. Check your connection.");
+    expect(button("Checking now")).toBeUndefined();
+    expect(await looksIn(10 * MINUTE)).toBe(0);
+
+    // Try again says so too, and picks the watch up when the answer comes.
+    await tap("Try again");
+    await pass(1);
+    expect(button("Checking now")?.props.disabled).toBe(true);
+    headStart = { people: 44, given: 30, done: false, askedAt: "2028-12-25T10:00:00Z" };
+    await act(async () => unanswered.at(-1)?.(30));
+    await pass(10);
+    expect(words()).toContain("30 of 44 so far");
+    expect(words()).not.toContain("This might be out of date.");
+    expect(button("Checking now")).toBeUndefined();
+    // The two looks nobody waited for answer at last: too late to count.
+    await act(async () => unanswered.slice(0, 2).forEach((answer) => answer(26)));
+    await pass(10);
+    expect(words()).toContain("30 of 44 so far");
+  });
+
+  it("a look of its own that hangs fails the same way", async () => {
+    hang = true;
+    await pass(27 * SECOND);
+    expect(words()).toContain("This might be out of date. Check your connection.");
+  });
+
+  it("leaves no timer behind when the page closes in the middle of a look", async () => {
+    await pass(16 * MINUTE);
+    hang = true;
+    await tap("Check again");
+    await pass(3 * SECOND);
+    const before = looks();
+    await act(async () => screen.unmount());
+    await pass(0);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(await looksIn(MINUTE)).toBe(0);
+    expect(looks()).toBe(before);
   });
 
   it.each([

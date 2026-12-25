@@ -46,6 +46,7 @@ import {
   tickLoyaltyAttendance,
 } from "../services/loyaltyHostService";
 import { useAuth } from "../context/AuthContext";
+import { withTimeout } from "../utils/withTimeout";
 import { loyaltyHostKeys } from "./loyaltyHostKeys";
 
 const retryUnlessRefused = (count: number, error: Error): boolean =>
@@ -91,12 +92,26 @@ function useWrite<Answer, Input>(
   return { ...mutation, mutate } as UseMutationResult<Answer, Error, Input>;
 }
 
+/** With its one automatic retry, a card nobody answers for has failed after about 20 seconds. */
+export const CARD_ANSWER_MS = 10_000;
+
+/**
+ * The answer, or a failure once it's too late or the page has gone. An answer
+ * that turns up after that is dropped, so it can't replace a newer one.
+ */
+const inTime = <T>(answer: Promise<T>, signal: AbortSignal): Promise<T> => {
+  const gone = new Promise<never>((_, fail) => {
+    signal.addEventListener("abort", () => fail(new Error("loyalty_card_closed")), { once: true });
+  });
+  return withTimeout(Promise.race([answer, gone]), CARD_ANSWER_MS, "loyalty_card");
+};
+
 export function useLoyaltyHostCard(brandId: string | null): UseQueryResult<LoyaltyHostCard, Error> {
   const ready = useReady();
   return useQuery<LoyaltyHostCard, Error>({
     ...READ,
     queryKey: loyaltyHostKeys.card(brandId ?? "none"),
-    queryFn: () => fetchLoyaltyHostCard(brandId as string),
+    queryFn: ({ signal }) => inTime(fetchLoyaltyHostCard(brandId as string), signal),
     enabled: ready && brandId !== null,
   });
 }

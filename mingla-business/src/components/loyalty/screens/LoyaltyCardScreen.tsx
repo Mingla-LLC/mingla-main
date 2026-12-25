@@ -22,6 +22,9 @@ import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import { count, kindName, kindsToAdd, localToday, loyaltyDay, people, programLine, stageTag } from "../loyaltyWords";
 import { useHeadStartWatch } from "../useHeadStartWatch";
 
+/** On a button that has been pressed, until its answer is in. */
+const CHECKING = "Checking now";
+
 const ADD_WORDS: Record<LoyaltyProgramKind, string> = {
   visits: "A stamp each day they turn up",
   points: "For money spent",
@@ -112,12 +115,14 @@ export default function LoyaltyCardScreen(): React.ReactElement {
         <CardBody
           card={card}
           failed={query.isError}
-          retry={() => void refetch()}
+          retry={watch.retry}
+          retrying={watch.checking === "retry"}
           onAdd={(kind) => go(loyaltyHref.add(card.brandId, kind))}
           go={go}
           onHeadStart={live ? () => setHeadStart(true) : null}
           onWhy={() => setWhy(true)}
-          onCheckAgain={watch.stopped ? watch.checkAgain : null}
+          onCheckAgain={watch.stopped || watch.checking === "again" ? watch.checkAgain : null}
+          checking={watch.checking === "again"}
         />
       )}
     </ProgramScreen>
@@ -128,25 +133,39 @@ function CardBody({
   card,
   failed,
   retry,
+  retrying,
   onAdd,
   go,
   onHeadStart,
   onWhy,
   onCheckAgain,
+  checking,
 }: {
   card: LoyaltyHostCard;
   failed: boolean;
   retry: () => void;
+  retrying: boolean;
   onAdd: (kind: LoyaltyProgramKind) => void;
   go: (path: string) => void;
   onHeadStart: (() => void) | null;
   onWhy: () => void;
   onCheckAgain: (() => void) | null;
+  checking: boolean;
 }): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
   const today = localToday();
   const empty = card.programs.length === 0;
-  const toDo = <ToDo card={card} go={go} today={today} onHeadStart={onHeadStart} onCheckAgain={onCheckAgain} />;
+  const toDo = (
+    <ToDo
+      card={card}
+      go={go}
+      today={today}
+      onHeadStart={onHeadStart}
+      // A check that failed is told once, at the top.
+      onCheckAgain={failed ? null : onCheckAgain}
+      checking={checking}
+    />
+  );
   const regulars = !empty ? (
     <ListGroup>
       <Row
@@ -162,7 +181,7 @@ function CardBody({
   const main = (
     <>
       {failed ? (
-        <Note tone="warn" action={<ProgramButton label="Try again" onPress={retry} />}>
+        <Note tone="warn" action={<ProgramButton label={retrying ? CHECKING : "Try again"} disabled={retrying} onPress={retry} />}>
           This might be out of date. Check your connection.
         </Note>
       ) : null}
@@ -239,6 +258,7 @@ function ToDo({
   today,
   onHeadStart,
   onCheckAgain,
+  checking,
 }: {
   card: LoyaltyHostCard;
   go: (path: string) => void;
@@ -246,6 +266,7 @@ function ToDo({
   onHeadStart: (() => void) | null;
   /** Set once this page has stopped looking on its own. */
   onCheckAgain: (() => void) | null;
+  checking: boolean;
 }): React.ReactElement | null {
   const giving = card.headStart !== null && card.headStart !== undefined && !card.headStart.done ? card.headStart : null;
   const rows = [
@@ -300,9 +321,18 @@ function ToDo({
         <Note
           tone="warn"
           testID="loyalty-head-start-stopped"
-          action={<ProgramButton label="Check again" onPress={onCheckAgain} testID="loyalty-head-start-check" />}
+          action={
+            <ProgramButton
+              label={checking ? CHECKING : "Check again"}
+              disabled={checking}
+              onPress={onCheckAgain}
+              testID="loyalty-head-start-check"
+            />
+          }
         >
-          The head start is still being given. This page has stopped checking on its own.
+          {checking
+            ? "The head start is still being given."
+            : "The head start is still being given. This page has stopped checking on its own."}
         </Note>
       ) : null}
     </>

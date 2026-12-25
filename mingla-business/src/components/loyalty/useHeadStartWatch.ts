@@ -32,7 +32,13 @@ export function nextLook(startedAt: number, lookedAt: number, now: number): "loo
 export function useHeadStartWatch(
   asked: string | null,
   refetch: (options: { cancelRefetch: boolean }) => Promise<unknown>,
-): { stopped: boolean; checkAgain: () => void } {
+): {
+  stopped: boolean;
+  /** Which button's check is still waiting for its answer. */
+  checking: "again" | "retry" | null;
+  checkAgain: () => void;
+  retry: () => void;
+} {
   const inFront = useRef(false);
   const lookedAt = useRef(0);
   const watch = useRef<{ asked: string; at: number } | null>(null);
@@ -70,11 +76,20 @@ export function useHeadStartWatch(
     return () => clearInterval(timer);
   }, [asked, stopped, look]);
 
+  const [checking, setChecking] = useState<"again" | "retry" | null>(null);
+  const check = useCallback(
+    (which: "again" | "retry") => {
+      setChecking(which);
+      void look().finally(() => setChecking(null));
+    },
+    [look],
+  );
   const checkAgain = useCallback(() => {
     watch.current = null;
     setStoppedFor(null);
-    void look();
-  }, [look]);
+    check("again");
+  }, [check]);
+  const retry = useCallback(() => check("retry"), [check]);
 
-  return { stopped, checkAgain };
+  return { stopped, checking, checkAgain, retry };
 }

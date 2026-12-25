@@ -87,7 +87,7 @@ export function LoyaltyOfferBox({
   // Only for a server that doesn't send the numbers with the offer.
   const cards = useLoyaltyCards(
     mine === null || counted !== null ? null : userId,
-    PROFILE_SERVER_DRIVEN_STALE_MS,
+    { staleTime: PROFILE_SERVER_DRIVEN_STALE_MS },
   );
   if (offer === null) return null;
 

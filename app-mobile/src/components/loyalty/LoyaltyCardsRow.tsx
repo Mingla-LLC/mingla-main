@@ -22,7 +22,7 @@ export function LoyaltyCardsRow({
   onOpen: () => void;
 }): React.ReactElement | null {
   const { t, say } = useLoyaltyWords();
-  const { data } = useLoyaltyCards(userId, PROFILE_SERVER_DRIVEN_STALE_MS);
+  const { data } = useLoyaltyCards(userId, { staleTime: PROFILE_SERVER_DRIVEN_STALE_MS });
   if (!userId || data === undefined || data.cards.length === 0) return null;
   const ready = rewardsReadyWords(data.rewardsReady);
   const value = ready === null ? null : say(ready);

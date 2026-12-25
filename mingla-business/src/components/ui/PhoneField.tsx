@@ -22,8 +22,8 @@
  * never be replaced by one of them.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View, type TextInput, type TextInputProps } from "react-native";
 
 import {
   PhoneInput,
@@ -49,6 +49,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import { devicePhoneRegion } from "../../utils/devicePhoneRegion";
+import { HintInput } from "./HintInput";
 import { Icon } from "./Icon";
 
 const isKnownCountry = (iso: string): boolean => {
@@ -216,6 +217,12 @@ const iconRenderer = (
   />
 );
 
+/** #5022 — the number's hint, whole: the field's box grows with it. */
+const HintHeight = createContext<((height: number) => void) | undefined>(undefined);
+const WrappingPhoneInput = forwardRef<TextInput, TextInputProps>(function WrappingPhoneInput(props, ref) {
+  return <HintInput {...props} ref={ref} usualHeight={size.input - 2} onHintHeight={useContext(HintHeight)} />;
+});
+
 export interface PhoneFieldProps {
   entry: PhoneEntry;
   /** What the number is for, read by screen readers ("Guest's phone number"). */
@@ -231,6 +238,8 @@ export interface PhoneFieldProps {
   /** Colour of the "Switch to …" action; defaults to the theme accent. */
   actionColor?: string;
   testID?: string;
+  /** #5022 — with large text the hint wraps and the field grows, never cut. */
+  wrapHint?: boolean;
 }
 
 export function PhoneField({
@@ -244,7 +253,15 @@ export function PhoneField({
   pickerPresentation = "overlay",
   actionColor,
   testID,
+  wrapHint = false,
 }: PhoneFieldProps): React.ReactElement {
+  const [hintHeight, setHintHeight] = useState(0);
+  // The box's own rim sits outside the hint.
+  const height = Math.max(size.input, hintHeight + 2);
+  const taller = useMemo(
+    () => (height === size.input ? null : { metrics: { ...BUSINESS_PHONE_METRICS, height } }),
+    [height],
+  );
   const error = phoneFieldError(entry, { required, showErrors });
   const suggested =
     error !== null && !entry.result.ok ? entry.result.suggestedCountryIso : null;
@@ -252,6 +269,7 @@ export function PhoneField({
   const country = entry.countryIso === null ? undefined : getCountryByCode(entry.countryIso);
 
   return (
+    <HintHeight.Provider value={setHintHeight}>
     <View>
       <PhoneInput
         smartEntry
@@ -277,6 +295,8 @@ export function PhoneField({
         iconRenderer={iconRenderer}
         theme={theme}
         metrics={BUSINESS_PHONE_METRICS}
+        {...taller}
+        inputComponent={wrapHint ? WrappingPhoneInput : undefined}
         labels={{
           phonePlaceholder: placeholder,
           countryButtonAccessibilityLabel: (name: string) =>
@@ -304,6 +324,7 @@ export function PhoneField({
         </Pressable>
       ) : null}
     </View>
+    </HintHeight.Provider>
   );
 }
 

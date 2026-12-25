@@ -4581,6 +4581,7 @@
         "packages/brand-rendering/venueOrdering/VenueOrderingMenuList.tsx",
         "packages/brand-rendering/venueOrdering/VenueOrderingNoticeCard.tsx",
         "packages/brand-rendering/venueOrdering/VenueOrderingStickyBar.tsx",
+        "mingla-business/src/components/ui/HintInput.tsx",
         "mingla-business/src/components/venue/VenueOrderCard.tsx",
         "mingla-business/src/components/venue/VenueOrderDetailSheet.tsx",
         "mingla-business/src/components/venue/VenueSpotsSheet.tsx",

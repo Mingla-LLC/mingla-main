@@ -33,7 +33,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 
@@ -62,6 +61,7 @@ import { useCloseVenueTab, useOpenVenueTab } from "../../../hooks/useVenueOrderT
 import { useCurrentBrand } from "../../../hooks/useCurrentBrand";
 import { useVenueListing } from "../../../hooks/useVenueListings";
 import { Button } from "../../ui/Button";
+import { HintInput } from "../../ui/HintInput";
 import { PhoneField, usePhoneEntry } from "../../ui/PhoneField";
 import { Sheet } from "../../ui/Sheet";
 import { useOneClose } from "./useOneClose";
@@ -501,6 +501,7 @@ export function VenueOrderPadSheet({
                   Nothing to pay. The tab is closed.
                 </Text>
                 <Button
+                  wrapLabel
                   label="Done"
                   onPress={handleClose}
                   variant="secondary"
@@ -523,6 +524,7 @@ export function VenueOrderPadSheet({
                   </Text>
                 ) : null}
                 <Button
+                  wrapLabel
                   label="Done"
                   onPress={handleClose}
                   variant="secondary"
@@ -580,7 +582,7 @@ export function VenueOrderPadSheet({
                       Where should it go? They&apos;ll get a receipt and a live
                       status too.
                     </Text>
-                    <TextInput
+                    <HintInput
                       value={billName}
                       onChangeText={setBillName}
                       placeholder="Name"
@@ -589,7 +591,7 @@ export function VenueOrderPadSheet({
                       accessibilityLabel="Guest's name"
                       testID="venue-order-pad-tab-bill-name"
                     />
-                    <TextInput
+                    <HintInput
                       value={billEmail}
                       onChangeText={setBillEmail}
                       placeholder="Email"
@@ -601,6 +603,7 @@ export function VenueOrderPadSheet({
                       testID="venue-order-pad-tab-bill-email"
                     />
                     <PhoneField
+                      wrapHint
                       entry={billPhone}
                       required
                       placeholder="Guest's mobile"
@@ -619,6 +622,7 @@ export function VenueOrderPadSheet({
                 ) : null}
                 {billOffReason !== null ? (
                   <Button
+                    wrapLabel
                     label={billTab.outstandingTotalCents > 0 ? "You took the money" : "Close the tab"}
                     onPress={handleTabPaidHere}
                     variant="primary"
@@ -629,6 +633,7 @@ export function VenueOrderPadSheet({
                   />
                 ) : (
                   <Button
+                    wrapLabel
                     label="Send the bill"
                     onPress={handleSendTabBill}
                     variant="primary"
@@ -651,7 +656,7 @@ export function VenueOrderPadSheet({
             <Text style={styles.helper}>
               The same codes you printed. Pick where the food is going.
             </Text>
-            <TextInput
+            <HintInput
               value={spotQuery}
               onChangeText={setSpotQuery}
               placeholder="Find a table or room"
@@ -748,7 +753,7 @@ export function VenueOrderPadSheet({
             </View>
 
             {counterPickup ? (
-              <TextInput
+              <HintInput
                 value={buyerName}
                 onChangeText={setBuyerName}
                 placeholder="Guest's name"
@@ -813,7 +818,7 @@ export function VenueOrderPadSheet({
                       </View>
                     ))}
                   {openItem.allowsNotes ? (
-                    <TextInput
+                    <HintInput
                       value={openNote}
                       onChangeText={setOpenNote}
                       placeholder="Anything for the kitchen?"
@@ -836,6 +841,7 @@ export function VenueOrderPadSheet({
                     <Text style={styles.linkLabel}>Back</Text>
                   </Pressable>
                   <Button
+                    wrapLabel
                     label={openPrompt ?? "Add to the order"}
                     onPress={handleAddOpenItem}
                     variant="primary"
@@ -847,7 +853,7 @@ export function VenueOrderPadSheet({
               </View>
             ) : (
               <>
-                <TextInput
+                <HintInput
                   value={menuQuery}
                   onChangeText={setMenuQuery}
                   placeholder="Find something on the menu"
@@ -1031,6 +1037,7 @@ export function VenueOrderPadSheet({
                 </Text>
               ) : null}
               <Button
+                wrapLabel
                 label="Send to kitchen"
                 onPress={handleSend}
                 variant="primary"
@@ -1068,6 +1075,7 @@ export function VenueOrderPadSheet({
                   </Text>
                 ) : null}
                 <Button
+                  wrapLabel
                   label="Done"
                   onPress={handleClose}
                   variant="secondary"
@@ -1082,7 +1090,7 @@ export function VenueOrderPadSheet({
                   Where should the bill go? They&apos;ll get a receipt and a live
                   status for the order too.
                 </Text>
-                <TextInput
+                <HintInput
                   value={billName}
                   onChangeText={setBillName}
                   placeholder="Name"
@@ -1091,7 +1099,7 @@ export function VenueOrderPadSheet({
                   accessibilityLabel="Guest's name"
                   testID="venue-order-pad-bill-name"
                 />
-                <TextInput
+                <HintInput
                   value={billEmail}
                   onChangeText={setBillEmail}
                   placeholder="Email"
@@ -1103,6 +1111,7 @@ export function VenueOrderPadSheet({
                   testID="venue-order-pad-bill-email"
                 />
                 <PhoneField
+                  wrapHint
                   entry={billPhone}
                   required
                   placeholder="Guest's mobile"
@@ -1121,6 +1130,7 @@ export function VenueOrderPadSheet({
                   </Text>
                 ) : null}
                 <Button
+                  wrapLabel
                   label="Send the bill"
                   onPress={handleSendBill}
                   variant="primary"
@@ -1290,6 +1300,8 @@ const styles = StyleSheet.create({
     gap: space[1],
   },
   chip: {
+    // A long choice in large text wraps inside its chip, never past the edge.
+    maxWidth: "100%",
     paddingHorizontal: space[2],
     paddingVertical: space[1],
     minHeight: 44,
@@ -1428,8 +1440,11 @@ const styles = StyleSheet.create({
     color: color.text1,
     fontWeight: "700",
   },
+  // Wraps rather than cuts: with large text the amount drops under its label.
   moneyRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: space[2],
     alignItems: "center",
     justifyContent: "space-between",
   },
@@ -1438,12 +1453,15 @@ const styles = StyleSheet.create({
     color: color.text2,
   },
   moneyValue: {
+    marginLeft: "auto",
     ...type.body,
     color: color.text1,
     fontWeight: "700",
   },
   discountAmounts: {
+    marginLeft: "auto",
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: space[1],
   },

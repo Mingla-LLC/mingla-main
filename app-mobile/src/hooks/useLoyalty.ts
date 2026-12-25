@@ -52,13 +52,14 @@ export function useIsOnline(): boolean {
 
 export function useLoyaltyCards(
   userId: string | null | undefined,
-  staleTime = 0,
+  /** Always read afresh, unless the place showing them says how old is fine. */
+  fresh: { staleTime: number } = { staleTime: 0 },
 ): UseQueryResult<MyLoyaltyCards, Error> {
   return useQuery<MyLoyaltyCards, Error>({
     queryKey: loyaltyKeys.cards(userId ?? "signed-out"),
     queryFn: getMyLoyaltyCards,
     enabled: Boolean(userId),
-    staleTime,
+    ...fresh,
     refetchOnWindowFocus: true,
     // "Try again" and a pull always end, with no signal too.
     networkMode: "always",

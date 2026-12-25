@@ -47,9 +47,9 @@ export const ALLOWED = [
   {
     file: "app-mobile/src/hooks/useLoyalty.ts",
     kind: "staleZero",
-    count: 1,
-    reason: "#5022: one loyalty card. A reward staff just handed over must not still look ready to use.",
-    stops: "One read each time the card opens; it never repeats by itself.",
+    count: 2,
+    reason: "#5022: the list of loyalty cards and one card. A reward staff just handed over must not still look ready to use.",
+    stops: "One read each time the list or a card opens; it never repeats by itself. The profile row and the event line say how old is fine instead.",
   },
   {
     file: "mingla-business/src/components/loyalty/useHeadStartWatch.ts",
@@ -64,7 +64,8 @@ export const ALLOWED = [
     kind: "staleZero",
     count: 1,
     reason: "#5022: the options the loyalty reads share. Another manager or the door can change a card, and a program is changed from what is on screen.",
-    stops: "One read each time a loyalty screen or sheet opens; it never repeats by itself.",
+    stops: 
+      "One read each time a loyalty screen or sheet opens, one when the host comes back to the card, a program, the regulars, a person or the requests, and the sums again after each edit. None of these repeats on a timer; the head start watch has its own entry.",
   },
 ];
 

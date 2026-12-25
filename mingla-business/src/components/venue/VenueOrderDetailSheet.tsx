@@ -17,7 +17,7 @@
  */
 
 import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import {
   radius,
@@ -28,6 +28,7 @@ import {
 import { formatCurrency } from "../../utils/currency";
 import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
 import { FitSheet } from "../ui/FitSheet";
+import { HintInput } from "../ui/HintInput";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import {
   VENUE_ORDER_ACTION_LABEL,
@@ -243,7 +244,7 @@ export function VenueOrderDetailSheet({
             </Text>
             {canDecideMoney ? (
               <>
-                <TextInput
+                <HintInput
                   value={declineNote}
                   onChangeText={setDeclineNote}
                   placeholder="Why not? (needed to decline)"
@@ -422,8 +423,11 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: color.accent,
   },
+  // Wraps rather than cuts: with large text the amount drops under its label.
   moneyRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: space[2],
     justifyContent: "space-between",
     alignItems: "center",
   },
@@ -432,6 +436,7 @@ const styles = StyleSheet.create({
     color: color.text2,
   },
   moneyValue: {
+    marginLeft: "auto",
     ...type.small,
     color: color.text1,
     fontWeight: "700",

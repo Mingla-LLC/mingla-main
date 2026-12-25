@@ -1,0 +1,137 @@
+/* eslint-disable import/first, @typescript-eslint/no-require-imports */
+/**
+ * #5022 — with large text on a narrow phone, a button's words and a field's
+ * hint wrap in full. There is no layout engine here, so the rules that produce
+ * it are pinned; the sizes were looked at in a browser.
+ * FAILS ON REVERT: keep the label on one line, leave the hint to the native
+ * placeholder once it needs more room, or change a hint that already fits.
+ */
+import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { StyleSheet } from "react-native";
+
+jest.mock("react-native-reanimated", () => ({
+  __esModule: true,
+  default: { View: "AnimatedView" },
+  useAnimatedStyle: () => ({}),
+  useReducedMotion: () => true,
+  useSharedValue: (value: number) => ({ value }),
+  withTiming: (value: number) => value,
+}));
+jest.mock("../Icon", () => ({ Icon: "Icon" }));
+jest.mock("../Spinner", () => ({ Spinner: "Spinner" }));
+jest.mock("../../../hooks/useTouchFloor", () => ({ useTouchFloor: () => 0 }));
+jest.mock("../../../utils/hapticFeedback", () => ({ HapticFeedback: { buttonPress: jest.fn() } }));
+jest.mock("../../../utils/devicePhoneRegion", () => ({ devicePhoneRegion: () => "US" }));
+let mockPhone: Record<string, any> = {};
+jest.mock("@mingla/phone-input", () => ({
+  PhoneInput: (props: Record<string, any>) => {
+    mockPhone = props;
+    const Field = props.inputComponent;
+    return Field
+      ? require("react").createElement(Field, {
+          placeholder: props.labels.phonePlaceholder,
+          value: "",
+          style: { flex: 1, height: "100%", minHeight: props.metrics.height - 2, fontSize: 16 },
+        })
+      : null;
+  },
+  getCountryByCode: () => undefined,
+}));
+
+import { Button } from "../Button";
+import { HintInput } from "../HintInput";
+import { PhoneField, type PhoneEntry } from "../PhoneField";
+
+interface Node {
+  type: unknown;
+  props: Record<string, any>;
+  children: (Node | string)[];
+  findAll: (match: (node: Node) => boolean) => Node[];
+}
+const TestRenderer = require("react-test-renderer") as {
+  create: (element: React.ReactElement) => { root: Node };
+  act: (run: () => void) => void;
+};
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const render = (element: React.ReactElement): Node => {
+  let made!: { root: Node };
+  TestRenderer.act(() => {
+    made = TestRenderer.create(element);
+  });
+  return made.root;
+};
+const flat = (node: Node): Record<string, any> => (StyleSheet.flatten(node.props.style as never) ?? {}) as Record<string, any>;
+const label = (props: { wrapLabel?: boolean }): Node => {
+  const button = render(<Button label="You took the money" onPress={() => undefined} {...props} />);
+  const [pressable] = button.findAll((node) => typeof node.props.children === "function");
+  return render(pressable.props.children({ pressed: false })).findAll((node) => node.type === "Text")[0];
+};
+const HINT = "Why not? (needed to decline)";
+const style = { minHeight: 64, paddingVertical: 4, paddingHorizontal: 8, borderWidth: 1, fontSize: 14, lineHeight: 20 };
+const input = (root: Node): Node => root.findAll((node) => node.type === "TextInput")[0];
+const hint = (root: Node): Node[] => root.findAll((node) => node.type === "Text" && node.children[0] === HINT);
+const draw = (root: Node, height: number): void =>
+  TestRenderer.act(() => hint(root)[0].props.onLayout({ nativeEvent: { layout: { height } } }));
+
+describe("#5022 words are never cut", () => {
+  it("a button asked to wrap has no line limit, and the others keep theirs", () => {
+    expect(label({ wrapLabel: true }).props.numberOfLines).toBeUndefined();
+    expect(flat(label({ wrapLabel: true })).textAlign).toBe("center");
+    expect(label({}).props.numberOfLines).toBe(1);
+  });
+
+  it("a hint that fits leaves the field exactly as it was", () => {
+    const root = render(<HintInput value="" placeholder={HINT} placeholderTextColor="#aaa" multiline style={style} />);
+    draw(root, 40);
+    expect(input(root).props).toMatchObject({ placeholder: HINT, placeholderTextColor: "#aaa" });
+    expect(flat(input(root))).toEqual(style);
+    expect(root.findAll((node) => flat(node).opacity === 0)).not.toHaveLength(0);
+  });
+
+  it("a hint that needs more room is drawn whole, and the field grows to hold it", () => {
+    const root = render(<HintInput value="" placeholder={HINT} placeholderTextColor="#aaa" multiline style={style} />);
+    draw(root, 120);
+    expect(hint(root)[0].props.numberOfLines).toBeUndefined();
+    expect(flat(hint(root)[0])).toMatchObject({ color: "#aaa", fontSize: 14 });
+    expect(root.findAll((node) => flat(node).opacity === 0)).toHaveLength(0);
+    // Never drawn twice, and still there for a screen reader.
+    expect(input(root).props).toMatchObject({ placeholder: HINT, placeholderTextColor: "transparent" });
+    expect(flat(input(root)).minHeight).toBe(130);
+  });
+
+  it("the hint goes once something is typed", () => {
+    expect(hint(render(<HintInput value="No stock" placeholder={HINT} style={style} />))).toHaveLength(0);
+  });
+
+  it("a phone field asked to wrap grows its box with the hint; the others are unchanged", () => {
+    const entry = { text: "", touched: false, isEmpty: true, countryIso: null, e164: null, result: { ok: true } } as unknown as PhoneEntry;
+    render(<PhoneField entry={entry} accessibilityLabel="Phone" placeholder={HINT} />);
+    expect(mockPhone.inputComponent).toBeUndefined();
+    const usual = mockPhone.metrics.height as number;
+    const root = render(
+      <PhoneField entry={entry} accessibilityLabel="Phone" placeholder={HINT} wrapHint />,
+    );
+    expect(mockPhone.metrics.height).toBe(usual);
+    draw(root, 96);
+    expect(mockPhone.metrics.height).toBe(98);
+    // The box growing must not make the hint look as if it fits again.
+    expect(input(root).props.placeholderTextColor).toBe("transparent");
+    draw(root, 24);
+    expect(mockPhone.metrics.height).toBe(usual);
+    expect(input(root).props.placeholderTextColor).not.toBe("transparent");
+  });
+
+  it.each(["venue/orderPad/VenueOrderPadSheet.tsx", "venue/VenueOrderDetailSheet.tsx"])(
+    "%s: every button wraps and every hint is whole",
+    (file) => {
+      const source = readFileSync(resolve(__dirname, "../..", file), "utf8");
+      expect(source).not.toMatch(/<TextInput\b/);
+      const tags = (name: string): string[] => source.match(new RegExp(`<${name}\\n[\\s\\S]*?\\n\\s*/>`, "g")) ?? [];
+      for (const tag of tags("Button")) expect(tag).toContain("wrapLabel");
+      for (const tag of tags("PhoneField")) expect(tag).toContain("wrapHint");
+      expect(tags("HintInput").length).toBeGreaterThan(0);
+    },
+  );
+});
