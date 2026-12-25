@@ -10,7 +10,7 @@ const mockFrom = jest.fn();
 
 jest.mock("expo-image-picker", () => ({ MediaTypeOptions: { Videos: "Videos" }, launchImageLibraryAsync: jest.fn() }));
 jest.mock("../../../services/supabase", () => ({
-  supabase: { auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) }, from: (...args: unknown[]) => mockFrom(...args) },
+  supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) }, from: (...args: unknown[]) => mockFrom(...args) },
 }));
 jest.mock("../../../services/programApi", () => ({ programEdge: (...args: unknown[]) => mockEdge(...args) }));
 

@@ -212,6 +212,7 @@ export const supabase = {
     };
   },
 };
+export const getSessionUser = () => supabase.auth.getUser();
 `,
   );
 
@@ -221,7 +222,7 @@ export const supabase = {
     const rewritten = raw.replace(
       "from './supabase'",
       `from ${JSON.stringify(pathToFileURL(supabasePath).href)}`,
-    );
+    ).replace("from './sessionUser'", `from ${JSON.stringify(pathToFileURL(supabasePath).href)}`);
     assert.notEqual(rewritten, raw, 'VACUITY: visitService supabase import was not rewritten');
     assert.ok(!rewritten.includes("from './supabase'"), 'VACUITY: a real ./supabase import survived');
     fs.writeFileSync(visitPath, rewritten);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../store/appStore';
 import { supabase } from '../services/supabase';
 
@@ -32,19 +33,39 @@ export interface PendingExperienceReview {
 // ── Constants ───────────────────────────────────────────────────────────────
 
 const MODAL_DELAY_MS = 3_000;
-const INTERVAL_CHECK_MS = 60_000;
+/**
+ * I-4943-EXPLORER-VISIT-PROMPT-ON-TIME (#4943):
+ * The prompt keeps its clock without polling: one read returns the earliest
+ * unreviewed visit; if it is still ahead, a timer waits for that moment. The read
+ * runs again on resume and when the calendar changes.
+ * Gate: src/hooks/__tests__/issue_4943_b11_visit_timer.implementor.render.test.tsx
+ */
+/** After a dismissal that left the visit unreviewed, look once more after this long. */
+const DISMISS_RECHECK_MS = 60_000;
+/** A failed read is tried again after 1 min, then 2, 4 ... up to this long. */
+const RETRY_FIRST_MS = 60_000;
+const RETRY_MAX_MS = 15 * 60_000;
+/** Phone timers overflow past ~24.8 days; a farther visit re-reads once a day. */
+const MAX_TIMER_MS = 24 * 60 * 60_000;
+/** One calendar edit can refresh the calendar more than once. */
+const CALENDAR_SETTLE_MS = 1_000;
 
 // ── Hook ────────────────────────────────────────────────────────────────────
 
 export function usePostExperienceCheck() {
   const { user } = useAppStore();
+  const queryClient = useQueryClient();
 
   const [pendingReview, setPendingReview] = useState<PendingExperienceReview | null>(null);
   const [showReviewModal, setShowReviewModal] = useState(false);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** The next look at the calendar: the coming visit's moment, or a retry. */
+  const nextCheckRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryDelayRef = useRef(RETRY_FIRST_MS);
   const isCheckingRef = useRef(false);
+  /** A change arrived while a read was in flight: read once more after it. */
+  const checkAgainRef = useRef(false);
   /** #4931 — set while a notification's visit holds the prompt. */
   const requestedRef = useRef(false);
   const hasCheckedRef = useRef(false);
@@ -77,40 +98,65 @@ export function usePostExperienceCheck() {
   };
 
   // ── Core check function ─────────────────────────────────────────────────
+  const checkRef = useRef<() => void>(() => {});
+  const scheduleNextCheck = useCallback((delayMs: number) => {
+    if (nextCheckRef.current) clearTimeout(nextCheckRef.current);
+    nextCheckRef.current = setTimeout(() => {
+      nextCheckRef.current = null;
+      checkRef.current();
+    }, Math.min(Math.max(delayMs, 0), MAX_TIMER_MS));
+  }, []);
+  const cancelNextCheck = useCallback(() => {
+    if (nextCheckRef.current) clearTimeout(nextCheckRef.current);
+    nextCheckRef.current = null;
+  }, []);
+
+  const userId = user?.id;
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+
   const checkForPendingReviews = useCallback(async () => {
-    if (!user?.id) return;
-    if (isCheckingRef.current) return;
+    if (!userId) return;
+    if (isCheckingRef.current) {
+      checkAgainRef.current = true;
+      return;
+    }
 
     isCheckingRef.current = true;
+    cancelNextCheck();
 
     try {
-      const now = new Date().toISOString();
-
+      // The earliest visit still waiting for a review, past or to come.
       const { data: entries, error } = await supabase
         .from('calendar_entries')
         .select('id, card_id, card_data, scheduled_at, status, feedback_status')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .in('status', ['pending', 'confirmed'])
-        .lt('scheduled_at', now)
+        .not('scheduled_at', 'is', null)
         .is('feedback_status', null)
         .is('archived_at', null)
         .order('scheduled_at', { ascending: true })
         .limit(1);
 
-      if (error) {
-        console.error('[usePostExperienceCheck] Query error:', error.message);
-        return;
-      }
+      if (userIdRef.current !== userId) return;
 
-      if (!entries || entries.length === 0) {
-        setPendingReview(null);
+      if (error) throw new Error(error.message);
+      retryDelayRef.current = RETRY_FIRST_MS;
+
+      const entry = entries?.[0];
+      const waitMs = entry ? Date.parse(entry.scheduled_at) - Date.now() : 0;
+
+      if (!entry || waitMs > 0) {
+        // #4931 — a visit a notification asked about stays on screen.
+        if (!requestedRef.current) setPendingReview(null);
+        if (entry) scheduleNextCheck(waitMs);
         return;
       }
 
       // #4931 — a visit a notification asked about is already on screen.
       if (requestedRef.current) return;
 
-      setPendingReview(reviewFor(entries[0]));
+      setPendingReview(reviewFor(entry));
 
       if (timerRef.current) {
         clearTimeout(timerRef.current);
@@ -123,10 +169,17 @@ export function usePostExperienceCheck() {
 
     } catch (err) {
       console.error('[usePostExperienceCheck] Error checking pending reviews:', err);
+      scheduleNextCheck(retryDelayRef.current);
+      retryDelayRef.current = Math.min(retryDelayRef.current * 2, RETRY_MAX_MS);
     } finally {
       isCheckingRef.current = false;
+      if (checkAgainRef.current) {
+        checkAgainRef.current = false;
+        checkRef.current();
+      }
     }
-  }, [user?.id]);
+  }, [userId, cancelNextCheck, scheduleNextCheck]);
+  checkRef.current = () => { void checkForPendingReviews(); };
 
   // ── Check on mount (login) — once ───────────────────────────────────────
   useEffect(() => {
@@ -155,23 +208,29 @@ export function usePostExperienceCheck() {
     };
   }, [user?.id, checkForPendingReviews]);
 
-  // ── Periodic check every 60 seconds ─────────────────────────────────────
+  // ── Check when the calendar changes ─────────────────────────────────────
+  // The social live channel and every calendar edit refresh ["calendarEntries"].
   useEffect(() => {
-    if (!user?.id) return;
-
-    intervalRef.current = setInterval(() => {
-      if (!pendingReview && !showReviewModal) {
-        checkForPendingReviews();
-      }
-    }, INTERVAL_CHECK_MS);
-
+    if (!userId) return;
+    let settle: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      if (event.query.queryKey[0] !== 'calendarEntries') return;
+      if (settle) clearTimeout(settle);
+      settle = setTimeout(() => {
+        settle = null;
+        // A prompt that is up is re-read when it closes.
+        if (!pendingReviewRef.current) checkRef.current();
+      }, CALENDAR_SETTLE_MS);
+    });
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-        intervalRef.current = null;
-      }
+      if (settle) clearTimeout(settle);
+      unsubscribe();
     };
-  }, [user?.id, pendingReview, showReviewModal, checkForPendingReviews]);
+  }, [userId, queryClient]);
+
+  // The waiting timer belongs to one person.
+  useEffect(() => cancelNextCheck, [userId, cancelNextCheck]);
 
   // ── Cleanup timer on unmount ────────────────────────────────────────────
   useEffect(() => {
@@ -193,13 +252,14 @@ export function usePostExperienceCheck() {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-  }, []);
+    scheduleNextCheck(DISMISS_RECHECK_MS);
+  }, [scheduleNextCheck]);
 
   /**
    * #1687 rework (P2-2) — RE-ARM the scheduled prompt instead of presenting it
    * in the same commit that closed a voluntary one.
    *
-   * The poll re-runs on every foreground and every 60s, and arms the prompt
+   * The check runs on every foreground and when a visit falls due, and arms the prompt
    * `MODAL_DELAY_MS` later. A voluntary "Been here" tap inside that window
    * correctly outranks it and holds the modal — but the timer keeps running, so
    * `showReviewModal` is already true by the time the user presses ✕, and the

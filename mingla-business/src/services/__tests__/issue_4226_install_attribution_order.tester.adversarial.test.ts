@@ -40,6 +40,7 @@ jest.mock("../../store/analyticsPrefsStore", () => ({
   useAnalyticsPrefsStore: { getState: () => ({ analyticsOptOut: false }), subscribe: () => () => {} },
 }));
 jest.mock("../oneSignalService", () => ({ onPushSubscriptionToken: () => {} }));
+jest.mock("../sessionUser", () => ({ getSessionUser: jest.fn(async () => ({ data: { user: { id: "host-1", email: "h@e.co" } } })) }));
 jest.mock("../supabase", () => ({
   supabase: {
     // Models the "update only if the row exists, no error, no answer" server.
@@ -53,7 +54,6 @@ jest.mock("../supabase", () => ({
       return { error: null };
     }),
     auth: {
-      getUser: jest.fn(async () => ({ data: { user: { id: "host-1", email: "h@e.co" } } })),
       getSession: jest.fn(async () => ({ data: { session: null } })),
     },
     from: jest.fn(() => ({

@@ -33,41 +33,6 @@ class AuthService {
   // (OneSignal, RevenueCat, Mixpanel), AsyncStorage sweep, React Query
   // clear, and Supabase session revocation in one place. (ORCH-0004)
 
-  async getCurrentUser() {
-    try {
-      // Add timeout to prevent hanging
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error("Auth timeout")), 5000);
-      });
-
-      const authPromise = supabase.auth.getUser();
-      const {
-        data: { user },
-        error,
-      } = (await Promise.race([authPromise, timeoutPromise])) as any;
-
-      // Handle missing session gracefully - this is normal when user is not signed in
-      if (error && error.message.includes("Auth session missing")) {
-        return { user: null, error: null };
-      }
-
-      if (error) {
-        console.error("Get current user error:", error);
-        return { user: null, error };
-      }
-
-      if (user) {
-        await this.loadUserProfile(user.id);
-        this.appStore.setAuth(user as any);
-      }
-
-      return { user, error: null };
-    } catch (error) {
-      console.error("Get current user error:", error);
-      return { user: null, error };
-    }
-  }
-
   async loadUserProfile(userId: string) {
     try {
       // Issue #3969: own row only, through the own-profile read.

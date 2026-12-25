@@ -41,8 +41,9 @@ jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady
 const mockRefreshGroups = jest.fn(async () => undefined);
 const mockSetMuted = jest.fn(async () => undefined);
 jest.mock("../../../hooks/useBrandGroups", () => ({
-  useBrandGroups: () => ({ groups: mockGroups, refresh: mockRefreshGroups, setMuted: mockSetMuted }),
+  useBrandGroups: () => ({ groups: mockGroups, refresh: mockRefreshGroups }),
 }));
+jest.mock("../../../hooks/useBrandGroupMute", () => ({ useBrandGroupMute: () => mockSetMuted }));
 jest.mock("../../../hooks/useResponsiveLayout", () => ({ useResponsiveLayout: () => ({ isWideDesktop: false, width: 390 }) }));
 jest.mock("../../../hooks/useSupportStaff", () => ({ useSupportStaff: () => ({ isStaff: mockIsStaff }) }));
 jest.mock("../../../services/brandGroupsService", () => ({

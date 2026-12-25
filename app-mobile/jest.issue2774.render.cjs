@@ -32,6 +32,10 @@ module.exports = {
     // issue #4931 — the Explorer bell: what the hook may change, and the sheet.
     "**/__tests__/issue_4931_inbox_own_rows.implementor.render.test.tsx",
     "**/__tests__/issue_4931_notifications_sheet.implementor.render.test.tsx",
+    // issue #4943 B11 — the post-visit prompt waits instead of polling, and
+    // friend/pair requests refresh from their notification.
+    "**/__tests__/issue_4943_b11_visit_timer.implementor.render.test.tsx",
+    "**/__tests__/issue_4943_b11_request_refresh.implementor.render.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.happy.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2774.adversarial.test.tsx",
     "**/__tests__/publicHeroAccessibility.issue2788.singleReactOwner.test.cjs",

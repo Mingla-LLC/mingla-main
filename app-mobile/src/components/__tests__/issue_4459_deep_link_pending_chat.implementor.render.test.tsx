@@ -170,7 +170,7 @@ jest.mock("../../services/supabase", () => ({
     rpc: () => Promise.resolve({ data: [], error: null }),
     channel: () => ({ send: jest.fn() }),
     removeChannel: jest.fn(),
-    auth: { getUser: jest.fn(() => Promise.resolve({ data: { user: null } })) },
+    auth: { getSession: jest.fn(() => Promise.resolve({ data: { session: null } })) },
   },
   trackedInvoke: jest.fn(),
 }));
