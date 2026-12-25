@@ -213,7 +213,8 @@ export interface LoyaltyOffer {
   programs: LoyaltyDeal[]
   /** Does the event you asked about count? True when no event was sent. */
   counts: boolean
-  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; need: number } | null
+  /** rewardTitle is what they are collecting towards on their own deal, which can be older than `programs`. */
+  mine: { cardId: string; line: string; kind: LoyaltyProgramKind; have: number; need: number; rewardTitle?: string | null } | null
 }
 
 // ── Host ───────────────────────────────────────────────────────────────────

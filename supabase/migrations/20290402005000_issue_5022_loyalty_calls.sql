@@ -151,7 +151,10 @@ BEGIN
     SELECT jsonb_build_object('cardId', c.id, 'line', CASE WHEN g.kind = 'visits' THEN format('%s of %s visits', GREATEST(b.amount, 0), b.promise->>'visitsNeeded')
         ELSE public.loyalty_count(public.loyalty_can_spend(b.id), 'point', 'points') END, 'kind', g.kind,
         'have', CASE WHEN g.kind = 'visits' THEN GREATEST(b.amount, 0) ELSE public.loyalty_can_spend(b.id) END,
-        'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(public.loyalty_deal(public.loyalty_version_now(g.id))->'rewards') END) INTO v_mine
+        'need', CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE public.loyalty_low_price(public.loyalty_deal(public.loyalty_version_now(g.id))->'rewards') END,
+        -- What they are collecting towards: on their own deal for visits, the nearest price for points.
+        'rewardTitle', CASE WHEN g.kind = 'visits' THEN b.promise->'rewards'->0->>'title' ELSE (SELECT x.value->>'title'
+          FROM jsonb_array_elements(public.loyalty_deal(public.loyalty_version_now(g.id))->'rewards') x ORDER BY (x.value->>'price')::bigint LIMIT 1) END) INTO v_mine
       FROM public.loyalty_holders h JOIN public.loyalty_balances b ON b.holder_id = h.id JOIN public.loyalty_programs g ON g.id = b.program_id AND g.stage <> 'closed'
      WHERE h.card_id = c.id AND h.account_id = v_user ORDER BY g.kind DESC LIMIT 1;
   END IF;

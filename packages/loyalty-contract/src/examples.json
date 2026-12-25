@@ -290,7 +290,8 @@
      "line": "3 of 6 visits",
      "kind": "visits",
      "have": 3,
-     "need": 6
+     "need": 6,
+     "rewardTitle": "A free cocktail"
     }
    }
   },
