@@ -1190,8 +1190,8 @@ export async function processSource(
   }
 }
 
-/** One run of the news lane ends before the next minute's starts. */
-export const NEWS_RUN_MS = 50_000;
+/** A run lasts a little past the minute, so the next one takes over without a gap. Two at once are safe: the database keeps the pace and hands each person to one of them. */
+export const NEWS_RUN_MS = 65_000;
 
 // MINGLA-INVARIANT: I-4931-NEWS-LANE-APART | issue #4931 | News and custom alerts are sent by a run of their own, ten people at a time, at the pace the database hands them out. It answers before it sends, because the database's web caller waits for a whole batch of answers before it makes the next call.
 /** Send news and custom alerts until nobody is due, the lane is off or the time is up. */

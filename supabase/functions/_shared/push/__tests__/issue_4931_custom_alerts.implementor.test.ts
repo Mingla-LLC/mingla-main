@@ -148,12 +148,13 @@ test("one person's failure is tried again later and holds nobody else back", asy
   assertEquals(db.notification_outbox.map((row) => [row.status, row.attempts]), [["done", 0], ["retry_wait", 1], ["done", 0]]);
 });
 
-test("the lane stops at once when it is switched off, and before the next minute's run", async () => {
+test("the lane stops at once when it is switched off, and hands over to the next minute's run without a gap", async () => {
   const off = lane([{ on: false, rows: [], next_in_ms: null }]);
   assertEquals([await run(off.clock), off.waits], [{ processed: 0, failed: 0 }, []]);
   const slow = lane(Array.from({ length: 9 }, (_, i) => ({ on: true, rows: people(i * 10 + 1, 1), next_in_ms: 20_000 })));
-  assertEquals((await run(slow.clock)).processed, 3);
-  assertEquals(slow.waits.reduce((a, b) => a + b, 0) < drain.NEWS_RUN_MS, true);
+  assertEquals((await run(slow.clock)).processed, 4);
+  const ran = slow.waits.reduce((a, b) => a + b, 0);
+  assert(ran < drain.NEWS_RUN_MS && drain.NEWS_RUN_MS > 60_000 && drain.NEWS_RUN_MS < 120_000);
 });
 
 test("news mode never touches the ordinary queue, and answers before it sends", async () => {
