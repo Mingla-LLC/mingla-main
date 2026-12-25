@@ -413,15 +413,14 @@ describe("handing it over", () => {
     const size = async (height: number): Promise<number> => {
       for (const at of [0, 1]) {
         await act(async () => {
-          const row = byId("door-loyalty-reward")[at];
+          const row = byId("door-loyalty-row")[at];
           (row as any).findAll((node: Found) => node.type === "Text" && node.props.onLayout)[0].props.onLayout({ nativeEvent: { layout: { y: 12, height: 28 } } });
           row.props.onLayout({ nativeEvent: { layout: { y: 0, height } } });
         });
       }
       return byId("door-loyalty-rewards")[0].props.style.maxHeight;
     };
-    // The test screen is 1334 tall, so the list may take 600.
-    expect(await size(200)).toBe(200 + 16 + 200);
+    expect(await size(100)).toBe(100 + 16 + 100);
     expect(await size(400)).toBe(400 + 16 + 40 + 4);
     expect(doorRewardsHeight([{ height: 700, title: 40 }], 16, 600)).toBe(700);
   });

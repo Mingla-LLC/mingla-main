@@ -2,7 +2,8 @@
 // which changes are offered, the server's own refusals, and the panel rendered.
 //
 // FAILS-ON-REVERT: show the buttons to a partner, offer "Stop the clock" while
-// it is stopped, swallow a refusal, or send a change without its reason -> red.
+// it is stopped, look for a guest on every key press, let a visit go without a
+// picked guest, swallow a refusal, or send a change without its reason -> red.
 //
 // Run: node --test src/__tests__/issue5022_loyalty_admin.implementor.test.js
 import { before, beforeEach, describe, it } from "node:test";
@@ -11,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { ACTION_WORDS, alertWords, LOYALTY_PHASES, loyaltyActions, mayChangeLoyalty, phaseWords, readHolderId } from "../lib/loyaltyAdmin.js";
+import { ACTION_WORDS, alertWords, guestWords, LOYALTY_PHASES, loyaltyActions, mayChangeLoyalty, phaseWords, readGuestSearch, visitArgs } from "../lib/loyaltyAdmin.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const examples = JSON.parse(fs.readFileSync(path.join(HERE, "../../../packages/loyalty-contract/src/examples.json"), "utf8"));
@@ -24,9 +25,11 @@ before(async () => {
   const out = await esbuild.build({
     stdin: {
       contents: `import { renderToStaticMarkup } from "react-dom/server";
-import { LoyaltyBrand } from "../components/loyalty/LoyaltyPanel.jsx";
-import { loyaltyAdmin } from "../services/loyaltyAdminService.js";
-export { loyaltyAdmin };
+import { GuestList, GuestPicker, LoyaltyBrand } from "../components/loyalty/LoyaltyPanel.jsx";
+import { findLoyaltyGuests, loyaltyAdmin } from "../services/loyaltyAdminService.js";
+export { findLoyaltyGuests, loyaltyAdmin };
+export const showGuests = (people) => renderToStaticMarkup(<GuestList people={people} onPick={() => {}} />);
+export const showPicker = (guest, onFind) => renderToStaticMarkup(<GuestPicker guest={guest} onPick={() => {}} onFind={onFind} />);
 export const show = (brand, mayChange) => renderToStaticMarkup(<LoyaltyBrand name="Lantern Room" brand={brand} mayChange={mayChange} onAct={() => {}} onClose={() => {}} />);`,
       resolveDir: HERE, sourcefile: "issue5022.harness.jsx", loader: "jsx",
     },
@@ -150,12 +153,50 @@ describe("opening a brand", () => {
   });
 });
 
-describe("small words", () => {
-  it("a guest is found from their page address or their id, and nothing else", () => {
-    const id = "50220000-0000-4000-8000-000000000006";
-    for (const from of [id, ` ${id.toUpperCase()} `, `https://example.test/brand/b/loyalty/regulars/${id}/?x=1`]) assert.equal(readHolderId(from), id);
-    for (const from of ["", null, "Ada", "https://example.test/brand/b/loyalty/regulars", `${id}0`]) assert.equal(readHolderId(from), null);
+describe("finding a guest", () => {
+  const ada = examples.answers.loyalty_admin.people[0];
+  it("asks by name, with the reason the brand was opened, and hands back only the people", async () => {
+    assert.deepEqual(await h.findLoyaltyGuests({ brandId: "b1", reason: "Host asked", search: "Ada" }), [ada]);
+    assert.deepEqual(sent, [["loyalty_admin", { p_action: "look_up", p_reason: "Host asked", p_brand_id: "b1", p_args: { search: "Ada" } }]]);
   });
+  it("a refusal, or an answer with no people in it, is never shown as nobody", async () => {
+    globalThis.ADMIN_WRITE = async () => ({ data: { ok: false, code: "no_reason", message: examples.refusals.no_reason }, error: null });
+    await assert.rejects(h.findLoyaltyGuests({ brandId: "b", reason: "", search: "Ada" }), { message: examples.refusals.no_reason });
+    globalThis.ADMIN_WRITE = async () => ({ data: { ...good(), people: null }, error: null });
+    await assert.rejects(h.findLoyaltyGuests({ brandId: "b", reason: "r", search: "Ada" }), /didn't go through/);
+  });
+  it("one letter is never sent", () => {
+    assert.deepEqual(["", " a ", null, " Ad ", "Ada"].map(readGuestSearch), [null, null, null, "Ad", "Ada"]);
+  });
+  it("shows names to pick from, never an id to paste", () => {
+    const html = h.showGuests([ada, { holderId: "x", name: "Ada Obi", lastVisitOn: null, visits: 1 }]);
+    assert.match(text(html), /Ada Okafor 4 visits, last on Dec 18, 2026 Ada Obi 1 visit $/);
+    assert.equal(html.match(/<button/g).length, 2);
+    assert.ok(!html.includes(ada.holderId));
+    assert.match(text(h.showGuests([])), /Nobody on this brand's card has that name/);
+    assert.match(text(h.showGuests(Array.from({ length: 20 }, (_, n) => ({ ...ada, holderId: String(n) })))), /Showing the first 20/);
+    assert.doesNotMatch(h.showPicker(null, () => {}), /card id|page address/);
+    assert.match(text(h.showPicker(ada, () => {})), /Ada Okafor .*Change/);
+  });
+  it("each search is written down, so only Find or Enter sends one", () => {
+    const source = fs.readFileSync(path.join(HERE, "../components/loyalty/LoyaltyPanel.jsx"), "utf8");
+    const picker = source.slice(source.indexOf("export function GuestPicker"), source.indexOf("function GuestLine"));
+    assert.equal(picker.match(/onFind\(/g).length, 1);
+    assert.match(picker, /onClick=\{find\}/);
+    assert.doesNotMatch(picker, /useEffect|setTimeout/);
+    const typing = picker.slice(picker.indexOf("onChange="), picker.indexOf("onKeyDown="));
+    assert.doesNotMatch(typing, /find\(/);
+  });
+  it("a visit can't be sent without a picked guest and a day", () => {
+    assert.deepEqual(visitArgs(ada, "2026-12-18"), { holderId: ada.holderId, on: "2026-12-18" });
+    assert.throws(() => visitArgs(null, "2026-12-18"), /pick them first/);
+    assert.throws(() => visitArgs({ name: "Ada" }, "2026-12-18"), /pick them first/);
+    assert.throws(() => visitArgs(ada, ""), /Choose the day/);
+    assert.equal(guestWords({ visits: 0, lastVisitOn: null }), "0 visits");
+  });
+});
+
+describe("small words", () => {
   it("every phase and action has words, and none uses an em dash", () => {
     assert.deepEqual(["dark", "pilot", "ga", null].map(phaseWords), ["Off", "Pilot", "On", "Off"]);
     assert.doesNotMatch(JSON.stringify([ACTION_WORDS, LOYALTY_PHASES]), /\u2014/);

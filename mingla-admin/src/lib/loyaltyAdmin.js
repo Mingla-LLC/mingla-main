@@ -93,11 +93,25 @@ export const ACTION_WORDS = {
   },
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A guest's card id, or the whole address of their page in Mingla Host. */
-export function readHolderId(text) {
-  const last = String(text ?? "").trim().split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop();
-  return UUID.test(last) ? last.toLowerCase() : null;
+/** The server looks for 2 letters or more, and writes every search down. */
+export const readGuestSearch = (text) => {
+  const search = String(text ?? "").trim();
+  return search.length < 2 ? null : search;
+};
+
+/** Enough to pick the right one of two guests with the same name. */
+export const guestWords = ({ visits, lastVisitOn }) => {
+  const day = lastVisitOn
+    ? new Date(`${lastVisitOn}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+    : null;
+  return `${count(visits, "visit", "visits")}${day ? `, last on ${day}` : ""}`;
+};
+
+/** What a visit change sends. Throws what's still missing. */
+export function visitArgs(guest, on) {
+  if (!guest?.holderId) throw new Error("Find the guest and pick them first.");
+  if (!on) throw new Error("Choose the day.");
+  return { holderId: guest.holderId, on };
 }
 
 const ALERTS = {

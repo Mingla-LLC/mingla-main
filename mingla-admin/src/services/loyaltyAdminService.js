@@ -19,3 +19,10 @@ export async function loyaltyAdmin({ action, brandId, reason, args }) {
   if (data?.ok !== true) throw new Error(data?.message || "That didn't go through. Try again.");
   return data;
 }
+
+/** Guests on this brand's card whose name has these letters in it, 20 at most, latest visit first. */
+export async function findLoyaltyGuests({ brandId, reason, search }) {
+  const { people } = await loyaltyAdmin({ action: "look_up", brandId, reason, args: { search } });
+  if (!Array.isArray(people)) throw new Error("That didn't go through. Try again.");
+  return people;
+}

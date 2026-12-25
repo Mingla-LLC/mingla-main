@@ -231,7 +231,7 @@ function DoorReward({
   return (
     <View
       style={styles.reward}
-      testID="door-loyalty-reward"
+      testID="door-loyalty-row"
       onLayout={({ nativeEvent: { layout } }) => measure({ height: layout.height })}
     >
       <Text

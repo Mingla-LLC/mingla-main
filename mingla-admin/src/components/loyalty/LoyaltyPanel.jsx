@@ -16,15 +16,17 @@ import {
   LOYALTY_PHASES,
   loyaltyActions,
   mayChangeLoyalty,
+  guestWords,
   phaseWords,
-  readHolderId,
+  readGuestSearch,
   refusedWords,
   stageWords,
+  visitArgs,
 } from "../../lib/loyaltyAdmin";
 import { formatDateTime } from "../../lib/formatters";
 import { formatMoneyMinorWhole } from "../../lib/moneyFormat";
 import { listBrands } from "../../services/identityReadService";
-import { loyaltyAdmin } from "../../services/loyaltyAdminService";
+import { findLoyaltyGuests, loyaltyAdmin } from "../../services/loyaltyAdminService";
 
 const SOFT = "text-sm text-[var(--color-text-secondary)]";
 const HEAD = "text-sm font-semibold text-[var(--color-text-primary)]";
@@ -40,6 +42,8 @@ export function LoyaltyPanel() {
   const [asking, setAsking] = useState(null);
   const [brand, setBrand] = useState(null);
   const [act, setAct] = useState(null);
+  /** Why this brand was opened. Finding a guest on it is part of the same look. */
+  const [why, setWhy] = useState("");
   const asked = useRef(0);
 
   useEffect(() => {
@@ -66,6 +70,7 @@ export function LoyaltyPanel() {
   const look = async ({ reason }) => {
     setBrand(await loyaltyAdmin({ action: "look_up", brandId: asking.id, reason }));
     setPicked(asking);
+    setWhy(reason);
   };
 
   return (
@@ -129,7 +134,16 @@ export function LoyaltyPanel() {
         successMessage={null}
         onConfirm={look}
       />
-      {act ? <LoyaltyAct act={act} name={picked?.name} brand={brand} onRun={run} onClose={() => setAct(null)} /> : null}
+      {act ? (
+        <LoyaltyAct
+          act={act}
+          name={picked?.name}
+          brand={brand}
+          onFind={(search) => findLoyaltyGuests({ brandId: picked.id, reason: why, search })}
+          onRun={run}
+          onClose={() => setAct(null)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -260,10 +274,106 @@ export function LoyaltyBrand({ name, brand, mayChange, onAct, onClose }) {
   );
 }
 
-function LoyaltyAct({ act, name, brand, onRun, onClose }) {
+/** Find a guest by name, then pick them. Every search is written down, so it waits for Find. */
+export function GuestPicker({ guest, onPick, onFind }) {
+  const [text, setText] = useState("");
+  const [people, setPeople] = useState(null);
+  const [looking, setLooking] = useState(false);
+  const [problem, setProblem] = useState(null);
+
+  const find = async () => {
+    if (looking) return;
+    const search = readGuestSearch(text);
+    if (!search) {
+      setProblem("Type at least 2 letters of their name.");
+      return;
+    }
+    setLooking(true);
+    setProblem(null);
+    setPeople(null);
+    try {
+      setPeople(await onFind(search));
+    } catch (error) {
+      setProblem(error.message);
+    } finally {
+      setLooking(false);
+    }
+  };
+
+  if (guest) {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--gray-200)] p-3">
+        <GuestLine guest={guest} />
+        <Button size="sm" variant="ghost" onClick={() => onPick(null)}>Change</Button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Input
+            label="Guest"
+            placeholder="Their name"
+            autoComplete="off"
+            value={text}
+            disabled={looking}
+            onChange={(event) => {
+              setText(event.target.value);
+              setPeople(null);
+              setProblem(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                find();
+              }
+            }}
+          />
+        </div>
+        <Button variant="secondary" onClick={find} loading={looking}>Find</Button>
+      </div>
+      {problem ? <p role="alert" className="mt-2 text-sm text-[var(--color-error-700)]">{problem}</p> : null}
+      {people ? <GuestList people={people} onPick={onPick} /> : null}
+    </div>
+  );
+}
+
+function GuestLine({ guest }) {
+  return (
+    <span className="min-w-0 flex-1 text-left text-sm text-[var(--color-text-primary)]">
+      <span className="block break-words font-medium">{guest.name}</span>
+      <span className="block text-[var(--color-text-secondary)]">{guestWords(guest)}</span>
+    </span>
+  );
+}
+
+export function GuestList({ people, onPick }) {
+  if (people.length === 0) return <p className={`mt-2 ${SOFT}`}>Nobody on this brand's card has that name.</p>;
+  return (
+    <>
+      <ul className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-[var(--gray-200)]">
+        {people.map((guest) => (
+          <li key={guest.holderId} className="border-t border-[var(--gray-200)] first:border-t-0">
+            <button
+              type="button"
+              className="flex w-full cursor-pointer px-3 py-2.5 hover:bg-[var(--gray-100)]"
+              onClick={() => onPick(guest)}
+            >
+              <GuestLine guest={guest} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {people.length >= 20 ? <p className={`mt-2 ${SOFT}`}>Showing the first 20. Type more of their name to narrow it.</p> : null}
+    </>
+  );
+}
+
+function LoyaltyAct({ act, name, brand, onFind, onRun, onClose }) {
   const words = ACTION_WORDS[act.action];
   const [phase, setPhase] = useState(brand?.phase ?? "dark");
-  const [guest, setGuest] = useState("");
+  const [guest, setGuest] = useState(null);
   const [on, setOn] = useState("");
   const isVisit = act.action === "add_visit" || act.action === "remove_visit";
 
@@ -273,10 +383,7 @@ function LoyaltyAct({ act, name, brand, onRun, onClose }) {
       if (phase === (brand?.phase ?? "dark")) throw new Error("Pick something different first.");
       args = { phase };
     } else if (isVisit) {
-      const holderId = readHolderId(guest);
-      if (!holderId) throw new Error("Paste the guest's page address or their card id.");
-      if (!on) throw new Error("Choose the day.");
-      args = { holderId, on };
+      args = visitArgs(guest, on);
     } else if (act.action === "uphold_missing") {
       args = { rewardId: act.rewardId };
     }
@@ -317,12 +424,7 @@ function LoyaltyAct({ act, name, brand, onRun, onClose }) {
       ) : null}
       {isVisit ? (
         <>
-          <Input
-            label="Guest's page address or card id"
-            value={guest}
-            onChange={(event) => setGuest(event.target.value)}
-            helper="The host opens the guest in Loyalty, Regulars and sends you the page address."
-          />
+          <GuestPicker guest={guest} onPick={setGuest} onFind={onFind} />
           <Input label="Day" type="date" value={on} onChange={(event) => setOn(event.target.value)} />
         </>
       ) : null}
