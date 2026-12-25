@@ -311,6 +311,18 @@ test("of two group chat messages that wait, the newest is the one that comes, on
   }
 });
 
+test("a sender that pushes by itself gets its row from the queue, with no second push, and hears what the team chose", async () => {
+  fresh();
+  settings("unreadable");
+  const nudge = { userId: ANNA, type: "explorer_save_nudge", title: "Save a place", body: "Start your list.", data: { step: 24 }, idempotencyKey: "nudge:1", skipPush: true };
+  assertEquals((await post("notify-dispatch", nudge, 202)).notificationId, null);
+  settings({ on: true, sound: "list" });
+  await drain();
+  assertEquals([rows().length, queued.length], [1, 0]);
+  const again = await post("notify-dispatch", nudge);
+  assertEquals([again.notificationId, again.listOnly, queued.length], [rows()[0].id, true, 0]);
+});
+
 // FAILS-ON-REVERT: without newestAt the older message takes the row back and rings after the newer one.
 test("a chat message that waited does not take the place of a newer one that went before it", async () => {
   for (const wasThere of [false, true]) {

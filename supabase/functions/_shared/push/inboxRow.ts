@@ -204,7 +204,7 @@ export async function saveInboxRow(client: InboxClient, input: InboxRowInput): P
   if (saved.ok || (saved.reason !== "settings" && saved.reason !== "unavailable" && saved.reason !== "unread")) return saved;
   await input.meanwhile?.();
   if (input.later === "caller") return saved;
-  return await sendLater(client, { ...input.later, newest: !!input.newestMessageId }) ? { ok: false, reason: "queued" } : saved;
+  return await sendLater(client, { ...input.later, newest: input.later.newest || !!input.newestMessageId }) ? { ok: false, reason: "queued" } : saved;
 }
 
 async function saveNow(client: InboxClient, input: InboxRowInput): Promise<InboxRow> {

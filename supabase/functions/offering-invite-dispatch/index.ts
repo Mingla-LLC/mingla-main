@@ -476,6 +476,7 @@ export async function runWizardAccountInvites(
           idempotency_key:
             `wizard-account-invite:${job.outboxJobId}:${item.userId}`,
           requested_channel: item.channel,
+          may_wait: true,
         });
         const delivery = result.deliveries?.find((row) =>
           row.channel === item.channel
@@ -486,6 +487,10 @@ export async function runWizardAccountInvites(
         ) {
           state = "sent";
           reason = "delivered";
+        } else if (result.reason === "queued" && item.channel === "push") {
+          // #4931: its settings could not be read. The queue has it and sends it once.
+          state = "sent";
+          reason = "waiting_for_settings";
         } else if (
           result.success && delivery &&
           ["suppressed", "skipped"].includes(delivery.status)

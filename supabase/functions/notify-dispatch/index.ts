@@ -1124,7 +1124,14 @@ serve(async (req) => {
         // #3720: a push re-driven by the outbox MUST fall through to the push
         // path; returning "duplicate" here would make it undeliverable.
         if (!saved.created && !emailTo && quietHoursRetry !== true && !(await updatesChat())) {
-          return jsonResponse({ success: true, notificationId, pushSent: false, reason: "duplicate" });
+          return jsonResponse({
+            success: true,
+            notificationId,
+            pushSent: false,
+            reason: "duplicate",
+            ...(shown.push ? {} : { listOnly: true }),
+            ...(shown.loud === undefined ? {} : { loud: shown.loud }),
+          });
         }
       } else if (saved.reason === "off") {
         // No bell row and no push. An email that came with it still goes.

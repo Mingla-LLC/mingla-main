@@ -1,7 +1,7 @@
 // #4931: what the callers of notify-dispatch make of an alert that waits because its settings cannot
 // be read. It is waiting: not sent, not failed, and not a try.
 // FAILS-ON-REVERT: before, the plan and match alerts counted as failed, the payment reminder's push as
-// skipped, RSVP news used one of its 8 tries, a refund notice one of its 4, and a reminder said "tomorrow" a day later.
+// skipped, RSVP news used one of its 8 tries, a refund notice one of its 4, an invitation counted as failed, and a reminder said "tomorrow" a day later.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { ANNA, BEN, calls, db, id, post, queued, reset, type Row, rpcs, SENDER, SERVICE, start, test } from "./issue_4931_inbox_harness.ts";
@@ -67,6 +67,35 @@ test("RSVP news whose settings cannot be read is put off, which is not a try", a
     assert(wait > 4 * 60_000 && wait <= 5 * 60_000, String(wait));
   }
   assertEquals(queued.length, 0);
+});
+
+test("an invitation's email counts as sent, and its push waits and goes once", async () => {
+  fresh();
+  const { handleWizardWorker } = await import("../../../offering-invite-dispatch/index.ts");
+  const records: unknown[] = [];
+  db.notification_categories = [{ key: "brand_offering_invite", active: true, default_channels: ["inapp", "push", "email"] }];
+  const real = createClient("https://db.example.test", SERVICE);
+  const work = (["email", "push"] as const).map((channel, n) => ({ deliveryId: id(60 + n), userId: ANNA, ring: "follower", channel, email: channel === "email" ? "anna@example.test" : null }));
+  const answers: Record<string, unknown> = {
+    issue_1780_claim_wizard_invite_outbox_v1: [{ outboxJobId: id(70), sealedSelectionId: id(71), eventId: id(41), eventType: "event", actorId: SENDER,
+      brandPersonIds: [], accountRecipientCount: 1, selectionHash: "a", selectionRevision: 1, leaseToken: id(72), attemptCount: 1 }],
+    issue_3682_build_wizard_account_invites_v1: { context: { brandName: "Club", brandSlug: "club", eventTitle: "Rooftop", eventSlug: "rooftop" }, work },
+  };
+  const service = {
+    from: real.from.bind(real),
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "issue_3682_record_wizard_account_invite_v1") records.push([args.p_state, args.p_reason]);
+      return name.startsWith("issue_") ? Promise.resolve({ data: answers[name] ?? (name.includes("claim") ? [] : true), error: null }) : real.rpc(name, args);
+    },
+  };
+  await handleWizardWorker(service as never, "https://db.example.test", SERVICE);
+  assertEquals(records, [["sent", "delivered"], ["sent", "waiting_for_settings"]]);
+  assertEquals([queued.length, waiting().map((r) => [r.contact, r.payload.legacy.requested_channel])], [0, [[null, "push"]]]);
+  rpcs.push_alert_rule_v1 = () => ({ on: true });
+  const again = () => post("notify-dispatch", { ...waiting()[0].payload.legacy, queued_at: new Date().toISOString() });
+  await again();
+  await again();
+  assertEquals([queued.length, db.notifications.length], [1, 1]);
 });
 
 test("a refund notice for the bell or a phone waits before it is claimed; an email does not wait", async () => {

@@ -703,15 +703,19 @@ async function completeChannel(
 
 /** The whole message waits, its email and text with it, so each goes once and from one place. */
 function laterV2(input: DispatchV2Input, userId: string): LaterMessage | "caller" {
+  // An email or text asked for by itself has gone: only the bell row is left, and it needs no address or button.
+  const bellOnly = input.requested_channel === "email" || input.requested_channel === "sms";
   // From the queue already, or a caller that turns to another channel.
-  if (input.queued_at || (input.requested_channel && !input.may_wait)) return "caller";
+  if (input.queued_at || (input.requested_channel && !input.may_wait && !bellOnly)) return "caller";
   // A private button cannot be stored. Only the queue's own reader makes these today.
-  if (input.email_cta || input.venue_sms_pay_url || input.till_receipt_url) return "caller";
+  if (!bellOnly && (input.email_cta || input.venue_sms_pay_url || input.till_receipt_url)) return "caller";
   return {
     userId,
     brandId: input.brand_id,
-    contact: input.contact,
+    contact: bellOnly ? null : input.contact,
     key: input.idempotency_key,
+    // One key for an invitation's email and its push: the push takes the place of the bell row alone.
+    newest: input.requested_channel === "push",
     message: {
       category_key: input.category_key,
       user_id: userId,
@@ -720,7 +724,7 @@ function laterV2(input: DispatchV2Input, userId: string): LaterMessage | "caller
       idempotency_key: input.idempotency_key,
       country_code: input.country_code ?? null,
       deep_link: input.deep_link ?? null,
-      requested_channel: input.requested_channel ?? null,
+      requested_channel: bellOnly ? "inapp" : input.requested_channel ?? null,
     },
   };
 }

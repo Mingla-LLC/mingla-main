@@ -12,7 +12,7 @@ export interface LaterMessage {
   key: string | null;
   /** What notify-dispatch was asked, or would be asked, to send. */
   message: Record<string, unknown>;
-  /** The key is shared by the messages of one chat: what waits is always the newest one. */
+  /** The key is shared, by the messages of one chat or an invitation's email and push: what waits is always the newest one. */
   newest?: boolean;
 }
 
