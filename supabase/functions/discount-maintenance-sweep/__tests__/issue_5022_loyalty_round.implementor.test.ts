@@ -1,10 +1,11 @@
 // Issue #5022: the loyalty round never fails the discount job, and an alert is
 // marked sent only once its email went out.
 // FAILS-ON-REVERT: drop the try around deps.after and "a loyalty problem" fails;
-// mark alerts before sending and "a failed email" fails.
+// mark alerts before sending and "a failed email" fails; leave an alert without
+// words and "every alert the database can raise" fails.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createDiscountMaintenanceHandler } from "../index.ts";
-import { runLoyaltyRound } from "../loyaltyRound.ts";
+import { runLoyaltyRound, TITLES } from "../loyaltyRound.ts";
 
 type Call = [string, Record<string, unknown>];
 const post = () => new Request("https://example.test", { method: "POST" });
@@ -199,4 +200,39 @@ Deno.test("a loyalty problem never changes what the discount job answers, and a 
   assertEquals(ran, 2);
   assertEquals((await handler(null, false)(post())).status, 403);
   assertEquals(ran, 2);
+});
+
+Deno.test("every alert the database can raise is emailed in words", async () => {
+  const folder = new URL("../../../migrations/", import.meta.url);
+  const sql = [...Deno.readDirSync(folder)].map((file) => file.name)
+    .filter((name) => /_issue_5022_loyalty_\w+\.sql$/.test(name)).sort()
+    .map((name) => Deno.readTextFileSync(new URL(name, folder))).join("\n");
+  const nightly = sql.slice(
+    sql.indexOf("FUNCTION public.loyalty_nightly_check"),
+    sql.indexOf("SELECT * FROM wrong"),
+  );
+  const raised = [
+    ...sql.matchAll(/loyalty_alert\('(\w+)'/g),
+    ...nightly.matchAll(/SELECT '(\w+)'|THEN '(\w+)' ELSE '(\w+)' END/g),
+  ].flatMap((match) => match.slice(1).filter(Boolean));
+  const kinds = [...new Set(raised)].sort();
+  assertEquals(kinds, Object.keys(TITLES).sort());
+
+  let lines: string[] = [];
+  await runLoyaltyRound({
+    rpc: (name) =>
+      Promise.resolve({
+        data: name === "loyalty_alerts_next"
+          ? kinds.map((kind, id) => ({ id, kind, brandId: "b", about: "x" }))
+          : [],
+        error: null,
+      }),
+    send: (input) => {
+      lines = input.paragraphs.slice(1);
+      return Promise.resolve({ attempted: 1, succeeded: 1, failed: 0 });
+    },
+    recipients: () => ["ops@example.test"],
+  });
+  assertEquals(lines.length, kinds.length);
+  assertEquals(lines.filter((line) => /^\w+_\w+ /.test(line)), []);
 });

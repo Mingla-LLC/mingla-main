@@ -42,7 +42,8 @@ const CARE_BUDGET_MS = 30_000;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const TITLES: Record<string, string> = {
+/** Every alert the database can raise, in words. */
+export const TITLES: Record<string, string> = {
   refusals: "Three guests did not get their reward, so new people are paused",
   missing_reward: "A guest says they did not get a reward",
   stuck_note: "A check-in could not be turned into a stamp after five tries",
@@ -55,6 +56,7 @@ const TITLES: Record<string, string> = {
   stamp_differs: "A stamp and its records differ",
   stamp_without_check_in: "A stamp has no check-in behind it",
   check_in_without_answer: "A check-in was never worked out",
+  payment_not_counted: "A guest paid, but it never reached their card",
   refund_not_taken_back: "Money went back and its points did not",
 };
 
