@@ -583,10 +583,13 @@ BEGIN
   BEGIN
     v_found := public.loyalty_sweep();
     v_night := public.loyalty_nightly();
-  EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
-    v_failed := v_failed + 1;
-    PERFORM public.loyalty_alert('nightly_failed', current_date::text, NULL, jsonb_build_object('error', left(v_error, 200)));
+  EXCEPTION
+    -- Someone else was saving: the next round does it, so nobody is told.
+    WHEN lock_not_available OR deadlock_detected OR serialization_failure OR SQLSTATE 'PT409' THEN v_failed := v_failed + 1;
+    WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
+      v_failed := v_failed + 1;
+      PERFORM public.loyalty_alert('nightly_failed', current_date::text, NULL, jsonb_build_object('error', left(v_error, 200)));
   END;
   RETURN jsonb_build_object('ok', true, 'cards', 0, 'failed', v_failed, 'found', v_found, 'nightly', v_night);
 END $fn$;
