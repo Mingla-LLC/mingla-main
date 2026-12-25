@@ -105,7 +105,7 @@ export const isTicketOrSocial = (hostname: string) => {
   return SITES.some(([re, name]) => name !== "Time Out" && re.test(host)) ||
     // Most ticket shops say so in their name, whichever country they are in.
     /ticket|billet|tix/.test(host) ||
-    /(^|\.)(x\.com|twitter\.com|threads\.(net|com)|youtube\.com|youtu\.be|linkedin\.com|lnkd\.in|pinterest\.[a-z.]+|pin\.it|reddit\.com|snapchat\.com|whatsapp\.com|wa\.me|t\.me|telegram\.(me|org)|bsky\.app|tumblr\.com|vk\.com|discord\.(gg|com)|fb\.(me|com|watch)|instagr\.am|linktr\.ee|beacons\.ai|stubhub\.[a-z.]+|viagogo\.[a-z.]+|vividseats\.com|meetup\.com|universe\.com|evbuc\.com|eventim\.[a-z.]+|fnacspectacles\.com|feverup\.com|quicket\.[a-z.]+|weezevent\.com|utick\.[a-z.]+|yurplan\.com|showpass\.com|eventzilla\.net|bookmyshow\.com|nairabox\.com|hustlesasa\.shop|selar\.(co|com)|reservix\.[a-z.]+|gigantic\.com|sympla\.com\.br)$/.test(host);
+    /(^|\.)(x\.com|twitter\.com|threads\.(net|com)|youtube\.com|youtu\.be|linkedin\.com|lnkd\.in|pinterest\.[a-z.]+|pin\.it|reddit\.com|snapchat\.com|whatsapp\.com|wa\.me|t\.me|telegram\.(me|org)|bsky\.app|tumblr\.com|vk\.com|discord\.(gg|com)|fb\.(me|com|watch)|instagr\.am|linktr\.ee|beacons\.ai|stubhub\.[a-z.]+|viagogo\.[a-z.]+|vividseats\.com|meetup\.com|universe\.com|evbuc\.com|eventim\.[a-z.]+|fnacspectacles\.com|feverup\.com|quicket\.[a-z.]+|weezevent\.com|utick\.[a-z.]+|yurplan\.com|showpass\.com|eventzilla\.net|bookmyshow\.com|nairabox\.com|eventskona\.com|trendmyevent\.com|turnup\.com\.ng|shows\.ng|newyorkcitytheatre\.com|london-theatreland\.co\.uk|hustlesasa\.shop|selar\.(co|com)|reservix\.[a-z.]+|gigantic\.com|sympla\.com\.br)$/.test(host);
 };
 
 /** The site's own name, or null when the link cannot be shown. Mingla's own pages come from the database instead. */
@@ -163,7 +163,7 @@ Rules
 - ends_on: only for an event running over several days, else null.
 - start_time: 24-hour HH:MM.
 - price: short, as shown, such as "From ₦10,000" or "Free".
-- Return at most 120 events. When there are more, keep every big one first, then the rest in date order.
+- Return at most 90 events: every big one first, then the rest in date order.
 - big: true only for events likely to draw a crowd across the city: major artists, arenas and large venues, festivals, fairs, big sports fixtures.`;
 
 export function cityReportPrompt(job: CityReportJob, hits: SearchHit[]): string {
@@ -227,6 +227,22 @@ function around(title: string, page: string): string | null {
     }
   }
   return best < Math.ceil(named.length / 2) ? null : text.slice(Math.max(0, where - 350), where + 450);
+}
+
+/** The AI's answer. One that ran out of room keeps its whole events, big ones first, and loses only the one it was writing. */
+export function readAnswer(text: string, stopReason: string | null): unknown {
+  if (stopReason === "end_turn") return JSON.parse(text);
+  if (stopReason === "max_tokens") {
+    // An event ends at a "}". One inside a title does not parse, so the one before it is tried.
+    for (let end = text.lastIndexOf("}"), tries = 0; end > 0 && tries < 5; end = text.lastIndexOf("}", end - 1), tries++) {
+      try {
+        return JSON.parse(`${text.slice(0, end + 1)}]}`);
+      } catch {
+        // Look further back.
+      }
+    }
+  }
+  throw new Error(`ai_stopped:${stopReason}`);
 }
 
 /** Checks every event the AI returned against the search results it says it used. */

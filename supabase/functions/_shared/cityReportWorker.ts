@@ -7,7 +7,7 @@
  * An attempt that fails reports what it really spent.
  */
 import type { CityPage } from "./cityReportPages.ts";
-import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, type SearchHit, siteOf } from "./cityReportScan.ts";
+import { acceptEvents, CITY_REPORT_SCHEMA, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, readAnswer, type SearchHit, siteOf } from "./cityReportScan.ts";
 
 export const CITY_REPORT_MODEL = "claude-haiku-5-5";
 const SEARCH_MICROUSD = 1_000;
@@ -153,8 +153,7 @@ async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, a
   const cost = costOf(prepared.searches, answer, batch, tries);
   let events;
   try {
-    if (answer.stopReason !== "end_turn") throw new Error(`ai_stopped:${answer.stopReason}`);
-    events = acceptEvents(prepared.job, prepared.hits, JSON.parse(answer.text));
+    events = acceptEvents(prepared.job, prepared.hits, readAnswer(answer.text, answer.stopReason));
   } catch (error) {
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
@@ -167,7 +166,7 @@ async function save(deps: CityReportDeps, prepared: Prepared, attempt: number, a
     await deps.rpc("city_report_fail", { p_job: prepared.job.id, p_attempt: attempt, p_error: code(error), p_actual_microusd: cost });
     return;
   }
-  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost });
+  deps.log("city_report_saved", { city: prepared.job.city, kind: prepared.job.kind, results: prepared.hits.length, events: kept, microusd: cost, ...(answer.stopReason === "max_tokens" ? { cut_short: true } : {}) });
 }
 
 /** One search on one site, answered for the Admin page. Nothing goes into a report. */
@@ -182,8 +181,7 @@ async function runTry(deps: CityReportDeps, job: CityReportJob): Promise<void> {
         throw Object.assign(new Error(`ai_failed:${code(error)}`), { spent: null });
       });
       spent = costOf(prepared.searches, answer, false);
-      if (answer.stopReason !== "end_turn") throw new Error(`ai_stopped:${answer.stopReason}`);
-      events = acceptEvents(job, prepared.hits, JSON.parse(answer.text)).map(({ title, starts_on, venue }) => ({ title, starts_on, venue }));
+      events = acceptEvents(job, prepared.hits, readAnswer(answer.text, answer.stopReason)).map(({ title, starts_on, venue }) => ({ title, starts_on, venue }));
     }
     await deps.rpc("city_report_tried", {
       p_job: job.id, p_attempt: job.attempt, p_result: { results: prepared.hits.length, events: events.slice(0, 12), found: events.length }, p_actual_microusd: spent, p_searches: prepared.searches,
