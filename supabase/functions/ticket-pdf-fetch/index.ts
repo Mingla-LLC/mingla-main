@@ -33,7 +33,10 @@ import { minglaLogoUrl } from "../_shared/brandAssets.ts";
 // THE SAME resolver `ticket-confirmation-dispatch` uses (#2162), not a second
 // copy of it. This endpoint read `is_master` and therefore handed a multi-day
 // guest the wrong day's PDF — and then cached it.
-import { resolveChosenOccurrence } from "../_shared/chosenOccurrence.ts";
+import {
+  collapseDaysToRange,
+  resolveChosenOccurrence,
+} from "../_shared/chosenOccurrence.ts";
 import {
   shouldRerenderCachedTicketPdf,
   ticketPdfStoragePath,
@@ -261,20 +264,35 @@ async function lazyBackfillPdf(
   //   chosen (ticket days -> order anchor)  ??  master.
   // `masterDate ?? chosenDate` would compile, render a date, and re-ship the
   // defect verbatim.
-  const { data: masterDate } = await supabase
+  const { data: masterDate, error: masterErr } = await supabase
     .from("event_dates")
     .select("start_at, end_at, timezone")
     .eq("event_id", event.id)
     .eq("is_master", true)
     .maybeSingle();
-  const chosenDate = await resolveChosenOccurrence(
-    supabase,
-    order.id,
-    event.id,
-    order.event_date_id ?? null,
-    "[ticket-pdf-fetch]",
-    order.booked_start_at ?? null,
-  );
+  // issue #3281 — this file is stored for good, so a failed date read is an
+  // error here. The shared resolver answers null for one (its other caller must
+  // still send), so ticket days come from the rows already read, and an order
+  // that has a date must get it back.
+  const ticketRange = collapseDaysToRange(daysOfTickets(tickets));
+  const chosenDate = ticketRange
+    ? {
+      ...ticketRange,
+      start_at: order.booked_start_at || ticketRange.start_at,
+    }
+    : await resolveChosenOccurrence(
+      supabase,
+      order.id,
+      event.id,
+      order.event_date_id ?? null,
+      "[ticket-pdf-fetch]",
+      order.booked_start_at ?? null,
+    );
+  if (!chosenDate && (order.event_date_id || masterErr)) {
+    throw new Error(
+      `lazy_backfill_date_lookup_failed:${masterErr?.message ?? "order_date"}`,
+    );
+  }
   const md = (chosenDate ?? masterDate ?? null) as EventDateRow | null;
 
   // issue #2347 — versioned so a cached object from the is_master era is

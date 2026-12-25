@@ -73,6 +73,10 @@ const BRAND_ORANGE_B = 0x2C / 255;
 
 const PAGE_WIDTH = 595;
 const PAGE_HEIGHT = 842;
+// issue #3281 — date lines that fit between the title and the QR code. A longer
+// list goes on its own page(s) at the end, whole, so no date is hidden or lost.
+const TICKET_DATE_LINES_MAX = 9;
+const DATE_PAGE_LINES_MAX = 38;
 const SIZE_CAP_BYTES = 5 * 1024 * 1024;
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -133,6 +137,11 @@ export async function buildTicketPdf(
         input.event.timezone,
       ),
     );
+
+  const datesOnOwnPage = multiDateLines.length > TICKET_DATE_LINES_MAX;
+  const ticketDateLines = datesOnOwnPage
+    ? ["Your dates are listed at the end of this file."]
+    : multiDateLines;
 
   // Try to embed the wordmark. Failures fall back to the text "Mingla".
   let logoImage: Awaited<ReturnType<typeof pdf.embedPng>> | null = null;
@@ -196,8 +205,8 @@ export async function buildTicketPdf(
       color: rgb(0.06, 0.07, 0.09),
     });
     cursorY -= 28;
-    if (multiDateLines.length > 0) {
-      for (const line of multiDateLines.slice(0, 24)) {
+    if (ticketDateLines.length > 0) {
+      for (const line of ticketDateLines) {
         page.drawText(truncate(line, 80), {
           x: 32,
           y: cursorY,
@@ -293,6 +302,37 @@ export async function buildTicketPdf(
     });
   }
 
+  for (
+    let from = 0;
+    datesOnOwnPage && from < multiDateLines.length;
+    from += DATE_PAGE_LINES_MAX
+  ) {
+    const page = pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    page.drawText(truncate(input.event.title, 60), {
+      x: 32,
+      y: PAGE_HEIGHT - 60,
+      size: 20,
+      font: fontBold,
+      color: rgb(0.06, 0.07, 0.09),
+    });
+    page.drawText(`Your dates for order #${input.order.shortId}`, {
+      x: 32,
+      y: PAGE_HEIGHT - 88,
+      size: 12,
+      font: fontRegular,
+      color: rgb(0.36, 0.38, 0.45),
+    });
+    multiDateLines.slice(from, from + DATE_PAGE_LINES_MAX).forEach((line, i) =>
+      page.drawText(truncate(line, 80), {
+        x: 32,
+        y: PAGE_HEIGHT - 120 - i * 16,
+        size: 11,
+        font: fontRegular,
+        color: rgb(0.36, 0.38, 0.45),
+      })
+    );
+  }
+
   const bytes = await pdf.save();
   if (bytes.byteLength > SIZE_CAP_BYTES) {
     throw new Error("ticket_pdf_size_exceeded");
@@ -300,7 +340,7 @@ export async function buildTicketPdf(
   return {
     filename: `tickets-${input.order.shortId}.pdf`,
     contentBase64: bytesToBase64(bytes),
-    pageCount: input.tickets.length,
+    pageCount: pdf.getPageCount(),
     byteLength: bytes.byteLength,
   };
 }

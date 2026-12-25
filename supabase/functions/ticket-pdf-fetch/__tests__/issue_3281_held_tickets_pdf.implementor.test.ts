@@ -291,6 +291,34 @@ async function readPdf(bytes: Uint8Array) {
   return { codes: codes.sort(), text: text.join("\n") };
 }
 
+/** Each page's text with the place it is drawn. */
+async function textRows(bytes: Uint8Array) {
+  const pdf = await PDFDocument.load(bytes);
+  return pdf.getPages().map((page) => {
+    const rows: Array<{ x: number; y: number; text: string }> = [];
+    const contents = page.node.normalizedEntries().Contents;
+    for (let i = 0; contents && i < contents.size(); i++) {
+      const part = contents.lookup(i);
+      if (!(part instanceof PDFRawStream)) continue;
+      const stream = new TextDecoder("latin1").decode(
+        decodePDFRawStream(part).decode(),
+      );
+      for (
+        const [, x, y, hex] of stream.matchAll(
+          /1 0 0 1 ([\d.]+) ([\d.]+) Tm[^<]*<([0-9A-Fa-f]*)>\s*Tj/g,
+        )
+      ) {
+        const text = (hex.match(/../g) ?? []).map((h) =>
+          String.fromCharCode(parseInt(h, 16))
+        ).join("");
+        rows.push({ x: Number(x), y: Number(y), text });
+      }
+    }
+    assert(rows.length > 0, "no text found on the page");
+    return rows;
+  });
+}
+
 async function downloadPdf() {
   const { status, body } = await download();
   assertEquals(status, 200, JSON.stringify(body));
@@ -448,6 +476,79 @@ test("a failed date read is an error and stores nothing, then works", async () =
   assertEquals(storageCalls(), []);
   world.fail.clear();
   assertEquals((await downloadPdf()).codes, ["qr:kept"]);
+});
+
+test("a failed date read never stores a wrong day when every ticket is held", async () => {
+  // An add-on-only refund whose file is missing. The master is the wrong day.
+  const dates = [{ ...day(1), is_master: true }, { ...day(3), is_master: false }];
+  for (const event_date_id of [day(3).id, null]) {
+    reset({ orderOver: { event_date_id }, tickets: [ticket("a")], dates });
+    world.fail.add("GET event_dates");
+    const { status, body } = await download();
+    assertEquals([status, body.error], [500, "render_failed"]);
+    assertEquals(uploads(), []);
+    assertEquals(world.order!.ticket_pdf_path, null);
+    world.fail.clear();
+    const { text } = await downloadPdf();
+    assert(text.includes(event_date_id ? "23 Aug" : "21 Aug"), text);
+  }
+  // Ticket days come from the one checked read, so a later failing read of the
+  // tickets cannot swap in the order's own date.
+  reset({
+    orderOver: { event_date_id: day(3).id },
+    tickets: [ticket("a", {}, [day(2)])],
+    dates,
+  });
+  world.onTicketsRead = () => world.fail.add("GET tickets");
+  const { text } = await downloadPdf();
+  assert(text.includes("22 Aug") && !text.includes("23 Aug"), text);
+});
+
+test("a guest who kept many dates sees every one, clear of the QR code", async () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...day(1),
+      id: `date-${i}`,
+      start_at: new Date(Date.UTC(2026, 7, 1 + i, 18)).toISOString(),
+      end_at: new Date(Date.UTC(2026, 7, 1 + i, 20)).toISOString(),
+      override_location: `Hall ${i + 1}.`,
+    }));
+  const kept = many(24);
+  reset({
+    tickets: [
+      ticket("a", {}, kept),
+      ticket("b", {}, kept.slice(0, 1)),
+      ticket("gone", { status: "refunded" }),
+    ],
+  });
+  const got = await downloadPdf();
+  assertEquals(got.codes, ["qr:a", "qr:b"]);
+  for (let i = 1; i <= 24; i++) assert(got.text.includes(`Hall ${i}.`), `${i}`);
+
+  // QR codes sit at y 200 to 440 on a ticket page; no text may be drawn there.
+  // The lists on both sides of the limit, and one long enough for more pages.
+  for (const count of [2, 4, 5, 24, 60]) {
+    reset({
+      tickets: [
+        ticket("a", {}, many(count)),
+        ticket("gone", { status: "refunded" }),
+      ],
+    });
+    const { path } = await downloadPdf();
+    const pages = await textRows(world.storage.get(path)!);
+    const all = pages.flat();
+    assertEquals(
+      all.filter((r) => /Hall \d+\./.test(r.text)).length,
+      count,
+      `${count} dates`,
+    );
+    assert(pages[0].every((r) => r.y < 200 || r.y > 443), `${count} dates`);
+    for (const rows of pages) {
+      assert(rows.every((r) => r.y > 40), `${count} dates run off the page`);
+      const ys = rows.filter((r) => r.x === 32).map((r) => r.y);
+      assertEquals(new Set(ys).size, ys.length, "two lines on one row");
+    }
+  }
 });
 
 test("a sent ticket a friend claimed is left out, on a paid order too", async () => {
