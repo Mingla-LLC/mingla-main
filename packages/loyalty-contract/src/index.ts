@@ -487,7 +487,9 @@ export interface LoyaltyCalls {
       p_action: 'look_up' | 'switch' | 'stop_new_people' | 'resume' | 'stop_clock' | 'start_clock' | 'add_visit' | 'remove_visit' | 'uphold_missing'
       p_reason: string
       p_brand_id?: string | null
-      p_args?: { phase?: 'dark' | 'pilot' | 'ga'; programId?: string; holderId?: string; rewardId?: string; on?: string }
+      p_args?: { phase?: 'dark' | 'pilot' | 'ga'; programId?: string; holderId?: string; rewardId?: string; on?: string
+        /** look_up only: part of a guest's name, at least 2 letters. */
+        search?: string }
     }
     answer: LoyaltyAnswer<LoyaltyAdminAnswer>
   }
@@ -503,4 +505,6 @@ export interface LoyaltyAdminAnswer {
   refused: { rewardId: string; title: string; kind: 'refused' | 'lapsed' | 'missing'; at: string; note: string | null }[]
   alerts: { kind: string; about: string; at: string }[]
   queue: { waiting: number; stuck: number }
+  /** Only after a search: up to 20 guests on this brand's card, latest visit first. Null otherwise. */
+  people?: { holderId: string; name: string; lastVisitOn: string | null; visits: number }[] | null
 }
