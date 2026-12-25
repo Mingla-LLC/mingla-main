@@ -22,7 +22,9 @@
 -- venue page -> E5 venue); a start equal to now() closed, or an end equal to
 -- now() open -> E1; steps 2 and 3 merged -> E2 ended-pre; the step taken over
 -- free tiers too -> E2 free-on; the sale price over every tier -> E4;
--- sold-out tiers left out of the rule -> E2 sold-dear; the free flag limited
+-- sold-out tiers left out of the rule -> E2 sold-dear; approval-only tiers
+-- left out -> E2 approval; a fee flag ignored -> E2; the sale end taken over
+-- every tier -> E4 disc-tie; a stored answer that ignores a sale start -> E6; the free flag limited
 -- to the step -> E3 free-pre; a helper open to anon -> E7.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -36,8 +38,9 @@ END $$;
 -- ---------------------------------------------------------------- fixtures
 INSERT INTO auth.users(id, email) VALUES ('32817d00-0000-4000-8000-000000000001', 'i3281-7d@mingla.test');
 INSERT INTO public.creator_accounts(id, email) VALUES ('32817d00-0000-4000-8000-000000000001', 'i3281-7d@mingla.test');
-INSERT INTO public.brands(id, account_id, name, slug, default_currency, pricing_currency, payment_provider, payment_country) VALUES
-  ('32817d00-0000-4000-8100-000000000001', '32817d00-0000-4000-8000-000000000001', 'Seven D', 'i3281-7d', 'GBP', 'GBP', 'stripe', 'GB');
+INSERT INTO public.brands(id, account_id, name, slug, default_currency, pricing_currency, payment_provider, payment_country,
+    default_pass_mingla_fee, default_pass_service_fee) VALUES
+  ('32817d00-0000-4000-8100-000000000001', '32817d00-0000-4000-8000-000000000001', 'Seven D', 'i3281-7d', 'GBP', 'GBP', 'stripe', 'GB', true, true);
 INSERT INTO public.stripe_connect_accounts(brand_id, stripe_account_id, charges_enabled, payouts_enabled, country, default_currency)
 VALUES ('32817d00-0000-4000-8100-000000000001', 'acct_i32817d', true, true, 'GB', 'gbp');
 INSERT INTO public.admin_internal_brands(brand_id, is_internal, reason, marked_by)
@@ -85,11 +88,17 @@ INSERT INTO e_events(slug, kind, ev, card, raw, lo, hi, free, sale, at_venue) VA
   -- a Discover card. Pinned as it is; see the migration header.
   ('sold-cheap', 'event',      5000, 8000, 5000, 8000, 8000, false, NULL, false),
   ('sold-dear',  'event',      9000, 8000, 9000, 8000, 8000, false, NULL, false),
+  -- A ticket sold after approval counts like any other on sale.
+  ('approval',   'event',      5000, 5000, 5000, 5000, 8000, false, NULL, false),
+  -- Opens in three minutes, so before the other moments a stored answer has.
+  ('soon',       'event',      8000, 8000, 8000, 5000, 8000, false, NULL, false),
   -- Tickets for one night: the card prices its own night, k1.
   ('night',      'event',      6000, 8000, 6000, 5000, 8000, false, NULL, false),
   ('disc-pre',   'event',      8000, 8000, 8000, 5000, 8000, false, NULL, false),
   ('disc-on',    'event',      8000, 8000, 8000, 5000, 8000, false, 8000, false),
   ('disc-both',  'event',      8000, 8000, 8000, 5000, 8000, false, 8000, false),
+  -- Two tickets at one discounted price: the end date is the open ticket's.
+  ('disc-tie',   'event',      8000, 8000, 8000, 8000, 9000, false, 8000, false),
   ('disc-allpre','event',      5000, 5000, 5000, 5000, 8000, false, 5000, false),
   ('exp-pre',    'experience', 8000, 8000, 8000, 5000, 8000, false, NULL, true),
   ('exp-disc',   'experience', 8000, 8000, 8000, 5000, 8000, false, NULL, false),
@@ -115,11 +124,12 @@ SELECT p.id, date_trunc('hour', now()) + d.off, date_trunc('hour', now()) + d.of
 CREATE TEMP TABLE e_tiers (
   slug text, name text, price integer, s timestamptz, e timestamptz,
   hidden boolean DEFAULT false, paused boolean DEFAULT false, deleted boolean DEFAULT false, online boolean DEFAULT true,
-  total integer, sold integer DEFAULT 0, keys text[], disc integer, id uuid DEFAULT gen_random_uuid()
+  total integer, sold integer DEFAULT 0, keys text[], disc integer, approval boolean DEFAULT false, id uuid DEFAULT gen_random_uuid()
 ) ON COMMIT DROP;
 INSERT INTO e_tiers(slug, name, price, s, e) VALUES
   ('plain', 'A', 5000, NULL, NULL), ('plain', 'B', 8000, NULL, NULL),
   ('pre', 'A', 5000, now() + interval '1 day', NULL), ('pre', 'B', 8000, NULL, NULL),
+  ('soon', 'A', 5000, now() + interval '3 minutes', NULL), ('soon', 'B', 8000, NULL, NULL),
   ('start-now', 'A', 5000, now(), NULL), ('start-now', 'B', 8000, NULL, NULL),
   ('ended', 'A', 5000, NULL, now() - interval '1 day'), ('ended', 'B', 8000, NULL, NULL),
   ('end-now', 'A', 5000, NULL, now()), ('end-now', 'B', 8000, NULL, NULL),
@@ -143,24 +153,26 @@ INSERT INTO e_tiers(slug, name, price, hidden, paused, deleted) VALUES
 INSERT INTO e_tiers(slug, name, price, s, total, sold) VALUES
   ('sold-cheap', 'A', 5000, NULL, 10, 10), ('sold-cheap', 'B', 8000, NULL, NULL, 0),
   ('sold-dear', 'A', 9000, NULL, 10, 10), ('sold-dear', 'B', 8000, now() + interval '1 day', NULL, 0);
+INSERT INTO e_tiers(slug, name, price, approval) VALUES ('approval', 'A', 5000, true), ('approval', 'B', 8000, false);
 INSERT INTO e_tiers(slug, name, price, s, keys) VALUES
   ('night', 'A', 5000, now() + interval '1 day', ARRAY['k1']), ('night', 'B', 8000, NULL, ARRAY['k1']), ('night', 'C', 6000, NULL, ARRAY['k2']);
 INSERT INTO e_tiers(slug, name, price, s, disc) VALUES
   ('disc-pre', 'A', 5000, now() + interval '1 day', 1000), ('disc-pre', 'B', 8000, NULL, NULL),
   ('disc-on', 'A', 5000, now() + interval '1 day', NULL), ('disc-on', 'B', 8000, NULL, 1000),
   ('disc-both', 'A', 5000, now() + interval '1 day', 1000), ('disc-both', 'B', 8000, NULL, 1000),
+  ('disc-tie', 'A', 9000, now() + interval '1 day', 2000), ('disc-tie', 'B', 8000, NULL, 1000),
   ('disc-allpre', 'A', 5000, now() + interval '1 day', 1000), ('disc-allpre', 'B', 8000, now() + interval '1 day', NULL),
   ('exp-disc', 'A', 5000, now() + interval '1 day', 1000), ('exp-disc', 'B', 8000, NULL, NULL),
   ('trip-disc', 'A', 5000, now() + interval '1 day', 1000), ('trip-disc', 'B', 8000, NULL, NULL);
 INSERT INTO public.ticket_types(id, event_id, name, price_cents, currency, is_free, sale_start_at, sale_end_at, is_hidden, is_disabled, deleted_at,
-    available_online, available_in_person, quantity_total, is_unlimited, sold_count, valid_occurrence_keys)
+    available_online, available_in_person, quantity_total, is_unlimited, sold_count, valid_occurrence_keys, requires_approval)
 SELECT t.id, p.id, t.name, t.price, 'GBP', t.price = 0, t.s, t.e, t.hidden, t.paused, CASE WHEN t.deleted THEN now() END,
-       t.online, NOT t.online, t.total, t.total IS NULL, t.sold, t.keys
+       t.online, NOT t.online, t.total, t.total IS NULL, t.sold, t.keys, t.approval
   FROM e_tiers t JOIN e_events p USING (slug);
 INSERT INTO public.trip_pricing_tiers(event_id, ticket_type_id, tier_name)
 SELECT p.id, t.id, t.name FROM e_tiers t JOIN e_events p USING (slug) WHERE p.kind = 'trip';
 
--- Discounts: 10% off, each on its own tier, each with its own end.
+-- Discounts, 10% off unless a tie needs more: each on its own tier, each with its own end.
 UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'discounts_enabled';
 INSERT INTO public.brand_discounts(id, brand_id, kind, name, value_type, value_bps, scope_kind, starts_at, ends_at, created_by)
 SELECT t.id, '32817d00-0000-4000-8100-000000000001', 'sale_price', 'Sale ' || t.slug || t.name, 'percent', t.disc, 'items',
@@ -225,9 +237,11 @@ BEGIN
     PERFORM pg_temp.e_is('E4 ' || c.slug || ' card sale price', k.display_sale_price_cents, v_sale);
     PERFORM pg_temp.e_is('E4 ' || c.slug || ' card sale end', k.display_sale_ends_at, v_ends);
   END LOOP;
-  PERFORM pg_temp.e_assert((SELECT count(*) FROM e_events WHERE sale IS NOT NULL) = 3
+  PERFORM pg_temp.e_assert((SELECT count(*) FROM e_events WHERE sale IS NOT NULL) = 4
       AND pg_temp.e_all_in((SELECT id FROM e_events WHERE slug = 'pre'), 5000) <> pg_temp.e_all_in((SELECT id FROM e_events WHERE slug = 'pre'), 8000),
     'E2 the fixtures price their tiers apart');
+  -- The brand passes its fees on, so an all-in price is never the base price.
+  PERFORM pg_temp.e_assert((SELECT bool_and(pg_temp.e_all_in(p.id, 8000) > 8000) FROM e_events p), 'E2 the fixtures carry fees');
 END;
 $e2$;
 
@@ -318,12 +332,12 @@ SELECT pg_temp.e_assert(
   'E5 the city report prices a Mingla event with discover_v2_from_price_minor');
 
 -- ------------------------------------------- E6: stored Discover answers
-SELECT pg_temp.e_assert(
+-- The ticket opens in three minutes; an answer also ends at UTC midnight.
+SELECT pg_temp.e_is('E6 a stored answer expires the moment the unopened ticket opens',
   public.issue_4943_discover_next_boundary(jsonb_build_object('events', jsonb_build_array(
-    jsonb_build_object('id', p.id, 'brand', jsonb_build_object('id', '32817d00-0000-4000-8100-000000000001'), 'dates', '[]'::jsonb))), 'GB')
-    <= now() + interval '1 day',
-  'E6 a stored answer with an unopened ticket expires no later than the ticket opens')
-  FROM e_events p WHERE p.slug = 'pre';
+    jsonb_build_object('id', p.id, 'brand', jsonb_build_object('id', '32817d00-0000-4000-8100-000000000001'), 'dates', '[]'::jsonb))), 'GB'),
+  LEAST(now() + interval '3 minutes', (date_trunc('day', now() AT TIME ZONE 'UTC') + interval '1 day') AT TIME ZONE 'UTC'))
+  FROM e_events p WHERE p.slug = 'soon';
 
 -- -------------------------------------------------------------- E7: shape
 SELECT pg_temp.e_assert(
@@ -363,6 +377,6 @@ SELECT pg_temp.e_is('E8 cases where the old lowest price was a different one',
   (SELECT string_agg(p.slug, ' ' ORDER BY p.slug COLLATE "C") FROM e_events p
     WHERE (SELECT min(t.price) FROM e_tiers t WHERE t.slug = p.slug AND t.price > 0 AND NOT t.hidden AND NOT t.paused AND NOT t.deleted)
           IS DISTINCT FROM p.ev),
-  'disc-both disc-on disc-pre door-pre end-now end-now-pre ended ended-pre exp-disc exp-pre night pre rsvp-pre sold-dear trip-disc trip-pre');
+  'disc-both disc-on disc-pre door-pre end-now end-now-pre ended ended-pre exp-disc exp-pre night pre rsvp-pre sold-dear soon trip-disc trip-pre');
 
 ROLLBACK;

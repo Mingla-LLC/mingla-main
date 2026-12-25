@@ -23,7 +23,7 @@
 -- One new helper, issue_3281_from_price_step, says which of the three steps a
 -- tier belongs to; a reader prices the tiers of the lowest step it has. A
 -- struck-through sale price comes from the same tiers, so a discount on a
--- ticket nobody can buy yet no longer shows. The venue page takes the raw
+-- ticket nobody can buy yet no longer shows while another is on sale. The venue page takes the raw
 -- lowest price, free tiers included, exactly as the brand page cards do, so it
 -- calls bundle 6's issue_3281_card_from_price_cents.
 --
@@ -38,8 +38,8 @@
 -- sold-out, approval-only and door-only tiers still count where they did, and
 -- the rule looks at sale windows only. So a sold-out ticket inside its window
 -- goes before a cheaper one that opens tomorrow, as on the brand page since
--- bundle 6; Discover, which never prices a sold-out ticket, shows the one that
--- opens tomorrow. Whether a sold-out ticket should set a price at all is also
+-- bundle 6; Discover, which prices a sold-out ticket only when the event sells
+-- nothing online, shows the one that opens tomorrow. Whether a sold-out ticket should set a price at all is also
 -- open on #3281.
 --
 -- Trip price readers outside Discover (pg_public_trips_by_brand,
