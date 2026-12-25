@@ -8,21 +8,16 @@ import { StyleSheet, Text } from "react-native";
 
 import { color, space, type } from "../../../constants/designSystem";
 import type { DoorLoyaltyCardProps } from "./DoorLoyaltyCard";
+import { checkLoyaltyStillOn, noteLoyaltyOn } from "./doorLoyaltyOn";
 
-/** Whose card to show. `key` changes with every check-in or press. */
+/** Whose card to show. A new object each time they're let in or their card is opened. */
 export interface DoorLoyaltyGuest {
   ref: string;
-  key: number;
   /** Staff pressed "Loyalty card" for this guest. */
   opened?: true;
 }
 
-let lastKey = 0;
-const nextKey = (): number => (lastKey = Math.max(lastKey + 1, Date.now()));
-export const justCheckedIn = (ref: string): DoorLoyaltyGuest => ({ ref, key: nextKey() });
-export const openedByName = (ref: string): DoorLoyaltyGuest => ({ ref, key: nextKey(), opened: true });
-
-interface Props {
+export interface DoorLoyaltySlotProps {
   eventId: string;
   /** Null: nobody just checked in, or the next check-in has started. */
   checkIn: DoorLoyaltyGuest | null;
@@ -35,7 +30,7 @@ interface State {
   failed: boolean;
 }
 
-export class DoorLoyaltySlot extends React.Component<Props, State> {
+export class DoorLoyaltySlot extends React.Component<DoorLoyaltySlotProps, State> {
   state: State = { Card: null, failed: false };
   private gone = false;
 
@@ -43,8 +38,8 @@ export class DoorLoyaltySlot extends React.Component<Props, State> {
     this.gone = false;
     this.load();
   }
-  componentDidUpdate(before: Props): void {
-    if (before.checkIn?.key !== this.props.checkIn?.key) this.load();
+  componentDidUpdate(before: DoorLoyaltySlotProps): void {
+    if (before.checkIn !== this.props.checkIn) this.load();
   }
   componentWillUnmount(): void {
     this.gone = true;
@@ -53,6 +48,12 @@ export class DoorLoyaltySlot extends React.Component<Props, State> {
   static getDerivedStateFromError(): Partial<State> {
     return { Card: null, failed: true };
   }
+
+  /** A guest's card also says whether loyalty is on, so the lists needn't ask. */
+  private answered = (hasCard: boolean): void => {
+    if (hasCard) noteLoyaltyOn(this.props.eventId);
+    else void checkLoyaltyStillOn(this.props.eventId);
+  };
 
   private load(): void {
     if (this.props.checkIn === null || this.state.Card !== null) return;
@@ -82,9 +83,10 @@ export class DoorLoyaltySlot extends React.Component<Props, State> {
         key={checkIn.ref}
         eventId={eventId}
         checkInRef={checkIn.ref}
-        look={checkIn.key}
+        look={checkIn}
         opened={checkIn.opened === true}
         onClose={onClose}
+        onAnswer={this.answered}
         bottomInset={bottomInset}
       />
     );

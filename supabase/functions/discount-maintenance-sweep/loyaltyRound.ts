@@ -6,8 +6,9 @@
 // nobody at a door waits for a long one. Nothing here can throw: a loyalty problem never fails the job it
 // rides on.
 //
-// MINGLA-INVARIANT: an alert is marked sent only after its email went out, so
-// a failed email is tried again on the next tick.
+// I-5022-LOYALTY-ALERT-AFTER-EMAIL (declared in this file's test):
+// an alert is marked sent only after its email went out, so a failed email is
+// tried again on the next tick.
 
 import { apiHealthAlertRecipients } from "../_shared/secretBundle.ts";
 import {

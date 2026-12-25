@@ -1017,8 +1017,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 bundle 7c (refund-all preflight): migration 20290320003281_issue_3281_refund_all_preflight registered after 20290319013281 in the #1857, #1931 and #2117 inventories; it adds one plpgsql function and guards no existing body, so neither filtered replay skips it; its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #4995 approved details everywhere (PR #5029): migration 20290319104995_issue_4995_approved_details_everywhere registered after 20290319013281 and before 20290320003281 in the #1857, #1931 and #2117 inventories; it replaces two plpgsql bodies outright, guards no existing body and registers its gate carriers only where that table exists, so neither filtered replay skips it; its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #5022 (discount money): migrations 20290401000000-20290401090000 registered after 20290320003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
-// #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290320003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; 4 pg17 suites and their shared fixture added to both suite lists.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "0a5fafb98a911b8e9b40f1f87820b6479f07f28d8f08227d06765f21d76e1dd6";
+// #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290320003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; 4 pg17 suites and their shared fixture added to both suite lists. Migration 20290402007000 (the Feature Guide entry) registered after them; it only adds one row to the #3720 guide tables, which both filtered replays build, so neither skips it; its pg17 suite and sidecar added to both suite lists; re-sealed.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "adbbc8cdc1808899f950714f17a790f59cf920f4b67e521cecd7f0094a440088";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
@@ -1556,15 +1556,15 @@ const PHASE3C_WRAPPER_SET = new Set(PHASE3C_WRAPPER_NAMES);
 // Dependabot PRs #4758-#4761: glob@^13 override ^14.0.2 -> ^14.0.7 in both package.json files;
 // lockfiles take glob 14.0.8, ws 6.2.7, cross-spawn 7.1.2, tar 7.5.24, terser 5.51.4. No majors.
 export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
-  "app-mobile/package.json": "fb5d61441fc8a5244b0c078f8d36bcd67d71c84261d2b11c33b94ffd22c08886",
-  "app-mobile/package-lock.json": "c465d2910b861255de3e5d02ae51edef604070d7a6ab9cf048b47566165dd7c5",
+  "app-mobile/package.json": "2887db6c936bfeb288bc7295722e9f2bd8ffdd0021530c6ddc0592a9ed21bf5b",
+  "app-mobile/package-lock.json": "4afba778cadbc72198d82bce3bea78bbbadc0ac04aec3ab3841fff611b6137cd",
 // [TEST-MOD-APPROVED #4814] Re-banked the two mingla-business files only: "qrcode": "^1.5.4" becomes a direct
 // dependency (already in the lockfile at 1.5.4 via react-native-qrcode-svg; one lock line). app-mobile unchanged.
 // [TEST-MOD-APPROVED #4764] Re-banked the two mingla-business files only: Host declares expo-contacts ~15.0.11
 // (the Expo SDK 54 version, phone contacts to guest list; the lock adds that one package). npm re-sorted four
 // existing dependency keys alphabetically; no other version moved. app-mobile unchanged.
-// [TEST-MOD-APPROVED #5022] Re-banked the two mingla-business files only, after adding the reviewed local
-// `@mingla/loyalty-contract` package (types only) and its lockfile link. No other entry moved; app-mobile unchanged.
+// [TEST-MOD-APPROVED #5022] Re-banked all four files after both apps declared the reviewed local
+// `@mingla/loyalty-contract` package (types only), each with its lockfile link. No other entry moved.
   "mingla-business/package.json": "cb402144345b13c5c63723d6109ac559d9754ccbd126872fd993f7e389074b99",
   "mingla-business/package-lock.json": "30abd7acbbd09a43cbf30dbaf13750e784ac24b4e849df7ba2bd49c8a1c4a8ba",
 });

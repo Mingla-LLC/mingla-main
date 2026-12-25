@@ -64,8 +64,9 @@ import {
   visibleRosterRows,
 } from "../../utils/guestRosterPills";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
-import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
-import { LoyaltyCardButton, useListTouch, type ListTouch } from "../scanner/loyalty/LoyaltyCardButton";
+import { DoorLoyalty } from "../scanner/loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
+import type { ListWatch, SetListWatch } from "../scanner/loyalty/LoyaltyCardButton";
 import { loadInvitePeopleStep } from "../invites/LazyInvitePeopleStep";
 import type { PublicEventOccurrence } from "../../services/publicEventOccurrencesService";
 import { GuestDayChips } from "./GuestDayChips";
@@ -250,7 +251,7 @@ const CheckInCircle: React.FC<{ row: GuestRosterRow; busy: boolean; onCheckIn?: 
   );
 };
 
-const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null; checkInBusy?: boolean; onCheckIn?: (row: GuestRosterRow) => void; onOpenLoyalty: (row: GuestRosterRow) => void; touch: ListTouch }> = ({ row, eventId, onPress, selectionMode, selected, timeZone, freeTag, checkInBusy = false, onCheckIn, onOpenLoyalty, touch }) => {
+const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null; checkInBusy?: boolean; onCheckIn?: (row: GuestRosterRow) => void; onOpenLoyalty: (row: GuestRosterRow) => void; setWatch: SetListWatch }> = ({ row, eventId, onPress, selectionMode, selected, timeZone, freeTag, checkInBusy = false, onCheckIn, onOpenLoyalty, setWatch }) => {
   const bookedLine = rosterBookedLine(row, timeZone);
   const invitationLabel = rosterInvitationLabel(row.invitationStatus);
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
@@ -281,7 +282,7 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
         </View>
         {/* #5022 — their loyalty card again, once they're in. */}
         {selectionMode ? null : (
-          <LoyaltyCardButton eventId={eventId} guestName={row.displayName} isIn={row.party.checkedIn > 0} touch={touch} style={styles.rowLoyalty} onPress={() => onOpenLoyalty(row)} />
+          <DoorLoyalty part="LoyaltyCardButton" eventId={eventId} guestName={row.displayName} isIn={row.party.checkedIn > 0} setWatch={setWatch} style={styles.rowLoyalty} onPress={() => onOpenLoyalty(row)} />
         )}
       </View>
       {selectionMode ? null : <CheckInCircle row={row} busy={checkInBusy} onCheckIn={onCheckIn} />}
@@ -533,7 +534,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   textFromMyPhoneBody,
 }) => {
   const insets = useSafeAreaInsets();
-  const { touch, watch } = useListTouch(eventId);
+  const [watch, setWatch] = useState<ListWatch>({}); // #5022
   const { isWideDesktop } = useResponsiveLayout();
   const [filter, setFilter] = useState<GuestRosterFilter>("all");
   const [sort, setSort] = useState<GuestRosterSort>("action_priority");
@@ -707,7 +708,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
     setLoyaltyFor(null); // The last guest's card goes before the next check-in starts.
     try {
       const outcome = await checkInRosterRow(eventId, row.rosterKey);
-      if (outcome.result === "success" || outcome.result === "duplicate") setLoyaltyFor(justCheckedIn(row.rosterKey));
+      if (outcome.result === "success" || outcome.result === "duplicate") setLoyaltyFor({ ref: row.rosterKey });
       if (outcome.result !== "success") {
         showToast("info", rosterCheckInRefusalCopy(outcome.result));
         return;
@@ -888,7 +889,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         ) : (
           <View style={[styles.list, isWideDesktop && styles.listDesktop]}>
             <View style={styles.listCard}>
-            {rows.map((row, index) => <React.Fragment key={row.rosterKey}>{index > 0 ? <View style={styles.separator} /> : null}<RosterRow row={row} eventId={eventId} checkInBusy={checkInKey === row.rosterKey} onCheckIn={(target) => void handleCheckIn(target)} onOpenLoyalty={(target) => setLoyaltyFor(openedByName(target.rosterKey))} touch={touch} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
+            {rows.map((row, index) => <React.Fragment key={row.rosterKey}>{index > 0 ? <View style={styles.separator} /> : null}<RosterRow row={row} eventId={eventId} checkInBusy={checkInKey === row.rosterKey} onCheckIn={(target) => void handleCheckIn(target)} onOpenLoyalty={(target) => setLoyaltyFor({ ref: target.rosterKey, opened: true })} setWatch={setWatch} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
               onPress={() => { if (selectionMode) toggleSelected(row); else setSelected(row); }} /></React.Fragment>)}
             </View>
             {query.isFetchNextPageError ? (
@@ -909,7 +910,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         )}
       </ScrollView>
 
-      <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
+      <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
 
       <Sheet visible={filtersOpen} onClose={() => setFiltersOpen(false)} snapPoint="half">
         <View style={styles.filterSheet}>

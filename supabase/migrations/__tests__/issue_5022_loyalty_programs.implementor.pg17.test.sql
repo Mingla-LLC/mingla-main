@@ -5,12 +5,22 @@
 -- Everything rolls back.
 --
 -- FAILS-ON-REVERT: make loyalty_program_save store v_deal instead of the
--- merged deal in loyalty_balances.promise and P-ADA fails; drop "granted_via"
+-- merged deal in loyalty_balances.promise and P-ADA fails; take the check out of loyalty_must_fit and
+-- P-THIRTY-START fails; drop "granted_via"
 -- from loyalty_role and A-MINGLA fails; drop loyalty_free_holds from
 -- loyalty_reward_use and H-LAPSED fails; drop the warning test from the quiet
 -- lapse in loyalty_care_card and Q-WARN-FIRST fails; drop the trigger
 -- loyalty_guard_brand_delete and D-OLD-APP fails; raise instead of returning
 -- in it and D-KEPT fails.
+--
+-- MINGLA-INVARIANT: I-5022-LOYALTY-NO-DELETE-WITH-HOLDERS | issue #5022 | a loyalty program or card that anyone holds cannot be deleted, by any caller (D-CALL, D-DATABASE)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-PROMISE | issue #5022 | a guest partway through a visits round is never moved to worse terms: a save can only add the better parts to the newest round they have begun, and a round that opens again keeps the deal it ran on (the P- checks, U-TWIN in the rules suite)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-NOTICE | issue #5022 | a points change that is worse for guests waits 90 days, and saving again replaces it with a fresh 90 days (W-RAISE to W-LIVE)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-USED-ONCE | issue #5022 | every change to a reward happens while the guest's card row is held, so of two people giving it at once one works and the other is told it is already used (H-TWICE, H-USED)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-HEAD-START-ONCE | issue #5022 | a head start is given once per person per card, ever, by scrambled fingerprint, which outlives the account (U-SECOND, U-BACK)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-OWN-CARD-ONLY | issue #5022 | a guest call only ever finds cards by auth.uid(), and a card that is someone else's answers exactly like one that does not exist (A-OWN-ONLY, A-USE-OTHERS)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-BRAND-WAITS-FOR-CARDS | issue #5022 | a brand people are collecting with, or hold a usable reward from, is not deleted until its card's last day to use; the refused attempt starts the closing in the same commit (D-OLD-APP to D-AFTER)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-ACCOUNT-NEVER-BLOCKED | issue #5022 | a host deleting their account succeeds even when every loyalty function fails, and so does deleting a brand with nobody collecting (D-ACCOUNT, G-NEVER-BLOCKED)
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql
@@ -178,6 +188,10 @@ BEGIN
   PERFORM pg_temp.eq('P-STALE', pg_temp.as_a('p_owner', format('public.loyalty_program_save(%L, %L, 1)', pg_temp.u('p'), pg_temp.draft('visits', 6) || jsonb_build_object('programId', pg_temp.prog('p', 'visits'))))->>'code', 'changed_elsewhere');
   -- Limits.
   PERFORM pg_temp.eq('P-THIRTY', pg_temp.save('p', pg_temp.draft('visits', 3, NULL, '{"rewards":[{"key":null,"kind":"item","title":"A free coffee","worthMinor":5000,"price":null}]}'))->>'code', 'over_thirty');
+  -- Two drafts, each of about 19%. One can start, and the other can't start beside it.
+  PERFORM pg_temp.brand('pth'); PERFORM pg_temp.save('pth', pg_temp.draft('points', NULL, 80, '{"usualSpendMinor":2500}')); PERFORM pg_temp.save('pth', pg_temp.draft('visits', 3, NULL, '{"usualSpendMinor":2500}'));
+  PERFORM pg_temp.eq('P-THIRTY-START', (pg_temp.stage('pth', 'visits', 'start')->>'ok') || ' ' || (pg_temp.stage('pth', 'points', 'start')->>'code'), 'true over_thirty');
+  PERFORM pg_temp.eq('P-THIRTY-STILL a draft', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('pth', 'points')), 'draft');
   PERFORM pg_temp.eq('P-SHORT a reward lasts 60 days at least', pg_temp.save('p', pg_temp.draft('visits', 6, NULL, '{"rewardDays":59}'))->>'code', 'bad_request');
   PERFORM pg_temp.eq('P-WEEKDAY never the same weekday every week', pg_temp.save('p', pg_temp.draft('visits', 6, NULL, jsonb_build_object('blackoutDays', (SELECT jsonb_agg(current_date + 7 * i) FROM generate_series(1, 6) i))))->>'code', 'too_many_days_off');
   PERFORM pg_temp.eq('P-SIXTY', pg_temp.save('p', pg_temp.draft('visits', 6, NULL, jsonb_build_object('blackoutDays', (SELECT jsonb_agg(current_date + i) FROM generate_series(1, 61) i WHERE i % 7 <> 0) || (SELECT jsonb_agg(current_date + 100 + i) FROM generate_series(1, 12) i))))->>'code', 'too_many_days_off');
@@ -528,16 +542,16 @@ BEGIN
   PERFORM pg_temp.eq('C-CHANGED points close', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('n', 'points')), 'closing');
 
   SELECT array_agg((x.value->>'id')::bigint) INTO v_ids FROM jsonb_array_elements(public.loyalty_alerts_next()) x;
-  PERFORM pg_temp.ok('I-ALERTS each is handed over until it is marked', cardinality(v_ids) > 0 AND jsonb_array_length(public.loyalty_alerts_next(v_ids, 200)) = 0);
+  PERFORM pg_temp.ok('READ-ALERTS each is handed over until it is marked', cardinality(v_ids) > 0 AND jsonb_array_length(public.loyalty_alerts_next(v_ids, 200)) = 0);
   SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
   UPDATE public.loyalty_messages SET send_after = now() - interval '3 days' WHERE id = m.id;
-  PERFORM pg_temp.ok('I-STALE old news is never handed over', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next('{}', 500) x WHERE x.id = m.id));
+  PERFORM pg_temp.ok('READ-STALE old news is never handed over', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next('{}', 500) x WHERE x.id = m.id));
   SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
-  PERFORM pg_temp.ok('I-SENT', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next(ARRAY[m.id], 500) x WHERE x.id = m.id));
+  PERFORM pg_temp.ok('READ-SENT', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next(ARRAY[m.id], 500) x WHERE x.id = m.id));
   -- Every title written anywhere in loyalty, not only the ones sent above.
-  PERFORM pg_temp.ok('I-TITLES fit a phone: ' || COALESCE((SELECT string_agg(x.t, ' / ') FROM pg_temp.titles() x(t) WHERE length(x.t) > 32), 'all'),
+  PERFORM pg_temp.ok('READ-TITLES fit a phone: ' || COALESCE((SELECT string_agg(x.t, ' / ') FROM pg_temp.titles() x(t) WHERE length(x.t) > 32), 'all'),
     (SELECT count(*) >= 15 AND max(length(x.t)) <= 32 FROM pg_temp.titles() x(t)) AND (SELECT max(length(title)) <= 32 FROM public.loyalty_messages));
-  PERFORM pg_temp.ok('I-PRIVATE the lock-screen line never names a host', NOT EXISTS (SELECT 1 FROM public.loyalty_messages WHERE private_body ~* 'lantern|harmattan'));
+  PERFORM pg_temp.ok('READ-PRIVATE the lock-screen line never names a host', NOT EXISTS (SELECT 1 FROM public.loyalty_messages WHERE private_body ~* 'lantern|harmattan'));
 END $t$;
 
 ROLLBACK;

@@ -56,8 +56,9 @@ import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Pill } from "../../../../src/components/ui/Pill";
 import { Sheet } from "../../../../src/components/ui/Sheet";
 import { Toast } from "../../../../src/components/ui/Toast";
-import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
-import { LoyaltyCardButton, useListTouch } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
+import { DoorLoyalty } from "../../../../src/components/scanner/loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
+import type { ListWatch } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
 import { newUuid } from "../../../../src/lib/secureId";
 
 // ---- Helpers --------------------------------------------------------
@@ -226,7 +227,7 @@ export default function GuestDetailRoute(): React.ReactElement {
     guestId: string | string[];
   }>();
   const eventId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { touch, watch } = useListTouch(eventId);
+  const [watch, setWatch] = useState<ListWatch>({}); // #5022
   const rawGuestId = Array.isArray(params.guestId)
     ? params.guestId[0]
     : params.guestId;
@@ -397,7 +398,7 @@ export default function GuestDetailRoute(): React.ReactElement {
         else if (res.result === "event_ended") showToast("This event has ended.");
         else showToast("Ticket not found");
         if (res.result === "success" || res.result === "duplicate") {
-          setLoyaltyFor(justCheckedIn(`ticket:${ticketId}`));
+          setLoyaltyFor({ ref: `ticket:${ticketId}` });
         }
         refreshGuestTruth();
       } catch (error) {
@@ -800,17 +801,15 @@ export default function GuestDetailRoute(): React.ReactElement {
               ))}
               {/* #5022 — their loyalty card again, once they're in. */}
               {canDoorScan && typeof eventId === "string" ? (
-                <LoyaltyCardButton
+                <DoorLoyalty part="LoyaltyCardButton"
                   eventId={eventId}
                   guestName={name}
                   isIn={insideTicketIds.length > 0}
-                  touch={touch}
+                  setWatch={setWatch}
                   style={styles.loyaltyOpen}
                   onPress={() =>
                     setLoyaltyFor(
-                      openedByName(
-                        insideTicketIds.length === 1 ? `ticket:${insideTicketIds[0]}` : `order:${order.id}`,
-                      ),
+                      { ref: insideTicketIds.length === 1 ? `ticket:${insideTicketIds[0]}` : `order:${order.id}`, opened: true },
                     )
                   }
                 />
@@ -1179,7 +1178,7 @@ export default function GuestDetailRoute(): React.ReactElement {
 
       {/* Toast */}
       {typeof eventId === "string" ? (
-        <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
+        <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
       ) : null}
 
       <View style={styles.toastWrap} pointerEvents="box-none">

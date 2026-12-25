@@ -15,7 +15,7 @@ import { getDefaultLanguageCode } from '../constants/languages'
 // DO NOT enable i18next `useSuspense: true` to "fix" this flash — it would
 // block first paint and reintroduce a different cold-start cost.
 
-// ─── Eager: en only (26 namespaces) ───
+// ─── Eager: en only (27 namespaces) ───
 import en_common from './locales/en/common.json'
 import en_onboarding from './locales/en/onboarding.json'
 import en_navigation from './locales/en/navigation.json'

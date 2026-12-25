@@ -34,18 +34,12 @@ export function loyaltyLineColors(palette: ThemePalette): LoyaltyLineColors {
   };
 }
 
-export function LoyaltyOfferLine({
-  brandId,
-  eventId,
-  colors,
-}: {
-  brandId: string | null;
-  /** Null on a brand page: anything of theirs may count. */
-  eventId: string | null;
-  colors: LoyaltyLineColors;
-}): React.ReactElement | null {
-  const { t, say, language } = useLoyaltyWords();
-  const router = useRouter();
+/**
+ * What the line would say, once the page has settled. Null: there is no line, so
+ * a page that keeps space for it knows not to. `eventId` is null on a brand
+ * page: anything of theirs may count.
+ */
+export function useOfferLine(brandId: string | null, eventId: string | null): LoyaltyOffer | null {
   const userId = useAppStore((state) => state.user?.id ?? null);
   const [settled, setSettled] = useState(false);
   useEffect(() => {
@@ -63,6 +57,31 @@ export function LoyaltyOfferLine({
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setOffer(data);
   }, [data]);
+  return offer;
+}
+
+export function LoyaltyOfferLine({
+  brandId,
+  eventId,
+  colors,
+}: {
+  brandId: string | null;
+  eventId: string | null;
+  colors: LoyaltyLineColors;
+}): React.ReactElement | null {
+  return <LoyaltyOfferBox offer={useOfferLine(brandId, eventId)} colors={colors} />;
+}
+
+export function LoyaltyOfferBox({
+  offer,
+  colors,
+}: {
+  offer: LoyaltyOffer | null;
+  colors: LoyaltyLineColors;
+}): React.ReactElement | null {
+  const { t, say, language } = useLoyaltyWords();
+  const router = useRouter();
+  const userId = useAppStore((state) => state.user?.id ?? null);
   const mine = offer?.mine ?? null;
   const counted = progressWords(mine);
   // Only for a server that doesn't send the numbers with the offer.

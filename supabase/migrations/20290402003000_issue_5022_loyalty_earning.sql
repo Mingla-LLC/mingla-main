@@ -6,9 +6,9 @@
 -- every check-in call that exists today or later is covered and none of them
 -- had to be re-created: their answers are untouched.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-NEVER-WAITS | issue #5022 | every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 80 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most
--- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-STAMP-A-DAY | issue #5022 | a stamp belongs to a person, program and host day, and is on exactly while at least one check-in behind it stands
--- MINGLA-INVARIANT: I-5022-LOYALTY-MONEY-FROM-RECORDS | issue #5022 | points kept after a refund or bank reversal come from refund, dispute and instalment records, never from ticket status
+-- I-5022-LOYALTY-DOOR-NEVER-WAITS (declared in earning test): every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 80 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most
+-- I-5022-LOYALTY-ONE-STAMP-A-DAY (declared in earning test): a stamp belongs to a person, program and host day, and is on exactly while at least one check-in behind it stands
+-- I-5022-LOYALTY-MONEY-FROM-RECORDS (declared in earning test): points kept after a refund or bank reversal come from refund, dispute and instalment records, never from ticket status
 
 BEGIN;
 
@@ -199,7 +199,8 @@ BEGIN
       RETURNING id INTO v_id;
       INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (v_id, h.card_id, 'ready');
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, reward_id, round) VALUES (b.id, -v_need, 'round_filled', v_id, b.round);
-      UPDATE public.loyalty_balances SET round = round + 1, promise = public.loyalty_deal(public.loyalty_version_now(g.id)) WHERE id = b.id;
+      UPDATE public.loyalty_balances SET round = round + 1, ahead = b.ahead - 0,
+             promise = COALESCE(b.ahead->0, public.loyalty_deal(public.loyalty_version_now(g.id))) WHERE id = b.id;
       PERFORM public.loyalty_say(h.account_id, h.card_id, 'reward_ready', v_id::text, 'Your reward is ready',
         format('Ready to use: %s, until %s.', public.loyalty_mid(b.promise->'rewards'->0->>'title'),
           public.loyalty_day_words((v_ends AT TIME ZONE public.loyalty_timezone(h.brand_id))::date)),
@@ -211,7 +212,7 @@ BEGIN
       UPDATE public.loyalty_rewards SET state = 'taken_back' WHERE id = r.id;
       INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (r.id, h.card_id, 'taken_back');
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, reward_id, round) VALUES (b.id, (r.promise->>'visitsNeeded')::bigint, 'round_reopened', r.id, r.round);
-      UPDATE public.loyalty_balances SET round = r.round, promise = public.loyalty_compare(r.promise, b.promise, g.currency)->'merged' WHERE id = b.id;
+      UPDATE public.loyalty_balances SET round = r.round, promise = r.promise, ahead = jsonb_build_array(b.promise) || b.ahead WHERE id = b.id;
     ELSE EXIT;
     END IF;
   END LOOP;
@@ -287,11 +288,24 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE h public.loyalty_holders%ROWTYPE;
 BEGIN
   PERFORM public.loyalty_lock_account(p_account_id);
+  -- Deleted while this was waiting for it.
+  IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = p_account_id) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
   INSERT INTO public.loyalty_holders(card_id, account_id) VALUES (p_card_id, p_account_id) ON CONFLICT (card_id, account_id) DO NOTHING;
   IF FOUND THEN INSERT INTO public.loyalty_tallies(card_id, people) VALUES (p_card_id, 1); END IF;
   SELECT * INTO h FROM public.loyalty_holders WHERE card_id = p_card_id AND account_id = p_account_id FOR UPDATE;
   RETURN h;
 END $fn$;
+
+-- Does this count for this guest? By what they were promised for the round they
+-- are on, or for the newest one they have begun if that is a later one.
+CREATE FUNCTION public.loyalty_counts_for(p_holder_id uuid, p_program_id uuid, p_event_id uuid, p_ticket_type_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT public.loyalty_counts(COALESCE(b.promise, d.deal)->'counts', p_event_id, p_ticket_type_id)
+      OR public.loyalty_counts(COALESCE(b.ahead->-1, b.promise, d.deal)->'counts', p_event_id, p_ticket_type_id)
+    FROM (SELECT public.loyalty_deal(public.loyalty_version_now(p_program_id)) AS deal) d
+    LEFT JOIN (SELECT x.promise, x.ahead FROM public.loyalty_balances x JOIN public.loyalty_programs g ON g.id = x.program_id AND g.kind = 'visits'
+                WHERE x.holder_id = p_holder_id AND x.program_id = p_program_id) b ON true
+$fn$;
 
 -- Finds or starts one guest's day on one program.
 CREATE FUNCTION public.loyalty_open_visit(p_holder_id uuid, p_program_id uuid, p_day date) RETURNS uuid
@@ -360,7 +374,7 @@ CREATE FUNCTION public.loyalty_reconcile(p_kind text, p_id uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   f record; c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; h public.loyalty_holders%ROWTYPE; s public.loyalty_sources%ROWTYPE;
-  v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_deal jsonb; v_stands boolean; v_pts bigint; v_spend bigint; v_note text := 'nothing_counts';
+  v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_stands boolean; v_pts bigint; v_spend bigint; v_note text := 'nothing_counts';
   v_first boolean; v_had boolean; v_words text; v_net bigint; v_new boolean := false; v_day date; v_came timestamptz; x record;
 BEGIN
   IF p_kind = 'order' THEN
@@ -434,9 +448,7 @@ BEGIN
     IF NOT FOUND OR v_moved THEN
       CONTINUE WHEN f.came_at IS NULL OR g.stage = 'closed' OR f.came_at < g.started_at OR f.came_at >= g.last_earn_at;
       CONTINUE WHEN f.came_at >= g.new_people_until AND NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id);
-      SELECT b.promise INTO v_deal FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id AND g.kind = 'visits';
-      v_deal := COALESCE(v_deal, public.loyalty_deal(public.loyalty_version_now(g.id)));
-      CONTINUE WHEN NOT public.loyalty_counts(v_deal->'counts', f.event_id, f.ticket_type_id);
+      CONTINUE WHEN NOT public.loyalty_counts_for(h.id, g.id, f.event_id, f.ticket_type_id);
       v_visit := public.loyalty_open_visit(h.id, g.id, f.host_day);
       IF s.id IS NULL THEN
         INSERT INTO public.loyalty_sources(visit_id, program_id, kind, subject_id, event_id, checked_in_at)
@@ -597,6 +609,9 @@ CREATE FUNCTION public.loyalty_work_note(p_note_id bigint) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE q public.loyalty_queue%ROWTYPE; v_note text; v_error text; v_tries integer;
 BEGIN
+  -- The guest's account before the note about them: deleting an account clears
+  -- its notes, so taking the note first could leave each waiting for the other.
+  PERFORM public.loyalty_lock_account((SELECT account_id FROM public.loyalty_queue WHERE id = p_note_id AND done_at IS NULL));
   SELECT * INTO q FROM public.loyalty_queue WHERE id = p_note_id AND done_at IS NULL FOR UPDATE SKIP LOCKED;
   IF NOT FOUND THEN RETURN NULL; END IF;
   BEGIN
@@ -727,17 +742,32 @@ END $fn$;
 -- The server only. Two runs at once share the work and never do it twice.
 -- One call is one save, and holds every guest it touched until it ends, so it
 -- takes at most 20 notes: someone at the door is never kept waiting for long.
+-- The notes are taken card by card, by the card's id, and each card is held
+-- while its notes are worked out: the order everything else that takes several
+-- cards goes in. A card that stays busy has its notes tried again in a minute.
 CREATE FUNCTION public.loyalty_run_queue(p_limit integer DEFAULT 20) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '500ms' AS $fn$
-DECLARE v_id bigint; v_done integer := 0; v_failed integer := 0; v_ok boolean;
+DECLARE x record; v_id bigint; v_done integer := 0; v_failed integer := 0; v_ok boolean; v_n integer;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.flag_key = 'loyalty_enabled' AND f.is_enabled) THEN
     RETURN jsonb_build_object('ok', true, 'done', 0, 'failed', 0, 'waiting', 0);
   END IF;
-  FOR v_id IN SELECT id FROM public.loyalty_queue WHERE done_at IS NULL AND next_try_at <= now()
-               ORDER BY next_try_at, id LIMIT LEAST(GREATEST(p_limit, 1), 20) LOOP
-    v_ok := public.loyalty_work_note(v_id);
-    IF v_ok THEN v_done := v_done + 1; ELSIF NOT v_ok THEN v_failed := v_failed + 1; END IF;
+  FOR x IN SELECT c.id AS card_id, array_agg(q.id ORDER BY q.next_try_at, q.id) AS notes
+             FROM (SELECT id, brand_id, next_try_at FROM public.loyalty_queue WHERE done_at IS NULL AND next_try_at <= now()
+                    ORDER BY next_try_at, id LIMIT LEAST(GREATEST(p_limit, 1), 20)) q
+             LEFT JOIN public.loyalty_cards c ON c.brand_id = q.brand_id GROUP BY c.id ORDER BY c.id LOOP
+    BEGIN
+      PERFORM 1 FROM public.loyalty_cards WHERE id = x.card_id FOR NO KEY UPDATE;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected OR serialization_failure OR SQLSTATE 'PT409' THEN
+      UPDATE public.loyalty_queue SET next_try_at = now() + interval '1 minute', last_error = 'busy'
+       WHERE id IN (SELECT id FROM public.loyalty_queue WHERE id = ANY (x.notes) AND done_at IS NULL FOR UPDATE SKIP LOCKED);
+      GET DIAGNOSTICS v_n = ROW_COUNT; v_failed := v_failed + v_n;
+      CONTINUE;
+    END;
+    FOREACH v_id IN ARRAY x.notes LOOP
+      v_ok := public.loyalty_work_note(v_id);
+      IF v_ok THEN v_done := v_done + 1; ELSIF NOT v_ok THEN v_failed := v_failed + 1; END IF;
+    END LOOP;
   END LOOP;
   RETURN jsonb_build_object('ok', true, 'done', v_done, 'failed', v_failed,
     'waiting', (SELECT count(*) FROM public.loyalty_queue WHERE done_at IS NULL AND next_try_at <= now()));

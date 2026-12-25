@@ -74,7 +74,8 @@ import { Button } from "../../../../src/components/ui/Button";
 import { EmptyState } from "../../../../src/components/ui/EmptyState";
 import { Icon } from "../../../../src/components/ui/Icon";
 import { IconChrome } from "../../../../src/components/ui/IconChrome";
-import { DoorLoyaltySlot, justCheckedIn, type DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
+import { DoorLoyalty } from "../../../../src/components/scanner/loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
 import { doorExtrasLine, readDoorExtras } from "../../../../src/components/scanner/doorExtras";
 import { doorBookedLine } from "../../../../src/utils/bookedStart";
 
@@ -517,7 +518,7 @@ export default function ScannerCameraRoute(): React.ReactElement {
           // #5022 — the result is on screen; the guest card follows by itself.
           setLoyaltyFor(
             (kind === "success" || kind === "duplicate") && result.ticketId !== null
-              ? justCheckedIn(`ticket:${result.ticketId}`)
+              ? { ref: `ticket:${result.ticketId}` }
               : null,
           );
           // issue #3281 PR8 — enrich day copy in the background when the
@@ -1009,7 +1010,7 @@ export default function ScannerCameraRoute(): React.ReactElement {
       </View>
 
       {/* #5022 — under the camera, so the next scan is always possible */}
-      <DoorLoyaltySlot eventId={event.id} checkIn={loyaltyFor} onClose={clearLoyalty} />
+      <DoorLoyalty part="DoorLoyaltySlot" eventId={event.id} checkIn={loyaltyFor} onClose={clearLoyalty} />
 
       {/* issue #3827 — find a guest without their QR */}
       <View style={styles.findWrap}>

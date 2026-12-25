@@ -50,8 +50,9 @@ import { Button } from "../ui/Button";
 import { Pill } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { doorExtrasLine, readDoorExtras } from "./doorExtras";
-import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "./loyalty/DoorLoyaltySlot";
-import { LoyaltyCardButton, useListTouch } from "./loyalty/LoyaltyCardButton";
+import { DoorLoyalty } from "./loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "./loyalty/DoorLoyaltySlot";
+import type { ListWatch } from "./loyalty/LoyaltyCardButton";
 import { bookedStartLine, doorBookedLine } from "../../utils/bookedStart";
 
 // issue #3827 — the guest-list client is its own chunk (__common ceiling).
@@ -239,7 +240,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         setLastAdmitted({ orderId: guest.orderId, admittedDateIds, at: Date.now() });
         setLoyaltyFor(
           copy !== null && (copy.kind === "success" || copy.kind === "duplicate")
-            ? justCheckedIn(loyaltyRefOf(guest.orderId, tickets.map((ticket) => ticket.ticketId)))
+            ? { ref: loyaltyRefOf(guest.orderId, tickets.map((ticket) => ticket.ticketId)) }
             : null,
         );
       } catch (error) {
@@ -261,7 +262,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       ? SEARCH_FAILED
       : null;
 
-  const { touch, watch } = useListTouch(eventId);
+  const [watch, setWatch] = useState<ListWatch>({}); // #5022
   const results = query.data?.orders ?? [];
   // issue #3281 — the admitted guest's extras from an answer read after the
   // admission, marked for the day admitted. Nothing while it is refreshing,
@@ -374,7 +375,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
           ) : null}
         </View>
       ) : null}
-      <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
+      <DoorLoyalty part="DoorLoyaltySlot" eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
       {admitError !== null ? (
         <View style={[styles.banner, styles.bannerError]} accessibilityLiveRegion="polite">
           <Text style={styles.bannerText}>{admitError}</Text>
@@ -468,12 +469,12 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
                     accessibilityLabel={`Admit all ${open.length} tickets for ${guest.displayName}`}
                   />
                 ) : null}
-                <LoyaltyCardButton
+                <DoorLoyalty part="LoyaltyCardButton"
                   eventId={eventId}
                   guestName={guest.displayName}
                   isIn={inside.length > 0}
-                  touch={touch}
-                  onPress={() => setLoyaltyFor(openedByName(loyaltyRefOf(guest.orderId, inside)))}
+                  setWatch={setWatch}
+                  onPress={() => setLoyaltyFor({ ref: loyaltyRefOf(guest.orderId, inside), opened: true })}
                 />
               </View>
             );

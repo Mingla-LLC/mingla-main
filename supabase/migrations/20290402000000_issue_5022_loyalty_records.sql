@@ -9,11 +9,11 @@
 --   SELECT count(*) FROM public.program_brand_rollouts
 --    WHERE program NOT IN ('discounts','referrals','creator_gigs');
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-CLOSED | issue #5022 | every loyalty_* table has RLS on, no policies, and no privilege for anon or authenticated
--- MINGLA-INVARIANT: I-5022-LOYALTY-OFF-BY-DEFAULT | issue #5022 | loyalty_on(brand) is false unless the loyalty_enabled flag is on AND the brand has a loyalty rollout row in pilot or ga
--- MINGLA-INVARIANT: I-5022-LOYALTY-APPEND-ONLY | issue #5022 | loyalty_entries, loyalty_reward_events and published loyalty_program_versions cannot be edited, and entries leave only after they are counted in an opening total or with the guest's own card
--- MINGLA-INVARIANT: I-5022-LOYALTY-COUNTED-ONCE | issue #5022 | a ticket or RSVP counts once on a program, ever: an account deletion leaves its id (never the person) in loyalty_counted, and a head start marks every night it stood for
--- MINGLA-INVARIANT: I-5022-LOYALTY-NO-DELETE-WITH-HOLDERS | issue #5022 | a loyalty program or card that anyone holds cannot be deleted, by any caller
+-- I-5022-LOYALTY-CLOSED (declared in earning test): every loyalty_* table has RLS on, no policies, and no privilege for anon or authenticated
+-- I-5022-LOYALTY-OFF-BY-DEFAULT (declared in earning test): loyalty_on(brand) is false unless the loyalty_enabled flag is on AND the brand has a loyalty rollout row in pilot or ga
+-- I-5022-LOYALTY-APPEND-ONLY (declared in earning test): loyalty_entries, loyalty_reward_events and published loyalty_program_versions cannot be edited, and entries leave only after they are counted in an opening total or with the guest's own card
+-- I-5022-LOYALTY-COUNTED-ONCE (declared in rules test): a ticket or RSVP counts once on a program, ever: an account deletion leaves its id (never the person) in loyalty_counted, and a head start marks every night it stood for
+-- I-5022-LOYALTY-NO-DELETE-WITH-HOLDERS (declared in programs test): a loyalty program or card that anyone holds cannot be deleted, by any caller
 
 BEGIN;
 
@@ -150,6 +150,11 @@ CREATE TABLE public.loyalty_balances (
   program_id uuid NOT NULL REFERENCES public.loyalty_programs(id) ON DELETE RESTRICT,
   -- The deal this guest was promised for the round they are on (visits).
   promise jsonb NOT NULL CHECK (jsonb_typeof(promise) = 'object'),
+  -- Check-ins that were undone can take a guest back to an earlier round. The
+  -- deals of the rounds they had already begun wait here, nearest first, so
+  -- filling that round again puts them where they were. The last one is the
+  -- round they were on, and a save adds its better parts to that one.
+  ahead jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(ahead) = 'array'),
   round integer NOT NULL DEFAULT 1 CHECK (round > 0),
   amount bigint NOT NULL DEFAULT 0,
   spend_left_minor bigint NOT NULL DEFAULT 0 CHECK (spend_left_minor >= 0),

@@ -64,8 +64,9 @@ import {
   rsvpCheckinLine,
   type RsvpPlusGuest,
 } from "../../utils/rsvpGuestDisplay";
-import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
-import { LoyaltyCardButton, useListTouch } from "../scanner/loyalty/LoyaltyCardButton";
+import { DoorLoyalty } from "../scanner/loyalty/DoorLoyalty";
+import type { DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
+import type { ListWatch } from "../scanner/loyalty/LoyaltyCardButton";
 import { RsvpGuestDetailSheet } from "./RsvpGuestDetailSheet";
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
 import { useEventRsvpContributionRefunds } from "../../hooks/useRsvpContributionRefunds";
@@ -236,7 +237,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   eventId,
   eventTitle, focusGuestId = null }) => {
   const insets = useSafeAreaInsets();
-  const { touch, watch } = useListTouch(eventId);
+  const [watch, setWatch] = useState<ListWatch>({}); // #5022
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useRsvpGuestList(eventId);
   const setStatus = useSetRsvpStatus(eventId);
@@ -471,7 +472,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
                 [pg.id]: outcome.checkedInAt ?? new Date().toISOString(),
               }));
               setSheetNoticeKind("success");
-              setLoyaltyFor(justCheckedIn(`guest:${pg.id}`));
+              setLoyaltyFor({ ref: `guest:${pg.id}` });
             } else {
               setSheetNoticeKind("error");
             }
@@ -570,18 +571,18 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           {trailing}
         </View>
       </View>
-      <LoyaltyCardButton
+      <DoorLoyalty part="LoyaltyCardButton"
         eventId={eventId}
         guestName={g.displayName}
         isIn={isConfirmed(g) && Boolean(g.checkedInAt)}
-        touch={touch}
+        setWatch={setWatch}
         style={styles.loyaltyOpen}
-        onPress={() => setLoyaltyFor(openedByName(`rsvp:${g.id}`))}
+        onPress={() => setLoyaltyFor({ ref: `rsvp:${g.id}`, opened: true })}
       />
       </View>
       </FocusRow>
     ),
-    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers, touch],
+    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
   );
 
   const renderHeader = (): React.ReactElement => (
@@ -763,7 +764,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         ) : null}
       </ScrollView>
 
-      <DoorLoyaltySlot
+      <DoorLoyalty part="DoorLoyaltySlot"
         eventId={eventId}
         checkIn={loyaltyInSheet ? null : loyaltyFor}
         onClose={() => setLoyaltyFor(null)}
@@ -780,15 +781,15 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         renderPlusLoyalty={(plusGuest) => (
           <>
             {plusGuest.checkedInAt !== null && loyaltyFor?.ref !== `guest:${plusGuest.id}` ? (
-              <LoyaltyCardButton
+              <DoorLoyalty part="LoyaltyCardButton"
                 eventId={eventId}
                 guestName={plusGuest.name}
                 isIn
-                touch={touch}
-                onPress={() => setLoyaltyFor(openedByName(`guest:${plusGuest.id}`))}
+                setWatch={setWatch}
+                onPress={() => setLoyaltyFor({ ref: `guest:${plusGuest.id}`, opened: true })}
               />
             ) : null}
-            <DoorLoyaltySlot
+            <DoorLoyalty part="DoorLoyaltySlot"
               eventId={eventId}
               checkIn={loyaltyFor?.ref === `guest:${plusGuest.id}` ? loyaltyFor : null}
               onClose={() => setLoyaltyFor(null)}

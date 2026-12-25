@@ -1,8 +1,8 @@
 -- Issue #5022: loyalty cards, step 2. Part 3: programs. Saving, better and
 -- worse, starting, stopping, closing and deleting.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-PROMISE | issue #5022 | a guest partway through a visits round is never moved to worse terms: a save can only merge the better parts into loyalty_balances.promise
--- MINGLA-INVARIANT: I-5022-LOYALTY-NOTICE | issue #5022 | a points change that is worse for guests waits 90 days, and saving again replaces it with a fresh 90 days
+-- I-5022-LOYALTY-PROMISE (declared in programs test): a guest partway through a visits round is never moved to worse terms: a save can only add the better parts to the newest round they have begun, and a round that opens again keeps the deal it ran on
+-- I-5022-LOYALTY-NOTICE (declared in programs test): a points change that is worse for guests waits 90 days, and saving again replaces it with a fresh 90 days
 
 BEGIN;
 
@@ -146,9 +146,11 @@ BEGIN
   INSERT INTO public.loyalty_messages(account_id, card_id, kind, about, app, target, channels, promo, title, body, private_body, data, send_after)
   SELECT p_account_id, p_card_id, p_kind, p_about, 'explorer', 'loyalty_card', p_channels, p_promo, p_title, p_body, p_private,
          jsonb_build_object('cardId', c.id, 'brandId', c.brand_id) || p_data, p_send_after
-    FROM public.loyalty_cards c LEFT JOIN public.brands b ON b.id = c.brand_id
-   WHERE c.id = p_card_id
+    FROM auth.users u CROSS JOIN public.loyalty_cards c LEFT JOIN public.brands b ON b.id = c.brand_id
+   WHERE u.id = p_account_id AND c.id = p_card_id
      AND NOT EXISTS (SELECT 1 FROM public.blocked_users x WHERE x.blocker_id = p_account_id AND x.blocked_id = b.account_id)
+  -- An account being deleted right now is waited for, and then hears nothing.
+  FOR KEY SHARE OF u
   -- Two tickets worked out one after the other are still one message.
   ON CONFLICT (account_id, kind, about) DO UPDATE SET title = EXCLUDED.title, body = EXCLUDED.body
    WHERE public.loyalty_messages.sent_at IS NULL AND EXCLUDED.kind IN ('stamp_added','points_added');
@@ -165,6 +167,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
       SELECT m.user_id FROM public.brand_team_members m WHERE m.brand_id = b.id AND public.loyalty_role(b.id, m.user_id) = 'brand_admin') who
     JOIN auth.users u ON u.id = who.id
    WHERE c.id = p_card_id
+  FOR KEY SHARE OF u
   ON CONFLICT (account_id, kind, about) DO NOTHING
 $fn$;
 
@@ -346,11 +349,15 @@ BEGIN
           -- this save fills starts on what new people get.
           UPDATE public.loyalty_programs SET live_version_id = v_version WHERE id = g.id;
         END IF;
-        -- Everyone partway keeps their deal, with only the better parts added.
+        -- Everyone partway keeps their deal, with only the better parts added, on
+        -- the newest round they have begun. An earlier round that undone check-ins
+        -- opened again stays on its own deal, so putting them back changes nothing.
         PERFORM 1 FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id JOIN public.loyalty_balances q ON q.holder_id = h.id AND q.program_id = g.id ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h;
-        FOR x IN SELECT DISTINCT promise FROM public.loyalty_balances WHERE program_id = g.id LOOP
+        FOR x IN SELECT DISTINCT COALESCE(ahead->-1, promise) AS promise FROM public.loyalty_balances WHERE program_id = g.id LOOP
           v_merged := public.loyalty_compare(x.promise, v_deal, g.currency)->'merged';
-          UPDATE public.loyalty_balances SET promise = v_merged WHERE program_id = g.id AND promise = x.promise AND promise <> v_merged;
+          CONTINUE WHEN v_merged = x.promise;
+          UPDATE public.loyalty_balances SET promise = v_merged WHERE program_id = g.id AND ahead = '[]' AND promise = x.promise;
+          UPDATE public.loyalty_balances SET ahead = (ahead - -1) || jsonb_build_array(v_merged) WHERE program_id = g.id AND ahead <> '[]' AND ahead->-1 = x.promise;
         END LOOP;
         FOR x IN SELECT id FROM public.loyalty_balances WHERE program_id = g.id AND amount >= (promise->>'visitsNeeded')::bigint LOOP
           PERFORM public.loyalty_settle_rounds(x.id);

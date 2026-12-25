@@ -35,10 +35,16 @@ export function buyerLoyaltyDeal(offer: LoyaltyOffer): string | null {
     : `${nearest.title} at ${Number(nearest.price).toLocaleString("en")}\u00a0points`;
 }
 
-export interface BuyerLoyaltyConfirmed {
-  /** People this order or RSVP covers, the buyer included. */
-  people: number;
+interface Receipt {
+  lines: readonly { qty: number; addOn?: true }[];
 }
+
+/** People this order or RSVP covers, the buyer included; or the receipt that says. */
+export type BuyerLoyaltyConfirmed = { people: number } | { receipt: Receipt | null | undefined };
+
+/** Places an order holds: add-ons aren't people. */
+export const placesInReceipt = (receipt: Receipt | null | undefined): number =>
+  (receipt?.lines ?? []).reduce((sum, line) => (line.addOn === true ? sum : sum + line.qty), 0);
 
 /** The lines under the title: the deal on a page, what to do after buying. */
 export function buyerLoyaltyLines(
@@ -46,7 +52,8 @@ export function buyerLoyaltyLines(
   confirmed: BuyerLoyaltyConfirmed | null,
 ): string[] {
   if (confirmed !== null) {
-    return confirmed.people > 1
+    const people = "people" in confirmed ? confirmed.people : placesInReceipt(confirmed.receipt);
+    return people > 1
       ? [BUYER_LOYALTY_KEEP, BUYER_LOYALTY_FRIENDS]
       : [BUYER_LOYALTY_KEEP];
   }

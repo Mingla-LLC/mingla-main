@@ -537,6 +537,18 @@ describe("above 30%, and a start that's refused", () => {
     expect(byId("loyalty-over-thirty-sheet")).toHaveLength(0);
   });
 
+  it.each<[string, (card: any) => void, boolean]>([
+    ["a Visits reward could still come back", () => undefined, true],
+    ["nobody was ever given one", (card) => { card.rewardsGiven = 0; }, false],
+    ["only Points is running", (card) => { card.programs = card.programs.filter((program: any) => program.kind === "points"); }, false],
+    ["Visits is closed", (card) => { card.programs[0].stage = "closed"; }, false],
+  ])("a used reward that still counts is explained only when it can be: %s", async (_when, change, said) => {
+    past(change);
+    await open("Card");
+    await press("loyalty-over-thirty-open");
+    expect(words().includes("A reward someone has used can still count for a while, in case it has to be given back. That’s usually 7 days, and longer if they say they never got it.")).toBe(said);
+  });
+
   it("says nothing at 30% or under, and never calls a card past it 30%", async () => {
     withCard((card) => { card.totalBackBps = 3000; });
     await open("Card");
@@ -582,6 +594,7 @@ describe("above 30%, and a start that's refused", () => {
     ["not_free", ids.visits, "Edit it to say what people usually spend, then start it."],
     ["too_far", POINTS, "Edit it to add a smaller reward or give back more, then start it."],
     ["over_thirty", ids.visits, "Edit it to give back less, then start it."],
+    ["too_many_rewards", POINTS, "Edit it to keep some of the ones you have, or start it later."],
   ])("start refused with %s says what to change and opens the form", async (code, programId, part) => {
     withCard((card) => { card.programs.forEach((program: any) => Object.assign(program, { stage: "draft", people: 0, canDelete: true })); });
     answers.loyalty_program_stage = refusal(code);
@@ -590,8 +603,12 @@ describe("above 30%, and a start that's refused", () => {
     expect(sent("loyalty_program_stage")).toEqual([expect.objectContaining({ p_action: "start", p_preview: true })]);
     expect(words()).toContain(part);
     expect(byId("loyalty-stage-confirm")).toHaveLength(0);
-    await press("loyalty-stage-edit");
-    expect(mockPush).toHaveBeenCalledWith(`/brand/${ids.brand}/loyalty/edit?program=${programId}`);
+    // Two taps in the same instant open the form once.
+    const { onPress } = byId("loyalty-stage-edit")[0].props;
+    mockPush.mockClear();
+    await act(async () => { onPress(); onPress(); });
+    await settle();
+    expect(mockPush.mock.calls).toEqual([[`/brand/${ids.brand}/loyalty/edit?program=${programId}`]]);
     expect(byId("loyalty-stage-start")).toHaveLength(0);
   });
 

@@ -96,7 +96,6 @@ import {
 } from "../../../src/analytics/publicParityWebAdapter";
 import { buildAdViewContentPayload } from "../../../src/analytics/adViewContentPayload";
 import { ExperiencePreview } from "../../../src/components/experience/ExperiencePreview";
-import { BuyerLoyaltySlot, buyerLoyaltyColors } from "../../../src/components/buyer/BuyerLoyaltySlot";
 import {
   publicAddOnsPickSlot,
   type PageAddOnPicks,
@@ -117,6 +116,12 @@ import {
 // issue #3284 — the refund ladder's chunk starts with this page's data fetch.
 import { loadOfferingRefundLadder } from "@mingla/offering-rendering/LazyOfferingRefundLadder";
 
+// #5022 — the loyalty line waits until the page is idle; the page is whole without it.
+const BuyerLoyaltyLine = React.lazy(() =>
+  new Promise((idle) => (globalThis.requestIdleCallback ?? ((run) => setTimeout(run, 2000)))(idle))
+    .then(() => import("../../../src/components/buyer/BuyerLoyaltyLine"))
+    .catch(() => ({ default: (): null => null })),
+);
 const SeeWhosGoingGate = React.lazy(
   () => import("../../../src/components/event/SeeWhosGoingGate"),
 );
@@ -1179,11 +1184,13 @@ const ResolvedExperiencePage: React.FC<{
             />
           </React.Suspense>
           {/* #5022 — only when this experience counts toward the host's loyalty card. */}
-          <BuyerLoyaltySlot
-            brandId={brand.id}
-            eventId={experience.id}
-            colors={buyerLoyaltyColors(palette)}
-          />
+          <React.Suspense fallback={null}>
+            <BuyerLoyaltyLine
+              brandId={brand.id}
+              eventId={experience.id}
+              colors={palette}
+            />
+          </React.Suspense>
           </>
         }
         presentedByFollowerCount={

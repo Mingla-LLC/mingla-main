@@ -5,6 +5,8 @@
  * count, print the server's own line, or show a group's line to one person ->
  * red.
  */
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import examples from "../../../../../packages/loyalty-contract/src/examples.json";
 
@@ -37,18 +39,15 @@ jest.mock("../../../services/supabase", () => ({
   supabase: { rpc: (...args: unknown[]) => mockRpc(...args) },
 }));
 
-const { BuyerLoyaltySlot, placesInReceipt } = require("../BuyerLoyaltySlot");
-const { buyerLoyaltyDeal } = require("../buyerLoyaltyWords");
+const { default: BuyerLoyaltyLine } = require("../BuyerLoyaltyLine");
+const { buyerLoyaltyDeal, placesInReceipt } = require("../buyerLoyaltyWords");
 
 const good = (): any => JSON.parse(JSON.stringify((examples as any).answers.loyalty_offer));
 const colors = { card: "#111", border: "#222", text: "#fff", textSoft: "#ccc" };
 
-let idle: (() => void)[];
 let screen: Renderer | undefined;
 beforeEach(() => {
-  idle = [];
   mockPlatform.OS = "web";
-  (globalThis as any).requestIdleCallback = (run: () => void) => idle.push(run);
   (globalThis as any).requestAnimationFrame = (run: () => void) => setTimeout(run, 0);
   (globalThis as any).cancelAnimationFrame = (id: number) => clearTimeout(id);
   mockRpc.mockReset().mockResolvedValue({ data: good(), error: null });
@@ -68,14 +67,13 @@ const settle = async (): Promise<void> => {
 async function show(props: object = {}): Promise<Renderer> {
   await act(async () => {
     screen = TestRenderer.create(
-      <BuyerLoyaltySlot brandId="b1" eventId="e1" colors={colors} {...props} />,
+      <BuyerLoyaltyLine brandId="b1" eventId="e1" colors={colors} {...props} />,
     );
   });
   return screen as Renderer;
 }
-async function showIdle(props: object = {}): Promise<Renderer> {
+async function showSettled(props: object = {}): Promise<Renderer> {
   const shown = await show(props);
-  idle.forEach((run) => run());
   await settle();
   return shown;
 }
@@ -85,23 +83,74 @@ const words = (shown: Renderer): string =>
     .map((node) => node.children.join(""))
     .join(" | ");
 
-it("asks nothing and draws nothing until the browser is idle", async () => {
-  const shown = await show();
-  await settle();
+it("does nothing in the native apps or without a host", async () => {
+  expect((await showSettled({ brandId: null })).toJSON()).toBeNull();
+  mockPlatform.OS = "ios";
+  expect((await showSettled()).toJSON()).toBeNull();
   expect(mockRpc).not.toHaveBeenCalled();
-  expect(shown.toJSON()).toBeNull();
-  idle.forEach((run) => run());
-  await settle();
-  expect(mockRpc).toHaveBeenCalledTimes(1);
-  expect(mockRpc).toHaveBeenCalledWith("loyalty_offer", { p_brand_id: "b1", p_event_id: "e1" });
-  expect(words(shown)).toContain("Counts toward your loyalty card");
+});
+
+describe.each([
+  "app/checkout/[eventId]/confirm.tsx",
+  "app/checkout-experience/[experienceEventId]/confirm.tsx",
+  "app/exp/[brandSlug]/[experienceSlug].tsx",
+  "src/components/brand/PublicBrandPage.tsx",
+  "src/components/event/PublicEventPage.tsx",
+])("the line on %s", (file) => {
+  // The page's own few lines, run with a stand-in for the download.
+  const source = fs.readFileSync(path.resolve(__dirname, "../../../..", file), "utf8");
+  const [, made] = /const BuyerLoyaltyLine = (React\.lazy\([\s\S]*?\n\));/.exec(source) ?? [];
+  const lineOf = (load: () => Promise<unknown>): React.ComponentType<object> =>
+    new Function("React", "load", `return ${made.replace(/import\("[^"]*\/BuyerLoyaltyLine"\)/, "load()").replace("(): null =>", "() =>")}`)(React, load);
+  let idle: (() => void)[];
+  beforeEach(() => {
+    idle = [];
+    (globalThis as any).requestIdleCallback = (run: () => void) => idle.push(run);
+  });
+  afterEach(() => {
+    delete (globalThis as any).requestIdleCallback;
+  });
+  const page = async (Line: React.ComponentType<object>): Promise<void> => {
+    await act(async () => {
+      screen = TestRenderer.create(
+        <>
+          {"the page"}
+          <React.Suspense fallback={null}>
+            <Line {...{ brandId: "b1", eventId: "e1", colors }} />
+          </React.Suspense>
+        </>,
+      );
+    });
+    await settle();
+  };
+
+  it("is fetched, and asks, only once the browser is idle", async () => {
+    const load = jest.fn(async () => ({ default: BuyerLoyaltyLine }));
+    await page(lineOf(load));
+    expect(load).not.toHaveBeenCalled();
+    expect(screen!.toJSON()).toBe("the page");
+    idle.forEach((run) => run());
+    await settle();
+    expect(mockRpc.mock.calls).toEqual([["loyalty_offer", { p_brand_id: "b1", p_event_id: "e1" }]]);
+    expect(words(screen!)).toContain("Counts toward your loyalty card");
+  });
+
+  it("that can't load leaves the page whole", async () => {
+    const load = jest.fn(() => Promise.reject(new Error("Loading module failed")));
+    await page(lineOf(load));
+    idle.forEach((run) => run());
+    await settle();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(screen!.toJSON()).toBe("the page");
+    expect(source.split("<BuyerLoyaltyLine\n").slice(0, -1).every((before) => before.trimEnd().endsWith("<React.Suspense fallback={null}>"))).toBe(true);
+  });
 });
 
 it("says the deal from its own numbers, never the server's own line", async () => {
   const answer = good();
   answer.offer.line = "SERVER WORDS";
   mockRpc.mockResolvedValue({ data: answer, error: null });
-  const shown = words(await showIdle());
+  const shown = words(await showSettled());
   expect(shown).toContain(buyerLoyaltyDeal(answer.offer));
   expect(shown).not.toContain("SERVER WORDS");
 });
@@ -115,17 +164,17 @@ it.each<[string, () => Promise<unknown>]>([
   ["no connection", async () => Promise.reject(new Error("Failed to fetch"))],
 ])("draws nothing for %s", async (_why, answer) => {
   mockRpc.mockImplementation(answer);
-  const shown = await showIdle();
+  const shown = await showSettled();
   expect(mockRpc).toHaveBeenCalledTimes(1);
   expect(shown.toJSON()).toBeNull();
 });
 
 it("tells one buyer to keep the visit, and a group to pass the tickets on", async () => {
-  const one = words(await showIdle({ confirmed: { people: 1 } }));
+  const one = words(await showSettled({ confirmed: { people: 1 } }));
   expect(one).toContain("Get the app to keep this visit.");
   expect(one).not.toContain("Send your friends");
   void act(() => screen?.unmount());
-  const group = words(await showIdle({ confirmed: { people: 3 } }));
+  const group = words(await showSettled({ confirmed: { people: 3 } }));
   expect(group).toContain("Get the app to keep this visit.");
   expect(group).toContain("Send your friends their tickets so they earn too.");
 });
@@ -133,13 +182,6 @@ it("tells one buyer to keep the visit, and a group to pass the tickets on", asyn
 it("counts people, not add-ons, and nobody for a missing receipt", () => {
   expect(placesInReceipt({ lines: [{ qty: 2 }, { qty: 5, addOn: true }, { qty: 1 }] })).toBe(3);
   expect(placesInReceipt(null)).toBe(0);
-});
-
-it("does nothing in the native apps or without a host", async () => {
-  await showIdle({ brandId: null });
-  mockPlatform.OS = "ios";
-  await showIdle();
-  expect(mockRpc).not.toHaveBeenCalled();
 });
 
 it("gives a points deal its nearest reward", () => {

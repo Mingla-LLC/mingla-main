@@ -27,6 +27,10 @@ export function OverThirtyNote({ card, onOpen }: { card: LoyaltyHostCard; onOpen
   );
 }
 
+/** Whether a used reward could be part of the number: only on Visits, and only once one was given. */
+export const usedMayCount = (card: LoyaltyHostCard): boolean =>
+  card.rewardsGiven > 0 && card.programs.some((program) => program.kind === "visits" && program.stage !== "draft" && program.stage !== "closed");
+
 /** What the host can still do, for the person looking and the programs they have. */
 export function overThirtySteps(card: LoyaltyHostCard): string[] {
   if (!card.can.edit) return ["Owners and admins can change the programs."];
@@ -74,6 +78,11 @@ export function OverThirtySheet({
       {say(
         "This number is the most a guest could get back. It counts the best deal anyone still has, including older deals and programs that are closing. It also goes up when people spend less.",
       )}
+      {isOverThirty(card) && usedMayCount(card)
+        ? say(
+            "A reward someone has used can still count for a while, in case it has to be given back. That’s usually 7 days, and longer if they say they never got it.",
+          )
+        : null}
       <SectionLabel>Your guests</SectionLabel>
       {say("They keep what they were promised. Nothing is taken away.")}
       {isOverThirty(card) ? (

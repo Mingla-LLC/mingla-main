@@ -142,6 +142,12 @@ import {
   type GuestFunnelEntity,
 } from "../../services/guestFunnelLink";
 
+// #5022 — the loyalty line waits until the page is idle; the page is whole without it.
+const BuyerLoyaltyLine = React.lazy(() =>
+  new Promise((idle) => (globalThis.requestIdleCallback ?? ((run) => setTimeout(run, 2000)))(idle))
+    .then(() => import("../buyer/BuyerLoyaltyLine"))
+    .catch(() => ({ default: (): null => null })),
+);
 // #4518 — loaded on intent (a tap on "Join waitlist"), not at boot: the
 // sheet was in the eager shared chunk of every Host web page.
 // issue #3281 S6 — the RSVP form's free add-on picker and its read, one
@@ -225,7 +231,6 @@ import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
 import { useBrandList, type Brand } from "../../store/currentBrandStore";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { PresentedByActions } from "../brandContact/PresentedByActions";
-import { BuyerLoyaltySlot, buyerLoyaltyColors } from "../buyer/BuyerLoyaltySlot";
 import {
   useBrandMessage,
   viewerNameFromUser,
@@ -1236,11 +1241,13 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
         testID="public-event-presented-by-message"
       />
       {/* #5022 — only when this event counts toward the host's loyalty card. */}
-      <BuyerLoyaltySlot
-        brandId={brand.id}
-        eventId={event.id}
-        colors={buyerLoyaltyColors(palette)}
-      />
+      <React.Suspense fallback={null}>
+        <BuyerLoyaltyLine
+          brandId={brand.id}
+          eventId={event.id}
+          colors={palette}
+        />
+      </React.Suspense>
       </>
     );
 
@@ -1992,12 +1999,14 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
             ) : null}
             {/* #5022 — keep this visit, when this event counts. */}
             {rsvpGoingPeople !== null ? (
-              <BuyerLoyaltySlot
-                brandId={event.brandId ?? null}
-                eventId={event.id}
-                colors={buyerLoyaltyColors(palette)}
-                confirmed={{ people: rsvpGoingPeople }}
-              />
+              <React.Suspense fallback={null}>
+                <BuyerLoyaltyLine
+                  brandId={event.brandId ?? null}
+                  eventId={event.id}
+                  colors={palette}
+                  confirmed={{ people: rsvpGoingPeople }}
+                />
+              </React.Suspense>
             ) : null}
           </>
         );

@@ -6,7 +6,6 @@
 import type { LoyaltyDoorCard, LoyaltyRefusalCode } from "@mingla/loyalty-contract";
 
 import { supabase } from "../../../services/supabase";
-import { checkLoyaltyStillOn, noteLoyaltyOn } from "./doorLoyaltyOn";
 
 export const DOOR_CARD_WAIT_MS = 2000;
 export const DOOR_GIVE_WAIT_MS = 10000;
@@ -76,8 +75,16 @@ export type DoorLook =
   /** Nothing to show, and why, for staff who asked to see it. */
   | { card: null; words: string };
 
+/** Told when a look says whether this guest has a card here. */
+export type OnAnswer = (hasCard: boolean) => void;
+
 /** A person pressed a button and is waiting, so this may take longer than after a check-in. */
-export async function lookUpDoorCard(eventId: string, ref: string, wait = DOOR_GIVE_WAIT_MS): Promise<DoorLook> {
+export async function lookUpDoorCard(
+  eventId: string,
+  ref: string,
+  onAnswer?: OnAnswer,
+  wait = DOOR_GIVE_WAIT_MS,
+): Promise<DoorLook> {
   try {
     const { data, error } = await within<{ data: unknown; error: unknown }>(
       supabase.rpc("loyalty_door_card", { p_event_id: eventId, p_ref: ref }),
@@ -89,10 +96,10 @@ export async function lookUpDoorCard(eventId: string, ref: string, wait = DOOR_G
     const card = readDoorCard(data);
     if (card === null) {
       const empty = isObject(data.door) && data.door.state === "nothing";
-      if (empty) void checkLoyaltyStillOn(eventId);
+      if (empty) onAnswer?.(false);
       return { card: null, words: empty ? "They don’t have a loyalty card here yet." : NO_LOOK };
     }
-    noteLoyaltyOn(eventId);
+    onAnswer?.(true);
     return { card, words: null };
   } catch {
     return { card: null, words: NO_LOOK };
@@ -100,8 +107,8 @@ export async function lookUpDoorCard(eventId: string, ref: string, wait = DOOR_G
 }
 
 /** After a check-in. The guest is already in: a card that can't load shows nothing. */
-export async function fetchDoorCard(eventId: string, ref: string): Promise<LoyaltyDoorCard | null> {
-  return (await lookUpDoorCard(eventId, ref, DOOR_CARD_WAIT_MS)).card;
+export async function fetchDoorCard(eventId: string, ref: string, onAnswer?: OnAnswer): Promise<LoyaltyDoorCard | null> {
+  return (await lookUpDoorCard(eventId, ref, onAnswer, DOOR_CARD_WAIT_MS)).card;
 }
 
 export type DoorAction = "given" | "cant" | "undo";

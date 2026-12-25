@@ -6,7 +6,7 @@
   "gateway_reason": "Only the service-role scheduled job may advance discount lifecycle notifications; the handler verifies the bearer again before calling service-only RPCs.",
   "env": {
     "migration_fallback_top_level": [],
-    "optional_top_level": [],
+    "optional_top_level": ["RESEND_API_KEY"],
     "required_bundle_fields": {},
     "required_top_level": ["app.qr_token_pepper"]
   }
