@@ -38,6 +38,20 @@
 //   RA-15 the rest of the edit is checked before money moves.
 //   RA-16 a visibility leg already written is not sent again.
 //
+// Bundle 7c — the server is asked before any refund:
+//   RA-17 the check carries the exact save and the exact refunds that follow,
+//         and comes first.
+//   RA-18 each refusal → no refund, no save, its own words; the host can try
+//         again.
+//   RA-19 no clear answer (missing function, offline, null, malformed) → no
+//         refund, no save, reported.
+//   RA-20 not allowed → says so; nothing refunded.
+//   RA-21 every leg saved on its own (visibility, refund terms, the cover's
+//         check, the tax check) runs before the check and the refunds; one
+//         that fails refunds nobody.
+//   RA-22 the save stops after visibility was saved → the host is told so.
+//   RA-23 lower refund terms with the change → told to lower them afterwards.
+//
 // FAILS-ON-REVERT: any residual kind left out of the block (or the block
 // narrowed to date drops) → RA-1/RA-2; the save-catch verdict → RA-3; the
 // "none" verdict back to a dialog → RA-4; the fresh read back to the cached
@@ -45,7 +59,10 @@
 // orders invalidation → RA-8; the catch's recurrence words → RA-12; the
 // confirmed-set check → RA-10; the one-run guard → RA-13; the whole edit
 // resumed → RA-14; the rest of the edit validated before any refund → RA-15;
-// the written visibility leg left out of the resume → RA-16. (The plan and
+// the written visibility leg left out of the resume → RA-16; the check
+// skipped, moved after the refunds or read as a yes → RA-17/18/19; the refunds
+// back before the save's own legs → RA-21; the "was saved" note dropped from
+// any stop → RA-22. (The plan and
 // the words are pinned in
 // src/services/__tests__/issue_3281_refund_all_plan.implementor.test.ts.)
 
@@ -81,6 +98,7 @@ const { act } = TestRenderer;
 
 type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
 const mockRpc = jest.fn<(name: string, args: Record<string, unknown>) => Promise<RpcResult>>();
+const mockPreflight = jest.fn<(args: Record<string, unknown>) => Promise<RpcResult>>();
 type InvokeResult = { data: unknown; error: unknown };
 const mockInvoke = jest.fn<(name: string, options: { body: Record<string, unknown> }) => Promise<InvokeResult>>();
 
@@ -109,7 +127,10 @@ const dateRowsQuery = {
 jest.mock("../../../services/supabase", () => ({
   supabase: {
     from: () => dateRowsQuery,
-    rpc: (name: string, args: Record<string, unknown>) => mockRpc(name, args),
+    // issue #3281 (bundle 7c) — the check has its own probe, a yes unless a
+    // test says otherwise.
+    rpc: (name: string, args: Record<string, unknown>) =>
+      name === "business_preflight_refund_all_save" ? mockPreflight(args) : mockRpc(name, args),
     functions: {
       invoke: (name: string, options: { body: Record<string, unknown> }) =>
         mockInvoke(name, options),
@@ -221,12 +242,14 @@ jest.mock("../../../hooks/useBrands", () => ({
 jest.mock("../../../hooks/useBrandStripeStatus", () => ({
   useBrandStripeStatus: () => ({ data: undefined }),
 }));
+const mockAttestCover = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockAttestTax = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.mock("../../../services/eventCoverMediaService", () => ({
-  attestEventCoverSelection: jest.fn(),
+  attestEventCoverSelection: (...args: unknown[]) => mockAttestCover(...args),
   EventCoverMediaError: class EventCoverMediaError extends Error {},
 }));
 jest.mock("../../../services/pricingSwitchesService", () => ({
-  refreshBrandTaxRegistrationAttestation: jest.fn(),
+  refreshBrandTaxRegistrationAttestation: (...args: unknown[]) => mockAttestTax(...args),
 }));
 jest.mock("../../../services/rsvpEvents", () => ({ updateLiveRsvp: jest.fn() }));
 jest.mock("../../../utils/rsvpHubMetrics", () => ({ rsvpEditNoticeCopy: () => "" }));
@@ -505,6 +528,11 @@ beforeEach(() => {
   mockRouter.push.mockClear();
   mockInvoke.mockReset();
   mockInvoke.mockImplementation(refundOk);
+  mockPreflight.mockReset();
+  mockPreflight.mockImplementation(async () => ({ data: { ok: true }, error: null }));
+  mockAttestCover.mockReset();
+  mockAttestTax.mockReset();
+  mockAttestTax.mockImplementation(async () => undefined);
   mockRpc.mockReset();
   mockRpc.mockImplementation(async (name) =>
     name === "business_update_live_event_atomic"
@@ -879,6 +907,7 @@ describe("#3281 bundle 5 — refund-all runs only when it refunds every ticket h
     await flush(800);
 
     expect(readsAtRefund).toEqual([1]);
+    expect(mockPreflight).toHaveBeenCalledTimes(1);
     expect(invokedOrders()).toEqual(["paid-a"]);
     expect(atomicCalls()).toHaveLength(1);
     expect(toastMessage(tree)).toBe("Refunded all 1 buyer. Schedule updated.");
@@ -953,6 +982,343 @@ describe("#3281 bundle 5 — refund-all runs only when it refunds every ticket h
     expect(lastSave().when.acknowledgeSoldImpact).toBe(true);
     expect(lastSave().core).not.toHaveProperty("visibility");
     expect(toastMessage(tree)).toBe("Refunded all 1 buyer. Schedule updated.");
+    await act(async () => tree.unmount());
+  });
+
+  // ── bundle 7c: the server is asked before any refund ──────────────────────
+
+  const heldSunday = { held_start_at: "2099-12-20T20:00:00+00:00", held_timezone: "Europe/London" };
+  const nothingMoved = (): void => {
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(ackSaves()).toHaveLength(0);
+  };
+  /** What reached the server, in order. */
+  const recordSteps = (): string[] => {
+    const steps: string[] = [];
+    const rpc = mockRpc.getMockImplementation();
+    mockRpc.mockImplementation(async (name, args) => {
+      if (name.startsWith("business_")) steps.push(name);
+      return rpc?.(name, args) ?? { data: 0, error: null };
+    });
+    mockPreflight.mockImplementation(async () => {
+      steps.push("check");
+      return { data: { ok: true }, error: null };
+    });
+    mockInvoke.mockImplementation(async (name, options) => {
+      steps.push(`refund ${String(options.body.order_id)}`);
+      return refundOk(name, options);
+    });
+    return steps;
+  };
+
+  test("RA-17 the check comes first and carries the very save and refunds that follow", async () => {
+    serverOrders = [
+      paidA,
+      order("bogo", {
+        lines: [
+          { ...line("bogo-paid", 25), quantity: 3, refundedQuantity: 1 },
+          { ...line("bogo-free", 0), freeWithOrderLineItemId: "bogo-paid" },
+        ],
+      }),
+    ];
+    const steps = recordSteps();
+    const { tree } = await mountEditor({ ...liveEvent, clientRevision: 6 });
+    await saveChange(tree, {
+      ...dropSunday,
+      name: "Rooftop Sessions Late",
+      themeOverrides: { color: "#112233", color2: "#445566" },
+    });
+    await confirmDialog(tree);
+
+    expect(steps).toEqual(["check", "refund paid-a", "refund bogo", "business_update_live_event_atomic"]);
+    const { p_orders: orders, ...asked } = mockPreflight.mock.calls[0][0];
+    expect(asked).toEqual(atomicCalls()[0]);
+    expect(asked.p_client_revision).toBe(7);
+    expect(lastSave().core.name).toBe("Rooftop Sessions Late");
+    expect(lastSave().when.acknowledgeSoldImpact).toBe(true);
+    expect(orders).toEqual(
+      mockInvoke.mock.calls.map((c) => ({ order_id: c[1].body.order_id, lines: c[1].body.lines })),
+    );
+    expect((orders as Array<{ lines: unknown }>)[1].lines).toEqual([
+      { order_line_item_id: "bogo-paid", quantity: 2, amount_cents: 5000 },
+    ]);
+    expect(mockInvoke.mock.calls.every((c) => c[1].body.reason === asked.p_reason)).toBe(true);
+    await act(async () => tree.unmount());
+  });
+
+  const refusedCases: Array<[string, Record<string, unknown>, string, string, string]> = [
+    ["a pass that outlives its refund",
+      { stage: "save", code: "multi_date_remove_with_sales", hold: "live_pass", ...heldSunday },
+      "This date has to stay", "Open Orders",
+      "Sun 20 Dec can't be removed: a ticket for it would still be live after the refunds. It may have been scanned already or sent to someone else. Keep that date and save again. No money has moved."],
+    ["an order still open",
+      { stage: "save", code: "multi_date_remove_with_sales", hold: "live_order", ...heldSunday },
+      "This date has to stay", "Open Orders",
+      "Sun 20 Dec can't be removed: an order for it would still be open after the refunds. Someone may be paying right now, or the order may include a free ticket. Keep that date and save again. No money has moved."],
+    ["a scan",
+      { stage: "save", code: "multi_date_remove_with_sales", hold: "scan_recorded", ...heldSunday },
+      "This date has to stay", "OK",
+      "Sun 20 Dec can't be removed: tickets have already been scanned for it. Keep that date and save again. No money has moved."],
+    ["a payout, its date unread",
+      { stage: "save", code: "event_date_match_ambiguous", hold: "payout_release" },
+      "This date has to stay", "OK",
+      "One of these dates can't be changed this way: money from it is already being paid out. Put its times back and save again. No money has moved."],
+    ["an order that can't be refunded",
+      { stage: "refund", code: "line_overrefund", order_id: "paid-b" },
+      "An order can't be refunded", "Open Orders",
+      "Buyer paid-b's order can't be refunded in full right now. A refund may already be on its way, or part of it may already be refunded. Check it in Orders, then save again. No money has moved."],
+    ["a brand with no payment account",
+      { stage: "refund", code: "missing_connected_account", order_id: "paid-a" },
+      "Refunds aren't set up", "OK",
+      "This brand's payment account isn't connected, so buyers can't be refunded. Connect it in Payments, then save again. No money has moved."],
+    ["a time the clocks skip",
+      { stage: "save", code: "event_date_dst_invalid" },
+      "This change can't be saved", "OK",
+      "That local time doesn't exist or occurs twice. Pick another time. No money has moved."],
+    ["the same night twice",
+      { stage: "save", code: "event_date_duplicate" },
+      "This change can't be saved", "OK",
+      "Two of the dates have the same day and time. Change or remove one. No money has moved."],
+    ["someone else's edit",
+      { stage: "save", code: "stale_client_revision" },
+      "This event has changed", "OK",
+      "Someone else updated this event while you had it open. Reopen it and make your change again. No money has moved."],
+    ["a ticket left with no day",
+      { stage: "save", code: "tier_day_scope_empty" },
+      "This change can't be saved", "OK",
+      "A ticket has no days left. Pick at least one day, or choose All dates. No money has moved."],
+  ];
+
+  test.each(refusedCases)(
+    "RA-18 the check refuses for %s: nobody is refunded, and the host can try again",
+    async (_label, answer, title, label, body) => {
+      serverOrders = [paidA, paidB];
+      mockPreflight.mockImplementationOnce(async () => ({ data: { ok: false, ...answer }, error: null }));
+      const { tree } = await mountEditor();
+      await saveChange(tree, dropSunday);
+      expect(rejectDialog(tree)?.props.title).toBe("Refund all & change?");
+      await confirmDialog(tree);
+
+      nothingMoved();
+      const dialog = rejectDialog(tree);
+      expect(dialog?.props.title).toBe(title);
+      expect(dialog?.props.confirmLabel).toBe(label);
+      expect(String(dialog?.props.description)).toBe(body);
+      expect(dialog?.props.variant).toBe("simple");
+      await confirmDialog(tree);
+      expect(rejectDialog(tree)).toBeUndefined();
+      expect(mockRouter.push.mock.calls).toEqual(
+        label === "Open Orders" ? [["/event/event-3281/orders"]] : [],
+      );
+      nothingMoved();
+
+      // The run is over: the same change can be sent again.
+      await saveChange(tree, dropSunday);
+      await confirmDialog(tree);
+      expect(invokedOrders()).toEqual(["paid-a", "paid-b"]);
+      expect(ackSaves()).toHaveLength(1);
+      await act(async () => tree.unmount());
+    },
+  );
+
+  const unclear: Array<[string, () => Promise<RpcResult>]> = [
+    ["the function is missing", async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } })],
+    ["the network is down", async () => { throw new Error("Network request failed"); }],
+    ["the server times out", async () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } })],
+    ["the answer is empty", async () => ({ data: null, error: null })],
+    ["the answer is not a yes", async () => ({ data: { ok: "true" }, error: null })],
+    ["the answer has no reason", async () => ({ data: { ok: false }, error: null })],
+  ];
+  test.each(unclear)("RA-19 %s: nobody is refunded and nothing is saved", async (_label, reply) => {
+    serverOrders = [paidA];
+    mockPreflight.mockImplementation(reply);
+    const { tree } = await mountEditor();
+    await saveChange(tree, laterDoors);
+    await confirmDialog(tree);
+    nothingMoved();
+    expect(String(toastMessage(tree))).toMatch(
+      /^Couldn't check that this change can be saved\. Nothing was refunded\. Try again\. .*Reference/,
+    );
+    expect(rejectDialog(tree)).toBeUndefined();
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-20 a member who may not do both is told so, and nobody is refunded", async () => {
+    serverOrders = [paidA];
+    mockPreflight.mockImplementation(async () => ({ data: null, error: { code: "42501", message: "permission_denied" } }));
+    const { tree } = await mountEditor();
+    await saveChange(tree, laterDoors);
+    await confirmDialog(tree);
+    nothingMoved();
+    expect(String(toastMessage(tree))).toMatch(/^You need permission to refund buyers and to edit this event\. Nothing was refunded\./);
+    await act(async () => tree.unmount());
+  });
+
+  const newCover = {
+    coverMediaUrl: "https://images.pexels.com/photos/1/new.jpg",
+    coverMediaType: "image",
+    coverMediaProvider: "pexels",
+  };
+
+  test("RA-21 the legs saved on their own come before the check and the refunds", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility"
+        ? { data: { eventId: SERVER_EVENT_ID, requestedVisibility: "unlisted", storedVisibility: "hidden" }, error: null }
+        : name === "business_update_live_event_atomic"
+          ? { data: { id: SERVER_EVENT_ID }, error: null }
+          : { data: 0, error: null },
+    );
+    const steps = recordSteps();
+    mockAttestCover.mockImplementation(async () => {
+      steps.push("cover");
+      return { selectionRef: "cover-ref-1" };
+    });
+    mockAttestTax.mockImplementation(async () => { steps.push("tax"); });
+    const { tree } = await mountEditor();
+    await saveChange(tree, {
+      ...laterDoors,
+      ...newCover,
+      visibility: "unlisted",
+      pricingSwitches: { passTax: true, passMinglaFee: null, passServiceFee: null },
+    });
+    await confirmDialog(tree);
+    expect(steps).toEqual([
+      "business_set_event_visibility", "tax", "cover", "check", "refund paid-a", "business_update_live_event_atomic",
+    ]);
+    expect(mockPreflight.mock.calls[0][0].p_patch).toEqual(
+      expect.objectContaining({ cover: { selectionRef: "cover-ref-1" } }),
+    );
+    expect(toastMessage(tree)).toBe("Refunded all 1 buyer. Schedule updated.");
+    await act(async () => tree.unmount());
+  });
+
+  const lowerTerms = { refundPolicy: { kind: "custom", tiers: [{ days_before_start: 7, refund_pct: 50 }] } };
+  const setVisibility = { eventId: SERVER_EVENT_ID, requestedVisibility: "unlisted", storedVisibility: "hidden" };
+
+  test("RA-22 the save stops after visibility went live: the host is told it was saved", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility" ? { data: setVisibility, error: null } : { data: 0, error: null });
+    mockPreflight.mockImplementationOnce(async () => ({
+      data: { ok: false, stage: "save", code: "a_rule_nobody_mapped" }, error: null,
+    }));
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, visibility: "unlisted" });
+    await confirmDialog(tree);
+    nothingMoved();
+    const body = String(rejectDialog(tree)?.props.description);
+    expect(body).toMatch(
+      /^Your visibility change was saved\. This change isn't allowed right now\. .*Reference.* No money has moved\.$/,
+    );
+    expect(body).not.toMatch(/not changed|a_rule_nobody_mapped/);
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-22 visibility saved by the first save, then the resumed one stops: the host is still told", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility"
+        ? { data: setVisibility, error: null }
+        : name === "business_update_live_event_atomic"
+          ? { data: null, error: { message: "recurrence_drops_occurrence" } }
+          : { data: 0, error: null });
+    mockPreflight.mockImplementationOnce(async () => ({
+      data: { ok: false, stage: "save", code: "event_date_dst_invalid" }, error: null,
+    }));
+    const { tree } = await mountEditor(dailyRun);
+    await saveChange(tree, { ...to52, visibility: "unlisted" });
+    await confirmDialog(tree);
+    nothingMoved();
+    expect(String(rejectDialog(tree)?.props.description)).toBe(
+      "Your visibility change was saved. That local time doesn't exist or occurs twice. Pick another time. No money has moved.",
+    );
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-22 no answer after visibility went live: the host is told it was saved", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility" ? { data: setVisibility, error: null } : { data: 0, error: null });
+    mockPreflight.mockImplementationOnce(async () => ({ data: null, error: null }));
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, visibility: "unlisted" });
+    await confirmDialog(tree);
+    nothingMoved();
+    expect(String(toastMessage(tree))).toMatch(
+      /^Your visibility change was saved\. Couldn't check that this change can be saved\./,
+    );
+    await act(async () => tree.unmount());
+  });
+
+  const failsAfterVisibility: Array<[string, () => void, Record<string, unknown>, RegExp]> = [
+    ["a refund fails",
+      () => mockInvoke.mockImplementation(async () => ({ data: null, error: new Error("declined") })), {},
+      /^Your visibility change was saved\. Refunds incomplete — 1 failed/],
+    ["the tax check fails",
+      () => mockAttestTax.mockImplementation(async () => { throw new Error("tax_registration_required"); }),
+      { pricingSwitches: { passTax: true, passMinglaFee: null, passServiceFee: null } },
+      /^Your visibility change was saved\. The schedule change didn't save\. Nothing was refunded\./],
+  ];
+  test.each(failsAfterVisibility)("RA-22 %s after visibility went live: the host is told it was saved", async (_label, fail, change, toast) => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name === "business_set_event_visibility" ? { data: setVisibility, error: null } : { data: 0, error: null });
+    fail();
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, visibility: "unlisted", ...change });
+    await confirmDialog(tree);
+    expect(ackSaves()).toHaveLength(0);
+    expect(String(toastMessage(tree))).toMatch(toast);
+    await act(async () => tree.unmount());
+  });
+
+  test("RA-23 lower refund terms in the same edit: told to lower them after the refunds", async () => {
+    serverOrders = [paidA];
+    mockRpc.mockImplementation(async (name) =>
+      name.includes("refund_policy")
+        ? { data: { ok: false, reason: "refund_policy_downgrade_with_sales", affected_order_count: 1 }, error: null }
+        : { data: 0, error: null });
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, ...lowerTerms });
+    await confirmDialog(tree);
+    expect(mockPreflight).not.toHaveBeenCalled();
+    nothingMoved();
+    expect(rejectDialog(tree)?.props.title).toBe("Change the refund terms after");
+    expect(String(rejectDialog(tree)?.props.description)).toBe(
+      "Lower refund terms can't be saved while buyers hold tickets. Put the refund terms back, save this change with Refund all & change, then lower the terms. No money has moved.",
+    );
+    await act(async () => tree.unmount());
+  });
+
+  const failingLegs: Array<[string, Record<string, unknown>, () => void, RegExp]> = [
+    ["visibility", { visibility: "unlisted" },
+      () => mockRpc.mockImplementation(async (name) =>
+        name === "business_set_event_visibility"
+          ? { data: null, error: { message: "stale_event_visibility" } }
+          : { data: 0, error: null }), /./],
+    ["the refund terms", { refundPolicy: { kind: "custom", tiers: [{ days_before_start: 7, refund_pct: 100 }] } },
+      () => mockRpc.mockImplementation(async (name) =>
+        name.includes("refund_policy")
+          ? { data: null, error: { message: "refund_policy_save_failed" } }
+          : { data: 0, error: null }), /./],
+    ["the new cover", newCover,
+      () => mockAttestCover.mockImplementation(async () => { throw new Error("attest_failed"); }),
+      /^The schedule change didn't save\. Nothing was refunded\. Try again\./],
+    ["the tax check", { pricingSwitches: { passTax: true, passMinglaFee: null, passServiceFee: null } },
+      () => mockAttestTax.mockImplementation(async () => { throw new Error("tax_registration_required"); }),
+      /^The schedule change didn't save\. Nothing was refunded\. Try again\./],
+  ];
+  test.each(failingLegs)("RA-21 %s fails: nobody is refunded", async (_label, change, fail, toast) => {
+    serverOrders = [paidA];
+    fail();
+    const { tree } = await mountEditor();
+    await saveChange(tree, { ...laterDoors, ...change });
+    expect(rejectDialog(tree)?.props.title).toBe("Refund all & change?");
+    await confirmDialog(tree);
+    expect(mockPreflight).not.toHaveBeenCalled();
+    nothingMoved();
+    expect(String(toastMessage(tree) ?? "")).toMatch(toast);
     await act(async () => tree.unmount());
   });
 });
