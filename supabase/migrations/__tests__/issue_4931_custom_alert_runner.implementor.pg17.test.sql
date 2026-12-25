@@ -195,10 +195,12 @@ SELECT pg_temp.clear();
 SELECT pg_temp.alert('{}') AS a \gset
 SELECT pg_temp.joins('solo') \g /dev/null
 CREATE EXTENSION IF NOT EXISTS dblink SCHEMA extensions;
-SELECT extensions.dblink_connect('ca_other', 'dbname=' || current_database()) \g /dev/null
-SELECT * FROM extensions.dblink('ca_other', format('SELECT pg_advisory_lock(hashtextextended(%L, 4931))::text', 'custom_alert:' || pg_temp.id('solo'))) AS t(x text) \g /dev/null
+-- Another suite may have made it first, somewhere else.
+SELECT extnamespace::regnamespace AS dbl FROM pg_extension WHERE extname = 'dblink' \gset
+SELECT :dbl.dblink_connect('ca_other', 'dbname=' || current_database()) \g /dev/null
+SELECT * FROM :dbl.dblink('ca_other', format('SELECT pg_advisory_lock(hashtextextended(%L, 4931))::text', 'custom_alert:' || pg_temp.id('solo'))) AS t(x text) \g /dev/null
 SELECT pg_temp.ok((t->>'busy')::integer = 1 AND (t->>'sent')::integer = 0, 'CA-6 two runs at the same moment: the second leaves that person alone') FROM (SELECT pg_temp.tick() AS t) x;
-SELECT extensions.dblink_disconnect('ca_other') \g /dev/null
+SELECT :dbl.dblink_disconnect('ca_other') \g /dev/null
 SELECT pg_sleep(0.3) \g /dev/null
 SELECT pg_temp.eq(pg_temp.tick()->>'sent', '1', 'CA-6 and nobody is missed: the next run sends it');
 SELECT pg_temp.clear();
