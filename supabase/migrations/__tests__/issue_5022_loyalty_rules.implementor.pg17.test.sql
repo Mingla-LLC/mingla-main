@@ -11,7 +11,7 @@
 -- T-RESUME fails; leave guests' own deals, closing programs or the measured
 -- spend out of loyalty_card_share and G-RATCHET, G-CLOSING or G-ADD fails; drop
 -- PT409 from a handler and B-PT409 or B-ALL-FOUR fails; go back to a sweep of
--- eight days and W-FOUND fails; drop loyalty_flag_moved and W-PAUSED fails; read
+-- eight days and W-FOUND fails; drop loyalty_flag_moved and W-PAUSED fails; hold a day to today's prices or give in one pass and W-ROOM or W-MAKES-ROOM fails; read
 -- only the open pause in loyalty_reconcile and W-SAME fails; close at once and
 -- W-KEPT fails; reopen a round on its old deal and W-UNDO fails; drop
 -- loyalty_settle_rounds from the end of a hold and Y-HOLD fails; set live_version_id after the rounds are filled and T-NEXT
@@ -265,11 +265,14 @@ DECLARE v uuid; r jsonb; v_ends timestamptz; v_quiet integer;
 BEGIN
   PERFORM pg_temp.person('wes'); PERFORM pg_temp.person('win'); PERFORM pg_temp.person('una');
   -- Two dear tickets on one night, held to the day's most. One is refunded.
-  PERFORM pg_temp.brand('wa'); PERFORM pg_temp.live('wa', pg_temp.draft('points', NULL, 100)); PERFORM pg_temp.event('wae', 'wa', interval '1 hour', 10000); PERFORM pg_temp.buy('wao', 'wae', 'wes', 1, 10000); PERFORM pg_temp.buy('wap', 'wae', 'wes', 1, 10000);
+  PERFORM pg_temp.brand('wa'); PERFORM pg_temp.live('wa', pg_temp.draft('points', NULL, 100)); PERFORM pg_temp.event('wae', 'wa', interval '1 hour', 20000); PERFORM pg_temp.buy('wao', 'wae', 'wes', 1, 20000); PERFORM pg_temp.buy('wap', 'wae', 'wes', 1, 20000);
   PERFORM pg_temp.come('wao1'); PERFORM pg_temp.come('wap1'); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-CAP', pg_temp.has('wa', 'wes', 'points')::text, '100');
+  -- The first is undone and scanned again: the second fills the day meanwhile.
+  UPDATE public.loyalty_sources SET created_at = now() - interval '1 minute' WHERE subject_id = pg_temp.u('wao1'); PERFORM pg_temp.uncome('wao1'); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-FILLS', pg_temp.has('wa', 'wes', 'points')::text, '100'); PERFORM pg_temp.come('wao1'); PERFORM pg_temp.work();
+  PERFORM pg_temp.refund('wap', 15000); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-MAKES-ROOM', pg_temp.has('wa', 'wes', 'points')::text, '100');
   PERFORM pg_temp.save('wa', pg_temp.draft('points', NULL, 150)); PERFORM pg_temp.later('wa', interval '91 days'); PERFORM public.loyalty_promote_waiting(pg_temp.prog('wa', 'points'));
-  PERFORM pg_temp.refund('wao', 10000); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-ROOM the other has its own to give, up to that day''s most', pg_temp.has('wa', 'wes', 'points')::text, '100');
-  PERFORM pg_temp.refund('wap', 10000); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-NONE', pg_temp.has('wa', 'wes', 'points')::text, '0');
+  PERFORM pg_temp.refund('wap', 5000); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-ROOM the other has its own to give, up to that day''s most', pg_temp.has('wa', 'wes', 'points')::text, '100');
+  PERFORM pg_temp.refund('wao', 20000); PERFORM pg_temp.work(); PERFORM pg_temp.eq('W-NONE', pg_temp.has('wa', 'wes', 'points')::text, '0');
 
   -- Off for all of Mingla for forty days: a check-in, a claim and an instalment.
   PERFORM pg_temp.brand('wb'); PERFORM pg_temp.live('wb', pg_temp.draft('visits', 3)); PERFORM pg_temp.live('wb', pg_temp.draft('points', NULL, 300)); UPDATE public.loyalty_programs SET started_at = now() - interval '100 days' WHERE card_id = pg_temp.card('wb');

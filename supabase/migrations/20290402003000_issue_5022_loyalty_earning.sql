@@ -382,8 +382,10 @@ BEGIN
   END IF;
   -- Whoever earned it first keeps it. If everything it gave has been undone it
   -- can go to a new owner.
-  SELECT y.account_id, bool_or(z.stands) INTO v_owner, v_known FROM public.loyalty_sources z JOIN public.loyalty_visits v ON v.id = z.visit_id
-    JOIN public.loyalty_holders y ON y.id = v.holder_id WHERE z.kind = p_kind AND z.subject_id = p_id GROUP BY y.account_id;
+  -- Read outwards from the one check-in, whatever the planner believes about
+  -- how many rows these tables have.
+  SELECT (SELECT y.account_id FROM public.loyalty_holders y WHERE y.id = (SELECT v.holder_id FROM public.loyalty_visits v WHERE v.id = z.visit_id)), bool_or(z.stands)
+    INTO v_owner, v_known FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id GROUP BY 1;
   IF v_owner IS NOT NULL AND NOT v_known AND f.came_at IS NOT NULL AND f.account_id IS NOT NULL AND f.account_id <> v_owner
      AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id AND z.removed_at IS NOT NULL) THEN
     v_moved := true; v_owner := NULL;
@@ -641,8 +643,12 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_orders uuid[];
 BEGIN
   IF p_brand_id IS NOT NULL THEN
-    v_orders := ARRAY(SELECT o.id FROM public.orders o WHERE o.id IN (SELECT t.order_id FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage <> 'closed'
-          JOIN public.loyalty_sources s ON s.program_id = g.id AND s.kind = 'ticket' JOIN public.tickets t ON t.id = s.subject_id WHERE c.brand_id = p_brand_id)
+    -- One step at a time, each by its own index: a card has few tickets
+    -- next to everyone's.
+    v_orders := ARRAY(SELECT g.id FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage <> 'closed' WHERE c.brand_id = p_brand_id);
+    v_orders := ARRAY(SELECT s.subject_id FROM public.loyalty_sources s WHERE s.program_id = ANY (v_orders) AND s.kind = 'ticket');
+    v_orders := ARRAY(SELECT DISTINCT t.order_id FROM public.tickets t WHERE t.id = ANY (v_orders));
+    v_orders := ARRAY(SELECT o.id FROM public.orders o WHERE o.id = ANY (v_orders)
         AND (o.installment_plan_root OR o.payment_status <> 'paid' OR EXISTS (SELECT 1 FROM public.refunds f WHERE f.order_id = o.id)
           OR EXISTS (SELECT 1 FROM public.stripe_disputes d WHERE d.order_id = o.id) OR EXISTS (SELECT 1 FROM public.paystack_disputes d WHERE d.order_id = o.id)));
   ELSE
