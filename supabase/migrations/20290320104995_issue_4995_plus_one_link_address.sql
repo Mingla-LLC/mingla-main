@@ -95,6 +95,10 @@ BEGIN
   );
 END;
 $function$;
+-- The #4508 grants, restated: a lane that skips #4508 creates the function here,
+-- with Postgres's default PUBLIC execute.
+REVOKE ALL ON FUNCTION public.rsvp_guest_resolve(text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rsvp_guest_resolve(text, uuid) TO service_role;
 
 -- It now calls the shared address-privacy gate, so it is a declared carrier
 -- (#2489 SC-25 / #3081). Lanes that skip #2489 have no table; no-op there.
