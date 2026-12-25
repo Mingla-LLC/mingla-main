@@ -150,7 +150,21 @@ describe("building an alert", () => {
     assert.equal(estimateView(form, { fits: null, happened: 12, reached: null }).note, "It started 12 times. You can still turn it on.");
     assert.deepEqual(estimateView(form, { fits: 0, happened: 12, reached: 9 }), { lead: "Last 30 days, it would have gone to", number: "About 0 brands", note: "Out of 9 that reached the wait." });
     assert.deepEqual([reachesTooMany({ people_per_day: 51 }), reachesTooMany({ people_per_day: 50 }), reachesTooMany({ people_per_day: null })], [true, false, false]);
-    assert.deepEqual(Object.keys(ruleOf(form)), ["app", "starts", "wait", "conditions", "how_often"], "words never change the count");
+    assert.deepEqual(Object.keys(ruleOf(form)), ["app", "starts", "wait", "conditions", "how_often", "opens"], "where it opens changes the count; words never do"); // [TEST-MOD #4931] opening the event leaves saved places out of the server's count
+  });
+  it("all stopped is said only when the server says so", () => {
+    assert.match(read("services/customAlertsService.js"), /customAlertsStopped = \(answer\) => answer\?\.custom_on === false;/);
+    const page = read("pages/communications/PushPage.jsx");
+    assert.match(page, /const stopped = customAlertsStopped\(alerts\.data\)/);
+    assert.match(page, /stopped \? "on, but all of these are stopped"/);
+    assert.match(read("components/push/AutomaticTab.jsx"), /\{stopped \? <p role="status"[^>]*><b[^>]*>All of these are stopped\.<\/b>/);
+    assert.match(read("components/push/AlertBuilder.jsx"), /stopped \? "Saved as on, but all of these are stopped"/);
+  });
+  it("messages rise above the builder's buttons, and a choice that is gone says so", () => {
+    const builder = read("components/push/AlertBuilder.jsx");
+    assert.match(builder, /setProperty\("--toast-lift"/);
+    assert.match(builder, /removeProperty\("--toast-lift"\)/);
+    assert.match(builder, /<option value=\{value\} disabled>Pick again<\/option>/);
   });
   it("people in the wait are dropped by a new rule, never by new words", () => {
     const saved = { ...fromIdea(IDEAS[0]), state: "on", waiting: 7 };

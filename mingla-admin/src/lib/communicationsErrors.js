@@ -77,6 +77,9 @@ export function communicationsErrorMessage(error, fallback = "The server didn't 
   const code = communicationsErrorCode(error);
   if (code) return `${COMMUNICATIONS_ERROR_COPY[code]} (${code})`;
   const raw = String(error?.message || "").trim();
+  // No answer at all (each browser words it its own way), or the database gave up waiting.
+  if (/failed to fetch|networkerror|load failed/i.test(raw)) return "The server didn't answer. Check your connection and try again.";
+  if (error?.code === "57014") return "The server took too long. Try again in a moment. (57014)";
   const sqlstate = typeof error?.code === "string" && error.code ? ` (${error.code})` : "";
   return raw ? `${fallback} ${raw}${sqlstate}` : `${fallback}${sqlstate}`;
 }

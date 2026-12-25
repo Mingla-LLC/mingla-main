@@ -14,6 +14,7 @@ import {
   sendingProgress, sentLine, sentSub, speedWords, stripView, weekDays, withLater, writePushQuery,
 } from "../lib/pushPage.js";
 import { pushReach } from "../lib/pushDestinations.js";
+import { communicationsErrorMessage } from "../lib/communicationsErrors.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
@@ -142,7 +143,7 @@ describe("New push", () => {
     assert.match(read("services/communicationsService.js"), /pushExtrasReady = \(schedule\) => schedule\?\.push_ready === true;/);
     const page = read("pages/communications/PushPage.jsx");
     assert.match(page, /onDelete=\{pushExtrasReady\(schedule\.data\) \? deleteDraft : null\}/);
-    assert.match(page, /canTestWords=\{pushExtrasReady\(schedule\.data\)\}/);
+    assert.match(page, /canTestWords=\{!schedule\.data \|\| pushExtrasReady\(schedule\.data\)\}/); // [TEST-MOD #4931] a schedule that never loaded is not an older server
     assert.match(page, /deletePushDraft\(push\.id, false\)/, "Undo puts it back");
     assert.match(read("components/push/ScheduleTab.jsx"), /\{onDelete \? <Button/);
   });
@@ -189,6 +190,10 @@ describe("the page keeps what was typed and says what went wrong", () => {
       assert.equal(/catch\s*(\([^)]*\))?\s*\{\s*\}/.test(src), false, `${file}: empty catch`);
       assert.equal(/quiet hours|8:00 AM/i.test(src), false, `${file}: quiet hours`);
     }
+  });
+  it("no answer and too slow are said in plain words, whatever the browser calls them", () => {
+    for (const message of ["TypeError: Failed to fetch", "NetworkError when attempting to fetch resource.", "TypeError: Load failed"]) assert.equal(communicationsErrorMessage({ message, code: "" }), "The server didn't answer. Check your connection and try again.");
+    assert.equal(communicationsErrorMessage({ code: "57014", message: "canceling statement due to statement timeout" }), "The server took too long. Try again in a moment. (57014)");
   });
   it("sending asks first, and Escape with unsaved words asks first", () => {
     const drawer = read("components/push/PushDrawer.jsx");

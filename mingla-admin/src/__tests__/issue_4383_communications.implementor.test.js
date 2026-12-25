@@ -426,7 +426,7 @@ describe("C-10 scheduled emails (Wave 3)", () => {
 describe("C-11 tester rework (P2-3, P3-1, P3-3)", () => {
   it("an unexpected error is worded once, with its code once", () => {
     const network = new CommunicationsError({ message: "TypeError: Failed to fetch" });
-    assert.equal(communicationsErrorMessage(network), "The server didn't accept that. TypeError: Failed to fetch");
+    assert.equal(communicationsErrorMessage(network), "The server didn't answer. Check your connection and try again."); // [TEST-MOD #4931] no answer is said in plain words, not the browser's
     const server = new CommunicationsError({ code: "XX000", message: "mock failure" });
     const words = communicationsErrorMessage(server);
     assert.equal(words, "The server didn't accept that. mock failure (XX000)");

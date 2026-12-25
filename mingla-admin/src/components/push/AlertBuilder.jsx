@@ -40,6 +40,8 @@ function Step({ title, first = false, children }) {
 function Pick({ label, value, rows, onChange, id, taken = [] }) {
   return (
     <select id={id} aria-label={id ? undefined : label} value={value} onChange={(e) => onChange(e.target.value)} className={`${FIELD} ${fieldEdge(false)} min-h-11`}>
+      {/* What was picked is gone: say so, never show the first choice as if it were the one saved. */}
+      {rows.some((r) => r.id === value) ? null : <option value={value} disabled>Pick again</option>}
       {rows.map((r) => <option key={r.id} value={r.id} disabled={r.id !== value && taken.includes(r.id)}>{r.label}</option>)}
     </select>
   );
@@ -66,8 +68,8 @@ function Idea({ idea, onPick }) {
   const [one, many] = startOf(form).unit;
   const reach = counted.data?.fits;
   return (
-    <button type="button" onClick={() => onPick(form)} className={`cursor-pointer rounded-[14px] border border-[var(--a-line)] bg-[var(--a-panel)] px-3.5 py-[13px] text-start transition-colors duration-150 hover:border-[var(--a-text)] ${FOCUS}`}>
-      <Tag tone={idea.app === "host" ? "warn" : "plain"}>{idea.app === "host" ? "Hosts" : "Explorers"}</Tag>
+    <button type="button" onClick={() => onPick(form)} className={`flex cursor-pointer flex-col rounded-[14px] border border-[var(--a-line)] bg-[var(--a-panel)] px-3.5 py-[13px] text-start transition-colors duration-150 hover:border-[var(--a-text)] ${FOCUS}`}>
+      <span><Tag tone={idea.app === "host" ? "warn" : "plain"}>{idea.app === "host" ? "Hosts" : "Explorers"}</Tag></span>
       <span className="mb-0.5 mt-1.5 block text-[14.5px] font-semibold text-[var(--a-text)]">{idea.name}</span>
       <span className={`block ${HINT}`}>{sayAlert(form)}.{typeof reach === "number" ? ` Would have reached ${plural(reach, one, many)} in 30 days.` : ""}</span>
     </button>
@@ -113,6 +115,20 @@ function Pane({ label, children, suspended, onClose }) {
   );
 }
 
+/** The buttons along the bottom. Messages rise above them, so "Test sent" never covers Turn on. */
+function Foot({ children }) {
+  const bar = useRef(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const lift = () => root.style.setProperty("--toast-lift", `${bar.current ? bar.current.offsetHeight : 0}px`);
+    lift();
+    const watch = typeof ResizeObserver === "function" ? new ResizeObserver(lift) : null;
+    if (watch && bar.current) watch.observe(bar.current);
+    return () => { watch?.disconnect(); root.style.removeProperty("--toast-lift"); };
+  }, []);
+  return <div ref={bar} className="flex flex-wrap justify-end gap-2 border-t border-[var(--a-line)] px-[18px] py-[11px]">{children}</div>;
+}
+
 const Close = ({ onClick }) => (
   <button type="button" aria-label="Close" onClick={onClick} className={`grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md text-[var(--a-text)] hover:bg-[var(--a-soft)] ${FOCUS}`}><X aria-hidden="true" className="h-[18px] w-[18px]" /></button>
 );
@@ -120,10 +136,11 @@ const HEAD = "flex items-center gap-2 border-b border-[var(--a-line)] py-2 pe-2.
 
 /**
  * `alert` is a saved one, or null for a new one (which starts from an idea).
+ * `stopped`: every alert the team built is stopped, so turning one on sends nothing yet.
  * `onSaved(alert)` and `onDeleted(alert)` change the list; `onSee(id)` opens
  * the built-in alert an overlap warning names.
  */
-export function AlertBuilder({ alert, names, onClose, onSaved, onDeleted, onSee, onLatest }) {
+export function AlertBuilder({ alert, stopped, names, onClose, onSaved, onDeleted, onSee, onLatest }) {
   const { addToast } = useToast();
   const id = useId();
   const [saved, setSaved] = useState(alert);
@@ -185,7 +202,7 @@ export function AlertBuilder({ alert, names, onClose, onSaved, onDeleted, onSee,
     try {
       const next = await saveCustomAlert(form.id, form.revision, { ...alertPayload(form), state });
       onSaved(next);
-      const said = state === "on" ? (on ? "Saved. The next one uses these words." : "On. It starts with whoever fits from now.") : "Saved, and not sending";
+      const said = state === "on" ? (stopped ? "Saved as on, but all of these are stopped" : on ? "Saved. The next one uses these words." : "On. It starts with whoever fits from now.") : "Saved, and not sending";
       addToast({ variant: "success", title: said, description: next.dropped > 0 ? `${plural(next.dropped, "person", "people")} in the wait ${next.dropped === 1 ? "was" : "were"} dropped.` : undefined });
       onClose();
     } catch (error) { setAsk(null); refused(error); } finally { setBusy(""); }
@@ -250,7 +267,7 @@ export function AlertBuilder({ alert, names, onClose, onSaved, onDeleted, onSee,
                 />
               </div>
             ) : null}
-            {saved?.state === "needs_fixing" ? <p role="status" className="mx-auto mb-4 max-w-[560px] rounded-md bg-[var(--color-error-50)] px-3.5 py-2.5 text-[13.5px] leading-[19px] text-[var(--color-error-700)]">{pausedWords(saved)}. Pick again below, then turn it on.</p> : null}
+            {saved?.state === "needs_fixing" ? <p role="status" className="text-pretty mx-auto mb-4 max-w-[560px] rounded-md bg-[var(--color-error-50)] px-3.5 py-2.5 text-[13.5px] leading-[19px] text-[var(--color-error-700)]">{pausedWords(saved)}. Pick again below, then turn it on.</p> : null}
             <Step first title="Who gets it"><Choice label="Who gets it" options={APPS} value={form.app} onChange={(app) => set(withStart(form, app))} /></Step>
             <Step title="Starts when"><Pick label="Starts when" rows={STARTS[form.app]} value={form.starts} onChange={(starts) => set(withStart(form, form.app, starts))} /></Step>
             <Step title="Goes out"><Pick label="Goes out" rows={waitsFor(form)} value={form.wait} onChange={(wait) => set({ wait })} /></Step>
@@ -285,7 +302,7 @@ export function AlertBuilder({ alert, names, onClose, onSaved, onDeleted, onSee,
                 <>
                   <p className={HINT}>{estimate.lead}</p>
                   <p className="text-balance text-[26px] font-semibold leading-8 tracking-[-0.02em] tabular-nums text-[var(--a-text)]">{estimate.number}</p>
-                  <p className={`mt-0.5 ${HINT}`}>{estimate.note}</p>
+                  <p className={`mt-0.5 ${HINT}`}>{saved?.state === "needs_fixing" && !counted.data ? "Pick again first." : estimate.note}</p>
                 </>
               ) : <div role="status" aria-label="Counting the last 30 days"><Skeleton height={13} width="80%" /><Skeleton height={26} width="60%" className="my-2" /><Skeleton height={13} width="50%" /></div>}
             </div>
@@ -293,7 +310,7 @@ export function AlertBuilder({ alert, names, onClose, onSaved, onDeleted, onSee,
             <PushPreview app={form.app} icon="custom" title={sample(form.title)} body={sample(form.body)} button={sample(form.button)} sound={form.sound} />
           </div>
         </div>
-        <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--a-line)] px-[18px] py-[11px]">
+        <Foot>
           <Button variant="ghost" className="me-auto min-h-11 !px-3" loading={busy === "test"} onClick={test}>Test to me</Button>
           {saved ? (
             <>
@@ -303,7 +320,7 @@ export function AlertBuilder({ alert, names, onClose, onSaved, onDeleted, onSee,
           ) : null}
           <Button variant="secondary" className="min-h-11" disabled={Boolean(clash)} loading={busy === "paused" || busy === "draft"} onClick={pause}>{on ? "Pause" : saved && saved.state !== "draft" ? "Save" : "Save as draft"}</Button>
           <Button className="min-h-11" disabled={Boolean(clash)} loading={busy === "on"} onClick={turnOn}>{on ? "Save changes" : "Turn on"}</Button>
-        </div>
+        </Foot>
       </Pane>
       <AskDialog ask={ask} busy={Boolean(busy)} onClose={() => setAsk(null)} />
     </>

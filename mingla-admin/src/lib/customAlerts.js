@@ -114,8 +114,8 @@ export const copyOf = (form) => ({ ...form, id: null, revision: null, name: `Cop
 export function alertPayload(form) {
   return { name: form.name.trim(), app: form.app, starts: form.starts, wait: form.wait, conditions: form.conditions, title: form.title.trim(), body: form.body.trim(), button: form.button.trim() || null, opens: form.opens, how_often: form.how_often, sound: form.sound };
 }
-/** What the count depends on. The same rule, the same key: nothing is counted twice. */
-export const ruleOf = (form) => ({ app: form.app, starts: form.starts, wait: form.wait, conditions: form.conditions, how_often: form.how_often });
+/** What the count depends on (opening the event leaves out saved places). The same rule, the same key: nothing is counted twice. */
+export const ruleOf = (form) => ({ app: form.app, starts: form.starts, wait: form.wait, conditions: form.conditions, how_often: form.how_often, opens: form.opens });
 
 const lowerFirst = (text) => text.slice(0, 1).toLowerCase() + text.slice(1);
 

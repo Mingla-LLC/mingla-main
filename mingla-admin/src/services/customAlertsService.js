@@ -20,6 +20,9 @@ function unwrap({ data, error }) {
 /** Can alerts be built yet? `answer` is admin_push_alerts_v1's. */
 export const customAlertsReady = (answer) => answer?.custom_ready === true;
 
+/** Has someone stopped them all at once? Only a plain "no" counts: an older server says nothing, and then nobody knows. */
+export const customAlertsStopped = (answer) => answer?.custom_on === false;
+
 /** No id makes a new one. `changes` may be one key, such as { state: "paused" }. Answers the alert plus `dropped`. */
 export async function saveCustomAlert(id, revision, changes) {
   return unwrap(await supabase.rpc("admin_custom_alert_save_v1", { p_id: id, p_revision: revision, p_alert: changes }));

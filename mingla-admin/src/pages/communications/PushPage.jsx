@@ -32,7 +32,7 @@ import { PUSH_TABS, attentionItems, blankPush, count, dayKey, formFromPush, plur
 import {
   cancelPush, deletePushDraft, getPushAlerts, getPushAudienceCounts, getPushHome, getPushSchedule, getSentPushes, listPushes, pushExtrasReady, retryPushDelivery, savePush, savePushAlert, sendPushNow, skipPushAlert, stopPush,
 } from "../../services/communicationsService";
-import { countCustomAlert, customAlertsReady, deleteCustomAlert, saveCustomAlert } from "../../services/customAlertsService";
+import { countCustomAlert, customAlertsReady, customAlertsStopped, deleteCustomAlert, saveCustomAlert } from "../../services/customAlertsService";
 
 const SENDING_REFRESH_MS = 15_000;
 
@@ -83,6 +83,7 @@ export function PushPage() {
     return [...fresh, ...newest(known, ownCustom).filter((c) => ownCustom[c.id] !== null)];
   }, [alerts.data, ownCustom]);
   const canBuild = customAlertsReady(alerts.data);
+  const stopped = customAlertsStopped(alerts.data);
   const items = useMemo(() => attentionItems(home.data, schedule.data), [home.data, schedule.data]);
   const now = schedule.data?.now || new Date().toISOString();
 
@@ -165,7 +166,7 @@ export function PushPage() {
   const keepCustom = (alert) => { setOwnCustom((o) => ({ ...o, [alert.id]: alert })); readAlerts(); return alert; };
   const setCustom = (alert, state) => run(alert.id, async () => {
     const next = keepCustom(await saveCustomAlert(alert.id, alert.revision, { state }));
-    say(`${alert.name} is ${state === "on" ? "on" : "off"}`, next.dropped > 0 ? undefined : () => setCustom(next, state === "on" ? "paused" : "on"));
+    say(`${alert.name} is ${state !== "on" ? "off" : stopped ? "on, but all of these are stopped" : "on"}`, next.dropped > 0 ? undefined : () => setCustom(next, state === "on" ? "paused" : "on"));
   });
   const switchCustom = async (id, on) => {
     const alert = custom.find((c) => c.id === id);
@@ -216,13 +217,13 @@ export function PushPage() {
   const customOpen = open && "custom" in open ? custom.find((c) => c.id === open.custom) || null : null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3 pb-40">{/* room to scroll the last row clear of two messages */}
       <PageHeader title="Push" actions={newButton} />
       <PushStrip home={home} now={now} items={items} checked={schedule.data ? "ready" : schedule.status} onAttention={() => (items.length === 1 ? look(items[0]) : setListing(true))} />
       <div className="relative flex flex-wrap items-end justify-between gap-x-3">
         <Tabs tabs={[...PUSH_TABS]} activeTab={tab} onChange={changeTab} className="flex-1 basis-60" />
         {tab === "schedule" ? null : (
-          <div className="w-full pt-2.5 min-[700px]:absolute min-[700px]:pt-0 min-[700px]:pb-1.5 min-[700px]:end-0 min-[700px]:top-0 min-[700px]:w-[240px]">
+          <div className="w-full pt-2.5 min-[700px]:absolute min-[700px]:pt-0 min-[700px]:pb-1.5 min-[700px]:end-0 min-[700px]:-top-1.5 min-[700px]:w-[240px]">
             <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} inputClassName="!h-11" className="[&_button]:right-0 [&_button]:grid [&_button]:h-11 [&_button]:w-11 [&_button]:place-items-center" placeholder={tab === "automatic" ? "Search alerts" : "Search sent"} aria-label={tab === "automatic" ? "Search alerts" : "Search sent"} />
           </div>
         )}
@@ -244,7 +245,7 @@ export function PushPage() {
         ) : null}
         {tab === "automatic" ? (
           <AutomaticTab
-            read={{ ...alerts, data: builtIn }} custom={custom} who={who} search={search} onWho={(next) => go({ who: next }, true)}
+            read={{ ...alerts, data: builtIn }} custom={custom} stopped={stopped} who={who} search={search} onWho={(next) => go({ who: next }, true)}
             onOpen={openAlert} onSwitch={switchAlert} onOpenCustom={(id) => setOpen({ custom: id })} onSwitchCustom={switchCustom}
             onClear={() => { setSearch(""); go({ who: "everyone" }, true); }}
           />
@@ -256,7 +257,7 @@ export function PushPage() {
 
       {open?.push ? (
         <PushDrawer
-          start={open.push.form} status={open.push.status} counts={counts} pace={schedule.data?.pace_per_minute ?? null} canTestWords={pushExtrasReady(schedule.data)} onClose={() => { setOpen(null); refresh(); }}
+          start={open.push.form} status={open.push.status} counts={counts} pace={schedule.data?.pace_per_minute ?? null} canTestWords={!schedule.data || pushExtrasReady(schedule.data)} onClose={() => { setOpen(null); refresh(); }}
           onSave={(form, at) => savePush(form.id, form.revision, pushPayload(form, at))}
           onSend={(push) => sendPushNow(push.id, push.revision)}
           onDone={(words, push) => {
@@ -278,7 +279,7 @@ export function PushPage() {
       {open && "custom" in open && canBuild ? (
         <AlertBuilder
           key={open.custom || "new"} alert={customOpen} names={(id) => builtIn?.alerts.find((a) => a.id === id)?.name || "it"} onClose={() => setOpen(null)}
-          onSaved={keepCustom} onSee={openAlert} onLatest={latestCustom}
+          stopped={stopped} onSaved={keepCustom} onSee={openAlert} onLatest={latestCustom}
           onDeleted={(alert) => {
             setOwnCustom((o) => ({ ...o, [alert.id]: null }));
             say(`${alert.name} deleted`, () => run(alert.id, async () => { keepCustom(await deleteCustomAlert(alert.id, false)); }), 10_000);

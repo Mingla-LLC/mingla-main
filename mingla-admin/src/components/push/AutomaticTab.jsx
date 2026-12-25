@@ -37,7 +37,7 @@ function Row({ alert, id, sub, note, switchable = true, onOpen, onSwitch, childr
   );
 }
 
-export function AutomaticTab({ read, custom, who, search, onWho, onOpen, onSwitch, onOpenCustom, onSwitchCustom, onClear }) {
+export function AutomaticTab({ read, custom, stopped, who, search, onWho, onOpen, onSwitch, onOpenCustom, onSwitchCustom, onClear }) {
   if (!read.data) {
     if (read.status === "error") {
       return <Note role="alert" title="The alerts didn’t load" action={<Button variant="secondary" className="min-h-11" onClick={read.retry}>Try again</Button>}>They still go out as normal.</Note>;
@@ -46,6 +46,8 @@ export function AutomaticTab({ read, custom, who, search, onWho, onOpen, onSwitc
   }
   const groups = groupAlerts(read.data, who, search);
   const mine = groupAlerts({ groups: ["Made by you"], alerts: custom.map((c) => ({ ...c, group: "Made by you", audience: c.app === "host" ? "Hosts" : "Explorers", goes: sayAlert(c), words: [{ title: c.title, body: c.body }], on: c.state === "on" })) }, who, search)[0]?.alerts || [];
+  // With none built yet it still says so, before someone builds one.
+  const saysStopped = stopped && who === "everyone" && !search.trim();
   return (
     <>
       <WhoFilter value={who} onChange={onWho} />
@@ -53,9 +55,10 @@ export function AutomaticTab({ read, custom, who, search, onWho, onOpen, onSwitc
         <span>Alert</span><span className="text-end">Last 30 days</span><span className="text-end">On a phone</span><span className="text-end">Opened</span><span className="sr-only">On or off</span>
       </div>
       <p className={`${HINT} pb-1`}>Opened includes rows cleared with “Mark all as read”.</p>
-      {mine.length ? (
+      {mine.length || saysStopped ? (
         <section aria-label="Made by you">
           <h2 className={GROUP}>Made by you</h2>
+          {stopped ? <p role="status" className="text-pretty mb-2.5 rounded-md bg-[var(--color-error-50)] px-3.5 py-2.5 text-[13.5px] leading-[19px] text-[var(--color-error-700)]"><b className="font-semibold">All of these are stopped.</b> None go out, even the ones that are on. Mingla’s own alerts still do.</p> : null}
           {mine.map((c) => (
             <Row key={c.id} id={c.id} alert={c} sub={`${c.audience} · ${c.goes}`} note={c.state === "needs_fixing" ? pausedWords(c) : null} switchable onOpen={() => onOpenCustom(c.id)} onSwitch={(on) => onSwitchCustom(c.id, on)}>
               {c.state === "needs_fixing" ? <Button variant="secondary" size="sm" className={ROW_BUTTON} aria-label={`Fix ${c.name}`} onClick={() => onOpenCustom(c.id)}>Fix it</Button> : null}
