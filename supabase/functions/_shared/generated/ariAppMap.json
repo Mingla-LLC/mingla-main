@@ -386,6 +386,79 @@
       "capability_keys": []
     },
     {
+      "pattern": "/brand/[id]/loyalty",
+      "params": [
+        "id"
+      ],
+      "title": "Loyalty",
+      "title_source": "path",
+      "file": "mingla-business/app/brand/[id]/loyalty/index.tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/brand/[id]/loyalty/came/[eventId]",
+      "params": [
+        "id",
+        "eventId"
+      ],
+      "title": "Came",
+      "title_source": "path",
+      "file": "mingla-business/app/brand/[id]/loyalty/came/[eventId].tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/brand/[id]/loyalty/edit",
+      "params": [
+        "id"
+      ],
+      "title": "Loyalty edit",
+      "title_source": "path",
+      "file": "mingla-business/app/brand/[id]/loyalty/edit.tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/brand/[id]/loyalty/program/[programId]",
+      "params": [
+        "id",
+        "programId"
+      ],
+      "title": "Program",
+      "title_source": "path",
+      "file": "mingla-business/app/brand/[id]/loyalty/program/[programId].tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/brand/[id]/loyalty/regulars",
+      "params": [
+        "id"
+      ],
+      "title": "Regulars",
+      "title_source": "path",
+      "file": "mingla-business/app/brand/[id]/loyalty/regulars/index.tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/brand/[id]/loyalty/regulars/[holderId]",
+      "params": [
+        "id",
+        "holderId"
+      ],
+      "title": "Regulars",
+      "title_source": "path",
+      "file": "mingla-business/app/brand/[id]/loyalty/regulars/[holderId].tsx",
+      "capability_keys": []
+    },
+    {
+      "pattern": "/brand/[id]/loyalty/requests",
+      "params": [
+        "id"
+      ],
+      "title": "Requests",
+      "title_source": "path",
+      "file": "mingla-business/app/brand/[id]/loyalty/requests.tsx",
+      "capability_keys": []
+    },
+    {
       "pattern": "/brand/[id]/payments",
       "params": [
         "id"
