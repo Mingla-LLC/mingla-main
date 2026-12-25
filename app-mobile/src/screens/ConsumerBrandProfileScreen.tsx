@@ -57,7 +57,7 @@ import { BrandsYouFollowManageSheet } from "../components/profile/BrandsYouFollo
 import type { BrandFollowRow } from "../services/brandFollowsService";
 import { resolveExplorerPublicPath } from "../services/publicParityNativeAdapter";
 import { useExplorerBrandMessage } from "../components/brandEnquiry/useExplorerBrandMessage";
-import { LoyaltyOfferLine, loyaltyLineColors } from "../components/loyalty/LoyaltyOfferLine";
+import { LoyaltyOfferBox, loyaltyLineColors, useOfferLine } from "../components/loyalty/LoyaltyOfferLine";
 import { useOpenInMingla } from "../components/InAppBrowserProvider";
 import {
   BRAND_CUSTOM_LINK_TAPPED,
@@ -158,6 +158,7 @@ export default function ConsumerBrandProfileScreen(): React.ReactElement {
       if (path !== null) router.push(`${path}?tab=reservations` as never);
     },
   });
+  const loyaltyOffer = useOfferLine(loadedBrand?.id ?? null, null);
   const footPalette = useMemo(
     () => (resolvedTheme === null ? null : createThemePalette(resolvedTheme)),
     [resolvedTheme],
@@ -380,28 +381,27 @@ export default function ConsumerBrandProfileScreen(): React.ReactElement {
         chromeTopOffset={insets.top}
         contentBottomInset={insets.bottom + 24}
         foot={
-          <>
-            {/* #5022 — only when this host has a loyalty card. */}
-            {footPalette !== null ? (
-              <LoyaltyOfferLine
-                brandId={detail.brand.id}
-                eventId={null}
-                colors={loyaltyLineColors(footPalette)}
-              />
-            ) : null}
-            {brandMessage.available && footPalette !== null ? (
-              <BrandPageFoot
-                brandName={detail.brand.displayName}
-                palette={footPalette}
-                theme={detail.resolvedTheme}
-                message={{
-                  onPress: () => brandMessage.open(),
-                  replyMinutes: brandMessage.replyMinutes,
-                }}
-              />
-            ) : null}
-            {showFriendsReachRow ? friendsReachRow : null}
-          </>
+          // Nothing to show is no foot at all: the page keeps space for one.
+          (footPalette !== null && (loyaltyOffer !== null || brandMessage.available)) || showFriendsReachRow ? (
+            <>
+              {/* #5022 — only when this host has a loyalty card. */}
+              {footPalette !== null ? (
+                <LoyaltyOfferBox offer={loyaltyOffer} colors={loyaltyLineColors(footPalette)} />
+              ) : null}
+              {brandMessage.available && footPalette !== null ? (
+                <BrandPageFoot
+                  brandName={detail.brand.displayName}
+                  palette={footPalette}
+                  theme={detail.resolvedTheme}
+                  message={{
+                    onPress: () => brandMessage.open(),
+                    replyMinutes: brandMessage.replyMinutes,
+                  }}
+                />
+              ) : null}
+              {showFriendsReachRow ? friendsReachRow : null}
+            </>
+          ) : null
         }
         callbacks={{
           // #4737 — a tap on one of the brand's own links (About tab): counted

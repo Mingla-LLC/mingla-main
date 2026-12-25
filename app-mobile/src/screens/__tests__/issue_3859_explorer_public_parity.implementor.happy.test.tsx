@@ -23,6 +23,7 @@ type BrandCallbacks = {
   onOpenVenue: (row: Row) => void;
 };
 type BrandShellProps = {
+  foot?: unknown;
   callbacks: BrandCallbacks;
   venuesLoadState: "loading" | "error" | "ready";
 };
@@ -66,9 +67,11 @@ const mockVenuesQuery: Row = {
   refetch: jest.fn(),
 };
 
-// #5022 — the loyalty line has its own suite; here it draws nothing.
+// #5022 — the loyalty line has its own suite; here it only is or isn't there.
+let mockOffer: Row | null = null;
 jest.mock("../../components/loyalty/LoyaltyOfferLine", () => ({
-  LoyaltyOfferLine: () => null,
+  LoyaltyOfferBox: () => null,
+  useOfferLine: () => mockOffer,
   loyaltyLineColors: () => ({}),
 }));
 jest.mock("react-native", () => {
@@ -299,6 +302,18 @@ describe("issue #3859 — Explorer native public-page parity", () => {
       "/b/lantern-room/v/main-room?tab=reservations",
     ]);
     page.unmount();
+  });
+
+  // #5022 — FAILS ON REVERT: hand the page a foot that draws nothing -> red.
+  test("with no loyalty, no Message card and no friends row, the brand page has no foot", () => {
+    let page = mountBrand();
+    expect(mockShell.props?.foot).toBeNull();
+    page.unmount();
+    mockOffer = { counts: true };
+    page = mountBrand();
+    expect(mockShell.props?.foot).not.toBeNull();
+    page.unmount();
+    mockOffer = null;
   });
 
   test("the shared contract validates every native family and fails closed", () => {
