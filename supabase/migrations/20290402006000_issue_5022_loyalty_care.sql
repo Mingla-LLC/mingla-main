@@ -15,6 +15,10 @@ CREATE FUNCTION public.loyalty_stop_clock(p_card_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE c public.loyalty_cards%ROWTYPE;
 BEGIN
+  PERFORM public.loyalty_lock_card(p_card_id);
+  -- A change whose day has already come is in force before everything stands still.
+  PERFORM public.loyalty_promote_waiting(g.id) FROM public.loyalty_programs g
+    WHERE g.card_id = p_card_id AND g.stage IN ('live','stopped') AND EXISTS (SELECT 1 FROM public.loyalty_cards k WHERE k.id = p_card_id AND k.clock_stopped_since IS NULL);
   UPDATE public.loyalty_cards SET clock_stopped_since = now(), updated_at = now() WHERE id = p_card_id AND clock_stopped_since IS NULL RETURNING * INTO c;
   IF NOT FOUND THEN RETURN; END IF;
   PERFORM public.loyalty_say(h.account_id, c.id, 'paused', c.id::text || ':' || c.clock_stopped_since::date, 'Your card is paused',
