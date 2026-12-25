@@ -668,6 +668,21 @@ export async function processGeneric(
   return (await processGenericOutcome(admin, row, url, key)) === "done";
 }
 
+/** Nobody could read this alert's settings, so nothing was tried: it costs no try, and it waits as
+ *  long as that lasts. A minute at first, then as long again as it has waited, up to 15. */
+// deno-lint-ignore no-explicit-any
+async function waitForSettings(admin: any, row: Record<string, unknown>, err: unknown): Promise<boolean> {
+  if (!(err instanceof Error) || !err.message.endsWith(": alert_settings_unavailable")) return false;
+  const waited = Date.now() - Date.parse(String(row.created_at));
+  const next = Math.min(Math.max(Number.isFinite(waited) ? waited : 0, 60_000), 15 * 60_000);
+  await admin.from("notification_outbox").update({
+    status: "retry_wait",
+    next_attempt_at: new Date(Date.now() + next).toISOString(),
+    last_error: err.message,
+  }).eq("id", row.id);
+  return true;
+}
+
 // deno-lint-ignore no-explicit-any
 export async function processGenericOutcome(
   admin: any,
@@ -716,7 +731,12 @@ export async function processGenericOutcome(
         },
         // #4931: a guest moment is queued before it has an inbox row, so it
         // stores quietHoursRetry: false and notify-dispatch writes the row.
-        body: JSON.stringify({ quietHoursRetry: true, ...stored, queued_at: row.created_at }),
+        body: JSON.stringify({
+          quietHoursRetry: true,
+          ...stored,
+          ...(row.contact ? { contact: row.contact } : {}),
+          queued_at: row.created_at,
+        }),
       });
       const result = await res.json().catch(() => ({})) as {
         reason?: unknown;
@@ -739,6 +759,7 @@ export async function processGenericOutcome(
       }).eq("id", id);
       return "done";
     } catch (err) {
+      if (await waitForSettings(admin, row, err)) return "failed";
       const attempts = ((row.attempts as number) ?? 0) + 1;
       await admin.from("notification_outbox").update({
         status: attempts >= 3 ? "failed" : "retry_wait",
@@ -863,6 +884,7 @@ export async function processGenericOutcome(
     }).eq("id", id);
     return "done";
   } catch (err) {
+    if (await waitForSettings(admin, row, err)) return "failed";
     const attempts = ((row.attempts as number) ?? 0) + 1;
     const terminal = attempts >= 3;
     await admin.from("notification_outbox").update({

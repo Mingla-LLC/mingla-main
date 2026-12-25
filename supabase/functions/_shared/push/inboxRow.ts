@@ -5,7 +5,9 @@
 import { getTranslatedNotification, hasOwnWords } from "../push-translations.ts";
 import { fill } from "./alerts.ts";
 import type { Data } from "./kinds/types.ts";
+import { holdsPrivateLink, withoutPrivateLinks } from "./privateLinks.ts";
 import { pushKind, withPushLink } from "./pushKinds.ts";
+import { type LaterMessage, sendLater } from "./sendLater.ts";
 import { shortLineIn } from "./shortLines.ts";
 import type { SaidWords } from "./words.ts";
 
@@ -58,6 +60,9 @@ export interface InboxRowInput {
   newestMessageId?: string | null;
   /** Asked only when there is no row yet. False saves nothing. */
   mayInsert?: () => Promise<boolean>;
+  /** What happens when it cannot be saved now: this message waits in the queue and goes from there,
+   *  or the caller keeps its own durable copy and tries again. There is no third answer. */
+  later: LaterMessage | "caller";
 }
 
 export type InboxRow =
@@ -77,28 +82,12 @@ export type InboxRow =
     /** private_link: a link only the push, email or text may carry was handed in.
      *  collision: this key already belongs to another person or another kind.
      *  unavailable: not saved. unread: saved by someone else, but it could not be read back.
-     *  off: the team switched this alert off, or it is from before it was switched on. */
-    reason: "private_link" | "collision" | "unavailable" | "unread" | "stopped" | "off";
+     *  off: the team switched this alert off, or it is from before it was switched on.
+     *  refused: its words or sound do not fit the settings. Waiting does not cure that; a gate and the save check keep it from happening.
+     *  settings: the alert's settings could not be read, so nobody knows yet whether it may go.
+     *  queued: not saved, and the queue has it: it goes, or turns out to be off, from there. */
+    reason: "private_link" | "collision" | "unavailable" | "unread" | "stopped" | "off" | "refused" | "settings" | "queued";
   };
-
-// MINGLA-INVARIANT: I-4931-NO-PRIVATE-LINK-SAVED | issue #4931 | No saved notification holds a payment, receipt or sign-in link: whoever reads the row must not be able to pay, claim or sign in with it.
-const PRIVATE_FIELDS = [
-  "email_cta", "till_receipt_url", "venue_sms_pay_url", "attention_url", "pay_url", "payUrl",
-  "reservation_manage_url", "venue_visit_url", "venue_app_url",
-];
-/** A pay page, or an address that carries a token. */
-const PRIVATE_ADDRESS = /[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*(?:\/pay\/|[#?&](?:t|token|token_hash|access_token|refresh_token)=)[^\s"'<>]*/gi;
-
-function holdsPrivateLink(value: unknown): boolean {
-  if (typeof value === "string") return value.search(PRIVATE_ADDRESS) >= 0;
-  if (Array.isArray(value)) return value.some(holdsPrivateLink);
-  if (value === null || typeof value !== "object") return false;
-  return Object.entries(value).some(([name, inside]) =>
-    (PRIVATE_FIELDS.includes(name) && inside !== null && inside !== undefined && inside !== "") || holdsPrivateLink(inside)
-  );
-}
-/** Words a person typed can hold such a link. The words are kept, the link is not. */
-const withoutPrivateLinks = (text: string) => text.replace(PRIVATE_ADDRESS, "…").trim();
 
 /** An answered request keeps its key under a new kind (20290320004931), so asking twice is a repeat. */
 const SETTLED: Record<string, string> = {
@@ -157,18 +146,21 @@ async function readRule(client: InboxClient, args: Record<string, unknown>): Pro
   }
   return null;
 }
-async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule | "off" | "unavailable"> {
+async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule | "off" | "refused" | "settings"> {
   const { kind, words } = input;
   const refuse = (why: string) => {
     console.error("[inbox] refused: alert settings", { kind, why });
-    return "unavailable" as const;
+    return "refused" as const;
   };
   const answer = await readRule(client, {
     p_kind: kind,
     p_outcome: words?.outcome ?? null,
     p_happened_at: input.happenedAt ?? null,
   });
-  if (answer === null) return refuse("not_read");
+  if (answer === null) {
+    refuse("not_read");
+    return "settings";
+  }
   // Not an automatic alert: a push the team wrote, or an alert it built.
   if (answer.data === null || answer.data === undefined) {
     if (input.sound === undefined) return { push: true, words: null };
@@ -203,8 +195,16 @@ async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule 
   return set.needs_words === true ? refuse("words_not_given") : rule;
 }
 
+// MINGLA-INVARIANT: I-4931-NEVER-LOST-NEVER-GUESSED | issue #4931 | An alert whose settings cannot be read is neither sent on a guess nor dropped: it waits in the queue under its own key, or the caller hears that it did not go.
 /** Save this notification, or find the one already saved for the same key. */
 export async function saveInboxRow(client: InboxClient, input: InboxRowInput): Promise<InboxRow> {
+  const saved = await saveNow(client, input);
+  if (saved.ok || input.later === "caller") return saved;
+  if (saved.reason !== "settings" && saved.reason !== "unavailable" && saved.reason !== "unread") return saved;
+  return await sendLater(client, input.later) ? { ok: false, reason: "queued" } : saved;
+}
+
+async function saveNow(client: InboxClient, input: InboxRowInput): Promise<InboxRow> {
   const { kind, key } = input;
   const { notificationId: _own, ...linked } = withPushLink(kind, input.data);
   const { deepLink: _theirs, notificationId: _older, ...keep } = input.keep ?? {};

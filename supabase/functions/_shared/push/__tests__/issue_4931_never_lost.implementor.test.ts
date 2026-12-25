@@ -1,0 +1,196 @@
+// #4931: an alert whose settings cannot be read is not guessed at and not dropped. It waits in the
+// queue under its own key and goes once when they can be read, payment alerts above all.
+// FAILS-ON-REVERT: without the queue in saveInboxRow every test here loses the message; without
+// waitForSettings in the drain "a long failure costs no tries" gives up after three.
+import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { ANNA, broken, db, id, oldProvider, post, queued, reset, type Row, rpcs, SERVICE, start, test } from "./issue_4931_inbox_harness.ts";
+import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../../businessWebOrigin.ts";
+import { scrubbed } from "../privateLinks.ts";
+import { sendPush, type PushPayload } from "../../push-utils.ts";
+
+await start("notify-dispatch");
+const { handleNotifyOutboxDrain } = await import("../../../notify-outbox-drain/index.ts");
+
+const rows = () => db.notifications ?? [];
+const waiting = () => db.notification_outbox ?? [];
+const down = () => new Response(JSON.stringify({ message: "timeout" }), { status: 500, headers: { "content-type": "application/json" } });
+const settings = (answer: Row | "unreadable") => {
+  rpcs.push_alert_rule_v1 = answer === "unreadable" ? down : () => answer;
+};
+function fresh() {
+  reset();
+  db.notification_categories = ["buyer_refund_issued", "buyer_purchase_confirmation"]
+    .map((key) => ({ key, active: true, default_channels: ["inapp", "push", "email", "sms"] }));
+  const claims = new Map<string, string>();
+  rpcs.issue_3720_claim_notification_channel = (a) => {
+    const slot = `${a.p_notification_id}:${a.p_channel}`, was = claims.get(slot);
+    claims.set(slot, was ?? "queued");
+    return { outcome: was ? "terminal" : "claimed", deliveryId: slot, status: was ?? "queued", providerMessageId: null };
+  };
+  rpcs.issue_3720_complete_notification_channel = (a) => {
+    claims.set(a.p_delivery_id, a.p_status);
+    return true;
+  };
+}
+/** One run of the minute job. Whatever waits for a later try is due. */
+async function drain() {
+  rpcs.claim_notification_outbox = () => {
+    const due = waiting().filter((row) => ["pending", "retry_wait"].includes(row.status));
+    for (const row of due) row.status = "processing";
+    const taken = structuredClone(due);
+    delete rpcs.claim_notification_outbox;
+    rpcs.claim_notification_outbox = () => [];
+    return taken;
+  };
+  await handleNotifyOutboxDrain(new Request("http://x/", { method: "POST", headers: { authorization: `Bearer ${SERVICE}` }, body: "{}" }));
+}
+
+const host = (type: string, title: string, body: string, data: Row): Row => ({
+  userId: ANNA, brandId: id(9), type, title, body, data, deepLink: `mingla-business://brand/${id(9)}/payments`, idempotencyKey: `${type}:1:${ANNA}`,
+});
+const buyer = (category_key: string, payload: Row): Row => ({
+  category_key, user_id: ANNA, contact: null, idempotency_key: `${category_key}:1`,
+  payload: { order_id: id(40), event_id: id(41), event_title: "Rooftop", brand_name: "Order", timezone: "Africa/Lagos", ...payload },
+});
+const SEVEN: [string, Row][] = [
+  ["refund processed (host)", host("business.refund_processed", "Refund processed", "$50.00 was refunded.", { orderId: id(40) })],
+  ["new sale", host("business.order_paid", "New sale", "You earned $45.00.", { order_id: id(40), event_id: id(41) })],
+  ["payout sent", host("business.payout_paid", "Payout sent", "₦5,000 is on its way.", {})],
+  ["dispute opened", host("business.dispute_opened", "Dispute opened", "A $50.00 charge is disputed.", { disputeId: "d1" })],
+  ["instalment failed (host)", host("business.installment_failed", "Payment failed", "A payment failed.", { orderId: id(40) })],
+  ["refund issued (buyer)", buyer("buyer_refund_issued", { amount_cents: 5000, currency: "USD" })],
+  ["ticket confirmed (buyer)", buyer("buyer_purchase_confirmation", {})],
+];
+
+test("each payment alert waits, once however often it is asked for, and goes once", async () => {
+  for (const [name, message] of SEVEN) {
+    fresh();
+    settings({ on: true });
+    await post("notify-dispatch", message);
+    const want = [rows()[0].title, rows()[0].body, rows()[0].deep_link, queued[0].title, queued[0].body, queued[0].link];
+
+    fresh();
+    settings("unreadable");
+    for (const _ of [1, 2]) assertEquals((await post("notify-dispatch", message, 202)).reason, "queued", name);
+    assertEquals([rows().length, queued.length, oldProvider.length, waiting().length], [0, 0, 0, 1], name);
+    settings({ on: true });
+    await drain();
+    assertEquals([rows()[0].title, rows()[0].body, rows()[0].deep_link, queued[0].title, queued[0].body, queued[0].link], want, name);
+    await drain();
+    await post("notify-dispatch", message);
+    assertEquals([rows().length, queued.length, waiting().length, waiting()[0].status], [1, 1, 1, "done"], name);
+  }
+});
+
+test("asked again after the settings came back and before the queue ran: one row, one push", async () => {
+  for (const [name, message] of [SEVEN[0], SEVEN[5]]) {
+    fresh();
+    settings("unreadable");
+    await post("notify-dispatch", message, 202);
+    settings({ on: true });
+    await post("notify-dispatch", message);
+    await drain();
+    assertEquals([rows().length, queued.length, waiting()[0].status], [1, 1, "done"], name);
+  }
+});
+
+test("a long failure costs no tries, and one that turns out to be off sends nothing", async () => {
+  for (const [on, want] of [[true, 1], [false, 0]] as const) {
+    fresh();
+    settings("unreadable");
+    await post("notify-dispatch", SEVEN[3][1], 202);
+    for (let i = 0; i < 4; i++) {
+      await drain();
+      assertEquals([waiting()[0].status, waiting()[0].attempts ?? 0, rows().length], ["retry_wait", 0, 0]);
+      assert(Date.parse(waiting()[0].next_attempt_at) - Date.now() <= 15 * 60_000);
+    }
+    settings({ on });
+    await drain();
+    assertEquals([rows().length, queued.length, waiting()[0].status], [want, want, "done"]);
+  }
+});
+
+test("if it cannot be queued either, the caller is told and nothing is sent", async () => {
+  for (const [message, status] of [[SEVEN[3][1], 503], [SEVEN[5][1], 400]] as const) {
+    fresh();
+    settings("unreadable");
+    broken.add("notification_outbox");
+    const answer = await post("notify-dispatch", message, status);
+    assertEquals([answer.success, answer.reason, rows().length, queued.length], [false, "alert_settings_unavailable", 0, 0]);
+  }
+});
+
+test("a message the queue once gave up on gets another go when it is asked for again", async () => {
+  fresh();
+  settings("unreadable");
+  await post("notify-dispatch", SEVEN[0][1], 202);
+  Object.assign(waiting()[0], { status: "failed", attempts: 3 });
+  await post("notify-dispatch", SEVEN[0][1], 202);
+  assertEquals([waiting().length, waiting()[0].status, waiting()[0].attempts], [1, "pending", 0]);
+});
+
+test("a pay link is never stored: from the queue the push goes as its row does", async () => {
+  fresh();
+  settings("unreadable");
+  const link = `${PRODUCTION_BUSINESS_WEB_ORIGIN}/pay/${"a".repeat(43)}`;
+  const message = {
+    transientPayLinkPush: true, userId: ANNA, type: "installment_pay_link", title: "Your next payment",
+    body: "$20.00 is due. Tap to pay securely", data: { orderId: id(40), url: link }, deepLink: link, oneSignalIdempotencyKey: id(60),
+  };
+  assertEquals((await post("notify-dispatch", message, 202)).reason, "queued");
+  assert(!JSON.stringify(db).includes("/pay/"));
+  settings({ on: true });
+  await drain();
+  assertEquals([rows().length, queued.length, queued[0].body], [1, 1, "$20.00 is due. We sent you a link to pay"]);
+  assert(!JSON.stringify([rows(), queued]).includes("/pay/"));
+});
+
+test("an address and a private button never go in the queued message", async () => {
+  fresh();
+  settings("unreadable");
+  await post("notify-dispatch", { ...SEVEN[5][1], contact: "+15555550100" }, 202);
+  assertEquals([waiting()[0].contact, JSON.stringify(waiting()[0].payload).includes("5555550100")], ["+15555550100", false]);
+  assertEquals(
+    scrubbed({ a: ["see https://x.test/pay/abc now"], email_cta: { url: "x" }, b: { url: "https://x.test/claim?t=1", id: 4 } }),
+    { a: ["see … now"], b: { url: "…", id: 4 } },
+  );
+});
+
+test("news whose push switch cannot be read is saved, not pushed on a guess, and pushed once it can be", async () => {
+  fresh();
+  settings({ on: true });
+  db.notification_categories = [{ key: "mingla_updates", active: true, default_channels: ["inapp", "push"] }];
+  const claims = new Map<string, string>();
+  rpcs.issue_3720_claim_notification_channel = (a) => {
+    const slot = `${a.p_notification_id}:${a.p_channel}`, was = claims.get(slot);
+    return { outcome: was === "delivered" || was === "sent" ? "terminal" : "claimed", deliveryId: slot, status: was ?? "queued", providerMessageId: null };
+  };
+  rpcs.issue_3720_complete_notification_channel = (a) => {
+    claims.set(a.p_delivery_id, a.p_status);
+    return true;
+  };
+  db.notification_outbox = [{
+    id: id(70), category_key: "mingla_updates", user_id: ANNA, contact: null, idempotency_key: "news-1", status: "pending", attempts: 0,
+    created_at: new Date().toISOString(), payload: { title: "News", body: "Hello", deep_link: "mingla://home" },
+  }];
+  rpcs.can_send = down;
+  await drain();
+  assertEquals([rows().length, queued.length, waiting()[0].status], [1, 0, "retry_wait"]);
+  rpcs.can_send = () => true;
+  await drain();
+  await drain();
+  assertEquals([rows().length, queued.length, waiting()[0].status], [1, 1, "done"]);
+});
+
+test("sendPush refuses a push without its saved row, in both apps and for an invitation", async () => {
+  for (const rowId of [undefined, null, "", " "]) {
+    for (const app of ["consumer", "business"] as const) {
+      reset();
+      let why = "";
+      const push = { targetUserId: ANNA, rowId, title: "a", body: "b", app, onRejected: (code: string) => why = code } as unknown as PushPayload;
+      assertEquals([await sendPush(push), why, queued.length, oldProvider.length], [false, "push_row_missing", 0, 0]);
+    }
+    const invite = await sendPush({ targetUserId: ANNA, rowId, title: "a", body: "b", offeringAttemptId: id(1) } as unknown as Parameters<typeof sendPush>[0]) as unknown as Row;
+    assertEquals([invite.outcome, invite.safeCode, queued.length, oldProvider.length], ["definitive_unsent_terminal", "push_row_missing", 0, 0]);
+  }
+});

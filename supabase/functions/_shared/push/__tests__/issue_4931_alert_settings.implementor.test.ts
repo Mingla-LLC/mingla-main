@@ -82,9 +82,9 @@ test("settings that cannot be read stop the message instead of guessing", async 
     rpc: () => Promise.resolve({ data: null, error: { message: "down" } }),
   } as unknown as InboxClient;
   const saved = await saveInboxRow(broken, {
-    userId: ANNA, kind: "business.order_paid", ...sale, data: {}, key: "k",
+    userId: ANNA, kind: "business.order_paid", ...sale, data: {}, key: "k", later: "caller",
   } as unknown as InboxRowInput);
-  assert(!saved.ok && saved.reason === "unavailable");
+  assert(!saved.ok && saved.reason === "settings");
 });
 
 test("someone who reads Spanish keeps the Spanish words when the English ones change", async () => {

@@ -93,15 +93,11 @@ test("settings that stay unreadable: nothing is sent, and the message waits in t
   assertEquals([waiting.category_key, waiting.user_id, waiting.status], ["legacy_quiet_hours_push", ANNA, "pending"]);
   // The queue sends it again as it was. It is not put in a second time: the queue tries again itself.
   const again = { ...waiting.payload.legacy, queued_at: "2026-12-24T06:00:00.000Z" };
-  await post("notify-dispatch", again, 500);
+  await post("notify-dispatch", again, 503);
   assertEquals(db.notification_outbox.length, 1);
   rpcs.push_alert_rule_v1 = () => ({ on: true });
   await post("notify-dispatch", again);
   assertEquals([queued.length, rows().length, queued[0].title, queued[0].body], [1, 1, "New review", "5★ — see what they said."]);
-  // A sender that tries again itself hears that it did not go.
-  rpcs.push_alert_rule_v1 = down;
-  await post("notify-dispatch", { ...review(), type: "business.order_paid", ...say("business.order_paid", "plain", { event: "Sundown" }), idempotencyKey: "sale-1" }, 500);
-  assertEquals(db.notification_outbox.length, 1);
 });
 
 // ── The six the Explorer app writes itself ──────────────────────────────────────────────────────

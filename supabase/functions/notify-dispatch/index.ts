@@ -58,7 +58,6 @@ import {
   waitForSessionGone,
 } from "./appCallerGate.ts";
 import { appNoticeNames, appNoticeWords } from "./appNoticeWords.ts";
-import { tryAgainLater } from "./tryAgainLater.ts";
 import { saidWords } from "../_shared/push/words.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
@@ -523,6 +522,14 @@ export function resolveBusinessNotificationChannels(
   return resolved;
 }
 
+/** The words of a pay link push once its link is left out. */
+const withoutPayLine = (body: unknown) => String(body).replace(/\bTap to pay securely\b/, "We sent you a link to pay");
+
+/** The email goes at once and by itself, so what waits in the queue never holds an address. */
+function bellAndPushOnly({ emailTo: _to, emailVariant: _variant, emailCta: _cta, ...rest }: Record<string, unknown>) {
+  return rest;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -821,7 +828,7 @@ serve(async (req) => {
         adminClient as unknown as Parameters<typeof dispatchV2>[0],
         v2Input,
       );
-      return jsonResponse(v2Result, v2Result.success ? 200 : 400);
+      return jsonResponse(v2Result, v2Result.reason === "queued" ? 202 : v2Result.success ? 200 : 400);
     }
     const {
       userId,
@@ -916,12 +923,27 @@ serve(async (req) => {
         userId,
         kind: type,
         title,
-        body: String(body).replace(/\bTap to pay securely\b/, "We sent you a link to pay"),
+        body: withoutPayLine(body),
         data: typeof orderId === "string" ? { orderId } : {},
         key: `pay_link:${oneSignalIdempotencyKey}`,
+        // The link itself is never stored: from the queue it goes as its row does, and opens the order.
+        later: {
+          userId,
+          key: `pay_link:${oneSignalIdempotencyKey}`,
+          message: {
+            userId,
+            type,
+            title,
+            body: withoutPayLine(body),
+            data: typeof orderId === "string" ? { orderId } : {},
+          },
+        },
       });
       if (saved.ok ? !saved.push : saved.reason === "off") {
         return jsonResponse({ success: true, pushSent: false, reason: "alert_off" });
+      }
+      if (!saved.ok && saved.reason === "queued") {
+        return jsonResponse({ success: true, pushSent: false, retryPending: true, reason: "queued" }, 202);
       }
       if (!saved.ok) {
         return jsonResponse({ success: false, pushSent: false, reason: "inbox_unavailable" }, 503);
@@ -1051,6 +1073,9 @@ serve(async (req) => {
     // ── Save the notification, or find the one already saved for this key ───
     // MINGLA-INVARIANT: I-4931-FLOOD-SAVED-NOT-PUSHED | issue #4931 | Past 10 of one kind in 5 minutes a notification is still saved but not pushed; past 60 neither happens.
     let flooded = false;
+    // It waits in the queue, or it could not even be put there. The email that came with it goes now either way.
+    let waiting = false;
+    let notSaved: { reason: string; status: number } | null = null;
     if (userId) {
       const saved = await saveInboxRow(adminClient as unknown as InboxClient, {
         userId,
@@ -1081,6 +1106,13 @@ serve(async (req) => {
           flooded = (count || 0) >= 10;
           return (count || 0) < 60;
         },
+        // The queue tries again itself.
+        later: typeof payload.queued_at === "string" ? "caller" : {
+          userId,
+          brandId,
+          key: idempotencyKey || null,
+          message: bellAndPushOnly(payload),
+        },
       });
       if (saved.ok) {
         notificationId = saved.id;
@@ -1102,16 +1134,18 @@ serve(async (req) => {
         if (!emailTo) {
           return jsonResponse({ success: true, notificationId: null, pushSent: false, reason: "duplicate" });
         }
-      } else if (
-        saved.reason !== "private_link" &&
-        await tryAgainLater(adminClient as unknown as Parameters<typeof tryAgainLater>[0], payload)
-      ) {
-        return jsonResponse({ success: true, notificationId: null, pushSent: false, retryPending: true, reason: "queued" }, 202);
+      } else if (saved.reason === "queued") {
+        waiting = true;
+        if (!emailTo) {
+          return jsonResponse({ success: true, notificationId: null, pushSent: false, retryPending: true, reason: "queued" }, 202);
+        }
+      } else if (saved.reason === "private_link") {
+        return jsonResponse({ success: false, reason: "private_link" }, 400);
       } else {
-        return jsonResponse(
-          { success: false, reason: saved.reason === "private_link" ? "private_link" : "Failed to insert notification" },
-          saved.reason === "private_link" ? 400 : 500,
-        );
+        notSaved = saved.reason === "settings"
+          ? { reason: "alert_settings_unavailable", status: 503 }
+          : { reason: "Failed to insert notification", status: 500 };
+        if (!emailTo) return jsonResponse({ success: false, reason: notSaved.reason }, notSaved.status);
       }
     }
 
@@ -1138,6 +1172,17 @@ serve(async (req) => {
       }
       emailSent = true;
     }
+    if (notSaved) {
+      // The email is remembered by its key, so asking again sends only what is missing.
+      return jsonResponse({
+        success: false,
+        reason: notSaved.reason,
+        pushSent: false,
+        emailSent,
+        providerAccepted: emailSent,
+        retryPending: true,
+      }, notSaved.status);
+    }
 
     // ── Skip push early return ──────────────────────────────────────────────
     if (
@@ -1151,7 +1196,7 @@ serve(async (req) => {
         pushSent: false,
         emailSent,
         providerAccepted: emailSent,
-        reason: "skip_push",
+        reason: waiting ? "queued" : "skip_push",
         // For a sender that saves the row here and sends its own push (explorer-save-nudge).
         ...(shown.push ? {} : { listOnly: true }),
         ...(shown.loud === undefined ? {} : { loud: shown.loud }),

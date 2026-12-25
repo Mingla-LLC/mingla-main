@@ -99,6 +99,7 @@ import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment } from "./hostMome
 
 import { resolveOneSignalApp } from "./push-utils.ts";
 import { type InboxClient, type InboxRow, saveInboxRow } from "./push/inboxRow.ts";
+import type { LaterMessage } from "./push/sendLater.ts";
 import type { SaidWords } from "./push/words.ts";
 
 // Minimal subset of the supabase-js client surface the v2 core uses, so the core
@@ -145,6 +146,8 @@ export interface DispatchV2Input {
   /** Canonical app destination. Required and allowlisted for #3720 Host types. */
   deep_link?: string | null;
   requested_channel?: "inapp" | "push" | "email" | "sms" | null;
+  /** #4931: a caller that asks for one channel picks another when it fails. This one does not, so it may wait in the queue. */
+  may_wait?: boolean;
   persisted_offering_push?: PersistedOfferingPushV1;
   offering_attempt_id?: string;
   internal_provider_claim_key?: string;
@@ -698,6 +701,30 @@ async function completeChannel(
   }
 }
 
+/** The whole message waits, its email and text with it, so each goes once and from one place. */
+function laterV2(input: DispatchV2Input, userId: string): LaterMessage | "caller" {
+  // From the queue already, or a caller that turns to another channel.
+  if (input.queued_at || (input.requested_channel && !input.may_wait)) return "caller";
+  // A private button cannot be stored. Only the queue's own reader makes these today.
+  if (input.email_cta || input.venue_sms_pay_url || input.till_receipt_url) return "caller";
+  return {
+    userId,
+    brandId: input.brand_id,
+    contact: input.contact,
+    key: input.idempotency_key,
+    message: {
+      category_key: input.category_key,
+      user_id: userId,
+      brand_id: input.brand_id ?? null,
+      payload: input.payload,
+      idempotency_key: input.idempotency_key,
+      country_code: input.country_code ?? null,
+      deep_link: input.deep_link ?? null,
+      requested_channel: input.requested_channel ?? null,
+    },
+  };
+}
+
 export async function dispatchV2(
   client: MinimalClient,
   input: DispatchV2Input,
@@ -756,7 +783,11 @@ export async function dispatchV2(
       key: input.idempotency_key,
       brandId: input.brand_id ?? hostMomentBrand(input.category_key, input.payload).brand_id,
       suppressed: inappSuppressed,
+      later: laterV2(input, input.user_id),
     });
+    if (!saved.ok && saved.reason === "queued") {
+      return { success: true, reason: "queued", notificationId: null, deliveries: [] };
+    }
     // The alert is off: no bell row and no push. The email and the text have their own switches.
     if (!saved.ok && saved.reason === "off") {
       const rest = await dispatchAnon(client, input, cat, rendered);
@@ -776,6 +807,8 @@ export async function dispatchV2(
           ? "inbox_idempotency_collision"
           : saved.reason === "private_link"
           ? "private_link"
+          : saved.reason === "settings"
+          ? "alert_settings_unavailable"
           : "inbox_unavailable",
       };
     }
@@ -1146,6 +1179,8 @@ async function dispatchPersistedOfferingPush(
     body: persisted.body,
     data: { event_id: persisted.eventId, category_key: "offering_invitation" },
     key: internalKey,
+    // Its attempt row is tried again.
+    later: "caller",
   });
   const switchedOff = inbox.ok ? !inbox.push : inbox.reason === "off";
   if (switchedOff) {
@@ -1584,6 +1619,8 @@ function saveRsvpRow(client: MinimalClient, input: RsvpChannelInput, userId: str
     words: input.words,
     data: rsvpData(input),
     key: `${input.idempotency_key}:in_app`,
+    // Its delivery row is tried again.
+    later: "caller",
   });
 }
 
@@ -1739,10 +1776,12 @@ function saveRefundRow(
     ...rendered.push,
     data: { ...input.payload, category_key: input.category_key },
     key: input.idempotency_key.replace(":push:", ":inapp:"),
+    // Its delivery row is tried again.
+    later: "caller",
   });
 }
 
-const rowWorthRetrying = (reason: string) => reason === "unavailable" || reason === "unread";
+const rowWorthRetrying = (reason: string) => ["unavailable", "unread", "refused", "settings"].includes(reason);
 
 function refundRowFailed(reason: string) {
   const again = rowWorthRetrying(reason);

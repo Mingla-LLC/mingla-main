@@ -226,7 +226,7 @@ const client: InboxClient = {
   rpc: () => Promise.resolve({ data: null, error: null }),
 };
 const save = (data: Row, extra: Partial<InboxRowInput> = {}) =>
-  saveInboxRow(client, { userId: ANNA, kind: "buyer_purchase_confirmation", title: "You're in", body: "See you", data, key: "k", ...extra });
+  saveInboxRow(client, { userId: ANNA, kind: "buyer_purchase_confirmation", title: "You're in", body: "See you", data, key: "k", later: "caller", ...extra });
 
 test("no private payment, receipt or sign-in link is ever saved", async () => {
   const secret = "https://host.usemingla.com/visit/plan/1#t=secret";

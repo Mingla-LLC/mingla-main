@@ -246,7 +246,9 @@ export function unfinishedDeps(supabase: any, options: { live: boolean; resendAp
         deep_link: campaignPushLink(input.brandSlug, input.eventSlug),
         idempotency_key: `unfinished-push:${input.campaignId}:${input.userId}`,
         requested_channel: "push",
+        may_wait: true,
       });
+      if (result?.reason === "queued") return { ok: true };
       // deno-lint-ignore no-explicit-any
       const push = (result?.deliveries ?? []).find((row: any) => row.channel === "push");
       return result?.success && push && ["sent", "delivered"].includes(push.status)

@@ -87,8 +87,11 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     ) as unknown as InboxClient;
-    const saved = await saveInboxRow(inbox, { userId: recipientId, kind, title, body, data, key: null });
-    if (!saved.ok && saved.reason !== "off") throw new Error("Notification was not saved");
+    const saved = await saveInboxRow(inbox, {
+      userId: recipientId, kind, title, body, data, key: null,
+      later: { userId: recipientId, key: null, message: { userId: recipientId, type: kind, title, body, data } },
+    });
+    if (!saved.ok && saved.reason !== "off" && saved.reason !== "queued") throw new Error("Notification was not saved");
     if (saved.ok && saved.push) await sendPush({
       targetUserId: recipientId,
       rowId: saved.id,
