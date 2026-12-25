@@ -20,7 +20,7 @@ DELETE FROM public.event_dates; DELETE FROM public.experience_stops; DELETE FROM
 INSERT INTO auth.users (id, email, aud, role) SELECT pg_temp.u(i), 'u' || i || '.5023@example.test', 'authenticated', 'authenticated' FROM generate_series(1, 3) i;
 INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('u3.5023@example.test', 'owner', 'active', now());
 INSERT INTO public.brands (id, account_id, name, slug, country_code) VALUES (pg_temp.u(11), pg_temp.u(1), 'Skybar', 'skybar-5023', 'NG'), (pg_temp.u(12), pg_temp.u(2), 'Lagoon', 'lagoon-5023', NULL), (pg_temp.u(13), pg_temp.u(2), 'Demo', 'demo-5023', 'NG');
-INSERT INTO public.admin_internal_brands (brand_id, is_internal) VALUES (pg_temp.u(13), true);
+INSERT INTO public.admin_internal_brands (brand_id, is_internal, reason, marked_by) VALUES (pg_temp.u(11), false, 'test', 'test'), (pg_temp.u(12), false, 'test', 'test'), (pg_temp.u(13), true, 'test', 'test');
 INSERT INTO public.seeding_cities (id, google_place_id, name, country, country_code, center_lat, center_lng, coverage_radius_km, tile_radius_m, status, bbox_sw_lat, bbox_sw_lng, bbox_ne_lat, bbox_ne_lng, is_live_for_consumers)
 SELECT pg_temp.u(k), 'p5023-' || k, n, c, c, la, ln, 10, 1500, 'launched', la - r, ln - r, la + r, ln + r, true FROM (VALUES
   (21, 'Lagos', 'NG', 6.5244, 3.3792, 0.25), (22, 'Raleigh', 'US', 35.7796, -78.6382, 0.1), (23, 'Cary', 'US', 35.7915, -78.7811, 0.07),
