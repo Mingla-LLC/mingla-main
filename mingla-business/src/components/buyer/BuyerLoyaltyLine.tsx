@@ -1,13 +1,14 @@
 /**
  * #5022 — "Counts toward your loyalty card" on a buyer page or confirmation.
- * Loaded by BuyerLoyaltySlot once the page is idle. Asks one question, with or
- * without a session, and draws only on a yes. A host with no loyalty, an event
- * that doesn't count, a refusal, a missing call and no connection all draw
- * nothing: this line is a bonus, so there is nothing for a buyer to retry.
+ * Each page loads this once it is idle, and goes without it if it can't load.
+ * Asks one question, with or without a session, and draws only on a yes. A host
+ * with no loyalty, an event that doesn't count, a refusal, a missing call and no
+ * connection all draw nothing: a bonus leaves nothing for a buyer to retry.
  */
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import type { LoyaltyCalls, LoyaltyOffer } from "@mingla/loyalty-contract";
+import type { ThemePalette } from "@mingla/offering-rendering/themePalette";
 
 import { supabase } from "../../services/supabase";
 import {
@@ -24,13 +25,20 @@ export interface BuyerLoyaltyColors {
 }
 
 export interface BuyerLoyaltyLineProps {
-  brandId: string;
+  /** Null: not known yet, so there is nothing to ask. */
+  brandId: string | null;
   /** Null on a brand page: anything of theirs may count. */
   eventId: string | null;
-  colors: BuyerLoyaltyColors;
+  /** A page passes its own light or dark theme as it is. */
+  colors: BuyerLoyaltyColors | ThemePalette;
   /** Set on a confirmation: the words become what to do next. */
   confirmed?: BuyerLoyaltyConfirmed | null;
 }
+
+const fromTheme = (colors: BuyerLoyaltyColors | ThemePalette): BuyerLoyaltyColors =>
+  "panel" in colors
+    ? { card: colors.panel, border: colors.panelBorder, text: colors.primaryText, textSoft: colors.secondaryText }
+    : colors;
 
 type OfferCall = LoyaltyCalls["loyalty_offer"];
 
@@ -45,7 +53,7 @@ async function readOffer(brandId: string, eventId: string | null): Promise<Loyal
 export default function BuyerLoyaltyLine({
   brandId,
   eventId,
-  colors,
+  colors: pageColors,
   confirmed = null,
 }: BuyerLoyaltyLineProps): React.ReactElement | null {
   const [offer, setOffer] = useState<LoyaltyOffer | null>(null);
@@ -54,6 +62,7 @@ export default function BuyerLoyaltyLine({
     let live = true;
     setOffer(null);
     setOpen(false);
+    if (Platform.OS !== "web" || brandId === null) return undefined;
     readOffer(brandId, eventId).then(
       (found) => {
         if (live) setOffer(found);
@@ -72,6 +81,7 @@ export default function BuyerLoyaltyLine({
   }, [offer]);
   if (offer === null) return null;
 
+  const colors = fromTheme(pageColors);
   const lines = buyerLoyaltyLines(offer, confirmed);
   return (
     <View style={open ? OPEN : SHUT}>

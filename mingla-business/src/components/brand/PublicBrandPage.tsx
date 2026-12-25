@@ -63,11 +63,17 @@ import {
   viewerNameFromUser,
 } from "../brandContact/useBrandMessage";
 import { useStayInLoop } from "../brandContact/useStayInLoop";
-import { BuyerLoyaltySlot, buyerLoyaltyColors } from "../buyer/BuyerLoyaltySlot";
+import { whenIdle } from "../buyer/BuyerConnectionNotice";
 import { ShareModal } from "../ui/ShareModal";
 import { SimpleConfirmDialog } from "../ui/SimpleConfirmDialog";
 import { Toast } from "../ui/Toast";
 
+// #5022 — the loyalty line waits until the page is idle; the page is whole without it.
+const BuyerLoyaltyLine = React.lazy(() =>
+  whenIdle()
+    .then(() => import("../buyer/BuyerLoyaltyLine"))
+    .catch(() => ({ default: (): null => null })),
+);
 // #4111 — the page foot sits below the fold; lazy so it never weighs on the
 // shared boot chunk. The ref (focus Email) passes through React.lazy.
 const BrandPageFoot = React.lazy(
@@ -695,11 +701,13 @@ export const PublicBrandPage: React.FC<PublicBrandPageProps> = ({
         foot={
           <>
           {/* #5022 — only when this host has a loyalty card. */}
-          <BuyerLoyaltySlot
-            brandId={brand.id}
-            eventId={null}
-            colors={buyerLoyaltyColors(palette)}
-          />
+          <React.Suspense fallback={null}>
+            <BuyerLoyaltyLine
+              brandId={brand.id}
+              eventId={null}
+              colors={palette}
+            />
+          </React.Suspense>
           <React.Suspense fallback={null}>
           <BrandPageFoot
             ref={footRef}

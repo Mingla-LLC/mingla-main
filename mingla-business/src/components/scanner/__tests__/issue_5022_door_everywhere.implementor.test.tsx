@@ -143,7 +143,8 @@ jest.mock("../../../wrappers/SmartScrollView", () => ({ ScrollView: mockProbe("S
 
 const { StyleSheet } = require("react-native");
 const { runSignOutCleanups } = require("../../../utils/signOutCleanups");
-const { LoyaltyCardButton, STILL_MS } = require("../loyalty/LoyaltyCardButton");
+const { STILL_MS } = require("../loyalty/LoyaltyCardButton");
+const { DoorLoyalty } = require("../loyalty/DoorLoyalty");
 const { default: RsvpScanner } = require("../../rsvp/RsvpAdmissionScanner.native");
 const { RsvpGuestConsole } = require("../../rsvp/RsvpGuestConsole");
 const { GuestRosterExperience } = require("../../guests/GuestRosterExperience");
@@ -462,7 +463,8 @@ it("under the camera the card leaves the bottom bar to the scan log below it", a
 });
 
 describe("the button, later on", () => {
-  const button = (isIn = true) => <LoyaltyCardButton eventId={mockEventId} guestName="Ada O." isIn={isIn} touch={{ current: 0 }} onPress={jest.fn()} />;
+  const setWatch = jest.fn();
+  const button = (isIn = true) => <DoorLoyalty part="LoyaltyCardButton" eventId={mockEventId} guestName="Ada O." isIn={isIn} setWatch={setWatch} onPress={jest.fn()} />;
 
   it("asks again a minute after nobody answered, and not after a no", async () => {
     jest.useFakeTimers();

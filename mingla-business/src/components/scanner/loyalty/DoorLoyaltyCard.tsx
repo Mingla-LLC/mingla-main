@@ -10,7 +10,7 @@ import { color, radius, space, type } from "../../../constants/designSystem";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { doorRewardsHeight, type DoorRowSize } from "./doorRewardsHeight";
-import { fetchDoorCard, lookUpDoorCard, sendDoorAction, stillSending, type DoorAction } from "./doorLoyaltyService";
+import { fetchDoorCard, lookUpDoorCard, sendDoorAction, stillSending, type DoorAction, type OnAnswer } from "./doorLoyaltyService";
 
 type Reward = DoorCard["rewards"][number];
 
@@ -77,10 +77,12 @@ export interface DoorLoyaltyCardProps {
   /** Who was just let in: "ticket:<id>", "order:<id>", "rsvp:<id>", "guest:<id>" or a roster row's own key. */
   checkInRef: string;
   /** Changes each time this guest is scanned again: look again, keep the card. */
-  look: number;
+  look: object;
   /** Staff pressed "Loyalty card" for this guest, so they're told whatever comes back. */
   opened?: boolean;
   onClose: () => void;
+  /** Loading this file may not load what the lists know, so the slot is told instead. */
+  onAnswer?: OnAnswer;
   /** The phone's own bar, where this is the last thing on the screen. */
   bottomInset?: number;
 }
@@ -91,6 +93,7 @@ export default function DoorLoyaltyCard({
   look: scan,
   opened = false,
   onClose,
+  onAnswer,
   bottomInset = 0,
 }: DoorLoyaltyCardProps): React.ReactElement | null {
   const { height } = useWindowDimensions();
@@ -137,8 +140,8 @@ export default function DoorLoyaltyCard({
     const mine = ++newest.current;
     setLooking(true);
     const { card: next, words } = opened
-      ? await lookUpDoorCard(eventId, checkInRef)
-      : { card: await fetchDoorCard(eventId, checkInRef), words: null };
+      ? await lookUpDoorCard(eventId, checkInRef, onAnswer)
+      : { card: await fetchDoorCard(eventId, checkInRef, onAnswer), words: null };
     if (!here.current || mine !== newest.current) return;
     setLooking(false);
     setNone(words);
@@ -146,7 +149,7 @@ export default function DoorLoyaltyCard({
       setCard(next);
       settle(next);
     } else if (fresh) setCard(null);
-  }, [eventId, checkInRef, opened, settle]);
+  }, [eventId, checkInRef, opened, onAnswer, settle]);
 
   useEffect(() => {
     // What nobody answered stays until a look settles it.

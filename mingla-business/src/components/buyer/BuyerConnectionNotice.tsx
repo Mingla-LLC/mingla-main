@@ -49,16 +49,21 @@ const loadFull = (): Promise<FullView | null> =>
     () => (loading = null),
   ));
 
+/** Resolves once the page is idle, so what follows never competes with first paint. */
+export const whenIdle = (): Promise<unknown> =>
+  new Promise((resolve) => {
+    const idle = (globalThis as { requestIdleCallback?: (cb: typeof resolve) => void }).requestIdleCallback;
+    if (idle) idle(resolve);
+    else setTimeout(resolve, 2000);
+  });
+
 /**
  * Called by buyer routes on mount: fetch the designed notice once the page
  * is idle (never during first paint). Best effort; the plain notice needs
  * nothing from it.
  */
 export function preloadBuyerConnectionNotice(): void {
-  const idle = (globalThis as { requestIdleCallback?: (cb: () => void) => void })
-    .requestIdleCallback;
-  if (idle) idle(() => void loadFull());
-  else setTimeout(() => void loadFull(), 2000);
+  void whenIdle().then(loadFull);
 }
 
 export function BuyerConnectionNotice(props: BuyerConnectionNoticeProps): React.ReactElement {
