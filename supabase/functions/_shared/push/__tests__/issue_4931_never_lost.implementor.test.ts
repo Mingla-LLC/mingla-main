@@ -3,7 +3,7 @@
 // FAILS-ON-REVERT: without the queue in saveInboxRow every test here loses the message; without
 // waitForSettings in the drain "a long failure costs no tries" gives up after three.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { ANNA, broken, db, id, oldProvider, post, queued, reset, type Row, rpcs, SERVICE, start, test } from "./issue_4931_inbox_harness.ts";
+import { ANNA, broken, db, id, mail, mails, oldProvider, post, queued, reset, type Row, rpcs, SERVICE, start, test } from "./issue_4931_inbox_harness.ts";
 import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../../businessWebOrigin.ts";
 import { scrubbed } from "../privateLinks.ts";
 import { sendPush, type PushPayload } from "../../push-utils.ts";
@@ -21,14 +21,17 @@ function fresh() {
   reset();
   db.notification_categories = ["buyer_refund_issued", "buyer_purchase_confirmation"]
     .map((key) => ({ key, active: true, default_channels: ["inapp", "push", "email", "sms"] }));
-  const claims = new Map<string, string>();
+  // The same answers as the real functions, from the same table.
   rpcs.issue_3720_claim_notification_channel = (a) => {
-    const slot = `${a.p_notification_id}:${a.p_channel}`, was = claims.get(slot);
-    claims.set(slot, was ?? "queued");
-    return { outcome: was ? "terminal" : "claimed", deliveryId: slot, status: was ?? "queued", providerMessageId: null };
+    const all = db.notification_deliveries ??= [];
+    let row = all.find((d) => d.notification_id === a.p_notification_id && d.channel === a.p_channel);
+    if (row && row.status !== "failed") return { outcome: "terminal", deliveryId: row.id, status: row.status, providerMessageId: null };
+    if (row) row.status = "queued";
+    else all.push(row = { id: crypto.randomUUID(), notification_id: a.p_notification_id, channel: a.p_channel, status: "queued" });
+    return { outcome: "claimed", deliveryId: row.id, status: "queued", providerMessageId: null };
   };
   rpcs.issue_3720_complete_notification_channel = (a) => {
-    claims.set(a.p_delivery_id, a.p_status);
+    db.notification_deliveries.find((d) => d.id === a.p_delivery_id)!.status = a.p_status;
     return true;
   };
 }
@@ -193,4 +196,73 @@ test("sendPush refuses a push without its saved row, in both apps and for an inv
     const invite = await sendPush({ targetUserId: ANNA, rowId, title: "a", body: "b", offeringAttemptId: id(1) } as unknown as Parameters<typeof sendPush>[0]) as unknown as Row;
     assertEquals([invite.outcome, invite.safeCode, queued.length, oldProvider.length], ["definitive_unsent_terminal", "push_row_missing", 0, 0]);
   }
+});
+
+const MAIL = "anna@example.test";
+const mailed = () => mails.filter((m) => m.by === "email").map((m) => m.to);
+
+// FAILS-ON-REVERT: without `meanwhile` in saveInboxRow no email leaves here until the drain runs.
+test("the email goes at once and once; only the bell row and the push wait", async () => {
+  const message = { ...SEVEN[6][1], contact: MAIL };
+  fresh();
+  settings("unreadable");
+  const first = await post("notify-dispatch", message, 202);
+  assertEquals([first.reason, first.deliveries.filter((d: Row) => d.channel === "email").map((d: Row) => d.status)], ["queued", ["sent"]]);
+  assertEquals([mailed(), rows().length, queued.length], [[MAIL], 0, 0]);
+  await post("notify-dispatch", message, 202);
+  await drain();
+  assertEquals([mailed().length, waiting()[0].status], [1, "retry_wait"]);
+  settings({ on: true });
+  await drain();
+  await post("notify-dispatch", message);
+  assertEquals([mailed().length, rows().length, queued.length, waiting()[0].status], [1, 1, 1, "done"]);
+  assertEquals(db.notification_deliveries.filter((d) => d.channel === "email").map((d) => [d.status, d.notification_id]), [["sent", rows()[0].id]]);
+});
+
+test("a text goes at once and once too", async () => {
+  const message = { ...SEVEN[6][1], contact: "+12025550123", country_code: "US" };
+  fresh();
+  settings("unreadable");
+  await post("notify-dispatch", message, 202);
+  await post("notify-dispatch", message, 202);
+  assertEquals(mails.map((m) => m.by), ["sms"]);
+  settings({ on: true });
+  await drain();
+  assertEquals([mails.length, rows().length, queued.length], [1, 1, 1]);
+});
+
+test("an email that failed is tried again from the queue, and one nobody can remember is not sent", async () => {
+  const message = { ...SEVEN[6][1], contact: MAIL };
+  for (const later of [false, true]) {
+    fresh();
+    settings("unreadable");
+    mail.down = true;
+    await post("notify-dispatch", message, 202);
+    mail.down = false;
+    if (later) settings({ on: true });
+    await drain();
+    settings({ on: true });
+    await drain();
+    assertEquals([mailed().length, rows().length, queued.length], [1, 1, 1]);
+  }
+  fresh();
+  settings("unreadable");
+  broken.add("notification_deliveries");
+  await post("notify-dispatch", message, 202);
+  assertEquals(mails.length, 0);
+  broken.clear();
+  settings({ on: true });
+  await drain();
+  assertEquals([mailed().length, queued.length], [1, 1]);
+});
+
+test("an alert that is off sends its email once, also when it is asked again", async () => {
+  fresh();
+  settings({ on: false });
+  const message = { ...SEVEN[6][1], contact: MAIL };
+  for (const _ of [1, 2]) await post("notify-dispatch", message);
+  assertEquals([mailed().length, rows().length, queued.length], [1, 0, 0]);
+  settings({ on: true });
+  await post("notify-dispatch", message);
+  assertEquals([mailed().length, rows().length], [1, 1]);
 });

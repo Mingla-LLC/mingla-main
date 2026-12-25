@@ -14,6 +14,9 @@ export const db: Record<string, Row[]> = {};
 export const queued: Row[] = [];
 /** Everything sent to the old provider. */
 export const oldProvider: Row[] = [];
+/** Every email and text that left, oldest first. `mailDown` makes the next ones fail. */
+export const mails: Row[] = [];
+export const mail = { down: false };
 /** Database functions a test answers itself. */
 export const rpcs: Record<string, (args: Row) => unknown> = {};
 export const calls: { fn: string; args: Row }[] = [];
@@ -23,7 +26,8 @@ let route: "mingla" | "provider" = "mingla";
 
 export function reset(options: { route?: "mingla" | "provider"; language?: string } = {}) {
   route = options.route ?? "mingla";
-  queued.length = oldProvider.length = calls.length = 0;
+  queued.length = oldProvider.length = calls.length = mails.length = 0;
+  mail.down = false;
   broken.clear();
   for (const table of Object.keys(db)) delete db[table];
   for (const name of Object.keys(rpcs)) delete rpcs[name];
@@ -68,7 +72,7 @@ function table(name: string, request: Request, url: URL, body: Row | null): Resp
     return json(found);
   }
   const row: Row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(Array.isArray(body) ? body[0] : body) };
-  if (row.idempotency_key && rows.some((r) => r.idempotency_key === row.idempotency_key)) {
+  if (row.idempotency_key && rows.some((r) => r.idempotency_key === row.idempotency_key && (name !== "notification_deliveries" || (r.channel === row.channel && !r.notification_id)))) {
     return json({ code: "23505", message: "duplicate key" }, 409);
   }
   rows.push(row);
@@ -80,7 +84,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const url = new URL(request.url);
   if (url.hostname === "127.0.0.1") return await realFetch(request);
   const text = await request.text();
-  const body = text ? JSON.parse(text) as Row : null;
+  const body = text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) as Row : null;
   const functionName = /^\/functions\/v1\/([\w-]+)$/.exec(url.pathname)?.[1];
   if (functionName) {
     if (!ports[functionName]) return json({ ok: true });
@@ -112,12 +116,20 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     oldProvider.push(body!);
     return json({ id: crypto.randomUUID() });
   }
+  if (url.hostname === "api.resend.com" || url.hostname === "api.twilio.com") {
+    if (mail.down) return json({ message: "down" }, 503);
+    const form = new URLSearchParams(url.hostname === "api.twilio.com" ? text : "");
+    mails.push({ by: url.hostname === "api.resend.com" ? "email" : "sms", to: body?.to?.[0] ?? form.get("To"), key: request.headers.get("idempotency-key") });
+    return json({ id: crypto.randomUUID(), sid: `SM${crypto.randomUUID().replaceAll("-", "")}`, status: "queued" });
+  }
   throw new Error(`unexpected request: ${url}`);
 }) as typeof fetch;
 
 setEnv({
   SUPABASE_URL: "https://db.example.test", SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: SERVICE,
   ONESIGNAL_APP_ID: id(90), ONESIGNAL_REST_API_KEY: "test", ONESIGNAL_BUSINESS_APP_ID: id(91), ONESIGNAL_BUSINESS_REST_API_KEY: "test",
+  RESEND_API_KEY: "test", MINGLA_LOGO_URL: "https://mingla.example.test/logo.png", MINGLA_FOOTER_ADDRESS: "1 Test Street", SMS_LIVE_ENABLED_US: "true",
+  TWILIO_ACCOUNT_SID: `AC${"0".repeat(32)}`, TWILIO_AUTH_TOKEN: "test", TWILIO_MESSAGING_SERVICE_SID: `MG${"0".repeat(32)}`,
 });
 
 /** Start real functions, each on a free port of this machine. */

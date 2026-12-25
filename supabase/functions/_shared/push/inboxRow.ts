@@ -63,6 +63,8 @@ export interface InboxRowInput {
   /** What happens when it cannot be saved now: this message waits in the queue and goes from there,
    *  or the caller keeps its own durable copy and tries again. There is no third answer. */
   later: LaterMessage | "caller";
+  /** What must not wait with it: the email and the text have their own switches. Done before it is queued. */
+  meanwhile?: () => Promise<void>;
 }
 
 export type InboxRow =
@@ -199,8 +201,9 @@ async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule 
 /** Save this notification, or find the one already saved for the same key. */
 export async function saveInboxRow(client: InboxClient, input: InboxRowInput): Promise<InboxRow> {
   const saved = await saveNow(client, input);
-  if (saved.ok || input.later === "caller") return saved;
-  if (saved.reason !== "settings" && saved.reason !== "unavailable" && saved.reason !== "unread") return saved;
+  if (saved.ok || (saved.reason !== "settings" && saved.reason !== "unavailable" && saved.reason !== "unread")) return saved;
+  await input.meanwhile?.();
+  if (input.later === "caller") return saved;
   return await sendLater(client, input.later) ? { ok: false, reason: "queued" } : saved;
 }
 
