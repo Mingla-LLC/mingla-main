@@ -316,9 +316,46 @@ SELECT public.t50_guest_cancel('wrong');
 SELECT public.t50_eq(public.pg_venue_order_finalize_payment(public.t50_id('wrong'), 'stripe', 1, 'USD', 'pi_x')->>'status', 'amount_or_currency_mismatch', 'H19 money that does not match the order is kept for review');
 SELECT public.t50_eq(public.t50_late('wrong'), 'failed cancelled 0 0 released0 0', 'H20 and not refunded as if it did');
 
+-- L. A declined card, then paid: the discount use counts again, once.
+CREATE FUNCTION public.t50_use(p_key text) RETURNS text LANGUAGE sql AS $f$
+  SELECT concat_ws(' ', u.status, u.units - u.returned_units, u.over_limit_units, u.over_limit_uses, u.released_at IS NULL, u.order_id = u.checkout_ref_id)
+  FROM public.discount_uses u WHERE u.checkout_ref_id = public.t50_id(p_key) $f$;
+CREATE FUNCTION public.t50_decline(p_key text) RETURNS void LANGUAGE sql AS $f$
+  UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now() WHERE id = public.t50_id(p_key) $f$;
+INSERT INTO t50_ids VALUES ('d_two', '50220000-0000-4000-c000-000000000004'), ('d_one', '50220000-0000-4000-c000-000000000005');
+INSERT INTO public.brand_discounts (id, brand_id, kind, code, name, value_type, value_bps, scope_kind, combines_with, status, created_by, max_total_uses, max_uses_per_buyer, ends_after_count) VALUES
+  (public.t50_id('d_two'), public.t50_id('brand'), 'code', 'TWOUSES', 'Two uses', 'percent', 1000, 'brand', 'any', 'active', public.t50_id('owner'), 2, NULL, NULL),
+  (public.t50_id('d_one'), public.t50_id('brand'), 'code', 'THREEDISHES', 'Three dishes', 'percent', 1000, 'brand', 'any', 'active', public.t50_id('owner'), NULL, 1, 3);
+SELECT public.t50_order(k, '[{"item":"bread","qty":1,"save":90,"discount":"d_two"}]') FROM unnest(ARRAY['v1', 'v2', 'v3']) k;
+SELECT public.t50_decline('v1'), public.t50_decline('v3');
+SELECT public.t50_eq((SELECT status FROM public.discount_uses WHERE checkout_ref_id = public.t50_id('v1')), 'released', 'L1 the card is declined: the use goes back');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('v1'))->>'status', 'finalized', 'L2 the next card works');
+SELECT public.t50_eq(public.t50_use('v1'), 'consumed 1 0 f t t', 'L3 the use counts again, inside the limit of 2');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('v1'))->>'status', 'replayed', 'L4 the payment is reported again');
+SELECT public.t50_eq((SELECT count(*)::int FROM public.discount_uses WHERE discount_id = public.t50_id('d_two') AND status = 'consumed'), 1, 'L5 one use, not two');
+SELECT public.t50_pay(public.t50_id('v2'));
+SELECT public.t50_eq(public.t50_use('v2'), 'consumed 1 0 f t t', 'L6 a payment on time counts as before');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('v3'))->>'status', 'finalized', 'L7 a third, over the limit: the money taken is never refused');
+SELECT public.t50_eq(public.t50_use('v3'), 'consumed 1 0 t t t', 'L8 it counts, and is marked over the limit');
+SELECT public.t50_eq((SELECT status || ' ' || ended_reason FROM public.brand_discounts WHERE id = public.t50_id('d_two')), 'ended uses', 'L9 the discount has run out');
+-- Limits by dish and by guest (the same guest each time), and a hold that lapsed.
+SELECT public.t50_order(k, '[{"item":"bread","qty":2,"save":180,"discount":"d_one"}]') FROM unnest(ARRAY['w1', 'w2']) k;
+SELECT public.t50_decline('w2');
+UPDATE public.discount_uses SET expires_at = now() - interval '1 minute' WHERE checkout_ref_id = public.t50_id('w1');
+SELECT public.t50_pay(public.t50_id('w1'));
+SELECT public.t50_eq(public.t50_use('w1'), 'consumed 2 0 f t t', 'L10 a hold that lapsed while the guest paid counts');
+SELECT public.t50_pay(public.t50_id('w2'));
+SELECT public.t50_eq(public.t50_use('w2'), 'consumed 2 1 t t t', 'L11 4 dishes on a limit of 3 and a second use on a limit of 1 are both noted');
+-- A staff order billed to a phone; and one cancelled after the decline.
+SELECT public.t50_order('x1', '[{"item":"bread","qty":1,"save":90,"discount":"d_code"}]', '{"source":"staff","use_channel":"staff"}');
+SELECT public.t50_decline('x1');
+SELECT public.t50_pay(public.t50_id('x1'));
+SELECT public.t50_eq(public.t50_use('x1'), 'consumed 1 0 f t t', 'L12 a staff order paid on the phone after a decline counts too');
+SELECT public.t50_eq((SELECT status FROM public.discount_uses WHERE checkout_ref_id = public.t50_id('failed')), 'released', 'L13 an order cancelled after its decline (H14) still uses none');
+
 -- F. Who may call the new pieces.
 SELECT public.t50_ok(NOT has_function_privilege(r, f, 'EXECUTE'), 'F1 ' || r || ' cannot call ' || split_part(f, '(', 1))
-FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)', 'public.issue_5022_tab_phone_bill(uuid,uuid,integer,integer,integer)', 'public.issue_5022_add_round(jsonb,jsonb)', 'public.issue_5022_lock_sitting(uuid)']) f;
+FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)', 'public.issue_5022_tab_phone_bill(uuid,uuid,integer,integer,integer)', 'public.issue_5022_add_round(jsonb,jsonb)', 'public.issue_5022_lock_sitting(uuid)', 'public.issue_5022_count_late_uses(uuid)']) f;
 SELECT public.t50_as(public.t50_id('stranger'));
 SELECT public.t50_raises(format('SELECT public.biz_venue_order_transition(%L, ''cancelled'', NULL)', public.t50_id('d1')), 'not_authorized', 'F2 a stranger cancels nothing');
 SELECT public.t50_raises(format('SELECT public.biz_venue_tab_close(%L, ''bill_to_phone'')', public.t50_s('d')), 'not_authorized', 'F3 nor closes a tab');

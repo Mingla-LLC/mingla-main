@@ -13,6 +13,8 @@
 --   * A round is added in one step, under the sitting's lock: the sitting is
 --     still open, the order and its lines are written, its stock is taken
 --     (issue_5022_add_round). Once the bill is going out it is refused.
+--   * An order whose card was declined and is then paid counts its discount
+--     use again (issue_5022_count_late_uses).
 --   * The staff screen's figures also carry what the phone would charge, with
 --     the fees and tax the brand passes on (issue_5022_tab_phone_bill).
 -- A guest's own order cancelled before its payment arrived follows the same
@@ -545,6 +547,68 @@ BEGIN
 END;
 $function$;
 
+-- A declined card gives an order's discount uses back (and a hold can lapse
+-- while the guest pays). When that order is paid after all, its uses count
+-- again. The money is taken, so the limit never refuses it: as for a late
+-- ticket payment (issue_3872_copy_session_totals_to_order), usage is counted
+-- without this order under the discount's lock, an overrun is noted on the
+-- use, and a discount that has now run out ends.
+CREATE OR REPLACE FUNCTION public.issue_5022_count_late_uses(p_order_id uuid)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_ids uuid[];
+  v_late record;
+  v_units bigint;
+  v_uses bigint;
+  v_buyer bigint;
+BEGIN
+  SELECT array_agg(DISTINCT u.discount_id ORDER BY u.discount_id) INTO v_ids
+  FROM public.discount_uses u
+  WHERE u.checkout_kind = 'venue_order' AND u.checkout_ref_id = p_order_id
+    AND (u.status = 'released' OR (u.status = 'reserved' AND u.expires_at <= now()));
+  IF v_ids IS NULL THEN
+    RETURN 0;
+  END IF;
+  PERFORM public.issue_3872_lock_limited_discounts(v_ids);
+  FOR v_late IN
+    SELECT u.id, u.units, u.buyer_email_norm, u.buyer_phone_e164, u.buyer_user_id,
+      u.discount_id, d.ends_after_count, d.max_total_uses, d.max_uses_per_buyer
+    FROM public.discount_uses u
+    JOIN public.brand_discounts d ON d.id = u.discount_id
+    WHERE u.checkout_kind = 'venue_order' AND u.checkout_ref_id = p_order_id
+      AND (u.status = 'released' OR (u.status = 'reserved' AND u.expires_at <= now()))
+    ORDER BY u.discount_id
+  LOOP
+    SELECT
+      COALESCE(sum(CASE WHEN o.status = 'consumed' THEN o.units - o.returned_units ELSE o.units END), 0),
+      count(*) FILTER (WHERE o.status = 'reserved' OR o.returned_at IS NULL),
+      count(*) FILTER (WHERE (o.status = 'reserved' OR o.returned_at IS NULL)
+        AND ((v_late.buyer_email_norm IS NOT NULL AND o.buyer_email_norm = v_late.buyer_email_norm)
+          OR (v_late.buyer_phone_e164 IS NOT NULL AND o.buyer_phone_e164 = v_late.buyer_phone_e164)
+          OR (v_late.buyer_user_id IS NOT NULL AND o.buyer_user_id = v_late.buyer_user_id)))
+      INTO v_units, v_uses, v_buyer
+    FROM public.discount_uses o
+    WHERE o.discount_id = v_late.discount_id AND o.id <> v_late.id
+      AND (o.status = 'consumed' OR (o.status = 'reserved' AND o.expires_at > now()));
+    UPDATE public.discount_uses
+    SET status = 'consumed', consumed_at = now(), released_at = NULL, order_id = p_order_id,
+        over_limit_units = CASE WHEN v_late.ends_after_count IS NULL THEN 0
+          ELSE GREATEST(0, LEAST(v_late.units, v_units + v_late.units - v_late.ends_after_count))::integer END,
+        over_limit_uses = (v_late.max_total_uses IS NOT NULL AND v_uses + 1 > v_late.max_total_uses)
+          OR (v_late.max_uses_per_buyer IS NOT NULL AND v_buyer + 1 > v_late.max_uses_per_buyer)
+    WHERE id = v_late.id;
+  END LOOP;
+  PERFORM public.issue_4624_settle_discount_limits(v_ids, now(), true);
+  RETURN cardinality(v_ids);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_count_late_uses(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_5022_count_late_uses(uuid) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.pg_venue_order_finalize_payment(p_order_id uuid, p_provider text, p_paid_amount_cents integer, p_currency text, p_payment_intent_id text DEFAULT NULL::text, p_charge_id text DEFAULT NULL::text, p_provider_fee_cents integer DEFAULT NULL::integer, p_provider_balance_transaction_id text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -631,6 +695,9 @@ BEGIN
   IF v_cancelled THEN
     UPDATE public.discount_uses SET status = 'released', released_at = now()
      WHERE checkout_kind = 'venue_order' AND checkout_ref_id = p_order_id AND status = 'reserved';
+  ELSE
+    -- #5022: a use given back when the card was declined counts again.
+    PERFORM public.issue_5022_count_late_uses(p_order_id);
   END IF;
 
   UPDATE public.venue_orders
