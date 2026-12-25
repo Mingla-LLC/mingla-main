@@ -332,6 +332,9 @@ export const PACKAGE_CONSUMERS = {
   "form-rendering": ["mingla-business"],
   "help-content": ["mingla-business", "mingla-marketing"],
   "location-input": ["mingla-business"],
+  // #5022 — what the loyalty calls answer: Host, the door and buyer web. The Explorer app
+  // imports it too, and Admin's loyalty test reads packages/loyalty-contract/src/examples.json.
+  "loyalty-contract": ["mingla-admin", "mingla-business"],
   "offering-rendering": ["mingla-business"],
   "payments-native": ["mingla-business"],
   "phone-input": ["mingla-business"],
