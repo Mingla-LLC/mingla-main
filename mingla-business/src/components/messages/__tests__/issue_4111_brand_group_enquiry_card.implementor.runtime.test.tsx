@@ -46,7 +46,6 @@ jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady
 const mockGroupsValue = {
   groups: [{ conversation_id: "conversation-a", brand_name: "Lantern Room", member_count: 3, access_kind: "brand", muted: false }],
   refresh: jest.fn(async () => undefined),
-  setMuted: jest.fn(async () => undefined),
 };
 jest.mock("../../../hooks/useBrandGroups", () => ({
   useBrandGroups: () => mockGroupsValue,

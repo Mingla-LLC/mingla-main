@@ -16,6 +16,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import { getSessionUser } from "../../services/sessionUser";
 import minglaEmailWordmark from "../../../../packages/brand-assets/mingla-wordmark-email.png";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
@@ -1016,7 +1017,7 @@ export function EmailComposer({ callEdgeFunction, providerConfigured, onSessionE
     }
     setUploading(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user } } = await getSessionUser();
       if (!user) throw new Error("Your admin session expired");
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
       const path = `${user.id}/${Date.now()}-${blockId()}-${safeName}`;

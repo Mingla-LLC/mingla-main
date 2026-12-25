@@ -141,7 +141,7 @@ const AwarenessModal = ({ assets }: { assets: TapToPayAwarenessAssets }): React.
   }, [userId]);
 
   // Read only while an automatic showing is possible (eligible, not seen).
-  const setupChecklist = useBrandSetupChecklist(eligible && seen === false ? brandId : null);
+  const setupChecklist = useBrandSetupChecklist(eligible && seen === false ? brandId : null, { passive: true });
   const autoAllowed = tapAwarenessAutoShowAllowed({
     pathname,
     setupComplete: setupChecklist.data?.facts.complete === true,

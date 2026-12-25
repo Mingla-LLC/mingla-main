@@ -9,13 +9,15 @@
  * realtime publication, so the list, the Messages badge and Home's To-do
  * converge without polling; a mutation in the thread also invalidates the
  * whole family.
+ *
+ * #4943 B10: all mounts share one channel and one refresh per burst.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
-import { supabase } from "../services/supabase";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
 // #4111 — brandEnquiryList.ts, not brandEnquiriesService.ts: TopBar and Home
 // use this hook on every visit, so it must not pull the full service into the
 // boot chunk.
@@ -47,7 +49,6 @@ export function useBrandEnquiries(
   const queryClient = useQueryClient();
   // A pre-auth read is RLS-empty and would cache "no enquiries" (ORCH-1004).
   const enabled = isAuthReady === true && userId !== null && options.enabled !== false;
-  const nonce = useRef(`${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
   const query = useQuery({
     queryKey: userId
@@ -64,19 +65,13 @@ export function useBrandEnquiries(
   const loaded = query.isSuccess;
   useEffect(() => {
     if (!enabled || !userId || !loaded) return;
-    const channel = supabase
-      .channel(`brand-enquiries:${userId}:${filter}:${brandId ?? "all"}:${nonce.current}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "brand_enquiries" }, () => {
-        void queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.all });
-      })
-      .subscribe();
-    return () => {
-      // removeChannel is async and can reject while the socket tears down
-      // (e.g. a runtime with no WebSocket). Unhandled, that rejection ends
-      // the process, so it is caught here: a failed unsubscribe is harmless.
-      void Promise.resolve(supabase.removeChannel(channel)).catch(() => undefined);
-    };
-  }, [brandId, enabled, filter, loaded, queryClient, userId]);
+    return joinHostRealtime((rt) => rt.subscribeSharedTables(
+      `brand-enquiries:${userId}`,
+      (channel, onChange) => channel
+        .on("postgres_changes", { event: "*", schema: "public", table: "brand_enquiries" }, onChange),
+      () => void queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.all }),
+    ));
+  }, [enabled, loaded, queryClient, userId]);
 
   return query;
 }

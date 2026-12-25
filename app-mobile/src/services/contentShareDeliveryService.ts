@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeContentShareNote } from '@mingla/sharing';
 import { supabase } from './supabase';
+import { getSessionUser } from './sessionUser';
 import { newUuid } from '../lib/secureId.ts';
 
 export type ContentShareRecipient = {
@@ -212,7 +213,7 @@ export async function listContentShareRecipients(): Promise<ContentShareRecipien
 
 async function notifyInsertedDelivery(result: DeliveryResult, title: string): Promise<void> {
   if (!result.inserted) return;
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await getSessionUser();
   const senderId = auth.user?.id;
   if (!senderId) return;
   const { data: participants } = await supabase.from('conversation_participants')

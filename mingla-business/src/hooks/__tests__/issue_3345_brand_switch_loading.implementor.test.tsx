@@ -90,7 +90,7 @@ const mounted: RendererInstance[] = [];
 const mount = (element: React.ReactElement): RendererInstance => {
   let renderer!: RendererInstance;
   act(() => {
-    renderer = TestRenderer.create(element);
+    renderer = TestRenderer.create(<QueryClientProvider client={queryClient}>{element}</QueryClientProvider>);
   });
   mounted.push(renderer);
   return renderer;

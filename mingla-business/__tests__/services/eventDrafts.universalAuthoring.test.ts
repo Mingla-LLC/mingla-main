@@ -11,7 +11,10 @@ const mockRpc = jest.fn();
 jest.mock("../../src/services/supabase", () => ({
   supabase: {
     auth: {
-      getUser: mockGetUser,
+      getSession: async () => {
+        const answer = await mockGetUser();
+        return { data: { session: answer.data.user ? { user: answer.data.user } : null }, error: answer.error };
+      },
     },
     from: (...args: unknown[]) => mockFrom(...args),
     rpc: (...args: unknown[]) => mockRpc(...args),

@@ -1,4 +1,5 @@
 // MINGLA-INVARIANT: I-3988-SESSION-PILLS-SINGLE-OWNER | issue #3988 | The Explorer Home route mounts one session-management controller; RecommendationsProvider, SwipeableCards, and onboarding consumers read it from context and cannot independently subscribe to session_pills.
+// MINGLA-INVARIANT: I-4943-ONE-SESSION-CHANNEL | issue #4943 | Explorer session data has one live channel and one settled refresh per burst of changes, shared by every reader.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -65,18 +66,34 @@ test("#3988 Home owns one session controller above provider and deck consumers",
   );
 });
 
-test("#3988 collaboration pills survive asynchronous same-user channel replacement", () => {
+// AMENDED by #4943 B11: the Home route's second channel on the same three tables is
+// gone; its pills listen to the controller's one channel.
+test("#4943 one live channel serves every reader of session data", () => {
   const index = read("app-mobile/app/index.tsx");
+  const controller = read("app-mobile/src/hooks/useSessionManagement.ts");
 
-  assert.match(
+  assert.doesNotMatch(index, /collaboration_pill_changes_/, "the second session channel is back");
+  assert.doesNotMatch(
     index,
-    /`collaboration_pill_changes_\$\{userId\}:\$\{collaborationPillOwnerRef\.current\}:\$\{channelEpoch\}`/,
-    "each AppContent lifecycle must own a collision-free collaboration-pill topic",
+    /table: ['"](collaboration_sessions|session_participants|collaboration_invites)['"]/,
+    "Home must not bind session tables itself",
   );
+  assert.match(index, /onSessionsChanged\(\(\) => refreshAllSessionsRef\.current\(\)\)/);
+  assert.match(index, /refreshAllSessionsRef\.current = \(\) => \{ void refreshAllSessions\(\); \};/);
   assert.match(
     index,
-    /void supabase\.removeChannel\(channel\)/,
-    "cleanup must retire the exact lifecycle-owned channel",
+    /if \(realtimeEpoch > 0\) void loadUserSessions\(\);/,
+    "a long background must re-read the shared session list",
+  );
+  assert.equal((controller.match(/\.channel\(/g) ?? []).length, 1);
+  for (const table of ["collaboration_sessions", "session_participants", "collaboration_invites"]) {
+    assert.match(controller, new RegExp(`table: '${table}'`), `${table} must stay live`);
+  }
+  assert.match(controller, /void supabase\.removeChannel\(channel\)/);
+  assert.match(
+    controller,
+    /\}, \[viewerId\]\);/,
+    "the loader must depend on the person, not on a user object that every refresh replaces",
   );
 });
 

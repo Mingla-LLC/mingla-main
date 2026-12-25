@@ -4,6 +4,7 @@
 // never show a success for it.
 
 import { invokeWithRefresh, supabase } from "../lib/supabase";
+import { getSessionUser } from "./sessionUser";
 
 export class ProgramWriteError extends Error {
   constructor(result) {
@@ -201,7 +202,7 @@ export async function sendProgramMessage({
   // The message row is already durable at this point. Push is deliberately a
   // follow-on through the one canonical notification rail, keyed by message id
   // so retrying the same client id cannot create a second notification.
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await getSessionUser();
   if (user?.id && result?.conversation_id && result?.message?.id) {
     const notification = await invokeWithRefresh("notify-message", {
       body: {

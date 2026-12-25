@@ -34,6 +34,20 @@ const readableName = (profile: ProfileRow | undefined): string => {
 export interface ConversationParticipantsOptions {
   brandGuest?: boolean;
   removed?: boolean;
+  /** #4943: a group chat. Only a group's people can change while it is open. */
+  group?: boolean;
+}
+
+/**
+ * #4943: how often an open chat re-reads who is in it. A Guest chat once a
+ * minute; a group every 30 s (a "joined"/"added" row also refetches at once,
+ * see MessageInterface groupJoinKey); a 1:1 chat never, its two people are fixed.
+ */
+export const GROUP_PARTICIPANTS_POLL_MS = 30_000;
+export const BRAND_GUEST_PARTICIPANTS_POLL_MS = 60_000;
+export function participantsPollMs(chat: { brandGuest: boolean; group: boolean }): number | false {
+  if (chat.brandGuest) return BRAND_GUEST_PARTICIPANTS_POLL_MS;
+  return chat.group ? GROUP_PARTICIPANTS_POLL_MS : false;
 }
 
 async function fetchBrandGuestParticipants(
@@ -60,14 +74,15 @@ export function useConversationParticipants(
 ) {
   const brandGuest = options?.brandGuest === true;
   const removed = options?.removed === true;
+  const group = options?.group === true;
   return useQuery<ChatParticipant[]>({
     // #4894: the source is part of the key (invalidations by the
     // participants prefix still reach it); a Guest chat's people change
-    // rarely, so it polls the member list once a minute, not every 5 s.
+    // rarely, so it polls the member list once a minute (participantsPollMs).
     queryKey: [...chatKeys.participants(conversationId), brandGuest ? "brand_guest" : "roster"],
     enabled: !!conversationId,
     staleTime: 30_000,
-    refetchInterval: brandGuest ? 60_000 : 5_000,
+    refetchInterval: participantsPollMs({ brandGuest, group }),
     queryFn: async () => {
       if (!conversationId) return [];
       if (brandGuest) {

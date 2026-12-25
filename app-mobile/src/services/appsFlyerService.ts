@@ -2,6 +2,7 @@ import appsFlyer from 'react-native-appsflyer'
 import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 import { supabase } from './supabase'
+import { getSessionUser } from './sessionUser'
 import { resolveOneLinkDestination, OneLinkDestination } from './oneLinkResolver'
 import { rememberPendingRsvpInvite } from './pendingRsvpInvite'
 import { captureNativeOneLinkAttribution } from './nativeAdAttributionService'
@@ -284,7 +285,7 @@ async function syncAppsFlyerUserEmail(userId: string): Promise<void> {
   if (isAnalyticsOptedOut() || _emailSetForUserId === userId) return
   let email: string | null = null
   try {
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getSessionUser()
     if (user?.id !== userId) return
     email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : null
   } catch (e) {
@@ -826,7 +827,7 @@ export function registerAppsFlyerDevice(userId: string): void {
 
       let currentUserId: string | undefined
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        const { data: { user } } = await getSessionUser()
         currentUserId = user?.id
       } catch {
         currentUserId = undefined

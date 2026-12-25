@@ -56,10 +56,10 @@ jest.mock("react-native-appsflyer", () => ({
 jest.mock("../supabase", () => ({
   supabase: {
     auth: {
-      getUser: jest.fn(async () => ({
+      getSession: jest.fn(async () => ({
         data: {
-          user: mockRuntime.currentUserId
-            ? { id: mockRuntime.currentUserId }
+          session: mockRuntime.currentUserId
+            ? { user: { id: mockRuntime.currentUserId } }
             : null,
         },
       })),

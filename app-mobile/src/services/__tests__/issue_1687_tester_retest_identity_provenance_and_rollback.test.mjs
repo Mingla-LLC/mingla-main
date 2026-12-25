@@ -326,6 +326,7 @@ export const supabase = {
     };
   },
 };
+export const getSessionUser = () => supabase.auth.getUser();
 `,
   );
 
@@ -335,7 +336,7 @@ export const supabase = {
     const rewritten = raw.replace(
       "from './supabase'",
       `from ${JSON.stringify(pathToFileURL(supabasePath).href)}`,
-    );
+    ).replace("from './sessionUser'", `from ${JSON.stringify(pathToFileURL(supabasePath).href)}`);
     assert.notEqual(rewritten, raw, 'VACUITY: visitService supabase import was not rewritten');
     assert.ok(!rewritten.includes("from './supabase'"), 'VACUITY: a real ./supabase import survived');
     fs.writeFileSync(visitPath, rewritten);
@@ -871,6 +872,9 @@ test('T-9R the delete cannot come back under another name, in another file — t
     // in-app restart is in progress. It imports nothing and contains no delete
     // or remove operation; DELETE_OWNERS is unchanged.
     'src/services/reloadNetworkFence.ts',
+    // #4943 B15: sessionUser.ts reads who is signed in from the held session. It
+    // makes no write of any kind and imports only the shared client.
+    'src/services/sessionUser.ts',
     'src/services/supabase.ts',
     'src/services/visitService.ts',
     'src/utils/breadcrumbs.ts',

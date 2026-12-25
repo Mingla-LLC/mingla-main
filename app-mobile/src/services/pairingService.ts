@@ -1,4 +1,5 @@
 import { supabase, trackedInvoke } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 import { extractFunctionError } from "../utils/edgeFunctionError";
 import { generateInitials } from "../utils/stringUtils";
 import { getDisplayName } from "../utils/getDisplayName";
@@ -100,7 +101,7 @@ export function parsePairingLimitUserId(message: string | null | undefined): str
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 async function getCurrentUserId(): Promise<string> {
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await getSessionUser();
   if (!user) throw new Error("Not authenticated");
   return user.id;
 }

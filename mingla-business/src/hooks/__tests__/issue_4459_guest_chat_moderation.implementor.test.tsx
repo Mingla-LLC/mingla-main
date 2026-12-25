@@ -21,7 +21,7 @@ jest.mock("../../services/supabase", () => ({
   supabase: {
     rpc: (name: string, args: Record<string, unknown>) => mockRpc(name, args),
     from: (table: string) => mockFrom(table),
-    auth: { getUser: () => Promise.resolve({ data: { user: { id: "host-1" } } }) },
+    auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: "host-1" } } } }) },
     functions: { invoke: (name: string, opts: unknown) => mockInvoke(name, opts) },
   },
 }));

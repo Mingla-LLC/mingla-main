@@ -28,6 +28,7 @@
  *     from mobile code are prohibited going forward. CI gate grep enforced.
  */
 import { supabase } from './supabase';
+import { getSessionUser } from './sessionUser';
 import { mixpanelService } from './mixpanelService';
 import { logAppsFlyerEvent } from './appsFlyerService';
 
@@ -87,7 +88,7 @@ export async function addFriendsToSessions(
   const errors: AddFriendError[] = [];
 
   // Resolve current user once for telemetry payload
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user } } = await getSessionUser();
   const inviterId = user?.id;
 
   for (const sessionId of sessionIds) {

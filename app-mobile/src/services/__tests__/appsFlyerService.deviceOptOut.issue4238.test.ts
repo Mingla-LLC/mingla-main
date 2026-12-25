@@ -45,6 +45,7 @@ function makeWorld(optOut: boolean, serverHasOptOutColumn = true) {
       },
     },
     "react-native": { Platform: { OS: "ios" } },
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) },
     "./supabase": {
       supabase: {
         auth: { getUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) },

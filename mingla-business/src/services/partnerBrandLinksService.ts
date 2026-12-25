@@ -24,6 +24,7 @@
  */
 
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 
 export type PartnerBrandLinkStatus =
   | "awaiting_owner"
@@ -151,7 +152,7 @@ export async function listPartnerBrandLinks(
   opts?: ListPartnerBrandLinksOptions,
 ): Promise<PartnerBrandLinkWithStatus[]> {
   const includeCancelled = opts?.includeCancelled === true;
-  const { data: userResult } = await supabase.auth.getUser();
+  const { data: userResult } = await getSessionUser();
   if (!userResult.user) {
     throw new Error("not_authenticated");
   }

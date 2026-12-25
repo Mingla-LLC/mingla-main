@@ -701,7 +701,7 @@ export default function HomeTab(): React.ReactElement {
 
   // ── #4389 H1 / H2 / HT ────────────────────────────────────────────────
   const homeBrandId = currentBrand?.id ?? null;
-  const setupChecklist = useBrandSetupChecklist(homeBrandId).data;
+  const setupChecklist = useBrandSetupChecklist(homeBrandId, { passive: true }).data;
   const setupIncomplete = setupChecklist !== undefined && !setupChecklist.facts.complete;
   const paymentsReady = setupChecklist?.facts.complete === true;
   // H1 is Home's own surface for the checklist; the To do row stays for Hub.

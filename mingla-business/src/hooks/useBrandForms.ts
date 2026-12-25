@@ -130,6 +130,7 @@ export function useBrandFormDetail(formId: string | null): UseQueryResult<BrandF
   return useQuery<BrandFormDetail>({
     queryKey: formId === null ? brandFormKeys.idle("detail") : brandFormKeys.detail(formId),
     enabled: ready && formId !== null,
+    // The form editor starts from this read, so it must be the saved form as it is now.
     staleTime: 0,
     refetchOnMount: "always",
     queryFn: () => {

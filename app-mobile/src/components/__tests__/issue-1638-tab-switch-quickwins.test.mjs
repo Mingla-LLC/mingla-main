@@ -560,12 +560,18 @@ test('C3.7 OVER-DELETION GUARD: every action-driven invalidation still fires', (
   assert.match(hook, /const fetchBlockedUsers = useCallback\(async \(\) => \{\s*await queryClient\.invalidateQueries\(/);
 });
 
-test('C3.8 the 60s friend-request poll in the shell is untouched', () => {
-  // app/index.tsx's poll is the app-wide freshness floor for requests. Removing the tab
-  // mount invalidation is only safe because this still runs.
+test('C3.8 no forced friend-request interval in the shell (#4943)', () => {
+  // AMENDED by #4943 B11. This used to pin a 60s forced refresh as the app-wide
+  // freshness floor. Requests are now re-read when their notification arrives or
+  // settles, on resume, and every 5 minutes by the query itself.
   const src = fs.readFileSync(path.join(APP_MOBILE_ROOT, 'app/index.tsx'), 'utf8');
-  assert.match(src, /setInterval\(checkFriendRequests, 60000\)/);
-  assert.match(src, /await loadFriendRequests\(\);/);
+  assert.doesNotMatch(src, /setInterval\(/, 'the shell must not run a repeating timer');
+  assert.doesNotMatch(src, /loadFriendRequests/, 'the shell must not force-refetch requests');
+  assert.match(src, /useRequestNotificationRefresh\(user\?\.id\);/);
+  const resume = fs.readFileSync(path.join(APP_MOBILE_ROOT, 'src/hooks/useForegroundRefresh.ts'), 'utf8');
+  assert.match(resume, /friendsKeys\.all,/, 'resume must still refresh friends and requests');
+  const query = fs.readFileSync(path.join(APP_MOBILE_ROOT, 'src/hooks/useFriendsQuery.ts'), 'utf8');
+  assert.match(query, /FALLBACK_REFETCH_INTERVAL = 5 \* 60 \* 1000/);
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

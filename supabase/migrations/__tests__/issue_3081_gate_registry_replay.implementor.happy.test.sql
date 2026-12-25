@@ -105,6 +105,7 @@ DECLARE
     'pg_public_rsvp_by_slug',
     'pg_ticket_link_resolve',
     'public_search_source_facts',
+    'rsvp_guest_resolve',  -- #4995: the plus-one invite link withholds a hidden address until it is approved.
     'rsvp_prepare_notification'  -- #4995: an RSVP message withholds a hidden address until it is approved.
   ];
   v_declared text[];

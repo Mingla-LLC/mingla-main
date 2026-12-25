@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase, trackedInvoke } from "../services/supabase";
+import { getSessionUser } from "../services/sessionUser";
 import { blockService } from "../services/blockService";
 import { useAppStore } from "../store/appStore";
 import { circleKeys } from "./queryKeys";
@@ -80,7 +81,7 @@ export const useFriends = (options?: { autoFetchBlockedUsers?: boolean }) => {
       try {
         const {
           data: { user },
-        } = await supabase.auth.getUser();
+        } = await getSessionUser();
         if (!user) throw new Error("User not authenticated");
 
         // Get sender's profile info

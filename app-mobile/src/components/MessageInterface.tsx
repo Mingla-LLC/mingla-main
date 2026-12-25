@@ -718,6 +718,7 @@ function MessageInterfaceInner({
   const participantsQuery = useConversationParticipants(conversationId, currentUserId, {
     brandGuest: Boolean(friend.brandGuest),
     removed: Boolean(friend.brandGuest?.removed),
+    group: isGroupChat,
   });
   const liveParticipants = isGroupChat ? participantsQuery.data : undefined;
   const headerParticipants = useMemo(

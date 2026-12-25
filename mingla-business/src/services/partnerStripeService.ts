@@ -12,6 +12,7 @@
  */
 
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 import { businessWebOriginOverrideBody } from "./businessWebOriginOverride";
 import { unwrapFunctionError } from "./brandStripeService";
 import {
@@ -69,7 +70,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * (account_id = auth.uid()). creator_accounts.partner_enabled is readable
  * by the owning account under existing RLS. */
 export async function getPartnerStripeStatus(): Promise<PartnerStripeStatusRow> {
-  const { data: userResult, error: userErr } = await supabase.auth.getUser();
+  const { data: userResult, error: userErr } = await getSessionUser();
   if (userErr || !userResult.user) {
     throw new Error("not_authenticated");
   }

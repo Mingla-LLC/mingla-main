@@ -55,6 +55,7 @@ jest.mock("../../store/analyticsPrefsStore", () => ({
   },
 }));
 jest.mock("../oneSignalService", () => ({ onPushSubscriptionToken: () => {} }));
+jest.mock("../sessionUser", () => ({ getSessionUser: jest.fn(async () => ({ data: { user: { id: "host-1", email: "h@e.co" } } })) }));
 jest.mock("../supabase", () => ({
   supabase: {
     rpc: jest.fn(async (name: string, args: Record<string, unknown>) => {
@@ -67,7 +68,6 @@ jest.mock("../supabase", () => ({
       return { error: rt.rpcError ? { message: "boom" } : null };
     }),
     auth: {
-      getUser: jest.fn(async () => ({ data: { user: { id: "host-1", email: "h@e.co" } } })),
       getSession: jest.fn(async () => ({ data: { session: null } })),
     },
     from: jest.fn(() => ({ upsert: jest.fn(() => Promise.resolve({ error: null })) })),

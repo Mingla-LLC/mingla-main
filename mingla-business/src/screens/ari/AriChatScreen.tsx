@@ -692,6 +692,7 @@ export const AriChatScreen: React.FC<AriChatScreenProps> = ({
   // #4389 A2 — the selected brand's setup card, from the server checklist.
   const setupChecklist = useBrandSetupChecklist(
     !setup && !websiteSplit ? selectedBrandId : null,
+    { passive: true },
   );
   const setupData = setupChecklist.data;
   const markFreeOnly = useMarkBrandSetupFreeOnly(selectedBrandId);

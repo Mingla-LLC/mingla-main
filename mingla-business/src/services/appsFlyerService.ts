@@ -20,6 +20,7 @@
 import { Platform } from "react-native";
 import { parseHostAttachResponse, type HostAttachResult } from "./hostAttachResponse";
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 import {
   clearPeopleJourneyState,
   dropHeldInstallConversion,
@@ -344,7 +345,7 @@ async function syncAppsFlyerUserEmail(userId: string): Promise<void> {
   try {
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await getSessionUser();
     if (user?.id !== userId) return;
     email = typeof user.email === "string" ? user.email.trim().toLowerCase() : null;
   } catch (e) {
@@ -1110,7 +1111,7 @@ export function registerAppsFlyerDevice(userId: string): void {
       try {
         const {
           data: { user },
-        } = await supabase.auth.getUser();
+        } = await getSessionUser();
         currentUserId = user?.id;
       } catch {
         currentUserId = undefined;

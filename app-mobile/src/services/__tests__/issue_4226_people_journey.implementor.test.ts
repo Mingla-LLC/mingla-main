@@ -8,6 +8,7 @@ function makeJourney(opts: { rpcError?: boolean; attributionAnswers?: unknown[] 
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const store = new Map<string, string>();
   const fakes = {
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) },
     "./supabase": {
       supabase: {
         rpc: async (name: string, args: Record<string, unknown>) => {
@@ -171,6 +172,7 @@ Deno.test("#4226 the AppsFlyer service holds conversion data that arrives before
     "react-native-appsflyer": { default: appsFlyer },
     "expo-constants": { default: { expoConfig: { extra: { EXPO_PUBLIC_APPSFLYER_DEV_KEY: "k", EXPO_PUBLIC_APPSFLYER_IOS_APP_ID: "1", EXPO_PUBLIC_APPSFLYER_ANDROID_APP_ID: "a" } } } },
     "react-native": { Platform: { OS: "ios" } },
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) },
     "./supabase": { supabase: { auth: { getUser: async () => ({ data: { user: { id: "u-1", email: "a@b.co" } } }) }, from: () => ({ upsert: () => ({ then: (f) => f({ error: null }) }) }) } },
     "./oneLinkResolver": { resolveOneLinkDestination: () => null, OneLinkDestination: undefined },
     "./nativeAdAttributionService": { captureNativeOneLinkAttribution: async () => {} },

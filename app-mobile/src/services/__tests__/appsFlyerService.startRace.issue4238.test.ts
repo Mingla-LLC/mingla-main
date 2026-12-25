@@ -65,6 +65,7 @@ function makeWorld(opts: { platform?: "ios" | "android"; optOut?: boolean; user?
       },
     },
     "react-native": { Platform: { get OS() { return world.platform; } } },
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: world.user } }) },
     "./supabase": {
       supabase: {
         auth: { getUser: async () => ({ data: { user: world.user } }) },

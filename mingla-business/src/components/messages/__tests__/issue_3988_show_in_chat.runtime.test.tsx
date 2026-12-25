@@ -36,9 +36,9 @@ jest.mock("../../../hooks/useBrandGroups", () => ({
   useBrandGroups: () => ({
     groups: mockGroups,
     refresh: mockRefreshGroups,
-    setMuted: mockSetMuted,
   }),
 }));
+jest.mock("../../../hooks/useBrandGroupMute", () => ({ useBrandGroupMute: () => mockSetMuted }));
 jest.mock("../../../services/brandGroupFileMetaService", () => ({ fileMeta: async () => mockFileMeta }));
 // #4304 — the details rail shows from 1200px; below that the gallery is full-screen.
 jest.mock("../../../hooks/useResponsiveLayout", () => ({ useResponsiveLayout: () => ({ isWideDesktop: true, width: 1440 }) }));

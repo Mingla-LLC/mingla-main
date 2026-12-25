@@ -18334,6 +18334,7 @@
         "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql",
         "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
+        "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20290401000000_issue_5022_check_in_server_writes.sql",
         "supabase/migrations/20290401000100_issue_5022_check_in_marks_server_only.sql",
         "supabase/migrations/20290401010000_issue_5022_line_paid_refunds.sql",
@@ -20629,6 +20630,7 @@
         "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql",
         "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
+        "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20290401000000_issue_5022_check_in_server_writes.sql",
         "supabase/migrations/20290401000100_issue_5022_check_in_marks_server_only.sql",
         "supabase/migrations/20290401010000_issue_5022_line_paid_refunds.sql",
@@ -23229,6 +23231,8 @@
         "supabase/migrations/__tests__/issue_4972_combined_audience_speed.timing.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4995_approved_details_everywhere.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4995_approved_details_everywhere.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4995_plus_one_link_address.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4995_plus_one_link_address.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.tester.adversarial.pg17.test.sql",
@@ -27531,6 +27535,7 @@
         "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql",
         "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
+        "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20290401000000_issue_5022_check_in_server_writes.sql",
         "supabase/migrations/20290401000100_issue_5022_check_in_marks_server_only.sql",
         "supabase/migrations/20290401010000_issue_5022_line_paid_refunds.sql",
@@ -30131,6 +30136,8 @@
         "supabase/migrations/__tests__/issue_4972_combined_audience_speed.timing.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4995_approved_details_everywhere.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4995_approved_details_everywhere.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_4995_plus_one_link_address.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_4995_plus_one_link_address.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.tester.adversarial.pg17.test.sql",
@@ -57502,5 +57509,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "5bd70f6d14bb5ea5b99014b2665445a4f3c66c7086dfce8779805671c4808089"
+  "phase3eContractSha256": "0dd5e4550feab5041f63bf44db21cf3ad43d4fc3b84e94f450f09cc6de51f8e3"
 }

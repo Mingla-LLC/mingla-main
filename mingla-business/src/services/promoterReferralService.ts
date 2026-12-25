@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 
 export interface PromotingOffer {
   memberId: string;
@@ -75,7 +76,7 @@ export type PayoutAccountStatus = {
 
 /** The caller's own payout account (owner-readable row). Provider names never leave here. */
 export async function fetchMyPayoutAccount(): Promise<PayoutAccountStatus> {
-  const { data: auth } = await supabase.auth.getUser();
+  const { data: auth } = await getSessionUser();
   const userId = auth.user?.id;
   if (!userId) return { state: "none", country: null };
   const { data, error } = await supabase

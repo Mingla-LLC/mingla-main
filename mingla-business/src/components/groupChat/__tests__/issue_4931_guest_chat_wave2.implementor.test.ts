@@ -14,7 +14,7 @@ jest.mock("../../../services/supabase", () => ({
     rpc: (...args: unknown[]) => mockRpc(...args),
     storage: { from: () => ({ upload: (...args: unknown[]) => mockUpload(...args) }) },
     from: (...args: unknown[]) => mockFrom(...args),
-    auth: { getUser: async () => ({ data: { user: { id: "u-team" } } }) },
+    auth: { getSession: async () => ({ data: { session: { user: { id: "u-team" } } } }) },
     functions: { invoke: () => Promise.resolve({}) },
   },
 }));

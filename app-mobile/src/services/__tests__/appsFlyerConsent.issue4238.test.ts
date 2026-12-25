@@ -56,6 +56,7 @@ function makeWorld(optOut: boolean, region: string) {
       },
     },
     "react-native": { Platform: { OS: "ios" } },
+    "./sessionUser": { getSessionUser: async () => ({ data: { user: null } }) },
     "./supabase": { supabase: { auth: { getUser: async () => ({ data: { user: null } }) }, from: () => ({}) } },
     "./oneLinkResolver": { resolveOneLinkDestination: () => null, OneLinkDestination: undefined },
     "./nativeAdAttributionService": { captureNativeOneLinkAttribution: async () => {} },

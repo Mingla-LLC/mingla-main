@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { callerId } from "../_shared/callerId.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -30,8 +31,8 @@ serve(async (req) => {
       global: { headers: { Authorization: authHeader } },
     });
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
+    const callerUserId = await callerId(supabase, authHeader);
+    if (!callerUserId) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -53,7 +54,7 @@ serve(async (req) => {
     const { data: activePairing } = await adminClient
       .from("pairings")
       .select("user_a_id, user_b_id")
-      .or(`user_a_id.eq.${user.id},user_b_id.eq.${user.id}`)
+      .or(`user_a_id.eq.${callerUserId},user_b_id.eq.${callerUserId}`)
       .maybeSingle();
 
     const offsetSeed = activePairing
@@ -61,7 +62,7 @@ serve(async (req) => {
         activePairing.user_a_id,
         activePairing.user_b_id,
       ].sort().join(":")
-      : user.id;
+      : callerUserId;
 
     // Deterministic privacy offset: paired users share the same offset so they
     // still appear together when they are physically together.
@@ -72,7 +73,7 @@ serve(async (req) => {
     const dLng = (distance / (111_320 * Math.cos(lat * Math.PI / 180))) * Math.sin(angle);
 
     const updates: Record<string, any> = {
-      user_id: user.id,
+      user_id: callerUserId,
       real_lat: lat,
       real_lng: lng,
       approximate_lat: lat + dLat,
