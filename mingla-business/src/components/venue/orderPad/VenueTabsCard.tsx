@@ -122,9 +122,12 @@ export function VenueTabsCard({
                   {tab.tabState === "settling" ? " · bill sent" : ""}
                 </Text>
               </View>
-              <Text style={styles.total} testID={`venue-tab-total-${tab.sessionId}`}>
-                {formatCurrency(tab.outstandingTotalCents, tab.currency, true)}
-              </Text>
+              <View style={styles.totalBlock}>
+                <Text style={styles.meta}>Tab total</Text>
+                <Text style={styles.total} testID={`venue-tab-total-${tab.sessionId}`}>
+                  {formatCurrency(tab.outstandingTotalCents, tab.currency, true)}
+                </Text>
+              </View>
             </View>
 
             <VenueTabPhoneBill tab={tab} />
@@ -269,9 +272,13 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: color.text2,
   },
+  totalBlock: {
+    marginLeft: "auto",
+    alignItems: "flex-end",
+    gap: 2,
+  },
   total: {
     ...type.body,
-    marginLeft: "auto",
     color: color.text1,
     fontWeight: "700",
   },

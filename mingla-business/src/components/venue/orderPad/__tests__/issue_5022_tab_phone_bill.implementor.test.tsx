@@ -155,6 +155,42 @@ describe.each(["card", "step"] as const)("#5022 the phone bill on the %s", (scre
   });
 });
 
+describe("#5022 P6 the link in the guest's hand is for an earlier sum", () => {
+  // The bill below was declined, then a round came off the tab.
+  const changed = { tabState: "settling", roundCount: 1, outstandingSubtotalCents: 3200, outstandingServiceChargeCents: 320, outstandingTotalCents: 4020 };
+
+  test.each(["card", "step"] as const)("the %s says so and gives the tab's sum now", async (screen) => {
+    const copy = await copyOf(screen, row(BILL, changed));
+    expect(copy).toContain("On their phone: $64.10");
+    expect(copy).toContain(
+      "Their link still shows the earlier sum. The tab is now $40.20, so take payment here instead.",
+    );
+    // The earlier bill's lines are not shown as if they were this tab's.
+    expect(copy).not.toContain("Food and drink");
+  });
+
+  test("with every round cancelled it says nothing is owed", async () => {
+    const copy = await copyOf("card", row(BILL, {
+      ...changed, roundCount: 0, outstandingSubtotalCents: 0, outstandingServiceChargeCents: 0,
+      outstandingTipCents: 0, outstandingTotalCents: 0,
+    }));
+    expect(copy).toContain("Their link still shows the earlier sum. Nothing is owed now, so close the tab.");
+  });
+
+  test.each([
+    ["a bill for the tab as it is", row(BILL, { tabState: "settling" })],
+    ["a tab with no bill out", row(BILL)],
+    ["an older server", row(undefined, changed)],
+  ])("%s says nothing about an earlier sum", async (_name, raw) => {
+    expect((await copyOf("card", raw)).join(" ")).not.toContain("earlier sum");
+  });
+});
+
+test("P7 the large sum on the card is labelled", async () => {
+  const copy = await copyOf("card", row(BILL));
+  expect(copy[copy.indexOf("$60.00") - 1]).toBe("Tab total");
+});
+
 test("P5 a bill already sent shows what that bill charges", async () => {
   const copy = await copyOf("card", row(BILL, { tabState: "settling" }));
   expect(copy).toContain("On their phone: $64.10");

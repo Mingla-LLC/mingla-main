@@ -645,6 +645,17 @@ export function parseTabPhoneBill(raw: unknown): TabPhoneBill | null {
   };
 }
 
+/**
+ * A sent bill whose card was declined keeps its sum when the tab changes after
+ * it: the guest's link still charges the earlier one (#5022).
+ */
+export function tabPhoneBillIsEarlier(tab: OrderPadTab): boolean {
+  const bill = tab.phoneBill ?? null;
+  return tab.tabState === "settling" && bill !== null &&
+    (bill.subtotalCents !== tab.outstandingSubtotalCents ||
+      bill.tipCents !== tab.outstandingTipCents);
+}
+
 /** The phone bill, when there is one to send. A tab owing nothing sends none. */
 export function tabPhoneBillToShow(tab: OrderPadTab): TabPhoneBill | null {
   const bill = tab.phoneBill ?? null;

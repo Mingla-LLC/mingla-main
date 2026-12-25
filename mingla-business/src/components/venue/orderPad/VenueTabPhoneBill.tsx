@@ -12,6 +12,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { color, space, type } from "../../../constants/designSystem";
 import { formatCurrency } from "../../../utils/currency";
 import {
+  tabPhoneBillIsEarlier,
   tabPhoneBillToShow,
   type OrderPadTab,
 } from "./venueOrderPad";
@@ -28,7 +29,9 @@ export function VenueTabPhoneBill({
     { label: "Fees and tax", cents: bill.feesAndTaxCents },
     { label: "Tip (all yours)", cents: bill.tipCents },
   ].filter((line) => line.cents > 0);
-  const lines = extras.length === 0
+  const earlier = tabPhoneBillIsEarlier(tab);
+  // The earlier bill's lines would read as the tab's own, so only its sum shows.
+  const lines = earlier || extras.length === 0
     ? []
     : [{ label: "Food and drink", cents: bill.subtotalCents }, ...extras];
 
@@ -45,6 +48,15 @@ export function VenueTabPhoneBill({
       <Text style={styles.total}>
         {`On their phone: ${formatCurrency(bill.totalCents, bill.currency, true)}`}
       </Text>
+      {earlier ? (
+        <Text style={styles.earlier} testID={`venue-tab-phone-bill-earlier-${tab.sessionId}`}>
+          {tab.outstandingTotalCents > 0
+            ? `Their link still shows the earlier sum. The tab is now ${
+              formatCurrency(tab.outstandingTotalCents, tab.currency, true)
+            }, so take payment here instead.`
+            : "Their link still shows the earlier sum. Nothing is owed now, so close the tab."}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -68,6 +80,10 @@ const styles = StyleSheet.create({
     ...type.small,
     color: color.text1,
     marginLeft: "auto",
+  },
+  earlier: {
+    ...type.small,
+    color: color.warning,
   },
   total: {
     ...type.body,
