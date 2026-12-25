@@ -174,9 +174,12 @@ const EXPECTED_PLAN = Object.freeze({
   // [TEST-MOD-APPROVED #4931] Re-derived after #4931 added the locally declared Host push
   // switches and icon gate (issue-4931-host-push-switches-and-icon, +2 batch:A executions:
   // self-test and plain). Read off the plan command as above.
-  executions: 1084,
+  // [TEST-MOD-APPROVED #4931] Re-derived after #4931 added the one save step gate
+  // (issue-4931-one-save-step, +2 batch:A executions: self-test and plain). Read off
+  // the plan command as above.
+  executions: 1086,
   loadsSeconds: [297.0, 297.0, 297.0],
-  counts: [35, 532, 517],
+  counts: [36, 533, 517],
 });
 
 const tempDir = (label) =>
