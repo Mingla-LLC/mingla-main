@@ -351,6 +351,16 @@ test("an email or text goes as soon as opt-outs can be read, whatever the settin
       await drain();
       assertEquals([mails.length, rows().length, queued.length, waiting()[0].status, waiting()[0].last_error], [1, 1, 1, "done", null]);
     }
+    // One the database put in the queue, with the settings fine.
+    fresh();
+    settings({ on: true });
+    db.notification_outbox = [{ id: id(70), ...TEXT, contact, status: "pending", created_at: new Date().toISOString() }];
+    rpcs.can_send = down;
+    for (let run = 0; run < 4; run++) await drain();
+    assertEquals([mails.length, rows().length, waiting()[0].status], [0, 1, "retry_wait"]);
+    delete rpcs.can_send;
+    await drain();
+    assertEquals([mails.length, rows().length, queued.length, waiting()[0].status], [1, 1, 1, "done"]);
     // They said no: it never goes.
     fresh();
     settings("unreadable");

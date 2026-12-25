@@ -335,6 +335,7 @@ SELECT pg_temp.clock('2031-07-01 16:05+00');
 SELECT pg_temp.clock('2031-07-01 16:10+00');
 SELECT pg_temp.eq(pg_temp.told('dispute_due_soon'), 'admin,finance,owner', 'H-11 once each, only while a reply is still needed');
 SELECT pg_temp.ok(pg_temp.says('dispute_due_soon') LIKE 'Dispute reply due soon | Reply about the £50 payment by Wed 2 Jul, 5:00 PM,%', 'H-11 in pounds, in their own time');
+SELECT pg_temp.eq((SELECT string_agg(DISTINCT payload->>'valid_until', ', ') FROM public.notification_outbox), '2031-07-02T16:00:00+00:00', 'H-11 no use once the time to reply is over');
 DELETE FROM public.stripe_disputes WHERE stripe_dispute_id = 'hm-due';
 
 -- H-12 one quiet count a day
