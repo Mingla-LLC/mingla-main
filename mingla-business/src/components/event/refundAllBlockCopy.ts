@@ -13,6 +13,11 @@ import type {
   RefundAllResidualKind,
   ScheduleSaveVerdict,
 } from "../../services/refundAllPlan";
+import type { RefundAllRefusal } from "../../services/businessEvents";
+import type { LiveEvent } from "../../store/liveEventStore";
+import { tierEditGuardMessage } from "../../services/tierEditGuardCopy";
+import { liveEditRuleCopy } from "../../utils/liveEditRuleCopy";
+import { describeReportedError, resolvePaidPublishGuardCopy } from "../../utils/paidPublishGuards";
 
 export interface RefundAllBlockCopy {
   title: string;
@@ -125,3 +130,123 @@ export const holdersUnknownCopy = (): RefundAllBlockCopy => ({
   body: "Tickets have been sold for this event, but the list of who holds them hasn't loaded, so nothing can be refunded yet. Open Orders, then save again. No money has moved.",
   primaryLabel: "Open Orders",
 });
+
+export interface RefundAllRefusedCopy {
+  title: string;
+  body: string;
+  primaryLabel: "Open Orders" | "OK";
+}
+
+/** "Sat 19 Dec" in the event's own zone, or null when it can't be read. */
+const heldNight = (refusal: RefundAllRefusal): string | null => {
+  if (refusal.heldStartAt === null) return null;
+  const at = new Date(refusal.heldStartAt);
+  if (Number.isNaN(at.getTime())) return null;
+  const shape = { weekday: "short", day: "numeric", month: "short" } as const;
+  try {
+    return at.toLocaleDateString("en-GB", { ...shape, timeZone: refusal.heldTimezone ?? "UTC" });
+  } catch {
+    return at.toLocaleDateString("en-GB", { ...shape, timeZone: "UTC" });
+  }
+};
+
+/** What keeps the night (issue_3285_event_date_hold_reason), as a sentence. */
+const HELD_BY: Readonly<Record<string, string>> = {
+  live_pass:
+    "a ticket for it would still be live after the refunds. It may have been scanned already or sent to someone else",
+  live_order:
+    "an order for it would still be open after the refunds. Someone may be paying right now, or the order may include a free ticket",
+  scan_recorded: "tickets have already been scanned for it",
+  payout_release: "money from it is already being paid out",
+};
+
+/** What a save writes on its own before "Refund all & change" gets to refunds. */
+export type SavedLeg = "refund_terms" | "visibility";
+
+/** "Your visibility change was saved. " or "" when nothing was. */
+export const alreadySavedNote = (saved: readonly SavedLeg[]): string => {
+  if (saved.length === 0) return "";
+  const names = saved.map((leg) => (leg === "refund_terms" ? "refund terms" : "visibility"));
+  return `Your ${names.join(" and ")} ${names.length === 1 ? "change was" : "changes were"} saved. `;
+};
+
+/** Lower refund terms can't be saved while the buyers being refunded still hold them. */
+export const lowerTermsAfterRefundsCopy = (): RefundAllRefusedCopy => ({
+  title: "Change the refund terms after",
+  body: "Lower refund terms can't be saved while buyers hold tickets. Put the refund terms back, save this change with Refund all & change, then lower the terms. No money has moved.",
+  primaryLabel: "OK",
+});
+
+/** Why an order (or every order) can't be refunded, by code. */
+const cannotRefund = (code: string, whose: string): RefundAllRefusedCopy => {
+  if (code === "missing_connected_account") {
+    return {
+      title: "Refunds aren't set up",
+      body: "This brand's payment account isn't connected, so buyers can't be refunded. Connect it in Payments, then save again. No money has moved.",
+      primaryLabel: "OK",
+    };
+  }
+  const next =
+    code === "missing_payment_intent"
+      ? "Its card payment can't be found. Ask Mingla Support to refund it, then save again."
+      : code === "add_on_plan_open_use_cancel"
+        ? "It has an extra still being paid in instalments. Cancel the order in Orders, then save again."
+        : "A refund may already be on its way, or part of it may already be refunded. Check it in Orders, then save again.";
+  return {
+    title: "An order can't be refunded",
+    body: `${whose} can't be refunded in full right now. ${next} No money has moved.`,
+    primaryLabel: "Open Orders",
+  };
+};
+
+/**
+ * issue #3281 (bundle 7c) — the server checked "Refund all & change" and it
+ * would not save. Shown before any refund, so every branch says so.
+ */
+export const refundAllRefusedCopy = (
+  refusal: RefundAllRefusal,
+  buyerName: string | null,
+  format: LiveEvent["format"],
+): RefundAllRefusedCopy => {
+  if (refusal.stage === "refund") {
+    const whose = buyerName === null || buyerName.trim().length === 0 ? "One order" : `${buyerName.trim()}'s order`;
+    return cannotRefund(refusal.code, whose);
+  }
+  const heldBy = refusal.hold === null ? undefined : HELD_BY[refusal.hold];
+  if (heldBy !== undefined) {
+    const night = heldNight(refusal);
+    return {
+      title: "This date has to stay",
+      // Ambiguous: the day is still there, but its new times can't be matched to it.
+      body:
+        refusal.code === "event_date_match_ambiguous"
+          ? `${night ?? "One of these dates"} can't be changed this way: ${heldBy}. Put its times back and save again. No money has moved.`
+          : `${night ?? "A date you're removing"} can't be removed: ${heldBy}. Keep that date and save again. No money has moved.`,
+      primaryLabel:
+        refusal.hold === "live_pass" || refusal.hold === "live_order" ? "Open Orders" : "OK",
+    };
+  }
+  if (refusal.code === "stale_client_revision") {
+    return {
+      title: "This event has changed",
+      body: "Someone else updated this event while you had it open. Reopen it and make your change again. No money has moved.",
+      primaryLabel: "OK",
+    };
+  }
+  const why =
+    tierEditGuardMessage(refusal.code) ??
+    resolvePaidPublishGuardCopy(refusal.code)?.body ??
+    liveEditRuleCopy(refusal.code, format === "online") ??
+    // Not describeUnmappedEditGuard: it says the event was not changed, and
+    // refund terms or visibility may just have been saved.
+    describeReportedError({
+      cause: refusal.code,
+      screen: "event_live_edit_refund_all_check",
+      fallback: "This change isn't allowed right now.",
+    });
+  return {
+    title: "This change can't be saved",
+    body: `${why} No money has moved.`,
+    primaryLabel: "OK",
+  };
+};
