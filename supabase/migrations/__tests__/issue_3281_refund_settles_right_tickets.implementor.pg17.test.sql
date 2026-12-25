@@ -388,8 +388,8 @@ END $charges$;
 
 -- ═══ Locks and grants ══════════════════════════════════════════════════════
 -- Raced by hand with two sessions: a trip refund against a trip checkout, and
--- two one-ticket Stripe refunds of one order, and a Stripe refund against a
--- charge of the same instalment. The order: the order row, the
+-- two one-ticket Stripe refunds of one order, and a Stripe refund against the
+-- charge of an instalment. The settling functions' order: the order row, the
 -- trip's lock, the tickets, then the order's status.
 DO $locks$
 DECLARE s text; v text; o integer; l integer; t integer; u integer;
@@ -408,11 +408,9 @@ BEGIN
     PERFORM pg_temp.rt_is((o > 0 AND o < l AND l < t AND t < u)::text, 'true', s || ' locks in order');
   END LOOP;
   v := pg_get_functiondef('public.issue_2097_record_buyer_refund(uuid,uuid,bigint,text,text)'::regprocedure);
-  o := position('FROM public.refunds WHERE id=v.refund_id FOR UPDATE;' IN v);
-  l := position('FROM public.orders WHERE id=v.order_id FOR NO KEY UPDATE;' IN v);
-  t := position('UPDATE public.ticket_refund_attempts SET' IN v);
-  PERFORM pg_temp.rt_is((o > 0 AND o < l AND l < t AND t < position('FOR q IN' IN v))::text, 'true',
-    'the Stripe path locks the refund, then the order, before it writes the attempt (which can lock an instalment)');
+  PERFORM pg_temp.rt_is((v LIKE '%LIMIT q.quantity%FOR UPDATE OF t ON CONFLICT DO NOTHING;%END LOOP;%'
+    AND position('FROM public.orders' IN v) = 0)::text, 'true',
+    'the Stripe path locks the tickets it chooses, and never the order');
   PERFORM pg_temp.rt_is((has_function_privilege('service_role', 'public.issue_3281_lock_trip_order(uuid)', 'EXECUTE')
     AND NOT has_function_privilege('anon', 'public.issue_3281_lock_trip_order(uuid)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'public.issue_3281_lock_trip_order(uuid)', 'EXECUTE'))::text, 'true',

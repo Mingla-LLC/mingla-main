@@ -27,11 +27,11 @@
 --    One line can have several refund rows, one per instalment, each carrying
 --    the full quantity; they are read as one.
 -- 4. Two one-ticket refunds recorded at the same moment could choose the same
---    ticket, and the second was dropped silently. The order is now locked
---    before choosing: after the refund row, as in every other settling path,
---    and before the attempt is written, because that write can lock an
---    instalment (issue_4522_refund_payout_hold) and instalments come after
---    the order everywhere else.
+--    ticket, and the second was dropped silently. Each ticket is now locked as
+--    it is chosen, so the second waits and takes the next one. The tickets are
+--    locked, not the order: this function already holds the instalment (through
+--    issue_4522_refund_payout_hold) and will need the event, and instalment
+--    charges and late signs take those with the order in another sequence.
 --
 -- In all four pickers a line's own tickets go before old tickets that carry no
 -- line, so an unlabelled ticket is left for the line that needs it.
@@ -233,17 +233,7 @@ $old$,
   WHERE id = p_order_id;
 $new$);
 
--- 3 and 4. The Stripe path locks the order, then sets aside each line's own
--- tickets, once.
-SELECT pg_temp.issue_3281_settle_patch(
-  'public.issue_2097_record_buyer_refund(uuid,uuid,bigint,text,text)',
-  $old$  UPDATE public.ticket_refund_attempts SET buyer_refund_id=p_buyer_refund_id,$old$,
-  $new$  -- issue #3281: two refunds recorded together must not choose one ticket.
-  -- Before the attempt is written: that write's payout hold locks the
-  -- instalment, which every other writer locks after the order.
-  PERFORM 1 FROM public.refunds WHERE id=v.refund_id FOR UPDATE;
-  PERFORM 1 FROM public.orders WHERE id=v.order_id FOR NO KEY UPDATE;
-  UPDATE public.ticket_refund_attempts SET buyer_refund_id=p_buyer_refund_id,$new$);
+-- 3 and 4. The Stripe path sets aside each line's own tickets, once.
 SELECT pg_temp.issue_3281_settle_patch(
   'public.issue_2097_record_buyer_refund(uuid,uuid,bigint,text,text)',
   $old$  FOR q IN SELECT rli.ticket_type_id,rli.quantity FROM public.refund_line_items rli WHERE rli.refund_id=v.refund_id LOOP
@@ -272,7 +262,10 @@ $old$,
       AND NOT EXISTS (SELECT 1 FROM public.order_line_items fl
                        WHERE fl.id=t.order_line_item_id AND fl.free_with_line_item_id IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM public.ticket_refund_quarantine taken WHERE taken.ticket_id=t.id)
-      ORDER BY (t.order_line_item_id IS NULL),t.created_at,t.id LIMIT q.quantity ON CONFLICT DO NOTHING;
+      ORDER BY (t.order_line_item_id IS NULL),t.created_at,t.id LIMIT q.quantity
+      -- issue #3281: whoever else is taking or scanning a ticket goes first,
+      -- and then this refund takes the next one still valid.
+      FOR UPDATE OF t ON CONFLICT DO NOTHING;
   END LOOP;
 $new$);
 
