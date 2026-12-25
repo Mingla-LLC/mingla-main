@@ -74,7 +74,7 @@
       "pattern": "/account/notifications",
       "params": [],
       "title": "Notifications",
-      "title_source": "path",
+      "title_source": "header",
       "file": "mingla-business/app/account/notifications.tsx",
       "capability_keys": []
     },
