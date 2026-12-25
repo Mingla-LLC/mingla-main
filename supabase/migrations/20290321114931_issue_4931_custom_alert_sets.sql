@@ -13,7 +13,7 @@
 --
 -- Down path, in this order: the job back to 'SELECT public.issue_4383_fire_due_communications();' and that function
 -- with its custom alerts block, both from 20290321084931; pgrst_pre_request from 20280707104423;
--- admin_account_is_internal from 20280112004130; then drop the views and functions made here and run the function
+-- admin_account_is_internal from 20280113004130; then drop the views and functions made here and run the function
 -- statements of 20290321074931 and 20290321084931 again. Nothing is stored differently.
 
 BEGIN;
