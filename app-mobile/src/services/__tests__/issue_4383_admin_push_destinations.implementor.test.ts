@@ -36,32 +36,41 @@ function land(link: string) {
 }
 
 const EXPLORER = ADMIN_PUSH_DESTINATIONS.filter((row) => row.app === "explorer");
-// The only broadcast destinations: Explore (home), Discover, Likes.
-const BROADCAST_TABS = new Set(["home", "discover", "likes"]);
+// Where each offered destination must land. A row added to the server list with
+// no line here turns this red, so the list and the app cannot drift apart.
+const LANDS: Record<string, { page: string; params: Record<string, string> | null }> = {
+  explore: { page: "home", params: null },
+  discover: { page: "discover", params: null },
+  likes: { page: "likes", params: null },
+  tickets: { page: "likes", params: { tab: "calendar" } },
+  profile: { page: "profile", params: null },
+};
 
 Deno.test("#4383 every Explorer destination is a real tab, reached by its own link (no Home fallback)", async () => {
-  assertEquals(EXPLORER.length, 3);
+  assertEquals(EXPLORER.map((row) => row.value).sort(), Object.keys(LANDS).sort());
   const labels = await tabLabels();
+  const shell = await Deno.readTextFile(new URL("app/index.tsx", APP_ROOT));
   for (const row of EXPLORER) {
     const result = land(row.deepLink);
     assert(result.dest !== null, `${row.deepLink} parses (a null would fall back by type)`);
     assertEquals(result.dest?.kind, "page", row.deepLink);
-    assert(result.page !== null && BROADCAST_TABS.has(result.page), `${row.deepLink} opened ${result.page}`);
+    assertEquals({ page: result.page, params: result.params }, LANDS[row.value], row.deepLink);
     assertEquals(result.route, null, `${row.deepLink} opens a tab, not a route`);
-    assertEquals(labels[result.page!], row.label, `${row.deepLink}: the tab is called ${labels[result.page!]} on screen`);
+    assert(shell.includes(`case '${result.page}':`), `the app draws a screen for ${result.page}`);
+    // "Their tickets" names a place inside Likes, not a tab of its own.
+    if (row.value !== "tickets") {
+      assertEquals(labels[result.page!], row.label, `${row.deepLink}: the tab is called ${labels[result.page!]} on screen`);
+    }
   }
 });
 
-Deno.test("#4383 Explore, Discover and Likes each open a different tab", () => {
-  const pages = EXPLORER.map((row) => land(row.deepLink).page);
-  assertEquals(new Set(pages).size, EXPLORER.length);
-  assertEquals(land("mingla://home").page, "home");
-  assertEquals(land("mingla://discover").page, "discover");
-  assertEquals(land("mingla://likes").page, "likes");
+Deno.test("#4383 Their tickets opens the Calendar inside Likes", async () => {
+  const likes = await Deno.readTextFile(new URL("src/components/LikesPage.tsx", APP_ROOT));
+  assert(/deepLinkParams\?\.tab === 'calendar'\) \{\s*setActiveTab\('calendar'\)/.test(likes), "LikesPage opens its Calendar tab");
 });
 
 Deno.test("#4383 links that are not offered stay out of the table", () => {
-  for (const link of ["mingla://connections", "mingla://saved", "mingla://profile"]) {
+  for (const link of ["mingla://connections", "mingla://saved"]) {
     assertEquals(EXPLORER.some((row) => row.deepLink === link), false, link);
   }
   // mingla://connections is Chats, not a Connections screen.
