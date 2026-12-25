@@ -24,6 +24,7 @@
   "visitsToGo": "Faltam {{n}} visitas",
   "visitsToGoOne": "Falta 1 visita",
   "pointsToGo": "Faltam {{n}} pontos",
+  "toGoFor": "{{left}} para ganhar: {{reward}}",
   "closing": "Encerra em breve",
   "closed": "Encerrado",
   "hostLeft": "Este anfitrião saiu da Mingla",

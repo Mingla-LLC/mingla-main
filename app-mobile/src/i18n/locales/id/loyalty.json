@@ -24,6 +24,7 @@
   "visitsToGo": "{{n}} kunjungan lagi",
   "visitsToGoOne": "1 kunjungan lagi",
   "pointsToGo": "{{n}} poin lagi",
+  "toGoFor": "{{left}} untuk mendapatkan {{reward}}",
   "closing": "Segera ditutup",
   "closed": "Ditutup",
   "hostLeft": "Penyelenggara ini sudah keluar dari Mingla",

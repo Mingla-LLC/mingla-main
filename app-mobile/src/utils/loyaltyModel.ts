@@ -212,6 +212,12 @@ export function progressWords(mine: LoyaltyOffer["mine"]): LoyaltyWords | null {
   return left > 0 ? { key: "pointsToGo", params: { n: left } } : { key: "ready" };
 }
 
+/** A host's title inside an English sentence: "for a free cocktail", not "for A free cocktail". */
+export function insideSentence(title: string, language: string): string {
+  if (!/^en\b/.test(language)) return title;
+  return title.replace(/^(An?|The|Free) (?=\S)/, (word) => word.toLowerCase());
+}
+
 export function rewardsReadyWords(n: number): LoyaltyWords | null {
   if (n <= 0) return null;
   return n === 1 ? { key: "rewardReadyOne" } : { key: "rewardsReady", params: { n } };

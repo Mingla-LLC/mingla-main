@@ -12,6 +12,7 @@ import {
   dealWords,
   holdEnding,
   holdLeftMs,
+  insideSentence,
   keepLastWords,
   loyaltyDay,
   loyaltyTicketEventId,
@@ -105,6 +106,14 @@ describe("words from numbers", () => {
     expect(cardRowWords({ ...row, state: "collecting", have: 5, need: 6 }).key).toBe("visitsToGoOne");
     expect(rewardsReadyWords(0)).toBeNull();
     expect(rewardsReadyWords(1)?.key).toBe("rewardReadyOne");
+  });
+  it("puts a host's title inside an English sentence without touching names", () => {
+    expect(insideSentence("A free cocktail", "en")).toBe("a free cocktail");
+    expect(insideSentence("Free entry", "en-GB")).toBe("free entry");
+    for (const title of ["$10 off", "Lantern Room special", "Aperol spritz", "A", "VIP table"]) {
+      expect(insideSentence(title, "en")).toBe(title);
+    }
+    expect(insideSentence("A free cocktail", "ru")).toBe("A free cocktail");
   });
   it("counts what is left from the same numbers as the dots", () => {
     const at3of6 = { ...row, kind: "visits", have: 3, need: 6, toGoUnit: "visits" };

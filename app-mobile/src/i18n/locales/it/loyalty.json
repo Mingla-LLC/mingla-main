@@ -24,6 +24,7 @@
   "visitsToGo": "Mancano {{n}} visite",
   "visitsToGoOne": "Manca 1 visita",
   "pointsToGo": "Mancano {{n}} punti",
+  "toGoFor": "{{left}} per avere: {{reward}}",
   "closing": "Chiude presto",
   "closed": "Chiusa",
   "hostLeft": "Questo organizzatore ha lasciato Mingla",

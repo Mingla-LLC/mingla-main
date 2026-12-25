@@ -24,6 +24,7 @@
   "visitsToGo": "{{n}} besök kvar",
   "visitsToGoOne": "1 besök kvar",
   "pointsToGo": "{{n}} poäng kvar",
+  "toGoFor": "{{left}} till: {{reward}}",
   "closing": "Stänger snart",
   "closed": "Stängt",
   "hostLeft": "Den här arrangören har lämnat Mingla",

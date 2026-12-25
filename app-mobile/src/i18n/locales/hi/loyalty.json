@@ -24,6 +24,7 @@
   "visitsToGo": "{{n}} विज़िट बाकी",
   "visitsToGoOne": "1 विज़िट बाकी",
   "pointsToGo": "{{n}} पॉइंट बाकी",
+  "toGoFor": "{{reward}} के लिए {{left}}",
   "closing": "जल्द बंद होगा",
   "closed": "बंद",
   "hostLeft": "यह होस्ट Mingla छोड़ चुका है",

@@ -24,6 +24,7 @@
   "visitsToGo": "{{n}} visits to go",
   "visitsToGoOne": "1 visit to go",
   "pointsToGo": "{{n}} points to go",
+  "toGoFor": "{{left}} for {{reward}}",
   "closing": "Closing soon",
   "closed": "Closed",
   "hostLeft": "This host has left Mingla",

@@ -24,6 +24,7 @@
   "visitsToGo": "Nog {{n}} bezoeken",
   "visitsToGoOne": "Nog 1 bezoek",
   "pointsToGo": "Nog {{n}} punten",
+  "toGoFor": "{{left}} voor: {{reward}}",
   "closing": "Sluit binnenkort",
   "closed": "Gesloten",
   "hostLeft": "Deze host heeft Mingla verlaten",

@@ -24,6 +24,7 @@
   "visitsToGo": "Απομένουν {{n}} επισκέψεις",
   "visitsToGoOne": "Απομένει 1 επίσκεψη",
   "pointsToGo": "Απομένουν {{n}} πόντοι",
+  "toGoFor": "{{left}} για: {{reward}}",
   "closing": "Κλείνει σύντομα",
   "closed": "Έκλεισε",
   "hostLeft": "Αυτός ο διοργανωτής έφυγε από το Mingla",

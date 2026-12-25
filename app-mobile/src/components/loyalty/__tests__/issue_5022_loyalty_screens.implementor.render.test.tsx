@@ -197,12 +197,29 @@ describe("off means invisible", () => {
   it("the page line tells a holder where they are, from the offer alone", async () => {
     const offer = (answers.loyalty_offer as any).offer;
     offer.mine.line = "SERVER WORDS";
+    offer.mine.rewardTitle = "A free glass of wine";
     const words = text(await showLine());
-    expect(words).toContain("3 visits to go");
+    expect(words).toContain("3 visits to go for a free glass of wine");
     expect(words).not.toContain("SERVER WORDS");
     expect(mockRpc.mock.calls.some(([name]) => name === "my_loyalty_cards")).toBe(false);
     // Their stamps keep the deal they started on, so today's reward isn't promised to them.
     expect(words).not.toContain(offer.programs[0].rewards[0].title);
+  });
+  it.each([null, undefined])("the page line doesn't guess a reward the server leaves as %s", async (rewardTitle) => {
+    const offer = (answers.loyalty_offer as any).offer;
+    offer.mine.rewardTitle = rewardTitle;
+    const words = text(await showLine());
+    expect(words).toContain("3 visits to go");
+    expect(words).not.toContain("to go for");
+    expect(words).not.toContain(offer.programs[0].rewards[0].title);
+  });
+  it("the page line names a points reward, and says when it can be used", async () => {
+    const { mine } = (answers.loyalty_offer as any).offer;
+    Object.assign(mine, { kind: "points", have: 160, need: 200, rewardTitle: "$10 off" });
+    expect(text(await showLine())).toContain("40 points to go for $10 off");
+    mine.have = 210;
+    client.clear();
+    expect(text(await showLine())).toContain("$10 off · Ready to use");
   });
   it("the page line still finds the progress when the server doesn't send the numbers", async () => {
     const { mine } = (answers.loyalty_offer as any).offer;

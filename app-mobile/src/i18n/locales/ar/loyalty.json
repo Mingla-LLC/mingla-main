@@ -24,6 +24,7 @@
   "visitsToGo": "الزيارات المتبقية: {{n}}",
   "visitsToGoOne": "بقيت زيارة واحدة",
   "pointsToGo": "النقاط المتبقية: {{n}}",
+  "toGoFor": "{{left}}، والمكافأة: {{reward}}",
   "closing": "تُغلق قريبًا",
   "closed": "مغلقة",
   "hostLeft": "غادر هذا المضيف Mingla",

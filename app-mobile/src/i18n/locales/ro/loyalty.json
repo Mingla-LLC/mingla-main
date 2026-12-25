@@ -24,6 +24,7 @@
   "visitsToGo": "Vizite rămase: {{n}}",
   "visitsToGoOne": "Mai ai 1 vizită",
   "pointsToGo": "Puncte rămase: {{n}}",
+  "toGoFor": "{{left}}. Recompensa: {{reward}}",
   "closing": "Se închide curând",
   "closed": "Închis",
   "hostLeft": "Acest organizator a părăsit Mingla",

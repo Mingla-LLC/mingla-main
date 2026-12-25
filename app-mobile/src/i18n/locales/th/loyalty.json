@@ -24,6 +24,7 @@
   "visitsToGo": "เหลืออีก {{n}} ครั้ง",
   "visitsToGoOne": "เหลืออีก 1 ครั้ง",
   "pointsToGo": "เหลืออีก {{n}} แต้ม",
+  "toGoFor": "{{left}} เพื่อรับ {{reward}}",
   "closing": "ใกล้ปิดแล้ว",
   "closed": "ปิดแล้ว",
   "hostLeft": "ผู้จัดรายนี้ออกจาก Mingla แล้ว",

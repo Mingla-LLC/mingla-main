@@ -24,6 +24,7 @@
   "visitsToGo": "还差 {{n}} 次到访",
   "visitsToGoOne": "还差 1 次到访",
   "pointsToGo": "还差 {{n}} 积分",
+  "toGoFor": "{{left}}即可获得：{{reward}}",
   "closing": "即将结束",
   "closed": "已结束",
   "hostLeft": "该主办方已离开 Mingla",

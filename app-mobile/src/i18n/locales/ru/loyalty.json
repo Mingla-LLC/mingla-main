@@ -24,6 +24,7 @@
   "visitsToGo": "Осталось визитов: {{n}}",
   "visitsToGoOne": "Остался 1 визит",
   "pointsToGo": "Осталось баллов: {{n}}",
+  "toGoFor": "{{left}}. Награда: {{reward}}",
   "closing": "Скоро закроется",
   "closed": "Закрыта",
   "hostLeft": "Этот организатор ушёл из Mingla",

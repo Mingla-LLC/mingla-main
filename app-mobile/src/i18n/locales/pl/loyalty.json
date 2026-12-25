@@ -24,6 +24,7 @@
   "visitsToGo": "Brakuje wizyt: {{n}}",
   "visitsToGoOne": "Brakuje 1 wizyty",
   "pointsToGo": "Brakuje punktów: {{n}}",
+  "toGoFor": "{{left}}. Nagroda: {{reward}}",
   "closing": "Wkrótce koniec",
   "closed": "Zamknięta",
   "hostLeft": "Ten organizator opuścił Minglę",

@@ -12,7 +12,7 @@ import type { ThemePalette } from "@mingla/offering-rendering";
 
 import { useLoyaltyCards, useLoyaltyOffer } from "../../hooks/useLoyalty";
 import { useAppStore } from "../../store/appStore";
-import { dealWords, progressWords, visitsWords } from "../../utils/loyaltyModel";
+import { dealWords, insideSentence, progressWords, visitsWords } from "../../utils/loyaltyModel";
 import { PROFILE_SERVER_DRIVEN_STALE_MS } from "../profile/profileFreshness";
 import { useLoyaltyWords } from "./loyaltyParts";
 import { LoyaltyText as Text } from "./loyaltyText";
@@ -74,8 +74,8 @@ export function LoyaltyOfferLine({
 
   const row = mine === null ? null : cards.data?.cards.find((card) => card.cardId === mine.cardId);
   const deal = offer.programs[0] ? dealWords(offer.programs[0], language) : null;
-  // Points prices are the same for everyone. A visits card keeps the deal it was
-  // started on, so its reward is named on the card and not guessed here.
+  // The server names the reward on the person's own deal, which can be older than
+  // today's. Without it only a points reward is named: those are the same for everyone.
   const nearest =
     mine?.kind === "points"
       ? offer.programs
@@ -91,11 +91,15 @@ export function LoyaltyOfferLine({
         : row?.toGo != null && row.toGoUnit === "points"
           ? { key: "pointsToGo", params: { n: row.toGo } }
           : null);
-  const second = progress
-    ? [nearest ?? row?.rewardTitle, say(progress)].filter(Boolean).join(" · ")
-    : deal
-      ? say(deal)
-      : null;
+  const toward = counted !== null ? mine?.rewardTitle || null : null;
+  let second: string | null = null;
+  if (progress && toward !== null && progress.key !== "ready") {
+    second = t("toGoFor", { left: say(progress), reward: insideSentence(toward, language) });
+  } else if (progress) {
+    second = [toward ?? nearest ?? row?.rewardTitle, say(progress)].filter(Boolean).join(" · ");
+  } else if (deal) {
+    second = say(deal);
+  }
   const words = (
     <>
       <Text style={[styles.title, { color: colors.text }]}>{t("countsLine")}</Text>

@@ -24,6 +24,7 @@
   "visitsToGo": "{{n}} ziyaret kaldı",
   "visitsToGoOne": "1 ziyaret kaldı",
   "pointsToGo": "{{n}} puan kaldı",
+  "toGoFor": "{{left}}. Ödülün: {{reward}}",
   "closing": "Yakında kapanıyor",
   "closed": "Kapandı",
   "hostLeft": "Bu düzenleyici Mingla'dan ayrıldı",

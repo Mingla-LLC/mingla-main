@@ -24,6 +24,7 @@
   "visitsToGo": "Залишилося візитів: {{n}}",
   "visitsToGoOne": "Залишився 1 візит",
   "pointsToGo": "Залишилося балів: {{n}}",
+  "toGoFor": "{{left}}. Нагорода: {{reward}}",
   "closing": "Скоро закриється",
   "closed": "Закрита",
   "hostLeft": "Цей організатор залишив Mingla",

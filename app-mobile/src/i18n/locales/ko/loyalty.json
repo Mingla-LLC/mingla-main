@@ -24,6 +24,7 @@
   "visitsToGo": "{{n}}번 더 방문하면 돼요",
   "visitsToGoOne": "1번 더 방문하면 돼요",
   "pointsToGo": "{{n}}포인트 더 모으면 돼요",
+  "toGoFor": "{{reward}}까지 {{left}}",
   "closing": "곧 종료",
   "closed": "종료됨",
   "hostLeft": "이 호스트는 Mingla를 떠났어요",

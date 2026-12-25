@@ -24,6 +24,7 @@
   "visitsToGo": "আর {{n}} বার আসা বাকি",
   "visitsToGoOne": "আর ১ বার আসা বাকি",
   "pointsToGo": "আর {{n}} পয়েন্ট বাকি",
+  "toGoFor": "{{reward}} পেতে {{left}}",
   "closing": "শিগগিরই বন্ধ হবে",
   "closed": "বন্ধ",
   "hostLeft": "এই হোস্ট Mingla ছেড়ে গেছেন",

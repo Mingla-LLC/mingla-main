@@ -24,6 +24,7 @@
   "visitsToGo": "あと{{n}}回",
   "visitsToGoOne": "あと1回",
   "pointsToGo": "あと{{n}}ポイント",
+  "toGoFor": "{{left}}で{{reward}}",
   "closing": "まもなく終了",
   "closed": "終了",
   "hostLeft": "この主催者はMinglaを退会しました",

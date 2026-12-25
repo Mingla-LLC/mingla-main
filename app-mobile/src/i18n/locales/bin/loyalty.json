@@ -24,6 +24,7 @@
   "visitsToGo": "Iyo ne ọ kere: {{n}}",
   "visitsToGoOne": "Iyo 1 ẹre ọ kere",
   "pointsToGo": "Ipọint ne ọ kere: {{n}}",
+  "toGoFor": "{{left}}. U gha miẹn: {{reward}}",
   "closing": "Ọ gha fo vbe ẹi kpẹẹ",
   "closed": "Ọ fo nẹ",
   "hostLeft": "Ọnii ọ ru iruẹmwi na kpaọ vbe Mingla nẹ",
