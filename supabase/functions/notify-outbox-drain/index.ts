@@ -50,7 +50,7 @@ import {
   ISSUE_4382_SUPPORT_CATEGORIES,
 } from "../_shared/issue4382SupportNotifications.ts";
 // #4383: the Admin push categories (one list, the destination module).
-import { ADMIN_PUSH_CATEGORIES } from "../_shared/adminPushDestinations.ts";
+import { ADMIN_PUSH_CATEGORIES, CUSTOM_ALERT_CATEGORIES } from "../_shared/adminPushDestinations.ts";
 // #4490 — venue booking emails: the words and the private link at send time.
 import {
   isVenueBookingCategory,
@@ -190,6 +190,7 @@ const ISSUE_3720_DURABLE_CATEGORIES = new Set([
   "admin.team_mention",
   // #4383: Admin pushes (Communications > Push) get durable terminal envelopes.
   ...ADMIN_PUSH_CATEGORIES,
+  ...CUSTOM_ALERT_CATEGORIES,
   ...ISSUE_3988_ALERT_CATEGORIES,
   ...ISSUE_4111_ENQUIRY_CATEGORIES,
   // #4255 W4: team pushes get durable terminal envelopes, like Brand groups.
@@ -1189,6 +1190,41 @@ export async function processSource(
   }
 }
 
+/** One run of the news lane ends before the next minute's starts. */
+export const NEWS_RUN_MS = 50_000;
+
+// MINGLA-INVARIANT: I-4931-NEWS-LANE-APART | issue #4931 | News and custom alerts are sent by a run of their own, ten people at a time, at the pace the database hands them out. It answers before it sends, because the database's web caller waits for a whole batch of answers before it makes the next call.
+/** Send news and custom alerts until nobody is due, the lane is off or the time is up. */
+export async function runNewsLane(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  url: string,
+  key: string,
+  clock = { now: Date.now, sleep: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)) },
+): Promise<{ processed: number; failed: number }> {
+  const end = clock.now() + NEWS_RUN_MS;
+  let processed = 0;
+  let failed = 0;
+  while (clock.now() < end) {
+    const { data, error } = await admin.rpc("claim_notification_news_v1", { p_limit: 10 });
+    if (error) {
+      console.error("[notify-outbox-drain] news lane could not take its people", error.message);
+      break;
+    }
+    const claimed = clock.now();
+    const outcomes = await Promise.all(
+      (data.rows as Record<string, unknown>[]).map((row) => processGenericOutcome(admin, row, url, key)),
+    );
+    for (const outcome of outcomes) outcome === "done" ? processed++ : failed++;
+    if (!data.on || data.next_in_ms === null) break;
+    const next = Math.max(claimed + data.next_in_ms, clock.now());
+    if (next >= end) break;
+    await clock.sleep(next - clock.now());
+  }
+  if (processed + failed > 0) console.log("[notify-outbox-drain] news", { processed, failed });
+  return { processed, failed };
+}
+
 export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -1208,6 +1244,15 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
       detectSessionInUrl: false,
     },
   });
+
+  const body = await req.json().catch(() => null) as { mode?: unknown } | null;
+  if (body?.mode === "news") {
+    const run = runNewsLane(admin, url, key);
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil(promise: Promise<unknown>): void } }).EdgeRuntime;
+    if (!runtime) return json({ ok: true, ...await run });
+    runtime.waitUntil(run);
+    return json({ ok: true, started: true }, 202);
+  }
 
   const [{ data: firstGeneric, error: genericError }, {
     data: firstSource,

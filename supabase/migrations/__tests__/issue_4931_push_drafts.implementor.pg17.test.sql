@@ -31,7 +31,7 @@ CREATE FUNCTION pg_temp.words(p jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql A
 SELECT count(*) AS pushes FROM public.admin_push_campaigns \gset
 SELECT pg_temp.eq(public.admin_push_test_v1(pg_temp.words())::text, '{"queued": 2}', 'PD-1 one to each app');
 SELECT pg_temp.eq((SELECT count(*)::text FROM public.admin_push_campaigns), :'pushes', 'PD-1 nothing saved');
-SELECT pg_temp.ok((SELECT bool_and(user_id = pg_temp.u('ada') AND payload->>'test' = 'true' AND payload->>'title' = 'Payments moved' AND payload->>'todo' = 'Check your bank.' AND payload->>'button' = 'See it'
+SELECT pg_temp.ok((SELECT bool_and(user_id = pg_temp.u('ada') AND payload->>'test' = 'true' AND payload->>'title' = 'Test: Payments moved' AND payload->>'todo' = 'Check your bank.' AND payload->>'button' = 'See it'
   AND NOT payload ? 'also_email' AND NOT payload ? 'push_id') FROM public.notification_outbox), 'PD-1 only to the person writing, marked as a test, never by email, counted nowhere');
 CREATE TEMP TABLE unsaved AS SELECT category_key, payload FROM public.notification_outbox;
 SELECT pg_temp.eq(pg_temp.err('SELECT public.admin_push_test_v1(pg_temp.words(''{"title": "Other"}''))'), 'P0001 test_rate_limited', 'PD-1 once a minute, whatever the words are');

@@ -57,6 +57,13 @@ export const ADMIN_PUSH_CATEGORY: Readonly<Record<AdminPushApp, string>> = Objec
 
 export const ADMIN_PUSH_CATEGORIES: ReadonlySet<string> = new Set(Object.values(ADMIN_PUSH_CATEGORY));
 
+/** #4931: an alert the team builds from its own starts and conditions, one kind per app. */
+export const CUSTOM_ALERT_CATEGORY: Readonly<Record<AdminPushApp, string>> = Object.freeze({
+  explorer: "custom_alert",
+  host: "business.custom_alert",
+});
+export const CUSTOM_ALERT_CATEGORIES: ReadonlySet<string> = new Set(Object.values(CUSTOM_ALERT_CATEGORY));
+
 const BRAND = "<brand>";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -103,6 +110,21 @@ export function adminPushDeepLinkValid(category: string, deepLink: string | null
   const app = (Object.keys(ADMIN_PUSH_CATEGORY) as AdminPushApp[]).find((key) => ADMIN_PUSH_CATEGORY[key] === category);
   if (!app || typeof deepLink !== "string") return false;
   return ADMIN_PUSH_DESTINATIONS.some((row) => row.app === app && opens(row, deepLink));
+}
+
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/** The two pages of its own a custom alert can open: the event it is about, and the host. */
+const CUSTOM_ALERT_PAGES: Readonly<Record<AdminPushApp, RegExp>> = Object.freeze({
+  explorer: new RegExp(`^mingla://(?:event/${ID}|b/[^/?#\\s]+)$`),
+  host: new RegExp(`^mingla-business://(?:event|experience|trip|rsvp|brand)/${ID}$`),
+});
+
+/** A custom alert opens one of its own pages or a place in the table above, in its own app. */
+export function customAlertDeepLinkValid(category: string, deepLink: string | null | undefined): boolean {
+  const app = (Object.keys(CUSTOM_ALERT_CATEGORY) as AdminPushApp[]).find((key) => CUSTOM_ALERT_CATEGORY[key] === category);
+  if (!app || typeof deepLink !== "string") return false;
+  return CUSTOM_ALERT_PAGES[app].test(deepLink) ||
+    ADMIN_PUSH_DESTINATIONS.some((row) => row.app === app && opens(row, deepLink));
 }
 
 /** The deep link for a stored value, or null when the pair is not in the table. */

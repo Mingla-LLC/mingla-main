@@ -37,6 +37,8 @@ export interface InboxRowInput {
   asSaved?: boolean;
   /** When it was queued. A message from before its alert was switched on is not sent. */
   happenedAt?: string | null;
+  /** A custom alert carries its own Sound, Quiet or List only. It has no line in the alert settings. */
+  sound?: unknown;
   /** Exactly what the push will be given as its data. */
   data: Data;
   /** Kept on the row for the app's list, never sent to the phone. */
@@ -158,8 +160,13 @@ async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule 
     return refuse("not_read");
   }
   if (answer.error) return refuse("not_read");
-  // Not an automatic alert: a push the team wrote.
-  if (answer.data === null || answer.data === undefined) return { push: true, words: null };
+  // Not an automatic alert: a push the team wrote, or an alert it built.
+  if (answer.data === null || answer.data === undefined) {
+    if (input.sound === undefined) return { push: true, words: null };
+    if (input.sound === "list") return { push: false, words: null };
+    if (input.sound === "sound" || input.sound === "quiet") return { push: true, loud: input.sound === "sound", words: null };
+    return refuse("unknown_sound");
+  }
   const set = answer.data as {
     on?: unknown;
     sound?: unknown;

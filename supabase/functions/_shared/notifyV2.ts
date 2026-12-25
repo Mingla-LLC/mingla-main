@@ -80,7 +80,14 @@ import {
   staffMomentProviderSafeKeys,
 } from "./staffMomentNotify.ts";
 // #4383: where an Admin push may open (the one destination table).
-import { ADMIN_PUSH_CATEGORIES, adminPushDeepLinkValid, adminPushEmailCta, lockScreenText } from "./adminPushDestinations.ts";
+import {
+  ADMIN_PUSH_CATEGORIES,
+  adminPushDeepLinkValid,
+  adminPushEmailCta,
+  CUSTOM_ALERT_CATEGORIES,
+  customAlertDeepLinkValid,
+  lockScreenText,
+} from "./adminPushDestinations.ts";
 // #4931 wave 3 — grouped team notices: ids-only push data and one thread.
 import {
   hostSpellProviderSafeKeys,
@@ -417,6 +424,9 @@ function validDeepLink(
   if (ADMIN_PUSH_CATEGORIES.has(category)) {
     return adminPushDeepLinkValid(category, deepLink);
   }
+  if (CUSTOM_ALERT_CATEGORIES.has(category)) {
+    return customAlertDeepLinkValid(category, deepLink);
+  }
   if (category === "business.community_announcement") {
     const id = deepLink?.replace(
       "mingla-business://community/announcement/",
@@ -497,6 +507,9 @@ export function providerSafePayload(
   if (ADMIN_PUSH_CATEGORIES.has(category)) {
     return pick(["campaign_id", "push_id"]);
   }
+  if (CUSTOM_ALERT_CATEGORIES.has(category)) {
+    return pick(["alert_id", "eventId", "brandId"]);
+  }
   if (category === "business.support_new_ticket") {
     return pick(["ticket_id"]);
   }
@@ -561,6 +574,7 @@ const ISSUE_3720_CATEGORIES = new Set([
   "admin.team_mention",
   // #4383: durable per-channel delivery rows feed the Push screen's counts.
   ...ADMIN_PUSH_CATEGORIES,
+  ...CUSTOM_ALERT_CATEGORIES,
   ...ISSUE_3988_ALERT_CATEGORIES,
   ...ISSUE_4111_ENQUIRY_CATEGORIES,
   ...ISSUE_4382_SUPPORT_CATEGORIES,
@@ -736,6 +750,7 @@ export async function dispatchV2(
       kind: input.category_key,
       ...rendered.push,
       happenedAt: input.queued_at,
+      ...(CUSTOM_ALERT_CATEGORIES.has(input.category_key) ? { sound: input.payload.sound } : {}),
       data: pushData,
       keep: inboxSafePayload(input.category_key, input.payload),
       key: input.idempotency_key,
@@ -913,7 +928,7 @@ export async function dispatchV2(
           userId: input.user_id!,
           rowId: nid,
           title: shown.title,
-          body: ADMIN_PUSH_CATEGORIES.has(input.category_key) ? lockScreenText(shown.body) : shown.body,
+          body: ADMIN_PUSH_CATEGORIES.has(input.category_key) || CUSTOM_ALERT_CATEGORIES.has(input.category_key) ? lockScreenText(shown.body) : shown.body,
           loud: shown.loud,
           data: pushData,
           routingType: input.category_key,

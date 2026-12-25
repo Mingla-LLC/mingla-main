@@ -225,6 +225,8 @@ const rows: Record<string, PushKind> = {
   ),
   // What Mingla staff send to everyone from Admin. It makes a sound, and the news channel never does.
   mingla_updates: row("updates", "pop", { purpose: "promo", stack: newsUnlessImportant }),
+  // An alert the team built. Each one stands on its own in the list.
+  custom_alert: row("updates", "pop", { purpose: "promo", picture: (d) => eventPicture(d) ?? brandPicture(d) }),
   // The page these open comes from the names of the brand and the event, not from ids.
   ...each(["brand_offering_invite", "brand_campaign_push"], { ...row("news", "quiet", { picture: brandPicture }), purpose: "promo" }),
 };
@@ -324,6 +326,6 @@ export const explorerKinds = withShort(rows, {
   "Your trial ends soon": "trial_ending",
   "See what’s on near you": "re_engagement re_engagement_3d re_engagement_7d weekly_digest discover_city_plans_live",
   "Still thinking about it?": "explorer_save_nudge",
-  "News from Mingla": "community_announcement mingla_updates",
+  "News from Mingla": "community_announcement mingla_updates custom_alert",
   "From a host": "brand_offering_invite brand_campaign_push",
 });

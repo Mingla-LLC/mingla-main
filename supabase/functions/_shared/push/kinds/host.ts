@@ -184,6 +184,8 @@ const rows: Record<string, PushKind> = {
   ),
   // What Mingla staff send to everyone from Admin. It makes a sound, and the news channel never does.
   "business.mingla_update": row("updates", "pop", { purpose: "promo", stack: newsUnlessImportant }),
+  // An alert the team built. Each one stands on its own in the list.
+  "business.custom_alert": row("updates", "pop", { purpose: "promo", picture: (d) => eventPicture(d) ?? brandPicture(d) }),
 };
 
 function adLink(d: Data): string | null {
@@ -272,5 +274,5 @@ export const hostKinds = withShort(rows, {
   "Your website is waiting": "business.site_plan_reminder business.site_start_requested",
   "Your web address was updated": "business.site_domain",
   "Your website change is ready": "business.website_request_ready",
-  "News from Mingla": "business.community_announcement business.community_roadmap_updated business.mingla_update",
+  "News from Mingla": "business.community_announcement business.community_roadmap_updated business.mingla_update business.custom_alert",
 });

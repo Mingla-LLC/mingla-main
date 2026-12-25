@@ -46,7 +46,7 @@ DECLARE
 BEGIN
   IF p.audience <> 'explorers' AND v_host_link IS NULL THEN RAISE EXCEPTION 'test_needs_a_brand' USING ERRCODE = '22023'; END IF;
   INSERT INTO public.notification_outbox (category_key, user_id, payload, idempotency_key, status)
-  SELECT a.kind, p_user, jsonb_build_object('test', true) || private.push_payload_v1(p, a.link),
+  SELECT a.kind, p_user, private.push_payload_v1(p, a.link) || jsonb_build_object('test', true, 'title', 'Test: ' || p.title),
          'test:' || a.kind || ':' || p_user || ':' || to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDDHH24MI'), 'pending'
     FROM (VALUES ('business.mingla_update', v_host_link, p.audience <> 'explorers'),
                  ('mingla_updates', public.issue_4383_push_deep_link('explorer', p.explorer_target), p.audience <> 'hosts')) a(kind, link, wanted)

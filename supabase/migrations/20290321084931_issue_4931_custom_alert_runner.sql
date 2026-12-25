@@ -564,7 +564,7 @@ BEGIN
     v_link := COALESCE(private.custom_alert_link_v1(a.app, a.opens, v_brand, v_event), public.issue_4383_push_deep_link('explorer', 'explore'));
   END IF;
   INSERT INTO public.notification_outbox (category_key, user_id, brand_id, payload, idempotency_key, status)
-  VALUES (v_kind, v_me, CASE a.app WHEN 'host' THEN v_brand END, jsonb_strip_nulls(jsonb_build_object('test', true, 'title', private.push_fill_v1(a.title, v_sample),
+  VALUES (v_kind, v_me, CASE a.app WHEN 'host' THEN v_brand END, jsonb_strip_nulls(jsonb_build_object('test', true, 'title', 'Test: ' || private.push_fill_v1(a.title, v_sample),
       'body', private.push_fill_v1(a.body, v_sample), 'button', a.button, 'sound', a.sound, 'deep_link', v_link)),
     'test:custom_alert:' || v_me || ':' || to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDDHH24MI'), 'pending')
   ON CONFLICT (idempotency_key) DO NOTHING;

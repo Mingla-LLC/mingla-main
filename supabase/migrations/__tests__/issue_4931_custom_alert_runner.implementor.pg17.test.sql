@@ -319,7 +319,7 @@ SELECT pg_temp.clear();
 -- CA-11 test to me
 CREATE FUNCTION pg_temp.try(p jsonb) RETURNS text LANGUAGE sql AS $f$ SELECT pg_temp.err(format('SELECT public.admin_custom_alert_test_v1(%L)', '{"app": "explorer", "starts": "got_ticket", "title": "Hi {name}", "body": "{event} on {date} by {host}", "button": null, "opens": "host", "sound": "quiet"}'::jsonb || p)) $f$;
 SELECT pg_temp.eq(pg_temp.try('{}'), 'ok', 'CA-11 a test goes');
-SELECT pg_temp.eq((SELECT (payload - 'deep_link')::text || ' ' || (payload->>'deep_link' LIKE 'mingla://b/%') || ' ' || (user_id = pg_temp.id('ada')) FROM public.notification_outbox), '{"body": "Supper Club on Sat 9 Jan by Lantern Room", "test": true, "sound": "quiet", "title": "Hi Tobi"} true true', 'CA-11 sample details, a real page, to me only, tied to no alert');
+SELECT pg_temp.eq((SELECT (payload - 'deep_link')::text || ' ' || (payload->>'deep_link' LIKE 'mingla://b/%') || ' ' || (user_id = pg_temp.id('ada')) FROM public.notification_outbox), '{"body": "Supper Club on Sat 9 Jan by Lantern Room", "test": true, "sound": "quiet", "title": "Test: Hi Tobi"} true true', 'CA-11 sample details, a real page, to me only, tied to no alert');
 SELECT pg_temp.eq(pg_temp.try('{"title": "Other"}'), 'P0001 test_rate_limited', 'CA-11 once a minute');
 SELECT pg_temp.eq(pg_temp.try('{"title": "{brand}"}'), '22023 unknown_detail', 'CA-11 the same check of the words');
 SELECT pg_temp.clear();
@@ -329,7 +329,7 @@ SELECT pg_temp.clear();
 SELECT pg_temp.sign_in(pg_temp.id('ann'));
 INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('ca-ann@people.local', 'admin', 'active', now());
 SELECT pg_temp.eq(pg_temp.try('{"app": "host", "starts": "event_live", "title": "Hi {host}", "body": "{event}", "opens": "event"}'), 'ok', 'CA-11 with a brand it opens one of their events');
-SELECT pg_temp.ok((SELECT payload->>'deep_link' LIKE 'mingla-business://event/%' AND payload->>'title' = 'Hi Ada' FROM public.notification_outbox), 'CA-11 their own newest event');
+SELECT pg_temp.ok((SELECT payload->>'deep_link' LIKE 'mingla-business://event/%' AND payload->>'title' = 'Test: Hi Ada' FROM public.notification_outbox), 'CA-11 their own newest event');
 SELECT pg_temp.sign_in(pg_temp.id('ada'));
 SELECT pg_temp.clear();
 

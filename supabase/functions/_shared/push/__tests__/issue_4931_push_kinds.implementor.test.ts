@@ -144,8 +144,8 @@ Deno.test("every kind the code or a migration can send has one row", () => {
   assert(PUSH_KINDS[nudge], nudge);
 });
 
-/** Pushes Mingla sends to everyone. They make a sound (Seth, 24 Dec 2026); the marketing switch still stops them. */
-const TO_EVERYONE = ["mingla_updates", "business.mingla_update"];
+/** Pushes the team writes, and the alerts it builds. They make a sound (Seth, 24 Dec 2026); the marketing switch still stops them. */
+const TO_EVERYONE = ["mingla_updates", "business.mingla_update", "custom_alert", "business.custom_alert"];
 
 Deno.test("no kind has two rows; only news and pushes to everyone are promos", () => {
   assertEquals(Object.keys(PUSH_KINDS).length,

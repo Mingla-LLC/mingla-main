@@ -369,6 +369,14 @@ export function renderCategoryMessage(
         sms: "",
       };
     }
+    // #4931 — an alert the team built. The database filled in the details, so the words are final.
+    case "custom_alert":
+    case "business.custom_alert":
+      return {
+        push: { title: communityMarkdownToPlainText(payload.title), body: plainLines(payload.body) },
+        email: { subject: "", body: "" },
+        sms: "",
+      };
     case "business.community_reply": {
       const body = "Someone replied to your Community post.";
       return {

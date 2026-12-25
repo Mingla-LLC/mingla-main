@@ -17,6 +17,8 @@ export const ALERTS: readonly Alert[] = [...hostAlerts, ...explorerAlerts, ...te
 export const NOT_ALERTS: Record<string, string> = {
   "business.mingla_update": "A push the team writes.",
   "mingla_updates": "A push the team writes.",
+  "business.custom_alert": "An alert the team builds.",
+  "custom_alert": "An alert the team builds.",
   "business.community_announcement": "Old announcements. Nothing new uses it.",
   "community_announcement": "Old announcements. Nothing new uses it.",
 };
