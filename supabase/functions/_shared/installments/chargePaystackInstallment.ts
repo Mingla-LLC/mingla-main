@@ -34,6 +34,7 @@ import {
   type InstallmentWebhookDeps,
   refundInstallmentAttempt,
 } from "./paystackInstallmentWebhook.ts";
+import { say } from "../push/words.ts";
 
 export type PaystackChargeOutcome =
   | "collected"
@@ -279,18 +280,15 @@ async function notifyHostFailure(
     type: atRisk
       ? "business.installment_at_risk"
       : "business.installment_failed",
-    title: atRisk
-      ? "Booking at risk"
+    ...(atRisk
+      ? say("business.installment_at_risk", "all", { guest: `${buyer}`, trip: `${ctx.tripTitle}` })
       : rolledOver
-      ? "Missed payment moved to later payments"
-      : "Instalment didn't go through",
-    body: atRisk
-      ? `${buyer}'s booking for ${ctx.tripTitle} is at risk after 3 missed payments. Review it in Trip Money.`
-      : rolledOver
-      ? `A ${amount} instalment for ${ctx.tripTitle} didn't go through, so it was moved to the traveler's later payments.`
-      : `A ${amount} instalment for ${ctx.tripTitle} didn't go through. We'll try again${
-        nextRetryAt ? ` on ${nextRetryAt.slice(0, 10)}` : ""
-      }.`,
+      ? say("business.installment_failed", "moved", { amount, trip: `${ctx.tripTitle}` })
+      : say("business.installment_failed", "again", {
+        amount,
+        trip: `${ctx.tripTitle}`,
+        "on date": nextRetryAt ? `on ${nextRetryAt.slice(0, 10)}` : "",
+      })),
     data: {
       eventId: ctx.eventId,
       orderId: ctx.orderId,

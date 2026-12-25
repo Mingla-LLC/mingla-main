@@ -51,6 +51,7 @@ function table(name: string, request: Request, url: URL, body: Row | null): Resp
       if (["select", "limit", "order", "on_conflict", "columns", "or"].includes(column)) return true;
       const [, op, want] = /^(eq|neq|gte|gt|lte|lt|in|is)\.(.*)$/s.exec(filter) ?? [];
       const have = value(row, column);
+      if (filter === "not.is.null") return have !== null && have !== undefined;
       if (op === "eq") return String(have) === want;
       if (op === "neq") return String(have) !== want;
       if (op === "gte") return String(have) >= want;

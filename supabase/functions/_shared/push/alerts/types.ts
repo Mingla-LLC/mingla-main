@@ -61,7 +61,7 @@ export const MANY_LANGUAGES = (
 export const FIXED = {
   person: "These are words a person wrote, so they can’t be changed here.",
   host: "The host writes these words, so they can’t be changed here.",
-  payment: "These words are part of the payment code, so they can’t be changed here.",
+  refund: "This refund message isn’t one of the sentences above, so it goes out as it was written.",
   nudge: "These words are written for each city on Admin’s New explorer nudge page. Change them there.",
   older: "An app version we can’t match wrote this itself, so it goes out as the app sent it.",
   unsent: "Nothing sends this alert today.",

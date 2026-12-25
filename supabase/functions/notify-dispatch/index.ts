@@ -522,9 +522,13 @@ export function resolveBusinessNotificationChannels(
   return resolved;
 }
 
-/** The words of a pay link push once its link is left out: never "Pay $50.00 here:". The link itself went by email. */
-function withoutPayLine(body: unknown): string {
-  const words = String(body).replace(/\bTap to pay securely\b/, "We sent you a link to pay");
+const PAY_LINK_TYPES = ["installment_pay_link", "installment_approval_required"];
+
+/** The words of a pay link push once its link is left out: never "Pay $50.00 here:". The link itself went by email.
+ *  The team can say it its own way, so in edited words any sentence that starts with Tap and says pay counts. */
+function withoutPayLine(body: unknown, edited = false): string {
+  const tap = edited ? /(?<=^|[.!?:]\s+)Tap\b[^.!?]*\bpay\b[^.!?]*/i : /\bTap to pay securely\b/;
+  const words = String(body).replace(tap, "We sent you a link to pay");
   const said = words.replace(/(\s+(here|at))?\s*:?\s*https?:\/\/\S+|(\s+here)?\s*:\s*$/i, " with the link we sent you").trim();
   return said === words || /[.!?]$/.test(said) ? said : `${said}.`;
 }
@@ -895,8 +899,7 @@ serve(async (req) => {
     }
 
     if (transientPayLinkPush === true) {
-      const allowedType = type === "installment_pay_link" ||
-        type === "installment_approval_required";
+      const allowedType = PAY_LINK_TYPES.includes(type);
       let safePayLink = false;
       if (typeof deepLink === "string") {
         try {
@@ -927,7 +930,9 @@ serve(async (req) => {
         userId,
         kind: type,
         title,
-        body: withoutPayLine(body),
+        body: String(body),
+        words: saidWords(words),
+        inBell: (text) => withoutPayLine(text, text !== String(body)),
         data: typeof orderId === "string" ? { orderId } : {},
         key: `pay_link:${oneSignalIdempotencyKey}`,
         // The link itself is never stored: from the queue it goes as its row does, and opens the order.
@@ -939,6 +944,7 @@ serve(async (req) => {
             type,
             title,
             body: withoutPayLine(body),
+            words,
             data: typeof orderId === "string" ? { orderId } : {},
           },
         },
@@ -955,8 +961,8 @@ serve(async (req) => {
       const pushSent = await sendPush({
         targetUserId: userId,
         rowId: saved.id,
-        title,
-        body,
+        title: saved.title,
+        body: saved.body,
         loud: saved.loud,
         data: { ...data, type, deepLink },
         launchUrl: deepLink,
@@ -1080,6 +1086,8 @@ serve(async (req) => {
     // It waits in the queue, or it could not even be put there. The email that came with it goes now either way.
     let waiting = false;
     let notSaved: { reason: string; status: number } | null = null;
+    // From the queue a pay link message has no link any more, so edited words may not say to tap for it.
+    const linkless = (text: string) => PAY_LINK_TYPES.includes(type) && text !== String(body) ? withoutPayLine(text, true) : text;
     if (userId) {
       const saved = await saveInboxRow(adminClient as unknown as InboxClient, {
         userId,
@@ -1087,6 +1095,7 @@ serve(async (req) => {
         title,
         body,
         words: saidWords(words),
+        inBell: linkless,
         // The queue passes on a saved row this way (guest_moment_inbox_row).
         asSaved: quietHoursRetry === true && !words,
         happenedAt: typeof payload.queued_at === "string" ? payload.queued_at : null,
@@ -1120,7 +1129,7 @@ serve(async (req) => {
       });
       if (saved.ok) {
         notificationId = saved.id;
-        shown = { title: saved.title, body: saved.body, push: saved.push, loud: saved.loud };
+        shown = { title: saved.title, body: linkless(saved.body), push: saved.push, loud: saved.loud };
         // #3720: a push re-driven by the outbox MUST fall through to the push
         // path; returning "duplicate" here would make it undeliverable.
         if (!saved.created && !emailTo && quietHoursRetry !== true && !(await updatesChat())) {

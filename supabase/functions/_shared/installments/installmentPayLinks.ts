@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PRODUCTION_BUSINESS_WEB_ORIGIN } from "../businessWebOrigin.ts";
 import { notifyBrandRoles } from "../businessNotifyTriggers.ts";
+import { type SaidWords, say } from "../push/words.ts";
 
 export type PayLinkPurpose = "pay" | "approve";
 
@@ -30,6 +31,7 @@ export type SendBuyerPush = (input: {
   type: string;
   title: string;
   body: string;
+  words?: SaidWords;
   data: Record<string, unknown>;
   relatedId: string;
   idempotencyKey: string;
@@ -42,6 +44,7 @@ export type NotifyHost = (input: {
   type: "business.installment_failed" | "business.installment_at_risk";
   title: string;
   body: string;
+  words?: SaidWords;
   data: Record<string, unknown>;
   relatedId: string;
   idempotencyKey: string;
@@ -124,6 +127,7 @@ export const defaultSendBuyerPush: SendBuyerPush = async (input) => {
         type: input.type,
         title: input.title,
         body: input.body,
+        words: input.words,
         data: input.data,
         deepLink: input.deepLink,
         oneSignalIdempotencyKey,
@@ -148,6 +152,7 @@ export function defaultNotifyHost(supabase: SupabaseClient): NotifyHost {
         type: input.type,
         title: input.title,
         body: input.body,
+        words: input.words,
         data: input.data,
         relatedId: input.relatedId,
         relatedType: "order_installment",
@@ -309,14 +314,9 @@ export async function sendInstallmentPayLink(
       userId: buyerUserId,
       brandId: typeof event.brand_id === "string" ? event.brand_id : null,
       type: approve ? "installment_approval_required" : "installment_pay_link",
-      title: approve ? "Approve your payment" : "Your next payment is due",
-      body: approve
-        ? `Your bank needs you to approve your payment for ${
-          String(event.title)
-        }.`
-        : `Your payment for ${
-          String(event.title)
-        } is due soon. Tap to pay securely.`,
+      ...(approve
+        ? say("installment_approval_required", "all", { event: String(event.title) })
+        : say("installment_pay_link", "all", { event: String(event.title) })),
       data: {
         orderId: String(r.order_id),
         installmentId: input.installmentId,

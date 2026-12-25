@@ -15,6 +15,7 @@ import {
   paystackVerifyTransferByReference,
 } from "../_shared/paystack.ts";
 import { dispatchNotification } from "../_shared/stripeEdgeAuth.ts";
+import { say } from "../_shared/push/words.ts";
 import {
   isDefinitiveProviderFailure,
   payeePayoutIdempotencyKey,
@@ -88,9 +89,7 @@ async function notifyNeedsFix(
     userId: work.payee_user_id,
     brandId: null,
     type: "payee.payout_account_needs_attention",
-    title: "Fix your payout account",
-    body:
-      "We couldn't send your referral payout after three tries. Your money is still recorded—update your payout account to try again.",
+    ...say("payee.payout_account_needs_attention", "details", {}),
     data: { payoutId: work.payout_id, rail: work.rail },
     relatedId: work.payout_id,
     relatedType: "payee_payout",
@@ -282,11 +281,7 @@ async function sendAccountNudges(
         userId: row.payee_user_id,
         brandId: null,
         type: "payee.payout_account_needed",
-        title: "Connect your payout account",
-        body:
-          `You have a ${row.currency} referral reward waiting. Connect your ${
-            row.rail === "stripe" ? "bank payout" : "Nigerian bank"
-          } account to receive it.`,
+        ...say("payee.payout_account_needed", row.rail === "stripe" ? "bank" : "nigeria", { currency: `${row.currency}` }),
         data: { rail: row.rail, currency: row.currency },
         relatedId: row.payee_user_id,
         relatedType: "payee_account",

@@ -41,6 +41,8 @@ export interface InboxRowInput {
   happenedAt?: string | null;
   /** A custom alert carries its own Sound, Quiet or List only. It has no line in the alert settings. */
   sound?: unknown;
+  /** What the bell keeps of the message, when only the push can do what the message says. */
+  inBell?: (body: string) => string;
   /** Exactly what the push will be given as its data. */
   data: Data;
   /** Kept on the row for the app's list, never sent to the phone. */
@@ -283,7 +285,7 @@ async function saveNow(client: InboxClient, input: InboxRowInput): Promise<Inbox
     user_id: input.userId,
     type: kind,
     title: withoutPrivateLinks(text.title),
-    body: withoutPrivateLinks(text.body),
+    body: withoutPrivateLinks(input.inBell?.(text.body) ?? text.body),
     short_line: text.short,
     picture_url: picture,
     stack: typeof stack === "function" ? stack(data) : stack ?? null,

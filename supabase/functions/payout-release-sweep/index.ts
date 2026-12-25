@@ -55,6 +55,7 @@ import {
   resolveNgPayoutFloatHorizonDays,
 } from "../_shared/runtimeConfig.ts";
 import { hasStripeChargePrefix } from "../_shared/stripeChargeId.ts";
+import { say } from "../_shared/push/words.ts";
 
 const json = (body: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -632,9 +633,7 @@ async function notifyKycBlocked(
       userId,
       brandId: release.brand_id,
       type: "stripe.payout_release_blocked_kyc",
-      title: "Finish Stripe verification",
-      body:
-        "Stripe needs updated account or bank details before this event payout can be released.",
+      ...say("stripe.payout_release_blocked_kyc", "all", {}),
       data: { releaseId: release.release_id },
       relatedId: release.release_id,
       relatedType: "payout_release",

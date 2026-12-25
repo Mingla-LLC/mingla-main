@@ -49,6 +49,7 @@ import {
 } from "./issue4382SupportNotifications.ts";
 // #4931 wave 3 — the team's grouped Host notices and stay notices.
 import { isHostSpellCategory, renderHostSpellMessage } from "./hostSpellNotify.ts";
+import { refundWords } from "./push/moneyWords.ts";
 import { optional, saidWords, type SaidWords, say } from "./push/words.ts";
 
 export interface RenderedMessage {
@@ -712,7 +713,7 @@ export function renderCategoryMessage(
     case "source_refund_buyer_state": {
       const message = str(payload.message, "Your refund is processing.");
       return {
-        push: { title: "Refund update", body: message },
+        push: { title: "Refund update", body: message, words: refundWords("source_refund_buyer_state", message, payload.amount) ?? undefined },
         email: { subject: "Your Mingla refund update", body: message },
         sms: message,
       };
@@ -721,7 +722,11 @@ export function renderCategoryMessage(
       const message = str(payload.message, "A refund needs review.");
       const operationId = str(payload.operation_id);
       return {
-        push: { title: "Refund operation update", body: message },
+        push: {
+          title: "Refund operation update",
+          body: message,
+          words: refundWords("source_refund_brand_state", message, payload.amount) ?? undefined,
+        },
         email: {
           subject: "Mingla refund operation update",
           body: `${message}\n\nOperation ID: ${operationId}`,
