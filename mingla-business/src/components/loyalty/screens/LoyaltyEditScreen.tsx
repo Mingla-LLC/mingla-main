@@ -622,7 +622,7 @@ function Sums({
           {quote && !error && quote.warn ? (
             <Note tone="warn" testID="loyalty-sums-warn">
               {over
-                ? `Your whole card gives back ${aboutPercent(quote.totalBps)}, because of deals guests still have. A change can still be saved, as long as it doesn’t add to that.`
+                ? `Your whole card gives back ${aboutPercent(quote.totalBps)}. A change can still be saved, as long as it doesn’t add to that.`
                 : `Your whole card would give back about ${percent(quote.totalBps)}. That’s a lot. Under 15% is safer.`}
             </Note>
           ) : null}

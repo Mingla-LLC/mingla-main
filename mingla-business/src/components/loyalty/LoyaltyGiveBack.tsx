@@ -22,7 +22,7 @@ export function OverThirtyNote({ card, onOpen }: { card: LoyaltyHostCard; onOpen
       testID="loyalty-over-thirty"
       action={<ProgramButton label="What this means" onPress={onOpen} testID="loyalty-over-thirty-open" />}
     >
-      {`Your whole card gives back ${aboutPercent(card.totalBackBps)} of sales. New deals stop at 30%.`}
+      {`Your whole card gives back ${aboutPercent(card.totalBackBps)} of sales. The limit is 30%, so no change can push it higher.`}
     </Note>
   );
 }
@@ -48,7 +48,7 @@ export function overThirtySteps(card: LoyaltyHostCard): string[] {
       ? ["A program that’s closing stops counting by itself after its last day to earn."]
       : []),
     ...(card.on
-      ? ["Until you’re under 30%, you can’t start a program, keep a closing one going, or take new people again."]
+      ? ["Until you’re under 30%, you can’t start another program, and no change can push it higher."]
       : []),
   ];
 }
@@ -80,7 +80,7 @@ export function OverThirtySheet({
       )}
       {isOverThirty(card) && usedMayCount(card)
         ? say(
-            "A reward someone has used can still count for a while, in case it has to be given back. That’s usually 7 days, and longer if they say they never got it.",
+            "A reward someone has used can still count for a while, in case it has to be given back. That’s usually 7 days. If they say they never got it, it’s 30 days from then.",
           )
         : null}
       <SectionLabel>Your guests</SectionLabel>

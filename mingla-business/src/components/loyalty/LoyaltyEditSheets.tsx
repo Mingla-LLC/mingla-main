@@ -371,12 +371,12 @@ export function ChangeSheet({
       {error ? <Note tone="stop">{loyaltyProblemWords(error)}</Note> : null}
       {shown && shown.better.length > 0 ? (
         <>
-          <SectionLabel>Better, so everyone gets it today</SectionLabel>
+          <SectionLabel>Better, so it starts today</SectionLabel>
           <ListGroup>
             {shown.better.map((line) => (
               <Row key={line} icon="trending" title={line} />
             ))}
-            {shown.people > 0 ? <Row title="Who gets it" value={people(shown.people)} /> : null}
+            {shown.people > 0 ? <Row title="People collecting" value={people(shown.people)} /> : null}
           </ListGroup>
         </>
       ) : null}

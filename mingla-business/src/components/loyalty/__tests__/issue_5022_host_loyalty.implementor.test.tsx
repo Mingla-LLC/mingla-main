@@ -428,7 +428,7 @@ describe("setting one up", () => {
     await editDays();
     await press("loyalty-save");
     expect(sent("loyalty_program_save").map((args) => args.p_preview)).toEqual([true]);
-    expect(words()).toContain("Better, so everyone gets it today");
+    expect(words()).toContain("Better, so it starts today");
     expect(words()).toContain("Worse, so only new rounds get it");
     await press("loyalty-change-save");
     expect(sent("loyalty_program_save").at(-1)).toMatchObject({ p_preview: false, p_expected: 3 });
@@ -526,10 +526,10 @@ describe("above 30%, and a start that's refused", () => {
   it.each([["Card", {}], ["Program", { programId: ids.visits }]])("%s says why, that guests keep theirs, and what can be done", async (name, params) => {
     past();
     await open(name as string, params as Record<string, string>);
-    expect(words()).toContain("Your whole card gives back about 34.2% of sales. New deals stop at 30%.");
+    expect(words()).toContain("Your whole card gives back about 34.2% of sales. The limit is 30%, so no change can push it higher.");
     await press("loyalty-over-thirty-open");
     const text = words();
-    for (const part of ["the best deal anyone still has, including older deals and programs that are closing", "They keep what they were promised.", "Edit Visits to give back less.", "Edit Points to give back less. Everyone moves to the new deal after 90 days.", "Stop new people", "Close a program.", "Until you’re under 30%, you can’t start a program, keep a closing one going, or take new people again."]) {
+    for (const part of ["the best deal anyone still has, including older deals and programs that are closing", "They keep what they were promised.", "Edit Visits to give back less.", "Edit Points to give back less. Everyone moves to the new deal after 90 days.", "Stop new people", "Close a program.", "Until you’re under 30%, you can’t start another program, and no change can push it higher."]) {
       expect(text).toContain(part);
     }
     expect(text).not.toContain("stops counting by itself");
@@ -546,7 +546,7 @@ describe("above 30%, and a start that's refused", () => {
     past(change);
     await open("Card");
     await press("loyalty-over-thirty-open");
-    expect(words().includes("A reward someone has used can still count for a while, in case it has to be given back. That’s usually 7 days, and longer if they say they never got it.")).toBe(said);
+    expect(words().includes("A reward someone has used can still count for a while, in case it has to be given back. That’s usually 7 days. If they say they never got it, it’s 30 days from then.")).toBe(said);
   });
 
   it("says nothing at 30% or under, and never calls a card past it 30%", async () => {
@@ -612,20 +612,20 @@ describe("above 30%, and a start that's refused", () => {
     expect(byId("loyalty-stage-start")).toHaveLength(0);
   });
 
-  it("while the card is past 30%, start, take new people and keep going say what they wait for", async () => {
+  it("while the card is past 30%, only a start waits: the server never refuses taking new people or keeping going for that", async () => {
     answers.loyalty_program_stage = refusal("over_thirty");
-    const cases: [string, (card: any) => void, string, number][] = [
-      ["loyalty-start", draft, "This can start once that’s under 30%.", 0],
-      ["loyalty-resume", (card) => { Object.assign(card.programs[0], { stage: "stopped", stoppedBy: "host" }); }, "You can take new people again once that’s under 30%.", 1],
-      ["loyalty-keep", (card) => { Object.assign(card.programs[0], { stage: "closing", lastEarnOn: "2999-01-01", lastUseOn: "2999-04-01" }); }, "This can only carry on once that’s under 30%.", 0],
+    const server = (examples as any).refusals.over_thirty as string;
+    const cases: [string, (card: any) => void, string][] = [
+      ["loyalty-start", draft, "Your card gives back about 34.2%. This can start once that’s under 30%. It comes down as older deals run out and used rewards stop counting, or when you give back less."],
+      ["loyalty-resume", (card) => { Object.assign(card.programs[0], { stage: "stopped", stoppedBy: "host" }); }, server],
+      ["loyalty-keep", (card) => { Object.assign(card.programs[0], { stage: "closing", lastEarnOn: "2999-01-01", lastUseOn: "2999-04-01" }); }, server],
     ];
-    for (const [button, change, part, edits] of cases) {
+    for (const [button, change, part] of cases) {
       past(change);
       await open("Program", { programId: ids.visits });
       await press(button);
-      expect(words()).toContain("Your card gives back about 34.2%, because of deals guests still have.");
       expect(words()).toContain(part);
-      expect(byId("loyalty-stage-edit")).toHaveLength(edits);
+      expect(byId("loyalty-stage-edit")).toHaveLength(0);
       await act(async () => screen!.unmount());
     }
   });
@@ -653,10 +653,11 @@ describe("above 30%, and a start that's refused", () => {
   });
 
   it.each([
-    ["it was past 30% already", { beforeBps: 3420, totalBps: 3600 }, "Your card already gives back about 34.2%"],
-    ["guests keep the best of both deals", { beforeBps: 1000, totalBps: 3300 }, "Guests already collecting keep the best parts of the old deal and the new one, so your whole card would give back about 33%."],
-  ])("a refused change says what is really over: %s", async (_why, total, part) => {
-    quoted((quote) => Object.assign(quote, total), "over_thirty");
+    ["it was past 30% already", { beforeBps: 3420, totalBps: 3600 }, "Your card already gives back about 34.2%, and the limit is 30%. This change would add to that."],
+    ["past 30% already, and so is this deal by itself", { beforeBps: 3420, totalBps: 3600, mine: 3600 }, "Your card already gives back about 34.2%, and the limit is 30%. This change would add to that."],
+    ["the whole card would go past it", { beforeBps: 1000, totalBps: 3300 }, "This change would bring your whole card to about 33%. That counts everything on the card, deals guests still have and rewards used lately."],
+  ])("a refused change says what is really over: %s", async (_why, { mine, ...total }: { beforeBps: number; totalBps: number; mine?: number }, part) => {
+    quoted((quote) => { Object.assign(quote, total); if (mine) quote.programs[0].backBps = mine; }, "over_thirty");
     await editNow();
     expect(words()).toContain(part);
     expect(words()).toContain("Give back less to save it.");
