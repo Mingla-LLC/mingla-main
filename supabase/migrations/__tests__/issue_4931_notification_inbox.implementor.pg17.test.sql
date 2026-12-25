@@ -160,7 +160,19 @@ SET LOCAL ROLE authenticated;
 SELECT pg_temp.ok(public.inbox_restore_v1('explorer', ARRAY[pg_temp.id(101)]) = '{}', 'I-5 not after ten minutes');
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true), set_config('request.jwt.claim.sub', '', true);
 SELECT pg_temp.ok(pg_temp.refused($$SELECT public.inbox_read_v1('explorer')$$, '42501'), 'I-5 nobody signed in, nothing done');
+
+-- ── I-7: a tapped push (20290321124931) ───────────────────────────────────────────────────────
+SELECT pg_temp.ok(pg_temp.refused($$SELECT public.inbox_push_tapped_v1(pg_temp.id(103))$$, '42501'), 'I-7 nobody signed in, no tap recorded');
+SELECT pg_temp.be(3);
+SELECT pg_temp.ok(NOT public.inbox_push_tapped_v1(pg_temp.id(103)), 'I-7 a stranger cannot record a tap');
+SELECT pg_temp.be(1);
+SELECT pg_temp.ok(NOT (pg_temp.row_of(103)).push_clicked, 'I-7 and the row is as it was');
+CREATE TEMP TABLE before_tap ON COMMIT DROP AS SELECT to_jsonb(n) - 'push_clicked' - 'push_clicked_at' AS j FROM public.notifications n WHERE n.id = pg_temp.id(103);
+SELECT pg_temp.ok(public.inbox_push_tapped_v1(pg_temp.id(103)) AND (pg_temp.row_of(103)).push_clicked AND (pg_temp.row_of(103)).push_clicked_at IS NOT NULL
+  AND (SELECT j FROM before_tap) = to_jsonb(pg_temp.row_of(103)) - 'push_clicked' - 'push_clicked_at', 'I-7 a tap is recorded and nothing else changes');
+SELECT pg_temp.ok(NOT public.inbox_push_tapped_v1(pg_temp.id(103)), 'I-7 the first tap counts');
 RESET ROLE;
+SELECT pg_temp.ok(NOT has_function_privilege('anon', 'public.inbox_push_tapped_v1(uuid)', 'EXECUTE'), 'I-7 signed-in people only');
 
 -- ── I-6: columns, stacks and live updates ─────────────────────────────────────────────────────
 SELECT pg_temp.ok(pg_temp.refused($$UPDATE public.notifications SET short_line = repeat('x', 61) WHERE id = pg_temp.id(101)$$, '23514')

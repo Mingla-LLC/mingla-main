@@ -26,22 +26,8 @@ jest.mock("../../store/currentBrandStore", () => ({
   },
 }));
 
-// Capture the fire-and-forget mark-clicked UPDATE chain.
-// #1062 [biz-jest-residual-burndown] Wave 1 / B3c [TEST-MOD-APPROVED ORCH-1062] —
-// the SUT now chains `.select("id")` after `.eq(...)` (I-PROPOSED-I: the update
-// returns affected rows so a 0-row / RLS-blocked write is surfaced, never silently
-// swallowed — businessNotificationRouting.ts:191). The eq result must therefore
-// expose a thenable `.select()` resolving to a 1-row payload. Plumbing only — the
-// updateFn / updateEq spy assertions below are unchanged.
-const updateEq = jest.fn(() => ({
-  select: () => ({
-    then: (cb: (r: { data: { id: string }[]; error: null }) => void) =>
-      cb({ data: [{ id: "n" }], error: null }),
-  }),
-  then: (cb: () => void) => cb(),
-}));
-const updateFn = jest.fn(() => ({ eq: updateEq }));
-// #4931: reading goes through the inbox function, not a direct write.
+const updateFn = jest.fn();
+// #4931: a tap goes through the inbox functions, never a direct write.
 const rpcFn = jest.fn((_name: string, _args: unknown) => Promise.resolve({ data: ["n"], error: null }));
 jest.mock("../supabase", () => ({
   supabase: {
@@ -69,7 +55,6 @@ beforeEach(() => {
   mockBrandId = "brand-123";
   updateFn.mockClear();
   rpcFn.mockClear();
-  updateEq.mockClear();
   trackFn.mockClear();
 });
 
@@ -297,9 +282,8 @@ describe("processBusinessNotification", () => {
       },
     );
     expect(rpcFn).toHaveBeenCalledWith("inbox_read_v1", { p_app: "host", p_ids: ["n-1"], p_brand: null });
-    expect(updateFn).toHaveBeenCalledTimes(1); // the push_clicked stamp only
-    expect(updateFn).toHaveBeenCalledWith({ push_clicked: true, push_clicked_at: expect.any(String) });
-    expect(updateEq).toHaveBeenCalledWith("id", "n-1");
+    expect(rpcFn).toHaveBeenCalledWith("inbox_push_tapped_v1", { p_id: "n-1" });
+    expect(updateFn).not.toHaveBeenCalled(); // never the table itself
     expect(push).toHaveBeenCalledWith("/brand/brand-123/payments");
     expect(stashDeferred).not.toHaveBeenCalled();
     expect(holdLaunchTarget).not.toHaveBeenCalled();
@@ -323,7 +307,8 @@ describe("processBusinessNotification", () => {
         stashDeferred,
       },
     );
-    expect(updateFn).toHaveBeenCalledTimes(1);
+    expect(rpcFn).toHaveBeenCalledWith("inbox_push_tapped_v1", { p_id: "n-roadmap" });
+    expect(updateFn).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     expect(stashDeferred).not.toHaveBeenCalled();
     expect(holdLaunchTarget).toHaveBeenCalledWith("/notifications");

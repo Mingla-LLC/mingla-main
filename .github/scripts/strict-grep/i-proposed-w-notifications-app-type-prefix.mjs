@@ -43,7 +43,7 @@
  *   anything else — Mingla consumer only
  *
  * DIRECT WRITES (#4931):
- *   MINGLA-INVARIANT: I-4931-APPS-NEVER-WRITE-THE-TABLE | issue #4931 | App code changes notifications only through inbox_read_v1, inbox_remove_v1 and inbox_restore_v1, which touch one app's own rows. "Clear all" in Explorer once deleted Host rows.
+ *   MINGLA-INVARIANT: I-4931-APPS-NEVER-WRITE-THE-TABLE | issue #4931 | App code changes notifications only through inbox_read_v1, inbox_remove_v1, inbox_restore_v1 and inbox_push_tapped_v1, which touch only the person's own rows. "Clear all" in Explorer once deleted Host rows.
  *   DIRECT_WRITES lists the calls that were there before those functions
  *   existed. It only gets shorter: remove a call and lower its number here.
  *
@@ -112,11 +112,8 @@ const BUSINESS_INCLUSION_PATTERNS = [
   /\.\s*ilike\s*\(\s*["']type["']\s*,\s*["']business\.%["']\s*\)/,
 ];
 
-/** Direct writes still waiting for their app's new bell, by file. */
-const DIRECT_WRITES = {
-  "app-mobile/src/services/push/usePushTaps.ts": 1,
-  "mingla-business/src/services/businessNotificationRouting.ts": 1,
-};
+/** Direct writes still allowed, by file: none. */
+const DIRECT_WRITES = {};
 const DIRECT_WRITE_REGEX = /\.from\s*\(\s*["'`]notifications["'`]\s*\)\s*\.\s*(?:delete|update|insert|upsert)\s*\(/g;
 const directWrites = {};
 

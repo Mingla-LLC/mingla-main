@@ -7,8 +7,8 @@
  * per-type NAV_TARGETS resolver) so every one of the 11 v1 types — plus the
  * existing `stripe.*` compliance types — lands on a real business screen.
  *
- * On tap: mark the `notifications` row read + `push_clicked` (fire-and-forget
- * UPDATE), Mixpanel-track, then navigate.
+ * On tap: mark the `notifications` row read and its push tapped (fire-and-forget),
+ * Mixpanel-track, then navigate.
  *
  * Pure (`resolveBusinessNavTarget`) so the routing map is unit-testable
  * without a router/store; the impure `processBusinessNotification` wires the
@@ -537,36 +537,14 @@ export function resolveBusinessNavTarget(
   }
 }
 
-/**
- * Mark a notification row read + push_clicked (fire-and-forget). Reading goes
- * through the inbox function (#4931); no function records a click yet, so that
- * stamp is this app's one direct write, by `id` only.
- */
+/** Mark a notification row read and its push tapped (fire-and-forget), through the inbox functions (#4931). */
 function markRowClicked(notificationId: string): void {
   void supabase.rpc("inbox_read_v1", { p_app: "host", p_ids: [notificationId], p_brand: null }).then(({ error }) => {
     if (error) console.warn("[businessNotificationRouting] mark read failed:", error.message);
   });
-  // I-PROPOSED-I: chain `.select("id")` so the update returns affected rows and
-  // we verify exactly one was touched (a 0-row result means RLS blocked it or
-  // the id was stale — surfaced, never silently swallowed).
-  void supabase
-    .from("notifications")
-    .update({ push_clicked: true, push_clicked_at: new Date().toISOString() })
-    .eq("id", notificationId)
-    .select("id")
-    .then(({ data, error }) => {
-      if (error) {
-        console.warn(
-          "[businessNotificationRouting] markRowClicked failed:",
-          error.message,
-        );
-      } else if (!data || data.length === 0) {
-        console.warn(
-          "[businessNotificationRouting] markRowClicked: no row updated for",
-          notificationId,
-        );
-      }
-    });
+  void supabase.rpc("inbox_push_tapped_v1", { p_id: notificationId }).then(({ error }) => {
+    if (error) console.warn("[businessNotificationRouting] recording the tap failed:", error.message);
+  });
 }
 
 type ExpoRouter = ReturnType<typeof useRouter>;

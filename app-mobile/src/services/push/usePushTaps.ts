@@ -43,12 +43,9 @@ function markOpened(data: Record<string, unknown>): void {
       .then(({ error }) => {
         if (error) console.warn('[push] could not mark the notification read:', error.message);
       });
-    // Only that the push was tapped: push_health_v1 alerts the team when nobody taps, and no
-    // server function records it yet.
+    // push_health_v1 alerts the team when nobody taps.
     supabase
-      .from('notifications')
-      .update({ push_clicked: true, push_clicked_at: new Date().toISOString() })
-      .eq('id', notificationId)
+      .rpc('inbox_push_tapped_v1', { p_id: notificationId })
       .then(({ error }) => {
         if (error) console.warn('[push] could not record the tap:', error.message);
       });
