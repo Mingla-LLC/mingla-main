@@ -12,6 +12,7 @@
   "remove_friend_title": "Cire Aboki",
   "remove_friend_body": "Kana tabbata kana son cire {{name}} daga abokanka?",
   "remove_friend_body_alt": "Kana tabbata kana son cire {{name}} a matsayin aboki?",
+  "remove_friend_body_paired": "Kana tabbata kana son cire {{name}} a matsayin aboki? Haɗin ku ma zai ƙare, kuma za a goge ranakun da kuka adana wa juna.",
   "muted_title": "An Murkushe Aboki",
   "muted_body": "Ba za ka sake samun sanarwa daga {{name}} ba.",
   "unmuted_title": "An Buɗe Aboki",

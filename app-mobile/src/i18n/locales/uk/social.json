@@ -90,6 +90,7 @@
   "blockTitle": "Заблокувати {{name}}?",
   "blockDescription": "When you block someone:",
   "blockBulletFriendsList": "They'll be removed from your friends list",
+  "blockBulletPairing": "Якщо ви в парі, її буде роз'єднано, а дати, збережені одне для одного, буде видалено",
   "blockBulletMessage": "They won't be able to message you",
   "blockBulletSearch": "They won't be able to find you in search",
   "blockBulletCollaboration": "Existing collaboration sessions remain unaffected",

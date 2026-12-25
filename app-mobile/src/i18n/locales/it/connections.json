@@ -12,6 +12,7 @@
   "remove_friend_title": "Rimuovi Amico",
   "remove_friend_body": "Sei sicuro di voler rimuovere {{name}} dai tuoi amici?",
   "remove_friend_body_alt": "Sei sicuro di voler rimuovere {{name}} come amico?",
+  "remove_friend_body_paired": "Sei sicuro di voler rimuovere {{name}} come amico? Verrà annullato anche l'abbinamento e le date che avete salvato l'uno per l'altro saranno eliminate.",
   "muted_title": "Amico Silenziato",
   "muted_body": "Non riceverai più notifiche da {{name}}.",
   "unmuted_title": "Amico Non Silenziato",

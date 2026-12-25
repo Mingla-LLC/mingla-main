@@ -12,6 +12,7 @@
   "remove_friend_title": "Vriend verwijderen",
   "remove_friend_body": "Weet je zeker dat je {{name}} uit je vrienden wilt verwijderen?",
   "remove_friend_body_alt": "Weet je zeker dat je {{name}} als vriend wilt verwijderen?",
+  "remove_friend_body_paired": "Weet je zeker dat je {{name}} als vriend wilt verwijderen? Jullie koppeling wordt ook verbroken en de datums die jullie voor elkaar hebben opgeslagen worden verwijderd.",
   "muted_title": "Vriend gedempt",
   "muted_body": "Je ontvangt geen meldingen meer van {{name}}.",
   "unmuted_title": "Vriend niet meer gedempt",

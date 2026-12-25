@@ -90,6 +90,7 @@
   "blockTitle": "חסום את {{name}}?",
   "blockDescription": "כשאתה חוסם מישהו:",
   "blockBulletFriendsList": "הוא יוסר מרשימת החברים שלך",
+  "blockBulletPairing": "אם אתם מצומדים, הצימוד יבוטל והתאריכים ששמרתם זה עבור זה יימחקו",
   "blockBulletMessage": "הוא לא יוכל לשלוח לך הודעות",
   "blockBulletSearch": "הוא לא יוכל למצוא אותך בחיפוש",
   "blockBulletCollaboration": "סשנים קיימים לא מושפעים",

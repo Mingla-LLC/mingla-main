@@ -224,6 +224,21 @@ export const handler = async (req: Request): Promise<Response> => {
       return !!data;
     };
 
+    // Issue #5040: a block either way refuses the add, as lookup-phone and the
+    // invite and share links already do. Without it a blocked person could ask
+    // again, and accepting deletes the block. The answer never says why.
+    const refuseIfBlocked = async (targetUserId: string): Promise<Response | null> => {
+      const { data: blocked, error } = await adminClient
+        .rpc("has_block_between", { user1: senderId, user2: targetUserId });
+      if (error) {
+        console.error("[send-pair-request] Block check error:", error);
+        return jsonResponse({ error: "Failed to send friend request" }, 500);
+      }
+      return blocked === true
+        ? jsonResponse({ error: "You can't add this person right now" }, 403)
+        : null;
+    };
+
     /** Tier 1: a visible pair request to someone who is already a friend. */
     const pairWithFriend = async (targetUserId: string, pendingPhone: string | null) => {
       if (await findPairing(targetUserId)) {
@@ -389,6 +404,8 @@ export const handler = async (req: Request): Promise<Response> => {
       if (friendUserId === senderId) {
         return jsonResponse({ error: "Cannot pair with yourself" }, 400);
       }
+      const refused = await refuseIfBlocked(friendUserId);
+      if (refused) return refused;
       return (await areFriends(friendUserId))
         ? await pairWithFriend(friendUserId, null)
         : await addFriendAndPair(friendUserId, null);
@@ -420,6 +437,8 @@ export const handler = async (req: Request): Promise<Response> => {
         if (targetUserId === senderId) {
           return jsonResponse({ error: "Cannot pair with yourself" }, 400);
         }
+        const refused = await refuseIfBlocked(targetUserId);
+        if (refused) return refused;
         return (await areFriends(targetUserId))
           ? await pairWithFriend(targetUserId, phoneE164)
           : await addFriendAndPair(targetUserId, phoneE164);

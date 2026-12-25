@@ -558,3 +558,22 @@ test("#4114 C-1 the link builder: one template, no half-formed friend_invite pay
   assertStringIncludes(FRIEND_INVITE_SMS_TEMPLATE, "{link}");
   assertEquals(buildFriendInviteSms("  ", "L"), "A friend added you as a friend on Mingla. Join to see each other's plans: L");
 });
+
+// #5040: after a removal or a block, Add is allowed again, so a block has to be
+// checked here. FAILS-ON-REVERT: drop refuseIfBlocked and both cases fail.
+for (const body of [{ friendUserId: TARGET_ID }, { phoneE164: "+12015550199" }]) {
+  test(`#5040 a block either way refuses the add by ${Object.keys(body)[0]}, and writes nothing`, async () => {
+    const base = fx({ allowed: true, targetOnMingla: true });
+    await withHarness({ ng: true, us: true, fixtures: { ...base, rpc: { ...base.rpc, has_block_between: true } } }, async () => {
+      const res = await pairRequest.handler(pairReq(body));
+      assertEquals(res.status, 403);
+      assert(!/block/i.test((await res.json()).error), "the answer does not say why");
+      const asked = captures.find((c) => c.url.includes("/rpc/has_block_between"));
+      assertEquals(JSON.parse(asked!.body), { user1: SENDER_ID, user2: TARGET_ID });
+      for (const table of ["friend_requests", "pair_requests", "pending_pair_invites"]) {
+        assertEquals(writesTo(table).length, 0, table);
+      }
+      assertEquals(providerCalls().length, 0);
+    });
+  });
+}

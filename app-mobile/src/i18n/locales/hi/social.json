@@ -90,6 +90,7 @@
   "blockTitle": "{{name}} को ब्लॉक करें?",
   "blockDescription": "किसी को ब्लॉक करने पर:",
   "blockBulletFriendsList": "उन्हें आपकी मित्र सूची से हटा दिया जाएगा",
+  "blockBulletPairing": "अगर आप पेयर हैं, तो पेयरिंग खत्म हो जाएगी और एक-दूसरे के लिए सहेजी गई तारीखें हटा दी जाएँगी",
   "blockBulletMessage": "वे आपको संदेश नहीं भेज पाएँगे",
   "blockBulletSearch": "वे आपको सर्च में नहीं ढूँढ पाएँगे",
   "blockBulletCollaboration": "मौजूदा सहयोग सत्र अप्रभावित रहेंगे",

@@ -12,6 +12,7 @@
   "remove_friend_title": "Xóa bạn bè",
   "remove_friend_body": "Bạn có chắc muốn xóa {{name}} khỏi danh sách bạn bè?",
   "remove_friend_body_alt": "Bạn có chắc muốn xóa {{name}} khỏi bạn bè?",
+  "remove_friend_body_paired": "Bạn có chắc muốn xóa {{name}} khỏi bạn bè? Hai bạn cũng sẽ bị hủy ghép đôi, và những ngày đã lưu cho nhau sẽ bị xóa.",
   "muted_title": "Đã tắt tiếng bạn bè",
   "muted_body": "Bạn sẽ không nhận thông báo từ {{name}} nữa.",
   "unmuted_title": "Đã bật tiếng bạn bè",

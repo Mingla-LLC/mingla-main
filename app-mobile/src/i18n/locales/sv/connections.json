@@ -12,6 +12,7 @@
   "remove_friend_title": "Remove Vän",
   "remove_friend_body": "Are you sure you want to remove {{name}} from your friends?",
   "remove_friend_body_alt": "Are you sure you want to remove {{name}} as a friend?",
+  "remove_friend_body_paired": "Vill du ta bort {{name}} som vän? Ni slutar också vara ett par, och datumen ni sparat åt varandra raderas.",
   "muted_title": "Vän Muted",
   "muted_body": "You will no longer receive notifications from {{name}}.",
   "unmuted_title": "Vän Unmuted",

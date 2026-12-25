@@ -90,6 +90,7 @@
   "blockTitle": "Block {{name}}?",
   "blockDescription": "When you block someone:",
   "blockBulletFriendsList": "They'll be removed from your friends list",
+  "blockBulletPairing": "If you're paired, you'll be unpaired and the dates you saved for each other will be deleted",
   "blockBulletMessage": "They won't be able to message you",
   "blockBulletSearch": "They won't be able to find you in search",
   "blockBulletCollaboration": "Existing collaboration sessions remain unaffected",

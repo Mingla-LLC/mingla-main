@@ -18336,6 +18336,7 @@
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
         "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20290321003281_issue_3281_refund_settles_right_tickets.sql",
+        "supabase/migrations/20290323005040_issue_5040_end_friendship.sql",
         "supabase/migrations/__tests__/issue_1773_preserves_1857_phone_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1857_phone_country_authority.pg17.test.sql",
         "supabase/migrations/__tests__/issue_1902_public_event_lifecycle.pg17.test.sql",
@@ -20614,6 +20615,7 @@
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
         "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20290321003281_issue_3281_refund_settles_right_tickets.sql",
+        "supabase/migrations/20290323005040_issue_5040_end_friendship.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -23205,6 +23207,8 @@
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5023_city_report.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5023_city_report.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_5040_end_friendship.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_5040_end_friendship.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -27465,6 +27469,7 @@
         "supabase/migrations/20290320004023_issue_5023_city_report.sql",
         "supabase/migrations/20290320104995_issue_4995_plus_one_link_address.sql",
         "supabase/migrations/20290321003281_issue_3281_refund_settles_right_tickets.sql",
+        "supabase/migrations/20290323005040_issue_5040_end_friendship.sql",
         "supabase/migrations/__tests__/biz_trip_tickets_sold.test.ts",
         "supabase/migrations/__tests__/draft_autosave_keeps_applied_cover.test.sql",
         "supabase/migrations/__tests__/issue1184_video_prepare_schema.test.ts",
@@ -30056,6 +30061,8 @@
         "supabase/migrations/__tests__/issue_4995_rsvp_pending_pass.tester.adversarial.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_5023_city_report.implementor.pg17.test.sql",
         "supabase/migrations/__tests__/issue_5023_city_report.implementor.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_5040_end_friendship.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_5040_end_friendship.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_679_brand_follows.test.ts",
         "supabase/migrations/__tests__/issue_679_brand_follows_rls.test.sql",
         "supabase/migrations/__tests__/issue_855_pr1_numbers_engine_rollups.test.sql",
@@ -57383,5 +57390,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "eb27333defe2a0590d8054fd76aa67f64f5e62ec9a6f59f1c0bde87432f9e2c1"
+  "phase3eContractSha256": "5c9e796995fad7ab90b7d623b069e0dc45cb4b12b56cf7cdf36250d0a5f05796"
 }
