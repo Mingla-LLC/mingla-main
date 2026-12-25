@@ -194,6 +194,23 @@ SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G4 a b
 SELECT public.t50_ok((public.t50_send('q', public.t50_id('bill_q'), owed, '{"buyer_subtotal_cents":4000,"total_cents":4200,"pass_mingla_fee":true,"pass_service_fee":true,"effective_take_rate_bps":150,"service_fee_bps":300,"mingla_fee_cents":57,"platform_service_fee_cents":115}')->>'ok')::boolean, 'G5 the bill is sent') FROM t50_q;
 UPDATE public.brands SET default_pass_mingla_fee = false, default_pass_service_fee = false WHERE id = public.t50_id('brand');
 SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G6 a bill already out shows what it charges, whatever changed since');
+-- Its card is declined. The guest tries again on the same bill: 4200, not the
+-- 4028 the brand's settings make it now, even with a round cancelled since.
+UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now(), stripe_payment_intent_id = 'pi_t5022_' || id WHERE id = public.t50_id('bill_q');
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G6b a declined bill still shows what trying again charges');
+SELECT public.t50_eq(public.t50_send('q', public.t50_id('bill_q'), owed)->>'reason', 'order_failed', 'G6c the pad cannot send it again at another price') FROM t50_q;
+SAVEPOINT retry;
+SELECT public.t50_eq(public.pg_venue_order_finalize_payment(public.t50_id('bill_q'), 'stripe', 4028, 'USD', 'pi_t5022_' || public.t50_id('bill_q'))->>'status', 'amount_or_currency_mismatch', 'G6d today''s price is not what it takes');
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 0 200 4028 USD', 'G6e a bill under review is no longer offered: priced again');
+ROLLBACK TO retry;
+UPDATE public.venue_orders SET metadata = metadata || '{"provider_cancelled_at":"2026-12-24T00:00:00Z"}' WHERE id = public.t50_id('bill_q');
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 0 200 4028 USD', 'G6f nor one cancelled at the provider');
+ROLLBACK TO retry;
+SELECT public.t50_cancel('q2');
+SELECT public.t50_eq(public.t50_phone('q'), '3480 348 172 200 4200 USD', 'G6g a round cancelled since does not change it');
+ROLLBACK TO retry;
+SELECT public.t50_ok(r->>'status' = 'finalized' AND (r->>'tabClosed')::boolean, 'G6h the guest tries again, is charged the amount shown, and the tab closes')
+FROM (SELECT public.pg_venue_order_finalize_payment(public.t50_id('bill_q'), 'stripe', split_part(public.t50_phone('q'), ' ', 5)::int, 'USD', 'pi_t5022_' || public.t50_id('bill_q')) AS r) x;
 SELECT public.t50_tab('r', '[{"k":"1","lines":[{"item":"meal","qty":1}]}]');
 SELECT public.t50_cancel('r1');
 SELECT public.t50_eq(public.t50_phone('r'), '0 0 0 0 0 USD', 'G7 nothing to pay: nothing to charge');

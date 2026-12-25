@@ -380,7 +380,8 @@ BEGIN
       coalesce(agg.tip_cents, 0)             AS "outstandingTipCents",
       coalesce(agg.total_cents, 0)           AS "outstandingTotalCents",
       -- #5022: what the guest's phone is charged. A bill already out says so
-      -- itself; otherwise it is priced as the bill would be.
+      -- itself, and so does one whose card was declined: trying again charges
+      -- that same bill. Otherwise it is priced as the bill would be.
       coalesce(bill.sent, public.issue_5022_tab_phone_bill(
         s.brand_id, s.venue_id, coalesce(agg.subtotal_cents, 0),
         coalesce(agg.service_charge_cents, 0), coalesce(agg.tip_cents, 0))) AS "phoneBill"
@@ -409,7 +410,11 @@ BEGIN
         FROM public.venue_orders b
        WHERE b.session_id = s.id AND s.tab_state = 'settling'
          AND b.metadata->>'tab_settlement' = 'true'
-         AND b.money_path = 'mingla' AND b.payment_status = 'pending'
+         AND b.money_path = 'mingla'
+         AND (b.payment_status = 'pending'
+              OR (b.payment_status = 'failed'
+                  AND (b.stripe_payment_intent_id IS NOT NULL OR b.paystack_reference IS NOT NULL)
+                  AND NOT coalesce(b.metadata, '{}'::jsonb) ?| ARRAY['provider_cancelled_at', 'provider_money_review']))
        ORDER BY b.created_at DESC
        LIMIT 1
     ) bill ON true
