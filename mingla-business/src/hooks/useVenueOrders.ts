@@ -35,6 +35,7 @@ import {
 
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
+import { staffError } from "../utils/venueStaffRefusal";
 import type {
   VenueOrder,
   VenueOrderAction,
@@ -318,7 +319,7 @@ async function invokeStaff(
   const { data, error } = await supabase.functions.invoke("venue-order-staff", {
     body,
   });
-  if (error !== null) throw error as unknown as Error;
+  if (error !== null) throw await staffError(error);
   return (data ?? {}) as Record<string, unknown>;
 }
 

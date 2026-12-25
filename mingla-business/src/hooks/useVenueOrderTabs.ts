@@ -34,6 +34,7 @@ import {
 
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
+import { staffError } from "../utils/venueStaffRefusal";
 import { venueOrdersKeys } from "./useVenueOrders";
 import type { OrderPadTab } from "../components/venue/orderPad/venueOrderPad";
 
@@ -151,32 +152,6 @@ async function invokeStaff(
   });
   if (error !== null) throw await staffError(error);
   return (data ?? {}) as Record<string, unknown>;
-}
-
-async function staffError(error: unknown): Promise<Error> {
-  const context = (error as { context?: unknown }).context;
-  if (context !== null && typeof context === "object") {
-    const response = context as { json?: () => Promise<unknown> };
-    if (typeof response.json === "function") {
-      try {
-        const parsed = (await response.json()) as {
-          message?: unknown;
-          error?: unknown;
-        };
-        const message = typeof parsed.message === "string" && parsed.message.trim()
-          ? parsed.message.trim()
-          : null;
-        if (message !== null) {
-          const surfaced = new Error(message);
-          surfaced.name = typeof parsed.error === "string" ? parsed.error : "Error";
-          return surfaced;
-        }
-      } catch {
-        // Body already read, or not JSON. Fall through to the SDK's error.
-      }
-    }
-  }
-  return error as Error;
 }
 
 /**

@@ -58,6 +58,8 @@ export interface VenueOrderDetailSheetProps {
   ) => void;
   /** True while a mutation is in flight — disables every control. */
   acting: boolean;
+  /** Why the last change to THIS order was refused, in words to show. */
+  actionError?: string | null;
   /** event_manager+ gates the money actions; ack is any brand member (OQ-4). */
   canDecideMoney: boolean;
   testID?: string;
@@ -71,6 +73,7 @@ export function VenueOrderDetailSheet({
   onAction,
   onRefundDecision,
   acting,
+  actionError = null,
   canDecideMoney,
   testID,
 }: VenueOrderDetailSheetProps): React.ReactElement | null {
@@ -254,6 +257,16 @@ export function VenueOrderDetailSheet({
               </Text>
             )}
           </View>
+        ) : null}
+
+        {actionError !== null ? (
+          <Text
+            style={styles.escalation}
+            accessibilityLiveRegion="polite"
+            testID="venue-order-detail-error"
+          >
+            {actionError}
+          </Text>
         ) : null}
 
         {actions.length === 0 ? (

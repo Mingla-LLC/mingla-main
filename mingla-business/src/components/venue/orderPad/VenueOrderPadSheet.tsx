@@ -143,6 +143,8 @@ export function VenueOrderPadSheet({
   const [sentPickupCode, setSentPickupCode] = useState<string | null>(null);
   const [sentSessionId, setSentSessionId] = useState<string | null>(null);
   const [payLink, setPayLink] = useState<string | null>(null);
+  // Issue #5022 — no bill went out: every round was cancelled, so the tab closed.
+  const [tabClosedUnbilled, setTabClosedUnbilled] = useState<boolean>(false);
   const [billContactOpen, setBillContactOpen] = useState(false);
   const [billName, setBillName] = useState("");
   const [billEmail, setBillEmail] = useState("");
@@ -270,6 +272,7 @@ export function VenueOrderPadSheet({
     setSentPickupCode(null);
     setSentSessionId(null);
     setPayLink(null);
+    setTabClosedUnbilled(false);
     setBillContactOpen(false);
     setBillName("");
     setBillEmail("");
@@ -424,7 +427,15 @@ export function VenueOrderPadSheet({
           ...billBuyerPhone,
         },
       },
-      { onSuccess: (result) => setPayLink(result.authorizationUrl ?? "") },
+      {
+        onSuccess: (result) => {
+          if (result.kind === "tab_closed") {
+            setTabClosedUnbilled(true);
+            return;
+          }
+          setPayLink(result.authorizationUrl ?? "");
+        },
+      },
     );
   }, [billTab, billContact.ready, billName, billEmail, billBuyerPhone, closeTab]);
 
@@ -468,7 +479,21 @@ export function VenueOrderPadSheet({
         {/* ---------------- CLOSE A TAB, BILLED TO THE PHONE ---------------- */}
         {billingTab && billTab !== null ? (
           <View style={styles.stepWrap} testID="venue-order-pad-step-bill-tab">
-            {payLink !== null ? (
+            {tabClosedUnbilled ? (
+              <View style={styles.payBlock} testID="venue-order-pad-tab-closed">
+                <Text style={styles.payTitle}>
+                  Nothing to pay. The tab is closed.
+                </Text>
+                <Button
+                  label="Done"
+                  onPress={handleClose}
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  testID="venue-order-pad-tab-closed-done"
+                />
+              </View>
+            ) : payLink !== null ? (
               <View style={styles.payBlock} testID="venue-order-pad-tab-pay-link">
                 <Text style={styles.payTitle}>The bill has gone</Text>
                 <Text style={styles.payBody}>
