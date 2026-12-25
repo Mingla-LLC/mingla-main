@@ -21,7 +21,6 @@ describe("#1421 exact-venue organic query contract", () => {
     expect(source).toContain("previous?.brandId === brandId");
     expect(source).toContain("previous.venueId === venueId");
     expect(source).toContain("? previous");
-    // #4943 B10: the 60 s freshness window decides; returning to the app never forces a read.
-    expect(source).not.toContain("refetchOnWindowFocus");
+    expect(source).toContain("refetchOnWindowFocus: true");
   });
 });

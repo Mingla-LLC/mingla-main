@@ -11,6 +11,10 @@
  * (`<key>:<n>`): Realtime reuses a channel by topic, and a removal is async, so
  * a reopened topic could otherwise be handed the leaving channel (#3720).
  *
+ * The realtime library rejoins after an error, but never after a close. While
+ * anyone is listening, a closed channel is therefore reopened (after a growing
+ * wait, or at once when another screen joins), then one reload catches up.
+ *
  * I-4943-HOST-SHARED-CHANNEL is enforced in
  * src/realtime/__tests__/issue_4943_b10_shared_channel.implementor.test.tsx.
  */
@@ -26,34 +30,74 @@ type RealtimeChannel = ReturnType<typeof supabase.channel>;
  */
 export type BindTables = (channel: RealtimeChannel, onChange: () => void) => RealtimeChannel;
 
+/** Waits before reopening a closed channel; the last one repeats. */
+export const SHARED_CHANNEL_REOPEN_MS = [5_000, 15_000, 60_000, 300_000];
+/** A channel that lived this long starts again from the shortest wait. */
+const STEADY_MS = 60_000;
+
 interface SharedChannel {
   refreshes: Set<() => void>;
+  /** Opens the channel now unless it is already open. */
+  ensureOpen: () => void;
   close: () => void;
 }
 
-const open = new Map<string, SharedChannel>();
+const shared = new Map<string, SharedChannel>();
 const runId = Math.random().toString(36).slice(2);
 let openings = 0;
 
-const openChannel = (key: string, bind: BindTables): SharedChannel => {
+const createShared = (key: string, bind: BindTables): SharedChannel => {
   const refreshes: SharedChannel["refreshes"] = new Set();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  openings += 1;
-  const channel = bind(supabase.channel(`${key}:${runId}-${openings}`), () => {
-    timer ??= setTimeout(() => {
-      timer = undefined;
+  let channel: RealtimeChannel | null = null;
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+  let reopenTimer: ReturnType<typeof setTimeout> | undefined;
+  let closes = 0;
+  let missed = false;
+
+  const onChange = (): void => {
+    flushTimer ??= setTimeout(() => {
+      flushTimer = undefined;
       // Every mount refreshes the same shared cache, so one of them is enough.
       for (const refresh of refreshes) return refresh();
     }, SHARED_CHANNEL_FLUSH_MS);
-  });
-  channel.subscribe();
+  };
+
+  const ensureOpen = (): void => {
+    if (channel) return;
+    clearTimeout(reopenTimer);
+    openings += 1;
+    const openedAt = Date.now();
+    const opened = bind(supabase.channel(`${key}:${runId}-${openings}`), onChange);
+    channel = opened;
+    opened.subscribe((status) => {
+      if (channel !== opened) return; // our own close, or an older channel
+      if (status === "SUBSCRIBED" && missed) {
+        missed = false;
+        onChange();
+      } else if (status === "CLOSED") {
+        channel = null;
+        missed = true;
+        if (Date.now() - openedAt >= STEADY_MS) closes = 0;
+        reopenTimer = setTimeout(
+          ensureOpen,
+          SHARED_CHANNEL_REOPEN_MS[Math.min(closes, SHARED_CHANNEL_REOPEN_MS.length - 1)],
+        );
+        closes += 1;
+      }
+    });
+  };
+
   return {
     refreshes,
+    ensureOpen,
     close: () => {
-      clearTimeout(timer);
+      clearTimeout(flushTimer);
+      clearTimeout(reopenTimer);
+      const leaving = channel;
+      channel = null;
       // removeChannel can reject while the socket tears down; unhandled, that
       // rejection ends the process (#4111). A failed unsubscribe is harmless.
-      void Promise.resolve(supabase.removeChannel(channel)).catch(() => undefined);
+      if (leaving) void Promise.resolve(supabase.removeChannel(leaving)).catch(() => undefined);
     },
   };
 };
@@ -64,14 +108,15 @@ const openChannel = (key: string, bind: BindTables): SharedChannel => {
  * function (safe to call twice).
  */
 export function subscribeSharedTables(key: string, bind: BindTables, refresh: () => void): () => void {
-  const joined = open.get(key) ?? openChannel(key, bind);
-  open.set(key, joined);
+  const joined = shared.get(key) ?? createShared(key, bind);
+  shared.set(key, joined);
   // Wrapped so one function passed twice still counts as two mounts.
   const own = (): void => refresh();
   joined.refreshes.add(own);
+  joined.ensureOpen();
   return () => {
     if (!joined.refreshes.delete(own) || joined.refreshes.size > 0) return;
-    open.delete(key);
+    shared.delete(key);
     joined.close();
   };
 }

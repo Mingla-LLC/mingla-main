@@ -26,6 +26,8 @@ export function useVenueOrganicInsights(
         : venueOrganicInsightsKeys.disabled,
     enabled,
     staleTime: STALE_TIME_MS,
+    // Coming back to the tab or the app re-reads once the freshness window has passed.
+    refetchOnWindowFocus: true,
     placeholderData: (previous) =>
       enabled &&
         previous?.brandId === brandId &&

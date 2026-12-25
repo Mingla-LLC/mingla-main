@@ -28,6 +28,8 @@ export const useUnfinishedMessageQuote = (eventId: string | null, personId: stri
     queryFn: () => fetchUnfinishedMessageQuote(eventId as string, personId),
     enabled: isAuthReady && eventId !== null && eventId.length > 0 && enabled,
     staleTime: UNFINISHED_STALE_MS,
+    // Coming back to the tab or the app re-reads once the freshness window has passed.
+    refetchOnWindowFocus: true,
   });
 };
 

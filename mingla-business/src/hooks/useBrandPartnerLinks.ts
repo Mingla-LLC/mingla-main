@@ -64,5 +64,7 @@ export function useBrandPartnerLinks(
     queryFn: () => listBrandPartnerLinks(brandId as string),
     enabled,
     staleTime: 30_000,
+    // Coming back to the tab or the app re-reads once the freshness window has passed.
+    refetchOnWindowFocus: true,
   });
 }

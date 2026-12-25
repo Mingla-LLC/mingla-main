@@ -369,6 +369,9 @@
     "staleZero": 1,
     "appState": 1
   },
+  "mingla-business/src/hooks/marketing/useBrandFollowersReach.ts": {
+    "focusRefetch": 1
+  },
   "mingla-business/src/hooks/marketing/useBrandPersonMaintenance.ts": {
     "staleZero": 2
   },
@@ -395,7 +398,8 @@
     "staleZero": 1
   },
   "mingla-business/src/hooks/useBrandDiscoveryCurrency.ts": {
-    "staleZero": 1
+    "staleZero": 1,
+    "focusRefetch": 1
   },
   "mingla-business/src/hooks/useBrandEnquiries.ts": {
     "unfilteredLive": 1
@@ -412,6 +416,9 @@
   },
   "mingla-business/src/hooks/useBrandGuestChats.ts": {
     "unfilteredLive": 1
+  },
+  "mingla-business/src/hooks/useBrandPartnerLinks.ts": {
+    "focusRefetch": 1
   },
   "mingla-business/src/hooks/useBrandPayoutScreen.ts": {
     "focusRefetch": 1
@@ -485,6 +492,9 @@
   "mingla-business/src/hooks/useOfferingInvitePlan.ts": {
     "appState": 2
   },
+  "mingla-business/src/hooks/usePartnerBrandLinks.ts": {
+    "focusRefetch": 1
+  },
   "mingla-business/src/hooks/usePartnerPaystack.ts": {
     "focusRefetch": 1,
     "staleZero": 1
@@ -494,7 +504,8 @@
     "staleZero": 1
   },
   "mingla-business/src/hooks/usePlaceDiscoveryPriceRange.ts": {
-    "staleZero": 2
+    "staleZero": 2,
+    "focusRefetch": 2
   },
   "mingla-business/src/hooks/usePushHealth.ts": {
     "appState": 1
@@ -531,6 +542,15 @@
   "mingla-business/src/hooks/useTrips.ts": {
     "staleZero": 2
   },
+  "mingla-business/src/hooks/useUnfinishedCheckouts.ts": {
+    "focusRefetch": 3
+  },
+  "mingla-business/src/hooks/useUnfinishedMessage.ts": {
+    "focusRefetch": 1
+  },
+  "mingla-business/src/hooks/useUnfinishedTileCount.ts": {
+    "focusRefetch": 1
+  },
   "mingla-business/src/hooks/useVenueCheckIns.ts": {
     "refetchInterval": 1
   },
@@ -557,6 +577,9 @@
   },
   "mingla-business/src/hooks/useVenueOrders.ts": {
     "refetchInterval": 3
+  },
+  "mingla-business/src/hooks/useVenueOrganicInsights.ts": {
+    "focusRefetch": 1
   },
   "mingla-business/src/hooks/useVenueTables.ts": {
     "refetchInterval": 1

@@ -17,6 +17,8 @@ export function useBrandFollowersReach(brandId: string | null, active = true) {
       (await import("../../services/marketing/brandFollowersReachService")).getBrandFollowersReach(brandId as string),
     enabled,
     staleTime: 60_000,
+    // Coming back to the tab or the app re-reads once the freshness window has passed.
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 }

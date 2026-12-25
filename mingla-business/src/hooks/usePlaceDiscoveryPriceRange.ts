@@ -49,6 +49,7 @@ export function usePlaceDiscoveryPriceRange(
     },
     // Read on the venue price screens only; a save elsewhere may have just changed it.
     staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -74,5 +75,6 @@ export function useBrandReconciliationPriceRanges(
     },
     // Read on the venue price screens only; a save elsewhere may have just changed it.
     staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 }

@@ -37,6 +37,8 @@ export const useUnfinishedTileCount = (input: {
     queryFn: () => fetchUnfinishedSummary(eventId as string),
     enabled: isAuthReady && eventId !== null && eventId.length > 0 && readable,
     staleTime: UNFINISHED_STALE_MS,
+    // Coming back to the tab or the app re-reads once the freshness window has passed.
+    refetchOnWindowFocus: true,
   });
   return readable && summary.data?.flagOn === true ? summary.data.waiting : 0;
 };
