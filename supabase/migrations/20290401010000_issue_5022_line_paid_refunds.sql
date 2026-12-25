@@ -271,6 +271,8 @@ SELECT pg_temp.issue_5022_patch(
         END IF;$new$
 );
 
+DROP FUNCTION pg_temp.issue_5022_patch(regprocedure, text, text);
+
 COMMIT;
 
 -- Reverse (local use only): apply the five patches above with old and new

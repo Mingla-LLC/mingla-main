@@ -52,4 +52,6 @@ $new$  -- Fields that do not belong to the chosen reward are cleared, so a Host
   v_template := NULL;
 $new$);
 
+DROP FUNCTION pg_temp.issue_5022_patch(regprocedure, text, text);
+
 COMMIT;
