@@ -518,6 +518,29 @@ test("A-5 a non-literal cron.unschedule is NOT modelled — frozen as a tripwire
     assert.equal(calls.length, 2, "W6d must have exactly its two sweep unschedules");
     for (const c of calls) assert.match(c, new RegExp(`jobname\\s*=\\s*'${job}'`, "i"), `W6d may only unschedule ${job}`);
   }
+  // [TEST-MOD-APPROVED #4931] +1 → 37: 20290321024931 takes three daily jobs off their own
+  // timers and gives them to push_timers_tick_v1, which the every-minute
+  // issue_4383_communications_due job runs, so the Push page can move their time. Not a
+  // permanent kill: proven here that only those three go, that the tick still starts each
+  // one, that the minute job runs the tick, and that all of it is one transaction.
+  {
+    const file = "supabase/migrations/20290321024931_issue_4931_alert_times.sql";
+    const sql = stripSqlComments(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
+    const removals = sql.match(/cron\.unschedule\([^;]*;/gi) ?? [];
+    assert.equal(removals.length, 1, `${file} must have exactly one unschedule`);
+    assert.deepEqual(
+      (removals[0].match(/'[^']+'/g) ?? []).sort(),
+      ["'brand-site-plan-reminders'", "'issue_3200_stripe_kyc_stall_reminder'", "'notify-lifecycle-daily'"],
+      `${file} may only remove these three jobs`,
+    );
+    const tick = sql.slice(sql.search(/FUNCTION public\.push_timers_tick_v1/i));
+    for (const start of ["/functions/v1/stripe-kyc-stall-reminder", "/functions/v1/notify-lifecycle", "public.brand_site_plan_reminder_sweep()"]) {
+      const at = tick.indexOf(start);
+      assert.ok(at >= 0 && at < tick.search(/\n(END\s*)?\$\$/), `${file}: the tick must still start ${start}`);
+    }
+    assert.match(sql, /PERFORM public\.push_timers_tick_v1\(/i, `${file} must run the tick from the minute job`);
+    assert.doesNotMatch(sql.slice(0, sql.indexOf(removals[0])), /\bCOMMIT\s*;/i, `${file} must do it in one transaction`);
+  }
   // A NEW one must force a human to confirm it is not a permanent kill.
   const repo = cronReachability(loadMigrations());
   assert.ok(
@@ -532,7 +555,8 @@ test("A-5 a non-literal cron.unschedule is NOT modelled — frozen as a tripwire
     // [TEST-MOD-APPROVED #4943] +1: B1 (20290309214943) unschedules the broken notify-calendar-reminder-hourly by
     // jobid and, in the same DO block, schedules notify-calendar-reminder-tomorrow/today/feedback against the same
     // function, so the worker keeps cron callers (reviewed; not a permanent kill).
-    36,
+    // #4931's +1 is proven in its own block above.
+    37,
     "the number of unmodelled dynamic cron.unschedule calls changed. Each one is a place " +
       "where this gate cannot see a job being removed. Confirm the new call is the " +
       "unschedule-then-reschedule idiom (and not a permanent removal of a live worker) " +
