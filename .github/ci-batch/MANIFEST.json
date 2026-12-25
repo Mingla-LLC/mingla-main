@@ -18331,6 +18331,7 @@
         "supabase/migrations/20290318004931_issue_4931_no_quiet_hours.sql",
         "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "supabase/migrations/20290319013281_issue_3281_per_stop_keeps_ticket.sql",
+        "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290320004931_issue_4931_notification_inbox.sql",
         "supabase/migrations/20290321004931_issue_4931_push_alerts.sql",
         "supabase/migrations/20290321014931_issue_4931_database_alert_words.sql",
@@ -20617,6 +20618,7 @@
         "supabase/migrations/20290318004931_issue_4931_no_quiet_hours.sql",
         "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "supabase/migrations/20290319013281_issue_3281_per_stop_keeps_ticket.sql",
+        "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290320004931_issue_4931_notification_inbox.sql",
         "supabase/migrations/20290321004931_issue_4931_push_alerts.sql",
         "supabase/migrations/20290321014931_issue_4931_database_alert_words.sql",
@@ -21160,6 +21162,8 @@
         "supabase/migrations/__tests__/issue_3281_r3_spacing_spots.structural.test.ts.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_r3_spacing_spots.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_r3_spacing_spots.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_3281_refund_all_preflight.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_3281_refund_all_preflight.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_reminder_per_ticket_date.implementor.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_reminder_per_ticket_date.implementor.happy.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_roster_booked_start.implementor.pg17.test.sql",
@@ -27484,6 +27488,7 @@
         "supabase/migrations/20290318004931_issue_4931_no_quiet_hours.sql",
         "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "supabase/migrations/20290319013281_issue_3281_per_stop_keeps_ticket.sql",
+        "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290320004931_issue_4931_notification_inbox.sql",
         "supabase/migrations/20290321004931_issue_4931_push_alerts.sql",
         "supabase/migrations/20290321014931_issue_4931_database_alert_words.sql",
@@ -28027,6 +28032,8 @@
         "supabase/migrations/__tests__/issue_3281_r3_spacing_spots.structural.test.ts.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_r3_spacing_spots.tester.adversarial.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_r3_spacing_spots.tester.adversarial.pg17.test.sql.ci-suite.json",
+        "supabase/migrations/__tests__/issue_3281_refund_all_preflight.implementor.pg17.test.sql",
+        "supabase/migrations/__tests__/issue_3281_refund_all_preflight.implementor.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_reminder_per_ticket_date.implementor.happy.pg17.test.sql",
         "supabase/migrations/__tests__/issue_3281_reminder_per_ticket_date.implementor.happy.pg17.test.sql.ci-suite.json",
         "supabase/migrations/__tests__/issue_3281_roster_booked_start.implementor.pg17.test.sql",
@@ -57423,5 +57430,5 @@
   },
   "phase3cContractSha256": "4be7a18c0ebd8e44046925ed57fd60ef257f75a1ce375f6d883e6b4243bc8849",
   "phase3dContractSha256": "96c929094dbff13ee3549f562a10567c8c9ee11f5fb191a11c9cbc9e081135cc",
-  "phase3eContractSha256": "c30581de966f4c0b3ec9edc6f763d315d8e48e43107a1d2789a56cbe8f512ea9"
+  "phase3eContractSha256": "d3aa7546d7e3170f2d78c3430c57fcbf3dfcccd3e672bb0b7018a1fd2e1b5b6d"
 }

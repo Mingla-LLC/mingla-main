@@ -101,6 +101,8 @@ function loadHost(mode: "create" | "edit"): React.ComponentType<any> {
     // [TEST-MOD #3281] bundle 5 — the live editor's refund-all plan and its dialog words (pure, not under test here).
     if (name.endsWith("/refundAllPlan")) return { scheduleSaveVerdict: () => ({ kind: "none", plan: { refundable: [], residual: [] } }), refundsConfirmed: () => true };
     if (name.endsWith("/refundAllBlockCopy")) return { refundAllBlockCopy: () => ({ title: "", body: "", primaryLabel: "Open Orders" }), holdersUnknownCopy: () => ({ title: "", body: "", primaryLabel: "Open Orders" }) };
+    // [TEST-MOD #3281] bundle 7c — the live editor's words for a broken rule (pure; real module).
+    if (name.endsWith("/liveEditRuleCopy")) return jest.requireActual("../../../utils/liveEditRuleCopy");
     if (name.endsWith("/useEventOrders")) return { useEventReconciliation: () => ({ data: [], status: "ready" }), useEventHasWebPurchases: () => ({ data: false }) };
     if (name.endsWith("/useBusinessEvents")) return { businessEventKeys: { detail: (id: string) => [id], list: (id: string) => [id] } };
     if (name.endsWith("/usePublicEvents")) return { publicEventKeys: { detailById: (id: string) => [id], detailBySlug: (...ids: string[]) => ids, brandBySlug: (id: string) => [id] } };

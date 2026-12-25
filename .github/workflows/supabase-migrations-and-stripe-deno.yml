@@ -97,6 +97,8 @@ on:
       - "supabase/functions/notification-retry-sweeper/**"
       - "supabase/functions/termii-delivery-status/**"
       - "supabase/functions/ticket-confirmation-dispatch/**"
+      # #3281: the ticket PDF download; a change to it reruns its suite.
+      - "supabase/functions/ticket-pdf-fetch/**"
       # ISSUE-1387 — Stay inventory management endpoint and hermetic contract test.
       - "supabase/functions/manage-stay-inventory/**"
       # ORCH-1270 — marketing-send edge fn + its strict-grep gates.
@@ -543,6 +545,8 @@ on:
       - "supabase/functions/notification-retry-sweeper/**"
       - "supabase/functions/termii-delivery-status/**"
       - "supabase/functions/ticket-confirmation-dispatch/**"
+      # #3281: the ticket PDF download; a change to it reruns its suite.
+      - "supabase/functions/ticket-pdf-fetch/**"
       # ISSUE-1387 — Stay inventory management endpoint and hermetic contract test.
       - "supabase/functions/manage-stay-inventory/**"
       # ORCH-1270 — marketing-send edge fn + its strict-grep gates.
