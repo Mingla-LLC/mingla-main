@@ -144,6 +144,7 @@
     {
       "capability_key": "events-orders-refunds",
       "paths": [
+        "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20290319003281_issue_3281_partial_refund_admission.sql",
         "supabase/functions/_shared/stripeWebhookRouter.ts",
         "supabase/functions/_shared/businessNotifyTriggers.ts",
@@ -1914,6 +1915,8 @@
     {
       "capability_key": "events-edit-live",
       "paths": [
+        "mingla-business/src/utils/liveEditRuleCopy.ts",
+        "supabase/migrations/20290320003281_issue_3281_refund_all_preflight.sql",
         "supabase/migrations/20280523003281_issue_3281_cancelled_dates_and_live_save.sql",
         "mingla-business/app/event/[id]/dates.tsx",
         "supabase/migrations/20280216003281_issue_3281_cancel_event_date.sql",
@@ -3247,6 +3250,7 @@
         "supabase/functions/rsvp-notify/signedOutCeilingAlert.ts",
         "supabase/functions/_shared/rsvpGuestNotice.ts",
         "supabase/functions/rsvp-notify/guestNotices.ts",
+        "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql",
         "supabase/migrations/20281119004508_issue_4508_guest_phone_match.sql",
         "supabase/migrations/20281119014508_issue_4508_bring_a_friend.sql"
       ]
@@ -8577,7 +8581,8 @@
       "paths": [
         "app-mobile/src/components/purchases/PendingRsvpPass.tsx",
         "supabase/migrations/20290314000100_issue_4995_rsvp_pending_pass.sql",
-        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql"
+        "supabase/migrations/20290314000300_issue_4995_register_going_rsvps_gate_carrier.sql",
+        "supabase/migrations/20290319104995_issue_4995_approved_details_everywhere.sql"
       ]
     },
     {
@@ -8890,6 +8895,14 @@
       "paths": [
         "mingla-admin/src/services/offeringsService.js",
         "supabase/functions/_shared/cancelRefundReleaseNotify.ts"
+      ]
+    },
+    {
+      "capability_key": "events-ticket-delivery",
+      "paths": [
+        "supabase/functions/_shared/ticketPdf.ts",
+        "supabase/functions/ticket-pdf-fetch/heldTickets.ts",
+        "supabase/functions/ticket-pdf-fetch/index.ts"
       ]
     }
   ]
