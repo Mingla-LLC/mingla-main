@@ -312,25 +312,33 @@ BEGIN
     a := pg_temp.pf_both(p || ' a transferred pass', f.o_event, ARRAY['k1', 'k2'], 'multi_date_remove_with_sales');
     PERFORM pg_temp.pf_assert(a ->> 'hold' = 'live_pass', p || ' a transferred pass holds as a pass');
 
-    -- Buy two, get one: the free line is never sent, and today the order
-    -- settles as partly refunded, so its night stays held.
+    -- Buy two, get one: the free line is never sent; its pass goes with the
+    -- paid ones, so the order settles as refunded and lets its night go.
     SELECT * INTO f FROM pg_temp.pf_event('bogo', p);
     PERFORM pg_temp.pf_as(f.o_owner);
     v_o := pg_temp.pf_order(f.o_event, f.o_d3, 200000);
     v_l := pg_temp.pf_line(v_o, f.o_tier, 2, 100000, NULL, '1 hour');
     PERFORM pg_temp.pf_line(v_o, f.o_tier, 1, 0, v_l);
-    a := pg_temp.pf_both(p || ' buy two get one', f.o_event, ARRAY['k1', 'k2'], 'multi_date_remove_with_sales');
-    PERFORM pg_temp.pf_assert(a ->> 'hold' = 'live_order', p || ' its passes go, its order holds');
+    PERFORM pg_temp.pf_both(p || ' buy two get one', f.o_event, ARRAY['k1', 'k2'], 'ok');
     PERFORM pg_temp.pf_both(p || ' buy two get one on a night that stays', f.o_event, ARRAY['k1', 'k3'], 'ok');
 
-    -- The free pass was issued first: Stripe sets passes aside by age.
+    -- The free pass was issued first.
     SELECT * INTO f FROM pg_temp.pf_event('bogo-old', p);
     PERFORM pg_temp.pf_as(f.o_owner);
     v_o := pg_temp.pf_order(f.o_event, f.o_d3, 200000);
     v_l := pg_temp.pf_line(v_o, f.o_tier, 2, 100000);
     PERFORM pg_temp.pf_line(v_o, f.o_tier, 1, 0, v_l, '1 hour');
-    -- What holds the night differs by provider here; pf_both compares it.
-    PERFORM pg_temp.pf_both(p || ' an older free pass', f.o_event, ARRAY['k1', 'k2'], 'multi_date_remove_with_sales');
+    PERFORM pg_temp.pf_both(p || ' an older free pass', f.o_event, ARRAY['k1', 'k2'], 'ok');
+
+    -- The free pass was scanned: it outlives the refund of the paid ones.
+    SELECT * INTO f FROM pg_temp.pf_event('bogo-used', p);
+    PERFORM pg_temp.pf_as(f.o_owner);
+    v_o := pg_temp.pf_order(f.o_event, f.o_d3, 200000);
+    v_l := pg_temp.pf_line(v_o, f.o_tier, 2, 100000);
+    v_l := pg_temp.pf_line(v_o, f.o_tier, 1, 0, v_l);
+    UPDATE public.tickets SET status = 'used', used_at = now() WHERE order_line_item_id = v_l;
+    a := pg_temp.pf_both(p || ' a scanned free pass', f.o_event, ARRAY['k1', 'k2'], 'multi_date_remove_with_sales');
+    PERFORM pg_temp.pf_assert(a ->> 'hold' = 'live_pass', p || ' a scanned free pass holds as a pass');
 
     -- A £0 line whose pass is already void.
     SELECT * INTO f FROM pg_temp.pf_event('zero', p);
@@ -338,8 +346,7 @@ BEGIN
     v_o := pg_temp.pf_order(f.o_event, f.o_d3, 100000);
     PERFORM pg_temp.pf_line(v_o, f.o_tier, 1, 100000);
     PERFORM pg_temp.pf_line(v_o, f.o_vip, 1, 0, NULL, '0', 'void');
-    a := pg_temp.pf_both(p || ' a free line with a void pass', f.o_event, ARRAY['k1', 'k2'], 'multi_date_remove_with_sales');
-    PERFORM pg_temp.pf_assert(a ->> 'hold' = 'live_order', p || ' a free line holds as an order');
+    PERFORM pg_temp.pf_both(p || ' a free line with a void pass', f.o_event, ARRAY['k1', 'k2'], 'ok');
 
     -- A door scan, someone at the checkout, money already paid out.
     SELECT * INTO f FROM pg_temp.pf_event('scan', p);
