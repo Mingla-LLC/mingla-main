@@ -9,19 +9,19 @@
     "It moves UP only inside a PR that legitimately grew the payload, and the gate makes that growth loud."
   ],
   "measuredOn": {
-    "commit": "633e8fb5a08ecb21b42b1bdc8347634c1dbed321",
-    "date": "2026-12-24",
+    "commit": "d8fd9369a0db722d4bd20263b4a055345a1f0a4b",
+    "date": "2026-12-25",
     "platform": "linux",
-    "note": "Written by scripts/ci/bundle-baseline-update.mjs from a measured export of main. Previous: common 3004880 B, eager 4047930 B (growth: common +558 B, eager +558 B). Do not hand-edit — see the header of orch-1083-initial-bundle-budget.mjs."
+    "note": "Written by scripts/ci/bundle-baseline-update.mjs from a measured export of main. Previous: common 3005438 B, eager 4048488 B (growth: common +571 B, eager +571 B). Do not hand-edit — see the header of orch-1083-initial-bundle-budget.mjs."
   },
   "common": {
-    "raw": 3005438,
-    "gzip": 812240,
-    "brotli": 603100
+    "raw": 3006009,
+    "gzip": 812424,
+    "brotli": 603471
   },
   "eager": {
-    "raw": 4048488,
-    "gzip": 1098745,
-    "brotli": 831578
+    "raw": 4049059,
+    "gzip": 1098933,
+    "brotli": 831912
   }
 }
