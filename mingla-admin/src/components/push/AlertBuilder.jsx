@@ -2,11 +2,10 @@
 // wait, who to leave out and what it says. Fixed lists only; nobody types a
 // query. The right side counts who it would have reached and shows both looks.
 // It fills the screen, and Escape asks before losing what was typed.
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "../ui/Button";
 import { Skeleton } from "../ui/Skeleton";
-import { useToast } from "../../context/ToastContext";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
 import { ALERT_TITLE_MAX, SOUNDS, fillSample } from "../../lib/pushAlerts";
 import { count, plural } from "../../lib/pushPage";
@@ -20,6 +19,7 @@ import { PushPreview } from "./PushPreview";
 import { SavedFirst } from "./SavedFirst";
 import { WordsFields } from "./WordsFields";
 import { Choice, Dropdown, FIELD, FieldLabel, FOCUS, HINT, Tag } from "./parts";
+import { useClearOnClose } from "./usePushMessages";
 import { fieldEdge } from "./fieldEdge";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled])';
@@ -140,8 +140,8 @@ const HEAD = "flex items-center gap-2 border-b border-[var(--a-line)] py-2 pe-2.
  * `onSaved(alert)` and `onDeleted(alert)` change the list; `onSee(id)` opens
  * the built-in alert an overlap warning names.
  */
-export function AlertBuilder({ alert, stopped, names, onClose, onSaved, onDeleted, onSee, onLatest }) {
-  const { addToast } = useToast();
+export function AlertBuilder({ alert, messages, stopped, names, onClose, onSaved, onDeleted, onSee, onLatest }) {
+  useClearOnClose(messages);
   const id = useId();
   const [saved, setSaved] = useState(alert);
   const [start, setStart] = useState(() => (alert ? formFromAlert(alert) : null));
@@ -157,7 +157,7 @@ export function AlertBuilder({ alert, stopped, names, onClose, onSaved, onDelete
   const dirty = Boolean(form) && JSON.stringify(form) !== JSON.stringify(start);
   const counted = useCounted(form ? ruleOf(form) : null);
 
-  const set = useCallback((patch) => { setProblem(null); setForm((f) => ({ ...f, ...patch })); }, []);
+  const set = (patch) => { setProblem(null); messages.clear(); setForm((f) => ({ ...f, ...patch })); };
   const begin = (next) => { setStart(next); setForm(next); setProblem(null); };
   const close = () => {
     if (!dirty) return onClose();
@@ -186,14 +186,14 @@ export function AlertBuilder({ alert, stopped, names, onClose, onSaved, onDelete
   const sample = (text) => fillSample(text, rule.details);
 
   const refused = (error) => {
-    if (error.code === "stale_revision") { setClash({ who: "", theirs: null, loading: false, failed: false }); return; }
-    addToast({ variant: "error", title: communicationsErrorMessage(error) });
+    if (error.code === "stale_revision") { messages.clear(); setClash({ who: "", theirs: null, loading: false, failed: false }); return; }
+    messages.fail(communicationsErrorMessage(error));
   };
   const wrong = () => {
     const found = builderProblem(form);
     if (!found) return false;
     setProblem(found);
-    addToast({ variant: "error", title: !form.name.trim() || !form.title.trim() || !form.body.trim() ? "Add a name, a title and a message first" : found.message });
+    messages.fail(!form.name.trim() || !form.title.trim() || !form.body.trim() ? "Add a name, a title and a message first" : found.message);
     if (found.field === "name") nameBox.current?.focus();
     return true;
   };
@@ -203,7 +203,7 @@ export function AlertBuilder({ alert, stopped, names, onClose, onSaved, onDelete
       const next = await saveCustomAlert(form.id, form.revision, { ...alertPayload(form), state });
       onSaved(next);
       const said = state === "on" ? (stopped ? "Saved as on, but all of these are stopped" : on ? "Saved. The next one uses these words." : "On. It starts with whoever fits from now.") : "Saved, and not sending";
-      addToast({ variant: "success", title: said, description: next.dropped > 0 ? `${plural(next.dropped, "person", "people")} in the wait ${next.dropped === 1 ? "was" : "were"} dropped.` : undefined });
+      messages.say({ title: said, description: next.dropped > 0 ? `${plural(next.dropped, "person", "people")} in the wait ${next.dropped === 1 ? "was" : "were"} dropped.` : undefined });
       onClose();
     } catch (error) { setAsk(null); refused(error); } finally { setBusy(""); }
   };
@@ -239,7 +239,7 @@ export function AlertBuilder({ alert, stopped, names, onClose, onSaved, onDelete
   const test = async () => {
     if (wrong()) return;
     setBusy("test");
-    try { await testCustomAlert(alertPayload(form)); addToast({ variant: "success", title: "Test sent to your phone only" }); } catch (error) { refused(error); } finally { setBusy(""); }
+    try { await testCustomAlert(alertPayload(form)); messages.say({ title: "Test sent to your phone only" }); } catch (error) { refused(error); } finally { setBusy(""); }
   };
   const seeTheirs = async () => {
     setClash((c) => ({ ...c, loading: true, failed: false }));

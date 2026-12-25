@@ -6,7 +6,6 @@ import { CalendarInput } from "@mingla/calendar-web";
 import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Drawer";
 import { TimeZoneCombobox } from "../ui/TimeZoneCombobox";
-import { useToast } from "../../context/ToastContext";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
 import { EXPLORER_DESTINATIONS, HOST_DESTINATIONS, PUSH_BODY_MAX, PUSH_BUTTON_MAX, PUSH_TITLE_MAX, PUSH_TODO_MAX, opensLabel, sendsToExplorers, sendsToHosts } from "../../lib/pushDestinations";
 import { LAGOS, LOCK_SCREEN_MAX, audienceWords, count, formFromPush, previewApps, pushProblem, pushTestPayload, pushTime, reachWords, sameForm, sentWhen, speedWords } from "../../lib/pushPage";
@@ -15,6 +14,7 @@ import { AskDialog } from "./AskDialog";
 import { PushPreview } from "./PushPreview";
 import { SavedFirst } from "./SavedFirst";
 import { Choice, Dropdown, FIELD, FieldLabel, FOCUS, HINT, LABEL, Switch } from "./parts";
+import { useClearOnClose } from "./usePushMessages";
 import { fieldEdge } from "./fieldEdge";
 
 const WHO = [{ id: "hosts", label: "Hosts" }, { id: "explorers", label: "Explorers" }, { id: "both", label: "Both" }];
@@ -40,8 +40,8 @@ const zoneName = (zone) => (zone === LAGOS ? "Lagos time" : `${zone.split("/").p
  * onSend(push) starts it. `canTestWords`: the server can
  * test words that aren't saved; without it, only a saved push can be tested.
  */
-export function PushDrawer({ start, status = null, counts, pace, canTestWords, onClose, onSave, onSend, onDone, onLatest }) {
-  const { addToast } = useToast();
+export function PushDrawer({ start, messages, status = null, counts, pace, canTestWords, onClose, onSave, onSend, onDone, onLatest }) {
+  useClearOnClose(messages);
   const [saved, setSaved] = useState(start);
   const [form, setForm] = useState(start);
   const [bad, setBad] = useState(null);
@@ -51,16 +51,16 @@ export function PushDrawer({ start, status = null, counts, pace, canTestWords, o
   const [busy, setBusy] = useState("");
   const scheduled = status === "scheduled";
   const dirty = !sameForm(form, saved);
-  const set = (patch) => { setBad(null); setForm((f) => ({ ...f, ...patch })); };
+  const set = (patch) => { setBad(null); messages.clear(); setForm((f) => ({ ...f, ...patch })); };
   const speed = speedWords(form.audience, counts, pace);
   const later = form.later.date && form.later.time ? `${form.later.date}T${form.later.time}` : "";
   const apps = useMemo(() => previewApps(form.audience), [form.audience]);
 
-  const stop = (title) => { addToast({ variant: "error", title }); return null; };
+  const stop = (title) => { messages.fail(title); return null; };
   const refused = (error) => {
-    if (error.code === "stale_revision") { setClash({ who: "", theirs: null, loading: false, failed: false }); return; }
+    if (error.code === "stale_revision") { messages.clear(); setClash({ who: "", theirs: null, loading: false, failed: false }); return; }
     if (error.code === "scheduled_time_past") setBad(communicationsErrorMessage(error));
-    addToast({ variant: "error", title: communicationsErrorMessage(error) });
+    messages.fail(communicationsErrorMessage(error));
   };
   /** Saves what is typed and keeps the push it became. */
   const keep = async (at) => {
@@ -114,7 +114,7 @@ export function PushDrawer({ start, status = null, counts, pace, canTestWords, o
     if (unsaved && !canTestWords) return stop(scheduled ? "Save your changes first, then test" : "Save it as a draft first, then test");
     return run("test", async () => {
       await (unsaved ? testPushWords(pushTestPayload(form)) : sendPushTestToMe(form.id));
-      addToast({ variant: "success", title: "Test sent to your phone only" });
+      messages.say({ title: "Test sent to your phone only" });
     });
   };
   const seeTheirs = async () => {

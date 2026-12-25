@@ -11,25 +11,23 @@ const ROW = `relative ${COLUMNS} items-center border-t border-[var(--a-line)] py
 const NUMBER = "hidden text-end text-sm tabular-nums min-[900px]:block";
 const GROUP = "pb-1.5 pt-4 text-[13.5px] font-semibold text-[var(--a-muted)]";
 
-function Num({ value }) {
-  return <span className={NUMBER}>{value === null ? <span className="text-[13px] text-[var(--a-muted)]">No count yet</span> : value}</span>;
+function Num({ value, quiet }) {
+  return <span className={`${NUMBER} ${quiet ? "text-[var(--a-muted)]" : ""}`}>{value === null ? <span className="text-[13px] text-[var(--a-muted)]">No count yet</span> : value}</span>;
 }
 
 function Row({ alert, id, sub, note, switchable = true, onOpen, onSwitch, children }) {
   const off = switchable && !alert.on;
   const sent = recorded(alert.sent_30d) ? count(alert.sent_30d) : null;
-  const dim = off && !note ? "opacity-60" : "";
+  const quiet = off && !note; // said in words and in Admin's quiet ink, never faded
   return (
     <div data-alert={id} className={ROW}>
-      <div className={`min-w-0 ${dim}`}>
-        <RowName name={alert.name} sub={sub} onClick={onOpen}>
+      <div className="min-w-0">
+        <RowName name={alert.name} sub={quiet ? `Off · ${sub}` : sub} quiet={quiet} onClick={onOpen}>
           {note ? <span className="block text-[13px] leading-[18px] text-[var(--color-error-700)]">{note}</span> : null}
           <span className="block text-[13px] leading-[18px] text-[var(--a-muted)] min-[900px]:hidden">{sent === null ? "No count yet" : `${sent} in 30 days`}</span>
         </RowName>
       </div>
-      <div className={`contents ${dim}`}>
-        <Num value={sent} /><Num value={phoneShare(alert)} /><Num value={openedShare(alert)} />
-      </div>
+      <Num value={sent} quiet={quiet} /><Num value={phoneShare(alert)} quiet={quiet} /><Num value={openedShare(alert)} quiet={quiet} />
       <div className="relative z-10 flex justify-end">
         {children || <Switch label={alert.name} data-switch={id} checked={alert.on} disabled={alert.always_on} title={alert.always_on ? "Always on" : undefined} onChange={(on) => onSwitch(on)} />}
       </div>

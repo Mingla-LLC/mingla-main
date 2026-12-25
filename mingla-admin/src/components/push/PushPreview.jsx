@@ -12,7 +12,7 @@ function Row({ tile, title, body, className, children }) {
     <div className={`flex gap-2.5 rounded-[18px] px-3 py-[11px] ${className}`}>
       {tile}
       <div className="min-w-0 flex-1">
-        <p className="flex justify-between gap-2 font-semibold"><span className="min-w-0 [overflow-wrap:anywhere]">{title}</span><span className="shrink-0 font-normal opacity-80">now</span></p>
+        <p className="flex justify-between gap-2 font-semibold"><span className="min-w-0 [overflow-wrap:anywhere]">{title}</span><span className="shrink-0 font-normal">now</span></p>
         {body}
         {children}
       </div>

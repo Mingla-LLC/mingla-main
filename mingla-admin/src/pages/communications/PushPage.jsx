@@ -14,6 +14,7 @@ import { SearchInput } from "../../components/ui/SearchInput";
 import { Tabs } from "../../components/ui/Tabs";
 import { AlertBuilder } from "../../components/push/AlertBuilder";
 import { AlertDrawer } from "../../components/push/AlertDrawer";
+import { usePushMessages } from "../../components/push/usePushMessages";
 import { AskDialog } from "../../components/push/AskDialog";
 import { AutomaticTab } from "../../components/push/AutomaticTab";
 import { PushDrawer } from "../../components/push/PushDrawer";
@@ -53,10 +54,12 @@ const newest = (list, own) => list.map((a) => (own[a.id]?.revision > a.revision 
 
 export function PushPage() {
   const { addToast } = useToast();
+  const messages = usePushMessages();
   const [address, setAddress] = useHashQuery("push");
   const { tab, who, day } = useMemo(() => readPushQuery(address), [address]);
   const go = useCallback((next, replace = false) => setAddress(writePushQuery({ tab, who, day, ...next }), { replace }), [setAddress, tab, who, day]);
   const [search, setSearch] = useState("");
+  useEffect(() => messages.clear, [messages, tab]); // an error from one tab is not left on the next
   const panel = useRef(null);
 
   // The list of alerts is long, so it is read when someone first needs it.
@@ -100,10 +103,10 @@ export function PushPage() {
     return () => clearInterval(timer);
   }, [sending, refresh]);
 
-  const failed = (error) => addToast({ variant: "error", title: communicationsErrorMessage(error) });
-  const say = (title, undo, duration) => addToast({ variant: "success", title, duration, action: undo ? { label: "Undo", onClick: undo } : undefined });
+  const failed = (error) => messages.fail(communicationsErrorMessage(error));
+  const say = (title, undo, duration) => messages.say({ title, duration, action: undo ? { label: "Undo", onClick: undo } : undefined });
   /** Runs one change; a refusal says why and the page shows what is really there. */
-  const run = async (key, work) => { setBusy(key); try { return await work(); } catch (error) { failed(error); refresh(); return null; } finally { setBusy(""); } };
+  const run = async (key, work) => { messages.clear(); setBusy(key); try { return await work(); } catch (error) { failed(error); refresh(); return null; } finally { setBusy(""); } };
   const confirm = (question) => setAsk({ ...question, run: async () => { setAsking(true); try { await question.run(); } finally { setAsking(false); setAsk(null); } } });
 
   // ── Pushes ───────────────────────────────────────────────────────────────
@@ -224,7 +227,7 @@ export function PushPage() {
         <Tabs tabs={[...PUSH_TABS]} activeTab={tab} onChange={changeTab} className="flex-1 basis-60" />
         {tab === "schedule" ? null : (
           <div className="w-full pt-2.5 min-[700px]:absolute min-[700px]:end-0 min-[700px]:top-full min-[700px]:w-[240px]">{/* beside the audience pills */}
-            <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} inputClassName="!h-11" className="[&_button]:right-0 [&_button]:grid [&_button]:h-11 [&_button]:w-11 [&_button]:place-items-center" placeholder={tab === "automatic" ? "Search alerts" : "Search sent"} aria-label={tab === "automatic" ? "Search alerts" : "Search sent"} />
+            <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} onClear={() => setSearch("")} inputClassName="!h-11 placeholder:text-[var(--a-muted)]" className="[&_button]:right-0 [&_button]:grid [&_button]:h-11 [&_button]:w-11 [&_button]:place-items-center" placeholder={tab === "automatic" ? "Search alerts" : "Search sent"} aria-label={tab === "automatic" ? "Search alerts" : "Search sent"} />
           </div>
         )}
       </div>
@@ -257,6 +260,7 @@ export function PushPage() {
 
       {open?.push ? (
         <PushDrawer
+          messages={messages}
           start={open.push.form} status={open.push.status} counts={counts} pace={schedule.data?.pace_per_minute ?? null} canTestWords={!schedule.data || pushExtrasReady(schedule.data)} onClose={() => { setOpen(null); refresh(); }}
           onSave={(form, at) => savePush(form.id, form.revision, pushPayload(form, at))}
           onSend={(push) => sendPushNow(push.id, push.revision)}
@@ -271,13 +275,13 @@ export function PushPage() {
         />
       ) : null}
       {alertOpen ? (
-        <AlertDrawer
+        <AlertDrawer messages={messages}
           key={alertOpen.id} alert={alertOpen} own={own[alertOpen.id]} asking={Boolean(ask)} onClose={() => setOpen(null)} onSwitch={switchAlert} onLatest={latestAlert}
           onSave={async (alert, changes) => { await saveAlert(alert, changes); say("Saved. The next one uses these words."); }}
         />
       ) : null}
       {open && "custom" in open && canBuild ? (
-        <AlertBuilder
+        <AlertBuilder messages={messages}
           key={open.custom || "new"} alert={customOpen} names={(id) => builtIn?.alerts.find((a) => a.id === id)?.name || "it"} onClose={() => setOpen(null)}
           stopped={stopped} onSaved={keepCustom} onSee={openAlert} onLatest={latestCustom}
           onDeleted={(alert) => {

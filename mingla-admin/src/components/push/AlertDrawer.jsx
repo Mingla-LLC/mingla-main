@@ -5,7 +5,6 @@
 import { useMemo, useState } from "react";
 import { Button } from "../ui/Button";
 import { Drawer } from "../ui/Drawer";
-import { useToast } from "../../context/ToastContext";
 import { communicationsErrorMessage } from "../../lib/communicationsErrors";
 import { ALERT_BODY_MAX, ALERT_TITLE_MAX, SOUNDS, alertChanges, alertDraft, alertGoesNote, draftProblem, fillSample, hasChanges, opensButton, serverWordsProblem, soundsFor, translatedNote } from "../../lib/pushAlerts";
 import { sentWhen } from "../../lib/pushPage";
@@ -15,6 +14,7 @@ import { PushPreview } from "./PushPreview";
 import { SavedFirst } from "./SavedFirst";
 import { WordsFields } from "./WordsFields";
 import { Choice, Dropdown, FieldLabel, HINT, LABEL, Switch } from "./parts";
+import { useClearOnClose } from "./usePushMessages";
 import { fieldEdge } from "./fieldEdge";
 
 const soundWords = (id) => SOUNDS.find((s) => s.id === id)?.label || id;
@@ -33,8 +33,8 @@ function theirLines(theirs, variant) {
  * list, an Undo), so the revision follows them; anyone else's save is met by
  * SavedFirst, never silently overwritten.
  */
-export function AlertDrawer({ alert, own, asking = false, onClose, onSave, onSwitch, onLatest }) {
-  const { addToast } = useToast();
+export function AlertDrawer({ alert, messages, own, asking = false, onClose, onSave, onSwitch, onLatest }) {
+  useClearOnClose(messages);
   const [opened, setOpened] = useState(alert);
   const base = own && own.revision > opened.revision ? own : opened;
   const [draft, setDraft] = useState(() => alertDraft(alert));
@@ -51,16 +51,16 @@ export function AlertDrawer({ alert, own, asking = false, onClose, onSave, onSwi
   const dirty = hasChanges(changes);
   const canTest = Boolean(editable);
 
-  const say = (error) => addToast({ variant: "error", title: communicationsErrorMessage(error) });
-  const set = (patch) => { setDraft((d) => ({ ...d, ...patch })); };
-  const setWords = (patch) => { setProblem(null); setDraft((d) => ({ ...d, words: { ...d.words, [variant]: { ...d.words[variant], ...patch } } })); };
+  const say = (error) => messages.fail(communicationsErrorMessage(error));
+  const set = (patch) => { messages.clear(); setDraft((d) => ({ ...d, ...patch })); };
+  const setWords = (patch) => { setProblem(null); messages.clear(); setDraft((d) => ({ ...d, words: { ...d.words, [variant]: { ...d.words[variant], ...patch } } })); };
   const close = () => {
     if (!dirty) return onClose();
     return setAsk({ title: "Leave without saving?", body: "What you changed here will be lost.", no: "Keep editing", yes: "Leave", run: onClose });
   };
 
   const refused = (error) => {
-    if (error.code === "stale_revision") { setClash({ who: "", theirs: null, loading: false, failed: false }); return; }
+    if (error.code === "stale_revision") { messages.clear(); setClash({ who: "", theirs: null, loading: false, failed: false }); return; }
     const words2 = serverWordsProblem(error, base);
     if (words2) { setVariant(words2.variant); setProblem(words2); return; }
     say(error);
@@ -88,7 +88,7 @@ export function AlertDrawer({ alert, own, asking = false, onClose, onSave, onSwi
     setBusy("test");
     try {
       await testPushAlert(base.id, variant, changed ? words : null);
-      addToast({ variant: "success", title: "Test sent to your phone only" });
+      messages.say({ title: "Test sent to your phone only" });
     } catch (error) { refused(error); } finally { setBusy(""); }
   };
   const flip = async (on) => { setBusy("switch"); try { await onSwitch(base, on); } finally { setBusy(""); } };

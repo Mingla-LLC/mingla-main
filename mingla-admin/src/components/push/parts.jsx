@@ -48,9 +48,9 @@ export function Switch({ label, checked, onChange, disabled = false, title, desc
     <button
       type="button" role="switch" aria-checked={checked} aria-label={label} aria-describedby={describedBy} title={title} disabled={disabled} data-switch={dataSwitch}
       onClick={() => onChange(!checked)}
-      className={`relative z-10 grid h-11 w-11 shrink-0 place-items-center rounded-md ${FOCUS} ${disabled ? "cursor-default opacity-40" : "cursor-pointer"}`}
+      className={`relative z-10 grid h-11 w-11 shrink-0 place-items-center rounded-md ${FOCUS} ${disabled ? "cursor-default opacity-60" : "cursor-pointer"}`}
     >
-      <span aria-hidden="true" className={`block h-[26px] w-[42px] rounded-full p-[3px] transition-colors duration-200 ${checked ? "bg-[var(--a-text)]" : "bg-[var(--gray-400)]"}`}>
+      <span aria-hidden="true" className={`block h-[26px] w-[42px] rounded-full p-[3px] transition-colors duration-200 ${checked ? "bg-[var(--a-text)]" : "bg-[var(--a-dim)]"}`}>
         <span className={`block h-5 w-5 rounded-full bg-[var(--a-panel)] transition-transform duration-200 ${checked ? "translate-x-4" : ""}`} />
       </span>
     </button>
@@ -82,10 +82,10 @@ export function Tag({ tone = "plain", children }) {
 }
 
 /** A row's name. With onClick, the whole row opens it: the button's hit area fills the row (which is `relative`). */
-export function RowName({ name, sub, onClick, children, ...rest }) {
+export function RowName({ name, sub, quiet = false, onClick, children, ...rest }) {
   const inside = (
     <>
-      <span className="block break-words text-sm font-semibold leading-5 text-[var(--a-text)]">{name}</span>
+      <span className={`block break-words text-sm font-semibold leading-5 ${quiet ? "text-[var(--a-muted)]" : "text-[var(--a-text)]"}`}>{name}</span>
       {sub ? <span className="block text-pretty break-words text-[13px] leading-[18px] text-[var(--a-muted)]">{sub}</span> : null}
       {children}
     </>
