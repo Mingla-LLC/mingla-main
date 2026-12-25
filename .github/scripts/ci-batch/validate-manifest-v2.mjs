@@ -1017,7 +1017,8 @@ export function phase3dContractDigest(manifest) {
 // #3281 bundle 7c (refund-all preflight): migration 20290320003281_issue_3281_refund_all_preflight registered after 20290319013281 in the #1857, #1931 and #2117 inventories; it adds one plpgsql function and guards no existing body, so neither filtered replay skips it; its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #4995 approved details everywhere (PR #5029): migration 20290319104995_issue_4995_approved_details_everywhere registered after 20290319013281 and before 20290320003281 in the #1857, #1931 and #2117 inventories; it replaces two plpgsql bodies outright, guards no existing body and registers its gate carriers only where that table exists, so neither filtered replay skips it; its pg17 suite and sidecar registered in both suite lists; re-sealed.
 // #5022 (discount money): migrations 20290401000000-20290401090000 registered after 20290320003281 in the #1857, #1931 and #2117 inventories; those that rewrite or read objects a filtered replay skips are skipped there by EXACT filename; their pg17 suites and sidecars registered in both suite lists; re-sealed.
-const LOCKED_PHASE3E_CONTRACT_SHA256 = "ef0401734aefc1b4396e0170d2386cef78ca66181766a33fe4fe0880f9c0e41a";
+// #5022 loyalty: migrations 20290402000000 through 20290402006000 registered after 20290320003281 in the #1857, #1931 and #2117 inventories and skipped by EXACT filename in both filtered replays; 4 pg17 suites and their shared fixture added to both suite lists.
+const LOCKED_PHASE3E_CONTRACT_SHA256 = "c676d499f4d12dd16e47b73189e9cb4ae7f06f531a13394d4aa2885e8350cec7";
 export function phase3eContractRows(manifest) {
   const capabilities = manifest.commandCapabilities?.commands || [];
   const origins = manifest.legacyOrigins || [];
@@ -1562,8 +1563,10 @@ export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
 // [TEST-MOD-APPROVED #4764] Re-banked the two mingla-business files only: Host declares expo-contacts ~15.0.11
 // (the Expo SDK 54 version, phone contacts to guest list; the lock adds that one package). npm re-sorted four
 // existing dependency keys alphabetically; no other version moved. app-mobile unchanged.
-  "mingla-business/package.json": "5be73aa1cc856ed6cc224bdb05075d411fdeb4da0c228fff517b70883509267b",
-  "mingla-business/package-lock.json": "b111a1feb722c87d4dad1eb4fb1b03bba41ec1bbab4e0f4cf381a92af508edeb",
+// [TEST-MOD-APPROVED #5022] Re-banked the two mingla-business files only, after adding the reviewed local
+// `@mingla/loyalty-contract` package (types only) and its lockfile link. No other entry moved; app-mobile unchanged.
+  "mingla-business/package.json": "cb402144345b13c5c63723d6109ac559d9754ccbd126872fd993f7e389074b99",
+  "mingla-business/package-lock.json": "30abd7acbbd09a43cbf30dbaf13750e784ac24b4e849df7ba2bd49c8a1c4a8ba",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other

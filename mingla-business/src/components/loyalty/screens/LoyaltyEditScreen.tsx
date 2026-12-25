@@ -1,0 +1,641 @@
+/**
+ * #5022 — set up or change one program. Every number on this page comes from the
+ * server's sums; this page only asks the questions.
+ */
+import React, { useEffect, useMemo, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import type { LoyaltyHostCard, LoyaltyProgramKind, LoyaltyQuote, LoyaltySaved } from "@mingla/loyalty-contract";
+
+import { space } from "../../../constants/designSystem";
+import { latestOf, useLoyaltyHostCard, useLoyaltyQuote, useSaveLoyaltyProgram } from "../../../hooks/useLoyaltyHost";
+import { useResponsiveLayout } from "../../../hooks/useResponsiveLayout";
+import { canTryAgain, LoyaltyRefusedError, loyaltyProblemWords } from "../../../services/loyaltyHostService";
+import { programMoney } from "../../../utils/creatorProgramFormat";
+import {
+  Card,
+  ListGroup,
+  ProgramButton,
+  ProgramColumns,
+  ProgramLoading,
+  ProgramScreen,
+  SectionLabel,
+  SummaryLine,
+} from "../../programs/ProgramKit";
+import { Button } from "../../ui/Button";
+import { NumberStepper } from "../../ui/NumberStepper";
+import { SimpleConfirmDialog } from "../../ui/SimpleConfirmDialog";
+import { Switch } from "../../ui/Switch";
+import { ChangeSheet, CountsSheet, DaysOffSheet, rewardNeeds, RewardSheet } from "../LoyaltyEditSheets";
+import { AmountField, Choices } from "../LoyaltyFields";
+import { loyaltyText, Note, Problem, Row, sayDone } from "../LoyaltyPieces";
+import {
+  draftOf,
+  formGap,
+  formOf,
+  GIVE_BACK_CHOICES,
+  MAX_REWARDS,
+  newForm,
+  resetToSums,
+  REWARD_DAY_CHOICES,
+  setFreeEvents,
+  spendIsZero,
+  VISITS_MAX,
+  VISITS_MIN,
+  type ProgramForm,
+} from "../loyaltyDraft";
+import { loyaltyHref, oneParam } from "../loyaltyRoutes";
+import { aboutPercent, count, countsLine, keepLastWords, kindName, localToday, MOST_BPS, overThirtyWords, percent } from "../loyaltyWords";
+
+/** Sums are asked for a moment after the last change, not on every key. */
+const ASK_AFTER_MS = 400;
+
+function useSettled<T>(value: T, wait: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), wait);
+    return () => clearTimeout(timer);
+  }, [value, wait]);
+  return settled;
+}
+
+export default function LoyaltyEditScreen(): React.ReactElement {
+  const params = useLocalSearchParams<{
+    id: string | string[];
+    kind?: string | string[];
+    program?: string | string[];
+  }>();
+  const brandId = oneParam(params.id);
+  const programId = oneParam(params.program);
+  const kind: LoyaltyProgramKind = oneParam(params.kind) === "points" ? "points" : "visits";
+  const query = useLoyaltyHostCard(brandId);
+  const card = latestOf(query);
+  const program = programId ? (card?.programs.find((row) => row.programId === programId) ?? null) : null;
+  // Someone else may have set this kind up since the link was made.
+  const already = !programId && card?.programs.find((row) => row.kind === kind && row.stage !== "closed");
+
+  const ended = program?.stage === "closing" || program?.stage === "closed";
+
+  if (card && brandId && card.can.edit && card.on && !already && !ended && (program || !programId)) {
+    return (
+      <EditForm
+        key={program?.programId ?? kind}
+        card={card}
+        programId={programId}
+        kind={program?.kind ?? kind}
+        readCard={() => void query.refetch()}
+      />
+    );
+  }
+  return (
+    <ProgramScreen title="Loyalty" fallback={brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing"}>
+      {!card ? (
+        query.isError ? (
+          <Problem error={query.error} retry={() => void query.refetch()} />
+        ) : (
+          <ProgramLoading label="Loading your loyalty card" />
+        )
+      ) : (
+        <Note testID="loyalty-edit-closed">
+          {!card.can.edit
+            ? "Only owners and admins can change the programs."
+            : !card.on
+              ? "Loyalty is switched off for this brand, so programs can’t be changed."
+              : already
+                ? `${kindName(kind)} is already on your card. Open it from there to change it.`
+                : ended
+                  ? "This program is closing, so it can’t be changed."
+                  : "This program isn’t on your card anymore."}
+        </Note>
+      )}
+    </ProgramScreen>
+  );
+}
+
+function EditForm({
+  card,
+  programId,
+  kind,
+  readCard,
+}: {
+  card: LoyaltyHostCard;
+  programId: string | null;
+  kind: LoyaltyProgramKind;
+  /** What people spend may have changed since the card was read. */
+  readCard: () => void;
+}): React.ReactElement {
+  const router = useRouter();
+  const { isWideDesktop } = useResponsiveLayout();
+  const program = programId ? (card.programs.find((row) => row.programId === programId) ?? null) : null;
+  // The form starts from one version of the program and is saved against that
+  // version, however often the card refreshes underneath it.
+  const [start, setStart] = useState(() => ({
+    form: program ? formOf(program, card, localToday()) : newForm(kind, card),
+    version: program?.lockVersion ?? null,
+  }));
+  const [form, setForm] = useState<ProgramForm>(start.form);
+  const [rewardAt, setRewardAt] = useState<number | null>(null);
+  const [sheet, setSheet] = useState<"counts" | "days" | null>(null);
+  const [change, setChange] = useState<LoyaltySaved | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const save = useSaveLoyaltyProgram(card.brandId);
+
+  const gap = formGap(form, card);
+  const asked = useSettled(form, ASK_AFTER_MS);
+  const draft = useMemo(() => (formGap(asked, card) === null ? draftOf(asked) : null), [asked, card]);
+  const quote = useLoyaltyQuote(card.brandId, draft);
+  const refusal = quote.error instanceof LoyaltyRefusedError ? quote.error : null;
+  const sums = gap ? null : (quote.error ? (refusal?.quote ?? null) : (quote.data ?? null));
+  const settling = gap === null && (asked !== form || quote.isFetching);
+  const mine = sums?.programs.find((row) => row.kind === form.kind);
+
+  const dirty = JSON.stringify(form) !== JSON.stringify(start.form);
+  const running = program !== null && program.stage !== "draft";
+  const stale = save.error instanceof LoyaltyRefusedError && save.error.code === "changed_elsewhere";
+  const ready = gap === null && !settling && !quote.error && quote.data !== undefined && (dirty || !program) && !stale;
+  /** The sums didn’t arrive for a passing reason: the button asks for them again. */
+  const askAgain = gap === null && !settling && quote.error !== null && canTryAgain(quote.error);
+  const back = programId ? loyaltyHref.program(card.brandId, programId) : loyaltyHref.card(card.brandId);
+  const leave = (): void => (router.canGoBack() ? router.back() : router.replace(back as never));
+
+  const put = (next: Partial<ProgramForm>): void => {
+    if (save.error) save.reset();
+    setForm((now) => ({ ...now, ...next }));
+  };
+  /** A change to what the sums start from lets them work everything out again. */
+  const putAndAsk = (next: Partial<ProgramForm>): void => {
+    if (save.error) save.reset();
+    setForm((now) => resetToSums({ ...now, ...next }));
+  };
+
+  const finish = (answer: LoyaltySaved): void => {
+    setChange(null);
+    sayDone("Saved.");
+    if (programId) leave();
+    else router.replace(loyaltyHref.program(card.brandId, answer.program.programId) as never);
+  };
+  const send = (preview: boolean): void => {
+    save.mutate(
+      { draft: draftOf(form), expected: start.version, preview },
+      {
+        onSuccess: (answer) => {
+          if (answer.saved) finish(answer);
+          else if (answer.better.length + answer.worse.length === 0) send(false);
+          else setChange(answer);
+        },
+      },
+    );
+  };
+  const loadLatest = (): void => {
+    if (!program) {
+      router.replace(loyaltyHref.card(card.brandId) as never);
+      return;
+    }
+    const fresh = { form: formOf(program, card, localToday()), version: program.lockVersion };
+    setStart(fresh);
+    setForm(fresh.form);
+    setChange(null);
+    save.reset();
+  };
+
+  const reward = rewardAt === null ? null : (form.rewards[rewardAt] ?? null);
+  const pickedGiveBack = (GIVE_BACK_CHOICES as readonly number[]).includes(form.givebackBps);
+  const dayChoices = [...new Set<number>([...REWARD_DAY_CHOICES, form.rewardDays])].sort((a, b) => a - b);
+
+  const problem =
+    save.error && change === null ? (
+      <Note
+        tone="stop"
+        testID="loyalty-save-problem"
+        action={stale ? <ProgramButton label="See the latest" onPress={loadLatest} testID="loyalty-see-latest" /> : undefined}
+      >
+        {sayWhy(save.error, form.kind, running)}
+      </Note>
+    ) : null;
+
+  const rewards = (
+    <>
+      <SectionLabel>{form.kind === "visits" ? "The reward" : "The rewards"}</SectionLabel>
+      <ListGroup>
+        {form.rewards.map((row, index) => (
+          <Row
+            key={row.key ?? `new-${index}`}
+            icon="gift"
+            title={row.title}
+            detail={`Worth ${programMoney(row.worthMinor, card.currency)}${row.checkId ? ". Check their age" : ""}`}
+            value={settling ? undefined : rewardNeeds(form.kind, mine, index)}
+            onPress={() => setRewardAt(index)}
+            testID={`loyalty-reward-${index}`}
+          />
+        ))}
+        {form.rewards.length < MAX_REWARDS[form.kind] ? (
+          <Row
+            icon="plus"
+            title={form.rewards.length === 0 ? "Add a reward" : "Add another reward"}
+            detail={form.rewards.length === 0 ? "A drink, money off, a free ticket" : null}
+            onPress={() => setRewardAt(form.rewards.length)}
+            testID="loyalty-reward-add"
+          />
+        ) : null}
+      </ListGroup>
+    </>
+  );
+
+  const spend = (
+    <>
+      <SectionLabel>What people usually spend</SectionLabel>
+      {card.usualSpend.enough && card.usualSpend.minor > 0 ? (
+        <Note testID="loyalty-spend-measured">
+          {`${programMoney(card.usualSpend.minor, card.currency)} each time they come, from ${count(card.usualSpend.checkIns, "check-in", "check-ins")} in the last 90 days. Mingla keeps this up to date for you.`}
+        </Note>
+      ) : spendIsZero(card) ? (
+        <Note testID="loyalty-spend-zero">Your recent events were free, so there’s no spend to work from.</Note>
+      ) : (
+        <>
+          {form.kind === "visits" ? (
+            <View style={styles.switchRow}>
+              <View style={styles.grow}>
+                <Text style={loyaltyText.strong}>My events are free</Text>
+                <Text style={loyaltyText.soft}>{keepLastWords("You choose how many visits it takes.")}</Text>
+              </View>
+              <Switch
+                value={form.freeEvents}
+                onValueChange={(free) => {
+                  if (save.error) save.reset();
+                  setForm((now) => setFreeEvents(now, free));
+                }}
+                accessibilityLabel="My events are free"
+                testID="loyalty-free-events"
+              />
+            </View>
+          ) : null}
+          {!form.freeEvents ? (
+            <AmountField
+              label="Usual spend each time"
+              minor={form.usualSpendMinor}
+              currency={card.currency}
+              onChange={(usualSpendMinor) => putAndAsk({ usualSpendMinor })}
+              help="Your best guess. Once 20 people have been checked in, Mingla uses what they really spend."
+              testID="loyalty-usual-spend"
+            />
+          ) : null}
+        </>
+      )}
+    </>
+  );
+
+  const giveBack = form.freeEvents ? null : (
+    <>
+      <SectionLabel>How much to give back</SectionLabel>
+      <Choices
+        label="How much to give back"
+        options={GIVE_BACK_CHOICES.map((bps) => ({
+          value: bps as number,
+          label: percent(bps),
+        }))}
+        value={pickedGiveBack ? form.givebackBps : -1}
+        onChange={(givebackBps) => putAndAsk({ givebackBps })}
+        testID="loyalty-giveback"
+      />
+      <NumberStepper
+        label="Percent of sales"
+        value={Math.round(form.givebackBps / 100)}
+        min={1}
+        max={30}
+        onChange={(whole) => putAndAsk({ givebackBps: whole * 100 })}
+        testID="loyalty-giveback-exact"
+      />
+      <Text style={loyaltyText.soft}>
+        {keepLastWords("10% suits most hosts. It’s for your whole card, so with Visits and Points both on, each gets half.")}
+      </Text>
+    </>
+  );
+
+  const suggested = mine?.visitsWanted ?? null;
+  const visits =
+    form.kind === "visits" && (form.freeEvents || (mine?.visitsNeeded ?? form.visitsNeeded) !== null) ? (
+      <>
+        <SectionLabel>Visits to fill it</SectionLabel>
+        <NumberStepper
+          label="Visits"
+          value={form.visitsNeeded ?? mine?.visitsNeeded ?? VISITS_MIN}
+          min={VISITS_MIN}
+          max={VISITS_MAX}
+          onChange={(visitsNeeded) => put({ visitsNeeded })}
+          testID="loyalty-visits"
+        />
+        {!form.freeEvents && form.visitsNeeded !== null && suggested !== null && suggested !== form.visitsNeeded && !settling ? (
+          <Note
+            testID="loyalty-visits-suggested"
+            action={<ProgramButton label="Use the suggestion" onPress={() => put({ visitsNeeded: null })} />}
+          >
+            {`At ${percent(form.givebackBps)}, the sums say ${count(suggested, "visit", "visits")}.`}
+          </Note>
+        ) : null}
+      </>
+    ) : null;
+
+  const rules = (
+    <>
+      <SectionLabel>The rules</SectionLabel>
+      <ListGroup>
+        <Row title="What counts" value={countsLine(form.counts)} onPress={() => setSheet("counts")} testID="loyalty-counts" />
+        <Row
+          title="Days off"
+          detail="When rewards can’t be used"
+          value={form.blackoutDays.length === 0 ? "None" : count(form.blackoutDays.length, "day", "days")}
+          onPress={() => setSheet("days")}
+          testID="loyalty-days"
+        />
+      </ListGroup>
+      <Text style={loyaltyText.label}>Days to use a reward</Text>
+      <Choices
+        label="Days to use a reward"
+        options={dayChoices.map((days) => ({ value: days, label: String(days) }))}
+        value={form.rewardDays}
+        onChange={(rewardDays) => put({ rewardDays })}
+        testID="loyalty-reward-days"
+      />
+    </>
+  );
+
+  const answer = (
+    <Sums
+      gap={gap}
+      settling={settling}
+      quote={sums}
+      kind={form.kind}
+      error={gap ? null : quote.error}
+      retry={() => void quote.refetch()}
+      card={card}
+      running={running}
+      notFree={() => {
+        if (save.error) save.reset();
+        setForm((now) => setFreeEvents(now, false));
+        readCard();
+      }}
+      currency={card.currency}
+    />
+  );
+
+  return (
+    <ProgramScreen
+      title={programId ? `Edit ${kindName(form.kind)}` : `Add ${kindName(form.kind)}`}
+      fallback={back}
+      desktopWidth="detail"
+      onBack={() => (dirty ? setLeaving(true) : leave())}
+      testID="loyalty-edit-screen"
+      footer={
+        <>
+          {problem}
+          <Button
+            label={askAgain ? "Try again" : running ? "See what changes" : "Save"}
+            size="lg"
+            fullWidth
+            disabled={askAgain ? false : !ready || save.isPending}
+            loading={save.isPending && change === null}
+            onPress={askAgain ? () => void quote.refetch() : () => send(running)}
+            testID="loyalty-save"
+          />
+        </>
+      }
+      overlay={
+        <>
+          <RewardSheet
+            open={rewardAt !== null}
+            reward={reward}
+            kind={form.kind}
+            currency={card.currency}
+            onClose={() => setRewardAt(null)}
+            onSave={(next) => {
+              const rows = [...form.rewards];
+              rows[rewardAt ?? rows.length] = next;
+              // A new worth on a visits program changes how many visits it takes.
+              if (form.kind === "visits" && next.worthMinor !== reward?.worthMinor) putAndAsk({ rewards: rows });
+              else put({ rewards: rows });
+              setRewardAt(null);
+            }}
+            onRemove={
+              reward && form.rewards.length > 1
+                ? () => {
+                    put({ rewards: form.rewards.filter((_, index) => index !== rewardAt) });
+                    setRewardAt(null);
+                  }
+                : null
+            }
+          />
+          <CountsSheet
+            open={sheet === "counts"}
+            brandId={card.brandId}
+            counts={form.counts}
+            onClose={() => setSheet(null)}
+            onSave={(counts) => {
+              put({ counts });
+              setSheet(null);
+            }}
+          />
+          <DaysOffSheet
+            open={sheet === "days"}
+            days={form.blackoutDays}
+            onClose={() => setSheet(null)}
+            onSave={(blackoutDays) => {
+              put({ blackoutDays });
+              setSheet(null);
+            }}
+          />
+          <ChangeSheet
+            change={change}
+            kind={form.kind}
+            saving={save.isPending}
+            error={save.error}
+            onSave={() => send(false)}
+            onLatest={loadLatest}
+            onClose={() => setChange(null)}
+          />
+          <SimpleConfirmDialog
+            visible={leaving}
+            onClose={() => setLeaving(false)}
+            onConfirm={() => {
+              setLeaving(false);
+              leave();
+            }}
+            title="Leave without saving?"
+            description="What you changed here will be lost."
+            confirmLabel="Leave"
+            cancelLabel="Stay"
+            destructive
+            testID="loyalty-leave"
+          />
+        </>
+      }
+    >
+      {isWideDesktop ? (
+        <ProgramColumns
+          primary={
+            <>
+              {rewards}
+              {spend}
+              {giveBack}
+              {visits}
+              {rules}
+            </>
+          }
+          support={answer}
+        />
+      ) : (
+        <>
+          {rewards}
+          {spend}
+          {giveBack}
+          {visits}
+          {answer}
+          {rules}
+        </>
+      )}
+    </ProgramScreen>
+  );
+}
+
+/** Why it can't be saved, and what to change. */
+function sayWhy(error: unknown, kind: LoyaltyProgramKind, running: boolean): string {
+  const code = error instanceof LoyaltyRefusedError ? error.code : null;
+  if (code === "not_free") {
+    return "People have paid for your recent events, so these can’t count as free. Say what people usually spend instead.";
+  }
+  const over = code === "over_thirty" ? overThirtyWords((error as LoyaltyRefusedError).quote, kind, running) : null;
+  return over ?? loyaltyProblemWords(error);
+}
+
+/** The answer: what this costs, and whether it's a good deal for guests. */
+function Sums({
+  gap,
+  settling,
+  quote,
+  kind,
+  error,
+  retry,
+  card,
+  running,
+  notFree,
+  currency,
+}: {
+  gap: string | null;
+  settling: boolean;
+  quote: LoyaltyQuote | null;
+  kind: LoyaltyProgramKind;
+  error: Error | null;
+  retry: () => void;
+  card: LoyaltyHostCard;
+  /** Guests can already be collecting on this program. */
+  running: boolean;
+  notFree: () => void;
+  currency: string;
+}): React.ReactElement {
+  const mine = quote?.programs.find((row) => row.kind === kind);
+  const free = quote?.usualSpendFrom === "free";
+  const refused = error instanceof LoyaltyRefusedError ? error.code : null;
+  const over = quote !== null && quote.totalBps > MOST_BPS;
+  const closing = card.programs.some((program) => program.stage === "closing");
+  const held = closing || card.programs.some((program) => program.stage === "live" || program.stage === "stopped");
+  const split = quote !== null && quote.shareBps !== quote.givebackBps;
+  return (
+    <>
+      <SectionLabel>What it comes to</SectionLabel>
+      {gap ? (
+        <Note testID="loyalty-sums-gap">{gap}</Note>
+      ) : settling ? (
+        <ProgramLoading label="Working it out" />
+      ) : (
+        <>
+          {error ? (
+            <Note
+              tone="stop"
+              testID="loyalty-sums-stop"
+              action={
+                canTryAgain(error) ? (
+                  <ProgramButton label="Try again" onPress={retry} />
+                ) : refused === "not_free" ? (
+                  <ProgramButton label="My events aren’t free" onPress={notFree} testID="loyalty-not-free" />
+                ) : undefined
+              }
+            >
+              {sayWhy(error, kind, running)}
+            </Note>
+          ) : null}
+          {quote && mine ? (
+            <Card>
+              {kind === "visits" && mine.visitsNeeded !== null ? (
+                <Text style={loyaltyText.strong}>
+                  {keepLastWords(
+                    mine.tooFar && mine.visitsWanted !== null
+                      ? `This would take ${count(mine.visitsWanted, "visit", "visits")}. The most is ${VISITS_MAX}.`
+                      : `${mine.rewards[0]?.title ?? "The reward"} after ${count(mine.visitsNeeded, "visit", "visits")}`,
+                  )}
+                </Text>
+              ) : null}
+              {kind === "points"
+                ? mine.rewards.map((row, index) => (
+                    <SummaryLine
+                      key={`${row.title}-${index}`}
+                      label={row.title}
+                      value={`${count(row.price ?? 0, "point", "points")}${row.visits !== null ? `, about ${count(row.visits, "visit", "visits")}` : ""}`}
+                    />
+                  ))
+                : null}
+              {mine.months !== null && !mine.tooFar ? (
+                <SummaryLine label="A regular gets there in" value={`About ${count(mine.months, "month", "months")}`} />
+              ) : null}
+              <SummaryLine
+                label={kind === "visits" ? "A full card costs you" : "Your top reward costs you"}
+                value={programMoney(mine.costMinor, currency)}
+              />
+              {mine.freeVisitPoints !== null ? (
+                <SummaryLine label="A free visit earns" value={count(mine.freeVisitPoints, "point", "points")} />
+              ) : null}
+              {mine.dayCapPoints !== null ? (
+                <SummaryLine label="Most points in one day" value={mine.dayCapPoints.toLocaleString("en-US")} />
+              ) : null}
+              {!free ? (
+                <>
+                  <SummaryLine label={`${kindName(kind)} gives back`} value={`About ${percent(mine.backBps)}`} />
+                  {split || quote.totalBps !== mine.backBps ? (
+                    <SummaryLine label="Whole card gives back" value={`About ${percent(quote.totalBps)}`} strong />
+                  ) : null}
+                  {held ? (
+                    <Text style={loyaltyText.soft} testID="loyalty-sums-held">
+                      {keepLastWords(
+                        `The whole card counts the best deal any guest still has${closing ? ", and programs that are closing" : ""}.`,
+                      )}
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
+              {mine.freeVisitCostMinor > 0 ? (
+                <Text style={loyaltyText.soft}>
+                  {keepLastWords(
+                    `Each free visit can add up to ${programMoney(mine.freeVisitCostMinor, currency)} on top.`,
+                  )}
+                </Text>
+              ) : null}
+            </Card>
+          ) : null}
+          {quote && !error && quote.warn ? (
+            <Note tone="warn" testID="loyalty-sums-warn">
+              {over
+                ? `Your whole card gives back ${aboutPercent(quote.totalBps)}, because of deals guests still have. A change can still be saved, as long as it doesn’t add to that.`
+                : `Your whole card would give back about ${percent(quote.totalBps)}. That’s a lot. Under 15% is safer.`}
+            </Note>
+          ) : null}
+          {quote && !error && free ? (
+            <Note testID="loyalty-sums-free">Nobody pays at your events, so the cost is just the reward itself.</Note>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  switchRow: { flexDirection: "row", alignItems: "center", gap: space[4], paddingVertical: space[2] },
+  grow: { flex: 1, minWidth: 0, gap: 2 },
+});

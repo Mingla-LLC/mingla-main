@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/discount-maintenance-sweep/__tests__/issue_5022_loyalty_round.implementor.test.ts",
+  "lane": "stripe-deno",
+  "orderKey": "issue-5022-loyalty-round-implementor",
+  "profile": "deno-1.46-stripe"
+}

@@ -56,6 +56,8 @@ import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Pill } from "../../../../src/components/ui/Pill";
 import { Sheet } from "../../../../src/components/ui/Sheet";
 import { Toast } from "../../../../src/components/ui/Toast";
+import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
+import { LoyaltyCardButton, useListTouch } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
 import { newUuid } from "../../../../src/lib/secureId";
 
 // ---- Helpers --------------------------------------------------------
@@ -224,6 +226,7 @@ export default function GuestDetailRoute(): React.ReactElement {
     guestId: string | string[];
   }>();
   const eventId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const { touch, watch } = useListTouch(eventId);
   const rawGuestId = Array.isArray(params.guestId)
     ? params.guestId[0]
     : params.guestId;
@@ -379,10 +382,12 @@ export default function GuestDetailRoute(): React.ReactElement {
   // issue #3827 — Admit goes through the SAME server check as a QR scan
   // (guest-list `admit` → biz_ticket_admit_by_id → biz_ticket_scan). It
   // replaces "Mark checked in", which only wrote this phone's scan log.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null); // #5022
   const handleAdmit = useCallback(
     async (ticketId: string, guestName: string): Promise<void> => {
       if (typeof eventId !== "string" || admittingId !== null) return;
       setAdmittingId(ticketId);
+      setLoyaltyFor(null);
       try {
         const res = await (await loadGuestList()).admitTicket({ eventId, ticketId });
         if (res.result === "success") showToast(`${guestName} checked in`);
@@ -391,6 +396,9 @@ export default function GuestDetailRoute(): React.ReactElement {
         else if (res.result === "not_yet_open") showToast("Doors aren't open yet");
         else if (res.result === "event_ended") showToast("This event has ended.");
         else showToast("Ticket not found");
+        if (res.result === "success" || res.result === "duplicate") {
+          setLoyaltyFor(justCheckedIn(`ticket:${ticketId}`));
+        }
         refreshGuestTruth();
       } catch (error) {
         showToast(guestListMessage(error, "Couldn't reach Mingla. Check your connection and try again."));
@@ -589,6 +597,9 @@ export default function GuestDetailRoute(): React.ReactElement {
     : null;
   const isCancelled = isOrder && order.status === "cancelled";
   // The server refuses a cancel once ANY ticket has a first admission.
+  const insideTicketIds = ticketRows
+    .filter((t) => t.state === "checked_in" || t.admittedEarlierDay)
+    .map((t) => t.ticketId);
   const anyCheckedIn = ticketRows.some((t) => t.usedAt !== null);
   // Cycle 12 — door narrowing. After the not-found shell guards above,
   // when parsed.kind === "door" then sale is non-null.
@@ -637,6 +648,7 @@ export default function GuestDetailRoute(): React.ReactElement {
         styles.host,
         { paddingTop: insets.top, backgroundColor: color.canvas },
       ]}
+      {...watch}
     >
       {/* Chrome */}
       <View style={styles.chromeRow}>
@@ -786,6 +798,23 @@ export default function GuestDetailRoute(): React.ReactElement {
                   ) : null}
                 </View>
               ))}
+              {/* #5022 — their loyalty card again, once they're in. */}
+              {canDoorScan && typeof eventId === "string" ? (
+                <LoyaltyCardButton
+                  eventId={eventId}
+                  guestName={name}
+                  isIn={insideTicketIds.length > 0}
+                  touch={touch}
+                  style={styles.loyaltyOpen}
+                  onPress={() =>
+                    setLoyaltyFor(
+                      openedByName(
+                        insideTicketIds.length === 1 ? `ticket:${insideTicketIds[0]}` : `order:${order.id}`,
+                      ),
+                    )
+                  }
+                />
+              ) : null}
             </View>
           ) : isDoor ? (
             <View style={styles.ticketRowsList}>
@@ -1149,6 +1178,10 @@ export default function GuestDetailRoute(): React.ReactElement {
       ) : null}
 
       {/* Toast */}
+      {typeof eventId === "string" ? (
+        <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
+      ) : null}
+
       <View style={styles.toastWrap} pointerEvents="box-none">
         <Toast
           visible={toast.visible}
@@ -1350,6 +1383,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: color.text3,
   },
+  loyaltyOpen: { alignSelf: "flex-start", marginTop: space[2] },
   perTicketCtaWrap: {
     alignSelf: "flex-end",
   },

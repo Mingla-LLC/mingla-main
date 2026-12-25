@@ -83,7 +83,7 @@ const guest = (n: number, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const mountPopup = async (): Promise<Renderer> => {
+const mountPopup = async (formHandoff?: (close: () => void) => React.ReactNode): Promise<Renderer> => {
   let tree: Renderer | null = null;
   await act(async () => {
     tree = TestRenderer.create(
@@ -92,6 +92,7 @@ const mountPopup = async (): Promise<Renderer> => {
         palette={palette}
         theme={theme}
         showCalendarNudge
+        formHandoff={formHandoff}
         onClose={() => undefined}
         onCopyText={() => undefined}
         details={{
@@ -196,4 +197,26 @@ test("R2-2: without an injected input, react-native's TextInput (Host, buyer web
   });
   const search = host(tree as unknown as Renderer, "issue-4508-rsvp-party-friend-search");
   expect(search.type).toBe("TextInput");
+});
+
+test("#5022: a block that turns out to be nothing leaves no gap in the popup", async () => {
+  const Nothing = (): null => null; // What the loyalty line is while loyalty is off.
+  const tree = await mountPopup(() => <Nothing />);
+  const box = host(tree, "issue-4541-rsvp-form-handoff");
+  expect(box.children.some((child) => typeof child === "string" || (child as TestNode).children.length > 0)).toBe(false);
+  expect(Object.values(flat(box.props.style ?? {}))).toEqual([]);
+});
+
+test("#5022: the questions after an RSVP keep the space they had, on web and in the app", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const read = (file: string): string => require("fs").readFileSync(require("path").join(__dirname, "../../../../..", file), "utf8");
+  for (const [file, block] of [
+    ["mingla-business/src/components/event/PublicEventPage.tsx", "<RsvpFormHandoff"],
+    ["app-mobile/src/screens/Event/ConsumerEventDetailScreen.tsx", "<RsvpFormHandoffBlock"],
+  ]) {
+    const source = read(file);
+    const at = source.indexOf(`${block}\n`);
+    expect(at).toBeGreaterThan(0);
+    expect(source.slice(at - 160, at)).toContain("marginTop: 12, marginBottom: 4");
+  }
 });

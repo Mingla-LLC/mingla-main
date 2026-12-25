@@ -1949,7 +1949,11 @@ INSERT INTO public.conversation_participants(conversation_id, user_id)
 VALUES (public.issue_4459_ensure_brand_guest_chat('45085000-0000-4000-8000-000000000002'),
   '45085000-0000-4000-8000-000000000012')
 ON CONFLICT (conversation_id, user_id) DO NOTHING;
--- The state before #4508: no claimed_at column at all.
+-- The state before #4508: no claimed_at column at all. Triggers added since
+-- that watch the column go with it, so they are put back afterwards: later
+-- suites run on this same database.
+CREATE TEMP TABLE i4508_triggers AS SELECT tgname, pg_get_triggerdef(oid) AS def, tgenabled FROM pg_trigger
+  WHERE tgrelid = 'public.event_rsvp_guests'::regclass AND NOT tgisinternal;
 ALTER TABLE public.event_rsvp_guests DROP COLUMN claimed_at CASCADE;
 \ir ../20281119014508_issue_4508_bring_a_friend.sql
 DO $n6$
@@ -1981,6 +1985,7 @@ VALUES (public.issue_4459_ensure_brand_guest_chat('45085000-0000-4000-8000-00000
 ON CONFLICT (conversation_id, user_id) DO NOTHING;
 \ir ../20281119014508_issue_4508_bring_a_friend.sql
 DO $n6b$
+DECLARE v_was record;
 BEGIN
   PERFORM pg_temp.ok((SELECT claimed_at IS NULL FROM public.event_rsvp_guests
                        WHERE id = '45085000-0000-4000-8000-000000000006'),
@@ -1993,6 +1998,14 @@ BEGIN
       WHERE conversation_id = public.issue_4459_ensure_brand_guest_chat('45085000-0000-4000-8000-000000000002')
         AND user_id = '45085000-0000-4000-8000-000000000012'),
     'N-6: the legacy member stays');
+  -- Every trigger the table had is there again, exactly as it was.
+  FOR v_was IN SELECT * FROM i4508_triggers t WHERE NOT EXISTS (SELECT 1 FROM pg_trigger g
+      WHERE g.tgrelid = 'public.event_rsvp_guests'::regclass AND g.tgname = t.tgname) LOOP
+    EXECUTE v_was.def;
+  END LOOP;
+  PERFORM pg_temp.ok(NOT EXISTS (SELECT 1 FROM i4508_triggers t LEFT JOIN pg_trigger g ON g.tgrelid = 'public.event_rsvp_guests'::regclass
+      AND g.tgname = t.tgname WHERE g.oid IS NULL OR pg_get_triggerdef(g.oid) <> t.def OR g.tgenabled <> t.tgenabled),
+    'N-6: the table keeps every trigger it had before this suite took the column away');
   RAISE NOTICE '#4508 legacy matches: all cases passed';
 END
 $n6b$;

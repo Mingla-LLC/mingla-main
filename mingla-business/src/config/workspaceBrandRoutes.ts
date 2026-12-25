@@ -72,6 +72,8 @@ const BRAND_SCREENS: ReadonlySet<string> = new Set([
   "creators/roster",
   "creators/results",
   "referrals",
+  "loyalty",
+  "loyalty/regulars",
   "promote",
 ]);
 
@@ -80,6 +82,7 @@ const BRAND_SECTION_ROOTS: ReadonlySet<string> = new Set([
   "payments",
   "creators",
   "discounts",
+  "loyalty",
 ]);
 
 /** Blast sections (the Promote workspace); each is a list for the current brand. */

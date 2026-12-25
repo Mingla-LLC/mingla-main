@@ -41,6 +41,11 @@ export function liveBrandDeleteDeps(supabase: any, userId: string): BrandDeleteD
         paystack_subaccount_code: data?.providers?.paystack_subaccount_code ?? null,
       };
     },
+    closeLoyalty: async (brandId) => {
+      const { data, error } = await supabase.rpc("loyalty_close_for_delete", { p_brand_id: brandId });
+      if (error) throw new Error(error.message);
+      return data ?? null;
+    },
     stripeBalance: async (accountId) => {
       const stripe: any = stripeBalances();
       const balance = await withTimeout<any>(
@@ -74,7 +79,7 @@ export function liveBrandDeleteDeps(supabase: any, userId: string): BrandDeleteD
         p_user_id: uid,
         p_mode: mode,
       });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error([error.message, error.details].filter(Boolean).join(" "));
       return (data ?? {}) as Record<string, unknown>;
     },
     audit: async (action, after) => {

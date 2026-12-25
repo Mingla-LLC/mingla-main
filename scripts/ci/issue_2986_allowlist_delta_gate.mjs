@@ -597,8 +597,51 @@ const expectedAfter4931 = (base) => {
     .replace(`${I4931_ANCHOR}\n`, `${I4931_ANCHOR}\n${I4931_BLOCK}\n`);
 };
 
+// #5022 — twentieth binding amendment. Exactly ONE intended-public reader: what a
+// host's loyalty card offers, on a host or event page before sign-in. It sits
+// directly after the #4931 phone removal and advances the intended-public count by one.
+// Applied LAST, like #4931: a base that already carries it is first rewound.
+const I5022_OLD_HEADER = I4931_NEW_HEADER;
+const I5022_NEW_HEADER =
+  "# Signature count: 223 (intended-public 49, internally-gated 108, predicate/read-helper 63, PostGIS 3).";
+const I5022_ANCHOR = I4931_SIGNATURES[0];
+const I5022_SIGNATURES = ["loyalty_offer(p_brand_id uuid, p_event_id uuid)"];
+const I5022_BLOCK = [
+  "# #5022: what a host's loyalty card offers, on a host or event page before sign-in; the brand's name, the public deal and whether the event counts, NULL when the brand has no loyalty. No guest, order or money data.",
+  I5022_SIGNATURES[0],
+].join("\n");
+const I5022_NAMES = ["loyalty_offer("];
+const has5022Lookalike = (text) => I5022_NAMES.some((name) => text.includes(name)) || text.includes("# #5022");
+const rewind5022 = (base) => {
+  if (
+    I5022_SIGNATURES.every((signature) => countExactLine(base, signature) === 1) &&
+    base.includes(`${I5022_ANCHOR}\n${I5022_BLOCK}\n`) &&
+    countExactLine(base, I5022_NEW_HEADER) === 1
+  ) {
+    return base
+      .replace(`${I5022_ANCHOR}\n${I5022_BLOCK}\n`, `${I5022_ANCHOR}\n`)
+      .replace(I5022_NEW_HEADER, I5022_OLD_HEADER);
+  }
+  if (has5022Lookalike(base) || countExactLine(base, I5022_NEW_HEADER) !== 0) {
+    throw new Error("base contains a partial or lookalike #5022 loyalty reader");
+  }
+  return base;
+};
+const expectedAfter5022 = (base) => {
+  if (has5022Lookalike(base)) throw new Error("base contains a partial or lookalike #5022 loyalty reader");
+  if (countExactLine(base, I5022_OLD_HEADER) !== 1) {
+    throw new Error("base #5022 count-header anchor is absent or duplicated");
+  }
+  if (countExactLine(base, I5022_ANCHOR) !== 1) {
+    throw new Error("base #5022 insertion anchor is absent or duplicated");
+  }
+  return base
+    .replace(I5022_OLD_HEADER, I5022_NEW_HEADER)
+    .replace(`${I5022_ANCHOR}\n`, `${I5022_ANCHOR}\n${I5022_BLOCK}\n`);
+};
+
 // The count header every later amendment leaves in place.
-const CURRENT_HEADER = I4931_NEW_HEADER;
+const CURRENT_HEADER = I5022_NEW_HEADER;
 
 const countExactLine = (source, expected) => source.split(/\r?\n/).filter((line) => line.trim() === expected).length;
 
@@ -839,8 +882,8 @@ const expectedAfter4318Cities = (base) => {
 };
 
 export const expectedAllowlist = (input) => {
-  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(rewind4943(rewind4847(rewind4931(input)))))));
-  return expectedAfter4931(expectedAfter4847(expectedAfter4943(expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
+  const base = rewind4318Fast(rewind4452(rewind4490(rewind4636(rewind4943(rewind4847(rewind4931(rewind5022(input))))))));
+  return expectedAfter5022(expectedAfter4931(expectedAfter4847(expectedAfter4943(expectedAfter4636(expectedAfter4490(expectedAfter4452(expectedAfter4318Fast(expectedAfter4318Cities(expectedAfter4318(expectedAfter4137(
     expectedAfter2829(
       expectedAfter3872Public(
         expectedAfter4111(
@@ -852,7 +895,7 @@ export const expectedAllowlist = (input) => {
         ),
       ),
     ),
-  ))))))))));
+  )))))))))));
 };
 
 export const validate = ({ baseAllowlist, currentAllowlist }) => {
@@ -865,7 +908,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
   }
   if (expected && currentAllowlist !== expected) {
     failures.push(
-      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers, the #4943 serving readers, the #4847 moved-form reader, and the #4931 phone removal",
+      "allowlist delta is not the exact #2986 pair/comments/header correction plus the exact #3426 reader, #3281 R3 slot reader, #3697 pixel-mode reader, #3682 aggregate follower-count readers, #3872 R1 display readers, #4111 brand-page enquiry readers, #3872 R3/R4 public creator, Local and referral readers, #2829 W4 public trip-guide reader, #4137 Blog readers, #4318 /links week and places readers, the #4318 /links live-cities reader, the #4452 site page readers, the #4490 venue page and deck readers, and the #4636 staff page readers, the #4943 serving readers, the #4847 moved-form reader, the #4931 phone removal, and the #5022 loyalty reader",
     );
   }
   for (const signature of [
@@ -890,6 +933,7 @@ export const validate = ({ baseAllowlist, currentAllowlist }) => {
     ...I4943_SIGNATURES,
     ...I4847_SIGNATURES,
     ...I4931_SIGNATURES,
+    ...I5022_SIGNATURES,
   ]) {
     if (countExactLine(currentAllowlist, signature) !== 1) failures.push(`signature must occur exactly once: ${signature}`);
   }
@@ -1134,6 +1178,15 @@ const runSelfTest = () => {
     ["#4931 lookalike overload", `${head}unregister_push_device(p_user_id uuid)\n`, false],
     ["#4931 plus a forged neighbour", head.replace(`${I4931_BLOCK}\n`, `${I4931_BLOCK}\nforged_neighbour_function()\n`), false],
     ["#4931 count not corrected", head.replace(CURRENT_HEADER, I4931_OLD_HEADER), false],
+    // #5022 — the twentieth amendment is exactly one reader and its comment.
+    ["#5022 block missing", head.replace(`${I5022_BLOCK}\n`, ""), false],
+    ["#5022 block missing, count kept", head.replace(`${I5022_BLOCK}\n`, "").replace(CURRENT_HEADER, I5022_OLD_HEADER), false],
+    ["#5022 reader dropped", head.replace(`\n${I5022_SIGNATURES[0]}\n`, "\n"), false],
+    ["#5022 comment substituted", head.replace("# #5022: what a host's loyalty card offers", "# #5022: approved somehow"), false],
+    ["#5022 signature changed", head.replace(`\n${I5022_SIGNATURES[0]}\n`, "\nloyalty_offer(p_brand_id uuid)\n"), false],
+    ["#5022 lookalike overload", `${head}loyalty_offer(p_event_id uuid)\n`, false],
+    ["#5022 plus a forged neighbour", head.replace(`${I5022_BLOCK}\n`, `${I5022_BLOCK}\nforged_neighbour_function()\n`), false],
+    ["#5022 count not corrected", head.replace(CURRENT_HEADER, I5022_OLD_HEADER), false],
   ];
   for (const [name, candidate, shouldPass] of cases) {
     const passed = validate({ baseAllowlist: base, currentAllowlist: candidate }).length === 0;

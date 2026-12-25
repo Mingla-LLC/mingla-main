@@ -60,6 +60,8 @@ import { QuestionsCard } from "../../../src/components/forms/QuestionsCard";
 import { EarnBySharingCard } from "../../../src/components/wallet/EarnBySharingCard";
 import { BrandGuestChatBookingAction } from "../../../src/components/purchases/BrandGuestChatBookingAction";
 import { Icon } from "../../../src/components/ui/Icon";
+import { LoyaltyOfferLine, loyaltyLineColors } from "../../../src/components/loyalty/LoyaltyOfferLine";
+import { loyaltyTicketEventId } from "../../../src/utils/loyaltyModel";
 import { toastManager } from "../../../src/components/ui/Toast";
 // #4261: the online event link opens in Mingla's in-app browser.
 import { useOpenInMingla } from "../../../src/components/InAppBrowserProvider";
@@ -406,6 +408,7 @@ export default function PurchaseDetailRoute(): React.ReactElement {
   const rsvpPassRow = useLatchedValue(rsvp);
   const followedBrandId =
     order?.brandId ?? rsvp?.brandId ?? reservation?.brand_id ?? null;
+  const loyaltyEventId = loyaltyTicketEventId(order, rsvpPending ? null : rsvp, item?.endsAt ?? null);
   const followedBrandName =
     order?.brandName ?? rsvp?.brandName ?? reservation?.brand_name ?? null;
   const followedBrandSlug =
@@ -1424,6 +1427,16 @@ export default function PurchaseDetailRoute(): React.ReactElement {
                 listingId={order.eventId}
                 listingKind="event"
                 title={item.title}
+              />
+            ) : null}
+
+            {/* #5022 — a ticket still to come, for an event that counts toward
+                the host's loyalty card. */}
+            {loyaltyEventId !== null ? (
+              <LoyaltyOfferLine
+                brandId={followedBrandId}
+                eventId={loyaltyEventId}
+                colors={loyaltyLineColors(TICKET_MAPS_PALETTE)}
               />
             ) : null}
 

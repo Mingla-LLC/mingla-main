@@ -102,6 +102,7 @@
     "@mingla/form-rendering": "file:../packages/form-rendering",
     "@mingla/help-content": "file:../packages/help-content",
     "@mingla/location-input": "file:../packages/location-input",
+    "@mingla/loyalty-contract": "file:../packages/loyalty-contract",
     "@mingla/offering-rendering": "file:../packages/offering-rendering",
     "@mingla/payments-native": "file:../packages/payments-native",
     "@mingla/phone-input": "file:../packages/phone-input",

@@ -235,6 +235,7 @@ import { toastManager } from "../../components/ui/Toast";
 import { useBrandFollowerCount } from "../../hooks/useBrandFollowerCount";
 import { useFollowerCountLabels } from "../../hooks/useFollowerCountLabels";
 import { PresentedByFollowAndMessage } from "../../components/brandEnquiry/PresentedByFollowAndMessage";
+import { LoyaltyOfferLine, loyaltyLineColors } from "../../components/loyalty/LoyaltyOfferLine";
 import { EventWhenYoudGo } from "../../components/expandedCard/EventWhenYoudGo";
 import { useAppStore } from "../../store/appStore";
 // META-ORCH-1187 [Growth Analytics Hub] — purchase conversion capture (PostHog
@@ -1977,15 +1978,17 @@ export default function ConsumerEventDetailScreen({
   const rsvpFormHandoff = useCallback(
     (close: () => void): React.ReactNode =>
       rsvpHandoffId === null || user === null ? null : (
-        <React.Suspense fallback={null}>
-          <RsvpFormHandoffBlock
-            kind="rsvp"
-            subjectId={rsvpHandoffId}
-            from="rsvp"
-            onBeforeAnswer={close}
-            onLater={close}
-          />
-        </React.Suspense>
+        <View style={{ marginTop: 12, marginBottom: 4 }}>
+          <React.Suspense fallback={null}>
+            <RsvpFormHandoffBlock
+              kind="rsvp"
+              subjectId={rsvpHandoffId}
+              from="rsvp"
+              onBeforeAnswer={close}
+              onLater={close}
+            />
+          </React.Suspense>
+        </View>
       ),
     [rsvpHandoffId, user],
   );
@@ -2387,6 +2390,12 @@ export default function ConsumerEventDetailScreen({
           brandSlug={seed.brandSlug}
           eventSlug={seed.eventSlug}
           palette={palette}
+        />
+        {/* #5022 — only when this event counts toward the host's loyalty card. */}
+        <LoyaltyOfferLine
+          brandId={seed.brandId ?? null}
+          eventId={seed.eventId}
+          colors={loyaltyLineColors(palette)}
         />
       </>
     ) : undefined;

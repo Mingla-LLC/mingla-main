@@ -50,6 +50,8 @@ import { Button } from "../ui/Button";
 import { Pill } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { doorExtrasLine, readDoorExtras } from "./doorExtras";
+import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "./loyalty/DoorLoyaltySlot";
+import { LoyaltyCardButton, useListTouch } from "./loyalty/LoyaltyCardButton";
 import { bookedStartLine, doorBookedLine } from "../../utils/bookedStart";
 
 // issue #3827 — the guest-list client is its own chunk (__common ceiling).
@@ -118,12 +120,22 @@ export const ticketStateLabel = (ticket: DoorGuestTicket): string | null => {
   return null; // admissible
 };
 
+/** #5022 — let in at some point, and still a ticket: their loyalty card can be opened again. */
+export const isCheckedIn = (ticket: Pick<DoorGuestTicket, "status" | "usedAt">): boolean =>
+  ticket.status === "used" || (ticket.status === "valid" && ticket.usedAt !== null);
+
+/** #5022 — one ticket is that ticket's guest; several are the order's. */
+export const loyaltyRefOf = (orderId: string, ticketIds: readonly string[]): string =>
+  ticketIds.length === 1 ? `ticket:${ticketIds[0]}` : `order:${orderId}`;
+
 export interface DoorGuestSearchPanelProps {
   eventId: string;
   /** The offering noun for result copy ("event"). */
   noun: string;
   /** Called after every admit with the door copy, for overlays, haptics and the session log. */
   onAdmitted?: (copy: ScanResultCopy, response: AdmitResponse) => void;
+  /** #5022 — called the moment an admit starts, so no earlier guest's loyalty card stays up. */
+  onAdmitStart?: () => void;
   autoFocus?: boolean;
   /** issue #3281 — the offering's zone, for each guest's booked start. */
   timeZone?: string | null;
@@ -138,6 +150,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
   eventId,
   noun,
   onAdmitted,
+  onAdmitStart,
   autoFocus = false,
   timeZone = null,
   onOpenAnswers,
@@ -156,6 +169,8 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
     { orderId: string; admittedDateIds: string[]; at: number } | null
   >(null);
   const [admitError, setAdmitError] = useState<string | null>(null);
+  // #5022 — whose loyalty card to show once they're in.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null);
   // #4514 §6 — the last admitted ticket's door line and its scan receipt.
   const [lastDoor, setLastDoor] = useState<
     { line: DoorLine; scanId: string | null; guestName: string } | null
@@ -180,6 +195,8 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       if (admitting !== null || tickets.length === 0) return;
       setAdmitting(guest.orderId);
       setAdmitError(null);
+      setLoyaltyFor(null); // #5022 — the last guest's card goes before the next one is asked for.
+      onAdmitStart?.();
       try {
         let copy: ScanResultCopy | null = null;
         let admitted = 0;
@@ -220,6 +237,11 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         setLastResult(copy);
         setLastDoor(door);
         setLastAdmitted({ orderId: guest.orderId, admittedDateIds, at: Date.now() });
+        setLoyaltyFor(
+          copy !== null && (copy.kind === "success" || copy.kind === "duplicate")
+            ? justCheckedIn(loyaltyRefOf(guest.orderId, tickets.map((ticket) => ticket.ticketId)))
+            : null,
+        );
       } catch (error) {
         setAdmitError(isGuestListError(error) ? error.message : SEARCH_FAILED);
       } finally {
@@ -228,7 +250,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         void queryClient.invalidateQueries({ queryKey: eventOrdersKeys.all });
       }
     },
-    [admitting, eventId, noun, onAdmitted, query, queryClient],
+    [admitting, eventId, noun, onAdmitted, onAdmitStart, query, queryClient],
   );
 
   const errorCopy = isGuestListError(query.error)
@@ -239,6 +261,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       ? SEARCH_FAILED
       : null;
 
+  const { touch, watch } = useListTouch(eventId);
   const results = query.data?.orders ?? [];
   // issue #3281 — the admitted guest's extras from an answer read after the
   // admission, marked for the day admitted. Nothing while it is refreshing,
@@ -266,7 +289,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       );
 
   return (
-    <View style={styles.panel}>
+    <View style={styles.panel} {...watch}>
       <View style={[styles.inputWrap, offline && styles.inputDisabled]}>
         <TextInput
           value={text}
@@ -275,6 +298,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
             setLastResult(null);
             setLastAdmitted(null);
             setLastDoor(null);
+            setLoyaltyFor(null);
             setAdmitError(null);
           }}
           placeholder="Search name or email"
@@ -350,6 +374,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
           ) : null}
         </View>
       ) : null}
+      <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
       {admitError !== null ? (
         <View style={[styles.banner, styles.bannerError]} accessibilityLiveRegion="polite">
           <Text style={styles.bannerText}>{admitError}</Text>
@@ -378,6 +403,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         <View style={styles.results}>
           {results.map((guest) => {
             const open = guest.tickets.filter((t) => ticketStateLabel(t) === null);
+            const inside = guest.tickets.filter(isCheckedIn).map((t) => t.ticketId);
             return (
               <View key={guest.orderId} style={styles.guestRow}>
                 <View style={styles.guestHead}>
@@ -442,6 +468,13 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
                     accessibilityLabel={`Admit all ${open.length} tickets for ${guest.displayName}`}
                   />
                 ) : null}
+                <LoyaltyCardButton
+                  eventId={eventId}
+                  guestName={guest.displayName}
+                  isIn={inside.length > 0}
+                  touch={touch}
+                  onPress={() => setLoyaltyFor(openedByName(loyaltyRefOf(guest.orderId, inside)))}
+                />
               </View>
             );
           })}

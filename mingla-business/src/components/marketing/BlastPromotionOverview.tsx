@@ -57,6 +57,9 @@ import {
   type PromotionListingKind,
 } from "../../services/promotionOverview";
 import { fetchPromotionOverview } from "../../services/promotionOverviewService";
+import { latestOf, useLoyaltyHostCard } from "../../hooks/useLoyaltyHost";
+import { loyaltyHref } from "../loyalty/loyaltyRoutes";
+import { loyaltyRowWords } from "../loyalty/loyaltyWords";
 import { useResponsiveLayout } from "../../hooks/useResponsiveLayout";
 import { color, materials, radius, shadow, space, type } from "../../constants/designSystem";
 
@@ -95,13 +98,15 @@ const MENU_WIDTH = 380;
 const MENU_OFFSET = 6;
 
 type Way = {
-  key: "campaigns" | "ads" | "creators" | "referrals";
+  key: "campaigns" | "ads" | "creators" | "referrals" | "loyalty";
   icon: IconName;
   title: string;
   subtitle: string;
   path: string;
   tag?: { label: string; tone: "paused" };
   send?: boolean;
+  /** Opens on top of Blast instead of switching section. */
+  push?: boolean;
 };
 
 export function BlastPromotionOverview({
@@ -139,6 +144,8 @@ export function BlastPromotionOverview({
     // new ones arrive; only the first load shows a skeleton.
     placeholderData: keepPreviousData,
   });
+  // #5022 — nothing at all about loyalty unless it answers for this brand.
+  const loyalty = latestOf(useLoyaltyHostCard(brandId));
   // Live counts: refetch on refocus and when the app returns to the foreground.
   useRefreshOnFocus(query.refetch);
 
@@ -200,7 +207,7 @@ export function BlastPromotionOverview({
   }, []);
 
   const words = data ? promotionRowWords(data) : null;
-  const go = (path: string) => router.replace(path as never);
+  const go = (way: Way) => (way.push ? router.push(way.path as never) : router.replace(way.path as never));
   const ways: Way[] | null = words
     ? [
         {
@@ -233,6 +240,18 @@ export function BlastPromotionOverview({
           subtitle: words.referrals,
           path: "/(tabs)/marketing/referrals",
         },
+        ...(loyalty
+          ? [
+              {
+                key: "loyalty" as const,
+                icon: "award" as const,
+                title: "Loyalty",
+                subtitle: loyaltyRowWords(loyalty),
+                path: loyaltyHref.card(brandId),
+                push: true,
+              },
+            ]
+          : []),
       ]
     : null;
 
@@ -398,7 +417,7 @@ export function BlastPromotionOverview({
                 <WayCard
                   key={way.key}
                   way={way}
-                  onOpen={() => go(way.path)}
+                  onOpen={() => go(way)}
                   action={way.send ? sendButton : null}
                 />
               ))}
@@ -409,11 +428,12 @@ export function BlastPromotionOverview({
                 <ListRow
                   key={way.key}
                   compact
+                  wrap={way.key === "loyalty"}
                   icon={way.icon}
                   title={way.title}
                   subtitle={way.subtitle}
                   tag={way.tag}
-                  onPress={() => go(way.path)}
+                  onPress={() => go(way)}
                   action={way.send ? sendButton : undefined}
                   testID={`blast-overview-row-${way.key}`}
                 />

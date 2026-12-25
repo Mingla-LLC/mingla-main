@@ -52,6 +52,8 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const mockFetch = jest.fn();
 
+const mockAuth: { isAuthReady: boolean; user: object | null } = { isAuthReady: true, user: { id: "host" } };
+jest.mock("../../../context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("expo-blur", () => ({
   BlurView: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
@@ -71,6 +73,10 @@ jest.mock("../../programs/ProgramSheet", () => ({
 }));
 jest.mock("../../../hooks/useResponsiveLayout", () => ({
   useResponsiveLayout: () => ({ isWideDesktop: false, isWeb: true, width: 390, isShort: false }),
+}));
+// #5022 — the page also asks whether the brand has a loyalty card; here it hasn't.
+jest.mock("../../../services/supabase", () => ({
+  supabase: { rpc: async () => ({ data: { ok: false, code: "off", message: "Off" }, error: null }) },
 }));
 jest.mock("../../../services/promotionOverviewService", () => {
   class PromotionOverviewError extends Error {

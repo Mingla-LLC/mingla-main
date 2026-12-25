@@ -64,6 +64,8 @@ import {
   visibleRosterRows,
 } from "../../utils/guestRosterPills";
 import { nextToastEntryId, useToastStore } from "../ui/toastStore";
+import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
+import { LoyaltyCardButton, useListTouch, type ListTouch } from "../scanner/loyalty/LoyaltyCardButton";
 import { loadInvitePeopleStep } from "../invites/LazyInvitePeopleStep";
 import type { PublicEventOccurrence } from "../../services/publicEventOccurrencesService";
 import { GuestDayChips } from "./GuestDayChips";
@@ -248,7 +250,7 @@ const CheckInCircle: React.FC<{ row: GuestRosterRow; busy: boolean; onCheckIn?: 
   );
 };
 
-const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null; checkInBusy?: boolean; onCheckIn?: (row: GuestRosterRow) => void }> = ({ row, onPress, selectionMode, selected, timeZone, freeTag, checkInBusy = false, onCheckIn }) => {
+const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () => void; selectionMode: boolean; selected: boolean; timeZone: string | null; freeTag: string | null; checkInBusy?: boolean; onCheckIn?: (row: GuestRosterRow) => void; onOpenLoyalty: (row: GuestRosterRow) => void; touch: ListTouch }> = ({ row, eventId, onPress, selectionMode, selected, timeZone, freeTag, checkInBusy = false, onCheckIn, onOpenLoyalty, touch }) => {
   const bookedLine = rosterBookedLine(row, timeZone);
   const invitationLabel = rosterInvitationLabel(row.invitationStatus);
   const partyText = row.party.size > 1 ? `${row.party.size} people` : "1 person";
@@ -277,6 +279,10 @@ const RosterRow: React.FC<{ row: GuestRosterRow; eventId: string; onPress: () =>
             {metaParts.join(" · ")}
           </Text>
         </View>
+        {/* #5022 — their loyalty card again, once they're in. */}
+        {selectionMode ? null : (
+          <LoyaltyCardButton eventId={eventId} guestName={row.displayName} isIn={row.party.checkedIn > 0} touch={touch} style={styles.rowLoyalty} onPress={() => onOpenLoyalty(row)} />
+        )}
       </View>
       {selectionMode ? null : <CheckInCircle row={row} busy={checkInBusy} onCheckIn={onCheckIn} />}
     </Pressable>
@@ -527,6 +533,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   textFromMyPhoneBody,
 }) => {
   const insets = useSafeAreaInsets();
+  const { touch, watch } = useListTouch(eventId);
   const { isWideDesktop } = useResponsiveLayout();
   const [filter, setFilter] = useState<GuestRosterFilter>("all");
   const [sort, setSort] = useState<GuestRosterSort>("action_priority");
@@ -692,11 +699,15 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
 
   // #4931 D6 / G1: tap the circle to check the row in; Undo for 5 s. A failure leaves the circle as it was.
   const [checkInKey, setCheckInKey] = useState<string | null>(null);
+  // #5022 — the guest's loyalty card, once they're in.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null);
   const handleCheckIn = useCallback(async (row: GuestRosterRow) => {
     if (checkInKey !== null) return;
     setCheckInKey(row.rosterKey);
+    setLoyaltyFor(null); // The last guest's card goes before the next check-in starts.
     try {
       const outcome = await checkInRosterRow(eventId, row.rosterKey);
+      if (outcome.result === "success" || outcome.result === "duplicate") setLoyaltyFor(justCheckedIn(row.rosterKey));
       if (outcome.result !== "success") {
         showToast("info", rosterCheckInRefusalCopy(outcome.result));
         return;
@@ -715,6 +726,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
             label: "Undo",
             onPress: () => {
               useToastStore.getState().remove(id);
+              setLoyaltyFor((now) => (now?.ref === row.rosterKey ? null : now));
               void undoRosterCheckIn(checkInId)
                 .then(() => query.refreshFromFirstPage())
                 .catch(() => showToast("info", "Couldn't undo. Try again from the guest's details."));
@@ -765,7 +777,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
   }, [eventId, query, selected]);
 
   return (
-    <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]}>
+    <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]} {...watch}>
       <ScreenHeader
         testID="guest-roster-header"
         leading="close"
@@ -876,7 +888,7 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
         ) : (
           <View style={[styles.list, isWideDesktop && styles.listDesktop]}>
             <View style={styles.listCard}>
-            {rows.map((row, index) => <React.Fragment key={row.rosterKey}>{index > 0 ? <View style={styles.separator} /> : null}<RosterRow row={row} eventId={eventId} checkInBusy={checkInKey === row.rosterKey} onCheckIn={(target) => void handleCheckIn(target)} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
+            {rows.map((row, index) => <React.Fragment key={row.rosterKey}>{index > 0 ? <View style={styles.separator} /> : null}<RosterRow row={row} eventId={eventId} checkInBusy={checkInKey === row.rosterKey} onCheckIn={(target) => void handleCheckIn(target)} onOpenLoyalty={(target) => setLoyaltyFor(openedByName(target.rosterKey))} touch={touch} timeZone={timeZone ?? null} freeTag={guestFreeTagForOrders(freeTickets.data, row.orderIds)} selectionMode={selectionMode} selected={selectedKeys.has(row.rosterKey)}
               onPress={() => { if (selectionMode) toggleSelected(row); else setSelected(row); }} /></React.Fragment>)}
             </View>
             {query.isFetchNextPageError ? (
@@ -896,6 +908,8 @@ export const GuestRosterExperience: React.FC<GuestRosterExperienceProps> = ({
           </View>
         )}
       </ScrollView>
+
+      <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
 
       <Sheet visible={filtersOpen} onClose={() => setFiltersOpen(false)} snapPoint="half">
         <View style={styles.filterSheet}>
@@ -978,6 +992,7 @@ const styles = StyleSheet.create({
   listCard: { borderRadius: 18, backgroundColor: color.fill.tile, overflow: "hidden" },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: color.line, marginLeft: 66 },
   row: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingTop: 10, paddingRight: 12, paddingBottom: 10, paddingLeft: 14 },
+  rowLoyalty: { alignSelf: "flex-start", marginTop: space[2] },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   metaLine: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 },
   checkCircle: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: color.lineStrong, alignItems: "center", justifyContent: "center" },

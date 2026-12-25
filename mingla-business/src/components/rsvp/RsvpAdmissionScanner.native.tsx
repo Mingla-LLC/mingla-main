@@ -50,6 +50,7 @@ import {
   fetchRsvpCheckinSummary,
   scanRsvp,
   type RsvpDoorAnswers,
+  type RsvpScanResponse,
   type RsvpScanResult,
 } from "../../services/scanRsvpService";
 import { postHogService } from "../../services/postHogService";
@@ -60,6 +61,7 @@ import {
   scanDetailLine,
 } from "../../utils/rsvpGuestDisplay";
 
+import { DoorLoyaltySlot, justCheckedIn, type DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { Icon } from "../ui/Icon";
@@ -191,6 +193,12 @@ const overlaySpec = (kind: RsvpScanResult): ResultOverlaySpec => {
   }
 };
 
+/** #5022 — a pass is the person who RSVP'd, or someone they brought. */
+export const rsvpLoyaltyRef = (
+  result: Pick<RsvpScanResponse, "entityId" | "entityType">,
+): string | null =>
+  result.entityId ? `${result.entityType === "guest" ? "guest" : "rsvp"}:${result.entityId}` : null;
+
 // ---- Screen ---------------------------------------------------------
 
 export default function ScannerCameraRoute(): React.ReactElement {
@@ -226,6 +234,8 @@ export default function ScannerCameraRoute(): React.ReactElement {
     guestName: string;
   } | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  // #5022 — whose loyalty card to show. Never read by the scanning path.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null);
   const [isAppActive, setIsAppActive] = useState<boolean>(
     AppState.currentState === "active",
   );
@@ -355,6 +365,7 @@ export default function ScannerCameraRoute(): React.ReactElement {
       if (overlayVisibleRef.current) return; // guard against double-fire
       if (event === null) return;
       overlayVisibleRef.current = true;
+      setLoyaltyFor(null); // The last guest's card never waits beside the next one.
       setIsProcessing(true);
       AccessibilityInfo.announceForAccessibility("Checking pass");
       const scanGeneration = ++scanGenerationRef.current;
@@ -383,6 +394,11 @@ export default function ScannerCameraRoute(): React.ReactElement {
             role: result.entityType ?? "primary",
             scannedAt: new Date().toISOString(),
           }, ...current].slice(0, 10));
+          // #5022 — the guest card follows the result by itself, and never holds it up.
+          const loyaltyRef = rsvpLoyaltyRef(result);
+          if ((kind === "success" || kind === "duplicate") && loyaltyRef !== null) {
+            setLoyaltyFor(justCheckedIn(loyaltyRef));
+          }
           if (kind === "success") {
             void summary.refetch();
             showResult({
@@ -741,6 +757,9 @@ export default function ScannerCameraRoute(): React.ReactElement {
           </Animated.View>
         ) : null}
       </View>
+
+      {/* #5022 — under the camera, so the next scan is always possible */}
+      <DoorLoyaltySlot eventId={event.id} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
 
       {/* Session activity log (J-S4) */}
       <View

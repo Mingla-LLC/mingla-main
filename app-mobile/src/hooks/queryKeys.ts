@@ -276,3 +276,19 @@ export const userPreferencesKeys = {
   all: ['userPreferences'] as const,
   detail: (userId: string) => [...userPreferencesKeys.all, userId] as const,
 };
+
+// #5022 — loyalty cards. The user id comes first, so sign-out and an account
+// switch remove every card (shouldRemoveForAuthChange). `loyaltyOffer` is its
+// own root because it is never written to the device (NEVER_PERSIST_ROOT_KEYS).
+export const loyaltyKeys = {
+  all: ['loyalty'] as const,
+  cards: (userId: string) => [...loyaltyKeys.all, userId, 'cards'] as const,
+  card: (userId: string, cardId: string) =>
+    [...loyaltyKeys.all, userId, 'card', cardId] as const,
+};
+
+export const loyaltyOfferKeys = {
+  all: ['loyaltyOffer'] as const,
+  offer: (userId: string | null, brandId: string, eventId: string | null) =>
+    [...loyaltyOfferKeys.all, userId ?? 'signed-out', brandId, eventId ?? 'brand'] as const,
+};
