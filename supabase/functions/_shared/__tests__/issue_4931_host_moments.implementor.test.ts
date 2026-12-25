@@ -1,6 +1,7 @@
 // #4931: the server half of the new host moments. With every switch off the database answers
 // false, {} or idle, and each sender must then do exactly what it did before.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { setEnv } from "../push/__tests__/issue_4931_env.ts";
 import { HOST_MOMENT_SAFE_KEYS, hostMomentBrand, isHostMoment, runHostMoments, toldRefundStuck, withMoneyAdmins } from "../hostMoments.ts";
 import { hostMomentsKinds } from "../push/kinds/hostMoments.ts";
 import { withPushLink } from "../push/pushKinds.ts";
@@ -147,14 +148,14 @@ Deno.test("#4931 only a stuck refund is asked about, and any problem leaves Expl
 
 Deno.test("#4931 a stuck refund goes to Host for a member who is on, and to Explorer for one who is not", async () => {
 const key32 = (n: number) => btoa(String.fromCharCode(...new Uint8Array(32).fill(n)));
-  Deno.env.set("AD_CONVERSION_TOKENS", JSON.stringify({
+  setEnv({ AD_CONVERSION_TOKENS: JSON.stringify({
     SOURCE_REFUND_ATTENTION_TOKEN_CURRENT_KID: "test-token",
     SOURCE_REFUND_ATTENTION_TOKEN_CURRENT_KEY_B64: key32(1),
     SOURCE_REFUND_ATTENTION_IP_CURRENT_KID: "test-ip",
     SOURCE_REFUND_ATTENTION_IP_CURRENT_KEY_B64: key32(2),
     SOURCE_REFUND_NOTIFICATION_RECIPIENT_CURRENT_KID: "test-recipient",
     SOURCE_REFUND_NOTIFICATION_RECIPIENT_CURRENT_KEY_B64: key32(3),
-  }));
+  }) });
   const run = async (on: string[]) => {
     const rows: Any[] = [];
     const client: Any = {
@@ -182,8 +183,7 @@ const key32 = (n: number) => btoa(String.fromCharCode(...new Uint8Array(32).fill
 });
 
 Deno.test("#4931 the reminder run asks last, and its answer never changes the reminders' own", async () => {
-  Deno.env.set("SUPABASE_URL", "https://example.supabase.co");
-  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "service-key");
+  setEnv({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "service-key" });
   const run = async (tick: Answer | "throw") => {
     const calls: string[] = [];
     const res = await handler(new Request("https://x/notify-reminders", { method: "POST", headers: { Authorization: "Bearer service-key" } }), {

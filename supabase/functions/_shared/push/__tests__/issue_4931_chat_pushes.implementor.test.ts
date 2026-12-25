@@ -3,6 +3,7 @@
 //
 // Runs the real notify-message and notify-dispatch over HTTP against a small in-memory database.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { setEnv } from "./issue_4931_env.ts";
 import { type DispatchV2Input, dispatchV2, type MinimalClient } from "../../notifyV2.ts";
 import { processGenericOutcome } from "../../../notify-outbox-drain/index.ts";
 
@@ -114,10 +115,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   throw new Error(`unexpected request: ${url}`);
 }) as typeof fetch;
 
-for (const [name, value] of Object.entries({
+setEnv({
   SUPABASE_URL: BASE, SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: SERVICE,
   ONESIGNAL_APP_ID: id(90), ONESIGNAL_REST_API_KEY: "test", ONESIGNAL_BUSINESS_APP_ID: id(91), ONESIGNAL_BUSINESS_REST_API_KEY: "test",
-})) Deno.env.set(name, value);
+});
 
 // Each function opens its own server when it loads; give each a free port and remember it.
 const realListen = Deno.listen;

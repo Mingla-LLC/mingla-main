@@ -1,6 +1,7 @@
 // Runs the real edge functions over HTTP against a small in-memory database, so a test sees what a
 // phone gets and what the bell keeps from the same call. Used by issue_4931_inbox_*.test.ts.
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { setEnv } from "./issue_4931_env.ts";
 
 // deno-lint-ignore no-explicit-any
 export type Row = Record<string, any>;
@@ -16,11 +17,14 @@ export const oldProvider: Row[] = [];
 /** Database functions a test answers itself. */
 export const rpcs: Record<string, (args: Row) => unknown> = {};
 export const calls: { fn: string; args: Row }[] = [];
+/** Tables that cannot be written to right now. */
+export const broken = new Set<string>();
 let route: "mingla" | "provider" = "mingla";
 
 export function reset(options: { route?: "mingla" | "provider"; language?: string } = {}) {
   route = options.route ?? "mingla";
   queued.length = oldProvider.length = calls.length = 0;
+  broken.clear();
   for (const table of Object.keys(db)) delete db[table];
   for (const name of Object.keys(rpcs)) delete rpcs[name];
   db.profiles = [SENDER, ANNA, BEN].map((person) => ({ id: person, preferred_language: options.language ?? "en" }));
@@ -58,6 +62,7 @@ function table(name: string, request: Request, url: URL, body: Row | null): Resp
     if (one) return found.length === 1 ? json(found[0]) : json({ code: "PGRST116", message: "no rows" }, 406);
     return json(found);
   }
+  if (broken.has(name)) return json({ code: "57014", message: "timeout" }, 500);
   if (request.method === "PATCH") {
     for (const row of found) Object.assign(row, body);
     return json(found);
@@ -110,10 +115,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   throw new Error(`unexpected request: ${url}`);
 }) as typeof fetch;
 
-for (const [name, value] of Object.entries({
+setEnv({
   SUPABASE_URL: "https://db.example.test", SUPABASE_ANON_KEY: "test-anon-key", SUPABASE_SERVICE_ROLE_KEY: SERVICE,
   ONESIGNAL_APP_ID: id(90), ONESIGNAL_REST_API_KEY: "test", ONESIGNAL_BUSINESS_APP_ID: id(91), ONESIGNAL_BUSINESS_REST_API_KEY: "test",
-})) Deno.env.set(name, value);
+});
 
 /** Start real functions, each on a free port of this machine. */
 export async function start(...names: string[]): Promise<void> {

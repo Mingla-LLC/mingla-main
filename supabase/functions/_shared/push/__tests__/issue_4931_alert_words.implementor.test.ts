@@ -1,6 +1,7 @@
 // #4931: the words of every automatic alert moved into one table. The four fixtures hold what each
 // sender really said before the move, recorded from the code as it was. Nothing may differ by a character.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { setEnv } from "./issue_4931_env.ts";
 import { renderCategoryMessage } from "../../notifyTemplates.ts";
 import { getTranslatedNotification, hasOwnWords } from "../../push-translations.ts";
 import { ALERT_WORDS, alertRow, ALERTS, detailsIn, fill, NOT_ALERTS, wordsFor } from "../alerts.ts";
@@ -57,7 +58,7 @@ Deno.test("RSVP and ticket messages read exactly as before", async () => {
     if (now.words) again(template === "rsvp_guest_reminder" ? "rsvp_pass" : template, now.words, { title, body });
   }
   const { buildGuestInviteCopy, buildGuestReminderCopy } = await import("../../../rsvp-notify/guestInvite.ts") as Loose;
-  Deno.env.set("MINGLA_FOOTER_ADDRESS", "1 Test Street"); // the update's email is made too, and needs a sender address
+  setEnv({ MINGLA_FOOTER_ADDRESS: "1 Test Street" }); // the update's email is made too, and needs a sender address
   const { buildEventUpdateDispatch } = await import("../../../rsvp-notify/eventUpdate.ts") as Loose;
   const { buildEventCancelledDispatch } = await import("../../../rsvp-notify/eventCancelled.ts") as Loose;
   for (const old of rsvp.other as Loose[]) {
