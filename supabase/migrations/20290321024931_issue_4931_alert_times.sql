@@ -8,7 +8,7 @@
 --      starts them once per Lagos day, at the saved time. They keep today's times until someone changes them.
 --
 -- Down path: restore host_moment_run_event_day_v1 and host_moment_run_morning_after_v1 as 20290321014931
--- left them and issue_4383_fire_due_communications as 20290320004931 left it; put the three jobs back
+-- left them and issue_4383_fire_due_communications as 20290320204931 left it; put the three jobs back
 -- with cron.schedule from 20290309214943, 20270623003200 and 20280119182829, and their registry rows;
 -- drop push_alerts.old_job.
 

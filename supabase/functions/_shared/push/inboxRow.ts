@@ -93,7 +93,7 @@ export type InboxRow =
     reason: "private_link" | "collision" | "unavailable" | "unread" | "stopped" | "off" | "refused" | "settings" | "queued";
   };
 
-/** An answered request keeps its key under a new kind (20290320004931), so asking twice is a repeat. */
+/** An answered request keeps its key under a new kind (20290320204931), so asking twice is a repeat. */
 const SETTLED: Record<string, string> = {
   friend_request_received: "friend_request_settled",
   pair_request_received: "pair_request_settled",

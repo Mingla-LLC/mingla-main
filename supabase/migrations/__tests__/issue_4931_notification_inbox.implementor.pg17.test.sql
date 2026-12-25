@@ -2,7 +2,7 @@
 -- MINGLA-INVARIANT: I-4931-ANSWERED-REQUEST-SETTLES | issue #4931 | An answered friend, pair or plan request becomes one settled, read row in the same transaction; only a withdrawn one goes.
 -- MINGLA-INVARIANT: I-4931-READ-MEANS-ONE-THING | issue #4931 | A row with read_at always has is_read.
 -- MINGLA-INVARIANT: I-4931-INBOX-OWN-ROWS-ONLY | issue #4931 | The inbox functions work only for the signed-in person, on their own rows of the app they name.
--- issue #4931: the bell keeps what it was sent (20290320004931_issue_4931_notification_inbox.sql).
+-- issue #4931: the bell keeps what it was sent (20290320204931_issue_4931_notification_inbox.sql).
 -- Run after the full chain on PostgreSQL 17, as supabase_admin. Everything is rolled back.
 -- FAILS-ON-REVERT: without the migration I-1 to I-4 fail on rows that were changed or deleted.
 \set ON_ERROR_STOP on
