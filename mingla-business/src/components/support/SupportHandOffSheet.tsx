@@ -18,7 +18,7 @@ import {
   type SupportTeammate,
 } from "../../services/supportStaffService";
 import { Button } from "../ui/Button";
-import { Sheet } from "../ui/Sheet";
+import { FitSheet } from "../ui/FitSheet";
 
 export const supportHandOffKeys = {
   teammates: ["support", "teammates"] as const,
@@ -111,14 +111,18 @@ export function SupportHandOffSheet({ visible, onDismissed, ticketId, onClose, o
   }
 
   return (
-    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} snapPoint="half" testID="support-hand-sheet">
+    <FitSheet visible={visible} onClose={onClose} onDismissed={onDismissed} testID="support-hand-sheet"
+      footer={(
+        <View style={styles.foot}>
+          <Button label={t("chat.hand_cancel")} variant="secondary" onPress={onClose} testID="support-hand-cancel" />
+        </View>
+      )}>
       <View style={styles.sheet}>
         <Text style={styles.title} accessibilityRole="header">{t("chat.hand_title")}</Text>
         <Text style={styles.sub}>{t("chat.hand_sub")}</Text>
         {body}
-        <Button label={t("chat.hand_cancel")} variant="secondary" onPress={onClose} testID="support-hand-cancel" />
       </View>
-    </Sheet>
+    </FitSheet>
   );
 }
 
@@ -128,7 +132,8 @@ function initials(name: string): string {
 }
 
 const styles = StyleSheet.create({
-  sheet: { gap: space[3], padding: space[5], paddingBottom: space[7] },
+  sheet: { gap: space[3], padding: space[5], paddingBottom: 0 },
+  foot: { paddingHorizontal: space[5], paddingBottom: space[7] },
   title: { color: color.text1, fontSize: 17, fontWeight: "700" },
   sub: { color: color.text2, fontSize: 13 },
   list: { gap: space[1] },

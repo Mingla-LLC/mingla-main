@@ -23,7 +23,7 @@
 import React, { useContext, useMemo, useRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import type { ScrollView as RNScrollView } from "react-native";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { LayoutChangeEvent, StyleProp, ViewStyle } from "react-native";
 
 import { space } from "../../constants/designSystem";
 import { color, themedStyles } from "../../theme/surfaceTokens";
@@ -63,6 +63,8 @@ export function revealDelta(targetBottom: number, viewBottom: number, margin = 8
 
 type Measurable = { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void };
 
+export type SheetPart = "header" | "content" | "footer";
+
 export interface SheetScrollLayoutProps {
   children: React.ReactNode;
   /** The sheet's buttons, pinned under the scroll area. */
@@ -71,6 +73,14 @@ export interface SheetScrollLayoutProps {
   keyboardAware?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   testID?: string;
+  /** #4764 — rows pinned above the scroll area (a title and a search field). */
+  header?: React.ReactNode;
+  /**
+   * #4764 — reports each part's own laid-out height; MeasuredSheetLayout turns
+   * them into the sheet's height. Kept to one hook here because this file is in
+   * the web boot payload. Without it the layout renders exactly as before.
+   */
+  onPart?: (part: SheetPart, height: number) => void;
 }
 
 export const SheetScrollLayout: React.FC<SheetScrollLayoutProps> = (props) =>
@@ -97,7 +107,11 @@ const Layout: React.FC<SheetScrollLayoutProps & { lift: number }> = ({
   contentStyle,
   testID,
   lift,
+  header,
+  onPart,
 }) => {
+  const measure = (part: SheetPart): ((event: LayoutChangeEvent) => void) | undefined =>
+    onPart && ((event) => onPart(part, event.nativeEvent.layout.height));
   const scrollRef = useRef<RNScrollView | null>(null);
   const offset = useRef(0);
   const reveal = useMemo<ScrollReveal>(() => (target) => {
@@ -117,21 +131,32 @@ const Layout: React.FC<SheetScrollLayoutProps & { lift: number }> = ({
   }, []);
   return (
   <View style={[styles.root, lift > 0 ? { paddingBottom: lift } : null]} testID={testID}>
+    {header !== undefined && header !== null ? (
+      <View onLayout={measure("header")} testID={testID !== undefined ? `${testID}-header` : undefined}>
+        {header}
+      </View>
+    ) : null}
     <ScrollView
       ref={scrollRef}
       onScroll={(e) => { offset.current = e.nativeEvent.contentOffset.y; }}
       scrollEventThrottle={64}
       style={styles.scroll}
-      contentContainerStyle={[styles.content, contentStyle]}
+      contentContainerStyle={onPart ? undefined : [styles.content, contentStyle]}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       showsVerticalScrollIndicator
       testID={testID !== undefined ? `${testID}-scroll` : undefined}
     >
-      <ScrollRevealContext.Provider value={reveal}>{children}</ScrollRevealContext.Provider>
+      <ScrollRevealContext.Provider value={reveal}>
+        {onPart ? (
+          <View style={[styles.content, contentStyle]} onLayout={measure("content")}>{children}</View>
+        ) : (
+          children
+        )}
+      </ScrollRevealContext.Provider>
     </ScrollView>
     {footer !== undefined && footer !== null ? (
-      <View style={styles.footer} testID={testID !== undefined ? `${testID}-footer` : undefined}>
+      <View style={styles.footer} onLayout={measure("footer")} testID={testID !== undefined ? `${testID}-footer` : undefined}>
         {footer}
       </View>
     ) : null}
