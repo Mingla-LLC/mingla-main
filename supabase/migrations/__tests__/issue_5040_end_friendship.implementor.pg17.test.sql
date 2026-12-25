@@ -18,6 +18,12 @@ $fn$;
 CREATE OR REPLACE FUNCTION pg_temp.uid(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE
 AS $fn$ SELECT ('50400000-0000-4000-8000-00000000000' || n)::uuid $fn$;
 
+-- auth.uid() reads either setting, depending on the image.
+CREATE OR REPLACE FUNCTION pg_temp.sign_in(p uuid) RETURNS void LANGUAGE sql AS $fn$
+  SELECT set_config('request.jwt.claim.sub', COALESCE(p::text, ''), true),
+    set_config('request.jwt.claims', CASE WHEN p IS NULL THEN '' ELSE json_build_object('sub', p, 'role', 'authenticated')::text END, true);
+$fn$;
+
 -- Two friends who are paired, the way the app makes them.
 CREATE OR REPLACE FUNCTION pg_temp.befriend(a uuid, b uuid) RETURNS uuid LANGUAGE plpgsql AS $fn$
 DECLARE v_fr uuid; v_pr uuid; v_pairing uuid;
@@ -26,7 +32,7 @@ BEGIN
     ON CONFLICT (sender_id, receiver_id) DO UPDATE SET status = 'pending' RETURNING id INTO v_fr;
   INSERT INTO public.pair_requests(sender_id, receiver_id, status, visibility, gated_by_friend_request_id)
     VALUES (a, b, 'pending', 'hidden_until_friend', v_fr) RETURNING id INTO v_pr;
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
+  PERFORM pg_temp.sign_in(b);
   PERFORM pg_temp.ok((public.accept_friend_request_atomic(v_fr)->>'success')::boolean, 'setup: friend request accepted');
   v_pairing := (public.accept_pair_request_atomic(v_pr)->>'pairing_id')::uuid;
   INSERT INTO public.custom_holidays(user_id, pairing_id, paired_user_id, name, month, day)
@@ -81,7 +87,7 @@ BEGIN
   SELECT referral_bonus_months INTO v_months FROM public.subscriptions WHERE user_id = a;
 
   -- T2: remove, from the side that received the request.
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
+  PERFORM pg_temp.sign_in(b);
   v_res := public.remove_friend_atomic(a);
   PERFORM pg_temp.ok(v_res = '{"success": true}'::jsonb, 'T2 remove succeeds');
   PERFORM pg_temp.ok(pg_temp.nothing_left(a, b), 'T2 the friendship, pairing and requests all end');
@@ -103,7 +109,7 @@ BEGIN
   -- T4: removal with a pair request still waiting; removing twice is harmless.
   INSERT INTO public.friends(user_id, friend_user_id, status) VALUES (c, d, 'accepted'), (d, c, 'accepted');
   INSERT INTO public.pair_requests(sender_id, receiver_id, status, visibility) VALUES (c, d, 'pending', 'visible') RETURNING id INTO v_id;
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', c, 'role', 'authenticated')::text, true);
+  PERFORM pg_temp.sign_in(c);
   PERFORM public.remove_friend_atomic(d);
   PERFORM pg_temp.ok((SELECT status = 'cancelled' FROM public.pair_requests WHERE id = v_id) AND pg_temp.nothing_left(c, d),
     'T4 a waiting pair request is cancelled');
@@ -125,7 +131,7 @@ BEGIN
   PERFORM pg_temp.ok(pg_temp.nothing_left(f, g), 'T6 blocking ends the friendship, pairing and requests');
 
   -- T7: signed out, and who may call what.
-  PERFORM set_config('request.jwt.claims', '', true);
+  PERFORM pg_temp.sign_in(NULL);
   PERFORM pg_temp.ok(public.remove_friend_atomic(b)->>'error' = 'Not authenticated', 'T7 signed out is refused');
   PERFORM pg_temp.ok(NOT has_function_privilege('anon', 'private.issue_5040_end_friendship(uuid,uuid)', 'EXECUTE')
     AND NOT has_function_privilege('authenticated', 'private.issue_5040_end_friendship(uuid,uuid)', 'EXECUTE')
