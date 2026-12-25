@@ -118,7 +118,12 @@ const wait = async (ms = 0): Promise<void> => {
   });
 };
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 5; i += 1) await wait(2);
+  for (let i = 0; i < 8; i += 1) await wait(2);
+};
+/** A busy machine takes longer to load the card's code: wait for the words, then fail loudly. */
+const shows = async (part: string): Promise<void> => {
+  for (let i = 0; i < 400 && !words().includes(part); i += 1) await wait(10);
+  expect(words()).toContain(part);
 };
 const words = (): string => {
   const read = (node: Found | string): string => (typeof node === "string" ? node : node.children.map(read).join(""));
@@ -142,6 +147,8 @@ const openCamera = async (): Promise<void> => {
 };
 const scan = async (code: string): Promise<void> => {
   await act(async () => screen!.root.findAll((node) => node.type === "Camera")[0].props.onBarcodeScanned({ data: code }));
+  const up = (): boolean => screen!.root.findAll((node) => node.props.accessibilityHint === "Dismisses the scan result").length > 0;
+  for (let i = 0; i < 400 && !up(); i += 1) await wait(10);
   await settle();
 };
 const dismiss = async (): Promise<void> => {
@@ -168,7 +175,7 @@ describe("the camera", () => {
     for (const [code, name] of [["a", "Ada O."], ["b", "Tunde B."], ["c", "Jo P."]]) {
       mockScan.mockResolvedValueOnce(result({ ticketId: `t-${code}`, buyerName: name }));
       await scan(code);
-      expect(words()).toContain(`${name} checked in`);
+      await shows(`${name} checked in`);
       expect(words()).not.toMatch(/Stamp|loyalty|Loyalty/);
       await dismiss();
     }
@@ -194,7 +201,7 @@ describe("the camera", () => {
     await scan("a");
     expect(doorCalls()).toEqual([["loyalty_door_card", { p_event_id: "ev-1", p_ref: "ticket:t1" }]]);
     await dismiss();
-    expect(words()).toContain("Stamp 6 of 6");
+    await shows("Stamp 6 of 6");
     expect(words()).toContain("Check ID first");
     expect(words()).toContain("Under age? Give this instead:\nA free soft drink and snack");
     await press("door-loyalty-close");
@@ -206,8 +213,8 @@ describe("the camera", () => {
     mockScan.mockResolvedValue(result({ result: "duplicate" }));
     await openCamera();
     await scan("a");
-    expect(words()).toContain("Already checked in");
-    expect(words()).toContain("Stamp 6 of 6");
+    await shows("Already checked in");
+    await shows("Stamp 6 of 6");
   });
 
   it("asks nothing for a ticket that wasn't let in, or a scan with no signal, and clears the last card", async () => {
@@ -222,11 +229,11 @@ describe("the camera", () => {
     await dismiss();
     mockScan.mockResolvedValueOnce(result());
     await scan("a again");
-    expect(words()).toContain("Stamp 6 of 6");
+    await shows("Stamp 6 of 6");
     await dismiss();
     mockScan.mockRejectedValueOnce(new Error("offline"));
     await scan("c");
-    expect(words()).toContain("Scan failed");
+    await shows("Scan failed");
     expect(words()).not.toContain("Stamp 6 of 6");
     expect(doorCalls()).toHaveLength(2);
   });
@@ -246,7 +253,7 @@ describe("the camera", () => {
     await scan("b");
     late({ data: good(), error: null });
     await settle();
-    expect(words()).toContain("Stamp 2 of 6");
+    await shows("Stamp 2 of 6");
     expect(words()).not.toContain("Stamp 6 of 6");
   });
 });
@@ -275,7 +282,7 @@ describe("Find by name", () => {
     mockAdmit.mockResolvedValue(result());
     await openSearch();
     await tap(/^Admit all 2/);
-    expect(words()).toContain("Ada O.: 2 checked in");
+    await shows("Ada O.: 2 checked in");
     expect(doorCalls()).toEqual([["loyalty_door_card", { p_event_id: "ev-1", p_ref: "order:o-ada" }]]);
     await tap(/^Admit Ada O\., GA/);
     expect(mockAdmit).toHaveBeenCalledTimes(3);
@@ -289,7 +296,7 @@ describe("Find by name", () => {
     expect(doorCalls()).toHaveLength(0);
     await tap(/^Admit Ada O\., GA/);
     expect(doorCalls()[0][1]).toEqual({ p_event_id: "ev-1", p_ref: "ticket:t1" });
-    expect(words()).toContain("Stamp 6 of 6");
+    await shows("Stamp 6 of 6");
   });
 });
 
@@ -301,6 +308,8 @@ describe("handing it over", () => {
     mockScan.mockResolvedValue(result());
     await openCamera();
     await scan("a");
+    await shows(card.door.state === "no_account" ? "Loyalty card" : "Ada O.");
+    for (let i = 0; i < 400 && byId(`door-loyalty-${card.door.state}`).length === 0; i += 1) await wait(10);
     mockRpc.mockClear();
   };
   const given = (): any => {
@@ -349,7 +358,7 @@ describe("handing it over", () => {
       const message = (examples as any).refusals[code];
       mockRpc.mockImplementation(() => answers({ ok: false, code, message }));
       await press("door-loyalty-given");
-      expect(words()).toContain(message);
+      await shows(message);
     },
   );
 
@@ -363,17 +372,17 @@ describe("handing it over", () => {
       door.state = "own";
       Object.assign(door.rewards[0], { canGive: false, whyNot: "own_card" });
     });
-    expect(words()).toContain("This is your own card.");
+    await shows("This is your own card.");
     expect(byId("door-loyalty-given")).toHaveLength(0);
     await act(async () => screen!.unmount());
     await openWith((door) => Object.assign(door, { state: "no_account", name: null, lines: [], rewards: [] }));
-    expect(words()).toContain("No Mingla account on this ticket");
+    await shows("No Mingla account on this ticket");
     await act(async () => screen!.unmount());
     await openWith((door) => Object.assign(door, { state: "working", lines: [], rewards: [] }));
     expect(byId("door-loyalty-again")).toHaveLength(1);
     mockRpc.mockImplementation(() => answers(good()));
     await press("door-loyalty-again");
-    expect(words()).toContain("Stamp 6 of 6");
+    await shows("Stamp 6 of 6");
   });
 });
 

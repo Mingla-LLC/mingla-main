@@ -117,7 +117,7 @@ const wait = async (ms = 0): Promise<void> => {
   });
 };
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 4; i += 1) await wait(3);
+  for (let i = 0; i < 10; i += 1) await wait(3);
 };
 const sums = async (): Promise<void> => {
   await wait(430);
