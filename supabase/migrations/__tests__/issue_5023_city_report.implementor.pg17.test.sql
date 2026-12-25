@@ -260,7 +260,7 @@ SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_scan(%L
 SELECT public.admin_city_report_undo(pg_temp.last());
 SELECT pg_temp.ok((pg_temp.city('Lagos') ->> 'is_on')::boolean AND EXISTS (SELECT 1 FROM public.city_report_jobs WHERE report_id = pg_temp.id('Lagos') AND kind = 'first' AND state = 'queued'), 'undo turns it back on, with a scan');
 SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.city_report_changes WHERE undone) AND (SELECT kind = 'undo' FROM public.city_report_changes WHERE id = pg_temp.last()), 'an undo is written down, not wiped');
-SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_undo(%s)', pg_temp.last() - 1), '40001'), 'and is done once');
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_undo(%s)', pg_temp.last() - 1), 'PT409'), 'and is done once');
 
 -- 18. Site lists
 SELECT pg_temp.ok((SELECT string_agg(c ->> 'name', ',' ORDER BY c ->> 'name') FROM jsonb_array_elements(pg_temp.list('ng') -> 'used_by') c) LIKE '%Enugu%' AND pg_temp.city('Lagos') ->> 'list' = 'ng-lagos' AND pg_temp.city('Lagos') ->> 'country_list' = 'ng', 'which city uses which list');
@@ -273,13 +273,13 @@ SELECT public.admin_city_report_save(pg_temp.id('Enugu'), e ->> 'rev', pg_temp.s
 SELECT pg_temp.ok(pg_temp.city('Enugu') ->> 'list' = 'r-' || pg_temp.id('Enugu') AND pg_temp.list('ng') ->> 'rev' = ng ->> 'rev', 'a changed city gets its own list, and the country''s stays') FROM was;
 SELECT pg_temp.ok((SELECT count(*) = 1 FROM public.city_report_search_sets s, jsonb_array_elements_text(public.city_report_searches(s, false)) q WHERE s.key = 'r-' || pg_temp.id('Enugu') AND q = 'site:enugutickets.example {city} {m1}'), 'the new site is searched');
 SELECT pg_temp.ok((SELECT jsonb_array_length(e -> 'slots') IS NULL AND e ->> 'q' = 'eventbrite.com/e' FROM public.city_report_search_sets s, jsonb_array_elements(s.sites) e WHERE s.key = 'r-' || pg_temp.id('Enugu') AND e ->> 'host' = 'eventbrite.com'), 'and the rest keep how they were tuned');
-SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_save(%L, %L, ''[]'')', pg_temp.id('Enugu'), e ->> 'rev'), '40001'), 'a save from an old page is refused') FROM was;
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_save(%L, %L, ''[]'')', pg_temp.id('Enugu'), e ->> 'rev'), 'PT409'), 'a save from an old page is refused') FROM was;
 SELECT pg_temp.ok(bool_and(pg_temp.denied(format('SELECT public.admin_city_report_save(%L, %L, %L)', pg_temp.id('Enugu'), pg_temp.city('Enugu') ->> 'rev', x), '22023')), 'bad, repeated or too many sites are refused') FROM unnest(ARRAY[
   '[{"host":"not a site","searches":1}]', '[{"host":"google.com","searches":1}]', '[{"host":"events.usemingla.com","searches":1}]', '[{"host":"a.com OR site:b.com","searches":1}]', '[{"host":"a.com","searches":9}]', '[{"host":"a.com"}]',
   '[{"host":"a.com","searches":1},{"host":"a.com","searches":2}]', '[{"host":"a.com","searches":4},{"host":"b.com","searches":4},{"host":"c.com","searches":4},{"host":"d.com","searches":4}]']) x;
 SELECT pg_temp.ok(bool_and(pg_temp.denied(format('SELECT public.admin_city_report_save(%L, %L, NULL, %L)', pg_temp.id('Enugu'), pg_temp.city('Enugu') ->> 'rev', x), '22023')), 'a ticket site''s page, a plain-http page and a repeat are refused') FROM unnest(ARRAY[
   '["https://www.eventbrite.com/d/nigeria--lagos/events/"]', '["https://instagram.com/x"]', '["http://a.com/x"]', '["https://a.com/x","https://a.com/x"]', '["https://127.0.0.1/x"]', '["https://localhost/x"]', '[1]']) x;
-SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_follow(%L, %L)', pg_temp.id('Enugu'), e ->> 'rev'), '40001'), 'nor can an old page drop a newer list') FROM was;
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_follow(%L, %L)', pg_temp.id('Enugu'), e ->> 'rev'), 'PT409'), 'nor can an old page drop a newer list') FROM was;
 SELECT public.admin_city_report_follow(pg_temp.id('Enugu'), pg_temp.city('Enugu') ->> 'rev');
 SELECT pg_temp.ok(pg_temp.city('Enugu') ->> 'list' = 'ng' AND pg_temp.city('Enugu') -> 'pages' = '["https://enugu.example/whats-on"]', 'back to the country''s list; its pages stay');
 SELECT public.admin_city_report_undo(pg_temp.last());
@@ -329,7 +329,7 @@ SELECT pg_temp.ok(pg_temp.city('Chicago') ->> 'list' = 'us-durham' AND pg_temp.c
 SELECT public.admin_city_report_save(pg_temp.id('Chicago'), pg_temp.city('Chicago') ->> 'rev', '[{"host":"a.example","searches":1}]');
 UPDATE shared SET id = pg_temp.last();
 SELECT public.admin_city_report_save(pg_temp.id('Durham'), pg_temp.city('Durham') ->> 'rev', '[{"host":"b.example","searches":1}]');
-SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_undo(%s)', id), '40001') AND pg_temp.city('Durham') -> 'sites' @> '[{"host":"b.example"}]', 'but not over the other city''s newer change') FROM shared;
+SELECT pg_temp.ok(pg_temp.denied(format('SELECT public.admin_city_report_undo(%s)', id), 'PT409') AND pg_temp.city('Durham') -> 'sites' @> '[{"host":"b.example"}]', 'but not over the other city''s newer change') FROM shared;
 -- An off city stays off for a host who names another country for the same spot.
 SELECT pg_temp.be(pg_temp.u(2));
 SELECT pg_temp.ok(public.city_report_read(pg_temp.u(12), NULL, NULL, '{"city":"Toronto","country_code":"US","lat":43.66,"lng":-79.39}') ->> 'state' = 'off' AND (SELECT count(*) = 1 FROM public.city_reports WHERE name = 'Toronto'), 'naming another country does not reopen it');

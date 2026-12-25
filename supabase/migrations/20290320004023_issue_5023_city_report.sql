@@ -1143,7 +1143,7 @@ BEGIN
   v_before := public.city_report_snap('sites', p_report_id, NULL);
   IF v_before IS NULL THEN RAISE EXCEPTION 'city_report_not_found' USING ERRCODE = 'P0002'; END IF;
   SELECT s.sites INTO v_old FROM public.city_report_search_sets s WHERE s.key = v_before ->> 'list';
-  IF md5(v_before::text || v_old::text) IS DISTINCT FROM p_rev THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = '40001'; END IF;
+  IF md5(v_before::text || v_old::text) IS DISTINCT FROM p_rev THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = 'PT409'; END IF;
   IF p_sites IS NOT NULL THEN
     v_sites := public.city_report_clean_sites(p_sites, v_old);
     IF v_sites <> v_old THEN
@@ -1175,7 +1175,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('city_report_lists', 0));
   IF NOT public.city_report_is_country_list(p_key) THEN RAISE EXCEPTION 'city_report_not_found' USING ERRCODE = 'P0002'; END IF;
   v_before := public.city_report_snap('list', NULL, p_key);
-  IF md5(v_before::text) IS DISTINCT FROM p_rev THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = '40001'; END IF;
+  IF md5(v_before::text) IS DISTINCT FROM p_rev THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = 'PT409'; END IF;
   v_sites := public.city_report_clean_sites(p_sites, v_before);
   PERFORM public.city_report_check_count(p_key, v_sites);
   UPDATE public.city_report_search_sets SET sites = v_sites WHERE key = p_key;
@@ -1193,7 +1193,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('city_report_lists', 0));
   v_before := public.city_report_snap('sites', p_report_id, NULL);
   IF v_before IS NULL THEN RAISE EXCEPTION 'city_report_not_found' USING ERRCODE = 'P0002'; END IF;
-  IF md5(v_before::text || (SELECT s.sites::text FROM public.city_report_search_sets s WHERE s.key = v_before ->> 'list')) IS DISTINCT FROM p_rev THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = '40001'; END IF;
+  IF md5(v_before::text || (SELECT s.sites::text FROM public.city_report_search_sets s WHERE s.key = v_before ->> 'list')) IS DISTINCT FROM p_rev THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = 'PT409'; END IF;
   UPDATE public.city_reports SET search_set = public.city_report_country_list(country_code) WHERE id = p_report_id;
   PERFORM public.city_report_log('sites', p_report_id, NULL, v_before);
   RETURN public.admin_city_report_overview();
@@ -1236,7 +1236,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('city_report_lists', 0));
   SELECT * INTO x FROM public.city_report_changes WHERE id = p_change_id FOR UPDATE;
   IF x.id IS NULL OR x.kind IN ('added', 'undo') THEN RAISE EXCEPTION 'city_report_not_found' USING ERRCODE = 'P0002'; END IF;
-  IF x.undone OR public.city_report_snap(x.kind, x.report_id, x.list_key) IS DISTINCT FROM x.after THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = '40001'; END IF;
+  IF x.undone OR public.city_report_snap(x.kind, x.report_id, x.list_key) IS DISTINCT FROM x.after THEN RAISE EXCEPTION 'city_report_changed' USING ERRCODE = 'PT409'; END IF;
   CASE x.kind
     WHEN 'visible' THEN UPDATE public.city_report_settings SET visible = (x.before #>> '{}')::boolean, updated_at = now() WHERE id;
     WHEN 'scanning' THEN UPDATE public.city_report_settings SET scanning = (x.before #>> '{}')::boolean, updated_at = now() WHERE id;
@@ -1246,7 +1246,7 @@ BEGIN
       -- The list this city goes back to may have a new user since, whose own changes stay as they are.
       IF EXISTS (SELECT 1 FROM public.city_reports r JOIN public.city_report_search_sets s ON s.key = r.search_set
                   WHERE r.search_set = x.before ->> 'list' AND r.id <> x.report_id AND jsonb_typeof(x.before -> 'sites') = 'array' AND s.sites <> x.before -> 'sites') THEN
-        RAISE EXCEPTION 'city_report_changed' USING ERRCODE = '40001';
+        RAISE EXCEPTION 'city_report_changed' USING ERRCODE = 'PT409';
       END IF;
       UPDATE public.city_reports SET search_set = x.before ->> 'list', pages = x.before -> 'pages' WHERE id = x.report_id;
       IF jsonb_typeof(x.before -> 'sites') = 'array' THEN UPDATE public.city_report_search_sets SET sites = x.before -> 'sites' WHERE key = x.before ->> 'list'; END IF;
