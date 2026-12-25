@@ -958,6 +958,40 @@
       ]
     },
     {
+      "capability_key": "social-safety",
+      "paths": [
+        "app-mobile/src/i18n/locales/ar/social.json",
+        "app-mobile/src/i18n/locales/bin/social.json",
+        "app-mobile/src/i18n/locales/bn/social.json",
+        "app-mobile/src/i18n/locales/de/social.json",
+        "app-mobile/src/i18n/locales/el/social.json",
+        "app-mobile/src/i18n/locales/en/social.json",
+        "app-mobile/src/i18n/locales/es/social.json",
+        "app-mobile/src/i18n/locales/fr/social.json",
+        "app-mobile/src/i18n/locales/ha/social.json",
+        "app-mobile/src/i18n/locales/he/social.json",
+        "app-mobile/src/i18n/locales/hi/social.json",
+        "app-mobile/src/i18n/locales/id/social.json",
+        "app-mobile/src/i18n/locales/ig/social.json",
+        "app-mobile/src/i18n/locales/it/social.json",
+        "app-mobile/src/i18n/locales/ja/social.json",
+        "app-mobile/src/i18n/locales/ko/social.json",
+        "app-mobile/src/i18n/locales/ms/social.json",
+        "app-mobile/src/i18n/locales/nl/social.json",
+        "app-mobile/src/i18n/locales/pl/social.json",
+        "app-mobile/src/i18n/locales/pt/social.json",
+        "app-mobile/src/i18n/locales/ro/social.json",
+        "app-mobile/src/i18n/locales/ru/social.json",
+        "app-mobile/src/i18n/locales/sv/social.json",
+        "app-mobile/src/i18n/locales/th/social.json",
+        "app-mobile/src/i18n/locales/tr/social.json",
+        "app-mobile/src/i18n/locales/uk/social.json",
+        "app-mobile/src/i18n/locales/vi/social.json",
+        "app-mobile/src/i18n/locales/yo/social.json",
+        "app-mobile/src/i18n/locales/zh/social.json"
+      ]
+    },
+    {
       "capability_key": "social-referrals",
       "paths": [
         "app-mobile/src/components/ConnectionsPage.tsx",
