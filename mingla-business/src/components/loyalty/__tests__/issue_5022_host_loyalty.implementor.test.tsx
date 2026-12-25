@@ -616,7 +616,7 @@ describe("above 30%, and a start that's refused", () => {
     answers.loyalty_program_stage = refusal("over_thirty");
     const server = (examples as any).refusals.over_thirty as string;
     const cases: [string, (card: any) => void, string][] = [
-      ["loyalty-start", draft, "Your card gives back about 34.2%. This can start once that’s under 30%. It comes down as older deals run out and used rewards stop counting, or when you give back less."],
+      ["loyalty-start", draft, "Your card gives back about 34.2%. A new program has to wait until that’s under 30%, and has to fit under it too. It comes down as older deals run out, or when you give back less."],
       ["loyalty-resume", (card) => { Object.assign(card.programs[0], { stage: "stopped", stoppedBy: "host" }); }, server],
       ["loyalty-keep", (card) => { Object.assign(card.programs[0], { stage: "closing", lastEarnOn: "2999-01-01", lastUseOn: "2999-04-01" }); }, server],
     ];
@@ -672,7 +672,36 @@ describe("above 30%, and a start that's refused", () => {
     past(draft);
     quoted((quote) => Object.assign(quote, { beforeBps: 3420, totalBps: 3900 }), "over_thirty");
     await editNow();
-    expect(words()).toContain("A new program has to wait until that’s under 30%.");
+    expect(words()).toContain("A new program has to wait until that’s under 30%, and has to fit under it too. It comes down as older deals run out, or when you give back less.");
+  });
+
+  // Points: rewards used on it never count, whether or not Visits is on the card.
+  const pointsOnly = (card: any): void => { card.programs = card.programs.filter((program: any) => program.kind === "points"); };
+  it.each([
+    ["Visits is running and rewards were used", () => undefined, true],
+    ["nobody was ever given one", (card: any) => { card.rewardsGiven = 0; }, false],
+    ["the card is points only", pointsOnly, false],
+  ])("used rewards are part of the reason only when they can count: %s", async (_when, change: (card: any) => void, said) => {
+    const ending = `It comes down as older deals run out${said ? " and used rewards stop counting" : ""}, or when you give back less.`;
+    const points = (card: any): any => card.programs.find((program: any) => program.kind === "points");
+    past((card) => { change(card); Object.assign(points(card), { stage: "draft", people: 0, canDelete: true }); });
+    answers.loyalty_program_stage = refusal("over_thirty");
+    await open("Program", { programId: POINTS });
+    await press("loyalty-start");
+    expect(words()).toContain(`has to fit under it too. ${ending}`);
+    await act(async () => screen!.unmount());
+
+    withCard(change);
+    quoted((quote) => {
+      Object.assign(quote, { beforeBps: 1000, totalBps: 3300 });
+      if (!quote.programs.some((row: any) => row.kind === "points")) quote.programs[0].kind = "points";
+    }, "over_thirty");
+    await open("Edit", { program: POINTS });
+    await press("loyalty-reward-days-90");
+    await sums();
+    expect(words()).toContain(said
+      ? "That counts everything on the card, deals guests still have and rewards used lately."
+      : "That counts everything on the card and deals guests still have.");
   });
 
   it("a free program after people paid: one tap asks what they spend", async () => {

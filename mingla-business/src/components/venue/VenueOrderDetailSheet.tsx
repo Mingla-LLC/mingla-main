@@ -287,7 +287,7 @@ export function VenueOrderDetailSheet({
                     testID="venue-order-refund-decline"
                   >
                     <Text style={styles.actionLabel}>
-                      {declineReady ? "Decline" : "Add a reason to decline"}
+                      {declineReady ? "Decline" : "Add a reason to\u00a0decline"}
                     </Text>
                   </Pressable>
                 </View>
@@ -472,6 +472,8 @@ const styles = StyleSheet.create({
     paddingTop: space[1],
   },
   actionBtn: {
+    // Large text on a narrow phone wraps inside the button, never past the row.
+    maxWidth: "100%",
     paddingHorizontal: space[4],
     paddingVertical: space[1],
     borderRadius: radius.full,
@@ -494,6 +496,7 @@ const styles = StyleSheet.create({
     ...type.small,
     color: color.text1,
     fontWeight: "700",
+    textAlign: "center",
   },
   terminalNote: {
     ...type.small,

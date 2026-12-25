@@ -209,7 +209,7 @@ function EditForm({
         testID="loyalty-save-problem"
         action={stale ? <ProgramButton label="See the latest" onPress={loadLatest} testID="loyalty-see-latest" /> : undefined}
       >
-        {sayWhy(save.error, form.kind, running)}
+        {sayWhy(save.error, form.kind, running, card)}
       </Note>
     ) : null;
 
@@ -497,12 +497,12 @@ function EditForm({
 }
 
 /** Why it can't be saved, and what to change. */
-function sayWhy(error: unknown, kind: LoyaltyProgramKind, running: boolean): string {
+function sayWhy(error: unknown, kind: LoyaltyProgramKind, running: boolean, card: LoyaltyHostCard): string {
   const code = error instanceof LoyaltyRefusedError ? error.code : null;
   if (code === "not_free") {
     return "People have paid for your recent events, so these can’t count as free. Say what people usually spend instead.";
   }
-  const over = code === "over_thirty" ? overThirtyWords((error as LoyaltyRefusedError).quote, kind, running) : null;
+  const over = code === "over_thirty" ? overThirtyWords((error as LoyaltyRefusedError).quote, kind, running, card) : null;
   return over ?? loyaltyProblemWords(error);
 }
 
@@ -559,7 +559,7 @@ function Sums({
                 ) : undefined
               }
             >
-              {sayWhy(error, kind, running)}
+              {sayWhy(error, kind, running, card)}
             </Note>
           ) : null}
           {quote && mine ? (

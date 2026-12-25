@@ -10,7 +10,7 @@ import type { LoyaltyHostCard } from "@mingla/loyalty-contract";
 import { ProgramButton, SectionLabel } from "../programs/ProgramKit";
 import { Button } from "../ui/Button";
 import { LoyaltySheet, loyaltyText, Note } from "./LoyaltyPieces";
-import { aboutPercent, keepLastWords, MOST_BPS } from "./loyaltyWords";
+import { aboutPercent, keepLastWords, MOST_BPS, usedMayCount } from "./loyaltyWords";
 
 export const isOverThirty = (card: LoyaltyHostCard): boolean => card.totalBackBps > MOST_BPS;
 
@@ -26,10 +26,6 @@ export function OverThirtyNote({ card, onOpen }: { card: LoyaltyHostCard; onOpen
     </Note>
   );
 }
-
-/** Whether a used reward could be part of the number: only on Visits, and only once one was given. */
-export const usedMayCount = (card: LoyaltyHostCard): boolean =>
-  card.rewardsGiven > 0 && card.programs.some((program) => program.kind === "visits" && program.stage !== "draft" && program.stage !== "closed");
 
 /** What the host can still do, for the person looking and the programs they have. */
 export function overThirtySteps(card: LoyaltyHostCard): string[] {

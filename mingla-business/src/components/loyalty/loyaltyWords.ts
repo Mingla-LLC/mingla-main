@@ -68,7 +68,13 @@ export const MOST_BPS = 3000;
 export const aboutPercent = (bps: number): string =>
   bps > MOST_BPS && percent(bps) === percent(MOST_BPS) ? "just over 30%" : `about ${percent(bps)}`;
 
-const COMES_DOWN = "It comes down as older deals run out and used rewards stop counting, or when you give back less.";
+/** Whether a used reward could be part of the number: only on Visits, and only once one was given. */
+export const usedMayCount = (card: LoyaltyHostCard): boolean =>
+  card.rewardsGiven > 0 && card.programs.some((program) => program.kind === "visits" && program.stage !== "draft" && program.stage !== "closed");
+
+/** What a new program waits for. Getting under 30% isn't enough: it adds to the card, so it has to fit too. */
+const newWaits = (card: LoyaltyHostCard): string =>
+  `A new program has to wait until that’s under 30%, and has to fit under it too. It comes down as older deals run out${usedMayCount(card) ? " and used rewards stop counting" : ""}, or when you give back less.`;
 
 /**
  * Why a save is over 30%, from the server's sums. Null when its own words
@@ -76,7 +82,12 @@ const COMES_DOWN = "It comes down as older deals run out and used rewards stop c
  * that was past 30% already can be over by itself and still be saved, as long
  * as it adds nothing, so there the card's own number is the reason.
  */
-export function overThirtyWords(quote: LoyaltyQuote | null, kind: LoyaltyProgramKind, running: boolean): string | null {
+export function overThirtyWords(
+  quote: LoyaltyQuote | null,
+  kind: LoyaltyProgramKind,
+  running: boolean,
+  card: LoyaltyHostCard,
+): string | null {
   const mine = quote?.programs.find((row) => row.kind === kind);
   if (!quote || !mine || quote.totalBps <= MOST_BPS) return null;
   if (mine.backBps > MOST_BPS && !(running && quote.beforeBps > MOST_BPS)) return null;
@@ -85,10 +96,10 @@ export function overThirtyWords(quote: LoyaltyQuote | null, kind: LoyaltyProgram
   if (quote.beforeBps > MOST_BPS) {
     return running
       ? `Your card already gives back ${now}, and the limit is 30%. This change would add to that. Give back less to save it.`
-      : `Your card already gives back ${now}. A new program has to wait until that’s under 30%. ${COMES_DOWN}`;
+      : `Your card already gives back ${now}. ${newWaits(card)}`;
   }
   return running
-    ? `This change would bring your whole card to ${then}. That counts everything on the card, deals guests still have and rewards used lately. The most is 30%. Give back less to save it.`
+    ? `This change would bring your whole card to ${then}. That counts ${usedMayCount(card) ? "everything on the card, deals guests still have and rewards used lately" : "everything on the card and deals guests still have"}. The most is 30%. Give back less to save it.`
     : `With what’s already on your card, this comes to ${then}. The most is 30%. Give back less to save it.`;
 }
 
@@ -123,7 +134,7 @@ export function stageRefusal(
   if (action !== "start" || code !== "over_thirty") return null;
   return card.totalBackBps > MOST_BPS
     ? {
-        words: `Your card gives back ${aboutPercent(card.totalBackBps)}. This can start once that’s under 30%. ${COMES_DOWN}`,
+        words: `Your card gives back ${aboutPercent(card.totalBackBps)}. ${newWaits(card)}`,
         edit: false,
       }
     : {
