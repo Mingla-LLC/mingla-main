@@ -12,6 +12,8 @@ import {
   formatReservationTime,
 } from "../reservationCalendarModel";
 
+// #5022: a deposit's money lines ask the server through the signed-in session, which cannot load here.
+jest.mock("../../money/LazyOrderMoney", () => ({ LazyHostOrderMoney: () => null }));
 // #4764: the detail sheet scrolls through SmartScrollView, whose native keyboard library cannot load here.
 jest.mock("../../../wrappers/SmartScrollView", () => {
   const RN = jest.requireActual("react-native") as typeof import("react-native");
