@@ -17,7 +17,7 @@ import {
   space,
   type,
 } from "../../constants/designSystem";
-import { Sheet } from "../ui/Sheet";
+import { FitSheet } from "../ui/FitSheet";
 import {
   ACTION_LABEL,
   DESTRUCTIVE_ACTIONS,
@@ -94,12 +94,66 @@ export function ReservationDetailSheet({
     );
   }
 
+  const footer =
+    actions.length > 0 || actionError !== null ? (
+      <View style={styles.foot}>
+        {safe.length > 0 ? (
+          <View style={styles.actionRow}>
+            {safe.map((a) => (
+              <ActionButton
+                key={a}
+                action={a}
+                armed={false}
+                onPress={handlePress}
+                disabled={acting}
+              />
+            ))}
+          </View>
+        ) : null}
+        {destructive.length > 0 ? (
+          <View style={styles.actionRow}>
+            {destructive.map((a) => (
+              <ActionButton
+                key={a}
+                action={a}
+                armed={confirmingAction === a}
+                onPress={handlePress}
+                disabled={acting}
+              />
+            ))}
+          </View>
+        ) : null}
+        {cancelNote !== null ? (
+          <Text
+            style={
+              cancelNote.kind === "refund"
+                ? styles.paidCancelNote
+                : styles.paidCancelWarning
+            }
+            testID="reservation-paid-cancel-note"
+            accessibilityLiveRegion="polite"
+          >
+            {cancelNote.text}
+          </Text>
+        ) : null}
+        {actionError !== null ? (
+          <Text
+            style={styles.actionError}
+            testID="reservation-action-error"
+            accessibilityRole="alert"
+          >
+            {actionError}
+          </Text>
+        ) : null}
+      </View>
+    ) : null;
+
   return (
-    <Sheet
+    <FitSheet
       visible={visible}
       onClose={onClose}
-      snapPoint={0.7}
       testID={testID ?? "reservation-detail-sheet"}
+      footer={footer}
     >
       <View style={styles.body}>
         <Text style={styles.guest}>{reservation.guestName ?? "Guest"}</Text>
@@ -134,60 +188,9 @@ export function ReservationDetailSheet({
           <Text style={styles.terminalNote}>
             This reservation is {pres.label.toLowerCase()} — no further actions.
           </Text>
-        ) : (
-          <>
-            {safe.length > 0 ? (
-              <View style={styles.actionRow}>
-                {safe.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={false}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-            {destructive.length > 0 ? (
-              <View style={styles.destructiveRow}>
-                {destructive.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={confirmingAction === a}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-            {cancelNote !== null ? (
-              <Text
-                style={
-                  cancelNote.kind === "refund"
-                    ? styles.paidCancelNote
-                    : styles.paidCancelWarning
-                }
-                testID="reservation-paid-cancel-note"
-                accessibilityLiveRegion="polite"
-              >
-                {cancelNote.text}
-              </Text>
-            ) : null}
-          </>
-        )}
-        {actionError !== null ? (
-          <Text
-            style={styles.actionError}
-            testID="reservation-action-error"
-            accessibilityRole="alert"
-          >
-            {actionError}
-          </Text>
         ) : null}
       </View>
-    </Sheet>
+    </FitSheet>
   );
 }
 
@@ -239,7 +242,13 @@ const styles = StyleSheet.create({
   body: {
     paddingHorizontal: space[4],
     paddingTop: space[2],
+    paddingBottom: space[3],
     gap: space[1],
+  },
+  // The pinned buttons, with what they say about the guest's money.
+  foot: {
+    paddingHorizontal: space[4],
+    gap: space[2],
   },
   guest: {
     ...type.h1,
@@ -288,30 +297,20 @@ const styles = StyleSheet.create({
     ...type.small,
     color: color.text1,
     fontWeight: "600",
-    marginTop: space[2],
   },
   // #3391 — a seated paid booking is not refunded automatically.
   paidCancelWarning: {
     ...type.small,
     color: color.warning,
-    marginTop: space[2],
   },
   actionError: {
     ...type.small,
     color: color.danger,
-    marginTop: space[2],
   },
   actionRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: space[2],
-    marginTop: space[4],
-  },
-  destructiveRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space[2],
-    marginTop: space[2],
   },
   actionBtn: {
     paddingHorizontal: space[4],

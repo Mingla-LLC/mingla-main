@@ -146,10 +146,12 @@ const MOUNT_HOSTS = [
  * inside a Reanimated worklet, so with the keyboard closed progress is 0 and the
  * offset contributes nothing. The gating moved from a hand-rolled ternary into
  * the library's own progress track — which is what (B) was approximating.
+ *
+ * #4764 removed JoinWaitlistSheet the same way: its hand-rolled listener and 42
+ * are gone, and the shared sheet (FitSheet, keyboardAware) clears the keyboard.
  */
 const KEYED = [
   ["src/components/auth/BusinessWelcomeScreen.tsx", /keyboardPad\s*>\s*0\s*\?\s*keyboardPad\s*\+\s*42/],
-  ["src/components/waitlist/JoinWaitlistSheet.tsx", /keyboardPadding\s*>\s*0\s*\?\s*42/],
 ];
 
 /** (C) the two Modal windows that must nest the toolbar inside their provider. */
@@ -393,7 +395,6 @@ if (IS_MAIN && SELF_TEST) {
       `import { KeyboardRoot } from "../../wrappers/KeyboardRoot";\n<RNModal><KeyboardRoot><Body/><KeyboardToolbarRoot/></KeyboardRoot></RNModal>`,
     ],
     ["src/components/auth/BusinessWelcomeScreen.tsx", "paddingBottom: keyboardPad > 0 ? keyboardPad + 42 : 0,"],
-    ["src/components/waitlist/JoinWaitlistSheet.tsx", "pad + (keyboardPadding > 0 ? 42 : 0),"],
 
     // #2262 — the marketing composer, PROMOTED from (B) to (D). Its budget lives
     // in the route, and it derives from the canonical `keyboardClearance` module

@@ -28,6 +28,12 @@ jest.mock("../src/components/forms/formsOwner", () => ({
   GuestAnswersPanel: () => null,
   GuestFormRequestRow: () => null,
 }));
+// #4764: the filter sheet scrolls through SmartScrollView, whose native keyboard library cannot load here.
+jest.mock("../src/wrappers/SmartScrollView", () => {
+  const RN = jest.requireActual("react-native") as typeof import("react-native");
+  return { ScrollView: RN.ScrollView, DONE_BAR_OCCUPIED: 53 };
+});
+jest.mock("../src/wrappers/useKeyboardHeight", () => ({ useKeyboardHeight: () => 0 }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));

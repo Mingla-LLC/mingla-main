@@ -126,12 +126,14 @@ const MUTATIONS: readonly Mutation[] = [
     expect: "Keyboard.addListener",
   },
   {
-    file: "mingla-business/src/components/waitlist/JoinWaitlistSheet.tsx",
+    // #4764: was JoinWaitlistSheet, which now leaves the keyboard to the shared
+    // sheet. The sign-in screen has the same two-marker shape.
+    file: "mingla-business/src/components/auth/BusinessWelcomeScreen.tsx",
     reverts:
       "A9 — the SECOND allowlist marker. The file keeps its first, already-approved marker four lines above; before #1841 that one marker immunised this listener too, which is the whole of hole 4 reproduced on real source.",
     find:
-      "    // orch-strict-grep-allow orch-0892 — SPEC §8.3 mandated Cycle 3 wizard pattern (Keyboard.addListener + dynamic paddingBottom) per memory rule feedback_keyboard_never_blocks_input.md; SmartScrollView migration belongs in a follow-up ORCH covering all bespoke-keyboard sites uniformly.\n    const hide = Keyboard.addListener",
-    replace: "    const hide = Keyboard.addListener",
+      "    // orch-strict-grep-allow orch-0892 — sign-in owns its keyboard room (its scroll has the library off)\n    const hideSub = Keyboard.addListener",
+    replace: "    const hideSub = Keyboard.addListener",
     expect: "Keyboard.addListener",
   },
   {
