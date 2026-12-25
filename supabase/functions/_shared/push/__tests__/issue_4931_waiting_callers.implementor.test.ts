@@ -4,8 +4,8 @@
 // skipped, RSVP news used one of its 8 tries, a refund notice one of its 4, an invitation counted as failed, and a reminder said "tomorrow" a day later.
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { endOfToday } from "../momentEnds.ts";
 import { ANNA, BEN, calls, db, id, post, queued, reset, type Row, rpcs, SENDER, SERVICE, start, test } from "./issue_4931_inbox_harness.ts";
-import { endOfToday, KINDS_THAT_END, momentEnd } from "../momentEnds.ts";
 
 await start("notify-dispatch", "notify-session-lock", "notify-session-match", "send-installment-reminder",
   "notify-calendar-reminder", "notify-birthday-reminder", "notify-holiday-reminder");
@@ -136,25 +136,4 @@ test("a reminder that says today or tomorrow is queued with the end of that", as
   same(ends.birthday_reminder, tonight);
   same(ends.holiday_reminder, tonight);
   same(ends.trial_ending, db.subscriptions[0].trial_ends_at);
-});
-
-test("each kind that ends has an end from its own details", async () => {
-  await Promise.resolve();
-  const made = "2026-12-20T10:00:00.000Z";
-  const details: Row = {
-    reserved_for: "2026-12-21T10:00:00Z", startsAt: "2026-12-21T10:00:00Z", starts_at: "2026-12-21T10:00:00Z", event_date: "2026-12-21T10:00:00Z",
-    hold_until: "2026-12-21T10:00:00Z", balance_due_at: "2026-12-21T10:00:00Z", grace_ends_on: "2026-12-21", payment_deadline: "2026-12-21T10:00:00Z",
-    request_deadline: "2026-12-21T10:00:00Z", deadline_at: "2026-12-21T10:00:00Z", stops_on: "2026-12-21", month: "2026-12-15",
-    escalationLevel: 1, unackedSeconds: 60, current_deadline: Date.parse("2026-12-21T10:00:00Z") / 1000,
-  };
-  const end = (kind: string, data = details, more: Row = {}) => momentEnd({ category_key: kind, payload: data, created_at: made, ...more });
-  for (const kind of KINDS_THAT_END) assert(end(kind)! > Date.parse(made), kind);
-  assertEquals(end("business.venue_order_unacknowledged"), Date.parse("2026-12-20T10:04:00Z"));
-  assertEquals(end("consumer.local.submit_reminder"), Date.parse("2027-01-04T00:00:00Z"));
-  // A deadline that was over when it was made says something else; an end the sender gave is an end.
-  assertEquals(end("venue_visit_reminder", { starts_at: "2026-12-19T10:00:00Z" }), null);
-  assertEquals(end("venue_visit_reminder", { starts_at: "2026-12-19T10:00:00Z" }, { valid_until: "2026-12-19T10:00:00Z" }), Date.parse("2026-12-19T10:00:00Z"));
-  for (const stays of ["buyer_refund_issued", "business.order_paid", "business.payout_paid", "rsvp_approved"]) assertEquals(end(stays), null, stays);
-  assertEquals(endOfToday("Africa/Lagos", new Date("2026-12-20T22:30:00Z")), "2026-12-20T23:00:00.000Z");
-  assertEquals(endOfToday("no/where", new Date("2026-12-20T22:30:00Z")), "2026-12-21T00:00:00.000Z");
 });

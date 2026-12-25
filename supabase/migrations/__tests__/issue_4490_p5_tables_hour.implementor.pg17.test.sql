@@ -520,8 +520,9 @@ BEGIN
     'T-7p staff "Offer the table" tells Bola her table is ready');
   PERFORM public.t4490_ok((SELECT count(*) > 0 AND bool_and((o.payload->>'valid_until')::timestamptz = w.offered_slot_at) IS TRUE
                              FROM public.notification_outbox o JOIN public.venue_waitlist w ON w.id::text = o.payload->>'waitlist_id'
-                            WHERE o.category_key = 'venue_table_opened'),
-    'T-7q #4931 an offered table is not news after its time');
+                            WHERE o.category_key = 'venue_table_opened')
+                          AND NOT EXISTS (SELECT 1 FROM public.notification_outbox WHERE category_key IN ('venue_waitlist_joined', 'venue_waitlist_ready') AND payload ? 'valid_until'),
+    'T-7q #4931 an offered table is not news after its time; joining the list stays news');
 END
 $t7b$;
 SELECT public.t4490_service();

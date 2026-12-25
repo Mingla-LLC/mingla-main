@@ -339,6 +339,8 @@ export interface DispatchV2Result {
       status: string;
       providerMessageId: string | null;
       segments?: number;
+      /** #4931: true when it was not even tried, because nobody could say whether it may go. */
+      untried?: true;
     }
   >;
   reason?: string;
@@ -873,6 +875,9 @@ export async function dispatchV2(
 
 type Deliveries = NonNullable<DispatchV2Result["deliveries"]>;
 
+// MINGLA-INVARIANT: I-4931-UNKNOWN-TEXT-NOT-TWICE | issue #4931 | A text that was handed over without an answer may have gone, and a text has no key that stops a second one. Its delivery stays failed with this reason, and nothing takes it up again: not a later try here, nor issue_3720_claim_notification_channel. An email has such a key, so it is tried again.
+const OUTCOME_UNKNOWN = "delivery_ambiguous";
+
 // MINGLA-INVARIANT: I-4931-EMAIL-NEVER-WAITS | issue #4931 | Alert settings decide about the bell and the push only. An email or a text goes at once whatever they say, and never twice however often its alert is tried.
 /** The email and the text of a message whose bell row and push wait, or are off. */
 async function emailAndTextNow(
@@ -894,15 +899,20 @@ async function emailAndTextNow(
   } catch (error) {
     // Nobody knows whether it went. The queued message keeps its address and settles it later.
     console.error("[notifyV2] email or text not sent now", error instanceof Error ? error.message : "unknown");
-    return channels.map((channel) => ({ channel, status: "failed", providerMessageId: null }));
+    return channels.map((channel) => ({ channel, status: "failed", providerMessageId: null, untried: true }));
   }
 }
 
 /** What went before the bell row was saved belongs to that row from now on, so it is not sent again. */
 async function adoptEarlier(client: MinimalClient, key: string, nid: string, channel: string): Promise<void> {
   // deno-lint-ignore no-explicit-any
-  const early = (client as any).from("notification_deliveries").update?.({ notification_id: nid, contact: null, idempotency_key: null })
-    ?.eq("idempotency_key", key)?.eq("channel", channel);
+  const change = (to: unknown) => (client as any).from("notification_deliveries").update?.(to)?.eq("idempotency_key", key)?.eq("channel", channel);
+  if (channel === "sms") {
+    // Whoever was sending it stopped halfway: nobody knows whether it went.
+    await change({ status: "failed", failed_reason: OUTCOME_UNKNOWN })?.eq?.("status", "queued")
+      ?.lt?.("attempt_at", new Date(Date.now() - 5 * 60_000).toISOString());
+  }
+  const early = change({ notification_id: nid, contact: null, idempotency_key: null });
   if (typeof early?.is !== "function") return; // small fake clients
   const { error } = await early.is("notification_id", null);
   // Already adopted by a try that ran at the same moment.
@@ -986,7 +996,7 @@ async function sendChannels(
         null,
         "can_send_unavailable",
       );
-      deliveries.push({ channel, status: "failed", providerMessageId: null });
+      deliveries.push({ channel, status: "failed", providerMessageId: null, untried: true });
       continue;
     }
     const allowed = allowedData === true;
@@ -1098,7 +1108,7 @@ async function sendChannels(
           // constant `"twilio"` that no send ever consulted.
           r.provider,
           r.providerMessageId,
-          r.error ?? null,
+          r.outcomeUnknown ? OUTCOME_UNKNOWN : r.error ?? null,
           r.segments,
         );
         deliveries.push({
@@ -2043,7 +2053,7 @@ async function dispatchAnon(
     });
     // Not a no. A person's message is tried again from the queue.
     if (allowedError && input.user_id) {
-      deliveries.push({ channel, status: "failed", providerMessageId: null });
+      deliveries.push({ channel, status: "failed", providerMessageId: null, untried: true });
       continue;
     }
     if (allowedData !== true) {
@@ -2089,7 +2099,7 @@ async function dispatchAnon(
     );
     if (claim.failed && input.user_id) {
       // Not remembered, so a later try would send it twice.
-      deliveries.push({ channel, status: "failed", providerMessageId: null });
+      deliveries.push({ channel, status: "failed", providerMessageId: null, untried: true });
       continue;
     }
     const before = claim.duplicate && input.user_id ? await earlierGuestDelivery(client, input.idempotency_key, channel) : null;
@@ -2155,7 +2165,7 @@ async function dispatchAnon(
         channel,
         r.status,
         r.providerMessageId ?? null,
-        r.error ?? null,
+        r.outcomeUnknown ? OUTCOME_UNKNOWN : r.error ?? null,
         r.segments,
         // #1537 — reconcile the claim row with the provider the adapter really
         // used, so a guest Nigerian send lands as `termii` rather than
@@ -2217,7 +2227,7 @@ async function earlierGuestDelivery(client: MinimalClient, key: string, channel:
     // deno-lint-ignore no-explicit-any
     (query as any).eq("idempotency_key", key).eq("channel", channel).is("notification_id", null);
   const taken = await mine(table().update({ status: "queued", failed_reason: null, attempt_at: new Date().toISOString() }))
-    .eq("status", "failed").select("id");
+    .eq("status", "failed").neq("failed_reason", OUTCOME_UNKNOWN).select("id");
   if (taken.error) throw new Error("earlier_delivery_unavailable");
   if (taken.data?.length > 0) return "claimed";
   const { data, error } = await mine(table().select("status")).maybeSingle();

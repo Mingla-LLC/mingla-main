@@ -25,13 +25,13 @@ function fresh() {
   rpcs.issue_3720_claim_notification_channel = (a) => {
     const all = db.notification_deliveries ??= [];
     let row = all.find((d) => d.notification_id === a.p_notification_id && d.channel === a.p_channel);
-    if (row && row.status !== "failed") return { outcome: "terminal", deliveryId: row.id, status: row.status, providerMessageId: null };
+    if (row && (row.status !== "failed" || row.failed_reason === "delivery_ambiguous")) return { outcome: "terminal", deliveryId: row.id, status: row.status, providerMessageId: null };
     if (row) row.status = "queued";
     else all.push(row = { id: crypto.randomUUID(), notification_id: a.p_notification_id, channel: a.p_channel, status: "queued" });
     return { outcome: "claimed", deliveryId: row.id, status: "queued", providerMessageId: null };
   };
   rpcs.issue_3720_complete_notification_channel = (a) => {
-    db.notification_deliveries.find((d) => d.id === a.p_delivery_id)!.status = a.p_status;
+    Object.assign(db.notification_deliveries.find((d) => d.id === a.p_delivery_id)!, { status: a.p_status, failed_reason: a.p_failed_reason });
     return true;
   };
 }
@@ -277,6 +277,91 @@ test("an email that failed is tried again from the queue, and one nobody can rem
   settings({ on: true });
   await drain();
   assertEquals([mailed().length, queued.length], [1, 1]);
+});
+
+const TEXT = { ...SEVEN[6][1], contact: "+12025550123", country_code: "US" };
+const texts = () => db.notification_deliveries.filter((d) => d.channel === "sms").map((d) => [d.status, d.failed_reason]);
+
+// FAILS-ON-REVERT: without OUTCOME_UNKNOWN the text goes again from the queue.
+test("a text whose answer was lost does not go twice, and its record says so; an email with the same key is tried again", async () => {
+  for (const readable of [false, true]) {
+    fresh();
+    settings(readable ? { on: true } : "unreadable");
+    mail.lost = true;
+    await post("notify-dispatch", TEXT, readable ? 200 : 202);
+    mail.lost = false;
+    assertEquals([mails.length, texts()], [1, [["failed", "delivery_ambiguous"]]]);
+    await post("notify-dispatch", TEXT, readable ? 200 : 202);
+    if (!readable) await drain();
+    settings({ on: true });
+    await drain();
+    await post("notify-dispatch", TEXT);
+    assertEquals([mails.length, rows().length, texts()], [1, 1, [["failed", "delivery_ambiguous"]]]);
+  }
+  // The run that was sending it was cut off, and nobody came back for ten minutes.
+  fresh();
+  settings("unreadable");
+  await post("notify-dispatch", TEXT, 202);
+  Object.assign(db.notification_deliveries[0], { status: "queued", attempt_at: new Date(Date.now() - 600_000).toISOString() });
+  settings({ on: true });
+  await drain();
+  assertEquals([mails.length, texts()], [1, [["failed", "delivery_ambiguous"]]]);
+  // Refused is not unknown: it goes when it can.
+  fresh();
+  settings("unreadable");
+  mail.down = true;
+  await post("notify-dispatch", TEXT, 202);
+  mail.down = false;
+  settings({ on: true });
+  await drain();
+  assertEquals([mails.length, texts()], [1, [["sent", null]]]);
+  fresh();
+  settings("unreadable");
+  mail.lost = true;
+  await post("notify-dispatch", { ...SEVEN[6][1], contact: MAIL }, 202);
+  mail.lost = false;
+  await drain();
+  assertEquals(mails.map((m) => m.key), Array(2).fill(`${SEVEN[6][1].idempotency_key}:email`));
+});
+
+// FAILS-ON-REVERT: without optOutsReader in the drain it waits until the settings can be read.
+test("an email or text goes as soon as opt-outs can be read, whatever the settings do, and never before", async () => {
+  for (const contact of [MAIL, TEXT.contact]) {
+    // Opt-outs first, then the settings; and the other way round.
+    for (const first of ["opt-outs", "settings"]) {
+      fresh();
+      settings("unreadable");
+      rpcs.can_send = down;
+      await post("notify-dispatch", { ...TEXT, contact }, 202);
+      for (let run = 0; run < 3; run++) await drain();
+      assertEquals([mails.length, waiting()[0].status, waiting()[0].attempts ?? 0], [0, "retry_wait", 0]);
+      // However long it lasted, the next try is a minute away.
+      waiting()[0].parked_at = new Date(Date.now() - 5 * 3_600_000).toISOString();
+      const asked = calls.length;
+      await drain();
+      assert(Date.parse(waiting()[0].next_attempt_at) - Date.now() <= 60_000);
+      assertEquals(calls.slice(asked).map((c) => c.fn).filter((fn) => fn !== "claim_notification_outbox" && /push_alert_rule|can_send/.test(fn)), ["push_alert_rule_v1", "can_send"]);
+      if (first === "opt-outs") delete rpcs.can_send;
+      else settings({ on: true });
+      await drain();
+      assertEquals([mails.length, rows().length, waiting()[0].status], first === "opt-outs" ? [1, 0, "retry_wait"] : [0, 1, "retry_wait"]);
+      if (first === "opt-outs") settings({ on: true });
+      else delete rpcs.can_send;
+      await drain();
+      await drain();
+      assertEquals([mails.length, rows().length, queued.length, waiting()[0].status, waiting()[0].last_error], [1, 1, 1, "done", null]);
+    }
+    // They said no: it never goes.
+    fresh();
+    settings("unreadable");
+    rpcs.can_send = down;
+    await post("notify-dispatch", { ...TEXT, contact }, 202);
+    rpcs.can_send = (a) => a.p_channel === "push" || a.p_channel === "inapp";
+    await drain();
+    settings({ on: true });
+    await drain();
+    assertEquals([mails.length, rows().length, queued.length], [0, 1, 1]);
+  }
 });
 
 test("an alert that is off sends its email once, also when it is asked again", async () => {

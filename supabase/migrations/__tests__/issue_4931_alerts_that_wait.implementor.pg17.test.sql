@@ -15,7 +15,7 @@ CREATE FUNCTION pg_temp.home() RETURNS jsonb LANGUAGE sql AS $f$ SELECT jsonb_pa
 SET LOCAL session_replication_role = replica;
 DELETE FROM public.notification_outbox;
 DELETE FROM public.push_moment_testers;
-UPDATE public.push_moments SET enabled = true;
+UPDATE public.push_moments SET enabled = true, enabled_at = now() - interval '1 day';
 INSERT INTO auth.users (id, email, aud, role, created_at) SELECT pg_temp.id(w), 'aw-' || w || '@people.local', 'authenticated', 'authenticated', now() - interval '60 days' FROM unnest(ARRAY['ada', 'ben']) w;
 INSERT INTO public.profiles (id, active, timezone, created_at) SELECT pg_temp.id(w), true, 'Africa/Lagos', now() - interval '60 days' FROM unnest(ARRAY['ada', 'ben']) w
   ON CONFLICT (id) DO UPDATE SET active = true, timezone = 'Africa/Lagos';
@@ -42,7 +42,8 @@ SELECT pg_temp.eq((SELECT string_agg((payload->'legacy'->>'type') || ' ' || to_c
   'stay_check_in_tomorrow 10 00:00', 'AW-2 a stay');
 DELETE FROM public.notification_outbox;
 
--- AW-3 gigs hand over the deadline of the step they are in, and the upload date when the script is locked
+-- AW-3 a gig offer says when it lapses. A script or video sent in, a counter and a lock are news and hand over no end:
+-- some of them are told before the deadline of their own step is saved
 CREATE TEMP TABLE told (type text, payload jsonb); GRANT ALL ON told TO PUBLIC;
 CREATE OR REPLACE FUNCTION public.issue_3872_say_gig_notice(p_contract_id uuid, p_type text, p_target text, p_marker text, p_outcome text, p_details jsonb DEFAULT '{}', p_payload jsonb DEFAULT '{}')
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $f$ INSERT INTO pg_temp.told VALUES (p_type, p_payload) $f$;
@@ -54,7 +55,7 @@ INSERT INTO public.gig_terms_versions (contract_id, version, fee_minor, booking_
 ALTER TABLE public.gig_events ENABLE TRIGGER issue_3872_gig_event_notice_trigger;
 INSERT INTO public.gig_events (contract_id, actor, kind) SELECT pg_temp.id('gig'), 'system', k FROM unnest(ARRAY['hold_captured', 'counter_sent', 'script_sent', 'lock_script', 'delivery_submitted', 'approve', 'complete']) k;
 SELECT pg_temp.eq((SELECT string_agg(type || ' ' || COALESCE(to_char((payload->>'deadline_at')::timestamptz AT TIME ZONE 'UTC', 'DD HH24:MI'), 'stays'), ', ' ORDER BY type) FROM told),
-  'business.gig.counter 10 18:00, business.gig.rate stays, business.gig.script_ready 10 18:00, business.gig.video_ready 10 18:00, creator.gig.offer 10 18:00, creator.gig.rate stays, creator.gig.script_locked 15 18:00, creator.gig.video_approved 10 18:00', 'AW-3 gigs');
+  'business.gig.counter stays, business.gig.rate stays, business.gig.script_ready stays, business.gig.video_ready stays, creator.gig.offer 10 18:00, creator.gig.rate stays, creator.gig.script_locked stays, creator.gig.video_approved 10 18:00', 'AW-3 gigs');
 
 -- AW-4 what waits for settings never takes the place of what can go
 SELECT set_config('request.jwt.claims', json_build_object('sub', pg_temp.id('ada'), 'role', 'authenticated')::text, true), set_config('request.jwt.claim.sub', pg_temp.id('ada')::text, true) \g /dev/null
@@ -95,4 +96,33 @@ SELECT pg_temp.eq((has_function_privilege('anon', 'private.alerts_waiting_v1()',
 ALTER TABLE public.match_telemetry_events DISABLE TRIGGER ALL;
 INSERT INTO public.match_telemetry_events (event_type, session_id, experience_id) VALUES ('collab_match_notification_waiting', gen_random_uuid(), 'x');
 SELECT pg_temp.eq('ok', 'ok', 'AW-7 a match alert can be counted as waiting');
+
+-- AW-8 who says an end: the maker of each reminder or offer, never a function that many kinds go through. The two that
+-- hand on what they are given (guest_moment_enqueue_v1) or know what the team asked (custom_alert_person_v1) are named.
+-- A new one belongs here only when its kind is in ENDS (_shared/push/momentEnds.ts).
+SELECT pg_temp.eq((SELECT string_agg(proname::text, ', ' ORDER BY proname::text COLLATE "C") FROM pg_proc WHERE prosrc LIKE '%''valid_until''%' AND prosrc ~ 'notification_outbox|(guest|host)_moment|custom_alert'),
+  'custom_alert_person_v1, guest_moment_enqueue_v1, guest_moment_plan_reminders, guest_moment_stay_check_in, host_moment_run_disputes_v1, host_moment_run_event_day_v1, issue_3281_enqueue_meeting_point_due, issue_4490_enqueue_waitlist_message', 'AW-8 who says an end');
+INSERT INTO public.venue_waitlist (id, venue_id, brand_id, source, consumer_user_id, guest_name, party_size, status, desired_date, desired_from, desired_to, offered_slot_at, manage_token_hash)
+  SELECT pg_temp.id('list'), pg_temp.id('venue'), pg_temp.id('brand'), 'guest', pg_temp.id('ben'), 'Ben', 2, 'waiting', '2031-06-10', '18:00', '20:00', '2031-06-10 18:00+00', decode(repeat('ab', 32), 'hex');
+DELETE FROM public.notification_outbox;
+SELECT public.issue_4490_enqueue_waitlist_message(pg_temp.id('list'), k) FROM unnest(ARRAY['venue_waitlist_joined', 'venue_table_opened']) k \g /dev/null
+SELECT pg_temp.eq((SELECT string_agg(category_key || ' ' || COALESCE(to_char((payload->>'valid_until')::timestamptz AT TIME ZONE 'UTC', 'DD HH24:MI'), 'stays'), ', ' ORDER BY category_key) FROM public.notification_outbox),
+  'venue_table_opened 10 18:00, venue_waitlist_joined stays', 'AW-8 joining the list is news, the table offered is not');
+DELETE FROM public.notification_outbox;
+SELECT public.host_moment_say_v1(k, pg_temp.id('brand'), pg_temp.id('ada'), 'aw', 'all', '{"guest": "Ada", "people": "2", "time": "8 PM", "at venue": ""}', 'mingla-business://x', '{}', now(), 'UTC', now() - interval '1 hour')
+  FROM unnest(ARRAY['table_booked', 'table_cancelled']) k \g /dev/null
+SELECT pg_temp.eq((SELECT count(*) || ' ' || count(payload->>'valid_until') FROM public.notification_outbox), '2 0', 'AW-8 the time a booking is for is not handed over as an end');
+
+-- AW-9 Stay operations says why an alert was closed without being sent, and nothing about one that went or failed
+DELETE FROM public.notification_outbox;
+INSERT INTO public.notification_outbox (category_key, user_id, idempotency_key, status, last_error, payload)
+  SELECT 'stay_payment_required', pg_temp.id('ben'), 'aw9:' || s || ':' || COALESCE(e, ''), s, e, jsonb_build_object('stay_group_id', pg_temp.id('stay')) FROM (VALUES ('done', 'expired'), ('done', NULL), ('failed', 'notify-dispatch 500: x')) v(s, e);
+SELECT pg_temp.eq((SELECT string_agg((n->>'status') || ' ' || COALESCE(n->>'reason', '-'), ', ' ORDER BY n->>'status', n->>'reason') FROM jsonb_array_elements(public.issue_1427_admin_stay_group_projection(pg_temp.id('stay'))->'notifications') n),
+  'done expired, done -, failed -', 'AW-9 a Stay alert');
+
+-- AW-10 a text that may have gone is not taken up again; one that was refused is
+INSERT INTO public.notifications (id, user_id, type, title, body, idempotency_key) VALUES (pg_temp.id('bell'), pg_temp.id('ben'), 'buyer_refund_issued', 'a', 'b', 'aw-bell') ON CONFLICT DO NOTHING;
+INSERT INTO public.notification_deliveries (notification_id, channel, status, failed_reason) VALUES (pg_temp.id('bell'), 'sms', 'failed', 'delivery_ambiguous'), (pg_temp.id('bell'), 'email', 'failed', 'provider_unavailable');
+SELECT pg_temp.eq((public.issue_3720_claim_notification_channel(pg_temp.id('bell'), 'sms') - 'deliveryId' - 'providerMessageId')::text, '{"status": "failed", "outcome": "terminal"}', 'AW-10 may have gone');
+SELECT pg_temp.eq(public.issue_3720_claim_notification_channel(pg_temp.id('bell'), 'email')->>'outcome', 'claimed', 'AW-10 was refused');
 ROLLBACK;

@@ -129,6 +129,8 @@ export type SmsProvider = "termii" | "twilio";
 // attribution instead.
 export interface SmsAdapterResult extends AdapterResult {
   provider: SmsProvider | null;
+  /** #4931: it was handed over and no answer came back, so it may have gone. */
+  outcomeUnknown?: boolean;
 }
 
 export interface SmsSendInput {
@@ -422,6 +424,7 @@ interface SenderResult {
   sid?: string;
   error?: string;
   blacklisted?: boolean;
+  outcomeUnknown?: boolean;
 }
 
 async function twilioSend(
@@ -493,6 +496,7 @@ async function twilioSend(
       ok: false,
       provider: "twilio",
       error: err instanceof Error ? err.message : String(err),
+      outcomeUnknown: true,
     };
   }
 }
@@ -570,6 +574,7 @@ async function termiiSend(
       ok: false,
       provider: "termii",
       error: err instanceof Error ? err.message : String(err),
+      outcomeUnknown: true,
     };
   }
 }
@@ -732,6 +737,7 @@ export const smsAdapter = {
         segments,
         provider: result.provider,
         blacklisted: result.blacklisted ?? false,
+        ...(result.outcomeUnknown || result.ok ? { outcomeUnknown: true } : {}),
         error: result.blacklisted
           ? "recipient_opted_out"
           : result.ok

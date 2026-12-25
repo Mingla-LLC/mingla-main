@@ -1,11 +1,14 @@
 -- #4931: alerts that wait because their settings cannot be read.
 --
---   Ends     An alert that is only true for a while says until when: `valid_until`, from what its sender already
+--   Ends     A reminder or an offer says until when it is any use: `valid_until`, from what its sender already
 --            knows. The queue drops one that is past it (_shared/push/momentEnds.ts, which lists every such kind).
+--            News that something happened never ends, so its sender says no such thing.
 --   Queue    What waits for settings comes after everything else that is due.
 --   RSVP     Its news may wait for settings longer than 36 hours. That limit is for the hold it was made for.
 --   Admin    admin_push_home_v1 says in Needs attention how many alerts have waited since when, from 10 minutes. It
 --            reads the queue only, never the settings that cannot be read.
+--   Texts    One that may have gone is not sent again.
+--   Stays    Stay operations in Admin gets the reason an alert was closed without being sent.
 --   Matches  A match alert that waits is counted as waiting, not as failed.
 --
 -- Down path: run the function statements of the migrations named beside each edit again, drop
@@ -29,9 +32,12 @@ END $swap$;
 
 -- Ends ----------------------------------------------------------------------------------------------
 
--- Hosts: p_soon is the time the alert is about (20290321014931).
-SELECT pg_temp.issue_4931_swap('public.host_moment_say_v1(text,uuid,uuid,text,text,jsonb,text,jsonb,timestamptz,text,timestamptz,timestamptz)',
-  $w$COALESCE(p_data, '{}'::jsonb) || $w$, $w$COALESCE(p_data, '{}'::jsonb) || jsonb_strip_nulls(jsonb_build_object('valid_until', p_soon)) || $w$);
+-- MINGLA-INVARIANT: I-4931-NEWS-SAYS-NO-END | issue #4931 | valid_until is written by the maker of one reminder or offer, for that kind only, and never by a function that many kinds go through. Such a function knows the time an alert is about, which is not when it stops being true: a cancellation is about a time and stays news after it. Suite: issue_4931_alerts_that_wait, AW-8.
+-- Hosts (20290321014931): what is on today, and a dispute to answer.
+SELECT pg_temp.issue_4931_swap('public.host_moment_run_event_day_v1(timestamptz)',
+  $w$'eventKind', r.event_type);$w$, $w$'eventKind', r.event_type, 'valid_until', r.start_at);$w$);
+SELECT pg_temp.issue_4931_swap('public.host_moment_run_disputes_v1(timestamptz)',
+  $w$'orderId', r.order_id), r.due - r.lead$w$, $w$'orderId', r.order_id, 'valid_until', r.due), r.due - r.lead$w$);
 
 -- Guests (20290321014931).
 SELECT pg_temp.issue_4931_swap('public.guest_moment_enqueue_v1(text,uuid,timestamptz,text,text,text,text,jsonb,text,uuid,jsonb)',
@@ -46,23 +52,23 @@ SELECT pg_temp.issue_4931_swap('public.guest_moment_stay_check_in(timestamptz)',
   $w$'mingla://likes?tab=calendar', v.brand_id,
          jsonb_build_object('valid_until', p_now + (v.check_in - v.local_now))) THEN$w$);
 
--- Gigs with a deadline (20290321104931). script_locked is about the upload date, the others about the step they are in.
+-- A gig offer lapses (20290321104931). The other steps are news. Several are told before their new deadline is saved.
 SELECT pg_temp.issue_4931_swap('public.issue_3872_gig_event_notice()',
-  $w$'creator.gig.offer','creator',v_marker,'all')$w$, $w$'creator.gig.offer','creator',v_marker,'all','{}',jsonb_build_object('deadline_at',v_deadline))$w$,
-  $w$'business.gig.counter','host',v_marker,'all')$w$, $w$'business.gig.counter','host',v_marker,'all','{}',jsonb_build_object('deadline_at',v_deadline))$w$,
-  $w$'business.gig.script_ready','host',v_marker,'all')$w$, $w$'business.gig.script_ready','host',v_marker,'all','{}',jsonb_build_object('deadline_at',v_deadline))$w$,
-  $w$'business.gig.video_ready','host',v_marker,'all')$w$, $w$'business.gig.video_ready','host',v_marker,'all','{}',jsonb_build_object('deadline_at',v_deadline))$w$,
-  $w$jsonb_strip_nulls(jsonb_build_object('by when',public.issue_4402_gig_when(v_due,v_tz))))$w$,
-  $w$jsonb_strip_nulls(jsonb_build_object('by when',public.issue_4402_gig_when(v_due,v_tz))),jsonb_build_object('deadline_at',v_due))$w$);
+  $w$'creator.gig.offer','creator',v_marker,'all')$w$, $w$'creator.gig.offer','creator',v_marker,'all','{}',jsonb_build_object('deadline_at',v_deadline))$w$);
 
--- A meeting point is needed until the start (20290321104931), a table offered from the wait list until its time.
+-- A meeting point is needed until the start (20290321104931), a table offered from the wait list until its time. Joining the list is news.
 SELECT pg_temp.issue_4931_swap('public.issue_3281_enqueue_meeting_point_due(text,timestamptz,timestamptz)',
   $w$        'lead_bucket', r.bucket,$w$, $w$        'lead_bucket', r.bucket,
         'valid_until', r.start_at,$w$);
 SELECT pg_temp.issue_4931_swap('public.issue_4490_enqueue_waitlist_message(uuid,text)',
   $w$      'position', public.issue_4490_waitlist_position(v_entry.id))),$w$,
-  $w$      'valid_until', v_entry.offered_slot_at,
+  $w$      'valid_until', CASE p_category WHEN 'venue_table_opened' THEN v_entry.offered_slot_at END,
       'position', public.issue_4490_waitlist_position(v_entry.id))),$w$);
+
+-- Stay operations: why an alert was closed without being sent (20270204001448).
+SELECT pg_temp.issue_4931_swap('public.issue_1427_admin_stay_group_projection(uuid)',
+  $w$        'attempts', outbox.attempts,$w$, $w$        'attempts', outbox.attempts,
+        'reason', CASE outbox.status WHEN 'done' THEN outbox.last_error END,$w$);
 
 -- The team's own alerts: nothing about an event after it begins, as the runner already has it (20290321114931).
 SELECT pg_temp.issue_4931_swap('private.custom_alert_person_v1(bigint,timestamptz)',
@@ -75,6 +81,11 @@ SELECT pg_temp.issue_4931_swap('private.custom_alert_person_v1(bigint,timestampt
 SELECT pg_temp.issue_4931_swap('public.claim_notification_outbox(integer)',
   $w$      ORDER BY COALESCE(c.next_attempt_at, c.created_at), c.created_at, c.id$w$,
   $w$      ORDER BY (c.last_error LIKE '%: alert_settings_unavailable') IS TRUE, COALESCE(c.next_attempt_at, c.created_at), c.created_at, c.id$w$);
+
+-- A text that was handed over without an answer is not taken up again (OUTCOME_UNKNOWN in notifyV2.ts, 20271020003720).
+SELECT pg_temp.issue_4931_swap('public.issue_3720_claim_notification_channel(uuid,text)',
+  $w$v_existing.status IN ('sent', 'delivered', 'suppressed', 'skipped') THEN$w$,
+  $w$(v_existing.status IN ('sent', 'delivered', 'suppressed', 'skipped') OR v_existing.failed_reason = 'delivery_ambiguous') THEN$w$);
 
 SELECT pg_temp.issue_4931_swap('public.defer_rsvp_notification_delivery(uuid,uuid,text,timestamptz)',
   $w$  v_expired := now() - v_created_at > interval '36 hours';$w$,

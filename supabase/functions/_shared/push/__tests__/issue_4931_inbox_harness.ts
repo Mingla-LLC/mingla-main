@@ -14,9 +14,9 @@ export const db: Record<string, Row[]> = {};
 export const queued: Row[] = [];
 /** Everything sent to the old provider. */
 export const oldProvider: Row[] = [];
-/** Every email and text that left, oldest first. `mailDown` makes the next ones fail. */
+/** Every email and text that left, oldest first. `down` makes the next ones fail; `lost` lets them go without an answer. */
 export const mails: Row[] = [];
-export const mail = { down: false };
+export const mail = { down: false, lost: false };
 /** Database functions a test answers itself. */
 export const rpcs: Record<string, (args: Row) => unknown> = {};
 export const calls: { fn: string; args: Row }[] = [];
@@ -27,7 +27,7 @@ let route: "mingla" | "provider" = "mingla";
 export function reset(options: { route?: "mingla" | "provider"; language?: string } = {}) {
   route = options.route ?? "mingla";
   queued.length = oldProvider.length = calls.length = mails.length = 0;
-  mail.down = false;
+  mail.down = mail.lost = false;
   broken.clear();
   for (const table of Object.keys(db)) delete db[table];
   for (const name of Object.keys(rpcs)) delete rpcs[name];
@@ -125,6 +125,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     if (mail.down) return json({ message: "down" }, 503);
     const form = new URLSearchParams(url.hostname === "api.twilio.com" ? text : "");
     mails.push({ by: url.hostname === "api.resend.com" ? "email" : "sms", to: body?.to?.[0] ?? form.get("To"), key: request.headers.get("idempotency-key") });
+    if (mail.lost) throw new TypeError("connection reset");
     return json({ id: crypto.randomUUID(), sid: `SM${crypto.randomUUID().replaceAll("-", "")}`, status: "queued" });
   }
   throw new Error(`unexpected request: ${url}`);

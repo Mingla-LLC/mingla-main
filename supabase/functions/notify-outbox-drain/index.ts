@@ -670,14 +670,26 @@ export async function processGeneric(
 }
 
 const SETTINGS_UNREAD = "alert_settings_unavailable";
+/** Its email or text has not been tried: whether this person may get it could not be read either. */
+const ADDRESS_UNTRIED = "email or text not tried";
 
-/** Nobody could read this alert's settings, so nothing was tried: it costs no try, and it waits as
- *  long as that lasts. A minute at first, then as long again as it has waited, up to 15. */
+/** The email or text in this answer was not tried. */
+const untried = (answer: Record<string, unknown> | null) =>
+  Array.isArray(answer?.deliveries) && answer.deliveries.some((d) => d?.untried === true);
+/** What such an answer, or a refused one, leaves in the queue's own line. */
+function refusal(status: number, answer: Record<string, unknown> | null, otherwise: string): Error {
+  const reason = typeof answer?.reason === "string" ? answer.reason : otherwise;
+  return new Error(`notify-dispatch ${status}: ${untried(answer) ? `${ADDRESS_UNTRIED}: ` : ""}${reason}`);
+}
+
+/** Nobody could read this alert's settings, or the person's opt-outs, so nothing was tried: it costs no try, and it
+ *  waits as long as that lasts. A minute at first, then as long again as it has waited, up to 15. */
 // deno-lint-ignore no-explicit-any
 async function waitForSettings(admin: any, row: Record<string, unknown>, why: unknown): Promise<boolean> {
-  if (!(why instanceof Error) || !why.message.endsWith(`: ${SETTINGS_UNREAD}`)) return false;
+  if (!(why instanceof Error) || !(waitsForSettings(why.message) || waitsForOptOuts(why.message))) return false;
   const since = Date.parse(String(row.parked_at ?? ""));
-  const waited = Number.isFinite(since) ? Date.now() - since : 0;
+  // An email or text goes the minute it may, however long that took.
+  const waited = Number.isFinite(since) && !waitsForOptOuts(why.message) ? Date.now() - since : 0;
   await admin.from("notification_outbox").update({
     status: "retry_wait",
     next_attempt_at: new Date(Date.now() + Math.min(Math.max(waited, 60_000), 15 * 60_000)).toISOString(),
@@ -687,17 +699,25 @@ async function waitForSettings(admin: any, row: Record<string, unknown>, why: un
   }).eq("id", row.id).eq("status", "processing");
   return true;
 }
-const waitsForSettings = (row: Record<string, unknown>) => String(row.last_error ?? "").endsWith(`: ${SETTINGS_UNREAD}`);
+const waitsForSettings = (line: string) => line.endsWith(`: ${SETTINGS_UNREAD}`);
+const waitsForOptOuts = (line: string) => line.includes(`: ${ADDRESS_UNTRIED}: `);
 
 // MINGLA-INVARIANT: I-4931-WAITING-DOES-NOT-FLOOD | issue #4931 | What waits for unreadable settings is asked for with one read per run, never sent on its way to find out, so the other alerts of that minute are not held up.
 /** Whether alert settings can be read again. After one failure the answer for this run is no. */
 // deno-lint-ignore no-explicit-any
-export function settingsReader(admin: any): () => Promise<boolean> {
+export const settingsReader = (admin: any) => reader(admin, "push_alert_rule_v1", { p_kind: "business.order_paid" });
+/** The same for whether a person may get an email or a text. Only that it answers counts here: each one is asked for again before it goes. */
+// deno-lint-ignore no-explicit-any
+export const optOutsReader = (admin: any) =>
+  reader(admin, "can_send", { p_user_id: null, p_category_key: "buyer_purchase_confirmation", p_channel: "email", p_contact: "nobody@example.com" });
+
+// deno-lint-ignore no-explicit-any
+function reader(admin: any, name: string, args: Record<string, unknown>): () => Promise<boolean> {
   let failed = false;
   return async () => {
     if (failed) return false;
     try {
-      const { error } = await admin.rpc("push_alert_rule_v1", { p_kind: "business.order_paid" });
+      const { error } = await admin.rpc(name, args);
       failed = !!error;
     } catch {
       failed = true;
@@ -713,6 +733,7 @@ export async function processGenericOutcome(
   url: string,
   key: string,
   settingsRead = settingsReader(admin),
+  optOutsRead = optOutsReader(admin),
 ): Promise<GenericOutcome> {
   const id = row.id as string;
   // MINGLA-INVARIANT: I-4931-NOT-AFTER-ITS-MOMENT | issue #4931 | An alert that is only true for a while (momentEnds.ts) is never sent after its end. It is recorded as expired, not as sent.
@@ -731,8 +752,13 @@ export async function processGenericOutcome(
     }
     return "done";
   }
-  if (waitsForSettings(row) && !await settingsRead()) {
-    await waitForSettings(admin, row, new Error(String(row.last_error)));
+  // MINGLA-INVARIANT: I-4931-EMAIL-WAITS-FOR-OPT-OUTS-ONLY | issue #4931 | An email or text that could not go because can_send could not be read goes as soon as can_send answers, also while alert settings still cannot be read. It never goes without that answer.
+  const line = String(row.last_error ?? "");
+  if (
+    (waitsForSettings(line) || waitsForOptOuts(line)) &&
+    !(waitsForSettings(line) && await settingsRead()) && !(waitsForOptOuts(line) && await optOutsRead())
+  ) {
+    await waitForSettings(admin, row, new Error(line));
     return "failed";
   }
   // The queue every guest moment goes through (guest_moment_enqueue_v1), named after the hold it
@@ -782,19 +808,8 @@ export async function processGenericOutcome(
           queued_at: row.created_at,
         }),
       });
-      const result = await res.json().catch(() => ({})) as {
-        reason?: unknown;
-        retryPending?: unknown;
-        next_attempt_at?: unknown;
-        success?: unknown;
-      };
-      if (!res.ok || result.success === false) {
-        throw new Error(
-          `notify-dispatch ${res.status}: ${
-            typeof result.reason === "string" ? result.reason : "failed"
-          }`,
-        );
-      }
+      const result = await res.json().catch(() => ({})) as Record<string, unknown>;
+      if (!res.ok || result.success === false || untried(result)) throw refusal(res.status, result, "failed");
       await admin.from("notification_outbox").update({
         status: "done",
         processed_at: new Date().toISOString(),
@@ -912,13 +927,10 @@ export async function processGenericOutcome(
       String(row.category_key ?? ""),
     );
     if (
-      !res.ok ||
+      !res.ok || untried(envelope) ||
       (requiresDurableTerminalEnvelope && !dispatchEnvelopeIsTerminal(envelope))
     ) {
-      const reason = typeof envelope?.reason === "string"
-        ? envelope.reason
-        : "non_terminal_delivery";
-      throw new Error(`notify-dispatch ${res.status}: ${reason}`);
+      throw refusal(res.status, envelope, "non_terminal_delivery");
     }
     await admin.from("notification_outbox").update({
       status: "done",
@@ -1275,7 +1287,7 @@ export async function runNewsLane(
   clock = { now: Date.now, sleep: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)) },
 ): Promise<{ processed: number; failed: number }> {
   const end = clock.now() + NEWS_RUN_MS;
-  const settingsRead = settingsReader(admin);
+  const [settingsRead, optOutsRead] = [settingsReader(admin), optOutsReader(admin)];
   let processed = 0;
   let failed = 0;
   while (clock.now() < end) {
@@ -1286,7 +1298,7 @@ export async function runNewsLane(
     }
     const claimed = clock.now();
     const outcomes = await Promise.all(
-      (data.rows as Record<string, unknown>[]).map((row) => processGenericOutcome(admin, row, url, key, settingsRead)),
+      (data.rows as Record<string, unknown>[]).map((row) => processGenericOutcome(admin, row, url, key, settingsRead, optOutsRead)),
     );
     for (const outcome of outcomes) outcome === "done" ? processed++ : failed++;
     if (!data.on || data.next_in_ms === null) break;
@@ -1369,10 +1381,10 @@ export async function handleNotifyOutboxDrain(req: Request): Promise<Response> {
   }
   let processed = 0;
   let failed = 0;
-  const settingsRead = settingsReader(admin);
+  const [settingsRead, optOutsRead] = [settingsReader(admin), optOutsReader(admin)];
   for (const item of interleave(generic, source)) {
     const outcome: GenericOutcome = item.kind === "generic"
-      ? await processGenericOutcome(admin, item.row, url, key, settingsRead)
+      ? await processGenericOutcome(admin, item.row, url, key, settingsRead, optOutsRead)
       : (await processSource(admin, item.row, url, key, settingsRead) ? "done" : "failed");
     if (outcome === "done") processed++;
     else failed++;
