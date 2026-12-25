@@ -47,7 +47,7 @@ const mockAuth: { isAuthReady: boolean; user: object | null } = { isAuthReady: t
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args) } }));
 const mockRouter = { push: mockPush, replace: mockReplace, back: mockBack, canGoBack: () => true };
-jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useRouter: () => mockRouter }));
+jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useRouter: () => mockRouter, useFocusEffect: () => undefined }));
 jest.mock("../../../hooks/useResponsiveLayout", () => ({ useResponsiveLayout: () => ({ isWideDesktop: false }) }));
 jest.mock("../../programs/useScreenLifecycle", () => ({ useRefreshOnFocus: () => undefined }));
 jest.mock("../../programs/ProgramSheet", () => ({ ProgramSheet: mockShown("Sheet") }));

@@ -52,11 +52,12 @@ export const ALLOWED = [
     stops: "One read each time the card opens; it never repeats by itself.",
   },
   {
-    file: "mingla-business/src/components/loyalty/screens/LoyaltyCardScreen.tsx",
+    file: "mingla-business/src/components/loyalty/useHeadStartWatch.ts",
     kind: "setInterval",
     count: 1,
     reason: "#5022: a host watches a head start being given to past guests; there is no live event for it.",
-    stops: "When the server says the head start is done, or when the screen closes.",
+    stops:
+      "Every 5 s for 2 minutes, then every 30 s, and never past 15 minutes. Sooner when the head start is done, a look fails or the screen closes. No looks while the app is in the background or another screen is in front.",
   },
   {
     file: "mingla-business/src/hooks/useLoyaltyHost.ts",

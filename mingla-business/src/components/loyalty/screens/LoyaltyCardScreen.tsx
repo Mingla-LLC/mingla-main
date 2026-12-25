@@ -1,5 +1,5 @@
 /** #5022 — the brand's loyalty card, from the host's side. */
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { LoyaltyHostCard, LoyaltyProgramKind } from "@mingla/loyalty-contract";
 
@@ -14,16 +14,13 @@ import {
   ProgramScreen,
   SectionLabel,
 } from "../../programs/ProgramKit";
-import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
 import { OverThirtyNote, OverThirtySheet } from "../LoyaltyGiveBack";
 import { LoyaltyStageSheet } from "../LoyaltyStageSheet";
 import { CardFace, LoyaltySheet, Note, Problem, PROGRAM_ICON, Row, StatGrid } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
 import { count, kindName, kindsToAdd, localToday, loyaltyDay, people, programLine, stageTag } from "../loyaltyWords";
-
-/** While a head start is being given, the count moves on its own. */
-const HEAD_START_LOOK_MS = 5000;
+import { useHeadStartWatch } from "../useHeadStartWatch";
 
 const ADD_WORDS: Record<LoyaltyProgramKind, string> = {
   visits: "A stamp each day they turn up",
@@ -39,15 +36,17 @@ export default function LoyaltyCardScreen(): React.ReactElement {
   const [adding, setAdding] = useState(false);
   const [headStart, setHeadStart] = useState(false);
   const [why, setWhy] = useState(false);
-  useRefreshOnFocus(refetch);
+  const [pulled, setPulled] = useState(false);
 
   const card = latestOf(query);
   const giving = card?.headStart != null && !card.headStart.done;
-  useEffect(() => {
-    if (!giving) return;
-    const timer = setInterval(() => void refetch(), HEAD_START_LOOK_MS);
-    return () => clearInterval(timer);
-  }, [giving, refetch]);
+  // While a head start is being given, the count moves on its own, for a while.
+  const watch = useHeadStartWatch(giving && !query.isError ? (card?.headStart?.askedAt ?? null) : null, refetch);
+  // Only a pull shows the spinner: the looks above are quiet.
+  const pull = (): void => {
+    setPulled(true);
+    void refetch().finally(() => setPulled(false));
+  };
 
   const go = (path: string): void => router.push(path as never);
   const toAdd = card ? kindsToAdd(card) : [];
@@ -58,8 +57,8 @@ export default function LoyaltyCardScreen(): React.ReactElement {
       title="Loyalty"
       fallback="/(tabs)/marketing"
       desktopWidth="detail"
-      refreshing={query.isRefetching}
-      onRefresh={() => void refetch()}
+      refreshing={pulled}
+      onRefresh={pull}
       testID="loyalty-card-screen"
       footer={
         card && toAdd.length > 0 && card.programs.length > 0 ? (
@@ -118,6 +117,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
           go={go}
           onHeadStart={live ? () => setHeadStart(true) : null}
           onWhy={() => setWhy(true)}
+          onCheckAgain={watch.stopped ? watch.checkAgain : null}
         />
       )}
     </ProgramScreen>
@@ -132,6 +132,7 @@ function CardBody({
   go,
   onHeadStart,
   onWhy,
+  onCheckAgain,
 }: {
   card: LoyaltyHostCard;
   failed: boolean;
@@ -140,11 +141,12 @@ function CardBody({
   go: (path: string) => void;
   onHeadStart: (() => void) | null;
   onWhy: () => void;
+  onCheckAgain: (() => void) | null;
 }): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
   const today = localToday();
   const empty = card.programs.length === 0;
-  const toDo = <ToDo card={card} go={go} today={today} onHeadStart={onHeadStart} />;
+  const toDo = <ToDo card={card} go={go} today={today} onHeadStart={onHeadStart} onCheckAgain={onCheckAgain} />;
   const regulars = !empty ? (
     <ListGroup>
       <Row
@@ -236,11 +238,14 @@ function ToDo({
   go,
   today,
   onHeadStart,
+  onCheckAgain,
 }: {
   card: LoyaltyHostCard;
   go: (path: string) => void;
   today: string;
   onHeadStart: (() => void) | null;
+  /** Set once this page has stopped looking on its own. */
+  onCheckAgain: (() => void) | null;
 }): React.ReactElement | null {
   const giving = card.headStart !== null && card.headStart !== undefined && !card.headStart.done ? card.headStart : null;
   const rows = [
@@ -291,6 +296,15 @@ function ToDo({
     <>
       <SectionLabel>To do</SectionLabel>
       <ListGroup>{rows}</ListGroup>
+      {giving && onCheckAgain ? (
+        <Note
+          tone="warn"
+          testID="loyalty-head-start-stopped"
+          action={<ProgramButton label="Check again" onPress={onCheckAgain} testID="loyalty-head-start-check" />}
+        >
+          The head start is still being given. This page has stopped checking on its own.
+        </Note>
+      ) : null}
     </>
   );
 }
