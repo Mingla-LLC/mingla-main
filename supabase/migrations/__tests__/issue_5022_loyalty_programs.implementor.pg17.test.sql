@@ -537,16 +537,16 @@ BEGIN
   PERFORM pg_temp.eq('C-CHANGED points close', (SELECT stage FROM public.loyalty_programs WHERE id = pg_temp.prog('n', 'points')), 'closing');
 
   SELECT array_agg((x.value->>'id')::bigint) INTO v_ids FROM jsonb_array_elements(public.loyalty_alerts_next()) x;
-  PERFORM pg_temp.ok('I-ALERTS each is handed over until it is marked', cardinality(v_ids) > 0 AND jsonb_array_length(public.loyalty_alerts_next(v_ids, 200)) = 0);
+  PERFORM pg_temp.ok('READ-ALERTS each is handed over until it is marked', cardinality(v_ids) > 0 AND jsonb_array_length(public.loyalty_alerts_next(v_ids, 200)) = 0);
   SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
   UPDATE public.loyalty_messages SET send_after = now() - interval '3 days' WHERE id = m.id;
-  PERFORM pg_temp.ok('I-STALE old news is never handed over', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next('{}', 500) x WHERE x.id = m.id));
+  PERFORM pg_temp.ok('READ-STALE old news is never handed over', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next('{}', 500) x WHERE x.id = m.id));
   SELECT * INTO m FROM public.loyalty_messages_next('{}', 1);
-  PERFORM pg_temp.ok('I-SENT', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next(ARRAY[m.id], 500) x WHERE x.id = m.id));
+  PERFORM pg_temp.ok('READ-SENT', m.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.loyalty_messages_next(ARRAY[m.id], 500) x WHERE x.id = m.id));
   -- Every title written anywhere in loyalty, not only the ones sent above.
-  PERFORM pg_temp.ok('I-TITLES fit a phone: ' || COALESCE((SELECT string_agg(x.t, ' / ') FROM pg_temp.titles() x(t) WHERE length(x.t) > 32), 'all'),
+  PERFORM pg_temp.ok('READ-TITLES fit a phone: ' || COALESCE((SELECT string_agg(x.t, ' / ') FROM pg_temp.titles() x(t) WHERE length(x.t) > 32), 'all'),
     (SELECT count(*) >= 15 AND max(length(x.t)) <= 32 FROM pg_temp.titles() x(t)) AND (SELECT max(length(title)) <= 32 FROM public.loyalty_messages));
-  PERFORM pg_temp.ok('I-PRIVATE the lock-screen line never names a host', NOT EXISTS (SELECT 1 FROM public.loyalty_messages WHERE private_body ~* 'lantern|harmattan'));
+  PERFORM pg_temp.ok('READ-PRIVATE the lock-screen line never names a host', NOT EXISTS (SELECT 1 FROM public.loyalty_messages WHERE private_body ~* 'lantern|harmattan'));
 END $t$;
 
 ROLLBACK;
