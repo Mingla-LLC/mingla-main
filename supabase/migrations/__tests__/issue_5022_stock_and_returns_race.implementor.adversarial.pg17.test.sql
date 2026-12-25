@@ -1,4 +1,5 @@
 -- #5022 D2/D3 under two, and up to nine, real sessions at once.
+-- MINGLA-INVARIANT: I-5022-STOCK-ORDERS-NEVER-DEADLOCK | issue #5022 | Orders and payments taking the same item at once are each served or told it is sold out
 -- Real PostgreSQL 17 through dblink. The data has to be committed for the
 -- second session to see it, so this suite removes everything it made.
 \set ON_ERROR_STOP on
