@@ -26,6 +26,7 @@ export const LOYALTY_REFUSALS = {
   changed_elsewhere: 'Someone else saved first. Look at their change, then try again.',
   over_thirty: 'This gives back more than 30% of sales. Lower it to carry on.',
   too_far: 'The first reward is too many visits away. Pick a smaller one or give back more.',
+  too_many_rewards: 'You’ve swapped rewards too many times in 90 days. Keep some of the ones you have, or try again later.',
   too_many_days_off: 'You can block 60 days a year, and not the same weekday every week.',
   has_holders: 'People are collecting on this, so it can’t be deleted. You can close it instead.',
   wrong_stage: 'This program can’t do that right now.',
@@ -56,7 +57,10 @@ export interface LoyaltyRefusal {
   ok: false
   code: LoyaltyRefusalCode
   message: string
-  /** Sent with over_thirty and too_far, so the screen can show the sums. */
+  /**
+   * Sent with over_thirty and too_far by loyalty_quote and loyalty_program_save,
+   * so the screen can show the sums. loyalty_program_stage sends no sums.
+   */
   quote?: LoyaltyQuote
 }
 export type LoyaltyAnswer<T> = ({ ok: true } & T) | LoyaltyRefusal
@@ -227,7 +231,12 @@ export interface LoyaltyHostProgram {
   lockVersion: number
   givebackBps: number
   usualSpendMinor: number
-  /** Give-back this program really works out at. */
+  /**
+   * The most this program can give back on a visit, and the number the 30% limit
+   * goes by: the best deal anyone still holds on it, what new people get, or a
+   * change on its way. Measured on what people really spend once 20 have been
+   * checked in. Can be above 3000: guests keep what they were promised.
+   */
   backBps: number
   /** What new people get today. For a draft, the draft itself. */
   deal: LoyaltyDeal
@@ -266,6 +275,11 @@ export interface LoyaltyHostCard {
   whoCame: { eventId: string; title: string; on: string; waiting: number }[]
   usualSpend: { minor: number; checkIns: number; enough: boolean }
   eventsPerMonth: number
+  /**
+   * backBps added up over every program people can still earn on: live, stopped,
+   * and closing until its last day to earn. Above 3000, a program can't be
+   * started, resumed or kept going, and a save can't give more than now.
+   */
   totalBackBps: number
   programs: LoyaltyHostProgram[]
 }
@@ -315,7 +329,7 @@ export interface LoyaltyQuote {
   usualSpendMinor: number
   usualSpendFrom: 'orders' | 'typed' | 'free'
   programs: LoyaltyQuoteProgram[]
-  /** The whole card, with what's already live on it. */
+  /** The whole card now and after this, counted like totalBackBps. Both can be above 3000 with nothing blocked. */
   beforeBps: number
   totalBps: number
   warn: boolean
@@ -441,6 +455,12 @@ export interface LoyaltyCalls {
     args: { p_brand_id: string; p_program: LoyaltyProgramDraft; p_expected?: number | null; p_preview?: boolean }
     answer: LoyaltyAnswer<LoyaltySaved>
   }
+  /**
+   * start, resume and cancel_close can answer over_thirty. start can also answer
+   * not_free (it was set up as free and people have paid since) or too_far (what
+   * people spend has dropped, so the first points reward is out of reach). The
+   * program has to be edited before it can start.
+   */
   loyalty_program_stage: {
     args: { p_program_id: string; p_action: LoyaltyStageAction; p_expected?: number | null; p_preview?: boolean }
     answer: LoyaltyAnswer<LoyaltyStaged>
@@ -496,6 +516,25 @@ export interface LoyaltyCalls {
   }
 }
 
+/** Everything the database can raise with Mingla. */
+export const LOYALTY_ALERT_KINDS = [
+  'refusals',
+  'missing_reward',
+  'stuck_note',
+  'owed_nothing_on',
+  'balance_differs',
+  'earned_differs',
+  'stamp_differs',
+  'stamp_without_check_in',
+  'check_in_without_answer',
+  /** A ticket was paid for, or a later part of it was, and the points never came. */
+  'payment_not_counted',
+  'refund_not_taken_back',
+  'care_failed',
+  'nightly_failed',
+] as const
+export type LoyaltyAlertKind = (typeof LOYALTY_ALERT_KINDS)[number]
+
 export interface LoyaltyAdminAnswer {
   brandId: string
   phase: 'dark' | 'pilot' | 'ga' | null
@@ -504,7 +543,8 @@ export interface LoyaltyAdminAnswer {
   card: LoyaltyHostCard | null
   /** Newest first, last 30 days. */
   refused: { rewardId: string; title: string; kind: 'refused' | 'lapsed' | 'missing'; at: string; note: string | null }[]
-  alerts: { kind: string; about: string; at: string }[]
+  /** An unknown kind can arrive from a newer database. */
+  alerts: { kind: LoyaltyAlertKind | (string & {}); about: string; at: string }[]
   queue: { waiting: number; stuck: number }
   /** Only after a search: up to 20 guests on this brand's card, latest visit first. Null otherwise. */
   people?: { holderId: string; name: string; lastVisitOn: string | null; visits: number }[] | null
