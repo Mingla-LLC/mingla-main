@@ -56,6 +56,8 @@ const mockReplace = jest.fn();
 const mockFetch = jest.fn();
 let mockWide = false;
 
+const mockAuth: { isAuthReady: boolean; user: object | null } = { isAuthReady: true, user: { id: "host" } };
+jest.mock("../../../context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("expo-blur", () => ({
   BlurView: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));

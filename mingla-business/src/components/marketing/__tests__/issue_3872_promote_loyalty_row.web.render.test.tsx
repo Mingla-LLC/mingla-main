@@ -29,6 +29,8 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const mockRpc = jest.fn();
 const mockPush = jest.fn();
 let mockWide = false;
+const mockAuth: { isAuthReady: boolean; user: object | null } = { isAuthReady: true, user: { id: "host" } };
+jest.mock("../../../context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args) } }));
 jest.mock("expo-blur", () => ({ BlurView: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 jest.mock("expo-router", () => ({
@@ -63,6 +65,7 @@ const card = (change: (card: any) => void = () => undefined): unknown => {
 let screen: Renderer | undefined;
 beforeEach(() => {
   mockWide = false;
+  mockAuth.isAuthReady = true;
   mockPush.mockReset();
   mockRpc.mockReset();
 });
@@ -112,4 +115,13 @@ it.each<[string, () => unknown]>([
 ])("shows nothing and leaves the page alone when loyalty is %s", async (_how, call) => {
   mockRpc.mockImplementation(call);
   expect(await open()).toEqual(["Campaigns", "Ads", "Creators", "Referrals"]);
+});
+
+it("waits for sign-in before asking, so an early refusal can't hide the card", async () => {
+  mockAuth.isAuthReady = false;
+  mockRpc.mockResolvedValue(card());
+  expect(await open()).toEqual(["Campaigns", "Ads", "Creators", "Referrals"]);
+  expect(mockRpc).not.toHaveBeenCalled();
+  mockAuth.isAuthReady = true;
+  expect(await open()).toContain("Loyalty");
 });

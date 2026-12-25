@@ -52,6 +52,8 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const mockFetch = jest.fn();
 
+const mockAuth: { isAuthReady: boolean; user: object | null } = { isAuthReady: true, user: { id: "host" } };
+jest.mock("../../../context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("expo-blur", () => ({
   BlurView: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));

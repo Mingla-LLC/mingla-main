@@ -43,6 +43,8 @@ const mockShown = (name: string) => (props: Record<string, unknown>) =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   props.visible ? require("react").createElement(name, props, props.children as React.ReactNode) : null;
 
+const mockAuth: { isAuthReady: boolean; user: object | null } = { isAuthReady: true, user: { id: "host" } };
+jest.mock("../../../context/AuthContext", () => ({ useAuth: () => mockAuth }));
 jest.mock("../../../services/supabase", () => ({ supabase: { rpc: (...args: unknown[]) => mockRpc(...args) } }));
 const mockRouter = { push: mockPush, replace: mockReplace, back: mockBack, canGoBack: () => true };
 jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useRouter: () => mockRouter }));

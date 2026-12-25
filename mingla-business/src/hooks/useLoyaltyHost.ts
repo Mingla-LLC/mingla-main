@@ -42,20 +42,28 @@ import {
   stageLoyaltyProgram,
   tickLoyaltyAttendance,
 } from "../services/loyaltyHostService";
+import { useAuth } from "../context/AuthContext";
 import { loyaltyHostKeys } from "./loyaltyHostKeys";
 
 const retryUnlessRefused = (count: number, error: Error): boolean =>
   !(error instanceof LoyaltyRefusedError) && count < 1;
 
 const READ = { staleTime: 0, networkMode: "always", retry: retryUnlessRefused } as const;
+/** Asked before sign-in is ready, every read here is refused and the card would look switched off. */
+const useReady = (): boolean => {
+  const { isAuthReady, user } = useAuth();
+  const enabledAuth = isAuthReady && user !== null;
+  return enabledAuth;
+};
 const WRITE = { networkMode: "always", retry: false } as const;
 
 export function useLoyaltyHostCard(brandId: string | null): UseQueryResult<LoyaltyHostCard, Error> {
+  const ready = useReady();
   return useQuery<LoyaltyHostCard, Error>({
     ...READ,
     queryKey: loyaltyHostKeys.card(brandId ?? "none"),
     queryFn: () => fetchLoyaltyHostCard(brandId as string),
-    enabled: brandId !== null,
+    enabled: ready && brandId !== null,
   });
 }
 
@@ -68,11 +76,12 @@ export function useLoyaltyQuote(
   brandId: string,
   draft: LoyaltyProgramDraft | null,
 ): UseQueryResult<LoyaltyQuote, Error> {
+  const ready = useReady();
   return useQuery<LoyaltyQuote, Error>({
     ...READ,
     queryKey: loyaltyHostKeys.quote(brandId, JSON.stringify(draft)),
     queryFn: () => quoteLoyalty(brandId, draft as LoyaltyProgramDraft),
-    enabled: draft !== null,
+    enabled: ready && draft !== null,
     placeholderData: draft === null ? undefined : keepPreviousData,
   });
 }
@@ -106,12 +115,13 @@ export function useLoyaltyStagePreview(
   brandId: string,
   target: { programId: string; action: LoyaltyStageAction; expected: number } | null,
 ): UseQueryResult<LoyaltyStaged, Error> {
+  const ready = useReady();
   return useQuery<LoyaltyStaged, Error>({
     ...READ,
     gcTime: 0,
     queryKey: loyaltyHostKeys.stage(brandId, target?.programId, target?.action, target?.expected),
     queryFn: () => stageLoyaltyProgram({ ...(target as NonNullable<typeof target>), preview: true }),
-    enabled: target !== null,
+    enabled: ready && target !== null,
   });
 }
 
@@ -132,6 +142,7 @@ export function useLoyaltyPeople(
   brandId: string | null,
   search: string,
 ): UseInfiniteQueryResult<InfiniteData<LoyaltyPeople, string | null>, Error> {
+  const ready = useReady();
   return useInfiniteQuery<
     LoyaltyPeople,
     Error,
@@ -144,7 +155,7 @@ export function useLoyaltyPeople(
     queryFn: ({ pageParam }) => fetchLoyaltyPeople(brandId as string, pageParam, search === "" ? null : search),
     initialPageParam: null,
     getNextPageParam: (page) => page.next,
-    enabled: brandId !== null,
+    enabled: ready && brandId !== null,
     placeholderData: keepPreviousData,
   });
 }
@@ -153,11 +164,12 @@ export function useLoyaltyPerson(
   brandId: string | null,
   holderId: string | null,
 ): UseQueryResult<LoyaltyPersonDetail, Error> {
+  const ready = useReady();
   return useQuery<LoyaltyPersonDetail, Error>({
     ...READ,
     queryKey: loyaltyHostKeys.person(brandId ?? "none", holderId ?? "none"),
     queryFn: () => fetchLoyaltyPerson(brandId as string, holderId as string),
-    enabled: brandId !== null && holderId !== null,
+    enabled: ready && brandId !== null && holderId !== null,
   });
 }
 
@@ -178,11 +190,12 @@ export function useChangeLoyaltyVisit(
 }
 
 export function useLoyaltyRequests(brandId: string | null): UseQueryResult<LoyaltyRequest[], Error> {
+  const ready = useReady();
   return useQuery<LoyaltyRequest[], Error>({
     ...READ,
     queryKey: loyaltyHostKeys.requests(brandId ?? "none"),
     queryFn: () => fetchLoyaltyRequests(brandId as string),
-    enabled: brandId !== null,
+    enabled: ready && brandId !== null,
   });
 }
 
@@ -206,11 +219,12 @@ export function useLoyaltyAttendance(
   brandId: string | null,
   eventId: string | null,
 ): UseQueryResult<LoyaltyAttendance, Error> {
+  const ready = useReady();
   return useQuery<LoyaltyAttendance, Error>({
     ...READ,
     queryKey: loyaltyHostKeys.attendance(brandId ?? "none", eventId ?? "none"),
     queryFn: () => fetchLoyaltyAttendance(eventId as string),
-    enabled: brandId !== null && eventId !== null,
+    enabled: ready && brandId !== null && eventId !== null,
   });
 }
 
@@ -235,10 +249,11 @@ export function useLoyaltyCountables(
   brandId: string,
   enabled: boolean,
 ): UseQueryResult<Awaited<ReturnType<typeof fetchLoyaltyCountables>>, Error> {
+  const ready = useReady();
   return useQuery({
     ...READ,
     queryKey: loyaltyHostKeys.countables(brandId),
     queryFn: () => fetchLoyaltyCountables(brandId),
-    enabled,
+    enabled: ready && enabled,
   });
 }

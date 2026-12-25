@@ -456,6 +456,10 @@ const AUTH_SCOPED_HOOK_FILES = [
   // and the event manager's own responses). Every query's enabled folds
   // isAuthReady (through useReady) so a pre-auth read is never cached as "no forms".
   "useBrandForms.ts",
+  // #5022 — a brand's loyalty card is read through auth.uid()-scoped RPCs. A
+  // pre-auth read is refused, and a refusal looks like loyalty is switched off;
+  // every query's enabled folds isAuthReady (through useReady).
+  "useLoyaltyHost.ts",
 ];
 
 // ── Public / dual-use hooks. These MUST NOT be gated — buyer-web anon reads
