@@ -23,6 +23,11 @@
 -- fails; use the typed spend after 20 check-ins and T-TYPED fails; drop the
 -- shared 120 ms in loyalty_note and Q-LOCKED fails; drop a wrapper's retry and
 -- B-BUSY fails; take cards by id in loyalty_care_next and V-ALL fails.
+--
+-- MINGLA-INVARIANT: I-5022-LOYALTY-COUNTED-ONCE | issue #5022 | a ticket or RSVP counts once on a program, ever: an account deletion leaves its id (never the person) in loyalty_counted, and a head start marks every night it stood for (the C- checks)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-RIGHTS | issue #5022 | opening a guest's card and giving a reward need scan rights for this event, a current seat the brand gave (or an accepted invitation to this event by name), and the event to be on now (the R- checks)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-LOCK-ORDER | issue #5022 | locks are taken card, then programs by id, then guests by id; nothing that holds a guest waits for a card or a program (Q-ORDER)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-OWN-SEATS | issue #5022 | a team seat Mingla granted itself (granted_via = 'mingla_admin') never counts as the brand's own seat in a loyalty call (R-MINGLA)
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql

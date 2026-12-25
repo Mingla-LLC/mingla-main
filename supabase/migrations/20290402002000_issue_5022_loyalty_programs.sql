@@ -1,8 +1,8 @@
 -- Issue #5022: loyalty cards, step 2. Part 3: programs. Saving, better and
 -- worse, starting, stopping, closing and deleting.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-PROMISE | issue #5022 | a guest partway through a visits round is never moved to worse terms: a save can only merge the better parts into loyalty_balances.promise
--- MINGLA-INVARIANT: I-5022-LOYALTY-NOTICE | issue #5022 | a points change that is worse for guests waits 90 days, and saving again replaces it with a fresh 90 days
+-- I-5022-LOYALTY-PROMISE (declared in programs test): a guest partway through a visits round is never moved to worse terms: a save can only merge the better parts into loyalty_balances.promise
+-- I-5022-LOYALTY-NOTICE (declared in programs test): a points change that is worse for guests waits 90 days, and saving again replaces it with a fresh 90 days
 
 BEGIN;
 

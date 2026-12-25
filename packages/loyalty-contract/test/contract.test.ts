@@ -1,4 +1,5 @@
 // Issue #5022: the contract file, its JSON copy and the database say the same thing.
+// MINGLA-INVARIANT: I-5022-LOYALTY-CONTRACT | issue #5022 | the contract, its JSON copy and the database list the same shapes, refusals and alert kinds
 // The database half (every live answer against examples.json) is
 // supabase/migrations/__tests__/issue_5022_loyalty_calls.implementor.pg17.test.sql.
 import { LOYALTY_ALERT_KINDS, LOYALTY_REFUSALS } from '../src/index.ts'

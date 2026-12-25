@@ -8,6 +8,14 @@
 -- EXCEPTION WHEN OTHERS from loyalty_note and B-FIFTY fails; drop the
 -- blocked_users line from loyalty_may_earn and W-BLOCKED fails; count an
 -- add-on's refund as ticket money in loyalty_order_money and A-KEEPS fails.
+--
+-- MINGLA-INVARIANT: I-5022-LOYALTY-CLOSED | issue #5022 | every loyalty_* table has RLS on, no policies, and no privilege for anon or authenticated (N-CLOSED)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-OFF-BY-DEFAULT | issue #5022 | loyalty_on(brand) is false unless the loyalty_enabled flag is on AND the brand has a loyalty rollout row in pilot or ga (O-NOTE to O-FLAG)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-APPEND-ONLY | issue #5022 | loyalty_entries, loyalty_reward_events and published loyalty_program_versions cannot be edited, and entries leave only after they are counted in an opening total or with the guest's own card (N-FINAL)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-NEVER-WAITS | issue #5022 | every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 80 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most (B-FIFTY here, Q-LOCKED and Q-SLOW in the rules suite)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-STAMP-A-DAY | issue #5022 | a stamp belongs to a person, program and host day, and is on exactly while at least one check-in behind it stands (E-ONE, E-UNDO)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-MONEY-FROM-RECORDS | issue #5022 | points kept after a refund or bank reversal come from refund, dispute and instalment records, never from ticket status (the R- and A- checks)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-CHECK-NEVER-CORRECTS | issue #5022 | loyalty_nightly_check only reads and raises an alert; it never changes a balance, a visit or a reward (N-TELLS, N-NEVER-CORRECTS)
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql

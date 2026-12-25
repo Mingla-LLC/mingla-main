@@ -11,6 +11,15 @@
 -- lapse in loyalty_care_card and Q-WARN-FIRST fails; drop the trigger
 -- loyalty_guard_brand_delete and D-OLD-APP fails; raise instead of returning
 -- in it and D-KEPT fails.
+--
+-- MINGLA-INVARIANT: I-5022-LOYALTY-NO-DELETE-WITH-HOLDERS | issue #5022 | a loyalty program or card that anyone holds cannot be deleted, by any caller (D-CALL, D-DATABASE)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-PROMISE | issue #5022 | a guest partway through a visits round is never moved to worse terms: a save can only merge the better parts into loyalty_balances.promise (the P- checks)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-NOTICE | issue #5022 | a points change that is worse for guests waits 90 days, and saving again replaces it with a fresh 90 days (W-RAISE to W-LIVE)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-USED-ONCE | issue #5022 | every change to a reward happens while the guest's card row is held, so of two people giving it at once one works and the other is told it is already used (H-TWICE, H-USED)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-HEAD-START-ONCE | issue #5022 | a head start is given once per person per card, ever, by scrambled fingerprint, which outlives the account (U-SECOND, U-BACK)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-OWN-CARD-ONLY | issue #5022 | a guest call only ever finds cards by auth.uid(), and a card that is someone else's answers exactly like one that does not exist (A-OWN-ONLY, A-USE-OTHERS)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-BRAND-WAITS-FOR-CARDS | issue #5022 | a brand people are collecting with, or hold a usable reward from, is not deleted until its card's last day to use; the refused attempt starts the closing in the same commit (D-OLD-APP to D-AFTER)
+-- MINGLA-INVARIANT: I-5022-LOYALTY-ACCOUNT-NEVER-BLOCKED | issue #5022 | a host deleting their account succeeds even when every loyalty function fails, and so does deleting a brand with nobody collecting (D-ACCOUNT, G-NEVER-BLOCKED)
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql

@@ -1,7 +1,7 @@
 /**
  * Loyalty cards (#5022): what every loyalty_* call takes and gives back.
  *
- * MINGLA-INVARIANT: I-5022-LOYALTY-CONTRACT | issue #5022 | the database
+ * I-5022-LOYALTY-CONTRACT (declared in test/contract.test.ts): the database
  * answers in exactly these shapes. src/examples.json holds one real-looking
  * answer per call; the database suite compares every live answer with it.
  *

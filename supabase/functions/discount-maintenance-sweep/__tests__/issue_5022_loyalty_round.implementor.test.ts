@@ -1,5 +1,6 @@
 // Issue #5022: the loyalty round never fails the discount job, and an alert is
 // marked sent only once its email went out.
+// MINGLA-INVARIANT: I-5022-LOYALTY-ALERT-AFTER-EMAIL | issue #5022 | a loyalty alert is marked sent only after its email went out, so a failed email is tried again on the next tick
 // FAILS-ON-REVERT: drop the try around deps.after and "a loyalty problem" fails;
 // mark alerts before sending and "a failed email" fails; leave an alert without
 // words and "every alert the database can raise" fails.

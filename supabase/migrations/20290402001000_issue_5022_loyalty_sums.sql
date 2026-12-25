@@ -1,10 +1,10 @@
 -- Issue #5022: loyalty cards, step 2. Part 2: who may do what, how a call says
 -- no, and the sums. loyalty_quote and saving a program use the same sums.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-RIGHTS | issue #5022 | opening a guest's card and giving a reward need scan rights for this event, a current seat the brand gave (or an accepted invitation to this event by name), and the event to be on now
--- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-LOCK-ORDER | issue #5022 | locks are taken card, then programs by id, then guests by id; nothing that holds a guest waits for a card or a program
--- MINGLA-INVARIANT: I-5022-LOYALTY-SUMS | issue #5022 | visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and the 30% limit is measured in one place, loyalty_card_share: the richest deal any guest can hold on every program that can still earn, at what people really spend
--- MINGLA-INVARIANT: I-5022-LOYALTY-OWN-SEATS | issue #5022 | a team seat Mingla granted itself (granted_via = 'mingla_admin') never counts as the brand's own seat in a loyalty call
+-- I-5022-LOYALTY-DOOR-RIGHTS (declared in rules test): opening a guest's card and giving a reward need scan rights for this event, a current seat the brand gave (or an accepted invitation to this event by name), and the event to be on now
+-- I-5022-LOYALTY-ONE-LOCK-ORDER (declared in rules test): locks are taken card, then programs by id, then guests by id; nothing that holds a guest waits for a card or a program
+-- I-5022-LOYALTY-SUMS (declared in calls test): visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and the 30% limit is measured in one place, loyalty_card_share: the richest deal any guest can hold on every program that can still earn, at what people really spend
+-- I-5022-LOYALTY-OWN-SEATS (declared in rules test): a team seat Mingla granted itself (granted_via = 'mingla_admin') never counts as the brand's own seat in a loyalty call
 
 BEGIN;
 

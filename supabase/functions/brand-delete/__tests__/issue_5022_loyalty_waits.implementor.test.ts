@@ -1,6 +1,6 @@
 // Issue #5022 — a brand people are collecting with is not deleted: the card
 // starts closing first, and the refusal carries the words and the day.
-// MINGLA-INVARIANT: I-5022-LOYALTY-BRAND-WAITS-FOR-CARDS | issue #5022 | runBrandDelete starts the closing before it answers, and never touches a payment account
+// MINGLA-INVARIANT: I-5022-BRAND-DELETE-CLOSES-CARD-FIRST | issue #5022 | runBrandDelete starts the closing before it answers, and never touches a payment account
 // FAILS-ON-REVERT: return check.blockers without calling closeLoyalty and test 1 fails.
 import { assertEquals, assertRejects } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import { type BrandDeleteDeps, runBrandDelete } from "../../_shared/brandDelete.ts";

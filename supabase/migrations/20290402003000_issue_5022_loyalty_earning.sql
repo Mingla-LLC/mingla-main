@@ -6,9 +6,9 @@
 -- every check-in call that exists today or later is covered and none of them
 -- had to be re-created: their answers are untouched.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-NEVER-WAITS | issue #5022 | every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 80 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most
--- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-STAMP-A-DAY | issue #5022 | a stamp belongs to a person, program and host day, and is on exactly while at least one check-in behind it stands
--- MINGLA-INVARIANT: I-5022-LOYALTY-MONEY-FROM-RECORDS | issue #5022 | points kept after a refund or bank reversal come from refund, dispute and instalment records, never from ticket status
+-- I-5022-LOYALTY-DOOR-NEVER-WAITS (declared in earning test): every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 80 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most
+-- I-5022-LOYALTY-ONE-STAMP-A-DAY (declared in earning test): a stamp belongs to a person, program and host day, and is on exactly while at least one check-in behind it stands
+-- I-5022-LOYALTY-MONEY-FROM-RECORDS (declared in earning test): points kept after a refund or bank reversal come from refund, dispute and instalment records, never from ticket status
 
 BEGIN;
 

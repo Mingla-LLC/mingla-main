@@ -1,8 +1,8 @@
 -- Issue #5022: loyalty cards, step 2. Part 5: the head start, using a reward
 -- and handing it over at the door.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-USED-ONCE | issue #5022 | every change to a reward happens while the guest's card row is held, so of two people giving it at once one works and the other is told it is already used
--- MINGLA-INVARIANT: I-5022-LOYALTY-HEAD-START-ONCE | issue #5022 | a head start is given once per person per card, ever, by scrambled fingerprint, which outlives the account
+-- I-5022-LOYALTY-USED-ONCE (declared in programs test): every change to a reward happens while the guest's card row is held, so of two people giving it at once one works and the other is told it is already used
+-- I-5022-LOYALTY-HEAD-START-ONCE (declared in programs test): a head start is given once per person per card, ever, by scrambled fingerprint, which outlives the account
 
 BEGIN;
 

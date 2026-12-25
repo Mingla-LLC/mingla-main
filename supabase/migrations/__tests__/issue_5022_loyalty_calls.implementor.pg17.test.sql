@@ -6,6 +6,8 @@
 --
 -- FAILS-ON-REVERT: rename any key in an answer and SHAPE fails; round down
 -- instead of up in loyalty_work_out and SUMS fails.
+--
+-- MINGLA-INVARIANT: I-5022-LOYALTY-SUMS | issue #5022 | visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and the 30% limit is measured in one place, loyalty_card_share: the richest deal any guest can hold on every program that can still earn, at what people really spend (SUMS here, the T-, G- and U- checks in the rules suite)
 
 \set loyalty_examples `cat "$(git rev-parse --show-toplevel)/packages/loyalty-contract/src/examples.json"`
 

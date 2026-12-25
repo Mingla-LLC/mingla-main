@@ -4,9 +4,9 @@
 -- Runs from the 15-minute job that already exists (discount-maintenance-sweep),
 -- after its own work and unable to stop it. No new timer.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-CHECK-NEVER-CORRECTS | issue #5022 | loyalty_nightly_check only reads and raises an alert; it never changes a balance, a visit or a reward
--- MINGLA-INVARIANT: I-5022-LOYALTY-BRAND-WAITS-FOR-CARDS | issue #5022 | a brand people are collecting with, or hold a usable reward from, is not deleted until its card's last day to use; the refused attempt starts the closing in the same commit
--- MINGLA-INVARIANT: I-5022-LOYALTY-ACCOUNT-NEVER-BLOCKED | issue #5022 | a host deleting their account succeeds even when every loyalty function fails, and so does deleting a brand with nobody collecting
+-- I-5022-LOYALTY-CHECK-NEVER-CORRECTS (declared in earning test): loyalty_nightly_check only reads and raises an alert; it never changes a balance, a visit or a reward
+-- I-5022-LOYALTY-BRAND-WAITS-FOR-CARDS (declared in programs test): a brand people are collecting with, or hold a usable reward from, is not deleted until its card's last day to use; the refused attempt starts the closing in the same commit
+-- I-5022-LOYALTY-ACCOUNT-NEVER-BLOCKED (declared in programs test): a host deleting their account succeeds even when every loyalty function fails, and so does deleting a brand with nobody collecting
 
 BEGIN;
 

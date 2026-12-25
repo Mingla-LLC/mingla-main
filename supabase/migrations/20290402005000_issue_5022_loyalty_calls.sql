@@ -1,7 +1,7 @@
 -- Issue #5022: loyalty cards, step 2. Part 6: what guests, hosts and Mingla
 -- see and do. The shapes are packages/loyalty-contract.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-OWN-CARD-ONLY | issue #5022 | a guest call only ever finds cards by auth.uid(), and a card that is someone else's answers exactly like one that does not exist
+-- I-5022-LOYALTY-OWN-CARD-ONLY (declared in programs test): a guest call only ever finds cards by auth.uid(), and a card that is someone else's answers exactly like one that does not exist
 
 BEGIN;
 
