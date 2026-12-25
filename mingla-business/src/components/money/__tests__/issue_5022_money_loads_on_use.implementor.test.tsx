@@ -150,7 +150,7 @@ describe("#5022 one door to each part", () => {
     ["orderMoneyChunk", []],
     ["OrderMoneyLinesView", ["orderMoneyChunk.ts"]],
     ["OrderMoneyReceipt", ["orderMoneyChunk.ts"]],
-    ["orderMoneyService", ["OrderMoneyLinesView.tsx", "orderMoneyChunk.ts"]],
+    ["orderMoneyService", ["orderMoneyChunk.ts"]],
   ])("%s is pulled in only by its door", (name, doors) => {
     expect(staticUsers(name)).toEqual(doors);
   });

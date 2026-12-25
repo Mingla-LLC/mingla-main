@@ -8,7 +8,6 @@
  * sits under the paid price so two long amounts never share a line.
  */
 import React from "react";
-import { useQuery } from "@tanstack/react-query";
 import { StyleSheet, Text, View } from "react-native";
 import type { OrderMoneyKind, OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import {
@@ -18,9 +17,6 @@ import {
 } from "@mingla/offering-rendering/orderMoneyRows";
 
 import { color, space, type } from "../../constants/designSystem";
-import { useAuth } from "../../context/AuthContext";
-import { orderMoneyQuery } from "../../hooks/orderMoneyQueries";
-import { fetchOrderMoney } from "../../services/orderMoneyService";
 import { formatCurrency } from "../../utils/currency";
 import { Skeleton } from "../ui/Skeleton";
 
@@ -103,9 +99,6 @@ export function OrderMoneyLinesView({
   );
 }
 
-/** Already in the money chunk, so the service is read directly. */
-const readService = async () => ({ fetchOrderMoney });
-
 export interface HostOrderMoneyProps {
   kind: OrderMoneyKind;
   id: string;
@@ -114,6 +107,14 @@ export interface HostOrderMoneyProps {
   /** The screen's earlier display, kept when the lines can't be read. */
   children?: React.ReactNode;
 }
+
+/** useOrderMoney, handed in by LazyOrderMoney: it loads the chunk this file is in. */
+export type UseMoney = (input: {
+  kind: OrderMoneyKind;
+  ids: readonly string[];
+  withItems: boolean;
+  version: string;
+}) => { data: ReadonlyMap<string, OrderMoneyLines> | undefined; isLoading: boolean };
 
 /**
  * A host screen's order money. When the server's lines can't be read (an older
@@ -124,12 +125,9 @@ export function HostOrderMoney({
   id,
   version,
   children = null,
-}: HostOrderMoneyProps): React.ReactElement {
-  const { isAuthReady } = useAuth();
-  const query = useQuery({
-    ...orderMoneyQuery({ kind, ids: [id], withItems: true, version }, readService),
-    enabled: isAuthReady,
-  });
+  useMoney,
+}: HostOrderMoneyProps & { useMoney: UseMoney }): React.ReactElement {
+  const query = useMoney({ kind, ids: [id], withItems: true, version });
   const money = query.data?.get(id);
   if (money !== undefined) {
     return (
