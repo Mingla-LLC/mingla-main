@@ -293,9 +293,11 @@ SELECT pg_temp.alert('{"wait": "1h"}') AS a \gset
 SELECT pg_temp.joins('ben') \g /dev/null
 SELECT pg_temp.tick() \g /dev/null
 UPDATE public.push_settings SET custom_alerts_on = false;
+SELECT pg_temp.eq(public.admin_push_alerts_v1()->>'custom_on', 'false', 'CA-9 the page can say they are all stopped');
 SELECT pg_temp.eq(pg_temp.people(:'a') || ' ' || pg_temp.tick('1 hour')::text, 'ben dropped stopped {"idle": true}', 'CA-9 the setting stops all of them at once');
 SELECT pg_temp.joins('cat') \g /dev/null
 UPDATE public.push_settings SET custom_alerts_on = true;
+SELECT pg_temp.eq(public.admin_push_alerts_v1()->>'custom_on', 'true', 'CA-9 and that they run again');
 SELECT pg_temp.tick('1 hour') \g /dev/null
 SELECT pg_temp.eq(pg_temp.people(:'a'), 'ben dropped stopped', 'CA-9 back on, nobody from in between');
 SELECT pg_temp.clear();
