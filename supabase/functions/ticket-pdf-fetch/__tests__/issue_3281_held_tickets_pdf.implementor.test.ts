@@ -92,6 +92,41 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json" },
   });
 
+/** Like PostgREST: only the named columns come back, an unknown one is a 400. */
+function project(row: Row, select: string): Row {
+  const out: Row = {};
+  let depth = 0, part = "";
+  const parts: string[] = [];
+  for (const c of select.replace(/\s/g, "")) {
+    if (c === "," && depth === 0) {
+      parts.push(part);
+      part = "";
+      continue;
+    }
+    depth += c === "(" ? 1 : c === ")" ? -1 : 0;
+    part += c;
+  }
+  for (const column of [...parts, part]) {
+    const [, name, inner] = column.match(/^(\w+)(?:!\w+)?(?:\((.*)\))?$/)!;
+    if (!(name in row)) throw new Error(`column ${name} does not exist`);
+    const value = row[name];
+    out[name] = !inner || value === null
+      ? value
+      : Array.isArray(value)
+      ? value.map((v) => project(v, inner))
+      : project(value as Row, inner);
+  }
+  return out;
+}
+
+/** Every table read or write must be limited to this order or its event. */
+const REQUIRED_FILTER: Record<string, [string, string]> = {
+  orders: ["id", ORDER],
+  tickets: ["order_id", ORDER],
+  events: ["id", EVENT],
+  event_dates: ["event_id", EVENT],
+};
+
 async function fakeFetch(
   input: Request | URL | string,
   init?: RequestInit,
@@ -113,34 +148,42 @@ async function fakeFetch(
     if (world.fail.has(`${req.method} ${table}`)) {
       return json({ message: `${table} down` }, 400);
     }
+    const [column, id] = REQUIRED_FILTER[table];
+    if (url.searchParams.get(column) !== `eq.${id}`) {
+      throw new Error(`${req.method} ${table} is not limited by ${column}`);
+    }
     if (table === "orders" && req.method === "PATCH") {
       Object.assign(world.order!, await req.json());
       return new Response(null, { status: 204 });
     }
-    if (table === "orders") return json(world.order ? [world.order] : []);
-    if (table === "events") {
-      return json([{
-        id: EVENT,
-        title: "Harmattan Night",
-        timezone: "UTC",
-        location_text: "Yaba",
-        brands: { id: "b", name: "Harmattan Club" },
-      }]);
-    }
-    if (table === "tickets") {
-      const rows = structuredClone(world.tickets);
-      world.onTicketsRead?.();
-      return json(rows);
-    }
-    if (table === "event_dates") {
-      const or = url.searchParams.get("or") ?? "";
-      const id = url.searchParams.get("id")?.replace("eq.", "");
-      const master = url.searchParams.has("is_master") ||
-        or.includes("is_master.eq.true");
-      return json(world.dates.filter((d) =>
-        (master && d.is_master === true) || d.id === id ||
-        or.includes(`id.eq.${d.id}`)
-      ));
+    const or = url.searchParams.get("or") ?? "";
+    const oneDate = url.searchParams.get("id")?.replace("eq.", "");
+    const master = url.searchParams.has("is_master") ||
+      or.includes("is_master.eq.true");
+    const rows: Row[] = structuredClone(
+      table === "orders"
+        ? (world.order ? [world.order] : [])
+        : table === "tickets"
+        ? world.tickets
+        : table === "events"
+        ? [{
+          id: EVENT,
+          title: "Harmattan Night",
+          timezone: "UTC",
+          location_text: "Yaba",
+          brands: { id: "b", name: "Harmattan Club" },
+        }]
+        : world.dates.filter((d) =>
+          (master && d.is_master === true) || d.id === oneDate ||
+          or.includes(`id.eq.${d.id}`)
+        ),
+    );
+    if (table === "tickets") world.onTicketsRead?.();
+    try {
+      const select = url.searchParams.get("select") ?? "";
+      return json(rows.map((row) => project(row, select)));
+    } catch (err) {
+      return json({ message: (err as Error).message }, 400);
     }
   }
   const sign = path.match(/^\/storage\/v1\/object\/sign\/ticket-pdfs\/(.+)$/)
@@ -156,6 +199,9 @@ async function fakeFetch(
   if (put) {
     world.calls.push(`upload ${put}`);
     if (world.fail.has("upload")) return json({ message: "full" }, 500);
+    if (req.headers.get("x-upsert") !== "true") {
+      return json({ statusCode: "409", error: "Duplicate" }, 400);
+    }
     world.storage.set(put, new Uint8Array(await req.arrayBuffer()));
     return json({ Key: put });
   }
@@ -346,6 +392,32 @@ test("the order's own date is named when no ticket carries a day", async () => {
   const { text } = await downloadPdf();
   assert(text.includes("23 Aug") && !text.includes("21 Aug"), text);
 });
+
+// The full file and the held-tickets file each resolve the date themselves.
+for (const payment_status of ["paid", "partial_refund"]) {
+  test(`a ${payment_status} order names the date and start time the guest booked`, async () => {
+    const booked = {
+      payment_status,
+      event_date_id: day(3).id,
+      booked_start_at: null as string | null,
+    };
+    const over = {
+      tickets: payment_status === "paid"
+        ? [ticket("a")]
+        : [ticket("a"), ticket("b", { status: "refunded" })],
+      dates: [{ ...day(1), is_master: true }, { ...day(3), is_master: false }],
+    };
+    reset({ ...over, orderOver: booked });
+    const plain = await downloadPdf();
+    assert(plain.text.includes("23 Aug"), plain.text);
+    assert(!plain.text.includes("21 Aug"), plain.text);
+    assert(!plain.text.includes("7:15"), plain.text);
+    booked.booked_start_at = "2026-08-23T19:15:00+00:00";
+    reset({ ...over, orderOver: booked });
+    const timed = await downloadPdf();
+    assert(/7:15|19:15/.test(timed.text), timed.text);
+  });
+}
 
 test("a ticket for every day is not given a refunded one-day ticket's date", async () => {
   reset({

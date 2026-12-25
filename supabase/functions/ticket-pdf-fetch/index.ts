@@ -33,16 +33,13 @@ import { minglaLogoUrl } from "../_shared/brandAssets.ts";
 // THE SAME resolver `ticket-confirmation-dispatch` uses (#2162), not a second
 // copy of it. This endpoint read `is_master` and therefore handed a multi-day
 // guest the wrong day's PDF — and then cached it.
+import { resolveChosenOccurrence } from "../_shared/chosenOccurrence.ts";
 import {
-  resolveChosenOccurrence,
-  ticketDaysForOrder,
-} from "../_shared/chosenOccurrence.ts";
-import {
-  isDayAwareTicketPdfPath,
   shouldRerenderCachedTicketPdf,
   ticketPdfStoragePath,
 } from "../_shared/ticketPdfPath.ts";
 import {
+  daysOfTickets,
   type EventDateRow,
   heldTicketsDate,
   heldTicketsPdfPath,
@@ -430,28 +427,17 @@ export const handler = async (req: Request): Promise<Response> => {
   // so it takes neither branch: its object and its pointer are untouched and
   // it never re-renders. That is the "single-day behaviour is unchanged"
   // guarantee, enforced here rather than asserted.
-  // The path-shape test runs FIRST purely to avoid a ticket-ledger read on
-  // every download once an order has been re-rendered; it is a short-circuit,
-  // not the decision. `shouldRerenderCachedTicketPdf` below is the authority
-  // and re-checks it.
-  if (pdfPath !== null && !isDayAwareTicketPdfPath(pdfPath)) {
-    const days = await ticketDaysForOrder(
-      supabase,
-      order.id,
-      "[ticket-pdf-fetch]",
+  if (
+    shouldRerenderCachedTicketPdf({
+      cachedPath: pdfPath,
+      isDayScoped: daysOfTickets(tickets).length > 0,
+    })
+  ) {
+    console.log(
+      `[ticket-pdf-fetch] issue-2347 stale day-scoped pdf, re-rendering order=${order.id}`,
     );
-    if (
-      shouldRerenderCachedTicketPdf({
-        cachedPath: pdfPath,
-        isDayScoped: days !== null && days.length > 0,
-      })
-    ) {
-      console.log(
-        `[ticket-pdf-fetch] issue-2347 stale day-scoped pdf, re-rendering order=${order.id}`,
-      );
-      // Fall into the backfill below, which renders day-aware and repoints.
-      pdfPath = null;
-    }
+    // Fall into the backfill below, which renders day-aware and repoints.
+    pdfPath = null;
   }
 
   // Lazy backfill for pre-cutover orders OR for orders whose dispatch

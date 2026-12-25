@@ -67,7 +67,7 @@ export function daysOfTickets(
 /**
  * The date the held tickets' PDF names. Same order as `resolveChosenOccurrence`
  * (ticket days, then the order's own date, then the master), over the held
- * tickets only.
+ * tickets only. A booked start always comes with one of the first two.
  *
  * The order's own date is skipped when a ticket the buyer no longer holds has
  * days of its own: the order's date was taken from the tickets' days, so it may
