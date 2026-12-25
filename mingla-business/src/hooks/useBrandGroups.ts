@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
-import { subscribeSharedTables } from "../realtime/sharedTableChannel";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
 import { listBrandGroups, type BrandGroupSummary } from "../services/brandGroupsService";
 
 export const brandGroupKeys = {
@@ -26,14 +26,17 @@ export function useBrandGroups(): {
   error: string | null;
   refresh: () => Promise<void>;
 } {
-  const userId = useAuth().user?.id ?? null;
+  // Wait for the restored session: an earlier read is signed out and would cache "no groups" (ORCH-1004).
+  const { user, isAuthReady } = useAuth();
+  const userId = user?.id ?? null;
+  const enabled = isAuthReady && userId !== null;
   const queryClient = useQueryClient();
   // This mount shows "loading" until a read no older than this has finished.
   const [readSince] = useState(() => Date.now() - REUSE_MS);
 
   const { data, error, dataUpdatedAt, errorUpdatedAt, refetch } = useQuery({
     queryKey: brandGroupKeys.list(userId),
-    enabled: userId !== null,
+    enabled,
     staleTime: REUSE_MS,
     retry: false,
     queryFn: async () => {
@@ -46,20 +49,20 @@ export function useBrandGroups(): {
 
   // A refetch replaces a read already in flight, so it always sees the caller's write.
   const refresh = useCallback(async (): Promise<void> => {
-    if (userId !== null) await refetch();
-  }, [refetch, userId]);
+    if (enabled) await refetch();
+  }, [enabled, refetch]);
 
   // Live only after the first read succeeds: a failed read has nothing to keep fresh.
   const live = data !== undefined;
   useEffect(() => {
     if (userId === null || !live) return;
-    return subscribeSharedTables(
+    return joinHostRealtime((rt) => rt.subscribeSharedTables(
       `brand-groups:list:${userId}`,
       (channel, onChange) => channel
         .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, onChange)
         .on("postgres_changes", { event: "*", schema: "public", table: "brand_group_reads" }, onChange),
       () => void queryClient.invalidateQueries({ queryKey: brandGroupKeys.list(userId) }),
-    );
+    ));
   }, [live, queryClient, userId]);
 
   return {

@@ -47,7 +47,7 @@ realtime.on.mockReturnValue(realtime);
 realtime.subscribe.mockReturnValue(realtime);
 
 jest.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "host-3988" } }),
+  useAuth: () => ({ user: { id: "host-3988" }, isAuthReady: true }),
 }));
 jest.mock("../../services/brandGroupsService", () => ({
   listBrandGroups: () => mockListBrandGroups(),

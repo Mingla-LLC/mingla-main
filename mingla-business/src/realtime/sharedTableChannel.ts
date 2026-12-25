@@ -15,6 +15,9 @@
  * anyone is listening, a closed channel is therefore reopened (after a growing
  * wait, or at once when another screen joins), then one reload catches up.
  *
+ * Part of the lazy Host realtime chunk (./hostRealtime via ./lazyRealtime), so none
+ * of it joins the eager web bundle.
+ *
  * I-4943-HOST-SHARED-CHANNEL is enforced in
  * src/realtime/__tests__/issue_4943_b10_shared_channel.implementor.test.tsx.
  */

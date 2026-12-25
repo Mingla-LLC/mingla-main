@@ -13,3 +13,4 @@ export { joinConversationLive, stopAllConversationLive } from "./businessChatLiv
 // #4943 B13 group 4 — the door and guest list broadcasts (./doorTopics, ./doorLive).
 export { startDoorLive } from "./doorTopics";
 export { DOOR_LIVE_FRESH_MS } from "./doorLive";
+export { subscribeSharedTables } from "./sharedTableChannel";

@@ -17,7 +17,7 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
-import { subscribeSharedTables } from "../realtime/sharedTableChannel";
+import { joinHostRealtime } from "../realtime/lazyRealtime";
 // #4111 — brandEnquiryList.ts, not brandEnquiriesService.ts: TopBar and Home
 // use this hook on every visit, so it must not pull the full service into the
 // boot chunk.
@@ -65,12 +65,12 @@ export function useBrandEnquiries(
   const loaded = query.isSuccess;
   useEffect(() => {
     if (!enabled || !userId || !loaded) return;
-    return subscribeSharedTables(
+    return joinHostRealtime((rt) => rt.subscribeSharedTables(
       `brand-enquiries:${userId}`,
       (channel, onChange) => channel
         .on("postgres_changes", { event: "*", schema: "public", table: "brand_enquiries" }, onChange),
       () => void queryClient.invalidateQueries({ queryKey: brandEnquiryKeys.all }),
-    );
+    ));
   }, [enabled, loaded, queryClient, userId]);
 
   return query;

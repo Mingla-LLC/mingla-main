@@ -4,6 +4,7 @@ import React from "react";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const mockAuth = { ready: true };
 const mockListGroups = jest.fn();
 const mockListEnquiries = jest.fn();
 const mockChannel = jest.fn();
@@ -11,7 +12,7 @@ const mockRemoveChannel = jest.fn(() => Promise.resolve("ok"));
 const mockHandlers: Array<() => void> = [];
 
 jest.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "host-1" }, isAuthReady: true }),
+  useAuth: () => ({ user: { id: "host-1" }, isAuthReady: mockAuth.ready }),
 }));
 jest.mock("../../services/brandGroupsService", () => ({
   listBrandGroups: () => mockListGroups(),
@@ -87,7 +88,7 @@ beforeEach(() => {
   mockListGroups.mockResolvedValue({ groups: [], error: null });
   mockListEnquiries.mockResolvedValue({ items: [], counts: {} });
 });
-afterEach(() => { jest.useRealTimers(); });
+afterEach(() => { mockAuth.ready = true; jest.useRealTimers(); });
 
 test("four enquiry mounts share one channel, and a burst refreshes each list once", async () => {
   const tree = await mount(
@@ -165,4 +166,13 @@ test("a screen opened long after the last read shows loading until its own read 
   await act(async () => { finish(); await jest.advanceTimersByTimeAsync(0); });
   expect(latest.loading).toBe(false);
   await act(async () => { first.unmount(); second.unmount(); });
+});
+
+test("Brand groups wait for the restored session, so a signed-out read is never cached", async () => {
+  mockAuth.ready = false;
+  const tree = await mount(<GroupsProbe />);
+  await act(async () => { await latest.refresh(); });
+  expect(mockListGroups).not.toHaveBeenCalled();
+  expect(latest.loading).toBe(true);
+  await act(async () => { tree.unmount(); });
 });

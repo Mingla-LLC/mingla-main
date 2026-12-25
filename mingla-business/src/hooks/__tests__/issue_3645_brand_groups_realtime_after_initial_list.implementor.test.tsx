@@ -30,7 +30,7 @@ mockSubscribe.mockReturnValue(mockRealtimeChannel);
 mockChannel.mockReturnValue(mockRealtimeChannel);
 
 jest.mock("../../context/AuthContext", () => ({
-  useAuth: () => ({ user: { id: "owner-3645" } }),
+  useAuth: () => ({ user: { id: "owner-3645" }, isAuthReady: true }),
 }));
 
 jest.mock("../../services/brandGroupsService", () => ({
