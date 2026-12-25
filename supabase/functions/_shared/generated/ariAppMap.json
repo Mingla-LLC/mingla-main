@@ -729,6 +729,17 @@
       ]
     },
     {
+      "pattern": "/city-report/[kind]/[id]",
+      "params": [
+        "kind",
+        "id"
+      ],
+      "title": "City report",
+      "title_source": "path",
+      "file": "mingla-business/app/city-report/[kind]/[id].tsx",
+      "capability_keys": []
+    },
+    {
       "pattern": "/connect-account-management",
       "params": [],
       "title": "Connect account management",

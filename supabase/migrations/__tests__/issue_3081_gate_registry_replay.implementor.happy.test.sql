@@ -78,6 +78,7 @@ END $g1$;
 DO $g2$
 DECLARE
   v_expected text[] := ARRAY[
+    'city_report_night',  -- #5023: the City report withholds a hidden address.
     'business_public_events_view',
     'discover_v2_event_base',
     'events_public_view',
