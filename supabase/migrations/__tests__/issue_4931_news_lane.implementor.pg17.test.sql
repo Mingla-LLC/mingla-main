@@ -101,6 +101,13 @@ INSERT INTO public.notification_channel_prefs (user_id, category_key, channel, e
 SELECT pg_temp.eq((SELECT string_agg(concat_ws('', n, public.can_send(id, 'custom_alert', 'push', NULL)::text, public.can_send(id, 'custom_alert', 'inapp', NULL)::text, public.can_send(id, 'business.custom_alert', 'push', NULL)::text, public.can_send(id, 'business.custom_alert', 'inapp', NULL)::text), ' ' ORDER BY n)
   FROM who WHERE n <= 3), '1falsetruetruetrue 2truetruefalsetrue 3truetruetruetrue', 'NL-6 Mingla updates off: the row and no push, for that app only');
 SELECT pg_temp.eq(public.issue_3720_notification_denial_reason((SELECT id FROM who WHERE n = 1), 'custom_alert', 'push', NULL), public.issue_3720_notification_denial_reason((SELECT id FROM who WHERE n = 1), 'mingla_updates', 'push', NULL), 'NL-6 and the reason is the same as for Mingla updates');
+-- Explorer's main push switch off. The Host app has none.
+INSERT INTO public.notification_preferences (user_id, push_enabled) SELECT id, false FROM who WHERE n = 3 ON CONFLICT (user_id) DO UPDATE SET push_enabled = false;
+SELECT pg_temp.eq((SELECT string_agg(k || '=' || public.can_send(id, k, 'push', NULL)::text || '/' || public.can_send(id, k, 'inapp', NULL)::text, ',' ORDER BY k) FROM who,
+    unnest(ARRAY['mingla_updates', 'custom_alert', 'business.mingla_update', 'business.custom_alert', 'buyer_purchase_confirmation']) k WHERE n = 3),
+  'business.custom_alert=true/true,business.mingla_update=true/true,buyer_purchase_confirmation=true/true,custom_alert=false/true,mingla_updates=false/true',
+  'NL-6 main switch off: news and custom alerts keep their row and send no push; a ticket still does');
+SELECT pg_temp.eq(public.issue_3720_notification_denial_reason((SELECT id FROM who WHERE n = 3), k, 'push', NULL), 'preference_off', 'NL-6 and it is recorded as their choice: ' || k) FROM unnest(ARRAY['mingla_updates', 'custom_alert']) k;
 
 -- NL-7 who may touch it
 SELECT pg_temp.ok(has_function_privilege('service_role', 'public.claim_notification_news_v1(integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.claim_notification_news_v1(integer)', 'EXECUTE')

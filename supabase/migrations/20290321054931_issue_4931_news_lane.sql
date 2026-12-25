@@ -19,7 +19,7 @@
 -- claim_notification_news_v1, private.push_news_kick_v1, private.push_news_respace_v1,
 -- private.push_settings_changed_v1; put back private.push_pace_v1 (SELECT 12),
 -- claim_notification_outbox from 20270812003384 without its first condition and claimed_at, can_send and
--- issue_3720_notification_denial_reason without private.push_switch_kind_v1, and
+-- issue_3720_notification_denial_reason without private.push_switch_kind_v1 and private.push_master_off_v1, and
 -- issue_4383_fire_due_communications without its last block. The table, the column and the kinds can stay.
 
 BEGIN;
@@ -65,6 +65,13 @@ $$;
 CREATE FUNCTION private.push_switch_kind_v1(p_kind text)
 RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
   SELECT CASE p_kind WHEN 'custom_alert' THEN 'mingla_updates' WHEN 'business.custom_alert' THEN 'business.mingla_update' ELSE p_kind END
+$$;
+
+-- MINGLA-INVARIANT: I-4931-MASTER-SWITCH | issue #4931 | With Explorer's main push switch off, news and custom alerts are saved in the person's list and never pushed. The Host app has no main switch, only one for each kind.
+CREATE FUNCTION private.push_master_off_v1(p_user uuid, p_kind text)
+RETURNS boolean LANGUAGE sql STABLE SET search_path = '' AS $$
+  SELECT p_kind IN ('mingla_updates', 'custom_alert')
+     AND EXISTS (SELECT 1 FROM public.notification_preferences n WHERE n.user_id = p_user AND n.push_enabled IS FALSE)
 $$;
 
 -- MINGLA-INVARIANT: I-4931-NEWS-LANE-HANDOVER | issue #4931 | Exactly one path may take a news row at any moment, read in the statement that takes it, so switching the lane on or off halfway sends nobody two and misses nobody.
@@ -192,7 +199,8 @@ $new$    -- #4931: a custom alert's push also follows the Mingla updates switch.
     FROM public.notification_channel_prefs
     WHERE user_id = p_user_id
       AND category_key IN (p_category_key, CASE WHEN p_channel = 'push' THEN private.push_switch_kind_v1(p_category_key) END)
-      AND channel = p_channel;$new$),
+      AND channel = p_channel;
+    IF p_channel = 'push' AND private.push_master_off_v1(p_user_id, p_category_key) THEN RETURN false; END IF;$new$),
     (3, 'public.issue_3720_notification_denial_reason(uuid,text,text,text)',
 $was$    'mingla_updates',
 $was$,
@@ -205,6 +213,15 @@ $was$      AND pref.category_key = p_category_key
 $was$,
 $new$      AND pref.category_key IN (p_category_key, CASE WHEN p_channel = 'push' THEN private.push_switch_kind_v1(p_category_key) END)
 $new$),
+    (4.5, 'public.issue_3720_notification_denial_reason(uuid,text,text,text)',
+$was$  IF p_channel IN ('email', 'sms') THEN
+    SELECT suppression.reason$was$,
+$new$  IF p_channel = 'push' AND private.push_master_off_v1(p_user_id, p_category_key) THEN
+    RETURN 'preference_off';
+  END IF;
+
+  IF p_channel IN ('email', 'sms') THEN
+    SELECT suppression.reason$new$),
     (5, 'public.issue_4383_fire_due_communications()',
 $was$  RETURN jsonb_build_object(
     'pushes_sent', v_push_sent,$was$,
@@ -234,6 +251,7 @@ $edit$;
 SELECT pg_temp.issue_4931_edit();
 
 REVOKE ALL ON FUNCTION public.claim_notification_news_v1(integer), private.push_news_kinds_v1(), private.push_pace_v1(), private.push_switch_kind_v1(text),
+  private.push_master_off_v1(uuid, text),
   private.push_news_respace_v1(), private.push_settings_changed_v1(), private.push_news_kick_v1() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.claim_notification_news_v1(integer) TO service_role;
 
