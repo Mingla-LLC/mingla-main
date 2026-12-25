@@ -1560,8 +1560,10 @@ export const PACKAGE_AUTHORITY_DIGESTS = Object.freeze({
 // [TEST-MOD-APPROVED #4764] Re-banked the two mingla-business files only: Host declares expo-contacts ~15.0.11
 // (the Expo SDK 54 version, phone contacts to guest list; the lock adds that one package). npm re-sorted four
 // existing dependency keys alphabetically; no other version moved. app-mobile unchanged.
-  "mingla-business/package.json": "5be73aa1cc856ed6cc224bdb05075d411fdeb4da0c228fff517b70883509267b",
-  "mingla-business/package-lock.json": "b111a1feb722c87d4dad1eb4fb1b03bba41ec1bbab4e0f4cf381a92af508edeb",
+// [TEST-MOD-APPROVED #5022] Re-banked the two mingla-business files only, after adding the reviewed local
+// `@mingla/loyalty-contract` package (types only) and its lockfile link. No other entry moved; app-mobile unchanged.
+  "mingla-business/package.json": "cb402144345b13c5c63723d6109ac559d9754ccbd126872fd993f7e389074b99",
+  "mingla-business/package-lock.json": "30abd7acbbd09a43cbf30dbaf13750e784ac24b4e849df7ba2bd49c8a1c4a8ba",
 });
 // [#2439 SC-11.5] The seven Phase 3C records that hold a provider record and
 // transition retained-live-provider -> batched-provider at cutover. The other
