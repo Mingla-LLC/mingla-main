@@ -3,7 +3,9 @@
  * station's items with their count and how many live tickets carry them;
  * "Sold out" sets the count to 0 (never switches the item off) and "Back on"
  * undoes only a mark the kitchen made tonight. Counts are a manager's, in Menu.
- * The body of a Sheet the station screen owns (never a second sheet).
+ * The header and body of a sheet the station screen owns (never a second
+ * sheet). #4764: title, Close and search stay pinned while the list scrolls, so
+ * the screen holds the search text.
  */
 import React, { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -32,16 +34,45 @@ export interface StationSoldOutBodyProps {
   station: StationChoice;
   /** "19:58" in the venue's zone. */
   timeOf: (iso: string) => string;
-  onClose: () => void;
+  search: string;
   /** A mark landed: the screen shows "{item} is sold out" with Undo. */
   onMarked: (item: { menuItemId: string; name: string }) => void;
+}
+
+export function StationSoldOutHeader({
+  search,
+  onSearch,
+  onClose,
+}: {
+  search: string;
+  onSearch: (next: string) => void;
+  onClose: () => void;
+}): React.ReactElement {
+  return (
+    <View style={styles.pinned}>
+      <View style={styles.head}>
+        <View style={styles.headText}>
+          <Text style={styles.h2} accessibilityRole="header">{STOCK_COPY.boardTitle}</Text>
+          <Text style={styles.muted}>{STOCK_COPY.boardSub}</Text>
+        </View>
+        <Button label={STATION_COPY.close} variant="ghost" size="sm" onPress={onClose} testID="station-sold-out-close" />
+      </View>
+      <Input
+        value={search}
+        onChangeText={onSearch}
+        placeholder={STOCK_COPY.boardSearch}
+        accessibilityLabel={STOCK_COPY.boardSearch}
+        testID="station-sold-out-search"
+      />
+    </View>
+  );
 }
 
 export function StationSoldOutBody({
   venueId,
   station,
   timeOf,
-  onClose,
+  search,
   onMarked,
 }: StationSoldOutBodyProps): React.ReactElement {
   const queryClient = useQueryClient();
@@ -50,7 +81,6 @@ export function StationSoldOutBody({
     queryFn: () => fetchStationStock(venueId, station),
     staleTime: 5_000,
   });
-  const [search, setSearch] = useState<string>("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,20 +107,6 @@ export function StationSoldOutBody({
 
   return (
     <View style={styles.sheet} testID="station-sold-out-sheet-body">
-      <View style={styles.head}>
-        <View style={styles.headText}>
-          <Text style={styles.h2} accessibilityRole="header">{STOCK_COPY.boardTitle}</Text>
-          <Text style={styles.muted}>{STOCK_COPY.boardSub}</Text>
-        </View>
-        <Button label={STATION_COPY.close} variant="ghost" size="sm" onPress={onClose} testID="station-sold-out-close" />
-      </View>
-      <Input
-        value={search}
-        onChangeText={setSearch}
-        placeholder={STOCK_COPY.boardSearch}
-        accessibilityLabel={STOCK_COPY.boardSearch}
-        testID="station-sold-out-search"
-      />
       {query.isPending ? (
         <View style={styles.center}><Spinner /></View>
       ) : query.isError ? (
@@ -138,6 +154,7 @@ export function StationSoldOutBody({
 
 const styles = StyleSheet.create({
   sheet: { gap: space[3], paddingHorizontal: space[4], paddingBottom: space[6] },
+  pinned: { gap: space[3], paddingHorizontal: space[4], paddingBottom: space[3] },
   head: { flexDirection: "row", alignItems: "flex-start", gap: space[2] },
   headText: { flex: 1, gap: space[1] },
   h2: { ...type.h2, color: color.text1 },

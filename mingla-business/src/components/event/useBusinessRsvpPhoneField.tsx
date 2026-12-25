@@ -124,6 +124,7 @@ export const BusinessRsvpPhoneField = ({
           {label}
         </Text>
         <PhoneInput
+          showDoneAccessory={false}
           pickerPresentation="overlay"
           value={rawValue}
           countryCode={countryCode}

@@ -14,13 +14,18 @@
  * it brings its own accessory (`inputAccessoryViewID`, which suppresses
  * React Native's). Source-level, because the accessory is native-only.
  *
- * FAILS ON REVERT: put `returnKeyType="done"` back on NumberStepper's field.
+ * #4764 — the shared @mingla/phone-input field draws its own Done bar unless
+ * the host passes showDoneAccessory={false}. Host mounts its bar in the root,
+ * every Sheet and every Modal, so each Host PhoneInput must turn it off.
+ *
+ * FAILS ON REVERT: drop showDoneAccessory={false} from ui/PhoneField, or put `returnKeyType="done"` back on NumberStepper's field.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const SRC_ROOT = join(__dirname, "..", "..", "..");
+const APP_ROOT = join(SRC_ROOT, "..", "app");
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
@@ -31,14 +36,14 @@ const sourceFiles = (dir: string): string[] =>
     return /\.tsx$/.test(name) ? [full] : [];
   });
 
-/** Each `<TextInput …>` opening element, attributes included. */
-const textInputElements = (src: string): string[] => {
+/** Each `<Tag …>` opening element, attributes included. */
+const openingElements = (src: string, tag: string): string[] => {
   const found: string[] = [];
   let from = 0;
   for (;;) {
-    const start = src.indexOf("<TextInput", from);
+    const start = src.indexOf(`<${tag}`, from);
     if (start === -1) return found;
-    const next = src[start + "<TextInput".length];
+    const next = src[start + tag.length + 1];
     if (next !== undefined && /[A-Za-z0-9_.]/.test(next)) {
       from = start + 1;
       continue;
@@ -55,6 +60,8 @@ const textInputElements = (src: string): string[] => {
     from = end + 1;
   }
 };
+
+const textInputElements = (src: string): string[] => openingElements(src, "TextInput");
 
 const PAD_KEYBOARD = /keyboardType=(?:"(?:number-pad|decimal-pad|phone-pad)"|\{[^}]*(?:number-pad|decimal-pad|phone-pad)[^}]*\})/;
 
@@ -83,6 +90,19 @@ describe("number pads get exactly one Done control", () => {
     }
     // The scan must actually see pad fields, or a green result proves nothing.
     expect(padFields).toBeGreaterThan(5);
+    expect(offenders).toEqual([]);
+  });
+
+  it("every Host PhoneInput turns off the package's own Done bar", () => {
+    const offenders: string[] = [];
+    let phoneFields = 0;
+    for (const file of [...sourceFiles(SRC_ROOT), ...sourceFiles(APP_ROOT)]) {
+      for (const field of openingElements(readFileSync(file, "utf8"), "PhoneInput")) {
+        phoneFields += 1;
+        if (!/showDoneAccessory=\{false\}/.test(field)) offenders.push(relative(SRC_ROOT, file));
+      }
+    }
+    expect(phoneFields).toBeGreaterThan(8);
     expect(offenders).toEqual([]);
   });
 });

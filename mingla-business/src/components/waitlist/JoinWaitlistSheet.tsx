@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Keyboard,
   Pressable,
   StyleSheet,
   Text,
@@ -18,7 +17,7 @@ import { useJoinWaitlistMutation } from "../../hooks/useJoinWaitlistMutation";
 import { phoneStartCountryForCurrency } from "../../utils/phoneStartCountryForCurrency";
 import { Button } from "../ui/Button";
 import { PhoneField, usePhoneEntry } from "../ui/PhoneField";
-import { Sheet } from "../ui/Sheet";
+import { FitSheet } from "../ui/FitSheet";
 import { Toast } from "../ui/Toast";
 
 export interface JoinWaitlistTicket {
@@ -66,7 +65,6 @@ export const JoinWaitlistSheet: React.FC<JoinWaitlistSheetProps> = ({
   const [name, setName] = useState<string>("");
   const [qty, setQty] = useState<number>(1);
   const [consent, setConsent] = useState<boolean>(false);
-  const [keyboardPadding, setKeyboardPadding] = useState<number>(0);
   const [toast, setToast] = useState<{
     visible: boolean;
     message: string;
@@ -103,21 +101,6 @@ export const JoinWaitlistSheet: React.FC<JoinWaitlistSheetProps> = ({
     setConsent(false);
     setToast({ visible: false, message: "", kind: "success" });
   }, [visible, ticket?.id, resetPhone, initialName, initialEmail]);
-
-  useEffect(() => {
-    // orch-strict-grep-allow orch-0892 — SPEC §8.3 mandated Cycle 3 wizard pattern (Keyboard.addListener + dynamic paddingBottom) per memory rule feedback_keyboard_never_blocks_input.md; SmartScrollView migration belongs in a follow-up ORCH covering all bespoke-keyboard sites uniformly.
-    const show = Keyboard.addListener("keyboardDidShow", (event) => {
-      setKeyboardPadding(event.endCoordinates.height);
-    });
-    // orch-strict-grep-allow orch-0892 — SPEC §8.3 mandated Cycle 3 wizard pattern (Keyboard.addListener + dynamic paddingBottom) per memory rule feedback_keyboard_never_blocks_input.md; SmartScrollView migration belongs in a follow-up ORCH covering all bespoke-keyboard sites uniformly.
-    const hide = Keyboard.addListener("keyboardDidHide", () => {
-      setKeyboardPadding(0);
-    });
-    return (): void => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
 
   const showToast = useCallback(
     (message: string, kind: "success" | "info" | "error"): void => {
@@ -162,19 +145,26 @@ export const JoinWaitlistSheet: React.FC<JoinWaitlistSheetProps> = ({
   ]);
 
   return (
-    <Sheet visible={visible} onClose={onClose} snapPoint="full">
-      <View
-        style={[
-          styles.body,
-          {
-            // ORCH-1165: +42pt (KEYBOARD_TOOLBAR_HEIGHT) only with the keyboard
-            // open, so the Done bar never covers the last field. This sheet is
-            // inside a Modal host → also gets the §4.3 in-Modal toolbar.
-            paddingBottom:
-              keyboardPadding + space[6] + (keyboardPadding > 0 ? 42 : 0),
-          },
-        ]}
-      >
+    <FitSheet
+      visible={visible}
+      onClose={onClose}
+      keyboardAware
+      testID="join-waitlist-sheet"
+      footer={
+        <View style={styles.foot}>
+          <Button
+            label={mutation.isPending ? "Joining..." : "Join waitlist"}
+            onPress={handleSubmit}
+            variant="primary"
+            size="lg"
+            fullWidth
+            disabled={!canSubmit}
+            accessibilityLabel="Submit waitlist signup"
+          />
+        </View>
+      }
+    >
+      <View style={styles.body}>
         <Text style={styles.title}>Join waitlist</Text>
         <Text style={styles.subtitle}>{ticket?.name ?? "Ticket"}</Text>
 
@@ -260,16 +250,6 @@ export const JoinWaitlistSheet: React.FC<JoinWaitlistSheetProps> = ({
         {!hasContact ? (
           <Text style={styles.errorText}>Add an email or phone number.</Text>
         ) : null}
-
-        <Button
-          label={mutation.isPending ? "Joining..." : "Join waitlist"}
-          onPress={handleSubmit}
-          variant="primary"
-          size="lg"
-          fullWidth
-          disabled={!canSubmit}
-          accessibilityLabel="Submit waitlist signup"
-        />
       </View>
 
       <View style={styles.toastWrap} pointerEvents="box-none">
@@ -280,7 +260,7 @@ export const JoinWaitlistSheet: React.FC<JoinWaitlistSheetProps> = ({
           onDismiss={() => setToast((prev) => ({ ...prev, visible: false }))}
         />
       </View>
-    </Sheet>
+    </FitSheet>
   );
 };
 
@@ -288,8 +268,10 @@ const styles = themedStyles(() => StyleSheet.create({
   body: {
     paddingHorizontal: space[6],
     paddingTop: space[6],
+    paddingBottom: space[3],
     gap: space[2],
   },
+  foot: { paddingHorizontal: space[6] },
   title: {
     fontSize: type.h1.fontSize,
     lineHeight: type.h1.lineHeight,

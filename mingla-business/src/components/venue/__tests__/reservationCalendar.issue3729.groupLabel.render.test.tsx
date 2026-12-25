@@ -10,6 +10,13 @@ import type { Reservation } from "../../../types/venueReservation";
 
 let mockReservationsQuery: Record<string, unknown>;
 
+// #4764: the detail sheet scrolls through SmartScrollView, whose native keyboard library cannot load here.
+jest.mock("../../../wrappers/SmartScrollView", () => {
+  const RN = jest.requireActual("react-native") as typeof import("react-native");
+  return { ScrollView: RN.ScrollView, DONE_BAR_OCCUPIED: 53 };
+});
+jest.mock("../../../wrappers/useKeyboardHeight", () => ({ useKeyboardHeight: () => 0 }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("../../../hooks/useCurrentBrandRole", () => ({
   useCurrentBrandRole: () => ({ rank: 60 }),
 }));

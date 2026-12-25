@@ -1354,6 +1354,7 @@ export default function CheckoutBuyerScreen(): React.ReactElement {
             />
           </View>
           <PhoneInput
+            showDoneAccessory={false}
             value={phoneLocal}
             countryCode={phoneCountry}
             onChangePhone={handlePhoneLocalChange}

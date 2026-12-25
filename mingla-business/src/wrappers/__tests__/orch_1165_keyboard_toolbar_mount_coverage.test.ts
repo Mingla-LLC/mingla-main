@@ -77,9 +77,10 @@ describe("ORCH-1165 Done-bar mount coverage + keyed offsets (adversarial)", () =
     expect(src).toMatch(/keyboardPad\s*>\s*0\s*\?\s*keyboardPad\s*\+\s*42\s*:/);
   });
 
-  it("JoinWaitlistSheet adds +42 only when keyboardPadding > 0", () => {
+  it("JoinWaitlistSheet leaves the keyboard to the shared sheet (#4764)", () => {
     const src = read("src/components/waitlist/JoinWaitlistSheet.tsx");
-    expect(src).toMatch(/keyboardPadding\s*>\s*0\s*\?\s*42\s*:/);
+    expect(src).toMatch(/<FitSheet[^>]*\bkeyboardAware\b/);
+    expect(src).not.toContain("Keyboard.addListener");
   });
 
   it("ComposerV2Editor adds +42 to the keyboard-height term only when keyboard up", () => {

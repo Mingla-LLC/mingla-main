@@ -113,6 +113,8 @@ function stripLedgerFor(configText, needle) {
 // #2262 added the composer — see the `dropped:` entry in jest.config.cjs, which
 // names both successors.
 const DROPPED_BY_1850 = [
+  // [#4764] its own keyboard listener is gone; the shared sheet clears the keyboard.
+  "src/components/waitlist/JoinWaitlistSheet.tsx",
   // [#4734] the deleted support thread: the gate now reads its successor (HostChatComposer), so
   // with the ledger removed the quarantined test's file is covered by nothing again.
   "src/components/support/SupportThread.native.tsx",
@@ -219,7 +221,7 @@ test("T-5 the keyboard gate goes RED when a literal 42 returns to any migrated s
   const MOUNT = ["app/_layout.tsx", "src/components/ui/SheetMobile.tsx", "src/components/ui/Modal.tsx"];
   const KEYED = [
     ["src/components/auth/BusinessWelcomeScreen.tsx", /keyboardPad\s*>\s*0\s*\?\s*keyboardPad\s*\+\s*42/],
-    ["src/components/waitlist/JoinWaitlistSheet.tsx", /keyboardPadding\s*>\s*0\s*\?\s*42/],
+    // #4764: JoinWaitlistSheet left this cohort; the shared sheet clears its keyboard.
     // [TEST-MOD-APPROVED #2262 — orchestrator-granted] the composer moved to
     // DERIVED, above.
   ];
@@ -304,7 +306,6 @@ test("T-6 the keyboard gate goes RED when the ORCH-1170 toolbar is un-nested", (
   ];
   const KEYED = [
     ["src/components/auth/BusinessWelcomeScreen.tsx", /keyboardPad\s*>\s*0\s*\?\s*keyboardPad\s*\+\s*42/],
-    ["src/components/waitlist/JoinWaitlistSheet.tsx", /keyboardPadding\s*>\s*0\s*\?\s*42/],
     [
       "src/components/marketing/ComposerV2/ComposerV2Editor.tsx",
       /keyboardHeight\s*>\s*0\s*\?\s*keyboardHeight\s*\+\s*42/,

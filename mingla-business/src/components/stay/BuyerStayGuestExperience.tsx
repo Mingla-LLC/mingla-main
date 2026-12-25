@@ -138,6 +138,7 @@ export function BuyerStayGuestExperience({
     <View style={styles.phoneField}>
       <Text style={[styles.phoneLabel, { color: palette.tertiaryText }]}>{args.label}</Text>
       <PhoneInput
+        showDoneAccessory={false}
         pickerPresentation="overlay"
         value={args.rawValue}
         countryCode={args.countryCode}
