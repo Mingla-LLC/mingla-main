@@ -23,7 +23,7 @@ export function keepLastWords(text: string): string {
   while (words.length > 1 && tail.length < 12 && tail.length + words[words.length - 1].length < 20) {
     tail = `${words.pop() as string}\u00a0${tail}`;
   }
-  return `${words.join(" ")} ${tail.replace(/-/g, "\u2011")}`;
+  return `${words.join(" ")} ${tail.replace(/\bcheck-in/g, "check\u2011in")}`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

@@ -220,10 +220,15 @@ describe("the camera", () => {
     await scan("b");
     expect(words()).not.toContain("Stamp 6 of 6");
     await dismiss();
+    mockScan.mockResolvedValueOnce(result());
+    await scan("a again");
+    expect(words()).toContain("Stamp 6 of 6");
+    await dismiss();
     mockScan.mockRejectedValueOnce(new Error("offline"));
     await scan("c");
     expect(words()).toContain("Scan failed");
-    expect(doorCalls()).toHaveLength(1);
+    expect(words()).not.toContain("Stamp 6 of 6");
+    expect(doorCalls()).toHaveLength(2);
   });
 
   it("never shows a slow answer under the next person", async () => {

@@ -193,7 +193,7 @@ describe("the card", () => {
   });
 
   it("someone who can only look gets no way to change or fix anything", async () => {
-    withCard((card) => { card.can = { edit: false, fix: false, see: true }; card.headStart = null; card.headStartPeople = 44; });
+    withCard((card) => { card.can = { edit: false, fix: false, see: true }; card.headStart = null; card.headStartPeople = 44; card.programs.pop(); });
     await open("Card");
     expect(byId("loyalty-read-only")).toHaveLength(1);
     for (const id of ["loyalty-add", "loyalty-head-start", "loyalty-who-came", "loyalty-requests"]) expect(byId(id)).toHaveLength(0);
@@ -471,5 +471,27 @@ describe("people", () => {
     await press("loyalty-came-save");
     expect(sent("loyalty_attendance").find((args) => args.p_refs)?.p_refs).toEqual(["rsvp:2"]);
     expect(mockToast.mock.calls.at(-1)?.[0].message).toBe("1 visit added.");
+  });
+});
+
+describe("words", () => {
+  const { dealLine, keepLastWords, loyaltyDay, percent } = require("../loyaltyWords");
+  it("no scrap is left alone, and a long name can still break where it should", () => {
+    expect(keepLastWords("New guests can join again from their next check-in.")).toBe(
+      "New guests can join again from their next\u00a0check\u2011in.",
+    );
+    expect(keepLastWords("Oluwaseun Adebayo-Montgomery")).toBe("Oluwaseun Adebayo-Montgomery");
+    expect(keepLastWords("Short one")).toBe("Short one");
+  });
+  it("days never shift, years show only when they differ", () => {
+    expect(loyaltyDay("2026-12-14", "2026-12-24")).toBe("Dec\u00a014");
+    expect(loyaltyDay("2027-03-01T23:59:00Z", "2026-12-24")).toBe("Mar\u00a01,\u00a02027");
+  });
+  it("a deal names its cheapest reward", () => {
+    const [visits, points] = example("loyalty_host_card").card.programs;
+    expect(dealLine(visits.deal)).toBe("A free cocktail at 6 visits");
+    points.deal.rewards.push({ ...points.deal.rewards[0], title: "A T-shirt", price: 1500 });
+    expect(dealLine(points.deal)).toBe("$10 off at 200 points and 1 more");
+    expect([486, 1000].map(percent)).toEqual(["4.9%", "10%"]);
   });
 });
