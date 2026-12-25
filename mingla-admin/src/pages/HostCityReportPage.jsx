@@ -262,7 +262,7 @@ export function HostCityReportPage() {
   const notice = data ? spendNotice(data) : "";
   const ask = asking ? confirmWords(asking) : null;
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Host city report" description="What else is on in each city, for hosts there."
         actions={data ? <Act variant="primary" onClick={() => setAdding(true)}>Add a city</Act> : null}
