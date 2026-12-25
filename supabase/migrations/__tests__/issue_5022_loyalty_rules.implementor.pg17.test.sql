@@ -28,6 +28,9 @@ BEGIN
   UPDATE public.verified_phone_identities SET phone_e164 = v_phone WHERE user_id = pg_temp.u(p_new);
   UPDATE public.orders SET buyer_user_id = pg_temp.u(p_new) WHERE id = ANY (v_orders);
 END $f$;
+-- Mingla looking for a guest.
+CREATE FUNCTION pg_temp.find(p_who text, p_brand text, p_name text, p_why text DEFAULT 'Guest wrote in') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT pg_temp.as_a(p_who, format('public.loyalty_admin(''look_up'', %L, %L, %L)', p_why, pg_temp.u(p_brand), jsonb_build_object('search', p_name))) $f$;
 CREATE FUNCTION pg_temp.door(p_who text, p_event text, p_ticket text) RETURNS text LANGUAGE sql AS $f$
   SELECT COALESCE(r->>'code', r->>'ok', r #>> '{}') FROM pg_temp.as_a(p_who, format('public.loyalty_door_card(%L, %L)', pg_temp.u(p_event), 'ticket:' || pg_temp.u(p_ticket))) r $f$;
 CREATE FUNCTION pg_temp.give(p_who text, p_event text, p_reward uuid, p_action text DEFAULT 'given', p_why text DEFAULT NULL) RETURNS text LANGUAGE sql AS $f$
@@ -292,6 +295,28 @@ BEGIN
   PERFORM pg_temp.person('partner'); INSERT INTO public.admin_users(email, role, status) SELECT email, 'partner', 'active' FROM auth.users WHERE id = pg_temp.u('partner');
   PERFORM pg_temp.eq('O-PARTNER', pg_temp.as_a('partner', format('public.loyalty_admin(''switch'', ''Try'', %L, ''{"phase":"dark"}'')', pg_temp.u('o')))->>'code' || (pg_temp.as_a('partner', format('public.loyalty_admin(''look_up'', ''Look'', %L)', pg_temp.u('o')))->>'ok')
     || (SELECT phase FROM public.program_brand_rollouts WHERE brand_id = pg_temp.u('o') AND program = 'loyalty'), 'not_allowedtruepilot');
+  -- An event page names the reward on the guest's own deal, not today's.
+  PERFORM pg_temp.brand('ot'); PERFORM pg_temp.live('ot', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('old'); PERFORM pg_temp.stamps('ot', 'old', 3); PERFORM pg_temp.person('newer');
+  r := pg_temp.save('ot', pg_temp.draft('visits', 6, NULL, '{"rewards":[{"key":null,"kind":"item","title":"A free coffee","worthMinor":500,"price":null}]}'));
+  PERFORM pg_temp.eq('M-OWN-DEAL', (SELECT (o->'programs'->0->'rewards'->0->>'title') || '/' || (o->'mine'->>'rewardTitle') || '/' || (o->'mine'->>'line') FROM (SELECT pg_temp.as_a('old', format('public.loyalty_offer(%L)', pg_temp.u('ot')))->'offer' AS o) q),
+    'A free coffee/A free cocktail/3 of 6 visits');
+  PERFORM pg_temp.ok('M-NOBODY without a card there is nothing', pg_temp.as_a('newer', format('public.loyalty_offer(%L)', pg_temp.u('ot')))->'offer'->'mine' = 'null');
+  PERFORM pg_temp.brand('op'); PERFORM pg_temp.live('op', pg_temp.draft('points', NULL, NULL, '{"rewards":[{"key":null,"kind":"item","title":"A free bottle","worthMinor":2000,"price":900},{"key":null,"kind":"item","title":"A free soda","worthMinor":300,"price":150}]}'));
+  PERFORM public.loyalty_open_visit((public.loyalty_hold_card(pg_temp.card('op'), pg_temp.u('old'))).id, pg_temp.prog('op', 'points'), current_date - 5);
+  PERFORM pg_temp.eq('M-NEAREST points name the cheapest, like the number', (SELECT (o->>'rewardTitle') || (o->>'need') FROM (SELECT pg_temp.as_a('old', format('public.loyalty_offer(%L)', pg_temp.u('op')))->'offer'->'mine' AS o) q), 'A free soda150');
+  -- Mingla finds a guest by name, on that brand's card only.
+  PERFORM pg_temp.brand('fnd'); PERFORM pg_temp.live('fnd', pg_temp.draft('visits', 6)); PERFORM pg_temp.brand('fnd2'); PERFORM pg_temp.live('fnd2', pg_temp.draft('visits', 6));
+  FOR i IN 1..22 LOOP PERFORM pg_temp.person('fndg' || i, 'Guest Findme' || i); PERFORM pg_temp.stamps('fnd', 'fndg' || i, 2, i); END LOOP;
+  PERFORM pg_temp.person('fndx', 'Percy Findme%x'); PERFORM pg_temp.stamps('fnd', 'fndx', 1, 40);
+  PERFORM pg_temp.person('fndo', 'Other Findme'); PERFORM pg_temp.stamps('fnd2', 'fndo', 1);
+  r := pg_temp.find('partner', 'fnd', 'findme');
+  PERFORM pg_temp.eq('N-TWENTY latest first, a partner may look', jsonb_array_length(r->'people') || (r->'people'->0->>'name') || (r->'people'->0->>'visits') || (r->'people'->0->>'lastVisitOn'), '20Guest Findme12' || (current_date - 1));
+  PERFORM pg_temp.eq('N-ONLY four facts', (SELECT string_agg(k, ' ' ORDER BY k) FROM jsonb_object_keys(r->'people'->0) k), 'holderId lastVisitOn name visits');
+  PERFORM pg_temp.eq('N-SIGNS are letters like any other', (SELECT string_agg(x->>'name', ',') FROM jsonb_array_elements(pg_temp.find('partner', 'fnd', 'me%')->'people') x), 'Percy Findme%x');
+  PERFORM pg_temp.eq('N-ELSEWHERE another brand''s guest stays theirs', pg_temp.find('partner', 'fnd', 'other')->>'people', '[]');
+  PERFORM pg_temp.eq('N-SHORT', (pg_temp.find('partner', 'fnd', ' f ')->>'code') || (pg_temp.find('partner', 'fnd', '')->>'code'), 'bad_requestbad_request');
+  PERFORM pg_temp.eq('N-WHY needs a reason, and Mingla', (pg_temp.find('partner', 'fnd', 'findme', ' ')->>'code') || (pg_temp.find('fnd_owner', 'fnd', 'findme')->>'code'), 'no_reasonnot_allowed');
+  PERFORM pg_temp.eq('N-RECORD', (SELECT count(*)::text FROM public.admin_audit_log WHERE action = 'loyalty.look_up' AND target_id = pg_temp.u('fnd')::text AND reason = 'Guest wrote in'), '3');
   -- Names of one thing and of several.
   PERFORM pg_temp.eq('O-WORDS', public.loyalty_mid('Two free drinks') || '/' || public.loyalty_mid('A free cocktail') || '/' || public.loyalty_mid('VIP entry') || '/' || public.loyalty_mid('Onesie'), 'two free drinks/a free cocktail/VIP entry/Onesie');
 END $t$;

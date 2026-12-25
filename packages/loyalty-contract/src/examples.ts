@@ -100,7 +100,7 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
   },
   loyalty_offer: {
     ok: true,
-    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits', kind: 'visits', have: 3, need: 6 } },
+    offer: { brandId: BRAND, brandName: 'Lantern Room', line: 'A free cocktail on your 6th visit', programs: [visitsDeal, pointsDeal], counts: true, mine: { cardId: CARD, line: '3 of 6 visits', kind: 'visits', have: 3, need: 6, rewardTitle: 'A free cocktail' } },
   },
   loyalty_host_card: { ok: true, card: hostCard },
   loyalty_quote: { ok: true, quote },
@@ -132,5 +132,6 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
     ok: true, brandId: BRAND, phase: 'pilot', flagOn: true, clockStoppedSince: null, card: hostCard,
     refused: [{ rewardId: REWARD, title: 'A free cocktail', kind: 'refused', at: '2026-12-20T21:10:00Z', note: 'Bar closed early' }],
     alerts: [{ kind: 'refusals', about: VISITS, at: '2026-12-20T21:10:00Z' }], queue: { waiting: 0, stuck: 0 },
+    people: [{ holderId: HOLDER, name: 'Ada Okafor', lastVisitOn: '2026-12-18', visits: 4 }],
   },
 }
