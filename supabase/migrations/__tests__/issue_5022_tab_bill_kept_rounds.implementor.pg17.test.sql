@@ -122,6 +122,7 @@ SELECT public.t50_cancel('c3');
 SELECT public.t50_eq(public.t50_screen('c'), '2 3480 348 200 4028', 'C5 after a failed bill the round is off the tab');
 CREATE TEMP TABLE t50_late AS SELECT public.t50_pay(public.t50_id('bill_c')) AS r;
 SELECT public.t50_ok(r->>'tabClosed' = 'false' AND (r->'lateRefund'->>'amountCents')::int = 5219, 'C6 the old bill paid late is given back in full') FROM t50_late;
+SELECT public.t50_eq((SELECT buyer_notice_code FROM public.source_refunds WHERE source_id = public.t50_id('bill_c')), 'bill_changed', 'C6b and the guest is told a round was cancelled');
 SELECT public.t50_eq((SELECT metadata->'provider_money_review'->>'reason' FROM public.venue_orders WHERE id = public.t50_id('bill_c')), 'paid_for_cancelled_rounds', 'C7 and says why');
 SELECT public.t50_eq(public.t50_states(ARRAY['c1', 'c2', 'c3']), 'pending pending pending', 'C8 no round was paid by it');
 SELECT public.t50_eq(public.t50_close('c', 'venue_collected')->>'tabState', 'closed', 'C9 the two kept rounds are paid at the venue');
@@ -162,6 +163,73 @@ SELECT public.t50_tab('i', :rounds);
 SELECT public.t50_close('i', 'venue_collected');
 SELECT public.t50_cancel('i3');
 SELECT public.t50_eq(public.t50_states(ARRAY['i3']), 'paid', 'E1 a paid round that is cancelled stays paid');
+
+-- H. A guest's order cancelled before its payment arrived.
+SELECT public.t50_as(public.t50_id('owner'));
+SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'menu', true, NULL, NULL, NULL, 't5022-menu-on', true);
+SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'till', true, NULL, NULL, NULL, 't5022-till-on', true); -- stock counts need it
+SELECT public.t50_service();
+SELECT public.issue_4490_stock_set(public.t50_id('cocktail'), 10, NULL, public.t50_id('owner'), NULL);
+INSERT INTO public.notification_categories (key, section, is_transactional, urgency, default_channels, reach_mode, active)
+VALUES ('buyer_venue_order_receipt', 'Orders', true, 'high', ARRAY['sms'], 'reach_once', true) ON CONFLICT (key) DO NOTHING;
+UPDATE public.issue_4063_switches SET enabled = true WHERE name = 'messages_v2';
+SELECT public.t50_order(k, '[{"item":"cocktail","qty":2,"save":280,"discount":"d_code"}]', jsonb_build_object('user', public.t50_id('buyer'), 'tip', 100))
+FROM unnest(ARRAY['late', 'staffed', 'failed', 'kept', 'wrong']) k;
+SELECT public.t50_order('naira', '[{"item":"jollof","qty":1}]', jsonb_build_object('user', public.t50_id('buyer')));
+-- Mingla's fees are part of what the guest paid.
+UPDATE public.venue_orders SET platform_service_fee_cents = 76, service_fee_bps = 300 WHERE id = public.t50_id('late');
+-- Two of them carry a referral record.
+UPDATE public.venue_orders o SET referral_attribution_snapshot = jsonb_build_object('version', 1, 'orderKind', 'venue_order', 'source', 'none',
+  'listingKind', 'venue', 'listingId', '50220000-0000-4000-9000-0000000000a1', 'rail', o.provider, 'currency', o.currency, 'eligibleMinor', '100',
+  'shareMinor', '0', 'shareBps', NULL, 'rewardKind', NULL, 'rejectedReason', NULL, 'touchId', NULL, 'memberId', NULL, 'trackingId', NULL,
+  'offerId', NULL, 'payeeUserId', NULL, 'payeeEmailNorm', NULL, 'voucherTemplate', NULL)
+WHERE o.id IN (public.t50_id('naira'), public.t50_id('kept'));
+CREATE FUNCTION public.t50_guest_cancel(p_key text) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT public.pg_venue_order_guest_action(public.t50_id(p_key), NULL, 'cancel', NULL, public.t50_id('buyer')) $f$;
+-- payment, kitchen, refunds, refunded in all, how the discount use stands, receipts.
+CREATE FUNCTION public.t50_late(p_key text) RETURNS text LANGUAGE sql AS $f$
+  SELECT concat_ws(' ', o.payment_status, o.fulfillment_status, count(r.id), COALESCE(sum(r.buyer_refund_requested_cents), 0),
+    (SELECT u.status || u.returned_units FROM public.discount_uses u WHERE u.checkout_ref_id = o.id),
+    (SELECT count(*) FROM public.notification_outbox n WHERE n.idempotency_key = 'buyer_venue_order_receipt:' || o.id || ':sms'))
+  FROM public.venue_orders o LEFT JOIN public.source_refunds r ON r.source_id = o.id
+  WHERE o.id = public.t50_id(p_key) GROUP BY o.id $f$;
+SELECT public.t50_guest_cancel('late');
+SELECT public.t50_eq(public.t50_late('late'), 'cancelled cancelled 0 0 released0 0', 'H1 cancelled before it was paid');
+CREATE TEMP TABLE t50_h AS SELECT public.t50_pay(public.t50_id('late')) AS r;
+SELECT public.t50_ok(r->>'status' = 'finalized' AND r->>'orderCancelled' = 'true' AND (r->'lateRefund'->>'amountCents')::int = 2620, 'H2 the payment is refunded in full') FROM t50_h;
+SELECT public.t50_eq(public.t50_late('late'), 'paid cancelled 1 2620 released0 0', 'H3 the order stays cancelled, the discount use stays free, no receipt goes out');
+SELECT public.t50_ok((SELECT stock_count = 10 FROM public.menu_items WHERE id = public.t50_id('cocktail'))
+  AND NOT EXISTS (SELECT 1 FROM public.venue_order_items WHERE venue_order_id = public.t50_id('late') AND stock_taken IS NOT NULL), 'H4 no stock is taken');
+SELECT public.t50_ok((SELECT refund_kind = 'late_payment_no_value' AND buyer_notice_code = 'order_cancelled' AND fee_reversal_required_cents = 38 + 76
+  AND provider = 'stripe' AND requested_by_type = 'system' FROM public.source_refunds WHERE source_id = public.t50_id('late')), 'H5 Mingla''s fees go back too, and the guest is told why');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('late'))->>'status', 'replayed', 'H6 reported again (' || n || ')') FROM generate_series(1, 3) n;
+SELECT public.t50_settle((SELECT id FROM public.source_refunds WHERE source_id = public.t50_id('late')));
+SELECT public.t50_eq(public.t50_pay(public.t50_id('late'))->>'status', 'replayed', 'H7 and again after the refund');
+SELECT public.t50_eq(public.t50_late('late'), 'refunded cancelled 1 2620 released0 0', 'H8 refunded once');
+-- Naira through Paystack.
+SELECT public.t50_guest_cancel('naira');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('naira'))->'lateRefund'->>'amountCents', '500000', 'H9 the same on Paystack');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('naira'))->>'status', 'replayed', 'H10 once');
+SELECT public.t50_eq(public.t50_late('naira'), 'paid cancelled 1 500000 0', 'H11 one refund');
+-- Cancelled by the venue, and cancelled after a failed attempt.
+SELECT public.t50_cancel('staffed');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('staffed'))->'lateRefund'->>'amountCents', '2620', 'H12 cancelled by the venue');
+SELECT public.t50_eq(public.t50_late('staffed'), 'paid cancelled 1 2620 released0 0', 'H13 its discount use goes back too');
+UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now() WHERE id = public.t50_id('failed');
+SELECT public.t50_guest_cancel('failed');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('failed'))->'lateRefund'->>'amountCents', '2620', 'H14 cancelled after a failed attempt');
+SELECT public.t50_ok(NOT EXISTS (SELECT 1 FROM public.order_attributions WHERE order_id = public.t50_id('naira')), 'H14b no referral is recorded for it');
+-- Not these: an order that stands, one cancelled after it was paid, and money that does not match.
+SELECT public.t50_ok(r->>'status' = 'finalized' AND NOT r ? 'lateRefund' AND NOT r ? 'orderCancelled', 'H15 an order that stands is simply paid')
+FROM (SELECT public.t50_pay(public.t50_id('kept')) AS r) x;
+SELECT public.t50_ok(public.t50_late('kept') = 'paid placed 0 0 consumed0 1' AND (SELECT stock_count = 8 FROM public.menu_items WHERE id = public.t50_id('cocktail')), 'H16 with its stock, discount use and receipt');
+SELECT public.t50_ok(EXISTS (SELECT 1 FROM public.order_attributions WHERE order_id = public.t50_id('kept')), 'H16b and its referral');
+SELECT public.t50_guest_cancel('kept');
+SELECT public.t50_eq(public.t50_pay(public.t50_id('kept'))->>'status', 'replayed', 'H17 cancelled after it was paid: the guest''s own refund stands alone');
+SELECT public.t50_ok((SELECT count(*) = 1 AND min(refund_kind) = 'venue_order_guest_cancel' FROM public.source_refunds WHERE source_id = public.t50_id('kept')), 'H18 one refund, for the cancel');
+SELECT public.t50_guest_cancel('wrong');
+SELECT public.t50_eq(public.pg_venue_order_finalize_payment(public.t50_id('wrong'), 'stripe', 1, 'USD', 'pi_x')->>'status', 'amount_or_currency_mismatch', 'H19 money that does not match the order is kept for review');
+SELECT public.t50_eq(public.t50_late('wrong'), 'failed cancelled 0 0 released0 0', 'H20 and not refunded as if it did');
 
 -- F. Who may call the new pieces.
 SELECT public.t50_ok(NOT has_function_privilege(r, f, 'EXECUTE'), 'F1 ' || r || ' cannot call ' || split_part(f, '(', 1))

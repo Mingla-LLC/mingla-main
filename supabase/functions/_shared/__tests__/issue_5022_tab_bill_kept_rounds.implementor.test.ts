@@ -7,6 +7,11 @@ import {
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { DOMAIN_TOOLS } from "../agentDomainTools.ts";
 import { invokeFn, normalizeAriToolError, ToolError } from "../agentToolHelpers.ts";
+import { sourceRefundNoticeCopy } from "../sourceRefundNotifications.ts";
+import {
+  handleVenueOrderPaystackCharge,
+  handleVenueOrderStripeEvent,
+} from "../venueOrderWebhook.ts";
 import {
   computeVenueOrderMoney,
   venueOrderErrorCopy,
@@ -145,4 +150,89 @@ Deno.test("#5022 only a worded refusal is passed on: no sentence, a server fault
     ToolError,
   );
   assertEquals(other.code, "EDGE_FAILED");
+});
+
+/** A webhook client: what finalize answers, and every table that is read. */
+const webhookClient = (answer: Record<string, unknown>) => {
+  const reads: string[] = [];
+  const row = { id: ID, brand_id: ID, venue_id: ID, metadata: {}, till_payment_id: null };
+  const query = (table: string) => {
+    reads.push(table);
+    const q = {
+      select: () => q,
+      eq: () => q,
+      maybeSingle: () => Promise.resolve({ data: row, error: null }),
+      count: 1,
+    };
+    return q;
+  };
+  return {
+    reads,
+    client: { rpc: () => Promise.resolve({ data: answer, error: null }), from: query },
+  };
+};
+
+Deno.test("#5022 a payment for a cancelled order never alerts the venue to a new order, on either provider", async () => {
+  const said: string[] = [];
+  const log = console.error;
+  console.error = (m: unknown) => said.push(String(m));
+  try {
+    for (const cancelled of [true, false]) {
+      const answer = {
+        matched: true,
+        status: "finalized",
+        orderId: ID,
+        brandId: ID,
+        ...(cancelled ? { orderCancelled: true, lateRefund: { refundId: ID, reason: "queued" } } : {}),
+      };
+      const stripe = webhookClient(answer);
+      assertEquals(
+        await handleVenueOrderStripeEvent(stripe.client, {
+          id: "evt_1",
+          type: "payment_intent.succeeded",
+          data: { object: { id: "pi_1", amount_received: 2620, currency: "usd", metadata: { mingla_venue_order_id: ID } } },
+        }),
+        ID,
+      );
+      const paystack = webhookClient(answer);
+      const outcome = await handleVenueOrderPaystackCharge(paystack.client, "mingla_vo_x", {
+        id: 1,
+        amount: 2620,
+        currency: "NGN",
+        fees: 0,
+      });
+      assertEquals(outcome.status, "finalized");
+      // The alert reads the order's lines first; nothing else here does.
+      assertEquals(stripe.reads.includes("venue_order_items"), !cancelled);
+      assertEquals(paystack.reads.includes("venue_order_items"), !cancelled);
+    }
+  } finally {
+    console.error = log;
+  }
+  assertEquals(
+    said.filter((m) => m === "[venue-order-webhook] payment after the order was cancelled; refunded in full").length,
+    2,
+  );
+});
+
+Deno.test("#5022 a late refund says what was cancelled, not that a tab was settled", () => {
+  const copy = (noticeCode: string | null, state: string) =>
+    sourceRefundNoticeCopy({
+      state,
+      amountLabel: "$26.20",
+      sourceLabel: "Lantern Room",
+      sourceType: "venue_menu_order",
+      refundKind: "late_payment_no_value",
+      fullRefund: true,
+      noticeCode,
+    });
+  assertEquals(copy("order_cancelled", "queued"), {
+    buyer: "Your order was cancelled before your payment arrived, so we're refunding your $26.20 in full.",
+    brand: "Lantern Room: An order was cancelled before the guest's payment arrived, so their $26.20 is being refunded in full.",
+  });
+  assertEquals(
+    copy("bill_changed", "processed").buyer,
+    "A round on your bill was cancelled before your payment arrived, so your $26.20 has been refunded in full.",
+  );
+  assert(copy(null, "processed").buyer.startsWith("Your tab was already settled"));
 });

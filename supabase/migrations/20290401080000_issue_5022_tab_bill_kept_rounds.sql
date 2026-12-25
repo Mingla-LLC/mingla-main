@@ -10,6 +10,9 @@
 --     (round_on_sent_bill). A bill that failed no longer holds its rounds; if
 --     it is paid late and covers more than the rounds kept, it is refunded in
 --     full and the tab stays open for payment.
+-- A guest's own order cancelled before its payment arrived follows the same
+-- rule as a late bill: the payment is refunded in full, once, on either
+-- provider, and it takes no stock, uses no discount and earns no referral.
 -- Invariant I-5022-TAB-BILL-IS-THE-KEPT-ROUNDS.
 -- Functions are re-created from their latest definitions; signatures and
 -- grants are unchanged.
@@ -419,6 +422,7 @@ DECLARE
   v_late_refund jsonb;
   v_kept_subtotal bigint := 0;
   v_kept_tip bigint := 0;
+  v_cancelled boolean;
 BEGIN
   IF current_user NOT IN ('postgres','service_role') THEN
     RAISE EXCEPTION 'not_authorized' USING ERRCODE = '42501';
@@ -478,6 +482,17 @@ BEGIN
       'orderId', v_order.id, 'brandId', v_order.brand_id);
   END IF;
 
+  -- #5022: cancelled before this payment arrived, so it buys nothing (refunded
+  -- in full below) and uses no discount. A tab's bill and a Till payment have
+  -- their own late rules, below.
+  v_cancelled := v_order.fulfillment_status = 'cancelled' AND v_order.confirmed_at IS NULL
+    AND v_order.till_payment_id IS NULL
+    AND coalesce(v_order.metadata->>'tab_settlement', '') <> 'true';
+  IF v_cancelled THEN
+    UPDATE public.discount_uses SET status = 'released', released_at = now()
+     WHERE checkout_kind = 'venue_order' AND checkout_ref_id = p_order_id AND status = 'reserved';
+  END IF;
+
   UPDATE public.venue_orders
      SET payment_status = 'paid',
          confirmed_at = coalesce(confirmed_at, now()),
@@ -502,6 +517,30 @@ BEGIN
       p_provider_balance_transaction_id
     )
     ON CONFLICT (source_type, source_id) DO NOTHING;
+  END IF;
+
+  -- #5022: the money moved, so it is recorded as paid, and goes back in full
+  -- now, as a late tab bill does below. A repeat report is a replay (above).
+  IF v_cancelled THEN
+    UPDATE public.venue_orders
+       SET metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(
+             'provider_money_review', jsonb_build_object(
+               'reason', 'paid_after_cancel',
+               'provider', p_provider,
+               'paidAmountCents', p_paid_amount_cents,
+               'currency', upper(coalesce(p_currency, '')),
+               'reference', p_payment_intent_id,
+               'at', now()))
+     WHERE id = p_order_id;
+    v_late_refund := public.pg_venue_order_mint_refund(
+      p_order_id, 'late_payment_no_value', 'system', NULL,
+      'This order was cancelled before the payment arrived, so the payment is refunded in full.');
+    UPDATE public.source_refunds SET buyer_notice_code = 'order_cancelled'
+     WHERE id = (v_late_refund->>'refundId')::uuid;
+    RETURN jsonb_build_object(
+      'matched', true, 'status', 'finalized', 'orderId', v_order.id,
+      'brandId', v_order.brand_id, 'tabClosed', false,
+      'orderCancelled', true, 'lateRefund', v_late_refund);
   END IF;
 
   -- #4490 spec 08 O5 (stock, decided timing): a paid guest QR or page order
@@ -600,6 +639,10 @@ BEGIN
         CASE WHEN v_session.tab_state = 'settling'
           THEN 'A round on this bill was cancelled before the phone payment arrived, so the payment is refunded in full.'
           ELSE 'This tab was already settled at the venue when the phone payment arrived, so the payment is refunded in full.' END);
+      IF v_session.tab_state = 'settling' THEN
+        UPDATE public.source_refunds SET buyer_notice_code = 'bill_changed'
+         WHERE id = (v_late_refund->>'refundId')::uuid;
+      END IF;
     END IF;
   END IF;
 
@@ -690,3 +733,98 @@ BEGIN
   RETURN jsonb_build_object('orderId',p_order_id,'fulfillmentStatus',p_to,'actorUserId',v_uid);
 END;
 $function$;
+
+-- Why a late payment was refunded, for the words the guest and the venue read.
+ALTER TABLE public.source_refunds DROP CONSTRAINT source_refunds_buyer_notice_code_check;
+ALTER TABLE public.source_refunds ADD CONSTRAINT source_refunds_buyer_notice_code_check
+  CHECK (buyer_notice_code IS NULL OR buyer_notice_code IN ('sale_unavailable', 'order_cancelled', 'bill_changed'));
+
+-- A payment for an order already cancelled sends no order receipt and earns
+-- nobody a referral: it is on its way back.
+CREATE OR REPLACE FUNCTION public.tg_venue_orders_a4063_receipt()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_venue_name text;
+BEGIN
+  IF NEW.money_path <> 'mingla'
+     OR NEW.payment_status <> 'paid'
+     OR NEW.confirmed_at IS NULL
+     OR NEW.fulfillment_status = 'cancelled' -- #5022: paid after it was cancelled
+     OR NEW.buyer_phone_e164 !~ '^\+[1-9][0-9]{1,14}$'
+     OR NOT public.issue_4063_switch_on('messages_v2')
+     OR (
+       TG_OP = 'UPDATE'
+       AND OLD.payment_status = 'paid'
+       AND OLD.confirmed_at IS NOT NULL
+     ) THEN
+    RETURN NEW;
+  END IF;
+
+  BEGIN
+    SELECT venue.name
+      INTO v_venue_name
+      FROM public.venue_listings AS venue
+     WHERE venue.id = NEW.venue_id;
+
+    INSERT INTO public.notification_outbox (
+      category_key,
+      user_id,
+      contact,
+      brand_id,
+      payload,
+      idempotency_key,
+      country_code,
+      status
+    ) VALUES (
+      'buyer_venue_order_receipt',
+      NEW.buyer_user_id,
+      NEW.buyer_phone_e164,
+      NEW.brand_id,
+      jsonb_build_object(
+        'venue_order_id', NEW.id,
+        'venue_id', NEW.venue_id,
+        'venue_name', coalesce(nullif(btrim(v_venue_name), ''), 'the venue'),
+        'pickup_code', NEW.pickup_code,
+        'claimed', NEW.buyer_user_id IS NOT NULL,
+        'channel_hint', 'sms'
+      ),
+      'buyer_venue_order_receipt:' || NEW.id::text || ':sms',
+      public.mingla_e164_country(NEW.buyer_phone_e164),
+      'pending'
+    )
+    ON CONFLICT (idempotency_key) DO NOTHING;
+  EXCEPTION WHEN OTHERS THEN
+    -- A notification failure must never roll back a successful payment write.
+    RAISE WARNING 'issue_4063_receipt_enqueue_failed %', SQLSTATE;
+  END;
+
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.issue_3872_venue_referral_finalize()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.payment_status<>'paid'
+     OR NEW.referral_attribution_snapshot IS NULL
+     OR NEW.fulfillment_status='cancelled' -- #5022: paid after it was cancelled
+     OR (TG_OP='UPDATE' AND OLD.payment_status='paid') THEN
+    RETURN NEW;
+  END IF;
+  PERFORM public.issue_3872_finalize_referral_attribution(
+    'venue_order',NEW.id,NEW.brand_id,NEW.referral_attribution_snapshot,
+    COALESCE(NEW.confirmed_at,now())+interval '24 hours'
+  );
+  RETURN NEW;
+END;
+$function$
+;

@@ -191,6 +191,24 @@ export function sourceRefundNoticeCopy(input: {
     // #4490: the tab was settled at the venue before the phone payment
     // landed, so the payment bought nothing and is refunded in full.
     const done = input.state === "processed";
+    // #5022: or the order, or a round on the bill, was cancelled before then.
+    const cancelled = input.noticeCode === "order_cancelled"
+      ? { buyer: "Your order was", brand: "An order was" }
+      : input.noticeCode === "bill_changed"
+      ? { buyer: "A round on your bill was", brand: "A round on a tab's bill was" }
+      : null;
+    if (cancelled) {
+      return {
+        buyer: `${cancelled.buyer} cancelled before your payment arrived, so ${
+          done
+            ? `your ${amount} has been refunded in full.`
+            : `we're refunding your ${amount} in full.`
+        }`,
+        brand: `${input.sourceLabel}: ${cancelled.brand} cancelled before the guest's payment arrived, so their ${amount} ${
+          done ? "has been" : "is being"
+        } refunded in full.`,
+      };
+    }
     return {
       buyer: done
         ? `Your tab was already settled at the venue, so your phone payment of ${amount} has been refunded in full.`
