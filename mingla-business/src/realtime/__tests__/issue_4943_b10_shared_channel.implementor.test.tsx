@@ -70,8 +70,8 @@ const burst = async (): Promise<void> => {
   });
   await settle();
 };
-const mount = async (node: React.ReactElement): Promise<{ unmount: () => void }> => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+const newClient = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+const mount = async (node: React.ReactElement, client = newClient()): Promise<{ unmount: () => void }> => {
   let tree!: { unmount: () => void };
   await act(async () => {
     tree = create(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
@@ -116,49 +116,51 @@ test("four Brand group mounts share one read and one channel, and a burst re-rea
   expect(mockRemoveChannel).toHaveBeenCalledTimes(1);
 });
 
-test("a refresh asked for during a read runs one more read after it (it must see the caller's write)", async () => {
-  const tree = await mount(<GroupsProbe />);
-  const finish: Array<() => void> = [];
+const holdReads = (): Array<(names: string[]) => void> => {
+  const finish: Array<(names: string[]) => void> = [];
   mockListGroups.mockImplementation(() => new Promise((resolve) => {
-    finish.push(() => resolve({ groups: [], error: null }));
+    finish.push((names) => resolve({ groups: names.map((conversation_id) => ({ conversation_id, unread_count: 0 })), error: null }));
   }));
-  let done = 0;
-  await act(async () => {
-    for (let i = 0; i < 3; i += 1) void latest.refresh().then(() => { done += 1; });
-    await jest.advanceTimersByTimeAsync(0);
-  });
-  expect(mockListGroups).toHaveBeenCalledTimes(2); // the mount's and the first refresh
-  await act(async () => { finish[0](); await jest.advanceTimersByTimeAsync(0); });
-  expect(done).toBe(1);
-  expect(mockListGroups).toHaveBeenCalledTimes(3);
-  await act(async () => { finish[1](); await jest.advanceTimersByTimeAsync(0); });
-  expect(done).toBe(3);
-  expect(mockListGroups).toHaveBeenCalledTimes(3);
+  return finish;
+};
+const shown = (): string[] => latest.groups.map((group) => group.conversation_id);
+
+test("a refresh asked for during a read shows a read that started after it (it must see the caller's write)", async () => {
+  const tree = await mount(<GroupsProbe />);
+  const finish = holdReads();
+  await act(async () => { void latest.refresh(); await jest.advanceTimersByTimeAsync(0); });
+  let done = false;
+  await act(async () => { void latest.refresh().then(() => { done = true; }); await jest.advanceTimersByTimeAsync(0); });
+  expect(finish).toHaveLength(2);
+  await act(async () => { finish[0](["before the write"]); await jest.advanceTimersByTimeAsync(0); });
+  expect(done).toBe(false);
+  expect(shown()).toEqual([]);
+  await act(async () => { finish[1](["after the write"]); await jest.advanceTimersByTimeAsync(0); });
+  expect(done).toBe(true);
+  expect(shown()).toEqual(["after the write"]);
   await act(async () => { tree.unmount(); });
 });
 
 test("a change that lands during a read is not missed", async () => {
   const tree = await mount(<><GroupsProbe /><GroupsProbe /></>);
-  let finish!: () => void;
-  mockListGroups.mockImplementationOnce(() => new Promise((resolve) => {
-    finish = () => resolve({ groups: [], error: null });
-  }));
+  const finish = holdReads();
   await act(async () => { void latest.refresh(); await jest.advanceTimersByTimeAsync(0); });
   await burst();
-  expect(mockListGroups).toHaveBeenCalledTimes(2);
-  await act(async () => { finish(); await jest.advanceTimersByTimeAsync(0); });
-  expect(mockListGroups).toHaveBeenCalledTimes(3);
+  expect(finish).toHaveLength(2); // one more read for the whole burst
+  await act(async () => { finish[1](["new"]); finish[0](["old"]); await jest.advanceTimersByTimeAsync(0); });
+  expect(shown()).toEqual(["new"]);
   await act(async () => { tree.unmount(); });
 });
 
 test("a screen opened long after the last read shows loading until its own read finishes", async () => {
-  const first = await mount(<GroupsProbe />);
+  const client = newClient();
+  const first = await mount(<GroupsProbe />, client);
   await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
   let finish!: () => void;
   mockListGroups.mockImplementationOnce(() => new Promise((resolve) => {
     finish = () => resolve({ groups: [], error: null });
   }));
-  const second = await mount(<GroupsProbe />);
+  const second = await mount(<GroupsProbe />, client);
   expect(latest.loading).toBe(true);
   await act(async () => { finish(); await jest.advanceTimersByTimeAsync(0); });
   expect(latest.loading).toBe(false);

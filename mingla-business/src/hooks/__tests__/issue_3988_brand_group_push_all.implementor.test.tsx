@@ -2,6 +2,7 @@
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import fs from "node:fs";
 import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 
 type Group = {
@@ -74,13 +75,19 @@ const { act } = TestRenderer;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean })
   .IS_REACT_ACT_ENVIRONMENT = true;
 
+const withClient = (node: React.ReactElement): React.ReactElement => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } })}>
+    {node}
+  </QueryClientProvider>
+);
+
 const Probe = (): null => {
   latest = useBrandGroups();
   return null;
 };
+// The query library tells React on the next timer tick, not the next microtask.
 const flush = async (): Promise<void> => {
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let tick = 0; tick < 3; tick += 1) await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 };
 
 beforeEach(() => {
@@ -99,9 +106,9 @@ test("Mute calls the new RPC optimistically and restores the prior value on erro
   );
   let renderer!: { unmount(): void };
   await act(async () => {
-    renderer = TestRenderer.create(<Probe />);
-    await flush();
+    renderer = TestRenderer.create(withClient(<Probe />));
   });
+  await act(flush);
   expect(latest.groups[0]?.muted).toBe(false);
 
   let mutation!: Promise<void>;
