@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pushMessages } from "../lib/pushMessages.js";
+import { CommunicationsError, communicationsErrorMessage } from "../lib/communicationsErrors.js";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), "utf8");
@@ -80,5 +81,24 @@ describe("an alert that is off can still be read", () => {
       assert.ok(contrast(token(block, "dim"), token(block, under)) >= 3, `switch on ${under}`);
     }
     assert.match(read("components/push/parts.jsx"), /checked \? "bg-\[var\(--a-text\)\]" : "bg-\[var\(--a-dim\)\]"/);
+  });
+});
+
+describe("a push that is over says why it can't be changed", () => {
+  it("cancelled and stopped each have their own plain words", () => {
+    for (const [code, words] of [["push_cancelled", "This push was cancelled, so it can't be changed."], ["push_stopped", "This push was stopped, so it can't be changed."]]) {
+      const error = new CommunicationsError({ code: "PT409", message: code });
+      assert.equal(error.code, code);
+      assert.equal(communicationsErrorMessage(error), `${words} (${code})`);
+    }
+  });
+  it("editing, sending, cancelling, stopping and trying again all say the server's reason", () => {
+    const service = read("services/communicationsService.js");
+    for (const rpc of ["admin_push_save_v1", "issue_4383_push_send_now", "issue_4383_push_cancel", "admin_push_stop_v1", "issue_3720_admin_retry_announcement"]) assert.match(service, new RegExp(`unwrap\\(await supabase\\.rpc\\("${rpc}"`), rpc);
+    assert.match(service, /if \(error\) throw new CommunicationsError\(error\)/);
+    const page = read("pages/communications/PushPage.jsx");
+    assert.match(page, /const failed = \(error\) => messages\.fail\(communicationsErrorMessage\(error\)\)/);
+    for (const action of ["const cancel = (push) => run(", "run: () => run(push.id, async () => { const done = await stopPush(", "const retryMissed = (push) => run("]) assert.ok(page.includes(action), action);
+    assert.match(read("components/push/PushDrawer.jsx"), /messages\.fail\(communicationsErrorMessage\(error\)\)/);
   });
 });

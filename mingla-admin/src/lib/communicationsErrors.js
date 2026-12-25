@@ -45,6 +45,8 @@ export const COMMUNICATIONS_ERROR_COPY = Object.freeze({
   invalid_destination: "Pick a screen it opens from the list.",
   stale_revision: "Someone else saved this first.",
   already_sending: "This push already started sending, so it can't be changed.",
+  push_cancelled: "This push was cancelled, so it can't be changed.",
+  push_stopped: "This push was stopped, so it can't be changed.",
   push_rate_limited: "Another push went out less than a minute ago. Try again in a minute.",
   test_rate_limited: "You already sent a test this minute. Try again in a minute.",
   not_a_draft: "Only a draft can be deleted.",
