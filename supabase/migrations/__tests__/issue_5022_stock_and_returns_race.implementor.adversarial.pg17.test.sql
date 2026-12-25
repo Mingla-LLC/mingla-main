@@ -1,4 +1,4 @@
--- #5022 D2/D3 under two real sessions at once.
+-- #5022 D2/D3 under two, and up to nine, real sessions at once.
 -- Real PostgreSQL 17 through dblink. The data has to be committed for the
 -- second session to see it, so this suite removes everything it made.
 \set ON_ERROR_STOP on
@@ -70,9 +70,35 @@ UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now() WHER
 DELETE FROM public.venue_till_lines WHERE sale_id IN (SELECT id FROM public.venue_till_sales WHERE session_id = public.t50_id('ph_tab'));
 DELETE FROM public.venue_till_sales WHERE session_id = public.t50_id('ph_tab');
 INSERT INTO t50_ids SELECT k, gen_random_uuid() FROM unnest(ARRAY['pe2', 'pf2', 'pg2']) k;
+-- Part 9: a sitting and an order id for each of 15 orders (3, 4 and 8 at once),
+-- and a paid guest order for each of the three races and for part 10.
+INSERT INTO t50_ids SELECT 'n' || n || '_' || i || x, gen_random_uuid() FROM unnest(ARRAY[3, 4, 8]) n, generate_series(1, n) i, unnest(ARRAY['', '_tab']) x;
+INSERT INTO public.venue_order_sessions (id, brand_id, venue_id, currency)
+SELECT i.v, s.brand_id, s.venue_id, s.currency FROM t50_ids i, public.venue_order_sessions s
+WHERE i.k ~ '^n\d_\d_tab$' AND s.id = public.t50_id('pe_tab');
+SELECT public.t50_order(k, '[{"item":"cocktail","qty":1}]') FROM unnest(ARRAY['n3_paid', 'n4_paid', 'n8_paid', 'late_paid']) k;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
 CREATE FUNCTION public.t50_race_add(p_id uuid, p_tab uuid, p_item uuid, p_qty integer) RETURNS jsonb LANGUAGE sql AS $f$
   SELECT public.t50_add(p_id, p_tab, p_item, p_qty) $f$;
+-- An order, or the payment of one, that says so when it is stopped by a deadlock.
+CREATE FUNCTION public.t50_race_take(p_id uuid, p_tab uuid, p_item uuid) RETURNS jsonb LANGUAGE plpgsql AS $f$
+BEGIN
+  RETURN CASE WHEN p_tab IS NULL THEN public.t50_pay(p_id) ELSE public.t50_add(p_id, p_tab, p_item, 1) END;
+EXCEPTION WHEN deadlock_detected THEN RETURN '{"reason":"deadlock"}';
+END $f$;
+-- The Till is off by then, so the count is set as the stock functions set it.
+CREATE FUNCTION public.t50_race_stock(p_item uuid, p_count integer) RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  PERFORM set_config('mingla.issue_4490_stock', p_item::text, true);
+  UPDATE public.menu_items SET stock_count = p_count, stock_out_at = NULL WHERE id = p_item;
+END $f$;
+CREATE FUNCTION public.t50_race_drop_item(p_item uuid, p_new_id uuid) RETURNS text LANGUAGE plpgsql AS $f$
+BEGIN
+  IF p_new_id IS NULL THEN DELETE FROM public.menu_items WHERE id = p_item;
+  ELSE UPDATE public.menu_items SET id = p_new_id WHERE id = p_item; END IF;
+  RETURN 'done';
+EXCEPTION WHEN foreign_key_violation THEN RETURN 'refused';
+END $f$;
 COMMIT;
 
 DO $race$
@@ -81,6 +107,7 @@ DECLARE
     current_setting('issue_5022.dblink_password'), host(inet_server_addr()), current_setting('port'));
   v_id jsonb := (SELECT jsonb_object_agg(k, v) FROM public.t50_race_ids);
   v_a jsonb; v_b jsonb;
+  v_n integer; v_left integer; v_i integer; v_got jsonb; v_drop uuid;
 BEGIN
   PERFORM dblink_connect('t50_a', v_conn);
   PERFORM dblink_connect('t50_b', v_conn);
@@ -231,6 +258,62 @@ BEGIN
   SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
   PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
   PERFORM public.t50_ok(v_a->>'reason' = 'item_sold_out' AND (v_b->>'outstandingSubtotalCents')::int = 2600, 'R25 and leaves the refused round out');
+
+  -- 9. 3, 4 and 8 orders and one payment at once for 1, 2 and 3 of an item. The
+  -- first holds the count until all the others wait for it.
+  FOR v_i IN 2..8 LOOP PERFORM dblink_connect('t50_n' || v_i, v_conn); END LOOP;
+  FOR v_n, v_left IN VALUES (3, 1), (4, 2), (8, 3) LOOP
+    PERFORM * FROM dblink('t50_a', format('SELECT public.t50_race_stock(%L, %s)::text', v_id->>'cocktail', v_left)) t(r text);
+    PERFORM dblink_exec('t50_a', 'BEGIN');
+    SELECT jsonb_build_array(r) INTO v_got FROM dblink('t50_a', format('SELECT public.t50_race_take(%L, %L, %L)',
+      v_id->>format('n%s_1', v_n), v_id->>format('n%s_1_tab', v_n), v_id->>'cocktail')) t(r jsonb);
+    FOR v_i IN 2..v_n LOOP
+      PERFORM dblink_send_query('t50_n' || v_i, format('SELECT public.t50_race_take(%L, %L, %L)',
+        v_id->>format('n%s_%s', v_n, v_i), v_id->>format('n%s_%s_tab', v_n, v_i), v_id->>'cocktail'));
+    END LOOP;
+    PERFORM dblink_send_query('t50_b', format('SELECT public.t50_race_take(%L, NULL, NULL)', v_id->>format('n%s_paid', v_n)));
+    PERFORM pg_sleep(0.5);
+    PERFORM public.t50_eq((SELECT (dblink_is_busy('t50_b') + sum(dblink_is_busy('t50_n' || i)))::integer FROM generate_series(2, v_n) i), v_n,
+      format('R26 %s at once: the payment and every other order wait for the first', v_n));
+    PERFORM dblink_exec('t50_a', 'COMMIT');
+    SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+    PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+    FOR v_i IN 2..v_n LOOP
+      SELECT v_got || r INTO v_got FROM dblink_get_result('t50_n' || v_i) t(r jsonb);
+      PERFORM * FROM dblink_get_result('t50_n' || v_i) t(r jsonb);
+    END LOOP;
+    PERFORM public.t50_ok(jsonb_array_length(v_got) = v_n AND NOT v_got @> '[{"reason":"deadlock"}]' AND v_b->>'reason' IS NULL,
+      format('R27 %s at once: none is stopped by the others (%s, payment %s)', v_n, v_got, v_b));
+    SELECT stock_taken INTO v_i FROM public.venue_order_items WHERE venue_order_id = (v_id->>format('n%s_paid', v_n))::uuid;
+    PERFORM public.t50_ok(v_b->>'status' = 'finalized' AND (v_i = 0) = COALESCE((v_b->>'soldOutAfterPayment')::boolean, false)
+      AND (SELECT payment_status = 'paid' FROM public.venue_orders WHERE id = (v_id->>format('n%s_paid', v_n))::uuid),
+      format('R28 %s at once: the payment stands, and is flagged when it got none', v_n));
+    PERFORM public.t50_ok((SELECT count(*) FILTER (WHERE (x->>'ok')::boolean) = v_left - v_i
+        AND count(*) FILTER (WHERE NOT (x->>'ok')::boolean AND x->>'reason' = 'item_sold_out' AND x->>'left' = '0') = v_n - v_left + v_i
+        FROM jsonb_array_elements(v_got) x)
+      AND (SELECT stock_count FROM public.menu_items WHERE id = (v_id->>'cocktail')::uuid) = 0,
+      format('R29 %s at once for %s: exactly %s are sold, the rest read sold out', v_n, v_left, v_left));
+  END LOOP;
+  FOR v_i IN 2..8 LOOP PERFORM dblink_disconnect('t50_n' || v_i); END LOOP;
+
+  -- 10. While an order's stock is being taken the item can be neither deleted
+  -- nor given a new id: both wait, and are then refused.
+  FOREACH v_drop IN ARRAY ARRAY[NULL, gen_random_uuid()] LOOP
+    PERFORM dblink_exec('t50_a', 'BEGIN');
+    IF v_drop IS NULL THEN
+      SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_race_take(%L, NULL, NULL)', v_id->>'late_paid')) t(r jsonb);
+      PERFORM public.t50_ok((v_a->>'soldOutAfterPayment')::boolean, 'R30 a payment that finds none left');
+    ELSE -- the locked read on its own
+      PERFORM * FROM dblink('t50_a', format('SELECT 1 FROM public.menu_items WHERE id = %L FOR NO KEY UPDATE', v_id->>'cocktail')) t(r integer);
+    END IF;
+    PERFORM dblink_send_query('t50_b', format('SELECT to_jsonb(public.t50_race_drop_item(%L, %L))', v_id->>'cocktail', v_drop));
+    PERFORM pg_sleep(0.3);
+    PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R31 the change of the item waits');
+    PERFORM dblink_exec('t50_a', 'COMMIT');
+    SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+    PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+    PERFORM public.t50_ok(v_b = '"refused"' AND EXISTS (SELECT 1 FROM public.menu_items WHERE id = (v_id->>'cocktail')::uuid), 'R32 and is refused: the item is on an order');
+  END LOOP;
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;
@@ -244,6 +327,7 @@ DECLARE
   t record;
 BEGIN
   DELETE FROM public.venue_till_lines WHERE sale_id IN (SELECT id FROM public.venue_till_sales WHERE brand_id = ANY (v_brands));
+  DELETE FROM public.venue_order_item_modifiers WHERE venue_order_item_id IN (SELECT i.id FROM public.venue_order_items i JOIN public.venue_orders o ON o.id = i.venue_order_id WHERE o.brand_id = ANY (v_brands));
   DELETE FROM public.venue_order_items WHERE venue_order_id IN (SELECT id FROM public.venue_orders WHERE brand_id = ANY (v_brands));
   -- Any row that names one of this suite's own ids (brands, venues, people,
   -- items, discounts, orders).
