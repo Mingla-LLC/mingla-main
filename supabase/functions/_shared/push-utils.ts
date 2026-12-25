@@ -75,7 +75,7 @@ export function resolveOneSignalApp(
 
 export interface PushPayload {
   targetUserId: string; // Supabase UUID — maps to OneSignal external_id
-  // MINGLA-INVARIANT: I-4931-PUSH-HAS-ITS-ROW | issue #4931 | A push cannot be sent without the id of its saved notification (saveInboxRow in push/inboxRow.ts); a sender without one does not compile.
+  // MINGLA-INVARIANT: I-4931-PUSH-HAS-ITS-ROW | issue #4931 | A push cannot be sent without the id of its saved notification (saveInboxRow in push/inboxRow.ts); a sender without one does not compile, and sendPush refuses it.
   rowId: string;
   title: string;
   body: string;
@@ -332,6 +332,12 @@ export async function sendPush(
     safeCode: "provider_outcome_unknown",
     retryable: false,
   });
+
+  // The type asks for the row too, but the deploy does not check types.
+  if (typeof payload.rowId !== "string" || payload.rowId.trim() === "") {
+    console.error("[push-utils] refused: a push without its saved notification", { app: appType, type: payload.data?.type });
+    return offering ? failed("push_row_missing", false) : rejectGeneric("push_row_missing");
+  }
 
   // #4931: one sender per person per app. While our own sender is switched off (or its migration is
   // not applied) the route is always "provider" and everything below runs as it always has.
