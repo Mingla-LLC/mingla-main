@@ -13,7 +13,7 @@ import { programMoney } from "../../utils/creatorProgramFormat";
 import { ListGroup, ProgramButton, ProgramLoading, SectionLabel } from "../programs/ProgramKit";
 import { Button } from "../ui/Button";
 import { LoyaltySheet, loyaltyText, Note, Row, sayDone } from "./LoyaltyPieces";
-import { count, keepLastWords, kindName, localToday, loyaltyDay, people } from "./loyaltyWords";
+import { count, keepLastWords, kindName, localToday, loyaltyDay, people, stageRefusal } from "./loyaltyWords";
 
 type Preview = LoyaltyStaged["preview"];
 
@@ -119,6 +119,7 @@ export function LoyaltyStageSheet({
   action,
   onClose,
   onDone,
+  onEdit,
 }: {
   brandId: string;
   card: LoyaltyHostCard;
@@ -127,6 +128,8 @@ export function LoyaltyStageSheet({
   action: LoyaltyStageAction;
   onClose: () => void;
   onDone?: (answer: LoyaltyStaged) => void;
+  /** Opens the program's form, for a refusal that a change there can fix. */
+  onEdit?: () => void;
 }): React.ReactElement {
   // The last program stays drawn while the sheet slides away.
   const last = useRef(program);
@@ -150,6 +153,7 @@ export function LoyaltyStageSheet({
   // Refused for good: there's nothing to confirm. Only a passing problem, or
   // someone else's change, leaves the button there.
   const over = problem !== null && !canTryAgain(problem) && !stale;
+  const fix = problem instanceof LoyaltyRefusedError ? stageRefusal(action, problem.code, card) : null;
   const askAgain = !answer && problem !== null && canTryAgain(problem);
 
   const confirm = (): void => {
@@ -176,7 +180,20 @@ export function LoyaltyStageSheet({
       testID={`loyalty-stage-${action}`}
       footer={
         <>
-          {over ? null : (
+          {over ? (
+            fix?.edit && onEdit ? (
+              <Button
+                label="Edit it"
+                size="lg"
+                fullWidth
+                onPress={() => {
+                  onClose();
+                  onEdit();
+                }}
+                testID="loyalty-stage-edit"
+              />
+            ) : null
+          ) : (
             <Button
               label={askAgain ? "Try again" : words.confirm}
               variant={!askAgain && (action === "delete" || action === "close") ? "destructive" : "primary"}
@@ -210,7 +227,7 @@ export function LoyaltyStageSheet({
             ) : undefined
           }
         >
-          {loyaltyProblemWords(problem)}
+          {fix?.words ?? loyaltyProblemWords(problem)}
         </Note>
       ) : null}
       {answer && shown && !over ? (

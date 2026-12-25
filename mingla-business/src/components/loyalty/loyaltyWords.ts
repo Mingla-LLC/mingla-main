@@ -8,8 +8,10 @@ import type {
   LoyaltyHostProgram,
   LoyaltyPerson,
   LoyaltyProgramKind,
+  LoyaltyQuote,
   LoyaltyRewardKind,
   LoyaltyStage,
+  LoyaltyStageAction,
 } from "@mingla/loyalty-contract";
 
 /**
@@ -58,6 +60,71 @@ export const people = (n: number): string => count(n, "person", "people");
 /** 486 → "4.9%", 1000 → "10%". */
 export function percent(bps: number): string {
   return `${Math.round(bps / 10) / 10}%`;
+}
+
+/** Nothing new may take a card past this. Guests who already hold more keep it. */
+export const MOST_BPS = 3000;
+/** "about 34%", and never "about 30%" for a card that's past 30%. */
+export const aboutPercent = (bps: number): string =>
+  bps > MOST_BPS && percent(bps) === percent(MOST_BPS) ? "just over 30%" : `about ${percent(bps)}`;
+
+const COMES_DOWN = "It comes down as older deals run out.";
+
+/**
+ * Why a save is over 30%, from the server's sums. Null when its own words
+ * already say it: this deal is over 30% by itself.
+ */
+export function overThirtyWords(quote: LoyaltyQuote | null, kind: LoyaltyProgramKind, running: boolean): string | null {
+  const mine = quote?.programs.find((row) => row.kind === kind);
+  if (!quote || !mine || mine.backBps > MOST_BPS || quote.totalBps <= MOST_BPS) return null;
+  const now = aboutPercent(quote.beforeBps);
+  const then = aboutPercent(quote.totalBps);
+  if (quote.beforeBps > MOST_BPS) {
+    return running
+      ? `Your card already gives back ${now}, because of deals guests still have, and the limit is 30%. This change would add to that. Give back less to save it.`
+      : `Your card already gives back ${now}, because of deals guests still have. A new program has to wait until that’s under 30%. ${COMES_DOWN}`;
+  }
+  return running
+    ? `Guests already collecting keep the best parts of the old deal and the new one, so your whole card would give back ${then}. The most is 30%. Give back less to save it.`
+    : `With what’s already on your card, this comes to ${then}. The most is 30%. Give back less to save it.`;
+}
+
+/** What to change when starting or carrying on is refused. Null: the server's words say it. */
+export function stageRefusal(
+  action: LoyaltyStageAction,
+  code: string,
+  card: LoyaltyHostCard,
+): { words: string; edit: boolean } | null {
+  if (action === "start" && code === "not_free") {
+    return {
+      words: "People have paid for your recent events, so this can’t start as a free program. Edit it to say what people usually spend, then start it.",
+      edit: true,
+    };
+  }
+  if (action === "start" && code === "too_far") {
+    return {
+      words: "At what people spend now, the first reward is too many visits away. Edit it to add a smaller reward or give back more, then start it.",
+      edit: true,
+    };
+  }
+  if (code !== "over_thirty") return null;
+  if (card.totalBackBps > MOST_BPS) {
+    const why = `Your card gives back ${aboutPercent(card.totalBackBps)}, because of deals guests still have.`;
+    if (action === "start") return { words: `${why} This can start once that’s under 30%. ${COMES_DOWN}`, edit: false };
+    if (action === "resume") {
+      return { words: `${why} You can take new people again once that’s under 30%.`, edit: true };
+    }
+    if (action === "cancel_close") {
+      return { words: `${why} This can only carry on once that’s under 30%. ${COMES_DOWN}`, edit: false };
+    }
+    return null;
+  }
+  return action === "start"
+    ? {
+        words: "With everything on your card, this would give back more than 30% of sales. Edit it to give back less, then start it.",
+        edit: true,
+      }
+    : null;
 }
 
 export const kindName = (kind: LoyaltyProgramKind): string => (kind === "visits" ? "Visits" : "Points");

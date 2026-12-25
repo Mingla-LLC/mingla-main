@@ -16,6 +16,7 @@ import {
 } from "../../programs/ProgramKit";
 import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
+import { OverThirtyNote, OverThirtySheet } from "../LoyaltyGiveBack";
 import { loyaltyText, Note, Problem, Row, StatGrid } from "../LoyaltyPieces";
 import { LoyaltyStageSheet } from "../LoyaltyStageSheet";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
@@ -39,11 +40,15 @@ export default function LoyaltyProgramScreen(): React.ReactElement {
   const router = useRouter();
   const query = useLoyaltyHostCard(brandId);
   const [sheet, setSheet] = useState<{ action: LoyaltyStageAction; open: boolean }>({ action: "stop", open: false });
+  const [why, setWhy] = useState(false);
   useRefreshOnFocus(query.refetch);
   const card = latestOf(query);
   const program = card?.programs.find((row) => row.programId === programId) ?? null;
   const back = brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing";
   const ask = (action: LoyaltyStageAction): void => setSheet({ action, open: true });
+  const edit = (): void => {
+    if (card && program) router.push(loyaltyHref.edit(card.brandId, program.programId) as never);
+  };
 
   return (
     <ProgramScreen
@@ -60,16 +65,20 @@ export default function LoyaltyProgramScreen(): React.ReactElement {
       }
       overlay={
         card && brandId ? (
-          <LoyaltyStageSheet
-            brandId={brandId}
-            card={card}
-            program={sheet.open ? program : null}
-            action={sheet.action}
-            onClose={() => setSheet((now) => ({ ...now, open: false }))}
-            onDone={(answer) => {
-              if (answer.program === null) router.replace(back as never);
-            }}
-          />
+          <>
+            <LoyaltyStageSheet
+              brandId={brandId}
+              card={card}
+              program={sheet.open ? program : null}
+              action={sheet.action}
+              onClose={() => setSheet((now) => ({ ...now, open: false }))}
+              onDone={(answer) => {
+                if (answer.program === null) router.replace(back as never);
+              }}
+              onEdit={edit}
+            />
+            <OverThirtySheet card={card} open={why} onClose={() => setWhy(false)} />
+          </>
         ) : undefined
       }
     >
@@ -86,7 +95,8 @@ export default function LoyaltyProgramScreen(): React.ReactElement {
           card={card}
           program={program}
           ask={ask}
-          edit={() => router.push(loyaltyHref.edit(card.brandId, program.programId) as never)}
+          edit={edit}
+          onWhy={() => setWhy(true)}
         />
       )}
     </ProgramScreen>
@@ -98,11 +108,13 @@ function ProgramBody({
   program,
   ask,
   edit,
+  onWhy,
 }: {
   card: LoyaltyHostCard;
   program: LoyaltyHostProgram;
   ask: (action: LoyaltyStageAction) => void;
   edit: () => void;
+  onWhy: () => void;
 }): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
   const today = localToday();
@@ -180,8 +192,15 @@ function ProgramBody({
         {deal.freeVisitPoints !== null ? (
           <Row title="A free visit earns" value={count(deal.freeVisitPoints, "point", "points")} />
         ) : null}
-        {program.usualSpendMinor > 0 ? <Row title="Gives back" value={`About ${percent(program.backBps)}`} /> : null}
+        {program.backBps > 0 && stage !== "closed" ? (
+          <Row
+            title="Gives back"
+            value={`About ${percent(program.backBps)}`}
+            detail={stage === "draft" ? null : "Counts the best deal any guest still has"}
+          />
+        ) : null}
       </ListGroup>
+      {stage !== "closed" ? <OverThirtyNote card={card} onOpen={onWhy} /> : null}
       {program.change ? (
         <Note tone="warn" testID="loyalty-change-note">
           {`From ${loyaltyDay(program.change.startsOn, today)}: ${dealLine(program.change.deal)}. Until then everyone keeps today’s deal.`}

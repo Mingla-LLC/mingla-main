@@ -45,7 +45,7 @@ import {
   type ProgramForm,
 } from "../loyaltyDraft";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
-import { count, countsLine, keepLastWords, kindName, localToday, percent } from "../loyaltyWords";
+import { aboutPercent, count, countsLine, keepLastWords, kindName, localToday, MOST_BPS, overThirtyWords, percent } from "../loyaltyWords";
 
 /** Sums are asked for a moment after the last change, not on every key. */
 const ASK_AFTER_MS = 400;
@@ -77,7 +77,15 @@ export default function LoyaltyEditScreen(): React.ReactElement {
   const ended = program?.stage === "closing" || program?.stage === "closed";
 
   if (card && brandId && card.can.edit && card.on && !already && !ended && (program || !programId)) {
-    return <EditForm key={program?.programId ?? kind} card={card} programId={programId} kind={program?.kind ?? kind} />;
+    return (
+      <EditForm
+        key={program?.programId ?? kind}
+        card={card}
+        programId={programId}
+        kind={program?.kind ?? kind}
+        readCard={() => void query.refetch()}
+      />
+    );
   }
   return (
     <ProgramScreen title="Loyalty" fallback={brandId ? loyaltyHref.card(brandId) : "/(tabs)/marketing"}>
@@ -108,10 +116,13 @@ function EditForm({
   card,
   programId,
   kind,
+  readCard,
 }: {
   card: LoyaltyHostCard;
   programId: string | null;
   kind: LoyaltyProgramKind;
+  /** What people spend may have changed since the card was read. */
+  readCard: () => void;
 }): React.ReactElement {
   const router = useRouter();
   const { isWideDesktop } = useResponsiveLayout();
@@ -198,7 +209,7 @@ function EditForm({
         testID="loyalty-save-problem"
         action={stale ? <ProgramButton label="See the latest" onPress={loadLatest} testID="loyalty-see-latest" /> : undefined}
       >
-        {loyaltyProblemWords(save.error)}
+        {sayWhy(save.error, form.kind, running)}
       </Note>
     ) : null;
 
@@ -356,6 +367,13 @@ function EditForm({
       kind={form.kind}
       error={gap ? null : quote.error}
       retry={() => void quote.refetch()}
+      card={card}
+      running={running}
+      notFree={() => {
+        if (save.error) save.reset();
+        setForm((now) => setFreeEvents(now, false));
+        readCard();
+      }}
       currency={card.currency}
     />
   );
@@ -478,6 +496,16 @@ function EditForm({
   );
 }
 
+/** Why it can't be saved, and what to change. */
+function sayWhy(error: unknown, kind: LoyaltyProgramKind, running: boolean): string {
+  const code = error instanceof LoyaltyRefusedError ? error.code : null;
+  if (code === "not_free") {
+    return "People have paid for your recent events, so these can’t count as free. Say what people usually spend instead.";
+  }
+  const over = code === "over_thirty" ? overThirtyWords((error as LoyaltyRefusedError).quote, kind, running) : null;
+  return over ?? loyaltyProblemWords(error);
+}
+
 /** The answer: what this costs, and whether it's a good deal for guests. */
 function Sums({
   gap,
@@ -486,6 +514,9 @@ function Sums({
   kind,
   error,
   retry,
+  card,
+  running,
+  notFree,
   currency,
 }: {
   gap: string | null;
@@ -494,10 +525,18 @@ function Sums({
   kind: LoyaltyProgramKind;
   error: Error | null;
   retry: () => void;
+  card: LoyaltyHostCard;
+  /** Guests can already be collecting on this program. */
+  running: boolean;
+  notFree: () => void;
   currency: string;
 }): React.ReactElement {
   const mine = quote?.programs.find((row) => row.kind === kind);
   const free = quote?.usualSpendFrom === "free";
+  const refused = error instanceof LoyaltyRefusedError ? error.code : null;
+  const over = quote !== null && quote.totalBps > MOST_BPS;
+  const closing = card.programs.some((program) => program.stage === "closing");
+  const held = closing || card.programs.some((program) => program.stage === "live" || program.stage === "stopped");
   const split = quote !== null && quote.shareBps !== quote.givebackBps;
   return (
     <>
@@ -513,10 +552,14 @@ function Sums({
               tone="stop"
               testID="loyalty-sums-stop"
               action={
-                canTryAgain(error) ? <ProgramButton label="Try again" onPress={retry} /> : undefined
+                canTryAgain(error) ? (
+                  <ProgramButton label="Try again" onPress={retry} />
+                ) : refused === "not_free" ? (
+                  <ProgramButton label="My events aren’t free" onPress={notFree} testID="loyalty-not-free" />
+                ) : undefined
               }
             >
-              {loyaltyProblemWords(error)}
+              {sayWhy(error, kind, running)}
             </Note>
           ) : null}
           {quote && mine ? (
@@ -558,6 +601,13 @@ function Sums({
                   {split || quote.totalBps !== mine.backBps ? (
                     <SummaryLine label="Whole card gives back" value={`About ${percent(quote.totalBps)}`} strong />
                   ) : null}
+                  {held ? (
+                    <Text style={loyaltyText.soft} testID="loyalty-sums-held">
+                      {keepLastWords(
+                        `The whole card counts the best deal any guest still has${closing ? ", and programs that are closing" : ""}.`,
+                      )}
+                    </Text>
+                  ) : null}
                 </>
               ) : null}
               {mine.freeVisitCostMinor > 0 ? (
@@ -571,7 +621,9 @@ function Sums({
           ) : null}
           {quote && !error && quote.warn ? (
             <Note tone="warn" testID="loyalty-sums-warn">
-              {`Your whole card would give back about ${percent(quote.totalBps)}. That’s a lot. Under 15% is safer.`}
+              {over
+                ? `Your whole card gives back ${aboutPercent(quote.totalBps)}, because of deals guests still have. A change can still be saved, as long as it doesn’t add to that.`
+                : `Your whole card would give back about ${percent(quote.totalBps)}. That’s a lot. Under 15% is safer.`}
             </Note>
           ) : null}
           {quote && !error && free ? (

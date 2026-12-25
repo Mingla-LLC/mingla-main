@@ -16,6 +16,7 @@ import {
 } from "../../programs/ProgramKit";
 import { useRefreshOnFocus } from "../../programs/useScreenLifecycle";
 import { Button } from "../../ui/Button";
+import { OverThirtyNote, OverThirtySheet } from "../LoyaltyGiveBack";
 import { LoyaltyStageSheet } from "../LoyaltyStageSheet";
 import { CardFace, LoyaltySheet, Note, Problem, PROGRAM_ICON, Row, StatGrid } from "../LoyaltyPieces";
 import { loyaltyHref, oneParam } from "../loyaltyRoutes";
@@ -37,6 +38,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
   const { refetch } = query;
   const [adding, setAdding] = useState(false);
   const [headStart, setHeadStart] = useState(false);
+  const [why, setWhy] = useState(false);
   useRefreshOnFocus(refetch);
 
   const card = latestOf(query);
@@ -96,6 +98,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
               action="head_start"
               onClose={() => setHeadStart(false)}
             />
+            <OverThirtySheet card={card} open={why} onClose={() => setWhy(false)} />
           </>
         ) : undefined
       }
@@ -114,6 +117,7 @@ export default function LoyaltyCardScreen(): React.ReactElement {
           onAdd={(kind) => go(loyaltyHref.add(card.brandId, kind))}
           go={go}
           onHeadStart={live ? () => setHeadStart(true) : null}
+          onWhy={() => setWhy(true)}
         />
       )}
     </ProgramScreen>
@@ -127,6 +131,7 @@ function CardBody({
   onAdd,
   go,
   onHeadStart,
+  onWhy,
 }: {
   card: LoyaltyHostCard;
   failed: boolean;
@@ -134,6 +139,7 @@ function CardBody({
   onAdd: (kind: LoyaltyProgramKind) => void;
   go: (path: string) => void;
   onHeadStart: (() => void) | null;
+  onWhy: () => void;
 }): React.ReactElement {
   const { isWideDesktop } = useResponsiveLayout();
   const today = localToday();
@@ -184,6 +190,7 @@ function CardBody({
               { value: programMoney(card.owedWorthMinor, card.currency), label: "what they’re worth" },
             ]}
           />
+          <OverThirtyNote card={card} onOpen={onWhy} />
           <SectionLabel>On this card</SectionLabel>
           <ListGroup>
             {card.programs.map((program) => (

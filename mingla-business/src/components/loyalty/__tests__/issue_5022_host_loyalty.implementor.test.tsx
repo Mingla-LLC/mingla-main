@@ -515,6 +515,178 @@ describe("setting one up", () => {
   });
 });
 
+describe("above 30%, and a start that's refused", () => {
+  // FAILS ON REVERT: hide why a card is past 30%, promise something the server
+  // refuses, or leave a refused start with nothing to press but Go back -> red.
+  const POINTS = "50220000-0000-4000-8000-000000000004";
+  const past = (change: (card: any) => void = () => undefined): void =>
+    withCard((card) => { card.totalBackBps = 3420; card.programs[0].backBps = 2920; change(card); });
+  const draft = (card: any): void => { Object.assign(card.programs[0], { stage: "draft", people: 0, canDelete: true }); };
+
+  it.each([["Card", {}], ["Program", { programId: ids.visits }]])("%s says why, that guests keep theirs, and what can be done", async (name, params) => {
+    past();
+    await open(name as string, params as Record<string, string>);
+    expect(words()).toContain("Your whole card gives back about 34.2% of sales. New deals stop at 30%.");
+    await press("loyalty-over-thirty-open");
+    const text = words();
+    for (const part of ["the best deal anyone still has, including older deals and programs that are closing", "They keep what they were promised.", "Edit Visits to give back less.", "Edit Points to give back less. Everyone moves to the new deal after 90 days.", "Stop new people", "Close a program.", "Until you’re under 30%, you can’t start a program, keep a closing one going, or take new people again."]) {
+      expect(text).toContain(part);
+    }
+    expect(text).not.toContain("stops counting by itself");
+    await press("loyalty-over-thirty-close");
+    expect(byId("loyalty-over-thirty-sheet")).toHaveLength(0);
+  });
+
+  it("says nothing at 30% or under, and never calls a card past it 30%", async () => {
+    withCard((card) => { card.totalBackBps = 3000; });
+    await open("Card");
+    expect(byId("loyalty-over-thirty")).toHaveLength(0);
+    await act(async () => screen!.unmount());
+    withCard((card) => { card.totalBackBps = 3001; });
+    await open("Card");
+    expect(words()).toContain("gives back just over 30% of sales");
+  });
+
+  it("only offers what this person, and this card, can really do", async () => {
+    past((card) => { card.can.edit = false; });
+    await open("Card");
+    await press("loyalty-over-thirty-open");
+    expect(words()).toContain("Owners and admins can change the programs.");
+    expect(words()).not.toContain("Edit Visits");
+    await act(async () => screen!.unmount());
+    past((card) => { card.programs[0].stage = "closing"; card.programs[1].stage = "closed"; });
+    await open("Card");
+    await press("loyalty-over-thirty-open");
+    expect(words()).toContain("stops counting by itself after its last day to earn");
+    for (const part of ["Edit Visits", "Edit Points", "Stop new people", "Close a program"]) expect(words()).not.toContain(part);
+    await act(async () => screen!.unmount());
+    past((card) => { card.on = false; });
+    await open("Card");
+    await press("loyalty-over-thirty-open");
+    expect(words()).not.toContain("Edit Visits");
+    expect(words()).toContain("Close a program.");
+  });
+
+  it("a program's own number says what it counts, even one set up as free, but not once it's closed", async () => {
+    withCard((card) => { Object.assign(card.programs[0], { usualSpendMinor: 0, backBps: 2920 }); });
+    await open("Program", { programId: ids.visits });
+    expect(words()).toContain("Gives back | Counts the best deal any guest still has | About 29.2%");
+    await act(async () => screen!.unmount());
+    past((card) => { card.programs[0].stage = "closed"; });
+    await open("Program", { programId: ids.visits });
+    expect(words()).not.toContain("Gives back");
+    expect(byId("loyalty-over-thirty")).toHaveLength(0);
+  });
+
+  it.each([
+    ["not_free", ids.visits, "Edit it to say what people usually spend, then start it."],
+    ["too_far", POINTS, "Edit it to add a smaller reward or give back more, then start it."],
+    ["over_thirty", ids.visits, "Edit it to give back less, then start it."],
+  ])("start refused with %s says what to change and opens the form", async (code, programId, part) => {
+    withCard((card) => { card.programs.forEach((program: any) => Object.assign(program, { stage: "draft", people: 0, canDelete: true })); });
+    answers.loyalty_program_stage = refusal(code);
+    await open("Program", { programId });
+    await press("loyalty-start");
+    expect(sent("loyalty_program_stage")).toEqual([expect.objectContaining({ p_action: "start", p_preview: true })]);
+    expect(words()).toContain(part);
+    expect(byId("loyalty-stage-confirm")).toHaveLength(0);
+    await press("loyalty-stage-edit");
+    expect(mockPush).toHaveBeenCalledWith(`/brand/${ids.brand}/loyalty/edit?program=${programId}`);
+    expect(byId("loyalty-stage-start")).toHaveLength(0);
+  });
+
+  it("while the card is past 30%, start, take new people and keep going say what they wait for", async () => {
+    answers.loyalty_program_stage = refusal("over_thirty");
+    const cases: [string, (card: any) => void, string, number][] = [
+      ["loyalty-start", draft, "This can start once that’s under 30%.", 0],
+      ["loyalty-resume", (card) => { Object.assign(card.programs[0], { stage: "stopped", stoppedBy: "host" }); }, "You can take new people again once that’s under 30%.", 1],
+      ["loyalty-keep", (card) => { Object.assign(card.programs[0], { stage: "closing", lastEarnOn: "2999-01-01", lastUseOn: "2999-04-01" }); }, "This can only carry on once that’s under 30%.", 0],
+    ];
+    for (const [button, change, part, edits] of cases) {
+      past(change);
+      await open("Program", { programId: ids.visits });
+      await press(button);
+      expect(words()).toContain("Your card gives back about 34.2%, because of deals guests still have.");
+      expect(words()).toContain(part);
+      expect(byId("loyalty-stage-edit")).toHaveLength(edits);
+      await act(async () => screen!.unmount());
+    }
+  });
+
+  const quoted = (change: (quote: any) => void, code?: string): void => {
+    answers.loyalty_quote = () => {
+      const answer = example("loyalty_quote");
+      change(answer.quote);
+      return code ? refusal(code, { quote: answer.quote }) : answer;
+    };
+  };
+  const editNow = async (): Promise<void> => {
+    await open("Edit", { program: ids.visits });
+    await press("loyalty-reward-days-90");
+    await sums();
+  };
+
+  it("a save past 30% that adds nothing can go ahead, and says why it's allowed", async () => {
+    past();
+    quoted((quote) => Object.assign(quote, { beforeBps: 3420, totalBps: 3420, warn: true }));
+    await editNow();
+    expect(words()).toContain("A change can still be saved, as long as it doesn’t add to that.");
+    expect(words()).toContain("The whole card counts the best deal any guest still has.");
+    expect(byId("loyalty-save")[0].props.disabled).toBe(false);
+  });
+
+  it.each([
+    ["it was past 30% already", { beforeBps: 3420, totalBps: 3600 }, "Your card already gives back about 34.2%"],
+    ["guests keep the best of both deals", { beforeBps: 1000, totalBps: 3300 }, "Guests already collecting keep the best parts of the old deal and the new one, so your whole card would give back about 33%."],
+  ])("a refused change says what is really over: %s", async (_why, total, part) => {
+    quoted((quote) => Object.assign(quote, total), "over_thirty");
+    await editNow();
+    expect(words()).toContain(part);
+    expect(words()).toContain("Give back less to save it.");
+    expect(words()).not.toContain((examples as any).refusals.over_thirty);
+  });
+
+  it("a deal that is over 30% by itself keeps the server's words, and a new program is told what it waits for", async () => {
+    quoted((quote) => { quote.programs[0].backBps = 3500; quote.totalBps = 4000; }, "over_thirty");
+    await editNow();
+    expect(words()).toContain((examples as any).refusals.over_thirty);
+    await act(async () => screen!.unmount());
+    past(draft);
+    quoted((quote) => Object.assign(quote, { beforeBps: 3420, totalBps: 3900 }), "over_thirty");
+    await editNow();
+    expect(words()).toContain("A new program has to wait until that’s under 30%.");
+  });
+
+  it("a free program after people paid: one tap asks what they spend", async () => {
+    withCard((card) => {
+      draft(card);
+      card.programs[0].usualSpendMinor = 0;
+      card.usualSpend = { minor: 900, checkIns: 4, enough: false };
+    });
+    answers.loyalty_quote = (args: any) => (args.p_programs[0].freeEvents ? refusal("not_free") : example("loyalty_quote"));
+    await open("Edit", { program: ids.visits });
+    await sums();
+    expect(words()).toContain("Say what people usually spend instead.");
+    await press("loyalty-not-free");
+    expect(words()).toContain("Add what people usually spend to see the sums.");
+    await type("loyalty-usual-spend", "9");
+    await sums();
+    expect(sent("loyalty_quote").at(-1).p_programs[0]).toMatchObject({ freeEvents: false, usualSpendMinor: 900 });
+    expect(byId("loyalty-save")[0].props.disabled).toBe(false);
+  });
+
+  it("too many swapped rewards is refused in plain words, and the form stays open", async () => {
+    answers.loyalty_program_save = refusal("too_many_rewards");
+    await open("Edit", { program: POINTS });
+    await press("loyalty-reward-days-90");
+    await sums();
+    await press("loyalty-save");
+    expect(words()).toContain("You’ve swapped rewards too many times in 90 days. Keep some of the ones you have, or try again later.");
+    expect(sent("loyalty_program_save").every((args) => args.p_preview)).toBe(true);
+    expect(byId("loyalty-save")).toHaveLength(1);
+  });
+});
+
 describe("people", () => {
   it("searches and loads more pages", async () => {
     answers.loyalty_people = (args: any) => ({ ...example("loyalty_people"), person: null, next: args.p_after ? null : "after-1" });
