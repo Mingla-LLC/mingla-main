@@ -282,7 +282,7 @@ export function PushPage() {
           <ul className="-mt-1">
             {items.map((item) => (
               <li key={item.key} className="flex items-center justify-between gap-3 border-t border-[var(--a-line)] py-2 first:border-t-0">
-                <span className="min-w-0 break-words text-sm text-[var(--a-text)]">{item.words}</span>
+                <span className="min-w-0 text-balance break-words text-sm text-[var(--a-text)]">{item.words}</span>
                 <Button variant="secondary" size="sm" className="min-h-11 shrink-0" aria-label={`Look at ${item.words}`} onClick={() => look(item)}>Look</Button>
               </li>
             ))}
