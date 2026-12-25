@@ -50,6 +50,10 @@ const hooksDir = path.join(root, "mingla-business/src/hooks");
 // ── Auth-scoped hook files (relative to mingla-business/src/hooks). Each MUST
 //    fold isAuthReady into its query `enabled`. (SPEC ORCH-1004 Part 1.)
 const AUTH_SCOPED_HOOK_FILES = [
+  // #5022 — the server's money lines and disputed money for a brand's own orders
+  // (biz_order_money_lines, biz_order_disputes; both answer only for brands the
+  // caller (auth.uid()) can read). Fold isAuthReady into enabled.
+  "useOrderMoney.ts",
   // #4928 — the host's unfinished checkouts (biz_unfinished_checkout_summary / _list,
   // biz_event_recovered_order_ids, biz_marketing_unfinished_quote_v1) and the Checkout reminders
   // settings (biz_checkout_reminder_settings_get); each checks auth.uid() and a brand rank.
