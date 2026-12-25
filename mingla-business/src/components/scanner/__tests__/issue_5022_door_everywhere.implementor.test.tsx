@@ -198,7 +198,7 @@ const press = async (node: Found | undefined): Promise<void> => {
   await settle();
 };
 const open = async (element: React.ReactElement): Promise<void> => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   await act(async () => {
     screen = TestRenderer.create(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
   });

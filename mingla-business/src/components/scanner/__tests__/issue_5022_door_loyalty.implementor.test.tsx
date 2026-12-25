@@ -373,7 +373,7 @@ describe("Find by name", () => {
   const openSearch = async (): Promise<void> => {
     await act(async () => {
       screen = TestRenderer.create(
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
           <DoorGuestSearchPanel eventId="ev-1" noun="event" onAdmitStart={started} />
         </QueryClientProvider>,
       );
