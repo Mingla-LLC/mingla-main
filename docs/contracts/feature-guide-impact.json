@@ -3917,7 +3917,8 @@
         "supabase/migrations/20281120004420_issue_4420_support_staff_read_brand_plan.sql",
         "mingla-business/src/services/brandGroupRosterService.ts",
         "mingla-business/src/hooks/useBrandGroups.ts",
-        "mingla-business/src/realtime/sharedTableChannel.ts"
+        "mingla-business/src/realtime/sharedTableChannel.ts",
+        "mingla-business/src/hooks/useBrandGroupMute.ts"
       ]
     },
     {

@@ -5,16 +5,12 @@
  * list and one live channel per person. Before, each mount kept its own copy
  * and re-read the whole list on every message.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useAuth } from "../context/AuthContext";
 import { subscribeSharedTables } from "../realtime/sharedTableChannel";
-import {
-  listBrandGroups,
-  setBrandGroupMuted,
-  type BrandGroupSummary,
-} from "../services/brandGroupsService";
+import { listBrandGroups, type BrandGroupSummary } from "../services/brandGroupsService";
 
 export const brandGroupKeys = {
   list: (userId: string | null) => ["brandGroups", userId] as const,
@@ -28,9 +24,7 @@ export function useBrandGroups(): {
   groups: BrandGroupSummary[];
   loading: boolean;
   error: string | null;
-  unreadCount: number;
   refresh: () => Promise<void>;
-  setMuted: (conversationId: string, muted: boolean) => Promise<void>;
 } {
   const userId = useAuth().user?.id ?? null;
   const queryClient = useQueryClient();
@@ -68,39 +62,10 @@ export function useBrandGroups(): {
     );
   }, [live, queryClient, userId]);
 
-  const unreadCount = useMemo(
-    () => groups.reduce((total, group) => total + group.unread_count, 0),
-    [groups],
-  );
-
-  const setMuted = useCallback(async (
-    conversationId: string,
-    muted: boolean,
-  ): Promise<void> => {
-    const previous = groups.find((group) => group.conversation_id === conversationId)?.muted;
-    if (previous === undefined) {
-      throw new Error("This Brand group is no longer available.");
-    }
-    const show = (value: boolean): unknown =>
-      queryClient.setQueryData<BrandGroupSummary[]>(brandGroupKeys.list(userId), (current) =>
-        current?.map((group) =>
-          group.conversation_id === conversationId ? { ...group, muted: value } : group
-        ));
-    show(muted);
-    try {
-      show(await setBrandGroupMuted(conversationId, muted));
-    } catch (cause) {
-      show(previous);
-      throw cause;
-    }
-  }, [groups, queryClient, userId]);
-
   return {
     groups,
     loading: userId !== null && Math.max(dataUpdatedAt, errorUpdatedAt) < readSince,
     error: error?.message ?? null,
-    unreadCount,
     refresh,
-    setMuted,
   };
 }

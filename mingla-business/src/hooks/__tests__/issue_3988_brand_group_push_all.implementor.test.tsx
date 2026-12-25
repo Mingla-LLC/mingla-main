@@ -63,8 +63,10 @@ jest.mock("../../services/supabase", () => ({
 
 // eslint-disable-next-line import/first
 import { useBrandGroups } from "../useBrandGroups";
+// eslint-disable-next-line import/first
+import { useBrandGroupMute } from "../useBrandGroupMute";
 
-type HookValue = ReturnType<typeof useBrandGroups>;
+type HookValue = ReturnType<typeof useBrandGroups> & { setMuted: ReturnType<typeof useBrandGroupMute> };
 let latest: HookValue;
 
 const TestRenderer = require("react-test-renderer") as {
@@ -82,7 +84,7 @@ const withClient = (node: React.ReactElement): React.ReactElement => (
 );
 
 const Probe = (): null => {
-  latest = useBrandGroups();
+  latest = { ...useBrandGroups(), setMuted: useBrandGroupMute() };
   return null;
 };
 // The query library tells React on the next timer tick, not the next microtask.
