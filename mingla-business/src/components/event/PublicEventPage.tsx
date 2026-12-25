@@ -1979,14 +1979,16 @@ export const PublicEventPage: React.FC<PublicEventPageAdapterProps> = ({
       : (close: () => void): React.ReactNode => (
           <>
             {rsvpFormHandoff !== null ? (
-              <React.Suspense fallback={null}>
-                <RsvpFormHandoff
-                  handoff={rsvpFormHandoff}
-                  strip="rsvp"
-                  brandName={brand?.displayName ?? null}
-                  onClose={close}
-                />
-              </React.Suspense>
+              <View style={{ marginTop: 12, marginBottom: 4 }}>
+                <React.Suspense fallback={null}>
+                  <RsvpFormHandoff
+                    handoff={rsvpFormHandoff}
+                    strip="rsvp"
+                    brandName={brand?.displayName ?? null}
+                    onClose={close}
+                  />
+                </React.Suspense>
+              </View>
             ) : null}
             {/* #5022 — keep this visit, when this event counts. */}
             {rsvpGoingPeople !== null ? (

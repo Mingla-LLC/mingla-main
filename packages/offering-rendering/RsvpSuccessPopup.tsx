@@ -317,8 +317,9 @@ export const RsvpSuccessPopup: React.FC<RsvpSuccessPopupProps> = (
               {title}
             </Text>
 
+            {/* #5022 — no space of its own: what goes in can turn out to be nothing. */}
             {handoffNode !== undefined && handoffNode !== null && handoffNode !== false ? (
-              <View style={styles.formHandoffWrap} testID="issue-4541-rsvp-form-handoff">
+              <View testID="issue-4541-rsvp-form-handoff">
                 {handoffNode}
               </View>
             ) : null}
@@ -652,7 +653,6 @@ const styles = StyleSheet.create({
   downloadText: { fontSize: 14, fontWeight: "800" },
   downloadError: { color: "#d14343", fontSize: 12, textAlign: "center" },
   chipInWrap: { marginTop: 16 },
-  formHandoffWrap: { marginTop: 12, marginBottom: 4 },
   doneBtn: {
     alignItems: "center",
     justifyContent: "center",

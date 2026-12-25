@@ -1978,15 +1978,17 @@ export default function ConsumerEventDetailScreen({
   const rsvpFormHandoff = useCallback(
     (close: () => void): React.ReactNode =>
       rsvpHandoffId === null || user === null ? null : (
-        <React.Suspense fallback={null}>
-          <RsvpFormHandoffBlock
-            kind="rsvp"
-            subjectId={rsvpHandoffId}
-            from="rsvp"
-            onBeforeAnswer={close}
-            onLater={close}
-          />
-        </React.Suspense>
+        <View style={{ marginTop: 12, marginBottom: 4 }}>
+          <React.Suspense fallback={null}>
+            <RsvpFormHandoffBlock
+              kind="rsvp"
+              subjectId={rsvpHandoffId}
+              from="rsvp"
+              onBeforeAnswer={close}
+              onLater={close}
+            />
+          </React.Suspense>
+        </View>
       ),
     [rsvpHandoffId, user],
   );
