@@ -362,28 +362,31 @@ END $fn$;
 
 -- Compares entries with balances, stamps and points with the check-ins behind
 -- them, and check-ins with stamps. It tells us. It never puts anything right.
-CREATE FUNCTION public.loyalty_nightly_check() RETURNS jsonb
+CREATE FUNCTION public.loyalty_nightly_check(p_card_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE x record; v_n jsonb := '{}'; v_day text := current_date::text;
 BEGIN
   FOR x IN
-    WITH e AS (SELECT balance_id, sum(amount) AS amount, sum(amount) FILTER (WHERE kind IN ('stamp','stamp_off','points','points_back')) AS earned FROM public.loyalty_entries GROUP BY balance_id),
-    b AS (SELECT b.id, b.holder_id, b.program_id, b.amount, b.opening_amount + COALESCE(e.amount, 0) AS said, b.opening_earned + COALESCE(e.earned, 0) AS earned FROM public.loyalty_balances b LEFT JOIN e ON e.balance_id = b.id),
+    WITH k AS MATERIALIZED (SELECT * FROM public.loyalty_cards a WHERE p_card_id IS NULL OR a.id = p_card_id),
+    e AS (SELECT n.balance_id, sum(n.amount) AS amount, sum(n.amount) FILTER (WHERE n.kind IN ('stamp','stamp_off','points','points_back')) AS earned
+            FROM k JOIN public.loyalty_programs g ON g.card_id = k.id JOIN public.loyalty_balances y ON y.program_id = g.id JOIN public.loyalty_entries n ON n.balance_id = y.id GROUP BY n.balance_id),
+    b AS (SELECT b.id, b.holder_id, b.program_id, b.amount, b.opening_amount + COALESCE(e.amount, 0) AS said, b.opening_earned + COALESCE(e.earned, 0) AS earned
+            FROM k JOIN public.loyalty_programs g ON g.card_id = k.id JOIN public.loyalty_balances b ON b.program_id = g.id LEFT JOIN e ON e.balance_id = b.id),
     v AS (SELECT y.holder_id, y.program_id, count(DISTINCT y.id) FILTER (WHERE y.stamp_on) AS stamps, COALESCE(sum(s.earned - s.taken_back), 0) AS points
-            FROM public.loyalty_visits y LEFT JOIN public.loyalty_sources s ON s.visit_id = y.id GROUP BY y.holder_id, y.program_id),
+            FROM k JOIN public.loyalty_programs g ON g.card_id = k.id JOIN public.loyalty_visits y ON y.program_id = g.id LEFT JOIN public.loyalty_sources s ON s.visit_id = y.id GROUP BY y.holder_id, y.program_id),
     wrong AS (
-      SELECT 'balance_differs' AS kind, c.brand_id, count(*) AS n, min(b.id::text) AS example FROM b JOIN public.loyalty_programs g ON g.id = b.program_id JOIN public.loyalty_cards c ON c.id = g.card_id
+      SELECT 'balance_differs' AS kind, c.brand_id, count(*) AS n, min(b.id::text) AS example FROM b JOIN public.loyalty_programs g ON g.id = b.program_id JOIN k c ON c.id = g.card_id
        WHERE b.amount <> b.said GROUP BY c.brand_id
       UNION ALL
-      SELECT 'earned_differs', c.brand_id, count(*), min(b.id::text) FROM b JOIN public.loyalty_programs g ON g.id = b.program_id JOIN public.loyalty_cards c ON c.id = g.card_id
+      SELECT 'earned_differs', c.brand_id, count(*), min(b.id::text) FROM b JOIN public.loyalty_programs g ON g.id = b.program_id JOIN k c ON c.id = g.card_id
         LEFT JOIN v ON v.holder_id = b.holder_id AND v.program_id = b.program_id
        WHERE b.earned <> COALESCE(CASE WHEN g.kind = 'visits' THEN v.stamps ELSE v.points END, 0) GROUP BY c.brand_id
       UNION ALL
-      SELECT 'stamp_differs', c.brand_id, count(*), min(y.id::text) FROM public.loyalty_visits y JOIN public.loyalty_programs g ON g.id = y.program_id AND g.kind = 'visits' JOIN public.loyalty_cards c ON c.id = g.card_id
+      SELECT 'stamp_differs', c.brand_id, count(*), min(y.id::text) FROM public.loyalty_visits y JOIN public.loyalty_programs g ON g.id = y.program_id AND g.kind = 'visits' JOIN k c ON c.id = g.card_id
        WHERE y.stamp_on <> EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.visit_id = y.id AND s.stands) GROUP BY c.brand_id
       UNION ALL
       -- A stamp whose check-in is gone, a day later.
-      SELECT 'stamp_without_check_in', c.brand_id, count(*), min(s.id::text) FROM public.loyalty_sources s JOIN public.loyalty_programs g ON g.id = s.program_id JOIN public.loyalty_cards c ON c.id = g.card_id
+      SELECT 'stamp_without_check_in', c.brand_id, count(*), min(s.id::text) FROM public.loyalty_sources s JOIN public.loyalty_programs g ON g.id = s.program_id JOIN k c ON c.id = g.card_id
         LEFT JOIN public.tickets t ON s.kind = 'ticket' AND t.id = s.subject_id LEFT JOIN public.event_rsvps r ON s.kind = 'rsvp' AND r.id = s.subject_id
         LEFT JOIN public.event_rsvp_guests q ON s.kind = 'rsvp_guest' AND q.id = s.subject_id
        WHERE s.stands AND NOT s.by_hand AND s.kind IN ('ticket','rsvp','rsvp_guest') AND s.checked_in_at BETWEEN now() - interval '60 days' AND now() - interval '1 day'
@@ -391,7 +394,7 @@ BEGIN
       UNION ALL
       -- A check-in nobody ever worked out, a day later.
       SELECT 'check_in_without_answer', l.brand_id, count(*), min(z.id::text)
-        FROM (SELECT c.brand_id, min(g.started_at) AS since FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage IN ('live','stopped','closing') WHERE c.host_left_at IS NULL GROUP BY c.brand_id) l
+        FROM (SELECT c.brand_id, min(g.started_at) AS since FROM k c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage IN ('live','stopped','closing') WHERE c.host_left_at IS NULL GROUP BY c.brand_id) l
         JOIN public.events e ON e.brand_id = l.brand_id AND e.event_type <> 'trip'
         CROSS JOIN LATERAL (SELECT 'ticket' AS kind, t.id, t.used_at AS at FROM public.tickets t WHERE t.event_id = e.id
           UNION ALL SELECT 'rsvp', r.id, r.checked_in_at FROM public.event_rsvps r WHERE r.event_id = e.id
@@ -405,8 +408,9 @@ BEGIN
         FROM (SELECT f.order_id FROM public.refunds f WHERE f.status = 'succeeded' AND f.created_at BETWEEN now() - interval '60 days' AND now() - interval '1 day'
               UNION SELECT d.order_id FROM public.stripe_disputes d WHERE d.status = 'lost' AND d.updated_at < now() - interval '1 day'
               UNION SELECT COALESCE(d.order_id, i.order_id) FROM public.paystack_disputes d LEFT JOIN public.order_installments i ON i.id = d.order_installment_id WHERE d.is_resolved AND d.updated_at < now() - interval '1 day') o
+        JOIN public.orders w ON w.id = o.order_id JOIN public.events h ON h.id = w.event_id JOIN k l ON l.brand_id = h.brand_id
         CROSS JOIN LATERAL public.loyalty_order_money(o.order_id) m JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = m.ticket_id AND s.stands AND s.kept_minor > m.kept
-        JOIN public.loyalty_programs g ON g.id = s.program_id AND g.kind = 'points' AND g.stage <> 'closed' JOIN public.loyalty_cards c ON c.id = g.card_id GROUP BY c.brand_id)
+        JOIN public.loyalty_programs g ON g.id = s.program_id AND g.kind = 'points' AND g.stage <> 'closed' JOIN k c ON c.id = g.card_id GROUP BY c.brand_id)
     SELECT * FROM wrong
   LOOP
     PERFORM public.loyalty_alert(x.kind, x.brand_id::text || ':' || v_day, x.brand_id, jsonb_build_object('count', x.n, 'example', x.example));
@@ -421,8 +425,7 @@ DECLARE v_out jsonb;
 BEGIN
   INSERT INTO public.loyalty_job_runs(job, day) VALUES ('nightly', current_date) ON CONFLICT (job, day) DO NOTHING;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  v_out := jsonb_build_object('folded', public.loyalty_fold(), 'found', public.loyalty_nightly_check());
-  PERFORM public.loyalty_fold_totals();
+  v_out := jsonb_build_object('folded', public.loyalty_fold());
   DELETE FROM public.loyalty_queue WHERE done_at < now() - interval '60 days';
   DELETE FROM public.loyalty_job_runs WHERE day < current_date - 90;
   UPDATE public.loyalty_job_runs SET result = v_out, ran_at = now() WHERE job = 'nightly' AND day = current_date;
@@ -431,28 +434,69 @@ END $fn$;
 
 -- ── The 15-minute round ─────────────────────────────────────────────────────
 -- One bad card never stops the others, or the night's work. A call does five
--- cards and says where to go on from ("next"), so no card is held while the
--- others are worked on. The last call finds what was missed and does the night.
-CREATE FUNCTION public.loyalty_care(p_after uuid DEFAULT NULL) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '2s' AS $fn$
-DECLARE x record; v_ok integer := 0; v_failed integer := 0; v_night jsonb; v_error text; v_found integer := 0; v_next uuid;
+-- cards, so no card is held while the others are worked on. The job asks which
+-- cards are next (loyalty_care_next), does them, and when none are left or its
+-- time is up it asks for the last step.
+CREATE FUNCTION public.loyalty_needs_care(p_card_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = p_card_id AND p.stage IN ('live','stopped','closing'))
+      OR EXISTS (SELECT 1 FROM public.loyalty_holders h JOIN public.loyalty_rewards r ON r.holder_id = h.id AND r.state IN ('ready','held') WHERE h.card_id = p_card_id)
+$fn$;
+
+-- Which cards to take next: the ones that have waited longest. They count as
+-- taken from here on, even if the work on them is cut short, so no card can
+-- hold up the others. The next round carries on where this one stopped.
+CREATE FUNCTION public.loyalty_care_next(p_round timestamptz DEFAULT NULL, p_limit integer DEFAULT 5) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_round timestamptz := COALESCE(p_round, clock_timestamp()); v_cards uuid[] := '{}';
 BEGIN
-  IF NOT public.loyalty_flag() THEN RETURN jsonb_build_object('ok', true, 'cards', 0, 'failed', 0, 'found', 0, 'nightly', NULL, 'next', NULL); END IF;
-  FOR x IN SELECT c.id, c.brand_id FROM public.loyalty_cards c WHERE (p_after IS NULL OR c.id > p_after) AND (EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing'))
-      OR EXISTS (SELECT 1 FROM public.loyalty_holders h JOIN public.loyalty_rewards r ON r.holder_id = h.id AND r.state IN ('ready','held') WHERE h.card_id = c.id)) ORDER BY c.id LIMIT 5 LOOP
-    v_next := x.id;
-    BEGIN
-      PERFORM public.loyalty_care_card(x.id);
-      v_ok := v_ok + 1;
-    EXCEPTION
-      WHEN lock_not_available OR deadlock_detected THEN v_failed := v_failed + 1;
-      WHEN OTHERS THEN
+  IF public.loyalty_flag() THEN
+    WITH due AS (SELECT c.id FROM public.loyalty_cards c LEFT JOIN public.loyalty_card_rounds r ON r.card_id = c.id
+       WHERE (r.card_id IS NULL OR r.cared_at < v_round) AND (r.checked_on IS DISTINCT FROM current_date OR public.loyalty_needs_care(c.id))
+       ORDER BY r.cared_at NULLS FIRST, c.id LIMIT LEAST(GREATEST(COALESCE(p_limit, 5), 1), 20)),
+    taken AS (INSERT INTO public.loyalty_card_rounds AS r (card_id, cared_at) SELECT id, clock_timestamp() FROM due
+       ON CONFLICT (card_id) DO UPDATE SET cared_at = EXCLUDED.cared_at WHERE r.cared_at < v_round RETURNING r.card_id)
+    SELECT COALESCE(array_agg(card_id ORDER BY card_id), '{}') INTO v_cards FROM taken;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'round', v_round, 'cards', to_jsonb(v_cards));
+END $fn$;
+
+-- The work on those cards. With no cards: the last step of a round, which
+-- finds what the notes missed and, once a day, folds old entries.
+CREATE FUNCTION public.loyalty_care(p_cards uuid[] DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '2s' AS $fn$
+DECLARE x record; v_ok integer := 0; v_failed integer := 0; v_night jsonb; v_error text; v_found integer := 0;
+BEGIN
+  IF NOT public.loyalty_flag() THEN RETURN jsonb_build_object('ok', true, 'cards', 0, 'failed', 0, 'found', 0, 'nightly', NULL); END IF;
+  IF cardinality(p_cards) > 0 THEN
+    -- Once a day each card's records are compared. First, because it only
+    -- reads and the work after it locks the card.
+    FOR x IN SELECT r.card_id AS id, c.brand_id FROM public.loyalty_card_rounds r JOIN public.loyalty_cards c ON c.id = r.card_id
+              WHERE r.card_id = ANY (p_cards) AND r.checked_on IS DISTINCT FROM current_date ORDER BY r.card_id LOOP
+      BEGIN
+        PERFORM public.loyalty_nightly_check(x.id);
+        UPDATE public.loyalty_card_rounds SET checked_on = current_date WHERE card_id = x.id;
+        PERFORM public.loyalty_fold_totals(x.id);
+      EXCEPTION WHEN OTHERS THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
         v_failed := v_failed + 1;
-        PERFORM public.loyalty_alert('care_failed', x.id::text || ':' || current_date, x.brand_id, jsonb_build_object('error', left(v_error, 200)));
-    END;
-  END LOOP;
-  IF v_ok + v_failed = 5 THEN RETURN jsonb_build_object('ok', true, 'cards', v_ok, 'failed', v_failed, 'found', 0, 'nightly', NULL, 'next', v_next); END IF;
+        PERFORM public.loyalty_alert('nightly_failed', x.id::text || ':' || current_date, x.brand_id, jsonb_build_object('error', left(v_error, 200)));
+      END;
+    END LOOP;
+    FOR x IN SELECT c.id, c.brand_id FROM public.loyalty_cards c WHERE c.id = ANY (p_cards) AND public.loyalty_needs_care(c.id) ORDER BY c.id LOOP
+      BEGIN
+        PERFORM public.loyalty_care_card(x.id);
+        v_ok := v_ok + 1;
+      EXCEPTION
+        WHEN lock_not_available OR deadlock_detected THEN v_failed := v_failed + 1;
+        WHEN OTHERS THEN
+          GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
+          v_failed := v_failed + 1;
+          PERFORM public.loyalty_alert('care_failed', x.id::text || ':' || current_date, x.brand_id, jsonb_build_object('error', left(v_error, 200)));
+      END;
+    END LOOP;
+    RETURN jsonb_build_object('ok', true, 'cards', v_ok, 'failed', v_failed, 'found', 0, 'nightly', NULL);
+  END IF;
   BEGIN
     v_found := public.loyalty_sweep();
     v_night := public.loyalty_nightly();
@@ -461,7 +505,7 @@ BEGIN
     v_failed := v_failed + 1;
     PERFORM public.loyalty_alert('nightly_failed', current_date::text, NULL, jsonb_build_object('error', left(v_error, 200)));
   END;
-  RETURN jsonb_build_object('ok', true, 'cards', v_ok, 'failed', v_failed, 'found', v_found, 'nightly', v_night, 'next', NULL);
+  RETURN jsonb_build_object('ok', true, 'cards', 0, 'failed', v_failed, 'found', v_found, 'nightly', v_night);
 END $fn$;
 
 -- ── What the senders read ───────────────────────────────────────────────────

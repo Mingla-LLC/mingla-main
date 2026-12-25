@@ -36,9 +36,8 @@ const ALERTS = 50;
 /** Stop taking new batches after this long; the rest wait for the next tick. */
 const QUEUE_BUDGET_MS = 40_000;
 const HEAD_START_BUDGET_MS = 30_000;
+/** Cards not reached in this time are the first ones of the next tick. */
 const CARE_BUDGET_MS = 30_000;
-/** After every card: the last care call, which does the sweep and the night. */
-const LAST_CARD = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -144,16 +143,33 @@ export async function runLoyaltyRound(
   }
   try {
     const until = now() + CARE_BUDGET_MS;
-    let after: string | null = null;
-    for (;;) {
-      const data = await call(deps, "loyalty_care", { p_after: after });
-      const next = isObject(data) ? data.next : null;
-      if (typeof next !== "string") break;
-      after = now() >= until ? LAST_CARD : next;
-    }
+    let round: unknown = null;
+    do {
+      const data = await call(deps, "loyalty_care_next", { p_round: round });
+      const cards = isObject(data) && Array.isArray(data.cards)
+        ? data.cards
+        : [];
+      if (!isObject(data) || cards.length === 0) break;
+      round = data.round;
+      // These had their turn. A call that breaks leaves them for the next
+      // round and never holds up the cards after them.
+      try {
+        await call(deps, "loyalty_care", { p_cards: cards });
+      } catch (error) {
+        outcome.care = "failed";
+        failed("care", error);
+      }
+    } while (now() < until);
   } catch (error) {
     outcome.care = "failed";
     failed("care", error);
+  }
+  try {
+    // The last step, whatever happened above: find what was missed, and the night.
+    await call(deps, "loyalty_care", { p_cards: null });
+  } catch (error) {
+    outcome.care = "failed";
+    failed("night", error);
   }
   try {
     outcome.alerts = await sendAlerts(deps);

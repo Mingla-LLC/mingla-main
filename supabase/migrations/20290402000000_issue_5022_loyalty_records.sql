@@ -359,6 +359,16 @@ CREATE TABLE public.loyalty_alerts (
   UNIQUE (kind, about)
 );
 
+-- When the 15-minute job last took each card, so the one that has waited
+-- longest goes first. Apart from the card, so it never waits for a save.
+CREATE TABLE public.loyalty_card_rounds (
+  card_id uuid PRIMARY KEY REFERENCES public.loyalty_cards(id) ON DELETE CASCADE,
+  cared_at timestamptz NOT NULL,
+  -- The last day its records were compared.
+  checked_on date NULL
+);
+CREATE INDEX loyalty_card_rounds_oldest_idx ON public.loyalty_card_rounds(cared_at, card_id);
+
 CREATE TABLE public.loyalty_job_runs (
   job text NOT NULL,
   day date NOT NULL,
@@ -373,13 +383,13 @@ REVOKE ALL ON TABLE public.loyalty_cards, public.loyalty_tallies, public.loyalty
   public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources, public.loyalty_counted,
   public.loyalty_rewards, public.loyalty_entries, public.loyalty_reward_events, public.loyalty_requests,
   public.loyalty_queue, public.loyalty_messages, public.loyalty_head_starts, public.loyalty_keys,
-  public.loyalty_alerts, public.loyalty_job_runs FROM PUBLIC, anon, authenticated, service_role;
+  public.loyalty_alerts, public.loyalty_card_rounds, public.loyalty_job_runs FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON SEQUENCE public.loyalty_entries_id_seq, public.loyalty_reward_events_id_seq,
   public.loyalty_queue_id_seq, public.loyalty_alerts_id_seq, public.loyalty_tallies_id_seq FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.loyalty_cards, public.loyalty_tallies, public.loyalty_programs, public.loyalty_program_versions,
   public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources, public.loyalty_counted,
   public.loyalty_rewards, public.loyalty_entries, public.loyalty_reward_events, public.loyalty_requests,
-  public.loyalty_queue, public.loyalty_messages, public.loyalty_alerts, public.loyalty_job_runs TO service_role;
+  public.loyalty_queue, public.loyalty_messages, public.loyalty_alerts, public.loyalty_card_rounds, public.loyalty_job_runs TO service_role;
 ALTER TABLE public.loyalty_cards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_tallies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_programs ENABLE ROW LEVEL SECURITY;
@@ -398,6 +408,7 @@ ALTER TABLE public.loyalty_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_head_starts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.loyalty_card_rounds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_job_runs ENABLE ROW LEVEL SECURITY;
 
 INSERT INTO public.loyalty_keys(fingerprint_key) VALUES (extensions.gen_random_bytes(32));
