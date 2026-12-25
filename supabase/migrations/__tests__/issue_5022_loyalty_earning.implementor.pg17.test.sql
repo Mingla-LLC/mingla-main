@@ -6,7 +6,8 @@
 -- FAILS-ON-REVERT: drop the trigger loyalty_note_ticket and E-ONE fails; drop
 -- the "removed or refunded" test in loyalty_reconcile and R-FULL fails; drop
 -- EXCEPTION WHEN OTHERS from loyalty_note and B-FIFTY fails; drop the
--- blocked_users line from loyalty_may_earn and W-BLOCKED fails.
+-- blocked_users line from loyalty_may_earn and W-BLOCKED fails; count an
+-- add-on's refund as ticket money in loyalty_order_money and A-KEEPS fails.
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql
@@ -187,6 +188,99 @@ BEGIN
   PERFORM pg_temp.eq('R-OPEN an open one takes nothing', pg_temp.has('b', 'cb', 'points')::text, '30');
   UPDATE public.stripe_disputes SET status = 'lost' WHERE stripe_dispute_id = 'dp_loy_1'; PERFORM pg_temp.work();
   PERFORM pg_temp.ok('R-LOST a lost one takes it all', pg_temp.has('b', 'cb', 'points') = 0 AND pg_temp.has('b', 'cb') = 0);
+END $t$;
+
+-- ── A guest who keeps a ticket, and an add-on that goes back ────────────────
+-- The real refund and the real scan, as the host does them (#3281 rules).
+CREATE FUNCTION pg_temp.extra(p_order text, p_event text, p_cents integer) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE v uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO public.order_add_on_line_items(id, order_id, ticket_type_id, add_on_name_at_order, ticket_type_name_at_order, quantity, unit_price_cents, total_cents)
+  VALUES (v, pg_temp.u(p_order), pg_temp.u(p_event || ':type'), 'Parking', 'Ticket', 1, p_cents, p_cents);
+  UPDATE public.orders SET total_cents = total_cents + p_cents, payment_method = 'online_card' WHERE id = pg_temp.u(p_order);
+  INSERT INTO k VALUES (p_order || ':extra', v);
+END $f$;
+CREATE FUNCTION pg_temp.give_back(p_order text, p_tickets integer, p_extras integer) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE r jsonb;
+BEGIN
+  UPDATE public.orders SET stripe_payment_intent_id = 'pi_loy_' || p_order, stripe_charge_id = 'ch_loy_' || p_order WHERE id = pg_temp.u(p_order) AND stripe_charge_id IS NULL;
+  PERFORM set_config('loyalty.note_ms', '', true);
+  r := pg_temp.as_a('b_owner', format('public.biz_refund_order(%L, %L, ''The guest asked for it'', %L)', pg_temp.u(p_order),
+    (SELECT jsonb_agg(x) FROM (SELECT jsonb_build_object('order_line_item_id', pg_temp.u(p_order || ':line'), 'quantity', p_tickets) AS x WHERE p_tickets > 0
+      UNION ALL SELECT jsonb_build_object('order_add_on_line_item_id', pg_temp.u(p_order || ':extra'), 'quantity', p_extras) WHERE p_extras > 0) y), p_order || p_tickets || p_extras || clock_timestamp()));
+  r := pg_temp.as_a('b_owner', format('public.biz_refund_order_commit(%L, %L, 0, ''succeeded'', NULL)', r->>'refund_id', 're_loy_' || (r->>'refund_id')));
+  PERFORM pg_temp.work();
+  RETURN r->>'new_payment_status';
+END $f$;
+CREATE FUNCTION pg_temp.scan(p_ticket text) RETURNS text LANGUAGE plpgsql AS $f$
+DECLARE t record; v text; v_pepper text := 'pepper-loy-0123456789abcdef0123456789abcdef';
+BEGIN
+  UPDATE public.tickets SET qr_token_hash = COALESCE(qr_token_hash, 'h' || p_ticket) WHERE id = pg_temp.u(p_ticket) RETURNING id, event_id, qr_token_hash INTO t;
+  PERFORM set_config('loyalty.note_ms', '', true);
+  v := public.biz_ticket_scan(t.event_id, public.biz_ticket_checkout_qr_payload(t.id, t.qr_token_hash, v_pepper), pg_temp.u('b_owner'), v_pepper)->>'result';
+  PERFORM pg_temp.work();
+  RETURN v;
+END $f$;
+DO $t$
+DECLARE v_kept text; v_gone text; r jsonb;
+BEGIN
+  -- One of two tickets goes back before the night; the other comes in.
+  PERFORM pg_temp.person('k_kep'); PERFORM pg_temp.buy('k_kp', 'e1', 'k_kep', 2, 3000);
+  PERFORM pg_temp.eq('K-PART', pg_temp.give_back('k_kp', 1, 0), 'partial_refund');
+  SELECT max(x) FILTER (WHERE t.status = 'valid'), max(x) FILTER (WHERE t.status = 'refunded') INTO v_kept, v_gone FROM unnest(ARRAY['k_kp1','k_kp2']) x JOIN public.tickets t ON t.id = pg_temp.u(x);
+  PERFORM pg_temp.ok('K-GONE the one that went back does not get in', pg_temp.scan(v_gone) <> 'success' AND pg_temp.holder('b', 'k_kep') IS NULL);
+  PERFORM pg_temp.eq('K-IN', pg_temp.scan(v_kept), 'success');
+  PERFORM pg_temp.ok('K-EARNS the kept ticket: its visit and its own points', pg_temp.has('b', 'k_kep') = 1 AND pg_temp.has('b', 'k_kep', 'points') = 30);
+
+  -- The add-on goes back after the night: it never earned, so nothing changes.
+  PERFORM pg_temp.person('k_add'); PERFORM pg_temp.buy('k_ad', 'e1', 'k_add', 2, 3000); PERFORM pg_temp.extra('k_ad', 'e1', 6000); PERFORM pg_temp.scan('k_ad1'); PERFORM pg_temp.scan('k_ad2');
+  PERFORM pg_temp.eq('A-START an add-on earns nothing', pg_temp.has('b', 'k_add', 'points')::text, '60');
+  PERFORM pg_temp.eq('A-BACK', pg_temp.give_back('k_ad', 0, 1), 'partial_refund');
+  PERFORM pg_temp.eq('A-KEEPS the stamp and every point', pg_temp.has('b', 'k_add') || ' ' || pg_temp.has('b', 'k_add', 'points'), '1 60');
+  -- Then a ticket goes back too, then the rest with nothing named.
+  PERFORM pg_temp.give_back('k_ad', 1, 0);
+  PERFORM pg_temp.eq('A-THEN-TICKET', pg_temp.has('b', 'k_add') || ' ' || pg_temp.has('b', 'k_add', 'points'), '1 30');
+  PERFORM pg_temp.refund('k_ad', 3000, false); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('A-ALL nothing stayed, so nothing is kept', pg_temp.has('b', 'k_add') || ' ' || pg_temp.has('b', 'k_add', 'points'), '0 0');
+
+  -- The add-on first, then half of what is left with nothing named.
+  PERFORM pg_temp.person('k_hlf'); PERFORM pg_temp.buy('k_hf', 'e1', 'k_hlf', 1, 4000); PERFORM pg_temp.extra('k_hf', 'e1', 4000); PERFORM pg_temp.scan('k_hf1');
+  PERFORM pg_temp.give_back('k_hf', 0, 1); PERFORM pg_temp.refund('k_hf', 2000, false); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('A-HALF', pg_temp.has('b', 'k_hlf') || ' ' || pg_temp.has('b', 'k_hlf', 'points'), '1 20');
+
+  -- A free ticket with a paid add-on: the add-on goes back, the visit stays.
+  PERFORM pg_temp.person('k_fri'); PERFORM pg_temp.buy('k_fr', 'e1', 'k_fri', 1, 0); PERFORM pg_temp.extra('k_fr', 'e1', 500); PERFORM pg_temp.scan('k_fr1');
+  v_kept := pg_temp.has('b', 'k_fri', 'points')::text;
+  PERFORM pg_temp.give_back('k_fr', 0, 1);
+  PERFORM pg_temp.eq('A-FREE', pg_temp.has('b', 'k_fri') || ' ' || pg_temp.has('b', 'k_fri', 'points'), '1 ' || v_kept);
+
+  -- On a payment plan an add-on earns nothing either, coming or going.
+  PERFORM pg_temp.person('k_pla'); PERFORM pg_temp.buy('k_pa', 'e1', 'k_pla', 1, 9000, 3000); PERFORM pg_temp.extra('k_pa', 'e1', 1000);
+  UPDATE public.orders SET installment_plan_root = true WHERE id = pg_temp.u('k_pa');
+  INSERT INTO public.order_installments(order_id, ordinal, amount_cents, currency, due_at) SELECT pg_temp.u('k_pa'), i, 3000, 'USD', now() + make_interval(days => 30 * i) FROM generate_series(1, 2) i;
+  PERFORM pg_temp.scan('k_pa1');
+  PERFORM pg_temp.eq('A-PLAN', pg_temp.has('b', 'k_pla', 'points')::text, '30');
+  INSERT INTO public.refunds(id, order_id, amount_cents, status, reason, currency) SELECT gen_random_uuid(), id, 1000, 'pending', 'Test refund reason', currency FROM public.orders WHERE id = pg_temp.u('k_pa');
+  INSERT INTO public.refund_add_on_line_items(refund_id, order_add_on_line_item_id, quantity, amount_cents) SELECT f.id, pg_temp.u('k_pa:extra'), 1, 1000 FROM public.refunds f WHERE f.order_id = pg_temp.u('k_pa');
+  PERFORM set_config('loyalty.note_ms', '', true); UPDATE public.refunds SET status = 'succeeded' WHERE order_id = pg_temp.u('k_pa'); PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('A-PLAN-BACK', pg_temp.has('b', 'k_pla') || ' ' || pg_temp.has('b', 'k_pla', 'points'), '1 30');
+
+  -- The same with the add-on spread over the payments.
+  PERFORM pg_temp.person('k_spr'); PERFORM pg_temp.buy('k_sp', 'e1', 'k_spr', 1, 9000, 3000);
+  INSERT INTO public.order_add_on_line_items(order_id, ticket_type_id, add_on_name_at_order, ticket_type_name_at_order, quantity, unit_price_cents, total_cents, plan_choice)
+  VALUES (pg_temp.u('k_sp'), pg_temp.u('e1:type'), 'Parking', 'Ticket', 1, 1000, 1000, 'spread');
+  UPDATE public.orders SET installment_plan_root = true WHERE id = pg_temp.u('k_sp');
+  INSERT INTO public.order_installments(order_id, ordinal, amount_cents, addon_portion_minor, currency, due_at) SELECT pg_temp.u('k_sp'), i, 3500, 500, 'USD', now() + make_interval(days => 30 * i) FROM generate_series(1, 2) i;
+  PERFORM pg_temp.scan('k_sp1');
+  UPDATE public.order_installments SET status = 'collected', collected_at = now(), stripe_payment_intent_id = 'pi_loy_sp' WHERE order_id = pg_temp.u('k_sp') AND ordinal = 1; PERFORM pg_temp.work();
+  PERFORM pg_temp.eq('A-SPREAD $60 of the ticket is paid', pg_temp.has('b', 'k_spr', 'points')::text, '60');
+
+  -- A booking that was called off does not get in, so the host cannot stamp it.
+  PERFORM pg_temp.person('k_off'); PERFORM pg_temp.buy('k_of', 'e1', 'k_off', 1, 0);
+  UPDATE public.orders SET cancelled_at = now() WHERE id = pg_temp.u('k_of');
+  PERFORM pg_temp.ok('C-DOOR', pg_temp.scan('k_of1') <> 'success');
+  r := pg_temp.as_a('b_owner', format('public.loyalty_attendance(%L, %L)', pg_temp.u('e1'), ARRAY['ticket:' || pg_temp.u('k_of1')]));
+  PERFORM pg_temp.ok('C-LIST not on the list, not stamped', r->>'ok' = 'true' AND r::text NOT LIKE '%' || pg_temp.u('k_of1') || '%' AND pg_temp.holder('b', 'k_off') IS NULL);
 END $t$;
 
 -- ── A payment plan earns as the money comes in ──────────────────────────────

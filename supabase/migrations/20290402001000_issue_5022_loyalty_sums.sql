@@ -107,7 +107,7 @@ BEGIN
             WHERE y.event_id = p_event_id AND y.status <> 'cancelled' AND y.start_at < now() + interval '2 days' AND y.end_at + interval '12 hours' >= now()
            UNION ALL
            (SELECT o.booked_start_at, NULL FROM public.orders o WHERE o.event_id = p_event_id AND o.booked_start_at BETWEEN now() - interval '30 days' AND now() + interval '2 days'
-              AND COALESCE(o.booked_end_at, o.booked_start_at) + interval '12 hours' >= now() AND o.payment_status IN ('paid','partial_refund') ORDER BY 1 LIMIT 1) LOOP
+              AND COALESCE(o.booked_end_at, o.booked_start_at) + interval '12 hours' >= now() AND public.issue_3281_order_admits(o.payment_status, o.cancelled_at) ORDER BY 1 LIMIT 1) LOOP
     BEGIN
       v_zone := COALESCE(d.zone, e.zone, public.loyalty_timezone(e.brand_id));
       IF now() >= date_trunc('day', d.start_at AT TIME ZONE v_zone) AT TIME ZONE v_zone THEN RETURN true; END IF;

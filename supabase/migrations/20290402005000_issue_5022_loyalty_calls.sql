@@ -170,7 +170,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
          -- A ticket for a later date has not come yet. A pass for every date has.
          COALESCE(o.booked_start_at, d.start_at, '-infinity') <= now()
     FROM public.tickets t JOIN public.orders o ON o.id = t.order_id LEFT JOIN public.event_dates d ON d.id = o.event_date_id
-   WHERE t.event_id = p_event_id AND t.status IN ('valid','used') AND t.approval_status IN ('auto','approved') AND o.payment_status IN ('paid','partial_refund')
+   WHERE t.event_id = p_event_id AND t.status IN ('valid','used') AND t.approval_status IN ('auto','approved') AND public.issue_3281_order_admits(o.payment_status, o.cancelled_at)
   UNION ALL
   SELECT 'rsvp:' || r.id, 'rsvp', r.id, COALESCE(NULLIF(btrim(r.guest_name), ''), 'Guest'), r.user_id, r.checked_in_at IS NOT NULL, true
     FROM public.event_rsvps r WHERE r.event_id = p_event_id AND r.rsvp_status = 'going' AND r.approval_status = 'approved'
@@ -333,7 +333,7 @@ BEGIN
   END LOOP;
   IF NOT v_any THEN
     FOR x IN SELECT 'ticket' AS kind, t.id FROM public.events e JOIN public.tickets t ON t.event_id = e.id JOIN public.orders o ON o.id = t.order_id
-              WHERE e.brand_id = c.brand_id AND e.event_type <> 'trip' AND t.status IN ('valid','used') AND o.payment_status IN ('paid','partial_refund')
+              WHERE e.brand_id = c.brand_id AND e.event_type <> 'trip' AND t.status IN ('valid','used') AND public.issue_3281_order_admits(o.payment_status, o.cancelled_at)
                 AND CASE WHEN t.transfer_state = 'claimed' THEN t.holder_user_id ELSE o.buyer_user_id END = h.account_id
                 AND EXISTS (SELECT 1 FROM public.event_dates d WHERE d.event_id = e.id AND public.loyalty_host_day(e.id, d.id, o.booked_start_at, d.start_at) = p_day AND (o.event_date_id IS NULL OR o.event_date_id = d.id))
              UNION ALL
