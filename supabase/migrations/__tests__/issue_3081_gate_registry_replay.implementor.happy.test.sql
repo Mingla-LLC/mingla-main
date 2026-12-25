@@ -96,13 +96,15 @@ DECLARE
     'pg_brand_experiences_for_place',  -- #4420: the Explorer place sheet's experience stops.
     'pg_direct_event_checkout_bundle',
     'pg_discover_business_events',
+    'pg_my_shared_purchases',  -- #4995: a shared RSVP withholds a hidden address until it is approved.
     'pg_public_brand_upcoming',
     'pg_public_event_by_slug',
     'pg_public_experience_by_slug',
     'pg_public_experiences_by_brand',  -- #4420: the brand page's experience cards.
     'pg_public_rsvp_by_slug',
     'pg_ticket_link_resolve',
-    'public_search_source_facts'
+    'public_search_source_facts',
+    'rsvp_prepare_notification'  -- #4995: an RSVP message withholds a hidden address until it is approved.
   ];
   v_declared text[];
   v_lost     text[];
