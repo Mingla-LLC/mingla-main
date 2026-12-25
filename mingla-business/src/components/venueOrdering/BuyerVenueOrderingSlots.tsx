@@ -275,6 +275,7 @@ export const BuyerVenueOrderingMenu: React.FC<
         palette={palette}
         surface={surface}
         live={ordering.live}
+        MoneyReceipt={LazyOrderMoneyReceipt}
         buyerName={ordering.cart.state.buyer.name}
         actionPending={ordering.actionPending}
         actionError={ordering.actionError}
