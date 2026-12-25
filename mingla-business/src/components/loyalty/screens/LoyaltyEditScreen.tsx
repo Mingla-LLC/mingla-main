@@ -556,7 +556,7 @@ function Sums({
                 <>
                   <SummaryLine label={`${kindName(kind)} gives back`} value={`About ${percent(mine.backBps)}`} />
                   {split || quote.totalBps !== mine.backBps ? (
-                    <SummaryLine label="Whole card gives back" value={`About\u00a0${percent(quote.totalBps)}`} strong />
+                    <SummaryLine label="Whole card gives back" value={`About ${percent(quote.totalBps)}`} strong />
                   ) : null}
                 </>
               ) : null}

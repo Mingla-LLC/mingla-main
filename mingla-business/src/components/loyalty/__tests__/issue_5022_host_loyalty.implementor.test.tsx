@@ -174,6 +174,8 @@ describe("the card", () => {
       expect(text).toContain(part);
     }
     expect(text).not.toContain("US$");
+    // The preview reads the way a guest sees it: a whole line, on its own.
+    expect(text.split(" | ")).toEqual(expect.arrayContaining(["A free cocktail at 6 visits", "$10 off at 200 points"]));
   });
 
   it.each([["off"], ["not_available"], ["not_allowed"]])("%s says so and offers nothing", async (code) => {
