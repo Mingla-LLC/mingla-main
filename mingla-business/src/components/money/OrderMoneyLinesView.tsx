@@ -8,6 +8,7 @@
  * sits under the paid price so two long amounts never share a line.
  */
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { StyleSheet, Text, View } from "react-native";
 import type { OrderMoneyKind, OrderMoneyLines } from "@mingla/offering-rendering/orderMoneyLines";
 import {
@@ -17,7 +18,9 @@ import {
 } from "@mingla/offering-rendering/orderMoneyRows";
 
 import { color, space, type } from "../../constants/designSystem";
-import { useOrderMoney } from "../../hooks/useOrderMoney";
+import { useAuth } from "../../context/AuthContext";
+import { orderMoneyQuery } from "../../hooks/orderMoneyQueries";
+import { fetchOrderMoney } from "../../services/orderMoneyService";
 import { formatCurrency } from "../../utils/currency";
 import { Skeleton } from "../ui/Skeleton";
 
@@ -100,6 +103,9 @@ export function OrderMoneyLinesView({
   );
 }
 
+/** Already in the money chunk, so the service is read directly. */
+const readService = async () => ({ fetchOrderMoney });
+
 export interface HostOrderMoneyProps {
   kind: OrderMoneyKind;
   id: string;
@@ -119,7 +125,11 @@ export function HostOrderMoney({
   version,
   children = null,
 }: HostOrderMoneyProps): React.ReactElement {
-  const query = useOrderMoney({ kind, ids: [id], withItems: true, version });
+  const { isAuthReady } = useAuth();
+  const query = useQuery({
+    ...orderMoneyQuery({ kind, ids: [id], withItems: true, version }, readService),
+    enabled: isAuthReady,
+  });
   const money = query.data?.get(id);
   if (money !== undefined) {
     return (
