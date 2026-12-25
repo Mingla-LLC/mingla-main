@@ -1,8 +1,8 @@
 // MINGLA-INVARIANT: I-5023-CITY-GROUNDED | issue #5023 | Nothing the AI returns reaches a report unless the search results show it.
 // Issue #5023: City report scanner. No network: every outside call is a stand-in.
-import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { assert, assertEquals, assertStringIncludes, assertThrows } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { PAGE_CHARS, pageLines, pageText, readCityPage, robotsAllow } from "../../_shared/cityReportPages.ts";
-import { acceptEvents, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
+import { acceptEvents, CITY_REPORT_SYSTEM, type CityReportJob, cityReportPrompt, cityReportQueries, isTicketOrSocial, mergeHits, readAnswer, type SearchHit, siteOf } from "../../_shared/cityReportScan.ts";
 import { aiParams, type AiAnswer, type CityReportDeps, runCityReportWorker } from "../../_shared/cityReportWorker.ts";
 import { handleCityReportWorker } from "../index.ts";
 
@@ -151,6 +151,24 @@ Deno.test("#5023 failures say why and what they cost", async () => {
   assertEquals(await fail({ ask: () => Promise.resolve(cut) }), ["ai_stopped:max_tokens", 12_000]);
 });
 
+Deno.test("#5023 an answer that runs out of room keeps its whole events", async () => {
+  // Raleigh, 25 Dec 2026: 16,000 tokens were not enough for every event, and the whole scan was thrown away, twice.
+  const whole = JSON.stringify(event());
+  const second = JSON.stringify(event({ title: "Harbour {Night}", results: [1] }));
+  for (const text of [`{"events":[${whole},{"title":"Half an ev`, `{"events": [\n ${whole},\n {"title":"Harbour {Night} an`, `{"events":[${whole}`]) {
+    const w = world({ ask: () => Promise.resolve({ text, stopReason: "max_tokens", inputTokens: 0, outputTokens: 16_000 }) });
+    await runCityReportWorker(w.deps);
+    assertEquals(w.only("city_report_fail"), [], text);
+    const [done] = w.only("city_report_finish");
+    assertEquals([(done.p_events as { title: string }[]).map((e) => e.title), done.p_actual_microusd], [["Flytime Fest"], 12_000]);
+  }
+  assertEquals((readAnswer(`{"events":[${whole},${second},{"ti`, "max_tokens") as { events: unknown[] }).events.length, 2);
+  assertThrows(() => readAnswer(`{"events":[${whole}]}`, "refusal"), Error, "ai_stopped:refusal");
+  // The events asked for have to fit in the room given: about 150 tokens each, measured on the first live scans.
+  const most = Number(/at most (\d+) events/.exec(CITY_REPORT_SYSTEM)?.[1]);
+  assert(most >= 60 && most * 150 <= aiParams({ job: job(), hits: HITS, searches: 4 }).max_tokens, String(most));
+});
+
 Deno.test("#5023 a far-off date with nothing listed is an answer, not a failure", async () => {
   const w = world({ search: () => Promise.resolve([]) }, [job({ kind: "date", target_date: "2027-03-06" })]);
   await runCityReportWorker(w.deps);
@@ -271,7 +289,7 @@ Deno.test("#5023 a site's robots rules are kept", () => {
 });
 
 Deno.test("#5023 pages we may not open are never asked for", async () => {
-  for (const link of ["https://www.eventbrite.com/d/lagos/events/", "https://instagram.com/x", "https://x.com/a", "http://news.example/list", "https://127.0.0.1/a", "https://localhost/a", "https://inside.example/a", "https://usemingla.com/a", "https://see.tickets/a", "https://wl.seetickets.us/a", "https://www.tixr.com/a", "https://www.eventim.de/a", "https://www.billetreduc.com/a", "https://feverup.com/a", "https://wa.me/1", "https://www.eventbrite.com./a", "https://[::ffff:127.0.0.1]/a", "https://[::ffff:a9fe:a9fe]/a", "https://100.64.0.1/a", "https://[fd00::1]/a", "https://[2002:7f00:1::]/a"]) {
+  for (const link of ["https://www.eventbrite.com/d/lagos/events/", "https://instagram.com/x", "https://x.com/a", "http://news.example/list", "https://127.0.0.1/a", "https://localhost/a", "https://inside.example/a", "https://usemingla.com/a", "https://see.tickets/a", "https://wl.seetickets.us/a", "https://www.tixr.com/a", "https://www.eventim.de/a", "https://www.billetreduc.com/a", "https://feverup.com/a", "https://www.eventskona.com/events/lagos", "https://trendmyevent.com/events/ibadan", "https://app.turnup.com.ng/events-in/ibadan", "https://shows.ng/events/kaduna", "https://www.newyorkcitytheatre.com/dates/2026/12", "https://wa.me/1", "https://www.eventbrite.com./a", "https://[::ffff:127.0.0.1]/a", "https://[::ffff:a9fe:a9fe]/a", "https://100.64.0.1/a", "https://[fd00::1]/a", "https://[2002:7f00:1::]/a"]) {
     const { why, asked } = await reason(link, {});
     assertEquals([why, asked], ["page_refused", []], link);
   }
