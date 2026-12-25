@@ -60,7 +60,8 @@ import {
 import { formatCurrency, currencyCodeOrNull } from "../../../src/utils/currency";
 import { isCompOrder } from "../../../src/utils/compOrders";
 import { eventPayoutMoney, fullPriceRows, paidByRows, type EventPayoutMoney, type FullPriceMoney } from "../../../src/utils/fullPriceMoney";
-import { useOrderDisputes, useOrderMoney } from "../../../src/hooks/useOrderMoney";
+import { useOrderDisputes } from "../../../src/hooks/useOrderDisputes";
+import { useOrderMoney } from "../../../src/hooks/useOrderMoney";
 import { formatDraftDateLine } from "../../../src/utils/eventDateDisplay";
 import { deriveLiveStatus, withActiveDateFirst } from "../../../src/utils/eventLifecycle";
 import {

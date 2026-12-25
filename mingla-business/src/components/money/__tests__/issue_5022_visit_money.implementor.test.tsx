@@ -26,7 +26,8 @@ import { ReservationDetailSheet } from "../../venue/ReservationDetailSheet";
 import { stayStaffPaymentLinkService } from "../../../services/stayStaffPaymentLinkService";
 import type { Reservation } from "../../../types/venueReservation";
 import { HireFacts } from "../../venue/offers/VisitHireParts";
-import { VisitMoney, visitReceiptLine } from "../../venue/offers/VisitMoney";
+import { VisitMoney } from "../../venue/offers/VisitMoney";
+import { visitReceiptLine } from "../../venue/offers/visitReceiptLine";
 import { VisitPackageFacts } from "../../venue/offers/VisitPackageParts";
 
 interface Node { children: Array<Node | string> }

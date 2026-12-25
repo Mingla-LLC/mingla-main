@@ -92,7 +92,8 @@ import {
   EntrySummaryRows,
   entryStyles,
 } from "./EntryUi";
-import { VisitMoney, visitReceiptLine } from "./VisitMoney";
+import { VisitMoney } from "./VisitMoney";
+import { visitReceiptLine } from "./visitReceiptLine";
 import { VenueOfferPassQr } from "./VenueOfferPassQr";
 import { VenueClaimCard, VenuePassInAppBlock, parseVenueHandoff } from "./VenueAppHandoff";
 import { PayModeChoice } from "./PayModeChoice";
