@@ -6,7 +6,7 @@
 -- every check-in call that exists today or later is covered and none of them
 -- had to be re-created: their answers are untouched.
 --
--- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-NEVER-WAITS | issue #5022 | every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 100 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most
+-- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-NEVER-WAITS | issue #5022 | every loyalty trigger on a check-in, order or refund table swallows its own failure, waits at most 80 ms for any lock, writes at most one queue row, and all of them together cost one save about 250 ms at the very most
 -- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-STAMP-A-DAY | issue #5022 | a stamp belongs to a person, program and host day, and is on exactly while at least one check-in behind it stands
 -- MINGLA-INVARIANT: I-5022-LOYALTY-MONEY-FROM-RECORDS | issue #5022 | points kept after a refund or bank reversal come from refund, dispute and instalment records, never from ticket status
 
@@ -471,14 +471,14 @@ END $fn$;
 -- Leaves one note. Never fails and never waits: whatever goes wrong in here,
 -- the check-in or refund that called it carries on, and the sweep finds it.
 -- All the notes of one save share a quarter of a second at most: once one has
--- had to give up, or they have taken 150 ms between them, the rest are left
+-- had to give up, or they have taken 120 ms between them, the rest are left
 -- for the sweep.
 CREATE FUNCTION public.loyalty_note() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '100ms' AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '80ms' AS $fn$
 DECLARE v_brand uuid; v_kind text; v_id uuid; v_action text; v_source text; v_account uuid; n jsonb;
   v_start timestamptz := clock_timestamp(); v_ms numeric := COALESCE(NULLIF(current_setting('loyalty.note_ms', true), ''), '0')::numeric;
 BEGIN
-  IF v_ms >= 150 THEN RETURN NULL; END IF;
+  IF v_ms >= 120 THEN RETURN NULL; END IF;
   <<note>>
   BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.flag_key = 'loyalty_enabled' AND f.is_enabled) THEN EXIT note; END IF;
@@ -517,7 +517,7 @@ BEGIN
   IF v_brand IS NULL OR v_id IS NULL OR NOT public.loyalty_serving(v_brand) THEN EXIT note; END IF;
   INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source, account_id) VALUES (v_brand, v_kind, v_id, v_action, COALESCE(v_source, ''), v_account)
   ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
-  EXCEPTION WHEN OTHERS THEN v_ms := 150;
+  EXCEPTION WHEN OTHERS THEN v_ms := 120;
   END note;
   PERFORM set_config('loyalty.note_ms', round(v_ms + extract(epoch FROM clock_timestamp() - v_start) * 1000, 2)::text, true);
   RETURN NULL;

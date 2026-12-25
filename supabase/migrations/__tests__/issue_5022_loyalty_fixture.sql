@@ -33,6 +33,18 @@ BEGIN
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
 END $f$;
+-- And each row a suite writes directly gets its own too, or a slow machine would
+-- skip notes a test is waiting for. The tests about the limit itself keep it.
+CREATE FUNCTION pg_temp.fresh_note() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  IF COALESCE(current_setting('loy.keep', true), '') <> 'yes' THEN PERFORM set_config('loyalty.note_ms', '', true); END IF;
+  RETURN NULL;
+END $f$;
+DO $f$ DECLARE t regclass; BEGIN
+  FOR t IN SELECT DISTINCT g.tgrelid::regclass FROM pg_trigger g JOIN pg_proc p ON p.oid = g.tgfoid WHERE p.proname = 'loyalty_note' AND p.pronamespace = 'public'::regnamespace LOOP
+    EXECUTE format('CREATE TRIGGER "0_fresh_note" AFTER INSERT OR UPDATE ON %s FOR EACH ROW EXECUTE FUNCTION pg_temp.fresh_note()', t);
+  END LOOP;
+END $f$;
 -- Runs a call as a signed-in person ('' is a stranger) and gives back its
 -- answer, or the SQLSTATE and message as a json string.
 CREATE FUNCTION pg_temp.as_a(p_tag text, p_sql text) RETURNS jsonb LANGUAGE plpgsql AS $f$
