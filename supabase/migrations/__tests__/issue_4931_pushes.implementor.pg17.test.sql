@@ -68,6 +68,10 @@ UPDATE public.notification_outbox SET status = 'retry_wait', next_attempt_at = n
 SELECT public.issue_4383_fire_due_communications() \g /dev/null
 SELECT pg_temp.eq((SELECT string_agg(w.label || '=' || o.status, ',' ORDER BY w.label) FROM public.notification_outbox o JOIN who w ON w.id = o.user_id), 'ann=failed,ben=done,cat=done', 'P-3 one it was failing for at that moment is left out a minute later');
 SELECT pg_temp.eq(pg_temp.err(format('SELECT public.admin_push_stop_v1(%L)', :'p'::jsonb->>'id')), 'PT409 not_sending', 'P-3 nobody is left to stop');
+-- A push that is over says why it cannot be changed.
+SELECT pg_temp.eq(pg_temp.err(format(q, :'p'::jsonb->>'id')), 'PT409 push_stopped', 'P-3 stopped, it says so: ' || q) FROM unnest(ARRAY['SELECT public.admin_push_save_v1(%L, 3, ''{}'')', 'SELECT public.issue_4383_push_send_now(%L, 3)', 'SELECT public.issue_4383_push_cancel(%L)']) q;
+INSERT INTO public.admin_push_campaigns (title, body, audience, status, cancelled_at) VALUES ('Off', 'Off', 'hosts', 'cancelled', now()) RETURNING id AS gone \gset
+SELECT pg_temp.eq(pg_temp.err(format(q, :'gone')), 'PT409 push_cancelled', 'P-3 cancelled, it says so: ' || q) FROM unnest(ARRAY['SELECT public.admin_push_save_v1(%L, 1, ''{}'')', 'SELECT public.issue_4383_push_send_now(%L, 1)', 'SELECT public.issue_4383_push_cancel(%L)']) q;
 SELECT pg_temp.eq(public.issue_3720_admin_retry_announcement(:'c')::text, '1', 'P-3 Retry takes only the one it failed for');
 SELECT public.issue_4383_fire_due_communications() \g /dev/null
 SELECT pg_temp.eq((SELECT string_agg(w.label || '=' || o.status, ',' ORDER BY w.label) FROM public.notification_outbox o JOIN who w ON w.id = o.user_id), 'ann=retry_wait,ben=done,cat=done', 'P-3 and a retry after the stop is meant');

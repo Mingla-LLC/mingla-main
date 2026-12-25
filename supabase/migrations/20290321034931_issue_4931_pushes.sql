@@ -11,7 +11,7 @@
 -- Applied before the new servers go out: they ignore the new fields and send the first 178 characters.
 --
 -- Down path: delete admin_push_campaigns rows with announcement_id (copies only), put back the four checks
--- and issue_4383_push_deep_link, _fire_push_internal, _push_row, _push_save, _push_test_to_me and
+-- and issue_4383_push_deep_link, _fire_push_internal, _push_send_now, _push_cancel, _push_row, _push_save, _push_test_to_me and
 -- issue_3720_admin_retry_announcement from 20280608004383, the announcement functions from there and
 -- 20271017003720, community_set_email_pref from 20271020003720, issue_3720_notification_denial_reason
 -- from 20281119004453, issue_4383_fire_due_communications as 20290321024931 left it, and set the
@@ -112,6 +112,13 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_
   )
 $$;
 
+-- Why this push can no longer be changed: someone cancelled it, someone stopped it, or it went.
+CREATE FUNCTION private.push_closed_v1(p public.admin_push_campaigns)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
+  SELECT CASE WHEN p.status = 'cancelled' THEN 'push_cancelled' WHEN p.stopped_at IS NOT NULL THEN 'push_stopped' ELSE 'already_sending' END
+$$;
+REVOKE ALL ON FUNCTION private.push_closed_v1(public.admin_push_campaigns) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Save a new push or a change to one. What p_push leaves out keeps its value.
 CREATE FUNCTION public.admin_push_save_v1(p_id uuid, p_revision integer, p_push jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -127,7 +134,7 @@ BEGIN
   IF p_id IS NOT NULL THEN
     SELECT * INTO v_was FROM public.admin_push_campaigns WHERE id = p_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0002'; END IF;
-    IF v_was.status NOT IN ('draft', 'scheduled') THEN RAISE EXCEPTION 'already_sending' USING ERRCODE = 'PT409'; END IF;
+    IF v_was.status NOT IN ('draft', 'scheduled') THEN RAISE EXCEPTION '%', private.push_closed_v1(v_was) USING ERRCODE = 'PT409'; END IF;
     IF p_revision IS NULL OR v_was.revision <> p_revision THEN RAISE EXCEPTION 'stale_revision' USING ERRCODE = 'PT409'; END IF;
     v := v_was;
   ELSE
@@ -346,7 +353,13 @@ $new$$new$),
     (13, 'public.issue_4383_fire_due_communications()',
 $was$    'announcements_published', v_ann_sent, 'announcements_failed', v_ann_failed,
 $was$,
-$new$$new$)
+$new$$new$),
+    (14, 'public.issue_4383_push_send_now(uuid,integer)',
+$was$RAISE EXCEPTION 'already_sending'$was$,
+$new$RAISE EXCEPTION '%', private.push_closed_v1(v_row)$new$),
+    (15, 'public.issue_4383_push_cancel(uuid)',
+$was$RAISE EXCEPTION 'already_sending'$was$,
+$new$RAISE EXCEPTION '%', (SELECT private.push_closed_v1(p) FROM public.admin_push_campaigns p WHERE p.id = p_id)$new$)
   ) AS v(step, sig, was, new) ORDER BY v.step LOOP
     v_def := COALESCE(v_def, pg_get_functiondef(e.sig::regprocedure));
     IF length(v_def) - length(replace(v_def, e.was, '')) <> length(e.was) THEN
