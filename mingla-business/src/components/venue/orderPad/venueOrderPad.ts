@@ -592,6 +592,16 @@ export function billContactReadiness(input: {
 // Tabs (D-2 AMENDED) — staff-opened only.
 // ---------------------------------------------------------------------------
 
+/** What a bill to the guest's phone charges for a tab (#5022). All server-priced. */
+export interface TabPhoneBill {
+  subtotalCents: number;
+  serviceChargeCents: number;
+  feesAndTaxCents: number;
+  tipCents: number;
+  totalCents: number;
+  currency: string;
+}
+
 export interface OrderPadTab {
   sessionId: string;
   venueId: string;
@@ -605,8 +615,40 @@ export interface OrderPadTab {
   outstandingServiceChargeCents: number;
   outstandingTipCents: number;
   outstandingTotalCents: number;
+  /** Null or missing when the server did not price one. */
+  phoneBill?: TabPhoneBill | null;
   openedAt: string;
   lastOrderAt: string | null;
+}
+
+/** A bill missing any figure is no bill: never show a partial or guessed amount. */
+export function parseTabPhoneBill(raw: unknown): TabPhoneBill | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const cents = (key: string): number | null => {
+    const value = row[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+  const subtotalCents = cents("subtotalCents");
+  const serviceChargeCents = cents("serviceChargeCents");
+  const feesAndTaxCents = cents("feesAndTaxCents");
+  const tipCents = cents("tipCents");
+  const totalCents = cents("totalCents");
+  const currency = typeof row.currency === "string" ? row.currency.trim() : "";
+  if (
+    subtotalCents === null || serviceChargeCents === null ||
+    feesAndTaxCents === null || tipCents === null || totalCents === null ||
+    currency.length !== 3
+  ) return null;
+  return {
+    subtotalCents, serviceChargeCents, feesAndTaxCents, tipCents, totalCents, currency,
+  };
+}
+
+/** The phone bill, when there is one to send. A tab owing nothing sends none. */
+export function tabPhoneBillToShow(tab: OrderPadTab): TabPhoneBill | null {
+  const bill = tab.phoneBill ?? null;
+  return bill !== null && bill.totalCents > 0 ? bill : null;
 }
 
 /**

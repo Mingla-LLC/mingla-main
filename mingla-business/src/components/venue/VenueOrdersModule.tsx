@@ -164,6 +164,11 @@ export function VenueOrdersModule({
   // plain one.
   const [billTab, setBillTab] = useState<OrderPadTab | null>(null);
 
+  // The bill step quotes an exact amount, so it follows the list as it refreshes.
+  const liveBillTab = billTab === null
+    ? null
+    : (tabsQuery.data ?? []).find((t) => t.sessionId === billTab.sessionId) ?? billTab;
+
   const allOrders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data]);
   // #4931 — a tapped push names one order: open it once the list has loaded.
   const openedOrder = useRef<string | null>(null);
@@ -578,7 +583,7 @@ export function VenueOrdersModule({
         spots={spotsQuery.data ?? []}
         venues={venuesQuery.data ?? []}
         resumeTab={resumeTab}
-        billTab={billTab}
+        billTab={liveBillTab}
         canOpenTabs={canDecideMoney}
       />
       ) : null}

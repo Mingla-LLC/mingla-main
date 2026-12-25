@@ -32,10 +32,12 @@ import {
 import { formatCurrency } from "../../../utils/currency";
 import { useCloseVenueTab } from "../../../hooks/useVenueOrderTabs";
 import { GlassCard } from "../../ui/GlassCard";
+import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
 import {
   ORDER_PAD_SETTLEMENT_OPTIONS,
   tabAcceptsRounds,
   tabDestinationLabel,
+  tabPhoneBillToShow,
   tabRoundsLabel,
   venueLocalTabs,
   type OrderPadTab,
@@ -125,7 +127,9 @@ export function VenueTabsCard({
               </Text>
             </View>
 
-            {tab.outstandingTipCents > 0 ? (
+            <VenueTabPhoneBill tab={tab} />
+
+            {tab.outstandingTipCents > 0 && tabPhoneBillToShow(tab) === null ? (
               // Tips are shown APART from the sale, everywhere. Mingla takes no
               // cut of one and it never enters a revenue number.
               <Text style={styles.meta}>
@@ -242,14 +246,18 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: color.lineStrong,
   },
+  // With large text a long amount drops under the name instead of splitting it.
   rowHead: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     gap: space[2],
   },
   rowText: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    maxWidth: "100%",
     gap: 2,
   },
   destination: {
@@ -263,6 +271,7 @@ const styles = StyleSheet.create({
   },
   total: {
     ...type.body,
+    marginLeft: "auto",
     color: color.text1,
     fontWeight: "700",
   },

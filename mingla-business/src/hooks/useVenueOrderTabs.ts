@@ -36,7 +36,10 @@ import { useAuth } from "../context/AuthContext";
 import { supabase } from "../services/supabase";
 import { staffError } from "../utils/venueStaffRefusal";
 import { venueOrdersKeys } from "./useVenueOrders";
-import type { OrderPadTab } from "../components/venue/orderPad/venueOrderPad";
+import {
+  parseTabPhoneBill,
+  type OrderPadTab,
+} from "../components/venue/orderPad/venueOrderPad";
 
 /**
  * Tabs poll on the SAME 30-second floor the queue does, and for the same
@@ -85,6 +88,7 @@ export const fetchVenueTabs = async (
       ),
       outstandingTipCents: Number(row.outstandingTipCents ?? 0),
       outstandingTotalCents: Number(row.outstandingTotalCents ?? 0),
+      phoneBill: parseTabPhoneBill(row.phoneBill),
       openedAt: String(row.openedAt ?? ""),
       lastOrderAt: typeof row.lastOrderAt === "string" ? row.lastOrderAt : null,
     };

@@ -1,0 +1,77 @@
+/**
+ * Issue #5022 — what the guest's phone will be charged for a tab, line by line.
+ *
+ * Every figure is the server's (`phoneBill` on `biz_venue_tab_summaries`), so
+ * nothing is added up here. A line shows only when it adds something. Null (an
+ * older server, or a brand with nothing to charge in) and a bill of nothing
+ * both show nothing: no bill goes to the phone then.
+ */
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+
+import { color, space, type } from "../../../constants/designSystem";
+import { formatCurrency } from "../../../utils/currency";
+import {
+  tabPhoneBillToShow,
+  type OrderPadTab,
+} from "./venueOrderPad";
+
+export function VenueTabPhoneBill({
+  tab,
+}: {
+  tab: OrderPadTab;
+}): React.ReactElement | null {
+  const bill = tabPhoneBillToShow(tab);
+  if (bill === null) return null;
+  const extras = [
+    { label: "Service charge", cents: bill.serviceChargeCents },
+    { label: "Fees and tax", cents: bill.feesAndTaxCents },
+    { label: "Tip (all yours)", cents: bill.tipCents },
+  ].filter((line) => line.cents > 0);
+  const lines = extras.length === 0
+    ? []
+    : [{ label: "Food and drink", cents: bill.subtotalCents }, ...extras];
+
+  return (
+    <View style={styles.wrap} testID={`venue-tab-phone-bill-${tab.sessionId}`}>
+      {lines.map((line) => (
+        <View key={line.label} style={styles.line}>
+          <Text style={styles.label}>{line.label}</Text>
+          <Text style={styles.amount}>
+            {formatCurrency(line.cents, bill.currency, true)}
+          </Text>
+        </View>
+      ))}
+      <Text style={styles.total}>
+        {`On their phone: ${formatCurrency(bill.totalCents, bill.currency, true)}`}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: {
+    gap: 2,
+  },
+  // Wraps rather than cuts: with large text the amount drops under its label.
+  line: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    columnGap: space[2],
+  },
+  label: {
+    ...type.small,
+    color: color.text2,
+  },
+  amount: {
+    ...type.small,
+    color: color.text1,
+    marginLeft: "auto",
+  },
+  total: {
+    ...type.body,
+    color: color.text1,
+    fontWeight: "700",
+  },
+});

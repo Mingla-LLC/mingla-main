@@ -64,6 +64,7 @@ import { useVenueListing } from "../../../hooks/useVenueListings";
 import { Button } from "../../ui/Button";
 import { PhoneField, usePhoneEntry } from "../../ui/PhoneField";
 import { Sheet } from "../../ui/Sheet";
+import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
 import {
   ORDER_PAD_MAX_NOTE_CHARS,
   ORDER_PAD_SETTLEMENT_OPTIONS,
@@ -85,6 +86,7 @@ import {
   type OrderPadSettlementMethod,
   type OrderPadSpot,
   type OrderPadTab,
+  tabPhoneBillToShow,
   tabRoundsLabel,
   type OrderPadVenueRef,
 } from "./venueOrderPad";
@@ -517,29 +519,35 @@ export function VenueOrderPadSheet({
               </View>
             ) : (
               <>
-                <View style={styles.moneyRow}>
-                  <Text style={styles.moneyLabel}>
-                    {tabRoundsLabel(billTab)}
-                  </Text>
-                  <Text style={styles.moneyValue} testID="venue-order-pad-tab-total">
-                    {formatCurrency(
-                      billTab.outstandingTotalCents,
-                      billTab.currency,
-                      true,
-                    )}
-                  </Text>
-                </View>
-                {billTab.outstandingTipCents > 0 ? (
-                  <Text style={styles.helper}>
-                    Includes{" "}
-                    {formatCurrency(
-                      billTab.outstandingTipCents,
-                      billTab.currency,
-                      true,
-                    )}{" "}
-                    tip — yours, untouched.
-                  </Text>
-                ) : null}
+                {tabPhoneBillToShow(billTab) !== null ? (
+                  <VenueTabPhoneBill tab={billTab} />
+                ) : (
+                  <>
+                    <View style={styles.moneyRow}>
+                      <Text style={styles.moneyLabel}>
+                        {tabRoundsLabel(billTab)}
+                      </Text>
+                      <Text style={styles.moneyValue} testID="venue-order-pad-tab-total">
+                        {formatCurrency(
+                          billTab.outstandingTotalCents,
+                          billTab.currency,
+                          true,
+                        )}
+                      </Text>
+                    </View>
+                    {billTab.outstandingTipCents > 0 ? (
+                      <Text style={styles.helper}>
+                        Includes{" "}
+                        {formatCurrency(
+                          billTab.outstandingTipCents,
+                          billTab.currency,
+                          true,
+                        )}{" "}
+                        tip — yours, untouched.
+                      </Text>
+                    ) : null}
+                  </>
+                )}
                 <Text style={styles.helper}>
                   Where should it go? They&apos;ll get a receipt and a live
                   status too.

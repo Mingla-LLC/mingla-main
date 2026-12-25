@@ -36,13 +36,14 @@ jest.mock("expo-router", () => ({ __esModule: true, router: { push: jest.fn() } 
 jest.mock("lucide-react-native", () => ({ __esModule: true, ClipboardList: () => null }));
 
 let mockOrders: unknown[] = [];
+let mockTabs: unknown[] = [];
 jest.mock("../../../hooks/useVenueOrders", () => ({
   ...(jest.requireActual("../../../hooks/useVenueOrders") as Record<string, unknown>),
   useVenueOrders: () => ({ data: mockOrders }),
 }));
 jest.mock("../../../hooks/useVenueOrderTabs", () => ({
   ...(jest.requireActual("../../../hooks/useVenueOrderTabs") as Record<string, unknown>),
-  useVenueTabs: () => ({ data: [] }),
+  useVenueTabs: () => ({ data: mockTabs }),
 }));
 jest.mock("../../../hooks/useVenueOrderPad", () => ({
   useOrderPadMenu: () => ({ data: { items: [], groupsByItemId: {} }, isLoading: false }),
@@ -134,6 +135,7 @@ const refusal = (body: unknown): unknown =>
 beforeEach(() => {
   mockInvoke.mockClear();
   mockOrders = [];
+  mockTabs = [];
   client = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
 });
 
@@ -190,6 +192,35 @@ describe("#5022 a tab with nothing left to pay", () => {
     if (url !== null) expect(text).toContain(url);
     tree.unmount();
   });
+});
+
+test("#5022 T6 the bill step follows the tab when another round lands while it is open", async () => {
+  const bill = (totalCents: number): unknown => ({
+    ...TAB,
+    phoneBill: { subtotalCents: totalCents, serviceChargeCents: 0, feesAndTaxCents: 0, tipCents: 0, totalCents, currency: "USD" },
+  });
+  mockTabs = [bill(4200)];
+  const tree = await mount(<VenueOrdersModule brandId="brand-1" venueId="venue-1" />);
+  await fire(tree, "venue-tab-close-session-1", "onPress");
+  await fire(tree, "venue-tab-settle-bill_to_phone-session-1", "onPress");
+  const step = (): string => {
+    const node = byId(tree, "venue-order-pad-step-bill-tab");
+    return node === undefined ? "" : textOf(node);
+  };
+  expect(step()).toContain("On their phone: $42.00");
+  mockTabs = [bill(6410)];
+  await fire(tree, "venue-order-pad-tab-bill-name", "onChangeText", "Ada");
+  // The next list refresh re-renders the queue.
+  await TestRenderer.act(async () => {
+    (tree as unknown as { update: (el: React.ReactElement) => void }).update(
+      <QueryClientProvider client={client}>
+        <VenueOrdersModule brandId="brand-1" venueId="venue-1" />
+      </QueryClientProvider>,
+    );
+  });
+  expect(step()).toContain("On their phone: $64.10");
+  expect(byId(tree, "venue-order-pad-tab-bill-name")?.props.value).toBe("Ada");
+  tree.unmount();
 });
 
 const order = (id: string): Record<string, unknown> => ({
