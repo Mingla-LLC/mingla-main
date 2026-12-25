@@ -27,6 +27,9 @@ const LOOK_AGAIN_MS = 3000;
 /** The rewards never take more of the screen than this, so the camera stays usable. */
 const MOST_OF_SCREEN = 0.45;
 
+/** The last words stay together, so no line ends in one lonely word. */
+const together = (words: string): string => words.replace(/ (\S+) (\S+)$/, "\u00a0$1\u00a0$2");
+
 const CANT_REASONS = ["We’ve run out", "Not on tonight", "Something else"] as const;
 
 export function whyNotWords(code: LoyaltyRefusalCode | null): string | null {
@@ -67,6 +70,8 @@ export default function DoorLoyaltyCard({
   const [card, setCard] = useState<DoorCard | null>(null);
   const [looking, setLooking] = useState(false);
   const [said, setSaid] = useState<Record<string, Said>>({});
+  /** Saying why a reward can’t be given takes the whole list, so every choice is in reach. */
+  const [asking, setAsking] = useState<string | null>(null);
   const [sizes, setSizes] = useState<Record<string, DoorRowSize>>({});
   const here = useRef(true);
   useEffect(() => {
@@ -86,6 +91,7 @@ export default function DoorLoyaltyCard({
 
   useEffect(() => {
     setSaid({});
+    setAsking(null);
     void look();
   }, [look, scan]);
 
@@ -101,9 +107,11 @@ export default function DoorLoyaltyCard({
   if (card === null) return null;
   const { state, name, lines, rewards } = card;
   const gone = Object.entries(said).filter(([id]) => !rewards.some((reward) => reward.rewardId === id));
-  const measured = rewards.map((reward) => sizes[reward.rewardId]).filter((size) => size !== undefined);
+  const asked = rewards.filter((reward) => reward.rewardId === asking && reward.canGive);
+  const shown = asked.length > 0 ? asked : rewards;
+  const measured = shown.map((reward) => sizes[reward.rewardId]).filter((size) => size !== undefined);
   const most = Math.round(height * MOST_OF_SCREEN);
-  const tall = measured.length === rewards.length ? doorRewardsHeight(measured, space[4], most) : most;
+  const tall = measured.length === shown.length ? doorRewardsHeight(measured, space[4], most) : most;
   return (
     <View style={styles.card} testID={`door-loyalty-${state}`}>
       <View style={styles.head}>
@@ -154,12 +162,14 @@ export default function DoorLoyaltyCard({
           persistentScrollbar
           testID="door-loyalty-rewards"
         >
-          {rewards.map((reward) => (
+          {shown.map((reward) => (
             <DoorReward
               key={`${reward.rewardId}-${reward.state}`}
               eventId={eventId}
               reward={reward}
               said={said[reward.rewardId] ?? null}
+              cant={asking === reward.rewardId}
+              onCant={(on) => setAsking(on ? reward.rewardId : null)}
               onSize={(size) => setSizes((now) => ({ ...now, [reward.rewardId]: size }))}
               onSaid={(next) => {
                 if (!here.current) return;
@@ -183,6 +193,8 @@ function DoorReward({
   eventId,
   reward,
   said,
+  cant,
+  onCant,
   onSize,
   onSaid,
   onCard,
@@ -190,12 +202,13 @@ function DoorReward({
   eventId: string;
   reward: Reward;
   said: Said | null;
+  cant: boolean;
+  onCant: (on: boolean) => void;
   onSize: (size: DoorRowSize) => void;
   onSaid: (said: Said | null) => void;
   onCard: (next: DoorCard | null) => void;
 }): React.ReactElement {
   const [busy, setBusy] = useState<DoorAction | null>(null);
-  const [cant, setCant] = useState(false);
   const size = useRef<DoorRowSize>({ height: 0, title: 0 });
   const sending = useRef(false);
   const mounted = useRef(true);
@@ -215,7 +228,7 @@ function DoorReward({
     sending.current = false;
     if (!mounted.current) return;
     setBusy(null);
-    if (answer.problem !== null) onSaid({ words: answer.problem, over: answer.settled ? action : null });
+    if (answer.problem !== null) onSaid({ words: together(answer.problem), over: answer.settled ? action : null });
     else onCard(answer.door);
   };
 
@@ -238,7 +251,7 @@ function DoorReward({
         style={styles.title}
         onLayout={({ nativeEvent: { layout } }) => measure({ title: layout.y + layout.height })}
       >{reward.title}</Text>
-      {reward.state === "held" ? <Text style={styles.line}>They’ve tapped Use on their phone.</Text> : null}
+      {reward.state === "held" ? <Text style={styles.line}>{"They’ve tapped Use on\u00a0their\u00a0phone."}</Text> : null}
       {reward.checkId && canGive ? (
         <View style={styles.age} testID="door-loyalty-age">
           <Text style={styles.ageTitle}>Check ID first</Text>
@@ -268,14 +281,14 @@ function DoorReward({
             variant="secondary"
             size="lg"
             disabled={busy !== null}
-            onPress={() => setCant(true)}
+            onPress={() => onCant(true)}
             testID="door-loyalty-cant"
           />
         </View>
       ) : null}
       {canGive && cant ? (
         <>
-          <Text style={styles.line}>Why not? They keep the reward either way.</Text>
+          <Text style={styles.line}>{"Why not? They keep the\u00a0reward\u00a0either\u00a0way."}</Text>
           <View style={styles.buttons}>
             {CANT_REASONS.map((reason) => (
               <Button
@@ -288,7 +301,7 @@ function DoorReward({
                 testID="door-loyalty-reason"
               />
             ))}
-            <Button label="Go back" variant="ghost" size="md" disabled={busy !== null} onPress={() => setCant(false)} />
+            <Button label="Go back" variant="ghost" size="md" disabled={busy !== null} onPress={() => onCant(false)} />
           </View>
         </>
       ) : null}

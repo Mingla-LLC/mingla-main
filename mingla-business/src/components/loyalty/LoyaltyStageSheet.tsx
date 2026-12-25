@@ -213,7 +213,7 @@ export function LoyaltyStageSheet({
           {loyaltyProblemWords(problem)}
         </Note>
       ) : null}
-      {answer && shown ? (
+      {answer && shown && !over ? (
         action === "close" ? (
           <ClosePlan preview={answer} currency={card.currency} />
         ) : (

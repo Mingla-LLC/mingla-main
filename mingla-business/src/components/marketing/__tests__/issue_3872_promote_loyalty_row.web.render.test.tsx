@@ -73,7 +73,7 @@ async function open(): Promise<string[]> {
   await act(async () => {
     screen = TestRenderer.create(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <BlastPromotionOverview brandId="b1" brandName="Lantern Room" onNewCampaign={jest.fn()} />
+        <BlastPromotionOverview brandId="b1" brandName="Lantern Room" initialListing={null} onNewCampaign={jest.fn()} />
       </QueryClientProvider>,
     );
   });

@@ -128,7 +128,7 @@ const shows = async (part: string): Promise<void> => {
 };
 const words = (): string => {
   const read = (node: Found | string): string => (typeof node === "string" ? node : node.children.map(read).join(""));
-  return screen!.root.findAll((node) => node.type === "Text").map(read).join(" | ");
+  return screen!.root.findAll((node) => node.type === "Text").map(read).join(" | ").replace(/\u00a0/g, " ");
 };
 const byId = (id: string): Found[] =>
   screen!.root.findAll((node) => node.props.testID === id && typeof node.type === "string");
@@ -423,6 +423,17 @@ describe("handing it over", () => {
     expect(await size(100)).toBe(100 + 16 + 100);
     expect(await size(400)).toBe(400 + 16 + 40 + 4);
     expect(doorRewardsHeight([{ height: 700, title: 40 }], 16, 600)).toBe(700);
+  });
+
+  it("saying why a reward can't be given takes the whole list, and going back brings the rest", async () => {
+    await openWith((door) => door.rewards.push({ ...door.rewards[0], rewardId: "r-2", title: "A free dessert" }));
+    await act(async () => byId("door-loyalty-cant")[1].props.onPress());
+    expect(byId("door-loyalty-row")).toHaveLength(1);
+    expect(words()).toContain("A free dessert");
+    expect(byId("door-loyalty-reason")).toHaveLength(3);
+    await act(async () => screen!.root.findAll((node: Found) => node.props.label === "Go back")[0].props.onPress());
+    expect(byId("door-loyalty-row")).toHaveLength(2);
+    expect(byId("door-loyalty-reason")).toHaveLength(0);
   });
 
   it("says so when Given gets no answer", async () => {
