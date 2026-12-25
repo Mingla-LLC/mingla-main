@@ -951,7 +951,10 @@
         "supabase/functions/get-paired-profile-cards/index.ts",
         "supabase/functions/get-paired-saves/index.ts",
         "supabase/functions/get-person-hero-cards/index.ts",
-        "supabase/functions/generate-holiday-categories/index.ts"
+        "supabase/functions/generate-holiday-categories/index.ts",
+        "app-mobile/src/components/BlockUserModal.tsx",
+        "supabase/functions/send-pair-request/index.ts",
+        "supabase/migrations/20290323005040_issue_5040_end_friendship.sql"
       ]
     },
     {
