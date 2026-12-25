@@ -3,14 +3,12 @@
  * #3720 Slice G — Host Help & Support hub (implementor).
  *
  * Pins:
- *   - Hub tabs Community · Support · Guides
- *   - Unread opens Community; otherwise last tab / Support
- *   - communityService uses published RLS reads + mark-read / email pref RPCs
- *   - Settings Help & Support row carries unread badge wiring
- *   - Guides still expose Help Centre → usemingla.com/help
+ *   - Help & Support is support only (#4931)
+ *   - communityService keeps the email choice and support availability
+ *   - Support still links Help Centre → usemingla.com/help
  *   - Support tab still shows Veronica + ticket start path
  *
- * Fails-on-revert: dropping the hub tabs or Help Centre row turns these red.
+ * Fails-on-revert: dropping the Help Centre row turns these red.
  *
  * [TEST-MOD #4420] Help & Support became Announcements and Support (Guides,
  * Roadmap, Ideas and Questions left the Host app). The tab-resolver tests
@@ -33,11 +31,8 @@ jest.mock("../supabase", () => ({
 }));
 
 import {
-  countUnreadAnnouncements,
   fetchSupportIsOnline,
   getCommunityEmailPrefEnabled,
-  listPublishedAnnouncements,
-  markAnnouncementRead,
   setCommunityEmailPref,
 } from "../communityService";
 import { HELP_CENTRE_URL } from "../../constants/supportHostFacing";
@@ -65,53 +60,6 @@ describe("#3720 Host Help & Support hub (implementor)", () => {
     rpcMock.mockReset();
   });
 
-  test("listPublishedAnnouncements joins read receipts", async () => {
-    fromMock.mockImplementation((table: unknown) => {
-      if (table === "community_announcements") {
-        return {
-          select: () => ({
-            eq: () => ({
-              order: async () => ({
-                data: [
-                  {
-                    id: "a1",
-                    title: "Hello",
-                    body_md: "Body",
-                    published_at: "2026-10-01T00:00:00Z",
-                  },
-                  {
-                    id: "a2",
-                    title: "Unread",
-                    body_md: "More",
-                    published_at: "2026-10-02T00:00:00Z",
-                  },
-                ],
-                error: null,
-              }),
-            }),
-          }),
-        };
-      }
-      if (table === "community_read_receipts") {
-        return {
-          select: async () => ({
-            data: [{ announcement_id: "a1", read_at: "2026-10-01T12:00:00Z" }],
-            error: null,
-          }),
-        };
-      }
-      throw new Error(`unexpected table ${String(table)}`);
-    });
-
-    const rows = await listPublishedAnnouncements();
-    expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.id === "a1")?.read_at).toBe(
-      "2026-10-01T12:00:00Z",
-    );
-    expect(rows.find((r) => r.id === "a2")?.read_at).toBeNull();
-    expect(await countUnreadAnnouncements()).toBe(1);
-  });
-
   test("email pref defaults ON when no row; RPC sets pref", async () => {
     fromMock.mockReturnValue(
       chain({ data: null, error: null }),
@@ -123,11 +71,6 @@ describe("#3720 Host Help & Support hub (implementor)", () => {
     expect(rpcMock).toHaveBeenCalledWith("community_set_email_pref", {
       p_enabled: false,
     });
-
-    await markAnnouncementRead("ann-1");
-    expect(rpcMock).toHaveBeenCalledWith("community_mark_announcement_read", {
-      p_announcement_id: "ann-1",
-    });
   });
 
   test("fetchSupportIsOnline calls support_is_online RPC", async () => {
@@ -136,26 +79,15 @@ describe("#3720 Host Help & Support hub (implementor)", () => {
     expect(rpcMock).toHaveBeenCalledWith("support_is_online");
   });
 
-  test("hub route mounts Announcements · Support", () => {
+  test("the route is support only and sends announcement links to the notifications list", () => {
     const src = fs.readFileSync(
       path.join(ROOT, "app/account/support.tsx"),
       "utf8",
     );
-    expect(src).toMatch(/HelpSupportHubTabs/);
-    expect(src).toMatch(/AnnouncementsPanel/);
+    expect(src).not.toMatch(/HelpSupportHubTabs|AnnouncementsPanel|useCommunityUnreadCount/);
+    expect(src).toMatch(/<Redirect href=\{/);
     expect(src).toMatch(/SupportColumn/);
-    expect(src).toMatch(/useCommunityUnreadCount/);
     expect(src).toMatch(/resolveHelpSupportEntry/);
-  });
-
-  test("hub tabs component labels Announcements · Support", () => {
-    const src = fs.readFileSync(
-      path.join(SRC, "components/support/HelpSupportHubTabs.tsx"),
-      "utf8",
-    );
-    expect(src).toContain('hubCopy("tabs.announcements")');
-    expect(src).toContain('hubCopy("tabs.support")');
-    expect(src).not.toContain("Guides");
   });
 
   test("Support column links to the growing Help Centre video catalogue", () => {
@@ -183,24 +115,20 @@ describe("#3720 Host Help & Support hub (implementor)", () => {
     expect(copy).toContain('"online": "Support is online"');
   });
 
-  // #4734 SC-19 / D15: Account has no support rows; the news unread count
-  // rides "News from Mingla" in the Mingla Support group in Messages.
-  test("the news unread badge moved from Account to Messages' Mingla Support group", () => {
+  // #4734 SC-19 / D15: Account has no support rows. #4931: "News from Mingla" in
+  // Messages opens the notifications list, and news never counts.
+  test("News from Mingla in Messages opens the notifications list, with no count", () => {
     const account = fs.readFileSync(path.join(ROOT, "app/(tabs)/account.tsx"), "utf8");
     expect(account).not.toContain('label="Help & Support"');
     expect(account).not.toMatch(/useCommunityUnreadCount/);
     const messages = fs.readFileSync(path.join(SRC, "components/messages/BrandGroupInboxScreen.tsx"), "utf8");
-    expect(messages).toContain("const { count: newsUnread } = useCommunityUnreadCount();");
-    expect(messages).toContain("router.push(HELP_SUPPORT_NEWS_ROUTE as never)");
+    expect(messages).not.toMatch(/useCommunityUnreadCount|newsUnread/);
+    expect(messages).toContain("router.push(NOTIFICATIONS_NEWS_ROUTE as never)");
   });
 
-  test("Announcements wires email pref + mark read", () => {
-    const src = fs.readFileSync(
-      path.join(SRC, "components/support/AnnouncementsPanel.tsx"),
-      "utf8",
-    );
+  test("Settings, not Help & Support, holds the News from Mingla email choice", () => {
+    const src = fs.readFileSync(path.join(ROOT, "app/account/notifications.tsx"), "utf8");
     expect(src).toMatch(/useCommunityEmailPref/);
-    expect(src).toMatch(/useMarkAnnouncementRead/);
-    expect(src).toContain('hubCopy("announcements.email_title")');
+    expect(src).toContain("Updates always stay in your notifications, so you can read them later.");
   });
 });

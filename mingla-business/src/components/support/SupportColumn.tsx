@@ -142,7 +142,7 @@ export const SupportColumn: React.FC<SupportColumnProps> = ({
   return (
     <View style={styles.column} testID="help-support-column">
       <View style={styles.header}>
-        {showTitle ? <Text style={styles.title} accessibilityRole="header">{hubCopy("tabs.support")}</Text> : null}
+        {showTitle ? <Text style={styles.title} accessibilityRole="header">{hubCopy("support.title")}</Text> : null}
         <View style={styles.switch} accessibilityRole="radiogroup" accessibilityLabel={hubCopy("support.switch_label")}>
           {(["ari", "person"] as const).map((option) => {
             const selected = option === mode;

@@ -854,6 +854,10 @@ const SERVER_WORDED_VISUALS: readonly (readonly [string, NotificationFamily, Ico
   ["business.venue_details_change_decision", "team", "edit"],
   ["business.site_", "team", "globe"],
   ["business.support_", "team", "phone"],
+  // #4931 — an alert the team built, the retired Community, and staff alerts.
+  ["business.custom_alert", "team", "flash"],
+  ["business.community_", "team", "inbox"],
+  ["admin.", "team", "shield"],
   ["business.mingla_update", "team", "sparkle"],
 ];
 

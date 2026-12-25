@@ -99,18 +99,18 @@ describe("parseBusinessDeepLink", () => {
   });
 
   // [TEST-MOD-APPROVED #3720] Push and bell must share the exact Community target.
-  // [TEST-MOD #4420] Community left the Host app: an announcement opens in
-  // Help & Support's Announcements; the roadmap link opens the screen's default.
+  // #4931: messages from Mingla live in the notifications list, so an announcement
+  // opens there and the retired roadmap opens the list.
   test("Community announcement and roadmap land on the intended content", () => {
     expect(
       parseBusinessDeepLink(
         "mingla-business://community/announcement/a3720000-0000-4000-8000-000000000001",
       ),
     ).toBe(
-      "/account/support?tab=announcements&announcementId=a3720000-0000-4000-8000-000000000001",
+      "/notifications?update=a3720000-0000-4000-8000-000000000001",
     );
     expect(parseBusinessDeepLink("mingla-business://community/roadmap")).toBe(
-      "/account/support",
+      "/notifications",
     );
   });
 
@@ -232,17 +232,17 @@ describe("resolveBusinessNavTarget — per type", () => {
     ],
     // stripe.* compliance type → payments
     [{ type: "stripe.payout_failed" }, "/brand/brand-123/payments"],
-    // [TEST-MOD #4420] the roadmap left the Host app; the announcement opens in place.
+    // #4931: both open the notifications list, the announcement on its message.
     [
       { type: "business.community_roadmap_updated" },
-      "/account/support",
+      "/notifications",
     ],
     [
       {
         type: "business.community_announcement",
         announcementId: "a3720000-0000-4000-8000-000000000001",
       },
-      "/account/support?tab=announcements&announcementId=a3720000-0000-4000-8000-000000000001",
+      "/notifications?update=a3720000-0000-4000-8000-000000000001",
     ],
   ];
 
@@ -262,14 +262,14 @@ describe("resolveBusinessNavTarget — per type", () => {
     );
   });
 
-  // [TEST-MOD #4420] the Community tab is gone; a malformed id opens Announcements.
-  test("malformed Community id fails safely to Announcements", () => {
+  // #4931: a malformed id opens the list on "From Mingla".
+  test("malformed Community id fails safely to the list", () => {
     expect(
       resolveBusinessNavTarget({
         type: "business.community_announcement",
         deepLink: "mingla-business://community/announcement/not-a-uuid",
       }),
-    ).toBe("/account/support?tab=announcements");
+    ).toBe("/notifications?open=news");
   });
 });
 
@@ -320,10 +320,7 @@ describe("processBusinessNotification", () => {
     expect(updateFn).toHaveBeenCalledTimes(1);
     expect(push).not.toHaveBeenCalled();
     expect(stashDeferred).not.toHaveBeenCalled();
-    // [TEST-MOD #4420] the held target is Help & Support's default now.
-    expect(holdLaunchTarget).toHaveBeenCalledWith(
-      "/account/support",
-    );
+    expect(holdLaunchTarget).toHaveBeenCalledWith("/notifications");
   });
 
   test("unauthenticated → stashes target, does not navigate", () => {

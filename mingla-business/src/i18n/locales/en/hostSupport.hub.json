@@ -2,27 +2,8 @@
   "title": "Help & Support",
   "close": "Back",
   "opening": "Opening Help & Support",
-  "tabs": {
-    "label": "Help & Support sections",
-    "announcements": "Announcements",
-    "support": "Support",
-    "unread": "{{label}}, {{count}} unread"
-  },
-  "announcements": {
-    "load_error": "We couldn't load announcements just now.",
-    "try_again": "Try again",
-    "empty_title": "No news yet",
-    "empty_body": "When Mingla posts an update, it will show up here.",
-    "unread": "unread",
-    "back": "Back to announcements",
-    "action_heading": "What you need to do",
-    "mark_read_error": "We couldn't mark this as read. It will stay highlighted for now.",
-    "email_title": "Email me announcements",
-    "email_body": "Service notices from Mingla. On by default; turn off anytime. Push stays on.",
-    "email_label": "Email me announcements",
-    "email_error": "Couldn't save that preference. Try again."
-  },
   "support": {
+    "title": "Support",
     "switch_label": "Who to talk to",
     "ari": "Ari",
     "person": "A person",

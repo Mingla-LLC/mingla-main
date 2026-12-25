@@ -1,15 +1,21 @@
 /**
- * #4420 — where Help & Support opens (spec part 2, 4.1).
+ * #4420 — where Help & Support opens. #4931: it opens on support, always.
+ * Updates from Mingla live in the notifications list.
  *
- * Pure: no React, no AsyncStorage, no expo import. Replaces the retired
- * helpSupportLastTab.ts (the stored last-tab key is ignored, never read).
+ * Pure: no React, no AsyncStorage, no expo import.
  *
  * MINGLA-INVARIANT I-4420-HELP-ENTRY-NO-DEAD-LINK: every Help & Support
- * address, legacy ones included, resolves to Announcements or Support.
+ * address, legacy ones included, opens Support or the notifications list.
+ * An announcement's address opens the list on that announcement; the retired
+ * Community's addresses open the list; every other address opens Support.
  * Enforced by __tests__/issue_4420_help_support_entry.implementor.test.ts.
  */
+import {
+  NOTIFICATIONS_NEWS_ROUTE,
+  NOTIFICATIONS_ROUTE,
+  notificationsUpdateRoute,
+} from "../../constants/supportHostFacing";
 
-export type HelpSupportTab = "announcements" | "support";
 export type SupportMode = "ari" | "person";
 
 /** Raw route params as expo-router hands them over (any may be an array). */
@@ -25,10 +31,7 @@ export interface HelpSupportRouteParams {
 }
 
 export interface HelpSupportEntry {
-  tab: HelpSupportTab;
   mode: SupportMode;
-  /** The announcement to open in place, when the address names a real one. */
-  announcementId: string | null;
   /** Open "A person" on a new conversation (the closed thread's "Start a new request"). */
   startNew: boolean;
 }
@@ -69,46 +72,37 @@ export function entryNeedsConversationState(params: HelpSupportRouteParams): boo
   return true;
 }
 
+/**
+ * The notifications list address an old link means, or null when the link
+ * belongs to Support. Links keep arriving from phones and emails already sent.
+ */
+export function notificationsLinkFor(params: HelpSupportRouteParams): string | null {
+  const announcementId = firstParam(params.announcementId);
+  if (isUuid(announcementId)) return notificationsUpdateRoute(announcementId);
+  if (firstParam(params.new) === "1") return null;
+  const tab = firstParam(params.tab);
+  if (tab === "announcements") return NOTIFICATIONS_NEWS_ROUTE;
+  if (tab === "support" || tab === "guides") return null;
+  return tab === "community" || firstParam(params.section) || firstParam(params.communityPost)
+    ? NOTIFICATIONS_ROUTE
+    : null;
+}
+
 export function resolveHelpSupportEntry(input: {
   params: HelpSupportRouteParams;
-  unreadAnnouncements: number;
   hasOpenConversation: boolean;
 }): HelpSupportEntry {
   const { params } = input;
-  const unread = Number.isFinite(input.unreadAnnouncements) && input.unreadAnnouncements > 0;
-  const fallbackMode = defaultSupportMode(input.hasOpenConversation);
   const tab = firstParam(params.tab);
   const mode = firstParam(params.mode);
-  const announcementId = firstParam(params.announcementId);
-
-  if (isUuid(announcementId)) {
-    return { tab: "announcements", mode: fallbackMode, announcementId, startNew: false };
-  }
-  if (firstParam(params.new) === "1") {
-    return { tab: "support", mode: "person", announcementId: null, startNew: true };
-  }
-  if (tab === "announcements") {
-    return { tab: "announcements", mode: fallbackMode, announcementId: null, startNew: false };
-  }
-  if (tab === "support") {
-    // Payments, release detail and older builds send `tab=support` alone:
-    // they meant the support conversation, so it opens on a person.
-    return { tab: "support", mode: mode === "ari" ? "ari" : "person", announcementId: null, startNew: false };
-  }
-  if (tab === "guides") {
-    return { tab: "support", mode: "ari", announcementId: null, startNew: false };
-  }
-  if (tab === undefined && (mode === "ari" || mode === "person")) {
-    return { tab: "support", mode, announcementId: null, startNew: false };
-  }
-  // Legacy `tab=community` (any section or post), unknown values and no
-  // params at all share the default: unread news first, then Support.
-  return {
-    tab: unread ? "announcements" : "support",
-    mode: fallbackMode,
-    announcementId: null,
-    startNew: false,
-  };
+  if (firstParam(params.new) === "1") return { mode: "person", startNew: true };
+  // Payments, release detail and older builds send `tab=support` alone:
+  // they meant the support conversation, so it opens on a person.
+  if (tab === "support") return { mode: mode === "ari" ? "ari" : "person", startNew: false };
+  if (tab === "guides") return { mode: "ari", startNew: false };
+  if (tab === undefined && (mode === "ari" || mode === "person")) return { mode, startNew: false };
+  // Unknown values and no address at all: a person when a conversation is open, otherwise Ari.
+  return { mode: defaultSupportMode(input.hasOpenConversation), startNew: false };
 }
 
 /**

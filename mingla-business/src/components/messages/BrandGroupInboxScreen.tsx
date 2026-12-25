@@ -25,9 +25,8 @@ import { brandEnquiryThreadRoute } from "../../utils/brandEnquiryWaiting";
 import { brandInboxRowHref } from "../../utils/brandMessagesInbox";
 import { useBusinessMediaTranslation } from "../../i18n";
 import { brandGroupChat } from "../../constants/brandGroupChatTokens";
-import { HELP_SUPPORT_ARI_ROUTE, HELP_SUPPORT_NEW_CONVERSATION_ROUTE, HELP_SUPPORT_NEWS_ROUTE } from "../../constants/supportHostFacing";
+import { HELP_SUPPORT_ARI_ROUTE, HELP_SUPPORT_NEW_CONVERSATION_ROUTE, NOTIFICATIONS_NEWS_ROUTE } from "../../constants/supportHostFacing";
 import { SUPPORT_TICKETS_DISABLED_KEY, SUPPORT_TICKETS_STALE_TIME_MS, supportTicketKeys } from "../../hooks/supportTicketKeys";
-import { useCommunityUnreadCount } from "../../hooks/useCommunity";
 import { loadSupportScreens } from "../support/LazySupportScreens";
 import { color, space } from "../../constants/designSystem";
 import { describeUserFacingError } from "../../utils/paidPublishGuards";
@@ -59,7 +58,6 @@ function MinglaSupportGroup(): React.ReactElement {
     staleTime: SUPPORT_TICKETS_STALE_TIME_MS,
     queryFn: async () => (userId === null ? [] : (await loadSupportScreens()).listOwnSupportTickets(userId)),
   });
-  const { count: newsUnread } = useCommunityUnreadCount();
   const own = (tickets.data ?? []).filter((ticket) => ticket.requester_user_id === userId);
   const unread = own.filter((ticket) => ticket.last_sender_kind === "staff" && ticket.status !== "resolved" && ticket.status !== "closed").length;
   return (
@@ -118,17 +116,16 @@ function MinglaSupportGroup(): React.ReactElement {
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={newsUnread ? t("messages.support_news_unread_a11y", { count: newsUnread }) : t("messages.support_news")}
-        onPress={() => router.push(HELP_SUPPORT_NEWS_ROUTE as never)}
+        accessibilityLabel={t("messages.support_news")}
+        onPress={() => router.push(NOTIFICATIONS_NEWS_ROUTE as never)}
         style={({ pressed }) => [styles.supportRow, pressed && styles.supportRowPressed]}
         testID="messages-support-news"
       >
         <View style={styles.supportIcon}><Text style={styles.supportMark}>N</Text></View>
         <View style={styles.supportCopy}>
-          <Text style={[styles.supportTitle, newsUnread > 0 && styles.supportTitleUnread]}>{t("messages.support_news")}</Text>
+          <Text style={styles.supportTitle}>{t("messages.support_news")}</Text>
           <Text style={styles.supportText} numberOfLines={1}>{t("messages.support_news_sub")}</Text>
         </View>
-        {newsUnread > 0 ? <View style={styles.supportDot} /> : null}
       </Pressable>
     </View>
   );

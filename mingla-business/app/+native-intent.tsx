@@ -25,6 +25,7 @@
  *   R-5 owned host, served segment                  -> input unchanged (query + fragment intact)
  *   R-6 custom-scheme URL                           -> R-3/R-4/R-5 on its path; scheme is trusted
  *   R-7 anything throws                             -> "/"
+ *   R-8 custom scheme, `community/...` (#4931)       -> the screen that replaced it
  *
  * "/" is the correct landing because `app/index.tsx` already gates it: resolving ->
  * spinner, signed out -> BusinessWelcomeScreen, signed in -> the home dashboard.
@@ -161,6 +162,22 @@ const SERVED_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   "website-return",
 ]);
 
+/**
+ * R-8 — #4931: Community left this app, but its links are in emails and pushes
+ * already sent. An announcement opens in the notifications list, the rest of
+ * Community opens the list, and `community` alone is Help & Support. The same
+ * answers as `parseBusinessDeepLink`; a test runs both on the same links.
+ */
+function retiredCommunityPath(effectivePath: string): string | null {
+  const [head, section, id] = effectivePath.split("/").filter((part) => part.length > 0);
+  if (head !== "community") return null;
+  if (section === undefined) return "/account/support";
+  if (section !== "announcement") return "/notifications";
+  return /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id ?? "")
+    ? `/notifications?update=${id}`
+    : "/notifications?open=news";
+}
+
 /** `scheme:` prefix per RFC 3986. Anything without one is a relative path (R-1). */
 const ABSOLUTE_URL_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
@@ -205,6 +222,8 @@ export function redirectSystemPath({
       // segment (`mingla-business://connect-onboarding` parses to host
       // "connect-onboarding", pathname ""), so fold it back in before matching.
       effectivePath = url.host ? `/${url.host}${url.pathname}` : url.pathname;
+      const moved = retiredCommunityPath(effectivePath);
+      if (moved !== null) return moved;
     } else {
       // An absolute URL on a scheme we do not own.
       return HOME;

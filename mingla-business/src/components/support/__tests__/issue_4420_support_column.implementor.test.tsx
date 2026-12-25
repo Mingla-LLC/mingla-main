@@ -66,7 +66,6 @@ const mockInvalidate = jest.fn();
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mockInvalidate }) }));
 
 import { SupportColumn } from "../SupportColumn";
-import { HelpSupportHubTabs } from "../HelpSupportHubTabs";
 import { handleSegmentKeyDown, rovingTabIndex, segmentKeyTarget } from "../helpSupportRoute";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -200,7 +199,7 @@ describe("#4420 Support column", () => {
   });
   // #4420 rework 2 (P3-4). FAILS-ON-REVERT: drop aria-checked / aria-selected
   // and the web build exposes no selected state; this block fails.
-  test("5. the Ari / A person switch and the phone tabs expose their selected state", async () => {
+  test("5. the Ari / A person switch exposes its selected state", async () => {
     const renderer = await mount();
     const segments = (id: string): Node =>
       renderer.root.findAll((node) => node.props.testID === id && node.props.accessibilityRole === "radio" && typeof node.type !== "string")[0];
@@ -210,26 +209,14 @@ describe("#4420 Support column", () => {
     expect(segments("support-mode-person").props["aria-checked"]).toBe(true);
     expect(segments("support-mode-ari").props["aria-checked"]).toBe(false);
     await TestRenderer.act(async () => renderer.unmount());
-
-    let tabs!: Renderer;
-    await TestRenderer.act(async () => {
-      tabs = TestRenderer.create(<HelpSupportHubTabs active="support" onChange={jest.fn()} announcementsBadge={2} />);
-    });
-    const tabNodes = tabs.root.findAll((node) => node.props.accessibilityRole === "tab" && typeof node.props.onPress === "function" && typeof node.type !== "string");
-    expect(tabNodes).toHaveLength(2);
-    expect(tabNodes.map((node) => [node.props["aria-selected"], (node.props.accessibilityState as { selected: boolean }).selected])).toEqual([
-      [false, false],
-      [true, true],
-    ]);
-    await TestRenderer.act(async () => tabs.unmount());
   });
 });
 
 // #4420 rework 3 (G6, QA P3-2): Space selects the focused option of the
-// Ari / A person switch and of the phone tabs (Enter already did); arrows move,
+// Ari / A person switch (Enter already did); arrows move,
 // as the Website workspace tabs do. FAILS-ON-REVERT: without the onKeyDown
 // wiring (or segmentKeyTarget) these fail.
-describe("#4420 rework 3 keyboard on the switch and the tabs", () => {
+describe("#4420 rework 3 keyboard on the switch", () => {
   test("6. segmentKeyTarget: Space is the focused option, arrows wrap, other keys nothing", () => {
     const options = ["ari", "person"] as const;
     expect(segmentKeyTarget(" ", options, "person")).toBe("person");
@@ -240,7 +227,7 @@ describe("#4420 rework 3 keyboard on the switch and the tabs", () => {
     expect(segmentKeyTarget("a", options, "ari")).toBeNull();
   });
 
-  test("7. Space on A person selects it; Space on a tab selects that tab", async () => {
+  test("7. Space on A person selects it", async () => {
     const renderer = await mount();
     const segment = (id: string): Node =>
       renderer.root.findAll((node) => node.props.testID === id && typeof node.props.onKeyDown === "function")[0];
@@ -251,23 +238,6 @@ describe("#4420 rework 3 keyboard on the switch and the tabs", () => {
     expect(selectedMode(renderer)).toBe("person");
     expect(preventDefault).toHaveBeenCalled();
     await TestRenderer.act(async () => renderer.unmount());
-
-    const onChange = jest.fn();
-    let tabs!: Renderer;
-    await TestRenderer.act(async () => {
-      tabs = TestRenderer.create(<HelpSupportHubTabs active="support" onChange={onChange} />);
-    });
-    const tabNodes = tabs.root.findAll((node) => node.props.accessibilityRole === "tab" && typeof node.props.onKeyDown === "function" && typeof node.type !== "string");
-    expect(tabNodes).toHaveLength(2);
-    await TestRenderer.act(async () => {
-      (tabNodes[0].props.onKeyDown as (e: object) => void)({ nativeEvent: { key: " " } });
-    });
-    expect(onChange).toHaveBeenLastCalledWith("announcements");
-    await TestRenderer.act(async () => {
-      (tabNodes[0].props.onKeyDown as (e: object) => void)({ key: "ArrowRight" });
-    });
-    expect(onChange).toHaveBeenLastCalledWith("support");
-    await TestRenderer.act(async () => tabs.unmount());
   });
 });
 
@@ -287,7 +257,7 @@ describe("#4420 rework 5 orb colour and roving focus", () => {
     await TestRenderer.act(async () => renderer.unmount());
   });
 
-  test("9. roving tabindex: only the selected option is a tab stop, in the switch and the tabs", async () => {
+  test("9. roving tabindex: only the selected option is a tab stop", async () => {
     expect(rovingTabIndex(true)).toBe(0);
     expect(rovingTabIndex(false)).toBe(-1);
     const renderer = await mount();
@@ -297,14 +267,6 @@ describe("#4420 rework 5 orb colour and roving focus", () => {
     await press(renderer, "support-mode-person");
     expect([stop("support-mode-ari"), stop("support-mode-person")]).toEqual([-1, 0]);
     await TestRenderer.act(async () => renderer.unmount());
-
-    let tabs!: Renderer;
-    await TestRenderer.act(async () => {
-      tabs = TestRenderer.create(<HelpSupportHubTabs active="support" onChange={jest.fn()} />);
-    });
-    const tabNodes = tabs.root.findAll((node) => node.props.accessibilityRole === "tab" && typeof node.props.onKeyDown === "function" && typeof node.type !== "string");
-    expect(tabNodes.map((node) => node.props.tabIndex)).toEqual([-1, 0]);
-    await TestRenderer.act(async () => tabs.unmount());
   });
 
   test("10. arrows request focus on the newly selected option; Space does not move it", () => {

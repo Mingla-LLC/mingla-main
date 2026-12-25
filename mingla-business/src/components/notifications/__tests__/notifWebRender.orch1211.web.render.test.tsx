@@ -28,8 +28,6 @@
  *   revert line 145 to `const EXPAND_TRANSITION = LinearTransition.duration(...)`
  *   → the module import throws → all three tests below fail.
  *
- * Append-only: NEW file; modifies/deletes no existing test.
- *
  * Run:
  *   cd mingla-business && npx jest \
  *     --config jest.orch1211.notifweb.render.cjs --runInBand
@@ -38,21 +36,19 @@
 import React from "react";
 import ReactDOMServer from "react-dom/server";
 
-// ── Controllable inbox-hook mock (the screen's only data source) ──────────────
-// The hook itself (useBusinessNotifications) + its deleted_at filter + soft-delete
-// semantics are DO-NOT-TOUCH; here we only stand in for its return so we can drive
-// the populated / empty / error render branches deterministically on web.
+// ── The list's only data source is its `inbox` prop (#4931) ──────────────────
 type RowState = "populated" | "empty" | "error" | "loading";
-// `mock`-prefixed so jest's `jest.mock` factory-hoisting allows the reference.
-let mockRowState: RowState = "populated";
 
-const mockPopulatedRow = {
+const populatedRow = {
   id: "n1",
   user_id: "u1",
   brand_id: "b1",
   type: "stripe.payout.paid",
   title: "Payout sent to your bank",
-  body: "Your weekly payout of $420.00 is on the way.",
+  body: "Your weekly payout of $420.00 is on the way, and lands in two working days.",
+  short_line: "$420.00 is on the way",
+  picture_url: null,
+  stack: null,
   deep_link: null,
   read_at: null,
   deleted_at: null,
@@ -65,62 +61,70 @@ const mockPopulatedRow = {
 // under assertion (the inbox state TEXT is) — stub it to a no-op.
 jest.mock("../../ui/Icon", () => ({ Icon: () => null }));
 
-// Fully replace the hook module (do NOT requireActual — its real impl imports
-// services/supabase → expo-constants → expo-modules-core, which need `__DEV__` +
-// native modules absent under the node web render). The screen only consumes the
-// inbox hook + the `BusinessNotification` TYPE (erased at compile time).
-jest.mock("../../../hooks/useBusinessNotifications", () => {
-  return {
-    useBusinessNotificationsInbox: () => {
-      const notifications =
-        mockRowState === "populated" ? [mockPopulatedRow] : [];
-      return {
-        query: {
-          isLoading: mockRowState === "loading",
-          isError: mockRowState === "error",
-          isFetching: false,
-          refetch: () => Promise.resolve(),
-        },
-        notifications,
-        unreadCount: mockRowState === "populated" ? 1 : 0,
-        markAsRead: () => Promise.resolve(),
-        markAllAsRead: () => Promise.resolve(),
-        softDelete: () => Promise.resolve(),
-        clearRead: () => Promise.resolve(),
-        hasRead: false,
-      };
-    },
-  };
-});
+// The inbox hook's module reaches services/supabase → expo modules, which need
+// native modules absent here. The screen takes only types and pure rules from it.
+jest.mock("../../../hooks/useHostInbox", () => ({}));
+jest.mock("../../../hooks/useBusinessNotifications", () => ({}));
 
+import type { HostInbox } from "../../../hooks/useHostInbox";
 import { BusinessNotificationsScreen } from "../BusinessNotificationsScreen";
 
-function renderHtml(): string {
+const nothing = () => Promise.resolve();
+const removal = { count: 0, settled: Promise.resolve({ ok: true, count: 0 }), undo: () => Promise.resolve(true) };
+
+function renderHtml(state: RowState): string {
+  const inbox = {
+    query: { isLoading: state === "loading", isError: state === "error" },
+    rows: state === "populated" ? [populatedRow] : [],
+    news: [],
+    newsReady: true,
+    team: [],
+    teammate: false,
+    unreadCount: state === "populated" ? 1 : 0,
+    hasMore: false,
+    loadMore: nothing,
+    refresh: nothing,
+    markRead: nothing,
+    markAllRead: nothing,
+    remove: () => removal,
+    clearRead: () => removal,
+    removeStack: () => removal,
+    findUpdate: () => Promise.resolve("missing"),
+  } as unknown as HostInbox;
   return ReactDOMServer.renderToStaticMarkup(
-    <BusinessNotificationsScreen userId="u1" />,
+    <BusinessNotificationsScreen
+      inbox={inbox}
+      brandId="b1"
+      brandName="Lantern Room"
+      offline={false}
+      onBack={() => undefined}
+      onGo={nothing}
+      onOpenTeam={() => undefined}
+      onOpenSettings={() => undefined}
+    />,
   );
 }
 
 describe("ORCH-1211 — /notifications renders on WEB without the reanimated module-eval crash", () => {
   it("T-1: populated inbox renders the row title (no throw, no 'Something broke')", () => {
-    mockRowState = "populated";
-    const html = renderHtml();
+    const html = renderHtml("populated");
     expect(html).toContain("Payout sent to your bank");
+    expect(html).toContain("$420.00 is on the way");
+    // #4931: web has a real remove button, never a swipe.
+    expect(html).toContain("Remove Payout sent to your bank");
     expect(html).not.toContain("Something broke");
   });
 
   it("T-2: empty inbox renders the caught-up empty state (no throw)", () => {
-    mockRowState = "empty";
-    const html = renderHtml();
+    const html = renderHtml("empty");
     expect(html).toContain("You&#x27;re all caught up");
     expect(html).not.toContain("Something broke");
   });
 
-  it("T-6: error path renders the error state + Retry (no throw)", () => {
-    mockRowState = "error";
-    const html = renderHtml();
+  it("T-6: error path renders the error state + Try again (no throw)", () => {
+    const html = renderHtml("error");
     expect(html).toContain("Couldn&#x27;t load your notifications");
-    expect(html).toContain("Retry");
+    expect(html).toContain("Try again");
     expect(html).not.toContain("Something broke");
   });
 });

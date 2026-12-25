@@ -45,7 +45,8 @@ jest.mock("../../store/currentBrandStore", () => ({
   },
 }));
 
-const ROADMAP_TARGET = "/account/support";
+// #4931: the retired roadmap opens the notifications list.
+const ROADMAP_TARGET = "/notifications";
 
 describe("#3720 cold push through boot index → Home", () => {
   beforeEach(() => {
@@ -72,7 +73,7 @@ describe("#3720 cold push through boot index → Home", () => {
     ).toBe(true);
   });
 
-  test("roadmap deep link resolves to Community → Roadmap", () => {
+  test("roadmap deep link opens the notifications list", () => {
     expect(
       resolveBusinessNavTarget({
         type: "business.community_roadmap_updated",

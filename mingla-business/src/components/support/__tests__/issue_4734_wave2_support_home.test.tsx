@@ -161,7 +161,7 @@ describe("SC-19 hosts have one way in", () => {
     expect(messages).toContain("<MinglaSupportGroup />");
     expect(messages).toContain("router.push(HELP_SUPPORT_NEW_CONVERSATION_ROUTE as never)");
     expect(messages).toContain("router.push(HELP_SUPPORT_ARI_ROUTE as never)");
-    expect(messages).toContain("router.push(HELP_SUPPORT_NEWS_ROUTE as never)");
+    expect(messages).toContain("router.push(NOTIFICATIONS_NEWS_ROUTE as never)");
     expect(source("app/(tabs)/account.tsx")).not.toContain('label="Help & Support"');
     for (const file of ["app/venue/create.tsx", "src/components/venue/VenueAddressMatchPrompt.tsx", "src/components/venue/VenueCreatorWizard.tsx", "src/components/sites/setup/WebsiteSetupScreen.tsx"]) {
       const text = source(file);

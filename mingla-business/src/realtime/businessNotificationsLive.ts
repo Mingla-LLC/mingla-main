@@ -14,11 +14,10 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { supabase } from "../services/supabase";
 import { postHogService } from "../services/postHogService";
+import { type InboxRow, ledgerOf, patchRows, placeOf, putIn, takeOut } from "../utils/businessInbox";
 // The inbox row shape (hooks/useBusinessNotifications BusinessNotification). Declared here, not
 // imported, so this lazy chunk adds no edge back to the hook (I-PROPOSED-K require cycles).
-interface BusinessNotification {
-  id: string;
-  created_at: string;
+interface BusinessNotification extends InboxRow {
   [column: string]: unknown;
 }
 import {
@@ -31,7 +30,7 @@ import {
 export { notePostgresNotification, stopNotificationsLive } from "./notificationsLive";
 
 const SELECT_COLUMNS =
-  "id, user_id, brand_id, type, title, body, deep_link, read_at, deleted_at, in_app_suppressed_at, created_at, data";
+  "id, user_id, brand_id, type, title, body, deep_link, read_at, deleted_at, in_app_suppressed_at, created_at, data, short_line, picture_url, stack";
 
 /** Only an explicit false turns the broadcast path off; missing or unreadable means on. */
 export async function readNotificationsLiveFlag(): Promise<boolean> {
@@ -44,7 +43,7 @@ export async function readNotificationsLiveFlag(): Promise<boolean> {
   return data.is_enabled !== false;
 }
 
-/** Catch-up: the newest `limit` inbox rows, newest first (the same filter as the inbox read). */
+/** Catch-up: the newest `limit` rows of the list, newest first (the same filter as the list read). */
 export async function fetchBusinessNotificationsPage(
   userId: string,
   limit: number,
@@ -55,6 +54,7 @@ export async function fetchBusinessNotificationsPage(
     .select(SELECT_COLUMNS)
     .eq("user_id", userId)
     .or("type.like.stripe.%,type.like.business.%")
+    .is("stack", null)
     .is("deleted_at", null)
     .is("in_app_suppressed_at", null)
     .order("created_at", { ascending: false })
@@ -64,7 +64,10 @@ export async function fetchBusinessNotificationsPage(
   return data ?? [];
 }
 
-/** The rows a broadcast named (it carries ids only), with the inbox filter. */
+/**
+ * The rows a broadcast named (it carries ids only), From Mingla and Mingla team rows included. A
+ * row missing from the answer counts as gone, so a team row's own hidden mark is judged by placeOf.
+ */
 export async function fetchBusinessNotificationsByIds(
   userId: string,
   ids: string[],
@@ -74,13 +77,12 @@ export async function fetchBusinessNotificationsByIds(
     .from("notifications")
     .select(SELECT_COLUMNS)
     .eq("user_id", userId)
-    .or("type.like.stripe.%,type.like.business.%")
+    .or("type.like.stripe.%,type.like.business.%,stack.eq.mingla_team")
     .is("deleted_at", null)
-    .is("in_app_suppressed_at", null)
     .in("id", ids)
     .returns<BusinessNotification[]>();
   if (error) throw error;
-  return data ?? [];
+  return (data ?? []).filter((row) => placeOf(row) !== "hidden");
 }
 
 // A channel being removed keeps its topic until the removal finishes; supabase.channel() would
@@ -117,22 +119,25 @@ export function openPrivateUserChannel(
   };
 }
 
+/**
+ * Adds rows a broadcast or a catch-up brought. #4931: From Mingla rows go to their own list, and a
+ * row this device just removed stays out. Returns the ids the list did not hold before.
+ */
 export function upsertBusinessNotifications(
   queryClient: QueryClient,
   listKey: readonly unknown[],
   rows: readonly BusinessNotification[],
 ): string[] {
-  const inserted: string[] = [];
-  if (rows.length === 0) return inserted;
-  queryClient.setQueryData<readonly BusinessNotification[]>(listKey, (old = []) => {
-    const byId = new Map(old.map((n) => [n.id, n] as const));
-    for (const row of rows) {
-      if (!byId.has(row.id)) inserted.push(row.id);
-      byId.set(row.id, row);
-    }
-    return [...byId.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  });
-  return inserted;
+  if (rows.length === 0) return [];
+  const userId = String(listKey[1]);
+  const ledger = ledgerOf<BusinessNotification>(userId);
+  const shown = rows.map((row) => ledger.arrived(row)).filter((row): row is BusinessNotification => row !== null);
+  const held = new Set((queryClient.getQueryData<readonly BusinessNotification[]>(listKey) ?? []).map((n) => n.id));
+  const list = shown.filter((row) => placeOf(row) === "list");
+  // A live row can come before the first read; the read that follows keeps it.
+  if (list.length > 0) queryClient.setQueryData<readonly BusinessNotification[]>(listKey, (old = []) => old);
+  putIn(queryClient, userId, shown);
+  return list.filter((row) => !held.has(row.id)).map((row) => row.id);
 }
 
 export interface BusinessNotificationsLiveInput {
@@ -169,17 +174,11 @@ export function joinBusinessNotificationsLive({
     fetchPage: (limit) => fetchBusinessNotificationsPage(userId, limit),
     fetchByIds: (ids) => fetchBusinessNotificationsByIds(userId, ids),
     apply: (rows) => upsertBusinessNotifications(queryClient, listKey, rows),
-    // An update only patches a row the inbox already shows; it never adds one.
-    patch: (rows) => {
-      const byId = new Map(rows.map((r) => [r.id, r] as const));
-      queryClient.setQueryData<readonly BusinessNotification[]>(listKey, (old) =>
-        old === undefined ? old : old.map((n) => byId.get(n.id) ?? n),
-      );
-    },
+    // An update changes a row that is held, or brings back one restored on another device.
+    patch: (rows) => patchRows(queryClient, userId, rows),
     remove: (ids) => {
-      queryClient.setQueryData<readonly BusinessNotification[]>(listKey, (old) =>
-        old === undefined ? old : old.filter((n) => !ids.includes(n.id)),
-      );
+      for (const id of ids) ledgerOf(userId).gone(id);
+      takeOut(queryClient, userId, ids);
     },
     resync: () => {
       void queryClient.invalidateQueries({ queryKey: listKey }, { cancelRefetch: false });
