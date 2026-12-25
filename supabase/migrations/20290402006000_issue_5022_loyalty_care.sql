@@ -19,7 +19,8 @@ BEGIN
   -- A change whose day has already come is in force before everything stands still.
   PERFORM public.loyalty_promote_waiting(g.id) FROM public.loyalty_programs g
     WHERE g.card_id = p_card_id AND g.stage IN ('live','stopped') AND EXISTS (SELECT 1 FROM public.loyalty_cards k WHERE k.id = p_card_id AND k.clock_stopped_since IS NULL);
-  UPDATE public.loyalty_cards SET clock_stopped_since = now(), updated_at = now() WHERE id = p_card_id AND clock_stopped_since IS NULL RETURNING * INTO c;
+  -- Never before the last stop ended, even if this call began a moment earlier.
+  UPDATE public.loyalty_cards SET clock_stopped_since = GREATEST(now(), (SELECT max(p.to_at) FROM public.loyalty_pauses p WHERE p.card_id = p_card_id)), updated_at = now() WHERE id = p_card_id AND clock_stopped_since IS NULL RETURNING * INTO c;
   IF NOT FOUND THEN RETURN; END IF;
   PERFORM public.loyalty_say(h.account_id, c.id, 'paused', c.id::text || ':' || c.clock_stopped_since::date, 'Your card is paused',
     format('%s is paused for now. You keep everything, and no dates run out until it’s back.', c.brand_name), 'One of your loyalty cards is paused.')
@@ -31,7 +32,7 @@ END $fn$;
 CREATE FUNCTION public.loyalty_move_dates(p_card_id uuid, p_from timestamptz, p_gap interval) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 BEGIN
-  PERFORM 1 FROM public.loyalty_holders WHERE card_id = p_card_id ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id WHERE h.card_id = p_card_id ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h;
   UPDATE public.loyalty_programs SET last_earn_at = CASE WHEN last_earn_at > p_from THEN last_earn_at + p_gap ELSE last_earn_at END, last_use_at = last_use_at + p_gap, updated_at = now()
    WHERE card_id = p_card_id AND stage = 'closing' AND last_use_at > p_from;
   UPDATE public.loyalty_program_versions v SET starts_at = v.starts_at + p_gap FROM public.loyalty_programs g WHERE g.id = v.program_id AND g.card_id = p_card_id AND v.status = 'waiting' AND v.starts_at > p_from;
@@ -42,13 +43,16 @@ END $fn$;
 
 CREATE FUNCTION public.loyalty_start_clock(p_card_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE c public.loyalty_cards%ROWTYPE;
+DECLARE c public.loyalty_cards%ROWTYPE; v_to timestamptz;
 BEGIN
   PERFORM public.loyalty_lock_card(p_card_id);
   SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id AND clock_stopped_since IS NOT NULL;
   IF NOT FOUND THEN RETURN; END IF;
-  PERFORM public.loyalty_move_dates(c.id, c.clock_stopped_since, now() - c.clock_stopped_since);
-  INSERT INTO public.loyalty_pauses(card_id, from_at, to_at) VALUES (c.id, c.clock_stopped_since, now()) ON CONFLICT (card_id, from_at) DO UPDATE SET to_at = GREATEST(public.loyalty_pauses.to_at, EXCLUDED.to_at);
+  -- Never before it stopped, even if this call began a moment earlier.
+  v_to := GREATEST(now(), c.clock_stopped_since);
+  -- If loyalty was already off for all of Mingla, nothing has run out since then.
+  PERFORM public.loyalty_move_dates(c.id, LEAST(c.clock_stopped_since, (SELECT o.off_at FROM public.loyalty_off_times o WHERE o.on_at IS NULL)), v_to - c.clock_stopped_since);
+  INSERT INTO public.loyalty_pauses(card_id, from_at, to_at) VALUES (c.id, c.clock_stopped_since, v_to) ON CONFLICT (card_id, from_at) DO UPDATE SET to_at = GREATEST(public.loyalty_pauses.to_at, EXCLUDED.to_at);
   UPDATE public.loyalty_cards SET clock_stopped_since = NULL, updated_at = now() WHERE id = c.id;
 END $fn$;
 
@@ -60,7 +64,7 @@ END $fn$;
 -- next round.
 CREATE FUNCTION public.loyalty_flag_moved() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE v_off timestamptz; v_gap interval; c record; x record;
+DECLARE v_off timestamptz; v_gap interval; v_stopped timestamptz; c record; x record;
 BEGIN
   IF NOT NEW.is_enabled THEN
     IF NOT EXISTS (SELECT 1 FROM public.loyalty_off_times WHERE on_at IS NULL) THEN
@@ -68,15 +72,20 @@ BEGIN
     END IF;
     RETURN NULL;
   END IF;
-  UPDATE public.loyalty_off_times SET on_at = now() WHERE on_at IS NULL RETURNING off_at INTO v_off;
-  FOR c IN SELECT k.id, k.clock_stopped_since FROM public.loyalty_cards k WHERE v_off < now()
+  UPDATE public.loyalty_off_times SET on_at = GREATEST(now(), off_at) WHERE on_at IS NULL RETURNING off_at INTO v_off;
+  -- The rounds before the cards: the daily look takes a card's round, then the
+  -- card, so neither is ever waiting for the other.
+  PERFORM 1 FROM public.loyalty_card_rounds ORDER BY card_id FOR UPDATE;
+  FOR c IN SELECT k.id FROM public.loyalty_cards k WHERE v_off < now()
       AND (EXISTS (SELECT 1 FROM public.loyalty_holders h WHERE h.card_id = k.id) OR EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.card_id = k.id AND g.stage IN ('live','stopped','closing'))) ORDER BY k.id LOOP
     PERFORM public.loyalty_lock_card(c.id);
+    -- Read now that the card is ours: its clock may have moved while we waited.
+    SELECT k.clock_stopped_since INTO v_stopped FROM public.loyalty_cards k WHERE k.id = c.id;
     -- A change whose day came before loyalty went off was already in force.
     FOR x IN SELECT g.id FROM public.loyalty_programs g JOIN public.loyalty_program_versions v ON v.program_id = g.id AND v.status = 'waiting' AND v.starts_at <= v_off WHERE g.card_id = c.id ORDER BY g.id LOOP
       PERFORM public.loyalty_promote_waiting(x.id);
     END LOOP;
-    v_gap := CASE WHEN c.clock_stopped_since IS NULL THEN now() ELSE GREATEST(c.clock_stopped_since, v_off) END - v_off
+    v_gap := CASE WHEN v_stopped IS NULL THEN now() ELSE GREATEST(v_stopped, v_off) END - v_off
       - COALESCE((SELECT sum(LEAST(p.to_at, now()) - GREATEST(p.from_at, v_off)) FROM public.loyalty_pauses p WHERE p.card_id = c.id AND p.to_at > v_off), interval '0');
     IF v_gap > interval '0' THEN PERFORM public.loyalty_move_dates(c.id, v_off, v_gap); END IF;
   END LOOP;
@@ -240,6 +249,7 @@ $o$, $n$    -- #5022: as above; no receipt is written, so nothing counts as done
 
     v_deleted_at := statement_timestamp();
 $n$);
+DROP FUNCTION pg_temp.issue_5022_patch(text, text, text);
 
 -- After a brand is gone. Never stands in the way. If it fails, the 15-minute job finds the card.
 CREATE FUNCTION public.loyalty_note_brand() RETURNS trigger
@@ -316,7 +326,7 @@ BEGIN
         v_counts := public.loyalty_deal(g.live_version_id)->'counts';
         FOR x IN SELECT b.id, b.amount, b.round, CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint ELSE v_low END AS need,
                         CASE WHEN g.kind = 'visits' THEN b.promise->'counts' ELSE v_counts END AS counts
-                   FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = g.id ORDER BY h.id FOR UPDATE OF h LOOP
+                   FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id JOIN auth.users u ON u.id = h.account_id WHERE b.program_id = g.id ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
           CONTINUE WHEN x.amount <= 0 OR x.amount >= x.need OR x.amount * 2 < x.need OR public.loyalty_anything_on(c.brand_id, x.counts, g.closing_at, g.last_earn_at);
           INSERT INTO public.loyalty_entries(balance_id, amount, kind, round, reason) VALUES (x.id, x.need - x.amount, 'topped_up', x.round, 'Nothing was on before the program ended');
           IF g.kind = 'visits' THEN PERFORM public.loyalty_settle_rounds(x.id); END IF;
@@ -329,8 +339,8 @@ BEGIN
   END LOOP;
 
   -- Holds that ran out, and rewards that ended.
-  FOR x IN SELECT h.id FROM public.loyalty_holders h WHERE h.card_id = c.id AND EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id
-      AND (r.state = 'held' AND r.held_until <= now() OR r.state = 'ready' AND r.expires_at <= now())) ORDER BY h.id FOR UPDATE OF h LOOP
+  FOR x IN SELECT h.id FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id WHERE h.card_id = c.id AND EXISTS (SELECT 1 FROM public.loyalty_rewards r WHERE r.holder_id = h.id
+      AND (r.state = 'held' AND r.held_until <= now() OR r.state = 'ready' AND r.expires_at <= now())) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
     PERFORM public.loyalty_free_holds(x.id);
   END LOOP;
   IF c.host_left_at IS NULL THEN PERFORM public.loyalty_check_refusals(c.id); END IF;
@@ -345,8 +355,8 @@ BEGIN
 
   -- Twelve months without a visit: a warning a month before, then stamps and
   -- points lapse. Rewards already earned keep their own date.
-  FOR x IN SELECT h.id, h.account_id, public.loyalty_quiet_end(h) AS ends FROM public.loyalty_holders h WHERE h.card_id = c.id AND public.loyalty_quiet_end(h) <= current_date + 31
-             AND EXISTS (SELECT 1 FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.stage <> 'closed' WHERE b.holder_id = h.id AND b.amount > 0) ORDER BY h.id FOR UPDATE OF h LOOP
+  FOR x IN SELECT h.id, h.account_id, public.loyalty_quiet_end(h) AS ends FROM public.loyalty_holders h JOIN auth.users u ON u.id = h.account_id WHERE h.card_id = c.id AND public.loyalty_quiet_end(h) <= current_date + 31
+             AND EXISTS (SELECT 1 FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.stage <> 'closed' WHERE b.holder_id = h.id AND b.amount > 0) ORDER BY h.id FOR KEY SHARE OF u FOR UPDATE OF h LOOP
     -- Never without a warning at least a week old.
     IF x.ends > current_date OR NOT EXISTS (SELECT 1 FROM public.loyalty_messages m WHERE m.account_id = x.account_id AND m.kind = 'quiet_warning'
         AND m.about = c.id::text || ':' || x.ends AND m.created_at <= now() - interval '7 days') THEN
@@ -381,6 +391,7 @@ DECLARE x record; v_n bigint := 0;
 BEGIN
   FOR x IN SELECT DISTINCT e.balance_id, b.holder_id FROM public.loyalty_entries e JOIN public.loyalty_balances b ON b.id = e.balance_id
             WHERE e.created_at < now() - interval '24 months' ORDER BY b.holder_id, e.balance_id LIMIT 2000 LOOP
+    PERFORM public.loyalty_lock_account((SELECT h.account_id FROM public.loyalty_holders h WHERE h.id = x.holder_id));
     PERFORM 1 FROM public.loyalty_holders WHERE id = x.holder_id FOR UPDATE;
     UPDATE public.loyalty_balances b SET opening_amount = b.opening_amount + s.amount, opening_earned = b.opening_earned + s.earned, folded_through = s.last
       FROM (SELECT sum(e.amount)::bigint AS amount, COALESCE(sum(e.amount) FILTER (WHERE e.kind IN ('stamp','stamp_off','points','points_back')), 0)::bigint AS earned, max(e.id) AS last
@@ -520,7 +531,9 @@ BEGIN
         PERFORM public.loyalty_nightly_check(x.id);
         UPDATE public.loyalty_card_rounds SET checked_on = current_date WHERE card_id = x.id;
         PERFORM public.loyalty_fold_totals(x.id);
-      EXCEPTION WHEN OTHERS THEN
+      EXCEPTION
+        WHEN lock_not_available OR deadlock_detected OR serialization_failure OR SQLSTATE 'PT409' THEN v_failed := v_failed + 1;
+        WHEN OTHERS THEN
         GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
         v_failed := v_failed + 1;
         PERFORM public.loyalty_alert('nightly_failed', x.id::text || ':' || current_date, x.brand_id, jsonb_build_object('error', left(v_error, 200)));

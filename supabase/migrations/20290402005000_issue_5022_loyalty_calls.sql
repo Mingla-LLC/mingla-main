@@ -123,6 +123,7 @@ BEGIN
    WHERE h.card_id = p_card_id AND h.account_id = v_user AND (public.loyalty_serving(c.brand_id) OR c.host_left_at IS NOT NULL AND public.loyalty_flag());
   IF NOT FOUND THEN RETURN public.loyalty_refusal('not_available'); END IF;
   IF EXISTS (SELECT 1 FROM public.loyalty_rewards WHERE holder_id = v_holder AND state = 'held' AND held_until <= now()) THEN
+    PERFORM public.loyalty_lock_account(v_user);
     PERFORM 1 FROM public.loyalty_holders WHERE id = v_holder FOR UPDATE;
     PERFORM public.loyalty_free_holds(v_holder);
   END IF;
@@ -314,6 +315,7 @@ BEGIN
   v_zone := public.loyalty_timezone(c.brand_id);
   IF c.clock_stopped_since IS NOT NULL THEN PERFORM public.loyalty_refuse('clock_stopped'); END IF;
   PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
+  PERFORM public.loyalty_lock_account(h.account_id);
   SELECT * INTO h FROM public.loyalty_holders WHERE id = p_holder_id FOR UPDATE;
   -- From the program's first day, 90 days back at most, never ahead.
   v_today := (now() AT TIME ZONE v_zone)::date;
@@ -369,6 +371,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE x record;
 BEGIN
   PERFORM 1 FROM public.loyalty_programs p JOIN public.loyalty_holders h ON h.card_id = p.card_id WHERE h.id = p_holder_id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE OF p;
+  PERFORM public.loyalty_lock_account((SELECT account_id FROM public.loyalty_holders WHERE id = p_holder_id));
   PERFORM 1 FROM public.loyalty_holders WHERE id = p_holder_id FOR UPDATE;
   IF NOT public.loyalty_day_has_stamp(p_holder_id, p_day) THEN PERFORM public.loyalty_refuse('nothing_that_day'); END IF;
   UPDATE public.loyalty_sources s SET removed_at = now(), stands = false, by_user = p_by, reason = p_reason FROM public.loyalty_visits v
@@ -445,6 +448,7 @@ DECLARE v_user uuid := auth.uid(); h public.loyalty_holders%ROWTYPE; c public.lo
 BEGIN
   IF v_user IS NULL THEN PERFORM public.loyalty_refuse('not_signed_in'); END IF;
   IF p_action = 'ask' THEN
+    PERFORM public.loyalty_lock_account(v_user);
     SELECT * INTO h FROM public.loyalty_holders WHERE card_id = p_card_id AND account_id = v_user FOR UPDATE;
     SELECT * INTO c FROM public.loyalty_cards WHERE id = h.card_id;
     IF h.id IS NULL OR c.host_left_at IS NOT NULL OR NOT public.loyalty_serving(c.brand_id) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
@@ -470,6 +474,7 @@ BEGIN
     IF q.account_id = v_user THEN PERFORM public.loyalty_refuse('own_card'); END IF;
     IF p_answer IS NULL OR p_answer NOT IN ('added','not_found') THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
     PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
+    PERFORM public.loyalty_lock_account(q.account_id);
     SELECT * INTO h FROM public.loyalty_holders WHERE card_id = c.id AND account_id = q.account_id FOR UPDATE;
     SELECT * INTO q FROM public.loyalty_requests WHERE id = p_request_id FOR UPDATE;
     IF q.answer IS NOT NULL THEN PERFORM public.loyalty_refuse('already_answered'); END IF;
@@ -492,7 +497,7 @@ END $fn$;
 CREATE FUNCTION public.loyalty_admin_once(p_action text, p_reason text, p_brand_id uuid DEFAULT NULL, p_args jsonb DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_user uuid := auth.uid(); c public.loyalty_cards%ROWTYPE; r public.loyalty_rewards%ROWTYPE; h public.loyalty_holders%ROWTYPE; v_reason text := NULLIF(btrim(p_reason), ''); v_code text; v_more text;
-  v_search text := btrim(left(p_args->>'search', 60)); v_people jsonb;
+  v_search text := btrim(left(p_args->>'search', 60)); v_people jsonb; v_usual jsonb; v_num numeric; v_den numeric;
 BEGIN
   IF v_user IS NULL OR NOT public.is_admin_user() THEN PERFORM public.loyalty_refuse('not_allowed'); END IF;
   -- Partners may look. Only Mingla's own admins change anything.
@@ -517,12 +522,14 @@ BEGIN
            new_people_until = CASE stage WHEN 'live' THEN now() ELSE new_people_until END, lock_version = lock_version + 1, updated_at = now()
      WHERE card_id = c.id AND stage IN ('live','stopped','closing');
   ELSIF p_action = 'resume' THEN
+    v_usual := public.loyalty_usual_spend(p_brand_id, public.loyalty_brand_currency(p_brand_id));
+    SELECT num, den INTO v_num, v_den FROM public.loyalty_card_share(p_brand_id, '{}', v_usual);
     -- Each goes back to where it was: stopped by the host, closing, or live.
     UPDATE public.loyalty_programs SET stopped_by = 'host', host_stopped = false, lock_version = lock_version + 1, updated_at = now() WHERE card_id = c.id AND stopped_by = 'mingla' AND host_stopped;
     UPDATE public.loyalty_programs SET closing_from = 'live', stopped_by = NULL, lock_version = lock_version + 1, updated_at = now() WHERE card_id = c.id AND stage = 'closing' AND stopped_by IN ('refusals','mingla');
     UPDATE public.loyalty_programs SET stage = 'live', stopped_by = NULL, new_people_until = NULL, lock_version = lock_version + 1, updated_at = now()
      WHERE card_id = c.id AND stage = 'stopped' AND stopped_by IN ('refusals','mingla');
-    IF FOUND THEN PERFORM public.loyalty_must_fit(p_brand_id); END IF;
+    IF FOUND THEN PERFORM public.loyalty_must_fit(p_brand_id, v_usual, v_num, v_den); END IF;
     UPDATE public.loyalty_cards SET refusals_from = now(), updated_at = now() WHERE id = c.id;
   ELSIF p_action = 'stop_clock' THEN
     PERFORM public.loyalty_stop_clock(c.id);
@@ -535,6 +542,7 @@ BEGIN
     IF p_action = 'add_visit' THEN PERFORM public.loyalty_add_day(h.id, (p_args->>'on')::date, v_user, 'Mingla: ' || left(v_reason, 180));
     ELSE PERFORM public.loyalty_remove_day(h.id, (p_args->>'on')::date, v_user, 'Mingla: ' || left(v_reason, 180)); END IF;
   ELSIF p_action = 'uphold_missing' THEN
+    PERFORM public.loyalty_lock_account((SELECT x.account_id FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id WHERE y.id = (p_args->>'rewardId')::uuid AND x.card_id = c.id));
     SELECT x.* INTO h FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id WHERE y.id = (p_args->>'rewardId')::uuid AND x.card_id = c.id FOR UPDATE OF x;
     SELECT * INTO r FROM public.loyalty_rewards WHERE id = (p_args->>'rewardId')::uuid AND missing_at IS NOT NULL AND state = 'used';
     IF h.id IS NULL OR r.id IS NULL THEN PERFORM public.loyalty_refuse('not_available'); END IF;
