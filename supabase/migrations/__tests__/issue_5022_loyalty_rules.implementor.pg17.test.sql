@@ -10,7 +10,7 @@
 -- loyalty_must_fit from cancel_close, start or resume and T-CANCEL, T-START or
 -- T-RESUME fails; set live_version_id after the rounds are filled and T-NEXT
 -- fails; use the typed spend after 20 check-ins and T-TYPED fails; drop the
--- shared 150 ms in loyalty_note and Q-LOCKED fails; drop a wrapper's retry and
+-- shared 120 ms in loyalty_note and Q-LOCKED fails; drop a wrapper's retry and
 -- B-BUSY fails.
 
 BEGIN;
@@ -342,17 +342,17 @@ BEGIN
   -- Twenty tickets in one save, and the notes can't be written.
   PERFORM pg_temp.brand('z'); PERFORM pg_temp.event('ze', 'z'); PERFORM pg_temp.live('z', pg_temp.draft('visits', 6)); PERFORM pg_temp.person('zoe'); PERFORM pg_temp.buy('zo', 'ze', 'zoe', 20); PERFORM pg_temp.buy('zp', 'ze', 'zoe', 20); PERFORM pg_temp.buy('zq', 'ze', 'zoe', 20);
   CREATE TRIGGER aa_jam BEFORE INSERT ON public.loyalty_queue FOR EACH ROW EXECUTE FUNCTION pg_temp.jam();
-  PERFORM set_config('loy.jam', '0.1', true), set_config('loy.fail', 'yes', true), set_config('loyalty.note_ms', '', true);
+  PERFORM set_config('loy.jam', '0.1', true), set_config('loy.fail', 'yes', true), set_config('loy.keep', 'yes', true), set_config('loyalty.note_ms', '', true);
   v_was := nextval('tries'); v_from := clock_timestamp(); UPDATE public.tickets SET status = 'used', used_at = now() WHERE order_id = pg_temp.u('zo'); v_ms := extract(epoch FROM clock_timestamp() - v_from) * 1000;
   PERFORM pg_temp.eq('Q-LOCKED one wait for the whole save, not twenty', (nextval('tries') - v_was - 1) || ' in ' || (SELECT count(*) FROM public.tickets WHERE order_id = pg_temp.u('zo') AND used_at IS NOT NULL), '1 in 20');
   RAISE NOTICE 'the save took % ms', round(v_ms);
-  -- Slow, but it works: they stop once they have cost 150 ms between them.
+  -- Slow, but it works: they stop once they have cost 120 ms between them.
   PERFORM set_config('loy.jam', '0.06', true), set_config('loy.fail', 'no', true), set_config('loyalty.note_ms', '', true);
   v_was := nextval('tries'); UPDATE public.tickets SET status = 'used', used_at = now() WHERE order_id = pg_temp.u('zp');
   v_was := nextval('tries') - v_was - 1; PERFORM pg_temp.ok('Q-SLOW ' || v_was || ' ' || current_setting('loyalty.note_ms'), v_was BETWEEN 1 AND 3);
   DROP TRIGGER aa_jam ON public.loyalty_queue;
   -- The rest are found.
-  PERFORM set_config('loyalty.note_ms', '', true); PERFORM public.loyalty_sweep(); PERFORM pg_temp.work();
+  PERFORM set_config('loy.keep', '', true), set_config('loyalty.note_ms', '', true); PERFORM public.loyalty_sweep(); PERFORM pg_temp.work();
   PERFORM pg_temp.eq('Q-FOUND', (SELECT count(*)::text FROM public.loyalty_sources WHERE event_id = pg_temp.u('ze') AND stands), '40');
   UPDATE public.tickets SET status = 'used', used_at = now() WHERE order_id = pg_temp.u('zq');
   PERFORM pg_temp.eq('Q-SMALL a batch is twenty', public.loyalty_run_queue(500)->>'done', '20');
