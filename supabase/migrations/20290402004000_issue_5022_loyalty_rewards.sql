@@ -200,6 +200,7 @@ DECLARE
   g public.loyalty_programs%ROWTYPE; v public.loyalty_program_versions%ROWTYPE; b public.loyalty_balances%ROWTYPE; w jsonb; v_event uuid; v_today date; v_code text; v_more text;
 BEGIN
   IF v_user IS NULL THEN PERFORM public.loyalty_refuse('not_signed_in'); END IF;
+  PERFORM public.loyalty_lock_account(v_user);
   SELECT x.* INTO h FROM public.loyalty_holders x WHERE x.account_id = v_user AND x.id = COALESCE(
     (SELECT y.holder_id FROM public.loyalty_rewards y WHERE y.id = p_reward_id),
     (SELECT y.holder_id FROM public.loyalty_balances y JOIN public.loyalty_holders z ON z.id = y.holder_id AND z.account_id = v_user WHERE y.program_id = p_program_id AND p_reward_id IS NULL))
@@ -255,6 +256,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_user uuid := auth.uid(); h public.loyalty_holders%ROWTYPE; r public.loyalty_rewards%ROWTYPE; v_code text; v_more text;
 BEGIN
   IF v_user IS NULL THEN PERFORM public.loyalty_refuse('not_signed_in'); END IF;
+  PERFORM public.loyalty_lock_account(v_user);
   SELECT x.* INTO h FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id AND y.id = p_reward_id WHERE x.account_id = v_user FOR UPDATE OF x;
   IF NOT FOUND OR NOT public.loyalty_serving((SELECT brand_id FROM public.loyalty_cards WHERE id = h.card_id)) THEN PERFORM public.loyalty_refuse('not_available'); END IF;
   SELECT * INTO r FROM public.loyalty_rewards WHERE id = p_reward_id FOR UPDATE;
@@ -384,6 +386,7 @@ BEGIN
   IF NOT v_found THEN PERFORM public.loyalty_refuse('not_here'); END IF;
   SELECT h.id INTO v_holder FROM public.loyalty_holders h JOIN public.loyalty_cards c ON c.id = h.card_id WHERE c.brand_id = v_brand AND h.account_id = v_account;
   IF v_holder IS NOT NULL THEN
+    PERFORM public.loyalty_lock_account(v_account);
     PERFORM 1 FROM public.loyalty_holders WHERE id = v_holder FOR UPDATE;
     PERFORM public.loyalty_free_holds(v_holder);
   END IF;
@@ -402,6 +405,8 @@ BEGIN
   PERFORM public.loyalty_must_give(p_event_id);
   SELECT brand_id INTO v_brand FROM public.events WHERE id = p_event_id;
   -- One at a time per guest: two taps at once cannot both work.
+  PERFORM public.loyalty_lock_account((SELECT x.account_id FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id AND y.id = p_reward_id
+    JOIN public.loyalty_cards k ON k.id = x.card_id AND k.brand_id = v_brand));
   SELECT x.* INTO h FROM public.loyalty_holders x JOIN public.loyalty_rewards y ON y.holder_id = x.id AND y.id = p_reward_id
     JOIN public.loyalty_cards k ON k.id = x.card_id AND k.brand_id = v_brand FOR UPDATE OF x;
   IF NOT FOUND OR NOT public.loyalty_serving(v_brand) THEN PERFORM public.loyalty_refuse('not_available'); END IF;

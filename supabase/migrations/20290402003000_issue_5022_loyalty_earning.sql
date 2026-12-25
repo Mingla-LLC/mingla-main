@@ -94,9 +94,10 @@ BEGIN
   END LOOP;
 
   -- What was not named is spread by price, in line with the money that was
-  -- still there once the add-ons had gone back.
+  -- still there once the add-ons and the named tickets had gone back.
   v_in := v_in - v_extra;
-  v_off := CASE WHEN v_back <= 0 OR v_in <= 0 THEN 0 WHEN v_back >= v_in THEN v_sum ELSE LEAST(v_sum, v_back * v_lines / v_in) END;
+  v_left := v_in - (v_lines - v_sum);
+  v_off := CASE WHEN v_back <= 0 OR v_in <= 0 THEN 0 WHEN v_back >= v_left THEN v_sum ELSE LEAST(v_sum, v_back * v_sum / v_left) END;
   v_all := v_all - v_extra_all;
   FOR v_i IN 1 .. cardinality(v_ids) LOOP
     ticket_id := v_ids[v_i];
@@ -285,6 +286,7 @@ CREATE FUNCTION public.loyalty_hold_card(p_card_id uuid, p_account_id uuid) RETU
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE h public.loyalty_holders%ROWTYPE;
 BEGIN
+  PERFORM public.loyalty_lock_account(p_account_id);
   INSERT INTO public.loyalty_holders(card_id, account_id) VALUES (p_card_id, p_account_id) ON CONFLICT (card_id, account_id) DO NOTHING;
   IF FOUND THEN INSERT INTO public.loyalty_tallies(card_id, people) VALUES (p_card_id, 1); END IF;
   SELECT * INTO h FROM public.loyalty_holders WHERE card_id = p_card_id AND account_id = p_account_id FOR UPDATE;
@@ -393,6 +395,7 @@ BEGIN
     -- Undone, passed on and checked in again before anyone looked: the first
     -- one goes back, then the new one counts.
     PERFORM 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage <> 'draft' ORDER BY p.id FOR SHARE;
+    PERFORM public.loyalty_lock_account(v_owner);
     PERFORM 1 FROM public.loyalty_holders y WHERE y.card_id = c.id AND y.account_id = v_owner FOR UPDATE;
     UPDATE public.loyalty_sources z SET stands = false WHERE z.kind = p_kind AND z.subject_id = p_id;
     FOR x IN SELECT v.id, v.holder_id, v.host_day FROM public.loyalty_visits v WHERE v.id IN (SELECT z.visit_id FROM public.loyalty_sources z WHERE z.kind = p_kind AND z.subject_id = p_id) LOOP
@@ -598,6 +601,12 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
   BEGIN
     v_note := public.loyalty_reconcile(q.subject_kind, q.subject_id);
+    -- A refund that names one ticket of several lands on one that was never
+    -- used first. Who came has changed, so it may now be another one's.
+    IF q.subject_kind = 'ticket' AND q.action IN ('earn','undo') THEN
+      PERFORM public.loyalty_reconcile('order', t.order_id) FROM public.tickets t WHERE t.id = q.subject_id AND EXISTS (SELECT 1 FROM public.refunds r
+        JOIN public.refund_line_items x ON x.refund_id = r.id WHERE r.order_id = t.order_id AND r.status = 'succeeded');
+    END IF;
     UPDATE public.loyalty_queue SET done_at = now(), outcome = v_note, last_error = NULL WHERE id = q.id;
     RETURN true;
   EXCEPTION
