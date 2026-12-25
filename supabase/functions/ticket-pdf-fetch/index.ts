@@ -34,6 +34,7 @@ import { minglaLogoUrl } from "../_shared/brandAssets.ts";
 // copy of it. This endpoint read `is_master` and therefore handed a multi-day
 // guest the wrong day's PDF — and then cached it.
 import {
+  type ChosenOccurrence,
   collapseDaysToRange,
   resolveChosenOccurrence,
 } from "../_shared/chosenOccurrence.ts";
@@ -125,11 +126,14 @@ function pdfInput(
   event: EventRow,
   tickets: readonly OrderTicketRow[],
   md: Pick<EventDateRow, "start_at" | "end_at" | "timezone"> | null,
-  dateLines: string[] = [],
+  dateLines: string[],
+  // The one day being named, when the host gave it its own title or place. A
+  // list of days carries those on its lines instead.
+  onlyDay: ChosenOccurrence | null,
 ): TicketPdfInput {
   return {
     event: {
-      title: event.title ?? "your event",
+      title: onlyDay?.override_title?.trim() || event.title || "your event",
       startAtIso: md?.start_at ?? null,
       // ORCH-0877 — propagate master end_at into the PDF date line so
       // cross-midnight events render correctly on the downloaded ticket.
@@ -137,7 +141,8 @@ function pdfInput(
       timezone: (md?.timezone && md.timezone.length > 0
         ? md.timezone
         : event.timezone) ?? "UTC",
-      locationText: event.location_text ?? null,
+      locationText: onlyDay?.override_location?.trim() ||
+        (event.location_text ?? null),
       brandName: event.brands?.name ?? "your host",
       ...(dateLines.length > 0 ? { dateLines } : {}),
     },
@@ -199,7 +204,9 @@ async function signHeldTicketsPdf(
 ): Promise<string> {
   const dates = supabase
     .from("event_dates")
-    .select("id, start_at, end_at, timezone, is_master")
+    .select(
+      "id, start_at, end_at, timezone, is_master, override_title, override_location",
+    )
     .eq("event_id", order.event_id);
   const [event, { data: eventDates, error: datesErr }] = await Promise.all([
     loadEvent(supabase, order.event_id),
@@ -210,14 +217,21 @@ async function signHeldTicketsPdf(
   if (datesErr) {
     throw new Error(`held_tickets_dates_lookup_failed:${datesErr.message}`);
   }
-  const { occurrence, dateLines } = heldTicketsDate({
+  const { occurrence, dateLines, onlyDay } = heldTicketsDate({
     held,
     all,
     eventDates: (eventDates ?? []) as EventDateRow[],
     orderEventDateId: order.event_date_id,
     orderBookedStartAt: order.booked_start_at,
   });
-  const input = pdfInput(order, event, held, occurrence, dateLines);
+  const input = pdfInput(
+    order,
+    event,
+    held,
+    occurrence,
+    dateLines,
+    onlyDay,
+  );
   const pdfPath = await heldTicketsPdfPath(order.id, input);
 
   const existing = await signPdf(supabase, pdfPath);
@@ -277,19 +291,23 @@ async function lazyBackfillPdf(
   // that has a date must get it back.
   const ticketDays = daysOfTickets(tickets);
   const ticketRange = collapseDaysToRange(ticketDays);
-  const chosenDate = ticketRange
+  // The booked start is laid over it here: the resolver drops the date's own
+  // title and place when it does that.
+  const orderDate = ticketRange ? null : await resolveChosenOccurrence(
+    supabase,
+    order.id,
+    event.id,
+    order.event_date_id ?? null,
+    "[ticket-pdf-fetch]",
+  );
+  const baseDate = ticketRange ?? orderDate;
+  const chosenDate = order.booked_start_at && (baseDate || !order.event_date_id)
     ? {
-      ...ticketRange,
-      start_at: order.booked_start_at || ticketRange.start_at,
+      end_at: baseDate?.end_at ?? null,
+      timezone: baseDate?.timezone ?? null,
+      start_at: order.booked_start_at,
     }
-    : await resolveChosenOccurrence(
-      supabase,
-      order.id,
-      event.id,
-      order.event_date_id ?? null,
-      "[ticket-pdf-fetch]",
-      order.booked_start_at ?? null,
-    );
+    : baseDate;
   if (!chosenDate && (order.event_date_id || masterErr)) {
     throw new Error(
       `lazy_backfill_date_lookup_failed:${masterErr?.message ?? "order_date"}`,
@@ -307,7 +325,14 @@ async function lazyBackfillPdf(
     : [];
   await renderAndUpload(
     supabase,
-    pdfInput(order, event, tickets, md, dateLines),
+    pdfInput(
+      order,
+      event,
+      tickets,
+      md,
+      dateLines,
+      ticketDays.length === 1 ? ticketDays[0] : orderDate,
+    ),
     pdfPath,
   );
 

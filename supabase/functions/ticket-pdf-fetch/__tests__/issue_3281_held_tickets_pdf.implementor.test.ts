@@ -496,14 +496,16 @@ test("a failed date read never stores a wrong day when every ticket is held", as
     assert(text.includes(event_date_id ? "23 Aug" : "21 Aug"), text);
   }
   // Only the order's own date fails: the master must not stand in for it.
-  reset({
-    orderOver: { event_date_id: day(3).id },
-    tickets: [ticket("a")],
-    dates,
-  });
-  world.fail.add("one");
-  assertEquals((await download()).status, 500);
-  assertEquals(uploads(), []);
+  for (const booked_start_at of ["2026-08-23T19:15:00+00:00", null]) {
+    reset({
+      orderOver: { event_date_id: day(3).id, booked_start_at },
+      tickets: [ticket("a")],
+      dates,
+    });
+    world.fail.add("one");
+    assertEquals((await download()).status, 500);
+    assertEquals(uploads(), []);
+  }
   // Only the master fails: an order with its own date does not need it.
   world.fail = new Set(["master"]);
   assert((await downloadPdf()).text.includes("23 Aug"));
@@ -542,6 +544,41 @@ test("a paid guest's own start time is named on their ticket's day", async () =>
   });
   const { text } = await downloadPdf();
   assert(text.includes("22 Aug") && /7:15|19:15/.test(text), text);
+});
+
+test("a guest with one day at another venue is sent to that venue", async () => {
+  const moved = {
+    ...day(3),
+    override_title: "Closing Night",
+    override_location: "Lekki Hall",
+  };
+  const dates = [{ ...day(1), is_master: true }, { ...moved, is_master: false }];
+  const gone = ticket("gone", { status: "refunded" });
+  for (const booked_start_at of [null, "2026-08-23T19:15:00+00:00"]) {
+    for (const extra of [[], [gone]]) {
+      // The day is on the ticket, or only on the order.
+      for (const onTicket of [true, false]) {
+        reset({
+          orderOver: { event_date_id: moved.id, booked_start_at },
+          tickets: [ticket("a", {}, onTicket ? [moved] : []), ...extra],
+          dates,
+        });
+        const { text } = await downloadPdf();
+        assert(text.includes("Lekki Hall") && !text.includes("Yaba"), text);
+        assert(text.includes("Closing Night"), text);
+        assert(text.includes("23 Aug"), text);
+        assertEquals(/7:15|19:15/.test(text), booked_start_at !== null, text);
+      }
+    }
+  }
+});
+
+test("a booked start with no date of its own is still named", async () => {
+  reset({
+    orderOver: { booked_start_at: "2026-08-25T19:15:00+00:00" },
+    tickets: [ticket("a")],
+  });
+  assert((await downloadPdf()).text.includes("25 Aug"));
 });
 
 test("a guest who kept many dates sees every one, clear of the QR code", async () => {

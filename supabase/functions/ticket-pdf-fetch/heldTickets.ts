@@ -79,7 +79,11 @@ export function heldTicketsDate(input: {
   eventDates: readonly EventDateRow[];
   orderEventDateId: string | null;
   orderBookedStartAt: string | null;
-}): { occurrence: ChosenOccurrence | null; dateLines: string[] } {
+}): {
+  occurrence: ChosenOccurrence | null;
+  dateLines: string[];
+  onlyDay: ChosenOccurrence | null;
+} {
   const heldDays = daysOfTickets(input.held);
   const master = input.eventDates.find((d) => d.is_master === true) ?? null;
   const orderDate = daysOfTickets(input.all).length === 0
@@ -91,6 +95,7 @@ export function heldTicketsDate(input: {
       ? { ...chosen, start_at: input.orderBookedStartAt }
       : chosen ?? master,
     dateLines: heldDays.length >= 2 ? formatChosenOccurrenceList(heldDays) : [],
+    onlyDay: heldDays.length === 1 ? heldDays[0] : orderDate,
   };
 }
 
