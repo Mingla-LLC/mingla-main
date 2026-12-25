@@ -389,7 +389,7 @@ END $charges$;
 -- ═══ Locks and grants ══════════════════════════════════════════════════════
 -- Raced by hand with two sessions: a trip refund against a trip checkout, and
 -- two one-ticket Stripe refunds of one order, and a Stripe refund against the
--- charge of an instalment. The settling functions' order: the order row, the
+-- charge of an instalment and against a Host or dashboard refund. The settling functions' order: the order row, the
 -- trip's lock, the tickets, then the order's status.
 DO $locks$
 DECLARE s text; v text; o integer; l integer; t integer; u integer;
@@ -406,6 +406,9 @@ BEGIN
     t := position('UPDATE public.tickets t' IN v);
     u := position('UPDATE public.orders' IN v);
     PERFORM pg_temp.rt_is((o > 0 AND o < l AND l < t AND t < u)::text, 'true', s || ' locks in order');
+    IF s NOT LIKE '%finalize%' THEN
+      PERFORM pg_temp.rt_is((v LIKE '%FOR UPDATE OF t2%')::text, 'true', s || ' locks the tickets it chooses');
+    END IF;
   END LOOP;
   v := pg_get_functiondef('public.issue_2097_record_buyer_refund(uuid,uuid,bigint,text,text)'::regprocedure);
   PERFORM pg_temp.rt_is((v LIKE '%LIMIT q.quantity%FOR UPDATE OF t ON CONFLICT DO NOTHING;%END LOOP;%'

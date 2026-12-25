@@ -27,11 +27,13 @@
 --    One line can have several refund rows, one per instalment, each carrying
 --    the full quantity; they are read as one.
 -- 4. Two one-ticket refunds recorded at the same moment could choose the same
---    ticket, and the second was dropped silently. Each ticket is now locked as
---    it is chosen, so the second waits and takes the next one. The tickets are
---    locked, not the order: this function already holds the instalment (through
---    issue_4522_refund_payout_hold) and will need the event, and instalment
---    charges and late signs take those with the order in another sequence.
+--    ticket, and the second was dropped silently; a Stripe refund and a
+--    dashboard or Host refund could do the same. All four pickers now lock
+--    each ticket as they choose it, so the second waits and takes the next
+--    one. The Stripe path locks the tickets, not the order: it already holds
+--    the instalment (through issue_4522_refund_payout_hold) and will need the
+--    event, and instalment charges and late signs take those with the order in
+--    another sequence.
 --
 -- In all four pickers a line's own tickets go before old tickets that carry no
 -- line, so an unlabelled ticket is left for the line that needs it.
@@ -160,14 +162,42 @@ $new$);
 
 $old$, '');
     PERFORM pg_temp.issue_3281_settle_patch(v_sig,
-      $old$      ORDER BY t2.created_at ASC
+      $old$    WHERE t.id IN (
+      SELECT t2.id
+      FROM public.tickets t2
+      WHERE t2.order_id = v_order.id
+        AND t2.ticket_type_id = v_line_item.ticket_type_id
+        AND t2.status = 'valid'
+        -- #4830: a refund line voids its own paid tickets, never a free one;
+        -- free tickets follow through issue_4830_reconcile_free (D-2).
+        AND (t2.order_line_item_id IS NULL OR v_line_item.order_line_item_id IS NULL
+             OR t2.order_line_item_id = v_line_item.order_line_item_id)
+        AND NOT EXISTS (SELECT 1 FROM public.order_line_items fl
+                         WHERE fl.id = t2.order_line_item_id AND fl.free_with_line_item_id IS NOT NULL)
+      ORDER BY t2.created_at ASC
       LIMIT v_line_item.quantity
     );
   END LOOP;
 $old$,
-      $new$      ORDER BY (t2.order_line_item_id IS NULL), t2.created_at, t2.id
+      $new$    -- issue #3281 — an array is worked out once. IN may run its query again
+    -- for each ticket, and with a lock and a limit each run takes another.
+    WHERE t.id = ANY (ARRAY(
+      SELECT t2.id
+      FROM public.tickets t2
+      WHERE t2.order_id = v_order.id
+        AND t2.ticket_type_id = v_line_item.ticket_type_id
+        AND t2.status = 'valid'
+        -- #4830: a refund line voids its own paid tickets, never a free one;
+        -- free tickets follow through issue_4830_reconcile_free (D-2).
+        AND (t2.order_line_item_id IS NULL OR v_line_item.order_line_item_id IS NULL
+             OR t2.order_line_item_id = v_line_item.order_line_item_id)
+        AND NOT EXISTS (SELECT 1 FROM public.order_line_items fl
+                         WHERE fl.id = t2.order_line_item_id AND fl.free_with_line_item_id IS NOT NULL)
+      ORDER BY (t2.order_line_item_id IS NULL), t2.created_at, t2.id
       LIMIT v_line_item.quantity
-    );
+      -- issue #3281 — a ticket a Stripe refund is setting aside is not ours.
+      FOR UPDATE OF t2
+    ));
   END LOOP;
 
   -- issue #3281 — after the tickets: a free pass goes only when they do.
@@ -207,15 +237,43 @@ SELECT pg_temp.issue_3281_settle_patch(
 $old$, '');
 SELECT pg_temp.issue_3281_settle_patch(
   'public.biz_refund_order_commit_from_webhook(uuid,text,integer,character,integer,text)',
-  $old$        ORDER BY t2.created_at ASC
+  $old$      WHERE t.id IN (
+        SELECT t2.id
+        FROM public.tickets t2
+        WHERE t2.order_id = p_order_id
+          AND t2.ticket_type_id = v_line.ticket_type_id
+          AND t2.status = 'valid'
+          -- #4830: a refund line voids its own paid tickets, never a free one;
+          -- free tickets follow through issue_4830_reconcile_free (D-2).
+          AND (t2.order_line_item_id IS NULL OR v_line.order_line_item_id IS NULL
+               OR t2.order_line_item_id = v_line.order_line_item_id)
+          AND NOT EXISTS (SELECT 1 FROM public.order_line_items fl
+                           WHERE fl.id = t2.order_line_item_id AND fl.free_with_line_item_id IS NOT NULL)
+        ORDER BY t2.created_at ASC
         LIMIT v_line.quantity
       );
     END LOOP;
   END IF;
 $old$,
-  $new$        ORDER BY (t2.order_line_item_id IS NULL), t2.created_at, t2.id
+  $new$      -- issue #3281 — an array is worked out once. IN may run its query again
+      -- for each ticket, and with a lock and a limit each run takes another.
+      WHERE t.id = ANY (ARRAY(
+        SELECT t2.id
+        FROM public.tickets t2
+        WHERE t2.order_id = p_order_id
+          AND t2.ticket_type_id = v_line.ticket_type_id
+          AND t2.status = 'valid'
+          -- #4830: a refund line voids its own paid tickets, never a free one;
+          -- free tickets follow through issue_4830_reconcile_free (D-2).
+          AND (t2.order_line_item_id IS NULL OR v_line.order_line_item_id IS NULL
+               OR t2.order_line_item_id = v_line.order_line_item_id)
+          AND NOT EXISTS (SELECT 1 FROM public.order_line_items fl
+                           WHERE fl.id = t2.order_line_item_id AND fl.free_with_line_item_id IS NOT NULL)
+        ORDER BY (t2.order_line_item_id IS NULL), t2.created_at, t2.id
         LIMIT v_line.quantity
-      );
+        -- issue #3281 — a ticket a Stripe refund is setting aside is not ours.
+        FOR UPDATE OF t2
+      ));
     END LOOP;
   END IF;
 
