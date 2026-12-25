@@ -181,34 +181,38 @@ LANGUAGE sql SECURITY DEFINER SET search_path TO '' AS $fn$
 $fn$;
 
 -- ── What a program looks like to its host ───────────────────────────────────
-CREATE FUNCTION public.loyalty_host_program(p_program_id uuid) RETURNS jsonb
+CREATE FUNCTION public.loyalty_host_program(p_program_id uuid, p_usual jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   g public.loyalty_programs%ROWTYPE; v public.loyalty_program_versions%ROWTYPE; w public.loyalty_program_versions%ROWTYPE;
-  v_zone text; v_people bigint; v_back bigint; v_away bigint; v_owed bigint; v_worth numeric; v_low bigint; v_per bigint; s jsonb;
+  v_zone text; v_people bigint; v_back bigint; v_away bigint; v_owed bigint; v_worth numeric; v_low bigint; v_per bigint; v_brand uuid; v_open boolean; v_num numeric; v_den numeric;
 BEGIN
   SELECT * INTO g FROM public.loyalty_programs WHERE id = p_program_id;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  SELECT public.loyalty_timezone(c.brand_id) INTO v_zone FROM public.loyalty_cards c WHERE c.id = g.card_id;
+  SELECT public.loyalty_timezone(c.brand_id), c.brand_id INTO v_zone, v_brand FROM public.loyalty_cards c WHERE c.id = g.card_id;
   SELECT * INTO v FROM public.loyalty_program_versions x WHERE x.id = COALESCE(public.loyalty_version_now(g.id),
     (SELECT y.id FROM public.loyalty_program_versions y WHERE y.program_id = g.id AND y.status = 'draft'));
   SELECT * INTO w FROM public.loyalty_program_versions x WHERE x.program_id = g.id AND x.status = 'waiting' AND x.id <> v.id;
   v_low := public.loyalty_low_price(v.rewards);
   v_per := GREATEST(1, v.usual_spend_minor / g.step_minor);
+  -- Points are owed until the last day to use them. A reward on hold is counted
+  -- below, so the points set aside for it are not counted here as well.
+  v_open := g.kind = 'points' AND g.stage <> 'closed' AND (g.last_use_at IS NULL OR public.loyalty_reward_ends(g.id, g.last_use_at) > now());
   SELECT count(*), count(*) FILTER (WHERE h.last_visit_on > current_date - 30 AND h.first_visit_on < h.last_visit_on),
          count(*) FILTER (WHERE CASE WHEN g.kind = 'visits' THEN (b.promise->>'visitsNeeded')::bigint - GREATEST(b.amount, 0) = 1
            ELSE v_low - b.amount BETWEEN 1 AND v_per END),
-         count(*) FILTER (WHERE g.kind = 'points' AND b.amount >= v_low),
+         count(*) FILTER (WHERE v_open AND s.free >= v_low),
          COALESCE(sum((SELECT max((r.value->>'worthMinor')::bigint) FROM jsonb_array_elements(v.rewards) r
-                        WHERE g.kind = 'points' AND (r.value->>'price')::bigint <= b.amount)), 0)
+                        WHERE v_open AND (r.value->>'price')::bigint <= s.free)), 0)
     INTO v_people, v_back, v_away, v_owed, v_worth
-    FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id WHERE b.program_id = g.id;
+    FROM public.loyalty_balances b JOIN public.loyalty_holders h ON h.id = b.holder_id
+    CROSS JOIN LATERAL (SELECT CASE WHEN v_open AND b.amount >= v_low THEN public.loyalty_can_spend(b.id) ELSE 0 END AS free) s WHERE b.program_id = g.id;
   SELECT v_owed + count(*), v_worth + COALESCE(sum(r.worth_minor), 0) INTO v_owed, v_worth
-    FROM public.loyalty_rewards r WHERE r.program_id = g.id AND (r.state = 'ready' OR r.state = 'held') AND r.expires_at > now();
-  s := public.loyalty_work_out(g.step_minor, v.usual_spend_minor, 1000, false, jsonb_build_object('kind', g.kind,
-    'visitsNeeded', v.visits_needed, 'rewards', v.rewards, 'freeEvents', v.usual_spend_minor = 0), 0);
+    FROM public.loyalty_rewards r WHERE r.program_id = g.id AND (r.state = 'ready' AND public.loyalty_reward_ends(g.id, r.expires_at) > now() OR r.state = 'held' AND (r.points_price IS NULL OR r.held_until > now()));
+  -- The same number the 30% check goes by.
+  SELECT num, den INTO v_num, v_den FROM public.loyalty_program_share(g.id, COALESCE(p_usual, public.loyalty_usual_spend(v_brand, public.loyalty_brand_currency(v_brand))));
   RETURN jsonb_build_object('programId', g.id, 'kind', g.kind, 'stage', g.stage, 'lockVersion', g.lock_version,
-    'givebackBps', v.giveback_bps, 'usualSpendMinor', v.usual_spend_minor, 'backBps', s->'backBps',
+    'givebackBps', v.giveback_bps, 'usualSpendMinor', v.usual_spend_minor, 'backBps', div(20000 * v_num + v_den, 2 * v_den),
     'deal', public.loyalty_deal(v.id),
     'change', CASE WHEN w.id IS NOT NULL THEN jsonb_build_object('startsOn', (w.starts_at AT TIME ZONE v_zone)::date, 'deal', public.loyalty_deal(w.id)) END,
     'stoppedBy', CASE WHEN g.stage = 'stopped' THEN g.stopped_by END, 'people', v_people, 'cameBackThisMonth', v_back,
@@ -285,7 +289,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   v_user uuid := auth.uid(); c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; v_quote jsonb; v_deal jsonb; v_old jsonb; v_cmp jsonb;
   v_id uuid; v_currency text; v_people bigint := 0; v_worse_on date; v_version uuid; v_out jsonb; v_merged jsonb; x record; v_code text; v_more text;
-  w jsonb; v_starts timestamptz; v_live public.loyalty_program_versions%ROWTYPE;
+  v_num numeric; v_den numeric; v_starts timestamptz; v_live public.loyalty_program_versions%ROWTYPE;
 BEGIN
   IF NOT public.loyalty_may(p_brand_id, v_user, 'edit') THEN PERFORM public.loyalty_refuse('not_allowed'); END IF;
   IF NOT public.loyalty_on(p_brand_id) THEN PERFORM public.loyalty_refuse('off'); END IF;
@@ -304,6 +308,7 @@ BEGIN
     END IF;
     IF g.stage = 'closing' OR g.id IS NOT NULL AND g.currency <> v_currency THEN PERFORM public.loyalty_refuse('wrong_stage'); END IF;
 
+    SELECT num, den INTO v_num, v_den FROM public.loyalty_card_share(p_brand_id);
     v_quote := public.loyalty_sums(p_brand_id, jsonb_build_array(p_program));
     IF v_quote->>'blocked' IS NOT NULL THEN PERFORM public.loyalty_refuse(v_quote->>'blocked', jsonb_build_object('quote', v_quote)); END IF;
     v_deal := public.loyalty_clean_draft(p_brand_id, g.id, p_program, v_quote);
@@ -329,9 +334,8 @@ BEGIN
       v_old := public.loyalty_deal(v_live.id);
       v_cmp := public.loyalty_compare(v_old, v_deal, g.currency);
       v_merged := v_cmp->'merged';
-      -- The better of old and new can give back more than either on its own.
-      w := public.loyalty_work_out(g.step_minor, (v_quote->>'usualSpendMinor')::bigint, 1000, false, v_merged || jsonb_build_object('freeEvents', v_quote->>'usualSpendFrom' = 'free'), 0);
-      PERFORM public.loyalty_must_fit(p_brand_id, g.kind, (w->>'num')::numeric, (w->>'den')::numeric, v_quote);
+      -- What is removed stays for 90 days, so swapping again and again adds up.
+      IF jsonb_array_length(v_merged->'rewards') > 24 THEN PERFORM public.loyalty_refuse('too_many_rewards'); END IF;
 
       IF g.kind = 'visits' THEN
         IF v_cmp->'better' <> '[]' OR v_cmp->'worse' <> '[]' OR v_old->'rewards' <> v_deal->'rewards' THEN
@@ -366,6 +370,7 @@ BEGIN
       SELECT count(*) INTO v_people FROM public.loyalty_balances WHERE program_id = g.id;
     END IF;
     UPDATE public.loyalty_programs SET live_version_id = COALESCE(v_version, live_version_id), lock_version = lock_version + 1, updated_at = now() WHERE id = g.id;
+    PERFORM public.loyalty_must_fit(p_brand_id, v_num, v_den, v_quote);
 
     v_out := jsonb_build_object('ok', true, 'program', public.loyalty_host_program(g.id), 'better', v_cmp->'better', 'worse', v_cmp->'worse',
       'worseStartsOn', v_worse_on, 'people', v_people, 'quote', v_quote, 'saved', NOT p_preview);
@@ -396,7 +401,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 $fn$;
 
 -- ── Closing ─────────────────────────────────────────────────────────────────
--- 90 days to finish, then 90 to use. A program nobody holds closes at once.
+-- 90 days to finish, then 90 to use. A program nobody holds closes at once,
+-- unless a check-in made before this has not been worked out yet: then the
+-- 15-minute job closes it if it turns out nobody is on it.
 CREATE FUNCTION public.loyalty_close_program(p_program_id uuid, p_tell boolean DEFAULT true) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE g public.loyalty_programs%ROWTYPE; v_held boolean;
@@ -405,7 +412,8 @@ BEGIN
   IF g.stage NOT IN ('live','stopped') THEN RETURN; END IF;
   PERFORM public.loyalty_promote_waiting(g.id);
   UPDATE public.loyalty_program_versions SET status = 'replaced' WHERE program_id = g.id AND status = 'waiting';
-  v_held := EXISTS (SELECT 1 FROM public.loyalty_balances WHERE program_id = g.id);
+  v_held := EXISTS (SELECT 1 FROM public.loyalty_balances WHERE program_id = g.id)
+    OR EXISTS (SELECT 1 FROM public.loyalty_cards c CROSS JOIN LATERAL public.loyalty_unanswered(c.brand_id, g.started_at) u WHERE c.id = g.card_id);
   UPDATE public.loyalty_programs SET stage = CASE WHEN v_held THEN 'closing' ELSE 'closed' END, closing_from = g.stage, closing_at = now(),
          last_earn_at = CASE WHEN v_held THEN now() + interval '90 days' ELSE now() END,
          last_use_at = CASE WHEN v_held THEN now() + interval '180 days' ELSE now() END,
@@ -480,7 +488,12 @@ BEGIN
       v_usual := public.loyalty_usual_spend(c.brand_id, g.currency);
       IF (v_usual->>'enough')::boolean AND (v_usual->>'minor')::bigint > 0 THEN
         UPDATE public.loyalty_program_versions SET usual_spend_minor = (v_usual->>'minor')::bigint WHERE id = v_version;
+      ELSIF (v_usual->>'minor')::bigint > 0 AND EXISTS (SELECT 1 FROM public.loyalty_program_versions WHERE id = v_version AND usual_spend_minor = 0) THEN
+        PERFORM public.loyalty_refuse('not_free');
       END IF;
+      -- So is how far away the first reward is.
+      IF g.kind = 'points' AND (SELECT (public.loyalty_work_out(g.step_minor, v.usual_spend_minor, v.giveback_bps, false, public.loyalty_deal(v.id), 0)->>'tooFar')::boolean
+                                  FROM public.loyalty_program_versions v WHERE v.id = v_version) THEN PERFORM public.loyalty_refuse('too_far'); END IF;
       UPDATE public.loyalty_program_versions SET status = 'live', starts_at = now() WHERE id = v_version;
       UPDATE public.loyalty_programs SET stage = 'live', started_at = now(), live_version_id = v_version WHERE id = g.id;
       PERFORM public.loyalty_must_fit(c.brand_id);

@@ -155,11 +155,13 @@ BEGIN
   FOR r IN UPDATE public.loyalty_rewards SET held_until = NULL, held_event_id = NULL,
              state = CASE WHEN points_price IS NOT NULL THEN 'released' WHEN public.loyalty_reward_ends(program_id, expires_at) <= now() THEN 'expired' ELSE 'ready' END
             WHERE holder_id = p_holder_id AND state = 'held' AND held_until <= now()
-            RETURNING id, (SELECT o.held_event_id FROM public.loyalty_rewards o WHERE o.id = loyalty_rewards.id) AS event_id,
+            RETURNING id, balance_id, (SELECT o.held_event_id FROM public.loyalty_rewards o WHERE o.id = loyalty_rewards.id) AS event_id,
               (SELECT o.held_until FROM public.loyalty_rewards o WHERE o.id = loyalty_rewards.id) AS ran_out_at LOOP
     SELECT card_id INTO v_card FROM public.loyalty_holders WHERE id = p_holder_id;
     INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind, event_id, created_at) VALUES (r.id, v_card, 'lapsed', r.event_id, r.ran_out_at);
     IF r.event_id IS NOT NULL THEN PERFORM public.loyalty_check_refusals(v_card); END IF;
+    -- The check-in behind it may have been undone while it was on hold.
+    PERFORM public.loyalty_settle_rounds(r.balance_id);
   END LOOP;
 END $fn$;
 
@@ -359,7 +361,7 @@ END $fn$;
 
 CREATE FUNCTION public.loyalty_door_card_once(p_event_id uuid, p_ref text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE v_brand uuid; s record; v_account uuid; v_found boolean := false; v_working boolean := false; v_order uuid; v_code text; v_more text; v_holder uuid;
+DECLARE v_brand uuid; s record; v_account uuid; v_found boolean := false; v_working boolean := false; v_note text; v_code text; v_more text; v_holder uuid;
 BEGIN
   PERFORM public.loyalty_must_give(p_event_id);
   SELECT brand_id INTO v_brand FROM public.events WHERE id = p_event_id;
@@ -373,8 +375,8 @@ BEGIN
     -- busy is enough to say "working": nobody stands there while we try the rest.
     CONTINUE WHEN v_working;
     BEGIN
-      PERFORM public.loyalty_reconcile(s.kind, s.id);
-      UPDATE public.loyalty_queue SET done_at = now(), outcome = 'door', last_error = NULL WHERE subject_kind = s.kind AND subject_id = s.id AND done_at IS NULL;
+      v_note := public.loyalty_reconcile(s.kind, s.id);
+      UPDATE public.loyalty_queue SET done_at = now(), outcome = CASE WHEN v_note = 'no_account' THEN v_note ELSE 'door' END, last_error = NULL WHERE subject_kind = s.kind AND subject_id = s.id AND done_at IS NULL;
     EXCEPTION WHEN SQLSTATE 'LY001' THEN RAISE;
       WHEN OTHERS THEN v_working := true;
     END;
@@ -432,11 +434,15 @@ BEGIN
       UPDATE public.loyalty_rewards SET state = CASE WHEN points_price IS NULL THEN 'ready' ELSE 'released' END, held_until = NULL, held_event_id = NULL,
              expires_at = GREATEST(expires_at, LEAST(expires_at, GREATEST(first_ends_at, now())) + interval '30 days') WHERE id = r.id RETURNING expires_at INTO r.expires_at;
       INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind, by_user, event_id, note) VALUES (r.id, c.id, 'refused', v_user, p_event_id, v_words);
+      PERFORM public.loyalty_settle_rounds(r.balance_id);
+      -- Unless the check-in behind it has been undone: then it is not back.
+      IF EXISTS (SELECT 1 FROM public.loyalty_rewards x WHERE x.id = r.id AND x.state <> 'taken_back') THEN
       PERFORM public.loyalty_say(h.account_id, c.id, 'cant_give', r.id::text || ':' || (extract(epoch FROM now()))::bigint, 'Your reward is back',
         CASE WHEN r.points_price IS NULL THEN format('Back on your card: %s, until %s.', public.loyalty_mid(r.reward->>'title'),
             public.loyalty_day_words((r.expires_at AT TIME ZONE public.loyalty_timezone(c.brand_id))::date))
           ELSE format('%s couldn’t give you %s, so your points are back on your card.', c.brand_name, public.loyalty_mid(r.reward->>'title')) END,
         'A reward is back on one of your loyalty cards.', ARRAY['push'], jsonb_build_object('rewardId', r.id));
+      END IF;
       PERFORM public.loyalty_check_refusals(c.id);
     END IF;
   END IF;
@@ -464,6 +470,8 @@ BEGIN
   END IF;
   INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind, by_user, event_id, note) VALUES (r.id, v_card, p_why, p_by, p_event_id, p_note);
   INSERT INTO public.loyalty_tallies(card_id, rewards, worth_minor) VALUES (v_card, -1, -r.worth_minor);
+  -- The check-in behind it may have been undone after it was used.
+  PERFORM public.loyalty_settle_rounds(r.balance_id);
 END $fn$;
 
 -- Closed to phones: the database lets everyone run a new function by default.

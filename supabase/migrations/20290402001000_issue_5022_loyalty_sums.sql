@@ -3,7 +3,7 @@
 --
 -- MINGLA-INVARIANT: I-5022-LOYALTY-DOOR-RIGHTS | issue #5022 | opening a guest's card and giving a reward need scan rights for this event, a current seat the brand gave (or an accepted invitation to this event by name), and the event to be on now
 -- MINGLA-INVARIANT: I-5022-LOYALTY-ONE-LOCK-ORDER | issue #5022 | locks are taken card, then programs by id, then guests by id; nothing that holds a guest waits for a card or a program
--- MINGLA-INVARIANT: I-5022-LOYALTY-SUMS | issue #5022 | visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and nothing over 30% or over 12 usual visits can be saved, started, started again or brought back from closing
+-- MINGLA-INVARIANT: I-5022-LOYALTY-SUMS | issue #5022 | visits needed, points prices and give-back are worked out in one place, loyalty_work_out, in whole numbers, always rounding in the host's favour, and the 30% limit is measured in one place, loyalty_card_share: the richest deal any guest can hold on every program that can still earn, at what people really spend
 -- MINGLA-INVARIANT: I-5022-LOYALTY-OWN-SEATS | issue #5022 | a team seat Mingla granted itself (granted_via = 'mingla_admin') never counts as the brand's own seat in a loyalty call
 
 BEGIN;
@@ -21,6 +21,7 @@ LANGUAGE sql IMMUTABLE SET search_path TO '' AS $fn$
     ('over_thirty', 'This gives back more than 30% of sales. Lower it to carry on.'),
     ('not_free', 'People paid for your recent events, so this can’t count as free.'),
     ('too_far', 'The first reward is too many visits away. Pick a smaller one or give back more.'),
+    ('too_many_rewards', 'You’ve swapped rewards too many times in 90 days. Keep some of the ones you have, or try again later.'),
     ('too_many_days_off', 'You can block 60 days a year, and not the same weekday every week.'),
     ('has_holders', 'People are collecting on this, so it can’t be deleted. You can close it instead.'),
     ('wrong_stage', 'This program can’t do that right now.'),
@@ -286,18 +287,84 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
   SELECT ceil(COALESCE(NULLIF(count(*) FILTER (WHERE ahead), 0), count(*) FILTER (WHERE NOT ahead)) / 3.0)::integer FROM days
 $fn$;
 
--- What the live programs on a card give back, as an exact share of sales.
-CREATE FUNCTION public.loyalty_live_share(p_brand_id uuid, p_leave_out text[], OUT num numeric, OUT den numeric)
+-- What one program gives back at its richest, as an exact share of sales: what
+-- new people get, a change that is waiting, and every deal a guest still
+-- holds, whichever is the most. p_new is a deal about to replace it (visits
+-- needed, rewards with prices, spendMinor); guests keep the better parts of
+-- both. The spend is what people really spend once 20 have been checked in,
+-- and until then what the host typed. A program made for free events goes by
+-- the lowest number the card has once money is involved.
+CREATE FUNCTION public.loyalty_program_share(p_program_id uuid, p_usual jsonb, p_new jsonb DEFAULT NULL, p_typed bigint DEFAULT NULL, OUT num numeric, OUT den numeric)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE r record; w jsonb;
+DECLARE g record; v_spend bigint; v_now jsonb; v_new jsonb; d record; m jsonb; w jsonb;
 BEGIN
   num := 0; den := 1;
-  FOR r IN SELECT g.kind, v.visits_needed, v.rewards, v.usual_spend_minor, g.step_minor
-             FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage IN ('live','stopped')
-             JOIN public.loyalty_program_versions v ON v.id = g.live_version_id
-            WHERE c.brand_id = p_brand_id AND NOT g.kind = ANY (p_leave_out) LOOP
-    w := public.loyalty_work_out(r.step_minor, r.usual_spend_minor, 1000, false, jsonb_build_object('kind', r.kind,
-      'visitsNeeded', r.visits_needed, 'rewards', r.rewards, 'freeEvents', r.usual_spend_minor = 0), 0);
+  SELECT p.id, p.card_id, p.kind, p.stage, p.currency, p.step_minor, v.id AS version_id, COALESCE((p_new->>'spendMinor')::bigint, v.usual_spend_minor) AS typed,
+         p.currency = public.loyalty_brand_currency(c.brand_id) AS same_money
+    INTO g FROM public.loyalty_programs p JOIN public.loyalty_cards c ON c.id = p.card_id
+    JOIN public.loyalty_program_versions v ON v.id = COALESCE(public.loyalty_version_now(p.id),
+      (SELECT y.id FROM public.loyalty_program_versions y WHERE y.program_id = p.id AND y.status = 'draft')) WHERE p.id = p_program_id;
+  IF NOT FOUND THEN RETURN; END IF;
+  v_spend := CASE WHEN g.same_money AND (p_usual->>'enough')::boolean THEN (p_usual->>'minor')::bigint WHEN g.typed > 0 THEN g.typed END;
+  IF v_spend IS NULL THEN
+    SELECT COALESCE(LEAST(NULLIF(p_typed, 0), min(NULLIF(v.usual_spend_minor, 0))), CASE WHEN g.same_money THEN (p_usual->>'minor')::bigint END, 0) INTO v_spend
+      FROM public.loyalty_programs p JOIN public.loyalty_program_versions v ON v.id = public.loyalty_version_now(p.id)
+     WHERE p.card_id = g.card_id AND public.loyalty_can_earn(p.id);
+  END IF;
+  v_now := public.loyalty_deal(g.version_id);
+  v_new := v_now || (p_new - 'spendMinor');
+  FOR d IN
+    SELECT COALESCE(v_new, v_now) AS deal, false AS held
+    UNION ALL
+    SELECT v_now, true WHERE v_new IS NOT NULL AND g.kind = 'points'
+    UNION ALL
+    SELECT public.loyalty_deal(x.id), false FROM public.loyalty_program_versions x WHERE x.program_id = g.id AND x.status = 'waiting' AND v_new IS NULL
+    UNION ALL
+    SELECT v_now || jsonb_build_object('visitsNeeded', q.needed, 'rewards', q.rewards), true
+      FROM (SELECT DISTINCT b.promise->'visitsNeeded' AS needed, b.promise->'rewards' AS rewards FROM public.loyalty_balances b
+             WHERE b.program_id = g.id AND g.kind = 'visits' AND g.stage <> 'closed') q
+    UNION ALL
+    -- A reward that is ready goes back to its round if a check-in is undone.
+    SELECT public.loyalty_compare(v_now || q.was, v_now || q.promise, g.currency)->'merged', true
+      FROM (SELECT DISTINCT jsonb_build_object('visitsNeeded', r.promise->'visitsNeeded', 'rewards', r.promise->'rewards') AS was,
+                   jsonb_build_object('visitsNeeded', b.promise->'visitsNeeded', 'rewards', b.promise->'rewards') AS promise
+              FROM public.loyalty_rewards r JOIN public.loyalty_balances b ON b.id = r.balance_id
+             WHERE r.program_id = g.id AND r.round IS NOT NULL AND r.state IN ('ready','held') AND g.stage <> 'closed') q
+  LOOP
+    m := CASE WHEN d.held AND v_new IS NOT NULL THEN public.loyalty_compare(d.deal, v_new, g.currency)->'merged' ELSE d.deal END;
+    w := public.loyalty_work_out(g.step_minor, v_spend, 1000, false, m || jsonb_build_object('freeEvents', v_spend = 0), 0);
+    IF (w->>'num')::numeric * den > num * (w->>'den')::numeric THEN num := (w->>'num')::numeric; den := (w->>'den')::numeric; END IF;
+  END LOOP;
+END $fn$;
+
+-- Can a visit still count on this program? Live, stopped to new people, or
+-- closing with its last day to earn still to come.
+CREATE FUNCTION public.loyalty_can_earn(p_program_id uuid) RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  RETURN EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.id = p_program_id AND (g.stage IN ('live','stopped')
+    OR g.stage = 'closing' AND public.loyalty_reward_ends(g.id, g.last_earn_at) > now()));
+END $fn$;
+
+-- What the whole card can give back on one visit. This is the only place the
+-- 30% limit is measured, and the number the host sees. p_new holds deals about
+-- to be saved, by kind: each takes the place of its program, or joins the card.
+CREATE FUNCTION public.loyalty_card_share(p_brand_id uuid, p_new jsonb DEFAULT '{}', p_usual jsonb DEFAULT NULL, OUT num numeric, OUT den numeric)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE r record; x record; w jsonb; v_currency text := public.loyalty_brand_currency(p_brand_id); v_left jsonb := COALESCE(p_new, '{}'); v_typed bigint;
+BEGIN
+  num := 0; den := 1;
+  p_usual := COALESCE(p_usual, public.loyalty_usual_spend(p_brand_id, v_currency));
+  SELECT min(NULLIF((value->>'spendMinor')::bigint, 0)) INTO v_typed FROM jsonb_each(v_left);
+  FOR r IN SELECT g.id, g.kind, g.stage FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id
+            WHERE c.brand_id = p_brand_id AND public.loyalty_can_earn(g.id) LOOP
+    SELECT * INTO x FROM public.loyalty_program_share(r.id, p_usual, CASE WHEN r.stage <> 'closing' THEN p_new->r.kind END, v_typed);
+    IF r.stage <> 'closing' THEN v_left := v_left - r.kind; END IF;
+    num := num * x.den + x.num * den; den := den * x.den;
+  END LOOP;
+  FOR r IN SELECT key AS kind, value AS deal FROM jsonb_each(v_left) LOOP
+    w := public.loyalty_work_out(public.loyalty_step(v_currency), (r.deal->>'spendMinor')::bigint, 1000, false,
+      r.deal || jsonb_build_object('kind', r.kind, 'freeEvents', (r.deal->>'spendMinor')::bigint = 0), 0);
     num := num * (w->>'den')::numeric + (w->>'num')::numeric * den; den := den * (w->>'den')::numeric;
   END LOOP;
 END $fn$;
@@ -309,7 +376,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   v_currency text := public.loyalty_brand_currency(p_brand_id);
   v_step bigint; v_spend bigint; v_from text; v_usual jsonb; v_giveback integer; v_month integer; v_free boolean;
-  v_kinds text[]; v_shared boolean; p jsonb; w jsonb; v_out jsonb := '[]'; v_far boolean := false;
+  v_kinds text[]; v_shared boolean; p jsonb; w jsonb; v_out jsonb := '[]'; v_far boolean := false; v_over boolean := false; v_new jsonb := '{}';
   a numeric; b numeric; ba numeric; bb numeric;
 BEGIN
   v_step := public.loyalty_step(v_currency);
@@ -318,10 +385,6 @@ BEGIN
   END IF;
   SELECT array_agg(DISTINCT value->>'kind') INTO v_kinds FROM jsonb_array_elements(p_programs);
   IF cardinality(v_kinds) <> jsonb_array_length(p_programs) THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
-
-  -- What is already live on the card, as it really works out.
-  SELECT num, den INTO ba, bb FROM public.loyalty_live_share(p_brand_id, '{}');
-  SELECT num, den INTO a, b FROM public.loyalty_live_share(p_brand_id, v_kinds);
 
   SELECT count(*) = 2 INTO v_shared FROM (
     SELECT unnest(v_kinds) UNION
@@ -354,28 +417,37 @@ BEGIN
               OR NULLIF(x->>'price', '') IS NOT NULL AND NOT ((x->>'price')::bigint BETWEEN 10 AND 100000000 AND (x->>'price')::bigint % 10 = 0)), false)
     THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
     w := public.loyalty_work_out(v_step, v_spend, v_giveback, v_shared, p || jsonb_build_object('freeEvents', v_free), v_month);
-    a := a * (w->>'den')::numeric + (w->>'num')::numeric * b; b := b * (w->>'den')::numeric;
+    v_new := v_new || jsonb_build_object(p->>'kind', jsonb_build_object('spendMinor', v_spend, 'visitsNeeded', w->'visitsNeeded', 'rewards',
+      (SELECT jsonb_agg(x.value || jsonb_build_object('title', btrim(x.value->>'title'), 'worthMinor', (x.value->>'worthMinor')::bigint, 'price', w->'rewards'->(x.n::integer - 1)->'price') ORDER BY x.n)
+         FROM jsonb_array_elements(p->'rewards') WITH ORDINALITY x(value, n))));
     v_far := v_far OR (w->>'tooFar')::boolean;
+    v_over := v_over OR (w->>'num')::numeric * 10 > (w->>'den')::numeric * 3;
     v_out := v_out || (w - 'num' - 'den');
   END LOOP;
 
+  -- The card as it is, and as it would be, guests' own deals included. A card
+  -- that is already past 30%, because people spend less than they did, can
+  -- still be changed in any way that does not give more.
+  SELECT num, den INTO ba, bb FROM public.loyalty_card_share(p_brand_id, '{}', v_usual);
+  SELECT num, den INTO a, b FROM public.loyalty_card_share(p_brand_id, v_new, v_usual);
   RETURN jsonb_build_object('currency', v_currency, 'stepMinor', v_step, 'givebackBps', v_giveback,
     'shareBps', CASE WHEN v_shared THEN v_giveback / 2 ELSE v_giveback END,
     'usualSpendMinor', v_spend, 'usualSpendFrom', v_from, 'programs', v_out,
     'beforeBps', div(20000 * ba + bb, 2 * bb), 'totalBps', div(20000 * a + b, 2 * b),
     'warn', a * 20 > b * 3,
-    'blocked', CASE WHEN v_far THEN 'too_far' WHEN a * 10 > b * 3 THEN 'over_thirty' END);
+    'blocked', CASE WHEN v_far THEN 'too_far' WHEN v_over OR a * 10 > b * 3 AND a * bb > ba * b THEN 'over_thirty' END);
 END $fn$;
 
--- The 30% check. Everything that can raise what a card gives back asks this
--- one: saving, starting, starting again, and calling off a closing. Given a
--- share, it stands in for the program kind it is about.
-CREATE FUNCTION public.loyalty_must_fit(p_brand_id uuid, p_kind text DEFAULT NULL, p_num numeric DEFAULT 0, p_den numeric DEFAULT 1, p_quote jsonb DEFAULT NULL) RETURNS void
+-- The 30% check on the card as it now is. Everything that can raise what a card
+-- gives back asks this one after making its change: saving, starting, starting
+-- again, and calling off a closing. A save says what the card gave back before,
+-- and is only refused if it gives more.
+CREATE FUNCTION public.loyalty_must_fit(p_brand_id uuid, p_num numeric DEFAULT 0, p_den numeric DEFAULT 1, p_quote jsonb DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE a numeric; b numeric;
 BEGIN
-  SELECT num, den INTO a, b FROM public.loyalty_live_share(p_brand_id, CASE WHEN p_kind IS NULL THEN '{}'::text[] ELSE ARRAY[p_kind] END);
-  IF (a * p_den + p_num * b) * 10 > b * p_den * 3 THEN
+  SELECT num, den INTO a, b FROM public.loyalty_card_share(p_brand_id);
+  IF a * 10 > b * 3 AND a * p_den > p_num * b THEN
     PERFORM public.loyalty_refuse('over_thirty', CASE WHEN p_quote IS NOT NULL THEN jsonb_build_object('quote', p_quote) END);
   END IF;
 END $fn$;

@@ -26,23 +26,65 @@ BEGIN
     FROM public.loyalty_holders h WHERE h.card_id = c.id;
 END $fn$;
 
--- Every date moves on by as long as the clock was stopped.
+-- Every date still to come at p_from moves on by p_gap. One that had already
+-- passed by then stays where it is.
+CREATE FUNCTION public.loyalty_move_dates(p_card_id uuid, p_from timestamptz, p_gap interval) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  PERFORM 1 FROM public.loyalty_holders WHERE card_id = p_card_id ORDER BY id FOR UPDATE;
+  UPDATE public.loyalty_programs SET last_earn_at = CASE WHEN last_earn_at > p_from THEN last_earn_at + p_gap ELSE last_earn_at END, last_use_at = last_use_at + p_gap, updated_at = now()
+   WHERE card_id = p_card_id AND stage = 'closing' AND last_use_at > p_from;
+  UPDATE public.loyalty_program_versions v SET starts_at = v.starts_at + p_gap FROM public.loyalty_programs g WHERE g.id = v.program_id AND g.card_id = p_card_id AND v.status = 'waiting' AND v.starts_at > p_from;
+  UPDATE public.loyalty_rewards r SET expires_at = r.expires_at + p_gap, first_ends_at = r.first_ends_at + p_gap FROM public.loyalty_holders h
+   WHERE h.id = r.holder_id AND h.card_id = p_card_id AND r.state IN ('ready','held') AND r.expires_at > p_from;
+  UPDATE public.loyalty_holders SET quiet_extra_days = quiet_extra_days + ceil(extract(epoch FROM p_gap) / 86400)::integer WHERE card_id = p_card_id;
+END $fn$;
+
 CREATE FUNCTION public.loyalty_start_clock(p_card_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE c public.loyalty_cards%ROWTYPE; v_gap interval;
+DECLARE c public.loyalty_cards%ROWTYPE;
 BEGIN
   PERFORM public.loyalty_lock_card(p_card_id);
   SELECT * INTO c FROM public.loyalty_cards WHERE id = p_card_id AND clock_stopped_since IS NOT NULL;
   IF NOT FOUND THEN RETURN; END IF;
-  PERFORM 1 FROM public.loyalty_holders WHERE card_id = c.id ORDER BY id FOR UPDATE;
-  v_gap := now() - c.clock_stopped_since;
-  UPDATE public.loyalty_programs SET last_earn_at = last_earn_at + v_gap, last_use_at = last_use_at + v_gap, updated_at = now()
-   WHERE card_id = c.id AND stage = 'closing';
-  UPDATE public.loyalty_program_versions v SET starts_at = v.starts_at + v_gap FROM public.loyalty_programs g WHERE g.id = v.program_id AND g.card_id = c.id AND v.status = 'waiting';
-  UPDATE public.loyalty_rewards r SET expires_at = r.expires_at + v_gap, first_ends_at = r.first_ends_at + v_gap FROM public.loyalty_holders h WHERE h.id = r.holder_id AND h.card_id = c.id AND r.state IN ('ready','held');
-  UPDATE public.loyalty_holders SET quiet_extra_days = quiet_extra_days + ceil(extract(epoch FROM v_gap) / 86400)::integer WHERE card_id = c.id;
+  PERFORM public.loyalty_move_dates(c.id, c.clock_stopped_since, now() - c.clock_stopped_since);
+  INSERT INTO public.loyalty_pauses(card_id, from_at, to_at) VALUES (c.id, c.clock_stopped_since, now()) ON CONFLICT (card_id, from_at) DO UPDATE SET to_at = GREATEST(public.loyalty_pauses.to_at, EXCLUDED.to_at);
   UPDATE public.loyalty_cards SET clock_stopped_since = NULL, updated_at = now() WHERE id = c.id;
 END $fn$;
+
+-- ── Loyalty off for all of Mingla ───────────────────────────────────────────
+-- While it is off nobody can use a reward, so none runs out. The moment it is
+-- back on, in the same save, every date moves on by as long as it was off,
+-- leaving out any time the card's own clock was stopped. Check-ins made
+-- meanwhile still count: every card is compared from its first day on the
+-- next round.
+CREATE FUNCTION public.loyalty_flag_moved() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_off timestamptz; v_gap interval; c record; x record;
+BEGIN
+  IF NOT NEW.is_enabled THEN
+    IF NOT EXISTS (SELECT 1 FROM public.loyalty_off_times WHERE on_at IS NULL) THEN
+      INSERT INTO public.loyalty_off_times(off_at) VALUES (now()) ON CONFLICT (off_at) DO UPDATE SET on_at = NULL;
+    END IF;
+    RETURN NULL;
+  END IF;
+  UPDATE public.loyalty_off_times SET on_at = now() WHERE on_at IS NULL RETURNING off_at INTO v_off;
+  FOR c IN SELECT k.id, k.clock_stopped_since FROM public.loyalty_cards k WHERE v_off < now()
+      AND (EXISTS (SELECT 1 FROM public.loyalty_holders h WHERE h.card_id = k.id) OR EXISTS (SELECT 1 FROM public.loyalty_programs g WHERE g.card_id = k.id AND g.stage IN ('live','stopped','closing'))) ORDER BY k.id LOOP
+    PERFORM public.loyalty_lock_card(c.id);
+    -- A change whose day came before loyalty went off was already in force.
+    FOR x IN SELECT g.id FROM public.loyalty_programs g JOIN public.loyalty_program_versions v ON v.program_id = g.id AND v.status = 'waiting' AND v.starts_at <= v_off WHERE g.card_id = c.id ORDER BY g.id LOOP
+      PERFORM public.loyalty_promote_waiting(x.id);
+    END LOOP;
+    v_gap := CASE WHEN c.clock_stopped_since IS NULL THEN now() ELSE GREATEST(c.clock_stopped_since, v_off) END - v_off
+      - COALESCE((SELECT sum(LEAST(p.to_at, now()) - GREATEST(p.from_at, v_off)) FROM public.loyalty_pauses p WHERE p.card_id = c.id AND p.to_at > v_off), interval '0');
+    IF v_gap > interval '0' THEN PERFORM public.loyalty_move_dates(c.id, v_off, v_gap); END IF;
+  END LOOP;
+  UPDATE public.loyalty_card_rounds SET checked_on = NULL WHERE checked_on IS NOT NULL;
+  RETURN NULL;
+END $fn$;
+CREATE TRIGGER loyalty_flag_moved AFTER UPDATE OF is_enabled ON public.feature_flags
+  FOR EACH ROW WHEN (NEW.flag_key = 'loyalty_enabled' AND OLD.is_enabled IS DISTINCT FROM NEW.is_enabled) EXECUTE FUNCTION public.loyalty_flag_moved();
 
 -- ── A host who leaves ───────────────────────────────────────────────────────
 CREATE FUNCTION public.loyalty_host_leaves(p_card_id uuid) RETURNS void
@@ -254,7 +296,14 @@ BEGIN
       CONTINUE;
     END IF;
 
+    -- Closed while a check-in was still waiting, and nobody turned out to be on it.
+    IF NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.program_id = g.id) AND NOT EXISTS (SELECT 1 FROM public.loyalty_unanswered(c.brand_id, g.started_at)) THEN
+      UPDATE public.loyalty_programs SET stage = 'closed', last_earn_at = LEAST(last_earn_at, now()), last_use_at = LEAST(last_use_at, now()), lock_version = lock_version + 1, updated_at = now() WHERE id = g.id;
+      CONTINUE;
+    END IF;
     IF c.host_left_at IS NULL AND g.last_earn_at > now() THEN
+      -- Anyone whose first check-in was worked out after it began closing.
+      IF EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.program_id = g.id AND b.created_at >= g.closing_at) THEN PERFORM public.loyalty_tell_closing(g.id, 'closing'); END IF;
       IF g.last_earn_at <= now() + interval '7 days' THEN PERFORM public.loyalty_tell_closing(g.id, 'closing_7_days');
       ELSIF g.last_earn_at <= now() + interval '30 days' THEN PERFORM public.loyalty_tell_closing(g.id, 'closing_30_days'); END IF;
     END IF;
@@ -392,25 +441,17 @@ BEGIN
        WHERE s.stands AND NOT s.by_hand AND s.kind IN ('ticket','rsvp','rsvp_guest') AND s.checked_in_at BETWEEN now() - interval '60 days' AND now() - interval '1 day'
          AND COALESCE(t.id, r.id, q.id) IS NOT NULL AND COALESCE(t.used_at, r.checked_in_at, q.checked_in_at) IS NULL GROUP BY c.brand_id
       UNION ALL
-      -- A check-in nobody ever worked out, a day later.
-      SELECT 'check_in_without_answer', l.brand_id, count(*), min(z.id::text)
-        FROM (SELECT c.brand_id, min(g.started_at) AS since FROM k c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage IN ('live','stopped','closing') WHERE c.host_left_at IS NULL GROUP BY c.brand_id) l
-        JOIN public.events e ON e.brand_id = l.brand_id AND e.event_type <> 'trip'
-        CROSS JOIN LATERAL (SELECT 'ticket' AS kind, t.id, t.used_at AS at FROM public.tickets t WHERE t.event_id = e.id
-          UNION ALL SELECT 'rsvp', r.id, r.checked_in_at FROM public.event_rsvps r WHERE r.event_id = e.id
-          UNION ALL SELECT 'rsvp_guest', q.id, q.checked_in_at FROM public.event_rsvps r JOIN public.event_rsvp_guests q ON q.rsvp_id = r.id WHERE r.event_id = e.id) z
-       WHERE z.at BETWEEN GREATEST(l.since, now() - interval '30 days') AND now() - interval '1 day'
-         AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = z.kind AND s.subject_id = z.id)
-         AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = z.kind AND q.subject_id = z.id AND q.done_at IS NOT NULL) GROUP BY l.brand_id
+      -- A check-in nobody ever worked out, a day later. One the sweep has only
+      -- just found gets a day too.
+      SELECT 'check_in_without_answer', u.brand_id, count(*), min(u.id::text) FROM k CROSS JOIN LATERAL public.loyalty_unanswered(k.brand_id) u
+       WHERE u.at < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = u.kind AND q.subject_id = u.id AND q.done_at IS NULL AND q.created_at > now() - interval '1 day')
+       GROUP BY u.brand_id
       UNION ALL
-      -- Money that went back a day ago or more while its points stayed.
-      SELECT 'refund_not_taken_back', c.brand_id, count(*), min(s.id::text)
-        FROM (SELECT f.order_id FROM public.refunds f WHERE f.status = 'succeeded' AND f.created_at BETWEEN now() - interval '60 days' AND now() - interval '1 day'
-              UNION SELECT d.order_id FROM public.stripe_disputes d WHERE d.status = 'lost' AND d.updated_at < now() - interval '1 day'
-              UNION SELECT COALESCE(d.order_id, i.order_id) FROM public.paystack_disputes d LEFT JOIN public.order_installments i ON i.id = d.order_installment_id WHERE d.is_resolved AND d.updated_at < now() - interval '1 day') o
-        JOIN public.orders w ON w.id = o.order_id JOIN public.events h ON h.id = w.event_id JOIN k l ON l.brand_id = h.brand_id
-        CROSS JOIN LATERAL public.loyalty_order_money(o.order_id) m JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = m.ticket_id AND s.stands AND s.kept_minor > m.kept
-        JOIN public.loyalty_programs g ON g.id = s.program_id AND g.kind = 'points' AND g.stage <> 'closed' JOIN k c ON c.id = g.card_id GROUP BY c.brand_id)
+      -- Money that moved a day ago or more: points that should have gone back,
+      -- and an instalment that never earned.
+      SELECT CASE WHEN m.more THEN 'payment_not_counted' ELSE 'refund_not_taken_back' END, m.brand_id, count(*), min(m.source_id::text) FROM k CROSS JOIN LATERAL public.loyalty_money_moved(k.brand_id) m
+       WHERE m.changed_at < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = 'ticket' AND q.subject_id = m.ticket_id AND q.done_at IS NULL AND q.created_at > now() - interval '1 day')
+       GROUP BY 1, m.brand_id)
     SELECT * FROM wrong
   LOOP
     PERFORM public.loyalty_alert(x.kind, x.brand_id::text || ':' || v_day, x.brand_id, jsonb_build_object('count', x.n, 'example', x.example));
@@ -446,17 +487,18 @@ $fn$;
 -- Which cards to take next: the ones that have waited longest. They count as
 -- taken from here on, even if the work on them is cut short, so no card can
 -- hold up the others. The next round carries on where this one stopped.
+-- Read straight from the index, each card once a round: one with nothing to do
+-- is marked and passed over, and never looked at again until the next round.
 CREATE FUNCTION public.loyalty_care_next(p_round timestamptz DEFAULT NULL, p_limit integer DEFAULT 5) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE v_round timestamptz := COALESCE(p_round, clock_timestamp()); v_cards uuid[] := '{}';
+DECLARE v_round timestamptz := COALESCE(p_round, clock_timestamp()); v_cards uuid[] := '{}'; v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 5), 1), 20); x record;
 BEGIN
   IF public.loyalty_flag() THEN
-    WITH due AS (SELECT c.id FROM public.loyalty_cards c LEFT JOIN public.loyalty_card_rounds r ON r.card_id = c.id
-       WHERE (r.card_id IS NULL OR r.cared_at < v_round) AND (r.checked_on IS DISTINCT FROM current_date OR public.loyalty_needs_care(c.id))
-       ORDER BY r.cared_at NULLS FIRST, c.id LIMIT LEAST(GREATEST(COALESCE(p_limit, 5), 1), 20)),
-    taken AS (INSERT INTO public.loyalty_card_rounds AS r (card_id, cared_at) SELECT id, clock_timestamp() FROM due
-       ON CONFLICT (card_id) DO UPDATE SET cared_at = EXCLUDED.cared_at WHERE r.cared_at < v_round RETURNING r.card_id)
-    SELECT COALESCE(array_agg(card_id ORDER BY card_id), '{}') INTO v_cards FROM taken;
+    FOR x IN SELECT r.card_id, r.checked_on FROM public.loyalty_card_rounds r WHERE r.cared_at < v_round ORDER BY r.cared_at, r.card_id FOR UPDATE SKIP LOCKED LOOP
+      UPDATE public.loyalty_card_rounds SET cared_at = clock_timestamp() WHERE card_id = x.card_id;
+      IF x.checked_on IS DISTINCT FROM current_date OR public.loyalty_needs_care(x.card_id) THEN v_cards := v_cards || x.card_id; END IF;
+      EXIT WHEN cardinality(v_cards) >= v_limit;
+    END LOOP;
   END IF;
   RETURN jsonb_build_object('ok', true, 'round', v_round, 'cards', to_jsonb(v_cards));
 END $fn$;
@@ -469,11 +511,12 @@ DECLARE x record; v_ok integer := 0; v_failed integer := 0; v_night jsonb; v_err
 BEGIN
   IF NOT public.loyalty_flag() THEN RETURN jsonb_build_object('ok', true, 'cards', 0, 'failed', 0, 'found', 0, 'nightly', NULL); END IF;
   IF cardinality(p_cards) > 0 THEN
-    -- Once a day each card's records are compared. First, because it only
-    -- reads and the work after it locks the card.
+    -- Once a day each card's records are compared, all the way back. First,
+    -- because it only reads and leaves notes, and the work after it locks the card.
     FOR x IN SELECT r.card_id AS id, c.brand_id FROM public.loyalty_card_rounds r JOIN public.loyalty_cards c ON c.id = r.card_id
               WHERE r.card_id = ANY (p_cards) AND r.checked_on IS DISTINCT FROM current_date ORDER BY r.card_id LOOP
       BEGIN
+        PERFORM public.loyalty_sweep(x.brand_id);
         PERFORM public.loyalty_nightly_check(x.id);
         UPDATE public.loyalty_card_rounds SET checked_on = current_date WHERE card_id = x.id;
         PERFORM public.loyalty_fold_totals(x.id);
@@ -488,7 +531,7 @@ BEGIN
         PERFORM public.loyalty_care_card(x.id);
         v_ok := v_ok + 1;
       EXCEPTION
-        WHEN lock_not_available OR deadlock_detected THEN v_failed := v_failed + 1;
+        WHEN lock_not_available OR deadlock_detected OR serialization_failure OR SQLSTATE 'PT409' THEN v_failed := v_failed + 1;
         WHEN OTHERS THEN
           GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
           v_failed := v_failed + 1;

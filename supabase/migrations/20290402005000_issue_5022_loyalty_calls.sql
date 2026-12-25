@@ -188,11 +188,11 @@ $fn$;
 
 CREATE FUNCTION public.loyalty_host_view(p_brand_id uuid, p_role text) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE c public.loyalty_cards%ROWTYPE; v_currency text := public.loyalty_brand_currency(p_brand_id); v_programs jsonb; v_came jsonb := '[]'; v_total record; v_live boolean; v_name text;
+DECLARE c public.loyalty_cards%ROWTYPE; v_currency text := public.loyalty_brand_currency(p_brand_id); v_programs jsonb; v_came jsonb := '[]'; v_total record; v_usual jsonb := public.loyalty_usual_spend(p_brand_id, v_currency); v_live boolean; v_name text;
 BEGIN
   SELECT * INTO c FROM public.loyalty_cards WHERE brand_id = p_brand_id;
   SELECT name INTO v_name FROM public.brands WHERE id = p_brand_id;
-  SELECT COALESCE(jsonb_agg(public.loyalty_host_program(g.id) ORDER BY g.stage = 'closed', g.kind DESC, g.created_at DESC), '[]'), bool_or(g.stage = 'live')
+  SELECT COALESCE(jsonb_agg(public.loyalty_host_program(g.id, v_usual) ORDER BY g.stage = 'closed', g.kind DESC, g.created_at DESC), '[]'), bool_or(g.stage = 'live')
     INTO v_programs, v_live FROM public.loyalty_programs g WHERE g.card_id = c.id;
   IF v_live THEN
     SELECT COALESCE(jsonb_agg(jsonb_build_object('eventId', x.id, 'title', x.title, 'on', x.day, 'waiting', x.n) ORDER BY x.start_at DESC), '[]') INTO v_came FROM (
@@ -203,7 +203,7 @@ BEGIN
        WHERE e.brand_id = p_brand_id AND e.deleted_at IS NULL AND e.event_type <> 'trip' AND e.status <> 'cancelled' AND n.closes_at > now() AND n.closes_at < now() + interval '7 days'
        ORDER BY n.start_at DESC LIMIT 5) x WHERE x.n > 0;
   END IF;
-  SELECT num, den INTO v_total FROM public.loyalty_live_share(p_brand_id, '{}');
+  SELECT num, den INTO v_total FROM public.loyalty_card_share(p_brand_id, '{}', v_usual);
   RETURN jsonb_build_object('cardId', c.id, 'brandId', p_brand_id, 'brandName', COALESCE(v_name, c.brand_name), 'currency', COALESCE(c.currency, v_currency),
     'stepMinor', public.loyalty_step(COALESCE(c.currency, v_currency)),
     'look', COALESCE(public.loyalty_look(c.id), jsonb_build_object('photoUrl', (SELECT profile_photo_url FROM public.brands WHERE id = p_brand_id), 'color', NULL)),
@@ -217,7 +217,7 @@ BEGIN
       'done', c.head_start_done_at IS NOT NULL, 'askedAt', c.head_start_asked_at) END,
     'headStartPeople', CASE WHEN v_live AND p_role IN ('brand_owner','brand_admin') AND (c.head_start_asked_at IS NULL OR c.head_start_done_at IS NOT NULL) THEN public.loyalty_head_start_people(c.id) ELSE 0 END,
     'openRequests', (SELECT count(*) FROM public.loyalty_requests q WHERE q.card_id = c.id AND q.answer IS NULL AND q.visit_on >= current_date - 31),
-    'whoCame', v_came, 'usualSpend', public.loyalty_usual_spend(p_brand_id, v_currency), 'eventsPerMonth', public.loyalty_events_per_month(p_brand_id),
+    'whoCame', v_came, 'usualSpend', v_usual, 'eventsPerMonth', public.loyalty_events_per_month(p_brand_id),
     'totalBackBps', div(20000 * v_total.num + v_total.den, 2 * v_total.den), 'programs', v_programs);
 END $fn$;
 
@@ -510,12 +510,19 @@ BEGIN
     IF c.id IS NOT NULL THEN PERFORM public.loyalty_care_card(c.id); END IF;
   ELSIF p_action <> 'look_up' AND c.id IS NULL THEN PERFORM public.loyalty_refuse('not_available');
   ELSIF p_action = 'stop_new_people' THEN
-    UPDATE public.loyalty_programs SET stage = 'stopped', stopped_by = 'mingla', new_people_until = now(), lock_version = lock_version + 1, updated_at = now() WHERE card_id = c.id AND stage = 'live';
-    UPDATE public.loyalty_programs SET stopped_by = 'mingla', updated_at = now() WHERE card_id = c.id AND stage = 'stopped';
+    -- What the host had stopped is remembered, and one that is closing stays
+    -- stopped if the closing is called off.
+    UPDATE public.loyalty_programs SET stage = CASE stage WHEN 'live' THEN 'stopped' ELSE stage END, closing_from = CASE closing_from WHEN 'live' THEN 'stopped' ELSE closing_from END,
+           host_stopped = CASE stopped_by WHEN 'mingla' THEN host_stopped ELSE COALESCE(stopped_by = 'host', false) END, stopped_by = 'mingla',
+           new_people_until = CASE stage WHEN 'live' THEN now() ELSE new_people_until END, lock_version = lock_version + 1, updated_at = now()
+     WHERE card_id = c.id AND stage IN ('live','stopped','closing');
   ELSIF p_action = 'resume' THEN
+    -- Each goes back to where it was: stopped by the host, closing, or live.
+    UPDATE public.loyalty_programs SET stopped_by = 'host', host_stopped = false, lock_version = lock_version + 1, updated_at = now() WHERE card_id = c.id AND stopped_by = 'mingla' AND host_stopped;
+    UPDATE public.loyalty_programs SET closing_from = 'live', stopped_by = NULL, lock_version = lock_version + 1, updated_at = now() WHERE card_id = c.id AND stage = 'closing' AND stopped_by IN ('refusals','mingla');
     UPDATE public.loyalty_programs SET stage = 'live', stopped_by = NULL, new_people_until = NULL, lock_version = lock_version + 1, updated_at = now()
      WHERE card_id = c.id AND stage = 'stopped' AND stopped_by IN ('refusals','mingla');
-    PERFORM public.loyalty_must_fit(p_brand_id);
+    IF FOUND THEN PERFORM public.loyalty_must_fit(p_brand_id); END IF;
     UPDATE public.loyalty_cards SET refusals_from = now(), updated_at = now() WHERE id = c.id;
   ELSIF p_action = 'stop_clock' THEN
     PERFORM public.loyalty_stop_clock(c.id);
@@ -533,11 +540,13 @@ BEGIN
     IF h.id IS NULL OR r.id IS NULL THEN PERFORM public.loyalty_refuse('not_available'); END IF;
     IF h.account_id = v_user THEN PERFORM public.loyalty_refuse('own_card'); END IF;
     PERFORM public.loyalty_put_back(r.id, 'upheld', v_user, NULL, left(v_reason, 200));
+    IF EXISTS (SELECT 1 FROM public.loyalty_rewards x WHERE x.id = r.id AND x.state <> 'taken_back') THEN
     PERFORM public.loyalty_say(h.account_id, c.id, 'cant_give', r.id::text || ':upheld:' || extract(epoch FROM r.missing_at)::bigint, 'Your reward is back',
       CASE WHEN r.points_price IS NULL THEN format('Back on your card: %s, until %s.', public.loyalty_mid(r.reward->>'title'),
         public.loyalty_day_words(((SELECT x.expires_at FROM public.loyalty_rewards x WHERE x.id = r.id) AT TIME ZONE public.loyalty_timezone(p_brand_id))::date))
       ELSE 'The points you used are back on your card.' END,
       'A reward is back on one of your loyalty cards.', ARRAY['push'], jsonb_build_object('rewardId', r.id));
+    END IF;
   ELSIF p_action IS DISTINCT FROM 'look_up' THEN PERFORM public.loyalty_refuse('bad_request');
   ELSIF v_search IS NOT NULL THEN
     -- Finding one guest by name: enough to pick the right one, and no more.
@@ -573,7 +582,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '200
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_program_save_once(p_brand_id, p_program, p_expected, p_preview);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -583,7 +592,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '200
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_program_stage_once(p_program_id, p_action, p_expected, p_preview);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -593,7 +602,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '100
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_door_card_once(p_event_id, p_ref);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -603,7 +612,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '150
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_reward_use_once(p_reward_id, p_program_id, p_reward_key);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -613,7 +622,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '150
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_reward_missing_once(p_reward_id);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -623,7 +632,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '150
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_reward_give_once(p_event_id, p_reward_id, p_action, p_reason);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -633,7 +642,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '150
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_entry_by_hand_once(p_holder_id, p_action, p_on, p_reason);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -643,7 +652,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '150
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_attendance_once(p_event_id, p_refs);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -654,7 +663,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '150
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_request_once(p_action, p_card_id, p_on, p_words, p_request_id, p_answer, p_brand_id);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');
@@ -664,7 +673,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' SET lock_timeout TO '200
 BEGIN
   FOR i IN 1 .. 3 LOOP
     BEGIN RETURN public.loyalty_admin_once(p_action, p_reason, p_brand_id, p_args);
-    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
+    EXCEPTION WHEN deadlock_detected OR lock_not_available OR serialization_failure OR SQLSTATE 'PT409' THEN PERFORM pg_sleep(i * (0.03 + random() * 0.05));
     END;
   END LOOP;
   RETURN public.loyalty_refusal('busy');

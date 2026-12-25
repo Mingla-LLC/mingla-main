@@ -108,6 +108,23 @@ BEGIN
   END LOOP;
 END $fn$;
 
+-- Whose a check-in is now. A claimed ticket is the claimer's. Otherwise it is
+-- the buyer's. A door sale belongs to whoever has proved that phone or email.
+CREATE FUNCTION public.loyalty_owner(p_kind text, p_id uuid) RETURNS uuid
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE x record; v_account uuid;
+BEGIN
+  IF p_kind = 'ticket' THEN
+    SELECT t.transfer_state, t.holder_user_id, o.buyer_user_id, o.source, o.door_payment_method, o.buyer_email, COALESCE(o.buyer_phone_e164, o.buyer_phone) AS phone
+      INTO x FROM public.tickets t JOIN public.orders o ON o.id = t.order_id WHERE t.id = p_id;
+    v_account := CASE WHEN x.transfer_state = 'claimed' THEN x.holder_user_id ELSE x.buyer_user_id END;
+    IF v_account IS NULL AND (x.source = 'door_sale' OR x.door_payment_method IS NOT NULL) THEN v_account := public.biz_resolve_verified_user(x.buyer_email, x.phone); END IF;
+  ELSIF p_kind = 'rsvp' THEN SELECT r.user_id INTO v_account FROM public.event_rsvps r WHERE r.id = p_id;
+  ELSE SELECT CASE WHEN g.claimed_at IS NOT NULL THEN g.matched_user_id END INTO v_account FROM public.event_rsvp_guests g WHERE g.id = p_id;
+  END IF;
+  RETURN v_account;
+END $fn$;
+
 -- Everything the worker needs to know about one check-in, read now.
 CREATE FUNCTION public.loyalty_facts(p_kind text, p_id uuid) RETURNS TABLE(brand_id uuid, event_id uuid, event_type text, ticket_type_id uuid,
   account_id uuid, came_at timestamptz, host_day date, paid bigint, kept bigint, currency text, title text)
@@ -119,12 +136,7 @@ BEGIN
     IF NOT FOUND THEN RETURN; END IF;
     SELECT * INTO o FROM public.orders WHERE id = t.order_id;
     came_at := t.used_at;
-    -- A claimed ticket is the claimer's. Otherwise it is the buyer's. A door
-    -- sale belongs to whoever has proved that phone or email.
-    account_id := CASE WHEN t.transfer_state = 'claimed' THEN t.holder_user_id ELSE o.buyer_user_id END;
-    IF account_id IS NULL AND (o.source = 'door_sale' OR o.door_payment_method IS NOT NULL) THEN
-      account_id := public.biz_resolve_verified_user(o.buyer_email, COALESCE(o.buyer_phone_e164, o.buyer_phone));
-    END IF;
+    account_id := public.loyalty_owner('ticket', t.id);
     SELECT m.paid, m.kept INTO paid, kept FROM public.loyalty_order_money(o.id) m WHERE m.ticket_id = t.id;
     paid := COALESCE(paid, 0); kept := COALESCE(kept, 0);
     ticket_type_id := t.ticket_type_id; currency := upper(btrim(o.currency::text)); event_id := t.event_id;
@@ -166,7 +178,8 @@ END $fn$;
 -- ── Rounds ──────────────────────────────────────────────────────────────────
 -- A full round becomes a reward and the next one starts on today's deal. If an
 -- undo takes the count below zero, the last reward goes back too, unless it
--- has been used: then the next stamps fill the gap.
+-- has been used: then the next stamps fill the gap. A round that opens again
+-- keeps the better parts of its own deal and the newer one.
 CREATE FUNCTION public.loyalty_settle_rounds(p_balance_id uuid) RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE b public.loyalty_balances%ROWTYPE; g public.loyalty_programs%ROWTYPE; h record; r public.loyalty_rewards%ROWTYPE; v_need bigint; v_id uuid; v_ends timestamptz; v_filled integer := 0;
@@ -197,7 +210,7 @@ BEGIN
       UPDATE public.loyalty_rewards SET state = 'taken_back' WHERE id = r.id;
       INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (r.id, h.card_id, 'taken_back');
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, reward_id, round) VALUES (b.id, (r.promise->>'visitsNeeded')::bigint, 'round_reopened', r.id, r.round);
-      UPDATE public.loyalty_balances SET round = r.round, promise = r.promise WHERE id = b.id;
+      UPDATE public.loyalty_balances SET round = r.round, promise = public.loyalty_compare(r.promise, b.promise, g.currency)->'merged' WHERE id = b.id;
     ELSE EXIT;
     END IF;
   END LOOP;
@@ -211,7 +224,7 @@ CREATE FUNCTION public.loyalty_settle_visit(p_visit_id uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   y public.loyalty_visits%ROWTYPE; g public.loyalty_programs%ROWTYPE; b public.loyalty_balances%ROWTYPE; s public.loyalty_sources%ROWTYPE;
-  v_on boolean; v_cap bigint; v_free bigint; v_want bigint; v_net bigint; v_others bigint; v_keeper uuid; v_rewards jsonb; v_change bigint := 0;
+  v_on boolean; v_cap bigint; v_free bigint; v_pass integer; v_want bigint; v_net bigint; v_others bigint; v_keeper uuid; v_rewards jsonb; v_change bigint := 0;
 BEGIN
   SELECT * INTO y FROM public.loyalty_visits WHERE id = p_visit_id FOR UPDATE;
   SELECT * INTO g FROM public.loyalty_programs WHERE id = y.program_id;
@@ -230,34 +243,37 @@ BEGIN
   END IF;
 
   v_rewards := (SELECT rewards FROM public.loyalty_program_versions WHERE id = public.loyalty_version_now(g.id));
-  v_cap := public.loyalty_high_price(v_rewards);
+  v_cap := COALESCE(y.cap_points, public.loyalty_high_price(v_rewards));
   v_free := LEAST(v_cap, GREATEST(1, public.loyalty_low_price(v_rewards) / 10));
   -- A free visit earns only on a day with nothing paid, and once.
   IF NOT EXISTS (SELECT 1 FROM public.loyalty_sources WHERE visit_id = y.id AND stands AND paid_minor > 0) THEN
     SELECT id INTO v_keeper FROM public.loyalty_sources WHERE visit_id = y.id AND stands AND kind <> 'head_start'
      ORDER BY (earned > taken_back) DESC, created_at, id LIMIT 1;
   END IF;
-  FOR s IN SELECT * FROM public.loyalty_sources WHERE visit_id = y.id
-            ORDER BY stands, (paid_minor > 0), created_at, id FOR UPDATE LOOP
-    v_net := s.earned - s.taken_back;
-    IF s.id = v_keeper AND s.earned = 0 THEN
-      s.earned := v_free; s.free_visit := true;
-    END IF;
-    IF NOT s.stands THEN v_want := 0;
-    ELSIF s.kind = 'head_start' THEN v_want := s.earned;
-    ELSIF s.free_visit AND s.paid_minor = 0 THEN v_want := CASE WHEN s.id IS NOT DISTINCT FROM v_keeper THEN s.earned ELSE 0 END;
-    ELSIF s.paid_minor > 0 THEN v_want := div(s.earned::numeric * s.kept_minor, s.paid_minor);
-    ELSE v_want := 0;
-    END IF;
-    -- One day earns no more than the dearest reward.
-    SELECT COALESCE(sum(earned - taken_back), 0) INTO v_others FROM public.loyalty_sources WHERE visit_id = y.id AND id <> s.id;
-    v_want := GREATEST(0, LEAST(v_want, GREATEST(v_net, v_cap - v_others)));
-    UPDATE public.loyalty_sources SET earned = s.earned, free_visit = s.free_visit, taken_back = s.earned - v_want WHERE id = s.id;
-    IF v_want <> v_net THEN
-      INSERT INTO public.loyalty_entries(balance_id, amount, kind, source_id, round, by_user, reason)
-      VALUES (b.id, v_want - v_net, CASE WHEN v_want > v_net THEN 'points' ELSE 'points_back' END, s.id, b.round, s.by_user, s.reason);
-      v_change := v_change + v_want - v_net;
-    END IF;
+  -- Twice, so what one ticket gives back makes room for another that day.
+  FOR v_pass IN 1 .. 2 LOOP
+    FOR s IN SELECT * FROM public.loyalty_sources WHERE visit_id = y.id
+              ORDER BY stands, (paid_minor > 0), created_at, id FOR UPDATE LOOP
+      v_net := s.earned - s.taken_back;
+      IF s.id = v_keeper AND s.earned = 0 THEN
+        s.earned := v_free; s.free_visit := true;
+      END IF;
+      IF NOT s.stands THEN v_want := 0;
+      ELSIF s.kind = 'head_start' THEN v_want := s.earned;
+      ELSIF s.free_visit AND s.paid_minor = 0 THEN v_want := CASE WHEN s.id IS NOT DISTINCT FROM v_keeper THEN s.earned ELSE 0 END;
+      ELSIF s.paid_minor > 0 THEN v_want := div(s.earned::numeric * s.kept_minor, s.paid_minor);
+      ELSE v_want := 0;
+      END IF;
+      -- One day earns no more than the dearest reward.
+      SELECT COALESCE(sum(earned - taken_back), 0) INTO v_others FROM public.loyalty_sources WHERE visit_id = y.id AND id <> s.id;
+      v_want := GREATEST(0, LEAST(v_want, GREATEST(v_net, v_cap - v_others)));
+      UPDATE public.loyalty_sources SET earned = s.earned, free_visit = s.free_visit, taken_back = s.earned - v_want WHERE id = s.id;
+      IF v_want <> v_net THEN
+        INSERT INTO public.loyalty_entries(balance_id, amount, kind, source_id, round, by_user, reason)
+        VALUES (b.id, v_want - v_net, CASE WHEN v_want > v_net THEN 'points' ELSE 'points_back' END, s.id, b.round, s.by_user, s.reason);
+        v_change := v_change + v_want - v_net;
+      END IF;
+    END LOOP;
   END LOOP;
   IF v_change <> 0 THEN
     INSERT INTO public.loyalty_tallies(card_id, points) SELECT h.card_id, v_change FROM public.loyalty_holders h WHERE h.id = y.holder_id;
@@ -342,7 +358,7 @@ CREATE FUNCTION public.loyalty_reconcile(p_kind text, p_id uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   f record; c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; h public.loyalty_holders%ROWTYPE; s public.loyalty_sources%ROWTYPE;
-  v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_deal jsonb; v_stands boolean; v_pts bigint; v_spend bigint; v_room bigint; v_note text := 'nothing_counts';
+  v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_deal jsonb; v_stands boolean; v_pts bigint; v_spend bigint; v_note text := 'nothing_counts';
   v_first boolean; v_had boolean; v_words text; v_net bigint; v_new boolean := false; v_day date; v_came timestamptz; x record;
 BEGIN
   IF p_kind = 'order' THEN
@@ -389,7 +405,7 @@ BEGIN
     IF NOT v_moved AND public.loyalty_spent(c.id, p_kind, p_id) THEN RETURN 'already_counted'; END IF;
     IF f.event_type = 'trip' THEN RETURN 'trip'; END IF;
     IF f.account_id IS NULL THEN RETURN 'no_account'; END IF;
-    IF c.clock_stopped_since IS NOT NULL AND f.came_at >= c.clock_stopped_since THEN RETURN 'paused'; END IF;
+    IF f.came_at >= c.clock_stopped_since OR EXISTS (SELECT 1 FROM public.loyalty_pauses z WHERE z.card_id = c.id AND f.came_at >= z.from_at AND f.came_at < z.to_at) THEN RETURN 'paused'; END IF;
     IF c.host_left_at IS NOT NULL THEN RETURN 'host_left'; END IF;
     IF NOT public.loyalty_may_earn(f.brand_id, f.event_id, f.account_id) THEN RETURN 'may_not_earn'; END IF;
     IF NOT EXISTS (SELECT 1 FROM public.loyalty_programs p WHERE p.card_id = c.id AND p.stage IN ('live','stopped','closing')
@@ -446,10 +462,12 @@ BEGIN
       IF f.currency = g.currency THEN
         SELECT b.spend_left_minor + f.paid - s.paid_minor INTO v_spend FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id FOR UPDATE;
         UPDATE public.loyalty_balances SET spend_left_minor = v_spend % g.step_minor WHERE holder_id = h.id AND program_id = g.id;
-        -- One day earns no more than the dearest reward.
-        SELECT public.loyalty_high_price(v.rewards) - (SELECT COALESCE(sum(z.earned - z.taken_back), 0) FROM public.loyalty_sources z WHERE z.visit_id = s.visit_id)
-          INTO v_room FROM public.loyalty_program_versions v WHERE v.id = public.loyalty_version_now(g.id);
-        v_pts := GREATEST(0, LEAST(v_spend / g.step_minor, v_room));
+        -- One day earns no more than the dearest reward. What the ticket earned
+        -- is written down whole, and settling the day holds it to that: if
+        -- another ticket that day is refunded, this one has its own to give.
+        UPDATE public.loyalty_visits SET cap_points = GREATEST(cap_points, (SELECT public.loyalty_high_price(v.rewards) FROM public.loyalty_program_versions v
+          WHERE v.id = public.loyalty_version_now(g.id))) WHERE id = s.visit_id;
+        v_pts := v_spend / g.step_minor;
         s.earned := CASE WHEN s.free_visit THEN GREATEST(s.earned, v_pts) ELSE s.earned + v_pts END;
       END IF;
       s.paid_minor := f.paid;
@@ -581,7 +599,7 @@ BEGIN
     UPDATE public.loyalty_queue SET done_at = now(), outcome = v_note, last_error = NULL WHERE id = q.id;
     RETURN true;
   EXCEPTION
-    WHEN lock_not_available OR deadlock_detected OR serialization_failure THEN
+    WHEN lock_not_available OR deadlock_detected OR serialization_failure OR SQLSTATE 'PT409' THEN
       UPDATE public.loyalty_queue SET next_try_at = now() + interval '1 minute', last_error = 'busy' WHERE id = q.id;
     WHEN OTHERS THEN
       GET STACKED DIAGNOSTICS v_error = MESSAGE_TEXT;
@@ -592,13 +610,11 @@ BEGIN
   RETURN false;
 END $fn$;
 
--- Finds check-ins and undos from the last week, refunds from the last 60 days
--- and lost bank reversals that left no note.
-CREATE FUNCTION public.loyalty_sweep(p_brand_id uuid DEFAULT NULL) RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
-DECLARE v_n integer := 0; v_total integer := 0;
-BEGIN
-  WITH live AS MATERIALIZED (SELECT c.brand_id, GREATEST(min(g.started_at), now() - interval '8 days') AS since FROM public.loyalty_cards c
+-- Check-ins nobody has worked out yet, from when the brand's first running
+-- program started (or p_from, if that is later).
+CREATE FUNCTION public.loyalty_unanswered(p_brand_id uuid DEFAULT NULL, p_from timestamptz DEFAULT NULL) RETURNS TABLE(brand_id uuid, kind text, id uuid, at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  WITH live AS MATERIALIZED (SELECT c.brand_id, GREATEST(min(g.started_at), p_from) AS since FROM public.loyalty_cards c
       JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage IN ('live','stopped','closing')
      WHERE (p_brand_id IS NULL OR c.brand_id = p_brand_id) AND c.host_left_at IS NULL AND public.loyalty_serving(c.brand_id) GROUP BY c.brand_id),
   came AS (
@@ -610,15 +626,74 @@ BEGIN
     UNION ALL
     SELECT l.brand_id, 'rsvp_guest', x.id, x.checked_in_at FROM live l JOIN public.events e ON e.brand_id = l.brand_id
       JOIN public.event_rsvps r ON r.event_id = e.id JOIN public.event_rsvp_guests x ON x.rsvp_id = r.id AND x.checked_in_at >= l.since)
+  SELECT * FROM came
+   WHERE NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = came.kind AND s.subject_id = came.id AND (s.checked_in_at = came.at OR s.by_hand OR s.removed_at IS NOT NULL))
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_queue q WHERE q.subject_kind = came.kind AND q.subject_id = came.id AND q.action = 'earn'
+       AND q.source = (extract(epoch FROM came.at) * 1000000)::bigint::text AND q.done_at IS NOT NULL)
+$fn$;
+
+-- Counted tickets whose money is no longer what the card says: an instalment
+-- paid, a refund, a lost bank reversal. For one brand, every order that ever
+-- had one; for all of them, what changed since p_from.
+CREATE FUNCTION public.loyalty_money_moved(p_brand_id uuid DEFAULT NULL, p_from timestamptz DEFAULT NULL)
+RETURNS TABLE(brand_id uuid, ticket_id uuid, source_id uuid, paid bigint, kept bigint, more boolean, changed_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_orders uuid[];
+BEGIN
+  IF p_brand_id IS NOT NULL THEN
+    v_orders := ARRAY(SELECT o.id FROM public.orders o WHERE o.id IN (SELECT t.order_id FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage <> 'closed'
+          JOIN public.loyalty_sources s ON s.program_id = g.id AND s.kind = 'ticket' JOIN public.tickets t ON t.id = s.subject_id WHERE c.brand_id = p_brand_id)
+        AND (o.installment_plan_root OR o.payment_status <> 'paid' OR EXISTS (SELECT 1 FROM public.refunds f WHERE f.order_id = o.id)
+          OR EXISTS (SELECT 1 FROM public.stripe_disputes d WHERE d.order_id = o.id) OR EXISTS (SELECT 1 FROM public.paystack_disputes d WHERE d.order_id = o.id)));
+  ELSE
+    v_orders := ARRAY(SELECT f.order_id FROM public.refunds f WHERE GREATEST(f.created_at, f.processed_at) > p_from
+      UNION SELECT i.order_id FROM public.order_installments i WHERE i.updated_at > p_from
+      UNION SELECT d.order_id FROM public.stripe_disputes d WHERE d.updated_at > p_from
+      UNION SELECT COALESCE(d.order_id, i.order_id) FROM public.paystack_disputes d LEFT JOIN public.order_installments i ON i.id = d.order_installment_id WHERE d.updated_at > p_from);
+  END IF;
+  RETURN QUERY
+    SELECT c.brand_id, t.id, s.id, m.paid, m.kept, n.now_paid > s.paid_minor OR n.now_kept > s.kept_minor OR n.now_stands AND NOT s.stands, w.at
+      FROM public.tickets t JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = t.id
+      JOIN public.loyalty_programs g ON g.id = s.program_id AND g.stage <> 'closed' JOIN public.loyalty_cards c ON c.id = g.card_id AND public.loyalty_serving(c.brand_id)
+      JOIN LATERAL (SELECT q.paid, q.kept FROM public.loyalty_order_money(t.order_id) q WHERE q.ticket_id = t.id) m ON true
+      CROSS JOIN LATERAL (SELECT (t.used_at IS NOT NULL OR s.by_hand) AND s.removed_at IS NULL AND NOT (m.paid > 0 AND m.kept = 0) AS stands) y
+      CROSS JOIN LATERAL (SELECT CASE WHEN g.kind = 'points' AND y.stands THEN GREATEST(m.paid, s.paid_minor) ELSE s.paid_minor END AS paid) p
+      CROSS JOIN LATERAL (SELECT y.stands AS now_stands, p.paid AS now_paid, LEAST(m.kept, p.paid) AS now_kept) n
+      CROSS JOIN LATERAL (SELECT max(x.at) AS at FROM (SELECT GREATEST(f.created_at, f.processed_at) AS at FROM public.refunds f WHERE f.order_id = t.order_id
+        UNION ALL SELECT i.updated_at FROM public.order_installments i WHERE i.order_id = t.order_id
+        UNION ALL SELECT d.updated_at FROM public.stripe_disputes d WHERE d.order_id = t.order_id
+        UNION ALL SELECT d.updated_at FROM public.paystack_disputes d WHERE d.order_id = t.order_id OR d.order_installment_id IN (SELECT i.id FROM public.order_installments i WHERE i.order_id = t.order_id)) x) w
+     WHERE t.order_id = ANY (v_orders) AND (n.now_stands <> s.stands OR n.now_paid <> s.paid_minor OR n.now_kept <> s.kept_minor);
+END $fn$;
+
+-- Finds what left no note: check-ins, undos, new owners and money. Every 15
+-- minutes for everyone, from the last week. Once a day for each card, and as
+-- soon as loyalty comes back on for all of Mingla, from any time at all
+-- (p_brand_id). It compares what is true with what the card says, so nothing
+-- that has been worked out is looked at again.
+CREATE FUNCTION public.loyalty_sweep(p_brand_id uuid DEFAULT NULL) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+DECLARE v_n integer := 0; v_total integer := 0; v_from timestamptz := CASE WHEN p_brand_id IS NULL THEN now() - interval '8 days' ELSE '-infinity' END;
+BEGIN
   INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
-  SELECT came.brand_id, came.kind, came.id, 'earn', (extract(epoch FROM came.at) * 1000000)::bigint FROM came
+  SELECT u.brand_id, u.kind, u.id, 'earn', (extract(epoch FROM u.at) * 1000000)::bigint FROM public.loyalty_unanswered(p_brand_id, v_from) u
+  ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
+  GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
+
+  -- Checked in when nobody knew whose it was, and somebody has claimed it since.
+  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
+  SELECT q.brand_id, q.subject_kind, q.subject_id, 'owner', 'found:' || o.id
+    FROM public.loyalty_queue q CROSS JOIN LATERAL (SELECT public.loyalty_owner(q.subject_kind, q.subject_id) AS id) o
+   WHERE q.outcome = 'no_account' AND q.subject_kind <> 'order' AND q.created_at > v_from AND (p_brand_id IS NULL OR q.brand_id = p_brand_id)
+     AND NOT EXISTS (SELECT 1 FROM public.loyalty_sources s WHERE s.kind = q.subject_kind AND s.subject_id = q.subject_id)
+     AND public.loyalty_serving(q.brand_id) AND o.id IS NOT NULL
   ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
   GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
 
   INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
   SELECT DISTINCT c.brand_id, s.kind, s.subject_id, 'undo', (extract(epoch FROM s.checked_in_at) * 1000000)::bigint::text
     FROM public.loyalty_cards c JOIN public.loyalty_programs g ON g.card_id = c.id AND g.stage <> 'closed'
-    JOIN public.loyalty_sources s ON s.program_id = g.id AND s.stands AND NOT s.by_hand AND s.checked_in_at > now() - interval '8 days'
+    JOIN public.loyalty_sources s ON s.program_id = g.id AND s.stands AND NOT s.by_hand AND s.checked_in_at > v_from
     LEFT JOIN public.tickets t ON s.kind = 'ticket' AND t.id = s.subject_id
     LEFT JOIN public.event_rsvps r ON s.kind = 'rsvp' AND r.id = s.subject_id
     LEFT JOIN public.event_rsvp_guests x ON s.kind = 'rsvp_guest' AND x.id = s.subject_id
@@ -628,23 +703,7 @@ BEGIN
   GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
 
   INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
-  SELECT DISTINCT c.brand_id, 'order', f.order_id, 'money', 'refunds:' || f.id || ':succeeded::'
-    FROM public.refunds f JOIN public.orders o ON o.id = f.order_id JOIN public.events e ON e.id = o.event_id JOIN public.loyalty_cards c ON c.brand_id = e.brand_id
-   WHERE f.created_at > now() - interval '60 days' AND f.status = 'succeeded' AND (p_brand_id IS NULL OR c.brand_id = p_brand_id)
-     AND EXISTS (SELECT 1 FROM public.tickets t JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = t.id WHERE t.order_id = o.id)
-  ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
-  GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
-
-  -- Bank reversals the host lost, however long loyalty was off. There are few.
-  INSERT INTO public.loyalty_queue(brand_id, subject_kind, subject_id, action, source)
-  SELECT DISTINCT c.brand_id, 'order', o.id, 'money', x.source
-    FROM (SELECT d.order_id, 'stripe_disputes:' || d.id || ':lost::' AS source FROM public.stripe_disputes d WHERE d.status = 'lost'
-          UNION ALL
-          SELECT COALESCE(d.order_id, i.order_id), 'paystack_disputes:' || d.id || ':' || d.status || '::' || COALESCE(d.resolution, '')
-            FROM public.paystack_disputes d LEFT JOIN public.order_installments i ON i.id = d.order_installment_id WHERE d.is_resolved) x
-    JOIN public.orders o ON o.id = x.order_id JOIN public.events e ON e.id = o.event_id JOIN public.loyalty_cards c ON c.brand_id = e.brand_id
-   WHERE (p_brand_id IS NULL OR c.brand_id = p_brand_id)
-     AND EXISTS (SELECT 1 FROM public.tickets t JOIN public.loyalty_sources s ON s.kind = 'ticket' AND s.subject_id = t.id WHERE t.order_id = o.id)
+  SELECT DISTINCT m.brand_id, 'ticket', m.ticket_id, 'money', 'found:' || m.paid || ':' || m.kept || ':' || COALESCE((extract(epoch FROM m.changed_at) * 1000000)::bigint, 0) FROM public.loyalty_money_moved(p_brand_id, v_from) m
   ON CONFLICT (subject_kind, subject_id, action, source) DO NOTHING;
   GET DIAGNOSTICS v_n = ROW_COUNT; v_total := v_total + v_n;
   RETURN v_total;

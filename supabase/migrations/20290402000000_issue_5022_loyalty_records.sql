@@ -84,6 +84,8 @@ CREATE TABLE public.loyalty_programs (
   started_at timestamptz NULL,
   new_people_until timestamptz NULL,
   stopped_by text NULL CHECK (stopped_by IN ('host','refusals','mingla')),
+  -- The host had already stopped new people when Mingla did.
+  host_stopped boolean NOT NULL DEFAULT false,
   closing_at timestamptz NULL,
   closing_from text NULL CHECK (closing_from IN ('live','stopped')),
   last_earn_at timestamptz NULL,
@@ -166,6 +168,8 @@ CREATE TABLE public.loyalty_visits (
   program_id uuid NOT NULL REFERENCES public.loyalty_programs(id) ON DELETE RESTRICT,
   host_day date NOT NULL,
   stamp_on boolean NOT NULL DEFAULT false,
+  -- The most points this day can earn, from the prices when its money came in.
+  cap_points bigint NULL CHECK (cap_points > 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (holder_id, program_id, host_day)
 );
@@ -310,6 +314,7 @@ CREATE TABLE public.loyalty_queue (
 );
 CREATE INDEX loyalty_queue_account_idx ON public.loyalty_queue(account_id) WHERE account_id IS NOT NULL;
 CREATE INDEX loyalty_queue_waiting_idx ON public.loyalty_queue(next_try_at, id) WHERE done_at IS NULL;
+CREATE INDEX loyalty_queue_no_account_idx ON public.loyalty_queue(brand_id) WHERE outcome = 'no_account';
 
 CREATE TABLE public.loyalty_messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -359,8 +364,27 @@ CREATE TABLE public.loyalty_alerts (
   UNIQUE (kind, about)
 );
 
+-- When a card's clock was stopped, once it is running again. A check-in made
+-- in between gets the same answer whenever and however it is found.
+CREATE TABLE public.loyalty_pauses (
+  card_id uuid NOT NULL REFERENCES public.loyalty_cards(id) ON DELETE CASCADE,
+  from_at timestamptz NOT NULL,
+  to_at timestamptz NOT NULL,
+  PRIMARY KEY (card_id, from_at),
+  CHECK (to_at >= from_at)
+);
+
+-- When loyalty was off for all of Mingla. No reward runs out meanwhile.
+CREATE TABLE public.loyalty_off_times (
+  off_at timestamptz PRIMARY KEY,
+  on_at timestamptz NULL CHECK (on_at >= off_at)
+);
+CREATE UNIQUE INDEX loyalty_off_times_one_open ON public.loyalty_off_times((true)) WHERE on_at IS NULL;
+
 -- When the 15-minute job last took each card, so the one that has waited
 -- longest goes first. Apart from the card, so it never waits for a save.
+-- Every card has its row from the start, so the next ones are read straight
+-- from the index.
 CREATE TABLE public.loyalty_card_rounds (
   card_id uuid PRIMARY KEY REFERENCES public.loyalty_cards(id) ON DELETE CASCADE,
   cared_at timestamptz NOT NULL,
@@ -368,6 +392,14 @@ CREATE TABLE public.loyalty_card_rounds (
   checked_on date NULL
 );
 CREATE INDEX loyalty_card_rounds_oldest_idx ON public.loyalty_card_rounds(cared_at, card_id);
+CREATE FUNCTION public.loyalty_first_round() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
+BEGIN
+  INSERT INTO public.loyalty_card_rounds(card_id, cared_at) VALUES (NEW.id, '-infinity');
+  RETURN NULL;
+END $fn$;
+CREATE TRIGGER loyalty_cards_first_round AFTER INSERT ON public.loyalty_cards
+  FOR EACH ROW EXECUTE FUNCTION public.loyalty_first_round();
 
 CREATE TABLE public.loyalty_job_runs (
   job text NOT NULL,
@@ -383,13 +415,13 @@ REVOKE ALL ON TABLE public.loyalty_cards, public.loyalty_tallies, public.loyalty
   public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources, public.loyalty_counted,
   public.loyalty_rewards, public.loyalty_entries, public.loyalty_reward_events, public.loyalty_requests,
   public.loyalty_queue, public.loyalty_messages, public.loyalty_head_starts, public.loyalty_keys,
-  public.loyalty_alerts, public.loyalty_card_rounds, public.loyalty_job_runs FROM PUBLIC, anon, authenticated, service_role;
+  public.loyalty_alerts, public.loyalty_pauses, public.loyalty_off_times, public.loyalty_card_rounds, public.loyalty_job_runs FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON SEQUENCE public.loyalty_entries_id_seq, public.loyalty_reward_events_id_seq,
   public.loyalty_queue_id_seq, public.loyalty_alerts_id_seq, public.loyalty_tallies_id_seq FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.loyalty_cards, public.loyalty_tallies, public.loyalty_programs, public.loyalty_program_versions,
   public.loyalty_holders, public.loyalty_balances, public.loyalty_visits, public.loyalty_sources, public.loyalty_counted,
   public.loyalty_rewards, public.loyalty_entries, public.loyalty_reward_events, public.loyalty_requests,
-  public.loyalty_queue, public.loyalty_messages, public.loyalty_alerts, public.loyalty_card_rounds, public.loyalty_job_runs TO service_role;
+  public.loyalty_queue, public.loyalty_messages, public.loyalty_alerts, public.loyalty_pauses, public.loyalty_off_times, public.loyalty_card_rounds, public.loyalty_job_runs TO service_role;
 ALTER TABLE public.loyalty_cards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_tallies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_programs ENABLE ROW LEVEL SECURITY;
@@ -408,6 +440,8 @@ ALTER TABLE public.loyalty_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_head_starts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.loyalty_pauses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.loyalty_off_times ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_card_rounds ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.loyalty_job_runs ENABLE ROW LEVEL SECURITY;
 
@@ -580,6 +614,7 @@ REVOKE ALL ON FUNCTION public.loyalty_guard_versions() FROM PUBLIC, anon, authen
 REVOKE ALL ON FUNCTION public.loyalty_guard_program_delete() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_guard_card_delete() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_guard_holder_delete() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.loyalty_first_round() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_remember_counted() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_spent(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.loyalty_on(uuid) FROM PUBLIC, anon, authenticated;
