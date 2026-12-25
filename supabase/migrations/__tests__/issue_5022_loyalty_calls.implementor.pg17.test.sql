@@ -88,8 +88,12 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', pg_temp.u('boss')::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', pg_temp.u('boss'), 'role', 'authenticated', 'email', (SELECT email FROM auth.users WHERE id = pg_temp.u('boss')))::text, true);
   r := public.loyalty_admin('look_up', 'Checking the shape', pg_temp.u('b'));
+  PERFORM pg_temp.eq('LOOK-UP names nobody unless asked', r->>'people', NULL);
   PERFORM pg_temp.as_server();
   PERFORM pg_temp.fits('loyalty_admin', r);
+  r := pg_temp.as_a('boss', format('public.loyalty_admin(''look_up'', ''Guest wrote in'', %L, ''{"search":" oka "}'')', pg_temp.u('b')));
+  PERFORM pg_temp.fits('loyalty_admin', r);
+  PERFORM pg_temp.eq('LOOK-UP finds her by part of her name', r->'people'->0->>'holderId', pg_temp.holder('b', 'ada')::text);
 
   PERFORM pg_temp.eq('ALL every call the contract names was made', (SELECT string_agg(DISTINCT call, ' ' ORDER BY call) FROM seen), (SELECT string_agg(k, ' ' ORDER BY k) FROM ex, jsonb_object_keys(all_of->'answers') k));
   PERFORM pg_temp.eq('WORDS each refusal reads the same', (SELECT string_agg(k || ' ' || w, ' | ' ORDER BY k) FROM (SELECT k, public.loyalty_refusal_words(k) w FROM ex, jsonb_object_keys(all_of->'refusals') k) z),

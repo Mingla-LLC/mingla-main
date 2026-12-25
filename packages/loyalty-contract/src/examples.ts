@@ -132,5 +132,6 @@ export const LOYALTY_EXAMPLES: LoyaltyExamples = {
     ok: true, brandId: BRAND, phase: 'pilot', flagOn: true, clockStoppedSince: null, card: hostCard,
     refused: [{ rewardId: REWARD, title: 'A free cocktail', kind: 'refused', at: '2026-12-20T21:10:00Z', note: 'Bar closed early' }],
     alerts: [{ kind: 'refusals', about: VISITS, at: '2026-12-20T21:10:00Z' }], queue: { waiting: 0, stuck: 0 },
+    people: [{ holderId: HOLDER, name: 'Ada Okafor', lastVisitOn: '2026-12-18', visits: 4 }],
   },
 }

@@ -1114,7 +1114,15 @@
    "queue": {
     "waiting": 0,
     "stuck": 0
-   }
+   },
+   "people": [
+    {
+     "holderId": "50220000-0000-4000-8000-000000000006",
+     "name": "Ada Okafor",
+     "lastVisitOn": "2026-12-18",
+     "visits": 4
+    }
+   ]
   }
  },
  "refusals": {

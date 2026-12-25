@@ -489,6 +489,7 @@ END $fn$;
 CREATE FUNCTION public.loyalty_admin_once(p_action text, p_reason text, p_brand_id uuid DEFAULT NULL, p_args jsonb DEFAULT '{}') RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE v_user uuid := auth.uid(); c public.loyalty_cards%ROWTYPE; r public.loyalty_rewards%ROWTYPE; h public.loyalty_holders%ROWTYPE; v_reason text := NULLIF(btrim(p_reason), ''); v_code text; v_more text;
+  v_search text := btrim(left(p_args->>'search', 60)); v_people jsonb;
 BEGIN
   IF v_user IS NULL OR NOT public.is_admin_user() THEN PERFORM public.loyalty_refuse('not_allowed'); END IF;
   -- Partners may look. Only Mingla's own admins change anything.
@@ -535,9 +536,18 @@ BEGIN
       ELSE 'The points you used are back on your card.' END,
       'A reward is back on one of your loyalty cards.', ARRAY['push'], jsonb_build_object('rewardId', r.id));
   ELSIF p_action IS DISTINCT FROM 'look_up' THEN PERFORM public.loyalty_refuse('bad_request');
+  ELSIF v_search IS NOT NULL THEN
+    -- Finding one guest by name: enough to pick the right one, and no more.
+    IF char_length(v_search) < 2 THEN PERFORM public.loyalty_refuse('bad_request'); END IF;
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('holderId', x.id, 'name', x.name, 'lastVisitOn', x.last_visit_on,
+        'visits', (SELECT count(DISTINCT v.host_day) FROM public.loyalty_visits v JOIN public.loyalty_sources s ON s.visit_id = v.id AND s.stands WHERE v.holder_id = x.id))
+        ORDER BY x.last_visit_on DESC NULLS LAST, x.id), '[]') INTO v_people
+      FROM (SELECT y.id, y.last_visit_on, n.name FROM public.loyalty_holders y CROSS JOIN LATERAL (SELECT public.loyalty_name(y.account_id) AS name) n
+             WHERE y.card_id = c.id AND n.name ILIKE '%' || replace(replace(replace(v_search, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+             ORDER BY y.last_visit_on DESC NULLS LAST, y.id LIMIT 20) x;
   END IF;
   SELECT * INTO c FROM public.loyalty_cards WHERE brand_id = p_brand_id;
-  RETURN jsonb_build_object('ok', true, 'brandId', p_brand_id, 'phase', (SELECT phase FROM public.program_brand_rollouts WHERE brand_id = p_brand_id AND program = 'loyalty'),
+  RETURN jsonb_build_object('ok', true, 'brandId', p_brand_id, 'people', v_people, 'phase', (SELECT phase FROM public.program_brand_rollouts WHERE brand_id = p_brand_id AND program = 'loyalty'),
     'flagOn', public.loyalty_flag(), 'clockStoppedSince', c.clock_stopped_since, 'card', CASE WHEN c.id IS NOT NULL THEN public.loyalty_host_view(p_brand_id, NULL) END,
     'refused', (SELECT COALESCE(jsonb_agg(jsonb_build_object('rewardId', e.reward_id, 'title', x.reward->>'title', 'kind', e.kind, 'at', e.created_at, 'note', e.note) ORDER BY e.id DESC), '[]')
       FROM public.loyalty_reward_events e JOIN public.loyalty_rewards x ON x.id = e.reward_id WHERE e.card_id = c.id AND e.created_at > now() - interval '30 days'
