@@ -318,7 +318,7 @@ SELECT public.t50_eq(public.t50_late('wrong'), 'failed cancelled 0 0 released0 0
 
 -- F. Who may call the new pieces.
 SELECT public.t50_ok(NOT has_function_privilege(r, f, 'EXECUTE'), 'F1 ' || r || ' cannot call ' || split_part(f, '(', 1))
-FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)', 'public.issue_5022_tab_phone_bill(uuid,uuid,integer,integer,integer)', 'public.issue_5022_add_round(jsonb,jsonb)']) f;
+FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)', 'public.issue_5022_tab_phone_bill(uuid,uuid,integer,integer,integer)', 'public.issue_5022_add_round(jsonb,jsonb)', 'public.issue_5022_lock_sitting(uuid)']) f;
 SELECT public.t50_as(public.t50_id('stranger'));
 SELECT public.t50_raises(format('SELECT public.biz_venue_order_transition(%L, ''cancelled'', NULL)', public.t50_id('d1')), 'not_authorized', 'F2 a stranger cancels nothing');
 SELECT public.t50_raises(format('SELECT public.biz_venue_tab_close(%L, ''bill_to_phone'')', public.t50_s('d')), 'not_authorized', 'F3 nor closes a tab');

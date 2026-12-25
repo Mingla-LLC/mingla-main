@@ -13,15 +13,15 @@ BEGIN;
 -- the Till off. pa and pb are closed by phone before the Till is on, their bill
 -- not sent yet; pc and pd stay open.
 SELECT public.t50_order(k, '[{"item":"meal","qty":1}]', '{"path":"venue_collected","source":"staff","use_channel":"staff"}')
-FROM unnest(ARRAY['pa1', 'pa2', 'pa_bill', 'pb1', 'pb2', 'pb_bill', 'pc1', 'pc2', 'pd1', 'pd2', 'pe1', 'pf1', 'pg1']) k;
+FROM unnest(ARRAY['pa1', 'pa2', 'pa_bill', 'pb1', 'pb2', 'pb_bill', 'pc1', 'pc2', 'pd1', 'pd2', 'pe1', 'pf1', 'pg1', 'ph1', 'ph2', 'ph_bill']) k;
 UPDATE public.venue_orders o SET session_id = f.session_id FROM t50_ids i, public.venue_orders f
-WHERE o.id = i.v AND i.k IN ('pa2', 'pa_bill', 'pb2', 'pb_bill', 'pc2', 'pd2') AND f.id = public.t50_id(left(i.k, 2) || '1');
+WHERE o.id = i.v AND i.k IN ('pa2', 'pa_bill', 'pb2', 'pb_bill', 'pc2', 'pd2', 'ph2', 'ph_bill') AND f.id = public.t50_id(left(i.k, 2) || '1');
 UPDATE public.venue_orders SET subtotal_cents = 5200, list_subtotal_cents = NULL, buyer_subtotal_cents = 5200, total_cents = 5200,
-  metadata = '{"tab_settlement":true}' WHERE id IN (public.t50_id('pa_bill'), public.t50_id('pb_bill'));
-INSERT INTO t50_ids SELECT left(i.k, 2) || '_tab', o.session_id FROM t50_ids i JOIN public.venue_orders o ON o.id = i.v WHERE i.k IN ('pa1', 'pb1', 'pc1', 'pd1', 'pe1', 'pf1', 'pg1');
+  metadata = '{"tab_settlement":true}' WHERE id IN (public.t50_id('pa_bill'), public.t50_id('pb_bill'), public.t50_id('ph_bill'));
+INSERT INTO t50_ids SELECT left(i.k, 2) || '_tab', o.session_id FROM t50_ids i JOIN public.venue_orders o ON o.id = i.v WHERE i.k IN ('pa1', 'pb1', 'pc1', 'pd1', 'pe1', 'pf1', 'pg1', 'ph1');
 SELECT public.t50_as(public.t50_id('owner'));
-SELECT public.biz_venue_tab_open(public.t50_id(k)) FROM unnest(ARRAY['pa_tab', 'pb_tab', 'pc_tab', 'pd_tab', 'pe_tab', 'pf_tab', 'pg_tab']) k;
-SELECT public.biz_venue_tab_close(public.t50_id(k), 'bill_to_phone') FROM unnest(ARRAY['pa_tab', 'pb_tab']) k;
+SELECT public.biz_venue_tab_open(public.t50_id(k)) FROM unnest(ARRAY['pa_tab', 'pb_tab', 'pc_tab', 'pd_tab', 'pe_tab', 'pf_tab', 'pg_tab', 'ph_tab']) k;
+SELECT public.biz_venue_tab_close(public.t50_id(k), 'bill_to_phone') FROM unnest(ARRAY['pa_tab', 'pb_tab', 'ph_tab']) k;
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'menu', true, NULL, NULL, NULL, 't5022-menu-on', true);
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'till', true, NULL, NULL, NULL, 't5022-till-on', true);
 SELECT public.t50_service();
@@ -64,6 +64,11 @@ BEGIN
   RETURN public.biz_venue_tab_close(p_tab, 'bill_to_phone');
 EXCEPTION WHEN raise_exception THEN RETURN to_jsonb(SQLERRM);
 END $f$;
+-- ph: its bill went out with the Till off and failed, and it has no Till row.
+SELECT public.t50_race_send(public.t50_id('ph_tab'), public.t50_id('ph_bill'));
+UPDATE public.venue_orders SET payment_status = 'failed', failed_at = now() WHERE id = public.t50_id('ph_bill');
+DELETE FROM public.venue_till_lines WHERE sale_id IN (SELECT id FROM public.venue_till_sales WHERE session_id = public.t50_id('ph_tab'));
+DELETE FROM public.venue_till_sales WHERE session_id = public.t50_id('ph_tab');
 INSERT INTO t50_ids SELECT k, gen_random_uuid() FROM unnest(ARRAY['pe2', 'pf2', 'pg2']) k;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
 CREATE FUNCTION public.t50_race_add(p_id uuid, p_tab uuid, p_item uuid, p_qty integer) RETURNS jsonb LANGUAGE sql AS $f$
@@ -138,6 +143,19 @@ BEGIN
   PERFORM public.t50_ok(v_a = '"tab_on_till"', 'R9 with the Till on, the tab has no phone bill');
   SELECT r INTO v_a FROM dblink('t50_a', format('SELECT to_jsonb(public.t50_race_cancel(%L, %L))', v_id->>'pa2', v_id->>'owner')) t(r jsonb);
   PERFORM public.t50_ok(v_a = '"transition_not_allowed"', 'R10 nor is a round on a check cancelled from the queue');
+  -- Without a Till row the cancel is allowed, and must not cross the late payment.
+  PERFORM public.t50_ok(public.issue_4490_till_enabled((v_id->>'venue')::uuid)
+    AND NOT EXISTS (SELECT 1 FROM public.venue_till_sales WHERE session_id = (v_id->>'ph_tab')::uuid), 'R10b the Till is on, this tab has no Till row');
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', format('SELECT to_jsonb(public.t50_race_cancel(%L, %L))', v_id->>'ph2', v_id->>'owner')) t(r jsonb);
+  PERFORM dblink_send_query('t50_b', format('SELECT public.t50_pay(%L)', v_id->>'ph_bill'));
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R10c the payment of its failed bill waits for the cancel');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM public.t50_ok(v_a = '"cancelled"' AND v_b->>'tabClosed' = 'false' AND (v_b->'lateRefund'->>'amountCents')::int = 5200
+    AND (SELECT payment_status <> 'paid' FROM public.venue_orders WHERE id = (v_id->>'ph2')::uuid), 'R10d and is refunded: nobody pays for the cancelled round');
   PERFORM * FROM dblink('t50_a', format('SELECT public.t50_race_till_off(%L, %L)::text', v_id->>'venue', v_id->>'owner')) t(r text);
   PERFORM public.t50_ok(NOT public.issue_4490_till_enabled((v_id->>'venue')::uuid)
     AND (SELECT count(*) = 2 FROM public.venue_till_sales WHERE session_id IN ((v_id->>'pc_tab')::uuid, (v_id->>'pd_tab')::uuid)),

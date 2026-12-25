@@ -56,6 +56,26 @@ $function$;
 REVOKE ALL ON FUNCTION public.issue_5022_retire_cancelled_rounds(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_5022_retire_cancelled_rounds(uuid) TO service_role;
 
+-- A change to a sitting's rounds takes the sitting first, as the tab close and
+-- the bill do, so it cannot cross a bill going out or being paid. Not on a
+-- check the running Till holds: the close is refused there (tab_on_till), and
+-- the Till has its own order of locks. With the Till off, or on for a tab that
+-- never had a Till row, the lock is taken.
+CREATE OR REPLACE FUNCTION public.issue_5022_lock_sitting(p_session_id uuid)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT 1 FROM public.venue_order_sessions s
+  WHERE s.id = p_session_id
+    AND NOT (public.issue_4490_till_enabled(s.venue_id)
+             AND EXISTS (SELECT 1 FROM public.venue_till_sales t WHERE t.session_id = s.id))
+  FOR NO KEY UPDATE;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_lock_sitting(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_5022_lock_sitting(uuid) TO service_role;
+
 -- An order joins its sitting in one transaction: the sitting is locked (the
 -- lock the close and the bill take) and still takes orders, the order, its
 -- lines and their choices are written, and a staff or free order takes its
@@ -81,9 +101,7 @@ BEGIN
      OR jsonb_array_length(p_lines) = 0 THEN
     RAISE EXCEPTION 'invalid_round' USING ERRCODE = '22023';
   END IF;
-  PERFORM 1 FROM public.venue_order_sessions s WHERE s.id = v_session_id
-    AND NOT public.issue_4490_till_enabled(s.venue_id)
-  FOR NO KEY UPDATE;
+  PERFORM public.issue_5022_lock_sitting(v_session_id);
   -- Read after the lock, so it sees a close that finished first.
   SELECT s.tab_state INTO v_tab_state FROM public.venue_order_sessions s
   WHERE s.id = v_session_id AND s.brand_id = (p_order->>'brand_id')::uuid
@@ -794,16 +812,10 @@ BEGIN
   IF p_to IS NULL OR p_to NOT IN ('acknowledged','in_progress','ready','delivered','cancelled') THEN
     RAISE EXCEPTION 'transition_not_allowed' USING ERRCODE='P0001';
   END IF;
-  -- #5022: a cancel takes the sitting first, then the round (the order the
-  -- tab close and the bill take them in), so it cannot cross a bill going out.
-  -- While the Till runs there is no such bill to cross: the close is refused
-  -- (tab_on_till), and a round on an open check is not cancelled from here at
-  -- all (below). A Till row alone proves nothing: opening any tab writes one.
+  -- #5022: a cancel takes the sitting first, then the round.
   IF p_to='cancelled' THEN
-    PERFORM 1 FROM public.venue_order_sessions s
-    WHERE s.id=(SELECT o.session_id FROM public.venue_orders o WHERE o.id=p_order_id)
-      AND NOT public.issue_4490_till_enabled(s.venue_id)
-    FOR NO KEY UPDATE;
+    PERFORM public.issue_5022_lock_sitting(
+      (SELECT o.session_id FROM public.venue_orders o WHERE o.id=p_order_id));
   END IF;
   SELECT * INTO v_order FROM public.venue_orders WHERE id=p_order_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'order_not_found' USING ERRCODE='P0002'; END IF;
