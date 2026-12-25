@@ -57,6 +57,8 @@ import {
   sessionFactsFromTables,
   waitForSessionGone,
 } from "./appCallerGate.ts";
+import { appNoticeNames, appNoticeWords } from "./appNoticeWords.ts";
+import { tryAgainLater } from "./tryAgainLater.ts";
 import { saidWords } from "../_shared/push/words.ts";
 
 /** The names the visit-link origin reads, each read literally (function secret contract, #2241). */
@@ -602,6 +604,16 @@ serve(async (req) => {
       if (!decision.allowed) {
         return jsonResponse({ success: false, reason: decision.reason }, decision.status);
       }
+      // #4931: read now, because a deleted group has no name left later.
+      const said = appNoticeWords(
+        decision.payload,
+        await appNoticeNames(
+          adminClient as unknown as Parameters<typeof appNoticeNames>[0],
+          decision.sessionId,
+          (decision.payload.data as Record<string, unknown>).savedCardId,
+        ),
+      );
+      if (said) decision.payload.words = said;
       if (decision.waitForSessionGone) {
         // A "deleted" notice is true only once the group is gone: wait for
         // it, then send it as a server notice. A group that stays (someone
@@ -1090,6 +1102,11 @@ serve(async (req) => {
         if (!emailTo) {
           return jsonResponse({ success: true, notificationId: null, pushSent: false, reason: "duplicate" });
         }
+      } else if (
+        saved.reason !== "private_link" &&
+        await tryAgainLater(adminClient as unknown as Parameters<typeof tryAgainLater>[0], payload)
+      ) {
+        return jsonResponse({ success: true, notificationId: null, pushSent: false, retryPending: true, reason: "queued" }, 202);
       } else {
         return jsonResponse(
           { success: false, reason: saved.reason === "private_link" ? "private_link" : "Failed to insert notification" },

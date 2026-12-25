@@ -85,7 +85,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const rpc = /\/rpc\/(\w+)$/.exec(url.pathname)?.[1];
   if (rpc) {
     calls.push({ fn: rpc, args: body ?? {} });
-    if (rpcs[rpc]) return json(rpcs[rpc](body ?? {}));
+    if (rpcs[rpc]) {
+      const answer = rpcs[rpc](body ?? {});
+      return answer instanceof Response ? answer : json(answer);
+    }
     if (rpc === "push_route_v1") return json(route);
     if (rpc === "push_enqueue_v1") {
       const { p_user_id, p_message } = body!;

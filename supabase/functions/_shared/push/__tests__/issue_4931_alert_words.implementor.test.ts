@@ -57,6 +57,8 @@ Deno.test("RSVP and ticket messages read exactly as before", async () => {
     if (now.words) again(template === "rsvp_guest_reminder" ? "rsvp_pass" : template, now.words, { title, body });
   }
   const { buildGuestInviteCopy, buildGuestReminderCopy } = await import("../../../rsvp-notify/guestInvite.ts") as Loose;
+  Deno.env.set("MINGLA_FOOTER_ADDRESS", "1 Test Street"); // the update's email is made too, and needs a sender address
+  const { buildEventUpdateDispatch } = await import("../../../rsvp-notify/eventUpdate.ts") as Loose;
   const { buildEventCancelledDispatch } = await import("../../../rsvp-notify/eventCancelled.ts") as Loose;
   for (const old of rsvp.other as Loose[]) {
     const now = old.from === "invite"
@@ -65,7 +67,10 @@ Deno.test("RSVP and ticket messages read exactly as before", async () => {
       ? buildGuestReminderCopy({ inviter: "Ada O.", title: "Rooftop Sundown", link: "usemingla.com/c/x" })
       : old.from === "cancelled"
       ? await buildEventCancelledDispatch({ facts: old.facts, eventId: "e1", opensInApp: true }, { money: old.money }, "push", null, new Date("2026-12-24T12:00:00Z"))
+      : old.from === "update"
+      ? await buildEventUpdateDispatch(old.context, {}, null, false)
       : null;
+    if (old.from === "update") again("rsvp_event_updated", now.words, old);
     if (now) assertEquals([now.title, now.body], [old.title, old.body], JSON.stringify(old));
   }
 });

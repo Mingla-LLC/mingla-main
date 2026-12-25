@@ -143,23 +143,32 @@ interface Rule {
   loud?: boolean;
   words: { title: string; body: string } | null;
 }
+/** A failed read is usually gone a moment later, and not every sender comes back to try again. */
+const RULE_WAITS_MS = [0, 300, 1200];
+async function readRule(client: InboxClient, args: Record<string, unknown>): Promise<Answer | null> {
+  for (const wait of RULE_WAITS_MS) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      const answer = await client.rpc("push_alert_rule_v1", args);
+      if (!answer.error) return answer;
+    } catch {
+      // Tried again below, then given up on.
+    }
+  }
+  return null;
+}
 async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule | "off" | "unavailable"> {
   const { kind, words } = input;
   const refuse = (why: string) => {
     console.error("[inbox] refused: alert settings", { kind, why });
     return "unavailable" as const;
   };
-  let answer: Answer;
-  try {
-    answer = await client.rpc("push_alert_rule_v1", {
-      p_kind: kind,
-      p_outcome: words?.outcome ?? null,
-      p_happened_at: input.happenedAt ?? null,
-    });
-  } catch {
-    return refuse("not_read");
-  }
-  if (answer.error) return refuse("not_read");
+  const answer = await readRule(client, {
+    p_kind: kind,
+    p_outcome: words?.outcome ?? null,
+    p_happened_at: input.happenedAt ?? null,
+  });
+  if (answer === null) return refuse("not_read");
   // Not an automatic alert: a push the team wrote, or an alert it built.
   if (answer.data === null || answer.data === undefined) {
     if (input.sound === undefined) return { push: true, words: null };
@@ -181,12 +190,14 @@ async function ruleFor(client: InboxClient, input: InboxRowInput): Promise<Rule 
     ...(set.sound === "sound" || set.sound === "quiet" ? { loud: set.sound === "sound" } : {}),
     words: null,
   };
-  if (input.asSaved) return rule;
+  // An edit changes the English only, so words already in the person's language stay.
+  if (input.asSaved || (words?.language && words.language !== "en")) return rule;
   if (typeof set.title === "string" && typeof set.body === "string") {
     const title = fill(set.title, words?.details ?? {});
     const body = fill(set.body, words?.details ?? {});
     if (title === null || body === null) return refuse("missing_detail");
-    return { ...rule, words: { title, body } };
+    // A detail can be empty. The words it came with are better than an empty line.
+    return { ...rule, words: { title: title.trim() ? title : input.title, body: body.trim() ? body : input.body } };
   }
   // The team reworded this alert, and this sender did not say what its words were made from.
   return set.needs_words === true ? refuse("words_not_given") : rule;

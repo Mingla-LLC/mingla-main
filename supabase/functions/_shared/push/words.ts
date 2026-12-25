@@ -14,6 +14,9 @@ export type OutcomeOf<A extends keyof AlertWords> = {
 export interface SaidWords {
   outcome: string;
   details: Record<string, string>;
+  /** Set when the text beside it is already in the person's own language. That text is kept: an edit
+   *  on the page changes the English only. */
+  language?: string;
 }
 export interface Said {
   title: string;
@@ -41,8 +44,13 @@ export const optional = (text: string | null | undefined): string => (text ?? ""
 /** The words a message carried, read back from a payload. Null when it carried none. */
 export function saidWords(value: unknown): SaidWords | null {
   if (value === null || typeof value !== "object") return null;
-  const { outcome, details } = value as { outcome?: unknown; details?: unknown };
+  const { outcome, details, language } = value as { outcome?: unknown; details?: unknown; language?: unknown };
   if (typeof outcome !== "string" || details === null || typeof details !== "object") return null;
   const entries = Object.entries(details as Record<string, unknown>);
-  return entries.every(([, v]) => typeof v === "string") ? { outcome, details: Object.fromEntries(entries) as Record<string, string> } : null;
+  if (!entries.every(([, v]) => typeof v === "string")) return null;
+  return {
+    outcome,
+    details: Object.fromEntries(entries) as Record<string, string>,
+    ...(typeof language === "string" && language ? { language } : {}),
+  };
 }

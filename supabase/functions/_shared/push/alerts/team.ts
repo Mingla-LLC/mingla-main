@@ -20,6 +20,54 @@ export const teamWords = {
     title: ["With a title", "New product signal", "{signal}"],
     plain: ["Without one", "New product signal", "A new product signal needs review."],
   },
+  // ── Mingla’s own work ───────────────────────────────────────────────────────
+  "business.team_decision": {
+    message: ["With a message", "{name} needs your decision {card}", "{message}"],
+    plain: ["Without one", "{name} needs your decision {card}", "Open Mingla Host to read it."],
+  },
+  "business.team_due": { all: ["Every morning", "Your cards due and late", "{cards}"] },
+  "admin.ticket_given": { all: ["Given", "Support request for you", "{subject}"] },
+  "admin.ticket_late": { all: ["Late", "Support request is overdue", "{subject}"] },
+  "admin.venue_claim": { all: ["A claim", "Venue claim to review", "{venue and city}"] },
+  "admin.report": {
+    person: ["A person", "Someone was reported", "Reason: {reason}"],
+    message: ["A message", "A message was reported", "Reason: {reason}"],
+    post: ["A Community post", "A community post was reported", "Reason: {reason}"],
+    comment: ["A Community comment", "A community comment was reported", "Reason: {reason}"],
+  },
+  "admin.application": {
+    creator: ["A Creator", "New Creator application", "{name}"],
+    local: ["A Local", "New Mingla Local application", "{name}"],
+    local_plain: ["A Local with no name yet", "New Mingla Local application", "Open Admin to read it."],
+  },
+  "admin.dispute": {
+    brand_due: ["Host and reply date known", "Customer dispute: {amount}", "{brand}. Answer by {date}"],
+    brand: ["Only the host known", "Customer dispute: {amount}", "{brand}"],
+    due: ["Only the reply date known", "Customer dispute: {amount}", "Answer by {date}"],
+    plain: ["Neither known", "Customer dispute: {amount}", "Open Admin to answer it."],
+  },
+  "admin.payout_stuck": {
+    float: ["Paystack balance too low", "Paystack balance is too low for payouts", "{brand}"],
+    float_plain: ["Paystack balance too low, host not known", "Paystack balance is too low for payouts", "Open Admin to see it."],
+    balance: ["Blocked by the balance", "A payout is blocked by the Paystack balance", "{brand}"],
+    balance_plain: ["Blocked by the balance, host not known", "A payout is blocked by the Paystack balance", "Open Admin to see it."],
+    code: ["Waiting for a code", "A payout is waiting for a code", "{brand}"],
+    code_plain: ["Waiting for a code, host not known", "A payout is waiting for a code", "Open Admin to see it."],
+    bank: ["Waiting for the bank", "A payout is waiting for the bank", "{brand}"],
+    bank_plain: ["Waiting for the bank, host not known", "A payout is waiting for the bank", "Open Admin to see it."],
+    failing: ["Keeps failing", "A payout keeps failing", "{brand}"],
+    failing_plain: ["Keeps failing, host not known", "A payout keeps failing", "Open Admin to see it."],
+    other: ["Any other reason", "A payout needs a look", "{brand}"],
+    other_plain: ["Any other reason, host not known", "A payout needs a look", "Open Admin to see it."],
+  },
+  "admin.service_down": { all: ["Failing", "{service} is failing", "Platform health has the details."] },
+  "admin.content_given": { all: ["Given", "Content for you", "{content}"] },
+  "admin.content_ready": { all: ["Ready", "Ready for your go", "{content}"] },
+  "admin.morning_summary": {
+    both: ["Cards and new hosts", "Since yesterday", "{cards} changed status. {new hosts}: {names}"],
+    cards: ["Only cards", "Since yesterday", "{cards} changed status"],
+    hosts: ["Only new hosts", "Since yesterday", "{new hosts}: {names}"],
+  },
 } as const satisfies { readonly [alert: string]: Outcomes };
 
 const instant = "The moment it happens";
@@ -54,5 +102,5 @@ export const teamAlerts: Alert[] = group("Mingla team", [
     ["admin.content_given", "Content given to you", instant, "The content", { moment: "staff_content_work" }],
     ["admin.content_ready", "Content ready to check", instant, "The content", { moment: "staff_content_work" }],
     ["admin.morning_summary", "Morning summary", "Each morning", "Work", { moment: "staff_status_summary" }],
-  ], { fixed: FIXED.built }),
+  ]),
 );

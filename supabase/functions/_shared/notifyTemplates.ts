@@ -14,7 +14,7 @@ import {
   isVenueMembershipCategory,
   renderVenueMembershipMessage,
 } from "./email/templates/venueMembershipEmails.ts";
-import { discoverCityWatchCopy } from "./discoverCityWatchCopy.ts";
+import { DISCOVER_CITY_WATCH_COPY, discoverCityWatchCopy } from "./discoverCityWatchCopy.ts";
 import {
   isBrandReachCategory,
   renderBrandReachMessage,
@@ -332,8 +332,14 @@ export function renderCategoryMessage(
 
   switch (categoryKey) {
     case "discover_city_plans_live": {
-      const copy=discoverCityWatchCopy(str(payload.lang,"en"),str(payload.city_label,"your city"));
-      return {push:{title:copy.pushTitle,body:copy.pushBody},email:{subject:copy.emailSubject,body:copy.emailBody},sms:""};
+      const language = str(payload.lang, "en").toLowerCase();
+      const city = str(payload.city_label, "your city");
+      const english = language === "en" || !Object.hasOwn(DISCOVER_CITY_WATCH_COPY, language);
+      const copy = discoverCityWatchCopy(english ? "en" : language, city);
+      // #4931: the team's own wording replaces the English only.
+      const { words } = say("discover_city_plans_live", "all", { city });
+      const push = { title: copy.pushTitle, body: copy.pushBody, words: english ? words : { ...words, language } };
+      return {push,email:{subject:copy.emailSubject,body:copy.emailBody},sms:""};
     }
     case "business.community_announcement": {
       const title = communityMarkdownToPlainText(payload.title) ||

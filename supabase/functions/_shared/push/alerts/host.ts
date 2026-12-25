@@ -1,5 +1,5 @@
 // #4931: the automatic alerts hosts get: what they say, when they go and what they open.
-import { type Alert, ALWAYS, FIXED, group, type Outcomes } from "./types.ts";
+import { type Alert, ALWAYS, FIXED, group, MANY_LANGUAGES, type Outcomes } from "./types.ts";
 
 const EVENT_TIMES = ["08:00", "09:00", "10:00", "before_doors"] as const;
 
@@ -283,6 +283,138 @@ export const hostWords = {
   "business.community_roadmap_updated": {
     all: ["Updated", "Mingla roadmap updated", "See what’s new in Now, Next and Later."],
   },
+  // ── Reviews, Community, listings and the website ────────────────────────────
+  "business.new_review": {
+    rated: ["With stars", "New review", "{stars}★ — see what they said."],
+    plain: ["Without stars", "New review", "A new review came in."],
+  },
+  "business.local.review_posted": {
+    all: ["Posted", "A Mingla Local review is live", "An independent Local review was published for your claimed place. You can post one reply."],
+  },
+  "business.meeting_point_due": { all: ["Due soon", "{experience}", "Send the meeting point to {guest} for {when}"] },
+  "business.community_new_reply": { all: ["A reply", "New Community reply", "Someone replied to \"{post}\""] },
+  "business.community_answer": { all: ["Answered", "Mingla answered your question", "{post}"] },
+  "business.listing_removed": {
+    all: ["No message written", "Your listing was removed", "An admin removed your venue listing from Mingla."],
+    message: ["With the message we wrote", "Your listing was removed", "{message}"],
+  },
+  "business.site_plan_reminder": { all: ["Not finished", "Finish your website", "{brand}: continue with Ari at {step}."] },
+  "business.site_admin_requested": {
+    all: ["Asked", "Your team needs you on the website", "{name} asked you to {step} for {brand}."],
+  },
+  "business.site_start_requested": {
+    all: ["Asked", "Your team wants a website", "{name} asked you to start {brand}'s website. Open Build your website on your Home to-do list."],
+  },
+  "business.site_domain": {
+    activated: ["It works", "Your website address is live", "{address} now opens your website."],
+    misconfigured: ["It stopped working", "Your website address needs attention", "{address} is not pointing at your website any more. Open Website, then Your addresses, in Mingla Business to see the records to fix."],
+    fallback: ["Back to the Mingla address", "Your website moved back to your Mingla address", "{address} could not be reached for 7 days, so your website is back on {Mingla address}. Fix the records, then make {address} your main address again."],
+    mx_missing: ["Email records changed", "Your email records changed", "Your email records changed for {address}. We didn't touch them, but check with your email provider."],
+  },
+  // ── Ads ─────────────────────────────────────────────────────────────────────
+  "business.ad_live": { all: ["Live", "Your ad is live", "{event} is now showing on {app}."] },
+  "business.ad_rejected": {
+    text_heavy: ["Too much text", "{app} didn't approve {which ads}", "The image has too much text. Use a photo with less writing on it."],
+    alcohol: ["Alcohol", "{app} didn't approve {which ads}", "It shows or mentions alcohol. Take drinks out of the words and picture, or show it to adults only."],
+    personal_attributes: ["Words about the reader", "{app} didn't approve {which ads}", "The words point at who the reader is. Describe the event instead of the person reading."],
+    misleading: ["Promises too much", "{app} didn't approve {which ads}", "The words promise more than the event can give. Keep the words to what people will really get."],
+    landing_page: ["The page didn’t open or match", "{app} didn't approve {which ads}", "The app couldn't open your page, or it didn't match the ad. Check the page is public and matches the ad."],
+    low_quality: ["Poor picture or video", "{app} didn't approve {which ads}", "The video or photo quality is too low. Use a sharper video or photo."],
+    prohibited: ["Not allowed there", "{app} didn't approve {which ads}", "It shows something the app doesn't allow. Remove that part of the picture or words."],
+    identity: ["Needs proof of a name or image", "{app} didn't approve {which ads}", "The app needs proof you can use this name or image. Use your own brand name and photos you own."],
+    other: ["No reason we know", "{app} didn't approve {which ads}", "{app} didn't approve {count} of your ads. Open the ad to see what to change."],
+  },
+  "business.ad_part_rejected": {
+    text_heavy: ["Too much text", "{app} didn't approve {which ads}", "The image has too much text. Use a photo with less writing on it. Your other ads keep running."],
+    alcohol: ["Alcohol", "{app} didn't approve {which ads}", "It shows or mentions alcohol. Take drinks out of the words and picture, or show it to adults only. Your other ads keep running."],
+    personal_attributes: ["Words about the reader", "{app} didn't approve {which ads}", "The words point at who the reader is. Describe the event instead of the person reading. Your other ads keep running."],
+    misleading: ["Promises too much", "{app} didn't approve {which ads}", "The words promise more than the event can give. Keep the words to what people will really get. Your other ads keep running."],
+    landing_page: ["The page didn’t open or match", "{app} didn't approve {which ads}", "The app couldn't open your page, or it didn't match the ad. Check the page is public and matches the ad. Your other ads keep running."],
+    low_quality: ["Poor picture or video", "{app} didn't approve {which ads}", "The video or photo quality is too low. Use a sharper video or photo. Your other ads keep running."],
+    prohibited: ["Not allowed there", "{app} didn't approve {which ads}", "It shows something the app doesn't allow. Remove that part of the picture or words. Your other ads keep running."],
+    identity: ["Needs proof of a name or image", "{app} didn't approve {which ads}", "The app needs proof you can use this name or image. Use your own brand name and photos you own. Your other ads keep running."],
+    other: ["No reason we know", "{app} didn't approve {which ads}", "{app} didn't approve {count} of your ads. Open the ad to see what to change."],
+  },
+  "business.ad_paused": {
+    sold_out: ["Sold out", "Your ad is paused", "{event} is sold out, so your ad stopped. Nothing more is spent."],
+    credit_out: ["Out of credit", "Your ad is paused", "Your ad has used the credit set aside for it. Add budget to keep it running."],
+    host: ["A teammate paused it", "Your ad is paused", "{name} paused your ad. You can turn it back on any time."],
+    event_ended: ["The event ended", "Your ad is paused", "{event} has ended, so your ad stopped."],
+    destination: ["The page isn’t public", "Your ad is paused", "Your page isn't public right now, so your ad stopped. Make it public to run it again."],
+    safety: ["We couldn’t read the spend", "Your ad is paused", "We paused your ad for safety because we couldn't read its spend. We'll check again soon."],
+    generic: ["Any other reason", "Your ad is paused", "Your ad stopped running. Open the ad to see why."],
+  },
+  "business.ad_credit_low": {
+    all: ["Running low", "Ad credit is running low", "Your ad will stop on {date}, before its end date. Top up {amount} to keep it running to the end."],
+  },
+  "business.ad_ended": {
+    returned: ["Credit left over", "Your ad has ended", "Spent {spend}. Results counted by Mingla: {results}. {amount} of unused credit is back in your balance."],
+    nothing: ["Nothing left over", "Your ad has ended", "Spent {spend}. Results counted by Mingla: {results}. Nothing was left over."],
+  },
+  "business.ad_slow_sales": {
+    all: ["Slow", "Sales are slower than expected", "{event} is selling fewer tickets than expected. Open the ad for ideas to pick it up."],
+  },
+  "business.ad_creative_tired": {
+    all: ["Seen a lot", "Your ad is getting tired", "People on {app} have seen it a lot. Add a new video or photo to keep results up."],
+  },
+  "business.ad_last_tickets": {
+    all: ["Few left", "Only a few tickets left", "Want your ad to say these are the last tickets for {event}? Open the ad to turn it on."],
+  },
+  // ── Gigs and referrals ──────────────────────────────────────────────────────
+  "business.gig.interest": { all: ["A quote", "A creator is interested", "{creator} sent a quote for {gig}."] },
+  "business.gig.accepted": {
+    all: ["Accepted", "Creator offer accepted", "The creator accepted the terms. Plan the shoot next."],
+  },
+  "business.gig.counter": {
+    all: ["A new price", "A creator sent a counter-offer", "Review the creator’s price before the offer window closes."],
+  },
+  "business.gig.cancelled": {
+    host: ["The host cancelled", "Gig cancelled", "{amount} is on its way back to your payment. {open again}"],
+    creator: ["The Creator cancelled", "{creator} cancelled the gig", "Your full refund of {amount} has started. {open again}"],
+    upload: ["The video never came", "The video didn't arrive in time", "Your full refund has started. {open again}"],
+  },
+  "business.gig.declined_refunded": {
+    all: ["Closed", "Creator offer closed", "The offer was declined or expired and the eligible refund was recorded. {open again}"],
+  },
+  "business.gig.dispute": {
+    creator: ["The Creator gets it all", "Dispute decided", "Mingla decided: the creator gets the full fee."],
+    refund: ["The host gets it all", "Dispute decided", "Mingla decided: you get a full refund."],
+    split: ["Shared", "Dispute decided", "Mingla decided: {share} back to you, the creator gets {amount}."],
+    update: ["Any other change", "Gig dispute updated", "The shared dispute timeline has a new update."],
+  },
+  "business.gig.post_due_soon": {
+    all: ["Due soon", "The creator's posts are due soon", "If they don't post by {by when}, you're refunded in full automatically."],
+  },
+  "business.gig.post_missed": {
+    refunded: ["Refunded", "The creator didn't post in time", "Your full refund has started. {open again}"],
+    closed: ["Nothing was paid", "The creator missed the deadline", "Nothing was charged. {open again}"],
+  },
+  "business.gig.posts_submitted": {
+    all: ["Posted", "The creator posted", "Mingla's team is checking the links. You'll hear when they pass."],
+  },
+  "business.gig.script_ready": {
+    all: ["Ready", "Creator script ready", "Review the creator’s script. It will auto-lock after the review window."],
+  },
+  "business.gig.shoot_confirmed": {
+    when: ["With a time", "Shoot time confirmed", "{shoot time}. Open the gig for the details."],
+    plain: ["Without one", "Shoot time confirmed", "Open the gig for the details."],
+  },
+  "business.gig.video_ready": {
+    all: ["Ready", "Creator video ready", "Review the submitted video before its auto-approval deadline."],
+  },
+  "business.gig.auto_approved": {
+    script: ["The script", "Script auto-approved", "The review window ended and the script was locked automatically."],
+    video: ["The video", "Video auto-approved", "The review window ended and the creator video was approved automatically."],
+  },
+  "business.gig.posts_live": { all: ["Live", "Creator posts verified", "The agreed posts are live and passed verification."] },
+  "business.gig.rate": { all: ["Finished", "Rate this creator", "The day-30 check is complete. Share private feedback now."] },
+  "business.referral.budget_reached": { all: ["Used up", "Referral budget reached", "{offer} has stopped earning new rewards."] },
+  "business.referral.flagged": {
+    all: ["Not credited", "Referral needs attention", "A referral was not credited because {reason}."],
+  },
+  "business.referral.budget_80": { all: ["80% used", "Referral budget is 80% used", "{offer} is close to its reward budget."] },
+  "business.referral.sale": { all: ["A sale", "A referral made a sale", "{name} earned a reward from {offer}."] },
+  "business.referral.member_joined": { all: ["Joined", "A promoter joined", "{name} accepted {offer}."] },
 } as const satisfies { readonly [alert: string]: Outcomes };
 
 const instant = "The moment it happens";
@@ -319,8 +451,8 @@ export const hostAlerts: Alert[] = [
     ["stay_reconciliation_attention", "Stay needs a check, in the Explorer app", "When a payment or refund doesn’t match", "Venue requests"],
     ["venue_request_received", "Booking request sent", "The moment it is sent", "Venue requests"],
     ["venue_request_action_needed", "Booking request to answer", "The moment a guest asks", "Venue requests"],
-    ["business.new_review", "New review", "The moment it is posted", "The reviews", { fixed: FIXED.built }],
-    ["business.local.review_posted", "A Local posted a review", "The moment it is posted", "The review", { fixed: FIXED.built }],
+    ["business.new_review", "New review", "The moment it is posted", "The reviews"],
+    ["business.local.review_posted", "A Local posted a review", "The moment it is posted", "The review"],
   ]),
   ...group("Event day", [
     ["business.event_day", "Your event is today", "On the day, where the event is", "The event", {
@@ -335,9 +467,7 @@ export const hostAlerts: Alert[] = [
       moment: "morning_after",
       time: { zone: "event", original: "09:00", options: ["08:00", "09:00", "10:00", "12:00"] },
     }],
-    ["business.meeting_point_due", "Tell guests where to meet", "Before the event, if no place is set", "The event", {
-      fixed: FIXED.built,
-    }],
+    ["business.meeting_point_due", "Tell guests where to meet", "Before the event, if no place is set", "The event"],
     ["business.door_tap_not_completed", "Door payment not finished", "A few minutes after it stops", "Door sales"],
     ["business.door_tap_paid_unseen", "Door payment went through", "When the phone missed the answer", "Door sales"],
     ["business.venue_till_paid_late", "A cancelled Till payment was paid", instant, "The Till"],
@@ -395,22 +525,19 @@ export const hostAlerts: Alert[] = [
     ["business.support_product_update", "What you reported is fixed", "When it goes live", "The request"],
     ["business.website_request_ready", "Website change ready", "When the team finishes it", "The website"],
     ["business.community_new_reply", "Someone replied to your post", "The moment they do", "Notifications", {
-      fixed: FIXED.built,
       moment: "community_reply_push",
     }],
     ["business.community_answer", "Mingla answered your question", "The moment we do", "Notifications", {
-      fixed: FIXED.built,
       moment: "community_reply_push",
     }],
   ]),
   ...group("Growth", [
     ["business.site_plan_reminder", "Finish your website", "While a website is unfinished", "The website plan", {
-      fixed: FIXED.website,
       time: { zone: "Africa/Lagos", original: "15:37", options: ["10:00", "15:37", "18:00"] },
     }],
-    ["business.site_admin_requested", "Website needs an OK", "When a teammate asks", "The website", { fixed: FIXED.website }],
-    ["business.site_start_requested", "Website asked for", "When a teammate asks", "The website", { fixed: FIXED.website }],
-    ["business.site_domain", "Web address updated", "When its status changes", "Web addresses", { fixed: FIXED.website }],
+    ["business.site_admin_requested", "Website needs an OK", "When a teammate asks", "The website"],
+    ["business.site_start_requested", "Website asked for", "When a teammate asks", "The website"],
+    ["business.site_domain", "Web address updated", "When its status changes", "Web addresses"],
     ["business.daily_count", "Daily count", "9:00 AM where the host is, only if there is something", "The brand", {
       moment: "daily_count",
     }],
@@ -423,7 +550,6 @@ export const hostAlerts: Alert[] = [
     ["business.venue_claim_feedback", "Venue needs changes", "When Mingla asks for them", "The venue"],
     ["business.venue_details_change_decision", "Venue changes reviewed", "When Mingla decides", "Venue settings"],
     ["business.listing_removed", "Listing taken down", "When Mingla removes it", "The listing", {
-      fixed: FIXED.built,
       moment: "listing_removed",
     }],
     ["business.event_removed", "Event taken down", "When Mingla removes or cancels it", "The event", { moment: "event_removed" }],
@@ -444,7 +570,7 @@ export const hostAlerts: Alert[] = [
     ["business.ad_slow_sales", "Ad could do better", "When sales are slow", "Ads"],
     ["business.ad_creative_tired", "Ad needs a new picture", "When people stop tapping", "Ads"],
     ["business.ad_last_tickets", "Last tickets: push your ad", "When few tickets are left", "Ads"],
-  ], { fixed: FIXED.many }),
+  ], { languages: MANY_LANGUAGES }),
   ...group("Growth", [
     ["business.gig.interest", "A Creator is interested", instant, "The gig"],
     ["business.gig.accepted", "Creator accepted a gig", instant, "The gig"],
@@ -466,5 +592,5 @@ export const hostAlerts: Alert[] = [
     ["business.referral.budget_80", "Referral budget low", "When 80% is used", "Referrals"],
     ["business.referral.sale", "Sale from a referral", instant, "Referrals"],
     ["business.referral.member_joined", "New referral member", instant, "Referrals"],
-  ], { fixed: FIXED.built }),
+  ]),
 ];

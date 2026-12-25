@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "kind": "suite",
+  "path": "supabase/functions/notify-dispatch/__tests__/issue_4931_more_alert_words.implementor.test.ts",
+  "lane": "deno2-discovered",
+  "orderKey": "issue-4931-more-alert-words-dispatch",
+  "profile": "deno-2-unit"
+}

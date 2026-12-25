@@ -13,6 +13,7 @@
 //   * resolveTeamPushText     names and excerpts looked up from the ids (drain)
 // Pushes go to the business (Host) OneSignal app: every category here starts
 // with "business.", which resolveOneSignalApp routes there.
+import { type Said, type SaidWords, say } from "./push/words.ts";
 
 export const TEAM_NOTIFY_CATEGORIES = [
   "business.team_message",
@@ -126,10 +127,12 @@ function attachmentWords(payload: Record<string, unknown>): string {
 }
 
 export interface TeamRendered {
-  push: { title: string; body: string };
+  push: { title: string; body: string; words?: SaidWords };
   email: { subject: string; body: string };
   sms: string;
 }
+
+const NO_WORDS = "Open Mingla Host to read it.";
 
 export function renderTeamMessage(
   category: TeamNotifyCategory,
@@ -145,10 +148,11 @@ export function renderTeamMessage(
   const words = teamCut(payload.team_excerpt, 120);
   const files = attachmentWords(payload);
   const body = words || (files ? `${sender} ${files}` : "") ||
-    "Open Mingla Host to read it.";
+    NO_WORDS;
   const inChat = chatKind !== "dm" && chat ? ` in ${chat}` : "";
 
   let title: string;
+  let said: Said | undefined;
   if (
     category === "business.team_message" ||
     category === "business.team_group_message"
@@ -157,11 +161,14 @@ export function renderTeamMessage(
   } else if (category === "business.team_due") {
     // #4255 rework: the 09:00 notice; its words are the excerpt ("2 due
     // today · 1 late: …").
-    title = "Your cards due and late";
+    said = say("business.team_due", "all", { cards: body });
+    title = said.title;
   } else if (category === "business.team_decision") {
-    title = card
-      ? `${sender} needs your decision · ${card}`
-      : `${sender} needs your decision`;
+    const who = { name: sender, card: card && `· ${card}` };
+    said = body === NO_WORDS
+      ? say("business.team_decision", "plain", who)
+      : say("business.team_decision", "message", { ...who, message: body });
+    title = said.title;
   } else if (
     String(payload.source_kind ?? "") === "crm_record" && reason === "a_lead"
   ) {
@@ -194,7 +201,7 @@ export function renderTeamMessage(
     ? title
     : `${title.slice(0, 64).trimEnd()}…`;
   return {
-    push: { title: shortTitle, body },
+    push: { title: shortTitle, body, ...(said && { words: said.words }) },
     email: { subject: "", body: "" },
     sms: "",
   };

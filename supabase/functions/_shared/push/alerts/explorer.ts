@@ -1,5 +1,5 @@
 // #4931: the automatic alerts explorers get: what they say, when they go and what they open.
-import { type Alert, ALWAYS, FIXED, group, type Outcomes } from "./types.ts";
+import { type Alert, ALWAYS, FIXED, group, MANY_LANGUAGES, type Outcomes } from "./types.ts";
 
 export const explorerWords = {
   // ── Friends and plans ──────────────────────────────────────────────────────
@@ -290,6 +290,158 @@ export const explorerWords = {
     quiet: ["A quiet week", "Your week on Mingla", "New experiences are waiting for you. Start your week fresh."],
   },
   "referral_credited": { all: ["Credited", "You earned a free month!", "{name} joined Mingla from your invite."] },
+  // ── The app’s own alerts and new cities ─────────────────────────────────────
+  "session_member_joined": {
+    joined: ["They joined", "{name} joined the crew", "{plan} just got better — start planning together!"],
+    added: ["Someone added them", "{name} added you to {plan}", "Open the chat to start planning together."],
+    older: { label: "Sent by an app version we can’t match", fixed: FIXED.older },
+  },
+  "session_member_left": {
+    all: ["They left", "{name} left {plan}", "The session is still going — keep planning!"],
+    older: { label: "Sent by an app version we can’t match", fixed: FIXED.older },
+  },
+  "session_deleted": {
+    all: ["Removed", "{plan} was deleted", "{name} deleted the board."],
+    older: { label: "Sent by an app version we can’t match", fixed: FIXED.older },
+  },
+  "board_card_saved": {
+    named: ["With the place’s name", "{name} saved a spot", "\"{place}\" was added to {plan}"],
+    plain: ["Without it", "{name} saved a spot", "New experience added to {plan}"],
+    older: { label: "Sent by an app version we can’t match", fixed: FIXED.older },
+  },
+  "board_card_voted": {
+    yes: ["A yes", "{name} voted 👍", "on \"{place}\" in {plan}"],
+    no: ["A no", "{name} voted 👎", "on \"{place}\" in {plan}"],
+    yes_plain: ["A yes, no place name", "{name} voted 👍", "on a card in {plan}"],
+    no_plain: ["A no, no place name", "{name} voted 👎", "on a card in {plan}"],
+    older: { label: "Sent by an app version we can’t match", fixed: FIXED.older },
+  },
+  "board_card_rsvp": {
+    named: ["With the place’s name", "{name} is in!", "RSVP'd to \"{place}\" in {plan}"],
+    plain: ["Without it", "{name} is in!", "RSVP'd to an experience in {plan}"],
+    older: { label: "Sent by an app version we can’t match", fixed: FIXED.older },
+  },
+  "discover_city_plans_live": {
+    all: ["Plans are live", "{city} has plans now", "The first plans just went live on Mingla. Take a look."],
+  },
+  // ── Creators, referrals and Locals ──────────────────────────────────────────
+  "creator.gig.offer": {
+    all: ["An offer", "You have a creator offer", "A host sent terms. Review and respond within 48 hours."],
+  },
+  "creator.gig.offer_expiring": {
+    all: ["Ends soon", "Creator offer expires soon", "Review this offer before its 48-hour response window closes."],
+  },
+  "creator.gig.offer_cancelled": {
+    all: ["Withdrawn", "The host cancelled this offer", "Nothing more to do. You can keep applying to other gigs."],
+  },
+  "creator.gig.counter_answered": {
+    accepted_price: ["Accepted, with more money held", "Your counter-offer was accepted", "The host accepted your price. Review the updated offer."],
+    accepted: ["Accepted", "Your counter-offer was accepted", "Review the updated offer."],
+    declined: ["Declined", "Your counter-offer was declined", "The original offer still stands until it expires."],
+  },
+  "creator.gig.cancelled": {
+    expired: ["They never answered", "This offer expired", "You didn't answer in time."],
+    host: ["The host cancelled", "The host cancelled this gig", "You keep {amount} for the work so far."],
+    creator: ["They cancelled", "You cancelled this gig", "The host gets a full refund."],
+    upload: ["The video never came", "This gig was cancelled", "The video wasn't uploaded by the deadline, so the host was refunded."],
+  },
+  "creator.gig.dispute": {
+    creator: ["The Creator gets it all", "Dispute decided", "Mingla decided: you get the full fee."],
+    refund: ["The host gets it all", "Dispute decided", "Mingla decided: the host gets a full refund."],
+    split: ["Shared", "Dispute decided", "Mingla decided: {share} back to the host, you get {amount}."],
+    update: ["Any other change", "Gig dispute updated", "The shared dispute timeline has a new update."],
+  },
+  "creator.gig.fix_requested": {
+    all: ["Asked", "Technical fix requested", "The host requested an allowed sound or picture correction."],
+  },
+  "creator.gig.script_locked": {
+    due: ["With a day to send the video", "Script locked", "The agreed script is locked. Film and upload by {by when}."],
+    plain: ["Without one", "Script locked", "The agreed script is locked. Film and upload before the agreed due date."],
+  },
+  "creator.gig.shoot_confirmed": {
+    when: ["With a time", "Shoot time confirmed", "{shoot time}. Open the gig for the details."],
+    plain: ["Without one", "Shoot time confirmed", "Open the gig for the details."],
+  },
+  "creator.gig.video_approved": {
+    all: ["Approved", "Your video is approved", "Post it by {by when} and add the links in Mingla."],
+  },
+  "creator.gig.post_reminder": {
+    all: ["The day before", "Post your video by {by when}", "Add your live links in Mingla before then, or the gig is cancelled and the host is refunded."],
+  },
+  "creator.gig.post_missed": {
+    refunded: ["The host was refunded", "This gig was cancelled", "The posts weren't added by the deadline, so the host was refunded."],
+    closed: ["Nothing was paid", "This gig was closed", "The deadline passed."],
+  },
+  "creator.gig.posts_failed": {
+    reason: ["With a reason", "Post check needs a fix", "One of your posts needs a fix: {reason}"],
+    plain: ["Without one", "Post check needs a fix", "One or more agreed post checks failed. Open the contract to see the exact reason."],
+  },
+  "creator.gig.match": {
+    all: ["New gigs", "New creator gigs near you", "New briefs match your city. Open Creator to review them."],
+  },
+  "creator.gig.rate": { all: ["Finished", "Rate this host", "The day-30 check is complete. Share private feedback now."] },
+  "creator.verify.state": {
+    verified: ["Approved", "Creator verification updated", "You’re a Mingla Creator. Hosts can now hire you."],
+    review: ["Being checked", "Creator verification updated", "Mingla is reviewing your Creator profile."],
+    needs_more: ["We need more", "Creator verification updated", "Mingla needs a little more from you. Open Creator setup to see what."],
+    declined: ["Not approved", "Creator verification updated", "Your Creator application wasn’t approved. Open Creator setup to see why."],
+    suspended: ["Paused", "Creator verification updated", "Your Creator profile is paused. Open Creator setup for details."],
+    other: ["Anything else", "Creator verification updated", "Finish the remaining Creator setup steps."],
+  },
+  "creator.referral.sale": {
+    all: ["A sale", "You earned a referral reward", "Your eligible referral to {offer} earned a reward."],
+  },
+  "creator.referral.tier_up": {
+    all: ["A new level", "Your referral rate went up", "You reached {sales} sales and unlocked a {rate} reward rate."],
+  },
+  "creator.referral.reversed": {
+    all: ["Changed", "Referral reward adjusted", "A refund or dispute changed one of your referral rewards."],
+  },
+  "consumer.referral.claim": {
+    all: ["Changed", "Referral reward adjusted", "A refund or dispute changed one of your referral rewards."],
+  },
+  "consumer.referral.earned": {
+    all: ["Earned", "You earned a referral reward", "Your eligible referral to {offer} earned a reward."],
+  },
+  "consumer.referral.voucher": {
+    all: ["A voucher", "You unlocked a referral voucher", "Your referral voucher is ready for a future eligible order."],
+  },
+  "consumer.local.application_update": {
+    agreement: ["Agreement to sign", "Your Mingla Local agreement is ready", "Review and sign the agreement in Mingla to activate your reserved Local seat."],
+    accepted: ["They’re in", "You’re now a Mingla Local", "Your agreement is signed and your Local seat is active."],
+    other: ["Any other change", "Mingla Local application updated", "Your application is now {status}."],
+  },
+  "consumer.local.changes_requested": {
+    all: ["Changes needed", "Local review needs changes", "Open this month’s review to see the quality checklist and resubmit once."],
+  },
+  "consumer.local.pick_open": {
+    all: ["Open", "Choose this month’s Local place", "Your independent place-pick window is open through the 7th."],
+  },
+  "consumer.local.pick_reminder": {
+    all: ["Nothing picked yet", "Three days left to pick a place", "Choose an eligible place by the 7th to keep this month active."],
+  },
+  "consumer.local.submit_reminder": {
+    all: ["Not sent yet", "Finish this month’s Local review", "Submit your disclosed review before month end. A three-day grace period follows."],
+  },
+  "consumer.local.published": {
+    all: ["Live", "Your Local review is live", "Your independent review now appears on your profile and the place card."],
+  },
+  "creator.gig.released": { all: ["Sent", "Creator fee released", "Your gig fee is on its way to your payout account."] },
+  "creator.referral.paid": {
+    all: ["Sent", "Referral payout sent", "Your referral payout is on its way to your connected account."],
+  },
+  "creator.referral.payout_failed": {
+    all: ["Failed", "Referral payout needs attention", "Mingla could not complete a referral payout. Check your payout account."],
+  },
+  "consumer.referral.paid": {
+    all: ["Sent", "Referral payout sent", "Your referral payout is on its way to your connected account."],
+  },
+  "consumer.referral.payout_account_needed": {
+    all: ["No account yet", "Connect an account to get paid", "Your referral reward is safe. Connect a payout account so Mingla can send it automatically."],
+  },
+  "consumer.local.paid": {
+    all: ["Sent", "Mingla Local payment sent", "This month’s payment is on its way to your connected payout account."],
+  },
 } as const satisfies { readonly [alert: string]: Outcomes };
 
 const instant = "The moment it happens";
@@ -394,12 +546,12 @@ export const explorerAlerts: Alert[] = group("Explorers", [
   ["calendar_reminder_today", "Plan today", "On the morning", "The plan"],
   ["calendar_reminder_tomorrow", "Plan tomorrow", "The evening before", "The plan"],
   ["visit_feedback_prompt", "How was it?", "After the plan", "The review"],
-  ["session_member_joined", "Joined a plan", instant, "The plan", { fixed: FIXED.app }],
-  ["session_member_left", "Left a plan", instant, "The plan", { fixed: FIXED.app }],
-  ["session_deleted", "Plan removed", instant, "Explore", { fixed: FIXED.app }],
-  ["board_card_saved", "Something added to a plan", instant, "The plan", { fixed: FIXED.app }],
-  ["board_card_voted", "A vote on a plan", instant, "The plan", { fixed: FIXED.app }],
-  ["board_card_rsvp", "An answer on a plan", instant, "The plan", { fixed: FIXED.app }],
+  ["session_member_joined", "Joined a plan", instant, "The plan"],
+  ["session_member_left", "Left a plan", instant, "The plan"],
+  ["session_deleted", "Plan removed", instant, "Explore"],
+  ["board_card_saved", "Something added to a plan", instant, "The plan"],
+  ["board_card_voted", "A vote on a plan", instant, "The plan"],
+  ["board_card_rsvp", "An answer on a plan", instant, "The plan"],
   // Mingla
   ["explorer.support_reply", "Mingla replied", "The moment we reply", "The request"],
   ["explorer.support_status_changed", "Their request changed", "When its status changes", "The request"],
@@ -414,8 +566,8 @@ export const explorerAlerts: Alert[] = group("Explorers", [
   ["trial_ending", "Trial ends tomorrow", "The day before, with Come back to Mingla", "Mingla+"],
   ["weekly_digest", "Your week on Mingla", "Once a week, with Come back to Mingla", "Explore"],
   ["referral_credited", "Free month earned", "When a friend joins", "Referrals"],
-  ["explorer_save_nudge", "Still thinking about it?", "After they save something", "The place", { fixed: FIXED.built }],
-  ["discover_city_plans_live", "New plans in their city", "When a city they asked for has plans", "Discover", { fixed: FIXED.many }],
+  ["explorer_save_nudge", "Still thinking about it?", "After they save something", "The place", { fixed: FIXED.nudge }],
+  ["discover_city_plans_live", "New plans in their city", "When a city they asked for has plans", "Discover", { languages: MANY_LANGUAGES }],
 ]).concat(
   group("Messages", [
     ["direct_message_received message", "New message", "The moment it is sent", "The chat", { fixed: FIXED.person }],
@@ -449,7 +601,7 @@ export const explorerAlerts: Alert[] = group("Explorers", [
     ["creator.verify.state", "Creator check updated", instant, "The Creator page"],
     ["creator.referral.sale", "Sale from a referral", instant, "Earnings"],
     ["creator.referral.tier_up", "New referral level", instant, "Earnings"],
-    ["creator.referral.invite", "Invited to earn with a host", "When a host invites them", "Earnings"],
+    ["creator.referral.invite", "Invited to earn with a host", "When a host invites them", "Earnings", { fixed: FIXED.unsent }],
     ["creator.referral.reversed", "Earning taken back", instant, "Earnings"],
     ["consumer.referral.claim", "Reward to claim", instant, "Earnings"],
     ["consumer.referral.earned", "Earned from a referral", instant, "Earnings"],
@@ -460,7 +612,7 @@ export const explorerAlerts: Alert[] = group("Explorers", [
     ["consumer.local.pick_reminder", "Reminder to choose a pick", "Before picks close", "The Local page"],
     ["consumer.local.submit_reminder", "Local’s post due", "Before it is due", "The Local page"],
     ["consumer.local.published", "Local’s pick is live", instant, "The review"],
-  ], { fixed: FIXED.built }),
+  ]),
   group("Money", [
     ["creator.gig.released", "Creator paid for a gig", "When the money is sent", "The gig"],
     ["creator.referral.paid", "Creator paid for referrals", "When the money is sent", "Earnings"],
@@ -468,5 +620,5 @@ export const explorerAlerts: Alert[] = group("Explorers", [
     ["consumer.referral.paid", "Referrer paid", "When the money is sent", "Earnings"],
     ["consumer.referral.payout_account_needed", "Referrer needs payout details", "When a payout has nowhere to go", "Earnings"],
     ["consumer.local.paid", "Local paid", "When the money is sent", "The Local page"],
-  ], { ...ALWAYS, fixed: FIXED.built }),
+  ], ALWAYS),
 );

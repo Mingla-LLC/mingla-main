@@ -1320,6 +1320,108 @@
    "money": "host",
    "title": "Cancelled: Rooftop Sundown",
    "body": "Rooftop Sundown has been cancelled. Ask the host about your refund."
+  },
+  {
+   "from": "update",
+   "context": {
+    "noticeId": "n",
+    "kind": "event",
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "brandContactEmail": null,
+    "timezone": "Africa/Lagos",
+    "changes": [
+     {
+      "field": "venue",
+      "old": "The Loft",
+      "new": "Lantern Room"
+     }
+    ],
+    "reason": null,
+    "venueName": "Lantern Room",
+    "eventUrl": "https://host.usemingla.com/e/a/b"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "Harmattan Club changed the venue. Open the page to see what is different."
+  },
+  {
+   "from": "update",
+   "context": {
+    "noticeId": "n",
+    "kind": "event",
+    "eventName": "Rooftop Sundown",
+    "brandName": "",
+    "brandContactEmail": null,
+    "timezone": "Africa/Lagos",
+    "changes": [
+     {
+      "field": "venue",
+      "old": "The Loft",
+      "new": "Lantern Room"
+     }
+    ],
+    "reason": null,
+    "venueName": "Lantern Room",
+    "eventUrl": "https://host.usemingla.com/e/a/b"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host changed the venue. Open the page to see what is different."
+  },
+  {
+   "from": "update",
+   "context": {
+    "noticeId": "n",
+    "kind": "event",
+    "eventName": "Rooftop Sundown",
+    "brandName": "Harmattan Club",
+    "brandContactEmail": null,
+    "timezone": "Africa/Lagos",
+    "changes": [
+     {
+      "field": "address",
+      "old": "1 Old Road",
+      "new": "2 New Road"
+     },
+     {
+      "field": "format",
+      "old": "in_person",
+      "new": "hybrid"
+     }
+    ],
+    "reason": null,
+    "venueName": "Lantern Room",
+    "eventUrl": "https://host.usemingla.com/e/a/b"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "Harmattan Club changed the details. Open the page to see what is different."
+  },
+  {
+   "from": "update",
+   "context": {
+    "noticeId": "n",
+    "kind": "event",
+    "eventName": "Rooftop Sundown",
+    "brandName": "",
+    "brandContactEmail": null,
+    "timezone": "Africa/Lagos",
+    "changes": [
+     {
+      "field": "address",
+      "old": "1 Old Road",
+      "new": "2 New Road"
+     },
+     {
+      "field": "format",
+      "old": "in_person",
+      "new": "hybrid"
+     }
+    ],
+    "reason": null,
+    "venueName": "Lantern Room",
+    "eventUrl": "https://host.usemingla.com/e/a/b"
+   },
+   "title": "Plans changed: Rooftop Sundown",
+   "body": "The host changed the details. Open the page to see what is different."
   }
  ]
 }
