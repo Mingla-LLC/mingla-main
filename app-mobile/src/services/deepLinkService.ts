@@ -371,6 +371,16 @@ export function parseDeepLink(url: string): Destination | null {
           : null;
       }
 
+      // #4931 — `mingla://b/<brandSlug>`: a host's public page, the screen an
+      // event page's brand chip opens (app/b/[slug].tsx). The screen owns the
+      // "not found" state. Longer paths (a venue under a brand) are not this.
+      case 'b': {
+        const slug = pathSegments[1];
+        return slug && pathSegments.length === 2 && /^[a-z0-9][a-z0-9-]{0,119}$/i.test(slug)
+          ? { kind: 'route', path: `/b/${slug}` }
+          : null;
+      }
+
       // #4508 2.3 — `mingla://event/<eventId>` (the friend-is-going push):
       // open that event's page, where RSVP is one tap away.
       case 'event': {
