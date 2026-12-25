@@ -269,6 +269,8 @@ describe("N — admin decision helpers", () => {
     expect(venueDetailsChangeDecisionCopy("approved", "Live Lounge", null)).toEqual({
       title: "Venue details updated",
       body: "Mingla approved your changes. Live Lounge now shows the new details.",
+      // #4931: which words, and what fills them, so Admin's wording can replace them.
+      words: { outcome: "approved", details: { venue: "Live Lounge" } },
     });
     expect(venueDetailsChangeDecisionCopy("rejected", "Live Lounge", "Sign says otherwise.").body).toBe(
       "Mingla didn't approve the changes to Live Lounge: Sign says otherwise.",

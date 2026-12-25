@@ -154,7 +154,9 @@ function MenuRow({ icon, label, onPress, testID }: {
       testID={testID}
       style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
     >
-      <Icon name={icon} size={18} color={color.text1} />
+      <View style={styles.menuIcon}>
+        <Icon name={icon} size={18} color={color.text1} />
+      </View>
       <Text style={styles.menuText}>{label}</Text>
     </Pressable>
   );
@@ -506,18 +508,18 @@ export function BusinessNotificationsScreen({
 
         {snack !== null ? (
           <View
-            style={[styles.snack, { bottom: Math.max(bottomInset, space[4]) }]}
+            style={[styles.snack, large && styles.snackLarge, { bottom: Math.max(bottomInset, space[4]) }]}
             accessibilityLiveRegion="polite"
             testID="notifications-snack"
           >
-            <Text style={styles.snackText}>{snack.text}</Text>
+            <Text style={large ? styles.snackTextLarge : styles.snackText}>{snack.text}</Text>
             {snack.undo ? (
               <Pressable
                 onPress={() => snack.undo && void undo(snack.undo)}
                 accessibilityRole="button"
                 accessibilityLabel="Undo"
                 testID="notifications-undo"
-                style={({ pressed }) => [styles.snackButton, pressed && styles.dimmed]}
+                style={({ pressed }) => [styles.snackButton, large && styles.snackButtonLarge, pressed && styles.dimmed]}
               >
                 <Text style={styles.snackButtonText}>Undo</Text>
               </Pressable>
@@ -636,6 +638,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: color.lineStrong,
   },
+  // Large text: Undo goes under the words, so neither breaks.
+  snackLarge: { flexDirection: "column", alignItems: "flex-start", gap: 0, paddingVertical: space[2] },
+  snackButtonLarge: { paddingHorizontal: 0 },
+  snackTextLarge: { fontSize: 14, lineHeight: 19, color: color.text1 },
   snackText: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19, color: color.text1 },
   snackButton: { minHeight: 44, minWidth: 44, paddingHorizontal: space[3], alignItems: "center", justifyContent: "center" },
   snackButtonText: { fontSize: 14, lineHeight: 19, fontWeight: "600", color: color.accentText },
@@ -660,6 +666,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   menuRowPressed: { backgroundColor: color.fill.pressed },
+  menuIcon: { flexShrink: 0 },
   menuText: { flexShrink: 1, fontSize: 15, lineHeight: 20, color: color.text1 },
 });
 

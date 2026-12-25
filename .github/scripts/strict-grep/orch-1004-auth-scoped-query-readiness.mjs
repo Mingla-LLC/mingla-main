@@ -194,6 +194,7 @@ const AUTH_SCOPED_HOOK_FILES = [
   "useBrandPaystack.ts",
   "useBrandTaxRegistration.ts",
   "useBusinessNotifications.ts",
+  "useHostInbox.ts", // #4931: From Mingla, Mingla team and older rows
   "useNotificationTypePrefs.ts",
   "useMinglaToSAcceptance.ts",
   "useAriPreferences.ts",

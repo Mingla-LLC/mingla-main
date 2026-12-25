@@ -117,6 +117,9 @@ describe("ORCH-1211 — /notifications renders on WEB without the reanimated mod
     expect(html).toContain("$420.00 is on the way");
     // #4931: web has a real remove button, never a swipe.
     expect(html).toContain("Remove Payout sent to your bank");
+    // While it is not shown it takes no taps: a finger on the row's edge must not remove the row.
+    const removeTag = html.split("<").find((tag) => tag.includes('data-testid="notification-remove-n1"'));
+    expect(removeTag).toMatch(/r-pointerEvents-|pointer-events:\s*none/);
     expect(html).not.toContain("Something broke");
   });
 

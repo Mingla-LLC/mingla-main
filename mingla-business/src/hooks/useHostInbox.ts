@@ -202,25 +202,25 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   const { isAuthReady } = useAuth();
   const { query } = useBusinessNotificationsInbox(userId, brandId);
   const { dataUpdatedAt, refetch } = query;
-  const signedIn = isAuthReady && userId !== null;
+  const enabled = isAuthReady && userId !== null;
   const me = userId ?? "";
 
   const support = useSupportStaff();
   // The one staff check every team surface uses. Someone who left the team is not staff.
   const badge = useQuery({
     queryKey: teamChatKey(me, "badge"),
-    enabled: signedIn,
+    enabled,
     staleTime: 30_000,
     queryFn: async () => (await import("../components/minglaTeam/teamBadge")).fetchTeamBadge(),
   });
   const teammate = badge.data?.staff === true;
-  const staff = signedIn && (teammate || support.isStaff);
+  const staff = enabled && (teammate || support.isStaff);
 
   const live = { staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always" } as const;
   const newsQuery = useQuery<readonly Row[]>({
     ...live,
     queryKey: inboxKey(me, "news"),
-    enabled: signedIn,
+    enabled,
     queryFn: () => readPart(me, "news", () => fetchNews(me)),
   });
   const teamQuery = useQuery<readonly Row[]>({
@@ -237,7 +237,7 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   const needsQuery = useQuery<readonly Row[]>({
     ...live,
     queryKey: inboxKey(me, "needs"),
-    enabled: signedIn && hasMore,
+    enabled: enabled && hasMore,
     queryFn: () => {
       const oldest = ledgerOf<Row>(me).window?.oldest;
       return oldest ? readPart(me, "needs", () => fetchOlderNeedsYou(me, oldest.created_at)) : [];
@@ -433,14 +433,14 @@ export function useHostInbox(userId: string | null, brandId: string | null): Hos
   }, [hasMore, rows.length, size, loadMore]);
 
   const refresh = useCallback(async () => {
-    await Promise.all([refetch(), signedIn ? newsQuery.refetch() : null, staff ? teamQuery.refetch() : null]);
-  }, [refetch, signedIn, staff, newsQuery, teamQuery]);
+    await Promise.all([refetch(), enabled ? newsQuery.refetch() : null, staff ? teamQuery.refetch() : null]);
+  }, [refetch, enabled, staff, newsQuery, teamQuery]);
 
   return {
     query,
     rows,
     news,
-    newsReady: !signedIn || newsQuery.isFetched,
+    newsReady: !enabled || newsQuery.isFetched,
     team,
     teammate,
     unreadCount,

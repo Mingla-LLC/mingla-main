@@ -15,6 +15,9 @@ import {
   View,
   type AccessibilityActionEvent,
   type LayoutChangeEvent,
+  type PointerEvent,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
@@ -132,6 +135,10 @@ function Picture({ item }: { item: HostItem }): React.ReactElement {
   );
 }
 
+/** Only keyboard focus shows the remove button: a tap also focuses, and it would slide under the finger. */
+const byKeyboard = (target: unknown): boolean =>
+  isWeb && (target as { matches?: (selector: string) => boolean }).matches?.(":focus-visible") === true;
+
 /** Guests' own pictures are round; events and brands have square ones. */
 function isPerson(row: Row): boolean {
   return /^business\.brand_(guest_message|enquiry_)/.test(row.type);
@@ -172,9 +179,15 @@ function HostInboxRowView({
   onPress, onGo, onFold, onRemove, onOpenTeam, onOpenSettings,
 }: HostInboxRowProps): React.ReactElement {
   const { row, kind } = item;
-  const [reached, setReached] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const reached = hovered || focused;
   const reach = isWeb
-    ? { onPointerEnter: () => setReached(true), onPointerLeave: () => setReached(false) }
+    ? {
+        // A finger does not hover: on a touch screen the button is in the opened row.
+        onPointerEnter: (e: PointerEvent) => setHovered(e.nativeEvent.pointerType === "mouse"),
+        onPointerLeave: () => setHovered(false),
+      }
     : null;
   const [heroGone, setHeroGone] = useState(false);
   useEffect(() => setHeroGone(false), [row.picture_url]);
@@ -217,8 +230,25 @@ function HostInboxRowView({
     else if (actionName === "remove") onRemove(item);
   };
 
+  const webRemove = isWeb && canRemove;
+  const removeButton = (style: StyleProp<ViewStyle>): React.ReactElement => (
+    <Pressable
+      onPress={() => onRemove(item)}
+      onFocus={(e) => setFocused(byKeyboard(e.target))}
+      onBlur={() => setFocused(false)}
+      accessibilityRole="button"
+      accessibilityLabel={`Remove ${item.title}`}
+      testID={`notification-remove-${item.id}`}
+      style={style}
+    >
+      <Icon name="trash" size={18} color={color.text2} />
+    </Pressable>
+  );
+  // On a closed row it takes the place of the time, so no row keeps an empty edge for it.
+  const overTime = webRemove && !open;
+
   const when = (
-    <View style={[styles.when, large && styles.whenBelow]}>
+    <View style={[styles.when, large && styles.whenBelow, overTime && reached && !large && styles.unseen]}>
       <Text style={styles.time}>{timeAgo(row.created_at, now)}</Text>
       {item.unread ? <View style={styles.dot} testID={`notification-unread-${item.id}`} /> : null}
     </View>
@@ -235,8 +265,8 @@ function HostInboxRowView({
           accessibilityState={{ expanded: open }}
           accessibilityActions={actions}
           onAccessibilityAction={onAction}
-          onFocus={() => setReached(true)}
-          onBlur={() => setReached(false)}
+          onFocus={(e) => setFocused(byKeyboard(e.target))}
+          onBlur={() => setFocused(false)}
           testID={`notification-main-${item.id}`}
           style={({ pressed }) => [styles.main, pressed && styles.pressed]}
         >
@@ -249,19 +279,7 @@ function HostInboxRowView({
             {line ? <Text style={styles.text}>{line}</Text> : null}
           </View>
         </Pressable>
-        {isWeb && canRemove ? (
-          <Pressable
-            onPress={() => onRemove(item)}
-            onFocus={() => setReached(true)}
-            onBlur={() => setReached(false)}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${item.title}`}
-            testID={`notification-remove-${item.id}`}
-            style={[styles.webRemove, !reached && !open && styles.unseen]}
-          >
-            <Icon name="trash" size={18} color={color.text2} />
-          </Pressable>
-        ) : null}
+        {overTime ? removeButton([styles.webRemove, styles.overTime, !reached && styles.untouchable]) : null}
       </View>
 
       {askNow && action ? (
@@ -314,6 +332,7 @@ function HostInboxRowView({
                 <InboxButton label={action.label} onPress={action.go} testID={`notification-go-${item.id}`} />
               ) : null}
             </View>
+            {webRemove ? removeButton(styles.webRemove) : null}
             <Pressable
               onPress={onFold}
               accessibilityRole="button"
@@ -392,8 +411,11 @@ const styles = StyleSheet.create({
   time: { fontSize: 13, lineHeight: 18, color: color.text3 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.accent },
   text: { marginTop: 1, fontSize: 14, lineHeight: 19, color: color.text2 },
-  webRemove: { width: 44, height: 44, marginTop: space[2], alignItems: "center", justifyContent: "center" },
+  webRemove: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  overTime: { position: "absolute", top: 0, right: space[1] },
   unseen: { opacity: 0 },
+  // Nothing seen, nothing tapped; the keyboard still reaches it, which shows it.
+  untouchable: { opacity: 0, pointerEvents: "none" },
   block: { paddingTop: 2, paddingBottom: 14, paddingLeft: TEXT_START, paddingRight: SIDE },
   start: { alignItems: "flex-start" },
   hero: { width: "100%", height: 112, borderRadius: 14, marginBottom: 10 },

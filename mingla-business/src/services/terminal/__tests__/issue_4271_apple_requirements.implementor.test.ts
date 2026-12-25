@@ -841,10 +841,11 @@ describe("B13 the app says what the host saw", () => {
     expect(template.pushBody).toContain("went through");
     expect(template.pushBody).toContain("Don't take this payment again.");
     expect(template.pushBody).not.toMatch(/no money|wasn't approved|iPhone/i);
-    const server = fs.readFileSync(path.join(BIZ_ROOT, "../supabase/functions/door-tap-intent/index.ts"), "utf8");
-    const serverBody = /doorTapPaidUnseenBody = \(eventTitle: string\): string =>\s*`([^`]+)`/.exec(server)?.[1];
-    expect(serverBody?.replace("${eventTitle}", "{eventTitle}")).toBe(template.pushBody);
-    expect(server).toContain('title: "Door card payment went through"');
+    // #4931: the server's words moved from door-tap-intent to the one alert list.
+    const server = fs.readFileSync(path.join(BIZ_ROOT, "../supabase/functions/_shared/push/alerts/host.ts"), "utf8");
+    const words = /"business\.door_tap_paid_unseen": \{\s*all: \[\s*"[^"]+",\s*"([^"]+)",\s*"([^"]+)"/.exec(server);
+    expect(words?.[1]).toBe(template.pushTitle);
+    expect(words?.[2].replace("{event}", "{eventTitle}")).toBe(template.pushBody);
     const routing = fs.readFileSync(path.join(BIZ_ROOT, "src/services/businessNotificationRouting.ts"), "utf8");
     expect(routing).toMatch(/case "business\.door_tap_paid_unseen":\s*return eventId \? `\/event\/\$\{eventId\}\/door`/);
   });
