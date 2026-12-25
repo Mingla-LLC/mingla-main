@@ -165,9 +165,15 @@ BEGIN
 END $f$;
 
 -- A whole 15-minute round of care: every card, then the sweep and the night.
-CREATE FUNCTION pg_temp.care() RETURNS jsonb LANGUAGE plpgsql AS $f$
-DECLARE r jsonb; v_after uuid;
-BEGIN LOOP r := public.loyalty_care(v_after); v_after := (r->>'next')::uuid; EXIT WHEN v_after IS NULL; END LOOP; RETURN r; END $f$;
+CREATE FUNCTION pg_temp.care(p_limit integer DEFAULT 5) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE r jsonb;
+BEGIN
+  LOOP
+    r := public.loyalty_care_next((r->>'round')::timestamptz, p_limit); EXIT WHEN r->'cards' = '[]';
+    PERFORM public.loyalty_care(ARRAY(SELECT jsonb_array_elements_text(r->'cards')::uuid));
+  END LOOP;
+  RETURN public.loyalty_care();
+END $f$;
 
 -- What the 15-minute job does for a head start the host asked for.
 CREATE FUNCTION pg_temp.head_starts() RETURNS void LANGUAGE plpgsql AS $f$

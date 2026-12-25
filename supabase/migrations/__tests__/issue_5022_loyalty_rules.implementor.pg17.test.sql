@@ -11,7 +11,7 @@
 -- T-RESUME fails; set live_version_id after the rounds are filled and T-NEXT
 -- fails; use the typed spend after 20 check-ins and T-TYPED fails; drop the
 -- shared 120 ms in loyalty_note and Q-LOCKED fails; drop a wrapper's retry and
--- B-BUSY fails.
+-- B-BUSY fails; take cards by id in loyalty_care_next and V-ALL fails.
 
 BEGIN;
 \ir issue_5022_loyalty_fixture.sql
@@ -396,6 +396,50 @@ BEGIN
   PERFORM pg_temp.eq('Q-FOUND', (SELECT count(*)::text FROM public.loyalty_sources WHERE event_id = pg_temp.u('ze') AND stands), '40');
   UPDATE public.tickets SET status = 'used', used_at = now() WHERE order_id = pg_temp.u('zq');
   PERFORM pg_temp.eq('Q-SMALL a batch is twenty', public.loyalty_run_queue(500)->>'done', '20');
+END $t$;
+
+-- ── Many cards, little time ─────────────────────────────────────────────────
+CREATE FUNCTION pg_temp.break_v3() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.card_id = pg_temp.card('v3') THEN RAISE EXCEPTION 'this one always breaks'; END IF; RETURN NEW; END $f$;
+CREATE FUNCTION pg_temp.tick(p_calls integer, p_limit integer) RETURNS integer LANGUAGE plpgsql AS $f$
+DECLARE r jsonb; n integer := 0;
+BEGIN
+  -- A tick that only has time for so many calls, as the job makes them.
+  FOR i IN 1..p_calls LOOP
+    r := public.loyalty_care_next((r->>'round')::timestamptz, p_limit); EXIT WHEN r->'cards' = '[]';
+    PERFORM public.loyalty_care(ARRAY(SELECT jsonb_array_elements_text(r->'cards')::uuid)); n := n + jsonb_array_length(r->'cards');
+  END LOOP;
+  PERFORM public.loyalty_care(); RETURN n;
+END $f$;
+DO $t$
+DECLARE v_all integer; v_first timestamptz; r jsonb;
+BEGIN
+  -- Seven cards whose programs are over. The third one breaks every time.
+  FOR i IN 1..7 LOOP
+    PERFORM pg_temp.brand('v' || i); PERFORM pg_temp.event('ve' || i, 'v' || i); PERFORM pg_temp.live('v' || i, pg_temp.draft('visits', 6));
+  END LOOP;
+  PERFORM pg_temp.person('vic'); PERFORM pg_temp.stamps('v7', 'vic', 2);
+  PERFORM pg_temp.care();
+  UPDATE public.loyalty_programs SET stage = 'closing', closing_at = now() - interval '40 days', last_earn_at = now() - interval '30 days', last_use_at = now() - interval '1 day', halfway_checked_at = now()
+   WHERE card_id IN (SELECT pg_temp.card('v' || i) FROM generate_series(1, 7) i);
+  UPDATE public.loyalty_balances SET amount = amount + 3 WHERE holder_id = pg_temp.holder('v7', 'vic');
+  UPDATE public.loyalty_card_rounds SET checked_on = current_date - 1;
+  CREATE TRIGGER zz_break BEFORE UPDATE ON public.loyalty_programs FOR EACH ROW EXECUTE FUNCTION pg_temp.break_v3();
+  SELECT count(*), max(cared_at) INTO v_all, v_first FROM public.loyalty_card_rounds;
+  -- Two cards a tick. Each tick goes on where the last one stopped.
+  PERFORM pg_temp.eq('V-SOME', pg_temp.tick(2, 1)::text, '2');
+  PERFORM pg_temp.eq('V-STOPPED the rest still wait', (SELECT count(*)::text FROM public.loyalty_card_rounds WHERE cared_at <= v_first), (v_all - 2)::text);
+  FOR i IN 2..ceil(v_all / 2.0)::integer LOOP PERFORM pg_temp.tick(2, 1); END LOOP;
+  PERFORM pg_temp.eq('V-ALL nobody was skipped', (SELECT count(*)::text FROM public.loyalty_card_rounds WHERE cared_at <= v_first), '0');
+  PERFORM pg_temp.eq('V-DONE every one but the one that breaks', (SELECT string_agg('v' || i, ' ' ORDER BY i) FROM generate_series(1, 7) i JOIN public.loyalty_programs g ON g.card_id = pg_temp.card('v' || i) AND g.stage = 'closed'), 'v1 v2 v4 v5 v6 v7');
+  PERFORM pg_temp.ok('V-TOLD', EXISTS (SELECT 1 FROM public.loyalty_alerts WHERE kind = 'care_failed' AND brand_id = pg_temp.u('v3')));
+  PERFORM pg_temp.ok('V-CHECKED the daily check reached the last card too', EXISTS (SELECT 1 FROM public.loyalty_alerts WHERE kind = 'balance_differs' AND brand_id = pg_temp.u('v7'))
+    AND NOT EXISTS (SELECT 1 FROM public.loyalty_card_rounds WHERE checked_on IS DISTINCT FROM current_date));
+  -- Taken but never worked on (the call was cut short): it goes to the back.
+  r := public.loyalty_care_next(NULL, 1);
+  PERFORM pg_temp.ok('V-BACK a card that was cut short does not hold up the others', NOT (public.loyalty_care_next((r->>'round')::timestamptz, 1)->'cards' <@ (r->'cards')));
+  -- A card with nothing left to do is only looked at once a day.
+  PERFORM pg_temp.eq('V-QUIET', (public.loyalty_care_next(NULL, 20)->'cards' ? pg_temp.card('v1')::text)::text, 'false');
+  DROP TRIGGER zz_break ON public.loyalty_programs;
 END $t$;
 
 ROLLBACK;

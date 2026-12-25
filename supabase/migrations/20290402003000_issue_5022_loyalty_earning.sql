@@ -32,12 +32,13 @@ END $fn$;
 
 -- What each ticket of an order cost after discounts, and how much of that is
 -- still paid. On a payment plan the first payment is the order's own total and
--- each instalment adds to it.
+-- each instalment adds to it. An add-on earns nothing, so money for one is
+-- never ticket money, neither coming in nor going back.
 CREATE FUNCTION public.loyalty_order_money(p_order_id uuid) RETURNS TABLE(ticket_id uuid, paid bigint, kept bigint)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   o public.orders%ROWTYPE; l record; t record; v_in numeric; v_all numeric; v_back numeric; v_left numeric; v_price numeric; v_n integer; v_i integer;
-  v_ids uuid[] := '{}'; v_paid numeric[] := '{}'; v_kept numeric[] := '{}'; v_lines numeric := 0; v_sum numeric := 0; v_off numeric;
+  v_ids uuid[] := '{}'; v_paid numeric[] := '{}'; v_kept numeric[] := '{}'; v_lines numeric := 0; v_sum numeric := 0; v_off numeric; v_extra numeric := 0; v_extra_in numeric := 0; v_extra_all numeric := 0;
 BEGIN
   SELECT * INTO o FROM public.orders WHERE id = p_order_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -46,14 +47,23 @@ BEGIN
     SELECT v_in + COALESCE(sum(i.amount_cents) FILTER (WHERE i.status IN ('collected','refunded')), 0),
            v_all + COALESCE(sum(i.amount_cents) FILTER (WHERE i.status NOT IN ('cancelled','superseded')), 0)
       INTO v_in, v_all FROM public.order_installments i WHERE i.order_id = o.id;
+    -- The part of a plan that pays for add-ons: with the first payment, or
+    -- spread over the instalments.
+    SELECT COALESCE(sum(a.total_cents), 0) INTO v_extra FROM public.order_add_on_line_items a WHERE a.order_id = o.id AND a.plan_choice IS DISTINCT FROM 'spread';
+    SELECT v_extra + COALESCE(sum(i.addon_portion_minor) FILTER (WHERE i.status IN ('collected','refunded')), 0),
+           v_extra + COALESCE(sum(i.addon_portion_minor) FILTER (WHERE i.status NOT IN ('cancelled','superseded')), 0)
+      INTO v_extra_in, v_extra_all FROM public.order_installments i WHERE i.order_id = o.id;
   END IF;
+  SELECT COALESCE(sum(x.amount_cents), 0) INTO v_extra FROM public.refund_add_on_line_items x JOIN public.refunds r ON r.id = x.refund_id
+   WHERE r.order_id = o.id AND r.status = 'succeeded';
 
   -- Money sent back with no tickets named, and bank reversals the host lost.
-  SELECT COALESCE(sum(r.amount_cents), 0) INTO v_back FROM public.refunds r
+  SELECT COALESCE(sum(r.amount_cents - CASE WHEN o.installment_plan_root THEN 0 ELSE
+           COALESCE((SELECT sum(x.amount_cents) FROM public.refund_add_on_line_items x WHERE x.refund_id = r.id), 0) END), 0) INTO v_back FROM public.refunds r
    WHERE r.order_id = o.id AND r.status = 'succeeded'
      AND (o.installment_plan_root OR NOT EXISTS (SELECT 1 FROM public.refund_line_items x WHERE x.refund_id = r.id));
   IF o.installment_plan_root THEN
-    SELECT GREATEST(v_back, COALESCE(sum(i.refunded_amount_cents), 0)) INTO v_back FROM public.order_installments i WHERE i.order_id = o.id;
+    SELECT GREATEST(v_back, COALESCE(sum(i.refunded_amount_cents), 0)) - v_extra INTO v_back FROM public.order_installments i WHERE i.order_id = o.id;
   END IF;
   IF o.payment_status = 'refunded' AND NOT EXISTS (SELECT 1 FROM public.refunds r WHERE r.order_id = o.id AND r.status = 'succeeded') THEN v_back := v_in; END IF;
   v_back := v_back
@@ -83,14 +93,17 @@ BEGIN
     END LOOP;
   END LOOP;
 
-  -- What was not named is spread by price, in line with the money.
+  -- What was not named is spread by price, in line with the money that was
+  -- still there once the add-ons had gone back.
+  v_in := v_in - v_extra;
   v_off := CASE WHEN v_back <= 0 OR v_in <= 0 THEN 0 WHEN v_back >= v_in THEN v_sum ELSE LEAST(v_sum, v_back * v_lines / v_in) END;
+  v_all := v_all - v_extra_all;
   FOR v_i IN 1 .. cardinality(v_ids) LOOP
     ticket_id := v_ids[v_i];
     paid := CASE WHEN o.payment_status NOT IN ('paid','partial_refund','refunded') THEN 0
-                 WHEN v_all > 0 AND o.installment_plan_root THEN div(v_paid[v_i] * v_in, v_all) ELSE v_paid[v_i] END;
+                 WHEN v_all > 0 AND o.installment_plan_root THEN div(v_paid[v_i] * (v_in + v_extra - v_extra_in), v_all) ELSE v_paid[v_i] END;
     kept := CASE WHEN v_sum <= 0 THEN 0 ELSE LEAST(paid, floor(
-      CASE WHEN v_all > 0 AND o.installment_plan_root THEN div(v_kept[v_i] * v_in, v_all) ELSE v_kept[v_i] END * (v_sum - v_off) / v_sum)) END;
+      CASE WHEN v_all > 0 AND o.installment_plan_root THEN div(v_kept[v_i] * (v_in + v_extra - v_extra_in), v_all) ELSE v_kept[v_i] END * (v_sum - v_off) / v_sum)) END;
     RETURN NEXT;
   END LOOP;
 END $fn$;

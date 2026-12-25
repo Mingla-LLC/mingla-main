@@ -13,7 +13,7 @@ Deno.test("the round empties the queue, does its care, emails and marks", async 
   const calls: Call[] = [];
   const batches = [20, 20, 3];
   const more = [true, false];
-  const pages = ["card-5", null];
+  const pages = [["a", "b"], ["c"], []];
   const subjects: string[] = [];
   const outcome = await runLoyaltyRound({
     rpc: (name, args) => {
@@ -22,8 +22,10 @@ Deno.test("the round empties the queue, does its care, emails and marks", async 
         ? { ok: true, done: batches.shift(), failed: 0 }
         : name === "loyalty_head_starts"
         ? { ok: true, given: 25, more: more.shift() }
+        : name === "loyalty_care_next"
+        ? { ok: true, round: "round-1", cards: pages.shift() }
         : name === "loyalty_care"
-        ? { ok: true, next: pages.shift() }
+        ? { ok: true }
         : name === "loyalty_alerts_next" &&
             (args.p_sent as number[]).length === 0
         ? [{ id: 9, kind: "refusals", brandId: "b", about: "x" }, {
@@ -55,15 +57,24 @@ Deno.test("the round empties the queue, does its care, emails and marks", async 
     "loyalty_run_queue",
     "loyalty_head_starts",
     "loyalty_head_starts",
+    "loyalty_care_next",
     "loyalty_care",
+    "loyalty_care_next",
+    "loyalty_care",
+    "loyalty_care_next",
     "loyalty_care",
     "loyalty_alerts_next",
     "loyalty_alerts_next",
   ]);
-  assertEquals([calls[5][1], calls[6][1]], [{ p_after: null }, {
-    p_after: "card-5",
-  }]);
-  assertEquals(calls[8][1].p_sent, [7, 9]);
+  assertEquals(calls.slice(5, 11).map((c) => c[1]), [
+    { p_round: null },
+    { p_cards: ["a", "b"] },
+    { p_round: "round-1" },
+    { p_cards: ["c"] },
+    { p_round: "round-1" },
+    { p_cards: null },
+  ]);
+  assertEquals(calls[12][1].p_sent, [7, 9]);
 });
 
 Deno.test("a failed email leaves its alerts for the next tick", async () => {
@@ -102,23 +113,24 @@ Deno.test("each step still runs when the one before it fails, and a long queue s
   assertEquals(calls, [
     "loyalty_run_queue",
     "loyalty_head_starts",
+    "loyalty_care_next",
     "loyalty_care",
     "loyalty_alerts_next",
   ]);
   let clock = 0, batches = 0, starts = 0;
-  const after: unknown[] = [];
+  const care: unknown[] = [];
   await runLoyaltyRound({
     rpc: (name, args) => {
       if (name === "loyalty_run_queue") batches += 1;
       if (name === "loyalty_head_starts") starts += 1;
-      if (name === "loyalty_care") after.push(args.p_after);
+      if (name === "loyalty_care") care.push(args.p_cards);
       return Promise.resolve({
         data: name === "loyalty_run_queue"
           ? { done: 20 }
           : name === "loyalty_head_starts"
           ? { more: true }
-          : name === "loyalty_care" && !String(args.p_after).startsWith("ffff")
-          ? { next: "card" }
+          : name === "loyalty_care_next"
+          ? { round: "r", cards: ["card"] }
           : [],
         error: null,
       });
@@ -127,7 +139,46 @@ Deno.test("each step still runs when the one before it fails, and a long queue s
   });
   assertEquals([batches, starts], [3, 2]);
   // Out of time: the rest of the cards wait, the sweep and the night do not.
-  assertEquals(after, [null, "card", "ffffffff-ffff-ffff-ffff-ffffffffffff"]);
+  assertEquals(care, [["card"], ["card"], null]);
+});
+
+Deno.test("with more cards than one tick has time for, the next tick goes on where it stopped", async () => {
+  // Stands in for the database: taking a card puts it at the back.
+  const waiting = ["a", "b", "c", "d", "e", "f", "g"].map((id) => ({
+    id,
+    at: 0,
+  }));
+  let clock = 0, stamp = 0;
+  const cared: string[] = [];
+  const tick = () => {
+    const round = ++stamp;
+    return runLoyaltyRound({
+      rpc: (name, args) => {
+        if (name === "loyalty_care_next") {
+          const cards = waiting.filter((c) => c.at < round)
+            .sort((x, y) => x.at - y.at).slice(0, 1);
+          for (const card of cards) card.at = ++stamp;
+          return Promise.resolve({
+            data: { round, cards: cards.map((c) => c.id) },
+            error: null,
+          });
+        }
+        if (name === "loyalty_care" && args.p_cards !== null) {
+          const [id] = args.p_cards as string[];
+          // This one always breaks. It must not keep the others waiting.
+          if (id === "b") {
+            return Promise.resolve({ data: null, error: { message: "slow" } });
+          }
+          cared.push(id);
+        }
+        return Promise.resolve({ data: [], error: null });
+      },
+      now: () => (clock += 10_000),
+    });
+  };
+  const outcomes = [await tick(), await tick(), await tick()];
+  assertEquals(cared, ["a", "c", "d", "e", "f", "g", "a"]);
+  assertEquals(outcomes.map((o) => o.care), ["failed", "ok", "failed"]);
 });
 
 Deno.test("a loyalty problem never changes what the discount job answers, and a discount problem never stops loyalty", async () => {
