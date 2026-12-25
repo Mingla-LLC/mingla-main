@@ -10,7 +10,7 @@ import { color, radius, space, type } from "../../../constants/designSystem";
 import { Button } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
 import { doorRewardsHeight, type DoorRowSize } from "./doorRewardsHeight";
-import { fetchDoorCard, sendDoorAction, type DoorAction } from "./doorLoyaltyService";
+import { fetchDoorCard, lookUpDoorCard, sendDoorAction, stillSending, type DoorAction } from "./doorLoyaltyService";
 
 type Reward = DoorCard["rewards"][number];
 
@@ -19,7 +19,20 @@ interface Said {
   words: string;
   /** Not null: this action is over for this reward, so its button goes. */
   over: DoorAction | null;
+  /** No answer came: how the reward was before the tap, to tell if it changed. */
+  lost: Reward | null;
 }
+
+/** Did a tap nobody answered go through? Told from how the reward is now. */
+export function wentThrough(action: DoorAction, before: Reward, now: Reward | undefined): boolean {
+  if (action === "given") return now?.state === "used";
+  if (action === "undo") return now?.state !== "used";
+  return now === undefined || now.state !== before.state || now.expiresAt !== before.expiresAt;
+}
+const PROBLEM_AFTER_LOOK = {
+  done: "We didn’t hear back, but it did go through.",
+  notDone: "It doesn’t look like that went through. You can try again.",
+} as const;
 
 /** A stamp that is still landing gets one more look by itself. */
 const LOOK_AGAIN_MS = 3000;
@@ -29,6 +42,9 @@ const MOST_OF_SCREEN = 0.45;
 
 /** The last words stay together, so no line ends in one lonely word. */
 const together = (words: string): string => words.replace(/ (\S+) (\S+)$/, "\u00a0$1\u00a0$2");
+
+const noAccountWords = (ref: string): string =>
+  `No Mingla account on this ${/^(rsvp|guest):/.test(ref) ? "RSVP" : "ticket"}, so no\u00a0stamp\u00a0yet.`;
 
 const CANT_REASONS = ["We’ve run out", "Not on tonight", "Something else"] as const;
 
@@ -53,10 +69,12 @@ export function whyNotWords(code: LoyaltyRefusalCode | null): string | null {
 
 export interface DoorLoyaltyCardProps {
   eventId: string;
-  /** Who was just let in: "ticket:<id>", "order:<id>" or a roster row's own key. */
+  /** Who was just let in: "ticket:<id>", "order:<id>", "rsvp:<id>", "guest:<id>" or a roster row's own key. */
   checkInRef: string;
   /** Changes each time this guest is scanned again: look again, keep the card. */
   look: number;
+  /** Staff pressed "Loyalty card" for this guest, so they're told whatever comes back. */
+  opened?: boolean;
   onClose: () => void;
 }
 
@@ -64,6 +82,7 @@ export default function DoorLoyaltyCard({
   eventId,
   checkInRef,
   look: scan,
+  opened = false,
   onClose,
 }: DoorLoyaltyCardProps): React.ReactElement | null {
   const { height } = useWindowDimensions();
@@ -73,7 +92,16 @@ export default function DoorLoyaltyCard({
   /** Saying why a reward can’t be given takes the whole list, so every choice is in reach. */
   const [asking, setAsking] = useState<string | null>(null);
   const [sizes, setSizes] = useState<Record<string, DoorRowSize>>({});
+  /** Why there's no card, for staff who asked to see it. */
+  const [none, setNone] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ rewardId: string; action: DoorAction } | null>(null);
+  /** This guest's last tap is still on its way from before they were scanned again. */
+  const [held, setHeld] = useState(false);
   const here = useRef(true);
+  /** One tap, one call: set in the same instant as the tap, before anything redraws. */
+  const sending = useRef(false);
+  /** Counts what was asked for this guest. Only the newest may change the card. */
+  const newest = useRef(0);
   useEffect(() => {
     here.current = true;
     return () => {
@@ -81,19 +109,76 @@ export default function DoorLoyaltyCard({
     };
   }, []);
 
-  const look = useCallback(async (): Promise<void> => {
+  /** A tap that got no answer is settled by the next look at how things are. */
+  const settle = useCallback((next: DoorCard): void => {
+    setSaid((now) =>
+      Object.fromEntries(
+        Object.entries(now).map(([id, one]) => {
+          if (one.lost === null || one.over === null) return [id, one];
+          const done = wentThrough(one.over, one.lost, next.rewards.find((row) => row.rewardId === id));
+          const words = together(done ? PROBLEM_AFTER_LOOK.done : PROBLEM_AFTER_LOOK.notDone);
+          return [id, { words, over: null, lost: null }];
+        }),
+      ),
+    );
+  }, []);
+
+  /** `fresh`: what's on screen is known to be old, so it goes if nothing newer comes. */
+  const look = useCallback(async (fresh = false): Promise<void> => {
+    const mine = ++newest.current;
     setLooking(true);
-    const next = await fetchDoorCard(eventId, checkInRef);
-    if (!here.current) return;
+    const { card: next, words } = opened
+      ? await lookUpDoorCard(eventId, checkInRef)
+      : { card: await fetchDoorCard(eventId, checkInRef), words: null };
+    if (!here.current || mine !== newest.current) return;
     setLooking(false);
-    if (next) setCard(next);
-  }, [eventId, checkInRef]);
+    setNone(words);
+    if (next) {
+      setCard(next);
+      settle(next);
+    } else if (fresh) setCard(null);
+  }, [eventId, checkInRef, opened, settle]);
 
   useEffect(() => {
-    setSaid({});
+    // What nobody answered stays until a look settles it.
+    setSaid((now) => Object.fromEntries(Object.entries(now).filter(([, one]) => one.lost !== null)));
     setAsking(null);
     void look();
-  }, [look, scan]);
+    const before = stillSending(eventId, checkInRef);
+    if (before === undefined) return;
+    setHeld(true);
+    void before
+      .then(() => (here.current ? look(true) : undefined))
+      .then(() => {
+        if (here.current) setHeld(false);
+      });
+  }, [look, scan, eventId, checkInRef]);
+
+  const send = async (reward: Reward, action: DoorAction, reason: string | null): Promise<void> => {
+    if (sending.current || held) return;
+    sending.current = true;
+    newest.current += 1; // A look already on its way is older than this tap.
+    setLooking(false);
+    setBusy({ rewardId: reward.rewardId, action });
+    setSaid(({ [reward.rewardId]: _, ...rest }) => rest);
+    const answer = await sendDoorAction(eventId, reward.rewardId, action, reason, checkInRef);
+    sending.current = false;
+    if (!here.current) return;
+    newest.current += 1;
+    setLooking(false);
+    setBusy(null);
+    if (answer.problem === null) {
+      setAsking(null);
+      if (answer.door) setCard(answer.door);
+      else onClose();
+      return;
+    }
+    const lost = answer.why === "lost" ? reward : null;
+    const over = answer.why === "again" ? null : action;
+    if (lost) setAsking(null);
+    setSaid((now) => ({ ...now, [reward.rewardId]: { words: together(answer.problem), over, lost } }));
+    if (over) void look();
+  };
 
   const looked = useRef(false);
   const working = card?.state === "working";
@@ -104,8 +189,23 @@ export default function DoorLoyaltyCard({
     return () => clearTimeout(timer);
   }, [working, look]);
 
-  if (card === null) return null;
+  if (card === null) {
+    if (!opened) return null;
+    return (
+      <View style={styles.card} testID="door-loyalty-none">
+        <View style={styles.head}>
+          <Icon name="award" size={20} color={color.accent} />
+          <View style={styles.headWords} accessibilityLiveRegion="polite">
+            <Text style={styles.name}>Loyalty card</Text>
+            <Text style={styles.line}>{none === null || looking ? "Opening their card…" : together(none)}</Text>
+          </View>
+          <CloseButton onClose={onClose} />
+        </View>
+      </View>
+    );
+  }
   const { state, name, lines, rewards } = card;
+  const unsure = Object.values(said).some((one) => one.lost !== null);
   const gone = Object.entries(said).filter(([id]) => !rewards.some((reward) => reward.rewardId === id));
   const asked = rewards.filter((reward) => reward.rewardId === asking && reward.canGive);
   const shown = asked.length > 0 ? asked : rewards;
@@ -119,7 +219,7 @@ export default function DoorLoyaltyCard({
         <View style={styles.headWords} accessibilityLiveRegion="polite">
           <Text style={styles.name}>{name ?? "Loyalty card"}</Text>
           {state === "no_account" ? (
-            <Text style={styles.line}>{"No Mingla account on this ticket, so no\u00a0stamp\u00a0yet."}</Text>
+            <Text style={styles.line}>{noAccountWords(checkInRef)}</Text>
           ) : null}
           {lines.map((line) => (
             <Text key={line} style={styles.line}>
@@ -134,17 +234,9 @@ export default function DoorLoyaltyCard({
           {working ? <Text style={styles.line}>Their card is still catching up.</Text> : null}
           {state === "own" && rewards.length === 0 ? <Text style={styles.line}>This is your own card.</Text> : null}
         </View>
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close the loyalty card"
-          style={styles.close}
-          testID="door-loyalty-close"
-        >
-          <Icon name="close" size={18} color={color.text2} />
-        </Pressable>
+        <CloseButton onClose={onClose} />
       </View>
-      {working ? (
+      {working || unsure ? (
         <Button
           label="Look again"
           variant="secondary"
@@ -160,27 +252,20 @@ export default function DoorLoyaltyCard({
           style={{ maxHeight: tall }}
           contentContainerStyle={styles.rewards}
           persistentScrollbar
+          nestedScrollEnabled
           testID="door-loyalty-rewards"
         >
           {shown.map((reward) => (
             <DoorReward
-              key={`${reward.rewardId}-${reward.state}`}
-              eventId={eventId}
+              key={reward.rewardId}
               reward={reward}
               said={said[reward.rewardId] ?? null}
               cant={asking === reward.rewardId}
               onCant={(on) => setAsking(on ? reward.rewardId : null)}
               onSize={(size) => setSizes((now) => ({ ...now, [reward.rewardId]: size }))}
-              onSaid={(next) => {
-                if (!here.current) return;
-                setSaid(({ [reward.rewardId]: _, ...rest }) => (next ? { ...rest, [reward.rewardId]: next } : rest));
-                if (next?.over) void look();
-              }}
-              onCard={(next) => {
-                if (!here.current) return;
-                if (next) setCard(next);
-                else onClose();
-              }}
+              busy={busy?.rewardId === reward.rewardId ? busy.action : null}
+              waiting={busy !== null || held}
+              onSend={(action, reason) => send(reward, action, reason)}
             />
           ))}
         </ScrollView>
@@ -189,48 +274,42 @@ export default function DoorLoyaltyCard({
   );
 }
 
+function CloseButton({ onClose }: { onClose: () => void }): React.ReactElement {
+  return (
+    <Pressable
+      onPress={onClose}
+      accessibilityRole="button"
+      accessibilityLabel="Close the loyalty card"
+      style={styles.close}
+      testID="door-loyalty-close"
+    >
+      <Icon name="close" size={18} color={color.text2} />
+    </Pressable>
+  );
+}
+
 function DoorReward({
-  eventId,
   reward,
   said,
   cant,
   onCant,
   onSize,
-  onSaid,
-  onCard,
+  busy,
+  waiting,
+  onSend: send,
 }: {
-  eventId: string;
   reward: Reward;
   said: Said | null;
   cant: boolean;
   onCant: (on: boolean) => void;
   onSize: (size: DoorRowSize) => void;
-  onSaid: (said: Said | null) => void;
-  onCard: (next: DoorCard | null) => void;
+  /** What's on its way for this reward. */
+  busy: DoorAction | null;
+  /** Something is on its way for this guest, so nothing else can be tapped. */
+  waiting: boolean;
+  onSend: (action: DoorAction, reason: string | null) => void;
 }): React.ReactElement {
-  const [busy, setBusy] = useState<DoorAction | null>(null);
   const size = useRef<DoorRowSize>({ height: 0, title: 0 });
-  const sending = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const send = async (action: DoorAction, reason: string | null): Promise<void> => {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(action);
-    onSaid(null);
-    const answer = await sendDoorAction(eventId, reward.rewardId, action, reason);
-    sending.current = false;
-    if (!mounted.current) return;
-    setBusy(null);
-    if (answer.problem !== null) onSaid({ words: together(answer.problem), over: answer.settled ? action : null });
-    else onCard(answer.door);
-  };
 
   const measure = (next: Partial<DoorRowSize>): void => {
     size.current = { ...size.current, ...next };
@@ -238,7 +317,7 @@ function DoorReward({
   };
 
   const over = said?.over ?? null;
-  const canGive = reward.canGive && (over === null || over === "undo");
+  const canGive = reward.canGive && (over === null || (over === "undo" && !said?.lost));
   // The refusal's own words already say it.
   const why = over === null ? whyNotWords(reward.whyNot) : null;
   return (
@@ -271,8 +350,8 @@ function DoorReward({
             label="Given"
             size="lg"
             loading={busy === "given"}
-            disabled={busy !== null}
-            onPress={() => void send("given", null)}
+            disabled={waiting}
+            onPress={() => send("given", null)}
             accessibilityLabel={`Given: ${reward.title}`}
             testID="door-loyalty-given"
           />
@@ -280,7 +359,7 @@ function DoorReward({
             label="Can’t give it now"
             variant="secondary"
             size="lg"
-            disabled={busy !== null}
+            disabled={waiting}
             onPress={() => onCant(true)}
             testID="door-loyalty-cant"
           />
@@ -296,25 +375,25 @@ function DoorReward({
                 label={reason}
                 variant="secondary"
                 size="md"
-                disabled={busy !== null}
-                onPress={() => void send("cant", reason)}
+                disabled={waiting}
+                onPress={() => send("cant", reason)}
                 testID="door-loyalty-reason"
               />
             ))}
-            <Button label="Go back" variant="ghost" size="md" disabled={busy !== null} onPress={() => onCant(false)} />
+            <Button label="Go back" variant="ghost" size="md" disabled={waiting} onPress={() => onCant(false)} />
           </View>
         </>
       ) : null}
       {!reward.canGive && why ? <Text style={styles.line}>{why}</Text> : null}
-      {reward.canUndo && over !== "undo" ? (
+      {reward.canUndo && over !== "undo" && !said?.lost ? (
         <View style={styles.buttons}>
           <Button
             label="Undo"
             variant="secondary"
             size="md"
             loading={busy === "undo"}
-            disabled={busy !== null}
-            onPress={() => void send("undo", null)}
+            disabled={waiting}
+            onPress={() => send("undo", null)}
             accessibilityLabel={`Undo giving ${reward.title}`}
             testID="door-loyalty-undo"
           />

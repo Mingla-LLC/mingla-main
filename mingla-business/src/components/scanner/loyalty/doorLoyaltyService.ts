@@ -6,6 +6,7 @@
 import type { LoyaltyDoorCard, LoyaltyRefusalCode } from "@mingla/loyalty-contract";
 
 import { supabase } from "../../../services/supabase";
+import { noteLoyaltyOn } from "./doorLoyaltyOn";
 
 export const DOOR_CARD_WAIT_MS = 2000;
 export const DOOR_GIVE_WAIT_MS = 10000;
@@ -70,30 +71,78 @@ function within<T>(call: PromiseLike<T>, wait: number, late: T): Promise<T> {
   });
 }
 
-export async function fetchDoorCard(eventId: string, ref: string): Promise<LoyaltyDoorCard | null> {
+export type DoorLook =
+  | { card: LoyaltyDoorCard; words: null }
+  /** Nothing to show, and why, for staff who asked to see it. */
+  | { card: null; words: string };
+
+/** A person pressed a button and is waiting, so this may take longer than after a check-in. */
+export async function lookUpDoorCard(eventId: string, ref: string, wait = DOOR_GIVE_WAIT_MS): Promise<DoorLook> {
   try {
-    const answer = await within<{ data: unknown; error: unknown }>(
+    const { data, error } = await within<{ data: unknown; error: unknown }>(
       supabase.rpc("loyalty_door_card", { p_event_id: eventId, p_ref: ref }),
-      DOOR_CARD_WAIT_MS,
+      wait,
       { data: null, error: "late" },
     );
-    return answer.error ? null : readDoorCard(answer.data);
+    if (error || !isObject(data)) return { card: null, words: NO_LOOK };
+    if (data.ok !== true) return { card: null, words: wordOrNull(data.message) ?? NO_LOOK };
+    const card = readDoorCard(data);
+    if (card === null) {
+      const empty = isObject(data.door) && data.door.state === "nothing";
+      return { card: null, words: empty ? "They don’t have a loyalty card here yet." : NO_LOOK };
+    }
+    noteLoyaltyOn(eventId);
+    return { card, words: null };
   } catch {
-    // The guest is already in. A loyalty card that can't load shows nothing.
-    return null;
+    return { card: null, words: NO_LOOK };
   }
+}
+
+/** After a check-in. The guest is already in: a card that can't load shows nothing. */
+export async function fetchDoorCard(eventId: string, ref: string): Promise<LoyaltyDoorCard | null> {
+  return (await lookUpDoorCard(eventId, ref, DOOR_CARD_WAIT_MS)).card;
 }
 
 export type DoorAction = "given" | "cant" | "undo";
 export type DoorGave =
   | { door: LoyaltyDoorCard | null; problem: null }
-  /** `settled`: tapping again can't help, so look at how things really are. */
-  | { door: null; problem: string; settled: boolean };
+  | {
+      door: null;
+      problem: string;
+      /**
+       * refused: tapping again can't help, so look at how things really are.
+       * lost: no answer came, so it may have gone through. again: it didn't.
+       */
+      why: "refused" | "lost" | "again";
+    };
 
-const NO_ANSWER = "That didn’t go through. Check your connection and try again.";
+const NO_LOOK = "Their card didn’t open. Check your connection and try again.";
+const NOT_DONE = "That didn’t go through. Try again.";
+export const MAY_BE_DONE = "We didn’t hear back, so that may have gone through.";
+const LOST: DoorGave = { door: null, problem: MAY_BE_DONE, why: "lost" };
+
+/** What's still on its way, by guest. It outlives the card, which goes when the next check-in starts. */
+const sending = new Map<string, Promise<unknown>>();
+export const stillSending = (eventId: string, ref: string): Promise<unknown> | undefined =>
+  sending.get(`${eventId}|${ref}`);
 
 /** Staff tapped a button, so this one always says what happened. */
 export async function sendDoorAction(
+  eventId: string,
+  rewardId: string,
+  action: DoorAction,
+  reason: string | null,
+  ref: string,
+): Promise<DoorGave> {
+  const guest = `${eventId}|${ref}`;
+  const call = send(eventId, rewardId, action, reason);
+  sending.set(guest, call);
+  const answer = await call;
+  if (sending.get(guest) === call) sending.delete(guest);
+  return answer;
+}
+
+async function send(
   eventId: string,
   rewardId: string,
   action: DoorAction,
@@ -110,12 +159,18 @@ export async function sendDoorAction(
       DOOR_GIVE_WAIT_MS,
       { data: null, error: "late" },
     );
-    if (error || !isObject(data)) return { door: null, problem: NO_ANSWER, settled: false };
+    // An error with a code is the database saying no. Without one, nobody answered.
+    if (error) return isObject(error) && isWord(error.code) ? { door: null, problem: NOT_DONE, why: "again" } : LOST;
+    if (!isObject(data)) return LOST;
     if (data.ok !== true) {
-      return { door: null, problem: wordOrNull(data.message) ?? NO_ANSWER, settled: isWord(data.code) && data.code !== "busy" };
+      return {
+        door: null,
+        problem: wordOrNull(data.message) ?? NOT_DONE,
+        why: isWord(data.code) && data.code !== "busy" ? "refused" : "again",
+      };
     }
     return { door: readDoorCard(data), problem: null };
   } catch {
-    return { door: null, problem: NO_ANSWER, settled: false };
+    return LOST;
   }
 }

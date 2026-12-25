@@ -84,16 +84,20 @@ for (const name of ["Button", "Pill", "Sheet", "EmptyState", "Icon", "IconChrome
 jest.mock("../../../wrappers/SmartScrollView", () => ({ ScrollView: mockProbe("ScrollView") }));
 
 const { fetchDoorCard, readDoorCard, sendDoorAction, DOOR_CARD_WAIT_MS } = require("../loyalty/doorLoyaltyService");
+const { wentThrough } = require("../loyalty/DoorLoyaltyCard");
 const { doorRewardsHeight } = require("../loyalty/doorRewardsHeight");
 const { DoorGuestSearchPanel } = require("../DoorGuestSearchSheet");
 const Scanner = require("../../../../app/event/[id]/scanner/index").default;
 
 const good = (): any => JSON.parse(JSON.stringify((examples as any).answers.loyalty_door_card));
 const answers = (data: unknown) => Promise.resolve({ data, error: null });
+const gives = (): unknown[][] => mockRpc.mock.calls.filter(([name]) => name === "loyalty_reward_give");
 const doorCalls = (): unknown[][] => mockRpc.mock.calls.filter(([name]) => name === "loyalty_door_card");
 
 let screen: Renderer | undefined;
+const started = jest.fn();
 beforeEach(() => {
+  started.mockClear();
   mockRpc.mockReset();
   mockScan.mockReset();
   mockAdmit.mockReset();
@@ -133,7 +137,8 @@ const words = (): string => {
 const byId = (id: string): Found[] =>
   screen!.root.findAll((node) => node.props.testID === id && typeof node.type === "string");
 const press = async (id: string): Promise<void> => {
-  await act(async () => byId(id)[0].props.onPress());
+  // Not awaited: some of these calls never answer.
+  await act(async () => void byId(id)[0].props.onPress());
   await settle();
 };
 const result = (over: object = {}) => ({
@@ -259,12 +264,117 @@ describe("the camera", () => {
   });
 });
 
+describe("the card is always the guest on screen", () => {
+  const cardOf = (name: string): any => {
+    const card = good();
+    Object.assign(card.door, { name, lines: [`Stamp for ${name}`] });
+    return card;
+  };
+  const defer = () => {
+    let go: (value: unknown) => void = () => undefined;
+    const promise = new Promise((done) => { go = done; });
+    return { promise, go };
+  };
+
+  it("the last guest's Given goes the moment the next scan starts, and stays gone if that scan fails", async () => {
+    mockRpc.mockImplementation(() => answers(cardOf("Ada")));
+    await openCamera();
+    mockScan.mockResolvedValueOnce(result());
+    await scan("a");
+    await dismiss();
+    await shows("Stamp for Ada");
+    const next = defer();
+    mockScan.mockImplementationOnce(() => next.promise);
+    await act(async () => screen!.root.findAll((node) => node.type === "Camera")[0].props.onBarcodeScanned({ data: "b" }));
+    expect(words()).not.toContain("Stamp for Ada");
+    expect(byId("door-loyalty-given")).toHaveLength(0);
+    next.go(Promise.reject(new Error("offline")));
+    await shows("Scan failed");
+    expect(words()).not.toContain("Stamp for Ada");
+  });
+
+  it("a late answer to Given never lands on the next guest", async () => {
+    mockRpc.mockImplementation(() => answers(cardOf("Ada")));
+    await openCamera();
+    mockScan.mockResolvedValueOnce(result({ ticketId: "late-a" }));
+    await scan("a");
+    await dismiss();
+    await shows("Stamp for Ada");
+    const late = defer();
+    mockRpc.mockImplementation((name: string) => (name === "loyalty_reward_give" ? late.promise : answers(cardOf("Bo"))));
+    await press("door-loyalty-given");
+    mockScan.mockResolvedValueOnce(result({ ticketId: "late-b", buyerName: "Bo" }));
+    await scan("b");
+    await dismiss();
+    await shows("Stamp for Bo");
+    const adaGiven = cardOf("Ada");
+    Object.assign(adaGiven.door.rewards[0], { state: "used", canGive: false, canUndo: true, whyNot: "already_used" });
+    late.go({ data: adaGiven, error: null });
+    await settle();
+    expect(words()).toContain("Stamp for Bo");
+    expect(words()).not.toContain("Stamp for Ada");
+    expect(byId("door-loyalty-given")[0].props.disabled).toBe(false);
+    expect(byId("door-loyalty-undo")).toHaveLength(0);
+  });
+
+  it("the same guest again while Given is on its way: the button waits, then shows how it ended", async () => {
+    mockRpc.mockImplementation(() => answers(cardOf("Ada")));
+    await openCamera();
+    mockScan.mockResolvedValue(result({ ticketId: "again" }));
+    await scan("a");
+    await dismiss();
+    await shows("Stamp for Ada");
+    const late = defer();
+    mockRpc.mockImplementation((name: string) => (name === "loyalty_reward_give" ? late.promise : answers(cardOf("Ada"))));
+    await press("door-loyalty-given");
+    await scan("a once more");
+    await dismiss();
+    await shows("Stamp for Ada");
+    expect(byId("door-loyalty-given")[0].props.disabled).toBe(true);
+    await press("door-loyalty-given");
+    expect(gives()).toHaveLength(1);
+    const used = cardOf("Ada");
+    Object.assign(used.door.rewards[0], { state: "used", canGive: false, canUndo: true, whyNot: "already_used" });
+    mockRpc.mockImplementation(() => answers(used));
+    late.go({ data: used, error: null });
+    await settle();
+    expect(byId("door-loyalty-given")).toHaveLength(0);
+    expect(byId("door-loyalty-undo")[0].props.disabled).toBe(false);
+  });
+
+  it("an older look at the same guest never replaces a newer one", async () => {
+    await openCamera();
+    const looks = [defer(), defer()];
+    let at = 0;
+    const working = cardOf("Ada");
+    Object.assign(working.door, { state: "working", rewards: [] });
+    mockRpc.mockImplementationOnce(() => answers(working)).mockImplementation(() => looks[at++].promise);
+    mockScan.mockResolvedValueOnce(result({ ticketId: "older" }));
+    await scan("a");
+    await dismiss();
+    await shows("still catching up");
+    // Staff look again; before it answers, the card's own second look goes out too.
+    await press("door-loyalty-again");
+    for (let i = 0; i < 500 && at < 2; i += 1) await wait(10);
+    expect(at).toBe(2);
+    const used = cardOf("Ada");
+    Object.assign(used.door.rewards[0], { state: "used", canGive: false, canUndo: true, whyNot: "already_used" });
+    looks[1].go({ data: used, error: null });
+    await settle();
+    expect(byId("door-loyalty-undo")).toHaveLength(1);
+    looks[0].go({ data: cardOf("Ada"), error: null });
+    await settle();
+    expect(byId("door-loyalty-given")).toHaveLength(0);
+    expect(byId("door-loyalty-undo")).toHaveLength(1);
+  }, 15000);
+});
+
 describe("Find by name", () => {
   const openSearch = async (): Promise<void> => {
     await act(async () => {
       screen = TestRenderer.create(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <DoorGuestSearchPanel eventId="ev-1" noun="event" />
+          <DoorGuestSearchPanel eventId="ev-1" noun="event" onAdmitStart={started} />
         </QueryClientProvider>,
       );
     });
@@ -299,14 +409,47 @@ describe("Find by name", () => {
     expect(doorCalls()[0][1]).toEqual({ p_event_id: "ev-1", p_ref: "ticket:t1" });
     await shows("Stamp 6 of 6");
   });
+
+  it("the next admit clears the last card at once and tells the camera to, even when it then fails", async () => {
+    mockRpc.mockImplementation(() => answers(good()));
+    mockAdmit.mockResolvedValueOnce(result()).mockRejectedValueOnce(new Error("offline"));
+    await openSearch();
+    await tap(/^Admit Ada O\., GA/);
+    await shows("Stamp 6 of 6");
+    await tap(/^Admit Ada O\., GA/);
+    expect(words()).not.toContain("Stamp 6 of 6");
+    expect(byId("door-loyalty-given")).toHaveLength(0);
+    expect(started).toHaveBeenCalledTimes(2);
+  });
+
+  it("someone already in can have their card opened again, and someone who isn't in can't", async () => {
+    const guest = (orderId: string, displayName: string, tickets: [string, string | null][]) => ({
+      orderId, displayName, maskedEmail: null, isGuestList: false, cameWithName: null, viaLinkLabel: null,
+      tickets: tickets.map(([ticketId, usedAt]) => ({ ticketId, ticketName: "GA", status: usedAt ? "used" : "valid", usedAt, eventDateIds: [] })),
+    });
+    const at = "2026-12-24T20:00:00Z";
+    mockSearch.mockResolvedValue({ truncated: false, orders: [guest("o1", "Ada O.", [["t1", at], ["t2", null]]), guest("o2", "Jo P.", [["t3", null]]), guest("o3", "Tunde B.", [["t4", at], ["t5", at]])] });
+    mockRpc.mockImplementation(() => answers(good()));
+    await openSearch();
+    expect(byId("door-loyalty-open").map((node) => node.props.accessibilityLabel)).toEqual([
+      "Open Ada O.’s loyalty card", "Open Tunde B.’s loyalty card",
+    ]);
+    mockRpc.mockClear();
+    await tap(/^Open Ada/);
+    await shows("Stamp 6 of 6");
+    await tap(/^Open Tunde/);
+    expect(doorCalls().map(([, args]) => (args as any).p_ref)).toEqual(["ticket:t1", "order:o3"]);
+  });
 });
 
 describe("handing it over", () => {
+  /** A new guest each time: a call left hanging in one test is still that guest's in the next. */
+  let guests = 0;
   const openWith = async (change: (door: any) => void = () => undefined): Promise<void> => {
     const card = good();
     change(card.door);
     mockRpc.mockImplementation(() => answers(card));
-    mockScan.mockResolvedValue(result());
+    mockScan.mockResolvedValue(result({ ticketId: `hand-${(guests += 1)}` }));
     await openCamera();
     await scan("a");
     await shows(card.door.state === "no_account" ? "Loyalty card" : "Ada O.");
@@ -348,7 +491,12 @@ describe("handing it over", () => {
     await openWith();
     await press("door-loyalty-cant");
     expect(mockRpc).not.toHaveBeenCalled();
-    await press("door-loyalty-reason");
+    const [reason] = byId("door-loyalty-reason");
+    await act(async () => {
+      reason.props.onPress();
+      reason.props.onPress();
+    });
+    expect(gives()).toHaveLength(1);
     expect(mockRpc.mock.calls[0][1]).toMatchObject({ p_action: "cant", p_reason: "We’ve run out" });
   });
 
@@ -395,7 +543,7 @@ describe("handing it over", () => {
     await openWith();
     for (const trouble of [
       () => answers({ ok: false, code: "busy", message: (examples as any).refusals.busy }),
-      () => Promise.reject(new Error("down")),
+      () => Promise.resolve({ data: null, error: { code: "57014", message: "SERVER WORDS" } }),
     ]) {
       mockRpc.mockImplementation(trouble);
       await press("door-loyalty-given");
@@ -436,9 +584,69 @@ describe("handing it over", () => {
     expect(byId("door-loyalty-reason")).toHaveLength(0);
   });
 
-  it("says so when Given gets no answer", async () => {
-    mockRpc.mockImplementation(() => Promise.reject(new Error("down")));
-    expect((await sendDoorAction("e", "r", "given", null)).problem).toMatch(/didn’t go through/);
+  describe("nobody answered", () => {
+    const lose = (now: () => unknown): void => {
+      mockRpc.mockImplementation((name: string) => (name === "loyalty_reward_give" ? Promise.reject(new Error("down")) : now()));
+    };
+    const giveButtons = ["door-loyalty-given", "door-loyalty-cant", "door-loyalty-undo"];
+
+    it.each<[string, () => unknown]>([
+      ["fails", () => Promise.reject(new Error("down"))],
+      ["is unreadable", () => answers("x")],
+      ["has no code", () => Promise.resolve({ data: null, error: { message: "Network request failed", code: "" } })],
+    ])("an answer that %s may have gone through", async (_how, call) => {
+      mockRpc.mockImplementation(call);
+      const said = await sendDoorAction("e", "r", "given", null, "ticket:x");
+      expect(said).toEqual({ door: null, problem: "We didn’t hear back, so that may have gone through.", why: "lost" });
+    });
+
+    it("says it may have gone through and offers nothing until it has looked", async () => {
+      await openWith();
+      lose(() => new Promise(() => undefined));
+      await press("door-loyalty-given");
+      expect(words()).toContain("that may have gone through");
+      for (const id of giveButtons) expect(byId(id)).toHaveLength(0);
+      expect(doorCalls()).toHaveLength(1);
+    });
+
+    it("it had gone through: says so, and only Undo is there", async () => {
+      await openWith();
+      lose(() => answers(given()));
+      await press("door-loyalty-given");
+      await shows("it did go through");
+      expect(byId("door-loyalty-given")).toHaveLength(0);
+      expect(byId("door-loyalty-undo")).toHaveLength(1);
+    });
+
+    it("it hadn't: says so, and Given is back", async () => {
+      await openWith();
+      lose(() => answers(good()));
+      await press("door-loyalty-given");
+      await shows("You can try again");
+      expect(byId("door-loyalty-given")[0].props.disabled).toBe(false);
+    });
+
+    it("can't look either: Look again is the only way on, and it settles it", async () => {
+      await openWith();
+      lose(() => Promise.reject(new Error("down")));
+      await press("door-loyalty-given");
+      for (const id of giveButtons) expect(byId(id)).toHaveLength(0);
+      lose(() => answers(given()));
+      await press("door-loyalty-again");
+      await shows("it did go through");
+      expect(byId("door-loyalty-again")).toHaveLength(0);
+    });
+
+    it("tells what happened from how the reward is now, not from its words", () => {
+      const before = good().door.rewards[0];
+      const used = { ...before, state: "used" };
+      expect(wentThrough("given", before, used)).toBe(true);
+      expect(wentThrough("given", before, undefined)).toBe(false);
+      expect(wentThrough("undo", used, before)).toBe(true);
+      expect(wentThrough("undo", used, used)).toBe(false);
+      expect(wentThrough("cant", before, { ...before })).toBe(false);
+      expect(wentThrough("cant", before, { ...before, expiresAt: "2027-09-09T00:00:00Z" })).toBe(true);
+    });
   });
 
   it("your own card, no account, and a card still catching up", async () => {

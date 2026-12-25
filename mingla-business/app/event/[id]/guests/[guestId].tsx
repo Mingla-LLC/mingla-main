@@ -56,7 +56,8 @@ import { IconChrome } from "../../../../src/components/ui/IconChrome";
 import { Pill } from "../../../../src/components/ui/Pill";
 import { Sheet } from "../../../../src/components/ui/Sheet";
 import { Toast } from "../../../../src/components/ui/Toast";
-import { DoorLoyaltySlot } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
+import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
+import { LoyaltyCardButton } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
 import { newUuid } from "../../../../src/lib/secureId";
 
 // ---- Helpers --------------------------------------------------------
@@ -380,11 +381,12 @@ export default function GuestDetailRoute(): React.ReactElement {
   // issue #3827 — Admit goes through the SAME server check as a QR scan
   // (guest-list `admit` → biz_ticket_admit_by_id → biz_ticket_scan). It
   // replaces "Mark checked in", which only wrote this phone's scan log.
-  const [loyaltyFor, setLoyaltyFor] = useState<{ ref: string; key: number } | null>(null); // #5022
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null); // #5022
   const handleAdmit = useCallback(
     async (ticketId: string, guestName: string): Promise<void> => {
       if (typeof eventId !== "string" || admittingId !== null) return;
       setAdmittingId(ticketId);
+      setLoyaltyFor(null);
       try {
         const res = await (await loadGuestList()).admitTicket({ eventId, ticketId });
         if (res.result === "success") showToast(`${guestName} checked in`);
@@ -394,7 +396,7 @@ export default function GuestDetailRoute(): React.ReactElement {
         else if (res.result === "event_ended") showToast("This event has ended.");
         else showToast("Ticket not found");
         if (res.result === "success" || res.result === "duplicate") {
-          setLoyaltyFor({ ref: `ticket:${ticketId}`, key: Date.now() });
+          setLoyaltyFor(justCheckedIn(`ticket:${ticketId}`));
         }
         refreshGuestTruth();
       } catch (error) {
@@ -594,6 +596,9 @@ export default function GuestDetailRoute(): React.ReactElement {
     : null;
   const isCancelled = isOrder && order.status === "cancelled";
   // The server refuses a cancel once ANY ticket has a first admission.
+  const insideTicketIds = ticketRows
+    .filter((t) => t.state === "checked_in" || t.admittedEarlierDay)
+    .map((t) => t.ticketId);
   const anyCheckedIn = ticketRows.some((t) => t.usedAt !== null);
   // Cycle 12 — door narrowing. After the not-found shell guards above,
   // when parsed.kind === "door" then sale is non-null.
@@ -791,6 +796,22 @@ export default function GuestDetailRoute(): React.ReactElement {
                   ) : null}
                 </View>
               ))}
+              {/* #5022 — their loyalty card again, once they're in. */}
+              {canDoorScan && typeof eventId === "string" && insideTicketIds.length > 0 ? (
+                <View style={styles.loyaltyOpen}>
+                  <LoyaltyCardButton
+                    eventId={eventId}
+                    guestName={name}
+                    onPress={() =>
+                      setLoyaltyFor(
+                        openedByName(
+                          insideTicketIds.length === 1 ? `ticket:${insideTicketIds[0]}` : `order:${order.id}`,
+                        ),
+                      )
+                    }
+                  />
+                </View>
+              ) : null}
             </View>
           ) : isDoor ? (
             <View style={styles.ticketRowsList}>
@@ -1359,6 +1380,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: color.text3,
   },
+  loyaltyOpen: { alignSelf: "flex-start", marginTop: space[2] },
   perTicketCtaWrap: {
     alignSelf: "flex-end",
   },

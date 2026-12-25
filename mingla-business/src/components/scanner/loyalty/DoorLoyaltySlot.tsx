@@ -1,23 +1,40 @@
 /**
- * #5022 — where the guest card goes after a check-in. The card is fetched only
- * once someone is let in; if it can't load, or breaks, this shows nothing.
+ * #5022 — where the guest card goes. After a check-in it's fetched only once
+ * someone is let in; if it can't load, or breaks, this shows nothing. When
+ * staff press "Loyalty card" they are told what happened instead.
  */
 import React from "react";
+import { StyleSheet, Text } from "react-native";
 
+import { color, space, type } from "../../../constants/designSystem";
 import type { DoorLoyaltyCardProps } from "./DoorLoyaltyCard";
+
+/** Whose card to show. `key` changes with every check-in or press. */
+export interface DoorLoyaltyGuest {
+  ref: string;
+  key: number;
+  /** Staff pressed "Loyalty card" for this guest. */
+  opened?: true;
+}
+
+let lastKey = 0;
+const nextKey = (): number => (lastKey = Math.max(lastKey + 1, Date.now()));
+export const justCheckedIn = (ref: string): DoorLoyaltyGuest => ({ ref, key: nextKey() });
+export const openedByName = (ref: string): DoorLoyaltyGuest => ({ ref, key: nextKey(), opened: true });
 
 interface Props {
   eventId: string;
-  /** Null: nobody just checked in. `key` changes with every check-in. */
-  checkIn: { ref: string; key: number } | null;
+  /** Null: nobody just checked in, or the next check-in has started. */
+  checkIn: DoorLoyaltyGuest | null;
   onClose: () => void;
 }
 interface State {
   Card: React.ComponentType<DoorLoyaltyCardProps> | null;
+  failed: boolean;
 }
 
 export class DoorLoyaltySlot extends React.Component<Props, State> {
-  state: State = { Card: null };
+  state: State = { Card: null, failed: false };
   private gone = false;
 
   componentDidMount(): void {
@@ -32,23 +49,45 @@ export class DoorLoyaltySlot extends React.Component<Props, State> {
   }
   /** A card that breaks goes away; the next check-in starts a fresh one. */
   static getDerivedStateFromError(): Partial<State> {
-    return { Card: null };
+    return { Card: null, failed: true };
   }
 
   private load(): void {
     if (this.props.checkIn === null || this.state.Card !== null) return;
     import("./DoorLoyaltyCard").then(
       (mod) => {
-        if (!this.gone) this.setState({ Card: mod.default });
+        if (!this.gone) this.setState({ Card: mod.default, failed: false });
       },
-      () => undefined, // No signal: the next check-in tries again.
+      () => {
+        if (!this.gone) this.setState({ failed: true }); // The next check-in tries again.
+      },
     );
   }
 
   render(): React.ReactNode {
     const { checkIn, eventId, onClose } = this.props;
-    const { Card } = this.state;
-    if (checkIn === null || Card === null) return null;
-    return <Card key={checkIn.ref} eventId={eventId} checkInRef={checkIn.ref} look={checkIn.key} onClose={onClose} />;
+    const { Card, failed } = this.state;
+    if (checkIn === null) return null;
+    if (Card === null) {
+      return checkIn.opened && failed ? (
+        <Text style={styles.failed} accessibilityLiveRegion="polite" testID="door-loyalty-failed">
+          {"Their card didn’t open. Check your connection and\u00a0try\u00a0again."}
+        </Text>
+      ) : null;
+    }
+    return (
+      <Card
+        key={checkIn.ref}
+        eventId={eventId}
+        checkInRef={checkIn.ref}
+        look={checkIn.key}
+        opened={checkIn.opened === true}
+        onClose={onClose}
+      />
+    );
   }
 }
+
+const styles = StyleSheet.create({
+  failed: { ...type.small, color: color.errorText, padding: space[4] },
+});

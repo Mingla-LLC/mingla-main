@@ -64,6 +64,8 @@ import {
   rsvpCheckinLine,
   type RsvpPlusGuest,
 } from "../../utils/rsvpGuestDisplay";
+import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
+import { LoyaltyCardButton } from "../scanner/loyalty/LoyaltyCardButton";
 import { RsvpGuestDetailSheet } from "./RsvpGuestDetailSheet";
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
 import { useEventRsvpContributionRefunds } from "../../hooks/useRsvpContributionRefunds";
@@ -266,6 +268,10 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   // #4508 - plus-ones admitted by hand this session (id -> time), shown at once
   // while the refreshed guest list is on its way.
   const [handCheckedIn, setHandCheckedIn] = useState<Record<string, string>>({});
+  // #5022 — whose loyalty card to show: a guest they brought shows inside the
+  // sheet they were checked in from, everyone else under the list.
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null);
+  const loyaltyInSheet = loyaltyFor?.ref.startsWith("guest:") === true;
   // #1376 SC-1b — mirror the latest open-sheet guest so the DEFERRED remove-confirm
   // (handleSheetRemove) can bail if a new sheet re-opened within the ~340ms defer
   // window, never presenting a ConfirmDialog over a freshly re-opened sheet.
@@ -441,6 +447,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   const handleSelectGuest = useCallback((g: RsvpGuest): void => {
     setSheetNotice(null);
     setSheetNoticeKind("error");
+    setLoyaltyFor(null);
     setSelectedGuest(g);
   }, []);
 
@@ -451,6 +458,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
     (pg: RsvpPlusGuest): void => {
       setSheetNotice(null);
       setCheckingInGuestId(pg.id);
+      setLoyaltyFor(null); // The last guest's card goes before the next check-in starts.
       checkInGuest.mutate(
         { guestId: pg.id },
         {
@@ -462,6 +470,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
                 [pg.id]: outcome.checkedInAt ?? new Date().toISOString(),
               }));
               setSheetNoticeKind("success");
+              setLoyaltyFor(justCheckedIn(`guest:${pg.id}`));
             } else {
               setSheetNoticeKind("error");
             }
@@ -518,7 +527,8 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   const renderRow = useCallback(
     (g: RsvpGuest, trailing: React.ReactNode, testID?: string): React.ReactElement => (
       <FocusRow key={g.id} id={g.id} focus={focus}>
-      <View key={g.id} style={styles.guestRow} testID={testID}>
+      <View key={g.id}>
+      <View style={styles.guestRow} testID={testID}>
         <Pressable
           style={({ pressed }) => [
             styles.rowBody,
@@ -558,6 +568,16 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           ) : null}
           {trailing}
         </View>
+      </View>
+      {isConfirmed(g) && g.checkedInAt ? (
+        <View style={styles.loyaltyOpen}>
+          <LoyaltyCardButton
+            eventId={eventId}
+            guestName={g.displayName}
+            onPress={() => setLoyaltyFor(openedByName(`rsvp:${g.id}`))}
+          />
+        </View>
+      ) : null}
       </View>
       </FocusRow>
     ),
@@ -743,10 +763,35 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         ) : null}
       </ScrollView>
 
+      <DoorLoyaltySlot
+        eventId={eventId}
+        checkIn={loyaltyInSheet ? null : loyaltyFor}
+        onClose={() => setLoyaltyFor(null)}
+      />
+
       <RsvpGuestDetailSheet
         visible={selectedGuest !== null}
         guest={sheetGuest}
-        onClose={() => setSelectedGuest(null)}
+        onClose={() => {
+          setSelectedGuest(null);
+          if (loyaltyInSheet) setLoyaltyFor(null);
+        }}
+        renderPlusLoyalty={(plusGuest) => (
+          <>
+            {plusGuest.checkedInAt !== null && loyaltyFor?.ref !== `guest:${plusGuest.id}` ? (
+              <LoyaltyCardButton
+                eventId={eventId}
+                guestName={plusGuest.name}
+                onPress={() => setLoyaltyFor(openedByName(`guest:${plusGuest.id}`))}
+              />
+            ) : null}
+            <DoorLoyaltySlot
+              eventId={eventId}
+              checkIn={loyaltyFor?.ref === `guest:${plusGuest.id}` ? loyaltyFor : null}
+              onClose={() => setLoyaltyFor(null)}
+            />
+          </>
+        )}
         onApprove={handleSheetApprove}
         onDeny={handleSheetDeny}
         onRemove={handleSheetRemove}
@@ -858,6 +903,7 @@ const styles = StyleSheet.create({
     borderColor: color.accentLine,
   },
   bulkBtnText: { fontSize: type.small.fontSize, fontWeight: "700", color: color.accent },
+  loyaltyOpen: { alignSelf: "flex-start", marginTop: space[2] },
   guestRow: {
     flexDirection: "row",
     alignItems: "center",

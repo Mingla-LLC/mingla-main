@@ -50,7 +50,8 @@ import { Button } from "../ui/Button";
 import { Pill } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { doorExtrasLine, readDoorExtras } from "./doorExtras";
-import { DoorLoyaltySlot } from "./loyalty/DoorLoyaltySlot";
+import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "./loyalty/DoorLoyaltySlot";
+import { LoyaltyCardButton } from "./loyalty/LoyaltyCardButton";
 import { bookedStartLine, doorBookedLine } from "../../utils/bookedStart";
 
 // issue #3827 — the guest-list client is its own chunk (__common ceiling).
@@ -119,12 +120,22 @@ export const ticketStateLabel = (ticket: DoorGuestTicket): string | null => {
   return null; // admissible
 };
 
+/** #5022 — let in at some point, and still a ticket: their loyalty card can be opened again. */
+export const isCheckedIn = (ticket: Pick<DoorGuestTicket, "status" | "usedAt">): boolean =>
+  ticket.status === "used" || (ticket.status === "valid" && ticket.usedAt !== null);
+
+/** #5022 — one ticket is that ticket's guest; several are the order's. */
+export const loyaltyRefOf = (orderId: string, ticketIds: readonly string[]): string =>
+  ticketIds.length === 1 ? `ticket:${ticketIds[0]}` : `order:${orderId}`;
+
 export interface DoorGuestSearchPanelProps {
   eventId: string;
   /** The offering noun for result copy ("event"). */
   noun: string;
   /** Called after every admit with the door copy, for overlays, haptics and the session log. */
   onAdmitted?: (copy: ScanResultCopy, response: AdmitResponse) => void;
+  /** #5022 — called the moment an admit starts, so no earlier guest's loyalty card stays up. */
+  onAdmitStart?: () => void;
   autoFocus?: boolean;
   /** issue #3281 — the offering's zone, for each guest's booked start. */
   timeZone?: string | null;
@@ -139,6 +150,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
   eventId,
   noun,
   onAdmitted,
+  onAdmitStart,
   autoFocus = false,
   timeZone = null,
   onOpenAnswers,
@@ -158,7 +170,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
   >(null);
   const [admitError, setAdmitError] = useState<string | null>(null);
   // #5022 — whose loyalty card to show once they're in.
-  const [loyaltyFor, setLoyaltyFor] = useState<{ ref: string; key: number } | null>(null);
+  const [loyaltyFor, setLoyaltyFor] = useState<DoorLoyaltyGuest | null>(null);
   // #4514 §6 — the last admitted ticket's door line and its scan receipt.
   const [lastDoor, setLastDoor] = useState<
     { line: DoorLine; scanId: string | null; guestName: string } | null
@@ -183,6 +195,8 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       if (admitting !== null || tickets.length === 0) return;
       setAdmitting(guest.orderId);
       setAdmitError(null);
+      setLoyaltyFor(null); // #5022 — the last guest's card goes before the next one is asked for.
+      onAdmitStart?.();
       try {
         let copy: ScanResultCopy | null = null;
         let admitted = 0;
@@ -225,7 +239,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         setLastAdmitted({ orderId: guest.orderId, admittedDateIds, at: Date.now() });
         setLoyaltyFor(
           copy !== null && (copy.kind === "success" || copy.kind === "duplicate")
-            ? { ref: tickets.length === 1 ? `ticket:${tickets[0].ticketId}` : `order:${guest.orderId}`, key: Date.now() }
+            ? justCheckedIn(loyaltyRefOf(guest.orderId, tickets.map((ticket) => ticket.ticketId)))
             : null,
         );
       } catch (error) {
@@ -236,7 +250,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         void queryClient.invalidateQueries({ queryKey: eventOrdersKeys.all });
       }
     },
-    [admitting, eventId, noun, onAdmitted, query, queryClient],
+    [admitting, eventId, noun, onAdmitted, onAdmitStart, query, queryClient],
   );
 
   const errorCopy = isGuestListError(query.error)
@@ -388,6 +402,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
         <View style={styles.results}>
           {results.map((guest) => {
             const open = guest.tickets.filter((t) => ticketStateLabel(t) === null);
+            const inside = guest.tickets.filter(isCheckedIn).map((t) => t.ticketId);
             return (
               <View key={guest.orderId} style={styles.guestRow}>
                 <View style={styles.guestHead}>
@@ -450,6 +465,13 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
                     size="sm"
                     disabled={admitting !== null}
                     accessibilityLabel={`Admit all ${open.length} tickets for ${guest.displayName}`}
+                  />
+                ) : null}
+                {inside.length > 0 ? (
+                  <LoyaltyCardButton
+                    eventId={eventId}
+                    guestName={guest.displayName}
+                    onPress={() => setLoyaltyFor(openedByName(loyaltyRefOf(guest.orderId, inside)))}
                   />
                 ) : null}
               </View>

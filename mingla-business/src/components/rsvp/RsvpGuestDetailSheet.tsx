@@ -190,6 +190,8 @@ export interface RsvpGuestDetailSheetProps {
   /** #4541 — lazy form answer panels owned by the console/forms chunk. */
   answersPanel?: React.ReactNode;
   renderPlusAnswers?: (guest: RsvpPlusGuest) => React.ReactNode;
+  /** #5022 — the loyalty card of someone this guest brought, once they're in. */
+  renderPlusLoyalty?: (guest: RsvpPlusGuest) => React.ReactNode;
 }
 
 export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
@@ -211,6 +213,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
   isRefundPending = false,
   answersPanel = null,
   renderPlusAnswers,
+  renderPlusLoyalty,
 }) => {
   // The Sheet stays mounted through its close animation, during which `guest`
   // may already be null — render an empty body then (the Sheet animates out).
@@ -354,6 +357,7 @@ export const RsvpGuestDetailSheet: React.FC<RsvpGuestDetailSheetProps> = ({
                       testID={`rsvp-plus-checkin-${pg.id}`}
                     />
                   ) : null}
+                  {renderPlusLoyalty?.(pg)}
                   </View>
                 );
               })}
