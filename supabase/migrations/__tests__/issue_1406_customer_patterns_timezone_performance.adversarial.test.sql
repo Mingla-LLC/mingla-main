@@ -972,8 +972,16 @@ BEGIN
   -- PG17 full replay; dropping exactly that index measures
   -- 95 / a5a1884814ba611abd4b105ed9a80e66 again. The fingerprinted functions
   -- are unchanged by #4912 (function_mismatch=<NULL>).
-  IF v_index_count <> 96
-    OR v_index_fingerprint <> '8620324714b60e5da9ba78ba926e31fb'
+  -- [TEST-MOD-APPROVED #4931] 20290321044931_issue_4931_push_page adds
+  -- brands_created_at_4931_idx (btree on created_at) and
+  -- orders_confirmed_at_4931_idx (partial, confirmed_at IS NOT NULL); custom
+  -- alerts look up new brands and new tickets by time every minute.
+  -- Count 96 -> 98, hash 8620324714b60e5da9ba78ba926e31fb ->
+  -- d9bdececc9a19c88a8949fbfc25a0ecc, measured on a PG17 full replay; the same
+  -- replay without #4931 measures 96 / 8620324714b60e5da9ba78ba926e31fb. The
+  -- seven fingerprinted functions are unchanged by #4931.
+  IF v_index_count <> 98
+    OR v_index_fingerprint <> 'd9bdececc9a19c88a8949fbfc25a0ecc'
     OR v_function_mismatch IS NOT NULL
   THEN
     RAISE EXCEPTION

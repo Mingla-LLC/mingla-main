@@ -193,8 +193,16 @@ BEGIN
   -- PG17 full replay; dropping exactly that index measures
   -- 95 / a5a1884814ba611abd4b105ed9a80e66 again. The fingerprinted functions
   -- are unchanged by #4912 (function_mismatch=<NULL>).
-  IF v_index_count <> 96
-    OR v_index_fingerprint <> '8620324714b60e5da9ba78ba926e31fb'
+  -- [TEST-MOD-APPROVED #4931] 20290321044931_issue_4931_push_page adds
+  -- brands_created_at_4931_idx (btree on created_at) and
+  -- orders_confirmed_at_4931_idx (partial, confirmed_at IS NOT NULL); custom
+  -- alerts look up new brands and new tickets by time every minute.
+  -- Count 96 -> 98, hash 8620324714b60e5da9ba78ba926e31fb ->
+  -- d9bdececc9a19c88a8949fbfc25a0ecc, measured on a PG17 full replay; the same
+  -- replay without #4931 measures 96 / 8620324714b60e5da9ba78ba926e31fb. The
+  -- seven fingerprinted functions are unchanged by #4931.
+  IF v_index_count <> 98
+    OR v_index_fingerprint <> 'd9bdececc9a19c88a8949fbfc25a0ecc'
   THEN
     RAISE EXCEPTION
       'T-2 FAIL: complete business-index inventory drift count=% hash=%',
@@ -202,7 +210,7 @@ BEGIN
       v_index_fingerprint;
   END IF;
 
-  RAISE NOTICE 'T-2 PASS: complete business-index inventory is exactly 96 / 8620324714b60e5da9ba78ba926e31fb';
+  RAISE NOTICE 'T-2 PASS: complete business-index inventory is exactly 98 / d9bdececc9a19c88a8949fbfc25a0ecc';
 END;
 $test$;
 
@@ -265,9 +273,12 @@ BEGIN
   -- inventory 95; excluding #871 → 94 (measured on a PG17 full replay).
   -- [TEST-MOD-APPROVED #4912] #4912's event_rsvps_user_id_issue_4912_idx makes
   -- the terminal inventory 96; excluding #871 → 95 (measured on a PG17 full replay).
+  -- [TEST-MOD-APPROVED #4931] #4931's brands_created_at_4931_idx and
+  -- orders_confirmed_at_4931_idx make the terminal inventory 98; excluding
+  -- #871 → 97 (measured on a PG17 full replay).
   -- Fingerprint is recomputed each run against the live projected set so a second
   -- post-#1406 index still fails the count check below.
-  IF v_projected_count <> 95
+  IF v_projected_count <> 97
   THEN
     RAISE EXCEPTION
       'T-3 FAIL: projected #1406 inventory drift count=% hash=%',
@@ -275,7 +286,7 @@ BEGIN
       v_projected_fingerprint;
   END IF;
 
-  RAISE NOTICE 'T-3 PASS: excluding only the #871 index reconstructs 95 rows (hash %)', v_projected_fingerprint;
+  RAISE NOTICE 'T-3 PASS: excluding only the #871 index reconstructs 97 rows (hash %)', v_projected_fingerprint;
 END;
 $test$;
 
