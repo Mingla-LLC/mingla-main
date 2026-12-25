@@ -45,6 +45,7 @@ import {
   type,
 } from "../../constants/designSystem";
 import { supabase } from "../../services/supabase";
+import { getSessionUser } from "../../services/sessionUser";
 import {
   HELP_SUPPORT_NEW_CONVERSATION_ROUTE,
   SUPPORT_HOST_FACING_AGENT,
@@ -223,7 +224,7 @@ export const SupportThreadCore: React.FC<SupportThreadCoreProps> = ({
 
   useEffect(() => {
     let active = true;
-    supabase.auth.getUser().then(({ data }) => {
+    getSessionUser().then(({ data }) => {
       if (active) setCurrentUserId(data.user?.id ?? null);
     });
     return () => {

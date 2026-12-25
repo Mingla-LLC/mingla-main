@@ -364,7 +364,7 @@ export function useBusinessTodos(): BusinessTodo[] {
 
   // #4389 — server checklist for the selected brand (one row while incomplete).
   const setupBrandId = currentBrand !== null && !isBrandResolving ? currentBrand.id : null;
-  const setupChecklist = useBrandSetupChecklist(setupBrandId);
+  const setupChecklist = useBrandSetupChecklist(setupBrandId, { passive: true });
   const setupData = setupChecklist.data;
   const brandSetup = useMemo(
     () =>

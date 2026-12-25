@@ -50,6 +50,7 @@ import { Toast, type ToastKind } from "../../src/components/ui/Toast";
 import { brandGroupChat } from "../../src/constants/brandGroupChatTokens";
 import { color, radius, size, space } from "../../src/constants/designSystem";
 import { useAuth } from "../../src/context/AuthContext";
+import { useBrandGroupMute } from "../../src/hooks/useBrandGroupMute";
 import { useBrandGroups } from "../../src/hooks/useBrandGroups";
 import { useBrandGuestChats } from "../../src/hooks/useBrandGuestChats";
 import { brandGuestChatHref } from "../../src/services/brandGuestChatList";
@@ -527,7 +528,8 @@ function BrandGroupThreadScreen({
   const compactHeaderButtons = !railAllowed && (layoutWidth ?? 0) < 520;
   const { isAuthReady, user } = useAuth();
   const staff = useSupportStaff();
-  const { groups, refresh: refreshGroups, setMuted } = useBrandGroups();
+  const { groups, refresh: refreshGroups } = useBrandGroups();
+  const setMuted = useBrandGroupMute();
   const group = groups.find((item) => item.conversation_id === conversationId) ?? null;
   const canBrand = group?.access_kind === "brand";
   const canSupport = staff.isStaff;

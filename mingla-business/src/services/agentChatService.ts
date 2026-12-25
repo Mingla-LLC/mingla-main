@@ -8,6 +8,7 @@
  */
 
 import { supabase } from "./supabase";
+import { getSessionUser } from "./sessionUser";
 import type { AriSentAttachment } from "./ariAttachmentService";
 import type { AriClientContext } from "../config/routes";
 import type { AriUiCapabilitiesV2 } from "../components/ari/renditions/ariRenditionCapabilities";
@@ -762,7 +763,7 @@ export async function fetchMessages(
 export async function fetchProfile(): Promise<AgentUserProfileRow | null> {
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await getSessionUser();
   if (!user) return null;
   const { data, error } = await supabase
     .from("agent_user_profile")
@@ -778,7 +779,7 @@ export async function upsertProfile(
 ): Promise<AgentUserProfileRow> {
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await getSessionUser();
   if (!user) throw new Error("Not authenticated");
   const { data, error } = await supabase
     .from("agent_user_profile")

@@ -44,6 +44,7 @@ export function useBrandDiscoveryCurrency(
     queryKey: brandDiscoveryCurrencyKeys.detail(brandId ?? ""),
     queryFn: () => getBrandDiscoveryCurrencyState(brandId ?? ""),
     enabled,
+    // Read on setup screens only; the bank country step may have just changed it.
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
