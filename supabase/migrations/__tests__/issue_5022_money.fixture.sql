@@ -227,3 +227,26 @@ BEGIN
                             THEN 'refunded' ELSE 'partial_refund' END
   WHERE id = v.subject_id;
 END $f$;
+INSERT INTO public.menu_modifier_groups (menu_item_id, brand_id, name, selection_mode)
+SELECT id, brand_id, 'Size', 'single' FROM public.menu_items WHERE brand_id IN (public.t50_id('brand'), public.t50_id('brand2'));
+INSERT INTO public.menu_modifiers (group_id, brand_id, name, currency)
+SELECT g.id, g.brand_id, 'Large', i.currency FROM public.menu_modifier_groups g JOIN public.menu_items i ON i.id = g.menu_item_id
+WHERE g.brand_id IN (public.t50_id('brand'), public.t50_id('brand2'));
+-- One round as the edge functions send it (issue_5022_add_round): p_qty of one
+-- item with one choice, on the sitting p_session. p_more overrides columns.
+CREATE FUNCTION public.t50_add(p_id uuid, p_session uuid, p_item uuid, p_qty integer, p_more jsonb DEFAULT '{}') RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $f$
+  SELECT public.issue_5022_add_round(jsonb_build_object('id', p_id, 'session_id', p_session, 'brand_id', m.brand_id, 'venue_id', m.venue_id,
+      'source', 'staff', 'taken_by_user_id', b.account_id, 'buyer_name', 'Ada', 'pickup_code', lpad((100 + nextval('public.t50_code') % 900)::text, 3, '0'),
+      'money_path', 'venue_collected', 'currency', i.currency, 'subtotal_cents', i.price_cents * p_qty, 'list_subtotal_cents', i.price_cents * p_qty,
+      'discount_cents', 0, 'service_charge_bps', 0, 'service_charge_cents', 0, 'tip_cents', 0, 'effective_take_rate_bps', 0, 'service_fee_bps', 0,
+      'mingla_fee_cents', 0, 'platform_service_fee_cents', 0, 'pass_mingla_fee', false, 'pass_service_fee', false, 'pass_tax', false,
+      'buyer_subtotal_cents', i.price_cents * p_qty, 'tax_amount_cents', 0, 'total_cents', i.price_cents * p_qty, 'payment_status', 'pending',
+      'idempotency_key', 't5022-add:' || p_id, 'metadata', '{"unsettled_staff_order":true}'::jsonb) || p_more,
+    jsonb_build_array(jsonb_build_object('menu_item_id', i.id, 'line_no', 1, 'item_name_at_order', i.name, 'unit_price_cents', i.price_cents,
+      'currency', i.currency, 'quantity', p_qty, 'modifiers_total_cents', 0, 'line_total_cents', i.price_cents * p_qty, 'discount_cents', 0,
+      'notes', 'no ice', 'modifiers', jsonb_build_array(jsonb_build_object('menu_modifier_id',
+        (SELECT x.id FROM public.menu_modifiers x JOIN public.menu_modifier_groups g ON g.id = x.group_id WHERE g.menu_item_id = i.id), 'group_name_at_order', 'Size',
+        'modifier_name_at_order', 'Large', 'price_delta_cents', 0, 'currency', i.currency)))))
+  FROM public.menu_items i JOIN public.menus m ON m.id = i.menu_id JOIN public.brands b ON b.id = m.brand_id
+  WHERE i.id = p_item $f$;

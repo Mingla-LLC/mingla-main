@@ -10,6 +10,9 @@
 --     (round_on_sent_bill). A bill that failed no longer holds its rounds; if
 --     it is paid late and covers more than the rounds kept, it is refunded in
 --     full and the tab stays open for payment.
+--   * A round is added in one step, under the sitting's lock: the sitting is
+--     still open, the order and its lines are written, its stock is taken
+--     (issue_5022_add_round). Once the bill is going out it is refused.
 --   * The staff screen's figures also carry what the phone would charge, with
 --     the fees and tax the brand passes on (issue_5022_tab_phone_bill).
 -- A guest's own order cancelled before its payment arrived follows the same
@@ -52,6 +55,69 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public.issue_5022_retire_cancelled_rounds(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.issue_5022_retire_cancelled_rounds(uuid) TO service_role;
+
+-- An order joins its sitting in one transaction: the sitting is locked (the
+-- lock the close and the bill take) and still takes orders, the order, its
+-- lines and their choices are written, and a staff or free order takes its
+-- stock. So a round is either on the bill or refused, and a round refused for
+-- stock was never on a bill. p_order's keys are venue_orders columns.
+--   {ok: true} | {ok: false, reason: session_not_addable, tabState}
+--   | {ok: false, reason: item_sold_out, itemName, left}
+CREATE OR REPLACE FUNCTION public.issue_5022_add_round(p_order jsonb, p_lines jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_order_id uuid := (p_order->>'id')::uuid;
+  v_session_id uuid := (p_order->>'session_id')::uuid;
+  v_tab_state text;
+  v_cols text;
+  v_line jsonb;
+  v_item_id uuid;
+BEGIN
+  IF v_order_id IS NULL OR v_session_id IS NULL OR jsonb_typeof(p_lines) IS DISTINCT FROM 'array'
+     OR jsonb_array_length(p_lines) = 0 THEN
+    RAISE EXCEPTION 'invalid_round' USING ERRCODE = '22023';
+  END IF;
+  PERFORM 1 FROM public.venue_order_sessions s WHERE s.id = v_session_id
+    AND NOT public.issue_4490_till_enabled(s.venue_id)
+  FOR NO KEY UPDATE;
+  -- Read after the lock, so it sees a close that finished first.
+  SELECT s.tab_state INTO v_tab_state FROM public.venue_order_sessions s
+  WHERE s.id = v_session_id AND s.brand_id = (p_order->>'brand_id')::uuid
+    AND s.venue_id = (p_order->>'venue_id')::uuid;
+  IF v_tab_state IS NULL OR v_tab_state NOT IN ('none', 'open') THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'session_not_addable', 'tabState', v_tab_state);
+  END IF;
+
+  -- Only the columns named: every other one keeps its default.
+  SELECT string_agg(quote_ident(k), ', ' ORDER BY k) INTO v_cols FROM jsonb_object_keys(p_order) k;
+  EXECUTE format('INSERT INTO public.venue_orders (%1$s) SELECT %1$s FROM jsonb_populate_record(NULL::public.venue_orders, $1)', v_cols)
+    USING p_order;
+  FOR v_line IN SELECT * FROM jsonb_array_elements(p_lines) LOOP
+    INSERT INTO public.venue_order_items (venue_order_id, menu_item_id, line_no, item_name_at_order, unit_price_cents,
+      currency, quantity, modifiers_total_cents, line_total_cents, discount_cents, notes)
+    SELECT v_order_id, l.menu_item_id, l.line_no, l.item_name_at_order, l.unit_price_cents,
+      l.currency, l.quantity, l.modifiers_total_cents, l.line_total_cents, l.discount_cents, l.notes
+    FROM jsonb_populate_record(NULL::public.venue_order_items, v_line) l
+    RETURNING id INTO v_item_id;
+    INSERT INTO public.venue_order_item_modifiers (venue_order_item_id, menu_modifier_id, group_name_at_order,
+      modifier_name_at_order, price_delta_cents, currency)
+    SELECT v_item_id, m.menu_modifier_id, m.group_name_at_order, m.modifier_name_at_order, m.price_delta_cents, m.currency
+    FROM jsonb_populate_recordset(NULL::public.venue_order_item_modifiers, COALESCE(v_line->'modifiers', '[]'::jsonb)) m;
+  END LOOP;
+
+  -- A paid guest order takes its stock when the payment is confirmed.
+  IF p_order->>'source' = 'staff' OR (p_order->>'total_cents')::integer = 0 THEN
+    RETURN public.issue_5022_order_take_stock(v_order_id);
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.issue_5022_add_round(jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.issue_5022_add_round(jsonb, jsonb) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.biz_venue_tab_close(p_session_id uuid, p_settlement_method text)
  RETURNS jsonb

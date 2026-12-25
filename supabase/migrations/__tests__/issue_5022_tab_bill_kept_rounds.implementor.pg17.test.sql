@@ -205,6 +205,50 @@ SELECT public.t50_eq(public.t50_lines(public.issue_5022_tab_phone_bill(public.t5
 UPDATE public.brands SET default_pass_tax = false WHERE id = public.t50_id('brand2');
 SELECT public.t50_eq(public.t50_lines(public.issue_5022_tab_phone_bill(public.t50_id('brand2'), public.t50_id('venue2'), 500000, 50000, 1000)), '500000 50000 0 1000 551000 NGN', 'G10 nothing passed on');
 
+-- K. A round joins its tab in one step, and only while the tab takes rounds.
+CREATE FUNCTION public.t50_join(p_tab text, p_key text, p_item text, p_qty integer, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE v_id uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO t50_ids VALUES (p_key, v_id);
+  RETURN public.t50_add(v_id, public.t50_s(p_tab), public.t50_id(p_item), p_qty, p_more);
+END $f$;
+SELECT set_config('mingla.issue_4490_stock', public.t50_id('soda')::text, true);
+UPDATE public.menu_items SET stock_count = 3 WHERE id = public.t50_id('soda');
+SELECT set_config('mingla.issue_4490_stock', '', true);
+SELECT public.t50_tab('k', '[{"k":"1","lines":[{"item":"meal","qty":1}]}]');
+SELECT public.t50_eq(public.t50_join('k', 'k2', 'soda', 2)->>'ok', 'true', 'K1 a round joins an open tab');
+SELECT public.t50_eq((SELECT concat_ws(' ', o.payment_status, o.fulfillment_status, o.total_cents, i.quantity, i.stock_taken, i.notes, m.modifier_name_at_order)
+  FROM public.venue_orders o JOIN public.venue_order_items i ON i.venue_order_id = o.id JOIN public.venue_order_item_modifiers m ON m.venue_order_item_id = i.id
+  WHERE o.id = public.t50_id('k2')), 'pending placed 600 2 2 no ice Large', 'K2 with its line, its choice and its stock');
+SELECT public.t50_eq(public.t50_join('k', 'k3', 'soda', 2)->>'reason', 'item_sold_out', 'K3 2 more with 1 left: refused');
+SELECT public.t50_ok(public.t50_screen('k') = '2 3200 0 0 3200' AND (SELECT stock_count = 1 FROM public.menu_items WHERE id = public.t50_id('soda')), 'K4 and it is on no bill');
+CREATE TEMP TABLE t50_k AS SELECT public.t50_close('k', 'bill_to_phone') AS owed;
+SELECT public.t50_ok(public.t50_join('k', 'k4', 'soda', 1) = '{"ok":false,"reason":"session_not_addable","tabState":"settling"}', 'K5 once the bill is going out nothing joins');
+SELECT public.t50_ok(NOT EXISTS (SELECT 1 FROM public.venue_orders WHERE id = public.t50_id('k4'))
+  AND (SELECT stock_count = 1 FROM public.menu_items WHERE id = public.t50_id('soda')), 'K6 nothing is written and no stock is taken');
+INSERT INTO t50_ids SELECT 'bill_k', public.t50_bill('k', owed) FROM t50_k;
+SELECT public.t50_send('k', public.t50_id('bill_k'), owed) FROM t50_k;
+SELECT public.t50_eq(public.t50_pay(public.t50_id('bill_k'))->>'tabClosed', 'true', 'K7 the bill is paid');
+SELECT public.t50_eq(public.t50_join('k', 'k5', 'soda', 1)->>'tabState', 'closed', 'K8 nor after it is paid');
+SELECT public.t50_ok((SELECT sum(total_cents) = 3200 AND count(*) = 2 FROM public.venue_orders WHERE session_id = public.t50_s('k') AND metadata ? 'settled_by_venue_order_id'), 'K9 the payment covers exactly the rounds on it');
+-- A guest's own order: the same refusal, the same step.
+SELECT public.t50_tab('l', '[{"k":"1","lines":[{"item":"meal","qty":1}]}]');
+\set guest '''{"source":"guest_page","taken_by_user_id":null,"money_path":"mingla","provider":"stripe","buyer_email":"ada@example.com","buyer_phone_e164":"+15550001111","metadata":{}}'''
+SELECT public.t50_eq(public.t50_join('l', 'l2', 'soda', 1, :guest)->>'ok', 'true', 'K10 a guest order joins the sitting');
+SELECT public.t50_ok((SELECT stock_count = 1 FROM public.menu_items WHERE id = public.t50_id('soda')), 'K11 and takes no stock until it is paid');
+SELECT public.t50_eq(public.t50_join('l', 'l3', 'soda', 1, :guest::jsonb || '{"discount_cents":300,"subtotal_cents":0,"buyer_subtotal_cents":0,"total_cents":0}')->>'ok', 'true', 'K12 a free one');
+SELECT public.t50_ok((SELECT payment_status = 'paid' AND confirmed_at IS NOT NULL FROM public.venue_orders WHERE id = public.t50_id('l3'))
+  AND (SELECT stock_count = 0 FROM public.menu_items WHERE id = public.t50_id('soda')), 'K13 is paid and has its stock');
+UPDATE public.venue_orders SET payment_status = 'cancelled', fulfillment_status = 'cancelled' WHERE id IN (public.t50_id('l2'), public.t50_id('l3'));
+SELECT public.t50_close('l', 'bill_to_phone');
+SELECT public.t50_eq(public.t50_join('l', 'l4', 'bread', 1, :guest)->>'tabState', 'settling', 'K14 refused while the bill is out');
+-- Refused as a whole.
+SELECT public.t50_tab('m', '[{"k":"1","lines":[{"item":"meal","qty":1}]}]');
+SELECT public.t50_eq(public.t50_join('m', 'm2', 'bread', 1, jsonb_build_object('venue_id', public.t50_id('venue2')))->>'reason', 'session_not_addable', 'K15 a sitting of another venue takes nothing');
+SELECT public.t50_raises(format('SELECT public.t50_add(%L, %L, %L, 0)', gen_random_uuid(), public.t50_s('m'), public.t50_id('bread')), 'quantity', 'K16 a line that cannot be written');
+SELECT public.t50_raises(format('SELECT public.issue_5022_add_round(jsonb_build_object(''id'', %L, ''session_id'', %L), ''[]'')', gen_random_uuid(), public.t50_s('m')), 'invalid_round', 'K17 or no line at all');
+SELECT public.t50_eq((SELECT count(*)::int FROM public.venue_orders WHERE session_id = public.t50_s('m')), 1, 'K18 leaves no order behind');
+
 -- H. A guest's order cancelled before its payment arrived.
 SELECT public.t50_as(public.t50_id('owner'));
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'menu', true, NULL, NULL, NULL, 't5022-menu-on', true);
@@ -274,7 +318,7 @@ SELECT public.t50_eq(public.t50_late('wrong'), 'failed cancelled 0 0 released0 0
 
 -- F. Who may call the new pieces.
 SELECT public.t50_ok(NOT has_function_privilege(r, f, 'EXECUTE'), 'F1 ' || r || ' cannot call ' || split_part(f, '(', 1))
-FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)', 'public.issue_5022_tab_phone_bill(uuid,uuid,integer,integer,integer)']) f;
+FROM unnest(ARRAY['anon', 'authenticated']) r, unnest(ARRAY['public.issue_5022_round_on_tab_bill(public.venue_orders)', 'public.issue_5022_retire_cancelled_rounds(uuid)', 'public.issue_5022_tab_phone_bill(uuid,uuid,integer,integer,integer)', 'public.issue_5022_add_round(jsonb,jsonb)']) f;
 SELECT public.t50_as(public.t50_id('stranger'));
 SELECT public.t50_raises(format('SELECT public.biz_venue_order_transition(%L, ''cancelled'', NULL)', public.t50_id('d1')), 'not_authorized', 'F2 a stranger cancels nothing');
 SELECT public.t50_raises(format('SELECT public.biz_venue_tab_close(%L, ''bill_to_phone'')', public.t50_s('d')), 'not_authorized', 'F3 nor closes a tab');

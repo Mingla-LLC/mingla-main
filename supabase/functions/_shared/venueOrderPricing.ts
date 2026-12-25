@@ -176,6 +176,13 @@ export const VENUE_ORDER_ERRORS = {
     guest: null,
     staff: "That tab has been closed. Start a new order for this table.",
   },
+  // Issue #5022 — a guest's order for a table whose bill is already out.
+  table_bill_sent: {
+    status: 409,
+    guest:
+      "Your table's bill has already gone out, so this order wasn't placed and nothing was charged. Please ask your server.",
+    staff: null,
+  },
   order_on_open_tab: {
     status: 409,
     guest: null,

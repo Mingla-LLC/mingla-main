@@ -13,14 +13,14 @@ BEGIN;
 -- the Till off. pa and pb are closed by phone before the Till is on, their bill
 -- not sent yet; pc and pd stay open.
 SELECT public.t50_order(k, '[{"item":"meal","qty":1}]', '{"path":"venue_collected","source":"staff","use_channel":"staff"}')
-FROM unnest(ARRAY['pa1', 'pa2', 'pa_bill', 'pb1', 'pb2', 'pb_bill', 'pc1', 'pc2', 'pd1', 'pd2']) k;
+FROM unnest(ARRAY['pa1', 'pa2', 'pa_bill', 'pb1', 'pb2', 'pb_bill', 'pc1', 'pc2', 'pd1', 'pd2', 'pe1', 'pf1', 'pg1']) k;
 UPDATE public.venue_orders o SET session_id = f.session_id FROM t50_ids i, public.venue_orders f
 WHERE o.id = i.v AND i.k IN ('pa2', 'pa_bill', 'pb2', 'pb_bill', 'pc2', 'pd2') AND f.id = public.t50_id(left(i.k, 2) || '1');
 UPDATE public.venue_orders SET subtotal_cents = 5200, list_subtotal_cents = NULL, buyer_subtotal_cents = 5200, total_cents = 5200,
   metadata = '{"tab_settlement":true}' WHERE id IN (public.t50_id('pa_bill'), public.t50_id('pb_bill'));
-INSERT INTO t50_ids SELECT left(i.k, 2) || '_tab', o.session_id FROM t50_ids i JOIN public.venue_orders o ON o.id = i.v WHERE i.k IN ('pa1', 'pb1', 'pc1', 'pd1');
+INSERT INTO t50_ids SELECT left(i.k, 2) || '_tab', o.session_id FROM t50_ids i JOIN public.venue_orders o ON o.id = i.v WHERE i.k IN ('pa1', 'pb1', 'pc1', 'pd1', 'pe1', 'pf1', 'pg1');
 SELECT public.t50_as(public.t50_id('owner'));
-SELECT public.biz_venue_tab_open(public.t50_id(k)) FROM unnest(ARRAY['pa_tab', 'pb_tab', 'pc_tab', 'pd_tab']) k;
+SELECT public.biz_venue_tab_open(public.t50_id(k)) FROM unnest(ARRAY['pa_tab', 'pb_tab', 'pc_tab', 'pd_tab', 'pe_tab', 'pf_tab', 'pg_tab']) k;
 SELECT public.biz_venue_tab_close(public.t50_id(k), 'bill_to_phone') FROM unnest(ARRAY['pa_tab', 'pb_tab']) k;
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'menu', true, NULL, NULL, NULL, 't5022-menu-on', true);
 SELECT public.issue_4490_set_venue_feature(public.t50_id('venue'), 'till', true, NULL, NULL, NULL, 't5022-till-on', true);
@@ -64,7 +64,10 @@ BEGIN
   RETURN public.biz_venue_tab_close(p_tab, 'bill_to_phone');
 EXCEPTION WHEN raise_exception THEN RETURN to_jsonb(SQLERRM);
 END $f$;
+INSERT INTO t50_ids SELECT k, gen_random_uuid() FROM unnest(ARRAY['pe2', 'pf2', 'pg2']) k;
 CREATE TABLE public.t50_race_ids AS SELECT * FROM t50_ids;
+CREATE FUNCTION public.t50_race_add(p_id uuid, p_tab uuid, p_item uuid, p_qty integer) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT public.t50_add(p_id, p_tab, p_item, p_qty) $f$;
 COMMIT;
 
 DO $race$
@@ -179,6 +182,37 @@ BEGIN
   SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
   PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
   PERFORM public.t50_ok((v_a->>'outstandingSubtotalCents')::int = 5200 AND v_b = '"cancelled"', 'R19 the bill was not sent yet, so the round can still be cancelled');
+
+  -- 8. A round added as the bill goes out: refused, or on the bill.
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_race_close(%L, %L)', v_id->>'pe_tab', v_id->>'owner')) t(r jsonb);
+  PERFORM dblink_send_query('t50_b', format('SELECT public.t50_race_add(%L, %L, %L, 1)', v_id->>'pe2', v_id->>'pe_tab', v_id->>'meal'));
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R20 the round waits for the bill');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM public.t50_ok((v_a->>'outstandingSubtotalCents')::int = 2600 AND v_b->>'tabState' = 'settling'
+    AND NOT EXISTS (SELECT 1 FROM public.venue_orders WHERE id = (v_id->>'pe2')::uuid), 'R21 and is refused: nothing is written');
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_race_add(%L, %L, %L, 1)', v_id->>'pf2', v_id->>'pf_tab', v_id->>'meal')) t(r jsonb);
+  PERFORM dblink_send_query('t50_b', format('SELECT public.t50_race_close(%L, %L)', v_id->>'pf_tab', v_id->>'owner'));
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R22 the bill waits for the round');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM public.t50_ok((v_a->>'ok')::boolean AND (v_b->>'outstandingSubtotalCents')::int = 5200, 'R23 and has it');
+  -- A round refused for stock (2 sodas left) as the bill is asked for.
+  PERFORM dblink_exec('t50_a', 'BEGIN');
+  SELECT r INTO v_a FROM dblink('t50_a', format('SELECT public.t50_race_add(%L, %L, %L, 5)', v_id->>'pg2', v_id->>'pg_tab', v_id->>'soda')) t(r jsonb);
+  PERFORM dblink_send_query('t50_b', format('SELECT public.t50_race_close(%L, %L)', v_id->>'pg_tab', v_id->>'owner'));
+  PERFORM pg_sleep(0.3);
+  PERFORM public.t50_eq(dblink_is_busy('t50_b'), 1, 'R24 the bill waits for the stock answer');
+  PERFORM dblink_exec('t50_a', 'COMMIT');
+  SELECT r INTO v_b FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM * FROM dblink_get_result('t50_b') t(r jsonb);
+  PERFORM public.t50_ok(v_a->>'reason' = 'item_sold_out' AND (v_b->>'outstandingSubtotalCents')::int = 2600, 'R25 and leaves the refused round out');
   PERFORM dblink_disconnect('t50_a');
   PERFORM dblink_disconnect('t50_b');
 END $race$;

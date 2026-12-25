@@ -264,9 +264,8 @@ Deno.test("#3645 venue-order-create: after the reservation reprices, the verdict
       '.from("venue_order_sessions")\n      .insert(',
       "await insertVenueOrderRow(",
       // #5022: every order is written pending; a free one turns paid when it
-      // takes its stock.
+      // takes its stock, which insertVenueOrderRow does in the same step.
       'payment_status: "pending"',
-      "await takeVenueOrderStock(supabase, orderId)",
       "if (!movesMoney) {",
       "paystackInitializeTransaction({",
       "checkout.sessions.create(",
