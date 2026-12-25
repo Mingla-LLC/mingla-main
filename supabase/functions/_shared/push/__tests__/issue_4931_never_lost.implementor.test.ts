@@ -279,6 +279,26 @@ test("an email that failed is tried again from the queue, and one nobody can rem
   assertEquals([mailed().length, queued.length], [1, 1]);
 });
 
+// FAILS-ON-REVERT: with a plain neq on failed_reason a row without a reason is never taken up again.
+test("an email or a text that failed without a reason is tried again, once", async () => {
+  for (const contact of [MAIL, "+12025550123"]) {
+    const message = { ...SEVEN[6][1], contact, country_code: "US" };
+    fresh();
+    settings("unreadable");
+    mail.down = true;
+    await post("notify-dispatch", message, 202);
+    mail.down = false;
+    const [row] = db.notification_deliveries;
+    assertEquals([row.status, row.notification_id ?? null], ["failed", null]);
+    row.failed_reason = null;
+    mails.length = 0;
+    await post("notify-dispatch", message, 202);
+    assertEquals([mails.length, row.status], [1, "sent"]);
+    await post("notify-dispatch", message, 202);
+    assertEquals(mails.length, 1);
+  }
+});
+
 const TEXT = { ...SEVEN[6][1], contact: "+12025550123", country_code: "US" };
 const texts = () => db.notification_deliveries.filter((d) => d.channel === "sms").map((d) => [d.status, d.failed_reason]);
 

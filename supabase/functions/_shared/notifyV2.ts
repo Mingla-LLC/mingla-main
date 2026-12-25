@@ -2227,7 +2227,8 @@ async function earlierGuestDelivery(client: MinimalClient, key: string, channel:
     // deno-lint-ignore no-explicit-any
     (query as any).eq("idempotency_key", key).eq("channel", channel).is("notification_id", null);
   const taken = await mine(table().update({ status: "queued", failed_reason: null, attempt_at: new Date().toISOString() }))
-    .eq("status", "failed").neq("failed_reason", OUTCOME_UNKNOWN).select("id");
+    // No reason at all is not "unknown": a plain neq would leave those rows out, as NULL is never unequal.
+    .eq("status", "failed").or(`failed_reason.is.null,failed_reason.neq.${OUTCOME_UNKNOWN}`).select("id");
   if (taken.error) throw new Error("earlier_delivery_unavailable");
   if (taken.data?.length > 0) return "claimed";
   const { data, error } = await mine(table().select("status")).maybeSingle();

@@ -46,20 +46,27 @@ function table(name: string, request: Request, url: URL, body: Row | null): Resp
     const [field, key] = column.split("->>");
     return key ? String(row[field]?.[key]) : row[column];
   };
+  const matches = (row: Row, column: string, filter: string): boolean => {
+    const [, op, want] = /^(eq|neq|gte|gt|lte|lt|in|is)\.(.*)$/s.exec(filter) ?? [];
+    const have = value(row, column);
+    if (filter === "not.is.null") return have !== null && have !== undefined;
+    if (op === "eq") return String(have) === want;
+    // As in Postgres: nothing is unequal to a value when there is no value.
+    if (op === "neq") return have !== null && have !== undefined && String(have) !== want;
+    if (op === "gte") return String(have) >= want;
+    if (op === "gt") return String(have) > want;
+    if (op === "lte") return String(have) <= want;
+    if (op === "lt") return String(have) < want;
+    if (op === "in") return want.slice(1, -1).replaceAll('"', "").split(",").includes(String(have));
+    return op === "is" ? have === null || have === undefined : false;
+  };
   const found = rows.filter((row) =>
     [...url.searchParams].every(([column, filter]) => {
-      if (["select", "limit", "order", "on_conflict", "columns", "or"].includes(column)) return true;
-      const [, op, want] = /^(eq|neq|gte|gt|lte|lt|in|is)\.(.*)$/s.exec(filter) ?? [];
-      const have = value(row, column);
-      if (filter === "not.is.null") return have !== null && have !== undefined;
-      if (op === "eq") return String(have) === want;
-      if (op === "neq") return String(have) !== want;
-      if (op === "gte") return String(have) >= want;
-      if (op === "gt") return String(have) > want;
-      if (op === "lte") return String(have) <= want;
-      if (op === "lt") return String(have) < want;
-      if (op === "in") return want.slice(1, -1).replaceAll('"', "").split(",").includes(String(have));
-      return op === "is" ? have === null || have === undefined : false;
+      if (["select", "limit", "order", "on_conflict", "columns"].includes(column)) return true;
+      if (column !== "or") return matches(row, column, filter);
+      // Only a list of plain conditions is understood; anything deeper lets every row through.
+      const parts = filter.slice(1, -1).split(",").map((part) => /^([a-z_]+)\.((?:eq|neq|gte|gt|lte|lt|is)\..*)$/s.exec(part));
+      return parts.some((part) => !part || matches(row, part[1], part[2]));
     })
   );
   const one = request.headers.get("accept")?.includes("vnd.pgrst.object") ?? false;
