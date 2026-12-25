@@ -549,7 +549,7 @@ export const PAID_EARLIER_BILL = "They paid an earlier bill, and that money goes
 
 /** Why a tab's bill can't go to the phone again; null when it still can (#5022). */
 export function tabPhoneBillOffReason(tab: OrderPadTab): string | null {
-  if (tab.phoneBillEnded === "paid") return `${PAID_EARLIER_BILL} It can't be sent again.`;
+  if (tab.phoneBillEnded === "paid") return `${PAID_EARLIER_BILL} A new one can't be sent.`;
   return tab.phoneBillEnded === "failed"
     ? "Their last bill didn't go through, so it can't be sent again."
     : null;

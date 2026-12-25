@@ -312,7 +312,7 @@ describe("#5022 P10 a round was cancelled, then the guest paid the old link", ()
     press(tree, "venue-tab-close-session-1");
     const send = byId(tree, "venue-tab-settle-bill_to_phone-session-1")!;
     expect(send.props.disabled).toBe(true);
-    expect(textOf(send)).toContain(`${PAID} It can't be sent again.`);
+    expect(textOf(send)).toContain(`${PAID} A new one can't be sent.`);
     press(tree, "venue-tab-settle-venue_collected-session-1");
     expect(mockClose.mock.calls[0]?.[0]).toEqual({ sessionId: "session-1", method: "venue_collected" });
   });
@@ -323,7 +323,7 @@ describe("#5022 P10 a round was cancelled, then the guest paid the old link", ()
       expect(byId(tree, id)).toBeUndefined();
     }
     expect(textOf(byId(tree, "venue-order-pad-tab-owed")!)).toBe("$26.00");
-    expect(textOf(byId(tree, "venue-order-pad-tab-bill-off")!)).toBe(`${PAID} It can't be sent again.`);
+    expect(textOf(byId(tree, "venue-order-pad-tab-bill-off")!)).toBe(`${PAID} A new one can't be sent.`);
     expect(byId(tree, "venue-order-pad-tab-paid-here")?.props.label).toBe("You took the money");
   });
 
