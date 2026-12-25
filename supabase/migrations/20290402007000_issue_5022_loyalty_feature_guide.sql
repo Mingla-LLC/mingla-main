@@ -9,7 +9,7 @@
 
 BEGIN;
 
-WITH added AS (
+WITH new_entry AS (
   INSERT INTO public.product_capabilities(
     capability_key, title, outcome_summary, who_can_use, surfaces, how_to,
     limitations, support_wording, claimed_status, required_evidence_kinds, verification_due_at
@@ -36,9 +36,9 @@ WITH added AS (
   RETURNING id, revision, claimed_status
 )
 INSERT INTO public.product_truth_audit(action, capability_id, metadata)
-SELECT 'capability_saved', added.id,
+SELECT 'capability_saved', new_entry.id,
        jsonb_build_object('source', 'issue_5022_loyalty_feature_guide', 'issue', 5022,
-                          'revision', added.revision, 'claimed_status', added.claimed_status, 'status_corrected', false)
-  FROM added;
+                          'revision', new_entry.revision, 'claimed_status', new_entry.claimed_status, 'status_corrected', false)
+  FROM new_entry;
 
 COMMIT;
