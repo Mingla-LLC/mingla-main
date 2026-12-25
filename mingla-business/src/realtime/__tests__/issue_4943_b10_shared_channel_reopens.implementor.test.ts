@@ -7,6 +7,7 @@
  * socket, so its own close and rejoin rules are part of the test.
  */
 import { RealtimeClient } from "@supabase/realtime-js";
+import { CHANNEL_EVENTS } from "@supabase/realtime-js/dist/main/lib/constants";
 
 interface Frame { topic: string; event: string; payload: Record<string, never>; ref: string | null; join_ref: string | null }
 
@@ -26,12 +27,12 @@ class FakeSocket {
   deliver(frame: object): void { this.onmessage?.({ data: JSON.stringify(frame) }); }
   send(raw: string): void {
     const frame = JSON.parse(raw) as Frame & { payload: { config?: { postgres_changes?: object[] } } };
-    if (frame.event === "phx_join") mockJoins.push(frame);
+    if (frame.event === CHANNEL_EVENTS.join) mockJoins.push(frame);
     const wanted = frame.payload.config?.postgres_changes ?? [];
-    const response = frame.event === "phx_join"
+    const response = frame.event === CHANNEL_EVENTS.join
       ? { postgres_changes: wanted.map((filter, i) => ({ id: i + 1, ...filter })) }
       : {};
-    setTimeout(() => this.deliver({ ...frame, event: "phx_reply", payload: { status: "ok", response } }), 0);
+    setTimeout(() => this.deliver({ ...frame, event: CHANNEL_EVENTS.reply, payload: { status: "ok", response } }), 0);
   }
   close(): void { this.readyState = 3; this.onclose?.({ code: 1000, wasClean: true }); }
 }
@@ -54,7 +55,7 @@ const socket = (): FakeSocket => mockSockets[mockSockets.length - 1];
 const lastJoin = (): Frame => mockJoins[mockJoins.length - 1];
 const serverCloses = (): void => {
   const { topic, join_ref } = lastJoin();
-  socket().deliver({ topic, event: "phx_close", payload: {}, ref: null, join_ref });
+  socket().deliver({ topic, event: CHANNEL_EVENTS.close, payload: {}, ref: null, join_ref });
 };
 const serverChanges = (): void => {
   const { topic } = lastJoin();

@@ -155,7 +155,7 @@ const REFERENCE_SHA256 = locks(`
 .github/scripts/strict-grep/issue-1607-explorer-guard-integrity.mjs 02043b12c819cbda96dcdd8bc1d93ab51b3ca7052ab9733e389e36d0a53c275d
 .github/scripts/strict-grep/issue-1860-public-tables-rls-enabled.mjs 6c85c55d3a6d4b5027bd9cdf0b23535755c9cff734392bdca5995b231bd4bed8
 .github/scripts/strict-grep/issue-2084-credential-output-safety.mjs 904d78e5e171247af178881a622c97e1485caea2da06969e38be7001f2bcd635
-app-mobile/src/components/__tests__/issue-1638-tab-switch-quickwins.test.mjs cb62ddb696eef37dc70def9c9c092608986d4985eeec348a6fbcfa5728f80188
+app-mobile/src/components/__tests__/issue-1638-tab-switch-quickwins.test.mjs cf8603e42da2f4662dbdd2bb1bd599d53498791350f091811ca3d8561d61f0e2
 app-mobile/src/components/deckHeroConstants.ts b150c055b8c0acc7c27c874bdd8f3024b8293ee9c3efc6ba3f563dabf603aaa4
 app-mobile/src/components/swipeDeck/__tests__/issue_1481_performance_hotpath.test.mjs 655cb44dfd43dd5b8a011809bd3074db30446f21af0c386271c50884716eecd1
 app-mobile/src/components/swipeDeck/__tests__/issue_1481_swipe_lifecycle.test.mjs 8651f9a1ca0658131bc15b2d39d34856ac663b344dd981aed2d26172f7e21688
