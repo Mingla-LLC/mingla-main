@@ -57,15 +57,6 @@
     "friends_going": "友だちのお出かけ",
     "friends_going_hint": "親しい友だちがイベントに行くとき"
   },
-  "quiet_hours": {
-    "title": "おやすみモード",
-    "label": "おやすみモード",
-    "schedule": "午後10時 - 午前8時",
-    "active": "有効",
-    "messages_label": "おやすみモード中のメッセージ",
-    "messages_hint": "午後10時〜午前8時のDMを許可",
-    "error_update": "おやすみモード設定の更新に失敗しました。"
-  },
   "app_info": {
     "title": "アプリ情報",
     "app_version": "アプリバージョン"

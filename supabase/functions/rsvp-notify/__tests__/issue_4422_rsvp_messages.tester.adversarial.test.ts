@@ -31,7 +31,6 @@ import {
   eventLinkExpiry,
   resolveBuyerLink,
 } from "../../_shared/messageLinks.ts";
-import { nextNgGenericWindowOpen } from "../../_shared/ngSmsEmbargo.ts";
 import { copyFor, type RsvpTemplateKey } from "../copy.ts";
 import {
   buildEventUpdateDispatch,
@@ -207,17 +206,6 @@ Deno.test("T-03 the approved pass copy, exactly, after composeSmsBody", () => {
     ),
     guest.sms,
   );
-});
-
-Deno.test("T-04 the Nigerian embargo reopens at 08:00 WAT for a text created at 20:05, 23:00 and 04:30", () => {
-  const cases: Array<[string, string]> = [
-    ["2026-11-12T19:05:00Z", "2026-11-13T07:00:00.000Z"], // 20:05 WAT
-    ["2026-11-12T22:00:00Z", "2026-11-13T07:00:00.000Z"], // 23:00 WAT
-    ["2026-11-13T03:30:00Z", "2026-11-13T07:00:00.000Z"], // 04:30 WAT
-  ];
-  for (const [at, open] of cases) {
-    assertEquals(nextNgGenericWindowOpen(new Date(at)).toISOString(), open, at);
-  }
 });
 
 Deno.test("T-05 the event short link falls back to the page itself when minting fails, and its expiry stays inside the database bounds", async () => {

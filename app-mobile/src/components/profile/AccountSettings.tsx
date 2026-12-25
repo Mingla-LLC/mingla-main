@@ -80,7 +80,7 @@ const LANGUAGE_SNAP: string[] = ["70%"];
 const BIRTHDAY_SNAP: string[] = ["60%"];
 
 // --- Accordion section IDs ---
-type SectionId = "basics" | "privacy" | "notifications" | "quietHours" | "appInfo";
+type SectionId = "basics" | "privacy" | "notifications" | "appInfo";
 
 // Smooth spring-like animation config for accordions
 const ACCORDION_ANIM = {
@@ -230,7 +230,6 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
     reminders: true,
     friends_going: true,
   });
-  const [dmBypassQuietHours, setDmBypassQuietHours] = useState(false);
   const [isLoadingNotifPrefs, setIsLoadingNotifPrefs] = useState(false);
 
   // META-ORCH-1161 Sub-A — per-category × per-channel matrix (granular layer
@@ -388,7 +387,6 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
             // #4508 2.3 — absent on a server without the column: on (the default).
             friends_going: (data as { friends_going?: boolean | null }).friends_going ?? true,
           });
-          setDmBypassQuietHours((data as any).dm_bypass_quiet_hours ?? false);
         }
       })
       .then(() => setIsLoadingNotifPrefs(false), () => setIsLoadingNotifPrefs(false));
@@ -410,23 +408,6 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
     if (error) {
       setNotifPrefs(prev);
       Alert.alert(t('common:error'), t('settings:notifications.error_update'));
-    }
-  };
-
-  const updateDmBypass = async (value: boolean) => {
-    if (!user?.id) return;
-    const prev = dmBypassQuietHours;
-    setDmBypassQuietHours(value);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const { error } = await supabase
-      .from('notification_preferences')
-      .upsert(
-        { user_id: user.id, dm_bypass_quiet_hours: value, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id' }
-      );
-    if (error) {
-      setDmBypassQuietHours(prev);
-      Alert.alert(t('common:error'), t('settings:quiet_hours.error_update'));
     }
   };
 
@@ -1107,36 +1088,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
               ) : null}
             </AccordionCard>
 
-            {/* Section 4: Quiet Hours (accordion) */}
-            <AccordionCard
-              icon="moon"
-              title={t('settings:quiet_hours.title')}
-              expanded={expandedSections.has("quietHours")}
-              onToggle={() => toggleSection("quietHours")}
-            >
-              <View style={[styles.row, styles.rowMultiline]}>
-                <View style={styles.rowLabelWrap}>
-                  <Text style={styles.rowLabel}>{t('settings:quiet_hours.label')}</Text>
-                  <Text style={styles.rowHint}>{t('settings:quiet_hours.schedule')}</Text>
-                </View>
-                <Text style={styles.rowValueMuted}>{t('settings:quiet_hours.active')}</Text>
-              </View>
-
-              <View style={styles.rowDivider} />
-
-              <View style={[styles.row, styles.rowMultiline]}>
-                <View style={styles.rowLabelWrap}>
-                  <Text style={styles.rowLabel}>{t('settings:quiet_hours.messages_label')}</Text>
-                  <Text style={styles.rowHint}>{t('settings:quiet_hours.messages_hint')}</Text>
-                </View>
-                <Toggle
-                  value={dmBypassQuietHours}
-                  onToggle={() => updateDmBypass(!dmBypassQuietHours)}
-                />
-              </View>
-            </AccordionCard>
-
-            {/* Section 5: App Information (accordion) */}
+            {/* Section 4: App Information (accordion) */}
             <AccordionCard
               icon="information-circle"
               title={t('settings:app_info.title')}
@@ -1189,7 +1141,7 @@ export default function AccountSettings({ user, onSignOut, visible, onClose, not
               </View>
             ) : null}
 
-            {/* Section 6: The Red Zone (NOT collapsible — always visible) */}
+            {/* Section 5: The Red Zone (NOT collapsible — always visible) */}
             <View style={[styles.card, styles.dangerCard]}>
               <View style={styles.cardHeaderStatic}>
                 <Icon name="trash" size={20} color="#ef4444" />

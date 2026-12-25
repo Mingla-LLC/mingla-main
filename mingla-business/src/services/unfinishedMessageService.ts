@@ -127,7 +127,6 @@ export type UnfinishedDropReason =
   | "already_in_group"
   | "recently_messaged"
   | "not_reachable"
-  | "quiet_hours"
   | "claim_failed"
   // #4962 — the send-time list check (bounced / opted out) and the event deadline (D4).
   | "undeliverable"
@@ -198,7 +197,6 @@ const DROP_REASONS: readonly UnfinishedDropReason[] = [
   "already_in_group",
   "recently_messaged",
   "not_reachable",
-  "quiet_hours",
   "claim_failed",
   "undeliverable",
   "opted_out",
@@ -271,8 +269,8 @@ export const UNFINISHED_SEND_MAX_RUNS = 25;
 export const sendUnfinishedMessage = async (
   input: UnfinishedMessageInput,
 ): Promise<UnfinishedMessageResult> => {
-  // A continuation looks again at everyone the send has not reached, so the same held person
-  // (quiet hours, say) is counted by every run: keep the largest count seen for each reason.
+  // A continuation looks again at everyone the send has not reached, so the same skipped
+  // person is counted by every run: keep the largest count seen for each reason.
   const droppedReasons: Partial<Record<UnfinishedDropReason, number>> = {};
   let previewSkipped = 0;
   let first: UnfinishedMessageResult | null = null;

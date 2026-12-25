@@ -57,15 +57,6 @@
     "friends_going": "Dışarı çıkan arkadaşlar",
     "friends_going_hint": "Yakın bir arkadaşın bir etkinliğe gittiğinde"
   },
-  "quiet_hours": {
-    "title": "Quiet Hours",
-    "label": "Quiet Hours",
-    "schedule": "10 PM - 8 AM",
-    "active": "Aktif",
-    "messages_label": "Mesajlar during quiet hours",
-    "messages_hint": "Allow DMs between 10 PM - 8 AM",
-    "error_update": "Failed to update quiet hours setting."
-  },
   "app_info": {
     "title": "App Information",
     "app_version": "App Version"

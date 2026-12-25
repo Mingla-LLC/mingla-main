@@ -8,7 +8,8 @@
 //
 // Decision 17: a request never creates an invite. The host's send only records
 // intent: brand_form_request_enqueue writes one queued row per person (the
-// 24-hour per-person throttle, the per-brand daily text limit, quiet hours).
+// 24-hour per-person throttle, the per-brand daily text limit). Nothing waits
+// for the morning (#4931).
 // The drain claims pages of 25 (brand_form_request_claim_batch mints each
 // guest's personal link) and sends each through the existing notify v2
 // dispatcher: a text to the phone on file, else an email, honouring consent.

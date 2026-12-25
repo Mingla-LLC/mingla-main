@@ -8,7 +8,7 @@
  *     snapshot existed is rebuilt from the saved message and says so; a draft
  *     or scheduled send shows what will go.
  *   - Email numbers: delivered, opened (an estimate), clicks.
- *   - SMS numbers: sent, held for quiet hours, failed, link taps, segments and
+ *   - SMS numbers: sent, waiting to send, failed, link taps, segments and
  *     the confirmed cost.
  *   - Push numbers: sent, not delivered, skipped, from the push ledger.
  *   - #4892 "Didn't get it" under every method's numbers: the brand's own
@@ -554,7 +554,7 @@ const SmsNumbers: React.FC<{ member: CampaignGroupMember; report: CampaignReport
       <Text style={styles.sectionLabel}>WHO IT WENT TO</Text>
       <View style={styles.statsGrid} testID="campaign-sms-numbers">
         <StatCell label="Sent" value={recipientStats.accepted} tone={color.success} oneColumn={oneColumn} />
-        <StatCell label="Held for quiet hours" value={member.sms?.deferred ?? 0} oneColumn={oneColumn} />
+        <StatCell label="Waiting to send" value={member.sms?.deferred ?? 0} oneColumn={oneColumn} />
         <StatCell label="Failed to send" value={recipientStats.failed} tone={color.warning} oneColumn={oneColumn} />
         <StatCell label="Preview only" value={recipientStats.preview_skipped} tone={color.text3} oneColumn={oneColumn} />
       </View>

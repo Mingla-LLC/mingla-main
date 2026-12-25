@@ -1,6 +1,7 @@
 // #4931: talks to Apple and Google, and reads what their answers mean.
 // Keys arrive from Vault at use time and stay in memory. Nothing here logs a key, a push address
 // or the text of a push.
+import { p256 } from "npm:@noble/curves@1.9.7/p256";
 import { appleRequest, googleMessage, type OutgoingPush } from "./payload.ts";
 
 export type Outcome = "accepted" | "retry" | "gone" | "refused" | "key_refused";
@@ -53,23 +54,26 @@ function pemBytes(pem: string): ArrayBuffer {
   return out.buffer;
 }
 
-async function signJwt(
-  header: Record<string, unknown>,
-  claims: Record<string, unknown>,
-  pem: string,
-  algorithm: "ES256" | "RS256",
-): Promise<string> {
-  const params = algorithm === "ES256"
-    ? { name: "ECDSA", namedCurve: "P-256" }
-    : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
-  const key = await crypto.subtle.importKey("pkcs8", pemBytes(pem), params, false, ["sign"]);
-  const head = `${base64Url(JSON.stringify({ alg: algorithm, ...header }))}.${base64Url(JSON.stringify(claims))}`;
-  const signature = await crypto.subtle.sign(
-    algorithm === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" },
-    key,
-    new TextEncoder().encode(head),
+const jwtHead = (header: Record<string, unknown>, claims: Record<string, unknown>): string =>
+  `${base64Url(JSON.stringify(header))}.${base64Url(JSON.stringify(claims))}`;
+
+async function signGoogleJwt(claims: Record<string, unknown>, pem: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "pkcs8", pemBytes(pem), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"],
   );
+  const head = jwtHead({ alg: "RS256", typ: "JWT" }, claims);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(head));
   return `${head}.${base64Url(new Uint8Array(signature))}`;
+}
+
+/** The same key and time always give the same token, byte for byte. WebCrypto does not promise that. */
+async function signAppleJwt(keyId: string, pem: string, iat: number): Promise<string> {
+  const key = await crypto.subtle.importKey("pkcs8", pemBytes(pem), { name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const { d } = await crypto.subtle.exportKey("jwk", key);
+  const secret = Uint8Array.from(atob(d!.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const head = jwtHead({ alg: "ES256", kid: keyId }, { iss: APPLE_TEAM, iat });
+  const signature = p256.sign(new TextEncoder().encode(head), secret, { prehash: true });
+  return `${head}.${base64Url(signature.toCompactRawBytes())}`;
 }
 
 function retryAfter(res: Response, now: number): number | null {
@@ -107,29 +111,57 @@ export function readAppleAnswer(status: number, reason: string | null): Outcome 
   return "refused";
 }
 
+/** Apple wants one token reused for 20 to 60 minutes, and refuses pushes when it sees new ones sooner. */
+export const APPLE_TOKEN_STEP_MS = 30 * 60_000;
+
+interface AppleToken {
+  keyId: string;
+  pem: string;
+  iat: number;
+  /** Signed with the exact time, after Apple called the shared one expired. */
+  exact: boolean;
+  token: Promise<string>;
+}
+/** Kept between requests, so a warm function does not sign again. */
+let appleToken: AppleToken | null = null;
+
+/** Tests only: what a cold start looks like. */
+export function forgetAppleToken(): void {
+  appleToken = null;
+}
+
+/**
+ * The time in the token is rounded down to the half hour, so every copy of this function, each with
+ * its own memory, sends Apple the same token.
+ */
+function appleTokenFor(keyId: string, pem: string, now: number): AppleToken {
+  const step = Math.floor(now / APPLE_TOKEN_STEP_MS) * APPLE_TOKEN_STEP_MS / 1000;
+  const mine = appleToken?.keyId === keyId && appleToken.pem === pem ? appleToken : null;
+  if (mine && (mine.exact ? now - mine.iat * 1000 < APPLE_TOKEN_STEP_MS : mine.iat === step)) return mine;
+  return appleToken = { keyId, pem, iat: step, exact: false, token: signAppleJwt(keyId, pem, step) };
+}
+
+/** Rounding again would give back the token Apple just refused, so this one carries the exact time. */
+function replaceExpiredAppleToken(refused: AppleToken, now: number): void {
+  // Someone else already replaced it, or the exact one was refused too: a third would not help.
+  if (appleToken !== refused || refused.exact) return;
+  const { keyId, pem } = refused;
+  const iat = Math.floor(now / 1000);
+  appleToken = { keyId, pem, iat, exact: true, token: signAppleJwt(keyId, pem, iat) };
+}
+
 export function appleProvider(keys: PushKeys, deps: ProviderDeps): Provider {
-  // Apple wants one token reused for 20 to 60 minutes.
-  let signed: { at: number; token: Promise<string> } | null = null;
-  const token = () => {
-    if (!signed || deps.now() - signed.at > 40 * 60_000) {
-      const at = deps.now();
-      signed = {
-        at,
-        token: signJwt({ kid: keys.apns_key_id }, { iss: APPLE_TEAM, iat: Math.floor(at / 1000) }, keys.apns_key!, "ES256"),
-      };
-    }
-    return signed.token;
-  };
   return {
     async send(push) {
       if (!keys.apns_key || !keys.apns_key_id) return result("key_refused", null, "apple_key_missing");
       const request = appleRequest(push);
       if (!request) return result("refused", null, "too_large");
+      const signed = appleTokenFor(keys.apns_key_id, keys.apns_key, deps.now());
       let bearer: string;
       try {
-        bearer = await token();
+        bearer = await signed.token;
       } catch {
-        signed = null;
+        if (appleToken === signed) appleToken = null;
         return result("key_refused", null, "apple_key_unreadable");
       }
       try {
@@ -145,7 +177,7 @@ export function appleProvider(keys: PushKeys, deps: ProviderDeps): Provider {
         }
         const body = await readJson(res);
         const reason = typeof body.reason === "string" ? body.reason : null;
-        if (reason === "ExpiredProviderToken") signed = null;
+        if (reason === "ExpiredProviderToken") replaceExpiredAppleToken(signed, deps.now());
         return result(readAppleAnswer(res.status, reason), res.status, reason, { retry_after: retryAfter(res, deps.now()) });
       } catch {
         // No answer. The same collapse id means a resend cannot show twice.
@@ -188,9 +220,9 @@ export function googleProvider(keys: PushKeys, deps: ProviderDeps): Provider {
     let assertion: string;
     const iat = Math.floor(deps.now() / 1000);
     try {
-      assertion = await signJwt({ typ: "JWT" }, {
+      assertion = await signGoogleJwt({
         iss: account!.client_email, scope: GOOGLE_SCOPE, aud: GOOGLE_TOKEN_URL, iat, exp: iat + 3600,
-      }, account!.private_key, "RS256");
+      }, account!.private_key);
     } catch {
       return { failed: result("key_refused", null, "google_key_unreadable") };
     }

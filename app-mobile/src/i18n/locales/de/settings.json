@@ -57,15 +57,6 @@
     "friends_going": "Freunde unterwegs",
     "friends_going_hint": "Wenn ein enger Freund zu einem Event geht"
   },
-  "quiet_hours": {
-    "title": "Ruhezeiten",
-    "label": "Ruhezeiten",
-    "schedule": "22:00 - 08:00",
-    "active": "Aktiv",
-    "messages_label": "Nachrichten während der Ruhezeiten",
-    "messages_hint": "Direktnachrichten zwischen 22:00 und 08:00 zulassen",
-    "error_update": "Ruhezeiteinstellung konnte nicht aktualisiert werden."
-  },
   "app_info": {
     "title": "App-Informationen",
     "app_version": "App-Version"

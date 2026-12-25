@@ -1,13 +1,11 @@
-// Issue #4422 — an RSVP text held by the Nigerian operator embargo comes back
-// from the dispatcher as `deferred` with the window-reopen instant, never as
-// `retryable` (which burned the RSVP retry ladder and dropped the text).
+// Issue #4422 — a text a provider asks us to try later comes back from the dispatcher as `deferred`
+// with the time to try again, never as `retryable` (which burned the RSVP retry ladder and dropped the
+// text). Since #4931 the hour is never a reason to defer: a Nigerian RSVP text at 23:00 goes at once.
 //
-// Runs the real dispatchRsvpChannel and the real SMS adapter with the clock
-// pinned inside and outside the embargo. Only Deno.env and fetch are replaced;
-// any outbound request fails the test.
+// Runs the real dispatchRsvpChannel; the first test also runs the real SMS adapter.
 //
-// fails-on-revert: map `deferred` back to `outcome: "retryable"` in
-// dispatchRsvpChannel and the first test reds.
+// fails-on-revert: map `deferred` back to `outcome: "retryable"` in dispatchRsvpChannel and the second
+// test reds; hold texts at night again and the first does.
 
 import {
   assert,
@@ -18,14 +16,14 @@ import {
   type MinimalClient,
   type RsvpChannelInput,
 } from "../notifyV2.ts";
-import {
-  __setNgEmbargoClock,
-  nextNgGenericWindowOpen,
-} from "../ngSmsEmbargo.ts";
+import { FakeTime } from "https://deno.land/std@0.224.0/testing/time.ts";
+import { smsAdapter } from "../adapters/smsAdapter.ts";
 
 const env: Record<string, string> = {
   SMS_LIVE_ENABLED_NG: "true",
   TERMII_API_KEY: "fixture-only",
+  TERMII_BASE_URL: "https://termii.fixture.invalid",
+  TERMII_SENDER_ID: "Mingla",
 };
 
 function fakeClient(calls: string[]): MinimalClient {
@@ -78,42 +76,54 @@ async function withFixture<T>(at: Date, work: () => Promise<T>): Promise<T> {
   const previousGet = Deno.env.get;
   const previousFetch = globalThis.fetch;
   Deno.env.get = (name: string) => env[name];
-  globalThis.fetch = () => {
-    throw new Error("Unexpected external request blocked");
-  };
-  __setNgEmbargoClock(() => at);
+  globalThis.fetch = ((request: string | URL | Request) => {
+    const url = String(request instanceof Request ? request.url : request);
+    if (!url.includes("termii")) throw new Error("Unexpected external request blocked");
+    return Promise.resolve(new Response(JSON.stringify({ code: "ok", message_id: "30178578" })));
+  }) as typeof fetch;
+  const time = new FakeTime(at);
   try {
     return await work();
   } finally {
-    __setNgEmbargoClock(null);
+    time.restore();
     Deno.env.get = previousGet;
     globalThis.fetch = previousFetch;
   }
 }
 
-Deno.test("#4422 a held Nigerian RSVP text is deferred to the window reopen, not retryable", async () => {
-  // 23:00 WAT on 11 Nov = 22:00 UTC.
-  const at = new Date("2026-11-11T22:00:00.000Z");
-  const calls: string[] = [];
-  const result = await withFixture(
-    at,
-    () => dispatchRsvpChannel(fakeClient(calls), input),
-  );
-  assertEquals(result.outcome, "deferred");
-  assertEquals(result.providerMessageId, null);
-  assertEquals(result.safeCode, "ng_operator_embargo");
-  assertEquals(result.nextAttemptAt, nextNgGenericWindowOpen(at).toISOString());
-  assertEquals(result.nextAttemptAt, "2026-11-12T07:00:00.000Z");
-  assert(
-    !calls.includes("mark_rsvp_notification_provider_io"),
-    "a deferral must not mark provider I/O",
-  );
+// 23:00 in Lagos.
+const NIGHT = new Date("2026-11-11T22:00:00.000Z");
+
+Deno.test("#4931 a Nigerian RSVP text at 23:00 goes at once", async () => {
+  const result = await withFixture(NIGHT, () => dispatchRsvpChannel(fakeClient([]), input));
+  assertEquals([result.outcome, result.providerMessageId, result.nextAttemptAt], ["sent", "30178578", null]);
+});
+
+Deno.test("#4422 a deferred text is deferred to the time the provider names, not retryable", async () => {
+  const realSend = smsAdapter.send;
+  smsAdapter.send = () =>
+    Promise.resolve({
+      ok: false,
+      providerMessageId: null,
+      provider: "termii",
+      status: "deferred",
+      error: "provider_rate_limited",
+      retryAfter: "2026-11-12T07:00:00.000Z",
+    });
+  try {
+    const result = await withFixture(NIGHT, () => dispatchRsvpChannel(fakeClient([]), input));
+    assertEquals(
+      [result.outcome, result.providerMessageId, result.safeCode, result.nextAttemptAt],
+      ["deferred", null, "provider_rate_limited", "2026-11-12T07:00:00.000Z"],
+    );
+  } finally {
+    smsAdapter.send = realSend;
+  }
 });
 
 Deno.test("#4422 every other RSVP outcome carries no reopen instant", async () => {
-  const at = new Date("2026-11-11T22:00:00.000Z");
   const result = await withFixture(
-    at,
+    NIGHT,
     () =>
       dispatchRsvpChannel(fakeClient([]), {
         ...input,

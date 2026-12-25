@@ -236,17 +236,16 @@ export function countryOffLine(estimate) {
 
 /** Row 1's count line for the channel (§5.3 row 1). */
 export function countLine(channel, { email, text } = {}) {
-  if (channel === "email") return email ? { main: `${fmtInt(email.will_receive)} will receive`, extra: `${fmtInt(Math.max(Number(email.matched || 0) - Number(email.will_receive || 0), 0))} left out`, held: null } : null;
+  if (channel === "email") return email ? { main: `${fmtInt(email.will_receive)} will receive`, extra: `${fmtInt(Math.max(Number(email.matched || 0) - Number(email.will_receive || 0), 0))} left out` } : null;
   if (channel === "text") {
     if (!text) return null;
     return {
       main: Number(text.can_text) === 0 ? "0 can be texted" : `${fmtInt(text.can_text)} can be texted`,
       extra: Number(text.can_text) === 0 ? "everyone is left out" : `${fmtInt(text.left_out)} left out`,
-      held: Number(text.held) > 0 ? `${fmtInt(text.held)} held` : null,
     };
   }
   if (!email || !text) return null;
-  return { main: `${fmtInt(email.will_receive)} emails · ${fmtInt(text.can_text)} texts`, extra: null, held: null };
+  return { main: `${fmtInt(email.will_receive)} emails · ${fmtInt(text.can_text)} texts`, extra: null };
 }
 
 /** Which ticks the review needs (§5.4 item 6): count (Everyone or > 1,000), cost ($25+ or 2+ texts each). */

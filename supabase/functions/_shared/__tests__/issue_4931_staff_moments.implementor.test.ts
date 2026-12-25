@@ -1,5 +1,5 @@
-// #4931 — staff moments: words, links, ids, the night rule, the drain and the dispatcher, and
-// replies to our texts. FAILS ON REVERT: without the module's hooks the drain sends at night, the
+// #4931 — staff moments: words, links, ids, the drain and the dispatcher, and
+// replies to our texts. FAILS ON REVERT: without the module's hooks the
 // dispatcher accepts any link and hands the message words to the push provider.
 import { assert, assertEquals } from "https://deno.land/std@0.168.0/testing/asserts.ts";
 import {
@@ -7,13 +7,11 @@ import {
   renderStaffMoment,
   STAFF_MOMENT_CATEGORIES,
   staffMomentDeepLinkValid,
-  STAFF_NIGHT_END_HOUR,
 } from "../staffMomentNotify.ts";
 import { providerSafePayload } from "../notifyV2.ts";
 import { renderCategoryMessage } from "../notifyTemplates.ts";
 import { pushKind, withPushLink } from "../push/pushKinds.ts";
 import { resolveOneSignalApp } from "../push-utils.ts";
-import { teamQuietUntil } from "../teamNotifications.ts";
 import { recordSmsReply } from "../smsReplies.ts";
 
 const ME = "4931aaaa-0000-4000-8000-000000000001";
@@ -72,7 +70,7 @@ function admin(updates: Record<string, unknown>[]): any {
     rpc: () => Promise.resolve({ data: null, error: null }),
   };
 }
-async function run(kind: string, iso: string, route = "mingla") {
+async function run(kind: string, route = "mingla") {
   const updates: Record<string, unknown>[] = [];
   const sent: Record<string, unknown>[] = [];
   const realFetch = globalThis.fetch;
@@ -87,7 +85,6 @@ async function run(kind: string, iso: string, route = "mingla") {
       { id: "o1", category_key: kind, user_id: ME, idempotency_key: `${kind}:${ME}`, attempts: 0, payload: { title: "T", body: "B", mention_id: ME, deep_link: link(ME) } },
       "http://stub.test",
       "key",
-      new Date(iso),
     );
     return { outcome, updates, sent };
   } finally {
@@ -95,19 +92,13 @@ async function run(kind: string, iso: string, route = "mingla") {
   }
 }
 
-Deno.test("night: a staff push waits until 8 on their clock; a chat goes now, on our own sender only", async () => {
-  const held = await run("admin.content_given", "2026-12-23T23:00:00Z");
-  assertEquals([held.outcome, held.sent.length], ["held", 0]);
-  assertEquals(held.updates[0].next_attempt_at, "2026-12-24T08:00:00.000Z");
-  // 07:30 is still night here, though team chat's own quiet hours end at 07:00.
-  assertEquals((await run("admin.report", "2026-12-24T07:30:00Z")).outcome, "held");
-  assertEquals(teamQuietUntil("UTC", new Date("2026-12-24T07:30:00Z")), null);
-  assertEquals(STAFF_NIGHT_END_HOUR, 8);
-  const chat = await run("admin.creator_reply", "2026-12-23T23:00:00Z");
-  assertEquals([chat.sent.length, chat.sent[0].deep_link], [1, link(ME)]);
-  // The old provider cannot send without sound, so there the chat waits too.
-  assertEquals((await run("admin.creator_reply", "2026-12-23T23:00:00Z", "provider")).outcome, "held");
-  assertEquals((await run("admin.report", "2026-12-24T12:00:00Z")).sent.length, 1);
+Deno.test("a staff push leaves the queue at once, on either sender", async () => {
+  for (const kind of ["admin.content_given", "admin.creator_reply"]) {
+    for (const route of ["mingla", "provider"]) {
+      const out = await run(kind, route);
+      assertEquals([out.outcome, out.sent.length, out.sent[0].deep_link], ["done", 1, link(ME)], `${kind} ${route}`);
+    }
+  }
 });
 
 // ---- replies to our texts ----

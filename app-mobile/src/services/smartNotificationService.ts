@@ -660,12 +660,6 @@ class SmartNotificationService {
       }
     }
 
-    // Default quiet hours: 22:00 – 08:00
-    const currentTime = now.toTimeString().slice(0, 5);
-    if (this.isTimeInRange(currentTime, '22:00', '08:00')) {
-      return false;
-    }
-
     return true;
   }
 
@@ -744,15 +738,6 @@ class SmartNotificationService {
     if (hour >= 12 && hour < 17) return 'afternoon';
     if (hour >= 17 && hour < 21) return 'evening';
     return 'night';
-  }
-
-  private isTimeInRange(currentTime: string, startTime: string, endTime: string): boolean {
-    if (startTime <= endTime) {
-      return currentTime >= startTime && currentTime <= endTime;
-    } else {
-      // Overnight range (e.g., 22:00 to 08:00)
-      return currentTime >= startTime || currentTime <= endTime;
-    }
   }
 
   private getEmptyAnalytics(): NotificationAnalytics {
