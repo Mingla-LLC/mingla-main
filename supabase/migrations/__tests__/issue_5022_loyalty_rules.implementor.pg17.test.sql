@@ -18,7 +18,7 @@
 -- loyalty_start_clock and W-STOP-INSIDE fails; let a stop or the switch end before
 -- it began and W-SAME-MOMENT fails; lock a guest before their account, or work the queue without the card, and Q-ORDER fails; write to an account that is gone and Q-GONE fails; leave guests' own deals, closing programs or the measured
 -- spend out of loyalty_card_share and G-RATCHET, G-CLOSING or G-ADD fails; drop
--- PT409 from a handler and B-PT409 or B-ALL-FOUR fails; tell someone about a clash in the last step, or keep a real failure there quiet, and B-NIGHT fails; go back to a sweep of
+-- PT409 from a handler and B-PT409 or B-ALL-FOUR fails; tell someone about a clash in the last step, or keep a real failure there quiet, and B-NIGHT fails; let the night's work go undone without a word, or say so every round, and B-OVERDUE fails; go back to a sweep of
 -- eight days and W-FOUND fails; drop loyalty_flag_moved and W-PAUSED fails; hold a day to today's prices or give in one pass and W-ROOM or W-MAKES-ROOM fails; read
 -- only the open pause in loyalty_reconcile and W-SAME fails; close at once and
 -- W-KEPT fails; reopen a round on its old deal and W-UNDO fails; drop
@@ -664,7 +664,7 @@ CREATE FUNCTION pg_temp.jam() RETURNS trigger LANGUAGE plpgsql AS $f$
 BEGIN PERFORM nextval('tries'); PERFORM pg_sleep(current_setting('loy.jam')::numeric); IF current_setting('loy.fail') = 'yes' THEN RAISE lock_not_available; END IF; RETURN NEW; END $f$;
 DO $t$
 DECLARE v_def text; v_from timestamptz; v_ms numeric; r jsonb; v_was bigint;
-  v_code text;
+  v_code text; x record;
 BEGIN
   -- The database picked us to give way, twice.
   v_def := pg_get_functiondef('public.loyalty_reward_missing_once(uuid)'::regprocedure);
@@ -698,7 +698,30 @@ BEGIN
     r := public.loyalty_care();
     PERFORM pg_temp.eq('B-NIGHT ' || v_code, (r->>'failed') || (SELECT count(*) FROM public.loyalty_alerts WHERE kind = 'nightly_failed'), CASE v_code WHEN '22012' THEN '11' ELSE '10' END);
   END LOOP;
-  EXECUTE v_def; DELETE FROM public.loyalty_alerts WHERE kind = 'nightly_failed'; DELETE FROM public.loyalty_job_runs WHERE job = 'nightly' AND day = current_date;
+  -- Busy every round: quiet for a day and two hours since it was last done, then told once, however many rounds follow.
+  EXECUTE format('CREATE OR REPLACE FUNCTION public.loyalty_nightly() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO %L AS $x$ BEGIN RAISE EXCEPTION %L USING ERRCODE = %L; END $x$', '', 'night', '40P01');
+  UPDATE public.loyalty_cards SET created_at = now() - interval '90 days' WHERE true;
+  FOR x IN SELECT * FROM (VALUES
+      ('done 25 hours ago', interval '25 hours', NULL::interval, 0), ('done 27 hours ago', '27 hours', NULL, 1), ('never done', NULL, NULL, 1),
+      ('switched back on an hour ago', '9 days', interval '1 hour', 0), ('switched back on 27 hours ago', '9 days', '27 hours', 1)) q(label, done, turned_on, want) LOOP
+    DELETE FROM public.loyalty_alerts WHERE kind = 'nightly_failed'; DELETE FROM public.loyalty_job_runs WHERE true; DELETE FROM public.loyalty_off_times WHERE true;
+    INSERT INTO public.loyalty_job_runs(job, day, ran_at) SELECT 'nightly', (now() - x.done)::date, now() - x.done WHERE x.done IS NOT NULL;
+    INSERT INTO public.loyalty_off_times(off_at, on_at) SELECT now() - interval '8 days', now() - x.turned_on WHERE x.turned_on IS NOT NULL;
+    FOR i IN 1..3 LOOP PERFORM public.loyalty_care(); PERFORM public.loyalty_alerts_next(); END LOOP;
+    PERFORM pg_temp.eq('B-OVERDUE ' || x.label, (SELECT count(*)::text FROM public.loyalty_alerts WHERE kind = 'nightly_failed'), x.want::text);
+  END LOOP;
+  -- A day later it is still the same one.
+  UPDATE public.loyalty_alerts SET created_at = now() - interval '24 hours', about = 'overdue:' || (current_date - 1), sent_at = now() WHERE kind = 'nightly_failed';
+  PERFORM public.loyalty_care(); PERFORM public.loyalty_alerts_next();
+  PERFORM pg_temp.eq('B-OVERDUE once, not once a day', (SELECT count(*)::text FROM public.loyalty_alerts WHERE kind = 'nightly_failed'), '1');
+  -- Off for all of Mingla: nothing is due.
+  DELETE FROM public.loyalty_alerts WHERE kind = 'nightly_failed'; UPDATE public.feature_flags SET is_enabled = false WHERE flag_key = 'loyalty_enabled'; PERFORM public.loyalty_alerts_next();
+  PERFORM pg_temp.eq('B-OVERDUE nothing is due while loyalty is off', (SELECT count(*)::text FROM public.loyalty_alerts WHERE kind = 'nightly_failed'), '0');
+  -- Late, but this round does it: nobody is told.
+  EXECUTE v_def; UPDATE public.feature_flags SET is_enabled = true WHERE flag_key = 'loyalty_enabled';
+  DELETE FROM public.loyalty_off_times WHERE true; DELETE FROM public.loyalty_job_runs WHERE true; PERFORM public.loyalty_care(); PERFORM public.loyalty_alerts_next();
+  PERFORM pg_temp.eq('B-OVERDUE done late is done', (SELECT count(*)::text FROM public.loyalty_alerts WHERE kind = 'nightly_failed'), '0');
+  DELETE FROM public.loyalty_job_runs WHERE job = 'nightly' AND day = current_date;
   PERFORM pg_temp.ok('B-NIGHT the next round does it', jsonb_typeof(public.loyalty_care()->'nightly') = 'object');
 
   -- Everyone takes turns in one order: a guest's account, then the guest, as deleting an account does; and
