@@ -544,6 +544,24 @@ export const ORDER_PAD_SETTLEMENT_OPTIONS: readonly OrderPadSettlementOption[] =
   },
 ];
 
+/** Why a tab's bill can't go to the phone again; null when it still can (#5022). */
+export function tabPhoneBillOffReason(tab: OrderPadTab): string | null {
+  return tab.phoneBillFailed === true
+    ? "Their last bill didn't go through, so it can't be sent again."
+    : null;
+}
+
+/** The settlement table for one tab: the phone is off once its bill failed. */
+export function tabSettlementOptions(tab: OrderPadTab): readonly OrderPadSettlementOption[] {
+  const reason = tabPhoneBillOffReason(tab);
+  return reason === null
+    ? ORDER_PAD_SETTLEMENT_OPTIONS
+    : ORDER_PAD_SETTLEMENT_OPTIONS.map((option) =>
+      option.method === "bill_to_phone"
+        ? { ...option, available: false, unavailableReason: reason }
+        : option);
+}
+
 /** The methods a caller may actually send. Guards the disabled one at the seam. */
 export function settlementMethodIsSendable(
   method: OrderPadSettlementMethod,
@@ -617,6 +635,11 @@ export interface OrderPadTab {
   outstandingTotalCents: number;
   /** Null or missing when the server did not price one. */
   phoneBill?: TabPhoneBill | null;
+  /**
+   * The server's status of the bill already sent: its payment failed or was
+   * cancelled, and such a bill is never sent again (`tab_bill_failed`, #5022).
+   */
+  phoneBillFailed?: boolean;
   openedAt: string;
   lastOrderAt: string | null;
 }

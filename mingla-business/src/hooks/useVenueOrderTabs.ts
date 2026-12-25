@@ -61,6 +61,35 @@ export const venueTabKeys = {
     ["venueTabs", brandId, venueId] as const,
 };
 
+/**
+ * Issue #5022 — the tabs whose sent bill the server will not send again: the
+ * settlement order is on the Mingla rail and failed or cancelled, the state
+ * `issue_3645_tab_send_bill` answers with `order_failed`. Read from the order
+ * itself, as the queue is. When it can't be read nothing is turned off: the
+ * server still refuses, with its reason.
+ */
+const fetchFailedBillSessions = async (
+  brandId: string,
+  sessionIds: string[],
+): Promise<ReadonlySet<string>> => {
+  if (sessionIds.length === 0) return new Set();
+  try {
+    const { data, error } = await supabase
+      .from("venue_orders")
+      .select("session_id")
+      .eq("brand_id", brandId)
+      .in("session_id", sessionIds)
+      .eq("metadata->>tab_settlement", "true")
+      .eq("money_path", "mingla")
+      .in("payment_status", ["failed", "cancelled"]);
+    if (error !== null) throw error;
+    return new Set((data ?? []).map((row) => String(row.session_id)));
+  } catch (error) {
+    console.warn("[venue-tabs] sent bills not readable", error);
+    return new Set();
+  }
+};
+
 export const fetchVenueTabs = async (
   brandId: string,
   venueId: string | null = null,
@@ -71,7 +100,7 @@ export const fetchVenueTabs = async (
   if (error !== null) throw error as unknown as Error;
   const payload = (data ?? {}) as { tabs?: unknown };
   const rows = Array.isArray(payload.tabs) ? payload.tabs : [];
-  return rows.map((raw): OrderPadTab => {
+  const tabs = rows.map((raw): OrderPadTab => {
     const row = (raw ?? {}) as Record<string, unknown>;
     const state = row.tabState === "settling" ? "settling" : "open";
     return {
@@ -93,6 +122,12 @@ export const fetchVenueTabs = async (
       lastOrderAt: typeof row.lastOrderAt === "string" ? row.lastOrderAt : null,
     };
   }).filter((tab) => venueId === null || tab.venueId === venueId);
+  const failed = await fetchFailedBillSessions(
+    brandId,
+    tabs.filter((tab) => tab.tabState === "settling").map((tab) => tab.sessionId),
+  );
+  return tabs.map((tab) =>
+    failed.has(tab.sessionId) ? { ...tab, phoneBillFailed: true } : tab);
 };
 
 /** Exported as data so the poll floor is provable without a React tree. */

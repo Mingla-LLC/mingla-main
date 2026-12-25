@@ -19,8 +19,11 @@ import {
 
 export function VenueTabPhoneBill({
   tab,
+  canCloseTabs = true,
 }: {
   tab: OrderPadTab;
+  /** Someone who can't close a tab is told who can. */
+  canCloseTabs?: boolean;
 }): React.ReactElement | null {
   const bill = tabPhoneBillToShow(tab);
   if (bill === null) return null;
@@ -53,8 +56,11 @@ export function VenueTabPhoneBill({
           {tab.outstandingTotalCents > 0
             ? `Their link still shows the earlier sum. The tab is now ${
               formatCurrency(tab.outstandingTotalCents, tab.currency, true)
-            }, so take payment here instead.`
-            : "Their link still shows the earlier sum. Nothing is owed now, so close the tab."}
+            }. ${canCloseTabs
+              ? "Take payment here, then close the tab."
+              : "Ask a manager to take payment."}`
+            : `Their link still shows the earlier sum. Nothing is owed now, so ${
+              canCloseTabs ? "close the tab" : "ask a manager to close the tab"}.`}
         </Text>
       ) : null}
     </View>

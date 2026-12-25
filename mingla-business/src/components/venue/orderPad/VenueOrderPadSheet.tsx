@@ -86,6 +86,7 @@ import {
   type OrderPadSettlementMethod,
   type OrderPadSpot,
   type OrderPadTab,
+  tabPhoneBillOffReason,
   tabPhoneBillToShow,
   tabRoundsLabel,
   type OrderPadVenueRef,
@@ -131,6 +132,8 @@ export function VenueOrderPadSheet({
 }: VenueOrderPadSheetProps): React.ReactElement {
   const resumingTab = resumeTab !== null;
   const billingTab = billTab !== null;
+  // Issue #5022 — a bill that failed is never sent again: no form, no button.
+  const billOffReason = billTab === null ? null : tabPhoneBillOffReason(billTab);
   const [step, setStep] = useState<PadStep>(resumingTab ? "build" : "where");
   const [spotId, setSpotId] = useState<string | null>(resumeTab?.qrSpotId ?? null);
   const [counterPickup, setCounterPickup] = useState(false);
@@ -418,7 +421,7 @@ export function VenueOrderPadSheet({
   }, [sentOrderId, billContact.ready, billName, billEmail, billBuyerPhone, settle]);
 
   const handleSendTabBill = useCallback((): void => {
-    if (billTab === null || !billContact.ready) return;
+    if (billTab === null || billOffReason !== null || !billContact.ready) return;
     closeTab.mutate(
       {
         sessionId: billTab.sessionId,
@@ -439,7 +442,15 @@ export function VenueOrderPadSheet({
         },
       },
     );
-  }, [billTab, billContact.ready, billName, billEmail, billBuyerPhone, closeTab]);
+  }, [billTab, billOffReason, billContact.ready, billName, billEmail, billBuyerPhone, closeTab]);
+
+  const handleTabPaidHere = useCallback((): void => {
+    if (billTab === null) return;
+    closeTab.mutate(
+      { sessionId: billTab.sessionId, method: "venue_collected" },
+      { onSuccess: handleClose },
+    );
+  }, [billTab, closeTab, handleClose]);
 
   const handleStartTab = useCallback((): void => {
     if (sentSessionId === null) return;
@@ -521,7 +532,7 @@ export function VenueOrderPadSheet({
               <>
                 {tabPhoneBillToShow(billTab) !== null ? (
                   <VenueTabPhoneBill tab={billTab} />
-                ) : (
+                ) : billOffReason !== null ? null : (
                   <>
                     <View style={styles.moneyRow}>
                       <Text style={styles.moneyLabel}>
@@ -548,57 +559,85 @@ export function VenueOrderPadSheet({
                     ) : null}
                   </>
                 )}
-                <Text style={styles.helper}>
-                  Where should it go? They&apos;ll get a receipt and a live
-                  status too.
-                </Text>
-                <TextInput
-                  value={billName}
-                  onChangeText={setBillName}
-                  placeholder="Name"
-                  placeholderTextColor={color.text4}
-                  style={styles.input}
-                  accessibilityLabel="Guest's name"
-                  testID="venue-order-pad-tab-bill-name"
-                />
-                <TextInput
-                  value={billEmail}
-                  onChangeText={setBillEmail}
-                  placeholder="Email"
-                  placeholderTextColor={color.text4}
-                  style={styles.input}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  accessibilityLabel="Guest's email"
-                  testID="venue-order-pad-tab-bill-email"
-                />
-                <PhoneField
-                  entry={billPhone}
-                  required
-                  placeholder="Guest's mobile"
-                  accessibilityLabel="Guest's mobile number"
-                  testID="venue-order-pad-tab-bill-phone"
-                />
-                {billContact.blocker !== null ? (
-                  <Text style={styles.blocker}>{billContact.blocker}</Text>
-                ) : null}
+                {billOffReason !== null ? (
+                  <>
+                    <View style={styles.moneyRow}>
+                      <Text style={styles.moneyLabel}>Tab total</Text>
+                      <Text style={styles.moneyValue} testID="venue-order-pad-tab-owed">
+                        {formatCurrency(billTab.outstandingTotalCents, billTab.currency, true)}
+                      </Text>
+                    </View>
+                    <Text style={styles.helper} testID="venue-order-pad-tab-bill-off">
+                      {billOffReason}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.helper}>
+                      Where should it go? They&apos;ll get a receipt and a live
+                      status too.
+                    </Text>
+                    <TextInput
+                      value={billName}
+                      onChangeText={setBillName}
+                      placeholder="Name"
+                      placeholderTextColor={color.text4}
+                      style={styles.input}
+                      accessibilityLabel="Guest's name"
+                      testID="venue-order-pad-tab-bill-name"
+                    />
+                    <TextInput
+                      value={billEmail}
+                      onChangeText={setBillEmail}
+                      placeholder="Email"
+                      placeholderTextColor={color.text4}
+                      style={styles.input}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      accessibilityLabel="Guest's email"
+                      testID="venue-order-pad-tab-bill-email"
+                    />
+                    <PhoneField
+                      entry={billPhone}
+                      required
+                      placeholder="Guest's mobile"
+                      accessibilityLabel="Guest's mobile number"
+                      testID="venue-order-pad-tab-bill-phone"
+                    />
+                    {billContact.blocker !== null ? (
+                      <Text style={styles.blocker}>{billContact.blocker}</Text>
+                    ) : null}
+                  </>
+                )}
                 {closeTab.isError ? (
                   <Text style={styles.blocker} testID="venue-order-pad-tab-bill-error">
                     {closeTab.error?.message ??
                       "That didn't go through. Nothing has been charged — try it again."}
                   </Text>
                 ) : null}
-                <Button
-                  label="Send the bill"
-                  onPress={handleSendTabBill}
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  leadingIcon="send"
-                  disabled={!billContact.ready}
-                  loading={closeTab.isPending}
-                  testID="venue-order-pad-tab-bill-send"
-                />
+                {billOffReason !== null ? (
+                  <Button
+                    label={billTab.outstandingTotalCents > 0 ? "You took the money" : "Close the tab"}
+                    onPress={handleTabPaidHere}
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    loading={closeTab.isPending}
+                    testID="venue-order-pad-tab-paid-here"
+                  />
+                ) : (
+                  <Button
+                    label="Send the bill"
+                    onPress={handleSendTabBill}
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    leadingIcon="send"
+                    disabled={!billContact.ready}
+                    loading={closeTab.isPending}
+                    testID="venue-order-pad-tab-bill-send"
+                  />
+                )}
               </>
             )}
           </View>

@@ -34,11 +34,11 @@ import { useCloseVenueTab } from "../../../hooks/useVenueOrderTabs";
 import { GlassCard } from "../../ui/GlassCard";
 import { VenueTabPhoneBill } from "./VenueTabPhoneBill";
 import {
-  ORDER_PAD_SETTLEMENT_OPTIONS,
   tabAcceptsRounds,
   tabDestinationLabel,
   tabPhoneBillToShow,
   tabRoundsLabel,
+  tabSettlementOptions,
   venueLocalTabs,
   type OrderPadTab,
 } from "./venueOrderPad";
@@ -119,7 +119,9 @@ export function VenueTabsCard({
                 </Text>
                 <Text style={styles.meta}>
                   {tabRoundsLabel(tab)}
-                  {tab.tabState === "settling" ? " · bill sent" : ""}
+                  {tab.phoneBillFailed === true
+                    ? " · bill didn't go through"
+                    : tab.tabState === "settling" ? " · bill sent" : ""}
                 </Text>
               </View>
               <View style={styles.totalBlock}>
@@ -130,7 +132,7 @@ export function VenueTabsCard({
               </View>
             </View>
 
-            <VenueTabPhoneBill tab={tab} />
+            <VenueTabPhoneBill tab={tab} canCloseTabs={canCloseTabs} />
 
             {tab.outstandingTipCents > 0 && tabPhoneBillToShow(tab) === null ? (
               // Tips are shown APART from the sale, everywhere. Mingla takes no
@@ -173,7 +175,7 @@ export function VenueTabsCard({
               </View>
             ) : (
               <View style={styles.chooser} testID={`venue-tab-settle-${tab.sessionId}`}>
-                {ORDER_PAD_SETTLEMENT_OPTIONS.map((option) => (
+                {tabSettlementOptions(tab).map((option) => (
                   <Pressable
                     key={option.method}
                     onPress={() => {
@@ -189,14 +191,15 @@ export function VenueTabsCard({
                     accessibilityRole="button"
                     accessibilityState={{ disabled: !option.available }}
                     accessibilityLabel={option.label}
-                    style={[
-                      styles.settleRow,
-                      !option.available ? styles.actionOff : null,
-                    ]}
+                    style={styles.settleRow}
                     testID={`venue-tab-settle-${option.method}-${tab.sessionId}`}
                   >
-                    <Text style={styles.settleTitle}>{option.label}</Text>
-                    <Text style={styles.settleBody}>{option.body}</Text>
+                    <Text style={[styles.settleTitle, !option.available ? styles.actionOff : null]}>
+                      {option.label}
+                    </Text>
+                    <Text style={[styles.settleBody, !option.available ? styles.actionOff : null]}>
+                      {option.body}
+                    </Text>
                     {option.unavailableReason !== null ? (
                       <Text style={styles.settleOffNote}>
                         {option.unavailableReason}
@@ -322,9 +325,10 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: color.text2,
   },
+  // Full strength while the rest of an off choice is dimmed: it says why.
   settleOffNote: {
     ...type.caption,
-    color: color.text3,
+    color: color.text1,
   },
   warn: {
     ...type.caption,
