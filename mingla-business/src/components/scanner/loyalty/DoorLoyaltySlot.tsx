@@ -27,6 +27,8 @@ interface Props {
   /** Null: nobody just checked in, or the next check-in has started. */
   checkIn: DoorLoyaltyGuest | null;
   onClose: () => void;
+  /** The phone's own bar, where this is the last thing on the screen. */
+  bottomInset?: number;
 }
 interface State {
   Card: React.ComponentType<DoorLoyaltyCardProps> | null;
@@ -65,12 +67,12 @@ export class DoorLoyaltySlot extends React.Component<Props, State> {
   }
 
   render(): React.ReactNode {
-    const { checkIn, eventId, onClose } = this.props;
+    const { checkIn, eventId, onClose, bottomInset = 0 } = this.props;
     const { Card, failed } = this.state;
     if (checkIn === null) return null;
     if (Card === null) {
       return checkIn.opened && failed ? (
-        <Text style={styles.failed} accessibilityLiveRegion="polite" testID="door-loyalty-failed">
+        <Text style={[styles.failed, { paddingBottom: space[4] + bottomInset }]} accessibilityLiveRegion="polite" testID="door-loyalty-failed">
           {"Their card didn’t open. Check your connection and\u00a0try\u00a0again."}
         </Text>
       ) : null;
@@ -83,6 +85,7 @@ export class DoorLoyaltySlot extends React.Component<Props, State> {
         look={checkIn.key}
         opened={checkIn.opened === true}
         onClose={onClose}
+        bottomInset={bottomInset}
       />
     );
   }

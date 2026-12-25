@@ -32,6 +32,8 @@ export function wentThrough(action: DoorAction, before: Reward, now: Reward | un
 const PROBLEM_AFTER_LOOK = {
   done: "We didn’t hear back, but it did go through.",
   notDone: "It doesn’t look like that went through. You can try again.",
+  /** On its last possible day a reward looks the same whether "can't" landed or not. */
+  cantTell: "We didn’t hear back. You can try again.",
 } as const;
 
 /** A stamp that is still landing gets one more look by itself. */
@@ -79,6 +81,8 @@ export interface DoorLoyaltyCardProps {
   /** Staff pressed "Loyalty card" for this guest, so they're told whatever comes back. */
   opened?: boolean;
   onClose: () => void;
+  /** The phone's own bar, where this is the last thing on the screen. */
+  bottomInset?: number;
 }
 
 export default function DoorLoyaltyCard({
@@ -87,8 +91,10 @@ export default function DoorLoyaltyCard({
   look: scan,
   opened = false,
   onClose,
+  bottomInset = 0,
 }: DoorLoyaltyCardProps): React.ReactElement | null {
   const { height } = useWindowDimensions();
+  const box = [styles.card, { paddingBottom: space[4] + bottomInset }];
   const [card, setCard] = useState<DoorCard | null>(null);
   const [looking, setLooking] = useState(false);
   const [said, setSaid] = useState<Record<string, Said>>({});
@@ -119,7 +125,7 @@ export default function DoorLoyaltyCard({
         Object.entries(now).map(([id, one]) => {
           if (one.lost === null || one.over === null) return [id, one];
           const done = wentThrough(one.over, one.lost, next.rewards.find((row) => row.rewardId === id));
-          const words = together(done ? PROBLEM_AFTER_LOOK.done : PROBLEM_AFTER_LOOK.notDone);
+          const words = together(PROBLEM_AFTER_LOOK[done ? "done" : one.over === "cant" ? "cantTell" : "notDone"]);
           return [id, { words, over: null, lost: null }];
         }),
       ),
@@ -195,7 +201,7 @@ export default function DoorLoyaltyCard({
   if (card === null) {
     if (!opened) return null;
     return (
-      <View style={styles.card} testID="door-loyalty-none">
+      <View style={box} testID="door-loyalty-none">
         <View style={styles.head}>
           <Icon name="award" size={20} color={color.accent} />
           <View style={styles.headWords} accessibilityLiveRegion="polite">
@@ -216,7 +222,7 @@ export default function DoorLoyaltyCard({
   const most = Math.round(height * MOST_OF_SCREEN);
   const tall = measured.length === shown.length ? doorRewardsHeight(measured, space[4], most) : most;
   return (
-    <View style={styles.card} testID={`door-loyalty-${state}`}>
+    <View style={box} testID={`door-loyalty-${state}`}>
       <View style={styles.head}>
         <Icon name="award" size={20} color={color.accent} />
         <View style={styles.headWords} accessibilityLiveRegion="polite">

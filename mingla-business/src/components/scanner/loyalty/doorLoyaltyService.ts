@@ -6,7 +6,7 @@
 import type { LoyaltyDoorCard, LoyaltyRefusalCode } from "@mingla/loyalty-contract";
 
 import { supabase } from "../../../services/supabase";
-import { noteLoyaltyOn } from "./doorLoyaltyOn";
+import { checkLoyaltyStillOn, noteLoyaltyOn } from "./doorLoyaltyOn";
 
 export const DOOR_CARD_WAIT_MS = 2000;
 export const DOOR_GIVE_WAIT_MS = 10000;
@@ -89,6 +89,7 @@ export async function lookUpDoorCard(eventId: string, ref: string, wait = DOOR_G
     const card = readDoorCard(data);
     if (card === null) {
       const empty = isObject(data.door) && data.door.state === "nothing";
+      if (empty) void checkLoyaltyStillOn(eventId);
       return { card: null, words: empty ? "They don’t have a loyalty card here yet." : NO_LOOK };
     }
     noteLoyaltyOn(eventId);

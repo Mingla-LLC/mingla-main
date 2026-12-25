@@ -57,7 +57,7 @@ import { Pill } from "../../../../src/components/ui/Pill";
 import { Sheet } from "../../../../src/components/ui/Sheet";
 import { Toast } from "../../../../src/components/ui/Toast";
 import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../../../../src/components/scanner/loyalty/DoorLoyaltySlot";
-import { LoyaltyCardButton } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
+import { LoyaltyCardButton, useListTouch } from "../../../../src/components/scanner/loyalty/LoyaltyCardButton";
 import { newUuid } from "../../../../src/lib/secureId";
 
 // ---- Helpers --------------------------------------------------------
@@ -220,6 +220,7 @@ const canDoorScanFromRank = (rank: number): boolean =>
 
 export default function GuestDetailRoute(): React.ReactElement {
   const insets = useSafeAreaInsets();
+  const { touch, watch } = useListTouch();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id: string | string[];
@@ -647,6 +648,7 @@ export default function GuestDetailRoute(): React.ReactElement {
         styles.host,
         { paddingTop: insets.top, backgroundColor: color.canvas },
       ]}
+      {...watch}
     >
       {/* Chrome */}
       <View style={styles.chromeRow}>
@@ -797,20 +799,21 @@ export default function GuestDetailRoute(): React.ReactElement {
                 </View>
               ))}
               {/* #5022 — their loyalty card again, once they're in. */}
-              {canDoorScan && typeof eventId === "string" && insideTicketIds.length > 0 ? (
-                <View style={styles.loyaltyOpen}>
-                  <LoyaltyCardButton
-                    eventId={eventId}
-                    guestName={name}
-                    onPress={() =>
-                      setLoyaltyFor(
-                        openedByName(
-                          insideTicketIds.length === 1 ? `ticket:${insideTicketIds[0]}` : `order:${order.id}`,
-                        ),
-                      )
-                    }
-                  />
-                </View>
+              {canDoorScan && typeof eventId === "string" ? (
+                <LoyaltyCardButton
+                  eventId={eventId}
+                  guestName={name}
+                  isIn={insideTicketIds.length > 0}
+                  touch={touch}
+                  style={styles.loyaltyOpen}
+                  onPress={() =>
+                    setLoyaltyFor(
+                      openedByName(
+                        insideTicketIds.length === 1 ? `ticket:${insideTicketIds[0]}` : `order:${order.id}`,
+                      ),
+                    )
+                  }
+                />
               ) : null}
             </View>
           ) : isDoor ? (
@@ -1176,7 +1179,7 @@ export default function GuestDetailRoute(): React.ReactElement {
 
       {/* Toast */}
       {typeof eventId === "string" ? (
-        <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} />
+        <DoorLoyaltySlot eventId={eventId} checkIn={loyaltyFor} onClose={() => setLoyaltyFor(null)} bottomInset={insets.bottom} />
       ) : null}
 
       <View style={styles.toastWrap} pointerEvents="box-none">

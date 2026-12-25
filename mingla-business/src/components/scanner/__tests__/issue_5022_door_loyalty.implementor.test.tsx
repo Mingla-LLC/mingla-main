@@ -633,6 +633,15 @@ describe("handing it over", () => {
       expect(byId("door-loyalty-given")[0].props.disabled).toBe(false);
     });
 
+    it("a lost \"can't\" on an unchanged reward doesn't claim to know", async () => {
+      await openWith();
+      lose(() => answers(good()));
+      await press("door-loyalty-cant");
+      await press("door-loyalty-reason");
+      await shows("We didn’t hear back. You can try again.");
+      expect(words()).not.toContain("doesn’t look like");
+    });
+
     it("can't look either: Look again is the only way on, and it settles it", async () => {
       await openWith();
       lose(() => Promise.reject(new Error("down")));

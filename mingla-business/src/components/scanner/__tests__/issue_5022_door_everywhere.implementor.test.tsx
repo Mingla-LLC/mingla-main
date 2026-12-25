@@ -1,5 +1,5 @@
 /* eslint-disable import/first */
-// MINGLA-INVARIANT: I-5022-CARD-AT-EVERY-DOOR | issue #5022 | the RSVP scanner, the RSVP guest list, the guest roster and the guest page show the card of the guest just let in and nobody else's; a checked-in guest's card opens by name, only with loyalty on, and is asked for only when pressed.
+// MINGLA-INVARIANT: I-5022-CARD-AT-EVERY-DOOR | issue #5022 | the RSVP scanner, the RSVP guest list, the guest roster and the guest page show the card of the guest just let in and nobody else's; a checked-in guest's card opens by name, only with loyalty on, and is asked for only when pressed; with loyalty off the rows are the rows they always were; the card's buttons clear the phone's bottom bar.
 /**
  * #5022 — the guest card at the other doors, on the real screens.
  * FAILS ON REVERT: take the card off a door, leave the last guest's card up
@@ -33,6 +33,7 @@ const mockByHand = jest.fn();
 const mockRosterIn = jest.fn();
 const mockAdmit = jest.fn();
 let mockEventId = "ev-0";
+let mockBottom = 0;
 let mockGuests: unknown[] = [];
 let mockRows: unknown[] = [];
 let mockOrder: unknown = null;
@@ -64,7 +65,7 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true }),
   useFocusEffect: () => undefined,
 }));
-jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: mockBottom, left: 0, right: 0 }) }));
 jest.mock("../../../context/AuthContext", () => ({ useAuth: () => ({ isAuthReady: true, user: { id: "u1" } }) }));
 jest.mock("../../../hooks/useManagedEventRoute", () => ({
   useManagedEventRoute: () => ({
@@ -140,6 +141,9 @@ jest.doMock("../../ui/Sheet", () => ({
 jest.mock("../../../utils/deferAfterDismiss", () => ({ deferAfterDismiss: (run: () => void) => run() }));
 jest.mock("../../../wrappers/SmartScrollView", () => ({ ScrollView: mockProbe("ScrollView") }));
 
+const { StyleSheet } = require("react-native");
+const { runSignOutCleanups } = require("../../../utils/signOutCleanups");
+const { LoyaltyCardButton, STILL_MS } = require("../loyalty/LoyaltyCardButton");
 const { default: RsvpScanner } = require("../../rsvp/RsvpAdmissionScanner.native");
 const { RsvpGuestConsole } = require("../../rsvp/RsvpGuestConsole");
 const { GuestRosterExperience } = require("../../guests/GuestRosterExperience");
@@ -165,6 +169,7 @@ beforeEach(() => {
   mockEventId = `ev-${(nth += 1)}`; // Whether loyalty is on is remembered for each event.
   for (const mock of [mockScan, mockByHand, mockRosterIn, mockAdmit]) mock.mockReset();
   mockRpc.mockReset().mockImplementation(loyaltyOn);
+  mockBottom = 0;
   mockGuests = [rsvp("r1", "Ada O.", { checkedInAt: "2026-12-24T20:00:00Z" }), rsvp("r2", "Jo P.", {})];
   mockRows = [row("person:p1", "Ada O.", 1), row("person:p2", "Jo P.", 0)];
   mockOrder = order();
@@ -378,7 +383,8 @@ describe("the button itself", () => {
 
   it("says why when a card can't be shown", async () => {
     await open(<RsvpGuestConsole eventId={mockEventId} />);
-    mockRpc.mockImplementation(loyaltyOff);
+    const { data: empty } = await loyaltyOff();
+    mockRpc.mockImplementation((_name: string, args: any) => (args.p_ref === NOBODY ? loyaltyOn(_name, args) : answers(empty)));
     await press(byId("door-loyalty-open")[0]);
     await shows("They don’t have a loyalty card here yet.");
     await press(byId("door-loyalty-close")[0]);
@@ -386,5 +392,118 @@ describe("the button itself", () => {
     mockRpc.mockImplementation(() => Promise.reject(new Error("down")));
     await press(byId("door-loyalty-open")[0]);
     await shows("Check your connection");
+  });
+});
+
+const doors: [string, () => React.ReactElement][] = [
+  ["the RSVP guest list", () => <RsvpGuestConsole eventId={mockEventId} />],
+  ["the guest roster", () => <GuestRosterExperience eventId={mockEventId} onBack={jest.fn()} onOpenOrder={jest.fn()} onExport={jest.fn()} />],
+  ["the guest page", () => <GuestPage />],
+];
+
+describe.each(doors)("%s", (_name, element) => {
+  it.each([0, 34, 48])("keeps the card's buttons clear of a bottom bar %s high", async (bar) => {
+    mockBottom = bar;
+    await open(element());
+    await press(byId("door-loyalty-open")[0]);
+    await shows("Stamp for");
+    expect(StyleSheet.flatten(byId("door-loyalty-reward")[0].props.style).paddingBottom).toBe(16 + bar);
+  });
+
+  /** Boxes that hold nothing and still push the row taller. */
+  const emptyBoxes = (): Found[] =>
+    screen!.root.findAll(
+      (node) => node.type === "View" && node.children.length === 0 && StyleSheet.flatten(node.props.style)?.marginTop > 0,
+    );
+
+  it.each<[string, () => unknown]>([
+    ["off", loyaltyOff],
+    ["not answered yet", () => new Promise(() => undefined)],
+    ["not answering", () => Promise.reject(new Error("down"))],
+  ])("adds nothing to a checked-in row while loyalty is %s", async (_why, call) => {
+    mockRpc.mockImplementation(call);
+    await open(element());
+    expect(refs()).toEqual([NOBODY]);
+    expect(byId("door-loyalty-open")).toHaveLength(0);
+    expect(emptyBoxes()).toHaveLength(0);
+  });
+
+  it("a late yes waits until the list has been left alone, and the touch still reaches the list", async () => {
+    const later = defer();
+    mockRpc.mockImplementation(() => later.promise);
+    await open(element());
+    const [root] = screen!.root.findAll((node) => node.type === "View" && node.props.onStartShouldSetResponderCapture !== undefined);
+    expect(root.props.onStartShouldSetResponderCapture()).toBe(false);
+    later.go((await loyaltyOn("", { p_ref: NOBODY })));
+    await settle();
+    expect(byId("door-loyalty-open")).toHaveLength(0);
+    await wait(STILL_MS - 400);
+    expect(root.props.onMoveShouldSetResponderCapture()).toBe(false);
+    await wait(600);
+    expect(byId("door-loyalty-open")).toHaveLength(0);
+    await wait(STILL_MS);
+    expect(byId("door-loyalty-open")).toHaveLength(1);
+  });
+});
+
+it("under the camera the card leaves the bottom bar to the scan log below it", async () => {
+  mockBottom = 48;
+  mockScan.mockResolvedValue({
+    result: "success", entityType: "primary", entityId: "r1", attendeeDisplayName: "Ada O.", guestName: "Ada O.", invitedByName: null, doorAnswers: null, addOnsLine: null,
+  });
+  await open(<RsvpScanner />);
+  await act(async () => screen!.root.findAll((node) => node.type === "Camera")[0].props.onBarcodeScanned({ data: "bar" }));
+  await shows("Stamp for rsvp:r1");
+  expect(StyleSheet.flatten(byId("door-loyalty-reward")[0].props.style).paddingBottom).toBe(16);
+});
+
+describe("the button, later on", () => {
+  const button = (isIn = true) => <LoyaltyCardButton eventId={mockEventId} guestName="Ada O." isIn={isIn} touch={{ current: null }} onPress={jest.fn()} />;
+
+  it("asks again a minute after nobody answered, and not after a no", async () => {
+    jest.useFakeTimers();
+    try {
+      const pass = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+      mockRpc.mockImplementation(() => Promise.reject(new Error("down")));
+      await act(async () => { screen = TestRenderer.create(button()); });
+      await pass(59_000);
+      expect(refs()).toHaveLength(1);
+      mockRpc.mockImplementation(loyaltyOn);
+      await pass(2_000);
+      expect(refs()).toHaveLength(2);
+      expect(byId("door-loyalty-open")).toHaveLength(1);
+      await act(async () => screen!.unmount());
+      mockEventId += "-off";
+      mockRpc.mockReset().mockImplementation(loyaltyOff);
+      await act(async () => { screen = TestRenderer.create(button()); });
+      await pass(200_000);
+      expect(refs()).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("forgets at sign-out, and an answer for the last person is dropped", async () => {
+    await open(button());
+    expect(byId("door-loyalty-open")).toHaveLength(1);
+    await act(async () => runSignOutCleanups());
+    await settle();
+    expect(byId("door-loyalty-open")).toHaveLength(0);
+    await act(async () => screen!.unmount());
+    const later = defer();
+    mockRpc.mockImplementation(() => later.promise);
+    await open(button());
+    await act(async () => runSignOutCleanups());
+    later.go(await loyaltyOn("", { p_ref: NOBODY }));
+    await settle();
+    expect(byId("door-loyalty-open")).toHaveLength(0);
+  });
+
+  it("goes once a card comes back empty because loyalty was switched off", async () => {
+    await open(<RsvpGuestConsole eventId={mockEventId} />);
+    mockRpc.mockImplementation(loyaltyOff);
+    await press(byId("door-loyalty-open")[0]);
+    await shows("They don’t have a loyalty card here yet.");
+    expect(byId("door-loyalty-open")).toHaveLength(0);
   });
 });

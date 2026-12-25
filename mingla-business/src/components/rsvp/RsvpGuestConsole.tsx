@@ -65,7 +65,7 @@ import {
   type RsvpPlusGuest,
 } from "../../utils/rsvpGuestDisplay";
 import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "../scanner/loyalty/DoorLoyaltySlot";
-import { LoyaltyCardButton } from "../scanner/loyalty/LoyaltyCardButton";
+import { LoyaltyCardButton, useListTouch } from "../scanner/loyalty/LoyaltyCardButton";
 import { RsvpGuestDetailSheet } from "./RsvpGuestDetailSheet";
 import { SourceRefundStatusChip } from "../refunds/SourceRefundStatusChip";
 import { useEventRsvpContributionRefunds } from "../../hooks/useRsvpContributionRefunds";
@@ -236,6 +236,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   eventId,
   eventTitle, focusGuestId = null }) => {
   const insets = useSafeAreaInsets();
+  const { touch, watch } = useListTouch();
   const router = useRouter();
   const { data, isLoading, isError, refetch } = useRsvpGuestList(eventId);
   const setStatus = useSetRsvpStatus(eventId);
@@ -569,19 +570,18 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
           {trailing}
         </View>
       </View>
-      {isConfirmed(g) && g.checkedInAt ? (
-        <View style={styles.loyaltyOpen}>
-          <LoyaltyCardButton
-            eventId={eventId}
-            guestName={g.displayName}
-            onPress={() => setLoyaltyFor(openedByName(`rsvp:${g.id}`))}
-          />
-        </View>
-      ) : null}
+      <LoyaltyCardButton
+        eventId={eventId}
+        guestName={g.displayName}
+        isIn={isConfirmed(g) && Boolean(g.checkedInAt)}
+        touch={touch}
+        style={styles.loyaltyOpen}
+        onPress={() => setLoyaltyFor(openedByName(`rsvp:${g.id}`))}
+      />
       </View>
       </FocusRow>
     ),
-    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers],
+    [focus, contributionByRsvp, eventId, handleSelectGuest, rosterAnswers, touch],
   );
 
   const renderHeader = (): React.ReactElement => (
@@ -630,7 +630,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
   }
 
   return (
-    <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]}>
+    <View style={[styles.host, { paddingTop: insets.top, backgroundColor: color.canvas }]} {...watch}>
       {renderHeader()}
       <ScrollView
         ref={focus.scrollRef}
@@ -767,6 +767,7 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
         eventId={eventId}
         checkIn={loyaltyInSheet ? null : loyaltyFor}
         onClose={() => setLoyaltyFor(null)}
+        bottomInset={insets.bottom}
       />
 
       <RsvpGuestDetailSheet
@@ -782,6 +783,8 @@ export const RsvpGuestConsole: React.FC<RsvpGuestConsoleProps> = ({
               <LoyaltyCardButton
                 eventId={eventId}
                 guestName={plusGuest.name}
+                isIn
+                touch={touch}
                 onPress={() => setLoyaltyFor(openedByName(`guest:${plusGuest.id}`))}
               />
             ) : null}

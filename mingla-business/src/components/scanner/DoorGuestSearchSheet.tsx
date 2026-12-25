@@ -51,7 +51,7 @@ import { Pill } from "../ui/Pill";
 import { Sheet } from "../ui/Sheet";
 import { doorExtrasLine, readDoorExtras } from "./doorExtras";
 import { DoorLoyaltySlot, justCheckedIn, openedByName, type DoorLoyaltyGuest } from "./loyalty/DoorLoyaltySlot";
-import { LoyaltyCardButton } from "./loyalty/LoyaltyCardButton";
+import { LoyaltyCardButton, useListTouch } from "./loyalty/LoyaltyCardButton";
 import { bookedStartLine, doorBookedLine } from "../../utils/bookedStart";
 
 // issue #3827 — the guest-list client is its own chunk (__common ceiling).
@@ -261,6 +261,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       ? SEARCH_FAILED
       : null;
 
+  const { touch, watch } = useListTouch();
   const results = query.data?.orders ?? [];
   // issue #3281 — the admitted guest's extras from an answer read after the
   // admission, marked for the day admitted. Nothing while it is refreshing,
@@ -288,7 +289,7 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
       );
 
   return (
-    <View style={styles.panel}>
+    <View style={styles.panel} {...watch}>
       <View style={[styles.inputWrap, offline && styles.inputDisabled]}>
         <TextInput
           value={text}
@@ -467,13 +468,13 @@ export const DoorGuestSearchPanel: React.FC<DoorGuestSearchPanelProps> = ({
                     accessibilityLabel={`Admit all ${open.length} tickets for ${guest.displayName}`}
                   />
                 ) : null}
-                {inside.length > 0 ? (
-                  <LoyaltyCardButton
-                    eventId={eventId}
-                    guestName={guest.displayName}
-                    onPress={() => setLoyaltyFor(openedByName(loyaltyRefOf(guest.orderId, inside)))}
-                  />
-                ) : null}
+                <LoyaltyCardButton
+                  eventId={eventId}
+                  guestName={guest.displayName}
+                  isIn={inside.length > 0}
+                  touch={touch}
+                  onPress={() => setLoyaltyFor(openedByName(loyaltyRefOf(guest.orderId, inside)))}
+                />
               </View>
             );
           })}

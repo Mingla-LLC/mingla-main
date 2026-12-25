@@ -1,39 +1,97 @@
 /**
  * #5022 — "Loyalty card" on a guest who's already in, so staff at the bar can
  * open the card by name. It's there only when loyalty is on for this event, and
- * the guest's card is asked for only when it's pressed.
+ * the guest's card is asked for only when it's pressed. Until then it draws
+ * nothing at all, so a list with loyalty off is the list it always was.
  */
-import React, { useEffect, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { View, type StyleProp, type ViewStyle } from "react-native";
 
 import { Button } from "../../ui/Button";
-import { askLoyaltyOn, isLoyaltyOn, watchLoyaltyOn } from "./doorLoyaltyOn";
+import { ASK_AGAIN_MS, askLoyaltyOn, isLoyaltyOn, watchLoyaltyOn } from "./doorLoyaltyOn";
 
-export function LoyaltyCardButton({
-  eventId,
-  guestName,
-  onPress,
-}: {
+/** How long nobody has touched the list before a row in it may change height. */
+export const STILL_MS = 1500;
+
+/** When this list was last touched, or null if it hasn't been. */
+export type ListTouch = React.RefObject<number | null>;
+
+/** Goes on the screen's outer view: it sees every touch there and takes none of them. */
+export function useListTouch(): {
+  touch: ListTouch;
+  watch: { onStartShouldSetResponderCapture: () => boolean; onMoveShouldSetResponderCapture: () => boolean };
+} {
+  const touch = useRef<number | null>(null);
+  const [watch] = useState(() => {
+    const seen = (): boolean => {
+      touch.current = Date.now();
+      return false;
+    };
+    return { onStartShouldSetResponderCapture: seen, onMoveShouldSetResponderCapture: seen };
+  });
+  return { touch, watch };
+}
+
+interface Props {
   eventId: string;
   guestName: string;
+  /** This guest is in. Drawn for every guest, so a row knows it was already on screen. */
+  isIn: boolean;
+  touch: ListTouch;
+  style?: StyleProp<ViewStyle>;
   onPress: () => void;
-}): React.ReactElement | null {
-  const shown = useSyncExternalStore(
+}
+
+export function LoyaltyCardButton({ eventId, guestName, isIn, touch, style, onPress }: Props): React.ReactElement | null {
+  const on = useSyncExternalStore(
     watchLoyaltyOn,
     () => isLoyaltyOn(eventId),
     () => false,
   );
+  const wanted = on && isIn;
+  // Known when the row is first drawn: the button is there from the start.
+  const [shown, setShown] = useState(wanted);
+
   useEffect(() => {
-    void askLoyaltyOn(eventId);
-  }, [eventId]);
+    if (!isIn) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let left = false;
+    const ask = async (): Promise<void> => {
+      if (!(await askLoyaltyOn(eventId)) && !left) timer = setTimeout(() => void ask(), ASK_AGAIN_MS);
+    };
+    void ask();
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [eventId, isIn]);
+
+  // Later than that it moves the rows below, so it waits until the list is left alone.
+  useEffect(() => {
+    if (wanted === shown) return;
+    const since = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const change = (): void => {
+      const last = touch.current;
+      const left = last === null ? 0 : Math.max(last, since) + STILL_MS - Date.now();
+      if (left <= 0) setShown(wanted);
+      else timer = setTimeout(change, left);
+    };
+    change();
+    return () => clearTimeout(timer);
+  }, [wanted, shown, touch]);
+
   if (!shown) return null;
   return (
-    <Button
-      label="Loyalty card"
-      variant="secondary"
-      size="md"
-      onPress={onPress}
-      accessibilityLabel={`Open ${guestName}’s loyalty card`}
-      testID="door-loyalty-open"
-    />
+    <View style={style}>
+      <Button
+        label="Loyalty card"
+        variant="secondary"
+        size="md"
+        onPress={onPress}
+        accessibilityLabel={`Open ${guestName}’s loyalty card`}
+        testID="door-loyalty-open"
+      />
+    </View>
   );
 }
