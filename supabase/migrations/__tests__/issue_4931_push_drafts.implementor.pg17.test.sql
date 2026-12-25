@@ -22,6 +22,9 @@ INSERT INTO public.admin_users (email, role, status, accepted_at) VALUES ('pd-ad
 INSERT INTO public.creator_accounts (id, email) SELECT id, 'pd-' || label || '@example.test' FROM who WHERE label <> 'eve' ON CONFLICT DO NOTHING;
 INSERT INTO public.brands (id, account_id, name, slug) VALUES (:'b1', pg_temp.u('ann'), 'Lantern Room', 'pd-lantern');
 INSERT INTO public.brand_team_members (brand_id, user_id, role, invited_at, accepted_at) SELECT :'b1', pg_temp.u(l), 'brand_admin', now(), now() FROM unnest(ARRAY['ann', 'ben']) l;
+-- A push goes to everyone there is, so whoever another suite left behind steps aside until the rollback.
+DELETE FROM public.brand_team_members WHERE user_id NOT IN (SELECT id FROM who);
+DELETE FROM public.profiles WHERE id NOT IN (SELECT id FROM who);
 SET LOCAL session_replication_role = origin;
 DELETE FROM public.notification_outbox;
 SELECT pg_temp.sign_in(pg_temp.u('ada'));

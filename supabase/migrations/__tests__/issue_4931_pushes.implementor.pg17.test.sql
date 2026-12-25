@@ -26,6 +26,10 @@ INSERT INTO public.creator_accounts (id, email, default_brand_id) SELECT id, 'pu
 INSERT INTO public.brands (id, account_id, name, slug) VALUES (:'b1', pg_temp.u('ann'), 'Harmattan Club', 'pu-harmattan'), (:'b2', pg_temp.u('ben'), 'Lantern Room', 'pu-lantern');
 INSERT INTO public.brand_team_members (brand_id, user_id, role, invited_at, accepted_at)
 SELECT b, pg_temp.u(l), 'brand_admin', now(), t FROM (VALUES (:'b1'::uuid, 'ann', now() - interval '3 days'), (:'b1', 'ben', now() - interval '3 days'), (:'b2', 'ben', now() - interval '1 day'), (:'b1', 'cat', now())) x(b, l, t);
+-- A push goes to everyone there is, so whoever another suite left behind steps aside until the rollback.
+DELETE FROM public.brand_team_members WHERE user_id NOT IN (SELECT id FROM who);
+DELETE FROM public.profiles WHERE id NOT IN (SELECT id FROM who);
+DELETE FROM public.notification_outbox;
 SET LOCAL session_replication_role = origin;
 SELECT pg_temp.sign_in(pg_temp.u('ada'));
 CREATE FUNCTION pg_temp.push(p jsonb) RETURNS jsonb LANGUAGE sql AS $f$ SELECT public.admin_push_save_v1(NULL, NULL, '{"title": "Payments moved", "body": "See the new page.", "audience": "hosts"}'::jsonb || p) $f$;
