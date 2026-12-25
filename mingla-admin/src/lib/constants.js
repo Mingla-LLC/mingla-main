@@ -186,6 +186,8 @@ export const NAV_GROUPS = [
       { id: "brands",                    label: "Brands",             icon: "Building2" },
       { id: "claims",                    label: "Venue claims",       icon: "MapPinCheck" }, // #4711: opens Brands > Venue claims
       { id: "business-offerings",        label: "Offerings",          icon: "CalendarDays" },
+      // #5023: what else is on in each city, for hosts there. (Explorer's own is "City and event report".)
+      { id: "host-city-report",          label: "Host city report",   icon: "ScanSearch" },
     ],
   },
   {

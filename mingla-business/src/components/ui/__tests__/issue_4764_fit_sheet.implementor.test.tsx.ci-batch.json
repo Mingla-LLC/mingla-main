@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "kind": "ci-batch-suite",
+  "ownerIssue": "#4764",
+  "suite": {
+    "id": "issue-4764-fit-sheet-behaviour",
+    "class": "business-node22-ignore-scripts",
+    "originPaths": [
+      "mingla-business/src/**",
+      "mingla-business/app/**",
+      "mingla-business/jest.config.cjs"
+    ],
+    "steps": [
+      {
+        "name": "Host bottom sheets fit their content, scroll past the maximum height and keep their buttons pinned",
+        "cwd": "mingla-business",
+        "run": "npx jest --runInBand app/__tests__/issue_4764_cancel_ticket_fit_sheet.implementor.test.tsx src/components/guests/__tests__/issue_4764_filter_fit_sheet.implementor.test.tsx src/components/minglaTeam/__tests__/issue_4764_work_card_fit_sheet.implementor.test.tsx src/components/sites/setup/__tests__/issue_4764_all_steps_fit_sheet.implementor.test.tsx src/components/support/__tests__/issue_4764_hand_off_fit_sheet.implementor.test.tsx src/components/ui/__tests__/issue_4764_fit_sheet.implementor.test.tsx src/components/ui/__tests__/issue_4764_fit_sheet_web.implementor.test.tsx src/components/venue/__tests__/issue_4764_order_detail_fit_sheet.implementor.test.tsx src/components/venue/station/__tests__/issue_4764_sold_out_fit_sheet.implementor.test.tsx src/components/venue/__tests__/issue_4764_reservation_detail_fit_sheet.implementor.test.tsx src/components/waitlist/__tests__/issue_4764_join_waitlist_fit_sheet.implementor.test.tsx src/features/phone-contacts/__tests__/issue_4764_phone_contacts_fit_sheet.implementor.test.tsx",
+        "commandId": "assert:issue-4764-fit-sheet-behaviour:01",
+        "invocation": {
+          "kind": "raw-shell",
+          "command": "bash",
+          "argv": [
+            "-c",
+            "npx jest --runInBand app/__tests__/issue_4764_cancel_ticket_fit_sheet.implementor.test.tsx src/components/guests/__tests__/issue_4764_filter_fit_sheet.implementor.test.tsx src/components/minglaTeam/__tests__/issue_4764_work_card_fit_sheet.implementor.test.tsx src/components/sites/setup/__tests__/issue_4764_all_steps_fit_sheet.implementor.test.tsx src/components/support/__tests__/issue_4764_hand_off_fit_sheet.implementor.test.tsx src/components/ui/__tests__/issue_4764_fit_sheet.implementor.test.tsx src/components/ui/__tests__/issue_4764_fit_sheet_web.implementor.test.tsx src/components/venue/__tests__/issue_4764_order_detail_fit_sheet.implementor.test.tsx src/components/venue/station/__tests__/issue_4764_sold_out_fit_sheet.implementor.test.tsx src/components/venue/__tests__/issue_4764_reservation_detail_fit_sheet.implementor.test.tsx src/components/waitlist/__tests__/issue_4764_join_waitlist_fit_sheet.implementor.test.tsx src/features/phone-contacts/__tests__/issue_4764_phone_contacts_fit_sheet.implementor.test.tsx"
+          ]
+        },
+        "exceptionRationale": "New self-registering execution replaces a legacy workflow registry edit."
+      }
+    ],
+    "lifecycle": "batched-active",
+    "ownerIssue": "#4764",
+    "runtime": {
+      "name": "node",
+      "version": "22"
+    },
+    "setupProfile": "business-node22-ignore-scripts",
+    "cwd": "mingla-business",
+    "envNames": [],
+    "isolation": "clean-worktree",
+    "expectedFiles": [
+      "mingla-business/app/__tests__/issue_4764_cancel_ticket_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/guests/__tests__/issue_4764_filter_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/minglaTeam/__tests__/issue_4764_work_card_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/sites/setup/__tests__/issue_4764_all_steps_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/support/__tests__/issue_4764_hand_off_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/ui/__tests__/issue_4764_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/ui/__tests__/issue_4764_fit_sheet_web.implementor.test.tsx",
+      "mingla-business/src/components/venue/__tests__/issue_4764_order_detail_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/venue/__tests__/issue_4764_reservation_detail_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/venue/station/__tests__/issue_4764_sold_out_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/components/waitlist/__tests__/issue_4764_join_waitlist_fit_sheet.implementor.test.tsx",
+      "mingla-business/src/features/phone-contacts/__tests__/issue_4764_phone_contacts_fit_sheet.implementor.test.tsx"
+    ],
+    "externalReferenceFiles": [
+      "mingla-business/jest.config.cjs"
+    ],
+    "requiredContext": "CI batch: business-node22-ignore-scripts",
+    "timingSeconds": {
+      "p50": 20,
+      "p95": 90,
+      "evidence": "Local targeted run 2026-12-24"
+    },
+    "generatedPaths": [
+      "suite-results.json"
+    ],
+    "exceptionRationale": "Raw shell preserves the reviewed assertion while this self-registering suite replaces a legacy workflow registry edit.",
+    "timeoutSeconds": 300
+  }
+}

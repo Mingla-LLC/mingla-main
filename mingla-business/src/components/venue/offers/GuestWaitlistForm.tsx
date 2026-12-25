@@ -191,6 +191,7 @@ export function GuestWaitlistForm({
       <Input value={name} onChangeText={setName} placeholder="Name" accessibilityLabel="Name, required" onFocus={revealFocusedField} testID={`${testID}-name`} />
       <PhoneInput
         smartEntry
+        showDoneAccessory={false}
         value={phone}
         countryCode={country}
         onChangePhone={setPhone}

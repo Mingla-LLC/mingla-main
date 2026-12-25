@@ -117,7 +117,6 @@ const EXPECTED_ALLOWLISTED_FILES = [
   // file ever does trip a pattern, CI will say so instead of waving it through.
   "mingla-business/src/components/brand/PartnerClientBrandCreationFlow.tsx",
   "mingla-business/src/components/experience/ExperienceCreatorWizard.tsx",
-  "mingla-business/src/components/waitlist/JoinWaitlistSheet.tsx",
   // #1841 — the ONE new entry, granted because no keyboard-aware virtualised
   // container exists in react-native-keyboard-controller. Reason is written at
   // the marker; follow-up is #1873. Delete both together.

@@ -265,9 +265,12 @@ module.exports = {
     //   "Loading local drafts…" (create.tsx), a deliberate copy change the quarantined pin never saw.
     "orch_1165_keyboard_toolbar_mount_coverage\\.test\\.ts$", // invariant -> i-1047-biz-keyboard-toolbar-keyed-offset.mjs
     // moved: app/_layout.tsx, src/components/ui/SheetMobile.tsx, src/components/ui/Modal.tsx,
-    //   src/components/auth/BusinessWelcomeScreen.tsx, src/components/waitlist/JoinWaitlistSheet.tsx,
+    //   src/components/auth/BusinessWelcomeScreen.tsx,
     //   src/components/groupChat/GroupChatPanel.tsx,
     //   src/components/brand/BrandPaystackOnboardView.tsx, src/screens/ari/AriChatScreen.tsx
+    // dropped: src/components/waitlist/JoinWaitlistSheet.tsx — #4764 removed its own keyboard listener and
+    //   its 42; the shared sheet clears the keyboard. SUCCESSOR: src/components/ui/SheetScrollLayout.tsx, with
+    //   issue_4764_join_waitlist_fit_sheet.implementor.test.tsx, and orch-0892 bans a listener coming back.
     // dropped: src/components/support/SupportThread.native.tsx — #4734 deleted it (the support thread now
     //   renders on the shared Host chat kit). SUCCESSOR: src/components/hostChat/HostChatComposer.tsx
     //   (HostChatKeyboardFrame), a target of the same gate under rule (D): it imports DONE_BAR_OCCUPIED

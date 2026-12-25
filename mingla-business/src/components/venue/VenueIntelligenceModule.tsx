@@ -83,6 +83,11 @@ import {
 import { VenueOrganicEngagementSection } from "./VenueOrganicEngagementSection";
 import { venueTimezoneLabel } from "./venueTimezoneLabel";
 
+// #5023 — the City report tile, on demand.
+const CityReportTile = React.lazy(() =>
+  import("../cityReport/CityReportChunk").then((m) => ({ default: m.CityReportTile })),
+);
+
 const MANAGER_PLUS_RANK = BRAND_ROLE_RANK.event_manager; // 40
 
 const SPARKLINE_RECENT_BAR_COUNT = 5;
@@ -404,6 +409,14 @@ export function VenueIntelligenceModule({
             accessibilityLabel="Message your guests"
             testID="venue-overview-message-guests"
           />
+        </View>
+      ) : null}
+
+      {brandId !== null && venueId !== null ? (
+        <View style={styles.cityReport}>
+          <React.Suspense fallback={null}>
+            <CityReportTile kind="venue" id={venueId} brandId={brandId} />
+          </React.Suspense>
         </View>
       ) : null}
 
@@ -959,6 +972,7 @@ const styles = StyleSheet.create({
     gap: space[2],
   },
   // ORCH-1190 #7 — top-of-Overview blast button row.
+  cityReport: { marginBottom: space[5] },
   blastRow: {
     flexDirection: "row",
     marginBottom: space[5],

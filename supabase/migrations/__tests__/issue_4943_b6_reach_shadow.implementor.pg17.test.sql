@@ -515,7 +515,7 @@ $t7a$;
 -- 15 clean UTC days (today-14 .. today), 100 refreshes and every scheduled
 -- flush (1440) a day per scope; today's newest flush is now.
 INSERT INTO public.brand_reach_shadow_daily(day,scope,ttl_only_refreshes,changed_digests,flushes,expected_runs,first_at,last_at,last_flush_at)
-SELECT d::date,sc,100,0,1440,1440,d+interval '1 hour',d+interval '23 hours',LEAST(d+interval '23 hours',statement_timestamp())
+SELECT d::date,sc,100,0,1440,1440,d+interval '1 hour',d+interval '23 hours',CASE WHEN d::date=(statement_timestamp() AT TIME ZONE 'UTC')::date THEN statement_timestamp() ELSE d+interval '23 hours' END
   FROM generate_series(((statement_timestamp() AT TIME ZONE 'UTC')::date-14)::timestamp,((statement_timestamp() AT TIME ZONE 'UTC')::date)::timestamp,interval '1 day') g(dd)
   CROSS JOIN LATERAL (SELECT g.dd AT TIME ZONE 'UTC' AS d) x
   CROSS JOIN (VALUES('follower'),('extended')) s(sc);

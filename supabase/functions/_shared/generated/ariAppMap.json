@@ -310,6 +310,7 @@
       "capability_keys": [
         "account-delete",
         "account-settings",
+        "loyalty-card",
         "social-follow-brands"
       ]
     },
@@ -393,7 +394,9 @@
       "title": "Loyalty",
       "title_source": "path",
       "file": "mingla-business/app/brand/[id]/loyalty/index.tsx",
-      "capability_keys": []
+      "capability_keys": [
+        "loyalty-card"
+      ]
     },
     {
       "pattern": "/brand/[id]/loyalty/came/[eventId]",
@@ -802,6 +805,17 @@
       ]
     },
     {
+      "pattern": "/city-report/[kind]/[id]",
+      "params": [
+        "kind",
+        "id"
+      ],
+      "title": "City report",
+      "title_source": "path",
+      "file": "mingla-business/app/city-report/[kind]/[id].tsx",
+      "capability_keys": []
+    },
+    {
       "pattern": "/connect-account-management",
       "params": [],
       "title": "Connect account management",
@@ -1016,6 +1030,7 @@
       "title_source": "path",
       "file": "mingla-business/app/event/[id]/orders/index.tsx",
       "capability_keys": [
+        "loyalty-card",
         "venues-qr-ordering"
       ]
     },
@@ -1029,6 +1044,7 @@
       "title_source": "path",
       "file": "mingla-business/app/event/[id]/orders/[oid]/index.tsx",
       "capability_keys": [
+        "loyalty-card",
         "venues-qr-ordering"
       ]
     },
@@ -2067,6 +2083,7 @@
     "help-ideas-and-questions": "1. In the Mingla Host app open Account, then \"Help & Support\", then the \"Community\" tab.\n2. Tap \"Ideas\" to see ideas with their status and vote count. Tap \"Vote\" (it changes to \"Voted\") to back one. Tap \"Suggest an idea\", add a title and details, then \"Suggest idea\". While typing a title, similar ideas appear under \"Vote instead?\" so you can vote on an existing one.\n3. Tap \"Questions\" to browse. Tap \"Ask a question\", add a title and details, then \"Ask question\".\n4. Open any post to read replies, write an answer or comment and tap \"Reply\". On your own question you can tap \"Accept answer\".\n5. On someone else's post tap \"Report\" or \"Block author\". If one of your posts was held back, tap \"Appeal decision\".",
     "help-support": "1. In the Mingla Host app open Account, then \"Help & Support\", then the \"Support\" tab.\n2. A banner shows \"Support is online\" or that Support is away and will reply when back.\n3. Under \"Need a hand?\", type a short subject (for example payouts or a stuck event) and tap \"Start a chat\".\n4. In the chat, type in \"Write a message\" and tap \"Send\". Replies from Mingla appear in the same thread.\n5. Reopen any earlier chat from \"My support requests\"; each one shows its status and last update date.",
     "help-video-guides": "Website: go to usemingla.com/help. Use the search box (\"What are you trying to do?\") or the intent chips, or browse by chapter. Open a video to watch it and read \"What happens in this video\" step by step.\n\nHost app: open Account, then \"Help & Support\", then the \"Guides\" tab. Five featured guides show first; tap one to play it in the app. Tap \"View more\" to see all guides by chapter and search with \"Search the full Mingla Host video library\". Tap \"Help Centre videos\" to open the website in your browser.",
+    "loyalty-card": "Hosts: start a program\n1. In the Host app or on host.usemingla.com, open Blast, then Loyalty.\n2. Pick Visits or Points. If one is already on the card, press \"Add a program\" first.\n3. Press \"Add a reward\", say what guests get and what it's worth, then press \"Use this reward\". Pick something staff can hand over.\n4. Fill in the usual spend and how much to give back. Mingla works out how many visits or points it takes and what it could cost.\n5. Press \"Save\", then \"Start it\". Press \"Start it\" again to confirm.\n\nHosts: change or stop a program\n6. Open the program and press \"Edit\". Press \"See what changes\", check it, then save.\n7. Press \"Stop new people\" to let only the people already collecting carry on. Press \"Close this program\", then \"Close and tell them\", to end it. \"Delete\" shows only while nobody is collecting.\n\nDoor staff: give a reward\n8. Check guests in as usual. Stamps and points land by themselves, and any reward that's ready shows with the guest's card. If a guest is already in, find them on the guest list and press \"Loyalty card\".\n9. Hand over the reward and press \"Given\". If you can't, press \"Can't give it now\" and pick a reason. The guest keeps the reward.\n\nHosts: fix a missing stamp\n10. If guests weren't scanned, open Loyalty within 7 days of the event and tick who came. For one person, open \"Regulars\", pick them and press \"Add a visit\". Guests who say a stamp is missing show on the Loyalty page too.\n\nGuests\n11. In the Mingla app, open Profile, then \"Loyalty cards\". It shows once you have a card.\n12. For a Visits reward, get checked in and staff hand it over. For a Points reward, open the card at the event, press \"Use\", then \"Use it now\", and show staff within 10 minutes.\n13. If a stamp is missing, open the card and press \"Missing a stamp?\". If staff marked a reward as given and you didn't get it, press \"I didn't get it\".\n\nMingla staff\n14. In Mingla Admin, open Orders and find Loyalty cards. Search for the brand, press \"Open\" and type a reason. Every look and change is logged.\n15. Owners and admins of Mingla Admin can press \"Change who has loyalty\" to set a brand to Off, Pilot or On. They can also stop new people, stop the clock, and add or take off a visit. Partners can only look.",
     "marketing-analytics": "Open Mingla Host Home for Home Pulse, live activity, recent work, lifetime sales and ad results. Open Analytics for traffic, actions and completed outcomes by listing type and date window. From a supported listing, open Insights to see that listing's page traffic and outcomes. Refresh on web or pull down on mobile.",
     "marketing-buyer-blasts": "1. Open the event in Mingla Host and tap the \"Blasts\" tile (\"Message ticket buyers\"). The Blasts screen lists the event's buyers with a count such as \"12 buyers · 10 reachable\".\n2. Tap \"Send Blast (N)\" at the bottom. The campaign composer opens with the audience set to \"Event buyers\".\n3. Write a subject and message (the Email tab is selected by default), then tap \"Preview email\" to check it.\n4. Choose \"Now\" or pick a time with the schedule chip, then tap \"Send now\" or \"Schedule\" and confirm in the review sheet.\n5. To message every buyer of the brand instead, open the brand page, tap \"Blasts\" (\"Message your event buyers about what's next\"), then \"Send Blast (N)\". You can also start from Blast tab > Campaigns > \"New campaign\" and pick an audience under \"Automatic\" (\"Buyers of <event name>\" or \"All buyers of <brand>\").\n6. Track results under Blast tab > Campaigns: tap a sent campaign to see accepted, delivered, opened, clicked, bounced and unsubscribed counts.\nThe same steps work on iOS, Android and web.",
     "marketing-campaigns": "1. In Mingla Host, open the \"Blast\" tab. Its sub-tabs are \"Overview\", \"People\", \"Campaigns\", \"Templates\" and \"Ads\".\n2. Tap \"New campaign\" (on Overview or Campaigns).\n3. Tap \"Pick an audience\" and choose who gets it: \"Your Book\", a saved group under \"Groups\", \"Followers\" or \"Friends of followers\" (when available), or an automatic buyer group such as \"Buyers of <event name>\".\n4. Keep the \"Email\" tab selected, write a subject and message. Use the toolbar to add links, images, dividers, or \"From template…\".\n5. Tap \"Preview email\". Choose \"Now\" or pick a send time, then tap \"Send now\" or \"Schedule\" and confirm in the review sheet. For Your Book, groups and followers the review sheet shows reach, cost and how many emails are left this month.\n6. Your work auto-saves; tap \"Save draft\" any time. Under Campaigns, filter by \"All\", \"Scheduled\", \"Sent\", \"Drafts\" or \"Failed\"; tap \"Resume\" on a draft, \"Cancel\" on a scheduled send, or \"Delete\" on a failed one.\n7. Tap a campaign to see its report: total audience, accepted, delivered, opened, clicked, bounced, marked as spam, unsubscribed, link clicks, and every recipient's status. Overview shows totals for the last 30 days.\nWorks the same on iOS, Android and web (web adds keyboard shortcuts in the composer).",

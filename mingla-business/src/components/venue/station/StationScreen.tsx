@@ -33,12 +33,13 @@ import { openFloorPdf } from "../../../utils/floorPdf";
 import { ScrollView } from "../../../wrappers/SmartScrollView";
 import { Button } from "../../ui/Button";
 import { CenteredState } from "../../ui/CenteredState";
+import { FitSheet } from "../../ui/FitSheet";
 import { Sheet } from "../../ui/Sheet";
 import { Spinner } from "../../ui/Spinner";
 import { Toast } from "../../ui/Toast";
 import { StationBoard, type StationBanner } from "./StationBoard";
 import { StationStart } from "./StationStart";
-import { StationSoldOutBody } from "./StationSoldOut";
+import { StationSoldOutBody, StationSoldOutHeader } from "./StationSoldOut";
 import { STOCK_COPY, stockErrorCopy } from "../stock/stockCopy";
 import { setStationSoldOut, StockError } from "../../../services/venueStockService";
 import { STATION_COPY, stationErrorCopy } from "./stationCopy";
@@ -81,6 +82,7 @@ export function StationScreen({ venueId, initialStation, startedOnLoad }: Statio
   const [muteOpen, setMuteOpen] = useState(false);
   // #4490 O5 part C (T15): "Mark sold out", and the "{item} is sold out" banner with Undo.
   const [soldOutOpen, setSoldOutOpen] = useState(false);
+  const [soldOutSearch, setSoldOutSearch] = useState("");
   const [soldOutDone, setSoldOutDone] = useState<{ menuItemId: string; name: string } | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -321,7 +323,10 @@ export function StationScreen({ venueId, initialStation, startedOnLoad }: Statio
         banner={banner}
         muteLabel={muted && mutedTime !== null ? STATION_COPY.soundOffUntil(mutedTime) : STATION_COPY.mute}
         onMute={() => (muted ? setMutedUntil(null) : setMuteOpen(true))}
-        onSoldOut={() => setSoldOutOpen(true)}
+        onSoldOut={() => {
+          setSoldOutSearch("");
+          setSoldOutOpen(true);
+        }}
         ageOf={(t) => ageSeconds(t.sentAt, now, offset)}
         ringOn={reduceMotion || Math.floor(now / 1000) % 2 === 0}
         busyKey={busyKey}
@@ -349,20 +354,24 @@ export function StationScreen({ venueId, initialStation, startedOnLoad }: Statio
       <Sheet visible={muteOpen} onClose={() => setMuteOpen(false)} testID="station-mute-sheet">
         <MuteSheetBody onMute={mute} onClose={() => setMuteOpen(false)} />
       </Sheet>
-      <Sheet visible={soldOutOpen} onClose={() => setSoldOutOpen(false)} testID="station-sold-out-sheet">
+      <FitSheet visible={soldOutOpen} onClose={() => setSoldOutOpen(false)} testID="station-sold-out-sheet"
+        keyboardAware holdTallest
+        header={soldOutOpen ? (
+          <StationSoldOutHeader search={soldOutSearch} onSearch={setSoldOutSearch} onClose={() => setSoldOutOpen(false)} />
+        ) : null}>
         {soldOutOpen ? (
           <StationSoldOutBody
             venueId={venueId}
             station={choice}
+            search={soldOutSearch}
             timeOf={(iso) => venueTime(Date.parse(iso), board?.timezone ?? null) ?? "--"}
-            onClose={() => setSoldOutOpen(false)}
             onMarked={(item) => {
               setSoldOutOpen(false);
               setSoldOutDone(item);
             }}
           />
         ) : null}
-      </Sheet>
+      </FitSheet>
       <Toast visible={toast !== null} kind={toast?.kind ?? "info"} message={toast?.message ?? ""}
         onDismiss={() => setToast(null)} testID="station-toast" />
     </View>

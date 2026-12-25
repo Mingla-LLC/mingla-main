@@ -47,6 +47,7 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { UNSAVED_CHANGES_DIALOG } from "../../utils/unsavedChangesGuard";
 import { GlassCard } from "../ui/GlassCard";
 import { Icon } from "../ui/Icon";
+import { FitSheet } from "../ui/FitSheet";
 import { Sheet } from "../ui/Sheet";
 import type { MultiDateEntry } from "../../store/draftEventStore";
 import {
@@ -419,14 +420,18 @@ const WaitlistEntriesSheet: React.FC<WaitlistEntriesSheetProps> = ({
   entries,
   onClose,
 }) => (
-  <Sheet visible={visible} onClose={onClose} snapPoint="full">
+  <FitSheet
+    visible={visible}
+    onClose={onClose}
+    testID="waitlist-entries-sheet"
+    header={<Text style={[styles.sheetTitle, styles.waitlistSheetHead]}>Waitlist signups</Text>}
+  >
     <View style={styles.waitlistSheetBody}>
-      <Text style={styles.sheetTitle}>Waitlist signups</Text>
       {entries.slice(0, 25).map((entry) => (
         <WaitlistEntryRow key={entry.id} entry={entry} />
       ))}
     </View>
-  </Sheet>
+  </FitSheet>
 );
 
 // ---- TicketTierEditSheet (main export) ------------------------------
@@ -2085,10 +2090,9 @@ const styles = StyleSheet.create({
     fontSize: type.caption.fontSize,
     color: color.text3,
   },
+  waitlistSheetHead: { paddingTop: space[6] },
   waitlistSheetBody: {
-    flex: 1,
     // #4420: the Sheet owns the 20 side padding.
-    paddingTop: space[6],
     gap: space[2],
   },
 

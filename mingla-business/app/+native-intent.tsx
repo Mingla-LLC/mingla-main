@@ -106,6 +106,7 @@ const SERVED_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   "checkout",
   "checkout-experience",
   "checkout-trip",
+  "city-report",
   "connect-account-management",
   "connect-onboarding",
   "connect-partner-account-management",

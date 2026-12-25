@@ -54,6 +54,8 @@ const AUTH_SCOPED_HOOK_FILES = [
   // (biz_order_money_lines, biz_order_disputes; both answer only for brands the
   // caller (auth.uid()) can read). Fold isAuthReady into enabled.
   "useOrderMoney.ts",
+  // #5023: the City report (city_report_read / city_report_hide_item); each checks auth.uid() is on the brand's team.
+  "useCityReport.ts",
   // #4928 — the host's unfinished checkouts (biz_unfinished_checkout_summary / _list,
   // biz_event_recovered_order_ids, biz_marketing_unfinished_quote_v1) and the Checkout reminders
   // settings (biz_checkout_reminder_settings_get); each checks auth.uid() and a brand rank.

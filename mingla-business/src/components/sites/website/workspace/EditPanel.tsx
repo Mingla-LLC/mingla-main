@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { color, radius, space } from "../../../../constants/designSystem";
-import { Sheet } from "../../../ui/Sheet";
+import { FitSheet } from "../../../ui/FitSheet";
 import { Banner, Chip, Field, MiniButton, Skeleton, WButton, ui } from "../ui";
 import { WebsiteIcon } from "../WebsiteIcon";
 import { PhotoChooser } from "../PhotoField";
@@ -403,9 +403,15 @@ function AddSectionSheet({ ws, visible, onClose }: { ws: Workspace; visible: boo
   const [photoFor, setPhotoFor] = useState<{ type: string; label: string } | null>(null);
   return (
     <>
-      <Sheet visible={visible} onClose={onClose} presentation="modal" snapPoint="full" testID="add-section-sheet">
+      <FitSheet
+        visible={visible}
+        onClose={onClose}
+        presentation="modal"
+        testID="add-section-sheet"
+        header={<Text style={[styles.sheetTitle, styles.sheetHead]} role="heading" aria-level={2}>Add a section</Text>}
+        footer={<WButton label="Cancel" variant="ghost" onPress={onClose} testID="add-section-cancel" />}
+      >
         <View style={styles.sheet} accessibilityLabel="Add a section">
-          <Text style={styles.sheetTitle} role="heading" aria-level={2}>Add a section</Text>
           <Text style={parts.body}>{after ? `It goes below “${after.label}” with starter words. You can move it afterwards.` : "It goes at the top of the page with starter words."}</Text>
           {catalog.isLoading ? <View role="status" accessibilityLabel="Loading sections"><Skeleton height={56} style={styles.skeleton} /><Skeleton height={56} /></View> : null}
           {catalog.isError ? (
@@ -436,9 +442,8 @@ function AddSectionSheet({ ws, visible, onClose }: { ws: Workspace; visible: boo
             </Pressable>
           ))}
           {offered?.coverNote ? <Text style={parts.small} testID="add-section-cover-note">{offered.coverNote}</Text> : null}
-          <WButton label="Cancel" variant="ghost" onPress={onClose} testID="add-section-cancel" />
         </View>
-      </Sheet>
+      </FitSheet>
       <PhotoChooser
         visible={photoFor !== null}
         onClose={() => setPhotoFor(null)}
@@ -490,7 +495,8 @@ const styles = StyleSheet.create({
   rows: { gap: space[2] },
   row: { gap: 6, padding: space[2], borderRadius: radius.xs, borderWidth: 1, borderColor: ui.cardBorder },
   editorActions: { flexDirection: "row", flexWrap: "wrap", gap: space[2], marginTop: space[2] },
-  sheet: { gap: space[3] },
+  sheetHead: { paddingBottom: space[3] },
+  sheet: { gap: space[3], paddingBottom: space[3] },
   sheetTitle: { fontSize: 20, lineHeight: 28, fontWeight: "700", color: ui.t1 },
   catalogRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: space[3], paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: ui.cardBorder, backgroundColor: ui.card },
 });

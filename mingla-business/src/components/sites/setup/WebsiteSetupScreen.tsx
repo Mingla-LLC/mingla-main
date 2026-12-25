@@ -21,6 +21,7 @@ import { useCurrentBrandStore } from "../../../store/currentBrandStore";
 import { withReturnTo } from "../../../utils/brandEditReturn";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SafeScreen } from "../../ui/SafeScreen";
+import { FitSheet } from "../../ui/FitSheet";
 import { Sheet } from "../../ui/Sheet";
 import { ScrollView } from "../../../wrappers/SmartScrollView";
 import { useWebsite } from "../website/WebsiteContext";
@@ -606,13 +607,13 @@ export function WebsiteSetupScreen({ step, search, planQuery, grant, onHeartbeat
           </View>
         ) : null}
       </View>
-      <Sheet visible={showSteps} onClose={() => setShowSteps(false)} snapPoint="half">
+      <FitSheet visible={showSteps} onClose={() => setShowSteps(false)}>
         <View style={styles.sheetBody}>
           <CardTitle>All steps</CardTitle>
           <SetupStepList steps={status.steps} active={activeStep} canManage={canManage} published={published} onSelect={(key) => goStep(key)} />
           {active ? <View style={styles.hidden}><SetupMark step={active} /></View> : null}
         </View>
-      </Sheet>
+      </FitSheet>
       {/* The form stays mounted behind Ari, so an answer shows up in its field. */}
       <Sheet visible={ariOpen} onClose={() => setAriOpen(false)} snapPoint="full">
         <View style={styles.flex} testID="setup-ari-sheet">{ariPanel}</View>

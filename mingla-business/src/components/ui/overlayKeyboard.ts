@@ -51,11 +51,13 @@ export const keyboardSheetHeight = (
   keyboardHeight: number,
   screenHeight: number,
   topInset: number,
+  // #4764 — a content-sized sheet asks to keep all of its content visible.
+  minVisible: number = MIN_SHEET_VISIBLE_ABOVE_KEYBOARD,
 ): number => {
   const resting = clampOverlayHeight(restingHeight, screenHeight, topInset);
   if (keyboardHeight <= 0) return resting;
   const covered = keyboardHeight + DONE_BAR_OCCUPIED;
-  const needed = covered + MIN_SHEET_VISIBLE_ABOVE_KEYBOARD;
+  const needed = covered + Math.max(MIN_SHEET_VISIBLE_ABOVE_KEYBOARD, minVisible);
   return resting >= needed ? resting : clampOverlayHeight(needed, screenHeight, topInset);
 };
 

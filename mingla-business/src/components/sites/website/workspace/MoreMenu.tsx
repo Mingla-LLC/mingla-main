@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { color, radius, scrim, space } from "../../../../constants/designSystem";
-import { Sheet } from "../../../ui/Sheet";
+import { FitSheet } from "../../../ui/FitSheet";
 import { Chip, ui } from "../ui";
 import { WebsiteIcon, type WebsiteIconName } from "../WebsiteIcon";
 import { WORKSPACE_DETAIL_LABELS, type WorkspaceDetail } from "../../../../sites/workspaceRoute";
@@ -96,9 +96,9 @@ export function MoreMenu({ visible, phone, items, onDetail, onClose }: {
 
   if (phone) {
     return (
-      <Sheet visible={visible} onClose={onClose} snapPoint="full" testID="more-sheet">
+      <FitSheet visible={visible} onClose={onClose} testID="more-sheet">
         <View style={styles.sheet} role="menu" accessibilityLabel="More for your website">{rows}</View>
-      </Sheet>
+      </FitSheet>
     );
   }
   if (!visible) return null;

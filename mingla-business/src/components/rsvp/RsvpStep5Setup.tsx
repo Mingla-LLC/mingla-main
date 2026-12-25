@@ -693,9 +693,10 @@ const styles = StyleSheet.create({
     borderRadius: radiusTokens.lg,
     overflow: "hidden",
     marginTop: space[2],
-    backgroundColor: color.accentText,
+    // #4764: a tint, never a text token, so the light text on it can be read.
+    backgroundColor: color.accentTint,
     borderWidth: 1,
-    borderColor: color.accentText,
+    borderColor: color.accentLine,
   },
   connectHeading: {
     fontSize: type.small.fontSize,

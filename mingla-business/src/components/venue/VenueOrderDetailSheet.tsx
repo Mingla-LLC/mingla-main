@@ -27,7 +27,7 @@ import {
 } from "../../constants/designSystem";
 import { formatCurrency } from "../../utils/currency";
 import { LazyHostOrderMoney } from "../money/LazyOrderMoney";
-import { Sheet } from "../ui/Sheet";
+import { FitSheet } from "../ui/FitSheet";
 import { OrderSoldOutSection } from "./stock/OrderSoldOutSection";
 import {
   VENUE_ORDER_ACTION_LABEL,
@@ -114,16 +114,57 @@ export function VenueOrderDetailSheet({
   const destructive = actions.filter((a) =>
     VENUE_ORDER_DESTRUCTIVE_ACTIONS.includes(a)
   );
+  // A refusal sits with the pinned buttons, so it's in view however far the order scrolls.
+  const hasFoot = actions.length > 0 || actionError !== null;
   const declineReady = declineNote.trim().length >= DECLINE_MIN_CHARS;
 
   return (
-    <Sheet
+    <FitSheet
       visible={visible}
       onClose={onClose}
-      snapPoint={0.85}
+      keyboardAware
       testID={testID ?? "venue-order-detail-sheet"}
+      footer={!hasFoot ? null : (
+        <View style={styles.foot}>
+          {safe.length > 0 ? (
+            <View style={styles.actionRow}>
+              {safe.map((a) => (
+                <ActionButton
+                  key={a}
+                  action={a}
+                  armed={false}
+                  onPress={handlePress}
+                  disabled={acting}
+                />
+              ))}
+            </View>
+          ) : null}
+          {destructive.length > 0 ? (
+            <View style={styles.actionRow}>
+              {destructive.map((a) => (
+                <ActionButton
+                  key={a}
+                  action={a}
+                  armed={armedAction === a}
+                  onPress={handlePress}
+                  disabled={acting}
+                />
+              ))}
+            </View>
+          ) : null}
+          {actionError !== null ? (
+            <Text
+              style={styles.escalation}
+              accessibilityLiveRegion="polite"
+              testID="venue-order-detail-error"
+            >
+              {actionError}
+            </Text>
+          ) : null}
+        </View>
+      )}
     >
-      <View style={styles.body}>
+      <View style={[styles.body, hasFoot ? styles.bodyAboveFoot : null]}>
         <Text style={styles.destination}>{destination}</Text>
         {venueName !== null ? (
           <Text style={styles.venue}>{venueName}</Text>
@@ -206,7 +247,7 @@ export function VenueOrderDetailSheet({
                   value={declineNote}
                   onChangeText={setDeclineNote}
                   placeholder="Why not? (needed to decline)"
-                  placeholderTextColor={color.text4}
+                  placeholderTextColor={color.text2}
                   style={styles.noteInput}
                   multiline
                   accessibilityLabel="Reason for declining the refund"
@@ -259,52 +300,13 @@ export function VenueOrderDetailSheet({
           </View>
         ) : null}
 
-        {actionError !== null ? (
-          <Text
-            style={styles.escalation}
-            accessibilityLiveRegion="polite"
-            testID="venue-order-detail-error"
-          >
-            {actionError}
-          </Text>
-        ) : null}
-
         {actions.length === 0 ? (
           <Text style={styles.terminalNote}>
             This order is {presentation.label.toLowerCase()} — nothing left to do.
           </Text>
-        ) : (
-          <>
-            {safe.length > 0 ? (
-              <View style={styles.actionRow}>
-                {safe.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={false}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-            {destructive.length > 0 ? (
-              <View style={styles.actionRow}>
-                {destructive.map((a) => (
-                  <ActionButton
-                    key={a}
-                    action={a}
-                    armed={armedAction === a}
-                    onPress={handlePress}
-                    disabled={acting}
-                  />
-                ))}
-              </View>
-            ) : null}
-          </>
-        )}
+        ) : null}
       </View>
-    </Sheet>
+    </FitSheet>
   );
 }
 
@@ -349,6 +351,14 @@ function ActionButton({
 const styles = StyleSheet.create({
   body: {
     padding: space[4],
+    gap: space[2],
+  },
+  bodyAboveFoot: {
+    paddingBottom: space[2],
+  },
+  foot: {
+    paddingHorizontal: space[4],
+    paddingBottom: space[4],
     gap: space[2],
   },
   destination: {
@@ -430,7 +440,10 @@ const styles = StyleSheet.create({
     gap: space[1],
     padding: space[2],
     borderRadius: radius.md,
-    backgroundColor: color.accentText,
+    // #4764: a tint, never a text token, so the light text on it can be read.
+    backgroundColor: color.accentTint,
+    borderWidth: 1,
+    borderColor: color.accentLine,
   },
   refundTitle: {
     ...type.body,

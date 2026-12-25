@@ -34,7 +34,7 @@ export const TEAM_TABS = Object.freeze([
 
 // Platform health and Settings are one page each; a tab in a link names the
 // section to scroll to (old addresses: #/stripe-mode -> tab=stripe, …).
-export const PLATFORM_HEALTH_SECTIONS = Object.freeze(["problems", "providers", "stripe", "queue"]);
+export const PLATFORM_HEALTH_SECTIONS = Object.freeze(["problems", "providers", "stripe", "city-report", "queue"]);
 export const SETTINGS_SECTIONS = Object.freeze([
   "automatic-steps",
   "appearance",

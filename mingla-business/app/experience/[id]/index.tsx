@@ -160,6 +160,11 @@ const guestQuestionsTileLoading = (
   <ActionTile fill disabled icon="list" label="Guest questions" sub="Loading…" onPress={() => undefined} />
 );
 
+// #5023 — the City report tile loads on demand (route-local, so it stays out of the boot chunk).
+const CityReportTile = React.lazy(() =>
+  import("../../../src/components/cityReport/CityReportChunk").then((m) => ({ default: m.CityReportTile })),
+);
+
 export default function ExperienceDashboardRoute(): React.ReactElement {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -618,6 +623,11 @@ export default function ExperienceDashboardRoute(): React.ReactElement {
         {/* Pass 2 — revenue-left / payout-right summary (mirrors the event
             dashboard). Phone: above the tiles; desktop: the aside. */}
         {isWideDesktop ? null : moneyCard}
+        {!isDraft && canShowListingInsights ? (
+          <React.Suspense fallback={null}>
+            <CityReportTile kind="experience" id={experience.id} brandId={experience.brandId} />
+          </React.Suspense>
+        ) : null}
 
         {/* #4420 (TILE_MATRIX P10) — the shared tile page, labels through the
             experience lens ("Spots" not "Guests"). Public/Brand tiles only

@@ -31,7 +31,7 @@ import { formatCurrency } from "../../utils/currency";
 import { ScrollView } from "../../wrappers/SmartScrollView";
 import { Icon } from "../ui/Icon";
 import { PickerSheetHead } from "../ui/PickerSheetHead";
-import { Sheet } from "../ui/Sheet";
+import { FitSheet } from "../ui/FitSheet";
 import { Spinner } from "../ui/Spinner";
 import { Switch } from "../ui/Switch";
 import { Toast } from "../ui/Toast";
@@ -294,19 +294,22 @@ export const CheckoutRemindersSettings: React.FC<CheckoutRemindersSettingsProps>
         </Text>
       </ScrollView>
 
-      <Sheet
+      <FitSheet
         visible={picker !== null}
         onClose={() => setPicker(null)}
-        snapPoint={0.5}
         panelBackground={theme.field}
         testID="checkout-reminders-sheet"
+        header={
+          <View style={styles.sheetHead}>
+            <PickerSheetHead
+              title={pickerTitle}
+              onClose={() => setPicker(null)}
+              palette={{ primaryText: theme.text1, card: theme.field }}
+            />
+          </View>
+        }
       >
         <View style={styles.sheetBody}>
-          <PickerSheetHead
-            title={pickerTitle}
-            onClose={() => setPicker(null)}
-            palette={{ primaryText: theme.text1, card: theme.field }}
-          />
           {options.map((option) => {
             const on = option.key === selectedKey;
             return (
@@ -327,7 +330,7 @@ export const CheckoutRemindersSettings: React.FC<CheckoutRemindersSettingsProps>
             );
           })}
         </View>
-      </Sheet>
+      </FitSheet>
 
       <Toast
         visible={toast !== null}
@@ -398,7 +401,8 @@ const makeStyles = (theme: HostTheme) =>
     },
     secondaryButtonText: { ...type.body, fontWeight: "600", color: theme.secondaryText },
     hint: { ...type.caption, color: theme.text3 },
-    sheetBody: { paddingHorizontal: space[4], paddingTop: space[2], paddingBottom: space[8], gap: space[2] },
+    sheetHead: { paddingHorizontal: space[4], paddingVertical: space[2] },
+    sheetBody: { paddingHorizontal: space[4], paddingBottom: space[8], gap: space[2] },
     option: {
       minHeight: 52,
       flexDirection: "row",
