@@ -150,6 +150,11 @@ CREATE TABLE public.loyalty_balances (
   program_id uuid NOT NULL REFERENCES public.loyalty_programs(id) ON DELETE RESTRICT,
   -- The deal this guest was promised for the round they are on (visits).
   promise jsonb NOT NULL CHECK (jsonb_typeof(promise) = 'object'),
+  -- Check-ins that were undone can take a guest back to an earlier round. The
+  -- deals of the rounds they had already begun wait here, nearest first, so
+  -- filling that round again puts them where they were. The last one is the
+  -- round they were on, and a save adds its better parts to that one.
+  ahead jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(ahead) = 'array'),
   round integer NOT NULL DEFAULT 1 CHECK (round > 0),
   amount bigint NOT NULL DEFAULT 0,
   spend_left_minor bigint NOT NULL DEFAULT 0 CHECK (spend_left_minor >= 0),

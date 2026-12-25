@@ -365,7 +365,8 @@ BEGIN
     ELSE
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, round, reason)
       SELECT b.id, -b.amount, 'lapsed', b.round, '12 months without a visit' FROM public.loyalty_balances b JOIN public.loyalty_programs p ON p.id = b.program_id AND p.stage <> 'closed' WHERE b.holder_id = x.id AND b.amount > 0;
-      UPDATE public.loyalty_balances b SET spend_left_minor = 0, promise = CASE WHEN p.kind = 'visits' AND p.stage = 'live' THEN public.loyalty_deal(p.live_version_id) ELSE b.promise END
+      UPDATE public.loyalty_balances b SET spend_left_minor = 0, promise = CASE WHEN p.kind = 'visits' AND p.stage = 'live' THEN public.loyalty_deal(p.live_version_id) ELSE b.promise END,
+             ahead = CASE WHEN p.stage = 'live' THEN '[]' ELSE b.ahead END
         FROM public.loyalty_programs p WHERE p.id = b.program_id AND p.stage <> 'closed' AND b.holder_id = x.id;
     END IF;
   END LOOP;

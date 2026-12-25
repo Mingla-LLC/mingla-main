@@ -286,10 +286,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.loyalty_programs x WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing') AND (x.last_earn_at IS NULL OR now() < x.last_earn_at)
       AND p_day >= (x.started_at AT TIME ZONE v_zone)::date AND (x.stage = 'live' OR EXISTS (SELECT 1 FROM public.loyalty_balances b JOIN public.loyalty_holders q ON q.id = b.holder_id WHERE b.program_id = x.id AND q.account_id = p_account_id))) THEN RETURN false; END IF;
   h := public.loyalty_hold_card(p_card_id, p_account_id);
-  FOR g IN SELECT x.*, COALESCE(b.promise, public.loyalty_deal(public.loyalty_version_now(x.id))) AS deal, b.id AS balance_id
+  FOR g IN SELECT x.*, b.id AS balance_id
              FROM public.loyalty_programs x LEFT JOIN public.loyalty_balances b ON b.program_id = x.id AND b.holder_id = h.id
             WHERE x.card_id = p_card_id AND x.stage IN ('live','stopped','closing') AND (x.last_earn_at IS NULL OR now() < x.last_earn_at) AND p_day >= (x.started_at AT TIME ZONE v_zone)::date LOOP
-    CONTINUE WHEN g.balance_id IS NULL AND g.stage <> 'live' OR NOT public.loyalty_counts(CASE WHEN g.kind = 'visits' THEN g.deal ELSE public.loyalty_deal(public.loyalty_version_now(g.id)) END->'counts', v_event, v_type);
+    CONTINUE WHEN g.balance_id IS NULL AND g.stage <> 'live' OR NOT public.loyalty_counts_for(h.id, g.id, v_event, v_type);
     INSERT INTO public.loyalty_sources(visit_id, program_id, kind, subject_id, event_id, checked_in_at, by_hand, by_user, reason, stands)
     VALUES (public.loyalty_open_visit(h.id, g.id, p_day), g.id, p_kind, p_id, v_event, p_at, true, p_by, p_reason, false)
     ON CONFLICT (program_id, kind, subject_id) DO UPDATE SET by_hand = true, by_user = EXCLUDED.by_user, reason = EXCLUDED.reason, removed_at = NULL WHERE NOT public.loyalty_sources.stands;

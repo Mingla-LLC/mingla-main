@@ -199,7 +199,8 @@ BEGIN
       RETURNING id INTO v_id;
       INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (v_id, h.card_id, 'ready');
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, reward_id, round) VALUES (b.id, -v_need, 'round_filled', v_id, b.round);
-      UPDATE public.loyalty_balances SET round = round + 1, promise = public.loyalty_deal(public.loyalty_version_now(g.id)) WHERE id = b.id;
+      UPDATE public.loyalty_balances SET round = round + 1, ahead = b.ahead - 0,
+             promise = COALESCE(b.ahead->0, public.loyalty_deal(public.loyalty_version_now(g.id))) WHERE id = b.id;
       PERFORM public.loyalty_say(h.account_id, h.card_id, 'reward_ready', v_id::text, 'Your reward is ready',
         format('Ready to use: %s, until %s.', public.loyalty_mid(b.promise->'rewards'->0->>'title'),
           public.loyalty_day_words((v_ends AT TIME ZONE public.loyalty_timezone(h.brand_id))::date)),
@@ -211,7 +212,7 @@ BEGIN
       UPDATE public.loyalty_rewards SET state = 'taken_back' WHERE id = r.id;
       INSERT INTO public.loyalty_reward_events(reward_id, card_id, kind) VALUES (r.id, h.card_id, 'taken_back');
       INSERT INTO public.loyalty_entries(balance_id, amount, kind, reward_id, round) VALUES (b.id, (r.promise->>'visitsNeeded')::bigint, 'round_reopened', r.id, r.round);
-      UPDATE public.loyalty_balances SET round = r.round, promise = public.loyalty_compare(r.promise, b.promise, g.currency)->'merged' WHERE id = b.id;
+      UPDATE public.loyalty_balances SET round = r.round, promise = r.promise, ahead = jsonb_build_array(b.promise) || b.ahead WHERE id = b.id;
     ELSE EXIT;
     END IF;
   END LOOP;
@@ -293,6 +294,17 @@ BEGIN
   RETURN h;
 END $fn$;
 
+-- Does this count for this guest? By what they were promised for the round they
+-- are on, or for the newest one they have begun if that is a later one.
+CREATE FUNCTION public.loyalty_counts_for(p_holder_id uuid, p_program_id uuid, p_event_id uuid, p_ticket_type_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO '' AS $fn$
+  SELECT public.loyalty_counts(COALESCE(b.promise, d.deal)->'counts', p_event_id, p_ticket_type_id)
+      OR public.loyalty_counts(COALESCE(b.ahead->-1, b.promise, d.deal)->'counts', p_event_id, p_ticket_type_id)
+    FROM (SELECT public.loyalty_deal(public.loyalty_version_now(p_program_id)) AS deal) d
+    LEFT JOIN (SELECT x.promise, x.ahead FROM public.loyalty_balances x JOIN public.loyalty_programs g ON g.id = x.program_id AND g.kind = 'visits'
+                WHERE x.holder_id = p_holder_id AND x.program_id = p_program_id) b ON true
+$fn$;
+
 -- Finds or starts one guest's day on one program.
 CREATE FUNCTION public.loyalty_open_visit(p_holder_id uuid, p_program_id uuid, p_day date) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
@@ -360,7 +372,7 @@ CREATE FUNCTION public.loyalty_reconcile(p_kind text, p_id uuid) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO '' AS $fn$
 DECLARE
   f record; c public.loyalty_cards%ROWTYPE; g public.loyalty_programs%ROWTYPE; h public.loyalty_holders%ROWTYPE; s public.loyalty_sources%ROWTYPE;
-  v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_deal jsonb; v_stands boolean; v_pts bigint; v_spend bigint; v_note text := 'nothing_counts';
+  v_owner uuid; v_known boolean; v_moved boolean := false; v_visit uuid; v_stands boolean; v_pts bigint; v_spend bigint; v_note text := 'nothing_counts';
   v_first boolean; v_had boolean; v_words text; v_net bigint; v_new boolean := false; v_day date; v_came timestamptz; x record;
 BEGIN
   IF p_kind = 'order' THEN
@@ -434,9 +446,7 @@ BEGIN
     IF NOT FOUND OR v_moved THEN
       CONTINUE WHEN f.came_at IS NULL OR g.stage = 'closed' OR f.came_at < g.started_at OR f.came_at >= g.last_earn_at;
       CONTINUE WHEN f.came_at >= g.new_people_until AND NOT EXISTS (SELECT 1 FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id);
-      SELECT b.promise INTO v_deal FROM public.loyalty_balances b WHERE b.holder_id = h.id AND b.program_id = g.id AND g.kind = 'visits';
-      v_deal := COALESCE(v_deal, public.loyalty_deal(public.loyalty_version_now(g.id)));
-      CONTINUE WHEN NOT public.loyalty_counts(v_deal->'counts', f.event_id, f.ticket_type_id);
+      CONTINUE WHEN NOT public.loyalty_counts_for(h.id, g.id, f.event_id, f.ticket_type_id);
       v_visit := public.loyalty_open_visit(h.id, g.id, f.host_day);
       IF s.id IS NULL THEN
         INSERT INTO public.loyalty_sources(visit_id, program_id, kind, subject_id, event_id, checked_in_at)
