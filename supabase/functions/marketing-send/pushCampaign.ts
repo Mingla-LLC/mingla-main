@@ -238,6 +238,8 @@ export async function sendPushCampaign(
     deferred: number;
     failed: number;
     preview_skipped: number;
+    /** #4931 — alert settings could not be read: the rest go on a later pass. */
+    retry_later?: true;
   }
 > {
   const dispatch: PushDispatch = dispatchOverride ??
@@ -285,7 +287,8 @@ export async function sendPushCampaign(
   // days); everyone else gets the push as before, and their email or text
   // carries the form.
   const formId = embeddedFormIdOf(campaign.channel_payload);
-  for (const item of list.work ?? []) {
+  const work = list.work ?? [];
+  for (const [index, item] of work.entries()) {
     let status: "sent" | "failed" | "skipped" = "failed";
     let reason: string | null = "provider_failed";
     let notificationId: string | null = null;
@@ -303,6 +306,15 @@ export async function sendPushCampaign(
         idempotency_key: `campaign-push:${campaign.id}:${item.userId}`,
         requested_channel: "push",
       });
+      // MINGLA-INVARIANT: I-4931-BLAST-WAITS | issue #4931 | A push nobody could decide on is not failed: it stays queued with everyone after it, the campaign comes back for them, and each person gets it once.
+      if (!result.success && result.reason === "alert_settings_unavailable") {
+        const { error: waitError } = await supabase.from("marketing_push_messages")
+          .update({ failure_reason: result.reason, updated_at: new Date().toISOString() })
+          .eq("campaign_id", campaign.id).eq("status", "queued").is("failure_reason", null);
+        // They are still queued, only without the reason Admin counts them by.
+        if (waitError) console.error("[marketing-send] waiting pushes not marked", waitError.message);
+        return { delivered, deferred: work.length - index, failed, preview_skipped: 0, retry_later: true };
+      }
       notificationId = result.notificationId ?? null;
       const push = result.deliveries?.find((row) => row.channel === "push");
       if (

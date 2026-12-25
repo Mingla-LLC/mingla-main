@@ -2,7 +2,7 @@
 // pipeline with a stubbed provider. Preview returns counts only; confirm seals
 // the server-built quote and sends now; every push names the brand, carries a
 // short body, a deep link and the true receive reason.
-import { handlePushCampaignAction } from "./index.ts";
+import { handlePushCampaignAction, processClaimedCampaigns } from "./index.ts";
 import {
   buildPushQuote,
   campaignPushLink,
@@ -181,3 +181,84 @@ Deno.test("#3682 a provider failure is recorded, not retried as sent", async () 
   const quote = await buildPushQuote(CAMPAIGN, envelope, new Date());
   if ("candidates" in publicPushQuote(quote)) throw new Error("public quote kept candidates");
 });
+
+// #4931 — MINGLA-INVARIANT: I-4931-BLAST-WAITS. FAILS-ON-REVERT: sendPushCampaign used to mark each
+// person failed when alert settings could not be read, and the campaign ended as sent or failed.
+Deno.test("#4931 a Blast whose alert settings cannot be read waits, goes once to each person, and counts truly", async () => {
+  const CAT = "36829500-0000-4000-8000-000000000005";
+  const people = [ANN, BEN, CAT].map((userId, n) => ({ id: `m-${n}`, userId, status: "queued", failure_reason: null as string | null }));
+  const campaign = { status: "sending", scheduled_for: null as string | null };
+  const base = stub([]);
+  let finalized = 0;
+  const db = {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "biz_marketing_push_quote_candidates_v1") {
+        return Promise.resolve({ data: { ...envelope, selectedCount: 3,
+          candidates: people.map((p) => ({ recipientUserId: p.userId, reason: "follower", allowed: true, safeReasonCode: "allowed" })) }, error: null });
+      }
+      if (name === "biz_marketing_push_send_worklist_v1") {
+        return Promise.resolve({ data: { brandName: "Harmattan Club", brandSlug: "harmattanclub", eventSlug: null, body: "Doors at 9 tonight.",
+          work: people.filter((p) => p.status === "queued").map((p) => ({ messageId: p.id, userId: p.userId, reason: "follower" })) }, error: null });
+      }
+      if (name === "mkt_finalize_campaign") {
+        finalized++;
+        campaign.status = "sent";
+        return Promise.resolve({ data: "sent", error: null });
+      }
+      return base.rpc(name, args);
+    },
+    from: (table: string) => ({
+      update: (row: Record<string, unknown>) => {
+        let rows: Array<Record<string, unknown>> = table === "marketing_push_messages" ? people : table === "marketing_campaigns" ? [campaign] : [];
+        const chain = {
+          eq: (column: string, value: unknown) => {
+            if (column === "id" && table === "marketing_push_messages" || column === "status") rows = rows.filter((r) => r[column] === value);
+            return chain;
+          },
+          is: (column: string, value: unknown) => {
+            rows = rows.filter((r) => r[column] === value);
+            return chain;
+          },
+          then: (resolve: (v: unknown) => void) => {
+            for (const r of rows) Object.assign(r, row);
+            resolve({ error: null });
+          },
+        };
+        return chain;
+      },
+    }),
+  };
+  let readable = [true, false];
+  const got: string[] = [];
+  // deno-lint-ignore no-explicit-any
+  const dispatch = (_db: unknown, input: any) => {
+    if (!(readable.shift() ?? true)) return Promise.resolve({ success: false, reason: "alert_settings_unavailable" });
+    got.push(input.user_id);
+    return Promise.resolve({ success: true, notificationId: "n", deliveries: [{ channel: "push", status: "sent", providerMessageId: "p" }] });
+  };
+  const quotedAt = new Date();
+  const quote = await buildPushQuote(CAMPAIGN, (await db.rpc("biz_marketing_push_quote_candidates_v1", {})).data as never, quotedAt);
+  const body = await (await handlePushCampaignAction(db, ACTOR, {
+    action: "confirm_push_v1", campaign_id: CAMPAIGN, client_request_id: "36829500-0000-4000-8000-000000000098",
+    quoteHash: quote.quoteHash, quotedAt: quotedAt.toISOString(), scheduledFor: null,
+  }, dispatch as never)).json();
+  const { delivered, deferred, recipient_failed, skipped_after_confirm } = body.dispatch;
+  assertSame([body.resultState, delivered, deferred, recipient_failed, skipped_after_confirm], ["deferred", 1, 2, 0, 0]);
+  assertSame(people.map((p) => [p.status, p.failure_reason]), [["sent", null], ["queued", "alert_settings_unavailable"], ["queued", "alert_settings_unavailable"]]);
+  assertSame([campaign.status, finalized], ["scheduled", 0]);
+  const wait = Date.parse(campaign.scheduled_for!) - Date.now();
+  if (wait < 30_000 || wait > 60_000) throw new Error(`asks again in ${wait} ms`);
+
+  // Still unreadable, then readable: the rest go, nobody twice.
+  const again = () => processClaimedCampaigns(db, [{ id: CAMPAIGN, brand_id: envelope.brandId, channel: "push", channel_payload: { kind: "push" } } as never],
+    { live: true, resendApiKey: "" }, (c, row) => sendPushCampaign(c, row, dispatch as never));
+  readable = [false];
+  assertSame((await again()).deferred, 2);
+  assertSame([got, finalized], [[ANN], 0]);
+  assertSame((await again()).delivered, 2);
+  assertSame([got, people.map((p) => p.status), campaign.status, finalized], [[ANN, BEN, CAT], ["sent", "sent", "sent"], "sent", 1]);
+});
+
+function assertSame(got: unknown, want: unknown) {
+  if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+}
