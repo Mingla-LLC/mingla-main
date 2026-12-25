@@ -65,7 +65,7 @@ Deno.test("#4894 T2 a Guest chat reads its people through the server member list
   assert(hook.includes("return brandGuestParticipantsFromMembers(data, currentUserId);"), "and maps it with the pure helper");
   assert(/\.from\("conversation_participants"\)/.test(hook), "other chats keep the roster read");
   const chat = read("components/MessageInterface.tsx");
-  assert(/useConversationParticipants\(conversationId, currentUserId, \{\s*brandGuest: Boolean\(friend\.brandGuest\),\s*removed: Boolean\(friend\.brandGuest\?\.removed\),\s*\}\)/.test(chat),
+  assert(/useConversationParticipants\(conversationId, currentUserId, \{\s*brandGuest: Boolean\(friend\.brandGuest\),\s*removed: Boolean\(friend\.brandGuest\?\.removed\),\s*group: isGroupChat,\s*\}\)/.test(chat),
     "the chat passes the Guest chat flag");
 });
 

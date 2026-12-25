@@ -47,6 +47,7 @@ import { copyAddressText as copyTextToClipboard } from "../../utils/copyAddressT
 
 import { color, materials, radius, space } from "../../constants/designSystem";
 import { supabase } from "../../services/supabase";
+import { getSessionUser } from "../../services/sessionUser";
 import {
   countGuestReaders,
   listGuestChatReactions,
@@ -232,7 +233,7 @@ export const GroupChatPanel: React.FC<GroupChatPanelProps> = ({ eventId, brandId
   const keyboardHeight = useKeyboardHeight();
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
+    getSessionUser().then(({ data }) => {
       setCurrentUserId(data.user?.id ?? null);
     });
   }, []);

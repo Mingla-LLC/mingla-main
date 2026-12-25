@@ -23,6 +23,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 // @ts-ignore - Deno ESM import
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { callerId } from "../_shared/callerId.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -100,8 +101,7 @@ const requireUser = async (req: Request): Promise<Response | null> => {
     },
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
-  const { data, error } = await client.auth.getUser(token);
-  if (error || !data.user) return jsonResponse({ error: "auth_required" }, 401);
+  if (!await callerId(client, `Bearer ${token}`)) return jsonResponse({ error: "auth_required" }, 401);
   return null;
 };
 

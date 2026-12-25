@@ -66,7 +66,7 @@ jest.mock("../../messages/BrandGroupBubbleGestures", () => ({
 }));
 jest.mock("../../../services/supabase", () => ({
   supabase: {
-    auth: { getUser: async () => ({ data: { user: { id: "host" } } }) },
+    auth: { getSession: async () => ({ data: { session: { user: { id: "host" } } } }) },
     storage: { from: () => ({ createSignedUrl: (path: string) => mockSign(path) }) },
   },
 }));

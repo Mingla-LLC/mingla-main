@@ -174,9 +174,15 @@ const EXPECTED_PLAN = Object.freeze({
   // [TEST-MOD-APPROVED #4931] Re-derived after #4931 added the locally declared Host push
   // switches and icon gate (issue-4931-host-push-switches-and-icon, +2 batch:A executions:
   // self-test and plain). Read off the plan command as above.
-  executions: 1084,
-  loadsSeconds: [297.0, 297.0, 297.0],
-  counts: [35, 532, 517],
+  // #4764: re-derived after the locally declared accent-colour gate
+  // (issue-4764-accent-text-never-a-fill) added two batch:A executions
+  // (self-test and plain). Read off the plan command as above.
+  // [TEST-MOD-APPROVED #4943] Re-derived after #4943 step B added three locally declared gates
+  // (i-4943-getuser-allowlist, i-4943-local-token-check and i-4943-no-new-polling, +6 batch:A
+  // executions: self-test and plain). Read off the plan command as above.
+  executions: 1092,
+  loadsSeconds: [297.3, 297.3, 297.2],
+  counts: [38, 535, 519],
 });
 
 const tempDir = (label) =>
