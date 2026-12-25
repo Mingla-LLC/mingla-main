@@ -327,6 +327,8 @@ describe("the card is always the guest on screen", () => {
     const late = defer();
     mockRpc.mockImplementation((name: string) => (name === "loyalty_reward_give" ? late.promise : answers(cardOf("Ada"))));
     await press("door-loyalty-given");
+    // A real scan takes a moment, so the first card has gone by the time this one arrives.
+    mockScan.mockImplementationOnce(() => new Promise((done) => setTimeout(() => done(result({ ticketId: "again" })), 30)));
     await scan("a once more");
     await dismiss();
     await shows("Stamp for Ada");
@@ -354,6 +356,8 @@ describe("the card is always the guest on screen", () => {
     await dismiss();
     await shows("still catching up");
     // Staff look again; before it answers, the card's own second look goes out too.
+    // Late enough that both are waiting at once: a look gives up after 2 seconds.
+    await wait(2000);
     await press("door-loyalty-again");
     for (let i = 0; i < 500 && at < 2; i += 1) await wait(10);
     expect(at).toBe(2);
