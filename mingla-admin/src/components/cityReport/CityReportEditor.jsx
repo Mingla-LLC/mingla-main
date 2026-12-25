@@ -164,9 +164,9 @@ export function CityReportEditor({ target, isList, overview, knownSites, change,
                   <p className="text-sm text-[var(--color-text-tertiary)]"><strong className="font-semibold text-[var(--color-text-primary)]">Not saved yet.</strong>{` Starts ${nextMonday()}.`}</p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <Act className="flex-1" disabled={!!busy} onClick={discard}>Discard</Act>
-                  {scan?.can ? <Act className="flex-1" disabled={over || !!busy} loading={busy === "savescan"} onClick={() => save(true)}>Save and scan now</Act> : null}
-                  <Act className="flex-1" variant="primary" disabled={over || !!busy} loading={busy === "save"} onClick={() => save(false)}>{problem ? "Save again" : "Save"}</Act>
+                  <Act className="flex-auto !px-3" disabled={!!busy} onClick={discard}>Discard</Act>
+                  {scan?.can ? <Act className="flex-auto !px-3" disabled={over || !!busy} loading={busy === "savescan"} onClick={() => save(true)}>Save and scan now</Act> : null}
+                  <Act className="flex-auto !px-3" variant="primary" disabled={over || !!busy} loading={busy === "save"} onClick={() => save(false)}>{problem ? "Save again" : "Save"}</Act>
                 </div>
               </>
             )}
